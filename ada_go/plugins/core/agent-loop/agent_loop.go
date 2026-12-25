@@ -67,78 +67,6 @@ func effectiveLimit(configured, override, fallback int) int {
 	return v
 }
 
-type failureStreak struct {
-	signature string
-	count     int
-}
-
-type guardTrip struct {
-	tool   string
-	count  int
-	status tools.Status
-}
-
-type turnGuard struct {
-	maxFailures int
-	failures    map[string]failureStreak
-	tripped     *guardTrip
-	idle        int
-	reminder    string
-}
-
-func failureSignature(tr tools.Result) (string, bool) {
-	if tr.Status == tools.StatusOK || tr.Status == "" {
-		return "", false
-	}
-	var parts []string
-	for _, b := range tr.Content {
-		if b.Kind == llm.BlockText {
-			parts = append(parts, b.Text)
-		}
-	}
-	runes := []rune(strings.Join(parts, "\n"))
-	runes = runes[:min(len(runes), 512)]
-	return string(tr.Status) + "\x00" + string(runes), true
-}
-
-func (g *turnGuard) observe(name string, tr tools.Result) {
-	if g.maxFailures <= 0 {
-		return
-	}
-	sig, failed := failureSignature(tr)
-	if !failed {
-		delete(g.failures, name)
-		return
-	}
-	prev := g.failures[name]
-	count := 1
-	if prev.signature == sig {
-		count = prev.count + 1
-	}
-	g.failures[name] = failureStreak{signature: sig, count: count}
-	if count >= g.maxFailures && g.tripped == nil {
-		g.tripped = &guardTrip{tool: name, count: count, status: tr.Status}
-	}
-}
-
-func (g *turnGuard) tripError() error {
-	t := g.tripped
-	return seamerr.New(seamerr.ErrLimit, PluginName, fmt.Sprintf("工具 %s 连续 %d 次同类失败(最近状态 %s)，已熔断本轮以避免继续消耗 Token；请检查该工具所需的环境/参数，不要原样重试", t.tool, t.count, t.status), false)
-}
-
-func (g *turnGuard) progress(calls []llm.ToolCall) {
-	g.idle++
-	for _, c := range calls {
-		if c.Name == "write_file" || c.Name == "edit_file" || c.Name == "tool_exec" {
-			g.idle = 0
-		}
-	}
-	g.reminder = ""
-	if g.idle > 0 && g.idle%progressReminderEvery == 0 {
-		g.reminder = fmt.Sprintf("【推进提醒】已连续 %d 个工具步骤只做调查或校验，尚未写入/修改交付物。若任务需要创建或修改，请基于已有信息立即落盘第一版，再只修真实报错；若无需改动，请直接给出最终结论。停止扫描无关源码、历史日志、编译产物或重复确认同一事实。", g.idle)
-	}
-}
-
 // Agent 是对外服务值:创建会话并跑一轮。
 type Agent struct {
 	bus      contract.Context
@@ -299,7 +227,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	res := TurnResult{TurnID: turn.ID, Model: model.ID, ContextWindow: model.ContextWindow}
 	// 正常结束由模型停止调用工具、Terminate、取消/报错负责；不设调用次数/累计 Token 上限。
 	// 每轮只新建本回合的失败计数(同工具连续失败在结果落盘后熔断)，并预判上下文阈值以自动压缩。
-	guard := &turnGuard{failures: map[string]failureStreak{}}
+	guard := newTurnGuard(0)
 	guard.maxFailures = effectiveLimit(a.conf.MaxRepeatedFailures, opts.MaxRepeatedFailures, DefaultMaxRepeatedFailures)
 	for step := 1; ; step++ {
 		if err := ctx.Err(); err != nil {
@@ -347,8 +275,8 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 				req = *r
 			}
 		}
-		if guard.reminder != "" {
-			req.Messages = append(req.Messages, llm.Message{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: guard.reminder}}})
+		if inj := guard.injection(); inj != "" {
+			req.Messages = append(req.Messages, llm.Message{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: inj}}})
 		}
 		provider, err := a.llms.Get("")
 		if err != nil {
@@ -417,13 +345,14 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		}
 
 		terminate := false
+		writesBefore := guard.writes
 		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res, guard)
 		if err != nil {
 			return TurnResult{}, err
 		}
 		res.ToolCalls += count
 		terminate = terminated
-		guard.progress(resp.ToolCalls)
+		guard.progress(guard.writes > writesBefore)
 		if _, err := sess.Append(session.Event{
 			Type: session.TypeStepEnd, TurnID: turn.ID, StepID: stepID, Source: "core/agent-loop",
 		}); err != nil {
@@ -433,7 +362,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			return a.finish(ctx, sess, turn, res, userText)
 		}
 		if guard.tripped != nil {
-			return a.abort(ctx, sess, turn, res, userText, guard.tripError())
+			return a.abort(ctx, sess, turn, res, userText, guard.tripError(sess))
 		}
 	}
 }
@@ -468,6 +397,15 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		limit = DefaultMaxParallelTools
 	}
 	outcomes := make([]toolOutcome, len(calls))
+	// 相同失败调用短路在并发前判定:guard 状态只在单线程读写,无竞态。
+	blocked := make([]bool, len(calls))
+	for i := range infos {
+		if msg, hit := guard.shortCircuit(infos[i]); hit {
+			blocked[i] = true
+			outcomes[i].call = infos[i]
+			outcomes[i].result = tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: msg}}}
+		}
+	}
 	sem := make(chan struct{}, limit)
 	var wg sync.WaitGroup
 	for i := range infos {
@@ -476,6 +414,9 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
+			if blocked[i] {
+				return
+			}
 			outcomes[i].call = infos[i]
 			outcomes[i].result, outcomes[i].err = a.tools.Invoke(ctx, infos[i])
 		}(i)
@@ -488,7 +429,7 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		if outcomes[i].err != nil {
 			tr = tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: outcomes[i].err.Error()}}}
 		}
-		guard.observe(outcomes[i].call.Name, tr)
+		guard.observe(outcomes[i].call, tr)
 		if tr.Terminate {
 			terminate = true
 		}
