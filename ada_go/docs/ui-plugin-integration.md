@@ -189,13 +189,15 @@ backendDigest = ts: "<Artifact digest>"        // 现有规则
 uiDigest      = sha256(规范化 ui.manifest.json，不含 digest 字段)
                 // 与 ada_t compile.Verify 完全同一规则，可从磁盘重算
 
-sigDigest     = backendDigest                                   // 无 ui：与现有 v2 完全一致
-              = sha256("ada-plugin-payload-v1\n"
-                       + backendDigest + "\n" + uiDigest)        // 有 ui
+extrasDigest  = 附加文件摘要(目录全部普通文件减去 plugin.json/plugin.sig.json/
+                TS 源码/UI 产物清单与文件表;无附加文件为 "")
+                // 定义与上限见 install.md §2
+sigDigest     = sha256("ada-plugin-payload-v2\n"
+                       + backendDigest + "\n" + uiDigest + "\n" + extrasDigest)
 ```
 
 - `uiDigest` 从**产物文件**推导，不从源码推导：安装端不编译也能验。
-- 无 `ui` 的插件 `sigDigest == backendDigest`，旧签名、旧索引条目、旧 CLI 行为全部不变。
+- 三分量统一绑定,旧算法(v1/无 UI 时等于后端摘要)已废弃不兼容:旧签名与旧索引摘要需重新签名/重新安装。
 - 发布端把 `sigDigest` 写进 `plugin.sig.json` 的 `digest` 字段；安装端重算并比对，
   桌面端直接用它验签（桌面不编译后端，无法自己重算 `backendDigest`）。
 
@@ -210,9 +212,9 @@ sigDigest     = backendDigest                                   // 无 ui：与�
          }
 ```
 
-- 带 UI 的插件 `digest` 必填（否则桌面无法把签名与两份产物绑定）；无 UI 的旧签名可以不带。
-- 签名覆盖清单原文与组合摘要：改清单、改后端、改 UI 任一都会失败。
-- 纯 UI 插件在桌面装载时额外核对 `sigDigest == PayloadDigest("", uiDigest)`；
+- `digest` 必填（否则桌面无法把签名与产物绑定）；缺失即旧版签名,拒绝并明示重新安装。
+- 签名覆盖清单原文与组合摘要：改清单、改后端、改 UI、改任一附加文件都会失败。
+- 纯 UI 插件在桌面装载时额外核对 `sigDigest == PayloadDigest("", uiDigest, extrasDigest)`（桌面重算附加文件分量）；
   全栈插件的 `backendDigest` 只有安装端知道，桌面只信签名里的组合摘要。
 
 ### 7.3 验证链路

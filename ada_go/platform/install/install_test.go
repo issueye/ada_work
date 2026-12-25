@@ -21,6 +21,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/install"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_jsrt/compile"
+	ap "github.com/issueye/ada_plugin"
 )
 
 const tsPluginSource = `type Ctx = { log: (m: string) => void }
@@ -53,12 +54,12 @@ func writeTSPlugin(t *testing.T) (dir string, raw []byte, digest string) {
 	if err != nil {
 		t.Fatalf("编译失败: %v", err)
 	}
-	return dir, raw, artifact.Digest
+	return dir, raw, ap.PayloadDigest(artifact.Digest, "", "")
 }
 
-func writeSignature(t *testing.T, dir, keyID string, sig []byte) {
+func writeSignature(t *testing.T, dir, keyID, digest string, sig []byte) {
 	t.Helper()
-	body := install.Signature{KeyID: keyID, Algo: "ed25519", Signature: base64.StdEncoding.EncodeToString(sig)}
+	body := install.Signature{KeyID: keyID, Algo: "ed25519", Digest: digest, Signature: base64.StdEncoding.EncodeToString(sig)}
 	data, err := json.Marshal(body)
 	if err != nil {
 		t.Fatalf("序列化签名失败: %v", err)
@@ -79,7 +80,7 @@ func newKeyRing(t *testing.T, trust caps.Trust) (map[string]install.Key, ed25519
 func TestSignedVerified(t *testing.T) {
 	dir, raw, digest := writeTSPlugin(t)
 	keys, priv := newKeyRing(t, caps.TrustVerified)
-	writeSignature(t, dir, "k1", install.Sign(priv, raw, digest))
+	writeSignature(t, dir, "k1", digest, install.Sign(priv, raw, digest))
 
 	info, err := install.VerifyDir(dir, install.Options{Keys: keys})
 	if err != nil {
@@ -97,7 +98,7 @@ func TestSignedVerified(t *testing.T) {
 func TestTamperedManifest(t *testing.T) {
 	dir, raw, digest := writeTSPlugin(t)
 	keys, priv := newKeyRing(t, caps.TrustVerified)
-	writeSignature(t, dir, "k1", install.Sign(priv, raw, digest))
+	writeSignature(t, dir, "k1", digest, install.Sign(priv, raw, digest))
 	writeFile(t, dir, "plugin.json", string(raw)+"  ")
 
 	if _, err := install.VerifyDir(dir, install.Options{Keys: keys}); err == nil || !strings.Contains(err.Error(), "验签") {
@@ -111,12 +112,12 @@ func TestUnknownKeyAndBadSignature(t *testing.T) {
 	keys, _ := newKeyRing(t, caps.TrustVerified)
 	otherPub, otherPriv, _ := ed25519.GenerateKey(rand.Reader)
 	_ = otherPub
-	writeSignature(t, dir, "k1", install.Sign(otherPriv, raw, digest))
+	writeSignature(t, dir, "k1", digest, install.Sign(otherPriv, raw, digest))
 	if _, err := install.VerifyDir(dir, install.Options{Keys: keys}); err == nil {
 		t.Fatalf("错误密钥签名应失败")
 	}
 
-	writeSignature(t, dir, "nope", make([]byte, ed25519.SignatureSize))
+	writeSignature(t, dir, "nope", digest, make([]byte, ed25519.SignatureSize))
 	if _, err := install.VerifyDir(dir, install.Options{Keys: keys}); err == nil || !strings.Contains(err.Error(), "未知签名密钥") {
 		t.Fatalf("未知密钥应报错,实际 %v", err)
 	}
@@ -154,7 +155,7 @@ func TestGoPluginBuiltin(t *testing.T) {
 func TestInstallAtomic(t *testing.T) {
 	dir, raw, digest := writeTSPlugin(t)
 	keys, priv := newKeyRing(t, caps.TrustVerified)
-	writeSignature(t, dir, "k1", install.Sign(priv, raw, digest))
+	writeSignature(t, dir, "k1", digest, install.Sign(priv, raw, digest))
 
 	dest := t.TempDir()
 	info, err := install.Install(dir, dest, install.Options{Keys: keys})
@@ -177,7 +178,7 @@ func TestInstallAtomic(t *testing.T) {
 func TestRejectsSymlink(t *testing.T) {
 	dir, raw, digest := writeTSPlugin(t)
 	keys, priv := newKeyRing(t, caps.TrustVerified)
-	writeSignature(t, dir, "k1", install.Sign(priv, raw, digest))
+	writeSignature(t, dir, "k1", digest, install.Sign(priv, raw, digest))
 
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "x.txt"), []byte("x"), 0o644); err != nil {
@@ -193,10 +194,14 @@ func TestRejectsSymlink(t *testing.T) {
 
 // 8. 安装上限:文件数与总字节数。
 func TestInstallLimits(t *testing.T) {
-	dir, raw, digest := writeTSPlugin(t)
+	dir, raw, _ := writeTSPlugin(t)
 	keys, priv := newKeyRing(t, caps.TrustVerified)
-	writeSignature(t, dir, "k1", install.Sign(priv, raw, digest))
 	writeFile(t, dir, "extra.txt", "x")
+	preview, err := install.VerifyDir(dir, install.Options{})
+	if err != nil {
+		t.Fatalf("预校验失败: %v", err)
+	}
+	writeSignature(t, dir, "k1", preview.Digest, install.Sign(priv, raw, preview.Digest))
 
 	if _, err := install.Install(dir, t.TempDir(), install.Options{Keys: keys, MaxFiles: 1}); err == nil || !strings.Contains(err.Error(), "文件数") {
 		t.Fatalf("文件数超限应拒绝,实际 %v", err)
@@ -775,7 +780,7 @@ func TestInstallLockStale(t *testing.T) {
 func TestLoadDirUsesInstallTrust(t *testing.T) {
 	dir, raw, digest := writeTSPlugin(t)
 	keys, priv := newKeyRing(t, caps.TrustVerified)
-	writeSignature(t, dir, "k1", install.Sign(priv, raw, digest))
+	writeSignature(t, dir, "k1", digest, install.Sign(priv, raw, digest))
 	dest := t.TempDir()
 	if _, err := install.Install(dir, dest, install.Options{Keys: keys}); err != nil {
 		t.Fatalf("安装失败: %v", err)

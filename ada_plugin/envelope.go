@@ -30,14 +30,11 @@ type Signature struct {
 	Digest    string `json:"digest,omitempty"`
 }
 
-// PayloadDigest 返回签名覆盖的摘要:
-//   - 没有 UI 时就是后端 Artifact 摘要(与旧版逐字节一致);
-//   - 有 UI 时把两份摘要绑定成一个。
-func PayloadDigest(backendDigest, uiDigest string) string {
-	if uiDigest == "" {
-		return backendDigest
-	}
-	sum := sha256.Sum256([]byte("ada-plugin-payload-v1\n" + backendDigest + "\n" + uiDigest))
+// PayloadDigest 返回签名覆盖的组合摘要:后端 Artifact、UI 产物、附加文件
+// 三分量统一绑定,缺失分量传 ""。旧算法(v1/无 UI 时等于后端摘要)已废弃,
+// 旧签名与旧索引摘要一律不符,需重新签名/重新安装。
+func PayloadDigest(backendDigest, uiDigest, extrasDigest string) string {
+	sum := sha256.Sum256([]byte("ada-plugin-payload-v2\n" + backendDigest + "\n" + uiDigest + "\n" + extrasDigest))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 

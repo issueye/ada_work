@@ -14,12 +14,25 @@ platform/host/cli     verify / install / list 命令
 
 ## 2. 签名格式
 
-签名覆盖 Artifact 摘要,而不是目录(运行的是 Artifact):
+签名覆盖组合摘要:后端 Artifact、UI 产物、附加文件三分量统一绑定
+(`ada_plugin.PayloadDigest(backendDigest, uiDigest, extrasDigest)`,缺失分量为 `""`):
 
 ```
-原文 = "ada-plugin-v2\n" + <plugin.json 原文> + "\n" + <artifact digest>
+组合摘要 = sha256("ada-plugin-payload-v2\n" + backendDigest + "\n" + uiDigest + "\n" + extrasDigest)
+原文 = "ada-plugin-v2\n" + <plugin.json 原文> + "\n" + <组合摘要>
 签名 = ed25519(privateKey, 原文)
 ```
+
+**附加文件** = 插件目录递归下全部普通文件,减去已被其它分量覆盖的:
+根 `plugin.json`(签名原文逐字节覆盖)、根 `plugin.sig.json`(签名本身,计入会自引用)、
+TS 源码(进 backendDigest)、UI 产物清单与文件表(进 uiDigest)。
+其余一律算附加:数据/模型/`skills/`/`config.schema.json`/`package.json`/artifact 文件/
+README/隐藏文件/`node_modules/`、UI 目录里清单外的文件,等等。
+`extrasDigest` 按相对路径(正斜杠归一)字节序排序,每项喂「路径\0字节数\0内容 sha256」;
+无附加文件时为 `""`。空目录不进摘要(安装复制也不落盘空目录)。
+符号链接、非普通文件、路径含反斜杠、大小写折叠后重名一律拒绝;
+附加文件数/总字节超上限(默认 1000 / 16 MiB,`Options.MaxFiles/MaxBytes` 可调)拒绝——
+大文件走 assets 下载机制,不塞进插件包。
 
 `plugin.sig.json`:
 
@@ -29,9 +42,11 @@ platform/host/cli     verify / install / list 命令
 
 - 只接受 `ed25519`(缺省 algo 视为 ed25519;其它算法拒绝)。
 - 密钥来自调用方提供的 key ring(`keyId → {public, trust}`);未知 keyId → 拒绝。
-- **篡改清单或 Artifact 任一项都会验签失败**(摘要与清单原文都在原文里)。
-- 带 `ui` 段的插件 `digest` 必填：它是 `PayloadDigest(backendDigest, uiDigest)`；
-  桌面端不重算后端摘要，只能用签名里的组合摘要验签。无 UI 的旧签名可以省略。
+- **篡改清单、后端、UI 产物或任一附加文件都会验签失败**(组合摘要与清单原文都在原文里)。
+- `digest` 必填:桌面端不重算后端摘要,只能用签名里的组合摘要验签
+  (纯 UI 插件桌面端可独立重算 UI + 附加文件分量并核对)。
+- **旧算法已废弃,不兼容**:旧签名(摘要等于后端 Artifact 摘要、或缺 `digest`)与
+  旧索引/仓库摘要一律不符,报错明示「需重新安装(重新签名发布)」;已安装插件需重新安装。
 
 ## 3. 信任等级
 
@@ -49,7 +64,7 @@ platform/host/cli     verify / install / list 命令
 
 `install.Install(src, destRoot, opts)`:
 
-1. `VerifyDir`:清单 → Artifact 摘要 → UI 产物(`ui.manifest.json` + 文件表) → 组合摘要 → 验签;
+1. `VerifyDir`:清单 → Artifact 摘要 → UI 产物(`ui.manifest.json` + 文件表) → 附加文件摘要 → 组合摘要 → 验签;
 2. 在 `destRoot` 下建临时目录`.install-*`;
 3. 复制目录:拒绝符号链接,限制文件数(默认 1000)与总字节(默认 16 MiB);
 4. `rename` 到 `<destRoot>/<id>@<version>/`;
@@ -98,7 +113,7 @@ go run ./cmd/ada repo <仓库索引 URL> [-keys 密钥文件] [-require-repo-sig
    并用索引 trust 覆盖清单自述;CLI/server 识别安装根目录后交给
    `builtins.ApplyAutoGrants` 灌进 Broker。直接绕开安装根、从普通磁盘目录加载仍按
    `third-party` 处理。
-5. **摘要只覆盖 Artifact 文件内容**:目录级元数据(权限、空目录)不参与签名。
+5. **摘要覆盖全部文件内容**(后端/UI/附加,见 §2);目录级元数据(权限、空目录)不参与签名。`ui.manifest.json` 只以规范化字段进 uiDigest,未知字段与格式不进(解析端同样忽略未知字段);`plugin.json` 由签名原文覆盖,未签名时不进组合摘要。
 6. **安装锁是进程级文件锁**:`.install.lock` + `InstallLockTTL` 能挡住同一 `destRoot` 的并发安装,但不是分布式锁;TTL 误回收仍可能。
 7. **Windows 长路径/保留名**未处理:安装路径长度与保留名未显式校验。
 
@@ -142,6 +157,9 @@ go run ./cmd/ada repo <仓库索引 URL> [-keys 密钥文件] [-require-repo-sig
 | 安装根按索引 trust 加载 | `install.TestLoadDirUsesInstallTrust` |
 | UI 插件:未签名/签名/篡改/缺产物 | `install.TestVerifyUIUnsigned`、`TestVerifyUISignature`、`TestVerifyUIRejectsTamper`、`TestVerifyUIRejectsSourceOnly` |
 | 全栈插件组合摘要 + ui/ 不进后端源码 | `install.TestVerifyFullStackCombinedDigest`、`loader.TestCollectSourcesSkipsUI` |
+| 附加文件签名覆盖/篡改检出/排序确定 | `install.TestSignedExtrasTamperDetected`、`TestExtrasDigestInInfo`、`ada_plugin.TestExtrasDigest*` |
+| 旧算法签名拒绝(明示重新安装) | `install.TestOldSignatureRejected` |
+| ui/ 清单外文件进摘要、附加超限拒绝 | `install.TestUIStrayFileAndOversizeExtra` |
 
 ## 8. 下一步
 

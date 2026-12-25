@@ -68,7 +68,7 @@ type Signature struct {
 	KeyID     string `json:"keyId"`
 	Algo      string `json:"algo"`
 	Signature string `json:"signature"` // base64
-	// Digest 是组合摘要(sigDigest):带 UI 的插件必填,桌面端据此验签。
+	// Digest 是组合摘要(sigDigest):必填,桌面端据此验签。
 	Digest string `json:"digest,omitempty"`
 }
 
@@ -136,11 +136,17 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 	info := &Info{ID: m.ID, Version: m.Version, Kind: m.Kind, Dir: srcDir, Manifest: m}
 	backendDigest := ""
 	uiDigest := ""
+	// covered 是已被后端/UI 分量覆盖的相对路径集;其余文件都是附加文件,
+	// 进组合摘要(见 ada_plugin.ExtrasDigest 的定义)。
+	covered := map[string]bool{}
 	switch m.Kind {
 	case "ts":
 		sources, err := loader.CollectSources(srcDir)
 		if err != nil {
 			return nil, err
+		}
+		for name := range sources {
+			covered[name] = true
 		}
 		artifact, err := compile.Build(m.ID, m.Entry, sources, compile.Options{})
 		if err != nil {
@@ -167,6 +173,9 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 			return nil, fmt.Errorf("install: 插件 %s 的 UI 产物无效: %w", m.ID, err)
 		}
 		uiDigest = um.Digest
+		for name := range ada_plugin.UICoveredPaths(m.UI.UIDir(), um) {
+			covered[name] = true
+		}
 		if m.UI.Digest != "" && m.UI.Digest != uiDigest {
 			return nil, fmt.Errorf("install: 插件 %s 的 ui.digest 与产物不符(清单 %s,实际 %s)", m.ID, m.UI.Digest, uiDigest)
 		}
@@ -174,9 +183,13 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 			return nil, fmt.Errorf("install: 插件 %s 缺少 ui.digest(签名要求产物摘要)", m.ID)
 		}
 	}
-	info.Digest = ada_plugin.PayloadDigest(backendDigest, uiDigest)
+	extrasDigest, err := ada_plugin.ExtrasDigest(srcDir, covered, opts.MaxFiles, opts.MaxBytes)
+	if err != nil {
+		return nil, fmt.Errorf("install: 插件 %s 的附加文件无效: %w", m.ID, err)
+	}
+	info.Digest = ada_plugin.PayloadDigest(backendDigest, uiDigest, extrasDigest)
 	if m.Digest != "" && m.Digest != info.Digest {
-		return nil, fmt.Errorf("install: 插件的 digest 与产物不符(清单 %s,实际 %s)", m.Digest, info.Digest)
+		return nil, fmt.Errorf("install: 插件的 digest 与产物不符(清单 %s,实际 %s):文件被篡改,或清单为旧版 digest 算法,需重新安装(重新签名发布)", m.Digest, info.Digest)
 	}
 
 	sigPath := filepath.Join(srcDir, SignatureFile)
@@ -204,12 +217,12 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 	if sig.Algo != "" && sig.Algo != "ed25519" {
 		return nil, fmt.Errorf("install: 不支持的签名算法 %q", sig.Algo)
 	}
-	// 带 UI 的插件必须把组合摘要写进签名:桌面端不重算后端 digest,只能信它。
-	if sig.Digest == "" && m.UI != nil {
-		return nil, fmt.Errorf("install: 插件 %s 的签名缺少 digest(带 UI 的插件需要组合摘要)", m.ID)
+	// 签名必须带组合摘要:桌面端不重算后端 digest,只能信它;缺失即旧版签名。
+	if sig.Digest == "" {
+		return nil, fmt.Errorf("install: 插件 %s 的签名缺少 digest:旧版签名需重新安装(重新签名发布)", m.ID)
 	}
-	if sig.Digest != "" && sig.Digest != info.Digest {
-		return nil, fmt.Errorf("install: 插件 %s 的签名摘要与产物不符(签名 %s,实际 %s)", m.ID, sig.Digest, info.Digest)
+	if sig.Digest != info.Digest {
+		return nil, fmt.Errorf("install: 插件 %s 的签名摘要与产物不符(签名 %s,实际 %s):文件被篡改,或为旧版 digest 算法签名,需重新安装(重新签名发布)", m.ID, sig.Digest, info.Digest)
 	}
 	key, ok := opts.Keys[sig.KeyID]
 	if !ok {
@@ -220,7 +233,7 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 		return nil, fmt.Errorf("install: 签名不是合法 base64: %w", err)
 	}
 	if err := VerifySignature(key.Public, raw, info.Digest, rawSig); err != nil {
-		return nil, fmt.Errorf("install: 插件 %s 验签失败: %w", m.ID, err)
+		return nil, fmt.Errorf("install: 插件 %s 验签失败(文件被篡改,或为旧版 digest 算法签名,需重新安装/重新签名发布): %w", m.ID, err)
 	}
 	info.Signed = true
 	info.Trust = key.Trust

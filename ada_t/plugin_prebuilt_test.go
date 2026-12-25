@@ -210,7 +210,11 @@ func TestRequireSignatureVerifiesEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest := ap.PayloadDigest("", built.Digest)
+	extras, err := ap.ExtrasDigest(root, ap.UICoveredPaths("ui", built), 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := ap.PayloadDigest("", built.Digest, extras)
 	sig := ap.Signature{KeyID: "k1", Algo: "ed25519", Digest: digest,
 		Signature: base64.StdEncoding.EncodeToString(ap.Sign(priv, raw, digest))}
 	sb, _ := json.Marshal(sig)

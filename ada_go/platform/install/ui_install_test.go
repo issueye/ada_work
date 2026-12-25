@@ -99,7 +99,7 @@ func TestVerifyUIUnsigned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("未签名 UI 插件应可校验: %v", err)
 	}
-	if info.Kind != "ui" || info.Digest != ap.PayloadDigest("", uiDigest) {
+	if info.Kind != "ui" || info.Digest != ap.PayloadDigest("", uiDigest, "") {
 		t.Fatalf("info = %+v", info)
 	}
 	if info.Trust != caps.TrustThirdParty || info.Signed {
@@ -123,7 +123,7 @@ func TestVerifyUISignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest := ap.PayloadDigest("", uiDigest)
+	digest := ap.PayloadDigest("", uiDigest, "")
 	sig := install.Signature{KeyID: "k1", Algo: "ed25519", Digest: digest,
 		Signature: base64.StdEncoding.EncodeToString(ap.Sign(priv, raw, digest))}
 	b, _ := json.Marshal(sig)
@@ -206,7 +206,7 @@ func TestVerifyFullStackCombinedDigest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("全栈插件应可校验: %v", err)
 	}
-	want := ap.PayloadDigest(artifact.Digest, uiDigest)
+	want := ap.PayloadDigest(artifact.Digest, uiDigest, "")
 	if info.Digest != want {
 		t.Fatalf("组合摘要 = %s, want %s", info.Digest, want)
 	}

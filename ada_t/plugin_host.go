@@ -94,7 +94,7 @@ func (t PluginTrust) verify(pkg *compile.Package, m *plugin.Manifest) error {
 		if m.Dir == "" {
 			return fmt.Errorf("adat: 插件 %s 缺少来源目录,无法验签", m.ID)
 		}
-		if err := verifyEnvelope(m, uiDigest, t.Keys); err != nil {
+		if err := verifyEnvelope(m, pkg.Artifact, t.Keys); err != nil {
 			return fmt.Errorf("adat: %w", err)
 		}
 	}
@@ -107,7 +107,7 @@ func (t PluginTrust) verify(pkg *compile.Package, m *plugin.Manifest) error {
 }
 
 // verifyEnvelope 校验 plugin.sig.json:清单原文 + 组合摘要 + keyring。
-func verifyEnvelope(m *plugin.Manifest, uiDigest string, keys map[string]ed25519.PublicKey) error {
+func verifyEnvelope(m *plugin.Manifest, artifact *ap.Manifest, keys map[string]ed25519.PublicKey) error {
 	b, err := os.ReadFile(filepath.Join(m.Dir, ap.SignatureFile))
 	if err != nil {
 		return fmt.Errorf("插件 %s 缺少 %s: %w", m.ID, ap.SignatureFile, err)
@@ -126,9 +126,16 @@ func verifyEnvelope(m *plugin.Manifest, uiDigest string, keys map[string]ed25519
 	if err := ap.VerifySignature(pub, m.Raw, sig); err != nil {
 		return fmt.Errorf("插件 %s: %w", m.ID, err)
 	}
-	// 纯 UI 插件能独立重算组合摘要;全栈插件的 backendDigest 只有安装端知道。
-	if m.IsUIOnly() && sig.Digest != ap.PayloadDigest("", uiDigest) {
-		return fmt.Errorf("插件 %s 的签名摘要与 UI 产物不符", m.ID)
+	// 纯 UI 插件能独立重算组合摘要(UI 产物 + 附加文件);
+	// 全栈插件的 backendDigest 只有安装端知道,桌面只信签名里的组合摘要。
+	if m.IsUIOnly() {
+		extras, err := ap.ExtrasDigest(m.Dir, ap.UICoveredPaths(m.UIDir(), artifact), 0, 0)
+		if err != nil {
+			return fmt.Errorf("插件 %s 的附加文件无效: %w", m.ID, err)
+		}
+		if sig.Digest != ap.PayloadDigest("", artifact.Digest, extras) {
+			return fmt.Errorf("插件 %s 的签名摘要与产物不符:文件被篡改,或为旧版 digest 算法签名,需重新安装(重新签名发布)", m.ID)
+		}
 	}
 	return nil
 }

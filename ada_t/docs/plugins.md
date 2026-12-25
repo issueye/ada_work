@@ -305,7 +305,7 @@ adat.AppOptions{PluginTrust: adat.PluginTrust{RequirePrebuilt: true}}
 ```go
 // 发布端(ada_go install / 发布工具):
 //   原文 = "ada-plugin-v2\n" + plugin.json 原文 + "\n" + sigDigest
-//   sigDigest = ada_plugin.PayloadDigest(backendDigest, uiDigest)
+//   sigDigest = ada_plugin.PayloadDigest(backendDigest, uiDigest, extrasDigest)
 //   plugin.sig.json = { keyId, algo, signature, digest: sigDigest }
 
 // 宿主:keyring + 生产信任策略
@@ -316,7 +316,7 @@ adat.AppOptions{PluginTrust: adat.PluginTrust{
 }}
 ```
 
-- 纯 UI 插件与全栈插件都用同一条消息;桌面不重算后端摘要,只信签名里的 `digest`。
+- 纯 UI 插件与全栈插件都用同一条消息;桌面不重算后端摘要,只信签名里的 `digest`(纯 UI 插件另重算 UI+附加文件分量核对)。附加文件定义见 ada_go/docs/install.md §2。
 - 旧清单的内嵌 `signature`(对 `sha256` 字符串签名)仍支持(`PublicKeys`),逐步弃用。
 - 签名覆盖清单原文与组合摘要,所以**能力白名单也随摘要一起受保护**——改清单必须重算摘要并重新签名。
 

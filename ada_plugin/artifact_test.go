@@ -146,11 +146,23 @@ func TestArtifactDigestStable(t *testing.T) {
 }
 
 func TestPayloadDigest(t *testing.T) {
-	if got := PayloadDigest("sha256:aa", ""); got != "sha256:aa" {
-		t.Fatalf("无 UI 时应等于后端摘要,得到 %q", got)
+	// 三分量统一绑定:任一分量变化摘要都变,且不等于任一分量本身(旧算法已废弃)。
+	base := PayloadDigest("sha256:aa", "", "")
+	if !IsDigest(base) || base == "sha256:aa" {
+		t.Fatalf("组合摘要应为新摘要,得到 %q", base)
 	}
-	if got := PayloadDigest("sha256:aa", "sha256:bb"); !IsDigest(got) || got == "sha256:aa" {
-		t.Fatalf("有 UI 时应组合,得到 %q", got)
+	for _, got := range []string{
+		PayloadDigest("sha256:bb", "", ""),
+		PayloadDigest("sha256:aa", "sha256:bb", ""),
+		PayloadDigest("sha256:aa", "", "sha256:bb"),
+		PayloadDigest("", "", ""),
+	} {
+		if got == base || !IsDigest(got) {
+			t.Fatalf("分量变化应改变摘要: %q vs %q", got, base)
+		}
+	}
+	if PayloadDigest("sha256:aa", "", "") != base {
+		t.Fatal("同分量摘要应确定")
 	}
 }
 
@@ -160,7 +172,7 @@ func TestEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := []byte(`{"id":"x","ui":{"apiVersion":1,"entry":"E"}}`)
-	digest := PayloadDigest("sha256:aa", "sha256:bb")
+	digest := PayloadDigest("sha256:aa", "sha256:bb", "")
 	sig := &Signature{KeyID: "k1", Algo: "ed25519", Digest: digest,
 		Signature: base64.StdEncoding.EncodeToString(Sign(priv, raw, digest))}
 	if err := VerifySignature(pub, raw, sig); err != nil {
@@ -168,7 +180,7 @@ func TestEnvelope(t *testing.T) {
 	}
 	// 改摘要 → 失败
 	bad := *sig
-	bad.Digest = PayloadDigest("sha256:cc", "sha256:bb")
+	bad.Digest = PayloadDigest("sha256:cc", "sha256:bb", "")
 	if err := VerifySignature(pub, raw, &bad); err == nil {
 		t.Fatal("摘要被改后应失败")
 	}
