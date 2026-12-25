@@ -52,9 +52,10 @@
   一致性测试守着清单与注册表同步。`catalog.BuiltinManifestAt` 现在会一并保留 Go 内置
   清单的 `trust`（与 `ui` / `caps` 相同），否则声明了 `fs.write` 的内置插件在装配期
   会因 trust 只剩 third-party 而被拒绝。
-- 已加入 `examples/agent/agent.preset.json`（`enable` + 两个工具暴露清单）与
-  `scripts/package.ps1`（`$agentBase` 默认启用、`$exposeTools` 直接暴露
-  `image_info` / `image_read` / `image_edit`、系统提示词补充图片用法）。
+- 已加入 `examples/agent/agent.preset.json`（`enable`）与
+  `scripts/package.ps1`（`$agentBase` 默认启用、系统提示词补充图片用法）；
+  `image_info` / `image_read` / `image_edit` 在暴露清单单一事实源
+  `scripts/tool-expose.json` 里直接暴露。
 
 ## 5. 验证
 

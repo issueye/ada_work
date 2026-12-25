@@ -48,6 +48,8 @@ type config struct {
 	Compact bool `json:"toolsCompact,omitempty"`
 	// ToolsExpose 是 Compact 时直接暴露的工具名。tool_find / tool_exec 会被自动补上(注册表里有才补):
 	// 它们是访问隐藏工具的唯一入口,漏配等于把工具全部锁死,这一条不能交给数据层「记得写对」。
+	// 发布/示例 preset 的这份名单来自单一事实源 scripts/tool-expose.json
+	// (打包时读取、示例由 tool-expose-gen 生成),不要在 preset 里手写维护。
 	ToolsExpose []string `json:"toolsExpose,omitempty"`
 }
 

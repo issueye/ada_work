@@ -89,10 +89,10 @@ provider，其余 fs 策略都在 100 以上）：
 默认启用；`host` 是可选依赖，单独启用它（没有 index-helper）也无害，
 宿主无 index 扩展时静默跳过。
 
-工具暴露：`search_code` 进 package.ps1 的 `$exposeTools`（agent-loop
-`toolsExpose` 与 tool-helper `expose` 同源引用，workspace/real/rpc
-patch 全部由此派生；非 rpc preset 里该名字被安静忽略，与 pty/computer
-工具同理），开发 preset 的两份清单同步添加；只读探索子代理
+工具暴露：`search_code` 在暴露清单单一事实源 `scripts/tool-expose.json`
+里（发布 preset 打包时读取、示例 preset 由 tool-expose-gen 生成；
+非 rpc preset 里该名字被安静忽略，与 pty/computer 工具同理）；
+只读探索子代理
 （explore）的工具名单也包含 `search_code`。rpc 系统提示词有「代码
 检索」一段说明与 search_files 的分工及回退。
 

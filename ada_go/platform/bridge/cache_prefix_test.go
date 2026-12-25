@@ -12,6 +12,7 @@ package bridge_test
 // 「组合在一起仍然成立」——新增一个头部易变注入时,它会先红。
 
 import (
+	"context"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"testing"
 
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
+	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 const (
@@ -41,8 +43,19 @@ func mountAllCachedInjectors(t *testing.T) *kernaltest.App {
 
 	mountStubMemory(t, app)
 	mountInto(t, app, "../../plugins/tool/tool-helper", map[string]any{
-		"autoInject": true, "exposeAll": false, "expose": []string{},
+		"autoInject": true,
 	})
+	// 一个没直接暴露的假工具:工具索引的隐藏集从请求 tools 派生
+	// (注册表减已暴露),没有隐藏工具就不会注入,本用例会空转。
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
+	if _, err := reg.Register(seamtools.ToolDef{
+		Name: "http_request", Summary: "发一次 HTTP 请求",
+		Handler: func(context.Context, seamtools.CallInfo) (seamtools.Result, error) {
+			return seamtools.Result{Status: seamtools.StatusOK}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	mountInto(t, app, "../../plugins/policy/context-inject", map[string]any{
 		"title": "工作区上下文", "files": []string{"AGENTS.md"},
 	})
@@ -59,6 +72,8 @@ func mountAllCachedInjectors(t *testing.T) *kernaltest.App {
 func requestForQuestion(question string) *seamllm.Request {
 	return &seamllm.Request{
 		Model: "model", SessionID: "sess-cache", TurnID: "turn-1",
+		// 裁剪后的暴露面:只有 find/exec 入口,http_request 走工具索引。
+		Tools: []seamllm.ToolSchema{{Name: "tool_find"}, {Name: "tool_exec"}},
 		Messages: []seamllm.Message{
 			{Role: seamllm.RoleSystem, Content: []seamllm.Block{{Kind: seamllm.BlockText, Text: "你是助手"}}},
 			{Role: seamllm.RoleUser, Content: []seamllm.Block{{Kind: seamllm.BlockText, Text: "历史第一轮"}}},

@@ -447,33 +447,16 @@ try {
         "background-helper" = @{ program = $shellProgram; args = $shellArgs; maxConcurrent = 4; defaultTimeoutSeconds = 600; maxTimeoutSeconds = 1800 }
     }
 
-    # 工具暴露策略(数据,不是代码):这些工具直接写进模型的 tools schema;
+    # 工具暴露策略(数据,不是代码):清单里的工具直接写进模型的 tools schema;
     # 其余工具不进 schema,由 tool-helper 以「工具索引」随请求注入,模型用
     # tool_find / tool_exec 访问(内层调用照常经过 scope/guard/approval/caps)。
-    # 48 个工具的 schema 合计约 14 KB;按这份清单直接暴露约 20 个。
-    $exposeTools = @(
-        # 文件与命令:每次任务都会用到
-        # search_code 只在 rpc-release 启用 index-helper 后才出现在注册表
-        # (与下方 pty/computer 同理:其余 preset 里这个名字被安静忽略)。
-        "read_file", "write_file", "edit_file", "list_dir", "search_files", "search_code", "run_shell",
-        # 与用户交互
-        "ask_user", "confirm", "notify_user",
-        # 访问隐藏工具的两个入口(tool-helper 会自动补,这里写出来是给人看的)
-        "tool_find", "tool_exec",
-        # 计划与会话内待办
-        "plan_set", "plan_update", "plan_show",
-        "task_add", "task_list", "task_done", "task_remove",
-        # 技能:清单自动注入,正文按需读
-        "skill_list", "skill_show",
-        # 图片读取与处理:内部任务直接用,不必先 tool_find
-        "image_info", "image_read", "image_edit",
-        # PTY 控制台:只在 rpc-release 启用 pty-console 后这些名字才会出现在注册表
-        "pty_open", "pty_list", "pty_write", "pty_read", "pty_resize", "pty_close",
-        # computer_use 独立进程：截图/鼠标/键盘/无障碍/后台窗口/脚本（rpc-release 启用）
-        "computer_displays", "computer_screenshot", "computer_mouse_click", "computer_mouse_move",
-        "computer_keyboard_type", "computer_keyboard_key", "computer_uia_list",
-        "computer_window_list", "computer_window_click", "computer_script_run"
-    )
+    # 清单的单一事实源是 scripts/tool-expose.json(分组理由见 docs/tool-exposure.md):
+    # 这里运行时读取,示例 preset 由 scripts/tools/tool-expose-gen 生成,
+    # tool-helper 的隐藏集运行时从请求 tools 派生——三处都不再手写副本。
+    # 名单里含只在 rpc-release 启用的 search_code/pty_*/computer_*:
+    # 其余 preset 里这些名字不在注册表,被安静忽略。
+    $exposeTools = @((Get-Content (Join-Path $root "scripts/tool-expose.json") -Raw | ConvertFrom-Json).expose)
+    if ($exposeTools.Count -eq 0) { throw "scripts/tool-expose.json 的 expose 为空" }
 
     # 所有发布 agent 共用的执行纪律：工具/技能文档只解决“怎么做”，这里约束“何时停查、直接交付”。
     # 内容对请求前缀稳定，不随步骤变化，不破坏提示词缓存。
@@ -500,8 +483,8 @@ try {
         # 不设调用次数/累计 Token 上限；上下文占用达到模型窗口的 80% 自动压缩，
         # 同工具连续 3 次同类失败仅在本轮熔断（下一条用户消息清零）。桌面宿主可按模型设置覆盖阈值。
         "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; compactThreshold = 80; maxRepeatedFailures = 3 }
-        # tool-helper:隐藏工具做成索引随请求注入(与上面的清单同一份,别只改一边)。
-        "tool-helper" = @{ autoInject = $true; exposeAll = $false; expose = $exposeTools }
+        # tool-helper:隐藏工具做成索引随请求注入(隐藏集运行时从请求 tools 派生,无需再配清单)。
+        "tool-helper" = @{ autoInject = $true }
         "llm-replay" = [ordered]@{
             path = "data/agent-replay.jsonl"; models = $replayModels; defaultModel = "replay"
         }
@@ -526,9 +509,6 @@ try {
 - 多步骤任务先 plan_set 建计划;
 - 推进到某一步时用 plan_update 更新状态与结果;
 - 需要复述当前计划用 plan_show。
-工作区任务:
-- 跨会话的持久任务用 task_add/task_list/task_done/task_remove;
-- 会话内的多步骤执行仍用 plan_*。
 定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。`n图片:`n- 需要看图片内容或提取图中文字时用 image_read(大图先用 maxEdge 缩小,照片可转 jpeg);`n- 查图片格式/尺寸/透明通道用 image_info;`n- 裁剪、旋转、翻转、缩放或转 png/jpeg 用 image_edit,结果写入新文件。`n插件开发:`n- 新建插件前先调 plugin_guide 读规范;`n- 用 plugin_scaffold 生成 TS 骨架(只生成 TS;Go 插件必须编译进宿主);`n- 查看/体检已有插件用 plugin_list / plugin_show;`n- 把插件接入 preset 用 plugin_preset;接进 preset 后要重启机器人进程才生效。`n联网:`n- 抓取网页用 http_request(默认把 HTML 清洗成正文,需要原文时传 clean:false);`n- 搜索网页用 http_search(DeepSeek 需 key,无 key 自动用 DuckDuckGo)。`n技能:`n- 当前技能清单会随请求自动注入;需要步骤细节时用 skill_show 读正文(可带 file 读附带文件);`n- 清单里没有的技能用 skill_list 查;`n- 新建技能用 skill_scaffold。"
         }
         "subagent-local" = @{ maxDepth = 1; maxConcurrent = 4 }
@@ -559,7 +539,7 @@ try {
         disable = $disableWorkspace
         patch = [ordered]@{
             "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; compactThreshold = 80; maxRepeatedFailures = 3 }
-            "tool-helper" = @{ autoInject = $true; exposeAll = $false; expose = $exposeTools }
+            "tool-helper" = @{ autoInject = $true }
             "llm-replay" = [ordered]@{
                 path = "data/workspace-replay.jsonl"; models = $replayModels; defaultModel = "replay"
             }
@@ -570,9 +550,6 @@ try {
 - 多步骤任务先 plan_set 建计划;
 - 推进到某一步时用 plan_update 更新状态与结果;
 - 需要复述当前计划用 plan_show。
-工作区任务:
-- 跨会话的持久任务用 task_add/task_list/task_done/task_remove;
-- 会话内的多步骤执行仍用 plan_*。
 定时任务:`n- 需要每天/每小时/每周重复执行时,用 schedule_create(cron + prompt);cron 是 5 段(分 时 日 月 周),例 0 9 * * *。`n- schedule_list 查看任务与下次触发;schedule_toggle 启停;schedule_delete 删除。`n- 任务由桌面宿主在到点时发回本工作区的会话,桌面宿主没运行时不会触发。`n工具发现:`n- 工具较多或不确定用哪个时,先 tool_find 查询;`n- 已知工具名时用 tool_exec 按名字调用,参数放在 args 对象里。" + "`n" + $reportRules
             }
             "workspace-local" = [ordered]@{

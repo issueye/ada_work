@@ -50,22 +50,32 @@ func mountToolIndexHelper(t *testing.T, cfg map[string]any) (*kernaltest.App, *s
 	return app, reg
 }
 
-// request 造一条最小请求:system + user。带会话 id,这样注入会上报给宿主
+// toolIndexRequest 造一条最小请求:system + user,tools 是 agent-loop
+// 裁剪后直接暴露的 schema(read_file + find/exec)。tool-helper 的隐藏集
+// 从这里派生,不再有 expose 配置。带会话 id,这样注入会上报给宿主
 // (与真实运行一致;没有会话 id 时上报会被跳过)。
 func toolIndexRequest(extra ...llm.Message) *llm.Request {
+	return toolIndexRequestExposed([]string{"read_file", "tool_find", "tool_exec"}, extra...)
+}
+
+// toolIndexRequestExposed 同上,但暴露面由调用方指定(预算/全暴露等用例)。
+func toolIndexRequestExposed(exposed []string, extra ...llm.Message) *llm.Request {
 	msgs := []llm.Message{
 		{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: "你是助手"}}},
 		{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: "帮我看看"}}},
 	}
 	msgs = append(msgs, extra...)
-	return &llm.Request{Model: "replay", SessionID: "sess-1", TurnID: "turn-1", Messages: msgs}
+	tools := make([]llm.ToolSchema, 0, len(exposed))
+	for _, name := range exposed {
+		tools = append(tools, llm.ToolSchema{Name: name})
+	}
+	return &llm.Request{Model: "replay", SessionID: "sess-1", TurnID: "turn-1", Messages: msgs, Tools: tools}
 }
 
 // TestToolIndexInjected 守住注入内容:列隐藏工具、不列已暴露的、带 find/exec 用法。
 func TestToolIndexInjected(t *testing.T) {
 	app, _ := mountToolIndexHelper(t, map[string]any{
-		"autoInject": true, "exposeAll": false, "maxDescRune": 40,
-		"expose": []string{"read_file", "tool_find", "tool_exec"},
+		"autoInject": true, "maxDescRune": 40,
 	})
 	got, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
 	if err != nil {
@@ -100,11 +110,11 @@ func TestToolIndexInjected(t *testing.T) {
 // TestToolIndexBudget 守住预算:条数与描述长度都会被裁剪,并给出「用 tool_find 查全部」。
 func TestToolIndexBudget(t *testing.T) {
 	app, _ := mountToolIndexHelper(t, map[string]any{
-		"autoInject": true, "exposeAll": false,
-		"expose":        []string{"tool_find", "tool_exec"},
-		"maxIndexTools": 2, "maxDescRune": 4,
+		"autoInject": true, "maxIndexTools": 2, "maxDescRune": 4,
 	})
-	got, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
+	// 只暴露 find/exec:4 个假工具全隐藏,预算只列 2 个。
+	got, err := app.Root().Waterfall(context.Background(), llm.EventRequest,
+		toolIndexRequestExposed([]string{"tool_find", "tool_exec"}))
 	kernaltest.NoErr(t, err)
 	text := got.(*llm.Request).Messages[1].Text()
 	if !strings.Contains(text, "另有 2 个未列出") {
@@ -120,9 +130,7 @@ func TestToolIndexBudget(t *testing.T) {
 // context/injected,桌面据此显示「上下文注入 · 工具索引」行(与记忆召回同一条通道)。
 func TestToolIndexReportsContext(t *testing.T) {
 	app, _ := mountToolIndexHelper(t, map[string]any{
-		"autoInject": true, "exposeAll": false,
-		"expose":       []string{"read_file", "tool_find", "tool_exec"},
-		"injectSource": "工具索引",
+		"autoInject": true, "injectSource": "工具索引",
 	})
 
 	type report struct {
@@ -178,9 +186,10 @@ func TestToolIndexReportsContext(t *testing.T) {
 }
 
 // TestToolIndexNoReportWhenAllExposed 守住「没有注入就不该有展示行」:
-// exposeAll 时既不注入也不上报,界面不会出现空的过程行。
+// 请求 tools 已含全部注册工具(未裁剪)时既不注入也不上报,
+// 界面不会出现空的过程行。
 func TestToolIndexNoReportWhenAllExposed(t *testing.T) {
-	app, _ := mountToolIndexHelper(t, map[string]any{"autoInject": true, "exposeAll": true})
+	app, _ := mountToolIndexHelper(t, map[string]any{"autoInject": true})
 	got := make(chan struct{}, 4)
 	dispose := app.Root().On("control/update", func(context.Context, contract.Context, []any) (any, error) {
 		got <- struct{}{}
@@ -188,12 +197,13 @@ func TestToolIndexNoReportWhenAllExposed(t *testing.T) {
 	})
 	t.Cleanup(func() { _ = dispose(context.Background()) })
 
-	if _, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest()); err != nil {
+	all := []string{"read_file", "http_request", "memory_write", "git_commit", "tool_find", "tool_exec"}
+	if _, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequestExposed(all)); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-got:
-		t.Fatal("exposeAll 时不该上报 context/injected")
+		t.Fatal("全部工具已暴露时不该上报 context/injected")
 	case <-time.After(200 * time.Millisecond):
 	}
 }
@@ -201,9 +211,7 @@ func TestToolIndexNoReportWhenAllExposed(t *testing.T) {
 // TestToolIndexIsOrderedDeterministically 守住注入与上报的稳定性:
 // 工具按名字排序,同一份注册表两次注入的正文一致(便于对比与截图)。
 func TestToolIndexIsOrderedDeterministically(t *testing.T) {
-	app, _ := mountToolIndexHelper(t, map[string]any{
-		"autoInject": true, "exposeAll": false, "expose": []string{"read_file", "tool_find", "tool_exec"},
-	})
+	app, _ := mountToolIndexHelper(t, map[string]any{"autoInject": true})
 	first, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
 	kernaltest.NoErr(t, err)
 	second, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
@@ -218,18 +226,28 @@ func TestToolIndexIsOrderedDeterministically(t *testing.T) {
 	}
 }
 
-// exposeAll(旧行为)、没有隐藏工具、同一请求已带标记。
+// 全部已暴露、入口不可达、没开 autoInject、同一请求已带标记。
 func TestToolIndexSkips(t *testing.T) {
-	// exposeAll=true:全部直接暴露,不产生索引消息。
-	app, _ := mountToolIndexHelper(t, map[string]any{"autoInject": true, "exposeAll": true})
-	got, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
+	// 全部直接暴露(请求 tools 含全部注册工具):不产生索引消息。
+	app, _ := mountToolIndexHelper(t, map[string]any{"autoInject": true})
+	all := []string{"read_file", "http_request", "memory_write", "git_commit", "tool_find", "tool_exec"}
+	got, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequestExposed(all))
 	kernaltest.NoErr(t, err)
 	if n := len(got.(*llm.Request).Messages); n != 2 {
-		t.Fatalf("exposeAll 时不该注入,实际 %d 条", n)
+		t.Fatalf("全部已暴露时不该注入,实际 %d 条", n)
+	}
+
+	// 入口不可达(find/exec 不在请求 tools 里,如子代理 scope 收窄):
+	// 注入索引只会指引模型去调不存在的入口,不注入。
+	got, err = app.Root().Waterfall(context.Background(), llm.EventRequest,
+		toolIndexRequestExposed([]string{"read_file"}))
+	kernaltest.NoErr(t, err)
+	if n := len(got.(*llm.Request).Messages); n != 2 {
+		t.Fatalf("find/exec 不可达时不该注入,实际 %d 条", n)
 	}
 
 	// 没开 autoInject:不注入。
-	appOff, _ := mountToolIndexHelper(t, map[string]any{"autoInject": false, "exposeAll": false, "expose": []string{"read_file"}})
+	appOff, _ := mountToolIndexHelper(t, map[string]any{"autoInject": false})
 	got, err = appOff.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
 	kernaltest.NoErr(t, err)
 	if n := len(got.(*llm.Request).Messages); n != 2 {
@@ -237,7 +255,7 @@ func TestToolIndexSkips(t *testing.T) {
 	}
 
 	// 已带标记:同一请求被重复派发时不重复插入。
-	app2, _ := mountToolIndexHelper(t, map[string]any{"autoInject": true, "exposeAll": false, "expose": []string{"read_file"}})
+	app2, _ := mountToolIndexHelper(t, map[string]any{"autoInject": true})
 	already := toolIndexRequest(llm.Message{
 		Role:    llm.RoleSystem,
 		Content: []llm.Block{{Kind: llm.BlockText, Text: "【工具索引】\n(旧索引)"}},

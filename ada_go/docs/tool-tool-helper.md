@@ -95,8 +95,6 @@ preset 里对 `tool-helper` 的 patch:
 | `deny` | `[]`(另有强制 `tool_exec`) | 禁止被 `tool_exec` 调用的工具名列表 |
 | `defaultLimit` | 20(1–100) | `tool_find` 的默认返回条数 |
 | `autoInject` | `false` | 每次 `llm/request` 注入一条「工具索引」system 消息 |
-| `exposeAll` | `true` | `true`=所有工具都已直接暴露,不需要索引 |
-| `expose` | `[]` | 已直接暴露的工具名;须与 `agent-loop` 的 `toolsExpose` 同一份(见 [tool-exposure.md](tool-exposure.md)) |
 | `maxIndexTools` | 80(1–100) | 索引最多列多少个工具,超出提示用 `tool_find` 查全部 |
 | `maxDescRune` | 60(0–200) | 每条说明截断到多少字符 |
 | `maxIndexBytes` | 4096 | 索引总字节预算 |

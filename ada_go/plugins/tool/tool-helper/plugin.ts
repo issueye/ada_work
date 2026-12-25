@@ -43,13 +43,11 @@ type ToolInfo = {
   input?: any
 }
 
-// Settings 是索引注入的配置:哪些工具没直接暴露、注入多大、上报什么来源。
+// Settings 是索引注入的配置:注入多大、上报什么来源。
+// 哪些工具已直接暴露不在这里配:运行时从 llm/request 的 tools 派生
+// (agent-loop 裁剪后的实际 schema),与暴露清单永不漂移,见 hiddenTools。
 type Settings = {
   autoInject: boolean
-  // exposeAll=true 表示所有工具都已直接给模型,不需要索引(旧行为)。
-  exposeAll: boolean
-  // expose 是「已直接加载」的工具名:索引里只列不在其中的。
-  expose: string[]
   maxIndexTools: number
   maxDescRune: number
   maxIndexBytes: number
@@ -86,16 +84,8 @@ function clip(n: any, lo: number, hi: number, fallback: number): number {
 
 function settingsOf(config: any): Settings {
   const c = config || {}
-  const expose: string[] = []
-  for (const name of Array.isArray(c.expose) ? c.expose : []) {
-    const trimmed = String(name).trim()
-    if (trimmed !== "") expose.push(trimmed)
-  }
   return {
     autoInject: c.autoInject === true,
-    // 缺省 behave like 旧版本:全部工具都直接给模型,不注入索引。
-    exposeAll: c.exposeAll !== false,
-    expose,
     maxIndexTools: clip(c.maxIndexTools, 1, MAX_LIMIT, DEFAULT_INDEX_TOOLS),
     maxDescRune: clip(c.maxDescRune, 0, 200, DEFAULT_INDEX_DESC_RUNE),
     maxIndexBytes: clip(c.maxIndexBytes, 200, 32 * 1024, DEFAULT_INDEX_BYTES),
@@ -105,18 +95,27 @@ function settingsOf(config: any): Settings {
   }
 }
 
-// hiddenTools 列出「没直接暴露给模型」的工具。
+// hiddenTools 列出「没直接暴露给模型」的工具:注册表减去本次请求
+// tools 里已带 schema 的名字。暴露面只有一个事实源(agent-loop 的
+// toolsExpose,源头 scripts/tool-expose.json),这里不另配一份名单——
+// 两份名单必然漂移,漂移的后果是索引重复列已暴露工具或漏列隐藏工具。
 //
-// exposeAll 时返回空:调用方据此完全跳过注入,不产生多余消息。
-function hiddenTools(s: Settings): ToolInfo[] {
-  if (s.exposeAll) return []
+// find/exec 不在请求 tools 里时返回空:入口本身不可达(子代理 scope
+// 收窄、裁剪把入口也裁掉),注入索引只会指引模型去调不存在的入口。
+// 全部工具都已暴露时差集为空,同样不注入。
+function hiddenTools(req: any): ToolInfo[] {
+  const shown = new Set<string>()
+  for (const tool of Array.isArray(req && req.tools) ? req.tools : []) {
+    const name = String((tool && tool.name) || "").trim()
+    if (name !== "") shown.add(name)
+  }
+  if (!shown.has(FIND_TOOL) || !shown.has(EXEC_TOOL)) return []
   let all: ToolInfo[] = []
   try {
     all = listTools() as ToolInfo[]
   } catch (err) {
     return []
   }
-  const shown = new Set<string>(s.expose)
   const out = all
     .filter((info) => !shown.has(String(info.name)))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
@@ -165,7 +164,7 @@ function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any)
     const messages = Array.isArray(base.messages) ? base.messages : null
     if (messages === null) return out
     if (hasSystemSection(messages, INDEX_MARK)) return out
-    const hidden = hiddenTools(s)
+    const hidden = hiddenTools(base)
     if (hidden.length === 0) return out
     const text = toolIndexText(s, hidden)
     insertSystemSection(messages, INDEX_MARK, text)

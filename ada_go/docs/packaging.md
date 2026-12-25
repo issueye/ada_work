@@ -139,8 +139,8 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
   不启用 shell 栈;
 - `agent-real-release`(可选): 用 `llm-openai` 替换 `llm-replay`,同样带 shell 栈。
 
-四个 preset 都写入**工具暴露策略**(`$exposeTools` 一个变量同时进 `agent-loop.toolsExpose` 与
-`tool-helper.expose`):约 20 个常用工具直接进模型 schema,其余工具只在每轮注入的
+四个 preset 都写入**工具暴露策略**(打包时读单一事实源 `scripts/tool-expose.json`,
+写进 `agent-loop.toolsExpose`;`tool-helper` 的隐藏集运行时从请求派生):常用工具直接进模型 schema,其余工具只在每轮注入的
 「工具索引」里出现,模型用 `tool_find` / `tool_exec` 访问。详见 [tool-exposure.md](tool-exposure.md)。
 
 未启用的插件仍以清单形式随包发布,方便后续在 preset 中启用;启用时必须补上它自己的配置。

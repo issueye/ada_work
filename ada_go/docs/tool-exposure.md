@@ -11,14 +11,15 @@
 
 ## 决策
 
-两层，都是**数据**（preset 配置），不是代码分支：
+两层：暴露面是**数据**（preset 配置），隐藏集是**运行时派生**，不是代码分支：
 
 1. **直接暴露**（写进 `llm.Request.Tools`）
    `agent-loop` 的 `toolsCompact: true` + `toolsExpose: [...]`：只有名单里的工具生成 schema；
    名单之外的完全不出现。
 2. **索引注入**（写进 system 消息，每次请求一条）
-   `tool-helper` 的 `autoInject: true` + `exposeAll: false` + `expose: [...]`：把**不在名单里**
-   的工具喂给模型：
+   `tool-helper` 的 `autoInject: true`：隐藏集 = 注册表 − 本次请求 `tools` 里已带
+   schema 的名字，运行时派生，不再单独配一份 `expose` 名单（旧配置已整删）。
+   把**没直接暴露**的工具喂给模型：
 
    ```text
    【工具索引】
@@ -31,12 +32,30 @@
    预算：`maxIndexTools`（默认 80，超了提示用 `tool_find` 查全部）、`maxDescRune`（默认 60）、
    `maxIndexBytes`（默认 4096）。
 
-两份清单必须一致（`package.ps1` 里由同一个 `$exposeTools` 写进两个 patch；示例 preset 里
-也是各写一份，改一个要顺手改另一个）。不一致的后果：索引里列了已直接暴露的工具（白花
-token），或直接暴露了索引里没列的（模型看不出有它）。
+## 单一事实源
 
-`tool_find` / `tool_exec` 是**唯一入口**，两份名单都不能漏配：`agent-loop` 在注册表里发现这两个名字
-就自动补进暴露集合；`tool-helper` 的 `expose` 也照常把它们算作已暴露。
+暴露名单只有一个手写出处：**`scripts/tool-expose.json`**。三个消费者都不再手写副本：
+
+- 发布打包：`scripts/package.ps1` 运行时读它，写进各 release preset 的
+  `agent-loop.toolsExpose`；
+- 示例 preset：`examples/agent/agent.preset.json` 与 `examples/rpc/rpc.preset.json`
+  的 `toolsExpose` 由 `go run ./scripts/tools/tool-expose-gen` 生成；
+- `tool-helper`：隐藏集从请求派生（见上），没有自己的名单。
+
+为什么不用插件清单声明：`plugin.json` 是 ada_plugin 的并集契约（未知字段报错），
+加 `expose` 字段要改独立 module，且装配层要认识 `toolsExpose` 这个业务配置名，
+违反内核/基础设施不认识业务；注册时打 tag 则要改 ada_jsrt 的 `ctx.tool` 签名。
+数据文件 + 生成是改动面最小且不碰红线的形态。
+
+改暴露面只改 `scripts/tool-expose.json` 并重跑生成器。一致性门禁
+（`scripts/tools/tool-expose-gen/main_test.go`）守三条：示例 preset 与事实源
+逐项一致且为生成形态、package.ps1 不内嵌手写清单、每个暴露名都能在插件源码
+找到注册点（工具改名/插件删除而清单没跟上即失败——task-helper 删除后
+`task_*` 幽灵名曾在三份手写清单里多活很久，就是这类漂移）。
+
+`tool_find` / `tool_exec` 是**唯一入口**：`agent-loop` 在注册表里发现这两个名字
+就自动补进暴露集合；`tool-helper` 在入口不在请求 `tools` 里时不注入索引
+（子代理 scope 收窄时入口不可达，注入只会指引模型去调不存在的入口）。
 
 ## 默认名单（发布 preset）
 
@@ -46,8 +65,10 @@ token），或直接暴露了索引里没列的（模型看不出有它）。
 | 交互 | `ask_user`、`confirm`、`notify_user` | 需要打断用户时必须能立刻调 |
 | 工具入口 | `tool_find`、`tool_exec` | 访问隐藏工具的唯一入口 |
 | 计划 | `plan_set`、`plan_update`、`plan_show` | 多步骤任务的骨架，几乎每轮都会写 |
-| 待办 | `task_add`、`task_list`、`task_done`、`task_remove` | 会话内清单，schema 很小（合计约 0.5 KB） |
 | 技能 | `skill_list`、`skill_show` | 清单自动注入，正文要按需读 |
+| 图片 | `image_info`、`image_read`、`image_edit` | 内部任务直接用，不必先 tool_find |
+| PTY 控制台 | `pty_open`、`pty_list`、`pty_write`、`pty_read`、`pty_resize`、`pty_close` | 只在 rpc-release 启用 pty-console 后存在，其余 preset 安静忽略 |
+| 屏幕 | `computer_displays`、`computer_screenshot`、`computer_mouse_click`、`computer_mouse_move`、`computer_keyboard_type`、`computer_keyboard_key`、`computer_uia_list`、`computer_window_list`、`computer_window_click`、`computer_script_run` | 只在 rpc-release 启用 computer-use 后存在，其余 preset 安静忽略 |
 
 其余（`http_*`、`git_*`、`memory_*`、`plugin_*`、`schedule_*`、`background_*`、`subagent`、
 `skill_scaffold`、MCP 动态工具、computer/bot/team 等）走索引 + find/exec。
@@ -61,7 +82,7 @@ token），或直接暴露了索引里没列的（模型看不出有它）。
   `memory-helper`（记忆召回）走同一条通道、同一个渲染。
 - 行默认**收起**（只占一行，与工具/思考行同缩进）；点开显示**完整的工具清单**
   （`【工具索引】` + 每个隐藏工具的名字与一行说明），入参可看 `tool_find`。
-- 没有隐藏工具（`exposeAll`）时不注入也不上报，界面不会出现空的过程行。
+- 没有隐藏工具（未裁剪、全部已暴露）或 find/exec 入口不可达时不注入也不上报，界面不会出现空的过程行。
 - 来源标签可用 `injectSource` 改（默认 `工具索引`），显示为「上下文注入 · <标签>」。
 
 ## 为什么不拦执行
@@ -84,5 +105,6 @@ token），或直接暴露了索引里没列的（模型看不出有它）。
 | 测试 | 覆盖 |
 |---|---|
 | `plugins/core/agent-loop/tools_compact_internal_test.go` | 名单保留 / 名单外裁剪 / find+exec 自动补 / 拼错忽略 / 不越权加工具 |
-| `platform/bridge/tool_index_test.go` | 索引内容（列隐藏、不列已暴露、带 find/exec 用法）、条数与描述预算、`exposeAll`/未开注入/重复标记三种跳过 |
-| `scripts/package.ps1` + 打包后 `ada check` | 生成的 preset 里两份清单来自同一个 `$exposeTools` |
+| `platform/bridge/tool_index_test.go` | 索引内容（列隐藏、不列已暴露、带 find/exec 用法）、条数与描述预算、全暴露/入口不可达/未开注入/重复标记四种跳过 |
+| `scripts/tools/tool-expose-gen/main_test.go` | 单源一致性门禁：示例 preset 与事实源一致、package.ps1 不内嵌手写清单、暴露名都有注册点 |
+| `scripts/package.ps1` + 打包后 `ada check` | 生成的 preset 的 `toolsExpose` 来自 `scripts/tool-expose.json` |
