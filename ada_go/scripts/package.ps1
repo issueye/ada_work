@@ -364,6 +364,9 @@ try {
     # 只保留三类例外:互斥实现(同一服务只能有一个 provider)、审批人(默认 deny/cli 二选一)、
     # 宿主传输(rpc-* 留给需要 RPC 的宿主自己装配)。
     $agentBase = @(
+        # host-modules 是 TS 插件的机制依赖(提供 host.modules 服务);
+        # 第四批起 bridge 不再兜底,漏装会让所有 TS 插件运行时装配失败。
+        "host-modules",
         "agent-loop", "plan", "compaction-basic", "fs-local", "llm-replay",
         "seam-fs", "seam-llm", "seam-prompts", "seam-session", "seam-tools",
         "session-jsonl", "session-memory", "session-stats", "system-prompt",
@@ -383,6 +386,11 @@ try {
     $missing = @($agentAllow | Where-Object { $_ -notin $ids })
     if ($missing.Count -gt 0) {
         throw "allowlist 引用了不存在的插件: $($missing -join ', ')"
+    }
+    foreach ($allow in @($agentAllow, $workspaceAllow)) {
+        if ("host-modules" -notin $allow) {
+            throw "发布 preset allowlist 必须启用 host-modules(TS 插件依赖它提供 host.modules 服务)"
+        }
     }
 
     $dataDir = Join-Path $pkg "data"
