@@ -25,6 +25,9 @@
     "system-prompt",
     "text-helper",
     "tool-helper",
+    "seam-host",
+    "index-helper",
+    "fs-index-touch",
     "img-helper",
     "ask-helper",
     "ask-cli"
@@ -38,7 +41,7 @@
       "model": "replay",
       "toolsCompact": true,
       "toolsExpose": [
-        "read_file", "write_file", "edit_file", "list_dir", "search_files", "run_shell",
+        "read_file", "write_file", "edit_file", "list_dir", "search_files", "search_code", "run_shell",
         "ask_user", "confirm", "notify_user",
         "tool_find", "tool_exec",
         "plan_set", "plan_update", "plan_show",
@@ -51,7 +54,7 @@
       "autoInject": true,
       "exposeAll": false,
       "expose": [
-        "read_file", "write_file", "edit_file", "list_dir", "search_files", "run_shell",
+        "read_file", "write_file", "edit_file", "list_dir", "search_files", "search_code", "run_shell",
         "ask_user", "confirm", "notify_user",
         "tool_find", "tool_exec",
         "plan_set", "plan_update", "plan_show",

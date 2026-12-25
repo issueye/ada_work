@@ -121,9 +121,10 @@ try {
         $chatExe = Join-Path $binDir $chatName
         $ptyExe = Join-Path $binDir ("ada_pty" + $ext)
         $computerExe = Join-Path $binDir ("computer_use" + $ext)
+        $indexExe = Join-Path $binDir ("ada_index" + $ext)
         if ($SkipBuild) {
-            if (-not (Test-Path $chatExe) -or -not (Test-Path $ptyExe) -or -not (Test-Path $computerExe)) {
-                throw "-SkipBuild 且 -IncludeChat 要求已有 $chatExe、$ptyExe 与 $computerExe"
+            if (-not (Test-Path $chatExe) -or -not (Test-Path $ptyExe) -or -not (Test-Path $computerExe) -or -not (Test-Path $indexExe)) {
+                throw "-SkipBuild 且 -IncludeChat 要求已有 $chatExe、$ptyExe、$computerExe 与 $indexExe"
             }
         } else {
             # 与 ada_chat/build.bat 同一组发布参数:GUI 子系统只在 Windows 目标成立,
@@ -163,6 +164,13 @@ try {
                 & go -C $computerRoot build -trimpath -tags mygo_noinspector -ldflags $ptyLd -o $computerExe ./cmd/computer_use
                 if ($LASTEXITCODE -ne 0) {
                     throw "编译 computer_use 失败(exit $LASTEXITCODE)"
+                }
+                # ada_index 是全局级代码索引 sidecar：BM25+静态向量实时增量，
+                # 同样走 stdin/stdout 项目 RPC，随 bin/ 一起发布。
+                $indexRoot = Join-Path (Split-Path -Parent $chatRoot) "plugins\ada_index"
+                & go -C $indexRoot build -trimpath -tags mygo_noinspector -ldflags $ptyLd -o $indexExe ./cmd/ada_index
+                if ($LASTEXITCODE -ne 0) {
+                    throw "编译 ada_index 失败(exit $LASTEXITCODE)"
                 }
             } finally {
                 $env:GOOS = $oldChatGOOS
@@ -445,7 +453,9 @@ try {
     # 48 个工具的 schema 合计约 14 KB;按这份清单直接暴露约 20 个。
     $exposeTools = @(
         # 文件与命令:每次任务都会用到
-        "read_file", "write_file", "edit_file", "list_dir", "search_files", "run_shell",
+        # search_code 只在 rpc-release 启用 index-helper 后才出现在注册表
+        # (与下方 pty/computer 同理:其余 preset 里这个名字被安静忽略)。
+        "read_file", "write_file", "edit_file", "list_dir", "search_files", "search_code", "run_shell",
         # 与用户交互
         "ask_user", "confirm", "notify_user",
         # 访问隐藏工具的两个入口(tool-helper 会自动补,这里写出来是给人看的)
@@ -530,7 +540,7 @@ try {
                     description = "只读探索:搜索与读文件,不改任何东西"
                     prompt = "你是只读探索子代理。只回报发现、位置与不确定点;不要修改文件,不要执行命令。"
                     timeoutSeconds = 600
-                    tools = @{ allow = @("read_file", "search_files", "list_dir") }
+                    tools = @{ allow = @("read_file", "search_files", "search_code", "list_dir") }
                 }
             }
         }
@@ -599,6 +609,10 @@ try {
         "pty-console",
         # 记忆是宿主能力(host.memory.*):只在有桌面宿主的 preset 里启用。
         "memory-helper",
+        # 代码索引同样是宿主能力(host.index.*):search_code 工具与写后
+        # index.touch 通知成对启用;headless preset 里没有宿主索引,
+        # 工具只会明确失败,故不进 agent/workspace 名单。
+        "index-helper", "fs-index-touch",
         # computer_use 独立进程：screenshot/鼠标/键盘/UIA/后台窗口/脚本。
         "computer-use"
     )
@@ -614,7 +628,7 @@ try {
     foreach ($key in $agentPatch["system-prompt"].Keys) {
         $rpcSystemPrompt[$key] = $agentPatch["system-prompt"][$key]
     }
-    $rpcSystemPrompt.tools = "长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n" + $rpcSystemPrompt.tools + "`n屏幕:`n- 用户问「屏幕上是什么」或需要看界面时,先 computer_displays 选屏,再 computer_screenshot;首次会请求授权(完全权限档除外)。`n- 小字看不清时用 region 只截关心的区域(物理像素,原点在所选显示器左上角),局部不会被缩小。`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。`n消息总线:`n- 需要广播事件或订阅别人的事件时用 bus_publish / bus_subscribe / bus_list;主题、模式与限制见 bus_guide。默认 pull:消息在下一次模型请求末尾出现,不额外开一轮;要立刻处理才用 auto(有频率上限)。不要发布 sys/*、不要订阅别人的 bot/<id>/inbox;订阅有数量上限,发布有频率上限。`n- 给另一个机器人发消息优先用 bus_send(兼容 bot_send);await:true 时对方完成后会唤醒你。"
+    $rpcSystemPrompt.tools = "代码检索:`n- 找定义、相关实现或调用点先用 search_code(项目代码索引);字面精确匹配用 search_files;`n- search_code 报索引不可用时回退 search_files,不要反复重试索引。`n长期记忆:`n- 用户要求记住事实/偏好时调用 memory_write;`n- 回答涉及既往信息时先 memory_search 再引用;`n- 用户要求忘记时调用 memory_forget。`n" + $rpcSystemPrompt.tools + "`n屏幕:`n- 用户问「屏幕上是什么」或需要看界面时,先 computer_displays 选屏,再 computer_screenshot;首次会请求授权(完全权限档除外)。`n- 小字看不清时用 region 只截关心的区域(物理像素,原点在所选显示器左上角),局部不会被缩小。`n机器人协作:`n- 需要分工或让另一个机器人接手时,可用 bot_add 新建机器人:名字唯一、权限不能高于自己、工作目录默认同当前机器人(要换目录需传绝对路径),新机器人会立即启动;机器人总数上限 20。`n- 用 bot_list 查看工作台上的机器人,bot_send 以当前身份发消息(不等待回复),bot_read 查看对方最近的回复。`n- 需要调整已有机器人的名字/介绍/提示词/权限/工作目录/模型时用 bot_update:只改传出的字段,权限不能高于自己,改自己的工作目录/权限/模型会被拒绝。`n- 交接任务后不必原地等待:bot_send 传 await:true,目标完成/失败/被停止时宿主会把结果送回你的会话并唤醒你;需要立刻叫醒对方时用 bot_wake。`n- 你的会话若显示「等待唤醒」,说明还有机器人没完成;收到「已完成/没有完成/等待唤醒超时」消息后再继续。`n消息总线:`n- 需要广播事件或订阅别人的事件时用 bus_publish / bus_subscribe / bus_list;主题、模式与限制见 bus_guide。默认 pull:消息在下一次模型请求末尾出现,不额外开一轮;要立刻处理才用 auto(有频率上限)。不要发布 sys/*、不要订阅别人的 bot/<id>/inbox;订阅有数量上限,发布有频率上限。`n- 给另一个机器人发消息优先用 bus_send(兼容 bot_send);await:true 时对方完成后会唤醒你。"
     $rpcSystemPrompt.tools = "交互式 PTY:`n- 需要真实交互终端(REPL、连续输入或全屏程序)时才用 pty_open;它会在当前会话绑定的工作区新建一个 PTY 会话并返回 id。pty_list 看全部会话；pty_write {id,text} 发送文本(默认自动回车;中断 Ctrl+C 用 enter:false，text 传 U+0003)，pty_read {id,waitMs} 只返回该会话上次读取后的新输出，pty_resize {id,cols,rows} 调大小，pty_close {id} 只关这一个。多会话并行时每次都带对 id；普通构建/测试/文件读写优先 run_shell/read_file，不要把每条命令都放进 PTY。`n" + $rpcSystemPrompt.tools
     $rpcPatch["system-prompt"] = $rpcSystemPrompt
     # 记忆是宿主能力:只在有桌面宿主的 rpc preset 里打开自动召回。

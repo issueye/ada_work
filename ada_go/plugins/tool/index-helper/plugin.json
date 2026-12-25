@@ -1,0 +1,1 @@
+{"entry":"plugin.ts","host":["host"],"hostMethods":["index.*"],"id":"index-helper","inject":{"required":["tools","host"]},"kind":"ts","name":"index helper (script)","version":"0.1.0"}

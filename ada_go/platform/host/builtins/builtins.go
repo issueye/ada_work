@@ -14,6 +14,7 @@ import (
 	approvalgate "github.com/issueye/ada_go_v2/plugins/policy/approval-gate"
 	auditlog "github.com/issueye/ada_go_v2/plugins/policy/audit-log"
 	capsgate "github.com/issueye/ada_go_v2/plugins/policy/caps-gate"
+	fsindextouch "github.com/issueye/ada_go_v2/plugins/policy/fs-index-touch"
 	fsobserve "github.com/issueye/ada_go_v2/plugins/policy/fs-observe"
 	fsredact "github.com/issueye/ada_go_v2/plugins/policy/fs-redact"
 	fssandbox "github.com/issueye/ada_go_v2/plugins/policy/fs-sandbox"
@@ -96,6 +97,7 @@ func Plugins() map[string]func() contract.Plugin {
 		"caps-gate":       capsgate.Plugin,
 		"fs-redact":       fsredact.Plugin,
 		"fs-observe":      fsobserve.Plugin,
+		"fs-index-touch":  fsindextouch.Plugin,
 		"shell-redact":    shellredact.Plugin,
 		"shell-observe":   shellobserve.Plugin,
 		"img-helper":      imghelper.Plugin,

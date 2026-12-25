@@ -5,6 +5,15 @@
 
 > v0.1.1 是第一次正式标注的版本。更早的开发历史没有打 tag，见 `git log`。
 
+## 未发布
+
+### 新增：代码索引 ada_index（全局级 sidecar）
+
+- **进程本体** `plugins/ada_index/`：独立 Go 模块走 procplugin 协议 v2，一个进程管多个工作区（引用计数）。BM25 代码分词（拆 camelCase/snake_case、中文二元组）+ Model2Vec potion-code-16M-v2 静态向量 RRF 融合；Go 按声明切块、其他文本行窗口，块身份为路径+符号名+内容 hash。
+- **实时增量**：base+delta 双层（墓碑、generation 快照、超 5%/空闲压实），stat 轮询 400ms+150ms 防抖+hash 确认，`index.touch` 同步更新，查询时验鲜，改名 hash 复用；缓存原子写+delta 日志抗 Kill，重启温启动只补差。本仓冒烟：1629 文件/14886 块全量约 5 秒，touch 约 2.4ms 立即可搜，外部改约 765ms 可搜。
+- **宿主接入**：sidecar 注册表一行、hello 扩展登记 `index`（桌面+网关，移动端可用），root 只认会话绑定并校验已配置工作区，模型自带路径拒绝；`index-helper` 归全局级、每机器人三态覆盖。语义模型设置项默认关，显式开启才从 HuggingFace 下载并 SHA256 锁定校验，关/未就绪纯 BM25 明示降级。
+- **工具面**：`search_code`（readOnly，`hostMethods:["index.*"]`），结果带文件:行号与新鲜度尾行，不可用明示回退 `search_files`；fs 装饰器 `fs-index-touch` 在 Write/Edit 成功后同步通知（200ms 超时、失败不拖垮写），删除/改名靠轮询。
+
 ## v0.4.0 — 2026-12-25
 
 ### 不兼容：插件安全契约与五级等级（批 A+B）

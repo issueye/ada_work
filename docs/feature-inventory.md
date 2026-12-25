@@ -60,6 +60,7 @@
 | 会话契约与内存/JSONL 存储 | ada_go | 部分 | `ada_go/plugins/seam/session/`、`provider/session-jsonl/` | fsync、半行恢复；无多进程租约 |
 | 会话统计投影 | ada_go | 可用 | `ada_go/plugins/tool/session-stats/` | 轮次/工具/上下文估算 |
 | 长期记忆 | ada_go+ada_chat | 部分 | `ada_go/plugins/tool/memory-helper/`、`ada_chat/internal/memory/` | 存储在桌面宿主；headless 不可用 |
+| 代码索引 ada_index | plugins/ada_index+ada_chat+ada_go | 部分 | `plugins/ada_index/`、`ada_go/plugins/tool/index-helper/`、`ada_go/plugins/policy/fs-index-touch/` | 全局级 sidecar，BM25+静态向量 RRF、base+delta 实时增量；语义模型显式开启才下载，关时纯 BM25；真实窗口/移动端未验 |
 | 会话回顾 retrospect | ada_go | 部分 | `ada_go/plugins/core/retrospect/` | 回合后写记忆；退出丢在途回顾 |
 | 桌面会话管理 | ada_chat | 可用 | `ada_chat/internal/ui/sidebar.go`、`internal/app/state.go` | 搜索/归档/分支/删除撤销/重启恢复 |
 | 机器人管理与权限档位 | ada_chat | 部分 | `ada_chat/internal/ui/bots.go` | 三档权限隔离；沙箱 policy-only |
