@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "watch-policy 配置",
+  "description": "单机器人监听规则阈值:只探索不写入、plan 停滞。负数关闭对应信号。",
+  "type": "object",
+  "properties": {
+    "exploreThreshold": {
+      "type": "integer",
+      "default": 24,
+      "description": "连续只探索不写入的工具步数阈值;0 用默认 24,负数关闭。"
+    },
+    "planStaleSteps": {
+      "type": "integer",
+      "default": 40,
+      "description": "plan 建立后多少步未更新算停滞;0 用默认 40,负数关闭。"
+    }
+  },
+  "additionalProperties": false
+}

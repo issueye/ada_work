@@ -23,6 +23,7 @@ import (
 	shellguard "github.com/issueye/ada_go_v2/plugins/policy/shell-guard"
 	shellobserve "github.com/issueye/ada_go_v2/plugins/policy/shell-observe"
 	shellredact "github.com/issueye/ada_go_v2/plugins/policy/shell-redact"
+	watchpolicy "github.com/issueye/ada_go_v2/plugins/policy/watch-policy"
 	workspaceguard "github.com/issueye/ada_go_v2/plugins/policy/workspace-guard"
 	approvalcli "github.com/issueye/ada_go_v2/plugins/provider/approval-cli"
 	approvaldeny "github.com/issueye/ada_go_v2/plugins/provider/approval-deny"
@@ -101,6 +102,7 @@ func Plugins() map[string]func() contract.Plugin {
 		"shell-redact":    shellredact.Plugin,
 		"shell-observe":   shellobserve.Plugin,
 		"img-helper":      imghelper.Plugin,
+		"watch-policy":    watchpolicy.Plugin,
 	}
 }
 

@@ -1,0 +1,192 @@
+// Package watchpolicy 是单机器人监听的规则层(policy 插件):
+// 观察工具结果,识别「只探索不写入 / plan 停滞 / 写后未验证」,
+// 在下一次模型请求前注入纠正提示,并广播 watch/alert 供宿主展示。
+//
+// 与 agent-loop guard 的分工:guard 管错误连击与熔断(硬),本插件管
+// 偏离与停滞(软提示);与宿主慢路 watch 的分工:本插件在 agent 进程内
+// 秒级生效,宿主负责跨会话扫描、暂停请用户裁决与界面事件。
+// 规则阈值全部走 preset 配置,不写死在宿主或内核。
+package watchpolicy
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+// PolicyName 是插件 id。
+const PolicyName = "watch-policy"
+
+// EventAlert 是监听命中广播:宿主据此在机器人页显示事件(观察,不做门禁)。
+const EventAlert = "watch/alert"
+
+// Alert 是一次监听命中。
+type Alert struct {
+	SessionID string   `json:"sessionId,omitempty"`
+	Reasons   []string `json:"reasons"`
+	Level     string   `json:"level"` // hint / warning
+	Text      string   `json:"text"`
+}
+
+// 原因码与宿主慢路共用词表。
+const (
+	ReasonExploreOnly     = "explore-only"
+	ReasonPlanStale       = "plan-stale"
+	ReasonWriteUnverified = "write-unverified"
+)
+
+type config struct {
+	// ExploreThreshold 是连续只探索不写入的工具步数阈值;0 用默认 24,负数关闭该信号。
+	ExploreThreshold int `json:"exploreThreshold,omitempty"`
+	// PlanStaleSteps 是 plan 建立后多少步没更新算停滞;0 用默认 40,负数关闭。
+	PlanStaleSteps int `json:"planStaleSteps,omitempty"`
+}
+
+func (c config) normalize() config {
+	if c.ExploreThreshold == 0 {
+		c.ExploreThreshold = 24
+	}
+	if c.PlanStaleSteps == 0 {
+		c.PlanStaleSteps = 40
+	}
+	return c
+}
+
+type sessionState struct {
+	exploreSinceWrite int
+	writes            int
+	verified          bool
+	planSeen          bool
+	stepsSincePlan    int
+	alertedExploreAt  int
+	alertedPlanAt     int
+	pending           *Alert
+}
+
+// tracker 是纯规则引擎:喂工具结果,产出待注入提示。无 I/O,可单测回放。
+type tracker struct {
+	conf     config
+	mu       sync.Mutex
+	sessions map[string]*sessionState
+}
+
+func newTracker(conf config) *tracker {
+	return &tracker{conf: conf.normalize(), sessions: map[string]*sessionState{}}
+}
+
+var writeTools = map[string]bool{"write_file": true, "edit_file": true}
+var planTools = map[string]bool{"plan_set": true, "plan_update": true}
+
+// observe 记录一次工具结果;命中阈值时生成 pending 提示(下一次请求注入)。
+func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	st := t.sessions[call.SessionID]
+	if st == nil {
+		st = &sessionState{}
+		t.sessions[call.SessionID] = st
+	}
+	ok := res.Status == tools.StatusOK || res.Status == ""
+	st.stepsSincePlan++
+	if planTools[call.Name] && ok {
+		st.planSeen = true
+		st.stepsSincePlan = 0
+		st.alertedPlanAt = 0
+	}
+	if writeTools[call.Name] && ok {
+		st.writes++
+		st.verified = false
+		st.exploreSinceWrite = 0
+		st.alertedExploreAt = 0
+	} else {
+		st.exploreSinceWrite++
+		if call.Name == "run_shell" && ok && st.writes > 0 {
+			st.verified = true
+		}
+	}
+	var reasons []string
+	var lines []string
+	if t.conf.ExploreThreshold > 0 && st.exploreSinceWrite >= t.conf.ExploreThreshold &&
+		st.exploreSinceWrite >= st.alertedExploreAt+t.conf.ExploreThreshold {
+		st.alertedExploreAt = st.exploreSinceWrite
+		reasons = append(reasons, ReasonExploreOnly)
+		lines = append(lines, fmt.Sprintf("已连续 %d 个工具步只探索未写入:基于已有信息立即落盘第一版,或派 subagent 并行调研,或直接给出结论,不要继续扫描。", st.exploreSinceWrite))
+		if st.writes > 0 && !st.verified {
+			reasons = append(reasons, ReasonWriteUnverified)
+			lines = append(lines, "本轮已有写入但未验证:先跑构建/测试确认,再继续改。")
+		}
+	}
+	if t.conf.PlanStaleSteps > 0 && st.planSeen && st.stepsSincePlan >= t.conf.PlanStaleSteps &&
+		st.stepsSincePlan >= st.alertedPlanAt+t.conf.PlanStaleSteps {
+		st.alertedPlanAt = st.stepsSincePlan
+		reasons = append(reasons, ReasonPlanStale)
+		lines = append(lines, fmt.Sprintf("plan 已 %d 步未更新:用 plan_update 同步进度与验收证据,或说明为何偏离计划。", st.stepsSincePlan))
+	}
+	if len(reasons) == 0 {
+		return nil
+	}
+	alert := &Alert{
+		SessionID: call.SessionID,
+		Reasons:   reasons,
+		Level:     "hint",
+		Text:      "【监听提醒】" + strings.Join(lines, ""),
+	}
+	st.pending = alert
+	return alert
+}
+
+// takePending 取走某会话待注入提示(注入一次即清,不重复打扰)。
+func (t *tracker) takePending(sessionID string) *Alert {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	st := t.sessions[sessionID]
+	if st == nil || st.pending == nil {
+		return nil
+	}
+	alert := st.pending
+	st.pending = nil
+	return alert
+}
+
+// Plugin 返回 watch-policy 插件。
+func Plugin() contract.Plugin {
+	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
+		var conf config
+		if err := cfg.Decode(&conf); err != nil {
+			return nil, contract.Fail(contract.CodeInvalid, "watch-policy: 解析配置失败: %v", err)
+		}
+		tr := newTracker(conf)
+		ctx.On(tools.EventResult, func(_ context.Context, _ contract.Context, args []any) (any, error) {
+			if len(args) == 0 {
+				return nil, nil
+			}
+			payload, ok := args[0].(map[string]any)
+			if !ok {
+				return nil, nil
+			}
+			call, _ := payload["call"].(tools.CallInfo)
+			res, _ := payload["result"].(tools.Result)
+			if alert := tr.observe(call, res); alert != nil {
+				ctx.Emit(EventAlert, *alert)
+			}
+			return nil, nil
+		})
+		ctx.OnWaterfall(llm.EventRequest, func(_ context.Context, _ contract.Context, input any, next contract.Next) (any, error) {
+			if req, ok := input.(*llm.Request); ok && req != nil {
+				if alert := tr.takePending(req.SessionID); alert != nil {
+					req.Messages = append(req.Messages, llm.Message{
+						Role:    llm.RoleSystem,
+						Content: []llm.Block{{Kind: llm.BlockText, Text: alert.Text}},
+					})
+				}
+			}
+			return next(input)
+		})
+		return nil, nil
+	})
+}
