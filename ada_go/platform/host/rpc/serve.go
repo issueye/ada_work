@@ -73,7 +73,8 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 	defer func() { _ = conn.Close() }()
 
 	// 能力清单与 旧协议的 initialize 同源(platform/host/hostcaps),只是换成 hello 的形状。
-	// 版本号留空(ada 没有编译期版本变量),宿主应按「未知」展示。
+	// 版本与提交随 hello 报告:桌面 footer/能力抽屉据此核对运行时是否同批,
+	// 旧运行时两项皆空,宿主明示警告而不是按「未知」静默。
 	// 清单在每次 hello 时现算,不在 Serve 启动时算一次定死:on-demand
 	// 插件首轮 prompt 才挂载,启动快照里没有它们的工具(search_code 等),
 	// 桌面能力页会长期少一截、插件明细工具为空;现算后激活过的连接
@@ -86,6 +87,7 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 		}
 		return seamcontrol.HelloReply{
 			Server:     "ada",
+			Version:    version.Build,
 			Commit:     version.Commit,
 			Caps:       hostcaps.Collect(ctx, app, manifests...),
 			Extensions: nil,

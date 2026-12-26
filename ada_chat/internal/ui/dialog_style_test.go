@@ -140,14 +140,15 @@ func TestLeftPanesUsePageBackground(t *testing.T) {
 	if got := img.RGBAAt(979, 44); got != warm {
 		t.Fatalf("标题栏下方右侧应直接是设置页 Surface %v、不留卡片外边距: right=%v", warm, got)
 	}
-	// 窗口最外沿的圆角由系统裁切，取样避开四个角上的圆角像素。
+	// 窗口最外沿的圆角由系统裁切，取样避开四个角上的圆角像素；
+	// 底部约 23px 是全局 footer 常驻带，设置页铺到 footer 上沿为止。
 	for _, edge := range []struct {
 		x, y int
 		want color.RGBA
 	}{
 		{979, 620, warm},
-		{500, 715, warm},
-		{100, 715, nav},
+		{500, 690, warm},
+		{100, 690, nav},
 	} {
 		if got := img.RGBAAt(edge.x, edge.y); got != edge.want {
 			t.Fatalf("设置整页应铺满到窗口边缘, 像素 (%d,%d) = %v, want %v", edge.x, edge.y, got, edge.want)

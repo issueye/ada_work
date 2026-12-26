@@ -35,7 +35,7 @@ func main() {
 	case "targets":
 		fmt.Println(strings.Join(targetNames, "\n"))
 	case "version", "--version", "-version":
-		fmt.Printf("ada_pack %s %s %s\n", Version, Commit, BuildTime)
+		fmt.Printf("ada_pack %s %s %s\n", orDash(Version), orDash(Commit), orDash(BuildTime))
 	case "screenshot": // 无头渲染截图(验证窄窗布局)
 		os.Exit(cmdScreenshot(args[1:]))
 	case "help", "--help", "-h":
@@ -104,3 +104,4 @@ func orDash(s string) string {
 	}
 	return s
 }
+

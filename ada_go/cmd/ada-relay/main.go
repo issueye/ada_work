@@ -54,7 +54,7 @@ func main() {
 // run 把参数解析和运行期失败分开：用法/配置错误返回 2，监听或运行失败返回 1。
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if wantsVersion(args) {
-		fmt.Fprintf(stdout, "%s %s\n", "ada-relay", version.String())
+		fmt.Fprintln(stdout, version.Line("ada-relay"))
 		return 0
 	}
 	cfg, err := parseOptions(args)

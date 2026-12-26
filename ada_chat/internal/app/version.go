@@ -22,7 +22,7 @@ func VersionText() string {
 	return Version + "(提交 " + Commit + ")"
 }
 
-// VersionShort 是侧栏底部常驻的短版本：v<版本> · <提交>，dev 构建明示 dev，
+// VersionShort 是短版本：v<版本> · <提交>，dev 构建明示 dev，
 // 用户一眼能核对自己跑的是哪一版（旧 exe 未换新时 paused 等旧行为即源于此）。
 func VersionShort() string {
 	if Version == "" || Version == "dev" {

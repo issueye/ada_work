@@ -14,11 +14,12 @@ import (
 // 它只描述 agent 进程装了哪些工具与插件;技能属于工作区,由 Skills 单独扫描。
 // nil 表示对端没有报告(非 ada 的 RPC agent),界面显示「未知」而不是 0。
 type Capabilities struct {
-	// RuntimeCommit 是 agent 运行时(ada.exe)构建提交;旧运行时为空。
-	// 与桌面自身提交不一致时界面明示,避免旧运行时静默跑旧插件逻辑。
-	RuntimeCommit string   `json:"runtimeCommit,omitempty"`
-	Tools         []string `json:"tools,omitempty"`
-	Plugins       []string `json:"plugins,omitempty"`
+	// RuntimeVersion/RuntimeCommit 是 agent 运行时(ada.exe)版本与构建提交;
+	// 旧运行时为空。与桌面自身提交不一致时界面明示,避免旧运行时静默跑旧插件逻辑。
+	RuntimeVersion string   `json:"runtimeVersion,omitempty"`
+	RuntimeCommit  string   `json:"runtimeCommit,omitempty"`
+	Tools          []string `json:"tools,omitempty"`
+	Plugins        []string `json:"plugins,omitempty"`
 	// ToolDetails/PluginDetails 是 agent 在 hello 里附带的展示明细。旧 agent
 	// 可能只报名字：界面按 Tools/Plugins 兜底，仍显示名称但不编造说明。
 	ToolDetails   []CapTool   `json:"toolDetails,omitempty"`

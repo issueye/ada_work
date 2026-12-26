@@ -135,11 +135,17 @@ type UI struct {
 	modelDeleteIdx   int
 	userMenu         bool
 	// idleDraft 是「无进展中断(分钟)」的输入草稿;留空表示跟随默认(10 分钟)。
-	idleDraft   string
-	showKey     bool
-	renameUp    bool
-	renameDraft string
-	confirmDel  bool
+	idleDraft string
+	showKey   bool
+	// compReport 是五件套版本检测快照(footer/关于页/详情弹窗共用,
+	// 见 component_versions.go);compProbing 防重复探测,compDialogUp
+	// 是详情弹窗开合。
+	compReport   *app.ComponentReport
+	compProbing  bool
+	compDialogUp bool
+	renameUp     bool
+	renameDraft  string
+	confirmDel   bool
 	// deleteID 是「移除」要删的对话;0 表示用当前对话(旧入口的默认)。
 	deleteID   int
 	approvalUp bool
@@ -522,16 +528,22 @@ func (u *UI) Root(c *mui.Context) {
 			// 标题栏的齿轮仍能用:常规设置作为独立页替换引导内容，退出后回到引导。
 			if u.settingsPageOpen {
 				u.settingsPageView(c, tk)
+				u.appFooter(c, tk)
+				u.componentDialog(c, tk)
 				u.flushNotices(c)
 				return
 			}
 			if u.providerPageOpen {
 				u.providerPageView(c, tk)
+				u.appFooter(c, tk)
+				u.componentDialog(c, tk)
 				u.flushNotices(c)
 				return
 			}
 			u.onboardingPage(c, tk)
+			u.appFooter(c, tk)
 			u.capsDrawer(c)
+			u.componentDialog(c, tk)
 			u.flushNotices(c)
 			return
 		}
@@ -581,6 +593,10 @@ func (u *UI) Root(c *mui.Context) {
 		if !u.capsDocked(c) && !u.capsOnHostPage() {
 			u.capsDrawer(c)
 		}
+		// 全局 footer 常驻窗口底部:桌面+ada 版本与同批状态(替代侧栏
+		// 版本行);用量/缓存行仍在输入框下方,不重复版本信息。
+		u.appFooter(c, tk)
+		u.componentDialog(c, tk)
 		u.renameDialog(c)
 		u.deleteDialog(c)
 		u.botDialog(c)

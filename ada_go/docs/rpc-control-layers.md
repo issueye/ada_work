@@ -64,7 +64,7 @@ type Invoker interface {
 
 | 方法 | 方向 | 入参 | 返回 | 说明 |
 |---|---|---|---|---|
-| `hello` | 宿主 → agent | `HelloRequest{clientName, extensions[], features{}}` | `HelloReply{server, version, caps{tools,plugins,toolDetails,pluginDetails}, extensions}` | 取代 `initialize`；不建会话，可重复调用 |
+| `hello` | 宿主 → agent | `HelloRequest{clientName, extensions[], features{}}` | `HelloReply{server, version, commit, caps{tools,plugins,toolDetails,pluginDetails}, extensions}` | 取代 `initialize`；不建会话，可重复调用。version/commit 是运行时构建版本与提交（旧运行时为空），桌面 footer/能力抽屉据此核对同批 |
 | `session.create` | 宿主 → agent | `CreateRequest{title, cwd?, meta?}` | `SessionInfo` | `cwd` 经 `workspace.Locator` 映射为工作区 ID |
 | `session.load` | 宿主 → agent | `LoadRequest{sessionId, cwd?, history?}` | `SessionInfo`；`history=true` 时 `LoadReply{session, updates}` | 按 id 恢复会话；`cwd` 可重新绑定工作区 |
 | `session.list` | 宿主 → agent | `{}` | `SessionInfo[]` | 按 session id 升序 |

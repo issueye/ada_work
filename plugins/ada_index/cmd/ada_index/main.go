@@ -12,8 +12,12 @@ import (
 	adaindex "ada_chat/ada_index"
 )
 
-// Commit 由构建脚本 -ldflags -X main.Commit 注入，与 ada-chat 同批核对。
-var Commit = ""
+// Commit/BuildTime 由构建脚本 -ldflags -X main.Commit/main.BuildTime
+// 注入，与 ada-chat 同批核对（桌面关于页逐件比对提交）。
+var (
+	Commit    = ""
+	BuildTime = ""
+)
 
 func main() {
 	cfg, err := parseArgs(os.Args[1:])
@@ -44,7 +48,7 @@ func parseArgs(args []string) (*adaindex.Config, error) {
 		}
 		switch name {
 		case "--version", "-version":
-			fmt.Printf("ada_index %s %s\n", adaindex.Version, Commit)
+			fmt.Printf("ada_index %s %s %s\n", adaindex.Version, orDash(Commit), orDash(BuildTime))
 			return nil, nil
 		case "--data-dir", "-data-dir", "--model-dir", "-model-dir":
 			if !hasValue {
@@ -64,4 +68,12 @@ func parseArgs(args []string) (*adaindex.Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// orDash 是 --version 一行口径的缺失占位:字段数恒定,桌面按空格切分核对。
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }

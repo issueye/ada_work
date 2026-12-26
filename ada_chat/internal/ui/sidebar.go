@@ -537,11 +537,9 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 		}
 		user.Children(func() {
 			userAvatar(c, tk, 26)
-			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				mui.Text(c, u.App.UserName()).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine()
-				// 版本常驻侧栏底部：核对跑的是哪一版不用进设置（旧 exe 行为差异先看这里）。
-				mui.Text(c, app.VersionShort()).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
-			})
+			// 版本已移到全局 footer 常驻展示,侧栏用户区只留名字,不重复。
+			mui.Text(c, u.App.UserName()).FontSize(13).FontWeight(500).TextColor(tk.Text).
+				SingleLine().Grow(1).Basis(0).MinWidth(0)
 			// 展开时箭头朝下,收起时朝上:同一帧里跟着状态变。
 			icon := lucide.ChevronUp()
 			if u.userMenu {

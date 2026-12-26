@@ -649,13 +649,8 @@ func (u *UI) settingsOtherGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			},
 		}
 	}
-	commit, buildTime := app.Commit, app.BuildTime
-	if commit == "" {
-		commit = "（dev 构建，未注入）"
-	}
-	if buildTime == "" {
-		buildTime = "（dev 构建，未注入）"
-	}
+	// 五件套版本检测与 footer 共用一份快照;进关于页时确保已探测。
+	u.ensureComponentProbe(false)
 	health := plugins.BuiltinHealth{Expected: plugins.ExpectedBuiltinCount()}
 	healthDesc := "插件宿主未启动，内置面板未装载"
 	if u.Plugins != nil {
@@ -667,9 +662,64 @@ func (u *UI) settingsOtherGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			healthDesc += "。未找到插件根（需 exe 旁 plugins/ 配套目录）"
 		}
 	}
+	aboutItems := []components.SettingsItem{
+		about("app-version", "应用版本", "仓库根 VERSION；dev 表示本地调试构建，不是发布版", app.VersionText()),
+	}
+	// 五件逐件核对:版本·提交·构建时间 + 状态(同批绿、不一致/缺失/
+	// 未报告红)。ada 运行时不在同批时内置插件修复不生效,必须看得见。
+	if u.compReport != nil {
+		for _, comp := range u.compReport.Components {
+			comp := comp
+			aboutItems = append(aboutItems, components.SettingsItem{
+				ID: "component-" + comp.Name, Title: comp.Label,
+				Description: "与桌面提交核对；五件与 plugins/ 应同批换新",
+				Keywords:    []string{"版本", "关于", "version", "提交", "构建", comp.Name},
+				Build: func(c *mui.Context) {
+					tk := theme.TokensOf(c)
+					mui.Column(c).Gap(spaceXS).Children(func() {
+						// 值可换行、状态不收缩:右栏窄时先保「不一致」三字完整。
+						mui.Row(c).Gap(spaceLG).AlignItems(mui.Start).Children(func() {
+							mui.Text(c, componentValueText(comp)).FontSize(fontCaption).
+								TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
+							mui.Text(c, comp.Status.Label()).FontSize(fontCaption).
+								TextColor(componentStatusColor(tk, comp.Status)).SingleLine().Shrink(0)
+						})
+						if comp.Detail != "" || comp.Path != "" {
+							detail := comp.Detail
+							if comp.Path != "" {
+								if detail != "" {
+									detail += " · "
+								}
+								detail += comp.Path
+							}
+							mui.Text(c, detail).FontSize(11).TextColor(tk.TextTertiary)
+						}
+					})
+				},
+			})
+		}
+		aboutItems = append(aboutItems,
+			about("plugins-count", "plugins 配套", "与 exe 同目录的插件目录计数", pluginsCountText(u.compReport)))
+	} else {
+		aboutItems = append(aboutItems,
+			about("components-probing", "五件套版本", "逐件 --version 核对提交", "检测中…"))
+	}
+	aboutItems = append(aboutItems, components.SettingsItem{
+		ID: "components-recheck", Title: "重新检测",
+		Description: "换新文件后不必重启桌面即可复核五件提交",
+		Keywords:    []string{"版本", "检测", "version", "提交"},
+		Build: func(c *mui.Context) {
+			label := "重新检测"
+			if u.compProbing {
+				label = "检测中…"
+			}
+			if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.compProbing {
+				u.ensureComponentProbe(true)
+			}
+		},
+	})
 	return []components.SettingsGroup{
-		{ID: "about", Title: "关于", Items: []components.SettingsItem{
-			about("app-version", "应用版本", "仓库根 VERSION；dev 表示本地调试构建，不是发布版", app.VersionText()),
+		{ID: "about", Title: "关于", Items: append(aboutItems, []components.SettingsItem{
 			{
 				ID: "builtin-plugin-health", Title: "内置插件装载", Description: healthDesc,
 				Keywords: []string{"插件装载", "内置插件", "缺失", "plugins"},
@@ -678,10 +728,7 @@ func (u *UI) settingsOtherGroups(f *form.Form[app.Prefs]) []components.SettingsG
 					mui.Text(c, builtinHealthText(health)).FontSize(fontCaption).TextColor(tk.TextSecondary)
 				},
 			},
-			about("app-commit", "构建提交", "与 GitHub main 对照即可确认是否已换新版", commit),
-			about("app-build-time", "构建时间", "三件套（ada-chat/ada_index/computer_use）应同批构建、提交一致", buildTime),
-			about("sidecar-version", "sidecar 核对", "ada_index / computer_use 各自 --version 打印版本与提交，应与上面提交一致", "见 --version"),
-		}},
+		}...)},
 		{ID: "onboarding", Items: []components.SettingsItem{{
 			ID: "rerun-onboarding", Title: "设置向导",
 			Description: "重新走一遍首次引导：数据目录、机器人根目录、agent 与供应商。",

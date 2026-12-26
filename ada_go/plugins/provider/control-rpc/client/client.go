@@ -35,19 +35,20 @@ type Update = control.Update
 
 // Capabilities 是 hello 报告的能力清单的宿主视图;nil 表示对端没报。
 type Capabilities struct {
-	// RuntimeCommit 是 agent 运行时构建提交;旧运行时为空。
-	RuntimeCommit string
-	Tools         []string
-	Plugins       []string
-	ToolDetails   []control.CapTool
-	PluginDetails []control.CapPlugin
+	// RuntimeVersion/RuntimeCommit 是 agent 运行时版本与构建提交;旧运行时为空。
+	RuntimeVersion string
+	RuntimeCommit  string
+	Tools          []string
+	Plugins        []string
+	ToolDetails    []control.CapTool
+	PluginDetails  []control.CapPlugin
 }
 
 // CapabilitiesOf 把 hello 应答折成 Capabilities。
 func CapabilitiesOf(rep control.HelloReply) *Capabilities {
 	return &Capabilities{
-		RuntimeCommit: rep.Commit,
-		Tools:         rep.Caps.Tools, Plugins: rep.Caps.Plugins,
+		RuntimeVersion: rep.Version, RuntimeCommit: rep.Commit,
+		Tools: rep.Caps.Tools, Plugins: rep.Caps.Plugins,
 		ToolDetails: rep.Caps.ToolDetails, PluginDetails: rep.Caps.PluginDetails,
 	}
 }

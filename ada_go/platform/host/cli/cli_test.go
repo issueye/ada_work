@@ -106,18 +106,19 @@ func TestPlanJSON(t *testing.T) {
 	}
 }
 
-//  5. version → 打印版号与平台。版号由构建期注入,源码构建时是 dev;
-//     这里只守「命令在、格式对」,具体版号不写死(否则每升一次版都要改测试)。
+//  5. version/--version → 同口径一行「ada <版本> <提交> <构建时间>
+//     (平台)」,与各 sidecar 的 --version 一致,桌面据此核对同批。
+//     版号由构建期注入,源码构建时是 dev;这里只守格式,不写死版号。
 func TestVersionCommand(t *testing.T) {
-	code, out, _ := run("version")
-	if code != 0 {
-		t.Fatalf("version 应成功,code=%d", code)
-	}
-	if !strings.HasPrefix(out, "ada ") || !strings.Contains(out, version.Build) {
-		t.Fatalf("版本输出不对: %q(应为 ada %s…)", out, version.Build)
-	}
-	if !strings.Contains(out, runtime.GOOS+"/"+runtime.GOARCH) {
-		t.Fatalf("版本输出应带平台: %q", out)
+	for _, arg := range []string{"version", "--version", "-version"} {
+		code, out, _ := run(arg)
+		if code != 0 {
+			t.Fatalf("%s 应成功,code=%d", arg, code)
+		}
+		want := version.Line("ada") + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")\n"
+		if out != want {
+			t.Fatalf("%s 输出不对: %q 期望 %q", arg, out, want)
+		}
 	}
 }
 

@@ -94,7 +94,8 @@ func (s *Service) Invoke(ctx context.Context, method string, params json.RawMess
 
 // hello 返回 agent 侧的握手信息。
 //
-// 版本号留空(ada 没有编译期版本变量,空表示未知);能力表空表示「未枚举」,
+// 版本/提交由宿主层 rpc 应答填充(插件层不 import platform/version),
+// 这里留空;能力表空表示「未枚举」,
 // 宿主不应据此禁用方法——具体扩展仍由运行时的扩展协商决定。
 func (s *Service) hello(raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) > 0 && string(raw) != "null" {

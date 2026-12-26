@@ -79,7 +79,7 @@ func TestVersionHelpAndBadOptions(t *testing.T) {
 	if code := run(context.Background(), []string{"-version"}, &out, &errOut); code != 0 {
 		t.Fatalf("-version 应返回 0，实际 %d: %s", code, errOut.String())
 	}
-	if got, want := out.String(), "ada-relay "+version.String()+"\n"; got != want {
+	if got, want := out.String(), version.Line("ada-relay")+"\n"; got != want {
 		t.Fatalf("版本输出 = %q，期望 %q", got, want)
 	}
 

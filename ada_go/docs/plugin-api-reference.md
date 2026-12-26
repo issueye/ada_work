@@ -44,7 +44,7 @@
 
 | 命令 | 签名 | 最小示例 | 输出判读 / 错误口径 |
 |---|---|---|---|
-| `version` | `ada version` | `ada version` | 一行 `ada <版号>(<os>/<arch>)`；源码直跑版号是 `dev`，发布包版号来自仓库 `VERSION` 构建期注入。恒 0 |
+| `version` | `ada version`（或 `ada --version` / `ada -version`） | `ada --version` | 一行 `ada <版号> <提交> <构建时间> (<os>/<arch>)`，与各 sidecar 的 `--version` 同口径（缺失字段 `-` 占位），桌面 footer/关于页据此核对五件同批；源码直跑版号是 `dev`，发布包版号来自仓库 `VERSION` 构建期注入。恒 0 |
 | `plan` | `ada plan <目录\|--preset 文件> [-json]` | `ada plan --preset examples/rpc/rpc.preset.json` | 只算依赖图不挂载：`清单(N)`、`顺序: a → b`、`警告:` / `问题:` 逐行，末行 `结果: 可装配`（0）/ `结果: 不可装配`（1）。`-json` 字段 `ok`/`plugins`/`order`/`warnings`/`problems`。加载失败（清单坏、preset 不存在）打 `加载失败:` 并以 1 退出 |
 | `inspect` | `ada inspect <目录\|--preset 文件> [-json] [-chain]` | `ada inspect --preset examples/rpc/rpc.preset.json -chain` | 真挂载 startup 插件（懒插件只列 `懒激活未挂载(N,…)`，不替它付挂载成本）后打印 `顺序` / `fibers`（状态/epoch/parent）/ `services`（provider/dependents）/ `effects` / `events`；`-chain` 另打 fs/shell/workspace 装饰器链优先级（外层到内层）。`-json` 字段 `order`/`fibers`/`services`/`effects`/`events`/`chains`/`deferred`。计划不可执行时同 `plan` 的问题行 + 1 |
 | `caps` | `ada caps <目录\|--preset 文件> [-json]` | `ada caps <插件目录>` | 静态授权检查（不挂载）：逐行 `<id>@<版本> trust=<信任> caps=<声明或(无)>`，末行 `结果: 可授权`（0）/ `结果: 不可授权` + stderr `授权失败:`（1）。`-json` 字段 `ok`/`error`/`plugins[{id,version,trust,caps}]`。信任不足（如 third-party 声明 `fs.write`）在这里被拒，原理见 [caps.md](caps.md) |

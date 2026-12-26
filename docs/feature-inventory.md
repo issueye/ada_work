@@ -151,6 +151,7 @@
 | 桌面整包 -IncludeChat | ada_go | 部分 | `ada_go/scripts/package.ps1` | 含 ada_chat/ada_pty/computer_use |
 | 移动 Android 打包 | ada_mobile | 部分 | `ada_mobile/build.bat` | APK/AAB 调试签名 |
 | 机器人保活 | ada_chat | 部分 | `ada_chat/internal/bot/keeper.go` | 崩溃重启 P0；挂死探活未做 |
+| 五件套版本检测+全局 footer | ada_chat | 可用 | `ada_chat/internal/app/components.go`、`ada_chat/internal/ui/component_versions.go` | 启动逐件 `--version` 核对提交，footer 常驻桌面/ada 版本，不一致/缺失/旧版未报告警告，关于页逐件列；已连接进程以 hello 复核 |
 | 单一服务单进程 | ada_chat | 未完成 | `ada_chat/docs/single-service.md` | 统一记忆已落地（leader 作用域共享），单进程仍是设计、待 spike 判据 |
 
 ## 8. 已放弃（明确不做/已移除）

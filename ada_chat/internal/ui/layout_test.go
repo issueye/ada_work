@@ -26,7 +26,9 @@ func TestDialogLayerKeepsPageHeight(t *testing.T) {
 	if !ok {
 		t.Fatal("找不到输入框底部状态行")
 	}
-	if r.Y < 820 {
-		t.Fatalf("页面没有铺满窗口:输入框状态行在 y=%v,应接近窗口底部(900)", r.Y)
+	// 全局 footer 常驻占底部约 23px,输入框状态行在其上方;
+	// 阈值仍远高于「占位分走一半高度」时的上半截位置。
+	if r.Y < 800 {
+		t.Fatalf("页面没有铺满窗口:输入框状态行在 y=%v,应接近窗口底部(900,footer 之上)", r.Y)
 	}
 }

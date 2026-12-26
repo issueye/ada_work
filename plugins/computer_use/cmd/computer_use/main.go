@@ -11,12 +11,16 @@ import (
 
 const version = "0.3.0"
 
-// Commit 由构建脚本 -ldflags -X main.Commit 注入，与 ada-chat 同批核对。
-var Commit = ""
+// Commit/BuildTime 由构建脚本 -ldflags -X main.Commit/main.BuildTime
+// 注入，与 ada-chat 同批核对（桌面关于页逐件比对提交）。
+var (
+	Commit    = ""
+	BuildTime = ""
+)
 
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
-		fmt.Printf("computer_use %s %s\n", version, Commit)
+		fmt.Printf("computer_use %s %s %s\n", version, orDash(Commit), orDash(BuildTime))
 		return
 	}
 	mode, err := resolveDesktopMode(os.Args[1:], os.Getenv("ADA_COMPUTER_DESKTOP"))
@@ -60,4 +64,12 @@ func resolveDesktopMode(args []string, env string) (string, error) {
 		return "", fmt.Errorf("computer_use: 未知桌面模式 %q（可选 virtual 或 interactive）", mode)
 	}
 	return mode, nil
+}
+
+// orDash 是 --version 一行口径的缺失占位:字段数恒定,桌面按空格切分核对。
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }

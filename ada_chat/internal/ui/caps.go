@@ -822,8 +822,12 @@ func runtimeCommitLine(caps *app.Capabilities, desktopCommit string) string {
 	if caps.RuntimeCommit == "" {
 		return "Agent 运行时未报告提交(旧版 ada.exe):请与桌面同批换新,否则内置插件修复不生效"
 	}
-	if desktopCommit != "" && caps.RuntimeCommit != desktopCommit {
-		return "Agent 运行时提交 " + caps.RuntimeCommit + " 与桌面 " + desktopCommit + " 不一致:请同批换新 ada.exe"
+	ver := ""
+	if caps.RuntimeVersion != "" {
+		ver = "版本 " + caps.RuntimeVersion + " · "
 	}
-	return "Agent 运行时提交 " + caps.RuntimeCommit
+	if desktopCommit != "" && caps.RuntimeCommit != desktopCommit {
+		return "Agent 运行时" + ver + "提交 " + caps.RuntimeCommit + " 与桌面 " + desktopCommit + " 不一致:请同批换新 ada.exe"
+	}
+	return "Agent 运行时" + ver + "提交 " + caps.RuntimeCommit
 }

@@ -54,7 +54,7 @@ func TestPlanDesktopWindows(t *testing.T) {
 	// 桌面目标必须带 ada Agent 运行时:Go 内置插件编译在 ada.exe 里,
 	// 只交付桌面四件套会让机器人继续跑旧运行时。
 	runtime := strings.Join(steps[0].args, " ")
-	for _, want := range []string{"ada.exe", "./cmd/ada", "version.Commit=abc1234"} {
+	for _, want := range []string{"ada.exe", "./cmd/ada", "version.Commit=abc1234", "version.BuildTime=2026-12-26T00:00:00Z"} {
 		if !strings.Contains(runtime, want) {
 			t.Errorf("ada 运行时参数缺 %q: %s", want, runtime)
 		}
@@ -65,7 +65,16 @@ func TestPlanDesktopWindows(t *testing.T) {
 			t.Errorf("ada_chat 参数缺 %q: %s", want, chat)
 		}
 	}
-	// ada_pty 必须控制台子系统。
+	// ada_pty 必须控制台子系统;三件 sidecar 都注入提交+构建时间,
+	// 桌面 footer/关于页逐件 --version 核对同批。
+	for _, i := range []int{2, 3, 4} {
+		sidecar := strings.Join(steps[i].args, " ")
+		for _, want := range []string{"main.Commit=abc1234", "main.BuildTime=2026-12-26T00:00:00Z"} {
+			if !strings.Contains(sidecar, want) {
+				t.Errorf("sidecar 步骤 %d 参数缺 %q: %s", i, want, sidecar)
+			}
+		}
+	}
 	pty := strings.Join(steps[2].args, " ")
 	if strings.Contains(pty, "windowsgui") {
 		t.Errorf("ada_pty 不应 windowsgui: %s", pty)

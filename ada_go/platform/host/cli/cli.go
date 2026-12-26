@@ -61,6 +61,9 @@ func RunWithIO(args []string, in io.Reader, out, errOut io.Writer) int {
 		usage(errOut)
 		return 2
 	}
+	if args[0] == "--version" || args[0] == "-version" {
+		return cmdVersion(out)
+	}
 	if start, err := os.Getwd(); err == nil {
 		defer func() { _ = os.Chdir(start) }()
 	}
@@ -114,7 +117,7 @@ func RunWithIO(args []string, in io.Reader, out, errOut io.Writer) int {
 
 func usage(w io.Writer) {
 	fmt.Fprint(w, `用法:
-  ada version                                 打印版本(发布包里的版号来自仓库 VERSION)
+  ada version|--version                       打印版本/提交/构建时间(发布包里的版号来自仓库 VERSION)
   ada plan    <插件目录|--preset 文件> [-json]
   ada up      <插件目录|--preset 文件>
   ada inspect <插件目录|--preset 文件> [-json] [-chain]
@@ -559,12 +562,14 @@ func cmdAgent(args []string, out, errOut io.Writer) int {
 	return 0
 }
 
-// cmdVersion 打印版本号。
+// cmdVersion 打印版本号：与各 sidecar 同口径的一行
+// 「ada <版本> <提交> <构建时间>」后附平台，桌面端启动时据此核对
+// 运行时是否与桌面同批（旧运行时不认 --version，只会走 usage 退出 2）。
 //
-// 版号在构建期由 scripts/build.ps1 从仓库根的 VERSION 文件读出来、经 -ldflags -X
+// 版号在构建期由 ada_pack 从仓库根的 VERSION 文件读出来、经 -ldflags -X
 // 注入 platform/version；源码直接 go build 时是 dev，一眼能看出「不是发布版」。
 func cmdVersion(out io.Writer) int {
-	fmt.Fprintf(out, "ada %s(%s/%s)\n", version.String(), runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(out, "%s (%s/%s)\n", version.Line("ada"), runtime.GOOS, runtime.GOARCH)
 	return 0
 }
 

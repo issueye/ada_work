@@ -182,8 +182,8 @@ func ext(goos string) string {
 // plan 生成构建步骤。ldflags 口径与既有脚本一致:
 //   - ada_chat: -trimpath -tags mygo_noinspector,Windows 加 windowsgui,
 //     注入 app.Version/Commit/BuildTime + mygo.production=1
-//   - sidecar: 同上但控制台子系统(ada_pty 必须),注入 main.Commit
-//   - ada_go 命令: 注入 platform/version.Build/Commit
+//   - sidecar: 同上但控制台子系统(ada_pty 必须),注入 main.Commit/BuildTime
+//   - ada_go 命令: 注入 platform/version.Build/Commit/BuildTime
 func (c *Config) plan(ver, commit, buildTime string) []step {
 	e := ext(c.GOOS)
 	bin := func(name string) string { return filepath.Join(c.OutDir, "bin", name+e) }
@@ -214,10 +214,12 @@ func (c *Config) plan(ver, commit, buildTime string) []step {
 			" -X ada_chat/internal/app.Commit=" + commit +
 			" -X ada_chat/internal/app.BuildTime=" + buildTime
 	}
-	sidecarLd := strip + "-X github.com/egoist/mygo.production=1 -X main.Commit=" + commit
-	ptyLd := strip + "-X github.com/egoist/mygo.production=1"
+	sidecarLd := strip + "-X github.com/egoist/mygo.production=1 -X main.Commit=" + commit +
+		" -X main.BuildTime=" + buildTime
+	ptyLd := sidecarLd
 	goLd := strip + "-X github.com/issueye/ada_go_v2/platform/version.Build=" + ver +
-		" -X github.com/issueye/ada_go_v2/platform/version.Commit=" + commit
+		" -X github.com/issueye/ada_go_v2/platform/version.Commit=" + commit +
+		" -X github.com/issueye/ada_go_v2/platform/version.BuildTime=" + buildTime
 
 	desktop := func() {
 		// ada 运行时必须随桌面一起交付:agent-loop/ada:prompt shim 等 Go

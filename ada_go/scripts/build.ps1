@@ -35,6 +35,7 @@ try {
     }
     $commit = ""
     try { $commit = (& git rev-parse --short HEAD 2>$null).Trim() } catch { $commit = "" }
+    $buildTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     Write-Host "版本：$ver（提交 $(if ($commit) { $commit } else { '未知' })）"
 
     # ada-relay 是可单独部署到公网主机的轻量中继进程，随桌面发行物的 bin/ 一并编译。
@@ -56,7 +57,8 @@ try {
         if ($StripDebug) { $flags += @("-s", "-w") }
         $flags += @(
             "-X", "github.com/issueye/ada_go_v2/platform/version.Build=$ver",
-            "-X", "github.com/issueye/ada_go_v2/platform/version.Commit=$commit"
+            "-X", "github.com/issueye/ada_go_v2/platform/version.Commit=$commit",
+            "-X", "github.com/issueye/ada_go_v2/platform/version.BuildTime=$buildTime"
         )
         $ldflags = $flags -join " "
         foreach ($cmd in $commands) {
