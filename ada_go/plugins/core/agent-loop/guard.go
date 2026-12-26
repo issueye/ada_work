@@ -121,6 +121,11 @@ var verifyTools = map[string]bool{"run_shell": true, "shell": true}
 // observe 记录一次工具结果:连击/累计/相同调用/写入与验证信号。
 func (g *turnGuard) observe(call tools.CallInfo, tr tools.Result) {
 	g.toolCalls++
+	// policy 拒绝(审批/探索预算硬闸)不是工具失败:拒绝文案本身就是
+	// 转向指令,计入连击会让硬闸的收窄被熔断成停轮,违背监听永不停轮。
+	if tr.Status == tools.StatusDenied {
+		return
+	}
 	name := call.Name
 	category, failed := errorCategory(tr)
 	if !failed {

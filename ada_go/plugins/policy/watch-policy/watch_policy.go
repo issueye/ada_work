@@ -2,9 +2,15 @@
 // 观察工具结果,识别「只探索不写入 / plan 停滞 / 写后未验证」,
 // 在下一次模型请求前注入纠正提示,并广播 watch/alert 供宿主展示。
 //
+// 批 Q 探索预算硬闸:连续探索步数达阈值(默认 12)后收窄工具面——
+// 经 tools Guard 同步拒绝探索类调用,只放行 plan/subagent/写入/
+// ask_user/验证,拒绝文案给可操作转向;转向成功自动恢复。
+// 宿主慢路 correct 强纠正被无视 2 次同样升级到收窄。
+// 硬闸收窄工具面、不是终止:全程不停轮,模型始终有转向出路。
+//
 // 与 agent-loop guard 的分工:guard 管错误连击与熔断(硬),本插件管
-// 偏离与停滞(软提示);与宿主慢路 watch 的分工:本插件在 agent 进程内
-// 秒级生效,宿主负责跨会话扫描、暂停请用户裁决与界面事件。
+// 偏离与停滞;与宿主慢路 watch 的分工:本插件在 agent 进程内秒级
+// 生效并握有工具面,宿主负责跨会话扫描与界面事件。
 // 规则阈值全部走 preset 配置,不写死在宿主或内核。
 package watchpolicy
 
@@ -25,14 +31,19 @@ import (
 // PolicyName 是插件 id。
 const PolicyName = "watch-policy"
 
-// EventAlert 是监听命中广播:宿主据此在机器人页显示事件(观察,不做门禁)。
+// EventAlert 是监听命中广播:宿主据此在机器人页显示事件。
 const EventAlert = "watch/alert"
+
+// CorrectMarker 是宿主慢路 correct 强纠正注入文本的前缀,与
+// ada_chat bot_watch 的 botWatchText 共用词表:快路在 llm 请求
+// 历史里数它,判定 correct 是否被无视。改一处必须改另一处。
+const CorrectMarker = "【监听·correct】"
 
 // Alert 是一次监听命中。
 type Alert struct {
 	SessionID string   `json:"sessionId,omitempty"`
 	Reasons   []string `json:"reasons"`
-	Level     string   `json:"level"` // hint / warning
+	Level     string   `json:"level"` // hint / warning / correct
 	Text      string   `json:"text"`
 }
 
@@ -44,11 +55,13 @@ const (
 )
 
 type config struct {
-	// ExploreThreshold 是连续只探索不写入的工具步数阈值;0 用默认 12,负数关闭该信号。
-	// 命中 hint 后再探索 exploreWarningExtra 步未写入,升 warning 强制先 plan_set。
+	// ExploreThreshold 是连续只探索不写入的工具步数阈值:达阈值注入
+	// 纠正并收窄工具面(硬闸)。0 用默认 12,负数关闭探索信号与硬闸。
 	ExploreThreshold int `json:"exploreThreshold,omitempty"`
 	// PlanStaleSteps 是 plan 建立后多少步没更新算停滞;0 用默认 40,负数关闭。
 	PlanStaleSteps int `json:"planStaleSteps,omitempty"`
+	// DisableExploreGate 关闭硬闸收窄,只保留 hint→warning 软提示阶梯。
+	DisableExploreGate bool `json:"disableExploreGate,omitempty"`
 }
 
 func (c config) normalize() config {
@@ -61,10 +74,18 @@ func (c config) normalize() config {
 	return c
 }
 
-// exploreWarningExtra 是 hint 后允许再探索的步数:超过仍未写入升 warning。
+// exploreWarningExtra 是关硬闸时 hint 后允许再探索的步数:超过升 warning。
 const exploreWarningExtra = 8
 
+// correctIgnoredLimit 是 correct 被无视几次后升级到收窄。
+const correctIgnoredLimit = 2
+
+// maxSameAlertText 是同一文案注入上限:超过去重抑制,靠变文案/硬闸推进,
+// 不再同文刷屏(真实会话 correct 同文注入 20 次被无视的教训)。
+const maxSameAlertText = 2
+
 type sessionState struct {
+	turnID            string
 	exploreSinceWrite int
 	writes            int
 	verified          bool
@@ -73,9 +94,30 @@ type sessionState struct {
 	alertedExploreAt  int
 	alertedPlanAt     int
 	pending           *Alert
+	// 硬闸状态:收窄中、被拒计数(文案计数)、收窄轮次(变文案)。
+	narrowed       bool
+	gateDenied     int
+	narrowEpisodes int
+	// correct 跟踪:历史已见数、待观察是否被无视、已无视次数。
+	correctSeen    int
+	correctPending bool
+	correctIgnored int
+	// 注入去重:最近文案与连发次数。
+	lastAlertText  string
+	sameAlertCount int
 }
 
-// tracker 是纯规则引擎:喂工具结果,产出待注入提示。无 I/O,可单测回放。
+// release 转向成功后放行:探索预算重置、工具面恢复、correct 计数清零。
+func (st *sessionState) release() {
+	st.exploreSinceWrite = 0
+	st.alertedExploreAt = 0
+	st.narrowed = false
+	st.gateDenied = 0
+	st.correctPending = false
+	st.correctIgnored = 0
+}
+
+// tracker 是纯规则引擎:喂工具结果,产出待注入提示与硬闸判定。无 I/O,可单测回放。
 type tracker struct {
 	conf     config
 	mu       sync.Mutex
@@ -86,12 +128,61 @@ func newTracker(conf config) *tracker {
 	return &tracker{conf: conf.normalize(), sessions: map[string]*sessionState{}}
 }
 
+func (t *tracker) gateEnabled() bool {
+	return t.conf.ExploreThreshold > 0 && !t.conf.DisableExploreGate
+}
+
+// state 取会话状态;轮次变化重置探索预算与硬闸(新一轮用户指令
+// 不继承上一轮的收窄),plan 停滞计数保留跨轮。
+func (t *tracker) state(sessionID, turnID string) *sessionState {
+	st := t.sessions[sessionID]
+	if st == nil {
+		st = &sessionState{turnID: turnID}
+		t.sessions[sessionID] = st
+		return st
+	}
+	if turnID != "" && st.turnID != "" && turnID != st.turnID {
+		st.release()
+		st.writes = 0
+		st.verified = false
+		st.pending = nil
+		// correctSeen/narrowEpisodes 跨轮保留:历史里的旧 correct
+		// 不在新一轮重复计数,收窄文案轮次也不回退造成同文。
+	}
+	if turnID != "" {
+		st.turnID = turnID
+	}
+	return st
+}
+
 var writeTools = map[string]bool{"write_file": true, "edit_file": true}
 
 // progressTools 是不计探索的推进型工具:plan 同步、委派、后台等待。
 var progressTools = map[string]bool{
 	"plan_set": true, "plan_update": true, "subagent": true,
 	"background_wait": true, "background_status": true, "background_list": true,
+}
+
+// narrowAllowTools 是收窄后仍放行的工具面:plan(建/同步/看)、委派、
+// 写入、向用户明示阻塞(ask/confirm/notify)、后台等待与取消。
+// 完成/阻塞没有专用工具:完成靠 plan_update 带 evidence 收尾,
+// 阻塞靠 plan_update 标 blocked 或 ask_user,都在放行面内。
+// 验证型 run_shell/background_run 按参数另行放行(isVerifyShell)。
+var narrowAllowTools = map[string]bool{
+	"plan_set": true, "plan_update": true, "plan_show": true,
+	"subagent": true, "edit_file": true, "write_file": true,
+	"ask_user": true, "confirm": true, "notify_user": true,
+	"background_wait": true, "background_status": true,
+	"background_list": true, "background_cancel": true,
+}
+
+// neutralTools 不计探索也不算转向:向用户提问/通知、看 plan、停后台。
+var neutralTools = map[string]bool{
+	"ask_user": true, "confirm": true, "notify_user": true,
+	"plan_show": true, "background_cancel": true,
+	// tool_exec 是元工具:内层调用按真实工具名计数与判定,
+	// 外层本身不重复计数;收窄时外层直接拒绝,提示改直调目标工具。
+	"tool_exec": true,
 }
 
 // verifyRe 识别验证型 shell 命令(构建/测试/检查)。
@@ -111,15 +202,76 @@ func isVerifyShell(call tools.CallInfo, writes int) bool {
 
 var planTools = map[string]bool{"plan_set": true, "plan_update": true}
 
-// observe 记录一次工具结果;命中阈值时生成 pending 提示(下一次请求注入)。
-func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
+// isExploreCall 分类:非写入/推进/中性/验证的调用都算探索
+// (read_file/search_files/search_code/list_dir/只读 shell/skill/memory 检索等)。
+func isExploreCall(call tools.CallInfo, writes int) bool {
+	return !writeTools[call.Name] && !progressTools[call.Name] &&
+		!neutralTools[call.Name] && !isVerifyShell(call, writes)
+}
+
+// exemptOrigin 子代理调用豁免计数与硬闸:派 subagent 本身就是转向,
+// 子代理的调研不该被父会话的探索预算收窄(其会话独立计数会误伤
+// 只读调研)。tool_exec 内层与根会话同口径,不豁免。
+func exemptOrigin(origin string) bool {
+	return strings.HasPrefix(origin, "subagent:")
+}
+
+// check 是 tools Guard:收窄期间同步拒绝探索类调用,回可操作转向提示。
+// 拒绝不是终止:放行面始终含 plan/写入/subagent/ask_user/验证。
+func (t *tracker) check(_ context.Context, call tools.CallInfo) error {
+	if exemptOrigin(call.Origin) || !t.gateEnabled() {
+		return nil
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	st := t.sessions[call.SessionID]
-	if st == nil {
-		st = &sessionState{}
-		t.sessions[call.SessionID] = st
+	st := t.state(call.SessionID, call.TurnID)
+	if !st.narrowed || narrowAllowTools[call.Name] || isVerifyShell(call, st.writes) {
+		return nil
 	}
+	st.gateDenied++
+	return fmt.Errorf("【探索预算硬闸】本轮已连续 %d 个工具步只探索未写入,工具面已收窄:这次 %s 被拒绝(第 %d 次被拒),不要换个探索工具重试。立即转向其一:plan_set/plan_update 建计划或标 blocked、edit_file/write_file 落盘第一版、subagent 委派并行调研、ask_user 明示阻塞;验证型 run_shell(构建/测试)仍放行。转向成功后自动恢复全部工具,任务不终止。",
+		st.exploreSinceWrite, call.Name, st.gateDenied)
+}
+
+// noteCorrect 记录请求历史里宿主 correct 注入的累计数:新增即置
+// 待观察,之后仍探索算被无视。历史被压缩导致计数回落时取最大值,
+// 不重复计数同一条。
+func (t *tracker) noteCorrect(sessionID, turnID string, seen int) {
+	if seen <= 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	st := t.state(sessionID, turnID)
+	if seen > st.correctSeen {
+		st.correctSeen = seen
+		st.correctPending = true
+	}
+}
+
+// emitAlert 注入去重:同文连发超过上限抑制(返回 nil),变文案才再发。
+func (st *sessionState) emitAlert(alert *Alert) *Alert {
+	if alert.Text == st.lastAlertText {
+		if st.sameAlertCount >= maxSameAlertText {
+			return nil
+		}
+		st.sameAlertCount++
+	} else {
+		st.lastAlertText = alert.Text
+		st.sameAlertCount = 1
+	}
+	st.pending = alert
+	return alert
+}
+
+// observe 记录一次工具结果;命中阈值时生成 pending 提示(下一次请求注入)。
+func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
+	if exemptOrigin(call.Origin) {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	st := t.state(call.SessionID, call.TurnID)
 	ok := res.Status == tools.StatusOK || res.Status == ""
 	st.stepsSincePlan++
 	if planTools[call.Name] && ok {
@@ -127,36 +279,66 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 		st.stepsSincePlan = 0
 		st.alertedPlanAt = 0
 	}
-	if writeTools[call.Name] && ok {
-		st.writes++
-		st.verified = false
-		st.exploreSinceWrite = 0
-		st.alertedExploreAt = 0
-	} else if progressTools[call.Name] || isVerifyShell(call, st.writes) {
-		// 推进/验证不计探索:跑测试验证不是扫描,连跑多少步都不误报。
-		// 与宿主慢路 bot_watch 同口径。
-		if call.Name == "run_shell" || call.Name == "background_run" {
-			st.verified = true
-		}
-	} else {
-		st.exploreSinceWrite++
-	}
 	var reasons []string
 	var lines []string
 	level := "hint"
-	if t.conf.ExploreThreshold > 0 && st.exploreSinceWrite >= t.conf.ExploreThreshold {
-		// 第一档 hint 在阈值处;hint 后再探索 exploreWarningExtra 步升 warning,
-		// 之后每 exploreWarningExtra 步重复 warning,直到写入重置。
+	switch {
+	case writeTools[call.Name] && ok:
+		st.writes++
+		st.verified = false
+		st.release()
+	case (planTools[call.Name] || call.Name == "subagent") && ok:
+		// 转向:建 plan/同步 plan/委派成功即放行恢复。
+		st.release()
+	case progressTools[call.Name]:
+		// 后台等待类推进不计探索,也不解除收窄(等的是已委派的工作)。
+	case isVerifyShell(call, st.writes):
+		// 验证不计探索:跑测试验证不是扫描,连跑多少步都不误报。
+		// 与宿主慢路 bot_watch 同口径。验证成功算转向,放行恢复。
+		if ok {
+			st.verified = true
+			st.release()
+		}
+	case neutralTools[call.Name]:
+		// 提问/通知/看 plan 不计探索,也不解除收窄。
+	default:
+		// 探索类。收窄期间被硬闸拒绝的探索冻结计数:拒绝本身是
+		// 纠正信号,不再累积步数刷屏,也不算 correct 被无视的新证据。
+		if st.narrowed && res.Status == tools.StatusDenied {
+			break
+		}
+		st.exploreSinceWrite++
+		if st.correctPending {
+			st.correctPending = false
+			st.correctIgnored++
+			if st.correctIgnored >= correctIgnoredLimit && t.gateEnabled() && !st.narrowed {
+				st.narrowed = true
+				st.narrowEpisodes++
+				reasons = append(reasons, ReasonExploreOnly)
+				level = "correct"
+				lines = append(lines, fmt.Sprintf("【监听强纠正】宿主 correct 强纠正已被无视 %d 次仍在探索,工具面现已收窄(本轮第 %d 次):只许 plan_set/plan_update/subagent/edit_file/write_file/ask_user 与验证型 run_shell,探索类调用将被拒绝。立即转向落盘/委派/明示阻塞,转向成功自动恢复,不停轮。", st.correctIgnored, st.narrowEpisodes))
+			}
+		}
+	}
+	if len(reasons) == 0 && t.conf.ExploreThreshold > 0 && st.exploreSinceWrite >= t.conf.ExploreThreshold {
+		// 硬闸开启:达阈值即收窄并强纠正一次;关硬闸:旧阶梯
+		// hint 后再探索 exploreWarningExtra 步升 warning。
 		due := st.alertedExploreAt == 0 ||
-			st.exploreSinceWrite >= st.alertedExploreAt+exploreWarningExtra
+			(!t.gateEnabled() && st.exploreSinceWrite >= st.alertedExploreAt+exploreWarningExtra)
 		if due {
 			warning := st.alertedExploreAt > 0
 			st.alertedExploreAt = st.exploreSinceWrite
 			reasons = append(reasons, ReasonExploreOnly)
-			if warning {
+			switch {
+			case t.gateEnabled():
+				st.narrowed = true
+				st.narrowEpisodes++
+				level = "correct"
+				lines = append(lines, fmt.Sprintf("【监听强纠正】已连续 %d 个工具步只探索未写入,探索预算用尽,工具面现已收窄(本轮第 %d 次):只许 plan_set/plan_update/subagent/edit_file/write_file/ask_user 与验证型 run_shell,探索类调用将被拒绝并回转向提示。基于已有信息立即落盘第一版,或派 subagent 并行调研,或 ask_user 明示阻塞;转向成功自动恢复全部工具,不停轮。", st.exploreSinceWrite, st.narrowEpisodes))
+			case warning:
 				level = "warning"
 				lines = append(lines, fmt.Sprintf("【监听警告】已连续 %d 个工具步只探索未写入,提醒后仍未推进:立即先 plan_set 建计划(步骤带 acceptance),然后落盘第一版;确实被阻塞就明确说明阻塞,不要继续扫描。", st.exploreSinceWrite))
-			} else {
+			default:
 				lines = append(lines, fmt.Sprintf("已连续 %d 个工具步只探索未写入:基于已有信息立即落盘第一版,或派 subagent 并行调研,或直接给出结论,不要继续扫描。", st.exploreSinceWrite))
 			}
 			if st.writes > 0 && !st.verified {
@@ -174,14 +356,12 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 	if len(reasons) == 0 {
 		return nil
 	}
-	alert := &Alert{
+	return st.emitAlert(&Alert{
 		SessionID: call.SessionID,
 		Reasons:   reasons,
 		Level:     level,
 		Text:      "【监听提醒】" + strings.Join(lines, ""),
-	}
-	st.pending = alert
-	return alert
+	})
 }
 
 // takePending 取走某会话待注入提示(注入一次即清,不重复打扰)。
@@ -197,14 +377,25 @@ func (t *tracker) takePending(sessionID string) *Alert {
 	return alert
 }
 
-// Plugin 返回 watch-policy 插件。
+// Plugin 返回 watch-policy 插件:inject tools 注册硬闸 Guard。
 func Plugin() contract.Plugin {
 	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		var conf config
 		if err := cfg.Decode(&conf); err != nil {
 			return nil, contract.Fail(contract.CodeInvalid, "watch-policy: 解析配置失败: %v", err)
 		}
+		reg, err := contract.Service[*tools.Registry](ctx, "tools")
+		if err != nil {
+			return nil, err
+		}
 		tr := newTracker(conf)
+		// 硬闸走 Guard 同步拒绝(强制逻辑不走事件);Effect 托管,
+		// 插件卸载/重载时撤销,不留旧 tracker 的闸。
+		if _, err := ctx.Effect("explore-gate", func() (contract.Dispose, error) {
+			return reg.Guard(tr.check)
+		}); err != nil {
+			return nil, err
+		}
 		ctx.On(tools.EventResult, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) == 0 {
 				return nil, nil
@@ -231,6 +422,19 @@ func Plugin() contract.Plugin {
 		})
 		ctx.OnWaterfall(llm.EventRequest, func(_ context.Context, _ contract.Context, input any, next contract.Next) (any, error) {
 			if req, ok := input.(*llm.Request); ok && req != nil {
+				// 数历史里宿主 correct 注入:新增一条即待观察是否被无视。
+				seen := 0
+				for _, m := range req.Messages {
+					if m.Role != llm.RoleUser {
+						continue
+					}
+					for _, b := range m.Content {
+						if b.Kind == llm.BlockText && strings.HasPrefix(b.Text, CorrectMarker) {
+							seen++
+						}
+					}
+				}
+				tr.noteCorrect(req.SessionID, req.TurnID, seen)
 				if alert := tr.takePending(req.SessionID); alert != nil {
 					req.Messages = append(req.Messages, llm.Message{
 						Role:    llm.RoleSystem,
@@ -241,5 +445,5 @@ func Plugin() contract.Plugin {
 			return next(input)
 		})
 		return nil, nil
-	})
+	}).WithInject("tools")
 }

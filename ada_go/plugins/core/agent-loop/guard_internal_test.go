@@ -93,3 +93,19 @@ func TestGuardSnapshotAndIdle(t *testing.T) {
 		t.Fatal("写后 shell 成功应记为已验证")
 	}
 }
+
+// 批 Q:policy 拒绝(探索预算硬闸/审批)不是工具失败,连拒不熔断不停轮。
+func TestGuardDeniedNeverTrips(t *testing.T) {
+	g := newTurnGuard(3)
+	call := tools.CallInfo{Name: "read_file", Args: json.RawMessage(`{"path":"a"}`)}
+	denied := tools.Result{Status: tools.StatusDenied, Content: []llm.Block{{Kind: llm.BlockText, Text: "【探索预算硬闸】工具面已收窄"}}}
+	for i := 0; i < 10; i++ {
+		g.observe(call, denied)
+	}
+	if g.tripped != nil || g.hint != "" || g.toolErrors != 0 {
+		t.Fatalf("policy 拒绝不应计失败连击: tripped=%+v hint=%q errors=%d", g.tripped, g.hint, g.toolErrors)
+	}
+	if _, hit := g.shortCircuit(call); hit {
+		t.Fatal("policy 拒绝不应进相同调用短路")
+	}
+}

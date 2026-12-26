@@ -267,3 +267,33 @@ func TestBotWatchCorrectCarriesPlanRemainder(t *testing.T) {
 		}
 	}
 }
+
+// 批 Q:correct 同文最多注入 2 次,之后变文案;全程不停轮。
+func TestBotWatchCorrectSameTextDedup(t *testing.T) {
+	now := time.Now()
+	a := &App{
+		Bots:     []*Bot{{ID: 1, Name: "程序员"}},
+		Sessions: []*Session{runningSession(1, 1, exploreTools(40))},
+	}
+	cfg := DefaultWatchConfig()
+	// hint/warning/correct 后继续同信号扫描:探索数不变,correct 文案同文。
+	for i := 0; i < 8; i++ {
+		at := now.Add(time.Duration(i*3) * time.Minute)
+		a.Sessions[0].Updated = at
+		if got := a.scanBotSessions(at, cfg); got != 1 {
+			t.Fatalf("第 %d 次扫描应干预 1 次,实际 %d", i, got)
+		}
+	}
+	counts := map[string]int{}
+	for _, ev := range a.Sessions[0].WatchEvents {
+		counts[ev.Text]++
+		if counts[ev.Text] > 2 {
+			t.Fatalf("同文注入超过 2 次: %q x%d", ev.Text, counts[ev.Text])
+		}
+	}
+	evs := a.Sessions[0].WatchEvents
+	last := evs[len(evs)-1]
+	if last.Level != "correct" || !strings.Contains(last.Text, "同文不再重复") || !a.Sessions[0].Running() {
+		t.Fatalf("封顶 correct 应变文案且不停轮: %+v", last)
+	}
+}

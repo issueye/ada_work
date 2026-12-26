@@ -58,12 +58,92 @@ func TestPlanStaleAlert(t *testing.T) {
 	}
 }
 
-// 批 N:默认阈值 12;hint 后再探索 8 步升 warning 强制先 plan_set。
-func TestExploreDefaultThresholdAndWarningEscalation(t *testing.T) {
+// 批 Q:默认阈值 12;达阈值硬闸收窄工具面,探索类被拒回转向提示,
+// 转向成功放行恢复,全程不停轮(放行面始终可用)。
+func TestExploreGateNarrowsAndReleases(t *testing.T) {
 	tr := newTracker(config{PlanStaleSteps: -1})
 	if tr.conf.ExploreThreshold != 12 {
 		t.Fatalf("默认 explore 阈值应为 12,实际 %d", tr.conf.ExploreThreshold)
 	}
+	call := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t1"}
+	for i := 0; i < 11; i++ {
+		if a := tr.observe(call, okResult()); a != nil {
+			t.Fatalf("未达阈值不应提醒: %+v", a)
+		}
+	}
+	if err := tr.check(nil, call); err != nil {
+		t.Fatalf("未收窄不应拒绝: %v", err)
+	}
+	a := tr.observe(call, okResult())
+	if a == nil || a.Level != "correct" || !strings.Contains(a.Text, "收窄") {
+		t.Fatalf("12 步应强纠正并收窄: %+v", a)
+	}
+	// 探索类被拒:read/search/list/只读 shell/tool_exec 都拒,文案可操作且计数变文案。
+	denied := tools.Result{Status: tools.StatusDenied}
+	for _, name := range []string{"read_file", "search_files", "search_code", "list_dir", "tool_exec"} {
+		c := tools.CallInfo{Name: name, SessionID: "s", TurnID: "t1"}
+		err := tr.check(nil, c)
+		if err == nil || !strings.Contains(err.Error(), "plan_set") || !strings.Contains(err.Error(), "ask_user") {
+			t.Fatalf("收窄后 %s 应被拒并给转向提示: %v", name, err)
+		}
+		// 被拒结果冻结计数,不刷屏提醒。
+		if got := tr.observe(c, denied); got != nil {
+			t.Fatalf("被拒不应再提醒: %+v", got)
+		}
+	}
+	shell := tools.CallInfo{Name: "run_shell", SessionID: "s", TurnID: "t1", Args: []byte(`{"command":"ls ~/go/pkg/mod"}`)}
+	if err := tr.check(nil, shell); err == nil {
+		t.Fatal("只读检索 shell 应被拒")
+	}
+	// 放行面:plan/subagent/写入/ask_user/验证 shell 不停轮。
+	for _, name := range []string{"plan_set", "plan_update", "plan_show", "subagent", "edit_file", "write_file", "ask_user"} {
+		if err := tr.check(nil, tools.CallInfo{Name: name, SessionID: "s", TurnID: "t1"}); err != nil {
+			t.Fatalf("收窄后 %s 应放行: %v", name, err)
+		}
+	}
+	verify := tools.CallInfo{Name: "run_shell", SessionID: "s", TurnID: "t1", Args: []byte(`{"command":"go test ./..."}`)}
+	if err := tr.check(nil, verify); err != nil {
+		t.Fatalf("验证型 shell 应放行: %v", err)
+	}
+	// 转向(plan_set 成功)放行恢复,探索预算重置。
+	tr.observe(tools.CallInfo{Name: "plan_set", SessionID: "s", TurnID: "t1"}, okResult())
+	if err := tr.check(nil, call); err != nil {
+		t.Fatalf("转向后应恢复: %v", err)
+	}
+	for i := 0; i < 11; i++ {
+		if got := tr.observe(call, okResult()); got != nil {
+			t.Fatalf("转向后应重新计数: %+v", got)
+		}
+	}
+	// 再次达阈值再次收窄;写入转向同样放行。
+	if a := tr.observe(call, okResult()); a == nil || !strings.Contains(a.Text, "第 2 次") {
+		t.Fatalf("第二次收窄应变文案: %+v", a)
+	}
+	tr.observe(tools.CallInfo{Name: "write_file", SessionID: "s", TurnID: "t1"}, okResult())
+	if err := tr.check(nil, call); err != nil {
+		t.Fatalf("写入后应恢复: %v", err)
+	}
+	// 新一轮不继承收窄。
+	for i := 0; i < 12; i++ {
+		tr.observe(call, okResult())
+	}
+	next := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t2"}
+	if err := tr.check(nil, next); err != nil {
+		t.Fatalf("新一轮不应继承收窄: %v", err)
+	}
+	// 子代理调用豁免:派 subagent 是转向,其调研不被父预算收窄。
+	for i := 0; i < 12; i++ {
+		tr.observe(next, okResult())
+	}
+	sub := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t2", Origin: "subagent:research"}
+	if err := tr.check(nil, sub); err != nil {
+		t.Fatalf("子代理应豁免硬闸: %v", err)
+	}
+}
+
+// 关硬闸保留旧阶梯:hint 后再探索 8 步升 warning,不拒绝任何调用。
+func TestExploreGateDisabledKeepsLadder(t *testing.T) {
+	tr := newTracker(config{PlanStaleSteps: -1, DisableExploreGate: true})
 	call := tools.CallInfo{Name: "read_file", SessionID: "s"}
 	var a *Alert
 	for i := 0; i < 12; i++ {
@@ -71,6 +151,9 @@ func TestExploreDefaultThresholdAndWarningEscalation(t *testing.T) {
 	}
 	if a == nil || a.Level != "hint" {
 		t.Fatalf("12 步应 hint: %+v", a)
+	}
+	if err := tr.check(nil, call); err != nil {
+		t.Fatalf("关硬闸不应拒绝: %v", err)
 	}
 	for i := 0; i < 7; i++ {
 		if got := tr.observe(call, okResult()); got != nil {
@@ -81,12 +164,49 @@ func TestExploreDefaultThresholdAndWarningEscalation(t *testing.T) {
 	if a == nil || a.Level != "warning" || !strings.Contains(a.Text, "plan_set") {
 		t.Fatalf("hint 后再探索 8 步应 warning 强制 plan_set: %+v", a)
 	}
-	// 写入重置阶梯。
-	tr.observe(tools.CallInfo{Name: "write_file", SessionID: "s"}, okResult())
-	for i := 0; i < 11; i++ {
-		if got := tr.observe(call, okResult()); got != nil {
-			t.Fatalf("写入后应重新计数: %+v", got)
-		}
+}
+
+// correct 被无视 2 次升级收窄;转向清零;同文注入 ≤2 次去重。
+func TestCorrectIgnoredEscalatesAndDedup(t *testing.T) {
+	tr := newTracker(config{ExploreThreshold: 100, PlanStaleSteps: -1})
+	read := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t1"}
+	// 第一条 correct 后仍探索:无视 1 次,不收窄。
+	tr.noteCorrect("s", "t1", 1)
+	tr.observe(read, okResult())
+	if err := tr.check(nil, read); err != nil {
+		t.Fatalf("无视 1 次不应收窄: %v", err)
+	}
+	// 同一条 correct 在历史里重复出现不重复计数。
+	tr.noteCorrect("s", "t1", 1)
+	tr.observe(read, okResult())
+	if err := tr.check(nil, read); err != nil {
+		t.Fatalf("同一条 correct 不应重复计无视: %v", err)
+	}
+	// 第二条 correct 后仍探索:无视 2 次升级收窄。
+	tr.noteCorrect("s", "t1", 2)
+	a := tr.observe(read, okResult())
+	if a == nil || a.Level != "correct" || !strings.Contains(a.Text, "无视 2 次") {
+		t.Fatalf("无视 2 次应升级收窄并强纠正: %+v", a)
+	}
+	if err := tr.check(nil, read); err == nil {
+		t.Fatal("升级后探索应被拒")
+	}
+	// 转向放行且清零无视计数。
+	tr.observe(tools.CallInfo{Name: "subagent", SessionID: "s", TurnID: "t1"}, okResult())
+	if err := tr.check(nil, read); err != nil {
+		t.Fatalf("subagent 转向后应恢复: %v", err)
+	}
+	// 去重:同文连发第 3 次抑制。
+	st := tr.state("s", "t1")
+	same := &Alert{SessionID: "s", Level: "correct", Text: "同文"}
+	if st.emitAlert(same) == nil || st.emitAlert(same) == nil {
+		t.Fatal("同文前 2 次应放行")
+	}
+	if st.emitAlert(same) != nil {
+		t.Fatal("同文第 3 次应去重抑制")
+	}
+	if st.emitAlert(&Alert{SessionID: "s", Level: "correct", Text: "变文案"}) == nil {
+		t.Fatal("变文案应放行")
 	}
 }
 

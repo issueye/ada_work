@@ -30,7 +30,7 @@ const (
 	WatchReasonContextHigh     = "context-high"
 )
 
-// 慢路阈值:快路 12 步 hint、20 步 warning;慢路 16 步介入。
+// 慢路阈值:快路 12 步硬闸收窄工具面;慢路 16 步介入。
 // 阶梯 hint→warning→correct(强纠正),任何原因都不停轮:验证阶段
 // 误报、任务 3/4 时被 paused 终止的教训后,paused 阶梯整删。
 const (
@@ -57,6 +57,11 @@ type botWatchState struct {
 	level   int
 	lastAt  time.Time
 	lastKey string
+	// 同文去重:同一文案最多注入 2 次,之后变文案(批 Q;真实会话
+	// correct 同文注入 20 次被无视,刷屏不产生新信息)。
+	lastText string
+	sameText int
+	corrects int
 }
 
 // botWatchSignals 是从当前回合工具序列算出的信号快照。
@@ -183,6 +188,8 @@ func botWatchReasons(s *Session, sig botWatchSignals, now time.Time, cfg WatchCo
 
 func botWatchText(bot *Bot, sess *Session, sig botWatchSignals, reasons []string, level string) string {
 	var sb strings.Builder
+	// 【监听·correct】前缀与快路 watch-policy 的 CorrectMarker 共用
+	// 词表:快路据此数 correct 被无视次数,无视 2 次升级收窄工具面。
 	fmt.Fprintf(&sb, "【监听·%s】%s", level, bot.Name)
 	parts := []string{}
 	for _, r := range reasons {
@@ -295,7 +302,8 @@ func (a *App) scanBotSessions(now time.Time, cfg WatchConfig) int {
 		st.level++
 		st.lastAt = now
 		// 阶梯 hint→warning→correct(强纠正);任何信号都不停轮,
-		// 强纠正注入具体下一步后继续生成,阶梯封顶 correct 重复注入。
+		// 强纠正注入具体下一步后继续生成,阶梯封顶 correct;同文
+		// 最多 2 次后变文案,被无视 2 次由快路硬闸收窄工具面。
 		level := "hint"
 		if st.level == 2 {
 			level = "warning"
@@ -303,6 +311,21 @@ func (a *App) scanBotSessions(now time.Time, cfg WatchConfig) int {
 			level = "correct"
 		}
 		text := botWatchText(bot, s, sig, reasons, level)
+		if level == "correct" {
+			st.corrects++
+		}
+		// 同文去重:同一文案最多注入 2 次;再犯变文案明示次数与
+		// 硬闸收窄,不再同文刷屏。lastText 存原文案,变文案每次数
+		// 不同,保证任一确切文案 ≤2 次。
+		if text == st.lastText {
+			st.sameText++
+			if st.sameText > 2 {
+				text = fmt.Sprintf("%s(第 %d 次强纠正,同文不再重复:快路探索预算硬闸已收窄工具面,请按被拒提示转向 plan/落盘/subagent/ask_user,不要继续探索。)", text, st.corrects)
+			}
+		} else {
+			st.lastText = text
+			st.sameText = 1
+		}
 		s.WatchEvents = append(s.WatchEvents, BotWatchEvent{At: now, Level: level, Reasons: reasons, Text: text, Source: "慢路"})
 		if len(s.WatchEvents) > botWatchMaxEvents {
 			s.WatchEvents = s.WatchEvents[len(s.WatchEvents)-botWatchMaxEvents:]
@@ -419,7 +442,7 @@ func (a *App) WatchPanelInfo() WatchPanelInfo {
 	info := WatchPanelInfo{
 		GlobalEnabled: WatchConfigFromPrefs(a.Prefs, nil).Enabled,
 		Thresholds: []string{
-			"快路 watch-policy:连续 12 步只探索未写入 → hint;再探索 8 步 → warning 强制先 plan_set(preset exploreThreshold 可改)",
+			"快路 watch-policy:连续 12 步只探索未写入 → 探索预算硬闸收窄工具面(只许 plan/subagent/写入/ask_user/验证,探索类调用被拒回转向提示),转向成功自动恢复(preset exploreThreshold 可改,disableExploreGate 可关硬闸只留软提示)",
 			"快路 plan 停滞:plan 建立后 40 步未更新 → hint(preset planStaleSteps 可改)",
 			"慢路宿主扫描:16 步只探索 / 工具同类失败连击 3 / 相同失败调用重复 / 上下文 ≥85% / 长时间无活动",
 			"完成判定:工具 ≥8 次零写入零 plan 打回;无正文收尾打回一次,仍空明示中断",
@@ -428,7 +451,7 @@ func (a *App) WatchPanelInfo() WatchPanelInfo {
 			"原则:单机器人监听永不停轮——陪跑纠偏让机器人回主线持续任务直到完成,干预全部是注入后继续生成",
 			"hint:注入纠正提示(参数对照/落盘第一版/派 subagent)",
 			"warning:要求换策略并回报进度与下一步",
-			"correct 强纠正:带 plan 剩余步与具体换策略动作注入,继续推进;真阻塞标 blocked 做能做的部分",
+			"correct 强纠正:带 plan 剩余步与具体换策略动作注入,继续推进;真阻塞标 blocked 做能做的部分。同文最多注入 2 次后变文案;被无视 2 次快路升级收窄工具面(硬闸),不停轮",
 			"停轮只剩用户手动停止与 agent-loop 熔断(同工具同类失败连击的最后防线,附续跑快照),监听不触发停轮;编排 watch 同样不停轮,只提醒 leader/steer 注入",
 		},
 	}

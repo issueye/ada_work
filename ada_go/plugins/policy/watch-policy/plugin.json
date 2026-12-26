@@ -4,5 +4,9 @@
   "name": "watch-policy",
   "version": "0.1.0",
   "kind": "go",
-  "inject": {}
+  "inject": {
+    "required": [
+      "tools"
+    ]
+  }
 }

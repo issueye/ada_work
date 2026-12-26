@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 探索预算硬闸（批 Q）
+
+- **达阈值收窄工具面**：快路 watch-policy 连续探索步数达阈值（默认 12，preset `exploreThreshold` 可改）后经 tools Guard 同步拒绝探索类调用（read/search/list/只读 shell/tool_exec 等），只放行 plan_set/plan_update/plan_show/subagent/edit_file/write_file/ask_user/confirm/notify_user/后台等待与验证型 run_shell；拒绝文案给可操作转向（落盘/委派/标 blocked/明示阻塞）。plan/写入/subagent/验证成功即放行恢复、探索预算重置，新一轮不继承收窄，子代理调研豁免。`disableExploreGate` 可关硬闸只留 hint→warning 软阶梯。程序员机器人 102 工具零写入、53 次 shell 翻 module cache 的教训：软提示被无视时收窄工具面，而不是继续刷文案。
+- **correct 去重与升级**：宿主慢路同文最多注入 2 次后变文案（明示次数与硬闸）；快路数请求历史里的 correct 标记，被无视 2 次（仍探索）升级到收窄。快路自身同文注入同样 ≤2 次去重。
+- **不停轮不变**：硬闸收窄不是终止，放行面始终含转向出路；agent-loop guard 不再把 policy 拒绝（denied）计入失败连击，连拒不熔断。停轮仍只剩用户手动与同类工具失败熔断。
+
 ### 单机器人监听永不停轮（批 P）
 
 - **paused 阶梯整删**：单机器人直聊监听干预改 hint→warning→correct 强纠正，全部注入后继续生成。监听是陪跑纠偏、让机器人回主线持续任务直到完成，不是终止对话（任务 3/4 时被 paused 终止的教训）。相同失败调用重复不再停轮，靠批 I 相同调用短路+强纠正换策略提示。
