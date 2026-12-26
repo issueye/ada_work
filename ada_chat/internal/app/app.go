@@ -281,6 +281,10 @@ type ModelSpec struct {
 	SummaryThreshold int `json:"summaryThreshold,omitempty"`
 	// Thinking 是思考级别标签:默认 low/medium/high,也允许自定义。
 	Thinking string `json:"thinking,omitempty"`
+	// 单价(USD/百万 token,可选):配了才估算费用,未配只报 token。
+	PriceInputPerM     float64 `json:"priceInputPerM,omitempty"`
+	PriceOutputPerM    float64 `json:"priceOutputPerM,omitempty"`
+	PriceCacheReadPerM float64 `json:"priceCacheReadPerM,omitempty"`
 }
 
 // Provider 是一个模型供应商:OpenAI 兼容端点或 replay;模型列表各自独立。
@@ -444,6 +448,9 @@ type Bot struct {
 	// 跟随 Model,未配置时单模型行为不变。
 	PlannerModel  string `json:"plannerModel,omitempty"`
 	ExecutorModel string `json:"executorModel,omitempty"`
+	// TurnTokenBudget 是单轮 token 预算阈值(0=不限):超阈值只记
+	// 里程碑汇报,不硬停轮。
+	TurnTokenBudget int `json:"turnTokenBudget,omitempty"`
 	// Thinking 是这个机器人自己选的思考等级（low/medium/high 或供应商里配置的自定义标签）；
 	// 空表示跟随模型的设置。它通过 ADA_LLM_THINKING 注入，最终映射成请求的 reasoning_effort。
 	Thinking string `json:"thinking,omitempty"`
@@ -1757,6 +1764,9 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	bot.Model = model
 	bot.PlannerModel = strings.TrimSpace(patch.PlannerModel)
 	bot.ExecutorModel = strings.TrimSpace(patch.ExecutorModel)
+	if patch.TurnTokenBudget >= 0 {
+		bot.TurnTokenBudget = patch.TurnTokenBudget
+	}
 	bot.Thinking = thinking
 	bot.Permission = permission
 	bot.Workspace = abs

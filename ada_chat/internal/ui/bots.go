@@ -1014,6 +1014,9 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			settingsFieldRowSized(c, "执行模型", "可选；批量执行子任务用它，空=跟随主模型", false, spaceXL, func() {
 				u.botModelPicker(c, tk, &d.ExecutorModel, "跟随主模型")
 			})
+			settingsFieldRowSized(c, "单轮预算", "超阈值只里程碑汇报，不中断任务；不限=不提醒", false, spaceXL, func() {
+				u.botBudgetPicker(c, tk)
+			})
 			settingsFieldRowSized(c, "思考等级", "仅对本机器人生效；决定回答前的思考时间。"+u.botThinkingHint(d), false, spaceXL, func() {
 				u.botThinkingPicker(c, tk)
 			})
@@ -1404,5 +1407,34 @@ func (u *UI) botEnvEditor(c *mui.Context, tk *theme.Tokens) {
 	})
 	if remove >= 0 {
 		u.botEnvRows = append(u.botEnvRows[:remove], u.botEnvRows[remove+1:]...)
+	}
+}
+
+// botBudgetPicker 是单轮 token 预算阈值选择:超阈值只记里程碑进
+// 收件箱汇报,不硬停轮。自定义值不在档位里时仍列出来。
+func (u *UI) botBudgetPicker(c *mui.Context, tk *theme.Tokens) {
+	d := &u.botDraft
+	cur := strconv.Itoa(d.TurnTokenBudget)
+	options := []field.SelectOption{
+		{Value: "0", Label: "不限"},
+		{Value: "200000", Label: "20 万 token"},
+		{Value: "500000", Label: "50 万 token"},
+		{Value: "1000000", Label: "100 万 token"},
+		{Value: "2000000", Label: "200 万 token"},
+	}
+	known := false
+	for _, o := range options {
+		if o.Value == cur {
+			known = true
+		}
+	}
+	if !known {
+		options = append(options, field.SelectOption{Value: cur, Label: cur + " token"})
+	}
+	kit.Select(c, &cur, field.SelectProps{
+		Variant: field.InputOutlined, Options: options, Placeholder: "不限",
+	}).Label("单轮预算")
+	if n, err := strconv.Atoi(cur); err == nil {
+		d.TurnTokenBudget = n
 	}
 }

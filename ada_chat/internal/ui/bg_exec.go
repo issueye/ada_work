@@ -75,6 +75,9 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 	}
 	right := func() {
 		u.bgExecTools(c, tk, m)
+		if cost := u.App.CostLine(s); cost != "" {
+			reportSection(c, tk, "本轮成本", []string{cost})
+		}
 		reportSection(c, tk, "子任务任务图", app.TaskGraphLines(app.TaskGraph(m)))
 		u.bgExecSubagents(c, tk, s, m)
 		u.bgExecRunState(c, tk, s, m)

@@ -113,6 +113,7 @@ func (a *App) applyUsage(botID, turn int, usage Usage, persist bool) {
 		u := usage
 		u.At = a.now()
 		s.Usage = &u
+		a.checkTurnBudget(s, turn)
 		if persist {
 			a.persist()
 		}

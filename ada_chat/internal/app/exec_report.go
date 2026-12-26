@@ -567,6 +567,9 @@ func (a *App) finalizeExecReport(s *Session, m *Message, failReason string) {
 		return
 	}
 	m.Report = buildExecReport(s, m, failReason)
+	if m.Report != nil {
+		m.Report.Cost = a.CostLine(s)
+	}
 	// 契约核对追加进工作台 deliverable.md（批 D，按消息 id 去重），
 	// 并刷新 task 记忆块进度；AGENT 轮次不生成汇报也不动工作台。
 	a.appendWorkbenchDeliverable(s, m)
