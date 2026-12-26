@@ -62,7 +62,7 @@ func (u *UI) newSessionShortcut(c *mui.Context) {
 func (u *UI) overlayOpen() bool {
 	return u.settingsPageOpen || u.providerPageOpen || u.providerDeleteUp || u.modelDeleteUp ||
 		u.renameUp || u.approvalUp || u.subagentUp || u.collabRemoveUp ||
-		u.collabDeleteUp || u.contextUp || u.skillUp ||
+		u.collabDeleteUp || u.contextUp ||
 		u.logsUp || u.botUp || u.botDeleteUp || u.userMenu ||
 		u.chatMenu || u.memDeleteUp || u.logClearConfirm ||
 		u.settingsLeaveConfirm || u.capsOpen || u.pluginTrayUp

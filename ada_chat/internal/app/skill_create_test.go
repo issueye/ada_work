@@ -226,34 +226,6 @@ func TestCreateSkillSlugFromChineseName(t *testing.T) {
 	}
 }
 
-// TestPreviewMatchesCreate 守住预览与真正写入用同一份解析。
-func TestPreviewMatchesCreate(t *testing.T) {
-	a, orch := skillApp(t)
-	in := SkillCreateInput{
-		Name: "预览技能", ID: "preview", Scope: SkillScopeLeaderBots,
-		LeaderID: orch.LeaderID, BotIDs: []int{2, 3},
-	}
-	preview, err := a.PreviewSkillTargets(in)
-	if err != nil {
-		t.Fatalf("预览失败: %v", err)
-	}
-	res, err := a.CreateSkill(in)
-	if err != nil {
-		t.Fatalf("创建失败: %v", err)
-	}
-	if len(preview) != len(res.Targets) {
-		t.Fatalf("预览 %d 个落点,实际写入 %d 个", len(preview), len(res.Targets))
-	}
-	for i := range preview {
-		if preview[i].Dir != res.Targets[i].Dir {
-			t.Fatalf("预览目录 %s 与实际 %s 不一致", preview[i].Dir, res.Targets[i].Dir)
-		}
-	}
-	if preview[0].Dir != filepath.Join(a.BotSkillDir(2), "preview") {
-		t.Fatalf("预览目录不对: %s", preview[0].Dir)
-	}
-}
-
 func containsAll(s string, wants ...string) bool {
 	for _, w := range wants {
 		if !strings.Contains(s, w) {

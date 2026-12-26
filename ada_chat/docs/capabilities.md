@@ -21,8 +21,8 @@
 三个类目用一排**标签页**切换（`工具` / `技能` / `插件`，使用 MyGo 的标签页控件，
 一次只显示选中的一类，数量放在标签页内容顶部）；每条右侧箭头（无障碍名称为
 「查看 … 明细」）打开该项明细，明细上方有「← 返回能力列表」。`panel.right` 的插件卡
-仍画在抽屉内容顶部，只是外壳从常驻列变成了抽屉。刷新、技能自检和新建技能动作保留在
-抽屉标题栏。
+仍画在抽屉内容顶部，只是外壳从常驻列变成了抽屉。刷新与技能自检动作保留在抽屉标题栏；桌面不提供手动新建技能，
+技能只由机器人/AGENT 经 `skill_scaffold` 等工具创建，抽屉只做列表与明细查看。
 
 旧 agent 没有 `toolDetails`/`pluginDetails` 时，界面仍按名字显示工具/插件并说明
 明细不可用，不会编造说明或版本；技能来自本地扫描，不受此限制。
@@ -79,7 +79,7 @@
 
 - `internal/ui/caps_test.go`：抽屉开关、工具/技能/插件标签页切换、整体滚动、
   工具/技能/插件明细与返回。
-- `internal/ui/panel_right_test.go`、`skill_dialog_test.go`：抽屉内的插件卡和新建技能入口。
+- `internal/ui/panel_right_test.go`：抽屉内的插件卡；`caps_test.go` 另守桌面无手动新建技能入口。
 - `internal/rpcclient/client_test.go`、`internal/bot/supervisor_caps_test.go`：hello 的
   插件工具/技能/README 往返与桌面映射。
 - `ada_go/platform/host/hostcaps/caps_test.go`：工具来源分组与 README 读取。

@@ -462,3 +462,31 @@ func TestCapsDrawerPluginDetailShowsToolsSkillsReadme(t *testing.T) {
 	}
 	shot(t, tt, "caps-plugin-detail-tools-skills-readme.png")
 }
+
+// TestCapsDrawerNoManualSkillCreate 守住桌面不提供手动新建技能:能力抽屉
+// 只有重新扫描与技能自检,技能创建只走机器人/AGENT 的 skill_scaffold 等工具;
+// 技能列表与明细查看保留。
+func TestCapsDrawerNoManualSkillCreate(t *testing.T) {
+	_, tt := capsApp(t)
+	expandCaps(t, tt)
+	if _, ok := tt.Find("新建技能"); ok {
+		t.Fatalf("能力抽屉不应再有手动「新建技能」入口\n文本: %v", tt.Texts())
+	}
+	for _, want := range []string{"重新扫描技能", "技能自检"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("能力抽屉应保留 %q\n文本: %v", want, tt.Texts())
+		}
+	}
+	clickCapsTab(t, tt, "技能")
+	if err := tt.Click("查看 GitHub Trending 明细"); err != nil {
+		t.Fatalf("点技能明细失败: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("抓取趋势榜并生成中文报告") {
+		t.Fatalf("技能明细应保留查看\n文本: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("新建技能"); ok {
+		t.Fatal("技能明细页也不应有手动「新建技能」入口")
+	}
+	shot(t, tt, "caps-no-manual-skill-create.png")
+}

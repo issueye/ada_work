@@ -214,11 +214,6 @@ type UI struct {
 	// 与插件自己占 page.main 互斥——宿主页优先,免得插件把列表盖掉。
 	pluginListPage bool
 
-	// skillDraft/skillUp/skillErr 是「新建技能」对话框:作用域(机器人/编排/
-	// 名单成员)+ 内容,保存前会预览将写入哪些目录。
-	skillDraft app.SkillCreateInput
-	skillUp    bool
-	skillErr   string
 	// skillAuditUp 是「技能自检」对话框;skillAuditConfirm 是归档区里
 	// 等待第二次点击确认彻底删除的归档名(两段式确认,避免误删)。
 	skillAuditUp      bool
@@ -578,7 +573,6 @@ func (u *UI) Root(c *mui.Context) {
 		u.collabDeleteDialog(c)
 		u.contextDialog(c)
 		u.botDeleteDialog(c)
-		u.skillDialog(c)
 		u.skillAuditDialog(c)
 		u.settingsLeaveDialog(c)
 		u.logsDialog(c)

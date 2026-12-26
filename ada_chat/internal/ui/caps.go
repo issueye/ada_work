@@ -158,7 +158,8 @@ func (u *UI) capsDrawer(c *mui.Context) {
 	})
 }
 
-// capsDrawerHeader 是抽屉顶部:标题与三个能力动作,最后是关闭按钮。
+// capsDrawerHeader 是抽屉顶部:标题与能力动作,最后是关闭按钮。
+// 桌面不提供手动新建技能:技能只由机器人/AGENT 经 skill_scaffold 等工具创建。
 func (u *UI) capsDrawerHeader(c *mui.Context, tk *theme.Tokens, height float32) {
 	mui.Row(c).Height(height).Shrink(0).Padding(spaceMD, spaceLG, spaceMD, space10).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 		mui.Icon(c, lucide.Boxes()).FontSize(14).TextColor(tk.TextSecondary)
@@ -170,9 +171,6 @@ func (u *UI) capsDrawerHeader(c *mui.Context, tk *theme.Tokens, height float32) 
 		}
 		if kit.ActionIcon(c, lucide.ShieldCheck(), action.ActionIconProps{Size: theme.Small, Title: "技能自检"}).Clicked() {
 			u.openSkillAuditDialog()
-		}
-		if kit.ActionIcon(c, lucide.Plus(), action.ActionIconProps{Size: theme.Small, Title: "新建技能"}).Clicked() {
-			u.openSkillDialog()
 		}
 		if kit.ActionIcon(c, lucide.X(), small("收起能力栏")).Clicked() {
 			u.capsOpen = false

@@ -29,7 +29,7 @@ type SkillCreateInput struct {
 	// Version 是 SKILL.md frontmatter 的版本；空值写默认 1.0.0。
 	Version string `json:"version,omitempty"`
 	// Body 是自定义正文(已带 frontmatter 之外的 Markdown);为空时写默认模板。
-	// 回顾生成的技能会带正文,普通「新建技能」对话框仍走模板。
+	// 回顾生成的技能会带正文,为空时走模板。
 	Body string `json:"body,omitempty"`
 	// Origin 是来源标记(retrospect/role/user/import);空值按 user 处理。
 	// 只有 retrospect 且未被用户改过的技能会进入自动自检动作。
@@ -167,20 +167,6 @@ func skillDoc(name, description, version, body string) string {
 	return b.String()
 }
 
-// PreviewSkillTargets 只解析落点、不落盘,供界面在保存前预览。
-//
-// 与 CreateSkill 共用同一份 resolveSkillTargets:预览与真正写入必须一致,
-// 两套解析会让「看到的目录」和「写进去的目录」不同。
-func (a *App) PreviewSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, error) {
-	if strings.TrimSpace(in.Name) == "" && strings.TrimSpace(in.ID) == "" {
-		return nil, fmt.Errorf("还没填名称")
-	}
-	if id := strings.TrimSpace(in.ID); id != "" && !skillIDPattern.MatchString(id) {
-		return nil, fmt.Errorf("目录名必须是小写字母/数字/连字符: %q", id)
-	}
-	return a.resolveSkillTargets(in)
-}
-
 // resolveSkillTargets 把表单解析成去重后的家目录落点。
 func (a *App) resolveSkillTargets(in SkillCreateInput) ([]SkillCreateTarget, error) {
 	id := strings.TrimSpace(in.ID)
@@ -290,7 +276,7 @@ func slugifySkillID(name string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-// skillTemplate 是新建技能的 SKILL.md 骨架,与 skill-helper 的 skill_scaffold 同形:
+// skillTemplate 是技能的 SKILL.md 骨架,与 skill-helper 的 skill_scaffold 同形:
 // 开头 YAML 头里 name/description 供扫描与 autoInject 读取。
 func skillTemplate(name, description, version string) string {
 	desc := strings.TrimSpace(description)
