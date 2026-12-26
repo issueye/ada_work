@@ -20,7 +20,8 @@ func TestRobotExecModeUI(t *testing.T) {
 		Sessions: []*app.Session{{
 			ID: 1, BotID: 1, Title: "托盘退出", Kind: app.SessionKindMain,
 			ExecMode: app.ExecModeRobot, Updated: now,
-			Todo: &app.Todo{Steps: []app.TodoStep{{Content: "定位退出链路", Status: "in_progress"}}},
+			Todo:  &app.Todo{Steps: []app.TodoStep{{Content: "定位退出链路", Status: "in_progress"}}},
+			Usage: &app.Usage{ContextUsed: 124000, ContextWindow: 1000000},
 			Messages: []*app.Message{
 				{ID: 2, Role: app.RoleUser, Text: "修托盘退出", At: now},
 				{ID: 3, Role: app.RoleAssistant, At: now.Add(-time.Minute), Streaming: true,
@@ -83,4 +84,9 @@ func TestRobotExecModeUI(t *testing.T) {
 	tt = mui.NewTester(u.Root, 700, 860)
 	tt.Frame()
 	uiShot(t, tt, "robot-report-narrow.png")
+	// 深色同口径截图对照设计稿。
+	a.Prefs.Theme = "dark"
+	tt = mui.NewTester(u.Root, 1280, 860)
+	tt.Frame()
+	uiShot(t, tt, "robot-report-dark.png")
 }

@@ -50,8 +50,13 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 		p := design.Config().Tokens(dark).BgLayout
 		return color.RGBA{p.R, p.G, p.B, 255}
 	}
+	// 设计稿:侧栏选中机器人白底 pill(BgElevated),用户气泡三档色阶最深档。
+	wantSelected := func(dark bool) color.RGBA {
+		c := design.Config().Tokens(dark).BgElevated
+		return color.RGBA{c.R, c.G, c.B, c.A}
+	}
 	wantAccent := func(dark bool) color.RGBA {
-		c := design.Config().Tokens(dark).PrimaryBg
+		c, _ := design.UserBubbleSurface(design.Config().Tokens(dark))
 		return color.RGBA{c.R, c.G, c.B, c.A}
 	}
 	countColor := func(want color.RGBA, x0, y0, x1, y1 int) int {
@@ -75,13 +80,11 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 	if !tt.HasText("已经按 Onevra 的风格整理完成：") {
 		t.Fatalf("对话正文未渲染: %v", tt.Texts())
 	}
-	// 侧栏选中行、用户气泡与行内代码都取主色淡底,不再压深中性灰:
-	// 浅色烘焙后是暖赤陶淡底,深色是暖炭上的棕陶淡底。
-	if n := countColor(wantAccent(false), 0, 100, 230, 760); n < 1000 {
-		t.Fatalf("浅色侧栏选中行应使用主色淡底 %v,只命中 %d 像素", wantAccent(false), n)
+	if n := countColor(wantSelected(false), 0, 100, 230, 760); n < 1000 {
+		t.Fatalf("浅色侧栏选中行应使用白底 pill %v,只命中 %d 像素", wantSelected(false), n)
 	}
-	if n := countColor(wantAccent(false), 240, 0, 1180, 820); n < 5000 {
-		t.Fatalf("浅色用户气泡/行内代码应使用主色淡底 %v,只命中 %d 像素", wantAccent(false), n)
+	if n := countColor(wantAccent(false), 240, 0, 1180, 820); n < 1000 {
+		t.Fatalf("浅色用户气泡应使用三档色阶最深档 %v,只命中 %d 像素", wantAccent(false), n)
 	}
 	shot(t, tt, "onevra-light-workspace.png")
 
@@ -92,11 +95,11 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 	if got := tt.Image().RGBAAt(120, 330); got != want(true) {
 		t.Fatalf("深色工作区侧栏底 = %v, want layout background %v", got, want(true))
 	}
-	if n := countColor(wantAccent(true), 0, 100, 230, 760); n < 1000 {
-		t.Fatalf("深色侧栏选中行应使用主色淡底 %v,只命中 %d 像素", wantAccent(true), n)
+	if n := countColor(wantSelected(true), 0, 100, 230, 760); n < 1000 {
+		t.Fatalf("深色侧栏选中行应使用抬升 pill %v,只命中 %d 像素", wantSelected(true), n)
 	}
-	if n := countColor(wantAccent(true), 240, 0, 1180, 820); n < 5000 {
-		t.Fatalf("深色用户气泡/行内代码应使用主色淡底 %v,只命中 %d 像素", wantAccent(true), n)
+	if n := countColor(wantAccent(true), 240, 0, 1180, 820); n < 1000 {
+		t.Fatalf("深色用户气泡应使用三档色阶最深档 %v,只命中 %d 像素", wantAccent(true), n)
 	}
 	shot(t, tt, "onevra-dark-workspace.png")
 

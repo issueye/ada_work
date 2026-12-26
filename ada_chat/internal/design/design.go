@@ -229,7 +229,7 @@ func baseTokens() (light, dark lobetheme.Tokens) {
 func applyLightStructure(tk *lobetheme.Tokens, p *mui.Theme) {
 	// 外部区域(侧栏/顶栏)压成暖砂色,与对话卡的暖白拉开一档明度:
 	// Onevra 原值 Background #fcfbf9 与 Surface #fefefd 几乎同色,边界只剩细线。
-	layout, surface := mui.Hex("#EDE6D8"), p.Surface
+	layout, surface := mui.Hex("#E9DFCB"), p.Surface
 	tk.BgLayout = layout
 	tk.BgContainer = surface
 	tk.BgBase = lobetheme.Mix(surface, uiRGB(255, 255, 255), 0.35)
@@ -528,6 +528,34 @@ func mixAlpha(dark bool, light float32) float32 {
 
 // AccentSurface 是头像/图标底板用的主色淡底:与机器人头像的 14% 同色底同一手法。
 func AccentSurface(tk *lobetheme.Tokens) mui.Color { return tk.Primary.Alpha(0.14) }
+
+// 消息三档色阶(设计稿):用户气泡最深、汇报卡白底抬升、状态行中性暖灰,
+// 三者不再共用同一档 PrimaryFillQuaternary。全部由现有令牌派生,换主色/
+// 皮肤时跟随,不写死赤陶色值;深浅同口径。
+//
+// UserBubbleSurface 是用户气泡底与描边:主色与对话卡混合,浅色约
+// #F4DCC8/#E3B894(赤陶),深色约 #5A3626 一档。
+func UserBubbleSurface(tk *lobetheme.Tokens) (bg, border mui.Color) {
+	if tk.Dark {
+		return lobetheme.Mix(tk.BgContainer, tk.Primary, 0.30),
+			lobetheme.Mix(tk.BgContainer, tk.Primary, 0.48)
+	}
+	return lobetheme.Mix(tk.BgContainer, tk.Primary, 0.17),
+		lobetheme.Mix(tk.BgContainer, tk.Primary, 0.38)
+}
+
+// ReportSurface 是汇报卡底:抬升面(浅色近白、深色约 #38332B),
+// 配左侧主色竖条与描边,与对话卡拉开一档。
+func ReportSurface(tk *lobetheme.Tokens) mui.Color { return tk.BgElevated }
+
+// StatusSurface 是机器人模式状态行底:中性暖灰(浅色约 #F2EEE3、
+// 深色约 #24211D),不带主色,与气泡/汇报一眼区分。
+func StatusSurface(tk *lobetheme.Tokens) mui.Color {
+	if tk.Dark {
+		return lobetheme.Mix(tk.BgLayout, tk.BgContainer, 0.45)
+	}
+	return lobetheme.Mix(tk.BgLayout, tk.BgContainer, 0.80)
+}
 
 // 间距基线:2px 步进为主,常用 8/12/16;沿用 Onevra 的 4 DIP 基准节奏。
 const (

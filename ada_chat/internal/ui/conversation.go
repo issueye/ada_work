@@ -5,6 +5,8 @@ package ui
 // 子代理只把 messageView.ReadOnly 打开,隐藏复制/重新生成与嵌套查看入口。
 
 import (
+	"strings"
+
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
@@ -24,7 +26,11 @@ type headerChip struct {
 }
 
 type conversationHeaderSpec struct {
-	Title    string
+	Title string
+	// Mode 是标题旁的主色模式 chip(机器人模式/AGENT 模式),设计稿一行收敛。
+	Mode *headerChip
+	// Subtitle 是标题行灰字(机器人名 · 主会话/旁聊),窄窗省略。
+	Subtitle string
 	Chips    []headerChip
 	Meta     []headerChip
 	Tail     string
@@ -33,34 +39,62 @@ type conversationHeaderSpec struct {
 }
 
 // conversationHeader 画对话卡片的标题栏;主对话与子代理抽屉共用。
+// 设计稿一行收敛:标题 + 模式 chip + 灰字副标题;模型/思考/路径/条数
+// 降为标题下一行弱化元信息,不再两行 chip 挤占。
 func (u *UI) conversationHeader(c *mui.Context, tk *theme.Tokens, h conversationHeaderSpec) {
+	width, _ := c.Size()
 	mui.Row(c).Height(chatHeaderHeight).Shrink(0).Padding(spaceLG, space2XL).Gap(spaceLG).
 		AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceSM).Children(func() {
+		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceXS).Children(func() {
 			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 				mui.Text(c, h.Title).FontSize(15).FontWeight(600).TextColor(tk.Text).
-					SingleLine().MaxWidth(560)
+					SingleLine().MaxWidth(560).MinWidth(0)
+				if h.Mode != nil {
+					modeChip(c, tk, *h.Mode)
+				}
 				for _, chip := range h.Chips {
 					headerChipTag(c, chip)
 				}
-			})
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				for _, chip := range h.Meta {
-					headerChipTag(c, chip)
+				if h.Subtitle != "" && width >= 900 {
+					mui.Text(c, h.Subtitle).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
 				}
-				if h.Tail != "" {
-					mui.Text(c, "·").FontSize(12).TextColor(tk.TextTertiary)
+			})
+			meta := make([]string, 0, len(h.Meta)+1)
+			for _, chip := range h.Meta {
+				meta = append(meta, chip.Label)
+			}
+			if h.Tail != "" {
+				meta = append(meta, h.Tail)
+			}
+			if len(meta) > 0 {
+				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 					if h.Live {
-						kit.Spin(c, feedback.SpinProps{CustomSize: 11}, nil).AlignSelf(mui.Center)
+						kit.Spin(c, feedback.SpinProps{CustomSize: 10}, nil).AlignSelf(mui.Center)
 					}
-					kit.Text(c, h.Tail, display.TextProps{Type: display.TextSecondary, FontSize: 12})
-				}
-			})
+					mui.Text(c, strings.Join(meta, " · ")).FontSize(10.5).
+						TextColor(tk.TextTertiary).SingleLine().MinWidth(0)
+				})
+			}
 		})
 		if h.Trailing != nil {
 			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(h.Trailing)
 		}
 	})
+}
+
+// modeChip 是标题旁的主色模式 pill:主色淡底+描边+主色字,图标用现有 SVG。
+func modeChip(c *mui.Context, tk *theme.Tokens, chip headerChip) {
+	row := mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Shrink(0).
+		Padding(2, spaceLG).Radius(999).Background(tk.PrimaryBg).Border(1, tk.PrimaryBorder)
+	row.Children(func() {
+		if chip.Icon != nil {
+			mui.Icon(c, chip.Icon).FontSize(11).TextColor(tk.PrimaryText)
+		}
+		mui.Text(c, chip.Label).FontSize(11).FontWeight(600).TextColor(tk.PrimaryText).SingleLine()
+	})
+	if chip.Tip != "" {
+		kit.Tooltip(c, row, chip.Tip, overlay.TooltipProps{})
+	}
 }
 
 func headerChipTag(c *mui.Context, chip headerChip) {

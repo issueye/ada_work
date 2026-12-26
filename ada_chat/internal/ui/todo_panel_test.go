@@ -2,8 +2,8 @@ package ui_test
 
 // 任务面板使用对话消息区右上角的浮动槽位 chat.overlay.top_right，不再占能力栏。
 //
-// 宿主不再替它判断「当前会话有没有计划」,而是由 TodoCard 自己按 total > 0
-// 决定渲染——没有计划时必须整卡消失，也不受能力栏默认收起影响。
+// 设计稿:浮钮内嵌顶栏「任务 n/m」按钮,浮层默认收起不遮挡消息,
+// 点顶栏按钮才展开;没有计划时顶栏不出现任务按钮、整卡消失。
 
 import (
 	"testing"
@@ -56,14 +56,15 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 		{Content: "读代码", Status: "completed"},
 		{Content: "改实现", Status: "in_progress"},
 	})
-	waitText(t, tt, "1/2")
-	if n := countText(tt, "任务"); n == 0 {
-		t.Fatalf("有计划时应画出任务卡(没找到「任务」): %v", tt.Texts())
+	waitText(t, tt, "任务 1/2")
+	// 默认浮层收起:只有顶栏按钮,不遮挡消息;点按钮展开任务卡。
+	if err := tt.Click("任务 1/2"); err != nil {
+		t.Fatalf("点顶栏任务按钮失败: %v", err)
 	}
-	// 默认能力栏是收起的，任务卡仍要出现在消息区右上角，而不是跟着栏消失。
+	waitText(t, tt, "任务")
 	rect, ok := tt.Find("任务")
-	if !ok || rect.X < 700 || rect.Y > 200 {
-		t.Fatalf("任务卡应浮在消息区右上角: rect=%+v ok=%v", rect, ok)
+	if !ok || rect.X < 700 || rect.Y > 300 {
+		t.Fatalf("展开后任务卡应浮在消息区右上角: rect=%+v ok=%v", rect, ok)
 	}
 	if _, ok := tt.Find("展开能力栏"); !ok {
 		t.Fatal("能力栏应保持默认收起，仍留展开开关")

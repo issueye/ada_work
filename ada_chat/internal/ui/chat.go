@@ -87,7 +87,8 @@ const (
 // 浮窗几张卡按各自的 order 纵向叠放，卡与卡之间留 8 DIP，避免贴成一块。
 // 各卡自己在「当前会话无关」时整卡不渲染，宿主不为某张卡判断业务条件。
 func (u *UI) chatTopRightOverlay(c *mui.Context) {
-	if !u.hasPluginSlot(chatplugins.SlotChatOverlayTopRight) {
+	// 设计稿:浮钮内嵌顶栏,浮层默认收起不遮挡消息;顶栏「任务」按钮展开。
+	if !u.todoOverlayOpen || !u.hasPluginSlot(chatplugins.SlotChatOverlayTopRight) {
 		return
 	}
 	panel := mui.Column(c).Width(chatOverlayWidth).Gap(spaceLG).Shrink(0).
@@ -108,22 +109,21 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		Title: s.Title,
 		Tail:  messageCount(len(s.Messages)),
 	}
+	// 设计稿一行收敛:模式是主色 chip,机器人名与会话类型降为灰字副标题。
+	var sub []string
 	if bot != nil {
-		h.Chips = append(h.Chips, headerChip{Label: bot.Name, Icon: botGlyphSVG(bot.Icon)})
+		sub = append(sub, bot.Name)
 	}
 	if label := sessionKindLabel(s); label != "" {
-		icon := lucide.MessageSquare()
-		if s.IsSideSession() {
-			icon = lucide.MessagesSquare()
-		}
-		h.Chips = append(h.Chips, headerChip{Label: label, Icon: icon})
+		sub = append(sub, label)
 	}
+	h.Subtitle = strings.Join(sub, " · ")
 	if s.TaskID == 0 {
 		icon := lucide.Bot()
 		if u.App.EffectiveExecMode(s) == app.ExecModeAgent {
 			icon = lucide.Terminal()
 		}
-		h.Chips = append(h.Chips, headerChip{Label: execModeLabel(u.App.EffectiveExecMode(s)), Icon: icon})
+		h.Mode = &headerChip{Label: execModeLabel(u.App.EffectiveExecMode(s)), Icon: icon}
 	}
 	if s.Pinned {
 		h.Chips = append(h.Chips, headerChip{Label: "已置顶", Icon: lucide.Pin(), Color: display.TagGold})
@@ -143,6 +143,24 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		})
 	}
 	h.Trailing = func() {
+		// 设计稿顶栏按钮组:任务进度/技能与对话菜单同排描边按钮,
+		// 不再右侧悬浮遮挡内容。
+		if s.Todo != nil {
+			done, total := s.Todo.Counts()
+			if total > 0 {
+				label := "任务 " + strconv.Itoa(done) + "/" + strconv.Itoa(total)
+				if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+					u.todoOverlayOpen = !u.todoOverlayOpen
+				}
+			}
+		}
+		if u.capsAvailable() {
+			if kit.Button(c, "技能", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.capsOpen = true
+				u.capsTab = 1
+				u.capsDetail = ""
+			}
+		}
 		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
 			if kit.Button(c, "协作", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.openCollabPage(leaderID, collabTabRoster)
@@ -388,8 +406,9 @@ func (u *UI) userMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 			u.userImages(c, tk, m.Images)
 			if strings.TrimSpace(m.Text) != "" {
 				b := layout.Block(c, layout.BlockProps{Variant: layout.BlockFilled}).Padding(space10, space2XL).Radius(tk.BorderRadiusLG)
-				// 用户气泡跟随当前主色淡底,与侧栏选中行、内联代码保持同一套暖色层次。
-				b.Background(tk.PrimaryBg)
+				// 消息三档色阶:用户气泡最深(主色混合底+描边)。
+				bg, border := design.UserBubbleSurface(tk)
+				b.Background(bg).Border(1, border)
 				b.Children(func() {
 					mui.Text(c, m.Text).FontSize(14).LineHeight(1.5).TextColor(tk.Text)
 				})

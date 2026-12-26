@@ -80,7 +80,7 @@ func (u *UI) sidebarCreateGroup(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	mui.Box(c).Shrink(0).Padding(0, space10, spaceLG, space10).Children(func() {
 		mui.Row(c).Label("新建操作").FillWidth().AlignItems(mui.Center).Gap(spaceXS).
-			Padding(spaceXS).Radius(tk.BorderRadius).Background(tk.PrimaryFillQuaternary).Children(func() {
+			Padding(spaceXS).Radius(tk.BorderRadius).Background(tk.BgElevated).Border(1, tk.BorderSecondary).Children(func() {
 			// 左边:创建动作。文案随右侧 switch 的模式变。
 			create := mui.ButtonBase(c).Label(u.createButtonLabel()).Row().Gap(spaceSM).
 				AlignItems(mui.Center).Justify(mui.Center).Grow(1).Basis(0).MinWidth(0).
@@ -261,7 +261,7 @@ func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, 
 		return
 	}
 	mui.Row(c).Padding(space10, spaceLG, spaceXS, 8+indent).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-		kit.Text(c, labelText, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
+		mui.Text(c, labelText).FontSize(11).FontWeight(600).TextColor(tk.TextTertiary)
 		mui.Spacer(c)
 		kit.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 	})
@@ -281,9 +281,9 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 	switch {
 	case active:
 		fg = tk.Text
-		// 选中行和顶部新建按钮共用主色淡底:背景跟着当前主色调走,
-		// 不再在暖白侧栏里压一块中性灰。
-		row.Background(tk.PrimaryBg).Cursor(mui.CursorPointer)
+		// 设计稿:主会话选中行用用户气泡色阶呼应。
+		bg, _ := design.UserBubbleSurface(tk)
+		row.Background(bg).Cursor(mui.CursorPointer)
 	case row.Hovered():
 		fg = tk.Text
 		row.Background(tk.PrimaryFillQuaternary).Cursor(mui.CursorPointer)

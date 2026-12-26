@@ -260,15 +260,16 @@ func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
 func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 	row := mui.ButtonBase(c).Label(b.Name).Height(32).Padding(0, spaceLG, 0, 8).Gap(spaceLG).
 		AlignItems(mui.Center).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+	// 设计稿:选中机器人白底 pill + 左侧主色竖条(竖条在 Children 里画)。
 	bg := mui.Transparent
 	ring := tk.BgLayout
 	if active {
-		bg = tk.PrimaryBg
+		bg = tk.BgElevated
 		ring = bg
 	}
 	if row.Hovered() {
 		if active {
-			bg = tk.PrimaryBgHover
+			bg = tk.BgElevated
 			ring = bg
 		} else {
 			bg = tk.PrimaryFillQuaternary
@@ -276,12 +277,18 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 		}
 	}
 	row.Background(bg)
+	if active {
+		row.Border(1, tk.BorderSecondary)
+	}
 	kit.Tooltip(c, row, botTooltip(u.App, b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
 	hasSessions := u.botSessionCount(b.ID) > 0
 	collapsed := u.botCollapsed[b.ID]
 	var chev mui.Element
 	hasChev := false
 	row.Children(func() {
+		if active {
+			mui.Box(c).Width(3).Height(18).Radius(2).Shrink(0).Background(tk.Primary)
+		}
 		// 头像右下角叠状态点：先铺头像，再把带行底描边的圆点盖在角上，
 		// 和头像同色时也能分辨；原来的状态点在行尾，离头像太远。
 		mui.Box(c).Size(22, 22).Shrink(0).Children(func() {

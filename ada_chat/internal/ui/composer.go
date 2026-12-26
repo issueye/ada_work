@@ -121,7 +121,7 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 		Shadow(0, 1, 2, 0, tk.Shadow.Alpha(0.35)).Shadow(0, 12, 32, -8, shadow)
 	card.Children(func() {
 		u.composerImages(c, tk)
-		mui.Box(c).Padding(design.SpaceXL, design.SpaceXL, design.SpaceSM, design.SpaceXL).Children(func() {
+		mui.Row(c).AlignItems(mui.Start).Gap(spaceLG).Padding(design.SpaceXL, design.SpaceXL, design.SpaceSM, design.SpaceXL).Children(func() {
 			placeholder := "给 " + u.assistantName() + " 发消息…"
 			if u.App.Busy() {
 				placeholder = "生成中…输入会排队，本轮结束后自动发送"
@@ -136,7 +136,7 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 				MinRows:     3,
 				MaxRows:     10,
 			}).Label("给 " + u.assistantName() + " 发消息")
-			area.Padding(0).FontSize(15).LineHeight(1.55).TextColor(tk.Text)
+			area.Padding(0).FontSize(15).LineHeight(1.55).TextColor(tk.Text).Grow(1).Basis(0).MinWidth(0)
 			if area.Focused() {
 				card.Border(1, tk.PrimaryText)
 			}
@@ -145,6 +145,14 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 			area.OnPaste(func(text string) bool {
 				return u.pasteAttachments(c, text)
 			})
+			// 设计稿:上下文百分比收进输入框右上 pill,不再多处漂浮。
+			if sess := u.App.Current(); sess != nil && sess.Usage != nil && sess.Usage.ContextWindow > 0 {
+				pct := sess.Usage.ContextUsed * 100 / sess.Usage.ContextWindow
+				mui.Row(c).Shrink(0).Padding(2, spaceLG).Radius(999).
+					Background(design.StatusSurface(tk)).Border(1, tk.BorderSecondary).Children(func() {
+					mui.Text(c, "上下文 "+strconv.Itoa(pct)+"%").FontSize(11).TextColor(tk.TextSecondary).SingleLine()
+				})
+			}
 			area.OnTextKey(func(k mui.TextKey) bool {
 				send := k.Key == mui.KeyEnter &&
 					((k.Mods == 0 && u.App.Prefs.EnterToSend) || k.Mods == mui.Cmd)

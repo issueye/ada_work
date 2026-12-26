@@ -15,6 +15,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
 )
 
@@ -98,7 +99,7 @@ func (u *UI) robotStatusRow(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 		label += " · 当前：" + step
 	}
 	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(spaceSM, space10).
-		Radius(tk.BorderRadiusSM).Background(tk.PrimaryFillQuaternary).Children(func() {
+		Radius(tk.BorderRadiusSM).Background(design.StatusSurface(tk)).Border(1, tk.BorderSecondary).Children(func() {
 		kit.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
 		mui.Text(c, label).FontSize(fontCaption).TextColor(tk.TextSecondary).
 			SingleLine().Grow(1).Basis(0).MinWidth(0)
@@ -207,40 +208,45 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 	if r == nil {
 		return
 	}
-	card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth().Background(tk.PrimaryFillQuaternary)
+	// 消息三档色阶:汇报卡白底抬升 + 左侧 4px 主色竖条,不再整卡暖黄。
+	card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth().
+		Background(design.ReportSurface(tk)).Border(1, tk.BorderSecondary)
 	card.Children(func() {
-		mui.Column(c).Padding(spaceLG, space10, space10, space10).Gap(spaceMD).Children(func() {
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				mui.Icon(c, lucide.ListChecks()).FontSize(14).TextColor(tk.PrimaryText)
-				kit.Text(c, "汇报", display.TextProps{Strong: true, FontSize: 13})
-				if m.Elapsed > 0 {
-					kit.Text(c, "用时 "+formatElapsed(m.Elapsed), display.TextProps{
-						Type: display.TextSecondary, FontSize: fontCaption,
+		mui.Row(c).AlignItems(mui.Stretch).Children(func() {
+			mui.Box(c).Width(4).Shrink(0).Background(tk.Primary)
+			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(spaceLG, space10, space10, space10).Gap(spaceMD).Children(func() {
+				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+					mui.Icon(c, lucide.ListChecks()).FontSize(14).TextColor(tk.PrimaryText)
+					kit.Text(c, "汇报", display.TextProps{Strong: true, FontSize: 13})
+					if m.Elapsed > 0 {
+						kit.Text(c, "用时 "+formatElapsed(m.Elapsed), display.TextProps{
+							Type: display.TextSecondary, FontSize: fontCaption,
+						})
+					}
+				})
+				reportSection(c, tk, "结论", []string{r.Conclusion})
+				reportSection(c, tk, "改动", r.Changes)
+				reportSection(c, tk, "验证", r.Validation)
+				reportSection(c, tk, "未完成", r.Unfinished)
+				if text := app.ContinueUnfinishedText(m); text != "" && s != nil &&
+					u.App.Current() != nil && u.App.Current().ID == s.ID && !u.App.Busy() {
+					mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+						if kit.Button(c, "继续未完成", action.ButtonProps{Variant: action.Primary, Size: theme.Small}).Clicked() {
+							if strings.TrimSpace(u.App.Draft) != "" {
+								feedback.ShowToast(c, feedback.ToastProps{
+									Title: "输入框已有草稿", Description: "先发送或清空草稿，再一键继续。", Type: feedback.ToastInfo,
+								})
+							} else {
+								u.App.Draft = text
+								u.App.Send()
+							}
+						}
+						kit.Text(c, "带已收集内容与子会话续派，不从头重做", display.TextProps{
+							Type: display.TextSecondary, FontSize: fontCaption,
+						})
 					})
 				}
 			})
-			reportSection(c, tk, "结论", []string{r.Conclusion})
-			reportSection(c, tk, "改动", r.Changes)
-			reportSection(c, tk, "验证", r.Validation)
-			reportSection(c, tk, "未完成", r.Unfinished)
-			if text := app.ContinueUnfinishedText(m); text != "" && s != nil &&
-				u.App.Current() != nil && u.App.Current().ID == s.ID && !u.App.Busy() {
-				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-					if kit.Button(c, "继续未完成", action.ButtonProps{Variant: action.Primary, Size: theme.Small}).Clicked() {
-						if strings.TrimSpace(u.App.Draft) != "" {
-							feedback.ShowToast(c, feedback.ToastProps{
-								Title: "输入框已有草稿", Description: "先发送或清空草稿，再一键继续。", Type: feedback.ToastInfo,
-							})
-						} else {
-							u.App.Draft = text
-							u.App.Send()
-						}
-					}
-					kit.Text(c, "带已收集内容与子会话续派，不从头重做", display.TextProps{
-						Type: display.TextSecondary, FontSize: fontCaption,
-					})
-				})
-			}
 		})
 	})
 }

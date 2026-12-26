@@ -311,6 +311,9 @@ type UI struct {
 	// capsOpen 是对话区右侧「能力」栏的展开状态；默认收起，把宽度让给对话，
 	// 开关在标题栏右上角，需要时再展开。
 	capsOpen bool
+	// todoOverlayOpen 是顶栏「任务 n/m」按钮控制的任务浮层开合;默认收起,
+	// 不再悬浮遮挡消息,点顶栏按钮才展开右上浮层。
+	todoOverlayOpen bool
 	// capsTab 是能力抽屉里选中的标签页：0 工具、1 技能、2 插件。
 	capsTab int
 	// capsQuery 是能力抽屉的即时筛选词；不改变条目本身，只收窄当前视图。

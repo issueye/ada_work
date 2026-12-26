@@ -235,8 +235,9 @@ func TestOnevraIsTheDefaultAppearance(t *testing.T) {
 }
 
 // TestSurfaceLayerContrast 守住对话区与外部区域的层次差:外部底(BgLayout)
-// 与对话卡(BgContainer)、气泡/状态行底(PrimaryBg)与对话卡之间都要有
-// 可感知的明度步进,不能退回几乎同色只靠细线分界。
+// 与对话卡(BgContainer)、消息三档(用户气泡/汇报卡/状态行)与对话卡及
+// 彼此之间都要有可感知的明度步进,不能退回几乎同色只靠细线分界;
+// 三档上的正文/次级文字保持 AA。
 func TestSurfaceLayerContrast(t *testing.T) {
 	for _, accent := range Presets() {
 		for _, dark := range []bool{false, true} {
@@ -244,8 +245,33 @@ func TestSurfaceLayerContrast(t *testing.T) {
 			if got := contrast(tk.BgLayout, tk.BgContainer); got < 1.18 {
 				t.Errorf("%s dark=%v 外部底/对话卡层次 %.3f:1 < 1.18", accent.Key, dark, got)
 			}
-			if got := contrast(tk.PrimaryBg, tk.BgContainer); got < 1.10 {
-				t.Errorf("%s dark=%v 气泡底/对话卡层次 %.3f:1 < 1.10", accent.Key, dark, got)
+			bubble, _ := UserBubbleSurface(tk)
+			report := ReportSurface(tk)
+			status := StatusSurface(tk)
+			if got := contrast(bubble, tk.BgContainer); got < 1.10 {
+				t.Errorf("%s dark=%v 用户气泡/对话卡层次 %.3f:1 < 1.10", accent.Key, dark, got)
+			}
+			// 汇报卡与对话卡同为近白/暖炭,层次靠描边+左侧主色竖条:
+			// 守主色竖条对卡底的非文本对比,而不是底色明度差。
+			if got := contrast(tk.Primary, report); got < 3 {
+				t.Errorf("%s dark=%v 汇报竖条/卡底 %.3f:1 < 3", accent.Key, dark, got)
+			}
+			if got := contrast(status, tk.BgContainer); got < 1.04 {
+				t.Errorf("%s dark=%v 状态行/对话卡层次 %.3f:1 < 1.04", accent.Key, dark, got)
+			}
+			if got := contrast(bubble, status); got < 1.05 {
+				t.Errorf("%s dark=%v 用户气泡/状态行层次 %.3f:1 < 1.05", accent.Key, dark, got)
+			}
+			for name, bg := range map[string]ui.Color{"用户气泡": bubble, "汇报卡": report, "状态行": status} {
+				if got := contrast(tk.Text, bg); got < 4.5 {
+					t.Errorf("%s dark=%v 正文/%s %.3f:1 < 4.5", accent.Key, dark, name, got)
+				}
+				// 次级文字只出现在汇报卡(用时)与状态行;用户气泡正文是 tk.Text。
+				if name != "用户气泡" {
+					if got := contrast(tk.TextSecondary, bg); got < 4.5 {
+						t.Errorf("%s dark=%v 次级文字/%s %.3f:1 < 4.5", accent.Key, dark, name, got)
+					}
+				}
 			}
 		}
 	}
