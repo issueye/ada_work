@@ -12,4 +12,8 @@ const (
 	// EnvPermission 是机器人权限档位（read-only / workspace-write /
 	// danger-full-access），agent 在装配前据此设置沙箱模式与 fs 策略。
 	EnvPermission = "ADA_BOT_PERMISSION"
+	// EnvPlannerModel/EnvExecutorModel 是模型分工:规划/审查与批量
+	// 执行子任务的模型,空表示跟随 EnvModel。
+	EnvPlannerModel  = "ADA_BOT_PLANNER_MODEL"
+	EnvExecutorModel = "ADA_BOT_EXECUTOR_MODEL"
 )

@@ -438,6 +438,12 @@ type Bot struct {
 	// Model 是这个机器人自己选的模型 ID；空表示跟随当前供应商的默认模型。
 	// 它只对这个机器人的进程生效（通过 ADA_LLM_MODEL 注入），不改变全局设置。
 	Model string `json:"model,omitempty"`
+	// PlannerModel/ExecutorModel 是模型分工(可选):规划/审查子任务与
+	// 批量执行子任务各用一个模型,经 ADA_BOT_PLANNER_MODEL /
+	// ADA_BOT_EXECUTOR_MODEL 注入,subagent 工具按 role 选。空表示
+	// 跟随 Model,未配置时单模型行为不变。
+	PlannerModel  string `json:"plannerModel,omitempty"`
+	ExecutorModel string `json:"executorModel,omitempty"`
 	// Thinking 是这个机器人自己选的思考等级（low/medium/high 或供应商里配置的自定义标签）；
 	// 空表示跟随模型的设置。它通过 ADA_LLM_THINKING 注入，最终映射成请求的 reasoning_effort。
 	Thinking string `json:"thinking,omitempty"`
@@ -1412,6 +1418,7 @@ func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 			ws = a.EffectiveWorkspace(bot)
 		}
 		s.PendingPreamble += validationPreamble(ws)
+		s.PendingPreamble += modelRolesPreamble(bot)
 	}
 	s.Messages = append(s.Messages, m)
 	// Run 事件日志先落 run/start（批 B）：进程随后被杀，重启靠它
@@ -1549,7 +1556,8 @@ func InstanceKey(b *Bot) string {
 	model := strings.TrimSpace(b.Model)
 	thinking := strings.TrimSpace(b.Thinking)
 	perm := EffectivePermission(b.Permission)
-	if len(b.Env) == 0 && model == "" && thinking == "" && perm == PermissionWorkspace {
+	if len(b.Env) == 0 && model == "" && thinking == "" && perm == PermissionWorkspace &&
+		strings.TrimSpace(b.PlannerModel) == "" && strings.TrimSpace(b.ExecutorModel) == "" {
 		return base + taskPart
 	}
 	names := make([]string, 0, len(b.Env))
@@ -1560,6 +1568,12 @@ func InstanceKey(b *Bot) string {
 	var sb strings.Builder
 	sb.WriteString("model=")
 	sb.WriteString(model)
+	sb.WriteString("\x00")
+	sb.WriteString("planner=")
+	sb.WriteString(strings.TrimSpace(b.PlannerModel))
+	sb.WriteString("\x00")
+	sb.WriteString("executor=")
+	sb.WriteString(strings.TrimSpace(b.ExecutorModel))
 	sb.WriteString("\x00")
 	sb.WriteString("thinking=")
 	sb.WriteString(thinking)
@@ -1726,6 +1740,8 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	candidate := *bot
 	candidate.Workspace = abs
 	candidate.Model = model
+	candidate.PlannerModel = strings.TrimSpace(patch.PlannerModel)
+	candidate.ExecutorModel = strings.TrimSpace(patch.ExecutorModel)
 	candidate.Thinking = thinking
 	candidate.Permission = permission
 	candidate.Env = normalizeBotEnv(patch.Env)
@@ -1738,6 +1754,8 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	bot.Description = description
 	bot.Instruction = instruction
 	bot.Model = model
+	bot.PlannerModel = strings.TrimSpace(patch.PlannerModel)
+	bot.ExecutorModel = strings.TrimSpace(patch.ExecutorModel)
 	bot.Thinking = thinking
 	bot.Permission = permission
 	bot.Workspace = abs

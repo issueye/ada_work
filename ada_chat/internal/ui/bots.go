@@ -1006,7 +1006,13 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 				mui.Text(c, u.botErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
 			}
 			settingsFieldRowSized(c, "模型", "仅对本机器人生效；换模型后下次启动时重新装配", false, spaceXL, func() {
-				u.botModelPicker(c, tk)
+				u.botModelPicker(c, tk, &d.Model, "跟随供应商")
+			})
+			settingsFieldRowSized(c, "规划/审查模型", "可选；规划与审查子任务用它，空=跟随主模型", false, spaceXL, func() {
+				u.botModelPicker(c, tk, &d.PlannerModel, "跟随主模型")
+			})
+			settingsFieldRowSized(c, "执行模型", "可选；批量执行子任务用它，空=跟随主模型", false, spaceXL, func() {
+				u.botModelPicker(c, tk, &d.ExecutorModel, "跟随主模型")
 			})
 			settingsFieldRowSized(c, "思考等级", "仅对本机器人生效；决定回答前的思考时间。"+u.botThinkingHint(d), false, spaceXL, func() {
 				u.botThinkingPicker(c, tk)
@@ -1125,12 +1131,11 @@ func botField(c *mui.Context, tk *theme.Tokens, label string, required bool, des
 //
 // 它只改 Bot.Model(空 = 跟随);保存时 supervisor 把这个值作为 ADA_LLM_MODEL
 // 注入该机器人的进程,所以同工作区的不同机器人可以用不同模型(各起一个进程)。
-func (u *UI) botModelPicker(c *mui.Context, tk *theme.Tokens) {
-	d := &u.botDraft
+func (u *UI) botModelPicker(c *mui.Context, tk *theme.Tokens, target *string, followLabel string) {
 	choices := u.App.ModelChoices()
 	def := u.App.EffectiveModel(nil)
-	follow := "跟随供应商"
-	if def != "" {
+	follow := followLabel
+	if def != "" && followLabel == "跟随供应商" {
 		follow += "（" + def + "）"
 	}
 	options := []field.SelectOption{{Value: "", Label: follow}}
@@ -1139,20 +1144,20 @@ func (u *UI) botModelPicker(c *mui.Context, tk *theme.Tokens) {
 	}
 	// 保存过的模型可能已经不在当前供应商列表里(换过供应商):仍然列出来,
 	// 否则下拉里看不到当前选择,用户会以为没设置。
-	if d.Model != "" {
+	if *target != "" {
 		known := false
 		for _, id := range choices {
-			if id == d.Model {
+			if id == *target {
 				known = true
 				break
 			}
 		}
 		if !known {
-			options = append(options, field.SelectOption{Value: d.Model, Label: d.Model})
+			options = append(options, field.SelectOption{Value: *target, Label: *target})
 		}
 	}
-	kit.Select(c, &d.Model, field.SelectProps{
-		Variant: field.InputOutlined, Options: options, Placeholder: "跟随供应商",
+	kit.Select(c, target, field.SelectProps{
+		Variant: field.InputOutlined, Options: options, Placeholder: followLabel,
 	}).Label("模型")
 	if len(choices) == 0 {
 		// 状态说明:只有当前供应商确实没有模型时才出现(不是常驻副标题)。

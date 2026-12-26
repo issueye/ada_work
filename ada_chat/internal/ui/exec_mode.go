@@ -246,6 +246,10 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 		reportSection(c, tk, "改动", changeLines(r))
 		reportSection(c, tk, "产物", r.Artifacts)
 		reportSection(c, tk, "验证", r.Validation)
+		reportSection(c, tk, "模型用量", r.Models)
+		if r.Cost != "" {
+			reportSection(c, tk, "成本", []string{r.Cost})
+		}
 		reportSection(c, tk, "未完成", r.Unfinished)
 		reportSection(c, tk, "风险", r.Risks)
 		// 有断点恢复提示时以恢复为准，不再并排「继续未完成」双入口。

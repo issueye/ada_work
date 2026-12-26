@@ -35,6 +35,10 @@ type ExecReport struct {
 	Validation []string     `json:"validation,omitempty"`
 	Unfinished []string     `json:"unfinished,omitempty"`
 	Risks      []string     `json:"risks,omitempty"`
+	// Models 是按模型汇总的用量(主会话+子任务分工),无数据为空。
+	Models []string `json:"models,omitempty"`
+	// Cost 是本轮 token/缓存/费用估算一行(批:成本可见)。
+	Cost string `json:"cost,omitempty"`
 }
 
 // NormalizeExecMode 把旧值迁移到现行对话模式：detail→agent、quiet→robot；

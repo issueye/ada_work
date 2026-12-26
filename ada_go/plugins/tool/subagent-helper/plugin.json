@@ -16,5 +16,9 @@
       "prompts"
     ]
   },
-  "host": ["prompt", "subagent"]
+  "host": [
+    "prompt",
+    "subagent",
+    "env"
+  ]
 }

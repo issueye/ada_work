@@ -10,6 +10,7 @@
 import { run as runSubagent } from "ada:subagent"
 import { section as registerSection } from "ada:prompt"
 import { errText, fail } from "ada:tool"
+import { expand as expandEnv } from "ada:env"
 
 const SUBAGENT_TOOL = "subagent"
 const DEFAULT_RESULT_CHARS = 8192
@@ -192,6 +193,11 @@ export function apply(ctx: Ctx, config?: Config): void {
             items: { type: "string" },
             description: "可选:本子任务关联的任务契约条目 id,如 [\"A1\",\"D1\"]",
           },
+          role: {
+            type: "string",
+            enum: ["planner", "executor"],
+            description: "可选:模型分工角色。planner=规划/审查(用机器人设定的规划模型),executor=批量执行(用执行模型);未配置分工模型时跟随档案/主模型",
+          },
           expectedOutput: {
             type: "string",
             description: "可选:预期产出——子代理应回什么、什么形态(如结论+文件:行证据/改动文件清单/验证命令结果)",
@@ -229,6 +235,15 @@ export function apply(ctx: Ctx, config?: Config): void {
       if (briefRefs.length > 0) fullPrompt += "\n\n【契约条目】本子任务对应任务契约 " + briefRefs.join("、") + ",结论要能逐项核对这些条目。"
       if (expectedOutput !== "") fullPrompt += "\n\n【预期产出】" + expectedOutput + "\n按预期产出组织最终回复;做不到的部分明示未完成与原因,不要用过程流水账代替产出。"
 
+      // 模型分工:role 决定用机器人设定的规划/执行模型(环境注入,
+      // 白名单只含 ADA_BOT_* 身份变量);未配置则档案模型不变。
+      const role = String((args && args.role) || "").trim()
+      let roleModel = ""
+      if (role === "planner" || role === "executor") {
+        try {
+          roleModel = String(expandEnv(role === "planner" ? "${ADA_BOT_PLANNER_MODEL}" : "${ADA_BOT_EXECUTOR_MODEL}") || "").trim()
+        } catch (e) { roleModel = "" }
+      }
       let res: SubagentResult
       try {
         res = await runSubagent({
@@ -236,7 +251,7 @@ export function apply(ctx: Ctx, config?: Config): void {
           childSessionId: String((args && args.childSessionId) || "").trim(),
           description: String((args && args.description) || ""),
           prompt: fullPrompt,
-          model: String(prof.model || ""),
+          model: roleModel || String(prof.model || ""),
           promptSuffix: String(prof.prompt || ""),
           toolsAllow: Array.isArray(prof.tools && prof.tools.allow) ? prof.tools!.allow : [],
           toolsDeny: Array.isArray(prof.tools && prof.tools.deny) ? prof.tools!.deny : [],
@@ -284,6 +299,7 @@ export function apply(ctx: Ctx, config?: Config): void {
           description: String((args && args.description) || ""),
           briefRefs,
           expectedOutput,
+          role,
           model: res.model || "",
           status,
           steps: Number(res.steps) || 0,

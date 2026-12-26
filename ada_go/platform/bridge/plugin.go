@@ -446,6 +446,7 @@ func nodeOptions() *jsrt.NodeOptions {
 var bridgeEnvAllow = []string{
 	"ADA_BOT_NAME", "ADA_BOT_MODEL", "ADA_BOT_INSTRUCTION",
 	"ADA_BOT_WORKSPACE", "ADA_BOT_PERMISSION",
+	"ADA_BOT_PLANNER_MODEL", "ADA_BOT_EXECUTOR_MODEL",
 }
 
 // bridgePermissions 把贡献者声明的文件权限翻译成 jsrt 权限,再补上
