@@ -142,9 +142,8 @@ $rows | Sort-Object 输入 -Descending | Format-Table
 
 配套让大结果**可恢复**:
 
-- `read_file` 支持 `offset` / `limit`(字节),默认单次 32 KiB,返回总字节数与
-  下一页偏移;大文件分页读,不再一次灌进历史。`limit` 小于 4 KiB 会抬到 4 KiB:
-  分页提示预留 512 字节,过小的值会退化成一字节正文并诱发模型反复重读;
+- `read_file` 按行读(`startLine`/`endLine`/`limit` 都是行数),单次
+  32 KiB 字节封顶,返回总行数与续读行号;大文件分页读,不再一次灌进历史。
 - `search_files` 每条命中只保留命中位置附近 **240 字**,整份结果 32 KiB 封顶,
   超出的条数用「已显示 N/M 条」提示;一行 100 KB 的 JSONL 不再整行进上下文。
 

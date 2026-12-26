@@ -518,19 +518,70 @@ func TestSearchStopsOnCancel(t *testing.T) {
 }
 
 // edit 未命中必须给可操作原因:CRLF 差异与相近行位置。
-func TestEditMissHint(t *testing.T) {
+// TestEditCRLFNormalize 守住 CRLF 文件用 LF 的 old/new 直接编辑成功,
+// 写回保持 CRLF 并在 Note 明示归一(不再要求模型发 \r\n)。
+func TestEditCRLFNormalize(t *testing.T) {
 	f, _ := newFS(t)
 	ctx := context.Background()
 	w, err := f.Write(ctx, seamfs.WriteRequest{Path: ws("/c.txt"), Content: []byte("line1\r\nfunc main() {}\r\n"), CreateDirs: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.Edit(ctx, seamfs.EditRequest{Path: ws("/c.txt"), IfVersion: w.Version, Old: "line1\nfunc main() {}", New: "x"})
-	if err == nil || !strings.Contains(err.Error(), "CRLF") {
-		t.Fatalf("应指出 CRLF 差异: %v", err)
+	res, err := f.Edit(ctx, seamfs.EditRequest{Path: ws("/c.txt"), IfVersion: w.Version, Old: "line1\nfunc main() {}", New: "line1\nfunc main() { println(1) }"})
+	if err != nil {
+		t.Fatalf("CRLF 文件 LF old 应自动归一成功: %v", err)
 	}
-	_, err = f.Edit(ctx, seamfs.EditRequest{Path: ws("/c.txt"), IfVersion: w.Version, Old: "func main() { }", New: "x"})
-	if err == nil || !strings.Contains(err.Error(), "相近内容") {
-		t.Fatalf("应给出相近行: %v", err)
+	if res.Replacements != 1 || !strings.Contains(res.Note, "CRLF") {
+		t.Fatalf("应明示 CRLF 归一: %+v", res)
+	}
+	got, err := f.Read(ctx, seamfs.ReadRequest{Path: ws("/c.txt")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Content) != "line1\r\nfunc main() { println(1) }\r\n" {
+		t.Fatalf("写回应保持 CRLF: %q", got.Content)
+	}
+}
+
+// TestEditNormalizeVariants 覆盖 LF 文件 old 带 \r、字面转义 old、
+// 混合换行明示、未命中附相近行原文片段。
+func TestEditNormalizeVariants(t *testing.T) {
+	f, _ := newFS(t)
+	ctx := context.Background()
+	write := func(name, content string) seamfs.Version {
+		w, err := f.Write(ctx, seamfs.WriteRequest{Path: ws(name), Content: []byte(content), CreateDirs: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w.Version
+	}
+	// LF 文件、old 带 CRLF:去 \r 匹配。
+	v := write("/lf.txt", "a\nb\n")
+	if _, err := f.Edit(ctx, seamfs.EditRequest{Path: ws("/lf.txt"), IfVersion: v, Old: "a\r\nb", New: "a\r\nc"}); err != nil {
+		t.Fatalf("LF 文件 CRLF old 应归一: %v", err)
+	}
+	// 字面转义 old(两字符 \r\n、\t):还原后匹配 CRLF 文件。
+	v = write("/lit.txt", "x\r\n\ty := 1\r\n")
+	res, err := f.Edit(ctx, seamfs.EditRequest{Path: ws("/lit.txt"), IfVersion: v, Old: `x\r\n\ty := 1`, New: "x\n\ty := 2"})
+	if err != nil {
+		t.Fatalf("字面转义 old 应还原匹配: %v", err)
+	}
+	if !strings.Contains(res.Note, "字面转义") {
+		t.Fatalf("应明示字面转义还原: %+v", res)
+	}
+	// 混合换行:按命中种类转换并明示。
+	v = write("/mix.txt", "a\r\nb\nc\r\n")
+	res, err = f.Edit(ctx, seamfs.EditRequest{Path: ws("/mix.txt"), IfVersion: v, Old: "b\nc", New: "b\ncc"})
+	if err != nil {
+		t.Fatalf("混合换行应按命中种类编辑: %v", err)
+	}
+	if !strings.Contains(res.Note, "混合换行") {
+		t.Fatalf("混合换行应明示: %+v", res)
+	}
+	// 未命中:附相近行原文片段(行号+原文)。
+	v = write("/miss.txt", "line1\nfunc main() {}\n")
+	_, err = f.Edit(ctx, seamfs.EditRequest{Path: ws("/miss.txt"), IfVersion: v, Old: "func main() { }", New: "x"})
+	if err == nil || !strings.Contains(err.Error(), "原文如下") || !strings.Contains(err.Error(), "2: func main() {}") {
+		t.Fatalf("未命中应附相近行原文: %v", err)
 	}
 }

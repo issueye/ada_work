@@ -128,10 +128,12 @@ type EditRequest struct {
 	All       bool
 }
 
-// EditResult 返回替换次数与新版本。
+// EditResult 返回替换次数与新版本。Note 明示宿主做的换行归一
+// (CRLF/LF 自动转换、字面转义还原、混合换行),空表示原样命中。
 type EditResult struct {
 	Replacements int
 	Version      Version
+	Note         string
 }
 
 // ListRequest 列目录。

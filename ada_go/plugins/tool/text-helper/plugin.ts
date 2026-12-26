@@ -27,17 +27,11 @@ const VIRTUAL_ROOTS = ["/workspace", "/tmp", "/host", "/plugin"]
 //
 // 工具结果会进会话、之后每一轮请求都带着它:一次 200 KB 的文件读取不是「多花
 // 200 KB」,而是之后每轮都多 200 KB,并把上游前缀缓存的命中率一起拖下来
-// (实测见 docs/prompt-cache.md)。所以 read_file 默认有界、可 offset 分页,
-// search_files 每条命中只保留片段。
-const READ_DEFAULT_BYTES = 32 << 10
+// (实测见 docs/prompt-cache.md)。所以 read_file 默认有界、按行分页
+// (startLine/endLine/limit 都是行数,不是字节——模型按行思考,字节
+// 语义曾让它反复小步读、始终读不到目标段),search_files 只保留片段。
+// 单次返回另有 32 KiB 字节封顶,截断时明示总行数与续读行号。
 const READ_MAX_BYTES = 32 << 10
-// limit 是「整份返回(正文+分页提示)」的预算;分页提示固定预留 512 字节。
-// 若允许模型传 80/100/300 之类的小 limit,正文预算会退化成 1 字节,看起来像
-// 分页器坏掉并诱发模型反复用 offset=1 重读(真实会话 #140 的放大因素之一)。
-// 因此小于 4 KiB 的值一律抬到 4 KiB,保证每次都能推进至少 3.5 KiB 正文。
-const READ_MIN_BYTES = 4 << 10
-// 分页提示自己也要占字节:给正文少留一点,保证「正文 + 提示」不超过 limit,
-// 不会紧接着被 policy/tool-result-cap 再截一刀。
 const READ_NOTE_RESERVE = 512
 const SEARCH_MATCH_RUNES = 240
 const SEARCH_MAX_BYTES = 32 << 10
@@ -92,36 +86,35 @@ function utf8Len(s: string): number {
   return n
 }
 
-type Utf8Slice = { text: string; start: number; end: number; total: number }
+// splitLines 按行切分并保留每行原换行(CRLF/LF 原样),末行无换行
+// 也算一行;空文件 0 行。read_file 返回原文不加行号,模型可直接
+// 把片段用作 edit_file 的 old。
+function splitLines(s: string): string[] {
+  if (s === "") return []
+  const lines: string[] = []
+  let start = 0
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "\n") {
+      lines.push(s.slice(start, i + 1))
+      start = i + 1
+    }
+  }
+  if (start < s.length) lines.push(s.slice(start))
+  return lines
+}
 
-// utf8Slice 按**字节**偏移切一段字符串,并在 UTF-8 字符边界上收口。
-//
-// offset 落在字符中间时向后取整:模型拿到的是完整字符,不会出现半个汉字。
-function utf8Slice(s: string, offset: number, limit: number): Utf8Slice {
-  const total = utf8Len(s)
+// clipBytes 把超长单行按字节预算裁剪,UTF-8 字符边界收口。
+function clipBytes(s: string, limit: number): string {
   let bytes = 0
-  let start = -1
-  let startAt = s.length
-  let end = total
-  let endAt = s.length
   for (let i = 0; i < s.length; ) {
     const cp = s.codePointAt(i)
     if (cp === undefined) break
     const size = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4
-    if (start < 0 && bytes >= offset) {
-      start = bytes
-      startAt = i
-    }
-    if (start >= 0 && bytes - start >= limit) {
-      end = bytes
-      endAt = i
-      break
-    }
+    if (bytes + size > limit) return s.slice(0, i)
     bytes += size
     i += cp > 0xffff ? 2 : 1
   }
-  if (start < 0) return { text: "", start: total, end: total, total }
-  return { text: s.slice(startAt, endAt), start, end, total }
+  return s
 }
 
 // clipAround 把一条命中裁成「命中位置附近」的片段,保留头尾省略号。
@@ -137,7 +130,7 @@ function clipAround(text: string, query: string, maxRunes: number): string {
   return (start > 0 ? "…" : "") + chars.slice(start, end).join("") + (end < chars.length ? "…" : "")
 }
 
-// nonNegInt 解析「字节偏移」这类允许 0 的整数参数。
+// nonNegInt 解析行号这类允许 0 的整数参数(0 表示未传)。
 function nonNegInt(value: unknown): number {
   const n = Number(value)
   if (!Number.isFinite(n) || n <= 0) return 0
@@ -160,7 +153,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "read_file",
-      summary: "读取文本文件的首选工具(工作区内,或完全权限下的宿主绝对路径;大文件用 offset/limit 分页),不要改用 shell 的 Get-Content/cat 读取",
+      summary: "读取文本文件的首选工具(工作区内,或完全权限下的宿主绝对路径;按行读:startLine/endLine/limit 都是行数),不要改用 shell 的 Get-Content/cat 读取",
       readOnly: true,
       timeoutMs: 30000,
       input: {
@@ -168,29 +161,57 @@ export function apply(ctx: Ctx): void {
         required: ["path"],
         properties: {
           path: { type: "string", description: "相对 /workspace 的路径、虚拟路径,或宿主绝对路径(如 E:/codes/x;工作区外仅完全权限可读)" },
-          offset: { type: "integer", description: "从第几个字节开始读(缺省 0;大文件分页用)" },
-          limit: { type: "integer", description: "本次最多读多少字节(缺省 32768,上限 32768;小于 4096 按 4096 处理)" },
+          startLine: { type: "integer", description: "从第几行开始读(1 起,缺省 1)" },
+          endLine: { type: "integer", description: "读到第几行(含,缺省读到文件尾或字节封顶)" },
+          limit: { type: "integer", description: "本次最多读多少行(缺省不限行数;单次另有 32KiB 字节封顶,截断会明示续读行号)" },
+          offset: { type: "integer", description: "旧参数,等同 startLine(行号,不是字节)" },
         },
       },
     },
     (args: any) => {
       const path = asPath(args?.path)
-      const offset = nonNegInt(args?.offset)
-      const limit = Math.max(READ_MIN_BYTES, clampLimit(args?.limit, READ_DEFAULT_BYTES, READ_MAX_BYTES))
+      const startLine = Math.max(1, nonNegInt(args?.startLine) || nonNegInt(args?.offset) || 1)
+      const endLine = nonNegInt(args?.endLine)
+      const limit = nonNegInt(args?.limit)
       try {
         const content = read(path)
-        const total = utf8Len(content)
-        if (offset > 0 && offset >= total) {
-          return "（offset " + offset + " 已到文件末尾:共 " + total + " 字节）"
+        const lines = splitLines(content)
+        const total = lines.length
+        if (total === 0) return "（空文件）"
+        if (startLine > total) {
+          return "（startLine " + startLine + " 超出文件末尾:共 " + total + " 行;行号从 1 起,不是字节偏移）"
         }
-        // 常见情况:文件不大、从头读——保持原样返回,不额外加提示行。
-        if (offset === 0 && total <= limit) return content
-        const slice = utf8Slice(content, offset, Math.max(1, limit - READ_NOTE_RESERVE))
+        let last = total
+        if (endLine > 0) last = Math.min(last, endLine)
+        if (limit > 0) last = Math.min(last, startLine + limit - 1)
+        if (last < startLine) last = startLine
+        // 整文件一次读完且不超字节封顶:原样返回,不加提示行。
+        if (startLine === 1 && last === total && utf8Len(content) <= READ_MAX_BYTES) return content
+        const budget = READ_MAX_BYTES - READ_NOTE_RESERVE
+        const picked: string[] = []
+        let bytes = 0
+        let end = startLine - 1
+        for (let i = startLine - 1; i < last; i++) {
+          const size = utf8Len(lines[i])
+          if (picked.length > 0 && bytes + size > budget) break
+          if (picked.length === 0 && size > budget) {
+            picked.push(clipBytes(lines[i], budget))
+            end = i + 1
+            break
+          }
+          picked.push(lines[i])
+          bytes += size
+          end = i + 1
+        }
         const parts: string[] = []
-        if (slice.start > 0) parts.push("…（前 " + slice.start + " 字节已跳过）")
-        parts.push(slice.text)
-        parts.push("…（本次返回第 " + slice.start + "–" + slice.end + " 字节,共 " + slice.total +
-          " 字节;继续读用 offset=" + slice.end + "）")
+        if (startLine > 1) parts.push("…（前 " + (startLine - 1) + " 行已跳过,共 " + total + " 行）")
+        parts.push(picked.join(""))
+        if (end < total) {
+          parts.push("…（本次返回第 " + startLine + "–" + end + " 行,共 " + total +
+            " 行;继续读用 startLine=" + (end + 1) + "）")
+        } else {
+          parts.push("…（本次返回第 " + startLine + "–" + end + " 行,共 " + total + " 行,已到文件尾）")
+        }
         return parts.join("\n")
       } catch (err) {
         fail("读取 " + path + " 失败: " + errorText(err))
@@ -227,15 +248,15 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "edit_file",
-      summary: "精确替换文本(read-before-edit);参数是 path/old/new(不是 old_string/new_string)",
+      summary: "精确替换文本(read-before-edit);参数是 path/old/new(不是 old_string/new_string);换行 CRLF/LF 自动归一,old/new 直接用 LF 即可,不要写 \\r\\n 字面转义",
       timeoutMs: 30000,
       input: {
         type: "object",
         required: ["path", "old", "new"],
         properties: {
           path: { type: "string", description: "虚拟路径或宿主绝对路径(工作区外仅完全权限可编辑)" },
-          old: { type: "string", description: "要被替换的原文片段,必须与文件内容逐字一致(含换行)" },
-          new: { type: "string", description: "替换后的新文本" },
+          old: { type: "string", description: "要被替换的原文片段,与文件内容逐字一致(换行除外:CRLF 文件也直接用 LF,宿主自动转换)" },
+          new: { type: "string", description: "替换后的新文本(换行同 old,宿主保持文件原换行写回)" },
           all: { type: "boolean", description: "是否替换全部" },
         },
       },
@@ -245,8 +266,10 @@ export function apply(ctx: Ctx): void {
       if (typeof args?.old !== "string" || args.old === "") fail("old 不能为空")
       if (typeof args?.new !== "string") fail("new 必须是字符串")
       try {
-        const n = edit(path, args.old, args.new, args.all === true)
-        return "已替换 " + n + " 处(" + path + ")"
+        const res = edit(path, args.old, args.new, args.all === true) as any
+        const n = typeof res === "number" ? res : res?.replacements
+        const note = typeof res === "object" && res?.note ? ";" + res.note : ""
+        return "已替换 " + n + " 处(" + path + note + ")"
       } catch (err) {
         fail("编辑 " + path + " 失败: " + errorText(err))
       }

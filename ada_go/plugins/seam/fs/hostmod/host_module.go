@@ -27,7 +27,7 @@ func HostModule() pluginhost.HostModule {
 	return hostmod.Stateless("fs", `const host = globalThis.__adaHost;
 export function read(path) { return JSON.parse(host.dispatch("fs", "read", JSON.stringify({ path: String(path) }))).value; }
 export function write(path, content, createDirs) { host.dispatch("fs", "write", JSON.stringify({ path: String(path), content: String(content), createDirs: !!createDirs })); }
-export function edit(path, old, newText, all) { return JSON.parse(host.dispatch("fs", "edit", JSON.stringify({ path: String(path), old: String(old), new: String(newText), all: !!all }))).replacements; }
+export function edit(path, old, newText, all) { return JSON.parse(host.dispatch("fs", "edit", JSON.stringify({ path: String(path), old: String(old), new: String(newText), all: !!all }))); }
 export function search(query, path, limit) { return JSON.parse(host.dispatch("fs", "search", JSON.stringify({ query: String(query), path: String(path || "/workspace"), limit: Number(limit) || 0 }))); }
 export function list(path, recursive, limit) { return JSON.parse(host.dispatch("fs", "list", JSON.stringify({ path: String(path || "/workspace"), recursive: !!recursive, limit: Number(limit) || 0 }))); }
 `, call,
@@ -166,8 +166,9 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 			return nil, err
 		}
 		return json.Marshal(struct {
-			Replacements int `json:"replacements"`
-		}{Replacements: res.Replacements})
+			Replacements int    `json:"replacements"`
+			Note         string `json:"note,omitempty"`
+		}{Replacements: res.Replacements, Note: res.Note})
 	case "search":
 		var req struct {
 			Query string `json:"query"`

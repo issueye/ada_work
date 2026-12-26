@@ -25,7 +25,7 @@ func TestSyncToolDisciplineIdempotent(t *testing.T) {
 	if again != synced {
 		t.Fatal("重复同步应幂等")
 	}
-	if strings.Count(again, disciplineMarker) != 1 {
+	if strings.Count(again, disciplineMarkers[0]) != 1 {
 		t.Fatal("纪律段不应重复出现")
 	}
 	if p := PreviewToolDisciplineSync(synced); p.Needed {
@@ -65,7 +65,7 @@ func TestSyncToolDisciplineReplacesOldBlock(t *testing.T) {
 		t.Fatal("替换后应幂等")
 	}
 	// 空设定同步为纯纪律段。
-	if got := SyncToolDiscipline(""); !strings.HasPrefix(got, disciplineMarker) {
+	if got := SyncToolDiscipline(""); !strings.HasPrefix(got, disciplineMarkers[0]) {
 		t.Fatalf("空设定应同步为纪律段: %q", got)
 	}
 }

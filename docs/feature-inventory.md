@@ -33,7 +33,7 @@
 
 | 功能 | 模块 | 状态 | 证据 | 说明 |
 | --- | --- | --- | --- | --- |
-| 文件工具 | ada_go | 可用 | `ada_go/plugins/tool/text-helper/`、`provider/fs-local/` | 虚拟路径、原子写、read-before-edit；search 仅字面量 |
+| 文件工具 | ada_go | 可用 | `ada_go/plugins/tool/text-helper/`、`provider/fs-local/` | 虚拟路径、原子写、read-before-edit；read_file 按行读、edit_file CRLF/LF 自动归一；search 仅字面量 |
 | run_shell | ada_go | 可用 | `ada_go/plugins/tool/shell-helper/`、`provider/shell-local/` | PowerShell/sh、超时杀进程组、输出上限 |
 | 交互式 shell 会话 | ada_go | 部分 | `ada_go/plugins/seam/shell/` | seam 双向 stdio，非模型直达工具 |
 | 后台任务 | ada_go | 部分 | `ada_go/plugins/tool/background-helper/` | 完成自动注入；状态仅内存，重启即丢 |

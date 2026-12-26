@@ -27,7 +27,7 @@ const (
 	BotRoleProgrammer     = "role-programmer"
 	BotRoleTester         = "role-tester"
 
-	// SkillLeaderOrchestration 是编排技能:职责边界、交付派单与监听提醒处理三合一。
+	// SkillLeaderOrchestration 是编排技能:职责边界与交付派单。
 	SkillLeaderOrchestration    = "leader-orchestration"
 	SkillProjectPlanning        = "project-planning"
 	SkillRiskAndChange          = "risk-and-change"
@@ -51,16 +51,16 @@ const (
 	SkillAutomationTesting      = "automation-testing"
 )
 
-// toolDiscipline 是所有角色共用的工具纪律(批 L):写成可观测行为契约,
-// 每条都对应批 I/J/K 的监听信号,违规能被监听定位到具体哪条。
+// toolDiscipline 是所有角色共用的工具纪律(批 L):行为契约,靠模型
+// 自觉与完成小结明示,不再有监听核对/强纠正/熔断阻断。
 const toolDiscipline = `
 
-工具纪律(行为契约,监听会按此核对):
-1. 先 plan 后探索:多步骤任务第一步用 plan_set 建计划,每步写 acceptance(怎么算完成);完成时 plan_update 带 evidence(命令与结果/文件清单)。任务类回合前 3 个工具还没有 plan 会被监听提醒(不阻断,收到就立刻 plan_set,不要等探索完);收到监听 correct 强纠正时先 plan_update 同步当前步与证据(没有 plan 先 plan_set)再继续后面的转向动作。
-2. 参数名以工具 schema 为准:edit_file 是 path/old/new(不是 old_string/new_string);报错说缺字段时先对照错误里的参数表改名,不要原样重试。
-3. 连续失败换策略:同一工具连错 2 次就停下来换方法(先读文件/查 schema/整文件重写/换工具);相同调用不要重复,熔断前监听会注入纠正,照纠正做。
-4. 探索超阈值派 subagent:大范围只读探索、独立审查、多个互不依赖的调查,用 subagent 工具委派(explore=只读探索,review=独立审查,investigate=查工作区外依赖源码/module cache,只读 shell),prompt 写清目标/范围/验收;不要把几十次只读调用堆在自己上下文里。监听强纠正指定派 explore 时,下一次调用就照指定 prompt 派,不要继续自己探索。
-5. 完成前验证:有写入必须跑构建/测试并把结果写进 evidence;plan 没全完成、验收步没证据、写后未验证时不要宣称完成,会被完成核对打回。
+工具纪律(行为契约):
+1. 先 plan 后探索:多步骤任务第一步用 plan_set 建计划,每步写 acceptance(怎么算完成);完成时 plan_update 带 evidence(命令与结果/文件清单)。探索前先 plan_set,不要等探索完才补;方向变化时先 plan_update 同步当前步与证据再继续。
+2. 参数名以工具 schema 为准:edit_file 是 path/old/new(不是 old_string/new_string),换行直接用 LF(CRLF 文件宿主自动归一,不要写 \r\n 字面转义);read_file 按行读(startLine/endLine/limit 都是行数,一次读够目标段);报错说缺字段时先对照错误里的参数表改名,不要原样重试。
+3. 连续失败换策略:同一工具连错 2 次就停下来换方法(先读文件/查 schema/整文件重写/换工具);相同调用不要原样重复;工具错误结果附的换策略提示照着换。
+4. 探索超阈值派 subagent:大范围只读探索、独立审查、多个互不依赖的调查,用 subagent 工具委派(explore=只读探索,review=独立审查,investigate=查工作区外依赖源码/module cache,只读 shell),prompt 写清目标/范围/验收;不要把几十次只读调用堆在自己上下文里。探索步数明显膨胀时立刻派,不要继续自己探索。
+5. 完成前验证:有写入必须跑构建/测试并把结果写进 evidence;plan 没全完成、验收步没证据、写后未验证时不要宣称完成,汇报里明示未完成项。
 6. 验证分级:先跑目标包/受影响包的构建与测试,再考虑全量;全量或预期超过一分钟的命令用 background_run 后台跑、background_wait 等结果,不要前台反复重试;-count=1 慎用(绕过缓存让全量更慢);管道(如 | Select-Object)会掩盖退出码,判成败要看输出里的 FAIL 而不是工具状态;每完成一步及时 plan_update,不要攒到最后。
 7. 人格与记忆分开:名字、性格、语气、价值观属于 SOUL.md(家目录根文件,用户在机器人对话框灵魂页改);memory_write 只记事实、偏好与决定,不要把「我叫什么/我是什么性格」写进记忆。
 8. bug 定位方法论(定位类任务):先复现再解释——能复现的先写最小复现/失败测试,不能复现的先加日志或诊断输出拿到证据,不凭可疑代码行直接改;动手翻代码前先列假设清单(每个假设写清怎么证伪:看哪份日志/跑哪条命令/读哪段代码),按可能性逐个排除,排除一个就在 plan 里记一个;翻框架/依赖源码(module cache 等工作区外考古)限 10 步,超限就派 investigate 子代理接力或 ask_user 明示卡点,不要自己无限翻;每排除一个假设、每拿到一份关键证据就及时 plan_update,不要攒到定位完才同步。`

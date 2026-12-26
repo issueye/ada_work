@@ -12,8 +12,9 @@ import (
 	"strings"
 )
 
-// disciplineMarker 是纪律段标题行;旧版与当前版同标题,靠它定位段。
-const disciplineMarker = "工具纪律(行为契约,监听会按此核对):"
+// disciplineMarkers 是纪律段标题行:当前版与旧版(带监听表述)都认,
+// 旧机器人同步时整段替换为当前版,不叠段。
+var disciplineMarkers = []string{"工具纪律(行为契约):", "工具纪律(行为契约,监听会按此核对):"}
 
 // DisciplineSyncPreview 是一次同步的预览:是否需要同步、差异要点。
 type DisciplineSyncPreview struct {
@@ -28,7 +29,12 @@ type DisciplineSyncPreview struct {
 // 内部无空行(标题+编号条目连续),用户在段后另写的内容以空行
 // 分隔时不会被吞;找不到返回 -1。
 func disciplineBlockSpan(instruction string) (int, int) {
-	idx := strings.Index(instruction, disciplineMarker)
+	idx := -1
+	for _, marker := range disciplineMarkers {
+		if at := strings.Index(instruction, marker); at >= 0 && (idx < 0 || at < idx) {
+			idx = at
+		}
+	}
 	if idx < 0 {
 		return -1, -1
 	}

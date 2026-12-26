@@ -244,7 +244,7 @@ func TestCreateOrchMemberFromRoleTemplate(t *testing.T) {
 // TestBuiltinTemplatesCarryToolDiscipline 批 L:每个内置模板出口都带工具纪律段。
 func TestBuiltinTemplatesCarryToolDiscipline(t *testing.T) {
 	for _, tpl := range BuiltinBotTemplates() {
-		for _, want := range []string{"工具纪律", "plan_set", "acceptance", "evidence", "path/old/new", "subagent", "SOUL.md", "前 3 个工具", "先 plan_update 同步", "假设清单", "限 10 步", "先复现"} {
+		for _, want := range []string{"工具纪律", "plan_set", "acceptance", "evidence", "path/old/new", "subagent", "SOUL.md", "探索前先 plan_set", "先 plan_update 同步", "startLine", "假设清单", "限 10 步", "先复现"} {
 			if !strings.Contains(tpl.Instruction, want) {
 				t.Fatalf("%s 模板缺纪律要点 %q", tpl.Name, want)
 			}
