@@ -159,7 +159,7 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	if r == nil {
 		return
 	}
-	card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth()
+	card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth().Background(tk.PrimaryFillQuaternary)
 	card.Children(func() {
 		mui.Column(c).Padding(spaceLG, space10, space10, space10).Gap(spaceMD).Children(func() {
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {

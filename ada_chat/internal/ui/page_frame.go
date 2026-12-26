@@ -16,10 +16,8 @@ func (u *UI) pageFrame(c *mui.Context, tk *theme.Tokens, children func()) {
 	if !u.sidebarOpen {
 		inset = spaceLG
 	}
-	edge := tk.Border
-	if tk.Dark {
-		edge = tk.BorderSecondary
-	}
+	// 卡片边界用次级边框:外部区域与对话卡已拉开明度,边框再深一档收口。
+	edge := tk.BorderSecondary
 	mui.Column(c).Grow(1).Basis(0).MinWidth(0).MinHeight(0).
 		Margin(0, spaceLG, spaceLG, inset).Radius(tk.BorderRadiusLG).
 		Background(tk.BgContainer).Border(1, edge).Clip().Children(children)

@@ -227,11 +227,13 @@ func baseTokens() (light, dark lobetheme.Tokens) {
 
 // applyLightStructure 设置浅色暖白层次:页面、容器、控件面、填充与边框。
 func applyLightStructure(tk *lobetheme.Tokens, p *mui.Theme) {
-	layout, surface := p.Background, p.Surface
+	// 外部区域(侧栏/顶栏)压成暖砂色,与对话卡的暖白拉开一档明度:
+	// Onevra 原值 Background #fcfbf9 与 Surface #fefefd 几乎同色,边界只剩细线。
+	layout, surface := mui.Hex("#EDE6D8"), p.Surface
 	tk.BgLayout = layout
 	tk.BgContainer = surface
 	tk.BgBase = lobetheme.Mix(surface, uiRGB(255, 255, 255), 0.35)
-	tk.BgContainerSecondary = lobetheme.Mix(layout, surface, 0.5)
+	tk.BgContainerSecondary = lobetheme.Mix(layout, surface, 0.45)
 	tk.BgElevated = lobetheme.Mix(surface, uiRGB(255, 255, 255), 0.55)
 	tk.BgSpotlight = p.SurfaceHover
 	tk.BgSolid = uiRGB(51, 49, 45)
@@ -248,10 +250,10 @@ func applyLightStructure(tk *lobetheme.Tokens, p *mui.Theme) {
 	tk.FillAlter = lobetheme.Mix(surface, p.Text, 0.025)
 	tk.FillContent = lobetheme.Mix(surface, p.Text, 0.105)
 	tk.FillContentHover = p.SurfacePressed
-	tk.BgBlur = mui.RGBA(252, 251, 249, 0.82)
+	tk.BgBlur = mui.RGBA(237, 230, 216, 0.85)
 
 	tk.Border = p.Border
-	tk.BorderSecondary = lobetheme.Mix(layout, p.Border, 0.58)
+	tk.BorderSecondary = lobetheme.Mix(layout, p.Border, 0.78)
 	tk.BorderDisabled = lobetheme.Mix(p.Border, p.Text, 0.10)
 	tk.BorderBg = surface
 	tk.Split = mui.RGBA(51, 49, 45, 0.08)
@@ -264,8 +266,8 @@ func applyLightStructure(tk *lobetheme.Tokens, p *mui.Theme) {
 	tk.TextSecondary = p.TextMuted
 	// 说明/三级文字不仅出现在暖白面板上，也会落在主色淡底的选中行和输入底上。
 	// 比原值压深一档，使这些最常见的背景上都留出 4.5:1 的余量（约 4.67–5.98:1）。
-	tk.TextDescription = mui.Hex("#68675F")
-	tk.TextTertiary = mui.Hex("#686860")
+	tk.TextDescription = mui.Hex("#5E5D54")
+	tk.TextTertiary = mui.Hex("#5F5E55")
 	tk.TextPlaceholder = p.TextMuted
 	tk.TextQuaternary = mui.Hex("#8E8B82")
 	tk.TextDisabled = lobetheme.Mix(p.TextMuted, surface, 0.48)
@@ -291,7 +293,9 @@ func applyLightStructure(tk *lobetheme.Tokens, p *mui.Theme) {
 // applyDarkStructure 设置暖炭色暗色层次。层与层之间按 Onevra 原调色板依次变亮,
 // 文字使用被抬亮的陶土色/奶油白,不使用纯黑纯白。
 func applyDarkStructure(tk *lobetheme.Tokens, p *mui.Theme) {
-	layout, surface := p.Background, p.Surface
+	// 暗色外部区域压深、对话卡抬亮一档,层次差与浅色同口径。
+	layout := mui.Hex("#161412")
+	surface := lobetheme.Mix(p.Surface, uiRGB(255, 255, 255), 0.04)
 	tk.Dark = true
 	tk.BgLayout = layout
 	tk.BgContainer = surface
@@ -312,7 +316,7 @@ func applyDarkStructure(tk *lobetheme.Tokens, p *mui.Theme) {
 	tk.FillAlter = lobetheme.Mix(surface, p.Text, 0.025)
 	tk.FillContent = lobetheme.Mix(surface, p.Text, 0.105)
 	tk.FillContentHover = lobetheme.Mix(surface, p.Text, 0.16)
-	tk.BgBlur = mui.RGBA(33, 31, 28, 0.82)
+	tk.BgBlur = mui.RGBA(22, 20, 18, 0.85)
 
 	tk.Border = p.Border
 	tk.BorderSecondary = lobetheme.Mix(surface, p.Border, 0.55)
@@ -436,9 +440,9 @@ func ControlBorder(tk *lobetheme.Tokens) mui.Color {
 		return info.border
 	}
 	if tk != nil && tk.Dark {
-		return mui.Hex("#9F988C")
+		return mui.Hex("#A8A196")
 	}
-	return mui.Hex("#88857B")
+	return mui.Hex("#7E7B71")
 }
 
 // ControlBorderHover 是控件悬停时的加深边界；聚焦仍由主色描边表达。
@@ -497,8 +501,8 @@ func applyAccent(tk *lobetheme.Tokens, c [4]string) {
 	}
 	tk.PrimaryFill = tk.Primary.Alpha(0.36)
 	tk.PrimaryFillSecondary = tk.Primary.Alpha(0.24)
-	tk.PrimaryFillTertiary = tk.Primary.Alpha(0.15)
-	tk.PrimaryFillQuaternary = tk.Primary.Alpha(0.075)
+	tk.PrimaryFillTertiary = tk.Primary.Alpha(0.18)
+	tk.PrimaryFillQuaternary = tk.Primary.Alpha(0.11)
 
 	// Info 不另引入第二种品牌色:Onevra 的提示/进行中等信息态沿用强调色,
 	// 与 success / warning / danger 三种语义色区分。插件拿到的 info/infoBg

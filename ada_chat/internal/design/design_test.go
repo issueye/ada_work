@@ -186,8 +186,7 @@ func TestOnevraIsTheDefaultAppearance(t *testing.T) {
 			got  ui.Color
 			want ui.Color
 		}{
-			{"background", tk.BgLayout, palette.Background},
-			{"surface", tk.BgContainer, palette.Surface},
+
 			{"selected fill", tk.FillTertiary, palette.SurfaceHover},
 			{"pressed fill", tk.Fill, palette.SurfacePressed},
 			{"border", tk.Border, palette.Border},
@@ -218,7 +217,7 @@ func TestOnevraIsTheDefaultAppearance(t *testing.T) {
 		// Onevra 原生主题(实际组件读取的 c.Theme()):强调色、背景、圆角、字号同步,
 		// 这样同一帧里的原生 mui 控件与实际 Onevra 组件不会各画各的。
 		native := Config().Theme(dark)
-		if native.Accent != palette.Accent || native.Background != palette.Background || native.Text != palette.Text {
+		if native.Accent != palette.Accent || native.Background != tk.BgLayout || native.Text != palette.Text {
 			t.Errorf("dark=%v native theme diverged from Onevra palette: %+v", dark, native)
 		}
 		if native.Radius != 8 || native.FontSize != 14 {
@@ -229,8 +228,25 @@ func TestOnevraIsTheDefaultAppearance(t *testing.T) {
 			t.Errorf("dark=%v info tokens should follow accent: info=%s accent=%s", dark, hexOf(tk.Info), hexOf(tk.Primary))
 		}
 		flat := FlatTokens(dark)
-		if flat["accent"] != hexOf(palette.Accent) || flat["bg"] != hexOf(palette.Background) || flat["info"] != hexOf(palette.Accent) {
+		if flat["accent"] != hexOf(palette.Accent) || flat["bg"] != hexOf(tk.BgLayout) || flat["info"] != hexOf(palette.Accent) {
 			t.Errorf("dark=%v flat tokens not on Onevra palette: accent=%v bg=%v info=%v", dark, flat["accent"], flat["bg"], flat["info"])
+		}
+	}
+}
+
+// TestSurfaceLayerContrast 守住对话区与外部区域的层次差:外部底(BgLayout)
+// 与对话卡(BgContainer)、气泡/状态行底(PrimaryBg)与对话卡之间都要有
+// 可感知的明度步进,不能退回几乎同色只靠细线分界。
+func TestSurfaceLayerContrast(t *testing.T) {
+	for _, accent := range Presets() {
+		for _, dark := range []bool{false, true} {
+			tk := ConfigFor(accent.Key).Tokens(dark)
+			if got := contrast(tk.BgLayout, tk.BgContainer); got < 1.18 {
+				t.Errorf("%s dark=%v 外部底/对话卡层次 %.3f:1 < 1.18", accent.Key, dark, got)
+			}
+			if got := contrast(tk.PrimaryBg, tk.BgContainer); got < 1.10 {
+				t.Errorf("%s dark=%v 气泡底/对话卡层次 %.3f:1 < 1.10", accent.Key, dark, got)
+			}
 		}
 	}
 }

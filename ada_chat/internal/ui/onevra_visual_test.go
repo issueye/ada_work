@@ -6,7 +6,6 @@ import (
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
-	onevra "github.com/oneo-me/onevra/source/theme"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -48,8 +47,8 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 	tt.Frame()
 
 	want := func(dark bool) color.RGBA {
-		p := onevra.Palette(dark)
-		return color.RGBA{p.Background.R, p.Background.G, p.Background.B, 255}
+		p := design.Config().Tokens(dark).BgLayout
+		return color.RGBA{p.R, p.G, p.B, 255}
 	}
 	wantAccent := func(dark bool) color.RGBA {
 		c := design.Config().Tokens(dark).PrimaryBg
@@ -68,7 +67,7 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 		return n
 	}
 	if got := tt.Image().RGBAAt(120, 330); got != want(false) {
-		t.Fatalf("浅色工作区侧栏底 = %v, want Onevra background %v", got, want(false))
+		t.Fatalf("浅色工作区侧栏底 = %v, want layout background %v", got, want(false))
 	}
 	if _, ok := tt.Find("整理设置页视觉"); !ok {
 		t.Fatalf("工作区会话标题未渲染: %v", tt.Texts())
@@ -91,7 +90,7 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
 	if got := tt.Image().RGBAAt(120, 330); got != want(true) {
-		t.Fatalf("深色工作区侧栏底 = %v, want Onevra background %v", got, want(true))
+		t.Fatalf("深色工作区侧栏底 = %v, want layout background %v", got, want(true))
 	}
 	if n := countColor(wantAccent(true), 0, 100, 230, 760); n < 1000 {
 		t.Fatalf("深色侧栏选中行应使用主色淡底 %v,只命中 %d 像素", wantAccent(true), n)
@@ -119,17 +118,17 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	surface := func(dark bool) color.RGBA {
-		p := onevra.Palette(dark)
-		return color.RGBA{p.Surface.R, p.Surface.G, p.Surface.B, 255}
+		p := design.Config().Tokens(dark).BgContainer
+		return color.RGBA{p.R, p.G, p.B, 255}
 	}
 	// 设置页此时独占整版：Onevra components.Settings 的左栏在 x=0..215,
 	// 用原生文字色 3.5% 叠在容器面上；右栏内容区保持容器面本身。
-	// 暗色下分别约为 #31302c 与 #2b2925。
-	if got := tt.Image().RGBAAt(100, 650); got != (color.RGBA{49, 48, 44, 255}) {
-		t.Fatalf("深色设置左栏 = %v, want Onevra Settings 导航叠层 #31302c", got)
+	// 暗色下分别约为 #393834 与 #322f2a。
+	if got := tt.Image().RGBAAt(100, 650); got != (color.RGBA{57, 56, 52, 255}) {
+		t.Fatalf("深色设置左栏 = %v, want Settings 导航叠层 #393834", got)
 	}
 	if got := tt.Image().RGBAAt(900, 650); got != surface(true) {
-		t.Fatalf("深色设置右栏内容底 = %v, want Onevra surface %v", got, surface(true))
+		t.Fatalf("深色设置右栏内容底 = %v, want container surface %v", got, surface(true))
 	}
 	shot(t, tt, "onevra-dark-settings.png")
 }
