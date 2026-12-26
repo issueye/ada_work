@@ -126,7 +126,7 @@ func resolveVersion(root, explicit string) (string, error) {
 }
 
 func gitCommit(root string) string {
-	cmd := exec.Command("git", "rev-parse", "--short", "HEAD")
+	cmd := command("git", "rev-parse", "--short", "HEAD")
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
@@ -486,7 +486,7 @@ func Build(cfg Config, log Logger) (*Result, error) {
 }
 
 func runStep(root string, s step, log Logger) error {
-	cmd := exec.Command("go", s.args...)
+	cmd := command("go", s.args...)
 	cmd.Dir = filepath.Join(root, s.dir)
 	cmd.Env = append(os.Environ(), s.env...)
 	var buf bytes.Buffer
@@ -568,7 +568,7 @@ func generatePresets(cfg Config, log Logger) error {
 	}
 	defer os.RemoveAll(tmp)
 
-	dump := exec.Command("go", "run", "./scripts/tools/builtins-dump", "-out", tmp, "-source", "plugins")
+	dump := command("go", "run", "./scripts/tools/builtins-dump", "-out", tmp, "-source", "plugins")
 	dump.Dir = filepath.Join(cfg.Root, "ada_go")
 	var dumpBuf bytes.Buffer
 	dump.Stdout, dump.Stderr = &dumpBuf, &dumpBuf
@@ -638,7 +638,7 @@ func generatePresets(cfg Config, log Logger) error {
 		"-OutDir", filepath.Join(cfg.OutDir, "presets"),
 		"-PluginsDir", filepath.Join(cfg.OutDir, "plugins"),
 		"-BuiltinsDir", tmp, "-GOOS", cfg.GOOS}
-	cmd := exec.Command(shell, args...)
+	cmd := command(shell, args...)
 	var buf bytes.Buffer
 	w := &lineWriter{log: log, buf: &buf}
 	cmd.Stdout, cmd.Stderr = w, w

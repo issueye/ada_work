@@ -14,7 +14,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -89,7 +88,7 @@ func (g GitInfo) Summary() string {
 }
 
 func gitOut(root string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+	cmd := command("git", args...)
 	cmd.Dir = root
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
@@ -142,7 +141,7 @@ func stagePull(cfg Config, log Logger) (string, error) {
 	if before.Upstream == "" {
 		return "", fmt.Errorf("分支 %s 无上游,无法拉取(先 git branch --set-upstream-to)", before.Branch)
 	}
-	cmd := exec.Command("git", "pull", "--ff-only")
+	cmd := command("git", "pull", "--ff-only")
 	cmd.Dir = cfg.Root
 	w := &lineWriter{log: log}
 	cmd.Stdout, cmd.Stderr = w, w
@@ -193,7 +192,7 @@ func stageUpdate(cfg Config, log Logger) (string, error) {
 	dirs := cfg.moduleDirs()
 	for _, d := range dirs {
 		log("go mod download " + d)
-		cmd := exec.Command("go", "mod", "download")
+		cmd := command("go", "mod", "download")
 		cmd.Dir = filepath.Join(cfg.Root, d)
 		w := &lineWriter{log: log}
 		cmd.Stdout, cmd.Stderr = w, w

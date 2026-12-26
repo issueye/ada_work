@@ -29,6 +29,8 @@ func main() {
 		runGUI()
 		return
 	}
+	// CLI 模式:windowsgui 子系统无控制台,先接回父进程控制台保输出。
+	attachParentConsole()
 	switch args[0] {
 	case "build":
 		os.Exit(cmdBuild(args[1:], false))
