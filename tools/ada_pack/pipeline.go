@@ -95,8 +95,12 @@ func gitOut(root string, args ...string) (string, error) {
 }
 
 // gitStatus 解析 porcelain v2 分支头:分支/上游/ahead/behind/脏文件数。
+//
+// 只对本次查询关闭 core.untrackedCache:外部工具删除临时文件后,git 的
+// 未跟踪缓存可能仍报已不存在的文件,导致流水线误判工作区脏而拒绝拉取
+// (实际文件已不存在,ls-files --others 也为空)。不改仓库配置。
 func gitStatus(root string) (GitInfo, error) {
-	out, err := gitOut(root, "status", "--porcelain=v2", "--branch")
+	out, err := gitOut(root, "-c", "core.untrackedCache=false", "status", "--porcelain=v2", "--branch")
 	if err != nil {
 		return GitInfo{}, fmt.Errorf("git status 失败(不是 git 仓库?): %w", err)
 	}
