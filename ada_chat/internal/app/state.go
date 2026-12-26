@@ -374,6 +374,9 @@ func (a *App) normalizeRestored() {
 		sessions = append(sessions, s)
 	}
 	a.Sessions = sessions
+	// 旧数据没有 kind:每机器人最近更新的未归档普通会话归一为主会话,
+	// 其余旁聊,不丢数据(见 session_modes.go)。
+	a.normalizeSessionKinds()
 	a.nextID = maxID
 	if a.nextID < 1 {
 		a.nextID = 1

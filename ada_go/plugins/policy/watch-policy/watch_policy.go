@@ -21,11 +21,18 @@
 // 就 hint 提醒先 plan_set,不阻断;已有 plan 的会话不重复提醒。
 // correct 强纠正与硬闸拒绝文案要求先 plan_update 同步再转向。
 //
+// 批 V 硬闸补漏:写入后 shell 不全算验证(只认 verifyRe 词表,
+// 只读 shell 永远算探索,草稿写入不是探索通行证);探索预算累计制
+// (plan_update 减半、subagent 折扣不清零、整轮探索总量上限默认
+// 40);分析类任务转向出口含「直接给结论」;correct 去重按原因+级别
+// 计,不被步数变化的文案绕过。宿主慢路 bot_watch 同口径。
+//
 // 批 S 思考软预算:本轮思考 token(供应商报的 reasoning_tokens)
 // 累计超预算(默认 6 万)后,后续步经 llm.Request.ReasoningEffort
 // 逐级降档(每多烧一个预算降一档,下限 low)并明示,不停轮。
 // 这是软预算不是硬上限:单步思考可能一次烧穿,降档只作用于后续
-// 步;供应商不报 reasoning_tokens 时无从计量,不伪造降档。
+// 步;批 X 供应商不报 reasoning_tokens 时用 outputTokens 估算
+// 触发并明示估算,不冒充精确计量。
 //
 // 与 agent-loop guard 的分工:guard 管错误连击与熔断(硬),本插件管
 // 偏离与停滞;与宿主慢路 watch 的分工:本插件在 agent 进程内秒级
@@ -89,6 +96,9 @@ type config struct {
 	PlanEarlySteps int `json:"planEarlySteps,omitempty"`
 	// DisableExploreGate 关闭硬闸收窄,只保留 hint→warning 软提示阶梯。
 	DisableExploreGate bool `json:"disableExploreGate,omitempty"`
+	// ExploreTotalCap 是整轮探索总量上限(批 V 累计制):写入/plan/
+	// subagent 转向只减连续计数,不清总量;达上限收窄。0 默认 40,负数关闭。
+	ExploreTotalCap int `json:"exploreTotalCap,omitempty"`
 	// ReasoningBudgetTokens 是单轮思考 token 软预算(批 S):累计超
 	// 预算后后续步逐级降思考档位并明示;0 用默认 60000,负数关闭。
 	// 计量靠供应商报的 reasoning_tokens,不报则不触发。
@@ -110,6 +120,9 @@ func (c config) normalize() config {
 	if c.PlanEarlySteps == 0 {
 		c.PlanEarlySteps = 3
 	}
+	if c.ExploreTotalCap == 0 {
+		c.ExploreTotalCap = 40
+	}
 	if c.ReasoningBudgetTokens == 0 {
 		c.ReasoningBudgetTokens = defaultReasoningBudgetTokens
 	}
@@ -130,10 +143,12 @@ const maxSameAlertText = 2
 type sessionState struct {
 	turnID            string
 	exploreSinceWrite int
-	writes            int
-	verified          bool
-	planSeen          bool
-	stepsSincePlan    int
+	// exploreTotal 是整轮探索总量(批 V 累计制,转向不清零)。
+	exploreTotal   int
+	writes         int
+	verified       bool
+	planSeen       bool
+	stepsSincePlan int
 	// 批 T 本轮已数的任务步与是否已提醒无 plan;随轮次重置。
 	earlyTools       int
 	earlyAlerted     bool
@@ -154,6 +169,12 @@ type sessionState struct {
 	// dispatched——「本轮未派过」按整轮计。
 	subagentDispatched bool
 	taskHint           string
+	// 批 V 硬闸补漏:写入后 shell 不全算验证(只认 verifyRe 词表,
+	// 只读 shell 永远算探索,草稿写入不是探索通行证);探索预算累计制
+	// (plan_update 减半、subagent 折扣不清零、整轮探索总量上限默认
+	// 40);分析类任务转向出口含「直接给结论」;correct 去重按原因+级别
+	// 计,不被步数变化的文案绕过。宿主慢路 bot_watch 同口径。
+	//
 	// 批 S 思考软预算:本轮累计思考/输出 token(UsageEvent 累计值)
 	// 与已明示的降档档数;随轮次重置。
 	reasoningTokens  int
@@ -164,7 +185,9 @@ type sessionState struct {
 	sameAlertCount int
 }
 
-// release 转向成功后放行:探索预算重置、工具面恢复、correct 计数清零。
+// release 转向成功后放行:连续探索计数重置、工具面恢复、correct
+// 计数清零。整轮总量 exploreTotal 不清(批 V 累计制),达总量上限
+// 时由 observe 再次收窄,草稿写入不是探索通行证。
 func (st *sessionState) release() {
 	st.exploreSinceWrite = 0
 	st.alertedExploreAt = 0
@@ -172,6 +195,29 @@ func (st *sessionState) release() {
 	st.gateDenied = 0
 	st.correctPending = false
 	st.correctIgnored = 0
+}
+
+// discount 折扣放行(plan_update/subagent):连续计数减半不清零,
+// 工具面恢复但预算保留——「探索12→plan_update→再探索12」循环
+// 每轮都更早撞闸,总量上限最终兜底。
+func (st *sessionState) discount() {
+	st.exploreSinceWrite /= 2
+	st.alertedExploreAt = 0
+	st.narrowed = false
+	st.gateDenied = 0
+	st.correctPending = false
+	st.correctIgnored = 0
+}
+
+// analysisTask 判断当前任务是否分析/定位类:转向出口应含直接给
+// 结论,写草稿不算转向完成。
+func (st *sessionState) analysisTask() bool {
+	for _, kw := range []string{"分析", "定位", "调研", "排查", "为什么", "原因"} {
+		if strings.Contains(st.taskHint, kw) {
+			return true
+		}
+	}
+	return false
 }
 
 // tracker 是纯规则引擎:喂工具结果,产出待注入提示与硬闸判定。无 I/O,可单测回放。
@@ -200,6 +246,7 @@ func (t *tracker) state(sessionID, turnID string) *sessionState {
 	}
 	if turnID != "" && st.turnID != "" && turnID != st.turnID {
 		st.release()
+		st.exploreTotal = 0
 		st.writes = 0
 		st.verified = false
 		st.pending = nil
@@ -210,6 +257,8 @@ func (t *tracker) state(sessionID, turnID string) *sessionState {
 		st.reasoningTokens = 0
 		st.outputTokens = 0
 		st.downgradeNotches = 0
+		st.lastAlertText = ""
+		st.sameAlertCount = 0
 		// correctSeen/narrowEpisodes 跨轮保留:历史里的旧 correct
 		// 不在新一轮重复计数,收窄文案轮次也不回退造成同文。
 	}
@@ -252,14 +301,12 @@ var neutralTools = map[string]bool{
 // verifyRe 识别验证型 shell 命令(构建/测试/检查)。
 var verifyRe = regexp.MustCompile(`(?i)\b(go\s+(test|build|vet)|npm\s+(test|run)|yarn\s+(test|build)|pnpm\s+(test|run)|cargo\s+(test|build|check)|pytest|dotnet\s+(test|build)|mvn\s+(test|verify)|gradle\w*\s+(test|build|check)|make\s+(test|check|build)|tsc|eslint|gofmt|staticcheck)\b`)
 
-// isVerifyShell 判断一次 shell 调用是不是验证动作:命令命中构建/测试
-// 词表,或本轮已有写入后的 run_shell(在对改动做事)。
+// isVerifyShell 判断一次 shell 调用是不是验证动作:只认构建/测试
+// 词表(批 V)。写入后的只读 shell(Select-String/Get-Content/
+// git log 等)永远算探索——草稿写入曾让硬闸永久失效。
 func isVerifyShell(call tools.CallInfo, writes int) bool {
 	if call.Name != "run_shell" && call.Name != "background_run" {
 		return false
-	}
-	if writes > 0 && call.Name == "run_shell" {
-		return true
 	}
 	return verifyRe.Match(call.Args)
 }
@@ -393,6 +440,9 @@ func (t *tracker) check(_ context.Context, call tools.CallInfo) error {
 	} else {
 		msg += "立即转向其一:plan_update 同步或标 blocked、edit_file/write_file 落盘第一版、ask_user 明示阻塞。"
 	}
+	if st.analysisTask() {
+		msg += "这是分析类任务:直接用正文给出结论(证据+不确定点)也算转向完成,写草稿不算。"
+	}
 	return fmt.Errorf("%s", msg)
 }
 
@@ -414,13 +464,16 @@ func (t *tracker) noteCorrect(sessionID, turnID string, seen int) {
 
 // emitAlert 注入去重:同文连发超过上限抑制(返回 nil),变文案才再发。
 func (st *sessionState) emitAlert(alert *Alert) *Alert {
-	if alert.Text == st.lastAlertText {
+	// 去重键按级别+原因计(批 V):文案带步数/次数每条都不同,
+	// 按确切文案去重会被绕过(慢路 correct 注入 19 条的教训)。
+	key := alert.Level + "|" + strings.Join(alert.Reasons, ",")
+	if key == st.lastAlertText {
 		if st.sameAlertCount >= maxSameAlertText {
 			return nil
 		}
 		st.sameAlertCount++
 	} else {
-		st.lastAlertText = alert.Text
+		st.lastAlertText = key
 		st.sameAlertCount = 1
 	}
 	st.pending = alert
@@ -463,10 +516,23 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 	case writeTools[call.Name] && ok:
 		st.writes++
 		st.verified = false
+		if st.analysisTask() {
+			// 分析类任务写草稿不算转向完成(批 V):只折扣,
+			// 出口是直接给结论。
+			st.discount()
+		} else {
+			st.release()
+		}
+	case call.Name == "plan_set" && ok:
 		st.release()
-	case (planTools[call.Name] || call.Name == "subagent") && ok:
-		// 转向:建 plan/同步 plan/委派成功即放行恢复。
-		st.release()
+	case (call.Name == "plan_update" || call.Name == "subagent") && ok:
+		// 批 V 累计制:plan_update 减半、subagent 折扣不清零。
+		// 批 W 父预算扣减:subagent 探索按折扣额计入父总量,
+		// 防派完继续自己考古把探索搬回父上下文。
+		if call.Name == "subagent" {
+			st.exploreTotal += 6
+		}
+		st.discount()
 	case progressTools[call.Name]:
 		// 后台等待类推进不计探索,也不解除收窄(等的是已委派的工作)。
 	case isVerifyShell(call, st.writes):
@@ -485,6 +551,7 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 			break
 		}
 		st.exploreSinceWrite++
+		st.exploreTotal++
 		if st.correctPending {
 			st.correctPending = false
 			st.correctIgnored++
@@ -503,10 +570,12 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 			}
 		}
 	}
-	if len(reasons) == 0 && t.conf.ExploreThreshold > 0 && st.exploreSinceWrite >= t.conf.ExploreThreshold {
+	// 总量上限只在探索步触发:派单扣减本身不误报收窄,下一次探索才撞闸。
+	totalCapped := t.conf.ExploreTotalCap > 0 && st.exploreTotal >= t.conf.ExploreTotalCap && isExploreCall(call, st.writes)
+	if len(reasons) == 0 && t.conf.ExploreThreshold > 0 && (st.exploreSinceWrite >= t.conf.ExploreThreshold || totalCapped) {
 		// 硬闸开启:达阈值即收窄并强纠正一次;关硬闸:旧阶梯
 		// hint 后再探索 exploreWarningExtra 步升 warning。
-		due := st.alertedExploreAt == 0 ||
+		due := st.alertedExploreAt == 0 || (totalCapped && !st.narrowed) ||
 			(!t.gateEnabled() && st.exploreSinceWrite >= st.alertedExploreAt+exploreWarningExtra)
 		if due {
 			warning := st.alertedExploreAt > 0
@@ -634,6 +703,12 @@ func Plugin() contract.Plugin {
 				}
 				tr.noteCorrect(req.SessionID, req.TurnID, seen)
 				tr.noteTaskHint(req.SessionID, req.TurnID, taskHintFromMessages(req.Messages))
+				// 批 V 硬闸补漏:写入后 shell 不全算验证(只认 verifyRe 词表,
+				// 只读 shell 永远算探索,草稿写入不是探索通行证);探索预算累计制
+				// (plan_update 减半、subagent 折扣不清零、整轮探索总量上限默认
+				// 40);分析类任务转向出口含「直接给结论」;correct 去重按原因+级别
+				// 计,不被步数变化的文案绕过。宿主慢路 bot_watch 同口径。
+				//
 				// 批 S 思考软预算:超限后这一步起降档(只改这一次
 				// 请求的档位覆盖,不动配置、不停轮);首次跨档时
 				// 注入明示并上报宿主,模型与用户都看得见。

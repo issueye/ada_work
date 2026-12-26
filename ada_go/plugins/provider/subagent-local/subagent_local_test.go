@@ -111,8 +111,8 @@ func TestLocalTimeoutKeepsPartialSummary(t *testing.T) {
 	if res.Status != tools.StatusTimeout {
 		t.Fatalf("状态 = %s", res.Status)
 	}
-	if !strings.Contains(res.Summary, "最后进展") || !strings.Contains(res.Summary, "运行未完成") {
-		t.Fatalf("超时摘要应带最后进展: %q", res.Summary)
+	if !strings.Contains(res.Summary, "最后进展") || !strings.Contains(res.Summary, "【阶段结论】子代理超时") {
+		t.Fatalf("超时摘要应带阶段结论与最后进展: %q", res.Summary)
 	}
 	if len(res.Transcript) == 0 {
 		t.Fatal("应保留子会话回放")
@@ -149,3 +149,4 @@ func TestLocalTimeout(t *testing.T) {
 		t.Fatalf("父 ctx 超时应是 timeout: %+v", res)
 	}
 }
+

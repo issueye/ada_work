@@ -71,6 +71,8 @@ type SessionCreatedInfo struct {
 	SessionID int
 	Title     string
 	UpdatedAt time.Time
+	Kind      string
+	ExecMode  string
 }
 
 // SetSessionCreatedHook 注册新建会话回调;Supervisor 用它把桌面新会话实时
@@ -89,6 +91,7 @@ func (a *App) notifySessionCreated(s *Session) {
 	}
 	a.onSessionCreated(SessionCreatedInfo{
 		BotID: s.BotID, SessionID: s.ID, Title: s.Title, UpdatedAt: s.Updated,
+		Kind: s.Kind, ExecMode: a.EffectiveExecMode(s),
 	})
 }
 
@@ -137,6 +140,8 @@ func (a *App) SendChatMessage(botID int, text string) (ChatSendResult, error) {
 			ID: a.id(), Title: "新对话", BotID: botID,
 			Updated: a.now(), Preview: "开始聊天",
 		}
+		a.assignNewSessionKind(s)
+		a.assignNewSessionKind(s)
 		a.Sessions = append([]*Session{s}, a.Sessions...)
 	}
 

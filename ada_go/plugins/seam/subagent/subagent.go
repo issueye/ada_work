@@ -37,7 +37,10 @@ type Request struct {
 	PromptSuffix     string        `json:"promptSuffix,omitempty"`
 	Tools            tools.Scope   `json:"tools,omitempty"`
 	Timeout          time.Duration `json:"timeout,omitempty"`
-	Depth            int           `json:"depth,omitempty"`
+	// MaxSteps 是子代理步数硬上限(批 W):0 用后端默认,正数到限
+	// 回阶段结论。模型不能改,档案/preset 决定。
+	MaxSteps int `json:"maxSteps,omitempty"`
+	Depth    int `json:"depth,omitempty"`
 	// OnUpdate 是运行期的实时回调(开始/步骤/消息/工具/增量),给宿主
 	// 在子代理尚未结束时展示过程。它不进模型上下文,不是 Result 的一部分;
 	// 回调可能来自多个 goroutine,实现方必须自行串行化。

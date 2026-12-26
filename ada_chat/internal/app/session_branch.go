@@ -42,6 +42,8 @@ func (a *App) newBranchSession(source *Session) *Session {
 		ID: a.id(), Title: branchSessionTitle(source.Title), Preview: source.Preview,
 		Updated: a.now(), BotID: source.BotID,
 		BranchFromSessionID: source.ID,
+		// 分支是支线:归旁聊,不抢主会话。
+		Kind: SessionKindSide,
 	}
 	for _, m := range source.Messages {
 		cp := cloneBranchMessage(m)

@@ -1473,9 +1473,24 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 	r.clearTurnIdle(turn)
 	r.touchTurn(turn)
 	stopWatch := make(chan struct{})
+	// 批 U 收尾保底预警:剩 10/5 分钟注入收敛,不等到限才掐。
+	var convergeTimers []*time.Timer
+	if max := s.app.TurnMaxTimeout(); sessionID > 0 && max > 10*time.Minute {
+		for _, remain := range []time.Duration{10 * time.Minute, 5 * time.Minute} {
+			remain := remain
+			convergeTimers = append(convergeTimers, time.AfterFunc(max-remain, func() {
+				s.app.OnUI(func() {
+					_ = s.app.InsertContext(sessionID, app.TurnConvergeText(remain), "监听·收敛")
+				})
+			}))
+		}
+	}
 
 	go func() {
 		defer func() {
+			for _, t := range convergeTimers {
+				t.Stop()
+			}
 			close(stopWatch)
 			maxCancel()
 			cancel()
@@ -1528,6 +1543,24 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			_ = s.app.TakeHistoryPrompt(sessionID)
 		}
 		pr, perr, retries := s.promptWithRetry(maxCtx, r, b, turn, session, prompt, original, images)
+		// 批 U 到限收尾:总时长闸触发(非手动停、非 idle)不直接掐死,
+		// 先强制一轮无工具收尾(只许正文+plan_update,3 分钟);
+		// 收尾也无产出则宿主拼阶段小结,长轮到限必有结论/小结。
+		wrapupFailed := false
+		if perr != nil && maxCtx.Err() == context.DeadlineExceeded &&
+			!s.canceledNow(turn) && !r.turnIdleHit(turn) {
+			wctx, wcancel := context.WithTimeout(ctx, 3*time.Minute)
+			wpr, werr := r.rpc.PromptWithImages(wctx, session, app.TurnWrapupPrompt, nil)
+			wcancel()
+			if werr == nil && strings.TrimSpace(wpr.Text) != "" {
+				pr, perr = wpr, nil
+			} else if werr == nil {
+				// 收尾轮跑完但无正文:仍算无产出,走宿主小结。
+				wrapupFailed = true
+			} else {
+				wrapupFailed = true
+			}
+		}
 		// 用量在取消/成功两种结局都可能带回来:先落盘,再决定这一轮怎么结束。
 		if perr == nil && pr.Usage != nil {
 			s.app.BotUsage(b.ID, turn, app.Usage{
@@ -1554,11 +1587,19 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			return
 		}
 		if perr != nil {
+			if wrapupFailed {
+				// 收尾轮也无产出:宿主阶段小结落界面,不零回答。
+				s.app.BotTurnDone(b.ID, turn, s.app.TurnStageSummary(b.ID, turn))
+				return
+			}
 			if r.turnIdleHit(turn) {
 				s.app.BotTurnFailed(b.ID, turn, "长时间没有新进展("+s.app.TurnIdleTimeout().String()+"),已中止这一轮")
 				return
 			}
 			reason := "RPC 请求失败: " + errText(perr)
+			if human := app.HumanizeTurnError(reason); human != "" {
+				reason = human
+			}
 			if retries > 0 {
 				reason = fmt.Sprintf("自动重试 %d 次后仍失败: %s", retries, errText(perr))
 			}
@@ -1568,7 +1609,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			s.app.BotTurnFailed(b.ID, turn, reason)
 			return
 		}
-		s.app.BotTurnDone(b.ID, turn, "")
+		s.app.BotTurnDone(b.ID, turn, pr.Text)
 	}()
 	return nil
 }

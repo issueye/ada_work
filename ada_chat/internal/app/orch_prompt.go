@@ -184,5 +184,7 @@ func (a *App) TakePreamble(sessionID int) string {
 	}
 	out := s.PendingPreamble
 	s.PendingPreamble = ""
+	// 待注入上下文已随 preamble 进模型,清空队列避免下一轮重复注入。
+	s.PendingContext = nil
 	return out
 }

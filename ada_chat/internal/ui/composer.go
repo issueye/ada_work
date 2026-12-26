@@ -11,7 +11,6 @@ import (
 	mui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
 	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
@@ -163,6 +162,7 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 		})
 		mui.Row(c).Padding(design.SpaceSM, design.SpaceXL, design.SpaceXL, design.SpaceXL).Gap(spaceSM).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
 			mui.Row(c).Gap(spaceXS).AlignItems(mui.Center).Children(func() {
+				u.execModeToggle(c, tk)
 				u.attachButton(c)
 				if u.App.Busy() {
 					if kit.Button(c, "插入上下文", action.ButtonProps{Size: theme.Small}).Clicked() {
@@ -174,7 +174,7 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 				u.pluginSlot(c, plugin.SlotComposerAction)
 			})
 			mui.Row(c).Gap(space10).AlignItems(mui.Center).Children(func() {
-				kit.Text(c, u.hintForSend(), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+				mui.Text(c, u.hintForSend()).FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
 				u.sendButton(c, tk)
 			})
 		})
@@ -223,14 +223,14 @@ func (u *UI) hintForSend() string {
 	if u.App.Busy() {
 		if hasDraft {
 			if u.App.Prefs.EnterToSend {
-				return "Enter 加入排队 · Shift+Enter 换行"
+				return "Enter 排队"
 			}
-			return "Cmd/Ctrl+Enter 加入排队 · Enter 换行"
+			return "Cmd/Ctrl+Enter 排队"
 		}
 		if u.App.Prefs.EnterToSend {
-			return "生成中 · Enter 排队 · Shift+Enter 换行"
+			return "Enter 排队"
 		}
-		return "生成中 · Cmd/Ctrl+Enter 排队 · Enter 换行"
+		return "Cmd/Ctrl+Enter 排队"
 	}
 	if u.App.Prefs.EnterToSend {
 		return "Enter 发送 · Shift+Enter 换行"

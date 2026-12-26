@@ -111,6 +111,16 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 	if bot != nil {
 		h.Chips = append(h.Chips, headerChip{Label: bot.Name, Icon: botGlyphSVG(bot.Icon)})
 	}
+	if label := sessionKindLabel(s); label != "" {
+		icon := lucide.MessageSquare()
+		if s.IsSideSession() {
+			icon = lucide.MessagesSquare()
+		}
+		h.Chips = append(h.Chips, headerChip{Label: label, Icon: icon})
+	}
+	if u.App.EffectiveExecMode(s) == app.ExecModeQuiet {
+		h.Chips = append(h.Chips, headerChip{Label: "静默执行", Icon: lucide.Moon()})
+	}
 	if s.Pinned {
 		h.Chips = append(h.Chips, headerChip{Label: "已置顶", Icon: lucide.Pin(), Color: display.TagGold})
 	}
@@ -204,6 +214,7 @@ func (u *UI) conversationMenu(c *mui.Context, s *app.Session) {
 			overlay.MenuItem{Divider: true},
 		)
 	}
+	items = append(items, sideSessionMenuItems(s)...)
 	items = append(items,
 		overlay.MenuItem{Key: "pin", Label: pinLabel, Icon: pinIcon},
 		overlay.MenuItem{Key: "rename", Label: "重命名", Icon: lucide.Pencil()},
@@ -214,6 +225,9 @@ func (u *UI) conversationMenu(c *mui.Context, s *app.Session) {
 	)
 	trigger := kit.ActionIcon(c, lucide.Ellipsis(), action.ActionIconProps{Size: theme.Small, Title: "对话操作"})
 	chosen := kit.MenuButton(c, trigger, items)
+	if u.handleSideSessionAction(c, s, chosen) {
+		return
+	}
 	switch chosen {
 	case "stop":
 		if u.App.StopTurn() {
@@ -341,7 +355,10 @@ func (u *UI) scrollToEndButton(c *mui.Context, tk *theme.Tokens) {
 func (u *UI) emptyChat(c *mui.Context) {
 	bot := u.botForSession(u.App.Current())
 	title, desc := "开始一次对话", "消息会交给这个工作目录里的机器人进程。"
-	if bot != nil {
+	if s := u.App.Current(); s != nil && s.IsSideSession() {
+		title = "旁聊"
+		desc = "支线对话:不带主会话上下文,不动主线 plan;结论可带回主会话,也可转正或丢弃。"
+	} else if bot != nil {
 		title = "和 " + bot.Name + " 对话"
 		ws := u.App.EffectiveWorkspace(bot)
 		desc = "它运行在 " + ws + "，第一句话会发到那个进程。"
@@ -427,7 +444,9 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Shiny: true})
 				}
 			})
-			if len(m.Parts) > 0 || len(m.Tools) > 0 {
+			if !view.ReadOnly && u.quietTurn(u.App.Current(), m) {
+				u.quietAssistant(c, tk, u.App.Current(), m, view)
+			} else if len(m.Parts) > 0 || len(m.Tools) > 0 {
 				// 一轮结束后把过程(思考/工具/中间文字)折成一行,只留最终汇报;
 				// 运行中或用户手动展开时,过程按原顺序展开在最终汇报之前。
 				if !m.Streaming && !view.ReadOnly && hasCollapsibleProcess(m) {
@@ -713,6 +732,16 @@ func noTurnOutput(m *app.Message) bool {
 }
 
 func processSummaryLabel(m *app.Message) string {
+	if m.ExecMode == app.ExecModeQuiet && m.Report != nil {
+		label := "查看过程"
+		if m.Elapsed > 0 {
+			label += " · 用时 " + formatElapsed(m.Elapsed)
+		}
+		if n := len(m.Tools); n > 0 {
+			label += fmt.Sprintf(" · %d 个工具", n)
+		}
+		return label
+	}
 	label := "已完成"
 	if m.Failed {
 		label = "已中断"

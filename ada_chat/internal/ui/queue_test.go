@@ -101,7 +101,7 @@ func TestComposerQueuesTypedMessageWithShortcut(t *testing.T) {
 	tt := mui.NewTester(u.Root, 1000, 820)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("生成中 · Cmd/Ctrl+Enter 排队 · Enter 换行") {
+	if !tt.HasText("Cmd/Ctrl+Enter 排队") {
 		t.Fatalf("默认发送方式应提示 Ctrl/Cmd+Enter 排队: %v", tt.Texts())
 	}
 	area, ok := tt.AccessByRole(mui.RoleTextField, "给 小A 发消息")

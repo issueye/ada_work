@@ -165,39 +165,52 @@ func (u *UI) sectionLabel(c *mui.Context, tk *theme.Tokens, label string, collap
 	})
 }
 
-// botSessions 把某个机器人下的会话缩进挂在机器人行下面,形成二级目录。
-// 默认只露出最近 3 条,其余用一行「展开其余 N 个会话」承载,和桌面工作区一致。
-// 机器人行右侧的折叠按钮(或右键菜单)可以把整组会话收起来,只留机器人行。
-//
-// 编排指派产生的任务会话也挂在执行成员下面：它是成员名下的真实会话，
-// 只是输入框被锁成只读；不列出来，用户只能从任务板按任务 id 反查。
+// botSessions 把机器人下的会话按主会话/旁聊/任务/归档分组缩进展示:
+// 主会话永远露头(主线),旁聊默认露最近 3 条,其余展开行承载。
+// 任务会话也挂在执行成员下面(只读),不列出来只能从任务板反查。
 func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
 	if u.botCollapsed[b.ID] {
 		return
 	}
-	var items []*app.Session
+	var main, side, task, archived []*app.Session
 	for _, s := range u.App.Sessions {
-		if s.BotID == b.ID {
-			items = append(items, s)
+		if s.BotID != b.ID {
+			continue
+		}
+		switch {
+		case s.Archived:
+			archived = append(archived, s)
+		case s.TaskID != 0:
+			task = append(task, s)
+		case s.IsMainSession():
+			main = append(main, s)
+		default:
+			side = append(side, s)
 		}
 	}
-	if len(items) == 0 {
+	if len(main)+len(side)+len(task)+len(archived) == 0 {
 		return
-	}
-	const collapsed = 3
-	visible, hidden := items, 0
-	if !u.botExpanded[b.ID] && len(items) > collapsed {
-		visible = items[:collapsed]
-		hidden = len(items) - collapsed
 	}
 	active := ""
 	if s := u.App.Current(); s != nil {
 		active = keyOf(s.ID)
 	}
-	u.sessionGroupsBlock(c, tk, groupSessions(visible, "", c.Now()), sessionIndent, active)
+	groups := []sessionGroup{{label: "主会话", items: main}}
+	const collapsed = 3
+	visibleSide, hidden := side, 0
+	if !u.botExpanded[b.ID] && len(side) > collapsed {
+		visibleSide = side[:collapsed]
+		hidden = len(side) - collapsed
+	}
+	groups = append(groups,
+		sessionGroup{label: "旁聊", items: visibleSide},
+		sessionGroup{label: "任务", items: task},
+		sessionGroup{label: "归档", items: archived},
+	)
+	u.sessionGroupsBlock(c, tk, groups, sessionIndent, active)
 	if hidden > 0 {
 		u.botSessionToggle(c, tk, b.ID, hidden, false)
-	} else if u.botExpanded[b.ID] && len(items) > collapsed {
+	} else if u.botExpanded[b.ID] && len(side) > collapsed {
 		u.botSessionToggle(c, tk, b.ID, 0, true)
 	}
 }
@@ -358,7 +371,8 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		stopLabel, stopEnabled = "停止自动重启", true
 	}
 	items := []overlay.MenuItem{
-		{Key: "new", Label: "新建会话", Icon: lucide.MessageSquarePlus()},
+		{Key: "main", Label: "打开主会话", Icon: lucide.MessageSquare()},
+		{Key: "new", Label: "新建旁聊", Icon: lucide.MessageSquarePlus()},
 		{Key: "board", Label: "看板", Icon: lucide.ListTodo()},
 		{Key: "collab", Label: "协作", Icon: lucide.Users()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
@@ -395,8 +409,13 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		return
 	}
 	switch chosen {
+	case "main":
+		u.collabPage = false
+		u.settingsPageOpen = false
+		u.providerPageOpen = false
+		u.App.OpenBotChat(b.ID)
 	case "new":
-		u.newBotSession(c, b)
+		u.newSideSession(c, b)
 	case "board":
 		u.openBotBoard(b.ID)
 	case "collab":
@@ -432,6 +451,24 @@ func (u *UI) newBotSession(c *mui.Context, b *app.Bot) {
 	u.App.StartBot(b.ID)
 	feedback.ShowToast(c, feedback.ToastProps{
 		Title: "已新建会话", Description: b.Name, Type: feedback.ToastSuccess,
+	})
+	c.Invalidate()
+}
+
+// newSideSession 新开一条旁聊并切过去;不带主会话上下文。
+func (u *UI) newSideSession(c *mui.Context, b *app.Bot) {
+	u.collabPage = false
+	u.settingsPageOpen = false
+	u.providerPageOpen = false
+	if _, err := u.App.NewSideSession(b.ID); err != nil {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "新建旁聊失败", Description: err.Error(), Type: feedback.ToastError,
+		})
+		return
+	}
+	u.App.StartBot(b.ID)
+	feedback.ShowToast(c, feedback.ToastProps{
+		Title: "已新建旁聊", Description: b.Name + " · 不影响主会话", Type: feedback.ToastSuccess,
 	})
 	c.Invalidate()
 }
@@ -645,17 +682,18 @@ func (u *UI) openBotEdit(b *app.Bot) {
 	u.botSoulOrig = soul
 	u.botSoulTruncated = truncated
 	u.botDraft = app.Bot{
-		Soul:        soul,
-		Name:        b.Name,
-		Description: b.Description,
-		Instruction: b.Instruction,
-		Workspace:   b.Workspace,
-		Permission:  app.EffectivePermission(b.Permission),
-		Icon:        b.Icon,
-		Model:       b.Model,
-		Thinking:    b.Thinking,
-		Color:       b.Color,
-		WatchOff:    b.WatchOff,
+		Soul:            soul,
+		Name:            b.Name,
+		Description:     b.Description,
+		Instruction:     b.Instruction,
+		Workspace:       b.Workspace,
+		Permission:      app.EffectivePermission(b.Permission),
+		Icon:            b.Icon,
+		Model:           b.Model,
+		Thinking:        b.Thinking,
+		Color:           b.Color,
+		WatchOff:        b.WatchOff,
+		DefaultExecMode: b.DefaultExecMode,
 	}
 	u.botErr = ""
 	u.botEnvErr = ""
@@ -1011,6 +1049,25 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 					Variant: field.InputOutlined, Placeholder: "例如：帮我读代码，算清楚每一步",
 					MinRows: 2, MaxRows: 3,
 				}).Label("介绍")
+			})
+			settingsFieldRowSized(c, "默认执行", "新会话默认详细还是静默执行;每个会话可在对话页单独切换", false, spaceXL, func() {
+				// 弹窗滚动区内不用分段控件(Onevra Tabs 会留 stale element),
+				// 两枚按钮同义切换。
+				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+					detailProps := action.ButtonProps{Size: theme.Small}
+					quietProps := action.ButtonProps{Size: theme.Small}
+					if d.DefaultExecMode == app.ExecModeQuiet {
+						quietProps.Variant = action.Primary
+					} else {
+						detailProps.Variant = action.Primary
+					}
+					if kit.Button(c, "详细执行", detailProps).Clicked() {
+						d.DefaultExecMode = app.ExecModeDetail
+					}
+					if kit.Button(c, "静默执行", quietProps).Clicked() {
+						d.DefaultExecMode = app.ExecModeQuiet
+					}
+				})
 			})
 			settingsFieldRowSized(c, "监听", "单机器人监听:工具连错、只探索不写入、plan 停滞时提醒纠正,多次无改善暂停请你裁决", false, spaceXL, func() {
 				on := !d.WatchOff

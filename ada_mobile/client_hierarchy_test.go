@@ -11,7 +11,7 @@ import (
 )
 
 // TestMobileClientBotsSessionsHierarchy 守住新的层级：先连客户端，展开客户端
-// 上报的机器人，再在每个机器人下列出它自己的会话；新建对话按机器人路由。
+// 上报的机器人，再在每个机器人下列出它自己的会话；新建旁聊按机器人路由。
 func TestMobileClientBotsSessionsHierarchy(t *testing.T) {
 	s1 := control.JoinClientSessionID(1, "s")
 	s2 := control.JoinClientSessionID(2, "s")
@@ -55,9 +55,9 @@ func TestMobileClientBotsSessionsHierarchy(t *testing.T) {
 			iZhang, iZhangSession, iLi, iLiSession, texts)
 	}
 
-	// 点小李的「新建对话」只能建到机器人 2。
-	if err := tt.Click("和 小李 新建对话"); err != nil {
-		t.Fatalf("小李的新建对话失败: %v", err)
+	// 点小李的「新建旁聊」只能建到机器人 2。
+	if err := tt.Click("和 小李 新建旁聊"); err != nil {
+		t.Fatalf("小李的新建旁聊失败: %v", err)
 	}
 	waitTextUI(t, tt, "新对话")
 	fake.mu.Lock()

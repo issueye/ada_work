@@ -39,10 +39,12 @@ const (
 // 误报、任务 3/4 时被 paused 终止的教训后,paused 阶梯整删。
 const (
 	botWatchExploreThreshold = 16
-	botWatchErrorStreak      = 3
-	botWatchContextPercent   = 85
-	botWatchCooldown         = 2 * time.Minute
-	botWatchMaxEvents        = 50
+	// botWatchExploreTotalCap 整轮探索总量上限,与快路 exploreTotalCap 同口径(批 V)。
+	botWatchExploreTotalCap = 40
+	botWatchErrorStreak     = 3
+	botWatchContextPercent  = 85
+	botWatchCooldown        = 2 * time.Minute
+	botWatchMaxEvents       = 50
 )
 
 // BotWatchEvent 是一次单机器人监听干预记录,随会话落盘。
@@ -66,11 +68,16 @@ type botWatchState struct {
 	lastText string
 	sameText int
 	corrects int
+	// correctKey/correctSame 是 correct 去重上限(批 V):同原因集
+	// correct 最多注入 2 次,文案带步数变化不绕过。
+	correctKey  string
+	correctSame int
 }
 
 // botWatchSignals 是从当前回合工具序列算出的信号快照。
 type botWatchSignals struct {
 	exploreSinceWrite int
+	exploreTotal      int
 	errorStreak       int
 	errorCategory     string
 	repeatedFailed    int
@@ -94,16 +101,20 @@ var botWatchProgressTool = map[string]bool{
 	"background_wait": true, "background_status": true, "background_list": true,
 }
 
-// botWatchIsVerifyShell 判断一次 shell 调用是不是验证动作:
-// 命令命中构建/测试词表,或本轮已有写入后的 run_shell(在对改动做事)。
+// botWatchIsVerifyShell 判断一次 shell 调用是不是验证动作:只认
+// 构建/测试词表(批 V,与快路同口径)。写入后的只读 shell 永远
+// 算探索,草稿写入不是探索通行证。
 func botWatchIsVerifyShell(name, args string, writes int) bool {
 	if name != "run_shell" && name != "background_run" {
 		return false
 	}
-	if writes > 0 && name == "run_shell" {
-		return true
-	}
 	return botWatchVerifyRe.MatchString(args)
+}
+
+// botWatchNeutralTool 不计探索也不算转向,与快路 neutralTools 同口径。
+var botWatchNeutralTool = map[string]bool{
+	"ask_user": true, "confirm": true, "notify_user": true,
+	"plan_show": true, "background_cancel": true, "tool_exec": true,
 }
 
 func botWatchScanSignals(s *Session) botWatchSignals {
@@ -131,17 +142,31 @@ func botWatchScanSignals(s *Session) botWatchSignals {
 			continue
 		}
 		failed := tc.State == ToolFailed
-		if !failed && (tc.Name == "write_file" || tc.Name == "edit_file") {
+		// 批 V 累计制与快路同口径:写入/plan_set 重置连续计数,
+		// plan_update/subagent 减半不清零,总量 exploreTotal 不清;
+		// 只读 shell 永远算探索,中性工具不计。
+		switch {
+		case !failed && (tc.Name == "write_file" || tc.Name == "edit_file"):
 			sig.writes++
 			sig.verified = false
 			sig.exploreSinceWrite = 0
-		} else if botWatchProgressTool[tc.Name] || botWatchIsVerifyShell(tc.Name, tc.Args, sig.writes) {
-			// 推进/验证不计探索;验证型 shell 同时算已验证。
-			if tc.Name == "run_shell" || tc.Name == "background_run" {
-				sig.verified = true
+		case tc.Name == "plan_set" && !failed:
+			sig.exploreSinceWrite = 0
+		case (tc.Name == "plan_update" || tc.Name == "subagent") && !failed:
+			sig.exploreSinceWrite /= 2
+			if tc.Name == "subagent" {
+				sig.exploreTotal += 6 // 批 W 父预算扣减,与快路同口径
 			}
-		} else {
+		case botWatchIsVerifyShell(tc.Name, tc.Args, sig.writes):
+			sig.verified = true
+			if !failed {
+				sig.exploreSinceWrite = 0
+			}
+		case botWatchProgressTool[tc.Name] || botWatchNeutralTool[tc.Name]:
+			// 后台等待/提问/看 plan 不计探索。
+		default:
 			sig.exploreSinceWrite++
+			sig.exploreTotal++
 		}
 		if failed {
 			cat := botWatchErrCodeRe.FindString(tc.Result)
@@ -177,7 +202,7 @@ func botWatchReasons(s *Session, sig botWatchSignals, now time.Time, cfg WatchCo
 	if sig.repeatedFailed >= 2 {
 		reasons = append(reasons, WatchReasonRepeatedCall)
 	}
-	if sig.exploreSinceWrite >= botWatchExploreThreshold {
+	if sig.exploreSinceWrite >= botWatchExploreThreshold || sig.exploreTotal >= botWatchExploreTotalCap {
 		reasons = append(reasons, WatchReasonExploreOnly)
 		if sig.writes > 0 && !sig.verified {
 			reasons = append(reasons, WatchReasonWriteUnverified)
@@ -378,10 +403,23 @@ func (a *App) scanBotSessions(now time.Time, cfg WatchConfig) int {
 		} else if st.level >= 3 {
 			level = "correct"
 		}
-		text := botWatchText(bot, s, sig, reasons, level)
+		// 批 V correct 去重上限:同原因集 correct 最多注入 2 次。
+		// 文案带步数每条都不同,按确切文案去重会被绕过(19 条教训);
+		// 超限后快路硬闸已收窄工具面,慢路不再刷屏。
 		if level == "correct" {
+			key := strings.Join(reasons, ",")
+			if key == st.correctKey {
+				if st.correctSame >= 2 {
+					continue
+				}
+				st.correctSame++
+			} else {
+				st.correctKey = key
+				st.correctSame = 1
+			}
 			st.corrects++
 		}
+		text := botWatchText(bot, s, sig, reasons, level)
 		// 同文去重:同一文案最多注入 2 次;再犯变文案明示次数与
 		// 硬闸收窄,不再同文刷屏。lastText 存原文案,变文案每次数
 		// 不同,保证任一确切文案 ≤2 次。

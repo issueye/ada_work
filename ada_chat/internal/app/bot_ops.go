@@ -115,6 +115,11 @@ func (a *App) ResolveBot(ref string) (*Bot, error) {
 // 和「打开机器人的最近会话」都要跳过它,否则别的机器人的消息会排进一个用户没法
 // 接管的会话,干扰正在跑的任务。没有这样的会话时返回 nil。
 func (a *App) latestChatSession(botID int) *Session {
+	// 跨机器人消息/唤醒/总线投递落主会话,不污染旁聊;主会话缺席或
+	// 已归档时退回最近一条普通会话(旧数据归一前的安全网)。
+	if main := a.MainSession(botID); main != nil && !main.Archived {
+		return main
+	}
 	for _, s := range a.Sessions {
 		if s != nil && s.BotID == botID && !s.Archived && s.TaskID == 0 {
 			return s
@@ -160,6 +165,7 @@ func (a *App) SendBotMessage(fromID, fromSessionID, toID int, text string, newSe
 			ID: a.id(), Title: "来自 " + from.Name, BotID: toID,
 			Updated: a.now(), Preview: "来自 " + from.Name + " 的消息",
 		}
+		a.assignNewSessionKind(s)
 		a.Sessions = append([]*Session{s}, a.Sessions...)
 	}
 

@@ -190,7 +190,7 @@ func (a *app) sessionsSection() {
 	})
 }
 
-// clientBotSection 是一个机器人及其会话目录：新建对话只建到该机器人里。
+// clientBotSection 是一个机器人及其会话目录：新建旁聊只建到该机器人里。
 // 头部整行可点，在同机器人下收起/展开会话列表；搜索时强制展开。
 func (a *app) clientBotSection(b control.ClientBotInfo) {
 	title := strings.TrimSpace(b.Name)
@@ -255,9 +255,9 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 				s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 				Role(ui.RoleButton).Label(func() string {
 				if a.creatingBot.Get() == b.ID {
-					return "正在为 " + title + " 新建对话"
+					return "正在为 " + title + " 新建旁聊"
 				}
-				return "和 " + title + " 新建对话"
+				return "和 " + title + " 新建旁聊"
 			}).
 				OnClick(func() { a.newSession(b.ID) }).Children(func() {
 				ui.Show(func() bool { return a.creatingBot.Get() == b.ID }, func() {
