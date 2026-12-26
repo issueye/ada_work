@@ -5,7 +5,7 @@
 // 实际文件操作全部经宿主注入的 ada:fs;路径限制、只读与沙箱由 fs 策略负责。
 
 import { list, read, write } from "ada:fs"
-import { insertSystemSection, hasSystemSection } from "ada:prompt"
+import { insertSystemSection, hasSystemSection, appendSystemSection } from "ada:prompt"
 import { clipRunes } from "ada:tool"
 
 type ToolSpec = {
@@ -456,12 +456,17 @@ function alwaysPreloadText(skills: Skill[], maxBytes: number): string {
   return text
 }
 
+const CHANGED_MARK = "【技能清单已变更】"
+const MAX_FROZEN_SESSIONS = 128
+
 // applyAutoInject 是 llm/request 的中间件:先让下游处理请求,再在首条 system 之后
 // 插入技能清单与 always 技能的正文。新会话开局就能看到有哪些技能与必须遵守的做法。
 //
-// 注入只改请求、不写进 session,所以每轮都重新注入(与 memory autoRecall 同语义):
-// 否则第二轮起模型就看不到清单了。扫描失败/没有技能时原样返回,绝不让模型请求失败。
-function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any): any {
+// 注入只改请求、不写进 session,所以每轮都重新注入:否则第二轮起模型就看不到
+// 清单了。头部文本按会话冻结:会话中途新建/修改技能不再改头部(头部一变整段
+// 历史缓存全废),变化只在尾部追加短提示,模型用 skill_list/skill_show 看新版;
+// 新会话重新扫描。扫描失败时沿用冻结版,绝不让模型请求失败、也不让头部忽有忽无。
+function applyAutoInject(s: Settings, ctx: Ctx, frozen: Map<string, string>, req: any, next: (v: any) => any): any {
   const out = next(req)
   if (!s.autoInject) return out
   try {
@@ -470,16 +475,41 @@ function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any)
     const messages = Array.isArray(base.messages) ? base.messages : null
     if (messages === null) return out
     if (hasSystemSection(messages, INDEX_MARK)) return out
-    const { skills } = scanAll(s)
-    if (skills.length === 0) return out
-    let text = skillIndexText(skills, s.maxIndexSkills, s.maxDescRune)
-    if (text.length > s.maxIndexBytes) {
-      text = clipRunes(text, s.maxIndexBytes) + "\n…(技能清单已按预算截断,用 skill_list 查看全部)"
+    const key = typeof base.sessionId === "string" && base.sessionId !== "" ? base.sessionId : "__default"
+    let current = ""
+    try {
+      const { skills } = scanAll(s)
+      if (skills.length > 0) {
+        current = skillIndexText(skills, s.maxIndexSkills, s.maxDescRune)
+        if (current.length > s.maxIndexBytes) {
+          current = clipRunes(current, s.maxIndexBytes) + "\n…(技能清单已按预算截断,用 skill_list 查看全部)"
+        }
+        const preload = alwaysPreloadText(skills, s.maxPreloadBytes)
+        if (preload !== "") current += "\n\n" + preload
+      }
+    } catch (err) {
+      // 扫描失败沿用冻结版;还没有冻结版就这次不注入,下次再试。
+      if (!frozen.has(key)) throw err
+      current = frozen.get(key) as string
     }
-    const preload = alwaysPreloadText(skills, s.maxPreloadBytes)
-    if (preload !== "") text += "\n\n" + preload
+    if (!frozen.has(key)) {
+      if (current === "") return out
+      if (frozen.size >= MAX_FROZEN_SESSIONS) {
+        const oldest = frozen.keys().next().value
+        if (oldest !== undefined) frozen.delete(oldest)
+      }
+      frozen.set(key, current)
+    }
+    const head = frozen.get(key) as string
     // 去重与插入位置由 ada:prompt 统一,避免每个注入者各写一份 splice。
-    insertSystemSection(messages, INDEX_MARK, text)
+    insertSystemSection(messages, INDEX_MARK, head)
+    if (current !== head) {
+      appendSystemSection(
+        messages,
+        CHANGED_MARK,
+        CHANGED_MARK + " 本会话开始后技能有新增或修改,系统区的技能清单是旧版。需要最新清单用 skill_list,新技能正文用 skill_show 读取;不要因为这条提示中断当前任务。",
+      )
+    }
     return out
   } catch (err) {
     ctx.log("skill 清单注入跳过: " + errorText(err))
@@ -496,7 +526,9 @@ export function apply(ctx: Ctx, config?: any): void {
   if (s.autoInject) {
     if (typeof ctx.waterfall !== "function") throw new Error("autoInject 需要宿主提供 ctx.waterfall")
     // 100 排在记忆(120)之后:技能清单是通用方法,记忆是本次请求的具体事实。
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(s, ctx, req, next), { priority: 100, mode: "best-effort" })
+    // 头部注入不能 best-effort:worker 忙时被跳过会让头部忽有忽无,整段缓存全废。
+    const frozen = new Map<string, string>()
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(s, ctx, frozen, req, next), { priority: 100 })
   }
 
   ctx.tool(

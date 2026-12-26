@@ -9,5 +9,5 @@
       "fs"
     ]
   },
-  "host": ["fs"]
+  "host": ["fs", "prompt"]
 }

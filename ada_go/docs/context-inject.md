@@ -1,6 +1,6 @@
 # policy/context-inject(工作区上下文注入）
 
-> 把工作区里的说明文件拼成一段「工作区上下文」,在每次模型调用前追加到 system prompt。
+> 把工作区里的说明文件拼成一段「工作区上下文」,追加到 system prompt;头部按会话冻结,文件中途变化只在请求尾部短提示,不废前缀缓存。
 > 契约面：[seam-api.md](seam-api.md)（`llm/request` waterfall）；同类策略参考
 > [seam-fs.md](seam-fs.md)（装饰器链）与 [plugin-authoring.md](plugin-authoring.md)（插件规范）。
 

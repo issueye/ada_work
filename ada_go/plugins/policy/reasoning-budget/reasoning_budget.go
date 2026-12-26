@@ -206,8 +206,10 @@ func Plugin() contract.Plugin {
 						req.ReasoningEffort = target
 					}
 					if alert != nil {
+						// user 角色尾部注入:system 尾部段会被网关合并提起头部,
+						// 告警文本带每步变化的 token 数,一提起就废整段缓存。
 						req.Messages = append(req.Messages, llm.Message{
-							Role:    llm.RoleSystem,
+							Role:    llm.RoleUser,
 							Content: []llm.Block{{Kind: llm.BlockText, Text: alert.Text}},
 						})
 					}

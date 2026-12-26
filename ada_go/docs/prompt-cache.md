@@ -35,11 +35,25 @@
 | 内容 | 稳定性 | 注入方式 | 位置 |
 |---|---|---|---|
 | identity / rules / 机器人提示词 / 工具说明(prompts Section) | 会话内稳定 | `prompts.Assemble` | 首条 system |
-| 工作区上下文(`context-inject`) | 改文件才变 | 并入首条 system | 头部 |
-| 技能清单 / `always` 技能正文 | 改技能才变 | `insertSystemSection` | 首条 system 之后 |
-| 工具索引 | 改 preset 才变 | `insertSystemSection` | 首条 system 之后 |
-| 计划(`plan`) | 每次 `plan_update` 才变 | `render` 末尾 | 历史之后 |
-| 记忆召回 / 后台结果 / 总线 pull | 每轮都可能变 | `appendSystemSection` | 请求最末尾 |
+| 工作区上下文(`context-inject`) | 改文件才变 | 并入首条 system,**按会话冻结** | 头部 |
+| 技能清单 / `always` 技能正文 | 改技能才变 | `insertSystemSection`,**按会话冻结** | 首条 system 之后 |
+| 工具索引 | 工具集变化才变 | `insertSystemSection`,**按会话冻结** | 首条 system 之后 |
+| 计划(`plan`) | 每次 `plan_update` 才变 | `render` 末尾,**user 角色** | 历史之后 |
+| 记忆召回 / 后台结果 / 总线 pull / 思考预算告警 | 每轮都可能变 | `appendSystemSection`,**user 角色** | 请求最末尾 |
+
+两条硬约定(2026-12-26 实测后补):
+
+1. **尾部易变段必须用 user 角色,不能用 system**。不少 OpenAI 兼容网关会把
+   所有 system 消息合并/提到请求头部(Anthropic 形态转换更是必须),尾部
+   system 段一被提起就回到头部,每变一次废掉整段历史缓存。实测一个
+   409 次调用的会话:101 次命中骤降到 2–6k token,其中 `plan` 事件
+   (尾部 system 段更新)之后下一步 **97% 骤降**(32/33),新一轮首调
+   (记忆召回等尾部段变化)75% 骤降,而普通工具步只有约 18%(上游
+   淘汰/路由基线)。标记文本以【…】开头,模型仍能辨认是系统注入。
+2. **头部注入按会话冻结**。工作区文件/技能/工具集在会话中途变化时,
+   头部保持会话开始时的版本,变化只在尾部追加一条短提示,模型需要时
+   自己重读/查找(读结果进历史后同样被缓存);新会话读最新版。头部
+   注入也不能 best-effort 跳过——忽有忽无同样废缓存。
 
 不变量:**历史 append-only**;除 compaction 之外没有任何一步会重写已有消息。
 对应的回归用例:`platform/bridge/TestCachePrefixStableAcrossQuestions`、
@@ -112,7 +126,8 @@ $rows | Sort-Object 输入 -Descending | Format-Table
 | 会话首调(头部 5–6k token) | 每会话一次 | 只能靠缓存跨会话复用;首调 0% 是物理下限 |
 | **超大工具结果** | 长会话里单次 8 万 token | **能**:见 §4 |
 | 上游淘汰(空闲/并发大会话) | 一次重算 218k ≈ 40 s | 不能直接控制;缩小上下文能降低重算代价 |
-| 头部内容中途变化(改 AGENTS.md/技能/preset) | 一次全量重算 | 多数场景可接受;不要往头部塞易变内容 |
+| 头部内容中途变化(改 AGENTS.md/技能/工具集) | 一次全量重算 | **已治**:头部按会话冻结,变化只尾部短提示(见 §2) |
+| 尾部 system 段被网关合并提起 | 每次变化全量重算 | **已治**:尾部段改 user 角色(见 §2) |
 | compaction 重写历史 | 一次全量重算 | 设计上的显式取舍 |
 
 长会话的 36 次调用里,工具结果合计 **656 KB**(约 20 万 token):

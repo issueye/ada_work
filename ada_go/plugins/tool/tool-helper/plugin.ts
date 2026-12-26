@@ -6,7 +6,7 @@
 // tools 注册表(scope/guard/approval/超时/caps 照常执行)。
 
 import { list as listTools, invoke } from "ada:tools"
-import { insertSystemSection, hasSystemSection } from "ada:prompt"
+import { insertSystemSection, hasSystemSection, appendSystemSection } from "ada:prompt"
 import { errText, ok, fail, clipRunes } from "ada:tool"
 
 const FIND_TOOL = "tool_find"
@@ -147,15 +147,20 @@ function toolIndexText(s: Settings, hidden: ToolInfo[]): string {
   return text
 }
 
+const CHANGED_MARK = "【工具索引已变更】"
+const MAX_FROZEN_SESSIONS = 128
+
 // applyAutoInject 是 llm/request 的中间件:先让下游处理,再把工具索引插进 system。
 //
-// 与技能清单同一语义:只改请求、不写进 session,所以每轮都重新扫描并注入;
-// 没有隐藏工具时不插入,避免每轮多一条空消息。
+// 与技能清单同一语义:只改请求、不写进 session,所以每轮都重新注入;头部文本
+// 按会话冻结:会话中途动态装配新插件/工具集变化不再改头部(头部一变整段历史
+// 缓存全废),变化只在尾部追加短提示,模型用 tool_find 看最新工具;新会话重新
+// 派生。没有隐藏工具且没有冻结版时不插入,避免每轮多一条空消息。
 //
 // 注入之后还要**上报**给宿主(control/update → context/injected):模型看到了什么,
 // 界面上就该有对应的一行——与 memory-helper 的上下文注入行同一形态,
 // 默认收起、展开能看到完整的工具清单。上报失败只影响展示,不影响本轮。
-function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any): any {
+function applyAutoInject(s: Settings, ctx: Ctx, frozen: Map<string, string>, req: any, next: (v: any) => any): any {
   const out = next(req)
   if (!s.autoInject) return out
   try {
@@ -164,11 +169,27 @@ function applyAutoInject(s: Settings, ctx: Ctx, req: any, next: (v: any) => any)
     const messages = Array.isArray(base.messages) ? base.messages : null
     if (messages === null) return out
     if (hasSystemSection(messages, INDEX_MARK)) return out
+    const key = typeof base.sessionId === "string" && base.sessionId !== "" ? base.sessionId : "__default"
     const hidden = hiddenTools(base)
-    if (hidden.length === 0) return out
-    const text = toolIndexText(s, hidden)
-    insertSystemSection(messages, INDEX_MARK, text)
-    reportInjected(ctx, s, base, text)
+    const current = hidden.length === 0 ? "" : toolIndexText(s, hidden)
+    if (!frozen.has(key)) {
+      if (current === "") return out
+      if (frozen.size >= MAX_FROZEN_SESSIONS) {
+        const oldest = frozen.keys().next().value
+        if (oldest !== undefined) frozen.delete(oldest)
+      }
+      frozen.set(key, current)
+    }
+    const head = frozen.get(key) as string
+    insertSystemSection(messages, INDEX_MARK, head)
+    reportInjected(ctx, s, base, head)
+    if (current !== head) {
+      appendSystemSection(
+        messages,
+        CHANGED_MARK,
+        CHANGED_MARK + " 本会话开始后可用工具集有变化,系统区的工具索引是旧版。需要最新工具用 tool_find 查找;不要因为这条提示中断当前任务。",
+      )
+    }
     return out
   } catch (err) {
     ctx.log("工具索引注入跳过: " + errText(err))
@@ -211,7 +232,9 @@ export function apply(ctx: Ctx, config?: any): void {
     if (typeof ctx.waterfall !== "function") {
       throw new Error("autoInject 需要宿主提供 ctx.waterfall")
     }
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(settings, ctx, req, next), { priority: 90, mode: "best-effort" })
+    // 头部注入不能 best-effort:worker 忙时被跳过会让头部忽有忽无,整段缓存全废。
+    const frozen = new Map<string, string>()
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(settings, ctx, frozen, req, next), { priority: 90 })
   }
 
   ctx.tool(

@@ -152,9 +152,9 @@ func TestJSBackgroundHelper(t *testing.T) {
 	for _, b := range injected.Messages[lastIdx].Content {
 		body += b.Text
 	}
-	if injected.Messages[lastIdx].Role != seamllm.RoleSystem ||
+	if injected.Messages[lastIdx].Role != seamllm.RoleUser ||
 		!strings.Contains(body, "【后台任务完成】") || !strings.Contains(body, nonce) {
-		t.Fatalf("完成结果应作为最后一条 system 注入: %+v", injected.Messages)
+		t.Fatalf("完成结果应作为最后一条 user 注入(尾部 system 会被网关合并提起): %+v", injected.Messages)
 	}
 
 	// 只投递一次:再请求一次不应重复注入。

@@ -100,7 +100,7 @@ func TestPlanInjectedAtTail(t *testing.T) {
 	msgs := provider.messages()
 	planIdx, userIdx, planCount := -1, -1, 0
 	for i, m := range msgs {
-		if m.Role == llm.RoleSystem && strings.Contains(m.Text(), "# 当前计划") {
+		if m.Role == llm.RoleUser && strings.Contains(m.Text(), "# 当前计划") {
 			planIdx = i
 			planCount++
 		}
@@ -173,7 +173,7 @@ func TestPlanSurvivesCompactionBoundary(t *testing.T) {
 	msgs := provider.messages()
 	found := false
 	for _, m := range msgs {
-		if m.Role == llm.RoleSystem && strings.Contains(m.Text(), "仍然记得") {
+		if m.Role == llm.RoleUser && strings.Contains(m.Text(), "仍然记得") {
 			found = true
 		}
 	}

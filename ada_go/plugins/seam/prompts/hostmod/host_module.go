@@ -7,7 +7,12 @@
 // splice。两个位置是显式选择而不是随手 splice——提示词缓存是前缀
 // 缓存,位置决定命中长度:
 //   - insertSystemSection:插在第一条 system 之后(稳定内容,靠前=缓存前缀里)
-//   - appendSystemSection:追加到最末尾(每轮易变的内容,靠后=只废掉它自己之后)
+//   - appendSystemSection:追加到最末尾(每轮易变的内容,靠后=只废掉它自己之后)。
+//     尾部段用 user 角色而不是 system:不少 OpenAI 兼容网关会把所有 system
+//     消息合并/提到请求头部(Anthropic 形态转换更是必须),尾部 system 段一被
+//     提起就回到头部,每变一次废掉整段历史缓存——2026-12-26 实测 plan 尾部
+//     system 段更新后下一步 97% 命中骤降到约 6k token。user 角色在所有
+//     网关都原地保留,标记文本仍以【…】开头供模型辨认是系统注入。
 //
 // section() 注册一条系统提示 section,只允许在消费插件 apply 期间
 // 调用(CallInfo.Applying);实例按消费插件持有注册的 dispose,
@@ -42,13 +47,13 @@ func HostModule() pluginhost.HostModule {
 const shimJS = `const host = globalThis.__adaHost;
 const norm = (s) => s.replace(/^\s+/, "");
 const injected = (m, marker) => {
-  if (!m || m.role !== "system") return false;
+  if (!m || (m.role !== "system" && m.role !== "user")) return false;
   const blocks = Array.isArray(m.content) ? m.content : [];
   for (const b of blocks) if (b && typeof b.text === "string" && norm(b.text).indexOf(marker) === 0) return true;
   return false;
 };
 const blockAt = (m, marker) => {
-  if (!m || m.role !== "system") return -1;
+  if (!m || (m.role !== "system" && m.role !== "user")) return -1;
   const blocks = Array.isArray(m.content) ? m.content : [];
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
@@ -76,9 +81,11 @@ export function insertSystemSection(messages, marker, text) {
   return messages;
 }
 
-// appendSystemSection 把一段系统内容放到**请求最末尾**,已有同名段时原位替换。
-// 用在「每轮都可能变」的注入上(记忆召回、后台结果、会话回顾):它们排在所有稳定内容和
+// appendSystemSection 把一段系统注入放到**请求最末尾**,已有同名段时原位替换。
+// 用在「每轮都可能变」的注入上(记忆召回、后台结果、总线消息):它们排在所有稳定内容和
 // 历史对话之后,变动只让自身之后的一小段重算,前面整段仍命中前缀缓存。
+// 角色用 user 不用 system:网关合并 system 到头部会把尾部段提起、整段缓存失效
+// (见文件头注释的实测);标记文本以【…】开头,模型仍能辨认这是系统注入不是用户原话。
 export function appendSystemSection(messages, marker, text) {
   if (!Array.isArray(messages) || typeof marker !== "string" || marker === "" ||
       typeof text !== "string" || text === "") return messages;
@@ -87,10 +94,10 @@ export function appendSystemSection(messages, marker, text) {
     if (at < 0) continue;
     const kept = messages[i].content.slice();
     kept[at] = { kind: "text", text: text };
-    messages[i] = { role: "system", content: kept };
+    messages[i] = { role: "user", content: kept };
     return messages;
   }
-  messages.push({ role: "system", content: [{ kind: "text", text: text }] });
+  messages.push({ role: "user", content: [{ kind: "text", text: text }] });
   return messages;
 }
 `

@@ -1,5 +1,11 @@
 // context-inject:把工作区里的说明文件(AGENTS.md / README.md / 自定义文件)
-// 拼成一段「工作区上下文」,在每次模型调用前并入第一条 system 消息。
+// 拼成一段「工作区上下文」,并入第一条 system 消息。
+//
+// 头部内容按会话冻结:同一会话第一次读到的版本进 system 头部,之后文件被
+// 改动(机器人自己改 README 是常态)也不再改头部——头部一变,整段历史的
+// 前缀缓存全废(50 万 token 上下文一次重算约 40 倍扣费)。变化只在请求
+// 尾部追加一条短提示,模型需要新版时自己 read_file 重读(读结果进历史后
+// 同样被缓存)。新会话重新读最新版。
 //
 // 它是改写型策略,不是门禁:注入失败(文件不存在、被 fs 策略拒绝)只是跳过,
 // 不能让整轮对话失败;安全边界仍由 fs-sandbox / caps 等装饰器负责。
@@ -7,7 +13,11 @@
 // 注入走 llm/request waterfall(优先级 200),不往 session 里写东西:
 // 上下文是派生数据,随文件变化而变化,不该成为会话事实。
 
+import { appendSystemSection } from "ada:prompt"
+
 const PRIORITY = 200
+const CHANGED_MARK = "【工作区上下文已变更】"
+const MAX_FROZEN_SESSIONS = 128
 const DEFAULT_TITLE = "工作区上下文"
 const TITLE_PREFIX = "## "
 const FILE_HEADER = "### "
@@ -143,13 +153,33 @@ function build(s: Settings): string {
 
 export function apply(ctx: Ctx, config?: any): void {
   const s = normalizeConfig(config)
+  // frozen 按会话记头部版本;无会话 id 的请求共用一格(回放/单测)。
+  const frozen = new Map<string, string>()
   ctx.waterfall(
     "llm/request",
     (req: any, next: (v: any) => any) => {
       try {
         if (req && Array.isArray(req.messages)) {
-          const body = build(s)
-          if (body !== "") req.messages = mergeSystem(req.messages, body)
+          const current = build(s)
+          const key = typeof req.sessionId === "string" && req.sessionId !== "" ? req.sessionId : "__default"
+          if (!frozen.has(key)) {
+            if (frozen.size >= MAX_FROZEN_SESSIONS) {
+              const oldest = frozen.keys().next().value
+              if (oldest !== undefined) frozen.delete(oldest)
+            }
+            frozen.set(key, current)
+          }
+          const head = frozen.get(key) as string
+          if (head !== "") req.messages = mergeSystem(req.messages, head)
+          if (current !== head) {
+            const files = s.files.length > 0 ? s.files.join("、") : "工作区说明文件"
+            appendSystemSection(
+              req.messages,
+              CHANGED_MARK,
+              CHANGED_MARK + " " + files + " 在本会话开始后已被修改,系统区的「" + s.title +
+                "」是旧版。需要新版内容时用 read_file 重读对应文件,以文件现行内容为准;不要因为这条提示中断当前任务。",
+            )
+          }
         }
       } catch (err) {
         // 注入是增强:失败只记日志,不改请求、不打断对话。

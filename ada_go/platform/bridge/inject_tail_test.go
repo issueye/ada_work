@@ -48,7 +48,9 @@ func TestVolatileInjectionsSitAtTail(t *testing.T) {
 		if strings.Contains(text, "【长期记忆】") {
 			memAt = i
 		}
-		if m.Role == seamllm.RoleUser {
+		// 尾部注入本身是 user 角色(防网关合并 system 提起头部),所以
+		// 「最后一条用户消息」按问题原文定位,不按角色找。
+		if m.Role == seamllm.RoleUser && strings.Contains(text, "请用中文回答这个问题") {
 			lastUserAt = i
 		}
 	}
@@ -60,5 +62,8 @@ func TestVolatileInjectionsSitAtTail(t *testing.T) {
 	}
 	if memAt != len(msgs)-1 {
 		t.Fatalf("记忆召回应是最后一块(实际 %d / 共 %d 条): %+v", memAt, len(msgs), msgs)
+	}
+	if msgs[memAt].Role != seamllm.RoleUser {
+		t.Fatalf("尾部注入必须用 user 角色,system 会被网关合并提起头部废掉缓存: %+v", msgs[memAt])
 	}
 }

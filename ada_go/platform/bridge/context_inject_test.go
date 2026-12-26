@@ -131,3 +131,40 @@ func TestJSContextInjectMissingFileSkipped(t *testing.T) {
 		t.Fatalf("文件缺失时不应改动请求: %+v", req.Messages)
 	}
 }
+
+// TestJSContextInjectFreezesHeadPerSession 守住头部冻结:会话中途改
+// AGENTS.md 不再改 system 头部(否则整段历史前缀缓存全废),变化只在
+// 尾部以 user 角色短提示;新会话读最新版。
+func TestJSContextInjectFreezesHeadPerSession(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AGENTS.md")
+	if err := os.WriteFile(path, []byte("# 规则 v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app := mountContextInject(t, map[string]any{"files": []string{"AGENTS.md"}}, true, dir)
+	mkReq := func(sess string) *seamllm.Request {
+		return &seamllm.Request{SessionID: sess, Messages: []seamllm.Message{
+			{Role: seamllm.RoleSystem, Content: []seamllm.Block{{Kind: seamllm.BlockText, Text: "base"}}},
+			{Role: seamllm.RoleUser, Content: []seamllm.Block{{Kind: seamllm.BlockText, Text: "hi"}}},
+		}}
+	}
+	first := runRequestWaterfall(t, app, mkReq("sess-a"))
+	if got := systemText(&first.Messages[0]); !strings.Contains(got, "规则 v1") {
+		t.Fatalf("首调应注入 v1:\n%s", got)
+	}
+	if err := os.WriteFile(path, []byte("# 规则 v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	second := runRequestWaterfall(t, app, mkReq("sess-a"))
+	if got := systemText(&second.Messages[0]); !strings.Contains(got, "规则 v1") || strings.Contains(got, "规则 v2") {
+		t.Fatalf("同会话头部必须冻结 v1,改文件不能废缓存:\n%s", got)
+	}
+	last := second.Messages[len(second.Messages)-1]
+	if last.Role != seamllm.RoleUser || !strings.Contains(last.Text(), "【工作区上下文已变更】") {
+		t.Fatalf("变化应在尾部以 user 短提示: %+v", second.Messages)
+	}
+	fresh := runRequestWaterfall(t, app, mkReq("sess-b"))
+	if got := systemText(&fresh.Messages[0]); !strings.Contains(got, "规则 v2") {
+		t.Fatalf("新会话应读最新版 v2:\n%s", got)
+	}
+}

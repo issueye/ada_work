@@ -729,9 +729,12 @@ func (a *Agent) render(sess session.Session) []llm.Message {
 		// 每轮都换人——放在它前面,每轮开始都要把上一轮整段对话重算;放在末尾,
 		// 计划变化只废掉它自己这一小块,前面的 system、工具索引与整段历史继续命中
 		// (与 memory-helper 的尾部注入同一约定)。
+		// 角色用 user 不用 system:不少网关把所有 system 消息合并提到头部,
+		// 尾部 system 段被提起后每次 plan_update 都废掉整段历史缓存
+		// (2026-12-26 实测 plan 事件后下一步 97% 命中骤降到约 6k token)。
 		out = append(out, llm.Message{
-			Role:    llm.RoleSystem,
-			Content: []llm.Block{{Kind: llm.BlockText, Text: planseam.Text(*latestPlan)}},
+			Role:    llm.RoleUser,
+			Content: []llm.Block{{Kind: llm.BlockText, Text: "【系统注入·当前计划】\n" + planseam.Text(*latestPlan)}},
 		})
 	}
 	// 出站前修复 tool_calls/结果配对(inject 插队、中止缺结果、压缩孤儿、

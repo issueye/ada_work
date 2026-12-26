@@ -42,7 +42,7 @@ func TestComposerUsagePlugin(t *testing.T) {
 	for _, want := range []string{"上下文已用 1%", "缓存读取", "本轮输入", "剩余上下文", "最近一次调用命中"} {
 		waitText(t, tt, want)
 	}
-	waitText(t, tt, "25%")
+	waitText(t, tt, "25% (~10/~40)")
 	shot(t, tt, "composer-usage-plugin.png")
 
 	// Esc 关闭弹层,用量行仍在。
@@ -143,4 +143,21 @@ func TestComposerUsageLatestHiddenWithoutField(t *testing.T) {
 	if tt.HasText("最近一次调用命中") {
 		t.Fatal("旧 agent 没报最近一次原始数字时不应显示会误导成 0% 的行")
 	}
+}
+
+// TestComposerUsageCacheDropWarning 守住单次命中骤降明示:大上下文只命中
+// 一小段时用量行直接标「缓存骤降」,不被本轮累计摊平藏起来。
+func TestComposerUsageCacheDropWarning(t *testing.T) {
+	a := baseApp(t)
+	a.Sessions[0].Usage = &app.Usage{
+		InputTokens: 1000000, OutputTokens: 2000, CacheRead: 900000,
+		LastInputTokens: 505025, LastCacheRead: 6144,
+		ContextUsed: 505752, ContextWindow: 1000000, Model: "deepseek-v4.1-flash-eco",
+	}
+	h := todoHost(t, a)
+	u := ui.New(a)
+	u.SetPlugins(h)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	waitText(t, tt, "· 最近一次仅 1%(缓存骤降)")
 }

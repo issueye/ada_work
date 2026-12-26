@@ -24,8 +24,13 @@ version: 1.0.0
 
 | 内容 | 函数 | 落点 |
 |---|---|---|
-| 技能清单、工具索引、工作区上下文（改文件/改配置才变） | `insertSystemSection(messages, marker, text)` | 首条 system 之后（缓存前缀里） |
-| 记忆召回、后台结果、会话回顾（每轮/每次调用都可能变） | `appendSystemSection(messages, marker, text)` | 请求最末尾（变化只废掉它自己之后） |
+| 技能清单、工具索引、工作区上下文（改文件/改配置才变） | `insertSystemSection(messages, marker, text)` | 首条 system 之后（缓存前缀里）；**按会话冻结**，中途变化只在尾部短提示 |
+| 记忆召回、后台结果、会话回顾（每轮/每次调用都可能变） | `appendSystemSection(messages, marker, text)` | 请求最末尾、**user 角色**（变化只废掉它自己之后） |
+
+尾部段用 user 角色不是 system：不少网关会把所有 system 消息合并提到头部，
+尾部 system 段被提起后每次变化都废掉整段历史缓存（实测 plan 尾部段更新后
+下一步 97% 命中骤降）。`appendSystemSection` 已按此实现，自己拼消息时别改回
+system。头部注入也不要 best-effort 跳过——忽有忽无同样废缓存。
 
 为什么：提示词缓存是**前缀缓存**，命中长度 = 第 0 个 token 到第一个不同 token。易变内容
 插在历史之前，等于每次变化都让整段历史重算；放在末尾，前面的 system、工具索引与整段历史

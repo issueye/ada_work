@@ -108,9 +108,10 @@ func TestCachePrefixStableAcrossQuestions(t *testing.T) {
 	}
 
 	for i, msgs := range runs {
+		// 尾部注入也是 user 角色,问题消息按原文定位。
 		lastUser := -1
 		for j := range msgs {
-			if msgs[j].Role == seamllm.RoleUser {
+			if msgs[j].Role == seamllm.RoleUser && strings.Contains(msgs[j].Text(), questions[i]) {
 				lastUser = j
 			}
 		}
@@ -141,15 +142,15 @@ func TestCachePrefixStableAcrossQuestions(t *testing.T) {
 	}
 
 	// 两个问法的头段必须逐字节相同:这是缓存能命中的前提。
-	prefix := func(msgs []seamllm.Message) []seamllm.Message {
+	prefix := func(msgs []seamllm.Message, question string) []seamllm.Message {
 		for j := len(msgs) - 1; j >= 0; j-- {
-			if msgs[j].Role == seamllm.RoleUser {
+			if msgs[j].Role == seamllm.RoleUser && strings.Contains(msgs[j].Text(), question) {
 				return msgs[:j]
 			}
 		}
 		return msgs
 	}
-	a, b := prefix(runs[0]), prefix(runs[1])
+	a, b := prefix(runs[0], questions[0]), prefix(runs[1], questions[1])
 	if len(a) != len(b) {
 		t.Fatalf("两个问法的头段长度不同: %d vs %d", len(a), len(b))
 	}
