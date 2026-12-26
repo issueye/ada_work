@@ -142,6 +142,13 @@ func (u *UI) botBoardSession(c *mui.Context, tk *theme.Tokens, bs app.BotBoardSe
 		if s.Todo != nil && len(s.Todo.Steps) > 0 {
 			u.botBoardPlan(c, tk, s.Todo)
 		}
+		// 子任务任务图:最近一轮的依赖/汇合状态(无子任务不展示)。
+		for i := len(s.Messages) - 1; i >= 0; i-- {
+			if lines := app.TaskGraphLines(app.TaskGraph(s.Messages[i])); len(lines) > 0 {
+				reportSection(c, tk, "子任务任务图", lines)
+				break
+			}
+		}
 		u.botBoardSubagents(c, tk, s)
 	})
 }

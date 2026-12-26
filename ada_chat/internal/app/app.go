@@ -1419,6 +1419,7 @@ func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 		}
 		s.PendingPreamble += validationPreamble(ws)
 		s.PendingPreamble += modelRolesPreamble(bot)
+		s.PendingPreamble += taskGraphPreamble
 	}
 	s.Messages = append(s.Messages, m)
 	// Run 事件日志先落 run/start（批 B）：进程随后被杀，重启靠它

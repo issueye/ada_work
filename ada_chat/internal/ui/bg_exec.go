@@ -75,6 +75,7 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 	}
 	right := func() {
 		u.bgExecTools(c, tk, m)
+		reportSection(c, tk, "子任务任务图", app.TaskGraphLines(app.TaskGraph(m)))
 		u.bgExecSubagents(c, tk, s, m)
 		u.bgExecRunState(c, tk, s, m)
 	}

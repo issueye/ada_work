@@ -207,6 +207,9 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 			add(&r.Risks, "需拍板："+d)
 		}
 	}
+	for _, prob := range TaskGraphProblems(TaskGraph(m)) {
+		add(&r.Risks, prob)
+	}
 	r.Models = reportModelUsage(s, m)
 	// 空段不占位:没有改动/产物/验证/未完成/风险就不展示该段。
 	return r

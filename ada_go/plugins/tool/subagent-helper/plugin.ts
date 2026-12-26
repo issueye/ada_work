@@ -193,6 +193,13 @@ export function apply(ctx: Ctx, config?: Config): void {
             items: { type: "string" },
             description: "可选:本子任务关联的任务契约条目 id,如 [\"A1\",\"D1\"]",
           },
+          taskId: { type: "string", description: "可选:任务图节点 id,如 T1;有依赖/汇合关系时必填" },
+          dependsOn: {
+            type: "array",
+            items: { type: "string" },
+            description: "可选:依赖的子任务 taskId 列表;依赖未完成不要派下游",
+          },
+          joinCondition: { type: "string", description: "可选:汇合条件——依赖都回什么才算可继续" },
           role: {
             type: "string",
             enum: ["planner", "executor"],
@@ -300,6 +307,9 @@ export function apply(ctx: Ctx, config?: Config): void {
           briefRefs,
           expectedOutput,
           role,
+          taskId: String((args && args.taskId) || ""),
+          dependsOn: Array.isArray(args && args.dependsOn) ? args.dependsOn : [],
+          joinCondition: String((args && args.joinCondition) || ""),
           model: res.model || "",
           status,
           steps: Number(res.steps) || 0,
