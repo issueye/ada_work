@@ -52,10 +52,71 @@ var builtinIDs = []string{
 	"pet-buddy",
 }
 
+// BuiltinHealth 是内置 UI 插件装载健康快照(设置「关于」页明示):
+// 期望数按 builtinIDs 口径,实际装载按运行时现算(运行期启停后
+// 随之变化),缺失=既没装载也没被用户停用,Errors 是启动装载
+// 时每个缺失 id 的失败原因。装载失败不再静默:关于页看得见。
+type BuiltinHealth struct {
+	Expected int
+	Loaded   []string
+	Missing  []string
+	Disabled []string
+	Root     string
+	Errors   map[string]string
+}
+
+// ExpectedBuiltinCount 是 builtinIDs 期望数(插件宿主未启动时关于页用)。
+func ExpectedBuiltinCount() int { return len(builtinIDs) }
+
+// BuiltinHealth 现算装载健康:已装载看运行时 PluginInfo,已停用
+// 看用户停用意图,其余即缺失。
+func (h *Host) BuiltinHealth() BuiltinHealth {
+	health := BuiltinHealth{Expected: len(builtinIDs), Errors: map[string]string{}}
+	if h == nil {
+		health.Missing = append(health.Missing, builtinIDs...)
+		return health
+	}
+	h.mu.Lock()
+	health.Root = h.builtinRootPath
+	for id, msg := range h.builtinErrs {
+		health.Errors[id] = msg
+	}
+	h.mu.Unlock()
+	for _, id := range builtinIDs {
+		switch {
+		case h.adat != nil && func() bool { _, ok := h.adat.PluginInfo(id); return ok }():
+			health.Loaded = append(health.Loaded, id)
+		case h.app != nil && !h.app.PluginEnabled(id):
+			health.Disabled = append(health.Disabled, id)
+		default:
+			health.Missing = append(health.Missing, id)
+		}
+	}
+	return health
+}
+
+// pickBuiltinRoot 在候选根里挑第一个真含内置插件目录的:平铺
+// 布局 exe 旁 plugins/ 与发布包 ../plugins 都认,但仓库根的
+// plugins/(sidecar 源码)这类同名目录不能误认,否则内置全缺失
+// 还挡住仓库回退。
+func pickBuiltinRoot(candidates ...string) string {
+	for _, p := range candidates {
+		if !isDir(p) {
+			continue
+		}
+		for _, id := range builtinIDs {
+			if _, ok := builtinDir(p, id); ok {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
 // builtinRoot 解析内置插件根(含 <分类>/<id>/plugin.json 的目录)。
 //
-// 顺序:环境变量 → 可执行文件旁的 ../plugins(发布包)→ 源码仓库的 ada_go/plugins。
-// 找不到返回空串,由调用方降级。
+// 顺序:环境变量 → exe 旁 plugins/(平铺配套)→ ../plugins(发布包
+// bin/ 布局)→ 源码仓库的 ada_go/plugins。找不到返回空串降级。
 func builtinRoot() string {
 	if p := strings.TrimSpace(os.Getenv(builtinRootEnv)); p != "" {
 		if isDir(p) {
@@ -63,9 +124,9 @@ func builtinRoot() string {
 		}
 		log.Printf("[plugin] %s 指向的目录不存在: %s", builtinRootEnv, p)
 	}
-	// 发布包:<pkg>/bin/ada_chat -> <pkg>/plugins
 	if exe, err := os.Executable(); err == nil {
-		if p := filepath.Join(filepath.Dir(exe), "..", "plugins"); isDir(p) {
+		dir := filepath.Dir(exe)
+		if p := pickBuiltinRoot(filepath.Join(dir, "plugins"), filepath.Join(dir, "..", "plugins")); p != "" {
 			return p
 		}
 	}
@@ -158,10 +219,20 @@ func builtinDir(root, id string) (string, bool) {
 }
 
 // loadBuiltins 装载全部内置 UI 插件;找不到根时只告警(面板不显示,窗口照常打开)。
+// 健康快照(根/逐 id 失败原因)记进 Host,关于页明示缺失,不再静默。
 func (h *Host) loadBuiltins() []error {
 	root := builtinRoot()
+	h.mu.Lock()
+	h.builtinRootPath = root
+	h.builtinErrs = map[string]string{}
+	h.mu.Unlock()
 	if root == "" {
 		log.Printf("[plugin] 找不到内置插件根(设 %s 或用发布包布局);内置面板将不显示", builtinRootEnv)
+		h.mu.Lock()
+		for _, id := range builtinIDs {
+			h.builtinErrs[id] = "找不到内置插件根(需 exe 旁 plugins/ 或发布包布局)"
+		}
+		h.mu.Unlock()
 		return nil
 	}
 	var errs []error
@@ -171,6 +242,9 @@ func (h *Host) loadBuiltins() []error {
 		if err := h.loadBuiltin(root, id); err != nil {
 			// 单个面板失败不拖垮窗口:内置 chrome 是体验增强。
 			errs = append(errs, fmt.Errorf("%s: %w", id, err))
+			h.mu.Lock()
+			h.builtinErrs[id] = err.Error()
+			h.mu.Unlock()
 		}
 	}
 	// 打包脚本会把源码里所有 kind=ui 的插件复制进包内 plugins/，但不强制每个都改

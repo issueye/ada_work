@@ -89,6 +89,9 @@ func cmdBuild(args []string) int {
 		fmt.Printf("%s  %.2f MB  sha256:%s  version:%s commit:%s\n",
 			a.Name, float64(a.Size)/1e6, a.SHA256[:12], orDash(a.Version), orDash(a.Commit))
 	}
+	if len(res.Plugins) > 0 {
+		fmt.Printf("plugins/ %d 个: %s\n", len(res.Plugins), strings.Join(res.Plugins, ", "))
+	}
 	if res.ZipPath != "" {
 		fmt.Println("zip:", res.ZipPath)
 	}

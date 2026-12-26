@@ -81,3 +81,55 @@ func TestInspectArtifact(t *testing.T) {
 		t.Fatalf("artifact=%+v", a)
 	}
 }
+
+// 桌面 plugins 同步拷贝:kind=ui 与带 ui 段的 ts 都拷,无 ui 的不拷;
+// 平铺布局、.ada-base、旧残留清理、id 不一致报错。
+func TestCopyDesktopPlugins(t *testing.T) {
+	root := fakeRepo(t)
+	mk := func(rel, manifest string, files map[string]string) {
+		dir := filepath.Join(root, "ada_go", "plugins", rel)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for name, content := range files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	mk("ui/watch-panel", `{"id":"watch-panel","kind":"ui","ui":{"dir":"."}}`, map[string]string{"WatchPanel.tsx": "x"})
+	mk("tool/session-stats", `{"id":"session-stats","kind":"ts","entry":"plugin.ts","ui":{"dir":"ui"}}`, map[string]string{"plugin.ts": "x"})
+	mk("tool/text-helper", `{"id":"text-helper","kind":"ts","entry":"plugin.ts"}`, map[string]string{"plugin.ts": "x"})
+	out := t.TempDir()
+	// 旧残留:源码已删的插件不应留在产物里。
+	stale := filepath.Join(out, "plugins", "gone-panel")
+	if err := os.MkdirAll(stale, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := copyDesktopPlugins(root, out, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(ids, ",") != "session-stats,watch-panel" {
+		t.Fatalf("ids=%v", ids)
+	}
+	for _, p := range []string{"plugins/watch-panel/plugin.json", "plugins/watch-panel/WatchPanel.tsx", "plugins/session-stats/plugin.ts", ".ada-base"} {
+		if _, err := os.Stat(filepath.Join(out, p)); err != nil {
+			t.Fatalf("缺 %s: %v", p, err)
+		}
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("旧残留应被清理: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "plugins", "text-helper")); !os.IsNotExist(err) {
+		t.Fatalf("无 ui 段插件不应拷: %v", err)
+	}
+	// id 与目录名不一致:构建失败明示,不静默漏拷。
+	mk("ui/broken-panel", `{"id":"other","kind":"ui","ui":{}}`, nil)
+	if _, err := copyDesktopPlugins(root, out, nil); err == nil {
+		t.Fatal("id 不一致应报错")
+	}
+}

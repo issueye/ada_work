@@ -128,6 +128,9 @@ func (g *guiState) startBuild() {
 				fmt.Fprintf(&sb, "%s  %.2f MB\n  sha256 %s…  版本 %s 提交 %s\n",
 					a.Name, float64(a.Size)/1e6, a.SHA256[:16], orDash(a.Version), orDash(a.Commit))
 			}
+			if len(res.Plugins) > 0 {
+				fmt.Fprintf(&sb, "plugins/ %d 个: %s\n", len(res.Plugins), strings.Join(res.Plugins, ", "))
+			}
 			if res.ZipPath != "" {
 				sb.WriteString("zip: " + res.ZipPath + "\n")
 			}
@@ -231,7 +234,7 @@ func (g *guiState) optionsCard(c *mui.Context) {
 			}
 			mui.Button(c, label).OnClick(func() { g.startBuild() })
 			mui.Button(c, "打开产物目录").OnClick(func() { g.openOutDir() })
-			mui.Text(c, "产物 → dist/ada-pack/bin + manifest.json + SHA256SUMS").FontSize(11).TextColor(colMuted)
+			mui.Text(c, "产物 → dist/ada-pack/bin + plugins/ + manifest.json + SHA256SUMS").FontSize(11).TextColor(colMuted)
 		})
 	})
 }

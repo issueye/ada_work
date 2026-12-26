@@ -271,3 +271,38 @@ func TestOptionalUIInBuiltinRootRuntimeToggle(t *testing.T) {
 		t.Fatal("点击启用后未装载可选 UI 插件")
 	}
 }
+
+// 装载健康明示:期望按 builtinIDs(15),根为空时全部缺失且逐 id
+// 有失败原因;pickBuiltinRoot 不误认同名空目录。
+func TestBuiltinHealthMissingAndPickRoot(t *testing.T) {
+	if ExpectedBuiltinCount() != 15 || len(builtinIDs) != 15 {
+		t.Fatalf("builtinIDs 口径应为 15,实际 %d", len(builtinIDs))
+	}
+	empty := t.TempDir()
+	if got := pickBuiltinRoot(empty); got != "" {
+		t.Fatalf("空目录不应认作内置根: %s", got)
+	}
+	flat := t.TempDir()
+	writeFakePlugin(t, filepath.Join(flat, "todo-panel"))
+	if got := pickBuiltinRoot(empty, flat); got != flat {
+		t.Fatalf("平铺根应被选中: %q want %q", got, flat)
+	}
+	t.Setenv(builtinRootEnv, empty)
+	app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	h, err := New(&app.App{}, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatalf("创建插件宿主: %v", err)
+	}
+	defer h.Stop()
+	health := h.BuiltinHealth()
+	if health.Expected != 15 || len(health.Loaded) != 0 || len(health.Missing) != 15 {
+		t.Fatalf("空根应全部缺失: %+v", health)
+	}
+	if health.Root != empty || health.Errors["watch-panel"] == "" {
+		t.Fatalf("健康应带根与逐 id 原因: %+v", health)
+	}
+	var nilHost *Host
+	if got := nilHost.BuiltinHealth(); got.Expected != 15 || len(got.Missing) != 15 {
+		t.Fatalf("宿主未启动也应明示全缺失: %+v", got)
+	}
+}

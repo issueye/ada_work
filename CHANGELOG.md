@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 插件装载健康与 ada_pack plugins 同步（附带小批）
+
+- **装载健康明示**：设置「关于」页新增「内置插件装载」一行：期望数（builtinIDs 15 口径）/实际装载（运行时现算，运行期启停随之变化）/缺失 id 列表/已停用列表，说明里带插件根路径；启动装载的逐 id 失败原因记进宿主，缺失不再只进日志。已停用是用户选择，不算缺失。
+- **平铺布局认 exe 旁 plugins/**：内置插件根解析新增 exe 同目录 `plugins/`（候选须真含内置插件目录，仓库根同名 sidecar 目录不误认），发布包 `../plugins` 与仓库回退不变。
+- **ada_pack 桌面目标真拷 plugins/**：构建后把 ada_go/plugins 下 kind=ui 或带 ui 段的插件平铺拷到产物 `plugins/<id>/`（含 watch-panel 等 builtin 15 + 可选 token-weather，共 16），写 `.ada-base` 锚点，manifest 记录 plugins 清单，zip 含 plugins/；旧残留先清理，id 与目录名不一致构建失败明示。CLI 与 GUI 共用引擎口径一致。边界：源码平铺拷贝、桌面端现场编译装载，不做 package.ps1 的预编译剥源码与 presets 组装。
+
 ### 定位方法论（批 T）
 
 - **程序员纪律补定位方法论**：工具纪律新增第 8 条（单源 `toolDiscipline`，旧机器人经批 R 同步入口更新）：bug 定位先复现/加日志拿证据、假设清单先行（每条写怎么证伪、逐个排除记 plan）、框架/依赖源码考古限 10 步（超限派 investigate 或 ask_user）、plan_update 及时同步。第 1 条同步补 plan 前置与 correct 联动口径。「调试与根因分析」技能扩写为同口径方法论（复现/取证、假设清单、10 步考古、修复验证）。

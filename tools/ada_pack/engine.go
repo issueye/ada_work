@@ -58,7 +58,9 @@ type Result struct {
 	BuildTime string
 	OutDir    string
 	Artifacts []Artifact
-	ZipPath   string
+	// Plugins 是桌面目标同步拷进 <OutDir>/plugins/ 的插件 id 清单。
+	Plugins []string
+	ZipPath string
 }
 
 type step struct {
@@ -338,6 +340,13 @@ func Build(cfg Config, log Logger) (*Result, error) {
 	}
 
 	res := &Result{Version: ver, Commit: commit, BuildTime: buildTime, OutDir: cfg.OutDir, Artifacts: artifacts}
+	if hasTarget(cfg.Targets, "desktop") {
+		ids, err := copyDesktopPlugins(cfg.Root, cfg.OutDir, log)
+		if err != nil {
+			return nil, fmt.Errorf("同步 plugins/ 失败: %w", err)
+		}
+		res.Plugins = ids
+	}
 	if err := writeManifest(cfg, res); err != nil {
 		return nil, err
 	}
@@ -427,7 +436,7 @@ func writeManifest(cfg Config, res *Result) error {
 	manifest := map[string]any{
 		"version": res.Version, "commit": res.Commit, "buildTime": res.BuildTime,
 		"goos": cfg.GOOS, "goarch": cfg.GOARCH, "targets": cfg.Targets,
-		"artifacts": res.Artifacts,
+		"artifacts": res.Artifacts, "plugins": res.Plugins, "pluginsDir": "plugins",
 	}
 	b, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -467,7 +476,27 @@ func zipArtifacts(zipPath, outDir string, artifacts []Artifact) error {
 			return err
 		}
 	}
-	for _, extra := range []string{"manifest.json", "SHA256SUMS"} {
+	// plugins/ 配套与 .ada-base 锚点随 zip:解压即 bin+plugins 齐全。
+	_ = filepath.Walk(filepath.Join(outDir, "plugins"), func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(outDir, path)
+		if err != nil {
+			return nil
+		}
+		w, err := zw.Create(filepath.ToSlash(rel))
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(data)
+		return err
+	})
+	for _, extra := range []string{"manifest.json", "SHA256SUMS", ".ada-base"} {
 		data, err := os.ReadFile(filepath.Join(outDir, extra))
 		if err != nil {
 			continue

@@ -9,6 +9,7 @@ package ui
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 
 	mui "github.com/egoist/mygo/ui"
@@ -23,6 +24,7 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
+	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui/kit"
 	"github.com/issueye/ada_t/plugin"
 )
@@ -620,6 +622,21 @@ func (u *UI) settingsInputGroups(f *form.Form[app.Prefs]) []components.SettingsG
 	}}}
 }
 
+// builtinHealthText 是关于页插件装载健康一行:期望/实际/缺失 id
+// 列表/已停用,缺失不再静默。纯函数便于单测。
+func builtinHealthText(h plugins.BuiltinHealth) string {
+	missing := "无"
+	if len(h.Missing) > 0 {
+		missing = strings.Join(h.Missing, ", ")
+	}
+	disabled := "无"
+	if len(h.Disabled) > 0 {
+		disabled = strings.Join(h.Disabled, ", ")
+	}
+	return "期望 " + strconv.Itoa(h.Expected) + " · 已装载 " + strconv.Itoa(len(h.Loaded)) +
+		" · 缺失: " + missing + " · 已停用: " + disabled
+}
+
 // settingsOtherGroups 是「其他」:关于（版本核对）+ 重新走首次引导。
 func (u *UI) settingsOtherGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
 	about := func(id, title, desc, value string) components.SettingsItem {
@@ -639,9 +656,28 @@ func (u *UI) settingsOtherGroups(f *form.Form[app.Prefs]) []components.SettingsG
 	if buildTime == "" {
 		buildTime = "（dev 构建，未注入）"
 	}
+	health := plugins.BuiltinHealth{Expected: plugins.ExpectedBuiltinCount()}
+	healthDesc := "插件宿主未启动，内置面板未装载"
+	if u.Plugins != nil {
+		health = u.Plugins.BuiltinHealth()
+		healthDesc = "builtinIDs 口径；缺失=目录不存在或装载失败（原因见宿主日志），已停用是用户选择不算缺失"
+		if health.Root != "" {
+			healthDesc += "。插件根: " + health.Root
+		} else {
+			healthDesc += "。未找到插件根（需 exe 旁 plugins/ 配套目录）"
+		}
+	}
 	return []components.SettingsGroup{
 		{ID: "about", Title: "关于", Items: []components.SettingsItem{
 			about("app-version", "应用版本", "仓库根 VERSION；dev 表示本地调试构建，不是发布版", app.VersionText()),
+			{
+				ID: "builtin-plugin-health", Title: "内置插件装载", Description: healthDesc,
+				Keywords: []string{"插件装载", "内置插件", "缺失", "watch-panel", "plugins"},
+				Build: func(c *mui.Context) {
+					tk := theme.TokensOf(c)
+					mui.Text(c, builtinHealthText(health)).FontSize(fontCaption).TextColor(tk.TextSecondary)
+				},
+			},
 			about("app-commit", "构建提交", "与 GitHub main 对照即可确认是否已换新版", commit),
 			about("app-build-time", "构建时间", "三件套（ada-chat/ada_index/computer_use）应同批构建、提交一致", buildTime),
 			about("sidecar-version", "sidecar 核对", "ada_index / computer_use 各自 --version 打印版本与提交，应与上面提交一致", "见 --version"),

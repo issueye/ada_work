@@ -273,6 +273,11 @@ type Host struct {
 	// 可选纯 UI 插件与安装根插件一样记录来源,因此支持运行期停用后重新启用。
 	loaded map[string]string
 
+	// builtinRootPath/builtinErrs 是启动装载内置插件的根与逐 id
+	// 失败原因,供 BuiltinHealth 在关于页明示(不再只进日志)。
+	builtinRootPath string
+	builtinErrs     map[string]string
+
 	// roots 是 LoadRoots 用过的搜索根;rootsProvider 非空时
 	// Rescan 现算搜索根(新机器人的私有层要进来)。rescanMu
 	// 串行化重扫,通知风暴不交叉拆装同一插件。
