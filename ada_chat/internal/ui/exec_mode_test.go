@@ -25,9 +25,17 @@ func TestRobotExecModeUI(t *testing.T) {
 				{ID: 2, Role: app.RoleUser, Text: "修托盘退出", At: now},
 				{ID: 3, Role: app.RoleAssistant, At: now.Add(-time.Minute), Streaming: true,
 					ExecMode: app.ExecModeRobot,
-					Ack:      "收到，我来处理「修托盘退出」。先推进：定位退出链路；后台执行，完成后给你报告。",
-					Tools:    []*app.ToolCall{{Name: "search_files", State: app.ToolRunning}},
-					Parts:    []app.Part{{Kind: app.PartTool, ToolID: "t1"}},
+					Ack:      "收到，这个我来办。先定位退出链路，摸清后后台推进，做完汇报。",
+					Tools: []*app.ToolCall{
+						{Name: "search_files", State: app.ToolRunning},
+						{Name: "subagent", State: app.ToolRunning,
+							Details: `{"subagent":{"childSessionId":"sess-1","agent":"explore","description":"安全护栏","startedAt":"` +
+								now.Add(-2*time.Minute).Format(time.RFC3339) + `"}}`},
+						{Name: "subagent", State: app.ToolRunning,
+							Details: `{"subagent":{"childSessionId":"sess-2","agent":"investigate","description":"工程化","startedAt":"` +
+								now.Add(-time.Minute).Format(time.RFC3339) + `"}}`},
+					},
+					Parts: []app.Part{{Kind: app.PartTool, ToolID: "t1"}},
 				},
 			},
 			WatchEvents: []app.BotWatchEvent{{At: now, Level: "correct", Text: "先 plan_update 再继续"}},
@@ -45,7 +53,7 @@ func TestRobotExecModeUI(t *testing.T) {
 		tt.Advance(200 * time.Millisecond)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		for _, want := range []string{"机器人模式", "收到，我来处理", "后台执行中", "当前：定位退出链路", "需要你回答", "监听强纠正"} {
+		for _, want := range []string{"机器人模式", "收到，这个我来办", "后台执行中", "2 个子任务并行", "安全护栏", "需要你回答", "监听强纠正"} {
 			if !strings.Contains(texts, want) {
 				t.Fatalf("%s 应显示 %q,实际: %q", tc.name, want, texts)
 			}
@@ -58,16 +66,19 @@ func TestRobotExecModeUI(t *testing.T) {
 	m.Elapsed = 3 * time.Minute
 	m.Report = &app.ExecReport{
 		Conclusion: "退出链路已修复", Changes: []string{"edit_file tray.go"},
-		Validation: []string{"go test 通过"}, Unfinished: []string{"真机验（阻塞）"},
+		Validation: []string{"无验证记录"}, Unfinished: []string{"真机验（阻塞）"},
 	}
 	a.Questions = nil
 	tt := mui.NewTester(u.Root, 1280, 860)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"汇报", "结论", "改动", "验证", "未完成", "退出链路已修复"} {
+	for _, want := range []string{"汇报", "结论", "改动", "未完成", "退出链路已修复", "继续未完成"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("报告应显示 %q,实际: %q", want, texts)
 		}
+	}
+	if strings.Contains(texts, "无验证记录") {
+		t.Fatalf("空段占位不应展示: %q", texts)
 	}
 	uiShot(t, tt, "robot-report-wide.png")
 	tt = mui.NewTester(u.Root, 700, 860)

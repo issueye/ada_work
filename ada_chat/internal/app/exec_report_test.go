@@ -72,12 +72,42 @@ func TestBuildExecReportSubagentFailureFallback(t *testing.T) {
 				Result: "[error] investigate · 120 步\n【阶段结论】构建脚本无校验和"},
 		},
 	}
-	r := buildExecReport(nil, m, "工具 subagent 连续 3 次同类失败")
+	r := buildExecReport(nil, m, "保护机制触发: agent-loop: 工具 subagent 连续 3 次同类失败(ELIMIT)")
 	if !strings.Contains(r.Conclusion, "已收集") || !strings.Contains(r.Conclusion, "healthz") || !strings.Contains(r.Conclusion, "校验和") {
 		t.Fatalf("汇报应含已收集阶段结论: %+v", r)
 	}
+	if strings.Contains(r.Conclusion, "ELIMIT") || strings.Contains(r.Conclusion, "[error]") ||
+		strings.Contains(r.Conclusion, "保护机制触发") {
+		t.Fatalf("结论不应塞中止/错误原文: %q", r.Conclusion)
+	}
 	joined := strings.Join(r.Unfinished, "\n")
-	if !strings.Contains(joined, "子任务未完成") || !strings.Contains(joined, "安全护栏") {
-		t.Fatalf("未完成应明示子任务: %+v", r.Unfinished)
+	if !strings.Contains(joined, "子任务未完成") || !strings.Contains(joined, "安全护栏") ||
+		!strings.Contains(joined, "触发保护") || strings.Contains(joined, "ELIMIT") {
+		t.Fatalf("未完成应明示子任务且人话化: %+v", r.Unfinished)
+	}
+	if len(r.Changes) != 0 || len(r.Validation) != 0 {
+		t.Fatalf("空段不应占位: %+v", r)
+	}
+}
+
+// 先回复兜底不复述原话;一键继续带未完成项与子会话续派 id。
+func TestRobotAckFallbackAndContinueText(t *testing.T) {
+	ack := robotAckFallback(nil, "分析 ada_kaki 还有哪些值得优化的地方")
+	if strings.Contains(ack, "ada_kaki") || !strings.Contains(ack, "收到") {
+		t.Fatalf("兜底不应模板复述问题: %q", ack)
+	}
+	m := &Message{
+		Report: &ExecReport{Unfinished: []string{"子任务未完成：安全护栏"}},
+		Tools: []*ToolCall{{Name: "subagent", State: ToolFailed,
+			Args:    `{"agent":"explore","description":"安全护栏"}`,
+			Details: `{"subagent":{"childSessionId":"sess-123"}}`}},
+	}
+	text := ContinueUnfinishedText(m)
+	if !strings.Contains(text, "安全护栏") || !strings.Contains(text, "childSessionId=sess-123") ||
+		!strings.Contains(text, "不要从头重做") {
+		t.Fatalf("一键继续文本不符: %q", text)
+	}
+	if ContinueUnfinishedText(&Message{Report: &ExecReport{}}) != "" {
+		t.Fatal("无未完成不应生成继续文本")
 	}
 }

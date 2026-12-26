@@ -6,6 +6,7 @@ import (
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/layout"
@@ -64,7 +65,7 @@ func (u *UI) robotAssistant(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 	if m.Streaming {
 		u.robotStatusRow(c, tk, s, m)
 	} else if m.Report != nil {
-		u.execReportCard(c, tk, m)
+		u.execReportCard(c, tk, s, m)
 	} else {
 		u.finalText(c, m)
 	}
@@ -91,7 +92,9 @@ func (u *UI) robotStatusRow(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 	}
 	step := robotCurrentStep(s, m)
 	label := fmt.Sprintf("后台执行中 · 已用时 %s · %d 个工具", formatElapsed(elapsed), len(m.Tools))
-	if step != "" {
+	if sub := robotSubagentStatus(m, time.Now()); sub != "" {
+		label += " · " + sub
+	} else if step != "" {
 		label += " · 当前：" + step
 	}
 	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(spaceSM, space10).
@@ -100,6 +103,58 @@ func (u *UI) robotStatusRow(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 		mui.Text(c, label).FontSize(fontCaption).TextColor(tk.TextSecondary).
 			SingleLine().Grow(1).Basis(0).MinWidth(0)
 	})
+}
+
+// robotSubagentStatus 汇总正在跑的子任务:几个并行、谁在跑、跑了多久。
+// 状态行直接可见,不用展开过程。无子任务在跑时返回空。
+func robotSubagentStatus(m *app.Message, now time.Time) string {
+	type running struct {
+		label   string
+		elapsed time.Duration
+	}
+	var list []running
+	for _, c := range m.Tools {
+		if c == nil || c.Name != "subagent" || c.State != app.ToolRunning {
+			continue
+		}
+		r := running{label: "子任务"}
+		if d, ok := parseSubagentDetails(c.Details); ok {
+			if desc := strings.TrimSpace(d.Subagent.Description); desc != "" {
+				r.label = app.Clip(desc, 24)
+			} else if ag := strings.TrimSpace(d.Subagent.Agent); ag != "" {
+				r.label = ag + " 子任务"
+			}
+			if !d.Subagent.StartedAt.IsZero() && now.After(d.Subagent.StartedAt) {
+				r.elapsed = now.Sub(d.Subagent.StartedAt)
+			}
+		}
+		list = append(list, r)
+	}
+	if len(list) == 0 {
+		return ""
+	}
+	if len(list) == 1 {
+		s := "子任务「" + list[0].label + "」"
+		if list[0].elapsed > 0 {
+			s += "已跑 " + formatElapsed(list[0].elapsed)
+		} else {
+			s += "运行中"
+		}
+		return s
+	}
+	var longest time.Duration
+	var names []string
+	for _, r := range list {
+		names = append(names, r.label)
+		if r.elapsed > longest {
+			longest = r.elapsed
+		}
+	}
+	s := fmt.Sprintf("%d 个子任务并行（%s）", len(list), app.Clip(strings.Join(names, "、"), 48))
+	if longest > 0 {
+		s += "，最久 " + formatElapsed(longest)
+	}
+	return s
 }
 
 func robotCurrentStep(s *app.Session, m *app.Message) string {
@@ -154,8 +209,9 @@ func (u *UI) robotBubbleEvents(c *mui.Context, tk *theme.Tokens, s *app.Session,
 	}
 }
 
-// execReportCard 画机器人模式完成报告:结论/改动/验证/未完成四段。
-func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, m *app.Message) {
+// execReportCard 画机器人模式完成报告:结论/改动/验证/未完成四段,
+// 空段不展示;有未完成时给一键继续入口。
+func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
 	r := m.Report
 	if r == nil {
 		return
@@ -176,6 +232,24 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 			reportSection(c, tk, "改动", r.Changes)
 			reportSection(c, tk, "验证", r.Validation)
 			reportSection(c, tk, "未完成", r.Unfinished)
+			if text := app.ContinueUnfinishedText(m); text != "" && s != nil &&
+				u.App.Current() != nil && u.App.Current().ID == s.ID && !u.App.Busy() {
+				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+					if kit.Button(c, "继续未完成", action.ButtonProps{Variant: action.Primary, Size: theme.Small}).Clicked() {
+						if strings.TrimSpace(u.App.Draft) != "" {
+							feedback.ShowToast(c, feedback.ToastProps{
+								Title: "输入框已有草稿", Description: "先发送或清空草稿，再一键继续。", Type: feedback.ToastInfo,
+							})
+						} else {
+							u.App.Draft = text
+							u.App.Send()
+						}
+					}
+					kit.Text(c, "带已收集内容与子会话续派，不从头重做", display.TextProps{
+						Type: display.TextSecondary, FontSize: fontCaption,
+					})
+				})
+			}
 		})
 	})
 }
@@ -183,9 +257,12 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 func reportSection(c *mui.Context, tk *theme.Tokens, title string, items []string) {
 	var kept []string
 	for _, it := range items {
-		if strings.TrimSpace(it) != "" {
-			kept = append(kept, it)
+		it = strings.TrimSpace(it)
+		// 旧汇报的空段占位不展示:有内容才展示该段。
+		if it == "" || it == "无" || it == "无文件改动记录" || it == "无验证记录" || it == "无记录" {
+			continue
 		}
+		kept = append(kept, it)
 	}
 	if len(kept) == 0 {
 		return
