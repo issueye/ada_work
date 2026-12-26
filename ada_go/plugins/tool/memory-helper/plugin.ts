@@ -149,7 +149,7 @@ export function apply(ctx: Ctx, config?: Config): void {
 
   ctx.tool({
     name: "memory_write",
-    summary: "记住一条长期事实/偏好(名字/性格/语气等人格设定不写这里,属于家目录 SOUL.md);正文相同的记忆会合并(同一作用域内幂等)。默认写自己的作用域;scope=\"leader\" 写编排共享记忆(名单成员都看得到),在多个名单里写 leader:<leaderId>",
+    summary: "记住一条长期事实/偏好(名字/性格/语气等人格设定不写这里,属于家目录 SOUL.md);正文相同的记忆会合并(同一作用域内幂等)。默认写自己的作用域;scope=\"leader\" 写编排共享记忆(名单成员都看得到),在多个名单里写 leader:<leaderId>。常驻记忆块用 block:user=用户偏好/约束、project=当前项目稳定事实/决定、task=未完成跟进(每块有容量上限,超限淘汰低重要度旧条目);临时过程/进度/一次性错误不写长期记忆,写任务工作台文件",
     input: {
       type: "object", required: ["text"],
       properties: {
@@ -157,6 +157,7 @@ export function apply(ctx: Ctx, config?: Config): void {
         tags: { type: "array", items: { type: "string" }, description: "可选标签,最多 8 个" },
         importance: { type: "integer", minimum: 1, maximum: 5, description: "重要度 1-5,默认 3" },
         scope: { type: "string", description: "省略=自己的作用域;leader=编排共享记忆(自己是 leader 或只在一个名单时);leader:<leaderId>=指定名单的共享记忆" },
+        block: { type: "string", enum: ["user", "project", "task"], description: "写常驻记忆块而不是检索库:user 用户偏好/约束、project 项目稳定事实、task 未完成跟进;persona 只许用户写,不要传" },
       },
     },
   }, (args: any) => {
@@ -166,7 +167,13 @@ export function apply(ctx: Ctx, config?: Config): void {
         tags: Array.isArray(args && args.tags) ? args.tags : [],
         importance: Number((args && args.importance) || 0),
         scope: String((args && args.scope) || ""),
+        block: String((args && args.block) || ""),
       }) as any
+      if (out && out.block) {
+        const evicted = Array.isArray(out.evicted) && out.evicted.length > 0
+          ? ";淘汰旧条目 " + String(out.evicted.length) + " 条" : ""
+        return ok("已记入记忆块 " + String(out.block) + "(" + String(out.used) + "/" + String(out.cap) + " 字" + evicted + ")" + (out.deduped ? "(已合并)" : ""))
+      }
       return ok("已记住 " + String(out && out.record ? out.record.id : "") + (out && out.deduped ? "(已合并)" : ""))
     } catch (err) { return fail("写入记忆失败: " + errText(err)) }
   })

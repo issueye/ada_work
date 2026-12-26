@@ -389,6 +389,18 @@ type UI struct {
 	memDeleteUp bool
 	// memExpanded 记住哪些长记忆被用户明确展开；默认折叠为可扫读的摘要。
 	memExpanded map[string]bool
+	// 记忆块区（批 D）：选中机器人的四块视图与行内编辑状态，全部页内
+	// 展开，弹窗深度 0。memEditIdx=-1 表示没在编辑条目。
+	memBotID       int
+	memBlocks      []app.MemoryBlockView
+	memBlockErr    string
+	memEditKind    string
+	memEditIdx     int
+	memEditText    string
+	memAddKind     string
+	memAddText     string
+	memPersonaText string
+	memClearKind   string
 
 	// onboardActive 表示当前在首次引导页;onboard 是它的草稿,onboardErr 是校验错误,
 	// onboardStep 是当前步号(0..onboardSteps-1)。

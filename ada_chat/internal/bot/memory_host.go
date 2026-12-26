@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ada_chat/internal/app"
 	"ada_chat/internal/memory"
 )
 
@@ -23,13 +24,17 @@ type memSearchParams struct {
 	Limit     int    `json:"limit,omitempty"`
 }
 
-// memWriteParams 是 memory.write 的参数。
+// memWriteParams 是 memory.write 的参数。Block 非空时写记忆块（批 D，
+// user/project/task）而不是统一记忆 Store；Origin=retrospect 时来源
+// 记「回顾」，其余记「机器人」。persona 块宿主拒绝（只许用户写）。
 type memWriteParams struct {
 	SessionID  string   `json:"sessionId"`
 	Text       string   `json:"text"`
 	Tags       []string `json:"tags,omitempty"`
 	Importance int      `json:"importance,omitempty"`
 	Scope      string   `json:"scope,omitempty"`
+	Block      string   `json:"block,omitempty"`
+	Origin     string   `json:"origin,omitempty"`
 }
 
 // memIDParams 是按 id 操作的参数。
@@ -105,6 +110,22 @@ func (s *Supervisor) rpcMemoryWrite(params json.RawMessage, botOverride int) (an
 	botID, _, err := s.memoryIdentity(in.SessionID, botOverride)
 	if err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(in.Block) != "" {
+		kind, ok := app.ValidBlockKind(in.Block)
+		if !ok {
+			return nil, fmt.Errorf("记忆块非法: %s（只能是 user/project/task，persona 只许用户写）", in.Block)
+		}
+		source := "机器人"
+		if strings.TrimSpace(in.Origin) == "retrospect" {
+			source = "回顾"
+		}
+		res, err := s.app.AppendMemoryBlock(botID, kind, in.Text, source, in.Importance, "")
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"block": string(kind), "deduped": res.Deduped,
+			"evicted": res.Evicted, "used": res.Used, "cap": res.Cap}, nil
 	}
 	scope, err := s.resolveWriteScope(botID, strings.TrimSpace(in.Scope))
 	if err != nil {

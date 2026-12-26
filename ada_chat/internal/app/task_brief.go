@@ -11,7 +11,10 @@ import (
 // 核对。契约随本轮 Message 落盘，旧会话没有契约时汇报退回四段口径。
 // AGENT 模式不强制契约（不生成），延续全展开对话。
 type TaskBrief struct {
-	Goal         string      `json:"goal"`
+	Goal string `json:"goal"`
+	// Kind 是接活分类 change/analysis/answer（批 D）：长任务（change/
+	// analysis）建任务工作台，纯答复不建。旧数据为空，按长任务处理。
+	Kind         string      `json:"kind,omitempty"`
 	Deliverables []BriefItem `json:"deliverables,omitempty"`
 	Acceptance   []BriefItem `json:"acceptance,omitempty"`
 	Boundaries   []string    `json:"boundaries,omitempty"`
@@ -109,6 +112,14 @@ func newTaskBrief(text string) *TaskBrief {
 		return nil
 	}
 	b := &TaskBrief{Goal: briefGoal(text)}
+	switch classifyBrief(text) {
+	case briefChange:
+		b.Kind = "change"
+	case briefAnalysis:
+		b.Kind = "analysis"
+	default:
+		b.Kind = "answer"
+	}
 	switch classifyBrief(text) {
 	case briefChange:
 		b.Deliverables = []BriefItem{

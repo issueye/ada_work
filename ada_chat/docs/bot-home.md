@@ -22,6 +22,8 @@
       tasks.json                  # 旧任务清单，仅导入/打包兼容，不再有运行时读写
     plugins/<插件>/               # 机器人自带插件
     runs/session-<会话 id>.jsonl  # Run 事件日志（批 B）：append-only 控制面事件，断点恢复真相源，不进 fs 白名单
+    data/memory/{user,project-<哈希>,task}.md  # 记忆块（批 D）：persona 即根目录 SOUL.md；见 memory-blocks.md
+    data/tasks/session-<会话 id>/  # 任务工作台（批 D）：plan/notes/errors/deliverable 四文件，不进用户仓库
     orchestration/                # 仅 leader：编排共享目录
       skills/<技能>/SKILL.md      # 名单共享技能（leader 作用域）
       mcp.json                    # 编排共享 MCP
@@ -70,11 +72,14 @@ agent 侧在装配期展开并把目录加进 fs 只读/可写白名单：
 - **独立**:leader 与成员各读自己家目录的 SOUL.md(任务进程克隆
   保留成员 id),编排共享目录里没有这一件。
 
-长期记忆不在家目录文件里：统一记忆在宿主 `memory.Store`
-（默认 `<家目录根>/memory.json`），作用域 `global` / `bot:<id>` /
-`leader:<leaderId>` / `session:<id>`，见
+长期记忆分两层：常驻记忆块（persona/user/project/task，批 D）在家目录
+Markdown 文件里，见 [memory-blocks.md](memory-blocks.md)；可检索的统一
+记忆在宿主 `memory.Store`（默认 `<家目录根>/memory.json`），作用域
+`global` / `bot:<id>` / `leader:<leaderId>` / `session:<id>`，见
 [single-service.md](single-service.md) 与
 [tool-memory-helper.md](../../ada_go/docs/tool-memory-helper.md)。
+`data/` 因此不只放清单：记忆块与任务工作台也在里面，模型经 fs 白名单
+可读写（块写入正路是 `memory_write(block=…)`，宿主 enforce 容量/审计）。
 项目自带的 `.ada/skills`、`.ada/plugins` 仍留在项目里跟着仓库走，
 那是项目数据，不是机器人数据。
 

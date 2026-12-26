@@ -32,7 +32,7 @@ agent 侧只留客户端。
 
 | 工具 | 参数 | 行为 |
 |---|---|---|
-| `memory_write` | `text`、`tags?`、`importance?` | 写自己的 bot 作用域；同作用域正文相同则合并（幂等） |
+| `memory_write` | `text`、`tags?`、`importance?`、`scope?`、`block?` | 写自己的 bot 作用域；同作用域正文相同则合并（幂等）。`block=user/project/task` 写常驻记忆块（批 D，有容量上限、超限淘汰低重要度旧条目并在结果明示）；persona 只许用户写。临时过程/进度/一次性错误不写长期记忆，写任务工作台文件 |
 | `memory_search` | `query`、`limit?` | 在可见作用域里检索，返回 id/作用域/重要度/正文摘要 |
 | `memory_list` | `scope?`、`limit?`、`offset?` | 按更新时间倒序列出可见记录 |
 | `memory_read` | `id` | 读一条完整正文（越权/不可见会拒绝） |

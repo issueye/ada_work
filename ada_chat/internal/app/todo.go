@@ -75,6 +75,9 @@ func (a *App) BotTodo(botID, turn int, todo Todo) {
 			}
 		}
 		a.recordRunCheckpoint(s, m, label)
+		// plan 快照同步进任务工作台 plan.md（批 D）：新会话/压缩后
+		// 靠它恢复已完成步与证据，不靠会话历史。
+		a.syncWorkbenchPlan(s, nil)
 		// 里程碑进收件箱（批 C）：计划确认/阻塞/关键产出，普通
 		// 步骤推进不报；主会话空闲时合并汇报，忙碌时攒着。
 		a.recordPlanInbox(s, m, oldTodo, s.Todo)

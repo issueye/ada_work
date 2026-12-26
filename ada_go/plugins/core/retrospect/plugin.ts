@@ -80,7 +80,7 @@ type Decision = {
   action: "skip" | "remember"
   reason: string
   kinds: string[]
-  memories: { text: string; tags: string[]; importance: number }[]
+  memories: { text: string; tags: string[]; importance: number; block: string }[]
   skills: { name: string; id: string; description: string; body: string }[]
 }
 
@@ -107,10 +107,19 @@ const SYSTEM_PROMPT = `你是会话回顾器。读下面一轮对话,判断其�
 
 不要留:寒暄与客套、一次性的操作、离开这段对话就没意义的细节、
 能直接从代码或文件读到的东西、任何密钥或隐私信息。
+临时过程一律不进长期记忆:本轮做了什么、工具流水、当前进度、一次性错误
+与绕法——那些进任务工作台文件(plan/notes/errors/deliverable),回顾只
+沉淀稳定事实与可复用做法;「汇总」也只留跨任务仍成立的结论,不留过程。
+
+每条记忆必须归入一个常驻记忆块 block:
+- user:用户偏好、约束、身份、长期目标;
+- project:当前项目的稳定事实、决定与约定;
+- task:没做完、需要以后跟进的事项(只写事项本身,不写进度过程)。
+人格/语气/价值观属于 persona(SOUL.md),只许用户写,回顾不要产出。
 
 只输出一个 JSON 对象,不要输出别的文字,也不要代码块:
 {"action":"skip" 或 "remember","reason":"一句话理由","kinds":["归纳"|"汇总"|"反思"|"总结"],
- "memories":[{"text":"一句话记忆","tags":["短标签"],"importance":1到5}],
+ "memories":[{"text":"一句话记忆","tags":["短标签"],"importance":1到5,"block":"user"|"project"|"task"}],
  "skills":[{"name":"中文短名","id":"英文小写-连字符","description":"什么时候用","body":"Markdown 步骤"}]}
 
 规则:
@@ -192,7 +201,10 @@ function parseDecision(text: string, s: Settings): Decision | null {
       const tags = Array.isArray(m.tags)
         ? m.tags.filter((t: any) => typeof t === "string" && t.trim() !== "").map((t: string) => t.trim()).slice(0, MAX_TAGS)
         : []
-      memories.push({ text: clip(text, s.maxMemoryChars), tags, importance })
+      // block 只认三块;非法/缺失按空处理,宿主走统一记忆 Store 旧路,
+      // 不把一条好记忆因为分类缺失丢掉。persona 永远不产出。
+      const block = ["user", "project", "task"].indexOf(str(m.block).trim()) >= 0 ? str(m.block).trim() : ""
+      memories.push({ text: clip(text, s.maxMemoryChars), tags, importance, block })
     }
   }
   const skills: Decision["skills"] = []
@@ -248,6 +260,10 @@ function writeMemory(m: Decision["memories"][number], kinds: string[]): boolean 
     text: m.text,
     tags: tagsOf(kinds, m.tags),
     importance: m.importance,
+    // 分层落块:宿主按 block 写常驻记忆块并 enforce 容量/淘汰;
+    // block 为空走统一记忆 Store。origin 让审计来源记「回顾」。
+    block: m.block,
+    origin: "retrospect",
   })
   return !(res && res.deduped === true)
 }

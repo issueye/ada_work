@@ -617,7 +617,11 @@ type App struct {
 	// append 时增量折入。runMu 串行化日志写入与重放读取；
 	// pendingRecoverFrom 是 RecoverRun 续跑时给新一轮 run/start
 	// 标注来源的瞬时字段。
-	runMu              sync.Mutex
+	runMu sync.Mutex
+	// memInjected 记每会话已注入的记忆块+任务摘要哈希（批 D）：内容未变
+	// 不重复注入；只在内存，宿主重启后为空，首轮自动重新注入恢复状态。
+	memInjectMu        sync.Mutex
+	memInjected        map[int]string
 	runLoaded          map[int]bool
 	runStates          map[int]map[int]*RunState
 	runSeq             map[int]int64
@@ -1199,6 +1203,14 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 	// 待注入上下文(旁聊结论带回)同路拼入,注入后由 TakePreamble
 	// 清空待注入队列。机器人模式契约在 sendToBot 生成并追加。
 	preamble := a.orchPreamble(s)
+	// 记忆块+任务状态恢复（批 D）：新会话/重启后首轮、块变化后注入，
+	// 未变不重复。两种模式都注入——记忆是机器人级的，不分模式。
+	if mem := a.memoryRecoveryPreamble(s); mem != "" {
+		if preamble != "" {
+			preamble += "\n\n"
+		}
+		preamble += mem
+	}
 	if pending := s.pendingContextText(); pending != "" {
 		if preamble != "" {
 			preamble += "\n\n"
@@ -1388,6 +1400,11 @@ func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 			s.PendingPreamble += "\n\n"
 		}
 		s.PendingPreamble += briefPreamble(m.Brief)
+		// 长任务建文件化工作台（批 D）：四文件在家目录，过程进任务
+		// 文件不进长期记忆；纯答复不建。路径每轮注入，压缩后靠它重读。
+		if dir := a.ensureTaskWorkbench(s, m.Brief); dir != "" {
+			s.PendingPreamble += "\n" + workbenchPreamble(dir)
+		}
 	}
 	s.Messages = append(s.Messages, m)
 	// Run 事件日志先落 run/start（批 B）：进程随后被杀，重启靠它

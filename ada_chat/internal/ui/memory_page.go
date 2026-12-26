@@ -1,6 +1,7 @@
 package ui
 
-// 记忆查看页:宿主统一记忆服务的只读视图 + 删除。
+// 记忆页:顶部是每机器人四块常驻记忆（批 D，查看/编辑/删除/添加），
+// 下方是统一记忆（可检索库）的视图 + 删除。
 //
 // 为什么是宿主页面而不是插件:记忆是宿主能力(host.memory.*),数据在宿主的
 // memory.Store 里;页面直接读同一个 Store,不需要经过 agent 进程。
@@ -8,6 +9,7 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	mui "github.com/egoist/mygo/ui"
@@ -17,6 +19,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"ada_chat/internal/app"
 	"ada_chat/internal/design"
 	"ada_chat/internal/memory"
 	"ada_chat/internal/ui/kit"
@@ -36,7 +39,9 @@ func (u *UI) openMemoryPage() {
 	u.memScope = ""
 	u.memErr = ""
 	u.memDeleteID = ""
+	u.memBotID = 0
 	u.loadMemories()
+	u.loadMemoryBlocks()
 }
 
 // loadMemories 从宿主记忆服务取全量记录;页面自己筛选与截断。
@@ -95,6 +100,7 @@ func (u *UI) memoryPageView(c *mui.Context, tk *theme.Tokens) {
 		}
 		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 			mui.Column(c).Padding(space2XL, spaceLG, space2XL, space2XL).Gap(spaceLG).Children(func() {
+				u.memoryBlocksSection(c, tk)
 				recs := u.filteredMemories()
 				if len(recs) == 0 {
 					u.memoryEmpty(c, tk)
@@ -118,6 +124,7 @@ func (u *UI) memoryHeader(c *mui.Context, tk *theme.Tokens) {
 		Actions: func() {
 			if kit.Button(c, "刷新", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.loadMemories()
+				u.loadMemoryBlocks()
 			}
 			if kit.BackButton(c, "返回对话").Clicked() {
 				u.memoryPage = false
@@ -238,4 +245,249 @@ func memBytes(n int64) string {
 	default:
 		return fmt.Sprintf("%d B", n)
 	}
+}
+
+// ---- 记忆块区（批 D）----
+//
+// 每机器人四块 persona/user/project/task 在记忆页顶部整段展示：容量、
+// 来源/更新时间审计、条目编辑/删除/添加全部页内展开（弹窗深度 0），
+// 灰阶口径与全站一致，图标用 lucide SVG。persona 是 SOUL.md 全文编辑，
+// 其余三块一条一行。统一记忆（可检索库）在下方，搜索只筛它。
+
+// loadMemoryBlocks 按选中机器人加载四块；没选时默认当前会话机器人/第一个。
+func (u *UI) loadMemoryBlocks() {
+	if u.memBotID <= 0 || u.App.BotByID(u.memBotID) == nil {
+		u.memBotID = 0
+		if s := u.App.Current(); s != nil && s.BotID > 0 {
+			u.memBotID = s.BotID
+		} else if len(u.App.Bots) > 0 && u.App.Bots[0] != nil {
+			u.memBotID = u.App.Bots[0].ID
+		}
+	}
+	u.memBlockErr = ""
+	u.memEditKind, u.memEditIdx, u.memAddKind, u.memClearKind = "", -1, "", ""
+	if u.memBotID <= 0 {
+		u.memBlocks = nil
+		return
+	}
+	blocks, err := u.App.MemoryBlocks(u.memBotID)
+	if err != nil {
+		u.memBlockErr = "读取记忆块失败: " + err.Error()
+		u.memBlocks = nil
+		return
+	}
+	u.memBlocks = blocks
+	for _, b := range blocks {
+		if b.Kind == app.BlockPersona {
+			u.memPersonaText = b.Text
+		}
+	}
+}
+
+// memoryBlocksSection 画四块：机器人选择 + 每块容量/审计/条目。
+func (u *UI) memoryBlocksSection(c *mui.Context, tk *theme.Tokens) {
+	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+		mui.Text(c, "记忆块").FontSize(fontBody).FontWeight(600).TextColor(tk.Text).SingleLine().Shrink(0)
+		mui.Text(c, "每机器人四块常驻记忆，有容量上限；临时过程进任务文件，不进这里").
+			FontSize(fontCaption).TextColor(tk.TextTertiary)
+		mui.Spacer(c)
+		if len(u.App.Bots) > 0 {
+			opts := make([]field.SelectOption, 0, len(u.App.Bots))
+			for _, b := range u.App.Bots {
+				if b != nil {
+					opts = append(opts, field.SelectOption{Value: strconv.Itoa(b.ID), Label: b.Name})
+				}
+			}
+			sel := strconv.Itoa(u.memBotID)
+			kit.Select(c, &sel, field.SelectProps{Variant: field.InputOutlined, Options: opts})
+			if id, err := strconv.Atoi(sel); err == nil && id != u.memBotID {
+				u.memBotID = id
+				u.loadMemoryBlocks()
+			}
+		}
+	})
+	if u.memBlockErr != "" {
+		mui.Text(c, u.memBlockErr).FontSize(fontCaption).TextColor(tk.Error)
+	}
+	if u.memBotID <= 0 {
+		mui.Text(c, "还没有机器人，建好机器人后这里会出现它的四块记忆。").
+			FontSize(fontCaption).TextColor(tk.TextTertiary)
+		return
+	}
+	for _, b := range u.memBlocks {
+		u.memoryBlockCard(c, tk, b)
+	}
+	mui.Text(c, "统一记忆（可检索）").FontSize(fontBody).FontWeight(600).TextColor(tk.Text)
+}
+
+// memoryBlockCard 画一块：标题行（容量/更新/淘汰记账）+ 条目或 persona 全文。
+func (u *UI) memoryBlockCard(c *mui.Context, tk *theme.Tokens, b app.MemoryBlockView) {
+	mui.Column(c).FillWidth().Gap(spaceMD).Padding(spaceXL, space2XL).
+		Radius(design.RadiusCard).Background(tk.BgContainer).Border(1, tk.BorderSecondary).
+		Children(func() {
+			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+				mui.Text(c, b.Title).FontSize(fontLabel).FontWeight(600).TextColor(tk.Text)
+				mui.Text(c, fmt.Sprintf("%d/%d 字", b.Used, b.Cap)).
+					FontSize(fontCaption).TextColor(tk.TextTertiary)
+				if b.Evicted > 0 {
+					mui.Text(c, fmt.Sprintf("已淘汰 %d 条", b.Evicted)).
+						FontSize(fontCaption).TextColor(tk.TextTertiary)
+				}
+				mui.Spacer(c)
+				if !b.Updated.IsZero() {
+					mui.Text(c, "更新 "+b.Updated.Local().Format("01-02 15:04")).
+						FontSize(fontCaption).TextColor(tk.TextTertiary)
+				}
+				if b.Kind != app.BlockPersona && len(b.Entries) > 0 {
+					if kit.Button(c, "清空", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+						u.memClearKind = string(b.Kind)
+					}
+				}
+			})
+			if b.Kind == app.BlockProject && b.Workspace != "" {
+				mui.Text(c, "工作区 "+b.Workspace).FontSize(fontCaption).TextColor(tk.TextTertiary)
+			}
+			if u.memClearKind == string(b.Kind) {
+				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+					mui.Text(c, "清空整块？删除后无法恢复。").FontSize(fontCaption).TextColor(tk.Error)
+					if kit.Button(c, "确认清空", action.ButtonProps{Size: theme.Small}).Clicked() {
+						u.memClearKind = ""
+						if err := u.App.ClearMemoryBlock(u.memBotID, b.Kind); err != nil {
+							u.memBlockErr = err.Error()
+						}
+						u.loadMemoryBlocks()
+					}
+					if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+						u.memClearKind = ""
+					}
+				})
+			}
+			if b.Kind == app.BlockPersona {
+				u.memoryPersonaEditor(c, tk, b)
+				return
+			}
+			if len(b.Entries) == 0 {
+				mui.Text(c, "还没有条目。回顾与机器人写入的稳定事实会出现在这里，也可以手动添加。").
+					FontSize(fontCaption).TextColor(tk.TextTertiary)
+			}
+			for i, e := range b.Entries {
+				u.memoryBlockEntryRow(c, tk, b, i, e)
+			}
+			u.memoryBlockAddRow(c, tk, b)
+		})
+}
+
+// memoryPersonaEditor persona 整段编辑（SOUL.md）：保存/清空都走宿主，
+// 超注入上限明示。机器人与回顾不能写这一块，界面是唯一写入口之一。
+func (u *UI) memoryPersonaEditor(c *mui.Context, tk *theme.Tokens, b app.MemoryBlockView) {
+	mui.Text(c, "人格/语气/价值观，只许用户写；保存后下次进程启动注入。清空保存删除 SOUL.md。").
+		FontSize(fontCaption).TextColor(tk.TextTertiary)
+	if b.Used > b.Cap {
+		mui.Text(c, "当前超过注入上限，注入时会被截断并明示；请精简。").
+			FontSize(fontCaption).TextColor(tk.Error)
+	}
+	kit.TextArea(c, &u.memPersonaText, field.TextAreaProps{
+		Variant: field.InputOutlined, Placeholder: "# 人格\n- 直接、可靠…",
+		MinRows: 4, MaxRows: 10,
+	}).Label("人格 persona")
+	mui.Row(c).Gap(spaceMD).Children(func() {
+		if kit.Button(c, "保存人格", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if err := u.App.WriteBotSoul(u.memBotID, u.memPersonaText); err != nil {
+				u.memBlockErr = err.Error()
+			} else {
+				feedback.ShowToast(c, feedback.ToastProps{Title: "人格已保存，下次启动生效", Type: feedback.ToastSuccess})
+			}
+			u.loadMemoryBlocks()
+		}
+		if b.Text != "" {
+			if kit.Button(c, "删除人格", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				u.memClearKind = string(app.BlockPersona)
+			}
+		}
+	})
+	if u.memClearKind == string(app.BlockPersona) {
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+			mui.Text(c, "删除 SOUL.md？机器人将没有人格底色。").FontSize(fontCaption).TextColor(tk.Error)
+			if kit.Button(c, "确认删除", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.memClearKind = ""
+				if err := u.App.ClearMemoryBlock(u.memBotID, app.BlockPersona); err != nil {
+					u.memBlockErr = err.Error()
+				}
+				u.loadMemoryBlocks()
+			}
+			if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+				u.memClearKind = ""
+			}
+		})
+	}
+}
+
+// memoryBlockEntryRow 一条块记忆：正文 + 来源/时间/重要度审计 + 编辑/删除。
+func (u *UI) memoryBlockEntryRow(c *mui.Context, tk *theme.Tokens, b app.MemoryBlockView, idx int, e app.MemoryBlockEntry) {
+	editing := u.memEditKind == string(b.Kind) && u.memEditIdx == idx
+	mui.Column(c).Gap(spaceSM).Children(func() {
+		if editing {
+			kit.Input(c, &u.memEditText, field.InputProps{Variant: field.InputOutlined})
+			mui.Row(c).Gap(spaceMD).Children(func() {
+				if kit.Button(c, "保存条目", action.ButtonProps{Size: theme.Small}).Clicked() {
+					if err := u.App.UpdateMemoryBlockEntry(u.memBotID, b.Kind, idx, u.memEditText); err != nil {
+						u.memBlockErr = err.Error()
+					}
+					u.loadMemoryBlocks()
+				}
+				if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+					u.memEditKind, u.memEditIdx = "", -1
+				}
+			})
+			return
+		}
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceSM).Children(func() {
+				mui.Text(c, e.Text).FontSize(fontBody).LineHeight(1.5).TextColor(tk.Text)
+				meta := "来源 " + e.Source
+				if !e.At.IsZero() {
+					meta += " · " + e.At.Local().Format("01-02 15:04")
+				}
+				if e.Importance > 0 {
+					meta += fmt.Sprintf(" · 重要度 %d", e.Importance)
+				}
+				mui.Text(c, meta).FontSize(fontCaption).TextColor(tk.TextTertiary)
+			})
+			if kit.ActionIcon(c, lucide.Pencil(), action.ActionIconProps{Size: theme.Small, Title: "编辑这条"}).Clicked() {
+				u.memEditKind, u.memEditIdx, u.memEditText = string(b.Kind), idx, e.Text
+			}
+			if kit.ActionIcon(c, lucide.Trash2(), action.ActionIconProps{Size: theme.Small, Title: "删除这条", Danger: true}).Clicked() {
+				if err := u.App.DeleteMemoryBlockEntry(u.memBotID, b.Kind, idx); err != nil {
+					u.memBlockErr = err.Error()
+				}
+				u.loadMemoryBlocks()
+			}
+		})
+	})
+}
+
+// memoryBlockAddRow 手动添加一条（来源记「用户」；超限由宿主报错明示）。
+func (u *UI) memoryBlockAddRow(c *mui.Context, tk *theme.Tokens, b app.MemoryBlockView) {
+	if u.memAddKind != string(b.Kind) {
+		if kit.Button(c, "添加条目", action.ButtonProps{Size: theme.Small, Variant: action.Text}).AlignSelf(mui.Start).Clicked() {
+			u.memAddKind, u.memAddText = string(b.Kind), ""
+		}
+		return
+	}
+	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+			kit.Input(c, &u.memAddText, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: "一句话稳定事实（≤300 字）",
+			})
+		})
+		if kit.Button(c, "保存", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if _, err := u.App.AppendMemoryBlock(u.memBotID, b.Kind, u.memAddText, "用户", 4, ""); err != nil {
+				u.memBlockErr = err.Error()
+			}
+			u.loadMemoryBlocks()
+		}
+		if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
+			u.memAddKind = ""
+		}
+	})
 }

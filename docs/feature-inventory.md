@@ -59,9 +59,9 @@
 | --- | --- | --- | --- | --- |
 | 会话契约与内存/JSONL 存储 | ada_go | 部分 | `ada_go/plugins/seam/session/`、`provider/session-jsonl/` | fsync、半行恢复；无多进程租约 |
 | 会话统计投影 | ada_go | 可用 | `ada_go/plugins/tool/session-stats/` | 轮次/工具/上下文估算 |
-| 长期记忆 | ada_go+ada_chat | 部分 | `ada_go/plugins/tool/memory-helper/`、`ada_chat/internal/memory/` | 存储在桌面宿主；headless 不可用 |
+| 长期记忆 | ada_go+ada_chat | 部分 | `ada_go/plugins/tool/memory-helper/`、`ada_chat/internal/memory/`、`ada_chat/internal/app/memory_blocks.go`、`task_workbench.go`、`ada_chat/docs/memory-blocks.md` | 存储在桌面宿主；headless 不可用。批 D 记忆分层：persona(SOUL.md 只许用户写)/user/project(按工作区)/task 四块 Markdown 常驻块，容量上限+超限淘汰记账+来源/时间审计，记忆页查看/编辑/删除，memory_write(block)/回顾按块落盘；长任务文件化工作台 data/tasks/session-<id>/{plan,notes,errors,deliverable}.md 不进用户仓库，临时过程不进长期记忆；新会话/重启注入记忆块+任务摘要恢复，压缩后按 preamble 路径重读四文件 |
 | 代码索引 ada_index | plugins/ada_index+ada_chat+ada_go | 部分 | `plugins/ada_index/`、`ada_go/plugins/tool/index-helper/`、`ada_go/plugins/policy/fs-index-touch/`、`ada_go/plugins/ui/index-panel/` | 全局级 sidecar，BM25+静态向量 RRF、base+delta 实时增量；语义模型显式开启才经 assets 机制下载（断点续传/内容寻址缓存/硬链接落盘，旧文件认领免重下），关时纯 BM25；桌面「项目索引」面板（index-panel，page.main）看进程/模型/工作区状态、重建/关闭/打开缓存目录/试搜，模型开关唯一入口在面板（设置页重复入口已删）；真实窗口/移动端未验 |
-| 会话回顾 retrospect | ada_go | 部分 | `ada_go/plugins/core/retrospect/` | 回合后写记忆；退出丢在途回顾 |
+| 会话回顾 retrospect | ada_go | 部分 | `ada_go/plugins/core/retrospect/` | 回合后写记忆；退出丢在途回顾；批 D 起只沉淀稳定事实/可复用做法并归入 user/project/task 记忆块，临时过程进任务文件 |
 | 桌面会话管理 | ada_chat | 可用 | `ada_chat/internal/ui/sidebar.go`、`internal/app/state.go` | 搜索/归档/分支/删除撤销/重启恢复 |
 | 主会话/旁聊与机器人/AGENT 对话模式 | ada_chat+ada_mobile | 可用 | `ada_chat/internal/app/session_modes.go`、`exec_report.go`、`task_inbox.go`、`ada_chat/docs/session-modes.md` | 每机器人一条主会话+多旁聊(带回结论/转正/丢弃,旧数据归一不丢);机器人/AGENT 模式创建时选定固定(任务契约 TaskBrief 接活生成/先回复按契约确认/后台执行/产物化汇报逐项核对+diff stat/产物/真实验证/风险,plan briefRefs 与 subagent expectedOutput 贯通,AGENT 不强制契约/关键事件冒泡);移动端 kind/execMode 徽标与主会话优先,切换与处置仍在桌面;批 B Run 事件日志(机器人家目录 runs/session-<id>.jsonl append-only 控制面事件+每步 checkpoint+写入幂等键)与断点恢复(杀进程/重启挂恢复提示一键续跑、已完成写入跳过、不可恢复明示、弹窗运行记录与恢复提示同一事件源);批 C 后台任务收件箱(侧栏入口+单层弹窗,子任务完成/失败/需拍板与计划确认/关键产出/阻塞里程碑持久化去重、普通工具流水不进,主会话空闲自动收敛一条合并汇报/忙碌攒着合并/无新结果不通知,定位子会话/任务/来源会话,可关闭+合并窗口+静默时段) |
 | 机器人管理与权限档位 | ada_chat | 部分 | `ada_chat/internal/ui/bots.go` | 三档权限隔离；沙箱 policy-only |

@@ -9,7 +9,9 @@
 
 一轮对话正常结束后,把「用户说了什么、助手答了什么」交给模型判一次:要不要留一条长期记忆、
 要不要把可复用的做法写成技能。
-值得留时,模型从 **归纳 / 汇总 / 反思 / 总结** 里选类型,浓缩成一句话,**写进宿主的统一记忆**;
+值得留时,模型从 **归纳 / 汇总 / 反思 / 总结** 里选类型,浓缩成一句话,**按块写进宿主常驻记忆**
+(user 偏好约束 / project 项目稳定事实 / task 未完成跟进,批 D;分类缺失时宿主走统一记忆旧路)。
+临时过程(本轮做了什么、进度、一次性错误)不进长期记忆,进任务工作台文件;回顾只沉淀稳定事实与可复用做法。
 形成了排障步骤/检查清单/固定流程时,同时生成一个机器人私有技能(`host.skill.write`)。
 (`host.memory.write`,bot 作用域);下一轮由 `memory-helper` 的自动召回统一带进请求,
 不需要回顾插件自己再实现一套召回。
@@ -48,7 +50,7 @@ agent-loop 一轮结束
                  ├─ 跳过?state!=done / 太短 / 没内容
                  ├─ ada:llm.complete(system+transcript)  ← seam/llm
                  ├─ 解析 JSON 决策
-                 ├─ ada:host.invoke("memory.write", {text, tags, importance})
+                 ├─ ada:host.invoke("memory.write", {text, tags, importance, block, origin:"retrospect"})
                  │    └─ 宿主:会话 → 机器人,强制 bot 作用域,写统一记忆
                  ├─ ada:host.invoke("skill.write", {name,id,description,body})
                  │    └─ 宿主:会话 → 机器人,写私有技能目录(不覆盖同名)

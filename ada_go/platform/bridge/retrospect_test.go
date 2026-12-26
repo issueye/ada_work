@@ -229,7 +229,7 @@ func registerReviewLLM(t *testing.T, app *kernaltest.App, text string) {
 }
 
 const rememberJSON = `{"action":"remember","reason":"用户要求中文","kinds":["总结"],"memories":[` +
-	`{"text":"用户要求始终用中文回答,代码注释也用中文。","tags":["preference"],"importance":4}]}`
+	`{"text":"用户要求始终用中文回答,代码注释也用中文。","tags":["preference"],"importance":4,"block":"user"}]}`
 
 // reviewPayload 是一轮足够长的对话,能过 minChars。
 func reviewPayload() map[string]any {
@@ -337,6 +337,14 @@ func TestJSSessionRetrospect(t *testing.T) {
 	}
 	if _, bad := params["scope"]; bad {
 		t.Fatalf("插件不该自己声明作用域: %+v", params)
+	}
+	// 分层落块（批 D）：block 透传给宿主写常驻记忆块，origin 记回顾来源；
+	// 临时过程不进长期记忆靠提示词口径（见 plugin.ts SYSTEM_PROMPT）。
+	if block, _ := params["block"].(string); block != "user" {
+		t.Fatalf("回顾应把记忆归入 user 块: %+v", params)
+	}
+	if origin, _ := params["origin"].(string); origin != "retrospect" {
+		t.Fatalf("回顾写入应带 origin=retrospect: %+v", params)
 	}
 	// 服务入口也要上报,桌面在使用「直接 review」的调试路径时同样看得到。
 	if got := updates.snapshot(); len(got) != 1 {
