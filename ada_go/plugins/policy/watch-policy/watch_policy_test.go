@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
@@ -225,5 +226,75 @@ func TestVerifyShellNotExplore(t *testing.T) {
 				t.Fatalf("%s 是推进型工具,不应计探索: %+v", name, a)
 			}
 		}
+	}
+}
+
+// 批 R 指定派单:探索达阈值且本轮未派过 subagent,强纠正与硬闸
+// 拒绝都指定立即派 explore,prompt 按 plan 第一步拟好;派过之后
+// 再触发只给转向选项,不重复指定;新一轮重新可指定。
+func TestDesignatedDispatchOnGate(t *testing.T) {
+	tr := newTracker(config{ExploreThreshold: 3, PlanStaleSteps: -1})
+	plan := tools.CallInfo{Name: "plan_set", SessionID: "s", TurnID: "t1",
+		Args: []byte(`{"steps":[{"content":"盘点 mygo 框架调用点","status":"in_progress","acceptance":"列出文件清单"},{"content":"落盘"}]}`)}
+	tr.observe(plan, okResult())
+	read := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t1"}
+	var alert *Alert
+	for i := 0; i < 3; i++ {
+		alert = tr.observe(read, okResult())
+	}
+	if alert == nil || alert.Level != "correct" {
+		t.Fatalf("达阈值应强纠正: %+v", alert)
+	}
+	for _, want := range []string{"指定动作", `agent="explore"`, "盘点 mygo 框架调用点", "列出文件清单"} {
+		if !strings.Contains(alert.Text, want) {
+			t.Fatalf("强纠正应指定派单且 prompt 按 plan 第一步,缺 %q: %s", want, alert.Text)
+		}
+	}
+	err := tr.check(nil, read)
+	if err == nil || !strings.Contains(err.Error(), "指定动作") || !strings.Contains(err.Error(), "盘点 mygo") {
+		t.Fatalf("硬闸拒绝应指定派单: %v", err)
+	}
+	// 照指定派单成功:放行恢复。
+	tr.observe(tools.CallInfo{Name: "subagent", SessionID: "s", TurnID: "t1"}, okResult())
+	if err := tr.check(nil, read); err != nil {
+		t.Fatalf("派单转向后应恢复: %v", err)
+	}
+	// 同轮再探索达阈值:已派过,不重复指定,只给落盘/阻塞转向。
+	alert = nil
+	for i := 0; i < 3; i++ {
+		alert = tr.observe(read, okResult())
+	}
+	if alert == nil || strings.Contains(alert.Text, "指定动作") {
+		t.Fatalf("已派过不应重复指定派单: %+v", alert)
+	}
+	if err := tr.check(nil, read); err == nil || strings.Contains(err.Error(), "指定动作") {
+		t.Fatalf("已派过拒绝文案不应再指定: %v", err)
+	}
+	// 新一轮未派过:重新指定,主题回退到当前任务文本。
+	tr.noteTaskHint("s", "t2", "给 ftp 客户端加 sftp 支持")
+	read2 := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t2"}
+	alert = nil
+	for i := 0; i < 3; i++ {
+		alert = tr.observe(read2, okResult())
+	}
+	if alert == nil || !strings.Contains(alert.Text, "指定动作") || !strings.Contains(alert.Text, "sftp") {
+		t.Fatalf("新一轮应重新指定派单且主题为当前任务: %+v", alert)
+	}
+}
+
+// 批 R:指定派单主题提取——plan 注入文本第一步未完成步优先,
+// 其次最后一条真实用户消息,correct 注入不算任务。
+func TestTaskHintFromMessages(t *testing.T) {
+	msgs := []llm.Message{
+		{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: "把 ftp 换成 sftp"}}},
+		{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: "# 当前计划: 迁移\n1. [x] 第一步已完成\n2. [~] 第二步盘点调用点 | 验收: 清单\n3. [ ] 第三步落盘"}}},
+		{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: CorrectMarker + "程序员:连续探索"}}},
+	}
+	if got := taskHintFromMessages(msgs); !strings.Contains(got, "第二步") {
+		t.Fatalf("应取 plan 第一步未完成步,实际 %q", got)
+	}
+	// 无 plan 时回退最后一条真实用户消息,correct 注入不算。
+	if got := taskHintFromMessages([]llm.Message{msgs[0], msgs[2]}); !strings.Contains(got, "sftp") {
+		t.Fatalf("无 plan 应回退用户任务,实际 %q", got)
 	}
 }

@@ -297,3 +297,47 @@ func TestBotWatchCorrectSameTextDedup(t *testing.T) {
 		t.Fatalf("封顶 correct 应变文案且不停轮: %+v", last)
 	}
 }
+
+// 批 R 慢路指定派单:探索超阈值升 correct 且本轮未派过 subagent,
+// 强纠正指定立即派 explore(prompt 按 plan 第一步);本轮已派过则
+// 不指定。hint/warning 不指定,只在强纠正指定。
+func TestBotWatchCorrectDesignatesExploreDispatch(t *testing.T) {
+	now := time.Now()
+	sess := runningSession(1, 1, exploreTools(20))
+	sess.Updated = now
+	sess.Todo = &Todo{Title: "ftp 改 sftp", Updated: now, Steps: []TodoStep{
+		{Content: "盘点 ftp 调用点", Status: "in_progress", Acceptance: "列出文件清单"},
+		{Content: "落盘 sftp 实现"},
+	}}
+	a := &App{Bots: []*Bot{{ID: 1, Name: "kako"}}, Sessions: []*Session{sess}}
+	cfg := DefaultWatchConfig()
+	for _, at := range []time.Duration{0, 3 * time.Minute, 6 * time.Minute} {
+		sess.Updated = now.Add(at)
+		if got := a.scanBotSessions(now.Add(at), cfg); got != 1 {
+			t.Fatalf("第 %v 应干预 1 次,实际 %d", at, got)
+		}
+	}
+	evs := sess.WatchEvents
+	if strings.Contains(evs[0].Text, "指定动作") || strings.Contains(evs[1].Text, "指定动作") {
+		t.Fatal("hint/warning 不应指定派单")
+	}
+	last := evs[len(evs)-1]
+	if last.Level != "correct" || !sess.Running() {
+		t.Fatalf("应强纠正且不停轮: %+v", last)
+	}
+	for _, want := range []string{"指定动作", `agent="explore"`, "盘点 ftp 调用点", "列出文件清单"} {
+		if !strings.Contains(last.Text, want) {
+			t.Fatalf("强纠正应指定派单且 prompt 按 plan 第一步,缺 %q: %s", want, last.Text)
+		}
+	}
+	// 本轮已派过 subagent:信号识别且不再指定。
+	tools := append(exploreTools(20), &ToolCall{ID: "sub", Name: "subagent", State: ToolDone})
+	sig := botWatchScanSignals(runningSession(2, 1, tools))
+	if !sig.subagentDispatched {
+		t.Fatal("本轮派过 subagent 应被信号识别")
+	}
+	text := botWatchText(&Bot{Name: "kako"}, sess, sig, []string{WatchReasonExploreOnly}, "correct")
+	if strings.Contains(text, "指定动作") {
+		t.Fatalf("已派过不应再指定派单: %s", text)
+	}
+}

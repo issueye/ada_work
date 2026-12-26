@@ -260,7 +260,10 @@ type UI struct {
 	// botAutoName 是选中角色模板时自动填入的名字；用户没改过它时，
 	// 换另一个角色会自动跟着换名。
 	botAutoName string
-	botUp       bool
+	// botDisciplineConfirm 是编辑页「同步工具纪律」的行内确认态
+	// (批 R):点同步先展开差异要点+确认/取消,不叠弹窗(深度 0)。
+	botDisciplineConfirm bool
+	botUp                bool
 	// botDeleteUp/botDeleteID 是「移除机器人」的确认弹窗与目标机器人。
 	botDeleteUp bool
 	botDeleteID int

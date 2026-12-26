@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### subagent 硬机制（批 R）
+
+- **监听指定派 explore**：探索超阈值/硬闸触发且本轮未派过 subagent 时，快路 watch-policy 强纠正与硬闸拒绝文案、宿主慢路 correct 强纠正不再给「或派 subagent」选项，而是指定下一次调用直接用 subagent 派 explore，prompt 按 plan 第一步（或当前任务）拟好可照抄；本轮已派过不重复指定，新一轮重新可指定。subagent 8 轮 0 次的教训：选项式文案会被跳过。
+- **宿主自动派单评估不做，降级明示**：自动派 explore 注入摘要不可行——档案配置是 subagent-helper 的 preset 数据（watch-policy 无从得知工具范围）、自动派不进会话工具卡导致看板不可见、摘要注入运行中回合没有现成通道。降级为指定动作 + 硬闸收窄工具面（只剩 subagent/plan/写入/ask 与验证/后台等待），照指定调用即转向恢复，全程不停轮。
+- **investigate 档案只读 shell**：发布 preset 新增 investigate 档案（read/search/list + run_shell），专查工作区外依赖源码（module cache/框架源码）；shell-guard 新增 readonlyAgents（默认含 investigate，显式空数组关闭）经 tools Guard 按 origin 约束：只许 ls/cat/grep/rg/find、go env/list/doc、git 只读子命令、PowerShell 只读 cmdlet，重定向/构建/写命令/命令替换拒绝并回只读形态提示。不选「依赖源码纳入 search_code 索引」：module cache 是机器级共享目录，纳入等于把全部依赖塞进每个项目索引。白名单是策略不是沙箱，不冒充 OS 级隔离。
+- **旧机器人设定一键同步纪律段**：机器人编辑页提示词页行内确认（不叠弹窗），把当前模板工具纪律段同步进已建机器人 Instruction；差异要点可预览（新增/更新哪几条），只动纪律段不改自写内容，幂等（已是最新明示无需同步、重复同步不叠段），同步改草稿、点保存落盘。纪律第 4 条同步更新（investigate 档案 + 监听指定派单照做）。
+
 ### 探索预算硬闸（批 Q）
 
 - **达阈值收窄工具面**：快路 watch-policy 连续探索步数达阈值（默认 12，preset `exploreThreshold` 可改）后经 tools Guard 同步拒绝探索类调用（read/search/list/只读 shell/tool_exec 等），只放行 plan_set/plan_update/plan_show/subagent/edit_file/write_file/ask_user/confirm/notify_user/后台等待与验证型 run_shell；拒绝文案给可操作转向（落盘/委派/标 blocked/明示阻塞）。plan/写入/subagent/验证成功即放行恢复、探索预算重置，新一轮不继承收窄，子代理调研豁免。`disableExploreGate` 可关硬闸只留 hint→warning 软阶梯。程序员机器人 102 工具零写入、53 次 shell 翻 module cache 的教训：软提示被无视时收窄工具面，而不是继续刷文案。

@@ -8,6 +8,15 @@
 // 宿主慢路 correct 强纠正被无视 2 次同样升级到收窄。
 // 硬闸收窄工具面、不是终止:全程不停轮,模型始终有转向出路。
 //
+// 批 R 指定派单:硬闸触发且本轮未派过 subagent 时,强纠正与拒绝
+// 文案不再给「或派 subagent」的选项,而是指定立即派 explore 并把
+// prompt 按 plan 第一步(或当前任务)拟好可直接照抄。宿主自动派
+// explore 注入摘要评估后不做:档案配置是 subagent-helper 的 preset
+// 数据、本插件无从得知工具范围,自动派单不进会话工具卡、看板不可
+// 见,且摘要注入运行中回合没有现成通道——降级为指定动作+收窄
+// 工具面(只剩 subagent/plan/写入/ask 与验证/后台等待),模型照
+// 指定调用即转向成功自动恢复。
+//
 // 与 agent-loop guard 的分工:guard 管错误连击与熔断(硬),本插件管
 // 偏离与停滞;与宿主慢路 watch 的分工:本插件在 agent 进程内秒级
 // 生效并握有工具面,宿主负责跨会话扫描与界面事件。
@@ -102,6 +111,12 @@ type sessionState struct {
 	correctSeen    int
 	correctPending bool
 	correctIgnored int
+	// 批 R 指定派单:本轮是否已派过 subagent(派过不再指定,避免
+	// 强纠正变成重复派单指令);taskHint 是 plan 第一步或当前任务
+	// 文本,供指定派单拟 prompt。两者只随轮次重置,转向放行不重置
+	// dispatched——「本轮未派过」按整轮计。
+	subagentDispatched bool
+	taskHint           string
 	// 注入去重:最近文案与连发次数。
 	lastAlertText  string
 	sameAlertCount int
@@ -146,6 +161,8 @@ func (t *tracker) state(sessionID, turnID string) *sessionState {
 		st.writes = 0
 		st.verified = false
 		st.pending = nil
+		st.subagentDispatched = false
+		st.taskHint = ""
 		// correctSeen/narrowEpisodes 跨轮保留:历史里的旧 correct
 		// 不在新一轮重复计数,收窄文案轮次也不回退造成同文。
 	}
@@ -216,6 +233,97 @@ func exemptOrigin(origin string) bool {
 	return strings.HasPrefix(origin, "subagent:")
 }
 
+// designatedDispatch 是批 R 指定派单文案:不给选项,直接指定下一次
+// 调用就是 subagent 派 explore,prompt 按 plan 第一步/当前任务拟好
+// 可照抄。宿主慢路 bot_watch 有同口径一份(两模块不互 import 插件
+// 包,改一处须改另一处)。
+func designatedDispatch(taskHint string) string {
+	subject := strings.TrimSpace(taskHint)
+	if subject == "" {
+		subject = "当前任务"
+	}
+	return fmt.Sprintf("指定动作(不要再自己探索):下一次调用直接用 subagent 工具派 explore——agent=\"explore\",description=\"只读调研:%s\",prompt=\"只读调研并回报,不要改文件:%s。查清相关代码位置、调用链与已有约定,回报文件路径、关键结论与不确定点;需要查工作区外依赖源码(module cache 等)时在回报里明说,不要自己绕。\"。派单成功即转向、工具面自动恢复;拿到摘要后基于摘要落盘第一版,不要把探索搬回自己上下文重做。", clipHint(subject, 60), clipHint(subject, 200))
+}
+
+func clipHint(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// planHintFromArgs 从 plan_set/plan_update 参数里取第一步未完成步
+// (内容+验收)作指定派单的 prompt 主题;解析不出返回空。
+func planHintFromArgs(args json.RawMessage) string {
+	var p struct {
+		Steps []struct {
+			Content    string `json:"content"`
+			Status     string `json:"status"`
+			Acceptance string `json:"acceptance"`
+		} `json:"steps"`
+		Step *struct {
+			Content    string `json:"content"`
+			Acceptance string `json:"acceptance"`
+		} `json:"step"`
+	}
+	if json.Unmarshal(args, &p) != nil {
+		return ""
+	}
+	for _, s := range p.Steps {
+		if s.Status == "completed" || strings.TrimSpace(s.Content) == "" {
+			continue
+		}
+		if s.Acceptance != "" {
+			return s.Content + "(验收:" + s.Acceptance + ")"
+		}
+		return s.Content
+	}
+	return ""
+}
+
+// taskHintFromMessages 从 llm 请求历史提取指定派单主题:plan 注入
+// 文本(# 当前计划)的第一步未完成步优先,其次最后一条真实用户
+// 消息(排除宿主 correct 注入)。只取主题,不复制整段上下文。
+func taskHintFromMessages(msgs []llm.Message) string {
+	userText := ""
+	for _, m := range msgs {
+		for _, b := range m.Content {
+			if b.Kind != llm.BlockText {
+				continue
+			}
+			if strings.HasPrefix(b.Text, "# 当前计划") {
+				for _, line := range strings.Split(b.Text, "\n") {
+					line = strings.TrimSpace(line)
+					// 形如「2. [~] 内容 | 验收: …」;跳过已完成 [x]。
+					i := strings.Index(line, "] ")
+					if i < 0 || strings.Contains(line, "[x]") {
+						continue
+					}
+					if hint := strings.TrimSpace(line[i+2:]); hint != "" {
+						return hint
+					}
+				}
+			}
+			if m.Role == llm.RoleUser && !strings.HasPrefix(b.Text, CorrectMarker) &&
+				!strings.HasPrefix(b.Text, "【监听") && strings.TrimSpace(b.Text) != "" {
+				userText = b.Text
+			}
+		}
+	}
+	return clipHint(userText, 200)
+}
+
+// noteTaskHint 记录本轮指定派单主题(请求历史提取);空不覆盖已有。
+func (t *tracker) noteTaskHint(sessionID, turnID, hint string) {
+	if strings.TrimSpace(hint) == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.state(sessionID, turnID).taskHint = hint
+}
+
 // check 是 tools Guard:收窄期间同步拒绝探索类调用,回可操作转向提示。
 // 拒绝不是终止:放行面始终含 plan/写入/subagent/ask_user/验证。
 func (t *tracker) check(_ context.Context, call tools.CallInfo) error {
@@ -229,8 +337,16 @@ func (t *tracker) check(_ context.Context, call tools.CallInfo) error {
 		return nil
 	}
 	st.gateDenied++
-	return fmt.Errorf("【探索预算硬闸】本轮已连续 %d 个工具步只探索未写入,工具面已收窄:这次 %s 被拒绝(第 %d 次被拒),不要换个探索工具重试。立即转向其一:plan_set/plan_update 建计划或标 blocked、edit_file/write_file 落盘第一版、subagent 委派并行调研、ask_user 明示阻塞;验证型 run_shell(构建/测试)仍放行。转向成功后自动恢复全部工具,任务不终止。",
+	msg := fmt.Sprintf("【探索预算硬闸】本轮已连续 %d 个工具步只探索未写入,工具面已收窄:这次 %s 被拒绝(第 %d 次被拒),不要换个探索工具重试。工具面只剩 subagent/plan_set/plan_update/edit_file/write_file/ask_user 与验证型 run_shell。转向成功后自动恢复全部工具,任务不终止。",
 		st.exploreSinceWrite, call.Name, st.gateDenied)
+	if !st.subagentDispatched {
+		// 批 R:本轮没派过就指定派单,不再给「或」选项——8 轮
+		// subagent 0 次证明选项式文案会被直接跳过。
+		msg += designatedDispatch(st.taskHint)
+	} else {
+		msg += "立即转向其一:plan_update 同步或标 blocked、edit_file/write_file 落盘第一版、ask_user 明示阻塞。"
+	}
+	return fmt.Errorf("%s", msg)
 }
 
 // noteCorrect 记录请求历史里宿主 correct 注入的累计数:新增即置
@@ -273,6 +389,14 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 	defer t.mu.Unlock()
 	st := t.state(call.SessionID, call.TurnID)
 	ok := res.Status == tools.StatusOK || res.Status == ""
+	if call.Name == "subagent" && res.Status != tools.StatusDenied {
+		st.subagentDispatched = true
+	}
+	if planTools[call.Name] && ok {
+		if hint := planHintFromArgs(call.Args); hint != "" {
+			st.taskHint = hint
+		}
+	}
 	st.stepsSincePlan++
 	if planTools[call.Name] && ok {
 		st.planSeen = true
@@ -316,7 +440,13 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 				st.narrowEpisodes++
 				reasons = append(reasons, ReasonExploreOnly)
 				level = "correct"
-				lines = append(lines, fmt.Sprintf("【监听强纠正】宿主 correct 强纠正已被无视 %d 次仍在探索,工具面现已收窄(本轮第 %d 次):只许 plan_set/plan_update/subagent/edit_file/write_file/ask_user 与验证型 run_shell,探索类调用将被拒绝。立即转向落盘/委派/明示阻塞,转向成功自动恢复,不停轮。", st.correctIgnored, st.narrowEpisodes))
+				line := fmt.Sprintf("【监听强纠正】宿主 correct 强纠正已被无视 %d 次仍在探索,工具面现已收窄(本轮第 %d 次):只许 plan_set/plan_update/subagent/edit_file/write_file/ask_user 与验证型 run_shell,探索类调用将被拒绝。转向成功自动恢复,不停轮。", st.correctIgnored, st.narrowEpisodes)
+				if !st.subagentDispatched {
+					line += designatedDispatch(st.taskHint)
+				} else {
+					line += "立即转向落盘/明示阻塞。"
+				}
+				lines = append(lines, line)
 			}
 		}
 	}
@@ -334,7 +464,13 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 				st.narrowed = true
 				st.narrowEpisodes++
 				level = "correct"
-				lines = append(lines, fmt.Sprintf("【监听强纠正】已连续 %d 个工具步只探索未写入,探索预算用尽,工具面现已收窄(本轮第 %d 次):只许 plan_set/plan_update/subagent/edit_file/write_file/ask_user 与验证型 run_shell,探索类调用将被拒绝并回转向提示。基于已有信息立即落盘第一版,或派 subagent 并行调研,或 ask_user 明示阻塞;转向成功自动恢复全部工具,不停轮。", st.exploreSinceWrite, st.narrowEpisodes))
+				line := fmt.Sprintf("【监听强纠正】已连续 %d 个工具步只探索未写入,探索预算用尽,工具面现已收窄(本轮第 %d 次):只许 plan_set/plan_update/subagent/edit_file/write_file/ask_user 与验证型 run_shell,探索类调用将被拒绝并回转向提示。转向成功自动恢复全部工具,不停轮。", st.exploreSinceWrite, st.narrowEpisodes)
+				if !st.subagentDispatched {
+					line += designatedDispatch(st.taskHint)
+				} else {
+					line += "基于已有信息立即落盘第一版,或 ask_user 明示阻塞。"
+				}
+				lines = append(lines, line)
 			case warning:
 				level = "warning"
 				lines = append(lines, fmt.Sprintf("【监听警告】已连续 %d 个工具步只探索未写入,提醒后仍未推进:立即先 plan_set 建计划(步骤带 acceptance),然后落盘第一版;确实被阻塞就明确说明阻塞,不要继续扫描。", st.exploreSinceWrite))
@@ -435,6 +571,7 @@ func Plugin() contract.Plugin {
 					}
 				}
 				tr.noteCorrect(req.SessionID, req.TurnID, seen)
+				tr.noteTaskHint(req.SessionID, req.TurnID, taskHintFromMessages(req.Messages))
 				if alert := tr.takePending(req.SessionID); alert != nil {
 					req.Messages = append(req.Messages, llm.Message{
 						Role:    llm.RoleSystem,

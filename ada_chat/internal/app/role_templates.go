@@ -58,7 +58,7 @@ const toolDiscipline = `
 1. 先 plan 后探索:多步骤任务第一步用 plan_set 建计划,每步写 acceptance(怎么算完成);完成时 plan_update 带 evidence(命令与结果/文件清单)。没有计划就长时间探索会被监听提醒。
 2. 参数名以工具 schema 为准:edit_file 是 path/old/new(不是 old_string/new_string);报错说缺字段时先对照错误里的参数表改名,不要原样重试。
 3. 连续失败换策略:同一工具连错 2 次就停下来换方法(先读文件/查 schema/整文件重写/换工具);相同调用不要重复,熔断前监听会注入纠正,照纠正做。
-4. 探索超阈值派 subagent:大范围只读探索、独立审查、多个互不依赖的调查,用 subagent 工具委派(explore=只读探索,review=独立审查),prompt 写清目标/范围/验收;不要把几十次只读调用堆在自己上下文里。
+4. 探索超阈值派 subagent:大范围只读探索、独立审查、多个互不依赖的调查,用 subagent 工具委派(explore=只读探索,review=独立审查,investigate=查工作区外依赖源码/module cache,只读 shell),prompt 写清目标/范围/验收;不要把几十次只读调用堆在自己上下文里。监听强纠正指定派 explore 时,下一次调用就照指定 prompt 派,不要继续自己探索。
 5. 完成前验证:有写入必须跑构建/测试并把结果写进 evidence;plan 没全完成、验收步没证据、写后未验证时不要宣称完成,会被完成核对打回。
 6. 验证分级:先跑目标包/受影响包的构建与测试,再考虑全量;全量或预期超过一分钟的命令用 background_run 后台跑、background_wait 等结果,不要前台反复重试;-count=1 慎用(绕过缓存让全量更慢);管道(如 | Select-Object)会掩盖退出码,判成败要看输出里的 FAIL 而不是工具状态;每完成一步及时 plan_update,不要攒到最后。
 7. 人格与记忆分开:名字、性格、语气、价值观属于 SOUL.md(家目录根文件,用户在机器人对话框灵魂页改);memory_write 只记事实、偏好与决定,不要把「我叫什么/我是什么性格」写进记忆。`

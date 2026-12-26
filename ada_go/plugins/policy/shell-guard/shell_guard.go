@@ -14,6 +14,7 @@ import (
 	seamapproval "github.com/issueye/ada_go_v2/plugins/seam/approval"
 	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
 	seamshell "github.com/issueye/ada_go_v2/plugins/seam/shell"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 // PolicyName 是插件 id。
@@ -216,6 +217,8 @@ func checkCommandEnv(deny []string, env map[string]string) error {
 }
 
 // Plugin 返回 shell-guard 插件:inject shell 与 sandbox,注册策略装饰器。
+// tools 可选:在场时另注册只读档案 Guard(批 R investigate 只读
+// shell);tools 不在场就没有模型 shell 工具,无可约束对象。
 func Plugin() contract.Plugin {
 	return contract.Func(PolicyName, func(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 		chain, err := contract.Service[*seamshell.Chain](ctx, "shell")
@@ -225,6 +228,21 @@ func Plugin() contract.Plugin {
 		registry, err := contract.Service[*seamsandbox.Registry](ctx, "sandbox")
 		if err != nil {
 			return nil, err
+		}
+		if v, ok := ctx.TryService("tools"); ok {
+			if reg, ok := v.(*tools.Registry); ok && reg != nil {
+				agents := cfg.Strings("readonlyAgents")
+				if agents == nil {
+					agents = defaultReadonlyAgents
+				}
+				if len(agents) > 0 {
+					if _, err := ctx.Effect("readonly-agents", func() (contract.Dispose, error) {
+						return reg.Guard(readonlyGuard(agents))
+					}); err != nil {
+						return nil, err
+					}
+				}
+			}
 		}
 		backend := cfg.String("backend")
 		var broker *caps.Broker
@@ -243,5 +261,5 @@ func Plugin() contract.Plugin {
 				func(c context.Context, name string, payload any) { ctx.EmitContext(c, name, payload) }, broker,
 				cfg.Strings("denyEnv"))
 		}, Priority)
-	}).WithOptional("caps").WithInject("shell", "sandbox").WithOptional("approval")
+	}).WithOptional("caps").WithInject("shell", "sandbox").WithOptional("approval", "tools")
 }

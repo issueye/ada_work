@@ -11,7 +11,8 @@
     ],
     "optional": [
       "caps",
-      "approval"
+      "approval",
+      "tools"
     ]
   }
 }

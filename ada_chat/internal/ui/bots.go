@@ -614,6 +614,7 @@ func (u *UI) openBotDialog() {
 	u.botCollabPick = 0
 	u.botTemplateKey = ""
 	u.botAutoName = ""
+	u.botDisciplineConfirm = false
 	u.botSoulOrig = ""
 	u.botSoulTruncated = false
 	u.botDraft = app.Bot{
@@ -639,6 +640,7 @@ func (u *UI) openBotEdit(b *app.Bot) {
 	u.botEditID = b.ID
 	u.botTemplateKey = ""
 	u.botAutoName = ""
+	u.botDisciplineConfirm = false
 	soul, truncated, _ := u.App.ReadBotSoul(b.ID)
 	u.botSoulOrig = soul
 	u.botSoulTruncated = truncated
@@ -834,6 +836,48 @@ func (u *UI) botFormBody(c *mui.Context, tk *theme.Tokens) {
 	})
 }
 
+// botDisciplineSyncRow 是编辑页提示词页的「同步工具纪律」行内区
+// (批 R):旧机器人设定缺纪律段/旧版时一键同步当前模板纪律段。
+// 行内展开差异要点+确认/取消,不叠弹窗;同步只改草稿文本域,
+// 点「保存」才落盘,取消编辑不生效。已是最新时只明示状态。
+func (u *UI) botDisciplineSyncRow(c *mui.Context, tk *theme.Tokens) {
+	preview := app.PreviewToolDisciplineSync(u.botDraft.Instruction)
+	if !preview.Needed {
+		mui.Text(c, "工具纪律:已是当前版,无需同步。").
+			FontSize(fontCaption).TextColor(tk.TextDescription)
+		return
+	}
+	if !u.botDisciplineConfirm {
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+			mui.Text(c, "工具纪律:与当前模板不一致,可一键同步(只动纪律段,不改你写的内容)。").
+				FontSize(fontCaption).TextColor(tk.TextDescription)
+			if kit.Button(c, "同步工具纪律", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.botDisciplineConfirm = true
+				c.Invalidate()
+			}
+		})
+		return
+	}
+	mui.Column(c).Gap(spaceSM).Children(func() {
+		mui.Text(c, "将同步以下差异到下方提示词,点「保存」后生效:").
+			FontSize(fontCaption).FontWeight(500).TextColor(tk.Text)
+		for _, point := range preview.Points {
+			mui.Text(c, "· "+point).FontSize(fontCaption).TextColor(tk.TextDescription)
+		}
+		mui.Row(c).Gap(spaceLG).Children(func() {
+			if kit.Button(c, "确认同步", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.botDraft.Instruction = app.SyncToolDiscipline(u.botDraft.Instruction)
+				u.botDisciplineConfirm = false
+				c.Invalidate()
+			}
+			if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
+				u.botDisciplineConfirm = false
+				c.Invalidate()
+			}
+		})
+	})
+}
+
 // botTabs 是机器人对话框左栏的三项导航。使用 Onevra SidebarItem:
 // 选中项覆写为主色淡底 + 赤陶图标,与设置页/供应商页同一语言。
 func (u *UI) botTabs(c *mui.Context) {
@@ -874,6 +918,9 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 			mui.Text(c, "系统提示词").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
 			mui.Text(c, "每轮对话都会放在最前面，告诉它该怎么做").
 				FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
+			if u.botEditID != 0 {
+				u.botDisciplineSyncRow(c, tk)
+			}
 			kit.TextArea(c, &d.Instruction, field.TextAreaProps{
 				Variant: field.InputOutlined, Placeholder: "例如：回答前先读一遍相关代码，再给出具体改动",
 				// 提示词是这一页唯一的输入框:给足行数(约一屏),长提示词不用在小框里滚。

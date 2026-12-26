@@ -73,6 +73,9 @@ type botWatchSignals struct {
 	writes            int
 	verified          bool
 	contextPercent    int
+	// subagentDispatched 是本轮是否已派过 subagent(批 R 指定派单
+	// 前提:没派过才指定派 explore,派过不再重复指定)。
+	subagentDispatched bool
 }
 
 var botWatchErrCodeRe = regexp.MustCompile(`\bE[A-Z]{3,}\b`)
@@ -114,7 +117,13 @@ func botWatchScanSignals(s *Session) botWatchSignals {
 	failedKeys := map[string]int{}
 	streakCat := ""
 	for _, tc := range last.Tools {
-		if tc == nil || tc.State == ToolRunning {
+		if tc == nil {
+			continue
+		}
+		if tc.Name == "subagent" {
+			sig.subagentDispatched = true
+		}
+		if tc.State == ToolRunning {
 			continue
 		}
 		failed := tc.State == ToolFailed
@@ -222,6 +231,19 @@ func botWatchText(bot *Bot, sess *Session, sig botWatchSignals, reasons []string
 		// 强纠正:不终止,给具体主线下一步,注入后继续生成。
 		sb.WriteString("强纠正(不终止任务,继续推进):")
 		sb.WriteString(botWatchNextStep(sess, reasons))
+		// 批 R 指定派单:探索超阈值且本轮未派过 subagent 时,不再
+		// 给「或派 subagent」选项,指定立即派 explore 并拟好 prompt。
+		// 宿主自动派单评估后不做(档案配置在 preset、自动派不进
+		// 工具卡看板不可见、摘要注入运行中回合无通道),降级为
+		// 指定动作+快路硬闸收窄工具面。
+		if !sig.subagentDispatched {
+			for _, r := range reasons {
+				if r == WatchReasonExploreOnly {
+					sb.WriteString(botWatchDesignatedDispatch(sess))
+					break
+				}
+			}
+		}
 	}
 	sb.WriteString("(宿主监听自动注入,不是用户消息。)")
 	return sb.String()
@@ -260,6 +282,46 @@ func botWatchNextStep(sess *Session, reasons []string) string {
 	}
 	parts = append(parts, "若确实阻塞,plan_update 标 blocked 并说明缺什么,然后做能做的部分,不要停下等裁决")
 	return strings.Join(parts, "；") + "。"
+}
+
+// botWatchDesignatedDispatch 是批 R 指定派单文案:指定下一次调用
+// 直接用 subagent 派 explore,prompt 按 plan 第一步(或当前任务)
+// 拟好可照抄。快路 watch-policy 有同口径一份,改一处须改另一处。
+func botWatchDesignatedDispatch(sess *Session) string {
+	subject := ""
+	if sess != nil && sess.Todo != nil {
+		for _, step := range sess.Todo.Steps {
+			if step.Status == "completed" || strings.TrimSpace(step.Content) == "" {
+				continue
+			}
+			subject = step.Content
+			if step.Acceptance != "" {
+				subject += "(验收:" + step.Acceptance + ")"
+			}
+			break
+		}
+	}
+	if subject == "" && sess != nil {
+		for i := len(sess.Messages) - 1; i >= 0; i-- {
+			m := sess.Messages[i]
+			if m != nil && m.Role == RoleUser && strings.TrimSpace(m.Text) != "" &&
+				!strings.HasPrefix(m.Text, "【监听") {
+				subject = m.Text
+				break
+			}
+		}
+	}
+	subject = strings.Join(strings.Fields(subject), " ")
+	if subject == "" {
+		subject = "当前任务"
+	}
+	clip := func(s string, n int) string {
+		if r := []rune(s); len(r) > n {
+			return string(r[:n]) + "…"
+		}
+		return s
+	}
+	return fmt.Sprintf("指定动作(不要再自己探索):下一次调用直接用 subagent 工具派 explore——agent=\"explore\",description=\"只读调研:%s\",prompt=\"只读调研并回报,不要改文件:%s。查清相关代码位置、调用链与已有约定,回报文件路径、关键结论与不确定点;需要查工作区外依赖源码(module cache 等)时在回报里明说,不要自己绕。\"。派单成功即转向、快路硬闸自动恢复工具面;拿到摘要后基于摘要落盘第一版,不要把探索搬回自己上下文重做。", clip(subject, 60), clip(subject, 200))
 }
 
 // scanBotSessions 是慢路一次扫描+干预;只在 UI 线程调用。
@@ -451,7 +513,7 @@ func (a *App) WatchPanelInfo() WatchPanelInfo {
 			"原则:单机器人监听永不停轮——陪跑纠偏让机器人回主线持续任务直到完成,干预全部是注入后继续生成",
 			"hint:注入纠正提示(参数对照/落盘第一版/派 subagent)",
 			"warning:要求换策略并回报进度与下一步",
-			"correct 强纠正:带 plan 剩余步与具体换策略动作注入,继续推进;真阻塞标 blocked 做能做的部分。同文最多注入 2 次后变文案;被无视 2 次快路升级收窄工具面(硬闸),不停轮",
+			"correct 强纠正:带 plan 剩余步与具体换策略动作注入,继续推进;真阻塞标 blocked 做能做的部分。同文最多注入 2 次后变文案;被无视 2 次快路升级收窄工具面(硬闸),不停轮。探索超阈值且本轮未派过 subagent 时强纠正指定立即派 explore(prompt 按 plan 第一步拟好可照抄),硬闸拒绝文案同样指定;宿主不自动派单(看板不可见/无注入通道),靠指定动作+收窄工具面",
 			"停轮只剩用户手动停止与 agent-loop 熔断(同工具同类失败连击的最后防线,附续跑快照),监听不触发停轮;编排 watch 同样不停轮,只提醒 leader/steer 注入",
 		},
 	}
