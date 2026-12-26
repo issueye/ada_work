@@ -1405,6 +1405,13 @@ func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 		if dir := a.ensureTaskWorkbench(s, m.Brief); dir != "" {
 			s.PendingPreamble += "\n" + workbenchPreamble(dir)
 		}
+		// 验证闭环:宿主按工作区标记发现验证命令注入,有写入必须
+		// 跑、失败修复重跑,汇报引用真实命令(见 validation_loop.go)。
+		ws := ""
+		if bot != nil {
+			ws = a.EffectiveWorkspace(bot)
+		}
+		s.PendingPreamble += validationPreamble(ws)
 	}
 	s.Messages = append(s.Messages, m)
 	// Run 事件日志先落 run/start（批 B）：进程随后被杀，重启靠它

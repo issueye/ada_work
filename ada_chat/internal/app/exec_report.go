@@ -168,6 +168,10 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	if validationFailed != "" {
 		add(&r.Risks, "验证失败："+validationFailed)
 	}
+	if len(r.Changes) > 0 && len(r.Validation) == 0 {
+		// 有写入无验证:明示风险,不让汇报看起来像已验证。
+		add(&r.Risks, "有写入但无验证记录：未跑项目验证命令，改动未经测试确认")
+	}
 	if strings.TrimSpace(failReason) != "" {
 		// 未完成段只写人话原因,错误原文留在过程回看里,不进汇报。
 		add(&r.Unfinished, humanFailReason(failReason))
