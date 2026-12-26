@@ -38,7 +38,7 @@
 | `EUISECURITY` | 用了 `a-html`、`on*` 或非法导入 | 去掉;组件只能经 `ctx.api` 访问宿主 |
 | `EUIIMPORT` | 导入了裸包名 | 只允许 `ada:surface`、`ada:*`、相对路径模块 |
 | 面板收到消息但 parse 失败/内容截断 | bus 正文超 UI poll 的 4000 rune 截断 | 正文按 ≤4000 rune 设计,只发摘要+计数(见 `references/fullstack.md` 限额表) |
-| 检查工具连跑 3 次后整轮熔断 `ELIMIT` | 把「检查不通过」写成 `status:"error"`,同签名非 ok 连续 3 次熔断 | 业务结论用 ok+content;error 只给调用本身失败(见 `references/ts-api.md` §3) |
+| 检查工具连跑后模型反复重试 | 把「检查不通过」写成 `status:"error"`,同类失败结果会附换策略提示、模型可能空转 | 业务结论用 ok+content;error 只给调用本身失败(见 `references/ts-api.md` §3) |
 | 插件在无桌面/最小 preset 里 pending 不装配 | `inject.required` 含 `host` 等缺席服务 | 面板只是增强时改 optional + 动态 import 降级(见 fullstack §2) |
 | 数据文件读不到 / `read("./data.json")` 失败 | 非源码文件不打包,插件目录不在 fs 虚拟根 | 数据写 TS 常量模块;大文件走 assets;用户数据写 `/workspace/.ada/<id>/` |
 | `ctx.inject is not a function` | 旧文档误写,运行时没有 ctx.inject | 服务靠 inject 声明 + `ada:*` import(见 ts-api §2) |

@@ -7,6 +7,10 @@
 
 ## 未发布
 
+### 移除阻断闸
+
+- **探索硬闸/熔断/完成打回整删**：探索预算收窄工具面已随监听移除；agent-loop 同类失败熔断、累计预算、相同失败调用短路、只读推进提醒、完成判定打回（plan 未满足/无正文打回续跑）全部移除，`maxRepeatedFailures` 配置与 `RunOptions.MaxRepeatedFailures` 一并删除。同类失败连续第 2 次起只在错误结果里附换策略提示，模型可继续；完成差距（plan 未完成/缺证据/写后未验证/无正文）只写进回合小结明示未完成。保留：60 分钟收尾保底、思考软预算降档、工具错误可操作化、subagent 防失控限额（120 步/1800 秒）、ask/审批。保留机制不拒绝工具调用、不停轮（用户手动停与收尾保底除外）。
+
 ### 移除监听器
 
 - **监听功能整删**：`watch-policy` 插件、宿主慢路单机器人监听（hint/warning/correct 注入、监听事件落盘、每机器人开关）、`watch-panel` 监听面板与 `host.watchPanel.*` 通道、leader 后台任务提醒（扫描循环、编排/全局开关与阈值、`ADA_BOT_TASK_WATCH*`）全部移除，不留别名/shim；旧 `state.json` 里的 `watchOff`/`watchEvents`/`watch`/`watchCount` 等字段直接忽略。看板移除监听事件区，机器人对话框与协作页移除监听开关，内置 UI 插件口径 15→14。leader 仍可用 `bot_task_progress`/`bot_task_steer` 主动监控纠偏。

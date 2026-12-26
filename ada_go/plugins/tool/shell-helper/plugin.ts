@@ -187,7 +187,7 @@ export function apply(ctx: Ctx, cfg?: Config): void {
       try {
         const res = await exec(program, args.concat(command), dir, { timeoutMs: timeout * 1000 })
         return {
-          // 非零退出是失败而不是绿勾「已完成」:模型/界面/agent-loop 的熔断都要能识别
+          // 非零退出是失败而不是绿勾「已完成」:模型/界面都要能识别
           // 起不来的 shell。stdout/stderr 与 [exit N] 仍原样在正文里,不丢诊断信息。
           status: res.exitCode === 0 ? "ok" : "error",
           content: outputText(res),

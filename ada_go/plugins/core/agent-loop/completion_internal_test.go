@@ -38,9 +38,9 @@ func planSession(steps []planseam.Step) *fakeSession {
 	}}}
 }
 
-// plan 未完成/缺证据/写后未验证都会被核对打回;纯问答不打扰。
+// plan 未完成/缺证据/写后未验证只明示差距不打回;纯问答不打扰。
 func TestCompletionGaps(t *testing.T) {
-	g := newTurnGuard(3)
+	g := newTurnTracker()
 	g.observe(tools.CallInfo{Name: "plan_set"}, tools.Result{Status: tools.StatusOK})
 	sess := planSession([]planseam.Step{
 		{Content: "改代码", Status: planseam.StatusCompleted, Acceptance: "测试绿"},
@@ -51,8 +51,8 @@ func TestCompletionGaps(t *testing.T) {
 	if !strings.Contains(joined, "缺证据") || !strings.Contains(joined, "未完成") {
 		t.Fatalf("应指出缺证据与未完成: %s", joined)
 	}
-	if !strings.Contains(bounceText(gaps), "还差") {
-		t.Fatal("打回文本应列还差什么")
+	if summary := completionSummary(sess, g, gaps); !strings.Contains(summary, "未完成/不符") {
+		t.Fatalf("小结应明示未完成: %s", summary)
 	}
 	// 补证据+全完成+验证后无差距。
 	g.observe(tools.CallInfo{Name: "write_file", Args: json.RawMessage(`{"path":"a.go"}`)}, tools.Result{Status: tools.StatusOK})
@@ -70,37 +70,37 @@ func TestCompletionGaps(t *testing.T) {
 		}
 	}
 	// 纯问答回合:没写入没动 plan,不判定。
-	idle := newTurnGuard(3)
+	idle := newTurnTracker()
 	if gaps := completionGaps(sess, idle, "回答"); gaps != nil {
-		t.Fatalf("纯问答不应打回: %v", gaps)
+		t.Fatalf("纯问答不应有差距: %v", gaps)
 	}
 }
 
-// 批 N:38 次探索零写入零 plan 不再按纯问答豁免;无正文收尾也打回。
+// 38 次探索零写入零 plan 不按纯问答豁免;无正文明示未完成。
 func TestCompletionGapsExploreOnlyAndEmptyText(t *testing.T) {
-	g := newTurnGuard(3)
+	g := newTurnTracker()
 	for i := 0; i < 38; i++ {
 		g.observe(tools.CallInfo{Name: "read_file"}, tools.Result{Status: tools.StatusOK})
 	}
 	gaps := completionGaps(&fakeSession{}, g, "我看完了")
 	if !strings.Contains(strings.Join(gaps, ";"), "38 次工具只探索") {
-		t.Fatalf("探索型回合应打回: %v", gaps)
+		t.Fatalf("探索型回合应明示差距: %v", gaps)
 	}
 	if summary := completionSummary(&fakeSession{}, g, gaps); !strings.Contains(summary, "本轮无文件改动") {
 		t.Fatalf("探索型回合应有完成核对小结: %s", summary)
 	}
 	// 无正文:纯问答也算未完成(流截断/只有 reasoning)。
-	idle := newTurnGuard(3)
+	idle := newTurnTracker()
 	gaps = completionGaps(&fakeSession{}, idle, "  ")
 	if !strings.Contains(strings.Join(gaps, ";"), "无正文产出") {
-		t.Fatalf("无正文应打回: %v", gaps)
+		t.Fatalf("无正文应明示未完成: %v", gaps)
 	}
 	// 阈值以下探索+有正文仍是纯问答,不打扰。
-	qa := newTurnGuard(3)
+	qa := newTurnTracker()
 	for i := 0; i < exploreOnlyToolThreshold-1; i++ {
 		qa.observe(tools.CallInfo{Name: "read_file"}, tools.Result{Status: tools.StatusOK})
 	}
 	if gaps := completionGaps(&fakeSession{}, qa, "结论"); gaps != nil {
-		t.Fatalf("少量探索的问答不应打回: %v", gaps)
+		t.Fatalf("少量探索的问答不应有差距: %v", gaps)
 	}
 }

@@ -26,10 +26,8 @@ import (
 const PluginName = "agent-loop"
 
 const (
-	DefaultMaxParallelTools    = 4  // 同一步内并行工具上限
-	DefaultMaxRepeatedFailures = 3  // 同一工具连续同类失败熔断阈值(仅当轮,下次用户消息重置)
-	DefaultCompactThreshold    = 80 // 模型上下文窗口占用百分比达到该值即自动压缩
-	progressReminderEvery      = 8  // 连续只读工具步数阈值:插一次推进提醒,不落盘
+	DefaultMaxParallelTools = 4  // 同一步内并行工具上限
+	DefaultCompactThreshold = 80 // 模型上下文窗口占用百分比达到该值即自动压缩
 )
 
 type config struct {
@@ -41,8 +39,6 @@ type config struct {
 	// CompactThreshold 是自动压缩阈值(占模型窗口的百分比);0 用默认 80。
 	// ContextBudget 是绝对 Token 阈值覆盖(测试/嵌入用);两者都不限制总调用次数或累计用量。
 	CompactThreshold int `json:"compactThreshold,omitempty"`
-	// MaxRepeatedFailures 仅约束同一轮内同工具连续同类失败;0 默认 3,负数关闭,RunOptions 可覆盖。
-	MaxRepeatedFailures int `json:"maxRepeatedFailures,omitempty"`
 	// Compact 为 true 时只把 ToolsExpose 里的工具直接写进请求的 tools 列表;其余工具不进 schema,
 	// 模型按「工具索引」用 tool_find / tool_exec 访问。这是 preset 决定的策略,走 tool_exec 时各层门禁照常生效。
 	Compact bool `json:"toolsCompact,omitempty"`
@@ -51,20 +47,6 @@ type config struct {
 	// 发布/示例 preset 的这份名单来自单一事实源 scripts/tool-expose.json
 	// (打包时读取、示例由 tool-expose-gen 生成),不要在 preset 里手写维护。
 	ToolsExpose []string `json:"toolsExpose,omitempty"`
-}
-
-func effectiveLimit(configured, override, fallback int) int {
-	v := configured
-	if override != 0 {
-		v = override
-	}
-	if v == 0 {
-		v = fallback
-	}
-	if v < 0 {
-		return 0
-	}
-	return v
 }
 
 // Agent 是对外服务值:创建会话并跑一轮。
@@ -226,19 +208,16 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 
 	res := TurnResult{TurnID: turn.ID, Model: model.ID, ContextWindow: model.ContextWindow}
 	// 正常结束由模型停止调用工具、Terminate、取消/报错负责；不设调用次数/累计 Token 上限。
-	// 每轮只新建本回合的失败计数(同工具连续失败在结果落盘后熔断)，并预判上下文阈值以自动压缩。
-	guard := newTurnGuard(0)
-	completionBounces := 0
-	emptyTextBounces := 0
-	guard.maxFailures = effectiveLimit(a.conf.MaxRepeatedFailures, opts.MaxRepeatedFailures, DefaultMaxRepeatedFailures)
+	// 每轮只新建本回合记账(成败/写入/验证,供完成核对与快照),不熔断、不打回。
+	tracker := newTurnTracker()
 	for step := 1; ; step++ {
 		if opts.MaxSteps > 0 && step > opts.MaxSteps {
 			// 批 W 步数硬限:到限带阶段小结 abort,不无限探索。
 			if strings.TrimSpace(res.Text) == "" {
-				res.Text = fmt.Sprintf("【步数到限】已达步数上限 %d,阶段结论:%s", opts.MaxSteps, guard.snapshot(sess))
+				res.Text = fmt.Sprintf("【步数到限】已达步数上限 %d,阶段结论:%s", opts.MaxSteps, tracker.snapshot(sess))
 			}
 			return a.abort(ctx, sess, turn, res, userText, seamerr.New(seamerr.ErrLimit, PluginName,
-				fmt.Sprintf("步数到限:已达上限 %d 步。%s", opts.MaxSteps, guard.snapshot(sess)), false))
+				fmt.Sprintf("步数到限:已达上限 %d 步。%s", opts.MaxSteps, tracker.snapshot(sess)), false))
 		}
 		if err := ctx.Err(); err != nil {
 			return a.abort(ctx, sess, turn, res, userText, err)
@@ -284,9 +263,6 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			} else if r, ok := v.(*llm.Request); ok && r != nil {
 				req = *r
 			}
-		}
-		if inj := guard.injection(); inj != "" {
-			req.Messages = append(req.Messages, llm.Message{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: inj}}})
 		}
 		provider, err := a.llms.Get("")
 		if err != nil {
@@ -352,38 +328,22 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			}); err != nil {
 				return TurnResult{}, err
 			}
-			// 完成判定:宣称完成先核对 plan/证据/验证/探索与正文,未满足打回继续。
-			gaps := completionGaps(sess, guard, res.Text)
-			emptyText := strings.TrimSpace(res.Text) == ""
-			if emptyText && emptyTextBounces < maxEmptyTextBounces {
-				emptyTextBounces++
-				guard.hint = bounceText(gaps)
-				continue
+			// 完成核对只明示不打回:差距写进小结,未完成由用户决定继续与否。
+			gaps := completionGaps(sess, tracker, res.Text)
+			if strings.TrimSpace(res.Text) == "" {
+				// 无正文不冒充完成:明示未完成并带续跑快照收尾。
+				res.Text = "【未完成】本轮无正文产出(只有思考或流被截断),任务未完成。" + tracker.snapshot(sess)
 			}
-			if len(gaps) > 0 && !emptyText && completionBounces < maxCompletionBounces {
-				completionBounces++
-				guard.hint = bounceText(gaps)
-				continue
-			}
-			if emptyText {
-				// 打回重试后仍无正文:明示中断,不让界面显示「已完成」。
-				res.Text = "【中断】本轮无正文产出(只有思考或流被截断),任务未完成。" + guard.snapshot(sess)
-				return a.abort(ctx, sess, turn, res, userText, seamerr.New(seamerr.ErrLimit, PluginName,
-					"本轮中断:模型无正文产出,打回重试后仍为空,任务未完成。"+guard.snapshot(sess), false))
-			}
-			res.Text += completionSummary(sess, guard, gaps)
+			res.Text += completionSummary(sess, tracker, gaps)
 			return a.finish(ctx, sess, turn, res, userText)
 		}
 
-		terminate := false
-		writesBefore := guard.writes
-		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res, guard)
+		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res, tracker)
 		if err != nil {
 			return TurnResult{}, err
 		}
 		res.ToolCalls += count
-		terminate = terminated
-		guard.progress(guard.writes > writesBefore)
+		terminate := terminated
 		if _, err := sess.Append(session.Event{
 			Type: session.TypeStepEnd, TurnID: turn.ID, StepID: stepID, Source: "core/agent-loop",
 		}); err != nil {
@@ -391,9 +351,6 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		}
 		if terminate {
 			return a.finish(ctx, sess, turn, res, userText)
-		}
-		if guard.tripped != nil {
-			return a.abort(ctx, sess, turn, res, userText, guard.tripError(sess))
 		}
 	}
 }
@@ -407,7 +364,7 @@ type toolOutcome struct {
 // runTools 先按调用顺序写 tool/call,再并发执行,最后仍按调用顺序写 tool/result。
 //
 // 事件顺序固定,模型看到的结果顺序与 tool_calls 顺序一致;并发只发生在执行阶段。
-func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult, guard *turnGuard) (int, bool, error) {
+func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult, tracker *turnTracker) (int, bool, error) {
 	infos := make([]tools.CallInfo, len(calls))
 	origin := originOf(sess)
 	for i, call := range calls {
@@ -428,15 +385,6 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		limit = DefaultMaxParallelTools
 	}
 	outcomes := make([]toolOutcome, len(calls))
-	// 相同失败调用短路在并发前判定:guard 状态只在单线程读写,无竞态。
-	blocked := make([]bool, len(calls))
-	for i := range infos {
-		if msg, hit := guard.shortCircuit(infos[i]); hit {
-			blocked[i] = true
-			outcomes[i].call = infos[i]
-			outcomes[i].result = tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: msg}}}
-		}
-	}
 	sem := make(chan struct{}, limit)
 	var wg sync.WaitGroup
 	for i := range infos {
@@ -445,9 +393,6 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			if blocked[i] {
-				return
-			}
 			outcomes[i].call = infos[i]
 			outcomes[i].result, outcomes[i].err = a.tools.Invoke(ctx, infos[i])
 		}(i)
@@ -460,7 +405,10 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		if outcomes[i].err != nil {
 			tr = tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: outcomes[i].err.Error()}}}
 		}
-		guard.observe(outcomes[i].call, tr)
+		if hint := tracker.observe(outcomes[i].call, tr); hint != "" {
+			// 换策略提示附在错误结果里随结果落盘,模型可继续,不停轮。
+			tr.Content = append(tr.Content, llm.Block{Kind: llm.BlockText, Text: hint})
+		}
 		if tr.Terminate {
 			terminate = true
 		}

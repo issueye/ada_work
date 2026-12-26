@@ -12,7 +12,7 @@
 
 | 功能 | 模块 | 状态 | 证据 | 说明 |
 | --- | --- | --- | --- | --- |
-| Agent 主循环 | ada_go | 可用 | `ada_go/plugins/core/agent-loop/` | 多步工具循环、流式事件、无步数上限、同类失败熔断（仅当轮） |
+| Agent 主循环 | ada_go | 可用 | `ada_go/plugins/core/agent-loop/` | 多步工具循环、流式事件、无步数上限；同类失败只在错误结果附换策略提示,不熔断/不短路/不停轮；完成核对只明示未完成不打回 |
 | 并行工具调用 | ada_go | 可用 | `ada_go/plugins/core/agent-loop/` | 同一步并发（默认上限 4），结果按序写回 |
 | 上下文自动压缩 | ada_go | 部分 | `ada_go/plugins/core/compaction-basic/` | 达窗口 80% 自动摘要；摘要质量评估未做 |
 | 系统提示组装与工作区注入 | ada_go | 可用 | `ada_go/plugins/core/system-prompt/`、`policy/context-inject/` | 分段预算裁剪，AGENTS.md 等注入不落会话 |

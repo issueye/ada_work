@@ -245,7 +245,7 @@ export function apply(ctx: Ctx, config?: Config): void {
       }
       if (summary === "") summary = "（子代理运行结束，但没有产出文本摘要）"
       // 步数/超时到限回的是阶段结论,不是失败:明示父代理基于已收集
-      // 内容收敛汇报,不要原样重派同一任务把整轮拖进熔断。
+      // 内容收敛汇报,不要原样重派同一任务。
       if (res.status === "timeout" || /ELIMIT/.test(String(res.error || ""))) {
         summary += "\n（子代理已达防失控上限并回阶段结论:请基于已收集内容收敛汇报,未完成部分明示;不要原样重派同一任务,确需继续时缩小范围再派。）"
       }

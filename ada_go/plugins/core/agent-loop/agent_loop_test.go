@@ -115,7 +115,7 @@ func TestAutoCompactionAtModelWindowThreshold(t *testing.T) {
 		"defaultModel": "replay",
 	})
 	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "seam-tools", nil)
-	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay", "compactThreshold": 50, "maxRepeatedFailures": -1})
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay", "compactThreshold": 50})
 	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{Title: "auto-compact"})
 	kernaltest.NoErr(t, err)
@@ -238,9 +238,9 @@ func TestNoStepLimit(t *testing.T) {
 			Finish:    llm.FinishToolCalls,
 		}})
 	}
-	// 批 N:10 次工具零写入零 plan 属探索型回合,完成判定打回 2 次后
-	// 才收尾(脚本多备两步最终回答),步数上限本身仍不存在。
-	for i := 0; i < 3; i++ {
+	// 10 次工具零写入零 plan 属探索型回合,完成核对只明示不打回,
+	// 一次收尾;步数上限本身不存在。
+	for i := 0; i < 1; i++ {
 		steps = append(steps, replay.Step{Response: llm.Response{
 			Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "done"}}},
 			Finish:  llm.FinishStop,
@@ -271,7 +271,7 @@ func TestNoStepLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("无限步运行失败: %v", err)
 	}
-	if res.Steps != 13 || res.ToolCalls != 10 || !strings.HasPrefix(res.Text, "done") {
+	if res.Steps != 11 || res.ToolCalls != 10 || !strings.HasPrefix(res.Text, "done") {
 		t.Fatalf("步数/工具/结束不正确: %+v", res)
 	}
 }
