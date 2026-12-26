@@ -180,14 +180,14 @@ func TestBotWatchVerifyShellNotExplore(t *testing.T) {
 	if reasons := botWatchReasons(s, sig, now, DefaultWatchConfig()); len(reasons) != 0 {
 		t.Fatalf("验证阶段不应触发监听: %v", reasons)
 	}
-	// 写入后的任意 run_shell 同样是推进。
+	// 批 V:写入后的非验证 shell 算探索,草稿不是通行证。
 	tools2 := []*ToolCall{{ID: "w", Name: "edit_file", State: ToolDone}}
 	for i := 0; i < 20; i++ {
 		tools2 = append(tools2, &ToolCall{ID: fmt.Sprint(i), Name: "run_shell", State: ToolDone, Args: `{"command":"./check.sh"}`})
 	}
 	s2 := runningSession(2, 1, tools2)
-	if sig2 := botWatchScanSignals(s2); sig2.exploreSinceWrite != 0 || !sig2.verified {
-		t.Fatalf("写后 shell 应算验证不计探索: %+v", sig2)
+	if sig2 := botWatchScanSignals(s2); sig2.exploreSinceWrite != 20 || sig2.verified {
+		t.Fatalf("写后非验证 shell 应计探索: %+v", sig2)
 	}
 }
 
@@ -268,7 +268,7 @@ func TestBotWatchCorrectCarriesPlanRemainder(t *testing.T) {
 	}
 }
 
-// 批 Q:correct 同文最多注入 2 次,之后变文案;全程不停轮。
+// 批 V:同因 correct 最多注入 2 次,之后慢路抑制(快路硬闸已收窄);不停轮。
 func TestBotWatchCorrectSameTextDedup(t *testing.T) {
 	now := time.Now()
 	a := &App{
@@ -280,8 +280,12 @@ func TestBotWatchCorrectSameTextDedup(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		at := now.Add(time.Duration(i*3) * time.Minute)
 		a.Sessions[0].Updated = at
-		if got := a.scanBotSessions(at, cfg); got != 1 {
-			t.Fatalf("第 %d 次扫描应干预 1 次,实际 %d", i, got)
+		want := 1
+		if i >= 4 {
+			want = 0 // hint/warning/correct×2 后同因抑制
+		}
+		if got := a.scanBotSessions(at, cfg); got != want {
+			t.Fatalf("第 %d 次扫描应干预 %d 次,实际 %d", i, want, got)
 		}
 	}
 	counts := map[string]int{}
@@ -293,8 +297,17 @@ func TestBotWatchCorrectSameTextDedup(t *testing.T) {
 	}
 	evs := a.Sessions[0].WatchEvents
 	last := evs[len(evs)-1]
-	if last.Level != "correct" || !strings.Contains(last.Text, "同文不再重复") || !a.Sessions[0].Running() {
-		t.Fatalf("封顶 correct 应变文案且不停轮: %+v", last)
+	if last.Level != "correct" || !a.Sessions[0].Running() {
+		t.Fatalf("封顶 correct 且不停轮: %+v", last)
+	}
+	corrects := 0
+	for _, ev := range evs {
+		if ev.Level == "correct" {
+			corrects++
+		}
+	}
+	if corrects != 2 {
+		t.Fatalf("同因 correct 应恰注入 2 次,实际 %d", corrects)
 	}
 }
 
@@ -342,5 +355,29 @@ func TestBotWatchCorrectDesignatesExploreDispatch(t *testing.T) {
 	}
 	if !strings.Contains(text, "先 plan_update 同步当前步") {
 		t.Fatalf("correct 应要求先 plan_update 同步再继续: %s", text)
+	}
+}
+
+// 批 V 慢路同口径:草稿后只读 shell 算探索、plan_update 减半、
+// 总量累计不清零、中性工具不计。
+func TestBotWatchCumulativeV(t *testing.T) {
+	tools := exploreTools(16)
+	tools = append(tools,
+		&ToolCall{ID: "w", Name: "write_file", State: ToolDone},
+		&ToolCall{ID: "ro1", Name: "run_shell", Args: `{"command":"Select-String Quit tray.go"}`, State: ToolDone},
+		&ToolCall{ID: "ro2", Name: "run_shell", Args: `{"command":"Get-Content tray.go"}`, State: ToolDone},
+		&ToolCall{ID: "ask", Name: "ask_user", State: ToolDone},
+	)
+	sig := botWatchScanSignals(runningSession(1, 1, tools))
+	if sig.exploreSinceWrite != 2 || sig.exploreTotal != 18 {
+		t.Fatalf("草稿后只读 shell 应计探索且总量累计: since=%d total=%d", sig.exploreSinceWrite, sig.exploreTotal)
+	}
+	tools = append(tools, &ToolCall{ID: "pu", Name: "plan_update", State: ToolDone})
+	sig = botWatchScanSignals(runningSession(1, 1, tools))
+	if sig.exploreSinceWrite != 1 || sig.exploreTotal != 18 {
+		t.Fatalf("plan_update 应减半不清总量: since=%d total=%d", sig.exploreSinceWrite, sig.exploreTotal)
+	}
+	if botWatchIsVerifyShell("run_shell", `{"command":"git log --oneline"}`, 3) {
+		t.Fatal("写入后只读 shell 不算验证")
 	}
 }

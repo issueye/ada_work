@@ -209,15 +209,19 @@ func TestCorrectIgnoredEscalatesAndDedup(t *testing.T) {
 	}
 	// 去重:同文连发第 3 次抑制。
 	st := tr.state("s", "t1")
-	same := &Alert{SessionID: "s", Level: "correct", Text: "同文"}
+	same := &Alert{SessionID: "s", Level: "correct", Reasons: []string{ReasonExploreOnly}, Text: "同文"}
 	if st.emitAlert(same) == nil || st.emitAlert(same) == nil {
 		t.Fatal("同文前 2 次应放行")
 	}
 	if st.emitAlert(same) != nil {
 		t.Fatal("同文第 3 次应去重抑制")
 	}
-	if st.emitAlert(&Alert{SessionID: "s", Level: "correct", Text: "变文案"}) == nil {
-		t.Fatal("变文案应放行")
+	// 批 V 去重按级别+原因计:步数变化的同因文案也抑制,换原因才放行。
+	if st.emitAlert(&Alert{SessionID: "s", Level: "correct", Reasons: []string{ReasonExploreOnly}, Text: "步数变了的同因文案"}) != nil {
+		t.Fatal("同因变文案应去重抑制")
+	}
+	if st.emitAlert(&Alert{SessionID: "s", Level: "correct", Reasons: []string{ReasonPlanStale}, Text: "变文案"}) == nil {
+		t.Fatal("换原因应放行")
 	}
 }
 
@@ -270,9 +274,12 @@ func TestDesignatedDispatchOnGate(t *testing.T) {
 		t.Fatalf("派单转向后应恢复: %v", err)
 	}
 	// 同轮再探索达阈值:已派过,不重复指定,只给落盘/阻塞转向。
+	// 批 V 累计制:subagent 折扣不清零,2 步即再撞闸。
 	alert = nil
 	for i := 0; i < 3; i++ {
-		alert = tr.observe(read, okResult())
+		if a := tr.observe(read, okResult()); a != nil {
+			alert = a
+		}
 	}
 	if alert == nil || strings.Contains(alert.Text, "指定动作") {
 		t.Fatalf("已派过不应重复指定派单: %+v", alert)
@@ -386,5 +393,46 @@ func TestPlanEarlyReminder(t *testing.T) {
 	}
 	if err := tr3.check(nil, tools.CallInfo{Name: "plan_update", SessionID: "s", TurnID: "t1"}); err != nil {
 		t.Fatalf("收窄后 plan_update 应放行: %v", err)
+	}
+}
+
+// 批 V:草稿写入后只读 shell 永远算探索;预算累计制 plan_update
+// 减半/subagent 不清零;整轮总量上限兜底;分析类给结论出口。
+func TestExploreGateCumulativeV(t *testing.T) {
+	tr := newTracker(config{ExploreThreshold: 4, ExploreTotalCap: 10, PlanStaleSteps: -1, PlanEarlySteps: -1})
+	tr.noteTaskHint("s", "t1", "分析托盘退出失效")
+	read := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t1"}
+	roShell := tools.CallInfo{Name: "run_shell", SessionID: "s", TurnID: "t1", Args: []byte(`{"command":"Select-String Quit tray.go"}`)}
+	for i := 0; i < 4; i++ {
+		tr.observe(read, okResult())
+	}
+	if err := tr.check(nil, roShell); err == nil || !strings.Contains(err.Error(), "直接用正文给出结论") {
+		t.Fatalf("分析类收窄应给结论出口: %v", err)
+	}
+	// 写草稿只折扣:只读 shell 仍算探索,2 步再撞闸(不是通行证)。
+	tr.observe(tools.CallInfo{Name: "write_file", SessionID: "s", TurnID: "t1"}, okResult())
+	tr.observe(roShell, okResult())
+	tr.observe(roShell, okResult())
+	if err := tr.check(nil, read); err == nil {
+		t.Fatal("草稿后只读 shell 应继续计探索并再收窄")
+	}
+	// plan_update 减半不清零。
+	tr.observe(tools.CallInfo{Name: "plan_update", SessionID: "s", TurnID: "t1"}, okResult())
+	st := tr.state("s", "t1")
+	if st.exploreTotal < 6 || st.exploreSinceWrite == 0 {
+		t.Fatalf("累计制总量不清零、连续减半: total=%d since=%d", st.exploreTotal, st.exploreSinceWrite)
+	}
+	// 总量上限:继续探索到 total>=10 必收窄,即使中途写入重置连续。
+	for st.exploreTotal < 10 {
+		tr.observe(tools.CallInfo{Name: "write_file", SessionID: "s", TurnID: "t1"}, okResult())
+		tr.observe(read, okResult())
+	}
+	if err := tr.check(nil, read); err == nil {
+		t.Fatal("整轮探索总量达上限应收窄")
+	}
+	// 验证 shell 仍放行。
+	verify := tools.CallInfo{Name: "run_shell", SessionID: "s", TurnID: "t1", Args: []byte(`{"command":"go test ./..."}`)}
+	if err := tr.check(nil, verify); err != nil {
+		t.Fatalf("验证 shell 应放行: %v", err)
 	}
 }
