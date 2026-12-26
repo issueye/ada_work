@@ -13,8 +13,8 @@ import { errText, fail } from "ada:tool"
 
 const SUBAGENT_TOOL = "subagent"
 const DEFAULT_RESULT_CHARS = 8192
-const DEFAULT_TOOL_TIMEOUT_MS = 240 * 1000 // 批 W:子代理默认 180s,工具面留 60s 余量
-const MAX_TOOL_TIMEOUT_MS = 30 * 60 * 1000
+const DEFAULT_TOOL_TIMEOUT_MS = 1860 * 1000 // 子代理默认 1800s,工具面留 60s 余量
+const MAX_TOOL_TIMEOUT_MS = 31 * 60 * 1000
 
 type Ctx = {
   log: (msg: string) => void
@@ -124,7 +124,8 @@ function defaultPrompt(s: Settings): string {
   }
   out += ";不填 agent 用 `" + s.defaultAgent + "`。\n"
   out += "- 子代理只回摘要与用量;完整过程在子会话里。需要更多信息时,重新委派并把新线索放进 prompt/context。\n"
-  out += "- 子代理只做交办的那一段,不会继承父会话的对话或计划;不要让它\"继续刚才的对话\"。"
+  out += "- 子代理只做交办的那一段,不会继承父会话的对话或计划;不要让它\"继续刚才的对话\"。\n"
+  out += "- 续派同一子代理:结果里有子会话 id,需要追问/补充/让它基于已收集上下文继续时,传 childSessionId 续派同一子会话(上下文保留),不要新建一个从头调研。"
   return out
 }
 
@@ -184,6 +185,7 @@ export function apply(ctx: Ctx, config?: Config): void {
           agent: { type: "string", enum: s.names, description: "档案名;缺省 " + s.defaultAgent },
           prompt: { type: "string", description: "完整任务说明;子代理看不到父对话" },
           context: { type: "string", description: "可选补充数据(片段、约束、验收标准)" },
+          childSessionId: { type: "string", description: "可选:续派既有子会话的 id(上次结果里的子会话),带上下文继续,不新建" },
         },
       },
     },
@@ -215,14 +217,16 @@ export function apply(ctx: Ctx, config?: Config): void {
       try {
         res = await runSubagent({
           agent: name,
+          childSessionId: String((args && args.childSessionId) || "").trim(),
           description: String((args && args.description) || ""),
           prompt: fullPrompt,
           model: String(prof.model || ""),
           promptSuffix: String(prof.prompt || ""),
           toolsAllow: Array.isArray(prof.tools && prof.tools.allow) ? prof.tools!.allow : [],
           toolsDeny: Array.isArray(prof.tools && prof.tools.deny) ? prof.tools!.deny : [],
-          timeoutMs: Number(prof.timeoutSeconds) > 0 ? Math.floor(Number(prof.timeoutSeconds)) * 1000 : 180 * 1000,
-          maxSteps: Number(prof.maxSteps) > 0 ? Math.floor(Number(prof.maxSteps)) : 16,
+          timeoutMs: Number(prof.timeoutSeconds) > 0 ? Math.floor(Number(prof.timeoutSeconds)) * 1000 : 1800 * 1000,
+          // 步数上限只作防失控兜底:分析类长任务默认 120 步,档案负数不限。
+          maxSteps: Number.isFinite(Number(prof.maxSteps)) && Number(prof.maxSteps) !== 0 ? Math.floor(Number(prof.maxSteps)) : 120,
         }) as SubagentResult
       } catch (err) {
         const msg = errText(err)
@@ -240,6 +244,11 @@ export function apply(ctx: Ctx, config?: Config): void {
         else summary += "\n(" + reason + ")"
       }
       if (summary === "") summary = "（子代理运行结束，但没有产出文本摘要）"
+      // 步数/超时到限回的是阶段结论,不是失败:明示父代理基于已收集
+      // 内容收敛汇报,不要原样重派同一任务把整轮拖进熔断。
+      if (res.status === "timeout" || /ELIMIT/.test(String(res.error || ""))) {
+        summary += "\n（子代理已达防失控上限并回阶段结论:请基于已收集内容收敛汇报,未完成部分明示;不要原样重派同一任务,确需继续时缩小范围再派。）"
+      }
       const clipped = clip(summary, s.resultMaxChars)
       let text = clipped.text
       if (clipped.truncated) {

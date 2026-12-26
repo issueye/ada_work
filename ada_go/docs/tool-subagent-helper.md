@@ -15,15 +15,15 @@
 
 | 工具 | 参数 | 返回 |
 |---|---|---|
-| `subagent` | `description`（必填，一句话任务名）、`prompt`（必填，子代理看不到父对话）、`agent`（档案名，缺省 defaultAgent）、`context`（可选补充数据） | 状态 + 摘要 + `details.subagent`（childSessionId/agent/model/steps/toolCalls/usage/truncated/**transcript**） |
+| `subagent` | `description`（必填，一句话任务名）、`prompt`（必填，子代理看不到父对话）、`agent`（档案名，缺省 defaultAgent）、`context`（可选补充数据）、`childSessionId`（可选，续派既有子会话带上下文继续） | 状态 + 摘要 + `details.subagent`（childSessionId/agent/model/steps/toolCalls/usage/truncated/**transcript**） |
 
 - `Status`：`ok` / `denied` / `timeout` / `error`；失败仍回给模型。
 - 超时/失败且没有最终正文时，摘要从回放的最后一条助手正文（或最后一次工具结果）回退，并标注「运行未完成」；此时 `details.subagent.transcript` 仍会保留，父代理可基于已完成部分继续。
 - 结果文本按 `resultMaxChars`（默认 8192 runes）截断，超出提示子会话 id。
-- `transcript` 是只读回放（≤256 条/128K runes、单条 ≤8K），只给桌面抽屉查看，不进模型上下文；超出时保留最近记录并在开头标出省略，桌面点「查看子会话」打开右侧只读抽屉，没有输入框。
+- `transcript` 是只读回放（≤256 条/128K runes、单条 ≤8K），只给桌面抽屉查看，不进模型上下文；超出时保留最近记录并在开头标出省略，桌面点「查看子会话」打开右侧抽屉，底部输入框可继续发消息给该 subagent 续聊（按落盘档案范围续跑）。
 - 运行中 `subagent-helper` 经 `tools.Registry.ReportProgress` 发 `status=running` 的实时快照（≤64 条/48K runes）：开始事件、每一步、流式发言、工具调用与结果。RPC 客户端据此在工具卡片上实时展开，不必等结果。
   快照是**滑动窗口**：首条任务说明固定保留且不计入字符预算，其余记录超预算时从最早的一条开始丢，最新一步永远进得来；单条正文 ≤8K runes、参数 ≤2K runes。窗口不能写成「放不下就不收」——那样早期几条大工具结果会吃满预算，抽屉停在最初几步，看起来就是「子代理没有实时更新」。
-- 工具自身超时默认 15 分钟（`maxTimeoutSeconds` 可调，上限 30 分钟）；档案 timeout 只能更小。
+- 工具自身超时默认 1860 秒（`maxTimeoutSeconds` 可调，上限 31 分钟）；子代理默认超时 1800 秒、步数上限 120，只作防失控兜底，分析类长任务不强限（档案 `maxSteps` 负数不限）。步数/超时到限回阶段结论，不计入父轮失败熔断。
 - 使用说明（`injectPrompt`，默认开启）注册成 `prompts` 引擎的一个 section（`ada:prompt.section`，Order 30），而不是 `llm/request` waterfall：子代理运行期间同一 JS 运行时正忙，waterfall 会撞上监听上限。
 
 ## 3. 配置（preset 数据）
@@ -55,7 +55,7 @@
   非空时用它整体覆盖默认正文。
 - `tools.allow` 为空表示父可见集合；`deny` 优先；父集合之外的永远不可见。
 - 档案里未知的 allow 工具名在调用时返回 `StatusError`（fail-closed，不静默忽略）。
-- `model` 为空 = preset 默认模型（通常与父一致）；子代理不设步数上限，由模型停止/超时结束。
+- `model` 为空 = preset 默认模型（通常与父一致）；步数上限默认 120（防失控兜底），档案 `maxSteps` 可配、负数不限。
 - 子代理默认不能再开子代理：`subagent` 永远进入子范围 `Deny`；`maxDepth` 由后端兜底。
 
 ## 4. 失败语义
@@ -84,4 +84,4 @@ go run ./cmd/ada agent --preset examples/subagent/subagent.preset.json -message 
 `subagent-local` 订阅子会话事件与 `agent/delta` → `Request.OnUpdate`
 → 宿主聚合快照 → `tools/progress` → `agent-control` 的
 `control.Update{Kind:tool/progress}` → 自研 RPC 的 `ev:"update"` → 桌面工具卡片。
-P0 边界（无子会话聊天、无后台/追问/嵌套）见 [subagent.md](subagent.md) §14。
+子会话续聊已落地（父续派 `childSessionId` + 桌面抽屉直发）；后台/嵌套边界见 [subagent.md](subagent.md) §14。

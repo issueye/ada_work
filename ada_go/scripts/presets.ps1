@@ -91,7 +91,7 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         "shell-guard" = @{ backend = "sandbox-none"; allowShell = $false; readonlyAgents = @("investigate") }
         "shell-helper" = @{ program = $shellProgram; args = $shellArgs; maxTimeoutSeconds = 120 }
         # 长命令/脚本后台执行:默认 10 分钟,最长 30 分钟;结果完成后自动注入同一会话。
-        "background-helper" = @{ program = $shellProgram; args = $shellArgs; maxConcurrent = 4; defaultTimeoutSeconds = 600; maxTimeoutSeconds = 300 }
+        "background-helper" = @{ program = $shellProgram; args = $shellArgs; maxConcurrent = 4; defaultTimeoutSeconds = 600; maxTimeoutSeconds = 1860 }
     }
 
     # 工具暴露策略(数据,不是代码):清单里的工具直接写进模型的 tools schema;
@@ -161,20 +161,20 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         "subagent-local" = @{ maxDepth = 1; maxConcurrent = 4 }
         "subagent-helper" = [ordered]@{
             defaultAgent = "explore"
-            maxTimeoutSeconds = 300
+            maxTimeoutSeconds = 1860
             agents = [ordered]@{
                 explore = [ordered]@{
                     description = "只读探索:搜索与读文件,不改任何东西"
                     prompt = "你是只读探索子代理。只回报发现、位置与不确定点;不要修改文件,不要执行命令。"
-                    timeoutSeconds = 180
-                    maxSteps = 16
+                    timeoutSeconds = 1800
+                    maxSteps = 120
                     tools = @{ allow = @("read_file", "search_files", "search_code", "list_dir") }
                 }
                 review = [ordered]@{
                     description = "独立审查:只读核对改动/方案,按严重度报问题与证据,不改任何东西"
                     prompt = "你是独立审查子代理。只读核对交办的改动或方案:逐条给出问题、严重度、证据位置与建议;没问题就明说。不要修改文件,不要执行命令,不要替交付方圆场。"
-                    timeoutSeconds = 180
-                    maxSteps = 16
+                    timeoutSeconds = 1800
+                    maxSteps = 120
                     tools = @{ allow = @("read_file", "search_files", "search_code", "list_dir") }
                 }
                 # investigate:查工作区外依赖源码(module cache/框架源码)专用。
@@ -184,8 +184,8 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
                 investigate = [ordered]@{
                     description = "只读调查:可查工作区外依赖源码(module cache 等),shell 只读白名单约束,不改任何东西"
                     prompt = "你是只读调查子代理。只回报发现、位置与不确定点;不要修改文件。run_shell 只许只读命令(ls/cat/head/grep/rg/find、go env GOMODCACHE、go list/doc、git log/show/diff、Get-Content/Select-String/Get-ChildItem),查依赖源码先 go env GOMODCACHE 定位再 grep/cat;写命令/重定向/构建会被拒绝,被拒就换只读形态,不要重试写形态。需要改动时回报父代理。"
-                    timeoutSeconds = 180
-                    maxSteps = 16
+                    timeoutSeconds = 1800
+                    maxSteps = 120
                     tools = @{ allow = @("read_file", "search_files", "search_code", "list_dir", "run_shell") }
                 }
             }

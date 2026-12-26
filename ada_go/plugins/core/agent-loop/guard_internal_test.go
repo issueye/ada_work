@@ -109,3 +109,30 @@ func TestGuardDeniedNeverTrips(t *testing.T) {
 		t.Fatal("policy 拒绝不应进相同调用短路")
 	}
 }
+
+// subagent 步数/超时到限回阶段结论不是失败:并行子代理连续到限
+// 不熔断整轮,注入收敛指令;其它类别失败仍计数。
+func TestGuardSubagentLimitNeverTrips(t *testing.T) {
+	g := newTurnGuard(3)
+	call := tools.CallInfo{Name: "subagent", Args: json.RawMessage(`{"agent":"explore"}`)}
+	limit := failResult("[error] explore · 120 步 / 300 次工具\n【阶段结论】子代理步数到限\n(ELIMIT: agent-loop: 步数到限:已达上限 120 步)")
+	for i := 0; i < 5; i++ {
+		g.observe(call, limit)
+	}
+	timeout := tools.Result{Status: tools.StatusTimeout, Content: []llm.Block{{Kind: llm.BlockText, Text: "【阶段结论】子代理超时"}}}
+	for i := 0; i < 3; i++ {
+		g.observe(call, timeout)
+	}
+	if g.tripped != nil || g.toolErrors != 0 {
+		t.Fatalf("subagent 到限不应熔断: tripped=%+v errors=%d", g.tripped, g.toolErrors)
+	}
+	if !strings.Contains(g.hint, "收敛汇报") {
+		t.Fatalf("到限应注入收敛指令: %q", g.hint)
+	}
+	for i := 0; i < 3; i++ {
+		g.observe(call, failResult("EUNAVAILABLE: 后端不可用"))
+	}
+	if g.tripped == nil {
+		t.Fatal("subagent 其它类别连续失败仍应熔断")
+	}
+}

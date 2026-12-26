@@ -104,9 +104,24 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 		seen[v] = true
 		*dst = append(*dst, v)
 	}
+	// 子任务已收集的结论:子代理失败/到限回的阶段结论也算已收集,
+	// 汇报保底靠它——子任务全失败也不能零回答。
+	var gathered []string
 	for _, c := range m.Tools {
 		if c == nil {
 			continue
+		}
+		if strings.ToLower(c.Name) == "subagent" {
+			if res := strings.TrimSpace(c.Result); res != "" {
+				gathered = append(gathered, Clip(res, 400))
+			}
+			if c.State == ToolFailed {
+				label := "子任务未完成"
+				if args := Clip(c.Args, 120); args != "" {
+					label += "：" + args
+				}
+				add(&r.Unfinished, label)
+			}
 		}
 		if writeToolNames[strings.ToLower(c.Name)] && c.State == ToolDone {
 			label := c.Name
@@ -140,8 +155,13 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	}
 	if strings.TrimSpace(failReason) != "" {
 		add(&r.Unfinished, failReason)
-		if r.Conclusion == "" {
+		// 失败轮正文常是「机器人没有回答」占位,不是结论:用已收集
+		// 的子任务阶段结论拼汇报,已收集+未完成都明示,不零回答。
+		if r.Conclusion == "" || strings.HasPrefix(r.Conclusion, "（机器人没有回答") {
 			r.Conclusion = "本轮未完成：" + Clip(failReason, 300)
+			if len(gathered) > 0 {
+				r.Conclusion += "。已收集：" + Clip(strings.Join(gathered, "；"), 900)
+			}
 		}
 	}
 	if len(r.Changes) == 0 {

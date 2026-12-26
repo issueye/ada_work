@@ -59,3 +59,25 @@ func TestCaptureRobotAckFromAI(t *testing.T) {
 		t.Fatal("工具开始后先回复不应再变")
 	}
 }
+
+// 子任务全失败/到限时汇报保底:已收集的阶段结论进结论段,
+// 未完成子任务逐条明示,不零回答。
+func TestBuildExecReportSubagentFailureFallback(t *testing.T) {
+	m := &Message{
+		Text: "（机器人没有回答：保护机制触发）",
+		Tools: []*ToolCall{
+			{Name: "subagent", Args: `{"agent":"explore","description":"安全护栏"}`, State: ToolFailed,
+				Result: "[error] explore · 120 步\n【阶段结论】token 回落固定值,/healthz 未鉴权"},
+			{Name: "subagent", Args: `{"agent":"investigate","description":"工程化"}`, State: ToolFailed,
+				Result: "[error] investigate · 120 步\n【阶段结论】构建脚本无校验和"},
+		},
+	}
+	r := buildExecReport(nil, m, "工具 subagent 连续 3 次同类失败")
+	if !strings.Contains(r.Conclusion, "已收集") || !strings.Contains(r.Conclusion, "healthz") || !strings.Contains(r.Conclusion, "校验和") {
+		t.Fatalf("汇报应含已收集阶段结论: %+v", r)
+	}
+	joined := strings.Join(r.Unfinished, "\n")
+	if !strings.Contains(joined, "子任务未完成") || !strings.Contains(joined, "安全护栏") {
+		t.Fatalf("未完成应明示子任务: %+v", r.Unfinished)
+	}
+}

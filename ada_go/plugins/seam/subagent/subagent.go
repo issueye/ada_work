@@ -25,26 +25,44 @@ const pluginID = "seam-subagent"
 // Request 是一次子代理运行;所有字段由父侧解析/校验后传入,模型不能
 // 直接改工具范围、模型、步数上限或深度。
 type Request struct {
-	ParentSessionID  string        `json:"parentSessionId"`
-	ParentTurnID     string        `json:"parentTurnId,omitempty"`
-	ParentStepID     string        `json:"parentStepId,omitempty"`
-	ParentToolCallID string        `json:"parentToolCallId,omitempty"`
-	Agent            string        `json:"agent"`
-	Description      string        `json:"description,omitempty"`
-	Prompt           string        `json:"prompt"`
-	Workspace        string        `json:"workspace,omitempty"`
-	Model            string        `json:"model,omitempty"`
-	PromptSuffix     string        `json:"promptSuffix,omitempty"`
-	Tools            tools.Scope   `json:"tools,omitempty"`
-	Timeout          time.Duration `json:"timeout,omitempty"`
-	// MaxSteps 是子代理步数硬上限(批 W):0 用后端默认,正数到限
-	// 回阶段结论。模型不能改,档案/preset 决定。
+	ParentSessionID  string `json:"parentSessionId"`
+	ParentTurnID     string `json:"parentTurnId,omitempty"`
+	ParentStepID     string `json:"parentStepId,omitempty"`
+	ParentToolCallID string `json:"parentToolCallId,omitempty"`
+	Agent            string `json:"agent"`
+	// ChildSessionID 非空时续派既有子会话(带上下文继续),不新建;
+	// 后端须校验该子会话的父会话与 ParentSessionID 一致,工具范围
+	// 仍按本次 Request.Tools 施加,不因续派放宽。
+	ChildSessionID string        `json:"childSessionId,omitempty"`
+	Description    string        `json:"description,omitempty"`
+	Prompt         string        `json:"prompt"`
+	Workspace      string        `json:"workspace,omitempty"`
+	Model          string        `json:"model,omitempty"`
+	PromptSuffix   string        `json:"promptSuffix,omitempty"`
+	Tools          tools.Scope   `json:"tools,omitempty"`
+	Timeout        time.Duration `json:"timeout,omitempty"`
+	// MaxSteps 是子代理步数上限:0 用后端默认,正数到限回阶段
+	// 结论,负数不限。只作防失控兜底,模型不能改,档案/preset 决定。
 	MaxSteps int `json:"maxSteps,omitempty"`
 	Depth    int `json:"depth,omitempty"`
 	// OnUpdate 是运行期的实时回调(开始/步骤/消息/工具/增量),给宿主
 	// 在子代理尚未结束时展示过程。它不进模型上下文,不是 Result 的一部分;
 	// 回调可能来自多个 goroutine,实现方必须自行串行化。
 	OnUpdate func(Update) `json:"-"`
+}
+
+// ScopeEventType 是子会话档案范围事件:后端创建/续派子会话时落盘,
+// 桌面直发续聊时控制层据此按原档案范围续跑,不因续聊放宽工具面。
+// Ignorable,旧读取器跳过,不进模型上下文。
+const ScopeEventType = "plugin:subagent-local/scope"
+
+// ScopeRecord 是 ScopeEventType 的载荷。
+type ScopeRecord struct {
+	Agent        string      `json:"agent"`
+	Model        string      `json:"model,omitempty"`
+	PromptSuffix string      `json:"promptSuffix,omitempty"`
+	Tools        tools.Scope `json:"tools,omitempty"`
+	MaxSteps     int         `json:"maxSteps,omitempty"`
 }
 
 // TranscriptEntry 是子会话的只读回放条目,给宿主弹窗查看;不进模型上下文。

@@ -22,6 +22,7 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
+	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 	"github.com/issueye/ada_go_v2/plugins/seam/workspace"
 )
@@ -534,7 +535,28 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 
 	var res seamagent.Result
 	var err error
-	if len(req.Images) > 0 {
+	if meta := m.sess.Meta(); meta.Depth > 0 {
+		// 子会话续聊(桌面抽屉直发):按创建/续派时落盘的档案范围
+		// 续跑,不因续聊放宽工具面。旧子会话无范围记录时明示拒绝,
+		// 指引在父会话续派(范围按档案重施并补写记录)。
+		scope, ok := latestScopeRecord(m.sess)
+		if !ok {
+			err = control.Invalid("该子会话没有档案范围记录(旧版本创建),不能在此直发续聊;请在父会话让机器人续派同一子会话(childSessionId=" + req.SessionID + "),之后即可在此继续")
+		} else if scoped, ok := s.runner.(seamagent.ScopedRunner); !ok {
+			err = control.Unimplemented("当前 agent 不支持按范围续跑子会话")
+		} else if len(req.Images) > 0 {
+			err = control.Invalid("子会话续聊暂不支持图片")
+		} else {
+			maxSteps := scope.MaxSteps
+			if maxSteps == 0 {
+				maxSteps = 120
+			}
+			res, err = scoped.RunScoped(runCtx, m.sess, req.Text, seamagent.RunOptions{
+				Model: scope.Model, PromptSuffix: scope.PromptSuffix,
+				Tools: scope.Tools, MaxSteps: maxSteps,
+			})
+		}
+	} else if len(req.Images) > 0 {
 		imgs := make([]seamagent.Image, 0, len(req.Images))
 		for _, img := range req.Images {
 			imgs = append(imgs, seamagent.Image{MimeType: img.MimeType, Data: img.Data})
@@ -573,6 +595,24 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 		return nil, control.Unavailable("prompt 失败: " + err.Error())
 	}
 	return json.Marshal(control.TurnResult{ID: res.TurnID, Text: res.Text, StopReason: "end_turn", Usage: turnUsageOf(res)})
+}
+
+// latestScopeRecord 取子会话最近一条档案范围事件。
+func latestScopeRecord(sess session.Session) (subagent.ScopeRecord, bool) {
+	evs, err := sess.Events(0, 0)
+	if err != nil {
+		return subagent.ScopeRecord{}, false
+	}
+	for i := len(evs) - 1; i >= 0; i-- {
+		if evs[i].Type != subagent.ScopeEventType {
+			continue
+		}
+		var rec subagent.ScopeRecord
+		if json.Unmarshal(evs[i].Data, &rec) == nil {
+			return rec, true
+		}
+	}
+	return subagent.ScopeRecord{}, false
 }
 
 // turnUsageOf 把 runner 的用量折成控制层类型;没有用量(全 0 且无模型)时返回 nil,

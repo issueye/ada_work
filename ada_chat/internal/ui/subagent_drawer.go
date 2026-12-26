@@ -1,13 +1,17 @@
 package ui
 
-// 子代理会话的只读抽屉:从右侧滑出,占满标题栏以下的高度。
+// 子代理会话抽屉:从右侧滑出,占满标题栏以下的高度。
 // 它不铺遮罩、不抢主对话的输入,运行中也能继续看/操作父对话;
-// 记录部分仍用列表承载并自动跟随末尾,没有输入框与发送入口。
+// 记录部分用列表承载并自动跟随末尾,底部输入框可继续发消息给
+// 该 subagent(带上下文续跑,档案范围不放宽)。
 
 import (
+	"strings"
+
 	mui "github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/layout"
+	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/motion"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
@@ -155,17 +159,33 @@ func (u *UI) subagentDrawerBody(c *mui.Context, tk *theme.Tokens, d subagentDeta
 		}
 
 		mui.Box(c).Height(1).Background(tk.BorderSecondary)
-		mui.Row(c).Shrink(0).Padding(spaceLG, space2XL, spaceXL, space2XL).Children(func() {
-			box := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth().Padding(spaceLG, spaceXL)
-			box.Background(tk.BgContainer)
-			box.Children(func() {
-				mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-					mui.Icon(c, lucide.Lock()).FontSize(13).TextColor(tk.TextTertiary)
-					mui.Text(c, "只读视图 · 不能在此发消息").FontSize(12).TextColor(tk.TextTertiary)
-					mui.Spacer(c)
-					mui.Text(c, "需要追加信息请在主对话重新委派").FontSize(fontCaption).TextColor(tk.TextTertiary)
-				})
+		// 续聊输入:继续发消息给该 subagent,上下文保留、档案范围续跑;
+		// 运行中禁用,等这一轮结束再发。
+		mui.Row(c).Shrink(0).Padding(spaceLG, space2XL, spaceXL, space2XL).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+			running := subagentRunning(d)
+			placeholder := "继续发消息给这个 subagent…"
+			if running {
+				placeholder = "子代理运行中,等这一轮结束再继续发…"
+			}
+			mui.Box(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				kit.Input(c, &u.subagentDraft, field.InputProps{
+					Variant: field.InputOutlined, Placeholder: placeholder,
+				}).Label("子会话续聊")
 			})
+			if kit.Button(c, "发送", action.ButtonProps{Variant: action.Primary, Size: theme.Small}).Clicked() {
+				text := strings.TrimSpace(u.subagentDraft)
+				if text == "" || running {
+					return
+				}
+				if err := u.App.ContinueSubagent(u.subagentSessionID, u.subagentTurn, u.subagentToolID, text); err != nil {
+					feedback.ShowToast(c, feedback.ToastProps{
+						Title: "续聊发送失败", Description: err.Error(), Type: feedback.ToastError,
+					})
+					return
+				}
+				u.subagentDraft = ""
+				c.Invalidate()
+			}
 		})
 	})
 }

@@ -150,3 +150,50 @@ func TestLocalTimeout(t *testing.T) {
 	}
 }
 
+// 续派同一子会话:childSessionId 复用既有会话(上下文保留),
+// 范围事件落盘供桌面直发续聊;父子不匹配拒绝,不串话。
+func TestLocalContinueChildSession(t *testing.T) {
+	runner := &fakeRunner{}
+	app := newApp(t, map[string]any{"maxDepth": 1}, runner)
+	reg := kernaltest.Service[*subagent.Registry](t, app, "subagent")
+	first, err := reg.Run(context.Background(), "", subagent.Request{
+		ParentSessionID: "parent-1", Agent: "explore", Prompt: "第一问", Depth: 1,
+		Tools: tools.Scope{Allow: []string{"read_file"}},
+	})
+	if err != nil || first.ChildSessionID == "" {
+		t.Fatalf("首次 Run = %+v %v", first, err)
+	}
+	second, err := reg.Run(context.Background(), "", subagent.Request{
+		ParentSessionID: "parent-1", Agent: "explore", Prompt: "追问",
+		ChildSessionID: first.ChildSessionID, Depth: 1,
+		Tools: tools.Scope{Allow: []string{"read_file"}},
+	})
+	if err != nil || second.ChildSessionID != first.ChildSessionID {
+		t.Fatalf("续派应复用同一子会话: %+v %v", second, err)
+	}
+	sessions := kernaltest.Service[*session.Registry](t, app, "session")
+	prov, err := sessions.Provider("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := prov.(session.Resumer).OpenID(context.Background(), first.ChildSessionID, session.Meta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs, _ := child.Events(0, 0)
+	scopes := 0
+	for _, ev := range evs {
+		if ev.Type == subagent.ScopeEventType {
+			scopes++
+		}
+	}
+	if scopes == 0 {
+		t.Fatal("子会话应落盘档案范围事件")
+	}
+	if _, err := reg.Run(context.Background(), "", subagent.Request{
+		ParentSessionID: "other-parent", Agent: "explore", Prompt: "串话",
+		ChildSessionID: first.ChildSessionID, Depth: 1,
+	}); err == nil {
+		t.Fatal("父子不匹配续派应拒绝")
+	}
+}

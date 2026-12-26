@@ -36,11 +36,13 @@ const (
 const PluginName = "subagent-local"
 
 const (
-	// defaultMaxSteps 子代理步数硬限默认值(批 W)。
-	defaultMaxSteps      = 16
+	// defaultMaxSteps 子代理步数上限默认值:分析类长任务需要较长
+	// 调研时间,限额只作防失控兜底而非强限制(档案 maxSteps 可配,
+	// 负数不限)。
+	defaultMaxSteps      = 120
 	defaultMaxDepth      = 1
 	defaultMaxConcurrent = 2
-	defaultTimeout       = 180 * time.Second // 批 W:子代理默认 180s,长调查档案显式调大
+	defaultTimeout       = 1800 * time.Second // 子代理默认 30 分钟,分析类长任务不强限,档案可调小
 	maxTimeout           = 30 * time.Minute
 	titleLimit           = 48
 )
@@ -135,10 +137,13 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 	}
 
 	started := time.Now().UTC()
-	child, err := b.openChild(ctx, req)
+	child, err := b.resolveChild(ctx, req)
 	if err != nil {
 		return subagent.Result{Status: tools.StatusError, Error: err.Error(), Started: started, Ended: time.Now().UTC()}, err
 	}
+	// 范围落盘:桌面抽屉直发子会话时 agent-control 据此按档案范围
+	// 续跑,不因续聊放宽工具面。续派旧子会话也补写,之后抽屉可直发。
+	recordScope(child, req)
 
 	timeout := b.timeout(req.Timeout)
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -234,6 +239,47 @@ func (b *backend) openChild(ctx context.Context, req subagent.Request) (session.
 		Agent:     req.Agent,
 		Depth:     req.Depth,
 	})
+}
+
+func recordScope(child session.Session, req subagent.Request) {
+	data, err := json.Marshal(subagent.ScopeRecord{
+		Agent: req.Agent, Model: req.Model, PromptSuffix: req.PromptSuffix,
+		Tools: req.Tools, MaxSteps: req.MaxSteps,
+	})
+	if err != nil {
+		return
+	}
+	_, _ = child.Append(session.Event{
+		Type: subagent.ScopeEventType, Source: PluginName, Data: data, Ignorable: true,
+	})
+}
+
+// resolveChild 新建子会话,或按 ChildSessionID 续派既有子会话:
+// 上下文保留、范围按本次请求重施。续派须校验父子关系,防拿别家
+// 会话 id 串话;provider 不支持按 id 恢复时明示,不静默新建。
+func (b *backend) resolveChild(ctx context.Context, req subagent.Request) (session.Session, error) {
+	if strings.TrimSpace(req.ChildSessionID) == "" {
+		return b.openChild(ctx, req)
+	}
+	prov, err := b.sessions.Provider("")
+	if err != nil {
+		return nil, err
+	}
+	resumer, ok := prov.(session.Resumer)
+	if !ok {
+		return nil, seamerr.New(seamerr.ErrUnimplemented, PluginName,
+			"当前 session provider 不支持按 id 恢复,无法续派子会话 "+req.ChildSessionID, false)
+	}
+	child, err := resumer.OpenID(ctx, req.ChildSessionID, session.Meta{})
+	if err != nil {
+		return nil, seamerr.New(seamerr.ErrInvalid, PluginName,
+			"子会话不存在或无法恢复: "+req.ChildSessionID, false)
+	}
+	if meta := child.Meta(); meta.Parent != req.ParentSessionID {
+		return nil, seamerr.New(seamerr.ErrDenied, PluginName,
+			"子会话 "+req.ChildSessionID+" 不属于当前父会话,不能续派", false)
+	}
+	return child, nil
 }
 
 func (b *backend) timeout(req time.Duration) time.Duration {

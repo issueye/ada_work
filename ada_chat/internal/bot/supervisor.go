@@ -1405,6 +1405,45 @@ func (s *Supervisor) InjectContext(sessionID int, text string) error {
 	return client.Inject(ctx, rpcSess, text)
 }
 
+// ContinueSubagent 把一条消息直发既有子会话续聊:上下文在 agent
+// 进程的子会话里保留,档案范围由控制层按落盘记录续跑。异步执行,
+// 完成回调正文或错误;超时与子代理默认限额同口径(30 分钟兜底)。
+func (s *Supervisor) ContinueSubagent(b *app.Bot, childSessionID, text string, done func(text string, err error)) error {
+	if b == nil || strings.TrimSpace(childSessionID) == "" || strings.TrimSpace(text) == "" {
+		return errors.New("子会话续聊参数不完整")
+	}
+	key := app.InstanceKey(b)
+	s.mu.Lock()
+	r := s.instances[key]
+	s.mu.Unlock()
+	if r == nil {
+		if err := s.Start(b); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		r = s.instances[key]
+		s.mu.Unlock()
+	}
+	if r == nil {
+		return errors.New("这个工作区的机器人进程还没有运行")
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 31*time.Minute)
+		defer cancel()
+		if err := s.waitRPC(ctx, r); err != nil {
+			done("", err)
+			return
+		}
+		pr, err := r.rpc.PromptWithImages(ctx, childSessionID, text, nil)
+		if err != nil {
+			done("", err)
+			return
+		}
+		done(pr.Text, nil)
+	}()
+	return nil
+}
+
 // SendImages 是带图片版本:图片在这里读成 base64 并随 prompt 一起发送。
 func (s *Supervisor) SendImages(b *app.Bot, turn int, text string, images []app.ImageAttachment, sessionID int) error {
 	return s.send(b, turn, text, images, sessionID)

@@ -55,15 +55,16 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 
 // subagentSpec 是脚本给的委派参数(档案字段由 preset 决定,脚本只选档案与任务)。
 type subagentSpec struct {
-	Agent        string   `json:"agent"`
-	Description  string   `json:"description"`
-	Prompt       string   `json:"prompt"`
-	Model        string   `json:"model,omitempty"`
-	PromptSuffix string   `json:"promptSuffix,omitempty"`
-	ToolsAllow   []string `json:"toolsAllow,omitempty"`
-	ToolsDeny    []string `json:"toolsDeny,omitempty"`
-	TimeoutMs    int64    `json:"timeoutMs,omitempty"`
-	MaxSteps     int      `json:"maxSteps,omitempty"`
+	Agent          string   `json:"agent"`
+	ChildSessionID string   `json:"childSessionId,omitempty"`
+	Description    string   `json:"description"`
+	Prompt         string   `json:"prompt"`
+	Model          string   `json:"model,omitempty"`
+	PromptSuffix   string   `json:"promptSuffix,omitempty"`
+	ToolsAllow     []string `json:"toolsAllow,omitempty"`
+	ToolsDeny      []string `json:"toolsDeny,omitempty"`
+	TimeoutMs      int64    `json:"timeoutMs,omitempty"`
+	MaxSteps       int      `json:"maxSteps,omitempty"`
 }
 
 // hostSubagentRun 执行一次子代理委派,返回 subagent.Result 的 JSON。
@@ -118,6 +119,7 @@ func hostSubagentRun(ctx context.Context, specJSON string, reg *subagent.Registr
 		ParentStepID:     call.StepID,
 		ParentToolCallID: call.ID,
 		Agent:            spec.Agent,
+		ChildSessionID:   strings.TrimSpace(spec.ChildSessionID),
 		Description:      spec.Description,
 		Prompt:           spec.Prompt,
 		Workspace:        parent.Meta().Workspace,
@@ -129,7 +131,7 @@ func hostSubagentRun(ctx context.Context, specJSON string, reg *subagent.Registr
 	if spec.TimeoutMs > 0 {
 		req.Timeout = time.Duration(spec.TimeoutMs) * time.Millisecond
 	}
-	if spec.MaxSteps > 0 {
+	if spec.MaxSteps != 0 {
 		req.MaxSteps = spec.MaxSteps
 	}
 	live := newSubagentLive(time.Now().UTC(), spec.Agent, spec.Description, spec.Model)

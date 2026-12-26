@@ -128,6 +128,14 @@ func (g *turnGuard) observe(call tools.CallInfo, tr tools.Result) {
 	}
 	name := call.Name
 	category, failed := errorCategory(tr)
+	// subagent 步数/超时到限回的是阶段结论,不是工具失败:分析类长
+	// 任务多个子代理并行到限是常态,计入连击会熔断整轮、连已收集
+	// 的结论一起丢。豁免熔断,注入收敛指令让父会话基于阶段结论
+	// 汇报;其它类别的 subagent 失败仍按同类失败计数。
+	if failed && name == "subagent" && (category == "ELIMIT" || tr.Status == tools.StatusTimeout) {
+		g.hint = "【监听纠正】子代理已达防失控上限并回阶段结论。这不是失败:请基于已收集的阶段结论收敛汇报(已确认的结论与证据、未完成部分明示),不要原样重派同一任务;确需继续时缩小范围再派。"
+		return
+	}
 	if !failed {
 		delete(g.failures, name)
 		if name == "plan_set" || name == "plan_update" {

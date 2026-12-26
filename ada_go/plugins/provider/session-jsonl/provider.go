@@ -61,8 +61,10 @@ func (p *Provider) add(ctx context.Context, id string, meta session.Meta, create
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if _, ok := p.sessions[id]; ok {
-		return nil, seamerr.New(seamerr.ErrInvalid, ProviderName, "会话已打开: "+id, false)
+	if existing, ok := p.sessions[id]; ok {
+		// 同进程续聊(子会话续派/桌面直发)按 id 再打开:返回同一
+		// 对象保持单写者,与 session-memory 口径一致,不报错。
+		return existing, nil
 	}
 	var (
 		j      Journal

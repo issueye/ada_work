@@ -1,7 +1,7 @@
 package ui_test
 
-// 子代理只读抽屉:父工具卡片里点「查看子会话」,右侧滑出展示回放;
-// 抽屉没有输入框,用户不能发消息,主对话仍留在左侧可见。
+// 子代理抽屉:父工具卡片里点「查看子会话」,右侧滑出展示回放;
+// 底部输入框可继续发消息给该 subagent,主对话仍留在左侧可见。
 
 import (
 	"encoding/json"
@@ -86,9 +86,9 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	waitText(t, tt, "package main")
-	// 只读:抽屉里不应出现输入框占位/发送按钮(窗口底部的 composer 在抽屉左侧,不算抽屉内容)。
-	if _, ok := tt.Find("回复"); ok {
-		t.Fatal("只读抽屉不应有回复输入")
+	// 续聊:抽屉底部应有继续发消息的输入与发送按钮。
+	if _, ok := tt.Find("发送"); !ok {
+		t.Fatal("子会话抽屉应有续聊发送按钮")
 	}
 	shot(t, tt, "subagent-viewer.png")
 }
@@ -122,8 +122,8 @@ func TestSubagentViewerLive(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	waitText(t, tt, "找 bar 的定义")
-	if _, ok := tt.Find("回复"); ok {
-		t.Fatal("运行中的只读抽屉也不应有回复输入")
+	if _, ok := tt.Find("发送"); !ok {
+		t.Fatal("运行中的子会话抽屉也应有续聊入口(运行中禁用发送)")
 	}
 
 	// 子代理继续跑:工具调用完成、正文落地。弹窗仍开在原地,内容应自己更新。
