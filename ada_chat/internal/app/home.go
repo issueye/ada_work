@@ -13,6 +13,7 @@ package app
 //	<根>/bots/<id>/skills/<技能>/SKILL.md
 //	<根>/bots/<id>/data/{memory.json,mcp.json,tasks.json,schedules.json}
 //	<根>/bots/<id>/plugins/<插件>/
+//	<根>/bots/<id>/runs/session-<id>.jsonl  Run 事件日志（批 B，宿主写，不进 fs 白名单）
 //	<根>/bots/<leader id>/orchestration/skills/<技能>/SKILL.md
 //	<根>/bots/<leader id>/orchestration/{mcp.json,plugins/<插件>/}
 //	<根>/bots/<leader id>/orchestration/tasks/<任务 id>/...

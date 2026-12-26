@@ -89,6 +89,10 @@ type Message struct {
 	// Report 是机器人模式的完成汇报(契约核对/改动/产物/验证/未完成/
 	// 风险),回合收尾时由宿主拼装落盘。
 	Report *ExecReport `json:"report,omitempty"`
+	// Recovery 是本轮被中断（杀进程/重启/连接断）时的断点恢复提示
+	// 快照（批 B）：真相在机器人家目录 runs/ 事件日志，重启时按
+	// 日志重算挂回；可一键恢复或明示不可恢复原因。
+	Recovery *RunRecovery `json:"recovery,omitempty"`
 }
 
 // ReviewInfo 是一轮结束后的会话回顾结果:模型判定记住几条,或者为什么没记。
@@ -594,6 +598,15 @@ type App struct {
 	indexModelMu        sync.Mutex
 	indexModelMgr       *indexModelManager
 	indexModelListeners []func()
+	// Run 事件日志重放状态（批 B，见 run_log.go）：按会话懒加载，
+	// append 时增量折入。runMu 串行化日志写入与重放读取；
+	// pendingRecoverFrom 是 RecoverRun 续跑时给新一轮 run/start
+	// 标注来源的瞬时字段。
+	runMu              sync.Mutex
+	runLoaded          map[int]bool
+	runStates          map[int]map[int]*RunState
+	runSeq             map[int]int64
+	pendingRecoverFrom int
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。
@@ -1308,6 +1321,7 @@ func (a *App) stopTurnWith(s *Session, cancelEngine bool) bool {
 	last.Retry = nil
 	last.Elapsed = a.elapsedSince(last.At)
 	a.finalizeExecReport(s, last, "用户停止生成")
+	a.recordRunEnd(s, last, RunStopped, "用户停止生成")
 	collapseReasoning(last)
 	collapseTools(last)
 	s.Preview = Clip(last.Text, 88)
@@ -1347,6 +1361,9 @@ func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 		s.PendingPreamble += briefPreamble(m.Brief)
 	}
 	s.Messages = append(s.Messages, m)
+	// Run 事件日志先落 run/start（批 B）：进程随后被杀，重启靠它
+	// 认出这一轮没结束、从最近 checkpoint 恢复。
+	a.recordRunStart(s, m, text, a.pendingRecoverFrom)
 	// 先把「开始」发出去：后面即使启动/发送失败，也会由 BotTurnFailed 发
 	// 配对的 turn-end；订阅者不会看到孤立的结束事件。
 	a.publishTurnStart(s.BotID, s.ID, m.ID)
@@ -2065,6 +2082,7 @@ func (a *App) BeginGatewayTurn(sessionID int, text string) int {
 		&Message{ID: a.id(), Role: RoleUser, Text: text, At: a.now()},
 		assistant,
 	)
+	a.recordRunStart(s, assistant, text, 0)
 	a.persist()
 	// 最后一个 Message 是本轮等待子 agent update 的 assistant 占位。
 	return s.Messages[len(s.Messages)-1].ID
@@ -2186,7 +2204,7 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 	// 图片在进 UI 线程前落盘:同一张图按内容哈希去重,重复事件/回放不会多占空间。
 	images := a.storeToolImages(ev.Images)
 	a.apply(func() {
-		m, _ := a.botTurn(botID, turn)
+		m, s := a.botTurn(botID, turn)
 		if m == nil || ev.ID == "" {
 			return
 		}
@@ -2246,6 +2264,8 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		if call.State == ToolDone && call.Result == "" {
 			call.Result = "(无输出)"
 		}
+		// Run 日志：工具开始/完成（含写入幂等键）+ 每步 checkpoint。
+		a.recordRunTool(s, m, call)
 	})
 }
 
@@ -2283,6 +2303,7 @@ func (a *App) BotApproval(botID, turn int, ap Approval) {
 			}
 		}
 		a.Approvals = append(a.Approvals, ap)
+		a.recordRunDecision(botID, turn, "等待审批："+strings.TrimSpace(ap.Op+" "+ap.Target))
 	})
 }
 
@@ -2297,6 +2318,11 @@ func (a *App) DecideApproval(id string, allow bool, reason string) error {
 	if !ok {
 		return nil
 	}
+	verdict := "审批拒绝"
+	if allow {
+		verdict = "审批通过"
+	}
+	a.recordRunDecision(ap.BotID, ap.Turn, verdict+"："+strings.TrimSpace(ap.Op+" "+ap.Target))
 	a.apply(func() {
 		for i := range a.Approvals {
 			if a.Approvals[i].ID == id {
@@ -2351,6 +2377,7 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			m.Retry = nil
 			m.Elapsed = a.elapsedSince(m.At)
 			a.finalizeExecReport(s, m, "")
+			a.recordRunEnd(s, m, RunDone, "")
 			collapseReasoning(m)
 			collapseTools(m)
 			s.Preview = Clip(m.Text, 88)
@@ -2411,6 +2438,13 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		m.Failed = true
 		m.Elapsed = a.elapsedSince(m.At)
 		a.finalizeExecReport(s, m, reason)
+		if interruptedReason(reason) {
+			// 机器人进程被杀/连接断：不是普通失败，转断点恢复提示，
+			// 不等应用重启（批 B）。其余失败照常 run/end failed。
+			a.markRunInterrupted(s, m, reason)
+		} else {
+			a.recordRunEnd(s, m, RunFailed, reason)
+		}
 		collapseReasoning(m)
 		collapseTools(m)
 		s.Preview = Clip(m.Text, 88)

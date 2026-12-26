@@ -21,6 +21,7 @@
       memory.json                 # 旧个人记忆文件，仅一次性导入统一记忆
       tasks.json                  # 旧任务清单，仅导入/打包兼容，不再有运行时读写
     plugins/<插件>/               # 机器人自带插件
+    runs/session-<会话 id>.jsonl  # Run 事件日志（批 B）：append-only 控制面事件，断点恢复真相源，不进 fs 白名单
     orchestration/                # 仅 leader：编排共享目录
       skills/<技能>/SKILL.md      # 名单共享技能（leader 作用域）
       mcp.json                    # 编排共享 MCP

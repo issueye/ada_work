@@ -67,9 +67,11 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 				u.bgExecPlan(c, tk, s)
 				u.bgExecTools(c, tk, m)
 				u.bgExecSubagents(c, tk, s, m)
+				u.bgExecRunState(c, tk, s, m)
 			} else {
 				u.bgExecReport(c, tk, m)
 				u.bgExecSubagents(c, tk, s, m)
+				u.bgExecRunState(c, tk, s, m)
 			}
 			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Justify(mui.End).Children(func() {

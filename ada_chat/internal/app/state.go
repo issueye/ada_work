@@ -288,6 +288,9 @@ func (a *App) restore() {
 	// 解绑工作区之前的数据还在 <项目目录>/.ada 里,搬一次家(幂等,失败不阻塞启动)。
 	a.migrateLegacyHomes()
 	a.ensureHomes()
+	// Run 事件日志断点恢复（批 B）：开始了没结束的一轮挂恢复提示，
+	// 不可恢复明示原因；只挂提示，不删会话/消息。
+	a.attachRunRecovery()
 	a.ensureTemplateSkills()
 	a.ensureLeaderRoleSkills()
 }

@@ -248,7 +248,8 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 		reportSection(c, tk, "验证", r.Validation)
 		reportSection(c, tk, "未完成", r.Unfinished)
 		reportSection(c, tk, "风险", r.Risks)
-		if text := app.ContinueUnfinishedText(m); text != "" && s != nil &&
+		// 有断点恢复提示时以恢复为准，不再并排「继续未完成」双入口。
+		if text := app.ContinueUnfinishedText(m); text != "" && m.Recovery == nil && s != nil &&
 			u.App.Current() != nil && u.App.Current().ID == s.ID && !u.App.Busy() {
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				btn := kit.Button(c, "继续未完成", action.ButtonProps{Variant: action.Primary, Size: theme.Small})

@@ -481,6 +481,10 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					u.messageBody(c, tk, m, view)
 				}
 			}
+			// 断点恢复提示（批 B）：被中断轮次原地一键恢复/明示不可恢复。
+			if !view.ReadOnly {
+				u.runRecoveryBanner(c, tk, u.App.Current(), m)
+			}
 			// 重试状态放在内容之后:这一轮没有结束,不显示失败,也不触发上游唤醒。
 			if m.Retry != nil {
 				u.retryStatus(c, m.Retry)

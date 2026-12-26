@@ -91,6 +91,9 @@ func (a *App) BotQuestion(botID, turn int, q Question) {
 			}
 		}
 		a.Questions = append(a.Questions, q)
+		if len(q.Items) > 0 {
+			a.recordRunDecision(botID, turn, "等待回答："+q.Items[0].Question)
+		}
 	})
 }
 
@@ -103,6 +106,11 @@ func (a *App) AnswerQuestion(id string, answers []ItemAnswer) error {
 	a.questionMu.Unlock()
 	if !ok {
 		return nil
+	}
+	if len(answers) == 0 {
+		a.recordRunDecision(q.BotID, q.Turn, "提问已取消")
+	} else {
+		a.recordRunDecision(q.BotID, q.Turn, "已回答提问")
 	}
 	a.apply(func() {
 		for i := range a.Questions {

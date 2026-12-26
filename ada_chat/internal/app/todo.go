@@ -61,6 +61,19 @@ func (a *App) BotTodo(botID, turn int, todo Todo) {
 			todo.Updated = a.now()
 			s.Todo = &todo
 		}
+		// plan 每步 checkpoint（批 B）：恢复点含计划进度与当前步。
+		label := "计划更新"
+		if s.Todo != nil {
+			done, total := s.Todo.Counts()
+			label = "计划 " + itoa(done) + "/" + itoa(total)
+			for _, step := range s.Todo.Steps {
+				if step.Status == "in_progress" {
+					label += "，当前：" + step.Content
+					break
+				}
+			}
+		}
+		a.recordRunCheckpoint(s, m, label)
 		a.persist()
 	})
 }
