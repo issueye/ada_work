@@ -12,6 +12,9 @@ import (
 	adaindex "ada_chat/ada_index"
 )
 
+// Commit 由构建脚本 -ldflags -X main.Commit 注入，与 ada-chat 同批核对。
+var Commit = ""
+
 func main() {
 	cfg, err := parseArgs(os.Args[1:])
 	if err != nil {
@@ -41,7 +44,7 @@ func parseArgs(args []string) (*adaindex.Config, error) {
 		}
 		switch name {
 		case "--version", "-version":
-			fmt.Printf("ada_index %s\n", adaindex.Version)
+			fmt.Printf("ada_index %s %s\n", adaindex.Version, Commit)
 			return nil, nil
 		case "--data-dir", "-data-dir", "--model-dir", "-model-dir":
 			if !hasValue {

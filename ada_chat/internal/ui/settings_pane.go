@@ -620,31 +620,55 @@ func (u *UI) settingsInputGroups(f *form.Form[app.Prefs]) []components.SettingsG
 	}}}
 }
 
-// settingsOtherGroups 是「其他」:重新走首次引导。
+// settingsOtherGroups 是「其他」:关于（版本核对）+ 重新走首次引导。
 func (u *UI) settingsOtherGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
-	return []components.SettingsGroup{{ID: "onboarding", Items: []components.SettingsItem{{
-		ID: "rerun-onboarding", Title: "设置向导",
-		Description: "重新走一遍首次引导：数据目录、机器人根目录、agent 与供应商。",
-		Keywords:    []string{"设置向导", "重新运行", "首次引导", "onboarding"},
-		Build: func(c *mui.Context) {
-			if kit.Button(c, "重新运行设置向导", action.ButtonProps{Size: theme.Small}).Clicked() {
-				if u.standaloneSettings {
-					if u.rerunOnboarding == nil {
-						// 没有宿主桥接时不把独立窗切成既无设置也无向导的空壳。
+	about := func(id, title, desc, value string) components.SettingsItem {
+		return components.SettingsItem{
+			ID: id, Title: title, Description: desc,
+			Keywords: []string{"版本", "关于", "version", "提交", "构建"},
+			Build: func(c *mui.Context) {
+				tk := theme.TokensOf(c)
+				mui.Text(c, value).FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
+			},
+		}
+	}
+	commit, buildTime := app.Commit, app.BuildTime
+	if commit == "" {
+		commit = "（dev 构建，未注入）"
+	}
+	if buildTime == "" {
+		buildTime = "（dev 构建，未注入）"
+	}
+	return []components.SettingsGroup{
+		{ID: "about", Title: "关于", Items: []components.SettingsItem{
+			about("app-version", "应用版本", "仓库根 VERSION；dev 表示本地调试构建，不是发布版", app.VersionText()),
+			about("app-commit", "构建提交", "与 GitHub main 对照即可确认是否已换新版", commit),
+			about("app-build-time", "构建时间", "三件套（ada-chat/ada_index/computer_use）应同批构建、提交一致", buildTime),
+			about("sidecar-version", "sidecar 核对", "ada_index / computer_use 各自 --version 打印版本与提交，应与上面提交一致", "见 --version"),
+		}},
+		{ID: "onboarding", Items: []components.SettingsItem{{
+			ID: "rerun-onboarding", Title: "设置向导",
+			Description: "重新走一遍首次引导：数据目录、机器人根目录、agent 与供应商。",
+			Keywords:    []string{"设置向导", "重新运行", "首次引导", "onboarding"},
+			Build: func(c *mui.Context) {
+				if kit.Button(c, "重新运行设置向导", action.ButtonProps{Size: theme.Small}).Clicked() {
+					if u.standaloneSettings {
+						if u.rerunOnboarding == nil {
+							// 没有宿主桥接时不把独立窗切成既无设置也无向导的空壳。
+							return
+						}
+						// 主动重跑向导视为放弃设置草稿：先恢复基线使关闭不再被
+						// 脏状态拦截，再交主窗进入引导并关闭本设置窗。
+						u.discardSettingsDraft(nil)
+						u.rerunOnboarding()
+						u.finishSettingsExit()
 						return
 					}
-					// 主动重跑向导视为放弃设置草稿：先恢复基线使关闭不再被
-					// 脏状态拦截，再交主窗进入引导并关闭本设置窗。
-					u.discardSettingsDraft(nil)
-					u.rerunOnboarding()
-					u.finishSettingsExit()
-					return
+					u.settingsPageOpen = false
+					u.startOnboarding()
 				}
-				u.settingsPageOpen = false
-				u.startOnboarding()
-			}
-		},
-	}}}}
+			},
+		}}}}
 }
 
 // settingsHeading 是供应商页右栏沿用的页面标题：22px/700 的页面名加一行常驻说明，

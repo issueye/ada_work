@@ -133,7 +133,8 @@ try {
             # 与 ada_chat/build.bat 同一组发布参数:GUI 子系统只在 Windows 目标成立,
             # 其它平台用普通控制台子系统,避免链接器拒绝 -H=windowsgui。
             # 版号与 ada 二进制同源(仓库根 VERSION),桌面的「常规设置」据此显示版本。
-            $chatVersionLd = "-X ada_chat/internal/app.Version=$ver -X ada_chat/internal/app.Commit=$commit"
+            $buildTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            $chatVersionLd = "-X ada_chat/internal/app.Version=$ver -X ada_chat/internal/app.Commit=$commit -X ada_chat/internal/app.BuildTime=$buildTime"
             $chatLd = if ($goosValue -eq "windows") {
                 "-s -w -H=windowsgui -X github.com/egoist/mygo.production=1 $chatVersionLd"
             } else {
@@ -143,6 +144,7 @@ try {
             # os.Stdout 句柄为空，host 的 stdin/stdout RPC 会读不到响应；父进程
             # 用 SysProcAttr.HideWindow 隐藏子进程控制台即可，不丢管道句柄。
             $ptyLd = "-s -w -X github.com/egoist/mygo.production=1"
+            $sidecarLd = "$ptyLd -X main.Commit=$commit"
             Write-Host "build ada_chat -> $chatExe ($goosValue/$goarchValue)"
             Push-Location $chatRoot
             $oldChatGOOS = $env:GOOS
@@ -164,14 +166,14 @@ try {
                     throw "编译 ada_pty 失败(exit $LASTEXITCODE)"
                 }
                 $computerRoot = Join-Path (Split-Path -Parent $chatRoot) "plugins\computer_use"
-                & go -C $computerRoot build -trimpath -tags mygo_noinspector -ldflags $ptyLd -o $computerExe ./cmd/computer_use
+                & go -C $computerRoot build -trimpath -tags mygo_noinspector -ldflags $sidecarLd -o $computerExe ./cmd/computer_use
                 if ($LASTEXITCODE -ne 0) {
                     throw "编译 computer_use 失败(exit $LASTEXITCODE)"
                 }
                 # ada_index 是全局级代码索引 sidecar：BM25+静态向量实时增量，
                 # 同样走 stdin/stdout 项目 RPC，随 bin/ 一起发布。
                 $indexRoot = Join-Path (Split-Path -Parent $chatRoot) "plugins\ada_index"
-                & go -C $indexRoot build -trimpath -tags mygo_noinspector -ldflags $ptyLd -o $indexExe ./cmd/ada_index
+                & go -C $indexRoot build -trimpath -tags mygo_noinspector -ldflags $sidecarLd -o $indexExe ./cmd/ada_index
                 if ($LASTEXITCODE -ne 0) {
                     throw "编译 ada_index 失败(exit $LASTEXITCODE)"
                 }

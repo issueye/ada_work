@@ -11,9 +11,12 @@ import (
 
 const version = "0.3.0"
 
+// Commit 由构建脚本 -ldflags -X main.Commit 注入，与 ada-chat 同批核对。
+var Commit = ""
+
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
-		fmt.Printf("computer_use %s\n", version)
+		fmt.Printf("computer_use %s %s\n", version, Commit)
 		return
 	}
 	mode, err := resolveDesktopMode(os.Args[1:], os.Getenv("ADA_COMPUTER_DESKTOP"))
