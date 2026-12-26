@@ -28,9 +28,9 @@ func TestClassifyLogLinesKeepsStackTraceWithIssue(t *testing.T) {
 			t.Errorf("line %d severity = %v, want %v (%q)", i, got[i], want[i], lines[i])
 		}
 	}
-	errs, warns := countLogSeverities(got)
-	if errs != 2 || warns != 1 {
-		t.Fatalf("级别计数 = %d 错误 / %d 警告, want 2 / 1", errs, warns)
+	errs, warns := countLogSeverities(lines, got)
+	if errs != 1 || warns != 1 {
+		t.Fatalf("级别计数 = %d 错误 / %d 警告, want 1 / 1(堆栈延续不重复计数)", errs, warns)
 	}
 	// 关键词匹配不区分大小写且要求全部命中。
 	filtered, kinds := filterLogLines(lines, got, "JS ERROR", 0)
@@ -40,6 +40,30 @@ func TestClassifyLogLinesKeepsStackTraceWithIssue(t *testing.T) {
 	filtered, _ = filterLogLines(lines, got, "", 1)
 	if len(filtered) != 3 {
 		t.Fatalf("仅问题应保留错误+堆栈+警告共 3 行, got %#v", filtered)
+	}
+}
+
+// TestClassifyLogLinesStructuredLevel 守住截图同款日志:level=WARN 行含
+// 「失败/超时」仍是警告;带缩进的普通装配行不继承上一条问题级别
+// (曾把 196 行误报成 47 错误、0 警告)。
+func TestClassifyLogLinesStructuredLevel(t *testing.T) {
+	lines := []string{
+		"  [js] 回顾:写入 2 条 归纳/总结",
+		`time=2026-12-26T09:54:08+08:00 level=WARN msg=事件监听失败 event=agent/turn-end err="ETIMEOUT: 监听器超时(2s)"`,
+		"  [js] 回顾:跳过(本轮已中止)",
+		"  [js] memory-helper 装配完成(source=host.memory)",
+		"time=2026-12-26T09:55:00+08:00 level=INFO msg=装配完成 err=none",
+	}
+	got := classifyLogLines(lines)
+	want := []logSeverity{logInfo, logWarning, logInfo, logInfo, logInfo}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("line %d severity = %v, want %v (%q)", i, got[i], want[i], lines[i])
+		}
+	}
+	errs, warns := countLogSeverities(lines, got)
+	if errs != 0 || warns != 1 {
+		t.Fatalf("级别计数 = %d 错误 / %d 警告, want 0 / 1", errs, warns)
 	}
 }
 

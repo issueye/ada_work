@@ -219,7 +219,7 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 				u.logFilter = idx
 				c.Invalidate()
 			}
-			errs, warns := countLogSeverities(severities)
+			errs, warns := countLogSeverities(rawLines, severities)
 			summary := fmt.Sprintf("%d 行", len(lines))
 			if strings.TrimSpace(u.logQuery) != "" || u.logFilter == 1 {
 				summary += fmt.Sprintf(" / 共 %d", len(rawLines))
@@ -255,9 +255,11 @@ const (
 	logError
 )
 
-// classifyLogLines 逐行给出级别。Error/Fatal/Panic/异常/失败等归错误；
-// Warn/警告/重试/降级等归警告；紧跟在问题行后的 "at ..." 堆栈延续行继承
-// 上一行级别，这样「仅问题」仍能看到完整调用栈。
+// classifyLogLines 逐行给出级别。结构化日志的 level= 字段最权威
+// (level=WARN 的行即使含「失败/超时」也是警告,不是错误);无 level 时
+// 才用关键词启发式。堆栈延续行只认 "at ..." 等栈帧形态——机器人日志的
+// 普通行普遍带缩进,按缩进继承会把一条错误后的整段装配行全算成错误
+// (曾出现 196 行报 47 错误、0 警告)。
 func classifyLogLines(lines []string) []logSeverity {
 	out := make([]logSeverity, len(lines))
 	prev := logInfo
@@ -266,23 +268,40 @@ func classifyLogLines(lines []string) []logSeverity {
 		trimmed := strings.TrimSpace(lower)
 		sev := logInfo
 		switch {
+		case strings.Contains(lower, "level=error") || strings.Contains(lower, "level=fatal"):
+			sev = logError
+		case strings.Contains(lower, "level=warn"):
+			sev = logWarning
+		case strings.Contains(lower, "level=info") || strings.Contains(lower, "level=debug"):
+			sev = logInfo
+		case isStackContinuation(trimmed) && prev != logInfo:
+			sev = prev
+		case strings.Contains(lower, "[warn]") || strings.Contains(lower, "warn:") ||
+			containsAny(lower, "警告", "重试", "降级", "超时重连", "deprecated"):
+			sev = logWarning
 		case strings.Contains(lower, "error") || strings.Contains(lower, "fatal") ||
 			strings.Contains(lower, "panic") || strings.Contains(lower, "exception") ||
 			containsAny(lower, "失败", "错误", "异常", "超时", "拒绝访问", "无法打开", "eacces", "enoent", "etimedout"):
 			sev = logError
-		case strings.Contains(lower, "warn") || containsAny(lower, "警告", "重试", "降级", "超时重连", "deprecated"):
+		case strings.Contains(lower, "warn"):
 			sev = logWarning
-		case (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") || strings.HasPrefix(trimmed, "at ")) && prev != logInfo:
-			sev = prev
 		}
 		out[i] = sev
-		if sev != logInfo {
+		if sev != logInfo && !isStackContinuation(trimmed) {
 			prev = sev
-		} else if trimmed != "" && !strings.HasPrefix(trimmed, "at ") {
+		} else if sev == logInfo && trimmed != "" {
 			prev = logInfo
 		}
 	}
 	return out
+}
+
+// isStackContinuation 判断一行是不是堆栈延续(栈帧/caused by),而不是
+// 恰好带缩进的普通日志行。
+func isStackContinuation(trimmedLower string) bool {
+	return strings.HasPrefix(trimmedLower, "at ") ||
+		strings.HasPrefix(trimmedLower, "caused by") ||
+		strings.HasPrefix(trimmedLower, "... ")
 }
 
 func containsAny(s string, needles ...string) bool {
@@ -294,8 +313,13 @@ func containsAny(s string, needles ...string) bool {
 	return false
 }
 
-func countLogSeverities(all []logSeverity) (errs, warns int) {
-	for _, s := range all {
+// countLogSeverities 统计问题行数:堆栈延续行随所属问题保留在「仅问题」
+// 视图里,但不重复计数——一条错误带十行栈仍是一条错误。
+func countLogSeverities(lines []string, all []logSeverity) (errs, warns int) {
+	for i, s := range all {
+		if i < len(lines) && isStackContinuation(strings.TrimSpace(strings.ToLower(lines[i]))) {
+			continue
+		}
 		switch s {
 		case logError:
 			errs++

@@ -584,6 +584,11 @@ const turnEndTextLimit = 4000
 
 // emitTurnEnd 广播一轮结束。它是观察事件:失败不影响这一轮的结果,
 // 也不作为任何门禁——门禁只在装饰器/服务方法里。
+//
+// 必须去掉取消:中止轮次的 ctx 已被用户停止取消,若原样透传,内核给监听器
+// 的子上下文一出生就 Done,select 与监听器 goroutine 竞态——后台监听
+// (retrospect 只做 JSON 拷贝+入队)还没跑就被误报 ETIMEOUT(2s)。
+// 回顾的 LLM 调用本就在后台任务预算(120s)里,不占监听同步路径。
 func (a *Agent) emitTurnEnd(ctx context.Context, sess session.Session, turn session.TurnInfo, res TurnResult, userText string) {
 	if a.bus == nil {
 		return
@@ -592,7 +597,7 @@ func (a *Agent) emitTurnEnd(ctx context.Context, sess session.Session, turn sess
 	if turn.State == session.TurnAborted {
 		state = string(session.TurnAborted)
 	}
-	a.bus.EmitContext(ctx, seamagent.EventTurnEnd, seamagent.TurnEndEvent{
+	a.bus.EmitContext(context.WithoutCancel(ctx), seamagent.EventTurnEnd, seamagent.TurnEndEvent{
 		SessionID:     sess.ID(),
 		TurnID:        turn.ID,
 		State:         state,

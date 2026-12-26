@@ -152,7 +152,18 @@ func (h *eventHub) invoke(ctx context.Context, c *Context, l *listener, args []a
 	case r := <-done:
 		return r.value, r.err
 	case <-sub.Done():
-		// 超时/取消:停止等待。监听器拿到的是同一个子 ctx,应当自行收尾。
+		// 父 ctx 已取消不是监听器超时:子 ctx 一出生就 Done 时 select 会与
+		// 监听器 goroutine 竞态,误报 ETIMEOUT 只会刷屏。原样回取消原因,
+		// emit 侧据此降噪;真正的预算耗尽才报超时。
+		if ctx.Err() != nil {
+			// 监听器可能刚好已完成:优先取真实结果。
+			select {
+			case r := <-done:
+				return r.value, r.err
+			default:
+			}
+			return nil, ctx.Err()
+		}
 		return nil, contract.Fail(contract.CodeTimeout, "监听器 %q 超时(%s)", l.name, l.timeout)
 	}
 }
@@ -163,8 +174,13 @@ func (h *eventHub) emit(ctx context.Context, c *Context, name string, args []any
 	}
 	for _, l := range h.snapshot(name) {
 		if _, err := h.invoke(ctx, c, l, args); err != nil {
+			// 父 ctx 取消导致的收尾不是监听器故障,不刷 WARN。
+			if ctx.Err() != nil && (err == ctx.Err() || err == context.Canceled || err == context.DeadlineExceeded) {
+				continue
+			}
 			// emit 是广播:单个监听器失败不能影响其余监听器,记录即可。
-			c.app.log.Warn("事件监听失败", "event", name, "err", err)
+			// 带 owner:只报事件名时无从知道是哪个监听器慢/失败。
+			c.app.log.Warn("事件监听失败", "event", name, "owner", l.owner, "err", err)
 		}
 	}
 }

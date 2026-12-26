@@ -3,6 +3,7 @@ package kernel_test
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -354,4 +355,44 @@ func TestListenerTimeoutCapStays(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("监听器没拿到 deadline")
 	}
+}
+
+// 父 ctx 已取消时派发观察事件,不得误报监听器超时刷 WARN:
+// 子 ctx 一出生就 Done,select 与监听器 goroutine 竞态,旧实现把取消
+// 说成 ETIMEOUT(2s)。监听器本身仍应被调用(它只做入队类轻活)。
+func TestEmitWithCanceledParentNoTimeoutWarn(t *testing.T) {
+	var buf strings.Builder
+	var mu sync.Mutex
+	a := kernel.New(kernel.Options{Logger: slog.New(slog.NewTextHandler(&lockedWriter{mu: &mu, b: &buf}, nil))})
+	called := make(chan struct{}, 32)
+	a.Root().On("x/end", func(ctx context.Context, c contract.Context, args []any) (any, error) {
+		called <- struct{}{}
+		return nil, nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := 0; i < 20; i++ {
+		a.Root().EmitContext(ctx, "x/end")
+	}
+	select {
+	case <-called:
+	case <-time.After(2 * time.Second):
+		t.Fatal("监听器应仍被调用")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Contains(buf.String(), "ETIMEOUT") || strings.Contains(buf.String(), "事件监听失败") {
+		t.Fatalf("已取消 ctx 不应刷监听失败日志: %s", buf.String())
+	}
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	b  *strings.Builder
+}
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.Write(p)
 }
