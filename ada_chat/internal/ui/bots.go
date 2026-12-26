@@ -645,17 +645,18 @@ func (u *UI) openBotEdit(b *app.Bot) {
 	u.botSoulOrig = soul
 	u.botSoulTruncated = truncated
 	u.botDraft = app.Bot{
-		Soul:        soul,
-		Name:        b.Name,
-		Description: b.Description,
-		Instruction: b.Instruction,
-		Workspace:   b.Workspace,
-		Permission:  app.EffectivePermission(b.Permission),
-		Icon:        b.Icon,
-		Model:       b.Model,
-		Thinking:    b.Thinking,
-		Color:       b.Color,
-		WatchOff:    b.WatchOff,
+		Soul:            soul,
+		Name:            b.Name,
+		Description:     b.Description,
+		Instruction:     b.Instruction,
+		Workspace:       b.Workspace,
+		Permission:      app.EffectivePermission(b.Permission),
+		Icon:            b.Icon,
+		Model:           b.Model,
+		Thinking:        b.Thinking,
+		Color:           b.Color,
+		WatchOff:        b.WatchOff,
+		DefaultExecMode: b.DefaultExecMode,
 	}
 	u.botErr = ""
 	u.botEnvErr = ""
@@ -1011,6 +1012,19 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 					Variant: field.InputOutlined, Placeholder: "例如：帮我读代码，算清楚每一步",
 					MinRows: 2, MaxRows: 3,
 				}).Label("介绍")
+			})
+			settingsFieldRowSized(c, "默认执行", "新会话默认详细还是静默执行;每个会话可在对话页单独切换", false, spaceXL, func() {
+				idx := 0
+				if d.DefaultExecMode == app.ExecModeQuiet {
+					idx = 1
+				}
+				tabs := components.Tabs(c, &idx, components.TabsSegmented, "详细执行", "静默执行")
+				tabs.List.Label("默认执行模式")
+				if idx == 1 {
+					d.DefaultExecMode = app.ExecModeQuiet
+				} else {
+					d.DefaultExecMode = app.ExecModeDetail
+				}
 			})
 			settingsFieldRowSized(c, "监听", "单机器人监听:工具连错、只探索不写入、plan 停滞时提醒纠正,多次无改善暂停请你裁决", false, spaceXL, func() {
 				on := !d.WatchOff

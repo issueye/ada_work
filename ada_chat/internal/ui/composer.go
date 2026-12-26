@@ -163,6 +163,7 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 		})
 		mui.Row(c).Padding(design.SpaceSM, design.SpaceXL, design.SpaceXL, design.SpaceXL).Gap(spaceSM).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
 			mui.Row(c).Gap(spaceXS).AlignItems(mui.Center).Children(func() {
+				u.execModeToggle(c, tk)
 				u.attachButton(c)
 				if u.App.Busy() {
 					if kit.Button(c, "插入上下文", action.ButtonProps{Size: theme.Small}).Clicked() {
@@ -174,7 +175,10 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 				u.pluginSlot(c, plugin.SlotComposerAction)
 			})
 			mui.Row(c).Gap(space10).AlignItems(mui.Center).Children(func() {
-				kit.Text(c, u.hintForSend(), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+				// 生成中占位文案已说明排队,窄窗再画长提示会与左侧按钮重叠。
+				if !u.App.Busy() {
+					kit.Text(c, u.hintForSend(), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+				}
 				u.sendButton(c, tk)
 			})
 		})

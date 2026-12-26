@@ -111,6 +111,9 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 	if bot != nil {
 		h.Chips = append(h.Chips, headerChip{Label: bot.Name, Icon: botGlyphSVG(bot.Icon)})
 	}
+	if u.App.EffectiveExecMode(s) == app.ExecModeQuiet {
+		h.Chips = append(h.Chips, headerChip{Label: "静默执行", Icon: lucide.Moon()})
+	}
 	if s.Pinned {
 		h.Chips = append(h.Chips, headerChip{Label: "已置顶", Icon: lucide.Pin(), Color: display.TagGold})
 	}
@@ -427,7 +430,9 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Shiny: true})
 				}
 			})
-			if len(m.Parts) > 0 || len(m.Tools) > 0 {
+			if !view.ReadOnly && u.quietTurn(u.App.Current(), m) {
+				u.quietAssistant(c, tk, u.App.Current(), m, view)
+			} else if len(m.Parts) > 0 || len(m.Tools) > 0 {
 				// 一轮结束后把过程(思考/工具/中间文字)折成一行,只留最终汇报;
 				// 运行中或用户手动展开时,过程按原顺序展开在最终汇报之前。
 				if !m.Streaming && !view.ReadOnly && hasCollapsibleProcess(m) {
@@ -713,6 +718,16 @@ func noTurnOutput(m *app.Message) bool {
 }
 
 func processSummaryLabel(m *app.Message) string {
+	if m.ExecMode == app.ExecModeQuiet && m.Report != nil {
+		label := "查看过程"
+		if m.Elapsed > 0 {
+			label += " · 用时 " + formatElapsed(m.Elapsed)
+		}
+		if n := len(m.Tools); n > 0 {
+			label += fmt.Sprintf(" · %d 个工具", n)
+		}
+		return label
+	}
 	label := "已完成"
 	if m.Failed {
 		label = "已中断"

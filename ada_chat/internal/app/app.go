@@ -1170,7 +1170,22 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 		preview = "[图片]"
 	}
 	// 编排说明每轮重算；它只进模型上下文，不写进对话记录。
-	s.PendingPreamble = a.orchPreamble(s)
+	// 待注入上下文(旁聊结论带回)与静默收尾要求同路拼入,注入后由
+	// TakePreamble 清空待注入队列。
+	preamble := a.orchPreamble(s)
+	if pending := s.pendingContextText(); pending != "" {
+		if preamble != "" {
+			preamble += "\n\n"
+		}
+		preamble += pending
+	}
+	if a.EffectiveExecMode(s) == ExecModeQuiet {
+		if preamble != "" {
+			preamble += "\n\n"
+		}
+		preamble += quietPreamble
+	}
+	s.PendingPreamble = preamble
 	if len(s.Messages) == 0 {
 		s.Title = Clip(title, 48)
 	}
@@ -1313,6 +1328,7 @@ func (a *App) stopTurnWith(s *Session, cancelEngine bool) bool {
 	last.Streaming = false
 	last.Retry = nil
 	last.Elapsed = a.elapsedSince(last.At)
+	a.finalizeExecReport(s, last, "用户停止生成")
 	collapseReasoning(last)
 	collapseTools(last)
 	s.Preview = Clip(last.Text, 88)
@@ -1333,7 +1349,12 @@ func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 	bot := a.botForSend(s)
 	// 在 UI 线程读取对话记录,避免 bot goroutine 与消息写入并发访问。
 	s.PendingHistory = a.HistoryPrompt(s.ID)
-	m := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true}
+	mode := a.EffectiveExecMode(s)
+	m := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true, ExecMode: mode}
+	if mode == ExecModeQuiet {
+		// 静默先应答:发送当刻落 ack,不等模型第一步。
+		m.Ack = quietAck(s, text)
+	}
 	s.Messages = append(s.Messages, m)
 	// 先把「开始」发出去：后面即使启动/发送失败，也会由 BotTurnFailed 发
 	// 配对的 turn-end；订阅者不会看到孤立的结束事件。
@@ -2325,6 +2346,7 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			m.Streaming = false
 			m.Retry = nil
 			m.Elapsed = a.elapsedSince(m.At)
+			a.finalizeExecReport(s, m, "")
 			collapseReasoning(m)
 			collapseTools(m)
 			s.Preview = Clip(m.Text, 88)
@@ -2384,6 +2406,7 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		m.Retry = nil
 		m.Failed = true
 		m.Elapsed = a.elapsedSince(m.At)
+		a.finalizeExecReport(s, m, reason)
 		collapseReasoning(m)
 		collapseTools(m)
 		s.Preview = Clip(m.Text, 88)
