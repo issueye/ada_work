@@ -508,7 +508,11 @@ type lineWriter struct {
 }
 
 func (w *lineWriter) Write(p []byte) (int, error) {
-	w.buf.Write(p)
+	// buf 只给需要在失败时附上完整输出的调用方；拉取/更新段只流式打日志，
+	// 不传 buf，这里不能假定它一定存在。
+	if w.buf != nil {
+		w.buf.Write(p)
+	}
 	w.pend = append(w.pend, p...)
 	for {
 		i := bytes.IndexByte(w.pend, '\n')

@@ -82,6 +82,21 @@ func TestPipelineStagesSkipped(t *testing.T) {
 	}
 }
 
+// 拉取/更新段只流式打日志、不带缓冲；Write 曾对 nil buf 解引用导致
+// git pull 有输出时流水线直接 panic。
+func TestLineWriterWithoutBuffer(t *testing.T) {
+	var lines []string
+	w := &lineWriter{log: func(s string) { lines = append(lines, s) }}
+	p := []byte("Already up to date.\npartial")
+	if n, err := w.Write(p); err != nil || n != len(p) {
+		t.Fatalf("Write = %d, %v", n, err)
+	}
+	w.flush()
+	if len(lines) != 2 || lines[0] != "Already up to date." || lines[1] != "partial" {
+		t.Fatalf("lines = %q", lines)
+	}
+}
+
 func TestCheckExistingPieces(t *testing.T) {
 	out := t.TempDir()
 	bin := filepath.Join(out, "bin")
