@@ -63,6 +63,7 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 		mui.Column(c).Gap(spaceLG).Children(func() {
 			u.bgExecMeta(c, tk, s, m)
 			if m.Streaming {
+				reportSection(c, tk, "任务契约", briefLines(m.Brief))
 				u.bgExecPlan(c, tk, s)
 				u.bgExecTools(c, tk, m)
 				u.bgExecSubagents(c, tk, s, m)
@@ -158,7 +159,7 @@ func (u *UI) bgExecPlan(c *mui.Context, tk *theme.Tokens, s *app.Session) {
 			}
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
 				mui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(color)
-				mui.Text(c, app.Clip(step.Content, 72)).FontSize(13).
+				mui.Text(c, app.Clip(planStepLabel(step), 72)).FontSize(13).
 					TextColor(tk.Text).SingleLine().Grow(1).Basis(0).MinWidth(0)
 				mui.Text(c, label).FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
 			})
@@ -267,9 +268,12 @@ func (u *UI) bgExecReport(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 		r := m.Report
 		mui.Column(c).Gap(spaceMD).Children(func() {
 			reportSection(c, tk, "结论", []string{r.Conclusion})
-			reportSection(c, tk, "改动", r.Changes)
+			reportSection(c, tk, "契约核对", briefCheckLines(r))
+			reportSection(c, tk, "改动", changeLines(r))
+			reportSection(c, tk, "产物", r.Artifacts)
 			reportSection(c, tk, "验证", r.Validation)
 			reportSection(c, tk, "未完成", r.Unfinished)
+			reportSection(c, tk, "风险", r.Risks)
 		})
 		return
 	}
@@ -278,4 +282,12 @@ func (u *UI) bgExecReport(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 		return
 	}
 	mui.Text(c, "本轮没有汇报内容。").FontSize(13).TextColor(tk.TextSecondary)
+}
+
+// planStepLabel plan 步一行:内容+契约条目引用,核对链路可见。
+func planStepLabel(step app.TodoStep) string {
+	if len(step.BriefRefs) == 0 {
+		return step.Content
+	}
+	return step.Content + "（契约 " + strings.Join(step.BriefRefs, ",") + "）"
 }

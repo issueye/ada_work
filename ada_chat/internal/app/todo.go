@@ -25,6 +25,8 @@ type TodoStep struct {
 	// Acceptance/Evidence 与 ada_go seam/plan 对齐:验收标准与完成证据。
 	Acceptance string `json:"acceptance,omitempty"`
 	Evidence   string `json:"evidence,omitempty"`
+	// BriefRefs 关联任务契约条目 id(D1/A1…),汇报逐项核对靠它追溯。
+	BriefRefs []string `json:"briefRefs,omitempty"`
 }
 
 // Counts 返回已完成数与总数,供界面显示 2/5 这类进度。
@@ -172,10 +174,37 @@ func normalizeTodo(t *Todo) {
 		if len([]rune(ev)) > 300 {
 			ev = string([]rune(ev)[:300])
 		}
-		out = append(out, TodoStep{Content: content, Status: status, Priority: priority, Acceptance: acc, Evidence: ev})
+		out = append(out, TodoStep{Content: content, Status: status, Priority: priority, Acceptance: acc, Evidence: ev, BriefRefs: normalizeBriefRefs(step.BriefRefs)})
 		if len(out) >= 50 {
 			break
 		}
 	}
 	t.Steps = out
+}
+
+// normalizeBriefRefs 清洗契约条目引用:大写、去重、只留 D/A+数字形态、最多 8 个。
+func normalizeBriefRefs(refs []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range refs {
+		r = strings.ToUpper(strings.TrimSpace(r))
+		if len(r) < 2 || len(r) > 4 || (r[0] != 'D' && r[0] != 'A') || seen[r] {
+			continue
+		}
+		ok := true
+		for _, ch := range r[1:] {
+			if ch < '0' || ch > '9' {
+				ok = false
+			}
+		}
+		if !ok {
+			continue
+		}
+		seen[r] = true
+		out = append(out, r)
+		if len(out) >= 8 {
+			break
+		}
+	}
+	return out
 }

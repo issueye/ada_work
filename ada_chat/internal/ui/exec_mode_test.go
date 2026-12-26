@@ -20,13 +20,16 @@ func TestRobotExecModeUI(t *testing.T) {
 		Sessions: []*app.Session{{
 			ID: 1, BotID: 1, Title: "托盘退出", Kind: app.SessionKindMain,
 			ExecMode: app.ExecModeRobot, Updated: now,
-			Todo:  &app.Todo{Steps: []app.TodoStep{{Content: "定位退出链路", Status: "in_progress"}}},
+			Todo:  &app.Todo{Steps: []app.TodoStep{{Content: "定位退出链路", Status: "in_progress", BriefRefs: []string{"A1", "D1"}}}},
 			Usage: &app.Usage{ContextUsed: 124000, ContextWindow: 1000000},
 			Messages: []*app.Message{
 				{ID: 2, Role: app.RoleUser, Text: "修托盘退出", At: now},
 				{ID: 3, Role: app.RoleAssistant, At: now.Add(-time.Minute), Streaming: true,
 					ExecMode: app.ExecModeRobot,
-					Ack:      "收到，这个我来办。先定位退出链路，摸清后后台推进，做完汇报。",
+					Brief: &app.TaskBrief{Goal: "修托盘退出",
+						Deliverables: []app.BriefItem{{ID: "D1", Text: "完成目标对应的改动并落盘"}},
+						Acceptance:   []app.BriefItem{{ID: "A1", Text: "改动覆盖目标且不越出边界"}}},
+					Ack: "收到。目标：修托盘退出；交付：完成目标对应的改动并落盘；验收：改动覆盖目标且不越出边界。后台推进，做完逐项汇报。",
 					Tools: []*app.ToolCall{
 						{Name: "search_files", State: app.ToolRunning},
 						{Name: "subagent", State: app.ToolRunning,
@@ -53,7 +56,7 @@ func TestRobotExecModeUI(t *testing.T) {
 		tt.Advance(200 * time.Millisecond)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		for _, want := range []string{"机器人模式", "收到，这个我来办", "后台执行中", "2 个子任务并行", "安全护栏", "需要你回答"} {
+		for _, want := range []string{"机器人模式", "目标：修托盘退出", "交付：", "验收：", "后台执行中", "2 个子任务并行", "安全护栏", "需要你回答"} {
 			if !strings.Contains(texts, want) {
 				t.Fatalf("%s 应显示 %q,实际: %q", tc.name, want, texts)
 			}
@@ -65,14 +68,21 @@ func TestRobotExecModeUI(t *testing.T) {
 	m.Streaming = false
 	m.Elapsed = 3 * time.Minute
 	m.Report = &app.ExecReport{
-		Conclusion: "退出链路已修复", Changes: []string{"edit_file tray.go"},
-		Validation: []string{"无验证记录"}, Unfinished: []string{"真机验（阻塞）"},
+		Conclusion: "退出链路已修复",
+		Checks: []app.BriefCheck{
+			{ID: "D1", Text: "完成目标对应的改动并落盘", Done: true, State: "done", Evidence: "改动文件：tray.go"},
+			{ID: "A1", Text: "改动覆盖目标且不越出边界", State: "unverified", Evidence: "无关联 plan 证据，未核对"},
+		},
+		Changes: []string{"tray.go"}, DiffStat: "1 个文件，+3 −1（按写入工具参数计）",
+		Artifacts:  []string{"your_files/ada-chat-windows-amd64.exe"},
+		Validation: []string{"run_shell go test ./...（通过）：ok"},
+		Unfinished: []string{"真机验（阻塞）"}, Risks: []string{"1 项契约无可追溯证据，未核对"},
 	}
 	a.Questions = nil
 	tt := mui.NewTester(u.Root, 1280, 860)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"汇报", "结论", "改动", "未完成", "退出链路已修复", "继续未完成"} {
+	for _, want := range []string{"汇报", "结论", "契约核对", "完成 D1", "未核对 A1", "改动", "tray.go", "产物", "验证", "未完成", "风险", "退出链路已修复", "继续未完成"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("报告应显示 %q,实际: %q", want, texts)
 		}
@@ -81,8 +91,12 @@ func TestRobotExecModeUI(t *testing.T) {
 		t.Fatalf("空段占位不应展示: %q", texts)
 	}
 	uiShot(t, tt, "robot-report-wide.png")
+	// 窄窗汇报同样逐项可见,不挤叠。
 	tt = mui.NewTester(u.Root, 700, 860)
 	tt.Frame()
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "契约核对") || !strings.Contains(texts, "完成 D1") {
+		t.Fatalf("窄窗汇报应含契约核对: %q", texts)
+	}
 	uiShot(t, tt, "robot-report-narrow.png")
 	// 深色同口径截图对照设计稿。
 	a.Prefs.Theme = "dark"

@@ -23,11 +23,11 @@ ignorable: true
 
 | 工具 | 参数 | 说明 |
 |---|---|---|
-| `plan_set` | `title?`、`steps[{content,status?,priority?}]` | 创建或整体替换计划 |
-| `plan_update` | `index`（1 开始）、`status` | 更新某一步 |
+| `plan_set` | `title?`、`steps[{content,status?,priority?,acceptance?,evidence?,briefRefs?}]` | 创建或整体替换计划;`briefRefs` 关联任务契约条目 id(如 `A1`/`D1`) |
+| `plan_update` | `index`（1 开始）、`status`、`evidence?` | 更新某一步;完成时带证据 |
 | `plan_show` | 无 | 查看当前计划 |
 
-约束：最多 50 步、每步内容 ≤ 200 字符、标题 ≤ 100 字符；空状态补 `pending`，
+约束：最多 50 步、每步内容 ≤ 200 字符、标题 ≤ 100 字符、`briefRefs` 每步最多 8 个且须为 `D/A+数字` 形态(大写去重,形态不对报错);空状态补 `pending`，
 空优先级补 `medium`；`plan_update` 的越界 index 与非法 status 都返回工具错误。
 
 工具只能由 agent-loop 调用：`ada:plan` 从调用 ctx 取会话（`session.FromContext`），

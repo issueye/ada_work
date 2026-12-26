@@ -209,7 +209,7 @@ func (u *UI) robotBubbleEvents(c *mui.Context, tk *theme.Tokens, s *app.Session,
 	}
 }
 
-// execReportCard 画机器人模式完成报告:结论/改动/验证/未完成四段,
+// execReportCard 画机器人模式完成报告:结论/契约核对/改动/产物/验证/未完成/风险,
 // 空段不展示;有未完成时给一键继续入口。
 // 去 AI 味:上下发丝线分隔的纯文本段落,不再整卡色块底+主色竖条;
 // 段名小号弱化,条目用短横;继续按钮中性实心。
@@ -242,9 +242,12 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 			}
 		})
 		reportSection(c, tk, "结论", []string{r.Conclusion})
-		reportSection(c, tk, "改动", r.Changes)
+		reportSection(c, tk, "契约核对", briefCheckLines(r))
+		reportSection(c, tk, "改动", changeLines(r))
+		reportSection(c, tk, "产物", r.Artifacts)
 		reportSection(c, tk, "验证", r.Validation)
 		reportSection(c, tk, "未完成", r.Unfinished)
+		reportSection(c, tk, "风险", r.Risks)
 		if text := app.ContinueUnfinishedText(m); text != "" && s != nil &&
 			u.App.Current() != nil && u.App.Current().ID == s.ID && !u.App.Busy() {
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
@@ -297,4 +300,58 @@ func reportSection(c *mui.Context, tk *theme.Tokens, title string, items []strin
 			}
 		}
 	})
+}
+
+// briefCheckLines 把契约核对渲染成逐项一行:状态+条目+证据,可追溯。
+func briefCheckLines(r *app.ExecReport) []string {
+	if r == nil || len(r.Checks) == 0 {
+		return nil
+	}
+	var out []string
+	for _, ck := range r.Checks {
+		state := "未核对"
+		switch {
+		case ck.Done || ck.State == "done":
+			state = "完成"
+		case ck.State == "unfinished":
+			state = "未完成"
+		}
+		line := state + " " + ck.ID + " " + ck.Text
+		if ck.Evidence != "" {
+			line += "（" + ck.Evidence + "）"
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// changeLines 改动段:diff stat 在前、改动文件逐行;无改动返回空,
+// 界面不展示改动段,不伪造。
+func changeLines(r *app.ExecReport) []string {
+	if r == nil || len(r.Changes) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(r.Changes)+1)
+	if r.DiffStat != "" {
+		out = append(out, r.DiffStat)
+	}
+	return append(out, r.Changes...)
+}
+
+// briefLines 执行中展示任务契约:目标/交付/验收,用户能核对接活口径。
+func briefLines(b *app.TaskBrief) []string {
+	if b == nil {
+		return nil
+	}
+	out := []string{"目标：" + b.Goal}
+	for _, it := range b.Deliverables {
+		out = append(out, "交付 "+it.ID+"："+it.Text)
+	}
+	for _, it := range b.Acceptance {
+		out = append(out, "验收 "+it.ID+"："+it.Text)
+	}
+	for _, d := range b.Decisions {
+		out = append(out, "需拍板："+d)
+	}
+	return out
 }

@@ -396,3 +396,39 @@ func TestJSSubagentToolErrors(t *testing.T) {
 		t.Fatalf("越界 allow 应报错: %+v", res2)
 	}
 }
+
+// 派单带契约条目与预期产出:prompt 里明示,details 里留痕供汇报追溯。
+func TestJSSubagentBriefAndExpectedOutput(t *testing.T) {
+	fake := &fakeSubagent{}
+	_, reg, sessions, _ := mountSubagentHelper(t, subagentConfig(), fake)
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub-brief", Workspace: "ws"})
+	kernaltest.NoErr(t, err)
+	ctx := session.WithSession(context.Background(), sess)
+	res, err := reg.Invoke(ctx, seamtools.CallInfo{
+		ID: "call-brief", Name: "subagent", SessionID: sess.ID(), TurnID: "t1", StepID: "s1",
+		Args: json.RawMessage(`{"description":"查护栏","prompt":"查 token 校验","briefRefs":["a1","D1","bogus"],"expectedOutput":"结论+文件:行证据"}`),
+	})
+	if err != nil || res.Status != seamtools.StatusOK {
+		t.Fatalf("调用失败: %v %+v", err, res)
+	}
+	for _, want := range []string{"【契约条目】", "A1、D1", "【预期产出】结论+文件:行证据"} {
+		if !strings.Contains(fake.req.Prompt, want) {
+			t.Fatalf("子任务 prompt 缺 %q: %q", want, fake.req.Prompt)
+		}
+	}
+	if strings.Contains(fake.req.Prompt, "bogus") {
+		t.Fatalf("非法 briefRefs 不应进 prompt: %q", fake.req.Prompt)
+	}
+	var details struct {
+		Subagent struct {
+			BriefRefs      []string `json:"briefRefs"`
+			ExpectedOutput string   `json:"expectedOutput"`
+		} `json:"subagent"`
+	}
+	if err := json.Unmarshal(res.Details, &details); err != nil {
+		t.Fatal(err)
+	}
+	if len(details.Subagent.BriefRefs) != 2 || details.Subagent.ExpectedOutput != "结论+文件:行证据" {
+		t.Fatalf("details 应留契约/预期产出: %+v", details.Subagent)
+	}
+}

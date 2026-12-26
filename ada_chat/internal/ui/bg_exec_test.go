@@ -22,14 +22,17 @@ func TestBgExecDialogUI(t *testing.T) {
 			ID: 1, BotID: 1, Title: "分析 mygo-tailwind", Kind: app.SessionKindMain,
 			ExecMode: app.ExecModeRobot, Updated: now,
 			Todo: &app.Todo{Title: "生成使用说明技能", Steps: []app.TodoStep{
-				{Content: "抓取并分析 README", Status: "in_progress"},
+				{Content: "抓取并分析 README", Status: "in_progress", BriefRefs: []string{"D1"}},
 				{Content: "写技能并检查产物", Status: "pending"},
 			}},
 			Messages: []*app.Message{
 				{ID: 2, Role: app.RoleUser, Text: "分析并生成技能", At: now},
 				{ID: 3, Role: app.RoleAssistant, At: now.Add(-time.Minute), Streaming: true,
 					ExecMode: app.ExecModeRobot, ReasoningElapsed: 20 * time.Second,
-					Ack: "收到，这个我来办。",
+					Brief: &app.TaskBrief{Goal: "分析并生成技能",
+						Deliverables: []app.BriefItem{{ID: "D1", Text: "完成目标对应的改动并落盘"}},
+						Acceptance:   []app.BriefItem{{ID: "A1", Text: "改动覆盖目标且不越出边界"}}},
+					Ack: "收到。目标：分析并生成技能；交付：完成目标对应的改动并落盘；验收：改动覆盖目标且不越出边界。后台推进，做完逐项汇报。",
 					Tools: []*app.ToolCall{
 						{ID: "t1", Name: "read_file", Args: `{"path":"README.zh-CN.md"}`, State: app.ToolDone, Took: time.Second},
 						{ID: "t2", Name: "subagent", State: app.ToolRunning,
@@ -54,7 +57,7 @@ func TestBgExecDialogUI(t *testing.T) {
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		for _, want := range []string{
-			"后台执行", "执行中", "思考约", "计划 0/2", "抓取并分析 README",
+			"后台执行", "执行中", "思考约", "任务契约", "目标：分析并生成技能", "计划 0/2", "抓取并分析 README", "契约 D1",
 			"最近工具（共 2）", "read_file", "子任务（1）", "仓库结构",
 			"查看子会话", "停止本轮", "关闭",
 		} {

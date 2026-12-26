@@ -82,8 +82,12 @@ type Message struct {
 	Ack string `json:"ack,omitempty"`
 	// AckFallback 标记 Ack 仍是宿主模板兜底,AI 首段文本到达后被替换。
 	AckFallback bool `json:"ackFallback,omitempty"`
-	// Report 是机器人模式的完成汇报(结论/改动/验证/未完成),回合收尾时
-	// 由宿主拼装落盘。
+	// Brief 是机器人模式接活时生成的任务契约(目标/交付物/验收/边界/
+	// 需拍板项);先回复/plan/子任务/汇报都引用它的条目 id。AGENT 模式
+	// 与旧会话为空。
+	Brief *TaskBrief `json:"brief,omitempty"`
+	// Report 是机器人模式的完成汇报(契约核对/改动/产物/验证/未完成/
+	// 风险),回合收尾时由宿主拼装落盘。
 	Report *ExecReport `json:"report,omitempty"`
 }
 
@@ -1151,20 +1155,14 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 		preview = "[图片]"
 	}
 	// 编排说明每轮重算；它只进模型上下文，不写进对话记录。
-	// 待注入上下文(旁聊结论带回)与机器人模式要求同路拼入,注入后由
-	// TakePreamble 清空待注入队列。
+	// 待注入上下文(旁聊结论带回)同路拼入,注入后由 TakePreamble
+	// 清空待注入队列。机器人模式契约在 sendToBot 生成并追加。
 	preamble := a.orchPreamble(s)
 	if pending := s.pendingContextText(); pending != "" {
 		if preamble != "" {
 			preamble += "\n\n"
 		}
 		preamble += pending
-	}
-	if a.EffectiveExecMode(s) == ExecModeRobot {
-		if preamble != "" {
-			preamble += "\n\n"
-		}
-		preamble += robotPreamble
 	}
 	s.PendingPreamble = preamble
 	if len(s.Messages) == 0 {
@@ -1333,10 +1331,20 @@ func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 	mode := a.EffectiveExecMode(s)
 	m := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true, ExecMode: mode}
 	if mode == ExecModeRobot {
-		// 机器人模式先回复由 AI 生成(preamble 要求首段文本);发送当刻
-		// 先落宿主模板兜底,AI 首段文本到达即替换(见 BotDelta)。
-		m.Ack = robotAckFallback(s, text)
+		// 接活生成任务契约(继续未完成复用上一轮):先回复按契约确认、
+		// preamble 带契约全文,plan/子任务/汇报引用同一组条目 id。
+		// AGENT 模式不强制契约。先回复优先 AI 首段文本,发送当刻落
+		// 契约确认兜底,AI 首段到达即替换(见 BotDelta)。
+		m.Brief = inheritBrief(s, text)
+		if m.Brief == nil {
+			m.Brief = newTaskBrief(text)
+		}
+		m.Ack = briefAck(m.Brief)
 		m.AckFallback = true
+		if s.PendingPreamble != "" {
+			s.PendingPreamble += "\n\n"
+		}
+		s.PendingPreamble += briefPreamble(m.Brief)
 	}
 	s.Messages = append(s.Messages, m)
 	// 先把「开始」发出去：后面即使启动/发送失败，也会由 BotTurnFailed 发
@@ -2044,7 +2052,13 @@ func (a *App) BeginGatewayTurn(sessionID int, text string) int {
 	mode := a.EffectiveExecMode(s)
 	assistant := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true, ExecMode: mode}
 	if mode == ExecModeRobot {
-		assistant.Ack = robotAckFallback(s, text)
+		// 移动端轮次同样生成契约,桌面先回复/汇报核对口径一致;
+		// 契约 preamble 由网关侧发送路径决定,桌面只做投影。
+		assistant.Brief = inheritBrief(s, text)
+		if assistant.Brief == nil {
+			assistant.Brief = newTaskBrief(text)
+		}
+		assistant.Ack = briefAck(assistant.Brief)
 		assistant.AckFallback = true
 	}
 	s.Messages = append(s.Messages,

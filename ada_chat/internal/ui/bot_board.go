@@ -213,7 +213,7 @@ func (u *UI) botBoardPlan(c *mui.Context, tk *theme.Tokens, todo *app.Todo) {
 func (u *UI) botBoardStepCard(c *mui.Context, tk *theme.Tokens, step app.TodoStep) {
 	mui.Column(c).Gap(spaceSM).Padding(spaceXL).Radius(radiusControl).
 		Background(tk.PrimaryFillQuaternary).Border(1, tk.BorderSecondary).Children(func() {
-		mui.Text(c, step.Content).FontSize(fontLabel).LineHeight(1.5).TextColor(tk.Text)
+		mui.Text(c, planStepLabel(step)).FontSize(fontLabel).LineHeight(1.5).TextColor(tk.Text)
 		if step.Acceptance != "" {
 			mui.Text(c, "验收: "+step.Acceptance).FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
 		}

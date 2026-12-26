@@ -55,6 +55,9 @@ type Step struct {
 	// (跑过的命令+结果/改动文件)。完成判定靠它们核对,不靠模型自报。
 	Acceptance string `json:"acceptance,omitempty"`
 	Evidence   string `json:"evidence,omitempty"`
+	// BriefRefs 关联机器人模式任务契约条目 id(D1/A1…):汇报逐项
+	// 核对靠它把 plan 证据追溯到契约条目。旧事件无此字段照常解码。
+	BriefRefs []string `json:"briefRefs,omitempty"`
 }
 
 // Plan 是一个会话的计划。
@@ -131,6 +134,11 @@ func Normalize(p Plan) (Plan, error) {
 		if len([]rune(s.Evidence)) > MaxEvidenceRune {
 			return Plan{}, fmt.Errorf("第 %d 步证据不能超过 %d 个字符", i+1, MaxEvidenceRune)
 		}
+		refs, err := normalizeBriefRefs(i, s.BriefRefs)
+		if err != nil {
+			return Plan{}, err
+		}
+		s.BriefRefs = refs
 		if s.Priority == "" {
 			s.Priority = PriorityMedium
 		}
@@ -170,7 +178,42 @@ func Text(p Plan) string {
 		if s.Evidence != "" {
 			b.WriteString(" | 证据: " + s.Evidence)
 		}
+		if len(s.BriefRefs) > 0 {
+			b.WriteString(" | 契约: " + strings.Join(s.BriefRefs, ","))
+		}
 		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// MaxBriefRefs 是每步最多关联的契约条目数。
+const MaxBriefRefs = 8
+
+// normalizeBriefRefs 校验契约条目引用:D/A+数字、大写、去重。
+// 形态不对直接报错并给出正确写法,不静默丢弃让汇报核对断链。
+func normalizeBriefRefs(step int, refs []string) ([]string, error) {
+	if len(refs) > MaxBriefRefs {
+		return nil, fmt.Errorf("第 %d 步 briefRefs 最多 %d 个", step+1, MaxBriefRefs)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range refs {
+		r = strings.ToUpper(strings.TrimSpace(r))
+		valid := len(r) >= 2 && len(r) <= 4 && (r[0] == 'D' || r[0] == 'A')
+		if valid {
+			for _, ch := range r[1:] {
+				if ch < '0' || ch > '9' {
+					valid = false
+				}
+			}
+		}
+		if !valid {
+			return nil, fmt.Errorf("第 %d 步 briefRefs %q 形态不对,应为契约条目 id 如 \"A1\"、\"D1\"", step+1, r)
+		}
+		if !seen[r] {
+			seen[r] = true
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }

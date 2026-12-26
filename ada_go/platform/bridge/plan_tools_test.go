@@ -64,12 +64,12 @@ func TestJSPlanTools(t *testing.T) {
 		t.Fatalf("空计划 show 文案不对: %q", got)
 	}
 
-	res := call("plan_set", `{"title":"发布","steps":[{"content":"写代码"},{"content":"跑测试","priority":"high"}]}`)
+	res := call("plan_set", `{"title":"发布","steps":[{"content":"写代码","briefRefs":["a1","D1"]},{"content":"跑测试","priority":"high","briefRefs":["A2"]}]}`)
 	if res.Status != seamtools.StatusOK {
 		t.Fatalf("plan_set 失败: %+v", res)
 	}
 	got := text(res)
-	for _, want := range []string{"# 当前计划: 发布", "1. [ ] 写代码", "2. [ ] 跑测试 (high)"} {
+	for _, want := range []string{"# 当前计划: 发布", "1. [ ] 写代码", "契约: A1,D1", "2. [ ] 跑测试 (high)", "契约: A2"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("plan_set 文本缺少 %q:\n%s", want, got)
 		}

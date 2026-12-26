@@ -22,11 +22,19 @@ const (
 
 // ExecReport 是机器人模式完成后的结构化汇报，宿主在回合收尾时从
 // 最终正文、工具记录与 plan 证据拼出并落盘，不靠模型自觉排版。
+// 批 A 产物化：Checks 逐项核对任务契约，Changes 是改动文件、
+// DiffStat 是按写入工具参数计的增删行、Artifacts 是产物路径/链接、
+// Risks 是未完成之外的风险；无改动时 Changes/DiffStat 为空，界面
+// 不展示改动段，不伪造。旧汇报没有新字段，照常展示四段。
 type ExecReport struct {
-	Conclusion string   `json:"conclusion,omitempty"`
-	Changes    []string `json:"changes,omitempty"`
-	Validation []string `json:"validation,omitempty"`
-	Unfinished []string `json:"unfinished,omitempty"`
+	Conclusion string       `json:"conclusion,omitempty"`
+	Checks     []BriefCheck `json:"checks,omitempty"`
+	Changes    []string     `json:"changes,omitempty"`
+	DiffStat   string       `json:"diffStat,omitempty"`
+	Artifacts  []string     `json:"artifacts,omitempty"`
+	Validation []string     `json:"validation,omitempty"`
+	Unfinished []string     `json:"unfinished,omitempty"`
+	Risks      []string     `json:"risks,omitempty"`
 }
 
 // NormalizeExecMode 把旧值迁移到现行对话模式：detail→agent、quiet→robot；

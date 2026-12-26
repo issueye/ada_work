@@ -2,34 +2,29 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
+	"regexp"
 	"strings"
 )
 
 // robotAckFallback 是机器人模式先回复的宿主兜底:AI 首段文本到达前
-// 先给确认+打算一句,模型直奔工具未产出文本时也留它,不空白等待。
-// 不复述用户原话——那是模板腔;确认收到+先做什么+何时汇报即可。
+// 先按任务契约确认目标/交付物/验收,模型直奔工具未产出文本时也留它,
+// 不空白等待,也不写模板承诺。
 func robotAckFallback(s *Session, text string) string {
-	step := ""
-	if s != nil && s.Todo != nil {
-		for _, st := range s.Todo.Steps {
-			if st.Status == "in_progress" || st.Status == "pending" {
-				step = Clip(st.Content, 60)
-				break
-			}
-		}
+	if b := inheritBrief(s, text); b != nil {
+		return briefAck(b)
 	}
-	if step != "" {
-		return "收到，这个我来办。先" + step + "，摸清情况后在后台推进，做完向你汇报。"
-	}
-	return "收到，这个我来办。我先定个计划分头推进，预计几分钟内能给你阶段结果，做完正式汇报。"
+	return briefAck(newTaskBrief(text))
 }
 
-// robotPreamble 是机器人模式拼进模型上下文的要求:先简单回复再执行、
-// 最后汇报。过程照常执行,收尾保底不受影响。
-const robotPreamble = "【机器人模式】像同事接活一样:先用一两句话简单回复用户——用自己的话确认理解(不要复述原话)、" +
-	"说清打算怎么做(先什么后什么)、给个粗略预计(大概多久或先摸清再报,没把握不要承诺具体时长)," +
-	"这段先回复必须是任何工具调用之前的纯文本;然后开始任务后台执行,过程用户默认不看;" +
-	"最后汇报:最终正文按四段组织:结论 / 改动 / 验证 / 未完成(没有内容的段直接省略,不要写「无」或「无记录」)," +
+// robotPreamble 是机器人模式拼进模型上下文的要求:先按契约确认再执行、
+// 最后逐项汇报。过程照常执行,收尾保底不受影响。契约全文由
+// briefPreamble 追加。
+const robotPreamble = "【机器人模式】像同事接活一样:先用一两句话简单回复用户——按任务契约确认目标/交付物/验收" +
+	"(用自己的话,不要模板承诺具体时长),这段先回复必须是任何工具调用之前的纯文本;" +
+	"然后开始任务后台执行,过程用户默认不看;" +
+	"最后汇报:最终正文按契约逐项核对组织:结论 / 契约核对 / 改动 / 产物 / 验证 / 未完成 / 风险" +
+	"(没有内容的段直接省略,不要写「无」或「无记录」,没有改动不要编改动段)," +
 	"结论用自己的话组织,不要贴错误码、堆栈或中止原文;不要把过程流水账写进汇报。" +
 	"子任务失败时先用已收集的内容汇报,未完成项明示,不要整轮放弃。需要用户拍板时照常 ask_user,不要自行猜测。"
 
@@ -75,9 +70,11 @@ func isValidationTool(c *ToolCall) bool {
 	return false
 }
 
-// buildExecReport 在回合收尾时拼结构化报告。结论取最终正文首段;
-// 改动取写入类工具;验证取验证类工具与 plan 证据;未完成取 plan
-// 未完成步与失败原因。全部来自已有记录,不额外调模型。
+// buildExecReport 在回合收尾时拼产物化汇报。结论取最终正文首段;
+// 改动/diff 取写入类工具的真实参数;产物取改动中的交付文件与正文
+// 链接;验证取验证类工具的真实命令与结果、plan 证据;契约逐项核对
+// 只认关联 plan 步 evidence 与真实工具记录,无证据明示未核对/未完成。
+// 全部来自已有记录,不额外调模型,无改动不伪造改动段。
 func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	if m == nil {
 		return nil
@@ -107,6 +104,9 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	// 子任务已收集的结论:子代理失败/到限回的阶段结论也算已收集,
 	// 汇报保底靠它——子任务全失败也不能零回答。
 	var gathered []string
+	changedFiles := map[string]bool{}
+	added, removed, diffKnown := 0, 0, false
+	validationPassed, validationFailed := "", ""
 	for _, c := range m.Tools {
 		if c == nil {
 			continue
@@ -120,20 +120,35 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 			}
 		}
 		if writeToolNames[strings.ToLower(c.Name)] && c.State == ToolDone {
-			label := c.Name
-			if args := Clip(c.Args, 120); args != "" {
-				label += " " + args
+			for _, f := range toolChangedFiles(c) {
+				if !changedFiles[f] {
+					changedFiles[f] = true
+					add(&r.Changes, f)
+					if isArtifactPath(f) {
+						// 产物与改动同名也要进产物段,不走跨段去重。
+						r.Artifacts = append(r.Artifacts, Clip(f, 240))
+					}
+				}
 			}
-			add(&r.Changes, label)
+			if a, d, ok := toolDiffLines(c); ok {
+				added, removed, diffKnown = added+a, removed+d, true
+			}
 		}
-		if isValidationTool(c) {
-			state := "通过"
-			if c.State == ToolFailed {
-				state = "失败"
-			}
-			label := c.Name + " " + Clip(c.Args, 100) + "（" + state + "）"
+		if isValidationTool(c) && c.State != ToolRunning {
+			label := validationLabel(c)
 			add(&r.Validation, label)
+			if c.State == ToolFailed {
+				validationFailed = label
+			} else if validationPassed == "" {
+				validationPassed = label
+			}
 		}
+	}
+	if len(r.Changes) > 0 && diffKnown {
+		r.DiffStat = fmt.Sprintf("%d 个文件，+%d −%d（按写入工具参数计）", len(r.Changes), added, removed)
+	}
+	for _, link := range artifactLinks(text) {
+		add(&r.Artifacts, link)
 	}
 	if s != nil && s.Todo != nil {
 		for _, step := range s.Todo.Steps {
@@ -144,10 +159,14 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 				label := step.Content
 				if step.Status == "blocked" {
 					label += "（阻塞）"
+					add(&r.Risks, "计划步阻塞："+step.Content)
 				}
 				add(&r.Unfinished, label)
 			}
 		}
+	}
+	if validationFailed != "" {
+		add(&r.Risks, "验证失败："+validationFailed)
 	}
 	if strings.TrimSpace(failReason) != "" {
 		// 未完成段只写人话原因,错误原文留在过程回看里,不进汇报。
@@ -162,8 +181,271 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 			}
 		}
 	}
-	// 空段不占位:没有改动/验证/未完成就不展示该段(UI 按空跳过)。
+	// 契约逐项核对:证据只认关联 plan 步与真实工具记录。
+	if m.Brief != nil {
+		r.Checks = checkBrief(m.Brief, s, r, checkEvidence{
+			validationPassed: validationPassed, validationFailed: validationFailed,
+			failed: strings.TrimSpace(failReason) != "",
+		})
+		unverified := 0
+		for _, ck := range r.Checks {
+			switch ck.State {
+			case "unfinished":
+				add(&r.Unfinished, "契约未完成 "+ck.ID+"："+ck.Text)
+			case "unverified":
+				unverified++
+			}
+		}
+		if unverified > 0 {
+			add(&r.Risks, fmt.Sprintf("%d 项契约无可追溯证据，未核对（plan 步未关联 briefRefs 或无 evidence）", unverified))
+		}
+		for _, d := range m.Brief.Decisions {
+			add(&r.Risks, "需拍板："+d)
+		}
+	}
+	// 空段不占位:没有改动/产物/验证/未完成/风险就不展示该段。
 	return r
+}
+
+type checkEvidence struct {
+	validationPassed string
+	validationFailed string
+	failed           bool
+}
+
+// checkBrief 逐项核对契约。判定顺序:关联 plan 步(完成+evidence=完成,
+// 未完成=未完成)→ 宿主客观证据(改动文件/验证通过/结论本身)→
+// 本轮失败则未完成 → 否则未核对,不冒充完成。
+func checkBrief(b *TaskBrief, s *Session, r *ExecReport, ev checkEvidence) []BriefCheck {
+	var checks []BriefCheck
+	for _, it := range b.items() {
+		ck := BriefCheck{ID: it.ID, Text: it.Text, State: "unverified",
+			Evidence: "无关联 plan 证据，未核对"}
+		// 关联 plan 步:任一步完成且带 evidence 即有据;有关联但未完成
+		// 记未完成,不被客观证据掩盖。
+		linked, linkedDone := false, false
+		if s != nil && s.Todo != nil {
+			for _, step := range s.Todo.Steps {
+				if !containsRef(step.BriefRefs, it.ID) {
+					continue
+				}
+				linked = true
+				if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
+					linkedDone = true
+					ck.State, ck.Done = "done", true
+					ck.Evidence = "plan「" + Clip(step.Content, 60) + "」证据：" + Clip(step.Evidence, 160)
+					break
+				}
+			}
+		}
+		if linked && !linkedDone {
+			ck.State = "unfinished"
+			ck.Evidence = "关联 plan 步未完成或无 evidence"
+			checks = append(checks, ck)
+			continue
+		}
+		if ck.Done {
+			checks = append(checks, ck)
+			continue
+		}
+		switch {
+		case strings.Contains(it.Text, "改动并落盘") && len(r.Changes) > 0:
+			ck.State, ck.Done = "done", true
+			ck.Evidence = "改动文件：" + Clip(strings.Join(r.Changes, "、"), 160)
+		case (strings.Contains(it.Text, "测试") || strings.Contains(it.Text, "验证")) && ev.validationPassed != "":
+			ck.State, ck.Done = "done", true
+			ck.Evidence = ev.validationPassed
+		case (strings.Contains(it.Text, "测试") || strings.Contains(it.Text, "验证")) && ev.validationFailed != "":
+			ck.State = "unfinished"
+			ck.Evidence = ev.validationFailed
+		case (strings.Contains(it.Text, "分析结论") || strings.Contains(it.Text, "直接答复")) &&
+			r.Conclusion != "" && !isPlaceholderConclusion(r.Conclusion):
+			ck.State, ck.Done = "done", true
+			ck.Evidence = "汇报结论段"
+		case strings.Contains(it.Text, "未完成与风险明示"):
+			ck.State, ck.Done = "done", true
+			ck.Evidence = "本汇报契约核对/未完成/风险段"
+		case ev.failed:
+			ck.State = "unfinished"
+			ck.Evidence = "本轮未完成，无完成证据"
+		}
+		checks = append(checks, ck)
+	}
+	return checks
+}
+
+func containsRef(refs []string, id string) bool {
+	for _, r := range refs {
+		if strings.EqualFold(strings.TrimSpace(r), id) {
+			return true
+		}
+	}
+	return false
+}
+
+// toolArgsMap 解析工具参数 JSON;非 JSON 返回 nil。
+func toolArgsMap(c *ToolCall) map[string]any {
+	var args map[string]any
+	raw := strings.TrimSpace(strings.TrimPrefix(c.Args, "\ufeff"))
+	if raw == "" || json.Unmarshal([]byte(raw), &args) != nil {
+		return nil
+	}
+	return args
+}
+
+func argString(args map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// toolChangedFiles 从写入工具真实参数取改动文件;参数不是 JSON 时
+// 短参数按路径处理(旧记录),长参数不猜。
+func toolChangedFiles(c *ToolCall) []string {
+	args := toolArgsMap(c)
+	if args == nil {
+		if p := strings.TrimSpace(c.Args); p != "" && len([]rune(p)) <= 200 && !strings.Contains(p, " ") {
+			return []string{p}
+		}
+		return nil
+	}
+	var out []string
+	if p := argString(args, "path", "file", "filePath", "to", "target"); p != "" {
+		out = append(out, strings.TrimSpace(p))
+	}
+	if strings.ToLower(c.Name) == "apply_patch" {
+		patch := argString(args, "patch", "input", "content")
+		for _, line := range strings.Split(patch, "\n") {
+			line = strings.TrimSpace(line)
+			for _, pre := range []string{"*** Update File: ", "*** Add File: ", "*** Delete File: ", "diff --git a/"} {
+				if strings.HasPrefix(line, pre) {
+					f := strings.TrimSpace(strings.TrimPrefix(line, pre))
+					if i := strings.Index(f, " b/"); i > 0 {
+						f = f[:i]
+					}
+					if f != "" {
+						out = append(out, f)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// toolDiffLines 按写入参数计增删行:write_file 记内容行数,edit_file
+// 记 old/new 的行多重集差。参数不全时 ok=false,不编 diff stat。
+func toolDiffLines(c *ToolCall) (added, removed int, ok bool) {
+	args := toolArgsMap(c)
+	if args == nil {
+		return 0, 0, false
+	}
+	switch strings.ToLower(c.Name) {
+	case "write_file", "create_file":
+		content, has := args["content"].(string)
+		if !has {
+			content, has = args["text"].(string)
+		}
+		if !has {
+			return 0, 0, false
+		}
+		return len(textLines(content)), 0, true
+	case "edit_file":
+		oldText, hasOld := args["old"].(string)
+		newText, hasNew := args["new"].(string)
+		if !hasOld || !hasNew {
+			return 0, 0, false
+		}
+		count := map[string]int{}
+		for _, l := range textLines(oldText) {
+			count[l]++
+		}
+		for _, l := range textLines(newText) {
+			if count[l] > 0 {
+				count[l]--
+			} else {
+				added++
+			}
+		}
+		for _, n := range count {
+			removed += n
+		}
+		return added, removed, true
+	}
+	return 0, 0, false
+}
+
+func textLines(s string) []string {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	if s == "" {
+		return nil
+	}
+	lines := strings.Split(s, "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
+
+// isArtifactPath 判断改动文件是不是交付产物(可执行/文档/压缩包或
+// 交付目录),普通源码只进改动段不重复进产物段。
+func isArtifactPath(p string) bool {
+	lower := strings.ToLower(strings.ReplaceAll(p, "\\", "/"))
+	if strings.Contains(lower, "your_files/") || strings.Contains(lower, "/dist/") {
+		return true
+	}
+	for _, ext := range []string{".exe", ".zip", ".pdf", ".png", ".jpg", ".dmg", ".msi", ".apk"} {
+		if strings.HasSuffix(lower, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+var artifactLinkRe = regexp.MustCompile(`https?://[^\s)）】"']+`)
+
+// artifactLinks 取正文里的产物链接(发布/下载地址),限 5 条。
+func artifactLinks(text string) []string {
+	var out []string
+	for _, link := range artifactLinkRe.FindAllString(text, -1) {
+		out = append(out, strings.TrimRight(link, ".,;，。；"))
+		if len(out) >= 5 {
+			break
+		}
+	}
+	return out
+}
+
+// validationLabel 拼验证证据:真实命令 + 通过/失败 + 结果首行,
+// 结论可追溯到命令结果,不只写工具名。
+func validationLabel(c *ToolCall) string {
+	cmd := ""
+	if args := toolArgsMap(c); args != nil {
+		cmd = argString(args, "command", "cmd", "script")
+	}
+	if cmd == "" {
+		cmd = strings.TrimSpace(c.Args)
+	}
+	state := "通过"
+	if c.State == ToolFailed {
+		state = "失败"
+	}
+	label := c.Name
+	if cmd != "" {
+		label += " " + Clip(cmd, 120)
+	}
+	label += "（" + state + "）"
+	for _, line := range strings.Split(c.Result, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && line != "(无输出)" {
+			label += "：" + Clip(line, 100)
+			break
+		}
+	}
+	return label
 }
 
 // isPlaceholderConclusion 判断结论是不是宿主占位/中止原文而非机器人组织的话。
@@ -247,7 +529,11 @@ func ContinueUnfinishedText(m *Message) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("继续上一轮未完成的部分。先用已收集的内容收敛,不要从头重做。未完成项:\n")
+	b.WriteString("继续上一轮未完成的部分。先用已收集的内容收敛,不要从头重做。")
+	if m.Brief != nil {
+		b.WriteString("沿用同一任务契约,目标:" + m.Brief.Goal + "。")
+	}
+	b.WriteString("未完成项:\n")
 	for _, it := range m.Report.Unfinished {
 		b.WriteString("- " + it + "\n")
 	}
@@ -263,7 +549,7 @@ func ContinueUnfinishedText(m *Message) string {
 		b.WriteString("失败的子任务用 childSessionId 续派同一子会话带上下文继续:" +
 			strings.Join(children, "；") + "。\n")
 	}
-	b.WriteString("做完按机器人模式汇报。")
+	b.WriteString("做完按契约逐项核对汇报。")
 	return b.String()
 }
 

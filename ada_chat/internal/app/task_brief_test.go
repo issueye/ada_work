@@ -1,0 +1,146 @@
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+// 同题一致:接活契约、先回复、preamble、plan 关联、汇报核对引用
+// 同一目标与同一组条目 id。
+func TestTaskBriefSameTopicAcrossAckPlanReport(t *testing.T) {
+	a := modesApp()
+	a.normalizeSessionKinds()
+	main := a.MainSession(1)
+	main.ExecMode = ExecModeRobot
+	a.ActiveID = main.ID
+	a.Draft = "修托盘退出残留。验收：退出后无残留进程"
+	a.Send() // 无引擎当场失败,但契约/先回复/preamble 已生成
+	last := main.Messages[len(main.Messages)-1]
+	if last.Brief == nil || !strings.Contains(last.Brief.Goal, "托盘退出") {
+		t.Fatalf("接活应生成契约且目标同题: %+v", last.Brief)
+	}
+	for _, want := range []string{"目标：", "托盘退出", "交付：", "验收："} {
+		if !strings.Contains(last.Ack, want) {
+			t.Fatalf("先回复应按契约确认,缺 %q: %q", want, last.Ack)
+		}
+	}
+	for _, want := range []string{"任务契约", last.Brief.Goal, "A1", "D1", "briefRefs", "expectedOutput", "退出后无残留进程"} {
+		if !strings.Contains(main.PendingPreamble, want) {
+			t.Fatalf("preamble 应带契约全文,缺 %q", want)
+		}
+	}
+	// 用户明说的验收并入契约。
+	found := false
+	for _, it := range last.Brief.Acceptance {
+		if strings.Contains(it.Text, "退出后无残留进程") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("明说验收应并入契约: %+v", last.Brief.Acceptance)
+	}
+	// plan 关联同一条目 id 后,汇报逐项核对同一组 id。
+	s := &Session{Todo: &Todo{Steps: []TodoStep{
+		{Content: "修退出链路", Status: "completed", Evidence: "go test ./internal/ui/ 通过", BriefRefs: []string{"A1", "D1"}},
+		{Content: "跑全量验证", Status: "completed", Evidence: "go vet ./... 通过", BriefRefs: []string{"A2"}},
+	}}}
+	m := &Message{
+		Brief: last.Brief,
+		Text:  "托盘退出残留已修复。",
+		Tools: []*ToolCall{
+			{Name: "edit_file", State: ToolDone, Args: `{"path":"tray.go","old":"a\nb","new":"a\nc\nd"}`},
+			{Name: "write_file", State: ToolDone, Args: `{"path":"your_files/ada-chat-windows-amd64.exe","content":"bin"}`},
+			{Name: "run_shell", State: ToolDone, Args: `{"command":"go test ./internal/ui/ -count=1"}`, Result: "ok  ada_chat/internal/ui  1.2s"},
+		},
+	}
+	r := buildExecReport(s, m, "")
+	if len(r.Checks) != len(last.Brief.items()) {
+		t.Fatalf("汇报应逐项核对全部契约条目: %+v", r.Checks)
+	}
+	byID := map[string]BriefCheck{}
+	for _, ck := range r.Checks {
+		byID[ck.ID] = ck
+	}
+	if !byID["A1"].Done || !strings.Contains(byID["A1"].Evidence, "plan") {
+		t.Fatalf("A1 应由关联 plan 证据核对完成: %+v", byID["A1"])
+	}
+	if !byID["D1"].Done || byID["D1"].Evidence == "" {
+		t.Fatalf("D1 应有可追溯证据: %+v", byID["D1"])
+	}
+	if !byID["A2"].Done || !strings.Contains(byID["A2"].Evidence, "go vet") {
+		t.Fatalf("A2 应追溯到真实验证命令: %+v", byID["A2"])
+	}
+	if len(r.Changes) != 2 || !strings.Contains(r.DiffStat, "2 个文件") || !strings.Contains(r.DiffStat, "+") {
+		t.Fatalf("改动/diff stat 不符: changes=%v diff=%q", r.Changes, r.DiffStat)
+	}
+	if len(r.Artifacts) != 1 || !strings.Contains(r.Artifacts[0], ".exe") {
+		t.Fatalf("产物应含交付 exe: %v", r.Artifacts)
+	}
+	if len(r.Validation) == 0 || !strings.Contains(r.Validation[0], "go test ./internal/ui/") ||
+		!strings.Contains(r.Validation[0], "ok") {
+		t.Fatalf("验证应含真实命令与结果: %v", r.Validation)
+	}
+}
+
+// 无改动不伪造:分析轮没有写入工具,改动/diff 为空;无证据条目标
+// 未核对进风险,不冒充完成、不进未完成触发一键继续。
+func TestTaskBriefNoChangesNoFabrication(t *testing.T) {
+	b := newTaskBrief("分析 ada_kaki 还有哪些值得优化的地方")
+	if b == nil || len(b.Deliverables) != 1 {
+		t.Fatalf("分析任务契约不符: %+v", b)
+	}
+	m := &Message{Brief: b, Text: "结论:索引可增量。", Tools: []*ToolCall{
+		{Name: "read_file", State: ToolDone, Args: `{"path":"index.go"}`},
+	}}
+	r := buildExecReport(nil, m, "")
+	if len(r.Changes) != 0 || r.DiffStat != "" || len(r.Artifacts) != 0 {
+		t.Fatalf("无改动不应伪造改动段: %+v", r)
+	}
+	for _, ck := range r.Checks {
+		if ck.ID == "A1" && (ck.Done || ck.State != "unverified") {
+			t.Fatalf("无证据验收应未核对而非完成: %+v", ck)
+		}
+	}
+	if len(r.Unfinished) != 0 {
+		t.Fatalf("未核对不应进未完成: %v", r.Unfinished)
+	}
+	if !strings.Contains(strings.Join(r.Risks, "\n"), "未核对") {
+		t.Fatalf("未核对应进风险明示: %v", r.Risks)
+	}
+}
+
+// AGENT 模式不强制契约;继续未完成复用同一契约;旧 JSON 兼容。
+func TestTaskBriefAgentLightContinueInheritLegacy(t *testing.T) {
+	a := modesApp()
+	a.normalizeSessionKinds()
+	main := a.MainSession(1)
+	main.ExecMode = ExecModeAgent
+	a.ActiveID = main.ID
+	a.Draft = "修托盘退出"
+	a.Send()
+	last := main.Messages[len(main.Messages)-1]
+	if last.Brief != nil || strings.Contains(main.PendingPreamble, "任务契约") {
+		t.Fatalf("AGENT 不应强制契约: brief=%+v", last.Brief)
+	}
+
+	brief := newTaskBrief("修托盘退出")
+	s := &Session{Messages: []*Message{{Role: RoleAssistant, Brief: brief,
+		Report: &ExecReport{Unfinished: []string{"真机验"}}}}}
+	text := ContinueUnfinishedText(s.Messages[0])
+	if !strings.Contains(text, "沿用同一任务契约") || inheritBrief(s, text) != brief {
+		t.Fatalf("继续未完成应复用同一契约: %q", text)
+	}
+
+	var legacy Message
+	if err := json.Unmarshal([]byte(`{"id":1,"role":1,"text":"旧","report":{"conclusion":"好","changes":["x.go"]}}`), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Brief != nil || legacy.Report == nil || len(legacy.Report.Checks) != 0 {
+		t.Fatalf("旧会话应兼容无契约汇报: %+v", legacy)
+	}
+	raw, err := json.Marshal(&Message{Brief: brief, Report: &ExecReport{Checks: []BriefCheck{{ID: "A1", Done: true, State: "done"}}}})
+	if err != nil || !strings.Contains(string(raw), `"brief"`) || !strings.Contains(string(raw), `"checks"`) {
+		t.Fatalf("契约/核对落盘字段缺失: %s %v", raw, err)
+	}
+}

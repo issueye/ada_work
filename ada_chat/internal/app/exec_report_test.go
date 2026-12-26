@@ -90,11 +90,17 @@ func TestBuildExecReportSubagentFailureFallback(t *testing.T) {
 	}
 }
 
-// 先回复兜底不复述原话;一键继续带未完成项与子会话续派 id。
+// 先回复兜底按契约确认目标/交付/验收,不写模板承诺;一键继续带
+// 未完成项与子会话续派 id。
 func TestRobotAckFallbackAndContinueText(t *testing.T) {
 	ack := robotAckFallback(nil, "分析 ada_kaki 还有哪些值得优化的地方")
-	if strings.Contains(ack, "ada_kaki") || !strings.Contains(ack, "收到") {
-		t.Fatalf("兜底不应模板复述问题: %q", ack)
+	for _, want := range []string{"收到", "目标：", "交付：", "验收："} {
+		if !strings.Contains(ack, want) {
+			t.Fatalf("兜底应按契约确认,缺 %q: %q", want, ack)
+		}
+	}
+	if strings.Contains(ack, "预计") || strings.Contains(ack, "几分钟") {
+		t.Fatalf("兜底不应模板承诺时长: %q", ack)
 	}
 	m := &Message{
 		Report: &ExecReport{Unfinished: []string{"子任务未完成：安全护栏"}},

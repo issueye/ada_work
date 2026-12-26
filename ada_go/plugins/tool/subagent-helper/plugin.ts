@@ -113,6 +113,7 @@ function defaultPrompt(s: Settings): string {
   out += "- 什么时候用:只读探索/独立审查、多个互不依赖的调查、任务会产生大量日志或中间结果、需要隔离上下文时。\n"
   out += "- 什么时候不用:答案只差一步、必须用到父对话里未写进 prompt 的上下文、需要连续多轮追问同一件事时。\n"
   out += "- 怎么用:description 写一句话任务名;prompt 必须自包含(子代理看不到父对话),写清目标、范围、约束与验收标准;"
+  out += "有任务契约时带 briefRefs(相关条目 id,如 A1/D1)与 expectedOutput(预期产出:回什么、什么形态),子代理按预期产出收尾;"
   out += "可用 context 补充文件片段、报错或约束。\n"
   out += "- 可用档案:"
   for (let i = 0; i < s.names.length; i++) {
@@ -186,6 +187,15 @@ export function apply(ctx: Ctx, config?: Config): void {
           prompt: { type: "string", description: "完整任务说明;子代理看不到父对话" },
           context: { type: "string", description: "可选补充数据(片段、约束、验收标准)" },
           childSessionId: { type: "string", description: "可选:续派既有子会话的 id(上次结果里的子会话),带上下文继续,不新建" },
+          briefRefs: {
+            type: "array",
+            items: { type: "string" },
+            description: "可选:本子任务关联的任务契约条目 id,如 [\"A1\",\"D1\"]",
+          },
+          expectedOutput: {
+            type: "string",
+            description: "可选:预期产出——子代理应回什么、什么形态(如结论+文件:行证据/改动文件清单/验证命令结果)",
+          },
         },
       },
     },
@@ -212,6 +222,12 @@ export function apply(ctx: Ctx, config?: Config): void {
       let fullPrompt = prompt
       const extra = String((args && args.context) || "").trim()
       if (extra !== "") fullPrompt += "\n\n补充上下文:\n" + extra
+      const briefRefs = (Array.isArray(args && args.briefRefs) ? args.briefRefs : [])
+        .map((r: any) => String(r || "").trim().toUpperCase())
+        .filter((r: string) => /^[AD][0-9]+$/.test(r))
+      const expectedOutput = String((args && args.expectedOutput) || "").trim()
+      if (briefRefs.length > 0) fullPrompt += "\n\n【契约条目】本子任务对应任务契约 " + briefRefs.join("、") + ",结论要能逐项核对这些条目。"
+      if (expectedOutput !== "") fullPrompt += "\n\n【预期产出】" + expectedOutput + "\n按预期产出组织最终回复;做不到的部分明示未完成与原因,不要用过程流水账代替产出。"
 
       let res: SubagentResult
       try {
@@ -266,6 +282,8 @@ export function apply(ctx: Ctx, config?: Config): void {
           childSessionId: res.childSessionId || "",
           agent: name,
           description: String((args && args.description) || ""),
+          briefRefs,
+          expectedOutput,
           model: res.model || "",
           status,
           steps: Number(res.steps) || 0,

@@ -26,6 +26,7 @@ type Step = {
   priority?: string
   acceptance?: string
   evidence?: string
+  briefRefs?: string[]
 }
 
 type Plan = {
@@ -50,6 +51,7 @@ function planText(p: Plan): string {
     if (s.priority === "high") line += " (high)"
     if (s.acceptance) line += " | 验收: " + s.acceptance
     if (s.evidence) line += " | 证据: " + s.evidence
+    if (Array.isArray(s.briefRefs) && s.briefRefs.length > 0) line += " | 契约: " + s.briefRefs.join(",")
     lines.push(line)
   }
   return lines.join("\n")
@@ -59,7 +61,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: SET_TOOL,
-      summary: "创建或整体替换当前会话的计划;每步尽量写 acceptance(验收标准),完成时用 plan_update 带 evidence(命令+结果)",
+      summary: "创建或整体替换当前会话的计划;每步尽量写 acceptance(验收标准)并用 briefRefs 关联任务契约条目 id(如 A1/D1),完成时用 plan_update 带 evidence(命令+结果)",
       input: {
         type: "object",
         required: ["steps"],
@@ -77,6 +79,11 @@ export function apply(ctx: Ctx): void {
                 priority: { type: "string", enum: ["high", "medium", "low"] },
                 acceptance: { type: "string", description: "验收标准:怎么算这一步做完" },
                 evidence: { type: "string", description: "完成证据:跑过的命令+结果/改动文件" },
+                briefRefs: {
+                  type: "array",
+                  items: { type: "string" },
+                  description: "关联的任务契约条目 id,如 [\"A1\",\"D1\"];机器人模式汇报逐项核对靠它追溯",
+                },
               },
             },
           },
