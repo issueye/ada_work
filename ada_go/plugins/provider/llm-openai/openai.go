@@ -475,7 +475,8 @@ func toWireMessages(msgs []llm.Message) []wireMessage {
 		out = append(out, wm)
 	}
 	flush()
-	return out
+	// 出站最后一道配对修复,见 pairing.go。
+	return repairWirePairing(out)
 }
 
 // imageDataURL 把 image 块的 Resource 转成 OpenAI 能收的 URL:
@@ -556,11 +557,17 @@ func fromWireChoice(ch wireChoice, usage wireUsage) (llm.Response, error) {
 	if ch.Message.ReasoningContent != "" {
 		msg.Content = append(msg.Content, llm.Block{Kind: llm.BlockReasoning, Text: ch.Message.ReasoningContent})
 	}
-	calls := make([]llm.ToolCall, 0, len(ch.Message.ToolCalls))
 	fin := finishReason(ch.FinishReason)
-	for _, tc := range ch.Message.ToolCalls {
+	ids := make([]string, len(ch.Message.ToolCalls))
+	names := make([]string, len(ch.Message.ToolCalls))
+	for i, tc := range ch.Message.ToolCalls {
+		ids[i], names[i] = tc.ID, tc.Function.Name
+	}
+	calls := make([]llm.ToolCall, 0, len(ch.Message.ToolCalls))
+	for _, i := range normalizeCallIDs(ids, names) {
+		tc := ch.Message.ToolCalls[i]
 		args := normalizeToolArgs(tc.Function.Name, tc.Function.Arguments, fin)
-		calls = append(calls, llm.ToolCall{ID: tc.ID, Name: tc.Function.Name, Args: args})
+		calls = append(calls, llm.ToolCall{ID: ids[i], Name: tc.Function.Name, Args: args})
 	}
 	msg.ToolCalls = calls
 	return llm.Response{
@@ -572,14 +579,17 @@ func fromWireChoice(ch wireChoice, usage wireUsage) (llm.Response, error) {
 // fromWireCalls 汇总流式工具参数：非法或被 length 截断的参数不中断整个模型请求，
 // 而是包装成合法 JSON 交给 tools 层返回工具错误给模型修正（见 tool_args.go）。
 func fromWireCalls(calls map[int]*wireToolCall, finish llm.FinishReason) []llm.ToolCall {
-	out := make([]llm.ToolCall, 0, len(calls))
-	for i := 0; i < len(calls); i++ {
-		tc := calls[i]
-		if tc == nil {
-			continue
-		}
+	idx := sortedCallIndexes(calls)
+	ids := make([]string, len(idx))
+	names := make([]string, len(idx))
+	for k, i := range idx {
+		ids[k], names[k] = calls[i].ID, calls[i].Function.Name
+	}
+	out := make([]llm.ToolCall, 0, len(idx))
+	for _, k := range normalizeCallIDs(ids, names) {
+		tc := calls[idx[k]]
 		args := normalizeToolArgs(tc.Function.Name, tc.Function.Arguments, finish)
-		out = append(out, llm.ToolCall{ID: tc.ID, Name: tc.Function.Name, Args: args})
+		out = append(out, llm.ToolCall{ID: ids[k], Name: tc.Function.Name, Args: args})
 	}
 	return out
 }
@@ -633,6 +643,11 @@ func statusError(status int, body string) error {
 		body = body[:512]
 	}
 	msg := fmt.Sprintf("模型端点返回 HTTP %d: %s", status, body)
+	if status == http.StatusBadRequest && isToolPairingError(body) {
+		// 配对 400 说人话:出站已自动修复,仍被拒多半是端点更严或历史
+		// 损坏超出修复范围,给用户可执行的下一步而不是英文原文。
+		msg = "模型端点拒绝了请求:历史里工具调用与工具结果配对不一致(HTTP 400)。宿主已自动修复配对,仍被拒请新开会话重试。端点原文: " + body
+	}
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return seamerr.New(seamerr.ErrAuth, ProviderName, msg, false)

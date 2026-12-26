@@ -103,39 +103,48 @@ func TestToWireMessagesToolImage(t *testing.T) {
 	}
 
 	// 只剩图片的 tool 消息不能发空 content;两张图共用一条 user 消息。
+	// (带上 assistant 调用:孤儿 tool 结果会被配对修复降级,见 pairing_test.go。)
+	shot2 := shot
+	shot2.Meta = meta("c2")
 	wire = toWireMessages([]llm.Message{
+		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{{ID: "c1", Name: "computer_screenshot"}, {ID: "c2", Name: "computer_screenshot"}}},
 		{Role: llm.RoleTool, Content: []llm.Block{shot}},
-		{Role: llm.RoleTool, Content: []llm.Block{shot}},
+		{Role: llm.RoleTool, Content: []llm.Block{shot2}},
 	})
-	if len(wire) != 3 || wire[0].Content != toolImageNote || wire[1].Content != toolImageNote {
+	if len(wire) != 4 || wire[1].Content != toolImageNote || wire[2].Content != toolImageNote {
 		t.Fatalf("只剩图片的 tool 消息应带占位文字:%+v", wire)
 	}
-	if parts, ok = wire[2].Content.([]wireContentPart); !ok || len(parts) != 4 {
-		t.Fatalf("两张图应共用一条 user 消息:%#v", wire[2].Content)
+	if parts, ok = wire[3].Content.([]wireContentPart); !ok || len(parts) != 4 {
+		t.Fatalf("两张图应共用一条 user 消息:%#v", wire[3].Content)
 	}
 
 	// 没有图片时消息条数与内容都不变;图片之后的普通消息照常排在其后。
 	plain := []llm.Message{
+		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{{ID: "c1", Name: "read_file"}}},
 		{Role: llm.RoleTool, Content: []llm.Block{{Kind: llm.BlockText, Text: "只有文字", Meta: meta("c1")}}},
 		{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "好的"}}},
 	}
 	wire = toWireMessages(plain)
-	if len(wire) != 2 || wire[0].Content != "只有文字" || wire[1].Content != "好的" {
+	if len(wire) != 3 || wire[1].Content != "只有文字" || wire[2].Content != "好的" {
 		t.Fatalf("没有图片时 wire 不应改变:%+v", wire)
 	}
 	wire = toWireMessages([]llm.Message{
+		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{{ID: "c1", Name: "computer_screenshot"}}},
 		{Role: llm.RoleTool, Content: []llm.Block{shot}},
 		{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "看到了"}}},
 	})
-	if len(wire) != 3 || wire[1].Role != "user" || wire[2].Role != "assistant" {
+	if len(wire) != 4 || wire[2].Role != "user" || wire[3].Role != "assistant" {
 		t.Fatalf("user 消息应紧跟在 tool 消息之后:%+v", wire)
 	}
 
 	// Resource 为空的图片块照旧忽略,不会凭空补一条 user 消息。
 	empty := shot
 	empty.Resource = "  "
-	wire = toWireMessages([]llm.Message{{Role: llm.RoleTool, Content: []llm.Block{empty}}})
-	if len(wire) != 1 || wire[0].Content != "" {
-		t.Fatalf("空图片块应被忽略:%+v", wire)
+	wire = toWireMessages([]llm.Message{
+		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{{ID: "c1", Name: "computer_screenshot"}}},
+		{Role: llm.RoleTool, Content: []llm.Block{empty}},
+	})
+	if len(wire) != 2 || wire[1].Content != missingWireResultText {
+		t.Fatalf("空图片块应被忽略,空结果补占位:%+v", wire)
 	}
 }

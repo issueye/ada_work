@@ -786,7 +786,9 @@ func (a *Agent) render(sess session.Session) []llm.Message {
 			Content: []llm.Block{{Kind: llm.BlockText, Text: planseam.Text(*latestPlan)}},
 		})
 	}
-	return out
+	// 出站前修复 tool_calls/结果配对(inject 插队、中止缺结果、压缩孤儿、
+	// 空/重复 id):配对坏一条,端点整请求 400 整轮中断。见 history_repair.go。
+	return repairToolPairing(out)
 }
 
 // originOf 标记工具调用来源:根会话是 model,子代理是 subagent:<agent>。
