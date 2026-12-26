@@ -11,8 +11,10 @@ package watchpolicy
 // 所以文案必须明示这是软预算,并建议下一轮调低档位/拆任务。
 //
 // 计量口径:供应商报的 reasoning_tokens(⊆ 输出 token),经
-// agent/usage 事件的本轮累计值进来。不报的供应商恒 0,不触发、
-// 不估算——拿思考文本字数估 token 再降档是伪造计量。
+// agent/usage 事件的本轮累计值进来。批 X:不报的供应商(deepseek
+// 经网关实测不报)改用本轮 outputTokens 估算触发降档——定位轮
+// 输出绝大部分是思考,output 是思考的上界;文案明示估算,不冒充
+// 精确计量。没有估算时思考 max 全程烧 327K output 无人拦。
 
 import (
 	"fmt"
@@ -61,7 +63,12 @@ func (t *tracker) reasoningDowngrade(sessionID, turnID string) (string, *Alert) 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	st := t.state(sessionID, turnID)
-	notches := st.reasoningTokens / budget
+	// 批 X 估算计量:报了 reasoning 用真值;没报用 output 上界估算。
+	effective, estimated := st.reasoningTokens, false
+	if effective == 0 && st.outputTokens > 0 {
+		effective, estimated = st.outputTokens, true
+	}
+	notches := effective / budget
 	if notches == 0 {
 		return "", nil
 	}
@@ -73,7 +80,7 @@ func (t *tracker) reasoningDowngrade(sessionID, turnID string) (string, *Alert) 
 			SessionID: sessionID,
 			Reasons:   []string{ReasonReasoningBudget},
 			Level:     "warning",
-			Text:      reasoningBudgetText(st.reasoningTokens, st.outputTokens, budget, t.conf.ReasoningEffort, target, downgraded),
+			Text:      reasoningBudgetText(effective, st.outputTokens, budget, t.conf.ReasoningEffort, target, downgraded, estimated),
 		}
 	}
 	return target, alert
@@ -104,12 +111,15 @@ func downgradeTarget(current string, notches int) (string, bool) {
 
 // reasoningBudgetText 是超限明示文案:注入模型 + 上报宿主同一份,
 // 用户在监听事件里看到的就是模型收到的。明说软预算边界与下一步。
-func reasoningBudgetText(reasoning, output, budget int, current, target string, downgraded bool) string {
+func reasoningBudgetText(reasoning, output, budget int, current, target string, downgraded, estimated bool) string {
 	share := ""
-	if output > 0 {
+	if output > 0 && !estimated {
 		share = fmt.Sprintf("(占本轮输出 %d%%)", reasoning*100/output)
 	}
 	head := fmt.Sprintf("【监听提醒】本轮思考已烧 %d token%s,超过思考软预算 %d。", reasoning, share, budget)
+	if estimated {
+		head = fmt.Sprintf("【监听提醒】本轮输出已烧 %d token(上游不报 reasoning_tokens,按输出估算思考),超过思考软预算 %d。", reasoning, budget)
+	}
 	switch {
 	case downgraded:
 		return head + fmt.Sprintf("后续步思考档位已由 %s 降为 %s(每多烧一个预算再降一档,下限 low),任务不停轮;这是软预算不是硬上限,单步思考仍可能超支。收敛做法:基于已有信息落盘/派 subagent/明示阻塞,不要继续长思考;下一轮建议把思考等级调低或拆小任务。", current, target)

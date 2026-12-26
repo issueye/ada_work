@@ -31,7 +31,8 @@
 // 累计超预算(默认 6 万)后,后续步经 llm.Request.ReasoningEffort
 // 逐级降档(每多烧一个预算降一档,下限 low)并明示,不停轮。
 // 这是软预算不是硬上限:单步思考可能一次烧穿,降档只作用于后续
-// 步;供应商不报 reasoning_tokens 时无从计量,不伪造降档。
+// 步;批 X 供应商不报 reasoning_tokens 时用 outputTokens 估算
+// 触发并明示估算,不冒充精确计量。
 //
 // 与 agent-loop guard 的分工:guard 管错误连击与熔断(硬),本插件管
 // 偏离与停滞;与宿主慢路 watch 的分工:本插件在 agent 进程内秒级

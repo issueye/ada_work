@@ -75,11 +75,18 @@ func TestReasoningBudgetDisabledAndUnreported(t *testing.T) {
 	if target, alert := tr.reasoningDowngrade("s", "t"); target != "" || alert != nil {
 		t.Fatalf("关闭后不应触发: target=%q alert=%+v", target, alert)
 	}
-	// 供应商不报 reasoning_tokens:无从计量,不估算不触发。
+	// 批 X 供应商不报 reasoning_tokens:用 output 估算触发降档并明示。
 	tr = newTracker(config{ReasoningEffort: "max"})
-	tr.noteUsage("s", "t", llm.Usage{OutputTokens: 500000})
+	tr.noteUsage("s", "t", llm.Usage{OutputTokens: 130000})
+	target, alert := tr.reasoningDowngrade("s", "t")
+	if target != "high" || alert == nil || !strings.Contains(alert.Text, "估算") {
+		t.Fatalf("未报思考 token 应估算降档并明示: target=%q alert=%+v", target, alert)
+	}
+	// 估算未超预算不触发。
+	tr = newTracker(config{ReasoningEffort: "max"})
+	tr.noteUsage("s", "t", llm.Usage{OutputTokens: 30000})
 	if target, alert := tr.reasoningDowngrade("s", "t"); target != "" || alert != nil {
-		t.Fatalf("未报思考 token 不应触发: target=%q alert=%+v", target, alert)
+		t.Fatalf("估算未超预算不应触发: target=%q alert=%+v", target, alert)
 	}
 	// 自定义预算生效。
 	tr = newTracker(config{ReasoningEffort: "high", ReasoningBudgetTokens: 10000})

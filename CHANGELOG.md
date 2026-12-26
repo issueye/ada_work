@@ -7,6 +7,10 @@
 
 ## 未发布
 
+### 思考估算计量（批 X）
+
+- **不报 reasoning_tokens 也降档**：上游不报思考 token 时（deepseek 经网关实测），思考软预算改用本轮 outputTokens 估算触发逐级降档，文案明示「按输出估算」不冒充精确计量；报了真值仍用真值。定位轮思考 max 全程烧数十万 output 无人拦的缺口补上。
+
 ### subagent 限额（批 W）
 
 - **explore 改派 investigate**：派单前校验任务是否需查 module cache/依赖源码，explore 无 shell 查不了则自动改 investigate 并明示，无该档案拒绝说明，不再注定超时无结论。
