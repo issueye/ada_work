@@ -1,4 +1,4 @@
-# 编译入口程序到本地目录。默认产出当前平台的 bin/<命令>[.exe]。
+﻿# 编译入口程序到本地目录。默认产出当前平台的 bin/<命令>[.exe]。
 # 产物不入库（.gitignore 已忽略 *.exe）；发布时用 -GOOS/-GOARCH 交叉编译。
 #
 # 版本号来自仓库根的 VERSION 文件，经 -ldflags -X 注入 platform/version.Build：

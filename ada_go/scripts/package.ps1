@@ -1,4 +1,4 @@
-# 编译并打包发布物:
+﻿# 编译并打包发布物:
 #   dist/<name>/bin/       入口二进制
 #   dist/<name>/plugins/   由编译进二进制的 builtins 自动导出的 plugin.json
 #   dist/<name>/presets/   只引用包内 plugins/workspace/data 的发布 preset
@@ -28,6 +28,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 默认按 ANSI 解码无 BOM 的 UTF-8，含中文的 plugin.json/preset
+# 会在 ConvertFrom-Json 处乱码失败；统一让 Get-Content 按 UTF-8 读取（pwsh 7 默认如此）。
+$PSDefaultParameterValues['Get-Content:Encoding'] = 'UTF8'
 $root = Split-Path -Parent $PSScriptRoot
 $repoRoot = Split-Path -Parent $root
 Push-Location $root
