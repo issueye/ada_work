@@ -111,6 +111,13 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 	if bot != nil {
 		h.Chips = append(h.Chips, headerChip{Label: bot.Name, Icon: botGlyphSVG(bot.Icon)})
 	}
+	if label := sessionKindLabel(s); label != "" {
+		icon := lucide.MessageSquare()
+		if s.IsSideSession() {
+			icon = lucide.MessagesSquare()
+		}
+		h.Chips = append(h.Chips, headerChip{Label: label, Icon: icon})
+	}
 	if u.App.EffectiveExecMode(s) == app.ExecModeQuiet {
 		h.Chips = append(h.Chips, headerChip{Label: "静默执行", Icon: lucide.Moon()})
 	}
@@ -207,6 +214,7 @@ func (u *UI) conversationMenu(c *mui.Context, s *app.Session) {
 			overlay.MenuItem{Divider: true},
 		)
 	}
+	items = append(items, sideSessionMenuItems(s)...)
 	items = append(items,
 		overlay.MenuItem{Key: "pin", Label: pinLabel, Icon: pinIcon},
 		overlay.MenuItem{Key: "rename", Label: "重命名", Icon: lucide.Pencil()},
@@ -217,6 +225,9 @@ func (u *UI) conversationMenu(c *mui.Context, s *app.Session) {
 	)
 	trigger := kit.ActionIcon(c, lucide.Ellipsis(), action.ActionIconProps{Size: theme.Small, Title: "对话操作"})
 	chosen := kit.MenuButton(c, trigger, items)
+	if u.handleSideSessionAction(c, s, chosen) {
+		return
+	}
 	switch chosen {
 	case "stop":
 		if u.App.StopTurn() {
@@ -344,7 +355,10 @@ func (u *UI) scrollToEndButton(c *mui.Context, tk *theme.Tokens) {
 func (u *UI) emptyChat(c *mui.Context) {
 	bot := u.botForSession(u.App.Current())
 	title, desc := "开始一次对话", "消息会交给这个工作目录里的机器人进程。"
-	if bot != nil {
+	if s := u.App.Current(); s != nil && s.IsSideSession() {
+		title = "旁聊"
+		desc = "支线对话:不带主会话上下文,不动主线 plan;结论可带回主会话,也可转正或丢弃。"
+	} else if bot != nil {
 		title = "和 " + bot.Name + " 对话"
 		ws := u.App.EffectiveWorkspace(bot)
 		desc = "它运行在 " + ws + "，第一句话会发到那个进程。"
