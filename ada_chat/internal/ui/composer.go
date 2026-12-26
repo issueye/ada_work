@@ -52,7 +52,7 @@ func (u *UI) composerFloat(c *mui.Context, tk *theme.Tokens) {
 	left := u.hasPluginSlot(chatplugins.SlotComposerAboveLeft)
 	center := u.hasPluginSlot(chatplugins.SlotComposerAboveCenter)
 	right := u.hasPluginSlot(chatplugins.SlotComposerAboveRight)
-	if !queue && !row && !left && !center && !right {
+	if !queue && !row && !left && !center && !right && !u.cmdPanelUp {
 		return
 	}
 	box := mui.Box(c).Absolute().Left(0).Right(0).Bottom(u.composerCardH + 8).ZIndex(2)
@@ -81,6 +81,10 @@ func (u *UI) composerFloat(c *mui.Context, tk *theme.Tokens) {
 			// 队列紧贴输入框:它是马上要发出去的东西,离手指最近。
 			if queue {
 				u.queuedMessages(c, tk)
+			}
+			// 指令面板贴在卡片上方、与「+」同侧左对齐。
+			if u.cmdPanelUp {
+				u.commandPanel(c, tk)
 			}
 		})
 	})
@@ -152,6 +156,7 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 		mui.Row(c).Padding(design.SpaceSM, design.SpaceXL, design.SpaceXL, design.SpaceXL).Gap(spaceSM).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
 			mui.Row(c).Gap(spaceXS).AlignItems(mui.Center).Children(func() {
 				u.attachButton(c)
+				u.commandButton(c)
 				if u.App.Busy() {
 					if plainTextButton(c, tk, "插入上下文").Clicked() {
 						u.contextDraft = ""

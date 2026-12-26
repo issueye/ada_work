@@ -215,6 +215,11 @@ type UI struct {
 	contextUp           bool
 	contextDraft        string
 	contextErr          string
+	// cmdPanelUp/cmdSel/cmdFocusPending 是输入区「+」指令面板的开合、
+	// 键盘选中行与待聚焦标记(见 commands.go)。
+	cmdPanelUp      bool
+	cmdSel          int
+	cmdFocusPending bool
 
 	// 插件列表页:桌面与机器人插件合并成一张表,带启用/停用开关。
 	//
