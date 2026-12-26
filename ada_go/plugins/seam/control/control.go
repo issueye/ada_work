@@ -102,7 +102,7 @@ type SessionInfo struct {
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 	// BotID 仅聚合客户端网关填写:这条会话属于客户端下的哪个机器人(本机单 agent 为空)。
 	BotID int `json:"botId,omitempty"`
-	// Kind/ExecMode 仅聚合网关填写:main 主会话/side 旁聊,detail/quiet
+	// Kind/ExecMode 仅聚合网关填写:main 主会话/side 旁聊,robot 机器人/agent AGENT(旧 detail/quiet 兼容)
 	// 执行模式;移动端据此分组标识,旧客户端忽略未知字段。
 	Kind     string `json:"kind,omitempty"`
 	ExecMode string `json:"execMode,omitempty"`

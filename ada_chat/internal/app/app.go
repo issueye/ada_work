@@ -73,14 +73,16 @@ type Message struct {
 	// Review 是这一轮的会话回顾结果(control.Update kind=retrospect/result)。
 	// nil 表示没触发或还没回来;它落盘,重开聊天记录仍然能看到「回顾」这一行。
 	Review *ReviewInfo `json:"review,omitempty"`
-	// ExecMode 是这一轮发送时的执行模式快照(detail/quiet);界面据此决定
-	// 静默状态行/报告还是详细过程,中途切换会话模式时正在跑的一轮跟随
-	// 会话当前模式,已结束的轮次按快照回看。
+	// ExecMode 是这一轮发送时的对话模式快照(robot/agent);界面据此决定
+	// 机器人模式(先回复/状态行/汇报)还是 AGENT 全展开,中途切换会话模式
+	// 时正在跑的一轮跟随会话当前模式,已结束的轮次按快照回看。
 	ExecMode string `json:"execMode,omitempty"`
-	// Ack 是静默执行时宿主即时给出的应答(确认+计划一句),发送当刻落盘,
-	// 不等模型第一步。
+	// Ack 是机器人模式的先回复:优先 AI 首段文本(理解+打算),模型直奔
+	// 工具未产出时宿主模板兜底(AckFallback=true)。
 	Ack string `json:"ack,omitempty"`
-	// Report 是静默执行的完成报告(结论/改动/验证/未完成),回合收尾时
+	// AckFallback 标记 Ack 仍是宿主模板兜底,AI 首段文本到达后被替换。
+	AckFallback bool `json:"ackFallback,omitempty"`
+	// Report 是机器人模式的完成汇报(结论/改动/验证/未完成),回合收尾时
 	// 由宿主拼装落盘。
 	Report *ExecReport `json:"report,omitempty"`
 }
@@ -136,8 +138,8 @@ type Session struct {
 	// side 旁聊(支线,不污染主上下文);空是旧数据或任务会话,
 	// 恢复时归一(见 session_modes.go)。
 	Kind string `json:"kind,omitempty"`
-	// ExecMode 是本会话的执行模式:detail 详细 / quiet 静默;空表示
-	// 继承机器人默认(DefaultExecMode),再空为详细。
+	// ExecMode 是本会话的对话模式:robot 机器人 / agent AGENT;空表示
+	// 继承机器人默认(DefaultExecMode),再空按会话类型默认。
 	ExecMode string `json:"execMode,omitempty"`
 	// PendingContext 是待注入的上下文(旁聊结论带回等):下一轮发送前
 	// 拼进模型上下文,注入后清空;落盘,重启不丢。
@@ -432,7 +434,7 @@ type Bot struct {
 	Thinking string `json:"thinking,omitempty"`
 	// WatchOff 关闭这个机器人的单机监听(默认开,见 bot_watch.go)。
 	WatchOff bool `json:"watchOff,omitempty"`
-	// DefaultExecMode 是机器人默认执行模式(detail/quiet);空为详细。
+	// DefaultExecMode 是机器人默认对话模式(robot/agent);空为按会话类型默认。
 	// 会话自己的 ExecMode 优先。
 	DefaultExecMode string   `json:"defaultExecMode,omitempty"`
 	Workspace       string   `json:"workspace"`
@@ -1170,7 +1172,7 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 		preview = "[图片]"
 	}
 	// 编排说明每轮重算；它只进模型上下文，不写进对话记录。
-	// 待注入上下文(旁聊结论带回)与静默收尾要求同路拼入,注入后由
+	// 待注入上下文(旁聊结论带回)与机器人模式要求同路拼入,注入后由
 	// TakePreamble 清空待注入队列。
 	preamble := a.orchPreamble(s)
 	if pending := s.pendingContextText(); pending != "" {
@@ -1179,11 +1181,11 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 		}
 		preamble += pending
 	}
-	if a.EffectiveExecMode(s) == ExecModeQuiet {
+	if a.EffectiveExecMode(s) == ExecModeRobot {
 		if preamble != "" {
 			preamble += "\n\n"
 		}
-		preamble += quietPreamble
+		preamble += robotPreamble
 	}
 	s.PendingPreamble = preamble
 	if len(s.Messages) == 0 {
@@ -1351,9 +1353,11 @@ func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 	s.PendingHistory = a.HistoryPrompt(s.ID)
 	mode := a.EffectiveExecMode(s)
 	m := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true, ExecMode: mode}
-	if mode == ExecModeQuiet {
-		// 静默先应答:发送当刻落 ack,不等模型第一步。
-		m.Ack = quietAck(s, text)
+	if mode == ExecModeRobot {
+		// 机器人模式先回复由 AI 生成(preamble 要求首段文本);发送当刻
+		// 先落宿主模板兜底,AI 首段文本到达即替换(见 BotDelta)。
+		m.Ack = robotAckFallback(s, text)
+		m.AckFallback = true
 	}
 	s.Messages = append(s.Messages, m)
 	// 先把「开始」发出去：后面即使启动/发送失败，也会由 BotTurnFailed 发
@@ -1581,6 +1585,7 @@ func (a *App) newBot(b Bot) (*Bot, error) {
 	b.Thinking = strings.TrimSpace(b.Thinking)
 	b.Template = strings.TrimSpace(b.Template)
 	b.Permission = EffectivePermission(b.Permission)
+	b.DefaultExecMode = NormalizeExecMode(b.DefaultExecMode)
 	var tpl *BotTemplate
 	if b.Template != "" {
 		tpl = a.BotTemplateByKey(b.Template)
@@ -2060,8 +2065,9 @@ func (a *App) BeginGatewayTurn(sessionID int, text string) int {
 	s.Unread = 0
 	mode := a.EffectiveExecMode(s)
 	assistant := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true, ExecMode: mode}
-	if mode == ExecModeQuiet {
-		assistant.Ack = quietAck(s, text)
+	if mode == ExecModeRobot {
+		assistant.Ack = robotAckFallback(s, text)
+		assistant.AckFallback = true
 	}
 	s.Messages = append(s.Messages,
 		&Message{ID: a.id(), Role: RoleUser, Text: text, At: a.now()},
@@ -2087,7 +2093,7 @@ func (a *App) OpenBotChat(id int) bool {
 		return true
 	}
 	s := &Session{
-		ID: a.id(), Title: bot.Name, BotID: id, Kind: SessionKindMain, Updated: a.now(),
+		ID: a.id(), Title: bot.Name, BotID: id, Kind: SessionKindMain, ExecMode: mainExecMode(bot), Updated: a.now(),
 		Preview: "工作目录 " + bot.Workspace,
 	}
 	if old := a.MainSession(id); old != nil {
@@ -2130,6 +2136,7 @@ func (a *App) BotDelta(botID, turn int, chunk string) {
 					// 有增量就说明重发的这一轮跑起来了,重试状态到此为止。
 					m.clearRetry()
 					m.Text += chunk
+					captureRobotAck(m)
 					// 工具调用会把一段文本截断：后续增量要开一个新的文本块，
 					// 这样界面按真实顺序显示“文字 → 工具 → 文字”。
 					if n := len(m.Parts); n == 0 || m.Parts[n-1].Kind != PartText {

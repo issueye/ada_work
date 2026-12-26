@@ -13,8 +13,8 @@ import (
 
 // TestSidebarCreateUsesFloatingToolbar 守住侧栏顶部与新建区：
 //   - 顶部品牌行是嵌入 Logo +「A哒」；
-//   - Muted + Horizontal 的 FloatingButtonGroup 横向铺满内容区（与搜索框同宽），
-//     只有一个主操作「添加机器人」，没有新建目标切换（协作在机器人右键里开）；
+//   - 一个切换按钮横向铺满内容区（与搜索框同宽）：左边创建动作
+//     「新建机器人」，右边机器人/AGENT 切换；
 //   - 「全部收起」位于「机器人」列表标题右侧。
 func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 	a := baseApp(t)
@@ -22,7 +22,7 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
-	for _, gone := range []string{"导入机器人", "新建项目组", "切换为新建项目组", "切换为添加机器人", "未分组"} {
+	for _, gone := range []string{"导入机器人", "新建项目组", "添加机器人", "未分组"} {
 		if _, ok := tt.Find(gone); ok {
 			t.Fatalf("侧栏不应再出现 %q", gone)
 		}
@@ -43,13 +43,22 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 	if brandNames != 1 {
 		t.Fatalf("Logo 右侧应显示唯一的侧栏品牌名「A哒」，got=%d", brandNames)
 	}
-	toolbar, ok := tt.AccessByRole(mui.RoleToolbar, "新建操作")
+	toolbar, ok := tt.Access("新建操作")
 	if !ok {
-		t.Fatalf("应有 Onevra FloatingButtonGroup 的新建操作工具条: %v", tt.AccessAll())
+		t.Fatalf("应有新建操作切换按钮: %v", tt.AccessAll())
 	}
-	action, ok := tt.AccessByRole(mui.RoleButton, "添加机器人")
+	action, ok := tt.AccessByRole(mui.RoleButton, "新建机器人")
 	if !ok {
-		t.Fatal("工具条里应有主操作「添加机器人」")
+		t.Fatal("切换按钮左边应有创建动作「新建机器人」")
+	}
+	for _, toggle := range []string{"切换为机器人", "切换为AGENT"} {
+		seg, ok := tt.AccessByRole(mui.RoleButton, toggle)
+		if !ok {
+			t.Fatalf("切换按钮右边应有 %q", toggle)
+		}
+		if seg.Bounds.X <= action.Bounds.X {
+			t.Fatalf("切换应在创建动作右边: action=%+v seg=%+v", action.Bounds, seg.Bounds)
+		}
 	}
 	collapse, ok := tt.AccessByRole(mui.RoleButton, "全部收起")
 	if !ok {
@@ -65,7 +74,15 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 	if logo.Bounds.Y+logo.Bounds.H > toolbar.Bounds.Y || toolbar.Bounds.Y+toolbar.Bounds.H > search.Bounds.Y {
 		t.Fatalf("布局应为品牌行 → 新建工具条 → 搜索框: logo=%+v toolbar=%+v search=%+v", logo.Bounds, toolbar.Bounds, search.Bounds)
 	}
-	heading, ok := tt.Find("机器人")
+	// 分组标题与切换段同名「机器人」:取搜索框下方那个。
+	var heading mui.Rect
+	ok = false
+	for _, n := range tt.AccessAll() {
+		if n.Name == "机器人" && n.Bounds.Y > search.Bounds.Y+search.Bounds.H {
+			heading, ok = n.Bounds, true
+			break
+		}
+	}
 	if !ok {
 		t.Fatal("列表区应有机器人分组标题")
 	}
@@ -94,8 +111,8 @@ func TestSidebarCreateOpensBotDialog(t *testing.T) {
 	a.Draft = "测试"
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
-	if err := tt.Click("添加机器人"); err != nil {
-		t.Fatalf("点添加机器人失败: %v", err)
+	if err := tt.Click("新建机器人"); err != nil {
+		t.Fatalf("点新建机器人失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
@@ -106,5 +123,37 @@ func TestSidebarCreateOpensBotDialog(t *testing.T) {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("机器人表单缺少 %q: %v", want, tt.Texts())
 		}
+	}
+}
+
+// TestSidebarCreateToggleSwitchesMode 守住创建切换:右边切到 AGENT 后
+// 左边文案变「新建 AGENT」,点它打开的表单标题与默认模式都是 AGENT;
+// 切回机器人左边恢复「新建机器人」。
+func TestSidebarCreateToggleSwitchesMode(t *testing.T) {
+	a := baseApp(t)
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	if err := tt.Click("切换为AGENT"); err != nil {
+		t.Fatalf("点 AGENT 切换失败: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.AccessByRole(mui.RoleButton, "新建 AGENT"); !ok {
+		t.Fatalf("切到 AGENT 后左边应展示「新建 AGENT」: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(mui.RoleButton, "新建机器人"); ok {
+		t.Fatal("切到 AGENT 后左边不应再展示「新建机器人」")
+	}
+	shot(t, tt, "sidebar-create-agent.png")
+	narrow := mui.NewTester(u.Root, 700, 860)
+	narrow.Frame()
+	shot(t, narrow, "sidebar-create-agent-narrow.png")
+	if err := tt.Click("新建 AGENT"); err != nil {
+		t.Fatalf("点新建 AGENT 失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("新建 AGENT"); !ok {
+		t.Fatalf("应打开「新建 AGENT」表单: %v", tt.Texts())
 	}
 }

@@ -36,8 +36,8 @@ func TestAddBotDialogOffersOrchPick(t *testing.T) {
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
 
-	if err := tt.Click("添加机器人"); err != nil {
-		t.Fatalf("点添加机器人失败: %v", err)
+	if err := tt.Click("新建机器人"); err != nil {
+		t.Fatalf("点新建机器人失败: %v", err)
 	}
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
@@ -61,8 +61,8 @@ func TestNoOrchNoOrchPick(t *testing.T) {
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
 
-	if err := tt.Click("添加机器人"); err != nil {
-		t.Fatalf("点添加机器人失败: %v", err)
+	if err := tt.Click("新建机器人"); err != nil {
+		t.Fatalf("点新建机器人失败: %v", err)
 	}
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()

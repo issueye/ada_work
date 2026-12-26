@@ -153,7 +153,7 @@ func TestGeneralSettingsIsPage(t *testing.T) {
 		}
 	}
 	// 整页设置不保留对话侧栏：会话、新建按钮、搜索框都不再出现。
-	for _, hidden := range []string{"你好", "添加机器人", "搜索对话"} {
+	for _, hidden := range []string{"你好", "新建机器人", "搜索对话"} {
 		if _, ok := tt.Find(hidden); ok {
 			t.Fatalf("设置整页打开时对话侧栏应隐藏，不应找到 %q", hidden)
 		}

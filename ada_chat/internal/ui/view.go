@@ -64,6 +64,10 @@ type UI struct {
 
 	sidebarWidth float32
 	sidebarOpen  bool
+	// createMode 是侧栏顶部创建切换的当前模式(robot/agent,空=机器人):
+	// 左边按钮文案随它变(新建机器人/新建 AGENT),点击按此模式创建,
+	// 模式在创建时定性并固定到新机器人的主会话。
+	createMode string
 
 	query string
 	// focusSearch 是一次性的键盘聚焦请求：侧栏「搜索对话」现在常显，

@@ -16,7 +16,7 @@ func TestBotDialogTabs(t *testing.T) {
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 1000, 820)
 	tt.Frame()
-	if err := tt.Click("添加机器人"); err != nil {
+	if err := tt.Click("新建机器人"); err != nil {
 		t.Fatalf("打开对话框失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)

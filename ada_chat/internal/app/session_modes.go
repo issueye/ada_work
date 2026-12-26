@@ -5,21 +5,22 @@ import (
 	"strings"
 )
 
-// 会话类型与执行模式（单机器人方向）：
+// 会话类型与对话模式（单机器人方向）：
 //   - 每机器人一条主会话承载主线/plan/记忆，其余普通会话是旁聊支线；
-//   - 详细执行全展开过程，静默执行先应答、后台跑、完成给结构化报告。
+//   - 机器人模式：AI 先简单回复，再后台执行任务，最后汇报；
+//   - AGENT 模式：延续全展开对话，思考/工具/正文逐步可见。
 //
-// 旧 state.json 没有 kind/execMode：恢复时归一（见 normalizeSessionKinds），
-// 不丢任何会话或消息。
+// 旧 state.json 没有 kind/execMode，或 execMode 还是旧值 detail/quiet：
+// 恢复时归一迁移（见 normalizeSessionKinds），不丢任何会话或消息。
 const (
 	SessionKindMain = "main"
 	SessionKindSide = "side"
 
-	ExecModeDetail = "detail"
-	ExecModeQuiet  = "quiet"
+	ExecModeAgent = "agent"
+	ExecModeRobot = "robot"
 )
 
-// ExecReport 是静默执行完成后的结构化报告，宿主在回合收尾时从
+// ExecReport 是机器人模式完成后的结构化汇报，宿主在回合收尾时从
 // 最终正文、工具记录与 plan 证据拼出并落盘，不靠模型自觉排版。
 type ExecReport struct {
 	Conclusion string   `json:"conclusion,omitempty"`
@@ -28,49 +29,69 @@ type ExecReport struct {
 	Unfinished []string `json:"unfinished,omitempty"`
 }
 
-// ValidExecMode 判断执行模式取值是否合法（空表示继承）。
-func ValidExecMode(m string) bool {
-	return m == "" || m == ExecModeDetail || m == ExecModeQuiet
+// NormalizeExecMode 把旧值迁移到现行对话模式：detail→agent、quiet→robot；
+// 空与非法值归一为空（继承）。
+func NormalizeExecMode(m string) string {
+	switch m {
+	case ExecModeAgent, "detail":
+		return ExecModeAgent
+	case ExecModeRobot, "quiet":
+		return ExecModeRobot
+	}
+	return ""
 }
 
-// EffectiveExecMode 折算会话实际执行模式：会话显式设置 > 机器人默认 > 详细。
-func (a *App) EffectiveExecMode(s *Session) string {
-	if s != nil && ValidExecMode(s.ExecMode) && s.ExecMode != "" {
-		return s.ExecMode
-	}
-	if s != nil {
-		if b := a.BotByID(s.BotID); b != nil && ValidExecMode(b.DefaultExecMode) && b.DefaultExecMode != "" {
-			return b.DefaultExecMode
+// ValidExecMode 判断对话模式取值是否合法（空表示继承，旧值兼容）。
+func ValidExecMode(m string) bool {
+	return m == "" || NormalizeExecMode(m) != ""
+}
+
+// mainExecMode 是新建主会话的定性模式:创建时选定的机器人默认优先
+// (新建 AGENT 的主会话就是 AGENT 模式),没选过按机器人模式。
+func mainExecMode(b *Bot) string {
+	if b != nil {
+		if m := NormalizeExecMode(b.DefaultExecMode); m != "" {
+			return m
 		}
 	}
-	return ExecModeDetail
+	return ExecModeRobot
 }
 
-// SetSessionExecMode 设置会话执行模式（空串恢复继承机器人默认），落盘。
-// 执行中切换立即生效：界面按当前模式渲染正在跑的那一轮。
+// EffectiveExecMode 折算会话实际对话模式：会话显式设置 > 机器人默认设置 >
+// 按会话类型默认（主会话机器人模式、旁聊/任务 AGENT 模式）。
+func (a *App) EffectiveExecMode(s *Session) string {
+	if s != nil {
+		if m := NormalizeExecMode(s.ExecMode); m != "" {
+			return m
+		}
+		if b := a.BotByID(s.BotID); b != nil {
+			if m := NormalizeExecMode(b.DefaultExecMode); m != "" {
+				return m
+			}
+		}
+		if s.IsMainSession() {
+			return ExecModeRobot
+		}
+	}
+	return ExecModeAgent
+}
+
+// SetSessionExecMode 已废弃:对话模式在会话创建时选定、之后固定,
+// 如需改模式新建会话。保留函数只为明确报错,不静默改模式。
 func (a *App) SetSessionExecMode(sessionID int, mode string) error {
-	if !ValidExecMode(mode) {
-		return fmt.Errorf("执行模式不合法: %q", mode)
-	}
-	s := a.SessionByID(sessionID)
-	if s == nil {
-		return fmt.Errorf("会话不存在")
-	}
-	s.ExecMode = mode
-	a.persist()
-	return nil
+	return fmt.Errorf("对话模式在创建时选定,不能中途切换;如需改模式请新建会话")
 }
 
-// SetBotDefaultExecMode 设置机器人默认执行模式（空串=详细），落盘。
+// SetBotDefaultExecMode 设置机器人默认对话模式（空串=按会话类型默认），落盘。
 func (a *App) SetBotDefaultExecMode(botID int, mode string) error {
 	if !ValidExecMode(mode) {
-		return fmt.Errorf("执行模式不合法: %q", mode)
+		return fmt.Errorf("对话模式不合法: %q", mode)
 	}
 	b := a.BotByID(botID)
 	if b == nil {
 		return fmt.Errorf("机器人不存在")
 	}
-	b.DefaultExecMode = mode
+	b.DefaultExecMode = NormalizeExecMode(mode)
 	a.persist()
 	return nil
 }
@@ -101,6 +122,23 @@ func (a *App) MainSession(botID int) *Session {
 //
 // 只改 Kind 标记，不删会话、不动消息。
 func (a *App) normalizeSessionKinds() {
+	// 对话模式旧值迁移:detail/quiet → agent/robot(会话/机器人默认/消息快照)。
+	for _, b := range a.Bots {
+		if b != nil {
+			b.DefaultExecMode = NormalizeExecMode(b.DefaultExecMode)
+		}
+	}
+	for _, s := range a.Sessions {
+		if s == nil {
+			continue
+		}
+		s.ExecMode = NormalizeExecMode(s.ExecMode)
+		for _, m := range s.Messages {
+			if m != nil {
+				m.ExecMode = NormalizeExecMode(m.ExecMode)
+			}
+		}
+	}
 	for _, b := range a.Bots {
 		if b == nil {
 			continue
@@ -125,6 +163,16 @@ func (a *App) normalizeSessionKinds() {
 				s.Kind = SessionKindMain
 			} else {
 				s.Kind = SessionKindSide
+			}
+		}
+	}
+	// 旧会话按迁移后的 ExecMode 定性;无模式的按类型补定并固定。
+	for _, s := range a.Sessions {
+		if s != nil && s.TaskID == 0 && s.Kind != "" && s.ExecMode == "" {
+			if s.Kind == SessionKindMain {
+				s.ExecMode = ExecModeRobot
+			} else {
+				s.ExecMode = ExecModeAgent
 			}
 		}
 	}
@@ -176,23 +224,56 @@ func (a *App) assignNewSessionKind(s *Session) {
 	} else {
 		s.Kind = SessionKindSide
 	}
+	a.assignCreationExecMode(s)
+}
+
+// assignCreationExecMode 在创建时定死对话模式:创建入口显式选的优先,
+// 其次机器人默认设置,最后按类型(主会话机器人、旁聊 AGENT)。
+func (a *App) assignCreationExecMode(s *Session) {
+	if s == nil || NormalizeExecMode(s.ExecMode) != "" {
+		if s != nil {
+			s.ExecMode = NormalizeExecMode(s.ExecMode)
+		}
+		return
+	}
+	if b := a.BotByID(s.BotID); b != nil {
+		if m := NormalizeExecMode(b.DefaultExecMode); m != "" {
+			s.ExecMode = m
+			return
+		}
+	}
+	if s.Kind == SessionKindMain {
+		s.ExecMode = ExecModeRobot
+	} else {
+		s.ExecMode = ExecModeAgent
+	}
 }
 
 // NewSideSession 给机器人开一条旁聊并切过去。旁聊是独立 agent 会话，
 // 不带主会话上下文、不动主会话 plan；机器人还没有主会话时先建主会话
 // 再建旁聊，保证主线永远存在。
 func (a *App) NewSideSession(botID int) (*Session, error) {
+	return a.NewSideSessionMode(botID, "")
+}
+
+// NewSideSessionMode 按创建时选定的对话模式开旁聊:mode 为 robot/agent,
+// 空表示机器人默认设置,再空 AGENT。模式创建后固定。
+func (a *App) NewSideSessionMode(botID int, mode string) (*Session, error) {
+	if !ValidExecMode(mode) {
+		return nil, fmt.Errorf("对话模式不合法: %q", mode)
+	}
 	bot := a.BotByID(botID)
 	if bot == nil {
 		return nil, fmt.Errorf("机器人不存在")
 	}
 	if a.MainSession(botID) == nil {
 		main := &Session{ID: a.id(), Title: bot.Name, BotID: botID, Kind: SessionKindMain,
-			Updated: a.now(), Preview: "主会话"}
+			ExecMode: mainExecMode(bot), Updated: a.now(), Preview: "主会话"}
 		a.Sessions = append([]*Session{main}, a.Sessions...)
 	}
 	s := &Session{ID: a.id(), Title: "旁聊", BotID: botID, Kind: SessionKindSide,
-		Updated: a.now(), Preview: "旁聊 · 不影响主会话"}
+		ExecMode: NormalizeExecMode(mode), Updated: a.now(), Preview: "旁聊 · 不影响主会话"}
+	a.assignCreationExecMode(s)
 	a.Sessions = append([]*Session{s}, a.Sessions...)
 	a.ActiveID = s.ID
 	a.persist()

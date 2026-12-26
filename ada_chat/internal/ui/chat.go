@@ -62,7 +62,7 @@ func (u *UI) welcomePanel(c *mui.Context) {
 			Title:       "还没有对话",
 			Description: "添加一个机器人，选择它的工作目录。消息会交给那个工作区里的进程。",
 			Action: func() {
-				if kit.Button(c, "添加机器人", action.ButtonProps{Variant: action.Primary}).Clicked() {
+				if kit.Button(c, u.createButtonLabel(), action.ButtonProps{Variant: action.Primary}).Clicked() {
 					u.openBotDialog()
 				}
 			},
@@ -118,8 +118,12 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		}
 		h.Chips = append(h.Chips, headerChip{Label: label, Icon: icon})
 	}
-	if u.App.EffectiveExecMode(s) == app.ExecModeQuiet {
-		h.Chips = append(h.Chips, headerChip{Label: "静默执行", Icon: lucide.Moon()})
+	if s.TaskID == 0 {
+		icon := lucide.Bot()
+		if u.App.EffectiveExecMode(s) == app.ExecModeAgent {
+			icon = lucide.Terminal()
+		}
+		h.Chips = append(h.Chips, headerChip{Label: execModeLabel(u.App.EffectiveExecMode(s)), Icon: icon})
 	}
 	if s.Pinned {
 		h.Chips = append(h.Chips, headerChip{Label: "已置顶", Icon: lucide.Pin(), Color: display.TagGold})
@@ -444,8 +448,8 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Shiny: true})
 				}
 			})
-			if !view.ReadOnly && u.quietTurn(u.App.Current(), m) {
-				u.quietAssistant(c, tk, u.App.Current(), m, view)
+			if !view.ReadOnly && u.robotTurn(u.App.Current(), m) {
+				u.robotAssistant(c, tk, u.App.Current(), m, view)
 			} else if len(m.Parts) > 0 || len(m.Tools) > 0 {
 				// 一轮结束后把过程(思考/工具/中间文字)折成一行,只留最终汇报;
 				// 运行中或用户手动展开时,过程按原顺序展开在最终汇报之前。
@@ -732,7 +736,7 @@ func noTurnOutput(m *app.Message) bool {
 }
 
 func processSummaryLabel(m *app.Message) string {
-	if m.ExecMode == app.ExecModeQuiet && m.Report != nil {
+	if app.NormalizeExecMode(m.ExecMode) == app.ExecModeRobot && m.Report != nil {
 		label := "查看过程"
 		if m.Elapsed > 0 {
 			label += " · 用时 " + formatElapsed(m.Elapsed)

@@ -6,24 +6,24 @@ import (
 	"time"
 )
 
-// 静默轮次:发送当刻有 ack,收尾有结构化报告;详细轮次不生成。
-func TestQuietTurnAckAndReport(t *testing.T) {
+// 机器人模式轮次:先回复兜底+AI 首段替换,收尾有汇报;AGENT 不生成。
+func TestRobotTurnAckAndReport(t *testing.T) {
 	a := modesApp()
 	a.normalizeSessionKinds()
 	main := a.MainSession(1)
-	main.ExecMode = ExecModeQuiet
+	main.ExecMode = ExecModeRobot
 	a.ActiveID = main.ID
 	a.Draft = "修托盘退出"
 	a.Send() // 无引擎:当场失败收尾,仍应有 ack+报告
 	last := main.Messages[len(main.Messages)-1]
-	if last.ExecMode != ExecModeQuiet || !strings.Contains(last.Ack, "收到") {
-		t.Fatalf("静默应即时应答: %+v", last)
+	if last.ExecMode != ExecModeRobot || !strings.Contains(last.Ack, "收到") {
+		t.Fatalf("机器人模式应有先回复兜底: %+v", last)
 	}
 	if last.Report == nil || len(last.Report.Unfinished) == 0 {
-		t.Fatalf("静默失败也应有报告: %+v", last.Report)
+		t.Fatalf("机器人模式失败也应有汇报: %+v", last.Report)
 	}
-	if !strings.Contains(main.PendingPreamble, "静默执行") {
-		t.Fatal("静默收尾要求应进 preamble")
+	if !strings.Contains(main.PendingPreamble, "机器人模式") {
+		t.Fatal("机器人模式要求应进 preamble")
 	}
 }
 
@@ -42,4 +42,20 @@ func TestBuildExecReportSections(t *testing.T) {
 		t.Fatalf("报告四段不符: %+v", r)
 	}
 	_ = time.Now
+}
+
+// AI 首段文本替换宿主兜底成为先回复;工具开始后不再改。
+func TestCaptureRobotAckFromAI(t *testing.T) {
+	m := &Message{ExecMode: ExecModeRobot, Ack: "宿主兜底", AckFallback: true,
+		Text: "明白，我先定位托盘退出链路再修。\n\n后续正文"}
+	captureRobotAck(m)
+	if m.AckFallback || !strings.Contains(m.Ack, "定位托盘") {
+		t.Fatalf("AI 首段应成为先回复: %+v", m)
+	}
+	m.Tools = []*ToolCall{{Name: "search_files"}}
+	m.Text = "另一段"
+	captureRobotAck(m)
+	if !strings.Contains(m.Ack, "定位托盘") {
+		t.Fatal("工具开始后先回复不应再变")
+	}
 }

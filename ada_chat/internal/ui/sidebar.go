@@ -15,7 +15,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/motion"
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -71,22 +70,59 @@ func (u *UI) sidebarHeader(c *mui.Context) {
 	})
 }
 
-// sidebarCreateGroup 直接使用 Onevra 的 FloatingButtonGroup 作为侧栏新建工具条：
-// Muted + Horizontal 托盘独占标题下方一行，并由 FillWidth 横向铺满侧栏内容区
-// （与搜索框同宽）。只有一个主操作「添加机器人」:编排不再有建组入口,
-// 协作在机器人右键菜单的「协作」页里开启。组件原生的弹性高亮、按压缩小、
-// 键盘方向键导航与单一 Tab 停靠点都保留。
+// sidebarCreateGroup 是侧栏顶部的一个切换按钮:左边是创建动作,文案随
+// 模式变(新建机器人/新建 AGENT);右边是机器人/AGENT 切换。点击左边按
+// 当前模式打开创建表单,模式在创建时定性并固定到新机器人的主会话。
+// 整行横向铺满侧栏内容区(与搜索框同宽)。
 func (u *UI) sidebarCreateGroup(c *mui.Context) {
+	tk := theme.TokensOf(c)
+	mode := u.createExecMode()
 	mui.Box(c).Shrink(0).Padding(0, space10, spaceLG, space10).Children(func() {
-		group := components.FloatingButtonGroup(c, "新建操作", components.FloatingButtonGroupMuted, mui.Horizontal,
-			[]components.FloatingButtonGroupItem{
-				{ID: "create", Label: "添加机器人", Icon: lucide.Plus},
+		mui.Row(c).Label("新建操作").FillWidth().AlignItems(mui.Center).Gap(spaceXS).
+			Padding(spaceXS).Radius(tk.BorderRadius).Background(tk.PrimaryFillQuaternary).Children(func() {
+			// 左边:创建动作。文案随右侧切换的模式变。
+			create := mui.ButtonBase(c).Label(u.createButtonLabel()).Row().Gap(spaceSM).
+				AlignItems(mui.Center).Justify(mui.Center).Grow(1).Basis(0).MinWidth(0).
+				MinHeight(32).PaddingX(spaceMD).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
+			if create.Hovered() {
+				create.Background(tk.PrimaryBg)
+			}
+			create.Children(func() {
+				mui.Icon(c, lucide.Plus()).FontSize(15).TextColor(tk.Text).Shrink(0)
+				mui.Text(c, u.createButtonLabel()).FontSize(13).FontWeight(600).
+					TextColor(tk.Text).SingleLine()
 			})
-		group.FillWidth()
-		if group.Clicked() == "create" {
-			u.openBotDialog()
-		}
+			if create.Clicked() {
+				u.openBotDialog()
+			}
+			// 右边:机器人/AGENT 切换,选中段高亮。
+			u.createModeToggle(c, tk, "机器人", app.ExecModeRobot, mode)
+			u.createModeToggle(c, tk, "AGENT", app.ExecModeAgent, mode)
+		})
 	})
+}
+
+// createModeToggle 是创建切换右侧的一段:点它只切换待创建的模式,
+// 不创建、不改已有会话(已有会话模式创建时已固定)。
+func (u *UI) createModeToggle(c *mui.Context, tk *theme.Tokens, label, mode, current string) {
+	btn := mui.ButtonBase(c).Label("切换为" + label).Row().AlignItems(mui.Center).
+		Justify(mui.Center).Shrink(0).MinHeight(32).PaddingX(spaceMD).
+		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
+	fg := tk.TextSecondary
+	if mode == current {
+		btn.Background(tk.PrimaryBg)
+		fg = tk.Text
+	} else if btn.Hovered() {
+		btn.Background(tk.PrimaryFillTertiary)
+	}
+	btn.Children(func() {
+		mui.Text(c, label).FontSize(12).FontWeight(600).TextColor(fg).SingleLine()
+	})
+	kit.Tooltip(c, btn, "切换为"+label, overlay.TooltipProps{})
+	if btn.Clicked() {
+		u.createMode = mode
+		c.Invalidate()
+	}
 }
 
 // collapseAllSidebar 收起侧栏里所有可展开的分组：机器人只留机器人行

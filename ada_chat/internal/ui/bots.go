@@ -372,7 +372,8 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	}
 	items := []overlay.MenuItem{
 		{Key: "main", Label: "打开主会话", Icon: lucide.MessageSquare()},
-		{Key: "new", Label: "新建旁聊", Icon: lucide.MessageSquarePlus()},
+		{Key: "new-robot", Label: "新建机器人旁聊", Icon: lucide.Bot()},
+		{Key: "new-agent", Label: "新建 AGENT 旁聊", Icon: lucide.Terminal()},
 		{Key: "board", Label: "看板", Icon: lucide.ListTodo()},
 		{Key: "collab", Label: "协作", Icon: lucide.Users()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
@@ -414,8 +415,10 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		u.settingsPageOpen = false
 		u.providerPageOpen = false
 		u.App.OpenBotChat(b.ID)
-	case "new":
-		u.newSideSession(c, b)
+	case "new-robot":
+		u.newSideSessionMode(c, b, app.ExecModeRobot)
+	case "new-agent":
+		u.newSideSessionMode(c, b, app.ExecModeAgent)
 	case "board":
 		u.openBotBoard(b.ID)
 	case "collab":
@@ -456,11 +459,11 @@ func (u *UI) newBotSession(c *mui.Context, b *app.Bot) {
 }
 
 // newSideSession 新开一条旁聊并切过去;不带主会话上下文。
-func (u *UI) newSideSession(c *mui.Context, b *app.Bot) {
+func (u *UI) newSideSessionMode(c *mui.Context, b *app.Bot, mode string) {
 	u.collabPage = false
 	u.settingsPageOpen = false
 	u.providerPageOpen = false
-	if _, err := u.App.NewSideSession(b.ID); err != nil {
+	if _, err := u.App.NewSideSessionMode(b.ID, mode); err != nil {
 		feedback.ShowToast(c, feedback.ToastProps{
 			Title: "新建旁聊失败", Description: err.Error(), Type: feedback.ToastError,
 		})
@@ -660,6 +663,8 @@ func (u *UI) openBotDialog() {
 		Icon:       icon,
 		Color:      botGlyphColor(icon),
 		Permission: app.PermissionWorkspace,
+		// 创建切换选定的模式预置进表单:创建时定性,主会话按此模式固定。
+		DefaultExecMode: u.createExecMode(),
 	}
 	u.botErr = ""
 	u.botDirErr = ""
@@ -727,7 +732,10 @@ func (u *UI) openOrchMemberDialog(c *mui.Context, view *orchView) {
 func (u *UI) botDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	u.botDraft.Color = botGlyphColor(u.botDraft.Icon)
-	title, okText := "添加机器人", "创建"
+	title, okText := "新建机器人", "创建"
+	if app.NormalizeExecMode(u.botDraft.DefaultExecMode) == app.ExecModeAgent {
+		title = "新建 AGENT"
+	}
 	if u.botEditID != 0 {
 		title, okText = "编辑机器人", "保存"
 	}
@@ -1050,22 +1058,22 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 					MinRows: 2, MaxRows: 3,
 				}).Label("介绍")
 			})
-			settingsFieldRowSized(c, "默认执行", "新会话默认详细还是静默执行;每个会话可在对话页单独切换", false, spaceXL, func() {
+			settingsFieldRowSized(c, "默认对话模式", "新建会话默认机器人模式还是 AGENT 模式;模式创建时选定、之后固定", false, spaceXL, func() {
 				// 弹窗滚动区内不用分段控件(Onevra Tabs 会留 stale element),
 				// 两枚按钮同义切换。
 				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 					detailProps := action.ButtonProps{Size: theme.Small}
 					quietProps := action.ButtonProps{Size: theme.Small}
-					if d.DefaultExecMode == app.ExecModeQuiet {
+					if d.DefaultExecMode == app.ExecModeRobot {
 						quietProps.Variant = action.Primary
 					} else {
 						detailProps.Variant = action.Primary
 					}
-					if kit.Button(c, "详细执行", detailProps).Clicked() {
-						d.DefaultExecMode = app.ExecModeDetail
+					if kit.Button(c, "AGENT 模式", detailProps).Clicked() {
+						d.DefaultExecMode = app.ExecModeAgent
 					}
-					if kit.Button(c, "静默执行", quietProps).Clicked() {
-						d.DefaultExecMode = app.ExecModeQuiet
+					if kit.Button(c, "机器人模式", quietProps).Clicked() {
+						d.DefaultExecMode = app.ExecModeRobot
 					}
 				})
 			})

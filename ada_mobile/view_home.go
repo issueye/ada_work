@@ -368,6 +368,17 @@ func (a *app) sessionRow(item control.SessionInfo) {
 						ui.Show(active, func() {
 							kit.BadgeWith("正在对话", kit.BadgeOptions{Tone: kit.BadgeInfo, Size: kit.Small, Pill: true, Dot: true})
 						})
+						if item.Kind == "main" {
+							kit.BadgeWith("主会话", kit.BadgeOptions{Size: kit.Small, Pill: true})
+						} else if item.Kind == "side" {
+							kit.BadgeWith("旁聊", kit.BadgeOptions{Size: kit.Small, Pill: true})
+						}
+						switch item.ExecMode {
+						case "robot", "quiet":
+							kit.BadgeWith("机器人", kit.BadgeOptions{Size: kit.Small, Pill: true})
+						case "agent", "detail":
+							kit.BadgeWith("AGENT", kit.BadgeOptions{Size: kit.Small, Pill: true})
+						}
 						ui.Show(unread, func() {
 							ui.Text("未读").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
 						})

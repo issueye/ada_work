@@ -40,7 +40,7 @@ func TestSettingsWindowIsDedicatedView(t *testing.T) {
 			t.Fatalf("独立设置窗口缺少 %q: %v", want, tt.Texts())
 		}
 	}
-	for _, hidden := range []string{"添加机器人", "搜索对话", "给 ", "保存并关闭", "放弃更改"} {
+	for _, hidden := range []string{"新建机器人", "搜索对话", "给 ", "保存并关闭", "放弃更改"} {
 		if tt.HasText(hidden) {
 			t.Fatalf("独立设置窗口不应出现 %q: %v", hidden, tt.Texts())
 		}
@@ -281,7 +281,7 @@ func TestMainWindowRoutesSettingsEntryToDedicatedWindow(t *testing.T) {
 	if main.settingsPageOpen {
 		t.Fatal("独立窗口模式下主视图不应切换成内嵌设置页")
 	}
-	if !tt.HasText("搜索对话") || !tt.HasText("添加机器人") {
+	if !tt.HasText("搜索对话") || !tt.HasText("新建机器人") {
 		t.Fatalf("主窗口内容应保持: %v", tt.Texts())
 	}
 	if err := tt.Click("老王"); err != nil {

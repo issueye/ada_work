@@ -44,6 +44,8 @@ func (a *App) newBranchSession(source *Session) *Session {
 		BranchFromSessionID: source.ID,
 		// 分支是支线:归旁聊,不抢主会话。
 		Kind: SessionKindSide,
+		// 分支继承来源会话创建时选定的对话模式。
+		ExecMode: a.EffectiveExecMode(source),
 	}
 	for _, m := range source.Messages {
 		cp := cloneBranchMessage(m)

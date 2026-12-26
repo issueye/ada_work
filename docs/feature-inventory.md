@@ -63,7 +63,7 @@
 | 代码索引 ada_index | plugins/ada_index+ada_chat+ada_go | 部分 | `plugins/ada_index/`、`ada_go/plugins/tool/index-helper/`、`ada_go/plugins/policy/fs-index-touch/`、`ada_go/plugins/ui/index-panel/` | 全局级 sidecar，BM25+静态向量 RRF、base+delta 实时增量；语义模型显式开启才经 assets 机制下载（断点续传/内容寻址缓存/硬链接落盘，旧文件认领免重下），关时纯 BM25；桌面「项目索引」面板（index-panel，page.main）看进程/模型/工作区状态、重建/关闭/打开缓存目录/试搜，模型开关唯一入口在面板（设置页重复入口已删）；真实窗口/移动端未验 |
 | 会话回顾 retrospect | ada_go | 部分 | `ada_go/plugins/core/retrospect/` | 回合后写记忆；退出丢在途回顾 |
 | 桌面会话管理 | ada_chat | 可用 | `ada_chat/internal/ui/sidebar.go`、`internal/app/state.go` | 搜索/归档/分支/删除撤销/重启恢复 |
-| 主会话/旁聊与静默执行 | ada_chat+ada_mobile | 可用 | `ada_chat/internal/app/session_modes.go`、`exec_report.go`、`ada_chat/docs/session-modes.md` | 每机器人一条主会话+多旁聊(带回结论/转正/丢弃,旧数据归一不丢);详细/静默切换(先应答/状态行/完成报告/关键事件冒泡);移动端 kind/execMode 徽标与主会话优先,切换与处置仍在桌面 |
+| 主会话/旁聊与机器人/AGENT 对话模式 | ada_chat+ada_mobile | 可用 | `ada_chat/internal/app/session_modes.go`、`exec_report.go`、`ada_chat/docs/session-modes.md` | 每机器人一条主会话+多旁聊(带回结论/转正/丢弃,旧数据归一不丢);机器人/AGENT 模式创建时选定固定(先回复/后台执行/汇报/关键事件冒泡);移动端 kind/execMode 徽标与主会话优先,切换与处置仍在桌面 |
 | 机器人管理与权限档位 | ada_chat | 部分 | `ada_chat/internal/ui/bots.go` | 三档权限隔离；沙箱 policy-only |
 | 角色模板 | ada_chat | 可用 | `ada_chat/internal/app/role_templates.go`、`docs/role-templates.md` | 五角色卡各 4 技能共 20 份；编排职责/交付/监听合并为 `leader-orchestration`；建组模板已删 |
 | 机器人灵魂 SOUL.md | ada_chat | 可用 | `ada_chat/internal/app/bot_soul.go`、`ada_chat/docs/bot-home.md` | 家目录根人格文件，新建生成/角色模板带入，注入在职责之前，超长截断明示 |

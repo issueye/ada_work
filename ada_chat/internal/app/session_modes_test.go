@@ -80,27 +80,39 @@ func TestSideSessionLifecycle(t *testing.T) {
 	}
 }
 
-func TestExecModeInheritance(t *testing.T) {
+func TestExecModeCreationFixed(t *testing.T) {
 	a := modesApp()
+	// 旧值迁移定性:quiet→robot、detail→agent;无模式按类型补定。
+	a.SessionByID(10).ExecMode = "detail"
+	a.SessionByID(20).ExecMode = "quiet"
 	a.normalizeSessionKinds()
 	main := a.MainSession(1)
-	if got := a.EffectiveExecMode(main); got != ExecModeDetail {
-		t.Fatalf("默认应详细,实际 %s", got)
+	if main.ExecMode != ExecModeRobot || a.SessionByID(10).ExecMode != ExecModeAgent {
+		t.Fatalf("旧值应迁移定性: main=%s side=%s", main.ExecMode, a.SessionByID(10).ExecMode)
 	}
-	if err := a.SetBotDefaultExecMode(1, ExecModeQuiet); err != nil {
+	// 中途切换拒绝。
+	if err := a.SetSessionExecMode(main.ID, ExecModeAgent); err == nil {
+		t.Fatal("模式创建时固定,中途切换应拒绝")
+	}
+	// 创建时选模式:机器人旁聊/AGENT 旁聊各自定死。
+	robotSide, err := a.NewSideSessionMode(1, ExecModeRobot)
+	if err != nil || robotSide.ExecMode != ExecModeRobot || !robotSide.IsSideSession() {
+		t.Fatalf("新建机器人旁聊失败: %v %+v", err, robotSide)
+	}
+	agentSide, err := a.NewSideSessionMode(1, ExecModeAgent)
+	if err != nil || agentSide.ExecMode != ExecModeAgent {
+		t.Fatalf("新建 AGENT 旁聊失败: %v %+v", err, agentSide)
+	}
+	if _, err := a.NewSideSessionMode(1, "bogus"); err == nil {
+		t.Fatal("非法模式创建应拒绝")
+	}
+	// 无显式选择:机器人默认优先,再按类型(旁聊 AGENT)。
+	if err := a.SetBotDefaultExecMode(1, ExecModeRobot); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.EffectiveExecMode(main); got != ExecModeQuiet {
-		t.Fatalf("应继承机器人默认静默,实际 %s", got)
-	}
-	if err := a.SetSessionExecMode(main.ID, ExecModeDetail); err != nil {
-		t.Fatal(err)
-	}
-	if got := a.EffectiveExecMode(main); got != ExecModeDetail {
-		t.Fatalf("会话显式详细应优先,实际 %s", got)
-	}
-	if err := a.SetSessionExecMode(main.ID, "bogus"); err == nil {
-		t.Fatal("非法模式应拒绝")
+	defSide, err := a.NewSideSession(1)
+	if err != nil || defSide.ExecMode != ExecModeRobot {
+		t.Fatalf("应继承机器人创建默认: %v %+v", err, defSide)
 	}
 }
 
@@ -114,5 +126,26 @@ func TestOpenBotChatGoesMain(t *testing.T) {
 	}
 	if got := a.latestChatSession(1); got == nil || got.ID != 20 {
 		t.Fatalf("投递应落主会话,实际 %+v", got)
+	}
+	if a.MainSession(1).ExecMode != ExecModeRobot {
+		t.Fatal("主会话默认机器人模式")
+	}
+}
+
+// 创建切换选 AGENT 建出的机器人,主会话定性为 AGENT 模式;没选过的仍机器人模式。
+func TestNewAgentMainSessionMode(t *testing.T) {
+	a := &App{
+		Bots:   []*Bot{{ID: 1, Name: "代理", Workspace: "/tmp", DefaultExecMode: ExecModeAgent}},
+		nextID: 100,
+	}
+	if !a.OpenBotChat(1) {
+		t.Fatal("打开新建 AGENT 失败")
+	}
+	if got := a.MainSession(1); got == nil || got.ExecMode != ExecModeAgent {
+		t.Fatalf("新建 AGENT 主会话应为 AGENT 模式,实际 %+v", got)
+	}
+	b := &App{Bots: []*Bot{{ID: 2, Name: "机器人", Workspace: "/tmp"}}, nextID: 100}
+	if !b.OpenBotChat(2) || b.MainSession(2).ExecMode != ExecModeRobot {
+		t.Fatalf("新建机器人主会话应为机器人模式,实际 %+v", b.MainSession(2))
 	}
 }

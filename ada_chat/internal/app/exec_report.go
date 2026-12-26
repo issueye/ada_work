@@ -4,9 +4,9 @@ import (
 	"strings"
 )
 
-// quietAck 是静默执行发送当刻的即时应答:确认理解 + 计划一句。
-// 宿主生成不等模型,用户立刻知道机器人接下了什么、打算怎么推进。
-func quietAck(s *Session, text string) string {
+// robotAckFallback 是机器人模式先回复的宿主兜底:AI 首段文本到达前
+// 先给确认+计划一句,模型直奔工具未产出文本时也留它,不空白等待。
+func robotAckFallback(s *Session, text string) string {
 	goal := Clip(text, 60)
 	if goal == "" {
 		goal = "这件事"
@@ -21,21 +21,38 @@ func quietAck(s *Session, text string) string {
 		}
 	}
 	if step != "" {
-		return "收到，我来处理「" + goal + "」。先推进：" + step + "；后台执行，完成后给你报告。"
+		return "收到，我来处理「" + goal + "」。先推进：" + step + "；后台执行，完成后向你汇报。"
 	}
-	return "收到，我来处理「" + goal + "」。我先定计划再推进，后台执行，完成后给你报告。"
+	return "收到，我来处理「" + goal + "」。我先定计划再推进，后台执行，完成后向你汇报。"
 }
 
-// quietPreamble 是静默模式拼进模型上下文的收尾要求:最终正文按
-// 结论/改动/验证/未完成组织,宿主报告据此提炼;过程照常执行,
-// 监听/硬闸/收尾保底不受影响。
-const quietPreamble = "【静默执行】用户选择了静默执行:过程在后台跑,用户只看应答、状态行与完成报告。" +
-	"请照常使用工具与 plan 推进;最终正文必须按四段组织:结论 / 改动 / 验证 / 未完成" +
-	"(没有的段写「无」),不要把过程流水账写进最终正文。需要用户拍板时照常 ask_user,不要静默猜测。"
+// robotPreamble 是机器人模式拼进模型上下文的要求:先简单回复再执行、
+// 最后汇报。过程照常执行,监听/硬闸/收尾保底不受影响。
+const robotPreamble = "【机器人模式】像同事接活一样:先用一两句话简单回复用户(复述理解+打算怎么做)," +
+	"这段先回复必须是任何工具调用之前的纯文本;然后开始任务后台执行,过程用户默认不看;" +
+	"最后汇报:最终正文按四段组织:结论 / 改动 / 验证 / 未完成(没有的段写「无」)," +
+	"不要把过程流水账写进汇报。需要用户拍板时照常 ask_user,不要自行猜测。"
 
 var writeToolNames = map[string]bool{
 	"edit_file": true, "write_file": true, "create_file": true,
 	"apply_patch": true, "delete_file": true, "move_file": true,
+}
+
+// captureRobotAck 把机器人模式下 AI 在首个工具调用前产出的首段文本
+// 收为先回复,替换宿主模板兜底。工具已开始后的文本不再改 Ack。
+func captureRobotAck(m *Message) {
+	if m == nil || NormalizeExecMode(m.ExecMode) != ExecModeRobot || len(m.Tools) > 0 {
+		return
+	}
+	text := strings.TrimSpace(m.Text)
+	if i := strings.Index(text, "\n\n"); i > 0 {
+		text = strings.TrimSpace(text[:i])
+	}
+	if text == "" {
+		return
+	}
+	m.Ack = Clip(text, 300)
+	m.AckFallback = false
 }
 
 func isValidationTool(c *ToolCall) bool {
@@ -67,6 +84,10 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	}
 	r := &ExecReport{}
 	text := strings.TrimSpace(m.Text)
+	// 先回复不重复进汇报结论:正文以 AI 先回复开头时剥掉那一段。
+	if ack := strings.TrimSpace(m.Ack); ack != "" && !m.AckFallback && strings.HasPrefix(text, ack) {
+		text = strings.TrimSpace(strings.TrimPrefix(text, ack))
+	}
 	if text != "" {
 		first := text
 		if i := strings.Index(first, "\n\n"); i > 0 {
@@ -135,9 +156,9 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	return r
 }
 
-// finalizeExecReport 给静默轮次落报告;详细轮次不生成。
+// finalizeExecReport 给机器人模式轮次落汇报;AGENT 轮次不生成。
 func (a *App) finalizeExecReport(s *Session, m *Message, failReason string) {
-	if m == nil || m.ExecMode != ExecModeQuiet {
+	if m == nil || NormalizeExecMode(m.ExecMode) != ExecModeRobot {
 		return
 	}
 	m.Report = buildExecReport(s, m, failReason)

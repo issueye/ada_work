@@ -23,7 +23,8 @@ func sideSessionMenuItems(s *app.Session) []overlay.MenuItem {
 		}
 	}
 	return []overlay.MenuItem{
-		{Key: "new-side", Label: "新建旁聊", Icon: lucide.MessageSquarePlus()},
+		{Key: "new-side-robot", Label: "新建机器人旁聊", Icon: lucide.Bot()},
+		{Key: "new-side-agent", Label: "新建 AGENT 旁聊", Icon: lucide.Terminal()},
 	}
 }
 
@@ -52,9 +53,13 @@ func (u *UI) handleSideSessionAction(c *mui.Context, s *app.Session, key string)
 			return true
 		}
 		feedback.ShowToast(c, feedback.ToastProps{Title: "旁聊已丢弃", Description: s.Title, Type: feedback.ToastInfo})
-	case "new-side":
+	case "new-side-robot":
 		if b := u.botForSession(s); b != nil {
-			u.newSideSession(c, b)
+			u.newSideSessionMode(c, b, app.ExecModeRobot)
+		}
+	case "new-side-agent":
+		if b := u.botForSession(s); b != nil {
+			u.newSideSessionMode(c, b, app.ExecModeAgent)
 		}
 	default:
 		return false
