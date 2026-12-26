@@ -160,6 +160,11 @@ type UI struct {
 	subagentList      mui.ListState
 	// subagentCalls 复用子会话工具卡片的指针,折叠状态才不会每帧重建后丢失。
 	subagentCalls map[string]*app.ToolCall
+	// bgUp/bgSessionID/bgTurn 是机器人模式「后台执行」弹窗:状态行点开,
+	// 只记来源每帧读最新快照,执行中实时刷新、完成后转汇报摘要。
+	bgUp        bool
+	bgSessionID int
+	bgTurn      int
 
 	// 协作页:名单/任务板/watch 开关占用右侧主区,不是弹窗,侧栏保持可用。
 	// collabLeaderID 是当前看的 leader(没有编排时是待开启协作的机器人)。
@@ -580,6 +585,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.approvalDialog(c)
 		u.flushDeferredDialog(c)
 		u.flushNotices(c)
+		u.bgExecDialog(c)
 		u.subagentDrawer(c)
 		// 插件抽屉:与子代理抽屉同一形态(右侧滑出、不铺遮罩)。
 		u.pluginDrawer(c)

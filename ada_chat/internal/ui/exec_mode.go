@@ -97,11 +97,22 @@ func (u *UI) robotStatusRow(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 		label += " · 当前：" + step
 	}
 	// 去 AI 味状态行:强调色状态点 + 灰字一行,无色块底无描边。
-	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+	// 整行可点:打开后台执行弹窗看 plan/工具流水/子任务。
+	row := mui.ButtonBase(c).Label("查看后台执行").Row().Gap(spaceLG).
+		AlignItems(mui.Center).Radius(6).Cursor(mui.CursorPointer)
+	if row.Hovered() {
+		row.Background(tk.PrimaryFillQuaternary)
+	}
+	row.Children(func() {
 		mui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(tk.Primary)
 		mui.Text(c, label).FontSize(fontCaption).TextColor(tk.TextSecondary).
 			SingleLine().Grow(1).Basis(0).MinWidth(0)
+		mui.Text(c, "查看详情").FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
 	})
+	if row.Clicked() {
+		u.openBgExec(s, m)
+		c.Invalidate()
+	}
 }
 
 // robotSubagentStatus 汇总正在跑的子任务:几个并行、谁在跑、跑了多久。
@@ -215,6 +226,19 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 				kit.Text(c, "用时 "+formatElapsed(m.Elapsed), display.TextProps{
 					Type: display.TextSecondary, FontSize: fontCaption,
 				})
+			}
+			mui.Spacer(c)
+			detail := mui.ButtonBase(c).Label("查看执行详情").Radius(6).
+				Cursor(mui.CursorPointer).Padding(spaceXS, spaceMD)
+			if detail.Hovered() {
+				detail.Background(tk.PrimaryFillQuaternary)
+			}
+			detail.Children(func() {
+				mui.Text(c, "执行详情").FontSize(fontCaption).TextColor(tk.TextTertiary)
+			})
+			if detail.Clicked() {
+				u.openBgExec(s, m)
+				c.Invalidate()
 			}
 		})
 		reportSection(c, tk, "结论", []string{r.Conclusion})

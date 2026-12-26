@@ -1,0 +1,122 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	mui "github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+)
+
+// 后台执行弹窗:状态行点开单层弹窗,plan/工具流水/子任务/停止/关闭;
+// 完成后转汇报摘要;查看子会话先关弹窗再开抽屉,深度 ≤1。
+func TestBgExecDialogUI(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "程序员", Workspace: t.TempDir(), Icon: "code", Color: "#13c2c2"}},
+		ActiveID: 1,
+		Sessions: []*app.Session{{
+			ID: 1, BotID: 1, Title: "分析 mygo-tailwind", Kind: app.SessionKindMain,
+			ExecMode: app.ExecModeRobot, Updated: now,
+			Todo: &app.Todo{Title: "生成使用说明技能", Steps: []app.TodoStep{
+				{Content: "抓取并分析 README", Status: "in_progress"},
+				{Content: "写技能并检查产物", Status: "pending"},
+			}},
+			Messages: []*app.Message{
+				{ID: 2, Role: app.RoleUser, Text: "分析并生成技能", At: now},
+				{ID: 3, Role: app.RoleAssistant, At: now.Add(-time.Minute), Streaming: true,
+					ExecMode: app.ExecModeRobot, ReasoningElapsed: 20 * time.Second,
+					Ack: "收到，这个我来办。",
+					Tools: []*app.ToolCall{
+						{ID: "t1", Name: "read_file", Args: `{"path":"README.zh-CN.md"}`, State: app.ToolDone, Took: time.Second},
+						{ID: "t2", Name: "subagent", State: app.ToolRunning,
+							Details: `{"subagent":{"childSessionId":"sess-1","agent":"explore","description":"仓库结构","status":"running","startedAt":"` +
+								now.Add(-time.Minute).Format(time.RFC3339) + `"}}`},
+					},
+				},
+			},
+		}},
+	}
+	u := New(a)
+	for _, tc := range []struct {
+		name string
+		w, h int
+	}{{"bg-exec-wide.png", 1280, 860}, {"bg-exec-narrow.png", 700, 860}} {
+		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt.Frame()
+		if err := tt.Click("查看后台执行"); err != nil {
+			t.Fatalf("%s 点状态行: %v", tc.name, err)
+		}
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		texts := strings.Join(tt.Texts(), "\n")
+		for _, want := range []string{
+			"后台执行", "执行中", "思考约", "计划 0/2", "抓取并分析 README",
+			"最近工具（共 2）", "read_file", "子任务（1）", "仓库结构",
+			"查看子会话", "停止本轮", "关闭",
+		} {
+			if !strings.Contains(texts, want) {
+				t.Fatalf("%s 弹窗应显示 %q,实际: %q", tc.name, want, texts)
+			}
+		}
+		if strings.Contains(texts, "监听") {
+			t.Fatalf("%s 弹窗不应残留监听文案: %q", tc.name, texts)
+		}
+		uiShot(t, tt, tc.name)
+		if err := tt.Click("关闭"); err != nil {
+			t.Fatalf("%s 关弹窗: %v", tc.name, err)
+		}
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		if u.bgUp {
+			t.Fatalf("%s 关闭后 bgUp 应为 false", tc.name)
+		}
+	}
+
+	// 查看子会话:先关弹窗再开抽屉,不叠层。
+	tt := mui.NewTester(u.Root, 1280, 860)
+	tt.Frame()
+	if err := tt.Click("查看后台执行"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("查看子会话"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if u.bgUp || !u.subagentUp {
+		t.Fatalf("查看子会话应关弹窗开抽屉,bgUp=%v subagentUp=%v", u.bgUp, u.subagentUp)
+	}
+	u.subagentUp = false
+
+	// 完成后弹窗转汇报摘要:汇报卡「执行详情」重开。
+	m := a.Sessions[0].Messages[1]
+	m.Streaming = false
+	m.Elapsed = 4 * time.Minute
+	m.Report = &app.ExecReport{
+		Conclusion: "技能已生成", Changes: []string{"新增 mygo-tailwind 技能"},
+		Unfinished: []string{"真机验"},
+	}
+	tt = mui.NewTester(u.Root, 1280, 860)
+	tt.Frame()
+	if err := tt.Click("查看执行详情"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"后台执行", "已完成", "技能已生成", "新增 mygo-tailwind 技能", "真机验", "子任务（1）"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("完成弹窗应显示 %q,实际: %q", want, texts)
+		}
+	}
+	if strings.Contains(texts, "停止本轮") {
+		t.Fatalf("完成后不应有停止本轮: %q", texts)
+	}
+	uiShot(t, tt, "bg-exec-report.png")
+}
