@@ -10,7 +10,7 @@
     "bot-task-helper",
     "agent-control",
     "agent-loop",
-    "watch-policy",
+    "reasoning-budget",
     "llm-replay",
     "plan",
     "seam-host",

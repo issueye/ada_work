@@ -177,7 +177,7 @@ func robotCurrentStep(s *app.Session, m *app.Message) string {
 }
 
 // robotBubbleEvents 把必须用户知道的事冒泡到机器人模式状态行上方:
-// 待回答提问、待审批、最近一次监听强纠正。机器人模式不吞关键事件。
+// 待回答提问、待审批。机器人模式不吞关键事件。
 func (u *UI) robotBubbleEvents(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
 	var lines []string
 	for _, q := range u.App.Questions {
@@ -188,15 +188,6 @@ func (u *UI) robotBubbleEvents(c *mui.Context, tk *theme.Tokens, s *app.Session,
 	for _, ap := range u.App.Approvals {
 		if ap.Turn == m.ID {
 			lines = append(lines, "等待审批："+app.Clip(ap.Op+" "+ap.Target, 80))
-		}
-	}
-	if s != nil {
-		for i := len(s.WatchEvents) - 1; i >= 0; i-- {
-			ev := s.WatchEvents[i]
-			if ev.Level == "correct" && !ev.At.Before(m.At) {
-				lines = append(lines, "监听强纠正："+app.Clip(ev.Text, 100))
-				break
-			}
 		}
 	}
 	for _, line := range lines {

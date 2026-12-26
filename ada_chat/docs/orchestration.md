@@ -17,7 +17,6 @@
 | 隔离 `Isolation` | `copy`（默认，任务副本）或 `shared`（直接在基准目录跑）；`worktree` 未实现，设置时拒绝、存量值派单时明确报错 |
 | 副本排除 `CopyExclude` | 自定义排除规则，上限 64 条；`CopyUseGitignore` 控制是否按 `.gitignore` 排除未跟踪文件（默认开） |
 | 共享插件 `SharePlugins` | 创建时默认开；关着就不把编排共享插件目录交给任务/leader 进程 |
-| 监听覆盖 `Watch` | 本编排的 leader 监听开关与阈值覆盖；未设的项跟随全局偏好/环境变量 |
 
 约束与推论：
 
@@ -37,8 +36,7 @@
   （主区整页，不弹窗）：**名单**与**任务板**两个页签。
 - 没有编排的机器人在名单页内直接「开启协作」填表单；已有编排在同一页编辑
   名单与角色、隔离模式、基准工作区、副本排除与共享插件，删除协作也在页内
-  （单层确认）。名单页的「leader 监听」开关即时生效，只改本编排覆盖；
-  全局关闭时页内明示。
+  （单层确认）。
 - 名单页「创建成员」直接新建机器人并加入名单（可点角色卡，见
   [role-templates.md](role-templates.md)）；添加机器人表单里也可以选加入某个
   leader 的名单。移出有在途任务的成员会先单层确认。
@@ -157,8 +155,7 @@
 ## 7. 监控、纠偏与停止
 
 - leader 用 `bot_task_list` 看状态/耗时，`bot_task_progress(taskId)` 看最新
-  正文片段、最近工具（running/done/failed + 参数摘要）、空闲秒数与纠偏/
-  监听计数。发完就等、只凭状态验收都不行。
+  正文片段、最近工具（running/done/failed + 参数摘要）、空闲秒数与纠偏计数。发完就等、只凭状态验收都不行。
 - 发现偏离范围、遗漏验收、触碰禁止边界、长期无进展或工具连续失败，立即
   `bot_task_steer(taskId, level=hint|warning, message=...)`：写清偏离事实、
   必须恢复的边界、下一步与回报时限。只能 leader、只能对 running 任务；
@@ -168,18 +165,8 @@
   targetSessionId?, reason?)` 终止其当前回合；省略目标停该成员最近更新的
   正在生成会话；不能停自己。关联的运行中任务同时按取消收尾。
 - `bot_task_progress` 的字段：状态、已运行/空闲秒数、最新助手正文片段、
-  最近 5 个工具（running/done/failed + 参数摘要）、`steerCount` /
-  `watchCount` 与最近纠偏/监听时间。长工具 `running` 不等于卡住，
+  最近 5 个工具（running/done/failed + 参数摘要）、`steerCount` 与最近纠偏时间。长工具 `running` 不等于卡住，
   工具连续 `failed` 才更像停滞；先核验再下结论。
-- **后台监听（watch）**：宿主常驻循环默认每 10 秒扫描运行中任务，空闲
-  3 分钟、长任务 20 分钟、纠偏后仍无活动、工具连续失败时把提醒推进
-  leader 会话（正文标注宿主自动推送、不是用户消息）；同一任务冷却
-  10 分钟、每小时上限 6 条（按任务独立计数）。监听只提供证据，不自动
-  取消/重派；可选自动纠偏 `ADA_BOT_TASK_WATCH_STEER=hint|warning`
-  （默认关，上限 2 次后回退提醒）。阈值由全局偏好/环境变量
-  `ADA_BOT_TASK_WATCH*` 配置，本编排覆盖优先；开关在协作页名单页，
-  没有设置页与浮窗。leader 收到提醒先用 `bot_task_progress` 核验真实
-  状态再决定继续/纠偏/取消——提醒是启发式信号，不是判决。
 
 ## 8. 共享面：记忆、技能、MCP、插件
 
@@ -201,7 +188,7 @@
   不能影子编排共享），细节见 [plugin-levels.md](plugin-levels.md)。
 - **前置说明**：每轮发送前按会话身份注入（leader 视角/成员视角/任务会话
   视角），不落对话记录；没有名单就不注入。leader 视角要求先遵守内置
-  `leader-orchestration` 技能（职责边界、派单、监听提醒处理与交付验收
+  `leader-orchestration` 技能（职责边界、派单与交付验收
   合并为一份；任意机器人成为 leader 时自动补装，已有同名技能不覆盖）。
 
 ## 9. 事件与消息总线
@@ -234,9 +221,6 @@
 | 配置 | 位置 | 默认 |
 |---|---|---|
 | 名单/基准/隔离/副本排除/共享插件 | 协作页名单页，或 `bot_task_create` + `bot_add(orchestration=true)` | copy、共享插件开 |
-| 本编排监听开关与阈值覆盖 | 协作页名单页开关；阈值覆盖随编排落盘 | 跟随全局 |
-| 全局监听开关/阈值 | 偏好（`WatchOff` 等）或环境变量 `ADA_BOT_TASK_WATCH*`，环境变量显式设置时优先 | 开；空闲 3m、长任务 20m、冷却 10m、6 条/小时/任务 |
-| 自动纠偏 | `ADA_BOT_TASK_WATCH_STEER=hint\|warning` | 关 |
 | 共享记忆 | memory-helper 的 `leader` 作用域 | — |
 | 共享技能/MCP/插件 | `orchestration/{skills,mcp.json,plugins}` | 插件共享开 |
 
@@ -259,10 +243,9 @@
 
 | 位置 | 内容 |
 |---|---|
-| `ada_chat/internal/app/orchestration.go` | 编排模型、名单增删、删除、监听开关 |
+| `ada_chat/internal/app/orchestration.go` | 编排模型、名单增删、删除 |
 | `ada_chat/internal/app/bot_task_ops.go` | 派单、调度（copy 并行/shared 串行）、完成收尾、超时 |
 | `ada_chat/internal/app/bot_task_copy*.go` | 副本创建/排除/基线应用/diff/裁决 |
-| `ada_chat/internal/app/bot_task_watch.go` | 后台监听循环与阈值 |
 | `ada_chat/internal/app/bot_task_steer.go`、`bot_task_resolve.go`、`bot_task_session_stop.go` | 纠偏、裁决、停会话 |
 | `ada_chat/internal/app/orch_prompt.go` | 每轮编排前置说明与共享记忆摘要 |
 | `ada_chat/internal/app/role_templates.go` + `role_skills/` | 角色模板与内置技能（含 `leader-orchestration`） |

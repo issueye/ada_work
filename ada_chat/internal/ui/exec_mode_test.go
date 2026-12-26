@@ -38,7 +38,6 @@ func TestRobotExecModeUI(t *testing.T) {
 					Parts: []app.Part{{Kind: app.PartTool, ToolID: "t1"}},
 				},
 			},
-			WatchEvents: []app.BotWatchEvent{{At: now, Level: "correct", Text: "先 plan_update 再继续"}},
 		}},
 		Questions: []app.Question{{BotID: 1, Turn: 3, ID: "q1",
 			Items: []app.QuestionItem{{ID: "i1", Question: "退出时是否确认？"}}}},
@@ -53,7 +52,7 @@ func TestRobotExecModeUI(t *testing.T) {
 		tt.Advance(200 * time.Millisecond)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		for _, want := range []string{"机器人模式", "收到，这个我来办", "后台执行中", "2 个子任务并行", "安全护栏", "需要你回答", "监听强纠正"} {
+		for _, want := range []string{"机器人模式", "收到，这个我来办", "后台执行中", "2 个子任务并行", "安全护栏", "需要你回答"} {
 			if !strings.Contains(texts, want) {
 				t.Fatalf("%s 应显示 %q,实际: %q", tc.name, want, texts)
 			}

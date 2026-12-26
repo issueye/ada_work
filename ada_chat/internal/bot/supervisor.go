@@ -1519,7 +1519,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			remain := remain
 			convergeTimers = append(convergeTimers, time.AfterFunc(max-remain, func() {
 				s.app.OnUI(func() {
-					_ = s.app.InsertContext(sessionID, app.TurnConvergeText(remain), "监听·收敛")
+					_ = s.app.InsertContext(sessionID, app.TurnConvergeText(remain), "收敛")
 				})
 			}))
 		}

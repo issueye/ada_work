@@ -100,7 +100,7 @@ func TestCopyDesktopPlugins(t *testing.T) {
 			}
 		}
 	}
-	mk("ui/watch-panel", `{"id":"watch-panel","kind":"ui","ui":{"dir":"."}}`, map[string]string{"WatchPanel.tsx": "x"})
+	mk("ui/index-panel", `{"id":"index-panel","kind":"ui","ui":{"dir":"."}}`, map[string]string{"IndexPanel.tsx": "x"})
 	mk("tool/session-stats", `{"id":"session-stats","kind":"ts","entry":"plugin.ts","ui":{"dir":"ui"}}`, map[string]string{"plugin.ts": "x"})
 	mk("tool/text-helper", `{"id":"text-helper","kind":"ts","entry":"plugin.ts"}`, map[string]string{"plugin.ts": "x"})
 	out := t.TempDir()
@@ -113,10 +113,10 @@ func TestCopyDesktopPlugins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(ids, ",") != "session-stats,watch-panel" {
+	if strings.Join(ids, ",") != "session-stats,index-panel" {
 		t.Fatalf("ids=%v", ids)
 	}
-	for _, p := range []string{"plugins/watch-panel/plugin.json", "plugins/watch-panel/WatchPanel.tsx", "plugins/session-stats/plugin.ts", ".ada-base"} {
+	for _, p := range []string{"plugins/index-panel/plugin.json", "plugins/index-panel/IndexPanel.tsx", "plugins/session-stats/plugin.ts", ".ada-base"} {
 		if _, err := os.Stat(filepath.Join(out, p)); err != nil {
 			t.Fatalf("缺 %s: %v", p, err)
 		}

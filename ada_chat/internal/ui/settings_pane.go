@@ -672,7 +672,7 @@ func (u *UI) settingsOtherGroups(f *form.Form[app.Prefs]) []components.SettingsG
 			about("app-version", "应用版本", "仓库根 VERSION；dev 表示本地调试构建，不是发布版", app.VersionText()),
 			{
 				ID: "builtin-plugin-health", Title: "内置插件装载", Description: healthDesc,
-				Keywords: []string{"插件装载", "内置插件", "缺失", "watch-panel", "plugins"},
+				Keywords: []string{"插件装载", "内置插件", "缺失", "plugins"},
 				Build: func(c *mui.Context) {
 					tk := theme.TokensOf(c)
 					mui.Text(c, builtinHealthText(health)).FontSize(fontCaption).TextColor(tk.TextSecondary)

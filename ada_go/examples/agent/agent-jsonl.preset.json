@@ -6,7 +6,7 @@
   "enable": [
     "host-modules",
     "agent-loop",
-    "watch-policy",
+    "reasoning-budget",
     "approval-gate",
     "compaction-basic",
     "fs-local",

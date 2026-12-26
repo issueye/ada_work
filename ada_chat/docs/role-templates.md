@@ -12,7 +12,7 @@ leader 在协作页开启、逐个加成员。
 
 | Key | 角色 | 默认权限 | 配套技能 |
 |---|---|---|---|
-| `role-project-manager` | 项目经理 | 工作区修改 | `leader-orchestration` 编排 Leader（职责/交付/监听三合一）；`project-planning` 项目计划与里程碑；`risk-and-change` 风险与变更控制；`stakeholder-update` 项目状态沟通 |
+| `role-project-manager` | 项目经理 | 工作区修改 | `leader-orchestration` 编排 Leader（职责/交付）；`project-planning` 项目计划与里程碑；`risk-and-change` 风险与变更控制；`stakeholder-update` 项目状态沟通 |
 | `role-researcher` | 研究员 | 工作区修改 | `research-playbook` 研究与证据核查；`source-verification` 来源可信度核查；`comparison-and-benchmark` 方案对比与竞品分析；`technical-spike` 技术预研与验证 |
 | `role-programmer` | 程序员 | 工作区修改 | `software-implementation` 软件实现与验证；`codebase-navigation` 代码库导航；`debugging-root-cause` 调试与根因分析；`code-review` 代码审查 |
 | `role-tester` | 测试 | 工作区修改 | `quality-assurance` 质量保障与验收测试；`test-design` 测试用例设计；`bug-reporting` 缺陷报告与分诊；`automation-testing` 自动化测试工程 |
@@ -23,7 +23,7 @@ leader 在协作页开启、逐个加成员。
 `internal/app/role_skills/<id>/SKILL.md`，通过 `go:embed` 随二进制发布。
 五个角色各 4 个技能，共 20 个互不重复，按角色职责拆成可直接使用的方法，
 避免一个提示词式的「大技能」包办一切。项目经理的编排职责、交付派单与
-后台监听提醒处理合并为一份 `leader-orchestration`。
+职责与交付合并为一份 `leader-orchestration`。
 
 ## 技能怎么生效
 

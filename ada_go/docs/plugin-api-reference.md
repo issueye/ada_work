@@ -188,7 +188,7 @@ UI 插件经 `ctx.api.call('host', '<方法>', …)` 调桌面宿主服务，
 - **门禁在清单侧**：`ctx.api.call` 先查 `ui.capabilities`（精确名或
   `host.*` 通配），未命中直接抛异常；服务在 JS loop 上同步执行，
   只做内存级快操作，慢任务内部立即返回再用事件推结果。
-- **通用 vs 专用**：`host.indexPanel.*` / `host.watchPanel.*` / `host.pet.*` / `host.window.*` /
+- **通用 vs 专用**：`host.indexPanel.*` / `host.pet.*` / `host.window.*` /
   `host.rpclink.*` / `host.pty.*` / `host.computer.*` 是内置插件的专用
   通道，登记存在只为声明时能查合法值，新插件不要依赖其形状；
   其余（bots/sessions/chat/bus/schedule/ask/mcp/processes 等）是通用面。

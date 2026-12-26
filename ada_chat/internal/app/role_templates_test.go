@@ -99,7 +99,7 @@ func TestLeaderOrchestrationSkillForAnyLeader(t *testing.T) {
 			t.Fatalf("leader %d 未装上职责技能: %v", botID, err)
 		}
 		text := string(raw)
-		for _, want := range []string{"编排 Leader", "绝不能做", "bot_task_assign", "botId", "后台监听提醒处理"} {
+		for _, want := range []string{"编排 Leader", "绝不能做", "bot_task_assign", "botId", "绝不能做"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("职责技能缺少边界 %q:\n%s", want, text)
 			}

@@ -98,12 +98,12 @@ func TestSetOrchestrationConstraints(t *testing.T) {
 	if _, err := a.SetOrchestration(bots[2].ID, OrchInput{Workspace: filepath.Join(ws, "nope")}); err == nil {
 		t.Fatal("不存在的基准工作区应拒绝")
 	}
-	// 更新保留未传的 CopyExclude/Watch/SharePlugins。
+	// 更新保留未传的 CopyExclude/SharePlugins。
 	off := false
 	if _, err := a.SetOrchestration(bots[0].ID, OrchInput{
 		Workspace: ws, Members: []int{bots[1].ID},
 		CopyExclude: []string{"coverage"}, CopyExcludeSet: true,
-		SharePlugins: &off, Watch: &OrchWatch{IdleMinutes: 9}, WatchSet: true,
+		SharePlugins: &off,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestSetOrchestrationConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.CopyExclude) != 1 || got.SharePlugins || got.Watch == nil || got.Watch.IdleMinutes != 9 {
+	if len(got.CopyExclude) != 1 || got.SharePlugins {
 		t.Fatalf("更新应保留未传字段: %+v", got)
 	}
 }

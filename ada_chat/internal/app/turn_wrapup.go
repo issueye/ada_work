@@ -18,7 +18,7 @@ func TurnConvergeText(remain time.Duration) string {
 	if mins < 1 {
 		mins = 1
 	}
-	return fmt.Sprintf("【监听·收敛】本轮只剩约 %d 分钟就到单轮上限:立即停止探索与新工具调用,基于已有信息给出阶段结论——已确认什么、证据在哪、未完成什么、下一步是什么;plan_update 同步当前步与证据。不要再开新线,结论先行。", mins)
+	return fmt.Sprintf("【收敛】本轮只剩约 %d 分钟就到单轮上限:立即停止探索与新工具调用,基于已有信息给出阶段结论——已确认什么、证据在哪、未完成什么、下一步是什么;plan_update 同步当前步与证据。不要再开新线,结论先行。", mins)
 }
 
 // TurnWrapupPrompt 是到限强制收尾轮的指令:只许正文+plan_update。

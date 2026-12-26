@@ -153,8 +153,6 @@ type Session struct {
 	Messages            []*Message `json:"messages,omitempty"`
 	// Todo 是 agent 当前的任务计划;随会话持久化,重启后仍可查看。
 	Todo *Todo `json:"todo,omitempty"`
-	// WatchEvents 是单机器人监听的干预记录(见 bot_watch.go),机器人页回看。
-	WatchEvents []BotWatchEvent `json:"watchEvents,omitempty"`
 	// Usage 是最近一轮的模型用量;输入框下方显示缓存命中率与上下文占比。
 	Usage *Usage `json:"usage,omitempty"`
 	// RPCSessionID 是 agent 侧的会话 id;进程重建时用它 session/load 恢复历史。
@@ -239,17 +237,10 @@ type Prefs struct {
 	SkillAuditDryRun bool `json:"skillAuditDryRun,omitempty"`
 	// SkillAuditPolishOff 关闭合并后的模型润色(默认开启;没有可用供应商时自动跳过)。
 	SkillAuditPolishOff bool `json:"skillAuditPolishOff,omitempty"`
-	// WatchOff 关闭 leader 后台监听(默认开启);环境变量 ADA_BOT_TASK_WATCH 显式设置时优先。
-	WatchOff bool `json:"watchOff,omitempty"`
 	// WatchIdleMinutes 是任务会话多久没有新活动就提醒 leader;0 表示用默认 3 分钟。
 	WatchIdleMinutes int `json:"watchIdleMinutes,omitempty"`
-	// WatchLongMinutes 是任务运行满多久提醒 leader;0 表示用默认 20 分钟。
-	WatchLongMinutes int `json:"watchLongMinutes,omitempty"`
 	// WatchCooldownMinutes 是同一任务两次提醒的最小间隔;0 表示用默认 10 分钟。
 	WatchCooldownMinutes int `json:"watchCooldownMinutes,omitempty"`
-	// WatchMaxPerHour 是同一任务每小时最多收到的提醒数（各任务独立计数）；
-	// 0 表示用默认 6。
-	WatchMaxPerHour int `json:"watchMaxPerHour,omitempty"`
 	// ContextHintTokens 是上下文行内提示阈值(token,批 S):最近一轮
 	// 上下文占用达到它时,输入框上方行内建议新任务新开会话;0 用
 	// 默认 150000,负数关闭。只提示不阻断发送。
@@ -432,8 +423,6 @@ type Bot struct {
 	// Thinking 是这个机器人自己选的思考等级（low/medium/high 或供应商里配置的自定义标签）；
 	// 空表示跟随模型的设置。它通过 ADA_LLM_THINKING 注入，最终映射成请求的 reasoning_effort。
 	Thinking string `json:"thinking,omitempty"`
-	// WatchOff 关闭这个机器人的单机监听(默认开,见 bot_watch.go)。
-	WatchOff bool `json:"watchOff,omitempty"`
 	// DefaultExecMode 是机器人默认对话模式(robot/agent);空为按会话类型默认。
 	// 会话自己的 ExecMode 优先。
 	DefaultExecMode string   `json:"defaultExecMode,omitempty"`
@@ -570,19 +559,9 @@ type App struct {
 	// onSessionCreated 在桌面端新建会话时收到通知;Supervisor 注册后转发给
 	// 聚合网关,已连接的移动端据此自动把新会话加进目录,不必手动刷新。
 	onSessionCreated func(SessionCreatedInfo)
-	// watchCfg / watchLoop / watchSentByTask / watchAutoSteers 是 leader 后台监听的状态
-	// （见 bot_task_watch.go）：配置在启动/重载循环时写入，后两张表只在 UI 线程读写。
-	// 投递记录只保留最近一小时，进程重启后清空；自动纠偏计数同理。
-	watchMu sync.Mutex
 	// copyApplyMu 串行化副本自动应用与逐文件裁决：两者都会写基准工作区，
 	// 不能交叉执行。任务状态归 UI 线程所有，这把锁只管写回动作本身。
-	copyApplyMu     sync.Mutex
-	watchLoop       *watchLoop
-	watchCfg        WatchConfig
-	watchSentByTask map[int][]time.Time
-	watchAutoSteers map[int]int
-	// botWatchStates 是单机器人监听干预阶梯(内存,回合结束清)。
-	botWatchStates map[int]*botWatchState
+	copyApplyMu sync.Mutex
 	// approvalOwner 是审批 id → 请求 的同步副本：窗口运行时 a.apply 是异步投递，
 	// DecideApproval 不能只靠界面队列来判断请求属于哪个机器人。
 	approvalMu    sync.Mutex
@@ -1685,7 +1664,6 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	bot.Permission = permission
 	bot.Workspace = abs
 	bot.Env = normalizeBotEnv(patch.Env)
-	bot.WatchOff = patch.WatchOff
 	if ValidExecMode(patch.DefaultExecMode) {
 		bot.DefaultExecMode = patch.DefaultExecMode
 	}

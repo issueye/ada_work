@@ -19,10 +19,8 @@ func pluginDisplayName(id, name string) string {
 		return "MCP 服务"
 	case "session-stats":
 		return "会话用量"
-	case "watch-policy":
-		return "监听陪跑"
-	case "watch-panel":
-		return "监听"
+	case "reasoning-budget":
+		return "思考预算"
 	}
 	if name != "" {
 		return name
@@ -63,14 +61,13 @@ func pluginCategoryOf(id string) pluginCategory {
 		"rpc-link":   // 移动端 RPC 连接
 		return pluginCategoryAutomation
 	case "session-stats", // 上下文/缓存用量
-		"bus-panel",       // 消息总线诊断
-		"bus-helper",      // 总线助手
-		"pty-console",     // PTY 控制台
-		"computer-use",    // computer_use 操作记录
-		"process-manager", // 受管进程管理
-		"index-panel",     // 项目索引进程/模型/工作区状态
-		"watch-panel",     // 监听面板(开关/阈值/事件流)
-		"watch-policy":    // 单机器人监听规则(快路)
+		"bus-panel",        // 消息总线诊断
+		"bus-helper",       // 总线助手
+		"pty-console",      // PTY 控制台
+		"computer-use",     // computer_use 操作记录
+		"process-manager",  // 受管进程管理
+		"index-panel",      // 项目索引进程/模型/工作区状态
+		"reasoning-budget": // 思考软预算降档
 		return pluginCategoryDiagnostics
 	default:
 		return pluginCategoryOther
@@ -123,16 +120,14 @@ func groupPluginRows(rows []pluginRow) []pluginRowGroup {
 
 // pluginDescription 是列表行的一句说明:优先机器人 caps 的
 // PluginDetails 描述,缺失时用宿主登记的内置说明兜底
-// (watch-policy 的生成清单没有 description,不登记就认不出来)。
+// (reasoning-budget 的生成清单没有 description,不登记就认不出来)。
 func pluginDescription(id, detail string) string {
 	if detail != "" {
 		return detail
 	}
 	switch id {
-	case "watch-policy":
-		return "单机器人监听规则(快路):只探索不写入、plan 停滞、写后未验证时注入纠正,事件桥回宿主展示"
-	case "watch-panel":
-		return "监听面板:每机器人开关、信号阈值、干预阶梯与快慢两路事件流"
+	case "reasoning-budget":
+		return "思考软预算:本轮思考超预算后后续步逐级降档并明示,不停轮、不拒绝工具"
 	}
 	return ""
 }

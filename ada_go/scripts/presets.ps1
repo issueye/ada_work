@@ -54,7 +54,7 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
     )
         # 插件开发工具随默认 agent preset 启用:生成/体检只动工作区文件,写入仍受 fs 策略约束;
     # Go 插件不在生成范围内(见 docs/tool-plugin-helper.md)。
-    $agentAllow = $agentBase + $shellAllow + @("plugin-helper", "skill-helper", "http-helper", "seam-secrets", "secrets-env", "llm-retry", "tool-result-cap", "context-inject", "seam-subagent", "subagent-local", "subagent-helper", "mcp-client", "seam-ask", "ask-helper", "watch-policy")
+    $agentAllow = $agentBase + $shellAllow + @("plugin-helper", "skill-helper", "http-helper", "seam-secrets", "secrets-env", "llm-retry", "tool-result-cap", "context-inject", "seam-subagent", "subagent-local", "subagent-helper", "mcp-client", "seam-ask", "ask-helper", "reasoning-budget")
     $workspaceAllow = $agentBase + @(
         "seam-workspace", "workspace-helper", "workspace-guard", "workspace-local"
     )

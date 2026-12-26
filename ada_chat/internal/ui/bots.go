@@ -696,7 +696,6 @@ func (u *UI) openBotEdit(b *app.Bot) {
 		Model:           b.Model,
 		Thinking:        b.Thinking,
 		Color:           b.Color,
-		WatchOff:        b.WatchOff,
 		DefaultExecMode: b.DefaultExecMode,
 	}
 	u.botErr = ""
@@ -1076,30 +1075,6 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 					}
 				})
 			})
-			settingsFieldRowSized(c, "监听", "单机器人监听:工具连错、只探索不写入、plan 停滞时提醒纠正,多次无改善暂停请你裁决", false, spaceXL, func() {
-				on := !d.WatchOff
-				components.Switch(c, &on, "监听", components.SwitchOptions{HideLabel: true})
-				d.WatchOff = !on
-			})
-			if u.botEditID != 0 {
-				evs := u.App.BotWatchEvents(u.botEditID, 3)
-				settingsFieldRowSized(c, "最近监听", "最近的监听干预记录", false, spaceXL, func() {
-					if len(evs) == 0 {
-						mui.Text(c, "监听开着,暂无干预").FontSize(fontCaption).TextColor(tk.TextDescription)
-						return
-					}
-					mui.Column(c).Gap(spaceXS).Children(func() {
-						for _, ev := range evs {
-							src := ev.Source
-							if src == "" {
-								src = "慢路"
-							}
-							mui.Text(c, ev.At.Format("01-02 15:04")+" · "+ev.Level+" · "+src+" · "+ev.Text).
-								FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
-						}
-					})
-				})
-			}
 			settingsFieldRowSized(c, "图标", "挑一个一眼认得出的符号", false, spaceXL, func() { u.iconPicker(c, tk) })
 		})
 	}

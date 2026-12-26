@@ -7,6 +7,11 @@
 
 ## 未发布
 
+### 移除监听器
+
+- **监听功能整删**：`watch-policy` 插件、宿主慢路单机器人监听（hint/warning/correct 注入、监听事件落盘、每机器人开关）、`watch-panel` 监听面板与 `host.watchPanel.*` 通道、leader 后台任务提醒（扫描循环、编排/全局开关与阈值、`ADA_BOT_TASK_WATCH*`）全部移除，不留别名/shim；旧 `state.json` 里的 `watchOff`/`watchEvents`/`watch`/`watchCount` 等字段直接忽略。看板移除监听事件区，机器人对话框与协作页移除监听开关，内置 UI 插件口径 15→14。leader 仍可用 `bot_task_progress`/`bot_task_steer` 主动监控纠偏。
+- **思考软预算保留并迁出**：原 watch-policy 内的思考降档独立为 `reasoning-budget` policy 插件（配置键不变：`reasoningBudgetTokens`/`reasoningEffort`），preset 与发布 preset 同步改名；超预算逐级降档并明示，不停轮、不拒绝工具。
+
 ### 机器人模式优化
 
 - **汇报质量**：结论段不再塞中止/错误原文（占位正文识别后用已收集子任务阶段结论组织，机器标记清洗），失败原因人话化，子任务未完成项用描述标签不用原始 JSON；四段空段不展示「无记录」占位（旧汇报占位同样过滤）。

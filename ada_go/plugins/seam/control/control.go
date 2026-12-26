@@ -80,10 +80,6 @@ const (
 	// (id 为聚合会话键)。移动端据此把新会话插入目录,不必手动刷新;
 	// 它不是会话事件,不进历史、不回放。
 	UpdateSessionCreated = "session/created"
-	// UpdateWatchAlert 是单机器人监听快路(watch-policy)的干预上报:
-	// Data 是 WatchAlert 的 JSON。宿主落盘进会话监听事件,与慢路事件
-	// 合并展示;没有这条桥,快路干预在界面上零痕迹。
-	UpdateWatchAlert = "watch/alert"
 )
 
 // Invoker 是控制层的语言中立服务值。
@@ -311,13 +307,6 @@ type ContextInjected struct {
 	Source string `json:"source"`
 	// Text 是注入的正文;宿主截断后展示,避免把整段 system prompt 塞进 UI。
 	Text string `json:"text,omitempty"`
-}
-
-// WatchAlert 是 UpdateWatchAlert 的载荷:一次监听命中。
-type WatchAlert struct {
-	Reasons []string `json:"reasons,omitempty"`
-	Level   string   `json:"level"` // hint / warning
-	Text    string   `json:"text"`
 }
 
 // Update 是控制层的流式更新;Kind 由控制层定义,协议适配器零映射转发。

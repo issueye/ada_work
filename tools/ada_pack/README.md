@@ -30,8 +30,8 @@ ada_pack version
 ## 产物约定
 
 默认 `<仓库根>/dist/ada-pack/`:`bin/` 二进制 + `plugins/`(桌面目标:
-ada_go/plugins 下 kind=ui 或带 ui 段的插件平铺拷贝,含 watch-panel
-等 builtin 16 个与可选 token-weather,另写 `.ada-base` 锚点)+
+ada_go/plugins 下 kind=ui 或带 ui 段的插件平铺拷贝,含 index-panel
+等 builtin 14 个与可选 token-weather,另写 `.ada-base` 锚点)+
 `presets/`(桌面目标调用 `ada_go/scripts/presets.ps1` 生成 rpc-release 等
 4 个发布 preset,与 `package.ps1` 共用同一生成器,桌面 Agent preset 可直接指向
 `<产物根>/presets/rpc-release.preset.json`)+

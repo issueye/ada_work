@@ -90,8 +90,6 @@ type TaskProgress = {
   tools?: Array<{ name?: string; state?: string; detail?: string }>
   steerCount?: number
   lastSteerAt?: string
-  watchCount?: number
-  lastWatchAt?: string
 }
 
 function str(v: any): string {
@@ -285,11 +283,6 @@ function taskProgressText(p: TaskProgress): string {
   if (p.steerCount) {
     lines.push("leader 已提示/警告 " + String(p.steerCount) + " 次" +
       (p.lastSteerAt ? "（最近 " + String(p.lastSteerAt) + "）" : ""))
-  }
-  if (p.watchCount) {
-    lines.push("宿主后台监听已推送 " + String(p.watchCount) + " 次" +
-      (p.lastWatchAt ? "（最近 " + String(p.lastWatchAt) + "）" : "") +
-      "：说明任务此前出现过停滞/纠偏无效，先按提醒核对。")
   }
   if (p.status === "running") {
     lines.push("对照原任务说明与验收标准判断是否跑偏。确实偏离时立刻 bot_task_steer(taskId=" +

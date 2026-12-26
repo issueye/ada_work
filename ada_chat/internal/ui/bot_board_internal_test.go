@@ -9,7 +9,7 @@ import (
 	"ada_chat/internal/app"
 )
 
-// TestBotBoardPage 批 M:看板整页渲染 plan 四列/监听/工具健康,窄窗堆叠不挤叠。
+// TestBotBoardPage:看板整页渲染 plan 四列/工具健康,窄窗堆叠不挤叠。
 func TestBotBoardPage(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{
@@ -27,8 +27,7 @@ func TestBotBoardPage(t *testing.T) {
 				{Name: "edit_file", State: app.ToolFailed},
 				{Name: "edit_file", State: app.ToolFailed},
 			}}},
-			WatchEvents: []app.BotWatchEvent{{At: time.Now(), Level: "warning", Text: "工具连错,已注入纠正"}},
-			Usage:       &app.Usage{InputTokens: 12000, OutputTokens: 800, ContextUsed: 60000, ContextWindow: 200000},
+			Usage: &app.Usage{InputTokens: 12000, OutputTokens: 800, ContextUsed: 60000, ContextWindow: 200000},
 		}},
 	}
 	u := New(a)
@@ -44,7 +43,7 @@ func TestBotBoardPage(t *testing.T) {
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
-		for _, want := range []string{"看板 · 程序员", "待办", "进行", "阻塞", "完成", "验收: 清单齐全", "证据: search_files 12 处", "监听事件", "子代理", "工具 3 次 · 失败 2 · 连错 2 · 最近 edit_file · 上下文 30% · 本轮入 12000 / 出 800 token"} {
+		for _, want := range []string{"看板 · 程序员", "待办", "进行", "阻塞", "完成", "验收: 清单齐全", "证据: search_files 12 处", "子代理", "工具 3 次 · 失败 2 · 连错 2 · 最近 edit_file · 上下文 30% · 本轮入 12000 / 出 800 token"} {
 			if _, ok := tt.Find(want); !ok {
 				t.Fatalf("%s 应显示 %q,实际文本: %q", tc.name, want, tt.Texts())
 			}

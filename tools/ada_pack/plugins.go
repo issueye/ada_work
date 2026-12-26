@@ -1,10 +1,10 @@
 package main
 
 // 桌面目标的 plugins/ 同步拷贝:ada_chat 内置 UI 插件从磁盘装载
-// (builtinIDs 15 个),产物旁没有 plugins/ 面板就全缺失且此前只进
+// (builtinIDs 14 个),产物旁没有 plugins/ 面板就全缺失且此前只进
 // 日志。ada_pack 桌面构建把 ada_go/plugins 下 kind=ui 或带 ui 段
 // 的插件平铺拷到 <OutDir>/plugins/<id>/——与发布包 package.ps1
-// 同口径(builtin 15 + 可选 token-weather),bin/ada_chat 按
+// 同口径(builtin 14 + 可选 token-weather),bin/ada_chat 按
 // ../plugins、平铺 exe 按 ./plugins 都能找到。CLI 与 GUI 共用
 // Build 引擎,口径天然一致。
 

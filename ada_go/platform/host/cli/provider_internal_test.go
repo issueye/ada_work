@@ -195,24 +195,24 @@ func manifestByID(manifests []*plugin.Manifest, id string) *plugin.Manifest {
 }
 
 // TestProviderOverrideThinkingSyncsWatch 守批 S:思考档位同步给
-// watch-policy 作软预算降档起点;没启用 watch-policy 时不写、
+// reasoning-budget 作软预算降档起点;没启用 reasoning-budget 时不写、
 // 没设档位时不覆盖 preset 手写值。
 func TestProviderOverrideThinkingSyncsWatch(t *testing.T) {
-	ms := append(providerManifests(), &plugin.Manifest{ID: "watch-policy", Config: map[string]any{}})
+	ms := append(providerManifests(), &plugin.Manifest{ID: "reasoning-budget", Config: map[string]any{}})
 	env := map[string]string{"ADA_LLM_PROVIDER": "openai", "ADA_LLM_THINKING": "max"}
 	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
 		t.Fatalf("覆盖失败: %v", err)
 	}
-	if got := manifestByID(ms, "watch-policy").Config["reasoningEffort"]; got != "max" {
-		t.Fatalf("watch-policy 应拿到思考档位 max: %v", got)
+	if got := manifestByID(ms, "reasoning-budget").Config["reasoningEffort"]; got != "max" {
+		t.Fatalf("reasoning-budget 应拿到思考档位 max: %v", got)
 	}
 
-	ms = append(providerManifests(), &plugin.Manifest{ID: "watch-policy", Config: map[string]any{"reasoningEffort": "high"}})
+	ms = append(providerManifests(), &plugin.Manifest{ID: "reasoning-budget", Config: map[string]any{"reasoningEffort": "high"}})
 	env = map[string]string{"ADA_LLM_PROVIDER": "openai"}
 	if err := providerOverride(ms, func(k string) string { return env[k] }); err != nil {
 		t.Fatalf("覆盖失败: %v", err)
 	}
-	if got := manifestByID(ms, "watch-policy").Config["reasoningEffort"]; got != "high" {
+	if got := manifestByID(ms, "reasoning-budget").Config["reasoningEffort"]; got != "high" {
 		t.Fatalf("没设档位不应覆盖 preset 手写值: %v", got)
 	}
 }

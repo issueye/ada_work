@@ -34,7 +34,6 @@ func settingsApp(t *testing.T) (*UI, *app.App, string) {
 	u := New(a)
 	u.openSettings()
 	t.Cleanup(a.StopSkillAuditLoop)
-	t.Cleanup(a.StopWatchLoop)
 	return u, a, dir
 }
 

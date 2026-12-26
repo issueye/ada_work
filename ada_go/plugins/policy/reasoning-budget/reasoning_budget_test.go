@@ -1,4 +1,4 @@
-package watchpolicy
+package reasoningbudget
 
 // reasoning_budget_test.go 守批 S 思考软预算:超限逐级降档并明示、
 // 同档只明示一次、未知档位只明示不降、关闭/未报不触发、新轮重置。
@@ -24,7 +24,7 @@ func TestReasoningBudgetDowngradesStepwise(t *testing.T) {
 	if target != "xhigh" {
 		t.Fatalf("超一个预算应降到 xhigh,得到 %q", target)
 	}
-	if alert == nil || len(alert.Reasons) != 1 || alert.Reasons[0] != ReasonReasoningBudget {
+	if alert == nil || len(alert.Reasons) != 1 || alert.Reasons[0] != "reasoning-budget" {
 		t.Fatalf("应明示一次 reasoning-budget: %+v", alert)
 	}
 	for _, want := range []string{"65000", "软预算", "max 降为 xhigh", "不停轮", "下一轮"} {

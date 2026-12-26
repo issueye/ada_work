@@ -53,11 +53,9 @@ type Orchestration struct {
 	CopyUseGitignore *bool `json:"copyUseGitignore,omitempty"`
 	// SharePlugins 为 true 时任务进程装载编排共享插件目录(OrchPluginsDir);
 	// 创建编排时默认开启。
-	SharePlugins bool `json:"sharePlugins,omitempty"`
-	// Watch 是这份编排的 leader 监听覆盖;nil 表示跟随全局偏好/环境变量。
-	Watch     *OrchWatch `json:"watch,omitempty"`
-	CreatedAt time.Time  `json:"createdAt,omitempty"`
-	UpdatedAt time.Time  `json:"updatedAt,omitempty"`
+	SharePlugins bool      `json:"sharePlugins,omitempty"`
+	CreatedAt    time.Time `json:"createdAt,omitempty"`
+	UpdatedAt    time.Time `json:"updatedAt,omitempty"`
 }
 
 // OrchMember 是名单里的一个机器人;leader 本人也在内,Role 为 leader。
@@ -65,15 +63,6 @@ type OrchMember struct {
 	BotID    int       `json:"botId"`
 	Role     string    `json:"role,omitempty"`
 	JoinedAt time.Time `json:"joinedAt,omitempty"`
-}
-
-// OrchWatch 是单份编排的监听覆盖;零值字段表示该项跟随全局。
-type OrchWatch struct {
-	Off             bool `json:"off,omitempty"`
-	IdleMinutes     int  `json:"idleMinutes,omitempty"`
-	LongMinutes     int  `json:"longMinutes,omitempty"`
-	CooldownMinutes int  `json:"cooldownMinutes,omitempty"`
-	MaxPerHour      int  `json:"maxPerHour,omitempty"`
 }
 
 // OrchInput 是创建/修改编排的输入。Members 可含可不含 leader 本人(自动并入);
@@ -88,8 +77,6 @@ type OrchInput struct {
 	CopyExclude      []string
 	CopyExcludeSet   bool
 	CopyUseGitignore *bool
-	Watch            *OrchWatch
-	WatchSet         bool
 }
 
 // OrchestrationOf 返回某个 leader 的编排;机器人不存在或没有编排时返回 nil。
@@ -185,7 +172,7 @@ func (a *App) EffectiveWorkspace(b *Bot) string {
 }
 
 // SetOrchestration 给 leader 创建或整体更新编排并落盘。
-// 已有编排时按输入覆盖名单与配置(未传的 CopyExclude/Watch/SharePlugins 保持原值,
+// 已有编排时按输入覆盖名单与配置(未传的 CopyExclude/SharePlugins 保持原值,
 // 语义见 OrchInput);成员可同时在多个 leader 名单里,不做互斥检查。
 func (a *App) SetOrchestration(leaderID int, in OrchInput) (*Orchestration, error) {
 	leader := a.BotByID(leaderID)
@@ -247,9 +234,6 @@ func (a *App) SetOrchestration(leaderID int, in OrchInput) (*Orchestration, erro
 	}
 	if in.CopyUseGitignore != nil {
 		o.CopyUseGitignore = in.CopyUseGitignore
-	}
-	if in.WatchSet {
-		o.Watch = in.Watch
 	}
 	o.UpdatedAt = now
 	leader.Orchestration = o
@@ -330,35 +314,6 @@ func (a *App) DeleteOrchestration(leaderID int) error {
 	leader.Orchestration = nil
 	a.persist()
 	return nil
-}
-
-// SetOrchWatch 只切换某份编排的 leader 监听开关:名单、角色、阈值覆盖与
-// 其余编排配置原样保留。关是本编排覆盖(OrchWatch.Off),开则清掉 Off
-// 回到跟随全局;全局本身关闭时开也只是解除本编排的关闭。
-func (a *App) SetOrchWatch(leaderID int, on bool) error {
-	o := a.OrchestrationOf(leaderID)
-	if o == nil {
-		return fmt.Errorf("编排不存在")
-	}
-	w := OrchWatch{}
-	if o.Watch != nil {
-		w = *o.Watch
-	}
-	w.Off = !on
-	o.Watch = &w
-	o.UpdatedAt = a.now()
-	a.persist()
-	return nil
-}
-
-// OrchWatchEnabled 报告某份编排此刻是否真的在监听:全局开关与本编排
-// 覆盖都开才算开。没有编排返回 false。
-func (a *App) OrchWatchEnabled(leaderID int) bool {
-	o := a.OrchestrationOf(leaderID)
-	if o == nil {
-		return false
-	}
-	return a.WatchConfig().forOrch(o).Enabled
 }
 
 // AddOrchMember 把机器人加进 leader 的名单(可同时在多个名单里)。

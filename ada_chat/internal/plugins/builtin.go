@@ -47,7 +47,6 @@ var builtinIDs = []string{
 	"computer-use",
 	"process-manager",
 	"index-panel",
-	"watch-panel",
 	"rpc-link",
 	"pet-buddy",
 }

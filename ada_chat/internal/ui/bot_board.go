@@ -1,9 +1,8 @@
 package ui
 
-// 单机器人看板(批 M):一个机器人的全部直聊会话一张页——plan 四列、监听
-// 事件流、工具健康、subagent 卡片与用量,数据直读 App 状态(见 app.BotBoard)。
-// 这是 ada 与常规 agent 的差异点落点:机器人有人格家目录、有监听陪跑、
-// 有看板可见,而不是聊天框+黑盒循环。整页仿协作页,弹窗深度 0。
+// 单机器人看板:一个机器人的全部直聊会话一张页——plan 四列、工具
+// 健康、subagent 卡片与用量,数据直读 App 状态(见 app.BotBoard)。
+// 机器人有人格家目录、有看板可见,而不是聊天框+黑盒循环。整页仿协作页,弹窗深度 0。
 
 import (
 	"fmt"
@@ -71,7 +70,7 @@ func (u *UI) botBoardPageView(c *mui.Context, tk *theme.Tokens) {
 				if len(board) == 0 {
 					emptyState(c, emptyStateProps{
 						Icon: lucide.ListTodo(), Title: "还没有会话",
-						Description: "和这个机器人开始对话后,计划、监听事件与工具健康会出现在这里。",
+						Description: "和这个机器人开始对话后,计划与工具健康会出现在这里。",
 					})
 					return
 				}
@@ -84,7 +83,7 @@ func (u *UI) botBoardPageView(c *mui.Context, tk *theme.Tokens) {
 }
 
 // botBoardSession 是一个会话的看板卡:标题行(状态/工具健康/用量/steer 入口)
-// + plan 四列 + subagent 卡片 + 监听事件流。
+// + plan 四列 + subagent 卡片。
 func (u *UI) botBoardSession(c *mui.Context, tk *theme.Tokens, bs app.BotBoardSession) {
 	s := bs.Session
 	mui.Column(c).Gap(spaceXL).Padding(space20).Radius(radiusCard).
@@ -144,24 +143,6 @@ func (u *UI) botBoardSession(c *mui.Context, tk *theme.Tokens, bs app.BotBoardSe
 			u.botBoardPlan(c, tk, s.Todo)
 		}
 		u.botBoardSubagents(c, tk, s)
-		// 监听区常驻:空态明示「监听开着,暂无干预」,不让用户以为没装。
-		mui.Column(c).Gap(spaceSM).Children(func() {
-			mui.Text(c, "监听事件").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextSecondary)
-			if len(bs.WatchEvents) == 0 {
-				mui.Text(c, "监听开着,暂无干预").FontSize(fontCaption).TextColor(tk.TextTertiary)
-			}
-			for i, ev := range bs.WatchEvents {
-				if i >= 5 {
-					break
-				}
-				src := ev.Source
-				if src == "" {
-					src = "慢路"
-				}
-				mui.Text(c, ev.At.Format("15:04")+" · "+ev.Level+" · "+src+" · "+ev.Text).
-					FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
-			}
-		})
 	})
 }
 

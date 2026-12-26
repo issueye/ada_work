@@ -100,7 +100,7 @@ type UI struct {
 	// 「保存并返回」与「放弃更改」，Esc 在有改动时先询问，不再静默提交。
 	settingsPageOpen bool
 	// settingsAuxBaseline 是打开设置（或保存/放弃）时 form.Form 之外几组草稿的
-	// 快照：环境路径、空闲/自检/监听数值与开关。与 settings.IsDirty() 一起决定
+	// 快照：环境路径、空闲/自检数值与开关。与 settings.IsDirty() 一起决定
 	// 页面是否真的存在未保存改动。
 	settingsAuxBaseline settingsAuxState
 	// settingsLeaveConfirm 是「有未保存修改时按 Esc」的确认弹窗。
@@ -184,11 +184,9 @@ type UI struct {
 	collabDraftIsolation    string
 	collabDraftCopyExclude  string
 	collabDraftUseGitignore bool
-	// collabDraftWatch 只用于开启协作时;已有编排的 watch 开关即时生效。
-	collabDraftWatch bool
-	collabErr        string
-	collabDirPicking bool
-	pickCollabDir    func() (string, error)
+	collabErr               string
+	collabDirPicking        bool
+	pickCollabDir           func() (string, error)
 	// collabRemove* 是「移出的成员手上还有在途任务」的确认框:移出会取消
 	// 对方的任务,先问一句;点「移出」后才执行排队的保存动作。
 	collabRemoveUp    bool

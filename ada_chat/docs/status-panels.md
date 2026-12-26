@@ -1,8 +1,7 @@
 # 对话页状态浮窗：回顾
 
 > 状态：已实现（2026-12-16）。
-> 相关：[retrospect.md](../../ada_go/docs/retrospect.md)。leader 监听不再有浮窗与设置页：
-> 开关在协作页名单页即时生效，全局阈值由偏好/环境变量配置（2026-12-25 批2）。
+> 相关：[retrospect.md](../../ada_go/docs/retrospect.md)。
 
 ## 1. 形态
 
@@ -58,7 +57,6 @@
 - `plugins.TestReviewStatusSnapshot`：已开启/未启用/等待连接，取最近一条结果，换键。
 - `ui.TestReviewPanel*`：真实内置插件装载与渲染，已开启带最近结果、未启用、等待连接、
   无机器人时隐藏。
-- `ui.TestCollabWatchToggle`：协作页名单页的 leader 监听开关即时生效、保留阈值覆盖。
 - `ui.TestStatusPanelsCoexistWithTodo`：任务/回顾两张浮窗同时在右上角按序叠放且不重叠。
 - `ui.TestBotSidebarShowsBotTaskSession`：任务会话挂在执行成员名下并可点开，打开后
   仍显示「托管任务会话」只读提示。

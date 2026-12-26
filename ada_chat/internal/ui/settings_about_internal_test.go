@@ -11,7 +11,7 @@ import (
 func TestBuiltinHealthText(t *testing.T) {
 	got := builtinHealthText(plugins.BuiltinHealth{
 		Expected: 15,
-		Loaded:   []string{"todo-panel", "watch-panel"},
+		Loaded:   []string{"todo-panel", "index-panel"},
 		Missing:  []string{"rpc-link"},
 		Disabled: []string{"pet-buddy"},
 	})

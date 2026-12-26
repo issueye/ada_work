@@ -151,7 +151,6 @@ func (u *UI) ensureCollabDraft(leaderID int) {
 		}
 		u.collabDraftCopyExclude = strings.Join(v.CopyExclude, "\n")
 		u.collabDraftUseGitignore = v.CopyGitignoreEnabled()
-		u.collabDraftWatch = u.App.OrchWatchEnabled(leaderID)
 		return
 	}
 	u.collabDraftWS = u.App.Workspace
@@ -162,11 +161,10 @@ func (u *UI) ensureCollabDraft(leaderID int) {
 	u.collabDraftIsolation = app.IsolationCopy
 	u.collabDraftCopyExclude = ""
 	u.collabDraftUseGitignore = true
-	u.collabDraftWatch = true
 }
 
 // collabPageView 把协作页画在主区右侧;它不是弹窗，侧栏保持可用。
-// 名单页含 watch 开关与编排设置表单,任务板页签列任务与裁决。
+// 名单页含编排设置表单,任务板页签列任务与裁决。
 func (u *UI) collabPageView(c *mui.Context, tk *theme.Tokens) {
 	leader := u.App.BotByID(u.collabLeaderID)
 	if leader == nil {
@@ -225,7 +223,7 @@ func (u *UI) collabPageView(c *mui.Context, tk *theme.Tokens) {
 	})
 }
 
-// collabRosterPane 是名单页:当前名单、watch 开关与编排设置表单。
+// collabRosterPane 是名单页:当前名单与编排设置表单。
 // 没有编排时表单就是「开启协作」,不再有建组弹窗。
 func (u *UI) collabRosterPane(c *mui.Context, tk *theme.Tokens, leader *app.Bot, view *orchView) {
 	mui.Column(c).Gap(space2XL).Children(func() {
@@ -234,7 +232,6 @@ func (u *UI) collabRosterPane(c *mui.Context, tk *theme.Tokens, leader *app.Bot,
 				FontSize(fontLabel).LineHeight(1.6).TextColor(tk.TextSecondary)
 		} else {
 			u.collabMemberCard(c, tk, view)
-			u.collabWatchRow(c, tk, view)
 		}
 		u.collabForm(c, tk, leader, view)
 	})
@@ -282,37 +279,8 @@ func (u *UI) collabMemberCard(c *mui.Context, tk *theme.Tokens, view *orchView) 
 	})
 }
 
-// collabWatchRow 是本编排的 leader 监听开关:拨动立即生效,只改本编排
-// 覆盖,不动名单与阈值。全局关闭时明示,开关拨开也只是解除本编排的关闭。
-func (u *UI) collabWatchRow(c *mui.Context, tk *theme.Tokens, view *orchView) {
-	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Padding(design.Space20).
-		Radius(design.RadiusCard).Background(tk.BgContainer).Border(1, tk.BorderSecondary).Children(func() {
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceXS).Children(func() {
-			mui.Text(c, "leader 监听").FontSize(fontLabel).FontWeight(600).TextColor(tk.Text)
-			hint := "后台扫描运行中的任务，停滞或长任务时提醒 leader。"
-			if !u.App.WatchConfig().Enabled {
-				hint = "全局监听已关闭（偏好或环境变量）；这里拨开只解除本编排的关闭。"
-			}
-			mui.Text(c, hint).FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
-		})
-		on := u.App.OrchWatchEnabled(view.ID)
-		next := on
-		components.Switch(c, &next, "leader 监听", components.SwitchOptions{HideLabel: true})
-		if next != on {
-			if err := u.App.SetOrchWatch(view.ID, next); err != nil {
-				feedback.ShowToast(c, feedback.ToastProps{
-					Title: "切换监听失败", Description: err.Error(), Type: feedback.ToastError,
-				})
-			} else {
-				c.Invalidate()
-			}
-		}
-	})
-}
-
 // collabForm 是编排设置表单:成员勾选、基准工作区、隔离、副本排除、
-// 共享插件。已有编排时保存即更新,watch 开关在上方单独即时生效;
-// 没有编排时多一个 watch 草稿开关,点「开启协作」创建。
+// 共享插件。已有编排时保存即更新;没有编排时点「开启协作」创建。
 func (u *UI) collabForm(c *mui.Context, tk *theme.Tokens, leader *app.Bot, view *orchView) {
 	mui.Column(c).Gap(spaceLG).Children(func() {
 		settingsFieldRowSized(c, "成员", "名单成员可被多个 leader 引用；leader 自动加入。", false, spaceXL, func() {
@@ -382,13 +350,6 @@ func (u *UI) collabForm(c *mui.Context, tk *theme.Tokens, leader *app.Bot, view 
 				components.Switch(c, &u.collabSharePlugins, "共享插件", components.SwitchOptions{HideLabel: true})
 			})
 		})
-		if view == nil {
-			settingsFieldRowSized(c, "leader 监听", "后台扫描运行中的任务，停滞或长任务时提醒 leader。", false, spaceXL, func() {
-				settingControlEnd(c, func() {
-					components.Switch(c, &u.collabDraftWatch, "leader 监听", components.SwitchOptions{HideLabel: true})
-				})
-			})
-		}
 		if u.collabErr != "" {
 			mui.Text(c, u.collabErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
 		}
@@ -431,10 +392,6 @@ func (u *UI) saveCollab(c *mui.Context, leader *app.Bot, view *orchView) {
 		SharePlugins: &share, Isolation: u.collabDraftIsolation,
 		CopyExclude: parseBotTaskCopyExcludeDraft(u.collabDraftCopyExclude), CopyExcludeSet: true,
 		CopyUseGitignore: &useGitignore,
-	}
-	if view == nil {
-		in.Watch = &app.OrchWatch{Off: !u.collabDraftWatch}
-		in.WatchSet = true
 	}
 	apply := func(c *mui.Context) {
 		if _, err := u.App.SetOrchestration(leader.ID, in); err != nil {

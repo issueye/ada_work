@@ -84,7 +84,7 @@ const (
 
 // chatTopRightOverlay 把 chat.overlay.top_right 的插件视图浮在消息区右上角。
 // Attach 让它退出布局，不盖出占位、不挤动 transcript 与输入框；任务/回顾/
-// leader 监听几张卡按各自的 order 纵向叠放，卡与卡之间留 8 DIP，避免贴成一块。
+// 浮窗几张卡按各自的 order 纵向叠放，卡与卡之间留 8 DIP，避免贴成一块。
 // 各卡自己在「当前会话无关」时整卡不渲染，宿主不为某张卡判断业务条件。
 func (u *UI) chatTopRightOverlay(c *mui.Context) {
 	if !u.hasPluginSlot(chatplugins.SlotChatOverlayTopRight) {

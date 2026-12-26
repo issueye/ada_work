@@ -75,64 +75,8 @@ func TestCollabPageCreatesOrch(t *testing.T) {
 	if !tm.SharePlugins || tm.Isolation != app.IsolationCopy {
 		t.Fatalf("默认设置不对: %+v", tm)
 	}
-	if !a.OrchWatchEnabled(1) {
-		t.Fatal("开启协作默认应开 leader 监听")
-	}
 	if _, ok := tt.Find("名单"); !ok {
 		t.Fatal("开启后应留在协作页名单")
-	}
-}
-
-// TestCollabWatchToggle 守住协作页 watch 开关:拨动立即生效,只改本编排
-// 覆盖,名单与阈值覆盖不动;全局关闭时明示。
-func TestCollabWatchToggle(t *testing.T) {
-	isolateStatePath(t)
-	a := &app.App{Bots: []*app.Bot{
-		{ID: 1, Name: "小A", Workspace: t.TempDir()},
-		{ID: 2, Name: "小B", Workspace: t.TempDir()},
-	}}
-	tm, err := a.SetOrchestration(1, app.OrchInput{
-		Workspace: t.TempDir(), Members: []int{1, 2},
-		Watch: &app.OrchWatch{IdleMinutes: 7}, WatchSet: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := New(a)
-	u.openCollabPage(1, collabTabRoster)
-	tt := mui.NewTester(u.Root, 980, 760)
-	tt.Frame()
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
-	if _, ok := tt.Find("leader 监听"); !ok {
-		t.Fatal("名单页应有 leader 监听开关")
-	}
-	if !a.OrchWatchEnabled(1) {
-		t.Fatal("前提:监听应为开")
-	}
-	sw, ok := tt.AccessByRole(mui.RoleSwitch, "leader 监听")
-	if !ok {
-		t.Fatalf("找不到 leader 监听开关: %v", tt.AccessAll())
-	}
-	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
-	tt.Frame()
-	if a.OrchWatchEnabled(1) {
-		t.Fatal("拨关后本编排监听应关闭")
-	}
-	if tm.Watch == nil || !tm.Watch.Off || tm.Watch.IdleMinutes != 7 {
-		t.Fatalf("阈值覆盖应保留: %+v", tm.Watch)
-	}
-	if len(tm.Members) != 2 {
-		t.Fatalf("名单不应被开关改动: %+v", tm.Members)
-	}
-	sw, ok = tt.AccessByRole(mui.RoleSwitch, "leader 监听")
-	if !ok {
-		t.Fatal("拨关后找不到 leader 监听开关")
-	}
-	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
-	tt.Frame()
-	if !a.OrchWatchEnabled(1) {
-		t.Fatal("拨开后监听应恢复")
 	}
 }
 

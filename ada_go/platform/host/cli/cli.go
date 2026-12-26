@@ -1501,7 +1501,7 @@ func providerOverride(manifests []*plugin.Manifest, getenv func(string) string) 
 		if thinking == "" || !catalog.Enabled(manifests, "llm-openai") {
 			return nil
 		}
-		applyThinkingToWatch(manifests, thinking)
+		applyThinkingToReasoningBudget(manifests, thinking)
 		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-openai", Config: map[string]any{"reasoningEffort": thinking}})
 	case "openai":
 		model := catalog.PickNonBlank(getenv("ADA_LLM_MODEL"), openai.DefaultModel)
@@ -1512,7 +1512,7 @@ func providerOverride(manifests []*plugin.Manifest, getenv func(string) string) 
 		if err := catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-openai", DisableID: "llm-replay", AgentID: "agent-loop", Model: model, Config: conf}); err != nil {
 			return err
 		}
-		applyThinkingToWatch(manifests, strings.TrimSpace(getenv("ADA_LLM_THINKING")))
+		applyThinkingToReasoningBudget(manifests, strings.TrimSpace(getenv("ADA_LLM_THINKING")))
 		applyContextSettings(manifests, model, getenv)
 		return nil
 	case "replay":
@@ -1522,16 +1522,16 @@ func providerOverride(manifests []*plugin.Manifest, getenv func(string) string) 
 	}
 }
 
-// applyThinkingToWatch 把当前思考档位同步给 watch-policy(批 S):
-// 思考软预算降档要知道阶梯起点,watch-policy 自己读不到 llm-openai
-// 的配置。preset 没启用 watch-policy 时什么都不做;档位为空不写,
+// applyThinkingToReasoningBudget 把当前思考档位同步给 reasoning-budget:
+// 思考软预算降档要知道阶梯起点,reasoning-budget 自己读不到 llm-openai
+// 的配置。preset 没启用 reasoning-budget 时什么都不做;档位为空不写,
 // 免得覆盖 preset 里手写的 reasoningEffort。
-func applyThinkingToWatch(manifests []*plugin.Manifest, thinking string) {
+func applyThinkingToReasoningBudget(manifests []*plugin.Manifest, thinking string) {
 	if thinking == "" {
 		return
 	}
 	for _, m := range manifests {
-		if m != nil && m.ID == "watch-policy" && !m.Disabled {
+		if m != nil && m.ID == "reasoning-budget" && !m.Disabled {
 			setManifestConfig(m, "reasoningEffort", thinking)
 		}
 	}
