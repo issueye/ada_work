@@ -519,6 +519,9 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 	// 插件入口在用户区上方:插件集中在这一侧,用户菜单只留原生功能。
 	// 外边距与下面的用户行对齐,两行左边缘才落在同一条线上。
 	mui.Row(c).Shrink(0).Padding(spaceMD, spaceLG, 0, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+		u.inboxSidebarButton(c, tk)
+	})
+	mui.Row(c).Shrink(0).Padding(spaceMD, spaceLG, 0, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 		u.pluginTrayButton(c, tk)
 	})
 	mui.Row(c).Shrink(0).Padding(spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {

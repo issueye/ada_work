@@ -16,6 +16,9 @@ type BotRemoval struct {
 	// Memberships 是移除前它在哪些 leader 名单里及角色;撤销时按原样放回去。
 	// 它自己的编排在 Bot.Orchestration 上,随机器人一起摘/回,不用单独记。
 	Memberships []BotMembership
+	// Inbox 是移除时摘下的收件箱条目（归属这个机器人）；撤销时放回，
+	// 否则徽标会卡在没有主会话可汇报的条目上。
+	Inbox []*InboxEntry
 }
 
 // BotMembership 是一条名单归属(leader + 角色)。
@@ -98,6 +101,15 @@ func (a *App) DeleteBot(id int) (BotRemoval, bool) {
 	}
 	// 名单里也不该再留着它:否则侧栏的人数和成员行对不上。
 	a.detachDeletedBotFromOrchs(id)
+	keptInbox := a.Inbox[:0]
+	for _, e := range a.Inbox {
+		if e != nil && e.BotID == id {
+			rem.Inbox = append(rem.Inbox, e)
+			continue
+		}
+		keptInbox = append(keptInbox, e)
+	}
+	a.Inbox = keptInbox
 	a.persist()
 	return rem, true
 }
@@ -122,6 +134,18 @@ func (a *App) RestoreBot(rem BotRemoval) {
 	// 「等着换进程」的标记一并清掉：移除时它可能还挂着，带着的话派给它的任务会一直排队。
 	bot.State, bot.PID, bot.Err, bot.Caps, bot.restartPending = BotStopped, 0, "", nil, false
 	a.Sessions = append(append([]*Session{}, rem.Sessions...), a.Sessions...)
+	for _, e := range rem.Inbox {
+		dup := false
+		for _, x := range a.Inbox {
+			if x != nil && e != nil && x.Key == e.Key {
+				dup = true
+				break
+			}
+		}
+		if !dup && e != nil {
+			a.Inbox = append(a.Inbox, e)
+		}
+	}
 	switch {
 	case rem.ActiveID != 0 && a.SessionByID(rem.ActiveID) != nil:
 		a.ActiveID = rem.ActiveID

@@ -253,6 +253,16 @@ type Prefs struct {
 	// 上下文占用达到它时,输入框上方行内建议新任务新开会话;0 用
 	// 默认 150000,负数关闭。只提示不阻断发送。
 	ContextHintTokens int `json:"contextHintTokens,omitempty"`
+	// InboxNotifyOff 关闭后台任务收件箱的主动通知（批 C）：关闭后
+	// 里程碑仍记录进收件箱，只是不自动合并汇报、不弹 toast。
+	InboxNotifyOff bool `json:"inboxNotifyOff,omitempty"`
+	// InboxMergeMinutes 是两次合并汇报的最小间隔（分钟）；窗口内的
+	// 新结果攒到窗口结束再合并成一条。0 表示不额外延迟，只靠主
+	// 会话忙碌合并。
+	InboxMergeMinutes int `json:"inboxMergeMinutes,omitempty"`
+	// InboxQuiet 是静默时段，形如 "22-8"（22:00 到次日 08:00）；
+	// 时段内不自动汇报，条目攒着结束后合并成一条。空表示未设置。
+	InboxQuiet string `json:"inboxQuiet,omitempty"`
 	// SemanticIndexModel 开启语义索引模型(potion-code-16M-v2):默认关,
 	// 显式开启才经 assets 机制下载到数据目录 assets-cache/ 并硬链接
 	// 落 models/(见 index_model.go);关着时 ada_index 不传
@@ -539,7 +549,12 @@ type App struct {
 	questionOwner map[string]Question
 	questionSeq   int
 	// Notices 是待展示的单向通知（toast）；展示后由界面丢弃。
-	Notices   []Notice
+	Notices []Notice
+	// Inbox 是后台任务收件箱（批 C，见 task_inbox.go）：里程碑条目
+	// 持久化进 state.json，按 Key 去重，空闲时合并汇报到主会话。
+	Inbox []*InboxEntry
+	// nowFn 是测试注入的时钟；nil 时用真实时间。
+	nowFn     func() time.Time
 	noticeSeq int
 	// homeNotice 是「旧布局数据已搬进家目录」的一次性提示,由界面取走并弹一次 toast。
 	homeNotice string
@@ -775,7 +790,12 @@ func (a *App) id() int {
 	return a.nextID
 }
 
-func (a *App) now() time.Time { return time.Now() }
+func (a *App) now() time.Time {
+	if a != nil && a.nowFn != nil {
+		return a.nowFn()
+	}
+	return time.Now()
+}
 
 // 一轮回答的时长策略:真正判死的是「多久没有新进展」,不是总时长。
 // 默认 10 分钟(工具多的长任务可能几分钟都没有事件);总时长 60 分钟兜底。
@@ -824,6 +844,14 @@ func (a *App) SelectSession(id int) {
 	for _, s := range a.Sessions {
 		if s.ID == id {
 			s.Unread = 0
+			if s.IsMainSession() {
+				// 合并汇报就在眼前：该机器人收件箱未读一并清掉。
+				for _, e := range a.Inbox {
+					if e != nil && e.BotID == s.BotID {
+						e.Read = true
+					}
+				}
+			}
 		}
 	}
 }
@@ -1334,6 +1362,7 @@ func (a *App) stopTurnWith(s *Session, cancelEngine bool) bool {
 	a.publishTurnEnd(s.BotID, s.ID, last.ID, "stopped", "这一轮被用户停止", last.Elapsed)
 	a.notifyWaiters(s.BotID, s.ID, last.ID, "这一轮被用户停止")
 	a.persist()
+	a.inboxTurnEnded(s, last.ID)
 	return true
 }
 
@@ -2266,6 +2295,10 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		}
 		// Run 日志：工具开始/完成（含写入幂等键）+ 每步 checkpoint。
 		a.recordRunTool(s, m, call)
+		// 子任务终态进收件箱（批 C）；普通工具不进。主会话空闲时
+		// 立即收敛汇报，忙碌时攒着合并。
+		a.recordSubagentInbox(s, m, call)
+		a.FlushInbox()
 	})
 }
 
@@ -2304,6 +2337,9 @@ func (a *App) BotApproval(botID, turn int, ap Approval) {
 		}
 		a.Approvals = append(a.Approvals, ap)
 		a.recordRunDecision(botID, turn, "等待审批："+strings.TrimSpace(ap.Op+" "+ap.Target))
+		a.recordDecisionInbox(botID, turn, "decision:approval:"+ap.ID,
+			"需拍板：等待审批", strings.TrimSpace(ap.Op+" "+ap.Target))
+		a.FlushInbox()
 	})
 }
 
@@ -2318,6 +2354,7 @@ func (a *App) DecideApproval(id string, allow bool, reason string) error {
 	if !ok {
 		return nil
 	}
+	a.resolveInboxKey("decision:approval:" + id)
 	verdict := "审批拒绝"
 	if allow {
 		verdict = "审批通过"
@@ -2351,6 +2388,7 @@ func (a *App) removeApprovals(botID, turn int) {
 	kept := a.Approvals[:0]
 	for _, ap := range a.Approvals {
 		if ap.BotID == botID && ap.Turn == turn {
+			a.resolveInboxKey("decision:approval:" + ap.ID)
 			continue
 		}
 		kept = append(kept, ap)
@@ -2396,6 +2434,7 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 				a.dispatchNextBotTask(botID)
 			}
 			a.drainQueue(s, a.Engine)
+			a.inboxTurnEnded(s, turn)
 		}
 	})
 }
@@ -2456,6 +2495,7 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		a.finishBotTask(botID, s.ID, turn, m.Text, true, reason)
 		a.applyPendingRestart(botID)
 		a.drainQueue(s, a.Engine)
+		a.inboxTurnEnded(s, turn)
 	})
 }
 

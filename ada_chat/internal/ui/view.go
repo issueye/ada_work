@@ -165,6 +165,9 @@ type UI struct {
 	bgUp        bool
 	bgSessionID int
 	bgTurn      int
+	// inboxUp 是后台任务收件箱弹窗（批 C）：侧栏底部入口打开，
+	// 条目定位跳转先关它再开抽屉/整页，深度 ≤1。
+	inboxUp bool
 
 	// 协作页:名单/任务板/watch 开关占用右侧主区,不是弹窗,侧栏保持可用。
 	// collabLeaderID 是当前看的 leader(没有编排时是待开启协作的机器人)。
@@ -580,6 +583,7 @@ func (u *UI) Root(c *mui.Context) {
 		u.flushDeferredDialog(c)
 		u.flushNotices(c)
 		u.bgExecDialog(c)
+		u.inboxDialog(c)
 		u.subagentDrawer(c)
 		// 插件抽屉:与子代理抽屉同一形态(右侧滑出、不铺遮罩)。
 		u.pluginDrawer(c)

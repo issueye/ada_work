@@ -54,6 +54,7 @@ func (a *App) BotTodo(botID, turn int, todo Todo) {
 		}
 		// 计划更新也是「agent 还在跑」的信号:重试状态到此清掉。
 		m.clearRetry()
+		oldTodo := s.Todo
 		normalizeTodo(&todo)
 		if len(todo.Steps) == 0 {
 			s.Todo = nil
@@ -74,7 +75,11 @@ func (a *App) BotTodo(botID, turn int, todo Todo) {
 			}
 		}
 		a.recordRunCheckpoint(s, m, label)
+		// 里程碑进收件箱（批 C）：计划确认/阻塞/关键产出，普通
+		// 步骤推进不报；主会话空闲时合并汇报，忙碌时攒着。
+		a.recordPlanInbox(s, m, oldTodo, s.Todo)
 		a.persist()
+		a.FlushInbox()
 	})
 }
 

@@ -625,8 +625,10 @@ func (a *App) finishBotTask(botID, sessionID, turn int, text string, failed bool
 		}
 		a.closeBotTaskWait(task)
 		a.releaseTaskSubscriptions(task)
+		a.recordBotTaskInbox(task)
 		a.persist()
 		a.publishBotTask(task.LeaderID, task.ID, task.BotID, task.Status, task.Title)
+		a.FlushInbox()
 		a.notifyBotTask(task)
 		a.dispatchAfterTaskReleased(botID)
 		return
@@ -790,8 +792,10 @@ func (a *App) cancelBotTask(actorID, taskID int, reason string, dispatch bool) (
 		return task, fmt.Errorf("任务已经结束")
 	}
 	a.releaseTaskSubscriptions(task)
+	a.recordBotTaskInbox(task)
 	a.persist()
 	a.publishBotTask(task.LeaderID, task.ID, task.BotID, task.Status, task.Title)
+	a.FlushInbox()
 	a.notifyBotTask(task)
 	if dispatch {
 		a.dispatchAfterTaskReleased(task.BotID)
@@ -842,6 +846,7 @@ func (a *App) sweepBotTaskTimeouts(now time.Time) {
 		}
 		a.closeBotTaskWait(task)
 		a.releaseTaskSubscriptions(task)
+		a.recordBotTaskInbox(task)
 		a.notifyBotTask(task)
 		bots[task.BotID] = true
 	}
@@ -849,6 +854,7 @@ func (a *App) sweepBotTaskTimeouts(now time.Time) {
 		return
 	}
 	a.persist()
+	a.FlushInbox()
 	for botID := range bots {
 		a.dispatchAfterTaskReleased(botID)
 	}

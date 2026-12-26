@@ -49,6 +49,9 @@ type savedState struct {
 	Bots      []*Bot     `json:"bots,omitempty"`
 	Sessions  []*Session `json:"sessions,omitempty"`
 	Tasks     []*BotTask `json:"tasks,omitempty"`
+	// Inbox 是后台任务收件箱条目（批 C）：持久化保证重启不丢结果、
+	// 去重记忆不丢；旧 state.json 没有此字段时为空。
+	Inbox []*InboxEntry `json:"inbox,omitempty"`
 	// BusSubs 是 agent 的消息总线订阅（长期意图）；消息与队列不落盘。
 	BusSubs []bus.SubscriptionState `json:"busSubs,omitempty"`
 }
@@ -65,7 +68,7 @@ func (a *App) SaveState() error {
 	data, err := json.MarshalIndent(savedState{
 		Version: stateSchema, NextID: a.nextID, ActiveID: a.ActiveID,
 		Workspace: a.Workspace, Bots: a.Bots, Sessions: a.Sessions,
-		Tasks: a.Tasks, BusSubs: a.busStates(),
+		Tasks: a.Tasks, Inbox: a.Inbox, BusSubs: a.busStates(),
 	}, "", "  ")
 	if err != nil {
 		return err
@@ -275,6 +278,7 @@ func (a *App) restore() {
 	}
 	a.Bots, a.Sessions = st.Bots, st.Sessions
 	a.Tasks = st.Tasks
+	a.Inbox = st.Inbox
 	a.ActiveID, a.Workspace = st.ActiveID, st.Workspace
 	a.handleLegacyTeamData(srcPath, legacy)
 	a.normalizeRestored()
@@ -384,6 +388,7 @@ func (a *App) normalizeRestored() {
 	if a.nextID < 1 {
 		a.nextID = 1
 	}
+	a.normalizeInbox()
 
 	// 审批请求不落盘；同步副本也清空。
 	a.Approvals = nil

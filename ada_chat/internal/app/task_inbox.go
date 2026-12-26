@@ -1,0 +1,565 @@
+package app
+
+// 后台任务收件箱与里程碑汇报（批 C）。
+//
+// 子任务（subagent / 编排任务）完成、失败、需拍板，以及计划确认、
+// 关键产出、阻塞这些里程碑进入收件箱；普通工具流水不进。条目随
+// state.json 持久化，按 Key 去重——同一任务/同一里程碑只通知一次，
+// 已汇报的条目也保留去重记忆（上限内）。
+//
+// 汇报口径（主动通知的频率/权限/静默限制，明示）：
+//   - 主会话空闲时，待汇报条目自动收敛成一条合并汇报消息落主会话；
+//   - 主会话忙碌（生成中或有排队）时只攒不弹，空闲后合并成一条，
+//     离开回来只看到这一条，不逐条打扰；
+//   - 无新结果不通知：没有待汇报条目时不产生消息、不弹 toast；
+//   - 可关闭（Prefs.InboxNotifyOff）：关闭后仍记录进收件箱，只是不
+//     自动汇报/不弹 toast，用户自己打开收件箱看；
+//   - 合并窗口（Prefs.InboxMergeMinutes）：两次合并汇报的最小间隔，
+//     窗口内的新结果攒到窗口结束再合并成一条；0 表示不额外延迟，
+//     只靠忙碌合并；
+//   - 静默时段（Prefs.InboxQuiet，如 "22-8"）：时段内不自动汇报、
+//     不弹 toast，条目攒着，时段结束后合并成一条；提问/审批弹窗
+//     本身不受影响（那是等用户决定的门禁，不是主动通知）。
+//
+// 本轮汇报已覆盖的不重复通知：用户自己会话（主会话/旁聊）一轮结束
+// 时，该轮产生的里程碑条目标记为已汇报（汇报卡已包含），不再往主
+// 会话追加合并汇报；任务会话的条目归 leader 主会话，不被任务轮次
+// 覆盖。需拍板条目在用户回答/审批后即移除，不留过期通知。
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// 里程碑种类。只报这六类，普通工具流水不进收件箱。
+const (
+	InboxPlan     = "plan"     // 计划确认
+	InboxOutput   = "output"   // 关键产出
+	InboxBlocked  = "blocked"  // 阻塞
+	InboxDecision = "decision" // 需拍板（提问/审批等待）
+	InboxDone     = "done"     // 子任务完成
+	InboxFailed   = "failed"   // 子任务失败/取消/超时
+)
+
+// InboxKindLabel 是里程碑种类的中文名，界面与合并汇报共用。
+func InboxKindLabel(kind string) string {
+	switch kind {
+	case InboxPlan:
+		return "计划确认"
+	case InboxOutput:
+		return "关键产出"
+	case InboxBlocked:
+		return "阻塞"
+	case InboxDecision:
+		return "需拍板"
+	case InboxDone:
+		return "完成"
+	case InboxFailed:
+		return "失败"
+	}
+	return kind
+}
+
+// inboxCap 是收件箱保留上限；超出时先丢已汇报且已读的最旧条目。
+const inboxCap = 200
+
+// InboxEntry 是一条里程碑记录。BotID 是汇报归属机器人（合并汇报落
+// 它的主会话；任务会话的条目归 leader）；SessionID/Turn/ToolID/
+// ChildSessionID/TaskID 是定位信息，界面据此跳转会话、打开子会话
+// 或任务板。Reported 表示已收敛汇报（或被本轮汇报覆盖）；
+// ReportedAt 只记合并汇报时刻（合并窗口据此算），覆盖标记不填。
+type InboxEntry struct {
+	ID             int       `json:"id"`
+	Key            string    `json:"key"`
+	Kind           string    `json:"kind"`
+	BotID          int       `json:"botId"`
+	SessionID      int       `json:"sessionId,omitempty"`
+	Turn           int       `json:"turn,omitempty"`
+	TaskID         int       `json:"taskId,omitempty"`
+	LeaderID       int       `json:"leaderId,omitempty"`
+	ToolID         string    `json:"toolId,omitempty"`
+	ChildSessionID string    `json:"childSessionId,omitempty"`
+	Title          string    `json:"title"`
+	Detail         string    `json:"detail,omitempty"`
+	At             time.Time `json:"at"`
+	Reported       bool      `json:"reported,omitempty"`
+	ReportedAt     time.Time `json:"reportedAt,omitempty"`
+	Read           bool      `json:"read,omitempty"`
+}
+
+// InboxUnread 返回未读条目数（侧栏徽标）。无新结果时为 0，不通知。
+func (a *App) InboxUnread() int {
+	n := 0
+	for _, e := range a.Inbox {
+		if e != nil && !e.Read {
+			n++
+		}
+	}
+	return n
+}
+
+// InboxPending 返回待汇报条目数（忙碌/静默/关闭时攒着的）。
+func (a *App) InboxPending() int {
+	n := 0
+	for _, e := range a.Inbox {
+		if e != nil && !e.Reported {
+			n++
+		}
+	}
+	return n
+}
+
+// MarkInboxRead 把全部条目标记已读（打开收件箱时调用）；待汇报状态
+// 不受影响，空闲后仍会收敛成一条合并汇报留主会话记录。
+func (a *App) MarkInboxRead() {
+	changed := false
+	for _, e := range a.Inbox {
+		if e != nil && !e.Read {
+			e.Read = true
+			changed = true
+		}
+	}
+	if changed {
+		a.persist()
+	}
+}
+
+// recordInbox 记录一条里程碑；Key 已存在（同一任务/里程碑）时去重
+// 返回 false，不重复通知。记录即落盘，重启不丢、去重记忆不丢。
+// 它只记录不汇报，调用方在批量事件后统一 FlushInbox 合并。
+func (a *App) recordInbox(e InboxEntry) bool {
+	if e.Key == "" || e.Kind == "" {
+		return false
+	}
+	for _, x := range a.Inbox {
+		if x != nil && x.Key == e.Key {
+			return false
+		}
+	}
+	e.ID = a.id()
+	if e.At.IsZero() {
+		e.At = a.now()
+	}
+	e.Title = Clip(strings.TrimSpace(e.Title), 120)
+	e.Detail = Clip(strings.TrimSpace(e.Detail), 300)
+	entry := e
+	a.Inbox = append(a.Inbox, &entry)
+	a.trimInbox()
+	a.persist()
+	return true
+}
+
+// trimInbox 把收件箱压回上限：先丢已汇报且已读的最旧条目，实在
+// 没有可丢的才丢最旧的（待汇报条目尽量保留到汇报为止）。
+func (a *App) trimInbox() {
+	for len(a.Inbox) > inboxCap {
+		idx := -1
+		for i, e := range a.Inbox {
+			if e != nil && e.Reported && e.Read {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			idx = 0
+		}
+		a.Inbox = append(a.Inbox[:idx], a.Inbox[idx+1:]...)
+	}
+}
+
+// resolveInboxKey 移除一条待汇报条目（需拍板已被回答/审批/过期）。
+// 已汇报的不动——汇报当时是真的，不回溯撤销。
+func (a *App) resolveInboxKey(key string) {
+	for i, e := range a.Inbox {
+		if e != nil && e.Key == key && !e.Reported {
+			a.Inbox = append(a.Inbox[:i], a.Inbox[i+1:]...)
+			a.persist()
+			return
+		}
+	}
+}
+
+// inboxOwnerBot 是条目的汇报归属：任务会话归 leader（汇报落 leader
+// 主会话），普通会话归会话自己的机器人。
+func (a *App) inboxOwnerBot(s *Session) int {
+	if s == nil {
+		return 0
+	}
+	if s.TaskID != 0 {
+		if task := a.BotTaskByID(s.TaskID); task != nil && task.LeaderID != 0 {
+			return task.LeaderID
+		}
+	}
+	return s.BotID
+}
+
+// FlushInbox 把待汇报条目按机器人收敛成合并汇报：主会话空闲、
+// 不在静默时段、通知未关闭、合并窗口已过时，每个机器人最多一条
+// 合并汇报消息落主会话。忙碌/静默/关闭/窗口内只攒不弹；无待汇报
+// 条目时什么都不做（无新结果不通知）。返回本次产生的汇报条数。
+// 界面每帧调用它（忙碌转空闲、静默结束、窗口到期都会在下一帧
+// 自动收敛），事件入口与轮次结束也调用。
+func (a *App) FlushInbox() int {
+	if a == nil || a.Prefs.InboxNotifyOff || a.InboxPending() == 0 {
+		return 0
+	}
+	now := a.now()
+	if inboxQuietAt(a.Prefs.InboxQuiet, now) {
+		return 0
+	}
+	byBot := map[int][]*InboxEntry{}
+	var bots []int
+	for _, e := range a.Inbox {
+		if e == nil || e.Reported {
+			continue
+		}
+		if _, ok := byBot[e.BotID]; !ok {
+			bots = append(bots, e.BotID)
+		}
+		byBot[e.BotID] = append(byBot[e.BotID], e)
+	}
+	sort.Ints(bots)
+	digests := 0
+	for _, botID := range bots {
+		main := a.MainSession(botID)
+		if main == nil || main.Running() || len(main.Queue) > 0 {
+			continue // 忙碌合并：攒着，空闲后一条汇报
+		}
+		if window := a.Prefs.InboxMergeMinutes; window > 0 {
+			if last := a.lastInboxDigestAt(botID); !last.IsZero() &&
+				now.Sub(last) < time.Duration(window)*time.Minute {
+				continue // 合并窗口内：攒到窗口结束再合并
+			}
+		}
+		entries := byBot[botID]
+		sort.Slice(entries, func(i, j int) bool {
+			if !entries[i].At.Equal(entries[j].At) {
+				return entries[i].At.Before(entries[j].At)
+			}
+			return entries[i].ID < entries[j].ID
+		})
+		text := inboxDigestText(entries)
+		main.Messages = append(main.Messages, &Message{
+			ID: a.id(), Role: RoleAssistant, At: now, Text: text,
+			Parts: []Part{{Kind: PartText, Text: text}},
+		})
+		main.Preview = Clip(text, 88)
+		main.Updated = now
+		active := main.ID == a.ActiveID
+		for _, e := range entries {
+			e.Reported = true
+			e.ReportedAt = now
+			if active {
+				e.Read = true // 正看着主会话，汇报已在眼前
+			}
+		}
+		if !active {
+			main.Unread++
+			level := "info"
+			for _, e := range entries {
+				if e.Kind == InboxFailed || e.Kind == InboxBlocked || e.Kind == InboxDecision {
+					level = "warning"
+					break
+				}
+			}
+			a.noticeSeq++
+			a.Notices = append(a.Notices, Notice{
+				ID: fmt.Sprintf("notice-%d", a.noticeSeq), BotID: botID,
+				Title: "后台任务汇报",
+				Text:  fmt.Sprintf("%d 条新结果已合并汇报到主会话", len(entries)),
+				Level: level, At: now,
+			})
+			if len(a.Notices) > 8 {
+				a.Notices = a.Notices[len(a.Notices)-8:]
+			}
+		}
+		digests++
+	}
+	if digests > 0 {
+		a.persist()
+	}
+	return digests
+}
+
+// lastInboxDigestAt 返回某机器人上一次合并汇报时刻（合并窗口锚点）。
+func (a *App) lastInboxDigestAt(botID int) time.Time {
+	var last time.Time
+	for _, e := range a.Inbox {
+		if e != nil && e.BotID == botID && e.ReportedAt.After(last) {
+			last = e.ReportedAt
+		}
+	}
+	return last
+}
+
+// inboxDigestText 拼合并汇报正文：一条消息列全部新结果，里程碑
+// 口径，不贴工具流水。
+func inboxDigestText(entries []*InboxEntry) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "【后台任务汇报】%d 条新结果（合并汇报）", len(entries))
+	for _, e := range entries {
+		b.WriteString("\n- [")
+		b.WriteString(InboxKindLabel(e.Kind))
+		b.WriteString("] ")
+		b.WriteString(e.Title)
+		if e.Detail != "" {
+			b.WriteString(" — ")
+			b.WriteString(e.Detail)
+		}
+	}
+	return b.String()
+}
+
+// inboxQuietAt 判断 now 是否落在静默时段内。spec 形如 "22-8"
+// （22:00 到次日 08:00，跨午夜）；空、非法、起止相同都按未设置
+// 处理（起止相同不解释成全天静默，避免误关通知）。
+func inboxQuietAt(spec string, now time.Time) bool {
+	start, end, ok := parseInboxQuiet(spec)
+	if !ok || start == end {
+		return false
+	}
+	h := now.Hour()
+	if start < end {
+		return h >= start && h < end
+	}
+	return h >= start || h < end
+}
+
+func parseInboxQuiet(spec string) (int, int, bool) {
+	parts := strings.Split(strings.TrimSpace(spec), "-")
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	start, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
+	end, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err1 != nil || err2 != nil || start < 0 || start > 23 || end < 0 || end > 23 {
+		return 0, 0, false
+	}
+	return start, end, true
+}
+
+// inboxTurnEnded 在一轮结束（完成/失败/停止）时收尾收件箱：
+//   - 本轮未答的需拍板条目已过期，移除不留过期通知；
+//   - 用户自己会话本轮的里程碑已被本轮汇报覆盖，标记已汇报不
+//     重复通知（任务会话不覆盖，归 leader 主会话合并汇报）；
+//   - 随后尝试合并汇报（主会话刚空闲，忙碌期间攒的在这里收敛）。
+func (a *App) inboxTurnEnded(s *Session, turn int) {
+	if s == nil {
+		return
+	}
+	changed := false
+	kept := a.Inbox[:0]
+	for _, e := range a.Inbox {
+		if e != nil && !e.Reported && e.SessionID == s.ID && e.Turn == turn {
+			if e.Kind == InboxDecision {
+				changed = true
+				continue // 提问/审批随轮次结束过期
+			}
+			if s.TaskID == 0 {
+				e.Reported = true // 本轮汇报已覆盖，不重复通知
+				changed = true
+			}
+		}
+		kept = append(kept, e)
+	}
+	a.Inbox = kept
+	if changed {
+		a.persist()
+	}
+	a.FlushInbox()
+}
+
+// recordSubagentInbox 把 subagent 工具终态记进收件箱（完成/失败）。
+// 普通工具不进；同一子任务按工具 id 去重，重复终态事件不重复通知。
+func (a *App) recordSubagentInbox(s *Session, m *Message, call *ToolCall) {
+	if s == nil || m == nil || call == nil ||
+		!strings.EqualFold(call.Name, "subagent") ||
+		(call.State != ToolDone && call.State != ToolFailed) {
+		return
+	}
+	kind := InboxDone
+	verb := "完成"
+	if call.State == ToolFailed {
+		kind = InboxFailed
+		verb = "失败"
+	}
+	detail := ""
+	if id := subagentChildID(call); id != "" {
+		detail = "子会话 " + id
+	}
+	if call.State == ToolFailed && strings.TrimSpace(call.Result) != "" {
+		if detail != "" {
+			detail += "；"
+		}
+		detail += Clip(call.Result, 160)
+	}
+	a.recordInbox(InboxEntry{
+		Key:            fmt.Sprintf("subagent:%d:%d:%s", s.ID, m.ID, call.ID),
+		Kind:           kind,
+		BotID:          a.inboxOwnerBot(s),
+		SessionID:      s.ID,
+		Turn:           m.ID,
+		TaskID:         s.TaskID,
+		ToolID:         call.ID,
+		ChildSessionID: subagentChildID(call),
+		Title:          "子任务「" + subagentLabel(call) + "」" + verb,
+		Detail:         detail,
+	})
+}
+
+// recordBotTaskInbox 把编排任务终态记进收件箱（完成/失败/取消/
+// 超时），归 leader 主会话；同一任务同一终态只记一次。
+func (a *App) recordBotTaskInbox(task *BotTask) {
+	if task == nil {
+		return
+	}
+	kind := InboxDone
+	verb := "完成"
+	switch task.Status {
+	case BotTaskDone:
+	case BotTaskCanceled:
+		kind, verb = InboxFailed, "已取消"
+	case BotTaskTimeout:
+		kind, verb = InboxFailed, "超时"
+	default:
+		kind, verb = InboxFailed, "失败"
+	}
+	detail := strings.TrimSpace(task.Error)
+	if detail == "" {
+		detail = Clip(task.Result, 200)
+	}
+	if len(task.Conflicts) > 0 {
+		if detail != "" {
+			detail += "；"
+		}
+		detail += "冲突：" + strings.Join(task.Conflicts, ", ")
+	}
+	a.recordInbox(InboxEntry{
+		Key:       fmt.Sprintf("task:%d:%s", task.ID, task.Status),
+		Kind:      kind,
+		BotID:     task.LeaderID,
+		SessionID: task.SessionID,
+		Turn:      task.Turn,
+		TaskID:    task.ID,
+		LeaderID:  task.LeaderID,
+		Title:     fmt.Sprintf("任务 #%d「%s」%s", task.ID, task.Title, verb),
+		Detail:    detail,
+	})
+}
+
+// recordPlanInbox 从 plan 变化里提取里程碑：本轮首次计划（计划
+// 确认）、步骤转阻塞、带契约引用与证据的步骤完成（关键产出）。
+// 普通步骤推进不报。old 是更新前的计划，new 是更新后的。
+func (a *App) recordPlanInbox(s *Session, m *Message, old, new *Todo) {
+	if s == nil || m == nil || new == nil || len(new.Steps) == 0 {
+		return
+	}
+	owner := a.inboxOwnerBot(s)
+	if old == nil || len(old.Steps) == 0 {
+		title := strings.TrimSpace(new.Title)
+		if title == "" {
+			title = new.Steps[0].Content
+		}
+		var steps []string
+		for _, step := range new.Steps {
+			steps = append(steps, step.Content)
+		}
+		a.recordInbox(InboxEntry{
+			Key:       fmt.Sprintf("plan:%d:%d", s.ID, m.ID),
+			Kind:      InboxPlan,
+			BotID:     owner,
+			SessionID: s.ID,
+			Turn:      m.ID,
+			TaskID:    s.TaskID,
+			Title:     "计划确认：" + title,
+			Detail:    fmt.Sprintf("共 %d 步：%s", len(new.Steps), Clip(strings.Join(steps, "；"), 200)),
+		})
+	}
+	oldStatus := map[string]string{}
+	if old != nil {
+		for _, step := range old.Steps {
+			oldStatus[step.Content] = step.Status
+		}
+	}
+	for _, step := range new.Steps {
+		if oldStatus[step.Content] == step.Status {
+			continue
+		}
+		switch {
+		case step.Status == "blocked":
+			a.recordInbox(InboxEntry{
+				Key:       fmt.Sprintf("blocked:%d:%d:%s", s.ID, m.ID, inboxKeyHash(step.Content)),
+				Kind:      InboxBlocked,
+				BotID:     owner,
+				SessionID: s.ID,
+				Turn:      m.ID,
+				TaskID:    s.TaskID,
+				Title:     "阻塞：" + step.Content,
+				Detail:    step.Evidence,
+			})
+		case step.Status == "completed" && len(step.BriefRefs) > 0 &&
+			strings.TrimSpace(step.Evidence) != "":
+			a.recordInbox(InboxEntry{
+				Key:       fmt.Sprintf("output:%d:%d:%s", s.ID, m.ID, inboxKeyHash(step.Content)),
+				Kind:      InboxOutput,
+				BotID:     owner,
+				SessionID: s.ID,
+				Turn:      m.ID,
+				TaskID:    s.TaskID,
+				Title:     "关键产出：" + step.Content,
+				Detail:    "契约 " + strings.Join(step.BriefRefs, ",") + "；" + step.Evidence,
+			})
+		}
+	}
+}
+
+// recordDecisionInbox 把需拍板（提问/审批等待）记进收件箱；回答/
+// 审批后由 resolveInboxKey 移除，不留过期通知。
+func (a *App) recordDecisionInbox(botID, turn int, key, title, detail string) {
+	_, s := a.botTurn(botID, turn)
+	owner := botID
+	sessionID, taskID := 0, 0
+	if s != nil {
+		owner = a.inboxOwnerBot(s)
+		sessionID, taskID = s.ID, s.TaskID
+	}
+	a.recordInbox(InboxEntry{
+		Key:       key,
+		Kind:      InboxDecision,
+		BotID:     owner,
+		SessionID: sessionID,
+		Turn:      turn,
+		TaskID:    taskID,
+		Title:     title,
+		Detail:    detail,
+	})
+}
+
+func inboxKeyHash(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:6])
+}
+
+// normalizeInbox 恢复时清洗收件箱：丢空条目/无 Key 条目、按 Key
+// 去重、压回上限，并把 id 计数抬到条目 id 之上。
+func (a *App) normalizeInbox() {
+	seen := map[string]bool{}
+	kept := a.Inbox[:0]
+	for _, e := range a.Inbox {
+		if e == nil || e.Key == "" || seen[e.Key] {
+			continue
+		}
+		seen[e.Key] = true
+		if e.ID > a.nextID {
+			a.nextID = e.ID
+		}
+		kept = append(kept, e)
+	}
+	a.Inbox = kept
+	a.trimInbox()
+}

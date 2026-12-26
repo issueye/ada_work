@@ -93,6 +93,9 @@ func (a *App) BotQuestion(botID, turn int, q Question) {
 		a.Questions = append(a.Questions, q)
 		if len(q.Items) > 0 {
 			a.recordRunDecision(botID, turn, "等待回答："+q.Items[0].Question)
+			a.recordDecisionInbox(botID, turn, "decision:ask:"+q.ID,
+				"需拍板：等待回答", q.Items[0].Question)
+			a.FlushInbox()
 		}
 	})
 }
@@ -107,6 +110,7 @@ func (a *App) AnswerQuestion(id string, answers []ItemAnswer) error {
 	if !ok {
 		return nil
 	}
+	a.resolveInboxKey("decision:ask:" + id)
 	if len(answers) == 0 {
 		a.recordRunDecision(q.BotID, q.Turn, "提问已取消")
 	} else {
@@ -143,6 +147,7 @@ func (a *App) removeQuestions(botID, turn int) {
 	kept := a.Questions[:0]
 	for _, q := range a.Questions {
 		if q.BotID == botID && q.Turn == turn {
+			a.resolveInboxKey("decision:ask:" + q.ID)
 			continue
 		}
 		kept = append(kept, q)
