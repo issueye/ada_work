@@ -197,6 +197,12 @@ func newTestApp(t *testing.T, fake *fakeTransport) *app {
 		fake.mu.Unlock()
 		return fake, testHello(), nil
 	}
+	t.Cleanup(func() {
+		// 测试无窗口时草稿防抖定时器会内联执行 saveConfig；清理掉定时器避免串到下一个测试触发 -race。
+		if a.draftSaveTimer != nil {
+			a.draftSaveTimer.Stop()
+		}
+	})
 	return a
 }
 
