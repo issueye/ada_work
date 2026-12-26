@@ -553,6 +553,7 @@ func (l *rpcLinkState) forwardSessionCreated(info app.SessionCreatedInfo) {
 	}
 	data, err := json.Marshal(control.SessionInfo{
 		ID: key, Title: title, UpdatedAt: info.UpdatedAt, BotID: info.BotID,
+		Kind: info.Kind, ExecMode: info.ExecMode,
 	})
 	if err != nil {
 		return
@@ -778,6 +779,8 @@ type rpcLinkDesktopSession struct {
 	UpdatedAt    time.Time
 	RPCSessionID string
 	Running      bool
+	Kind         string
+	ExecMode     string
 }
 
 // desktopSessions 在 UI 线程读 App.Sessions。控制层的 session.list 只枚举
@@ -797,6 +800,7 @@ func (g *rpcLinkGateway) desktopSessions() ([]rpcLinkDesktopSession, error) {
 			out = append(out, rpcLinkDesktopSession{
 				ID: s.ID, BotID: s.BotID, Title: s.Title, UpdatedAt: s.Updated,
 				RPCSessionID: s.RPCSessionID, Running: s.Running(),
+				Kind: s.Kind, ExecMode: g.s.app.EffectiveExecMode(s),
 			})
 		}
 	}) {
@@ -883,6 +887,7 @@ func (g *rpcLinkGateway) listSessions(ctx context.Context) (json.RawMessage, err
 		out = append(out, control.SessionInfo{
 			ID: key, Title: title,
 			UpdatedAt: s.UpdatedAt, BotID: s.BotID,
+			Kind: s.Kind, ExecMode: s.ExecMode,
 		})
 	}
 	return json.Marshal(out)
@@ -910,6 +915,8 @@ func (g *rpcLinkGateway) createSession(ctx context.Context, params json.RawMessa
 		appID     int
 		title     string
 		updated   time.Time
+		kind      string
+		execMode  string
 		createErr error
 	)
 	if !g.s.app.OnUI(func() {
@@ -919,6 +926,7 @@ func (g *rpcLinkGateway) createSession(ctx context.Context, params json.RawMessa
 			return
 		}
 		appID, title, updated = s.ID, s.Title, s.Updated
+		kind, execMode = s.Kind, g.s.app.EffectiveExecMode(s)
 	}) {
 		return nil, fmt.Errorf("桌面界面线程繁忙，稍后重试")
 	}
@@ -927,7 +935,7 @@ func (g *rpcLinkGateway) createSession(ctx context.Context, params json.RawMessa
 	}
 	info := control.SessionInfo{
 		ID: control.JoinClientSessionID(req.BotID, strconv.Itoa(appID)), Title: title,
-		UpdatedAt: updated, BotID: req.BotID,
+		UpdatedAt: updated, BotID: req.BotID, Kind: kind, ExecMode: execMode,
 	}
 	return json.Marshal(info)
 }
@@ -946,6 +954,7 @@ func (g *rpcLinkGateway) loadSession(ctx context.Context, params json.RawMessage
 		// 桌面端刚建、还没发过消息的会话没有 agent 历史；返回空历史的壳。
 		return json.Marshal(control.LoadReply{Session: control.SessionInfo{
 			ID: req.SessionID, Title: d.Title, UpdatedAt: d.UpdatedAt, BotID: d.BotID,
+			Kind: d.Kind, ExecMode: d.ExecMode,
 		}})
 	}
 	// 优先读桌面 Supervisor 持有该会话的子进程（实时内存事件），读不到再回退网关自己的子进程。
@@ -958,6 +967,8 @@ func (g *rpcLinkGateway) loadSession(ctx context.Context, params json.RawMessage
 	}
 	rep.Session.ID = req.SessionID
 	rep.Session.BotID = d.BotID
+	rep.Session.Kind = d.Kind
+	rep.Session.ExecMode = d.ExecMode
 	if d.Title != "" {
 		rep.Session.Title = d.Title
 	}

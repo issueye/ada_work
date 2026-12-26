@@ -102,6 +102,10 @@ type SessionInfo struct {
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 	// BotID 仅聚合客户端网关填写:这条会话属于客户端下的哪个机器人(本机单 agent 为空)。
 	BotID int `json:"botId,omitempty"`
+	// Kind/ExecMode 仅聚合网关填写:main 主会话/side 旁聊,detail/quiet
+	// 执行模式;移动端据此分组标识,旧客户端忽略未知字段。
+	Kind     string `json:"kind,omitempty"`
+	ExecMode string `json:"execMode,omitempty"`
 }
 
 // HelloRequest 是宿主发起的握手请求。

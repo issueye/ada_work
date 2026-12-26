@@ -264,7 +264,7 @@ func waitTextContaining(t *testing.T, tt *ui.Tester, part string) {
 }
 
 // TestMobileConnectBrowseAndSend 覆盖：首页 → 设置填令牌并连接 → 会话列表与搜索 →
-// 打开历史会话（回放 user/assistant 事件）→ 返回 → 新建对话 → 输入发送 → 流式回复。
+// 打开历史会话（回放 user/assistant 事件）→ 返回 → 新建旁聊 → 输入发送 → 流式回复。
 func TestMobileConnectBrowseAndSend(t *testing.T) {
 	fake := newFakeTransport(control.SessionInfo{ID: "s1", Title: "旧对话", UpdatedAt: time.Now()})
 	fake.loads["s1"] = control.LoadReply{Session: control.SessionInfo{ID: "s1", Title: "旧对话"}, Updates: []control.Update{
@@ -337,13 +337,13 @@ func TestMobileConnectBrowseAndSend(t *testing.T) {
 	waitTextUI(t, tt, "以前的回答")
 	shotUI(t, tt, "mobile-chat-history.png")
 
-	// 返回并新建对话，输入并发送。
+	// 返回并新建旁聊，输入并发送。
 	if err := tt.Click("返回"); err != nil {
 		t.Fatalf("返回会话列表失败: %v", err)
 	}
 	waitTextUI(t, tt, "连接状态")
-	if err := tt.Click("和 A哒助手 新建对话"); err != nil {
-		t.Fatalf("新建对话失败: %v", err)
+	if err := tt.Click("和 A哒助手 新建旁聊"); err != nil {
+		t.Fatalf("新建旁聊失败: %v", err)
 	}
 	waitTextUI(t, tt, "新对话")
 	waitTextUI(t, tt, "开始对话")

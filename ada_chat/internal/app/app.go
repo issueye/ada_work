@@ -2058,9 +2058,14 @@ func (a *App) BeginGatewayTurn(sessionID int, text string) int {
 	s.Preview = Clip(text, 88)
 	s.Updated = a.now()
 	s.Unread = 0
+	mode := a.EffectiveExecMode(s)
+	assistant := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true, ExecMode: mode}
+	if mode == ExecModeQuiet {
+		assistant.Ack = quietAck(s, text)
+	}
 	s.Messages = append(s.Messages,
 		&Message{ID: a.id(), Role: RoleUser, Text: text, At: a.now()},
-		&Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true},
+		assistant,
 	)
 	a.persist()
 	// 最后一个 Message 是本轮等待子 agent update 的 assistant 占位。

@@ -131,7 +131,7 @@ func TestP1BusyStatesAntiDoubleAndToast(t *testing.T) {
 	a.newSession(1)
 	a.newSession(1)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleButton, "正在为 A哒助手 新建对话"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "正在为 A哒助手 新建旁聊"); !ok {
 		t.Fatal("新建进行中应显示进行中可访问名称")
 	}
 	waitUntil(t, tt, "新建请求发出", func() bool { return createCalls.Load() >= 1 })
@@ -141,7 +141,7 @@ func TestP1BusyStatesAntiDoubleAndToast(t *testing.T) {
 	}
 	close(releaseCreate)
 	waitUntil(t, tt, "新建完成", func() bool {
-		return a.screen.Peek() == int(screenChat) && a.lastToast.Peek() == "已新建对话"
+		return a.screen.Peek() == int(screenChat) && a.lastToast.Peek() == "已新建旁聊"
 	})
 	fake.mu.Lock()
 	fake.createFn = nil

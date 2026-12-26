@@ -1203,15 +1203,26 @@ func (a *app) refreshSessions() {
 					}
 				}
 			}
-			sort.SliceStable(list, func(i, j int) bool {
-				return sessionWhen(list[i]).After(sessionWhen(list[j]))
-			})
+			sort.SliceStable(list, sessionLess(list))
 			a.sessions.Set(list)
 			if toast {
 				a.toast("已刷新会话列表")
 			}
 		})
 	}()
+}
+
+// sessionLess 是会话目录排序:同机器人主会话永远在旁聊前,其余按更新倒序。
+func sessionLess(list []control.SessionInfo) func(i, j int) bool {
+	return func(i, j int) bool {
+		if list[i].BotID == list[j].BotID {
+			mi, mj := list[i].Kind == "main", list[j].Kind == "main"
+			if mi != mj {
+				return mi
+			}
+		}
+		return sessionWhen(list[i]).After(sessionWhen(list[j]))
+	}
 }
 
 // upsertSessionInfo 把桌面端 session/created 通知的会话插入/更新目录，
@@ -1233,6 +1244,12 @@ func (a *app) upsertSessionInfo(info control.SessionInfo) {
 			if info.BotID != 0 {
 				list[i].BotID = info.BotID
 			}
+			if info.Kind != "" {
+				list[i].Kind = info.Kind
+			}
+			if info.ExecMode != "" {
+				list[i].ExecMode = info.ExecMode
+			}
 			found = true
 			break
 		}
@@ -1240,9 +1257,7 @@ func (a *app) upsertSessionInfo(info control.SessionInfo) {
 	if !found {
 		list = append(list, info)
 	}
-	sort.SliceStable(list, func(i, j int) bool {
-		return sessionWhen(list[i]).After(sessionWhen(list[j]))
-	})
+	sort.SliceStable(list, sessionLess(list))
 	a.sessions.Set(list)
 }
 
@@ -1270,7 +1285,7 @@ func (a *app) newSession(botID int) {
 		a.postRun(func() {
 			a.creatingBot.Set(0)
 			if err != nil {
-				a.errText.Set("新建对话失败: " + ada.ErrorText(err))
+				a.errText.Set("新建旁聊失败: " + ada.ErrorText(err))
 				return
 			}
 			if info.BotID == 0 {
@@ -1280,7 +1295,7 @@ func (a *app) newSession(botID int) {
 			a.sessions.Set(list)
 			st := a.ensureChat(info.ID, info.Title)
 			a.openChat(st)
-			a.toast("已新建对话")
+			a.toast("已新建旁聊")
 		})
 	}()
 }
