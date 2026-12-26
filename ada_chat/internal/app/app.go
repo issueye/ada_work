@@ -61,6 +61,13 @@ type Message struct {
 	Retry *RetryState `json:"-"`
 	// Elapsed 是一轮从开始到结束的耗时;结束后界面把过程折成一行时显示它。
 	Elapsed time.Duration `json:"elapsed,omitempty"`
+	// ReasoningElapsed 是这一轮思考增量流入的累计时长(批 S):按相邻
+	// 思考 chunk 的间隔累加,工具/正文间隔不计。它是下界估计——
+	// 首个 chunk 前的服务端思考测不到——界面文案带「约」。
+	ReasoningElapsed time.Duration `json:"reasoningElapsed,omitempty"`
+	// lastReasoningAt 是上一个思考 chunk 的到达时刻,只为累加
+	// ReasoningElapsed,不落盘。
+	lastReasoningAt time.Time `json:"-"`
 	// Failed 标记这一轮以失败收场(连接中断/超时);折起的过程行据此显示「已中断」。
 	Failed bool `json:"failed,omitempty"`
 	// Review 是这一轮的会话回顾结果(control.Update kind=retrospect/result)。
@@ -221,6 +228,10 @@ type Prefs struct {
 	// WatchMaxPerHour 是同一任务每小时最多收到的提醒数（各任务独立计数）；
 	// 0 表示用默认 6。
 	WatchMaxPerHour int `json:"watchMaxPerHour,omitempty"`
+	// ContextHintTokens 是上下文行内提示阈值(token,批 S):最近一轮
+	// 上下文占用达到它时,输入框上方行内建议新任务新开会话;0 用
+	// 默认 150000,负数关闭。只提示不阻断发送。
+	ContextHintTokens int `json:"contextHintTokens,omitempty"`
 	// SemanticIndexModel 开启语义索引模型(potion-code-16M-v2):默认关,
 	// 显式开启才经 assets 机制下载到数据目录 assets-cache/ 并硬链接
 	// 落 models/(见 index_model.go);关着时 ada_index 不传
@@ -2086,13 +2097,23 @@ func (a *App) BotReasoning(botID, turn int, chunk string) {
 					continue
 				}
 				m.clearRetry()
+				// 思考耗时按相邻 chunk 间隔累加(批 S):新思考段的
+				// 首个 chunk 只打点不累加,免得把工具执行时间算进
+				// 思考;间隔异常大(>2 分钟,多半是断流/等待)不计。
+				now := a.now()
 				if n := len(m.Parts); n == 0 || m.Parts[n-1].Kind != PartReasoning {
 					collapseReasoning(m)
 					m.Parts = append(m.Parts, Part{Kind: PartReasoning, Text: chunk, Open: true})
 				} else {
 					m.Parts[n-1].Text += chunk
+					if !m.lastReasoningAt.IsZero() {
+						if d := now.Sub(m.lastReasoningAt); d > 0 && d <= 2*time.Minute {
+							m.ReasoningElapsed += d
+						}
+					}
 				}
-				s.Updated = a.now()
+				m.lastReasoningAt = now
+				s.Updated = now
 				return
 			}
 		}

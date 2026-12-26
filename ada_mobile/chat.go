@@ -69,9 +69,11 @@ type planStep struct {
 
 // usageView 是一轮或进行中的用量快照。
 type usageView struct {
-	Model         string
-	Input         int
-	Output        int
+	Model  string
+	Input  int
+	Output int
+	// Reasoning 是输出里思考占的 token(批 S);0 表示供应商没单独报。
+	Reasoning     int
 	CacheRead     int
 	ContextUsed   int
 	ContextWindow int
@@ -102,6 +104,14 @@ func (u *usageView) line() string {
 	parts = append(parts, "输入 "+formatTokens(u.Input), "输出 "+formatTokens(u.Output))
 	if u.CacheRead > 0 {
 		parts = append(parts, "缓存 "+formatTokens(u.CacheRead))
+	}
+	// 思考占比(批 S):没报不显示,不把「没报」显示成 0%。
+	if u.Reasoning > 0 && u.Output > 0 {
+		pct := u.Reasoning * 100 / u.Output
+		if pct > 100 {
+			pct = 100
+		}
+		parts = append(parts, fmt.Sprintf("思考占输出 %d%%", pct))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -1034,6 +1044,7 @@ func usageFromTurn(tu *control.TurnUsage) *usageView {
 		Model:         tu.Model,
 		Input:         tu.InputTokens,
 		Output:        tu.OutputTokens,
+		Reasoning:     tu.ReasoningTokens,
 		CacheRead:     tu.CacheRead,
 		ContextUsed:   tu.ContextUsed,
 		ContextWindow: tu.ContextWindow,

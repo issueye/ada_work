@@ -28,6 +28,8 @@ const (
 	WatchReasonRepeatedCall    = "repeated-call"
 	WatchReasonWriteUnverified = "write-unverified"
 	WatchReasonContextHigh     = "context-high"
+	// WatchReasonReasoningBudget 是快路思考软预算超限(批 S),宿主慢路不产出。
+	WatchReasonReasoningBudget = "reasoning-budget"
 )
 
 // 慢路阈值:快路 12 步硬闸收窄工具面;慢路 16 步介入。

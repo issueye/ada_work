@@ -724,6 +724,15 @@ func processSummaryLabel(m *app.Message) string {
 	if m.Elapsed > 0 {
 		label += " · 用时 " + formatElapsed(m.Elapsed)
 	}
+	// 批 S 思考耗时占比:思考增量流入时长是下界估计,文案带「约」;
+	// 占比高说明这一轮主要烧在思考上,下一轮可考虑降档/拆任务。
+	if m.ReasoningElapsed > 0 && m.Elapsed > 0 {
+		pct := int(m.ReasoningElapsed * 100 / m.Elapsed)
+		if pct > 100 {
+			pct = 100
+		}
+		label += fmt.Sprintf(" · 思考约 %s(%d%%)", formatElapsed(m.ReasoningElapsed), pct)
+	}
 	if n := len(m.Tools); n > 0 {
 		label += fmt.Sprintf(" · %d 个工具", n)
 	}

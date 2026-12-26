@@ -228,6 +228,9 @@ type TurnUsage struct {
 	// InputTokens/OutputTokens 是本轮所有模型调用累加的 token。
 	InputTokens  int `json:"inputTokens,omitempty"`
 	OutputTokens int `json:"outputTokens,omitempty"`
+	// ReasoningTokens 是本轮输出里思考占的 token(⊆ OutputTokens,批 S);
+	// 0 表示供应商没单独报,界面不显示思考占比而不是显示 0%。
+	ReasoningTokens int `json:"reasoningTokens,omitempty"`
 	// CacheRead 是命中的 prompt 缓存 token(⊆ InputTokens);0 表示供应商没报缓存。
 	CacheRead int `json:"cacheRead,omitempty"`
 	// LastInputTokens/LastCacheRead 是最近一次模型调用的单次用量；用来在明细里

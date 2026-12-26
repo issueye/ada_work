@@ -141,6 +141,10 @@ type UI struct {
 	approvalUp bool
 	// composerCardH 是输入卡片高度,供上方浮动槽位定位。
 	composerCardH float32
+	// contextHintDismissed 记录上下文行内提示被忽略时的占用量(批 S,
+	// 按会话);上下文再涨 5 万 token 才重新提示。不落盘:重启后
+	// 重新提示一次是可接受的提醒,不是骚扰。
+	contextHintDismissed map[int]int
 	// subagentUp 是子代理会话的只读抽屉:只展示,不给输入框。
 	// 保存来源(turn/tool id),每帧从 App 读最新 details,运行中也能持续刷新。
 	subagentUp        bool

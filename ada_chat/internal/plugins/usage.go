@@ -23,6 +23,7 @@ type UsageInfo struct {
 	SessionID       int    `json:"sessionId"`
 	InputTokens     int    `json:"inputTokens"`
 	OutputTokens    int    `json:"outputTokens"`
+	ReasoningTokens int    `json:"reasoningTokens"`
 	CacheRead       int    `json:"cacheRead"`
 	LastInputTokens int    `json:"lastInputTokens"`
 	LastCacheRead   int    `json:"lastCacheRead"`
@@ -48,7 +49,7 @@ func usageInfoOf(a *app.App, s *app.Session) UsageInfo {
 	}
 	return UsageInfo{
 		Active: true, SessionID: s.ID,
-		InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+		InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, ReasoningTokens: u.ReasoningTokens,
 		CacheRead: u.CacheRead, LastInputTokens: u.LastInputTokens, LastCacheRead: u.LastCacheRead,
 		ContextUsed:   u.ContextUsed,
 		ContextWindow: window, Model: u.Model,
@@ -62,7 +63,7 @@ func usageKeyOf(a *app.App, s *app.Session) string {
 		return ""
 	}
 	info := usageInfoOf(a, s)
-	return fmt.Sprintf("%d|%d|%d|%d|%d|%d|%d|%d|%d|%s", info.SessionID, s.Usage.At.UnixNano(),
-		info.InputTokens, info.OutputTokens, info.CacheRead, info.LastInputTokens, info.LastCacheRead, info.ContextUsed,
+	return fmt.Sprintf("%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%s", info.SessionID, s.Usage.At.UnixNano(),
+		info.InputTokens, info.OutputTokens, info.ReasoningTokens, info.CacheRead, info.LastInputTokens, info.LastCacheRead, info.ContextUsed,
 		info.ContextWindow, info.Model)
 }

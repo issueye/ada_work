@@ -28,3 +28,34 @@ func TestUsageFromWireCache(t *testing.T) {
 		})
 	}
 }
+
+// TestUsageFromWireReasoning 守批 S 思考 token 口径:OpenAI 嵌套
+// completion_tokens_details.reasoning_tokens 与顶层 reasoning_tokens
+// 两种写法,嵌套优先,超 completion 夹住,不报为 0(未知不是 0%)。
+func TestUsageFromWireReasoning(t *testing.T) {
+	details := func(n int) *struct {
+		ReasoningTokens int `json:"reasoning_tokens"`
+	} {
+		return &struct {
+			ReasoningTokens int `json:"reasoning_tokens"`
+		}{ReasoningTokens: n}
+	}
+	cases := []struct {
+		name string
+		wire wireUsage
+		want int
+	}{
+		{"OpenAI 嵌套", wireUsage{CompletionTokens: 293000, CompletionTokensDetails: details(284000)}, 284000},
+		{"顶层平铺", wireUsage{CompletionTokens: 1000, ReasoningTokens: 900}, 900},
+		{"嵌套优先", wireUsage{CompletionTokens: 1000, ReasoningTokens: 1, CompletionTokensDetails: details(900)}, 900},
+		{"超 completion 夹住", wireUsage{CompletionTokens: 100, CompletionTokensDetails: details(150)}, 100},
+		{"没报为未知 0", wireUsage{CompletionTokens: 100}, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := usageFromWire(c.wire); got.ReasoningTokens != c.want {
+				t.Fatalf("usageFromWire = %+v,期望 reasoning=%d", got, c.want)
+			}
+		})
+	}
+}

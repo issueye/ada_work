@@ -28,6 +28,9 @@ func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
 	}
 	mui.Column(c).Shrink(0).Padding(design.SpaceXL, design.Space2XL).AlignItems(mui.Center).Children(func() {
 		mui.Column(c).Width(conversationWidth).MaxWidthPercent(100).AlignItems(mui.Stretch).Children(func() {
+			// 批 S 上下文行内提示:在卡片上方占一行布局(不浮动、
+			// 不弹窗),不该提示时零高度。
+			u.contextHintRow(c, tk)
 			u.composerFloat(c, tk)
 			card := u.composerCard(c, tk)
 			// 卡片高度要等布局完才有,这里读的是上一帧的盒子,够浮动层定位用;

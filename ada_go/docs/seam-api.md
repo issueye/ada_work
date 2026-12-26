@@ -137,7 +137,8 @@ func TestProvider(t *testing.T) {
 > 原样转发给宿主,让宿主的用量行在生成过程中实时刷新;它不写 session。
 > `Usage` 是本轮累计；`LastInputTokens` / `LastCacheRead` 是最近一次调用的单次用量，
 > 只用于明细里的「最近一次调用命中」。旧实现不填这两个字段时为零值，消费方不得把它
-> 当成「最近一次命中 0%」。
+> 当成「最近一次命中 0%」。`Usage.ReasoningTokens` 是本轮输出里思考占的 token
+> （⊆ `OutputTokens`，批 S），供应商不单独报时为 0，消费方不得显示成「思考占 0%」。
 
 
 ---
@@ -177,6 +178,7 @@ type Request struct {
     Temperature *float64
     TopP        *float64
     MaxTokens   int
+    ReasoningEffort string // 单次思考档位覆盖,空=provider 配置档位(批 S)
     Stop        []string
     SessionID   string
     TurnID      string
@@ -221,10 +223,11 @@ type Delta struct {
 }
 
 type Usage struct {
-    InputTokens  int
-    OutputTokens int
-    CacheRead    int
-    CacheWrite   int
+    InputTokens     int
+    OutputTokens    int
+    CacheRead       int
+    CacheWrite      int
+    ReasoningTokens int // ⊆ OutputTokens;0=供应商未单独报,不是思考为 0
 }
 ```
 

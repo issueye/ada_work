@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 思考与上下文（批 S）
+
+- **思考 token 计量全链路**：此前思考档位是进程级固定值（机器人/模型标签 → `ADA_LLM_THINKING` → 每次请求 `reasoning_effort`），且用量只有输入/输出，思考烧了多少无从知道。现解析上游 `completion_tokens_details.reasoning_tokens`（及顶层平铺写法），经 agent-loop 累计、控制层 `TurnUsage` 到宿主：用量行显示「思考占输出 X%」与明细「本轮思考 ~N(X%)」，看板元信息同口径，过程行显示「思考约 N 分钟(X%)」（思考增量流入时长，下界估计）。供应商不报时不显示占比，不把「没报」显示成 0%。
+- **思考软预算逐级降档**：`llm.Request` 新增可选 `ReasoningEffort` 单次覆盖（空 = 配置档位），watch-policy 按本轮累计思考 token 计量，超软预算（默认 6 万，preset `reasoningBudgetTokens` 可改、负数关闭）后后续步逐级降档（max→xhigh→high→medium→low，每多烧一个预算降一档），注入明示并上报监听事件，建议下一轮调低档位/拆任务，全程不停轮。这是软预算不是硬上限：档位标签不是 token 上限参数，单步思考仍可能一次烧穿，降档只作用于后续步；当前档位未知/自定义标签不在已知阶梯时只明示不猜档位；供应商不报思考 token 时不触发、不估算。宿主 cli 把 `ADA_LLM_THINKING` 同步给 watch-policy 作阶梯起点。
+- **上下文行内提示**：最近一轮上下文占用达到阈值（默认 150K token，`Prefs.ContextHintTokens` 可配、负数关闭；取绝对值因为 1M 窗口下 193K 只占 19% 但成本已实打实）时，输入框上方行内提示「新任务建议新开会话（旧会话保留）」，一键新开会话或忽略（再涨 5 万重新提示）；不弹窗、不阻断发送、生成中不显示。手动压缩没有现成通道（自动压缩仍按模型摘要阈值在 agent 侧触发），不假装有「立即压缩」按钮。
+
 ### subagent 硬机制（批 R）
 
 - **监听指定派 explore**：探索超阈值/硬闸触发且本轮未派过 subagent 时，快路 watch-policy 强纠正与硬闸拒绝文案、宿主慢路 correct 强纠正不再给「或派 subagent」选项，而是指定下一次调用直接用 subagent 派 explore，prompt 按 plan 第一步（或当前任务）拟好可照抄；本轮已派过不重复指定，新一轮重新可指定。subagent 8 轮 0 次的教训：选项式文案会被跳过。

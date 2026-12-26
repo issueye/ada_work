@@ -1531,7 +1531,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 		// 用量在取消/成功两种结局都可能带回来:先落盘,再决定这一轮怎么结束。
 		if perr == nil && pr.Usage != nil {
 			s.app.BotUsage(b.ID, turn, app.Usage{
-				InputTokens: pr.Usage.InputTokens, OutputTokens: pr.Usage.OutputTokens,
+				InputTokens: pr.Usage.InputTokens, OutputTokens: pr.Usage.OutputTokens, ReasoningTokens: pr.Usage.ReasoningTokens,
 				CacheRead: pr.Usage.CacheRead, ContextUsed: pr.Usage.ContextUsed,
 				LastInputTokens: pr.Usage.LastInputTokens, LastCacheRead: pr.Usage.LastCacheRead,
 				ContextWindow: pr.Usage.ContextWindow, Model: pr.Usage.Model,

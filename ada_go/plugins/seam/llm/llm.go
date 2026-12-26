@@ -98,6 +98,11 @@ type Usage struct {
 	OutputTokens int `json:"outputTokens,omitempty"`
 	CacheRead    int `json:"cacheRead,omitempty"`
 	CacheWrite   int `json:"cacheWrite,omitempty"`
+	// ReasoningTokens 是输出里花在思考上的 token(⊆ OutputTokens,批 S)。
+	// 0 表示供应商没单独报(OpenAI 兼容端点报在
+	// usage.completion_tokens_details.reasoning_tokens);消费方不得把
+	// 0 显示成「思考占 0%」,只能显示未知/不显示。
+	ReasoningTokens int `json:"reasoningTokens,omitempty"`
 }
 
 // ModelInfo 描述一个模型。
@@ -123,18 +128,24 @@ type ToolChoice struct {
 
 // Request 是一次补全请求。
 type Request struct {
-	Model       string            `json:"model"`
-	Messages    []Message         `json:"messages"`
-	Tools       []ToolSchema      `json:"tools,omitempty"`
-	ToolChoice  ToolChoice        `json:"toolChoice,omitempty"`
-	Temperature *float64          `json:"temperature,omitempty"`
-	TopP        *float64          `json:"topP,omitempty"`
-	MaxTokens   int               `json:"maxTokens,omitempty"`
-	Stop        []string          `json:"stop,omitempty"`
-	SessionID   string            `json:"sessionId,omitempty"`
-	TurnID      string            `json:"turnId,omitempty"`
-	StepID      string            `json:"stepId,omitempty"`
-	Metadata    map[string]string `json:"metadata,omitempty"`
+	Model       string       `json:"model"`
+	Messages    []Message    `json:"messages"`
+	Tools       []ToolSchema `json:"tools,omitempty"`
+	ToolChoice  ToolChoice   `json:"toolChoice,omitempty"`
+	Temperature *float64     `json:"temperature,omitempty"`
+	TopP        *float64     `json:"topP,omitempty"`
+	MaxTokens   int          `json:"maxTokens,omitempty"`
+	// ReasoningEffort 是这一次请求的思考档位覆盖(批 S):空表示用
+	// provider 配置的档位(机器人/模型设置,进程级固定);非空时
+	// provider 必须以它为准发 reasoning_effort。策略插件(llm/request
+	// waterfall)据此在思考预算超限后逐级降档,不停轮;它不是硬上限,
+	// 单步思考仍可能一次烧穿预算,降档只作用于后续步。
+	ReasoningEffort string            `json:"reasoningEffort,omitempty"`
+	Stop            []string          `json:"stop,omitempty"`
+	SessionID       string            `json:"sessionId,omitempty"`
+	TurnID          string            `json:"turnId,omitempty"`
+	StepID          string            `json:"stepId,omitempty"`
+	Metadata        map[string]string `json:"metadata,omitempty"`
 }
 
 // Response 是一次补全结果。

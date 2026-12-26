@@ -88,7 +88,7 @@ func (s *Supervisor) applyControlUpdateToApp(botID, turn int, u control.Update) 
 		if json.Unmarshal(u.Data, &usage) == nil &&
 			(usage.InputTokens != 0 || usage.OutputTokens != 0 || usage.CacheRead != 0) {
 			s.app.BotUsageLive(botID, turn, app.Usage{
-				InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens,
+				InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens, ReasoningTokens: usage.ReasoningTokens,
 				CacheRead: usage.CacheRead, ContextUsed: usage.ContextUsed,
 				LastInputTokens: usage.LastInputTokens, LastCacheRead: usage.LastCacheRead,
 				ContextWindow: usage.ContextWindow, Model: usage.Model,

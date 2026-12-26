@@ -17,6 +17,9 @@ export default {
       cacheText: '0',
       inputText: '0',
       outputText: '0',
+      reasoningKnown: false,
+      reasoningPct: 0,
+      reasoningText: '0',
       remainText: '0',
       model: '',
     })
@@ -43,6 +46,7 @@ export default {
       }
       const input = Number(u.inputTokens) || 0
       const output = Number(u.outputTokens) || 0
+      const reasoning = Number(u.reasoningTokens) || 0
       const cache = Number(u.cacheRead) || 0
       const lastInput = Number(u.lastInputTokens) || 0
       const lastCache = Number(u.lastCacheRead) || 0
@@ -59,6 +63,11 @@ export default {
       state.cacheText = short(cache)
       state.inputText = short(input)
       state.outputText = short(output)
+      // 思考占比(批 S):供应商没报 reasoning_tokens 时整行不显示,
+      // 不能把「没报」显示成「思考占 0%」。
+      state.reasoningKnown = reasoning > 0 && output > 0
+      state.reasoningPct = state.reasoningKnown ? Math.min(100, Math.round(reasoning * 100 / output)) : 0
+      state.reasoningText = short(reasoning)
       state.remainText = window > 0 ? short(Math.max(0, window - used)) : '—'
       state.model = u.model || ''
     }
@@ -82,6 +91,8 @@ export const template = (
         <Text font-size="12" a-bind:color={theme.muted}>本轮累计缓存命中 {state.cachePct}%</Text>
         <Text font-size="12" a-bind:color={theme.tertiary}>·</Text>
         <Text font-size="12" a-bind:color={theme.muted}>上下文 {state.ctxPct}% ({state.usedText}/{state.windowText})</Text>
+        <Text a-if={state.reasoningKnown} font-size="12" a-bind:color={theme.tertiary}>·</Text>
+        <Text a-if={state.reasoningKnown} font-size="12" a-bind:color={theme.muted}>思考占输出 {state.reasoningPct}%</Text>
       </Row>
       <Column width="260" gap="10">
         <Row justify="space-between" align="center">
@@ -109,6 +120,10 @@ export const template = (
         <Row justify="space-between" align="center">
           <Text font-size="12" a-bind:color={theme.muted}>本轮输出</Text>
           <Text font-size="12" a-bind:color={theme.fg}>~{state.outputText}</Text>
+        </Row>
+        <Row a-if={state.reasoningKnown} justify="space-between" align="center">
+          <Text font-size="12" a-bind:color={theme.muted}>本轮思考</Text>
+          <Text font-size="12" a-bind:color={theme.fg}>~{state.reasoningText}({state.reasoningPct}%)</Text>
         </Row>
         <Row justify="space-between" align="center">
           <Text font-size="12" a-bind:color={theme.muted}>剩余上下文</Text>

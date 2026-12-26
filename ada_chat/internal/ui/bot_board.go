@@ -132,6 +132,10 @@ func (u *UI) botBoardSession(c *mui.Context, tk *theme.Tokens, bs app.BotBoardSe
 		if s.Usage != nil && (s.Usage.InputTokens > 0 || s.Usage.OutputTokens > 0) {
 			meta += fmt.Sprintf(" · 本轮入 %d / 出 %d token", s.Usage.InputTokens, s.Usage.OutputTokens)
 		}
+		// 批 S 思考占比:供应商没报 reasoning_tokens 时不显示,不假装 0%。
+		if pct, ok := app.ReasoningShare(s.Usage); ok {
+			meta += fmt.Sprintf(" · 思考占输出 %d%%", pct)
+		}
 		mui.Text(c, meta).FontSize(fontCaption).TextColor(tk.TextSecondary)
 		if u.boardSteerSession == s.ID {
 			u.botBoardSteerRow(c, tk, s)

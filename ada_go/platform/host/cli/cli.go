@@ -1501,6 +1501,7 @@ func providerOverride(manifests []*plugin.Manifest, getenv func(string) string) 
 		if thinking == "" || !catalog.Enabled(manifests, "llm-openai") {
 			return nil
 		}
+		applyThinkingToWatch(manifests, thinking)
 		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-openai", Config: map[string]any{"reasoningEffort": thinking}})
 	case "openai":
 		model := catalog.PickNonBlank(getenv("ADA_LLM_MODEL"), openai.DefaultModel)
@@ -1511,12 +1512,28 @@ func providerOverride(manifests []*plugin.Manifest, getenv func(string) string) 
 		if err := catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-openai", DisableID: "llm-replay", AgentID: "agent-loop", Model: model, Config: conf}); err != nil {
 			return err
 		}
+		applyThinkingToWatch(manifests, strings.TrimSpace(getenv("ADA_LLM_THINKING")))
 		applyContextSettings(manifests, model, getenv)
 		return nil
 	case "replay":
 		return catalog.ApplySwitch(manifests, catalog.Switch{EnableID: "llm-replay", DisableID: "llm-openai", AgentID: "agent-loop", Model: catalog.PickModel(manifests, "llm-replay", getenv("ADA_LLM_MODEL"), "replay")})
 	default:
 		return fmt.Errorf("未知的 LLM provider: %q(只支持 openai / replay)", provider)
+	}
+}
+
+// applyThinkingToWatch 把当前思考档位同步给 watch-policy(批 S):
+// 思考软预算降档要知道阶梯起点,watch-policy 自己读不到 llm-openai
+// 的配置。preset 没启用 watch-policy 时什么都不做;档位为空不写,
+// 免得覆盖 preset 里手写的 reasoningEffort。
+func applyThinkingToWatch(manifests []*plugin.Manifest, thinking string) {
+	if thinking == "" {
+		return
+	}
+	for _, m := range manifests {
+		if m != nil && m.ID == "watch-policy" && !m.Disabled {
+			setManifestConfig(m, "reasoningEffort", thinking)
+		}
 	}
 }
 

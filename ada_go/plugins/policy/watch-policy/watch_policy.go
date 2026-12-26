@@ -17,6 +17,12 @@
 // 工具面(只剩 subagent/plan/写入/ask 与验证/后台等待),模型照
 // 指定调用即转向成功自动恢复。
 //
+// 批 S 思考软预算:本轮思考 token(供应商报的 reasoning_tokens)
+// 累计超预算(默认 6 万)后,后续步经 llm.Request.ReasoningEffort
+// 逐级降档(每多烧一个预算降一档,下限 low)并明示,不停轮。
+// 这是软预算不是硬上限:单步思考可能一次烧穿,降档只作用于后续
+// 步;供应商不报 reasoning_tokens 时无从计量,不伪造降档。
+//
 // 与 agent-loop guard 的分工:guard 管错误连击与熔断(硬),本插件管
 // 偏离与停滞;与宿主慢路 watch 的分工:本插件在 agent 进程内秒级
 // 生效并握有工具面,宿主负责跨会话扫描与界面事件。
@@ -32,6 +38,7 @@ import (
 	"sync"
 
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -61,6 +68,8 @@ const (
 	ReasonExploreOnly     = "explore-only"
 	ReasonPlanStale       = "plan-stale"
 	ReasonWriteUnverified = "write-unverified"
+	// ReasonReasoningBudget 是本轮思考 token 超软预算(批 S)。
+	ReasonReasoningBudget = "reasoning-budget"
 )
 
 type config struct {
@@ -71,6 +80,15 @@ type config struct {
 	PlanStaleSteps int `json:"planStaleSteps,omitempty"`
 	// DisableExploreGate 关闭硬闸收窄,只保留 hint→warning 软提示阶梯。
 	DisableExploreGate bool `json:"disableExploreGate,omitempty"`
+	// ReasoningBudgetTokens 是单轮思考 token 软预算(批 S):累计超
+	// 预算后后续步逐级降思考档位并明示;0 用默认 60000,负数关闭。
+	// 计量靠供应商报的 reasoning_tokens,不报则不触发。
+	ReasoningBudgetTokens int `json:"reasoningBudgetTokens,omitempty"`
+	// ReasoningEffort 是当前配置的思考档位,由宿主 cli 按
+	// ADA_LLM_THINKING 注入(与 llm-openai 同值),降档阶梯以它为
+	// 起点;空/自定义标签不在已知阶梯内时只明示不自动降档——
+	// 猜一个档位发给端点可能被拒,也可能反而升档。
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
 }
 
 func (c config) normalize() config {
@@ -80,6 +98,10 @@ func (c config) normalize() config {
 	if c.PlanStaleSteps == 0 {
 		c.PlanStaleSteps = 40
 	}
+	if c.ReasoningBudgetTokens == 0 {
+		c.ReasoningBudgetTokens = defaultReasoningBudgetTokens
+	}
+	c.ReasoningEffort = strings.ToLower(strings.TrimSpace(c.ReasoningEffort))
 	return c
 }
 
@@ -117,6 +139,11 @@ type sessionState struct {
 	// dispatched——「本轮未派过」按整轮计。
 	subagentDispatched bool
 	taskHint           string
+	// 批 S 思考软预算:本轮累计思考/输出 token(UsageEvent 累计值)
+	// 与已明示的降档档数;随轮次重置。
+	reasoningTokens  int
+	outputTokens     int
+	downgradeNotches int
 	// 注入去重:最近文案与连发次数。
 	lastAlertText  string
 	sameAlertCount int
@@ -163,6 +190,9 @@ func (t *tracker) state(sessionID, turnID string) *sessionState {
 		st.pending = nil
 		st.subagentDispatched = false
 		st.taskHint = ""
+		st.reasoningTokens = 0
+		st.outputTokens = 0
+		st.downgradeNotches = 0
 		// correctSeen/narrowEpisodes 跨轮保留:历史里的旧 correct
 		// 不在新一轮重复计数,收窄文案轮次也不回退造成同文。
 	}
@@ -532,6 +562,16 @@ func Plugin() contract.Plugin {
 		}); err != nil {
 			return nil, err
 		}
+		// 批 S:每次模型调用后 agent-loop 广播本轮累计用量,思考
+		// 软预算靠它计量(供应商不报 reasoning_tokens 时恒 0,不触发)。
+		ctx.On(seamagent.EventUsage, func(_ context.Context, _ contract.Context, args []any) (any, error) {
+			if len(args) > 0 {
+				if ev, ok := args[0].(seamagent.UsageEvent); ok {
+					tr.noteUsage(ev.SessionID, ev.TurnID, ev.Usage)
+				}
+			}
+			return nil, nil
+		})
 		ctx.On(tools.EventResult, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) == 0 {
 				return nil, nil
@@ -543,16 +583,7 @@ func Plugin() contract.Plugin {
 			call, _ := payload["call"].(tools.CallInfo)
 			res, _ := payload["result"].(tools.Result)
 			if alert := tr.observe(call, res); alert != nil {
-				ctx.Emit(EventAlert, *alert)
-				// 快路事件桥:同时经 control/update 上报宿主落盘展示,
-				// 否则干预只注入模型、界面上看不到监听在陪跑。
-				if data, err := json.Marshal(control.WatchAlert{
-					Reasons: alert.Reasons, Level: alert.Level, Text: alert.Text,
-				}); err == nil {
-					ctx.Emit(control.EventUpdate, control.Update{
-						SessionID: alert.SessionID, Kind: control.UpdateWatchAlert, Data: data,
-					})
-				}
+				emitAlert(ctx, alert)
 			}
 			return nil, nil
 		})
@@ -572,6 +603,21 @@ func Plugin() contract.Plugin {
 				}
 				tr.noteCorrect(req.SessionID, req.TurnID, seen)
 				tr.noteTaskHint(req.SessionID, req.TurnID, taskHintFromMessages(req.Messages))
+				// 批 S 思考软预算:超限后这一步起降档(只改这一次
+				// 请求的档位覆盖,不动配置、不停轮);首次跨档时
+				// 注入明示并上报宿主,模型与用户都看得见。
+				if target, alert := tr.reasoningDowngrade(req.SessionID, req.TurnID); target != "" || alert != nil {
+					if target != "" {
+						req.ReasoningEffort = target
+					}
+					if alert != nil {
+						req.Messages = append(req.Messages, llm.Message{
+							Role:    llm.RoleSystem,
+							Content: []llm.Block{{Kind: llm.BlockText, Text: alert.Text}},
+						})
+						emitAlert(ctx, alert)
+					}
+				}
 				if alert := tr.takePending(req.SessionID); alert != nil {
 					req.Messages = append(req.Messages, llm.Message{
 						Role:    llm.RoleSystem,
@@ -583,4 +629,17 @@ func Plugin() contract.Plugin {
 		})
 		return nil, nil
 	}).WithInject("tools")
+}
+
+// emitAlert 广播一次监听命中:进程内事件 + control/update 快路桥
+// 上报宿主落盘展示,否则干预只注入模型、界面上看不到监听在陪跑。
+func emitAlert(ctx contract.Context, alert *Alert) {
+	ctx.Emit(EventAlert, *alert)
+	if data, err := json.Marshal(control.WatchAlert{
+		Reasons: alert.Reasons, Level: alert.Level, Text: alert.Text,
+	}); err == nil {
+		ctx.Emit(control.EventUpdate, control.Update{
+			SessionID: alert.SessionID, Kind: control.UpdateWatchAlert, Data: data,
+		})
+	}
 }

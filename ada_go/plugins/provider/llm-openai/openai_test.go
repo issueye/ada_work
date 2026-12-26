@@ -95,6 +95,17 @@ func TestWireReasoningEffort(t *testing.T) {
 		t.Fatalf("reasoning_effort = %v", got)
 	}
 
+	// 批 S 单次覆盖:请求带 ReasoningEffort 时以它为准(软预算降档),
+	// 不带时仍用配置档位。
+	downgraded := req
+	downgraded.ReasoningEffort = "medium"
+	if _, err := p.Complete(context.Background(), downgraded); err != nil {
+		t.Fatalf("Complete 失败: %v", err)
+	}
+	if got := bodies[1]["reasoning_effort"]; got != "medium" {
+		t.Fatalf("单次覆盖应发 medium,得到 %v", got)
+	}
+
 	plain, err := openai.New(openai.Options{Endpoint: srv.URL, Model: "m"})
 	if err != nil {
 		t.Fatal(err)
@@ -102,8 +113,8 @@ func TestWireReasoningEffort(t *testing.T) {
 	if _, err := plain.Complete(context.Background(), req); err != nil {
 		t.Fatalf("Complete 失败: %v", err)
 	}
-	if _, ok := bodies[1]["reasoning_effort"]; ok {
-		t.Fatalf("没配置思考等级时不应发送 reasoning_effort: %v", bodies[1])
+	if _, ok := bodies[2]["reasoning_effort"]; ok {
+		t.Fatalf("没配置思考等级时不应发送 reasoning_effort: %v", bodies[2])
 	}
 }
 

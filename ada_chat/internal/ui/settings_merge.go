@@ -77,7 +77,7 @@ func mergeSettingsPrefs(baseline, draft, current app.Prefs) app.Prefs {
 	}
 	// out 从 current 出发，以下字段有意不由常规设置表单覆盖：
 	// DisabledPlugins、Onboarded、Providers、ActiveProvider、
-	// ThinkingTags、SemanticIndexModel（语义模型开关归项目索引面板，
+	// ThinkingTags、ContextHintTokens、SemanticIndexModel（语义模型开关归项目索引面板，
 	// 设置页草稿里残留的旧值不能覆盖面板刚拨的开关）。单个 Provider/Endpoint/Model/APIKey 是其后由
 	// SyncLegacy 从当前供应商列表派生的兼容字段，同样不取旧草稿。
 	return out

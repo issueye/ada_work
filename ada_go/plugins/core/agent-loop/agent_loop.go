@@ -311,6 +311,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 		res.Usage.InputTokens += resp.Usage.InputTokens
 		res.Usage.OutputTokens += resp.Usage.OutputTokens
 		res.Usage.CacheRead += resp.Usage.CacheRead
+		res.Usage.ReasoningTokens += resp.Usage.ReasoningTokens
 		// 最近一次调用的单次用量单独记；本轮的 Usage 是累计值，不能用来算单次命中。
 		res.LastInputTokens = resp.Usage.InputTokens
 		res.LastCacheRead = resp.Usage.CacheRead
@@ -460,6 +461,7 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 			res.Usage.InputTokens += tr.Usage.InputTokens
 			res.Usage.OutputTokens += tr.Usage.OutputTokens
 			res.Usage.CacheRead += tr.Usage.CacheRead
+			res.Usage.ReasoningTokens += tr.Usage.ReasoningTokens
 		}
 		if _, err := sess.Append(session.Event{
 			Type: session.TypeToolResult, TurnID: turn.ID, StepID: stepID,

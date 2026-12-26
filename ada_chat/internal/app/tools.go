@@ -67,7 +67,10 @@ type Approval struct {
 type Usage struct {
 	InputTokens  int `json:"inputTokens,omitempty"`
 	OutputTokens int `json:"outputTokens,omitempty"`
-	CacheRead    int `json:"cacheRead,omitempty"`
+	// ReasoningTokens 是本轮输出里思考占的 token(⊆ OutputTokens,批 S);
+	// 0 表示供应商没单独报,界面不显示思考占比而不是显示 0%。
+	ReasoningTokens int `json:"reasoningTokens,omitempty"`
+	CacheRead       int `json:"cacheRead,omitempty"`
 	// LastInputTokens/LastCacheRead 是最近一次模型调用的单次用量；旧 agent 不报时
 	// 为 0，不能把它当成“最近一次 0%”，界面要用 LastInputTokens>0 判断是否有值。
 	LastInputTokens int       `json:"lastInputTokens,omitempty"`

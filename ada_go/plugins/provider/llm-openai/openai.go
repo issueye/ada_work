@@ -126,15 +126,17 @@ func (p *Provider) do(ctx context.Context, req llm.Request, stream bool, onDelta
 		model = p.model
 	}
 	wire := wireRequest{
-		Model:           model,
-		Messages:        toWireMessages(req.Messages),
-		Tools:           toWireTools(req.Tools),
-		ToolChoice:      toWireChoice(req.ToolChoice),
-		Temperature:     req.Temperature,
-		TopP:            req.TopP,
-		MaxTokens:       req.MaxTokens,
-		Stop:            req.Stop,
-		ReasoningEffort: p.effort,
+		Model:       model,
+		Messages:    toWireMessages(req.Messages),
+		Tools:       toWireTools(req.Tools),
+		ToolChoice:  toWireChoice(req.ToolChoice),
+		Temperature: req.Temperature,
+		TopP:        req.TopP,
+		MaxTokens:   req.MaxTokens,
+		Stop:        req.Stop,
+		// 单次请求覆盖优先(批 S 思考预算降档经 llm/request 注入);
+		// 空才用 provider 配置的进程级档位。
+		ReasoningEffort: effortOf(req, p.effort),
 		Stream:          stream,
 	}
 	if wire.MaxTokens <= 0 {
@@ -373,6 +375,20 @@ type wireUsage struct {
 	PromptTokensDetails *struct {
 		CachedTokens int `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`
+	// ReasoningTokens 是部分兼容端点把思考 token 平铺在 usage 顶层的写法。
+	ReasoningTokens int `json:"reasoning_tokens"`
+	// CompletionTokensDetails 是 OpenAI 把 reasoning_tokens 放进嵌套对象的位置。
+	CompletionTokensDetails *struct {
+		ReasoningTokens int `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details"`
+}
+
+// effortOf 取这一次请求实际发的思考档位:请求覆盖优先,空用配置档位。
+func effortOf(req llm.Request, configured string) string {
+	if v := strings.TrimSpace(req.ReasoningEffort); v != "" {
+		return v
+	}
+	return configured
 }
 
 // toolImageNote 顶替「只剩图片」的 tool 消息:OpenAI 不接受空 content 的 tool 消息。
@@ -578,7 +594,20 @@ func usageFromWire(u wireUsage) llm.Usage {
 	if cacheRead == 0 && u.PromptTokensDetails != nil {
 		cacheRead = u.PromptTokensDetails.CachedTokens
 	}
-	return llm.Usage{InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens, CacheRead: cacheRead}
+	// 思考 token 两种写法:OpenAI 嵌套 completion_tokens_details.reasoning_tokens
+	// 与部分端点顶层 reasoning_tokens;嵌套优先。口径是 ⊆ completion_tokens,
+	// 端点报超了就夹到 completion,免得占比算出 >100%。
+	reasoning := u.ReasoningTokens
+	if u.CompletionTokensDetails != nil && u.CompletionTokensDetails.ReasoningTokens > 0 {
+		reasoning = u.CompletionTokensDetails.ReasoningTokens
+	}
+	if reasoning < 0 {
+		reasoning = 0
+	}
+	if u.CompletionTokens > 0 && reasoning > u.CompletionTokens {
+		reasoning = u.CompletionTokens
+	}
+	return llm.Usage{InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens, CacheRead: cacheRead, ReasoningTokens: reasoning}
 }
 
 func finishReason(s string) llm.FinishReason {
