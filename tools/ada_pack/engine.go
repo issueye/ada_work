@@ -346,6 +346,9 @@ func Build(cfg Config, log Logger) (*Result, error) {
 			return nil, fmt.Errorf("同步 plugins/ 失败: %w", err)
 		}
 		res.Plugins = ids
+		if err := generatePresets(cfg, log); err != nil {
+			return nil, fmt.Errorf("生成 presets/ 失败: %w", err)
+		}
 	}
 	if err := writeManifest(cfg, res); err != nil {
 		return nil, err
@@ -432,11 +435,127 @@ func inspectArtifact(path, ver, commit string) (Artifact, error) {
 	return a, nil
 }
 
+// generatePresets 生成 presets/*.preset.json，与 package.ps1 共用同一生成器，
+// 保证 ada_pack 打出的包自带可直接给桌面宿主使用的 rpc-release preset。
+func generatePresets(cfg Config, log Logger) error {
+	script := filepath.Join(cfg.Root, "ada_go", "scripts", "presets.ps1")
+	if _, err := os.Stat(script); err != nil {
+		return fmt.Errorf("缺少 preset 生成器 %s: %w", script, err)
+	}
+	tmp, err := os.MkdirTemp("", "ada-pack-builtins-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+
+	dump := exec.Command("go", "run", "./scripts/tools/builtins-dump", "-out", tmp, "-source", "plugins")
+	dump.Dir = filepath.Join(cfg.Root, "ada_go")
+	var dumpBuf bytes.Buffer
+	dump.Stdout, dump.Stderr = &dumpBuf, &dumpBuf
+	if err := dump.Run(); err != nil {
+		return fmt.Errorf("导出内置插件清单失败: %w: %s", err, strings.TrimSpace(dumpBuf.String()))
+	}
+
+	// preset 的 disable 列表含内置 Go 插件名，agent 加载时会校验 plugins/ 中是否存在；
+	// ada_pack 的 plugins/ 默认只平铺 UI 插件，这里把 builtins 清单补齐（不覆盖已有 UI 目录）。
+	pluginDir := filepath.Join(cfg.OutDir, "plugins")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		return err
+	}
+	builtins, err := os.ReadDir(tmp)
+	if err != nil {
+		return err
+	}
+	for _, e := range builtins {
+		if !e.IsDir() {
+			continue
+		}
+		dst := filepath.Join(pluginDir, e.Name())
+		if _, err := os.Stat(dst); err == nil {
+			continue
+		}
+		if err := copyPluginDir(filepath.Join(tmp, e.Name()), dst); err != nil {
+			return fmt.Errorf("补齐内置插件清单 %s: %w", e.Name(), err)
+		}
+	}
+	// TS 插件也不在 builtins-dump 范围，按 package.ps1 口径补扫源码 kind=ts 的插件目录。
+	sourcePlugins := filepath.Join(cfg.Root, "ada_go", "plugins")
+	err = filepath.Walk(sourcePlugins, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || info.Name() != "plugin.json" {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var mf struct {
+			Kind string `json:"kind"`
+			ID   string `json:"id"`
+		}
+		if json.Unmarshal(raw, &mf) != nil || mf.Kind != "ts" {
+			return nil
+		}
+		id := mf.ID
+		if id == "" {
+			id = filepath.Base(filepath.Dir(path))
+		}
+		dst := filepath.Join(pluginDir, id)
+		if _, err := os.Stat(dst); err == nil {
+			return nil
+		}
+		return copyPluginDir(filepath.Dir(path), dst)
+	})
+	if err != nil {
+		return fmt.Errorf("补齐 TS 插件失败: %w", err)
+	}
+
+	shell, err := findPowerShell()
+	if err != nil {
+		log("警告: 未找到 PowerShell，跳过 presets/ 生成: " + err.Error())
+		return nil
+	}
+	args := []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+		"-OutDir", filepath.Join(cfg.OutDir, "presets"),
+		"-PluginsDir", filepath.Join(cfg.OutDir, "plugins"),
+		"-BuiltinsDir", tmp, "-GOOS", cfg.GOOS}
+	cmd := exec.Command(shell, args...)
+	var buf bytes.Buffer
+	w := &lineWriter{log: log, buf: &buf}
+	cmd.Stdout, cmd.Stderr = w, w
+	if err := cmd.Run(); err != nil {
+		w.flush()
+		return fmt.Errorf("presets.ps1 失败: %w: %s", err, strings.TrimSpace(buf.String()))
+	}
+	w.flush()
+	log("presets/ 已生成（rpc-release 等 4 个发布 preset）")
+	return nil
+}
+
+func findPowerShell() (string, error) {
+	if runtime.GOOS == "windows" {
+		for _, p := range []string{
+			`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`,
+			`C:\Program Files\PowerShell\7\pwsh.exe`,
+		} {
+			if _, err := os.Stat(p); err == nil {
+				return p, nil
+			}
+		}
+	}
+	for _, name := range []string{"powershell", "pwsh"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("未找到 powershell 或 pwsh")
+}
+
 func writeManifest(cfg Config, res *Result) error {
 	manifest := map[string]any{
 		"version": res.Version, "commit": res.Commit, "buildTime": res.BuildTime,
 		"goos": cfg.GOOS, "goarch": cfg.GOARCH, "targets": cfg.Targets,
 		"artifacts": res.Artifacts, "plugins": res.Plugins, "pluginsDir": "plugins",
+		"presetsDir": "presets",
 	}
 	b, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -476,26 +595,28 @@ func zipArtifacts(zipPath, outDir string, artifacts []Artifact) error {
 			return err
 		}
 	}
-	// plugins/ 配套与 .ada-base 锚点随 zip:解压即 bin+plugins 齐全。
-	_ = filepath.Walk(filepath.Join(outDir, "plugins"), func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(outDir, path)
-		if err != nil {
-			return nil
-		}
-		w, err := zw.Create(filepath.ToSlash(rel))
-		if err != nil {
+	// plugins/ 与 presets/ 配套及 .ada-base 锚点随 zip:解压即 bin+plugins+presets 齐全。
+	for _, sub := range []string{"plugins", "presets"} {
+		_ = filepath.Walk(filepath.Join(outDir, sub), func(path string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(outDir, path)
+			if err != nil {
+				return nil
+			}
+			w, err := zw.Create(filepath.ToSlash(rel))
+			if err != nil {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			_, err = w.Write(data)
 			return err
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		_, err = w.Write(data)
-		return err
-	})
+		})
+	}
 	for _, extra := range []string{"manifest.json", "SHA256SUMS", ".ada-base"} {
 		data, err := os.ReadFile(filepath.Join(outDir, extra))
 		if err != nil {

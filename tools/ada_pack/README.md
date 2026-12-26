@@ -21,7 +21,7 @@ ada_pack version
 
 | 目标 | 产物 |
 |---|---|
-| desktop | ada_chat + ada_pty + computer_use + ada_index(同目录配套)+ `plugins/` 桌面插件同步拷贝 |
+| desktop | ada_chat + ada_pty + computer_use + ada_index(同目录配套)+ `plugins/` 桌面插件同步拷贝 + `presets/` 发布 preset |
 | runtime | ada + ada-relay + ada-demo + ada-ts-demo |
 | relay | ada-relay(单独部署) |
 | server | ada |
@@ -31,9 +31,12 @@ ada_pack version
 
 默认 `<仓库根>/dist/ada-pack/`:`bin/` 二进制 + `plugins/`(桌面目标:
 ada_go/plugins 下 kind=ui 或带 ui 段的插件平铺拷贝,含 watch-panel
-等 builtin 15 个与可选 token-weather,另写 `.ada-base` 锚点)+
+等 builtin 16 个与可选 token-weather,另写 `.ada-base` 锚点)+
+`presets/`(桌面目标调用 `ada_go/scripts/presets.ps1` 生成 rpc-release 等
+4 个发布 preset,与 `package.ps1` 共用同一生成器,桌面 Agent preset 可直接指向
+`<产物根>/presets/rpc-release.preset.json`)+
 `manifest.json`(版本/提交/构建时间/目标/产物与 plugins 清单)+
-`SHA256SUMS`,可选 `ada-<版本>-<goos>-<goarch>.zip`(含 plugins/)。
+`SHA256SUMS`,可选 `ada-<版本>-<goos>-<goarch>.zip`(含 plugins/ 与 presets/)。
 ada_chat 内置面板从磁盘装载,bin/ 布局找 `../plugins`、平铺布局找
 exe 旁 `plugins/`,缺失时设置「关于」页明示期望/实际/缺失 id。
 
@@ -43,10 +46,10 @@ platform/version.Build/Commit;构建后在二进制内检出注入字符串核�
 
 ## 边界
 
-- 完整发布包组装(builtins 清单导出、TS/UI 插件预编译剥源码、presets
-  生成、包内自检)仍在 ada_go/scripts/package.ps1;ada_pack 的
-  plugins/ 是源码平铺拷贝(桌面端现场编译装载),不做预编译与
-  presets,组装接管是下一步。
+- 完整发布包组装(builtins 清单导出、TS/UI 插件预编译剥源码、包内自检)
+  仍在 ada_go/scripts/package.ps1;ada_pack 的 plugins/ 是源码平铺拷贝
+  (桌面端现场编译装载),不做预编译;presets/ 由两端共用的
+  ada_go/scripts/presets.ps1 生成,随包与 zip 一起发布。
 - 移动端只调 mygo 构建链,不代管 SDK/NDK 安装;缺失时看
   `go tool mygo doctor` 诊断。
 
