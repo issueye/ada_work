@@ -1051,17 +1051,23 @@ func (u *UI) botPane(c *mui.Context, tk *theme.Tokens, tab int) {
 				}).Label("介绍")
 			})
 			settingsFieldRowSized(c, "默认执行", "新会话默认详细还是静默执行;每个会话可在对话页单独切换", false, spaceXL, func() {
-				idx := 0
-				if d.DefaultExecMode == app.ExecModeQuiet {
-					idx = 1
-				}
-				tabs := components.Tabs(c, &idx, components.TabsSegmented, "详细执行", "静默执行")
-				tabs.List.Label("默认执行模式")
-				if idx == 1 {
-					d.DefaultExecMode = app.ExecModeQuiet
-				} else {
-					d.DefaultExecMode = app.ExecModeDetail
-				}
+				// 弹窗滚动区内不用分段控件(Onevra Tabs 会留 stale element),
+				// 两枚按钮同义切换。
+				mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+					detailProps := action.ButtonProps{Size: theme.Small}
+					quietProps := action.ButtonProps{Size: theme.Small}
+					if d.DefaultExecMode == app.ExecModeQuiet {
+						quietProps.Variant = action.Primary
+					} else {
+						detailProps.Variant = action.Primary
+					}
+					if kit.Button(c, "详细执行", detailProps).Clicked() {
+						d.DefaultExecMode = app.ExecModeDetail
+					}
+					if kit.Button(c, "静默执行", quietProps).Clicked() {
+						d.DefaultExecMode = app.ExecModeQuiet
+					}
+				})
 			})
 			settingsFieldRowSized(c, "监听", "单机器人监听:工具连错、只探索不写入、plan 停滞时提醒纠正,多次无改善暂停请你裁决", false, spaceXL, func() {
 				on := !d.WatchOff
