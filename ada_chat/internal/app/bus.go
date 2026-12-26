@@ -664,6 +664,7 @@ func (a *App) resolveBusSession(sub *bus.Subscription, env bus.Envelope) *Sessio
 		ID: a.id(), Title: "来自 " + name, BotID: bot.ID, Updated: a.now(),
 		Preview: "来自 " + name + " 的消息",
 	}
+	a.assignNewSessionKind(s)
 	a.Sessions = append([]*Session{s}, a.Sessions...)
 	return s
 }

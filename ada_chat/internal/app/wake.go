@@ -316,6 +316,8 @@ func (a *App) WakeBot(fromBotID int, ref string, targetSessionID int, text strin
 			ID: a.id(), Title: "唤醒·" + from.Name, BotID: to.ID, Updated: a.now(),
 			Preview: "来自 " + from.Name + " 的唤醒",
 		}
+		a.assignNewSessionKind(s)
+		a.assignNewSessionKind(s)
 		a.Sessions = append([]*Session{s}, a.Sessions...)
 	}
 	queued := s.Running()

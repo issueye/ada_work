@@ -437,6 +437,8 @@ func (a *App) fireSchedule(bot *Bot, task *ScheduleTask, now time.Time) error {
 			ID: a.id(), Title: "定时·" + title, BotID: bot.ID, Updated: now,
 			Preview: "定时任务 " + task.Cron,
 		}
+		a.assignNewSessionKind(s)
+		a.assignNewSessionKind(s)
 		a.Sessions = append([]*Session{s}, a.Sessions...)
 		task.SessionID = s.ID
 	}

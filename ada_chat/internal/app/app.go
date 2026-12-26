@@ -73,6 +73,16 @@ type Message struct {
 	// Review 是这一轮的会话回顾结果(control.Update kind=retrospect/result)。
 	// nil 表示没触发或还没回来;它落盘,重开聊天记录仍然能看到「回顾」这一行。
 	Review *ReviewInfo `json:"review,omitempty"`
+	// ExecMode 是这一轮发送时的执行模式快照(detail/quiet);界面据此决定
+	// 静默状态行/报告还是详细过程,中途切换会话模式时正在跑的一轮跟随
+	// 会话当前模式,已结束的轮次按快照回看。
+	ExecMode string `json:"execMode,omitempty"`
+	// Ack 是静默执行时宿主即时给出的应答(确认+计划一句),发送当刻落盘,
+	// 不等模型第一步。
+	Ack string `json:"ack,omitempty"`
+	// Report 是静默执行的完成报告(结论/改动/验证/未完成),回合收尾时
+	// 由宿主拼装落盘。
+	Report *ExecReport `json:"report,omitempty"`
 }
 
 // ReviewInfo 是一轮结束后的会话回顾结果:模型判定记住几条,或者为什么没记。
@@ -122,6 +132,16 @@ type Session struct {
 	// (值是 BotWait.ID)。等待本身不跨重启,所以它也不落盘。
 	QueueTags []int `json:"-"`
 	BotID     int   `json:"botId"`
+	// Kind 是会话类型:main 主会话(每机器人一条,主线/plan/记忆)/
+	// side 旁聊(支线,不污染主上下文);空是旧数据或任务会话,
+	// 恢复时归一(见 session_modes.go)。
+	Kind string `json:"kind,omitempty"`
+	// ExecMode 是本会话的执行模式:detail 详细 / quiet 静默;空表示
+	// 继承机器人默认(DefaultExecMode),再空为详细。
+	ExecMode string `json:"execMode,omitempty"`
+	// PendingContext 是待注入的上下文(旁聊结论带回等):下一轮发送前
+	// 拼进模型上下文,注入后清空;落盘,重启不丢。
+	PendingContext []string `json:"pendingContext,omitempty"`
 	// TaskID 非零时是托管任务会话（默认只读）；属于哪个 leader 查任务的 LeaderID。
 	TaskID int `json:"taskId,omitempty"`
 	// BranchFromSessionID 是分支来源会话 id；0 表示不是分支。分支复制来源消息，
@@ -411,9 +431,12 @@ type Bot struct {
 	// 空表示跟随模型的设置。它通过 ADA_LLM_THINKING 注入，最终映射成请求的 reasoning_effort。
 	Thinking string `json:"thinking,omitempty"`
 	// WatchOff 关闭这个机器人的单机监听(默认开,见 bot_watch.go)。
-	WatchOff  bool     `json:"watchOff,omitempty"`
-	Workspace string   `json:"workspace"`
-	State     BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
+	WatchOff bool `json:"watchOff,omitempty"`
+	// DefaultExecMode 是机器人默认执行模式(detail/quiet);空为详细。
+	// 会话自己的 ExecMode 优先。
+	DefaultExecMode string   `json:"defaultExecMode,omitempty"`
+	Workspace       string   `json:"workspace"`
+	State           BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
 	// Orchestration 是这个机器人作为 leader 的编排(名单+任务基准工作区);
 	// nil 表示没有编排。成员身份不在自己身上记,查各 leader 的名单。
 	Orchestration *Orchestration `json:"orchestration,omitempty"`
@@ -1637,6 +1660,9 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	bot.Workspace = abs
 	bot.Env = normalizeBotEnv(patch.Env)
 	bot.WatchOff = patch.WatchOff
+	if ValidExecMode(patch.DefaultExecMode) {
+		bot.DefaultExecMode = patch.DefaultExecMode
+	}
 	if strings.TrimSpace(patch.Icon) != "" {
 		bot.Icon = patch.Icon
 		bot.Color = patch.Color
@@ -1959,6 +1985,11 @@ func (a *App) NewBotSession(botID int) (*Session, error) {
 		ID: a.id(), Title: "新对话", BotID: botID, Updated: a.now(),
 		Preview: "新会话",
 	}
+	a.assignNewSessionKind(s)
+	if s.Kind == SessionKindSide {
+		s.Title = "旁聊"
+		s.Preview = "旁聊 · 不影响主会话"
+	}
 	a.Sessions = append([]*Session{s}, a.Sessions...)
 	a.ActiveID = s.ID
 	a.persist()
@@ -1980,6 +2011,7 @@ func (a *App) NewGatewaySession(botID int, title string) (*Session, error) {
 	s := &Session{
 		ID: a.id(), Title: Clip(title, 48), BotID: botID, Updated: a.now(), Preview: "新会话",
 	}
+	a.assignNewSessionKind(s)
 	a.Sessions = append([]*Session{s}, a.Sessions...)
 	a.persist()
 	return s, nil
@@ -2022,15 +2054,19 @@ func (a *App) OpenBotChat(id int) bool {
 	}
 	a.StartBot(id)
 	a.persist()
-	// 任务会话不在侧栏的会话列表里,点机器人也不该掉进一个只读的任务会话。
-	if s := a.latestChatSession(id); s != nil {
+	// 点机器人进主会话(主线),不掉进旁聊或只读任务会话。
+	if s := a.MainSession(id); s != nil && !s.Archived {
 		a.ActiveID = s.ID
 		a.persist()
 		return true
 	}
 	s := &Session{
-		ID: a.id(), Title: bot.Name, BotID: id, Updated: a.now(),
+		ID: a.id(), Title: bot.Name, BotID: id, Kind: SessionKindMain, Updated: a.now(),
 		Preview: "工作目录 " + bot.Workspace,
+	}
+	if old := a.MainSession(id); old != nil {
+		// 主会话被归档是用户明确收起主线:新建主会话,旧的降旁聊保留归档。
+		old.Kind = SessionKindSide
 	}
 	a.Sessions = append([]*Session{s}, a.Sessions...)
 	a.ActiveID = s.ID

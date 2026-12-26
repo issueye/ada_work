@@ -137,6 +137,8 @@ func (a *App) SendChatMessage(botID int, text string) (ChatSendResult, error) {
 			ID: a.id(), Title: "新对话", BotID: botID,
 			Updated: a.now(), Preview: "开始聊天",
 		}
+		a.assignNewSessionKind(s)
+		a.assignNewSessionKind(s)
 		a.Sessions = append([]*Session{s}, a.Sessions...)
 	}
 
