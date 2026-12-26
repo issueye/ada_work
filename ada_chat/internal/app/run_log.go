@@ -713,9 +713,9 @@ func (a *App) RecoverRun(sessionID, runID int) error {
 	if msg != nil {
 		msg.Recovery = nil
 	}
-	a.pendingRecoverFrom = runID
-	a.sendText(s, prompt, nil)
-	a.pendingRecoverFrom = 0
+	// 续跑与桌面发送同一生命周期,差异只剩显式参数:来源标注
+	// RecoverFrom 直传 run/start,不再靠全局瞬时字段传递。
+	a.sendTextWith(s, prompt, nil, turnStartOptions{Source: TurnSourceRecover, RecoverFrom: runID})
 	a.persist()
 	return nil
 }

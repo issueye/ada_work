@@ -99,11 +99,17 @@ func (a *App) RunCompactCommand(sessionID int) (*Message, error) {
 		return nil, fmt.Errorf("这个会话还没有可摘要的内容")
 	}
 	s.Messages = msgs
-	m := &Message{
-		ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true,
-		// 摘要轮不是任务轮：不走机器人模式契约/先回复/汇报，
-		// ExecMode 钉 agent,finalizeExecReport 据此跳过。
-		ExecMode: ExecModeAgent,
+	// 摘要轮走统一 Turn 生命周期,差异只剩显式参数:不带 preamble
+	// (编排/记忆/待注入留给下一轮真消息,plan/契约状态以快照文本
+	// 进摘要请求)、清历史、钉 AGENT(不走契约/先回复/汇报)、
+	// run/start 记指令名不抄请求全文。启动/发送/收尾与桌面发送
+	// 同一口径,不再自写一份。
+	ctx := a.beginTurn(s, compactPrompt(s, transcript), turnStartOptions{
+		Source:       TurnSourceCompact,
+		SkipPreamble: true,
+		History:      historyClear,
+		Mode:         ExecModeAgent,
+		RunLabel:     "指令 · 摘要（压缩当前会话）",
 		Compact: &CompactInfo{
 			State:         CompactRunning,
 			OriginalCount: len(older),
@@ -112,38 +118,11 @@ func (a *App) RunCompactCommand(sessionID int) (*Message, error) {
 			KeptIDs:       messageIDs(recent),
 			At:            a.now(),
 		},
-	}
-	s.Messages = append(s.Messages, m)
+	})
 	s.Preview = "摘要生成中（压缩当前会话）…"
 	s.Updated = a.now()
-	// 摘要轮不带编排/记忆/待注入 preamble:待注入上下文（旁聊带回）
-	// 留给下一轮真消息，plan/契约状态以快照文本进摘要请求。
-	s.PendingPreamble = ""
-	s.PendingHistory = ""
-	a.recordRunStart(s, m, "指令 · 摘要（压缩当前会话）", 0)
-	a.publishTurnStart(s.BotID, s.ID, m.ID)
-	bot := a.botForSend(s)
-	if bot == nil {
-		a.BotTurnFailed(s.BotID, m.ID, "这个机器人已经不在了")
-		return m, nil
-	}
-	if bot.State != BotRunning {
-		a.StartBot(bot.ID)
-		if bot.State != BotRunning && bot.State != BotStarting {
-			reason := strings.TrimSpace(bot.Err)
-			if reason == "" {
-				reason = "机器人启动失败"
-			}
-			a.BotTurnFailed(bot.ID, m.ID, reason)
-			return m, nil
-		}
-	}
-	if err := a.Engine.Send(bot, m.ID, compactPrompt(s, transcript), s.ID); err != nil {
-		a.BotTurnFailed(bot.ID, m.ID, err.Error())
-		return m, nil
-	}
-	a.persist()
-	return m, nil
+	a.dispatchTurn(ctx, nil)
+	return ctx.Message, nil
 }
 
 func messageIDs(msgs []*Message) []int {

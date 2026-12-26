@@ -86,7 +86,7 @@ func (a *App) BotTaskStopSession(actorID, botID, targetSessionID int, reason str
 		if err != nil {
 			return out, err
 		}
-		if !a.stopTurnWith(s, canceled.Turn == 0) {
+		if !a.stopTurnWith(s, canceled.Turn == 0, false) {
 			return out, fmt.Errorf("会话 #%d 的当前回合已经结束", s.ID)
 		}
 		out.TaskID, out.TaskStatus = canceled.ID, canceled.Status

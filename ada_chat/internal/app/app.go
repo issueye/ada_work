@@ -658,21 +658,18 @@ type App struct {
 	indexModelMgr       *indexModelManager
 	indexModelListeners []func()
 	// Run 事件日志重放状态（批 B，见 run_log.go）：按会话懒加载，
-	// append 时增量折入。runMu 串行化日志写入与重放读取；
-	// pendingRecoverFrom 是 RecoverRun 续跑时给新一轮 run/start
-	// 标注来源的瞬时字段。
+	// append 时增量折入。runMu 串行化日志写入与重放读取。
 	runMu sync.Mutex
 	// memInjected 记每会话已注入的记忆块+任务摘要哈希（批 D）：内容未变
 	// 不重复注入；只在内存，宿主重启后为空，首轮自动重新注入恢复状态。
 	// memStaged 是本轮已拼进 preamble、等发送结局才落标记的哈希:
 	// 发送失败清掉暂存,下一轮重新注入,不静默丢记忆恢复。
-	memInjectMu        sync.Mutex
-	memInjected        map[int]string
-	memStaged          map[int]string
-	runLoaded          map[int]bool
-	runStates          map[int]map[int]*RunState
-	runSeq             map[int]int64
-	pendingRecoverFrom int
+	memInjectMu sync.Mutex
+	memInjected map[int]string
+	memStaged   map[int]string
+	runLoaded   map[int]bool
+	runStates   map[int]map[int]*RunState
+	runSeq      map[int]int64
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。
@@ -1241,13 +1238,18 @@ func (a *App) DropQueued(s *Session, index int) bool {
 
 // sendText 是真正落一条用户消息并交给机器人的路径;Send 与队列排空都走这里。
 func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
+	a.sendTextWith(s, text, images, turnStartOptions{Source: TurnSourceDesktop})
+}
+
+// sendTextWith 是 sendText 的显式参数版:续跑恢复经它传
+// Source/RecoverFrom,其余口径(preamble 注册表、契约、收尾)
+// 与桌面发送完全一致,见 turn_lifecycle.go。
+func (a *App) sendTextWith(s *Session, text string, images []ImageAttachment, opts turnStartOptions) {
 	title, preview := text, text
 	if title == "" {
 		title = "图片消息"
 		preview = "[图片]"
 	}
-	// preamble(编排/记忆/待注入/契约)在 sendToBot 里统一拼:
-	// 桌面发送、重新生成、网关(移动端)轮次共用同一口径。
 	if len(s.Messages) == 0 {
 		s.Title = Clip(title, 48)
 	}
@@ -1260,7 +1262,7 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 	s.Preview = Clip(preview, 88)
 	s.Updated = a.now()
 	s.Unread = 0
-	a.sendToBot(s, text, images)
+	a.sendToBot(s, text, images, opts)
 }
 
 // drainQueue 在当前一轮结束后按顺序发出队列里的下一条;只在没有在途回答时前进。
@@ -1326,16 +1328,9 @@ func (a *App) Busy() bool {
 // 接着做。消息已经在 stopTurn 里标成结束,进程稍后的收尾回调看到它已结束就直接返回,
 // 不会再走到换进程那一步。
 func (a *App) StopTurn() bool {
-	s := a.Current()
-	if !a.stopTurn(s) {
-		return false
-	}
-	a.applyPendingRestart(s.BotID)
-	if s.TaskID == 0 {
-		// 自身会话停下后,等它互斥的 shared 任务可以启动。
-		a.dispatchNextBotTask(s.BotID)
-	}
-	return true
+	// 界面停止要释放:收尾后换推迟的进程、派等互斥的 shared 任务
+	// (TurnFinalizer 的 Release 参数;删机器人等路径不释放)。
+	return a.stopTurnWith(a.Current(), true, true)
 }
 
 // elapsedSince 返回从这一轮开始到现在的耗时;旧数据没有 At 时返回 0,
@@ -1355,11 +1350,13 @@ func (a *App) elapsedSince(at time.Time) time.Duration {
 //
 // 删除会话/机器人前也走这条路径:先让 agent 停手、把消息标成已停止,撤销回来的
 // 会话才不会永远停在「生成中」。它只改给定会话,与当前选中哪条无关。
-func (a *App) stopTurn(s *Session) bool { return a.stopTurnWith(s, true) }
+// 不释放(不换进程/不派 shared 任务):调用方决定后续。
+func (a *App) stopTurn(s *Session) bool { return a.stopTurnWith(s, true, false) }
 
 // stopTurnWith 是 stopTurn 的内部实现；cancelEngine 为 false 表示调用方已经从
 // 另一条路径（如取消团队任务）通知过引擎，不再重复发送 cancel。
-func (a *App) stopTurnWith(s *Session, cancelEngine bool) bool {
+// 收尾清单本身在 TurnFinalizer 单点定义,这里只做 cancel + 传结局。
+func (a *App) stopTurnWith(s *Session, cancelEngine, release bool) bool {
 	if s == nil || len(s.Messages) == 0 {
 		return false
 	}
@@ -1370,131 +1367,20 @@ func (a *App) stopTurnWith(s *Session, cancelEngine bool) bool {
 	if cancelEngine && a.Engine != nil {
 		_ = a.Engine.Cancel(s.BotID, last.ID)
 	}
-	if last.Compact != nil && last.Compact.State == CompactRunning {
-		// 停的是摘要压缩，不是任务本身：原文不动、排队消息不丢，
-		// 取消后照常排空继续。
-		last.Streaming = false
-		last.Retry = nil
-		last.Failed = true
-		last.Elapsed = a.elapsedSince(last.At)
-		a.failCompact(s, last, "已取消压缩")
-		a.recordRunEnd(s, last, RunStopped, "用户取消摘要压缩")
-		a.removeApprovals(s.BotID, last.ID)
-		a.removeQuestions(s.BotID, last.ID)
-		a.publishTurnEnd(s.BotID, s.ID, last.ID, "stopped", "摘要压缩已取消，原文未改动", last.Elapsed)
-		a.notifyWaiters(s.BotID, s.ID, last.ID, "摘要压缩已取消，原文未改动")
-		a.persist()
-		a.drainQueue(s, a.Engine)
-		a.inboxTurnEnded(s, last.ID)
-		return true
-	}
-	const note = "（已停止生成）"
-	if strings.TrimSpace(last.Text) == "" {
-		last.Text = note
-	} else {
-		last.Text += "\n\n" + note
-	}
-	if len(last.Parts) > 0 {
-		last.Parts = append(last.Parts, Part{Kind: PartText, Text: note})
-	}
-	for _, call := range last.Tools {
-		if call.State == ToolRunning {
-			call.State = ToolFailed
-			if call.Result == "" {
-				call.Result = "已停止生成"
-			}
-		}
-	}
-	last.Streaming = false
-	last.Retry = nil
-	last.Elapsed = a.elapsedSince(last.At)
-	// 用户停止时 preamble 已取走的部分算已注入;没取走则不落标记。
-	a.confirmInjection(s)
-	a.finalizeExecReport(s, last, "用户停止生成")
-	a.recordRunEnd(s, last, RunStopped, "用户停止生成")
-	collapseReasoning(last)
-	collapseTools(last)
-	s.Preview = Clip(last.Text, 88)
-	s.Updated = a.now()
-	a.removeApprovals(s.BotID, last.ID)
-	// 停止是「不要再继续」:排队的消息也一并丢掉,避免停下来又自动发下一条。
-	s.Queue = nil
-	s.QueueTags = nil
-	// 在等这个机器人完成的其他机器人也要知道:这一轮不会有结果了。
-	a.publishTurnEnd(s.BotID, s.ID, last.ID, "stopped", "这一轮被用户停止", last.Elapsed)
-	a.notifyWaiters(s.BotID, s.ID, last.ID, "这一轮被用户停止")
-	a.persist()
-	a.inboxTurnEnded(s, last.ID)
-	return true
+	return a.TurnFinalizer(s, last, turnFinalizeOptions{Outcome: TurnStopped, Release: release})
 }
 
 // sendToBot 把一轮问题交给机器人进程；回答由 RPC 事件流式写回。
-func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
-	bot := a.botForSend(s)
-	// 在 UI 线程读取对话记录,避免 bot goroutine 与消息写入并发访问。
-	s.PendingHistory = a.HistoryPrompt(s.ID)
-	mode := a.EffectiveExecMode(s)
-	m := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true, ExecMode: mode}
-	if mode == ExecModeRobot {
-		// 接活生成任务契约(继续未完成复用上一轮):先回复按契约确认、
-		// preamble 带契约全文,plan/子任务/汇报引用同一组条目 id。
-		// AGENT 模式不强制契约。先回复优先 AI 首段文本,发送当刻落
-		// 契约确认兜底,AI 首段到达即替换(见 BotDelta)。
-		m.Brief = inheritBrief(s, text)
-		if m.Brief == nil {
-			m.Brief = newTaskBrief(text)
-		}
-		m.Ack = briefAck(m.Brief)
-		m.AckFallback = true
-	}
-	s.PendingPreamble = a.turnPreamble(s, bot, m.Brief)
-	s.preambleTaken = false
-	s.Messages = append(s.Messages, m)
-	// Run 事件日志先落 run/start（批 B）：进程随后被杀，重启靠它
-	// 认出这一轮没结束、从最近 checkpoint 恢复。
-	a.recordRunStart(s, m, text, a.pendingRecoverFrom)
-	// 先把「开始」发出去：后面即使启动/发送失败，也会由 BotTurnFailed 发
-	// 配对的 turn-end；订阅者不会看到孤立的结束事件。
-	a.publishTurnStart(s.BotID, s.ID, m.ID)
-	if bot == nil {
-		a.BotTurnFailed(s.BotID, m.ID, "这个机器人已经不在了")
-		return
-	}
-	if a.Engine == nil {
-		a.BotTurnFailed(s.BotID, m.ID, "机器人进程还没有接上")
-		return
-	}
-	if bot.State != BotRunning {
-		a.StartBot(bot.ID)
-		// StartBot 失败时进程实例还没有登记，Send 只会报“进程还没有运行”；
-		// 这里把真正的原因（路径、工作目录、启动错误）带回对话。
-		if bot.State != BotRunning && bot.State != BotStarting {
-			reason := strings.TrimSpace(bot.Err)
-			if reason == "" {
-				reason = "机器人启动失败"
-			}
-			a.BotTurnFailed(bot.ID, m.ID, reason)
-			return
-		}
-	}
-	var sendErr error
-	if len(images) > 0 {
-		imgEngine, ok := a.Engine.(BotImageEngine)
-		if !ok {
-			sendErr = fmt.Errorf("当前 agent 不支持图片输入")
-		} else {
-			sendErr = imgEngine.SendImages(bot, m.ID, text, images, s.ID)
-		}
-	} else {
-		sendErr = a.Engine.Send(bot, m.ID, text, s.ID)
-	}
-	if sendErr != nil {
-		a.BotTurnFailed(bot.ID, m.ID, sendErr.Error())
-	}
-	a.persist()
+// 启动与发送都走 turn_lifecycle.go 的统一生命周期,路径差异只在
+// opts(桌面/重新生成/续跑恢复)。
+func (a *App) sendToBot(s *Session, text string, images []ImageAttachment, opts turnStartOptions) {
+	ctx := a.beginTurn(s, text, opts)
+	a.dispatchTurn(ctx, images)
 }
 
 // Regenerate 丢掉最后一条回复，按同一个问题再问一次机器人。
+// 不新增用户消息是它与桌面发送的唯一差异,其余(preamble 注册表/
+// 契约/收尾)同口径。
 func (a *App) Regenerate(s *Session) {
 	for i := len(s.Messages) - 1; i >= 0; i-- {
 		if s.Messages[i].Role != RoleUser {
@@ -1503,7 +1389,7 @@ func (a *App) Regenerate(s *Session) {
 		prompt := s.Messages[i].Text
 		images := s.Messages[i].Images
 		s.Messages = s.Messages[:i+1]
-		a.sendToBot(s, prompt, images)
+		a.sendToBot(s, prompt, images, turnStartOptions{Source: TurnSourceRegenerate})
 		return
 	}
 }
@@ -2196,30 +2082,16 @@ func (a *App) BeginGatewayTurn(sessionID int, text string) int {
 	s.Preview = Clip(text, 88)
 	s.Updated = a.now()
 	s.Unread = 0
-	mode := a.EffectiveExecMode(s)
-	assistant := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true, ExecMode: mode}
-	if mode == ExecModeRobot {
-		// 移动端轮次同样生成契约,先回复/汇报核对口径与桌面一致。
-		assistant.Brief = inheritBrief(s, text)
-		if assistant.Brief == nil {
-			assistant.Brief = newTaskBrief(text)
-		}
-		assistant.Ack = briefAck(assistant.Brief)
-		assistant.AckFallback = true
-	}
-	// preamble 与桌面发送同一份拼装(编排/记忆/待注入/契约…),
-	// 网关发送路径 TakePreamble 后拼到 prompt 前,不再静默降级
-	// 成无契约无记忆的裸发送。
-	s.PendingPreamble = a.turnPreamble(s, a.BotByID(s.BotID), assistant.Brief)
-	s.preambleTaken = false
-	s.Messages = append(s.Messages,
-		&Message{ID: a.id(), Role: RoleUser, Text: text, At: a.now()},
-		assistant,
-	)
-	a.recordRunStart(s, assistant, text, 0)
+	// 用户消息先落、assistant 占位后建,与桌面发送同一形状
+	// (重构前网关先建占位再拼消息,id 顺序与桌面相反,属分叉)。
+	s.Messages = append(s.Messages, &Message{ID: a.id(), Role: RoleUser, Text: text, At: a.now()})
+	// 统一生命周期启动:契约/先回复/preamble 注册表/run/start/
+	// turn-start 与桌面同一口径;差异只剩显式参数——History 不动
+	// (网关子 agent 按落盘历史恢复会话,不取 PendingHistory),
+	// 且不 dispatchTurn,发送由网关完成、收尾走 TurnFinalizer。
+	ctx := a.beginTurn(s, text, turnStartOptions{Source: TurnSourceGateway, History: historyKeep})
 	a.persist()
-	// 最后一个 Message 是本轮等待子 agent update 的 assistant 占位。
-	return s.Messages[len(s.Messages)-1].ID
+	return ctx.Message.ID
 }
 
 // OpenBotChat 打开这个机器人最近的一条对话；没有就新建一条，并确保它的进程在运行。
@@ -2502,54 +2374,11 @@ func (a *App) removeApprovals(botID, turn int) {
 }
 
 // BotTurnDone 结束一轮机器人回答；已经流式写入的文本保持原样，只在没有增量时用最终结果补齐。
+// 收尾清单在 TurnFinalizer 单点定义,这里只传结局。
 func (a *App) BotTurnDone(botID, turn int, final string) {
 	a.apply(func() {
 		if m, s := a.botTurn(botID, turn); m != nil {
-			// 幂等:进程崩溃时 Supervisor 已经收尾过这一轮,提示 goroutine 迟到时不能再写一条。
-			if !m.Streaming {
-				return
-			}
-			if strings.TrimSpace(m.Text) == "" && strings.TrimSpace(final) != "" {
-				m.Text = final
-				// 只有工具、没有文本增量时，最终文本也要落到顺序里，否则界面只显示卡片。
-				if len(m.Parts) > 0 {
-					m.Parts = append(m.Parts, Part{Kind: PartText, Text: final})
-				}
-			}
-			m.Streaming = false
-			m.Retry = nil
-			m.Elapsed = a.elapsedSince(m.At)
-			if m.Compact == nil {
-				// 本轮真送达并跑完:注入标记这时才落(见 orch_prompt.go)。
-				a.confirmInjection(s)
-			}
-			a.finalizeExecReport(s, m, "")
-			a.recordRunEnd(s, m, RunDone, "")
-			collapseReasoning(m)
-			collapseTools(m)
-			s.Preview = Clip(m.Text, 88)
-			s.Updated = a.now()
-			if m.Compact != nil && m.Compact.State == CompactRunning {
-				// 摘要生成成功才替换原文；摘要为空按失败处理，原文不动。
-				if !a.applyCompact(s, m) {
-					a.failCompact(s, m, "模型没有生成摘要")
-				}
-			}
-			a.removeApprovals(botID, turn)
-			a.removeQuestions(botID, turn)
-			a.persist()
-			a.publishTurnEnd(botID, s.ID, turn, "done", m.Text, m.Elapsed)
-			a.notifyWaiters(botID, s.ID, turn, m.Text)
-			a.finishBotTask(botID, s.ID, turn, m.Text, false, "")
-			// 顺序有讲究:先结束任务(停掉任务进程),再换进程,最后发排队的那条消息——
-			// 它才会落在新进程里。自身会话结束时先派等互斥的 shared 任务,
-			// 它跑起来后 drainQueue 会把自身队列继续留着等。
-			a.applyPendingRestart(botID)
-			if s.TaskID == 0 {
-				a.dispatchNextBotTask(botID)
-			}
-			a.drainQueue(s, a.Engine)
-			a.inboxTurnEnded(s, turn)
+			a.TurnFinalizer(s, m, turnFinalizeOptions{Outcome: TurnDone, Final: final})
 		}
 	})
 }
@@ -2568,70 +2397,12 @@ func (a *App) BotTurnRetrying(botID, turn, attempt, max int, reason string) {
 }
 
 // BotTurnFailed 结束一轮机器人回答，并显示失败原因。
+// 收尾清单在 TurnFinalizer 单点定义,这里只传结局。
 func (a *App) BotTurnFailed(botID, turn int, reason string) {
 	a.apply(func() {
-		m, s := a.botTurn(botID, turn)
-		if m == nil {
-			return
+		if m, s := a.botTurn(botID, turn); m != nil {
+			a.TurnFinalizer(s, m, turnFinalizeOptions{Outcome: TurnFailed, Reason: reason})
 		}
-		if !m.Streaming {
-			return
-		}
-		if m.Compact != nil && m.Compact.State == CompactRunning {
-			// 摘要压缩失败：原文一条不动，只留失败卡；不走断点恢复/
-			// 汇报/任务收尾，排队消息照常继续。
-			m.Streaming = false
-			m.Retry = nil
-			m.Failed = true
-			m.Elapsed = a.elapsedSince(m.At)
-			a.failCompact(s, m, reason)
-			a.recordRunEnd(s, m, RunFailed, reason)
-			a.removeApprovals(botID, turn)
-			a.removeQuestions(botID, turn)
-			a.persist()
-			a.publishTurnEnd(botID, s.ID, turn, "failed", reason, m.Elapsed)
-			a.notifyWaiters(botID, s.ID, turn, "摘要压缩失败，原文未改动："+reason)
-			a.applyPendingRestart(botID)
-			a.drainQueue(s, a.Engine)
-			a.inboxTurnEnded(s, turn)
-			return
-		}
-		if strings.TrimSpace(m.Text) == "" {
-			m.Text = "（机器人没有回答：" + reason + "）"
-			if len(m.Parts) > 0 {
-				m.Parts = append(m.Parts, Part{Kind: PartText, Text: m.Text})
-			}
-		} else {
-			note := "（" + failureLabel(reason) + "：" + reason + "）"
-			m.Text += "\n\n" + note
-			m.Parts = append(m.Parts, Part{Kind: PartText, Text: note})
-		}
-		m.Streaming = false
-		m.Retry = nil
-		m.Failed = true
-		m.Elapsed = a.elapsedSince(m.At)
-		// 发送失败不算注入:记忆/待注入上下文下一轮重注入。
-		a.rollbackInjection(s)
-		a.finalizeExecReport(s, m, reason)
-		if interruptedReason(reason) {
-			// 机器人进程被杀/连接断：不是普通失败，转断点恢复提示，
-			// 不等应用重启（批 B）。其余失败照常 run/end failed。
-			a.markRunInterrupted(s, m, reason)
-		} else {
-			a.recordRunEnd(s, m, RunFailed, reason)
-		}
-		collapseReasoning(m)
-		collapseTools(m)
-		s.Preview = Clip(m.Text, 88)
-		a.removeApprovals(botID, turn)
-		a.removeQuestions(botID, turn)
-		a.persist()
-		a.publishTurnEnd(botID, s.ID, turn, "failed", m.Text, m.Elapsed)
-		a.notifyWaiters(botID, s.ID, turn, "没有完成: "+reason)
-		a.finishBotTask(botID, s.ID, turn, m.Text, true, reason)
-		a.applyPendingRestart(botID)
-		a.drainQueue(s, a.Engine)
-		a.inboxTurnEnded(s, turn)
 	})
 }
 
