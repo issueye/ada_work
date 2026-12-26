@@ -130,7 +130,7 @@ func TestCopyDesktopPlugins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(ids, ",") != "session-stats,index-panel" {
+	if strings.Join(ids, ",") != "index-panel,session-stats" { // id 排序
 		t.Fatalf("ids=%v", ids)
 	}
 	for _, p := range []string{"plugins/index-panel/plugin.json", "plugins/index-panel/IndexPanel.tsx", "plugins/session-stats/plugin.ts", ".ada-base"} {

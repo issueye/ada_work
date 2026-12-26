@@ -41,6 +41,10 @@ type Config struct {
 	Test    bool   // 构建前 go test(相关模块,慢)
 	Zip     bool   // 产物打 zip
 	Strip   bool   // -s -w(默认开,发布口径)
+	Pull    bool   // 流水线拉取段:git pull --ff-only(脏/无上游拒绝)
+	Update  bool   // 流水线更新段:go mod download + 插件/preset 核对
+	// OnStage 流水线每段状态变化回调(GUI 分步展示),可空。
+	OnStage func(StageEvent)
 }
 
 type Artifact struct {
@@ -61,6 +65,9 @@ type Result struct {
 	// Plugins 是桌面目标同步拷进 <OutDir>/plugins/ 的插件 id 清单。
 	Plugins []string
 	ZipPath string
+	// Stages 是流水线五段最终状态;Git 是版本段的仓库快照。
+	Stages []StageEvent
+	Git    GitInfo
 }
 
 type step struct {
@@ -270,7 +277,8 @@ func (c *Config) plan(ver, commit, buildTime string) []step {
 	return steps
 }
 
-// checkSteps 是 vet/test 前置:只查将被构建的模块,去重。
+// checkSteps 是 vet/test 前置:只查主模块(ada_go/ada_chat),
+// sidecar 小模块不单独 vet/test,避免既有失败面扩大。
 func (c *Config) checkSteps() []step {
 	mods := map[string]bool{}
 	for _, t := range c.Targets {
@@ -301,7 +309,9 @@ func (c *Config) checkSteps() []step {
 
 type Logger func(line string)
 
-// Build 执行构建,log 实时回调每行输出;失败定位到步骤。
+// Build 执行一体化流水线:拉取 → 更新 → 版本 → 编译 → 打包。
+// log 实时回调每行输出;OnStage 回调每段状态;失败定位到段与步骤。
+// Pull/Update 关闭时对应段记 skipped,其余口径与旧 Build 一致。
 func Build(cfg Config, log Logger) (*Result, error) {
 	if log == nil {
 		log = func(string) {}
@@ -309,69 +319,169 @@ func Build(cfg Config, log Logger) (*Result, error) {
 	if err := cfg.normalize(); err != nil {
 		return nil, err
 	}
-	ver, err := resolveVersion(cfg.Root, cfg.Version)
-	if err != nil {
-		return nil, err
+	stages := map[StageID]StageEvent{}
+	emit := func(id StageID, state StageState, detail string) {
+		ev := StageEvent{ID: id, State: state, Detail: detail}
+		stages[id] = ev
+		if cfg.OnStage != nil {
+			cfg.OnStage(ev)
+		}
 	}
-	commit := gitCommit(cfg.Root)
-	buildTime := time.Now().UTC().Format("2006-01-02T15:04:05Z")
+	for _, id := range stageOrder {
+		emit(id, StagePending, "")
+	}
+	// run 跑一段:running → ok/failed,失败错误带段名定位。
+	run := func(id StageID, fn func() (string, error)) error {
+		emit(id, StageRunning, "")
+		log(fmt.Sprintf("== %s ==", id.Label()))
+		detail, err := fn()
+		if err != nil {
+			emit(id, StageFailed, err.Error())
+			return fmt.Errorf("%s段失败: %w", id.Label(), err)
+		}
+		emit(id, StageOK, detail)
+		return nil
+	}
+	skip := func(id StageID, why string) {
+		emit(id, StageSkipped, why)
+		log(fmt.Sprintf("== %s == 跳过(%s)", id.Label(), why))
+	}
+
 	log(fmt.Sprintf("仓库 %s", cfg.Root))
-	log(fmt.Sprintf("版本 %s 提交 %s 目标 %s 平台 %s/%s", ver, commit, strings.Join(cfg.Targets, ","), cfg.GOOS, cfg.GOARCH))
 	log(fmt.Sprintf("产物目录 %s", cfg.OutDir))
 
-	if cfg.Clean {
-		if err := os.RemoveAll(cfg.OutDir); err != nil {
-			return nil, fmt.Errorf("清理产物目录失败: %w", err)
+	// 1 拉取
+	if cfg.Pull {
+		if err := run(StagePull, func() (string, error) { return stagePull(cfg, log) }); err != nil {
+			return nil, err
 		}
-		log("已清理产物目录")
-	}
-	if err := os.MkdirAll(filepath.Join(cfg.OutDir, "bin"), 0o755); err != nil {
-		return nil, err
-	}
-
-	steps := append(cfg.checkSteps(), cfg.plan(ver, commit, buildTime)...)
-	var artifacts []Artifact
-	for i, s := range steps {
-		log(fmt.Sprintf("[%d/%d] %s", i+1, len(steps), s.name))
-		if err := runStep(cfg.Root, s, log); err != nil {
-			return nil, fmt.Errorf("步骤失败: %s: %w", s.name, err)
-		}
-		if s.out != "" {
-			a, err := inspectArtifact(s.out, ver, commit)
-			if err != nil {
-				return nil, fmt.Errorf("产物核对失败: %s: %w", s.name, err)
-			}
-			artifacts = append(artifacts, a)
-			log(fmt.Sprintf("  产物 %s %.2f MB sha256 %s…", a.Name, float64(a.Size)/1e6, a.SHA256[:12]))
-		}
-		if s.kind == "mobile" {
-			log("  移动端产物在 ada_mobile/dist/android/(APK/AAB)")
-		}
+	} else {
+		skip(StagePull, "未启用")
 	}
 
-	res := &Result{Version: ver, Commit: commit, BuildTime: buildTime, OutDir: cfg.OutDir, Artifacts: artifacts}
-	if hasTarget(cfg.Targets, "desktop") {
-		ids, err := copyDesktopPlugins(cfg.Root, cfg.OutDir, log)
+	// 2 更新
+	if cfg.Update {
+		if err := run(StageUpdate, func() (string, error) { return stageUpdate(cfg, log) }); err != nil {
+			return nil, err
+		}
+	} else {
+		skip(StageUpdate, "未启用")
+	}
+
+	// 3 版本:解析版本/提交、git 快照、旧五件混批核对。
+	var ver, commit string
+	var git GitInfo
+	buildTime := time.Now().UTC().Format("2006-01-02T15:04:05Z")
+	if err := run(StageVersion, func() (string, error) {
+		v, err := resolveVersion(cfg.Root, cfg.Version)
 		if err != nil {
-			return nil, fmt.Errorf("同步 plugins/ 失败: %w", err)
+			return "", err
 		}
-		res.Plugins = ids
-		if err := generatePresets(cfg, log); err != nil {
-			return nil, fmt.Errorf("生成 presets/ 失败: %w", err)
+		ver = v
+		commit = gitCommit(cfg.Root)
+		git, _ = gitStatus(cfg.Root) // 非 git 仓库不阻断构建,快照为空
+		log(fmt.Sprintf("版本 %s 提交 %s 目标 %s 平台 %s/%s", ver, commit, strings.Join(cfg.Targets, ","), cfg.GOOS, cfg.GOARCH))
+		if git.Branch != "" {
+			log("git " + git.Summary())
+			if git.Dirty > 0 {
+				log(fmt.Sprintf("警告: 工作区脏 %d 个文件,产物提交号 %s 不含未提交改动", git.Dirty, commit))
+			}
+			if git.Behind > 0 {
+				log(fmt.Sprintf("警告: 落后上游 %d 个提交(未拉取)", git.Behind))
+			}
 		}
-	}
-	if err := writeManifest(cfg, res); err != nil {
+		if hasTarget(cfg.Targets, "desktop") && !cfg.Clean {
+			notes := checkExistingPieces(cfg.OutDir, cfg.GOOS, commit)
+			log("已有五件核对: " + strings.Join(notes, " · "))
+		}
+		return fmt.Sprintf("v%s · %s", ver, orDash(commit)), nil
+	}); err != nil {
 		return nil, err
 	}
-	if cfg.Zip && len(artifacts) > 0 {
-		zipPath := filepath.Join(cfg.OutDir, fmt.Sprintf("ada-%s-%s-%s.zip", ver, cfg.GOOS, cfg.GOARCH))
-		if err := zipArtifacts(zipPath, cfg.OutDir, artifacts); err != nil {
-			return nil, fmt.Errorf("打包 zip 失败: %w", err)
+
+	// 4 编译
+	var artifacts []Artifact
+	if err := run(StageCompile, func() (string, error) {
+		if cfg.Clean {
+			if err := os.RemoveAll(cfg.OutDir); err != nil {
+				return "", fmt.Errorf("清理产物目录失败: %w", err)
+			}
+			log("已清理产物目录")
 		}
-		res.ZipPath = zipPath
-		log("zip " + zipPath)
+		if err := os.MkdirAll(filepath.Join(cfg.OutDir, "bin"), 0o755); err != nil {
+			return "", err
+		}
+		steps := append(cfg.checkSteps(), cfg.plan(ver, commit, buildTime)...)
+		for i, s := range steps {
+			log(fmt.Sprintf("[%d/%d] %s", i+1, len(steps), s.name))
+			if err := runStep(cfg.Root, s, log); err != nil {
+				return "", fmt.Errorf("步骤失败: %s: %w", s.name, err)
+			}
+			if s.out != "" {
+				a, err := inspectArtifact(s.out, ver, commit)
+				if err != nil {
+					return "", fmt.Errorf("产物核对失败: %s: %w", s.name, err)
+				}
+				artifacts = append(artifacts, a)
+				log(fmt.Sprintf("  产物 %s %.2f MB sha256 %s…", a.Name, float64(a.Size)/1e6, a.SHA256[:12]))
+				if commit != "" && a.Commit != commit {
+					log(fmt.Sprintf("  警告: %s 未检出注入提交 %s", a.Name, commit))
+				}
+			}
+			if s.kind == "mobile" {
+				log("  移动端产物在 ada_mobile/dist/android/(APK/AAB)")
+			}
+		}
+		return fmt.Sprintf("%d 个产物", len(artifacts)), nil
+	}); err != nil {
+		return nil, err
 	}
-	log("构建完成")
+
+	// 5 打包:plugins/presets 同步 + manifest + SHA256SUMS + zip。
+	res := &Result{Version: ver, Commit: commit, BuildTime: buildTime, OutDir: cfg.OutDir, Artifacts: artifacts, Git: git}
+	if err := run(StagePackage, func() (string, error) {
+		if hasTarget(cfg.Targets, "desktop") {
+			ids, err := copyDesktopPlugins(cfg.Root, cfg.OutDir, log)
+			if err != nil {
+				return "", fmt.Errorf("同步 plugins/ 失败: %w", err)
+			}
+			res.Plugins = ids
+			if err := generatePresets(cfg, log); err != nil {
+				return "", fmt.Errorf("生成 presets/ 失败: %w", err)
+			}
+		}
+		detail := "manifest.json + SHA256SUMS"
+		zipPath := ""
+		if cfg.Zip && len(artifacts) > 0 {
+			zipPath = filepath.Join(cfg.OutDir, fmt.Sprintf("ada-%s-%s-%s.zip", ver, cfg.GOOS, cfg.GOARCH))
+			detail += " + " + filepath.Base(zipPath)
+		}
+		// 先把五段终态(打包段按成功预填)写进 manifest 再打 zip,
+		// zip 内外 manifest 一致;zip 失败则整段失败,manifest 不作数。
+		res.Stages = res.Stages[:0]
+		for _, id := range stageOrder {
+			ev := stages[id]
+			if id == StagePackage {
+				ev = StageEvent{ID: id, State: StageOK, Detail: detail}
+			}
+			res.Stages = append(res.Stages, ev)
+		}
+		if err := writeManifest(cfg, res); err != nil {
+			return "", err
+		}
+		if zipPath != "" {
+			if err := zipArtifacts(zipPath, cfg.OutDir, artifacts); err != nil {
+				return "", fmt.Errorf("打包 zip 失败: %w", err)
+			}
+			res.ZipPath = zipPath
+			log("zip " + zipPath)
+		}
+		return detail, nil
+	}); err != nil {
+		return nil, err
+	}
+
+	log("流水线完成")
 	return res, nil
 }
 
@@ -565,7 +675,7 @@ func writeManifest(cfg Config, res *Result) error {
 		"version": res.Version, "commit": res.Commit, "buildTime": res.BuildTime,
 		"goos": cfg.GOOS, "goarch": cfg.GOARCH, "targets": cfg.Targets,
 		"artifacts": res.Artifacts, "plugins": res.Plugins, "pluginsDir": "plugins",
-		"presetsDir": "presets",
+		"presetsDir": "presets", "stages": res.Stages, "git": res.Git,
 	}
 	b, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {

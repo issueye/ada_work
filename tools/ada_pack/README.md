@@ -6,16 +6,33 @@ ada_go/scripts/build.ps1 里散落的版本注入与 ldflags 拼凑。
 
 ## 用法
 
-- 双击/无参数:GUI。仓库根自动探测(向上找 VERSION+ada_go+ada_chat),
-  勾目标、选平台、一键构建,实时日志、产物大小/SHA256/注入版本核对。
+- 双击/无参数:GUI(侧栏导航+浅灰底白卡片,参考 PagePack 风格)。
+  仓库根自动探测(向上找 VERSION+ada_go+ada_chat),一条流水线
+  分步状态+实时日志、产物大小/SHA256/注入版本核对。
 - CLI(同二进制,退出码 0/1/2 可判):
 
 ```
+ada_pack pipeline --goos windows --goarch amd64   # 拉取→更新→版本→编译→打包一键
 ada_pack build --target desktop,runtime --goos windows --goarch amd64 --zip --clean
 ada_pack build --target relay --vet
+ada_pack status --goos windows   # git 状态+版本+已有五件同批核对
 ada_pack targets
 ada_pack version
 ```
+
+## 流水线五段
+
+| 段 | 做什么 | 开关 |
+|---|---|---|
+| 拉取 | `git pull --ff-only`;工作区脏/无上游直接拒绝,不 stash 不 rebase | `--pull`(pipeline 默认开) |
+| 更新 | 相关模块 `go mod download`(不 tidy 改文件)+桌面插件/preset 生成器核对 | `--update`(pipeline 默认开) |
+| 版本 | 解析 VERSION/提交、git 快照(脏/落后警告)、已有五件混批核对 | 恒开 |
+| 编译 | vet/test 前置(可选)+五件套编译,逐件检注入版本/提交 | 恒开 |
+| 打包 | plugins/ 同步+presets/ 生成+manifest.json+SHA256SUMS+zip(可选) | 恒开(zip 可选) |
+
+每段状态(待运行/运行中/完成/跳过/失败+明细)GUI 分步展示、
+CLI 逐段打印、manifest.json 的 `stages`/`git` 字段留档;
+失败定位到段与步骤。
 
 ## 目标
 
