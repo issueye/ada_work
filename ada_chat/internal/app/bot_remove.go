@@ -60,6 +60,9 @@ func (a *App) DeleteBot(id int) (BotRemoval, bool) {
 	for _, s := range a.Sessions {
 		if s.BotID == id {
 			a.stopTurn(s)
+			// 墓碑（重构 2）:家目录与 run 日志保留,对账不复活已删机器人
+			// 的会话;撤销移除时会话回投影,墓碑不生效。
+			a.tombstoneSessionRuns(s, "bot")
 		}
 	}
 	a.StopBot(id)

@@ -68,3 +68,7 @@ Manus 三文件（文件即工作记忆），思路自研。实现在
   旧块文件保留在 `data/memory/` 不自动删。
 - 任务目录按会话留存不自动清理；最近任务摘要只取 plan.md 最近更新
   的一个。移动端暂不展示记忆块（桌面记忆页管理）。
+
+## 所有权定版（重构 2）
+
+记忆块是**常驻真相**：文件本身为准，不进 `state.json` 投影，启动对账只读核对、永不拿投影覆盖块内容；仅 task 块宿主维护的 `current-task` 指针在指向已删会话时清指针条目并明示，其它条目原样。workbench 是**可丢弃重建**的工作记忆：plan/deliverable 宿主段可按契约+plan+汇报重建，notes/errors 整目录被删后只能重建空壳并明示笔记已丢。详见 [state-ownership.md](state-ownership.md)。

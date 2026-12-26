@@ -604,6 +604,15 @@ type App struct {
 	homeNotice string
 	// legacyNotice 是启动期旧项目组数据丢弃/清除的明示,界面取走弹一次。
 	legacyNotice string
+	// savedNextID 是恢复时读到的 state.json id 高水位（重构 2）:
+	// nextID 永不回退到它以下,否则删掉最高 id 的消息后重启会复用 id,
+	// 与 run 日志里的旧轮次撞号;对账也靠它区分崩溃孤儿（runID 高于
+	// 高水位=投影没来得及落盘）与用户已删（runID 不高于高水位）。
+	savedNextID int
+	// reconcileNotice/lastReconcile 是启动跨存储对账的结果（重构 2）:
+	// 修复了什么、孤儿轮次在哪,界面取走弹一次,不静默修复。
+	reconcileNotice string
+	lastReconcile   *ReconcileReport
 	// memory 是统一记忆服务(宿主唯一写者);memoryOnce 保证首次使用时才加载。
 	// 类型是接口:换成 SQLite/向量/远程实现时不动调用方。
 	memoryOnce sync.Once
@@ -913,6 +922,10 @@ func (a *App) DeleteSession(id int) (int, bool) {
 		// 正在生成的那一轮随对话一起没了去处,收尾回调再回来也找不到消息:
 		// 这个机器人若正等着换进程(见 applyPendingRestart),得在这里换。
 		abandoned, botID := s.Running(), s.BotID
+		// 墓碑先行（重构 2）:run 日志保留不删,对账靠墓碑区分用户已删
+		// 与崩溃孤儿,不复活已删会话。撤销删除时会话在投影里,墓碑不生效。
+		a.tombstoneSessionRuns(s, "session")
+		a.clearTaskBlockPointer(s.BotID, id)
 		a.dropWaitersForSession(id)
 		if a.Bus != nil {
 			a.Bus.RemoveForSession(s.BotID, id)
@@ -1388,6 +1401,12 @@ func (a *App) Regenerate(s *Session) {
 		}
 		prompt := s.Messages[i].Text
 		images := s.Messages[i].Images
+		// 被截掉的旧轮次落墓碑:对账不把重新生成丢弃的回答复活回来。
+		for _, old := range s.Messages[i+1:] {
+			if old != nil && old.Role == RoleAssistant {
+				a.recordRunTombstone(s.BotID, s.ID, old.ID, "regenerate")
+			}
+		}
 		s.Messages = s.Messages[:i+1]
 		a.sendToBot(s, prompt, images, turnStartOptions{Source: TurnSourceRegenerate})
 		return
@@ -1399,6 +1418,9 @@ func (a *App) DeleteMessage(s *Session, id int) {
 	for i, m := range s.Messages {
 		if m.ID != id {
 			continue
+		}
+		if m.Role == RoleAssistant {
+			a.recordRunTombstone(s.BotID, s.ID, m.ID, "message")
 		}
 		s.Messages = append(s.Messages[:i], s.Messages[i+1:]...)
 		a.persist()

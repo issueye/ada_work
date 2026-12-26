@@ -234,18 +234,50 @@ func (a *App) MCPFileFor(b *Bot) string {
 	return a.BotMCPFile(b.ID)
 }
 
-// writeFileAtomic 原子写文件(临时文件 + rename),目录不存在时先建。
+// writeFileAtomic 原子写文件(临时文件 + fsync + rename + 目录 fsync),
+// 目录不存在时先建。state.json/记忆块/workbench/灵魂等全部走这里:
+// 崩溃/断电在任一写入点,读到的要么是旧版要么是新版,不会是半截文件;
+// 残留的 .tmp 是崩溃痕迹,下次写入覆盖,不参与读取。
 func writeFileAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
+	syncDirBestEffort(filepath.Dir(path))
 	return nil
+}
+
+// syncDirBestEffort 尽力 fsync 目录,让 rename/新建文件的目录项落盘。
+// Windows 上打开目录 Sync 可能直接报错——忽略:文件内容已 fsync,
+// 目录项持久性在 NTFS 上由日志保证,这里只是 Unix 侧的补强。
+func syncDirBestEffort(dir string) {
+	if dir == "" {
+		return
+	}
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
 }

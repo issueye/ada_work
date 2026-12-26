@@ -16,11 +16,22 @@ package app
 // 历史重复、也避免把参数里的敏感内容再抄一份。
 //
 // 恢复口径：run/start 后没有 run/end 的一轮 = 被中断（杀机器人进程、
-// 应用重启、连接断）。重启时 attachRunRecovery 把它挂回原消息展示
-// 一键恢复；恢复是新开一轮带断点上下文续跑（沿用同一任务契约），
-// 已完成写入以幂等键清单明示跳过。不可恢复（工作目录没了、日志
-// 损坏缺开始事件、托管任务会话）明示原因，会话与日志都保留。
+// 应用重启、连接断）。重启时跨存储对账（state_reconcile.go）把它挂回
+// 原消息展示一键恢复；恢复是新开一轮带断点上下文续跑（沿用同一任务
+// 契约），已完成写入以幂等键清单明示跳过。不可恢复（工作目录没了、
+// 日志损坏缺开始事件、托管任务会话）明示原因，会话与日志都保留。
 // 全程不阻断任务、不停轮：日志写失败只记日志，不影响执行。
+//
+// 状态所有权定版（重构 2，详见 docs/state-ownership.md）：
+//   - run 日志 = 控制面真相：一轮的开始/契约/模式、checkpoint、工具
+//     副作用完成、审批决定、产物、汇报快照与结局都以它为准；
+//   - state.json = 投影：会话/消息/汇报的展示快照，崩溃后可按 run
+//     日志修复，修复明示、不静默；
+//   - workbench 四文件 = 可丢弃重建的工作记忆：plan/deliverable 的
+//     宿主段可按契约+plan+汇报重建，notes/errors 是模型过程笔记，
+//     丢了只能重建空壳并明示；
+//   - 记忆块 = 常驻：persona/user/project/task 文件本身是真相，
+//     对账永不拿 state.json 覆盖它。
 
 import (
 	"bufio"
@@ -51,6 +62,15 @@ const (
 	RunEventSubDone     = "subagent/done"
 	RunEventDecision    = "decision"
 	RunEventArtifact    = "artifact"
+	// RunEventReport 是收尾汇报快照（重构 2）：TurnFinalizer 拼好汇报后、
+	// run/end 之前落盘。崩溃在 run/end 或 state.json 落盘之前，重启
+	// 对账凭它恢复成功轮次的汇报与正文，不丢汇报。Status 记本轮结局
+	// （done|failed|stopped|interrupted），有它即结局已定，哪怕 run/end
+	// 没来得及写。
+	RunEventReport = "run/report"
+	// RunEventTombstone 是用户删除消息/会话/机器人时落的墓碑：run 日志
+	// 保留不删，对账靠它区分「崩溃孤儿」与「用户已删」，不复活已删数据。
+	RunEventTombstone = "run/tombstone"
 )
 
 // Run 状态。running 是「开始了但没结束」；应用重启后仍是 running 的
@@ -91,6 +111,18 @@ type RunEvent struct {
 	PlanDone   int      `json:"planDone,omitempty"`
 	PlanTotal  int      `json:"planTotal,omitempty"`
 	Reason     string   `json:"reason,omitempty"`
+	// Mode/Compact/Brief 只在 run/start 出现（重构 2）：投影（state.json）
+	// 还没落盘就崩溃时，对账凭它们把孤儿轮次物化回会话——模式、是否
+	// 摘要轮、任务契约都不能靠猜。旧日志没有这些字段，对账按旧口径
+	// 退化（有目标按机器人模式、无契约明示）。
+	Mode    string     `json:"mode,omitempty"`
+	Compact bool       `json:"compact,omitempty"`
+	Brief   *TaskBrief `json:"brief,omitempty"`
+	// Report/FinalText 只在 run/report 出现：汇报全文与最终正文
+	// （正文限长，超限截断明示）。这是控制面真相的一部分——汇报是
+	// 宿主拼装的产物，投影丢了它就没了，所以进日志不只进 state。
+	Report    *ExecReport `json:"report,omitempty"`
+	FinalText string      `json:"finalText,omitempty"`
 }
 
 // CompletedWrite 是一笔已完成的写入副作用：幂等键 + 改动文件。
@@ -132,6 +164,16 @@ type RunState struct {
 	Decisions       []string
 	Artifacts       []string
 	Reason          string
+	// Mode/Compact/Brief 来自 run/start；Report/FinalText/ReportStatus
+	// 来自 run/report 快照；Tombstoned 表示用户已删这一轮（墓碑事件），
+	// 对账不复活。旧日志缺这些字段时为零值，按旧口径退化。
+	Mode         string
+	Compact      bool
+	Brief        *TaskBrief
+	Report       *ExecReport
+	FinalText    string
+	ReportStatus string
+	Tombstoned   bool
 	// Corrupt 是日志里读不出的行数（半行尾巴不算，见 loadRunLog）。
 	Corrupt int
 
@@ -199,6 +241,7 @@ func (a *App) appendRunEvent(ev RunEvent) {
 		log.Printf("运行日志建目录失败（不影响执行）: %v", err)
 		return
 	}
+	_, statErr := os.Stat(path)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		log.Printf("运行日志打开失败（不影响执行）: %v", err)
@@ -214,6 +257,11 @@ func (a *App) appendRunEvent(ev RunEvent) {
 		log.Printf("运行日志 fsync 失败（不影响执行）: %v", err)
 	}
 	_ = f.Close()
+	if os.IsNotExist(statErr) {
+		// 新建日志文件：目录项也要落盘，否则断电后文件本身可能消失，
+		// fsync 文件内容救不回一个不存在的目录项。尽力而为。
+		syncDirBestEffort(filepath.Dir(path))
+	}
 	a.runSeq[ev.SessionID] = ev.Seq
 	a.applyRunEventLocked(ev)
 }
@@ -300,7 +348,17 @@ func applyRunEvent(states map[int]*RunState, ev RunEvent) {
 	case RunEventStart:
 		st.Status = RunRunning
 		st.Goal, st.UserText, st.FromRun = ev.Goal, ev.UserText, ev.FromRun
+		st.Mode, st.Compact, st.Brief = ev.Mode, ev.Compact, ev.Brief
 		st.Started = ev.TS
+	case RunEventReport:
+		// 汇报快照：结局已定。重复快照（收尾重入/对账补记）以后到为准，
+		// 内容相同不重复计数——Events 计数照常，汇报只留一份。
+		st.Report, st.FinalText, st.ReportStatus = ev.Report, ev.FinalText, ev.Status
+		if ev.Reason != "" {
+			st.Reason = ev.Reason
+		}
+	case RunEventTombstone:
+		st.Tombstoned = true
 	case RunEventEnd:
 		st.Status = ev.Status
 		if st.Status == "" {
@@ -355,11 +413,13 @@ func applyRunEvent(states map[int]*RunState, ev RunEvent) {
 			}
 		}
 	case RunEventDecision:
-		if ev.Label != "" {
+		if ev.Label != "" && !containsString(st.Decisions, ev.Label) {
 			st.Decisions = append(st.Decisions, ev.Label)
 		}
 	case RunEventArtifact:
-		if ev.Label != "" {
+		// 产物事件在 run/end 前逐条落，崩溃后对账/重放可能重复遇到：
+		// 按标签去重，同一产物只记一次。
+		if ev.Label != "" && !containsString(st.Artifacts, ev.Label) {
 			st.Artifacts = append(st.Artifacts, ev.Label)
 		}
 	}
@@ -403,8 +463,78 @@ func (a *App) RunStateFor(sessionID, runID int) (*RunState, bool) {
 	cp.CompletedWrites = append([]CompletedWrite(nil), st.CompletedWrites...)
 	cp.Decisions = append([]string(nil), st.Decisions...)
 	cp.Artifacts = append([]string(nil), st.Artifacts...)
+	cp.Brief = cloneBrief(st.Brief)
+	cp.Report = cloneReport(st.Report)
 	cp.seenTools, cp.toolState, cp.toolWrite = nil, nil, nil
 	return &cp, true
+}
+
+func containsString(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// cloneBrief 深拷贝任务契约（run 日志与投影各持一份，互不串改）。
+func cloneBrief(b *TaskBrief) *TaskBrief {
+	if b == nil {
+		return nil
+	}
+	cp := *b
+	cp.Deliverables = append([]BriefItem(nil), b.Deliverables...)
+	cp.Acceptance = append([]BriefItem(nil), b.Acceptance...)
+	cp.Boundaries = append([]string(nil), b.Boundaries...)
+	cp.Decisions = append([]string(nil), b.Decisions...)
+	return &cp
+}
+
+// cloneReport 深拷贝汇报（同 cloneBrief 口径）。
+func cloneReport(r *ExecReport) *ExecReport {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	cp.Checks = append([]BriefCheck(nil), r.Checks...)
+	cp.Changes = append([]string(nil), r.Changes...)
+	cp.Artifacts = append([]string(nil), r.Artifacts...)
+	cp.Validation = append([]string(nil), r.Validation...)
+	cp.Unfinished = append([]string(nil), r.Unfinished...)
+	cp.Risks = append([]string(nil), r.Risks...)
+	cp.Models = append([]string(nil), r.Models...)
+	return &cp
+}
+
+// recordRunTombstone 给被用户删除的一轮落墓碑。日志保留不删（审计与
+// 误恢复都靠它），对账见到墓碑不复活。label 区分 message/session/bot。
+func (a *App) recordRunTombstone(botID, sessionID, runID int, label string) {
+	if botID <= 0 || sessionID <= 0 || runID <= 0 {
+		return
+	}
+	a.appendRunEvent(RunEvent{
+		Type: RunEventTombstone, SessionID: sessionID, BotID: botID,
+		RunID: runID, Label: label,
+	})
+}
+
+// tombstoneSessionRuns 给一个会话的全部轮次落墓碑（删会话/删机器人）。
+// 没有轮次时用会话 id 本身作墓碑键，对账据此知道整会话是用户删的。
+func (a *App) tombstoneSessionRuns(s *Session, label string) {
+	if s == nil {
+		return
+	}
+	any := false
+	for _, m := range s.Messages {
+		if m != nil && m.Role == RoleAssistant {
+			a.recordRunTombstone(s.BotID, s.ID, m.ID, label)
+			any = true
+		}
+	}
+	if !any {
+		a.recordRunTombstone(s.BotID, s.ID, s.ID, label)
+	}
 }
 
 // sideEffectTool 判断工具是否有副作用（写入/shell/子任务）。
@@ -442,14 +572,48 @@ func (a *App) recordRunStart(s *Session, m *Message, userText string, fromRun in
 	a.appendRunEvent(RunEvent{
 		Type: RunEventStart, SessionID: s.ID, BotID: s.BotID, RunID: m.ID,
 		FromRun: fromRun, Goal: Clip(goal, 200), UserText: Clip(userText, 500),
+		Mode: NormalizeExecMode(m.ExecMode), Compact: m.Compact != nil,
+		Brief: cloneBrief(m.Brief),
 	})
 }
 
-// recordRunEnd 落 run/end 与产物事件。status: done|failed|stopped。
+// maxRunFinalTextRunes 是 run/report 快照里最终正文的上限：汇报全文
+// 进日志，正文只留足够恢复展示的一段；超限截断并在文末明示，完整
+// 正文的正本仍是 state.json 投影（没崩溃时它一直在）。
+const maxRunFinalTextRunes = 32 << 10
+
+func clipRunFinalText(text string) string {
+	r := []rune(text)
+	if len(r) <= maxRunFinalTextRunes {
+		return text
+	}
+	return string(r[:maxRunFinalTextRunes]) + "\n…（正文超长，运行日志快照已截断；完整正文见会话记录）"
+}
+
+// recordRunReport 落汇报快照（run/report）：汇报全文 + 最终正文 +
+// 结局。必须在 run/end（或 run/interrupted）之前调用——崩溃在两者
+// 之间时，对账凭快照判定结局已定、恢复汇报，不把成功轮次误判成
+// 中断。AGENT 轮次没有汇报也落快照（正文恢复靠它），摘要轮同理
+// （摘要正文靠它在重启后补应用压缩）。
+func (a *App) recordRunReport(s *Session, m *Message, status, reason string) {
+	if s == nil || m == nil {
+		return
+	}
+	a.appendRunEvent(RunEvent{
+		Type: RunEventReport, SessionID: s.ID, BotID: s.BotID, RunID: m.ID,
+		Status: status, Reason: Clip(reason, 300),
+		Report: cloneReport(m.Report), FinalText: clipRunFinalText(m.Text),
+	})
+}
+
+// recordRunEnd 落汇报快照、产物事件与 run/end。status: done|failed|stopped。
+// 顺序即崩溃语义：快照先行（结局已定），产物次之，end 最后；任一
+// 写入点崩溃，对账都能按已落盘的最靠后事实修复投影。
 func (a *App) recordRunEnd(s *Session, m *Message, status, reason string) {
 	if s == nil || m == nil {
 		return
 	}
+	a.recordRunReport(s, m, status, reason)
 	if m.Report != nil {
 		for _, art := range m.Report.Artifacts {
 			a.appendRunEvent(RunEvent{
@@ -613,57 +777,15 @@ func (a *App) recoveryFor(s *Session, st *RunState) *RunRecovery {
 	return rec
 }
 
-// attachRunRecovery 在重启恢复后扫描各会话日志：开始了没结束的
-// 一轮补 run/interrupted 并把恢复提示挂回原消息。恢复失败/不可
-// 恢复都不丢会话——这里只挂提示，不删任何东西。
-func (a *App) attachRunRecovery() {
-	for _, s := range a.Sessions {
-		if s == nil {
-			continue
-		}
-		a.runMu.Lock()
-		a.ensureRunLoadedLocked(s.BotID, s.ID)
-		states := a.runStates[s.ID]
-		a.runMu.Unlock()
-		if len(states) == 0 {
-			continue
-		}
-		for _, m := range s.Messages {
-			if m == nil || m.Role != RoleAssistant {
-				continue
-			}
-			st, ok := a.RunStateFor(s.ID, m.ID)
-			if !ok {
-				continue
-			}
-			if st.Status == RunRunning {
-				// 上次进程被杀/应用重启：这一轮没有结束事件。
-				a.appendRunEvent(RunEvent{
-					Type: RunEventInterrupted, SessionID: s.ID, BotID: s.BotID, RunID: m.ID,
-					Status: RunInterrupted, Reason: "进程中断（应用重启或机器人进程被杀），已停在最近 checkpoint",
-				})
-				st, _ = a.RunStateFor(s.ID, m.ID)
-			}
-			if rec := a.recoveryFor(s, st); rec != nil {
-				m.Recovery = rec
-				if !m.Streaming && m.Report == nil && NormalizeExecMode(m.ExecMode) == ExecModeRobot {
-					// 中断轮在重启前没来得及拼汇报：按已有记录补一份，
-					// 恢复提示与汇报未完成口径一致，不零回答。
-					a.finalizeExecReport(s, m, "进程中断")
-				}
-			} else if m.Recovery != nil && st.Status != RunInterrupted {
-				m.Recovery = nil
-			}
-		}
-	}
-}
-
 // markRunInterrupted 是应用活着时机器人进程被杀/连接断的入口：
 // 本轮转 interrupted 并挂恢复提示，不等重启。
 func (a *App) markRunInterrupted(s *Session, m *Message, reason string) {
 	if s == nil || m == nil {
 		return
 	}
+	// 汇报快照先行：进程被杀这一轮的汇报（已收集+未完成）同样不能
+	// 因随后崩溃丢掉；快照结局记 interrupted，对账不误判成成功。
+	a.recordRunReport(s, m, RunInterrupted, reason)
 	a.appendRunEvent(RunEvent{
 		Type: RunEventInterrupted, SessionID: s.ID, BotID: s.BotID, RunID: m.ID,
 		Status: RunInterrupted, Reason: Clip(reason, 300),

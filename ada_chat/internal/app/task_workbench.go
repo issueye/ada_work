@@ -20,6 +20,12 @@ package app
 // 压缩事件，这是明示边界）；新会话/宿主重启后宿主把最近任务摘要（目标、
 // 已完成步与证据、未完成步、目录）随记忆块一起注入，先恢复状态再继续，
 // 已完成证据明示不要重做。
+//
+// 所有权定版（重构 2）：workbench 是可丢弃重建的工作记忆，不是真相。
+// plan.md（契约+plan 快照）与 deliverable.md 的宿主核对段可按
+// state 投影 + run 日志汇报快照重建（rebuildWorkbench）；notes/errors
+// 是模型过程笔记，真相只在文件本身，整目录被删后只能重建空壳并在
+// 对账结果里明示笔记已丢，不假装恢复。已有文件一律不覆盖模型内容。
 
 import (
 	"fmt"
@@ -51,34 +57,94 @@ func (a *App) TaskWorkbenchDir(botID, sessionID int) string {
 // plan.md 快照除外）。纯答复类不建——一问一答不需要工作台。
 // 返回目录；不建时返回空串。失败只返回空串不阻断任务（与 Run 日志同口径）。
 func (a *App) ensureTaskWorkbench(s *Session, brief *TaskBrief) string {
-	if s == nil || brief == nil || brief.Kind == "answer" {
-		return ""
-	}
-	dir := a.TaskWorkbenchDir(s.BotID, s.ID)
+	dir, _ := a.ensureWorkbenchFiles(s, brief)
 	if dir == "" {
 		return ""
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return ""
-	}
-	seed := map[string]string{
-		"notes.md":       "# 过程笔记\n\n<!-- 临时过程、发现与决定记这里，不进长期记忆。压缩/重启后先读本文件恢复上下文。 -->\n",
-		"errors.md":      "# 错误与绕法\n\n<!-- 一次性错误、失败尝试与绕法记这里；可复用的教训由回顾沉淀进记忆/技能。 -->\n",
-		"deliverable.md": "# 交付物与已完成证据\n\n<!-- 产物路径、验证命令与结果记这里；已完成项不要重做。宿主在轮次结束时追加契约核对。 -->\n",
-	}
-	for name, body := range seed {
-		path := filepath.Join(dir, name)
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			_ = writeFileAtomic(path, []byte(body))
-		}
-	}
-	a.syncWorkbenchPlan(s, brief)
 	// task 记忆块同步当前任务摘要：新会话先从块里知道在干什么、去哪读。
 	goal := Clip(brief.Goal, 120)
 	_, _ = a.AppendMemoryBlock(s.BotID, BlockTask,
 		"当前任务："+goal+"；工作台 data/tasks/session-"+itoa(s.ID)+"（plan/notes/errors/deliverable）",
 		"宿主", 4, "current-task")
 	return dir
+}
+
+// ensureWorkbenchFiles 只建/补四文件与 plan 快照，不动记忆块
+// （对账重建走这条：重建旧会话工作台不能把 current-task 指针
+// 改指到旧任务）。返回目录与本次新建的文件名（对账明示用）。
+func (a *App) ensureWorkbenchFiles(s *Session, brief *TaskBrief) (string, []string) {
+	if s == nil || brief == nil || brief.Kind == "answer" {
+		return "", nil
+	}
+	dir := a.TaskWorkbenchDir(s.BotID, s.ID)
+	if dir == "" {
+		return "", nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", nil
+	}
+	seed := map[string]string{
+		"notes.md":       "# 过程笔记\n\n<!-- 临时过程、发现与决定记这里，不进长期记忆。压缩/重启后先读本文件恢复上下文。 -->\n",
+		"errors.md":      "# 错误与绕法\n\n<!-- 一次性错误、失败尝试与绕法记这里；可复用的教训由回顾沉淀进记忆/技能。 -->\n",
+		"deliverable.md": "# 交付物与已完成证据\n\n<!-- 产物路径、验证命令与结果记这里；已完成项不要重做。宿主在轮次结束时追加契约核对。 -->\n",
+	}
+	var created []string
+	for _, name := range TaskWorkbenchFiles {
+		body, ok := seed[name]
+		if !ok {
+			continue // plan.md 由 syncWorkbenchPlan 写
+		}
+		path := filepath.Join(dir, name)
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			if writeFileAtomic(path, []byte(body)) == nil {
+				created = append(created, name)
+			}
+		}
+	}
+	planPath := filepath.Join(dir, "plan.md")
+	_, planErr := os.Stat(planPath)
+	a.syncWorkbenchPlan(s, brief)
+	if os.IsNotExist(planErr) {
+		if _, err := os.Stat(planPath); err == nil {
+			created = append(created, "plan.md")
+		}
+	}
+	return dir, created
+}
+
+// rebuildWorkbench 按投影+汇报重建一个会话的 workbench 宿主段：
+// 补四文件空壳、重写 plan 快照、把每轮汇报的契约核对回填进
+// deliverable.md（按消息 id 标记去重，已有模型内容不覆盖）。
+// 返回新建文件名与目录重建前是否存在；目录/契约不适用时返回空。
+// 目录在而 notes/errors 是新建空壳，说明原笔记已丢；目录本不存在
+// 则是新建工作台，笔记无所谓丢失——调用方（对账）据此明示。
+func (a *App) rebuildWorkbench(s *Session) ([]string, bool) {
+	if s == nil {
+		return nil, false
+	}
+	var brief *TaskBrief
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		if s.Messages[i] != nil && s.Messages[i].Brief != nil {
+			brief = s.Messages[i].Brief
+			break
+		}
+	}
+	if brief == nil {
+		return nil, false
+	}
+	_, statErr := os.Stat(a.TaskWorkbenchDir(s.BotID, s.ID))
+	dirExisted := statErr == nil
+	dir, created := a.ensureWorkbenchFiles(s, brief)
+	if dir == "" {
+		return nil, dirExisted
+	}
+	for _, m := range s.Messages {
+		if m != nil && m.Report != nil {
+			a.appendWorkbenchDeliverableMode(s, m, false)
+		}
+	}
+	a.syncWorkbenchPlan(s, brief)
+	return created, dirExisted
 }
 
 // syncWorkbenchPlan 重写 plan.md 快照：契约 + 当前 plan 步骤/证据。
@@ -144,6 +210,13 @@ func (a *App) syncWorkbenchPlan(s *Session, brief *TaskBrief) {
 // appendWorkbenchDeliverable 轮次结束时把契约核对追加进 deliverable.md，
 // 按消息 id 标记去重（finalize 可能被多条路径调用）。同时刷新 task 块进度。
 func (a *App) appendWorkbenchDeliverable(s *Session, m *Message) {
+	a.appendWorkbenchDeliverableMode(s, m, true)
+}
+
+// appendWorkbenchDeliverableMode 同 appendWorkbenchDeliverable；
+// updateTaskBlock=false 时只回填 deliverable，不改 current-task
+// 记忆指针（对账重建旧会话时用）。
+func (a *App) appendWorkbenchDeliverableMode(s *Session, m *Message, updateTaskBlock bool) {
 	if s == nil || m == nil || m.Report == nil {
 		return
 	}
@@ -184,7 +257,7 @@ func (a *App) appendWorkbenchDeliverable(s *Session, m *Message) {
 	}
 	_ = writeFileAtomic(path, append(raw, []byte(b.String())...))
 	// task 块进度刷新：已完成证据在 deliverable.md，块里只留指针与进度。
-	if m.Brief != nil {
+	if updateTaskBlock && m.Brief != nil {
 		progress := ""
 		if s.Todo != nil {
 			done, total := s.Todo.Counts()

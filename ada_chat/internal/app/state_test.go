@@ -49,11 +49,17 @@ func TestRestoreFallsBackToBackup(t *testing.T) {
 	if len(a.Bots) != 1 || a.Bots[0].Name != "小张" || len(a.Sessions) != 1 {
 		t.Fatalf("应从备份恢复机器人与会话: bots=%d sessions=%d", len(a.Bots), len(a.Sessions))
 	}
-	if a.stateHealthy {
-		t.Fatal("从备份恢复后主文件仍不健康,不应标记为 healthy")
+	// 重构 2 对账:从备份恢复后立即把修复后的投影写回主文件
+	// （SaveState 不会把损坏主文件备份进 .bak,唯一备份不被覆盖）,
+	// 主文件当场恢复健康,不等下一次操作。
+	if !a.stateHealthy {
+		t.Fatal("对账后主文件应已修复为健康")
+	}
+	if _, ok := readState(path); !ok {
+		t.Fatal("对账后主文件应可解析")
 	}
 
-	// 保存后主文件恢复健康;备份不能被刚才的坏文件覆盖。
+	// 再保存一次;备份仍不能被坏文件覆盖。
 	if err := a.SaveState(); err != nil {
 		t.Fatalf("保存失败: %v", err)
 	}
@@ -163,11 +169,14 @@ func TestSaveAndRestoreState(t *testing.T) {
 	if b.ActiveID != 4 || b.Workspace != workspace {
 		t.Errorf("activeId/workspace 恢复不对: %d %q", b.ActiveID, b.Workspace)
 	}
-	if b.nextID != 6 {
-		t.Errorf("nextID 应回填为最大 id 6, got %d", b.nextID)
+	// 重构 2:id 高水位不回退。落盘 NextID=7（id 7 已分配过但对应
+	// 对象不在投影里）,恢复后 nextID 保持 7,下一条 id 是 8——
+	// 复用 7 会与 run 日志旧轮次撞号。
+	if b.nextID != 7 {
+		t.Errorf("nextID 应保持高水位 7, got %d", b.nextID)
 	}
-	if got := b.id(); got != 7 {
-		t.Errorf("下一条 id = %d, want 7", got)
+	if got := b.id(); got != 8 {
+		t.Errorf("下一条 id = %d, want 8", got)
 	}
 	m := b.Sessions[0].Messages[1]
 	if m.Streaming {

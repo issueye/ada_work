@@ -205,7 +205,7 @@ func preambleSectionNames() []string {
 }
 
 // beginTurn 是所有发送路径的统一启动:定历史/模式/契约/先回复、
-// 拼 preamble、追加 assistant 占位、落 run/start、发 turn-start。
+// 追加 assistant 占位并落投影、拼 preamble、落 run/start、发 turn-start。
 // 调用方负责在此之前把用户消息落进会话(重新生成/摘要轮没有新
 // 用户消息);发送本身走 dispatchTurn(网关除外,见文件头)。
 func (a *App) beginTurn(s *Session, text string, opts turnStartOptions) *TurnContext {
@@ -239,15 +239,21 @@ func (a *App) beginTurn(s *Session, text string, opts turnStartOptions) *TurnCon
 		m.AckFallback = true
 	}
 	ctx := &TurnContext{App: a, Session: s, Bot: bot, Message: m, Source: opts.Source, Text: text}
+	s.Messages = append(s.Messages, m)
+	// 写入顺序即崩溃语义（重构 2 状态所有权）:投影先落盘（用户消息+
+	// assistant 占位+契约进 state.json,id 高水位随之推进）,再拼
+	// preamble（workbench/记忆块副作用）,最后落 run/start 控制面真相。
+	// 任一写入点崩溃都可对账:投影在而日志不在=合成中断轮次挂恢复;
+	// 日志在而投影旧（.bak 回滚）=孤儿物化;两者都在=按日志修复。
+	a.persist()
 	if opts.SkipPreamble {
 		s.PendingPreamble = ""
 	} else {
 		s.PendingPreamble = ctx.Preamble()
 	}
 	s.preambleTaken = false
-	s.Messages = append(s.Messages, m)
-	// Run 事件日志先落 run/start:进程随后被杀,重启靠它认出这一轮
-	// 没结束、从最近 checkpoint 恢复。
+	// Run 事件日志落 run/start（含模式/契约快照）:进程随后被杀,
+	// 重启靠它认出这一轮没结束、从最近 checkpoint 恢复。
 	label := opts.RunLabel
 	if label == "" {
 		label = text

@@ -21,7 +21,7 @@
       memory.json                 # 旧个人记忆文件，仅一次性导入统一记忆
       tasks.json                  # 旧任务清单，仅导入/打包兼容，不再有运行时读写
     plugins/<插件>/               # 机器人自带插件
-    runs/session-<会话 id>.jsonl  # Run 事件日志（批 B）：append-only 控制面事件，断点恢复真相源，不进 fs 白名单
+    runs/session-<会话 id>.jsonl  # Run 事件日志（批 B/重构 2）：append-only 控制面真相（契约/汇报快照/结局），不进 fs 白名单
     data/memory/{user,project-<哈希>,task}.md  # 记忆块（批 D）：persona 即根目录 SOUL.md；见 memory-blocks.md
     data/tasks/session-<会话 id>/  # 任务工作台（批 D）：plan/notes/errors/deliverable 四文件，不进用户仓库
     orchestration/                # 仅 leader：编排共享目录
@@ -104,3 +104,7 @@ Markdown 文件里，见 [memory-blocks.md](memory-blocks.md)；可检索的统�
   自己读文件）。
 - 家目录根可配置，全链路用 `filepath` 拼路径，兼容 Windows 盘符与中文；
   跨卷时 copy 任务复制变慢，可接受。
+
+## 状态所有权（重构 2）
+
+家目录里三类状态的所有权定版：`runs/` 是控制面真相，`data/tasks/` workbench 可丢弃重建，`data/memory/` 记忆块与根目录 `SOUL.md` 是常驻真相；`state.json` 只是投影。启动跨存储对账口径见 [state-ownership.md](state-ownership.md)。

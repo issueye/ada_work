@@ -37,7 +37,10 @@ func defaultStatePath() (string, error) {
 	return path, nil
 }
 
-// savedState 是落盘的机器人、对话与 id 计数。
+// savedState 是落盘的机器人、对话与 id 计数。它是投影,不是真相:
+// 一轮的控制面事实（契约/结局/汇报）以机器人家目录 runs/ 日志为准,
+// 启动对账按日志修复投影（见 state_reconcile.go 与
+// docs/state-ownership.md）。NextID 是 id 高水位,永不回退。
 //
 // 进程状态（State/PID/Err）与审批队列是瞬时数据，不进文件；重启后统一按
 // BotStopped 恢复，等用户发消息或点机器人时再启动进程。
@@ -73,26 +76,21 @@ func (a *App) SaveState() error {
 	if err != nil {
 		return err
 	}
-	if a.stateHealthy {
+	// .bak 与主文件都走原子写+fsync（writeFileAtomic）:崩溃在备份或
+	// 主写任一写入点,留下的都是完整旧版或完整新版,没有半截文件。
+	backup := func() {
 		if old, rerr := os.ReadFile(path); rerr == nil && len(old) > 0 {
-			_ = os.WriteFile(path+".bak", old, 0o600)
+			_ = writeFileAtomic(path+".bak", old)
 		}
+	}
+	if a.stateHealthy {
+		backup()
 	} else if _, ok := readState(path); ok {
 		// 还没有经过 restore(例如测试或首次运行状态健康)时,主文件能解析才备份;
 		// 损坏的主文件不能覆盖唯一的 .bak。
-		if old, rerr := os.ReadFile(path); rerr == nil && len(old) > 0 {
-			_ = os.WriteFile(path+".bak", old, 0o600)
-		}
+		backup()
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := writeFileAtomic(path, append(data, '\n')); err != nil {
 		return err
 	}
 	a.stateHealthy = true
@@ -270,11 +268,41 @@ func (a *App) restore() {
 			}
 		}
 		if !ok {
-			if _, statErr := os.Stat(path); statErr == nil {
+			_, statErr := os.Stat(path)
+			if statErr == nil {
 				log.Printf("状态文件损坏且没有可用备份或旧状态: %s", path)
 			}
+			// 投影全丢也要对账:家目录 run 日志还在,孤儿轮次必须可见
+			// （机器人已不在投影里,不能物化会话,但要明示日志位置,
+			// 且 nextID 高水位要越过孤儿 id 防撞号）。主文件根本不存在
+			// 是首次运行（fresh）,没有孤儿时对账静默,不误报损坏。
+			source := "none"
+			if os.IsNotExist(statErr) {
+				source = "fresh"
+			}
+			a.reconcileState(0, nil, source)
 			return
 		}
+	}
+	// 对账输入先捕获:normalizeRestored 会清 Streaming 等瞬时标记,
+	// 「投影落盘时这一轮还在跑」只能在归一前记下。
+	a.savedNextID = st.NextID
+	wasStreaming := map[int]bool{}
+	for _, sess := range st.Sessions {
+		if sess == nil {
+			continue
+		}
+		for _, m := range sess.Messages {
+			if m != nil && m.Streaming {
+				wasStreaming[m.ID] = true
+			}
+		}
+	}
+	srcKind := "main"
+	if srcPath == path+".bak" {
+		srcKind = "bak"
+	} else if srcPath != path {
+		srcKind = "legacy"
 	}
 	a.Bots, a.Sessions = st.Bots, st.Sessions
 	a.Tasks = st.Tasks
@@ -292,9 +320,10 @@ func (a *App) restore() {
 	// 解绑工作区之前的数据还在 <项目目录>/.ada 里,搬一次家(幂等,失败不阻塞启动)。
 	a.migrateLegacyHomes()
 	a.ensureHomes()
-	// Run 事件日志断点恢复（批 B）：开始了没结束的一轮挂恢复提示，
-	// 不可恢复明示原因；只挂提示，不删会话/消息。
-	a.attachRunRecovery()
+	// 跨存储对账（重构 2，含批 B 断点恢复）：run 日志为控制面真相,
+	// 修复 state 投影（孤儿物化/成功汇报恢复/不一致以日志为准）、
+	// 重建可丢弃 workbench、核对常驻记忆块指针；修复明示不静默。
+	a.reconcileState(st.NextID, wasStreaming, srcKind)
 	a.ensureTemplateSkills()
 	a.ensureLeaderRoleSkills()
 }
@@ -385,6 +414,10 @@ func (a *App) normalizeRestored() {
 	// 其余旁聊,不丢数据(见 session_modes.go)。
 	a.normalizeSessionKinds()
 	a.nextID = maxID
+	if a.savedNextID > a.nextID {
+		// id 高水位不回退:已删消息/会话的 id 不复用,防与 run 日志撞号。
+		a.nextID = a.savedNextID
+	}
 	if a.nextID < 1 {
 		a.nextID = 1
 	}

@@ -23,6 +23,11 @@ func (u *UI) flushNotices(c *mui.Context) {
 	if msg := u.App.TakeLegacyNotice(); msg != "" {
 		feedback.ShowToast(c, feedback.ToastProps{Title: "旧项目组数据已丢弃", Description: msg, Type: feedback.ToastWarning})
 	}
+	if msg := u.App.TakeReconcileNotice(); msg != "" {
+		// 启动跨存储对账修复明示（重构 2）:孤儿物化/汇报恢复/workbench
+		// 重建都说清,不静默修复。详情同时在日志与会话恢复提示里。
+		feedback.ShowToast(c, feedback.ToastProps{Title: "启动对账已修复状态", Description: msg, Type: feedback.ToastWarning})
+	}
 	if len(u.App.Notices) == 0 {
 		return
 	}
