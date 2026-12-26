@@ -117,6 +117,8 @@ func (u *UI) sidebarCreateGroup(c *mui.Context) {
 				} else {
 					u.createMode = app.ExecModeRobot
 				}
+				// 记住 switch 选择,重启恢复(落 Prefs)。
+				_ = u.App.SetCreateExecMode(u.createMode)
 				c.Invalidate()
 			}
 		})
@@ -323,6 +325,15 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 				label.FontWeight(500)
 			}
 		}
+		// 模式标:机器人/AGENT 一眼可辨,不用点进去看标题栏。
+		// 任务会话钉 AGENT,不重复标。
+		if s.TaskID == 0 && !searchMode {
+			modeText := "AGENT"
+			if u.App.EffectiveExecMode(s) == app.ExecModeRobot {
+				modeText = "机器人"
+			}
+			kit.Text(c, modeText, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+		}
 		switch {
 		case s.Running():
 			// 这一行的「正在运行」就是动画本身:spinner 每帧请求帧,直到这一轮结束。
@@ -349,7 +360,7 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 		{Key: "copy", Label: "复制会话 ID", Icon: lucide.Copy()},
 		{Key: "branch", Label: "创建分支", Icon: lucide.GitBranch()},
 	}
-	menuItems = append(menuItems, sideSessionMenuItems(s)...)
+	menuItems = append(menuItems, u.sideSessionMenuItems(s)...)
 	menuItems = append(menuItems,
 		overlay.MenuItem{Key: archiveKey, Label: archiveLabel, Icon: archiveIcon},
 		overlay.MenuItem{Divider: true},
@@ -466,7 +477,9 @@ func (u *UI) sessionTooltip(s *app.Session, now time.Time) string {
 		parts = append(parts, b.Workspace)
 	}
 	if label := sessionKindLabel(s); label != "" {
-		parts = append(parts, label)
+		parts = append(parts, label+" · "+execModeLabel(u.App.EffectiveExecMode(s)))
+	} else if s.TaskID != 0 {
+		parts = append(parts, "任务会话 · "+execModeLabel(u.App.EffectiveExecMode(s)))
 	}
 	if s.BranchFromSessionID > 0 {
 		parts = append(parts, "分支自会话 #"+strconv.Itoa(s.BranchFromSessionID))

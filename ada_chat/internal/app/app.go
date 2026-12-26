@@ -96,6 +96,10 @@ type Message struct {
 	// Compact 非空表示这是「摘要（压缩当前会话）」的摘要消息：
 	// 生成中/已压缩/失败状态与撤销原文快照都在里面（见 commands.go）。
 	Compact *CompactInfo `json:"compact,omitempty"`
+	// Usage 是本轮用量快照（agent-loop 本轮累计，含子任务用量）：
+	// 汇报成本/按模型汇总/后台弹窗只认它，不读会话最近一轮用量，
+	// 旧轮次回看不会串上下一轮的数字。旧消息为空，成本段不编造。
+	Usage *Usage `json:"usage,omitempty"`
 }
 
 // ReviewInfo 是一轮结束后的会话回顾结果:模型判定记住几条,或者为什么没记。
@@ -153,8 +157,17 @@ type Session struct {
 	// 继承机器人默认(DefaultExecMode),再空按会话类型默认。
 	ExecMode string `json:"execMode,omitempty"`
 	// PendingContext 是待注入的上下文(旁聊结论带回等):下一轮发送前
-	// 拼进模型上下文,注入后清空;落盘,重启不丢。
+	// 拼进模型上下文,发送成功才算注入(见 confirmInjection);落盘,
+	// 重启不丢。
 	PendingContext []string `json:"pendingContext,omitempty"`
+	// PendingContextTaken 是已随本轮 preamble 取走、等发送结局的
+	// 待注入上下文:本轮成功才丢弃,失败放回 PendingContext 下一轮
+	// 重注入,不静默丢。落盘,重启恢复时放回队列(见
+	// normalizeSessionKinds)。
+	PendingContextTaken []string `json:"pendingContextTaken,omitempty"`
+	// preambleTaken 记本轮 preamble 是否已被发送路径取走:取走前
+	// 失败/停止不算注入,记忆哈希不落标记。瞬时状态不落盘。
+	preambleTaken bool `json:"-"`
 	// TaskID 非零时是托管任务会话（默认只读）；属于哪个 leader 查任务的 LeaderID。
 	TaskID int `json:"taskId,omitempty"`
 	// BranchFromSessionID 是分支来源会话 id；0 表示不是分支。分支复制来源消息，
@@ -270,6 +283,9 @@ type Prefs struct {
 	// InboxQuiet 是静默时段，形如 "22-8"（22:00 到次日 08:00）；
 	// 时段内不自动汇报，条目攒着结束后合并成一条。空表示未设置。
 	InboxQuiet string `json:"inboxQuiet,omitempty"`
+	// CreateExecMode 是侧栏新建 switch 记住的待创建模式(robot/agent):
+	// 空按机器人模式。只决定下一次新建的定性,不改已有会话。
+	CreateExecMode string `json:"createExecMode,omitempty"`
 	// SemanticIndexModel 开启语义索引模型(potion-code-16M-v2):默认关,
 	// 显式开启才经 assets 机制下载到数据目录 assets-cache/ 并硬链接
 	// 落 models/(见 index_model.go);关着时 ada_index 不传
@@ -648,8 +664,11 @@ type App struct {
 	runMu sync.Mutex
 	// memInjected 记每会话已注入的记忆块+任务摘要哈希（批 D）：内容未变
 	// 不重复注入；只在内存，宿主重启后为空，首轮自动重新注入恢复状态。
+	// memStaged 是本轮已拼进 preamble、等发送结局才落标记的哈希:
+	// 发送失败清掉暂存,下一轮重新注入,不静默丢记忆恢复。
 	memInjectMu        sync.Mutex
 	memInjected        map[int]string
+	memStaged          map[int]string
 	runLoaded          map[int]bool
 	runStates          map[int]map[int]*RunState
 	runSeq             map[int]int64
@@ -1227,25 +1246,8 @@ func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
 		title = "图片消息"
 		preview = "[图片]"
 	}
-	// 编排说明每轮重算；它只进模型上下文，不写进对话记录。
-	// 待注入上下文(旁聊结论带回)同路拼入,注入后由 TakePreamble
-	// 清空待注入队列。机器人模式契约在 sendToBot 生成并追加。
-	preamble := a.orchPreamble(s)
-	// 记忆块+任务状态恢复（批 D）：新会话/重启后首轮、块变化后注入，
-	// 未变不重复。两种模式都注入——记忆是机器人级的，不分模式。
-	if mem := a.memoryRecoveryPreamble(s); mem != "" {
-		if preamble != "" {
-			preamble += "\n\n"
-		}
-		preamble += mem
-	}
-	if pending := s.pendingContextText(); pending != "" {
-		if preamble != "" {
-			preamble += "\n\n"
-		}
-		preamble += pending
-	}
-	s.PendingPreamble = preamble
+	// preamble(编排/记忆/待注入/契约)在 sendToBot 里统一拼:
+	// 桌面发送、重新生成、网关(移动端)轮次共用同一口径。
 	if len(s.Messages) == 0 {
 		s.Title = Clip(title, 48)
 	}
@@ -1406,6 +1408,8 @@ func (a *App) stopTurnWith(s *Session, cancelEngine bool) bool {
 	last.Streaming = false
 	last.Retry = nil
 	last.Elapsed = a.elapsedSince(last.At)
+	// 用户停止时 preamble 已取走的部分算已注入;没取走则不落标记。
+	a.confirmInjection(s)
 	a.finalizeExecReport(s, last, "用户停止生成")
 	a.recordRunEnd(s, last, RunStopped, "用户停止生成")
 	collapseReasoning(last)
@@ -1442,25 +1446,9 @@ func (a *App) sendToBot(s *Session, text string, images []ImageAttachment) {
 		}
 		m.Ack = briefAck(m.Brief)
 		m.AckFallback = true
-		if s.PendingPreamble != "" {
-			s.PendingPreamble += "\n\n"
-		}
-		s.PendingPreamble += briefPreamble(m.Brief)
-		// 长任务建文件化工作台（批 D）：四文件在家目录，过程进任务
-		// 文件不进长期记忆；纯答复不建。路径每轮注入，压缩后靠它重读。
-		if dir := a.ensureTaskWorkbench(s, m.Brief); dir != "" {
-			s.PendingPreamble += "\n" + workbenchPreamble(dir)
-		}
-		// 验证闭环:宿主按工作区标记发现验证命令注入,有写入必须
-		// 跑、失败修复重跑,汇报引用真实命令(见 validation_loop.go)。
-		ws := ""
-		if bot != nil {
-			ws = a.EffectiveWorkspace(bot)
-		}
-		s.PendingPreamble += validationPreamble(ws)
-		s.PendingPreamble += modelRolesPreamble(bot)
-		s.PendingPreamble += taskGraphPreamble
 	}
+	s.PendingPreamble = a.turnPreamble(s, bot, m.Brief)
+	s.preambleTaken = false
 	s.Messages = append(s.Messages, m)
 	// Run 事件日志先落 run/start（批 B）：进程随后被杀，重启靠它
 	// 认出这一轮没结束、从最近 checkpoint 恢复。
@@ -1694,10 +1682,22 @@ func (a *App) newBot(b Bot) (*Bot, error) {
 	b.Description = strings.TrimSpace(b.Description)
 	b.Instruction = strings.TrimSpace(b.Instruction)
 	b.Model = strings.TrimSpace(b.Model)
+	b.PlannerModel = strings.TrimSpace(b.PlannerModel)
+	b.ExecutorModel = strings.TrimSpace(b.ExecutorModel)
 	b.Thinking = strings.TrimSpace(b.Thinking)
 	b.Template = strings.TrimSpace(b.Template)
 	b.Permission = EffectivePermission(b.Permission)
+	if !ValidExecMode(b.DefaultExecMode) {
+		return nil, fmt.Errorf("对话模式不合法: %q", b.DefaultExecMode)
+	}
 	b.DefaultExecMode = NormalizeExecMode(b.DefaultExecMode)
+	for _, f := range []struct{ name, model string }{
+		{"模型", b.Model}, {"规划/审查模型", b.PlannerModel}, {"执行模型", b.ExecutorModel},
+	} {
+		if err := a.validateBotModel(f.name, f.model); err != nil {
+			return nil, err
+		}
+	}
 	var tpl *BotTemplate
 	if b.Template != "" {
 		tpl = a.BotTemplateByKey(b.Template)
@@ -1783,6 +1783,23 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	candidate.Model = model
 	candidate.PlannerModel = strings.TrimSpace(patch.PlannerModel)
 	candidate.ExecutorModel = strings.TrimSpace(patch.ExecutorModel)
+	// 模型名校验只管改动的值:换过供应商后旧模型不在清单里,
+	// 编辑其它字段不该被卡死(选择器仍列出旧值供改选);新改的
+	// 值不在清单里保存时明示报错,不静默落一个派单必挂的配置。
+	for _, f := range []struct{ name, old, next string }{
+		{"模型", bot.Model, model},
+		{"规划/审查模型", bot.PlannerModel, candidate.PlannerModel},
+		{"执行模型", bot.ExecutorModel, candidate.ExecutorModel},
+	} {
+		if f.next != strings.TrimSpace(f.old) {
+			if err := a.validateBotModel(f.name, f.next); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if !ValidExecMode(patch.DefaultExecMode) {
+		return nil, fmt.Errorf("对话模式不合法: %q", patch.DefaultExecMode)
+	}
 	candidate.Thinking = thinking
 	candidate.Permission = permission
 	candidate.Env = normalizeBotEnv(patch.Env)
@@ -1804,9 +1821,7 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 	bot.Permission = permission
 	bot.Workspace = abs
 	bot.Env = normalizeBotEnv(patch.Env)
-	if ValidExecMode(patch.DefaultExecMode) {
-		bot.DefaultExecMode = patch.DefaultExecMode
-	}
+	bot.DefaultExecMode = NormalizeExecMode(patch.DefaultExecMode)
 	if strings.TrimSpace(patch.Icon) != "" {
 		bot.Icon = patch.Icon
 		bot.Color = patch.Color
@@ -2184,8 +2199,7 @@ func (a *App) BeginGatewayTurn(sessionID int, text string) int {
 	mode := a.EffectiveExecMode(s)
 	assistant := &Message{ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true, ExecMode: mode}
 	if mode == ExecModeRobot {
-		// 移动端轮次同样生成契约,桌面先回复/汇报核对口径一致;
-		// 契约 preamble 由网关侧发送路径决定,桌面只做投影。
+		// 移动端轮次同样生成契约,先回复/汇报核对口径与桌面一致。
 		assistant.Brief = inheritBrief(s, text)
 		if assistant.Brief == nil {
 			assistant.Brief = newTaskBrief(text)
@@ -2193,6 +2207,11 @@ func (a *App) BeginGatewayTurn(sessionID int, text string) int {
 		assistant.Ack = briefAck(assistant.Brief)
 		assistant.AckFallback = true
 	}
+	// preamble 与桌面发送同一份拼装(编排/记忆/待注入/契约…),
+	// 网关发送路径 TakePreamble 后拼到 prompt 前,不再静默降级
+	// 成无契约无记忆的裸发送。
+	s.PendingPreamble = a.turnPreamble(s, a.BotByID(s.BotID), assistant.Brief)
+	s.preambleTaken = false
 	s.Messages = append(s.Messages,
 		&Message{ID: a.id(), Role: RoleUser, Text: text, At: a.now()},
 		assistant,
@@ -2500,6 +2519,10 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			m.Streaming = false
 			m.Retry = nil
 			m.Elapsed = a.elapsedSince(m.At)
+			if m.Compact == nil {
+				// 本轮真送达并跑完:注入标记这时才落(见 orch_prompt.go)。
+				a.confirmInjection(s)
+			}
 			a.finalizeExecReport(s, m, "")
 			a.recordRunEnd(s, m, RunDone, "")
 			collapseReasoning(m)
@@ -2587,6 +2610,8 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 		m.Retry = nil
 		m.Failed = true
 		m.Elapsed = a.elapsedSince(m.At)
+		// 发送失败不算注入:记忆/待注入上下文下一轮重注入。
+		a.rollbackInjection(s)
 		a.finalizeExecReport(s, m, reason)
 		if interruptedReason(reason) {
 			// 机器人进程被杀/连接断：不是普通失败，转断点恢复提示，

@@ -171,12 +171,53 @@ func (a *App) forgetLeaderMemoryScope(leaderID int) int {
 	return n
 }
 
+// turnPreamble 拼一轮发送前要进模型上下文的全部宿主说明:编排、
+// 记忆恢复、待注入上下文,机器人模式再加契约/工作台/验证闭环/
+// 模型分工/任务图。桌面发送与网关(移动端)轮次共用这一份拼装,
+// 两条路径口径一致,不再出现网关轮次没契约 preamble 却生成汇报
+// 核对的降级。只进模型上下文,不写进对话记录。
+func (a *App) turnPreamble(s *Session, bot *Bot, brief *TaskBrief) string {
+	var parts []string
+	if orch := a.orchPreamble(s); orch != "" {
+		parts = append(parts, orch)
+	}
+	// 记忆块+任务状态恢复（批 D）：新会话/重启后首轮、块变化后注入，
+	// 未变不重复。两种模式都注入——记忆是机器人级的，不分模式。
+	if mem := a.memoryRecoveryPreamble(s); mem != "" {
+		parts = append(parts, mem)
+	}
+	if pending := s.pendingContextText(); pending != "" {
+		parts = append(parts, pending)
+	}
+	if brief != nil {
+		robot := briefPreamble(brief)
+		// 长任务建文件化工作台（批 D）：四文件在家目录，过程进任务
+		// 文件不进长期记忆；纯答复不建。路径每轮注入，压缩后靠它重读。
+		if dir := a.ensureTaskWorkbench(s, brief); dir != "" {
+			robot += "\n" + workbenchPreamble(dir)
+		}
+		// 验证闭环:宿主按工作区标记发现验证命令注入,有写入必须
+		// 跑、失败修复重跑,汇报引用真实命令(见 validation_loop.go)。
+		ws := ""
+		if bot != nil {
+			ws = a.EffectiveWorkspace(bot)
+		}
+		robot += validationPreamble(ws)
+		robot += modelRolesPreamble(bot)
+		robot += taskGraphPreamble
+		parts = append(parts, robot)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
 // OrchPreambleFor 供测试/调试读取当前会注入的说明。
 func (a *App) OrchPreambleFor(sessionID int) string {
 	return a.orchPreamble(a.SessionByID(sessionID))
 }
 
 // TakePreamble 取走本轮预计算的编排说明；只应在发送时调用一次。
+// 取走不等于送达:待注入上下文移到 PendingContextTaken 等发送结局,
+// 成功才丢弃(confirmInjection),失败放回队列(rollbackInjection)。
 func (a *App) TakePreamble(sessionID int) string {
 	s := a.SessionByID(sessionID)
 	if s == nil || s.PendingPreamble == "" {
@@ -184,7 +225,52 @@ func (a *App) TakePreamble(sessionID int) string {
 	}
 	out := s.PendingPreamble
 	s.PendingPreamble = ""
-	// 待注入上下文已随 preamble 进模型,清空队列避免下一轮重复注入。
-	s.PendingContext = nil
+	s.preambleTaken = true
+	if len(s.PendingContext) > 0 {
+		s.PendingContextTaken = append(s.PendingContextTaken, s.PendingContext...)
+		s.PendingContext = nil
+	}
 	return out
+}
+
+// confirmInjection 在本轮发送成功收尾时落注入标记:记忆哈希记为
+// 已注入、待注入上下文丢弃。preamble 还没被取走就收尾(停止太快/
+// 发送路径没跑到)时不算注入,清暂存让下一轮重注入。
+func (a *App) confirmInjection(s *Session) {
+	if s == nil {
+		return
+	}
+	a.memInjectMu.Lock()
+	if hash, staged := a.memStaged[s.ID]; staged {
+		if s.preambleTaken {
+			if a.memInjected == nil {
+				a.memInjected = map[int]string{}
+			}
+			a.memInjected[s.ID] = hash
+		}
+		delete(a.memStaged, s.ID)
+	}
+	a.memInjectMu.Unlock()
+	if s.preambleTaken {
+		s.PendingContextTaken = nil
+	}
+	s.preambleTaken = false
+}
+
+// rollbackInjection 在本轮发送失败时撤销注入标记:记忆暂存清掉、
+// 已取走的待注入上下文放回队列,下一轮重新注入,不静默丢。模型
+// 中途失败时它可能已看过这段上下文,重注入一份重复但无害,好过
+// 旁聊结论/记忆恢复无声消失。
+func (a *App) rollbackInjection(s *Session) {
+	if s == nil {
+		return
+	}
+	a.memInjectMu.Lock()
+	delete(a.memStaged, s.ID)
+	a.memInjectMu.Unlock()
+	if len(s.PendingContextTaken) > 0 {
+		s.PendingContext = append(s.PendingContextTaken, s.PendingContext...)
+		s.PendingContextTaken = nil
+	}
+	s.preambleTaken = false
 }

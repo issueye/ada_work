@@ -202,8 +202,10 @@ export function apply(ctx: Ctx, config?: Config): void {
           joinCondition: { type: "string", description: "可选:汇合条件——依赖都回什么才算可继续" },
           role: {
             type: "string",
-            enum: ["planner", "executor"],
-            description: "可选:模型分工角色。planner=规划/审查(用机器人设定的规划模型),executor=批量执行(用执行模型);未配置分工模型时跟随档案/主模型",
+            // 不设 enum:schema 层会先于 handler 拒绝 "Planner" 这类
+            // 大小写变体,handler 的归一就成死代码;非法值由 handler
+            // 明示报错。
+            description: "可选:模型分工角色 planner 或 executor(大小写不敏感)。planner=规划/审查(用机器人设定的规划模型),executor=批量执行(用执行模型);未配置分工模型时跟随档案/主模型并明示降级",
           },
           expectedOutput: {
             type: "string",
@@ -244,13 +246,23 @@ export function apply(ctx: Ctx, config?: Config): void {
 
       // 模型分工:role 决定用机器人设定的规划/执行模型(环境注入,
       // 白名单只含 ADA_BOT_* 身份变量);未配置则档案模型不变。
-      const role = String((args && args.role) || "").trim()
+      // role 归一大小写/空白;非法值明示报错让模型改对,不静默
+      // 当未指定降级到档案模型。
+      const role = String((args && args.role) || "").trim().toLowerCase()
+      if (role !== "" && role !== "planner" && role !== "executor") {
+        return fail("role 不合法: " + role + "(只能是 planner 或 executor;不填表示跟随档案/主模型)")
+      }
       let roleModel = ""
       if (role === "planner" || role === "executor") {
         try {
           roleModel = String(expandEnv(role === "planner" ? "${ADA_BOT_PLANNER_MODEL}" : "${ADA_BOT_EXECUTOR_MODEL}") || "").trim()
         } catch (e) { roleModel = "" }
       }
+      // role 已指定但该分工模型未配置:明示降级到档案/主模型,
+      // 不让汇报看起来像用了分工模型。
+      const roleNote = role !== "" && roleModel === ""
+        ? "role=" + role + " 的分工模型未配置,本子任务已降级跟随档案/主模型。"
+        : ""
       let res: SubagentResult
       try {
         res = await runSubagent({
@@ -296,6 +308,7 @@ export function apply(ctx: Ctx, config?: Config): void {
       let status = String(res.status || "")
       if (status === "") status = res.error ? "error" : "ok"
       if (rerouted !== "") text = rerouted + "\n" + text
+      if (roleNote !== "") text = roleNote + "\n" + text
       let prefix = "[" + status + "] " + name + " · " + String(res.steps || 0) + " 步 / " + String(res.toolCalls || 0) + " 次工具"
       if (res.childSessionId) prefix += " · 子会话 " + res.childSessionId
 

@@ -432,3 +432,37 @@ func TestJSSubagentBriefAndExpectedOutput(t *testing.T) {
 		t.Fatalf("details 应留契约/预期产出: %+v", details.Subagent)
 	}
 }
+
+// role 归一:大小写变体可用且 details 记归一值;非法 role 明示
+// 报错不静默降级;分工模型未配置时结果明示降级。
+func TestJSSubagentRoleNormalize(t *testing.T) {
+	fake := &fakeSubagent{}
+	_, reg, sessions, _ := mountSubagentHelper(t, subagentConfig(), fake)
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub-role"})
+	kernaltest.NoErr(t, err)
+	ctx := session.WithSession(context.Background(), sess)
+	invoke := func(args string) seamtools.Result {
+		t.Helper()
+		res, err := reg.Invoke(ctx, seamtools.CallInfo{
+			ID: "call-role", Name: "subagent", SessionID: sess.ID(), Args: json.RawMessage(args),
+		})
+		if err != nil {
+			t.Fatalf("调用失败: %v", err)
+		}
+		return res
+	}
+	res := invoke(`{"description":"x","prompt":"y","role":" Planner "}`)
+	if res.Status != seamtools.StatusOK {
+		t.Fatalf("role 大小写变体应归一可用: %+v", res)
+	}
+	if !strings.Contains(string(res.Details), `"role":"planner"`) {
+		t.Fatalf("details 应记归一 role: %s", res.Details)
+	}
+	if !strings.Contains(res.Content[0].Text, "分工模型未配置") {
+		t.Fatalf("分工未配置应明示降级: %q", res.Content[0].Text)
+	}
+	res = invoke(`{"description":"x","prompt":"y","role":"reviewer"}`)
+	if res.Status != seamtools.StatusError || !strings.Contains(res.Content[0].Text, "role 不合法") {
+		t.Fatalf("非法 role 应明示报错: %+v", res)
+	}
+}

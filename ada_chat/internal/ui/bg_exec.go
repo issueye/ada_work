@@ -75,7 +75,7 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 	}
 	right := func() {
 		u.bgExecTools(c, tk, m)
-		if cost := u.App.CostLine(s); cost != "" {
+		if cost := u.bgExecCost(s, m); cost != "" {
 			reportSection(c, tk, "本轮成本", []string{cost})
 		}
 		reportSection(c, tk, "子任务任务图", app.TaskGraphLines(app.TaskGraph(m)))
@@ -129,6 +129,21 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 			})
 		})
 	})
+}
+
+// bgExecCost 是弹窗「本轮成本」冻结值:已收尾认汇报落盘成本/
+// 本轮快照,回看旧轮次不串下一轮用量;执行中才读实时用量。
+func (u *UI) bgExecCost(s *app.Session, m *app.Message) string {
+	if m.Report != nil && m.Report.Cost != "" {
+		return m.Report.Cost
+	}
+	if frozen := u.App.TurnCostLine(m); frozen != "" {
+		return frozen
+	}
+	if m.Streaming {
+		return u.App.CostLine(s)
+	}
+	return ""
 }
 
 // bgExecMeta 是弹窗顶部一行元信息:状态/已用时/思考占比/工具数/当前步。

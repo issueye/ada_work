@@ -70,8 +70,13 @@ func mainExecMode(b *Bot) string {
 }
 
 // EffectiveExecMode 折算会话实际对话模式：会话显式设置 > 机器人默认设置 >
-// 按会话类型默认（主会话机器人模式、旁聊/任务 AGENT 模式）。
+// 按会话类型默认（主会话机器人模式、旁聊 AGENT 模式）。任务会话钉
+// AGENT:它是编排派单的执行面,结果交回 leader,不走接活契约/先回复/
+// 汇报,机器人默认模式不能把它带偏。
 func (a *App) EffectiveExecMode(s *Session) string {
+	if s != nil && s.TaskID != 0 {
+		return ExecModeAgent
+	}
 	if s != nil {
 		if m := NormalizeExecMode(s.ExecMode); m != "" {
 			return m
@@ -92,6 +97,17 @@ func (a *App) EffectiveExecMode(s *Session) string {
 // 如需改模式新建会话。保留函数只为明确报错,不静默改模式。
 func (a *App) SetSessionExecMode(sessionID int, mode string) error {
 	return fmt.Errorf("对话模式在创建时选定,不能中途切换;如需改模式请新建会话")
+}
+
+// SetCreateExecMode 记住侧栏新建 switch 的待创建模式,落盘;重启后
+// switch 恢复上次选择,不每次回落机器人模式。非法值报错不静默改。
+func (a *App) SetCreateExecMode(mode string) error {
+	if !ValidExecMode(mode) {
+		return fmt.Errorf("对话模式不合法: %q", mode)
+	}
+	a.Prefs.CreateExecMode = NormalizeExecMode(mode)
+	a.persist()
+	return nil
 }
 
 // SetBotDefaultExecMode 设置机器人默认对话模式（空串=按会话类型默认），落盘。
@@ -140,11 +156,23 @@ func (a *App) normalizeSessionKinds() {
 			b.DefaultExecMode = NormalizeExecMode(b.DefaultExecMode)
 		}
 	}
+	a.Prefs.CreateExecMode = NormalizeExecMode(a.Prefs.CreateExecMode)
 	for _, s := range a.Sessions {
 		if s == nil {
 			continue
 		}
 		s.ExecMode = NormalizeExecMode(s.ExecMode)
+		if s.TaskID != 0 {
+			// 任务会话钉 AGENT(见 EffectiveExecMode):旧数据里被
+			// 机器人默认带成 robot 的一并归一,之后固定。
+			s.ExecMode = ExecModeAgent
+		}
+		if len(s.PendingContextTaken) > 0 {
+			// 上一进程取走了待注入上下文却没等到发送结局就退出:
+			// 放回队列下一轮重注入,不静默丢。
+			s.PendingContext = append(s.PendingContextTaken, s.PendingContext...)
+			s.PendingContextTaken = nil
+		}
 		for _, m := range s.Messages {
 			if m != nil {
 				m.ExecMode = NormalizeExecMode(m.ExecMode)
@@ -223,6 +251,22 @@ func pickMainSession(chats []*Session) *Session {
 		}
 	}
 	return chats[0]
+}
+
+// NewBotSessionMode 预测 NewBotSession 新建会话的定性模式,供
+// 菜单文案在点之前明示(托盘「新建对话（机器人模式）」)。
+func (a *App) NewBotSessionMode(botID int) string {
+	bot := a.BotByID(botID)
+	if bot == nil {
+		return ExecModeAgent
+	}
+	if a.MainSession(botID) == nil {
+		return mainExecMode(bot)
+	}
+	if m := NormalizeExecMode(bot.DefaultExecMode); m != "" {
+		return m
+	}
+	return ExecModeAgent
 }
 
 // assignNewSessionKind 给新建普通会话定类型：机器人还没有主会话时新会话

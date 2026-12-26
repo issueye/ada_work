@@ -39,10 +39,19 @@ type trayPanelEntry struct {
 
 // trayPanelEntries 每帧按实时状态生成，面板和原生菜单共用。
 func (a *trayApp) trayPanelEntries() []trayPanelEntry {
+	// 新建对话带模式:模式创建时定性,菜单点之前明示会建成哪种。
+	newLabel := "新建对话"
+	if botID := a.trayTargetBotID(); botID != 0 {
+		if a.state.NewBotSessionMode(botID) == app.ExecModeRobot {
+			newLabel += "（机器人模式）"
+		} else {
+			newLabel += "（AGENT 模式）"
+		}
+	}
 	entries := []trayPanelEntry{
 		{ID: "show", Label: "显示主窗口", Hint: "单击图标", Icon: lucide.AppWindow(), Act: a.showMainWindow},
 		{ID: "hide", Label: "隐藏到托盘", Disabled: a.win == nil, Icon: lucide.Minimize2(), Act: a.hideMainWindowToTray},
-		{ID: "new-chat", Label: "新建对话", Disabled: a.state == nil || len(a.state.Bots) == 0, Icon: lucide.Plus(), Act: a.newConversation},
+		{ID: "new-chat", Label: newLabel, Disabled: a.state == nil || len(a.state.Bots) == 0, Icon: lucide.Plus(), Act: a.newConversation},
 		{Sep: true},
 		{Section: true, Label: "最近对话"},
 	}

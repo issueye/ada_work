@@ -126,6 +126,10 @@ type UI struct {
 	modelCtx         string
 	modelMax         string
 	modelSummary     string
+	// 单价草稿(USD/百万 token):输入/输出/缓存读,空=未配不估费用。
+	modelPriceIn     string
+	modelPriceOut    string
+	modelPriceCache  string
 	modelThinking    string
 	modelErr         string
 	providerTags     []string
@@ -439,6 +443,8 @@ func New(a *app.App) *UI {
 		botDraft:     app.Bot{Workspace: a.Workspace},
 		activeID:     a.ActiveID,
 		imageCache:   map[string]*mui.Bitmap{},
+		// switch 记住上次待创建模式,重启恢复,不每次回落机器人。
+		createMode:   app.NormalizeExecMode(a.Prefs.CreateExecMode),
 		botExpanded:  map[int]bool{},
 		botCollapsed: map[int]bool{},
 		processOpen:  map[int]bool{},

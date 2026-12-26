@@ -254,7 +254,10 @@ func TestMemoryRecoveryInjectionNewSessionAndRestart(t *testing.T) {
 			t.Fatalf("新会话注入缺 %q:\n%s", want, first)
 		}
 	}
-	// 未变不重复注入。
+	// 发送成功后落注入标记;未变不重复注入。标记不在拼 preamble
+	// 时落——发送失败要能下一轮重注入(见 robot_stopgap_test)。
+	s1.preambleTaken = true
+	a.confirmInjection(s1)
 	if again := a.memoryRecoveryPreamble(s1); again != "" {
 		t.Fatalf("内容未变不应重复注入:\n%s", again)
 	}

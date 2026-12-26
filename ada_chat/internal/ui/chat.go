@@ -235,7 +235,7 @@ func (u *UI) conversationMenu(c *mui.Context, s *app.Session) {
 			overlay.MenuItem{Divider: true},
 		)
 	}
-	items = append(items, sideSessionMenuItems(s)...)
+	items = append(items, u.sideSessionMenuItems(s)...)
 	items = append(items,
 		overlay.MenuItem{Key: "pin", Label: pinLabel, Icon: pinIcon},
 		overlay.MenuItem{Key: "rename", Label: "重命名", Icon: lucide.Pencil()},

@@ -72,7 +72,7 @@ func TestTrayPanelEntries(t *testing.T) {
 	if !byID["hide"].Disabled {
 		t.Fatal("无窗口时「隐藏到托盘」应禁用")
 	}
-	if byID["show"].Label != "显示主窗口" || byID["new-chat"].Label != "新建对话" || byID["quit"].Label != "退出" {
+	if byID["show"].Label != "显示主窗口" || byID["new-chat"].Label != "新建对话（AGENT 模式）" || byID["quit"].Label != "退出" {
 		t.Fatalf("菜单文案不符合预期: %+v", byID)
 	}
 	if byID["show"].Icon == nil || byID["quit"].Icon == nil || byID["new-chat"].Icon == nil {
@@ -91,7 +91,7 @@ func TestTrayPanelEntries(t *testing.T) {
 		t.Fatalf("点对话行应切到第二条对话，ActiveID=%d", st.ActiveID)
 	}
 	byID["new-chat"].Act()
-	if n := len(st.Sessions); n != 3 || st.Current() == nil || st.Current().Title != "新对话" {
+	if n := len(st.Sessions); n != 3 || st.Current() == nil || st.Current().Title != "旁聊" {
 		t.Fatalf("新建对话应生成并切到新会话: sessions=%d current=%+v", n, st.Current())
 	}
 	byID["quit"].Act()
@@ -164,12 +164,12 @@ func TestTrayPanelClick(t *testing.T) {
 			_ = f.Close()
 		}
 	}
-	for _, label := range []string{"显示主窗口", "隐藏到托盘", "新建对话", "最近对话", "项目规划", "登录修复", "退出"} {
+	for _, label := range []string{"显示主窗口", "隐藏到托盘", "新建对话（AGENT 模式）", "最近对话", "项目规划", "登录修复", "退出"} {
 		if !tt.HasText(label) {
 			t.Fatalf("面板未显示 %q: %v", label, tt.Texts())
 		}
 	}
-	for _, name := range []string{"显示主窗口", "新建对话", "退出"} {
+	for _, name := range []string{"显示主窗口", "新建对话（AGENT 模式）", "退出"} {
 		if _, ok := tt.AccessByRole(mui.RoleMenuItem, name); !ok {
 			t.Fatalf("%q 不是可访问的菜单项", name)
 		}
@@ -193,10 +193,10 @@ func TestTrayPanelClick(t *testing.T) {
 	if v, ok := tt.AccessByRole(mui.RoleMenuItemRadio, "登录修复"); !ok || !v.Checked {
 		t.Fatalf("勾选应移到登录修复: %+v %v", v, ok)
 	}
-	if err := tt.Click("新建对话"); err != nil {
+	if err := tt.Click("新建对话（AGENT 模式）"); err != nil {
 		t.Fatalf("点击新建对话失败: %v", err)
 	}
-	if n := len(st.Sessions); n != 3 || st.Current() == nil || st.Current().Title != "新对话" {
+	if n := len(st.Sessions); n != 3 || st.Current() == nil || st.Current().Title != "旁聊" {
 		t.Fatalf("新建对话没有生效: sessions=%d current=%+v", n, st.Current())
 	}
 	if err := tt.Click("显示主窗口"); err != nil {

@@ -137,10 +137,12 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 		if isValidationTool(c) && c.State != ToolRunning {
 			label := validationLabel(c)
 			add(&r.Validation, label)
+			// 以最后一次验证结局为准:先过后挂算失败(不能被先前
+			// 的绿掩盖),挂了修复重跑过算通过。
 			if c.State == ToolFailed {
-				validationFailed = label
-			} else if validationPassed == "" {
-				validationPassed = label
+				validationFailed, validationPassed = label, ""
+			} else {
+				validationPassed, validationFailed = label, ""
 			}
 		}
 	}
@@ -150,26 +152,26 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	for _, link := range artifactLinks(text) {
 		add(&r.Artifacts, link)
 	}
-	if s != nil && s.Todo != nil {
-		for _, step := range s.Todo.Steps {
-			if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
-				add(&r.Validation, step.Content+"："+step.Evidence)
+	// plan 只认本轮更新过的步:上一轮的完成/未完成步不进本轮汇报。
+	for _, step := range turnTodoSteps(s, m.At) {
+		if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
+			add(&r.Validation, step.Content+"："+step.Evidence)
+		}
+		if step.Status != "completed" {
+			label := step.Content
+			if step.Status == "blocked" {
+				label += "（阻塞）"
+				add(&r.Risks, "计划步阻塞："+step.Content)
 			}
-			if step.Status != "completed" {
-				label := step.Content
-				if step.Status == "blocked" {
-					label += "（阻塞）"
-					add(&r.Risks, "计划步阻塞："+step.Content)
-				}
-				add(&r.Unfinished, label)
-			}
+			add(&r.Unfinished, label)
 		}
 	}
 	if validationFailed != "" {
 		add(&r.Risks, "验证失败："+validationFailed)
 	}
-	if len(r.Changes) > 0 && len(r.Validation) == 0 {
-		// 有写入无验证:明示风险,不让汇报看起来像已验证。
+	if len(r.Changes) > 0 && validationPassed == "" && validationFailed == "" {
+		// 有写入无验证工具记录:明示风险(plan evidence 自报不算
+		// 验证),不让汇报看起来像已验证。
 		add(&r.Risks, "有写入但无验证记录：未跑项目验证命令，改动未经测试确认")
 	}
 	if strings.TrimSpace(failReason) != "" {
@@ -187,7 +189,7 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	}
 	// 契约逐项核对:证据只认关联 plan 步与真实工具记录。
 	if m.Brief != nil {
-		r.Checks = checkBrief(m.Brief, s, r, checkEvidence{
+		r.Checks = checkBrief(m.Brief, s, m, r, checkEvidence{
 			validationPassed: validationPassed, validationFailed: validationFailed,
 			failed: strings.TrimSpace(failReason) != "",
 		})
@@ -221,34 +223,52 @@ type checkEvidence struct {
 	failed           bool
 }
 
-// checkBrief 逐项核对契约。判定顺序:关联 plan 步(完成+evidence=完成,
-// 未完成=未完成)→ 宿主客观证据(改动文件/验证通过/结论本身)→
-// 本轮失败则未完成 → 否则未核对,不冒充完成。
-func checkBrief(b *TaskBrief, s *Session, r *ExecReport, ev checkEvidence) []BriefCheck {
+// checkBrief 逐项核对契约。判定顺序:验证类条目先看最后一次验证
+// 结局(失败优先,不被 plan 自报掩盖)→ 本轮关联 plan 步(完成+
+// evidence+工具佐证=完成,有关联未完成=未完成,evidence 无佐证=
+// 未核对)→ 宿主客观证据(改动文件/验证通过/结论本身)→ 本轮失败
+// 则未完成 → 否则未核对,不冒充完成。plan 只认本轮更新过的步,
+// 上一轮的完成步不冒充本轮证据。
+func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvidence) []BriefCheck {
+	steps := turnTodoSteps(s, m.At)
 	var checks []BriefCheck
 	for _, it := range b.items() {
 		ck := BriefCheck{ID: it.ID, Text: it.Text, State: "unverified",
 			Evidence: "无关联 plan 证据，未核对"}
-		// 关联 plan 步:任一步完成且带 evidence 即有据;有关联但未完成
-		// 记未完成,不被客观证据掩盖。
-		linked, linkedDone := false, false
-		if s != nil && s.Todo != nil {
-			for _, step := range s.Todo.Steps {
-				if !containsRef(step.BriefRefs, it.ID) {
-					continue
-				}
-				linked = true
-				if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
+		isValidation := strings.Contains(it.Text, "测试") || strings.Contains(it.Text, "验证")
+		if isValidation && ev.validationFailed != "" {
+			ck.State = "unfinished"
+			ck.Evidence = "最后一次验证失败：" + ev.validationFailed
+			checks = append(checks, ck)
+			continue
+		}
+		// 关联 plan 步:任一步本轮完成、带 evidence 且有工具记录
+		// 佐证即有据;有关联但未完成记未完成,不被客观证据掩盖;
+		// evidence 无佐证只记未核对(不等于没做,不冒充完成)。
+		linked, linkedDone, uncorroborated := false, false, ""
+		for _, step := range steps {
+			if !containsRef(step.BriefRefs, it.ID) {
+				continue
+			}
+			linked = true
+			if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
+				if evidenceCorroborated(step.Evidence, m, r, ev) {
 					linkedDone = true
 					ck.State, ck.Done = "done", true
 					ck.Evidence = "plan「" + Clip(step.Content, 60) + "」证据：" + Clip(step.Evidence, 160)
 					break
 				}
+				uncorroborated = step.Evidence
 			}
 		}
 		if linked && !linkedDone {
-			ck.State = "unfinished"
-			ck.Evidence = "关联 plan 步未完成或无 evidence"
+			if uncorroborated != "" {
+				ck.State = "unverified"
+				ck.Evidence = "plan evidence 无工具记录佐证，未核对：" + Clip(uncorroborated, 120)
+			} else {
+				ck.State = "unfinished"
+				ck.Evidence = "关联 plan 步未完成或无 evidence"
+			}
 			checks = append(checks, ck)
 			continue
 		}
@@ -260,12 +280,9 @@ func checkBrief(b *TaskBrief, s *Session, r *ExecReport, ev checkEvidence) []Bri
 		case strings.Contains(it.Text, "改动并落盘") && len(r.Changes) > 0:
 			ck.State, ck.Done = "done", true
 			ck.Evidence = "改动文件：" + Clip(strings.Join(r.Changes, "、"), 160)
-		case (strings.Contains(it.Text, "测试") || strings.Contains(it.Text, "验证")) && ev.validationPassed != "":
+		case isValidation && ev.validationPassed != "":
 			ck.State, ck.Done = "done", true
 			ck.Evidence = ev.validationPassed
-		case (strings.Contains(it.Text, "测试") || strings.Contains(it.Text, "验证")) && ev.validationFailed != "":
-			ck.State = "unfinished"
-			ck.Evidence = ev.validationFailed
 		case (strings.Contains(it.Text, "分析结论") || strings.Contains(it.Text, "直接答复")) &&
 			r.Conclusion != "" && !isPlaceholderConclusion(r.Conclusion):
 			ck.State, ck.Done = "done", true
@@ -280,6 +297,51 @@ func checkBrief(b *TaskBrief, s *Session, r *ExecReport, ev checkEvidence) []Bri
 		checks = append(checks, ck)
 	}
 	return checks
+}
+
+// evidenceCorroborated 判断 plan evidence 有没有本轮真实工具记录
+// 佐证:evidence 是模型自报,单独不算完成证据。按 evidence 声称的
+// 类别找对应工具:验证类要最后一次验证通过,提交/推送要 shell
+// 真跑过 git,文件/改动类要有写入工具改动,真机/实测类宿主无从
+// 佐证(明示未核对,不冒充),其余要至少一个完成的工具记录。
+func evidenceCorroborated(evidence string, m *Message, r *ExecReport, ev checkEvidence) bool {
+	text := strings.ToLower(evidence)
+	containsAny := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(text, w) {
+				return true
+			}
+		}
+		return false
+	}
+	if containsAny("真机", "实测", "手动验证", "人工验证") {
+		return false
+	}
+	if containsAny("go test", "go vet", "go build", "npm test", "pytest", "cargo test",
+		"单测", "测试", "验证", "vet", "lint", "typecheck", "全量自检", "自检绿") {
+		return ev.validationPassed != ""
+	}
+	if m == nil {
+		return false
+	}
+	if containsAny("提交", "推送", "commit", "push") {
+		for _, c := range m.Tools {
+			if c != nil && c.State == ToolDone &&
+				strings.Contains(strings.ToLower(c.Args+" "+c.Details), "git ") {
+				return true
+			}
+		}
+		return false
+	}
+	if containsAny("改动", "落盘", "写入", "文件", ".go", ".ts", ".md", ".json") {
+		return len(r.Changes) > 0
+	}
+	for _, c := range m.Tools {
+		if c != nil && c.State == ToolDone {
+			return true
+		}
+	}
+	return false
 }
 
 func containsRef(refs []string, id string) bool {
@@ -568,7 +630,9 @@ func (a *App) finalizeExecReport(s *Session, m *Message, failReason string) {
 	}
 	m.Report = buildExecReport(s, m, failReason)
 	if m.Report != nil {
-		m.Report.Cost = a.CostLine(s)
+		// 成本认本轮用量快照冻结值,不读会话最近一轮用量:
+		// 本轮没报用量就空着,不串上一轮数字。
+		m.Report.Cost = a.TurnCostLine(m)
 	}
 	// 契约核对追加进工作台 deliverable.md（批 D，按消息 id 去重），
 	// 并刷新 task 记忆块进度；AGENT 轮次不生成汇报也不动工作台。

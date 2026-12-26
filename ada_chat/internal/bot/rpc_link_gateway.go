@@ -1018,7 +1018,21 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 		return nil, rpcLinkInvalid("消息不能为空或会话不存在")
 	}
 	g.setSessionTurn(d.BotID, rpcID, turn)
-	rep, err := b.cli.Prompt(ctx, rpcID, req.Text, req.Images...)
+	// preamble 与桌面发送同口径:编排/记忆/待注入/机器人契约由
+	// BeginGatewayTurn 拼好,这里取走拼到 prompt 前。发送失败时
+	// BotTurnFailed 会回滚注入标记,下一轮重注入。
+	promptText := req.Text
+	if !g.s.app.OnUI(func() {
+		if pre := g.s.app.TakePreamble(d.ID); pre != "" {
+			promptText = pre + "\n\n" + promptText
+		}
+	}) {
+		_ = g.s.app.OnUI(func() {
+			g.s.app.BotTurnFailed(d.BotID, turn, "桌面界面线程繁忙，preamble 未能拼入，本轮未发送")
+		})
+		return nil, fmt.Errorf("桌面界面线程繁忙，稍后重试")
+	}
+	rep, err := b.cli.Prompt(ctx, rpcID, promptText, req.Images...)
 	// 本轮已写进会话落盘历史;桌面 Supervisor 子进程里的同会话快照随之过期,
 	// 失效它的缓存,桌面下次发送时按落盘历史重新恢复,不会丢移动端这一轮,
 	// 也不会两个进程各写一份 seq。
@@ -1029,7 +1043,19 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 		})
 		return nil, err
 	}
-	_ = g.s.app.OnUI(func() { g.s.app.BotTurnDone(d.BotID, turn, rep.Text) })
+	_ = g.s.app.OnUI(func() {
+		// 用量先落本轮快照再收尾,汇报成本/按模型汇总与桌面轮次同口径。
+		if rep.Usage != nil {
+			g.s.app.BotUsage(d.BotID, turn, app.Usage{
+				InputTokens: rep.Usage.InputTokens, OutputTokens: rep.Usage.OutputTokens,
+				ReasoningTokens: rep.Usage.ReasoningTokens, CacheRead: rep.Usage.CacheRead,
+				ContextUsed: rep.Usage.ContextUsed, LastInputTokens: rep.Usage.LastInputTokens,
+				LastCacheRead: rep.Usage.LastCacheRead, ContextWindow: rep.Usage.ContextWindow,
+				Model: rep.Usage.Model,
+			})
+		}
+		g.s.app.BotTurnDone(d.BotID, turn, rep.Text)
+	})
 	return json.Marshal(rep)
 }
 

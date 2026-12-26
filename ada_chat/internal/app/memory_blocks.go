@@ -509,7 +509,12 @@ func (a *App) memoryRecoveryPreamble(s *Session) string {
 		a.memInjectMu.Unlock()
 		return ""
 	}
-	a.memInjected[s.ID] = hash
+	// 只暂存不落标记:preamble 拼好不等于已送达模型。发送成功
+	// (confirmInjection)才写 memInjected;失败清暂存,下一轮重注入。
+	if a.memStaged == nil {
+		a.memStaged = map[int]string{}
+	}
+	a.memStaged[s.ID] = hash
 	a.memInjectMu.Unlock()
 	// 任务摘要只在每进程每会话首次注入时带（新会话/重启恢复）；之后
 	// plan 变化不反复塞摘要，模型按工作台路径自己读四文件。

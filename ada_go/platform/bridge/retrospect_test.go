@@ -597,3 +597,60 @@ func TestJSSessionRetrospectSkipsSkillWithoutHostExtension(t *testing.T) {
 		t.Fatalf("跳过也要上报: %+v", got)
 	}
 }
+
+// promptCaptureLLM 记录回顾提示词,守住字数上限明示给模型。
+type promptCaptureLLM struct {
+	fakeLLM
+	system string
+}
+
+func (p *promptCaptureLLM) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
+	for _, m := range req.Messages {
+		p.system += m.Text() + "\n"
+	}
+	return p.fakeLLM.Complete(ctx, req)
+}
+
+func (p *promptCaptureLLM) Stream(ctx context.Context, req llm.Request, onDelta func(llm.Delta) error) (llm.Response, error) {
+	return p.Complete(ctx, req)
+}
+
+// 回顾字数对齐:单条记忆上限与宿主记忆块条目上限同为 300 字,
+// 提示词明示,模型写超也在插件侧收口到 300(不带省略号溢出),
+// 不等宿主拒写才发现。
+func TestJSSessionRetrospectMemoryCharsAligned(t *testing.T) {
+	host := memoryHost()
+	app, sessions, _ := mountRetrospect(t, host, map[string]any{"minChars": 40})
+	long := strings.Repeat("偏", 500)
+	model := &promptCaptureLLM{fakeLLM: fakeLLM{text: `{"action":"remember","reason":"长记忆","kinds":["总结"],"memories":[` +
+		`{"text":"` + long + `","tags":[],"importance":4,"block":"user"}]}`}}
+	raw, err := app.Root().Service("llm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.(*llm.Registry).Register(model); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "review-chars"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := app.Root().Service("retrospect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.(methodCaller).Call(session.WithSession(context.Background(), sess), "review", reviewPayload()); err != nil {
+		t.Fatalf("回顾失败: %v", err)
+	}
+	if !strings.Contains(model.system, "每条不超过 300 字") {
+		t.Fatalf("提示词应明示记忆字数上限: %s", model.system)
+	}
+	writes, _ := host.snapshot()
+	if len(writes) != 1 {
+		t.Fatalf("应写入 1 条: %d", len(writes))
+	}
+	text, _ := writes[0]["text"].(string)
+	if n := len([]rune(text)); n > 300 {
+		t.Fatalf("记忆应收口到宿主上限 300 字,实际 %d", n)
+	}
+}

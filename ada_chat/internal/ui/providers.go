@@ -445,6 +445,9 @@ func modelSummary(m app.ModelSpec) string {
 	if m.Thinking != "" {
 		parts = append(parts, "思考 "+m.Thinking)
 	}
+	if m.PriceInputPerM > 0 || m.PriceOutputPerM > 0 {
+		parts = append(parts, "单价 $"+priceText(m.PriceInputPerM)+"/$"+priceText(m.PriceOutputPerM)+" 每百万")
+	}
 	if len(parts) == 0 {
 		return "未设置参数"
 	}
@@ -465,6 +468,30 @@ func (u *UI) openModelEditor(index int) {
 	u.modelCtx = intText(m.ContextWindow)
 	u.modelMax = intText(m.MaxOutput)
 	u.modelSummary = intText(m.SummaryThreshold)
+	u.modelPriceIn = priceText(m.PriceInputPerM)
+	u.modelPriceOut = priceText(m.PriceOutputPerM)
+	u.modelPriceCache = priceText(m.PriceCacheReadPerM)
+}
+
+// priceText 把单价格式化成输入框文本:0 显示空(未配),其余去尾零。
+func priceText(v float64) string {
+	if v <= 0 {
+		return ""
+	}
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+// parsePrice 接受空串(0=未配);负数与非数字给出可读错误。
+func parsePrice(s string) (float64, string) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, ""
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || v < 0 {
+		return 0, "必须是非负数字"
+	}
+	return v, ""
 }
 
 func intText(n int) string {
@@ -540,6 +567,21 @@ func (u *UI) modelEditorFields(c *mui.Context) {
 				Variant: field.InputOutlined, Placeholder: "80",
 			}).Label("摘要阈值")
 		})
+		settingsFieldRowSized(c, "输入单价", "USD/百万 token；填了汇报才估算费用，留空不估。", false, spaceXL, func() {
+			kit.Input(c, &u.modelPriceIn, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: "如 0.5",
+			}).Label("输入单价")
+		})
+		settingsFieldRowSized(c, "输出单价", "USD/百万 token；与输入单价一起决定费用估算。", false, spaceXL, func() {
+			kit.Input(c, &u.modelPriceOut, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: "如 1.5",
+			}).Label("输出单价")
+		})
+		settingsFieldRowSized(c, "缓存读单价", "USD/百万 token；留空按输入单价计缓存命中部分。", false, spaceXL, func() {
+			kit.Input(c, &u.modelPriceCache, field.InputProps{
+				Variant: field.InputOutlined, Placeholder: "如 0.05",
+			}).Label("缓存读单价")
+		})
 		settingsFieldRowSized(c, "思考级别", "模型默认使用的思考级别；点选标签，× 可移除，也可新增自定义标签。", false, spaceXL, func() {
 			before := u.modelThinking
 			removeTag := ""
@@ -613,9 +655,25 @@ func (u *UI) commitModel(p *app.Provider) bool {
 		u.modelErr = "摘要阈值" + err
 		return false
 	}
+	priceIn, perr := parsePrice(u.modelPriceIn)
+	if perr != "" {
+		u.modelErr = "输入单价" + perr
+		return false
+	}
+	priceOut, perr := parsePrice(u.modelPriceOut)
+	if perr != "" {
+		u.modelErr = "输出单价" + perr
+		return false
+	}
+	priceCache, perr := parsePrice(u.modelPriceCache)
+	if perr != "" {
+		u.modelErr = "缓存读单价" + perr
+		return false
+	}
 	m := app.ModelSpec{
 		ID: id, ContextWindow: ctx, MaxOutput: maxOut,
 		SummaryThreshold: summary, Thinking: strings.TrimSpace(u.modelThinking),
+		PriceInputPerM: priceIn, PriceOutputPerM: priceOut, PriceCacheReadPerM: priceCache,
 	}
 	if u.modelEdit >= 0 && u.modelEdit < len(p.Models) {
 		p.Models[u.modelEdit] = m

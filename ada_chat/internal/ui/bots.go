@@ -364,10 +364,14 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		// 崩溃后正在等下一次自动重启:同样要能「停下来」。
 		stopLabel, stopEnabled = "停止自动重启", true
 	}
+	mainLabel := "打开主会话"
+	if main := u.App.MainSession(b.ID); main != nil {
+		mainLabel += "（" + execModeLabel(u.App.EffectiveExecMode(main)) + "）"
+	}
 	items := []overlay.MenuItem{
-		{Key: "main", Label: "打开主会话", Icon: lucide.MessageSquare()},
-		// 旁聊不分类型:模式跟随侧栏新建 switch 的当前状态。
-		{Key: "new-side", Label: "新建旁聊", Icon: lucide.MessageSquarePlus()},
+		{Key: "main", Label: mainLabel, Icon: lucide.MessageSquare()},
+		// 旁聊模式跟随侧栏新建 switch,菜单项带模式,点之前明示定性。
+		{Key: "new-side", Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）", Icon: lucide.MessageSquarePlus()},
 		{Key: "board", Label: "看板", Icon: lucide.ListTodo()},
 		{Key: "collab", Label: "协作", Icon: lucide.Users()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
@@ -680,14 +684,19 @@ func (u *UI) openBotEdit(b *app.Bot) {
 	u.botSoulOrig = soul
 	u.botSoulTruncated = truncated
 	u.botDraft = app.Bot{
-		Soul:            soul,
-		Name:            b.Name,
-		Description:     b.Description,
-		Instruction:     b.Instruction,
-		Workspace:       b.Workspace,
-		Permission:      app.EffectivePermission(b.Permission),
-		Icon:            b.Icon,
-		Model:           b.Model,
+		Soul:        soul,
+		Name:        b.Name,
+		Description: b.Description,
+		Instruction: b.Instruction,
+		Workspace:   b.Workspace,
+		Permission:  app.EffectivePermission(b.Permission),
+		Icon:        b.Icon,
+		Model:       b.Model,
+		// 分工模型与单轮预算必须回填:表单保存走 UpdateBot 全量
+		// patch,漏回填等于编辑一次就静默清空分工/预算。
+		PlannerModel:    b.PlannerModel,
+		ExecutorModel:   b.ExecutorModel,
+		TurnTokenBudget: b.TurnTokenBudget,
 		Thinking:        b.Thinking,
 		Color:           b.Color,
 		DefaultExecMode: b.DefaultExecMode,

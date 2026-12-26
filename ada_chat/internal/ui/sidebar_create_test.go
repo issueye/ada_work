@@ -161,8 +161,8 @@ func TestSidebarCreateToggleSwitchesMode(t *testing.T) {
 	}
 }
 
-// TestBotContextMenuSingleSideSession 守住右键菜单旁聊不分类型:只保留
-// 「新建旁聊」一项,模式跟随侧栏新建 switch 的当前状态(switch 开=AGENT)。
+// TestBotContextMenuSingleSideSession 守住右键菜单旁聊只保留一项
+// 且带模式标注:模式跟随侧栏新建 switch 的当前状态(switch 开=AGENT)。
 func TestBotContextMenuSingleSideSession(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}
@@ -178,8 +178,8 @@ func TestBotContextMenuSingleSideSession(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	menuFrame(t, tt, "小A")
-	if _, ok := tt.Find("新建旁聊"); !ok {
-		t.Fatalf("右键菜单应有「新建旁聊」: %v", tt.Texts())
+	if _, ok := tt.Find("新建旁聊（AGENT 模式）"); !ok {
+		t.Fatalf("右键菜单应有「新建旁聊（AGENT 模式）」: %v", tt.Texts())
 	}
 	for _, gone := range []string{"新建机器人旁聊", "新建 AGENT 旁聊"} {
 		if _, ok := tt.Find(gone); ok {
@@ -187,7 +187,7 @@ func TestBotContextMenuSingleSideSession(t *testing.T) {
 		}
 	}
 	shot(t, tt, "bot-menu-side.png")
-	choose(t, tt, "新建旁聊")
+	choose(t, tt, "新建旁聊（AGENT 模式）")
 	s := a.SessionByID(a.ActiveID)
 	if s == nil || !s.IsSideSession() || s.ExecMode != app.ExecModeAgent {
 		t.Fatalf("旁聊应跟随 switch 定性为 AGENT 模式: %+v", s)

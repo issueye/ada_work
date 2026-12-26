@@ -251,11 +251,11 @@ func (a *trayApp) hideMainWindowToTray() {
 	a.win.Hide()
 }
 
-// newConversation 给当前对话的机器人开一条新会话。没有当前机器人时取
-// 工作台里的第一个机器人；没有机器人就把窗口带到引导页。
-func (a *trayApp) newConversation() {
+// trayTargetBotID 是托盘新建对话的目标机器人:当前对话的机器人,
+// 没有时取第一个;菜单文案与实际新建共用同一判定。
+func (a *trayApp) trayTargetBotID() int {
 	if a == nil || a.state == nil {
-		return
+		return 0
 	}
 	botID := 0
 	if s := a.state.Current(); s != nil {
@@ -267,6 +267,16 @@ func (a *trayApp) newConversation() {
 			botID = a.state.Bots[0].ID
 		}
 	}
+	return botID
+}
+
+// newConversation 给当前对话的机器人开一条新会话。没有当前机器人时取
+// 工作台里的第一个机器人；没有机器人就把窗口带到引导页。
+func (a *trayApp) newConversation() {
+	if a == nil || a.state == nil {
+		return
+	}
+	botID := a.trayTargetBotID()
 	if botID != 0 {
 		if s, err := a.state.NewBotSession(botID); err == nil {
 			if a.view != nil {

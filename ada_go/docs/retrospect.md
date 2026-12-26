@@ -75,13 +75,13 @@ preset 的 `patch` 作用于 `retrospect`:
 | `retrospect` | `enabled` | `true` | 关掉后完全不触发(连模型都不调用) |
 | | `timeoutMs` | 120000 | 一次回顾的总预算(模型 + 写记忆),即后台监听的任务上限 |
 | | `minChars` | 200 | 一轮的问答总字数低于它就不问模型 |
-| | `maxTranscriptChars` | 6000 | 每段送进提示的字数上限 |
+| | `maxTranscriptChars` | 4000 | 每段送进提示的字数上限(与 agent-loop 事件每段截断 4000 对齐,配更大也拿不到更多) |
 | | `model` | 空 | 空表示用 provider 声明的第一个模型 |
 | | `maxTokens` | 4096 | 判定与记忆都是短结构化输出；预算要留足推理模型的思考 token |
 | | `maxMemories` | 3 | 一次回顾最多写几条 |
-| | `maxMemoryChars` | 800 | 单条记忆字数 |
+| | `maxMemoryChars` | 300 | 单条记忆字数(与宿主记忆块条目上限 300 对齐,超了宿主拒写;提示词明示该上限) |
 | | `maxSkills` | 1 | 一次回顾最多生成几个技能(0 关闭) |
-| | `maxSkillChars` | 3000 | 单个技能正文上限 |
+| | `maxSkillChars` | 1200 | 单个技能正文上限(下限 120,与宿主 skill.write 对齐;提示词明示) |
 
 ## 5. 技能生成(host.skill.write)
 

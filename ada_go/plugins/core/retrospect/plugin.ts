@@ -124,7 +124,7 @@ const SYSTEM_PROMPT = `你是会话回顾器。读下面一轮对话,判断其�
 
 规则:
 - action=skip 时 memories 与 skills 都必须是空数组;
-- 最多 {maxMemories} 条记忆、最多 {maxSkills} 条技能;没有就给空数组;
+- 最多 {maxMemories} 条记忆(每条不超过 {maxMemoryChars} 字)、最多 {maxSkills} 条技能(正文 {minSkillChars}-{maxSkillChars} 字);没有就给空数组;
 - 每条记忆要能独立看懂,不出现「上面的对话」「这个文件」这类指代;
 - 技能的 id 只能用小写字母/数字/连字符,body 写具体步骤与检查项(不要空泛口号),
   但要能独立看懂,不要引用本会话的临时文件名或密钥;
@@ -143,13 +143,16 @@ function normalizeConfig(config?: Config): Settings {
     // 一次回顾的总预算(模型 + 写记忆);后台监听的上限是 120s。
     timeoutMs: num(c.timeoutMs, 120_000, 1_000, 120_000),
     minChars: num(c.minChars, 200, 0, 20000),
-    maxTranscriptChars: num(c.maxTranscriptChars, 6000, 200, 20000),
+    // 每段上限与 agent-loop 事件截断对齐(每段 4000 字):配得再大也拿不到更多。
+    maxTranscriptChars: num(c.maxTranscriptChars, 4000, 200, 4000),
     model: typeof c.model === "string" ? c.model.trim() : "",
     // 推理模型把 reasoning 也计入输出预算:320 常被思考吃光，content 变成空或
     // 截断的 JSON。默认 4096；这是分类/抽取任务，不需要更大的文本预算。
     maxTokens: num(c.maxTokens, 4096, 32, 4096),
     maxMemories: num(c.maxMemories, 3, 1, 8),
-    maxMemoryChars: num(c.maxMemoryChars, 800, 20, 4000),
+    // 单条上限与宿主记忆块条目上限对齐(300 字):超了宿主会拒写,
+    // 回顾产出必须先在这里收口,不能指望宿主截断。
+    maxMemoryChars: num(c.maxMemoryChars, 300, 20, 300),
     maxSkills: num(c.maxSkills, 1, 0, 2),
     // 正文与记忆、推理 token 共享同一个输出预算;3000 字加上 3 条记忆很容易
     // 把 4096 吃满。1200 字足够写一段可复用步骤,也给推理留出余量。
@@ -204,7 +207,7 @@ function parseDecision(text: string, s: Settings): Decision | null {
       // block 只认三块;非法/缺失按空处理,宿主走统一记忆 Store 旧路,
       // 不把一条好记忆因为分类缺失丢掉。persona 永远不产出。
       const block = ["user", "project", "task"].indexOf(str(m.block).trim()) >= 0 ? str(m.block).trim() : ""
-      memories.push({ text: clip(text, s.maxMemoryChars), tags, importance, block })
+      memories.push({ text: clip(text, s.maxMemoryChars, ""), tags, importance, block })
     }
   }
   const skills: Decision["skills"] = []
@@ -212,7 +215,7 @@ function parseDecision(text: string, s: Settings): Decision | null {
     for (const sk of raw.skills) {
       if (skills.length >= s.maxSkills) break
       if (!sk || typeof sk !== "object") continue
-      const name = clip(normalizeText(str(sk.name)), 60)
+      const name = clip(normalizeText(str(sk.name)), 60, "")
       if (name === "") continue
       let id = str(sk.id).trim().toLowerCase()
       if (id === "") id = deriveSkillID(name)
@@ -313,6 +316,9 @@ async function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
   const system = SYSTEM_PROMPT
     .replace("{maxMemories}", String(s.maxMemories))
     .replace("{maxSkills}", String(s.maxSkills))
+    .replace("{maxMemoryChars}", String(s.maxMemoryChars))
+    .replace("{maxSkillChars}", String(s.maxSkillChars))
+    .replace("{minSkillChars}", "120")
   const messages = [
     { role: "system", content: [{ kind: "text", text: system }] },
     { role: "user", content: [{ kind: "text", text: transcript }] },

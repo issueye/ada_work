@@ -355,8 +355,12 @@ func TestRPCLinkOneEgressListsBotsAndRoutesSessions(t *testing.T) {
 	rpcLinkRawCall(t, ctx, conn, control.MethodSessionPrompt, control.PromptRequest{
 		SessionID: created.ID, Text: "你好",
 	}, &result)
-	if result.Text != "echo@小李: 你好" {
-		t.Fatalf("session.prompt 未路由到机器人 2: %+v", result)
+	// 网关轮次与桌面同口径带 preamble(主会话机器人模式契约),
+	// echo 回显里应能看到路由目标、契约 preamble 与用户原话。
+	if !strings.HasPrefix(result.Text, "echo@小李: ") ||
+		!strings.Contains(result.Text, "机器人模式") ||
+		!strings.HasSuffix(result.Text, "你好") {
+		t.Fatalf("session.prompt 未路由到机器人 2 或 preamble 未对齐: %+v", result)
 	}
 	if got := sup.app.SessionRPCID(1); got == "" {
 		t.Fatal("首次 prompt 后应把子 agent 的会话 id 写回桌面 App 的 RPCSessionID")

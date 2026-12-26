@@ -453,6 +453,8 @@ func (a *App) startBotTask(task *BotTask) {
 		s = &Session{
 			ID: a.id(), Title: "任务 · " + task.Title, Preview: "编排任务",
 			Updated: a.now(), BotID: b.ID, TaskID: task.ID,
+			// 任务会话钉 AGENT:编排执行面不走机器人模式契约/汇报。
+			ExecMode: ExecModeAgent,
 		}
 		a.Sessions = append([]*Session{s}, a.Sessions...)
 		task.SessionID = s.ID

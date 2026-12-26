@@ -27,6 +27,10 @@ type TodoStep struct {
 	Evidence   string `json:"evidence,omitempty"`
 	// BriefRefs 关联任务契约条目 id(D1/A1…),汇报逐项核对靠它追溯。
 	BriefRefs []string `json:"briefRefs,omitempty"`
+	// UpdatedAt 是这一步最近一次被 plan 更新改动(新增/状态/证据
+	// 变化)的时刻,宿主在 BotTodo 里打。汇报只认本轮更新过的步,
+	// 上一轮的完成步不冒充本轮契约证据。旧数据为零值,按旧步处理。
+	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 }
 
 // Counts 返回已完成数与总数,供界面显示 2/5 这类进度。
@@ -56,6 +60,7 @@ func (a *App) BotTodo(botID, turn int, todo Todo) {
 		m.clearRetry()
 		oldTodo := s.Todo
 		normalizeTodo(&todo)
+		stampTodoSteps(oldTodo, &todo, a.now())
 		if len(todo.Steps) == 0 {
 			s.Todo = nil
 		} else {
@@ -106,13 +111,19 @@ func (a *App) applyUsage(botID, turn int, usage Usage, persist bool) {
 		return
 	}
 	a.apply(func() {
-		_, s := a.botTurn(botID, turn)
+		m, s := a.botTurn(botID, turn)
 		if s == nil {
 			return
 		}
 		u := usage
 		u.At = a.now()
 		s.Usage = &u
+		// 按轮快照:汇报/弹窗成本认这一轮自己的用量。已收尾的轮次
+		// 不被迟到的用量事件改写(冻结值)。
+		if m != nil && m.Streaming {
+			snap := u
+			m.Usage = &snap
+		}
 		a.checkTurnBudget(s, turn)
 		if persist {
 			a.persist()
@@ -207,12 +218,59 @@ func normalizeTodo(t *Todo) {
 		if len([]rune(ev)) > 300 {
 			ev = string([]rune(ev)[:300])
 		}
-		out = append(out, TodoStep{Content: content, Status: status, Priority: priority, Acceptance: acc, Evidence: ev, BriefRefs: normalizeBriefRefs(step.BriefRefs)})
+		out = append(out, TodoStep{Content: content, Status: status, Priority: priority, Acceptance: acc, Evidence: ev, BriefRefs: normalizeBriefRefs(step.BriefRefs), UpdatedAt: step.UpdatedAt})
 		if len(out) >= 50 {
 			break
 		}
 	}
 	t.Steps = out
+}
+
+// stampTodoSteps 给本轮 plan 更新打步级时间戳:与旧 plan 同内容同
+// 状态同证据同引用的步继承旧时间戳(没被本轮动过),新增或改动
+// 的步打 now。汇报据此只认本轮的步(见 turnTodoSteps)。
+func stampTodoSteps(old, next *Todo, now time.Time) {
+	if next == nil {
+		return
+	}
+	type sig struct {
+		content, status, evidence, refs string
+	}
+	oldAt := map[sig]time.Time{}
+	if old != nil {
+		for _, st := range old.Steps {
+			oldAt[sig{st.Content, st.Status, st.Evidence, strings.Join(st.BriefRefs, ",")}] = st.UpdatedAt
+		}
+	}
+	for i := range next.Steps {
+		st := &next.Steps[i]
+		if at, ok := oldAt[sig{st.Content, st.Status, st.Evidence, strings.Join(st.BriefRefs, ",")}]; ok {
+			// 原样带过的步继承旧戳(旧数据零戳保持零,等它真被
+			// 改动才算本轮);agent 上报的时间戳一律不认。
+			st.UpdatedAt = at
+		} else {
+			st.UpdatedAt = now
+		}
+	}
+}
+
+// turnTodoSteps 返回本轮(turnStart 之后)更新过的 plan 步。turnStart
+// 为零(旧数据/测试构造)时全量返回,保持旧口径;真实轮次 m.At
+// 非零,上一轮的步不进本轮汇报核对。
+func turnTodoSteps(s *Session, turnStart time.Time) []TodoStep {
+	if s == nil || s.Todo == nil {
+		return nil
+	}
+	if turnStart.IsZero() {
+		return s.Todo.Steps
+	}
+	var out []TodoStep
+	for _, st := range s.Todo.Steps {
+		if !st.UpdatedAt.IsZero() && !st.UpdatedAt.Before(turnStart) {
+			out = append(out, st)
+		}
+	}
+	return out
 }
 
 // normalizeBriefRefs 清洗契约条目引用:大写、去重、只留 D/A+数字形态、最多 8 个。
