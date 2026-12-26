@@ -55,8 +55,9 @@ func (u *UI) inboxDialog(c *mui.Context) {
 		return
 	}
 	tk := theme.TokensOf(c)
-	kit.Modal(c, &u.inboxUp, feedback.ModalProps{Title: "任务收件箱", Width: 560, NoFooter: true}, func() {
-		mui.Column(c).Gap(spaceLG).Children(func() {
+	// 大弹窗口径:高度固定窗体 80%,说明/控制/关闭固定,条目区滚动。
+	kit.ModalTall(c, &u.inboxUp, feedback.ModalProps{Title: "任务收件箱", Width: 560, NoFooter: true}, func() {
+		mui.Column(c).Gap(spaceLG).Grow(1).Basis(0).MinHeight(0).Children(func() {
 			mui.Text(c, "只报计划确认、关键产出、阻塞、需拍板、完成与失败，不报普通工具流水。"+
 				"主会话忙碌时攒着合并，空闲时一条合并汇报落主会话；没有新结果不通知。").
 				FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
@@ -146,13 +147,13 @@ func (u *UI) saveInboxPrefs(c *mui.Context) {
 // inboxEntries 列条目（新在前）：种类、标题、明细、归属与状态，
 // 以及定位按钮（子会话/任务/来源会话）。发丝线分隔，无卡片底。
 func (u *UI) inboxEntries(c *mui.Context, tk *theme.Tokens) {
-	if len(u.App.Inbox) == 0 {
-		mui.Text(c, "暂无新结果。子任务完成、失败或需要你拍板时会出现在这里。").
-			FontSize(13).TextColor(tk.TextSecondary)
-		return
-	}
-	mui.Scroll(c).MaxHeight(360).MaxWidthPercent(100).Children(func() {
-		mui.Column(c).Gap(spaceMD).Children(func() {
+	mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).MaxWidthPercent(100).Children(func() {
+		if len(u.App.Inbox) == 0 {
+			mui.Text(c, "暂无新结果。子任务完成、失败或需要你拍板时会出现在这里。").
+				FontSize(13).TextColor(tk.TextSecondary)
+			return
+		}
+		mui.Column(c).Gap(spaceMD).Padding(0, spaceMD, 0, 0).Children(func() {
 			for i := len(u.App.Inbox) - 1; i >= 0; i-- {
 				e := u.App.Inbox[i]
 				if e == nil {

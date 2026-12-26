@@ -29,8 +29,6 @@ const (
 	logPanelLines = 200
 	// logRefresh 是面板打开时的自动刷新间隔。
 	logRefresh = 2 * time.Second
-	// logPanelHeight 是面板内容区(文件列表 + 日志正文)的高度。
-	logPanelHeight = 440
 )
 
 // openLogs 打开运行日志面板,默认选中最近写过的那个文件。
@@ -62,15 +60,15 @@ func (u *UI) openLogs() {
 // logsDialog 是运行日志的模态框:左边文件列表,右边内容。
 func (u *UI) logsDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	kit.Modal(c, &u.logsUp, feedback.ModalProps{
+	// 大弹窗口径:高度固定窗体 80%,左右两列占满剩余高度各自滚动。
+	kit.ModalTall(c, &u.logsUp, feedback.ModalProps{
 		Title: "运行日志", Width: 1000, NoFooter: true,
 	}, func() {
 		files := u.App.LogFiles()
-		// 左右两列都给确定高度:弹窗内容不在 flex 容器里,只靠 Grow 会让子滚动区
-		// 塌成 0×0(表现是「面板里能读到文字,但点不动」)。
-		mui.Row(c).Gap(spaceXL).Height(logPanelHeight).Children(func() {
+		mui.Row(c).Gap(spaceXL).AlignItems(mui.Stretch).
+			Grow(1).Basis(0).MinHeight(0).Children(func() {
 			u.logFileList(c, tk, files)
-			mui.Box(c).Width(1).Height(logPanelHeight).Background(tk.BorderSecondary)
+			mui.Box(c).Width(1).Shrink(0).Background(tk.BorderSecondary)
 			u.logBodyPane(c, tk, files)
 		})
 	})
@@ -109,13 +107,13 @@ func (u *UI) logClearDialog(c *mui.Context, tk *theme.Tokens) {
 
 // logFileList 是左边的文件列表。
 func (u *UI) logFileList(c *mui.Context, tk *theme.Tokens, files []app.LogFile) {
-	mui.Column(c).Width(270).Height(logPanelHeight).Shrink(0).Children(func() {
+	mui.Column(c).Width(270).Shrink(0).MinHeight(0).Children(func() {
 		if len(files) == 0 {
 			mui.Text(c, "还没有日志:启动一次机器人或触发一次错误后就有了。").
 				FontSize(12).TextColor(tk.TextTertiary)
 			return
 		}
-		mui.Scroll(c).Height(logPanelHeight).Children(func() {
+		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 			mui.Column(c).Gap(spaceXS).Padding(0, spaceSM, spaceSM, 0).Children(func() {
 				for _, f := range files {
 					u.logFileRow(c, tk, f)
@@ -165,7 +163,7 @@ func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) 
 			break
 		}
 	}
-	mui.Column(c).Grow(1).Basis(0).Height(logPanelHeight).MinWidth(0).Children(func() {
+	mui.Column(c).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Children(func() {
 		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, 0, spaceMD, 0).Children(func() {
 			path := "(没有选中日志)"
 			if sel != nil {

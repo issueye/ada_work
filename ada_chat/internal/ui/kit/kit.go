@@ -170,6 +170,21 @@ type ModalProps = feedback.ModalProps
 // 把 *open 置为 false(例如校验失败时保持打开)。面板的玻璃材质、暖色描边、
 // 16 DIP 圆角、阴影与入场/退场动效都来自 Onevra 组件。
 func Modal(c *mui.Context, open *bool, p feedback.ModalProps, content func()) bool {
+	return modal(c, open, p, 0, content)
+}
+
+// ModalTall 是大弹窗口径:面板高度固定为窗体高度的 80%,不随内容
+// 多少伸缩。标题行固定,正文区占满剩余高度且不套外层滚动——调用方
+// 自己安排内部滚动区(左右两栏各自滚动、列表区滚动等),底部操作
+// 由调用方放在正文末尾并保持可见。后台执行/任务收件箱/运行日志/
+// 技能自检这类查看型大弹窗统一走这里;表单与确认弹窗仍用 Modal
+// 按内容高度。
+func ModalTall(c *mui.Context, open *bool, p feedback.ModalProps, content func()) bool {
+	_, winH := c.Size()
+	return modal(c, open, p, winH*0.8, content)
+}
+
+func modal(c *mui.Context, open *bool, p feedback.ModalProps, height float32, content func()) bool {
 	if open == nil {
 		return false
 	}
@@ -186,6 +201,9 @@ func Modal(c *mui.Context, open *bool, p feedback.ModalProps, content func()) bo
 		if p.Width > 0 {
 			panel.Width(width)
 		}
+		if height > 0 {
+			panel.Height(height)
+		}
 		// 标题行:左侧标题,右侧是真正的 Onevra 图标按钮。
 		mui.Row(c).FillWidth().AlignItems(mui.Center).Gap(design.Space2XL).Shrink(0).Children(func() {
 			if p.Title != "" {
@@ -197,10 +215,16 @@ func Modal(c *mui.Context, open *bool, p feedback.ModalProps, content func()) bo
 				*open = false
 			}
 		})
-		// 正文:较长内容在面板内部滚动,标题和底部操作始终可见。
-		mui.Scroll(c).Shrink(1).Children(func() {
-			mui.Column(c).Children(content)
-		})
+		if height > 0 {
+			// 固定高度:正文区占满标题与底部操作之间的剩余空间,
+			// 滚动由调用方在内部安排,不再套一层整页滚动。
+			mui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(content)
+		} else {
+			// 正文:较长内容在面板内部滚动,标题和底部操作始终可见。
+			mui.Scroll(c).Shrink(1).Children(func() {
+				mui.Column(c).Children(content)
+			})
+		}
 		if !p.NoFooter {
 			cancel := p.CancelText
 			if cancel == "" {

@@ -68,6 +68,14 @@ func TestBgExecDialogUI(t *testing.T) {
 		if strings.Contains(texts, "监听") {
 			t.Fatalf("%s 弹窗不应残留监听文案: %q", tc.name, texts)
 		}
+		// 高度固定为窗体 80%,不随内容多少伸缩。
+		dlg, ok := tt.AccessByRole(mui.RoleDialog, "后台执行")
+		if !ok {
+			t.Fatalf("%s 应能定位弹窗", tc.name)
+		}
+		if want := float32(tc.h) * 0.8; dlg.Bounds.H < want-2 || dlg.Bounds.H > want+2 {
+			t.Fatalf("%s 弹窗高应为窗体 80%%(%.0f),实际 %.0f", tc.name, want, dlg.Bounds.H)
+		}
 		// 左右布局:宽窗契约在左、工具流水在右;窄窗上下堆叠。
 		brief, okB := tt.AccessByRole(mui.RoleText, "任务契约")
 		tools, okT := tt.AccessByRole(mui.RoleText, "最近工具（共 2）")

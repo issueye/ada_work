@@ -78,20 +78,31 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 		u.bgExecSubagents(c, tk, s, m)
 		u.bgExecRunState(c, tk, s, m)
 	}
-	kit.Modal(c, &u.bgUp, feedback.ModalProps{
+	// 高度固定为窗体 80%(kit.ModalTall):顶部元信息与底部按钮固定,
+	// 中间左右两栏各自滚动;窄窗堆叠为单列滚动。
+	kit.ModalTall(c, &u.bgUp, feedback.ModalProps{
 		Title: "后台执行", Width: width, NoFooter: true,
 	}, func() {
-		mui.Column(c).Gap(spaceLG).Children(func() {
+		mui.Column(c).Gap(spaceLG).Grow(1).Basis(0).MinHeight(0).Children(func() {
 			u.bgExecMeta(c, tk, s, m)
 			if twoCol {
-				mui.Row(c).Gap(spaceXL).AlignItems(mui.Stretch).Children(func() {
-					mui.Column(c).Gap(spaceLG).Width(320).Shrink(0).MinWidth(0).Children(left)
+				mui.Row(c).Gap(spaceXL).AlignItems(mui.Stretch).
+					Grow(1).Basis(0).MinHeight(0).Children(func() {
+					mui.Scroll(c).Width(320).Shrink(0).MinWidth(0).Children(func() {
+						mui.Column(c).Gap(spaceLG).Padding(0, spaceMD, 0, 0).Children(left)
+					})
 					mui.Box(c).Width(1).Shrink(0).Background(tk.BorderSecondary)
-					mui.Column(c).Gap(spaceLG).Grow(1).Basis(0).MinWidth(0).Children(right)
+					mui.Scroll(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+						mui.Column(c).Gap(spaceLG).Padding(0, spaceMD, 0, 0).Children(right)
+					})
 				})
 			} else {
-				left()
-				right()
+				mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
+					mui.Column(c).Gap(spaceLG).Padding(0, spaceMD, 0, 0).Children(func() {
+						left()
+						right()
+					})
+				})
 			}
 			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Justify(mui.End).Children(func() {

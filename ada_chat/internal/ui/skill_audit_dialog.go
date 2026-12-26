@@ -31,7 +31,8 @@ func (u *UI) openSkillAuditDialog() {
 
 func (u *UI) skillAuditDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	kit.Modal(c, &u.skillAuditUp, feedback.ModalProps{
+	// 大弹窗口径:高度固定窗体 80%,正文区滚动。
+	kit.ModalTall(c, &u.skillAuditUp, feedback.ModalProps{
 		Title: "技能自检", Width: 720, NoFooter: true,
 	}, func() {
 		u.skillAuditBody(c, tk)
@@ -43,7 +44,7 @@ func (u *UI) skillAuditDialog(c *mui.Context) {
 
 func (u *UI) skillAuditBody(c *mui.Context, tk *theme.Tokens) {
 	bot := u.botForSession(u.App.Current())
-	mui.Scroll(c).MaxHeight(560).Children(func() {
+	mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		mui.Column(c).Gap(space2XL).Children(func() {
 			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 				mui.Icon(c, lucide.ShieldCheck()).FontSize(15).TextColor(tk.PrimaryText)
