@@ -1,9 +1,6 @@
 package ui
 
-// 用户头像与插件图标统一成一种语言:圆角方块 + 主色 14% 淡底 + 主色线形图标,
-// 与侧栏机器人头像、顶部工具图标同源。替代 lobe-mygo display.Avatar 的名字哈希
-// 渐变/彩球:那种彩虹色块与宿主无彩色(或单主色)的基调割裂,而且同一插件
-// 在不同主题下仍是随机渐变色。
+// 用户头像与插件图标统一成细线图标,无色块底衬(去 AI 味)。
 
 import (
 	"strings"
@@ -11,19 +8,16 @@ import (
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
-
-	"ada_chat/internal/design"
 )
 
-// tonedIcon 画一枚主色淡底的圆角图标;尺寸与 botAvatar 的半径(size/4)一致。
+// tonedIcon 画细线图标,无色块底衬(去 AI 味)。
 func tonedIcon(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, size float32) {
-	mui.Row(c).Size(size, size).Shrink(0).Radius(size / 4).Center().
-		Background(design.AccentSurface(tk)).Children(func() {
-		mui.Icon(c, icon).FontSize(size * 0.55).TextColor(tk.PrimaryText)
+	mui.Row(c).Size(size, size).Shrink(0).Center().Children(func() {
+		mui.Icon(c, icon).FontSize(size * 0.72).TextColor(tk.TextSecondary)
 	})
 }
 
-// userAvatar 是用户自己的图标:统一的主色人像,不再用名字哈希生成的彩色球。
+// userAvatar 是用户自己的图标:灰色细线人像。
 func userAvatar(c *mui.Context, tk *theme.Tokens, size float32) {
 	tonedIcon(c, tk, lucide.UserRound(), size)
 }

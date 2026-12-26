@@ -97,7 +97,7 @@ func TestCollabPageFieldRowStyle(t *testing.T) {
 // TestLeftPanesUsePageBackground 守住左右布局的背景归属:
 // 常规设置独占整版,整块由 Onevra components.Settings 绘制,导航自带官方规定的
 // 3.5% 文字色叠层,宿主只负责提供统一的 Surface 底并让整页铺到窗口四边;
-// 供应商页与机器人弹窗仍自己画左栏,继续透出暖白容器/玻璃底。
+// 供应商页与机器人弹窗仍自己画左栏,继续透出中性灰容器底。
 func TestLeftPanesUsePageBackground(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Workspace: t.TempDir()}
@@ -127,7 +127,7 @@ func TestLeftPanesUsePageBackground(t *testing.T) {
 	}
 	nav := tint(color.RGBA{native.Text.R, native.Text.G, native.Text.B, 255}, warm, 0.035)
 	if right != warm {
-		t.Fatalf("常规设置右栏应透出 Onevra 暖白容器底 %v: right=%v", warm, right)
+		t.Fatalf("常规设置右栏应透出中性灰容器底 %v: right=%v", warm, right)
 	}
 	if left != nav {
 		t.Fatalf("常规设置左栏应为 Onevra Settings 的 3.5%% 导航叠层 %v: left=%v", nav, left)
@@ -135,7 +135,7 @@ func TestLeftPanesUsePageBackground(t *testing.T) {
 	// 不再套 pageFrame:「返回对话」已移入标题栏，标题栏以下紧跟原生 Settings，
 	// 左侧原生导航叠层与右侧 Surface 从窗口最上沿一直铺到底部和右缘。
 	if got := img.RGBAAt(4, 44); got != nav {
-		t.Fatalf("标题栏下方应直接是 Onevra 原生导航叠层 %v: top-left=%v", nav, got)
+		t.Fatalf("标题栏下方应直接是原生导航叠层 %v: top-left=%v", nav, got)
 	}
 	if got := img.RGBAAt(979, 44); got != warm {
 		t.Fatalf("标题栏下方右侧应直接是设置页 Surface %v、不留卡片外边距: right=%v", warm, got)
@@ -161,15 +161,15 @@ func TestLeftPanesUsePageBackground(t *testing.T) {
 	left = img.RGBAAt(330, 500)
 	right = img.RGBAAt(1000, 500)
 	if left != warm || left != right {
-		t.Fatalf("供应商页左栏应透出 Onevra 暖白容器底 %v: left=%v right=%v", warm, left, right)
+		t.Fatalf("供应商页左栏应透出中性灰容器底 %v: left=%v right=%v", warm, left, right)
 	}
 
 	u.openBotDialog()
 	dialogFrame(tt)
 	img = tt.Image()
 	left = img.RGBAAt(200, 560)
-	// Onevra Dialog 的暖色玻璃面比容器面略亮；关键是三个通道都偏暖且不再发冷蓝。
-	if left.R < left.G || left.G < left.B || left.R < 245 {
-		t.Fatalf("机器人弹窗左栏应透出 Onevra 暖色玻璃底: got=%v", left)
+	// Dialog 面走中性灰:三通道接近、浅色高明度,不再偏暖。
+	if left.R < 240 || left.B > left.R+2 || left.R > left.B+2 {
+		t.Fatalf("机器人弹窗左栏应透出中性灰底: got=%v", left)
 	}
 }

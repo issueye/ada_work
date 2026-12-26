@@ -278,8 +278,8 @@ func TestRegisterInstalledReservedIDsAndExactTokenMetadata(t *testing.T) {
 	if got := len(SkinCatalog()); got != before+3 {
 		t.Fatalf("只应新增 3 个合法外部 ID, catalog %d -> %d: %+v", before, got, SkinCatalog())
 	}
-	if got, _ := SkinInfoOf("onevra"); got.Name != "A哒 · Onevra" || !got.Builtin {
-		t.Fatalf("外部包不可冒充 Onevra 默认: %+v", got)
+	if got, _ := SkinInfoOf("onevra"); got.Name != "A哒 · 原生" || !got.Builtin {
+		t.Fatalf("外部包不可冒充原生默认: %+v", got)
 	}
 	if got, _ := SkinInfoOf("sakura"); got.Name != originalSakura.Name || !got.Builtin {
 		t.Fatalf("外部包不可覆盖内置皮肤: %+v", got)

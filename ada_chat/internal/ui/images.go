@@ -354,9 +354,9 @@ func (u *UI) imagePreview(c *mui.Context, tk *theme.Tokens) {
 			}
 			bw, bh := fitImage(bmp, w-96, h-140)
 			shot := mui.Box(c).Cursor(mui.CursorZoomOut).Radius(tk.BorderRadiusLG).Clip().
-				Shadow(0, 8, 32, 0, mui.RGBA(0, 0, 0, 0.45)).Children(func() {
-				mui.Image(c, bmp).Width(bw).Height(bh)
-			})
+				Children(func() {
+					mui.Image(c, bmp).Width(bw).Height(bh)
+				})
 			if shot.Clicked() {
 				close = true
 			}

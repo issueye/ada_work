@@ -447,11 +447,11 @@ func TestSkinTilePreviewUsesDraftAccentAndAppearance(t *testing.T) {
 		t.Fatalf("跟随浅色系统时默认卡强调色=%q want=%q", accent, design.AccentHex("blue", false))
 	}
 	paper, _, _, accent := skinTilePreview(native, "blue", "", true)
-	if accent != design.AccentHex("blue", true) || paper != "#171715" {
+	if accent != design.AccentHex("blue", true) || paper != "#141517" {
 		t.Fatalf("跟随深色系统时默认卡应按深色原生预览: paper=%q accent=%q", paper, accent)
 	}
 	paper, _, _, accent = skinTilePreview(native, "teal", "light", true)
-	if paper != "#fcfbf9" || accent != design.AccentHex("teal", false) {
+	if paper != "#F5F5F6" || accent != design.AccentHex("teal", false) {
 		t.Fatalf("草稿固定浅色时预览不应被当前暗色皮肤带跑: paper=%q accent=%q", paper, accent)
 	}
 	if _, _, _, bp := skinTilePreview(blueprint, "blue", "light", false); bp == design.AccentHex("blue", false) {

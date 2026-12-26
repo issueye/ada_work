@@ -6,7 +6,6 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
@@ -96,7 +95,7 @@ func (u *UI) titleBar(c *mui.Context) {
 			// 与窗口图标重复的装饰图标,也让标题与侧栏的层级关系更简单。
 			mui.Row(c).Margin(0, 0, 0, space10).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 				mui.Text(c, "A哒").FontSize(14).FontWeight(600).TextColor(tk.Text).SingleLine()
-				kit.Tag(c, "本地", display.TagProps{Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small})
+				mui.Text(c, "本地").FontSize(11).TextColor(tk.TextQuaternary).SingleLine()
 			})
 
 			mui.Spacer(c)

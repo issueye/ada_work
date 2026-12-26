@@ -98,14 +98,13 @@ func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
 	mui.Scroll(c).Fill().Children(func() {
 		mui.Column(c).FillWidth().AlignItems(mui.Center).Padding(space3XL, space2XL).Children(func() {
 			card := mui.Column(c).MaxWidth(780).FillWidth().Gap(space2XL).Padding(space4XL).
-				Radius(20).Background(tk.BgContainer).Border(1, tk.Border)
-			card.Shadow(0, design.SpaceXL, design.Space4XL, -8, mui.RGBA(84, 54, 30, 0.12))
+				Radius(6).Background(tk.BgContainer).Border(1, tk.Border)
 			card.Children(func() {
 				mui.Row(c).Gap(spaceXL).AlignItems(mui.Center).Children(func() {
 					mui.Row(c).Size(48, 48).Shrink(0).Radius(design.RadiusCard).Center().
-						Background(tk.Primary).Shadow(0, design.SpaceSM, design.Space2XL, -4, tk.Primary.Alpha(0.42)).
+						Background(tk.BgSolid).
 						Children(func() {
-							mui.Icon(c, lucide.Sparkles()).FontSize(24).TextColor(tk.PrimaryForeground)
+							mui.Icon(c, lucide.Sparkles()).FontSize(24).TextColor(tk.BgContainer)
 						})
 					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceXS).Children(func() {
 						mui.Text(c, "欢迎使用 A哒").FontSize(24).FontWeight(700).LineHeight(1.25).TextColor(tk.Text)

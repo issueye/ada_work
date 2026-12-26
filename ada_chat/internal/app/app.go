@@ -170,13 +170,13 @@ type Prefs struct {
 	EnterToSend bool   `json:"enterToSend"`
 	// Theme 是外观:"light" / "dark";空字符串表示跟随系统。
 	Theme string `json:"theme,omitempty"`
-	// Accent 是主色调:"terracotta"(默认赤陶,Onevra)/"blue"/"violet"/"teal"/"green"/"amber"/"rose"。
-	// 旧版本保存的 "ink" 在读取时归一到 terracotta,不再呈现旧的冷黑主题。
-	// 只影响主按钮、选中标记、头像/插件图标底色与插件 accent 令牌;明暗模式仍由 Theme 决定。
+	// Accent 是强调色:"indigo"(默认靛蓝)/"terracotta"/"blue"/"violet"/"teal"/"green"/"amber"/"rose"。
+	// 旧版本保存的 "ink" 在读取时归一到 indigo;已保存的 terracotta 等预设保留不迁移。
+	// 只影响模式标识/未读/运行状态等小信号与插件 accent 令牌;明暗模式仍由 Theme 决定。
 	Accent string `json:"accent,omitempty"`
-	// Skin 是界面皮肤包 ID（Onevra 默认="onevra"；其它值来自嵌入或用户安装的
-	// Bowel 格式声明式皮肤）。皮肤应用完整配色、字体气质与圆角，并自带强调色；
-	// Accent 仅在默认 Onevra 皮肤下生效。空/未知值归一为 onevra。
+	// Skin 是界面皮肤包 ID（原生默认="onevra"，持久 ID 不变；其它值来自嵌入或
+	// 用户安装的 Bowel 格式声明式皮肤）。皮肤保留作者完整配色、字体气质与圆角；
+	// Accent 仅在默认原生外观下生效。空/未知值归一为 onevra。
 	Skin string `json:"skin,omitempty"`
 	// RuntimePath 是 RPC agent 可执行文件(ada 或任意 RPC agent)路径。
 	RuntimePath string `json:"runtimePath,omitempty"`

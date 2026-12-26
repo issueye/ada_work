@@ -2,8 +2,12 @@ package design
 
 // Skin packs for A哒. Bowel's declarative packs supply a complete palette,
 // accent and a small look (face + roundness). Here they are translated into
-// the same design.Tokens consumed by Onevra components, host widgets and
-// plugins; picking a skin never changes interaction or data.
+// the same design.Tokens consumed by host widgets and plugins; picking a
+// skin never changes interaction or data.
+//
+// 去 AI 味口径:只有默认原生外观走中性灰阶;皮肤包是用户显式选择,保留
+// 作者 palette/accent/圆角不映射成灰阶。结构层去卡片化(汇报发丝线、
+// 状态行无色块、零阴影)对皮肤同样生效,颜色跟随皮肤令牌。
 
 import (
 	"fmt"
@@ -158,7 +162,7 @@ func SkinFixedMode(id string) string {
 // curated order, then user-installed packs by ID.
 func SkinCatalog() []SkinInfo {
 	out := []SkinInfo{{
-		ID: sk.DefaultID, Name: "A哒 · Onevra", Note: "默认的暖白与暖炭，沿用所选主色调", Accent: "#BD481B",
+		ID: sk.DefaultID, Name: "A哒 · 原生", Note: "默认中性灰阶，沿用所选强调色", Accent: "#5E6AD2",
 		Font: "sans", Display: "sans", Round: 1, Builtin: true,
 	}}
 	skinRegistryMu.RLock()
@@ -202,28 +206,28 @@ func SkinInfoOf(id string) (SkinInfo, bool) {
 
 // SkinPreviewHex returns the authored preview colors for a catalog tile:
 // paper, card, ink and accent. A dark-only pack previews dark; a both-mode pack
-// previews in the app's current light/dark appearance. The native Onevra tile
-// shows its warm-white or warm-charcoal surfaces and terracotta accent.
+// previews in the app's current light/dark appearance. The native tile
+// shows the neutral gray side/main surfaces and the indigo accent.
 func SkinPreviewHex(id string, dark bool) (paper, card, ink, accent string) {
 	id = NormalizeSkin(id)
 	if id == sk.DefaultID {
 		if dark {
-			return "#171715", "#201f1c", "#eeeae2", AccentHex(DefaultAccent, true)
+			return "#141517", "#1A1B1D", "#ECECF0", AccentHex(DefaultAccent, true)
 		}
-		return "#fcfbf9", "#fefefd", "#33332f", AccentHex(DefaultAccent, false)
+		return "#F5F5F6", "#FFFFFF", "#1B1B1E", AccentHex(DefaultAccent, false)
 	}
 	skinRegistryMu.RLock()
 	p := skinPacks[id]
 	skinRegistryMu.RUnlock()
 	if p == nil {
-		return "#fcfbf9", "#fefefd", "#33332f", "#BD481B"
+		return "#F5F5F6", "#FFFFFF", "#1B1B1E", "#5E6AD2"
 	}
 	pal := p.Light
 	if pal == nil || dark && p.Dark != nil {
 		pal = p.Dark
 	}
 	if pal == nil {
-		return "#fcfbf9", "#fefefd", "#33332f", p.Accent
+		return "#F5F5F6", "#FFFFFF", "#1B1B1E", p.Accent
 	}
 	return opaqueHex(pal.Paper), opaqueHex(pal.Card), opaqueHex(pal.Ink), strings.ToLower(p.Accent)
 }
@@ -656,10 +660,8 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 	tk.BorderDisabled = lobetheme.Mix(skinRGBA(pal.Hair), paper, 0.55)
 	tk.BorderBg = card
 	tk.Split = skinRGBA(pal.Hair2)
-	tk.Shadow = mui.RGB(0, 0, 0).Alpha(0.34)
-	if !dark {
-		tk.Shadow = ink.Alpha(0.12)
-	}
+	// 零阴影口径对皮肤同样生效:分层靠发丝线与底色,不靠投影。
+	tk.Shadow = mui.Transparent
 
 	// Accent: raw fill for authored character, and a readable ink for text,
 	// icons and native Onevra components.

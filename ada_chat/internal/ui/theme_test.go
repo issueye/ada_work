@@ -52,7 +52,7 @@ func TestThemeToggle(t *testing.T) {
 }
 
 // TestAccentSelectionAppliesAndPersists 守住「外观与输入 → 主色调」:
-// 选靛蓝后点标题栏「返回对话」应用，写入 Prefs.Accent，当前主题立即换成蓝色主按钮/选中标记;
+// 选蓝色后点标题栏「返回对话」应用，写入 Prefs.Accent，当前主题立即换成蓝色主按钮/选中标记;
 // 暗色下选紫罗兰同样生效,且明暗模式不被主色调改动。
 func TestAccentSelectionAppliesAndPersists(t *testing.T) {
 	a := baseApp(t)
@@ -79,8 +79,8 @@ func TestAccentSelectionAppliesAndPersists(t *testing.T) {
 	}
 	// 预设的完整性与对比度由 design 单测守住;这里走真实点选 → 返回对话应用。
 	shot(t, tt, "accent-picker-light.png")
-	if err := tt.Click("靛蓝"); err != nil {
-		t.Fatalf("点选靛蓝失败: %v", err)
+	if err := tt.Click("蓝色"); err != nil {
+		t.Fatalf("点选蓝色失败: %v", err)
 	}
 	tt.Frame()
 	if err := tt.Click("保存并返回"); err != nil {

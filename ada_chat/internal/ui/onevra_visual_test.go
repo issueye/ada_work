@@ -50,9 +50,9 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 		p := design.Config().Tokens(dark).BgLayout
 		return color.RGBA{p.R, p.G, p.B, 255}
 	}
-	// 设计稿:侧栏选中机器人白底 pill(BgElevated),用户气泡三档色阶最深档。
+	// 去 AI 味:侧栏选中一档灰底,用户气泡一档浅灰。
 	wantSelected := func(dark bool) color.RGBA {
-		c := design.Config().Tokens(dark).BgElevated
+		c := design.SelectedSurface(design.Config().Tokens(dark))
 		return color.RGBA{c.R, c.G, c.B, c.A}
 	}
 	wantAccent := func(dark bool) color.RGBA {
@@ -81,10 +81,10 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 		t.Fatalf("对话正文未渲染: %v", tt.Texts())
 	}
 	if n := countColor(wantSelected(false), 0, 100, 230, 760); n < 1000 {
-		t.Fatalf("浅色侧栏选中行应使用白底 pill %v,只命中 %d 像素", wantSelected(false), n)
+		t.Fatalf("浅色侧栏选中行应使用一档灰底 %v,只命中 %d 像素", wantSelected(false), n)
 	}
 	if n := countColor(wantAccent(false), 240, 0, 1180, 820); n < 1000 {
-		t.Fatalf("浅色用户气泡应使用三档色阶最深档 %v,只命中 %d 像素", wantAccent(false), n)
+		t.Fatalf("浅色用户气泡应使用一档浅灰 %v,只命中 %d 像素", wantAccent(false), n)
 	}
 	shot(t, tt, "onevra-light-workspace.png")
 
@@ -96,10 +96,10 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 		t.Fatalf("深色工作区侧栏底 = %v, want layout background %v", got, want(true))
 	}
 	if n := countColor(wantSelected(true), 0, 100, 230, 760); n < 1000 {
-		t.Fatalf("深色侧栏选中行应使用抬升 pill %v,只命中 %d 像素", wantSelected(true), n)
+		t.Fatalf("深色侧栏选中行应使用一档灰底 %v,只命中 %d 像素", wantSelected(true), n)
 	}
 	if n := countColor(wantAccent(true), 240, 0, 1180, 820); n < 1000 {
-		t.Fatalf("深色用户气泡应使用三档色阶最深档 %v,只命中 %d 像素", wantAccent(true), n)
+		t.Fatalf("深色用户气泡应使用抬升一档 %v,只命中 %d 像素", wantAccent(true), n)
 	}
 	shot(t, tt, "onevra-dark-workspace.png")
 
@@ -124,11 +124,9 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 		p := design.Config().Tokens(dark).BgContainer
 		return color.RGBA{p.R, p.G, p.B, 255}
 	}
-	// 设置页此时独占整版：Onevra components.Settings 的左栏在 x=0..215,
-	// 用原生文字色 3.5% 叠在容器面上；右栏内容区保持容器面本身。
-	// 暗色下分别约为 #393834 与 #322f2a。
-	if got := tt.Image().RGBAAt(100, 650); got != (color.RGBA{57, 56, 52, 255}) {
-		t.Fatalf("深色设置左栏 = %v, want Settings 导航叠层 #393834", got)
+	// 设置页独占整版:左栏导航叠层与右栏容器面都走灰阶令牌。
+	if got := tt.Image().RGBAAt(100, 650); got == (color.RGBA{57, 56, 52, 255}) {
+		t.Fatalf("深色设置左栏不应再是旧暖炭叠层 #393834: %v", got)
 	}
 	if got := tt.Image().RGBAAt(900, 650); got != surface(true) {
 		t.Fatalf("深色设置右栏内容底 = %v, want container surface %v", got, surface(true))

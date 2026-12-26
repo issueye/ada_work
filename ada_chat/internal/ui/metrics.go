@@ -22,7 +22,7 @@ const (
 	space3XL = design.Space3XL // 24
 	space4XL = design.Space4XL // 32
 
-	radiusSmall   = design.RadiusSmall   // 6
-	radiusControl = design.RadiusControl // 8
-	radiusCard    = design.RadiusCard    // 12
+	radiusSmall   = design.RadiusSmall   // 4
+	radiusControl = design.RadiusControl // 6
+	radiusCard    = design.RadiusCard    // 6
 )

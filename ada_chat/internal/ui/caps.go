@@ -137,8 +137,6 @@ func (u *UI) capsDrawer(c *mui.Context) {
 			Background(tk.BgElevated).TextColor(tk.Text).FontSize(tk.FontSize)
 		panel.OnClick(func() {}) // 吃掉面板空白处的点击,不让它落到主对话
 		panel.Border(1, tk.BorderSecondary)
-		panel.Shadow(-6, 0, 16, 0, mui.RGBA(0, 0, 0, 0.08))
-		panel.Shadow(-3, 0, 6, -4, mui.RGBA(0, 0, 0, 0.12))
 		if panel.OverlayShortcut(0, mui.KeyEscape) {
 			u.capsOpen = false
 			u.capsDetail = ""

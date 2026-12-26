@@ -109,7 +109,7 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		Title: s.Title,
 		Tail:  messageCount(len(s.Messages)),
 	}
-	// 设计稿一行收敛:模式是主色 chip,机器人名与会话类型降为灰字副标题。
+	// 顶栏一行:模式是强调色纯文字,机器人名与会话类型降为灰字副标题。
 	var sub []string
 	if bot != nil {
 		sub = append(sub, bot.Name)
@@ -143,30 +143,29 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		})
 	}
 	h.Trailing = func() {
-		// 设计稿顶栏按钮组:任务进度/技能与对话菜单同排描边按钮,
-		// 不再右侧悬浮遮挡内容。
+		// 顶栏纯文字动作:任务进度/技能与对话菜单同排,不再悬浮遮挡。
 		if s.Todo != nil {
 			done, total := s.Todo.Counts()
 			if total > 0 {
 				label := "任务 " + strconv.Itoa(done) + "/" + strconv.Itoa(total)
-				if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
+				if plainTextButton(c, tk, label).Clicked() {
 					u.todoOverlayOpen = !u.todoOverlayOpen
 				}
 			}
 		}
 		if u.capsAvailable() {
-			if kit.Button(c, "技能", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if plainTextButton(c, tk, "技能").Clicked() {
 				u.capsOpen = true
 				u.capsTab = 1
 				u.capsDetail = ""
 			}
 		}
 		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
-			if kit.Button(c, "协作", action.ButtonProps{Size: theme.Small}).Clicked() {
+			if plainTextButton(c, tk, "协作").Clicked() {
 				u.openCollabPage(leaderID, collabTabRoster)
 			}
 			n := len(u.App.BotTaskList(leaderID, "", 0))
-			if kit.Button(c, "任务 "+strconv.Itoa(n), action.ButtonProps{Size: theme.Small}).Clicked() {
+			if plainTextButton(c, tk, "任务 "+strconv.Itoa(n)).Clicked() {
 				u.openCollabPage(leaderID, collabTabBoard)
 			}
 		}
@@ -405,10 +404,10 @@ func (u *UI) userMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view 
 		mui.Column(c).MaxWidthPercent(80).Gap(spaceSM).AlignItems(mui.End).Children(func() {
 			u.userImages(c, tk, m.Images)
 			if strings.TrimSpace(m.Text) != "" {
-				b := layout.Block(c, layout.BlockProps{Variant: layout.BlockFilled}).Padding(space10, space2XL).Radius(tk.BorderRadiusLG)
-				// 消息三档色阶:用户气泡最深(主色混合底+描边)。
-				bg, border := design.UserBubbleSurface(tk)
-				b.Background(bg).Border(1, border)
+				b := layout.Block(c, layout.BlockProps{Variant: layout.BlockFilled}).Padding(space10, 14).Radius(6)
+				// 去 AI 味:用户气泡一档浅灰,无描边无阴影。
+				bg, _ := design.UserBubbleSurface(tk)
+				b.Background(bg)
 				b.Children(func() {
 					mui.Text(c, m.Text).FontSize(14).LineHeight(1.5).TextColor(tk.Text)
 				})
@@ -717,7 +716,7 @@ func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	label := processSummaryLabel(m)
 	tone := tk.TextSecondary
 	icon := lucide.CheckCircle2()
-	if noTurnOutput(m) {
+	if noTurnOutput(m) && m.Report == nil {
 		tone, icon = tk.Warning, lucide.CircleAlert()
 	}
 	if m.Failed {
@@ -729,7 +728,7 @@ func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
 	hovered := row.Hovered()
 	if hovered {
-		row.Background(tk.PrimaryFillQuaternary).Radius(tk.BorderRadiusSM)
+		row.Background(design.HoverSurface(tk)).Radius(6)
 	}
 	open := u.processOpen[m.ID]
 	row.Children(func() {

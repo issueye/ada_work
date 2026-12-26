@@ -9,13 +9,11 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/layout"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/markdown"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
 )
 
@@ -98,9 +96,9 @@ func (u *UI) robotStatusRow(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 	} else if step != "" {
 		label += " · 当前：" + step
 	}
-	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(spaceSM, space10).
-		Radius(tk.BorderRadiusSM).Background(design.StatusSurface(tk)).Border(1, tk.BorderSecondary).Children(func() {
-		kit.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
+	// 去 AI 味状态行:强调色状态点 + 灰字一行,无色块底无描边。
+	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+		mui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(tk.Primary)
 		mui.Text(c, label).FontSize(fontCaption).TextColor(tk.TextSecondary).
 			SingleLine().Grow(1).Basis(0).MinWidth(0)
 	})
@@ -192,8 +190,7 @@ func (u *UI) robotBubbleEvents(c *mui.Context, tk *theme.Tokens, s *app.Session,
 		}
 	}
 	for _, line := range lines {
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(spaceSM, space10).
-			Radius(tk.BorderRadiusSM).Background(tk.WarningBg).Children(func() {
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			mui.Icon(c, lucide.CircleAlert()).FontSize(13).TextColor(tk.Warning).Shrink(0)
 			mui.Text(c, line).FontSize(fontCaption).TextColor(tk.Text).
 				Grow(1).Basis(0).MinWidth(0)
@@ -203,51 +200,53 @@ func (u *UI) robotBubbleEvents(c *mui.Context, tk *theme.Tokens, s *app.Session,
 
 // execReportCard 画机器人模式完成报告:结论/改动/验证/未完成四段,
 // 空段不展示;有未完成时给一键继续入口。
+// 去 AI 味:上下发丝线分隔的纯文本段落,不再整卡色块底+主色竖条;
+// 段名小号弱化,条目用短横;继续按钮中性实心。
 func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
 	r := m.Report
 	if r == nil {
 		return
 	}
-	// 消息三档色阶:汇报卡白底抬升 + 左侧 4px 主色竖条,不再整卡暖黄。
-	card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth().
-		Background(design.ReportSurface(tk)).Border(1, tk.BorderSecondary)
-	card.Children(func() {
-		mui.Row(c).AlignItems(mui.Stretch).Children(func() {
-			mui.Box(c).Width(4).Shrink(0).Background(tk.Primary)
-			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Padding(spaceLG, space10, space10, space10).Gap(spaceMD).Children(func() {
-				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-					mui.Icon(c, lucide.ListChecks()).FontSize(14).TextColor(tk.PrimaryText)
-					kit.Text(c, "汇报", display.TextProps{Strong: true, FontSize: 13})
-					if m.Elapsed > 0 {
-						kit.Text(c, "用时 "+formatElapsed(m.Elapsed), display.TextProps{
-							Type: display.TextSecondary, FontSize: fontCaption,
-						})
-					}
+	mui.Column(c).Gap(spaceMD).PaddingY(space10).Children(func() {
+		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+			kit.Text(c, "汇报", display.TextProps{Strong: true, FontSize: 14})
+			if m.Elapsed > 0 {
+				kit.Text(c, "用时 "+formatElapsed(m.Elapsed), display.TextProps{
+					Type: display.TextSecondary, FontSize: fontCaption,
 				})
-				reportSection(c, tk, "结论", []string{r.Conclusion})
-				reportSection(c, tk, "改动", r.Changes)
-				reportSection(c, tk, "验证", r.Validation)
-				reportSection(c, tk, "未完成", r.Unfinished)
-				if text := app.ContinueUnfinishedText(m); text != "" && s != nil &&
-					u.App.Current() != nil && u.App.Current().ID == s.ID && !u.App.Busy() {
-					mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-						if kit.Button(c, "继续未完成", action.ButtonProps{Variant: action.Primary, Size: theme.Small}).Clicked() {
-							if strings.TrimSpace(u.App.Draft) != "" {
-								feedback.ShowToast(c, feedback.ToastProps{
-									Title: "输入框已有草稿", Description: "先发送或清空草稿，再一键继续。", Type: feedback.ToastInfo,
-								})
-							} else {
-								u.App.Draft = text
-								u.App.Send()
-							}
-						}
-						kit.Text(c, "带已收集内容与子会话续派，不从头重做", display.TextProps{
-							Type: display.TextSecondary, FontSize: fontCaption,
-						})
-					})
-				}
-			})
+			}
 		})
+		reportSection(c, tk, "结论", []string{r.Conclusion})
+		reportSection(c, tk, "改动", r.Changes)
+		reportSection(c, tk, "验证", r.Validation)
+		reportSection(c, tk, "未完成", r.Unfinished)
+		if text := app.ContinueUnfinishedText(m); text != "" && s != nil &&
+			u.App.Current() != nil && u.App.Current().ID == s.ID && !u.App.Busy() {
+			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+				btn := kit.Button(c, "继续未完成", action.ButtonProps{Variant: action.Primary, Size: theme.Small})
+				// 主操作中性实心:强调色只绑小信号,不做整块按钮底。
+				bg := tk.BgSolid
+				if btn.Hovered() {
+					bg = tk.BgSolidHover
+				}
+				btn.Background(bg).TextColor(tk.BgContainer).Border(1, bg).Radius(6)
+				if btn.Clicked() {
+					if strings.TrimSpace(u.App.Draft) != "" {
+						feedback.ShowToast(c, feedback.ToastProps{
+							Title: "输入框已有草稿", Description: "先发送或清空草稿，再一键继续。", Type: feedback.ToastInfo,
+						})
+					} else {
+						u.App.Draft = text
+						u.App.Send()
+					}
+				}
+				kit.Text(c, "带已收集内容与子会话续派，不从头重做", display.TextProps{
+					Type: display.TextSecondary, FontSize: fontCaption,
+				})
+			})
+		}
+		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 	})
 }
 
@@ -265,12 +264,12 @@ func reportSection(c *mui.Context, tk *theme.Tokens, title string, items []strin
 		return
 	}
 	mui.Column(c).Gap(spaceXS).Children(func() {
-		mui.Text(c, title).FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary)
+		mui.Text(c, title).FontSize(fontCaption).TextColor(tk.TextSecondary)
 		for _, it := range kept {
 			if title == "结论" {
 				markdownView(c, it, markdown.MarkdownProps{Variant: markdown.Chat})
 			} else {
-				mui.Text(c, "· "+it).FontSize(13).LineHeight(1.5).TextColor(tk.Text)
+				mui.Text(c, "– "+it).FontSize(13).LineHeight(1.5).TextColor(tk.Text)
 			}
 		}
 	})

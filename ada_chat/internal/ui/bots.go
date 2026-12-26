@@ -20,6 +20,7 @@ import (
 	"github.com/oneo-me/onevra/source/components"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 	chatplugins "ada_chat/internal/plugins"
 	"ada_chat/internal/ui/kit"
 )
@@ -108,12 +109,12 @@ func compactPath(path string) string {
 	return parent + string(filepath.Separator) + base
 }
 
-// tintedBotAvatar 用强调色画一枚 14% 淡底圆角图标块；机器人头像与无绑定
+// tintedBotAvatar 画细线图标,无色块底衬；机器人头像与无绑定
 // 会话的占位头像共用它，保证尺寸、圆角和图标比例完全相同。
 func tintedBotAvatar(c *mui.Context, icon *mui.SVG, accent, glyph mui.Color, size float32) {
-	mui.Row(c).Size(size, size).Shrink(0).Radius(size / 4).Center().
-		Background(accent.Alpha(0.14)).Children(func() {
-		mui.Icon(c, icon).FontSize(size * 0.55).TextColor(glyph)
+	_ = accent
+	mui.Row(c).Size(size, size).Shrink(0).Center().Children(func() {
+		mui.Icon(c, icon).FontSize(size * 0.72).TextColor(glyph)
 	})
 }
 
@@ -123,10 +124,9 @@ func botAvatar(c *mui.Context, icon, color string, size float32) {
 	tintedBotAvatar(c, botGlyphSVG(icon), identity, identity, size)
 }
 
-// fallbackBotAvatar 是会话尚未绑定机器人或只读查看时的占位头像：沿用同一
-// 圆角淡底几何，但改取当前主色，不再留下一枚突兀的灰色线稿机器人。
+// fallbackBotAvatar 是会话尚未绑定机器人或只读查看时的占位头像:灰色线稿。
 func fallbackBotAvatar(c *mui.Context, tk *theme.Tokens, size float32) {
-	tintedBotAvatar(c, lucide.Bot(), tk.Primary, tk.PrimaryText, size)
+	tintedBotAvatar(c, lucide.Bot(), tk.TextSecondary, tk.TextSecondary, size)
 }
 
 // botSection 列出全部机器人(平铺,一机器人一行):成员被多个 leader
@@ -258,41 +258,28 @@ func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
 
 // botRow 画一行机器人。
 func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
-	row := mui.ButtonBase(c).Label(b.Name).Height(32).Padding(0, spaceLG, 0, 8).Gap(spaceLG).
-		AlignItems(mui.Center).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-	// 设计稿:选中机器人白底 pill + 左侧主色竖条(竖条在 Children 里画)。
+	row := mui.ButtonBase(c).Label(b.Name).Height(28).Padding(0, spaceLG, 0, 8).Gap(spaceLG).
+		AlignItems(mui.Center).Radius(6).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+	// 去 AI 味:选中一档灰底,无白底 pill、无主色竖条、无描边。
 	bg := mui.Transparent
 	ring := tk.BgLayout
 	if active {
-		bg = tk.BgElevated
+		bg = design.SelectedSurface(tk)
+		ring = bg
+	} else if row.Hovered() {
+		bg = design.HoverSurface(tk)
 		ring = bg
 	}
-	if row.Hovered() {
-		if active {
-			bg = tk.BgElevated
-			ring = bg
-		} else {
-			bg = tk.PrimaryFillQuaternary
-			ring = tk.PrimaryBg
-		}
-	}
 	row.Background(bg)
-	if active {
-		row.Border(1, tk.BorderSecondary)
-	}
 	kit.Tooltip(c, row, botTooltip(u.App, b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
 	hasSessions := u.botSessionCount(b.ID) > 0
 	collapsed := u.botCollapsed[b.ID]
 	var chev mui.Element
 	hasChev := false
 	row.Children(func() {
-		if active {
-			mui.Box(c).Width(3).Height(18).Radius(2).Shrink(0).Background(tk.Primary)
-		}
-		// 头像右下角叠状态点：先铺头像，再把带行底描边的圆点盖在角上，
-		// 和头像同色时也能分辨；原来的状态点在行尾，离头像太远。
-		mui.Box(c).Size(22, 22).Shrink(0).Children(func() {
-			botAvatar(c, b.Icon, b.Color, 22)
+		// 头像右下角叠状态点(运行状态是强调/语义色的小信号)。
+		mui.Box(c).Size(20, 20).Shrink(0).Children(func() {
+			botAvatar(c, b.Icon, b.Color, 20)
 			const dot float32 = 8
 			mui.Box(c).Absolute().Right(-1).Bottom(-1).Size(dot, dot).Radius(dot/2).
 				Background(botStateColor(tk, b.State)).Border(1.5, ring)
@@ -310,7 +297,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 			chev = mui.ButtonBase(c).Label(label).Size(22, 22).Shrink(0).Center().
 				Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
 			if chev.Hovered() {
-				chev.Background(tk.PrimaryFillQuaternary)
+				chev.Background(design.HoverSurface(tk))
 			}
 			chev.Children(func() {
 				mui.Icon(c, icon).FontSize(14).TextColor(tk.TextTertiary)

@@ -30,8 +30,8 @@ func TestStandaloneImmediateSwitchesPersistWithoutGlobalSave(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	if err := tt.Click("靛蓝"); err != nil {
-		t.Fatalf("点选主色靛蓝失败: %v", err)
+	if err := tt.Click("蓝色"); err != nil {
+		t.Fatalf("点选主色蓝色失败: %v", err)
 	}
 	tt.Frame()
 	if a.Prefs.Accent != "blue" || live != 1 {

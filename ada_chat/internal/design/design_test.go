@@ -7,7 +7,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
-	onevra "github.com/oneo-me/onevra/source/theme"
 )
 
 // contrast 是 WCAG 2.x 的相对亮度对比度。
@@ -60,7 +59,7 @@ func TestAccessibleTokenContrast(t *testing.T) {
 }
 
 // TestInteractiveBoundariesAndTintedTextContrast 守住第一轮 UI 评审后的新基线：
-// 输入/按钮边界在暖白、侧栏底、输入底与主色淡底上达到非文本 3:1；说明性文字
+// 输入/按钮边界在主区、侧栏底、输入底与选中淡底上达到非文本 3:1；说明性文字
 // 即使落在任一所选主色的淡底上，也仍有 4.5:1。装饰性边框/分隔线不在此约束内。
 func TestInteractiveBoundariesAndTintedTextContrast(t *testing.T) {
 	for _, accent := range Presets() {
@@ -164,114 +163,93 @@ func hexOf(c ui.Color) string {
 	return string(b)
 }
 
-// TestOnevraIsTheDefaultAppearance 守住这次 UI 改造的基线:
-// 默认主色、明暗结构色、原生主题和插件扁平令牌都来自 Onevra 调色板,
-// 而不是旧的冷灰 + 墨黑按钮。语义 success 允许为 AA 文字对比度在原色相上压深。
-func TestOnevraIsTheDefaultAppearance(t *testing.T) {
-	if DefaultAccent != "terracotta" || AccentLabel(DefaultAccent) != "赤陶" {
-		t.Fatalf("默认主色应为 Onevra 赤陶, got %q / %q", DefaultAccent, AccentLabel(DefaultAccent))
+// TestPlainGrayIsTheDefaultAppearance 守住去 AI 味基线:默认靛蓝强调色、
+// 中性灰阶五档、圆角上限 6、阴影透明;旧赤陶预设保留(已保存偏好不迁移),
+// 皮肤包口径见 skins.go(保留作者 palette)。
+func TestPlainGrayIsTheDefaultAppearance(t *testing.T) {
+	if DefaultAccent != "indigo" || AccentLabel(DefaultAccent) != "靛蓝" {
+		t.Fatalf("默认强调色应为靛蓝, got %q / %q", DefaultAccent, AccentLabel(DefaultAccent))
 	}
-	// 老版本持久化的 ink 不再保留成第二套冷黑主题,自然迁移到 Onevra 默认外观。
 	if got := NormalizeAccent("ink"); got != DefaultAccent {
 		t.Fatalf("legacy ink accent normalized to %q, want %q", got, DefaultAccent)
+	}
+	if got := NormalizeAccent("terracotta"); got != "terracotta" {
+		t.Fatalf("旧赤陶偏好应保留, got %q", got)
 	}
 	if got := NormalizeAccent(""); got != DefaultAccent {
 		t.Fatalf("empty accent normalized to %q", got)
 	}
+	want := map[bool]map[string]string{
+		false: {"side": "#f5f5f6", "main": "#ffffff", "border": "#e4e4e7",
+			"text": "#1b1b1e", "sec": "#62626a", "ter": "#9b9ba2", "accent": "#5e6ad2"},
+		true: {"side": "#141517", "main": "#1a1b1d", "border": "#28292c",
+			"text": "#ececf0", "sec": "#a8a8b0", "ter": "#6e6e76", "accent": "#828fff"},
+	}
 	for _, dark := range []bool{false, true} {
-		palette := onevra.Palette(dark)
 		tk := Config().Tokens(dark)
-		checks := []struct {
-			name string
-			got  ui.Color
-			want ui.Color
-		}{
-
-			{"selected fill", tk.FillTertiary, palette.SurfaceHover},
-			{"pressed fill", tk.Fill, palette.SurfacePressed},
-			{"border", tk.Border, palette.Border},
-			{"text", tk.Text, palette.Text},
-			{"muted text", tk.TextSecondary, palette.TextMuted},
-			{"accent", tk.Primary, palette.Accent},
-			{"accent hover", tk.PrimaryHover, palette.AccentHover},
-			{"accent pressed", tk.PrimaryActive, palette.AccentPressed},
-			{"accent ink", tk.PrimaryForeground, palette.AccentText},
-			{"danger", tk.Error, palette.Danger},
-			{"warning", tk.Warning, palette.Warning},
+		got := map[string]string{
+			"side": hexOf(tk.BgLayout), "main": hexOf(tk.BgContainer),
+			"border": hexOf(tk.Border), "text": hexOf(tk.Text),
+			"sec": hexOf(tk.TextSecondary), "ter": hexOf(tk.TextQuaternary),
+			"accent": hexOf(tk.Primary),
 		}
-		if dark {
-			checks = append(checks, struct {
-				name string
-				got  ui.Color
-				want ui.Color
-			}{"success", tk.Success, palette.Success})
-		}
-		for _, c := range checks {
-			if c.got != c.want {
-				t.Errorf("dark=%v %s = %s, want Onevra palette %s", dark, c.name, hexOf(c.got), hexOf(c.want))
+		for k, v := range want[dark] {
+			if got[k] != v {
+				t.Errorf("dark=%v %s = %s, want %s", dark, k, got[k], v)
 			}
 		}
-		if tk.Dark != dark {
-			t.Errorf("dark=%v token flag = %v", dark, tk.Dark)
+		if tk.BorderRadius > 6 || tk.BorderRadiusLG > 6 || tk.BorderRadiusSM > 6 {
+			t.Errorf("dark=%v 圆角上限 6: %v/%v/%v", dark, tk.BorderRadius, tk.BorderRadiusLG, tk.BorderRadiusSM)
 		}
-		// Onevra 原生主题(实际组件读取的 c.Theme()):强调色、背景、圆角、字号同步,
-		// 这样同一帧里的原生 mui 控件与实际 Onevra 组件不会各画各的。
+		if tk.Shadow.A != 0 {
+			t.Errorf("dark=%v 阴影令牌应透明, got %v", dark, tk.Shadow)
+		}
 		native := Config().Theme(dark)
-		if native.Accent != palette.Accent || native.Background != tk.BgLayout || native.Text != palette.Text {
-			t.Errorf("dark=%v native theme diverged from Onevra palette: %+v", dark, native)
+		if native.Accent != tk.Primary || native.Background != tk.BgLayout || native.Text != tk.Text {
+			t.Errorf("dark=%v native theme diverged: %+v", dark, native)
 		}
-		if native.Radius != 8 || native.FontSize != 14 {
-			t.Errorf("dark=%v native radius/font = %v/%v, want Onevra 8/14", dark, native.Radius, native.FontSize)
+		if native.Radius != 6 || native.FontSize != 14 {
+			t.Errorf("dark=%v native radius/font = %v/%v, want 6/14", dark, native.Radius, native.FontSize)
 		}
-		// info 不再引入独立蓝色:它跟随主色,插件和宿主提示保持同一套暖色语言。
 		if tk.Info != tk.Primary || tk.InfoText != tk.Primary {
-			t.Errorf("dark=%v info tokens should follow accent: info=%s accent=%s", dark, hexOf(tk.Info), hexOf(tk.Primary))
+			t.Errorf("dark=%v info 应跟随强调色", dark)
 		}
 		flat := FlatTokens(dark)
-		if flat["accent"] != hexOf(palette.Accent) || flat["bg"] != hexOf(tk.BgLayout) || flat["info"] != hexOf(palette.Accent) {
-			t.Errorf("dark=%v flat tokens not on Onevra palette: accent=%v bg=%v info=%v", dark, flat["accent"], flat["bg"], flat["info"])
+		if flat["accent"] != want[dark]["accent"] || flat["bg"] != want[dark]["side"] {
+			t.Errorf("dark=%v flat tokens: accent=%v bg=%v", dark, flat["accent"], flat["bg"])
 		}
 	}
 }
 
-// TestSurfaceLayerContrast 守住对话区与外部区域的层次差:外部底(BgLayout)
-// 与对话卡(BgContainer)、消息三档(用户气泡/汇报卡/状态行)与对话卡及
-// 彼此之间都要有可感知的明度步进,不能退回几乎同色只靠细线分界;
-// 三档上的正文/次级文字保持 AA。
+// TestSurfaceLayerContrast 守住去 AI 味层次:侧栏/主区靠发丝线与一档灰差
+// 分界(不再要求大明度步进);用户气泡一档浅灰、选中一档灰、悬停更浅;
+// 气泡与选中行上正文保持 AA;强调色对主区/侧栏可辨(模式标识/未读点)。
 func TestSurfaceLayerContrast(t *testing.T) {
 	for _, accent := range Presets() {
 		for _, dark := range []bool{false, true} {
 			tk := ConfigFor(accent.Key).Tokens(dark)
-			if got := contrast(tk.BgLayout, tk.BgContainer); got < 1.18 {
-				t.Errorf("%s dark=%v 外部底/对话卡层次 %.3f:1 < 1.18", accent.Key, dark, got)
+			if tk.BgLayout == tk.BgContainer {
+				t.Errorf("%s dark=%v 侧栏与主区不应同色", accent.Key, dark)
 			}
-			bubble, _ := UserBubbleSurface(tk)
-			report := ReportSurface(tk)
-			status := StatusSurface(tk)
-			if got := contrast(bubble, tk.BgContainer); got < 1.10 {
-				t.Errorf("%s dark=%v 用户气泡/对话卡层次 %.3f:1 < 1.10", accent.Key, dark, got)
+			bubble, border := UserBubbleSurface(tk)
+			if border.A != 0 {
+				t.Errorf("%s dark=%v 用户气泡应无描边", accent.Key, dark)
 			}
-			// 汇报卡与对话卡同为近白/暖炭,层次靠描边+左侧主色竖条:
-			// 守主色竖条对卡底的非文本对比,而不是底色明度差。
-			if got := contrast(tk.Primary, report); got < 3 {
-				t.Errorf("%s dark=%v 汇报竖条/卡底 %.3f:1 < 3", accent.Key, dark, got)
+			if got := contrast(tk.Text, bubble); got < 4.5 {
+				t.Errorf("%s dark=%v 正文/用户气泡 %.3f:1 < 4.5", accent.Key, dark, got)
 			}
-			if got := contrast(status, tk.BgContainer); got < 1.04 {
-				t.Errorf("%s dark=%v 状态行/对话卡层次 %.3f:1 < 1.04", accent.Key, dark, got)
+			sel, hov := SelectedSurface(tk), HoverSurface(tk)
+			if sel == hov || sel == tk.BgLayout {
+				t.Errorf("%s dark=%v 选中/悬停/侧栏应三档可分", accent.Key, dark)
 			}
-			if got := contrast(bubble, status); got < 1.05 {
-				t.Errorf("%s dark=%v 用户气泡/状态行层次 %.3f:1 < 1.05", accent.Key, dark, got)
+			if got := contrast(tk.Text, sel); got < 4.5 {
+				t.Errorf("%s dark=%v 正文/选中行 %.3f:1 < 4.5", accent.Key, dark, got)
 			}
-			for name, bg := range map[string]ui.Color{"用户气泡": bubble, "汇报卡": report, "状态行": status} {
-				if got := contrast(tk.Text, bg); got < 4.5 {
-					t.Errorf("%s dark=%v 正文/%s %.3f:1 < 4.5", accent.Key, dark, name, got)
-				}
-				// 次级文字只出现在汇报卡(用时)与状态行;用户气泡正文是 tk.Text。
-				if name != "用户气泡" {
-					if got := contrast(tk.TextSecondary, bg); got < 4.5 {
-						t.Errorf("%s dark=%v 次级文字/%s %.3f:1 < 4.5", accent.Key, dark, name, got)
-					}
-				}
+			if got := contrast(tk.Primary, tk.BgContainer); got < 3 {
+				t.Errorf("%s dark=%v 强调色/主区 %.3f:1 < 3", accent.Key, dark, got)
+			}
+			if got := contrast(tk.Primary, tk.BgLayout); got < 3 {
+				t.Errorf("%s dark=%v 强调色/侧栏 %.3f:1 < 3", accent.Key, dark, got)
 			}
 		}
 	}

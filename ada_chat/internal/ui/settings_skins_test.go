@@ -23,14 +23,14 @@ func TestSkinPickerSelectsAndSavesFixedAppearance(t *testing.T) {
 	tt := mui.NewTester(u.Root, 1192, 1200)
 	tt.Frame()
 	tt.Frame()
-	for _, want := range []string{"界面皮肤", "A哒 · Onevra", "荧光屏", "蓝图", "樱", "极光"} {
+	for _, want := range []string{"界面皮肤", "A哒 · 原生", "荧光屏", "蓝图", "樱", "极光"} {
 		if !tt.HasText(want) {
 			t.Fatalf("皮肤选择器缺少 %q: %v", want, tt.Texts())
 		}
 	}
-	native, ok := tt.AccessByRole(mui.RoleRadio, "A哒 · Onevra")
+	native, ok := tt.AccessByRole(mui.RoleRadio, "A哒 · 原生")
 	if !ok || !native.Checked {
-		t.Fatalf("默认应选中 Onevra 皮肤: ok=%v checked=%v", ok, native.Checked)
+		t.Fatalf("默认应选中原生皮肤: ok=%v checked=%v", ok, native.Checked)
 	}
 	shotSettings(t, tt, "settings-skin-catalog.png")
 	if err := tt.Click("荧光屏"); err != nil {

@@ -31,8 +31,8 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 		t.Fatal("列表区应保留全部收起")
 	}
 	logo, ok := tt.Access("A哒 Logo")
-	if !ok || logo.Bounds.W != 28 || logo.Bounds.H != 28 {
-		t.Fatalf("侧栏品牌行应显示 28 DIP 的嵌入 Logo: ok=%v bounds=%+v", ok, logo.Bounds)
+	if !ok || logo.Bounds.W != 22 || logo.Bounds.H != 22 {
+		t.Fatalf("侧栏品牌行应显示 22 DIP 的嵌入 Logo: ok=%v bounds=%+v", ok, logo.Bounds)
 	}
 	brandNames := 0
 	for _, n := range tt.AccessAll() {

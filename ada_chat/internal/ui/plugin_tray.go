@@ -28,6 +28,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/overlay"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 
+	"ada_chat/internal/design"
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui/kit"
 )
@@ -74,8 +75,6 @@ func (u *UI) pluginTray(c *mui.Context, tk *theme.Tokens) {
 			Background(tk.BgElevated).TextColor(tk.Text).FontSize(tk.FontSize)
 		panel.OnClick(func() {}) // 吃掉面板空白处的点击
 		panel.Border(1, tk.BorderSecondary)
-		panel.Shadow(6, 0, 16, 0, mui.RGBA(0, 0, 0, 0.08))
-		panel.Shadow(3, 0, 6, -4, mui.RGBA(0, 0, 0, 0.12))
 
 		if !st.entered {
 			st.entered = true
@@ -220,9 +219,9 @@ func (u *UI) pluginTrayButton(c *mui.Context, tk *theme.Tokens) {
 		Grow(1).Basis(0).MinWidth(0).MinHeight(28).Padding(spaceSM, spaceSM, spaceSM, spaceMD).
 		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if u.pluginTrayUp {
-		b.Background(tk.PrimaryBg)
+		b.Background(design.SelectedSurface(tk))
 	} else if b.Hovered() {
-		b.Background(tk.PrimaryFillQuaternary)
+		b.Background(design.HoverSurface(tk))
 	}
 	b.Children(func() {
 		mui.Icon(c, lucide.Puzzle()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)

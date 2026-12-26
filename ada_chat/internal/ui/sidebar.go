@@ -65,9 +65,14 @@ func (u *UI) sidebar(c *mui.Context) {
 // 「全部收起」在机器人列表标题行的右侧。
 func (u *UI) sidebarHeader(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	mui.Row(c).Shrink(0).Padding(spaceLG, space10, spaceXS, space10).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-		mui.Image(c, AppLogo()).Size(28, 28).Radius(tk.BorderRadius).Shrink(0).Label("A哒 Logo")
-		mui.Text(c, "A哒").FontSize(15).FontWeight(700).TextColor(tk.Text).SingleLine()
+	mui.Column(c).Shrink(0).Children(func() {
+		mui.Row(c).Padding(spaceLG, space10, spaceLG, space10).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
+			mui.Image(c, AppLogo()).Size(22, 22).Radius(6).Shrink(0).Label("A哒 Logo")
+			mui.Text(c, "A哒").FontSize(14).FontWeight(700).TextColor(tk.Text).SingleLine()
+			mui.Spacer(c)
+			mui.Text(c, "本地").FontSize(11).TextColor(tk.TextQuaternary).SingleLine()
+		})
+		mui.Box(c).Height(1).MarginX(space10).Background(tk.BorderSecondary)
 	})
 }
 
@@ -78,19 +83,19 @@ func (u *UI) sidebarHeader(c *mui.Context) {
 // 整行横向铺满侧栏内容区(与搜索框同宽)。
 func (u *UI) sidebarCreateGroup(c *mui.Context) {
 	tk := theme.TokensOf(c)
-	mui.Box(c).Shrink(0).Padding(0, space10, spaceLG, space10).Children(func() {
-		mui.Row(c).Label("新建操作").FillWidth().AlignItems(mui.Center).Gap(spaceXS).
-			Padding(spaceXS).Radius(tk.BorderRadius).Background(tk.BgElevated).Border(1, tk.BorderSecondary).Children(func() {
+	mui.Box(c).Shrink(0).Padding(spaceSM, space10, spaceSM, space10).Children(func() {
+		// 去 AI 味:新建区纯文字行,无白底描边卡。
+		mui.Row(c).Label("新建操作").FillWidth().AlignItems(mui.Center).Gap(spaceXS).Children(func() {
 			// 左边:创建动作。文案随右侧 switch 的模式变。
 			create := mui.ButtonBase(c).Label(u.createButtonLabel()).Row().Gap(spaceSM).
-				AlignItems(mui.Center).Justify(mui.Center).Grow(1).Basis(0).MinWidth(0).
-				MinHeight(32).PaddingX(spaceMD).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
+				AlignItems(mui.Center).Justify(mui.Start).Grow(1).Basis(0).MinWidth(0).
+				MinHeight(28).PaddingX(spaceSM).Radius(6).Cursor(mui.CursorPointer)
 			if create.Hovered() {
-				create.Background(tk.PrimaryBg)
+				create.Background(design.HoverSurface(tk))
 			}
 			create.Children(func() {
 				mui.Icon(c, lucide.Plus()).FontSize(15).TextColor(tk.Text).Shrink(0)
-				mui.Text(c, u.createButtonLabel()).FontSize(13).FontWeight(600).
+				mui.Text(c, u.createButtonLabel()).FontSize(13).FontWeight(500).
 					TextColor(tk.Text).SingleLine()
 			})
 			if create.Clicked() {
@@ -139,9 +144,9 @@ func (u *UI) sidebarIconButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, 
 	b := mui.ButtonBase(c).Label(label).Size(24, 24).Center().
 		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
 	if active {
-		b.Background(tk.PrimaryBg)
+		b.Background(design.SelectedSurface(tk))
 	} else if b.Hovered() {
-		b.Background(tk.PrimaryFillQuaternary)
+		b.Background(design.HoverSurface(tk))
 	}
 	b.Children(func() {
 		col := tk.TextSecondary
@@ -243,7 +248,7 @@ func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, 
 			Padding(spaceMD, spaceLG, spaceXS, 8+indent).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).
 			AlignSelf(mui.Stretch)
 		if row.Hovered() {
-			row.Background(tk.PrimaryFillQuaternary)
+			row.Background(design.HoverSurface(tk))
 		}
 		row.Children(func() {
 			icon := lucide.ChevronRight()
@@ -260,8 +265,8 @@ func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, 
 		}
 		return
 	}
-	mui.Row(c).Padding(space10, spaceLG, spaceXS, 8+indent).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-		mui.Text(c, labelText).FontSize(11).FontWeight(600).TextColor(tk.TextTertiary)
+	mui.Row(c).Padding(spaceLG, spaceLG, spaceXS, 8+indent).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+		mui.Text(c, labelText).FontSize(10.5).TextColor(tk.TextQuaternary)
 		mui.Spacer(c)
 		kit.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 	})
@@ -275,18 +280,17 @@ var listRowTransition = mui.ElementTransition{Duration: 150 * time.Millisecond, 
 // 参考工作区列表的做法,行里只保留标题与状态,减少纵向噪音。
 func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active bool) bool {
 	row := mui.ButtonBase(c).Label(s.Title).Row().Gap(spaceLG).AlignItems(mui.Center).
-		Justify(mui.Start).MinHeight(30).PaddingY(5).PaddingX(spaceLG).Radius(tk.BorderRadius).
+		Justify(mui.Start).MinHeight(27).PaddingY(3).PaddingX(spaceLG).Radius(6).
 		FontSize(13).AlignSelf(mui.Stretch).Transition(listRowTransition)
 	fg := tk.TextSecondary
 	switch {
 	case active:
 		fg = tk.Text
-		// 设计稿:主会话选中行用用户气泡色阶呼应。
-		bg, _ := design.UserBubbleSurface(tk)
-		row.Background(bg).Cursor(mui.CursorPointer)
+		// 去 AI 味:选中行一档灰底,不再色块呼应。
+		row.Background(design.SelectedSurface(tk)).Cursor(mui.CursorPointer)
 	case row.Hovered():
 		fg = tk.Text
-		row.Background(tk.PrimaryFillQuaternary).Cursor(mui.CursorPointer)
+		row.Background(design.HoverSurface(tk)).Cursor(mui.CursorPointer)
 	default:
 		row.Cursor(mui.CursorPointer)
 	}
@@ -324,12 +328,12 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 			// 这一行的「正在运行」就是动画本身:spinner 每帧请求帧,直到这一轮结束。
 			kit.Spin(c, feedback.SpinProps{CustomSize: 14}, nil).AlignSelf(mui.Center)
 		case s.Unread > 0:
-			// 未读是「值得先看」的信号:用主题强调色而不是灰色,并给标题加一点
-			// 字重,扫列表时比只多一个「新」字更容易发现。
+			// 未读:标题加粗 + 强调色点(强调色只绑未读等小信号)+ 时间弱化。
 			if !searchMode {
-				label.FontWeight(500)
+				label.FontWeight(600)
 			}
-			mui.Text(c, "新").FontSize(fontCaption).FontWeight(600).TextColor(tk.PrimaryText)
+			mui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(tk.Primary)
+			kit.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		default:
 			kit.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
@@ -524,9 +528,9 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 			Grow(1).Basis(0).MinWidth(0).Padding(spaceSM, spaceSM, spaceSM, spaceMD).Radius(tk.BorderRadiusSM).
 			Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 		if u.userMenu {
-			user.Background(tk.PrimaryBg)
+			user.Background(design.SelectedSurface(tk))
 		} else if user.Hovered() {
-			user.Background(tk.PrimaryFillQuaternary)
+			user.Background(design.HoverSurface(tk))
 		}
 		user.Children(func() {
 			userAvatar(c, tk, 26)
@@ -576,7 +580,7 @@ func (u *UI) menuRow(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title, hin
 		PaddingY(spaceSM).PaddingX(spaceLG).MinHeight(28).Radius(tk.BorderRadiusSM).
 		Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	if row.Hovered() {
-		row.Background(tk.PrimaryFillQuaternary)
+		row.Background(design.HoverSurface(tk))
 	}
 	row.Children(func() {
 		mui.Icon(c, icon).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)

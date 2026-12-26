@@ -108,7 +108,6 @@ func (u *UI) pluginDrawer(c *mui.Context) {
 			Background(tk.BgElevated).TextColor(tk.Text).FontSize(tk.FontSize)
 		panel.OnClick(func() {}) // 吃掉面板空白处的点击,不让它落到主对话
 		panel.Border(1, tk.BorderSecondary)
-		panel.Shadow(-6, 0, 16, 0, mui.RGBA(0, 0, 0, 0.08))
 		panel.Children(func() {
 			mui.Row(c).Height(36).Shrink(0).Padding(0, space10).Gap(spaceMD).
 				AlignItems(mui.Center).Children(func() {

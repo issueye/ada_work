@@ -7,6 +7,8 @@ package ui
 import (
 	"strings"
 
+	"ada_chat/internal/design"
+
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
@@ -27,7 +29,7 @@ type headerChip struct {
 
 type conversationHeaderSpec struct {
 	Title string
-	// Mode 是标题旁的主色模式 chip(机器人模式/AGENT 模式),设计稿一行收敛。
+	// Mode 是标题旁的模式标识:强调色纯文字,不再 chip 色块。
 	Mode *headerChip
 	// Subtitle 是标题行灰字(机器人名 · 主会话/旁聊),窄窗省略。
 	Subtitle string
@@ -38,9 +40,9 @@ type conversationHeaderSpec struct {
 	Trailing func()
 }
 
-// conversationHeader 画对话卡片的标题栏;主对话与子代理抽屉共用。
-// 设计稿一行收敛:标题 + 模式 chip + 灰字副标题;模型/思考/路径/条数
-// 降为标题下一行弱化元信息,不再两行 chip 挤占。
+// conversationHeader 画对话标题栏;主对话与子代理抽屉共用。
+// 去 AI 味:标题加粗 + 强调色模式字 + 灰字副标题;模型/思考/路径/条数
+// 降为标题下一行弱化元信息;右侧动作纯文字按钮,无描边盒子。
 func (u *UI) conversationHeader(c *mui.Context, tk *theme.Tokens, h conversationHeaderSpec) {
 	width, _ := c.Size()
 	mui.Row(c).Height(chatHeaderHeight).Shrink(0).Padding(spaceLG, space2XL).Gap(spaceLG).
@@ -50,7 +52,7 @@ func (u *UI) conversationHeader(c *mui.Context, tk *theme.Tokens, h conversation
 				mui.Text(c, h.Title).FontSize(15).FontWeight(600).TextColor(tk.Text).
 					SingleLine().MaxWidth(560).MinWidth(0)
 				if h.Mode != nil {
-					modeChip(c, tk, *h.Mode)
+					modeLabel(c, tk, *h.Mode)
 				}
 				for _, chip := range h.Chips {
 					headerChipTag(c, chip)
@@ -82,19 +84,26 @@ func (u *UI) conversationHeader(c *mui.Context, tk *theme.Tokens, h conversation
 	})
 }
 
-// modeChip 是标题旁的主色模式 pill:主色淡底+描边+主色字,图标用现有 SVG。
-func modeChip(c *mui.Context, tk *theme.Tokens, chip headerChip) {
-	row := mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Shrink(0).
-		Padding(2, spaceLG).Radius(999).Background(tk.PrimaryBg).Border(1, tk.PrimaryBorder)
-	row.Children(func() {
-		if chip.Icon != nil {
-			mui.Icon(c, chip.Icon).FontSize(11).TextColor(tk.PrimaryText)
-		}
-		mui.Text(c, chip.Label).FontSize(11).FontWeight(600).TextColor(tk.PrimaryText).SingleLine()
-	})
+// modeLabel 是标题旁的模式标识:强调色纯文字(强调色只绑模式标识等小信号)。
+func modeLabel(c *mui.Context, tk *theme.Tokens, chip headerChip) {
+	el := mui.Text(c, chip.Label).FontSize(12).FontWeight(600).TextColor(tk.PrimaryText).SingleLine().Shrink(0)
 	if chip.Tip != "" {
-		kit.Tooltip(c, row, chip.Tip, overlay.TooltipProps{})
+		kit.Tooltip(c, el, chip.Tip, overlay.TooltipProps{})
 	}
+}
+
+// plainTextButton 是顶栏纯文字动作(任务/技能/协作):无描边盒子,
+// 悬停一档灰底,圆角 6。
+func plainTextButton(c *mui.Context, tk *theme.Tokens, label string) mui.Element {
+	b := mui.ButtonBase(c).Label(label).Row().AlignItems(mui.Center).
+		MinHeight(26).PaddingX(spaceLG).Radius(6).Cursor(mui.CursorPointer)
+	if b.Hovered() {
+		b.Background(design.HoverSurface(tk))
+	}
+	b.Children(func() {
+		mui.Text(c, label).FontSize(13).TextColor(tk.TextSecondary).SingleLine()
+	})
+	return b
 }
 
 func headerChipTag(c *mui.Context, chip headerChip) {

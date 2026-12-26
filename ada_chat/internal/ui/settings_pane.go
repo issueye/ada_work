@@ -599,7 +599,7 @@ func (u *UI) settingsInputGroups(f *form.Form[app.Prefs]) []components.SettingsG
 		},
 		{
 			ID: "skin", Title: "界面皮肤",
-			Description: "整套配色、字体气质与圆角；默认保留 Onevra 暖白与主色调，其它皮肤来自 Bowel 的声明式皮肤包",
+			Description: "整套配色、字体气质与圆角；默认中性灰阶，其它皮肤来自 Bowel 的声明式皮肤包，保留作者配色",
 			Keywords:    []string{"皮肤", "皮肤包", "skin", "外观", "主题", "Onevra", "Bowel", "荧光屏", "蓝图", "樱", "极光"},
 			Stacked:     true,
 			Build: func(c *mui.Context) {

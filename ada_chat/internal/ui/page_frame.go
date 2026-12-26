@@ -5,22 +5,16 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
-// pageFrame 是主区独立页面的统一卡片外框：主对话、记忆、插件列表、协作页
-// 汇总以及 page.main 插件整页都共用同一套外边距、圆角、边框和容器底。
-//
-// 左边距随侧栏开合收放：侧栏展开时贴住侧栏，收起时补 8px；顶部不留边，
-// 右、下各留 8px。这里是「一致」的唯一来源，新增主区整页不要再逐页复制
-// 颜色与圆角路径。
+// pageFrame 是主区独立页面的统一外框：主对话、记忆、插件列表、协作页
+// 汇总以及 page.main 插件整页共用。去 AI 味口径:主区全幅铺开,不再套
+// 圆角卡片外框;与侧栏之间只留一条发丝线,分层靠底色与分隔线。
 func (u *UI) pageFrame(c *mui.Context, tk *theme.Tokens, children func()) {
-	inset := float32(0)
-	if !u.sidebarOpen {
-		inset = spaceLG
+	frame := mui.Column(c).Grow(1).Basis(0).MinWidth(0).MinHeight(0).
+		Background(tk.BgContainer).Clip()
+	if u.sidebarOpen {
+		frame.BorderWidth(0, 0, 0, 1).BorderColor(tk.Border)
 	}
-	// 卡片边界用次级边框:外部区域与对话卡已拉开明度,边框再深一档收口。
-	edge := tk.BorderSecondary
-	mui.Column(c).Grow(1).Basis(0).MinWidth(0).MinHeight(0).
-		Margin(0, spaceLG, spaceLG, inset).Radius(tk.BorderRadiusLG).
-		Background(tk.BgContainer).Border(1, edge).Clip().Children(children)
+	frame.Children(children)
 }
 
 // pageHeaderSpec 是主区独立页面页头的统一内容：左边是标题（可带图标、统计
