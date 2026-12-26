@@ -18,6 +18,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/plugin"
+	"github.com/issueye/ada_go_v2/platform/version"
 	controlrpc "github.com/issueye/ada_go_v2/plugins/provider/control-rpc"
 	seamask "github.com/issueye/ada_go_v2/plugins/seam/ask"
 	seamcontrol "github.com/issueye/ada_go_v2/plugins/seam/control"
@@ -85,6 +86,7 @@ func ServeWithOptions(ctx context.Context, app *kernel.App, in io.Reader, out io
 		}
 		return seamcontrol.HelloReply{
 			Server:     "ada",
+			Commit:     version.Commit,
 			Caps:       hostcaps.Collect(ctx, app, manifests...),
 			Extensions: nil,
 		}

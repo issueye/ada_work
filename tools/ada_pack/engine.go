@@ -220,6 +220,13 @@ func (c *Config) plan(ver, commit, buildTime string) []step {
 		" -X github.com/issueye/ada_go_v2/platform/version.Commit=" + commit
 
 	desktop := func() {
+		// ada 运行时必须随桌面一起交付:agent-loop/ada:prompt shim 等 Go
+		// 内置插件编译在 ada.exe 里,只换桌面四件套+plugins 时机器人仍跑
+		// 旧运行时(2026-12-26 缓存骤降修复因此没生效,plan 尾部段仍是
+		// system 角色被网关提起)。桌面目标默认带上同提交的 ada。
+		add(step{name: "ada Agent 运行时", dir: "ada_go", kind: "desktop", env: env,
+			args: []string{"build", "-trimpath", "-ldflags", goLd, "-o", bin("ada"), "./cmd/ada"},
+			out:  bin("ada")})
 		add(step{name: "ada_chat 桌面主程序", dir: "ada_chat", kind: "desktop", env: env,
 			args: []string{"build", "-trimpath", "-tags", "mygo_noinspector", "-ldflags", chatLd, "-o", bin("ada_chat"), "./cmd/ada_chat"},
 			out:  bin("ada_chat")})
@@ -268,6 +275,7 @@ func (c *Config) checkSteps() []step {
 		switch t {
 		case "desktop":
 			mods["ada_chat"] = true
+			mods["ada_go"] = true // 桌面目标含 ada 运行时,同查
 		case "runtime", "relay", "server":
 			mods["ada_go"] = true
 		}

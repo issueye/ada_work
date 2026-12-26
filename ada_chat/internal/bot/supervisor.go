@@ -1028,7 +1028,7 @@ func appCapabilities(c *client.Capabilities) *app.Capabilities {
 	if c == nil {
 		return nil
 	}
-	out := &app.Capabilities{Tools: c.Tools, Plugins: c.Plugins}
+	out := &app.Capabilities{RuntimeCommit: c.RuntimeCommit, Tools: c.Tools, Plugins: c.Plugins}
 	if len(c.ToolDetails) > 0 {
 		out.ToolDetails = make([]app.CapTool, 0, len(c.ToolDetails))
 		for _, t := range c.ToolDetails {

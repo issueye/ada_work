@@ -48,21 +48,29 @@ func TestDetectRootAndVersion(t *testing.T) {
 func TestPlanDesktopWindows(t *testing.T) {
 	cfg := Config{Root: "/repo", Targets: []string{"desktop", "relay"}, GOOS: "windows", GOARCH: "amd64", OutDir: "/out", Strip: true}
 	steps := cfg.plan("0.4.0", "abc1234", "2026-12-26T00:00:00Z")
-	if len(steps) != 5 {
-		t.Fatalf("steps=%d want 5", len(steps))
+	if len(steps) != 6 {
+		t.Fatalf("steps=%d want 6", len(steps))
 	}
-	chat := strings.Join(steps[0].args, " ")
+	// 桌面目标必须带 ada Agent 运行时:Go 内置插件编译在 ada.exe 里,
+	// 只交付桌面四件套会让机器人继续跑旧运行时。
+	runtime := strings.Join(steps[0].args, " ")
+	for _, want := range []string{"ada.exe", "./cmd/ada", "version.Commit=abc1234"} {
+		if !strings.Contains(runtime, want) {
+			t.Errorf("ada 运行时参数缺 %q: %s", want, runtime)
+		}
+	}
+	chat := strings.Join(steps[1].args, " ")
 	for _, want := range []string{"-H=windowsgui", "app.Version=0.4.0", "app.Commit=abc1234", "mygo_noinspector", "ada_chat.exe"} {
 		if !strings.Contains(chat, want) {
 			t.Errorf("ada_chat 参数缺 %q: %s", want, chat)
 		}
 	}
 	// ada_pty 必须控制台子系统。
-	pty := strings.Join(steps[1].args, " ")
+	pty := strings.Join(steps[2].args, " ")
 	if strings.Contains(pty, "windowsgui") {
 		t.Errorf("ada_pty 不应 windowsgui: %s", pty)
 	}
-	relay := strings.Join(steps[4].args, " ")
+	relay := strings.Join(steps[5].args, " ")
 	if !strings.Contains(relay, "version.Build=0.4.0") {
 		t.Errorf("relay 应注入 version.Build: %s", relay)
 	}

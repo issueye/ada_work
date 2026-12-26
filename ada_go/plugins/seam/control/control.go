@@ -164,8 +164,12 @@ type ServerCaps struct {
 
 // HelloReply 是 hello 的结果。
 type HelloReply struct {
-	Server     string     `json:"server"`
-	Version    string     `json:"version,omitempty"`
+	Server  string `json:"server"`
+	Version string `json:"version,omitempty"`
+	// Commit 是 agent 运行时(ada.exe)的构建提交短哈希,编译时注入;
+	// 旧运行时不报(空)。桌面拿它与自身提交核对:不一致说明机器人
+	// 还在跑旧运行时,Go 内置插件的修复不会生效,必须明示不能静默。
+	Commit     string     `json:"commit,omitempty"`
 	Caps       ServerCaps `json:"caps,omitempty"`
 	Extensions []string   `json:"extensions,omitempty"`
 }

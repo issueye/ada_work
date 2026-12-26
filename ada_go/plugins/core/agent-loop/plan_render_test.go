@@ -181,3 +181,75 @@ func TestPlanSurvivesCompactionBoundary(t *testing.T) {
 		t.Fatalf("压缩边界之后仍应注入计划: %+v", msgs)
 	}
 }
+
+// TestConsecutiveRequestsPrefixByteStable 守住前缀缓存前提:plan 更新
+// 前后两次请求的共同前缀必须逐字节一致,变化只允许出现在尾部 plan
+// 段(且必须是 user 角色)。2026-12-26 实测 plan 更新后下一步命中
+// 骤降到约 6k token:尾部段若是 system 角色会被网关合并提起头部,
+// 整段历史缓存全废;这条用例把「前缀字节稳定」钉死在请求构造层。
+func TestConsecutiveRequestsPrefixByteStable(t *testing.T) {
+	ctx := context.Background()
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	kernaltest.MountReady(t, ctx, app, session.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, memory.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, prompts.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, llm.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, tools.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, agentloop.Plugin(), nil)
+
+	rawLLM, err := app.Root().Service("llm")
+	kernaltest.NoErr(t, err)
+	provider := &recordProvider{}
+	if _, err := rawLLM.(*llm.Registry).Register(provider); err != nil {
+		t.Fatal(err)
+	}
+	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
+	sess, err := ag.Open(ctx, session.Meta{Title: "prefix-stable"})
+	kernaltest.NoErr(t, err)
+
+	appendPlan := func(status planseam.Status) {
+		p := planseam.Plan{Title: "验证", Steps: []planseam.Step{
+			{Content: "第一步", Status: status, Priority: planseam.PriorityHigh},
+			{Content: "第二步", Status: planseam.StatusPending},
+		}}
+		if _, err := sess.Append(session.Event{
+			Type: planseam.EventUpdated, Data: planseam.Encode(p), Source: "test", Ignorable: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendPlan(planseam.StatusInProgress)
+	if _, err := ag.Run(ctx, sess, "开始执行"); err != nil {
+		t.Fatalf("第一轮 run 失败: %v", err)
+	}
+	first := provider.messages()
+	appendPlan(planseam.StatusCompleted)
+	if _, err := ag.Run(ctx, sess, "继续"); err != nil {
+		t.Fatalf("第二轮 run 失败: %v", err)
+	}
+	second := provider.messages()
+
+	// 两次请求的尾部都必须是 user 角色的 plan 段,不是 system。
+	for i, msgs := range [][]llm.Message{first, second} {
+		last := msgs[len(msgs)-1]
+		if last.Role != llm.RoleUser || !strings.Contains(last.Text(), "# 当前计划") {
+			t.Fatalf("第 %d 次请求尾部应为 user 角色 plan 段: %+v", i+1, last)
+		}
+	}
+	// 第一次请求去掉尾部 plan 段后,必须是第二次请求的逐字节前缀:
+	// 历史 append-only,plan 变化不许改写任何已发出的字节。
+	prefix, err := json.Marshal(first[:len(first)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second) < len(first)-1 {
+		t.Fatalf("第二次请求比第一次前缀还短: %d vs %d", len(second), len(first)-1)
+	}
+	got, err := json.Marshal(second[:len(first)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(prefix) != string(got) {
+		t.Fatalf("plan 更新改写了请求前缀,前缀缓存必废:\n第一次前缀 %s\n第二次前缀 %s", prefix, got)
+	}
+}

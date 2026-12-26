@@ -193,7 +193,8 @@ $rows | Sort-Object 输入 -Descending | Format-Table
 go test ./platform/bridge -run 'TestToolResultCap|TestReadFilePaging|TestSearchFilesClipsLongLines' -v
 
 # 前缀位置约定(缓存能命中的前提)
-go test ./platform/bridge -run 'TestCachePrefixStableAcrossQuestions|TestVolatileInjectionsSitAtTail|TestPlanInjectedAtTail' -v
+go test ./platform/bridge -run 'TestCachePrefixStableAcrossQuestions|TestVolatileInjectionsSitAtTail' -v
+go test ./plugins/core/agent-loop -run 'TestPlanInjectedAtTail|TestConsecutiveRequestsPrefixByteStable' -v
 ```
 
 真实端点上的对比实验:准备两个只放同一份大文件的工作区,用旧/新二进制各跑一遍
@@ -210,3 +211,9 @@ usage.cacheRead`。无上限时工具结果会把输入撑到整份文件的大�
 3. **头部内容变了就整段重算**:这是前缀缓存的物理性质,不要往头部放易变内容。
 4. **`read_file` 的单文件上限仍是 1 MiB**(`fs.DefaultReadLimit`),超过的部分
    分页也读不到;需要时用 shell 处理或增大 provider 上限。
+5. **修复在运行时里,交付必须同批**:尾部段角色与 `ada:prompt` shim 在
+   agent 运行时 `ada.exe`(Go 内置插件),不在桌面与 `plugins/` 里。
+   只换桌面四件套+plugins 时机器人仍跑旧运行时,plan 更新后照样骤降
+   (2026-12-26 晚实测连续三次只命中 6,144)。`ada_pack` 桌面目标
+   默认带同提交的 `ada`;能力抽屉核对 hello 报告的运行时提交与桌面
+   提交,不一致明示。

@@ -490,3 +490,4 @@ func TestCapsDrawerNoManualSkillCreate(t *testing.T) {
 	}
 	shot(t, tt, "caps-no-manual-skill-create.png")
 }
+

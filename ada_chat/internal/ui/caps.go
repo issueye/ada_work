@@ -253,6 +253,9 @@ func (u *UI) capsSections(c *mui.Context, tk *theme.Tokens) {
 		labels = append(labels, tab.label)
 		icons = append(icons, tab.icon)
 	}
+	if line := runtimeCommitLine(bot.Caps, app.Commit); line != "" {
+		mui.Text(c, line)
+	}
 	onevraPageTabs(c, &u.capsTab, "能力分类", icons, labels)
 	// 85 个工具 / 53 个组件时只靠滚动查找成本太高；搜索常显在页签下方，
 	// 按名称、说明、标识符即时过滤当前类目，不改变机器人真实能力。
@@ -805,4 +808,22 @@ func capSchemaType(v any) string {
 	default:
 		return capSchemaString(v)
 	}
+}
+
+// runtimeCommitLine 核对 agent 运行时提交与桌面提交:一致只报运行时
+// 提交;不一致或旧运行时不报时明示——Go 内置插件(agent-loop、
+// ada:prompt shim 等)编译在 ada.exe 里,只换桌面与 plugins 不换
+// 运行时,修复不会生效(2026-12-26 缓存骤降实证)。桌面无提交戳
+// (本地构建)时不误报,只报运行时提交。
+func runtimeCommitLine(caps *app.Capabilities, desktopCommit string) string {
+	if caps == nil {
+		return ""
+	}
+	if caps.RuntimeCommit == "" {
+		return "Agent 运行时未报告提交(旧版 ada.exe):请与桌面同批换新,否则内置插件修复不生效"
+	}
+	if desktopCommit != "" && caps.RuntimeCommit != desktopCommit {
+		return "Agent 运行时提交 " + caps.RuntimeCommit + " 与桌面 " + desktopCommit + " 不一致:请同批换新 ada.exe"
+	}
+	return "Agent 运行时提交 " + caps.RuntimeCommit
 }
