@@ -13,8 +13,8 @@ import (
 
 // TestSidebarCreateUsesFloatingToolbar 守住侧栏顶部与新建区：
 //   - 顶部品牌行是嵌入 Logo +「A哒」；
-//   - 一个切换按钮横向铺满内容区（与搜索框同宽）：左边创建动作
-//     「新建机器人」，右边机器人/AGENT 切换；
+//   - 新建区横向铺满内容区（与搜索框同宽）：左边创建动作
+//     「新建机器人」，右边无文字 switch（关=机器人、开=AGENT）；
 //   - 「全部收起」位于「机器人」列表标题右侧。
 func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 	a := baseApp(t)
@@ -51,13 +51,16 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 	if !ok {
 		t.Fatal("切换按钮左边应有创建动作「新建机器人」")
 	}
-	for _, toggle := range []string{"切换为机器人", "切换为AGENT"} {
-		seg, ok := tt.AccessByRole(mui.RoleButton, toggle)
-		if !ok {
-			t.Fatalf("切换按钮右边应有 %q", toggle)
-		}
-		if seg.Bounds.X <= action.Bounds.X {
-			t.Fatalf("切换应在创建动作右边: action=%+v seg=%+v", action.Bounds, seg.Bounds)
+	sw, ok := tt.AccessByRole(mui.RoleSwitch, "创建模式：机器人模式，切换为 AGENT 模式")
+	if !ok {
+		t.Fatalf("新建区右边应有无文字 switch(可达性标签明示当前模式): %v", tt.AccessAll())
+	}
+	if sw.Bounds.X <= action.Bounds.X {
+		t.Fatalf("switch 应在创建动作右边: action=%+v switch=%+v", action.Bounds, sw.Bounds)
+	}
+	for _, gone := range []string{"切换为机器人", "切换为AGENT"} {
+		if _, ok := tt.AccessByRole(mui.RoleButton, gone); ok {
+			t.Fatalf("switch 不应再有文字分段按钮 %q", gone)
 		}
 	}
 	collapse, ok := tt.AccessByRole(mui.RoleButton, "全部收起")
@@ -74,7 +77,7 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 	if logo.Bounds.Y+logo.Bounds.H > toolbar.Bounds.Y || toolbar.Bounds.Y+toolbar.Bounds.H > search.Bounds.Y {
 		t.Fatalf("布局应为品牌行 → 新建工具条 → 搜索框: logo=%+v toolbar=%+v search=%+v", logo.Bounds, toolbar.Bounds, search.Bounds)
 	}
-	// 分组标题与切换段同名「机器人」:取搜索框下方那个。
+	// 分组标题「机器人」:取搜索框下方那个。
 	var heading mui.Rect
 	ok = false
 	for _, n := range tt.AccessAll() {
@@ -126,17 +129,17 @@ func TestSidebarCreateOpensBotDialog(t *testing.T) {
 	}
 }
 
-// TestSidebarCreateToggleSwitchesMode 守住创建切换:右边切到 AGENT 后
-// 左边文案变「新建 AGENT」,点它打开的表单标题与默认模式都是 AGENT;
-// 切回机器人左边恢复「新建机器人」。
+// TestSidebarCreateToggleSwitchesMode 守住创建 switch:拨到开(AGENT)后
+// 左边文案变「新建 AGENT」,点它打开的表单标题与默认模式都是 AGENT。
 func TestSidebarCreateToggleSwitchesMode(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 980, 760)
 	tt.Frame()
-	if err := tt.Click("切换为AGENT"); err != nil {
-		t.Fatalf("点 AGENT 切换失败: %v", err)
+	if err := tt.Click("创建模式：机器人模式，切换为 AGENT 模式"); err != nil {
+		t.Fatalf("拨 switch 到 AGENT 失败: %v", err)
 	}
+	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if _, ok := tt.AccessByRole(mui.RoleButton, "新建 AGENT"); !ok {
 		t.Fatalf("切到 AGENT 后左边应展示「新建 AGENT」: %v", tt.Texts())
@@ -155,5 +158,38 @@ func TestSidebarCreateToggleSwitchesMode(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.Find("新建 AGENT"); !ok {
 		t.Fatalf("应打开「新建 AGENT」表单: %v", tt.Texts())
+	}
+}
+
+// TestBotContextMenuSingleSideSession 守住右键菜单旁聊不分类型:只保留
+// 「新建旁聊」一项,模式跟随侧栏新建 switch 的当前状态(switch 开=AGENT)。
+func TestBotContextMenuSingleSideSession(t *testing.T) {
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}
+	a.Sessions = []*app.Session{{ID: 1, Title: "主线", BotID: 1, Kind: app.SessionKindMain,
+		ExecMode: app.ExecModeRobot, Updated: time.Now()}}
+	a.ActiveID = 1
+	u := ui.New(a)
+	tt := mui.NewTester(u.Root, 980, 760)
+	tt.Frame()
+	if err := tt.Click("创建模式：机器人模式，切换为 AGENT 模式"); err != nil {
+		t.Fatalf("拨 switch 到 AGENT 失败: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	menuFrame(t, tt, "小A")
+	if _, ok := tt.Find("新建旁聊"); !ok {
+		t.Fatalf("右键菜单应有「新建旁聊」: %v", tt.Texts())
+	}
+	for _, gone := range []string{"新建机器人旁聊", "新建 AGENT 旁聊"} {
+		if _, ok := tt.Find(gone); ok {
+			t.Fatalf("右键菜单旁聊不应再分类型 %q", gone)
+		}
+	}
+	shot(t, tt, "bot-menu-side.png")
+	choose(t, tt, "新建旁聊")
+	s := a.SessionByID(a.ActiveID)
+	if s == nil || !s.IsSideSession() || s.ExecMode != app.ExecModeAgent {
+		t.Fatalf("旁聊应跟随 switch 定性为 AGENT 模式: %+v", s)
 	}
 }

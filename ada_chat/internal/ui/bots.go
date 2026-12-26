@@ -372,8 +372,8 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	}
 	items := []overlay.MenuItem{
 		{Key: "main", Label: "打开主会话", Icon: lucide.MessageSquare()},
-		{Key: "new-robot", Label: "新建机器人旁聊", Icon: lucide.Bot()},
-		{Key: "new-agent", Label: "新建 AGENT 旁聊", Icon: lucide.Terminal()},
+		// 旁聊不分类型:模式跟随侧栏新建 switch 的当前状态。
+		{Key: "new-side", Label: "新建旁聊", Icon: lucide.MessageSquarePlus()},
 		{Key: "board", Label: "看板", Icon: lucide.ListTodo()},
 		{Key: "collab", Label: "协作", Icon: lucide.Users()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
@@ -415,10 +415,8 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		u.settingsPageOpen = false
 		u.providerPageOpen = false
 		u.App.OpenBotChat(b.ID)
-	case "new-robot":
-		u.newSideSessionMode(c, b, app.ExecModeRobot)
-	case "new-agent":
-		u.newSideSessionMode(c, b, app.ExecModeAgent)
+	case "new-side":
+		u.newSideSessionMode(c, b, u.createExecMode())
 	case "board":
 		u.openBotBoard(b.ID)
 	case "collab":
@@ -458,7 +456,8 @@ func (u *UI) newBotSession(c *mui.Context, b *app.Bot) {
 	c.Invalidate()
 }
 
-// newSideSession 新开一条旁聊并切过去;不带主会话上下文。
+// newSideSessionMode 新开一条旁聊并切过去;不带主会话上下文。菜单不分
+// 类型,模式由调用方传侧栏新建 switch 的当前状态,toast 明示定性结果。
 func (u *UI) newSideSessionMode(c *mui.Context, b *app.Bot, mode string) {
 	u.collabPage = false
 	u.settingsPageOpen = false
@@ -471,7 +470,7 @@ func (u *UI) newSideSessionMode(c *mui.Context, b *app.Bot, mode string) {
 	}
 	u.App.StartBot(b.ID)
 	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "已新建旁聊", Description: b.Name + " · 不影响主会话", Type: feedback.ToastSuccess,
+		Title: "已新建旁聊", Description: b.Name + " · " + execModeLabel(mode) + " · 不影响主会话", Type: feedback.ToastSuccess,
 	})
 	c.Invalidate()
 }

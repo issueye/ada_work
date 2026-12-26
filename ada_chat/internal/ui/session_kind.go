@@ -22,9 +22,9 @@ func sideSessionMenuItems(s *app.Session) []overlay.MenuItem {
 			{Key: "discard-side", Label: "丢弃旁聊", Icon: lucide.Trash2(), Danger: true},
 		}
 	}
+	// 旁聊不分类型:模式跟随侧栏新建 switch 的当前状态。
 	return []overlay.MenuItem{
-		{Key: "new-side-robot", Label: "新建机器人旁聊", Icon: lucide.Bot()},
-		{Key: "new-side-agent", Label: "新建 AGENT 旁聊", Icon: lucide.Terminal()},
+		{Key: "new-side", Label: "新建旁聊", Icon: lucide.MessageSquarePlus()},
 	}
 }
 
@@ -53,13 +53,9 @@ func (u *UI) handleSideSessionAction(c *mui.Context, s *app.Session, key string)
 			return true
 		}
 		feedback.ShowToast(c, feedback.ToastProps{Title: "旁聊已丢弃", Description: s.Title, Type: feedback.ToastInfo})
-	case "new-side-robot":
+	case "new-side":
 		if b := u.botForSession(s); b != nil {
-			u.newSideSessionMode(c, b, app.ExecModeRobot)
-		}
-	case "new-side-agent":
-		if b := u.botForSession(s); b != nil {
-			u.newSideSessionMode(c, b, app.ExecModeAgent)
+			u.newSideSessionMode(c, b, u.createExecMode())
 		}
 	default:
 		return false
