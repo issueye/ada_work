@@ -3,5 +3,6 @@
   "id": "reasoning-budget",
   "name": "reasoning-budget",
   "version": "0.1.0",
-  "kind": "go"
+  "kind": "go",
+  "inject": {}
 }

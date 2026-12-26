@@ -29,5 +29,6 @@ go.work.sum
 # 编辑器与系统
 .idea/
 .vscode/
+.workbuddy/
 .DS_Store
 Thumbs.db
