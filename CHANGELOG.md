@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### subagent 限额（批 W）
+
+- **explore 改派 investigate**：派单前校验任务是否需查 module cache/依赖源码，explore 无 shell 查不了则自动改 investigate 并明示，无该档案拒绝说明，不再注定超时无结论。
+- **默认限额**：子代理默认超时 180 秒（档案显式可调，发布 preset 三档案 180s）、步数硬限默认 16（`seam/agent RunOptions.MaxSteps`+agent-loop 到限 ELIMIT 带阶段小结，档案 `maxSteps` 可配）；超时/步数到限回阶段结论（步数/工具数+最后进展），不只回回放。
+- **父预算扣减**：subagent 探索按折扣额计入父探索总量，快慢两路同口径，防派完继续自己考古。
+
 ### 硬闸补漏（批 V）
 
 - **只读 shell 永远算探索**：写入后 shell 不再全算验证，只认构建/测试词表；草稿写入不是探索通行证（快慢两路同口径）。

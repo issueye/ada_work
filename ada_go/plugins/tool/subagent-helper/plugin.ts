@@ -13,7 +13,7 @@ import { errText, fail } from "ada:tool"
 
 const SUBAGENT_TOOL = "subagent"
 const DEFAULT_RESULT_CHARS = 8192
-const DEFAULT_TOOL_TIMEOUT_MS = 15 * 60 * 1000
+const DEFAULT_TOOL_TIMEOUT_MS = 240 * 1000 // 批 W:子代理默认 180s,工具面留 60s 余量
 const MAX_TOOL_TIMEOUT_MS = 30 * 60 * 1000
 
 type Ctx = {
@@ -26,6 +26,7 @@ type Profile = {
   prompt?: string
   model?: string
   timeoutSeconds?: number
+  maxSteps?: number
   tools?: { allow?: string[]; deny?: string[] }
 }
 
@@ -187,7 +188,21 @@ export function apply(ctx: Ctx, config?: Config): void {
       },
     },
     async (args: any) => {
-      const name = String((args && args.agent) || "").trim() || s.defaultAgent
+      let name = String((args && args.agent) || "").trim() || s.defaultAgent
+      // 批 W 派单前校验:explore 无 shell 查不了 module cache/依赖
+      // 源码,任务需要时自动改 investigate;无该档案则拒绝说明,
+      // 不让 explore 注定超时 600 秒无结论。
+      const taskText = String((args && args.description) || "") + "\n" + String((args && args.prompt) || "") + "\n" + String((args && args.context) || "")
+      const needsDeps = /module cache|go\/pkg\/mod|GOMODCACHE|依赖源码|框架源码|工作区外|pkg\/mod/i.test(taskText)
+      let rerouted = ""
+      if (name === "explore" && needsDeps) {
+        if (s.agents["investigate"]) {
+          rerouted = "explore 查不了 module cache/依赖源码,已自动改派 investigate。"
+          name = "investigate"
+        } else {
+          return fail("explore 档案无 shell,查不了 module cache/依赖源码;请改派 investigate 档案(当前 preset 未配置)或缩小到工作区内范围")
+        }
+      }
       const prof = s.agents[name]
       if (!prof) return fail("未知子代理档案: " + name)
       const prompt = String((args && args.prompt) || "")
@@ -206,7 +221,8 @@ export function apply(ctx: Ctx, config?: Config): void {
           promptSuffix: String(prof.prompt || ""),
           toolsAllow: Array.isArray(prof.tools && prof.tools.allow) ? prof.tools!.allow : [],
           toolsDeny: Array.isArray(prof.tools && prof.tools.deny) ? prof.tools!.deny : [],
-          timeoutMs: Number(prof.timeoutSeconds) > 0 ? Math.floor(Number(prof.timeoutSeconds)) * 1000 : 0,
+          timeoutMs: Number(prof.timeoutSeconds) > 0 ? Math.floor(Number(prof.timeoutSeconds)) * 1000 : 180 * 1000,
+          maxSteps: Number(prof.maxSteps) > 0 ? Math.floor(Number(prof.maxSteps)) : 16,
         }) as SubagentResult
       } catch (err) {
         const msg = errText(err)
@@ -232,6 +248,7 @@ export function apply(ctx: Ctx, config?: Config): void {
 
       let status = String(res.status || "")
       if (status === "") status = res.error ? "error" : "ok"
+      if (rerouted !== "") text = rerouted + "\n" + text
       let prefix = "[" + status + "] " + name + " · " + String(res.steps || 0) + " 步 / " + String(res.toolCalls || 0) + " 次工具"
       if (res.childSessionId) prefix += " · 子会话 " + res.childSessionId
 

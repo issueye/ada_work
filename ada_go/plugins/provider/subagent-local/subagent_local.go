@@ -36,9 +36,11 @@ const (
 const PluginName = "subagent-local"
 
 const (
+	// defaultMaxSteps 子代理步数硬限默认值(批 W)。
+	defaultMaxSteps      = 16
 	defaultMaxDepth      = 1
 	defaultMaxConcurrent = 2
-	defaultTimeout       = 10 * time.Minute
+	defaultTimeout       = 180 * time.Second // 批 W:子代理默认 180s,长调查档案显式调大
 	maxTimeout           = 30 * time.Minute
 	titleLimit           = 48
 )
@@ -47,6 +49,7 @@ type config struct {
 	MaxDepth             int `json:"maxDepth,omitempty"`
 	MaxConcurrent        int `json:"maxConcurrent,omitempty"`
 	DefaultTimeoutSecond int `json:"defaultTimeoutSeconds,omitempty"`
+	DefaultMaxSteps      int `json:"defaultMaxSteps,omitempty"`
 	MaxTimeoutSecond     int `json:"maxTimeoutSeconds,omitempty"`
 }
 
@@ -106,6 +109,9 @@ func normalize(c *config) {
 	if c.MaxTimeoutSecond <= 0 || c.MaxTimeoutSecond > int(maxTimeout/time.Second) {
 		c.MaxTimeoutSecond = int(maxTimeout / time.Second)
 	}
+	if c.DefaultMaxSteps == 0 {
+		c.DefaultMaxSteps = defaultMaxSteps
+	}
 }
 
 // Name 实现 subagent.Backend。
@@ -141,8 +147,12 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 	// 实时回调在子会话写事件/模型增量时触发,让宿主在子代理结束前就能展开查看。
 	// 它只观察,不影响执行;done 之后迟到的更新由调用方忽略。
 	stopWatch := b.watch(runCtx, child, req)
+	maxSteps := req.MaxSteps
+	if maxSteps == 0 {
+		maxSteps = b.conf.DefaultMaxSteps
+	}
 	out, runErr := b.runner.RunScoped(runCtx, child, req.Prompt, seamagent.RunOptions{
-		Model: req.Model, PromptSuffix: req.PromptSuffix, Tools: req.Tools,
+		Model: req.Model, PromptSuffix: req.PromptSuffix, Tools: req.Tools, MaxSteps: maxSteps,
 	})
 	// 先停订阅(它会把排队的事件发完),再发 done:运行期快照不能因为
 	// 队列里还有事件就被 done 抢先关掉。
@@ -178,9 +188,16 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 	if strings.TrimSpace(res.Summary) == "" {
 		if last := transcriptFallback(res.Transcript); last != "" {
 			res.Summary = last
-			if runErr != nil {
-				res.Summary = "（运行未完成，以下是最后的进展）\n" + res.Summary
-			}
+		}
+	}
+	if runErr != nil && (res.Status == tools.StatusTimeout || seamerr.Is(runErr, seamerr.ErrLimit)) {
+		// 批 W 超时/步数到限回阶段结论:步数/工具数+最后进展,
+		// 不只回只读回放让父代理无从收敛。
+		stage := fmt.Sprintf("【阶段结论】子代理%s:%d 步/%d 次工具。", map[bool]string{true: "超时", false: "步数到限"}[res.Status == tools.StatusTimeout], res.Steps, res.ToolCalls)
+		if strings.TrimSpace(res.Summary) == "" {
+			res.Summary = stage + "暂无可用进展,请缩小任务重新委派或父代理直接收敛给结论。"
+		} else if !strings.HasPrefix(res.Summary, "【阶段结论】") && !strings.HasPrefix(res.Summary, "【步数到限】") {
+			res.Summary = stage + "\n" + res.Summary
 		}
 	}
 	return res, nil

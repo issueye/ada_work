@@ -63,6 +63,7 @@ type subagentSpec struct {
 	ToolsAllow   []string `json:"toolsAllow,omitempty"`
 	ToolsDeny    []string `json:"toolsDeny,omitempty"`
 	TimeoutMs    int64    `json:"timeoutMs,omitempty"`
+	MaxSteps     int      `json:"maxSteps,omitempty"`
 }
 
 // hostSubagentRun 执行一次子代理委派,返回 subagent.Result 的 JSON。
@@ -127,6 +128,9 @@ func hostSubagentRun(ctx context.Context, specJSON string, reg *subagent.Registr
 	}
 	if spec.TimeoutMs > 0 {
 		req.Timeout = time.Duration(spec.TimeoutMs) * time.Millisecond
+	}
+	if spec.MaxSteps > 0 {
+		req.MaxSteps = spec.MaxSteps
 	}
 	live := newSubagentLive(time.Now().UTC(), spec.Agent, spec.Description, spec.Model)
 	req.OnUpdate = func(u subagent.Update) {

@@ -672,6 +672,7 @@ type RunOptions struct {
     PromptSuffix        string      // 追加到系统提示(走 prompts 的 Extra,仍受预算裁剪)
     Tools               tools.Scope // 逐轮工具范围(空 Allow = 父可见集合,Deny 优先)
     MaxRepeatedFailures int         // 仅本轮的同工具连续同类失败熔断阈值;0 用默认 3,负数关闭,下一用户消息清零
+    MaxSteps            int         // 本次运行步数硬上限(批 W 子代理限额);0 不限,到限 ELIMIT 带阶段小结
 }
 
 type ScopedRunner interface {

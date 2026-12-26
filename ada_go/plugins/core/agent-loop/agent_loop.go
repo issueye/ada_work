@@ -232,6 +232,14 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	emptyTextBounces := 0
 	guard.maxFailures = effectiveLimit(a.conf.MaxRepeatedFailures, opts.MaxRepeatedFailures, DefaultMaxRepeatedFailures)
 	for step := 1; ; step++ {
+		if opts.MaxSteps > 0 && step > opts.MaxSteps {
+			// 批 W 步数硬限:到限带阶段小结 abort,不无限探索。
+			if strings.TrimSpace(res.Text) == "" {
+				res.Text = fmt.Sprintf("【步数到限】已达步数上限 %d,阶段结论:%s", opts.MaxSteps, guard.snapshot(sess))
+			}
+			return a.abort(ctx, sess, turn, res, userText, seamerr.New(seamerr.ErrLimit, PluginName,
+				fmt.Sprintf("步数到限:已达上限 %d 步。%s", opts.MaxSteps, guard.snapshot(sess)), false))
+		}
 		if err := ctx.Err(); err != nil {
 			return a.abort(ctx, sess, turn, res, userText, err)
 		}

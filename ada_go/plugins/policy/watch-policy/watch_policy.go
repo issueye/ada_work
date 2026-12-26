@@ -526,6 +526,11 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 		st.release()
 	case (call.Name == "plan_update" || call.Name == "subagent") && ok:
 		// 批 V 累计制:plan_update 减半、subagent 折扣不清零。
+		// 批 W 父预算扣减:subagent 探索按折扣额计入父总量,
+		// 防派完继续自己考古把探索搬回父上下文。
+		if call.Name == "subagent" {
+			st.exploreTotal += 6
+		}
 		st.discount()
 	case progressTools[call.Name]:
 		// 后台等待类推进不计探索,也不解除收窄(等的是已委派的工作)。
@@ -564,7 +569,8 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 			}
 		}
 	}
-	totalCapped := t.conf.ExploreTotalCap > 0 && st.exploreTotal >= t.conf.ExploreTotalCap
+	// 总量上限只在探索步触发:派单扣减本身不误报收窄,下一次探索才撞闸。
+	totalCapped := t.conf.ExploreTotalCap > 0 && st.exploreTotal >= t.conf.ExploreTotalCap && isExploreCall(call, st.writes)
 	if len(reasons) == 0 && t.conf.ExploreThreshold > 0 && (st.exploreSinceWrite >= t.conf.ExploreThreshold || totalCapped) {
 		// 硬闸开启:达阈值即收窄并强纠正一次;关硬闸:旧阶梯
 		// hint 后再探索 exploreWarningExtra 步升 warning。

@@ -154,6 +154,9 @@ func botWatchScanSignals(s *Session) botWatchSignals {
 			sig.exploreSinceWrite = 0
 		case (tc.Name == "plan_update" || tc.Name == "subagent") && !failed:
 			sig.exploreSinceWrite /= 2
+			if tc.Name == "subagent" {
+				sig.exploreTotal += 6 // 批 W 父预算扣减,与快路同口径
+			}
 		case botWatchIsVerifyShell(tc.Name, tc.Args, sig.writes):
 			sig.verified = true
 			if !failed {
