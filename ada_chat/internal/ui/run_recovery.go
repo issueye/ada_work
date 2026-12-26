@@ -46,7 +46,7 @@ func recoveryLine(rec *app.RunRecovery) string {
 	if rec.State == "unrecoverable" {
 		return "本轮无法一键恢复：" + rec.Reason
 	}
-	parts := []string{"本轮中断，已停在最近 checkpoint"}
+	parts := []string{"本轮中断，已停在最近恢复点"}
 	if rec.PlanTotal > 0 {
 		parts = append(parts, fmt.Sprintf("计划 %d/%d", rec.PlanDone, rec.PlanTotal))
 	}
@@ -124,23 +124,29 @@ func (u *UI) bgExecRunState(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 	}
 	lines := []string{"状态：" + runStatusLabel(st.Status)}
 	if st.Checkpoints > 0 {
-		line := fmt.Sprintf("checkpoint %d 个", st.Checkpoints)
+		line := fmt.Sprintf("已保存 %d 个恢复点", st.Checkpoints)
 		if st.LastStep != "" {
-			line += "，最近完成步：" + app.Clip(st.LastStep, 60)
+			line += "，最近完成：" + app.Clip(st.LastStep, 60)
 		}
 		lines = append(lines, line)
 	}
 	if len(st.CompletedWrites) > 0 {
-		var keys []string
+		// 人话摘要:只报笔数与涉及文件,不露幂等键原文。
+		seen := map[string]bool{}
+		var files []string
 		for _, w := range st.CompletedWrites {
-			k := w.Key + " " + w.Tool
-			if len(w.Files) > 0 {
-				k += "（" + strings.Join(w.Files, "、") + "）"
+			for _, f := range w.Files {
+				if !seen[f] {
+					seen[f] = true
+					files = append(files, f)
+				}
 			}
-			keys = append(keys, k)
 		}
-		lines = append(lines, fmt.Sprintf("已完成写入 %d 笔（幂等键）：%s",
-			len(keys), app.Clip(strings.Join(keys, "；"), 200)))
+		line := fmt.Sprintf("已完成写入 %d 笔，恢复时跳过不重复", len(st.CompletedWrites))
+		if len(files) > 0 {
+			line += "（" + app.Clip(strings.Join(files, "、"), 120) + "）"
+		}
+		lines = append(lines, line)
 	}
 	if len(st.UnknownWrites) > 0 {
 		lines = append(lines, "有写入工具中断未等到结果，是否落盘未知，恢复时先核对现状")
@@ -173,7 +179,7 @@ func (u *UI) bgExecRunState(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 				}
 				c.Invalidate()
 			}
-			mui.Text(c, "从最近 checkpoint 续跑，已完成写入跳过").
+			mui.Text(c, "从最近恢复点续跑，已完成写入跳过").
 				FontSize(fontCaption).TextColor(tk.TextTertiary)
 		})
 	}

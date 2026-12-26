@@ -57,21 +57,41 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 		u.bgUp = false
 		return
 	}
+	// 左右两栏:左契约/计划(完成后为汇报),右工具流水/子任务/运行记录;
+	// 窗口窄于 980 时弹窗收窄并纵向堆叠,避免两栏挤叠。
+	winW, _ := c.Size()
+	twoCol := winW >= 980
+	width := float32(560)
+	if twoCol {
+		width = 880
+	}
+	left := func() {
+		if m.Streaming {
+			reportSection(c, tk, "任务契约", briefLines(m.Brief))
+			u.bgExecPlan(c, tk, s)
+		} else {
+			u.bgExecReport(c, tk, m)
+		}
+	}
+	right := func() {
+		u.bgExecTools(c, tk, m)
+		u.bgExecSubagents(c, tk, s, m)
+		u.bgExecRunState(c, tk, s, m)
+	}
 	kit.Modal(c, &u.bgUp, feedback.ModalProps{
-		Title: "后台执行", Width: 560, NoFooter: true,
+		Title: "后台执行", Width: width, NoFooter: true,
 	}, func() {
 		mui.Column(c).Gap(spaceLG).Children(func() {
 			u.bgExecMeta(c, tk, s, m)
-			if m.Streaming {
-				reportSection(c, tk, "任务契约", briefLines(m.Brief))
-				u.bgExecPlan(c, tk, s)
-				u.bgExecTools(c, tk, m)
-				u.bgExecSubagents(c, tk, s, m)
-				u.bgExecRunState(c, tk, s, m)
+			if twoCol {
+				mui.Row(c).Gap(spaceXL).AlignItems(mui.Stretch).Children(func() {
+					mui.Column(c).Gap(spaceLG).Width(320).Shrink(0).MinWidth(0).Children(left)
+					mui.Box(c).Width(1).Shrink(0).Background(tk.BorderSecondary)
+					mui.Column(c).Gap(spaceLG).Grow(1).Basis(0).MinWidth(0).Children(right)
+				})
 			} else {
-				u.bgExecReport(c, tk, m)
-				u.bgExecSubagents(c, tk, s, m)
-				u.bgExecRunState(c, tk, s, m)
+				left()
+				right()
 			}
 			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Justify(mui.End).Children(func() {

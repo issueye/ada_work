@@ -68,6 +68,19 @@ func TestBgExecDialogUI(t *testing.T) {
 		if strings.Contains(texts, "监听") {
 			t.Fatalf("%s 弹窗不应残留监听文案: %q", tc.name, texts)
 		}
+		// 左右布局:宽窗契约在左、工具流水在右;窄窗上下堆叠。
+		brief, okB := tt.AccessByRole(mui.RoleText, "任务契约")
+		tools, okT := tt.AccessByRole(mui.RoleText, "最近工具（共 2）")
+		if !okB || !okT {
+			t.Fatalf("%s 应能定位契约/工具标题 okB=%v okT=%v", tc.name, okB, okT)
+		}
+		if tc.w >= 980 {
+			if tools.Bounds.X <= brief.Bounds.X+200 {
+				t.Fatalf("%s 宽窗应左右两栏: brief=%+v tools=%+v", tc.name, brief.Bounds, tools.Bounds)
+			}
+		} else if tools.Bounds.Y <= brief.Bounds.Y {
+			t.Fatalf("%s 窄窗应上下堆叠: brief=%+v tools=%+v", tc.name, brief.Bounds, tools.Bounds)
+		}
 		uiShot(t, tt, tc.name)
 		if err := tt.Click("关闭"); err != nil {
 			t.Fatalf("%s 关弹窗: %v", tc.name, err)

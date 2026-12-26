@@ -89,7 +89,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		for _, want := range []string{
-			"本轮中断，已停在最近 checkpoint", "计划 1/2", "1 笔写入已完成，恢复时跳过不重复",
+			"本轮中断，已停在最近恢复点", "计划 1/2", "1 笔写入已完成，恢复时跳过不重复",
 			"一键恢复", "不恢复",
 		} {
 			if !strings.Contains(texts, want) {
@@ -109,13 +109,16 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"运行记录", "状态：已中断，可恢复", "checkpoint 1 个",
-		"已完成写入 1 笔（幂等键）", "w-0123456789abcdef", "login.go",
+		"运行记录", "状态：已中断，可恢复", "已保存 1 个恢复点",
+		"已完成写入 1 笔，恢复时跳过不重复（login.go）",
 		"决定：审批通过", "一键恢复",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("弹窗运行记录应显示 %q,实际: %q", want, texts)
 		}
+	}
+	if strings.Contains(texts, "w-0123456789abcdef") || strings.Contains(texts, "幂等键") {
+		t.Fatalf("弹窗运行记录不应露幂等键原文: %q", texts)
 	}
 	uiShot(t, tt, "bg-run-recovery.png")
 	if err := tt.Click("关闭"); err != nil {
