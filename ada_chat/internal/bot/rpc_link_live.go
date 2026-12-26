@@ -8,6 +8,7 @@ package bot
 
 import (
 	"context"
+	"time"
 
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 )
@@ -128,5 +129,38 @@ func (s *Supervisor) invalidateLiveSession(ctx context.Context, botID, appID int
 	}
 	if ops, ok := eng.(liveSessionOps); ok {
 		_ = ops.closeSessionRPC(ctx, rpcID)
+	}
+}
+
+// ForgetSession 作废某宿主会话的 agent 侧会话（摘要压缩/撤销压缩后，
+// 见 app.BotSessionResetEngine）：删 rpcSessions 绑定并异步关闭旧
+// agent 会话，下一轮 rpcSessionFor 新建会话、经 HistoryPrompt 喂
+// 「摘要+最近消息」。只清落盘 RPC id 不够——进程内绑定还指向带
+// 全量旧上下文的会话，压缩就只对界面生效。找不到活实例时无事可做
+// （进程重建后落盘 id 已清，同样走新建）。
+func (s *Supervisor) ForgetSession(sessionID int) {
+	s.mu.Lock()
+	var eng engine
+	var rpcID string
+	for _, r := range s.instances {
+		if r == nil || r.rpc == nil {
+			continue
+		}
+		if id, ok := r.rpcSessions[sessionID]; ok && id != "" {
+			delete(r.rpcSessions, sessionID)
+			eng, rpcID = r.rpc, id
+			break
+		}
+	}
+	s.mu.Unlock()
+	if eng == nil {
+		return
+	}
+	if ops, ok := eng.(liveSessionOps); ok {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = ops.closeSessionRPC(ctx, rpcID)
+		}()
 	}
 }

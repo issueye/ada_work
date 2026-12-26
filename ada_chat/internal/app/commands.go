@@ -3,52 +3,383 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
-// commands.go 是输入区「指令」的宿主侧实现。指令不是往主会话里塞一条
-// 伪装成用户的话：摘要走旁聊口径——新开一条 AGENT 旁聊、把原会话
-// 记录作为待注入上下文随首轮带过去，生成与结果都在旁聊里，主会话的
-// plan/上下文/缓存前缀一概不动。用户认可摘要后可用既有的
-// 「带回主会话」把结论纳入主线（BringSideConclusionToMain）。
+// commands.go 是输入区「指令」的宿主侧实现。首个指令「摘要」是
+// **当前会话压缩**(compact),不是新开旁聊：在当前会话里跑一轮摘要
+// 生成，成功后把较早消息替换成一条摘要消息、保留最近几条原文，
+// 并让 agent 侧会话在下一轮重建（摘要+最近消息经 HistoryPrompt
+// 续接上下文）。生成成功前原文一概不动，失败/取消只留一张失败卡，
+// 原文不丢；压缩后可撤销、也可展开查看被压缩的原文。
 
-// summaryTranscriptChars 是摘要带过去的会话记录上限（runes）。
-// 长会话只带最近一段并在文首明示省略，不假装读了全文。
+// CompactInfo 挂在摘要消息上，记录一次压缩的状态与撤销快照。
+type CompactInfo struct {
+	// State: running 生成中 / done 已压缩 / failed 失败（原文未改动）。
+	State string `json:"state"`
+	// OriginalCount 是被压缩（或将要被压缩）的较早消息条数。
+	OriginalCount int `json:"originalCount,omitempty"`
+	// KeptCount 是保留原文的最近消息条数。
+	KeptCount int `json:"keptCount,omitempty"`
+	// OlderIDs/KeptIDs 是生成开始时定下的分界（按消息 id):
+	// 生成期间会话里多出的消息（注入/排队落地）不进分界，压缩后
+	// 排在保留段之后，不丢。
+	OlderIDs []int `json:"olderIds,omitempty"`
+	KeptIDs  []int `json:"keptIds,omitempty"`
+	// Original 是被压缩消息的原文快照，供「查看原文」与撤销；
+	// 只保留最近一次压缩的快照（再次压缩时旧快照剥掉，防嵌套膨胀）。
+	Original []*Message `json:"original,omitempty"`
+	// Error 是失败原因（failed 时）。
+	Error string    `json:"error,omitempty"`
+	At    time.Time `json:"at,omitempty"`
+}
+
+const (
+	CompactRunning = "running"
+	CompactDone    = "done"
+	CompactFailed  = "failed"
+)
+
+// compactKeepRecent 是压缩后保留原文的最近消息条数（约两轮）。
+// 分界会往前对齐到一条用户消息开头，不把一轮拆成两半。
+const compactKeepRecent = 4
+
+// compactMinOlder 是值得压缩的最少较早消息条数：太少直接明示不压，
+// 不为一两条消息跑一轮模型再把上下文搅乱。
+const compactMinOlder = 2
+
+// summaryTranscriptChars 是摘要请求里带过去的较早记录上限（runes)。
+// 超限只带最近一段并在文首明示省略，不假装读了全文。
 const summaryTranscriptChars = 48 << 10
 
-// RunSummaryCommand 对 sessionID 的会话生成摘要：新开旁聊并切过去
-// 发送摘要请求，返回旁聊会话。原会话为空或不存在时报错，不建空旁聊。
-func (a *App) RunSummaryCommand(sessionID int) (*Session, error) {
-	src := a.SessionByID(sessionID)
-	if src == nil {
+// compactSummaryMaxRunes 是落盘摘要的上限：摘要本身不能比原文还占
+// 上下文；模型写超了截断并明示。
+const compactSummaryMaxRunes = 16 << 10
+
+// RunCompactCommand 在 sessionID 的当前会话里启动摘要压缩：
+// 追加一张「生成中」的摘要卡并把摘要请求交给该会话的机器人，
+// 返回摘要消息。原文在生成成功前不动（见 applyCompact)。
+// 会话不存在/无机器人/托管任务/正在生成/消息太少时报错，不留卡。
+func (a *App) RunCompactCommand(sessionID int) (*Message, error) {
+	s := a.SessionByID(sessionID)
+	if s == nil {
 		return nil, fmt.Errorf("会话不存在")
 	}
-	if src.BotID == 0 || a.BotByID(src.BotID) == nil {
+	if s.BotID == 0 || a.BotByID(s.BotID) == nil {
 		return nil, fmt.Errorf("这个会话没有绑定的机器人")
 	}
-	transcript := summaryTranscript(src)
+	if s.TaskID != 0 {
+		return nil, fmt.Errorf("托管任务会话不能压缩")
+	}
+	if s.Running() {
+		return nil, fmt.Errorf("当前一轮还在生成，等它结束再压缩")
+	}
+	if a.Engine == nil {
+		return nil, fmt.Errorf("机器人进程还没有接上")
+	}
+	// 上一次失败的摘要卡只是记录，不算对话内容：新一轮压缩前摘掉，
+	// 免得它被算进分界或留在摘要与原文之间。
+	msgs := make([]*Message, 0, len(s.Messages))
+	for _, m := range s.Messages {
+		if m != nil && m.Compact != nil && m.Compact.State == CompactFailed {
+			continue
+		}
+		msgs = append(msgs, m)
+	}
+	split := len(msgs) - compactKeepRecent
+	for split > 0 && split < len(msgs) && msgs[split].Role != RoleUser {
+		split--
+	}
+	if split < compactMinOlder {
+		return nil, fmt.Errorf("消息还太少，不需要压缩（保留最近 %d 条后没有可压缩的较早记录）", compactKeepRecent)
+	}
+	older, recent := msgs[:split], msgs[split:]
+	transcript := summaryTranscript(older)
 	if strings.TrimSpace(transcript) == "" {
 		return nil, fmt.Errorf("这个会话还没有可摘要的内容")
 	}
-	side, err := a.NewSideSessionMode(src.BotID, ExecModeAgent)
-	if err != nil {
-		return nil, err
+	s.Messages = msgs
+	m := &Message{
+		ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true,
+		// 摘要轮不是任务轮：不走机器人模式契约/先回复/汇报，
+		// ExecMode 钉 agent,finalizeExecReport 据此跳过。
+		ExecMode: ExecModeAgent,
+		Compact: &CompactInfo{
+			State:         CompactRunning,
+			OriginalCount: len(older),
+			KeptCount:     len(recent),
+			OlderIDs:      messageIDs(older),
+			KeptIDs:       messageIDs(recent),
+			At:            a.now(),
+		},
 	}
-	side.PendingContext = []string{
-		"【指令 · 摘要】以下是会话「" + src.Title + "」的记录，请只依据它摘要，不要调用工具、不要续做其中的任务：\n\n" + transcript,
+	s.Messages = append(s.Messages, m)
+	s.Preview = "摘要生成中（压缩当前会话）…"
+	s.Updated = a.now()
+	// 摘要轮不带编排/记忆/待注入 preamble:待注入上下文（旁聊带回）
+	// 留给下一轮真消息，plan/契约状态以快照文本进摘要请求。
+	s.PendingPreamble = ""
+	s.PendingHistory = ""
+	a.recordRunStart(s, m, "指令 · 摘要（压缩当前会话）", 0)
+	a.publishTurnStart(s.BotID, s.ID, m.ID)
+	bot := a.botForSend(s)
+	if bot == nil {
+		a.BotTurnFailed(s.BotID, m.ID, "这个机器人已经不在了")
+		return m, nil
 	}
-	a.sendText(side, "请摘要随附的会话记录，按「目标 / 进展 / 关键结论 / 未完成 / 下一步」输出；记录里没有的不要编。", nil)
-	// sendText 会用首条消息定标题,摘要旁聊的标题在发送后定死。
-	side.Title = Clip("摘要 · "+src.Title, 48)
-	side.Preview = "指令 · 摘要（旁聊，不影响主会话）"
+	if bot.State != BotRunning {
+		a.StartBot(bot.ID)
+		if bot.State != BotRunning && bot.State != BotStarting {
+			reason := strings.TrimSpace(bot.Err)
+			if reason == "" {
+				reason = "机器人启动失败"
+			}
+			a.BotTurnFailed(bot.ID, m.ID, reason)
+			return m, nil
+		}
+	}
+	if err := a.Engine.Send(bot, m.ID, compactPrompt(s, transcript), s.ID); err != nil {
+		a.BotTurnFailed(bot.ID, m.ID, err.Error())
+		return m, nil
+	}
 	a.persist()
-	return side, nil
+	return m, nil
 }
 
-// summaryTranscript 把会话拼成给摘要旁聊的记录：用户/助手正文为主，
-// 汇报结论与工具名作佐证，工具结果只带截断摘要。超限保留最近一段。
-func summaryTranscript(s *Session) string {
-	var parts []string
+func messageIDs(msgs []*Message) []int {
+	ids := make([]int, 0, len(msgs))
+	for _, m := range msgs {
+		if m != nil {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
+}
+
+// compactPrompt 是摘要请求的全文：指令 + 必须保住的状态快照 +
+// 较早记录。最近几条原文压缩后仍在会话里，不进摘要请求。
+func compactPrompt(s *Session, transcript string) string {
+	var b strings.Builder
+	b.WriteString("【指令 · 摘要（压缩当前会话）】请把下面这段较早的会话记录压缩成一份摘要，" +
+		"它将替换原文成为本会话后续上下文的一部分（最近几条消息会保留原文，不在下面）。\n" +
+		"要求：只依据记录与状态快照，不要调用工具、不要续做其中的任务、不要编造；" +
+		"按「目标 / 进展 / 关键结论 / 文件与提交 / 未完成 / 下一步」组织；" +
+		"契约条目 id、plan 步状态与验收证据、未完成项、用户明确的取舍与禁区必须原样保住；" +
+		"尽量简洁，不要复述流水账。\n")
+	if snap := compactStateSnapshot(s); snap != "" {
+		b.WriteString("\n【当前状态快照（摘要必须保住）】\n")
+		b.WriteString(snap)
+	}
+	b.WriteString("\n【较早的会话记录】\n\n")
+	b.WriteString(transcript)
+	return b.String()
+}
+
+// compactStateSnapshot 把 plan/契约/未完成拼成文本随摘要请求走：
+// 压缩替换的是消息，任务状态本身留在会话里（Todo 不动）,但摘要
+// 正文也要带上，agent 重建上下文后只读摘要+最近消息就能接上。
+func compactStateSnapshot(s *Session) string {
+	var b strings.Builder
+	if s.Todo != nil && len(s.Todo.Steps) > 0 {
+		done, total := s.Todo.Counts()
+		fmt.Fprintf(&b, "plan(%d/%d):\n", done, total)
+		for _, step := range s.Todo.Steps {
+			b.WriteString("- [" + step.Status + "] " + step.Content)
+			if len(step.BriefRefs) > 0 {
+				b.WriteString(" (契约 " + strings.Join(step.BriefRefs, ",") + ")")
+			}
+			if strings.TrimSpace(step.Acceptance) != "" {
+				b.WriteString(";验收：" + step.Acceptance)
+			}
+			if strings.TrimSpace(step.Evidence) != "" {
+				b.WriteString(";证据：" + step.Evidence)
+			}
+			b.WriteString("\n")
+		}
+	}
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		m := s.Messages[i]
+		if m == nil {
+			continue
+		}
+		if m.Brief != nil {
+			b.WriteString("任务契约：目标：" + m.Brief.Goal + "\n")
+			for _, it := range m.Brief.Deliverables {
+				b.WriteString("- 交付 " + it.ID + ":" + it.Text + "\n")
+			}
+			for _, it := range m.Brief.Acceptance {
+				b.WriteString("- 验收 " + it.ID + ":" + it.Text + "\n")
+			}
+			for _, x := range m.Brief.Boundaries {
+				b.WriteString("- 边界：" + x + "\n")
+			}
+			for _, x := range m.Brief.Decisions {
+				b.WriteString("- 需拍板：" + x + "\n")
+			}
+			break
+		}
+	}
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		m := s.Messages[i]
+		if m != nil && m.Report != nil && len(m.Report.Unfinished) > 0 {
+			b.WriteString("最近汇报未完成：\n")
+			for _, u := range m.Report.Unfinished {
+				b.WriteString("- " + u + "\n")
+			}
+			break
+		}
+	}
+	return b.String()
+}
+
+// applyCompact 在摘要生成成功后把较早消息替换为摘要消息：
+// [摘要， 最近原文..., 生成期间多出的消息...]。Todo/队列/待注入
+// 上下文一概不动；agent 侧旧会话作废，下一轮重建并经
+// HistoryPrompt 喂「摘要+最近消息」,plan 靠 PreserveTodoOnRebuild
+// 在重建时保住。摘要为空返回 false,调用方按失败处理、原文不动。
+func (a *App) applyCompact(s *Session, m *Message) bool {
+	summary := strings.TrimSpace(m.Text)
+	if summary == "" || m.Compact == nil {
+		return false
+	}
+	if r := []rune(summary); len(r) > compactSummaryMaxRunes {
+		summary = string(r[:compactSummaryMaxRunes]) + "\n…(摘要超长，已截断；原文可在本卡展开查看）"
+	}
+	olderSet := map[int]bool{}
+	for _, id := range m.Compact.OlderIDs {
+		olderSet[id] = true
+	}
+	keptSet := map[int]bool{}
+	for _, id := range m.Compact.KeptIDs {
+		keptSet[id] = true
+	}
+	var older, kept, extra []*Message
+	for _, x := range s.Messages {
+		switch {
+		case x == nil || x.ID == m.ID:
+		case olderSet[x.ID]:
+			older = append(older, x)
+		case keptSet[x.ID]:
+			kept = append(kept, x)
+		default:
+			extra = append(extra, x)
+		}
+	}
+	if len(older) == 0 {
+		return false
+	}
+	// 只留最近一次撤销快照：旧摘要消息进快照时剥掉它自己的快照，
+	// 防反复压缩让 state.json 嵌套膨胀。
+	for _, x := range older {
+		if x.Compact != nil {
+			x.Compact.Original = nil
+		}
+	}
+	m.Text = summary
+	m.Parts = nil
+	m.Tools = nil
+	m.Compact.State = CompactDone
+	m.Compact.Original = older
+	m.Compact.OriginalCount = len(older)
+	m.Compact.KeptCount = len(kept)
+	m.Compact.Error = ""
+	m.Compact.At = a.now()
+	s.Messages = append([]*Message{m}, kept...)
+	s.Messages = append(s.Messages, extra...)
+	a.resetAgentSession(s)
+	s.Preview = Clip(fmt.Sprintf("已压缩 %d 条为摘要 · 保留最近 %d 条", len(older), len(kept)), 88)
+	s.Updated = a.now()
+	return true
+}
+
+// failCompact 把摘要卡标为失败：原文一条不动，只留卡说明原因，
+// 用户可原地重新压缩。reason 为空按「没有生成摘要」。
+func (a *App) failCompact(s *Session, m *Message, reason string) {
+	if m.Compact == nil {
+		return
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "没有生成摘要"
+	}
+	m.Compact.State = CompactFailed
+	m.Compact.Error = reason
+	m.Compact.At = a.now()
+	// 失败卡正文不留半截摘要冒充结果；原因在卡上明示。
+	m.Text = ""
+	m.Parts = nil
+	m.Tools = nil
+	s.Preview = Clip("摘要压缩失败，原文未改动："+reason, 88)
+	s.Updated = a.now()
+}
+
+// UndoCompact 撤销一次已完成的压缩：原文放回、摘要卡摘掉，
+// 压缩之后新增的消息排在原文+保留段之后不丢。agent 侧会话
+// 同样作废重建（下一轮经 HistoryPrompt 喂恢复后的记录，受其
+// 上限约束，不是原 RPC 上下文的逐字恢复）。
+func (a *App) UndoCompact(sessionID, messageID int) error {
+	s := a.SessionByID(sessionID)
+	if s == nil {
+		return fmt.Errorf("会话不存在")
+	}
+	if s.Running() {
+		return fmt.Errorf("当前一轮还在生成，不能撤销压缩")
+	}
+	var card *Message
 	for _, m := range s.Messages {
+		if m != nil && m.ID == messageID {
+			card = m
+			break
+		}
+	}
+	if card == nil || card.Compact == nil || card.Compact.State != CompactDone ||
+		len(card.Compact.Original) == 0 {
+		return fmt.Errorf("这条摘要没有可撤销的原文")
+	}
+	keptSet := map[int]bool{}
+	for _, id := range card.Compact.KeptIDs {
+		keptSet[id] = true
+	}
+	var kept, extra []*Message
+	for _, x := range s.Messages {
+		switch {
+		case x == nil || x.ID == card.ID:
+		case keptSet[x.ID]:
+			kept = append(kept, x)
+		default:
+			extra = append(extra, x)
+		}
+	}
+	msgs := append([]*Message{}, card.Compact.Original...)
+	msgs = append(msgs, kept...)
+	msgs = append(msgs, extra...)
+	s.Messages = msgs
+	a.resetAgentSession(s)
+	s.Preview = "已撤销摘要压缩，原文恢复"
+	s.Updated = a.now()
+	a.persist()
+	return nil
+}
+
+// resetAgentSession 作废 agent 侧旧会话：清落盘 RPC id 并通知引擎
+// 丢掉进程内绑定，下一轮新建 agent 会话、经 HistoryPrompt 续接
+// 宿主记录。Todo 靠 PreserveTodoOnRebuild 在重建时保住，用量
+// 属于旧上下文一并清掉等下一轮重报。
+func (a *App) resetAgentSession(s *Session) {
+	s.RPCSessionID = ""
+	s.Usage = nil
+	s.PreserveTodoOnRebuild = true
+	if eng, ok := a.Engine.(BotSessionResetEngine); ok {
+		eng.ForgetSession(s.ID)
+	}
+}
+
+// summaryTranscript 把较早消息拼成给摘要请求的记录：用户/助手正文
+// 为主，汇报结论与工具名作佐证，工具结果只带截断摘要。
+// 超限保留最近一段并明示。
+func summaryTranscript(msgs []*Message) string {
+	var parts []string
+	for _, m := range msgs {
 		if m == nil {
 			continue
 		}
@@ -68,7 +399,11 @@ func summaryTranscript(s *Session) string {
 			if text == "" && len(m.Tools) == 0 {
 				continue
 			}
-			b.WriteString("助手：")
+			if m.Compact != nil && m.Compact.State == CompactDone {
+				b.WriteString("助手（此前摘要）:")
+			} else {
+				b.WriteString("助手：")
+			}
 			b.WriteString(text)
 			if m.Report != nil {
 				for _, u := range m.Report.Unfinished {
@@ -88,7 +423,7 @@ func summaryTranscript(s *Session) string {
 	}
 	joined := strings.Join(parts, "\n\n")
 	if r := []rune(joined); len(r) > summaryTranscriptChars {
-		joined = "…（更早的对话已省略，以下是最近一段）\n\n" + string(r[len(r)-summaryTranscriptChars:])
+		joined = "…(更早的对话已省略，以下是最近一段）\n\n" + string(r[len(r)-summaryTranscriptChars:])
 	}
 	return joined
 }

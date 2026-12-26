@@ -30,6 +30,14 @@ func cloneBranchMessage(m *Message) *Message {
 		return nil
 	}
 	cp.Retry = nil
+	if cp.Compact != nil {
+		// 摘要卡的原文快照与分界 id 属于来源会话：分支里撤销会把
+		// 来源 id 的消息塞回来与全 Bot turn 查找撞号。分支只留摘要
+		// 正文与计数，原文/撤销回来源会话操作。
+		cp.Compact.Original = nil
+		cp.Compact.OlderIDs = nil
+		cp.Compact.KeptIDs = nil
+	}
 	return &cp
 }
 

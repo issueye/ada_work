@@ -288,6 +288,18 @@ func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
 	}
 	u.resetListIfSwitched()
 	msgs := s.Messages
+	// 摘要压缩完成:卡从末尾移到顶部、列表骤短,滚到摘要处;
+	// 不处理的话滚动偏移还停在旧位置,消息区空白一片。
+	for _, m := range msgs {
+		if m.Compact != nil && m.Compact.State == app.CompactRunning {
+			u.compactWatchID = m.ID
+		}
+	}
+	if u.compactWatchID != 0 && len(msgs) > 0 && msgs[0].ID == u.compactWatchID &&
+		msgs[0].Compact != nil && msgs[0].Compact.State == app.CompactDone {
+		u.compactWatchID = 0
+		u.chatList.ScrollTo(0, mui.Start)
+	}
 	u.chatList.Key = func(i int) any { return msgs[i].ID }
 	u.chatList.Label = func(i int) string {
 		name := u.assistantName()
@@ -466,7 +478,10 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Shiny: true})
 				}
 			})
-			if !view.ReadOnly && u.robotTurn(u.App.Current(), m) {
+			if m.Compact != nil {
+				// 摘要卡自带状态/原文/撤销,不走机器人汇报与过程折叠。
+				u.compactCard(c, tk, u.App.Current(), m)
+			} else if !view.ReadOnly && u.robotTurn(u.App.Current(), m) {
 				u.robotAssistant(c, tk, u.App.Current(), m, view)
 			} else if len(m.Parts) > 0 || len(m.Tools) > 0 {
 				// 一轮结束后把过程(思考/工具/中间文字)折成一行,只留最终汇报;
@@ -490,7 +505,7 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 				u.retryStatus(c, m.Retry)
 			}
 			u.messageFooter(c, m)
-			if !m.Streaming && !view.ReadOnly {
+			if !m.Streaming && !view.ReadOnly && m.Compact == nil {
 				u.messageActions(c, m)
 			}
 		})

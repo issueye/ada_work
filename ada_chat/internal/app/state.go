@@ -420,6 +420,15 @@ func (a *App) hasBot(id int) bool {
 // normalizeMessage 把重启前还在生成的消息收尾：停止流式，跑着的工具记为中断。
 func normalizeMessage(m *Message) {
 	m.Streaming = false
+	if m.Compact != nil && m.Compact.State == CompactRunning {
+		// 重启打断摘要生成：原文从未被替换，标失败可原地重试。
+		m.Compact.State = CompactFailed
+		m.Compact.Error = "进程重启，压缩未完成"
+		m.Text = ""
+		m.Parts = nil
+		m.Tools = nil
+		return
+	}
 	for _, c := range m.Tools {
 		if c == nil || c.State != ToolRunning {
 			continue

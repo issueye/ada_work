@@ -93,6 +93,9 @@ type Message struct {
 	// 快照（批 B）：真相在机器人家目录 runs/ 事件日志，重启时按
 	// 日志重算挂回；可一键恢复或明示不可恢复原因。
 	Recovery *RunRecovery `json:"recovery,omitempty"`
+	// Compact 非空表示这是「摘要（压缩当前会话）」的摘要消息：
+	// 生成中/已压缩/失败状态与撤销原文快照都在里面（见 commands.go）。
+	Compact *CompactInfo `json:"compact,omitempty"`
 }
 
 // ReviewInfo 是一轮结束后的会话回顾结果:模型判定记住几条,或者为什么没记。
@@ -170,6 +173,10 @@ type Session struct {
 	PendingHistory string `json:"-"`
 	// PendingPreamble 是编排名单/角色/工作区说明;每轮发送前计算,不落盘。
 	PendingPreamble string `json:"-"`
+	// PreserveTodoOnRebuild 表示下一次 agent 会话重建是宿主主动的
+	// 上下文替换（摘要压缩/撤销压缩），不是进程丢失：ClearAgentDerived
+	// 据此保住 plan，只清用量。落盘，重启后首轮重建仍生效。
+	PreserveTodoOnRebuild bool `json:"preserveTodoOnRebuild,omitempty"`
 }
 
 // Prefs 是用户在设置里保存的偏好。它同时写进本机配置文件。
@@ -526,6 +533,14 @@ type BotTaskEngine interface {
 // BotContextEngine 是运行中会话的上下文插入能力；RPC agent 在下一步读取。
 type BotContextEngine interface {
 	InjectContext(sessionID int, text string) error
+}
+
+// BotSessionResetEngine 是作废 agent 侧会话的能力（摘要压缩/撤销后）：
+// 引擎丢掉进程内绑定并关闭旧 agent 会话，下一轮新建并经
+// HistoryPrompt 续接宿主记录。不实现时只清落盘 RPC id，进程内
+// 绑定还留着旧上下文——压缩只对界面生效，故 Supervisor 必须实现。
+type BotSessionResetEngine interface {
+	ForgetSession(sessionID int)
 }
 
 // App 是窗口显示的唯一一份状态。事件处理改它，视图每帧读它。
@@ -1352,6 +1367,24 @@ func (a *App) stopTurnWith(s *Session, cancelEngine bool) bool {
 	}
 	if cancelEngine && a.Engine != nil {
 		_ = a.Engine.Cancel(s.BotID, last.ID)
+	}
+	if last.Compact != nil && last.Compact.State == CompactRunning {
+		// 停的是摘要压缩，不是任务本身：原文不动、排队消息不丢，
+		// 取消后照常排空继续。
+		last.Streaming = false
+		last.Retry = nil
+		last.Failed = true
+		last.Elapsed = a.elapsedSince(last.At)
+		a.failCompact(s, last, "已取消压缩")
+		a.recordRunEnd(s, last, RunStopped, "用户取消摘要压缩")
+		a.removeApprovals(s.BotID, last.ID)
+		a.removeQuestions(s.BotID, last.ID)
+		a.publishTurnEnd(s.BotID, s.ID, last.ID, "stopped", "摘要压缩已取消，原文未改动", last.Elapsed)
+		a.notifyWaiters(s.BotID, s.ID, last.ID, "摘要压缩已取消，原文未改动")
+		a.persist()
+		a.drainQueue(s, a.Engine)
+		a.inboxTurnEnded(s, last.ID)
+		return true
 	}
 	const note = "（已停止生成）"
 	if strings.TrimSpace(last.Text) == "" {
@@ -2473,6 +2506,12 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 			collapseTools(m)
 			s.Preview = Clip(m.Text, 88)
 			s.Updated = a.now()
+			if m.Compact != nil && m.Compact.State == CompactRunning {
+				// 摘要生成成功才替换原文；摘要为空按失败处理，原文不动。
+				if !a.applyCompact(s, m) {
+					a.failCompact(s, m, "模型没有生成摘要")
+				}
+			}
 			a.removeApprovals(botID, turn)
 			a.removeQuestions(botID, turn)
 			a.persist()
@@ -2513,6 +2552,25 @@ func (a *App) BotTurnFailed(botID, turn int, reason string) {
 			return
 		}
 		if !m.Streaming {
+			return
+		}
+		if m.Compact != nil && m.Compact.State == CompactRunning {
+			// 摘要压缩失败：原文一条不动，只留失败卡；不走断点恢复/
+			// 汇报/任务收尾，排队消息照常继续。
+			m.Streaming = false
+			m.Retry = nil
+			m.Failed = true
+			m.Elapsed = a.elapsedSince(m.At)
+			a.failCompact(s, m, reason)
+			a.recordRunEnd(s, m, RunFailed, reason)
+			a.removeApprovals(botID, turn)
+			a.removeQuestions(botID, turn)
+			a.persist()
+			a.publishTurnEnd(botID, s.ID, turn, "failed", reason, m.Elapsed)
+			a.notifyWaiters(botID, s.ID, turn, "摘要压缩失败，原文未改动："+reason)
+			a.applyPendingRestart(botID)
+			a.drainQueue(s, a.Engine)
+			a.inboxTurnEnded(s, turn)
 			return
 		}
 		if strings.TrimSpace(m.Text) == "" {

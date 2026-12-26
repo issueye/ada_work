@@ -220,6 +220,11 @@ type UI struct {
 	cmdPanelUp      bool
 	cmdSel          int
 	cmdFocusPending bool
+	// compactOpen 记录哪些摘要卡展开了被压缩的原文;默认收起。
+	compactOpen map[int]bool
+	// compactWatchID 是正在生成摘要的消息 id:它完成并移到列表
+	// 顶部时滚过去看摘要,不让列表停在压缩前的滚动偏移上空白一片。
+	compactWatchID int
 
 	// 插件列表页:桌面与机器人插件合并成一张表,带启用/停用开关。
 	//

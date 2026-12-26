@@ -30,11 +30,23 @@ func (a *App) HistoryPrompt(sessionID int) string {
 	if lastUser <= 0 {
 		return ""
 	}
+	// 摘要压缩后的会话以摘要消息打头：摘要是较早上下文的唯一载体，
+	// 必须全文带上（它本身有上限），不能被下面的尾部截断挤掉；
+	// 其余最近消息照常按总量上限保留尾部。
+	summary := ""
 	var parts []string
 	for i := 0; i < lastUser; i++ {
 		m := s.Messages[i]
 		if m == nil {
 			continue
+		}
+		if m.Compact != nil && m.Compact.State == CompactDone {
+			summary = "【此前对话摘要（已压缩 " + itoa(m.Compact.OriginalCount) +
+				" 条较早消息，原文保留在宿主可撤销）】\n" + m.Text
+			continue
+		}
+		if m.Compact != nil {
+			continue // 生成中/失败的摘要卡不是对话内容
 		}
 		role := "助手"
 		if m.Role == RoleUser {
@@ -63,6 +75,12 @@ func (a *App) HistoryPrompt(sessionID int) string {
 	if len([]rune(joined)) > historyPromptChars {
 		r := []rune(joined)
 		joined = "…（更早的对话已省略）\n\n" + string(r[len(r)-historyPromptChars:])
+	}
+	if summary != "" {
+		if joined == "" {
+			return summary
+		}
+		return summary + "\n\n" + joined
 	}
 	return joined
 }

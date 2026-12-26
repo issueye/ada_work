@@ -1,17 +1,22 @@
 package ui
 
 // commands.go 是输入区「+」指令面板:附件图标旁的加号点开单层浮层,
-// 列出可扩展注册的指令。首个指令「摘要」走旁聊口径(见 app/commands.go),
-// 不往主会话塞消息、不污染主线;面板只负责选择与触发,执行状态与
-// 结果在切过去的旁聊里看,认可后可带回主会话。
+// 列出可扩展注册的指令。首个指令「摘要(压缩当前会话)」在当前会话
+// 里压缩较早历史(见 app/commands.go),不新开旁聊;面板只负责选择
+// 与触发,执行状态与结果在当前会话的摘要卡上看,可撤销/查看原文。
 
 import (
+	"fmt"
+	"strings"
+
+	"ada_chat/internal/app"
 	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
 	mui "github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/markdown"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
@@ -28,7 +33,7 @@ type composerCommand struct {
 func (u *UI) composerCommands() []composerCommand {
 	return []composerCommand{
 		{
-			ID: "summary", Label: "摘要", Desc: "在旁聊生成当前会话摘要，不影响主会话",
+			ID: "summary", Label: "摘要（压缩当前会话）", Desc: "把较早历史压缩成摘要，保留最近消息与 plan",
 			Icon: lucide.ScrollText(),
 			Run: func(c *mui.Context) {
 				s := u.App.Current()
@@ -36,14 +41,18 @@ func (u *UI) composerCommands() []composerCommand {
 					feedback.ShowToast(c, feedback.ToastProps{Title: "当前没有会话", Type: feedback.ToastInfo})
 					return
 				}
-				if _, err := u.App.RunSummaryCommand(s.ID); err != nil {
+				m, err := u.App.RunCompactCommand(s.ID)
+				if err != nil {
 					feedback.ShowToast(c, feedback.ToastProps{
-						Title: "无法生成摘要", Description: err.Error(), Type: feedback.ToastError,
+						Title: "无法压缩", Description: err.Error(), Type: feedback.ToastError,
 					})
 					return
 				}
 				feedback.ShowToast(c, feedback.ToastProps{
-					Title: "摘要生成中", Description: "已切到旁聊，完成后可带回主会话。", Type: feedback.ToastInfo,
+					Title: "摘要生成中",
+					Description: fmt.Sprintf("将把较早 %d 条替换为摘要，保留最近 %d 条；成功前原文不动。",
+						m.Compact.OriginalCount, m.Compact.KeptCount),
+					Type: feedback.ToastInfo,
 				})
 			},
 		},
@@ -121,5 +130,106 @@ func (u *UI) commandPanel(c *mui.Context, tk *theme.Tokens) {
 		}
 		mui.Text(c, "↑↓ 选择 · Enter 执行 · Esc 关闭").FontSize(11).TextColor(tk.TextQuaternary).
 			Padding(spaceXS, spaceMD, spaceXS, spaceMD)
+	})
+}
+
+// compactCard 画「摘要（压缩当前会话）」的摘要卡：生成中明示将
+// 替换多少条、保留什么、成功前原文不动；完成后摘要正文 + 查看
+// 原文/撤销压缩；失败明示原文未改动并可原地重试。单层内联展开，
+// 不弹窗。
+func (u *UI) compactCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
+	info := m.Compact
+	if info == nil {
+		return
+	}
+	card := mui.Column(c).Gap(spaceMD).Padding(spaceLG, spaceXL).Radius(6).
+		Background(tk.BgElevated).Border(1, tk.Border)
+	card.Children(func() {
+		title := ""
+		switch info.State {
+		case app.CompactRunning:
+			title = fmt.Sprintf("摘要（压缩当前会话）生成中：将把较早 %d 条替换为摘要，保留最近 %d 条原文与 plan/契约；生成成功前原文不动",
+				info.OriginalCount, info.KeptCount)
+		case app.CompactDone:
+			title = fmt.Sprintf("已压缩：较早 %d 条 → 摘要 · 保留最近 %d 条原文 · plan/契约未动",
+				info.OriginalCount, info.KeptCount)
+		default:
+			title = "摘要压缩失败，原文未改动"
+			if info.Error != "" {
+				title += "：" + info.Error
+			}
+		}
+		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+			mui.Icon(c, lucide.ScrollText()).FontSize(14).TextColor(tk.TextSecondary).Shrink(0)
+			mui.Text(c, title).FontSize(12).TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
+		})
+		if strings.TrimSpace(m.Text) != "" {
+			markdownView(c, m.Text, markdown.MarkdownProps{Variant: markdown.Chat})
+		}
+		switch info.State {
+		case app.CompactDone:
+			if len(info.Original) == 0 {
+				break // 分支复制来的摘要卡：原文/撤销在来源会话
+			}
+			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+				label := fmt.Sprintf("查看原文（%d 条）", len(info.Original))
+				if u.compactOpen[m.ID] {
+					label = "收起原文"
+				}
+				if plainTextButton(c, tk, label).Clicked() {
+					if u.compactOpen == nil {
+						u.compactOpen = map[int]bool{}
+					}
+					u.compactOpen[m.ID] = !u.compactOpen[m.ID]
+					c.Invalidate()
+				}
+				if plainTextButton(c, tk, "撤销压缩").Clicked() {
+					// 列表构建中改消息：等本帧建完再撤销（同 messageActions）。
+					u.pending = func() {
+						if err := u.App.UndoCompact(s.ID, m.ID); err != nil {
+							feedback.ShowToast(c, feedback.ToastProps{
+								Title: "无法撤销压缩", Description: err.Error(), Type: feedback.ToastError,
+							})
+							return
+						}
+						feedback.ShowToast(c, feedback.ToastProps{
+							Title: "已撤销压缩", Description: "原文已恢复，下一轮按恢复后的记录续接。", Type: feedback.ToastSuccess,
+						})
+					}
+				}
+			})
+			if u.compactOpen[m.ID] {
+				mui.Column(c).Gap(spaceMD).Padding(spaceMD, spaceLG).Radius(6).
+					Background(design.SelectedSurface(tk)).Children(func() {
+					for _, orig := range info.Original {
+						if orig == nil {
+							continue
+						}
+						role := "助手"
+						if orig.Role == app.RoleUser {
+							role = "用户"
+						}
+						text := strings.TrimSpace(orig.Text)
+						if orig.Report != nil && strings.TrimSpace(orig.Report.Conclusion) != "" {
+							text = strings.TrimSpace(orig.Report.Conclusion)
+						}
+						if text == "" {
+							text = "（无正文）"
+						}
+						mui.Text(c, role+"："+app.Clip(text, 600)).FontSize(12).TextColor(tk.TextTertiary)
+					}
+				})
+			}
+		case app.CompactFailed:
+			if plainTextButton(c, tk, "重新压缩").Clicked() {
+				u.pending = func() {
+					if _, err := u.App.RunCompactCommand(s.ID); err != nil {
+						feedback.ShowToast(c, feedback.ToastProps{
+							Title: "无法压缩", Description: err.Error(), Type: feedback.ToastError,
+						})
+					}
+				}
+			}
+		}
 	})
 }

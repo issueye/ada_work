@@ -148,7 +148,18 @@ func (a *App) SetSessionRPCID(sessionID int, id string) {
 func (a *App) ClearAgentDerived(sessionID int) {
 	a.apply(func() {
 		s := a.SessionByID(sessionID)
-		if s == nil || (s.Todo == nil && s.Usage == nil) {
+		if s == nil {
+			return
+		}
+		if s.PreserveTodoOnRebuild {
+			// 摘要压缩/撤销后的主动重建：plan 是任务状态不是旧上下文
+			// 派生展示，保住；用量属于旧上下文，照常清。标记一次用完。
+			s.PreserveTodoOnRebuild = false
+			s.Usage = nil
+			a.persist()
+			return
+		}
+		if s.Todo == nil && s.Usage == nil {
 			return
 		}
 		s.Todo = nil
