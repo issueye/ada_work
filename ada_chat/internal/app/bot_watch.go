@@ -23,8 +23,10 @@ import (
 
 // 单机器人监听原因码(与编排 watch 的 idle/long/tool-failures 并列)。
 const (
-	WatchReasonExploreOnly     = "explore-only"
-	WatchReasonPlanStale       = "plan-stale"
+	WatchReasonExploreOnly = "explore-only"
+	WatchReasonPlanStale   = "plan-stale"
+	// WatchReasonPlanMissing 是快路 plan 前置提醒(批 T),宿主慢路不产出。
+	WatchReasonPlanMissing     = "plan-missing"
 	WatchReasonRepeatedCall    = "repeated-call"
 	WatchReasonWriteUnverified = "write-unverified"
 	WatchReasonContextHigh     = "context-high"
@@ -254,7 +256,9 @@ func botWatchText(bot *Bot, sess *Session, sig botWatchSignals, reasons []string
 // botWatchNextStep 给强纠正的具体主线下一步:plan 剩余步优先,
 // 再按原因给换策略动作;真阻塞时明示标 blocked 而不是停下。
 func botWatchNextStep(sess *Session, reasons []string) string {
-	var parts []string
+	// 批 T correct 与 plan 联动:先同步 plan 再继续转向动作,
+	// 硬闸放行面本就含 plan_set/plan_update,不停轮。
+	parts := []string{"先 plan_update 同步当前步与证据(无 plan 先 plan_set)再继续"}
 	if sess != nil && sess.Todo != nil {
 		done, total := sess.Todo.Counts()
 		var remain []string
@@ -507,6 +511,7 @@ func (a *App) WatchPanelInfo() WatchPanelInfo {
 		GlobalEnabled: WatchConfigFromPrefs(a.Prefs, nil).Enabled,
 		Thresholds: []string{
 			"快路 watch-policy:连续 12 步只探索未写入 → 探索预算硬闸收窄工具面(只许 plan/subagent/写入/ask_user/验证,探索类调用被拒回转向提示),转向成功自动恢复(preset exploreThreshold 可改,disableExploreGate 可关硬闸只留软提示)",
+			"快路 plan 前置:任务类回合前 3 个工具(探索/写入)无 plan → hint 提醒先 plan_set,不阻断(preset planEarlySteps 可改,已有 plan 不重复提醒)",
 			"快路 plan 停滞:plan 建立后 40 步未更新 → hint(preset planStaleSteps 可改)",
 			"慢路宿主扫描:16 步只探索 / 工具同类失败连击 3 / 相同失败调用重复 / 上下文 ≥85% / 长时间无活动",
 			"完成判定:工具 ≥8 次零写入零 plan 打回;无正文收尾打回一次,仍空明示中断",
@@ -515,7 +520,7 @@ func (a *App) WatchPanelInfo() WatchPanelInfo {
 			"原则:单机器人监听永不停轮——陪跑纠偏让机器人回主线持续任务直到完成,干预全部是注入后继续生成",
 			"hint:注入纠正提示(参数对照/落盘第一版/派 subagent)",
 			"warning:要求换策略并回报进度与下一步",
-			"correct 强纠正:带 plan 剩余步与具体换策略动作注入,继续推进;真阻塞标 blocked 做能做的部分。同文最多注入 2 次后变文案;被无视 2 次快路升级收窄工具面(硬闸),不停轮。探索超阈值且本轮未派过 subagent 时强纠正指定立即派 explore(prompt 按 plan 第一步拟好可照抄),硬闸拒绝文案同样指定;宿主不自动派单(看板不可见/无注入通道),靠指定动作+收窄工具面",
+			"correct 强纠正:先 plan_update 同步当前步与证据(无 plan 先 plan_set)再继续,带 plan 剩余步与具体换策略动作注入,继续推进;真阻塞标 blocked 做能做的部分。同文最多注入 2 次后变文案;被无视 2 次快路升级收窄工具面(硬闸),不停轮。探索超阈值且本轮未派过 subagent 时强纠正指定立即派 explore(prompt 按 plan 第一步拟好可照抄),硬闸拒绝文案同样指定;宿主不自动派单(看板不可见/无注入通道),靠指定动作+收窄工具面",
 			"停轮只剩用户手动停止与 agent-loop 熔断(同工具同类失败连击的最后防线,附续跑快照),监听不触发停轮;编排 watch 同样不停轮,只提醒 leader/steer 注入",
 		},
 	}

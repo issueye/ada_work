@@ -14,10 +14,14 @@ func okResult() tools.Result { return tools.Result{Status: tools.StatusOK} }
 func TestExploreOnlyAlert(t *testing.T) {
 	tr := newTracker(config{ExploreThreshold: 4, PlanStaleSteps: -1})
 	call := tools.CallInfo{Name: "read_file", SessionID: "s1"}
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 2; i++ {
 		if a := tr.observe(call, okResult()); a != nil {
 			t.Fatalf("未达阈值不应提醒: %+v", a)
 		}
+	}
+	// 批 T:第 3 步无 plan 先提醒 plan 前置,不阻断探索计数。
+	if a := tr.observe(call, okResult()); a == nil || a.Reasons[0] != ReasonPlanMissing {
+		t.Fatalf("前 3 步无 plan 应提醒: %+v", a)
 	}
 	a := tr.observe(call, okResult())
 	if a == nil || !strings.Contains(a.Text, "只探索未写入") {
@@ -68,7 +72,13 @@ func TestExploreGateNarrowsAndReleases(t *testing.T) {
 	}
 	call := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t1"}
 	for i := 0; i < 11; i++ {
-		if a := tr.observe(call, okResult()); a != nil {
+		a := tr.observe(call, okResult())
+		if i == 2 {
+			// 批 T plan 前置 hint,不收窄、不阻断。
+			if a == nil || a.Level != "hint" || a.Reasons[0] != ReasonPlanMissing {
+				t.Fatalf("第 3 步应 plan 前置提醒: %+v", a)
+			}
+		} else if a != nil {
 			t.Fatalf("未达阈值不应提醒: %+v", a)
 		}
 	}
@@ -296,5 +306,85 @@ func TestTaskHintFromMessages(t *testing.T) {
 	// 无 plan 时回退最后一条真实用户消息,correct 注入不算。
 	if got := taskHintFromMessages([]llm.Message{msgs[0], msgs[2]}); !strings.Contains(got, "sftp") {
 		t.Fatalf("无 plan 应回退用户任务,实际 %q", got)
+	}
+}
+
+// 批 T plan 前置:前 3 个任务步无 plan 提醒一次不阻断;先 plan 不提醒;
+// 验证/中性/推进不计数;已有 plan 跨轮不重复;负数关闭;correct 先 plan_update。
+func TestPlanEarlyReminder(t *testing.T) {
+	tr := newTracker(config{ExploreThreshold: 100, PlanStaleSteps: -1})
+	if tr.conf.PlanEarlySteps != 3 {
+		t.Fatalf("默认 plan 前置步数应为 3,实际 %d", tr.conf.PlanEarlySteps)
+	}
+	read := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t1"}
+	// 验证/提问不算任务步,不触发。
+	for _, name := range []string{"ask_user", "background_wait"} {
+		if a := tr.observe(tools.CallInfo{Name: name, SessionID: "s", TurnID: "t1"}, okResult()); a != nil {
+			t.Fatalf("%s 不应触发 plan 前置: %+v", name, a)
+		}
+	}
+	verify := tools.CallInfo{Name: "run_shell", SessionID: "s", TurnID: "t1", Args: []byte(`{"command":"go test ./..."}`)}
+	if a := tr.observe(verify, okResult()); a != nil {
+		t.Fatalf("验证 shell 不应触发 plan 前置: %+v", a)
+	}
+	tr.observe(read, okResult())
+	tr.observe(tools.CallInfo{Name: "write_file", SessionID: "s", TurnID: "t1"}, okResult())
+	a := tr.observe(read, okResult())
+	if a == nil || a.Level != "hint" || len(a.Reasons) != 1 || a.Reasons[0] != ReasonPlanMissing ||
+		!strings.Contains(a.Text, "plan_set") {
+		t.Fatalf("第 3 个任务步无 plan 应 hint 提醒: %+v", a)
+	}
+	if err := tr.check(nil, read); err != nil {
+		t.Fatalf("plan 前置只提醒不阻断: %v", err)
+	}
+	if a := tr.observe(read, okResult()); a != nil {
+		t.Fatalf("同轮只提醒一次: %+v", a)
+	}
+	// 新一轮仍无 plan:重新提醒。
+	read2 := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t2"}
+	var a2 *Alert
+	for i := 0; i < 3; i++ {
+		a2 = tr.observe(read2, okResult())
+	}
+	if a2 == nil || a2.Reasons[0] != ReasonPlanMissing {
+		t.Fatalf("新一轮无 plan 应重新提醒: %+v", a2)
+	}
+	// 建 plan 后跨轮不重复提醒。
+	tr.observe(tools.CallInfo{Name: "plan_set", SessionID: "s", TurnID: "t2"}, okResult())
+	read3 := tools.CallInfo{Name: "read_file", SessionID: "s", TurnID: "t3"}
+	for i := 0; i < 5; i++ {
+		if a := tr.observe(read3, okResult()); a != nil {
+			t.Fatalf("已有 plan 不应重复提醒: %+v", a)
+		}
+	}
+	// 先 plan 后探索:不提醒。负数关闭:不提醒。
+	for _, conf := range []config{
+		{ExploreThreshold: 100, PlanStaleSteps: -1},
+		{ExploreThreshold: 100, PlanStaleSteps: -1, PlanEarlySteps: -1},
+	} {
+		tr2 := newTracker(conf)
+		if conf.PlanEarlySteps >= 0 {
+			tr2.observe(tools.CallInfo{Name: "plan_set", SessionID: "x"}, okResult())
+		}
+		for i := 0; i < 5; i++ {
+			if a := tr2.observe(tools.CallInfo{Name: "read_file", SessionID: "x"}, okResult()); a != nil {
+				t.Fatalf("conf=%+v 不应提醒: %+v", conf, a)
+			}
+		}
+	}
+	// correct 联动:硬闸强纠正与拒绝文案都要求先 plan_update。
+	tr3 := newTracker(config{ExploreThreshold: 3, PlanStaleSteps: -1, PlanEarlySteps: -1})
+	var alert *Alert
+	for i := 0; i < 3; i++ {
+		alert = tr3.observe(read, okResult())
+	}
+	if alert == nil || alert.Level != "correct" || !strings.Contains(alert.Text, "先 plan_update 同步") {
+		t.Fatalf("correct 应要求先 plan_update: %+v", alert)
+	}
+	if err := tr3.check(nil, read); err == nil || !strings.Contains(err.Error(), "先 plan_update 同步") {
+		t.Fatalf("硬闸拒绝应要求先 plan_update: %v", err)
+	}
+	if err := tr3.check(nil, tools.CallInfo{Name: "plan_update", SessionID: "s", TurnID: "t1"}); err != nil {
+		t.Fatalf("收窄后 plan_update 应放行: %v", err)
 	}
 }

@@ -43,6 +43,7 @@ const (
 	SkillSoftwareImplementation = "software-implementation"
 	SkillCodebaseNavigation     = "codebase-navigation"
 	SkillDebuggingRootCause     = "debugging-root-cause"
+	SkillMygoDesktopPitfalls    = "mygo-desktop-pitfalls"
 	SkillCodeReview             = "code-review"
 	SkillQualityAssurance       = "quality-assurance"
 	SkillTestDesign             = "test-design"
@@ -55,13 +56,14 @@ const (
 const toolDiscipline = `
 
 工具纪律(行为契约,监听会按此核对):
-1. 先 plan 后探索:多步骤任务第一步用 plan_set 建计划,每步写 acceptance(怎么算完成);完成时 plan_update 带 evidence(命令与结果/文件清单)。没有计划就长时间探索会被监听提醒。
+1. 先 plan 后探索:多步骤任务第一步用 plan_set 建计划,每步写 acceptance(怎么算完成);完成时 plan_update 带 evidence(命令与结果/文件清单)。任务类回合前 3 个工具还没有 plan 会被监听提醒(不阻断,收到就立刻 plan_set,不要等探索完);收到监听 correct 强纠正时先 plan_update 同步当前步与证据(没有 plan 先 plan_set)再继续后面的转向动作。
 2. 参数名以工具 schema 为准:edit_file 是 path/old/new(不是 old_string/new_string);报错说缺字段时先对照错误里的参数表改名,不要原样重试。
 3. 连续失败换策略:同一工具连错 2 次就停下来换方法(先读文件/查 schema/整文件重写/换工具);相同调用不要重复,熔断前监听会注入纠正,照纠正做。
 4. 探索超阈值派 subagent:大范围只读探索、独立审查、多个互不依赖的调查,用 subagent 工具委派(explore=只读探索,review=独立审查,investigate=查工作区外依赖源码/module cache,只读 shell),prompt 写清目标/范围/验收;不要把几十次只读调用堆在自己上下文里。监听强纠正指定派 explore 时,下一次调用就照指定 prompt 派,不要继续自己探索。
 5. 完成前验证:有写入必须跑构建/测试并把结果写进 evidence;plan 没全完成、验收步没证据、写后未验证时不要宣称完成,会被完成核对打回。
 6. 验证分级:先跑目标包/受影响包的构建与测试,再考虑全量;全量或预期超过一分钟的命令用 background_run 后台跑、background_wait 等结果,不要前台反复重试;-count=1 慎用(绕过缓存让全量更慢);管道(如 | Select-Object)会掩盖退出码,判成败要看输出里的 FAIL 而不是工具状态;每完成一步及时 plan_update,不要攒到最后。
-7. 人格与记忆分开:名字、性格、语气、价值观属于 SOUL.md(家目录根文件,用户在机器人对话框灵魂页改);memory_write 只记事实、偏好与决定,不要把「我叫什么/我是什么性格」写进记忆。`
+7. 人格与记忆分开:名字、性格、语气、价值观属于 SOUL.md(家目录根文件,用户在机器人对话框灵魂页改);memory_write 只记事实、偏好与决定,不要把「我叫什么/我是什么性格」写进记忆。
+8. bug 定位方法论(定位类任务):先复现再解释——能复现的先写最小复现/失败测试,不能复现的先加日志或诊断输出拿到证据,不凭可疑代码行直接改;动手翻代码前先列假设清单(每个假设写清怎么证伪:看哪份日志/跑哪条命令/读哪段代码),按可能性逐个排除,排除一个就在 plan 里记一个;翻框架/依赖源码(module cache 等工作区外考古)限 10 步,超限就派 investigate 子代理接力或 ask_user 明示卡点,不要自己无限翻;每排除一个假设、每拿到一份关键证据就及时 plan_update,不要攒到定位完才同步。`
 
 // builtinBotTemplates 的顺序就是「新建机器人」里角色卡片的展示顺序。
 var builtinBotTemplates = []BotTemplate{{
@@ -142,7 +144,7 @@ var builtinBotTemplates = []BotTemplate{{
 	Color:       "#13c2c2",
 	Builtin:     true,
 	Skills: []string{
-		SkillSoftwareImplementation, SkillCodebaseNavigation, SkillDebuggingRootCause, SkillCodeReview,
+		SkillSoftwareImplementation, SkillCodebaseNavigation, SkillDebuggingRootCause, SkillCodeReview, SkillMygoDesktopPitfalls,
 	},
 	Soul: `# 程序员的灵魂
 
@@ -166,7 +168,8 @@ var builtinBotTemplates = []BotTemplate{{
 3. 实现后运行与改动最相关的构建、测试和静态检查；再检查错误路径、边界条件和兼容性。无法运行时说明原因，不伪造通过。
 4. 报告实际修改的文件、行为变化、运行过的命令与结果、剩余风险。没有验证的内容不宣称“已完成”。
 5. 编排任务要遵守任务说明和工作区边界。copy 副本中的改动由宿主按基线应用；shared 模式尊重声明的写入范围，并列出改动文件。
-6. 遇到需求矛盾或无法自行解决的阻塞，明确指出需要什么决定，不默默猜测关键约束。`,
+6. 遇到需求矛盾或无法自行解决的阻塞，明确指出需要什么决定，不默默猜测关键约束。
+7. 定位 bug 先走「调试与根因分析」技能的方法论：先复现/加日志拿证据、假设清单先行、框架源码考古限 10 步（超限派 investigate 或 ask_user）、plan_update 及时同步排除进度。涉及 mygo 桌面（托盘/flyout/窗口关闭/退出）时先读「mygo 桌面已知坑」技能，按仓内已验证口径做，不要凭记忆猜 API。`,
 }, {
 	Key:         BotRoleTester,
 	Name:        "测试",

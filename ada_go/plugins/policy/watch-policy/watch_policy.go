@@ -17,6 +17,10 @@
 // 工具面(只剩 subagent/plan/写入/ask 与验证/后台等待),模型照
 // 指定调用即转向成功自动恢复。
 //
+// 批 T plan 前置:任务类回合前 3 个工具(探索/写入)还没有 plan
+// 就 hint 提醒先 plan_set,不阻断;已有 plan 的会话不重复提醒。
+// correct 强纠正与硬闸拒绝文案要求先 plan_update 同步再转向。
+//
 // 批 S 思考软预算:本轮思考 token(供应商报的 reasoning_tokens)
 // 累计超预算(默认 6 万)后,后续步经 llm.Request.ReasoningEffort
 // 逐级降档(每多烧一个预算降一档,下限 low)并明示,不停轮。
@@ -68,6 +72,8 @@ const (
 	ReasonExploreOnly     = "explore-only"
 	ReasonPlanStale       = "plan-stale"
 	ReasonWriteUnverified = "write-unverified"
+	// ReasonPlanMissing 是任务类回合前几步无 plan(批 T)。
+	ReasonPlanMissing = "plan-missing"
 	// ReasonReasoningBudget 是本轮思考 token 超软预算(批 S)。
 	ReasonReasoningBudget = "reasoning-budget"
 )
@@ -78,6 +84,9 @@ type config struct {
 	ExploreThreshold int `json:"exploreThreshold,omitempty"`
 	// PlanStaleSteps 是 plan 建立后多少步没更新算停滞;0 用默认 40,负数关闭。
 	PlanStaleSteps int `json:"planStaleSteps,omitempty"`
+	// PlanEarlySteps 是任务类回合前几步无 plan 就提醒(批 T):只数
+	// 探索/写入步,0 用默认 3,负数关闭;只提醒不阻断。
+	PlanEarlySteps int `json:"planEarlySteps,omitempty"`
 	// DisableExploreGate 关闭硬闸收窄,只保留 hint→warning 软提示阶梯。
 	DisableExploreGate bool `json:"disableExploreGate,omitempty"`
 	// ReasoningBudgetTokens 是单轮思考 token 软预算(批 S):累计超
@@ -97,6 +106,9 @@ func (c config) normalize() config {
 	}
 	if c.PlanStaleSteps == 0 {
 		c.PlanStaleSteps = 40
+	}
+	if c.PlanEarlySteps == 0 {
+		c.PlanEarlySteps = 3
 	}
 	if c.ReasoningBudgetTokens == 0 {
 		c.ReasoningBudgetTokens = defaultReasoningBudgetTokens
@@ -122,9 +134,12 @@ type sessionState struct {
 	verified          bool
 	planSeen          bool
 	stepsSincePlan    int
-	alertedExploreAt  int
-	alertedPlanAt     int
-	pending           *Alert
+	// 批 T 本轮已数的任务步与是否已提醒无 plan;随轮次重置。
+	earlyTools       int
+	earlyAlerted     bool
+	alertedExploreAt int
+	alertedPlanAt    int
+	pending          *Alert
 	// 硬闸状态:收窄中、被拒计数(文案计数)、收窄轮次(变文案)。
 	narrowed       bool
 	gateDenied     int
@@ -189,6 +204,8 @@ func (t *tracker) state(sessionID, turnID string) *sessionState {
 		st.verified = false
 		st.pending = nil
 		st.subagentDispatched = false
+		st.earlyTools = 0
+		st.earlyAlerted = false
 		st.taskHint = ""
 		st.reasoningTokens = 0
 		st.outputTokens = 0
@@ -367,7 +384,7 @@ func (t *tracker) check(_ context.Context, call tools.CallInfo) error {
 		return nil
 	}
 	st.gateDenied++
-	msg := fmt.Sprintf("【探索预算硬闸】本轮已连续 %d 个工具步只探索未写入,工具面已收窄:这次 %s 被拒绝(第 %d 次被拒),不要换个探索工具重试。工具面只剩 subagent/plan_set/plan_update/edit_file/write_file/ask_user 与验证型 run_shell。转向成功后自动恢复全部工具,任务不终止。",
+	msg := fmt.Sprintf("【探索预算硬闸】本轮已连续 %d 个工具步只探索未写入,工具面已收窄:这次 %s 被拒绝(第 %d 次被拒),不要换个探索工具重试。工具面只剩 subagent/plan_set/plan_update/edit_file/write_file/ask_user 与验证型 run_shell。先 plan_update 同步当前步与证据(无 plan 先 plan_set),再按下面转向;转向成功后自动恢复全部工具,任务不终止。",
 		st.exploreSinceWrite, call.Name, st.gateDenied)
 	if !st.subagentDispatched {
 		// 批 R:本轮没派过就指定派单,不再给「或」选项——8 轮
@@ -433,6 +450,12 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 		st.stepsSincePlan = 0
 		st.alertedPlanAt = 0
 	}
+	// 批 T 计数:探索/写入算任务步;验证/推进/中性不算(纯问答与
+	// 验证阶段不误报),硬闸被拒冻结不数。判定在下方与其它信号合并。
+	if (writeTools[call.Name] || isExploreCall(call, st.writes)) &&
+		!(st.narrowed && res.Status == tools.StatusDenied) {
+		st.earlyTools++
+	}
 	var reasons []string
 	var lines []string
 	level := "hint"
@@ -470,7 +493,7 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 				st.narrowEpisodes++
 				reasons = append(reasons, ReasonExploreOnly)
 				level = "correct"
-				line := fmt.Sprintf("【监听强纠正】宿主 correct 强纠正已被无视 %d 次仍在探索,工具面现已收窄(本轮第 %d 次):只许 plan_set/plan_update/subagent/edit_file/write_file/ask_user 与验证型 run_shell,探索类调用将被拒绝。转向成功自动恢复,不停轮。", st.correctIgnored, st.narrowEpisodes)
+				line := fmt.Sprintf("【监听强纠正】宿主 correct 强纠正已被无视 %d 次仍在探索,工具面现已收窄(本轮第 %d 次):只许 plan_set/plan_update/subagent/edit_file/write_file/ask_user 与验证型 run_shell,探索类调用将被拒绝。先 plan_update 同步当前步与证据(无 plan 先 plan_set)再继续;转向成功自动恢复,不停轮。", st.correctIgnored, st.narrowEpisodes)
 				if !st.subagentDispatched {
 					line += designatedDispatch(st.taskHint)
 				} else {
@@ -494,7 +517,7 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 				st.narrowed = true
 				st.narrowEpisodes++
 				level = "correct"
-				line := fmt.Sprintf("【监听强纠正】已连续 %d 个工具步只探索未写入,探索预算用尽,工具面现已收窄(本轮第 %d 次):只许 plan_set/plan_update/subagent/edit_file/write_file/ask_user 与验证型 run_shell,探索类调用将被拒绝并回转向提示。转向成功自动恢复全部工具,不停轮。", st.exploreSinceWrite, st.narrowEpisodes)
+				line := fmt.Sprintf("【监听强纠正】已连续 %d 个工具步只探索未写入,探索预算用尽,工具面现已收窄(本轮第 %d 次):只许 plan_set/plan_update/subagent/edit_file/write_file/ask_user 与验证型 run_shell,探索类调用将被拒绝并回转向提示。先 plan_update 同步当前步与证据(无 plan 先 plan_set)再继续;转向成功自动恢复全部工具,不停轮。", st.exploreSinceWrite, st.narrowEpisodes)
 				if !st.subagentDispatched {
 					line += designatedDispatch(st.taskHint)
 				} else {
@@ -518,6 +541,14 @@ func (t *tracker) observe(call tools.CallInfo, res tools.Result) *Alert {
 		st.alertedPlanAt = st.stepsSincePlan
 		reasons = append(reasons, ReasonPlanStale)
 		lines = append(lines, fmt.Sprintf("plan 已 %d 步未更新:用 plan_update 同步进度与验收证据,或说明为何偏离计划。", st.stepsSincePlan))
+	}
+	if t.conf.PlanEarlySteps > 0 && !st.planSeen && !st.earlyAlerted &&
+		st.earlyTools >= t.conf.PlanEarlySteps {
+		// 只提醒不阻断,每轮一次;已有 plan(跨轮 planSeen)不提醒,
+		// 续作回合靠 plan 停滞信号管同步,不在这里重复打扰。
+		st.earlyAlerted = true
+		reasons = append(reasons, ReasonPlanMissing)
+		lines = append(lines, fmt.Sprintf("本轮前 %d 个工具还没有 plan:这是任务类回合,先 plan_set 建计划(每步写 acceptance)再继续,不要探索完才补;纯问答可忽略。", st.earlyTools))
 	}
 	if len(reasons) == 0 {
 		return nil

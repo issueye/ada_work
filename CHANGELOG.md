@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 定位方法论（批 T）
+
+- **程序员纪律补定位方法论**：工具纪律新增第 8 条（单源 `toolDiscipline`，旧机器人经批 R 同步入口更新）：bug 定位先复现/加日志拿证据、假设清单先行（每条写怎么证伪、逐个排除记 plan）、框架/依赖源码考古限 10 步（超限派 investigate 或 ask_user）、plan_update 及时同步。第 1 条同步补 plan 前置与 correct 联动口径。「调试与根因分析」技能扩写为同口径方法论（复现/取证、假设清单、10 步考古、修复验证）。
+- **mygo 托盘/flyout/Quit 已知坑技能**：新增随包技能 `mygo-desktop-pitfalls` 进程序员模板（旧程序员机器人启动补装），基于仓内证据沉淀（`ada_chat/docs/tray.md`、`cmd/ada_chat/tray.go`/`main.go`/`settings_window.go` 及测试）：Linux 原生菜单与 Win/mac 自绘 flyout 分工、flyout 创建/开合/不透明底、关闭到托盘与 Quit 的 quitting 状态机（OnBeforeQuit/OnQuitCanceled、退出中设置窗让行）、主线程回切与窗口带回顺序；未核实 API（失焦时机、图标更新、多屏/DPI、Wayland）明示待验证，不编造。
+- **plan 前置提醒**：watch-policy 新增 `planEarlySteps`（默认 3，负数关闭）：任务类回合前 3 个工具步（探索/写入，验证/推进/中性不计数）还没有 plan 就 hint 提醒先 plan_set，每轮一次、不阻断；已有 plan 的会话不重复提醒，续作靠 plan 停滞信号管同步。
+- **correct 与 plan_update 联动**：快路强纠正与硬闸拒绝文案、宿主慢路 correct 都要求先 plan_update 同步当前步与证据（无 plan 先 plan_set）再继续转向/指定派单；硬闸放行面本就含 plan，不停轮不变。监听面板阈值/阶梯文案同步。
+
 ### 思考与上下文（批 S）
 
 - **思考 token 计量全链路**：此前思考档位是进程级固定值（机器人/模型标签 → `ADA_LLM_THINKING` → 每次请求 `reasoning_effort`），且用量只有输入/输出，思考烧了多少无从知道。现解析上游 `completion_tokens_details.reasoning_tokens`（及顶层平铺写法），经 agent-loop 累计、控制层 `TurnUsage` 到宿主：用量行显示「思考占输出 X%」与明细「本轮思考 ~N(X%)」，看板元信息同口径，过程行显示「思考约 N 分钟(X%)」（思考增量流入时长，下界估计）。供应商不报时不显示占比，不把「没报」显示成 0%。

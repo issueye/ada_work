@@ -69,8 +69,8 @@ func TestBuiltinRoleTemplates(t *testing.T) {
 			all[id] = true
 		}
 	}
-	if len(all) != 20 {
-		t.Fatalf("应有 20 个互不重复的角色技能,实际 %d", len(all))
+	if len(all) != 21 {
+		t.Fatalf("应有 21 个互不重复的角色技能,实际 %d", len(all))
 	}
 	for _, tpl := range list {
 		if a := (&App{}).BotTemplateByKey(tpl.Key); a == nil {
@@ -204,8 +204,8 @@ func TestEnsureTemplateSkillsBackfillsExistingBot(t *testing.T) {
 	}
 	a.ensureTemplateSkills()
 	skills := a.SkillsForBot(bot)
-	if len(skills) != 4 {
-		t.Fatalf("启动补齐后应有 4 个角色技能，实际 %d: %+v", len(skills), skills)
+	if len(skills) != 5 {
+		t.Fatalf("启动补齐后应有 5 个角色技能，实际 %d: %+v", len(skills), skills)
 	}
 	raw, err := os.ReadFile(kept)
 	if err != nil || !strings.Contains(string(raw), "用户修改") {
@@ -244,7 +244,7 @@ func TestCreateOrchMemberFromRoleTemplate(t *testing.T) {
 // TestBuiltinTemplatesCarryToolDiscipline 批 L:每个内置模板出口都带工具纪律段。
 func TestBuiltinTemplatesCarryToolDiscipline(t *testing.T) {
 	for _, tpl := range BuiltinBotTemplates() {
-		for _, want := range []string{"工具纪律", "plan_set", "acceptance", "evidence", "path/old/new", "subagent", "SOUL.md"} {
+		for _, want := range []string{"工具纪律", "plan_set", "acceptance", "evidence", "path/old/new", "subagent", "SOUL.md", "前 3 个工具", "先 plan_update 同步", "假设清单", "限 10 步", "先复现"} {
 			if !strings.Contains(tpl.Instruction, want) {
 				t.Fatalf("%s 模板缺纪律要点 %q", tpl.Name, want)
 			}
@@ -257,6 +257,42 @@ func TestBuiltinTemplatesCarryToolDiscipline(t *testing.T) {
 	for _, tpl := range (&App{}).BotTemplates() {
 		if tpl.Builtin && !strings.Contains(tpl.Instruction, "工具纪律") {
 			t.Fatalf("%s 列表出口缺纪律段", tpl.Name)
+		}
+	}
+}
+
+// TestProgrammerCarriesMygoPitfallsSkill 批 T:程序员模板带 mygo 已知坑
+// 技能,技能正文标注证据来源与待验证,不编造未核实 API。
+func TestProgrammerCarriesMygoPitfallsSkill(t *testing.T) {
+	tpl := (&App{}).BotTemplateByKey(BotRoleProgrammer)
+	if tpl == nil {
+		t.Fatal("程序员模板不存在")
+	}
+	found := false
+	for _, id := range tpl.Skills {
+		if id == SkillMygoDesktopPitfalls {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("程序员模板应带 %s 技能: %v", SkillMygoDesktopPitfalls, tpl.Skills)
+	}
+	raw, err := roleSkillFiles.ReadFile("role_skills/" + SkillMygoDesktopPitfalls + "/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"证据来源", "ada_chat/docs/tray.md", "OnBeforeQuit", "OnQuitCanceled", "NewFlyout", "待验证", "不要猜"} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("mygo 已知坑技能缺 %q", want)
+		}
+	}
+	raw, err = roleSkillFiles.ReadFile("role_skills/" + SkillDebuggingRootCause + "/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"假设清单", "限 10", "investigate", "plan_update", "先加日志"} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("调试技能缺定位方法论 %q", want)
 		}
 	}
 }

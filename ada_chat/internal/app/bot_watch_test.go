@@ -144,7 +144,7 @@ func TestNoteWatchAlertBridgeAndPanelInfo(t *testing.T) {
 		t.Fatalf("面板事件流应新→旧带来源: %+v", info.Events)
 	}
 	joined := fmt.Sprint(info.Thresholds, info.Ladder)
-	for _, want := range []string{"12 步", "16 步", "correct", "永不停轮"} {
+	for _, want := range []string{"12 步", "16 步", "correct", "永不停轮", "plan 前置", "先 plan_update 同步"} {
 		found := false
 		for _, line := range append(info.Thresholds, info.Ladder...) {
 			if len(line) >= len(want) {
@@ -339,5 +339,8 @@ func TestBotWatchCorrectDesignatesExploreDispatch(t *testing.T) {
 	text := botWatchText(&Bot{Name: "kako"}, sess, sig, []string{WatchReasonExploreOnly}, "correct")
 	if strings.Contains(text, "指定动作") {
 		t.Fatalf("已派过不应再指定派单: %s", text)
+	}
+	if !strings.Contains(text, "先 plan_update 同步当前步") {
+		t.Fatalf("correct 应要求先 plan_update 同步再继续: %s", text)
 	}
 }
