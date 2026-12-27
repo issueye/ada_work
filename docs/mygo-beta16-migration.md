@@ -14,7 +14,7 @@ v1.0.0-beta.17，本次按批准口径仍升 beta.16，不顺带跳版）。
 | ada_mobile | v1.0.0-beta.14 | 39 | **批 1 已升 beta.16** |
 | tools/ada_pack | v0.10.0 | 2（gui.go、engine.go 的 ldflag） | **批 1 已升 beta.16**（gui.go 重写） |
 | ada_chat | v0.10.0 | 179 | 未动（后续批） |
-| ada_t | v0.10.0 | 21 | 未动（后续批） |
+| ada_t | v0.10.0 | 21 | **批 2 已升 beta.16** |
 | plugins/ada_kako | v0.10.0 | 1 | 未动（随 ada_chat） |
 | plugins/ada_index、plugins/computer_use | 无直接依赖（经 ada_chat 传递） | 0 | 随 ada_chat |
 | ada_go、ada_jsrt、ada_plugin | 无 mygo | 0 | 不受影响 |
@@ -88,8 +88,7 @@ ada_pack engine.go 的三处 ldflag 无需改。
 
 1. **批 1（本文）**：ada_mobile（beta.14→16 + mygoui fork）、
    tools/ada_pack（v0.10→16，gui.go retained 重写）。已完成，见下。
-2. 批 2：ada_t（21 文件 mygo + theme/lucide 替代验证 + onevra components
-   2 处处置）。ada_t 是 ada_chat 的依赖，先通它能定替代件口径。
+2. **批 2（已完成，`43014f6`）**：ada_t 升 beta.16，替代件口径已定（见下）。
 3. 批 3：ada_chat（179 文件）+ plugins/ada_kako（1 文件，随 ada_chat
    同批换新）+ lobe/onevra 全量替代 + limu 升 v0.6.0。面最大，
    建议再按 UI 区域拆子批，每子批可编译可测。
@@ -131,3 +130,39 @@ ada_pack engine.go 的三处 ldflag 无需改。
   （`mui.RGB/Center/Stretch/CursorPointer` 不存在，Text/Row/Column/Box/
   Button/TextInput 签名全变，元素链式布局方法不存在），
   按 retained API 重写视图层，状态改 signal，engine/pipeline 不动。
+
+## 批 2 实测记录（ada_t，`43014f6`）
+
+- 放弃 lobe-mygo/onevra 依赖（go.mod/go.sum 已无）：theme 令牌转入
+  `ada_t/lobe/tokens.go` 自维护（值源 @lobehub/ui 经 lobe-mygo MIT 表，
+  字段名与 lobe-mygo `theme.Tokens` 对齐，颜色改 `style.Color`；
+  `Tokens/Config/Light/Dark/NewConfig/Mix/TokensOf/Elevate/Size` 齐备，
+  ada_chat 批 3 把 `lobetheme` import 换 `ada_t/lobe` 即可，`ui.Color`
+  处改 `style.Color`）；lucide 换 mygoicons v0.5.0（白名单 33 名全有）；
+  onevra 组件换 mygo beta 原生控件（Button/PrimaryButton/TextInput/
+  Switch/Checkbox/Slider/Stepper/Rating/Segmented/Tabs/Popover/Dialog/
+  AlertDialog/Table/Split/ProgressBar/Icon/Image/Markdown 均原生）。
+- 渲染模型：每帧重放 → retained 对账。节点状态 signal + `ui.For` 按
+  ID 复用元素，只更新变化的 props/子节点（props 快照比较，调用方原地
+  改树也能检出）；a-model 绑定改 signal+shadow，用户编辑经控件
+  `OnChange` 回报、JS 值对账同步不回报（光标/焦点/滚动保留，Tester
+  已验）；Popover/Modal 开合保留「旧值不重开」语义；animate/transition
+  落 `ui.Animate` 过渡层，keyframes/timeline 落 Animated/Memo 样式绑定
+  （规格须挂载时声明，规格/run 变化重建重播）。
+- API 变化（ada_chat 批 3 需跟）：`embed.Draw(c, slot)` 删除 →
+  `embed.View(slot)` 挂载一次，槽位增删宿主用 signal+`ui.For` 管理
+  （`Options.OnTree` 通知）；`Renderer.Render` 删除 → `View/ApplyTree`；
+  `mygoui.ApplyLayout` 删除 → `StyleFor(tag, props) style.Attr`，
+  `ParseColor/ParseAlign` 改 `style.Color/style.Alignment`；
+  `lobe.Theme.ApplyNative` 改 `SetThemes` 语义（view 里调一次）；
+  `backend/lobe` 退化为主题预设薄封装（`WithoutLobeComponents` 兼容保留）。
+  TSX 标签/属性/事件/a-model 契约不变。
+- 验证：ada_t 全量 test+vet 绿（Tester 覆盖点击/输入/弹层/a11y/动画/
+  全标签冒烟，Untracked 为空），windows/amd64 交叉编译+vet 绿，
+  无头截图宽 640/窄 340 目检不挤叠。
+- 未验证：Windows 真机窗口交互（拖分栏、弹层焦点、IME 输入）、真实
+  插件长会话对账性能、toast 200ms 轮询真机表现。分支上 ada_chat 仍
+  v0.10、暂不可编译，批 3 处理。
+- 批 3 提示：Checkbox/Switch 的切换占元素 OnClick 槽，覆盖会点不动；
+  容器 click 用 `PassThrough` 绑定实现「无 handler 不吞外层点击」；
+  `AccessSelected` 在 beta.16 落到 a11y 的 Selected（非 Checked）。

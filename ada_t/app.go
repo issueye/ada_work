@@ -2,7 +2,7 @@
 //
 // 开发者用受限 TSX 组件(export const template 的静态 JSX 外观 + TS setup +
 // 可选 style/i18n)描述界面,本层在 Go 进程内完成:JSX→RenderPlan、esbuild TS→ESM、moejs 里跑
-// 细粒度响应式与 Plan 解释器,再由 Backend 重放为原生控件(mygo GPU 绘制
+// 细粒度响应式与 Plan 解释器,再由 Backend 对账渲染为原生控件(mygo GPU 绘制
 // 或 headless 快照)。架构与决策见 README.md。
 //
 // 用法:

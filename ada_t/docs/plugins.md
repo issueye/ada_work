@@ -113,8 +113,8 @@ info, err := app.LoadPluginAt("examples/plugins/hello")
 `CompileDir` / `CompilePlugin` / `PluginDigest` / `ParseBuilt` 让宿主**不必** import `internal/*`。
 
 ```go
-// 4) 宿主画槽位(在自己的 ui.Context 里)
-for _, v := range app.SlotViews(plugin.SlotSidebarItem) { b.Draw(c, v.ID) }
+// 4) 宿主挂槽位(在自己的 view 里挂载一次,retained)
+for _, v := range app.SlotViews(plugin.SlotSidebarItem) { b.View(v.ID) }
 
 // 5) 宿主 → 插件事件
 app.EmitTo("hello", "message", map[string]any{"text": "hi"})
@@ -137,9 +137,10 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 `SlotMode` 与 `backend/embed`:
 
 - `embed.Backend` 不创建原生窗口,只维护「视图 id → widget 树」;
-- 宿主在**自己的** `ui.View` 里调 `b.Draw(c, viewID)`;
-- 输入事件在 `Draw` 时检测,经 `Dispatch → rt.Fire` 回 JS;
-- `App.Apply` 的树来自 rt 的渲染 pass,宿主主线程读树有锁保护;
+- 宿主在**自己的** view 里调 `b.View(viewID)` 挂载一次(retained),之后树更新自动对账;
+  槽位视图增删由宿主用 signal + `ui.For` 管理,`Options.OnTree` 通知树变化;
+- 输入事件由控件回调经 `Dispatch → rt.Fire` 回 JS;
+- `App.Apply` 的树来自 rt 的渲染 pass,经 Post 回主线程对账;
 - 插件 `ctx.toast` 入队的提示由宿主经 `b.DrainToasts(viewID)` 取出并自行展示
   (embed 不会自动画,避免替宿主决定提示样式)。
 
@@ -175,7 +176,7 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 
 ### 自绘模态弹窗(宿主的常驻槽位)
 
-宿主可以注册一个**常驻**槽位(例如 ada_chat 的 `dialog.layer`),每帧都画一次;插件组件
+宿主可以注册一个**常驻**槽位(例如 ada_chat 的 `dialog.layer`)并常驻挂载;插件组件
 在里面直接用 `<Modal>` 包住自己的弹窗:
 
 ```tsx
@@ -191,13 +192,12 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 ```
 
 - `open` 与 `AlertDialog` 一样双向:组件置 `true` 打开;用户按 Esc 或点遮罩关闭时由
-  mygo 写回 `false`,下一帧经 `change` 事件回到组件(不会被尚未回传的旧值重开)。
+  mygo 写回 `false`,经 `change` 事件回到组件(不会被尚未回传的旧值重开)。
 - 遮罩、居中、焦点与关闭手势由 mygo 提供;标题/内容/按钮/主题全归插件。
 - `Modal` 的布局属性与 `Column` 相同。面板默认是 mygo 素样式,插件用
   `background`/`radius`/`padding`/`gap` 调成宿主对话框的外观(例如
-  `padding="0" radius="12" background={theme.elevated}`),与宿主的
-  `feedback.Modal` 保持一致。
-- 宿主必须**每帧**画这个槽位(不能只在“打开时”画),否则插件没有渲染入口;组件没打开时
+  `padding="0" radius="12" background={theme.elevated}`),与宿主对话框保持一致。
+- 宿主必须**常驻挂载**这个槽位(不能只在“打开时”挂),否则插件没有渲染入口;组件没打开时
   只产出零尺寸占位。
 - 插件树更新后宿主要在 UI 线程请求重绘;`backend/embed` 可用 `Options.OnTree` 收到通知。
 - 同一窗口的多个插件弹窗没有统一 z-order/单实例约束,由宿主与插件约定(见 ada_chat
@@ -251,11 +251,11 @@ return { theme, state }        // 模板里 color={theme.fg} / background={theme
 </Column>
 ```
 
-ada_chat 可把 lobe-mygo 的 token 直接映射成扁平表,插件就不需要自带一套配色。
+ada_chat 可把 ada_t/lobe 的令牌直接映射成扁平表,插件就不需要自带一套配色。
 `export const style` 仍然可用(令牌按组件隔离)。
 
 ada_t 自带该映射:`ada_t/lobe`.`Theme.FlatTokens(dark)` 产出完整令牌表,
-`ApplyFlat(app, dark)` 下发到 `adat.App.SetTheme`;原生渲染同源应用 lobe-mygo 主题。
+`ApplyFlat(app, dark)` 下发到 `adat.App.SetTheme`;原生渲染同源应用 lobe 主题(令牌自维护于 ada_t/lobe)。
 
 完整键集合:
 
@@ -348,7 +348,7 @@ adat.AppOptions{PluginTrust: adat.PluginTrust{Index: recs}}
 
 ada_chat 是独立的 Go module,接入步骤:
 
-1. **统一依赖版本**:ada_t 使用 `mygo v0.10.0`;ada_chat 必须同一版本(否则 `go mod` 只能选一个,`ui` API 可能不兼容)。
+1. **统一依赖版本**:ada_t 使用 `mygo v1.0.0-beta.16`(retained API);ada_chat 必须同一版本(否则 `go mod` 只能选一个,`ui` API 可能不兼容)。
 2. `go.mod` 加 `require github.com/issueye/ada_t <version>` 与 `require github.com/issueye/ada_plugin <version>`;
    同仓库开发时用 `replace ... => ../ada_t`、`../ada_plugin`(ada_chat 当前就是这样接的)。
 3. 在 ada_chat 的 `internal/plugins` 里建 `*adat.App`:
@@ -361,9 +361,9 @@ ada_chat 是独立的 Go module,接入步骤:
    - 扫描根:`ADA_CHAT_PLUGINS` → 安装根(`ADA_CHAT_INSTALL_ROOT` 或包内 `data/plugins`)→
      用户配置 → cwd/`plugins` → exe 旁`plugins`;没有 `ui` 段的目录直接跳过。
 4. 把 ada_chat 现有 `ui.Context` 的绘制点改成:
-   原生控件(侧栏/输入框/标题)照旧,插件贡献的位置调 `embed.Draw(c, view.ID)`;
+   原生控件(侧栏/输入框/标题)照旧,插件贡献的位置调 `embed.View(view.ID)` 挂载;
    侧栏列表项、输入框旁动作、设置页签都可以这样插入。
-5. 主题:把 lobe-mygo 的 token 映射成扁平表,`adat.NewApp(..., Theme: tokens)`;
+5. 主题:把 ada_t/lobe 的令牌映射成扁平表,`adat.NewApp(..., Theme: tokens)`;
    或直接用 `ada_t/lobe`.`Default().ApplyFlat(app, dark)` / `FlatTokens(dark)`。
 6. 生命周期:ada_chat 关闭时 `app.Stop()`;插件变化时 `UnloadPlugin` + `LoadPluginDir` 重装
    (插件不参与主包 HMR)。

@@ -129,7 +129,7 @@ export default {
 
 ### 动画
 
-`animate` 是毫秒数;属性值变化时由 mygo 的 `AnimateTo` / `AnimateColor` 平滑过渡:
+`animate` 是毫秒数;属性值变化时由 mygo 的过渡层(`ui.Animate`)平滑过渡:
 
 | 属性 | 说明 |
 |---|---|

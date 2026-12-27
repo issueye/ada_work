@@ -2,7 +2,7 @@
 
 > 一句话:用 `.tsx` 单文件组件(受限 JSX 外观模板 + TypeScript setup + 可选样式/文案)写界面;
 > 本层在 Go 进程内完成 **运行时编译**(模板→RenderPlan、esbuild 降级 TS→ESM、moejs 跑细粒度响应式
-> 与 Plan 解释器),再由后端重放为 **mygo 原生控件**(GPU 绘制,无 webview、无 Node)。
+> 与 Plan 解释器),再由后端对账渲染为 **mygo 原生控件**(GPU 绘制,无 webview、无 Node)。
 > **路线 A 的 TSX 是受限的静态外观语法糖**：JSX 只写在 `export const template` 里并静态降级到原有
 > RenderPlan，不是 React，不在 setup/render 中执行任意 JSX、hooks 或虚拟 DOM。完整契约见
 > [docs/tsx.md](docs/tsx.md)。旧的 `.aui` 格式及其编译器支持已移除。
@@ -10,8 +10,9 @@
 设计依据:
 
 - [mygo 文档](https://mygo.run/zh/docs) / [mygo UI 文档](https://mygo.run/zh/docs/ui) —— mygo 的原生 UI 是
-  immediate-mode 的纯 Go `ui` 包,窗口在 GPU 上直接绘制(macOS Metal / Windows Direct3D 11 / Linux OpenGL),
-  没有浏览器也没有 JavaScript;`View(func(c *ui.Context))` 每帧根据状态重建界面。
+  retained 的纯 Go `ui` 包(v1.0.0-beta.16:元素建一次、状态走 signal),窗口在 GPU 上直接绘制
+  (macOS Metal / Windows Direct3D 11 / Linux OpenGL),没有浏览器也没有 JavaScript;
+  ada_t 后端把 widget 树对账到已有元素上,只更新变化部分。
 - 同作者仓库里的 `ada_go_v2/docs/ui-framework.md` —— Ada UI 设计方案(无 Node 的
   插件化 SPA 前端框架):本仓库把它的一整套机制(SFC → RenderPlan JSON AST → 解释器渲染 → 受限表达式 →
   esbuild 只做 TS 降级 → 禁 eval)从「浏览器渲染」移植到「moejs + 原生控件」。
@@ -45,8 +46,8 @@
                │    事件回注(Fire)、输入双向绑定
 ┌──────────────▼─────────────────────────────────────────────────────┐
 │  ④ Backend(可插拔)                                                │
-│    mygoui/  widget 树 → mygo ui 原生控件重放(GPU 绘制)             │
-│    lobe/   backend/lobe:lobe 主题 + widget→lobe-mygo 组件映射      │
+│    mygoui/  widget 树 → mygo ui 原生控件对账渲染(GPU 绘制)         │
+│    lobe/   backend/lobe:lobe 主题预设后端(mygoui 薄封装)          │
 │    headless/ 树快照 + 帧日志 + 事件注入(测试 / CI / adat render)   │
 └────────────────────────────────────────────────────────────────────┘
 ```
@@ -55,30 +56,31 @@
 
 ```
 用户点击原生按钮
-  → mygo 主线程:view 重放时 Button.Clicked() == true
-  → Dispatch → rt.Fire(hid)(RunOnLoop 投递到 moejs 专属 goroutine)
+  → mygo 主线程:Button.OnClick → Dispatch → rt.Fire(hid)(RunOnLoop 投递到 moejs 专属 goroutine)
   → surface:求值动作 AST(如 inc)→ state.count++(Proxy set 触发)
   → 微任务 flush:watch/computed 联动 → __adatHost.notify() → Go 调度渲染 pass
   → renderWindow(winID):解释 Plan,求值所有动态槽 → widget 树 JSON
-  → Go 反序列化 → backend.Apply → mygo Window.Invalidate → 下一帧重放新树
+  → Go 反序列化 → backend.Apply → Renderer 对账到已有元素(同 ID 复用,只更新变化)
 ```
 
-## 0.1 lobe-mygo 视觉支持
+## 0.1 lobe 视觉支持
 
-ada_t 原生渲染可接 [lobe-mygo](https://github.com/lobehub/lobe-mygo)(Lobe UI for mygo),
-让 `.tsx` 应用开箱即用 Lobe UI 设计令牌(颜色/圆角/字号,明/暗跟随系统外观):
+ada_t 原生渲染自带 Lobe UI 设计令牌(颜色/圆角/字号,明/暗跟随系统外观)。
+mygo v1.0.0-beta.16 没有 lobe-mygo/onevra 适配版,批 2 起放弃这两个依赖:
+令牌值转入 `ada_t/lobe` 自维护,控件用 mygo beta 原生组件,图标用 mygoicons(lucide):
 
-- **`backend/mygoui`**:`mygoui.New()` 默认每帧应用 lobe-mygo 原生主题;
+- **`backend/mygoui`**:`mygoui.New()` 默认应用 lobe 原生主题;
   `mygoui.WithoutLobeTheme()` 关闭,`mygoui.WithLobeTheme(lobe.Default())` 换自定义主题。
-- **`backend/lobe`**(`package lobeui`):独立后端 `lobeui.New()`,默认 lobe 主题 +
-  **widget→lobe-mygo 组件映射**(核心子集 `Column`/`Row`/`Text`/`Button`/`PrimaryButton` → lobe `layout`/`display.Text`/`action.Button`,
-  未映射 tag 回退 mygoui 重放保留 `a-model`/事件/布局;见 `backend/lobe/render.go`);
-  `lobeui.WithTheme(...)` / `lobeui.WithoutTheme()` / `lobeui.WithoutLobeComponents()`。
-- **`ada_t/lobe`**:`lobe.Theme` 包装 lobe-mygo `theme.Config`;
-  `ApplyNative(c)` 应用 mygo `*ui.Theme`,`NativeTheme(dark)`,`Tokens(dark)`;
+- **`backend/lobe`**(`package lobeui`):独立后端 `lobeui.New()`,lobe 主题预设的
+  mygoui 薄封装;`lobeui.WithTheme(...)` / `lobeui.WithoutTheme()`
+  (`WithoutLobeComponents()` 兼容保留,无实际作用)。
+- **`ada_t/lobe`**:自维护令牌与主题(`Tokens`/`Config`/`Light`/`Dark`/`NewConfig`/`Mix`,
+  字段名与 lobe-mygo theme 对齐);`ApplyNative(c)` 在 view 里调一次应用原生主题,
+  `NativeTheme(dark)`,`Tokens(dark)`;
   **`FlatTokens(dark)`** 产出 ada_t 扁平主题表(`dark/bg/panel/elevated/fg/muted/tertiary/accent/accentHover/border/radius`),
   `ApplyFlat(app, dark)` 下发到 `adat.App.SetTheme`,插件用 `ctx.theme()` / `theme.*` 读。
-- **`mygoui.Renderer`**(嵌入式,`embed` 用):`SetLobeTheme(...)` 可选开启,默认关闭(宿主自管 mygo 主题)。
+- **`mygoui.Renderer`**(嵌入式,`embed` 用):`View(slot)` 挂载一次 + `ApplyTree(slot, tree)`
+  对账更新;`SetLobeTheme(...)` 可选开启,默认关闭(宿主自管 mygo 主题)。
 
 ```go
 import (
@@ -103,18 +105,18 @@ _ = adalobe.Default().ApplyFlat(app, false /* dark */) // 令牌 → ctx.theme()
 | D5 | 表达式是静态 AST,运行时解释求值,不 eval/拼字符串 | §4.2/§9.1 | 相同;`DisableDynamicCode: true` 关闭 moejs 的 eval/Function |
 | D6 | 裸文本自动包 `<Text>`;标签/属性白名单 = native 控件面 | §4.2 白名单 | 浏览器 HTML 子集换成 Column/Row/Text/Button/TextInput… |
 | D7 | `export const style` 编译为「class → 控件属性令牌」 | §4.4 令牌 | 无 CSS 引擎:``.hero { font-size: 44 }`` 在编译期变成控件属性 |
-| D8 | 渲染输出纯数据树,由 Backend 重放为原生控件 | §6.3 Op 序列 | 立即模式(mygo 每帧重建)天然贴合,无需 diff |
+| D8 | 渲染输出纯数据树,由 Backend 对账为原生控件 | §6.3 Op 序列 | retained(mygo beta):后端按节点 ID 对账复用元素,焦点/滚动不丢 |
 | D9 | headless 后端 + op/帧日志做 CI 门禁 | §14 OpAdapter | 无 GUI 也能验证编译层闭环(`adat render`) |
 
 **有意偏离(说明理由)**:
 
-1. **渲染是「状态变更 → 全树重求值」,不是绑定级 effect**:mygo 是 immediate mode,每帧重建本来就是它的
-   工作方式;全树求值在组件规模(数十节点)下远低于帧预算。JS 侧响应式保留完整(依赖追踪、computed 缓存、
-   watch),它驱动「何时渲染」;「渲染什么」由 Plan 全量求值。Plan 级 diff 留作 headless 断言与未来优化。
+1. **JS 侧是「状态变更 → 全树重求值」,Go 侧对账**:JS 响应式保留完整(依赖追踪、computed 缓存、
+   watch),它驱动「何时渲染」;「渲染什么」由 Plan 全量求值产出 widget 树。Go 后端把新树对账到
+   retained 元素上(同 ID 同 tag 复用,只更新变化的 props/子节点),全树求值在组件规模下远低于帧预算。
 2. **事件动作允许裸名路径**(如 `a-on:click={todo.remove}`):求值期校验「是函数」,编译期不做跨文件类型推断
    (与 §5.2 一致)。
 3. **`onMount` 在 setup 完成后立即执行**(无首帧前/后区分):native 组件没有「挂载到 DOM」的时点。
-4. **a-model 目标只允许点路径**(拒绝下标):输入绑定键要跨帧稳定(后端持指针)。
+4. **a-model 目标只允许点路径**(拒绝下标):输入绑定键要跨树稳定(后端按绑定键持 signal)。
 5. **热重载按「数据 / 脚本」分流**:模板、样式、i18n 变更只换数据,实例与状态完整保留;脚本变更
    (含其依赖模块变更)重跑受影响组件的 setup。需要整体重置时重建 App(旧实例 Close),不做原地换世界。
 
@@ -185,7 +187,7 @@ app, _ := adat.NewApp(hostPkg, adat.AppOptions{Backend: b, SlotMode: true, Theme
 app.RegisterSlot(plugin.SlotSidebarItem)
 app.ExposeHost("host", "greet", func() string { return "hi" })
 _, _ = app.LoadPluginDir("examples/plugins/hello")
-for _, v := range app.SlotViews(plugin.SlotSidebarItem) { b.Draw(c, v.ID) } // 宿主自己的 view
+for _, v := range app.SlotViews(plugin.SlotSidebarItem) { b.View(v.ID) } // 宿主 view 里挂载一次(retained)
 app.EmitTo("hello", "ping", nil)                                          // 宿主 → 插件
 app.UnloadPlugin("hello")                                                 // 视图/组件/订阅一起回收
 ```
@@ -296,9 +298,9 @@ ctx.toast('已保存')   // 窗口底部弹一条几秒自动消失的提示
 - `AlertDialog`:`open` 经 a-model 双向绑定(`props.open` 同步进原生弹层,Escape/按钮关闭写回状态);
   `buttons` 属性逗号分隔;`a-on:action` 收 `{index, label}`(点击的按钮),`a-on:dismiss` 收 Escape/取消
 - `Modal`:整扇模态弹窗由组件自己画(标题、表单、按钮都在子节点里),mygo 只提供遮罩、居中与
-  Escape/点遮罩关闭;`open` 同样经 a-model 双向绑定。宿主需用**常驻槽位**每帧画它
+  Escape/点遮罩关闭;`open` 同样经 a-model 双向绑定。宿主需用**常驻槽位**常驻挂载它
   (见 [docs/plugins.md §3](docs/plugins.md)),否则插件没有渲染入口。
-- `ctx.toast`:入队到所属窗口,重放帧经 `context.Toast` 显示;需要后端实现 `backend.ToastSource`
+- `ctx.toast`:入队到所属窗口,后端定期取走经 `Context.Toast` 显示;需要后端实现 `backend.ToastSource`
   (App 已自动接线到 rt 的队列)
 
 组件(`examples/counter/Counter.tsx`,完整版见该文件):
@@ -396,7 +398,7 @@ moejs Runtime 只能在专属 goroutine 上使用。本层:
   渲染——长任务用 `callAsync`;在 loop 回调里再调 `Stats/MountWindow/HotReload` 等往返 API 会自锁。
 - 关闭协议:`Close` 先关闭内部 `closedCh` 再 `loop.Stop()`,等待 loop 的调用方立即返回错误,
   不会因 Stop 丢弃未执行任务而永久阻塞。
-- mygo 主线程:每帧 view 重放(只读快照);`Clicked()`/输入差异经 Dispatch → `rt.Fire` 投递回 loop。
+- mygo 主线程:retained 元素 + signal 绑定;点击/输入经 Dispatch → `rt.Fire` 投递回 loop,新树经 Post 对账。
 - `notify` 合帧:响应式 flush → 原生函数 → Go `notifyPending` CAS → 一个 loop 轮次最多一个渲染 pass。
 - 渲染输出是 JSON 字符串跨边界;handler 用 id 注册表回指,跨边界不传函数。
 
@@ -425,13 +427,13 @@ dist/ui/
 | 降级 | `../ada_jsrt/compile/compile_test.go` | TS 擦除 + enum 内联、语法错误、CJS 格式、警告格式 |
 | 编译 | `internal/compile/compile_test.go`、`regression_test.go` | 相对导入解析、裸包名/越界拒绝、多组件入口、Build→Verify→篡改检测、构建确定性、manifest 摘要/路径安全、模板/脚本/样式诊断源文件坐标 |
 | 运行时 | `internal/rt/rt_test.go`、`regression_test.go`、`roadmap_test.go`、`tsx_test.go` | 端到端:首帧、点击→computed、a-if、a-model、a-for 增长、watch、$t、嵌套组件 props/emit、EUIIMPORT;TSX 外观 HMR 保留状态、脚本 HMR 重跑 setup;多窗口事件、handler 跨帧稳定、动态 props、附加包后 HMR、子组件 setup 错误卡片、服务 panic、watch stop;props 删除同步、零参调用、单次渲染、渲染错误保子实例、HMR 依赖传播、Close 不挂起 |
-| 原生重放 | `backend/mygoui/replay_test.go`、`fixes_test.go` | mygo Tester 无窗口驱动:按钮点击、TextInput 双向同步、Checkbox/Segmented 事件与去重;Split 绑定、容器点击冒泡、非法颜色回退、grow 布局、Text 行内对齐、23 标签重放冒烟(Image/Popover 另有专测,Markdown 未入冒烟) |
+| 原生渲染 | `backend/mygoui/replay_test.go`、`fixes_test.go` | mygo Tester 无窗口驱动:按钮点击、TextInput 双向同步与对账保焦点、Checkbox/Segmented 事件;Split 绑定、容器点击冒泡、非法颜色回退、grow 布局、Text 行内对齐、全标签冒烟(含 Markdown/Image/Popover/AlertDialog 专测) |
 | 后端 | `backend/headless/headless_test.go` | Apply/帧计数/日志、Fire 查树派发、Stop-before-Run 不阻塞、Run/Stop |
 | 插件 | `plugin/plugin_test.go`、`internal/rt/plugin_test.go`、`plugin_host_test.go` | 清单校验/通配/ed25519 签名;装载首帧、能力允许/拒绝、事件前缀、模块前缀隔离、卸载回滚、重名拒绝;公共 API + embed 绘制 + 点击回传 + 主题 + 槽位注册 + 信任策略;示例插件不漂移 |
 | 公共 API | `app_test.go`、`cmd/adat/main_test.go` | 窗口 id/WindowIDs、Run/Stop 幂等、Inspector 附加窗口、CLI 参数重排 |
 
 运行时测试在 headless 后端上跑:`waitFor` 轮询树状态,等价于真实后端把原生事件翻译成 handler 调用。
-原生重放测试用 mygo 的 `ui.Tester` 在内存里渲染并注入点击/输入,不需要显示器。
+原生渲染测试用 mygo 的 `ui.Tester` 在内存里渲染并注入点击/输入,不需要显示器。
 
 CI 见仓库根的 [../.github/workflows/ada_t.yml](../.github/workflows/ada_t.yml)(workflow 只有放在仓库根的 `.github/workflows` 下才会被 GitHub Actions 加载):Linux(CGO=0)做 gofmt/vet/staticcheck/构建 + 核心测试,
 Windows 做全量测试、race 与基准冒烟。`backend/mygoui` 的集成测试依赖 mygo 的 headless 渲染,
@@ -446,13 +448,13 @@ internal/tsxc/               受限 TSX 顶层提取 + JSX 静态降级为模板
 internal/expr/               受限表达式 → AST
 internal/templatec/          token → RenderPlan（白名单/指令/归一化/稳定编号）
 internal/stylec/             export const style → class → 控件属性令牌
-internal/colorval/           颜色字面量校验(编译期诊断与重放兜底共用)
+internal/colorval/           颜色字面量校验(编译期诊断与渲染兜底共用)
 internal/compile/            编译整合 + 相对导入解析 + manifest/Verify + 目录指纹
 internal/rt/                 moejs loop 宿主 + 渲染桥
 internal/rt/surface.js       ada:surface(响应式 + Plan 解释器 + 事件分发)
 backend/backend.go           Backend/Dispatcher 契约
 backend/headless/            headless 后端(测试/CI)
-backend/mygoui/              mygo 原生重放后端(GPU 绘制;Renderer 可嵌进宿主 Context)
+backend/mygoui/              mygo 原生对账渲染后端(GPU 绘制;Renderer 可嵌进宿主窗口)
 backend/embed/               embed 后端:槽位树画进宿主自己的 ui.Context
 plugin/                      插件清单(manifest/能力/签名)与槽位常量
 plugin_host.go               公共插件 API(LoadPlugin/UnloadPlugin/SlotViews/信任策略)
@@ -465,8 +467,9 @@ examples/plugins/hello/      示例插件:plugin.json + 两个槽位组件
 
 ## 8. 已知边界与后续项
 
-- **mygo 重放的目测验证**:`backend/mygoui` 的重放逻辑与 API 用法均按 mygo v0.10.0 的公开 API 编写并
-  通过编译,但本环境无显示器,未做像素级目测;`adat run` 请在有桌面环境的机器上确认。
+- **mygo 渲染的真机验证**:`backend/mygoui` 按 mygo v1.0.0-beta.16 retained API 编写,
+  Tester 无头测试与截图目检通过,但本环境无显示器,Windows 真机窗口交互未验;
+  `adat run` 请在有桌面环境的机器上确认。
 - 输入同步覆盖 TextInput/NumberInput/Slider/Stepper/Segmented/Tabs/Table/Rating/Split/Switch/Checkbox/AlertDialog;
   富文本、组合框、日期选择等未接入。
 - `a-key` 目前只做「缺失告警」,不参与实例身份:列表条目实例按渲染路径(含下标)复用,
