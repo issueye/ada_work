@@ -182,22 +182,22 @@ export const template = (
     <Column gap="0">
       <Row height="48" padding="0,16" justify="space-between" align="center">
         <Row gap="8" align="center" min-width="0">
-          <Text font-size="14" font-weight="600" a-bind:color={theme.fg}>提问</Text>
+          <Text font-size="15" font-weight="600" a-bind:color={theme.fg}>提问</Text>
           <Text a-if={state.progress !== ''} font-size="12" single-line a-bind:color={theme.tertiary}>{state.progress}</Text>
         </Row>
-        <Row a-on:click={cancel} width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" a-bind:hover-background={theme.border}>
+        <Row a-on:click={cancel} width="32" height="32" align="center" justify="center" radius="6" cursor="pointer" role="button" focusable label="取消提问" a-bind:hover-background={theme.fillHover}>
           <Text font-size="18" a-bind:color={theme.tertiary}>×</Text>
         </Row>
       </Row>
       <Column padding="0,16,16,16" gap="12">
-        <Text font-size="14" a-bind:color={theme.fg}>{state.question}</Text>
+        <Text font-size="13" line-height="1.5" a-bind:color={theme.fg}>{state.question}</Text>
         <Text a-if={state.multi} font-size="12" a-bind:color={theme.tertiary}>可多选:勾选多项后提交</Text>
         <Column a-if={state.opts.length > 0} gap="6">
           <Row a-for="opt in state.opts" a-key={opt.id} a-on:click={pick(opt.id)} gap="10" align="center" padding="8,10"
                radius="6" border="1" cursor="pointer"
                a-bind:border-color={picked(opt.id) ? theme.accent : theme.border}
-               a-bind:background={picked(opt.id) ? theme.accentBg : theme.elevated}
-               a-bind:hover-background={picked(opt.id) ? theme.accentBg : theme.panel}>
+               a-bind:background={picked(opt.id) ? theme.fillSelected : theme.elevated}
+               a-bind:hover-background={picked(opt.id) ? theme.fillSelected : theme.fillHover}>
             <Icon a-bind:name={iconFor(opt.id)} font-size="14"
                   a-bind:color={picked(opt.id) ? theme.accent : theme.tertiary} />
             <Column gap="2" grow min-width="0">
@@ -208,7 +208,7 @@ export const template = (
         </Column>
         <TextInput a-if={state.free} a-model={state.draft} placeholder="输入回答…" a-on:submit={next} />
         <Text a-if={state.hint !== ''} font-size="12" a-bind:color={theme.tertiary}>{state.hint}</Text>
-        <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>{state.error}</Text>
+        <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText}>{state.error}</Text>
       </Column>
       <Row padding="12,16" justify="end" gap="8" align="center">
         <Button a-on:click={cancel}>取消</Button>

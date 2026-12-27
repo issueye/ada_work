@@ -397,7 +397,7 @@ export default {
 
     function statusColor(s) {
       if (s && s.running) return theme.successText || theme.fg
-      if (s && s.error !== '') return theme.errorText || '#B4444C'
+      if (s && s.error !== '') return theme.errorText
       return theme.tertiary
     }
 
@@ -526,7 +526,7 @@ export const template = (
             <TextInput a-model={state.sftpPath} grow placeholder="远程目录或文件的路径" />
             <Button a-on:click={sftpReload}>加载</Button>
           </Row>
-          <Text a-if={state.sftpMsg !== ''} font-size="11" a-bind:color={theme.errorText || '#B4444C'}>{state.sftpMsg}</Text>
+          <Text a-if={state.sftpMsg !== ''} font-size="11" a-bind:color={theme.errorText}>{state.sftpMsg}</Text>
           <Scroll max-height="130" min-height="0">
             <Column gap="2">
               <Text a-if={state.sftpLoaded && state.sftpEntries.length === 0 && state.sftpMsg === ''}
@@ -545,7 +545,7 @@ export const template = (
             <Button a-if={state.sftpFile !== ''} a-on:click={sftpSave}>保存 SFTP 文件</Button>
           </Row>
         </Column>
-        <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>{state.error}</Text>
+        <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText}>{state.error}</Text>
         <Scroll grow min-height="0" radius="10" border="1"
                 a-bind:scroll-key={outputScrollKey()} follow-end
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>

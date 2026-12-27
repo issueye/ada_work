@@ -50,23 +50,23 @@ export default {
     }
 
     function stepColor(status) {
-      if (status === 'completed') return theme.muted || '#666'
-      if (status === 'in_progress') return theme.info || theme.accent || '#175CD3'
-      return theme.tertiary || '#999'
+      if (status === 'completed') return theme.muted
+      if (status === 'in_progress') return theme.accentInk
+      return theme.tertiary
     }
 
     function stepTextColor(status) {
-      if (status === 'completed') return theme.muted || '#666'
-      if (status === 'in_progress') return theme.fg || '#111'
-      return theme.tertiary || '#999'
+      if (status === 'completed') return theme.muted
+      if (status === 'in_progress') return theme.fg
+      return theme.tertiary
     }
 
     function progressColor() {
-      if (state.total > 0 && state.done === state.total) return theme.successText || theme.success || '#047857'
+      if (state.total > 0 && state.done === state.total) return theme.successText
       for (const step of state.steps) {
-        if (step.status === 'in_progress') return theme.info || theme.accent || '#BD481B'
+        if (step.status === 'in_progress') return theme.accentInk
       }
-      return theme.tertiary || '#72726A'
+      return theme.tertiary
     }
 
     return { state, theme, toggle, stepIcon, stepColor, stepTextColor, progressColor }
@@ -83,15 +83,15 @@ export const template = (
        图标颜色随进度/进行中状态变化。 */
   <Column gap="0" width="100%" align="end">
     <Column a-if={state.total > 0} gap="0" width="100%" align="end">
-    <Column a-if={state.open} width="100%" gap="0" radius="12" clip border="1" a-bind:border-color={theme.border} shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" a-bind:background={theme.elevated}>
-      <Row a-on:click={toggle} padding="10,12,10,12" gap="6" align="center" cursor="pointer" animate="160" animate-ease="out" a-bind:background={theme.elevated} a-bind:hover-background={theme.bg}>
+    <Column a-if={state.open} width="100%" gap="0" radius="6" clip border="1" a-bind:border-color={theme.border} shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" a-bind:background={theme.elevated}>
+      <Row a-on:click={toggle} padding="10,12,10,12" gap="6" align="center" cursor="pointer" animate="160" animate-ease="out" a-bind:background={theme.elevated} a-bind:hover-background={theme.fillHover}>
         <Icon name="list-todo" font-size="14" a-bind:color={theme.muted} />
         <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>任务</Text>
         <Text a-if={state.title !== ''} font-size="12" grow single-line min-width="0" a-bind:color={theme.tertiary}>{state.title}</Text>
         <Text font-size="12" a-bind:color={progressColor()}>{state.progress}</Text>
         <Icon name="chevron-down" font-size="12" a-bind:color={theme.tertiary} />
       </Row>
-      <Divider a-bind:color={theme.border} />
+      <Divider a-bind:color={theme.divider} />
       <Scroll a-if={state.open} max-height="200">
         <Column gap="6" padding="12" stagger="26" stagger-from="start">
           <Row a-for="step in state.steps" a-key={step.content} gap="8" align="start" transition="180" transition-ease="out" enter exit>
@@ -99,15 +99,15 @@ export const template = (
             <Icon a-if={step.status === 'in_progress'} name="circle-dot" font-size="13" animate="200" animate-ease="out" a-bind:color={stepColor(step.status)}
               keyframes="0%:1;50%:0.35;100%:1" keyframes-property="opacity" keyframes-duration="1200" keyframes-repeat="forever" />
             <Text font-size="12" grow line-height="1.45" animate="200" animate-ease="out" a-bind:color={stepTextColor(step.status)}>{step.content}</Text>
-            <Text a-if={step.priority === 'high'} font-size="12" a-bind:color={theme.warningText || '#B54708'}>高</Text>
+            <Text a-if={step.priority === 'high'} font-size="12" a-bind:color={theme.warningText}>高</Text>
           </Row>
           <Spacer height="10" />
         </Column>
       </Scroll>
     </Column>
-    <Row a-if={!state.open} a-on:click={toggle} width="36" height="36" radius="10"
+    <Row a-if={!state.open} a-on:click={toggle} width="36" height="36" radius="6"
          align="center" justify="center" cursor="pointer" border="1"
-         a-bind:border-color={theme.border} a-bind:background={theme.elevated} a-bind:hover-background={theme.bg}
+         a-bind:border-color={theme.border} a-bind:background={theme.elevated} a-bind:hover-background={theme.fillHover}
          shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" animate="160" animate-ease="out">
       <Icon name="list-todo" font-size="16" a-bind:color={progressColor()} />
     </Row>

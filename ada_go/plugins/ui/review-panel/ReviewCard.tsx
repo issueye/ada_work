@@ -83,8 +83,8 @@ export default {
     }
 
     function statusColor() {
-      if (state.available) return theme.accent || theme.fg || ''
-      return theme.tertiary || ''
+      if (state.available) return theme.accentInk
+      return theme.tertiary
     }
 
     return { state, theme, toggle, headline, latestText, statusText, statusColor }
@@ -99,12 +99,12 @@ export const template = (
   /* 停靠右侧:展开时是贴右的完整卡片(288 宽);收起时只留一枚靠右的 36×36 图标,
        不再常驻标题/状态文字。 */
   <Column gap="0" width="100%" align="end">
-    <Column a-if={state.botId > 0 && state.open} width="100%" gap="0" radius="12" clip border="1"
+    <Column a-if={state.botId > 0 && state.open} width="100%" gap="0" radius="6" clip border="1"
             a-bind:border-color={theme.border} shadow="2" shadow-y="1" shadow2="32" shadow2-y="12"
             a-bind:background={theme.elevated}>
       <Row a-on:click={toggle} padding="9,12,9,12" gap="6" align="center" cursor="pointer"
            animate="160" animate-ease="out"
-           a-bind:background={theme.elevated} a-bind:hover-background={theme.bg}>
+           a-bind:background={theme.elevated} a-bind:hover-background={theme.fillHover}>
         <Icon name="sparkles" font-size="14" a-bind:color={theme.tertiary} />
         <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>回顾</Text>
         <Text font-size="12" grow single-line basis="0" min-width="0"
@@ -112,7 +112,7 @@ export const template = (
         <Icon name="chevron-down" font-size="12" a-bind:color={theme.tertiary} />
       </Row>
       <Column gap="0">
-        <Divider a-bind:color={theme.border} />
+        <Divider a-bind:color={theme.divider} />
         <Column gap="6" padding="10,12,12,12">
           <Text font-size="12" line-height="1.45" a-bind:color={theme.muted}>{statusText()}</Text>
           <Column a-if={state.hasLatest} gap="4">
@@ -123,9 +123,9 @@ export const template = (
         </Column>
       </Column>
     </Column>
-    <Row a-if={state.botId > 0 && !state.open} a-on:click={toggle} width="36" height="36" radius="10"
+    <Row a-if={state.botId > 0 && !state.open} a-on:click={toggle} width="36" height="36" radius="6"
          align="center" justify="center" cursor="pointer" border="1"
-         a-bind:border-color={theme.border} a-bind:background={theme.elevated} a-bind:hover-background={theme.bg}
+         a-bind:border-color={theme.border} a-bind:background={theme.elevated} a-bind:hover-background={theme.fillHover}
          shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" animate="160" animate-ease="out">
       <Icon name="sparkles" font-size="16" a-bind:color={statusColor()} />
     </Row>

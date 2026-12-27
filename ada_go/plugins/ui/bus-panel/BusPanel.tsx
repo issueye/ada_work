@@ -165,8 +165,8 @@ export const template = (
 <Modal a-model={state.open} width="70%" height="70%" gap="0" padding="0" radius="12" a-bind:background={theme.elevated}>
     <Column fill gap="0">
       <Row height="48" padding="0,16" justify="space-between" align="center">
-        <Text font-size="14" font-weight="600" a-bind:color={theme.fg}>消息总线</Text>
-        <Row a-on:click={close} width="32" height="32" align="center" justify="center" radius="8" cursor="pointer" hover-background="theme.border">
+        <Text font-size="15" font-weight="600" a-bind:color={theme.fg}>消息总线</Text>
+        <Row a-on:click={close} width="32" height="32" align="center" justify="center" radius="6" cursor="pointer" role="button" focusable label="关闭消息总线" a-bind:hover-background={theme.fillHover}>
           <Text font-size="18" a-bind:color={theme.tertiary}>×</Text>
         </Row>
       </Row>
@@ -191,19 +191,19 @@ export const template = (
       <Split size="340" fill-y grow>
         <Column fill gap="8" padding="8,16,8,8">
           <Row justify="space-between" align="center">
-            <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>订阅</Text>
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>订阅</Text>
             <Text font-size="12" a-bind:color={theme.tertiary}>{state.subs.length} 条</Text>
           </Row>
           <Scroll fill-y grow>
             <Column gap="6">
               <Text a-if={state.subs.length === 0} font-size="12" a-bind:color={theme.tertiary}>还没有订阅。</Text>
               <Column a-if={state.subs.length > 0} gap="6">
-                <Column a-for="s in state.subs" a-key={s.id} gap="2" padding="6,8" radius="8" a-bind:background={theme.bg}>
+                <Column a-for="s in state.subs" a-key={s.id} gap="2" padding="8,8" radius="6" a-bind:hover-background={theme.fillHover}>
                   <Row gap="8" align="center">
                     <Text font-size="12" font-weight="600" single-line a-bind:color={theme.fg}>{s.ownerName} · {s.topic}</Text>
                     <Text font-size="12" a-bind:color={theme.tertiary}>{s.mode}</Text>
-                    <Text a-if={s.hostOwned} font-size="12" a-bind:color={theme.info || '#175CD3'}>宿主</Text>
-                    <Text a-if={s.allowSelf} font-size="12" a-bind:color={theme.warningText || '#B54708'}>allowSelf</Text>
+                    <Text a-if={s.hostOwned} font-size="12" a-bind:color={theme.accentInk}>宿主</Text>
+                    <Text a-if={s.allowSelf} font-size="12" a-bind:color={theme.warningText}>allowSelf</Text>
                     <Button a-if={s.pluginId === 'bus-panel'} a-on:click={unsubscribe(s.id)}>取消订阅</Button>
                   </Row>
                   <Row gap="8" align="center">
@@ -223,12 +223,12 @@ export const template = (
           <Scroll fill-y grow>
             <Column gap="10">
               <Row justify="space-between" align="center">
-                <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>实时消息（本面板订阅）</Text>
+                <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>实时消息（本面板订阅）</Text>
                 <Button a-if={state.live.length > 0} a-on:click={clearLive}>清空（{state.live.length}）</Button>
               </Row>
               <Text a-if={state.live.length === 0} font-size="12" a-bind:color={theme.tertiary}>先在上面订阅一个主题；收到消息时这里会实时出现。</Text>
               <Column a-if={state.live.length > 0} gap="6">
-                <Column a-for="m in state.live" a-key={m.id} gap="2" padding="6,8" radius="8" a-bind:background={theme.bg}>
+                <Column a-for="m in state.live" a-key={m.id} gap="2" padding="8,8" radius="6" a-bind:hover-background={theme.fillHover}>
                   <Row gap="8" align="center">
                     <Text font-size="12" font-weight="600" single-line a-bind:color={theme.fg}>{m.topic}</Text>
                     <Text font-size="12" a-bind:color={theme.tertiary}>{m.from} · {m.at}</Text>
@@ -238,11 +238,11 @@ export const template = (
                 </Column>
               </Column>
 
-              <Divider a-bind:color={theme.border} />
-              <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>最近消息（全总线）</Text>
+              <Divider a-bind:color={theme.divider} />
+              <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>最近消息（全总线）</Text>
               <Text a-if={state.msgs.length === 0} font-size="12" a-bind:color={theme.tertiary}>还没有发布过消息。</Text>
               <Column a-if={state.msgs.length > 0} gap="6">
-                <Column a-for="m in state.msgs" a-key={m.id} gap="2" padding="6,8" radius="8" a-bind:background={theme.bg}>
+                <Column a-for="m in state.msgs" a-key={m.id} gap="2" padding="8,8" radius="6" a-bind:hover-background={theme.fillHover}>
                   <Row gap="8" align="center">
                     <Text font-size="12" font-weight="600" single-line a-bind:color={theme.fg}>{m.topic}</Text>
                     <Text font-size="12" a-bind:color={theme.tertiary}>{m.from} · {m.at}</Text>

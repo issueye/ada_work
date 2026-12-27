@@ -469,7 +469,7 @@ export const template = (
         </Column>
         <Row gap="8" align="center" min-height="0">
           <Text font-size="11" single-line grow basis="0" min-width="0" a-bind:color={theme.tertiary}>{state.previewMeta || '尚无预览帧'}</Text>
-          <Text a-if={noticeText() !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>{noticeText()}</Text>
+          <Text a-if={noticeText() !== ''} font-size="12" a-bind:color={theme.errorText}>{noticeText()}</Text>
         </Row>
         <Row gap="6" align="center">
           <TextInput a-model={state.scriptInput} grow placeholder='脚本 JSON 数组：[{"method":"app.launch","params":{"path":"notepad.exe"}}]' />
@@ -487,7 +487,7 @@ export const template = (
           <Text font-size="12" single-line a-bind:color={theme.fg}>{windowSummary()}</Text>
           <Text font-size="11" single-line a-bind:color={theme.tertiary}>{pointerSummary()}</Text>
           <Text font-size="11" single-line a-bind:color={theme.tertiary}>{appSummary()}</Text>
-          <Text a-if={state.statusError !== ''} font-size="11" a-bind:color={theme.errorText || '#B4444C'}>{state.statusError}</Text>
+          <Text a-if={state.statusError !== ''} font-size="11" a-bind:color={theme.errorText}>{state.statusError}</Text>
         </Column>
         <Row gap="6" align="center">
           <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>操作记录（最近 100 条）</Text>
@@ -507,12 +507,12 @@ export const template = (
               <Column a-if={historyMatches(h)} padding="7,9" gap="2" radius="8" a-bind:background={theme.bg}>
                 <Row gap="6" align="center">
                   <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>{h.method}</Text>
-                  <Text font-size="11" a-bind:color={h.ok ? theme.accent : (theme.errorText || '#B4444C')}>{h.ok ? '成功' : '失败'}</Text>
+                  <Text font-size="11" a-bind:color={h.ok ? theme.accent : (theme.errorText)}>{h.ok ? '成功' : '失败'}</Text>
                   <Spacer />
                   <Text font-size="11" a-bind:color={theme.tertiary}>{h.time} · {h.durationMs}ms</Text>
                 </Row>
                 <Text a-if={!!h.input} font-size="12" single-line a-bind:color={theme.tertiary}>{h.input}</Text>
-                <Text a-if={!!h.error} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>{h.error}</Text>
+                <Text a-if={!!h.error} font-size="12" a-bind:color={theme.errorText}>{h.error}</Text>
               </Column>
             </Column>
           </Column>
@@ -526,11 +526,11 @@ export const template = (
                     padding="7,9" gap="3" radius="8" a-bind:background={theme.bg}>
               <Row gap="6" align="center">
                 <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>{s.name || '未命名脚本'}</Text>
-                <Text font-size="11" a-bind:color={s.ok ? theme.accent : (theme.errorText || '#B4444C')}>{s.ok ? '成功' : '失败'}</Text>
+                <Text font-size="11" a-bind:color={s.ok ? theme.accent : (theme.errorText)}>{s.ok ? '成功' : '失败'}</Text>
               </Row>
               <Text font-size="10" a-bind:color={theme.tertiary}>{s.at}</Text>
               <Text font-size="11" single-line a-bind:color={theme.tertiary}>{scriptText(s)}</Text>
-              <Text a-if={!!s.error} font-size="11" a-bind:color={theme.errorText || '#B4444C'}>{s.error}</Text>
+              <Text a-if={!!s.error} font-size="11" a-bind:color={theme.errorText}>{s.error}</Text>
             </Column>
           </Column>
         </Scroll>

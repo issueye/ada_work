@@ -18,8 +18,8 @@ export default {
 
     function labelColor() {
       return props.review && props.review.action === 'remember'
-        ? (theme.muted || theme.fg || '')
-        : (theme.tertiary || '')
+        ? theme.muted
+        : theme.tertiary
     }
 
     return { theme, label, labelColor }
