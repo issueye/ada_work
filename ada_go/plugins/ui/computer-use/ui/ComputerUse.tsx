@@ -433,13 +433,13 @@ export default {
 export const template = (
 <Column fill gap="0">
     <Row gap="10" align="center" padding="14,16,8,16">
-      <Row width="32" height="32" radius="8" align="center" justify="center"
-           a-bind:background={theme.accentBg}>
-        <Icon name="eye" font-size="16" a-bind:color={theme.accent} />
+      <Row width="28" height="28" radius="6" align="center" justify="center"
+           a-bind:background={theme.fillSelected}>
+        <Icon name="eye" font-size="15" a-bind:color={theme.accentInk} />
       </Row>
       <Column gap="1">
-        <Text font-size="16" font-weight="600" a-bind:color={theme.fg}>computer_use 操作界面</Text>
-        <Text font-size="11" a-bind:color={theme.tertiary}>独立进程 · 私有 Desktop 实时预览 · 定向输入不抢用户鼠标键盘</Text>
+        <Text font-size="15" font-weight="600" a-bind:color={theme.fg}>computer_use 操作界面</Text>
+        <Text font-size="12" a-bind:color={theme.tertiary}>独立进程 · 私有 Desktop 实时预览 · 定向输入不抢用户鼠标键盘</Text>
       </Column>
       <Spacer />
       <Text font-size="12" a-bind:color={theme.tertiary}>{state.history.length} 条记录 · {state.scripts.length} 个脚本</Text>
@@ -449,15 +449,15 @@ export const template = (
     </Row>
     <Row grow basis="0" min-height="0" gap="14" padding="0,16,12,16" align="stretch">
       <Column grow basis="0" min-width="0" min-height="0" gap="8">
-        <Row gap="8" align="center" padding="8,10" radius="10" border="1"
+        <Row gap="8" align="center" padding="8,10" radius="6" border="1"
              a-bind:border-color={theme.border} a-bind:background={theme.panel}>
-          <Row padding="3,8" radius="12" a-bind:background={theme.accentBg}>
+          <Row padding="3,8" radius="6" a-bind:background={theme.fillSelected}>
             <Text font-size="11" font-weight="600" a-bind:color={theme.fg}>{modeText()}</Text>
           </Row>
           <Text font-size="11" single-line grow basis="0" min-width="0" a-bind:color={theme.tertiary}>{desktopSummary()}</Text>
-          <Text font-size="11" font-weight="600" a-bind:color={theme.accent}>{previewStatusText()}</Text>
+          <Text font-size="11" font-weight="600" a-bind:color={theme.accentInk}>{previewStatusText()}</Text>
         </Row>
-        <Column grow basis="0" min-height="0" radius="12" border="1" clip padding="0"
+        <Column grow basis="0" min-height="0" radius="6" border="1" clip padding="0"
                 a-bind:border-color={theme.border} background="#15171d">
           <Image a-if={state.preview !== ''} src={state.preview} width="100%" height="100%" fit="contain"
                  label="私有虚拟桌面实时预览" />
@@ -477,12 +477,12 @@ export const template = (
         </Row>
       </Column>
       <Column width="340" min-height="0" gap="8">
-        <Column gap="5" padding="10,12" radius="10" border="1"
+        <Column gap="5" padding="10,12" radius="6" border="1"
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Row gap="6" align="center">
-            <Text font-size="11" font-weight="600" a-bind:color={theme.muted}>后端与窗口</Text>
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>后端与窗口</Text>
             <Spacer />
-            <Text font-size="11" a-bind:color={theme.accent}>{state.backend || '—'}</Text>
+            <Text font-size="11" a-bind:color={theme.accentInk}>{state.backend || '—'}</Text>
           </Row>
           <Text font-size="12" single-line a-bind:color={theme.fg}>{windowSummary()}</Text>
           <Text font-size="11" single-line a-bind:color={theme.tertiary}>{pointerSummary()}</Text>
@@ -490,7 +490,7 @@ export const template = (
           <Text a-if={state.statusError !== ''} font-size="11" a-bind:color={theme.errorText}>{state.statusError}</Text>
         </Column>
         <Row gap="6" align="center">
-          <Text font-size="12" font-weight="600" a-bind:color={theme.muted}>操作记录（最近 100 条）</Text>
+          <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>操作记录（最近 100 条）</Text>
           <Spacer />
           <Text a-if={historyFiltered()} font-size="11" a-bind:color={theme.tertiary}>{historyShownCount()} / {state.history.length} 条</Text>
         </Row>
@@ -498,16 +498,16 @@ export const template = (
           <TextInput a-model={state.historyQuery} grow placeholder="搜索方法、参数或错误…" />
           <Checkbox a-model={state.onlyFailed}>仅失败</Checkbox>
         </Row>
-        <Scroll grow min-height="0" radius="10" border="1" scroll-key="computer-use-history" follow-end
+        <Scroll grow min-height="0" radius="6" border="1" scroll-key="computer-use-history" follow-end
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Column padding="6" gap="4">
             <Text a-if={state.loaded && state.history.length === 0} font-size="12" a-bind:color={theme.tertiary} padding="8">还没有操作记录。可以让模型调用 computer_* 工具，或在上方运行脚本。</Text>
             <Text a-if={state.loaded && state.history.length > 0 && historyShownCount() === 0} font-size="12" a-bind:color={theme.tertiary} padding="8">没有符合条件的操作记录。</Text>
             <Column a-for="h in state.history" a-key={h.time + h.method}>
-              <Column a-if={historyMatches(h)} padding="7,9" gap="2" radius="8" a-bind:background={theme.bg}>
+              <Column a-if={historyMatches(h)} padding="7,9" gap="2" radius="6" a-bind:hover-background={theme.fillHover}>
                 <Row gap="6" align="center">
                   <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>{h.method}</Text>
-                  <Text font-size="11" a-bind:color={h.ok ? theme.accent : (theme.errorText)}>{h.ok ? '成功' : '失败'}</Text>
+                  <Text font-size="11" a-bind:color={h.ok ? theme.successText : theme.errorText}>{h.ok ? '成功' : '失败'}</Text>
                   <Spacer />
                   <Text font-size="11" a-bind:color={theme.tertiary}>{h.time} · {h.durationMs}ms</Text>
                 </Row>
@@ -517,16 +517,16 @@ export const template = (
             </Column>
           </Column>
         </Scroll>
-        <Text font-size="11" font-weight="600" a-bind:color={theme.muted}>脚本记录</Text>
-        <Scroll max-height="140" min-height="0" radius="10" border="1"
+        <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>脚本记录</Text>
+        <Scroll max-height="140" min-height="0" radius="6" border="1"
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Column padding="6" gap="4">
             <Text a-if={state.scripts.length === 0} font-size="12" a-bind:color={theme.tertiary} padding="8">还没有脚本记录。</Text>
             <Column a-for="s in state.scripts" a-key={s.at + s.name}
-                    padding="7,9" gap="3" radius="8" a-bind:background={theme.bg}>
+                    padding="7,9" gap="3" radius="6" a-bind:hover-background={theme.fillHover}>
               <Row gap="6" align="center">
                 <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>{s.name || '未命名脚本'}</Text>
-                <Text font-size="11" a-bind:color={s.ok ? theme.accent : (theme.errorText)}>{s.ok ? '成功' : '失败'}</Text>
+                <Text font-size="11" a-bind:color={s.ok ? theme.successText : theme.errorText}>{s.ok ? '成功' : '失败'}</Text>
               </Row>
               <Text font-size="10" a-bind:color={theme.tertiary}>{s.at}</Text>
               <Text font-size="11" single-line a-bind:color={theme.tertiary}>{scriptText(s)}</Text>

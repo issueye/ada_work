@@ -446,13 +446,13 @@ export default {
 export const template = (
 <Column fill gap="0">
     <Row gap="10" align="center" padding="14,16,8,16">
-      <Row width="32" height="32" radius="8" align="center" justify="center"
-           a-bind:background={theme.accentBg}>
-        <Icon name="terminal" font-size="16" a-bind:color={theme.accent} />
+      <Row width="28" height="28" radius="6" align="center" justify="center"
+           a-bind:background={theme.fillSelected}>
+        <Icon name="terminal" font-size="15" a-bind:color={theme.accentInk} />
       </Row>
       <Column gap="1">
-        <Text font-size="16" font-weight="600" a-bind:color={theme.fg}>PTY 控制台</Text>
-        <Text font-size="11" a-bind:color={theme.tertiary}>独立进程 ada_pty · 多会话终端</Text>
+        <Text font-size="15" font-weight="600" a-bind:color={theme.fg}>PTY 控制台</Text>
+        <Text font-size="12" a-bind:color={theme.tertiary}>独立进程 ada_pty · 多会话终端</Text>
       </Column>
       <Spacer />
       <Text font-size="12" a-bind:color={theme.tertiary}>{state.sessions.length} 个会话</Text>
@@ -468,28 +468,28 @@ export const template = (
         <TextInput a-model={state.sshHost} grow placeholder="SSH 主机，如 127.0.0.1" />
         <TextInput a-model={state.sshPort} width="70" placeholder="端口 22" />
         <TextInput a-model={state.sshUser} width="130" placeholder="用户名" />
-        <TextInput a-model={state.sshPass} width="170" placeholder="密码（不保存）" />
+        <TextInput a-model={state.sshPass} width="170" password placeholder="密码（不保存）" />
         <Button a-on:click={connectSSH}>连接 SSH</Button>
       </Row>
     </Column>
     <Row grow basis="0" min-height="0" gap="14" padding="0,16,12,16" align="stretch">
       <Column width="230" min-height="0" gap="4">
         <Row gap="6" align="center" padding="0,4,4,4">
-          <Text font-size="11" font-weight="600" a-bind:color={theme.muted}>会话</Text>
+          <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>会话</Text>
           <Spacer />
           <Text font-size="11" a-bind:color={theme.tertiary}>点击切换</Text>
         </Row>
-        <Scroll grow min-height="0" radius="10" border="1"
+        <Scroll grow min-height="0" radius="6" border="1"
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Column padding="6" gap="6">
             <Column a-for="s in state.sessions" a-key={s.id} a-on:click={select(s.id)}
                     role="button" focusable a-bind:label={sessionLabel(s)} a-bind:selected={s.id === state.current}
-                    padding="10,12" gap="4" radius="10" border="1"
-                    a-bind:background={s.id === state.current ? theme.accentBg : theme.panel}
-                    a-bind:border-color={s.id === state.current ? theme.accent : theme.border}>
+                    padding="8,10" gap="4" radius="6" cursor="pointer"
+                    a-bind:background={s.id === state.current ? theme.fillSelected : theme.panel}
+                    a-bind:hover-background={s.id === state.current ? theme.fillSelected : theme.fillHover}>
               <Row gap="6" align="center">
                 <Icon name="terminal" font-size="13"
-                      a-bind:color={s.id === state.current ? theme.accent : theme.tertiary} />
+                      a-bind:color={s.id === state.current ? theme.accentInk : theme.tertiary} />
                 <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>{sessionTitle(s)}</Text>
                 <Spacer />
                 <Text font-size="11" a-bind:color={statusColor(s)}>{statusText(s)}</Text>
@@ -502,7 +502,7 @@ export const template = (
         </Scroll>
       </Column>
       <Column grow basis="0" min-width="0" gap="10">
-        <Column gap="7" padding="10,12" radius="10" border="1"
+        <Column gap="7" padding="10,12" radius="6" border="1"
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Row gap="8" align="center" min-width="0">
             <Text font-size="12" a-bind:color={theme.tertiary}>{currentLabel()}</Text>
@@ -519,7 +519,7 @@ export const template = (
             <Button a-on:click={askClose}>关闭终端</Button>
           </Row>
         </Column>
-        <Column a-if={currentKind() === 'ssh' && state.sftpOpen} gap="6" padding="8,12" radius="10"
+        <Column a-if={currentKind() === 'ssh' && state.sftpOpen} gap="6" padding="8,12" radius="6"
                 border="1" a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Row gap="6" align="center">
             <Text font-size="12" a-bind:color={theme.tertiary}>SFTP 路径</Text>
@@ -533,7 +533,7 @@ export const template = (
                     font-size="12" a-bind:color={theme.tertiary} padding="4">此目录没有文件。</Text>
               <Column a-for="e in state.sftpEntries" a-key={e.name} a-on:click={sftpClick(e)}
                       role="button" focusable a-bind:label={sftpEntryLabel(e)}
-                      padding="3,6" radius="6" a-bind:background={theme.bg}>
+                      padding="3,6" radius="6" cursor="pointer" a-bind:hover-background={theme.fillHover}>
                 <Text font-size="12" single-line a-bind:color={theme.fg}>{e.isDir ? '[目录] ' : '[文件] '}{e.name}  {e.size}</Text>
               </Column>
             </Column>
@@ -546,7 +546,7 @@ export const template = (
           </Row>
         </Column>
         <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText}>{state.error}</Text>
-        <Scroll grow min-height="0" radius="10" border="1"
+        <Scroll grow min-height="0" radius="6" border="1"
                 a-bind:scroll-key={outputScrollKey()} follow-end
                 a-bind:border-color={theme.border} a-bind:background={theme.panel}>
           <Column padding="10,12" gap="0">
