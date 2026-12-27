@@ -334,9 +334,12 @@ type LoadRequest struct {
 }
 
 // LoadReply 是带历史的加载结果:Session 与 Updates 同回,Updates 按 seq 升序。
+// Reports 只由聚合网关填写（批 F 汇报投影，见 report_projection.go），
+// 直连 agent 不带；旧客户端忽略。
 type LoadReply struct {
-	Session SessionInfo `json:"session"`
-	Updates []Update    `json:"updates,omitempty"`
+	Session SessionInfo        `json:"session"`
+	Updates []Update           `json:"updates,omitempty"`
+	Reports []ReportProjection `json:"reports,omitempty"`
 }
 
 // ContextInjected 是 UpdateContext 的载荷:agent 侧注入策略已经把 Text 并入请求,

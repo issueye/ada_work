@@ -142,7 +142,7 @@ func TestExtraReportSections(t *testing.T) {
 		{PluginID: "demo", Title: "明细", Lines: []string{" 一行 ", ""}},
 		{PluginID: "demo", Title: "空段", Lines: []string{" "}},
 	}})
-	if len(got) != 1 || got[0].title != "明细 · 插件 demo" || len(got[0].lines) != 1 {
+	if len(got) != 1 || got[0].Title != "明细 · 插件 demo" || len(got[0].Lines) != 1 {
 		t.Fatalf("应标来源且过滤空段: %+v", got)
 	}
 }

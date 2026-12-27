@@ -964,7 +964,7 @@ func (g *rpcLinkGateway) loadSession(ctx context.Context, params json.RawMessage
 		return json.Marshal(control.LoadReply{Session: control.SessionInfo{
 			ID: req.SessionID, Title: d.Title, UpdatedAt: d.UpdatedAt, BotID: d.BotID,
 			Kind: d.Kind, ExecMode: d.ExecMode,
-		}})
+		}, Reports: g.sessionReports(d.ID)})
 	}
 	// 优先读桌面 Supervisor 持有该会话的子进程（实时内存事件），读不到再回退网关自己的子进程。
 	rep, handled, err := g.s.liveLoadSession(ctx, d.BotID, d.ID, d.RPCSessionID)
@@ -989,7 +989,55 @@ func (g *rpcLinkGateway) loadSession(ctx context.Context, params json.RawMessage
 			rep.Updates[i].SessionID = req.SessionID
 		}
 	}
+	// 汇报投影（批 F）：桌面判定好的折叠行随历史一次下发，移动端
+	// 只读渲染不重算；桌面发起轮次 turn/end 后移动端重拉历史即到。
+	rep.Reports = g.sessionReports(d.ID)
 	return json.Marshal(rep)
+}
+
+// sessionReports 在 UI 线程折会话全部轮次的汇报投影（批 F）。
+func (g *rpcLinkGateway) sessionReports(appSessionID int) []control.ReportProjection {
+	var out []control.ReportProjection
+	_ = g.s.app.OnUI(func() {
+		if s := g.s.app.SessionByID(appSessionID); s != nil {
+			out = g.s.app.SessionReportProjections(s)
+		}
+	})
+	return out
+}
+
+// emitTurnReport 把移动端自己发起的这一轮汇报投影实时推给手机
+// （批 F）：收尾后判定已落定，手机不必再重拉历史才看到汇报行。
+// 无投影（AGENT 正常轮次）静默不发，与桌面口径一致。
+func (g *rpcLinkGateway) emitTurnReport(aggregateKey string, appSessionID, turn int) {
+	var proj *control.ReportProjection
+	_ = g.s.app.OnUI(func() {
+		s := g.s.app.SessionByID(appSessionID)
+		if s == nil {
+			return
+		}
+		for _, m := range s.Messages {
+			if m != nil && m.ID == turn {
+				proj = g.s.app.TurnReportProjection(s, m)
+				return
+			}
+		}
+	})
+	if proj == nil {
+		return
+	}
+	data, err := json.Marshal(proj)
+	if err != nil {
+		return
+	}
+	g.mu.Lock()
+	conn := g.conn
+	g.mu.Unlock()
+	if conn != nil {
+		_ = conn.Emit(wire.EventUpdate, control.Update{
+			SessionID: aggregateKey, Kind: control.UpdateReportProjection, Data: data,
+		})
+	}
 }
 
 func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessage) (json.RawMessage, error) {
@@ -1054,6 +1102,7 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 		_ = g.s.app.OnUI(func() {
 			g.s.app.BotTurnFailed(d.BotID, turn, "移动端请求失败: "+err.Error())
 		})
+		g.emitTurnReport(req.SessionID, d.ID, turn)
 		return nil, err
 	}
 	_ = g.s.app.OnUI(func() {
@@ -1069,6 +1118,7 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 		}
 		g.s.app.BotTurnDone(d.BotID, turn, rep.Text)
 	})
+	g.emitTurnReport(req.SessionID, d.ID, turn)
 	return json.Marshal(rep)
 }
 

@@ -179,6 +179,10 @@ type chatMessage struct {
 
 	usage *ui.Signal[*usageView]
 	notes *ui.Signal[[]*noteView]
+	// report 是网关下发的汇报投影（批 F，只读渲染）：定性/待办/
+	// 核对与验证折叠行/用量；reportOpen 记录各折叠行展开态。
+	report     *ui.Signal[*control.ReportProjection]
+	reportOpen *ui.Signal[map[string]bool]
 }
 
 type chatBlock struct {
@@ -211,6 +215,8 @@ func newChatMessage(id int, mine bool, text string, done bool) *chatMessage {
 		processOpen: ui.NewSignal(false),
 		usage:       ui.NewSignal[*usageView](nil),
 		notes:       ui.NewSignalFunc[[]*noteView](nil, nil),
+		report:      ui.NewSignal[*control.ReportProjection](nil),
+		reportOpen:  ui.NewSignalFunc(map[string]bool{}, nil),
 	}
 }
 
@@ -444,7 +450,7 @@ func (st *chatState) pushNote(m *chatMessage, text, source string) {
 // applyHistory 把 session.load 的历史事件回放成富消息；复用实时解析器。
 // 若历史末尾是尚未 turn/end 的轮次（例如断线重连后服务端仍在跑），保留最后一条
 // 助手消息与运行中的工具为进行中状态，让后续实时增量直接续写到同一条消息上。
-func (st *chatState) applyHistory(updates []control.Update) {
+func (st *chatState) applyHistory(updates []control.Update, reports ...[]control.ReportProjection) {
 	st.promptGen++
 	st.promptInFlight = false
 	st.messages.Set(nil)
@@ -495,6 +501,43 @@ func (st *chatState) applyHistory(updates []control.Update) {
 	}
 	st.lastAssistant = nil
 	st.streaming.Set(false)
+	for _, list := range reports {
+		st.attachReports(list)
+	}
+}
+
+// attachReports 把网关下发的汇报投影按轮次序号挂回助手消息
+// （批 F）：序号只数轮次助手消息，与桌面 turnOrdinal 同口径；
+// 序号对不上（历史形状漂移）时挂到最近一条尚无投影的助手
+// 消息，不丢汇报行。重复下发同序号直接覆盖（重拉历史幂等）。
+func (st *chatState) attachReports(reports []control.ReportProjection) {
+	if len(reports) == 0 {
+		return
+	}
+	var assistants []*chatMessage
+	for _, m := range st.messages.Peek() {
+		if !m.mine {
+			assistants = append(assistants, m)
+		}
+	}
+	for i := range reports {
+		p := reports[i]
+		var target *chatMessage
+		if p.Turn >= 0 && p.Turn < len(assistants) {
+			target = assistants[p.Turn]
+		} else {
+			for j := len(assistants) - 1; j >= 0; j-- {
+				if assistants[j].report.Peek() == nil {
+					target = assistants[j]
+					break
+				}
+			}
+		}
+		if target != nil {
+			cp := p
+			target.report.Set(&cp)
+		}
+	}
 }
 
 // hasInterrupted 报告会话里是否还有被标为「已中断」的助手消息。
@@ -708,6 +751,13 @@ func (st *chatState) applyUpdate(u control.Update) {
 				}
 				st.addNote(note)
 			}
+		}
+	case control.UpdateReportProjection:
+		// 移动端自己发起的轮次收尾后网关实时补的汇报投影（批 F）：
+		// 挂到本轮助手消息；历史重拉时 Reports 会再覆盖同一份。
+		var p control.ReportProjection
+		if json.Unmarshal(u.Data, &p) == nil {
+			st.attachReports([]control.ReportProjection{p})
 		}
 	case planseam.EventUpdated:
 		if p, ok := parsePlan(u.Data); ok {

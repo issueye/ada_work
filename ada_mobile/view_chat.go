@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -600,6 +601,7 @@ func (a *app) messageRow(st *chatState, m *chatMessage) {
 			})
 		})
 		a.finalReport(m)
+		a.reportBlock(m)
 		a.messageActions(st, m)
 	})
 }
@@ -1225,4 +1227,112 @@ func (a *app) composer(st *chatState) {
 			})
 		})
 	})
+}
+
+// reportBlock 渲染网关下发的汇报投影（批 F，只读）：汇报头定性、
+// 待办一行、契约核对/验证折叠行（点开页内展开证据）、用量一行。
+// 判定与文案由桌面宿主拼好下发，移动端不重算；结论已在正文
+// 展示，不重复。AGENT 异常轮次只有一条核对折叠行。
+func (a *app) reportBlock(m *chatMessage) {
+	ui.Show(func() bool { return m.done.Get() && m.report.Get() != nil }, func() {
+		p := m.report.Get()
+		if p == nil {
+			return
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8, 0, 2, 0)).Children(func() {
+			ui.Box().Style(s.Height(1), s.Background(borderSubtleInk))
+			if p.Qualifier != "" || p.ElapsedMs > 0 {
+				meta := p.Qualifier
+				if p.ElapsedMs > 0 {
+					elapsed := "用时 " + formatElapsedMs(p.ElapsedMs)
+					if meta != "" {
+						meta = elapsed + " · " + meta
+					} else {
+						meta = elapsed
+					}
+				}
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text("汇报").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+					ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted),
+						s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				})
+			}
+			if len(p.Todos) > 0 {
+				ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
+					ui.Text("待办").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.Shrink(0))
+					ui.Text(strings.Join(p.Todos, " · ")).Style(s.FontSize(13), s.LineHeight(1.5),
+						s.Grow(1), s.MinWidth(0))
+				})
+			}
+			for _, fold := range p.Folds {
+				a.reportFoldRow(m, fold)
+			}
+			if p.Usage != "" {
+				ui.Text(p.Usage).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+			}
+		})
+	})
+}
+
+// reportFoldRow 是一条汇报折叠行：状态点+段名+摘要+展开入口，
+// 点开页内展开证据行（弹窗深度 0），默认折叠。
+func (a *app) reportFoldRow(m *chatMessage, fold control.ReportFold) {
+	open := func() bool { return m.reportOpen.Get()[fold.Title] }
+	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+		row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 2), s.Gap(7),
+			s.Align(s.Center), s.Radius(10), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.Pressed(s.Background(s.Palette.SurfacePressed))).
+			Role(ui.RoleButton).Label(func() string {
+			if open() {
+				return "收起" + fold.Title
+			}
+			return "展开" + fold.Title
+		}).OnClick(func() {
+			next := map[string]bool{}
+			for k, v := range m.reportOpen.Peek() {
+				next[k] = v
+			}
+			next[fold.Title] = !next[fold.Title]
+			m.reportOpen.Set(next)
+		})
+		row.Children(func() {
+			dot := s.Palette.TextMuted
+			switch fold.Tone {
+			case control.ReportToneAmber:
+				dot = s.Palette.Warning
+			case control.ReportToneError:
+				dot = s.Palette.Danger
+			}
+			ui.Box().Style(s.Size(6, 6), s.Radius(3), s.Background(dot), s.Shrink(0))
+			ui.Text(fold.Title).Style(s.FontSize(13), s.FontWeight(s.Medium), s.Shrink(0))
+			ui.Text(fold.Summary).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted),
+				s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			ui.Text(func() string {
+				if open() {
+					return "收起 ‹"
+				}
+				return "展开 ›"
+			}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
+		})
+		ui.Show(open, func() {
+			ui.Column().Style(s.Gap(2), s.Padding(0, 0, 4, 13)).Children(func() {
+				for _, line := range fold.Lines {
+					ui.Text("– "+line).Style(s.FontSize(13), s.LineHeight(1.5))
+				}
+			})
+		})
+	})
+}
+
+// formatElapsedMs 汇报头用时：秒级一档，与桌面 formatElapsed 同口径。
+func formatElapsedMs(ms int64) string {
+	if ms < 1000 {
+		return "不到 1 秒"
+	}
+	sec := ms / 1000
+	if sec < 60 {
+		return strconv.FormatInt(sec, 10) + " 秒"
+	}
+	return strconv.FormatInt(sec/60, 10) + " 分 " + strconv.FormatInt(sec%60, 10) + " 秒"
 }

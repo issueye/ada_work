@@ -63,3 +63,32 @@ func TestGatewayCreateExecMode(t *testing.T) {
 		t.Fatal("白名单外方法应拒绝")
 	}
 }
+
+// 批 F：session.load 随历史下发汇报投影（桌面判定折叠行），
+// 移动端只读渲染；无 agent 历史的空壳同样带投影不丢。
+func TestGatewayLoadCarriesReports(t *testing.T) {
+	conn, a := gatewayCreateFixture()
+	s := &app.Session{
+		ID: 7, BotID: 1, Title: "主线", Kind: app.SessionKindMain, ExecMode: app.ExecModeRobot,
+		Messages: []*app.Message{
+			{ID: 1, Role: app.RoleUser, Text: "修登录"},
+			{ID: 2, Role: app.RoleAssistant, ExecMode: app.ExecModeRobot,
+				Report: &app.ExecReport{Qualifier: "未改文件", Conclusion: "已确认无问题。",
+					Todos: []string{"真机复测"}}},
+		},
+	}
+	a.Sessions = []*app.Session{s}
+	raw, err := conn.handle(context.Background(), control.MethodSessionLoad,
+		json.RawMessage(`{"sessionId":"1:7","history":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep control.LoadReply
+	if err := json.Unmarshal(raw, &rep); err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Reports) != 1 || rep.Reports[0].Qualifier != "未改文件" ||
+		rep.Reports[0].Turn != 0 || len(rep.Reports[0].Todos) != 1 {
+		t.Fatalf("load 应带汇报投影: %+v", rep.Reports)
+	}
+}

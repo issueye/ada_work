@@ -134,6 +134,7 @@ type Update struct {
 | `context/injected` | `{source,text}` | agent 侧已把这段上下文并入请求（见 §5） |
 | `retrospect/result` | `{action,written,reason,kinds}` | 一轮结束后的会话回顾判定；桌面落成该轮助手消息下的「回顾」行，跳过也要上报（否则界面与没启用无法区分） |
 | `session/created` | `SessionInfo` | 聚合网关的会话目录变更:桌面端新建会话时推给已连接移动端(id 为聚合键),移动端插入目录不必手动刷新;不是会话事件,不进历史 |
+| `report/projection`（批 F） | `ReportProjection` | 聚合网关下发的汇报投影:桌面宿主判定好的定性/待办/契约核对与验证折叠行/用量一行,移动端只读渲染不重算。移动端自己发起的轮次收尾后实时补一条;历史回放经 `LoadReply.reports[]` 一次带回（`turn` 为轮次序号,只数带模式快照的轮次消息）,桌面发起轮次移动端 turn/end 后重拉历史到达。机器人轮次完整投影,AGENT 只在轻核对异常时一条核对行、正常静默。不是会话事件,不进 agent 历史;旧客户端忽略 |
 | 会话事件类型 | 原 session 事件 `data` | `assistant/message`、`tool/call`、`tool/result`、`turn/start`、`turn/end`、`step/start`、`step/end`、`compact/summary`、`error`、`plugin:plan/updated` 等 |
 
 `control.Update.Kind` 不再有旧协议时代的 `rpcmap.controlPlaneKinds` 黑名单：

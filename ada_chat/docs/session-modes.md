@@ -33,6 +33,7 @@
 
 - 协议 `control.SessionInfo` 带 `kind`/`execMode`；移动端会话目录主会话优先排序、行内徽标（主会话/旁聊/机器人/AGENT）。批 F 起移动端可选模式新建：机器人行「+」页内展开选模式面板，创建前明示落成主会话/旁聊与「模式创建时定性、之后固定，换模式需新建会话」，点机器人/AGENT 即经网关 `session.create` 的 `execMode` 定性（非法值网关明示拒绝不建会话；旧移动端不带 `execMode` 按机器人默认/类型定性，行为不变）。网关白名单仍 9 方法（`client.bots.list`+`session.list/create/load/prompt/inject/cancel/close`+`plugin.health`，hello 为握手），选模式只加字段不加方法。
 - 移动端发起的轮次在桌面侧同样生成契约/先回复/汇报，桌面回看一致（契约 preamble 由网关发送路径决定）；旁聊处置在桌面做。旧 `state.json` 无契约/核对字段时汇报退回四段展示，不丢消息。
+- **汇报投影下发（批 F）**：网关把桌面判定好的汇报折叠行（定性/待办/契约核对/验证/用量，判定与文案复用 `app/report_fold.go` 与桌面汇报卡同一份纯逻辑）以 `control.ReportProjection` 下发移动端只读渲染：`session.load` 回包 `reports[]` 随历史一次带回（轮次序号对位、漂移兜底挂最近无投影消息），移动端自己发起的轮次收尾后网关实时推 `report/projection` 更新，桌面发起轮次在 turn/end 重拉历史时到达。AGENT 轮次只在轻核对异常时一条核对折叠行、正常静默，与桌面同口径；结论已在正文展示不重复。旧移动端忽略未知字段/kind。
 
 ## Run 事件与断点恢复（批 B）
 

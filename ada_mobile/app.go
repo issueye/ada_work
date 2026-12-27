@@ -1474,7 +1474,7 @@ func (a *app) loadChatHistory(tr transport, st *chatState) {
 			if name := a.botTitleFor(id, rep.Session); name != "" {
 				st.botName.Set(name)
 			}
-			st.applyHistory(rep.Updates)
+			st.applyHistory(rep.Updates, rep.Reports)
 			a.restoreQueuedBubbles(st)
 			st.err.Set("")
 			for _, u := range pending {
