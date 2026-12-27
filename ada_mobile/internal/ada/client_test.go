@@ -62,7 +62,7 @@ func (s *fakeServer) serve(nc net.Conn) {
 		case control.MethodSessionCreate:
 			var req control.CreateRequest
 			_ = json.Unmarshal(params, &req)
-			return json.Marshal(control.SessionInfo{ID: "s2", Title: req.Title})
+			return json.Marshal(control.SessionInfo{ID: "s2", Title: req.Title, ExecMode: req.ExecMode})
 		case control.MethodSessionLoad:
 			return json.Marshal(control.LoadReply{Session: control.SessionInfo{ID: "s1", Title: "旧对话"}})
 		case control.MethodSessionCancel:
@@ -154,8 +154,13 @@ func TestClientDialHelloAndAuth(t *testing.T) {
 		t.Fatalf("client.bots.list 不符: %+v err=%v", bots, err)
 	}
 	created, err := cli.CreateSession(ctx, 1, "手机对话", "")
-	if err != nil || created.ID != "s2" || created.Title != "手机对话" {
+	if err != nil || created.ID != "s2" || created.Title != "手机对话" || created.ExecMode != "" {
 		t.Fatalf("create 不符: %+v err=%v", created, err)
+	}
+	// 批 F：选模式创建把 execMode 带到网关（定性由网关回包确认）。
+	created, err = cli.CreateSessionMode(ctx, 1, "机器人对话", "", control.ExecModeRobot)
+	if err != nil || created.ExecMode != control.ExecModeRobot {
+		t.Fatalf("create 带 execMode 不符: %+v err=%v", created, err)
 	}
 	loaded, err := cli.LoadSession(ctx, "s1")
 	if err != nil || loaded.Session.ID != "s1" {

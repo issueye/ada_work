@@ -248,18 +248,19 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 					}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
 				})
 			})
-			// 新建会话只显示一个图标按钮，收进机器人行末尾；可访问名称仍带机器人名。
+			// 新建会话只显示一个图标按钮，收进机器人行末尾；点开页内
+			// 选模式面板（批 F：创建前明示定性固定），不直接建。
 			// 进行中换 spinner 且防重复点击（newSession 内同样有闸）。
 			ui.Box().Style(s.Size(44, 44), s.Radius(12), s.Background(s.Transparent), s.Align(s.Center),
 				s.Justify(s.Center), s.Shrink(0), s.Cursor(s.CursorPointer),
 				s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 				Role(ui.RoleButton).Label(func() string {
 				if a.creatingBot.Get() == b.ID {
-					return "正在为 " + title + " 新建旁聊"
+					return "正在为 " + title + " 新建会话"
 				}
-				return "和 " + title + " 新建旁聊"
+				return "和 " + title + " 新建会话（选模式）"
 			}).
-				OnClick(func() { a.newSession(b.ID) }).Children(func() {
+				OnClick(func() { a.toggleCreatePanel(b.ID) }).Children(func() {
 				ui.Show(func() bool { return a.creatingBot.Get() == b.ID }, func() {
 					kit.SpinnerWith(kit.Small, "新建中", s.Size(16))
 				}, func() {
@@ -267,6 +268,7 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 				})
 			})
 		})
+		a.createModePanel(b, title)
 		ui.Show(expanded, func() {
 			// 左侧竖向引导线 + 缩进，把「机器人 → 会话」从同级平铺改成可读树形层级。
 			ui.Row().Style(s.Gap(10), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
@@ -448,6 +450,36 @@ func (a *app) sessionMenuPanel(item control.SessionInfo, title string) {
 				})
 			})
 			menuItem("关闭菜单", lucide.X, func() { a.sessionMenu.Set("") })
+		})
+	})
+}
+
+// createModePanel 是「+」展开的选模式新建面板（批 F）：创建前明示
+// 落成主会话/旁聊与模式定性固定，点模式即创建（页内展开不弹窗，
+// 深度 0）。机器人模式先回复→后台执行→汇报；AGENT 全展开对话。
+func (a *app) createModePanel(b control.ClientBotInfo, title string) {
+	ui.Show(func() bool { return a.createPanelBot.Get() == b.ID }, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Radius(12),
+			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(borderSubtleInk)).Children(func() {
+			ui.Text(func() string {
+				return a.createKindLabel(b.ID) + " · 选择对话模式"
+			}).Style(s.FontSize(13), s.FontWeight(s.Semibold))
+			ui.Text("模式在创建时定性，之后固定；想换模式需新建会话。").
+				Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4))
+			modeBtn := func(mode, label, desc string) {
+				kit.Button(label+" · "+desc, kit.ButtonOptions{Variant: kit.Secondary, Override: kit.Override{
+					Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44), s.Justify(s.Start)},
+				}}).Disabled(func() bool { return a.creatingBot.Get() != 0 }).
+					OnClick(func() {
+						a.createPanelBot.Set(0)
+						a.newSession(b.ID, mode)
+					})
+			}
+			modeBtn(control.ExecModeRobot, "机器人模式", "先回复，再后台执行，最后汇报")
+			modeBtn(control.ExecModeAgent, "AGENT 模式", "全展开对话，过程逐步可见")
+			kit.Button("取消", kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
+				Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44)},
+			}}).OnClick(func() { a.createPanelBot.Set(0) })
 		})
 	})
 }

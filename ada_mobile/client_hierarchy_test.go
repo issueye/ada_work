@@ -55,14 +55,21 @@ func TestMobileClientBotsSessionsHierarchy(t *testing.T) {
 			iZhang, iZhangSession, iLi, iLiSession, texts)
 	}
 
-	// 点小李的「新建旁聊」只能建到机器人 2。
-	if err := tt.Click("和 小李 新建旁聊"); err != nil {
-		t.Fatalf("小李的新建旁聊失败: %v", err)
+	// 点小李的「新建会话（选模式）」选 AGENT，只能建到机器人 2。
+	if err := tt.Click("和 小李 新建会话（选模式）"); err != nil {
+		t.Fatalf("打开小李选模式面板失败: %v", err)
+	}
+	if err := tt.Click("AGENT 模式 · 全展开对话，过程逐步可见"); err != nil {
+		t.Fatalf("小李选 AGENT 新建失败: %v", err)
 	}
 	waitTextUI(t, tt, "新对话")
 	fake.mu.Lock()
 	gotBot := fake.createBot
+	gotMode := fake.createMode
 	fake.mu.Unlock()
+	if gotMode != "agent" {
+		t.Fatalf("新建应带 execMode=agent，实际 %q", gotMode)
+	}
 	if gotBot != 2 {
 		t.Fatalf("新建会话应路由到小李(bot=2)，实际 %d", gotBot)
 	}

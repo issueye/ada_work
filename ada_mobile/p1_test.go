@@ -122,26 +122,26 @@ func TestP1BusyStatesAntiDoubleAndToast(t *testing.T) {
 	releaseCreate := make(chan struct{})
 	var createCalls atomic.Int32
 	fake.mu.Lock()
-	fake.createFn = func(ctx context.Context, botID int, title string) (control.SessionInfo, error) {
+	fake.createFn = func(ctx context.Context, botID int, title, execMode string) (control.SessionInfo, error) {
 		createCalls.Add(1)
 		<-releaseCreate
-		return control.SessionInfo{ID: "s-new-x", Title: title, BotID: botID, UpdatedAt: time.Now()}, nil
+		return control.SessionInfo{ID: "s-new-x", Title: title, BotID: botID, Kind: "side", ExecMode: execMode, UpdatedAt: time.Now()}, nil
 	}
 	fake.mu.Unlock()
-	a.newSession(1)
-	a.newSession(1)
+	a.newSession(1, control.ExecModeAgent)
+	a.newSession(1, control.ExecModeAgent)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleButton, "正在为 A哒助手 新建旁聊"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "正在为 A哒助手 新建会话"); !ok {
 		t.Fatal("新建进行中应显示进行中可访问名称")
 	}
 	waitUntil(t, tt, "新建请求发出", func() bool { return createCalls.Load() >= 1 })
-	a.newSession(1) // 进行中再次触发应被合并
+	a.newSession(1, control.ExecModeAgent) // 进行中再次触发应被合并
 	if createCalls.Load() != 1 {
 		t.Fatalf("新建防重复失败，请求数 %d", createCalls.Load())
 	}
 	close(releaseCreate)
 	waitUntil(t, tt, "新建完成", func() bool {
-		return a.screen.Peek() == int(screenChat) && a.lastToast.Peek() == "已新建旁聊"
+		return a.screen.Peek() == int(screenChat) && a.lastToast.Peek() == "已新建旁聊（AGENT 模式，已定性固定）"
 	})
 	fake.mu.Lock()
 	fake.createFn = nil

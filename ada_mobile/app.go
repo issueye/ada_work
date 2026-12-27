@@ -85,7 +85,7 @@ var relayReconnectCap = 30 * time.Second
 type transport interface {
 	ListBots(ctx context.Context) ([]control.ClientBotInfo, error)
 	ListSessions(ctx context.Context) ([]control.SessionInfo, error)
-	CreateSession(ctx context.Context, botID int, title, cwd string) (control.SessionInfo, error)
+	CreateSessionMode(ctx context.Context, botID int, title, cwd, execMode string) (control.SessionInfo, error)
 	LoadSession(ctx context.Context, id string, cwd ...string) (control.LoadReply, error)
 	Prompt(ctx context.Context, sessionID, text string, images ...control.PromptImage) (control.TurnResult, error)
 	Cancel(ctx context.Context, sessionID string) (bool, error)
@@ -184,6 +184,7 @@ type app struct {
 	// 未读点、离线队列、分页上限与轻量 toast 记录。
 	themeMode      *ui.Signal[int]
 	creatingBot    *ui.Signal[int] // 正在新建会话的机器人 id，0 表示无
+	createPanelBot *ui.Signal[int] // 展开「选模式新建」内联面板的机器人 id，0 表示收起（批 F）
 	refreshing     *ui.Signal[bool]
 	saving         *ui.Signal[bool]
 	sessionMenu    *ui.Signal[string] // 长按菜单展开的会话 id，空表示关闭
@@ -320,6 +321,7 @@ func newApp() *app {
 		copiedCmd:         ui.NewSignal(false),
 		themeMode:         ui.NewSignal(themeSystem),
 		creatingBot:       ui.NewSignal(0),
+		createPanelBot:    ui.NewSignal(0),
 		refreshing:        ui.NewSignal(false),
 		saving:            ui.NewSignal(false),
 		sessionMenu:       ui.NewSignal(""),
@@ -1261,9 +1263,43 @@ func (a *app) upsertSessionInfo(info control.SessionInfo) {
 	a.sessions.Set(list)
 }
 
-// newSession 在客户端下指定的机器人里新建会话；会话 id 已由客户端带上机器人前缀。
+// execModeLabel 是对话模式的中文名（批 F 选模式面板与新建 toast 共用）。
+func execModeLabel(mode string) string {
+	switch control.NormalizeExecMode(mode) {
+	case control.ExecModeRobot:
+		return "机器人模式"
+	case control.ExecModeAgent:
+		return "AGENT 模式"
+	}
+	return ""
+}
+
+// createKindLabel 明示这次新建落成什么会话：机器人还没有主会话时
+// 新建即主会话，否则旁聊（与桌面 assignNewSessionKind 同口径，
+// 移动端按已下发的目录 kind 判断；目录过期时以创建回包为准）。
+func (a *app) createKindLabel(botID int) string {
+	for _, item := range a.sessions.Peek() {
+		if item.BotID == botID && item.Kind == "main" {
+			return "新建旁聊"
+		}
+	}
+	return "新建主会话"
+}
+
+// toggleCreatePanel 展开/收起某机器人的选模式新建面板（页内展开，
+// 不弹窗）；创建前明示定性固定，用户点模式即创建。
+func (a *app) toggleCreatePanel(botID int) {
+	if a.createPanelBot.Peek() == botID {
+		a.createPanelBot.Set(0)
+		return
+	}
+	a.createPanelBot.Set(botID)
+}
+
+// newSession 在客户端下指定的机器人里按选定模式新建会话（批 F：
+// mode 创建即定性固定）；会话 id 已由客户端带上机器人前缀。
 // 进行中防重复点击：同一时刻只建一个，按钮显示 spinner。
-func (a *app) newSession(botID int) {
+func (a *app) newSession(botID int, mode string) {
 	if a.creatingBot.Peek() != 0 {
 		return
 	}
@@ -1281,11 +1317,11 @@ func (a *app) newSession(botID int) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		info, err := tr.CreateSession(ctx, botID, "新对话", "")
+		info, err := tr.CreateSessionMode(ctx, botID, "新对话", "", mode)
 		a.postRun(func() {
 			a.creatingBot.Set(0)
 			if err != nil {
-				a.errText.Set("新建旁聊失败: " + ada.ErrorText(err))
+				a.errText.Set("新建会话失败: " + ada.ErrorText(err))
 				return
 			}
 			if info.BotID == 0 {
@@ -1295,7 +1331,15 @@ func (a *app) newSession(botID int) {
 			a.sessions.Set(list)
 			st := a.ensureChat(info.ID, info.Title)
 			a.openChat(st)
-			a.toast("已新建旁聊")
+			kindLabel := "旁聊"
+			if info.Kind == "main" {
+				kindLabel = "主会话"
+			}
+			toast := "已新建" + kindLabel
+			if label := execModeLabel(info.ExecMode); label != "" {
+				toast += "（" + label + "，已定性固定）"
+			}
+			a.toast(toast)
 		})
 	}()
 }

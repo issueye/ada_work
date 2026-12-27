@@ -2095,6 +2095,17 @@ func (a *App) NewBotSession(botID int) (*Session, error) {
 // 改变桌面当前选中的 ActiveID。移动端连上客户端后要能在机器人下列出并继续
 // 对话，所以会话必须落在 App.Sessions 里，而不能只存在于子 agent 的内存表中。
 func (a *App) NewGatewaySession(botID int, title string) (*Session, error) {
+	return a.NewGatewaySessionMode(botID, title, "")
+}
+
+// NewGatewaySessionMode 是移动端选模式建会话的定性入口（批 F）：
+// mode 为 robot/agent 时创建即定死（与桌面新建同口径，之后固定、
+// 改模式新建会话）；空表示不选，按机器人默认/会话类型定性（旧
+// 移动端行为不变）；非法值明示报错，不静默落成默认模式。
+func (a *App) NewGatewaySessionMode(botID int, title, mode string) (*Session, error) {
+	if !ValidExecMode(mode) {
+		return nil, fmt.Errorf("对话模式不合法: %q（可选 robot 机器人模式 / agent AGENT 模式，创建时定性后固定）", mode)
+	}
 	if a.BotByID(botID) == nil {
 		return nil, fmt.Errorf("机器人不存在")
 	}
@@ -2104,6 +2115,7 @@ func (a *App) NewGatewaySession(botID int, title string) (*Session, error) {
 	}
 	s := &Session{
 		ID: a.id(), Title: Clip(title, 48), BotID: botID, Updated: a.now(), Preview: "新会话",
+		ExecMode: NormalizeExecMode(mode),
 	}
 	a.assignNewSessionKind(s)
 	a.Sessions = append([]*Session{s}, a.Sessions...)

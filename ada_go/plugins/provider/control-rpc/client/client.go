@@ -208,7 +208,18 @@ func (c *Client) NewSessionMode(ctx context.Context, title, cwd, execMode, kind 
 
 // CreateSession 在聚合网关指定机器人里新建会话;会话 id 是客户端命名的聚合键。
 func (c *Client) CreateSession(ctx context.Context, botID int, title, cwd string) (control.SessionInfo, error) {
-	return c.createSession(ctx, map[string]any{"botId": botID, "title": title, "cwd": cwd}, botID)
+	return c.CreateSessionMode(ctx, botID, title, cwd, "")
+}
+
+// CreateSessionMode 同 CreateSession,另带创建时选定的对话模式
+// (批 F:execMode robot/agent,创建即定性固定;空=不选,网关按
+// 机器人默认/会话类型定性,旧行为不变)。非法值由网关明示拒绝。
+func (c *Client) CreateSessionMode(ctx context.Context, botID int, title, cwd, execMode string) (control.SessionInfo, error) {
+	req := map[string]any{"botId": botID, "title": title, "cwd": cwd}
+	if execMode != "" {
+		req["execMode"] = execMode
+	}
+	return c.createSession(ctx, req, botID)
 }
 
 func (c *Client) createSession(ctx context.Context, req map[string]any, botID int) (control.SessionInfo, error) {

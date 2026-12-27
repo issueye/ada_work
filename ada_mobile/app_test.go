@@ -33,7 +33,8 @@ type fakeTransport struct {
 	loadFn     func(ctx context.Context, id string) (control.LoadReply, error)
 	promptFn   func(ctx context.Context, sessionID, text string) (control.TurnResult, error)
 	cancelFn   func(ctx context.Context, sessionID string) (bool, error)
-	createFn   func(ctx context.Context, botID int, title string) (control.SessionInfo, error)
+	createFn   func(ctx context.Context, botID int, title, execMode string) (control.SessionInfo, error)
+	createMode string
 	listFn     func(ctx context.Context) ([]control.SessionInfo, error)
 	promptSeen []string
 	cancelSeen []string
@@ -78,18 +79,19 @@ func (f *fakeTransport) ListSessions(ctx context.Context) ([]control.SessionInfo
 	return out, nil
 }
 
-func (f *fakeTransport) CreateSession(ctx context.Context, botID int, title, _ string) (control.SessionInfo, error) {
+func (f *fakeTransport) CreateSessionMode(ctx context.Context, botID int, title, _, execMode string) (control.SessionInfo, error) {
 	f.mu.Lock()
 	fn := f.createFn
 	f.mu.Unlock()
 	if fn != nil {
-		return fn(ctx, botID, title)
+		return fn(ctx, botID, title, execMode)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.createBot = botID
+	f.createMode = execMode
 	f.createSeq++
-	info := control.SessionInfo{ID: fmt.Sprintf("s-new-%d", f.createSeq), Title: title, UpdatedAt: time.Now(), BotID: botID}
+	info := control.SessionInfo{ID: fmt.Sprintf("s-new-%d", f.createSeq), Title: title, UpdatedAt: time.Now(), BotID: botID, Kind: "side", ExecMode: execMode}
 	f.sessions = append([]control.SessionInfo{info}, f.sessions...)
 	return info, nil
 }
@@ -348,9 +350,19 @@ func TestMobileConnectBrowseAndSend(t *testing.T) {
 		t.Fatalf("返回会话列表失败: %v", err)
 	}
 	waitTextUI(t, tt, "连接状态")
-	if err := tt.Click("和 A哒助手 新建旁聊"); err != nil {
-		t.Fatalf("新建旁聊失败: %v", err)
+	if err := tt.Click("和 A哒助手 新建会话（选模式）"); err != nil {
+		t.Fatalf("打开选模式面板失败: %v", err)
 	}
+	// 创建前明示定性固定（批 F），点模式才创建。
+	waitTextUI(t, tt, "模式在创建时定性，之后固定；想换模式需新建会话。")
+	if err := tt.Click("机器人模式 · 先回复，再后台执行，最后汇报"); err != nil {
+		t.Fatalf("选机器人模式新建失败: %v", err)
+	}
+	fake.mu.Lock()
+	if fake.createMode != "robot" {
+		t.Fatalf("新建应带 execMode=robot，实际 %q", fake.createMode)
+	}
+	fake.mu.Unlock()
 	waitTextUI(t, tt, "新对话")
 	waitTextUI(t, tt, "开始对话")
 	tt.Frame()

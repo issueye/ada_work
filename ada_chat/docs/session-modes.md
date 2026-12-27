@@ -31,7 +31,7 @@
 
 ## 移动端口径
 
-- 协议 `control.SessionInfo` 带 `kind`/`execMode`；移动端会话目录主会话优先排序、行内徽标（主会话/旁聊/机器人/AGENT），新建会话即旁聊（默认 AGENT，协议暂无创建选模式方法，不做假按钮）。
+- 协议 `control.SessionInfo` 带 `kind`/`execMode`；移动端会话目录主会话优先排序、行内徽标（主会话/旁聊/机器人/AGENT）。批 F 起移动端可选模式新建：机器人行「+」页内展开选模式面板，创建前明示落成主会话/旁聊与「模式创建时定性、之后固定，换模式需新建会话」，点机器人/AGENT 即经网关 `session.create` 的 `execMode` 定性（非法值网关明示拒绝不建会话；旧移动端不带 `execMode` 按机器人默认/类型定性，行为不变）。网关白名单仍 9 方法（`client.bots.list`+`session.list/create/load/prompt/inject/cancel/close`+`plugin.health`，hello 为握手），选模式只加字段不加方法。
 - 移动端发起的轮次在桌面侧同样生成契约/先回复/汇报，桌面回看一致（契约 preamble 由网关发送路径决定）；旁聊处置在桌面做。旧 `state.json` 无契约/核对字段时汇报退回四段展示，不丢消息。
 
 ## Run 事件与断点恢复（批 B）

@@ -149,3 +149,36 @@ func TestNewAgentMainSessionMode(t *testing.T) {
 		t.Fatalf("新建机器人主会话应为机器人模式,实际 %+v", b.MainSession(2))
 	}
 }
+
+// 批 F：移动端选模式建会话创建即定性；空模式按类型默认（旧行为），
+// 非法模式明示报错且不建会话；选了模式后机器人默认不能带偏。
+func TestGatewaySessionModeSelection(t *testing.T) {
+	a := &App{Bots: []*Bot{{ID: 1, Name: "程序员", DefaultExecMode: ExecModeAgent}}, nextID: 100}
+	main, err := a.NewGatewaySessionMode(1, "主线", ExecModeRobot)
+	if err != nil || main.Kind != SessionKindMain || main.ExecMode != ExecModeRobot {
+		t.Fatalf("选机器人模式建主会话应定性 robot: %v %+v", err, main)
+	}
+	if got := a.EffectiveExecMode(main); got != ExecModeRobot {
+		t.Fatalf("定性后机器人默认 agent 不能带偏: %s", got)
+	}
+	side, err := a.NewGatewaySessionMode(1, "支线", ExecModeAgent)
+	if err != nil || side.Kind != SessionKindSide || side.ExecMode != ExecModeAgent {
+		t.Fatalf("选 AGENT 建旁聊应定性 agent: %v %+v", err, side)
+	}
+	legacy, err := a.NewGatewaySession(1, "旧移动端")
+	if err != nil || legacy.ExecMode != ExecModeAgent {
+		t.Fatalf("空模式应按机器人默认定性（旧行为）: %v %+v", err, legacy)
+	}
+	before := len(a.Sessions)
+	if _, err := a.NewGatewaySessionMode(1, "坏模式", "turbo"); err == nil {
+		t.Fatal("非法模式应明示报错")
+	}
+	if len(a.Sessions) != before {
+		t.Fatal("非法模式不应建会话")
+	}
+	// 旧值 quiet/detail 归一（与桌面同口径）。
+	old, err := a.NewGatewaySessionMode(1, "旧值", "quiet")
+	if err != nil || old.ExecMode != ExecModeRobot {
+		t.Fatalf("旧值 quiet 应归一 robot: %v %+v", err, old)
+	}
+}

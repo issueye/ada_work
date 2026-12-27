@@ -905,9 +905,16 @@ func (g *rpcLinkGateway) createSession(ctx context.Context, params json.RawMessa
 	var req struct {
 		BotID int    `json:"botId"`
 		Title string `json:"title"`
+		// ExecMode 是移动端创建前选定的对话模式(批 F):robot/agent
+		// 创建即定性固定;空=不选按默认定性(旧移动端不变)。
+		ExecMode string `json:"execMode"`
 	}
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, rpcLinkInvalid("session.create 参数非法: " + err.Error())
+	}
+	if req.ExecMode != "" && control.NormalizeExecMode(req.ExecMode) == "" {
+		return nil, rpcLinkInvalid("session.create execMode 非法: " + req.ExecMode +
+			"（可选 robot 机器人模式 / agent AGENT 模式，创建时定性后固定）")
 	}
 	b := g.botByID(req.BotID)
 	if b == nil {
@@ -922,7 +929,7 @@ func (g *rpcLinkGateway) createSession(ctx context.Context, params json.RawMessa
 		createErr error
 	)
 	if !g.s.app.OnUI(func() {
-		s, err := g.s.app.NewGatewaySession(req.BotID, req.Title)
+		s, err := g.s.app.NewGatewaySessionMode(req.BotID, req.Title, req.ExecMode)
 		if err != nil {
 			createErr = err
 			return
