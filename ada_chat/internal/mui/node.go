@@ -359,6 +359,10 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 		// 不拉伸会让整列塌成内容高并居中。默认 Stretch,页面
 		// AlignItems 显式覆盖(后写的 attr 胜)。
 		base := []style.Attr{style.Align(style.Stretch), style.Justify(style.Start)}
+		if st.kind == "input" || st.kind == "textarea" {
+			// beta 裸输入框无固有高,行内居中时塌成 0 点不中。
+			base = append(base, style.MinHeight(style.Px(20)))
+		}
 		if p == nil || len(p.attrs) == 0 {
 			return style.Of(base...)
 		}
@@ -497,8 +501,10 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 			}
 		})
 	}
-	// 键盘:聚焦元素上的按键收集为快捷键/文本键回报。
-	el.OnKey(func(ev ui.KeyEvent) bool {
+	// 键盘:聚焦元素上的按键收集为快捷键/文本键回报。输入框的
+	// OnKey 槽是 beta 文本编辑占用,覆盖会打不进字;快捷键冒泡到根。
+	if st.kind != "input" && st.kind != "textarea" {
+		el.OnKey(func(ev ui.KeyEvent) bool {
 		if st.kind == "button" && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
 			p := st.props.Peek()
 			if p == nil || !p.disabled {
@@ -510,11 +516,12 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 				return true
 			}
 		}
-		c.shortcuts[shortcutKey{ev.Mods, ev.Key}] = true
-		c.keys = append(c.keys, keyEvent{ev.Mods, ev.Key})
-		c.bump()
-		return false
-	})
+			c.shortcuts[shortcutKey{ev.Mods, ev.Key}] = true
+			c.keys = append(c.keys, keyEvent{ev.Mods, ev.Key})
+			c.bump()
+			return false
+		})
+	}
 }
 
 // showMenu 记录右键菜单构建函数;菜单本体已由元素 Menu 挂载呈现,

@@ -105,3 +105,24 @@ func TestSidebarLayout(t *testing.T) {
 		t.Logf("%s ok=%v bounds=%+v", name, ok, info.Bounds)
 	}
 }
+
+func TestClickInputThenType(t *testing.T) {
+	draft := ""
+	tt := NewTester(func(c *Context) {
+		Column(c).Fill().Children(func() {
+			Row(c).Height(32).AlignItems(Center).Children(func() {
+				TextInputBase(c, &draft).Grow(1).Basis(0).Label("搜索设置").Placeholder("搜索设置")
+			})
+			Text(c, "结果")
+		})
+	}, 400, 300)
+	tt.Frame()
+	if err := tt.Click("搜索设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("主题色")
+	tt.Frame()
+	if draft != "主题色" {
+		t.Fatalf("draft=%q focused=%v", draft, tt.Focused("搜索设置"))
+	}
+}
