@@ -206,7 +206,7 @@ UI 插件经 `ctx.api.call('host', '<方法>', …)` 调桌面宿主服务，
   宿主 `session` 事件；agent 侧 `ada:session.current()`（同形状，
   经 control 层 `session.create`/`session.prompt` 加法字段声明）；
   总线 `sys/bot/<id>/turn-start|turn-end` attrs（`execMode/kind` +
-  有契约时的 `briefGoal/briefKind`，可 where 过滤）。`brief` 形状与
+  有契约时的 `briefKind`，可 where 过滤；契约目标内容不进总线广播）。`brief` 形状与
   限长、无契约缺省口径单源在技能 `references/ui-plugin.md` §3.1；
   不进 kernel contract v1，状态真相与呈现骨架留宿主。
 - **内容贡献面（批 2/3）**：指令（`command` 槽位）、里程碑

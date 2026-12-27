@@ -102,7 +102,8 @@ func (a *App) publishTurnStart(botID, sessionID, turnID int) {
 		"turnId":    strconv.Itoa(turnID),
 	}
 	// 模式投影 attrs（批 1）：execMode/kind 恒带可 where 过滤，
-	// 有契约另带 briefGoal/briefKind；完整契约不进 attrs（上限）。
+	// 有契约另带 briefKind 分类；契约目标内容不进总线广播，
+	// 完整契约走定向投影不进 attrs。
 	for k, v := range a.turnModeAttrs(sessionID, turnID) {
 		attrs[k] = v
 	}

@@ -111,6 +111,12 @@ ctx.tool(
   兜底);声明了就以声明为准。形状只许小写字母/数字/`-`/`_`,
   写错注册期报错,不静默丢弃。Go 插件在 `tools.ToolDef.Tags` 声明,
   取值同 `tools.TagWrite`/`tools.TagValidation`。
+  **validation 是自报口径**:汇报把该次调用标来源(插件 id)列进
+  验证段,但不单独判契约验证条目完成、不抑制「有写入无验证」
+  风险、不清先前验证失败——宿主核对只认自己观察到的验证(如
+  内置 shell 跑已知验证命令)。声明非 write 但 `readOnly:false`
+  的工具保守按有副作用记 run 日志,中断未等到结果恢复时先核对
+  现状,不因 tag 声明豁免。
 
 ### status=error 的语义(检查类插件必读)
 

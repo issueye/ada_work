@@ -75,8 +75,8 @@ func TestModeProjectionAgentSideNoBrief(t *testing.T) {
 }
 
 // TestBusTurnModeAttrs 守住 turn-start/turn-end attrs 带模式投影:
-// 机器人轮带 briefGoal/briefKind,AGENT 轮只有 execMode/kind,
-// 且 where 过滤能按 execMode 分流。
+// 机器人轮带 briefKind 分类但不广播契约目标 briefGoal,AGENT 轮
+// 只有 execMode/kind,且 where 过滤能按 execMode 分流。
 func TestBusTurnModeAttrs(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
 	robot := &Session{ID: 5, BotID: 1, Kind: SessionKindMain, ExecMode: ExecModeRobot,
@@ -115,8 +115,11 @@ func TestBusTurnModeAttrs(t *testing.T) {
 	if len(starts) != 1 {
 		t.Fatalf("where execMode=robot 应只收到机器人 turn-start: %+v", starts)
 	}
-	if starts[0]["kind"] != "main" || starts[0]["briefGoal"] != "修托盘退出" || starts[0]["briefKind"] != "change" {
+	if starts[0]["kind"] != "main" || starts[0]["briefKind"] != "change" {
 		t.Fatalf("turn-start 模式 attrs 不符: %+v", starts[0])
+	}
+	if _, leaked := starts[0]["briefGoal"]; leaked {
+		t.Fatalf("契约目标不应进总线广播 attrs: %+v", starts[0])
 	}
 	if len(ends) != 2 {
 		t.Fatalf("应收到两条 turn-end: %+v", ends)
@@ -125,11 +128,14 @@ func TestBusTurnModeAttrs(t *testing.T) {
 	for _, e := range ends {
 		bySession[e["sessionId"]] = e
 	}
-	if e := bySession["5"]; e["execMode"] != "robot" || e["briefGoal"] != "修托盘退出" {
+	if e := bySession["5"]; e["execMode"] != "robot" || e["briefKind"] != "change" {
 		t.Fatalf("机器人 turn-end attrs 不符: %+v", e)
 	}
+	if _, leaked := bySession["5"]["briefGoal"]; leaked {
+		t.Fatalf("契约目标不应进总线广播 attrs: %+v", bySession["5"])
+	}
 	if e := bySession["6"]; e["execMode"] != "agent" || e["kind"] != "side" ||
-		e["briefGoal"] != "" || e["briefKind"] != "" {
+		e["briefKind"] != "" {
 		t.Fatalf("AGENT turn-end 不应带 brief attrs: %+v", e)
 	}
 }

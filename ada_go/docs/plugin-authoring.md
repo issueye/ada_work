@@ -313,7 +313,11 @@ export function apply(ctx, config) {
   不要把模型输入交给它展开。
 - 工具 `input` 是 JSON Schema；`readOnly` 参与审批与并行判定；
   `tags: ["write"|"validation"]` 是语义声明（批 4），宿主机器人汇报
-  据此判定改动/验证段，未声明不猜（内置默认名单兜底）；
+  据此判定改动/验证段，未声明不猜（内置默认名单兜底）。
+  `validation` 是自报口径：汇报标来源列进验证段，不单独判契约
+  验证条目完成、不抑制「有写入无验证」风险（宿主核对只认自己
+  观察到的验证命令）；声明非 write 但 `readOnly:false` 的工具
+  保守按有副作用记 run 日志，不因声明豁免；
   返回值可以是字符串，或 `{status, content, details}`。
 - `ada:fs` / `ada:shell` 会经过策略装饰器链：沙箱、workspace、caps、审批仍然生效。
 - 提供带 Go 接口的服务:目前 `control`、`compaction` 与 `session.projection` 支持 TS 侧 `ctx.provide`：

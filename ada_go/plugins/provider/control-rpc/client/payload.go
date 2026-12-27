@@ -104,7 +104,12 @@ type ToolEvent struct {
 	Args json.RawMessage
 	// Tags 是工具语义 tag 快照(批 4,tool/call 载荷的 tags):宿主
 	// 汇报据此判定改动/验证段;旧 agent 不带时为空。
-	Tags    []string
+	Tags []string
+	// ReadOnly 是工具只读声明快照:指针区分已声明 false 与旧
+	// agent 未知(nil);声明非 write 但非只读时宿主保守记副作用。
+	ReadOnly *bool
+	// Source 是工具所属插件 id 快照:自报验证标来源用。
+	Source  string
 	Status  string // running | ok | error
 	Text    string // 结果正文;progress 时是进度摘要
 	Details json.RawMessage
@@ -114,10 +119,12 @@ type ToolEvent struct {
 // ParseToolCall 解析 tool/call 载荷(状态 running)。
 func ParseToolCall(raw json.RawMessage) (ToolEvent, bool) {
 	var info struct {
-		ID   string          `json:"id"`
-		Name string          `json:"name"`
-		Args json.RawMessage `json:"args"`
-		Tags []string        `json:"tags"`
+		ID       string          `json:"id"`
+		Name     string          `json:"name"`
+		Args     json.RawMessage `json:"args"`
+		Tags     []string        `json:"tags"`
+		ReadOnly *bool           `json:"readOnly"`
+		Source   string          `json:"source"`
 	}
 	if json.Unmarshal(raw, &info) != nil || info.ID == "" {
 		return ToolEvent{}, false
@@ -126,7 +133,8 @@ func ParseToolCall(raw json.RawMessage) (ToolEvent, bool) {
 	if name == "" {
 		name = info.ID
 	}
-	return ToolEvent{ID: info.ID, Name: name, Args: info.Args, Tags: info.Tags, Status: "running"}, true
+	return ToolEvent{ID: info.ID, Name: name, Args: info.Args, Tags: info.Tags,
+		ReadOnly: info.ReadOnly, Source: info.Source, Status: "running"}, true
 }
 
 // ParseToolResult 解析 tool/result 与 tool/progress;inProgress 为真时状态
@@ -134,10 +142,12 @@ func ParseToolCall(raw json.RawMessage) (ToolEvent, bool) {
 func ParseToolResult(raw json.RawMessage, inProgress bool) (ToolEvent, bool) {
 	var p struct {
 		Call struct {
-			ID   string          `json:"id"`
-			Name string          `json:"name"`
-			Args json.RawMessage `json:"args"`
-			Tags []string        `json:"tags"`
+			ID       string          `json:"id"`
+			Name     string          `json:"name"`
+			Args     json.RawMessage `json:"args"`
+			Tags     []string        `json:"tags"`
+			ReadOnly *bool           `json:"readOnly"`
+			Source   string          `json:"source"`
 		} `json:"call"`
 		Text    string          `json:"text"`
 		Details json.RawMessage `json:"details"`
@@ -159,7 +169,8 @@ func ParseToolResult(raw json.RawMessage, inProgress bool) (ToolEvent, bool) {
 	if name == "" {
 		name = p.Call.ID
 	}
-	ev := ToolEvent{ID: p.Call.ID, Name: name, Args: p.Call.Args, Tags: p.Call.Tags}
+	ev := ToolEvent{ID: p.Call.ID, Name: name, Args: p.Call.Args, Tags: p.Call.Tags,
+		ReadOnly: p.Call.ReadOnly, Source: p.Call.Source}
 	if inProgress {
 		ev.Status = "running"
 		ev.Text = p.Text

@@ -368,12 +368,15 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 	infos := make([]tools.CallInfo, len(calls))
 	origin := originOf(sess)
 	for i, call := range calls {
+		// 语义 tag/readOnly/source 快照随 tool/call 事件透传宿主
+		// (批 4+评审修复):汇报判定认声明不认工具名猜测,自报
+		// 验证标来源、非只读保守记副作用;未注册工具快照为空/
+		// 未知,宿主按内置默认兜底不猜。
+		tags, readOnly, source := a.tools.SnapshotOf(call.Name)
 		infos[i] = tools.CallInfo{
 			ID: call.ID, Name: call.Name, Args: call.Args,
 			SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID, Origin: origin,
-			// 语义 tag 快照随 tool/call 事件透传宿主(批 4):汇报判定
-			// 认声明,不认工具名猜测;未声明为空,宿主按内置默认兜底。
-			Tags: a.tools.TagsOf(call.Name),
+			Tags: tags, ReadOnly: readOnly, Source: source,
 		}
 		if _, err := sess.Append(session.Event{
 			Type: session.TypeToolCall, TurnID: turn.ID, StepID: stepID,

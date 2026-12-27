@@ -38,6 +38,12 @@ type Handler func(ctx context.Context, call CallInfo) (Result, error)
 // 第三方工具声明后与内置工具同口径进汇报;未声明不猜(宿主只对
 // 内置默认名单兜底,见 ada_chat exec_report)。tag 是自由词表,
 // 这两个是宿主认识的语义,其余 tag 原样透传给展示/索引。
+//
+// validation 是插件自报口径(评审修复):声明只让汇报把该次调用标
+// 来源列进验证段,不单独判契约验证条目完成、不抑制「有写入无
+// 验证」风险——宿主核对只认自己观察到的验证(如内置 shell 跑
+// 已知验证命令)。声明非 write 但 ReadOnly=false 的工具按有副
+// 作用保守记 run 日志,不因 tag 声明豁免。
 const (
 	TagWrite      = "write"
 	TagValidation = "validation"
@@ -109,6 +115,14 @@ type CallInfo struct {
 	// tool/call 事件前从注册表填,宿主落到工具卡片,汇报据此判定
 	// 改动/验证段。旧事件无此字段=未声明,宿主按内置默认兜底。
 	Tags []string `json:"tags,omitempty"`
+	// ReadOnly 是调用时工具声明的只读快照:指针区分「已声明
+	// false」与旧事件「未知」(nil)。声明非 write 但
+	// ReadOnly=false 时宿主保守按有副作用记 run 日志,不因
+	// tag 声明豁免;未知不猜,按旧口径。
+	ReadOnly *bool `json:"readOnly,omitempty"`
+	// Source 是工具所属插件 id 快照:汇报给插件自报验证标
+	// 来源用;未声明为空,宿主明示来源未声明不伪造。
+	Source string `json:"source,omitempty"`
 }
 
 // Result 是工具结果;Content 会回到模型,Details 只给 UI。
@@ -299,13 +313,27 @@ func (r *Registry) List(ctx context.Context) ([]ToolInfo, error) {
 // TagsOf 返回工具声明的语义 tag 快照(副本);未注册/未声明返回 nil。
 // agent-loop 写 tool/call 事件时用它把 tag 随调用透传给宿主。
 func (r *Registry) TagsOf(name string) []string {
+	tags, _, _ := r.SnapshotOf(name)
+	return tags
+}
+
+// SnapshotOf 返回工具声明快照:语义 tag(副本)、只读声明、所属
+// 插件。未注册时 readOnly 为 nil(未知,宿主不猜);已注册时指针
+// 指向声明值,区分「声明 readOnly=false」与未知——声明非 write
+// 但非只读的工具宿主保守按有副作用记。source 为空表示注册方
+// 未声明来源,宿主标来源时明示未声明。
+func (r *Registry) SnapshotOf(name string) (tags []string, readOnly *bool, source string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	def, ok := r.tools[name]
-	if !ok || len(def.Tags) == 0 {
-		return nil
+	if !ok {
+		return nil, nil, ""
 	}
-	return append([]string(nil), def.Tags...)
+	if len(def.Tags) > 0 {
+		tags = append([]string(nil), def.Tags...)
+	}
+	ro := def.ReadOnly
+	return tags, &ro, def.Source
 }
 
 // Restrict 隐藏一组工具;disposer 只撤销自己这一次的隐藏。

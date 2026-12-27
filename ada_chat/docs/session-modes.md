@@ -20,7 +20,7 @@
 
 ## 插件模式感知（批 1 只读投影）
 
-- `execMode`/`kind`/`brief`（契约限长投影、无契约缺省）透出到 UI 插件快照（`host.sessions.list/current`、`host.bots.list.defaultExecMode`）、`message.renderer` props、宿主 `session` 事件、总线 turn 事件 attrs（`execMode/kind/briefGoal/briefKind`）与 agent 侧 `ada:session.current()`；插件按模式分流不解析 preamble 文案。形状/限长口径单源：技能 `ui-plugin.md` §3.1。状态真相与呈现骨架仍留宿主，内容贡献的注册面不在本批。
+- `execMode`/`kind`/`brief`（契约限长投影、无契约缺省）透出到 UI 插件快照（`host.sessions.list/current`、`host.bots.list.defaultExecMode`）、`message.renderer` props、宿主 `session` 事件、总线 turn 事件 attrs（`execMode/kind/briefKind`，契约目标内容不广播）与 agent 侧 `ada:session.current()`；插件按模式分流不解析 preamble 文案。形状/限长口径单源：技能 `ui-plugin.md` §3.1。状态真相与呈现骨架仍留宿主，内容贡献的注册面不在本批。
 
 ## 插件内容贡献（批 2 指令/里程碑、批 3 汇报段/preamble 段）
 

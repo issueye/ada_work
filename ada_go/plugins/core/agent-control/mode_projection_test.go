@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
@@ -91,4 +92,110 @@ func TestModeProjectionCreatePrompt(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].ExecMode != "robot" || list[0].Kind != "main" {
 		t.Fatalf("session.list 应带模式投影: %+v err=%v", list, err)
 	}
+}
+
+// 评审 9:ExecMode/Kind 枚举外明示拒绝(不透出),旧值归一,
+// brief 非法 Kind 丢弃归 custom 不拒绝整轮。
+func TestModeProjectionValidation(t *testing.T) {
+	runner := &modeMetaRunner{}
+	_, c := mount(t, func(reg *session.Registry) seamagent.Runner {
+		runner.reg = reg
+		return runner
+	})
+	ctx := context.Background()
+	if _, err := c.Create(ctx, control.CreateRequest{
+		ExecMode: strings.Repeat("x", 500)}); err == nil ||
+		!strings.Contains(err.Error(), "execMode 非法") {
+		t.Fatalf("非法 execMode 应明示拒绝: %v", err)
+	}
+	if _, err := c.Create(ctx, control.CreateRequest{
+		ExecMode: "robot", Kind: "evil"}); err == nil ||
+		!strings.Contains(err.Error(), "kind 非法") {
+		t.Fatalf("非法 kind 应明示拒绝: %v", err)
+	}
+	// 旧值归一透出。
+	info, err := c.Create(ctx, control.CreateRequest{ExecMode: "quiet", Kind: "main"})
+	if err != nil || info.ExecMode != "robot" {
+		t.Fatalf("旧值 quiet 应归一 robot: %+v err=%v", info, err)
+	}
+	// 非法 prompt 不执行、不污染已有投影。
+	if _, err := c.Prompt(ctx, control.PromptRequest{
+		SessionID: info.ID, Text: "x", ExecMode: "robot", Kind: strings.Repeat("k", 200),
+	}); err == nil || !strings.Contains(err.Error(), "kind 非法") {
+		t.Fatalf("非法 kind prompt 应明示拒绝: %v", err)
+	}
+	// brief 非法 Kind/条目 Kind 净化丢弃,整轮照常。
+	if _, err := c.Prompt(ctx, control.PromptRequest{
+		SessionID: info.ID, Text: "修托盘", ExecMode: "robot", Kind: "main",
+		Brief: &control.BriefInfo{Goal: "修托盘", Kind: "evil-kind",
+			Acceptance: []control.BriefItem{{ID: "A1", Text: "测试", Kind: "evil"}}},
+	}); err != nil {
+		t.Fatalf("brief Kind 非法应净化不拒绝整轮: %v", err)
+	}
+	runner.mu.Lock()
+	defer runner.mu.Unlock()
+	if len(runner.metas) != 1 {
+		t.Fatalf("非法 prompt 不应执行,只应跑一轮: %d", len(runner.metas))
+	}
+	brief := runner.metas[0].Brief
+	if brief == nil || brief.Kind != "" || len(brief.Acceptance) != 1 ||
+		brief.Acceptance[0].Kind != "custom" {
+		t.Fatalf("brief Kind 应净化丢弃/归 custom: %+v", brief)
+	}
+}
+
+// slowModeRunner 让每轮 Run 稍停,给并发读留出窗口。
+type slowModeRunner struct{ modeMetaRunner }
+
+func (f *slowModeRunner) Run(ctx context.Context, sess session.Session, text string) (seamagent.Result, error) {
+	time.Sleep(time.Millisecond)
+	return f.modeMetaRunner.Run(ctx, sess, text)
+}
+
+// 评审 7:prompt 逐轮刷新投影赋值与 list/load/history/inject
+// 并发读不竞态(go test -race 守住;锁外赋值会变红)。
+func TestModeProjectionConcurrentAccess(t *testing.T) {
+	runner := &slowModeRunner{}
+	_, c := mount(t, func(reg *session.Registry) seamagent.Runner {
+		runner.reg = reg
+		return runner
+	})
+	ctx := context.Background()
+	info, err := c.Create(ctx, control.CreateRequest{ExecMode: "robot", Kind: "main"})
+	if err != nil {
+		t.Fatalf("create 失败: %v", err)
+	}
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				_, _ = c.List(ctx)
+				_, _ = c.Load(ctx, info.ID)
+				_, _ = c.History(ctx, info.ID)
+				_ = c.Inject(ctx, control.InjectRequest{SessionID: info.ID, Text: "补充"})
+			}
+		}()
+	}
+	for i := 0; i < 30; i++ {
+		req := control.PromptRequest{SessionID: info.ID, Text: "继续",
+			ExecMode: "robot", Kind: "main"}
+		if i%2 == 0 {
+			req.Brief = &control.BriefInfo{Goal: "修托盘", Kind: "change"}
+		}
+		if _, err := c.Prompt(ctx, req); err != nil {
+			close(stop)
+			wg.Wait()
+			t.Fatalf("prompt %d 失败: %v", i, err)
+		}
+	}
+	close(stop)
+	wg.Wait()
 }

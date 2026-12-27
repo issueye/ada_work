@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/hostmod"
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_jsrt/pluginhost"
 )
@@ -50,18 +51,20 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 		}
 		meta := sess.Meta()
 		// 模式感知只读投影(批 1):宿主声明过才带键,未声明/无契约
-		// 缺省不伪造,插件据此按机器人/AGENT、主/旁聊分流。
+		// 缺省不伪造,插件据此按机器人/AGENT、主/旁聊分流。透出
+		// 前枚举净化+限长:Meta 可能由旧数据/其它路径写入,非法
+		// ExecMode/Kind 丢弃不透出,brief 走 Clipped 收口。
 		out := map[string]any{
 			"id": sess.ID(), "title": meta.Title, "workspace": meta.Workspace,
 		}
-		if meta.ExecMode != "" {
-			out["execMode"] = meta.ExecMode
+		if mode := control.NormalizeExecMode(meta.ExecMode); mode != "" {
+			out["execMode"] = mode
 		}
-		if meta.Kind != "" {
-			out["kind"] = meta.Kind
+		if kind := control.NormalizeKind(meta.Kind); kind != "" {
+			out["kind"] = kind
 		}
 		if meta.Brief != nil {
-			out["brief"] = meta.Brief
+			out["brief"] = meta.Brief.Clipped()
 		}
 		b, err := json.Marshal(out)
 		if err != nil {

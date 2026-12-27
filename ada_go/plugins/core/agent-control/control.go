@@ -107,17 +107,78 @@ func (s *Service) hello(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(control.HelloReply{Server: "ada"})
 }
 
+// validateModeProjection 校验宿主声明的模式投影:ExecMode/Kind
+// 枚举外(含超长任意字符串)明示 Invalid 拒绝,不静默透出到
+// Meta/ada:session.current();旧值 detail/quiet 归一。brief 只
+// 做体积上限校验(防超大载荷),内容限长与 Kind 净化由
+// BriefInfo.Clipped 收口丢弃,不因投影瑕疵拒绝整轮。返回归一
+// 后的 execMode/kind(空=未声明)。
+func validateModeProjection(execMode, kind string, brief *control.BriefInfo) (string, string, error) {
+	mode := ""
+	if execMode != "" {
+		mode = control.NormalizeExecMode(execMode)
+		if mode == "" {
+			return "", "", control.Invalid("execMode 非法: " + clipForError(execMode) +
+				"(只许 robot/agent,旧值 detail/quiet 归一)")
+		}
+	}
+	normalizedKind := ""
+	if kind != "" {
+		normalizedKind = control.NormalizeKind(kind)
+		if normalizedKind == "" {
+			return "", "", control.Invalid("kind 非法: " + clipForError(kind) +
+				"(只许 main/side/task)")
+		}
+	}
+	if brief != nil {
+		if len([]rune(brief.Goal)) > 2000 || len(brief.Deliverables) > 64 ||
+			len(brief.Acceptance) > 64 || len(brief.Boundaries) > 64 ||
+			len(brief.Decisions) > 64 {
+			return "", "", control.Invalid("brief 投影超限(goal ≤2000 字、条目/边界/需拍板各 ≤64)")
+		}
+		for _, items := range [][]control.BriefItem{brief.Deliverables, brief.Acceptance} {
+			for _, it := range items {
+				if len([]rune(it.ID)) > 128 || len([]rune(it.Text)) > 2000 ||
+					len([]rune(it.Kind)) > 64 {
+					return "", "", control.Invalid("brief 条目超限(id ≤128、text ≤2000、kind ≤64 字)")
+				}
+			}
+		}
+		for _, list := range [][]string{brief.Boundaries, brief.Decisions} {
+			for _, v := range list {
+				if len([]rune(v)) > 2000 {
+					return "", "", control.Invalid("brief 边界/需拍板条目超限(≤2000 字)")
+				}
+			}
+		}
+	}
+	return mode, normalizedKind, nil
+}
+
+// clipForError 截断错误信息里回显的非法值,防超长字符串刷日志。
+func clipForError(v string) string {
+	r := []rune(v)
+	if len(r) > 32 {
+		return fmt.Sprintf("%q…", string(r[:32]))
+	}
+	return fmt.Sprintf("%q", v)
+}
+
 func (s *Service) create(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	var req control.CreateRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, control.Invalid("session.create 参数非法: " + err.Error())
 	}
+	mode, kind, verr := validateModeProjection(req.ExecMode, req.Kind, nil)
+	if verr != nil {
+		return nil, verr
+	}
 	if s.runner == nil {
 		return nil, control.Unimplemented("没有 agent.runner")
 	}
 	// 模式投影(批 1)随创建落 Meta:ada:session.current() 只读透出,
-	// 宿主未声明时为空不伪造。
-	meta := session.Meta{Title: req.Title, ExecMode: req.ExecMode, Kind: req.Kind}
+	// 宿主未声明时为空不伪造;声明值已枚举校验归一。
+	meta := session.Meta{Title: req.Title, ExecMode: mode, Kind: kind}
 	if req.Cwd != "" {
 		id, err := s.bindWorkspace(ctx, req.Cwd)
 		if err != nil {
@@ -303,10 +364,11 @@ func (s *Service) history(ctx context.Context, raw json.RawMessage) (json.RawMes
 // session.history 共用,保证「回放」和「单独取历史」看到同一份内容。
 func (s *Service) updates(ctx context.Context, id string) ([]control.Update, error) {
 	m := s.getOrResume(ctx, id)
-	if m == nil || m.sess == nil {
+	sess := s.sessOf(m)
+	if sess == nil {
 		return nil, control.Invalid("会话不存在: " + id)
 	}
-	events, err := m.sess.Events(0, 0)
+	events, err := sess.Events(0, 0)
 	if err != nil {
 		return nil, control.Unavailable("读取会话历史失败: " + err.Error())
 	}
@@ -328,7 +390,7 @@ func (s *Service) list() (json.RawMessage, error) {
 	sort.Strings(ids)
 	out := make([]control.SessionInfo, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, s.info(id, s.sessions[id]))
+		out = append(out, s.infoLocked(id, s.sessions[id]))
 	}
 	s.mu.Unlock()
 	return json.Marshal(out)
@@ -340,13 +402,21 @@ func (s *Service) inject(ctx context.Context, raw json.RawMessage) (json.RawMess
 		return nil, control.Invalid("session.inject 需要 sessionId 与 text")
 	}
 	m := s.getOrResume(ctx, req.SessionID)
-	if m == nil || m.sess == nil {
+	// sess/cancel 锁内快照:与 prompt 的投影刷新赋值互斥,不竞态。
+	s.mu.Lock()
+	var sess session.Session
+	running := false
+	if m != nil {
+		sess, running = m.sess, m.cancel != nil
+	}
+	s.mu.Unlock()
+	if sess == nil {
 		return nil, control.Invalid("会话不存在: " + req.SessionID)
 	}
-	if m.cancel == nil {
+	if !running {
 		return nil, control.Invalid("会话没有进行中的 prompt")
 	}
-	turn := m.sess.Turn()
+	turn := sess.Turn()
 	// 极简 runner 可能没有写 turn/start；注入只需要在下一步被 render 读到，
 	// TurnID 为空不影响 agent-loop 按事件顺序组装。
 	msg := llm.Message{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: req.Text}}}
@@ -354,7 +424,7 @@ func (s *Service) inject(ctx context.Context, raw json.RawMessage) (json.RawMess
 	if err != nil {
 		return nil, control.Invalid("session.inject 编码失败: " + err.Error())
 	}
-	if _, err := m.sess.Append(session.Event{
+	if _, err := sess.Append(session.Event{
 		Type: session.TypeUserMessage, TurnID: turn.ID, Data: data, Source: "control.inject",
 	}); err != nil {
 		return nil, control.Unavailable("写入注入上下文失败: " + err.Error())
@@ -400,6 +470,13 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	if req.Text == "" && len(req.Images) == 0 {
 		return nil, control.Invalid("session.prompt 需要 text 或 image")
 	}
+	// 模式投影先校验再动会话:非法枚举明示拒绝,整轮不执行、
+	// 不污染 Meta;归一值回填 req 供下方刷新。
+	mode, kind, verr := validateModeProjection(req.ExecMode, req.Kind, req.Brief)
+	if verr != nil {
+		return nil, verr
+	}
+	req.ExecMode, req.Kind = mode, kind
 	m := s.getOrResume(ctx, req.SessionID)
 	if m == nil {
 		return nil, control.Invalid("会话不存在: " + req.SessionID)
@@ -424,20 +501,22 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	seq := m.seq
 	m.cancel = cancel
 	m.updatedAt = time.Now()
-	s.mu.Unlock()
-
 	// 本轮模式投影(批 1)在 Run 之前刷新到会话 Meta:工具调用里
 	// ada:session.current() 读到的就是本轮模式与契约。声明了任一
 	// 字段即整份以本轮为准(Brief 缺省=本轮无契约,清上一轮不串轮);
-	// 全缺省(旧宿主/直连客户端)保留已有投影。
+	// 全缺省(旧宿主/直连客户端)保留已有投影。赋值必须在锁内:
+	// list/load/info/inject/updates 并发读 m.sess,锁外赋值竞态。
+	// 本轮后续一律用锁内快照 sess,不再回读 m.sess。
 	if req.ExecMode != "" || req.Kind != "" || req.Brief != nil {
 		m.sess = withModeProjection(m.sess, req)
 	}
+	sess := m.sess
+	s.mu.Unlock()
 
 	// 开场上下文必须在 Run 之前写:agent-loop 在 Run 一开始就追加 user 问题,
 	// 而会话是 append-only——写晚了就只能排在问题之后(session.inject 就是这样)。
 	// 写入失败就整轮失败:顺序与本轮起点已经破坏,静默降级会让模型拿到错的历史。
-	if lerr := appendLeading(m.sess, req.Leading); lerr != nil {
+	if lerr := appendLeading(sess, req.Leading); lerr != nil {
 		cancel()
 		s.mu.Lock()
 		if m.seq == seq {
@@ -479,12 +558,12 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 
 	var updates <-chan session.Event
 	var dispose contract.Dispose
-	if s.bus != nil && m.sess != nil {
+	if s.bus != nil && sess != nil {
 		from := uint64(1)
-		if events, eerr := m.sess.Events(0, 0); eerr == nil && len(events) > 0 {
+		if events, eerr := sess.Events(0, 0); eerr == nil && len(events) > 0 {
 			from = events[len(events)-1].Seq + 1
 		}
-		updates, dispose = m.sess.Subscribe(from)
+		updates, dispose = sess.Subscribe(from)
 	}
 	stop := make(chan struct{})
 	sessionDone := make(chan struct{})
@@ -582,11 +661,11 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 
 	var res seamagent.Result
 	var err error
-	if meta := m.sess.Meta(); meta.Depth > 0 {
+	if meta := sess.Meta(); meta.Depth > 0 {
 		// 子会话续聊(桌面抽屉直发):按创建/续派时落盘的档案范围
 		// 续跑,不因续聊放宽工具面。旧子会话无范围记录时明示拒绝,
 		// 指引在父会话续派(范围按档案重施并补写记录)。
-		scope, ok := latestScopeRecord(m.sess)
+		scope, ok := latestScopeRecord(sess)
 		if !ok {
 			err = control.Invalid("该子会话没有档案范围记录(旧版本创建),不能在此直发续聊;请在父会话让机器人续派同一子会话(childSessionId=" + req.SessionID + "),之后即可在此继续")
 		} else if scoped, ok := s.runner.(seamagent.ScopedRunner); !ok {
@@ -598,7 +677,7 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 			if maxSteps == 0 {
 				maxSteps = 120
 			}
-			res, err = scoped.RunScoped(runCtx, m.sess, req.Text, seamagent.RunOptions{
+			res, err = scoped.RunScoped(runCtx, sess, req.Text, seamagent.RunOptions{
 				Model: scope.Model, PromptSuffix: scope.PromptSuffix,
 				Tools: scope.Tools, MaxSteps: maxSteps,
 			})
@@ -608,9 +687,9 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 		for _, img := range req.Images {
 			imgs = append(imgs, seamagent.Image{MimeType: img.MimeType, Data: img.Data})
 		}
-		res, err = s.runner.(seamagent.ImageRunner).RunImages(runCtx, m.sess, req.Text, imgs)
+		res, err = s.runner.(seamagent.ImageRunner).RunImages(runCtx, sess, req.Text, imgs)
 	} else {
-		res, err = s.runner.Run(runCtx, m.sess, req.Text)
+		res, err = s.runner.Run(runCtx, sess, req.Text)
 	}
 	cancel()
 	if updates != nil {
@@ -764,7 +843,27 @@ func (s *Service) close(raw json.RawMessage) (json.RawMessage, error) {
 	return json.RawMessage(`{}`), nil
 }
 
+// sessOf 锁内快照 managed.sess:prompt/load 的投影刷新赋值与
+// 并发读(list/info/inject/updates)互斥,不竞态。m 为 nil 返回 nil。
+func (s *Service) sessOf(m *managed) session.Session {
+	if m == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return m.sess
+}
+
+// info 锁内读 managed 快照拼会话信息;调用方已持锁时用 infoLocked。
 func (s *Service) info(id string, m *managed) control.SessionInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.infoLocked(id, m)
+}
+
+// infoLocked 同 info,调用方持 s.mu。模式投影透出前枚举净化:
+// Meta 里的非法/旧值不原样透出(旧值归一,未知丢弃)。
+func (s *Service) infoLocked(id string, m *managed) control.SessionInfo {
 	title := ""
 	info := control.SessionInfo{ID: id}
 	if m != nil && m.sess != nil {
@@ -772,8 +871,8 @@ func (s *Service) info(id string, m *managed) control.SessionInfo {
 		title = meta.Title
 		// 模式投影(批 1)随会话信息透出:与聚合网关填写的同名字段
 		// 同口径,直连 agent 的 session.list/load 也能按模式分流。
-		info.Kind = meta.Kind
-		info.ExecMode = meta.ExecMode
+		info.Kind = control.NormalizeKind(meta.Kind)
+		info.ExecMode = control.NormalizeExecMode(meta.ExecMode)
 	}
 	info.Title = title
 	if m != nil {

@@ -120,19 +120,40 @@ type BriefItem struct {
 	Kind string `json:"kind,omitempty"`
 }
 
-// Clipped 返回限长后的投影副本(goal ≤200 rune、条目文本 ≤120、
-// 交付/验收各 ≤8 条、边界/需拍板各 ≤4 条,截断带省略号);nil 返回
-// nil。控制层写入 Meta 前用它收口,宿主声明再长也不撑爆投影面。
+// Clipped 返回限长净化后的投影副本(goal ≤200 rune、条目文本
+// ≤120、条目 id ≤32、交付/验收各 ≤8 条、边界/需拍板各 ≤4 条,
+// 截断带省略号);nil 返回 nil。控制层写入 Meta 前用它收口,宿主
+// 声明再长也不撑爆投影面。Kind/条目 Kind 枚举净化(词表见
+// seam/control vocab,此处本地白名单避免 seam 间耦合):非法
+// 契约分类丢弃、非法条目类别归 custom,不透出任意字符串。
 func (b *BriefInfo) Clipped() *BriefInfo {
 	if b == nil {
 		return nil
 	}
-	out := &BriefInfo{Goal: clipRunes(b.Goal, 200), Kind: b.Kind}
+	out := &BriefInfo{Goal: clipRunes(b.Goal, 200), Kind: clipBriefKind(b.Kind)}
 	out.Deliverables = clipBriefItems(b.Deliverables)
 	out.Acceptance = clipBriefItems(b.Acceptance)
 	out.Boundaries = clipBriefStrings(b.Boundaries)
 	out.Decisions = clipBriefStrings(b.Decisions)
 	return out
+}
+
+// clipBriefKind 净化契约分类:只留 change/analysis/answer。
+func clipBriefKind(kind string) string {
+	switch kind {
+	case "change", "analysis", "answer":
+		return kind
+	}
+	return ""
+}
+
+// clipBriefItemKind 净化条目类别:枚举外归 custom 不透出原文。
+func clipBriefItemKind(kind string) string {
+	switch kind {
+	case "change", "validation", "conclusion", "disclosure", "custom":
+		return kind
+	}
+	return "custom"
 }
 
 func clipBriefItems(items []BriefItem) []BriefItem {
@@ -144,7 +165,8 @@ func clipBriefItems(items []BriefItem) []BriefItem {
 	}
 	out := make([]BriefItem, 0, len(items))
 	for _, it := range items {
-		out = append(out, BriefItem{ID: it.ID, Text: clipRunes(it.Text, 120), Kind: it.Kind})
+		out = append(out, BriefItem{ID: clipRunes(it.ID, 32),
+			Text: clipRunes(it.Text, 120), Kind: clipBriefItemKind(it.Kind)})
 	}
 	return out
 }

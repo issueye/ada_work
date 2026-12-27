@@ -58,3 +58,23 @@ func TestAskParamsNormalizedAndTimeout(t *testing.T) {
 		t.Fatalf("封顶 = %v", got)
 	}
 }
+
+// 评审 2:tool/call 与 tool/result 载荷的 readOnly/source 快照
+// 透传;旧载荷无字段时 readOnly 为 nil(未知不猜)。
+func TestParseToolSnapshotFields(t *testing.T) {
+	ev, ok := client.ParseToolCall(json.RawMessage(
+		`{"id":"c1","name":"acme_verify","args":{},"tags":["validation"],"readOnly":false,"source":"acme-plugin"}`))
+	if !ok || ev.ReadOnly == nil || *ev.ReadOnly || ev.Source != "acme-plugin" ||
+		len(ev.Tags) != 1 {
+		t.Fatalf("ParseToolCall 快照不符: %+v ok=%v", ev, ok)
+	}
+	ev, ok = client.ParseToolResult(json.RawMessage(
+		`{"call":{"id":"c1","name":"acme_verify","tags":["validation"],"readOnly":true,"source":"acme-plugin"},"result":{"status":"ok","content":[]}}`), false)
+	if !ok || ev.ReadOnly == nil || !*ev.ReadOnly || ev.Source != "acme-plugin" {
+		t.Fatalf("ParseToolResult 快照不符: %+v ok=%v", ev, ok)
+	}
+	ev, ok = client.ParseToolCall(json.RawMessage(`{"id":"c2","name":"old_tool"}`))
+	if !ok || ev.ReadOnly != nil || ev.Source != "" {
+		t.Fatalf("旧载荷 readOnly 应为 nil 未知: %+v ok=%v", ev, ok)
+	}
+}

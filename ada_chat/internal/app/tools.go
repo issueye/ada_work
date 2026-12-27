@@ -28,7 +28,14 @@ type ToolCall struct {
 	Images []ImageAttachment `json:"images,omitempty"`
 	// Tags 是调用时工具声明的语义 tag 快照(批 4,write/validation):
 	// 汇报改动/验证段据此判定;旧记录为空,按内置默认名单兜底。
+	// validation 只是插件自报:汇报标来源,不单独判契约完成。
 	Tags []string `json:"tags,omitempty"`
+	// ReadOnly 是调用时工具只读声明快照:指针区分已声明 false
+	// 与旧记录未知(nil);声明非 write 但非只读时保守按有副
+	// 作用记 run 日志。
+	ReadOnly *bool `json:"readOnly,omitempty"`
+	// Source 是工具所属插件 id 快照:自报验证标来源;空=未声明。
+	Source string `json:"source,omitempty"`
 }
 
 // ToolImage 是工具结果里携带的一张图片的原始字节;宿主落盘后再写进 ToolCall.Images。
@@ -43,6 +50,8 @@ type ToolEvent struct {
 	Name     string
 	Args     string
 	Tags     []string
+	ReadOnly *bool
+	Source   string
 	Details  string
 	Status   string
 	Text     string

@@ -37,12 +37,35 @@ const (
 	briefStringMaxRune = 120
 )
 
+// briefKindOf 净化契约分类:只透出 change/analysis/answer,
+// 旧数据空/非法值丢弃不透出(投影面不带任意长字符串)。
+func briefKindOf(kind string) string {
+	switch kind {
+	case "change", "analysis", "answer":
+		return kind
+	}
+	return ""
+}
+
+// briefItemKindOf 净化条目类别:只透出结构化类别全集,非法值
+// 按 custom(只认 plan 关联,不猜)不原样透出。
+func briefItemKindOf(kind string) string {
+	switch kind {
+	case BriefItemChange, BriefItemValidation, BriefItemConclusion,
+		BriefItemDisclosure, BriefItemCustom:
+		return kind
+	}
+	return BriefItemCustom
+}
+
 // BriefInfoOf 把契约折成只读投影；nil 契约返回 nil（缺省，不伪造）。
+// Kind/条目 Kind 枚举净化、条目 id 限长:非法值丢弃/归 custom,
+// 不把任意字符串透出到插件投影面。
 func BriefInfoOf(b *TaskBrief) *BriefInfo {
 	if b == nil {
 		return nil
 	}
-	out := &BriefInfo{Goal: Clip(b.Goal, briefGoalMaxRunes), Kind: b.Kind}
+	out := &BriefInfo{Goal: Clip(b.Goal, briefGoalMaxRunes), Kind: briefKindOf(b.Kind)}
 	out.Deliverables = clipBriefItems(b.Deliverables)
 	out.Acceptance = clipBriefItems(b.Acceptance)
 	out.Boundaries = clipBriefStrings(b.Boundaries)
@@ -59,7 +82,7 @@ func clipBriefItems(items []BriefItem) []BriefItem {
 	}
 	out := make([]BriefItem, 0, len(items))
 	for _, it := range items {
-		out = append(out, BriefItem{ID: it.ID, Text: Clip(it.Text, briefItemMaxRunes), Kind: briefItemKind(it)})
+		out = append(out, BriefItem{ID: Clip(it.ID, 32), Text: Clip(it.Text, briefItemMaxRunes), Kind: briefItemKindOf(briefItemKind(it))})
 	}
 	return out
 }
@@ -99,8 +122,9 @@ type ModeProjection struct {
 }
 
 // SessionModeProjection 折算会话级投影：有效模式、类型、最近一轮
-// 契约（从最后一条消息往前找第一份 Brief）。AGENT 会话没有契约，
-// Brief 为 nil。s 为 nil 时返回零值。
+// 契约。只认最后一条 assistant 消息(最近一轮)带的契约:最近一
+// 轮无契约(AGENT 轮/摘要轮/旧数据)时 Brief 为 nil,不回扫展示
+// 更早轮次的过期契约。AGENT 会话 Brief 恒 nil。s 为 nil 返回零值。
 func (a *App) SessionModeProjection(s *Session) ModeProjection {
 	if s == nil {
 		return ModeProjection{}
@@ -112,18 +136,27 @@ func (a *App) SessionModeProjection(s *Session) ModeProjection {
 		return p
 	}
 	for i := len(s.Messages) - 1; i >= 0; i-- {
-		if m := s.Messages[i]; m != nil && m.Brief != nil {
-			p.Brief = BriefInfoOf(m.Brief)
-			break
+		m := s.Messages[i]
+		if m == nil || m.Role != RoleAssistant {
+			continue
 		}
+		// 最近一轮定性:该轮模式快照非机器人(或无契约)即无
+		// 投影,不借旧轮契约。旧消息无模式快照时按会话有效
+		// 模式(上方已门控机器人)。
+		if mode := NormalizeExecMode(m.ExecMode); mode != "" && mode != ExecModeRobot {
+			return p
+		}
+		p.Brief = BriefInfoOf(m.Brief)
+		return p
 	}
 	return p
 }
 
 // TurnModeProjection 折算一轮的投影：模式取该轮消息的快照（旧消息
-// 无快照时回退会话有效模式），brief 取该轮契约。会话不存在返回零值；
-// 轮次消息找不到时退回会话级投影（brief 为最近一轮契约），不伪造
-// 本轮契约的场景只发生在调用方传错 turn id，投影仍是该会话真实状态。
+// 无快照时回退会话有效模式），brief 取该轮契约（无契约轮 nil，
+// 不借旧轮）。会话不存在返回零值；轮次消息找不到时只给会话级
+// 模式/类型、brief 为 nil——不拿最近一轮契约冒充该轮,过期投影
+// 不展示。
 func (a *App) TurnModeProjection(sessionID, turnID int) ModeProjection {
 	s := a.SessionByID(sessionID)
 	if s == nil {
@@ -140,24 +173,24 @@ func (a *App) TurnModeProjection(sessionID, turnID int) ModeProjection {
 			}
 		}
 	}
-	return a.SessionModeProjection(s)
+	p := a.SessionModeProjection(s)
+	p.Brief = nil
+	return p
 }
 
 // turnModeAttrs 把一轮投影折成总线 attrs：execMode/kind 恒带（可
-// where 过滤分流），有契约时另带 briefGoal/briefKind 摘要。attrs 有
-// 项数与字节上限，完整契约不进 attrs，走 ada:session.current /
-// host.sessions.current。会话不存在时返回 nil（调用方不加字段）。
+// where 过滤分流），有契约时另带 briefKind 分类。契约目标内容
+// (briefGoal)不进总线广播:总线订阅者面宽,目标原文可能含敏感
+// 内容,只走 ada:session.current / host.sessions.current 的定向
+// 投影。attrs 有项数与字节上限。会话不存在时返回 nil。
 func (a *App) turnModeAttrs(sessionID, turnID int) map[string]string {
 	if a.SessionByID(sessionID) == nil {
 		return nil
 	}
 	p := a.TurnModeProjection(sessionID, turnID)
 	attrs := map[string]string{"execMode": p.ExecMode, "kind": p.Kind}
-	if p.Brief != nil {
-		attrs["briefGoal"] = p.Brief.Goal
-		if p.Brief.Kind != "" {
-			attrs["briefKind"] = p.Brief.Kind
-		}
+	if p.Brief != nil && p.Brief.Kind != "" {
+		attrs["briefKind"] = p.Brief.Kind
 	}
 	return attrs
 }

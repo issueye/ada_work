@@ -223,4 +223,17 @@ func TestToolTagsNormalizeAndSnapshot(t *testing.T) {
 	if got := reg.TagsOf("missing"); got != nil {
 		t.Fatalf("未注册工具 TagsOf 应为 nil: %v", got)
 	}
+	// SnapshotOf:已注册工具 readOnly 指针区分声明 false 与未知,
+	// source 透传供自报验证标来源/保守副作用判定。
+	if _, err := reg.Register(tools.ToolDef{Name: "acme_verify", Source: "acme-plugin",
+		ReadOnly: false, Tags: []string{"validation"}, Handler: handler}); err != nil {
+		t.Fatal(err)
+	}
+	tags, readOnly, source := reg.SnapshotOf("acme_verify")
+	if len(tags) != 1 || readOnly == nil || *readOnly || source != "acme-plugin" {
+		t.Fatalf("SnapshotOf 不符: tags=%v readOnly=%v source=%q", tags, readOnly, source)
+	}
+	if _, readOnly, _ := reg.SnapshotOf("missing"); readOnly != nil {
+		t.Fatal("未注册工具 readOnly 应为 nil(未知不猜)")
+	}
 }

@@ -32,6 +32,14 @@ const robotPreamble = "【机器人模式】像同事接活一样:先用一两�
 // 宿主不 import agent 实现,只认线形状字符串。工具注册时声明
 // tags:["write"|"validation"],随 tool/call 事件快照到卡片,汇报
 // 据此判定改动/验证段——第三方工具声明后同口径进段。
+//
+// validation 声明是插件自报(评审修复):只让汇报把该次调用标
+// 来源列进验证段,不单独判契约验证条目完成、不抑制「有写入无
+// 验证」风险、也不清掉先前的验证失败——否则任何插件声明一个
+// validation 工具跑出 ok 就能伪造「已验证」。宿主核对只认自己
+// 观察到的验证:未声明 tag 的内置 shell 跑已知验证命令(命令与
+// 结局都在宿主记录里)。自报失败仍保守记风险/未完成:伪造失败
+// 只会让汇报更保守,不冒充达成。
 const (
 	toolTagWrite      = "write"
 	toolTagValidation = "validation"
@@ -84,11 +92,13 @@ func captureRobotAck(m *Message) {
 	m.AckFallback = false
 }
 
-// isValidationTool 判定验证段:声明 validation tag 的直接算;声明了
-// tag 但没有 validation 的不算(声明为准)。未声明 tag 时只走一条
-// 内置兜底:shell 工具跑已知验证命令(run_shell 本身是通用执行,
-// 不能无条件声明 validation,命令级判定只保留在这一条并明示)。
-// 名字含 test/check 的未声明工具不再猜——声明 tag 才是通道。
+// isValidationTool 判定验证段展示:声明 validation tag 的进段
+// (自报口径,标来源,见 declaredValidation);声明了 tag 但没有
+// validation 的不算(声明为准)。未声明 tag 时只走一条内置兜底:
+// shell 工具跑已知验证命令(run_shell 本身是通用执行,不能无条
+// 件声明 validation,命令级判定只保留在这一条并明示),这条是
+// 宿主观察到的验证,契约核对与无验证风险只认它。名字含
+// test/check 的未声明工具不再猜——声明 tag 才是通道。
 func isValidationTool(c *ToolCall) bool {
 	if c == nil {
 		return false
@@ -106,6 +116,24 @@ func isValidationTool(c *ToolCall) bool {
 		}
 	}
 	return false
+}
+
+// declaredValidation 报告这次验证是不是插件自报(声明了
+// validation tag)。自报验证只标来源展示,不作契约完成证据、
+// 不抑制无验证风险、不清先前失败;宿主观察验证(内置 shell
+// 已知验证命令,未声明 tag)才作数。
+func declaredValidation(c *ToolCall) bool {
+	return c != nil && len(c.Tags) > 0 && toolHasTag(c, toolTagValidation)
+}
+
+// selfReportedValidationLabel 给自报验证拼来源后缀:来源取工具
+// 所属插件快照,未声明明示未声明,不伪造出处。
+func selfReportedValidationLabel(c *ToolCall) string {
+	src := Clip(c.Source, 60)
+	if src == "" {
+		src = "来源未声明"
+	}
+	return "（插件自报·来源 " + src + "，未经宿主核对）"
 }
 
 // buildExecReport 在回合收尾时拼产物化汇报。结论取最终正文首段;
@@ -144,7 +172,9 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	var gathered []string
 	changedFiles := map[string]bool{}
 	added, removed, diffKnown := 0, 0, false
-	validationPassed, validationFailed := "", ""
+	// validationPassed 只记宿主观察验证的通过;自报通过只记
+	// selfReportedPassed 供风险文案明示,不抑制风险不判完成。
+	validationPassed, validationFailed, selfReportedPassed := "", "", ""
 	for _, c := range m.Tools {
 		if c == nil {
 			continue
@@ -174,12 +204,20 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 		}
 		if isValidationTool(c) && c.State != ToolRunning {
 			label := validationLabel(c)
+			if declaredValidation(c) {
+				label += selfReportedValidationLabel(c)
+			}
 			add(&r.Validation, label)
-			// 以最后一次验证结局为准:先过后挂算失败(不能被先前
-			// 的绿掩盖),挂了修复重跑过算通过。
-			if c.State == ToolFailed {
+			// 结局口径:任何验证失败(宿主观察或自报)都保守记
+			// 失败并清先前通过;只有宿主观察验证通过才清失败、
+			// 记通过。自报通过不清失败、不记通过——插件不能
+			// 靠声明 validation 伪造「已验证」。
+			switch {
+			case c.State == ToolFailed:
 				validationFailed, validationPassed = label, ""
-			} else {
+			case declaredValidation(c):
+				selfReportedPassed = label
+			default:
 				validationPassed, validationFailed = label, ""
 			}
 		}
@@ -208,9 +246,13 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 		add(&r.Risks, "验证失败："+validationFailed)
 	}
 	if len(r.Changes) > 0 && validationPassed == "" && validationFailed == "" {
-		// 有写入无验证工具记录:明示风险(plan evidence 自报不算
-		// 验证),不让汇报看起来像已验证。
-		add(&r.Risks, "有写入但无验证记录：未跑项目验证命令，改动未经测试确认")
+		// 有写入无宿主观察验证:明示风险(plan evidence 与插件
+		// 自报 validation 都不算验证),不让汇报看起来像已验证。
+		if selfReportedPassed != "" {
+			add(&r.Risks, "有写入但无验证记录：仅有插件自报验证，未经宿主核对，改动未经测试确认")
+		} else {
+			add(&r.Risks, "有写入但无验证记录：未跑项目验证命令，改动未经测试确认")
+		}
 	}
 	if strings.TrimSpace(failReason) != "" {
 		// 未完成段只写人话原因,错误原文留在过程回看里,不进汇报。
@@ -256,6 +298,8 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 }
 
 type checkEvidence struct {
+	// validationPassed 只含宿主观察验证(自报不进);validationFailed
+	// 含自报失败(保守)。契约验证条目完成只认前者。
 	validationPassed string
 	validationFailed string
 	failed           bool
@@ -291,7 +335,10 @@ func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvi
 			}
 			linked = true
 			if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
-				if evidenceCorroborated(step.Evidence, m, r, ev) {
+				// 验证条目只认宿主观察验证通过:plan evidence +
+				// 自报 validation 工具完成不算佐证,防自报伪造。
+				if evidenceCorroborated(step.Evidence, m, r, ev) &&
+					(!isValidation || ev.validationPassed != "") {
 					linkedDone = true
 					ck.State, ck.Done = "done", true
 					ck.Evidence = "plan「" + Clip(step.Content, 60) + "」证据：" + Clip(step.Evidence, 160)

@@ -60,6 +60,61 @@ func NormalizeExecMode(m string) string {
 	return ""
 }
 
+// 会话类型 Kind:main 主会话/side 旁聊/task 编排托管任务。模式
+// 投影的枚举全集,agent 侧校验与透出净化共用,不带任意字符串。
+const (
+	SessionKindMain = "main"
+	SessionKindSide = "side"
+	SessionKindTask = "task"
+)
+
+// NormalizeKind 净化会话类型:枚举内原样返回,未知/超长返回空
+// (调用方丢弃不透出,或对声明方明示非法)。
+func NormalizeKind(k string) string {
+	switch k {
+	case SessionKindMain, SessionKindSide, SessionKindTask:
+		return k
+	}
+	return ""
+}
+
+// 契约分类 BriefKind:change 改动/analysis 分析/answer 答复。
+const (
+	BriefKindChange   = "change"
+	BriefKindAnalysis = "analysis"
+	BriefKindAnswer   = "answer"
+)
+
+// NormalizeBriefKind 净化契约分类:枚举外返回空不透出。
+func NormalizeBriefKind(k string) string {
+	switch k {
+	case BriefKindChange, BriefKindAnalysis, BriefKindAnswer:
+		return k
+	}
+	return ""
+}
+
+// 契约条目类别 BriefItemKind 全集(汇报核对口径)。
+const (
+	BriefItemKindChange     = "change"
+	BriefItemKindValidation = "validation"
+	BriefItemKindConclusion = "conclusion"
+	BriefItemKindDisclosure = "disclosure"
+	BriefItemKindCustom     = "custom"
+)
+
+// NormalizeBriefItemKind 净化条目类别:枚举外归 custom(只认
+// plan 关联,不猜),不原样透出任意字符串。
+func NormalizeBriefItemKind(k string) string {
+	switch k {
+	case BriefItemKindChange, BriefItemKindValidation,
+		BriefItemKindConclusion, BriefItemKindDisclosure,
+		BriefItemKindCustom:
+		return k
+	}
+	return BriefItemKindCustom
+}
+
 // 宿主反向方法名:agent 侧插件经 ada:host.invoke 调宿主(桌面/网关)
 // 的方法全集。桌面 hello 登记表(ada_chat/internal/bot)的方法表与
 // handler 注册一律引用这些常量;TS helper 里的 invoke 字面量由

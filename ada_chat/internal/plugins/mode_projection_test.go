@@ -64,3 +64,36 @@ func TestPublishModeProjection(t *testing.T) {
 		t.Fatalf("快照 brief 应为最近一轮契约: %+v", got)
 	}
 }
+
+// 评审 9:变化键含条目 Kind/Boundaries/Decisions,只改这些也
+// 算变化重推,不漏推过期投影。
+func TestSessionProjectionKeyBriefFields(t *testing.T) {
+	base := func() *Snapshot {
+		return &Snapshot{ActiveID: 5, Sessions: []SessionInfo{{
+			ID: 5, ExecMode: app.ExecModeRobot, Kind: app.SessionKindMain,
+			Brief: &app.BriefInfo{Goal: "修托盘", Kind: "change",
+				Deliverables: []app.BriefItem{{ID: "D1", Text: "改动", Kind: "change"}},
+				Boundaries:   []string{"只改投影"},
+				Decisions:    []string{"是否推送"}},
+		}}}
+	}
+	key := sessionProjectionKey(base())
+	mutate := map[string]func(*app.BriefInfo){
+		"条目Kind": func(b *app.BriefInfo) { b.Deliverables[0].Kind = "validation" },
+		"Boundaries": func(b *app.BriefInfo) {
+			b.Boundaries = []string{"只改投影", "不推送"}
+		},
+		"Decisions": func(b *app.BriefInfo) { b.Decisions = []string{"是否发布"} },
+		"契约Kind":    func(b *app.BriefInfo) { b.Kind = "analysis" },
+	}
+	for name, fn := range mutate {
+		snap := base()
+		fn(snap.Sessions[0].Brief)
+		if sessionProjectionKey(snap) == key {
+			t.Fatalf("只改 %s 时变化键应变化", name)
+		}
+	}
+	if sessionProjectionKey(base()) != key {
+		t.Fatal("相同投影变化键应稳定")
+	}
+}

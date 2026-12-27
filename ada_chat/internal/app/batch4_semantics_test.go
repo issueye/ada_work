@@ -29,6 +29,10 @@ func TestExecReportToolTags(t *testing.T) {
 	if !strings.Contains(joined, "acme_verify") || strings.Contains(joined, "acme_test_thing") {
 		t.Fatalf("声明 validation 应进验证段、未声明不猜: %+v", r.Validation)
 	}
+	// 自报验证标来源:未声明来源明示,不冒充宿主核对。
+	if !strings.Contains(joined, "插件自报") || !strings.Contains(joined, "未经宿主核对") {
+		t.Fatalf("自报验证应标来源: %+v", r.Validation)
+	}
 	// 最后一次验证失败(edit_check)应进风险,不被先前通过掩盖。
 	if !strings.Contains(strings.Join(r.Risks, "\n"), "验证失败") {
 		t.Fatalf("声明 validation 的失败应进风险: %+v", r.Risks)
@@ -64,11 +68,30 @@ func TestCheckBriefKindNotText(t *testing.T) {
 	for _, ck := range r.Checks {
 		byID[ck.ID] = ck
 	}
-	if !byID["D1"].Done || !byID["D2"].Done || !byID["A2"].Done {
-		t.Fatalf("Kind 判定应完成 D1/D2/A2: %+v", r.Checks)
+	// D1 改动客观完成;D2/A2 验证条目只有插件自报 validation,
+	// 不单独判完成(评审修复),且无验证风险不被自报抑制。
+	if !byID["D1"].Done {
+		t.Fatalf("Kind 判定应完成 D1: %+v", r.Checks)
+	}
+	if byID["D2"].Done || byID["A2"].Done {
+		t.Fatalf("自报 validation 不应判验证条目完成: %+v", r.Checks)
+	}
+	if !strings.Contains(strings.Join(r.Risks, "\n"), "无验证记录") {
+		t.Fatalf("自报验证不应抑制无验证风险: %+v", r.Risks)
 	}
 	if byID["A1"].Done {
 		t.Fatalf("custom 条目不应靠文案子串冒充完成: %+v", byID["A1"])
+	}
+	// 宿主观察验证(内置 shell 已知命令)通过后 D2/A2 才完成。
+	m.Tools = append(m.Tools, &ToolCall{Name: "run_shell",
+		Args: `{"command":"go test ./..."}`, State: ToolDone, Result: "ok"})
+	r = buildExecReport(nil, m, "")
+	byID = map[string]BriefCheck{}
+	for _, ck := range r.Checks {
+		byID[ck.ID] = ck
+	}
+	if !byID["D2"].Done || !byID["A2"].Done {
+		t.Fatalf("宿主观察验证通过应完成 D2/A2: %+v", r.Checks)
 	}
 	// newTaskBrief 模板条目都带 Kind。
 	for _, it := range newTaskBrief("修托盘退出并跑测试").items() {

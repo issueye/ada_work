@@ -76,3 +76,43 @@ func TestCurrentModeProjection(t *testing.T) {
 		t.Fatalf("无会话 current 应为 null: %s err=%v", raw, err)
 	}
 }
+
+// 评审 9:Meta 里非法 ExecMode/Kind/brief Kind 不透出,旧值归一,
+// brief 限长净化后才给插件。
+func TestCurrentModeProjectionSanitized(t *testing.T) {
+	bad := fakeSession{meta: session.Meta{
+		Title: "主会话", ExecMode: strings.Repeat("x", 200), Kind: "evil",
+		Brief: &session.BriefInfo{Goal: strings.Repeat("长", 300), Kind: "evil-kind",
+			Acceptance: []session.BriefItem{{ID: "A1", Text: "测试", Kind: "evil"}}},
+	}}
+	raw, err := call(session.WithSession(context.Background(), bad),
+		pluginhost.CallInfo{}, "current", nil)
+	if err != nil {
+		t.Fatalf("current 失败: %v", err)
+	}
+	var top map[string]any
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatalf("current 结果解码失败: %v (%s)", err, raw)
+	}
+	for _, key := range []string{"execMode", "kind"} {
+		if _, ok := top[key]; ok {
+			t.Fatalf("非法投影不应透出顶层 %s: %s", key, raw)
+		}
+	}
+	if strings.Contains(string(raw), "evil") {
+		t.Fatalf("非法 Kind 原文不应透出: %s", raw)
+	}
+	var got struct {
+		Brief *session.BriefInfo `json:"brief"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil || got.Brief == nil ||
+		len([]rune(got.Brief.Goal)) > 201 || got.Brief.Acceptance[0].Kind != "custom" {
+		t.Fatalf("brief 应限长净化: %s err=%v", raw, err)
+	}
+	legacy := fakeSession{meta: session.Meta{ExecMode: "quiet", Kind: "side"}}
+	raw, err = call(session.WithSession(context.Background(), legacy),
+		pluginhost.CallInfo{}, "current", nil)
+	if err != nil || !strings.Contains(string(raw), `"execMode":"robot"`) {
+		t.Fatalf("旧值 quiet 应归一 robot 透出: %s err=%v", raw, err)
+	}
+}

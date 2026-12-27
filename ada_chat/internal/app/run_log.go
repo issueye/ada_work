@@ -104,6 +104,12 @@ type RunEvent struct {
 	// Tags 是工具语义 tag 快照(批 4):对账判定写入副作用认声明,
 	// 旧日志无此字段按内置默认名单兜底。
 	Tags []string `json:"tags,omitempty"`
+	// ReadOnly/Source 是工具声明快照(评审修复):指针区分已声明
+	// false 与旧日志未知。声明非 write 但非只读时保守按有副作
+	// 用记(SideEffect),中断未等到结果进 UnknownWrites 先核对
+	// 现状,不因 tag 声明豁免。Source 供自报验证标来源对账。
+	ReadOnly *bool  `json:"readOnly,omitempty"`
+	Source   string `json:"source,omitempty"`
 	// Key 是副作用幂等键（工具名+参数哈希），只在 tool/done 的
 	// 写入类工具上出现；恢复时靠它明示「这笔写入已完成，跳过」。
 	Key        string   `json:"key,omitempty"`
@@ -158,7 +164,8 @@ type RunState struct {
 	ToolsDone      int
 	ToolsFailed    int
 	RunningTools   []string
-	// UnknownWrites 是开始了但没等到结果的写入工具：中断时它可能
+	// UnknownWrites 是开始了但没等到结果的写入/保守副作用工具
+	// (写入类,或声明非 write 但 readOnly=false):中断时它可能
 	// 已经落盘也可能没有，恢复时必须先核对现状，不能假设。
 	UnknownWrites   []string
 	CompletedWrites []CompletedWrite
@@ -388,7 +395,8 @@ func applyRunEvent(states map[int]*RunState, ev RunEvent) {
 		if ev.ToolID != "" && !st.seenTools[ev.ToolID] {
 			st.seenTools[ev.ToolID] = true
 			st.toolState[ev.ToolID] = "running"
-			st.toolWrite[ev.ToolID] = ev.SideEffect && isWriteTool(&ToolCall{Name: ev.Tool, Tags: ev.Tags})
+			st.toolWrite[ev.ToolID] = ev.SideEffect && unknownSideEffectTool(
+				&ToolCall{Name: ev.Tool, Tags: ev.Tags, ReadOnly: ev.ReadOnly, Source: ev.Source})
 		}
 	case RunEventToolDone, RunEventSubDone:
 		if ev.ToolID != "" {
@@ -547,10 +555,13 @@ func (a *App) tombstoneSessionRuns(s *Session, label string) {
 	}
 }
 
-// sideEffectTool 判断工具是否有副作用（写入/shell/子任务）。
+// sideEffectTool 判断工具是否有副作用（写入/shell/子任务/非只读）。
 // shell 无法预知写了什么，按有副作用记；恢复时只明示写入类幂等键，
 // shell 完成数进断点摘要，由模型核对现状。写入判定认 tag 声明
-// (批 4),未声明按内置默认名单兜底。
+// (批 4),未声明按内置默认名单兜底。声明非 write 不能豁免:
+// 已知 readOnly=false 的工具保守按有副作用记 run 日志(评审修
+// 复)——插件声明 validation 却实际落盘时,日志里仍有副作用事实。
+// readOnly 未知(旧记录/旧 agent)不猜,按旧口径。
 func sideEffectTool(c *ToolCall) bool {
 	if c == nil {
 		return false
@@ -559,7 +570,26 @@ func sideEffectTool(c *ToolCall) bool {
 	case "run_shell", "shell", "exec", "subagent":
 		return true
 	}
-	return isWriteTool(c)
+	if isWriteTool(c) {
+		return true
+	}
+	return c.ReadOnly != nil && !*c.ReadOnly
+}
+
+// unknownSideEffectTool 判断中断未等到结果时是否进 UnknownWrites
+// (恢复先核对现状):写入类恒进;声明了非 write tag 但
+// readOnly=false 的保守进——tag 声明不能把可能的落盘藏起来。
+// shell/subagent/未声明 tag 的非只读工具不进:前两者另有断点
+// 口径,后者面太宽(ask/plan 等非落盘副作用会刷屏误报)。
+func unknownSideEffectTool(c *ToolCall) bool {
+	if c == nil {
+		return false
+	}
+	if isWriteTool(c) {
+		return true
+	}
+	return len(c.Tags) > 0 && !toolHasTag(c, toolTagWrite) &&
+		c.ReadOnly != nil && !*c.ReadOnly
 }
 
 // toolIdempotencyKey 是写入工具的完成标记：工具名+参数的哈希。
@@ -686,7 +716,11 @@ func (a *App) recordRunTool(s *Session, m *Message, call *ToolCall) {
 	}
 	base := RunEvent{SessionID: s.ID, BotID: s.BotID, RunID: m.ID,
 		ToolID: call.ID, Tool: call.Name, Tags: append([]string(nil), call.Tags...),
-		SideEffect: sideEffectTool(call)}
+		Source: call.Source, SideEffect: sideEffectTool(call)}
+	if call.ReadOnly != nil {
+		ro := *call.ReadOnly
+		base.ReadOnly = &ro
+	}
 	if call.Name == "subagent" {
 		if call.State == ToolRunning {
 			base.Type = RunEventSubStart
@@ -916,7 +950,7 @@ func recoveryPrompt(s *Session, msg *Message, st *RunState) string {
 		}
 	}
 	if len(st.UnknownWrites) > 0 {
-		b.WriteString("有写入工具在中断时未等到结果，是否落盘未知：先核对相关文件现状再决定是否重做，不要假设已成功或未成功。\n")
+		b.WriteString("有写入/副作用工具在中断时未等到结果，是否落盘未知：先核对相关文件现状再决定是否重做，不要假设已成功或未成功。\n")
 	}
 	if msg != nil {
 		var children []string

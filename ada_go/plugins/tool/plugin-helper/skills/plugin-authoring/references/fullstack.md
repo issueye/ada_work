@@ -244,7 +244,8 @@ invoke("bus.unsubscribe", { id: sub.id })
   `ada_chat/docs/message-bus.md` §5,不是插件通道,不要混用。
   其中 `sys/bot/<id>/turn-start|turn-end` 的 attrs 带模式投影
   `execMode`(`robot`/`agent`)、`kind`(`main`/`side`/`task`),
-  机器人模式另带 `briefGoal`/`briefKind`(契约目标/分类,无契约缺省);
+  机器人模式另带 `briefKind`(契约分类,无契约缺省;契约目标内容
+  不进总线广播,要目标走 `ada:session.current().brief` 定向读);
   订阅可用 `where:{execMode:"robot"}` 只收机器人模式轮次。完整契约
   投影走 `ada:session.current().brief` / `host.sessions.current`
   (口径见 `references/ui-plugin.md` §3.1),attrs 只带可过滤的摘要。

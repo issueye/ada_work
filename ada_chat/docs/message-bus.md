@@ -630,8 +630,8 @@ agent 的每次 llm/request
 |---|---|---|---|
 | `sys/bot/<id>/state` | `App.SetBotState`（`app.go:1434`，仅状态/pid/err 真变时） | `state`, `pid`, `err` | `机器人 <name> 已启动/已停止/启动失败：…` |
 | `sys/bot/<id>/retry` | `App.SetBotRetry`（`app.go:1452`，仅值变化时） | `retries`, `nextAt`, `lastExit` | `机器人 <name> 连续失败 N 次，…` |
-| `sys/bot/<id>/turn-start` | `beginTurn` 建好本轮 assistant 消息后（`turn_lifecycle.go`，桌面/重新生成/网关/续跑/摘要全部路径，早于发送成败判定） | `sessionId`, `turnId`, `execMode`(robot/agent), `kind`(main/side/task), `briefGoal`?, `briefKind`? | `机器人 <name> 开始一轮` |
-| `sys/bot/<id>/turn-end` | `TurnFinalizer`（`turn_lifecycle.go`，`BotTurnDone`/`BotTurnFailed`/停止只传结局） | `sessionId`, `turnId`, `status`(done/failed/stopped), `elapsedMs`, `execMode`, `kind`, `briefGoal`?, `briefKind`? | 结果摘要 ≤ 2000 字（与等待唤醒同一口径） |
+| `sys/bot/<id>/turn-start` | `beginTurn` 建好本轮 assistant 消息后（`turn_lifecycle.go`，桌面/重新生成/网关/续跑/摘要全部路径，早于发送成败判定） | `sessionId`, `turnId`, `execMode`(robot/agent), `kind`(main/side/task), `briefKind`? | `机器人 <name> 开始一轮` |
+| `sys/bot/<id>/turn-end` | `TurnFinalizer`（`turn_lifecycle.go`，`BotTurnDone`/`BotTurnFailed`/停止只传结局） | `sessionId`, `turnId`, `status`(done/failed/stopped), `elapsedMs`, `execMode`, `kind`, `briefKind`? | 结果摘要 ≤ 2000 字（与等待唤醒同一口径） |
 | `sys/bot/<id>/schedule` | `fireSchedule`（`schedules.go:430`） | `scheduleId`, `cron`, `sessionId` | `定时任务 <title> 已触发` |
 | `sys/bot/<leaderId>/task` | `publishBotTask`（`bus_events.go`），由 `bot_task_ops.go` / `bot_task_resolve.go` 的状态变化点调用 | `taskId`, `status`, `botId`, `title` | `任务 #id <title> → <status>` |
 | `sys/bus/drop`（P2 已实现） | broker/App 的丢弃点：队列满、过期、自发自收、目标会话不存在、宿主队列满、扇出超限 | `subscriptionId`, `topic`, `reason`, `count` | 每 20 秒窗口聚合：同类丢弃只发一条，最多 8 条明细 + 1 条汇总；扇出超限没有具体订阅，`subscriptionId` 记为 `(fanout)`；agent 不可订阅，UI 插件与诊断环可见 |
@@ -639,7 +639,7 @@ agent 的每次 llm/request
 **发布规则**：
 
 - 所有**机器人/任务相关**的宿主事件 `attrs` 都带 `botId`（涉及的机器人；任务事件带执行者 `botId`）；这是 §8.3「不投回自己」的判定依据，也让订阅者无需从主题里再解析一次；
-- turn 事件的模式投影 attrs（批 1）：`execMode`/`kind` 恒带，订阅者可用 `where:{execMode:"robot"}` 只收机器人模式轮次；`briefGoal`（契约目标，限长）/`briefKind`（change/analysis/answer）只在该轮有任务契约时带，无契约缺省不伪造。attrs 有项数/字节上限，完整契约投影走 `ada:session.current().brief` / `host.sessions.current`，attrs 只带可过滤摘要；
+- turn 事件的模式投影 attrs（批 1）：`execMode`/`kind` 恒带，订阅者可用 `where:{execMode:"robot"}` 只收机器人模式轮次；`briefKind`（change/analysis/answer）只在该轮有任务契约时带，无契约缺省不伪造。**契约目标内容不进总线广播**（订阅者面宽，目标原文可能含敏感内容），完整契约投影走 `ada:session.current().brief` / `host.sessions.current` 定向读取，attrs 只带可过滤分类；
 - 只在**真实变化**时发（`turn-end` 用 `m.Streaming` 的既有幂等守卫，`BotTurnDone`/`BotTurnFailed`
   已经这么做；`turn-start` 在本轮消息建好后发，**发送失败也发**，失败由随后的 `turn-end` 收尾，
   这样每个 `turn-end` 都有配对的 `turn-start`，订阅者不会看到孤立的结束事件）；
