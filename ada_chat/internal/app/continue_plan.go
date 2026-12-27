@@ -90,6 +90,21 @@ func continueSubagentsText(m *Message, children []string) string {
 	return b.String()
 }
 
+// appendTaskGraphAdvice 把会话合并任务图的调度建议并进续跑
+// 提示(批 E):继续/续派/断点恢复的新一轮一开始就知道哪些
+// 节点已完成勿重派、失败待续、被阻塞先解依赖,与下一轮
+// preamble 同一份口径(TaskGraphAdvice)。图全完成/无图不加。
+func appendTaskGraphAdvice(s *Session, m *Message, text string) string {
+	if s == nil || text == "" {
+		return text
+	}
+	advice := TaskGraphAdvice(SessionTaskGraphThrough(s, m))
+	if advice == "" {
+		return text
+	}
+	return text + "\n【会话任务图】" + advice
+}
+
 // recoveryDetail 拼断点恢复副文案：断点位置 + 已完成量 + 写入
 // 跳过口径，与原恢复横幅同一口径，现由解析器统一给出。
 func recoveryDetail(rec *RunRecovery) string {
@@ -117,7 +132,7 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 		return ContinuePlan{}
 	}
 	children := failedSubagentChildren(m)
-	unfinishedText := ContinueUnfinishedText(m)
+	unfinishedText := appendTaskGraphAdvice(s, m, ContinueUnfinishedText(m))
 	degraded := m.Recovery != nil && m.Recovery.State == "unrecoverable"
 
 	// 1. 断点恢复优先：能从 checkpoint 续跑就不新开一轮重做。
@@ -150,7 +165,7 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 	if len(children) > 0 {
 		plan := ContinuePlan{
 			Kind: ContinueSubagents, Label: "续派失败子任务",
-			Text: continueSubagentsText(m, children),
+			Text: appendTaskGraphAdvice(s, m, continueSubagentsText(m, children)),
 			Detail: fmt.Sprintf("新开一轮用 childSessionId 续派 %d 个失败子会话，带原上下文继续，不从头重做",
 				len(children)),
 			FailedSubagents: len(children),

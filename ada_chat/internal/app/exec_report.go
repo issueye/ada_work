@@ -310,8 +310,14 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 		}
 	}
 	// 任务图校验进风险(重复 taskId/悬空依赖与 briefRefs/环/阻塞):
-	// 只明示不硬拦,briefRefs 悬空对照本轮契约判定。
-	for _, prob := range TaskGraphProblems(TaskGraph(m), m.Brief) {
+	// 只明示不硬拦,briefRefs 悬空对照本轮契约判定。批 E 按会话
+	// 合并图判定:跨轮引用上轮 taskId 不报未声明,只报与本轮有关
+	// 的问题,旧问题不每轮重复刷风险;无会话上下文退回单轮口径。
+	graphProblems := TaskGraphProblems(TaskGraph(m), m.Brief)
+	if s != nil {
+		graphProblems = SessionTaskGraphProblems(s, m)
+	}
+	for _, prob := range graphProblems {
 		add(&r.Risks, prob)
 	}
 	dedupReportSections(r, text, planEvidence, failReason)

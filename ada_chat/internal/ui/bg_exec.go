@@ -82,7 +82,9 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 				reportSection(c, tk, "本轮成本", []string{cost})
 			}
 		}
-		reportSection(c, tk, "子任务任务图", app.TaskGraphLines(app.TaskGraph(m)))
+		// 会话合并图合并到本轮为止(批 E):跨轮依赖可见,回看旧轮
+		// 不被后续更新改写。
+		reportSection(c, tk, "子任务任务图（会话合并）", app.TaskGraphLines(app.SessionTaskGraphThrough(s, m)))
 		u.bgExecSubagents(c, tk, s, m)
 		u.bgExecRunState(c, tk, s, m)
 		u.bgExecContinue(c, tk, s, m)

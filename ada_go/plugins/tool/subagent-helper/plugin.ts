@@ -197,11 +197,11 @@ export function apply(ctx: Ctx, config?: Config): void {
             items: { type: "string" },
             description: "可选:本子任务关联的任务契约条目 id,如 [\"A1\",\"D1\"]",
           },
-          taskId: { type: "string", description: "可选:任务图节点 id,如 T1;有依赖/汇合关系时必填" },
+          taskId: { type: "string", description: "可选:任务图节点 id,如 T1,会话内唯一;有依赖/汇合关系时必填。跨轮重声明同一 taskId 视为更新/重试同一节点" },
           dependsOn: {
             type: "array",
             items: { type: "string" },
-            description: "可选:依赖的子任务 taskId 列表;依赖未完成不要派下游",
+            description: "可选:依赖的子任务 taskId 列表,可直接引用上轮声明的 taskId,不必重声明上游;依赖未完成不要派下游",
           },
           joinCondition: { type: "string", description: "可选:汇合条件——依赖都回什么才算可继续" },
           role: {

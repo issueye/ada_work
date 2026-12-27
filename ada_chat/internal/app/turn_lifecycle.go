@@ -168,11 +168,13 @@ var turnPreambleSections = []preambleSection{
 		}
 		return modelRolesPreamble(c.Bot)
 	}},
+	// 任务图:静态口径 + 本会话合并图现状与调度建议(批 E),
+	// 下一轮模型直接知道哪些已完成勿重派/失败待续/被阻塞。
 	{Name: "taskGraph", Build: func(c *TurnContext) string {
 		if c.Brief() == nil {
 			return ""
 		}
-		return taskGraphPreamble
+		return taskGraphPreambleFor(c.Session)
 	}},
 }
 

@@ -968,5 +968,6 @@ func recoveryPrompt(s *Session, msg *Message, st *RunState) string {
 		}
 	}
 	b.WriteString("做完按契约逐项核对汇报，未完成与风险明示。")
-	return b.String()
+	// 断点续跑同样带会话任务图调度建议(批 E,与统一继续同口径)。
+	return appendTaskGraphAdvice(s, msg, b.String())
 }
