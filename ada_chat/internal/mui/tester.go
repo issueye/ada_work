@@ -50,9 +50,20 @@ func (t *Tester) FramePending() bool     { return t.t.FrameRequested() }
 // visibleCenter 找同名可见节点中心:关闭的菜单项也留在无障碍树里
 // (零尺寸),beta Click 会先命中它而报被盖住;回退按坐标点可见的那个。
 func (t *Tester) visibleCenter(s string) (Point, bool) {
-	for _, a := range t.t.AccessAll() {
+	all := t.t.AccessAll()
+	for i, a := range all {
 		if a.Name == s && a.Bounds.W > 0 && a.Bounds.H > 0 && a.Bounds.X >= 0 && a.Bounds.Y >= 0 {
-			return Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2}, true
+			p := Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2}
+			// 后面的全窗遮罩盖住候选时不回退坐标点(预览层下的
+			// 移除按钮:点坐标只会点中遮罩,却误报成功)。
+			for _, b := range all[i+1:] {
+				if b.Bounds.W >= 400 && b.Bounds.H >= 300 &&
+					p.X >= b.Bounds.X && p.X <= b.Bounds.X+b.Bounds.W &&
+					p.Y >= b.Bounds.Y && p.Y <= b.Bounds.Y+b.Bounds.H {
+					return Point{}, false
+				}
+			}
+			return p, true
 		}
 	}
 	// 文本节点不在无障碍树时按文本矩形中心点(下拉触发器里的当前值)。

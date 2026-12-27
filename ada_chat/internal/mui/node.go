@@ -185,7 +185,8 @@ func (c *Context) runFrame() {
 // field.Input/TextArea 返回描边容器,页面在容器上 .Label(...),
 // 点击应落在里面的输入框/开关上而不是被它盖住的容器。
 func inheritLabel(n *vnode) {
-	if n.label == "" && n.placeholder == "" {
+	if n.label == "" && n.placeholder == "" && n.onPaste == nil &&
+		n.onKey == nil && n.onChange == nil && n.onSubmit == nil {
 		return
 	}
 	switch n.kind {
@@ -221,6 +222,20 @@ func inheritLabel(n *vnode) {
 		}
 		if n.placeholder != "" && t.placeholder == "" {
 			t.placeholder = n.placeholder
+		}
+		// 容器上的输入回调转给里面的输入框
+		// (kit.TextArea 容器上挂 OnPaste/OnTextKey)。
+		if t.onPaste == nil {
+			t.onPaste = n.onPaste
+		}
+		if t.onKey == nil {
+			t.onKey = n.onKey
+		}
+		if t.onChange == nil {
+			t.onChange = n.onChange
+		}
+		if t.onSubmit == nil {
+			t.onSubmit = n.onSubmit
 		}
 	}
 }
@@ -483,6 +498,9 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 		}
 		if p.passThrough {
 			return true
+		}
+		if c.clickable[key] {
+			return false
 		}
 		// 只有显式可点(按钮/角色按钮/注册了 onClick/菜单)的节点吃点击,
 		// 普通容器穿透,避免内层布局吞掉外层按钮的点击。

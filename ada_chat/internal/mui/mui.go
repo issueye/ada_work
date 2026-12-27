@@ -219,6 +219,9 @@ type Context struct {
 
 	// 持续状态:悬停/按下/聚焦,beta 回调维护。
 	hovered map[string]bool
+	// clickable:页面查过 Clicked/Hovered 的节点吃点击
+	// (图片缩略图 Box 无 role/onClick,靠 Clicked 查询表明可点)。
+	clickable map[string]bool
 	pressed map[string]bool
 	focused map[string]bool
 
@@ -287,6 +290,7 @@ func newContext(view func(c *Context)) *Context {
 		dismissed:    map[string]bool{},
 		shortcuts:    map[shortcutKey]bool{},
 		hovered:      map[string]bool{},
+		clickable:    map[string]bool{},
 		pressed:      map[string]bool{},
 		focused:      map[string]bool{},
 		states:       map[string]*nodeState{},

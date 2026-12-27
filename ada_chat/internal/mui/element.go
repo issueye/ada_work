@@ -204,6 +204,7 @@ func (e Element) Clicked() bool {
 	if e.n == nil || e.c == nil {
 		return false
 	}
+	e.c.clickable[e.n.key] = true
 	return e.c.clicked[e.n.key] > 0
 }
 func (e Element) Clicks() int {
@@ -219,7 +220,11 @@ func (e Element) DoubleClicked() bool {
 	return e.n != nil && e.c != nil && e.c.doubleClicked[e.n.key]
 }
 func (e Element) Hovered() bool {
-	return e.n != nil && e.c != nil && e.c.hovered[e.n.key]
+	if e.n != nil && e.c != nil {
+		e.c.clickable[e.n.key] = true
+		return e.c.hovered[e.n.key]
+	}
+	return false
 }
 func (e Element) Pressed() bool {
 	return e.n != nil && e.c != nil && e.c.pressed[e.n.key]
