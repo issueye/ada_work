@@ -1,8 +1,8 @@
 package ui_test
 
 // thinking_context_test.go 守批 S 界面:上下文 193K 时输入框上方
-// 行内提示新开会话(不弹窗、不阻断),用量行显示思考占输出占比;
-// 宽/窄两档截图核对不挤叠。
+// 行内提示新开会话(不弹窗、不阻断),框内右下显示上下文百分比
+// (框下整行用量已整删);宽/窄两档截图核对不挤叠。
 
 import (
 	"testing"
@@ -62,8 +62,13 @@ func TestThinkingContextHintWideNarrow(t *testing.T) {
 		// 行内提示:占用量 + 建议 + 一键新开,不弹窗。
 		waitText(t, tt, "上下文已用 193K / 1M(19%),新任务建议新开会话(旧会话保留);继续在本会话发送也可以,自动压缩按模型阈值触发。")
 		waitText(t, tt, "新开会话")
-		// 用量行思考占比 + 过程行思考耗时占比。
-		waitText(t, tt, "思考占输出 97%")
+		// 框内上下文百分比 + 过程行思考耗时占比;框下无缓存/用量行。
+		if !tt.HasText("上下文 19%") {
+			t.Fatalf("%s 框内应显示上下文 19%%: %v", tc.name, tt.Texts())
+		}
+		if tt.HasText("缓存命中") || tt.HasText("思考占输出") {
+			t.Fatalf("%s 框下整行用量应已删除: %v", tc.name, tt.Texts())
+		}
 		waitText(t, tt, "已完成 · 用时 48 分钟 · 思考约 47 分钟(97%) · 1 个工具")
 		if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
 			t.Fatalf("%s 上下文提示不应弹窗", tc.name)

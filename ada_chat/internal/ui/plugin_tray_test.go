@@ -56,7 +56,7 @@ func TestPluginTrayShowsPluginsAsIcons(t *testing.T) {
 	openPluginTray(t, tt)
 	// 内置插件按名字出现在栅格里(名字来自 plugin.json 的 name)。
 	// 内置技术 slug 在界面显示为可读的中文用途名，原始 ID 保留在列表次行。
-	for _, name := range []string{"MCP 服务", "定时任务", "任务面板", "会话用量"} {
+	for _, name := range []string{"MCP 服务", "定时任务", "任务面板", "消息总线"} {
 		if _, ok := tt.Find("打开插件 " + name); !ok {
 			t.Fatalf("插件面板里缺少 %q 的图标\n文本: %v", name, tt.Texts())
 		}
@@ -135,8 +135,8 @@ func TestPluginTrayGroupsByCategory(t *testing.T) {
 func TestPluginTrayAmbientGoesToDetail(t *testing.T) {
 	_, tt := trayApp(t)
 
-	openPluginFromTray(t, tt, "会话用量")
-	waitText(t, tt, "#session-stats")
+	openPluginFromTray(t, tt, "回顾浮窗")
+	waitText(t, tt, "#review-panel")
 	if _, ok := tt.Find("从插件面板进入"); !ok {
 		t.Fatalf("进插件列表后应高亮被点的那一行\n文本: %v", tt.Texts())
 	}

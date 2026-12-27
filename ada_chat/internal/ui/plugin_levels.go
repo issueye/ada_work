@@ -402,7 +402,7 @@ func pluginRowBadges(r pluginRow, hasBot bool) []string {
 // 过的、或在四层外部目录里扫到的(agent 侧插件)。纯桌面插件设覆盖
 // 没有意义,且把未装载 id 写进机器人停用集会让 agent 拒绝启动;
 // index-panel 虽标全局级仍是纯桌面面板,不能因为等级 external
-// 就给它开每机器人覆盖;混合型内置 UI(session-stats/mcp-client)
+// 就给它开每机器人覆盖;混合型内置 UI(mcp-client)
 // 有 agent 后端,caps 报告过时覆盖照常适用。
 func overrideApplicable(r pluginRow) bool {
 	if r.ID == "index-panel" {

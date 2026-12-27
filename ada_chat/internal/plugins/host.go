@@ -49,7 +49,6 @@ var registeredSlots = []string{
 	SlotComposerAboveCenter,
 	SlotComposerAboveRight,
 	SlotComposerAboveRow,
-	SlotComposerStats,
 	SlotDialogLayer,
 	SlotBotMenu,
 	SlotPageMain,

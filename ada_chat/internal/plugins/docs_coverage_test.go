@@ -18,7 +18,8 @@ func TestSlotsDocumented(t *testing.T) {
 		t.Fatalf("读文档 %s 失败: %v(文档被移动时同步改本门禁的路径)", ref, err)
 	}
 	doc := string(raw)
-	if len(registeredSlots) < 19 {
+	// 18 = 现行槽位全集(composer.stats 已随输入区去重整删)。
+	if len(registeredSlots) < 18 {
 		t.Fatalf("槽位抽取异常:registeredSlots 只有 %d 个,清单可能被拆散,请收敛回可枚举清单", len(registeredSlots))
 	}
 	seen := map[string]bool{}

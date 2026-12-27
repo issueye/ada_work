@@ -70,6 +70,9 @@ type UI struct {
 	createMode string
 
 	query string
+	// railSearch 是窄窗图标轨的搜索浮层开关:轨上没有搜索框位置,
+	// 点搜索图标在轨右侧展开单层浮层(输入框+结果),不挤主区。
+	railSearch bool
 	// focusSearch 是一次性的键盘聚焦请求：侧栏「搜索对话」现在常显，
 	// Ctrl/⌘+K 不再展开/收起它，而是在下一帧把输入焦点交给它。
 	focusSearch bool
@@ -486,6 +489,7 @@ func (u *UI) SelectConversation(id int) {
 	}
 	u.memoryPage = false
 	u.pluginListPage = false
+	u.railSearch = false
 	u.collabPage = false
 	u.settingsPageOpen = false
 	u.providerPageOpen = false
@@ -612,8 +616,7 @@ func (u *UI) Root(c *mui.Context) {
 		if !u.capsDocked(c) && !u.capsOnHostPage() {
 			u.capsDrawer(c)
 		}
-		// 全局 footer 常驻窗口底部:桌面+ada 版本与同批状态(替代侧栏
-		// 版本行);用量/缓存行仍在输入框下方,不重复版本信息。
+		// 全局 footer 常驻窗口底部:只留桌面+ada 版本与五件同批状态。
 		u.appFooter(c, tk)
 		u.componentDialog(c, tk)
 		u.renameDialog(c)
@@ -643,7 +646,7 @@ func (u *UI) Root(c *mui.Context) {
 		// 提示统一交给 Onevra Toasts 绘制;feedback.ShowToast 仍走 MyGo 的
 		// 同一队列,因此调用点不用关心外观。
 		// 提示在窗口顶部居中浮现（与标题栏同高的轻量浮层）：不压住输入卡底部
-		// 的发送区与缓存/上下文状态栏，也不遮挡页签行等高频操作区。
+		// 的发送区，也不遮挡页签行等高频操作区。
 		components.Toasts(c, components.ToastOptions{Placement: components.ToastTop})
 	})
 }

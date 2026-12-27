@@ -10,7 +10,8 @@ import (
 	"ada_chat/internal/app"
 )
 
-// 侧栏按主会话/旁聊分组,标题栏标识旁聊;宽窄不挤叠。
+// 宽侧栏按主会话/旁聊分组,标题栏标识旁聊;窄窗收成图标轨,
+// 会话标题不进轨,主区不挤叠。
 func TestMainSideSidebarUI(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
@@ -25,9 +26,10 @@ func TestMainSideSidebarUI(t *testing.T) {
 	}
 	u := New(a)
 	for _, tc := range []struct {
-		name string
-		w, h int
-	}{{"main-side-wide.png", 1280, 860}, {"main-side-narrow.png", 700, 860}} {
+		name   string
+		w, h   int
+		narrow bool
+	}{{"main-side-wide.png", 1280, 860, false}, {"main-side-narrow.png", 700, 860, true}} {
 		tt := mui.NewTester(u.Root, tc.w, tc.h)
 		tt.Frame()
 		if _, ok := tt.Find("展开会话"); ok {
@@ -39,9 +41,27 @@ func TestMainSideSidebarUI(t *testing.T) {
 		tt.Advance(200 * time.Millisecond)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		for _, want := range []string{"主会话", "旁聊", "ftp 改 sftp 主线", "问个小问题", "试个想法"} {
-			if !strings.Contains(texts, want) {
-				t.Fatalf("%s 应显示 %q,实际: %q", tc.name, want, texts)
+		if tc.narrow {
+			// 图标轨:机器人入口在,完整侧栏的分组与会话标题不在;
+			// 标题栏仍标识当前旁聊。
+			if _, ok := tt.Access("程序员"); !ok {
+				t.Fatalf("%s 图标轨应有机器人入口,实际: %q", tc.name, texts)
+			}
+			for _, gone := range []string{"主会话", "ftp 改 sftp 主线", "试个想法"} {
+				for _, s := range tt.Texts() {
+					if s == gone {
+						t.Fatalf("%s 窄窗不应显示完整侧栏 %q,实际: %q", tc.name, gone, texts)
+					}
+				}
+			}
+			if !strings.Contains(texts, "旁聊") {
+				t.Fatalf("%s 标题栏应标识旁聊,实际: %q", tc.name, texts)
+			}
+		} else {
+			for _, want := range []string{"主会话", "旁聊", "ftp 改 sftp 主线", "问个小问题", "试个想法"} {
+				if !strings.Contains(texts, want) {
+					t.Fatalf("%s 应显示 %q,实际: %q", tc.name, want, texts)
+				}
 			}
 		}
 		uiShot(t, tt, tc.name)

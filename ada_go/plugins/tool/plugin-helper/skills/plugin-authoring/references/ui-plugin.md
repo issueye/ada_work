@@ -41,7 +41,6 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 | `message.renderer` | 每条助手消息下方 | 每消息一实例,props=`{messageId, role, review, execMode, kind, brief?}`(模式投影见 §3.1);无内容整块不渲染(见 §2.3) |
 | `sidebar.item` | 侧栏底部「插件」抽屉的「插件入口」 | 入口行;不在机器人/会话列表里 |
 | `composer.action` | 输入框按钮行 | 一行动作按钮 |
-| `composer.stats` | 输入框下用量行 | 一行统计(内置 session-stats 用) |
 | `composer.above.row` | 输入框上方浮动区整行 | 不进布局,浮在对话上 |
 | `composer.above.left` / `composer.above.center` / `composer.above.right` | 输入框上方浮动区左/中/右段 | 同上 |
 | `chat.header_action` | 会话头部 | 动作按钮(注意不是 `chat.header`) |

@@ -9,9 +9,9 @@ import (
 	"ada_chat/internal/design"
 )
 
-// TestBotStateDotOnAvatarCorner 守住侧栏机器人状态点的位置:它应叠在头像
-// 右下角,而不是跑到行的最右端(那里原来和折叠箭头挤在一起,和头像对不上)。
-func TestBotStateDotOnAvatarCorner(t *testing.T) {
+// TestBotStateDotAfterName 守住侧栏机器人状态点的位置:设计稿里它
+// 紧跟机器人名字(左半行、垂直居中),不跑到行右端与折叠箭头挤。
+func TestBotStateDotAfterName(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{ActiveID: 1}
 	a.Prefs.Name = "老王"
@@ -54,8 +54,10 @@ func TestBotStateDotOnAvatarCorner(t *testing.T) {
 		t.Fatalf("行右端不应再有状态点像素: left=%d right=%d", left, right)
 	}
 	cx, cy := sumX/left, sumY/left
-	if cx >= int(row.Bounds.X+50) || cy <= int(row.Bounds.Y+row.Bounds.H/2) {
-		t.Fatalf("状态点应在头像右下角: row=%+v dot=(%d,%d)", row.Bounds, cx, cy)
+	// 头像在 x≈12..32,名字其后;状态点应落在名字之后、行高中央。
+	if cx <= int(row.Bounds.X+40) || cx >= int(row.Bounds.X+row.Bounds.W/2) ||
+		cy < int(row.Bounds.Y+6) || cy > int(row.Bounds.Y+row.Bounds.H-6) {
+		t.Fatalf("状态点应紧跟名字且垂直居中: row=%+v dot=(%d,%d)", row.Bounds, cx, cy)
 	}
 	uiShot(t, tt, "bot-state-dot.png")
 }

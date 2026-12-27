@@ -8,16 +8,16 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo"
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/field"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/overlay"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 	components "ada_chat/internal/onevra"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -157,9 +157,11 @@ func (u *UI) botSection(c *mui.Context) {
 // collapse=true 时把全局「全部收起」贴在标题行右侧。
 func (u *UI) sectionLabel(c *mui.Context, tk *theme.Tokens, label string, collapse bool) {
 	mui.Row(c).FillWidth().Padding(space10, spaceLG, spaceXS, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-		kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Strong: true})
+		mui.Text(c, label).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
 		if collapse {
 			mui.Spacer(c)
+			mui.Text(c, strconv.Itoa(len(u.App.Bots))).FontSize(11).
+				TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
 			u.sidebarIconButton(c, tk, lucide.ListCollapse(), "全部收起", false, u.collapseAllSidebar)
 		}
 	})
@@ -207,12 +209,19 @@ func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
 		sessionGroup{label: "任务", items: task},
 		sessionGroup{label: "归档", items: archived},
 	)
-	u.sessionGroupsBlock(c, tk, groups, sessionIndent, active)
-	if hidden > 0 {
-		u.botSessionToggle(c, tk, b.ID, hidden, false)
-	} else if u.botExpanded[b.ID] && len(side) > collapsed {
-		u.botSessionToggle(c, tk, b.ID, 0, true)
-	}
+	// 引导线:机器人行图标中心下方一条发丝竖线贯穿主会话/旁聊分组,
+	// 会话靠缩进+字重分层,不套卡片。线位 = 内容边距(4)+行内边距(8)
+	// +图标半径(10)-内容列起点(4) ≈ 18。
+	mui.Column(c).AlignSelf(mui.Stretch).Children(func() {
+		mui.Box(c).Absolute().Left(18).Top(2).Bottom(2).Width(1).
+			Background(tk.BorderSecondary)
+		u.sessionGroupsBlock(c, tk, groups, sessionIndent, active)
+		if hidden > 0 {
+			u.botSessionToggle(c, tk, b.ID, hidden, false)
+		} else if u.botExpanded[b.ID] && len(side) > collapsed {
+			u.botSessionToggle(c, tk, b.ID, 0, true)
+		}
+	})
 }
 
 // botSessionToggle 是机器人下的「展开其余 N 个会话 / 收起会话」小行。
@@ -262,15 +271,12 @@ func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
 func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 	row := mui.ButtonBase(c).Label(b.Name).Row().Height(28).Padding(0, spaceLG, 0, 8).Gap(spaceLG).
 		AlignItems(mui.Center).Radius(6).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-	// 去 AI 味:选中一档灰底,无白底 pill、无主色竖条、无描边。
+	// 选中一档浅灰底(竖条只给选中的会话行,机器人行不重复)。
 	bg := mui.Transparent
-	ring := tk.BgLayout
 	if active {
 		bg = design.SelectedSurface(tk)
-		ring = bg
 	} else if row.Hovered() {
 		bg = design.HoverSurface(tk)
-		ring = bg
 	}
 	row.Background(bg)
 	kit.Tooltip(c, row, botTooltip(u.App, b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
@@ -279,15 +285,12 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 	var chev mui.Element
 	hasChev := false
 	row.Children(func() {
-		// 头像右下角叠状态点(运行状态是强调/语义色的小信号)。
-		mui.Box(c).Size(20, 20).Shrink(0).Children(func() {
-			botAvatar(c, b.Icon, b.Color, 20)
-			const dot float32 = 8
-			mui.Box(c).Absolute().Right(-1).Bottom(-1).Size(dot, dot).Radius(dot/2).
-				Background(botStateColor(tk, b.State)).Border(1.5, ring)
-		})
-		mui.Text(c, b.Name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().
-			Grow(1).Basis(0).MinWidth(0)
+		botAvatar(c, b.Icon, b.Color, 20)
+		// 名字字重与会话行拉开层级;状态点紧跟名字(设计稿),长名截断。
+		mui.Text(c, b.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine().
+			Shrink(1).MinWidth(0)
+		mui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(botStateColor(tk, b.State))
+		mui.Spacer(c)
 		// 折叠按钮只负责收起/展开会话;机器人行本身仍是「打开对话」。
 		if hasSessions {
 			hasChev = true

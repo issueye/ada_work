@@ -18,7 +18,7 @@ func pluginDisplayName(id, name string) string {
 	case "mcp-client":
 		return "MCP 服务"
 	case "session-stats":
-		return "会话用量"
+		return "会话统计"
 	case "reasoning-budget":
 		return "思考预算"
 	}
@@ -60,7 +60,7 @@ func pluginCategoryOf(id string) pluginCategory {
 		"mcp-client", // MCP 服务器管理
 		"rpc-link":   // 移动端 RPC 连接
 		return pluginCategoryAutomation
-	case "session-stats", // 上下文/缓存用量
+	case "session-stats", // 会话统计投影
 		"bus-panel",        // 消息总线诊断
 		"bus-helper",       // 总线助手
 		"pty-console",      // PTY 控制台

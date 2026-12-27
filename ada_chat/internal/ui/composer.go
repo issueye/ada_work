@@ -6,15 +6,15 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	chatplugins "ada_chat/internal/plugins"
-	"ada_chat/internal/ui/kit"
-	mui "ada_chat/internal/mui"
-	"github.com/issueye/ada_t/plugin"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/field"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	chatplugins "ada_chat/internal/plugins"
+	"ada_chat/internal/ui/kit"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/issueye/ada_t/plugin"
 )
 
 var sendGlyph = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>`))
@@ -37,7 +37,8 @@ func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
 			if h := card.Bounds().H; h > 0 {
 				u.composerCardH = h
 			}
-			u.composerUsage(c)
+			// 上下文只留框内右下一处:框下不再画整行用量(缓存命中
+			// 已在汇报用量行),框上也不再有上下文浮标插件。
 		})
 	})
 }
@@ -96,22 +97,9 @@ func (u *UI) hasQueue() bool {
 	return s != nil && len(s.Queue) > 0
 }
 
-// composerUsage 把输入框下方的用量行交给内置 UI 插件(chat-usage)渲染。
-//
-// 宿主只提供 host.usage.get 数据;缓存比、上下文比和点击后的弹层都在
-// UsageCard.tsx 里,避免把展示逻辑写进 Go,也方便以后换一套用量视图。
-func (u *UI) composerUsage(c *mui.Context) {
-	if !u.hasPluginSlot(chatplugins.SlotComposerStats) {
-		return
-	}
-	mui.Row(c).Padding(spaceSM, spaceLG, 0, spaceLG).Justify(mui.Center).AlignItems(mui.Center).Children(func() {
-		u.pluginSlot(c, chatplugins.SlotComposerStats)
-	})
-}
-
 func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
-	// 去 AI 味输入框:发丝边 + 主区底,圆角 8px 是全界面唯一例外,零阴影。
-	card := mui.Column(c).Radius(8).Border(1, tk.Border).Background(tk.BgContainer).ZIndex(1)
+	// 输入框:发丝边 + 主区底,圆角 6,零阴影。
+	card := mui.Column(c).Radius(6).Border(1, tk.Border).Background(tk.BgContainer).ZIndex(1)
 	card.Children(func() {
 		u.composerImages(c, tk)
 		mui.Row(c).AlignItems(mui.Start).Gap(spaceLG).Padding(design.SpaceXL, design.SpaceXL, design.SpaceSM, design.SpaceXL).Children(func() {
@@ -155,7 +143,7 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 		})
 		mui.Row(c).Padding(design.SpaceSM, design.SpaceXL, design.SpaceXL, design.SpaceXL).Gap(spaceSM).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
 			mui.Row(c).Gap(spaceXS).AlignItems(mui.Center).Children(func() {
-				u.attachButton(c)
+				u.attachButton(c, tk)
 				u.commandButton(c)
 				if u.App.Busy() {
 					if plainTextButton(c, tk, "插入上下文").Clicked() {
@@ -167,16 +155,42 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 				u.pluginSlot(c, plugin.SlotComposerAction)
 			})
 			mui.Row(c).Gap(space10).AlignItems(mui.Center).Children(func() {
-				if sess := u.App.Current(); sess != nil && sess.Usage != nil && sess.Usage.ContextWindow > 0 {
-					pct := sess.Usage.ContextUsed * 100 / sess.Usage.ContextWindow
-					mui.Text(c, "上下文 "+strconv.Itoa(pct)+"%").FontSize(11).TextColor(tk.TextQuaternary).SingleLine()
+				// 上下文唯一展示处:框内右下与发送提示同一行小字。
+				hint := u.hintForSend()
+				if pct, ok := u.composerContextPct(); ok {
+					hint = "上下文 " + strconv.Itoa(pct) + "% · " + hint
 				}
-				mui.Text(c, u.hintForSend()).FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
+				mui.Text(c, hint).FontSize(11).TextColor(tk.TextQuaternary).SingleLine()
 				u.sendButton(c, tk)
 			})
 		})
 	})
 	return card
+}
+
+// composerContextPct 是输入框内上下文百分比:上限优先用供应商
+// 设置里的值(agent 没拿到模型元数据时会报保守的 8192,否则 1M
+// 上下文会被算成 100%+),结果夹在 0–100。无用量时不显示。
+func (u *UI) composerContextPct() (int, bool) {
+	sess := u.App.Current()
+	if sess == nil || sess.Usage == nil {
+		return 0, false
+	}
+	window := sess.Usage.ContextWindow
+	if w := u.App.ContextWindowFor(sess.Usage.Model); w > 0 {
+		window = w
+	}
+	if window <= 0 {
+		return 0, false
+	}
+	pct := sess.Usage.ContextUsed * 100 / window
+	if pct > 100 {
+		pct = 100
+	}
+	if pct < 0 {
+		pct = 0
+	}
+	return pct, true
 }
 
 // contextDialog 在运行中的回合里插入一段用户上下文。
@@ -249,12 +263,23 @@ func (u *UI) submitDraft(c *mui.Context, text string) {
 }
 
 // attachButton 打开图片选择器;图片只支持随消息发送,不进入文本历史。
-func (u *UI) attachButton(c *mui.Context) {
+// 可见文案「附件」与旁边的「+」指令钮成对(设计稿),可达性标签
+// 仍明示实际动作「添加图片」。
+func (u *UI) attachButton(c *mui.Context, tk *theme.Tokens) {
 	label := "添加图片"
+	text := "附件"
 	if u.imgPicking {
-		label = "选择中…"
+		label, text = "选择中…", "选择中…"
 	}
-	if kit.ActionIcon(c, lucide.ImagePlus(), action.ActionIconProps{Size: theme.Small, Title: label}).Clicked() && !u.imgPicking {
+	b := mui.ButtonBase(c).Label(label).Row().AlignItems(mui.Center).
+		MinHeight(26).PaddingX(spaceLG).Radius(6).Cursor(mui.CursorPointer)
+	if b.Hovered() {
+		b.Background(design.HoverSurface(tk))
+	}
+	b.Children(func() {
+		mui.Text(c, text).FontSize(13).TextColor(tk.TextSecondary).SingleLine()
+	})
+	if b.Clicked() && !u.imgPicking {
 		u.pickAndAttach()
 	}
 }

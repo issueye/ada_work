@@ -11,10 +11,12 @@ import (
 // WindowOptions 是打开窗口时的参数：尺寸、自绘标题栏和画这一页的视图。
 func WindowOptions(v *UI) mygo.WindowOptions {
 	o := mygo.WindowOptions{
-		Title:           "A哒",
-		Width:           1180,
-		Height:          780,
-		MinWidth:        920,
+		Title:  "A哒",
+		Width:  1180,
+		Height: 780,
+		// 窄于 900 侧栏收成图标轨,主区仍可读;最小宽给到 640,
+		// 与设置窗同口径,不再把窗口卡在完整侧栏宽度上。
+		MinWidth:        640,
 		MinHeight:       560,
 		StateKey:        "ada-chat-main",
 		BackgroundColor: "light-dark(#fcfbf9, #211f1c)",

@@ -1,20 +1,15 @@
 package plugins
 
-// 内置用量插件:输入框下方的「缓存命中率 / 上下文占比」以及点击后弹出的
-// 明细面板都由 ada_t 的 UI 插件渲染,宿主只提供 host.usage.get 数据。
-//
-// 为什么做成插件:用量行的排版、进度条和弹层内容会随产品变化,放进插件
-// 后宿主只保留「上下文上限优先用设置」这一条数据规则;插件按槽位贡献视图,
-// 与任务面板(todo-panel)走同一条编译、能力白名单与事件通道。
+// 用量数据面:宿主只提供 host.usage.get 只读快照给插件。界面上
+// 上下文只在输入框内右下出现一处,缓存命中在汇报用量行;此前的
+// 框下整行用量插件与框上上下文浮标已整删,不再有重复展示面。
+// 宿主保留「上下文上限优先用设置」这一条数据规则。
 
 import (
 	"fmt"
 
 	"ada_chat/internal/app"
 )
-
-// SlotComposerStats 是输入框下方用量行的槽位(宿主自定义槽位)。
-const SlotComposerStats = "composer.stats"
 
 // UsageInfo 是最近一轮用量的只读快照。百分比与 token 缩写由插件计算,
 // 宿主不把展示格式带进数据层。
@@ -31,8 +26,6 @@ type UsageInfo struct {
 	ContextWindow   int    `json:"contextWindow"`
 	Model           string `json:"model"`
 }
-
-const usagePluginID = "session-stats"
 
 // usageInfoOf 把会话最近一轮用量转成插件可见的快照。
 //

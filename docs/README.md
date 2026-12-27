@@ -24,7 +24,6 @@
 - `ada_jsrt/docs/`：mmnode 与 Node 运行时设计；`ada_t/docs/`：TSX 与插件。
 - 本目录现行文档：[ui-onevra](ui-onevra/README.md)（桌面外观基线）、
   [ui-settings-window.md](ui-settings-window.md)、[ui-skins.md](ui-skins.md)、
-  [token-weather.md](token-weather.md)。
 
 ## 3. 技能与插件自带文档
 

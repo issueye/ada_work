@@ -27,6 +27,12 @@ const (
 	sidebarMin     = 240
 	sidebarMax     = 360
 	sidebarDefault = 240
+	// sidebarRailWidth 是窄窗图标轨宽度(设计稿约 56px):只留图标,
+	// 主区不被完整侧栏挤叠;宽窗恢复完整侧栏。
+	sidebarRailWidth = 56
+	// sidebarRailBreakpoint 是切到图标轨的窗口宽度断点:窄于它完整
+	// 侧栏(≥240)会把主区压到不可读,改图标轨。
+	sidebarRailBreakpoint = 900
 )
 
 type sessionGroup struct {
@@ -34,8 +40,19 @@ type sessionGroup struct {
 	items []*app.Session
 }
 
+// sidebarNarrow 报告当前窗口是否窄到要把侧栏收成图标轨。
+func (u *UI) sidebarNarrow(c *mui.Context) bool {
+	w, _ := c.Size()
+	return w > 0 && w < sidebarRailBreakpoint
+}
+
 // sidebar 是对话来源列表：添加机器人、搜索框、机器人分组和对话，新的在前。
+// 窄窗收成图标轨(见 sidebar_rail.go),宽窗恢复完整侧栏。
 func (u *UI) sidebar(c *mui.Context) {
+	if u.sidebarNarrow(c) {
+		u.sidebarRail(c)
+		return
+	}
 	layout.DraggablePanel(c, &u.sidebarWidth, &u.sidebarOpen, layout.DraggablePanelProps{
 		Placement: layout.Left,
 		MinSize:   sidebarMin,
@@ -234,7 +251,7 @@ func (u *UI) sessionGroupsBlock(c *mui.Context, tk *theme.Tokens, groups []sessi
 		}
 		mui.Column(c).Gap(spaceXS).AlignSelf(mui.Stretch).Padding(0, 0, 0, indent).Children(func() {
 			for _, s := range g.items {
-				if u.sessionRow(c, tk, s, keyOf(s.ID) == active) {
+				if u.sessionRow(c, tk, s, keyOf(s.ID) == active, g.label == "主会话") {
 					// 走统一的切会话入口:主区停在协作/记忆/插件页时也能直接回对话。
 					u.SelectConversation(s.ID)
 				}
@@ -267,10 +284,11 @@ func (u *UI) sessionGroupHeader(c *mui.Context, tk *theme.Tokens, label string, 
 		}
 		return
 	}
+	// 分组头靠小字号+灰阶与会话行拉开层级,不用卡片/色块:左标签右计数。
 	mui.Row(c).Padding(spaceLG, spaceLG, spaceXS, 8+indent).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-		mui.Text(c, labelText).FontSize(10.5).TextColor(tk.TextQuaternary)
+		mui.Text(c, labelText).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
 		mui.Spacer(c)
-		kit.Text(c, strconv.Itoa(count), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+		mui.Text(c, strconv.Itoa(count)).FontSize(11).TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
 	})
 }
 
@@ -280,15 +298,18 @@ var listRowTransition = mui.ElementTransition{Duration: 150 * time.Millisecond, 
 //
 // 尾部状态按优先级:正在生成 → loading 动画;有未读 → 「新」;其余 → 相对时间。
 // 参考工作区列表的做法,行里只保留标题与状态,减少纵向噪音。
-func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active bool) bool {
-	row := mui.ButtonBase(c).Label(s.Title).Row().Gap(spaceLG).AlignItems(mui.Center).
+// 层级靠字重与间距:主会话标题 500、旁聊常规,选中行浅灰底+左侧
+// 2px 靛蓝条;机器人模式是默认不打标,只有 AGENT 会话带小字标。
+// 长标题单行截断(Grow+MinWidth 0),时间/标 Shrink 0 留位不挤叠。
+func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active, main bool) bool {
+	row := mui.ButtonBase(c).Label(s.Title).Row().Gap(spaceMD).AlignItems(mui.Center).
 		Justify(mui.Start).MinHeight(27).PaddingY(3).PaddingX(spaceLG).Radius(6).
 		FontSize(13).AlignSelf(mui.Stretch).Transition(listRowTransition)
 	fg := tk.TextSecondary
 	switch {
 	case active:
 		fg = tk.Text
-		// 去 AI 味:选中行一档灰底,不再色块呼应。
+		// 选中行:一档浅灰底,左侧 2px 靛蓝条在 Children 里叠。
 		row.Background(design.SelectedSurface(tk)).Cursor(mui.CursorPointer)
 	case row.Hovered():
 		fg = tk.Text
@@ -300,6 +321,10 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 	kit.Tooltip(c, row, u.sessionTooltip(s, c.Now()), overlay.TooltipProps{})
 	searchMode := strings.TrimSpace(u.query) != ""
 	row.Children(func() {
+		if active {
+			mui.Box(c).Absolute().Left(0).Top(4).Bottom(4).Width(2).Radius(1).
+				Background(tk.Primary)
+		}
 		var label mui.Element
 		if searchMode {
 			// 搜索结果不再只有原会话标题：在标题下给出正文命中片段，并用
@@ -321,18 +346,9 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 			})
 		} else {
 			label = mui.Text(c, s.Title).SingleLine().Grow(1).Basis(0).MinWidth(0)
-			if active {
+			if active || main {
 				label.FontWeight(500)
 			}
-		}
-		// 模式标:机器人/AGENT 一眼可辨,不用点进去看标题栏。
-		// 任务会话钉 AGENT,不重复标。
-		if s.TaskID == 0 && !searchMode {
-			modeText := "AGENT"
-			if u.App.EffectiveExecMode(s) == app.ExecModeRobot {
-				modeText = "机器人"
-			}
-			kit.Text(c, modeText, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
 		switch {
 		case s.Running():
@@ -344,9 +360,16 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 				label.FontWeight(600)
 			}
 			mui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(tk.Primary)
-			kit.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+			mui.Text(c, app.RelativeTime(c.Now(), s.Updated)).FontSize(11).
+				TextColor(tk.TextTertiary).SingleLine().Shrink(0)
 		default:
-			kit.Text(c, app.RelativeTime(c.Now(), s.Updated), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
+			mui.Text(c, app.RelativeTime(c.Now(), s.Updated)).FontSize(11).
+				TextColor(tk.TextTertiary).SingleLine().Shrink(0)
+		}
+		// 模式标只给非默认的 AGENT:机器人模式不打标,行尾少一段噪音;
+		// 任务会话钉 AGENT,不重复标。标在时间之后(设计稿顺序)。
+		if s.TaskID == 0 && !searchMode && u.App.EffectiveExecMode(s) == app.ExecModeAgent {
+			mui.Text(c, "AGENT").FontSize(10).TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
 		}
 	})
 	// 右键菜单与会话行、机器人行共用 overlay.ContextMenu:
@@ -563,26 +586,32 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 		if user.Clicked() {
 			u.userMenu = !u.userMenu
 		}
-		mui.Popover(c, user, &u.userMenu, func() {
-			mui.Column(c).Gap(spaceXS).Width(u.sidebarWidth-16).Padding(spaceSM).
-				Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(8).
-				Shadow(0, 8, 24, 0, mui.Hex("#000000").Alpha(0.18)).Children(func() {
-				// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
-				// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
-				u.menuRow(c, tk, lucide.CPU(), "供应商", "模型", u.openProviderSettings)
-				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "偏好与外观", u.requestOpenSettings)
-				u.menuRow(c, tk, lucide.ScrollText(), "运行日志", "宿主 / 机器人", u.openLogs)
-				u.menuRow(c, tk, lucide.Database(), "记忆", "统一记忆", u.openMemoryPage)
-				// 固定明暗的单色皮肤由皮肤决定外观：不显示一个点了没有
-				// 视觉变化、却悄悄写 Theme 的入口。切回默认或双色皮肤后恢复。
-				if design.SkinFixedMode(u.App.Prefs.Skin) == "" {
-					icon, hint := lucide.Moon(), "浅色"
-					if theme.TokensOf(c).Dark {
-						icon, hint = lucide.Sun(), "深色"
-					}
-					u.menuRow(c, tk, icon, "明暗切换", hint, func() { u.toggleTheme(c) })
+		u.userMenuPopover(c, tk, user, u.sidebarWidth-16)
+	})
+}
+
+// userMenuPopover 是用户菜单单层 Popover,宽侧栏与窄窗图标轨共用;
+// width 由调用方按侧栏形态给,窄轨不沿用完整侧栏宽度。
+func (u *UI) userMenuPopover(c *mui.Context, tk *theme.Tokens, anchor mui.Element, width float32) {
+	mui.Popover(c, anchor, &u.userMenu, func() {
+		mui.Column(c).Gap(spaceXS).Width(width).Padding(spaceSM).
+			Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(6).
+			Shadow(0, 8, 24, 0, mui.Hex("#000000").Alpha(0.18)).Children(func() {
+			// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
+			// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
+			u.menuRow(c, tk, lucide.CPU(), "供应商", "模型", u.openProviderSettings)
+			u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "偏好与外观", u.requestOpenSettings)
+			u.menuRow(c, tk, lucide.ScrollText(), "运行日志", "宿主 / 机器人", u.openLogs)
+			u.menuRow(c, tk, lucide.Database(), "记忆", "统一记忆", u.openMemoryPage)
+			// 固定明暗的单色皮肤由皮肤决定外观：不显示一个点了没有
+			// 视觉变化、却悄悄写 Theme 的入口。切回默认或双色皮肤后恢复。
+			if design.SkinFixedMode(u.App.Prefs.Skin) == "" {
+				icon, hint := lucide.Moon(), "浅色"
+				if theme.TokensOf(c).Dark {
+					icon, hint = lucide.Sun(), "深色"
 				}
-			})
+				u.menuRow(c, tk, icon, "明暗切换", hint, func() { u.toggleTheme(c) })
+			}
 		})
 	})
 }

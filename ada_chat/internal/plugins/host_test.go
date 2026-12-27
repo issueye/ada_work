@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 
 	"github.com/issueye/ada_t/plugin"
 
@@ -362,7 +362,7 @@ func TestLoadRootsSkipsLoadedBuiltin(t *testing.T) {
 		t.Skipf("找不到内置 UI 插件目录: %s", uiRoot)
 	}
 	// 只把已编译进桌面的内置目录作为重复搜索根：源码树也可以存放由安装根加载的
-	// 可选 UI 插件（例如 token-weather），它们不是 builtinIDs，不该混入这条断言。
+	// 可选 UI 插件（不在 builtinIDs 清单里的），它们不是 builtinIDs，不该混入这条断言。
 	dirs := make([]string, 0, len(builtinIDs))
 	for _, id := range builtinIDs {
 		if dir, ok := builtinDir(uiRoot, id); ok {
@@ -437,7 +437,8 @@ func TestHostContextInsert(t *testing.T) {
 	}
 }
 
-// 内置用量插件随宿主启动装载,并把当前会话的用量发布进快照。
+// 用量数据面:session-stats 已无 ui 段,不再作为内置 UI 插件装载;
+// 宿主仍把当前会话用量发布进快照供 host.usage.get 读取。
 func TestBuiltinUsagePlugin(t *testing.T) {
 	a := &app.App{ActiveID: 1}
 	a.Prefs.Providers = []app.Provider{{
@@ -452,14 +453,10 @@ func TestBuiltinUsagePlugin(t *testing.T) {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
 	defer h.Stop()
-	found := false
 	for _, p := range h.Plugins() {
-		if p.ID == usagePluginID {
-			found = true
+		if p.ID == "session-stats" {
+			t.Fatalf("session-stats 无 ui 段,不应作为内置 UI 插件装载: %+v", h.Plugins())
 		}
-	}
-	if !found {
-		t.Fatalf("内置用量插件未装载: %+v", h.Plugins())
 	}
 	h.Publish(a)
 	snap := h.snapshot()

@@ -52,7 +52,7 @@ func shot(t *testing.T, tt *mui.Tester, name string) {
 func TestRunningSessionSpins(t *testing.T) {
 	a := wildcardApp()
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 620, 720)
+	tt := mui.NewTester(u.Root, 980, 720)
 	tt.Frame()
 	if !tt.FramePending() {
 		t.Fatalf("生成中的会话应在侧栏持续请求帧(loading 动画)")
@@ -172,7 +172,7 @@ func equalRGBA(a, b *image.RGBA) bool {
 func TestRunningSessionRowKeepsTitle(t *testing.T) {
 	a := wildcardApp()
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 620, 720)
+	tt := mui.NewTester(u.Root, 980, 720)
 	tt.Frame()
 	if _, ok := tt.Access("你是谁"); !ok {
 		t.Fatalf("侧栏行应以会话标题作为可访问名字")

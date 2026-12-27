@@ -6,9 +6,9 @@ package ui
 // 表单。搜索框常显在侧栏里；侧栏收起时按 Ctrl/⌘+K 会先展开侧栏再聚焦搜索。
 
 import (
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
+	mui "ada_chat/internal/mui"
 )
 
 // handleShortcuts 处理一帧内的全局快捷键;没有按到任何键时是空操作。
@@ -17,9 +17,13 @@ func (u *UI) handleShortcuts(c *mui.Context) {
 		return
 	}
 	if mods, key, ok := display.HotkeyBinding("mod+k", display.HotkeyAuto); ok && c.Shortcut(mods, key) {
-		// 搜索框常显在侧栏里：先确保侧栏可见，再请求下一帧聚焦搜索框。
+		// 搜索框常显在宽侧栏里：先确保侧栏可见，再请求下一帧聚焦；
+		// 窄窗图标轨没有搜索框位置,改开轨侧搜索浮层。
 		u.sidebarOpen = true
 		u.focusSearch = true
+		if u.sidebarNarrow(c) {
+			u.railSearch = true
+		}
 		c.Invalidate()
 		return
 	}

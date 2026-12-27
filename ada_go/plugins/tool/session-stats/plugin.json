@@ -9,23 +9,5 @@
       "session"
     ]
   },
-  "ui": {
-    "apiVersion": 1,
-    "dir": "ui",
-    "entry": "UsageCard",
-    "components": [
-      "UsageCard"
-    ],
-    "slots": [
-      {
-        "slot": "composer.stats",
-        "component": "UsageCard",
-        "order": 10
-      }
-    ],
-    "capabilities": [
-      "host.usage.get"
-    ]
-  },
   "host": []
 }

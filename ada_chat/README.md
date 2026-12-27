@@ -558,20 +558,10 @@ agent 通过 RPC 事件 `{"v":1,"ev":"update"}` 把增量实时推给 ada_chat�
   回放预算 256 条 / 128K 字符（运行中快照 64 条 / 48K），超出时保留最近记录并在开头标注省略；
   子代理超时/失败且没有最终正文时，父卡片仍会拿到「最后的进展」摘要，不会只留一行错误；
   结束后入口改为「查看子会话」；
-- **输入框下方居中显示本轮用量**：`缓存命中 60% · 上下文 1% (120/8.2K)`，点这一行会弹出
-  上下文/缓存明细的**原生 Popover**（`上下文已用 1%`、进度条、缓存读取、本轮输入/输出、
-  剩余上下文、模型）。整行与弹层**由内置 UI 插件 `chat-usage` 渲染**
-  （`builtin/chat-usage/UsageCard.tsx` 随二进制嵌入，槽位 `composer.stats`），宿主只通过
-  `host.usage.get` 与 `usage` 事件提供数据，不再在 Go 里拼用量文字：
-  - 缓存命中率 = `cacheRead / inputTokens`（整轮累加）；始终显示，供应商没报或本轮无命中时为 0%；
-  - 上下文占比 = `contextUsed / contextWindow`，`contextUsed` 取最后一次请求的 prompt+completion；
-  - **生成过程中实时刷新**：agent 每完成一次模型调用就通过 `control.Update{kind:"usage"}`
-    推一次快照（不落盘），用量行跟着涨，不用等整轮结束；最终结果再按 `session.prompt`
-    的 `usage` 覆盖并持久化；
-    上限**优先用「供应商 → 该模型」设置里的上下文长度**（例如 1,000,000 显示为 `1M`），
-    设置里没填时才回落到 agent 上报的值（agent 没拿到模型元数据时会报保守的 8192）；
-  - 用量随会话持久化；重启宿主后仍能看到上一轮数值。机器人进程重启时会先尝试
-    `session.load`；只有恢复失败、新建 agent 会话时才清空计划/用量，避免展示新会话里不存在的事实；
+- **上下文只在输入框内右下显示一处**：`上下文 2% · Enter 发送`小字与发送提示同行；
+  框下整行用量与框上上下文浮标已整删，缓存命中看汇报用量行。宿主仍通过
+  `host.usage.get` 与 `usage` 事件向插件提供用量数据（上限优先用供应商设置里的
+  上下文长度）；用量随会话持久化，生成过程中实时刷新。
 - **MCP 服务器管理**：侧栏底部「插件」面板里单独一扇「MCP 服务器」门，弹窗本身
   （标题、内容、开合、Esc/遮罩关闭）全部由内置 UI 插件 `chat-mcp` 画在宿主的
   `dialog.layer` 槽位上，不混在常规设置里。弹窗宽高各占窗口 70%，内容超出时内部滚动。
@@ -717,9 +707,6 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   `preamble.register/set` 注册桌面 preamble 段（顺序带只许内置判定段
   之后、按模式过滤、预提交文本、user 尾部不进 system 头部）。口径见
   技能 `ui-plugin.md` §3.3/§3.4。
-- **内置用量插件**：`chat-usage`（`kind:"ui"`，槽位 `composer.stats`，能力 `host.usage.get`）
-  同样随二进制装载；缓存比、上下文比与点击后的 Popover 都在
-  `internal/plugins/builtin/chat-usage/UsageCard.tsx`，宿主的 Go 输入框不再拼用量文字。
 - **内置 MCP 管理插件**：`chat-mcp`（`kind:"ui"`，槽位 `dialog.layer`，能力
   `host.mcp.get` / `host.mcp.save`）；弹窗是组件自己的 `<Modal a-model="state.open">`，
   宿主只发一次 `open` 事件并每帧画这个槽位；只读写机器人家目录 `mcp.json`，server

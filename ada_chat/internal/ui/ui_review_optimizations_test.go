@@ -164,10 +164,10 @@ func TestLogPanelNarrowsByKeywordAndSeverity(t *testing.T) {
 func TestPluginListShowsFriendlyNamesAndCollapsesTechDetails(t *testing.T) {
 	_, tt := pluginPageApp(t)
 	openPluginListPage(t, tt)
-	if !tt.HasText("MCP 服务") || !tt.HasText("会话用量") {
+	if !tt.HasText("MCP 服务") || !tt.HasText("定时任务") {
 		t.Fatalf("技术 slug 插件应显示可读的用途名: %v", tt.Texts())
 	}
-	if !tt.HasText("#mcp-client") || !tt.HasText("#session-stats") {
+	if !tt.HasText("#mcp-client") || !tt.HasText("#schedule-helper") {
 		t.Fatalf("原始插件 ID 仍应保留供核对: %v", tt.Texts())
 	}
 	joined := strings.Join(tt.Texts(), "\n")

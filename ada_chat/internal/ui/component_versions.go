@@ -5,8 +5,8 @@ package ui
 // 点开单层弹窗看五件明细与换新指引。检测在启动后异步跑一次
 // (app.ProbeComponents 逐件 --version),连接中的机器人再以 hello
 // 报告的运行时提交复核——文件同批但旧进程还在跑同样要明示。
-// 用量/缓存行仍是输入框下方的插件槽(composerUsage),与 footer
-// 分工:用量归会话,版本归全局,不重复。
+// footer 只留版本+五件同批:上下文在输入框内右下,缓存命中在
+// 汇报用量行,不再在框下/footer 重复。
 
 import (
 	"strconv"

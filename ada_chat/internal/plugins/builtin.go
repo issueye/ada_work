@@ -32,14 +32,13 @@ const builtinRootEnv = "ADA_CHAT_BUILTIN_PLUGINS"
 // builtinIDs 是随桌面发布的内置 UI 插件,顺序即装载顺序。
 //
 // 它们与后端插件同目录(ada_go/plugins/<分类>/<id>/):能配对的已经并进
-// schedule-helper / ask-helper / mcp-client / session-stats 的 ui/ 段,
+// schedule-helper / ask-helper / mcp-client 的 ui/ 段,
 // 只有整块都是界面的任务面板留在 plugins/ui/。
 var builtinIDs = []string{
 	"todo-panel",
 	"review-panel",
 	"review-row",
 	"bus-panel",
-	"session-stats",
 	"mcp-client",
 	"ask-helper",
 	"schedule-helper",

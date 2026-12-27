@@ -10,18 +10,28 @@ import (
 	"fmt"
 	"strconv"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
 )
 
-// inboxSidebarButton 是侧栏底部的收件箱入口：图标+文字+未读数。
+// inboxBadge 是收件箱未读数徽标:靛蓝胶囊+白字(单一强调色只绑
+// 未读这类小信号),宽侧栏与窄窗图标轨共用。
+func inboxBadge(c *mui.Context, tk *theme.Tokens, unread int) {
+	mui.Row(c).MinWidth(18).Height(18).PaddingX(5).Radius(9).Shrink(0).
+		AlignItems(mui.Center).Justify(mui.Center).Background(tk.Primary).Children(func() {
+		mui.Text(c, strconv.Itoa(unread)).FontSize(11).FontWeight(600).
+			TextColor(mui.Hex("#FFFFFF")).SingleLine()
+	})
+}
+
+// inboxSidebarButton 是侧栏底部的收件箱入口：图标+文字+未读徽标。
 // 无新结果时只显示入口，不弹任何通知。
 func (u *UI) inboxSidebarButton(c *mui.Context, tk *theme.Tokens) {
 	unread := u.App.InboxUnread()
@@ -38,9 +48,7 @@ func (u *UI) inboxSidebarButton(c *mui.Context, tk *theme.Tokens) {
 		mui.Text(c, "任务收件箱").FontSize(13).TextColor(tk.Text).SingleLine().
 			Grow(1).Basis(0).MinWidth(0)
 		if unread > 0 {
-			mui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(tk.Primary)
-			mui.Text(c, strconv.Itoa(unread)).FontSize(fontCaption).
-				TextColor(tk.TextSecondary).Shrink(0)
+			inboxBadge(c, tk, unread)
 		}
 	})
 	if b.Clicked() {

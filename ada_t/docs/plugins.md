@@ -168,8 +168,7 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 这些实例**不进 `SlotViews`**，调用方持有 ID 并用 `UnmountSlotInstance` 回收，
 插件卸载时按 owner 自动清理。
 
-宿主也可以注册自己的扩展点位;ada_chat 目前有 `panel.right`、`composer.stats`、
-`dialog.layer`、`composer.above.left` / `.center` / `.right` / `.row`(输入框上方浮动区,
+宿主也可以注册自己的扩展点位;ada_chat 目前有 `panel.right`、`dialog.layer`、`composer.above.left` / `.center` / `.right` / `.row`(输入框上方浮动区,
 不占布局)、`message.renderer`(按消息挂实例,props 带 `messageId` / `role` / `review`)、
 `chat.overlay.top_right`(对话消息区右上角浮动卡,不占布局)
 与 `bot.menu`(机器人右键菜单项,选中后以同名事件把机器人摘要交给插件)。
