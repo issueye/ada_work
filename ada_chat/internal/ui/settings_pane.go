@@ -158,12 +158,13 @@ func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
 	// 页内搜索有词时 Esc 先清词；干净状态直接返回；有未保存修改时先确认，
 	// 不再让 Esc 静默提交草稿。
 	if !u.settingsLeaveConfirm && c.Shortcut(0, mui.KeyEscape) {
-		if strings.TrimSpace(u.settingsQuery) != "" {
+		switch {
+		case strings.TrimSpace(u.settingsQuery) != "":
+			// 清词后照常渲染本页:早退一帧会把搜索框卸载再重挂,
+			// 焦点随之丢失,下一次 Esc 就无处投递、退不出设置。
 			u.settingsQuery = ""
 			c.Invalidate()
-			return
-		}
-		if u.standaloneSettings {
+		case u.standaloneSettings:
 			// 独立窗：Esc 先取消正在编辑的单项并丢弃未提交文本；没有编辑时
 			// 直接关闭窗口。已经立即生效的设置不回滚，也不存在全局保存。
 			if u.settingsEditing != "" {
@@ -173,15 +174,17 @@ func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
 			u.finishSettingsExit()
 			c.Invalidate()
 			return
-		}
-		if u.settingsDirty() {
+		case u.settingsDirty():
+			// 同清词:照常渲染设置页,确认框叠在上面;早退会卸载
+			// 页内控件丢焦点。弹窗的 Esc 关闭由 Shortcut 消费
+			// 语义挡住,不会被打开它的同一次 Esc 顺手关掉。
 			u.settingsLeaveConfirm = true
+			c.Invalidate()
+		default:
+			u.finishSettingsExit()
 			c.Invalidate()
 			return
 		}
-		u.finishSettingsExit()
-		c.Invalidate()
-		return
 	}
 	u.generalPane(c, tk)
 }

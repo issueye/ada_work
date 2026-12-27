@@ -149,3 +149,89 @@ func TestEscapeInInputShortcut(t *testing.T) {
 		t.Fatalf("esc=%d draft=%q focused=%v", esc, draft, tt.Focused("搜索"))
 	}
 }
+
+// TestShortcutConsumedOncePerFrame 守住一次按键只被一个查询者消费:
+// 同帧两个 Esc 查询(清词+退出、开确认框+弹窗自关)不能连环触发。
+func TestShortcutConsumedOncePerFrame(t *testing.T) {
+	first, second := 0, 0
+	tt := NewTester(func(c *Context) {
+		Column(c).Fill().Children(func() {
+			if c.Shortcut(0, KeyEscape) {
+				first++
+			}
+			if c.Shortcut(0, KeyEscape) {
+				second++
+			}
+			Text(c, "内容")
+		})
+	}, 400, 300)
+	tt.Frame()
+	tt.Key(0, KeyEscape)
+	tt.Frame()
+	if first != 1 || second != 0 {
+		t.Fatalf("first=%d second=%d,一次 Esc 只应被消费一次", first, second)
+	}
+}
+
+// TestFocusNewlyMountedInput 守住 Focus() 指向本帧才挂载的输入框
+// (侧栏收起时 Ctrl+K 展开并聚焦搜索)也能兑现,而不是等第二次请求。
+func TestFocusNewlyMountedInput(t *testing.T) {
+	open, req := false, false
+	draft := ""
+	tt := NewTester(func(c *Context) {
+		Column(c).Fill().Children(func() {
+			b := ButtonBase(c).Label("展开")
+			b.Children(func() { Text(c, "展开") })
+			if b.Clicked() {
+				open, req = true, true
+			}
+			if open {
+				in := TextInputBase(c, &draft).Label("搜索")
+				if req {
+					in.Focus()
+					req = false
+				}
+			}
+		})
+	}, 400, 300)
+	tt.Frame()
+	if err := tt.Click("展开"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Focused("搜索") {
+		t.Fatal("新挂载输入框应拿到 Focus() 请求的焦点")
+	}
+}
+
+// TestFocusRestoredToRootAfterUnmount 守住聚焦元素被卸载后焦点还给
+// 根容器:关抽屉/点菜单项后 Esc、Ctrl+K 等全局快捷键仍可达。
+func TestFocusRestoredToRootAfterUnmount(t *testing.T) {
+	open := true
+	esc := 0
+	tt := NewTester(func(c *Context) {
+		Column(c).Fill().Children(func() {
+			if c.Shortcut(0, KeyEscape) {
+				esc++
+			}
+			if open {
+				b := ButtonBase(c).Label("收起")
+				b.Children(func() { Text(c, "收起") })
+				if b.Clicked() {
+					open = false
+				}
+			}
+			Text(c, "内容")
+		})
+	}, 400, 300)
+	tt.Frame()
+	if err := tt.Click("收起"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Key(0, KeyEscape)
+	tt.Frame()
+	if esc != 1 {
+		t.Fatalf("聚焦按钮卸载后 Esc 应经根容器到达,esc=%d", esc)
+	}
+}

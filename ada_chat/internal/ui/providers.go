@@ -29,7 +29,9 @@ const providerNavWidth float32 = 220
 // 都在独立弹窗里填写，确认后立即写入配置并生效；页头不再需要取消/保存按钮。
 func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
 	// 搜索词非空时 Esc 先清空筛选；与常规设置页一致，再按一次才退出整页。
-	if strings.TrimSpace(u.providerQuery) != "" && c.Shortcut(0, mui.KeyEscape) {
+	// 编辑/删除弹窗开着时 Esc 归弹窗,不清词也不退出。
+	if !u.providerEditor && !u.modelEditor && !u.providerDeleteUp && !u.modelDeleteUp &&
+		strings.TrimSpace(u.providerQuery) != "" && c.Shortcut(0, mui.KeyEscape) {
 		u.providerQuery = ""
 		c.Invalidate()
 	}

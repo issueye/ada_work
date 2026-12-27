@@ -309,6 +309,12 @@ func (e Element) Focus() Element {
 	target.autoFocus = true
 	if st, ok := e.c.states[target.key]; ok && st.el.Valid() {
 		st.el.Focus()
+		e.c.pendingFocus = ""
+	} else {
+		// 目标本帧才挂载(或还没对账出 retained 元素):记下请求,
+		// finish 建好元素时经 AutoFocus 在布局前兑现。
+		e.c.pendingFocus = target.key
+		e.c.pendingFocusFrame = e.c.frameCount
 	}
 	return e
 }
@@ -424,6 +430,12 @@ func (e Element) Focusable() Element {
 func (e Element) AutoFocus() Element {
 	if e.n != nil {
 		e.n.autoFocus = true
+		// 与 Focus 同理:元素还没挂载时记下待聚焦请求;已挂载
+		// 则不抢焦点(beta AutoFocus 只管首次出现那帧)。
+		if st, ok := e.c.states[e.n.key]; !ok || !st.el.Valid() {
+			e.c.pendingFocus = e.n.key
+			e.c.pendingFocusFrame = e.c.frameCount
+		}
 	}
 	return e
 }

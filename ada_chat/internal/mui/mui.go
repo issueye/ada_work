@@ -240,6 +240,16 @@ type Context struct {
 	// inputFocused:输入框聚焦时快捷键由 OnTextKey 收集,根 OnKey
 	// 再收集会让同一次按键回报两帧。
 	inputFocused bool
+	// pendingFocus:Focus() 请求的目标节点 key。目标本帧才挂载时
+	// retained 元素还不存在,请求先记下,finish 建元素时兑现;
+	// 只靠 vnode 的 autoFocus 标记会被事件重跑帧的新 props 覆盖,
+	// Effect 刷到时标记已没了(侧栏收起后 Ctrl+K 展开不聚焦)。
+	pendingFocus      string
+	pendingFocusFrame int
+	// rootEl:根容器元素。聚焦元素被卸载(关抽屉/菜单项消失)后
+	// beta 不会自动把焦点还给谁,按键就无处可去;runFrame 回收
+	// 时把焦点还给根,全局快捷键才继续可达。
+	rootEl ui.Element
 	// spinnerActive:本帧描述里有 Spinner(loading 持续请求帧)。
 	spinnerActive bool
 
@@ -310,7 +320,7 @@ func (c *Context) mount() {
 	root := c.stateFor("root", "column")
 	// 根可聚焦并自动聚焦:无输入框聚焦时全局快捷键(↑↓/Esc/Ctrl+K)
 	// 也能到达;输入框聚焦时未消费的键冒泡到根。
-	ui.Column().Focusable().AutoFocus().
+	c.rootEl = ui.Column().Focusable().AutoFocus().
 		Style(style.Width(style.Fill), style.Height(style.Fill)).
 		OnKey(func(ev ui.KeyEvent) bool {
 			if !c.inputFocused {
@@ -443,9 +453,17 @@ func (c *Context) WriteClipboard(text string) {
 // Services 返回窗口服务句柄。
 func (c *Context) Services() Services { return Services{c: c} }
 
-// Shortcut 报告本帧是否按了 mods+key(窗口级)。
+// Shortcut 报告本帧是否按了 mods+key(窗口级),并消费这次按键:
+// 同一帧内只有第一个查询者拿到 true。一次 Esc 只应关一层——
+// 不消费时供应商页清词与退出、设置页打开放弃确认与弹窗自己
+// 的 Esc 关闭会在同一帧连环触发,一按到底。
 func (c *Context) Shortcut(mods Modifiers, key Key) bool {
-	return c.shortcuts[shortcutKey{mods, key}]
+	k := shortcutKey{mods, key}
+	if !c.shortcuts[k] {
+		return false
+	}
+	delete(c.shortcuts, k)
+	return true
 }
 
 // OnShortcut 注册窗口级快捷键回调(帧内调用,下一帧按键时触发)。

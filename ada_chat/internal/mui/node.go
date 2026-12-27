@@ -156,13 +156,42 @@ func (c *Context) runFrame() {
 	c.inFrame = false
 	c.reconcile(c.stateFor("root", "column"), root)
 	// 回收本帧未出现的节点状态(输入影子一并)。
-	for k := range c.states {
+	lostFocus := false
+	for k, st := range c.states {
 		if k != "root" && !c.seen[k] {
+			if c.focused[k] {
+				lostFocus = true
+				if st.kind == "input" || st.kind == "textarea" {
+					// 聚焦的输入框被卸载时 OnFocus(false) 不会再来,
+					// inputFocused 不清会让根 OnKey 永久吞掉快捷键。
+					c.inputFocused = false
+				}
+			}
 			delete(c.states, k)
 			delete(c.inputs, k)
 			delete(c.hovered, k)
 			delete(c.pressed, k)
 			delete(c.focused, k)
+		}
+	}
+	// 待聚焦目标迟迟不出现(请求后又被页面撤下):过期作废,
+	// 免得它日后同 key 重新挂载时被陈旧请求抢走焦点。
+	if c.pendingFocus != "" && !c.seen[c.pendingFocus] && c.frameCount > c.pendingFocusFrame {
+		c.pendingFocus = ""
+	}
+	if lostFocus && c.pendingFocus == "" && c.rootEl.Valid() {
+		// 聚焦元素没了且没有新的聚焦目标:焦点还给根容器,
+		// 否则 Esc/Ctrl+K 等全局快捷键无处投递(关能力抽屉、
+		// 点菜单项进设置后都曾如此)。已有元素接管焦点时不抢。
+		anyFocused := false
+		for _, in := range c.focused {
+			if in {
+				anyFocused = true
+				break
+			}
+		}
+		if !anyFocused {
+			c.rootEl.Focus()
 		}
 	}
 	// 事件回报只活一帧。
@@ -380,6 +409,11 @@ func (c *Context) renderNode(st *nodeState) {
 
 // finish 挂样式绑定、标签/角色/禁用与事件回调。
 func (c *Context) finish(st *nodeState, el ui.Element) {
+	if c.pendingFocus == st.key {
+		// Focus() 请求时元素还没挂载:现在建好了,布局前聚焦。
+		c.pendingFocus = ""
+		el.AutoFocus()
+	}
 	el.Style(style.Dynamic(func() style.Attr {
 		p := st.props.Get()
 		// beta Row 默认交叉轴居中,旧 mygo 是 Stretch:侧栏面板行
