@@ -197,7 +197,13 @@ func TestDesktopPetWindowView(t *testing.T) {
 	if err := et.Click("主窗"); err != nil {
 		t.Fatalf("点主窗按钮失败: %v", err)
 	}
-	et.Frame()
+	// 插件事件经 JS loop 异步派发,等 showMain 真的被调用再断言次数。
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && shows == 0 {
+		et.Advance(30 * time.Millisecond)
+		et.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
 	if shows != 1 {
 		t.Fatalf("主窗按钮应调用 showMain 一次: %d", shows)
 	}

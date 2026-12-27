@@ -44,6 +44,12 @@ func transitionAttr(props map[string]any) (s.Attr, bool) {
 	if d, ok := propFloat(props, prefix+"-delay"); ok && d > 0 {
 		anim.Delay = time.Duration(d) * time.Millisecond
 	}
+	// Size 只动画显式 width/height:内容驱动的高度变化(卡片内展开
+	// 编辑区)若也插值,子节点按最终高度排布、容器盒子却滞后,
+	// 兄弟节点会与展开内容重叠且命中错位(MCP 请求头编辑区被下方
+	// 新增表单盖住)。无显式尺寸时布局即时到位,颜色/位姿仍过渡。
+	_, hasWidth := props["width"]
+	_, hasHeight := props["height"]
 	tr := &ui.Transition{
 		Animation: anim,
 		Colors:    true,
@@ -51,7 +57,7 @@ func transitionAttr(props map[string]any) (s.Attr, bool) {
 		Radius:    true,
 		Shadow:    true,
 		Pose:      true,
-		Size:      true,
+		Size:      hasWidth || hasHeight,
 	}
 	attrs := []s.Attr{ui.Animate(tr)}
 	if isTransition {

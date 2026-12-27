@@ -96,11 +96,14 @@ func (r *Renderer) View(slotID string) {
 	}
 	sl.mu.Lock()
 	sl.ctx = ctx
-	pending, hasPending := sl.pending, sl.hasPending
-	sl.pending, sl.hasPending = nil, false
+	// 重挂载(窗口重开/换窗)时重放最新树:上一棵树的对账可能还
+	// Post 在旧 ctx 的队列里,旧窗不再帧就永远不落地,新窗会停在
+	// 旧状态(如宠物已展开却仍画收起态)。reconcile 幂等,旧队列
+	// 之后再跑一遍无害。
+	latest, hasLatest := sl.latest, sl.hasLatest
 	sl.mu.Unlock()
-	if hasPending {
-		sl.reconcile(pending)
+	if hasLatest {
+		sl.reconcile(latest)
 	}
 	ui.Show(func() bool { return len(sl.root.Get()) == 0 }, func() {
 		ui.Text("…")
@@ -114,13 +117,12 @@ func (r *Renderer) View(slotID string) {
 func (r *Renderer) ApplyTree(slotID string, tree *widget.Node) {
 	sl := r.slot(slotID)
 	sl.mu.Lock()
+	sl.latest, sl.hasLatest = tree, true
 	ctx := sl.ctx
+	sl.mu.Unlock()
 	if ctx == nil {
-		sl.pending, sl.hasPending = tree, true
-		sl.mu.Unlock()
 		return
 	}
-	sl.mu.Unlock()
 	ctx.Post(func() { sl.reconcile(tree) })
 }
 
@@ -158,15 +160,15 @@ type nodeState struct {
 }
 
 // slotState 是一个窗口/槽位的渲染状态。nodes/input/scrolls 只在
-// 主线程访问(reconcile 与控件回调);mu 只护 ctx/pending 的跨线程交接。
+// 主线程访问(reconcile 与控件回调);mu 只护 ctx/latest 的跨线程交接。
 type slotState struct {
 	id string
 	r  *Renderer
 
-	mu         sync.Mutex
-	ctx        *ui.Context
-	pending    *widget.Node
-	hasPending bool
+	mu        sync.Mutex
+	ctx       *ui.Context
+	latest    *widget.Node
+	hasLatest bool
 
 	root    *ui.Signal[[]kidRef]
 	nodes   map[string]*nodeState

@@ -154,10 +154,8 @@ func TestMCPHeaderEditorUsesConfiguredKey(t *testing.T) {
 	fillMCPHeaderField(t, tt, "请求头值，可用 ${VAR}", newValue)
 	shot(t, tt, "mcp-headers-editor.png")
 	clickRoleButton(t, tt, "完成")
-	tt.Frame()
-	if tt.HasText("新增一行") {
-		t.Fatal("点「完成」后请求头编辑区应收起")
-	}
+	// 插件事件经 JS loop 异步派发,收起要等新树对账回来,不能只刷一帧断言。
+	waitNoText(t, tt, "新增一行")
 	shot(t, tt, "mcp-headers-saved.png")
 
 	// 新值必须参与 host.mcp.test 的探测；旧值会被测试 server 的 401 拒绝。

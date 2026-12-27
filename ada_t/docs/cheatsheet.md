@@ -142,7 +142,7 @@ export default {
 | `enter-y` / `enter-opacity` / `enter-scale` | 出现起点(覆盖默认) |
 | `exit-y` / `exit-opacity` / `exit-scale` | 离开终点(覆盖默认) |
 
-- `transition` 可动画:尺寸、颜色、阴影;`enter`/`exit` 需要父元素在上一帧存在。
+- `transition` 可动画:颜色、阴影、位姿;尺寸只动画显式 `width`/`height`,内容驱动的高度变化即时布局(避免展开内容与兄弟节点重叠);`enter`/`exit` 需要父元素在上一帧存在。
 - 可动画的属性:`opacity`、`width`/`height`、`background`、`hover-background`、`border-color`、`color`/`hover-color`。
 - 颜色/透明度标记为 `NonMotion`:系统要求减少动效时仍然过渡;尺寸类会直接到位。
 
