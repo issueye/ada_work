@@ -14,6 +14,7 @@ import (
 	mui "ada_chat/internal/mui"
 	"github.com/Cyenoch/mygoicons/lucide"
 
+	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
 )
 
@@ -73,9 +74,9 @@ func (u *UI) chatRailButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG,
 		Cursor(mui.CursorPointer).Shrink(0)
 	bg, fg := tk.BgContainerSecondary, tk.TextSecondary
 	if active {
-		bg, fg = tk.FillSecondary, tk.Text
+		bg, fg = design.SelectedSurface(tk), tk.Text
 	} else if b.Hovered() {
-		bg = tk.FillTertiary
+		bg = design.HoverSurface(tk)
 	}
 	b.Background(bg).Border(1, tk.BorderSecondary)
 	b.Children(func() {
