@@ -216,7 +216,7 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	// planEvidence 记验证段里来自 plan 的行与其 evidence 原文:
 	// 同一 evidence 若已进契约核对,验证段不再重复存一份。
 	planEvidence := map[string]string{}
-	for _, step := range turnTodoSteps(s, m.At) {
+	for _, step := range turnTodoStepsFor(s, m) {
 		if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
 			line := Clip(step.Content+"："+step.Evidence, 240)
 			add(&r.Validation, line)
@@ -294,7 +294,7 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 				supersededBy[strings.ToUpper(it.ID)] = it.SupersededBy
 			}
 		}
-		for _, step := range turnTodoSteps(s, m.At) {
+		for _, step := range turnTodoStepsFor(s, m) {
 			for _, ref := range step.BriefRefs {
 				if by, ok := supersededBy[strings.ToUpper(ref)]; ok {
 					// plan 还关联已被取代的旧条目：核对认新条目，
@@ -631,7 +631,7 @@ type checkEvidence struct {
 // 则未完成 → 否则未核对,不冒充完成。plan 只认本轮更新过的步,
 // 上一轮的完成步不冒充本轮证据。
 func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvidence) []BriefCheck {
-	steps := turnTodoSteps(s, m.At)
+	steps := turnTodoStepsFor(s, m)
 	var checks []BriefCheck
 	for _, it := range b.items() {
 		ck := BriefCheck{ID: it.ID, Text: it.Text, State: "unverified",

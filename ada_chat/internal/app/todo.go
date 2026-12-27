@@ -387,19 +387,59 @@ func stampTodoSteps(old, next *Todo, now time.Time) {
 
 // turnTodoSteps 返回本轮(turnStart 之后)更新过的 plan 步。turnStart
 // 为零(旧数据/测试构造)时全量返回,保持旧口径;真实轮次 m.At
-// 非零,上一轮的步不进本轮汇报核对。
+// 非零,上一轮的步不进本轮汇报核对。无时间上界的旧口径只作
+// 兜底,真实判定走 turnTodoStepsFor 的轮次时间窗。
 func turnTodoSteps(s *Session, turnStart time.Time) []TodoStep {
+	return turnTodoStepsWindow(s, turnStart, time.Time{})
+}
+
+// turnTodoStepsFor 返回本轮时间窗内更新过的 plan 步（评审中 7）：
+// 下界 m.At，上界取下一条消息时刻（后续轮次更新的步不归本轮，
+// 防旧 AGENT 核对误报下一轮未完、或本轮未完被后续完成抹掉
+// 漏报），无后续消息时取 m.At+m.Elapsed（收尾冻结耗时），
+// 两者都无（旧数据/构造）才退回无上界旧口径。
+func turnTodoStepsFor(s *Session, m *Message) []TodoStep {
+	if m == nil {
+		return nil
+	}
+	var end time.Time
+	if s != nil {
+		for i, msg := range s.Messages {
+			if msg == m || (msg != nil && msg.ID == m.ID && msg.Role == m.Role) {
+				for _, later := range s.Messages[i+1:] {
+					if later != nil && !later.At.IsZero() {
+						end = later.At
+						break
+					}
+				}
+				break
+			}
+		}
+	}
+	if end.IsZero() && !m.At.IsZero() && m.Elapsed > 0 {
+		end = m.At.Add(m.Elapsed)
+	}
+	return turnTodoStepsWindow(s, m.At, end)
+}
+
+// turnTodoStepsWindow 是时间窗判定本体：[start, end] 内更新的步
+// （end 为零表示无上界；上界含等号，收尾时刻的步仍归本轮）。
+func turnTodoStepsWindow(s *Session, start, end time.Time) []TodoStep {
 	if s == nil || s.Todo == nil {
 		return nil
 	}
-	if turnStart.IsZero() {
+	if start.IsZero() {
 		return s.Todo.Steps
 	}
 	var out []TodoStep
 	for _, st := range s.Todo.Steps {
-		if !st.UpdatedAt.IsZero() && !st.UpdatedAt.Before(turnStart) {
-			out = append(out, st)
+		if st.UpdatedAt.IsZero() || st.UpdatedAt.Before(start) {
+			continue
 		}
+		if !end.IsZero() && st.UpdatedAt.After(end) {
+			continue
+		}
+		out = append(out, st)
 	}
 	return out
 }

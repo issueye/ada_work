@@ -296,15 +296,18 @@ func (a *App) beginTurn(s *Session, text string, opts turnStartOptions) *TurnCon
 // dispatchTurn 把 beginTurn 建好的一轮交给机器人进程;回答由 RPC
 // 事件流式写回,收尾走 TurnFinalizer。桌面发送/重新生成/续跑
 // 恢复/摘要压缩共用;网关轮次不走这里(网关子 agent 发送)。
-func (a *App) dispatchTurn(ctx *TurnContext, images []ImageAttachment) {
+// 同步派发失败（无机器人/引擎未接/启动失败/发送报错）除收尾
+// 本轮明示失败外还返回错误（评审中 7）：统一继续/断点恢复
+// 据此核对「是否真发出」，不报假成功、不摘提示、不丢 checkpoint。
+func (a *App) dispatchTurn(ctx *TurnContext, images []ImageAttachment) error {
 	s, m, bot := ctx.Session, ctx.Message, ctx.Bot
 	if bot == nil {
 		a.BotTurnFailed(s.BotID, m.ID, "这个机器人已经不在了")
-		return
+		return errors.New("这个机器人已经不在了")
 	}
 	if a.Engine == nil {
 		a.BotTurnFailed(s.BotID, m.ID, "机器人进程还没有接上")
-		return
+		return errors.New("机器人进程还没有接上")
 	}
 	if bot.State != BotRunning {
 		a.StartBot(bot.ID)
@@ -316,7 +319,7 @@ func (a *App) dispatchTurn(ctx *TurnContext, images []ImageAttachment) {
 				reason = "机器人启动失败"
 			}
 			a.BotTurnFailed(bot.ID, m.ID, reason)
-			return
+			return errors.New(reason)
 		}
 	}
 	var sendErr error
@@ -332,8 +335,11 @@ func (a *App) dispatchTurn(ctx *TurnContext, images []ImageAttachment) {
 	}
 	if sendErr != nil {
 		a.BotTurnFailed(bot.ID, m.ID, sendErr.Error())
+		a.persist()
+		return sendErr
 	}
 	a.persist()
+	return nil
 }
 
 // errNoImageInput 是引擎不支持图片输入时的明示错误,不静默丢图。

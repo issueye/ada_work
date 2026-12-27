@@ -1282,14 +1282,14 @@ func (a *App) DropQueued(s *Session, index int) bool {
 }
 
 // sendText 是真正落一条用户消息并交给机器人的路径;Send 与队列排空都走这里。
-func (a *App) sendText(s *Session, text string, images []ImageAttachment) {
-	a.sendTextWith(s, text, images, turnStartOptions{Source: TurnSourceDesktop})
+func (a *App) sendText(s *Session, text string, images []ImageAttachment) error {
+	return a.sendTextWith(s, text, images, turnStartOptions{Source: TurnSourceDesktop})
 }
 
 // sendTextWith 是 sendText 的显式参数版:续跑恢复经它传
 // Source/RecoverFrom,其余口径(preamble 注册表、契约、收尾)
 // 与桌面发送完全一致,见 turn_lifecycle.go。
-func (a *App) sendTextWith(s *Session, text string, images []ImageAttachment, opts turnStartOptions) {
+func (a *App) sendTextWith(s *Session, text string, images []ImageAttachment, opts turnStartOptions) error {
 	title, preview := text, text
 	if title == "" {
 		title = "图片消息"
@@ -1307,7 +1307,7 @@ func (a *App) sendTextWith(s *Session, text string, images []ImageAttachment, op
 	s.Preview = Clip(preview, 88)
 	s.Updated = a.now()
 	s.Unread = 0
-	a.sendToBot(s, text, images, opts)
+	return a.sendToBot(s, text, images, opts)
 }
 
 // drainQueue 在当前一轮结束后按顺序发出队列里的下一条;只在没有在途回答时前进。
@@ -1418,9 +1418,9 @@ func (a *App) stopTurnWith(s *Session, cancelEngine, release bool) bool {
 // sendToBot 把一轮问题交给机器人进程；回答由 RPC 事件流式写回。
 // 启动与发送都走 turn_lifecycle.go 的统一生命周期,路径差异只在
 // opts(桌面/重新生成/续跑恢复)。
-func (a *App) sendToBot(s *Session, text string, images []ImageAttachment, opts turnStartOptions) {
+func (a *App) sendToBot(s *Session, text string, images []ImageAttachment, opts turnStartOptions) error {
 	ctx := a.beginTurn(s, text, opts)
-	a.dispatchTurn(ctx, images)
+	return a.dispatchTurn(ctx, images)
 }
 
 // Regenerate 丢掉最后一条回复，按同一个问题再问一次机器人。

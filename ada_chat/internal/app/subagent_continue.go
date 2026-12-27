@@ -82,6 +82,28 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 	if strings.EqualFold(d.Subagent.Status, "running") || card.State == ToolRunning {
 		return errors.New("子代理正在运行,等这一轮结束再继续发")
 	}
+	// 与主轮续派互斥（评审中 7）：主轮正在生成时可能正续派
+	// 同一子会话（统一继续文本带 childSessionId），抽屉再直发
+	// 会并发写同一子会话；同 child 的其它卡片正在运行
+	// （新一轮已续派/另一抽屉续聊）同样拒绝。等主轮结束再续聊。
+	if sess != nil && sess.Running() {
+		return errors.New("主轮正在执行,可能正在续派同一子会话;等主轮结束再从抽屉续聊,避免并发")
+	}
+	if sess != nil {
+		for _, m := range sess.Messages {
+			if m == nil {
+				continue
+			}
+			for _, c := range m.Tools {
+				if c == nil || c == card || c.State != ToolRunning {
+					continue
+				}
+				if strings.ToLower(c.Name) == "subagent" && subagentChildID(c) == child {
+					return errors.New("同一子会话已在另一处运行(主轮续派或抽屉续聊),等它结束再继续发")
+				}
+			}
+		}
+	}
 	appendTranscript := func(kind, body, status string) {
 		var cur subagentCardDetails
 		if json.Unmarshal([]byte(card.Details), &cur) != nil {

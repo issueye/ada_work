@@ -144,7 +144,14 @@ func continueSuperseded(s *Session, m *Message) bool {
 	for i, msg := range s.Messages {
 		if msg == m || (msg != nil && msg.ID == m.ID && msg.Role == m.Role) {
 			for _, later := range s.Messages[i+1:] {
-				if later != nil {
+				if later == nil {
+					continue
+				}
+				// 只认真推进：用户新消息或带模式快照的助手轮次
+				// （含摘要轮）。收件箱合并汇报等无模式助手消息
+				// 不是新一轮，不取代继续入口。
+				if later.Role == RoleUser || later.ExecMode != "" ||
+					later.Streaming || later.Compact != nil {
 					return true
 				}
 			}
@@ -175,6 +182,21 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 		return ContinuePlan{}
 	}
 	plan := a.continuePlanLayers(s, m)
+	// 抽屉续聊进行中（评审中 7）：本轮有子会话卡片正在续聊，
+	// 主轮继续会让模型续派同一子会话并发。明示阻塞，续聊
+	// 结束后解析器按重建汇报重新选层。
+	if plan.Label != "" {
+		for _, c := range m.Tools {
+			if c != nil && strings.ToLower(c.Name) == "subagent" && c.State == ToolRunning {
+				reason := "子会话抽屉续聊正在进行，等它结束后再继续，避免同一子会话并发续派"
+				return ContinuePlan{
+					Kind: ContinueBlocked, Reason: reason,
+					Detail:          "暂时不能继续：" + reason,
+					FailedSubagents: plan.FailedSubagents,
+				}
+			}
+		}
+	}
 	// shared 互斥：成员自身会话现在开不了新一轮。入口明示阻塞
 	// 而不是给按钮后静默排队（排队文本会在 shared 结束后与
 	// 用户期间的手动推进重复执行）；shared 结束后解析器自动
@@ -253,10 +275,38 @@ func (a *App) continuePlanLayers(s *Session, m *Message) ContinuePlan {
 	return ContinuePlan{}
 }
 
+// rollbackFailedContinueSend 回滚一次派发失败的继续/恢复发送
+// 追加的用户+失败助手消息（评审中 7）：失败已由返回值明示给
+// 点击方，留着失败轮次会让旧入口 superseded、checkpoint
+// 入口实际丢失无法重试。只回滚恰好本次追加的两条（排队消息
+// 已被收尾排空等情况不乱删）；失败轮次 run 日志落墓碑，
+// 对账不复活。
+func (a *App) rollbackFailedContinueSend(s *Session, snapshot int) {
+	if s == nil || snapshot < 0 || len(s.Messages) < snapshot+2 {
+		return
+	}
+	failed := s.Messages[snapshot+1]
+	if failed == nil || failed.Role != RoleAssistant || !failed.Failed {
+		return
+	}
+	a.recordRunTombstone(s.BotID, s.ID, failed.ID, "continue-dispatch-failed")
+	// 只摘本次追加的用户+失败助手两条；收尾期间追加的收件箱
+	// 合并汇报等保留（它不 supersede 入口，见 continueSuperseded）。
+	s.Messages = append(s.Messages[:snapshot], s.Messages[snapshot+2:]...)
+	if n := len(s.Messages); n > 0 && s.Messages[n-1] != nil {
+		s.Preview = Clip(s.Messages[n-1].Text, 88)
+	} else {
+		s.Preview = ""
+	}
+	a.persist()
+}
+
 // ExecuteContinue 执行统一继续选中的层：断点层走 RecoverRun，
-// 文本层把继续话术作为新一轮发进同一会话（降级时先关掉不可
-// 恢复提示，提示已在副文案明示过）。草稿未清空/会话不在当前
-// 时明示拒绝，不覆盖草稿、不串会话发送。
+// 文本层把继续话术作为新一轮直发同一会话（不经输入框草稿：
+// Send 的静默失败面——无机器人/任务会话/带图排队——曾让继续
+// 报假成功、摘提示、污染草稿、误带待发图片，评审中 7）。
+// 前置条件逐项明示拒绝；直发后核对派发结果，真发出才摘降级
+// 提示并消费入口，派发失败保留提示与入口状态并返回原因。
 func (a *App) ExecuteContinue(sessionID, turn int) error {
 	s := a.SessionByID(sessionID)
 	if s == nil {
@@ -279,17 +329,28 @@ func (a *App) ExecuteContinue(sessionID, turn int) error {
 		if s.Running() {
 			return errors.New("本会话正在执行，先等它结束或停止本轮")
 		}
+		if s.TaskID != 0 {
+			return errors.New("托管任务会话不能直接继续，请在协作页重新指派任务")
+		}
+		if s.BotID == 0 || a.BotByID(s.BotID) == nil {
+			return errors.New("这个会话没有可用的机器人，无法继续；会话与记录保留")
+		}
 		if a.Current() == nil || a.Current().ID != s.ID {
 			return errors.New("先切到该会话再继续")
 		}
-		if strings.TrimSpace(a.Draft) != "" {
-			return errors.New("输入框已有草稿，先发送或清空草稿再继续")
+		if strings.TrimSpace(a.Draft) != "" || len(a.DraftImages) > 0 {
+			return errors.New("输入框已有草稿或待发图片，先发送或清空再继续（继续不会带走它们）")
+		}
+		// 直发并核对：派发失败明示返回并回滚本次追加消息，
+		// 不摘降级提示、不消费入口、不动草稿与待发图片。
+		snapshot := len(s.Messages)
+		if err := a.sendText(s, plan.Text, nil); err != nil {
+			a.rollbackFailedContinueSend(s, snapshot)
+			return fmt.Errorf("继续没有发出去：%w（提示保留，可修复后重试）", err)
 		}
 		if plan.Degraded {
 			a.DismissRunRecovery(sessionID, turn)
 		}
-		a.Draft = plan.Text
-		a.Send()
 		// 入口一次性消费：新一轮已发出，旧轮次入口不复活
 		// （后续消息 superseded 之外再落一层显式标记）。
 		m.ContinueConsumed = true

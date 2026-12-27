@@ -861,8 +861,10 @@ func (a *App) markRunInterrupted(s *Session, m *Message, reason string) {
 }
 
 // RecoverRun 一键恢复被中断的一轮：带断点上下文新开一轮续跑。
-// 已完成写入以幂等键清单明示跳过；恢复本身失败（引擎没接上等）
-// 新一轮会正常报错，原会话与日志都不丢。
+// 已完成写入以幂等键清单明示跳过。shared 任务互斥期间明示
+// 拒绝不绕过（评审中 7）；派发成功后才记 recovered 并摘入口
+// ——启动/发送失败时 checkpoint 入口保留，可修复后重试，
+// 不先清入口再丢断点。
 func (a *App) RecoverRun(sessionID, runID int) error {
 	s := a.SessionByID(sessionID)
 	if s == nil {
@@ -870,6 +872,9 @@ func (a *App) RecoverRun(sessionID, runID int) error {
 	}
 	if s.Running() {
 		return fmt.Errorf("本会话正在执行，先等它结束或停止本轮")
+	}
+	if s.TaskID == 0 && a.sharedTaskRunningFor(s.BotID) {
+		return fmt.Errorf("该机器人的 shared 任务正在执行，与自身会话互斥；等它结束后再恢复（不会排队，避免重复执行）")
 	}
 	st, ok := a.RunStateFor(sessionID, runID)
 	if !ok {
@@ -892,17 +897,26 @@ func (a *App) RecoverRun(sessionID, runID int) error {
 		}
 		return fmt.Errorf("%s", rec.Reason)
 	}
+	if msg != nil && (msg.ContinueConsumed || continueSuperseded(s, msg)) {
+		return fmt.Errorf("这一轮的恢复入口已被后续轮次取代，不再按旧断点续跑")
+	}
 	prompt := recoveryPrompt(s, msg, st)
+	// 续跑与桌面发送同一生命周期,差异只剩显式参数:来源标注
+	// RecoverFrom 直传 run/start,不再靠全局瞬时字段传递。
+	// 先派发核对结果，成功后才记 recovered/摘入口/消费入口。
+	snapshot := len(s.Messages)
+	if err := a.sendTextWith(s, prompt, nil, turnStartOptions{Source: TurnSourceRecover, RecoverFrom: runID}); err != nil {
+		a.rollbackFailedContinueSend(s, snapshot)
+		return fmt.Errorf("恢复没有发出去：%w（断点入口保留，可修复后重试）", err)
+	}
 	a.appendRunEvent(RunEvent{
 		Type: RunEventRecovered, SessionID: s.ID, BotID: s.BotID, RunID: runID,
 		Status: RunRecovered,
 	})
 	if msg != nil {
 		msg.Recovery = nil
+		msg.ContinueConsumed = true
 	}
-	// 续跑与桌面发送同一生命周期,差异只剩显式参数:来源标注
-	// RecoverFrom 直传 run/start,不再靠全局瞬时字段传递。
-	a.sendTextWith(s, prompt, nil, turnStartOptions{Source: TurnSourceRecover, RecoverFrom: runID})
 	a.persist()
 	return nil
 }

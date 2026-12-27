@@ -247,7 +247,7 @@ func (a *App) AgentTurnCheck(s *Session, m *Message) *AgentCheck {
 	}
 	// plan 未完：只认本轮更新过的步，旧步不重复报。
 	var planLeft []string
-	for _, step := range turnTodoSteps(s, m.At) {
+	for _, step := range turnTodoStepsFor(s, m) {
 		if step.Status != "completed" {
 			label := step.Content
 			if step.Status == "blocked" {
