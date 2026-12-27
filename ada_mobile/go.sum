@@ -2,8 +2,6 @@ github.com/Cyenoch/mygoicons v0.5.0 h1:otz+KtG0BqK/d29uZFRgmCSYAtL+UR+6BYWY6PThB
 github.com/Cyenoch/mygoicons v0.5.0/go.mod h1:K7QoeNyskblYP7wP9advEW4ShTstqGB7GtRbOBGPSLo=
 github.com/Cyenoch/mygostack v0.6.0 h1:0ud3XT41w8s7a589DvjM0YyZW8KRyPHPFrkMW2XMUxY=
 github.com/Cyenoch/mygostack v0.6.0/go.mod h1:jbq4YvlShGkSAdcEKzZO9IzYB8Ng2bOD/kkIT7dCCyI=
-github.com/Cyenoch/mygoui v0.6.0 h1:y/6hrNVLscUtOeHG3txPbjn+pYagCSnmmYMQmZI0PvA=
-github.com/Cyenoch/mygoui v0.6.0/go.mod h1:Fi7Z2olNPeRYGCkqwMgSP4veXzvxmsNZqilM5pTI07Q=
 github.com/ProtonMail/go-crypto v1.5.2 h1:cucYnvqcY7UOXVD//mSyjeaPY0SSN3v5cDkYPxumINk=
 github.com/ProtonMail/go-crypto v1.5.2/go.mod h1:/RaSu30DaKO4RY+XdV/ACcCcZkGr7AhUIduq5sjzzCo=
 github.com/cloudflare/circl v1.6.5 h1:O64F26HEqNhznd/hrC5KZXVKYuKM2rx4deZDTc4ihQA=
@@ -12,8 +10,8 @@ github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
-github.com/egoist/mygo v1.0.0-beta.14 h1:4H3bIkT94odXl/WHvI5QoVVt96+JXWMOJY/EyUUiw64=
-github.com/egoist/mygo v1.0.0-beta.14/go.mod h1:Ix43RZN0SpQ1RvK34nomLe0t/cbZ68/qaPB0TQ0tirA=
+github.com/egoist/mygo v1.0.0-beta.16 h1:+rh3W+Kqo3TWPLqt3mcFfKF4OkUl3VTw5aCJDcc40PM=
+github.com/egoist/mygo v1.0.0-beta.16/go.mod h1:n36WkzLCQcZyfVJ2I5oIN55EilQSkf0urk0t20nQZoY=
 github.com/go-text/typesetting v0.3.5 h1:XZPUooClHY0Vf/rFyUyuPRNEkawARaFzLMQcXLSEyPk=
 github.com/go-text/typesetting v0.3.5/go.mod h1:XZO1hD+nQVyvVa5IicQk7FsCa4PFQaJ2soWAP1f//68=
 github.com/go-text/typesetting-utils v0.0.0-20260419141703-4ffe8874dabc h1:8FGo2It5K75XkavhTiCKExUfVaVDS1feBnLCru5qeoY=

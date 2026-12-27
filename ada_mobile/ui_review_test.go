@@ -130,6 +130,10 @@ func TestMobileUIReviewSecondPassTouchAndSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTextUI(t, tt, "已连接")
+	// 连接后自动刷新期间按钮名是「刷新中…」，等刷新结束再断言触控区
+	// （beta.16 调度时序下不等会偶发找不到「刷新」）。
+	waitUntil(t, tt, "刷新结束", func() bool { return !a.refreshing.Peek() })
+	tt.Frame()
 	assertTouchTarget(t, tt, "刷新", "断开", "对话", "能力", "我的")
 
 	if err := tt.Click("我的"); err != nil {
