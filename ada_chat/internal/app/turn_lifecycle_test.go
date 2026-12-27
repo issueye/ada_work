@@ -30,7 +30,7 @@ func lifecycleApp(t *testing.T) (*App, *Session) {
 // 注册表顺序即注入顺序;新增段必须显式登记在这里,防无意增删重排
 // 让某条路径悄悄少一段 preamble。
 func TestPreambleRegistryOrder(t *testing.T) {
-	want := []string{"orch", "memory", "pending", "brief", "workbench", "validation", "modelRoles", "taskGraph"}
+	want := []string{"orch", "memory", "pending", "brief", "workbench", "validation", "modelRoles", "taskGraph", "budget"}
 	got := preambleSectionNames()
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("preamble 注册表顺序漂移: %v", got)

@@ -472,8 +472,9 @@ type Bot struct {
 	// 跟随 Model,未配置时单模型行为不变。
 	PlannerModel  string `json:"plannerModel,omitempty"`
 	ExecutorModel string `json:"executorModel,omitempty"`
-	// TurnTokenBudget 是单轮 token 预算阈值(0=不限):超阈值只记
-	// 里程碑汇报,不硬停轮。
+	// TurnTokenBudget 是单轮 token 预算阈值(0=不限):80/100/
+	// 200% 分档软提醒+注入收敛提示+里程碑汇报,不硬停轮、
+	// 不拒绝工具(批 E,见 cost.go)。
 	TurnTokenBudget int `json:"turnTokenBudget,omitempty"`
 	// Thinking 是这个机器人自己选的思考等级（low/medium/high 或供应商里配置的自定义标签）；
 	// 空表示跟随模型的设置。它通过 ADA_LLM_THINKING 注入，最终映射成请求的 reasoning_effort。
@@ -677,6 +678,10 @@ type App struct {
 	memInjectMu sync.Mutex
 	memInjected map[int]string
 	memStaged   map[int]string
+	// budgetInjected 记预算分档提示已尝试注入的档(批 E,
+	// key=会话:轮:档):注入成功另有过程行标记落盘,内存标记
+	// 只防注入通道不可用时随每次用量更新反复重试。只在内存。
+	budgetInjected map[string]bool
 	// contribMu 串行化插件贡献登记(批 3,见 plugin_contrib.go):
 	// pendingReport 是按轮归集未收尾的插件汇报段,preambleSections
 	// 是已注册的插件 preamble 段声明+预提交文本。只在内存。

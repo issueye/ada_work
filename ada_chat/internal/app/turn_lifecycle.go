@@ -115,11 +115,12 @@ type preambleSection struct {
 
 // turnPreambleSections 是 preamble 的唯一注册表:编排、记忆恢复、
 // 待注入上下文,机器人模式再加契约/工作台/验证闭环/模型分工/
-// 任务图。桌面/重新生成/网关/续跑共用同一份,口径不可能分叉;
-// 摘要轮整表跳过(SkipPreamble 显式参数)。
+// 任务图,配了单轮预算再加预算段(不分模式)。桌面/重新生成/
+// 网关/续跑共用同一份,口径不可能分叉;摘要轮整表跳过
+// (SkipPreamble 显式参数)。
 //
 // 分隔与重构前逐字一致:顶层段之间空一行;机器人段内契约后
-// 工作台换一行,验证/分工/任务图自带前导换行。
+// 工作台换一行,验证/分工/任务图/预算自带前导换行。
 var turnPreambleSections = []preambleSection{
 	{Name: "orch", Sep: "\n\n", Build: func(c *TurnContext) string {
 		return c.App.orchPreamble(c.Session)
@@ -176,12 +177,17 @@ var turnPreambleSections = []preambleSection{
 		}
 		return taskGraphPreambleFor(c.Session)
 	}},
+	// 单轮预算:配了预算才注入口径+上轮占比(批 E),两种模式
+	// 都注入(预算软反馈不分模式);未配返回空不占上下文。
+	{Name: "budget", Build: func(c *TurnContext) string {
+		return budgetPreambleFor(c)
+	}},
 }
 
 // Preamble 按注册表拼本轮要进模型上下文的全部宿主说明。只进
 // 模型上下文,不写进对话记录。段 Build 的副作用(记忆暂存哈希、
 // 建工作台)按注册顺序发生,与重构前一致。插件段(批 3,见
-// plugin_contrib.go)拼在内置 8 段全部之后:顺序带只许
+// plugin_contrib.go)拼在内置 9 段全部之后:顺序带只许
 // context/tail,插不到契约/验证等判定段之前;与内置段同走
 // PendingPreamble 的注入确认/回滚,随用户消息以 user 角色进
 // 历史尾部,不进 system 头部(缓存口径见 prompt-cache.md)。

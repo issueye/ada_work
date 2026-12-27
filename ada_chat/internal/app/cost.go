@@ -1,6 +1,10 @@
 package app
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
 
 // CostLine 拼会话最近一轮成本一行:token/缓存命中率/费用估算。
 // 只用于执行中实时展示与预算里程碑;已收尾轮次的汇报/弹窗认
@@ -93,9 +97,106 @@ func (a *App) estimateCostUSD(model string, in, out, cache int) (float64, bool) 
 	return 0, false
 }
 
-// checkTurnBudget 在用量更新时检查机器人单轮 token 预算:超阈值
-// 只记一条里程碑进收件箱(按轮去重),不硬停轮、不拒绝工具。
-// 预算 0=不限。
+// budgetTiers 是单轮 token 预算软反馈分档(批 E,抄思考软预算
+// 先例):80% 提醒规划收尾、100% 注入收敛、200% 强收敛。每档
+// 每轮至多提醒一次;用量一跳跨多档只报最高档一条,不刷屏。
+// 全程软提示:不硬停轮、不拒绝工具,模型有信号、用户可见
+// (收件箱里程碑 + 过程里一条折叠的「上下文注入 · 预算」行)。
+var budgetTiers = []int{80, 100, 200}
+
+// budgetTierFor 返回 total 已跨过的最高预算档(百分比),未达
+// 80% 或预算不限返回 0。
+func budgetTierFor(total, budget int) int {
+	if budget <= 0 || total <= 0 {
+		return 0
+	}
+	pct := int64(total) * 100 / int64(budget)
+	tier := 0
+	for _, t := range budgetTiers {
+		if pct >= int64(t) {
+			tier = t
+		}
+	}
+	return tier
+}
+
+// recordedBudgetTier 读收件箱里本轮已记录的最高预算档:新键
+// budget:<会话>:<轮>:<档>,旧版无档键按 100% 档认(升级后不
+// 重复报 100%,200% 仍会报)。
+func (a *App) recordedBudgetTier(sessionID, turn int) int {
+	prefix := fmt.Sprintf("budget:%d:%d", sessionID, turn)
+	recorded := 0
+	for _, e := range a.Inbox {
+		if e == nil {
+			continue
+		}
+		if e.Key == prefix {
+			if recorded < 100 {
+				recorded = 100
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(e.Key, prefix+":"); ok {
+			if tier, err := strconv.Atoi(rest); err == nil && tier > recorded {
+				recorded = tier
+			}
+		}
+	}
+	return recorded
+}
+
+// budgetInjectText 是注入模型的分档软提示文案:带实际用量与
+// 百分比,明示软提示不停轮,档位越高收敛要求越强。
+func budgetInjectText(tier, total, budget int) string {
+	pct := int64(total) * 100 / int64(budget)
+	head := fmt.Sprintf("【预算%d%%】本轮已用 %d token,单轮预算 %d,已达 %d%%。", tier, total, budget, pct)
+	switch tier {
+	case 80:
+		return head + "这是软提醒,不停轮:规划收尾路径,优先完成当前关键步与必要验证,少开新线;预计会超预算时先落盘阶段结论与未完成项。"
+	case 200:
+		return head + "这是强收敛软提示,仍不停轮、不拒绝工具:只做收尾——落盘已有结论与证据、plan_update 同步进度、明示未完成与阻塞后结束本轮汇报;除收尾必需外不要再派子任务或开新工具线。"
+	default:
+		return head + "这是收敛软提示,不停轮、不拒绝工具:立即收敛——停止探索与新开线,基于已有信息完成当前步、跑必要验证、同步 plan,给出阶段结论;未完成项明示留待下一轮,不要继续扩大范围。"
+	}
+}
+
+// injectBudgetHint 把分档提示经现有上下文注入通道送进正在生成
+// 的本轮(下一步模型组装时看到),过程里留一条折叠注入行用户
+// 可见。每档每轮至多尝试一次:已注入认过程行标记(重启后仍
+// 在),尝试过认内存标记(注入通道不可用时不随每次用量更新
+// 反复重试刷错)。本轮不在生成中(迟到用量)不注入,返回 false
+// 由调用方在里程碑里明示,下一轮 preamble 会带预算口径。
+func (a *App) injectBudgetHint(s *Session, turn, tier, total, budget int) bool {
+	var m *Message
+	for _, msg := range s.Messages {
+		if msg != nil && msg.ID == turn {
+			m = msg
+		}
+	}
+	if m == nil || !m.Streaming {
+		return false
+	}
+	marker := fmt.Sprintf("【预算%d%%】", tier)
+	for _, part := range m.Parts {
+		if part.Kind == PartContext && part.Text == "预算" && strings.Contains(part.Detail, marker) {
+			return true // 已注入过,不重复
+		}
+	}
+	key := fmt.Sprintf("%d:%d:%d", s.ID, turn, tier)
+	if a.budgetInjected[key] {
+		return false
+	}
+	if a.budgetInjected == nil {
+		a.budgetInjected = map[string]bool{}
+	}
+	a.budgetInjected[key] = true
+	return a.InsertContext(s.ID, budgetInjectText(tier, total, budget), "预算") == nil
+}
+
+// checkTurnBudget 在用量更新时检查机器人单轮 token 预算分档:
+// 跨新档时向模型注入软提示(见 injectBudgetHint)并记一条
+// 「成本」里程碑进收件箱合并汇报;一跳跨多档只报最高档。
+// 不硬停轮、不拒绝工具。预算 0=不限。
 func (a *App) checkTurnBudget(s *Session, turn int) {
 	if s == nil || s.Usage == nil {
 		return
@@ -105,18 +206,81 @@ func (a *App) checkTurnBudget(s *Session, turn int) {
 		return
 	}
 	total := s.Usage.InputTokens + s.Usage.OutputTokens
-	if total < bot.TurnTokenBudget {
+	tier := budgetTierFor(total, bot.TurnTokenBudget)
+	if tier == 0 || tier <= a.recordedBudgetTier(s.ID, turn) {
 		return
 	}
+	injected := a.injectBudgetHint(s, turn, tier, total, bot.TurnTokenBudget)
+	pct := int64(total) * 100 / int64(bot.TurnTokenBudget)
+	title := fmt.Sprintf("本轮用量已达预算 %d%%", tier)
+	if tier == 100 {
+		title = "本轮用量超预算阈值"
+	}
+	signal := "已向模型注入收敛软提示"
+	if tier == 80 {
+		signal = "已向模型注入预算软提醒"
+	}
+	if !injected {
+		signal = "本轮不在生成中或注入通道不可用,未注入模型,下一轮 preamble 明示预算"
+	}
 	a.recordInbox(InboxEntry{
-		Key:       fmt.Sprintf("budget:%d:%d", s.ID, turn),
+		Key:       fmt.Sprintf("budget:%d:%d:%d", s.ID, turn, tier),
 		Kind:      InboxBudget,
 		BotID:     a.inboxOwnerBot(s),
 		SessionID: s.ID,
 		Turn:      turn,
-		Title:     "本轮用量超预算阈值",
-		Detail: fmt.Sprintf("已用 %d token（阈值 %d），任务继续执行未中断；%s",
-			total, bot.TurnTokenBudget, a.CostLine(s)),
+		Title:     title,
+		Detail: fmt.Sprintf("已用 %d token（预算 %d,已达 %d%%），%s；任务继续执行未中断；%s",
+			total, bot.TurnTokenBudget, pct, signal, a.CostLine(s)),
 		At: a.now(),
 	})
+}
+
+// budgetPreambleFor 拼单轮预算 preamble 段(批 E):配了预算才
+// 注入,模型开轮就知道预算与分档软反馈口径,据此规划步数;
+// 上一轮用量达 80% 以上时明示实际占比,提醒拆小步/先收敛。
+// 未配预算返回空,不占上下文。两种模式都注入(预算不分模式)。
+func budgetPreambleFor(c *TurnContext) string {
+	if c == nil || c.Bot == nil || c.Bot.TurnTokenBudget <= 0 {
+		return ""
+	}
+	budget := c.Bot.TurnTokenBudget
+	text := fmt.Sprintf("\n【单轮预算】本轮 token 预算 %d(输入+输出):宿主在 80%%/100%%/200%% 分档软提醒并注入收敛提示,不停轮、不拒绝工具;请据此规划步数,接近预算先落盘阶段结论与未完成项,不要把预算烧在探索上。", budget)
+	if c.Session != nil {
+		for i := len(c.Session.Messages) - 1; i >= 0; i-- {
+			m := c.Session.Messages[i]
+			if m == nil || m.Role != RoleAssistant || m == c.Message || m.Usage == nil {
+				continue
+			}
+			total := m.Usage.InputTokens + m.Usage.OutputTokens
+			if tier := budgetTierFor(total, budget); tier > 0 {
+				text += fmt.Sprintf("上一轮已用 %d token(预算 %d%%),本轮请拆小步、先收敛未完成,不要重复烧。", total, int64(total)*100/int64(budget))
+			}
+			break
+		}
+	}
+	return text
+}
+
+// budgetCostSuffix 给汇报成本行补预算占比(批 E):用户在汇报
+// 里直接看到本轮烧了预算多少、是否超软预算,不必去收件箱找。
+// 未配预算或本轮无用量返回空。
+func (a *App) budgetCostSuffix(s *Session, m *Message) string {
+	if s == nil || m == nil || m.Usage == nil {
+		return ""
+	}
+	bot := a.BotByID(s.BotID)
+	if bot == nil || bot.TurnTokenBudget <= 0 {
+		return ""
+	}
+	total := m.Usage.InputTokens + m.Usage.OutputTokens
+	if total <= 0 {
+		return ""
+	}
+	pct := int64(total) * 100 / int64(bot.TurnTokenBudget)
+	suffix := fmt.Sprintf(" · 单轮预算 %d%%（已用 %d / 预算 %d", pct, total, bot.TurnTokenBudget)
+	if pct >= 100 {
+		suffix += "，已超软预算"
+	}
+	return suffix + "）"
 }

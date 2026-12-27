@@ -44,7 +44,7 @@ const (
 	InboxDecision = "decision" // 需拍板（提问/审批等待）
 	InboxDone     = "done"     // 子任务完成
 	InboxFailed   = "failed"   // 子任务失败/取消/超时
-	InboxBudget   = "budget"   // 本轮用量超预算阈值(只汇报不中断)
+	InboxBudget   = "budget"   // 本轮用量达预算分档 80/100/200%(软提醒不中断)
 )
 
 // InboxKindLabel 是里程碑种类的中文名，界面与合并汇报共用。

@@ -1041,8 +1041,12 @@ func (a *App) finalizeExecReport(s *Session, m *Message, failReason string) {
 	}
 	if m.Report != nil {
 		// 成本认本轮用量快照冻结值,不读会话最近一轮用量:
-		// 本轮没报用量就空着,不串上一轮数字。
+		// 本轮没报用量就空着,不串上一轮数字。配了单轮预算时
+		// 补预算占比(批 E),超软预算在汇报里直接可见。
 		m.Report.Cost = a.TurnCostLine(m)
+		if m.Report.Cost != "" {
+			m.Report.Cost += a.budgetCostSuffix(s, m)
+		}
 	}
 	// 契约核对追加进工作台 deliverable.md（批 D，按消息 id 去重），
 	// 并刷新 task 记忆块进度；AGENT 轮次不生成汇报也不动工作台。
