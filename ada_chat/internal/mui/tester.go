@@ -1,0 +1,75 @@
+package mui
+
+import (
+	"image"
+	"time"
+
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+)
+
+// AccessInfo 是无障碍节点信息(beta 原生)。
+type AccessInfo = ui.AccessInfo
+
+// TesterOptions 是无头测试选项。
+type TesterOptions = ui.TesterOptions
+
+// Tester 是 beta Tester 的薄封装:页面描述函数经对账渲染器挂载,
+// 点击/按键/输入都走 beta 原生事件,再触发下一帧描述。
+type Tester struct {
+	t *ui.Tester
+	c *Context
+}
+
+func NewTester(view func(c *Context), width, height int) *Tester {
+	c := newContext(view)
+	t := ui.NewTester(func() { c.mount() }, float32(width), float32(height))
+	return &Tester{t: t, c: c}
+}
+
+func NewTesterWith(view func(c *Context), width, height int, o TesterOptions) *Tester {
+	c := newContext(view)
+	t := ui.NewTesterWith(func() { c.mount() }, float32(width), float32(height), o)
+	return &Tester{t: t, c: c}
+}
+
+// Context 返回测试上下文(注入事件/查状态)。
+func (t *Tester) Context() *Context { return t.c }
+
+func (t *Tester) Frame()                 { t.t.Frame() }
+func (t *Tester) Advance(d time.Duration) { t.t.Advance(d) }
+func (t *Tester) FramePending() bool     { return t.t.FrameRequested() }
+func (t *Tester) Click(s string) error   { return t.t.Click(s) }
+func (t *Tester) ClickAt(p Point)        { t.t.ClickAt(p) }
+func (t *Tester) RightClick(s string) error { return t.t.RightClick(s) }
+func (t *Tester) Hover(s string) error   { return t.t.Hover(s) }
+func (t *Tester) Move(p Point)           { t.t.MoveTo(p) }
+func (t *Tester) MoveTo(p Point)         { t.t.MoveTo(p) }
+func (t *Tester) Key(mods Modifiers, key Key) { t.t.Key(mods, key) }
+func (t *Tester) Type(s string)          { t.t.Type(s) }
+func (t *Tester) Scroll(p Point, dx, dy float32) { t.t.Scroll(p, dx, dy) }
+func (t *Tester) Drag(from, to Point)    { t.t.Drag(from, to) }
+func (t *Tester) Find(s string) (Rect, bool) { return t.t.Find(s) }
+func (t *Tester) Texts() []string        { return t.t.Texts() }
+func (t *Tester) HasText(s string) bool  { return t.t.HasText(s) }
+func (t *Tester) HasExactText(s string) bool { return t.t.HasExactText(s) }
+func (t *Tester) Access(name string) (AccessInfo, bool) {
+	return t.t.AccessNamed(name)
+}
+func (t *Tester) AccessByRole(r Role, name string) (AccessInfo, bool) {
+	return t.t.AccessByRole(r, name)
+}
+func (t *Tester) AccessAll() []AccessInfo { return t.t.AccessAll() }
+func (t *Tester) Focused(s string) bool   { return t.t.Focused(s) }
+func (t *Tester) Focus(s string) error    { return t.t.Focus(s) }
+func (t *Tester) Checked(s string) bool   { return t.t.Checked(s) }
+func (t *Tester) Image() *image.RGBA      { return t.t.Image() }
+func (t *Tester) Clipboard() string       { return t.t.Clipboard() }
+func (t *Tester) SetClipboard(s string)   { t.t.SetClipboard(s) }
+func (t *Tester) SetClipboardData(d transfer.Data) { t.t.SetClipboardData(d) }
+func (t *Tester) Resize(w, h int)         { t.t.Resize(float32(w), float32(h)) }
+func (t *Tester) Menu() []string          { return t.t.Menu() }
+func (t *Tester) ChooseMenuItem(path ...string) error {
+	return t.t.ChooseMenuItem(path...)
+}
+func (t *Tester) Close() { t.t.Close() }

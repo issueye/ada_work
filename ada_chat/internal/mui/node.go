@@ -1,0 +1,447 @@
+package mui
+
+import (
+	"fmt"
+	"reflect"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// vnode 是一帧描述里的一个节点:页面链式调用往它身上写属性,
+// Children 往它下面挂子节点。帧末整棵树与 retained 状态对账。
+type vnode struct {
+	key  string
+	kind string // column/row/box/text/icon/image/button/scroll/list/input/textarea/checkbox/switch/radio/custom/overlay...
+	text string
+	svg  *SVG
+	src  ImageSource
+	spans []Span
+
+	attrs    []style.Attr
+	label    string
+	role     Role
+	roleSet  bool
+	disabled bool
+	tooltip  string
+	expanded *bool
+	selected *bool
+	checked  *bool
+
+	children []*vnode
+
+	// 输入类
+	input    *string
+	placeholder string
+	password bool
+	multiline bool
+	submit   bool
+
+	// 开关/单选
+	boolVal *bool
+	radioVal any
+	radioEq  func() bool
+	radioSet func()
+
+	// 列表
+	list *ListState
+
+	// 自定义 retained 构建(ada_t 插件槽、markdown、mermaid 等):
+	// 首次挂载时调用一次,内部状态由构建方自己的 signal 维护。
+	custom func()
+	// customKey 变化时重建 custom 子树。
+	customKey string
+
+	// 事件回调(帧内注册,beta 回调时执行并 bump)
+	onClick  func()
+	onChange func()
+	onSubmit func()
+	onKey    func(TextKey) bool
+	onPaste  func(string) bool
+	menu     func(m *Menu)
+	contextMenu func(m *Menu)
+
+	passThrough bool
+	focusable   bool
+	autoFocus   bool
+	modal       bool
+	dragWindow  bool
+	maximizeBtn bool
+	selectable  bool
+	unselectable bool
+	followEnd   bool
+	scrollState *ui.ScrollState
+
+	// 浮层
+	overlay bool
+}
+
+// nodeState 是 retained 侧状态:beta 元素由 For 按 key 复用,
+// props signal 驱动样式/文本/标签等绑定更新。
+type nodeState struct {
+	key   string
+	kind  string
+	props *ui.Signal[*vnode]
+	kids  *ui.Signal[[]*nodeState]
+	el    ui.Element
+	// 文本/图标信号(内容变化不重建元素)
+	textSig *ui.Signal[string]
+	svgSig  *ui.Signal[*SVG]
+}
+
+func (c *Context) stateFor(key, kind string) *nodeState {
+	if st, ok := c.states[key]; ok && st.kind == kind {
+		return st
+	}
+	st := &nodeState{
+		key:     key,
+		kind:    kind,
+		props:   ui.NewSignalFunc[*vnode](nil, func(a, b *vnode) bool { return a == b }),
+		kids:    ui.NewSignalFunc[[]*nodeState](nil, func(a, b []*nodeState) bool { return sameStates(a, b) }),
+		textSig: ui.NewSignal(""),
+		svgSig:  ui.NewSignalFunc[*SVG](nil, func(a, b *SVG) bool { return a == b }),
+	}
+	c.states[key] = st
+	return st
+}
+
+func sameStates(a, b []*nodeState) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// add 把新节点挂到当前栈顶(或根),分配身份 key。
+func (c *Context) add(n *vnode) Element {
+	parent := c.root
+	if len(c.stack) > 0 {
+		parent = c.stack[len(c.stack)-1]
+	}
+	idx := len(parent.children)
+	if c.keySet {
+		n.key = parent.key + "/" + n.kind + ":" + keyString(c.nextKey)
+		c.keySet, c.nextKey = false, nil
+	} else {
+		n.key = fmt.Sprintf("%s/%s#%d", parent.key, n.kind, idx)
+	}
+	parent.children = append(parent.children, n)
+	return Element{c: c, n: n}
+}
+
+// runFrame 跑一帧描述并对账。
+func (c *Context) runFrame() {
+	c.frameCount++
+	c.now = c.Now()
+	c.seen = map[string]bool{}
+	c.overlays = nil
+	root := &vnode{key: "root", kind: "column"}
+	c.root = root
+	c.stack = nil
+	c.inFrame = true
+	c.view(c)
+	// 浮层挂在根末尾(盖住主内容)。
+	for _, ov := range c.overlays {
+		root.children = append(root.children, ov)
+	}
+	c.inFrame = false
+	c.reconcile(c.stateFor("root", "column"), root)
+	// 回收本帧未出现的节点状态(输入影子一并)。
+	for k := range c.states {
+		if k != "root" && !c.seen[k] {
+			delete(c.states, k)
+			delete(c.inputs, k)
+			delete(c.hovered, k)
+			delete(c.pressed, k)
+			delete(c.focused, k)
+		}
+	}
+	// 事件回报只活一帧。
+	clear(c.clicked)
+	clear(c.rightClicked)
+	clear(c.doubleClicked)
+	clear(c.changed)
+	clear(c.submitted)
+	clear(c.dismissed)
+	clear(c.shortcuts)
+	c.keys = nil
+}
+
+// reconcile 把描述节点同步进 retained 状态(递归)。
+func (c *Context) reconcile(st *nodeState, n *vnode) {
+	c.seen[st.key] = true
+	st.props.Set(n)
+	if st.textSig.Peek() != n.text {
+		st.textSig.Set(n.text)
+	}
+	if st.svgSig.Peek() != n.svg {
+		st.svgSig.Set(n.svg)
+	}
+	// 输入同步:外部 *string 被程序改写时同步进信号(用户编辑走 OnChange)。
+	if n.input != nil {
+		if in := c.inputFor(st.key, n); in != nil {
+			in.syncFrom(n)
+		}
+	}
+	kids := make([]*nodeState, 0, len(n.children))
+	for _, ch := range n.children {
+		cst := c.stateFor(ch.key, ch.kind)
+		kids = append(kids, cst)
+		c.reconcile(cst, ch)
+	}
+	st.kids.Set(kids)
+}
+
+// renderKids 在容器元素内挂 For(按 key+kind 复用)。
+func (c *Context) renderKids(st *nodeState) {
+	ui.For(st.kids, func(k *nodeState) string { return k.key + "|" + k.kind }, func(k *nodeState) {
+		c.renderNode(k)
+	})
+}
+
+// renderNode 建 retained 元素(只在 key 首次出现时跑)。
+func (c *Context) renderNode(st *nodeState) {
+	n := st.props.Peek()
+	if n == nil {
+		n = &vnode{kind: st.kind}
+	}
+	var el ui.Element
+	switch st.kind {
+	case "text":
+		el = ui.Text(st.textSig)
+	case "richtext":
+		el = ui.Spans(func() []ui.Span {
+			p := st.props.Get()
+			if p == nil {
+				return nil
+			}
+			return p.spans
+		})
+	case "icon":
+		el = ui.Icon(st.svgSig)
+	case "image":
+		el = c.renderImage(st, n)
+	case "button":
+		el = ui.ButtonBase()
+		el.Children(func() { c.renderKids(st) })
+	case "scroll", "list":
+		el = ui.ScrollView()
+		if n.list != nil {
+			el = el.TrackScroll(n.list.scrollState())
+			if n.list.FollowEnd {
+				el = el.FollowEnd()
+			}
+		}
+		if n.scrollState != nil {
+			el = el.TrackScroll(n.scrollState)
+		}
+		if n.followEnd {
+			el = el.FollowEnd()
+		}
+		el.Children(func() {
+			ui.Column().Style(style.Width(style.Fill)).Children(func() { c.renderKids(st) })
+		})
+	case "input", "textarea":
+		el = c.renderInput(st, n)
+	case "checkbox":
+		sig := ui.NewSignal(false)
+		el = ui.CheckboxBase(sig)
+		c.bindBool(st, sig, func(p *vnode) *bool { return p.boolVal })
+	case "switch":
+		sig := ui.NewSignal(false)
+		el = ui.SwitchBase(sig)
+		c.bindBool(st, sig, func(p *vnode) *bool { return p.boolVal })
+	case "radio":
+		sig := ui.NewSignal(false)
+		el = ui.CheckboxBase(sig) // 视觉由页面自绘,此处只占命中/无障碍
+		c.bindRadio(st, sig)
+	case "custom":
+		el = ui.Box()
+		el.Children(func() {
+			ui.DynamicOn(func() string {
+				p := st.props.Get()
+				if p == nil {
+					return ""
+				}
+				return p.customKey
+			}, func(string) {
+				p := st.props.Peek()
+				if p != nil && p.custom != nil {
+					p.custom()
+				}
+			})
+		})
+	case "overlay":
+		el = ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
+		el.Children(func() { c.renderKids(st) })
+	case "row":
+		el = ui.Row()
+		el.Children(func() { c.renderKids(st) })
+	case "spacer":
+		el = ui.Spacer()
+	default: // column/box
+		el = ui.Column()
+		el.Children(func() { c.renderKids(st) })
+	}
+	st.el = el
+	c.finish(st, el)
+}
+
+// finish 挂样式绑定、标签/角色/禁用与事件回调。
+func (c *Context) finish(st *nodeState, el ui.Element) {
+	el.Style(style.Dynamic(func() style.Attr {
+		p := st.props.Get()
+		if p == nil || len(p.attrs) == 0 {
+			return style.Of()
+		}
+		return style.Of(p.attrs...)
+	}))
+	el.Label(func() string {
+		p := st.props.Get()
+		if p == nil {
+			return ""
+		}
+		return p.label
+	})
+	el.Disabled(func() bool {
+		p := st.props.Get()
+		return p != nil && p.disabled
+	})
+	el.Tooltip(func() string {
+		p := st.props.Get()
+		if p == nil {
+			return ""
+		}
+		return p.tooltip
+	})
+	// 角色/展开/选中等在挂载时按首帧 props 设置,变化经 Effect 同步。
+	ui.Effect(func() {
+		p := st.props.Get()
+		if p == nil {
+			return
+		}
+		if p.roleSet {
+			el.Role(p.role)
+		}
+		if p.expanded != nil {
+			el.Expanded(*p.expanded)
+		}
+		if p.selected != nil {
+			el.Selected(*p.selected)
+			el.AccessSelected(*p.selected)
+		}
+		if p.checked != nil {
+			el.Checked(*p.checked)
+		}
+		if p.modal {
+			el.Modal()
+		}
+		if p.dragWindow {
+			el.DragWindow()
+		}
+		if p.maximizeBtn {
+			el.MaximizeButton()
+		}
+		if p.selectable {
+			el.Selectable()
+		}
+		if p.unselectable {
+			el.Unselectable()
+		}
+		if p.focusable {
+			el.Focusable()
+		}
+		if p.autoFocus {
+			el.AutoFocus()
+		}
+	})
+	key := st.key
+	el.OnClick(func() {
+		p := st.props.Peek()
+		if p != nil && p.disabled {
+			return
+		}
+		c.clicked[key]++
+		if p != nil && p.onClick != nil {
+			p.onClick()
+		}
+		c.bump()
+	})
+	el.OnHover(func(in bool) {
+		if c.hovered[key] != in {
+			c.hovered[key] = in
+			c.bump()
+		}
+	})
+	el.OnPress(func(down bool) {
+		if c.pressed[key] != down {
+			c.pressed[key] = down
+			c.bump()
+		}
+	})
+	el.OnFocus(func(in bool) {
+		if c.focused[key] != in {
+			c.focused[key] = in
+			c.bump()
+		}
+	})
+	el.PassThrough(func() bool {
+		p := st.props.Peek()
+		if p == nil {
+			return true
+		}
+		if p.passThrough {
+			return true
+		}
+		// 只有显式可点(按钮/角色按钮/注册了 onClick/菜单)的节点吃点击,
+		// 普通容器穿透,避免内层布局吞掉外层按钮的点击。
+		switch p.kind {
+		case "button", "input", "textarea", "checkbox", "switch", "radio", "scroll", "list":
+			return false
+		}
+		if p.onClick != nil || p.menu != nil || p.contextMenu != nil {
+			return false
+		}
+		if p.roleSet && (p.role == RoleButton || p.role == RoleMenuItem || p.role == RoleTab || p.role == RoleCheckBox || p.role == RoleRadio || p.role == RoleSwitch || p.role == RoleLink) {
+			return false
+		}
+		return true
+	})
+	// 右键/上下文菜单。
+	el.OnMenuPress(func(at ui.Point) {
+		p := st.props.Peek()
+		c.rightClicked[key] = true
+		if p != nil && p.contextMenu != nil {
+			c.showMenu(p.contextMenu)
+		}
+		c.bump()
+	})
+	if n := st.props.Peek(); n != nil && n.menu != nil {
+		el.Menu(func(m *ui.Menu) {
+			p := st.props.Peek()
+			if p != nil && p.menu != nil {
+				p.menu(&Menu{m: m, c: c})
+			}
+		})
+	}
+	// 键盘:聚焦元素上的按键收集为快捷键/文本键回报。
+	el.OnKey(func(ev ui.KeyEvent) bool {
+		c.shortcuts[shortcutKey{ev.Mods, ev.Key}] = true
+		c.keys = append(c.keys, keyEvent{ev.Mods, ev.Key})
+		c.bump()
+		return false
+	})
+}
+
+// showMenu 记录右键菜单构建函数;菜单本体已由元素 Menu 挂载呈现,
+// 这里只保留记录供测试/诊断。
+func (c *Context) showMenu(build func(m *Menu)) { c.pendingMenu = build }
+
+func reflectEqual(a, b any) bool { return reflect.DeepEqual(a, b) }
+
+var _ = fmt.Sprintf

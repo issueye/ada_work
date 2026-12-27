@@ -1,0 +1,419 @@
+// Package mui 是 ada_chat 的 retained UI 层:mygo v1.0.0-beta.16 原生
+// retained API 之上的对账渲染器(同 ada_t 批 2 范式)。
+//
+// 页面仍以「每帧描述一棵树」的方式写(Root(c) 里 Column/Row/Text +
+// 链式属性 + Clicked()/Hovered() 查询),本包把每帧的描述与上一帧对账:
+// 身份相同的节点复用 beta 元素,只更新变化的样式/文本/子节点,焦点、
+// 光标、滚动位置不丢;点击/悬停/按键等事件由 beta 回调记录,下一帧
+// 描述时以 Clicked() 等查询回报。放弃 lobe-mygo/onevra 后,组件替代件
+// (internal/lobe、internal/onevra)都建在本包之上。
+package mui
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+)
+
+// 基础类型直接别名 beta 原生类型,页面与替代件共用同一套值。
+type (
+	Color       = style.Color
+	SVG         = ui.SVG
+	Bitmap      = ui.Bitmap
+	ImageSource = ui.ImageSource
+	Rect        = ui.Rect
+	Point       = ui.Point
+	Key         = ui.Key
+	Modifiers   = ui.Modifiers
+	Theme       = ui.Theme
+	Preferences = ui.Preferences
+	Animation   = ui.Animation
+	Role        = ui.AccessRole
+	Span        = ui.Span
+	Content     = ui.Content
+)
+
+var (
+	Hex         = style.Hex
+	RGB         = style.RGB
+	RGBA        = style.RGBA
+	Transparent = style.Transparent
+
+	MustParseSVG      = ui.MustParseSVG
+	DecodeImage       = ui.DecodeImage
+	DecodeBitmapScaled = ui.DecodeBitmapScaled
+)
+
+// Align 是布局对齐值(别名 style.Alignment)。
+type Align = style.Alignment
+
+const (
+	Start        = style.Start
+	Center       = style.Center
+	End          = style.End
+	Stretch      = style.Stretch
+	SpaceBetween = style.SpaceBetween
+	SpaceAround  = style.SpaceAround
+	Baseline     = style.Baseline
+)
+
+// Cursor 是指针形状(别名 style.CursorShape)。
+type Cursor = style.CursorShape
+
+const (
+	CursorDefault    = style.CursorDefault
+	CursorPointer    = style.CursorPointer
+	CursorText       = style.CursorText
+	CursorNotAllowed = style.CursorNotAllowed
+	CursorZoomIn     = style.CursorZoomIn
+	CursorZoomOut    = style.CursorZoomOut
+	CursorGrab       = style.CursorGrab
+	CursorGrabbing   = style.CursorGrabbing
+	CursorMove       = style.CursorMove
+	CursorWait       = style.CursorWait
+	CursorCrosshair  = style.CursorCrosshair
+	CursorHelp       = style.CursorHelp
+)
+
+// 无障碍角色(beta AccessRole 常量)。
+const (
+	RoleNone         = ui.RoleNone
+	RoleButton       = ui.RoleButton
+	RoleCheckBox     = ui.RoleCheckBox
+	RoleRadio        = ui.RoleRadio
+	RoleSwitch       = ui.RoleSwitch
+	RoleText         = ui.RoleText
+	RoleTextField    = ui.RoleTextField
+	RoleDialog       = ui.RoleDialog
+	RoleMenu         = ui.RoleMenu
+	RoleMenuItem     = ui.RoleMenuItem
+	RoleMenuItemRadio = ui.RoleMenuItemRadio
+	RoleTab          = ui.RoleTab
+	RoleTabList      = ui.RoleTabList
+	RoleList         = ui.RoleList
+	RoleListItem     = ui.RoleListItem
+	RoleImage        = ui.RoleImage
+	RoleLink         = ui.RoleLink
+	RoleHeading      = ui.RoleHeading
+	RolePopup        = ui.RolePopup
+	RoleSlider       = ui.RoleSlider
+	RoleProgressBar  = ui.RoleProgress
+	RoleSeparator    = ui.RoleSeparator
+	RoleGroup        = ui.RoleGroup
+	RoleStatus       = ui.RoleStatus
+	RoleAlert        = ui.RoleAlert
+	RoleTreeItem     = ui.RoleTreeItem
+	RoleOption       = ui.RoleOption
+	RoleComboBox     = ui.RoleComboBox
+	RoleSearchBox    = ui.RoleSearch
+)
+
+// 按键与修饰键(beta 常量)。
+const (
+	KeyEscape    = ui.KeyEscape
+	KeyEnter     = ui.KeyEnter
+	KeyTab       = ui.KeyTab
+	KeySpace     = ui.KeySpace
+	KeyBackspace = ui.KeyBackspace
+	KeyDelete    = ui.KeyDelete
+	KeyUp        = ui.KeyUp
+	KeyDown      = ui.KeyDown
+	KeyLeft      = ui.KeyLeft
+	KeyRight     = ui.KeyRight
+	KeyHome      = ui.KeyHome
+	KeyEnd       = ui.KeyEnd
+	KeyPageUp    = ui.KeyPageUp
+	KeyPageDown  = ui.KeyPageDown
+	KeyA         = ui.KeyA
+	KeyC         = ui.KeyC
+	KeyF         = ui.KeyF
+	KeyK         = ui.KeyK
+	KeyN         = ui.KeyN
+	KeyS         = ui.KeyS
+	KeyV         = ui.KeyV
+	KeyX         = ui.KeyX
+	KeyZ         = ui.KeyZ
+	KeyComma     = ui.KeyComma
+
+	ModShift   = ui.Shift
+	ModControl = ui.Ctrl
+	ModAlt     = ui.Alt
+	ModMeta    = ui.Super
+)
+
+// Cmd 是平台命令修饰键(macOS ⌘ / 其他 Ctrl)。
+var Cmd = ui.Cmd
+
+// Smooth 是跟随末尾的平滑滚动动画(beta 零值 Animation 即 Smooth 弹簧)。
+var Smooth = ui.Animation{}
+
+// Anchor 是浮层锚点。
+type Anchor = style.Anchor
+
+const (
+	AnchorTopLeft     = style.AnchorTopLeft
+	AnchorTop         = style.AnchorTop
+	AnchorTopRight    = style.AnchorTopRight
+	AnchorLeft        = style.AnchorLeft
+	AnchorCenter      = style.AnchorCenter
+	AnchorRight       = style.AnchorRight
+	AnchorBottomLeft  = style.AnchorBottomLeft
+	AnchorBottom      = style.AnchorBottom
+	AnchorBottomRight = style.AnchorBottomRight
+)
+
+// TextKey 是文本输入的按键事件(Enter/Escape 等)。
+type TextKey = ui.TextKey
+
+// ElementTransition 是元素过渡规格。
+type ElementTransition = ui.Transition
+
+// Services 是窗口服务句柄:后台 goroutine 经它请求重绘/读剪贴板。
+type Services struct{ c *Context }
+
+func (s Services) Invalidate() {
+	if s.c != nil {
+		s.c.Invalidate()
+	}
+}
+
+func (s Services) ReadClipboardData(types ...transfer.Format) transfer.Data {
+	if s.c == nil || s.c.beta == nil {
+		return transfer.Data{}
+	}
+	return s.c.beta.Clipboard().Data(types...)
+}
+
+// Context 是一帧描述的上下文:页面经它建元素、查快捷键、读主题与尺寸。
+// 它同时是对账渲染器的状态持有者(事件队列、节点身份、版本号)。
+type Context struct {
+	beta    *ui.Context
+	view    func(c *Context)
+	version *ui.Signal[int]
+
+	stack   []*vnode
+	root    *vnode
+	nextKey any
+	keySet  bool
+
+	// 事件回报:beta 回调写入,下一帧描述时查询,帧末清空。
+	clicked     map[string]int
+	rightClicked map[string]bool
+	doubleClicked map[string]bool
+	changed     map[string]bool
+	submitted   map[string]bool
+	dismissed   map[string]bool
+	keys        []keyEvent
+	shortcuts   map[shortcutKey]bool
+
+	// 持续状态:悬停/按下/聚焦,beta 回调维护。
+	hovered map[string]bool
+	pressed map[string]bool
+	focused map[string]bool
+
+	// 节点状态(对账复用):key -> retained 状态。
+	states map[string]*nodeState
+	// 本帧出现的 key,帧末回收未出现的 state。
+	seen map[string]bool
+
+	// 输入框信号与外部 *string 的同步影子。
+	inputs map[string]*inputState
+
+	// 浮层(Overlay/Modal/Popover/Toast)收集:帧末挂到根的 overlay 子树。
+	overlays []*vnode
+	toasts   []toastItem
+
+	themeDark  bool
+	themeSet   bool
+	sizeW      float32
+	sizeH      float32
+	titleBarH  float32
+	vibrancy   bool
+	now        time.Time
+	inFrame    bool
+	frameCount int
+	pendingMenu func(m *Menu)
+}
+
+type keyEvent struct {
+	mods Modifiers
+	key  Key
+}
+
+type shortcutKey struct {
+	mods Modifiers
+	key  Key
+}
+
+// Beta 返回底层 beta Context(主题令牌 TokensOf 等需要)。
+func (c *Context) Beta() *ui.Context { return c.beta }
+
+// View 把页面描述函数做成窗口 Content(retained:元素建一次,描述
+// 函数在版本号变化时重跑并对账)。
+func View(view func(c *Context)) *Content {
+	c := newContext(view)
+	return ui.View(func() { c.mount() })
+}
+
+func newContext(view func(c *Context)) *Context {
+	return &Context{
+		view:         view,
+		version:      ui.NewSignal(0),
+		clicked:      map[string]int{},
+		rightClicked: map[string]bool{},
+		doubleClicked: map[string]bool{},
+		changed:      map[string]bool{},
+		submitted:    map[string]bool{},
+		dismissed:    map[string]bool{},
+		shortcuts:    map[shortcutKey]bool{},
+		hovered:      map[string]bool{},
+		pressed:      map[string]bool{},
+		focused:      map[string]bool{},
+		states:       map[string]*nodeState{},
+		seen:         map[string]bool{},
+		inputs:       map[string]*inputState{},
+		now:          time.Now(),
+	}
+}
+
+// mount 在 beta 视图构建期调用:建根容器 + 版本 effect。
+func (c *Context) mount() {
+	c.beta = ui.Current()
+	root := c.stateFor("root", "column")
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		c.renderKids(root)
+	})
+	// 全局按键:窗口级快捷键与 Escape 等经根元素 OnKey 收集。
+	ui.Effect(func() {
+		c.version.Get()
+		c.runFrame()
+	})
+}
+
+// Invalidate 请求下一帧(任意 goroutine 可调:经 beta Post 回主线程)。
+func (c *Context) Invalidate() {
+	if c == nil {
+		return
+	}
+	if c.beta != nil {
+		c.beta.Post(func() { c.version.Update(func(v int) int { return v + 1 }) })
+		return
+	}
+	c.version.Update(func(v int) int { return v + 1 })
+}
+
+// bump 在主线程事件回调里请求重跑描述。
+func (c *Context) bump() {
+	c.version.Update(func(v int) int { return v + 1 })
+}
+
+// Key 给下一个建的元素指定稳定身份(列表行、皮肤单选等)。
+func (c *Context) Key(key any) *Context {
+	c.nextKey, c.keySet = key, true
+	return c
+}
+
+// Now 返回本帧时间。
+func (c *Context) Now() time.Time {
+	if c.beta != nil {
+		return c.beta.Now()
+	}
+	return c.now
+}
+
+// Size 返回窗口内容尺寸。
+func (c *Context) Size() (float32, float32) {
+	if c.beta != nil {
+		s := c.beta.Size().Get()
+		return s.Width, s.Height
+	}
+	return c.sizeW, c.sizeH
+}
+
+// Theme 返回当前 beta 主题(Accent/Dark 等)。
+func (c *Context) Theme() *Theme {
+	if c.beta != nil {
+		return c.beta.Theme()
+	}
+	return &Theme{Dark: c.themeDark}
+}
+
+// SetTheme 设置窗口主题(固定明/暗)。
+func (c *Context) SetTheme(t *Theme) {
+	if c.beta != nil && t != nil {
+		c.beta.SetTheme(t)
+	}
+	if t != nil {
+		c.themeDark, c.themeSet = t.Dark, true
+	}
+}
+
+// SetThemes 设置明/暗双主题跟随系统。
+func (c *Context) SetThemes(light, dark *Theme) {
+	if c.beta != nil {
+		c.beta.SetThemes(light, dark)
+	}
+	c.themeSet = false
+}
+
+// Vibrancy 报告窗口是否有系统材质背景。
+func (c *Context) Vibrancy() bool {
+	if c.beta != nil {
+		return c.beta.Vibrancy().Get()
+	}
+	return c.vibrancy
+}
+
+// TitleBar 返回自绘标题栏信息(高度等)。
+type TitleBarInfo struct{ Height float32 }
+
+func (c *Context) TitleBar() TitleBarInfo {
+	if c.beta != nil {
+		return TitleBarInfo{Height: c.beta.TitleBar().Get().Height}
+	}
+	return TitleBarInfo{Height: c.titleBarH}
+}
+
+// WriteClipboard 写系统剪贴板。
+func (c *Context) WriteClipboard(text string) {
+	if c.beta != nil {
+		c.beta.WriteClipboard(text)
+	}
+}
+
+// Services 返回窗口服务句柄。
+func (c *Context) Services() Services { return Services{c: c} }
+
+// Shortcut 报告本帧是否按了 mods+key(窗口级)。
+func (c *Context) Shortcut(mods Modifiers, key Key) bool {
+	return c.shortcuts[shortcutKey{mods, key}]
+}
+
+// OnShortcut 注册窗口级快捷键回调(帧内调用,下一帧按键时触发)。
+func (c *Context) OnShortcut(mods Modifiers, key Key, fn func()) {
+	if c.Shortcut(mods, key) && fn != nil {
+		fn()
+	}
+}
+
+// After 安排 d 后的一帧(动画/延迟关闭用)。
+func (c *Context) After(d time.Duration) {
+	if c.beta != nil {
+		c.beta.After(d, func() { c.bump() })
+		return
+	}
+	time.AfterFunc(d, func() { c.Invalidate() })
+}
+
+// Root 返回根元素句柄(浮层锚点等)。
+func (c *Context) Root() Element {
+	return Element{c: c, n: &vnode{key: "root", kind: "column"}}
+}
+
+// Valid 报告上下文是否在帧内。
+func (c *Context) Valid() bool { return c != nil }
+
+func keyString(k any) string { return fmt.Sprintf("%#v", k) }

@@ -4,15 +4,13 @@ go 1.27.3
 
 require (
 	ada_chat/ada_kako v0.0.0
-	github.com/egoist/mygo v0.10.0
-	github.com/firede/limu v0.5.1
-	github.com/firede/limu/limumygo v0.5.1
+	github.com/egoist/mygo v1.0.0-beta.16
+	github.com/firede/limu v0.6.0
+	github.com/firede/limu/limumygo v0.6.0
 	github.com/issueye/ada_go_v2 v0.0.0
 	github.com/issueye/ada_jsrt v0.0.0
 	github.com/issueye/ada_plugin v0.0.0
 	github.com/issueye/ada_t v0.0.0-20261124083554-a4f16242a7af
-	github.com/lobehub/lobe-mygo v0.0.0-20261116124832-d88b4ad7f238
-	github.com/oneo-me/onevra/source v0.2026.19
 )
 
 // UI 运行时与插件契约在同一个仓库,本地开发用 replace 指向同级目录;
@@ -32,6 +30,7 @@ replace github.com/issueye/ada_go_v2 => ../ada_go
 replace github.com/issueye/ada_jsrt => ../ada_jsrt
 
 require (
+	github.com/Cyenoch/mygoicons v0.5.0
 	github.com/MoeForge/moejs v0.1.0-alpha.11 // indirect
 	github.com/aymanbagabas/go-pty v0.2.3 // indirect
 	github.com/creack/pty v1.1.24 // indirect
