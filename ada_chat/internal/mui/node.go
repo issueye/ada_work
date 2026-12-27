@@ -457,6 +457,9 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 		}
 	})
 	el.OnFocus(func(in bool) {
+		if st.kind == "input" || st.kind == "textarea" {
+			c.inputFocused = in
+		}
 		if c.focused[key] != in {
 			c.focused[key] = in
 			c.bump()
@@ -516,9 +519,8 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 				return true
 			}
 		}
-			c.shortcuts[shortcutKey{ev.Mods, ev.Key}] = true
-			c.keys = append(c.keys, keyEvent{ev.Mods, ev.Key})
-			c.bump()
+			// 快捷键只在根 OnKey 收集:每个祖先都收集会让同一次
+			// 按键在多帧里重复回报(Esc 清搜索又退出设置)。
 			return false
 		})
 	}

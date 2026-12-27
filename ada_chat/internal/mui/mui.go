@@ -232,6 +232,11 @@ type Context struct {
 	// 开关用户切换的待定值:下一帧描述构造开关时回填绑定变量
 	// (页面常用局部副本 agent:=mode; Switch(&agent); if agent!=mode)。
 	pendingBool map[string]bool
+	// 输入用户编辑的待定文本:同理回填(设置搜索 state 局部副本)。
+	pendingText map[string]string
+	// inputFocused:输入框聚焦时快捷键由 OnTextKey 收集,根 OnKey
+	// 再收集会让同一次按键回报两帧。
+	inputFocused bool
 
 	// 浮层(Overlay/Modal/Popover/Toast)收集:帧末挂到根的 overlay 子树。
 	overlays []*vnode
@@ -288,6 +293,7 @@ func newContext(view func(c *Context)) *Context {
 		seen:         map[string]bool{},
 		inputs:       map[string]*inputState{},
 		pendingBool:  map[string]bool{},
+		pendingText:  map[string]string{},
 		now:          time.Now(),
 	}
 }
@@ -301,8 +307,10 @@ func (c *Context) mount() {
 	ui.Column().Focusable().AutoFocus().
 		Style(style.Width(style.Fill), style.Height(style.Fill)).
 		OnKey(func(ev ui.KeyEvent) bool {
-			c.shortcuts[shortcutKey{ev.Mods, ev.Key}] = true
-			c.bump()
+			if !c.inputFocused {
+				c.shortcuts[shortcutKey{ev.Mods, ev.Key}] = true
+				c.bumpPosted()
+			}
 			return false
 		}).
 		Children(func() {
@@ -330,6 +338,16 @@ func (c *Context) Invalidate() {
 // bump 在主线程事件回调里请求重跑描述。
 func (c *Context) bump() {
 	c.version.Update(func(v int) int { return v + 1 })
+}
+
+// bumpPosted 把重跑描述推迟到当前事件分发结束:按键处理中途
+// 同步重建树会打断 beta 的文本编辑/焦点。
+func (c *Context) bumpPosted() {
+	if c.beta != nil {
+		c.beta.Post(func() { c.bump() })
+		return
+	}
+	c.bump()
 }
 
 // Key 给下一个建的元素指定稳定身份(列表行、皮肤单选等)。

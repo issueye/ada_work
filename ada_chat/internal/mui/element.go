@@ -69,10 +69,14 @@ func ButtonBase(c *Context) Element {
 
 // TextInputBase/TextAreaBase 是绑定 *string 的原生输入框。
 func TextInputBase(c *Context, value *string) Element {
-	return c.add(&vnode{kind: "input", input: value})
+	e := c.add(&vnode{kind: "input", input: value})
+	c.applyPendingText(e.n.key, value)
+	return e
 }
 func TextAreaBase(c *Context, value *string) Element {
-	return c.add(&vnode{kind: "textarea", input: value, multiline: true})
+	e := c.add(&vnode{kind: "textarea", input: value, multiline: true})
+	c.applyPendingText(e.n.key, value)
+	return e
 }
 func TextInput(c *Context, value *string) Element { return TextInputBase(c, value) }
 func TextArea(c *Context, value *string) Element  { return TextAreaBase(c, value) }
@@ -220,14 +224,34 @@ func (e Element) Hovered() bool {
 func (e Element) Pressed() bool {
 	return e.n != nil && e.c != nil && e.c.pressed[e.n.key]
 }
+// Focused/Changed/Submitted 查自身或后代:kit.Input 返回描边容器,
+// 焦点/变化发生在里面的输入框上。
+func (e Element) anyDescendant(m map[string]bool) bool {
+	if e.n == nil || e.c == nil {
+		return false
+	}
+	var walk func(*vnode) bool
+	walk = func(x *vnode) bool {
+		if m[x.key] {
+			return true
+		}
+		for _, ch := range x.children {
+			if walk(ch) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(e.n)
+}
 func (e Element) Focused() bool {
-	return e.n != nil && e.c != nil && e.c.focused[e.n.key]
+	return e.c != nil && e.anyDescendant(e.c.focused)
 }
 func (e Element) Changed() bool {
-	return e.n != nil && e.c != nil && e.c.changed[e.n.key]
+	return e.c != nil && e.anyDescendant(e.c.changed)
 }
 func (e Element) Submitted() bool {
-	return e.n != nil && e.c != nil && e.c.submitted[e.n.key]
+	return e.c != nil && e.anyDescendant(e.c.submitted)
 }
 func (e Element) Dismissed() bool {
 	return e.n != nil && e.c != nil && e.c.dismissed[e.n.key]
@@ -253,13 +277,33 @@ func (e Element) Bounds() Rect {
 	return Rect{}
 }
 
-// Focus 请求键盘焦点。
+// Focus 请求键盘焦点。容器上调用时转给首个交互子控件
+// (kit.Input 返回描边容器,焦点应落在里面的输入框)。
 func (e Element) Focus() Element {
-	if e.n != nil {
-		e.n.autoFocus = true
-		if st, ok := e.c.states[e.n.key]; ok && st.el.Valid() {
-			st.el.Focus()
+	if e.n == nil {
+		return e
+	}
+	e.n.autoFocus = true
+	target := e.n
+	var find func(*vnode) *vnode
+	find = func(x *vnode) *vnode {
+		for _, ch := range x.children {
+			switch ch.kind {
+			case "input", "textarea", "switch", "checkbox", "radio", "button":
+				return ch
+			}
+			if got := find(ch); got != nil {
+				return got
+			}
 		}
+		return nil
+	}
+	if t := find(e.n); t != nil {
+		target = t
+	}
+	target.autoFocus = true
+	if st, ok := e.c.states[target.key]; ok && st.el.Valid() {
+		st.el.Focus()
 	}
 	return e
 }
@@ -438,17 +482,13 @@ func (e Element) FollowEnd() Element {
 
 // --- 布局/样式(映射 style 属性) ---
 
+// Row/Column 只改方向,不改 kind:RadioBase().Column() 若把 kind
+// 改成 column,单选语义(checked/点击)就丢了;ButtonBase().Row() 同理。
 func (e Element) Row() Element {
-	if e.n != nil {
-		e.n.kind = "row"
-	}
-	return e
+	return e.attr(style.Direction(style.Horizontal))
 }
 func (e Element) Column() Element {
-	if e.n != nil {
-		e.n.kind = "column"
-	}
-	return e
+	return e.attr(style.Direction(style.Vertical))
 }
 func (e Element) Center() Element {
 	return e.attr(style.Align(style.Center), style.Justify(style.Center))

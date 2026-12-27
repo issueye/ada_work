@@ -126,3 +126,26 @@ func TestClickInputThenType(t *testing.T) {
 		t.Fatalf("draft=%q focused=%v", draft, tt.Focused("搜索设置"))
 	}
 }
+
+func TestEscapeInInputShortcut(t *testing.T) {
+	draft := "登录"
+	esc := 0
+	tt := NewTester(func(c *Context) {
+		Column(c).Fill().Children(func() {
+			in := TextInputBase(c, &draft).Label("搜索")
+			if in.Focused() && c.Shortcut(0, KeyEscape) {
+				esc++
+				draft = ""
+			}
+		})
+	}, 400, 300)
+	tt.Frame()
+	if err := tt.Click("搜索"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, KeyEscape)
+	tt.Frame()
+	if esc != 1 || draft != "" {
+		t.Fatalf("esc=%d draft=%q focused=%v", esc, draft, tt.Focused("搜索"))
+	}
+}

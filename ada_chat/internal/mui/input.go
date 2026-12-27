@@ -54,6 +54,7 @@ func (c *Context) renderInput(st *nodeState, n *vnode) ui.Element {
 			*in.target = v
 		}
 		in.shadow = v
+		c.pendingText[key] = v
 		c.changed[key] = true
 		if p := st.props.Peek(); p != nil && p.onChange != nil {
 			p.onChange()
@@ -64,6 +65,8 @@ func (c *Context) renderInput(st *nodeState, n *vnode) ui.Element {
 		ta := ui.TextAreaBase(in.sig)
 		ta.OnChange(onChange)
 		ta.OnTextKey(func(k TextKey) bool {
+			// 输入框聚焦时按键不冒泡到根,在这里收集全局快捷键。
+			c.shortcuts[shortcutKey{k.Mods, k.Key}] = true
 			p := st.props.Peek()
 			if p != nil && p.onKey != nil {
 				handled := p.onKey(k)
@@ -75,6 +78,7 @@ func (c *Context) renderInput(st *nodeState, n *vnode) ui.Element {
 				c.bump()
 				return handled
 			}
+			c.bump()
 			return false
 		})
 		ta.OnPaste(func(text string) bool {
@@ -105,12 +109,14 @@ func (c *Context) renderInput(st *nodeState, n *vnode) ui.Element {
 		c.bump()
 	})
 	ti.OnTextKey(func(k TextKey) bool {
+		c.shortcuts[shortcutKey{k.Mods, k.Key}] = true
 		p := st.props.Peek()
 		if p != nil && p.onKey != nil {
 			handled := p.onKey(k)
 			c.bump()
 			return handled
 		}
+		c.bump()
 		return false
 	})
 	ti.OnPaste(func(text string) bool {
@@ -325,5 +331,16 @@ func (c *Context) applyPendingBool(key string, on *bool) {
 	if v, ok := c.pendingBool[key]; ok {
 		*on = v
 		delete(c.pendingBool, key)
+	}
+}
+
+// applyPendingText 把用户编辑的待定文本回填到本帧绑定变量(只回填一次)。
+func (c *Context) applyPendingText(key string, value *string) {
+	if value == nil {
+		return
+	}
+	if v, ok := c.pendingText[key]; ok {
+		*value = v
+		delete(c.pendingText, key)
 	}
 }
