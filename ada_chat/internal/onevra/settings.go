@@ -66,7 +66,8 @@ func Settings(c *mui.Context, state *SettingsState, categories []SettingsCategor
 	}
 	root.Children(func() {
 		// 左栏:标题 + 搜索 + 分类。
-		nav := mui.Column(c).Gap(4).Padding(12).Shrink(0)
+		nav := mui.Column(c).Gap(4).Padding(12).Shrink(0).
+			Background(theme.Mix(tk.BgContainer, tk.Text, 0.035))
 		if o.Narrow {
 			nav.FillWidth()
 		} else {

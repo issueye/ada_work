@@ -73,7 +73,7 @@ func Modal(c *mui.Context, open *bool, p ModalProps, content func()) bool {
 			AlignItems(mui.Center).Justify(mui.Center)
 		panel.Children(func() {
 			card := mui.Column(c).Width(width).MaxWidthPercent(92).
-				Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(12).
+				Background(tk.BgLayout).Border(1, tk.BorderSecondary).Radius(12).
 				Padding(20).Gap(14).TextColor(tk.Text)
 			card.Role(mui.RoleDialog).Label(p.Title).Modal()
 			card.OnClick(func() {})

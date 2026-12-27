@@ -41,7 +41,7 @@ func Button(c *mui.Context, label string, variant ButtonVariant) mui.Element {
 			b.Background(tk.FillSecondary).TextColor(tk.Text)
 		}
 	default: // Outline
-		b.Background(tk.BgContainer).TextColor(tk.Text).Border(1, tk.Border)
+		b.Background(tk.BgLayout).TextColor(tk.Text).Border(1, tk.Border)
 		if b.Hovered() && !b.IsDisabled() {
 			b.Background(tk.FillSecondary)
 		}
@@ -175,7 +175,7 @@ func TextBox(c *mui.Context, value *string, o TextBoxOptions) mui.Element {
 	tk := theme.TokensOf(c)
 	if o.Multiline {
 		e := mui.Row(c).AlignItems(mui.Start).Gap(6).PaddingX(10).PaddingY(8).Radius(8).
-			Background(tk.BgContainer).Border(1, tk.Border)
+			Background(tk.BgLayout).Border(1, tk.Border)
 		e.Children(func() {
 			mui.TextAreaBase(c, value).Grow(1).Basis(0).MinWidth(0).
 				FontSize(13).TextColor(tk.Text)
@@ -183,7 +183,7 @@ func TextBox(c *mui.Context, value *string, o TextBoxOptions) mui.Element {
 		return e
 	}
 	e := mui.Row(c).AlignItems(mui.Center).Gap(6).PaddingX(10).Height(32).Radius(6).
-		Background(tk.BgContainer).Border(1, tk.Border)
+		Background(tk.BgLayout).Border(1, tk.Border)
 	e.Children(func() {
 		if o.LeadingIcon != nil {
 			mui.Icon(c, o.LeadingIcon).FontSize(14).TextColor(tk.TextTertiary).Shrink(0)
@@ -252,7 +252,7 @@ func Dialog(c *mui.Context, open *bool, o DialogOptions, content func(panel mui.
 			AlignItems(mui.Center).Justify(mui.Center).Padding(16)
 		center.Children(func() {
 			panel := mui.Column(c).Width(520).MaxWidthPercent(100).
-				Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(12).
+				Background(tk.BgLayout).Border(1, tk.BorderSecondary).Radius(12).
 				Padding(20).Gap(14).TextColor(tk.Text)
 			panel.Role(mui.RoleDialog).Label(o.Label).Modal()
 			panel.OnClick(func() {})
@@ -292,7 +292,7 @@ func Toasts(c *mui.Context, o ToastOptions) {
 		col.Children(func() {
 			for i, t := range toasts {
 				card := mui.Row(c).AlignItems(mui.Center).Gap(10).
-					Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(8).
+					Background(tk.BgLayout).Border(1, tk.BorderSecondary).Radius(8).
 					PaddingX(14).PaddingY(10).MaxWidth(520)
 				card.Role(mui.RoleStatus)
 				card.Children(func() {
