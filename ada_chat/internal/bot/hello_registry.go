@@ -1,6 +1,8 @@
 package bot
 
 // hello 扩展登记表:声明与 handler 注册的单一出处(注册即声明)。
+// 方法名字面量单源在 seam/control 词表(批 4),本表只引用常量;
+// TS helper 的 invoke 字面量由 sdkgen 门禁扫描核对在词表内。
 //
 // 以前桌面 hello 扩展列表(engine.go)、网关 hello 扩展列表
 // (rpc_link_gateway.go)与 handler 注册(supervisor.bindRPC、网关
@@ -134,32 +136,32 @@ var helloExtensions = []helloExtension{
 		Names:   []string{"bot"},
 		Declare: sideDesktop,
 		Methods: []string{
-			"bot.list", "bot.send", "bot.read", "bot.search",
-			"bot.add", "bot.templates", "bot.update", "bot.wake",
+			control.MethodBotList, control.MethodBotSend, control.MethodBotRead, control.MethodBotSearch,
+			control.MethodBotAdd, control.MethodBotTemplates, control.MethodBotUpdate, control.MethodBotWake,
 		},
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
-			reg.Handle("bot.list", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotList, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotList(r, params)
 			})
-			reg.Handle("bot.send", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotSend, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotSend(r, params)
 			})
-			reg.Handle("bot.read", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotRead, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotRead(r, params)
 			})
-			reg.Handle("bot.search", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotSearch, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotSearch(r, params)
 			})
-			reg.Handle("bot.add", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotAdd, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotAdd(r, params)
 			})
-			reg.Handle("bot.templates", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTemplates, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTemplates(r, params)
 			})
-			reg.Handle("bot.update", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotUpdate, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotUpdate(r, params)
 			})
-			reg.Handle("bot.wake", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotWake, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotWake(r, params)
 			})
 		},
@@ -169,40 +171,40 @@ var helloExtensions = []helloExtension{
 		Names:   []string{"bot.task"},
 		Declare: sideDesktop,
 		Methods: []string{
-			"bot.task.create", "bot.task.info", "bot.task.assign",
-			"bot.task.list", "bot.task.progress", "bot.task.steer",
-			"bot.task.result", "bot.task.cancel", "bot.task.resolve",
-			"bot.task.stopSession",
+			control.MethodBotTaskCreate, control.MethodBotTaskInfo, control.MethodBotTaskAssign,
+			control.MethodBotTaskList, control.MethodBotTaskProgress, control.MethodBotTaskSteer,
+			control.MethodBotTaskResult, control.MethodBotTaskCancel, control.MethodBotTaskResolve,
+			control.MethodBotTaskStopSession,
 		},
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
-			reg.Handle("bot.task.create", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTaskCreate, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTaskCreate(r, params)
 			})
-			reg.Handle("bot.task.info", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTaskInfo, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTaskInfo(r, params)
 			})
-			reg.Handle("bot.task.assign", func(ctx context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTaskAssign, func(ctx context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTaskAssign(r, ctx, params)
 			})
-			reg.Handle("bot.task.list", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTaskList, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTaskList(r, params)
 			})
-			reg.Handle("bot.task.progress", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTaskProgress, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTaskProgress(r, params)
 			})
-			reg.Handle("bot.task.steer", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTaskSteer, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTaskSteer(r, params)
 			})
-			reg.Handle("bot.task.result", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTaskResult, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTaskResult(r, params)
 			})
-			reg.Handle("bot.task.cancel", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTaskCancel, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTaskCancel(r, params)
 			})
-			reg.Handle("bot.task.resolve", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTaskResolve, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTaskResolve(r, params)
 			})
-			reg.Handle("bot.task.stopSession", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBotTaskStopSession, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBotTaskStopSession(r, params)
 			})
 		},
@@ -213,20 +215,20 @@ var helloExtensions = []helloExtension{
 		// 里提问工具的可见性不由网关声明决定),故 ForwardNote 明示。
 		Names:          []string{"ask"},
 		Declare:        sideDesktop,
-		Methods:        []string{client.MethodAsk, "notify"},
-		GatewayMethods: []string{client.MethodAsk},
+		Methods:        []string{control.MethodAsk, control.MethodNotify},
+		GatewayMethods: []string{control.MethodAsk},
 		ForwardNote:    "网关把 ask.request 转发给手机,不向子 agent 声明 ask",
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
-			reg.Handle(client.MethodAsk, func(ctx context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodAsk, func(ctx context.Context, params json.RawMessage) (any, error) {
 				return s.rpcAsk(r, ctx, params)
 			})
-			reg.Handle("notify", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodNotify, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcNotify(r, params)
 			})
 		},
 		registerGateway: func(g *rpcLinkGateway, reg helloRegistrar, botID int) {
-			reg.Handle(client.MethodAsk, func(ctx context.Context, params json.RawMessage) (any, error) {
-				return g.forwardReverse(ctx, botID, client.MethodAsk, params)
+			reg.Handle(control.MethodAsk, func(ctx context.Context, params json.RawMessage) (any, error) {
+				return g.forwardReverse(ctx, botID, control.MethodAsk, params)
 			})
 		},
 	},
@@ -237,9 +239,9 @@ var helloExtensions = []helloExtension{
 		// 桌面声明(收件箱是桌面状态,网关不聚合),与 bus 同口径。
 		Names:   []string{"inbox"},
 		Declare: sideDesktop,
-		Methods: []string{"inbox.record"},
+		Methods: []string{control.MethodInboxRecord},
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
-			reg.Handle("inbox.record", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodInboxRecord, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcInboxRecord(r, params)
 			})
 		},
@@ -252,15 +254,15 @@ var helloExtensions = []helloExtension{
 		// 是桌面 turn 层状态),与 inbox 同口径。
 		Names:   []string{"report", "preamble"},
 		Declare: sideDesktop,
-		Methods: []string{"report.section", "preamble.register", "preamble.set"},
+		Methods: []string{control.MethodReportSection, control.MethodPreambleRegister, control.MethodPreambleSet},
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
-			reg.Handle("report.section", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodReportSection, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcReportSection(r, params)
 			})
-			reg.Handle("preamble.register", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodPreambleRegister, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcPreambleRegister(r, params)
 			})
-			reg.Handle("preamble.set", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodPreambleSet, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcPreambleSet(r, params)
 			})
 		},
@@ -271,23 +273,23 @@ var helloExtensions = []helloExtension{
 		Names:   []string{"bus"},
 		Declare: sideDesktop,
 		Methods: []string{
-			"bus.publish", "bus.subscribe", "bus.unsubscribe",
-			"bus.list", "bus.drain",
+			control.MethodBusPublish, control.MethodBusSubscribe, control.MethodBusUnsubscribe,
+			control.MethodBusList, control.MethodBusDrain,
 		},
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
-			reg.Handle("bus.publish", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBusPublish, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBusPublish(r, params)
 			})
-			reg.Handle("bus.subscribe", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBusSubscribe, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBusSubscribe(r, params)
 			})
-			reg.Handle("bus.unsubscribe", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBusUnsubscribe, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBusUnsubscribe(r, params)
 			})
-			reg.Handle("bus.list", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBusList, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBusList(r, params)
 			})
-			reg.Handle("bus.drain", func(_ context.Context, params json.RawMessage) (any, error) {
+			reg.Handle(control.MethodBusDrain, func(_ context.Context, params json.RawMessage) (any, error) {
 				return s.rpcBusDrain(r, params)
 			})
 		},
@@ -299,9 +301,9 @@ var helloExtensions = []helloExtension{
 		Names:   []string{"memory"},
 		Declare: sideDesktop | sideGateway,
 		Methods: []string{
-			"memory.search", "memory.write", "memory.read",
-			"memory.update", "memory.forget", "memory.list",
-			"memory.stats",
+			control.MethodMemorySearch, control.MethodMemoryWrite, control.MethodMemoryRead,
+			control.MethodMemoryUpdate, control.MethodMemoryForget, control.MethodMemoryList,
+			control.MethodMemoryStats,
 		},
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
 			s.handleMemory(reg)
@@ -316,7 +318,7 @@ var helloExtensions = []helloExtension{
 		// 技能回顾落盘:只能写自己的机器人私有技能目录。
 		Names:   []string{"skill"},
 		Declare: sideDesktop,
-		Methods: []string{"skill.write", "skill.touch"},
+		Methods: []string{control.MethodSkillWrite, control.MethodSkillTouch},
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
 			s.handleSkill(r, reg)
 		},
@@ -327,7 +329,7 @@ var helloExtensions = []helloExtension{
 		// 进程 hello.methods,宿主未就绪时一个都不注册(既有口径)。
 		Names:   []string{"terminal", "host.pty"},
 		Declare: sideDesktop,
-		Prefix:  "host.pty.",
+		Prefix:  control.MethodPrefixHostPTY,
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
 			s.handleTerminal(r, reg)
 		},
@@ -337,7 +339,7 @@ var helloExtensions = []helloExtension{
 		// 两侧都声明,移动端会话里 computer 工具同样可用。
 		Names:   []string{"host.computer"},
 		Declare: sideDesktop | sideGateway,
-		Prefix:  "host.computer.",
+		Prefix:  control.MethodPrefixHostComputer,
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
 			s.handleComputer(r, reg)
 		},
@@ -352,7 +354,7 @@ var helloExtensions = []helloExtension{
 		// search_files。静态方法表,不随进程 hello.methods 变化。
 		Names:   []string{"index"},
 		Declare: sideDesktop | sideGateway,
-		Methods: []string{"index.search", "index.touch", "index.status"},
+		Methods: []string{control.MethodIndexSearch, control.MethodIndexTouch, control.MethodIndexStatus},
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
 			s.handleIndexDesktop(r, reg)
 		},

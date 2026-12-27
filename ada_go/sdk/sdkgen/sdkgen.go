@@ -22,6 +22,8 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/caps"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 	"github.com/issueye/ada_plugin"
 )
 
@@ -70,6 +72,11 @@ type sources struct {
 	trustLevels    []string
 	kernelCodes    []string
 	fiberStates    []string
+	// 宿主↔agent 共享词表(批 4,源 seam/control + seam/tools)。
+	botEnvNames    []string
+	execModes      []string
+	reverseMethods []string
+	toolTags       []string
 	// capHosts: caps 命名空间 → 对应 host 命名空间(排序;空=无 host 入口)。
 	capHosts map[string][]string
 	// hostCaps: host 命名空间 → 对应 caps 命名空间(排序;空=纯 host 入口)。
@@ -95,6 +102,10 @@ type sources struct {
 
 func loadSources() (*sources, error) {
 	s := &sources{
+		botEnvNames:    control.BotEnvNames(),
+		execModes:      []string{control.ExecModeRobot, control.ExecModeAgent},
+		reverseMethods: control.ReverseMethods(),
+		toolTags:       []string{tools.TagWrite, tools.TagValidation},
 		hostNamespaces: sortedUnique(caps.HostNamespaces()),
 		capNamespaces:  sortedUnique(caps.CapNamespaces()),
 		capForms:       sortedUnique(caps.CapForms()),
@@ -403,6 +414,36 @@ export interface ServiceSpec {
 		s.manifestCaps, s.manifestHost, s.manifestHostMethods, s.manifestTrust, s.manifestAssets,
 		s.manifestInject, s.injectVersions,
 	)
+	fmt.Fprintf(&b, `
+/**
+ * 机器人身份环境变量(seam/control 词表,批 4):宿主按机器人注入,
+ * bridge 白名单只放行这一组给 TS 插件读(process.env),密钥与
+ * 路径不可见。写错名字读到 undefined,类型层先拦。
+ */
+export type BotEnvName = %s
+
+/**
+ * 对话模式(seam/control 词表,批 4):robot 机器人/agent AGENT,
+ * 创建时定性固定。ada:session.current() 的 execMode 取值即此;
+ * 旧值 detail/quiet 只在宿主迁移里出现,不进类型。
+ */
+export type ExecMode = %s
+
+/**
+ * 宿主反向方法(seam/control 词表,批 4):ada:host.invoke 的方法名
+ * 全集(静态部分;host.pty.*/host.computer.* 动态族不在内)。
+ * 清单 hostMethods 声明与 invoke 字面量都应落在这组名字里,
+ * 内置插件的 invoke 字面量由 sdkgen 门禁扫描核对。
+ */
+export type HostReverseMethod = %s
+
+/**
+ * 工具语义 tag(seam/tools,批 4):ctx.tool 的 tags 声明取值。
+ * write=会落盘改动,validation=跑验证;宿主机器人汇报据此判定
+ * 改动/验证段,未声明不猜。
+ */
+export type ToolTag = %s
+`, union(s.botEnvNames), union(s.execModes), union(s.reverseMethods), union(s.toolTags))
 	return b.String()
 }
 

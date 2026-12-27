@@ -443,11 +443,9 @@ func nodeOptions() *jsrt.NodeOptions {
 // bridgeEnvAllow 是允许 TS 插件读取的环境变量白名单:只有机器人身份相关的这几个,
 // 由 ada_chat 按机器人注入。密钥(ADA_LLM_API_KEY)、RPC/插件路径等一律不暴露;
 // 机器人 instruction 本来就会出现在系统提示里,给插件读不算扩大可见面。
-var bridgeEnvAllow = []string{
-	"ADA_BOT_NAME", "ADA_BOT_MODEL", "ADA_BOT_INSTRUCTION",
-	"ADA_BOT_WORKSPACE", "ADA_BOT_PERMISSION",
-	"ADA_BOT_PLANNER_MODEL", "ADA_BOT_EXECUTOR_MODEL",
-}
+// 单源在 seam/control 词表(批 4):宿主注入什么、白名单放行什么、
+// TS 读什么三处同源,新增身份变量只改词表一处。
+var bridgeEnvAllow = control.BotEnvNames()
 
 // bridgePermissions 把贡献者声明的文件权限翻译成 jsrt 权限,再补上
 // 只读的身份环境变量:文件权限缺席时 env 白名单仍对每个插件生效。
@@ -655,7 +653,7 @@ func (p *Plugin) Apply(ctx contract.Context, cfg contract.Config) (contract.Disp
 					}
 					return store.listScoped(sctx, id, prefix)
 				},
-				Tool: func(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, invoke func(ctx context.Context, args any) (any, error)) error {
+				Tool: func(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, tags []string, invoke func(ctx context.Context, args any) (any, error)) error {
 					if toolsReg == nil {
 						return fmt.Errorf("tools 服务不可用")
 					}
@@ -663,7 +661,7 @@ func (p *Plugin) Apply(ctx contract.Context, cfg contract.Config) (contract.Disp
 						timeout = 30 * time.Second
 					}
 					def := tools.ToolDef{
-						Name: name, Summary: summary, ReadOnly: readOnly,
+						Name: name, Summary: summary, ReadOnly: readOnly, Tags: tags,
 						Timeout: timeout, Source: p.opts.Name,
 						Input: schema.FromMap(input),
 						Handler: func(tctx context.Context, call tools.CallInfo) (tools.Result, error) {

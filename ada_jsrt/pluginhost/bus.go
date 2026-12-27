@@ -84,6 +84,7 @@ type toolEntry struct {
 	input    map[string]any
 	readOnly bool
 	timeout  time.Duration
+	tags     []string
 	invoke   ToolFunc
 }
 
@@ -363,7 +364,7 @@ func (b *Bus) RunWaterfall(ctx context.Context, event string, input any) (any, e
 //
 // 保留登记面是为了让「同一份脚本在不同宿主都能跑」:拒绝登记会让
 // apply 期注册工具的常见写法在没有调用入口的宿主上直接失败。
-func (b *Bus) Tool(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, invoke ToolFunc) error {
+func (b *Bus) Tool(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, tags []string, invoke ToolFunc) error {
 	if strings.TrimSpace(name) == "" {
 		return fmt.Errorf("ctx.tool: name 不能为空")
 	}
@@ -378,7 +379,7 @@ func (b *Bus) Tool(name, summary string, input map[string]any, readOnly bool, ti
 	if _, exists := b.tools[name]; exists {
 		return fmt.Errorf("ctx.tool: 工具 %q 重复注册", name)
 	}
-	b.tools[name] = toolEntry{name: name, summary: summary, input: input, readOnly: readOnly, timeout: timeout, invoke: invoke}
+	b.tools[name] = toolEntry{name: name, summary: summary, input: input, readOnly: readOnly, timeout: timeout, tags: append([]string(nil), tags...), invoke: invoke}
 	return nil
 }
 

@@ -37,6 +37,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/version"
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
+	seamcontrol "github.com/issueye/ada_go_v2/plugins/seam/control"
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
 	seamsession "github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -1299,7 +1300,8 @@ func readSkillDir(scope, dir string, warnf func(string, ...any)) []map[string]an
 }
 
 // PermissionEnv 是宿主为每个机器人选择权限档位的环境变量。
-const PermissionEnv = "ADA_BOT_PERMISSION"
+// 单源在 seam/control 词表(批 4),与桌面注入/bridge 白名单同源。
+const PermissionEnv = seamcontrol.BotEnvPermission
 
 // applyPluginSkills 把插件自带的技能交给 skill-helper。
 //

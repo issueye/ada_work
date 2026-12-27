@@ -188,7 +188,9 @@ type Host struct {
 	Exec func(ctx context.Context, program string, args []string, dir string, options string) (string, error)
 	// Tool 是 JS 侧 ctx.tool(spec, handler) 的宿主实现;invoke 在工具被调用时执行 JS handler。
 	// timeout 来自 spec.timeoutMs,0 表示使用 tools seam 的默认超时。
-	Tool func(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, invoke func(ctx context.Context, args any) (any, error)) error
+	// tags 来自 spec.tags(工具语义声明,如 write/validation,批 4):
+	// 机制层只透传字符串数组,语义与校验归宿主(tools seam)。
+	Tool func(name, summary string, input map[string]any, readOnly bool, timeout time.Duration, tags []string, invoke func(ctx context.Context, args any) (any, error)) error
 	// StoreGet/StoreSet/StoreDelete/StoreList 是 ctx.store / ada:store 的宿主实现。
 	// 值是 JSON 字符串;Get 在键不存在时返回 "null"。
 	StoreGet    func(ctx context.Context, key string) (string, error)
@@ -1906,6 +1908,20 @@ func (r *Runtime) nativeTool(raw *moejs.Runtime) moejs.NativeFunc {
 		summary, _ := obj["summary"].(string)
 		input, _ := obj["input"].(map[string]any)
 		readOnly, _ := obj["readOnly"].(bool)
+		var tags []string
+		if raw, ok := obj["tags"]; ok {
+			list, ok := raw.([]any)
+			if !ok {
+				return engine.Undefined(), fmt.Errorf("ctx.tool 的 spec.tags 必须是字符串数组")
+			}
+			for _, item := range list {
+				tag, ok := item.(string)
+				if !ok {
+					return engine.Undefined(), fmt.Errorf("ctx.tool 的 spec.tags 必须是字符串数组")
+				}
+				tags = append(tags, tag)
+			}
+		}
 		if name == "" {
 			return engine.Undefined(), fmt.Errorf("ctx.tool 需要非空 name")
 		}
@@ -1921,7 +1937,7 @@ func (r *Runtime) nativeTool(raw *moejs.Runtime) moejs.NativeFunc {
 		invoke := func(ctx context.Context, a any) (any, error) {
 			return r.invokeHandler(ctx, id, a)
 		}
-		if err := r.opts.Host.Tool(name, summary, input, readOnly, timeout, invoke); err != nil {
+		if err := r.opts.Host.Tool(name, summary, input, readOnly, timeout, tags, invoke); err != nil {
 			delete(r.handlers, id)
 			return engine.Undefined(), err
 		}

@@ -27,6 +27,50 @@ type TaskBrief struct {
 type BriefItem struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
+	// Kind 是条目的结构化类别(批 4):汇报核对据此判定,不再靠中文
+	// 文案子串匹配模板(改措辞不再静默失效)。取值见 BriefItem* 常量;
+	// 空=旧数据/自定义条目,核对时按 legacyBriefItemKind 精确模板
+	// 推导,推导不出按 custom 处理(只认 plan 关联,不猜)。
+	Kind string `json:"kind,omitempty"`
+}
+
+// 契约条目类别(核对口径,不是主题分类):change 改动落盘(宿主以
+// 改动文件客观核对)/ validation 验证(以最后一次验证结局核对)/
+// conclusion 结论答复(以汇报结论段核对)/ disclosure 未完成与
+// 风险明示(以本汇报段落核对)/ custom 只认关联 plan 步证据
+// (覆盖目标/结论有据这类宿主无法客观判定的验收条目与用户明说的
+// 验收要求都归此类,不因有改动/有结论就自报达成)。
+const (
+	BriefItemChange     = "change"
+	BriefItemValidation = "validation"
+	BriefItemConclusion = "conclusion"
+	BriefItemDisclosure = "disclosure"
+	BriefItemCustom     = "custom"
+)
+
+// legacyBriefItemKind 是旧契约(无 Kind 字段)的缺省推导:只认宿主
+// 模板条目的精确文案,不做子串猜测;自定义条目推导不出返回 custom。
+// 新契约一律带 Kind,本表只服务旧数据,模板文案改动不影响新数据。
+func legacyBriefItemKind(text string) string {
+	switch strings.TrimSpace(text) {
+	case "完成目标对应的改动并落盘":
+		return BriefItemChange
+	case "验证结果（真实命令与结果）", "相关测试/vet 通过":
+		return BriefItemValidation
+	case "分析结论（证据定位到文件/命令结果）", "直接答复":
+		return BriefItemConclusion
+	case "未完成与风险明示，不伪造改动/验证":
+		return BriefItemDisclosure
+	}
+	return BriefItemCustom
+}
+
+// briefItemKind 取条目类别:显式 Kind 优先,缺省走旧数据推导。
+func briefItemKind(it BriefItem) string {
+	if k := strings.TrimSpace(it.Kind); k != "" {
+		return k
+	}
+	return legacyBriefItemKind(it.Text)
 }
 
 // BriefCheck 是汇报里对契约一条的核对结果：Done 只在有可追溯证据时
@@ -123,13 +167,13 @@ func newTaskBrief(text string) *TaskBrief {
 	switch classifyBrief(text) {
 	case briefChange:
 		b.Deliverables = []BriefItem{
-			{ID: "D1", Text: "完成目标对应的改动并落盘"},
-			{ID: "D2", Text: "验证结果（真实命令与结果）"},
+			{ID: "D1", Text: "完成目标对应的改动并落盘", Kind: BriefItemChange},
+			{ID: "D2", Text: "验证结果（真实命令与结果）", Kind: BriefItemValidation},
 		}
 		b.Acceptance = []BriefItem{
-			{ID: "A1", Text: "改动覆盖目标且不越出边界"},
-			{ID: "A2", Text: "相关测试/vet 通过"},
-			{ID: "A3", Text: "未完成与风险明示，不伪造改动/验证"},
+			{ID: "A1", Text: "改动覆盖目标且不越出边界", Kind: BriefItemCustom},
+			{ID: "A2", Text: "相关测试/vet 通过", Kind: BriefItemValidation},
+			{ID: "A3", Text: "未完成与风险明示，不伪造改动/验证", Kind: BriefItemDisclosure},
 		}
 		b.Boundaries = []string{"只做契约范围内的改动，契约外取舍先拍板"}
 		if !strings.Contains(text, "推送") && !strings.Contains(text, "发布") {
@@ -137,22 +181,22 @@ func newTaskBrief(text string) *TaskBrief {
 		}
 	case briefAnalysis:
 		b.Deliverables = []BriefItem{
-			{ID: "D1", Text: "分析结论（证据定位到文件/命令结果）"},
+			{ID: "D1", Text: "分析结论（证据定位到文件/命令结果）", Kind: BriefItemConclusion},
 		}
 		b.Acceptance = []BriefItem{
-			{ID: "A1", Text: "结论有证据可追溯，不凭猜测"},
-			{ID: "A2", Text: "未核实项与风险明示"},
+			{ID: "A1", Text: "结论有证据可追溯，不凭猜测", Kind: BriefItemCustom},
+			{ID: "A2", Text: "未核实项与风险明示", Kind: BriefItemCustom},
 		}
 		b.Boundaries = []string{"只读分析，不改文件；要改先拍板"}
 	default:
-		b.Deliverables = []BriefItem{{ID: "D1", Text: "直接答复"}}
-		b.Acceptance = []BriefItem{{ID: "A1", Text: "答复覆盖问题要点"}}
+		b.Deliverables = []BriefItem{{ID: "D1", Text: "直接答复", Kind: BriefItemConclusion}}
+		b.Acceptance = []BriefItem{{ID: "A1", Text: "答复覆盖问题要点", Kind: BriefItemCustom}}
 		b.Boundaries = []string{"不改文件，除非用户要求"}
 	}
 	// 用户明说的验收/交付要求并入契约，排在默认条目之后、id 续号。
 	for _, it := range explicitBriefItems(text, "验收") {
 		b.Acceptance = append(b.Acceptance, BriefItem{
-			ID: "A" + itoa(len(b.Acceptance)+1), Text: it,
+			ID: "A" + itoa(len(b.Acceptance)+1), Text: it, Kind: BriefItemCustom,
 		})
 	}
 	for _, w := range briefDecisionWords {

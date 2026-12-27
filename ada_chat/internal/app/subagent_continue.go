@@ -19,7 +19,11 @@ type subagentCardDetails struct {
 		ChildSessionID string `json:"childSessionId"`
 		Agent          string `json:"agent"`
 		Status         string `json:"status"`
-		Transcript     []struct {
+		// StageConclusion/Limited 是结构化阶段结论(批 4):宿主汇报
+		// 优先读它;旧卡片没有时回退文本标记清洗(退役口径)。
+		StageConclusion string `json:"stageConclusion,omitempty"`
+		Limited         bool   `json:"limited,omitempty"`
+		Transcript      []struct {
 			Kind   string `json:"kind"`
 			Name   string `json:"name,omitempty"`
 			Text   string `json:"text,omitempty"`

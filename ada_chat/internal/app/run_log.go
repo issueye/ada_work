@@ -101,6 +101,9 @@ type RunEvent struct {
 	UserText string `json:"userText,omitempty"`
 	ToolID   string `json:"toolId,omitempty"`
 	Tool     string `json:"tool,omitempty"`
+	// Tags 是工具语义 tag 快照(批 4):对账判定写入副作用认声明,
+	// 旧日志无此字段按内置默认名单兜底。
+	Tags []string `json:"tags,omitempty"`
 	// Key 是副作用幂等键（工具名+参数哈希），只在 tool/done 的
 	// 写入类工具上出现；恢复时靠它明示「这笔写入已完成，跳过」。
 	Key        string   `json:"key,omitempty"`
@@ -385,7 +388,7 @@ func applyRunEvent(states map[int]*RunState, ev RunEvent) {
 		if ev.ToolID != "" && !st.seenTools[ev.ToolID] {
 			st.seenTools[ev.ToolID] = true
 			st.toolState[ev.ToolID] = "running"
-			st.toolWrite[ev.ToolID] = ev.SideEffect && writeToolNames[strings.ToLower(ev.Tool)]
+			st.toolWrite[ev.ToolID] = ev.SideEffect && isWriteTool(&ToolCall{Name: ev.Tool, Tags: ev.Tags})
 		}
 	case RunEventToolDone, RunEventSubDone:
 		if ev.ToolID != "" {
@@ -546,20 +549,24 @@ func (a *App) tombstoneSessionRuns(s *Session, label string) {
 
 // sideEffectTool 判断工具是否有副作用（写入/shell/子任务）。
 // shell 无法预知写了什么，按有副作用记；恢复时只明示写入类幂等键，
-// shell 完成数进断点摘要，由模型核对现状。
-func sideEffectTool(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+// shell 完成数进断点摘要，由模型核对现状。写入判定认 tag 声明
+// (批 4),未声明按内置默认名单兜底。
+func sideEffectTool(c *ToolCall) bool {
+	if c == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Name)) {
 	case "run_shell", "shell", "exec", "subagent":
 		return true
 	}
-	return writeToolNames[strings.ToLower(strings.TrimSpace(name))]
+	return isWriteTool(c)
 }
 
 // toolIdempotencyKey 是写入工具的完成标记：工具名+参数的哈希。
 // 同一笔写入重发参数相同则键相同；参数不同是另一笔，不误拦。
 // 只存哈希不存参数原文，日志不抄敏感内容。
 func toolIdempotencyKey(c *ToolCall) string {
-	if c == nil || !writeToolNames[strings.ToLower(c.Name)] {
+	if c == nil || !isWriteTool(c) {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(strings.ToLower(c.Name) + "\x00" + strings.TrimSpace(c.Args)))
@@ -678,7 +685,8 @@ func (a *App) recordRunTool(s *Session, m *Message, call *ToolCall) {
 		return // 进度更新不重复记 start
 	}
 	base := RunEvent{SessionID: s.ID, BotID: s.BotID, RunID: m.ID,
-		ToolID: call.ID, Tool: call.Name, SideEffect: sideEffectTool(call.Name)}
+		ToolID: call.ID, Tool: call.Name, Tags: append([]string(nil), call.Tags...),
+		SideEffect: sideEffectTool(call)}
 	if call.Name == "subagent" {
 		if call.State == ToolRunning {
 			base.Type = RunEventSubStart

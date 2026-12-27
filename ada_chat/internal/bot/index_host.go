@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
+
 	"ada_chat/internal/app"
 )
 
@@ -112,7 +114,7 @@ func (s *Supervisor) rpcIndex(ctx context.Context, botID int, gatewayWorkspace, 
 		return nil, fmt.Errorf("ada_index 桌面宿主未就绪,请回退 search_files")
 	}
 	switch method {
-	case "index.search":
+	case control.MethodIndexSearch:
 		query := strings.TrimSpace(in.Query)
 		if query == "" {
 			return nil, fmt.Errorf("index.search 需要非空 query")
@@ -125,7 +127,7 @@ func (s *Supervisor) rpcIndex(ctx context.Context, botID int, gatewayWorkspace, 
 			limit = 100
 		}
 		return h.IndexSearch(ctx, root, query, limit, strings.TrimSpace(in.Mode))
-	case "index.touch":
+	case control.MethodIndexTouch:
 		paths, err := indexTouchPaths(root, in.Paths)
 		if err != nil {
 			return nil, err
@@ -135,7 +137,7 @@ func (s *Supervisor) rpcIndex(ctx context.Context, botID int, gatewayWorkspace, 
 			return map[string]any{"updated": 0, "generation": 0, "ignored": true}, nil
 		}
 		return h.IndexTouch(ctx, root, paths)
-	case "index.status":
+	case control.MethodIndexStatus:
 		return h.IndexStatus(ctx, root)
 	default:
 		return nil, fmt.Errorf("未知 index 方法 %q", method)
@@ -182,7 +184,7 @@ func indexTouchPaths(root string, paths []string) ([]string, error) {
 // 宿主未就绪时也注册——静态方法登记要求 handler 齐全,调用时报
 // 明确错误而不是方法不存在。
 func (s *Supervisor) handleIndexDesktop(r *instance, reg helloRegistrar) {
-	for _, method := range []string{"index.search", "index.touch", "index.status"} {
+	for _, method := range []string{control.MethodIndexSearch, control.MethodIndexTouch, control.MethodIndexStatus} {
 		reg.Handle(method, func(ctx context.Context, params json.RawMessage) (any, error) {
 			in, err := decodeIndexParams(params)
 			if err != nil {
@@ -210,7 +212,7 @@ func (g *rpcLinkGateway) handleIndexGateway(reg helloRegistrar, botID int) {
 			break
 		}
 	}
-	for _, method := range []string{"index.search", "index.touch", "index.status"} {
+	for _, method := range []string{control.MethodIndexSearch, control.MethodIndexTouch, control.MethodIndexStatus} {
 		reg.Handle(method, func(ctx context.Context, params json.RawMessage) (any, error) {
 			return g.s.rpcIndex(ctx, botID, workspace, method, params)
 		})

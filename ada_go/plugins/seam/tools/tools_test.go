@@ -206,3 +206,21 @@ func TestMetaToolRespectsScope(t *testing.T) {
 		t.Fatalf("meta 工具应继承范围: %+v ran=%d", res, ran)
 	}
 }
+
+// 批 4:语义 tag 注册期归一/校验,TagsOf 快照供 tool/call 事件透传。
+func TestToolTagsNormalizeAndSnapshot(t *testing.T) {
+	reg := tools.NewRegistry(nil)
+	handler := func(_ context.Context, _ tools.CallInfo) (tools.Result, error) { return tools.Result{}, nil }
+	if _, err := reg.Register(tools.ToolDef{Name: "acme_apply", Tags: []string{" Write ", "write", "validation"}, Handler: handler}); err != nil {
+		t.Fatalf("合法 tag 应注册成功: %v", err)
+	}
+	if got := reg.TagsOf("acme_apply"); len(got) != 2 || got[0] != tools.TagWrite || got[1] != tools.TagValidation {
+		t.Fatalf("tag 应归一去重: %v", got)
+	}
+	if _, err := reg.Register(tools.ToolDef{Name: "bad", Tags: []string{"写文件"}, Handler: handler}); err == nil {
+		t.Fatal("非法 tag 应在注册期报错,不静默丢弃")
+	}
+	if got := reg.TagsOf("missing"); got != nil {
+		t.Fatalf("未注册工具 TagsOf 应为 nil: %v", got)
+	}
+}

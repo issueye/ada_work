@@ -3,6 +3,8 @@ package app
 import (
 	"fmt"
 	"strings"
+
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
 )
 
 // 会话类型与对话模式（单机器人方向）：
@@ -16,8 +18,10 @@ const (
 	SessionKindMain = "main"
 	SessionKindSide = "side"
 
-	ExecModeAgent = "agent"
-	ExecModeRobot = "robot"
+	// ExecMode 枚举单源在 seam/control 词表(批 4):桌面/移动/agent
+	// 三处同值,这里只留宿主侧短名别名。
+	ExecModeAgent = control.ExecModeAgent
+	ExecModeRobot = control.ExecModeRobot
 )
 
 // ExecReport 是机器人模式完成后的结构化汇报，宿主在回合收尾时从
@@ -48,13 +52,7 @@ type ExecReport struct {
 // NormalizeExecMode 把旧值迁移到现行对话模式：detail→agent、quiet→robot；
 // 空与非法值归一为空（继承）。
 func NormalizeExecMode(m string) string {
-	switch m {
-	case ExecModeAgent, "detail":
-		return ExecModeAgent
-	case ExecModeRobot, "quiet":
-		return ExecModeRobot
-	}
-	return ""
+	return control.NormalizeExecMode(m)
 }
 
 // ValidExecMode 判断对话模式取值是否合法（空表示继承，旧值兼容）。

@@ -117,6 +117,12 @@ func TestLocalTimeoutKeepsPartialSummary(t *testing.T) {
 	if len(res.Transcript) == 0 {
 		t.Fatal("应保留子会话回放")
 	}
+	// 批 4:阶段结论走结构化字段,宿主不再靠文本标记清洗。
+	if !res.Limited || !strings.Contains(res.StageConclusion, "子代理超时") ||
+		!strings.Contains(res.StageConclusion, "最后进展") ||
+		strings.Contains(res.StageConclusion, "【阶段结论】") {
+		t.Fatalf("结构化阶段结论不对: limited=%v stage=%q", res.Limited, res.StageConclusion)
+	}
 }
 
 func TestLocalDepthLimit(t *testing.T) {

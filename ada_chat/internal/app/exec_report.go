@@ -28,9 +28,43 @@ const robotPreamble = "【机器人模式】像同事接活一样:先用一两�
 	"结论用自己的话组织,不要贴错误码、堆栈或中止原文;不要把过程流水账写进汇报。" +
 	"子任务失败时先用已收集的内容汇报,未完成项明示,不要整轮放弃。需要用户拍板时照常 ask_user,不要自行猜测。"
 
-var writeToolNames = map[string]bool{
+// 工具语义 tag(批 4):与 seam/tools 的 TagWrite/TagValidation 同值,
+// 宿主不 import agent 实现,只认线形状字符串。工具注册时声明
+// tags:["write"|"validation"],随 tool/call 事件快照到卡片,汇报
+// 据此判定改动/验证段——第三方工具声明后同口径进段。
+const (
+	toolTagWrite      = "write"
+	toolTagValidation = "validation"
+)
+
+// builtinWriteToolNames 是内置写入工具的默认 tag 兜底:只对未声明
+// 任何 tag 的调用生效(旧 agent/旧记录/未声明的内置工具)。声明了
+// tag 的工具以声明为准,不再按名字猜——声明 validation 的工具即使
+// 叫 edit_* 也不进改动段,反之亦然。
+var builtinWriteToolNames = map[string]bool{
 	"edit_file": true, "write_file": true, "create_file": true,
 	"apply_patch": true, "delete_file": true, "move_file": true,
+}
+
+func toolHasTag(c *ToolCall, want string) bool {
+	for _, tag := range c.Tags {
+		if strings.EqualFold(strings.TrimSpace(tag), want) {
+			return true
+		}
+	}
+	return false
+}
+
+// isWriteTool 判定改动段:声明 write tag,或未声明 tag 且是内置
+// 写入工具默认名单。未声明的第三方工具不猜,不进改动段。
+func isWriteTool(c *ToolCall) bool {
+	if c == nil {
+		return false
+	}
+	if len(c.Tags) > 0 {
+		return toolHasTag(c, toolTagWrite)
+	}
+	return builtinWriteToolNames[strings.ToLower(c.Name)]
 }
 
 // captureRobotAck 把机器人模式下 AI 在首个工具调用前产出的首段文本
@@ -50,15 +84,19 @@ func captureRobotAck(m *Message) {
 	m.AckFallback = false
 }
 
+// isValidationTool 判定验证段:声明 validation tag 的直接算;声明了
+// tag 但没有 validation 的不算(声明为准)。未声明 tag 时只走一条
+// 内置兜底:shell 工具跑已知验证命令(run_shell 本身是通用执行,
+// 不能无条件声明 validation,命令级判定只保留在这一条并明示)。
+// 名字含 test/check 的未声明工具不再猜——声明 tag 才是通道。
 func isValidationTool(c *ToolCall) bool {
 	if c == nil {
 		return false
 	}
-	name := strings.ToLower(c.Name)
-	if strings.Contains(name, "test") || strings.Contains(name, "vet") ||
-		strings.Contains(name, "check") || strings.Contains(name, "lint") {
-		return true
+	if len(c.Tags) > 0 {
+		return toolHasTag(c, toolTagValidation)
 	}
+	name := strings.ToLower(c.Name)
 	if name == "run_shell" || name == "shell" || name == "exec" {
 		args := strings.ToLower(c.Args + " " + c.Details)
 		for _, kw := range []string{"go test", "go vet", "go build", "npm test", "pytest", "cargo test", "tsc", "ada check"} {
@@ -112,14 +150,14 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 			continue
 		}
 		if strings.ToLower(c.Name) == "subagent" {
-			if res := cleanGathered(c.Result); res != "" {
+			if res := subagentStageConclusion(c); res != "" {
 				gathered = append(gathered, res)
 			}
 			if c.State == ToolFailed {
 				add(&r.Unfinished, "子任务未完成："+subagentLabel(c))
 			}
 		}
-		if writeToolNames[strings.ToLower(c.Name)] && c.State == ToolDone {
+		if isWriteTool(c) && c.State == ToolDone {
 			for _, f := range toolChangedFiles(c) {
 				if !changedFiles[f] {
 					changedFiles[f] = true
@@ -235,7 +273,8 @@ func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvi
 	for _, it := range b.items() {
 		ck := BriefCheck{ID: it.ID, Text: it.Text, State: "unverified",
 			Evidence: "无关联 plan 证据，未核对"}
-		isValidation := strings.Contains(it.Text, "测试") || strings.Contains(it.Text, "验证")
+		kind := briefItemKind(it)
+		isValidation := kind == BriefItemValidation
 		if isValidation && ev.validationFailed != "" {
 			ck.State = "unfinished"
 			ck.Evidence = "最后一次验证失败：" + ev.validationFailed
@@ -276,18 +315,21 @@ func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvi
 			checks = append(checks, ck)
 			continue
 		}
+		// 宿主客观证据按结构化 Kind 判定(批 4),不认文案子串:
+		// 改模板措辞不再静默失效,自定义条目(custom)不走这里,
+		// 只认上面的关联 plan 步证据。
 		switch {
-		case strings.Contains(it.Text, "改动并落盘") && len(r.Changes) > 0:
+		case kind == BriefItemChange && len(r.Changes) > 0:
 			ck.State, ck.Done = "done", true
 			ck.Evidence = "改动文件：" + Clip(strings.Join(r.Changes, "、"), 160)
 		case isValidation && ev.validationPassed != "":
 			ck.State, ck.Done = "done", true
 			ck.Evidence = ev.validationPassed
-		case (strings.Contains(it.Text, "分析结论") || strings.Contains(it.Text, "直接答复")) &&
+		case kind == BriefItemConclusion &&
 			r.Conclusion != "" && !isPlaceholderConclusion(r.Conclusion):
 			ck.State, ck.Done = "done", true
 			ck.Evidence = "汇报结论段"
-		case strings.Contains(it.Text, "未完成与风险明示"):
+		case kind == BriefItemDisclosure:
 			ck.State, ck.Done = "done", true
 			ck.Evidence = "本汇报契约核对/未完成/风险段"
 		case ev.failed:
@@ -548,8 +590,25 @@ func humanFailReason(reason string) string {
 	}
 }
 
+// subagentStageConclusion 取子任务已收集的阶段结论:优先读结构化
+// Details.subagent.stageConclusion(批 4,schema 见 seam/subagent
+// Result 与 subagent-helper details);旧记录没有结构化字段时才走
+// cleanGathered 的文本标记清洗兜底。文本标记(【阶段结论】/ELIMIT)
+// 是退役口径:新生产者一律写结构化字段,清洗只服务旧记录与旧
+// agent,不得再新增依赖标记的判定。
+func subagentStageConclusion(c *ToolCall) string {
+	var d subagentCardDetails
+	if json.Unmarshal([]byte(c.Details), &d) == nil {
+		if stage := strings.TrimSpace(d.Subagent.StageConclusion); stage != "" {
+			return Clip(stage, 400)
+		}
+	}
+	return cleanGathered(c.Result)
+}
+
 // cleanGathered 清掉子任务结果里的机器标记([error] 行、阶段结论标签、
-// ELIMIT 括号),只留阶段结论本身进汇报。
+// ELIMIT 括号),只留阶段结论本身进汇报。旧记录兜底,见
+// subagentStageConclusion 的退役口径。
 func cleanGathered(res string) string {
 	var kept []string
 	for _, line := range strings.Split(res, "\n") {

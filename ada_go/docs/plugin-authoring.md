@@ -304,13 +304,16 @@ export function apply(ctx, config) {
   `AbortSignal`。
 - 环境变量：`process.env` 只暴露 bridge 白名单里的机器人身份变量
   （`ADA_BOT_NAME` / `ADA_BOT_MODEL` / `ADA_BOT_INSTRUCTION` / `ADA_BOT_WORKSPACE` /
-  `ADA_BOT_PERMISSION`）；`ADA_LLM_API_KEY`、RPC/插件路径等一律不可见，且不可写。
+  `ADA_BOT_PERMISSION` / `ADA_BOT_PLANNER_MODEL` / `ADA_BOT_EXECUTOR_MODEL`，
+  单源在 `seam/control` 词表，批 4）；`ADA_LLM_API_KEY`、RPC/插件路径等一律不可见，且不可写。
   机器人自定义提示词由 `core/system-prompt`（TS）读取 `ADA_BOT_INSTRUCTION` 注入系统提示。
   需要引用配置里的 `${VAR}` 时用 `ada:env.expand(text)`（如 mcp-client 的 headers/args/env）；
   它只展开传入文本中显式出现的变量，不改变 `process.env` 白名单，但会读取宿主进程里
   普通变量的值：**只有声明 `host: ["env"]` 的插件能用**，且密钥类变量直接报错。
   不要把模型输入交给它展开。
 - 工具 `input` 是 JSON Schema；`readOnly` 参与审批与并行判定；
+  `tags: ["write"|"validation"]` 是语义声明（批 4），宿主机器人汇报
+  据此判定改动/验证段，未声明不猜（内置默认名单兜底）；
   返回值可以是字符串，或 `{status, content, details}`。
 - `ada:fs` / `ada:shell` 会经过策略装饰器链：沙箱、workspace、caps、审批仍然生效。
 - 提供带 Go 接口的服务:目前 `control`、`compaction` 与 `session.projection` 支持 TS 侧 `ctx.provide`：

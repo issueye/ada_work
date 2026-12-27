@@ -26,6 +26,9 @@ type ToolCall struct {
 	// Images 是工具结果里带回的图片(如 image_read 的图片块):和用户附件一样
 	// 复制到聊天目录 images/,state.json 只存路径,重开聊天仍能显示。
 	Images []ImageAttachment `json:"images,omitempty"`
+	// Tags 是调用时工具声明的语义 tag 快照(批 4,write/validation):
+	// 汇报改动/验证段据此判定;旧记录为空,按内置默认名单兜底。
+	Tags []string `json:"tags,omitempty"`
 }
 
 // ToolImage 是工具结果里携带的一张图片的原始字节;宿主落盘后再写进 ToolCall.Images。
@@ -39,6 +42,7 @@ type ToolEvent struct {
 	ID       string
 	Name     string
 	Args     string
+	Tags     []string
 	Details  string
 	Status   string
 	Text     string

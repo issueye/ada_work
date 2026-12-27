@@ -112,9 +112,12 @@ type BriefInfo struct {
 }
 
 // BriefItem 是契约投影里可核对的一条:ID 稳定(D1…/A1…)。
+// Kind 是结构化类别(change/validation/conclusion/disclosure/
+// custom,批 4),宿主汇报核对认它不认文案;旧宿主不带时为空。
 type BriefItem struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
+	Kind string `json:"kind,omitempty"`
 }
 
 // Clipped 返回限长后的投影副本(goal ≤200 rune、条目文本 ≤120、
@@ -141,7 +144,7 @@ func clipBriefItems(items []BriefItem) []BriefItem {
 	}
 	out := make([]BriefItem, 0, len(items))
 	for _, it := range items {
-		out = append(out, BriefItem{ID: it.ID, Text: clipRunes(it.Text, 120)})
+		out = append(out, BriefItem{ID: it.ID, Text: clipRunes(it.Text, 120), Kind: it.Kind})
 	}
 	return out
 }

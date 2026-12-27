@@ -240,30 +240,30 @@ func TestBusWaterfallPriority(t *testing.T) {
 func TestBusToolRegistry(t *testing.T) {
 	bus := pluginhost.NewBus(pluginhost.BusOptions{})
 	invoke := func(context.Context, any) (any, error) { return nil, nil }
-	if err := bus.Tool("beta", "b", nil, true, 0, invoke); err != nil {
+	if err := bus.Tool("beta", "b", nil, true, 0, nil, invoke); err != nil {
 		t.Fatal(err)
 	}
-	if err := bus.Tool("alpha", "a", nil, false, 0, invoke); err != nil {
+	if err := bus.Tool("alpha", "a", nil, false, 0, nil, invoke); err != nil {
 		t.Fatal(err)
 	}
-	if err := bus.Tool("alpha", "dup", nil, false, 0, invoke); err == nil || !strings.Contains(err.Error(), `ctx.tool: 工具 "alpha" 重复注册`) {
+	if err := bus.Tool("alpha", "dup", nil, false, 0, nil, invoke); err == nil || !strings.Contains(err.Error(), `ctx.tool: 工具 "alpha" 重复注册`) {
 		t.Fatalf("重复登记应报错: %v", err)
 	}
-	if err := bus.Tool("  ", "x", nil, false, 0, invoke); err == nil || !strings.Contains(err.Error(), "name 不能为空") {
+	if err := bus.Tool("  ", "x", nil, false, 0, nil, invoke); err == nil || !strings.Contains(err.Error(), "name 不能为空") {
 		t.Fatalf("空名应报错: %v", err)
 	}
-	if err := bus.Tool("gamma", "g", nil, false, 0, nil); err == nil || !strings.Contains(err.Error(), "handler 不能为空") {
+	if err := bus.Tool("gamma", "g", nil, false, 0, nil, nil); err == nil || !strings.Contains(err.Error(), "handler 不能为空") {
 		t.Fatalf("nil handler 应报错: %v", err)
 	}
 	if got := bus.ToolNames(); fmt.Sprint(got) != "[alpha beta]" {
 		t.Fatalf("ToolNames 应排序: %v", got)
 	}
 	for i := 2; i < pluginhost.DefaultMaxTools; i++ {
-		if err := bus.Tool(fmt.Sprintf("t%d", i), "", nil, false, 0, invoke); err != nil {
+		if err := bus.Tool(fmt.Sprintf("t%d", i), "", nil, false, 0, nil, invoke); err != nil {
 			t.Fatalf("第 %d 个工具不应失败: %v", i, err)
 		}
 	}
-	if err := bus.Tool("overflow", "", nil, false, 0, invoke); err == nil || !strings.Contains(err.Error(), "工具数超过上限 256") {
+	if err := bus.Tool("overflow", "", nil, false, 0, nil, invoke); err == nil || !strings.Contains(err.Error(), "工具数超过上限 256") {
 		t.Fatalf("超过上限应报错: %v", err)
 	}
 }

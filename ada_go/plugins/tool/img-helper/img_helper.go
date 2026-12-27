@@ -175,7 +175,7 @@ func editDef(h *helper) tools.ToolDef {
 		},
 	}
 	return tools.ToolDef{
-		Name: editTool, Source: PluginName, ReadOnly: false, Timeout: toolTimeout,
+		Name: editTool, Source: PluginName, ReadOnly: false, Timeout: toolTimeout, Tags: []string{tools.TagWrite},
 		Summary: "处理图片并保存为新文件:支持裁剪 crop、旋转 rotate(90/180/270)、翻转 flip、缩放 resize(contain/cover/stretch)与 png/jpeg 转换；顺序为 裁剪→旋转→翻转→缩放→编码",
 		Input: objSchema([]any{"path", "out"}, map[string]any{
 			"path":    strProp("输入图片路径"),

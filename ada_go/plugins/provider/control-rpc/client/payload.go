@@ -99,9 +99,12 @@ type ToolImage struct {
 
 // ToolEvent 是 tool/call、tool/result、tool/progress 载荷的中立解析结果。
 type ToolEvent struct {
-	ID      string
-	Name    string
-	Args    json.RawMessage
+	ID   string
+	Name string
+	Args json.RawMessage
+	// Tags 是工具语义 tag 快照(批 4,tool/call 载荷的 tags):宿主
+	// 汇报据此判定改动/验证段;旧 agent 不带时为空。
+	Tags    []string
 	Status  string // running | ok | error
 	Text    string // 结果正文;progress 时是进度摘要
 	Details json.RawMessage
@@ -114,6 +117,7 @@ func ParseToolCall(raw json.RawMessage) (ToolEvent, bool) {
 		ID   string          `json:"id"`
 		Name string          `json:"name"`
 		Args json.RawMessage `json:"args"`
+		Tags []string        `json:"tags"`
 	}
 	if json.Unmarshal(raw, &info) != nil || info.ID == "" {
 		return ToolEvent{}, false
@@ -122,7 +126,7 @@ func ParseToolCall(raw json.RawMessage) (ToolEvent, bool) {
 	if name == "" {
 		name = info.ID
 	}
-	return ToolEvent{ID: info.ID, Name: name, Args: info.Args, Status: "running"}, true
+	return ToolEvent{ID: info.ID, Name: name, Args: info.Args, Tags: info.Tags, Status: "running"}, true
 }
 
 // ParseToolResult 解析 tool/result 与 tool/progress;inProgress 为真时状态
@@ -133,6 +137,7 @@ func ParseToolResult(raw json.RawMessage, inProgress bool) (ToolEvent, bool) {
 			ID   string          `json:"id"`
 			Name string          `json:"name"`
 			Args json.RawMessage `json:"args"`
+			Tags []string        `json:"tags"`
 		} `json:"call"`
 		Text    string          `json:"text"`
 		Details json.RawMessage `json:"details"`
@@ -154,7 +159,7 @@ func ParseToolResult(raw json.RawMessage, inProgress bool) (ToolEvent, bool) {
 	if name == "" {
 		name = p.Call.ID
 	}
-	ev := ToolEvent{ID: p.Call.ID, Name: name, Args: p.Call.Args}
+	ev := ToolEvent{ID: p.Call.ID, Name: name, Args: p.Call.Args, Tags: p.Call.Tags}
 	if inProgress {
 		ev.Status = "running"
 		ev.Text = p.Text

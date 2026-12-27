@@ -2268,6 +2268,9 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		if ev.Name != "" {
 			call.Name = ev.Name
 		}
+		if len(ev.Tags) > 0 {
+			call.Tags = append([]string(nil), ev.Tags...)
+		}
 		if ev.Args != "" {
 			call.Args = ev.Args
 		}

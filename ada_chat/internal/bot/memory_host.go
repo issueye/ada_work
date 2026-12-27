@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
+
 	"ada_chat/internal/app"
 	"ada_chat/internal/memory"
 )
@@ -324,11 +326,11 @@ func (s *Supervisor) handleMemory(reg helloRegistrar) {
 // registerMemoryHandlers 注册全部 memory.* 方法。botOverride>0 表示连接已
 // 绑定机器人(网关),身份不再查桌面绑定表。
 func (s *Supervisor) registerMemoryHandlers(handle func(string, func(json.RawMessage) (any, error)), botOverride int) {
-	handle("memory.search", func(params json.RawMessage) (any, error) { return s.rpcMemorySearch(params, botOverride) })
-	handle("memory.write", func(params json.RawMessage) (any, error) { return s.rpcMemoryWrite(params, botOverride) })
-	handle("memory.read", func(params json.RawMessage) (any, error) { return s.rpcMemoryRead(params, botOverride) })
-	handle("memory.update", func(params json.RawMessage) (any, error) { return s.rpcMemoryUpdate(params, botOverride) })
-	handle("memory.forget", func(params json.RawMessage) (any, error) { return s.rpcMemoryForget(params, botOverride) })
-	handle("memory.list", func(params json.RawMessage) (any, error) { return s.rpcMemoryList(params, botOverride) })
-	handle("memory.stats", func(params json.RawMessage) (any, error) { return s.rpcMemoryStats(params, botOverride) })
+	handle(control.MethodMemorySearch, func(params json.RawMessage) (any, error) { return s.rpcMemorySearch(params, botOverride) })
+	handle(control.MethodMemoryWrite, func(params json.RawMessage) (any, error) { return s.rpcMemoryWrite(params, botOverride) })
+	handle(control.MethodMemoryRead, func(params json.RawMessage) (any, error) { return s.rpcMemoryRead(params, botOverride) })
+	handle(control.MethodMemoryUpdate, func(params json.RawMessage) (any, error) { return s.rpcMemoryUpdate(params, botOverride) })
+	handle(control.MethodMemoryForget, func(params json.RawMessage) (any, error) { return s.rpcMemoryForget(params, botOverride) })
+	handle(control.MethodMemoryList, func(params json.RawMessage) (any, error) { return s.rpcMemoryList(params, botOverride) })
+	handle(control.MethodMemoryStats, func(params json.RawMessage) (any, error) { return s.rpcMemoryStats(params, botOverride) })
 }

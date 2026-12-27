@@ -156,3 +156,32 @@ export interface ServiceSpec {
   version: number
   kind?: string
 }
+
+/**
+ * 机器人身份环境变量(seam/control 词表,批 4):宿主按机器人注入,
+ * bridge 白名单只放行这一组给 TS 插件读(process.env),密钥与
+ * 路径不可见。写错名字读到 undefined,类型层先拦。
+ */
+export type BotEnvName = "ADA_BOT_NAME" | "ADA_BOT_MODEL" | "ADA_BOT_INSTRUCTION" | "ADA_BOT_WORKSPACE" | "ADA_BOT_PERMISSION" | "ADA_BOT_PLANNER_MODEL" | "ADA_BOT_EXECUTOR_MODEL"
+
+/**
+ * 对话模式(seam/control 词表,批 4):robot 机器人/agent AGENT,
+ * 创建时定性固定。ada:session.current() 的 execMode 取值即此;
+ * 旧值 detail/quiet 只在宿主迁移里出现,不进类型。
+ */
+export type ExecMode = "robot" | "agent"
+
+/**
+ * 宿主反向方法(seam/control 词表,批 4):ada:host.invoke 的方法名
+ * 全集(静态部分;host.pty.*/host.computer.* 动态族不在内)。
+ * 清单 hostMethods 声明与 invoke 字面量都应落在这组名字里,
+ * 内置插件的 invoke 字面量由 sdkgen 门禁扫描核对。
+ */
+export type HostReverseMethod = "bot.list" | "bot.send" | "bot.read" | "bot.search" | "bot.add" | "bot.templates" | "bot.update" | "bot.wake" | "bot.task.create" | "bot.task.info" | "bot.task.assign" | "bot.task.list" | "bot.task.progress" | "bot.task.steer" | "bot.task.result" | "bot.task.cancel" | "bot.task.resolve" | "bot.task.stopSession" | "ask.request" | "notify" | "inbox.record" | "report.section" | "preamble.register" | "preamble.set" | "bus.publish" | "bus.subscribe" | "bus.unsubscribe" | "bus.list" | "bus.drain" | "memory.search" | "memory.write" | "memory.read" | "memory.update" | "memory.forget" | "memory.list" | "memory.stats" | "skill.write" | "skill.touch" | "index.search" | "index.touch" | "index.status"
+
+/**
+ * 工具语义 tag(seam/tools,批 4):ctx.tool 的 tags 声明取值。
+ * write=会落盘改动,validation=跑验证;宿主机器人汇报据此判定
+ * 改动/验证段,未声明不猜。
+ */
+export type ToolTag = "write" | "validation"

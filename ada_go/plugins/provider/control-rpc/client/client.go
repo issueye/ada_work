@@ -21,8 +21,8 @@ import (
 )
 
 // MethodAsk 是 agent → 宿主的提问反向方法;params 是 AskParams。
-// agent 侧 control-rpc/reverse.go 的 MethodAsk 别名到这里,全仓单一出处。
-const MethodAsk = "ask.request"
+// 单源在 seam/control 词表(批 4),这里与 agent 侧 reverse.go 都别名它。
+const MethodAsk = control.MethodAsk
 
 // Image 是随 prompt 发送的一张图片:Data 是 base64(不含 data: 前缀)。
 type Image = control.PromptImage

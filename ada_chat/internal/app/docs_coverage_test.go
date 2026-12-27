@@ -47,3 +47,25 @@ func TestContribLimitsDocumented(t *testing.T) {
 		}
 	}
 }
+
+// 批 4 语义声明/单源/结构化结论必须在技能手册可查:作者只读文档
+// 就能声明 tags、知道词表单源与条目 Kind,不用读宿主源码猜判定。
+func TestBatch4SemanticsDocumented(t *testing.T) {
+	base := "../../../ada_go/plugins/tool/plugin-helper/skills/plugin-authoring/references/"
+	cases := map[string][]string{
+		"ts-api.md":       {`tags: ["write"]`, "未声明不猜", "BotEnvName", "HostReverseMethod", "ADA_BOT_PLANNER_MODEL"},
+		"host-methods.md": {"seam/control", "HostReverseMethod"},
+		"ui-plugin.md":    {"条目 `kind` 是核对类别", "`custom` 只认关联 plan 步证据"},
+	}
+	for file, wants := range cases {
+		raw, err := os.ReadFile(base + file)
+		if err != nil {
+			t.Fatalf("读文档 %s 失败: %v", file, err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s 缺少批 4 口径 %q,请同步技能手册", file, want)
+			}
+		}
+	}
+}

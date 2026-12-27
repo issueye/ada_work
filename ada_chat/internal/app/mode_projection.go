@@ -59,7 +59,7 @@ func clipBriefItems(items []BriefItem) []BriefItem {
 	}
 	out := make([]BriefItem, 0, len(items))
 	for _, it := range items {
-		out = append(out, BriefItem{ID: it.ID, Text: Clip(it.Text, briefItemMaxRunes)})
+		out = append(out, BriefItem{ID: it.ID, Text: Clip(it.Text, briefItemMaxRunes), Kind: briefItemKind(it)})
 	}
 	return out
 }

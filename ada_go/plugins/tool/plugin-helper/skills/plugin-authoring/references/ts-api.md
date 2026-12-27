@@ -75,6 +75,7 @@ ctx.tool(
     summary: "一句话说明(模型会读)",   // 工具索引/系统提示用
     description: "更长的说明",        // 可选,模型选工具时读
     readOnly: true,                 // 只读才可能并行;也参与审批判定
+    tags: ["write"],                // 语义声明,见下;只读工具不写
     timeoutMs: 15000,               // 可选,缺省由策略决定
     input: {                        // JSON Schema 子集,见下
       type: "object",
@@ -101,6 +102,15 @@ ctx.tool(
   `terminate:true` 表示本轮到此结束,`usage` 是用量记账。
 - `status` 合法值:`ok` / `error` / `denied` / `timeout`(缺省 ok)。
   抛异常等价于 `error`,错误信息要可读、不要抛 JS 栈。
+- `tags` 是工具语义声明(批 4):`"write"`=会落盘改动,
+  `"validation"`=跑验证。宿主机器人汇报据此判定改动/验证段
+  (改动段取参数里的 `path`/`file`/`to` 等文件字段,验证段取
+  `command` 与结局)——第三方工具声明后与内置工具同口径进汇报,
+  不再靠工具名猜。**未声明不猜**:没写 tags 的工具不进改动/验证段
+  (只有内置 edit_file/write_file/run_shell 跑验证命令等默认名单
+  兜底);声明了就以声明为准。形状只许小写字母/数字/`-`/`_`,
+  写错注册期报错,不静默丢弃。Go 插件在 `tools.ToolDef.Tags` 声明,
+  取值同 `tools.TagWrite`/`tools.TagValidation`。
 
 ### status=error 的语义(检查类插件必读)
 
@@ -172,9 +182,13 @@ ctx.tool(
 - **没有 `console`**:日志用 `ctx.log`;
 - `fetch` 与 `node:http` 是**直连**(无逐主机门禁),超时/取消自己用
   `AbortSignal`;`net` 命名空间只裁剪出口授权,不提供模块(§4 前注);
-- `process.env` 只暴露白名单五变量:`ADA_BOT_NAME` / `ADA_BOT_MODEL` /
-  `ADA_BOT_INSTRUCTION` / `ADA_BOT_WORKSPACE` / `ADA_BOT_PERMISSION`,
-  且不可写;API Key、RPC/插件路径一律不可见。
+- `process.env` 只暴露白名单七变量:`ADA_BOT_NAME` / `ADA_BOT_MODEL` /
+  `ADA_BOT_INSTRUCTION` / `ADA_BOT_WORKSPACE` / `ADA_BOT_PERMISSION` /
+  `ADA_BOT_PLANNER_MODEL` / `ADA_BOT_EXECUTOR_MODEL`,且不可写;
+  API Key、RPC/插件路径一律不可见。变量名/反向方法名/对话模式
+  枚举的单源在 `seam/control` 词表(批 4),TS 类型见 @ada/sdk 生成的
+  `BotEnvName`/`HostReverseMethod`/`ExecMode`/`ToolTag`——写字面量时
+  对着类型写,拼错在类型层就能发现。
 
 `node:*` 已实现:`fs/path/os/events/buffer/crypto/http/https/net/dns/
 zlib/stream/string_decoder/querystring/readline/timers/perf_hooks/

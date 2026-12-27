@@ -121,7 +121,7 @@ func toolCallEvent(raw json.RawMessage) (app.ToolEvent, bool) {
 	if !ok {
 		return app.ToolEvent{}, false
 	}
-	return app.ToolEvent{ID: ev.ID, Name: ev.Name, Args: client.RawText(ev.Args), Status: "running"}, true
+	return app.ToolEvent{ID: ev.ID, Name: ev.Name, Args: client.RawText(ev.Args), Tags: ev.Tags, Status: "running"}, true
 }
 
 // toolResultEvent 把 tool/result 与 tool/progress 映射成工具卡片更新;
@@ -148,7 +148,7 @@ func toolResultEvent(raw json.RawMessage, inProgress bool) (app.ToolEvent, bool)
 	}
 	return app.ToolEvent{
 		ID: ev.ID, Status: ev.Status, Text: ev.Text, Details: client.RawText(ev.Details),
-		Images: images,
+		Tags: ev.Tags, Images: images,
 	}, true
 }
 

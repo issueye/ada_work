@@ -205,10 +205,10 @@ func briefInfoOf(b *control.BriefInfo) *session.BriefInfo {
 	out := &session.BriefInfo{Goal: b.Goal, Kind: b.Kind,
 		Boundaries: b.Boundaries, Decisions: b.Decisions}
 	for _, it := range b.Deliverables {
-		out.Deliverables = append(out.Deliverables, session.BriefItem{ID: it.ID, Text: it.Text})
+		out.Deliverables = append(out.Deliverables, session.BriefItem{ID: it.ID, Text: it.Text, Kind: it.Kind})
 	}
 	for _, it := range b.Acceptance {
-		out.Acceptance = append(out.Acceptance, session.BriefItem{ID: it.ID, Text: it.Text})
+		out.Acceptance = append(out.Acceptance, session.BriefItem{ID: it.ID, Text: it.Text, Kind: it.Kind})
 	}
 	return out
 }

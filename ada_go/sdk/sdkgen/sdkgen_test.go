@@ -10,12 +10,14 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/caps"
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/sdk/sdkgen"
 )
 
@@ -186,5 +188,69 @@ func TestKernelCodesComplete(t *testing.T) {
 		if !strings.Contains(types, strconv.Quote(code)) {
 			t.Errorf("contract 错误码 %q 未进入 generated.d.ts:在 sdkgen 的 kernelCodes 登记后重跑生成", code)
 		}
+	}
+}
+
+// 批 4 TS 字面量漂移门禁:内置 TS 插件拿不到 Go 常量,invoke("…")
+// 反向方法名与 ADA_BOT_* 环境变量名只能写字面量;逐个扫描核对在
+// seam/control 单源词表内,拼错/改名漏改在这里变红,不等运行时
+// 报未知反向方法。动态拼接 invoke("memory."+op) 的字面量是方法
+// 前缀,要求词表里确有该前缀的方法。
+func TestTSPluginLiteralsInVocab(t *testing.T) {
+	root := filepath.Join(sdkTSdir(t), "..", "..", "plugins")
+	invokeRe := regexp.MustCompile(`invoke\("([a-z][a-zA-Z0-9_.]*)"`)
+	envRe := regexp.MustCompile(`ADA_BOT_[A-Z_]+`)
+	envOK := map[string]bool{}
+	for _, name := range control.BotEnvNames() {
+		envOK[name] = true
+	}
+	checked := 0
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".ts") {
+			return err
+		}
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return rerr
+		}
+		for _, m := range invokeRe.FindAllStringSubmatch(string(raw), -1) {
+			checked++
+			method := m[1]
+			if control.IsReverseMethod(method) {
+				continue
+			}
+			if strings.HasSuffix(method, ".") {
+				prefixOK := false
+				for _, prefix := range control.ReverseMethodPrefixes() {
+					if method == prefix {
+						prefixOK = true
+						break
+					}
+				}
+				for _, known := range control.ReverseMethods() {
+					if strings.HasPrefix(known, method) {
+						prefixOK = true
+						break
+					}
+				}
+				if prefixOK {
+					continue
+				}
+			}
+			t.Errorf("%s: invoke(%q) 不在 seam/control 反向方法词表内", path, method)
+		}
+		for _, name := range envRe.FindAllString(string(raw), -1) {
+			checked++
+			if !envOK[name] {
+				t.Errorf("%s: %s 不在 seam/control 身份环境变量词表内", path, name)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("扫描 TS 插件失败: %v", err)
+	}
+	if checked == 0 {
+		t.Fatal("没有扫到任何 TS 字面量,门禁失效(路径或正则已漂移)")
 	}
 }

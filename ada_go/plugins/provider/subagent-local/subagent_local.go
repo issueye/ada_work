@@ -197,8 +197,20 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 	}
 	if runErr != nil && (res.Status == tools.StatusTimeout || seamerr.Is(runErr, seamerr.ErrLimit)) {
 		// 批 W 超时/步数到限回阶段结论:步数/工具数+最后进展,
-		// 不只回只读回放让父代理无从收敛。
+		// 不只回只读回放让父代理无从收敛。批 4 起阶段结论走结构化
+		// 字段(StageConclusion/Limited),宿主汇报优先读它;Summary
+		// 里的【阶段结论】文本标记只为模型可读保留(退役口径)。
 		stage := fmt.Sprintf("【阶段结论】子代理%s:%d 步/%d 次工具。", map[bool]string{true: "超时", false: "步数到限"}[res.Status == tools.StatusTimeout], res.Steps, res.ToolCalls)
+		progress := strings.TrimSpace(res.Summary)
+		progress = strings.TrimPrefix(progress, "【阶段结论】")
+		progress = strings.TrimPrefix(progress, "【步数到限】")
+		res.Limited = true
+		res.StageConclusion = strings.TrimPrefix(stage, "【阶段结论】")
+		if progress != "" {
+			res.StageConclusion += progress
+		} else {
+			res.StageConclusion += "暂无可用进展,请缩小任务重新委派或父代理直接收敛给结论。"
+		}
 		if strings.TrimSpace(res.Summary) == "" {
 			res.Summary = stage + "暂无可用进展,请缩小任务重新委派或父代理直接收敛给结论。"
 		} else if !strings.HasPrefix(res.Summary, "【阶段结论】") && !strings.HasPrefix(res.Summary, "【步数到限】") {

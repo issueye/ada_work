@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +31,51 @@ const (
 
 // Handler 是工具实现。
 type Handler func(ctx context.Context, call CallInfo) (Result, error)
+
+// 工具语义 tag(批 4):注册时声明,宿主汇报据此判定改动/验证段,
+// 不再靠写死工具名+关键词子串猜。write=会落盘改动(汇报改动段取
+// 其参数里的文件),validation=跑验证(汇报验证段取其命令与结局)。
+// 第三方工具声明后与内置工具同口径进汇报;未声明不猜(宿主只对
+// 内置默认名单兜底,见 ada_chat exec_report)。tag 是自由词表,
+// 这两个是宿主认识的语义,其余 tag 原样透传给展示/索引。
+const (
+	TagWrite      = "write"
+	TagValidation = "validation"
+)
+
+// NormalizeTags 归一 tag 声明:去空白/小写/去重,非法形状(空、含
+// 空白或大写外字符)报错——声明写错要在注册期明示,不能静默丢掉
+// 让汇报少一段。返回 nil 表示未声明。
+func NormalizeTags(tags []string) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, tag := range tags {
+		tag = strings.ToLower(strings.TrimSpace(tag))
+		if tag == "" {
+			return nil, seamerr.New(seamerr.ErrInvalid, "tools", "工具 tag 不能为空", false)
+		}
+		for _, r := range tag {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+				return nil, seamerr.New(seamerr.ErrInvalid, "tools", "工具 tag "+tag+" 非法(只许小写字母/数字/-/_)", false)
+			}
+		}
+		if !seen[tag] {
+			seen[tag] = true
+			out = append(out, tag)
+		}
+	}
+	return out, nil
+}
+
+// HasTag 报告 tags 是否含某个语义 tag(大小写不敏感)。
+func HasTag(tags []string, want string) bool {
+	for _, tag := range tags {
+		if strings.EqualFold(strings.TrimSpace(tag), want) {
+			return true
+		}
+	}
+	return false
+}
 
 // ToolDef 是一个工具的定义;Handler 不进模型请求,json 忽略。
 type ToolDef struct {
@@ -59,6 +105,10 @@ type CallInfo struct {
 	TurnID    string          `json:"turnId,omitempty"`
 	StepID    string          `json:"stepId,omitempty"`
 	Origin    string          `json:"origin,omitempty"`
+	// Tags 是调用时工具声明的语义 tag 快照(批 4):agent-loop 写
+	// tool/call 事件前从注册表填,宿主落到工具卡片,汇报据此判定
+	// 改动/验证段。旧事件无此字段=未声明,宿主按内置默认兜底。
+	Tags []string `json:"tags,omitempty"`
 }
 
 // Result 是工具结果;Content 会回到模型,Details 只给 UI。
@@ -204,6 +254,11 @@ func (r *Registry) Register(def ToolDef) (contract.Dispose, error) {
 	if def.Handler == nil {
 		return nil, seamerr.New(seamerr.ErrInvalid, "tools", "工具 "+def.Name+" 缺少 Handler", false)
 	}
+	tags, err := NormalizeTags(def.Tags)
+	if err != nil {
+		return nil, err
+	}
+	def.Tags = tags
 	r.mu.Lock()
 	if _, ok := r.tools[def.Name]; ok {
 		r.mu.Unlock()
@@ -239,6 +294,18 @@ func (r *Registry) List(ctx context.Context) ([]ToolInfo, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// TagsOf 返回工具声明的语义 tag 快照(副本);未注册/未声明返回 nil。
+// agent-loop 写 tool/call 事件时用它把 tag 随调用透传给宿主。
+func (r *Registry) TagsOf(name string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	def, ok := r.tools[name]
+	if !ok || len(def.Tags) == 0 {
+		return nil
+	}
+	return append([]string(nil), def.Tags...)
 }
 
 // Restrict 隐藏一组工具;disposer 只撤销自己这一次的隐藏。

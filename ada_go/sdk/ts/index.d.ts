@@ -40,6 +40,13 @@ export interface ToolSpec {
   readOnly?: boolean
   /** 工具超时(毫秒);缺省由 tools seam 的默认值决定。 */
   timeoutMs?: number
+  /**
+   * 语义 tag 声明(批 4):"write"=会落盘改动,"validation"=跑验证。
+   * 宿主机器人汇报据此判定改动/验证段——第三方工具声明后与内置
+   * 工具同口径进汇报;未声明不猜(只对内置默认名单兜底)。
+   * 形状:小写字母/数字/-/_;写错在注册期报错,不静默丢弃。
+   */
+  tags?: ToolTag[]
 }
 
 export interface ToolResult {

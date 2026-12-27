@@ -222,6 +222,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "write_file",
+      tags: ["write"],
       summary: "写入工作区文本文件(原子写)",
       timeoutMs: 30000,
       input: {
@@ -248,6 +249,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "edit_file",
+      tags: ["write"],
       summary: "精确替换文本(read-before-edit);参数是 path/old/new(不是 old_string/new_string);换行 CRLF/LF 自动归一,old/new 直接用 LF 即可,不要写 \\r\\n 字面转义",
       timeoutMs: 30000,
       input: {

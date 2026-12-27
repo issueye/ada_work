@@ -374,9 +374,9 @@ func (a *app) sessionRow(item control.SessionInfo) {
 							kit.BadgeWith("旁聊", kit.BadgeOptions{Size: kit.Small, Pill: true})
 						}
 						switch item.ExecMode {
-						case "robot", "quiet":
+						case control.ExecModeRobot, control.ExecModeLegacyQuiet: // ExecMode 单源 seam/control(批 4)
 							kit.BadgeWith("机器人", kit.BadgeOptions{Size: kit.Small, Pill: true})
-						case "agent", "detail":
+						case control.ExecModeAgent, control.ExecModeLegacyDetail:
 							kit.BadgeWith("AGENT", kit.BadgeOptions{Size: kit.Small, Pill: true})
 						}
 						ui.Show(unread, func() {

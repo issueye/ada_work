@@ -212,9 +212,12 @@ type BriefInfo struct {
 }
 
 // BriefItem 是契约投影里可核对的一条:ID 稳定(D1…/A1…)。
+// Kind 是结构化类别(change/validation/conclusion/disclosure/
+// custom,批 4),宿主汇报核对认它不认文案;旧宿主不带时为空。
 type BriefItem struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
+	Kind string `json:"kind,omitempty"`
 }
 
 // PromptImage 是随一次用户输入发送的图片(Data 为 base64,不含 data: 前缀)。

@@ -112,7 +112,7 @@ func hasWrites(m *Message) bool {
 		return false
 	}
 	for _, c := range m.Tools {
-		if c != nil && writeToolNames[strings.ToLower(c.Name)] && c.State == ToolDone {
+		if c != nil && isWriteTool(c) && c.State == ToolDone {
 			return true
 		}
 	}

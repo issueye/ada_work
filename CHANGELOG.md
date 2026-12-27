@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 工具语义声明与耦合清零（契合改造批 4）
+
+- **工具 tags 声明**：工具注册带 `tags:["write"|"validation"]`（TS `ctx.tool` spec / Go `tools.ToolDef.Tags`，注册期归一校验、写错报错不静默丢），随 tool/call 事件快照透传宿主卡片与 run 日志；机器人汇报改动/验证段、验证闭环、副作用幂等键判定认声明，第三方工具声明后与内置同口径进段。写死名单降级为内置默认 tag 兜底（只对未声明 tag 的调用生效，含 run_shell 命令级验证判定并明示）；未声明的第三方工具不猜，声明了以声明为准。内置 write_file/edit_file/image_edit 已声明 write。
+- **共享词表单源**：`ADA_BOT_*` 身份变量、ExecMode 枚举、宿主反向方法名进 `seam/control` 词表（不进 kernel contract v1），桌面常量/supervisor 注入/bridge 白名单/ada_go 装配/移动端/hello 登记表与 handler 注册全部引用常量；TS 侧由 sdkgen 生成 @ada/sdk 联合类型（`BotEnvName`/`ExecMode`/`HostReverseMethod`/`ToolTag`），内置 TS 插件的 invoke/ADA_BOT_* 字面量有扫描门禁核对在词表内，漂移变红。
+- **契约条目 Kind**：`BriefItem` 加结构化 `kind`（change/validation/conclusion/disclosure/custom），汇报核对认 Kind 不认中文文案子串，改模板措辞不再静默失效；旧数据无 Kind 按精确模板文案推导，自定义条目只认关联 plan 步证据。投影三处（桌面/control/session）同步带 kind。
+- **subagent 结构化阶段结论**：`seam/subagent` Result 加 `stageConclusion`/`limited`，provider 到限时填写，透传进工具 details，宿主汇报优先读结构化字段；`【阶段结论】`/ELIMIT 文本标记清洗只兜底旧记录/旧 agent，明示退役口径，不再新增依赖标记的判定。
+
 ### 插件汇报段与 preamble 段贡献（契合改造批 3）
 
 - **汇报 Extra 段**：`ExecReport` 加 `Extra []ReportSection{pluginId,title,lines}`。插件 turn-end 前经 `host.report.section`（UI 插件，核对已装载）/反向方法 `report.section`（agent 侧，桌面 hello 扩展 `report`）提交，宿主按轮归集、限长（每轮≤6 段/每插件≤3 段/标题≤40 字/每段≤8 行/每行≤200 字，超限明示报错）、同标题更新、渲染恒标来源且排在判定段之后（汇报卡与后台弹窗同口径，空段不展示）。判定字段（结论/契约核对/改动/产物/验证/未完成/风险/成本）不开放写入：入参形状无此字段、反向方法严格解码多带报错、标题撞宿主段名拒绝，防自报达成。旧汇报/旧 run 日志无 Extra 照常展示与对账。

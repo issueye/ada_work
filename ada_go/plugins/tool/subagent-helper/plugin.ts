@@ -63,6 +63,10 @@ type SubagentResult = {
   childSessionId?: string
   status?: string
   summary?: string
+  // 结构化阶段结论(批 4):到限收尾时后端填写,原样透传进 details,
+  // 宿主汇报优先读它,不靠【阶段结论】文本标记清洗。
+  stageConclusion?: string
+  limited?: boolean
   model?: string
   steps?: number
   toolCalls?: number
@@ -324,6 +328,8 @@ export function apply(ctx: Ctx, config?: Config): void {
           dependsOn: Array.isArray(args && args.dependsOn) ? args.dependsOn : [],
           joinCondition: String((args && args.joinCondition) || ""),
           model: res.model || "",
+          stageConclusion: String(res.stageConclusion || ""),
+          limited: res.limited === true,
           status,
           steps: Number(res.steps) || 0,
           toolCalls: Number(res.toolCalls) || 0,

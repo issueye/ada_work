@@ -234,10 +234,13 @@ preamble/汇报文案嗅探(文案会变,字段是契约):
 - `kind`:`"main"` 主会话 / `"side"` 旁聊 / `"task"` 编排托管任务会话。
 - `brief`:机器人模式最近一轮的任务契约只读投影,AGENT 模式与无契约时
   **缺省**(字段不存在,不是空对象,不伪造)。形状:
-  `{goal, kind, deliverables:[{id,text}], acceptance:[{id,text}],
+  `{goal, kind, deliverables:[{id,text,kind}], acceptance:[{id,text,kind}],
   boundaries:[string], decisions:[string]}`;`kind` 是契约分类
   `change`/`analysis`/`answer`,条目 id(`D1`/`A1`…)与 plan 的
-  `briefRefs`、汇报核对同源。限长:goal ≤200 字、条目文本 ≤120 字、
+  `briefRefs`、汇报核对同源。条目 `kind` 是核对类别(批 4):
+  `change`/`validation`/`conclusion`/`disclosure` 宿主以客观证据
+  核对,`custom` 只认关联 plan 步证据——按它分流展示,不要解析
+  条目文案猜类别。限长:goal ≤200 字、条目文本 ≤120 字、
   交付/验收各 ≤8 条、边界/需拍板各 ≤4 条,超限截断。只读:改它不回写
   宿主,契约真相在宿主。
 

@@ -1,7 +1,10 @@
 # hostMethods 反向方法全集(ada:host.invoke)
 
 `invoke(method, params, options?)` 是 agent 侧插件调宿主(桌面/网关)的反向
-通道。前置声明三件套,少一处就断:
+通道。方法名全集的单源在 `seam/control` 词表(批 4),@ada/sdk 生成类型
+`HostReverseMethod` 与之同源;桌面 hello 登记表只引用词表常量,
+内置插件的 invoke 字面量有门禁扫描核对——新增方法先加词表再接线。
+前置声明三件套,少一处就断:
 
 ```json
 { "inject": { "required": ["tools", "host"] }, "host": ["host"],

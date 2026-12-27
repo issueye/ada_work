@@ -100,18 +100,25 @@ type Update struct {
 
 // Result 是一次子代理运行的结果。
 type Result struct {
-	ChildSessionID string            `json:"childSessionId,omitempty"`
-	Status         tools.Status      `json:"status"`
-	Summary        string            `json:"summary,omitempty"`
-	Model          string            `json:"model,omitempty"`
-	Steps          int               `json:"steps,omitempty"`
-	ToolCalls      int               `json:"toolCalls,omitempty"`
-	Usage          llm.Usage         `json:"usage,omitempty"`
-	Truncated      bool              `json:"truncated,omitempty"`
-	Transcript     []TranscriptEntry `json:"transcript,omitempty"`
-	Started        time.Time         `json:"started,omitempty"`
-	Ended          time.Time         `json:"ended,omitempty"`
-	Error          string            `json:"error,omitempty"`
+	ChildSessionID string       `json:"childSessionId,omitempty"`
+	Status         tools.Status `json:"status"`
+	Summary        string       `json:"summary,omitempty"`
+	// StageConclusion 是结构化阶段结论(批 4):超时/步数到限时后端
+	// 填写(已确认进展+步数/工具数),宿主汇报优先读它,不再靠
+	// 【阶段结论】/ELIMIT 文本标记清洗。Limited 标记本次是到限
+	// 收尾而非正常完成。正常完成时两者为空/false,Summary 即结论。
+	// Summary 里的文本标记只为模型可读保留,是退役口径。
+	StageConclusion string            `json:"stageConclusion,omitempty"`
+	Limited         bool              `json:"limited,omitempty"`
+	Model           string            `json:"model,omitempty"`
+	Steps           int               `json:"steps,omitempty"`
+	ToolCalls       int               `json:"toolCalls,omitempty"`
+	Usage           llm.Usage         `json:"usage,omitempty"`
+	Truncated       bool              `json:"truncated,omitempty"`
+	Transcript      []TranscriptEntry `json:"transcript,omitempty"`
+	Started         time.Time         `json:"started,omitempty"`
+	Ended           time.Time         `json:"ended,omitempty"`
+	Error           string            `json:"error,omitempty"`
 }
 
 // Backend 是执行后端(例如 provider/subagent-local)。
