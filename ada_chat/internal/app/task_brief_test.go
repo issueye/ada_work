@@ -133,8 +133,12 @@ func TestTaskBriefAgentLightContinueInheritLegacy(t *testing.T) {
 	s := &Session{Messages: []*Message{{Role: RoleAssistant, Brief: brief,
 		Report: &ExecReport{Unfinished: []string{"真机验"}}}}}
 	text := ContinueUnfinishedText(s.Messages[0])
-	if !strings.Contains(text, "沿用同一任务契约") || inheritBrief(s, text) != brief {
-		t.Fatalf("继续未完成应复用同一契约: %q", text)
+	// 批 G：inherit 返回深拷贝（同题同条目 id，但修订不串改上一轮）。
+	inherited := inheritBrief(s, text)
+	if !strings.Contains(text, "沿用同一任务契约") || inherited == nil ||
+		inherited == brief || inherited.Goal != brief.Goal ||
+		len(inherited.Acceptance) != len(brief.Acceptance) {
+		t.Fatalf("继续未完成应复用同一契约（深拷贝）: %q %+v", text, inherited)
 	}
 
 	var legacy Message

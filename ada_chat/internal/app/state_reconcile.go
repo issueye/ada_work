@@ -467,9 +467,21 @@ func (a *App) repairMessageFromRun(rep *ReconcileReport, s *Session, m *Message,
 		return
 	}
 	changed := false
-	if m.Brief == nil && st.Brief != nil {
+	if st.Brief != nil && (m.Brief == nil ||
+		len(st.Brief.Amendments) > len(m.Brief.Amendments)) {
+		// run 日志是契约真相（批 G）：brief/amended 事件比投影
+		// 多说明崩溃在修订落日志后、投影落盘前，按日志恢复
+		// 修订口径并明示；投影修订更多（日志写失败）时不降级。
+		had := 0
+		if m.Brief != nil {
+			had = len(m.Brief.Amendments)
+		}
 		m.Brief = cloneBrief(st.Brief)
 		changed = true
+		if had > 0 || len(st.Brief.Amendments) > 0 {
+			rep.repair("会话 %d 轮次 %d 契约修订以 run 日志为准恢复（投影 %d 条修订→日志 %d 条）",
+				s.ID, m.ID, had, len(st.Brief.Amendments))
+		}
 	}
 	if NormalizeExecMode(m.ExecMode) == "" && NormalizeExecMode(st.Mode) != "" {
 		m.ExecMode = NormalizeExecMode(st.Mode)

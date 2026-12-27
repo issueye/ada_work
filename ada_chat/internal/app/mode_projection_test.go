@@ -39,8 +39,9 @@ func TestModeProjectionRobotMainWithBrief(t *testing.T) {
 		len([]rune(p.Brief.Deliverables[0].Text)) > 121 {
 		t.Fatalf("交付条目投影不符: %+v", p.Brief.Deliverables)
 	}
-	if len(p.Brief.Acceptance) != 8 {
-		t.Fatalf("验收条目应截到 8 条: %d", len(p.Brief.Acceptance))
+	// 批 G：投影条目上限与契约每段上限同为 16，修订新增不被截掉。
+	if len(p.Brief.Acceptance) != 13 {
+		t.Fatalf("验收条目投影不符: %d", len(p.Brief.Acceptance))
 	}
 
 	turn := a.TurnModeProjection(5, 100)

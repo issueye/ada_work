@@ -71,6 +71,11 @@ const (
 	// RunEventTombstone 是用户删除消息/会话/机器人时落的墓碑：run 日志
 	// 保留不删，对账靠它区分「崩溃孤儿」与「用户已删」，不复活已删数据。
 	RunEventTombstone = "run/tombstone"
+	// RunEventBriefAmended 是契约修订事件（批 G）：brief_amend 的
+	// 每条记录（成功/被拒）落一条，Amendment 带宿主分配 id 与
+	// 取代关系。重放时折进 RunState.Brief，崩溃后对账凭它恢复
+	// 修订后的契约，不靠 state.json 投影是否来得及落盘。
+	RunEventBriefAmended = "brief/amended"
 )
 
 // Run 状态。running 是「开始了但没结束」；应用重启后仍是 running 的
@@ -132,6 +137,8 @@ type RunEvent struct {
 	// 宿主拼装的产物，投影丢了它就没了，所以进日志不只进 state。
 	Report    *ExecReport `json:"report,omitempty"`
 	FinalText string      `json:"finalText,omitempty"`
+	// Amendment 只在 brief/amended 出现（批 G）：一条契约修订记录。
+	Amendment *BriefAmendment `json:"amendment,omitempty"`
 }
 
 // CompletedWrite 是一笔已完成的写入副作用：幂等键 + 改动文件。
@@ -367,6 +374,13 @@ func applyRunEvent(states map[int]*RunState, ev RunEvent) {
 		if ev.Reason != "" {
 			st.Reason = ev.Reason
 		}
+	case RunEventBriefAmended:
+		// 修订折进契约真相：run/start 的契约是修订前版本，本事件
+		// 按序追加条目/取代标注/被拒留痕（recordBriefAmendment
+		// 幂等）。无契约（旧日志/AGENT 轮）不折，不伪造契约。
+		if ev.Amendment != nil {
+			recordBriefAmendment(st.Brief, *ev.Amendment)
+		}
 	case RunEventTombstone:
 		st.Tombstoned = true
 	case RunEventEnd:
@@ -499,6 +513,7 @@ func cloneBrief(b *TaskBrief) *TaskBrief {
 	cp.Acceptance = append([]BriefItem(nil), b.Acceptance...)
 	cp.Boundaries = append([]string(nil), b.Boundaries...)
 	cp.Decisions = append([]string(nil), b.Decisions...)
+	cp.Amendments = append([]BriefAmendment(nil), b.Amendments...)
 	return &cp
 }
 

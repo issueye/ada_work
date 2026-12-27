@@ -174,10 +174,19 @@ func (a *App) syncWorkbenchPlan(s *Session, brief *TaskBrief) {
 	if brief != nil {
 		b.WriteString("目标：" + brief.Goal + "\n\n")
 		for _, it := range brief.Deliverables {
-			b.WriteString("- 交付 " + it.ID + "：" + it.Text + "\n")
+			b.WriteString("- 交付 " + it.ID + "：" + it.Text + briefSupersededNote(it) + "\n")
 		}
 		for _, it := range brief.Acceptance {
-			b.WriteString("- 验收 " + it.ID + "：" + it.Text + "\n")
+			b.WriteString("- 验收 " + it.ID + "：" + it.Text + briefSupersededNote(it) + "\n")
+		}
+		for _, a := range brief.Amendments {
+			if a.Rejected != "" {
+				b.WriteString("- 修订被拒（口径未变）：" + a.Rejected + "\n")
+			} else if a.Supersedes != "" {
+				b.WriteString("- 修订 " + a.ID + " 取代 " + a.Supersedes + "（原因：" + a.Reason + "）\n")
+			} else {
+				b.WriteString("- 修订新增 " + a.ID + "（原因：" + a.Reason + "）\n")
+			}
 		}
 		for _, x := range brief.Boundaries {
 			b.WriteString("- 边界：" + x + "\n")

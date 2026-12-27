@@ -469,10 +469,28 @@ func briefLines(b *app.TaskBrief) []string {
 	}
 	out := []string{"目标：" + b.Goal}
 	for _, it := range b.Deliverables {
-		out = append(out, "交付 "+it.ID+"："+it.Text)
+		line := "交付 " + it.ID + "：" + it.Text
+		if it.SupersededBy != "" {
+			line += "（已被 " + it.SupersededBy + " 取代，核对以 " + it.SupersededBy + " 为准）"
+		}
+		out = append(out, line)
 	}
 	for _, it := range b.Acceptance {
-		out = append(out, "验收 "+it.ID+"："+it.Text)
+		line := "验收 " + it.ID + "：" + it.Text
+		if it.SupersededBy != "" {
+			line += "（已被 " + it.SupersededBy + " 取代，核对以 " + it.SupersededBy + " 为准）"
+		}
+		out = append(out, line)
+	}
+	for _, a := range b.Amendments {
+		switch {
+		case a.Rejected != "":
+			out = append(out, "修订被拒（口径未变）："+a.Rejected)
+		case a.Supersedes != "":
+			out = append(out, "修订 "+a.ID+" 取代 "+a.Supersedes+"（原因："+a.Reason+"）")
+		default:
+			out = append(out, "修订新增 "+a.ID+"（原因："+a.Reason+"）")
+		}
 	}
 	for _, d := range b.Decisions {
 		out = append(out, "需拍板："+d)

@@ -25,6 +25,10 @@ type BriefInfo struct {
 	Acceptance   []BriefItem `json:"acceptance,omitempty"`
 	Boundaries   []string    `json:"boundaries,omitempty"`
 	Decisions    []string    `json:"decisions,omitempty"`
+	// Amendments 是契约修订留痕投影（批 G）：条目带 SupersededBy
+	// 标注，修订记录带取代关系与原因（含被拒尝试），插件/移动
+	// 端看到的口径与宿主核对一致，不拿旧条目当现行验收。
+	Amendments []BriefAmendment `json:"amendments,omitempty"`
 }
 
 // 投影限长：goal 与条目文本按 rune 截断（Clip 带省略号），列表截条数。
@@ -32,7 +36,7 @@ type BriefInfo struct {
 const (
 	briefGoalMaxRunes  = 200
 	briefItemMaxRunes  = 120
-	briefItemsMax      = 8
+	briefItemsMax      = 16 // 与契约每段条目上限同数（批 G），投影不截掉最新修订
 	briefStringsMax    = 4
 	briefStringMaxRune = 120
 )
@@ -70,6 +74,7 @@ func BriefInfoOf(b *TaskBrief) *BriefInfo {
 	out.Acceptance = clipBriefItems(b.Acceptance)
 	out.Boundaries = clipBriefStrings(b.Boundaries)
 	out.Decisions = clipBriefStrings(b.Decisions)
+	out.Amendments = clipBriefAmendments(b.Amendments)
 	return out
 }
 
@@ -82,7 +87,7 @@ func clipBriefItems(items []BriefItem) []BriefItem {
 	}
 	out := make([]BriefItem, 0, len(items))
 	for _, it := range items {
-		out = append(out, BriefItem{ID: Clip(it.ID, 32), Text: Clip(it.Text, briefItemMaxRunes), Kind: briefItemKindOf(briefItemKind(it))})
+		out = append(out, BriefItem{ID: Clip(it.ID, 32), Text: Clip(it.Text, briefItemMaxRunes), Kind: briefItemKindOf(briefItemKind(it)), SupersededBy: Clip(it.SupersededBy, 32)})
 	}
 	return out
 }
@@ -193,4 +198,30 @@ func (a *App) turnModeAttrs(sessionID, turnID int) map[string]string {
 		attrs["briefKind"] = p.Brief.Kind
 	}
 	return attrs
+}
+
+// clipBriefAmendments 限长修订留痕投影：最多 16 条（超了留最新
+// 16 条，旧修订的取代关系仍在条目 SupersededBy 上可见），文本/
+// 原因/被拒原因限长，段名只透出 deliverable/acceptance。
+func clipBriefAmendments(list []BriefAmendment) []BriefAmendment {
+	if len(list) == 0 {
+		return nil
+	}
+	if len(list) > 16 {
+		list = list[len(list)-16:]
+	}
+	out := make([]BriefAmendment, 0, len(list))
+	for _, a := range list {
+		section := a.Section
+		if section != BriefSectionDeliverable && section != BriefSectionAcceptance {
+			section = ""
+		}
+		out = append(out, BriefAmendment{
+			ID: Clip(a.ID, 32), Section: section,
+			Text: Clip(a.Text, briefItemMaxRunes), Supersedes: Clip(a.Supersedes, 32),
+			Reason: Clip(a.Reason, briefItemMaxRunes), RunID: a.RunID,
+			Rejected: Clip(a.Rejected, briefItemMaxRunes),
+		})
+	}
+	return out
 }

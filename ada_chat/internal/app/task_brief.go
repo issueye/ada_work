@@ -1,7 +1,9 @@
 package app
 
 import (
+	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -20,7 +22,38 @@ type TaskBrief struct {
 	Boundaries   []string    `json:"boundaries,omitempty"`
 	// Decisions 是需用户拍板项：没有就不展示，执行中遇到取舍照常 ask_user。
 	Decisions []string `json:"decisions,omitempty"`
+	// Amendments 是契约修订留痕(批 G,append-only):模型经
+	// brief_amend 只能新增条目或以新条目 supersede 旧条目,已有
+	// 条目永不删改——防执行中降验收门槛自证。被拒的修订尝试也
+	// 记在这里(Rejected 非空),汇报明示,不静默吞掉。
+	Amendments []BriefAmendment `json:"amendments,omitempty"`
 }
+
+// BriefAmendment 是一条契约修订记录。ID 是宿主分配的新条目 id
+// (模型不能自选/复用 id);Supersedes 非空表示新条目取代该旧
+// 条目(旧条目保留原文并标 SupersededBy,核对口径以新条目为
+// 准并在汇报明示);RunID 是修订发生的宿主轮次消息 id,汇报
+// 只把本轮修订标为「本轮修订」,续跑轮次不重复冒充新修订。
+type BriefAmendment struct {
+	ID         string `json:"id,omitempty"`
+	Section    string `json:"section"` // deliverable | acceptance
+	Text       string `json:"text"`
+	Supersedes string `json:"supersedes,omitempty"`
+	Reason     string `json:"reason"`
+	RunID      int    `json:"runId,omitempty"`
+	// Rejected 非空表示宿主拒绝了这条修订(原因在此),契约条目
+	// 未变;留痕进汇报风险,模型不能靠反复试探静默改口径。
+	Rejected string `json:"rejected,omitempty"`
+}
+
+// 契约修订的段名与上限:条目文本/原因限长,每段条目总数封顶
+// (与模式感知投影 briefItemsMax 同数,投影不截掉最新修订)。
+const (
+	BriefSectionDeliverable = "deliverable"
+	BriefSectionAcceptance  = "acceptance"
+	briefAmendTextMaxRunes  = 200
+	briefSectionItemsMax    = 16
+)
 
 // BriefItem 是契约里可核对的一条：ID 稳定（D1…/A1…），plan 的
 // briefRefs 与汇报核对都引用它，结论可追溯到条目。
@@ -32,6 +65,10 @@ type BriefItem struct {
 	// 空=旧数据/自定义条目,核对时按 legacyBriefItemKind 精确模板
 	// 推导,推导不出按 custom 处理(只认 plan 关联,不猜)。
 	Kind string `json:"kind,omitempty"`
+	// SupersededBy 非空表示本条已被修订取代(批 G):原文保留
+	// 留痕,汇报核对不再按本条判定,口径以 SupersededBy 条目
+	// 为准并明示,不计入完成/未完成。
+	SupersededBy string `json:"supersededBy,omitempty"`
 }
 
 // 契约条目类别(核对口径,不是主题分类):change 改动落盘(宿主以
@@ -88,6 +125,10 @@ type BriefCheck struct {
 	// acceptance 可省略,呈现时与 Evidence 对照(验收/证据)。
 	Acceptance string `json:"acceptance,omitempty"`
 	Evidence   string `json:"evidence,omitempty"`
+	// Amendment 是本轮修订明示(批 G):本条为本轮 brief_amend
+	// 新增/取代旧条目时写清取代关系与原因;State=superseded
+	// 的旧条目在此写明被谁取代。桌面与移动投影同源渲染。
+	Amendment string `json:"amendment,omitempty"`
 }
 
 // briefKind 是接活分类：决定交付物/验收的默认口径。分类只看用户原话
@@ -287,10 +328,14 @@ func briefAck(b *TaskBrief) string {
 	}
 	var d, a []string
 	for _, it := range b.Deliverables {
-		d = append(d, it.Text)
+		if it.SupersededBy == "" {
+			d = append(d, it.Text)
+		}
 	}
 	for _, it := range b.Acceptance {
-		a = append(a, it.Text)
+		if it.SupersededBy == "" {
+			a = append(a, it.Text)
+		}
 	}
 	ack := "收到。目标：" + Clip(b.Goal, 60) + "；交付：" + Clip(strings.Join(d, "、"), 80)
 	if len(a) > 0 {
@@ -309,10 +354,10 @@ func briefPreamble(b *TaskBrief) string {
 	sb.WriteString(robotPreamble)
 	sb.WriteString("\n【任务契约】目标：" + b.Goal + "\n")
 	for _, it := range b.Deliverables {
-		sb.WriteString("- 交付 " + it.ID + "：" + it.Text + "\n")
+		sb.WriteString("- 交付 " + it.ID + "：" + it.Text + briefSupersededNote(it) + "\n")
 	}
 	for _, it := range b.Acceptance {
-		sb.WriteString("- 验收 " + it.ID + "：" + it.Text + "\n")
+		sb.WriteString("- 验收 " + it.ID + "：" + it.Text + briefSupersededNote(it) + "\n")
 	}
 	for _, s := range b.Boundaries {
 		sb.WriteString("- 边界：" + s + "\n")
@@ -325,20 +370,240 @@ func briefPreamble(b *TaskBrief) string {
 		"只有比契约更细的步级标准才写 acceptance；步 id 可省略（宿主补稳定 id），完成时 plan_update 按 id 或序号带 evidence（真实命令+结果/改动文件）；" +
 		"派 subagent 时带 briefRefs 与 expectedOutput（预期产出），派编排任务 bot_task_assign 也可带 briefRefs，prompt/brief 里写清契约相关条目与边界；" +
 		"汇报逐项核对契约条目（完成/未完成），改动列文件与 diff、验证贴真实命令结果、产物给路径或链接，" +
-		"没有改动就不要编改动段，结论必须能追溯到文件/diff/验证证据。")
+		"没有改动就不要编改动段，结论必须能追溯到文件/diff/验证证据。" +
+		"契约条目执行中确需调整时用 brief_amend 修订：只能新增条目、或以新条目 supersede 旧条目（带 reason 说明为什么），" +
+		"不能删改已有验收——被取代的旧条目保留留痕、汇报明示，核对口径以新条目为准；不要用修订降低验收门槛自证完成。")
 	return sb.String()
 }
 
 // inheritBrief 在「继续未完成」轮次复用上一轮契约：同题续跑条目 id
-// 不变，汇报核对的是同一份契约。找不到上一轮契约时返回 nil。
+// 不变，汇报核对的是同一份契约。返回深拷贝（批 G）：续跑轮次的
+// brief_amend 修订只改本轮契约，不能串改上一轮消息上已落盘的
+// 契约与汇报核对口径。找不到上一轮契约时返回 nil。
 func inheritBrief(s *Session, text string) *TaskBrief {
 	if s == nil || !strings.HasPrefix(strings.TrimSpace(text), "继续上一轮未完成") {
 		return nil
 	}
 	for i := len(s.Messages) - 1; i >= 0; i-- {
 		if m := s.Messages[i]; m != nil && m.Brief != nil {
-			return m.Brief
+			return cloneBrief(m.Brief)
 		}
 	}
 	return nil
+}
+
+// briefSupersededNote 给被取代条目拼标注（preamble/展示共用口径）。
+func briefSupersededNote(it BriefItem) string {
+	if it.SupersededBy == "" {
+		return ""
+	}
+	return "（已被 " + it.SupersededBy + " 取代，核对以 " + it.SupersededBy + " 为准）"
+}
+
+// briefSectionItems 取某段条目切片指针；段名非法返回 nil。
+func (b *TaskBrief) briefSectionItems(section string) *[]BriefItem {
+	switch section {
+	case BriefSectionDeliverable:
+		return &b.Deliverables
+	case BriefSectionAcceptance:
+		return &b.Acceptance
+	}
+	return nil
+}
+
+// briefItemByID 按 id 查条目（含已被取代的）；找不到返回 nil。
+func (b *TaskBrief) briefItemByID(id string) *BriefItem {
+	if b == nil {
+		return nil
+	}
+	for _, list := range [][]BriefItem{b.Deliverables, b.Acceptance} {
+		for i := range list {
+			if strings.EqualFold(list[i].ID, id) {
+				// list 是切片头拷贝，元素仍指向原数组，可写回。
+				return &list[i]
+			}
+		}
+	}
+	return nil
+}
+
+// nextBriefItemID 给某段分配新条目 id：前缀 D/A + 现有最大序号+1，
+// 含已被取代条目，不复用任何旧 id（留痕可追溯）。
+func nextBriefItemID(items []BriefItem, prefix string) string {
+	maxN := 0
+	for _, it := range items {
+		if n, err := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(it.ID), prefix)); err == nil && n > maxN {
+			maxN = n
+		}
+	}
+	return prefix + itoa(maxN+1)
+}
+
+// applyBriefAmendment 把一条修订应用到契约（批 G，append-only）：
+// 只新增条目、或以新条目 supersede 同段现行条目；已有条目永不
+// 删改。校验不过返回错误且契约不变（调用方把被拒尝试留痕）。
+// 新条目 id 由宿主分配；supersede 时新条目继承旧条目的 Kind——
+// 验证/披露等宿主客观核对类别不能借修订降成 custom 自报口径。
+// 纯新增条目为 custom（只认关联 plan 步证据，不自报达成）。
+func applyBriefAmendment(b *TaskBrief, req BriefAmendment) (BriefAmendment, error) {
+	if b == nil {
+		return req, fmt.Errorf("本轮没有任务契约，不能修订（AGENT 模式不强制契约）")
+	}
+	req.Section = strings.ToLower(strings.TrimSpace(req.Section))
+	req.Text = strings.TrimSpace(req.Text)
+	req.Reason = strings.TrimSpace(req.Reason)
+	req.Supersedes = strings.ToUpper(strings.TrimSpace(req.Supersedes))
+	items := b.briefSectionItems(req.Section)
+	if items == nil {
+		return req, fmt.Errorf("brief_amend 的 section 必须是 deliverable 或 acceptance，收到 %q", req.Section)
+	}
+	if req.Text == "" {
+		return req, fmt.Errorf("brief_amend 的 text 不能为空：修订只能新增条目，不能删改已有验收")
+	}
+	if len([]rune(req.Text)) > briefAmendTextMaxRunes {
+		return req, fmt.Errorf("brief_amend 的 text 不能超过 %d 字（不静默截断验收口径）", briefAmendTextMaxRunes)
+	}
+	if req.Reason == "" {
+		return req, fmt.Errorf("brief_amend 必须带 reason 说明为什么修订，汇报要明示")
+	}
+	if len([]rune(req.Reason)) > briefAmendTextMaxRunes {
+		return req, fmt.Errorf("brief_amend 的 reason 不能超过 %d 字", briefAmendTextMaxRunes)
+	}
+	if len(*items) >= briefSectionItemsMax {
+		return req, fmt.Errorf("契约%s条目已达上限 %d 条，不能再修订新增；先按现行契约汇报，未完成明示", req.Section, briefSectionItemsMax)
+	}
+	kind := BriefItemCustom
+	var old *BriefItem
+	if req.Supersedes != "" {
+		old = b.briefItemByID(req.Supersedes)
+		if old == nil {
+			return req, fmt.Errorf("brief_amend 的 supersedes %q 不在契约里，不能取代不存在的条目", req.Supersedes)
+		}
+		// 跨段取代会让交付/验收口径串段：旧条目必须在本段内。
+		inSection := false
+		for i := range *items {
+			if strings.EqualFold((*items)[i].ID, req.Supersedes) {
+				old = &(*items)[i]
+				inSection = true
+				break
+			}
+		}
+		if !inSection {
+			return req, fmt.Errorf("brief_amend 不能跨段取代：%s 不在 %s 段", req.Supersedes, req.Section)
+		}
+		if old.SupersededBy != "" {
+			return req, fmt.Errorf("契约条目 %s 已被 %s 取代，不能重复取代；要改口径请 supersede 现行条目 %s", old.ID, old.SupersededBy, old.SupersededBy)
+		}
+		if old.Text == req.Text {
+			return req, fmt.Errorf("brief_amend 的新条目与 %s 原文相同，无需修订", old.ID)
+		}
+		kind = briefItemKind(*old)
+	}
+	for _, it := range *items {
+		if it.SupersededBy == "" && it.Text == req.Text {
+			return req, fmt.Errorf("契约现行条目 %s 已是同一文案，不能重复新增", it.ID)
+		}
+	}
+	prefix := "D"
+	if req.Section == BriefSectionAcceptance {
+		prefix = "A"
+	}
+	req.ID = nextBriefItemID(*items, prefix)
+	req.Rejected = ""
+	*items = append(*items, BriefItem{ID: req.ID, Text: req.Text, Kind: kind})
+	if old != nil {
+		// append 可能搬移数组，old 指针可能指向旧数组：按 id 重新定位再标。
+		for i := range *items {
+			if strings.EqualFold((*items)[i].ID, req.Supersedes) {
+				(*items)[i].SupersededBy = req.ID
+				break
+			}
+		}
+	}
+	b.Amendments = append(b.Amendments, req)
+	return req, nil
+}
+
+// recordBriefAmendment 把一条已定版的修订记录折进契约（run 日志
+// 重放/对账用）：记录已带宿主分配的 id 与被拒原因，按记录原样
+// 追加条目与取代标注；同一条记录重复折入（重放+实时双路）按
+// id+RunID+Rejected 去重，不重复追加。契约为空时不折（无契约
+// 轮次的修订尝试只在 agent 侧报错，不进宿主真相）。
+func recordBriefAmendment(b *TaskBrief, rec BriefAmendment) {
+	if b == nil {
+		return
+	}
+	for _, a := range b.Amendments {
+		if a.ID == rec.ID && a.RunID == rec.RunID && a.Rejected == rec.Rejected &&
+			a.Text == rec.Text && a.Supersedes == rec.Supersedes {
+			return
+		}
+	}
+	if rec.Rejected == "" && rec.ID != "" {
+		if items := b.briefSectionItems(rec.Section); items != nil &&
+			b.briefItemByID(rec.ID) == nil {
+			kind := BriefItemCustom
+			if old := b.briefItemByID(rec.Supersedes); old != nil && rec.Supersedes != "" {
+				kind = briefItemKind(*old)
+			}
+			*items = append(*items, BriefItem{ID: rec.ID, Text: rec.Text, Kind: kind})
+			if rec.Supersedes != "" {
+				if old := b.briefItemByID(rec.Supersedes); old != nil {
+					old.SupersededBy = rec.ID
+				}
+			}
+		}
+	}
+	b.Amendments = append(b.Amendments, rec)
+}
+
+// briefAmendmentNote 拼本轮修订明示：新增/取代关系+原因，汇报
+// 核对行与风险行共用。非本轮（RunID 不符）返回空，续跑不重复
+// 冒充新修订；被取代旧条目的口径明示不走这里（恒明示）。
+func briefAmendmentNote(b *TaskBrief, itemID string, runID int) string {
+	if b == nil {
+		return ""
+	}
+	for _, a := range b.Amendments {
+		if a.Rejected != "" || !strings.EqualFold(a.ID, itemID) || a.RunID != runID {
+			continue
+		}
+		if a.Supersedes != "" {
+			return "本轮修订：取代 " + a.Supersedes + "（原因：" + Clip(a.Reason, 80) + "），核对以本条为准"
+		}
+		return "本轮修订新增（原因：" + Clip(a.Reason, 80) + "）"
+	}
+	return ""
+}
+
+// BotBriefAmend 把 agent 侧 brief_amend 事件落到本轮契约（批 G）：
+// 宿主是契约真相，修订在此校验并分配新条目 id——只能新增或
+// supersede 现行条目，删改已有验收的尝试被拒且留痕进汇报风险，
+// 不拒绝工具、不停轮（agent 侧已按投影校验过一遍，宿主复核防
+// 投影截断/串轮）。成功与被拒都落 run 日志 brief/amended 事件
+// 并 persist，崩溃后对账按日志恢复修订口径。无契约轮次（AGENT/
+// 旧轮）不伪造契约，直接忽略（agent 侧无契约时工具已报错）。
+func (a *App) BotBriefAmend(botID, turn int, req BriefAmendment) {
+	a.apply(func() {
+		m, s := a.botTurn(botID, turn)
+		if s == nil || m == nil || m.Brief == nil {
+			return
+		}
+		req.RunID = m.ID
+		rec, err := applyBriefAmendment(m.Brief, req)
+		if err != nil {
+			rec = req
+			rec.ID = ""
+			rec.Rejected = err.Error()
+			m.Brief.Amendments = append(m.Brief.Amendments, rec)
+		}
+		a.appendRunEvent(RunEvent{
+			Type: RunEventBriefAmended, SessionID: s.ID, BotID: s.BotID,
+			RunID: m.ID, Amendment: &rec,
+			Label: Clip("契约修订 "+rec.ID+" "+rec.Text, 160),
+		})
+		// 修订后工作台 plan 快照同步新口径（被取代条目标注）。
+		a.syncWorkbenchPlan(s, m.Brief)
+		a.persist()
+	})
 }

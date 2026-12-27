@@ -291,14 +291,35 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 		for _, d := range m.Brief.Decisions {
 			add(&r.Risks, "需拍板："+d)
 		}
+		// 本轮被拒的契约修订尝试明示进风险（批 G）：删改验收/
+		// 取代不存在条目等不静默吞掉，契约口径未变也说清。
+		for _, a := range m.Brief.Amendments {
+			if a.Rejected != "" && a.RunID == m.ID {
+				add(&r.Risks, "契约修订被拒（口径未变）："+a.Rejected)
+			}
+		}
 		// plan 步 briefRefs 悬空(契约里没有这条)进风险:核对不会
 		// 认它,不静默消失;只看本轮更新过的步,旧步不重复报。
 		briefIDs := map[string]bool{}
+		supersededBy := map[string]string{}
 		for _, it := range m.Brief.items() {
 			briefIDs[strings.ToUpper(it.ID)] = true
+			if it.SupersededBy != "" {
+				supersededBy[strings.ToUpper(it.ID)] = it.SupersededBy
+			}
 		}
 		for _, step := range turnTodoSteps(s, m.At) {
 			for _, ref := range step.BriefRefs {
+				if by, ok := supersededBy[strings.ToUpper(ref)]; ok {
+					// plan 还关联已被取代的旧条目：核对认新条目，
+					// 明示改关联，不拿旧口径证据冒充新条目完成。
+					stepRef := "plan 步「" + Clip(step.Content, 40) + "」"
+					if step.ID != "" {
+						stepRef = "plan 步 " + step.ID + "「" + Clip(step.Content, 40) + "」"
+					}
+					add(&r.Risks, stepRef+"的 briefRefs 关联已被取代的契约条目 "+strings.ToUpper(ref)+"，核对以 "+by+" 为准，请改关联 "+by)
+					continue
+				}
 				if !briefIDs[strings.ToUpper(ref)] {
 					stepRef := "plan 步「" + Clip(step.Content, 40) + "」"
 					if step.ID != "" {
@@ -593,7 +614,24 @@ func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvi
 	var checks []BriefCheck
 	for _, it := range b.items() {
 		ck := BriefCheck{ID: it.ID, Text: it.Text, State: "unverified",
-			Acceptance: it.Text, Evidence: "无关联 plan 证据，未核对"}
+			Acceptance: it.Text, Evidence: "无关联 plan 证据，未核对",
+			Amendment: briefAmendmentNote(b, it.ID, m.ID)}
+		if it.SupersededBy != "" {
+			// 被取代旧条目（批 G）：原文留痕，核对口径明示以新
+			// 条目为准，不按本条判定、不计完成/未完成、不触发
+			// 一键继续——降门槛修订在汇报里一眼可见。
+			ck.State = "superseded"
+			ck.Evidence = "已被 " + it.SupersededBy + " 取代，核对以 " + it.SupersededBy + " 为准，不再按本条判定"
+			ck.Amendment = ""
+			for _, a := range b.Amendments {
+				if a.Rejected == "" && strings.EqualFold(a.ID, it.SupersededBy) {
+					ck.Amendment = "修订取代（原因：" + Clip(a.Reason, 80) + "）"
+					break
+				}
+			}
+			checks = append(checks, ck)
+			continue
+		}
 		kind := briefItemKind(it)
 		isValidation := kind == BriefItemValidation
 		// 验收口径先收集:关联步的步级 acceptance 拼接,都没写则

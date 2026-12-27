@@ -108,9 +108,13 @@ func ReportTodos(r *ExecReport) []string {
 // ChecksFoldSummary 契约核对折叠行状态:未核对计数优先明示
 // (琥珀点),其次未完成,全核对报总数。
 func ChecksFoldSummary(r *ExecReport) (string, int) {
-	done, unverified, unfinished := 0, 0, 0
+	done, unverified, unfinished, superseded := 0, 0, 0, 0
 	for _, ck := range r.Checks {
 		switch {
+		case ck.State == "superseded":
+			// 被修订取代的旧条目不计入核对分母（批 G），只在
+			// 摘要尾部明示有几项被取代，展开看取代关系。
+			superseded++
 		case ck.Done || ck.State == "done":
 			done++
 		case ck.State == "unfinished":
@@ -119,16 +123,23 @@ func ChecksFoldSummary(r *ExecReport) (string, int) {
 			unverified++
 		}
 	}
+	total := done + unverified + unfinished
+	var summary string
+	var tone int
 	switch {
 	case unverified > 0 && done == 0 && unfinished == 0:
-		return fmt.Sprintf("%d 项未核对 · 无工具佐证", unverified), ReportToneAmber
+		summary, tone = fmt.Sprintf("%d 项未核对 · 无工具佐证", unverified), ReportToneAmber
 	case unverified > 0:
-		return fmt.Sprintf("%d/%d 已核对 · %d 项未核对", done, len(r.Checks), unverified), ReportToneAmber
+		summary, tone = fmt.Sprintf("%d/%d 已核对 · %d 项未核对", done, total, unverified), ReportToneAmber
 	case unfinished > 0:
-		return fmt.Sprintf("%d/%d 已核对 · %d 项未完成", done, len(r.Checks), unfinished), ReportToneAmber
+		summary, tone = fmt.Sprintf("%d/%d 已核对 · %d 项未完成", done, total, unfinished), ReportToneAmber
 	default:
-		return fmt.Sprintf("%d 项全部核对", len(r.Checks)), ReportToneMuted
+		summary, tone = fmt.Sprintf("%d 项全部核对", total), ReportToneMuted
 	}
+	if superseded > 0 {
+		summary += fmt.Sprintf(" · %d 项已被修订取代", superseded)
+	}
+	return summary, tone
 }
 
 // ValidationFold 验证折叠行:有验证记录报命令结局(自报明示
@@ -492,12 +503,17 @@ func BriefCheckLines(r *ExecReport) []string {
 	for _, ck := range r.Checks {
 		state := "未核对"
 		switch {
+		case ck.State == "superseded":
+			state = "已取代"
 		case ck.Done || ck.State == "done":
 			state = "完成"
 		case ck.State == "unfinished":
 			state = "未完成"
 		}
 		line := state + " " + ck.ID + " " + ck.Text
+		if ck.Amendment != "" {
+			line += "｜" + ck.Amendment
+		}
 		// 验收/证据对照:步级 acceptance 与条目文案不同才单列验收,
 		// 相同(带 briefRefs 省略 acceptance 的常态)不重复占行。
 		if ck.Acceptance != "" && ck.Acceptance != ck.Text {
