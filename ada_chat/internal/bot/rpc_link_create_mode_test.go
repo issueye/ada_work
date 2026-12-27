@@ -92,3 +92,37 @@ func TestGatewayLoadCarriesReports(t *testing.T) {
 		t.Fatalf("load 应带汇报投影: %+v", rep.Reports)
 	}
 }
+
+// 批 F：client.overview 是白名单第 10 个只读方法；botId 缺失/
+// 机器人不在出口范围明示拒绝，白名单外方法仍拒绝。
+func TestGatewayClientOverview(t *testing.T) {
+	conn, a := gatewayCreateFixture()
+	a.Inbox = []*app.InboxEntry{{ID: 1, Key: "k", Kind: app.InboxDone, BotID: 1, Title: "完成"}}
+	raw, err := conn.handle(context.Background(), control.MethodClientOverview,
+		json.RawMessage(`{"botId":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ov control.OverviewReply
+	if err := json.Unmarshal(raw, &ov); err != nil {
+		t.Fatal(err)
+	}
+	if ov.BotID != 1 || len(ov.Inbox) != 1 || ov.Note == "" {
+		t.Fatalf("总览回包不符: %+v", ov)
+	}
+	if a.Inbox[0].Read {
+		t.Fatal("总览只读不能标记已读")
+	}
+	if _, err := conn.handle(context.Background(), control.MethodClientOverview,
+		json.RawMessage(`{}`)); err == nil {
+		t.Fatal("缺 botId 应拒绝")
+	}
+	if _, err := conn.handle(context.Background(), control.MethodClientOverview,
+		json.RawMessage(`{"botId":99}`)); err == nil {
+		t.Fatal("机器人不在出口范围应拒绝")
+	}
+	if _, err := conn.handle(context.Background(), "client.overview.write",
+		json.RawMessage(`{"botId":1}`)); err == nil {
+		t.Fatal("白名单外写方法应拒绝")
+	}
+}

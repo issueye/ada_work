@@ -22,24 +22,26 @@ import (
 
 // fakeTransport 模拟 ada agent；字段访问都加锁，因为 prompt 在后台 goroutine 里跑。
 type fakeTransport struct {
-	mu         sync.Mutex
-	done       chan struct{}
-	closeOnce  sync.Once
-	onUpdate   func(control.Update)
-	handlers   map[string]ada.Handler
-	sessions   []control.SessionInfo
-	bots       []control.ClientBotInfo
-	loads      map[string]control.LoadReply
-	loadFn     func(ctx context.Context, id string) (control.LoadReply, error)
-	promptFn   func(ctx context.Context, sessionID, text string) (control.TurnResult, error)
-	cancelFn   func(ctx context.Context, sessionID string) (bool, error)
-	createFn   func(ctx context.Context, botID int, title, execMode string) (control.SessionInfo, error)
-	createMode string
-	listFn     func(ctx context.Context) ([]control.SessionInfo, error)
-	promptSeen []string
-	cancelSeen []string
-	createSeq  int
-	createBot  int
+	mu          sync.Mutex
+	done        chan struct{}
+	closeOnce   sync.Once
+	onUpdate    func(control.Update)
+	handlers    map[string]ada.Handler
+	sessions    []control.SessionInfo
+	bots        []control.ClientBotInfo
+	loads       map[string]control.LoadReply
+	loadFn      func(ctx context.Context, id string) (control.LoadReply, error)
+	promptFn    func(ctx context.Context, sessionID, text string) (control.TurnResult, error)
+	cancelFn    func(ctx context.Context, sessionID string) (bool, error)
+	createFn    func(ctx context.Context, botID int, title, execMode string) (control.SessionInfo, error)
+	createMode  string
+	overview    *control.OverviewReply
+	overviewErr error
+	listFn      func(ctx context.Context) ([]control.SessionInfo, error)
+	promptSeen  []string
+	cancelSeen  []string
+	createSeq   int
+	createBot   int
 }
 
 func newFakeTransport(sessions ...control.SessionInfo) *fakeTransport {
@@ -94,6 +96,18 @@ func (f *fakeTransport) CreateSessionMode(ctx context.Context, botID int, title,
 	info := control.SessionInfo{ID: fmt.Sprintf("s-new-%d", f.createSeq), Title: title, UpdatedAt: time.Now(), BotID: botID, Kind: "side", ExecMode: execMode}
 	f.sessions = append([]control.SessionInfo{info}, f.sessions...)
 	return info, nil
+}
+
+func (f *fakeTransport) Overview(ctx context.Context, botID int) (control.OverviewReply, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.overviewErr != nil {
+		return control.OverviewReply{}, f.overviewErr
+	}
+	if f.overview != nil {
+		return *f.overview, nil
+	}
+	return control.OverviewReply{BotID: botID}, nil
 }
 
 func (f *fakeTransport) LoadSession(ctx context.Context, id string, cwd ...string) (control.LoadReply, error) {

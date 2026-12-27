@@ -248,6 +248,14 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 					}).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.SingleLine(true))
 				})
 			})
+			// 只读总览入口（批 F）：收件箱/恢复/记忆只读投影，页内展开。
+			ui.Box().Style(s.Size(44, 44), s.Radius(12), s.Background(s.Transparent), s.Align(s.Center),
+				s.Justify(s.Center), s.Shrink(0), s.Cursor(s.CursorPointer),
+				s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
+				Role(ui.RoleButton).Label("查看 " + title + " 的收件箱、恢复与记忆（只读）").
+				OnClick(func() { a.toggleOverview(b.ID) }).Children(func() {
+				ui.Icon(lucide.Inbox()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted))
+			})
 			// 新建会话只显示一个图标按钮，收进机器人行末尾；点开页内
 			// 选模式面板（批 F：创建前明示定性固定），不直接建。
 			// 进行中换 spinner 且防重复点击（newSession 内同样有闸）。
@@ -269,6 +277,7 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 			})
 		})
 		a.createModePanel(b, title)
+		a.overviewPanel(b, title)
 		ui.Show(expanded, func() {
 			// 左侧竖向引导线 + 缩进，把「机器人 → 会话」从同级平铺改成可读树形层级。
 			ui.Row().Style(s.Gap(10), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
@@ -482,4 +491,142 @@ func (a *app) createModePanel(b control.ClientBotInfo, title string) {
 			}}).OnClick(func() { a.createPanelBot.Set(0) })
 		})
 	})
+}
+
+// overviewPanel 是只读总览面板（批 F）：收件箱里程碑、断点恢复
+// 状态、四块常驻记忆，只读展示不处置——不标记已读、不改记忆、
+// 恢复明示桌面一键恢复（防跨端重复续跑）。页内展开深度 0。
+func (a *app) overviewPanel(b control.ClientBotInfo, title string) {
+	ui.Show(func() bool { return a.overviewBot.Get() == b.ID }, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Radius(12),
+			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(borderSubtleInk)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(title+" · 收件箱/恢复/记忆").Style(s.FontSize(13), s.FontWeight(s.Semibold),
+					s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+				kit.BadgeWith("只读", kit.BadgeOptions{Size: kit.Small, Pill: true})
+			})
+			ui.Show(func() bool { return a.overviewBusy.Get() }, func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					kit.SpinnerWith(kit.Small, "加载总览", s.Size(14))
+					ui.Text("加载总览…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				})
+			})
+			ui.Show(func() bool { return a.overviewErr.Get() != "" }, func() {
+				ui.Text(a.overviewErr).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.LineHeight(1.4))
+			})
+			// Show 条件读 overview 信号，回包到达才重建面板体。
+			ui.Show(func() bool {
+				ov := a.overview.Get()
+				return ov != nil && ov.BotID == b.ID
+			}, func() {
+				ov := a.overview.Peek()
+				if ov.Note != "" {
+					ui.Text(ov.Note).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4))
+				}
+				a.overviewInboxSection(ov)
+				a.overviewRecoverySection(ov)
+				a.overviewMemorySection(ov)
+			})
+		})
+	})
+}
+
+func overviewSectionTitle(text string) {
+	ui.Text(text).Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+}
+
+func (a *app) overviewInboxSection(ov *control.OverviewReply) {
+	overviewSectionTitle("任务收件箱（未读 " + strconv.Itoa(ov.InboxUnread) +
+		" · 待汇报 " + strconv.Itoa(ov.InboxPending) + "）")
+	if len(ov.Inbox) == 0 {
+		ui.Text("暂无里程碑").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		return
+	}
+	shown := ov.Inbox
+	if len(shown) > 10 {
+		shown = shown[:10]
+	}
+	for _, item := range shown {
+		item := item
+		line := item.KindLabel + " · " + item.Title
+		if item.Reported {
+			line += "（已汇报）"
+		} else if !item.Read {
+			line += "（未读）"
+		}
+		if item.SessionID != "" {
+			kit.Button(line, kit.ButtonOptions{Variant: kit.Ghost, Override: kit.Override{
+				Style: []s.Attr{s.Width(s.Fill), s.MinHeight(44), s.Justify(s.Start)},
+			}}).OnClick(func() { a.openSession(item.SessionID) })
+		} else {
+			ui.Text(line).Style(s.FontSize(12.5), s.LineHeight(1.4), s.Padding(4, 0))
+		}
+		if item.Detail != "" {
+			ui.Text(item.Detail).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted),
+				s.LineHeight(1.4), s.Padding(0, 0, 4, 0))
+		}
+	}
+	if len(ov.Inbox) > len(shown) {
+		ui.Text("还有 "+strconv.Itoa(len(ov.Inbox)-len(shown))+" 条在桌面收件箱查看").
+			Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+	}
+}
+
+func (a *app) overviewRecoverySection(ov *control.OverviewReply) {
+	overviewSectionTitle("断点恢复")
+	if len(ov.Recovery) == 0 {
+		ui.Text("没有待恢复的中断轮次").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		return
+	}
+	for _, rec := range ov.Recovery {
+		state := "可恢复"
+		if rec.State != "recoverable" {
+			state = "不可一键恢复"
+		}
+		title := rec.SessionTitle
+		if title == "" {
+			title = "未命名对话"
+		}
+		ui.Text(title+" · "+state).Style(s.FontSize(12.5), s.FontWeight(s.Medium))
+		meta := rec.Reason
+		if rec.PlanTotal > 0 {
+			meta += " 计划 " + strconv.Itoa(rec.PlanDone) + "/" + strconv.Itoa(rec.PlanTotal)
+		}
+		if rec.WritesDone > 0 {
+			meta += " · 已完成写入 " + strconv.Itoa(rec.WritesDone) + "（恢复时跳过）"
+		}
+		if rec.UnknownWrite {
+			meta += " · 有结果未知写入，恢复前先核对"
+		}
+		if strings.TrimSpace(meta) != "" {
+			ui.Text(strings.TrimSpace(meta)).Style(s.FontSize(11.5),
+				s.TextColor(s.Palette.TextMuted), s.LineHeight(1.4))
+		}
+		ui.Text(rec.Action).Style(s.FontSize(11.5), s.TextColor(s.Palette.Warning), s.LineHeight(1.4))
+	}
+}
+
+func (a *app) overviewMemorySection(ov *control.OverviewReply) {
+	overviewSectionTitle("常驻记忆（只读）")
+	if len(ov.Memory) == 0 {
+		ui.Text("暂无记忆块").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		return
+	}
+	for _, block := range ov.Memory {
+		ui.Text(block.Title+" · "+strconv.Itoa(block.Used)+"/"+strconv.Itoa(block.Cap)+" 字").
+			Style(s.FontSize(12.5), s.FontWeight(s.Medium))
+		if block.Text != "" {
+			ui.Text(block.Text).Style(s.FontSize(12), s.LineHeight(1.45), s.MaxLines(6))
+		}
+		if len(block.Entries) == 0 && block.Text == "" {
+			ui.Text("（空）").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		}
+		for _, e := range block.Entries {
+			line := "– " + e.Text
+			if e.Source != "" {
+				line += "（" + e.Source + "）"
+			}
+			ui.Text(line).Style(s.FontSize(12), s.LineHeight(1.45))
+		}
+	}
 }

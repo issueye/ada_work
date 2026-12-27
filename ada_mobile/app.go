@@ -86,6 +86,7 @@ type transport interface {
 	ListBots(ctx context.Context) ([]control.ClientBotInfo, error)
 	ListSessions(ctx context.Context) ([]control.SessionInfo, error)
 	CreateSessionMode(ctx context.Context, botID int, title, cwd, execMode string) (control.SessionInfo, error)
+	Overview(ctx context.Context, botID int) (control.OverviewReply, error)
 	LoadSession(ctx context.Context, id string, cwd ...string) (control.LoadReply, error)
 	Prompt(ctx context.Context, sessionID, text string, images ...control.PromptImage) (control.TurnResult, error)
 	Cancel(ctx context.Context, sessionID string) (bool, error)
@@ -185,6 +186,10 @@ type app struct {
 	themeMode      *ui.Signal[int]
 	creatingBot    *ui.Signal[int] // 正在新建会话的机器人 id，0 表示无
 	createPanelBot *ui.Signal[int] // 展开「选模式新建」内联面板的机器人 id，0 表示收起（批 F）
+	overviewBot    *ui.Signal[int] // 展开只读总览面板的机器人 id，0 表示收起（批 F）
+	overview       *ui.Signal[*control.OverviewReply]
+	overviewBusy   *ui.Signal[bool]
+	overviewErr    *ui.Signal[string]
 	refreshing     *ui.Signal[bool]
 	saving         *ui.Signal[bool]
 	sessionMenu    *ui.Signal[string] // 长按菜单展开的会话 id，空表示关闭
@@ -322,6 +327,10 @@ func newApp() *app {
 		themeMode:         ui.NewSignal(themeSystem),
 		creatingBot:       ui.NewSignal(0),
 		createPanelBot:    ui.NewSignal(0),
+		overviewBot:       ui.NewSignal(0),
+		overview:          ui.NewSignal[*control.OverviewReply](nil),
+		overviewBusy:      ui.NewSignal(false),
+		overviewErr:       ui.NewSignal(""),
 		refreshing:        ui.NewSignal(false),
 		saving:            ui.NewSignal(false),
 		sessionMenu:       ui.NewSignal(""),
@@ -1294,6 +1303,43 @@ func (a *app) toggleCreatePanel(botID int) {
 		return
 	}
 	a.createPanelBot.Set(botID)
+}
+
+// toggleOverview 展开/收起某机器人的只读总览面板（批 F）：展开时
+// 拉一次 client.overview（收件箱/恢复/记忆只读投影）；只读口径
+// 由桌面 Note 明示，手机不标记已读、不改记忆、不发起恢复。
+func (a *app) toggleOverview(botID int) {
+	if a.overviewBot.Peek() == botID {
+		a.overviewBot.Set(0)
+		return
+	}
+	a.overviewBot.Set(botID)
+	a.createPanelBot.Set(0)
+	tr := a.currentTransport()
+	if tr == nil {
+		a.overviewErr.Set("尚未连接 ada")
+		return
+	}
+	a.overviewBusy.Set(true)
+	a.overviewErr.Set("")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		rep, err := tr.Overview(ctx, botID)
+		a.postRun(func() {
+			a.overviewBusy.Set(false)
+			if a.overviewBot.Peek() != botID {
+				return // 已收起或切到别的机器人，迟到回包不串面板
+			}
+			if err != nil {
+				a.overviewErr.Set("总览加载失败: " + ada.ErrorText(err) +
+					"（桌面需更新到带只读总览的版本）")
+				return
+			}
+			cp := rep
+			a.overview.Set(&cp)
+		})
+	}()
 }
 
 // newSession 在客户端下指定的机器人里按选定模式新建会话（批 F：

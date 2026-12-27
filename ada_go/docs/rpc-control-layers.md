@@ -85,7 +85,8 @@ type Invoker interface {
 | `SessionInfo.BotID` | 聚合网关 → 宿主 | 非零时表示这条会话属于网关下的哪个机器人 |
 | `SessionInfo.ID` | 聚合网关 ↔ 宿主 | 网关用 `control.JoinClientSessionID(botID, 自己的会话id)` 生成不透明键，会话方法传回时由 `SplitClientSessionID` 还原机器人路由；`rpc-link` 的会话id取桌面 `App.Sessions` 的数字 id，其 `RPCSessionID` 用来恢复 agent JSONL 历史 |
 | `session.create` 的 `botId` | 宿主 → 聚合网关 | 新建会话要指定机器人；后续 `load/prompt/inject/cancel/close` 由聚合会话 id 路由，`control/update` 与 `session.permission` / `ask.request` 的 `sessionId` 也会同步改写 |
-| `session.create` 的 `execMode`（批 F） | 宿主 → 聚合网关 | 移动端创建前选定的对话模式 `robot`/`agent`，网关创建即定性固定（回包 `SessionInfo.execMode/kind` 确认）；空缺省按机器人默认/会话类型定性（旧客户端不变）；非法值明示拒绝且不建会话。网关方法白名单仍 9 个（`client.bots.list`、`session.list/create/load/prompt/inject/cancel/close`、`plugin.health`；`hello` 为握手），白名单外方法一律 `EUNIMPLEMENTED` |
+| `client.overview`（批 F） | 宿主 → 聚合网关 | `OverviewRequest{botId}` → `OverviewReply{botId,botName,note,inbox[],inboxUnread,inboxPending,recovery[],memory[]}` 只读总览:收件箱里程碑（最新 50 条,来源会话聚合键可点开）、断点恢复状态（state/reason/计划与写入计数/action 明示桌面恢复）、四块常驻记忆（不带桌面路径,persona 截断）。严格只读:不标记已读、不改记忆、不发起恢复（恢复涉及写入幂等与跨端一致,明示桌面一键恢复防重复续跑）;botId 缺失/机器人不在出口范围明示拒绝。网关白名单共 10 方法（`client.bots.list`、`client.overview`、`session.list/create/load/prompt/inject/cancel/close`、`plugin.health`;`hello` 为握手）,直连 agent 不实现本方法 |
+| `session.create` 的 `execMode`（批 F） | 宿主 → 聚合网关 | 移动端创建前选定的对话模式 `robot`/`agent`，网关创建即定性固定（回包 `SessionInfo.execMode/kind` 确认）；空缺省按机器人默认/会话类型定性（旧客户端不变）；非法值明示拒绝且不建会话。选模式只加字段不加方法，白名单外方法一律 `EUNIMPLEMENTED` |
 
 语义要点：
 

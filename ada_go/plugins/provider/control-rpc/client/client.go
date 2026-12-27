@@ -282,6 +282,16 @@ func (c *Client) PluginHealth(ctx context.Context, botID int) (control.PluginHea
 	return rep, nil
 }
 
+// Overview 拉聚合网关某机器人的只读总览(批 F:收件箱/断点恢复/
+// 四块记忆,只读不处置);直连 agent 不实现本方法,会明示未实现。
+func (c *Client) Overview(ctx context.Context, botID int) (control.OverviewReply, error) {
+	var rep control.OverviewReply
+	if err := c.call(ctx, control.MethodClientOverview, control.OverviewRequest{BotID: botID}, &rep); err != nil {
+		return control.OverviewReply{}, err
+	}
+	return rep, nil
+}
+
 // Prompt 发送一轮用户输入(文字 + 可选图片),返回停止原因与用量;
 // 流式内容经 update 事件回调到达。
 func (c *Client) Prompt(ctx context.Context, sessionID, text string, images ...Image) (TurnResult, error) {

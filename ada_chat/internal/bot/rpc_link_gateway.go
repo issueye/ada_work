@@ -765,9 +765,41 @@ func (c *rpcLinkGatewayConn) handle(ctx context.Context, method string, params j
 		return c.g.closeSession(ctx, params)
 	case control.MethodPluginHealth:
 		return c.g.pluginHealth(ctx, params)
+	case control.MethodClientOverview:
+		return c.g.clientOverview(params)
 	default:
 		return nil, seamerr.Unimplemented("rpc-link", "聚合客户端不支持方法: "+method)
 	}
+}
+
+// clientOverview 是只读总览（批 F，白名单第 10 个方法）：收件箱/
+// 断点恢复/四块记忆只读投影下发移动端。不标记已读、不改记忆、
+// 不发起恢复（恢复明示桌面做，防跨端重复续跑）；机器人不在
+// 本出口选中范围明示拒绝，不给空总览冒充无数据。
+func (g *rpcLinkGateway) clientOverview(params json.RawMessage) (json.RawMessage, error) {
+	var req control.OverviewRequest
+	if len(params) > 0 && string(params) != "null" {
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, rpcLinkInvalid("client.overview 参数非法: " + err.Error())
+		}
+	}
+	if req.BotID <= 0 {
+		return nil, rpcLinkInvalid("client.overview 需要 botId 指定机器人")
+	}
+	if g.botByID(req.BotID) == nil {
+		return nil, rpcLinkInvalid(fmt.Sprintf("机器人 %d 不在本出口范围内", req.BotID))
+	}
+	var (
+		out control.OverviewReply
+		err error
+	)
+	if !g.s.app.OnUI(func() { out, err = g.s.app.BotOverview(req.BotID) }) {
+		return nil, fmt.Errorf("桌面界面线程繁忙，稍后重试")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(out)
 }
 
 // rpcLinkDesktopSession 是 App 里一条桌面会话的只读快照。桌面会话以 App 的
