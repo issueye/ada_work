@@ -91,7 +91,7 @@ func TestRobotExecModeUI(t *testing.T) {
 	// 旧汇报的未核对风险与折叠行同源不重复、空段不展示。
 	for _, want := range []string{"汇报", "改动 1 个文件", "退出链路已修复", "待办", "真机验（阻塞）",
 		"契约核对", "1/2 已核对 · 1 项未核对", "展开", "改动", "tray.go", "产物",
-		"验证", "go test ./... 通过", "继续未完成", "导出明细 · 插件 export-tool", "共 3 个文件，耗时 2 秒"} {
+		"验证", "1 项全部通过 · go test ./...", "继续未完成", "导出明细 · 插件 export-tool", "共 3 个文件，耗时 2 秒"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("报告应显示 %q,实际: %q", want, texts)
 		}

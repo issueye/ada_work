@@ -63,7 +63,7 @@ func TestReportFoldSummariesStates(t *testing.T) {
 		t.Fatalf("有写入无验证状态行不符: %q tone=%d", s, tone)
 	}
 	failed := &app.ExecReport{Validation: []string{"run_shell go test ./...（失败）：FAIL"}}
-	if s, tone, _, _ := validationFold(failed, &app.Message{}); s != "1 项验证失败" ||
+	if s, tone, _, _ := validationFold(failed, &app.Message{}); s != "1 项验证失败 · go test ./..." ||
 		tone != reportToneError {
 		t.Fatalf("验证失败状态行不符: %q tone=%d", s, tone)
 	}

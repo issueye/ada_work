@@ -155,10 +155,15 @@ func ValidationFold(r *ExecReport, m *Message) (string, int, []string, bool) {
 	raw := rawValidationLines(r)
 	lines := ReportValidationLines(r)
 	if len(raw) > 0 {
-		failed, selfReported, untrusted := 0, 0, 0
+		failed, selfReported, untrusted, passed := 0, 0, 0, 0
+		var failedLines []string
 		for _, line := range raw {
 			if strings.Contains(line, "（失败）") {
 				failed++
+				failedLines = append(failedLines, line)
+			}
+			if strings.Contains(line, "（通过）") {
+				passed++
 			}
 			if strings.Contains(line, "插件自报") {
 				selfReported++
@@ -169,15 +174,26 @@ func ValidationFold(r *ExecReport, m *Message) (string, int, []string, bool) {
 		}
 		switch {
 		case failed > 0:
-			return fmt.Sprintf("%d 项验证失败", failed), ReportToneError, lines, true
+			summary := fmt.Sprintf("%d 项验证失败", failed)
+			if labels := validationCommandLabels(failedLines, 2); len(labels) > 0 {
+				summary += " · " + strings.Join(labels, " · ")
+			}
+			return summary, ReportToneError, lines, true
 		case untrusted == len(raw):
 			return "验证未确认 · 退出码被掩盖", ReportToneAmber, lines, true
 		case selfReported == len(raw):
 			return "插件自报 · 未经宿主核对", ReportToneAmber, lines, true
 		default:
-			summary := ValidationLineSummary(bestValidationLine(raw))
-			if len(raw) > 1 {
-				summary += fmt.Sprintf(" · 共 %d 项", len(raw))
+			// 摘要口径(深色设计稿):「N 项全部通过 · go test ./... ·
+			// go vet ./...」,只报计数与干净命令标签;原始命令
+			// ($env:PATH=... 前缀等)不截断进折叠行,完整命令在
+			// 展开的证据行里看。
+			summary := fmt.Sprintf("%d 项验证", len(raw))
+			if passed == len(raw) {
+				summary = fmt.Sprintf("%d 项全部通过", len(raw))
+			}
+			if labels := validationCommandLabels(raw, 3); len(labels) > 0 {
+				summary += " · " + strings.Join(labels, " · ")
 			}
 			if untrusted > 0 {
 				summary += fmt.Sprintf(" · %d 项未确认", untrusted)
@@ -256,20 +272,104 @@ func ReportValidationLines(r *ExecReport) []string {
 	return out
 }
 
-// ValidationLineSummary 把验证证据行压成状态摘要:
-// "run_shell go test ./...（通过）：ok" → "go test ./... 通过"。
+// ValidationLineSummary 把一条验证证据行压成干净命令标签:
+// "run_shell $env:PATH=...; go test ./...（通过）：ok" →
+// "go test ./..."。env 赋值/cd 前缀/结果后缀都不进标签,
+// 完整原始命令保留在展开证据行。
 func ValidationLineSummary(line string) string {
-	s := line
-	if i := strings.Index(s, "（通过）"); i > 0 {
-		s = strings.TrimSpace(s[:i]) + " 通过"
-	} else if i := strings.Index(s, "（失败）"); i > 0 {
-		s = strings.TrimSpace(s[:i]) + " 失败"
-	} else if i := strings.Index(s, "（未确认"); i > 0 {
-		s = strings.TrimSpace(s[:i]) + " 未确认"
+	s := strings.TrimSpace(line)
+	for _, mark := range []string{"（通过）", "（失败）", "（未确认"} {
+		if i := strings.Index(s, mark); i > 0 {
+			s = strings.TrimSpace(s[:i])
+			break
+		}
 	}
 	s = strings.TrimPrefix(s, "run_shell ")
 	s = strings.TrimPrefix(s, "shell ")
-	return Clip(s, 60)
+	// 复合命令逐段看,取第一段真正的验证命令(env/cd/echo 段跳过)。
+	for _, seg := range splitCommandSegments(s) {
+		if label := validationSegmentLabel(seg); label != "" {
+			return label
+		}
+	}
+	return Clip(s, 30)
+}
+
+// validationCommandLabels 汇总多条验证行的命令标签:去重、限量,
+// 超出部分以「等」收尾,不把折叠行挤成命令清单。
+func validationCommandLabels(lines []string, max int) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, line := range lines {
+		label := ValidationLineSummary(line)
+		if label == "" || seen[label] {
+			continue
+		}
+		seen[label] = true
+		if len(out) == max {
+			out = append(out, "等")
+			break
+		}
+		out = append(out, label)
+	}
+	return out
+}
+
+// splitCommandSegments 按 &&/||/;/| 切复合命令(引号内分隔符
+// 切错也无妨:含验证命令的那段仍能被挑出来)。
+func splitCommandSegments(s string) []string {
+	r := strings.NewReplacer("&&", "\n", "||", "\n", ";", "\n", "|", "\n")
+	return strings.Split(r.Replace(s), "\n")
+}
+
+var validationAssignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+
+// validationSegmentLabel 把一段命令压成标签;env 赋值/cd/echo 等
+// 前置段返回空,由调用方看下一段。
+func validationSegmentLabel(seg string) string {
+	s := strings.TrimSpace(strings.Trim(seg, " \t&"))
+	if s == "" {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	for _, pre := range []string{"$env:", "env:", "export ", "set ", "cd ", "chdir ", "echo ", "pushd ", "popd"} {
+		if strings.HasPrefix(lower, pre) {
+			return ""
+		}
+	}
+	fields := strings.Fields(s)
+	// 剥行首 env 赋值(GOFLAGS=-count=1 go test ...)。
+	for len(fields) > 1 && validationAssignRe.MatchString(fields[0]) {
+		fields = fields[1:]
+	}
+	if len(fields) == 0 || validationAssignRe.MatchString(fields[0]) {
+		return ""
+	}
+	// go 子命令只留程序+子命令+首个包模式,不带旗标串。
+	if fields[0] == "go" && len(fields) > 1 {
+		label := "go " + fields[1]
+		for _, f := range fields[2:] {
+			if strings.HasPrefix(f, "./") || f == "." {
+				label += " " + f
+				break
+			}
+		}
+		return label
+	}
+	var kept []string
+	for _, f := range fields {
+		if f == "通过" || f == "失败" || f == "ok" {
+			break
+		}
+		if strings.HasPrefix(f, "-") {
+			continue
+		}
+		kept = append(kept, strings.Trim(f, `"'`))
+		if len(kept) == 3 {
+			break
+		}
+	}
+	return Clip(strings.Join(kept, " "), 30)
 }
 
 // ReportReadFiles 取本轮读取的文件路径(去重),供验证折叠行
