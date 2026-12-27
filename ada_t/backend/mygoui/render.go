@@ -68,7 +68,7 @@ func (sl *slotState) renderInner(st *nodeState, anim func() s.Attr, forceClick b
 			// 这里给同 key 的新元素接回旧状态)。
 			sstate := sl.scrolls[key]
 			if sstate == nil {
-				sstate = &ui.ScrollState{}
+				sstate = ui.NewScrollState()
 				sl.scrolls[key] = sstate
 			}
 			el = el.TrackScroll(sstate)

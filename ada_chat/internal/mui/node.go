@@ -136,6 +136,9 @@ func (c *Context) add(n *vnode) Element {
 
 // runFrame 跑一帧描述并对账。
 func (c *Context) runFrame() {
+	hadEvents := len(c.clicked)+len(c.changed)+len(c.submitted)+
+		len(c.rightClicked)+len(c.doubleClicked)+len(c.dismissed)+
+		len(c.shortcuts) > 0
 	c.frameCount++
 	c.now = c.Now()
 	c.seen = map[string]bool{}
@@ -170,6 +173,11 @@ func (c *Context) runFrame() {
 	clear(c.dismissed)
 	clear(c.shortcuts)
 	c.keys = nil
+	if hadEvents {
+		// 事件在描述中途改了状态(如点「下一步」切页):本帧前半
+		// 仍是旧状态描述,再跑一帧让整棵树与新状态一致。
+		c.bump()
+	}
 }
 
 // reconcile 把描述节点同步进 retained 状态(递归)。
@@ -241,7 +249,10 @@ func (c *Context) renderNode(st *nodeState) {
 	case "image":
 		el = c.renderImage(st, n)
 	case "button":
-		el = ui.ButtonBase()
+		// 不用 beta ButtonBase:其 widget 样式盖过页面 Background
+		// (主色淡底/实心主按钮画不出来)。Box+RoleButton+Focusable,
+		// Enter/Space 激活在 finish 的 OnKey 里补。
+		el = ui.Box().Focusable()
 		el.Children(func() { c.renderKids(st) })
 	case "scroll", "list":
 		el = ui.ScrollView()
@@ -445,6 +456,17 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 	}
 	// 键盘:聚焦元素上的按键收集为快捷键/文本键回报。
 	el.OnKey(func(ev ui.KeyEvent) bool {
+		if st.kind == "button" && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
+			p := st.props.Peek()
+			if p == nil || !p.disabled {
+				c.clicked[key]++
+				if p != nil && p.onClick != nil {
+					p.onClick()
+				}
+				c.bump()
+				return true
+			}
+		}
 		c.shortcuts[shortcutKey{ev.Mods, ev.Key}] = true
 		c.keys = append(c.keys, keyEvent{ev.Mods, ev.Key})
 		c.bump()

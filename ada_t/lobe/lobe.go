@@ -58,7 +58,7 @@ func Mix(c, o s.Color, t float32) s.Color {
 		v := (float64(x)*ca*(1-float64(t)) + float64(y)*oa*float64(t)) / a
 		return uint8(math.Round(v))
 	}
-	return s.Color{R: ch(c.R, o.R), G: ch(c.G, o.G), B: ch(c.B, o.B), A: uint8(math.Round(a * 255))}
+	return s.RGBA(ch(c.R, o.R), ch(c.G, o.G), ch(c.B, o.B), float32(a))
 }
 
 // FillBorder 是填充面描边色(亮/暗取不同填充档)。

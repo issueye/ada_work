@@ -160,7 +160,7 @@ func Popover(c *Context, anchor Element, open *bool, fn func()) Element {
 			*open = false
 			c.Invalidate()
 		}
-		panel := Box(c).Absolute().Right(12).Top(48)
+		panel := Box(c).Absolute().Left(12).Bottom(64).ZIndex(10)
 		panel.n.role, panel.n.roleSet = RolePopup, true
 		panel.Children(fn)
 		if c.Shortcut(0, KeyEscape) {

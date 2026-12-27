@@ -312,7 +312,7 @@ func skinRGBA(s string) mui.Color {
 	if err != nil {
 		return mui.Transparent
 	}
-	return mui.Color{R: c.R, G: c.G, B: c.B, A: c.A}
+	return mui.RGBA(c.R, c.G, c.B, float32(c.A)/255)
 }
 
 func skinOpaque(s string) mui.Color {
@@ -643,9 +643,9 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 	tk.BgSpotlight = paper2
 	tk.BgContainerDisabled = paper2
 	tk.BgBlur = paper
-	tk.BgMask = mui.Color{A: 120}
+	tk.BgMask = mui.RGBA(0, 0, 0, 120.0/255)
 	if dark {
-		tk.BgMask = mui.Color{A: 150}
+		tk.BgMask = mui.RGBA(0, 0, 0, 150.0/255)
 	}
 	tk.FillQuaternary = skinRGBA(pal.Hover)
 	tk.FillTertiary = paper2
