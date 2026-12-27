@@ -18,3 +18,6 @@ func (e *Engine) uiaList(json.RawMessage) (json.RawMessage, error)      { return
 func (e *Engine) windowList(json.RawMessage) (json.RawMessage, error)   { return nil, errDesktopOnly }
 func (e *Engine) windowClick(json.RawMessage) (json.RawMessage, error)  { return nil, errDesktopOnly }
 func (e *Engine) windowType(json.RawMessage) (json.RawMessage, error)   { return nil, errDesktopOnly }
+func (e *Engine) mouseDown(json.RawMessage) (json.RawMessage, error)    { return nil, errDesktopOnly }
+func (e *Engine) mouseUp(json.RawMessage) (json.RawMessage, error)      { return nil, errDesktopOnly }
+func (e *Engine) clipboardSet(json.RawMessage) (json.RawMessage, error) { return nil, errDesktopOnly }

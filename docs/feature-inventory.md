@@ -48,10 +48,10 @@
 | PTY 多会话终端 | plugins/ada_kako | 可用 | `plugins/ada_kako/engine/terminal.go` | 真实 ConPTY/Unix PTY、回放、独立 ada_pty 进程 |
 | SSH 终端 | plugins/ada_kako | 部分 | `plugins/ada_kako/engine/ssh.go` | 仅密码认证；主机密钥未校验（无 known_hosts） |
 | SFTP 浏览/文本读写 | plugins/ada_kako | 部分 | `plugins/ada_kako/engine/ssh.go` | 1MiB 上限；无二进制传输/删除/重命名 |
-| 电脑操作（私有桌面） | plugins/computer_use | 部分 | `plugins/computer_use/virtual_windows.go` | Windows 私有 Desktop 隔离；非 Windows 明确报错 |
+| 电脑操作（私有桌面） | plugins/computer_use | 部分 | `plugins/computer_use/virtual_windows.go` | Windows 私有 Desktop 隔离；手动接管锁（机器人写操作拒绝）+指针控制垫、窗口/应用操作；非 Windows 明确报错 |
 | 电脑操作（真实桌面） | plugins/computer_use | 部分 | `plugins/computer_use/platform_windows.go` | 需显式开启；组合键不支持；非安全沙箱 |
 | 子代理 | ada_go | 部分 | `ada_go/plugins/provider/subagent-local/`、`docs/subagent.md` | P0 同步、默认只读、不可嵌套；批 L 进 tool-expose 直接暴露、发布 preset explore+review 双档案,批 R 加 investigate 档案(查 module cache 等依赖源码,run_shell 受 shell-guard readonlyAgents 只读白名单约束)；后台/resume/fork 未完成 |
-| 桌面 PTY 控制台与进程管理 | ada_chat | 可用 | `ada_chat/internal/plugins/terminal_client.go` | 多标签终端，只管自有进程 |
+| 桌面 PTY 控制台与进程管理 | ada_chat | 可用 | `ada_chat/internal/plugins/terminal_client.go` | 多标签 VT 真终端（颜色/光标/备用屏）、窗口尺寸跟随、SSH/SFTP 抽屉，只管自有进程 |
 
 ## 3. 会话、记忆与协作
 

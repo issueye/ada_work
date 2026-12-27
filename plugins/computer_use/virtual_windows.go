@@ -44,6 +44,9 @@ type virtualDesktop struct {
 	pointerX   int
 	pointerY   int
 	pointerSet bool
+	// dragFlags 是 mouse.down 按住期间的 MK_* 标志，mouse.move 投递
+	// WM_MOUSEMOVE 时带上它，目标控件才把移动看成拖拽而不是悬停。
+	dragFlags uintptr
 	// previewFrames 用原子计数供 status 读取，不与 opMu 锁顺序耦合。
 	previewFrames atomic.Uint64
 }
@@ -200,6 +203,7 @@ func (v *virtualDesktop) clearSessionLocked() {
 	v.lastInput = 0
 	v.pointerSet = false
 	v.pointerX, v.pointerY = 0, 0
+	v.dragFlags = 0
 }
 
 // closeResourcesLocked 终止 Job 中全部进程并关闭 Desktop 对象；只在 worker 正常
@@ -306,6 +310,7 @@ func (v *virtualDesktop) reset(json.RawMessage) (json.RawMessage, error) {
 	v.lastInput = 0
 	v.pointerSet = false
 	v.pointerX, v.pointerY = 0, 0
+	v.dragFlags = 0
 	if v.desk != 0 {
 		if err := v.createJobLocked(); err != nil {
 			return nil, fmt.Errorf("重建虚拟桌面作业失败: %w", err)
@@ -551,4 +556,116 @@ func (v *virtualDesktop) windowList(json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 	return json.Marshal(out)
+}
+
+// windowFocus 把定向输入目标切到指定私有桌面窗口。私有 Desktop 不在前台，
+// 没有真实焦点可抢；这里只改活动窗口记录，后续 keyboard/window 操作与
+// 预览聚焦都跟随它。
+func (v *virtualDesktop) windowFocus(params json.RawMessage) (json.RawMessage, error) {
+	var in struct {
+		HWND uintptr `json:"hwnd"`
+	}
+	if err := json.Unmarshal(params, &in); err != nil {
+		return nil, fmt.Errorf("window.focus 参数非法: %w", err)
+	}
+	if in.HWND == 0 {
+		return nil, fmt.Errorf("window.focus 需要 hwnd")
+	}
+	v.opMu.Lock()
+	defer v.opMu.Unlock()
+	var title string
+	err := vWithPhysicalPixels(func() error {
+		for _, w := range v.appWindowsLocked() {
+			if w.HWND == in.HWND {
+				title = w.Title
+				return nil
+			}
+		}
+		return fmt.Errorf("window.focus 目标 hwnd=%#x 不属于当前私有虚拟桌面的可见应用窗口", in.HWND)
+	})
+	if err != nil {
+		return nil, err
+	}
+	v.active = in.HWND
+	v.lastInput = 0
+	return json.Marshal(map[string]any{"ok": true, "activeHwnd": in.HWND, "title": title})
+}
+
+// windowClose 向私有桌面窗口投递 WM_CLOSE，让应用自己走关闭流程（可能弹
+// 保存确认，那个对话框也只出现在私有桌面里）。不强杀进程，强杀走 app.stop。
+func (v *virtualDesktop) windowClose(params json.RawMessage) (json.RawMessage, error) {
+	var in struct {
+		HWND uintptr `json:"hwnd"`
+	}
+	if err := json.Unmarshal(params, &in); err != nil {
+		return nil, fmt.Errorf("window.close 参数非法: %w", err)
+	}
+	if in.HWND == 0 {
+		return nil, fmt.Errorf("window.close 需要 hwnd")
+	}
+	v.opMu.Lock()
+	defer v.opMu.Unlock()
+	err := vWithPhysicalPixels(func() error {
+		for _, w := range v.appWindowsLocked() {
+			if w.HWND == in.HWND {
+				return vPostMessageChecked(in.HWND, 0x0010, 0, 0) // WM_CLOSE
+			}
+		}
+		return fmt.Errorf("window.close 目标 hwnd=%#x 不属于当前私有虚拟桌面的可见应用窗口", in.HWND)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if v.active == in.HWND {
+		v.active = 0
+		v.lastInput = 0
+	}
+	return json.RawMessage(`{"ok":true}`), nil
+}
+
+// appStop 终止一个已登记应用。只接受 app.launch 登记过的 pid（或其启动器
+// pid），不给任意进程终止开后门；应用与启动器都终止，避免存根转交后残留。
+func (v *virtualDesktop) appStop(params json.RawMessage) (json.RawMessage, error) {
+	var in struct {
+		PID uint32 `json:"pid"`
+	}
+	if err := json.Unmarshal(params, &in); err != nil {
+		return nil, fmt.Errorf("app.stop 参数非法: %w", err)
+	}
+	if in.PID == 0 {
+		return nil, fmt.Errorf("app.stop 需要 pid")
+	}
+	v.opMu.Lock()
+	defer v.opMu.Unlock()
+	var target *virtualAppInfo
+	for i := range v.apps {
+		if v.apps[i].PID == in.PID || (v.apps[i].LauncherPID != 0 && v.apps[i].LauncherPID == in.PID) {
+			target = &v.apps[i]
+			break
+		}
+	}
+	if target == nil {
+		return nil, fmt.Errorf("app.stop pid=%d 不是私有桌面中由 app.launch 启动的应用", in.PID)
+	}
+	stopped := []uint32{}
+	for _, pid := range []uint32{target.PID, target.LauncherPID} {
+		if pid == 0 || !vProcessAlive(pid) {
+			continue
+		}
+		h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid)
+		if err != nil {
+			return nil, fmt.Errorf("打开应用进程 pid=%d 失败: %w", pid, err)
+		}
+		err = windows.TerminateProcess(h, 0)
+		_ = windows.CloseHandle(h)
+		if err != nil {
+			return nil, fmt.Errorf("终止应用进程 pid=%d 失败: %w", pid, err)
+		}
+		stopped = append(stopped, pid)
+	}
+	if target.HWND != 0 && v.active == target.HWND {
+		v.active = 0
+		v.lastInput = 0
+	}
+	return json.Marshal(map[string]any{"ok": true, "pid": target.PID, "stopped": stopped})
 }

@@ -47,6 +47,8 @@ type desktopStatus struct {
 	Windows     []windowInfo        `json:"windows,omitempty"`
 	// PreviewFrames 是操作界面 computer.preview 已成功返回的帧数（仅诊断/测试用）。
 	PreviewFrames uint64 `json:"previewFrames,omitempty"`
+	// Takeover 是手动接管锁状态，由 Engine 在 desktop.status 响应上补齐。
+	Takeover bool `json:"takeover,omitempty"`
 }
 
 // launchResult 是 computer.app.launch 的响应。
@@ -75,13 +77,18 @@ type virtualBackend interface {
 	mouseMove(json.RawMessage) (json.RawMessage, error)
 	mouseClick(json.RawMessage) (json.RawMessage, error)
 	mouseScroll(json.RawMessage) (json.RawMessage, error)
+	mouseDown(json.RawMessage) (json.RawMessage, error)
+	mouseUp(json.RawMessage) (json.RawMessage, error)
 	keyboardType(json.RawMessage) (json.RawMessage, error)
 	keyboardKey(json.RawMessage) (json.RawMessage, error)
 	uiaList(json.RawMessage) (json.RawMessage, error)
 	windowList(json.RawMessage) (json.RawMessage, error)
 	windowClick(json.RawMessage) (json.RawMessage, error)
 	windowType(json.RawMessage) (json.RawMessage, error)
+	windowFocus(json.RawMessage) (json.RawMessage, error)
+	windowClose(json.RawMessage) (json.RawMessage, error)
 	appLaunch(json.RawMessage) (json.RawMessage, error)
+	appStop(json.RawMessage) (json.RawMessage, error)
 	status(json.RawMessage) (json.RawMessage, error)
 	reset(json.RawMessage) (json.RawMessage, error)
 	Close()

@@ -29,6 +29,16 @@ var (
 	procGetWindowThreadID = user32.NewProc("GetWindowThreadProcessId")
 	procPostMessage       = user32.NewProc("PostMessageW")
 	procVkKeyScanW        = user32.NewProc("VkKeyScanW")
+	procOpenClipboard     = user32.NewProc("OpenClipboard")
+	procCloseClipboard    = user32.NewProc("CloseClipboard")
+	procEmptyClipboard    = user32.NewProc("EmptyClipboard")
+	procSetClipboardData  = user32.NewProc("SetClipboardData")
+	kernel32              = syscall.NewLazyDLL("kernel32.dll")
+	procGlobalAlloc       = kernel32.NewProc("GlobalAlloc")
+	procGlobalLock        = kernel32.NewProc("GlobalLock")
+	procGlobalUnlock      = kernel32.NewProc("GlobalUnlock")
+	procGlobalFree        = kernel32.NewProc("GlobalFree")
+	procRtlMoveMemory     = kernel32.NewProc("RtlMoveMemory")
 )
 
 func (e *Engine) mouseMove(params json.RawMessage) (json.RawMessage, error) {
@@ -340,5 +350,90 @@ func (e *Engine) windowType(params json.RawMessage) (json.RawMessage, error) {
 	for _, u := range utf16.Encode([]rune(in.Text)) {
 		procPostMessage.Call(in.HWND, 0x0102, uintptr(u), 1)
 	}
+	return json.RawMessage(`{"ok":true}`), nil
+}
+
+// mouseDown/mouseUp 是交互模式的真实鼠标按下/释放（拖拽两端）。
+func (e *Engine) mouseDown(params json.RawMessage) (json.RawMessage, error) {
+	return e.mouseButtonEdge(params, true)
+}
+
+func (e *Engine) mouseUp(params json.RawMessage) (json.RawMessage, error) {
+	return e.mouseButtonEdge(params, false)
+}
+
+func (e *Engine) mouseButtonEdge(params json.RawMessage, down bool) (json.RawMessage, error) {
+	name := "mouse.up"
+	if down {
+		name = "mouse.down"
+	}
+	var in struct {
+		X      *int   `json:"x"`
+		Y      *int   `json:"y"`
+		Button string `json:"button"`
+	}
+	if err := json.Unmarshal(params, &in); err != nil {
+		return nil, fmt.Errorf("%s 参数非法: %w", name, err)
+	}
+	if (in.X == nil) != (in.Y == nil) {
+		return nil, fmt.Errorf("%s 需要同时给 x 和 y", name)
+	}
+	if in.X != nil {
+		if err := setCursor(*in.X, *in.Y); err != nil {
+			return nil, err
+		}
+	}
+	downFlag, upFlag, err := mouseButtonFlags(in.Button)
+	if err != nil {
+		return nil, err
+	}
+	if down {
+		mouseEvent(downFlag)
+	} else {
+		mouseEvent(upFlag)
+	}
+	return json.RawMessage(`{"ok":true}`), nil
+}
+
+// clipboardSet 把文本写入用户会话剪贴板（CF_UNICODETEXT）。剪贴板是
+// Window Station 级资源，私有 Desktop 与用户桌面共享同一份，所以操作
+// 界面复制记录走这里；引擎层已限制只有 manual 调用能到这一步。
+func (e *Engine) clipboardSet(params json.RawMessage) (json.RawMessage, error) {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(params, &in); err != nil {
+		return nil, fmt.Errorf("clipboard.set 参数非法: %w", err)
+	}
+	units := utf16.Encode([]rune(in.Text))
+	bytes := uintptr((len(units) + 1) * 2)
+	const gmemMoveable = 0x0002
+	h, _, errno := procGlobalAlloc.Call(gmemMoveable, bytes)
+	if h == 0 {
+		return nil, fmt.Errorf("分配剪贴板内存失败: %v", errno)
+	}
+	ptr, _, errno := procGlobalLock.Call(h)
+	if ptr == 0 {
+		procGlobalFree.Call(h)
+		return nil, fmt.Errorf("锁定剪贴板内存失败: %v", errno)
+	}
+	buf := append(units, 0)
+	procRtlMoveMemory.Call(ptr, uintptr(unsafe.Pointer(&buf[0])), bytes)
+	procGlobalUnlock.Call(h)
+	if r, _, errno := procOpenClipboard.Call(0); r == 0 {
+		procGlobalFree.Call(h)
+		return nil, fmt.Errorf("打开剪贴板失败（可能被其他程序占用）: %v", errno)
+	}
+	defer procCloseClipboard.Call()
+	if r, _, errno := procEmptyClipboard.Call(); r == 0 {
+		procGlobalFree.Call(h)
+		return nil, fmt.Errorf("清空剪贴板失败: %v", errno)
+	}
+	const cfUnicodeText = 13
+	if r, _, errno := procSetClipboardData.Call(cfUnicodeText, h); r == 0 {
+		procGlobalFree.Call(h)
+		return nil, fmt.Errorf("写入剪贴板失败: %v", errno)
+	}
+	// 成功后内存归系统所有，不能再 GlobalFree。
 	return json.RawMessage(`{"ok":true}`), nil
 }

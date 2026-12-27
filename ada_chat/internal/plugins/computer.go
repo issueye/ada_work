@@ -27,11 +27,14 @@ func ComputerMethodNames() []string {
 	return []string{
 		"computer.displays", "computer.screenshot", "computer.preview",
 		"computer.mouse.move", "computer.mouse.click", "computer.mouse.scroll",
+		"computer.mouse.down", "computer.mouse.up",
 		"computer.keyboard.type", "computer.keyboard.key", "computer.uia.list",
 		"computer.window.list", "computer.window.click", "computer.window.type",
+		"computer.window.focus", "computer.window.close",
 		"computer.script.run", "computer.script.list",
 		"computer.history.list", "computer.history.clear",
 		"computer.desktop.status", "computer.desktop.reset", "computer.app.launch",
+		"computer.app.stop", "computer.takeover.set", "computer.clipboard.set",
 	}
 }
 

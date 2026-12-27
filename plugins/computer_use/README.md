@@ -28,10 +28,12 @@
 | `displays` | 列出显示器物理像素布局与缩放（两种模式共用；虚拟桌面不是独立显示器设备） |
 | `screenshot` | `{monitor?,region?,maxEdge?,format?}`。virtual 合成私有 Desktop 应用窗口，额外返回 `backend:"virtual"`、`capturedWindows`；interactive 截用户真实屏幕 |
 | `preview` | 操作界面专用实时预览：仅 virtual，返回聚焦活动窗口的无损 PNG（界面传 `maxEdge:2560,format:"png"`，编码用 `png.BestSpeed` 降低 5Hz 延迟）；成功帧计入 status 的 `previewFrames` 诊断计数；不写入操作历史，interactive 明确拒绝自动截取真实屏幕 |
-| `mouse.move` / `mouse.click` / `mouse.scroll` | virtual 只更新虚拟指针并向私有桌面窗口定向投递消息；interactive 才是真实鼠标 |
+| `mouse.move` / `mouse.click` / `mouse.scroll` / `mouse.down` / `mouse.up` | virtual 只更新虚拟指针并向私有桌面窗口定向投递消息（down/up 是拖拽两端，期间 move 带 MK_* 标志）；interactive 才是真实鼠标 |
 | `keyboard.type` / `keyboard.key` | virtual 向私有 Desktop 活动窗口的输入控件发 `WM_CHAR`/按键消息；interactive 才是 `SendInput` |
 | `uia.list` | Windows UI Automation 控件树（名称/类型/AutomationId/类名/坐标/可用/离屏）。virtual 的助手只看见私有 Desktop；interactive 读用户桌面 |
 | `window.list` / `window.click` / `window.type` | virtual 只枚举/接受私有 Desktop 中的应用窗口及其子控件；foreign HWND 被拒绝；interactive 保留旧的真实桌面 PostMessage 行为 |
+| `window.focus` / `window.close` / `app.stop` | 仅 virtual：focus 只改定向输入的活动窗口记录（不抢用户焦点）；close 投递 `WM_CLOSE` 让应用自己走关闭流程；stop 按 pid 强杀已登记应用（只接受 `app.launch` 登记过的 pid）。interactive 明示拒绝，不动用户真实窗口 |
+| `takeover.set` / `clipboard.set` | 仅操作界面（须带 `manual:true`，机器人工具会剥掉该标记、脚本里出现直接失败）：takeover 开启后机器人写操作（键鼠/启动/停止/重置/脚本等）被拒绝并记入操作记录，只读观察与 manual 调用照常；`desktop.status` 带 `takeover:true`。clipboard 把记录文本写入用户会话剪贴板（Window Station 级，私有桌面与用户桌面共享） |
 | `script.run` / `script.list` / `history.list` / `history.clear` | 脚本顺序执行（1–100 步，沿用当前后端）与进程内操作/脚本记录。`history.list`、`script.list`、`desktop.status`、`displays`、`preview` 是只读观察，不写入历史，避免轮询把真实操作挤出环形记录 |
 
 `hello.methods` 仍动态公布；host 侧映射为 `host.computer.*`，`ada_go` 的
@@ -58,15 +60,22 @@
   返回（多数 1080p/2K 桌面活动窗口保持原生像素；4K 仅等比缩到长边 2560，仍远高于
   显示面板的约千像素宽度）；`png.BestSpeed` 让整屏 `2560×1424` 编码更快，只牺牲压缩率
   不损失像素。`data:image/png;base64,…` 交给 `ada_t` 原生 `<Image>` 控件按比例 contain 显示。
-- **状态卡**：模式徽标（virtual/interactive）、`desktopName`、是否输入隔离、可见窗口数、
-  活动窗口标题、虚拟指针坐标、应用标题/运行状态、预览输出尺寸/原始区域/捕获窗口数。
-- **操作记录/脚本**：保留最近 100 条操作记录与脚本记录、脚本输入执行、清空记录；新增
-  「刷新」「暂停预览/继续预览」；暂停/继续只影响界面预览，不影响后台任务运行。
-  轮询的状态/预览/列表调用不写入历史，记录里只会看到真正的 `app.launch`、键鼠、脚本等操作。
-  记录区上方有搜索框（按方法/输入/错误过滤）与「仅失败」；无命中时给明确空态；记录 Scroll
-  用 `scroll-key + follow-end` 跟到最新；「清空记录」先弹确认（取消不改历史，只有确认才调
-  `history.clear`）。模式徽标用 `fg` on `accentBg`，修复浅色 `accent` on `accentBg` 4.41:1 的
-  小字临界；记录方法标题 13px、输入/错误 12px、时间 11px。
+- **布局**：页头一行（状态点 + 私有桌面/输入隔离 + 暂停预览/刷新/… 菜单）；预览上方是
+  窗口切换 chips 与「+ 启动应用」（展开应用名/路径输入框）；右栏（或 … 菜单切「底部页签」
+  后预览占满、页签在下方——插件框架不提供窗口宽度，无法按窄窗自动切换）依次是应用与窗口
+  行式列表（切换/关闭窗口、停止应用、启动应用、重置桌面）、操作记录、脚本（高级）折叠区。
+  颜色全走主题令牌，去卡片化、圆角 ≤6。预览档位在 … 菜单：清晰 5fps·2560 PNG /
+  均衡 2fps·1600 PNG / 流畅 1fps·1024 JPEG（节拍前端控制，分辨率/格式走后端 preview 参数）。
+- **手动接管**：预览下方接管条开关 `takeover.set`；接管期间机器人写操作被后端拒绝并记入
+  操作记录，关窗/卸载自动释放接管锁。插件 UI 框架只有 click/input/change/submit 事件，
+  没有指针坐标、拖拽、滚轮手势与逐键键盘事件，**预览画面不能直接点按**；接管后用指针
+  控制垫操作：步长/坐标定位虚拟指针（私有桌面物理像素）、点击/双击/右键、按下-移动-释放
+  拖拽、滚轮、整段发送文本、常用键按钮。Ctrl+C 等组合键虚拟后端本身不支持，界面明示。
+- **操作记录/脚本**：记录人话化（「点击 (420, 310)」「输入文本「…」」+ 成功/失败·耗时·
+  时间，手动操作标「手动」），可展开看原始 method/参数并复制到剪贴板；搜索与「仅失败」
+  过滤保留。脚本收进「脚本（高级）」折叠区，运行前本地校验 JSON 形状、步数与方法名
+  （端点名白名单），接管中运行脚本会被拦下并提示先退出接管。清空记录/重置桌面/停止应用
+  共用一个确认弹窗（深度 1），入口在 … 菜单与应用区。
 - **控件能力**：`ada_t` 受限 TSX 新增 `Image` 原生控件（只接受白名单图片 MIME 的 base64
   `data:` URL，拒绝文件/网络 URL；单图原始字节 ≤8MiB、解码边 ≤2560；渲染线程按窗口缓存
   最近 16 张且**解码位图总字节 ≤32MiB**，2560×1424 一帧约 14.6MB、只保留最近约 2 帧，

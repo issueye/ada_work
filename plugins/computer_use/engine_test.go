@@ -104,3 +104,96 @@ func minInt(a, b int) int {
 	}
 	return b
 }
+
+// TestTakeoverRejectsRobotWrites: 手动接管开启后机器人写操作被拒绝并记账，
+// manual 调用与只读观察照常通过；机器人不能自行开关接管、不能经脚本绕过。
+func TestTakeoverRejectsRobotWrites(t *testing.T) {
+	e, err := NewEngineWithMode("virtual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	// 机器人（无 manual）不能开关接管，也不能写剪贴板。
+	if _, err := e.Handle(ctx, "computer.takeover.set", json.RawMessage(`{"on":true}`)); err == nil {
+		t.Fatal("无 manual 的 takeover.set 应被拒绝")
+	}
+	if _, err := e.Handle(ctx, "computer.clipboard.set", json.RawMessage(`{"text":"x"}`)); err == nil {
+		t.Fatal("无 manual 的 clipboard.set 应被拒绝")
+	}
+	raw, err := e.Handle(ctx, "computer.takeover.set", json.RawMessage(`{"on":true,"manual":true}`))
+	if err != nil || !strings.Contains(string(raw), `"takeover":true`) {
+		t.Fatalf("开启接管失败: %s err=%v", raw, err)
+	}
+	// 状态里要能看到接管标记（非 Windows 虚拟后端 status 本身报错，跳过该断言）。
+	if raw, err := e.Handle(ctx, "computer.desktop.status", json.RawMessage(`{}`)); err == nil {
+		if !strings.Contains(string(raw), `"takeover":true`) {
+			t.Fatalf("status 应带 takeover:true: %s", raw)
+		}
+	}
+	// 机器人写操作被拒，且错误明示接管中。
+	for _, method := range []string{"computer.mouse.click", "computer.keyboard.type", "computer.app.launch", "computer.desktop.reset", "computer.script.run"} {
+		_, err := e.Handle(ctx, method, json.RawMessage(`{"x":1,"y":2,"text":"hi","path":"notepad.exe","steps":[{"method":"mouse.move","params":{"x":1,"y":1}}]}`))
+		if err == nil || !strings.Contains(err.Error(), "手动接管中") {
+			t.Fatalf("接管期间 %s 应被拒绝，实际 err=%v", method, err)
+		}
+	}
+	// manual 调用不被接管锁拦（非 Windows 会落到后端不可用，但不是接管拒绝）。
+	if _, err := e.Handle(ctx, "computer.mouse.click", json.RawMessage(`{"x":1,"y":2,"manual":true}`)); err != nil && strings.Contains(err.Error(), "手动接管中") {
+		t.Fatalf("manual 调用不应被接管锁拒绝: %v", err)
+	}
+	// 脚本里塞 takeover.set 绕过接管必须失败。
+	raw, err = e.Handle(ctx, "computer.script.run", json.RawMessage(`{"name":"sneak","manual":true,"steps":[{"method":"takeover.set","params":{"on":false,"manual":true}}]}`))
+	if err != nil {
+		t.Fatalf("script.run 应返回脚本结果: %v", err)
+	}
+	var script Script
+	if err := json.Unmarshal(raw, &script); err != nil || script.OK {
+		t.Fatalf("脚本内 takeover.set 应使脚本失败: %s", raw)
+	}
+	if !e.takeover.Load() {
+		t.Fatal("脚本不应关掉接管")
+	}
+	// 被拒的机器人尝试要记入操作记录，manual 记录带 source。
+	raw, _ = e.Handle(ctx, "computer.history.list", json.RawMessage(`{"limit":300}`))
+	var entries []HistoryEntry
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		t.Fatal(err)
+	}
+	var rejected, manualSeen bool
+	for _, en := range entries {
+		if en.Method == "mouse.click" && !en.OK && strings.Contains(en.Error, "手动接管中") {
+			rejected = true
+		}
+		if en.Source == "manual" {
+			manualSeen = true
+		}
+	}
+	if !rejected || !manualSeen {
+		t.Fatalf("历史应含被拒记录与 manual 来源: %+v", entries)
+	}
+	// 退出接管后机器人写操作不再被接管锁拦。
+	if _, err := e.Handle(ctx, "computer.takeover.set", json.RawMessage(`{"on":false,"manual":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Handle(ctx, "computer.mouse.click", json.RawMessage(`{"x":1,"y":2}`)); err != nil && strings.Contains(err.Error(), "手动接管中") {
+		t.Fatalf("退出接管后不应再拒绝: %v", err)
+	}
+}
+
+// TestTakeoverInteractiveRejected: 交互模式没有私有桌面，接管明示拒绝。
+func TestTakeoverInteractiveRejected(t *testing.T) {
+	e := NewEngine()
+	if _, err := e.Handle(context.Background(), "computer.takeover.set", json.RawMessage(`{"on":true,"manual":true}`)); err == nil {
+		t.Fatal("交互模式开启接管应被拒绝")
+	}
+	raw, err := e.Handle(context.Background(), "computer.desktop.status", json.RawMessage(`{}`))
+	if err != nil || strings.Contains(string(raw), "takeover") {
+		t.Fatalf("交互模式 status 不应带 takeover: %s err=%v", raw, err)
+	}
+	// 新的虚拟桌面专用方法在交互模式明示拒绝，不动用户真实窗口。
+	for _, method := range []string{"computer.window.focus", "computer.window.close", "computer.app.stop"} {
+		if _, err := e.Handle(context.Background(), method, json.RawMessage(`{"hwnd":1,"pid":1}`)); err == nil {
+			t.Fatalf("交互模式 %s 应被拒绝", method)
+		}
+	}
+}

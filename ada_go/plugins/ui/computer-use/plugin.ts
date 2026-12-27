@@ -13,7 +13,11 @@ type Ctx = {
 }
 
 function call(method: string, args: any): any {
-  return invoke("host.computer." + method, args || {})
+  // manual 是操作界面手动接管的标记：机器人工具参数里混入 manual:true
+  // 会绕过接管锁，这里统一剥掉，工具调用永远算机器人操作。
+  const clean: any = args && typeof args === "object" ? { ...args } : {}
+  delete clean.manual
+  return invoke("host.computer." + method, clean)
 }
 
 function withComputer(prefix: string, fn: () => any): any {
@@ -66,7 +70,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: "computer_desktop_status",
-      summary: "查看 computer_use 当前桌面后端：默认 virtual 私有 Desktop（private-desktop）或 interactive 用户桌面；返回桌面名、运行中的应用/窗口、活动窗口与虚拟指针位置",
+      summary: "查看 computer_use 当前桌面后端：默认 virtual 私有 Desktop（private-desktop）或 interactive 用户桌面；返回桌面名、运行中的应用/窗口、活动窗口与虚拟指针位置；takeover:true 表示用户正在手动接管，此时写操作会被拒绝，先等用户退出接管",
       readOnly: true,
       input: { type: "object", properties: {} },
     },
@@ -272,8 +276,38 @@ export function apply(ctx: Ctx): void {
 
   ctx.tool(
     {
+      name: "computer_window_focus",
+      summary: "把私有虚拟桌面的活动窗口切到指定 hwnd：后续 keyboard 输入与预览聚焦跟随它；只改定向输入目标，不抢用户真实焦点。仅 virtual 模式可用",
+      readOnly: false,
+      input: { type: "object", required: ["hwnd"], properties: { hwnd: { type: "integer" } } },
+    },
+    (args) => withComputer("切换活动窗口失败", () => okText(JSON.stringify(call("window.focus", args || {})))),
+  )
+
+  ctx.tool(
+    {
+      name: "computer_window_close",
+      summary: "关闭私有虚拟桌面中的指定窗口（WM_CLOSE，应用可能弹保存确认对话框，也只出现在私有桌面里）。仅 virtual 模式可用",
+      readOnly: false,
+      input: { type: "object", required: ["hwnd"], properties: { hwnd: { type: "integer" } } },
+    },
+    (args) => withComputer("关闭窗口失败", () => okText(JSON.stringify(call("window.close", args || {})))),
+  )
+
+  ctx.tool(
+    {
+      name: "computer_app_stop",
+      summary: "停止私有虚拟桌面中由 computer_app_launch 启动的应用（按 pid 强杀，只接受已登记应用）；想让应用自己走关闭流程用 computer_window_close。仅 virtual 模式可用",
+      readOnly: false,
+      input: { type: "object", required: ["pid"], properties: { pid: { type: "integer" } } },
+    },
+    (args) => withComputer("停止应用失败", () => okText(JSON.stringify(call("app.stop", args || {})))),
+  )
+
+  ctx.tool(
+    {
       name: "computer_script_run",
-      summary: "顺序执行一组 computer_use 操作步骤（最多 100）并写入操作记录；method 用端点名而非工具名：desktop.status、desktop.reset、app.launch、displays、screenshot、mouse.move、mouse.click、keyboard.type、window.list、window.type、uia.list 等，可直接写带点名称，禁止把工具名 computer_screenshot 或 computer_displays 当作 method；virtual 模式沿用同一后端",
+      summary: "顺序执行一组 computer_use 操作步骤（最多 100）并写入操作记录；method 用端点名而非工具名：desktop.status、desktop.reset、app.launch、app.stop、displays、screenshot、mouse.move、mouse.click、mouse.down、mouse.up、keyboard.type、window.list、window.type、window.focus、window.close、uia.list 等，可直接写带点名称，禁止把工具名 computer_screenshot 或 computer_displays 当作 method；virtual 模式沿用同一后端",
       readOnly: false,
       input: {
         type: "object",

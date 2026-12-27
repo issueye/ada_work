@@ -263,7 +263,7 @@ func (v *virtualDesktop) mouseMove(params json.RawMessage) (json.RawMessage, err
 			if _, target, ok := v.hitTestLocked(in.X, in.Y); ok {
 				if cx, cy, ok := screenToClient(target, in.X, in.Y); ok {
 					// 仅投递 WM_MOUSEMOVE（悬停）；点击/滚动由后面的显式操作投递。
-					procPostMessage.Call(target, vWMMouseMove, 0, vMakeLParam(int32(cx), int32(cy)))
+					procPostMessage.Call(target, vWMMouseMove, v.dragFlags, vMakeLParam(int32(cx), int32(cy)))
 				}
 			}
 			return nil
@@ -585,4 +585,79 @@ func (v *virtualDesktop) windowType(params json.RawMessage) (json.RawMessage, er
 		time.Sleep(30 * time.Millisecond)
 	}
 	return json.RawMessage(`{"ok":true}`), nil
+}
+
+// mouseDown/mouseUp 是拖拽的两端：down 在命中控件上投递按键按下并记住
+// MK_* 标志，期间 mouse.move 带标志投递移动，up 在当前指针处投递释放。
+// 定向消息没有真实鼠标捕获，跨窗口拖拽取决于目标应用自己处理消息。
+func (v *virtualDesktop) mouseDown(params json.RawMessage) (json.RawMessage, error) {
+	return v.mouseButtonEdge(params, true)
+}
+
+func (v *virtualDesktop) mouseUp(params json.RawMessage) (json.RawMessage, error) {
+	return v.mouseButtonEdge(params, false)
+}
+
+func (v *virtualDesktop) mouseButtonEdge(params json.RawMessage, down bool) (json.RawMessage, error) {
+	name := "mouse.up"
+	if down {
+		name = "mouse.down"
+	}
+	var in struct {
+		X      *int   `json:"x"`
+		Y      *int   `json:"y"`
+		Button string `json:"button"`
+	}
+	if err := json.Unmarshal(params, &in); err != nil {
+		return nil, fmt.Errorf("%s 参数非法: %w", name, err)
+	}
+	if (in.X == nil) != (in.Y == nil) {
+		return nil, fmt.Errorf("%s 需要同时给 x 和 y", name)
+	}
+	def, err := vMouseButtonDefFor(in.Button)
+	if err != nil {
+		return nil, err
+	}
+	v.opMu.Lock()
+	defer v.opMu.Unlock()
+	if v.desk == 0 {
+		return nil, fmt.Errorf("虚拟桌面尚未创建，请先调用 computer_app_launch 在私有桌面启动应用")
+	}
+	if in.X != nil {
+		v.pointerX, v.pointerY, v.pointerSet = *in.X, *in.Y, true
+	}
+	if !v.pointerSet {
+		return nil, fmt.Errorf("虚拟桌面没有真实光标：%s 需要 x/y，或先调用 mouse.move 设置虚拟指针", name)
+	}
+	x, y := v.pointerX, v.pointerY
+	err = vWithPhysicalPixels(func() error {
+		root, target, ok := v.hitTestLocked(x, y)
+		if !ok {
+			return fmt.Errorf("虚拟桌面坐标 (%d,%d) 没有可操作的应用窗口", x, y)
+		}
+		cx, cy, ok := screenToClient(target, x, y)
+		if !ok {
+			return fmt.Errorf("无法把屏幕坐标 (%d,%d) 转换到目标窗口客户区", x, y)
+		}
+		if down {
+			v.active = root
+			if info := vInspectWindow(target); vInputScore(info.Class) > 0 {
+				v.lastInput = target
+			}
+			if err := vPostMessageChecked(target, def.down, def.flags, vMakeLParam(int32(cx), int32(cy))); err != nil {
+				return err
+			}
+			v.dragFlags = def.flags
+			return nil
+		}
+		v.dragFlags = 0
+		return vPostMessageChecked(target, def.up, 0, vMakeLParam(int32(cx), int32(cy)))
+	})
+	if err != nil {
+		if !down {
+			v.dragFlags = 0
+		}
+		return nil, err
+	}
+	return json.Marshal(map[string]any{"ok": true, "x": x, "y": y})
 }

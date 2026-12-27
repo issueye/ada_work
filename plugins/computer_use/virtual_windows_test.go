@@ -561,6 +561,28 @@ func TestVirtualPrivateDesktopEndToEnd(t *testing.T) {
 	if strings.TrimSpace(fxControlText(edit)) == "" {
 		t.Fatal("经过全部输入后 Edit 不应为空")
 	}
+	// 拖拽两端：down 在 Edit 上按下、move、up 释放，均定向投递。
+	fxMust(t, e, "computer.mouse.down", map[string]any{"x": ex, "y": ey, "button": "left"})
+	fxMust(t, e, "computer.mouse.move", map[string]any{"x": ex + 10, "y": ey})
+	fxMust(t, e, "computer.mouse.up", map[string]any{"x": ex + 10, "y": ey, "button": "left"})
+	// 窗口切换：focus 只改活动窗口记录；foreign hwnd 拒绝。
+	fxMust(t, e, "computer.window.focus", map[string]any{"hwnd": top})
+	if err := fxCannot(t, e, "computer.window.focus", map[string]any{"hwnd": uintptr(0x7ffffffe)}); err == nil {
+		t.Fatal("window.focus 非私有桌面 hwnd 必须被拒绝")
+	}
+	// 手动接管：开启后机器人写操作被拒，manual 调用照常，退出后恢复。
+	fxMust(t, e, "computer.takeover.set", map[string]any{"on": true, "manual": true})
+	var stTake desktopStatus
+	_ = json.Unmarshal(fxMust(t, e, "computer.desktop.status", map[string]any{}), &stTake)
+	if !stTake.Takeover {
+		t.Fatalf("接管后 status 应带 takeover:true: %+v", stTake)
+	}
+	if err := fxCannot(t, e, "computer.mouse.click", map[string]any{"x": ex, "y": ey}); err == nil || !strings.Contains(err.Error(), "手动接管中") {
+		t.Fatalf("接管期间机器人点击应被拒绝: %v", err)
+	}
+	fxMust(t, e, "computer.mouse.click", map[string]any{"x": ex, "y": ey, "manual": true})
+	fxMust(t, e, "computer.takeover.set", map[string]any{"on": false, "manual": true})
+
 	// 不存在的应用应在启动阶段报错，而不是悄悄启动到用户桌面。
 	if err := fxCannot(t, e, "computer.app.launch", map[string]any{"path": `Z:\ada-no-such-app\missing.exe`, "waitMs": 0}); err == nil {
 		t.Fatal("不存在的 path 应报错")
@@ -602,6 +624,17 @@ func TestVirtualPrivateDesktopEndToEnd(t *testing.T) {
 	if len(st2.Apps) != 1 || st2.ActiveHWND != second.HWND || st2.Pointer != nil {
 		t.Fatalf("reset 后重新 launch 的状态有残留: %+v", st2)
 	}
+	// 关闭窗口走 WM_CLOSE，停止应用只接受已登记 pid。
+	fxMust(t, e, "computer.window.close", map[string]any{"hwnd": second.HWND})
+	fxPoll(t, "window.close 后夹具窗口消失", 3*time.Second, func() bool {
+		alive, _, _ := procIsWindow.Call(second.HWND)
+		return alive == 0
+	})
+	if err := fxCannot(t, e, "computer.app.stop", map[string]any{"pid": uint32(0x7ffffffe)}); err == nil {
+		t.Fatal("app.stop 未登记 pid 必须被拒绝")
+	}
+	fxMust(t, e, "computer.app.stop", map[string]any{"pid": second.PID})
+	fxPoll(t, "app.stop 后夹具进程退出", 3*time.Second, func() bool { return !vProcessAlive(second.PID) })
 	if _, err := e.Handle(context.Background(), "computer.desktop.reset", json.RawMessage(`{}`)); err != nil {
 		t.Fatal(err)
 	}

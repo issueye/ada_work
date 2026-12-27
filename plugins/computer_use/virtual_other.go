@@ -32,6 +32,12 @@ func (v *virtualUnavailable) mouseClick(json.RawMessage) (json.RawMessage, error
 func (v *virtualUnavailable) mouseScroll(json.RawMessage) (json.RawMessage, error) {
 	return nil, errDesktopOnly
 }
+func (v *virtualUnavailable) mouseDown(json.RawMessage) (json.RawMessage, error) {
+	return nil, errDesktopOnly
+}
+func (v *virtualUnavailable) mouseUp(json.RawMessage) (json.RawMessage, error) {
+	return nil, errDesktopOnly
+}
 func (v *virtualUnavailable) keyboardType(json.RawMessage) (json.RawMessage, error) {
 	return nil, errDesktopOnly
 }
@@ -48,6 +54,15 @@ func (v *virtualUnavailable) windowClick(json.RawMessage) (json.RawMessage, erro
 	return nil, errDesktopOnly
 }
 func (v *virtualUnavailable) windowType(json.RawMessage) (json.RawMessage, error) {
+	return nil, errDesktopOnly
+}
+func (v *virtualUnavailable) windowFocus(json.RawMessage) (json.RawMessage, error) {
+	return nil, errDesktopOnly
+}
+func (v *virtualUnavailable) windowClose(json.RawMessage) (json.RawMessage, error) {
+	return nil, errDesktopOnly
+}
+func (v *virtualUnavailable) appStop(json.RawMessage) (json.RawMessage, error) {
 	return nil, errDesktopOnly
 }
 func (v *virtualUnavailable) appLaunch(json.RawMessage) (json.RawMessage, error) {
