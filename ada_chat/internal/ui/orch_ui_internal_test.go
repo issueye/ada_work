@@ -325,8 +325,9 @@ func TestCollabPageUsesWhitePanel(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	img := tt.Image()
-	// 取右下角空白处;这一块没有任何文字/卡片,能直接看出页面底是白还是 BgLayout 浅灰。
-	c := img.RGBAAt(img.Bounds().Dx()-40, img.Bounds().Dy()-40)
+	// 取主区左下空白边距;右下角现被表单开关占据。这一块没有任何文字/卡片,
+	// 能直接看出页面底是白还是 BgLayout 浅灰。
+	c := img.RGBAAt(252, img.Bounds().Dy()-60)
 	surface := design.Config().Tokens(false).BgContainer
 	if c.R != surface.R || c.G != surface.G || c.B != surface.B {
 		t.Fatalf("协作页主区应为 Onevra 暖白容器底 (#%02x%02x%02x), got rgb(%d,%d,%d)", surface.R, surface.G, surface.B, c.R, c.G, c.B)
