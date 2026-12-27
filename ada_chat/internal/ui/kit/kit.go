@@ -7,13 +7,13 @@
 package kit
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/action"
+	"ada_chat/internal/lobe/display"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/theme"
+	components "ada_chat/internal/onevra"
+	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/design"
 )

@@ -4,6 +4,7 @@ go 1.27.3
 
 require (
 	ada_chat/ada_kako v0.0.0
+	github.com/Cyenoch/mygoicons v0.5.0
 	github.com/egoist/mygo v1.0.0-beta.16
 	github.com/firede/limu v0.6.0
 	github.com/firede/limu/limumygo v0.6.0
@@ -11,6 +12,23 @@ require (
 	github.com/issueye/ada_jsrt v0.0.0
 	github.com/issueye/ada_plugin v0.0.0
 	github.com/issueye/ada_t v0.0.0-20261124083554-a4f16242a7af
+)
+
+require (
+	github.com/MoeForge/moejs v0.1.0-alpha.11 // indirect
+	github.com/aymanbagabas/go-pty v0.2.3 // indirect
+	github.com/cloudflare/circl v1.6.3 // indirect
+	github.com/creack/pty v1.1.24 // indirect
+	github.com/ebitengine/purego v0.11.3 // indirect
+	github.com/evanw/esbuild v0.28.2 // indirect
+	github.com/go-text/typesetting v0.3.5 // indirect
+	github.com/kr/fs v0.1.0 // indirect
+	github.com/pkg/sftp v1.13.12 // indirect
+	github.com/u-root/u-root v0.16.0 // indirect
+	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/image v0.48.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )
 
 // UI 运行时与插件契约在同一个仓库,本地开发用 replace 指向同级目录;
@@ -28,22 +46,3 @@ replace github.com/issueye/ada_plugin => ../ada_plugin
 replace github.com/issueye/ada_go_v2 => ../ada_go
 
 replace github.com/issueye/ada_jsrt => ../ada_jsrt
-
-require (
-	github.com/Cyenoch/mygoicons v0.5.0
-	github.com/MoeForge/moejs v0.1.0-alpha.11 // indirect
-	github.com/aymanbagabas/go-pty v0.2.3 // indirect
-	github.com/creack/pty v1.1.24 // indirect
-	github.com/ebitengine/purego v0.11.3 // indirect
-	github.com/evanw/esbuild v0.28.2 // indirect
-	github.com/go-text/typesetting v0.3.5 // indirect
-	github.com/kr/fs v0.1.0 // indirect
-	github.com/pkg/sftp v1.13.12 // indirect
-	github.com/u-root/u-root v0.16.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/image v0.48.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
-	rsc.io/qr v0.2.0 // indirect
-)

@@ -9,9 +9,9 @@ package ui
 // 应移到哪、移动后激活」逐条列在页内;没有误放时整区不出现。
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"

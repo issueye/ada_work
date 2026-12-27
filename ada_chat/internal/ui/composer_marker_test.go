@@ -1,6 +1,6 @@
 package ui_test
 
-import mui "github.com/egoist/mygo/ui"
+import mui "ada_chat/internal/mui"
 
 // hasSendButton 报告当前帧是否画出了对话输入框的发送按钮。输入框底部的
 // 「本机运行」标签已移除,测试统一用带可访问名称的「发送」按钮判断输入框

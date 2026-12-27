@@ -3,10 +3,10 @@ package kit
 // text.go 将宿主的 display.Text 文本原语适配到 Onevra Text。
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	ltheme "github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/display"
+	ltheme "ada_chat/internal/lobe/theme"
+	components "ada_chat/internal/onevra"
 )
 
 // Text 创建 Onevra 文本并映射宿主的语义类型/字号/强调样式。颜色取当前帧

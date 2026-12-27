@@ -10,9 +10,9 @@
 package design
 
 import (
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 	adat "github.com/issueye/ada_t/lobe"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
+	lobetheme "ada_chat/internal/lobe/theme"
 )
 
 // AccentPreset 是一个可选主色调:Key 持久化进 Prefs.Accent,Label 给读屏与 tooltip。

@@ -6,7 +6,7 @@ package ui_test
 import (
 	"testing"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui"

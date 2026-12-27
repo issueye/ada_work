@@ -4,9 +4,9 @@ package kit
 // Onevra 暖色语言，而不是有的页面画成裸文字、有的页面画成普通描边按钮。
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/theme"
+	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/design"
 )

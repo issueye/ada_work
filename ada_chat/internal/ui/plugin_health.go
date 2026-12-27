@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/action"
+	"ada_chat/internal/lobe/display"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -308,7 +308,7 @@ func (u *UI) pluginHealthSection(c *mui.Context, tk *theme.Tokens, bot *app.Bot)
 		for _, r := range rows {
 			r := r
 			mui.Row(c).Gap(spaceSM).Wrap().AlignItems(mui.Center).Children(func() {
-				mui.Icon(c, lucide.Cpu()).FontSize(13).TextColor(tk.TextTertiary)
+				mui.Icon(c, lucide.CPU()).FontSize(13).TextColor(tk.TextTertiary)
 				mui.Text(c, r.Name).FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
 				color := display.TagGray
 				if r.State == "运行中" {

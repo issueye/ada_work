@@ -18,9 +18,11 @@ const (
 )
 
 // EaseOut 是缓出曲线占位。
-var EaseOut = mui.Animation{Duration: 200 * time.Millisecond}
+var EaseOut mui.Easing = func(t float32) float32 { return 1 - (1-t)*(1-t) }
 
-func Drawer(from Side) mui.ElementTransition  { return mui.ElementTransition{} }
+func Drawer(from Side) mui.ElementTransition {
+	return mui.ElementTransition{Duration: 240 * time.Millisecond, ExitDuration: 200 * time.Millisecond, Ease: EaseOut, ExitEase: EaseOut}
+}
 func Popup() mui.ElementTransition            { return mui.ElementTransition{} }
 func Modal() mui.ElementTransition            { return mui.ElementTransition{} }
 func Backdrop() mui.ElementTransition         { return mui.ElementTransition{} }

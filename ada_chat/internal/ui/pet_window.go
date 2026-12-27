@@ -2,8 +2,8 @@ package ui
 
 import (
 	"github.com/egoist/mygo"
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"

@@ -110,6 +110,7 @@ func RadioGroup(c *Context, fn func()) Element {
 // CollapsibleParts 是可折叠区的触发头与内容区。
 type CollapsibleParts struct {
 	Header  Element
+	Trigger Element
 	Content Element
 	c       *Context
 	open    *bool
@@ -123,8 +124,11 @@ func CollapsibleBase(c *Context, open *bool) CollapsibleParts {
 	if head.Clicked() && open != nil {
 		*open = !*open
 	}
-	return CollapsibleParts{Header: head, c: c, open: open}
+	return CollapsibleParts{Header: head, Trigger: head, c: c, open: open}
 }
+
+// Panel 描述折叠内容(展开时才建)。
+func (p CollapsibleParts) Panel(fn func()) { p.Body(fn) }
 
 // Body 描述折叠内容(展开时才建)。
 func (p CollapsibleParts) Body(fn func()) {
@@ -603,4 +607,47 @@ func Spinner(c *Context, size float32) Element {
 		ui.Spinner().Style(style.Width(style.Px(size)), style.Height(style.Px(size)))
 	}})
 	return e.Size(size, size)
+}
+
+// Lines 设置多行输入的最小/最大行高。
+func (e Element) Lines(min, max int) Element {
+	return e.MinHeight(float32(min) * 20)
+}
+
+// Attach 把元素锚定到父容器锚点(退出布局)。
+func (e Element) Attach(at, self Anchor) Element {
+	return e.attr(style.Position(style.Absolute), style.Attach(at, self))
+}
+
+// LayoutBounds 返回 retained 元素布局边界。
+func (e Element) LayoutBounds() Rect { return e.Bounds() }
+
+// Local 返回元素身份绑定的帧外状态(首次调用以 init 建)。
+func Local[T any](e Element, name string, init func() T) *T {
+	if e.c.locals == nil {
+		e.c.locals = map[string]any{}
+	}
+	key := e.KeyID() + "|" + name
+	if v, ok := e.c.locals[key]; ok {
+		if p, ok := v.(*T); ok {
+			return p
+		}
+	}
+	v := init()
+	e.c.locals[key] = &v
+	return &v
+}
+
+// Jump 把动画值直接跳到 value(无动画口径)。
+func (e Element) Jump(key any, value float32) float32 { return value }
+
+// AnimateTo 返回目标值(替代件不做插值,抽屉直接到位;
+// 关闭时 shown=0 立即回收,语义不变)。
+func (e Element) AnimateTo(key any, target float32, a Animation) float32 {
+	return target
+}
+
+// TranslatePercent 按百分比平移。
+func (e Element) TranslatePercent(x, y float32) Element {
+	return e.attr(style.TranslatePercent(x, y))
 }

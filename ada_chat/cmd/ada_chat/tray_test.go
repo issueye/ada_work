@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 )

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 )
 
 // TestSettingsWindowAllCategoriesRender 渲染独立设置窗口全部分类的 1060×860

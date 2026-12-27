@@ -14,11 +14,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 	mmd "github.com/egoist/mygo/ui/markdown"
-	"github.com/lobehub/lobe-mygo/pkg/code"
-	"github.com/lobehub/lobe-mygo/pkg/markdown"
-	ltheme "github.com/lobehub/lobe-mygo/pkg/theme"
+	"ada_chat/internal/lobe/markdown"
+	ltheme "ada_chat/internal/lobe/theme"
 )
 
 type markdownScale struct {
@@ -114,24 +113,29 @@ func renderMarkdown(c *mui.Context, src string, p markdown.MarkdownProps) mui.El
 	opts := &mmd.Options{
 		Theme:     markdownThemeFor(tk, p),
 		Reveal:    &reveal,
-		OnLink:    p.OnLink,
 		LoadImage: p.LoadImage,
 	}
-	opts.CodeBlock = func(c *mui.Context, b *mmd.CodeBlockView) {
-		codeSrc := b.Code()
-		if !full && markdownSingleLine(codeSrc) {
-			code.Snippet(c, codeSrc, code.SnippetProps{Language: b.Language, FontSize: size})
-			return
-		}
-		code.Highlighter(c, codeSrc, code.HighlighterProps{Language: b.Language, FullFeatured: full, FontSize: size})
+	if p.OnLink != nil {
+		onLink := p.OnLink
+		opts.OnLink = func(url string) bool { onLink(url); return true }
 	}
+	// 代码块走 beta 默认渲染(自带复制按钮);单行片段口径保留在
+	// code.Snippet 供工具卡等直接调用点。
+	_ = full
+	_ = size
 	var md mui.Element
 	mui.Column(c).AlignSelf(mui.Stretch).Children(func() {
+		key := "md"
 		if p.Animated {
-			md = mmd.Stream(c, src, opts)
-		} else {
-			md = mmd.View(c, src, opts)
+			key = "md-stream"
 		}
+		md = mui.Custom(c, key, func() {
+			if p.Animated {
+				mmd.Stream(src, true, opts)
+			} else {
+				mmd.View(src, opts)
+			}
+		})
 	})
 	return md
 }

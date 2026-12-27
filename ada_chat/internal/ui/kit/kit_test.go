@@ -5,13 +5,12 @@ import (
 	"testing"
 	"time"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/icons/lucide"
-	onevra "github.com/oneo-me/onevra/source/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/action"
+	"ada_chat/internal/lobe/display"
+	"ada_chat/internal/lobe/feedback"
+	lobetheme "ada_chat/internal/lobe/theme"
+	"github.com/Cyenoch/mygoicons/lucide"
 )
 
 func rgba(c mui.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, c.A} }
@@ -19,7 +18,7 @@ func rgba(c mui.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, c.A} }
 func TestButtonUsesOnevraPrimaryAndReportsClick(t *testing.T) {
 	clicked := false
 	tt := mui.NewTester(func(c *mui.Context) {
-		c.SetTheme(onevra.LightPalette())
+		c.SetTheme(lobetheme.Default().Theme(false))
 		mui.Column(c).Fill().Center().Children(func() {
 			if Button(c, "保存", action.ButtonProps{Variant: action.Primary}).Clicked() {
 				clicked = true
@@ -33,8 +32,8 @@ func TestButtonUsesOnevraPrimaryAndReportsClick(t *testing.T) {
 	}
 	img := tt.Image()
 	px := img.RGBAAt(int(info.Bounds.X+6), int(info.Bounds.Y+info.Bounds.H/2))
-	if px != rgba(onevra.LightPalette().Accent) {
-		t.Errorf("主按钮填充 = %v, want Onevra accent %v", px, rgba(onevra.LightPalette().Accent))
+	if px != rgba(lobetheme.Light().BgSolid) {
+		t.Errorf("主按钮填充 = %v, want BgSolid %v", px, rgba(lobetheme.Light().BgSolid))
 	}
 	if err := tt.Click("保存"); err != nil {
 		t.Fatal(err)
@@ -47,7 +46,7 @@ func TestButtonUsesOnevraPrimaryAndReportsClick(t *testing.T) {
 
 func TestBadgeUsesOnevraControl(t *testing.T) {
 	tt := mui.NewTester(func(c *mui.Context) {
-		c.SetTheme(onevra.LightPalette())
+		c.SetTheme(lobetheme.Default().Theme(false))
 		mui.Column(c).Padding(16).Gap(12).Children(func() {
 			Tag(c, "已完成", display.TagProps{Color: display.TagSuccess})
 			Tag(c, "待处理", display.TagProps{})
@@ -64,7 +63,7 @@ func TestBadgeUsesOnevraControl(t *testing.T) {
 // 低于 WCAG 2.5.8 的 24px 基线并降低误触。
 func TestCompactActionIconKeepsDesktopHitArea(t *testing.T) {
 	tt := mui.NewTester(func(c *mui.Context) {
-		c.SetTheme(onevra.LightPalette())
+		c.SetTheme(lobetheme.Default().Theme(false))
 		mui.Column(c).Padding(16).Children(func() {
 			ActionIcon(c, lucide.Copy(), action.ActionIconProps{Size: lobetheme.Small, Title: "复制回复"})
 		})
@@ -98,7 +97,7 @@ func TestModalConfirmCancelAndClose(t *testing.T) {
 	t.Run("取消由 Onevra Dialog 关闭", func(t *testing.T) {
 		open, confirmed := true, false
 		tt := mui.NewTester(func(c *mui.Context) {
-			c.SetTheme(onevra.LightPalette())
+			c.SetTheme(lobetheme.Default().Theme(false))
 			if Modal(c, &open, feedback.ModalProps{Title: "重命名对话", OkText: "重命名"}, func() {
 				mui.Text(c, "取一个在列表里好认的名字。")
 			}) {
@@ -125,7 +124,7 @@ func TestModalConfirmCancelAndClose(t *testing.T) {
 	t.Run("确认返回 true 并保留调用方关闭权", func(t *testing.T) {
 		open, confirmed := true, false
 		tt := mui.NewTester(func(c *mui.Context) {
-			c.SetTheme(onevra.DarkPalette())
+			c.SetTheme(lobetheme.Default().Theme(true))
 			if Modal(c, &open, feedback.ModalProps{Title: "删除模型", OkText: "删除", CancelText: "保留"}, func() {
 				mui.Text(c, "确定删除该模型?")
 			}) {

@@ -4,10 +4,10 @@ import (
 	"runtime"
 	"strconv"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/action"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"

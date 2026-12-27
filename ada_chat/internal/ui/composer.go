@@ -8,13 +8,13 @@ import (
 	"ada_chat/internal/design"
 	chatplugins "ada_chat/internal/plugins"
 	"ada_chat/internal/ui/kit"
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 	"github.com/issueye/ada_t/plugin"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/field"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"ada_chat/internal/lobe/action"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/field"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/theme"
 )
 
 var sendGlyph = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>`))

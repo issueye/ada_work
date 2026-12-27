@@ -1,8 +1,8 @@
 package ui
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/feedback"
 )
 
 // openMCPManager 是宿主侧打开 MCP 管理整页的便捷入口:它让内置 mcp-client

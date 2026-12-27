@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"

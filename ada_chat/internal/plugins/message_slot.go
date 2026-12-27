@@ -15,8 +15,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/feedback"
 
 	"github.com/issueye/ada_t"
 )
@@ -37,7 +37,7 @@ type msgSlotEntry struct {
 //
 // props 作为根组件属性传入;同一 key 的 props 变化(例如回顾结果刚刚回来)时,
 // 旧实例先卸载再按新 props 重建。
-func (h *Host) DrawMessage(c *ui.Context, slot, key string, props map[string]any) {
+func (h *Host) DrawMessage(c *mui.Context, slot, key string, props map[string]any) {
 	if h == nil || h.adat == nil {
 		return
 	}
@@ -98,7 +98,7 @@ func (h *Host) mountMessageSlot(slot, key, cacheKey string, props map[string]any
 }
 
 // drawMessageInstances 画已经就绪的实例;树还没到的跳过,不画占位。
-func (h *Host) drawMessageInstances(c *ui.Context, ids []adat.SlotView) {
+func (h *Host) drawMessageInstances(c *mui.Context, ids []adat.SlotView) {
 	for _, v := range ids {
 		if h.app != nil && !h.app.PluginSlotEnabled(v.Plugin, v.Slot) {
 			continue
@@ -106,7 +106,7 @@ func (h *Host) drawMessageInstances(c *ui.Context, ids []adat.SlotView) {
 		if h.embed.Tree(v.ID) == nil {
 			continue
 		}
-		h.embed.Draw(c, v.ID)
+		mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
 		for _, msg := range h.embed.DrainToasts(v.ID) {
 			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
 		}

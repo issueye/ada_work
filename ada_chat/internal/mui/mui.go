@@ -32,7 +32,6 @@ type (
 	Preferences = ui.Preferences
 	Animation   = ui.Animation
 	Role        = ui.AccessRole
-	Span        = ui.Span
 	Content     = ui.Content
 )
 
@@ -168,8 +167,17 @@ const (
 // TextKey 是文本输入的按键事件(Enter/Escape 等)。
 type TextKey = ui.TextKey
 
-// ElementTransition 是元素过渡规格。
-type ElementTransition = ui.Transition
+// ElementTransition 是元素过渡规格(替代件保留调用口径)。
+type ElementTransition struct {
+	Duration     time.Duration
+	ExitDuration time.Duration
+	Ease         Easing
+	ExitEase     Easing
+	Colors       bool
+}
+
+// Easing 是动画缓动曲线(beta 原生)。
+type Easing = ui.Easing
 
 // Services 是窗口服务句柄:后台 goroutine 经它请求重绘/读剪贴板。
 type Services struct{ c *Context }
@@ -236,6 +244,7 @@ type Context struct {
 	inFrame    bool
 	frameCount int
 	pendingMenu func(m *Menu)
+	locals map[string]any
 }
 
 type keyEvent struct {
@@ -367,14 +376,24 @@ func (c *Context) Vibrancy() bool {
 	return c.vibrancy
 }
 
-// TitleBar 返回自绘标题栏信息(高度等)。
-type TitleBarInfo struct{ Height float32 }
+// TitleBarInfo 是自绘标题栏信息(高度与系统按钮占位)。
+type TitleBarInfo struct{ Height, Left, Right float32 }
 
 func (c *Context) TitleBar() TitleBarInfo {
 	if c.beta != nil {
-		return TitleBarInfo{Height: c.beta.TitleBar().Get().Height}
+		b := c.beta.TitleBar().Get()
+		return TitleBarInfo{Height: b.Height, Left: b.Left, Right: b.Right}
 	}
 	return TitleBarInfo{Height: c.titleBarH}
+}
+
+// Span 是富文本片段。
+type Span struct {
+	Text       string
+	Color      Color
+	Weight     int
+	Background Color
+	Radius     float32
 }
 
 // WriteClipboard 写系统剪贴板。

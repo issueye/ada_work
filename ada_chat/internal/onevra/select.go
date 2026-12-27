@@ -265,8 +265,8 @@ func SidebarSection(c *mui.Context, title string, content func()) mui.Element {
 	return e
 }
 
-// SidebarItemWithContent 画侧栏行(内容由闭包描述,selected 高亮)。
-func SidebarItemWithContent(c *mui.Context, label string, selected bool, content func()) mui.Element {
+// SidebarItemWithContent 画侧栏行(前置/内容/尾随插槽,selected 高亮)。
+func SidebarItemWithContent(c *mui.Context, label string, selected bool, leading func(c *mui.Context, size float32), content func(c *mui.Context) mui.Element, trailing func(c *mui.Context, size float32)) mui.Element {
 	tk := theme.TokensOf(c)
 	e := mui.Row(c).AlignItems(mui.Center).Gap(8).PaddingX(8).PaddingY(6).Radius(6)
 	e.Role(mui.RoleButton).Label(label).Selected(selected)
@@ -275,7 +275,17 @@ func SidebarItemWithContent(c *mui.Context, label string, selected bool, content
 	} else if e.Hovered() {
 		e.Background(tk.FillQuaternary)
 	}
-	e.Children(content)
+	e.Children(func() {
+		if leading != nil {
+			leading(c, 16)
+		}
+		if content != nil {
+			content(c).Grow(1).Basis(0).MinWidth(0)
+		}
+		if trailing != nil {
+			trailing(c, 14)
+		}
+	})
 	return e
 }
 
@@ -328,4 +338,17 @@ func itoa(i int) string {
 		i /= 10
 	}
 	return s
+}
+
+// SidebarItem 画带图标的侧栏行。
+func SidebarItem(c *mui.Context, label string, icon *mui.SVG, selected bool) mui.Element {
+	return SidebarItemWithContent(c, label, selected,
+		func(c *mui.Context, size float32) {
+			if icon != nil {
+				mui.Icon(c, icon).FontSize(size)
+			}
+		},
+		func(c *mui.Context) mui.Element {
+			return mui.Text(c, label).FontSize(13).SingleLine()
+		}, nil)
 }

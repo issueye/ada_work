@@ -7,8 +7,8 @@ package ui
 // 选择与外观,当前选中的内容仍由各页面自己的状态与布局决定。
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
+	mui "ada_chat/internal/mui"
+	components "ada_chat/internal/onevra"
 )
 
 // onevraPageTabs 创建带前置图标的一行 Onevra 页签,并把选中下标绑定到 selected。

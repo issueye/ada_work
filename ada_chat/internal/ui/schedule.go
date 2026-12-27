@@ -1,8 +1,8 @@
 package ui
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/feedback"
 )
 
 // openSchedules 是宿主侧打开「定时任务」整页的便捷入口:它让内置 schedule-helper

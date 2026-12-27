@@ -5,14 +5,14 @@ import (
 	"strconv"
 	"strings"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/field"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/action"
+	"ada_chat/internal/lobe/display"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/field"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/theme"
+	components "ada_chat/internal/onevra"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
@@ -161,7 +161,7 @@ func providerKindIcon(kind string) *mui.SVG {
 	case "replay":
 		return lucide.Play()
 	default:
-		return lucide.Cpu()
+		return lucide.CPU()
 	}
 }
 
@@ -252,7 +252,7 @@ func providerSubtitle(p app.Provider) string {
 func (u *UI) providerEmpty(c *mui.Context, tk *theme.Tokens, filtered bool) {
 	icon, title, desc := lucide.SearchX(), "没有找到匹配的供应商", "换个关键词试试，例如「DeepSeek」「OpenAI」或模型 ID"
 	if !filtered {
-		icon, title, desc = lucide.Cpu(), "还没有供应商", "点左侧 + 添加供应商，确认后立即保存并生效"
+		icon, title, desc = lucide.CPU(), "还没有供应商", "点左侧 + 添加供应商，确认后立即保存并生效"
 	}
 	mui.Column(c).AlignSelf(mui.Stretch).AlignItems(mui.Center).Gap(spaceLG).Padding(space4XL, space2XL).Children(func() {
 		mui.Icon(c, icon).FontSize(28).TextColor(tk.TextTertiary)
@@ -280,7 +280,7 @@ func (u *UI) providerDetail(c *mui.Context, tk *theme.Tokens) {
 			}
 		})
 		onevraPageTabs(c, &u.providerTab, "供应商详情",
-			[]*mui.SVG{lucide.Info(), lucide.Cpu()},
+			[]*mui.SVG{lucide.Info(), lucide.CPU()},
 			[]string{"供应商信息", "模型列表"})
 		if u.providerTab == 1 {
 			u.providerModelsPane(c, tk, p)
@@ -365,7 +365,7 @@ func (u *UI) providerModelsPane(c *mui.Context, tk *theme.Tokens, p *app.Provide
 			})
 		if len(p.Models) == 0 {
 			mui.Column(c).AlignItems(mui.Center).Gap(spaceSM).Padding(space4XL, space2XL).Children(func() {
-				mui.Icon(c, lucide.Cpu()).FontSize(24).TextColor(tk.TextTertiary)
+				mui.Icon(c, lucide.CPU()).FontSize(24).TextColor(tk.TextTertiary)
 				mui.Text(c, "还没有模型").FontSize(fontBody).FontWeight(500).TextColor(tk.Text)
 				mui.Text(c, "点上面的「添加模型」添加第一个").FontSize(fontCaption).TextColor(tk.TextSecondary)
 			})

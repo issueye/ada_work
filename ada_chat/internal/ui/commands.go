@@ -12,12 +12,12 @@ import (
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/markdown"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/action"
+	"ada_chat/internal/lobe/feedback"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/markdown"
+	"ada_chat/internal/lobe/theme"
 )
 
 // composerCommand 是一条可注册指令。内置指令往 composerCommands

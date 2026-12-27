@@ -1,11 +1,11 @@
 package ui
 
 import (
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 	"github.com/issueye/ada_t/plugin"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"ada_chat/internal/lobe/display"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui/kit"

@@ -5,9 +5,9 @@ package ui
 import (
 	"strings"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/theme"
 )
 
 // tonedIcon 画细线图标,无色块底衬(去 AI 味)。
@@ -35,7 +35,7 @@ var pluginGlyphs = map[string]*mui.SVG{
 	"session-stats":    lucide.ChartColumn(),
 	"pty-console":      lucide.Terminal(),
 	"computer-use":     lucide.Monitor(),
-	"process-manager":  lucide.Cpu(),
+	"process-manager":  lucide.CPU(),
 	"index-panel":      lucide.FolderSearch(),
 	"reasoning-budget": lucide.Eye(),
 	"rpc-link":         lucide.Smartphone(),

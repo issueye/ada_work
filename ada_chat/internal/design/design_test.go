@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	lobetheme "ada_chat/internal/lobe/theme"
 )
 
 // contrast 是 WCAG 2.x 的相对亮度对比度。
-func contrast(a, b ui.Color) float64 {
+func contrast(a, b mui.Color) float64 {
 	lin := func(v uint8) float64 {
 		x := float64(v) / 255
 		if x <= 0.04045 {
@@ -18,7 +18,7 @@ func contrast(a, b ui.Color) float64 {
 		}
 		return math.Pow((x+0.055)/1.055, 2.4)
 	}
-	lum := func(c ui.Color) float64 {
+	lum := func(c mui.Color) float64 {
 		return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 	}
 	la, lb := lum(a), lum(b)
@@ -31,8 +31,8 @@ func TestAccessibleTokenContrast(t *testing.T) {
 	cases := []struct {
 		name string
 		tk   *lobetheme.Tokens
-		fg   ui.Color
-		bg   ui.Color
+		fg   mui.Color
+		bg   mui.Color
 		want float64
 	}{
 		{"light tertiary/page", light, light.TextTertiary, light.BgLayout, 4.5},
@@ -67,7 +67,7 @@ func TestInteractiveBoundariesAndTintedTextContrast(t *testing.T) {
 			tk := ConfigFor(accent.Key).Tokens(dark)
 			bgs := []struct {
 				name string
-				bg   ui.Color
+				bg   mui.Color
 			}{
 				{"page", tk.BgLayout}, {"surface", tk.BgContainer}, {"selected", tk.PrimaryBg},
 			}
@@ -81,7 +81,7 @@ func TestInteractiveBoundariesAndTintedTextContrast(t *testing.T) {
 				}
 				for _, text := range []struct {
 					name string
-					fg   ui.Color
+					fg   mui.Color
 				}{{"description", tk.TextDescription}, {"tertiary", tk.TextTertiary}} {
 					if got := contrast(text.fg, b.bg); got < 4.5 {
 						t.Errorf("%s dark=%v %s/%s: %.2f:1 < 4.5", accent.Key, dark, text.name, b.name, got)
@@ -120,8 +120,8 @@ func TestAccentPresetsStayReadable(t *testing.T) {
 			tk := ConfigFor(p.Key).Tokens(dark)
 			states := []struct {
 				name string
-				fg   ui.Color
-				bg   ui.Color
+				fg   mui.Color
+				bg   mui.Color
 			}{
 				{"primary", tk.PrimaryForeground, tk.Primary},
 				{"hover", tk.PrimaryForeground, tk.PrimaryHover},
@@ -157,7 +157,7 @@ func TestAccentPresetsStayReadable(t *testing.T) {
 	}
 }
 
-func hexOf(c ui.Color) string {
+func hexOf(c mui.Color) string {
 	const digits = "0123456789abcdef"
 	b := []byte{'#', digits[c.R>>4], digits[c.R&15], digits[c.G>>4], digits[c.G&15], digits[c.B>>4], digits[c.B&15]}
 	return string(b)

@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	mui "github.com/egoist/mygo/ui"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	lobetheme "ada_chat/internal/lobe/theme"
 )
 
 func luminance(c mui.Color) float64 {

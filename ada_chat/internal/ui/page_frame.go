@@ -1,8 +1,8 @@
 package ui
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/theme"
 )
 
 // pageFrame 是主区独立页面的统一外框：主对话、记忆、插件列表、协作页

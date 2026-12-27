@@ -9,11 +9,11 @@ import (
 
 	"ada_chat/internal/design"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/display"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/overlay"
+	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"

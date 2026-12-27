@@ -5,17 +5,17 @@ import (
 	"strings"
 	"time"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/field"
-	"github.com/lobehub/lobe-mygo/pkg/layout"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/motion"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/action"
+	"ada_chat/internal/lobe/display"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/field"
+	"ada_chat/internal/lobe/layout"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/motion"
+	"ada_chat/internal/lobe/overlay"
+	"ada_chat/internal/lobe/theme"
+	components "ada_chat/internal/onevra"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -567,7 +567,7 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 			mui.Column(c).Gap(spaceXS).Width(300).Padding(spaceSM).Children(func() {
 				// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
 				// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
-				u.menuRow(c, tk, lucide.Cpu(), "供应商", "模型", u.openProviderSettings)
+				u.menuRow(c, tk, lucide.CPU(), "供应商", "模型", u.openProviderSettings)
 				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "偏好与外观", u.requestOpenSettings)
 				u.menuRow(c, tk, lucide.ScrollText(), "运行日志", "宿主 / 机器人", u.openLogs)
 				u.menuRow(c, tk, lucide.Database(), "记忆", "统一记忆", u.openMemoryPage)

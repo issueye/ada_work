@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/theme"
 
 	"github.com/issueye/ada_t/plugin"
 
@@ -571,7 +571,7 @@ func TestBuiltinTodoPlugin(t *testing.T) {
 	for h.embed.Tree(todoView) == nil && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, todoView) }, 300, 400)
+	tt := mui.NewTester(func(c *mui.Context) { mui.Custom(c, "embed", func() { h.embed.View(todoView) }) }, 300, 400)
 	for i := 0; i < 100; i++ {
 		tt.Frame()
 		if _, ok := tt.Find("任务"); ok {

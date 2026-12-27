@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -120,7 +120,7 @@ func TestAskFormPluginAnswers(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, askView(t, h)) }, 560, 420)
+	tt := mui.NewTester(func(c *mui.Context) { mui.Custom(c, "embed", func() { h.embed.View(askView(t, h)) }) }, 560, 420)
 	waitText(t, tt, "要继续吗?")
 
 	clickFlow(t, tt, []string{"停止", "提交回答"}, func() bool { return len(eng.Answers()) > 0 })
@@ -154,7 +154,7 @@ func TestAskFormPluginWizard(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, askView(t, h)) }, 560, 420)
+	tt := mui.NewTester(func(c *mui.Context) { mui.Custom(c, "embed", func() { h.embed.View(askView(t, h)) }) }, 560, 420)
 	waitText(t, tt, "要继续吗?")
 
 	clickFlow(t, tt, []string{"继续", "下一题"}, func() bool {
@@ -206,7 +206,7 @@ func TestAskFormPluginMultiSelect(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, askView(t, h)) }, 560, 420)
+	tt := mui.NewTester(func(c *mui.Context) { mui.Custom(c, "embed", func() { h.embed.View(askView(t, h)) }) }, 560, 420)
 	waitText(t, tt, "要开哪些检查?")
 	// 多选的提示要真的出现:模板里的 a-if 分支与 state.multi 都接通了。
 	waitText(t, tt, "可多选:勾选多项后提交")
@@ -296,7 +296,7 @@ func TestAskFormPluginCancelOnClose(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { h.embed.Draw(c, askView(t, h)) }, 560, 420)
+	tt := mui.NewTester(func(c *mui.Context) { mui.Custom(c, "embed", func() { h.embed.View(askView(t, h)) }) }, 560, 420)
 	waitText(t, tt, "要继续吗?")
 	// Onevra Dialog 用 180ms 淡入;等入场动画结束再点遮罩,与真实用户看到弹窗后
 	// 点击的节奏一致(首帧透明时遮罩尚未参与命中)。

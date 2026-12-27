@@ -4,7 +4,7 @@ import (
 	_ "embed"
 	"sync"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 )
 
 // logo.png 是窗口/任务栏图标的源文件(256px,由 assets/logo 生成)。

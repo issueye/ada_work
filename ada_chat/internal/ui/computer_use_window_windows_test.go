@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui"

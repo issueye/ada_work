@@ -4,8 +4,8 @@ package ui
 // 真正创建时由 App 按 Bot.Template 安装配套技能。
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
 )

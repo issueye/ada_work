@@ -4,11 +4,11 @@ package ui
 import (
 	"time"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/form"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/form"
+	"ada_chat/internal/lobe/theme"
+	components "ada_chat/internal/onevra"
 
 	"github.com/egoist/mygo"
 
@@ -674,6 +674,6 @@ func (u *UI) applyTheme(c *mui.Context) {
 	case "dark":
 		c.SetTheme(cfg.Theme(true))
 	default:
-		cfg.Apply(c)
+		theme.Apply(c, cfg)
 	}
 }

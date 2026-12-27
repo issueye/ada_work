@@ -5,7 +5,7 @@ import (
 	"image/png"
 	"testing"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 )
 
 // AppIcon 必须是合法的 256x256 PNG,否则 Windows SetIcon/打包会静默失败。

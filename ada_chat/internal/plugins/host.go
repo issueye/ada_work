@@ -23,9 +23,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/theme"
 
 	"github.com/issueye/ada_t"
 	"github.com/issueye/ada_t/backend/embed"
@@ -934,7 +934,7 @@ func (h *Host) WindowTitle(pluginID string) string {
 
 // Draw 把某槽位的全部插件视图画进宿主当前的 ui.Context。
 // 只在 mygo 主线程调用。
-func (h *Host) Draw(c *ui.Context, slot string) {
+func (h *Host) Draw(c *mui.Context, slot string) {
 	if h == nil {
 		return
 	}
@@ -946,7 +946,7 @@ func (h *Host) Draw(c *ui.Context, slot string) {
 				continue
 			}
 		}
-		h.embed.Draw(c, v.ID)
+		mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
 		// 插件 ctx.toast 的提示由宿主展示
 		for _, msg := range h.embed.DrainToasts(v.ID) {
 			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
@@ -956,7 +956,7 @@ func (h *Host) Draw(c *ui.Context, slot string) {
 
 // DrawOwned 只画指定插件在槽位里的视图，供独立窗口使用（同一个 window.main
 // 槽位可以由多个插件贡献，每个窗口只显示自己的 owner）。
-func (h *Host) DrawOwned(c *ui.Context, slot, owner string) bool {
+func (h *Host) DrawOwned(c *mui.Context, slot, owner string) bool {
 	if h == nil {
 		return false
 	}
@@ -965,7 +965,7 @@ func (h *Host) DrawOwned(c *ui.Context, slot, owner string) bool {
 		if v.Plugin != owner {
 			continue
 		}
-		h.embed.Draw(c, v.ID)
+		mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
 		for _, msg := range h.embed.DrainToasts(v.ID) {
 			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
 		}

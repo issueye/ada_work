@@ -40,9 +40,10 @@ func TokensOf(c *mui.Context) *Tokens {
 }
 
 // Apply 把配置的明/暗双主题设到窗口(跟随系统)。
-func Apply(c *mui.Context, cfg *Config) {
-	if cfg == nil {
-		return
+func Apply(c *mui.Context, cfgs ...*Config) {
+	cfg := Default()
+	if len(cfgs) > 0 && cfgs[0] != nil {
+		cfg = cfgs[0]
 	}
 	c.SetThemes(cfg.Theme(false), cfg.Theme(true))
 }

@@ -220,7 +220,21 @@ func (c *Context) renderNode(st *nodeState) {
 			if p == nil {
 				return nil
 			}
-			return p.spans
+			out := make([]ui.Span, len(p.spans))
+			for i, sp := range p.spans {
+				attrs := []style.Attr{style.TextColor(sp.Color)}
+				if sp.Weight > 0 {
+					attrs = append(attrs, style.FontWeight(style.Weight(sp.Weight)))
+				}
+				if sp.Background.IsSet() {
+					attrs = append(attrs, style.Background(sp.Background))
+				}
+				if sp.Radius > 0 {
+					attrs = append(attrs, style.Radius(sp.Radius))
+				}
+				out[i] = ui.Span{Text: sp.Text, Style: style.Of(attrs...)}
+			}
+			return out
 		})
 	case "icon":
 		el = ui.Icon(st.svgSig)

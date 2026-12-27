@@ -15,15 +15,15 @@ import (
 	"strings"
 	"sync"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 	"github.com/firede/limu"
 	"github.com/firede/limu/layout"
 	"github.com/firede/limu/limumygo"
 	"github.com/firede/limu/scene"
 	"github.com/firede/limu/style"
-	"github.com/lobehub/lobe-mygo/pkg/code"
-	"github.com/lobehub/lobe-mygo/pkg/markdown"
-	ltheme "github.com/lobehub/lobe-mygo/pkg/theme"
+	"ada_chat/internal/lobe/code"
+	"ada_chat/internal/lobe/markdown"
+	ltheme "ada_chat/internal/lobe/theme"
 )
 
 // markdownSegment 是切分后的一段:要么是普通 markdown,要么是一张 mermaid 图。
@@ -138,11 +138,12 @@ func mermaidDiagram(c *mui.Context, src string) {
 		theme = style.KohuDark()
 	}
 	box.Children(func() {
-		w := limumygo.View(c, sc, &limumygo.Options{
-			Look:  style.Look{Theme: theme},
-			Fonts: limumygo.DefaultFonts,
-		})
-		w.Element().AlignSelf(mui.Start)
+		mui.Custom(c, "mermaid", func() {
+			limumygo.View(sc, &limumygo.Options{
+				Look:  style.Look{Theme: theme},
+				Fonts: limumygo.DefaultFonts,
+			})
+		}).AlignSelf(mui.Start)
 	})
 }
 

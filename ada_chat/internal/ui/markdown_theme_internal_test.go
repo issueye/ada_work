@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	"github.com/lobehub/lobe-mygo/pkg/markdown"
+	"ada_chat/internal/lobe/markdown"
 
 	"ada_chat/internal/design"
 )

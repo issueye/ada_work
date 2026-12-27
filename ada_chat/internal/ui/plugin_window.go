@@ -2,9 +2,9 @@ package ui
 
 import (
 	"github.com/egoist/mygo"
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/theme"
+	components "ada_chat/internal/onevra"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"

@@ -17,13 +17,13 @@ import (
 
 	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/field"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/action"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/field"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/theme"
+	components "ada_chat/internal/onevra"
 )
 
 // onboardSteps 是引导的总步数(数据与目录 / Agent / 供应商 / 确认)。

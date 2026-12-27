@@ -6,9 +6,9 @@ package ui
 // 表单。搜索框常显在侧栏里；侧栏收起时按 Ctrl/⌘+K 会先展开侧栏再聚焦搜索。
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/display"
+	"ada_chat/internal/lobe/feedback"
 )
 
 // handleShortcuts 处理一帧内的全局快捷键;没有按到任何键时是空操作。

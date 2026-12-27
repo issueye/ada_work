@@ -8,11 +8,11 @@ import (
 	"strconv"
 	"strings"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/field"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/action"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/field"
+	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"

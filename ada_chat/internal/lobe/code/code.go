@@ -10,6 +10,7 @@ import (
 	"ada_chat/internal/mui"
 
 	mmd "github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/syntax"
 )
 
 type Variant int
@@ -49,8 +50,36 @@ type Bounds struct{ X, Y, W, H float32 }
 // Pix 是像素尺寸占位。
 type Pix = float32
 
-// Theme 返回代码主题占位(nil:用 markdown 默认)。
-func Theme(tk *theme.Tokens) *mmd.Theme { return nil }
+// Theme 返回由令牌映射的代码语法色(markdown CodeColors)。
+func Theme(tk *theme.Tokens) *mmd.CodeColors {
+	cc := &mmd.CodeColors{Text: tk.Text}
+	set := func(kind syntax.TokenKind, col mui.Color) {
+		cc.Tokens[kind] = mmd.TokenStyle{Color: col}
+	}
+	set(syntax.TokenKeyword, tk.Info)
+	set(syntax.TokenType, tk.Warning)
+	set(syntax.TokenFunction, tk.Geekblue)
+	set(syntax.TokenVariable, tk.Text)
+	set(syntax.TokenProperty, tk.Volcano)
+	set(syntax.TokenConstant, tk.Warning)
+	set(syntax.TokenNumber, tk.Warning)
+	set(syntax.TokenString, tk.Success)
+	set(syntax.TokenEscape, tk.Success)
+	set(syntax.TokenRegexp, tk.Success)
+	set(syntax.TokenComment, tk.TextQuaternary)
+	set(syntax.TokenOperator, tk.TextSecondary)
+	set(syntax.TokenPunctuation, tk.TextSecondary)
+	set(syntax.TokenTag, tk.Error)
+	set(syntax.TokenAttribute, tk.Purple)
+	set(syntax.TokenMeta, tk.Purple)
+	set(syntax.TokenHeading, tk.Text)
+	set(syntax.TokenLink, tk.Link)
+	set(syntax.TokenCode, tk.Text)
+	set(syntax.TokenInserted, tk.Success)
+	set(syntax.TokenDeleted, tk.Error)
+	set(syntax.TokenInvalid, tk.Error)
+	return cc
+}
 
 // Highlighter 画代码块。
 func Highlighter(c *mui.Context, src string, p HighlighterProps) mui.Element {

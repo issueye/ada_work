@@ -1,9 +1,9 @@
 package kit
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	"github.com/oneo-me/onevra/source/components"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/overlay"
+	components "ada_chat/internal/onevra"
 )
 
 // menuItems 把宿主的菜单描述填入 Onevra Menu。Onevra 的菜单项只保留文字、

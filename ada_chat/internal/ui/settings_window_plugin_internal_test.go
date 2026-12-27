@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/plugins"

@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
-	"github.com/lobehub/lobe-mygo/pkg/code"
+	mui "ada_chat/internal/mui"
+	"github.com/egoist/mygo/ui/syntax"
+	"ada_chat/internal/lobe/code"
 
 	sk "ada_chat/internal/skins"
 )
@@ -77,7 +77,7 @@ func TestEmbeddedBowelSkinsBuildAccessibleThemes(t *testing.T) {
 					tk.BgElevated, tk.BgContainerSecondary, tk.PrimaryBg, tk.PrimaryBgHover)
 				for _, pair := range []struct {
 					name   string
-					fg, bg ui.Color
+					fg, bg mui.Color
 					want   float64
 				}{
 					{"primary foreground/fill", tk.PrimaryForeground, tk.Primary, 4.5},
@@ -90,7 +90,7 @@ func TestEmbeddedBowelSkinsBuildAccessibleThemes(t *testing.T) {
 				for _, bg := range surfaces {
 					for _, fg := range []struct {
 						name string
-						c    ui.Color
+						c    mui.Color
 					}{
 						{"text", tk.Text}, {"label", tk.TextLabel}, {"secondary", tk.TextSecondary},
 						{"description", tk.TextDescription}, {"tertiary", tk.TextTertiary},
@@ -100,7 +100,7 @@ func TestEmbeddedBowelSkinsBuildAccessibleThemes(t *testing.T) {
 						{"link", tk.Link}, {"link hover", tk.LinkHover}, {"link pressed", tk.LinkActive},
 						{"info text", tk.InfoText}, {"info text hover", tk.InfoTextHover},
 						{"info text pressed", tk.InfoTextActive},
-						{"syntax comment", code.Theme(tk).Tokens[editor.TokenComment].Color},
+						{"syntax comment", code.Theme(tk).Tokens[syntax.TokenComment].Color},
 						{"syntax keyword/info", tk.Info}, {"syntax string", tk.Success},
 						{"syntax type", tk.Warning}, {"syntax property/volcano", tk.Volcano},
 						{"syntax function/geekblue", tk.Geekblue}, {"syntax attribute/purple", tk.Purple},
@@ -117,7 +117,7 @@ func TestEmbeddedBowelSkinsBuildAccessibleThemes(t *testing.T) {
 				actual := code.Theme(tk)
 				for kind, style := range actual.Tokens {
 					color := style.Color
-					if color == (ui.Color{}) {
+					if color == (mui.Color{}) {
 						color = tk.Text
 					}
 					for _, bg := range skinCodeBackgrounds(tk) {
@@ -128,7 +128,7 @@ func TestEmbeddedBowelSkinsBuildAccessibleThemes(t *testing.T) {
 				}
 				// 中性/主色淡底的选中态由 PrimaryText 描边；通用控件边界只用于
 				// 纸面、卡片与浮层等中性表面。
-				for _, bg := range []ui.Color{tk.BgLayout, tk.BgContainer, tk.BgElevated, tk.FillTertiary} {
+				for _, bg := range []mui.Color{tk.BgLayout, tk.BgContainer, tk.BgElevated, tk.FillTertiary} {
 					if got := skinContrast(ControlBorder(tk), bg); got+0.005 < 3 {
 						t.Errorf("dark=%v control border on %v: %.2f < 3", dark, bg, got)
 					}
@@ -291,7 +291,7 @@ func TestRegisterInstalledReservedIDsAndExactTokenMetadata(t *testing.T) {
 		t.Fatalf("注册后修改输入包污染了目录名称: %q", got.Name)
 	}
 	tkOwned := ConfigForSkin("", "owned-copy").Tokens(false)
-	if tkOwned.BgLayout == ui.RGB(0, 0, 0) {
+	if tkOwned.BgLayout == mui.RGB(0, 0, 0) {
 		t.Fatal("注册后修改输入包调色板污染了已生效主题")
 	}
 
@@ -308,10 +308,10 @@ func TestRegisterInstalledReservedIDsAndExactTokenMetadata(t *testing.T) {
 	if got := AccentOf(tka); got != "skin:collision-a" {
 		t.Fatalf("甲包 AccentOf=%q, 不应串包", got)
 	}
-	if got, want := ControlBorder(tka), ui.Hex("#666666"); got != want {
+	if got, want := ControlBorder(tka), mui.Hex("#666666"); got != want {
 		t.Fatalf("甲包控件边界=%v, want %v（被乙包的元数据覆盖）", got, want)
 	}
-	if got, want := ControlBorder(tkb), ui.Hex("#807050"); got != want {
+	if got, want := ControlBorder(tkb), mui.Hex("#807050"); got != want {
 		t.Fatalf("乙包控件边界=%v, want %v", got, want)
 	}
 	if got := FlatTokensOf(tka)["panel"]; got != hexOf(tka.BgContainer) {

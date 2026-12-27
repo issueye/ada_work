@@ -8,8 +8,8 @@ import (
 	"image/draw"
 	"testing"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/markdown"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/markdown"
 )
 
 func renderMarkdownPixels(src string) *image.RGBA {

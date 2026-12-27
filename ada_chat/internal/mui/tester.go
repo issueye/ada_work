@@ -40,14 +40,14 @@ func (t *Tester) Frame()                 { t.t.Frame() }
 func (t *Tester) Advance(d time.Duration) { t.t.Advance(d) }
 func (t *Tester) FramePending() bool     { return t.t.FrameRequested() }
 func (t *Tester) Click(s string) error   { return t.t.Click(s) }
-func (t *Tester) ClickAt(p Point)        { t.t.ClickAt(p) }
+func (t *Tester) ClickAt(x, y float32)   { t.t.ClickAt(Point{X: x, Y: y}) }
 func (t *Tester) RightClick(s string) error { return t.t.RightClick(s) }
 func (t *Tester) Hover(s string) error   { return t.t.Hover(s) }
-func (t *Tester) Move(p Point)           { t.t.MoveTo(p) }
+func (t *Tester) Move(x, y float32)      { t.t.MoveTo(Point{X: x, Y: y}) }
 func (t *Tester) MoveTo(p Point)         { t.t.MoveTo(p) }
 func (t *Tester) Key(mods Modifiers, key Key) { t.t.Key(mods, key) }
 func (t *Tester) Type(s string)          { t.t.Type(s) }
-func (t *Tester) Scroll(p Point, dx, dy float32) { t.t.Scroll(p, dx, dy) }
+func (t *Tester) Scroll(x, y, dx, dy float32) { t.t.Scroll(Point{X: x, Y: y}, dx, dy) }
 func (t *Tester) Drag(from, to Point)    { t.t.Drag(from, to) }
 func (t *Tester) Find(s string) (Rect, bool) { return t.t.Find(s) }
 func (t *Tester) Texts() []string        { return t.t.Texts() }

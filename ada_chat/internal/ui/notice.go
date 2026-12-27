@@ -4,9 +4,9 @@ package ui
 // 提问弹窗已交给 ada_t 插件(chat-ask),这里只留单向通知。
 
 import (
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"ada_chat/internal/lobe/feedback"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 )

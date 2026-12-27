@@ -12,15 +12,15 @@ import (
 	"strconv"
 	"strings"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/field"
-	"github.com/lobehub/lobe-mygo/pkg/form"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/action"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/field"
+	"ada_chat/internal/lobe/form"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/overlay"
+	"ada_chat/internal/lobe/theme"
+	components "ada_chat/internal/onevra"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -222,7 +222,7 @@ func (u *UI) settingsCategories(f *form.Form[app.Prefs]) []components.SettingsCa
 			Description: "你在对话里的显示名称", Groups: u.settingsProfileGroups(f),
 		},
 		{
-			ID: "agent", Title: "Agent", Section: "常用", Icon: lucide.Cpu(),
+			ID: "agent", Title: "Agent", Section: "常用", Icon: lucide.CPU(),
 			Description: "RPC Agent 的可执行文件与 preset 路径", Groups: u.settingsAgentGroups(f),
 		},
 		{

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/design"
 )

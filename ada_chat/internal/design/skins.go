@@ -16,9 +16,9 @@ import (
 	"strings"
 	"sync"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 	adat "github.com/issueye/ada_t/lobe"
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
+	lobetheme "ada_chat/internal/lobe/theme"
 
 	sk "ada_chat/internal/skins"
 )

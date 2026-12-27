@@ -8,11 +8,11 @@ package ui
 // 需要立刻看到的状态仍用可见文字,不藏进 tooltip。
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/form"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/form"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"ada_chat/internal/lobe/overlay"
+	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"

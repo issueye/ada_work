@@ -3,11 +3,11 @@ package kit
 // feedback.go 把宿主里仍在使用的 Lobe 提示与等待指示器换成 Onevra 组件。
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	"github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/overlay"
+	"ada_chat/internal/lobe/theme"
+	components "ada_chat/internal/onevra"
 )
 
 // Tooltip 使用 Onevra Tooltip(玻璃浮层 + 自动无障碍描述),并保留调用方旧的

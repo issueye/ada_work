@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	mui "github.com/egoist/mygo/ui"
+	mui "ada_chat/internal/mui"
 )
 
 // WindowOptions 是打开窗口时的参数：尺寸、自绘标题栏和画这一页的视图。

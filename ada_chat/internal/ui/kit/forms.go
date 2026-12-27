@@ -6,11 +6,11 @@ package kit
 // 输入法、焦点、校验错误与表单字段绑定仍由 MyGo 的输入基元负责。
 
 import (
-	mui "github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/field"
-	ltheme "github.com/lobehub/lobe-mygo/pkg/theme"
-	"github.com/oneo-me/onevra/source/components"
-	lucide "github.com/oneo-me/onevra/source/icons/lucide"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/lobe/field"
+	ltheme "ada_chat/internal/lobe/theme"
+	components "ada_chat/internal/onevra"
+	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/design"
 )
@@ -143,7 +143,7 @@ func Select(c *mui.Context, selected *string, p field.SelectProps) mui.Element {
 				}
 				components.Text(c, opt.Label).Grow(1).Shrink(1).MinWidth(0).FontSize(13).SingleLine()
 				if opt.Value == *selected {
-					components.Icon(c, lucide.Check).Size(14, 14).TextColor(tk.PrimaryText).Shrink(0)
+					components.Icon(c, lucide.Check()).Size(14, 14).TextColor(tk.PrimaryText).Shrink(0)
 				}
 			})
 		}
