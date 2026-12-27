@@ -198,3 +198,128 @@ func TestCompactionBasicTSEmptySummaryFallback(t *testing.T) {
 		t.Fatalf("摘要应被截断到 12 字,实际 %d: %q", got, payload.Summary)
 	}
 }
+
+// runCompactionForTest 装 compaction-basic、灌事件、压缩一次,返回摘要正文。
+func runCompactionForTest(t *testing.T, cfg map[string]any, events []session.Event) string {
+	t.Helper()
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinReadyOK(t, app, "seam-session", nil)
+	mountBuiltinReadyOK(t, app, "session-memory", nil)
+	mountInto(t, app, "../../plugins/core/compaction-basic", cfg)
+	s := openMemorySession(t, app)
+	for _, ev := range events {
+		if _, err := s.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := kernaltest.Service[compactionService](t, app, "compaction")
+	if err := c.Compact(context.Background(), s, nil); err != nil {
+		t.Fatalf("压缩失败: %v", err)
+	}
+	evs, _ := s.Events(0, 0)
+	last := evs[len(evs)-1]
+	if last.Type != session.TypeCompactSummary {
+		t.Fatalf("应追加摘要事件,实际 %s", last.Type)
+	}
+	var payload struct {
+		Summary string `json:"summary"`
+	}
+	if err := json.Unmarshal(last.Data, &payload); err != nil {
+		t.Fatal(err)
+	}
+	return payload.Summary
+}
+
+func userEvents(t *testing.T, texts ...string) []session.Event {
+	t.Helper()
+	out := make([]session.Event, 0, len(texts))
+	for _, text := range texts {
+		out = append(out, userMessageEvent(t, text))
+	}
+	return out
+}
+
+// 记忆批 B:容量按 rune 计——中文摘要不再被字节口径压到约 1/3;
+// 对话行留尾部丢中间并明示省略条数。
+func TestCompactionSummaryChineseCapacityKeepsTail(t *testing.T) {
+	var texts []string
+	for i := 0; i < 20; i++ {
+		texts = append(texts, strings.Repeat("中文进展记录", 10)+string(rune('a'+i)))
+	}
+	summary := runCompactionForTest(t,
+		map[string]any{"keepRecent": 2, "maxSummaryRune": 600},
+		userEvents(t, texts...))
+	if got := len([]rune(summary)); got > 600 {
+		t.Fatalf("摘要应 ≤600 rune,实际 %d", got)
+	}
+	// 旧口径字节混算只能装约 200 rune;新口径应接近装满。
+	if got := len([]rune(summary)); got < 450 {
+		t.Fatalf("中文容量被压低:摘要只有 %d rune,应接近 600 上限:%q", got, summary)
+	}
+	// 留尾部:折叠段最后一条(第 18 条,下标 r)在,最旧一条不在。
+	if !strings.Contains(summary, "中文进展记录r") && !strings.Contains(summary, "r\n") {
+		t.Fatalf("应保留折叠段尾部进展:%q", summary)
+	}
+	if strings.Contains(summary, "记录a\n") || strings.HasPrefix(summary, "user: 中文进展记录中文进展记录中文进展记录中文进展记录中文进展记录中文进展记录中文进展记录中文进展记录中文进展记录中文进展记录a") {
+		t.Fatalf("不应留最旧开场白丢中间:%q", summary)
+	}
+	if !strings.Contains(summary, "中间省略") {
+		t.Fatalf("省略应明示条数:%q", summary)
+	}
+}
+
+// 记忆批 B:user 行剥宿主 preamble,只留原话;整条注入不占行。
+func TestCompactionSummaryStripsPreamble(t *testing.T) {
+	preamble := "【常驻记忆】以下是你的分层记忆块。\n- 用户偏好简体中文\n\n" +
+		"【机器人模式】像同事接活一样先确认。\n\n【任务契约】目标:改压缩\n\n"
+	texts := []string{
+		preamble + "真正的用户问题一:为什么摘要丢了尾部",
+		"【常驻记忆】只有注入没有原话",
+		"普通问题二",
+		"普通问题三",
+		"保留段一", "保留段二",
+	}
+	summary := runCompactionForTest(t,
+		map[string]any{"keepRecent": 2, "maxSummaryRune": 1024},
+		userEvents(t, texts...))
+	if !strings.Contains(summary, "真正的用户问题一") {
+		t.Fatalf("应保留用户原话:%q", summary)
+	}
+	for _, bad := range []string{"常驻记忆", "机器人模式", "任务契约", "只有注入没有原话"} {
+		if strings.Contains(summary, bad) {
+			t.Fatalf("preamble 不应进摘要(%q):%q", bad, summary)
+		}
+	}
+}
+
+// 记忆批 B:旧摘要只留最新一份并入,不叠加;plan 状态快照优先保留。
+func TestCompactionSummaryLatestOldSummaryAndPlanSnapshot(t *testing.T) {
+	planData, _ := json.Marshal(map[string]any{"steps": []map[string]any{
+		{"id": "s1", "content": "修压缩容量口径", "status": "completed", "evidence": "go test 绿"},
+		{"id": "s2", "content": "真机验证", "status": "in_progress"},
+	}})
+	// 真实形态:摘要事件 seq 大于它折叠的 upTo;两份旧摘要都在
+	// 上次边界之后,新摘要只应并入最新一份。
+	old1, _ := json.Marshal(map[string]any{"upTo": 1, "summary": "最旧摘要标记甲"})
+	old2, _ := json.Marshal(map[string]any{"upTo": 1, "summary": "最新旧摘要标记乙"})
+	events := []session.Event{
+		userMessageEvent(t, "已被旧摘要折叠的问题"),
+		{Type: session.TypeCompactSummary, Data: old1},
+		{Type: session.TypeCompactSummary, Data: old2},
+		{Type: "plugin:plan/updated", Data: planData},
+	}
+	events = append(events, userEvents(t, "问题一", "问题二", "问题三", "保留一", "保留二")...)
+	summary := runCompactionForTest(t,
+		map[string]any{"keepRecent": 2, "maxSummaryRune": 1024}, events)
+	if strings.Contains(summary, "最旧摘要标记甲") {
+		t.Fatalf("旧摘要不应叠加,只留最新:%q", summary)
+	}
+	if !strings.Contains(summary, "最新旧摘要标记乙") {
+		t.Fatalf("最新旧摘要应并入:%q", summary)
+	}
+	for _, want := range []string{"状态快照", "修压缩容量口径", "真机验证", "go test 绿"} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("状态快照应含 %q:%q", want, summary)
+		}
+	}
+}
