@@ -185,7 +185,7 @@ func (c *Context) runFrame() {
 // field.Input/TextArea 返回描边容器,页面在容器上 .Label(...),
 // 点击应落在里面的输入框/开关上而不是被它盖住的容器。
 func inheritLabel(n *vnode) {
-	if n.label == "" {
+	if n.label == "" && n.placeholder == "" {
 		return
 	}
 	switch n.kind {
@@ -201,6 +201,12 @@ func inheritLabel(n *vnode) {
 				if ch.label == "" {
 					return ch
 				}
+				continue
+			}
+			// 子树根自带标签时不越过它抢里面的控件
+			// (弹窗标题不能继承给名称输入框)。
+			if ch.label != "" {
+				continue
 			}
 			if got := find(ch); got != nil {
 				return got
@@ -209,8 +215,13 @@ func inheritLabel(n *vnode) {
 		return nil
 	}
 	if t := find(n); t != nil {
-		t.label = n.label
-		n.label = ""
+		if n.label != "" {
+			t.label = n.label
+			n.label = ""
+		}
+		if n.placeholder != "" && t.placeholder == "" {
+			t.placeholder = n.placeholder
+		}
 	}
 }
 
