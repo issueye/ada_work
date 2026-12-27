@@ -36,14 +36,22 @@ func NewTesterWith(view func(c *Context), width, height int, o TesterOptions) *T
 // Context 返回测试上下文(注入事件/查状态)。
 func (t *Tester) Context() *Context { return t.c }
 
-func (t *Tester) Frame()                 { t.t.Frame() }
-func (t *Tester) Advance(d time.Duration) { t.t.Advance(d) }
+// Frame 跑下一帧:先重跑页面描述(旧 immediate 每帧重画,外部状态
+// 变化如插件占页靠下一帧拾取),再让 beta 布局绘制。
+func (t *Tester) Frame() {
+	t.c.bump()
+	t.t.Frame()
+}
+func (t *Tester) Advance(d time.Duration) {
+	t.t.Advance(d)
+	t.c.bump()
+}
 func (t *Tester) FramePending() bool     { return t.t.FrameRequested() }
 // visibleCenter 找同名可见节点中心:关闭的菜单项也留在无障碍树里
 // (零尺寸),beta Click 会先命中它而报被盖住;回退按坐标点可见的那个。
 func (t *Tester) visibleCenter(s string) (Point, bool) {
 	for _, a := range t.t.AccessAll() {
-		if a.Name == s && a.Bounds.W > 0 && a.Bounds.H > 0 && !a.Offscreen {
+		if a.Name == s && a.Bounds.W > 0 && a.Bounds.H > 0 && a.Bounds.X >= 0 && a.Bounds.Y >= 0 {
 			return Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2}, true
 		}
 	}
