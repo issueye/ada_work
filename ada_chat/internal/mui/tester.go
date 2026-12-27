@@ -39,10 +39,48 @@ func (t *Tester) Context() *Context { return t.c }
 func (t *Tester) Frame()                 { t.t.Frame() }
 func (t *Tester) Advance(d time.Duration) { t.t.Advance(d) }
 func (t *Tester) FramePending() bool     { return t.t.FrameRequested() }
-func (t *Tester) Click(s string) error   { return t.t.Click(s) }
+// visibleCenter 找同名可见节点中心:关闭的菜单项也留在无障碍树里
+// (零尺寸),beta Click 会先命中它而报被盖住;回退按坐标点可见的那个。
+func (t *Tester) visibleCenter(s string) (Point, bool) {
+	for _, a := range t.t.AccessAll() {
+		if a.Name == s && a.Bounds.W > 0 && a.Bounds.H > 0 && !a.Offscreen {
+			return Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2}, true
+		}
+	}
+	return Point{}, false
+}
+
+func (t *Tester) Click(s string) error {
+	if err := t.t.Click(s); err != nil {
+		if p, ok := t.visibleCenter(s); ok {
+			t.t.ClickAt(p)
+			return nil
+		}
+		return err
+	}
+	return nil
+}
 func (t *Tester) ClickAt(x, y float32)   { t.t.ClickAt(Point{X: x, Y: y}) }
-func (t *Tester) RightClick(s string) error { return t.t.RightClick(s) }
-func (t *Tester) Hover(s string) error   { return t.t.Hover(s) }
+func (t *Tester) RightClick(s string) error {
+	if err := t.t.RightClick(s); err != nil {
+		if p, ok := t.visibleCenter(s); ok {
+			t.t.RightClickAt(p)
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+func (t *Tester) Hover(s string) error {
+	if err := t.t.Hover(s); err != nil {
+		if p, ok := t.visibleCenter(s); ok {
+			t.t.MoveTo(p)
+			return nil
+		}
+		return err
+	}
+	return nil
+}
 func (t *Tester) Move(x, y float32)      { t.t.MoveTo(Point{X: x, Y: y}) }
 func (t *Tester) MoveTo(p Point)         { t.t.MoveTo(p) }
 func (t *Tester) Key(mods Modifiers, key Key) { t.t.Key(mods, key) }

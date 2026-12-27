@@ -229,6 +229,9 @@ type Context struct {
 
 	// 输入框信号与外部 *string 的同步影子。
 	inputs map[string]*inputState
+	// 开关用户切换的待定值:下一帧描述构造开关时回填绑定变量
+	// (页面常用局部副本 agent:=mode; Switch(&agent); if agent!=mode)。
+	pendingBool map[string]bool
 
 	// 浮层(Overlay/Modal/Popover/Toast)收集:帧末挂到根的 overlay 子树。
 	overlays []*vnode
@@ -284,6 +287,7 @@ func newContext(view func(c *Context)) *Context {
 		states:       map[string]*nodeState{},
 		seen:         map[string]bool{},
 		inputs:       map[string]*inputState{},
+		pendingBool:  map[string]bool{},
 		now:          time.Now(),
 	}
 }
@@ -292,9 +296,18 @@ func newContext(view func(c *Context)) *Context {
 func (c *Context) mount() {
 	c.beta = ui.Current()
 	root := c.stateFor("root", "column")
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		c.renderKids(root)
-	})
+	// 根可聚焦并自动聚焦:无输入框聚焦时全局快捷键(↑↓/Esc/Ctrl+K)
+	// 也能到达;输入框聚焦时未消费的键冒泡到根。
+	ui.Column().Focusable().AutoFocus().
+		Style(style.Width(style.Fill), style.Height(style.Fill)).
+		OnKey(func(ev ui.KeyEvent) bool {
+			c.shortcuts[shortcutKey{ev.Mods, ev.Key}] = true
+			c.bump()
+			return false
+		}).
+		Children(func() {
+			c.renderKids(root)
+		})
 	// 全局按键:窗口级快捷键与 Escape 等经根元素 OnKey 收集。
 	ui.Effect(func() {
 		c.version.Get()

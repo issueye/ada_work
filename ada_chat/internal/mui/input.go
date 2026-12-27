@@ -196,6 +196,7 @@ func (c *Context) bindBool(st *nodeState, sig *ui.Signal[bool], get func(*vnode)
 			return
 		}
 		shadow = v
+		c.pendingBool[key] = v
 		if p := st.props.Peek(); p != nil {
 			if target := get(p); target != nil {
 				*target = v
@@ -314,4 +315,15 @@ func List(c *Context, s *ListState, n int, row ...func(int)) Element {
 type TabsParts struct {
 	Bar  Element
 	List Element
+}
+
+// applyPendingBool 把用户切换的待定值回填到本帧绑定变量(只回填一次)。
+func (c *Context) applyPendingBool(key string, on *bool) {
+	if on == nil {
+		return
+	}
+	if v, ok := c.pendingBool[key]; ok {
+		*on = v
+		delete(c.pendingBool, key)
+	}
 }

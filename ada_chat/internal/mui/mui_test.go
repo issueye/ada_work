@@ -53,3 +53,55 @@ func TestReconcileClickAndInput(t *testing.T) {
 		t.Fatalf("展开后应出现, texts=%v", tt.Texts())
 	}
 }
+
+func TestNestedButtonClick(t *testing.T) {
+	outer, inner := 0, 0
+	tt := NewTester(func(c *Context) {
+		Column(c).Fill().Children(func() {
+			row := ButtonBase(c).Label("行").Row().Height(36).AlignItems(Center)
+			row.Children(func() {
+				Text(c, "小助手").Grow(1)
+				chev := ButtonBase(c).Label("展开会话").Size(22, 22).Shrink(0).Center()
+				chev.Children(func() { Icon(c, nil).FontSize(14) })
+				if chev.Clicked() {
+					inner++
+				}
+			})
+			if row.Clicked() {
+				outer++
+			}
+		})
+	}, 300, 200)
+	tt.Frame()
+	if err := tt.Click("展开会话"); err != nil {
+		t.Fatalf("click inner: %v", err)
+	}
+	tt.Frame()
+	if inner != 1 || outer != 0 {
+		t.Fatalf("inner=%d outer=%d", inner, outer)
+	}
+}
+
+func TestSidebarLayout(t *testing.T) {
+	tt := NewTester(func(c *Context) {
+		Row(c).Fill().AlignItems(Stretch).Children(func() {
+			Row(c).Width(240).Shrink(0).Children(func() {
+				Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					Column(c).Fill().Children(func() {
+						Text(c, "头部")
+			Scroll(c).Grow(1).Basis(0).Children(func() {
+				Column(c).Children(func() { Text(c, "机器人行") })
+			})
+						Text(c, "底部")
+					})
+				})
+			})
+			Column(c).Grow(1).Children(func() { Text(c, "对话") })
+		})
+	}, 980, 760)
+	tt.Frame()
+	for _, name := range []string{"头部", "机器人行", "底部"} {
+		info, ok := tt.Access(name)
+		t.Logf("%s ok=%v bounds=%+v", name, ok, info.Bounds)
+	}
+}

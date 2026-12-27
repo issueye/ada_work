@@ -181,8 +181,42 @@ func (c *Context) runFrame() {
 }
 
 // reconcile 把描述节点同步进 retained 状态(递归)。
+// inheritLabel 把容器上的 Label 转给首个无标签的交互子控件:
+// field.Input/TextArea 返回描边容器,页面在容器上 .Label(...),
+// 点击应落在里面的输入框/开关上而不是被它盖住的容器。
+func inheritLabel(n *vnode) {
+	if n.label == "" {
+		return
+	}
+	switch n.kind {
+	case "row", "column", "box":
+	default:
+		return
+	}
+	var find func(*vnode) *vnode
+	find = func(x *vnode) *vnode {
+		for _, ch := range x.children {
+			switch ch.kind {
+			case "input", "textarea", "switch", "checkbox", "radio":
+				if ch.label == "" {
+					return ch
+				}
+			}
+			if got := find(ch); got != nil {
+				return got
+			}
+		}
+		return nil
+	}
+	if t := find(n); t != nil {
+		t.label = n.label
+		n.label = ""
+	}
+}
+
 func (c *Context) reconcile(st *nodeState, n *vnode) {
 	c.seen[st.key] = true
+	inheritLabel(n)
 	st.props.Set(n)
 	if st.textSig.Peek() != n.text {
 		st.textSig.Set(n.text)
@@ -275,15 +309,15 @@ func (c *Context) renderNode(st *nodeState) {
 		el = c.renderInput(st, n)
 	case "checkbox":
 		sig := ui.NewSignal(false)
-		el = ui.CheckboxBase(sig)
+		el = ui.Checkbox(sig, "")
 		c.bindBool(st, sig, func(p *vnode) *bool { return p.boolVal })
 	case "switch":
 		sig := ui.NewSignal(false)
-		el = ui.SwitchBase(sig)
+		el = ui.Switch(sig, "")
 		c.bindBool(st, sig, func(p *vnode) *bool { return p.boolVal })
 	case "radio":
 		sig := ui.NewSignal(false)
-		el = ui.CheckboxBase(sig) // 视觉由页面自绘,此处只占命中/无障碍
+		el = ui.CheckboxBase(sig).Style(style.Width(18), style.Height(18)) // 视觉由页面自绘,此处只占命中/无障碍
 		c.bindRadio(st, sig)
 	case "custom":
 		el = ui.Box()
@@ -321,10 +355,14 @@ func (c *Context) renderNode(st *nodeState) {
 func (c *Context) finish(st *nodeState, el ui.Element) {
 	el.Style(style.Dynamic(func() style.Attr {
 		p := st.props.Get()
+		// beta Row 默认交叉轴居中,旧 mygo 是 Stretch:侧栏面板行
+		// 不拉伸会让整列塌成内容高并居中。默认 Stretch,页面
+		// AlignItems 显式覆盖(后写的 attr 胜)。
+		base := []style.Attr{style.Align(style.Stretch), style.Justify(style.Start)}
 		if p == nil || len(p.attrs) == 0 {
-			return style.Of()
+			return style.Of(base...)
 		}
-		return style.Of(p.attrs...)
+		return style.Of(append(base, p.attrs...)...)
 	}))
 	el.Label(func() string {
 		p := st.props.Get()
@@ -386,7 +424,11 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 		}
 	})
 	key := st.key
-	el.OnClick(func() {
+	// 开关/单选/输入的 OnClick 槽被 beta 控件自身占用(切换/聚焦),
+	// 覆盖会让它点不动;click 由 bindBool/bindRadio 的变化补发。
+	if st.kind != "checkbox" && st.kind != "switch" && st.kind != "radio" &&
+		st.kind != "input" && st.kind != "textarea" {
+		el.OnClick(func() {
 		p := st.props.Peek()
 		if p != nil && p.disabled {
 			return
@@ -395,8 +437,9 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 		if p != nil && p.onClick != nil {
 			p.onClick()
 		}
-		c.bump()
-	})
+			c.bump()
+		})
+	}
 	el.OnHover(func(in bool) {
 		if c.hovered[key] != in {
 			c.hovered[key] = in

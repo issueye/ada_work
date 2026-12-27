@@ -48,7 +48,10 @@ func RichText(c *Context, spans ...Span) Element {
 	return c.add(&vnode{kind: "richtext", spans: spans})
 }
 
-func Icon(c *Context, s *SVG) Element { return c.add(&vnode{kind: "icon", svg: s}) }
+func Icon(c *Context, s *SVG) Element {
+	e := c.add(&vnode{kind: "icon", svg: s})
+	return e.attr(style.Width(16), style.Height(16))
+}
 
 func Image(c *Context, src ImageSource) Element {
 	return c.add(&vnode{kind: "image", src: src})
@@ -77,11 +80,13 @@ func TextArea(c *Context, value *string) Element  { return TextAreaBase(c, value
 // CheckboxBase/SwitchBase 是绑定 *bool 的开关。
 func CheckboxBase(c *Context, on *bool) Element {
 	e := c.add(&vnode{kind: "checkbox", boolVal: on})
+	c.applyPendingBool(e.n.key, on)
 	e.n.role, e.n.roleSet = RoleCheckBox, true
 	return e
 }
 func SwitchBase(c *Context, on *bool) Element {
 	e := c.add(&vnode{kind: "switch", boolVal: on})
+	c.applyPendingBool(e.n.key, on)
 	e.n.role, e.n.roleSet = RoleSwitch, true
 	return e
 }
@@ -448,11 +453,17 @@ func (e Element) Column() Element {
 func (e Element) Center() Element {
 	return e.attr(style.Align(style.Center), style.Justify(style.Center))
 }
+// Fill 铺满父容器:beta 的 Width/Height Fill 是百分比,父高不定
+// 时塌成 0(侧栏滚动区);flex Grow+Basis0+Stretch 才是旧语义。
 func (e Element) Fill() Element {
 	return e.attr(style.Width(style.Fill), style.Height(style.Fill))
 }
-func (e Element) FillWidth() Element  { return e.attr(style.Width(style.Fill)) }
-func (e Element) FillHeight() Element { return e.attr(style.Height(style.Fill)) }
+func (e Element) FillWidth() Element {
+	return e.attr(style.Width(style.Fill), style.AlignSelf(style.Stretch))
+}
+func (e Element) FillHeight() Element {
+	return e.attr(style.Height(style.Fill), style.AlignSelf(style.Stretch))
+}
 func (e Element) Width(v float32) Element {
 	return e.attr(style.Width(style.Px(v)))
 }
@@ -507,7 +518,13 @@ func (e Element) TextAlign(a Align) Element {
 }
 func (e Element) Background(c Color) Element { return e.attr(style.Background(c)) }
 func (e Element) TextColor(c Color) Element  { return e.attr(style.TextColor(c)) }
-func (e Element) FontSize(v float32) Element { return e.attr(style.FontSize(v)) }
+func (e Element) FontSize(v float32) Element {
+	if e.n.kind == "icon" {
+		// beta Icon 按 Width/Height 定尺寸,FontSize 不生效。
+		return e.attr(style.Width(v), style.Height(v), style.FontSize(v))
+	}
+	return e.attr(style.FontSize(v))
+}
 func (e Element) FontWeight(w int) Element {
 	return e.attr(style.FontWeight(style.Weight(w)))
 }
