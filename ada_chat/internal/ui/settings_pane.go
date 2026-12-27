@@ -12,15 +12,15 @@ import (
 	"strconv"
 	"strings"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/field"
 	"ada_chat/internal/lobe/form"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/overlay"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 	components "ada_chat/internal/onevra"
+	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -250,7 +250,7 @@ func (u *UI) settingsCategories(f *form.Form[app.Prefs]) []components.SettingsCa
 			ID: "plugin-settings", Title: "插件设置", Section: "高级", Icon: lucide.Puzzle(),
 			Description: "插件通过 host.* 服务读取会话与设置；能力白名单由 plugin.json 决定",
 			Groups: []components.SettingsGroup{{ID: "plugins", Items: []components.SettingsItem{{
-				ID: "plugin-tabs", Title: "扩展设置",
+				ID: "plugin-tabs", Title: "扩展设置", Stacked: true,
 				Description: "由已安装插件贡献的设置页签", Keywords: []string{"插件", "host", "plugin.json"},
 				Content: func(c *mui.Context) { u.pluginSettingsPane(c) },
 			}}}},
@@ -540,7 +540,7 @@ func (u *UI) settingsSkillAuditGroups(f *form.Form[app.Prefs]) []components.Sett
 			},
 		},
 		{
-			ID: "skill-audit-status", Title: "自检状态",
+			ID: "skill-audit-status", Title: "自检状态", Stacked: true,
 			Description: "最近一次自检结果与概览",
 			Keywords:    []string{"自检完成", "最近一次", "报告", "状态"},
 			Content: func(c *mui.Context) {

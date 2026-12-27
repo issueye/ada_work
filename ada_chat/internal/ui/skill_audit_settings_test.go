@@ -44,6 +44,10 @@ func TestSettingsSkillAuditFieldsSave(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
+	// 自检状态整行堆叠:标题不能被内容压成一字宽竖排。
+	if r, ok := tt.Find("自检状态"); !ok || r.W < 40 {
+		t.Fatalf("自检状态标题几何异常: ok=%v rect=%+v", ok, r)
+	}
 	shotSettings(t, tt, "settings-skill-audit.png")
 	u.skillAuditOnDraft = false
 	u.skillAuditHoursDraft = "24"

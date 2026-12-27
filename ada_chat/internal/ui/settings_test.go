@@ -58,9 +58,19 @@ func TestUserPopoverHasSettingsEntries(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	for _, label := range []string{"供应商", "常规设置"} {
-		if _, ok := tt.Find(label); !ok {
+	for _, label := range []string{"供应商", "常规设置", "运行日志", "记忆"} {
+		r, ok := tt.Find(label)
+		if !ok {
 			t.Fatalf("Popover 里缺少入口 %q", label)
+		}
+		// 菜单贴侧栏用户区上方:右缘不越侧栏(240),底缘在用户行之上。
+		if r.X+r.W > 240 {
+			t.Fatalf("菜单项 %q 右缘越出侧栏: %+v", label, r)
+		}
+	}
+	if user, ok := tt.Find("老王"); ok {
+		if r, ok := tt.Find("记忆"); ok && r.Y+r.H > user.Y {
+			t.Fatalf("菜单底项压住用户行: menu=%+v user=%+v", r, user)
 		}
 	}
 	if _, ok := tt.Find("Agent"); ok {

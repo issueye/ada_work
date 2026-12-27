@@ -169,7 +169,18 @@ func Popover(c *Context, anchor Element, open *bool, fn func()) Element {
 			*open = false
 			c.Invalidate()
 		}
-		panel := Box(c).Absolute().Left(12).Bottom(64).ZIndex(10)
+		// 面板贴锚点上方:锚点上一帧盒子定左缘与底边(overlay 根是全窗)。
+		// 首帧锚点未挂载时回落左下角,下一帧自会校正。
+		left, bottom := float32(12), float32(64)
+		if b := anchor.Bounds(); b.W > 0 && b.H > 0 {
+			_, h := c.Size()
+			left = b.X
+			bottom = h - b.Y + 6
+			if bottom < 6 {
+				bottom = 6
+			}
+		}
+		panel := Box(c).Absolute().Left(left).Bottom(bottom).ZIndex(10)
 		panel.n.role, panel.n.roleSet = RolePopup, true
 		panel.Children(fn)
 		if c.Shortcut(0, KeyEscape) {
@@ -229,6 +240,7 @@ func (e Element) Hovered() bool {
 func (e Element) Pressed() bool {
 	return e.n != nil && e.c != nil && e.c.pressed[e.n.key]
 }
+
 // Focused/Changed/Submitted 查自身或后代:kit.Input 返回描边容器,
 // 焦点/变化发生在里面的输入框上。
 func (e Element) anyDescendant(m map[string]bool) bool {
@@ -507,6 +519,7 @@ func (e Element) Column() Element {
 func (e Element) Center() Element {
 	return e.attr(style.Align(style.Center), style.Justify(style.Center))
 }
+
 // Fill 铺满父容器:beta 的 Width/Height Fill 是百分比,父高不定
 // 时塌成 0(侧栏滚动区);flex Grow+Basis0+Stretch 才是旧语义。
 func (e Element) Fill() Element {
@@ -559,8 +572,8 @@ func (e Element) PaddingEnd(v float32) Element { return e.attr(style.PaddingEnd(
 func (e Element) Margin(v ...float32) Element {
 	return e.attr(style.Margin(style.Pad(v...)))
 }
-func (e Element) MarginX(v float32) Element { return e.attr(style.MarginX(v)) }
-func (e Element) MarginY(v float32) Element { return e.attr(style.MarginY(v)) }
+func (e Element) MarginX(v float32) Element  { return e.attr(style.MarginX(v)) }
+func (e Element) MarginY(v float32) Element  { return e.attr(style.MarginY(v)) }
 func (e Element) AlignItems(a Align) Element { return e.attr(style.Align(a)) }
 func (e Element) AlignSelf(a Align) Element  { return e.attr(style.AlignSelf(a)) }
 func (e Element) AlignContent(a Align) Element {
@@ -582,7 +595,7 @@ func (e Element) FontSize(v float32) Element {
 func (e Element) FontWeight(w int) Element {
 	return e.attr(style.FontWeight(style.Weight(w)))
 }
-func (e Element) Bold() Element { return e.attr(style.FontWeight(style.Bold)) }
+func (e Element) Bold() Element              { return e.attr(style.FontWeight(style.Bold)) }
 func (e Element) Font(family string) Element { return e.attr(style.Font(family)) }
 func (e Element) LineHeight(m float32) Element {
 	return e.attr(style.LineHeight(m))
@@ -662,7 +675,6 @@ func (e Element) ScrollIntoView() Element {
 	return e
 }
 func (e Element) StyleAttr(a ...style.Attr) Element { return e.attr(a...) }
-
 
 // KeyID 返回节点身份 key(替代件存帧外状态用)。
 func (e Element) KeyID() string {

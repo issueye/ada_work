@@ -5,17 +5,17 @@ import (
 	"strings"
 	"time"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/field"
 	"ada_chat/internal/lobe/layout"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/motion"
 	"ada_chat/internal/lobe/overlay"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 	components "ada_chat/internal/onevra"
+	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -564,7 +564,9 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 			u.userMenu = !u.userMenu
 		}
 		mui.Popover(c, user, &u.userMenu, func() {
-			mui.Column(c).Gap(spaceXS).Width(300).Padding(spaceSM).Children(func() {
+			mui.Column(c).Gap(spaceXS).Width(u.sidebarWidth-16).Padding(spaceSM).
+				Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(8).
+				Shadow(0, 8, 24, 0, mui.Hex("#000000").Alpha(0.18)).Children(func() {
 				// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
 				// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
 				u.menuRow(c, tk, lucide.CPU(), "供应商", "模型", u.openProviderSettings)

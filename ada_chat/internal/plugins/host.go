@@ -23,9 +23,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 
 	"github.com/issueye/ada_t"
 	"github.com/issueye/ada_t/backend/embed"
@@ -946,7 +946,11 @@ func (h *Host) Draw(c *mui.Context, slot string) {
 				continue
 			}
 		}
-		mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
+		el := mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
+		if slot == SlotPageMain {
+			// 整页插件要确定高度链,否则其 Scroll/grow 塌成内容高。
+			el.Grow(1).Basis(0).MinHeight(0)
+		}
 		// 插件 ctx.toast 的提示由宿主展示
 		for _, msg := range h.embed.DrainToasts(v.ID) {
 			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
@@ -965,7 +969,9 @@ func (h *Host) DrawOwned(c *mui.Context, slot, owner string) bool {
 		if v.Plugin != owner {
 			continue
 		}
-		mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
+		// 独立窗口整窗承载:Custom 盒子必须吃满剩余高度,否则插件根
+		// Column fill 无确定高,内部 Scroll 塌成 0(PTY 输出区空白)。
+		mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) }).Grow(1).Basis(0).MinHeight(0)
 		for _, msg := range h.embed.DrainToasts(v.ID) {
 			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
 		}

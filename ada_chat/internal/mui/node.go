@@ -11,11 +11,11 @@ import (
 // vnode 是一帧描述里的一个节点:页面链式调用往它身上写属性,
 // Children 往它下面挂子节点。帧末整棵树与 retained 状态对账。
 type vnode struct {
-	key  string
-	kind string // column/row/box/text/icon/image/button/scroll/list/input/textarea/checkbox/switch/radio/custom/overlay...
-	text string
-	svg  *SVG
-	src  ImageSource
+	key   string
+	kind  string // column/row/box/text/icon/image/button/scroll/list/input/textarea/checkbox/switch/radio/custom/overlay...
+	text  string
+	svg   *SVG
+	src   ImageSource
 	spans []Span
 
 	attrs    []style.Attr
@@ -31,14 +31,14 @@ type vnode struct {
 	children []*vnode
 
 	// 输入类
-	input    *string
+	input       *string
 	placeholder string
-	password bool
-	multiline bool
-	submit   bool
+	password    bool
+	multiline   bool
+	submit      bool
 
 	// 开关/单选
-	boolVal *bool
+	boolVal  *bool
 	radioVal any
 	radioEq  func() bool
 	radioSet func()
@@ -53,24 +53,24 @@ type vnode struct {
 	customKey string
 
 	// 事件回调(帧内注册,beta 回调时执行并 bump)
-	onClick  func()
-	onChange func()
-	onSubmit func()
-	onKey    func(TextKey) bool
-	onPaste  func(string) bool
-	menu     func(m *Menu)
+	onClick     func()
+	onChange    func()
+	onSubmit    func()
+	onKey       func(TextKey) bool
+	onPaste     func(string) bool
+	menu        func(m *Menu)
 	contextMenu func(m *Menu)
 
-	passThrough bool
-	focusable   bool
-	autoFocus   bool
-	modal       bool
-	dragWindow  bool
-	maximizeBtn bool
-	selectable  bool
+	passThrough  bool
+	focusable    bool
+	autoFocus    bool
+	modal        bool
+	dragWindow   bool
+	maximizeBtn  bool
+	selectable   bool
 	unselectable bool
-	followEnd   bool
-	scrollState *ui.ScrollState
+	followEnd    bool
+	scrollState  *ui.ScrollState
 
 	// 浮层
 	overlay bool
@@ -367,14 +367,19 @@ func (c *Context) renderNode(st *nodeState) {
 		sig := ui.NewSignal(false)
 		el = ui.Checkbox(sig, "")
 		c.bindBool(st, sig, func(p *vnode) *bool { return p.boolVal })
+		el.Children(func() { c.renderKids(st) })
 	case "switch":
 		sig := ui.NewSignal(false)
 		el = ui.Switch(sig, "")
 		c.bindBool(st, sig, func(p *vnode) *bool { return p.boolVal })
+		el.Children(func() { c.renderKids(st) })
 	case "radio":
 		sig := ui.NewSignal(false)
-		el = ui.CheckboxBase(sig).Style(style.Width(18), style.Height(18)) // 视觉由页面自绘,此处只占命中/无障碍
+		// 视觉由页面自绘:子节点必须挂上 retained 树(皮肤格/色点勾/
+		// 图标选择器都靠它),尺寸由页面 attrs 定,不写死 18x18 裁掉内容。
+		el = ui.CheckboxBase(sig).Style(style.MinWidth(style.Px(18)), style.MinHeight(style.Px(18)))
 		c.bindRadio(st, sig)
+		el.Children(func() { c.renderKids(st) })
 	case "custom":
 		el = ui.Box()
 		el.Children(func() {
@@ -491,17 +496,23 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 	key := st.key
 	// 开关/单选/输入的 OnClick 槽被 beta 控件自身占用(切换/聚焦),
 	// 覆盖会让它点不动;click 由 bindBool/bindRadio 的变化补发。
-	if st.kind != "checkbox" && st.kind != "switch" && st.kind != "radio" &&
+	// DragWindow 句柄在 beta 里只在 flags 恰为 dragWindow 时才拖窗:
+	// 绑了 OnClick/OnPress 会多出 clickable 标记,拖拽永远不触发。
+	dragOnly := false
+	if n := st.props.Peek(); n != nil && n.dragWindow {
+		dragOnly = true
+	}
+	if !dragOnly && st.kind != "checkbox" && st.kind != "switch" && st.kind != "radio" &&
 		st.kind != "input" && st.kind != "textarea" {
 		el.OnClick(func() {
-		p := st.props.Peek()
-		if p != nil && p.disabled {
-			return
-		}
-		c.clicked[key]++
-		if p != nil && p.onClick != nil {
-			p.onClick()
-		}
+			p := st.props.Peek()
+			if p != nil && p.disabled {
+				return
+			}
+			c.clicked[key]++
+			if p != nil && p.onClick != nil {
+				p.onClick()
+			}
 			c.bump()
 		})
 	}
@@ -511,12 +522,14 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 			c.bump()
 		}
 	})
-	el.OnPress(func(down bool) {
-		if c.pressed[key] != down {
-			c.pressed[key] = down
-			c.bump()
-		}
-	})
+	if !dragOnly {
+		el.OnPress(func(down bool) {
+			if c.pressed[key] != down {
+				c.pressed[key] = down
+				c.bump()
+			}
+		})
+	}
 	el.OnFocus(func(in bool) {
 		if st.kind == "input" || st.kind == "textarea" {
 			c.inputFocused = in
@@ -533,6 +546,9 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 		}
 		if p.passThrough {
 			return true
+		}
+		if p.dragWindow {
+			return false
 		}
 		if c.clickable[key] {
 			return false
@@ -577,17 +593,17 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 	// OnKey 槽是 beta 文本编辑占用,覆盖会打不进字;快捷键冒泡到根。
 	if st.kind != "input" && st.kind != "textarea" {
 		el.OnKey(func(ev ui.KeyEvent) bool {
-		if st.kind == "button" && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
-			p := st.props.Peek()
-			if p == nil || !p.disabled {
-				c.clicked[key]++
-				if p != nil && p.onClick != nil {
-					p.onClick()
+			if st.kind == "button" && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
+				p := st.props.Peek()
+				if p == nil || !p.disabled {
+					c.clicked[key]++
+					if p != nil && p.onClick != nil {
+						p.onClick()
+					}
+					c.bump()
+					return true
 				}
-				c.bump()
-				return true
 			}
-		}
 			// 快捷键只在根 OnKey 收集:每个祖先都收集会让同一次
 			// 按键在多帧里重复回报(Esc 清搜索又退出设置)。
 			return false

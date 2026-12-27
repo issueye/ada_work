@@ -29,6 +29,13 @@ func TestSkinPickerSelectsAndSavesFixedAppearance(t *testing.T) {
 		}
 	}
 	native, ok := tt.AccessByRole(mui.RoleRadio, "A哒 · 原生")
+	// 格子必须真画出预览+名称:高度远大于旧 18px 空条,名称文本落在格内。
+	if native.Bounds.H < 60 {
+		t.Fatalf("皮肤格高度=%v,预览/名称被裁掉: %+v", native.Bounds.H, native.Bounds)
+	}
+	if r, ok := tt.Find("荧光屏"); !ok || r.W < 20 || r.H < 10 {
+		t.Fatalf("皮肤名称文本几何异常: ok=%v rect=%+v", ok, r)
+	}
 	if !ok || !native.Checked {
 		t.Fatalf("默认应选中原生皮肤: ok=%v checked=%v", ok, native.Checked)
 	}
