@@ -45,6 +45,9 @@ func (it *MenuItem) Shortcut(mods Modifiers, key Key) *MenuItem {
 	return it
 }
 
+// ToastItem 是待呈现的提示。
+type ToastItem = toastItem
+
 // toastItem 是待呈现的提示(feedback.ShowToast 写入,Toasts 绘制)。
 type toastItem struct {
 	Title       string

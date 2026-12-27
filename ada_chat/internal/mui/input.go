@@ -312,5 +312,6 @@ func List(c *Context, s *ListState, n int, row ...func(int)) Element {
 
 // TabsParts 是页签条的部件句柄(kit/tabs 用)。
 type TabsParts struct {
-	Bar Element
+	Bar  Element
+	List Element
 }
