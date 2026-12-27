@@ -192,9 +192,19 @@ func (a *App) syncWorkbenchPlan(s *Session, brief *TaskBrief) {
 			if step.Status == "completed" {
 				box = "x"
 			}
-			b.WriteString("- [" + box + "] " + step.Content)
+			b.WriteString("- [" + box + "] ")
+			if step.ID != "" {
+				b.WriteString(step.ID + " ")
+			}
+			b.WriteString(step.Content)
 			if step.Status != "" && step.Status != "completed" {
 				b.WriteString("（" + step.Status + "）")
+			}
+			if len(step.BriefRefs) > 0 {
+				b.WriteString("（契约 " + strings.Join(step.BriefRefs, ",") + "）")
+			}
+			if step.Acceptance != "" {
+				b.WriteString(" — 验收：" + Clip(step.Acceptance, 200))
 			}
 			if step.Evidence != "" {
 				b.WriteString(" — 证据：" + Clip(step.Evidence, 200))
@@ -244,8 +254,11 @@ func (a *App) appendWorkbenchDeliverableMode(s *Session, m *Message, updateTaskB
 			state = "done"
 		}
 		b.WriteString("- " + chk.ID + " " + chk.Text + "：" + state)
+		if chk.Acceptance != "" && chk.Acceptance != chk.Text {
+			b.WriteString(" — 验收：" + Clip(chk.Acceptance, 200))
+		}
 		if chk.Evidence != "" {
-			b.WriteString(" — " + Clip(chk.Evidence, 200))
+			b.WriteString(" — 证据：" + Clip(chk.Evidence, 200))
 		}
 		b.WriteString("\n")
 	}

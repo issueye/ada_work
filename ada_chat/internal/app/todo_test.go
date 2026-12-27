@@ -129,3 +129,54 @@ func TestNormalizeTodoCapsSteps(t *testing.T) {
 		t.Fatalf("最多保留 50 步,实际 %d", len(todo.Steps))
 	}
 }
+
+// 批C:plan 步稳定 id——BotTodo 按内容继承旧 id(重排不丢)、新步
+// 发新号不复用已删 id、重复/形态不对的 id 清掉补号不丢步;
+// 原样带过的步继承旧时间戳,改动的步打新戳。
+func TestTodoStepStableIDs(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
+	a := &App{
+		Bots: []*Bot{{ID: 1, Name: "bot", Workspace: t.TempDir()}},
+		Sessions: []*Session{{
+			ID: 2, BotID: 1,
+			Messages: []*Message{{ID: 3, Role: RoleAssistant, At: time.Now(), Streaming: true}},
+		}},
+	}
+	a.BotTodo(1, 3, Todo{Steps: []TodoStep{
+		{Content: "写代码", Status: "completed", Evidence: "落盘"},
+		{Content: "跑测试", Status: "in_progress"},
+		{Content: "上线", Status: "pending"},
+	}})
+	s := a.SessionByID(2)
+	if s.Todo.Steps[0].ID != "s1" || s.Todo.Steps[1].ID != "s2" || s.Todo.Steps[2].ID != "s3" {
+		t.Fatalf("首次应补 s1/s2/s3: %+v", s.Todo.Steps)
+	}
+	stamp := s.Todo.Steps[0].UpdatedAt
+	// 重排+删「跑测试」+加「写文档」:继承 s3/s1,新步 s4 不复用 s2。
+	a.BotTodo(1, 3, Todo{Steps: []TodoStep{
+		{Content: "上线", Status: "pending"},
+		{Content: "写代码", Status: "completed", Evidence: "落盘"},
+		{Content: "写文档", Status: "pending"},
+	}})
+	steps := s.Todo.Steps
+	if steps[0].ID != "s3" || steps[1].ID != "s1" || steps[2].ID != "s4" {
+		t.Fatalf("应按内容继承、新步不复用已删 id: %+v", steps)
+	}
+	if !steps[1].UpdatedAt.Equal(stamp) {
+		t.Fatalf("原样带过的步应继承旧时间戳: %v vs %v", steps[1].UpdatedAt, stamp)
+	}
+	// 重复/形态不对的 id:清掉补号,不丢步不共用身份。
+	a.BotTodo(1, 3, Todo{Steps: []TodoStep{
+		{ID: "x1", Content: "甲"}, {ID: "x1", Content: "乙"}, {ID: "步 1", Content: "丙"},
+	}})
+	seen := map[string]bool{}
+	for _, st := range s.Todo.Steps {
+		if st.ID == "" || seen[st.ID] {
+			t.Fatalf("步 id 应唯一非空: %+v", s.Todo.Steps)
+		}
+		seen[st.ID] = true
+	}
+	if len(s.Todo.Steps) != 3 {
+		t.Fatalf("不应丢步: %+v", s.Todo.Steps)
+	}
+}

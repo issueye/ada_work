@@ -8,6 +8,7 @@ package plan
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -48,6 +49,10 @@ const (
 
 // Step 是计划中的一步。
 type Step struct {
+	// ID 是这一步的稳定 id(s1/s2…或模型自选的短标识):plan_update
+	// 可按 id 更新,重排/改状态不丢身份。旧事件无此字段照常解码,
+	// Normalize/AssignStepIDs 补号(见下),不改落盘真相格式。
+	ID       string   `json:"id,omitempty"`
 	Content  string   `json:"content"`
 	Status   Status   `json:"status,omitempty"`
 	Priority Priority `json:"priority,omitempty"`
@@ -145,8 +150,123 @@ func Normalize(p Plan) (Plan, error) {
 		if !s.Priority.Valid() {
 			return Plan{}, fmt.Errorf("第 %d 步优先级非法: %s", i+1, s.Priority)
 		}
+		s.ID = strings.TrimSpace(s.ID)
+		if s.ID != "" && !validStepID(s.ID) {
+			return Plan{}, fmt.Errorf("第 %d 步 id %q 形态不对,应为 1-32 位字母/数字/-/_ 短标识", i+1, s.ID)
+		}
+	}
+	// id 重复直接报错,不静默覆盖让 plan_update 指向不明确;
+	// 缺 id 的步补最小未用 s<序号>(有上一版计划时先经
+	// AssignStepIDs 按内容继承,补号只兜底无上下文路径)。
+	used := map[string]bool{}
+	for i := range p.Steps {
+		id := p.Steps[i].ID
+		if id == "" {
+			continue
+		}
+		if used[id] {
+			return Plan{}, fmt.Errorf("第 %d 步 id %q 与前面重复,plan 步 id 必须唯一", i+1, id)
+		}
+		used[id] = true
+	}
+	next := 1
+	for i := range p.Steps {
+		if p.Steps[i].ID != "" {
+			continue
+		}
+		for used["s"+strconv.Itoa(next)] {
+			next++
+		}
+		p.Steps[i].ID = "s" + strconv.Itoa(next)
+		used[p.Steps[i].ID] = true
 	}
 	return p, nil
+}
+
+// validStepID 判断步 id 形态:1-32 位字母/数字/-/_。
+func validStepID(id string) bool {
+	if len(id) == 0 || len(id) > 32 {
+		return false
+	}
+	for _, ch := range id {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' ||
+			ch >= '0' && ch <= '9' || ch == '-' || ch == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// stepIDNumber 取 s<数字> 形态 id 的数字,其它形态返回 0。
+func stepIDNumber(id string) int {
+	if len(id) < 2 || id[0] != 's' {
+		return 0
+	}
+	n, err := strconv.Atoi(id[1:])
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// AssignStepIDs 给 next 里缺 id 的步补稳定 id:先按内容匹配 prev
+// 同一步继承其 id(重排/改状态/改证据不丢身份;prev 是无 id 的旧
+// 数据时按其位置 s<序号> 视为隐含 id 继承),匹配不到的新步发
+// 超过 prev 与 next 已用最大序号的新号,不复用已删步的 id。
+// 模型显式给的 id 原样保留(重复由 Normalize 报错)。
+func AssignStepIDs(next, prev Plan) Plan {
+	used := map[string]bool{}
+	maxN := 0
+	for _, st := range next.Steps {
+		if id := strings.TrimSpace(st.ID); id != "" {
+			used[id] = true
+			if n := stepIDNumber(id); n > maxN {
+				maxN = n
+			}
+		}
+	}
+	type prevStep struct {
+		content, id string
+		taken       bool
+	}
+	prevs := make([]prevStep, 0, len(prev.Steps))
+	for i, st := range prev.Steps {
+		id := strings.TrimSpace(st.ID)
+		if id == "" {
+			id = "s" + strconv.Itoa(i+1) // 旧数据隐含 id:位置序号
+		}
+		if n := stepIDNumber(id); n > maxN {
+			maxN = n
+		}
+		prevs = append(prevs, prevStep{content: strings.TrimSpace(st.Content), id: id})
+	}
+	for i := range next.Steps {
+		if strings.TrimSpace(next.Steps[i].ID) != "" {
+			continue
+		}
+		content := strings.TrimSpace(next.Steps[i].Content)
+		inherited := ""
+		for j := range prevs {
+			if prevs[j].taken || prevs[j].content != content || used[prevs[j].id] {
+				continue
+			}
+			prevs[j].taken = true
+			inherited = prevs[j].id
+			break
+		}
+		if inherited == "" {
+			for {
+				maxN++
+				if !used["s"+strconv.Itoa(maxN)] {
+					break
+				}
+			}
+			inherited = "s" + strconv.Itoa(maxN)
+		}
+		next.Steps[i].ID = inherited
+		used[inherited] = true
+	}
+	return next
 }
 
 // Text 把计划渲染成模型可读文本:状态用 [ ]/[~]/[!]/[x] 标记,高优先级额外标注。
@@ -180,6 +300,9 @@ func Text(p Plan) string {
 		}
 		if len(s.BriefRefs) > 0 {
 			b.WriteString(" | 契约: " + strings.Join(s.BriefRefs, ","))
+		}
+		if s.ID != "" {
+			b.WriteString(" | id: " + s.ID)
 		}
 		b.WriteString("\n")
 	}

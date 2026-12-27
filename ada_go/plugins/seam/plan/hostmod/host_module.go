@@ -26,7 +26,7 @@ func HostModule() pluginhost.HostModule {
 	return hostmod.Stateless("plan", `const host = globalThis.__adaHost;
 export function get() { return JSON.parse(host.dispatch("plan", "get", "{}")); }
 export function set(plan) { return JSON.parse(host.dispatch("plan", "set", JSON.stringify(plan))); }
-export function update(index, status, evidence) { return JSON.parse(host.dispatch("plan", "update", JSON.stringify({ index: Number(index), status: String(status), evidence: evidence == null ? "" : String(evidence) }))); }
+export function update(index, status, evidence, id) { return JSON.parse(host.dispatch("plan", "update", JSON.stringify({ index: Number(index) || 0, status: String(status), evidence: evidence == null ? "" : String(evidence), id: id == null ? "" : String(id) }))); }
 `, call)
 }
 
@@ -55,6 +55,11 @@ func call(ctx context.Context, _ pluginhost.CallInfo, method string, payload []b
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return nil, fmt.Errorf("ada:plan.set 参数非法: %w", err)
 		}
+		// 缺 id 的步先按内容继承上一版同一步的 id(重排不丢身份),
+		// 新步发新号不复用已删步 id;旧事件无 id 按位置隐含继承。
+		if prev, ok := latest(sess); ok {
+			p = plan.AssignStepIDs(p, prev)
+		}
 		normalized, err := plan.Normalize(p)
 		if err != nil {
 			return nil, err
@@ -66,7 +71,10 @@ func call(ctx context.Context, _ pluginhost.CallInfo, method string, payload []b
 		return b, nil
 	case "update":
 		var req struct {
-			Index    int    `json:"index"`
+			Index int `json:"index"`
+			// ID 是步的稳定 id:给了就按 id 定位(重排后仍准),与
+			// index 二选一,id 优先;旧调用只带 index 照常。
+			ID       string `json:"id,omitempty"`
 			Status   string `json:"status"`
 			Evidence string `json:"evidence,omitempty"`
 		}
@@ -84,6 +92,18 @@ func call(ctx context.Context, _ pluginhost.CallInfo, method string, payload []b
 		p, ok := latest(sess)
 		if !ok {
 			return nil, fmt.Errorf("还没有计划,先调用 ada:plan.set")
+		}
+		if req.ID != "" {
+			req.Index = 0
+			for i := range p.Steps {
+				if p.Steps[i].ID == req.ID {
+					req.Index = i + 1
+					break
+				}
+			}
+			if req.Index == 0 {
+				return nil, fmt.Errorf("ada:plan.update 的 id %q 不在当前计划里(旧计划可能还没 id,先 plan_set 一次或改用 index)", req.ID)
+			}
 		}
 		if req.Index < 1 || req.Index > len(p.Steps) {
 			return nil, fmt.Errorf("ada:plan.update 的 index 超出范围: %d(共 %d 步)", req.Index, len(p.Steps))

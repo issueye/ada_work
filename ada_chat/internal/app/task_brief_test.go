@@ -188,3 +188,40 @@ func TestTaskBriefExplicitDeliverable(t *testing.T) {
 		t.Fatalf("preamble 应带 D3: %q", pre)
 	}
 }
+
+// 批C:checkBrief 验收/证据对照——步级 acceptance 进核对,省略时
+// 以契约条目为验收口径;plan 步 briefRefs 悬空进风险;preamble
+// 明示带 briefRefs 时 acceptance 可省略。
+func TestCheckBriefAcceptanceEvidenceAndDanglingRefs(t *testing.T) {
+	b := newTaskBrief("修托盘退出残留")
+	if pre := briefPreamble(b); !strings.Contains(pre, "acceptance 可省略") ||
+		!strings.Contains(pre, "bot_task_assign 也可带 briefRefs") {
+		t.Fatalf("preamble 应明示书写减负: %s", pre)
+	}
+	s := &Session{Todo: &Todo{Steps: []TodoStep{
+		{ID: "s1", Content: "修退出链路", Status: "completed",
+			Acceptance: "退出后无残留进程", Evidence: "go test ./internal/ui/ 通过",
+			BriefRefs: []string{"A1"}},
+		{ID: "s2", Content: "跑验证", Status: "completed",
+			Evidence: "go vet ./... 通过", BriefRefs: []string{"A2", "A9"}},
+	}}}
+	m := &Message{Brief: b, Text: "已修复。", Tools: []*ToolCall{
+		{Name: "run_shell", State: ToolDone, Args: `{"command":"go test ./internal/ui/ -count=1"}`, Result: "ok"},
+		{Name: "run_shell", State: ToolDone, Args: `{"command":"go vet ./..."}`, Result: "ok"},
+	}}
+	r := buildExecReport(s, m, "")
+	byID := map[string]BriefCheck{}
+	for _, ck := range r.Checks {
+		byID[ck.ID] = ck
+	}
+	if byID["A1"].Acceptance != "退出后无残留进程" ||
+		!strings.Contains(byID["A1"].Evidence, "plan s1") {
+		t.Fatalf("A1 应带步级验收与步 id 证据: %+v", byID["A1"])
+	}
+	if byID["A2"].Acceptance != byID["A2"].Text {
+		t.Fatalf("省略 acceptance 时应以契约条目为验收口径: %+v", byID["A2"])
+	}
+	if !strings.Contains(strings.Join(r.Risks, ";"), "不存在的契约条目 A9") {
+		t.Fatalf("plan 步悬空 briefRefs 应进风险: %v", r.Risks)
+	}
+}

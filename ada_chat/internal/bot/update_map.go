@@ -202,6 +202,7 @@ func planTodo(raw json.RawMessage) (app.Todo, bool) {
 	steps := make([]app.TodoStep, 0, len(p.Steps))
 	for _, st := range p.Steps {
 		steps = append(steps, app.TodoStep{
+			ID:      st.ID,
 			Content: st.Content, Status: string(st.Status), Priority: string(st.Priority),
 			Acceptance: st.Acceptance, Evidence: st.Evidence, BriefRefs: st.BriefRefs,
 		})

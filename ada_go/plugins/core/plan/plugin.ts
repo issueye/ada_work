@@ -21,6 +21,7 @@ type Ctx = {
 }
 
 type Step = {
+  id?: string
   content: string
   status?: string
   priority?: string
@@ -52,6 +53,7 @@ function planText(p: Plan): string {
     if (s.acceptance) line += " | 验收: " + s.acceptance
     if (s.evidence) line += " | 证据: " + s.evidence
     if (Array.isArray(s.briefRefs) && s.briefRefs.length > 0) line += " | 契约: " + s.briefRefs.join(",")
+    if (s.id) line += " | id: " + s.id
     lines.push(line)
   }
   return lines.join("\n")
@@ -61,7 +63,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: SET_TOOL,
-      summary: "创建或整体替换当前会话的计划;每步尽量写 acceptance(验收标准)并用 briefRefs 关联任务契约条目 id(如 A1/D1),完成时用 plan_update 带 evidence(命令+结果)",
+      summary: "创建或整体替换当前会话的计划;每步用 briefRefs 关联任务契约条目 id(如 A1/D1),带 briefRefs 时 acceptance 可省略(验收以契约条目为准,只有更细的步级标准才写);步 id 可省略,宿主按内容继承/补稳定 id;完成时用 plan_update 带 evidence(命令+结果)",
       input: {
         type: "object",
         required: ["steps"],
@@ -74,10 +76,11 @@ export function apply(ctx: Ctx): void {
               type: "object",
               required: ["content"],
               properties: {
+                id: { type: "string", description: "步的稳定 id(可选,省略由宿主按内容继承上一版或补 s1/s2…;给了必须唯一)" },
                 content: { type: "string", description: "步骤内容" },
                 status: { type: "string", enum: STATUSES },
                 priority: { type: "string", enum: ["high", "medium", "low"] },
-                acceptance: { type: "string", description: "验收标准:怎么算这一步做完" },
+                acceptance: { type: "string", description: "验收标准:怎么算这一步做完。带 briefRefs 时可省略(以契约条目为验收口径),只有比契约更细的步级标准才写" },
                 evidence: { type: "string", description: "完成证据:跑过的命令+结果/改动文件" },
                 briefRefs: {
                   type: "array",
@@ -104,12 +107,13 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: UPDATE_TOOL,
-      summary: "更新计划中某一步的状态(1 开始的序号);标 completed 时带 evidence 证明验收通过",
+      summary: "更新计划中某一步的状态(按步 id 或 1 开始的序号,二选一);标 completed 时带 evidence 证明验收通过",
       input: {
         type: "object",
-        required: ["index", "status"],
+        required: ["status"],
         properties: {
-          index: { type: "integer", minimum: 1, description: "步骤序号,从 1 开始" },
+          id: { type: "string", description: "步的稳定 id(plan_set 返回/计划文本里的 id: s1);给了优先按 id 定位,重排后仍准" },
+          index: { type: "integer", minimum: 1, description: "步骤序号,从 1 开始(与 id 二选一)" },
           status: { type: "string", enum: STATUSES },
           evidence: { type: "string", description: "完成证据(标 completed 时必填其一:命令+结果/文件清单)" },
         },
@@ -125,13 +129,14 @@ export function apply(ctx: Ctx): void {
         return fail(errText(err))
       }
       if (!p) return fail("还没有计划,先调用 " + SET_TOOL)
+      const stepId = typeof args?.id === "string" ? args.id.trim() : ""
       const index = Number(args && args.index)
       const steps = Array.isArray(p.steps) ? p.steps : []
-      if (!Number.isInteger(index) || index < 1 || index > steps.length) {
-        return fail("index 超出范围: " + String(args && args.index) + "(共 " + String(steps.length) + " 步)")
+      if (stepId === "" && (!Number.isInteger(index) || index < 1 || index > steps.length)) {
+        return fail("index 超出范围: " + String(args && args.index) + "(共 " + String(steps.length) + " 步);也可以传步 id")
       }
       try {
-        const next = update(index, status, typeof args?.evidence === "string" ? args.evidence : "") as Plan
+        const next = update(stepId === "" ? index : 0, status, typeof args?.evidence === "string" ? args.evidence : "", stepId) as Plan
         return ok("已更新计划\n" + planText(next))
       } catch (err) {
         return fail(errText(err))

@@ -333,10 +333,14 @@ func (u *UI) bgExecReport(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	mui.Text(c, "本轮没有汇报内容。").FontSize(13).TextColor(tk.TextSecondary)
 }
 
-// planStepLabel plan 步一行:内容+契约条目引用,核对链路可见。
+// planStepLabel plan 步一行:稳定 id+内容+契约条目引用,核对链路可见。
 func planStepLabel(step app.TodoStep) string {
-	if len(step.BriefRefs) == 0 {
-		return step.Content
+	label := step.Content
+	if step.ID != "" {
+		label = step.ID + " " + label
 	}
-	return step.Content + "（契约 " + strings.Join(step.BriefRefs, ",") + "）"
+	if len(step.BriefRefs) > 0 {
+		label += "（契约 " + strings.Join(step.BriefRefs, ",") + "）"
+	}
+	return label
 }

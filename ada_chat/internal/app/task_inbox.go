@@ -536,20 +536,28 @@ func (a *App) recordPlanInbox(s *Session, m *Message, old, new *Todo) {
 			Detail:    fmt.Sprintf("共 %d 步：%s", len(new.Steps), Clip(strings.Join(steps, "；"), 200)),
 		})
 	}
+	// 步身份认稳定 id(旧数据无 id 退回内容):同内容两步、改名
+	// 不再互相覆盖状态判定。
+	stepKey := func(step TodoStep) string {
+		if step.ID != "" {
+			return "id:" + step.ID
+		}
+		return "content:" + step.Content
+	}
 	oldStatus := map[string]string{}
 	if old != nil {
 		for _, step := range old.Steps {
-			oldStatus[step.Content] = step.Status
+			oldStatus[stepKey(step)] = step.Status
 		}
 	}
 	for _, step := range new.Steps {
-		if oldStatus[step.Content] == step.Status {
+		if oldStatus[stepKey(step)] == step.Status {
 			continue
 		}
 		switch {
 		case step.Status == "blocked":
 			a.recordInbox(InboxEntry{
-				Key:       fmt.Sprintf("blocked:%d:%d:%s", s.ID, m.ID, inboxKeyHash(step.Content)),
+				Key:       fmt.Sprintf("blocked:%d:%d:%s", s.ID, m.ID, inboxKeyHash(stepKey(step))),
 				Kind:      InboxBlocked,
 				BotID:     owner,
 				SessionID: s.ID,
@@ -561,7 +569,7 @@ func (a *App) recordPlanInbox(s *Session, m *Message, old, new *Todo) {
 		case step.Status == "completed" && len(step.BriefRefs) > 0 &&
 			strings.TrimSpace(step.Evidence) != "":
 			a.recordInbox(InboxEntry{
-				Key:       fmt.Sprintf("output:%d:%d:%s", s.ID, m.ID, inboxKeyHash(step.Content)),
+				Key:       fmt.Sprintf("output:%d:%d:%s", s.ID, m.ID, inboxKeyHash(stepKey(step))),
 				Kind:      InboxOutput,
 				BotID:     owner,
 				SessionID: s.ID,

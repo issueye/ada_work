@@ -403,6 +403,7 @@ func (a *App) normalizeRestored() {
 		}
 		if s.Todo != nil {
 			normalizeTodo(s.Todo)
+			assignTodoStepIDs(nil, s.Todo) // 旧数据无步 id:按位置补号,之后稳定
 			if len(s.Todo.Steps) == 0 {
 				s.Todo = nil
 			}

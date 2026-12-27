@@ -69,7 +69,7 @@ func TestJSPlanTools(t *testing.T) {
 		t.Fatalf("plan_set 失败: %+v", res)
 	}
 	got := text(res)
-	for _, want := range []string{"# 当前计划: 发布", "1. [ ] 写代码", "契约: A1,D1", "2. [ ] 跑测试 (high)", "契约: A2"} {
+	for _, want := range []string{"# 当前计划: 发布", "1. [ ] 写代码", "契约: A1,D1", "id: s1", "2. [ ] 跑测试 (high)", "契约: A2", "id: s2"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("plan_set 文本缺少 %q:\n%s", want, got)
 		}
@@ -80,8 +80,24 @@ func TestJSPlanTools(t *testing.T) {
 		t.Fatalf("plan_update 结果不对: %+v", res)
 	}
 
+	// 批C:按稳定 id 更新(重排后仍准);不存在的 id 明确报错。
+	res = call("plan_set", `{"title":"发布","steps":[{"content":"跑测试","briefRefs":["A2"]},{"content":"写代码","status":"completed","briefRefs":["A1","D1"]}]}`)
+	if res.Status != seamtools.StatusOK || !strings.Contains(text(res), "1. [ ] 跑测试") ||
+		!strings.Contains(text(res), "id: s2") || !strings.Contains(text(res), "id: s1") {
+		t.Fatalf("重排后步 id 应按内容继承: %+v %s", res, text(res))
+	}
+	res = call("plan_update", `{"id":"s2","status":"completed","evidence":"go test 通过"}`)
+	if res.Status != seamtools.StatusOK || !strings.Contains(text(res), "1. [x] 跑测试") ||
+		!strings.Contains(text(res), "证据: go test 通过") {
+		t.Fatalf("按 id 更新结果不对: %+v %s", res, text(res))
+	}
+	res = call("plan_update", `{"id":"s9","status":"completed"}`)
+	if res.Status != seamtools.StatusError || !strings.Contains(text(res), "s9") {
+		t.Fatalf("不存在的 id 应报错: %+v %s", res, text(res))
+	}
+
 	// show 返回同一份计划。
-	if got := text(call("plan_show", `{}`)); !strings.Contains(got, "2. [ ] 跑测试 (high)") {
+	if got := text(call("plan_show", `{}`)); !strings.Contains(got, "1. [x] 跑测试") {
 		t.Fatalf("plan_show 没有读到最新计划:\n%s", got)
 	}
 
@@ -105,7 +121,8 @@ func TestJSPlanTools(t *testing.T) {
 		t.Fatalf("缺少会话上下文应失败: %+v", res)
 	}
 
-	// set + update 各写一条计划事件(与旧实现一致)。
+	// 每次 set/update 各写一条计划事件(与旧实现一致):set、按序号
+	// update、重排 set、按 id update 共四条,失败的按 id 更新不写。
 	events, err := sess.Events(0, 0)
 	kernaltest.NoErr(t, err)
 	planEvents := 0
@@ -114,7 +131,7 @@ func TestJSPlanTools(t *testing.T) {
 			planEvents++
 		}
 	}
-	if planEvents != 2 {
-		t.Fatalf("set + update 应写两条计划事件,实际 %d", planEvents)
+	if planEvents != 4 {
+		t.Fatalf("set/update 应各写一条计划事件,实际 %d", planEvents)
 	}
 }

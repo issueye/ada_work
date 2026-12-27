@@ -134,3 +134,19 @@ func TestReportLegacyCompatRender(t *testing.T) {
 		t.Fatalf("旧汇报有改动定性不符: %q", got)
 	}
 }
+
+// 批C:契约核对行呈现验收/证据对照;验收与条目文案相同不重复。
+func TestBriefCheckLinesAcceptanceEvidence(t *testing.T) {
+	r := &app.ExecReport{Checks: []app.BriefCheck{
+		{ID: "A1", Text: "改动覆盖目标", State: "done", Done: true,
+			Acceptance: "退出后无残留进程", Evidence: "plan s1「修退出」证据：go test 通过"},
+		{ID: "A2", Text: "相关测试/vet 通过", State: "done", Done: true,
+			Acceptance: "相关测试/vet 通过", Evidence: "go vet 通过"},
+	}}
+	lines := briefCheckLines(r)
+	if len(lines) != 2 ||
+		!strings.Contains(lines[0], "｜验收：退出后无残留进程｜证据：plan s1") ||
+		strings.Contains(lines[1], "验收：") || !strings.Contains(lines[1], "｜证据：go vet 通过") {
+		t.Fatalf("验收/证据对照行不符: %v", lines)
+	}
+}

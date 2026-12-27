@@ -32,3 +32,52 @@ func TestPlanBriefRefs(t *testing.T) {
 		t.Fatalf("旧事件应兼容: %+v %v", old, err)
 	}
 }
+
+// 批C:步稳定 id——Normalize 补号/重复与形态报错;AssignStepIDs
+// 按内容继承(重排不丢)、新步不复用已删 id、旧数据隐含 id 继承;
+// Text 呈现 id;旧 JSON 无 id 兼容。
+func TestPlanStepStableIDs(t *testing.T) {
+	p, err := plan.Normalize(plan.Plan{Steps: []plan.Step{
+		{Content: "写代码"}, {Content: "跑测试", ID: "verify"}, {Content: "上线"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Steps[0].ID != "s1" || p.Steps[1].ID != "verify" || p.Steps[2].ID != "s2" {
+		t.Fatalf("缺 id 应补最小未用 s 号: %+v", p.Steps)
+	}
+	if !strings.Contains(plan.Text(p), "id: s1") || !strings.Contains(plan.Text(p), "id: verify") {
+		t.Fatalf("plan 文本应呈现步 id: %s", plan.Text(p))
+	}
+	if _, err := plan.Normalize(plan.Plan{Steps: []plan.Step{
+		{Content: "a", ID: "s1"}, {Content: "b", ID: "s1"},
+	}}); err == nil || !strings.Contains(err.Error(), "重复") {
+		t.Fatalf("重复 id 应报错: %v", err)
+	}
+	if _, err := plan.Normalize(plan.Plan{Steps: []plan.Step{
+		{Content: "a", ID: "步 1"},
+	}}); err == nil || !strings.Contains(err.Error(), "形态不对") {
+		t.Fatalf("形态不对的 id 应报错: %v", err)
+	}
+	// 重排+删步+加步:同内容继承原 id,新步发新号不复用已删 s2。
+	prev := plan.Plan{Steps: []plan.Step{
+		{ID: "s1", Content: "写代码"}, {ID: "s2", Content: "跑测试"}, {ID: "s3", Content: "上线"},
+	}}
+	next := plan.AssignStepIDs(plan.Plan{Steps: []plan.Step{
+		{Content: "上线"}, {Content: "写代码"}, {Content: "写文档"},
+	}}, prev)
+	if next.Steps[0].ID != "s3" || next.Steps[1].ID != "s1" || next.Steps[2].ID != "s4" {
+		t.Fatalf("应按内容继承、新步不复用已删 id: %+v", next.Steps)
+	}
+	// 旧数据无 id:按位置隐含 id 继承。
+	legacy := plan.AssignStepIDs(plan.Plan{Steps: []plan.Step{
+		{Content: "跑测试"}, {Content: "写代码"},
+	}}, plan.Plan{Steps: []plan.Step{{Content: "写代码"}, {Content: "跑测试"}}})
+	if legacy.Steps[0].ID != "s2" || legacy.Steps[1].ID != "s1" {
+		t.Fatalf("旧数据应按位置隐含 id 继承: %+v", legacy.Steps)
+	}
+	old, err := plan.Decode([]byte(`{"steps":[{"content":"旧步"}]}`))
+	if err != nil || old.Steps[0].ID != "" {
+		t.Fatalf("旧事件无 id 应兼容: %+v %v", old, err)
+	}
+}

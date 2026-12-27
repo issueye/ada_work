@@ -925,8 +925,13 @@ func briefCheckLines(r *app.ExecReport) []string {
 			state = "未完成"
 		}
 		line := state + " " + ck.ID + " " + ck.Text
+		// 验收/证据对照:步级 acceptance 与条目文案不同才单列验收,
+		// 相同(带 briefRefs 省略 acceptance 的常态)不重复占行。
+		if ck.Acceptance != "" && ck.Acceptance != ck.Text {
+			line += "｜验收：" + ck.Acceptance
+		}
 		if ck.Evidence != "" {
-			line += "（" + ck.Evidence + "）"
+			line += "｜证据：" + ck.Evidence
 		}
 		out = append(out, line)
 	}

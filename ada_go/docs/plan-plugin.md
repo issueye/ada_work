@@ -23,12 +23,12 @@ ignorable: true
 
 | 工具 | 参数 | 说明 |
 |---|---|---|
-| `plan_set` | `title?`、`steps[{content,status?,priority?,acceptance?,evidence?,briefRefs?}]` | 创建或整体替换计划;`briefRefs` 关联任务契约条目 id(如 `A1`/`D1`) |
-| `plan_update` | `index`（1 开始）、`status`、`evidence?` | 更新某一步;完成时带证据 |
+| `plan_set` | `title?`、`steps[{id?,content,status?,priority?,acceptance?,evidence?,briefRefs?}]` | 创建或整体替换计划;`briefRefs` 关联任务契约条目 id(如 `A1`/`D1`),带 `briefRefs` 时 `acceptance` 可省略(验收以契约条目为准);步 `id` 可省略,宿主按内容继承上一版同一步 id 或补稳定 id(`s1`/`s2`…),新步不复用已删步 id |
+| `plan_update` | `id?` 或 `index`（1 开始）、`status`、`evidence?` | 更新某一步,给了 `id` 按稳定 id 定位(重排后仍准);完成时带证据 |
 | `plan_show` | 无 | 查看当前计划 |
 
-约束：最多 50 步、每步内容 ≤ 200 字符、标题 ≤ 100 字符、`briefRefs` 每步最多 8 个且须为 `D/A+数字` 形态(大写去重,形态不对报错);空状态补 `pending`，
-空优先级补 `medium`；`plan_update` 的越界 index 与非法 status 都返回工具错误。
+约束：最多 50 步、每步内容 ≤ 200 字符、标题 ≤ 100 字符、`briefRefs` 每步最多 8 个且须为 `D/A+数字` 形态(大写去重,形态不对报错);步 `id` 须为 1-32 位字母/数字/`-`/`_` 且唯一(重复报错不静默覆盖);空状态补 `pending`，
+空优先级补 `medium`；`plan_update` 的越界 index、不存在的 id 与非法 status 都返回工具错误。旧计划事件无步 id 照常解码,下一次 `plan_set`/`plan_update` 时按位置隐含 id 继承补号,不改落盘格式。
 
 工具只能由 agent-loop 调用：`ada:plan` 从调用 ctx 取会话（`session.FromContext`），
 没有会话上下文时直接拒绝，不猜会话。TS 实现不再检查 `CallInfo.SessionID`
@@ -41,8 +41,8 @@ system 消息**追加到渲染结果的末尾**（与 `memory-helper` 的尾部�
 
 ```text
 # 当前计划: 发布
-1. [x] 写代码 (high)
-2. [~] 跑测试
+1. [x] 写代码 (high) | id: s1
+2. [~] 跑测试 | id: s2
 ```
 
 这样每轮请求都带着当前计划，但不会因为历史里多次 `plan_set` 而重复刷屏。

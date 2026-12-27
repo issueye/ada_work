@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,6 +21,10 @@ type Todo struct {
 
 // TodoStep 是任务列表中的一步;状态值与 ada_go/RPC 对齐。
 type TodoStep struct {
+	// ID 是步的稳定 id(s1/s2…,与 seam/plan Step.ID 对齐):重排/
+	// 改状态不丢身份,汇报证据与收件箱去重认它。旧数据无此字段,
+	// 恢复/更新时按内容继承或补号,不改落盘真相格式。
+	ID       string `json:"id,omitempty"`
 	Content  string `json:"content"`
 	Status   string `json:"status,omitempty"`   // pending | in_progress | blocked | completed
 	Priority string `json:"priority,omitempty"` // high | medium | low
@@ -61,6 +66,7 @@ func (a *App) BotTodo(botID, turn int, todo Todo) {
 		m.clearRetry()
 		oldTodo := s.Todo
 		normalizeTodo(&todo)
+		assignTodoStepIDs(oldTodo, &todo)
 		stampTodoSteps(oldTodo, &todo, a.now())
 		if len(todo.Steps) == 0 {
 			s.Todo = nil
@@ -219,36 +225,160 @@ func normalizeTodo(t *Todo) {
 		if len([]rune(ev)) > 300 {
 			ev = string([]rune(ev)[:300])
 		}
-		out = append(out, TodoStep{Content: content, Status: status, Priority: priority, Acceptance: acc, Evidence: ev, BriefRefs: normalizeBriefRefs(step.BriefRefs), UpdatedAt: step.UpdatedAt})
+		id := strings.TrimSpace(step.ID)
+		if !validTodoStepID(id) {
+			id = "" // 形态不对不丢步,清掉后由 assignTodoStepIDs 补号
+		}
+		out = append(out, TodoStep{ID: id, Content: content, Status: status, Priority: priority, Acceptance: acc, Evidence: ev, BriefRefs: normalizeBriefRefs(step.BriefRefs), UpdatedAt: step.UpdatedAt})
 		if len(out) >= 50 {
 			break
 		}
 	}
+	// 重复 id 只保留先出现者,后者清掉待补号:投影层不丢步,
+	// 也不让两个步共用一个身份。
+	seenID := map[string]bool{}
+	for i := range out {
+		if out[i].ID == "" {
+			continue
+		}
+		if seenID[out[i].ID] {
+			out[i].ID = ""
+			continue
+		}
+		seenID[out[i].ID] = true
+	}
 	t.Steps = out
 }
 
-// stampTodoSteps 给本轮 plan 更新打步级时间戳:与旧 plan 同内容同
-// 状态同证据同引用的步继承旧时间戳(没被本轮动过),新增或改动
-// 的步打 now。汇报据此只认本轮的步(见 turnTodoSteps)。
+// validTodoStepID 与 seam/plan validStepID 同口径:1-32 位
+// 字母/数字/-/_。
+func validTodoStepID(id string) bool {
+	if len(id) == 0 || len(id) > 32 {
+		return false
+	}
+	for _, ch := range id {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' ||
+			ch >= '0' && ch <= '9' || ch == '-' || ch == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// assignTodoStepIDs 给缺 id 的步补稳定 id,与 seam/plan
+// AssignStepIDs 同口径:按内容匹配旧计划同一步继承 id(旧数据
+// 无 id 按位置 s<序号> 隐含继承),新步发超过已用最大序号的
+// 新号,不复用已删步 id。old 为 nil(恢复旧数据)时按位置补号。
+func assignTodoStepIDs(old, next *Todo) {
+	if next == nil {
+		return
+	}
+	used := map[string]bool{}
+	maxN := 0
+	for _, st := range next.Steps {
+		if st.ID != "" {
+			used[st.ID] = true
+			if n := todoStepIDNumber(st.ID); n > maxN {
+				maxN = n
+			}
+		}
+	}
+	type prevStep struct {
+		content, id string
+		taken       bool
+	}
+	var prevs []prevStep
+	if old != nil {
+		for i, st := range old.Steps {
+			id := st.ID
+			if id == "" {
+				id = "s" + strconv.Itoa(i+1)
+			}
+			if n := todoStepIDNumber(id); n > maxN {
+				maxN = n
+			}
+			prevs = append(prevs, prevStep{content: st.Content, id: id})
+		}
+	}
+	for i := range next.Steps {
+		if next.Steps[i].ID != "" {
+			continue
+		}
+		inherited := ""
+		for j := range prevs {
+			if prevs[j].taken || prevs[j].content != next.Steps[i].Content || used[prevs[j].id] {
+				continue
+			}
+			prevs[j].taken = true
+			inherited = prevs[j].id
+			break
+		}
+		if inherited == "" {
+			for {
+				maxN++
+				if !used["s"+strconv.Itoa(maxN)] {
+					break
+				}
+			}
+			inherited = "s" + strconv.Itoa(maxN)
+		}
+		next.Steps[i].ID = inherited
+		used[inherited] = true
+	}
+}
+
+func todoStepIDNumber(id string) int {
+	if len(id) < 2 || id[0] != 's' {
+		return 0
+	}
+	n, err := strconv.Atoi(id[1:])
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// stampTodoSteps 给本轮 plan 更新打步级时间戳:与旧 plan 同一步
+// (id 相同,或旧数据无 id 时内容签名相同)且内容/状态/证据/引用/
+// 验收都没变的步继承旧时间戳(没被本轮动过),新增或改动的步打
+// now。汇报据此只认本轮的步(见 turnTodoSteps)。
 func stampTodoSteps(old, next *Todo, now time.Time) {
 	if next == nil {
 		return
 	}
 	type sig struct {
-		content, status, evidence, refs string
+		content, status, evidence, refs, acceptance string
 	}
-	oldAt := map[sig]time.Time{}
+	sigOf := func(st TodoStep) sig {
+		return sig{st.Content, st.Status, st.Evidence, strings.Join(st.BriefRefs, ","), st.Acceptance}
+	}
+	oldByID := map[string]TodoStep{}
+	oldBySig := map[sig]TodoStep{}
 	if old != nil {
 		for _, st := range old.Steps {
-			oldAt[sig{st.Content, st.Status, st.Evidence, strings.Join(st.BriefRefs, ",")}] = st.UpdatedAt
+			if st.ID != "" {
+				if _, dup := oldByID[st.ID]; !dup {
+					oldByID[st.ID] = st
+				}
+			}
+			if _, dup := oldBySig[sigOf(st)]; !dup {
+				oldBySig[sigOf(st)] = st
+			}
 		}
 	}
 	for i := range next.Steps {
 		st := &next.Steps[i]
-		if at, ok := oldAt[sig{st.Content, st.Status, st.Evidence, strings.Join(st.BriefRefs, ",")}]; ok {
+		prev, ok := TodoStep{}, false
+		if st.ID != "" {
+			prev, ok = oldByID[st.ID]
+		}
+		if !ok {
+			prev, ok = oldBySig[sigOf(*st)]
+		}
+		if ok && sigOf(prev) == sigOf(*st) {
 			// 原样带过的步继承旧戳(旧数据零戳保持零,等它真被
 			// 改动才算本轮);agent 上报的时间戳一律不认。
-			st.UpdatedAt = at
+			st.UpdatedAt = prev.UpdatedAt
 		} else {
 			st.UpdatedAt = now
 		}

@@ -329,6 +329,23 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 		for _, d := range m.Brief.Decisions {
 			add(&r.Risks, "需拍板："+d)
 		}
+		// plan 步 briefRefs 悬空(契约里没有这条)进风险:核对不会
+		// 认它,不静默消失;只看本轮更新过的步,旧步不重复报。
+		briefIDs := map[string]bool{}
+		for _, it := range m.Brief.items() {
+			briefIDs[strings.ToUpper(it.ID)] = true
+		}
+		for _, step := range turnTodoSteps(s, m.At) {
+			for _, ref := range step.BriefRefs {
+				if !briefIDs[strings.ToUpper(ref)] {
+					stepRef := "plan 步「" + Clip(step.Content, 40) + "」"
+					if step.ID != "" {
+						stepRef = "plan 步 " + step.ID + "「" + Clip(step.Content, 40) + "」"
+					}
+					add(&r.Risks, stepRef+"的 briefRefs 引用不存在的契约条目 "+strings.ToUpper(ref)+"，核对不会认它")
+				}
+			}
+		}
 	}
 	// 任务图校验进风险(重复 taskId/悬空依赖与 briefRefs/环/阻塞):
 	// 只明示不硬拦,briefRefs 悬空对照本轮契约判定。
@@ -608,9 +625,23 @@ func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvi
 	var checks []BriefCheck
 	for _, it := range b.items() {
 		ck := BriefCheck{ID: it.ID, Text: it.Text, State: "unverified",
-			Evidence: "无关联 plan 证据，未核对"}
+			Acceptance: it.Text, Evidence: "无关联 plan 证据，未核对"}
 		kind := briefItemKind(it)
 		isValidation := kind == BriefItemValidation
+		// 验收口径先收集:关联步的步级 acceptance 拼接,都没写则
+		// 以契约条目本身为验收(带 briefRefs 可省略 acceptance)。
+		// 验证失败提前收尾的条目也带同一口径呈现对照。
+		var acceptances []string
+		for _, step := range steps {
+			if containsRef(step.BriefRefs, it.ID) {
+				if acc := strings.TrimSpace(step.Acceptance); acc != "" {
+					acceptances = append(acceptances, acc)
+				}
+			}
+		}
+		if len(acceptances) > 0 {
+			ck.Acceptance = Clip(strings.Join(acceptances, "；"), 200)
+		}
 		if isValidation && ev.validationFailed != "" {
 			ck.State = "unfinished"
 			ck.Evidence = "验证失败（按模块记录）：" + ev.validationFailed
@@ -626,6 +657,9 @@ func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvi
 				continue
 			}
 			linked = true
+			if linkedDone {
+				continue
+			}
 			if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
 				// 验证条目只认宿主观察验证通过:plan evidence +
 				// 自报 validation 工具完成不算佐证,防自报伪造。
@@ -633,8 +667,12 @@ func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvi
 					(!isValidation || ev.validationPassed != "") {
 					linkedDone = true
 					ck.State, ck.Done = "done", true
-					ck.Evidence = "plan「" + Clip(step.Content, 60) + "」证据：" + Clip(step.Evidence, 160)
-					break
+					stepRef := "plan「" + Clip(step.Content, 60) + "」"
+					if step.ID != "" {
+						stepRef = "plan " + step.ID + "「" + Clip(step.Content, 60) + "」"
+					}
+					ck.Evidence = stepRef + "证据：" + Clip(step.Evidence, 160)
+					continue
 				}
 				uncorroborated = step.Evidence
 			}

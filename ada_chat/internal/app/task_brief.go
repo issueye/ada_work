@@ -82,8 +82,12 @@ type BriefCheck struct {
 	Done bool   `json:"done"`
 	// State: done 已核对完成 / unfinished 未完成 / unverified 无可追溯
 	// 证据未核对（不等于没做，但不冒充完成，也不触发一键继续）。
-	State    string `json:"state,omitempty"`
-	Evidence string `json:"evidence,omitempty"`
+	State string `json:"state,omitempty"`
+	// Acceptance 是验收口径:关联 plan 步写了步级 acceptance 时取
+	// 它(多步拼接),没写则为契约条目本身——带 briefRefs 时步级
+	// acceptance 可省略,呈现时与 Evidence 对照(验收/证据)。
+	Acceptance string `json:"acceptance,omitempty"`
+	Evidence   string `json:"evidence,omitempty"`
 }
 
 // briefKind 是接活分类：决定交付物/验收的默认口径。分类只看用户原话
@@ -317,9 +321,9 @@ func briefPreamble(b *TaskBrief) string {
 		sb.WriteString("- 需拍板：" + s + "\n")
 	}
 	sb.WriteString("先回复按契约确认目标/交付物/验收（用自己的话，不要模板承诺时长）；" +
-		"plan_set 每步用 briefRefs 关联契约条目 id（如 [\"A1\",\"D1\"]），acceptance 写清怎么算完成，" +
-		"完成时 plan_update 带 evidence（真实命令+结果/改动文件）；" +
-		"派 subagent 时带 briefRefs 与 expectedOutput（预期产出），prompt 里写清契约相关条目与边界；" +
+		"plan_set 每步用 briefRefs 关联契约条目 id（如 [\"A1\",\"D1\"]）——带 briefRefs 时 acceptance 可省略（验收以契约条目为准），" +
+		"只有比契约更细的步级标准才写 acceptance；步 id 可省略（宿主补稳定 id），完成时 plan_update 按 id 或序号带 evidence（真实命令+结果/改动文件）；" +
+		"派 subagent 时带 briefRefs 与 expectedOutput（预期产出），派编排任务 bot_task_assign 也可带 briefRefs，prompt/brief 里写清契约相关条目与边界；" +
 		"汇报逐项核对契约条目（完成/未完成），改动列文件与 diff、验证贴真实命令结果、产物给路径或链接，" +
 		"没有改动就不要编改动段，结论必须能追溯到文件/diff/验证证据。")
 	return sb.String()

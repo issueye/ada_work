@@ -163,7 +163,11 @@ func compactStateSnapshot(s *Session) string {
 		done, total := s.Todo.Counts()
 		fmt.Fprintf(&b, "plan(%d/%d):\n", done, total)
 		for _, step := range s.Todo.Steps {
-			b.WriteString("- [" + step.Status + "] " + step.Content)
+			b.WriteString("- [" + step.Status + "] ")
+			if step.ID != "" {
+				b.WriteString(step.ID + " ")
+			}
+			b.WriteString(step.Content)
 			if len(step.BriefRefs) > 0 {
 				b.WriteString(" (契约 " + strings.Join(step.BriefRefs, ",") + ")")
 			}
