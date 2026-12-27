@@ -146,7 +146,7 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         # 技能清单随每次请求注入:新会话开局就能看到技能名与描述,细节仍按需 skill_show;
         # 注入只改请求、不写 session,所以每轮都带(与 memory autoRecall 同语义)。
         "skill-helper" = @{ autoInject = $true }
-        # 把工作区的说明文件注入 system prompt;文件不存在就跳过,不需要额外配置。
+        # 识别工作区 AGENTS.md(根+一层子目录自动发现,深层优先)与 README 注入 system prompt;文件不存在就跳过。
         "context-inject" = @{ title = "工作区上下文"; files = @("AGENTS.md", "README.md") }
         # 供应商调用遇到可重试错误(超时/限流/5xx)时自动退避重试;
         # 这是「重试机制」的第一层,RPC/RPC 的整轮时长策略是第二层。

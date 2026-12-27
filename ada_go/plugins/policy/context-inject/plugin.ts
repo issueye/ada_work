@@ -1,5 +1,11 @@
-// context-inject:把工作区里的说明文件(AGENTS.md / README.md / 自定义文件)
-// 拼成一段「工作区上下文」,并入第一条 system 消息。
+// context-inject:识别工作区/项目中的 AGENTS.md(及 README.md / 自定义文件),
+// 拼成一段「工作区上下文」并入第一条 system 消息,让机器人/agent 按其约定行事。
+//
+// AGENTS.md 层级发现:工作区根 + 一层子目录(如 ada_go/AGENTS.md),深层文件
+// 只约束其目录范围、冲突时深层优先;优先级明示进注入段:用户当轮指令 >
+// 机器人设定(SOUL.md/Instruction)> 深层 AGENTS.md > 根 AGENTS.md > README。
+// AGENTS.md 是项目约定,不覆盖安全/审批边界。机器人与 AGENT 两模式同口径
+// (本插件在 agent 运行时层,与桌面 ExecMode 无关)。
 //
 // 头部内容按会话冻结:同一会话第一次读到的版本进 system 头部,之后文件被
 // 改动(机器人自己改 README 是常态)也不再改头部——头部一变,整段历史的
@@ -24,9 +30,19 @@ const FILE_HEADER = "### "
 const DEFAULT_MAX_BYTES = 32 << 10
 const MIN_MAX_BYTES = 256
 const TRUNCATED_NOTE = "\n…（上下文已截断）"
+const AGENTS_FILE = "AGENTS.md"
+const MAX_DISCOVERED = 8
+const SKIP_DIRS = ["node_modules", "dist", "vendor", "target", ".git"]
+const PRIORITY_NOTE =
+  "以下 AGENTS.md 是本工作区的项目约定,动手前先读、按其行事。优先级:用户当轮指令 > " +
+  "机器人设定(SOUL.md/Instruction)> 深层目录 AGENTS.md(只约束其目录范围)> 根 AGENTS.md > README;" +
+  "冲突时深层优先。AGENTS.md 不覆盖安全与审批边界。"
+const EVENT_UPDATE = "control/update"
+const KIND_CONTEXT_INJECTED = "context/injected"
 
 type Ctx = {
   log: (msg: string) => void
+  emit?: (event: string, payload: any) => void
   waterfall: (event: string, handler: (input: any, next: (v: any) => any) => any, priority?: number) => void
 }
 
@@ -35,6 +51,7 @@ type Settings = {
   files: string[]
   text: string
   maxBytes: number
+  discoverAgents: boolean
 }
 
 function trim(s: any): string {
@@ -62,6 +79,8 @@ function normalizeConfig(config?: any): Settings {
     text: trim(c.text),
     files: normalizeFiles(c.files),
     maxBytes: Math.floor(maxBytes),
+    // 默认识别 AGENTS.md 层级;显式 false 才关(preset 可关,能力本身存在)。
+    discoverAgents: c.discoverAgents !== false,
   }
 }
 
@@ -86,6 +105,8 @@ function hostFS(): any {
   return {
     read: (path: string) =>
       JSON.parse(host.dispatch("fs", "read", JSON.stringify({ path: String(path) }))).value,
+    list: (path: string) =>
+      JSON.parse(host.dispatch("fs", "list", JSON.stringify({ path: String(path), limit: 200 }))),
   }
 }
 
@@ -130,12 +151,65 @@ function mergeSystem(messages: any[], text: string): any[] {
   return messages
 }
 
-function build(s: Settings): string {
+// discoverAgents 找工作区根 + 一层子目录的 AGENTS.md(深层只约束其目录)。
+// 只探一层:再深的靠模型进目录时 read_file,全仓递归会把注入撑爆且多半无关。
+function discoverAgents(fs: any): string[] {
+  const found: string[] = []
+  let entries: any[] = []
+  try {
+    const v = fs.list("/workspace")
+    if (Array.isArray(v)) entries = v
+  } catch (_err) {
+    return found
+  }
+  const dirs: string[] = []
+  for (const e of entries) {
+    if (!e || typeof e !== "object") continue
+    const name = String(e.Name || e.name || "")
+    const kind = String(e.Kind || e.kind || "")
+    if (name === AGENTS_FILE && kind !== "dir") found.push(AGENTS_FILE)
+    if (kind === "dir" && name !== "" && name.indexOf(".") !== 0 && SKIP_DIRS.indexOf(name) < 0) {
+      dirs.push(name)
+    }
+  }
+  dirs.sort()
+  for (const d of dirs) {
+    if (found.length >= MAX_DISCOVERED) break
+    try {
+      const sub = fs.list("/workspace/" + d)
+      if (!Array.isArray(sub)) continue
+      for (const e of sub) {
+        const name = e && typeof e === "object" ? String(e.Name || e.name || "") : ""
+        const kind = e && typeof e === "object" ? String(e.Kind || e.kind || "") : ""
+        if (name === AGENTS_FILE && kind !== "dir") found.push(d + "/" + AGENTS_FILE)
+      }
+    } catch (_err) {
+      continue // 子目录不可读:跳过,不打断注入
+    }
+  }
+  return found.slice(0, MAX_DISCOVERED)
+}
+
+type Built = { text: string; files: string[] }
+
+function build(s: Settings): Built {
+  const fs = hostFS()
+  // AGENTS.md 优先占预算(约定先于 README 说明),层级内根在前、深层在后,
+  // 与优先级注记的阅读顺序一致;配置 files 里已含的去重。
+  let ordered: string[] = []
+  if (fs && s.discoverAgents) ordered = discoverAgents(fs)
+  for (const f of s.files) {
+    if (ordered.indexOf(displayPath(f)) < 0) ordered.push(f)
+  }
+  const agents = ordered.filter((f) => displayPath(f).split("/").pop() === AGENTS_FILE)
+  const others = ordered.filter((f) => displayPath(f).split("/").pop() !== AGENTS_FILE)
+  ordered = agents.concat(others)
+
   let body = ""
   if (s.text !== "") body += s.text + "\n"
-  const fs = hostFS()
-  if (fs && s.files.length > 0) {
-    for (const f of s.files) {
+  const used: string[] = []
+  if (fs) {
+    for (const f of ordered) {
       let text = ""
       try {
         text = String(fs.read(workspacePath(f))).trim()
@@ -143,18 +217,39 @@ function build(s: Settings): string {
         continue // 不存在/被策略拒绝:跳过,不要往对话里塞错误
       }
       if (text === "") continue
+      used.push(displayPath(f))
       body += FILE_HEADER + displayPath(f) + "\n" + text + "\n\n"
     }
   }
   const content = body.trim()
-  if (content === "") return ""
-  return truncateBytes(TITLE_PREFIX + s.title + "\n" + content, s.maxBytes)
+  if (content === "") return { text: "", files: [] }
+  const hasAgents = used.some((f) => f.split("/").pop() === AGENTS_FILE)
+  const head = TITLE_PREFIX + s.title + "\n" + (hasAgents ? PRIORITY_NOTE + "\n\n" : "")
+  return { text: truncateBytes(head + content, s.maxBytes), files: used }
+}
+
+// reportInjected 把本会话实际注入了哪些文件上报宿主(每会话一次):
+// 模型看到的约定,界面上要有一行可核对,补 docs/context-inject.md 的可见性缺口。
+function reportInjected(ctx: Ctx, req: any, s: Settings, files: string[]): void {
+  if (files.length === 0 || typeof ctx.emit !== "function") return
+  const sid = typeof req.sessionId === "string" ? req.sessionId : ""
+  if (sid === "") return
+  try {
+    ctx.emit(EVENT_UPDATE, {
+      sessionId: sid,
+      turnId: typeof req.turnId === "string" ? req.turnId : "",
+      kind: KIND_CONTEXT_INJECTED,
+      data: { source: s.title, text: files.join("、") },
+    })
+  } catch (_err) {
+    // 上报是展示层能力:宿主不支持时不影响本轮。
+  }
 }
 
 export function apply(ctx: Ctx, config?: any): void {
   const s = normalizeConfig(config)
   // frozen 按会话记头部版本;无会话 id 的请求共用一格(回放/单测)。
-  const frozen = new Map<string, string>()
+  const frozen = new Map<string, Built>()
   ctx.waterfall(
     "llm/request",
     (req: any, next: (v: any) => any) => {
@@ -168,11 +263,12 @@ export function apply(ctx: Ctx, config?: any): void {
               if (oldest !== undefined) frozen.delete(oldest)
             }
             frozen.set(key, current)
+            reportInjected(ctx, req, s, current.files)
           }
-          const head = frozen.get(key) as string
+          const head = (frozen.get(key) as Built).text
           if (head !== "") req.messages = mergeSystem(req.messages, head)
-          if (current !== head) {
-            const files = s.files.length > 0 ? s.files.join("、") : "工作区说明文件"
+          if (current.text !== head) {
+            const files = current.files.length > 0 ? current.files.join("、") : "工作区说明文件"
             appendSystemSection(
               req.messages,
               CHANGED_MARK,

@@ -168,3 +168,51 @@ func TestJSContextInjectFreezesHeadPerSession(t *testing.T) {
 		t.Fatalf("新会话应读最新版 v2:\n%s", got)
 	}
 }
+
+// TestJSContextInjectDiscoversNestedAgents 守住 AGENTS.md 识别:根 + 一层
+// 子目录自动发现(不靠 preset 逐个列),优先级明示,深层在根之后;
+// discoverAgents=false 时只读配置 files。
+func TestJSContextInjectDiscoversNestedAgents(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("根约定"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "ada_go")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "AGENTS.md"), []byte("子目录约定"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hidden := filepath.Join(dir, ".hidden")
+	if err := os.MkdirAll(hidden, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hidden, "AGENTS.md"), []byte("隐藏约定"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mkReq := func() *seamllm.Request {
+		return &seamllm.Request{Messages: []seamllm.Message{
+			{Role: seamllm.RoleUser, Content: []seamllm.Block{{Kind: seamllm.BlockText, Text: "hi"}}},
+		}}
+	}
+	app := mountContextInject(t, map[string]any{"files": []string{"README.md"}}, true, dir)
+	text := systemText(&runRequestWaterfall(t, app, mkReq()).Messages[0])
+	for _, want := range []string{"### AGENTS.md", "根约定", "### ada_go/AGENTS.md", "子目录约定", "深层优先", "不覆盖安全"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("层级发现注入缺少 %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "隐藏约定") {
+		t.Fatalf("隐藏目录不应被发现:\n%s", text)
+	}
+	if strings.Index(text, "根约定") > strings.Index(text, "子目录约定") {
+		t.Fatalf("根 AGENTS.md 应排在深层之前:\n%s", text)
+	}
+
+	off := mountContextInject(t, map[string]any{"files": []string{"AGENTS.md"}, "discoverAgents": false}, true, dir)
+	text = systemText(&runRequestWaterfall(t, off, mkReq()).Messages[0])
+	if !strings.Contains(text, "根约定") || strings.Contains(text, "子目录约定") {
+		t.Fatalf("discoverAgents=false 应只读配置 files:\n%s", text)
+	}
+}
