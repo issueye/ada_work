@@ -339,10 +339,10 @@ func (c *Context) renderNode(st *nodeState) {
 	case "image":
 		el = c.renderImage(st, n)
 	case "button":
-		// 不用 beta ButtonBase:其 widget 样式盖过页面 Background
-		// (主色淡底/实心主按钮画不出来)。Box+RoleButton+Focusable,
-		// Enter/Space 激活在 finish 的 OnKey 里补。
-		el = ui.Box().Focusable()
+		// beta ButtonBase 无外观,带横排居中+NoShrink 默认(与旧 mygo
+		// 同义);页面 Style 合并其上,显式 .Column() 仍可覆盖方向。
+		// 裸 Box 默认纵向会让图标+文字按钮上下堆叠溢出。
+		el = ui.ButtonBase()
 		el.Children(func() { c.renderKids(st) })
 	case "scroll", "list":
 		el = ui.ScrollView()

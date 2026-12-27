@@ -941,13 +941,13 @@ func (h *Host) Draw(c *mui.Context, slot string) {
 	for _, v := range h.slotViews(slot) {
 		// 多个插件都可以声明 page.main,但同一时刻只有 pageOwner 占着整页:
 		// 只画 owner 的视图,避免打开 A 时把 B 的整页也叠在主区里。
-		if slot == SlotPageMain {
+		if slot == SlotPageMain || slot == SlotDrawerRight {
 			if owner := ownerOf(&h.pageOwner); owner != "" && v.Plugin != owner {
 				continue
 			}
 		}
 		el := mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
-		if slot == SlotPageMain {
+		if slot == SlotPageMain || slot == SlotDrawerRight {
 			// 整页插件要确定高度链,否则其 Scroll/grow 塌成内容高。
 			el.Grow(1).Basis(0).MinHeight(0)
 		}
@@ -971,7 +971,10 @@ func (h *Host) DrawOwned(c *mui.Context, slot, owner string) bool {
 		}
 		// 独立窗口整窗承载:Custom 盒子必须吃满剩余高度,否则插件根
 		// Column fill 无确定高,内部 Scroll 塌成 0(PTY 输出区空白)。
-		mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) }).Grow(1).Basis(0).MinHeight(0)
+		el := mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
+		if slot == SlotWindowMain {
+			el.Grow(1).Basis(0).MinHeight(0).MinWidth(0)
+		}
 		for _, msg := range h.embed.DrainToasts(v.ID) {
 			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
 		}

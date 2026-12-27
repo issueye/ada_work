@@ -4,10 +4,10 @@ import (
 	"runtime"
 	"strconv"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
@@ -121,8 +121,12 @@ func (u *UI) windowControls(c *mui.Context, height float32) {
 		// Onevra Shell 的 Windows 标题栏按钮:圆角工具条面,悬停时浮起;
 		// 关闭仍是红色,但只染按钮本身,不再铺满整条高度。
 		b := mui.ButtonBase(c).Width(36).Height(28).Radius(tk.BorderRadius).
+			Row().AlignItems(mui.Center).Justify(mui.Center).
 			Margin(0, 2, 0, 2).
 			Label(label).FocusRing(false).Cursor(mui.CursorPointer)
+		if label == "最大化" || label == "还原" {
+			b.MaximizeButton() // Win11 悬停出贴靠布局
+		}
 		hovered, pressed := b.Hovered(), b.Pressed()
 		if hovered || pressed {
 			if close {
