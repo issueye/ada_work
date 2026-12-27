@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 插件汇报段与 preamble 段贡献（契合改造批 3）
+
+- **汇报 Extra 段**：`ExecReport` 加 `Extra []ReportSection{pluginId,title,lines}`。插件 turn-end 前经 `host.report.section`（UI 插件，核对已装载）/反向方法 `report.section`（agent 侧，桌面 hello 扩展 `report`）提交，宿主按轮归集、限长（每轮≤6 段/每插件≤3 段/标题≤40 字/每段≤8 行/每行≤200 字，超限明示报错）、同标题更新、渲染恒标来源且排在判定段之后（汇报卡与后台弹窗同口径，空段不展示）。判定字段（结论/契约核对/改动/产物/验证/未完成/风险/成本）不开放写入：入参形状无此字段、反向方法严格解码多带报错、标题撞宿主段名拒绝，防自报达成。旧汇报/旧 run 日志无 Extra 照常展示与对账。
+- **preamble 段注册**：桌面 preamble 段表开放插件注册（`host.preamble.register/set` + 反向方法 `preamble.register/set`，hello 扩展 `preamble`）：声明段名/顺序带（只许 `context`/`tail`，落在内置 8 段全部之后，插不到契约/判定段之前）/适用模式（robot/agent/both），预提交文本（≤2000 字、每插件≤4 段、空文本撤回；UI 侧可全局或按会话，agent 侧只作用于绑定会话），宿主 beginTurn 以只读 Turn 摘要（批 1 投影）取文本拼入。同步回调插件不可行（UI 线程死锁/反向通道单向），故注册+预提交；取文本失败/超时明示成段内注记，不阻断轮次、不停轮。缓存口径：随用户消息 user 角色进历史尾部、永不进 system 头部，易变用 tail 带；注入确认/回滚与内置段同路径。内置 8 段顺序不变。
+- **两层边界**：桌面 turn 层 preamble 段（每轮、user 尾部、模式/契约感知）与 agent 层 `ada:prompt.section`（system 头部、会话冻结、无模式感知）分工写清，`llm/request` waterfall 与 `host.context.insert` 一并对照。口径单源：技能 `ui-plugin.md` §3.3/§3.4、`host-methods.md` §5。
+- **consent**：`host.report.section`/`host.preamble.register`/`host.preamble.set` 经 uiCapabilities、`report.section`/`preamble.register`/`preamble.set` 经 hostMethods 扩大——agent 不能自批。
+
 ### 插件指令与里程碑贡献（契合改造批 2）
 
 - **输入区指令开放**：`command` 槽位接线（此前只注册不渲染、emit 只落日志的半成品静默无效果整改）：插件在 `ui.slots` 声明 `{slot:"command",component,title,description?,order?}`（`description` 为清单加法字段，title≤60/description≤120 校验期限长），宿主在「+」指令面板与内置摘要统一画菜单（内置在前、说明行标来源插件、键盘上下/回车/Esc 不变），选中回调 `ctx.on('command',{component,session})`（session 带批 1 模式投影），触发失败/成功 toast 明示。`ctx.emitHost('command')` 明示不受支持。

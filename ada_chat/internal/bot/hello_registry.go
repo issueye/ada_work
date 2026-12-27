@@ -245,6 +245,27 @@ var helloExtensions = []helloExtension{
 		},
 	},
 	{
+		// 汇报段+preamble 段贡献(批 3):agent 侧插件在 turn-end
+		// 前给本轮汇报加一段内容(report.section,判定字段不开放)、
+		// 注册桌面 preamble 段并预提交文本(preamble.register/set,
+		// 顺序带只许内置判定段之后)。只在桌面声明(汇报/preamble
+		// 是桌面 turn 层状态),与 inbox 同口径。
+		Names:   []string{"report", "preamble"},
+		Declare: sideDesktop,
+		Methods: []string{"report.section", "preamble.register", "preamble.set"},
+		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
+			reg.Handle("report.section", func(_ context.Context, params json.RawMessage) (any, error) {
+				return s.rpcReportSection(r, params)
+			})
+			reg.Handle("preamble.register", func(_ context.Context, params json.RawMessage) (any, error) {
+				return s.rpcPreambleRegister(r, params)
+			})
+			reg.Handle("preamble.set", func(_ context.Context, params json.RawMessage) (any, error) {
+				return s.rpcPreambleSet(r, params)
+			})
+		},
+	},
+	{
 		// 消息总线:发布/订阅/取走。身份由会话绑定决定,模型只能选
 		// 主题与内容。
 		Names:   []string{"bus"},

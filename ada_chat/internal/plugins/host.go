@@ -238,6 +238,50 @@ type InboxRecordInput struct {
 	Detail   string `json:"detail,omitempty"`
 }
 
+// ReportSectionInput 是 host.report.section 的入参:插件在
+// turn-end 前给本轮机器人汇报贡献一段内容。pluginId 固定写
+// 插件自己的 id(宿主核对已装载);归属当前会话生成中的机器
+// 人轮次,作者面不给 sessionId/turn。形状里只有内容字段,
+// 判定字段(契约核对/验证/改动等)无处可写。限长/保留标题/
+// 同标题更新口径见 app.RecordPluginReportSection 与技能
+// ui-plugin.md §3.3。
+type ReportSectionInput struct {
+	PluginID string   `json:"pluginId"`
+	Title    string   `json:"title"`
+	Lines    []string `json:"lines"`
+}
+
+// PreambleRegisterInput 是 host.preamble.register 的入参:声明
+// 一段桌面 preamble 插件段(段名/顺序带 context|tail/适用模式
+// robot|agent|both)。顺序带只许落在内置契约/判定段之后。
+type PreambleRegisterInput struct {
+	PluginID string `json:"pluginId"`
+	Name     string `json:"name"`
+	Band     string `json:"band"`
+	Modes    string `json:"modes"`
+	Order    int    `json:"order,omitempty"`
+}
+
+// PreambleSetInput 是 host.preamble.set 的入参:预提交已注册段
+// 的文本。sessionId=0 表示全部会话,>0 只对该会话;text 为空
+// 是撤回。宿主在每轮 beginTurn 拼 preamble 时取用(同步回调
+// 插件会与 UI 线程死锁,理由见 app/plugin_contrib.go)。
+type PreambleSetInput struct {
+	PluginID  string `json:"pluginId"`
+	Name      string `json:"name"`
+	SessionID int    `json:"sessionId,omitempty"`
+	Text      string `json:"text"`
+}
+
+// contribHostServices 是批 3 贡献面 host.* 服务全集:注册循环
+// 与文档覆盖率门禁(docs_coverage_test.go)共用这一份,新增
+// 贡献服务只加这里并同步技能 ui-plugin.md。
+var contribHostServices = []string{
+	"host.report.section",
+	"host.preamble.register",
+	"host.preamble.set",
+}
+
 // SessionInfo 是暴露给插件的会话摘要。
 type SessionInfo struct {
 	ID      int    `json:"id"`
@@ -709,6 +753,9 @@ func (h *Host) Unload(id string) error {
 	}
 	if h.app != nil {
 		h.app.BusRemovePlugin(id)
+		// preamble 段登记随卸载回收,不残留注入;已归集的汇报段
+		// 保留到本轮收尾(内容已提交)。
+		h.app.RemovePluginContributions(id)
 	}
 	if id == terminalPluginID && h.term != nil {
 		h.term.CloseAll()
@@ -1196,6 +1243,11 @@ func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "context.insert", h.insertContext)
 	// 里程碑进收件箱：插件只供内容，去重/合并/静默/上限留宿主。
 	_ = h.adat.ExposeHost("host", "inbox.record", h.inboxRecord)
+	// 汇报段+preamble 段贡献(批 3):插件只供内容,归集/限长/
+	// 顺序带/判定字段留宿主。服务名全集见 contribHostServices。
+	_ = h.adat.ExposeHost("host", "report.section", h.reportSection)
+	_ = h.adat.ExposeHost("host", "preamble.register", h.preambleRegister)
+	_ = h.adat.ExposeHost("host", "preamble.set", h.preambleSet)
 	_ = h.adat.ExposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
 	_ = h.adat.ExposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
 	_ = h.adat.ExposeHost("host", "review.get", func() ReviewStatusInfo { return h.snapshot().Review })
@@ -1340,6 +1392,77 @@ func (h *Host) inboxRecord(in InboxRecordInput) (app.PluginInboxResult, error) {
 		return app.PluginInboxResult{}, fmt.Errorf("宿主忙，里程碑未记录")
 	}
 	return out, err
+}
+
+// checkContribPlugin 核对贡献面 pluginId 已装载(与 inboxRecord
+// 同口径:汇报/preamble 段会以插件名义展示与注入,冒充未装载
+// 插件必须拒)。
+func (h *Host) checkContribPlugin(pluginID, method string) (string, error) {
+	pluginID = strings.TrimSpace(pluginID)
+	if pluginID == "" {
+		return "", fmt.Errorf("%s: pluginId 不能为空（写插件自己的 id）", method)
+	}
+	if _, ok := h.adat.PluginInfo(pluginID); !ok {
+		return "", fmt.Errorf("%s: 插件 %s 未装载，不能以它的名义贡献", method, pluginID)
+	}
+	return pluginID, nil
+}
+
+// reportSection 是 host.report.section 的实现:归属当前会话
+// 生成中的机器人轮次,校验/归集/限长在 app 层。
+func (h *Host) reportSection(in ReportSectionInput) (app.PluginReportResult, error) {
+	pluginID, err := h.checkContribPlugin(in.PluginID, "report.section")
+	if err != nil {
+		return app.PluginReportResult{}, err
+	}
+	var (
+		out app.PluginReportResult
+		op  error
+	)
+	if !h.onUI(func() {
+		sessionID := 0
+		if cur := h.app.Current(); cur != nil {
+			sessionID = cur.ID
+		}
+		out, op = h.app.RecordPluginReportSection(app.PluginReportInput{
+			PluginID: pluginID, Title: in.Title, Lines: in.Lines, SessionID: sessionID,
+		})
+	}) {
+		return app.PluginReportResult{}, fmt.Errorf("宿主忙，汇报段未记录")
+	}
+	return out, op
+}
+
+// preambleRegister 是 host.preamble.register 的实现:登记段声明。
+func (h *Host) preambleRegister(in PreambleRegisterInput) (bool, error) {
+	pluginID, err := h.checkContribPlugin(in.PluginID, "preamble.register")
+	if err != nil {
+		return false, err
+	}
+	var op error
+	if !h.onUI(func() {
+		op = h.app.RegisterPluginPreambleSection(app.PluginPreambleDecl{
+			PluginID: pluginID, Name: in.Name, Band: in.Band, Modes: in.Modes, Order: in.Order,
+		})
+	}) {
+		return false, fmt.Errorf("宿主忙，preamble 段未注册")
+	}
+	return op == nil, op
+}
+
+// preambleSet 是 host.preamble.set 的实现:预提交段文本。
+func (h *Host) preambleSet(in PreambleSetInput) (bool, error) {
+	pluginID, err := h.checkContribPlugin(in.PluginID, "preamble.set")
+	if err != nil {
+		return false, err
+	}
+	var op error
+	if !h.onUI(func() {
+		op = h.app.SetPluginPreambleText(pluginID, in.Name, in.SessionID, in.Text)
+	}) {
+		return false, fmt.Errorf("宿主忙，preamble 文本未提交")
+	}
+	return op == nil, op
 }
 
 // onUI 把 fn 送到 UI 线程并等待完成(超时只记日志,不阻塞 JS loop 太久)。

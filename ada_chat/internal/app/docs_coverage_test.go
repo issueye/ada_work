@@ -23,3 +23,27 @@ func TestBusUIPollClipDocumented(t *testing.T) {
 		t.Errorf("UI poll 正文截断上限 %q 未出现在技能 fullstack.md,请在 %s §1 限额表写明并强调面板正文按此上限设计", want, ref)
 	}
 }
+
+// 批 3 贡献面限长数值必须出现在技能 ui-plugin.md §3.3/§3.4
+// (超限明示报错,作者按上限设计,数值漂移会让插件白踩)。
+func TestContribLimitsDocumented(t *testing.T) {
+	const ref = "../../../ada_go/plugins/tool/plugin-helper/skills/plugin-authoring/references/ui-plugin.md"
+	raw, err := os.ReadFile(ref)
+	if err != nil {
+		t.Fatalf("读文档 %s 失败: %v(文档被移动时同步改本门禁的路径)", ref, err)
+	}
+	doc := string(raw)
+	for _, want := range []string{
+		fmt.Sprintf("每轮 ≤%d 段", PluginReportMaxSections),
+		fmt.Sprintf("每插件 ≤%d 段", PluginReportMaxPerPlugin),
+		fmt.Sprintf("标题 ≤%d 字", PluginReportTitleMaxRunes),
+		fmt.Sprintf("每段 ≤%d 行", PluginReportMaxLines),
+		fmt.Sprintf("每行 ≤%d 字", PluginReportLineMaxRunes),
+		fmt.Sprintf("文本 ≤%d 字", PluginPreambleTextMaxRunes),
+		fmt.Sprintf("每插件 ≤%d 段", PluginPreambleMaxPerPlugin),
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("贡献限长 %q 未出现在技能 ui-plugin.md,请在 §3.3/§3.4 写明", want)
+		}
+	}
+}

@@ -39,6 +39,10 @@ type ExecReport struct {
 	Models []string `json:"models,omitempty"`
 	// Cost 是本轮 token/缓存/费用估算一行(批:成本可见)。
 	Cost string `json:"cost,omitempty"`
+	// Extra 是插件贡献的汇报段(批 3,见 plugin_contrib.go):插件
+	// turn-end 前提交、宿主按轮归集限长并标来源,排在宿主判定段
+	// 之后渲染。判定字段不开放插件写入。旧汇报无此字段。
+	Extra []ReportSection `json:"extra,omitempty"`
 }
 
 // NormalizeExecMode 把旧值迁移到现行对话模式：detail→agent、quiet→robot；

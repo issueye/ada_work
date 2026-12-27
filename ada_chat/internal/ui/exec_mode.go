@@ -252,6 +252,10 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 		}
 		reportSection(c, tk, "未完成", r.Unfinished)
 		reportSection(c, tk, "风险", r.Risks)
+		// 插件汇报段(批 3)排在宿主判定段之后,恒标来源插件。
+		for _, sec := range extraReportSections(r) {
+			reportSection(c, tk, sec.title, sec.lines)
+		}
 		// 有断点恢复提示时以恢复为准，不再并排「继续未完成」双入口。
 		if text := app.ContinueUnfinishedText(m); text != "" && m.Recovery == nil && s != nil &&
 			u.App.Current() != nil && u.App.Current().ID == s.ID && !u.App.Busy() {
@@ -305,6 +309,35 @@ func reportSection(c *mui.Context, tk *theme.Tokens, title string, items []strin
 			}
 		}
 	})
+}
+
+// extraReportSection 是插件汇报段的渲染形态:标题恒带来源
+// 插件,空行/空段过滤。汇报卡与后台弹窗共用,同口径。
+type extraReportSection struct {
+	title string
+	lines []string
+}
+
+func extraReportSections(r *app.ExecReport) []extraReportSection {
+	if r == nil {
+		return nil
+	}
+	var out []extraReportSection
+	for _, sec := range r.Extra {
+		var lines []string
+		for _, line := range sec.Lines {
+			if line = strings.TrimSpace(line); line != "" {
+				lines = append(lines, line)
+			}
+		}
+		if len(lines) == 0 {
+			continue
+		}
+		out = append(out, extraReportSection{
+			title: sec.Title + " · 插件 " + sec.PluginID, lines: lines,
+		})
+	}
+	return out
 }
 
 // briefCheckLines 把契约核对渲染成逐项一行:状态+条目+证据,可追溯。

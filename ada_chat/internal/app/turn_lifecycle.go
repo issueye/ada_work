@@ -178,7 +178,11 @@ var turnPreambleSections = []preambleSection{
 
 // Preamble 按注册表拼本轮要进模型上下文的全部宿主说明。只进
 // 模型上下文,不写进对话记录。段 Build 的副作用(记忆暂存哈希、
-// 建工作台)按注册顺序发生,与重构前一致。
+// 建工作台)按注册顺序发生,与重构前一致。插件段(批 3,见
+// plugin_contrib.go)拼在内置 8 段全部之后:顺序带只许
+// context/tail,插不到契约/验证等判定段之前;与内置段同走
+// PendingPreamble 的注入确认/回滚,随用户消息以 user 角色进
+// 历史尾部,不进 system 头部(缓存口径见 prompt-cache.md)。
 func (c *TurnContext) Preamble() string {
 	var sb strings.Builder
 	for _, sec := range turnPreambleSections {
@@ -190,6 +194,21 @@ func (c *TurnContext) Preamble() string {
 			sb.WriteString(sec.Sep)
 		}
 		sb.WriteString(text)
+	}
+	if c.App != nil && c.Session != nil && c.Message != nil {
+		sum := TurnSummary{
+			SessionID: c.Session.ID, BotID: c.Session.BotID, Turn: c.Message.ID,
+			ExecMode: NormalizeExecMode(c.Message.ExecMode),
+			Kind:     SessionKindOf(c.Session),
+			Brief:    BriefInfoOf(c.Brief()),
+			Text:     Clip(c.Text, 200),
+		}
+		if extra := c.App.pluginPreambleText(sum); extra != "" {
+			if sb.Len() > 0 {
+				sb.WriteString("\n\n")
+			}
+			sb.WriteString(extra)
+		}
 	}
 	return sb.String()
 }

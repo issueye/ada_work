@@ -209,6 +209,16 @@ UI 插件经 `ctx.api.call('host', '<方法>', …)` 调桌面宿主服务，
   有契约时的 `briefGoal/briefKind`，可 where 过滤）。`brief` 形状与
   限长、无契约缺省口径单源在技能 `references/ui-plugin.md` §3.1；
   不进 kernel contract v1，状态真相与呈现骨架留宿主。
+- **内容贡献面（批 2/3）**：指令（`command` 槽位）、里程碑
+  （`host.inbox.record`/`inbox.record`）、汇报段
+  （`host.report.section`/`report.section`，判定字段不开放）、
+  preamble 段（`host.preamble.register/set` +
+  `preamble.register/set`，顺序带只许内置判定段之后）——插件
+  只供内容，归集/限长/顺序/判定留宿主；经 uiCapabilities/
+  hostMethods 进 consent 权限面。操作口径单源在技能
+  `references/ui-plugin.md` §2.4/§3.2–§3.4 与
+  `references/host-methods.md` §5；桌面 turn 层与 agent 层
+  `ada:prompt.section` 的两层边界见 ui-plugin §3.4。
 
 ## 5. Go 内核契约与 SDK 指针
 

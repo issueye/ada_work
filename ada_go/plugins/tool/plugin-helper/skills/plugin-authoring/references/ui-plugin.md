@@ -183,6 +183,9 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
 | `host.settings.get` | — | `{name,enterToSend,provider,model,endpoint}`(脱敏,不含 API Key) |
 | `host.context.insert` | `{sessionId, text, source}` | bool;往当前回合插上下文并留注入记录 |
 | `host.inbox.record` | `{pluginId, kind, key?, title, detail?}` | `{recorded, kind, key}`;里程碑进收件箱(§3.2) |
+| `host.report.section` | `{pluginId, title, lines}` | `{recorded, sections, turn}`;本轮汇报加一段(§3.3) |
+| `host.preamble.register` | `{pluginId, name, band, modes, order?}` | bool;注册 preamble 段声明(§3.4) |
+| `host.preamble.set` | `{pluginId, name, sessionId?, text}` | bool;预提交 preamble 段文本(§3.4) |
 | `host.todo.get` | — | `{sessionId,title,done,total,steps:[{content,status,...}]}` |
 | `host.usage.get` | — | `{active,sessionId,inputTokens,outputTokens,cacheRead,lastInputTokens,lastCacheRead,contextUsed,contextWindow,model}` |
 | `host.review.get` | — | `{sessionId,botId,botName,known,available,latest?}` |
@@ -275,6 +278,104 @@ ctx.api.call('host', 'inbox.record', {
 - 声明:`ui.capabilities` 加 `host.inbox.record`(权限面
   扩大,consent 重新问)。agent 侧对应面是反向方法
   `inbox.record`(见 `references/host-methods.md` §5)。
+
+### 3.3 汇报段(`host.report.section`)
+
+机器人模式每轮收尾宿主拼结构化汇报(结论/契约核对/改动/产物/
+验证/未完成/风险/成本)。插件可以在 **turn-end 前**给本轮汇报
+贡献一段自己的内容,排在宿主判定段之后、恒标「· 插件 <id>」:
+
+```ts
+ctx.api.call('host', 'report.section', {
+  pluginId: 'my-plugin',       // 固定写自己的 id,宿主核对已装载
+  title: '导出明细',            // ≤40 字,不能用宿主段名
+  lines: ['共 3 个文件', '耗时 2 秒'],
+})
+// 返回 { recorded: true, sections: 1, turn: 42 }
+```
+
+边界(违反明示报错,不静默丢弃):
+
+- **判定字段不开放**:入参只有 `title/lines`,结论/契约核对/
+  改动/产物/验证/未完成/风险/成本写不进去——达成与否由宿主
+  按证据判定,插件不能自报。标题撞宿主段名(结论/契约核对/
+  改动/产物/验证/未完成/风险/成本/模型用量/汇报)直接拒绝;
+- 归属当前会话生成中的机器人轮次,不能选会话/轮次;AGENT 轮
+  不生成汇报、turn-end 后提交,都明示报错——要在本轮工具执行
+  期间或面板收到进度时就提交;
+- 限长:每轮 ≤6 段、每插件 ≤3 段、标题 ≤40 字、每段 ≤8 行、
+  每行 ≤200 字,超限报错不截断;空行过滤,全空段拒绝;
+- 同一插件同标题重交是**更新**(替换旧段),适合进度刷新;
+- 声明:`ui.capabilities` 加 `host.report.section`(权限面
+  扩大,consent 重新问)。agent 侧对应面是反向方法
+  `report.section`(见 `references/host-methods.md` §5),工具
+  插件在工具执行里提交最自然。
+
+### 3.4 preamble 段(`host.preamble.register` / `host.preamble.set`)
+
+桌面每轮发送前拼 preamble(编排/记忆/待注入,机器人模式再加
+契约/工作台/验证/模型分工/任务图,共 8 段)随用户消息进模型
+上下文。插件可以注册自己的段,拼在内置 8 段**全部之后**:
+
+```ts
+// 1) 先注册声明(常驻槽位组件 setup 里做一次即可)
+ctx.api.call('host', 'preamble.register', {
+  pluginId: 'my-plugin',
+  name: 'project-ctx',   // kebab-case,插件内唯一
+  band: 'context',       // 顺序带:context(内置段后) / tail(最后)
+  modes: 'robot',        // 适用模式:robot / agent / both
+  // order: 0,           // 同带排序,缺省 0
+})
+// 2) 预提交文本(内容变化时再 set;空文本=撤回)
+ctx.api.call('host', 'preamble.set', {
+  pluginId: 'my-plugin', name: 'project-ctx',
+  // sessionId: 123,     // 缺省/0=全部会话;>0 只对该会话(优先)
+  text: '项目约定:提交前跑全量测试',
+})
+```
+
+宿主每轮拼 preamble 时按模式过滤、按顺序带取文本,段头恒为
+`【插件上下文 · <name>（插件 <id>）】`。为什么是注册+预提交
+而不是轮次开始回调插件:UI 插件的 host 服务要经 UI 线程,
+beginTurn 正在 UI 线程同步回调必然死锁;agent 侧反向通道也
+只有插件→宿主。所以文本提前交,宿主取用。
+
+边界:
+
+- **顺序带只许 `context`/`tail`**:插件段插不到契约/验证等
+  判定段之前冒充宿主说明;内置 8 段顺序不变。易变内容用
+  `tail`(放最后),相对稳定用 `context`;
+- 未注册先 `set` 明示报错;文本 ≤2000 字超限报错不截断;
+  每插件 ≤4 段、全宿主 ≤16 段;同名重注册是更新声明(已提交
+  文本保留);插件卸载后登记回收,不残留注入;
+- 文本不随轮消费:每轮都带,发送失败下一轮仍在(与内置段同
+  一注入确认/回滚口径);内容过期要自己 `set` 新文本或撤回;
+- 缓存:preamble 随用户消息以 **user 角色**拼在历史尾部,插件
+  段永不进 system 头部;文本不变逐字稳定,不要把时间戳/随机数
+  放进 `context` 带;
+- 摘要压缩轮不带 preamble,插件段也不带;
+- 声明:`ui.capabilities` 加 `host.preamble.register` 与
+  `host.preamble.set`(权限面扩大,consent 重新问)。agent 侧
+  对应面是反向方法 `preamble.register`/`preamble.set`(见
+  `references/host-methods.md` §5;文本只作用于绑定会话,
+  在工具执行里注册/更新,下一轮生效)。
+
+**与 agent 侧 `ada:prompt` 的两层边界**(别混用):
+
+| | 桌面 turn 层(本节) | agent 层(`ada:prompt.section`) |
+|---|---|---|
+| 谁拼 | 桌面宿主 beginTurn,每轮一次 | agent 运行时 prompts 引擎,会话装配时 |
+| 位置/角色 | 历史尾部,user 角色(易变段口径) | 首条 system 头部,按会话冻结 |
+| 感知 | 模式 robot/agent、契约 brief、本轮文本 | 无模式/契约概念,只有会话 |
+| 适用 | 按模式/契约分流的轮次说明、项目约定、实时状态 | 工具用法、角色规则等会话内稳定说明 |
+| 变化 | 每轮可变(set 更新下一轮生效) | 会话中途改了要等新会话(头部冻结) |
+
+同理:`llm/request` waterfall 是 agent 层每次模型调用的请求
+改写(派生提醒/截断),粒度比轮次细、拿不到桌面模式投影;
+`host.context.insert` 是一次性往当前回合插一段并留注入记录,
+不是常驻段。需要「每轮都带、按模式分流」用本节;「会话内
+稳定、进 system」用 `ada:prompt.section`;「就这一次」用
+`host.context.insert`。
 
 ## 4. 事件
 

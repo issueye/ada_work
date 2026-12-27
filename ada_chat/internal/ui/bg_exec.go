@@ -314,7 +314,8 @@ func (u *UI) bgExecSubagents(c *mui.Context, tk *theme.Tokens, s *app.Session, m
 	})
 }
 
-// bgExecReport 是完成后的汇报摘要:与对话区汇报卡同口径四段。
+// bgExecReport 是完成后的汇报摘要:与对话区汇报卡同口径
+// (含批 3 插件 Extra 段,判定段之后、恒标来源)。
 func (u *UI) bgExecReport(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	if m.Report != nil {
 		r := m.Report
@@ -326,6 +327,9 @@ func (u *UI) bgExecReport(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 			reportSection(c, tk, "验证", r.Validation)
 			reportSection(c, tk, "未完成", r.Unfinished)
 			reportSection(c, tk, "风险", r.Risks)
+			for _, sec := range extraReportSections(r) {
+				reportSection(c, tk, sec.title, sec.lines)
+			}
 		})
 		return
 	}

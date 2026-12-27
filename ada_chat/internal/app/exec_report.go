@@ -629,6 +629,11 @@ func (a *App) finalizeExecReport(s *Session, m *Message, failReason string) {
 		return
 	}
 	m.Report = buildExecReport(s, m, failReason)
+	if m.Report != nil && s != nil {
+		// 插件汇报段(批 3)按轮归集后并入 Extra,排在宿主判定段
+		// 之后;判定字段仍只由宿主拼装,插件写不进去。
+		m.Report.Extra = a.takePendingReportSections(s.ID, m.ID)
+	}
 	if m.Report != nil {
 		// 成本认本轮用量快照冻结值,不读会话最近一轮用量:
 		// 本轮没报用量就空着,不串上一轮数字。

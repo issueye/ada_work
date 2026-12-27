@@ -282,3 +282,34 @@ func TestSurfaceCommandsConsentExpansion(t *testing.T) {
 		t.Errorf("权限面不变不应扩大: %v", exp)
 	}
 }
+
+// 批 3 贡献面是权限面:host.report.section/host.preamble.* 经
+// uiCapabilities、report.section/preamble.* 经 hostMethods 扩大,
+// consent 重新问,agent 不能自批(与批 2 inbox 同口径)。
+func TestSurfaceContribConsentExpansion(t *testing.T) {
+	base := &plugin.Manifest{ID: "demo", Version: "0.1.0", Kind: "ui",
+		UI: &ada_plugin.Spec{APIVersion: 1, Entry: "E"}}
+	withContrib := &plugin.Manifest{ID: "demo", Version: "0.2.0", Kind: "ui",
+		UI: &ada_plugin.Spec{APIVersion: 1, Entry: "E",
+			Capabilities: []string{"host.report.section", "host.preamble.register", "host.preamble.set"}},
+		Host:        []string{"host"},
+		HostMethods: []string{"report.section", "preamble.register", "preamble.set"}}
+	exp := assemble.SurfaceOf(withContrib).Expansion(assemble.SurfaceOf(base))
+	for _, want := range []string{
+		"ui:host.report.section", "ui:host.preamble.register", "ui:host.preamble.set",
+		"hostMethods:report.section", "hostMethods:preamble.register", "hostMethods:preamble.set",
+	} {
+		found := false
+		for _, e := range exp {
+			if e == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("扩大清单应含 %q,实际 %v", want, exp)
+		}
+	}
+	if exp := assemble.SurfaceOf(withContrib).Expansion(assemble.SurfaceOf(withContrib)); len(exp) != 0 {
+		t.Errorf("不变不应扩大: %v", exp)
+	}
+}

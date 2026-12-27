@@ -83,7 +83,7 @@
 | `index.touch` | `{root, paths}` | 写后通知索引增量更新 |
 | `index.status` | `{root}` | 索引状态 |
 
-## 5. inbox.record(里程碑进收件箱)
+## 5. 插件贡献(inbox.record / report.section / preamble.*)
 
 把插件自己的里程碑(关键产出/阶段完成/需用户知道的结果)报进
 桌面后台任务收件箱,宿主按收件箱策略去重、合并汇报、静默时段
@@ -112,6 +112,52 @@
   `"host": ["host"], "hostMethods": ["inbox.record"]`(权限面
   扩大,consent 重新问,agent 不能自批)。UI 插件对应面是
   `host.inbox.record`(见 `references/ui-plugin.md` §3.2)。
+
+### 5.1 report.section(本轮汇报加一段)
+
+机器人模式汇报的插件段(agent 侧面,UI 面见 `ui-plugin.md`
+§3.3):工具执行期间(turn-end 前)提交,宿主按绑定轮次归集,
+排在宿主判定段之后、恒标来源插件。
+
+| 方法 | params | 返回 |
+|---|---|---|
+| `report.section` | `{pluginId, title, lines}` | `{recorded, sections, turn}` |
+
+- 入参只有内容字段:**判定字段(契约核对/验证/改动/结论等)
+  多带会严格解码报错**,写不进去,防自报达成;标题撞宿主段名
+  (契约核对/验证/改动/结论/未完成/风险/成本等)拒绝;
+- 归属绑定会话生成中的机器人轮次,不能选目标;AGENT 轮/
+  turn-end 后提交明示报错;
+- 限长:每轮 ≤6 段、每插件 ≤3 段、标题 ≤40 字、每段 ≤8 行、
+  每行 ≤200 字,超限报错不截断;同插件同标题重交是更新;
+- 只在桌面声明:headless/网关 invoke 会失败,工具 try/catch
+  降级。声明:`"host": ["host"], "hostMethods": ["report.section"]`
+  (权限面扩大,consent 重新问,agent 不能自批)。
+
+### 5.2 preamble.register / preamble.set(桌面 preamble 段)
+
+桌面 turn 层 preamble 的插件段(agent 侧面,UI 面与两层边界表
+见 `ui-plugin.md` §3.4):先注册声明,再预提交文本,宿主每轮
+beginTurn 按模式过滤、按顺序带拼在内置 8 段之后(user 角色
+尾部,不进 system 头部)。同步回调插件不可行(反向通道只有
+插件→宿主),故注册+预提交;在工具执行里注册/更新,下一轮
+生效。
+
+| 方法 | params | 返回 |
+|---|---|---|
+| `preamble.register` | `{pluginId, name, band, modes, order?}` | `{registered, name}` |
+| `preamble.set` | `{pluginId, name, text}` | `{set, name}` |
+
+- `band` 只许 `context`/`tail`(内置契约/判定段之后,插不到
+  它们之前);`modes` 为 `robot`/`agent`/`both`;`name`
+  kebab-case 插件内唯一;
+- 未注册先 `set` 报错;文本 ≤2000 字、每插件 ≤4 段;空文本
+  撤回;文本只作用于**绑定会话**(不串别的会话/机器人),
+  每轮都带,过期自己更新/撤回;
+- 与 `ada:prompt.section`(agent 层 system 头部、会话冻结、
+  无模式感知)的分工见 `ui-plugin.md` §3.4 两层边界表;
+- 只在桌面声明,声明:`"hostMethods": ["preamble.register",
+  "preamble.set"]`(权限面扩大,consent 重新问)。
 
 ## 6. plugin.activate(不要直调)
 

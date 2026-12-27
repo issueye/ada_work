@@ -32,3 +32,19 @@ func TestSlotsDocumented(t *testing.T) {
 		}
 	}
 }
+
+// 批 3 贡献面 host.* 服务必须出现在技能 ui-plugin.md(作者靠
+// 服务表声明 ui.capabilities,拼错会被宿主拒绝装载)。
+func TestContribHostServicesDocumented(t *testing.T) {
+	const ref = "../../../ada_go/plugins/tool/plugin-helper/skills/plugin-authoring/references/ui-plugin.md"
+	raw, err := os.ReadFile(ref)
+	if err != nil {
+		t.Fatalf("读文档 %s 失败: %v", ref, err)
+	}
+	doc := string(raw)
+	for _, svc := range contribHostServices {
+		if !strings.Contains(doc, "`"+svc+"`") {
+			t.Errorf("贡献服务 %q 未出现在技能 ui-plugin.md,请补服务表与 §3.3/§3.4", svc)
+		}
+	}
+}

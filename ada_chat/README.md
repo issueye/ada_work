@@ -711,6 +711,12 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   `inbox.record`，参数 `{pluginId, kind, key?, title, detail?}`；kind 只报
   本地 kind，宿主命名空间化为 `plugin:<id>/<kind>`，归属当前机器人，
   去重/合并汇报/静默时段/上限沿用收件箱策略，非法明示报错。
+- **插件汇报段与 preamble 段**：UI 插件 `host.report.section`、agent 侧
+  反向方法 `report.section` 给本轮机器人汇报加一段（判定段之后、恒标
+  来源、判定字段不开放写入）；`host.preamble.register/set` 与反向方法
+  `preamble.register/set` 注册桌面 preamble 段（顺序带只许内置判定段
+  之后、按模式过滤、预提交文本、user 尾部不进 system 头部）。口径见
+  技能 `ui-plugin.md` §3.3/§3.4。
 - **内置用量插件**：`chat-usage`（`kind:"ui"`，槽位 `composer.stats`，能力 `host.usage.get`）
   同样随二进制装载；缓存比、上下文比与点击后的 Popover 都在
   `internal/plugins/builtin/chat-usage/UsageCard.tsx`，宿主的 Go 输入框不再拼用量文字。

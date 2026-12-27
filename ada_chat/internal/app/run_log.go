@@ -504,6 +504,13 @@ func cloneReport(r *ExecReport) *ExecReport {
 	cp.Unfinished = append([]string(nil), r.Unfinished...)
 	cp.Risks = append([]string(nil), r.Risks...)
 	cp.Models = append([]string(nil), r.Models...)
+	if r.Extra != nil {
+		cp.Extra = make([]ReportSection, len(r.Extra))
+		for i, sec := range r.Extra {
+			cp.Extra[i] = ReportSection{PluginID: sec.PluginID, Title: sec.Title,
+				Lines: append([]string(nil), sec.Lines...)}
+		}
+	}
 	return &cp
 }
 

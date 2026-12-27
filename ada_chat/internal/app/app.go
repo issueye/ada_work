@@ -676,9 +676,15 @@ type App struct {
 	memInjectMu sync.Mutex
 	memInjected map[int]string
 	memStaged   map[int]string
-	runLoaded   map[int]bool
-	runStates   map[int]map[int]*RunState
-	runSeq      map[int]int64
+	// contribMu 串行化插件贡献登记(批 3,见 plugin_contrib.go):
+	// pendingReport 是按轮归集未收尾的插件汇报段,preambleSections
+	// 是已注册的插件 preamble 段声明+预提交文本。只在内存。
+	contribMu        sync.Mutex
+	pendingReport    map[reportTurnKey][]ReportSection
+	preambleSections map[string]*pluginPreambleEntry
+	runLoaded        map[int]bool
+	runStates        map[int]map[int]*RunState
+	runSeq           map[int]int64
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。

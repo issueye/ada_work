@@ -77,20 +77,26 @@ func TestRobotExecModeUI(t *testing.T) {
 		Artifacts:  []string{"your_files/ada-chat-windows-amd64.exe"},
 		Validation: []string{"run_shell go test ./...（通过）：ok"},
 		Unfinished: []string{"真机验（阻塞）"}, Risks: []string{"1 项契约无可追溯证据，未核对"},
+		// 插件汇报段(批 3):判定段之后、恒标来源;空段不展示。
+		Extra: []app.ReportSection{
+			{PluginID: "export-tool", Title: "导出明细", Lines: []string{"共 3 个文件，耗时 2 秒"}},
+			{PluginID: "lint-tool", Title: "空段", Lines: []string{" ", ""}},
+		},
 	}
 	a.Questions = nil
 	tt := mui.NewTester(u.Root, 1280, 860)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"汇报", "结论", "契约核对", "完成 D1", "未核对 A1", "改动", "tray.go", "产物", "验证", "未完成", "风险", "退出链路已修复", "继续未完成"} {
+	for _, want := range []string{"汇报", "结论", "契约核对", "完成 D1", "未核对 A1", "改动", "tray.go", "产物", "验证", "未完成", "风险", "退出链路已修复", "继续未完成", "导出明细 · 插件 export-tool", "共 3 个文件，耗时 2 秒"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("报告应显示 %q,实际: %q", want, texts)
 		}
 	}
-	if strings.Contains(texts, "无验证记录") {
+	if strings.Contains(texts, "无验证记录") || strings.Contains(texts, "空段") {
 		t.Fatalf("空段占位不应展示: %q", texts)
 	}
 	uiShot(t, tt, "robot-report-wide.png")
+	uiShot(t, tt, "report-extra-wide.png")
 	// 窄窗汇报同样逐项可见,不挤叠。
 	tt = mui.NewTester(u.Root, 700, 860)
 	tt.Frame()
@@ -98,9 +104,28 @@ func TestRobotExecModeUI(t *testing.T) {
 		t.Fatalf("窄窗汇报应含契约核对: %q", texts)
 	}
 	uiShot(t, tt, "robot-report-narrow.png")
+	uiShot(t, tt, "report-extra-narrow.png")
 	// 深色同口径截图对照设计稿。
 	a.Prefs.Theme = "dark"
 	tt = mui.NewTester(u.Root, 1280, 860)
 	tt.Frame()
 	uiShot(t, tt, "robot-report-dark.png")
+}
+
+// extraReportSections:两处渲染(汇报卡/后台弹窗)共用口径——
+// 标来源、空段过滤、旧汇报无 Extra 返回空。
+func TestExtraReportSections(t *testing.T) {
+	if got := extraReportSections(nil); got != nil {
+		t.Fatalf("nil 汇报应返回空: %v", got)
+	}
+	if got := extraReportSections(&app.ExecReport{Conclusion: "完成"}); len(got) != 0 {
+		t.Fatalf("旧汇报无 Extra 应返回空: %v", got)
+	}
+	got := extraReportSections(&app.ExecReport{Extra: []app.ReportSection{
+		{PluginID: "demo", Title: "明细", Lines: []string{" 一行 ", ""}},
+		{PluginID: "demo", Title: "空段", Lines: []string{" "}},
+	}})
+	if len(got) != 1 || got[0].title != "明细 · 插件 demo" || len(got[0].lines) != 1 {
+		t.Fatalf("应标来源且过滤空段: %+v", got)
+	}
 }
