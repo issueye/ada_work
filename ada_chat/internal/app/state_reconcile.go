@@ -750,6 +750,7 @@ func (a *App) markInboxTurnCovered(s *Session, turn int) bool {
 			}
 			if s.TaskID == 0 {
 				e.Reported = true
+				e.Read = true // 已汇报条目清未读徽标
 				changed = true
 			}
 		}

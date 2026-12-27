@@ -61,7 +61,14 @@ func (u *UI) robotTurn(s *app.Session, m *app.Message) bool {
 // 过程可展开回看;ask/审批/强纠正冒泡不吞。
 func (u *UI) robotAssistant(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message, view messageView) {
 	if ack := strings.TrimSpace(m.Ack); ack != "" {
-		mui.Text(c, ack).FontSize(14).LineHeight(1.55).TextColor(tk.Text)
+		if m.Streaming {
+			// 执行中先回复全文常显:用户确认接活口径靠它。
+			mui.Text(c, ack).FontSize(14).LineHeight(1.55).TextColor(tk.Text)
+		} else {
+			// 完成后先回复折叠成一行:汇报才是结论面,先回复
+			// 不再与汇报同屏占高;点开页内展开全文,不弹窗。
+			u.robotAckFold(c, tk, m, ack)
+		}
 	}
 	u.robotBubbleEvents(c, tk, s, m)
 	if m.Streaming {
@@ -84,6 +91,46 @@ func (u *UI) robotAssistant(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 	if m.Retry != nil {
 		u.retryStatus(c, m.Retry)
 	}
+}
+
+// robotAckFold 是完成后折叠的先回复行:灰字一行摘要+展开入口,
+// 与汇报折叠行同口径(reportOpen 记展开态),默认折叠。
+func (u *UI) robotAckFold(c *mui.Context, tk *theme.Tokens, m *app.Message, ack string) {
+	key := fmt.Sprintf("%d:ack", m.ID)
+	open := u.reportOpen[key]
+	mui.Column(c).Gap(spaceXS).Children(func() {
+		label := "展开先回复"
+		if open {
+			label = "收起先回复"
+		}
+		row := mui.ButtonBase(c).Label(label).Row().FillWidth().
+			Padding(spaceXS, 0).Gap(spaceMD).AlignItems(mui.Center).
+			Cursor(mui.CursorPointer).Unselectable()
+		if row.Hovered() {
+			row.Background(tk.PrimaryFillQuaternary).Radius(6)
+		}
+		row.Children(func() {
+			mui.Text(c, "先回复").FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
+			mui.Text(c, app.Clip(strings.Join(strings.Fields(ack), " "), 72)).
+				FontSize(fontCaption).TextColor(tk.TextSecondary).
+				SingleLine().Grow(1).Basis(0).MinWidth(0)
+			act := "展开 ›"
+			if open {
+				act = "收起 ‹"
+			}
+			mui.Text(c, act).FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
+		})
+		if row.Clicked() {
+			if u.reportOpen == nil {
+				u.reportOpen = map[string]bool{}
+			}
+			u.reportOpen[key] = !open
+			c.Invalidate()
+		}
+		if open {
+			mui.Text(c, ack).FontSize(14).LineHeight(1.55).TextColor(tk.Text)
+		}
+	})
 }
 
 // robotStatusRow 是机器人模式执行中的状态行:执行中/已用时/当前步/工具数。

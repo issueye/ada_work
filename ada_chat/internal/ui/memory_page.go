@@ -29,7 +29,11 @@ import (
 const memoryViewLimit = 300
 
 // openMemoryPage 打开记忆页并加载一次。
-func (u *UI) openMemoryPage() {
+func (u *UI) openMemoryPage() { u.openMemoryPageForBot(0) }
+
+// openMemoryPageForBot 打开记忆页并预选某机器人的记忆块(右键
+// 「记忆块」直达);botID<=0 时按当前会话机器人/第一个默认。
+func (u *UI) openMemoryPageForBot(botID int) {
 	u.memoryPage = true
 	u.collabPage = false
 	u.settingsPageOpen = false
@@ -39,9 +43,31 @@ func (u *UI) openMemoryPage() {
 	u.memScope = ""
 	u.memErr = ""
 	u.memDeleteID = ""
-	u.memBotID = 0
+	u.memBotID = botID
 	u.loadMemories()
 	u.loadMemoryBlocks()
+}
+
+// memorySidebarButton 是侧栏底部的记忆入口:图标+文字,一步直达
+// 记忆页(记忆块+统一记忆),不必绕用户菜单。当前在记忆页时灰底选中。
+func (u *UI) memorySidebarButton(c *mui.Context, tk *theme.Tokens) {
+	b := mui.ButtonBase(c).Label("记忆").Row().Gap(spaceLG).AlignItems(mui.Center).
+		Grow(1).Basis(0).MinWidth(0).MinHeight(28).Padding(spaceSM, spaceSM, spaceSM, spaceMD).
+		Radius(6).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
+	if u.memoryPage {
+		b.Background(design.SelectedSurface(tk))
+	} else if b.Hovered() {
+		b.Background(design.HoverSurface(tk))
+	}
+	b.Children(func() {
+		mui.Icon(c, lucide.Database()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)
+		mui.Text(c, "记忆").FontSize(13).TextColor(tk.Text).SingleLine().
+			Grow(1).Basis(0).MinWidth(0)
+	})
+	if b.Clicked() {
+		u.openMemoryPage()
+		c.Invalidate()
+	}
 }
 
 // loadMemories 从宿主记忆服务取全量记录;页面自己筛选与截断。

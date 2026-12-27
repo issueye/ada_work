@@ -558,6 +558,9 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 		u.inboxSidebarButton(c, tk)
 	})
 	mui.Row(c).Shrink(0).Padding(spaceMD, spaceLG, 0, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+		u.memorySidebarButton(c, tk)
+	})
+	mui.Row(c).Shrink(0).Padding(spaceMD, spaceLG, 0, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
 		u.pluginTrayButton(c, tk)
 	})
 	mui.Row(c).Shrink(0).Padding(spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {

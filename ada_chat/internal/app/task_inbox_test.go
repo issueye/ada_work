@@ -502,3 +502,38 @@ func TestPluginInboxEntryQuotaAndTrimProtectsHost(t *testing.T) {
 		t.Fatalf("宿主 decision/blocked 不应被插件刷掉: %v", found)
 	}
 }
+
+// 已汇报条目清未读徽标(批 A):合并汇报落主会话后收件箱徽标归零,
+// 不在主会话时只由主会话未读提示;待汇报条目仍计徽标;旧存量
+// reported+unread 恢复时一并清。
+func TestInboxReportedClearsUnreadBadge(t *testing.T) {
+	a := inboxApp(t) // ActiveID=30,不在 leader 主会话
+	main := a.MainSession(1)
+	a.BotTool(2, 31, subagentDoneEvent("t1", "child-1"))
+	if len(a.Inbox) != 1 || !a.Inbox[0].Reported {
+		t.Fatalf("应已合并汇报: %+v", a.Inbox)
+	}
+	if a.InboxUnread() != 0 || !a.Inbox[0].Read {
+		t.Fatalf("已汇报应清未读徽标: unread=%d entry=%+v", a.InboxUnread(), a.Inbox[0])
+	}
+	if main.Unread != 1 {
+		t.Fatalf("不在主会话时主会话未读应提示: %d", main.Unread)
+	}
+	// 待汇报条目仍计徽标。
+	a.recordInbox(InboxEntry{Key: "pending:1", Kind: InboxBlocked, BotID: 1, Title: "阻塞"})
+	if a.InboxUnread() != 1 {
+		t.Fatalf("待汇报应计未读徽标: %d", a.InboxUnread())
+	}
+	// 旧存量 reported+unread:徽标不计,normalize 后落 Read。
+	a.Inbox = append(a.Inbox, &InboxEntry{ID: 999, Key: "legacy:1", Kind: InboxDone,
+		BotID: 1, Title: "旧条目", Reported: true})
+	if a.InboxUnread() != 1 {
+		t.Fatalf("旧已汇报条目不应计徽标: %d", a.InboxUnread())
+	}
+	a.normalizeInbox()
+	for _, e := range a.Inbox {
+		if e.Key == "legacy:1" && !e.Read {
+			t.Fatalf("normalize 应清旧已汇报未读: %+v", e)
+		}
+	}
+}

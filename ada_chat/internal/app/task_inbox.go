@@ -101,11 +101,14 @@ type InboxEntry struct {
 	Read           bool      `json:"read,omitempty"`
 }
 
-// InboxUnread 返回未读条目数（侧栏徽标）。无新结果时为 0，不通知。
+// InboxUnread 返回未读条目数（侧栏徽标）。已汇报条目不计未读:
+// 合并汇报已落主会话(不在主会话时主会话自身有未读标记),收件箱
+// 徽标再数一遍是双写;旧存量 reported+unread 条目同口径清掉。
+// 无新结果时为 0，不通知。
 func (a *App) InboxUnread() int {
 	n := 0
 	for _, e := range a.Inbox {
-		if e != nil && !e.Read {
+		if e != nil && !e.Read && !e.Reported {
 			n++
 		}
 	}
@@ -186,22 +189,26 @@ func (a *App) trimInbox() {
 }
 
 // inboxTrimTier 是 trim 丢弃优先级(越小越先丢):已汇报已读
-// 最先;插件条目整体先于宿主条目;宿主待汇报需拍板/阻塞垫底。
+// 最先(插件的先于宿主的——已汇报即已读后两者同态,仍要保宿主
+// 条目不被插件刷掉);插件条目整体先于宿主条目;宿主待汇报
+// 需拍板/阻塞垫底。
 func inboxTrimTier(e *InboxEntry) int {
 	plugin := strings.HasPrefix(e.Kind, "plugin:")
 	switch {
-	case e.Reported && e.Read:
+	case plugin && e.Reported && e.Read:
 		return 0
-	case plugin && (e.Reported || e.Read):
+	case e.Reported && e.Read:
 		return 1
-	case plugin:
+	case plugin && (e.Reported || e.Read):
 		return 2
-	case e.Reported || e.Read:
+	case plugin:
 		return 3
-	case e.Kind == InboxDecision || e.Kind == InboxBlocked:
-		return 5
-	default:
+	case e.Reported || e.Read:
 		return 4
+	case e.Kind == InboxDecision || e.Kind == InboxBlocked:
+		return 6
+	default:
+		return 5
 	}
 }
 
@@ -300,9 +307,9 @@ func (a *App) FlushInbox() int {
 		for _, e := range entries {
 			e.Reported = true
 			e.ReportedAt = now
-			if active {
-				e.Read = true // 正看着主会话，汇报已在眼前
-			}
+			// 已汇报即清收件箱未读徽标:汇报已落主会话,不在主
+			// 会话时由主会话未读标记提示,徽标不再重复计数。
+			e.Read = true
 		}
 		if !active {
 			main.Unread++
@@ -410,6 +417,7 @@ func (a *App) inboxTurnEnded(s *Session, turn int) {
 			}
 			if s.TaskID == 0 {
 				e.Reported = true // 本轮汇报已覆盖，不重复通知
+				e.Read = true     // 已汇报条目清未读徽标
 				changed = true
 			}
 		}
@@ -872,6 +880,9 @@ func (a *App) normalizeInbox() {
 			continue
 		}
 		seen[e.Key] = true
+		if e.Reported {
+			e.Read = true // 旧存量已汇报条目清未读徽标
+		}
 		if e.ID > a.nextID {
 			a.nextID = e.ID
 		}

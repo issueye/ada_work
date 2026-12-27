@@ -101,6 +101,7 @@ var (
 	briefAnalysisWords = []string{"分析", "评审", "看看", "看一下", "为什么", "解释", "查", "排查", "定位", "评估", "对比", "盘点", "值得"}
 	briefDecisionWords = []string{"选哪", "哪个方案", "拍板", "决定", "取舍", "要不要"}
 	briefGoalCut       = regexp.MustCompile(`[。！？\n]`)
+	briefItemCut       = regexp.MustCompile(`[。！？；;\n]`)
 )
 
 func classifyBrief(text string) briefKind {
@@ -193,8 +194,21 @@ func newTaskBrief(text string) *TaskBrief {
 		b.Acceptance = []BriefItem{{ID: "A1", Text: "答复覆盖问题要点", Kind: BriefItemCustom}}
 		b.Boundaries = []string{"不改文件，除非用户要求"}
 	}
-	// 用户明说的验收/交付要求并入契约，排在默认条目之后、id 续号。
+	// 用户明说的交付/验收要求并入契约，排在默认条目之后、id 续号;
+	// 与默认条目同文的不重复加。明说交付是 custom:只认关联 plan
+	// 步证据核对,不因有改动/有结论自报达成。
+	for _, it := range explicitBriefItems(text, "交付") {
+		if briefHasItemText(b.Deliverables, it) {
+			continue
+		}
+		b.Deliverables = append(b.Deliverables, BriefItem{
+			ID: "D" + itoa(len(b.Deliverables)+1), Text: it, Kind: BriefItemCustom,
+		})
+	}
 	for _, it := range explicitBriefItems(text, "验收") {
+		if briefHasItemText(b.Acceptance, it) {
+			continue
+		}
 		b.Acceptance = append(b.Acceptance, BriefItem{
 			ID: "A" + itoa(len(b.Acceptance)+1), Text: it, Kind: BriefItemCustom,
 		})
@@ -208,7 +222,18 @@ func newTaskBrief(text string) *TaskBrief {
 	return b
 }
 
-// explicitBriefItems 取原话里「验收：…」这类明说要求，一句一条、限长去重。
+// briefHasItemText 报告条目列表里是否已有同文条目(明说要求与
+// 默认条目同文时不重复并入)。
+func briefHasItemText(items []BriefItem, text string) bool {
+	for _, it := range items {
+		if it.Text == text {
+			return true
+		}
+	}
+	return false
+}
+
+// explicitBriefItems 取原话里「交付：…」「验收：…」这类明说要求，一句一条、限长去重。
 func explicitBriefItems(text, label string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -220,7 +245,8 @@ func explicitBriefItems(text, label string) []string {
 				break
 			}
 			rest := text[idx+i+len(sep):]
-			if loc := briefGoalCut.FindStringIndex(rest); loc != nil {
+			// 分号也断句:「交付：X；验收：Y」两条各归各,不互相污染。
+			if loc := briefItemCut.FindStringIndex(rest); loc != nil {
 				rest = rest[:loc[0]]
 			}
 			it := Clip(strings.TrimSpace(rest), 80)

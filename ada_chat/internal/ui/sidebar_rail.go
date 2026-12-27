@@ -59,6 +59,9 @@ func (u *UI) sidebarRail(c *mui.Context) {
 			})
 		})
 		u.railInboxButton(c, tk)
+		u.railButton(c, tk, lucide.Database(), "记忆", u.memoryPage, func() {
+			u.openMemoryPage()
+		})
 		u.railButton(c, tk, lucide.Puzzle(), "插件", u.pluginTrayUp, func() {
 			u.pluginTrayUp = !u.pluginTrayUp
 		})

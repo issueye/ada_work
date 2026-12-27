@@ -143,7 +143,13 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		})
 	}
 	h.Trailing = func() {
-		// 顶栏纯文字动作:任务进度/技能与对话菜单同排,不再悬浮遮挡。
+		// 顶栏纯文字动作:看板/任务进度/技能与对话菜单同排,不再悬浮遮挡。
+		// 看板是当前会话机器人的单机器人看板,一步直达,不必绕右键菜单。
+		if bot != nil {
+			if plainTextButton(c, tk, "看板").Clicked() {
+				u.openBotBoard(bot.ID)
+			}
+		}
 		if s.Todo != nil {
 			done, total := s.Todo.Counts()
 			if total > 0 {
@@ -796,10 +802,8 @@ func noTurnOutput(m *app.Message) bool {
 
 func processSummaryLabel(m *app.Message) string {
 	if app.NormalizeExecMode(m.ExecMode) == app.ExecModeRobot && m.Report != nil {
+		// 用时只在汇报头写一份,过程行不再双写,只报工具数。
 		label := "查看过程"
-		if m.Elapsed > 0 {
-			label += " · 用时 " + formatElapsed(m.Elapsed)
-		}
 		if n := len(m.Tools); n > 0 {
 			label += fmt.Sprintf(" · %d 个工具", n)
 		}

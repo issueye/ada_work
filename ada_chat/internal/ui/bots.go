@@ -379,6 +379,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		// 旁聊模式跟随侧栏新建 switch,菜单项带模式,点之前明示定性。
 		{Key: "new-side", Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）", Icon: lucide.MessageSquarePlus()},
 		{Key: "board", Label: "看板", Icon: lucide.ListTodo()},
+		{Key: "memory", Label: "记忆块", Icon: lucide.Database()},
 		{Key: "collab", Label: "协作", Icon: lucide.Users()},
 		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
 		botCollapseMenu(u.botCollapsed[b.ID], u.botSessionCount(b.ID) > 0),
@@ -423,6 +424,8 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 		u.newSideSessionMode(c, b, u.createExecMode())
 	case "board":
 		u.openBotBoard(b.ID)
+	case "memory":
+		u.openMemoryPageForBot(b.ID)
 	case "collab":
 		u.openCollabPage(b.ID, collabTabRoster)
 	case "edit":

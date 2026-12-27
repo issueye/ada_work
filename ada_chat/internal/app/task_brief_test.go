@@ -149,3 +149,42 @@ func TestTaskBriefAgentLightContinueInheritLegacy(t *testing.T) {
 		t.Fatalf("契约/核对落盘字段缺失: %s %v", raw, err)
 	}
 }
+
+// 明说「交付：」并入契约 D 条目(批 A):续号、custom 类别、分号
+// 断句不与验收互相污染;与默认条目同文不重复加。
+func TestTaskBriefExplicitDeliverable(t *testing.T) {
+	b := newTaskBrief("修托盘退出。交付：Windows 版 exe；验收：退出后无残留进程")
+	var d *BriefItem
+	for i := range b.Deliverables {
+		if b.Deliverables[i].Text == "Windows 版 exe" {
+			d = &b.Deliverables[i]
+		}
+	}
+	if d == nil || d.ID != "D3" || d.Kind != BriefItemCustom {
+		t.Fatalf("明说交付应并入 D 条目: %+v", b.Deliverables)
+	}
+	found := false
+	for _, it := range b.Acceptance {
+		if it.Text == "退出后无残留进程" {
+			found = true
+		}
+		if strings.Contains(it.Text, "交付") {
+			t.Fatalf("验收条目被交付污染: %+v", b.Acceptance)
+		}
+	}
+	if !found {
+		t.Fatalf("明说验收应并入: %+v", b.Acceptance)
+	}
+	// 与默认 D1 同文不重复。
+	b2 := newTaskBrief("改东西。交付：完成目标对应的改动并落盘")
+	if len(b2.Deliverables) != 2 {
+		t.Fatalf("同文交付不应重复并入: %+v", b2.Deliverables)
+	}
+	// 先回复与 preamble 带明说交付,同题一致。
+	if ack := briefAck(b); !strings.Contains(ack, "Windows 版 exe") {
+		t.Fatalf("先回复应确认明说交付: %q", ack)
+	}
+	if pre := briefPreamble(b); !strings.Contains(pre, "交付 D3：Windows 版 exe") {
+		t.Fatalf("preamble 应带 D3: %q", pre)
+	}
+}
