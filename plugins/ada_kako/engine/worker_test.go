@@ -37,6 +37,10 @@ func TestWorkerSSHAndSFTPDispatch(t *testing.T) {
 		{[]string{"pty.sftp.list", "sftp.list"}, `{"id":999,"path":"."}`, "不是 SSH 会话"},
 		{[]string{"pty.sftp.read", "sftp.read"}, `{"id":999,"path":"a.txt"}`, "不是 SSH 会话"},
 		{[]string{"pty.sftp.write", "sftp.write"}, `{"id":999,"path":"a.txt","text":"x"}`, "不是 SSH 会话"},
+		{[]string{"pty.sftp.download"}, `{"id":999,"path":"a.txt","localPath":"/tmp/ada-pty-no-such-dir/a.txt"}`, "不是 SSH 会话"},
+		{[]string{"pty.sftp.upload"}, `{"id":999,"path":"a.txt","localPath":"/etc/hosts"}`, "不是 SSH 会话"},
+		{[]string{"pty.sftp.download"}, `{"id":999}`, "需要远程路径与本机保存路径"},
+		{[]string{"pty.sftp.upload"}, `{"id":999}`, "需要本机文件路径与远程保存路径"},
 	}
 	for _, tc := range cases {
 		for _, name := range tc.names {

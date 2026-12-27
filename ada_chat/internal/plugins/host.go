@@ -832,6 +832,12 @@ const EventOpen = "open"
 // 避免窗口关掉后仍在后台持续截取虚拟桌面。
 const EventWindowClose = "window.close"
 
+// EventWindowResize 是宿主 → window.main 插件的「独立窗口内容尺寸变化」
+// 通知，payload 为 {width, height}（DIP）。插件界面本身拿不到窗口尺寸，
+// 需要按尺寸布局的组件（如 PTY 控制台按等宽字宽估算列行并调 pty.resize）
+// 靠它跟随窗口；只在尺寸真正变化时发，不逐帧广播。
+const EventWindowResize = "window.resize"
+
 // busPanelID 是消息总线诊断面板的插件 id。它只画在 dialog.layer 上，
 // 没有 page/drawer 槽位，入口只能靠 open 事件（见 openByEvent）。
 const busPanelID = "bus-panel"
@@ -871,6 +877,21 @@ func (h *Host) NotifyWindowClosed(owner string) {
 		return
 	}
 	_ = h.adat.EmitTo(owner, EventWindowClose, nil)
+}
+
+// NotifyWindowSize 把独立插件窗口的当前内容尺寸发给窗口所属插件。
+// 去重由调用方（窗口视图）负责，这里只做转发；尺寸非法时不发。
+func (h *Host) NotifyWindowSize(owner string, width, height float32) {
+	if h == nil || h.adat == nil {
+		return
+	}
+	owner = strings.TrimSpace(owner)
+	if owner == "" || width <= 0 || height <= 0 {
+		return
+	}
+	_ = h.adat.EmitTo(owner, EventWindowResize, map[string]any{
+		"width": float64(width), "height": float64(height),
+	})
 }
 
 // OpenMCP 让内置 MCP 客户端占据主区整页(page.main)。
@@ -1309,6 +1330,9 @@ func (h *Host) exposeServices() {
 	}
 	// 接口发现入口，供调试/UI 读取当前进程公布的方法清单。
 	_ = h.adat.ExposeHost("host", "pty.methods", h.TerminalMethods)
+	// 复制输出到系统剪贴板是桌面宿主能力（ada_pty 进程不碰剪贴板），
+	// 单独登记在同一 host.pty.* 能力面下，见 terminal.go 的 ptyCopy。
+	_ = h.adat.ExposeHost("host", "pty.copy", h.ptyCopy)
 	_ = h.adat.ExposeHost("host", "processes.list", h.processesList)
 	_ = h.adat.ExposeHost("host", "processes.stop", h.processesStop)
 	// 索引面板数据通道(host.indexPanel.*,实现见 index_panel.go)。

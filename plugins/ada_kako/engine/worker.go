@@ -38,6 +38,8 @@ func Methods() []MethodInfo {
 		{Name: "pty.sftp.list", Title: "浏览 SFTP 目录", Input: `{"id":1,"path":"."}`},
 		{Name: "pty.sftp.read", Title: "读取 SFTP 文件", Input: `{"id":1,"path":"./a.txt"}`},
 		{Name: "pty.sftp.write", Title: "写入 SFTP 文件", Input: `{"id":1,"path":"./a.txt","text":"…"}`},
+		{Name: "pty.sftp.download", Title: "下载 SFTP 文件到本机", Input: `{"id":1,"path":"./a.txt","localPath":"D:\\a.txt","overwrite":false}`},
+		{Name: "pty.sftp.upload", Title: "上传本机文件到 SFTP", Input: `{"id":1,"path":"./a.txt","localPath":"D:\\a.txt","overwrite":false}`},
 	}
 }
 
@@ -185,6 +187,26 @@ func terminalWorkerHandle(ctx context.Context, m *Manager, method string, params
 			return nil, err
 		}
 		return json.Marshal(map[string]bool{"ok": true})
+	case "pty.sftp.download":
+		var in SftpTransferInput
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, fmt.Errorf("pty.sftp.download 参数非法: %w", err)
+		}
+		out, err := m.SftpDownload(in)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(out)
+	case "pty.sftp.upload":
+		var in SftpTransferInput
+		if err := json.Unmarshal(params, &in); err != nil {
+			return nil, fmt.Errorf("pty.sftp.upload 参数非法: %w", err)
+		}
+		out, err := m.SftpUpload(in)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(out)
 	default:
 		return nil, fmt.Errorf("unknown ada_pty method %q", method)
 	}

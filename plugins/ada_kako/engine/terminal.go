@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	gopty "github.com/aymanbagabas/go-pty"
 )
@@ -23,8 +24,8 @@ const (
 	terminalPluginID = "pty-console"
 	terminalEvent    = "terminal"
 
-	// terminalCols/Rows 是 ConPTY 初始窗口大小。抽屉暂未提供尺寸反馈，先用
-	// 能完整呈现常用命令输出的 100×30；宿主仍暴露 terminal.resize 给界面。
+	// terminalCols/Rows 是 ConPTY 初始窗口大小；界面拿到窗口尺寸后会经
+	// pty.resize 按等宽字宽估算列行并跟随调整，这里只是首帧前的默认值。
 	terminalCols = 100
 	terminalRows = 30
 
@@ -329,7 +330,31 @@ func trimTerminalTail(s string, limit int) string {
 	if i := strings.IndexByte(s[cut:], '\n'); i >= 0 {
 		cut += i + 1
 	}
+	// 没有换行可对齐时至少退到 rune 边界，不把半个汉字留给回放。
+	for cut < len(s) && !utf8.RuneStart(s[cut]) {
+		cut++
+	}
 	return s[cut:]
+}
+
+// splitUTF8Tail 把一块输出切成「完整 UTF-8 前缀 + 可能被分片切断的尾巴」。
+// readLoop 按 4KiB 读，汉字/emoji 正好压在边界上时若直接 string() 转 JSON，
+// 半个字符会被替换成 U+FFFD 且无法恢复；尾巴留到下一片拼接。
+func splitUTF8Tail(b []byte) (head, tail []byte) {
+	if len(b) == 0 || utf8.Valid(b) {
+		return b, nil
+	}
+	// 只回看最后 3 字节：一个 rune 最多 4 字节，尾巴至多缺 3 字节。
+	for i := 1; i <= 3 && i <= len(b); i++ {
+		if utf8.FullRune(b[len(b)-i:]) {
+			continue
+		}
+		// 尾部是不完整序列；它之前若整体合法就切在这里。
+		if utf8.Valid(b[:len(b)-i]) {
+			return b[:len(b)-i], b[len(b)-i:]
+		}
+	}
+	return b, nil
 }
 
 // list 返回所有现存 PTY 会话的摘要（不含回放 transcript）；顺序稳定按 ID。
@@ -453,31 +478,40 @@ func (m *Manager) stateLocked(s *terminalSession) TerminalState {
 func (m *Manager) readLoop(s *terminalSession) {
 	defer close(s.readDone)
 	buf := make([]byte, 4096)
+	var carry []byte // 上一片末尾被切断的 UTF-8 尾巴，拼到下一片头部
 	for {
 		n, err := s.pty.Read(buf)
-		if n > 0 {
-			m.mu.Lock()
-			current := m.sessions[s.id] == s
-			if current {
-				chunk := string(buf[:n])
-				s.pending += chunk
-				if len(s.pending) > terminalReadLimit {
-					s.pending = trimTerminalTail(s.pending, terminalReadLimit)
-					s.pendingCut = true
-				}
-				s.transcript += chunk
-				if len(s.transcript) > terminalOutputCap {
-					s.transcript = trimTerminalTail(s.transcript, terminalOutputCap)
-				}
+		if n > 0 || (err != nil && len(carry) > 0) {
+			raw := append(carry, buf[:n]...)
+			head, tail := splitUTF8Tail(raw)
+			if err != nil {
+				head, tail = raw, nil // 流结束：残尾原样交付，不再等下一片
 			}
-			m.mu.Unlock()
-			if current && m.notify != nil {
-				m.notify(TerminalEvent{Kind: "output", ID: s.id, Text: string(buf[:n])})
-			}
-			if current {
-				select {
-				case s.readNotify <- struct{}{}:
-				default:
+			carry = append([]byte(nil), tail...)
+			if len(head) > 0 {
+				chunk := string(head)
+				m.mu.Lock()
+				current := m.sessions[s.id] == s
+				if current {
+					s.pending += chunk
+					if len(s.pending) > terminalReadLimit {
+						s.pending = trimTerminalTail(s.pending, terminalReadLimit)
+						s.pendingCut = true
+					}
+					s.transcript += chunk
+					if len(s.transcript) > terminalOutputCap {
+						s.transcript = trimTerminalTail(s.transcript, terminalOutputCap)
+					}
+				}
+				m.mu.Unlock()
+				if current && m.notify != nil {
+					m.notify(TerminalEvent{Kind: "output", ID: s.id, Text: chunk})
+				}
+				if current {
+					select {
+					case s.readNotify <- struct{}{}:
+					default:
+					}
 				}
 			}
 		}

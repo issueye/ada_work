@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // TestManagerOpenWriteClose 守住桌面 PTY 的真实输入输出与会话生命周期：
@@ -173,5 +174,32 @@ func TestManagerReadIsIncremental(t *testing.T) {
 	}
 	if snap, _ := m.Snapshot(st.ID); snap.Transcript != "" {
 		t.Fatalf("clearTranscript 后回放应为空: %+v", snap)
+	}
+}
+
+// TestSplitUTF8Tail 守住 4KiB 分片边界上的多字节字符不被替换成 U+FFFD：
+// 不完整尾巴必须留到下一片拼接，完整/非法字节则原样交付不卡住流。
+func TestSplitUTF8Tail(t *testing.T) {
+	full := []byte("输出中文🙂ok")
+	for cut := 1; cut < len(full); cut++ {
+		head, tail := splitUTF8Tail(full[:cut])
+		joined := append(append([]byte{}, head...), tail...)
+		if string(joined) != string(full[:cut]) {
+			t.Fatalf("cut=%d 切分后拼不回原字节: %q", cut, joined)
+		}
+		// head 必须是合法 UTF-8（能安全进 JSON），tail 至多 3 字节。
+		if !utf8.Valid(head) {
+			t.Fatalf("cut=%d head 不是合法 UTF-8: %q", cut, head)
+		}
+		if len(tail) > 3 {
+			t.Fatalf("cut=%d tail 过长: %q", cut, tail)
+		}
+	}
+	if head, tail := splitUTF8Tail([]byte("plain ascii")); tail != nil || string(head) != "plain ascii" {
+		t.Fatalf("纯 ASCII 不应切分: %q %q", head, tail)
+	}
+	// 真正的非法字节（非 UTF-8 输出）不能被无限扣留。
+	if head, _ := splitUTF8Tail([]byte{0xff, 0xfe, 'a'}); len(head) == 0 {
+		t.Fatal("非法字节应原样交付")
 	}
 }

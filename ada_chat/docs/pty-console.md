@@ -10,7 +10,7 @@
 - 进程 ID 是 **`pty`**。接入的是项目现有 `control-rpc/wire` 行式 JSON RPC（与 agent
   同源）：`ada_pty` 读 stdin、写 stdout。`procplugin.Server` 处理 `hello` 并按
   `engine.Methods()` 公布的 `pty.open/list/snapshot/read/write/resize/close/clear、
-  pty.ssh.open、pty.sftp.*` 分发；`terminal` 事件（output/exit/open/closed，带会话 id）
+  pty.ssh.open、pty.sftp.list/read/write/download/upload` 分发；`terminal` 事件（output/exit/open/closed，带会话 id）
   经 wire event 推回。`procplugin.Process` 按需启动进程、校验 hello，出错或进程结束
   后下一请求可重起。
 - 对外命名 `host.<进程名ID>.*`：UI 插件调用 `ctx.api.call('host','pty.open',…)`，
@@ -35,11 +35,17 @@
   read/write/resize/close/clear 都按 id；每会话有独立 PTY、cwd、128 KiB 未读尾部与
   192 KiB transcript 尾部。`close(id)` 只结束一个并广播 `closed`；`closeAll` 用于
   停用插件/退出宿主。事件 `output`/`exit`/`open`/`closed` 都按 id 路由。
-- `PtyConsole.tsx`：顶部是终端图标、标题「PTY 控制台」与「独立进程 ada_pty · 多会话终端」；
-  左栏是「会话」卡片（当前会话 accent 边框/底色，点卡片切换，旁边有新建会话）；
-  右栏用控制卡片呈现「起始目录」、状态与重启/中断 Ctrl+C/清空显示/关闭终端，下面是
-  输出区和命令输入（发送为 PrimaryButton）。新会话默认仍取当前活动会话绑定机器人的
-  `EffectiveWorkspace`。关闭窗口不销毁 adapter 会话状态；停用/退出才全回收。
+- `PtyConsole.tsx`：页头一行（图标 + 标题 + 运行状态/shell/PID/会话数 + 新建会话/
+  SSH 连接/… 菜单），顶部标签页多会话（状态点 + 目录名 + 未读圆点 + × 关闭，改名在
+  … 菜单），终端区是 `ui/vt.ts` 的 VT 真终端渲染（ANSI 颜色/光标/备用屏/回车覆盖，
+  等宽字体 + 光标块），底部输入条（Tab 补全/↑↓ 历史/Ctrl 芯片、多行粘贴确认）与
+  状态行（cwd · 列×行 · UTF-8）；搜索输出过滤高亮、复制全部输出、清空/重启/关闭
+  收进 … 菜单。SSH 的 SFTP 是右侧抽屉（上级目录、行式多行编辑、脏标记、覆盖确认、
+  上传/下载）。新会话默认仍取当前活动会话绑定机器人的 `EffectiveWorkspace`。
+  关闭窗口不销毁 adapter 会话状态；停用/退出才全回收。
+- 窗口尺寸：插件界面拿不到窗口尺寸，`ui/plugin_window.go` 在内容尺寸变化时经
+  `Host.NotifyWindowSize` 发 `window.resize` 事件（{width,height} DIP，只发给窗口
+  所属插件）；PTY 控制台按等宽字宽估算列行并调用 `pty.resize` 跟随。
 - 打开窗口的发 `open` 时机：先把窗口登记、显示，再 `Host.Open(owner)` 并显式 Invalidate，
   避免之前「0 个会话」的首帧状态不刷新问题。`PtyConsole.tsx` 用 `ctx.on('open', …)`
   重新 list 并在空时按当前工作区创建首会话。
@@ -56,6 +62,11 @@
 | `host.pty.resize` | `{id, cols, rows}` | 调整 PTY 尺寸（20–400 × 5–200） |
 | `host.pty.close` | `{id}` | 结束该会话 |
 | `host.pty.clear` | `{id}` | 清界面 `transcript`，不动未读输出 |
+| `host.pty.ssh.open` | `{host,port,user,password,cols?,rows?}` → `TerminalState` | 打开 SSH 会话（密码只走内存） |
+| `host.pty.sftp.list` | `{id,path}` → `{path,entries}` | 浏览远程目录 |
+| `host.pty.sftp.read` / `write` | `{id,path}` / `{id,path,text}` | 读写远程文本文件（上限 1 MiB） |
+| `host.pty.sftp.download` / `upload` | `{id,path,localPath,overwrite?}` → `{bytes,path}` | 流式下载/上传；目标已存在且未确认覆盖时报错 |
+| `host.pty.copy` | `{text}` → `true` | 桌面宿主登记：写系统剪贴板（ada_pty 进程不碰剪贴板） |
 
 `TerminalState` 含 `id/running/pid/cwd/shell/cols/rows/exitCode/error/output/transcript`；
 `host.pty.read` 用 `output`，`host.pty.snapshot` 用 `transcript`。`TerminalEvent` 的捕获
@@ -94,7 +105,9 @@ UI 插件 `process-manager`（page.main）经 `host.processes.list` / `host.proc
   子进程 stdin/stdout `control-rpc/wire` 的 hello/open/write/read/snapshot/list/close/
   closeAll；并验证 `Host.UseTerminalProcess` 与 `TerminalProcessStatus`。
 - `ada_chat/internal/ui/pty_console_test.go`：window.main 托盘回调、不占 drawer、默认工作区、
-  新建多会话并用标签切换、关闭当前不结束其它，以及界面命令输入读回。
+  新建多会话并用标签切换、菜单关闭当前不结束其它、界面命令输入读回、ANSI/回车覆盖
+  渲染与搜索过滤、720×480 窄窗不挤叠。VT 解析器单测在
+  `ada_go/plugins/ui/pty-console/vt.test.ts`（`node --test` 直跑）。
 - `ada_chat/internal/bot/terminal_host_test.go`：真实 Host + Supervisor 的 host.pty 扩展
   按两个 RPC 会话身份建两个工作区 PTY、list 返回两个、关一个剩余一个。
 - `ada_chat/internal/ui/process_manager_test.go`：page.main 进程页列出受管进程、结束流程

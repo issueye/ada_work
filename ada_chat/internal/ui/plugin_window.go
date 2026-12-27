@@ -54,6 +54,12 @@ func (u *UI) pluginWindowRoot(c *mui.Context, tk *theme.Tokens) {
 		u.Plugins.Publish(u.App)
 		u.Plugins.SyncTheme(tk)
 		u.Plugins.SyncAsk()
+		// 插件界面拿不到窗口尺寸：尺寸变化时发 window.resize，PTY 控制台
+		// 据此估算列行并调 pty.resize。只发给窗口所属插件。
+		if w, h := c.Size(); w != u.pluginWinW || h != u.pluginWinH {
+			u.pluginWinW, u.pluginWinH = w, h
+			u.Plugins.NotifyWindowSize(u.standalonePlugin, w, h)
+		}
 	}
 	page := mui.Column(c).Fill()
 	if !c.Vibrancy() {

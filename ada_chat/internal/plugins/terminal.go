@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
+
 	"ada_chat/ada_kako/engine"
 )
 
@@ -118,4 +121,26 @@ func (h *Host) terminalInvoke(method string, args json.RawMessage) (json.RawMess
 // TerminalMethods() 的接口清单得到，参数与结果保持原始 JSON 形状。
 func (h *Host) TerminalInvoke(method string, args json.RawMessage) (json.RawMessage, error) {
 	return h.terminalInvoke(method, args)
+}
+
+// ptyClipboardWrite 是 host.pty.copy 写系统剪贴板的落点，包级变量供
+// 测试注入替身（口径同 index_panel 的 indexPanelWriteClipboard）。
+var ptyClipboardWrite = func(text string) error {
+	return mygo.Clipboard.Write(transfer.TextData(text))
+}
+
+type ptyCopyInput struct {
+	Text string `json:"text"`
+}
+
+// ptyCopy 把 PTY 控制台的输出纯文本写进系统剪贴板。插件 UI 没有剪贴板
+// 通道，选中复制走这条宿主服务；空文本明确拒绝，不清空用户剪贴板。
+func (h *Host) ptyCopy(in ptyCopyInput) (bool, error) {
+	if strings.TrimSpace(in.Text) == "" {
+		return false, errors.New("没有可复制的终端输出")
+	}
+	if err := ptyClipboardWrite(in.Text); err != nil {
+		return false, fmt.Errorf("写入剪贴板失败: %w", err)
+	}
+	return true, nil
 }

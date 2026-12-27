@@ -39,6 +39,9 @@ type UI struct {
 	// standalonePlugin 是独立插件窗口的 owner（空串表示普通主窗口）；由
 	// NewPluginWindow 创建，Root 只画该插件在 window.main 槽位的组件。
 	standalonePlugin string
+	// pluginWinW/H 是上次已通知插件的独立窗口内容尺寸，用于 window.resize
+	// 事件去重（只在尺寸变化时发，不逐帧广播）。
+	pluginWinW, pluginWinH float32
 	// standalonePet 表示这是应用启动即显示的桌面宠物透明窗口；由
 	// NewDesktopPetWindow 创建，Root 只画 window.pet 槽位的宠物组件。
 	standalonePet bool

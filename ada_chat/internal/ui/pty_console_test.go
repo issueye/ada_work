@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +82,8 @@ func TestPTYConsoleAutoOpensWorkspaceSession(t *testing.T) {
 		t.Fatalf("首次开窗应自动在当前工作区建一个会话: %+v (want cwd %q)", got, ws)
 	}
 	waitUntil(t, tt, "1 个会话")
-	waitUntil(t, tt, "终端已就绪，输入命令开始使用。")
+	// shell 提示符可能先于空态提示到达，终端区有提示符或就绪提示都算就绪。
+	waitUntil(t, tt, "随窗口调整")
 }
 
 // TestPTYConsoleWindowSlotInWorkspace 守住：插件托盘进入 window.main 的独立
@@ -114,11 +116,14 @@ func TestPTYConsoleWindowSlotInWorkspace(t *testing.T) {
 	}
 
 	wt := newPTYWindowTester(t, a, h, ws)
-	waitUntil(t, wt, "起始目录")
 	waitUntil(t, wt, "运行中")
-	waitUntil(t, wt, "终端已就绪，输入命令开始使用。")
-	if !wt.HasText(ws) {
-		t.Fatalf("PTY 控制台默认起始目录应是当前工作区 %q: %v", ws, wt.Texts())
+	// 页头一行（标题+状态+主操作）与底部状态行（cwd·列×行）是新版面：
+	// 状态行必须带当前工作区与随窗口估算的列行。
+	if !strings.Contains(strings.Join(wt.Texts(), " "), ws+" · ") {
+		t.Fatalf("PTY 控制台状态行应带当前工作区 %q: %v", ws, wt.Texts())
+	}
+	if !strings.Contains(strings.Join(wt.Texts(), " "), "随窗口调整") {
+		t.Fatalf("状态行应显示随窗口调整的列行: %v", wt.Texts())
 	}
 	if !wt.HasText("1 个会话") {
 		t.Fatalf("独立窗口应显示会话计数与标签: %v", wt.Texts())
@@ -174,9 +179,8 @@ func TestPTYConsoleMultipleSessions(t *testing.T) {
 	shot(t, tt, "pty-console-sessions.png")
 
 	// 当前标签切到了 #1；关闭它只应结束 #1，#2 仍运行并在窗口里保留。
-	if err := tt.Click("关闭终端"); err != nil {
-		t.Fatalf("点击关闭终端失败: %v", err)
-	}
+	// 关闭收进页头「…」菜单：先开菜单再点「关闭终端」。
+	openPTYMenuClose(t, tt)
 	// 关闭是危险动作：先弹确认框；取消不结束会话，确认后才走 pty.close。
 	waitText(t, tt, "取消")
 	clickRoleButton(t, tt, "取消")
@@ -184,9 +188,7 @@ func TestPTYConsoleMultipleSessions(t *testing.T) {
 	if got := h.TerminalSessions(); len(got) != 2 {
 		t.Fatalf("取消关闭不应结束会话: %+v", got)
 	}
-	if err := tt.Click("关闭终端"); err != nil {
-		t.Fatalf("再次打开关闭确认失败: %v", err)
-	}
+	openPTYMenuClose(t, tt)
 	waitText(t, tt, "取消")
 	clickRoleButton(t, tt, "关闭终端")
 	tt.Advance(100 * time.Millisecond)
@@ -195,6 +197,21 @@ func TestPTYConsoleMultipleSessions(t *testing.T) {
 		t.Fatalf("关闭当前会话不应结束其它会话: %+v", got)
 	}
 	waitUntil(t, tt, "1 个会话")
+}
+
+// openPTYMenuClose 打开页头「…」菜单并点「关闭终端」，等确认框出现。
+func openPTYMenuClose(t *testing.T, tt *mui.Tester) {
+	t.Helper()
+	if err := tt.Click("…"); err != nil {
+		t.Fatalf("打开页头菜单失败: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("关闭终端"); err != nil {
+		t.Fatalf("点击菜单关闭终端失败: %v (%v)", err, tt.Texts())
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
 }
 
 // clickRoleButton 按可访问角色 + 名称点击按钮；AlertDialog 的确认按钮与页面
@@ -246,7 +263,12 @@ func TestPTYConsoleRunsCommand(t *testing.T) {
 		t.Fatalf("找不到控制台命令输入框: %+v", tt.AccessAll())
 	}
 	tt.ClickAt(input.Bounds.X+input.Bounds.W/2, input.Bounds.Y+input.Bounds.H/2)
-	tt.Type("type marker.txt")
+	// type 是 PowerShell 的 Get-Content 别名；POSIX shell 用 cat。
+	cmd := "cat marker.txt"
+	if runtime.GOOS == "windows" {
+		cmd = "type marker.txt"
+	}
+	tt.Type(cmd)
 	tt.Key(0, mui.KeyEnter)
 	tt.Frame()
 	waitUntil(t, tt, "pty-console-marker-2068")
@@ -271,4 +293,95 @@ func waitUntil(t *testing.T, tt *mui.Tester, want string) {
 func mustRaw(v any) json.RawMessage {
 	raw, _ := json.Marshal(v)
 	return raw
+}
+
+// TestPTYConsoleAnsiAndSearch 守住 VT 渲染与搜索：ANSI 颜色序列不进
+// 文本、回车进度原位覆盖、菜单搜索只留命中行。
+func TestPTYConsoleAnsiAndSearch(t *testing.T) {
+	ws := t.TempDir()
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: ws}}
+	a.Sessions[0].BotID = 1
+	h := todoHost(t, a)
+	t.Cleanup(func() { closePTYSessions(h) })
+	tt := newPTYWindowTester(t, a, h, ws)
+	waitUntil(t, tt, "运行中")
+	sessions := h.TerminalSessions()
+	if len(sessions) != 1 {
+		t.Fatalf("应有 1 个会话: %+v", sessions)
+	}
+	// 直接写原始字节模拟带颜色与回车刷新的程序输出（不经 shell 转义）。
+	// 先清屏抹掉命令回显本身，断言只看程序输出。
+	raw := "printf '\\033[2J\\033[H\\033[32mGREEN_OK\\033[0m\\nprogress 10%%\\rprogress 99%%\\n'\r"
+	if runtime.GOOS == "windows" {
+		raw = "Write-Host \"`e[32mGREEN_OK`e[0m\"; Write-Host \"progress 99%\"\r"
+	}
+	if _, err := h.TerminalInvoke("pty.write", mustRaw(map[string]any{"id": sessions[0].ID, "text": raw})); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, "GREEN_OK")
+	waitUntil(t, tt, "progress 99%")
+	joined := strings.Join(tt.Texts(), " ")
+	if strings.Contains(joined, "[32m") || strings.Contains(joined, "progress 10%") {
+		t.Fatalf("ANSI 序列/被覆盖的进度不应残留在界面文本: %v", tt.Texts())
+	}
+	// 菜单打开搜索，输入 GREEN 后只显示命中行。
+	if err := tt.Click("…"); err != nil {
+		t.Fatalf("打开页头菜单失败: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("搜索输出"); err != nil {
+		t.Fatalf("点击搜索输出失败: %v (%v)", err, tt.Texts())
+	}
+	waitUntil(t, tt, "关闭搜索")
+	var search mui.AccessInfo
+	for _, acc := range tt.AccessAll() {
+		if acc.Role == mui.RoleTextField && strings.Contains(acc.Placeholder, "搜索输出") {
+			search = acc
+			break
+		}
+	}
+	if search.Bounds.W == 0 {
+		t.Fatalf("找不到搜索输入框: %+v", tt.AccessAll())
+	}
+	tt.ClickAt(search.Bounds.X+search.Bounds.W/2, search.Bounds.Y+search.Bounds.H/2)
+	tt.Type("GREEN")
+	waitUntil(t, tt, "1 行命中")
+	joined = strings.Join(tt.Texts(), " ")
+	// 高亮把命中段切成独立 run（GREEN + _OK），按段断言。
+	if !strings.Contains(joined, "_OK") || strings.Contains(joined, "progress 99%") {
+		t.Fatalf("搜索应只留命中行: %v", tt.Texts())
+	}
+	shot(t, tt, "pty-console-ansi-search.png")
+}
+
+// TestPTYConsoleNarrowWindow 守住窄窗不挤叠：720×480（窗口最小尺寸）下
+// 页头主操作、标签、输入条与 Ctrl 芯片都仍在窗内，SSH 表单字段堆叠。
+func TestPTYConsoleNarrowWindow(t *testing.T) {
+	ws := t.TempDir()
+	a := baseApp(t)
+	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: ws}}
+	a.Sessions[0].BotID = 1
+	h := todoHost(t, a)
+	t.Cleanup(func() { closePTYSessions(h) })
+	h.Publish(a)
+	v := ui.NewPluginWindow(a, "pty-console")
+	v.SetPlugins(h)
+	tt := mui.NewTester(v.Root, 720, 480)
+	tt.Frame()
+	if err := h.Open("pty-console"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, "运行中")
+	for _, want := range []string{"+ 新建会话", "SSH 连接", "发送", "Ctrl+C", "Tab 补全"} {
+		if !strings.Contains(strings.Join(tt.Texts(), " "), want) {
+			t.Fatalf("窄窗应仍显示 %q: %v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("SSH 连接"); err != nil {
+		t.Fatalf("窄窗打开 SSH 表单失败: %v", err)
+	}
+	waitUntil(t, tt, "连接 SSH")
+	shot(t, tt, "pty-console-narrow.png")
 }

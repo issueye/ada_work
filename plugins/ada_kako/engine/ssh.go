@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +51,23 @@ type WriteInputSftp struct {
 	ID   int    `json:"id"`
 	Path string `json:"path"`
 	Text string `json:"text"`
+}
+
+// SftpTransferInput 是 pty.sftp.download / pty.sftp.upload 的参数：Path 是
+// 远程路径，LocalPath 是本机路径（ada_pty 进程所在机器）。Overwrite 为
+// false 且目标已存在时返回带「已存在」的错误，界面确认后再带 true 重试，
+// 避免静默覆盖。
+type SftpTransferInput struct {
+	ID        int    `json:"id"`
+	Path      string `json:"path"`
+	LocalPath string `json:"localPath"`
+	Overwrite bool   `json:"overwrite,omitempty"`
+}
+
+// SftpTransferResult 回报实际传输的字节数与落点，界面据此提示完成。
+type SftpTransferResult struct {
+	Bytes int64  `json:"bytes"`
+	Path  string `json:"path"`
 }
 
 // sshPty 把 x/crypto/ssh 的会话包装成 terminalPty：一个共享 ssh.Client
@@ -272,4 +291,102 @@ func (m *Manager) SftpWrite(id int, path, text string) error {
 		return err
 	}
 	return f.Close()
+}
+
+// sftpClientFor 在会话的 SSH 连接上开一个 SFTP 子通道；调用方负责 Close。
+func (m *Manager) sftpClientFor(id int) (*sftp.Client, error) {
+	client, err := m.sshClientFor(id)
+	if err != nil {
+		return nil, err
+	}
+	cl, err := sftp.NewClient(client)
+	if err != nil {
+		return nil, fmt.Errorf("SFTP 连接失败: %w", err)
+	}
+	return cl, nil
+}
+
+// SftpDownload 把远程文件流式下载到本机 LocalPath。目标已存在且未确认
+// 覆盖时拒绝；下载中途失败删除半成品，不留假文件。
+func (m *Manager) SftpDownload(in SftpTransferInput) (SftpTransferResult, error) {
+	local := strings.TrimSpace(in.LocalPath)
+	remote := strings.TrimSpace(in.Path)
+	if remote == "" || local == "" {
+		return SftpTransferResult{}, errors.New("SFTP 下载需要远程路径与本机保存路径")
+	}
+	if !in.Overwrite {
+		if _, err := os.Stat(local); err == nil {
+			return SftpTransferResult{}, fmt.Errorf("本机目标已存在: %s", local)
+		}
+	}
+	cl, err := m.sftpClientFor(in.ID)
+	if err != nil {
+		return SftpTransferResult{}, err
+	}
+	defer cl.Close()
+	src, err := cl.Open(remote)
+	if err != nil {
+		return SftpTransferResult{}, err
+	}
+	defer src.Close()
+	if dir := filepath.Dir(local); dir != "" && dir != "." {
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			return SftpTransferResult{}, fmt.Errorf("本机保存目录不可用: %s", dir)
+		}
+	}
+	dst, err := os.Create(local)
+	if err != nil {
+		return SftpTransferResult{}, err
+	}
+	n, copyErr := io.Copy(dst, src)
+	closeErr := dst.Close()
+	if copyErr != nil || closeErr != nil {
+		_ = os.Remove(local)
+		if copyErr != nil {
+			return SftpTransferResult{}, fmt.Errorf("SFTP 下载失败: %w", copyErr)
+		}
+		return SftpTransferResult{}, fmt.Errorf("SFTP 下载失败: %w", closeErr)
+	}
+	return SftpTransferResult{Bytes: n, Path: local}, nil
+}
+
+// SftpUpload 把本机 LocalPath 流式上传到远程 Path。远程目标已存在且未
+// 确认覆盖时拒绝。
+func (m *Manager) SftpUpload(in SftpTransferInput) (SftpTransferResult, error) {
+	local := strings.TrimSpace(in.LocalPath)
+	remote := strings.TrimSpace(in.Path)
+	if remote == "" || local == "" {
+		return SftpTransferResult{}, errors.New("SFTP 上传需要本机文件路径与远程保存路径")
+	}
+	src, err := os.Open(local)
+	if err != nil {
+		return SftpTransferResult{}, fmt.Errorf("本机文件不可用: %w", err)
+	}
+	defer src.Close()
+	if st, err := src.Stat(); err != nil || st.IsDir() {
+		return SftpTransferResult{}, fmt.Errorf("本机路径不是文件: %s", local)
+	}
+	cl, err := m.sftpClientFor(in.ID)
+	if err != nil {
+		return SftpTransferResult{}, err
+	}
+	defer cl.Close()
+	if !in.Overwrite {
+		if _, err := cl.Stat(remote); err == nil {
+			return SftpTransferResult{}, fmt.Errorf("远程目标已存在: %s", remote)
+		}
+	}
+	dst, err := cl.Create(remote)
+	if err != nil {
+		return SftpTransferResult{}, err
+	}
+	n, copyErr := io.Copy(dst, src)
+	closeErr := dst.Close()
+	if copyErr != nil {
+		return SftpTransferResult{}, fmt.Errorf("SFTP 上传失败: %w", copyErr)
+	}
+	if closeErr != nil {
+		return SftpTransferResult{}, fmt.Errorf("SFTP 上传失败: %w", closeErr)
+	}
+	return SftpTransferResult{Bytes: n, Path: remote}, nil
 }
