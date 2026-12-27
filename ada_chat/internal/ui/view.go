@@ -195,6 +195,11 @@ type UI struct {
 	boardBotID        int
 	boardSteerSession int
 	boardSteerText    string
+	// boardSelSession 是看板 chips 选中会话:-1 默认第一个,0 全部。
+	// boardShowAll 展开紧凑行折叠;boardStepOpen 记步骤证据展开(键 会话/步)。
+	boardSelSession int
+	boardShowAll    bool
+	boardStepOpen   map[string]bool
 	// pendingDialog/pendingDialogAt 是「等当前弹窗退场动画播完再打开下一个」的排队动作：
 	// 同一帧里关一个、开一个会打断退场动画，新弹窗看起来像是凭空闪出来的。
 	pendingDialog   func()
