@@ -208,3 +208,35 @@ func TestBotTaskAssignRequiresNumericMemberID(t *testing.T) {
 		}
 	}
 }
+
+// 批C:BotTask 可选 briefRefs 透传——落盘、成员 prompt 呈现、
+// 大写去重;形态不对报错不建任务(不静默丢弃)。
+func TestBotTaskAssignBriefRefs(t *testing.T) {
+	a, leader, member, _ := botTaskFixture(t)
+	task, err := a.BotTaskAssignFull(leader.ID, member.ID, "修登录页", "统一错误码", "", false, nil,
+		BotTaskAssignOptions{BriefRefs: []string{"a1", "D1", "A1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(task.BriefRefs) != 2 || task.BriefRefs[0] != "A1" || task.BriefRefs[1] != "D1" {
+		t.Fatalf("briefRefs 应大写去重落盘: %v", task.BriefRefs)
+	}
+	sent := a.Engine.(*recordingBotEngine).sent
+	if len(sent) != 1 || !strings.Contains(sent[0], "关联契约条目：A1、D1") {
+		t.Fatalf("成员 prompt 应呈现契约条目: %v", sent)
+	}
+	before := len(a.Tasks)
+	if _, err := a.BotTaskAssignFull(leader.ID, member.ID, "坏引用", "x", "", false, nil,
+		BotTaskAssignOptions{BriefRefs: []string{"bogus"}}); err == nil ||
+		!strings.Contains(err.Error(), "briefRefs") {
+		t.Fatalf("形态不对的 briefRefs 应报错: %v", err)
+	}
+	if len(a.Tasks) != before {
+		t.Fatal("briefRefs 非法不应建任务")
+	}
+	// 不带 briefRefs 的旧入口照常,字段为空。
+	plain, err := a.BotTaskAssign(leader.ID, member.ID, "普通任务", "x", "", false, nil)
+	if err != nil || len(plain.BriefRefs) != 0 {
+		t.Fatalf("旧入口兼容: %+v %v", plain, err)
+	}
+}

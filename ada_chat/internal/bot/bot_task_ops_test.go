@@ -240,3 +240,29 @@ func TestTaskSnapshotCopiesEverySlice(t *testing.T) {
 		t.Fatalf("nil 应得到零值: %+v", empty)
 	}
 }
+
+// 批C:RPC bot.task.assign 透传 briefRefs,快照带回;形态不对报错。
+func TestRPCBotTaskAssignBriefRefs(t *testing.T) {
+	a, s, r := botTaskRPCFixture(t)
+	assign, _ := json.Marshal(map[string]any{
+		"sessionId": "s1", "to": 2, "title": "修复登录页", "brief": "统一错误码",
+		"wait": false, "briefRefs": []string{"a1", "D1"},
+	})
+	raw, err := s.rpcBotTaskAssign(r, context.Background(), assign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := raw.(app.BotTask)
+	if len(task.BriefRefs) != 2 || task.BriefRefs[0] != "A1" {
+		t.Fatalf("RPC 应透传 briefRefs: %+v", task.BriefRefs)
+	}
+	if got := a.BotTaskByID(task.ID); got == nil || len(got.BriefRefs) != 2 {
+		t.Fatalf("任务落盘应带 briefRefs: %+v", got)
+	}
+	bad, _ := json.Marshal(map[string]any{
+		"sessionId": "s1", "to": 2, "title": "坏引用", "brief": "x", "briefRefs": []string{"bogus"},
+	})
+	if _, err := s.rpcBotTaskAssign(r, context.Background(), bad); err == nil {
+		t.Fatal("形态不对的 briefRefs 应经 RPC 报错")
+	}
+}

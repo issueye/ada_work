@@ -80,6 +80,9 @@ func (f *fakeBotTaskHost) Invoke(_ context.Context, _ string, method string, par
 		if branch, ok := params["branchFromSessionId"]; ok {
 			payload.(map[string]any)["branchFromSessionId"] = branch
 		}
+		if refs, ok := params["briefRefs"]; ok {
+			payload.(map[string]any)["briefRefs"] = refs
+		}
 	case "bot.task.progress":
 		payload = map[string]any{
 			"taskId": params["taskId"], "title": "修复登录页", "botId": 2, "botName": "小B",
@@ -280,7 +283,7 @@ func TestTSBotTaskHelperAssignTasksResultCancel(t *testing.T) {
 
 	assign := callBotTask(t, reg, "bot_task_assign", map[string]any{
 		"to": 2, "title": "修复登录页", "brief": "统一错误码", "writeSet": []string{"src/**"},
-		"reuseSessionId": 42,
+		"reuseSessionId": 42, "briefRefs": []string{"A1", "D1"},
 	})
 	if assign.Status != seamtools.StatusOK || !strings.Contains(botTaskText(assign), "任务 #9") ||
 		!strings.Contains(botTaskText(assign), "已修复 src/login.tsx") {
@@ -288,7 +291,8 @@ func TestTSBotTaskHelperAssignTasksResultCancel(t *testing.T) {
 	}
 	if fake.method != "bot.task.assign" || fake.params["to"] != float64(2) ||
 		fake.params["wait"] != false || fake.params["writeSet"] == nil ||
-		fake.params["reuseSessionId"] != float64(42) {
+		fake.params["reuseSessionId"] != float64(42) || fake.params["briefRefs"] == nil ||
+		!strings.Contains(botTaskText(assign), "契约 A1,D1") {
 		t.Fatalf("assign 参数不符: %s %+v", fake.method, fake.params)
 	}
 	branch := callBotTask(t, reg, "bot_task_assign", map[string]any{

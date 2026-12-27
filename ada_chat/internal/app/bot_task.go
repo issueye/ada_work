@@ -39,7 +39,11 @@ type BotTask struct {
 	Turn                int    `json:"turn,omitempty"`
 	Title               string `json:"title"`
 	Brief               string `json:"brief,omitempty"`
-	Key                 string `json:"key,omitempty"`
+	// BriefRefs 是派单时 leader 声明关联的自己任务契约条目 id
+	// (D1/A1…,可选):成员 prompt 与任务列表都呈现,leader 验收时
+	// 对照这些条目核对结果。旧任务无此字段照常解码。
+	BriefRefs []string `json:"briefRefs,omitempty"`
+	Key       string   `json:"key,omitempty"`
 	// OriginBotID/OriginSessionID 是发起指派的 leader 会话；wait:false 完成任务后
 	// 宿主把结果送回这里，形成新一轮 leader 回合，而不是让工具调用一直阻塞。
 	OriginBotID     int    `json:"originBotId,omitempty"`

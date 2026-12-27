@@ -82,6 +82,8 @@ func (s *Supervisor) rpcBotTaskAssign(r *instance, ctx context.Context, params j
 		ReuseSessionID int `json:"reuseSessionId,omitempty"`
 		// BranchFromSessionID 复制该成员已有会话的上下文为新分支会话，原会话不动。
 		BranchFromSessionID int `json:"branchFromSessionId,omitempty"`
+		// BriefRefs 关联 leader 本轮任务契约条目 id(D1/A1…,可选)。
+		BriefRefs []string `json:"briefRefs,omitempty"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" {
 		return nil, errors.New("bot.task.assign 参数非法")
@@ -117,8 +119,11 @@ func (s *Supervisor) rpcBotTaskAssign(r *instance, ctx context.Context, params j
 		op     error
 	)
 	if !s.app.OnUI(func() {
-		task, aerr := s.app.BotTaskAssignWithOptions(botID, targetBotID, p.Title, p.Brief, p.Key,
-			p.ReadOnly, p.WriteSet, p.ReuseSessionID, p.BranchFromSessionID)
+		task, aerr := s.app.BotTaskAssignFull(botID, targetBotID, p.Title, p.Brief, p.Key,
+			p.ReadOnly, p.WriteSet, app.BotTaskAssignOptions{
+				ReuseSessionID: p.ReuseSessionID, BranchFromSessionID: p.BranchFromSessionID,
+				BriefRefs: p.BriefRefs,
+			})
 		if aerr != nil {
 			op = aerr
 			return
@@ -170,6 +175,7 @@ func taskSnapshot(t *app.BotTask) app.BotTask {
 		return app.BotTask{}
 	}
 	out := *t
+	out.BriefRefs = slices.Clone(t.BriefRefs)
 	out.WriteSet = slices.Clone(t.WriteSet)
 	out.MergeConflicts = slices.Clone(t.MergeConflicts)
 	out.Conflicts = slices.Clone(t.Conflicts)

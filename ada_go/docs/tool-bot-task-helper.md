@@ -27,7 +27,7 @@
 |---|---|---|
 | `bot_task_create` | 给自己建编排并自任 leader（已存在则更新基准/隔离；无名字/描述） | `bot.task.create` |
 | `bot_task_info` | 编排快照：leader、名单、基准工作区、隔离、共享记忆条数、任务统计、可复用会话 | `bot.task.info` |
-| `bot_task_assign` | 把任务指派给自己名单里的成员（`to` 只接受数字 botId；可选 `reuseSessionId` / `branchFromSessionId`） | `bot.task.assign` |
+| `bot_task_assign` | 把任务指派给自己名单里的成员（`to` 只接受数字 botId；可选 `reuseSessionId` / `branchFromSessionId` / `briefRefs` 关联 leader 任务契约条目 id，落盘进任务并在成员 prompt 与任务列表呈现，形态不对报错不静默丢弃） | `bot.task.assign` |
 | `bot_task_list` | 列出自己派的任务，可按状态/成员过滤 | `bot.task.list` |
 | `bot_task_progress` | 看运行中任务的最新正文、工具与空闲时长（只读） | `bot.task.progress` |
 | `bot_task_steer` | leader 向运行中任务注入提示/警告 | `bot.task.steer` |

@@ -31,7 +31,19 @@ var closedTaskWait = func() chan struct{} {
 // targetBotID 必须是 bot_task_info 返回的数字 botId,不按名字解析,避免同名、
 // 改名或模型抄错称呼时把任务派给错误的人。
 func (a *App) BotTaskAssign(leaderID, targetBotID int, title, brief, key string, readOnly bool, writeSet []string) (*BotTask, error) {
-	return a.botTaskAssign(leaderID, targetBotID, title, brief, key, readOnly, writeSet, 0, 0)
+	return a.botTaskAssign(leaderID, targetBotID, title, brief, key, readOnly, writeSet, BotTaskAssignOptions{})
+}
+
+// BotTaskAssignOptions 是派单的可选项:会话选择与契约条目关联。
+// 位置参数已够多,新选项只进这里,不再往签名尾部堆。
+type BotTaskAssignOptions struct {
+	// ReuseSessionID 接续成员已有会话;BranchFromSessionID 从已有
+	// 会话分支新开;两者互斥,都为 0 时新开任务会话。
+	ReuseSessionID      int
+	BranchFromSessionID int
+	// BriefRefs 关联 leader 本轮任务契约条目 id(D1/A1…,可选,
+	// 最多 8 个):落盘进 BotTask,成员 prompt 与列表呈现。
+	BriefRefs []string
 }
 
 // BotTaskAssignWithSession 与 BotTaskAssign 相同，但允许模型指定
@@ -42,7 +54,7 @@ func (a *App) BotTaskAssignWithSession(leaderID, targetBotID int, title, brief, 
 	if reuseSessionID < 0 {
 		return nil, fmt.Errorf("复用会话 id 非法")
 	}
-	return a.botTaskAssign(leaderID, targetBotID, title, brief, key, readOnly, writeSet, reuseSessionID, 0)
+	return a.botTaskAssign(leaderID, targetBotID, title, brief, key, readOnly, writeSet, BotTaskAssignOptions{ReuseSessionID: reuseSessionID})
 }
 
 // BotTaskAssignWithOptions 是指派任务的完整入口：reuseSessionId 接续一条
@@ -55,10 +67,24 @@ func (a *App) BotTaskAssignWithOptions(leaderID, targetBotID int, title, brief, 
 	if reuseSessionID > 0 && branchFromSessionID > 0 {
 		return nil, fmt.Errorf("reuseSessionId 和 branchFromSessionId 只能选一个：接续原会话，或从原会话分支新开会话")
 	}
-	return a.botTaskAssign(leaderID, targetBotID, title, brief, key, readOnly, writeSet, reuseSessionID, branchFromSessionID)
+	return a.botTaskAssign(leaderID, targetBotID, title, brief, key, readOnly, writeSet,
+		BotTaskAssignOptions{ReuseSessionID: reuseSessionID, BranchFromSessionID: branchFromSessionID})
 }
 
-func (a *App) botTaskAssign(leaderID, targetBotID int, title, brief, key string, readOnly bool, writeSet []string, reuseSessionID, branchFromSessionID int) (*BotTask, error) {
+// BotTaskAssignFull 是带全部可选项(含 briefRefs)的派单入口,
+// RPC 层用它;校验口径与 BotTaskAssignWithOptions 一致。
+func (a *App) BotTaskAssignFull(leaderID, targetBotID int, title, brief, key string, readOnly bool, writeSet []string, opts BotTaskAssignOptions) (*BotTask, error) {
+	if opts.ReuseSessionID < 0 || opts.BranchFromSessionID < 0 {
+		return nil, fmt.Errorf("会话 id 非法")
+	}
+	if opts.ReuseSessionID > 0 && opts.BranchFromSessionID > 0 {
+		return nil, fmt.Errorf("reuseSessionId 和 branchFromSessionId 只能选一个：接续原会话，或从原会话分支新开会话")
+	}
+	return a.botTaskAssign(leaderID, targetBotID, title, brief, key, readOnly, writeSet, opts)
+}
+
+func (a *App) botTaskAssign(leaderID, targetBotID int, title, brief, key string, readOnly bool, writeSet []string, opts BotTaskAssignOptions) (*BotTask, error) {
+	reuseSessionID, branchFromSessionID := opts.ReuseSessionID, opts.BranchFromSessionID
 	o := a.OrchestrationOf(leaderID)
 	if o == nil {
 		return nil, fmt.Errorf("当前机器人没有编排;先用 bot_task_create 建编排并加成员")
@@ -92,6 +118,13 @@ func (a *App) botTaskAssign(leaderID, targetBotID int, title, brief, key string,
 	}
 	if utf8.RuneCountInString(brief) > MaxBotTaskBrief {
 		return nil, fmt.Errorf("任务说明不能超过 %d 字符", MaxBotTaskBrief)
+	}
+	// briefRefs 形态不对直接报错不静默丢弃(与 plan seam 同口径);
+	// 悬空(契约里没有这条)宿主无从判定——契约在 leader 会话上,
+	// 派单层只认形态,呈现与验收对照靠它追溯。
+	briefRefs, err := validateBriefRefs(opts.BriefRefs)
+	if err != nil {
+		return nil, err
 	}
 	key = strings.TrimSpace(key)
 	if key != "" {
@@ -146,7 +179,7 @@ func (a *App) botTaskAssign(leaderID, targetBotID int, title, brief, key string,
 	}
 	now := a.now()
 	task := &BotTask{
-		ID: a.id(), LeaderID: leaderID, BotID: target.ID, Title: title, Brief: brief,
+		ID: a.id(), LeaderID: leaderID, BotID: target.ID, Title: title, Brief: brief, BriefRefs: briefRefs,
 		// 工作区是任务属性:派单时从编排基准快照,之后改基准不影响这个任务。
 		Workspace: o.Workspace,
 		Key:       key, Status: BotTaskQueued, Isolation: IsolationShared,
@@ -523,6 +556,10 @@ func botTaskPrompt(task *BotTask, leader *Bot) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "【编排任务】#%d · %s\n", task.ID, task.Title)
 	fmt.Fprintf(&sb, "leader「%s」指派给你。\n\n%s\n\n", leaderName, task.Brief)
+	if len(task.BriefRefs) > 0 {
+		sb.WriteString("关联契约条目：" + strings.Join(task.BriefRefs, "、") +
+			"（leader 本轮任务契约的条目 id；结果里对照这些条目逐项给证据，leader 按它们验收）\n\n")
+	}
 	sb.WriteString("要求：\n")
 	sb.WriteString("- 完成后直接回答，回答会作为任务结果交给 leader；\n")
 	if task.ReadOnly {

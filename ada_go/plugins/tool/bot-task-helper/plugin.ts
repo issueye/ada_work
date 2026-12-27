@@ -64,6 +64,7 @@ type Task = {
   elapsed?: number
   readOnly?: boolean
   writeSet?: string[]
+  briefRefs?: string[]
   conflicts?: string[]
   steerCount?: number
   lastSteerAt?: string
@@ -182,6 +183,7 @@ function taskLine(t: Task): string {
   if (t.botId) line += " · bot " + String(t.botId)
   if (t.elapsed && t.elapsed > 0) line += " · " + Math.round(t.elapsed / 1e9) + "s"
   if (t.readOnly) line += " · 只读"
+  if (Array.isArray(t.briefRefs) && t.briefRefs.length > 0) line += " · 契约 " + t.briefRefs.join(",")
   if (t.steerCount) line += " · 已纠偏 " + String(t.steerCount) + " 次"
   if (t.error) line += " · " + t.error
   return line
@@ -222,6 +224,9 @@ function invokeTask(args: any, timeoutSeconds: number): Task {
     readOnly: !!(args && args.readOnly),
     writeSet: Array.isArray(args && args.writeSet) ? args.writeSet.map((x: any) => String(x)) : [],
   }
+  if (Array.isArray(args && args.briefRefs) && args.briefRefs.length > 0) {
+    params.briefRefs = args.briefRefs.map((x: any) => String(x))
+  }
   const reuseSessionId = Number(args && args.reuseSessionId) || 0
   if (reuseSessionId > 0) params.reuseSessionId = reuseSessionId
   const branchFromSessionId = Number(args && args.branchFromSessionId) || 0
@@ -235,6 +240,7 @@ function assignText(t: Task): string {
   const id = String(t.id || "")
   let text = "已指派任务 #" + id + " 给 bot " + String(t.botId || "") + "：" + String(t.title || "") + "\n"
   text += "状态：" + String(t.status || "")
+  if (Array.isArray(t.briefRefs) && t.briefRefs.length > 0) text += " · 契约 " + t.briefRefs.join(",")
   if (t.sessionId) text += " · 任务会话 #" + String(t.sessionId)
   if (t.branchFromSessionId) {
     text += " · 分支自会话 #" + String(t.branchFromSessionId)
@@ -371,6 +377,11 @@ export function apply(ctx: Ctx): void {
           key: { type: "string", description: "幂等键；同 key 重试返回已有任务" },
           writeSet: { type: "array", items: { type: "string" }, description: "预计改动的路径（可选，用于调度/提示）" },
           readOnly: { type: "boolean", description: "只读任务：不允许修改文件" },
+          briefRefs: {
+            type: "array",
+            items: { type: "string" },
+            description: "可选：关联你本轮任务契约条目 id，如 [\"A1\",\"D1\"]；落盘进任务、成员 prompt 与任务列表都呈现，验收时对照这些条目核对。形态不对会报错",
+          },
           reuseSessionId: {
             type: "integer",
             minimum: 1,

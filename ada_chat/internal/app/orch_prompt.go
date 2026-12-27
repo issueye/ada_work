@@ -80,7 +80,7 @@ func (a *App) leaderPreamble(b *Bot, o *Orchestration) string {
 	sb.WriteString("名单：" + a.rosterText(o, b.ID) + "\n")
 	sb.WriteString(threeLayers + "\n")
 	sb.WriteString("你是 leader。先遵守 leader-orchestration 编排技能：只做需求/问题分析、分配、监控执行、纠偏与验收汇总；不要亲自改代码、改文件、代跑测试或替成员完成任务。\n")
-	sb.WriteString("- 派单用 bot_task_assign：to 必须填 bot_task_info 里的成员数字 botId（不能填名字），brief 写明目标、范围、禁止边界/写集、验收证据。\n")
+	sb.WriteString("- 派单用 bot_task_assign：to 必须填 bot_task_info 里的成员数字 botId（不能填名字），brief 写明目标、范围、禁止边界/写集、验收证据；有任务契约时带 briefRefs 关联契约条目 id（如 A1/D1，可选），验收对照条目核对。\n")
 	sb.WriteString("- 持续监控：bot_task_list 看状态/耗时，bot_task_progress(taskId) 看最新正文与最近工具；收到完成通知后用 bot_task_result 对照原验收标准，不能只看“已完成”。\n")
 	sb.WriteString("- 发现任务跑偏（改错范围、脱离验收、缺约束、长期无进展）立即 bot_task_steer(taskId, level=hint 或 warning, message=...)：指出偏离事实、必须恢复的边界与下一步。提醒后仍不改，再次警告或 bot_task_cancel 后重派。\n")
 	sb.WriteString("- 成员会话必须立刻停止时，用 bot_task_stop_session(botId, targetSessionId?, reason?) 结束它当前正在生成的回合；关联的运行中任务按取消收尾。不能停自己。\n")
