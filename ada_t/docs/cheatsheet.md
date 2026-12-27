@@ -105,7 +105,7 @@ export default {
 ### 输入(a-model 双向)
 | 控件 | 值类型 | 额外属性 | 事件 |
 |---|---|---|---|
-| `TextInput` | 文本 | placeholder | input、submit(回车) |
+| `TextInput` | 文本 | placeholder、password(掩码,可 `a-bind:password` 动态切换显示/隐藏) | input、submit(回车) |
 | `NumberInput` | 数值 | min / max / step | input |
 | `Slider` | 数值 | min / max | input(拖动) |
 | `Stepper` | 数值 | min / max / step | input |

@@ -10,9 +10,11 @@
 package design
 
 import (
+	"fmt"
+
+	lobetheme "ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
 	adat "github.com/issueye/ada_t/lobe"
-	lobetheme "ada_chat/internal/lobe/theme"
 )
 
 // AccentPreset 是一个可选主色调:Key 持久化进 Prefs.Accent,Label 给读屏与 tooltip。
@@ -163,11 +165,23 @@ func Theme() *adat.Theme { return ThemeFor(DefaultAccent) }
 func Config() *lobetheme.Config { return ConfigFor(DefaultAccent) }
 
 // FlatTokens 返回默认主色调下 UI 插件读的扁平令牌表。
-func FlatTokens(dark bool) map[string]any { return ThemeFor(DefaultAccent).FlatTokens(dark) }
+func FlatTokens(dark bool) map[string]any { return FlatTokensFor(DefaultAccent, dark) }
 
 // FlatTokensFor 返回指定主色调下 UI 插件读的扁平令牌表。
 func FlatTokensFor(accent string, dark bool) map[string]any {
-	return ThemeFor(accent).FlatTokens(dark)
+	tk := ConfigFor(accent).Tokens(dark)
+	return withControlBorder(ThemeFor(accent).FlatTokens(dark), tk)
+}
+
+// hexOf 把颜色转为扁平令牌表的 #rrggbb 形式(忽略 alpha)。
+func hexOf(c mui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+
+// withControlBorder 把控件边界色按当前令牌(含皮肤)覆盖进扁平表:
+// ada_t/lobe 只给原生默认值,皮肤包的边界色只有宿主知道。
+func withControlBorder(flat map[string]any, tk *lobetheme.Tokens) map[string]any {
+	flat["controlBorder"] = hexOf(ControlBorder(tk))
+	flat["controlBorderHover"] = hexOf(ControlBorderHover(tk))
+	return flat
 }
 
 // AccentOf 从一组已应用的令牌反查主色调(兼容只拿到 theme.Tokens 的调用方,如插件宿主)。
@@ -195,7 +209,7 @@ func FlatTokensOf(tk *lobetheme.Tokens) map[string]any {
 	dark := tk != nil && tk.Dark
 	if info, ok := skinInfoForTokens(tk); ok {
 		if v, ok := skinThemes.Load(info.id); ok {
-			return v.(*adat.Theme).FlatTokens(dark)
+			return withControlBorder(v.(*adat.Theme).FlatTokens(dark), tk)
 		}
 	}
 	return FlatTokensFor(AccentOf(tk), dark)

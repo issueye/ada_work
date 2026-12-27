@@ -27,14 +27,16 @@ import (
 // 语义色与间距/字号/圆角键必须两套明暗都有,否则插件绑定会拿到空色。
 func TestTokensOfIncludesDesignKeys(t *testing.T) {
 	keys := []string{
-		"accentBg", "accentText",
+		"accentBg", "accentText", "accentInk", "accentInkHover", "accentInkActive",
+		"solid", "solidHover", "solidActive", "solidText",
+		"fillHover", "fillSelected", "divider", "controlBorder", "controlBorderHover",
 		"error", "errorText", "errorBg",
 		"success", "successText", "successBg",
 		"warning", "warningText", "warningBg",
 		"info", "infoText", "infoBg",
 		"spaceXS", "spaceSM", "spaceMD", "spaceLG", "spaceXL", "space2XL",
-		"fontCaption", "fontLabel", "fontBody", "fontTitle", "fontHeading",
-		"radius", "radiusSM", "radiusMD", "radiusLG",
+		"fontCaption", "fontLabel", "fontBody", "fontPageTitle", "fontTitle", "fontHeading",
+		"radius", "radiusSM", "radiusMD", "radiusLG", "radiusDialog",
 	}
 	for _, tk := range []*theme.Tokens{theme.Light(), theme.Dark()} {
 		got := tokensOf(tk)

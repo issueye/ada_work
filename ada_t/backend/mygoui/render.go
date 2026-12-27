@@ -135,6 +135,9 @@ func (sl *slotState) renderInner(st *nodeState, anim func() s.Attr, forceClick b
 				sl.fireEvent(st, "input", map[string]any{"value": v})
 			}
 		})
+		// password 掩码档:静态 password 或 a-bind:password={...} 动态切换
+		// (令牌/密码字段的「显示/隐藏」),值随 props 实时读取。
+		input.Password(func() bool { return propBool(st.node.Get().Props, "password") })
 		return sl.finish(input.Element, st, anim, forceClick)
 	case "NumberInput", "Stepper", "Slider":
 		// min/max/step 是构造参数:变了重建控件,绑定 signal 不变。

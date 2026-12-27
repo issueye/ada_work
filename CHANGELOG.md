@@ -7,6 +7,10 @@
 
 ## 未发布
 
+### 插件界面统一风格（设计稿 design-plugin-*）
+
+- **批 1 令牌与约定**：扁平令牌补齐 P0 组下发插件——中性实心 `solid/solidHover/solidActive/solidText`、行填充 `fillHover/fillSelected`、`divider` 发丝线、皮肤感知的 `controlBorder/controlBorderHover`、强调色文字档 `accentInk/accentInkHover/accentInkActive`（与 accent 填充上的前景 `accentText` 分开），另加 `fontPageTitle`(15) 与 `radiusDialog`(12,仅弹窗)。`TextInput` 新增 `password` 掩码档(可 `a-bind:password` 动态显示/隐藏)。插件文档修正过期口径(默认靛蓝、圆角上限 6、删回退色写法)并写明共享样式约定:整页宿主画页头不重复标题、去卡片化行式列表、发丝线分层、分段控件、标题 15/600 正文 13、阴影只给浮层。
+
 ### 评审修复：网关鉴权与验证/契约自证收紧（赵云静态评审高 severity 1-5）
 
 - **网关未鉴权通道关闭**：聚合网关连接只在 hello 鉴权通过后发布，出站 update/会话创建/汇报投影与反向权限/提问请求只认已鉴权连接，无已鉴权连接 fail-closed；错误令牌摘掉旧信任，断开即清。无令牌配置也要先 hello。

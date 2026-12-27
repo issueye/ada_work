@@ -17,12 +17,16 @@ func TestDefaultTokensMatchBuiltin(t *testing.T) {
 	// 关键键齐全(含语义色、间距/字号/圆角基线)。
 	keys := []string{
 		"dark", "bg", "panel", "elevated", "fg", "muted", "tertiary",
-		"accent", "accentHover", "accentBg", "accentText", "border",
+		"accent", "accentHover", "accentBg", "accentText",
+		"accentInk", "accentInkHover", "accentInkActive",
+		"solid", "solidHover", "solidActive", "solidText",
+		"fillHover", "fillSelected", "border", "divider",
+		"controlBorder", "controlBorderHover",
 		"error", "errorText", "errorBg", "success", "successText", "successBg",
 		"warning", "warningText", "warningBg", "info", "infoText", "infoBg",
 		"spaceXS", "spaceSM", "spaceMD", "spaceLG", "spaceXL", "space2XL",
-		"fontCaption", "fontLabel", "fontBody", "fontTitle", "fontHeading",
-		"radius", "radiusSM", "radiusMD", "radiusLG",
+		"fontCaption", "fontLabel", "fontBody", "fontPageTitle", "fontTitle", "fontHeading",
+		"radius", "radiusSM", "radiusMD", "radiusLG", "radiusDialog",
 	}
 	for _, k := range keys {
 		if _, ok := light[k]; !ok {

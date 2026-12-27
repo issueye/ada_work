@@ -233,7 +233,7 @@ _ = app.Stop()                  // 关窗时停止 JS 世界
 宿主通过 `SetTheme(tokens)` 下发设计令牌,插件用 `ctx.theme()` 读取:
 
 ```js
-const theme = ctx.theme()      // { bg:'#10151d', panel:'#1d2430', fg:'#e8eef7', ... }
+const theme = ctx.theme()      // { bg:'#f5f5f6', panel:'#ffffff', fg:'#1b1b1e', ... }
 ctx.theme('fg')                // 单个令牌;缺失返回 ''
 return { theme, state }        // 模板里 color={theme.fg} / background={theme.panel}
 ```
@@ -260,23 +260,43 @@ ada_t 自带该映射:`ada_t/lobe`.`Theme.FlatTokens(dark)` 产出完整令牌�
 
 | 类别 | 键 | 说明 |
 | --- | --- | --- |
-| 表面 | `dark` `bg` `panel` `elevated` `border` | `dark` 是布尔;其余为 `#rrggbb` |
+| 表面 | `dark` `bg` `panel` `elevated` `fillHover` `fillSelected` `border` `divider` `controlBorder` `controlBorderHover` | `dark` 是布尔,其余为 `#rrggbb`。`bg`=侧栏/凹面,`panel`=主区,`elevated`=浮层;`fillHover`/`fillSelected` 是行悬停/选中一档灰;`border`/`divider` 是发丝线;`controlBorder*` 是输入框等控件边界(比发丝线深,皮肤感知) |
+| 实心 | `solid` `solidHover` `solidActive` `solidText` | 中性实心主按钮组:主操作用实心,不用强调色块;`solidText` 是实心底上的前景 |
 | 文字 | `fg` `muted` `tertiary` | 正文 / 次级 / 三级;小字优先用 `muted` |
-| 强调 | `accent` `accentHover` `accentBg` `accentText` | 当前主色调(默认墨黑,可在设置里选靛蓝/紫罗兰/青碧/松绿/琥珀/玫红);`accentBg` 是主色淡底,`accentText` 是主色上的前景色 |
-| 语义 | `error` `errorText` `errorBg` `success` `successText` `successBg` `warning` `warningText` `warningBg` `info` `infoText` `infoBg` | 标签/错误文字用 `*Text`,`*Bg` 是容器底 |
+| 强调 | `accent` `accentHover` `accentBg` `accentText` `accentInk` `accentInkHover` `accentInkActive` | 当前主色调(默认靛蓝,可在设置里选赤陶/蓝/紫罗兰/青碧/松绿/琥珀/玫红;皮肤包为作者色)。`accentBg` 是主色淡底,`accentText` 是 accent 填充上的前景,`accentInk*` 是强调色作文字/链接/图标时的可读档——链接与行内动作文字用 `accentInk`,不要拿 `accentText` 当文字色 |
+| 语义 | `error` `errorText` `errorBg` `success` `successText` `successBg` `warning` `warningText` `warningBg` `info` `infoText` `infoBg` | 标签/错误文字用 `*Text`,`*Bg` 是容器底;状态色只表语义 |
 | 间距 | `spaceXS` 2 · `spaceSM` 4 · `spaceMD` 6 · `spaceLG` 8 · `spaceXL` 12 · `space2XL` 16 | 数值,用于 `gap`/`padding` |
-| 字号 | `fontCaption` 12 · `fontLabel` 13 · `fontBody` 14 · `fontTitle` 16 · `fontHeading` 18 | 数值 |
-| 圆角 | `radius` 6 · `radiusSM` 6 · `radiusMD` 8 · `radiusLG` 12 | 数值 |
+| 字号 | `fontCaption` 12 · `fontLabel` 13 · `fontBody` 14 · `fontPageTitle` 15 · `fontTitle` 16 · `fontHeading` 18 | 数值。插件界面:标题 15/600(`fontPageTitle`),正文 13(`fontLabel`),次要 11–12 |
+| 圆角 | `radius` `radiusSM` `radiusMD` `radiusLG` `radiusDialog` 12 | 前四项是主题值(原生外观上限 6);`radiusDialog` 12 只给 Modal 弹窗 |
 
-**不要再在 `.tsx` 组件里硬编码 `#c92a2a` / `#b8860b` / `#2f6fed`**:错误用
-`theme.errorText`、警示/优先级用 `theme.warningText`、信息/宿主态用 `theme.info`,
-并保留一个浅色 fallback 以兼容未下发新键的自建宿主:
+**不要在 `.tsx` 组件里硬编码颜色,也不要写回退色**:宿主保证整表下发
+(首帧注入 + 明暗/皮肤切换重下发),错误用 `theme.errorText`、警示用
+`theme.warningText`、信息/宿主态用 `theme.info`/`theme.accentInk`。
+`theme.x || '#……'` 这类回退只会掩盖令牌缺失并在暗色下串色,评审直接打回:
 
 ```tsx
-<Text a-if={state.error !== ''} color={theme.errorText || '#B93B12'}>
+<Text a-if={state.error !== ''} color={theme.errorText}>
   {state.error}
 </Text>
 ```
+
+### 插件界面共享样式约定(与主页面同一套令牌)
+
+- **骨架**:整页(`page.main`)页头与返回栏由宿主画,插件不要再画同名大标题;
+  内容区直接铺在 `panel` 上,分区靠发丝线(`divider`)与留白,不套卡片、
+  不出现「外框卡 → 分区卡 → 行卡」三层嵌套。
+- **列表**:行式列表——一行一个条目(状态点 + 13/600 名称 + 次要说明 +
+  右侧行内动作),行间发丝线;悬停 `fillHover`,选中 `fillSelected`,
+  不用描边卡片逐行装框。动作文字用 `accentInk`,危险动作才用语义色。
+- **表单**:字段标签 13/600,说明 12 `tertiary`;二选一/模式切换用
+  `Segmented` 分段控件,不用 `Tabs`;主操作 `PrimaryButton`(中性实心),
+  次操作 `Button`。令牌/密码类输入用 `TextInput password` 掩码,
+  旁置「显示/隐藏」切换。
+- **圆角与阴影**:控件/行/浮层圆角 ≤6,Modal 弹窗 12;阴影只给浮层
+  (弹窗、悬浮面板、宠物),整页与行内元素不加阴影。宠物是唯一保留
+  大圆角观感的例外。
+- **颜色纪律**:中性灰阶 + 单一强调色;强调色只绑链接/选中/进行中等
+  小信号,不整行染色、不做大面积底。状态点/状态文字用语义色。
 
 ## 7. 信任与安装
 

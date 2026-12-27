@@ -185,7 +185,7 @@ var nativeTags = map[string]map[string]bool{
 	"Image":         {"src": true, "fit": true, "label": true, "width": true, "height": true, "min-width": true, "max-width": true, "min-height": true, "max-height": true, "grow": true, "basis": true, "radius": true, "padding": true, "opacity": true, "align": true},
 	"Button":        {"width": true, "height": true, "grow": true},
 	"PrimaryButton": {"width": true, "height": true, "grow": true},
-	"TextInput":     {"placeholder": true, "width": true, "height": true, "grow": true},
+	"TextInput":     {"placeholder": true, "password": true, "width": true, "height": true, "grow": true},
 	"NumberInput":   {"min": true, "max": true, "step": true, "width": true, "grow": true},
 	"Switch":        {},
 	"Checkbox":      {"label": true},

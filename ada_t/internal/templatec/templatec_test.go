@@ -486,3 +486,12 @@ func TestPopoverPanes(t *testing.T) {
 		}
 	}
 }
+
+// TestTextInputPasswordAccepted:令牌/密码字段的掩码档是合法属性,
+// 静态与 a-bind 动态切换(显示/隐藏)都应编译通过。
+func TestTextInputPasswordAccepted(t *testing.T) {
+	compileOK(t, `<Column>
+  <TextInput a-model="state.token" password placeholder="访问令牌" />
+  <TextInput a-model="state.token" a-bind:password="!state.show" placeholder="访问令牌" />
+</Column>`)
+}

@@ -251,58 +251,81 @@ func (t *Theme) Tokens(dark bool) Tokens { return *t.Config().Tokens(dark) }
 
 // FlatTokens 返回 ada_t 扁平主题表(明或暗),键与 ada_chat 约定一致:
 //
-//	颜色:dark、bg、panel、elevated、fg、muted、tertiary、accent、accentHover、
-//	      accentBg、accentText、border、error、errorText、errorBg、success、
-//	      successText、successBg、warning、warningText、warningBg、info、infoText、
-//	      infoBg;
+//	表面:dark、bg(侧栏/凹面)、panel(主区)、elevated(浮层)、fillHover(行悬停)、
+//	      fillSelected(行选中)、border(发丝线)、divider(分隔线)、
+//	      controlBorder/controlBorderHover(输入框等控件边界,比发丝线深);
+//	实心:solid/solidHover/solidActive/solidText(中性实心主按钮组,不用强调色);
+//	文字:fg、muted、tertiary;
+//	强调:accent/accentHover(填充)、accentBg(淡底)、accentText(accent 上的前景)、
+//	      accentInk/accentInkHover/accentInkActive(强调色作文字/链接/图标时的可读档);
+//	语义:error/errorText/errorBg、success/successText/successBg、
+//	      warning/warningText/warningBg、info/infoText/infoBg;
 //	间距:spaceXS(2)、spaceSM(4)、spaceMD(6)、spaceLG(8)、spaceXL(12)、space2XL(16);
-//	字号:fontCaption(12)、fontLabel(13)、fontBody(14)、fontTitle(16)、fontHeading(18);
-//	圆角:radius(6)、radiusSM(6)、radiusMD(8)、radiusLG(12)。
+//	字号:fontCaption(12)、fontLabel(13,插件正文)、fontBody(14)、
+//	      fontPageTitle(15,插件页/区块标题配 600)、fontTitle(16)、fontHeading(18);
+//	圆角:radius/radiusSM/radiusMD/radiusLG(均为主题值,原生外观上限 6)、
+//	      radiusDialog(12,仅 Modal 弹窗)。
 //
 // 表里颜色为 #rrggbb;间距/字号/圆角为数值。传给 adat.App.SetTheme / embed.SetTheme 后,
-// 插件可在 ctx.theme() 与模板 `theme.<key>` 里读取。
+// 插件可在 ctx.theme() 与模板 `theme.<key>` 里读取。宿主保证整表下发,
+// 插件不要再写硬编码回退色。controlBorder 在此是原生外观默认值,
+// ada_chat 会按当前皮肤覆盖(见 design.FlatTokensOf)。
 func (t *Theme) FlatTokens(dark bool) map[string]any {
 	tk := t.Config().Tokens(dark)
 	return map[string]any{
-		"dark":        tk.Dark,
-		"bg":          hexOf(tk.BgLayout),
-		"panel":       hexOf(tk.BgContainer),
-		"elevated":    hexOf(tk.BgElevated),
-		"fg":          hexOf(tk.Text),
-		"muted":       hexOf(tk.TextSecondary),
-		"tertiary":    hexOf(tk.TextTertiary),
-		"accent":      hexOf(tk.Primary),
-		"accentHover": hexOf(tk.PrimaryHover),
-		"accentBg":    hexOf(tk.PrimaryBg),
-		"accentText":  hexOf(tk.PrimaryForeground),
-		"border":      hexOf(tk.Border),
-		"error":       hexOf(tk.Error),
-		"errorText":   hexOf(tk.ErrorText),
-		"errorBg":     hexOf(tk.ErrorBg),
-		"success":     hexOf(tk.Success),
-		"successText": hexOf(tk.SuccessText),
-		"successBg":   hexOf(tk.SuccessBg),
-		"warning":     hexOf(tk.Warning),
-		"warningText": hexOf(tk.WarningText),
-		"warningBg":   hexOf(tk.WarningBg),
-		"info":        hexOf(tk.Info),
-		"infoText":    hexOf(tk.InfoText),
-		"infoBg":      hexOf(tk.InfoBg),
-		"spaceXS":     2.0,
-		"spaceSM":     4.0,
-		"spaceMD":     6.0,
-		"spaceLG":     8.0,
-		"spaceXL":     12.0,
-		"space2XL":    16.0,
-		"fontCaption": 12.0,
-		"fontLabel":   13.0,
-		"fontBody":    float64(tk.FontSize),
-		"fontTitle":   float64(tk.FontSizeLG),
-		"fontHeading": 18.0,
-		"radius":      float64(tk.BorderRadiusSM),
-		"radiusSM":    float64(tk.BorderRadiusSM),
-		"radiusMD":    float64(tk.BorderRadius),
-		"radiusLG":    float64(tk.BorderRadiusLG),
+		"dark":               tk.Dark,
+		"bg":                 hexOf(tk.BgLayout),
+		"panel":              hexOf(tk.BgContainer),
+		"elevated":           hexOf(tk.BgElevated),
+		"fg":                 hexOf(tk.Text),
+		"muted":              hexOf(tk.TextSecondary),
+		"tertiary":           hexOf(tk.TextTertiary),
+		"accent":             hexOf(tk.Primary),
+		"accentHover":        hexOf(tk.PrimaryHover),
+		"accentBg":           hexOf(tk.PrimaryBg),
+		"accentText":         hexOf(tk.PrimaryForeground),
+		"accentInk":          hexOf(tk.PrimaryText),
+		"accentInkHover":     hexOf(tk.PrimaryTextHover),
+		"accentInkActive":    hexOf(tk.PrimaryTextActive),
+		"solid":              hexOf(tk.BgSolid),
+		"solidHover":         hexOf(tk.BgSolidHover),
+		"solidActive":        hexOf(tk.BgSolidActive),
+		"solidText":          hexOf(solidForeground(tk.BgSolid)),
+		"fillHover":          hexOf(tk.FillTertiary),
+		"fillSelected":       hexOf(tk.FillSecondary),
+		"border":             hexOf(tk.Border),
+		"divider":            hexOf(tk.BorderSecondary),
+		"controlBorder":      "#8a8a92",
+		"controlBorderHover": hexOf(controlBorderHover(tk)),
+		"error":              hexOf(tk.Error),
+		"errorText":          hexOf(tk.ErrorText),
+		"errorBg":            hexOf(tk.ErrorBg),
+		"success":            hexOf(tk.Success),
+		"successText":        hexOf(tk.SuccessText),
+		"successBg":          hexOf(tk.SuccessBg),
+		"warning":            hexOf(tk.Warning),
+		"warningText":        hexOf(tk.WarningText),
+		"warningBg":          hexOf(tk.WarningBg),
+		"info":               hexOf(tk.Info),
+		"infoText":           hexOf(tk.InfoText),
+		"infoBg":             hexOf(tk.InfoBg),
+		"spaceXS":            2.0,
+		"spaceSM":            4.0,
+		"spaceMD":            6.0,
+		"spaceLG":            8.0,
+		"spaceXL":            12.0,
+		"space2XL":           16.0,
+		"fontCaption":        12.0,
+		"fontLabel":          13.0,
+		"fontBody":           float64(tk.FontSize),
+		"fontPageTitle":      15.0,
+		"fontTitle":          float64(tk.FontSizeLG),
+		"fontHeading":        18.0,
+		"radius":             float64(tk.BorderRadiusSM),
+		"radiusSM":           float64(tk.BorderRadiusSM),
+		"radiusMD":           float64(tk.BorderRadius),
+		"radiusLG":           float64(tk.BorderRadiusLG),
+		"radiusDialog":       12.0,
 	}
 }
 
@@ -317,6 +340,25 @@ func (t *Theme) ApplyFlat(sink Sink, dark bool) error {
 		return fmt.Errorf("lobe: nil Sink")
 	}
 	return sink.SetTheme(t.FlatTokens(dark))
+}
+
+// solidForeground 按实心底亮度选黑/白前景:浅色实心(近黑)配白字,
+// 暗色实心(近白)配深字,皮肤包改了 BgSolid 也自动跟随。
+func solidForeground(c s.Color) s.Color {
+	lum := 0.2126*float64(c.R) + 0.7152*float64(c.G) + 0.0722*float64(c.B)
+	if lum > 140 {
+		return s.RGB(20, 21, 23)
+	}
+	return s.RGB(255, 255, 255)
+}
+
+// controlBorderHover 是控件悬停边界的原生默认值(与 ada_chat
+// design.ControlBorderHover 同值);皮肤覆盖由宿主在下发前写入。
+func controlBorderHover(tk *Tokens) s.Color {
+	if tk.Dark {
+		return s.RGB(0xB0, 0xB0, 0xB8)
+	}
+	return s.RGB(0x62, 0x62, 0x6A)
 }
 
 // hexOf 把颜色转为 #rrggbb(忽略 alpha)。

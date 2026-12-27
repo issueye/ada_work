@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	mui "ada_chat/internal/mui"
 	lobetheme "ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 )
 
 // contrast 是 WCAG 2.x 的相对亮度对比度。
@@ -157,12 +157,6 @@ func TestAccentPresetsStayReadable(t *testing.T) {
 	}
 }
 
-func hexOf(c mui.Color) string {
-	const digits = "0123456789abcdef"
-	b := []byte{'#', digits[c.R>>4], digits[c.R&15], digits[c.G>>4], digits[c.G&15], digits[c.B>>4], digits[c.B&15]}
-	return string(b)
-}
-
 // TestPlainGrayIsTheDefaultAppearance 守住去 AI 味基线:默认靛蓝强调色、
 // 中性灰阶五档、圆角上限 6、阴影透明;旧赤陶预设保留(已保存偏好不迁移),
 // 皮肤包口径见 skins.go(保留作者 palette)。
@@ -217,6 +211,28 @@ func TestPlainGrayIsTheDefaultAppearance(t *testing.T) {
 		flat := FlatTokens(dark)
 		if flat["accent"] != want[dark]["accent"] || flat["bg"] != want[dark]["side"] {
 			t.Errorf("dark=%v flat tokens: accent=%v bg=%v", dark, flat["accent"], flat["bg"])
+		}
+		// P0 插件令牌:实心组/行填充/分隔线/控件边界/accent 文字档必须下发,
+		// 且与宿主同源(插件行式列表与主页面同一套灰阶)。
+		for k, v := range map[string]string{
+			"solid": hexOf(tk.BgSolid), "solidHover": hexOf(tk.BgSolidHover),
+			"solidActive": hexOf(tk.BgSolidActive),
+			"fillHover":   hexOf(tk.FillTertiary), "fillSelected": hexOf(tk.FillSecondary),
+			"divider":            hexOf(tk.BorderSecondary),
+			"controlBorder":      hexOf(ControlBorder(tk)),
+			"controlBorderHover": hexOf(ControlBorderHover(tk)),
+			"accentInk":          hexOf(tk.PrimaryText), "accentInkHover": hexOf(tk.PrimaryTextHover),
+			"accentInkActive": hexOf(tk.PrimaryTextActive),
+		} {
+			if flat[k] != v {
+				t.Errorf("dark=%v flat[%q] = %v, want %s", dark, k, flat[k], v)
+			}
+		}
+		if flat["solidText"] == "" || flat["solidText"] == flat["solid"] {
+			t.Errorf("dark=%v solidText 应为实心底上的可读前景: %v", dark, flat["solidText"])
+		}
+		if flat["fontPageTitle"] != 15.0 || flat["radiusDialog"] != 12.0 {
+			t.Errorf("dark=%v fontPageTitle/radiusDialog = %v/%v, want 15/12", dark, flat["fontPageTitle"], flat["radiusDialog"])
 		}
 	}
 }
