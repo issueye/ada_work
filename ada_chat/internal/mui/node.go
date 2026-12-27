@@ -487,21 +487,26 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 		}
 		return true
 	})
-	// 右键/上下文菜单。
-	el.OnMenuPress(func(at ui.Point) {
-		p := st.props.Peek()
-		c.rightClicked[key] = true
-		if p != nil && p.contextMenu != nil {
-			c.showMenu(p.contextMenu)
-		}
-		c.bump()
-	})
-	if n := st.props.Peek(); n != nil && n.menu != nil {
+	// 右键/上下文菜单:beta ContextMenu/Menu 占 OnMenuPress 槽,
+	// 不能再挂自己的 OnMenuPress 覆盖(菜单打不开)。
+	if n := st.props.Peek(); n != nil && n.contextMenu != nil {
+		el.ContextMenu(func(m *ui.Menu) {
+			p := st.props.Peek()
+			if p != nil && p.contextMenu != nil {
+				p.contextMenu(&Menu{m: m, c: c})
+			}
+		})
+	} else if n := st.props.Peek(); n != nil && n.menu != nil {
 		el.Menu(func(m *ui.Menu) {
 			p := st.props.Peek()
 			if p != nil && p.menu != nil {
 				p.menu(&Menu{m: m, c: c})
 			}
+		})
+	} else {
+		el.OnMenuPress(func(at ui.Point) {
+			c.rightClicked[key] = true
+			c.bump()
 		})
 	}
 	// 键盘:聚焦元素上的按键收集为快捷键/文本键回报。输入框的

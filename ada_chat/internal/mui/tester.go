@@ -55,11 +55,21 @@ func (t *Tester) visibleCenter(s string) (Point, bool) {
 			return Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2}, true
 		}
 	}
+	// 文本节点不在无障碍树时按文本矩形中心点(下拉触发器里的当前值)。
+	if r, ok := t.t.Find(s); ok && r.W > 0 && r.H > 0 {
+		return Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, true
+	}
 	return Point{}, false
 }
 
 func (t *Tester) Click(s string) error {
 	if err := t.t.Click(s); err != nil {
+		// beta 原生菜单项不在元素树里,按菜单选择。
+		for _, item := range t.t.Menu() {
+			if item == s {
+				return t.t.ChooseMenuItem(s)
+			}
+		}
 		if p, ok := t.visibleCenter(s); ok {
 			t.t.ClickAt(p)
 			return nil
@@ -95,9 +105,32 @@ func (t *Tester) Key(mods Modifiers, key Key) { t.t.Key(mods, key) }
 func (t *Tester) Type(s string)          { t.t.Type(s) }
 func (t *Tester) Scroll(x, y, dx, dy float32) { t.t.Scroll(Point{X: x, Y: y}, dx, dy) }
 func (t *Tester) Drag(from, to Point)    { t.t.Drag(from, to) }
-func (t *Tester) Find(s string) (Rect, bool) { return t.t.Find(s) }
-func (t *Tester) Texts() []string        { return t.t.Texts() }
-func (t *Tester) HasText(s string) bool  { return t.t.HasText(s) }
+func (t *Tester) Find(s string) (Rect, bool) {
+	if r, ok := t.t.Find(s); ok {
+		return r, true
+	}
+	for _, item := range t.t.Menu() {
+		if item == s {
+			return Rect{}, true
+		}
+	}
+	return Rect{}, false
+}
+// Texts 含打开的原生菜单项(旧 mygo 菜单是窗口内元素)。
+func (t *Tester) Texts() []string {
+	return append(t.t.Texts(), t.t.Menu()...)
+}
+func (t *Tester) HasText(s string) bool {
+	if t.t.HasText(s) {
+		return true
+	}
+	for _, item := range t.t.Menu() {
+		if item == s {
+			return true
+		}
+	}
+	return false
+}
 func (t *Tester) HasExactText(s string) bool { return t.t.HasExactText(s) }
 func (t *Tester) Access(name string) (AccessInfo, bool) {
 	return t.t.AccessNamed(name)

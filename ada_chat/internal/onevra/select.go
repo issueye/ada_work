@@ -20,7 +20,7 @@ var selectOpenState = map[string]bool{}
 func Select(c *mui.Context, selected *string) *SelectParts {
 	tk := theme.TokensOf(c)
 	tr := mui.Row(c).AlignItems(mui.Center).Gap(8).PaddingX(10).Height(32).Radius(6).
-		Background(tk.BgContainer).Border(1, tk.Border)
+		FillWidth().Background(tk.BgContainer).Border(1, tk.Border)
 	tr.Role(mui.RoleButton)
 	key := tr.KeyID()
 	if tr.Clicked() && !tr.IsDisabled() {

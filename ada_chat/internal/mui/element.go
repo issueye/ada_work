@@ -355,9 +355,6 @@ func (e Element) Menu(build func(m *Menu)) Element {
 func (e Element) ContextMenu(build func(m *Menu)) Element {
 	if e.n != nil {
 		e.n.contextMenu = build
-		// beta 原生上下文菜单:挂载时由 finish 的 OnMenuPress 触发记录,
-		// 菜单本体经元素 ContextMenu 呈现(见 node.go finish)。
-		e.n.menu = build
 	}
 	return e
 }
