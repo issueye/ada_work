@@ -2,17 +2,18 @@ package ui
 
 // context_hint.go 是批 S 上下文行内提示:最近一轮上下文占用达到
 // 阈值(默认 150K token)时,在输入框上方摆一行建议——新任务新开
-// 会话(旧会话保留,一键直达)或继续在本会话发。只提示不阻断、
-// 不弹窗(弹窗深度 ≤1 且这里根本不需要弹窗);生成中不显示,免得
-// 运行中途诱导切会话。自动压缩仍按模型摘要阈值在 agent 侧触发,
-// 这里没有手动压缩通道,不假装有「立即压缩」按钮。
+// 会话(旧会话保留,一键直达)、摘要压缩当前会话(记忆批 D 直达,
+// 与指令面板同一条 RunCompactCommand)、或继续在本会话发。
+// 只提示不阻断、不弹窗(弹窗深度 ≤1 且这里根本不需要弹窗);
+// 生成中不显示,免得运行中途诱导切会话。自动压缩仍按模型阈值
+// 在 agent 侧触发,这里的手动摘要是用户主动选择,不是自动动作。
 
 import (
 	"fmt"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -43,6 +44,9 @@ func (u *UI) contextHintRow(c *mui.Context, tk *theme.Tokens) {
 		Background(tk.PrimaryFillQuaternary).Border(1, tk.BorderSecondary)
 	row.Children(func() {
 		mui.Text(c, label).FontSize(fontCaption).TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
+		if kit.Button(c, "摘要压缩", action.ButtonProps{Size: theme.Small}).Clicked() {
+			u.runSummaryCommand(c)
+		}
 		if bot != nil {
 			if kit.Button(c, "新开会话", action.ButtonProps{Size: theme.Small}).Clicked() {
 				u.newBotSession(c, bot)
@@ -65,7 +69,7 @@ func contextHintLabel(hint *app.ContextHint) string {
 	if hint.Window > 0 {
 		label += fmt.Sprintf(" / %s(%d%%)", shortTokens(hint.Window), hint.Percent)
 	}
-	return label + ",新任务建议新开会话(旧会话保留);继续在本会话发送也可以,自动压缩按模型阈值触发。"
+	return label + ",新任务建议新开会话(旧会话保留),或摘要压缩当前会话继续;继续发送也可以,自动压缩按模型阈值触发。"
 }
 
 // shortTokens 把 token 数缩成 193K / 1.2M 形态,与用量行插件同口径。

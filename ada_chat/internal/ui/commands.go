@@ -31,31 +31,35 @@ type composerCommand struct {
 	Run   func(c *mui.Context)
 }
 
+// runSummaryCommand 触发当前会话摘要压缩并 toast 明示结果：指令
+// 面板与上下文提示行「摘要压缩」直达共用一份，不各写一份口径。
+func (u *UI) runSummaryCommand(c *mui.Context) {
+	s := u.App.Current()
+	if s == nil {
+		feedback.ShowToast(c, feedback.ToastProps{Title: "当前没有会话", Type: feedback.ToastInfo})
+		return
+	}
+	m, err := u.App.RunCompactCommand(s.ID)
+	if err != nil {
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "无法压缩", Description: err.Error(), Type: feedback.ToastError,
+		})
+		return
+	}
+	feedback.ShowToast(c, feedback.ToastProps{
+		Title: "摘要生成中",
+		Description: fmt.Sprintf("将把较早 %d 条替换为摘要，保留最近 %d 条；成功前原文不动。",
+			m.Compact.OriginalCount, m.Compact.KeptCount),
+		Type: feedback.ToastInfo,
+	})
+}
+
 func (u *UI) composerCommands() []composerCommand {
 	cmds := []composerCommand{
 		{
 			ID: "summary", Label: "摘要（压缩当前会话）", Desc: "把较早历史压缩成摘要，保留最近消息与 plan",
 			Icon: lucide.ScrollText(),
-			Run: func(c *mui.Context) {
-				s := u.App.Current()
-				if s == nil {
-					feedback.ShowToast(c, feedback.ToastProps{Title: "当前没有会话", Type: feedback.ToastInfo})
-					return
-				}
-				m, err := u.App.RunCompactCommand(s.ID)
-				if err != nil {
-					feedback.ShowToast(c, feedback.ToastProps{
-						Title: "无法压缩", Description: err.Error(), Type: feedback.ToastError,
-					})
-					return
-				}
-				feedback.ShowToast(c, feedback.ToastProps{
-					Title: "摘要生成中",
-					Description: fmt.Sprintf("将把较早 %d 条替换为摘要，保留最近 %d 条；成功前原文不动。",
-						m.Compact.OriginalCount, m.Compact.KeptCount),
-					Type: feedback.ToastInfo,
-				})
-			},
+			Run:  func(c *mui.Context) { u.runSummaryCommand(c) },
 		},
 	}
 	// 插件指令追加在内置指令之后：顺序由宿主定（内置在前、插件按

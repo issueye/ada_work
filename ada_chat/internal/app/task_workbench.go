@@ -16,8 +16,9 @@ package app
 // 临时过程、进度、一次性错误进任务文件，不进长期记忆（回顾提示词与
 // memory_write 说明同口径，宿主容量规则兜底）。
 //
-// 恢复：上下文压缩后模型按每轮 preamble 的路径重读四文件（宿主感知不到
-// 压缩事件，这是明示边界）；新会话/宿主重启后宿主把最近任务摘要（目标、
+// 恢复：上下文压缩后模型按每轮 preamble 的路径重读四文件，宿主同时清
+// 记忆注入哈希下一轮重注入三块（记忆批 A）；新会话/宿主重启后宿主把
+// 最近任务摘要（目标、
 // 已完成步与证据、未完成步、目录）随记忆块一起注入，先恢复状态再继续，
 // 已完成证据明示不要重做。
 //
@@ -372,4 +373,48 @@ func (a *App) latestTaskSummary(botID int) string {
 	}
 	b.WriteString("继续前先读该目录 plan/notes/errors/deliverable 四文件；已完成证据不要重做，未完成从断点继续。")
 	return b.String()
+}
+
+// WorkbenchFile 是工作台一个文件的只读视图（界面查看用）。
+type WorkbenchFile struct {
+	Name    string
+	Content string
+	Exists  bool
+}
+
+// workbenchReadLimit 是只读查看单文件上限：防超大笔记拖慢渲染，
+// 超出截断明示，完整内容仍在文件里。
+const workbenchReadLimit = 64 << 10
+
+// HasTaskWorkbench 报告某会话是否已建工作台目录（界面入口显隐）。
+func (a *App) HasTaskWorkbench(botID, sessionID int) bool {
+	dir := a.TaskWorkbenchDir(botID, sessionID)
+	if dir == "" {
+		return false
+	}
+	st, err := os.Stat(dir)
+	return err == nil && st.IsDir()
+}
+
+// ReadTaskWorkbench 只读返回四文件内容（缺失明示 Exists=false）。
+// 界面「工作台」入口用：用户能看见模型的过程笔记落在哪、写了什么，
+// 不必去家目录翻文件；只读不提供编辑（plan 是宿主快照、notes 是
+// 模型工作记忆，改动走对话）。
+func (a *App) ReadTaskWorkbench(botID, sessionID int) []WorkbenchFile {
+	dir := a.TaskWorkbenchDir(botID, sessionID)
+	out := make([]WorkbenchFile, 0, len(TaskWorkbenchFiles))
+	for _, name := range TaskWorkbenchFiles {
+		f := WorkbenchFile{Name: name}
+		if dir != "" {
+			if raw, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+				f.Exists = true
+				f.Content = string(raw)
+				if len(f.Content) > workbenchReadLimit {
+					f.Content = f.Content[:workbenchReadLimit] + "\n…(文件过长,只读视图已截断,全文在工作台文件里)"
+				}
+			}
+		}
+		out = append(out, f)
+	}
+	return out
 }

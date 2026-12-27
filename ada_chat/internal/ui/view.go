@@ -348,6 +348,10 @@ type UI struct {
 	// todoOverlayOpen 是顶栏「任务 n/m」按钮控制的任务浮层开合;默认收起,
 	// 不再悬浮遮挡消息,点顶栏按钮才展开右上浮层。
 	todoOverlayOpen bool
+	// workbenchOpen/workbenchFile 是任务工作台只读浮层开合与当前
+	// 查看的文件（记忆批 D 可发现性）；默认收起，顶栏「工作台」展开。
+	workbenchOpen bool
+	workbenchFile string
 	// capsTab 是能力抽屉里选中的标签页：0 工具、1 技能、2 插件。
 	capsTab int
 	// capsQuery 是能力抽屉的即时筛选词；不改变条目本身，只收窄当前视图。

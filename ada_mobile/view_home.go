@@ -254,7 +254,12 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 				s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 				Role(ui.RoleButton).Label("查看 " + title + " 的收件箱、恢复与记忆（只读）").
 				OnClick(func() { a.toggleOverview(b.ID) }).Children(func() {
-				ui.Icon(lucide.Inbox()).Style(s.Size(18), s.TextColor(s.Palette.TextMuted))
+				// 图标下带「记忆」文字（记忆批 D 可发现性）：纯图标看不出
+				// 这里能看常驻记忆，触控面保持 ≥44。
+				ui.Column().Style(s.Align(s.Center), s.Gap(1)).Children(func() {
+					ui.Icon(lucide.Inbox()).Style(s.Size(16), s.TextColor(s.Palette.TextMuted))
+					ui.Text("记忆").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+				})
 			})
 			// 新建会话只显示一个图标按钮，收进机器人行末尾；点开页内
 			// 选模式面板（批 F：创建前明示定性固定），不直接建。

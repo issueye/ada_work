@@ -52,6 +52,7 @@ func (u *UI) chatPanel(c *mui.Context) {
 					u.transcript(c, tk)
 					u.scrollToEndButton(c, tk)
 					u.chatTopRightOverlay(c)
+					u.workbenchPanel(c, tk)
 				})
 				u.composerArea(c, tk)
 			})
@@ -168,6 +169,13 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 				if plainTextButton(c, tk, label).Clicked() {
 					u.todoOverlayOpen = !u.todoOverlayOpen
 				}
+			}
+		}
+		// 工作台只读入口（记忆批 D）：长任务四文件在此查看，
+		// 不必去家目录翻；没建工作台的会话不显示。
+		if u.App.HasTaskWorkbench(s.BotID, s.ID) {
+			if plainTextButton(c, tk, "工作台").Clicked() {
+				u.workbenchOpen = !u.workbenchOpen
 			}
 		}
 		if u.capsAvailable() {

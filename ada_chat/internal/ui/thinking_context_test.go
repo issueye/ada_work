@@ -60,7 +60,7 @@ func TestThinkingContextHintWideNarrow(t *testing.T) {
 		tt := mui.NewTester(u.Root, tc.w, tc.h)
 		tt.Frame()
 		// 行内提示:占用量 + 建议 + 一键新开,不弹窗。
-		waitText(t, tt, "上下文已用 193K / 1M(19%),新任务建议新开会话(旧会话保留);继续在本会话发送也可以,自动压缩按模型阈值触发。")
+		waitText(t, tt, "上下文已用 193K / 1M(19%),新任务建议新开会话(旧会话保留),或摘要压缩当前会话继续;继续发送也可以,自动压缩按模型阈值触发。")
 		waitText(t, tt, "新开会话")
 		// 框内上下文百分比 + 过程行思考耗时占比;框下无缓存/用量行。
 		if !tt.HasText("上下文 19%") {
@@ -84,7 +84,7 @@ func TestContextHintDismissAndNewSession(t *testing.T) {
 	u.SetPlugins(h)
 	tt := mui.NewTester(u.Root, 1280, 860)
 	tt.Frame()
-	waitText(t, tt, "上下文已用 193K / 1M(19%),新任务建议新开会话(旧会话保留);继续在本会话发送也可以,自动压缩按模型阈值触发。")
+	waitText(t, tt, "上下文已用 193K / 1M(19%),新任务建议新开会话(旧会话保留),或摘要压缩当前会话继续;继续发送也可以,自动压缩按模型阈值触发。")
 
 	// 忽略:提示消失,发送不受影响(输入框仍在)。
 	if err := tt.Click("忽略"); err != nil {
@@ -96,7 +96,7 @@ func TestContextHintDismissAndNewSession(t *testing.T) {
 	// 上下文再涨 5 万:重新提示;点新开会话切到新会话,旧会话保留。
 	a.Sessions[0].Usage.ContextUsed = 250000
 	tt.Frame()
-	waitText(t, tt, "上下文已用 250K / 1M(25%),新任务建议新开会话(旧会话保留);继续在本会话发送也可以,自动压缩按模型阈值触发。")
+	waitText(t, tt, "上下文已用 250K / 1M(25%),新任务建议新开会话(旧会话保留),或摘要压缩当前会话继续;继续发送也可以,自动压缩按模型阈值触发。")
 	before := len(a.Sessions)
 	if err := tt.Click("新开会话"); err != nil {
 		t.Fatalf("点新开会话失败: %v", err)

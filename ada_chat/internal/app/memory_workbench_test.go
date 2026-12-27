@@ -279,3 +279,35 @@ func TestMemoryRecoveryInjectionNewSessionAndRestart(t *testing.T) {
 		t.Fatalf("重启后应重新注入记忆块与任务状态:\n%s", restarted)
 	}
 }
+
+// 工作台只读入口(记忆批 D):HasTaskWorkbench 显隐 + 四文件只读
+// 视图,缺失文件明示不假装存在。
+func TestReadTaskWorkbench(t *testing.T) {
+	a, bot := blocksApp(t)
+	if a.HasTaskWorkbench(bot.ID, 7) {
+		t.Fatal("未建工作台不应报告存在")
+	}
+	dir := a.TaskWorkbenchDir(bot.ID, 7)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte("过程笔记:已定位根因"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !a.HasTaskWorkbench(bot.ID, 7) {
+		t.Fatal("已建工作台应报告存在")
+	}
+	files := a.ReadTaskWorkbench(bot.ID, 7)
+	if len(files) != 4 {
+		t.Fatalf("应返回四文件: %+v", files)
+	}
+	for _, f := range files {
+		if f.Name == "notes.md" {
+			if !f.Exists || f.Content != "过程笔记:已定位根因" {
+				t.Fatalf("notes.md 应只读返回内容: %+v", f)
+			}
+		} else if f.Exists {
+			t.Fatalf("缺失文件 %s 不应报告存在", f.Name)
+		}
+	}
+}

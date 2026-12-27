@@ -6,6 +6,15 @@
 > 全部由确定性规则得出。可选模型步骤只是对近重复合并后的正文润色，失败保留合并原文。
 > 相关：[retrospect.md](../../ada_go/docs/retrospect.md)（技能生成）、
 > [tool-skill-helper.md](../../ada_go/docs/tool-skill-helper.md)（技能读取/扫描）。
+>
+> **未实现项标注（记忆批 D 文档对账）**：下文 §3.1 方案 A 的「维护会话 +
+> 模型产出 merge/archive 计划」、§5 的「新增 ≥8 触发 / 24 小时冷却 /
+> 空闲才跑」、§6 步骤 3「模型判定」、§10 第 4 项维护会话**均未实现**——
+> 现行实现是确定性规则判定 + 可选合并润色（见文首实现口径与 §13）。
+> §10 第 2 项宿主 skill 服务已部分落地：`skill.write/touch/list`
+> （list 为记忆批 C 回顾注入已有清单），read/meta/archive/restore/
+> purge/writeMerged 是宿主内部函数、没有对 agent 暴露的方法。
+> 阅读下文设计段落时以本标注与 §13 已实现范围为准。
 
 ## 1. 要解决什么
 
