@@ -94,6 +94,11 @@ type Message struct {
 	// 快照（批 B）：真相在机器人家目录 runs/ 事件日志，重启时按
 	// 日志重算挂回；可一键恢复或明示不可恢复原因。
 	Recovery *RunRecovery `json:"recovery,omitempty"`
+	// ContinueConsumed 标记本轮统一继续入口已被成功执行消费
+	// （评审高 6）：消费后入口永不复活，防旧轮次目标与最新
+	// Brief/preamble 矛盾时重复派发；后续轮次存在时入口另按
+	// superseded 失效（见 ContinuePlanFor），两道都留。
+	ContinueConsumed bool `json:"continueConsumed,omitempty"`
 	// Compact 非空表示这是「摘要（压缩当前会话）」的摘要消息：
 	// 生成中/已压缩/失败状态与撤销原文快照都在里面（见 commands.go）。
 	Compact *CompactInfo `json:"compact,omitempty"`

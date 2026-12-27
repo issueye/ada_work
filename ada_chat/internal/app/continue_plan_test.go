@@ -80,6 +80,15 @@ func TestContinuePlanDegradedAndBlocked(t *testing.T) {
 		!strings.Contains(plan.Detail, "不按断点跳过已完成写入") {
 		t.Fatalf("不可恢复应降级明示: %+v", plan)
 	}
+	// 降级警告必须进发给模型的文本（评审高 6）：不可恢复原因
+	// 与先核对现状要求模型也要知道，首句仍是继续未完成
+	// （inheritBrief 认首句沿用契约）。
+	if !strings.HasPrefix(plan.Text, "继续上一轮未完成") ||
+		!strings.Contains(plan.Text, "【断点不可恢复】"+reason) ||
+		!strings.Contains(plan.Text, "不按断点跳过已完成写入") ||
+		!strings.Contains(plan.Text, "先核对现状") {
+		t.Fatalf("降级文本应带不可恢复原因与核对要求: %q", plan.Text)
+	}
 	// 不可恢复 + 只有失败子会话：同样降级续派。
 	m.Report = nil
 	m.Tools = []*ToolCall{failedSubagentCard("child-2", "工程化")}
@@ -180,5 +189,62 @@ func TestContinueSubagentRebuildsReport(t *testing.T) {
 	m.Report.Unfinished = nil
 	if plan := a.ContinuePlanFor(s, m); plan.Kind != ContinueNone {
 		t.Fatalf("汇报收敛后继续入口应消失: %+v", plan)
+	}
+}
+
+// 评审高 6：shared 任务运行期间继续入口明示阻塞、不静默排队
+// 重复执行；shared 结束后入口恢复。旧轮次入口 superseded/
+// consumed 后永不复活，旧目标不与最新一轮矛盾重复派发。
+func TestContinuePlanSharedBlockedAndSuperseded(t *testing.T) {
+	eng := &captureEngine{}
+	a := New()
+	a.Engine = eng
+	a.Bots = []*Bot{{ID: 1, Name: "程序员", Workspace: t.TempDir(), State: BotRunning}}
+	m := &Message{ID: 3, Role: RoleAssistant, ExecMode: ExecModeRobot,
+		Report: &ExecReport{Unfinished: []string{"写修复"}}}
+	s := &Session{ID: 10, BotID: 1, Kind: SessionKindMain, ExecMode: ExecModeRobot,
+		Messages: []*Message{m}}
+	a.Sessions = []*Session{s}
+	a.ActiveID = s.ID
+	a.nextID = 100
+	// shared 任务在跑：计划层明示阻塞无按钮，执行拒绝且不排队、
+	// 不发送、草稿不被污染。
+	a.Tasks = []*BotTask{{ID: 9, BotID: 1, Status: BotTaskRunning, Isolation: IsolationShared}}
+	plan := a.ContinuePlanFor(s, m)
+	if plan.Kind != ContinueBlocked || plan.Label != "" ||
+		!strings.Contains(plan.Detail, "shared") || !strings.Contains(plan.Detail, "不会排队") {
+		t.Fatalf("shared 期间应明示阻塞: %+v", plan)
+	}
+	if err := a.ExecuteContinue(10, 3); err == nil || !strings.Contains(err.Error(), "shared") {
+		t.Fatalf("shared 期间执行应明示拒绝: %v", err)
+	}
+	if len(eng.sent) != 0 || len(s.Queue) != 0 || a.Draft != "" || m.ContinueConsumed {
+		t.Fatalf("shared 拒绝不应排队/发送/污染草稿/消费入口: sent=%v queue=%v draft=%q", eng.sent, s.Queue, a.Draft)
+	}
+	// shared 结束：入口恢复原层。
+	a.Tasks[0].Status = BotTaskDone
+	if plan = a.ContinuePlanFor(s, m); plan.Kind != ContinueUnfinished {
+		t.Fatalf("shared 结束后入口应恢复: %+v", plan)
+	}
+	// 后续消息出现（用户已推进新一轮）：旧入口 superseded 失效，
+	// 执行同样拒绝，不按旧目标重复派发。
+	s.Messages = append(s.Messages, &Message{ID: 4, Role: RoleUser, Text: "先做别的"})
+	if plan = a.ContinuePlanFor(s, m); plan.Kind != ContinueNone {
+		t.Fatalf("已有后续轮次旧入口应失效: %+v", plan)
+	}
+	if err := a.ExecuteContinue(10, 3); err == nil {
+		t.Fatal("superseded 入口执行应拒绝")
+	}
+	if len(eng.sent) != 0 {
+		t.Fatalf("superseded 不应发送: %v", eng.sent)
+	}
+	// consumed 标记：即使没有后续消息（s 为 nil 的旧口径）也不复活。
+	s.Messages = s.Messages[:1]
+	m.ContinueConsumed = true
+	if plan = a.ContinuePlanFor(s, m); plan.Kind != ContinueNone {
+		t.Fatalf("consumed 入口不应复活: %+v", plan)
+	}
+	if plan = a.ContinuePlanFor(nil, m); plan.Kind != ContinueNone {
+		t.Fatalf("consumed 入口 nil 会话也不应复活: %+v", plan)
 	}
 }

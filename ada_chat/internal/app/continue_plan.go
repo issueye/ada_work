@@ -16,6 +16,14 @@ package app
 //     断点跳过已完成写入」；连降级内容都没有时只明示原因，
 //     不给假按钮。
 //
+// 入口失效（评审高 6）：本轮之后已有任何后续消息（用户新发/
+// 新一轮/摘要）即 superseded——旧目标可能与最新 Brief/preamble
+// 矛盾，不再给入口重复派发；成功执行过一次记 ContinueConsumed
+// 落盘，入口不复活。shared 任务与成员自身会话互斥期间入口
+// 明示阻塞（不静默排队，排队会重复执行且用户以为已开始）。
+// 降级警告同时进发给模型的文本（不可恢复原因+先核对现状），
+// 不只给用户副文案。
+//
 // 只明示与续跑，不拒绝工具、不停轮；弹窗深度不变（会话内行内）。
 
 import (
@@ -124,13 +132,67 @@ func recoveryDetail(rec *RunRecovery) string {
 	return strings.Join(parts, " · ")
 }
 
+// continueSuperseded 报告本轮继续入口是否已被后续消息取代：
+// 会话里本轮之后还有任何消息，说明用户/系统已经推进到新一轮
+// （最新 Brief/preamble 以新轮为准），旧入口失效。s 为 nil 时
+// 无从判定（旧调用口径），只认 ContinueConsumed；s 非 nil 但
+// 本轮不在会话里同样失效，不给无法核对新旧的入口。
+func continueSuperseded(s *Session, m *Message) bool {
+	if s == nil || m == nil {
+		return false
+	}
+	for i, msg := range s.Messages {
+		if msg == m || (msg != nil && msg.ID == m.ID && msg.Role == m.Role) {
+			for _, later := range s.Messages[i+1:] {
+				if later != nil {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return true
+}
+
+// degradedContinueText 把降级警告并进发给模型的继续文本：
+// 不可恢复原因与「不按断点跳过已完成写入、先核对现状」必须
+// 模型也知道，只给用户副文案时模型会按断点语义重做写入。
+// 追加在尾部，不动「继续上一轮未完成」首句（inheritBrief 认它）。
+func degradedContinueText(text, reason string) string {
+	return text + "\n【断点不可恢复】" + reason +
+		" 本轮是降级新开一轮，不是断点续跑：不按断点跳过已完成写入，" +
+		"动手前先核对现状（文件/记录是否已落盘），现状已符合就跳过，避免重复写入。"
+}
+
 // ContinuePlanFor 按优先级为一轮选继续层。纯判定不改状态；
-// 生成中/摘要轮没有继续入口。会话参数只为口径完整（选层认
-// 消息上的 Recovery/Report/工具卡片快照），可为 nil。
+// 生成中/摘要轮/已消费/已被后续轮次取代的没有继续入口。
+// s 可为 nil（只认消息快照与消费标记，不判 superseded/shared）。
 func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
-	if m == nil || m.Streaming || m.Compact != nil {
+	if m == nil || m.Streaming || m.Compact != nil || m.ContinueConsumed {
 		return ContinuePlan{}
 	}
+	if continueSuperseded(s, m) {
+		return ContinuePlan{}
+	}
+	plan := a.continuePlanLayers(s, m)
+	// shared 互斥：成员自身会话现在开不了新一轮。入口明示阻塞
+	// 而不是给按钮后静默排队（排队文本会在 shared 结束后与
+	// 用户期间的手动推进重复执行）；shared 结束后解析器自动
+	// 恢复原层。无按钮层（Blocked 明示原因）不受影响。
+	if plan.Label != "" && s != nil && s.TaskID == 0 && a != nil &&
+		a.sharedTaskRunningFor(s.BotID) {
+		reason := "该机器人的 shared 任务正在执行，与自身会话互斥；等它结束后再继续（不会排队，避免重复执行）"
+		return ContinuePlan{
+			Kind: ContinueBlocked, Reason: reason,
+			Detail:          "暂时不能继续：" + reason,
+			FailedSubagents: plan.FailedSubagents,
+		}
+	}
+	return plan
+}
+
+// continuePlanLayers 是选层本体（失效/shared 判定在 ContinuePlanFor）。
+func (a *App) continuePlanLayers(s *Session, m *Message) ContinuePlan {
 	children := failedSubagentChildren(m)
 	unfinishedText := appendTaskGraphAdvice(s, m, ContinueUnfinishedText(m))
 	degraded := m.Recovery != nil && m.Recovery.State == "unrecoverable"
@@ -158,6 +220,7 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 			plan.DismissLabel = "知道了"
 			plan.Detail = "断点不可恢复：" + m.Recovery.Reason +
 				" 降级为" + plan.Detail + "（不按断点跳过已完成写入，先核对现状）"
+			plan.Text = degradedContinueText(plan.Text, m.Recovery.Reason)
 		}
 		return plan
 	}
@@ -175,6 +238,7 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 			plan.DismissLabel = "知道了"
 			plan.Detail = "断点不可恢复：" + m.Recovery.Reason +
 				" 降级为" + plan.Detail + "（不按断点跳过已完成写入，先核对现状）"
+			plan.Text = degradedContinueText(plan.Text, m.Recovery.Reason)
 		}
 		return plan
 	}
@@ -226,6 +290,10 @@ func (a *App) ExecuteContinue(sessionID, turn int) error {
 		}
 		a.Draft = plan.Text
 		a.Send()
+		// 入口一次性消费：新一轮已发出，旧轮次入口不复活
+		// （后续消息 superseded 之外再落一层显式标记）。
+		m.ContinueConsumed = true
+		a.persist()
 		return nil
 	case ContinueBlocked:
 		return fmt.Errorf("%s", plan.Reason)
