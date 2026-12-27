@@ -41,6 +41,16 @@ func turnValidationOutcomes(m *Message) validationOutcomes {
 	failed := map[key]string{}
 	var untrusted []string
 	var selfReported string
+	// 模块键等价清理:同一模块绝对/相对两种写法(/repo/ada_chat
+	// 与 ada_chat)是同一结局,重跑通过要清掉旧写法的失败,
+	// 不因键不规范化永久留假失败。
+	clearEquivalent := func(m map[key]string, module, class string) {
+		for k := range m {
+			if k.class == class && modulesEquivalent(k.module, module) {
+				delete(m, k)
+			}
+		}
+	}
 	if m != nil {
 		for _, c := range m.Tools {
 			if c == nil || c.State == ToolRunning {
@@ -55,8 +65,8 @@ func turnValidationOutcomes(m *Message) validationOutcomes {
 				label += selfReportedValidationLabel(c)
 				k := key{vc.Module, vc.Classes[0]}
 				if c.State == ToolFailed {
+					clearEquivalent(passed, vc.Module, vc.Classes[0])
 					failed[k] = label
-					delete(passed, k)
 				} else {
 					selfReported = label
 				}
@@ -67,19 +77,17 @@ func turnValidationOutcomes(m *Message) validationOutcomes {
 				// 复合命令失败拆不开是哪段:涉及类别保守全记
 				// 失败,逐类重跑通过才逐类清,不猜哪段挂的。
 				for _, class := range vc.Classes {
-					k := key{vc.Module, class}
-					failed[k] = label
-					delete(passed, k)
+					clearEquivalent(passed, vc.Module, class)
+					failed[key{vc.Module, class}] = label
 				}
 			case vc.TrustedPass:
 				for _, class := range vc.Classes {
-					k := key{vc.Module, class}
-					passed[k] = label
-					delete(failed, k)
+					clearEquivalent(failed, vc.Module, class)
+					passed[key{vc.Module, class}] = label
 				}
 				// 同模块宿主可信通过清自报失败(见类型注释)。
 				for k := range failed {
-					if k.module == vc.Module &&
+					if modulesEquivalent(k.module, vc.Module) &&
 						strings.HasPrefix(k.class, "declared:") {
 						delete(failed, k)
 					}
@@ -163,7 +171,7 @@ func uncoveredWriteFiles(m *Message) []string {
 				covered := false
 				for _, a := range attempts {
 					if a.idx > i && (a.module == "." ||
-						a.module == validationModule(c)) {
+						modulesEquivalent(a.module, validationModule(c))) {
 						covered = true
 						break
 					}
