@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -273,29 +274,61 @@ func turnTodoSteps(s *Session, turnStart time.Time) []TodoStep {
 	return out
 }
 
-// normalizeBriefRefs 清洗契约条目引用:大写、去重、只留 D/A+数字形态、最多 8 个。
-func normalizeBriefRefs(refs []string) []string {
-	var out []string
+// classifyBriefRefs 把契约条目引用分成形态合法(D/A+数字,大写
+// 去重,最多 8 个)与形态不对两组。形态不对的不静默丢弃:调用方
+// (任务图校验/BotTask 派单)据此明示,让断链看得见;只有宿主投影
+// 清洗(normalizeBriefRefs)才只取合法组——那条路上游 seam 已校验。
+func classifyBriefRefs(refs []string) (valid, invalid []string) {
 	seen := map[string]bool{}
+	seenBad := map[string]bool{}
 	for _, r := range refs {
-		r = strings.ToUpper(strings.TrimSpace(r))
-		if len(r) < 2 || len(r) > 4 || (r[0] != 'D' && r[0] != 'A') || seen[r] {
+		raw := strings.TrimSpace(r)
+		if raw == "" {
 			continue
 		}
-		ok := true
-		for _, ch := range r[1:] {
-			if ch < '0' || ch > '9' {
-				ok = false
+		up := strings.ToUpper(raw)
+		ok := len(up) >= 2 && len(up) <= 4 && (up[0] == 'D' || up[0] == 'A')
+		if ok {
+			for _, ch := range up[1:] {
+				if ch < '0' || ch > '9' {
+					ok = false
+				}
 			}
 		}
 		if !ok {
+			if !seenBad[raw] {
+				seenBad[raw] = true
+				invalid = append(invalid, raw)
+			}
 			continue
 		}
-		seen[r] = true
-		out = append(out, r)
-		if len(out) >= 8 {
-			break
+		if seen[up] {
+			continue
+		}
+		seen[up] = true
+		if len(valid) < 8 {
+			valid = append(valid, up)
+		} else {
+			// 超上限的合法引用也不静默消失,归到形态不对组明示。
+			invalid = append(invalid, up+"(超每步 8 个上限)")
 		}
 	}
-	return out
+	return valid, invalid
+}
+
+// normalizeBriefRefs 清洗契约条目引用:大写、去重、只留 D/A+数字形态、最多 8 个。
+func normalizeBriefRefs(refs []string) []string {
+	valid, _ := classifyBriefRefs(refs)
+	return valid
+}
+
+// validateBriefRefs 是派单入口的严格口径:形态不对/超上限直接报错
+// 并给出正确写法,不静默丢弃让汇报核对断链(与 seam/plan 同口径)。
+func validateBriefRefs(refs []string) ([]string, error) {
+	valid, invalid := classifyBriefRefs(refs)
+	if len(invalid) > 0 {
+		return nil, fmt.Errorf("briefRefs %q 形态不对,应为契约条目 id 如 \"A1\"、\"D1\",每步最多 8 个",
+			strings.Join(invalid, "、"))
+	}
+	return valid, nil
 }

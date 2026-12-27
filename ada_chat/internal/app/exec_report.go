@@ -330,7 +330,9 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 			add(&r.Risks, "需拍板："+d)
 		}
 	}
-	for _, prob := range TaskGraphProblems(TaskGraph(m)) {
+	// 任务图校验进风险(重复 taskId/悬空依赖与 briefRefs/环/阻塞):
+	// 只明示不硬拦,briefRefs 悬空对照本轮契约判定。
+	for _, prob := range TaskGraphProblems(TaskGraph(m), m.Brief) {
 		add(&r.Risks, prob)
 	}
 	dedupReportSections(r, text, planEvidence, failReason)
