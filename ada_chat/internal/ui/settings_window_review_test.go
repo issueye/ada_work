@@ -282,7 +282,7 @@ func TestStandaloneSettingsAsyncPickerAndAuditRefresh(t *testing.T) {
 	a.Prefs.HomeRoot = filepath.Join(dir, "home")
 	body := "## 步骤\n1. 先看日志。\n2. 再看指标。"
 	for _, id := range []string{"dup-a", "dup-b"} {
-		if _, err := a.CreateSkill(app.SkillCreateInput{
+		if _, err := createStockSkillUI(a, app.SkillCreateInput{
 			Name: "登录排查", ID: id, Description: "自检测试", Body: body,
 			Origin: app.SkillOriginRetrospect, Scope: app.SkillScopeBot, BotID: 1,
 		}); err != nil {

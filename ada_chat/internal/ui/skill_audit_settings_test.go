@@ -15,6 +15,32 @@ import (
 	"ada_chat/internal/app"
 )
 
+// createStockSkillUI 造存量回顾技能(生成侧门禁批 C 上线前已落盘的
+// 近重复):先以 user 来源建绕过门禁,再把边车来源改回 retrospect。
+func createStockSkillUI(a *app.App, in app.SkillCreateInput) (app.SkillCreateResult, error) {
+	origin := in.Origin
+	in.Origin = app.SkillOriginUser
+	res, err := a.CreateSkill(in)
+	if err != nil || origin == "" || origin == app.SkillOriginUser {
+		return res, err
+	}
+	for _, path := range res.Written {
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return res, rerr
+		}
+		dir := filepath.Dir(path)
+		meta, _, _ := app.ReadSkillMeta(dir)
+		meta.Origin = origin
+		meta.ContentHash = app.SkillContentHash(string(raw))
+		if werr := app.WriteSkillMeta(dir, meta); werr != nil {
+			return res, werr
+		}
+	}
+	a.InvalidateSkills()
+	return res, nil
+}
+
 func shotSettings(t *testing.T, tt *mui.Tester, name string) {
 	t.Helper()
 	dir := os.Getenv("ADA_CHAT_SHOT_DIR")
@@ -99,7 +125,7 @@ func TestSettingsSkillAuditRunNow(t *testing.T) {
 	a.Prefs.HomeRoot = filepath.Join(dir, "home")
 	body := "## 步骤\n1. 先看日志。\n2. 再看指标。"
 	for _, id := range []string{"dup-a", "dup-b"} {
-		path, err := a.CreateSkill(app.SkillCreateInput{
+		path, err := createStockSkillUI(a, app.SkillCreateInput{
 			Name: "登录排查", ID: id, Description: "自检测试", Body: body,
 			Origin: app.SkillOriginRetrospect, Scope: app.SkillScopeBot, BotID: 1,
 		})
