@@ -382,6 +382,21 @@ func TestRPCLinkOneEgressListsBotsAndRoutesSessions(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("未收到聚合网关转发的 update 事件")
 	}
+	// 移动端发起轮次收尾后网关实时补汇报投影（批 F）：定性/折叠行
+	// 随 report/projection 到达，手机不必重拉历史。
+	select {
+	case u := <-events:
+		if u.SessionID != created.ID || u.Kind != control.UpdateReportProjection {
+			t.Fatalf("移动轮次收尾应推汇报投影: %+v", u)
+		}
+		var proj control.ReportProjection
+		if err := json.Unmarshal(u.Data, &proj); err != nil ||
+			proj.ExecMode != control.ExecModeRobot || proj.Qualifier == "" || len(proj.Folds) == 0 {
+			t.Fatalf("汇报投影载荷不符: %+v err=%v", proj, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("未收到汇报投影事件")
+	}
 	// 桌面 Supervisor 自己跑出的实时事件也要镜像给手机，同一桌面会话的
 	// 旧 rpcSessionId "s" 必须改写成聚合键 1:101。
 	desktopInstance := &instance{rpcBindings: map[string]rpcBinding{

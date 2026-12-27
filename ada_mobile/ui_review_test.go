@@ -64,7 +64,7 @@ func TestMobileUIReviewTouchTargetsAndSelection(t *testing.T) {
 	}
 	waitTextUI(t, tt, "已连接")
 	waitTextUI(t, tt, "旧对话")
-	assertTouchTarget(t, tt, "和 A哒助手 新建旁聊", "打开会话 旧对话")
+	assertTouchTarget(t, tt, "和 A哒助手 新建会话（选模式）", "查看 A哒助手 的收件箱、恢复与记忆（只读）", "打开会话 旧对话")
 	assertSelectedTab(t, tt, "对话")
 
 	if err := tt.Click("打开会话 旧对话"); err != nil {
