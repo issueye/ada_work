@@ -6,16 +6,16 @@ import (
 	"strings"
 	"time"
 
-	mui "ada_chat/internal/mui"
-	"github.com/issueye/ada_t/plugin"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/layout"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/markdown"
 	"ada_chat/internal/lobe/overlay"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -55,6 +55,11 @@ func (u *UI) chatPanel(c *mui.Context) {
 				})
 				u.composerArea(c, tk)
 			})
+			// 右侧浮层按钮收进 40px 细轨(深色设计稿):发丝分隔线+
+			// 中性面板钮+灰图标,宽窗常驻、窄窗不显示(入口回顶栏)。
+			if u.chatRailVisible(c) {
+				u.chatRail(c, tk)
+			}
 		})
 	})
 }
@@ -84,7 +89,7 @@ func (u *UI) welcomePanel(c *mui.Context) {
 const (
 	chatOverlayWidth       float32 = 288
 	chatOverlayTopMargin   float32 = 16
-	chatOverlayRightMargin float32 = 4
+	chatOverlayRightMargin float32 = 8
 )
 
 // chatTopRightOverlay 把 chat.overlay.top_right 的插件视图浮在消息区右上角。
@@ -92,7 +97,8 @@ const (
 // 浮窗几张卡按各自的 order 纵向叠放，卡与卡之间留 8 DIP，避免贴成一块。
 // 各卡自己在「当前会话无关」时整卡不渲染，宿主不为某张卡判断业务条件。
 func (u *UI) chatTopRightOverlay(c *mui.Context) {
-	// 设计稿:浮钮内嵌顶栏,浮层默认收起不遮挡消息;顶栏「任务」按钮展开。
+	// 浮层默认收起不遮挡消息;顶栏「任务」按钮或右侧细轨展开。
+	// 浮卡贴消息区右缘(细轨左侧),不盖细轨按钮。
 	if !u.todoOverlayOpen || !u.hasPluginSlot(chatplugins.SlotChatOverlayTopRight) {
 		return
 	}
@@ -182,8 +188,10 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 		}
 		u.pluginSlot(c, plugin.SlotChatHeader)
 		u.conversationMenu(c, s)
-		// 能力栏的开关放在最右:它就是「右侧栏」这个图标,展开时正好在栏顶。
-		u.capsToggle(c, tk)
+		// 能力栏开关:宽窗收进右侧细轨,窄窗(无细轨)留顶栏最右。
+		if !u.chatRailVisible(c) {
+			u.capsToggle(c, tk)
+		}
 	}
 	u.conversationHeader(c, tk, h)
 }

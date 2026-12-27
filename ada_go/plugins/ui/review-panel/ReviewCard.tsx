@@ -126,8 +126,8 @@ export const template = (
     <Row a-if={state.botId > 0 && !state.open} a-on:click={toggle} width="36" height="36" radius="6"
          align="center" justify="center" cursor="pointer" border="1"
          a-bind:border-color={theme.border} a-bind:background={theme.elevated} a-bind:hover-background={theme.fillHover}
-         shadow="2" shadow-y="1" shadow2="32" shadow2-y="12" animate="160" animate-ease="out">
-      <Icon name="sparkles" font-size="16" a-bind:color={statusColor()} />
+         animate="160" animate-ease="out">
+      <Icon name="sparkles" font-size="16" a-bind:color={theme.muted} />
     </Row>
   </Column>
 )
