@@ -16,9 +16,9 @@ import (
 	"strings"
 	"sync"
 
+	lobetheme "ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
 	adat "github.com/issueye/ada_t/lobe"
-	lobetheme "ada_chat/internal/lobe/theme"
 
 	sk "ada_chat/internal/skins"
 )
@@ -212,7 +212,7 @@ func SkinPreviewHex(id string, dark bool) (paper, card, ink, accent string) {
 	id = NormalizeSkin(id)
 	if id == sk.DefaultID {
 		if dark {
-			return "#141517", "#1A1B1D", "#ECECF0", AccentHex(DefaultAccent, true)
+			return "#16171A", "#111214", "#D7D9DE", AccentHex(DefaultAccent, true)
 		}
 		return "#F5F5F6", "#FFFFFF", "#1B1B1E", AccentHex(DefaultAccent, false)
 	}

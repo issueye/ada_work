@@ -14,10 +14,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	mui "ada_chat/internal/mui"
-	mmd "github.com/egoist/mygo/ui/markdown"
+	"ada_chat/internal/design"
 	"ada_chat/internal/lobe/markdown"
 	ltheme "ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	mmd "github.com/egoist/mygo/ui/markdown"
 )
 
 type markdownScale struct {
@@ -46,30 +47,40 @@ func markdownScaleOf(p markdown.MarkdownProps) markdownScale {
 // 暖白/暖炭主题和所选强调色。
 func markdownThemeFor(tk *ltheme.Tokens, p markdown.MarkdownProps) *mmd.Theme {
 	s := markdownScaleOf(p)
-	// 行内代码与气泡、选中行共用主色淡底,不再是暖白正文里的深中性灰块。
+	// 行内代码 chip 走中性抬升底+可读强调字(深色 #26282E+浅靛蓝),
+	// 不取 PrimaryBg:强调色淡底在皮肤/浅色强调下是刺眼的彩色浅块。
+	// 上游主题无 chip 边框/圆角字段(圆角固定约 3px),靠底色与
+	// 内边距成 chip,发丝边框待上游字段。
+	chipBg, chipFg := design.CodeChipSurface(tk)
 	th := &mmd.Theme{
-		FontSize:         s.fontSize,
-		CodeFont:         "monospace",
-		LineHeight:       s.lineHeight,
-		Text:             tk.Text,
-		Muted:            tk.TextSecondary,
-		Link:             tk.InfoText,
-		Strong:           tk.Text,
-		StrongWeight:     600,
-		Code:             tk.Text,
-		CodeBackground:   tk.PrimaryBg,
-		CodeSize:         0.875,
-		BlockSpacing:     s.marginMultiple * 0.5,
-		ItemSpacing:      s.marginMultiple * 0.33,
-		QuoteBar:         tk.Border,
-		QuoteText:        tk.TextSecondary,
-		QuoteBarWidth:    4,
-		Alerts:           [5]mui.Color{tk.InfoText, tk.Success, tk.Purple, tk.Warning, tk.Error},
-		Rule:             tk.Border,
-		TableBorder:      tk.BorderSecondary,
-		TableHeader:      tk.PrimaryFillQuaternary,
-		TableCellPadding: [2]float32{1, 0.75},
-		Checkbox:         tk.PrimaryText,
+		FontSize:          s.fontSize,
+		CodeFont:          "monospace",
+		LineHeight:        s.lineHeight,
+		Text:              tk.Text,
+		Muted:             tk.TextSecondary,
+		Link:              tk.InfoText,
+		Strong:            tk.TextHeading,
+		StrongWeight:      600,
+		Code:              chipFg,
+		CodeBackground:    chipBg,
+		CodeSize:          0.875,
+		InlineCodePadding: 0.32,
+		// 代码块同样中性面板底+发丝边框,圆角上限 6,不走上游
+		// 正文色 alpha 浅洗底。
+		CodeBlockBackground: tk.BgContainerSecondary,
+		CodeBlockBorder:     tk.Border,
+		CodeBlockRadius:     6,
+		BlockSpacing:        s.marginMultiple * 0.5,
+		ItemSpacing:         s.marginMultiple * 0.33,
+		QuoteBar:            tk.Border,
+		QuoteText:           tk.TextSecondary,
+		QuoteBarWidth:       4,
+		Alerts:              [5]mui.Color{tk.InfoText, tk.Success, tk.Purple, tk.Warning, tk.Error},
+		Rule:                tk.Border,
+		TableBorder:         tk.BorderSecondary,
+		TableHeader:         tk.PrimaryFillQuaternary,
+		TableCellPadding:    [2]float32{1, 0.75},
+		Checkbox:            tk.PrimaryText,
 	}
 	grow := [6]float32{1.5, 1, 0.5, 0.25, 0, 0}
 	for i := range th.Headings {

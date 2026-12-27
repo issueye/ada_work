@@ -287,51 +287,56 @@ func applyLightStructure(tk *lobetheme.Tokens) {
 	applyGeometry(tk)
 }
 
-// applyDarkStructure 设置暗色灰阶:侧栏 #141517、主区 #1A1B1D、
-// 边框 #28292C、强调 #828FFF(applyAccent 写入)。
+// applyDarkStructure 设置暗色灰阶(深色设计稿 design-dark-*):
+// 背景三档侧栏 #16171A / 主区 #111214 / 面板 #202226,抬升面
+// (用户气泡/行内代码 chip/弹窗)#26282E;正文近白灰 #D7D9DE,
+// 标题再亮一档,次要两档 #A7ABB3(说明/折叠摘要)与
+// #7D828C(最弱元信息),强调 #828FFF(applyAccent 写入)。
+// 正文不用次要色:汇报结论/段落行走 tk.Text,次要色只给
+// 元信息与折叠摘要,层级靠明度差而不是整段压暗。
 func applyDarkStructure(tk *lobetheme.Tokens) {
-	side, main := mui.Hex("#141517"), mui.Hex("#1A1B1D")
+	side, main := mui.Hex("#16171A"), mui.Hex("#111214")
 	tk.Dark = true
 	tk.BgLayout = side
 	tk.BgContainer = main
-	tk.BgBase = mui.Hex("#101113")
-	tk.BgContainerSecondary = mui.Hex("#1F2023")
-	tk.BgElevated = mui.Hex("#222327")
-	tk.BgSpotlight = mui.Hex("#28292C")
+	tk.BgBase = mui.Hex("#0D0E10")
+	tk.BgContainerSecondary = mui.Hex("#202226")
+	tk.BgElevated = mui.Hex("#26282E")
+	tk.BgSpotlight = mui.Hex("#282A30")
 	tk.BgSolid = mui.Hex("#F2F2F4")
 	tk.BgSolidHover = uiRGB(255, 255, 255)
 	tk.BgSolidActive = mui.Hex("#DEDEE3")
 	tk.BgContainerDisabled = mui.Hex("#232428")
 	tk.BgMask = mui.RGBA(0, 0, 0, 0.5)
 
-	tk.FillQuaternary = mui.Hex("#1F2023")
-	tk.FillTertiary = mui.Hex("#232428")
-	tk.FillSecondary = mui.Hex("#28292C")
-	tk.Fill = mui.Hex("#303137")
-	tk.FillAlter = mui.Hex("#1D1E21")
+	tk.FillQuaternary = mui.Hex("#1A1B1F")
+	tk.FillTertiary = mui.Hex("#202226")
+	tk.FillSecondary = mui.Hex("#26282E")
+	tk.Fill = mui.Hex("#2E3036")
+	tk.FillAlter = mui.Hex("#17181C")
 	tk.FillContent = lobetheme.Mix(main, uiRGB(255, 255, 255), 0.12)
-	tk.FillContentHover = mui.Hex("#303137")
-	tk.BgBlur = mui.RGBA(20, 21, 23, 0.88)
+	tk.FillContentHover = mui.Hex("#2E3036")
+	tk.BgBlur = mui.RGBA(22, 23, 26, 0.88)
 
-	tk.Border = mui.Hex("#28292C")
-	tk.BorderSecondary = mui.Hex("#26272B")
-	tk.BorderDisabled = mui.Hex("#303137")
+	tk.Border = mui.Hex("#28292E")
+	tk.BorderSecondary = mui.Hex("#1F2024")
+	tk.BorderDisabled = mui.Hex("#2E3036")
 	tk.BorderBg = main
-	tk.Split = mui.RGBA(236, 236, 240, 0.08)
+	tk.Split = mui.RGBA(215, 217, 222, 0.08)
 	tk.Shadow = mui.Transparent
 
-	tk.Text = mui.Hex("#ECECF0")
-	tk.TextBase = mui.Hex("#F5F5F7")
+	tk.Text = mui.Hex("#D7D9DE")
+	tk.TextBase = mui.Hex("#F2F3F5")
 	tk.TextHeading = tk.TextBase
-	tk.TextLabel = mui.Hex("#C9C9D1")
-	tk.TextSecondary = mui.Hex("#A8A8B0")
-	tk.TextDescription = mui.Hex("#B0B0B8")
-	tk.TextTertiary = mui.Hex("#B0B0B8")
-	tk.TextPlaceholder = mui.Hex("#A8A8B0")
-	tk.TextQuaternary = mui.Hex("#6E6E76")
-	tk.TextDisabled = mui.Hex("#55555E")
+	tk.TextLabel = mui.Hex("#C9CCD3")
+	tk.TextSecondary = mui.Hex("#A7ABB3")
+	tk.TextDescription = mui.Hex("#A7ABB3")
+	tk.TextTertiary = mui.Hex("#A7ABB3")
+	tk.TextPlaceholder = mui.Hex("#A7ABB3")
+	tk.TextQuaternary = mui.Hex("#7D828C")
+	tk.TextDisabled = mui.Hex("#55585F")
 	tk.TextLightSolid = uiRGB(255, 255, 255)
-	tk.Icon = mui.Hex("#A8A8B0")
+	tk.Icon = mui.Hex("#A7ABB3")
 	tk.IconHover = tk.Text
 	tk.White = uiRGB(255, 255, 255)
 	applyGeometry(tk)
@@ -539,7 +544,19 @@ func UserBubbleSurface(tk *lobetheme.Tokens) (bg, border mui.Color) {
 	return tk.BgContainerSecondary, mui.Transparent
 }
 
-// SelectedSurface 是侧栏选中行的一档灰底(浅色 #E9E9ED / 深色 #28292C),
+// CodeChipSurface 是行内代码 chip 的底与字色。底走中性抬升面
+// (深色 #26282E 一档),不取 PrimaryBg:PrimaryBg 是强调色淡底,
+// 皮肤/浅色强调下会变成刺眼的彩色浅块,且与气泡/选中行抢层级。
+// 字色取可读强调档(深色悬停档的浅靛蓝、浅色按下档),皮肤下
+// PrimaryText* 已按可读性校准,chip 上仍保持 AA。
+func CodeChipSurface(tk *lobetheme.Tokens) (bg, fg mui.Color) {
+	if tk.Dark {
+		return tk.BgElevated, tk.PrimaryTextHover
+	}
+	return tk.FillTertiary, tk.PrimaryTextActive
+}
+
+// SelectedSurface 是侧栏选中行的一档灰底(浅色 #E9E9ED / 深色 #26282E),
 // 不再白底 pill + 主色竖条。
 func SelectedSurface(tk *lobetheme.Tokens) mui.Color { return tk.FillSecondary }
 

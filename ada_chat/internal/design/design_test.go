@@ -176,8 +176,8 @@ func TestPlainGrayIsTheDefaultAppearance(t *testing.T) {
 	want := map[bool]map[string]string{
 		false: {"side": "#f5f5f6", "main": "#ffffff", "border": "#e4e4e7",
 			"text": "#1b1b1e", "sec": "#62626a", "ter": "#9b9ba2", "accent": "#5e6ad2"},
-		true: {"side": "#141517", "main": "#1a1b1d", "border": "#28292c",
-			"text": "#ececf0", "sec": "#a8a8b0", "ter": "#6e6e76", "accent": "#828fff"},
+		true: {"side": "#16171a", "main": "#111214", "border": "#28292e",
+			"text": "#d7d9de", "sec": "#a7abb3", "ter": "#7d828c", "accent": "#828fff"},
 	}
 	for _, dark := range []bool{false, true} {
 		tk := Config().Tokens(dark)
@@ -266,6 +266,17 @@ func TestSurfaceLayerContrast(t *testing.T) {
 			}
 			if got := contrast(tk.Primary, tk.BgLayout); got < 3 {
 				t.Errorf("%s dark=%v 强调色/侧栏 %.3f:1 < 3", accent.Key, dark, got)
+			}
+			// 行内代码 chip:中性抬升底+可读强调字,不取 PrimaryBg 彩色淡底。
+			chipBg, chipFg := CodeChipSurface(tk)
+			if chipBg == tk.PrimaryBg {
+				t.Errorf("%s dark=%v 代码 chip 不应取 PrimaryBg", accent.Key, dark)
+			}
+			if got := contrast(chipFg, chipBg); got < 4.5 {
+				t.Errorf("%s dark=%v 代码 chip 字/底 %.3f:1 < 4.5", accent.Key, dark, got)
+			}
+			if dark && accent.Key == DefaultAccent && hexOf(chipBg) != "#26282e" {
+				t.Errorf("深色代码 chip 底 = %s, want #26282e", hexOf(chipBg))
 			}
 		}
 	}

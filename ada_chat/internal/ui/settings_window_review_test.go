@@ -447,7 +447,7 @@ func TestSkinTilePreviewUsesDraftAccentAndAppearance(t *testing.T) {
 		t.Fatalf("跟随浅色系统时默认卡强调色=%q want=%q", accent, design.AccentHex("blue", false))
 	}
 	paper, _, _, accent := skinTilePreview(native, "blue", "", true)
-	if accent != design.AccentHex("blue", true) || paper != "#141517" {
+	if accent != design.AccentHex("blue", true) || paper != "#16171A" {
 		t.Fatalf("跟随深色系统时默认卡应按深色原生预览: paper=%q accent=%q", paper, accent)
 	}
 	paper, _, _, accent = skinTilePreview(native, "teal", "light", true)

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"path"
 	"strings"
 	"time"
 
@@ -105,7 +106,7 @@ func (u *UI) robotAckFold(c *mui.Context, tk *theme.Tokens, m *app.Message, ack 
 			row.Background(tk.PrimaryFillQuaternary).Radius(6)
 		}
 		row.Children(func() {
-			mui.Text(c, "先回复").FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
+			mui.Text(c, "先回复已折叠").FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
 			mui.Text(c, app.Clip(strings.Join(strings.Fields(ack), " "), 72)).
 				FontSize(fontCaption).TextColor(tk.TextSecondary).
 				SingleLine().Grow(1).Basis(0).MinWidth(0)
@@ -291,8 +292,8 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 		})
 		u.reportBody(c, tk, m)
 		// 继续入口不在汇报卡另设：会话内统一继续行（批 D，
-		// ContinuePlan 选层）一个主按钮，汇报只报事实。
-		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+		// ContinuePlan 选层）一个主按钮，汇报只报事实。底部不
+		// 再加发丝线:折叠行自带分隔,与过程行之间留白分层。
 	})
 }
 
@@ -322,8 +323,8 @@ func (u *UI) reportBody(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 		if summary, tone, lines, show := validationFold(r, m); show {
 			u.reportFold(c, tk, m, "validation", "验证", summary, tone, lines)
 		}
-		reportSection(c, tk, "改动", changeLines(r))
-		reportSection(c, tk, "产物", reportArtifacts(r))
+		reportMutedLine(c, tk, "改动", changeSummaryLine(r))
+		reportMutedLine(c, tk, "产物", strings.Join(reportArtifacts(r), " · "))
 		reportSection(c, tk, "风险", reportRiskLines(r, m))
 		// 插件汇报段(批 3)排在宿主判定段之后,恒标来源插件。
 		for _, sec := range extraReportSections(r) {
@@ -436,6 +437,38 @@ func extraReportSections(r *app.ExecReport) []extraReportSection {
 }
 func briefCheckLines(r *app.ExecReport) []string { return app.BriefCheckLines(r) }
 func changeLines(r *app.ExecReport) []string     { return app.ChangeLines(r) }
+
+// reportMutedLine 是改动/产物的一行 muted 摘要(深色设计稿):
+// 段名+摘要同行小字,不再段标题+逐行列表占高;明细在执行详情看。
+func reportMutedLine(c *mui.Context, tk *theme.Tokens, title, summary string) {
+	if strings.TrimSpace(summary) == "" {
+		return
+	}
+	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
+		mui.Text(c, title).FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
+		mui.Text(c, summary).FontSize(fontCaption).TextColor(tk.TextSecondary).
+			SingleLine().Grow(1).Basis(0).MinWidth(0)
+	})
+}
+
+// changeSummaryLine 把改动文件压成一行:前两个文件名 · 等 N 个文件。
+func changeSummaryLine(r *app.ExecReport) string {
+	if r == nil || len(r.Changes) == 0 {
+		return ""
+	}
+	names := make([]string, 0, 2)
+	for _, f := range r.Changes {
+		if len(names) == 2 {
+			break
+		}
+		names = append(names, path.Base(strings.ReplaceAll(strings.TrimSpace(f), "\\", "/")))
+	}
+	line := strings.Join(names, " · ")
+	if len(r.Changes) > len(names) {
+		line += fmt.Sprintf(" 等 %d 个文件", len(r.Changes))
+	}
+	return line
+}
 
 func reportSection(c *mui.Context, tk *theme.Tokens, title string, items []string) {
 	var kept []string

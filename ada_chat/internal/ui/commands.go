@@ -11,13 +11,13 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/ui/kit"
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/markdown"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/ui/kit"
+	"github.com/Cyenoch/mygoicons/lucide"
 )
 
 // composerCommand 是一条可注册指令。内置指令往 composerCommands
@@ -177,8 +177,10 @@ func (u *UI) compactCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m *ap
 	if info == nil {
 		return
 	}
-	card := mui.Column(c).Gap(spaceMD).Padding(spaceLG, spaceXL).Radius(6).
-		Background(tk.BgElevated).Border(1, tk.Border)
+	// 摘要条单行 muted(深色设计稿):面板一档底+发丝边框,标题与
+	// 查看原文/撤销同行,摘要正文在条下,不再整卡抬升面抢层级。
+	card := mui.Column(c).Gap(spaceMD).Padding(space10, 14).Radius(6).
+		Background(tk.BgContainerSecondary).Border(1, tk.BorderSecondary)
 	card.Children(func() {
 		title := ""
 		switch info.State {
@@ -195,18 +197,10 @@ func (u *UI) compactCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m *ap
 			}
 		}
 		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-			mui.Icon(c, lucide.ScrollText()).FontSize(14).TextColor(tk.TextSecondary).Shrink(0)
-			mui.Text(c, title).FontSize(12).TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
-		})
-		if strings.TrimSpace(m.Text) != "" {
-			markdownView(c, m.Text, markdown.MarkdownProps{Variant: markdown.Chat})
-		}
-		switch info.State {
-		case app.CompactDone:
-			if len(info.Original) == 0 {
-				break // 分支复制来的摘要卡：原文/撤销在来源会话
-			}
-			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
+			mui.Icon(c, lucide.ScrollText()).FontSize(14).TextColor(tk.TextTertiary).Shrink(0)
+			mui.Text(c, title).FontSize(12).TextColor(tk.TextSecondary).
+				SingleLine().Grow(1).Basis(0).MinWidth(0)
+			if info.State == app.CompactDone && len(info.Original) > 0 {
 				label := fmt.Sprintf("查看原文（%d 条）", len(info.Original))
 				if u.compactOpen[m.ID] {
 					label = "收起原文"
@@ -232,7 +226,13 @@ func (u *UI) compactCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m *ap
 						})
 					}
 				}
-			})
+			}
+		})
+		if strings.TrimSpace(m.Text) != "" {
+			markdownView(c, m.Text, markdown.MarkdownProps{Variant: markdown.Chat})
+		}
+		switch info.State {
+		case app.CompactDone:
 			if u.compactOpen[m.ID] {
 				mui.Column(c).Gap(spaceMD).Padding(spaceMD, spaceLG).Radius(6).
 					Background(design.SelectedSurface(tk)).Children(func() {
