@@ -588,3 +588,19 @@ func (e Element) ScrollIntoView() Element {
 }
 func (e Element) StyleAttr(a ...style.Attr) Element { return e.attr(a...) }
 
+
+// KeyID 返回节点身份 key(替代件存帧外状态用)。
+func (e Element) KeyID() string {
+	if e.n == nil {
+		return ""
+	}
+	return e.n.key
+}
+
+// Spinner 挂 beta 原生加载指示。
+func Spinner(c *Context, size float32) Element {
+	e := c.add(&vnode{kind: "custom", customKey: "spinner", custom: func() {
+		ui.Spinner().Style(style.Width(style.Px(size)), style.Height(style.Px(size)))
+	}})
+	return e.Size(size, size)
+}
