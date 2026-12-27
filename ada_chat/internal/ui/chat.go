@@ -524,6 +524,11 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					u.messageBody(c, tk, m, view)
 				}
 			}
+			// AGENT 轻核对（批 D）：异常时一条折叠核对行，
+			// 正常静默；机器人轮次走汇报不在此重复。
+			if !view.ReadOnly {
+				u.agentCheckFold(c, tk, u.App.Current(), m)
+			}
 			// 统一继续（批 D）：ContinuePlan 选层后一个主按钮+
 			// 副文案明示语义（断点恢复/继续未完成/续派/降级）。
 			if !view.ReadOnly {

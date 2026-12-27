@@ -345,6 +345,22 @@ const (
 	reportToneError
 )
 
+// agentCheckFold 画 AGENT 轻核对行（批 D）：app 层判定异常
+// （有写入无验证/验证失败/plan 未完/子任务失败）才出一条
+// 折叠行，点开页内展开证据；正常轮次与机器人轮次静默，
+// 不动模式定性、不弹窗。
+func (u *UI) agentCheckFold(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
+	check := u.App.AgentTurnCheck(s, m)
+	if check == nil {
+		return
+	}
+	tone := reportToneAmber
+	if check.Failed {
+		tone = reportToneError
+	}
+	u.reportFold(c, tk, m, "agent-check", "核对", check.Summary, tone, check.Lines)
+}
+
 // reportFold 画一行折叠状态:状态点+段名+状态摘要+展开入口,
 // 点开页内展开证据行,不弹窗。默认折叠。
 func (u *UI) reportFold(c *mui.Context, tk *theme.Tokens, m *app.Message,
