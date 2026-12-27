@@ -39,7 +39,8 @@ type HostInvoker interface { // 可选
 | `ask.request` | agent → 宿主 | `ask.Request` → `ask.Answer`（`ask` seam 的通道实现） |
 | `notify` | agent → 宿主 | `ask.Notification`，单向 |
 | `bot.*` / `bot.task.*` / `bus.*` / `host.memory.*` | agent → 宿主 | 普通扩展方法，`sessionId` 由适配器填入；宿主在 `hello` 里声明扩展名（`bus` 见 `ada_chat/docs/message-bus.md`） |
-| `skill.write` | agent → 宿主 | `{sessionId,name,id,description,body}` → `{id,written,existing}`；只写当前会话绑定机器人的私有技能目录，同名不覆盖（`existing=1`）；宿主在 `hello` 里声明 `skill` 扩展 |
+| `skill.write` | agent → 宿主 | `{sessionId,name,id,description,body}` → `{id,written,existing}`；只写当前会话绑定机器人的私有技能目录，同名不覆盖（`existing=1`）；回顾生成落盘前过生成侧门禁（结构/密钥 PII/同主题近重复，批 C）；宿主在 `hello` 里声明 `skill` 扩展 |
+| `skill.list` | agent → 宿主 | `{sessionId}` → `{skills:[{id,name,description,scope}],total}`；只读列当前机器人可见技能（上限 100），回顾判定前注入已有清单防同主题换 id 重复生成；不回正文与宿主路径 |
 | `bot.task.*` | agent → 宿主 | 机器人编排：`create/info/assign/list/progress/steer/result/cancel/resolve/stopSession`；leader 身份由会话绑定推导，`assign` 的 `to` 必须是名单成员数字 `botId`（不接受名字），支持 `reuseSessionId` / `branchFromSessionId`；现行口径见 `ada_chat/docs/orchestration.md`，工具面见 [tool-bot-task-helper.md](tool-bot-task-helper.md) |
 | `session.permission` | agent → 宿主 | 审批请求/应答（`BindApproval`） |
 

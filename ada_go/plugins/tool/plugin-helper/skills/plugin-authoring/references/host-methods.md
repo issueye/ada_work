@@ -82,6 +82,7 @@
 | `memory.stats` | `{}` | 统计 |
 | `skill.write` | `{name, id?, description?, body}` | 写技能 |
 | `skill.touch` | `{id}` | 标记技能已用 |
+| `skill.list` | `{}` → `{skills:[{id,name,description,scope}],total}` | 列当前机器人可见技能(只读,回顾判定前注入已有清单防同主题重复生成;无正文/路径) |
 | `index.search` | `{root, query, limit?, mode?, paths?}` | 代码索引检索(search_code 的下层) |
 | `index.touch` | `{root, paths}` | 写后通知索引增量更新 |
 | `index.status` | `{root}` | 索引状态 |

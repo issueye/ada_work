@@ -616,8 +616,8 @@ func (p *promptCaptureLLM) Stream(ctx context.Context, req llm.Request, onDelta 
 }
 
 // 回顾字数对齐:单条记忆上限与宿主记忆块条目上限同为 300 字,
-// 提示词明示,模型写超也在插件侧收口到 300(不带省略号溢出),
-// 不等宿主拒写才发现。
+// 提示词明示;模型写超整条丢弃不截断(批 C:截断的半句话进常驻
+// 记忆比不记更糟),不等宿主拒写才发现。
 func TestJSSessionRetrospectMemoryCharsAligned(t *testing.T) {
 	host := memoryHost()
 	app, sessions, _ := mountRetrospect(t, host, map[string]any{"minChars": 40})
@@ -646,11 +646,7 @@ func TestJSSessionRetrospectMemoryCharsAligned(t *testing.T) {
 		t.Fatalf("提示词应明示记忆字数上限: %s", model.system)
 	}
 	writes, _ := host.snapshot()
-	if len(writes) != 1 {
-		t.Fatalf("应写入 1 条: %d", len(writes))
-	}
-	text, _ := writes[0]["text"].(string)
-	if n := len([]rune(text)); n > 300 {
-		t.Fatalf("记忆应收口到宿主上限 300 字,实际 %d", n)
+	if len(writes) != 0 {
+		t.Fatalf("超限记忆应整条丢弃不截断,实际写入 %d 条: %v", len(writes), writes)
 	}
 }

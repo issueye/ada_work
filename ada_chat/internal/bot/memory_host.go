@@ -127,7 +127,13 @@ func (s *Supervisor) rpcMemoryWrite(params json.RawMessage, botOverride int) (an
 			return nil, err
 		}
 		return map[string]any{"block": string(kind), "deduped": res.Deduped,
-			"evicted": res.Evicted, "used": res.Used, "cap": res.Cap}, nil
+			"evicted": res.Evicted, "used": res.Used, "cap": res.Cap,
+			"importanceDowngraded": res.ImportanceDowngraded}, nil
+	}
+	// 生成侧门禁（批 C）：Store 写入同样过密钥/PII 与块↔Store
+	// 近重复校验，同一事实不落两处。
+	if err := s.app.CheckGeneratedMemory(botID, in.Text, ""); err != nil {
+		return nil, err
 	}
 	scope, err := s.resolveWriteScope(botID, strings.TrimSpace(in.Scope))
 	if err != nil {

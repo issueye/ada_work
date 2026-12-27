@@ -314,6 +314,9 @@ type AppendBlockResult struct {
 	Evicted []string
 	Used    int
 	Cap     int
+	// ImportanceDowngraded 表示重要度 5 已达块内钉死上限，本条
+	// 降为 4 写入（生成侧门禁，见 memory_gate.go）。
+	ImportanceDowngraded bool
 }
 
 // AppendMemoryBlock 往块里追加/替换一条。source 是写者（用户/机器人/回顾/宿主），
@@ -336,6 +339,14 @@ func (a *App) AppendMemoryBlock(botID int, kind MemoryBlockKind, text, source st
 	if bot == nil {
 		return AppendBlockResult{}, fmt.Errorf("机器人不存在")
 	}
+	// 生成侧门禁（批 C）：回顾/机器人写入先过密钥/PII 与跨块/
+	// Store 近重复校验；用户与宿主快照（key 替换）不受限。
+	generated := (source == "回顾" || source == "机器人") && key == ""
+	if generated {
+		if err := a.CheckGeneratedMemory(botID, text, kind); err != nil {
+			return AppendBlockResult{}, err
+		}
+	}
 	ws := a.EffectiveWorkspace(bot)
 	v, err := a.readBlock(botID, kind, ws)
 	if err != nil {
@@ -344,6 +355,24 @@ func (a *App) AppendMemoryBlock(botID int, kind MemoryBlockKind, text, source st
 	entries := v.Entries
 	res := AppendBlockResult{Cap: v.Cap}
 	now := a.now()
+	// 重要度 5 钉死上限（批 C）：生成侧写入时块内已钉满则降为 4，
+	// 不拒绝也不淘汰已钉死的；同正文更新已有钉死条目不算新增。
+	if generated && normImportance(importance) >= 5 {
+		pinned := 0
+		already := false
+		for _, e := range entries {
+			if normImportance(e.Importance) >= 5 {
+				pinned++
+				if e.Text == text {
+					already = true
+				}
+			}
+		}
+		if !already && pinned >= maxPinnedEntries(v.Cap) {
+			importance = 4
+			res.ImportanceDowngraded = true
+		}
+	}
 	// 同 key 替换 / 同正文去重：更新审计字段，不新增。
 	replaced := false
 	for i := range entries {

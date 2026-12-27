@@ -132,6 +132,51 @@ func (s *Supervisor) rpcSkillTouch(r *instance, params json.RawMessage) (any, er
 	return map[string]any{"ok": true, "usageCount": usage}, nil
 }
 
+// rpcSkillList 处理 skill.list:只读列当前机器人可见技能的
+// id/名称/描述,供回顾判定前注入已有清单(同主题不重复生成)。
+// 不回正文与宿主路径;上限 100 条,超出截断并明示总数。
+func (s *Supervisor) rpcSkillList(r *instance, params json.RawMessage) (any, error) {
+	var in struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(params, &in); err != nil {
+		return nil, fmt.Errorf("参数非法: %w", err)
+	}
+	botID, err := s.bindingBot(r, in.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	type skillBrief struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		Description string `json:"description,omitempty"`
+		Scope       string `json:"scope,omitempty"`
+	}
+	var out []skillBrief
+	total := 0
+	if !s.app.OnUI(func() {
+		bot := s.app.BotByID(botID)
+		if bot == nil {
+			return
+		}
+		skills := s.app.SkillsForBot(bot)
+		total = len(skills)
+		for _, sk := range skills {
+			if len(out) >= 100 {
+				break
+			}
+			out = append(out, skillBrief{ID: sk.ID, Name: sk.Name,
+				Description: sk.Description, Scope: sk.Scope})
+		}
+	}) {
+		return nil, fmt.Errorf("界面线程未响应")
+	}
+	if out == nil {
+		out = []skillBrief{}
+	}
+	return map[string]any{"skills": out, "total": total}, nil
+}
+
 // handleSkill 注册技能扩展方法。
 func (s *Supervisor) handleSkill(r *instance, reg helloRegistrar) {
 	reg.Handle(control.MethodSkillWrite, func(_ context.Context, params json.RawMessage) (any, error) {
@@ -139,5 +184,8 @@ func (s *Supervisor) handleSkill(r *instance, reg helloRegistrar) {
 	})
 	reg.Handle(control.MethodSkillTouch, func(_ context.Context, params json.RawMessage) (any, error) {
 		return s.rpcSkillTouch(r, params)
+	})
+	reg.Handle(control.MethodSkillList, func(_ context.Context, params json.RawMessage) (any, error) {
+		return s.rpcSkillList(r, params)
 	})
 }

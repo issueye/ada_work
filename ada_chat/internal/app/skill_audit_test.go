@@ -24,13 +24,40 @@ func auditApp(t *testing.T) (*App, *Bot) {
 	return a, a.Bots[0]
 }
 
+// createStockSkill 造「存量技能」:生成侧门禁(批 C)上线前回顾已落盘的
+// 近重复技能,自检合并/归档正是处理这批存量。造数时先以 user 来源建
+// (绕过生成门禁),再把边车来源改回目标值——最终落盘形态与存量一致。
+func createStockSkill(a *App, in SkillCreateInput) (SkillCreateResult, error) {
+	origin := in.Origin
+	in.Origin = SkillOriginUser
+	res, err := a.CreateSkill(in)
+	if err != nil || origin == "" || origin == SkillOriginUser {
+		return res, err
+	}
+	for _, path := range res.Written {
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return res, rerr
+		}
+		dir := filepath.Dir(path)
+		meta, _, _ := ReadSkillMeta(dir)
+		meta.Origin = origin
+		meta.ContentHash = SkillContentHash(string(raw))
+		if werr := WriteSkillMeta(dir, meta); werr != nil {
+			return res, werr
+		}
+	}
+	a.InvalidateSkills()
+	return res, nil
+}
+
 func createAuditSkill(t *testing.T, a *App, id, origin string) string {
 	return createAuditSkillNamed(t, a, id, id, origin)
 }
 
 func createAuditSkillNamed(t *testing.T, a *App, id, name, origin string) string {
 	t.Helper()
-	res, err := a.CreateSkill(SkillCreateInput{
+	res, err := createStockSkill(a, SkillCreateInput{
 		Name: name, ID: id, Description: "遇到同类问题时按步骤排查", Body: auditBody,
 		Origin: origin, Scope: SkillScopeBot, BotID: 1,
 	})
@@ -102,7 +129,7 @@ func TestSkillAuditNearDuplicate(t *testing.T) {
 	a, _ := auditApp(t)
 	createAuditSkill(t, a, "login-a", SkillOriginRetrospect)
 	// 只改结尾一句,正文 shingle 相似度仍在阈值内。
-	res, err := a.CreateSkill(SkillCreateInput{
+	res, err := createStockSkill(a, SkillCreateInput{
 		Name: "login-b", ID: "login-b", Description: "遇到同类问题时按步骤排查",
 		Body: auditBody + "\n4. 最后再检查一次错误码映射。", Origin: SkillOriginRetrospect,
 		Scope: SkillScopeBot, BotID: 1,
@@ -279,7 +306,7 @@ func TestSkillAuditProtectedNotApplied(t *testing.T) {
 func TestSkillAuditMergesNearDuplicate(t *testing.T) {
 	a, _ := auditApp(t)
 	createAuditSkill(t, a, "login-a", SkillOriginRetrospect)
-	res, err := a.CreateSkill(SkillCreateInput{
+	res, err := createStockSkill(a, SkillCreateInput{
 		Name: "login-b", ID: "login-b", Description: "遇到同类问题时按步骤排查",
 		Body: auditBody + "\n5. 最后再检查一次错误码映射。", Origin: SkillOriginRetrospect,
 		Scope: SkillScopeBot, BotID: 1,
@@ -319,7 +346,7 @@ func TestSkillAuditMergesNearDuplicate(t *testing.T) {
 func TestSkillAuditKeepsMergedKeeperFromStale(t *testing.T) {
 	a, _ := auditApp(t)
 	createAuditSkill(t, a, "keep-a", SkillOriginRetrospect)
-	if _, err := a.CreateSkill(SkillCreateInput{
+	if _, err := createStockSkill(a, SkillCreateInput{
 		Name: "keep-b", ID: "keep-b", Description: "遇到同类问题时按步骤排查",
 		Body: auditBody + "\n5. 最后再检查一次错误码映射。", Origin: SkillOriginRetrospect,
 		Scope: SkillScopeBot, BotID: 1,
@@ -375,7 +402,7 @@ func TestSkillAuditMergesChainWithoutLosingSteps(t *testing.T) {
 		{"chain-b", "5. 检查网关超时配置。"},
 		{"chain-c", "6. 检查认证缓存过期时间。"},
 	} {
-		if _, err := a.CreateSkill(SkillCreateInput{
+		if _, err := createStockSkill(a, SkillCreateInput{
 			Name: s.id, ID: s.id, Description: "遇到同类问题时按步骤排查",
 			Body: auditBody + "\n" + s.step, Origin: SkillOriginRetrospect,
 			Scope: SkillScopeBot, BotID: 1,
@@ -574,7 +601,7 @@ func TestRunSkillAuditForBotOnlyTouchesOne(t *testing.T) {
 	createAuditSkillNamed(t, a, "one-b", "登录排查", SkillOriginRetrospect)
 	// 机器人 2 也有一个重复技能,但它不该被机器人 1 的按钮处理。
 	for _, id := range []string{"two-a", "two-b"} {
-		res, err := a.CreateSkill(SkillCreateInput{
+		res, err := createStockSkill(a, SkillCreateInput{
 			Name: "登录排查", ID: id, Description: "遇到同类问题时按步骤排查", Body: auditBody,
 			Origin: SkillOriginRetrospect, Scope: SkillScopeBot, BotID: 2,
 		})

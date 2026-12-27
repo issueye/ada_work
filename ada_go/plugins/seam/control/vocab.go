@@ -166,6 +166,9 @@ const (
 
 	MethodSkillWrite = "skill.write"
 	MethodSkillTouch = "skill.touch"
+	// MethodSkillList 列当前机器人可见技能的 id/名称/描述(只读):
+	// 回顾判定前注入已有清单,同主题不再换 id 生成第二个(批 C)。
+	MethodSkillList = "skill.list"
 
 	MethodIndexSearch = "index.search"
 	MethodIndexTouch  = "index.touch"
@@ -194,7 +197,7 @@ func ReverseMethods() []string {
 		MethodMemorySearch, MethodMemoryWrite, MethodMemoryRead,
 		MethodMemoryUpdate, MethodMemoryForget, MethodMemoryList,
 		MethodMemoryStats,
-		MethodSkillWrite, MethodSkillTouch,
+		MethodSkillWrite, MethodSkillTouch, MethodSkillList,
 		MethodIndexSearch, MethodIndexTouch, MethodIndexStatus,
 	}
 }

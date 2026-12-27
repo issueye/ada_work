@@ -128,7 +128,12 @@ const SYSTEM_PROMPT = `你是会话回顾器。读下面一轮对话,判断其�
 - 每条记忆要能独立看懂,不出现「上面的对话」「这个文件」这类指代;
 - 技能的 id 只能用小写字母/数字/连字符,body 写具体步骤与检查项(不要空泛口号),
   但要能独立看懂,不要引用本会话的临时文件名或密钥;
-- 记忆的偏好与稳定事实 importance 4-5,教训 3;
+- importance 默认 3;用户偏好与稳定事实 4;5 只给用户明确要求长期记住/钉死的
+  (重要度 5 不淘汰且有上限,滥用会被宿主降级);
+- 【已有技能】清单里已有同主题技能时不要再生成(换 id 也不行,宿主会按同主题拒绝);
+  确需补充已有技能时也不要生成新技能,宿主没有合并通道,宁可 skip 技能部分;
+- 超限条目会被整条丢弃而不是截断:记忆 ≤{maxMemoryChars} 字、技能 name ≤60 字、
+  description ≤80 字、body {minSkillChars}-{maxSkillChars} 字,写之前先数好;
 - 没有值得记的就 skip,不要为了凑数编造。`
 
 function normalizeConfig(config?: Config): Settings {
@@ -207,7 +212,9 @@ function parseDecision(text: string, s: Settings): Decision | null {
       // block 只认三块;非法/缺失按空处理,宿主走统一记忆 Store 旧路,
       // 不把一条好记忆因为分类缺失丢掉。persona 永远不产出。
       const block = ["user", "project", "task"].indexOf(str(m.block).trim()) >= 0 ? str(m.block).trim() : ""
-      memories.push({ text: clip(text, s.maxMemoryChars, ""), tags, importance, block })
+      // 超限整条丢弃不截断(批 C):截断的半句话进常驻记忆比不记更糟。
+      if (runes(text) > s.maxMemoryChars) continue
+      memories.push({ text, tags, importance, block })
     }
   }
   const skills: Decision["skills"] = []
@@ -215,18 +222,19 @@ function parseDecision(text: string, s: Settings): Decision | null {
     for (const sk of raw.skills) {
       if (skills.length >= s.maxSkills) break
       if (!sk || typeof sk !== "object") continue
-      const name = clip(normalizeText(str(sk.name)), 60, "")
-      if (name === "") continue
+      const name = normalizeText(str(sk.name))
+      if (name === "" || runes(name) > 60) continue
       let id = str(sk.id).trim().toLowerCase()
       if (id === "") id = deriveSkillID(name)
       if (!SKILL_ID_RE.test(id)) continue
       // 描述会进入下一轮的技能索引(系统区),按纯文本短句收口,不让它变成
       // 跨轮指令通道;正文仍只在 skill_show 时按需读取。
-      const description = clip(normalizeText(str(sk.description)), 80)
-      if (description === "") continue
+      const description = normalizeText(str(sk.description))
+      if (description === "" || runes(description) > 80) continue
       // 正文保留换行:它是给人读的步骤,不是一句话记忆。
-      const body = clip(str(sk.body).trim(), s.maxSkillChars)
-      if (runes(body) < 120) continue
+      // 超限整条丢弃不截断(批 C):截断的技能步骤缺尾巴,照做会出错。
+      const body = str(sk.body).trim()
+      if (runes(body) < 120 || runes(body) > s.maxSkillChars) continue
       skills.push({ name, id, description, body })
     }
   }
@@ -297,6 +305,26 @@ function hostHasExtension(name: string): boolean {
 
 function hostHasMemory(): boolean { return hostHasExtension("memory") }
 
+// existingSkillsText 拉已有技能清单(id/名称/描述)拼成判定上下文:
+// 回顾不再盲判定——同主题已有技能时模型应 skip 技能部分,宿主
+// 落盘前还会按同主题近重复兜底拒绝。拉不到(旧宿主/无 skill 扩展)
+// 返回空串照常判定,不因清单缺失停掉回顾。
+function existingSkillsText(): string {
+  if (!hostHasExtension("skill")) return ""
+  try {
+    const res: any = invoke("skill.list", {})
+    const skills = Array.isArray(res && res.skills) ? res.skills : []
+    if (skills.length === 0) return ""
+    const lines = skills.slice(0, 50).map((sk: any) => {
+      const desc = clip(normalizeText(str(sk && sk.description)), 60, "")
+      return "- " + str(sk && sk.id) + " " + str(sk && sk.name) + (desc !== "" ? ":" + desc : "")
+    })
+    return "【已有技能】(同主题不要重复生成)\n" + lines.join("\n")
+  } catch (_err) {
+    return ""
+  }
+}
+
 // review 是驱动调用的服务方法:一次回顾 = 一次模型判定 + 若干次记忆写入。
 async function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
   const skip = (reason: string): ReviewResult => ({ action: "skip", written: 0, skillsWritten: 0, reason, kinds: [] })
@@ -307,12 +335,14 @@ async function review(ctx: Ctx, s: Settings, payload: TurnEnd): ReviewResult {
   const total = runes(user) + runes(assistant)
   if (total < s.minChars) return skip("对话太短(不足 " + String(s.minChars) + " 字)")
 
+  const existing = s.maxSkills > 0 ? existingSkillsText() : ""
   const transcript = [
     "【本轮对话】",
     "用户:" + clip(user, s.maxTranscriptChars),
     "助手:" + clip(assistant, s.maxTranscriptChars),
     "(本轮工具调用 " + String(Number(payload.toolCalls) || 0) + " 次)",
-  ].join("\n")
+    existing,
+  ].filter((x) => x !== "").join("\n")
   const system = SYSTEM_PROMPT
     .replace("{maxMemories}", String(s.maxMemories))
     .replace("{maxSkills}", String(s.maxSkills))

@@ -105,6 +105,13 @@ func (a *App) CreateSkill(in SkillCreateInput) (SkillCreateResult, error) {
 	if err != nil {
 		return SkillCreateResult{}, err
 	}
+	// 生成侧门禁（批 C）：回顾生成的技能落盘前过结构/密钥/同主题
+	// 近重复校验；用户手建不受限。
+	if strings.TrimSpace(in.Origin) == SkillOriginRetrospect && in.BotID > 0 {
+		if err := a.checkGeneratedSkill(in.BotID, id, name, in.Description, in.Body); err != nil {
+			return SkillCreateResult{}, err
+		}
+	}
 	targets, err := a.resolveSkillTargets(in)
 	if err != nil {
 		return SkillCreateResult{}, err

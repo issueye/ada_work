@@ -103,8 +103,11 @@ func TestMemoryBlockCapacityEviction(t *testing.T) {
 	}
 	var evicted []string
 	for i := 0; i < 12; i++ {
+		// 填充条目内容互不近重复(生成侧门禁会拦同文换号),只借长度填容量。
+		fillers := []string{"苹果香蕉", "山川河流", "星辰大海", "春风化雨", "秋叶冬雪", "琴棋书画",
+			"茶酒花月", "松竹梅兰", "江河湖海", "风云雷电", "日月星辰", "花鸟鱼虫"}
 		res, err := a.AppendMemoryBlock(bot.ID, BlockUser,
-			"临时偏好"+itoa(i)+strings.Repeat("x", 240), "回顾", 1, "")
+			strings.Repeat(fillers[i], 60), "回顾", 1, "")
 		if err != nil {
 			t.Fatal(err)
 		}

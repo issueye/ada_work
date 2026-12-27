@@ -32,7 +32,7 @@ func (f *fakeSkillPolisher) PolishSkill(ctx context.Context, req SkillPolishRequ
 func TestMergeSkillPolishesKeptBody(t *testing.T) {
 	a, _ := auditApp(t)
 	createAuditSkill(t, a, "login-a", SkillOriginRetrospect)
-	if _, err := a.CreateSkill(SkillCreateInput{
+	if _, err := createStockSkill(a, SkillCreateInput{
 		Name: "login-b", ID: "login-b", Description: "遇到同类问题时按步骤排查",
 		Body: auditBody + "\n5. 最后再检查一次错误码映射。", Origin: SkillOriginRetrospect,
 		Scope: SkillScopeBot, BotID: 1,
@@ -71,7 +71,7 @@ func TestMergeSkillPolishesKeptBody(t *testing.T) {
 func TestMergeSkillPolishFailureFallsBack(t *testing.T) {
 	a, _ := auditApp(t)
 	createAuditSkill(t, a, "login-a", SkillOriginRetrospect)
-	if _, err := a.CreateSkill(SkillCreateInput{
+	if _, err := createStockSkill(a, SkillCreateInput{
 		Name: "login-b", ID: "login-b", Description: "遇到同类问题时按步骤排查",
 		Body: auditBody + "\n5. 最后再检查一次错误码映射。", Origin: SkillOriginRetrospect,
 		Scope: SkillScopeBot, BotID: 1,
@@ -103,7 +103,7 @@ func TestMergeSkillPolishFailureFallsBack(t *testing.T) {
 func TestMergeSkillPolishDisabled(t *testing.T) {
 	a, _ := auditApp(t)
 	createAuditSkill(t, a, "login-a", SkillOriginRetrospect)
-	if _, err := a.CreateSkill(SkillCreateInput{
+	if _, err := createStockSkill(a, SkillCreateInput{
 		Name: "login-b", ID: "login-b", Description: "遇到同类问题时按步骤排查",
 		Body: auditBody + "\n5. 最后再检查一次错误码映射。", Origin: SkillOriginRetrospect,
 		Scope: SkillScopeBot, BotID: 1,
@@ -129,7 +129,7 @@ func TestMergeSkillPolishDisabled(t *testing.T) {
 func TestSkillPolisherUsesActiveProvider(t *testing.T) {
 	a, _ := auditApp(t)
 	createAuditSkill(t, a, "http-a", SkillOriginRetrospect)
-	if _, err := a.CreateSkill(SkillCreateInput{
+	if _, err := createStockSkill(a, SkillCreateInput{
 		Name: "http-b", ID: "http-b", Description: "遇到同类问题时按步骤排查",
 		Body: auditBody + "\n5. 最后再检查一次错误码映射。", Origin: SkillOriginRetrospect,
 		Scope: SkillScopeBot, BotID: 1,

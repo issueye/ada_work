@@ -318,7 +318,7 @@ var helloExtensions = []helloExtension{
 		// 技能回顾落盘:只能写自己的机器人私有技能目录。
 		Names:   []string{"skill"},
 		Declare: sideDesktop,
-		Methods: []string{control.MethodSkillWrite, control.MethodSkillTouch},
+		Methods: []string{control.MethodSkillWrite, control.MethodSkillTouch, control.MethodSkillList},
 		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
 			s.handleSkill(r, reg)
 		},
