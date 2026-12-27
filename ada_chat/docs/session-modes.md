@@ -96,6 +96,7 @@
 - **网关对齐**：移动端经网关的轮次与桌面发送共用同一份 preamble 拼装（编排/记忆/待注入/契约/验证/分工/任务图/预算），用量回填本轮快照，不再裸发送静默降级。
 - **注入标记**：记忆恢复哈希与待注入上下文只在发送成功收尾时落标记；发送失败放回下一轮重注入，不静默丢。
 - **契约核对**：plan 只认本轮更新过的步（步级时间戳）；plan evidence 需本轮工具记录佐证才算完成，无佐证明示未核对；验证类条目以最后一次验证结局为准，失败优先于 plan 自报。
+- **契约修订（批 G，append-only `brief_amend`）**：执行中确需调整契约时模型只能经 `brief_amend` 新增交付/验收条目、或以新条目 supersede 同段现行条目（必填 reason），不能删改已有验收——防降门槛自证。新条目 id 宿主/agent 侧按现行契约分配（模型不能自选/复用），supersede 时新条目继承旧条目核对类别（验证类不能降成 custom 自报）；旧条目原文保留标 `supersededBy`，汇报核对以新条目为准并明示取代关系与原因（旧条目 `superseded` 状态不计分母/未完成、不触发一键继续），被拒修订尝试留痕进汇报风险。链路：`ada:session.amendBrief` 按契约投影+本轮修订事件校验并写 `plugin:brief/amended` 会话事件→宿主复核落契约真相+run 日志 `brief/amended` 事件（崩溃对账以日志修订为准恢复投影）；模式感知投影/汇报核对/移动汇报投影三处同口径（投影带 `amendments` 留痕与条目 `supersededBy`，条目上限 16 不截最新修订）。继续未完成继承契约走深拷贝，续跑修订不串改上一轮。无契约（AGENT）修订报错不伪造；不拒绝其它工具、不停轮。
 - **任务会话钉模式**：编排任务会话固定 AGENT 模式，不走接活契约/先回复/汇报，机器人默认模式不带偏。
 - **模式可见与记忆**：侧栏会话行带模式标、右键菜单「新建旁聊/打开主会话」带模式、新建 switch 选择落盘记住，重启恢复。
 
@@ -109,5 +110,5 @@
 ## 状态所有权与崩溃对账（重构 2）
 
 - **定版**：run 日志=控制面真相（开始/模式/契约/checkpoint/副作用/产物/汇报快照/结局）、`state.json`=投影（可按日志修复）、workbench=可丢弃重建（plan/deliverable 宿主段可重建，notes/errors 丢了只重建空壳并明示）、记忆块=常驻真相（文件为准，对账不覆盖）。详见 [state-ownership.md](state-ownership.md)。
-- **写入顺序**：投影落盘（占位+契约）→ preamble 副作用（workbench/记忆指针）→ run/start → checkpoint/tool/decision → 汇报拼装+deliverable → run/report 快照 → artifact → run/end → 投影落盘。任一写入点崩溃，重启对账按已落盘的最靠后事实修复。
+- **写入顺序**：投影落盘（占位+契约）→ preamble 副作用（workbench/记忆指针）→ run/start → checkpoint/tool/decision/brief/amended（契约修订）→ 汇报拼装+deliverable → run/report 快照 → artifact → run/end → 投影落盘。任一写入点崩溃，重启对账按已落盘的最靠后事实修复。
 - **对账**：孤儿 run（日志有投影没有且 id 高于投影高水位）物化回会话可见/可恢复，用户已删（墓碑/高水位判定）不复活，无主孤儿明示日志位置；成功轮次投影陈旧时正文/汇报按快照恢复不丢汇报；任务状态以 run 结局为准，copy 副本应用不自动重做明示人工核对；修复汇总一条启动明示，二次重启幂等。崩溃注入矩阵验收在 `state_reconcile_test.go`。

@@ -64,6 +64,12 @@ type Session interface {
   见 `BriefInfo.Clipped`）由宿主经 control 层声明、控制层写入 meta，
   `ada:session.current()` 只读透出；未声明/无契约时为空，不伪造。
   真相与呈现骨架留宿主，seam 只承载投影形状，不进 kernel contract v1。
+- 契约修订（批 G）：`BriefItem.SupersededBy` 与 `BriefInfo.Amendments`
+  （`BriefAmendment`：新 id/段/文案/取代关系/原因/被拒留痕）随投影
+  透出；`EventBriefAmended`（`plugin:brief/amended`，Ignorable）是
+  `brief_amend` 工具经 `ada:session.amendBrief` 写的修订事件——
+  append-only，只能新增或 supersede 同段现行条目，宿主据此修订
+  契约真相并在汇报明示。投影条目上限 16（与契约每段上限同数）。
 
 ## 2.1 投影(projection)
 

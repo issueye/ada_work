@@ -64,7 +64,7 @@
 | 文件与命令 | `read_file`、`write_file`、`edit_file`、`list_dir`、`search_files`、`search_code`、`run_shell` | 每个任务都会用到；藏起来等于每轮都多一次 find（`search_code` 只在 rpc-release 启用 index-helper 后存在，其余 preset 里安静忽略） |
 | 交互 | `ask_user`、`confirm`、`notify_user` | 需要打断用户时必须能立刻调 |
 | 工具入口 | `tool_find`、`tool_exec` | 访问隐藏工具的唯一入口 |
-| 计划 | `plan_set`、`plan_update`、`plan_show` | 多步骤任务的骨架，几乎每轮都会写 |
+| 计划 | `plan_set`、`plan_update`、`plan_show`、`brief_amend` | 多步骤任务的骨架，几乎每轮都会写；`brief_amend` 是契约 append-only 修订（只能新增/supersede，不能删改验收） |
 | 插件创作 | `plugin_scaffold` | 生成插件骨架的入口，四形态+等级落点，藏起来模型就手写猜路径 |
 | 技能 | `skill_list`、`skill_show` | 清单自动注入，正文要按需读 |
 | 图片 | `image_info`、`image_read`、`image_edit` | 内部任务直接用，不必先 tool_find |

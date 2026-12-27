@@ -10,7 +10,7 @@
 
 | 状态 | 位置 | 所有权 | 崩溃后 |
 |---|---|---|---|
-| **run 日志** | 家目录 `bots/<id>/runs/session-<会话 id>.jsonl` | **控制面真相**：一轮的开始/模式/契约、checkpoint、工具副作用完成（幂等键）、审批/提问决定、产物、汇报快照、结局 | append-only、每条 fsync、半行容忍；对账以它为准修复投影 |
+| **run 日志** | 家目录 `bots/<id>/runs/session-<会话 id>.jsonl` | **控制面真相**：一轮的开始/模式/契约、契约修订（`brief/amended`，批 G）、checkpoint、工具副作用完成（幂等键）、审批/提问决定、产物、汇报快照、结局 | append-only、每条 fsync、半行容忍；对账以它为准修复投影 |
 | **state.json** | 配置目录 `ada_chat/state.json`（+`.bak`） | **投影**：机器人/会话/消息/汇报/任务/收件箱的展示快照，整份原子写（tmp+fsync+rename+目录 fsync） | 可按 run 日志修复；主文件损坏回退 `.bak` 再对账补齐备份之后轮次；`nextId` 是 id 高水位永不回退 |
 | **workbench** | 家目录 `data/tasks/session-<id>/{plan,notes,errors,deliverable}.md` | **可丢弃重建**的工作记忆：plan 快照与 deliverable 宿主核对段可按契约+plan+汇报重建；notes/errors 是模型过程笔记，真相只在文件本身 | 整目录被删可重建宿主段；notes/errors 只能重建空壳并明示笔记已丢；已有模型内容永不覆盖 |
 | **记忆块** | `SOUL.md`（persona）+ `data/memory/{user,project-<哈希>,task}.md` | **常驻真相**：文件本身为准，有界整块注入 | 对账只读核对、永不拿投影覆盖；只修 task 块 `current-task` 指针（指向已删会话时清指针条目并明示，其它条目原样） |
@@ -29,8 +29,9 @@
    `current-task` 指针；
 3. **run/start**：含模式/是否摘要轮/契约快照/目标/用户原话（限长）；
 4. **执行中**：`step/checkpoint`、`tool/start|done`（写入带幂等键）、
-   `subagent/*`、`decision`，每条 fsync；plan 更新同步 workbench
-   plan.md 并落投影；
+   `subagent/*`、`decision`、`brief/amended`（契约 append-only 修订，
+   批 G：重放折回契约真相，对账以日志修订为准修复投影），每条
+   fsync；plan 更新同步 workbench plan.md 并落投影；
 5. **汇报拼装**：契约核对追加进 deliverable.md、task 块进度刷新；
 6. **run/report 快照**：汇报全文 + 最终正文（限长 32K runes，超限
    截断明示）+ 结局（done/failed/stopped/interrupted）；

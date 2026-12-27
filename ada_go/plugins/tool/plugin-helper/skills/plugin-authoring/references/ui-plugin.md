@@ -234,14 +234,18 @@ preamble/汇报文案嗅探(文案会变,字段是契约):
 - `brief`:机器人模式最近一轮的任务契约只读投影,AGENT 模式与无契约时
   **缺省**(字段不存在,不是空对象,不伪造)。只认最近一轮:最近一轮
   无契约时缺省,不回扫展示更早轮次的过期契约。形状:
-  `{goal, kind, deliverables:[{id,text,kind}], acceptance:[{id,text,kind}],
-  boundaries:[string], decisions:[string]}`;`kind` 是契约分类
+  `{goal, kind, deliverables:[{id,text,kind,supersededBy?}],
+  acceptance:[{id,text,kind,supersededBy?}], boundaries:[string],
+  decisions:[string], amendments?:[{id,section,text,supersedes?,reason,rejected?}]}`;
+  条目 `supersededBy` 非空表示已被契约修订取代(原文留痕,核对以新
+  条目为准),`amendments` 是修订留痕(含被拒尝试),展示时不要把
+  被取代条目当现行验收;`kind` 是契约分类
   `change`/`analysis`/`answer`,条目 id(`D1`/`A1`…)与 plan 的
   `briefRefs`、汇报核对同源。条目 `kind` 是核对类别(批 4):
   `change`/`validation`/`conclusion`/`disclosure` 宿主以客观证据
   核对,`custom` 只认关联 plan 步证据——按它分流展示,不要解析
   条目文案猜类别。限长:goal ≤200 字、条目文本 ≤120 字、
-  交付/验收各 ≤8 条、边界/需拍板各 ≤4 条,超限截断。只读:改它不回写
+  交付/验收各 ≤16 条(与契约每段上限同数,修订新增不被截掉)、边界/需拍板各 ≤4 条、修订留痕 ≤16 条,超限截断。只读:改它不回写
   宿主,契约真相在宿主。
 
 出现位置:`host.sessions.list/current` 每条会话(brief 为该会话最近一轮
