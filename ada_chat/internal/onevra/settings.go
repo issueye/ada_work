@@ -84,35 +84,86 @@ func Settings(c *mui.Context, state *SettingsState, categories []SettingsCategor
 					Placeholder(o.SearchPlaceholder).Label(o.SearchLabel).
 					FontSize(13).TextColor(tk.Text)
 			})
-			section := ""
-			for _, cat := range categories {
-				if cat.Section != section {
-					section = cat.Section
-					if section != "" {
-						mui.Text(c, section).FontSize(11).FontWeight(600).
-							TextColor(tk.TextTertiary).PaddingX(8).PaddingY(4)
-					}
+			if o.Narrow {
+				// 窄屏:分类列表平铺会把内容顶到一屏外,换成一个分类
+				// 选择器(旧 Onevra Settings 的窄屏分支):触发器显示当前
+				// 分类,点开下拉选其它分类,搜索框与内容区照常。
+				label := o.CategoryLabel
+				if label == "" {
+					label = "设置分类"
 				}
-				row := mui.Row(c).AlignItems(mui.Center).Gap(8).Height(34).PaddingX(8).Radius(6)
-				row.Role(mui.RoleButton).Label(cat.Title).Selected(state.Category == cat.ID && query == "")
-				if state.Category == cat.ID && query == "" {
-					row.Background(tk.FillSecondary).TextColor(tk.Text)
-				} else {
-					row.TextColor(tk.TextSecondary)
-					if row.Hovered() {
-						row.Background(tk.FillQuaternary)
+				before := state.Category
+				sel := Select(c, &state.Category)
+				sel.Trigger.Label(label)
+				sel.Trigger.Children(func() {
+					for _, cat := range categories {
+						if cat.ID != state.Category {
+							continue
+						}
+						if cat.Icon != nil {
+							mui.Icon(c, cat.Icon).FontSize(15).TextColor(tk.TextSecondary)
+						}
+						mui.Text(c, cat.Title).FontSize(13).TextColor(tk.Text).
+							SingleLine().Grow(1).Basis(0).MinWidth(0)
 					}
-				}
-				row.Children(func() {
-					if cat.Icon != nil {
-						mui.Icon(c, cat.Icon).FontSize(15)
-					}
-					mui.Text(c, cat.Title).FontSize(13).SingleLine()
+					mui.Text(c, "▾").FontSize(11).TextColor(tk.TextTertiary)
 				})
-				if row.Clicked() {
-					state.Category = cat.ID
+				sel.Popup(func(panel mui.Element) {
+					section := ""
+					for _, cat := range categories {
+						if cat.Section != section {
+							section = cat.Section
+							if section != "" {
+								mui.Text(c, section).FontSize(11).FontWeight(600).
+									TextColor(tk.TextTertiary).PaddingX(8).PaddingY(4)
+							}
+						}
+						item := sel.Item(cat.ID)
+						item.Label(cat.Title).Selected(state.Category == cat.ID)
+						item.Children(func() {
+							if cat.Icon != nil {
+								mui.Icon(c, cat.Icon).FontSize(15).TextColor(tk.TextSecondary)
+							}
+							mui.Text(c, cat.Title).FontSize(13).TextColor(tk.Text).SingleLine()
+						})
+					}
+				})
+				if state.Category != before {
+					// 与宽屏点分类行一致:切分类清搜索词,回到该分类内容。
 					state.Query = ""
-					c.Invalidate()
+				}
+			}
+			if !o.Narrow {
+				section := ""
+				for _, cat := range categories {
+					if cat.Section != section {
+						section = cat.Section
+						if section != "" {
+							mui.Text(c, section).FontSize(11).FontWeight(600).
+								TextColor(tk.TextTertiary).PaddingX(8).PaddingY(4)
+						}
+					}
+					row := mui.Row(c).AlignItems(mui.Center).Gap(8).Height(34).PaddingX(8).Radius(6)
+					row.Role(mui.RoleButton).Label(cat.Title).Selected(state.Category == cat.ID && query == "")
+					if state.Category == cat.ID && query == "" {
+						row.Background(tk.FillSecondary).TextColor(tk.Text)
+					} else {
+						row.TextColor(tk.TextSecondary)
+						if row.Hovered() {
+							row.Background(tk.FillQuaternary)
+						}
+					}
+					row.Children(func() {
+						if cat.Icon != nil {
+							mui.Icon(c, cat.Icon).FontSize(15)
+						}
+						mui.Text(c, cat.Title).FontSize(13).SingleLine()
+					})
+					if row.Clicked() {
+						state.Category = cat.ID
+						state.Query = ""
+						c.Invalidate()
+					}
 				}
 			}
 		})

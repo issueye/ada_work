@@ -256,9 +256,11 @@ func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
 	u.sessionGroupsBlock(c, tk, groupSessions(items, "", c.Now()), 0, active)
 }
 
-// botRow 画一行机器人。
+// botRow 画一行机器人。Row() 不能省:旧 mygo ButtonBase 默认横排,
+// mui 对账层的 button 是 Box(默认竖排),不写会把头像/名字/折叠钮
+// 竖着叠,状态点与折叠钮都落到行外。
 func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
-	row := mui.ButtonBase(c).Label(b.Name).Height(28).Padding(0, spaceLG, 0, 8).Gap(spaceLG).
+	row := mui.ButtonBase(c).Label(b.Name).Row().Height(28).Padding(0, spaceLG, 0, 8).Gap(spaceLG).
 		AlignItems(mui.Center).Radius(6).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
 	// 去 AI 味:选中一档灰底,无白底 pill、无主色竖条、无描边。
 	bg := mui.Transparent

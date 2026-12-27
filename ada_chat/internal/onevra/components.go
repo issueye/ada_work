@@ -182,16 +182,28 @@ func TextBox(c *mui.Context, value *string, o TextBoxOptions) mui.Element {
 		})
 		return e
 	}
-	e := mui.Row(c).AlignItems(mui.Center).Gap(6).PaddingX(10).Height(32).Radius(6).
+	// 内层输入框铺满整个描边容器(负 margin 抵掉 1px 边框盒),前置图标
+	// 绝对定位叠在左内边距里:旧 Onevra/lobe 输入框是单元素,标签落在
+	// 容器上经 mui inheritLabel 转给内框后,无障碍边界仍应是整个控件,
+	// 而不是被 padding+图标挤窄的文本区(侧栏搜索与工具条同宽、供应商
+	// 搜索与列表项同左边距都靠这个几何)。
+	e := mui.Row(c).AlignItems(mui.Center).Height(32).Radius(6).
 		Background(tk.BgLayout).Border(1, tk.Border)
 	e.Children(func() {
+		leftPad := float32(10)
 		if o.LeadingIcon != nil {
-			mui.Icon(c, o.LeadingIcon).FontSize(14).TextColor(tk.TextTertiary).Shrink(0)
+			leftPad = 10 + 14 + 6
 		}
 		in := mui.TextInputBase(c, value).Grow(1).Basis(0).MinWidth(0).
+			AlignSelf(mui.Stretch).MarginX(-1).MarginY(-1).
+			Padding(0, 10, 0, leftPad).
 			FontSize(13).TextColor(tk.Text)
 		if o.Password {
 			in.Password()
+		}
+		if o.LeadingIcon != nil {
+			mui.Icon(c, o.LeadingIcon).Absolute().Left(10).Top(9).
+				FontSize(14).TextColor(tk.TextTertiary).Shrink(0)
 		}
 	})
 	return e

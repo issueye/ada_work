@@ -246,10 +246,12 @@ func tabs(c *mui.Context, selected *int, style TabsStyle, leading func(c *mui.Co
 
 // --- Sidebar ---
 
-// Sidebar 画侧栏容器。
+// Sidebar 画侧栏容器。横向内边距 12 是旧 Onevra 的内置口径:
+// 调用方(供应商页)按「搜索行 PaddingX 12 与列表项共用对齐线」
+// 排版,这里写 8 会让选中项比搜索框左移 4px。
 func Sidebar(c *mui.Context) mui.Element {
 	tk := theme.TokensOf(c)
-	return mui.Column(c).Gap(2).Padding(8).Background(tk.BgLayout)
+	return mui.Column(c).Gap(2).PaddingY(8).PaddingX(12).Background(tk.BgLayout)
 }
 
 // SidebarSection 画侧栏分组(标题 + 内容)。
