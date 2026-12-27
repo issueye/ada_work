@@ -21,6 +21,7 @@ export default {
       relay: '',
       room: '',
       token: '',
+      showToken: false,
       choices: [],
       members: [],
       address: '',
@@ -229,6 +230,10 @@ export default {
       pollTimer = setTimeout(function () { poll(my) }, 250)
     }
 
+    function toggleToken() {
+      state.showToken = !state.showToken
+    }
+
     function tokenState() {
       return state.token ? '已设置' : '未设置'
     }
@@ -250,7 +255,7 @@ export default {
 
     function stateColor() {
       if (state.stateName === 'running') return theme.successText || theme.fg
-      if (state.stateName === 'error') return theme.errorText || '#B4444C'
+      if (state.stateName === 'error') return theme.errorText
       return theme.tertiary
     }
 
@@ -267,142 +272,174 @@ export default {
     refreshAll()
 
     return {
-      state, theme, refreshStatus, start, stop,
+      state, theme, refreshStatus, start, stop, toggleToken,
       selectedCount, tokenState, canStop, canStart, stateLabel, stateColor,
     }
   },
 }
 
 export const template = (
-  <Column fill gap="0" padding="16,22,14,22">
-    <Row gap="10" align="center">
-      <Text font-size="20" font-weight="600" a-bind:color={theme.fg}>RPC 连接</Text>
-      <Text font-size="12" a-bind:color={theme.tertiary}>供移动端连接桌面客户端，统一访问多个机器人</Text>
-      <Spacer />
-      <Button a-on:click={refreshStatus}>刷新状态</Button>
-    </Row>
-    <Text font-size="12" a-bind:color={theme.tertiary} padding="6,0,8,0">
-      可以多选桌面已有的机器人：它们会聚合在同一个客户端出口下，只使用一个监听地址或一个中继房间。手机连接到这个客户端后，会看到客户端下的机器人和每个机器人的会话。每个机器人仍使用自己的工作区、模型、权限和插件配置。
-    </Text>
-    <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'} padding="0,0,8,0">{state.error}</Text>
-    <Text a-if={state.message !== ''} font-size="12" a-bind:color={theme.tertiary} padding="0,0,8,0">{state.message}</Text>
+/* RPC 连接整页(page.main):页头与返回栏由宿主画,这里不重复标题;
+       统一骨架——分区标题 13/600 + 发丝线、行式列表、去三层卡。 */
+  <Column fill gap="0">
+    <Scroll fill-y grow min-height="0">
+      <Column padding="16,24" gap="16">
+        <Column gap="4">
+          <Text font-size="15" font-weight="600" a-bind:color={theme.fg}>供移动端连接桌面客户端</Text>
+          <Text font-size="13" line-height="1.5" a-bind:color={theme.muted}>
+            多选机器人聚合到同一个客户端出口，只使用一个监听地址或一个中继房间；各机器人仍用自己的工作区、模型、权限与插件配置。手机连接到这个客户端后，会看到客户端下的机器人和每个机器人的会话。
+          </Text>
+        </Column>
+        <Text a-if={state.error !== ''} font-size="13" a-bind:color={theme.errorText}>{state.error}</Text>
+        <Text a-if={state.message !== ''} font-size="13" a-bind:color={theme.muted}>{state.message}</Text>
 
-    <Scroll fill-y grow min-height="0" radius="10" border="1"
-            a-bind:border-color={theme.border} a-bind:background={theme.panel}>
-      <Column padding="12" gap="10">
-        <Column a-if={!state.running} gap="8" padding="10,12" radius="8" border="1"
-                a-bind:border-color={theme.border} a-bind:background={theme.bg}>
-          <Row gap="8" align="center">
-            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>已有机器人</Text>
-            <Text font-size="12" a-bind:color={theme.tertiary}>已选 {selectedCount()} / {state.choices.length}</Text>
+        <Column a-if={!state.running} gap="0">
+          <Row gap="8" align="center" padding="0,0,8,0">
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>机器人</Text>
             <Spacer />
-            <Text a-if={state.botName !== ''} font-size="12" a-bind:color={theme.tertiary}>当前会话：{state.botName}</Text>
+            <Text font-size="12" a-bind:color={theme.tertiary}>已选 {selectedCount()} / {state.choices.length}</Text>
           </Row>
-          <Text a-if={state.choices.length === 0} font-size="12" a-bind:color={theme.tertiary}>
+          <Divider a-bind:color={theme.divider} />
+          <Text a-if={state.choices.length === 0} font-size="13" a-bind:color={theme.muted} padding="10,0">
             桌面还没有已存在的机器人，请先在主界面添加机器人。
           </Text>
-          <Column a-if={state.choices.length > 0} gap="6">
-            <Column a-for="bot in state.choices" a-key={bot.id} gap="2" padding="8,10" radius="8" border="1"
-                    a-bind:border-color={theme.border} a-bind:background={theme.panel}>
-              <Row gap="6" align="center">
+          <Column a-if={state.choices.length > 0} gap="0">
+            <Column a-for="bot in state.choices" a-key={bot.id} gap="0">
+              <Row gap="10" align="center" padding="9,8" radius="6"
+                   a-bind:hover-background={theme.fillHover}>
                 <Checkbox a-model={bot.selected}>{bot.name}</Checkbox>
-                <Text a-if={bot.current} font-size="11" a-bind:color={theme.tertiary}>当前会话</Text>
+                <Text a-if={bot.current} font-size="12" a-bind:color={theme.tertiary}>当前会话</Text>
+                <Spacer />
+                <Text font-size="12" single-line a-bind:color={theme.tertiary}>{bot.workspace || '未设置工作区'}</Text>
               </Row>
-              <Text font-size="11" single-line a-bind:color={theme.tertiary}>{bot.workspace || '未设置工作区'}</Text>
+              <Divider a-bind:color={theme.divider} />
             </Column>
           </Column>
         </Column>
 
-        <Column a-if={!state.running} gap="10">
-          <Tabs a-model={state.tab} options="局域网直连,中继连接" />
+        <Column a-if={!state.running} gap="12">
+          <Column gap="0">
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg} padding="0,0,8,0">连接方式</Text>
+            <Divider a-bind:color={theme.divider} />
+          </Column>
+          <Segmented a-model={state.tab} options="局域网直连,中继连接" />
 
           <Column a-if={state.tab === '局域网直连'} gap="6">
-            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>监听地址</Text>
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>监听地址</Text>
             <TextInput a-model={state.listen} placeholder="监听地址，如 0.0.0.0:17890" />
-            <Text font-size="12" a-bind:color={theme.tertiary}>
+            <Text font-size="12" line-height="1.5" a-bind:color={theme.muted}>
               0.0.0.0:17890 可供同一 Wi-Fi 里的手机访问；只填 127.0.0.1 则限本机。无论选几个机器人都只监听这一个地址；端口填 0 由系统分配。监听非回环地址时必须填写访问令牌。
             </Text>
           </Column>
 
-          <Column a-if={state.tab === '中继连接'} gap="6">
-            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>中继地址</Text>
-            <TextInput a-model={state.relay} placeholder="中继地址，如 relay.example.com:17900" />
-            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>房间号</Text>
-            <TextInput a-model={state.room} placeholder="房间号，如 office-desktop" />
-            <Text font-size="12" a-bind:color={theme.tertiary}>
+          <Column a-if={state.tab === '中继连接'} gap="12">
+            <Row gap="12" align="start">
+              <Column gap="6" grow basis="0" min-width="0">
+                <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>中继地址</Text>
+                <TextInput a-model={state.relay} placeholder="中继地址，如 relay.example.com:17900" />
+              </Column>
+              <Column gap="6" grow basis="0" min-width="0">
+                <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>房间号</Text>
+                <TextInput a-model={state.room} placeholder="房间号，如 office-desktop" />
+              </Column>
+            </Row>
+            <Text font-size="12" line-height="1.5" a-bind:color={theme.muted}>
               中继服务需已运行（ada relay）；手机与电脑填相同的地址、房间号和令牌。省略端口时默认 17900。无论选几个机器人都只使用这一个房间。
             </Text>
           </Column>
 
           <Column gap="6">
-            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>访问令牌</Text>
-            <TextInput a-model={state.token} placeholder="访问令牌（手机连接时填同一个）" />
-            <Text font-size="12" a-bind:color={theme.tertiary}>
-              桌面端与手机必须一致。强烈建议设置；局域网监听非回环地址时必填。令牌保存在本机配置目录，不会写入日志。
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>访问令牌</Text>
+            <Row gap="8" align="center">
+              <Column grow basis="0" min-width="0">
+                <TextInput a-model={state.token} a-bind:password={!state.showToken}
+                           placeholder="访问令牌（手机连接时填同一个）" />
+              </Column>
+              <Button a-on:click={toggleToken}>{state.showToken ? '隐藏' : '显示'}</Button>
+            </Row>
+            <Text font-size="12" line-height="1.5" a-bind:color={theme.muted}>
+              桌面与手机必须一致；保存在本机配置目录，不写入日志。强烈建议设置，局域网监听非回环地址时必填。
             </Text>
           </Column>
 
-          <Row gap="8" align="center">
+          <Row gap="10" align="center">
             <PrimaryButton a-if={canStart()} a-on:click={start}>开启 RPC 连接</PrimaryButton>
-            <Text a-if={state.busy} font-size="12" a-bind:color={theme.tertiary}>正在处理…</Text>
-            <Text a-if={state.choices.length > 0 && selectedCount() === 0} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>
+            <Text a-if={state.busy} font-size="13" a-bind:color={theme.muted}>正在处理…</Text>
+            <Text a-if={state.choices.length > 0 && selectedCount() === 0} font-size="13" a-bind:color={theme.errorText}>
               至少勾选一个机器人。
             </Text>
+            <Text font-size="12" a-bind:color={theme.tertiary}>中继为明文 TCP，请放在可信网络或 VPN / SSH 隧道内。</Text>
           </Row>
         </Column>
 
-        <Row a-if={state.running} gap="8" align="center">
-          <Button a-if={canStop()} a-on:click={stop}>停止客户端连接</Button>
-          <Text a-if={state.busy} font-size="12" a-bind:color={theme.tertiary}>正在处理…</Text>
-          <Text font-size="12" a-bind:color={theme.tertiary}>停止后可重新选择机器人并修改参数。</Text>
-        </Row>
-
-        <Column a-if={state.running} gap="8">
-          <Column gap="4" padding="10,12" radius="8" border="1"
-                  a-bind:border-color={theme.border} a-bind:background={theme.bg}>
-            <Row gap="8" align="center">
+        <Column a-if={state.running} gap="12">
+          <Column gap="0">
+            <Row gap="8" align="center" padding="0,0,8,0">
               <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>客户端出口</Text>
-              <Text font-size="12" font-weight="600" a-bind:color={stateColor()}>{stateLabel()}</Text>
+              <Text font-size="13" font-weight="600" a-bind:color={stateColor()}>{stateLabel()}</Text>
               <Spacer />
               <Text a-if={state.stateName === 'running' && state.members.length > 0} font-size="12" a-bind:color={theme.tertiary}>
                 {state.members.length} 个机器人 · 共用 1 个出口
               </Text>
             </Row>
-            <Column a-if={state.tab === '局域网直连' && state.addresses.length > 0} gap="2">
-              <Text font-size="12" a-bind:color={theme.tertiary}>手机端「局域网模式」服务器地址（任选一个，所有机器人共用一个出口）：</Text>
-              <Text a-for="addr in state.addresses" a-key={addr} font-size="14" font-weight="600"
-                    a-bind:color={theme.fg}>{addr}</Text>
-            </Column>
-            <Text a-if={state.tab === '局域网直连' && state.stateName === 'starting'} font-size="12" a-bind:color={theme.tertiary}>
-              正在启动机器人并绑定唯一的客户端出口…
-            </Text>
-            <Text a-if={state.tab === '局域网直连' && state.stateName === 'running' && state.addresses.length === 0} font-size="12" a-bind:color={theme.tertiary}>
-              未发现可用局域网地址，可改监听 0.0.0.0 后重试，或用 adb reverse 配 127.0.0.1。
-            </Text>
-            <Column a-if={state.tab === '中继连接' && state.stateName === 'running'} gap="2">
-              <Text font-size="13" a-bind:color={theme.fg}>中继：{state.relay}</Text>
-              <Text font-size="13" a-bind:color={theme.fg}>房间号：{state.room}</Text>
-            </Column>
-            <Text a-if={state.tab === '中继连接' && state.stateName === 'starting'} font-size="12" a-bind:color={theme.tertiary}>
-              正在连接中继并注册唯一房间…
-            </Text>
+            <Divider a-bind:color={theme.divider} />
           </Column>
-          <Column gap="4">
-            <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>已包含的机器人（{state.members.length}）</Text>
-            <Text font-size="12" a-bind:color={theme.tertiary}>
+          <Column a-if={state.tab === '局域网直连' && state.addresses.length > 0} gap="4">
+            <Text font-size="13" a-bind:color={theme.muted}>手机端「局域网模式」服务器地址（任选一个，所有机器人共用一个出口）：</Text>
+            <Text a-for="addr in state.addresses" a-key={addr} font-size="15" font-weight="600"
+                  a-bind:color={theme.fg}>{addr}</Text>
+          </Column>
+          <Text a-if={state.tab === '局域网直连' && state.stateName === 'starting'} font-size="13" a-bind:color={theme.muted}>
+            正在启动机器人并绑定唯一的客户端出口…
+          </Text>
+          <Text a-if={state.tab === '局域网直连' && state.stateName === 'running' && state.addresses.length === 0} font-size="13" a-bind:color={theme.muted}>
+            未发现可用局域网地址，可改监听 0.0.0.0 后重试，或用 adb reverse 配 127.0.0.1。
+          </Text>
+          <Column a-if={state.tab === '中继连接' && state.stateName === 'running'} gap="4">
+            <Text font-size="13" a-bind:color={theme.fg}>中继：{state.relay}</Text>
+            <Text font-size="13" a-bind:color={theme.fg}>房间号：{state.room}</Text>
+          </Column>
+          <Text a-if={state.tab === '中继连接' && state.stateName === 'starting'} font-size="13" a-bind:color={theme.muted}>
+            正在连接中继并注册唯一房间…
+          </Text>
+          <Column gap="0">
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg} padding="0,0,8,0">已包含的机器人（{state.members.length}）</Text>
+            <Divider a-bind:color={theme.divider} />
+            <Text font-size="12" a-bind:color={theme.muted} padding="8,0,4,0">
               手机连接到这个客户端后，会看到这些机器人，以及每个机器人下列出的会话。
             </Text>
-            <Column a-if={state.members.length > 0} gap="2">
-              <Text a-for="m in state.members" a-key={m.botId} font-size="13"
-                    a-bind:color={theme.fg}>• {m.botName}</Text>
+            <Column a-if={state.members.length > 0} gap="0">
+              <Column a-for="m in state.members" a-key={m.botId} gap="0">
+                <Row gap="8" align="center" padding="8,8" radius="6"
+                     a-bind:hover-background={theme.fillHover}>
+                  <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>{m.botName}</Text>
+                </Row>
+                <Divider a-bind:color={theme.divider} />
+              </Column>
             </Column>
           </Column>
-          <Text font-size="12" a-bind:color={theme.tertiary}>访问令牌：与上方设置保持一致（当前{tokenState()}）。</Text>
+          <Text font-size="12" a-bind:color={theme.muted}>访问令牌：与上方设置保持一致（当前{tokenState()}）。</Text>
+          <Row gap="10" align="center">
+            <Button a-if={canStop()} a-on:click={stop}>停止客户端连接</Button>
+            <Text a-if={state.busy} font-size="13" a-bind:color={theme.muted}>正在处理…</Text>
+            <Text font-size="12" a-bind:color={theme.tertiary}>停止后可重新选择机器人并修改参数。</Text>
+          </Row>
         </Column>
 
-        <Text font-size="12" a-bind:color={theme.tertiary}>
-          提示：一个客户端出口可包含多个机器人；关闭或退出桌面后连接结束。中继为明文 TCP，请放在可信网络或 VPN/SSH 隧道内。
-        </Text>
+        <Column gap="0">
+          <Divider a-bind:color={theme.divider} />
+          <Row gap="8" align="center" padding="10,0,0,0">
+            <Text font-size="13" font-weight="600" a-bind:color={stateColor()}>● {stateLabel()}</Text>
+            <Text font-size="12" a-bind:color={theme.tertiary}>
+              {state.running ? '关闭或退出桌面后连接结束。' : '配置已保存到本机配置目录。'}
+            </Text>
+            <Spacer />
+            <Row a-on:click={refreshStatus} role="button" focusable label="刷新状态" padding="4,6" radius="6" cursor="pointer"
+                 a-bind:hover-background={theme.fillHover}>
+              <Text font-size="13" a-bind:color={theme.accentInk}>刷新状态</Text>
+            </Row>
+          </Row>
+        </Column>
       </Column>
     </Scroll>
   </Column>

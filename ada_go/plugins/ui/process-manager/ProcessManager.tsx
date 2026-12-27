@@ -65,7 +65,7 @@ export default {
 
     function stateColor(s) {
       if (s === '运行中') return theme.successText || theme.fg
-      if (s === '异常') return theme.errorText || '#B4444C'
+      if (s === '异常') return theme.errorText
       return theme.tertiary
     }
 
@@ -88,40 +88,59 @@ export default {
 }
 
 export const template = (
-<Column fill gap="0" padding="16,22,14,22">
-    <Row gap="10" align="center">
-      <Text font-size="20" font-weight="600" a-bind:color={theme.fg}>进程管理</Text>
-      <Text font-size="12" a-bind:color={theme.tertiary}>ada_chat 管理的所有进程 · 运行中 {runningCount()} / {countText()}</Text>
-      <Spacer />
-      <Button a-on:click={reload}>刷新</Button>
-    </Row>
-    <Text font-size="12" a-bind:color={theme.tertiary} padding="6,0,10,0">
-      这里只列 ada_chat 自己启动或管理的进程：宿主、各工作区 Agent 进程、独立 ada_pty 服务及其终端。不会扫描系统里的其它进程。
-    </Text>
-    <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'} padding="0,0,8,0">{state.error}</Text>
-    <Scroll fill-y grow min-height="0" radius="10" border="1"
-            a-bind:border-color={theme.border} a-bind:background={theme.panel}>
-      <Column padding="12" gap="8">
-        <Text a-if={state.loaded && state.processes.length === 0} font-size="13"
-              a-bind:color={theme.tertiary} padding="8">还没有由 ada_chat 管理的进程。</Text>
-        <Column a-for="p in state.processes" a-key={p.id} gap="5" padding="10,12" radius="8"
-                border="1" a-bind:border-color={theme.border} a-bind:background={theme.bg}>
-          <Row gap="8" align="center">
-            <Text font-size="13" font-weight="600" single-line grow basis="0" min-width="0"
-                  a-bind:color={theme.fg}>{p.name}</Text>
-            <Text font-size="12" font-weight="600" a-bind:color={stateColor(p.state)}>{p.state}</Text>
-            <Text font-size="12" a-bind:color={theme.tertiary}>{kindLabel(p.kind)}</Text>
-            <Text font-size="12" a-bind:color={theme.tertiary}>PID {p.pid}</Text>
-            <Button a-if={p.stoppable} a-on:click={askStop(p)}>结束此进程</Button>
+/* 进程管理整页(page.main):页头与返回栏由宿主画,这里不重复标题;
+       统一骨架——行式列表 + 发丝线,去外框卡与行卡。 */
+  <Column fill gap="0">
+    <Scroll fill-y grow min-height="0">
+      <Column padding="16,24" gap="16">
+        <Row gap="8" align="center">
+          <Text font-size="13" grow basis="0" min-width="0" a-bind:color={theme.muted}>
+            ada_chat 管理的所有进程 · 运行中 {runningCount()} / {countText()}
+          </Text>
+          <Button a-on:click={reload}>刷新</Button>
+        </Row>
+        <Text font-size="13" line-height="1.5" a-bind:color={theme.muted}>
+          这里只列 ada_chat 自己启动或管理的进程：宿主、各工作区 Agent 进程、独立 ada_pty 服务及其终端。不会扫描系统里的其它进程。
+        </Text>
+        <Text a-if={state.error !== ''} font-size="13" a-bind:color={theme.errorText}>{state.error}</Text>
+
+        <Column gap="0">
+          <Row gap="8" align="center" padding="0,0,8,0">
+            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>进程</Text>
+            <Spacer />
+            <Text font-size="12" a-bind:color={theme.tertiary}>运行中 {runningCount()} / {state.processes.length}</Text>
           </Row>
-          <Text font-size="12" single-line a-bind:color={theme.tertiary}>{p.detail || ''}</Text>
-          <Text a-if={p.workspace} font-size="12" single-line a-bind:color={theme.tertiary}>{p.workspace}</Text>
+          <Divider a-bind:color={theme.divider} />
+          <Text a-if={state.loaded && state.processes.length === 0} font-size="13"
+                a-bind:color={theme.muted} padding="10,0">还没有由 ada_chat 管理的进程。</Text>
+          <Column a-if={state.processes.length > 0} gap="0">
+            <Column a-for="p in state.processes" a-key={p.id} gap="0">
+              <Row gap="10" align="center" padding="9,8" radius="6"
+                   a-bind:hover-background={theme.fillHover}>
+                <Text font-size="13" a-bind:color={stateColor(p.state)}>●</Text>
+                <Column gap="2" grow basis="0" min-width="0">
+                  <Text font-size="13" font-weight="600" single-line a-bind:color={theme.fg}>{p.name}</Text>
+                  <Text a-if={p.detail} font-size="12" single-line a-bind:color={theme.muted}>{p.detail}</Text>
+                  <Text a-if={p.workspace} font-size="12" single-line a-bind:color={theme.tertiary}>{p.workspace}</Text>
+                </Column>
+                <Text font-size="12" font-weight="600" a-bind:color={stateColor(p.state)}>{p.state}</Text>
+                <Text font-size="12" a-bind:color={theme.tertiary}>{kindLabel(p.kind)}</Text>
+                <Text font-size="12" a-bind:color={theme.tertiary}>PID {p.pid}</Text>
+                <Row a-if={p.stoppable} a-on:click={askStop(p)} role="button" focusable a-bind:label={'结束此进程 ' + p.name} padding="4,6" radius="6" cursor="pointer"
+                     a-bind:hover-background={theme.fillSelected}>
+                  <Text font-size="13" a-bind:color={theme.accentInk}>结束此进程</Text>
+                </Row>
+              </Row>
+              <Divider a-bind:color={theme.divider} />
+            </Column>
+          </Column>
         </Column>
+
+        <Text font-size="12" line-height="1.5" a-bind:color={theme.tertiary}>
+          进程 id：self / agent:&lt;工作区 key&gt; / pty-worker / pty:&lt;终端 id&gt;。结束工作区 Agent 进程后，再次发消息会重新启动它；结束 ada_pty 会同时关闭其全部终端。
+        </Text>
       </Column>
     </Scroll>
-    <Text font-size="11" a-bind:color={theme.tertiary} padding="8,0,0,0">
-      进程 id：self / agent:&lt;工作区 key&gt; / pty-worker / pty:&lt;终端 id&gt;。结束工作区 Agent 进程后，再次发消息会重新启动它；结束 ada_pty 会同时关闭其全部终端。
-    </Text>
     <AlertDialog a-model={state.confirmOpen} title="结束进程"
                  message={"确定结束「" + state.pendingName + "」(状态: " + state.pendingState + ") 吗？"}
                  buttons="取消,确认结束" a-on:action={stopConfirmed} />

@@ -117,8 +117,8 @@ func TestRPCLinkPageMultiSelectStartsLANAndRelay(t *testing.T) {
 	if !h.OpenPage("rpc-link") {
 		t.Fatal("RPC 连接插件不能占用 page.main")
 	}
-	waitText(t, tt, "供移动端连接桌面客户端，统一访问多个机器人")
-	waitText(t, tt, "已有机器人")
+	waitText(t, tt, "供移动端连接桌面客户端")
+	waitText(t, tt, "机器人")
 	waitUntil(t, tt, "已选 1 / 3")
 	waitText(t, tt, "小张")
 	waitText(t, tt, "小李")
@@ -137,6 +137,17 @@ func TestRPCLinkPageMultiSelectStartsLANAndRelay(t *testing.T) {
 		t.Fatalf("监听地址默认值不符: %q", got)
 	}
 	shot(t, tt, "rpc-link-settings.png")
+	// 访问令牌默认掩码(password 档):无障碍值不暴露原文,点「显示」才可见。
+	if f := waitMCPHeaderField(t, tt, "访问令牌（手机连接时填同一个）"); !f.Password {
+		t.Fatalf("访问令牌输入框应默认掩码: %+v", f)
+	}
+	if err := tt.Click("显示"); err != nil {
+		t.Fatalf("点显示令牌失败: %v", err)
+	}
+	waitText(t, tt, "隐藏")
+	if f := waitMCPHeaderField(t, tt, "访问令牌（手机连接时填同一个）"); f.Password {
+		t.Fatalf("点显示后令牌应可见: %+v", f)
+	}
 	fillMCPHeaderField(t, tt, "访问令牌（手机连接时填同一个）", "tok-lan")
 	clickRoleButton(t, tt, "开启 RPC 连接")
 	waitUntil(t, tt, "192.168.1.20:17890")
@@ -180,7 +191,7 @@ func TestRPCLinkPageMultiSelectStartsLANAndRelay(t *testing.T) {
 	if err := tt.Click("返回对话"); err != nil {
 		t.Fatalf("返回对话失败: %v", err)
 	}
-	waitNoText(t, tt, "已有机器人")
+	waitNoText(t, tt, "供移动端连接桌面客户端")
 	if h.PageOwner() != "" {
 		t.Fatalf("返回后 page.main 应空闲,实际 %q", h.PageOwner())
 	}

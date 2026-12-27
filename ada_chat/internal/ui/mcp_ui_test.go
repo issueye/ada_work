@@ -102,9 +102,7 @@ func TestMCPPageLayout(t *testing.T) {
 	shot(t, tt, "mcp-page.png")
 
 	// 停用第一台 server 后保存:页面出现「已停用」,写回文件 enabled=false。
-	if err := tt.Click("停用"); err != nil {
-		t.Fatal(err)
-	}
+	clickRoleButton(t, tt, "停用 adago_design")
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
 	waitText(t, tt, "已停用")

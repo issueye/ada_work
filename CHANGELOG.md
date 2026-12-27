@@ -10,6 +10,7 @@
 ### 插件界面统一风格（设计稿 design-plugin-*）
 
 - **批 1 令牌与约定**：扁平令牌补齐 P0 组下发插件——中性实心 `solid/solidHover/solidActive/solidText`、行填充 `fillHover/fillSelected`、`divider` 发丝线、皮肤感知的 `controlBorder/controlBorderHover`、强调色文字档 `accentInk/accentInkHover/accentInkActive`（与 accent 填充上的前景 `accentText` 分开），另加 `fontPageTitle`(15) 与 `radiusDialog`(12,仅弹窗)。`TextInput` 新增 `password` 掩码档(可 `a-bind:password` 动态显示/隐藏)。插件文档修正过期口径(默认靛蓝、圆角上限 6、删回退色写法)并写明共享样式约定:整页宿主画页头不重复标题、去卡片化行式列表、发丝线分层、分段控件、标题 15/600 正文 13、阴影只给浮层。
+- **批 2 整页统一骨架**：MCP/定时/索引/进程/RPC 五个 `page.main` 整页按设计稿重排——去掉与宿主页头重复的大标题与三层卡（外框卡→分区卡→行卡），统一为分区标题 13/600 + 发丝线、行式列表（状态点 + 名称 + 次要说明 + 右侧 accentInk 行内动作，带 role/label）、悬停 `fillHover`/选中 `fillSelected`；RPC 连接方式改 `Segmented` 分段控件，中继地址/房间号并排，访问令牌默认掩码 + 显示/隐藏切换，底部状态行 + 刷新状态；索引试搜工作区选中走 `fillSelected` 不再描边染色。
 
 ### 评审修复：网关鉴权与验证/契约自证收紧（赵云静态评审高 severity 1-5）
 

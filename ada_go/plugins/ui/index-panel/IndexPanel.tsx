@@ -326,7 +326,7 @@ export default {
 
     function processColor() {
       const label = processLabel()
-      if (label === '运行中') return theme.successText || theme.fg
+      if (label === '运行中') return theme.successText
       if (label === '退避中' || label === '启动中') return theme.warningText || theme.tertiary
       return theme.tertiary
     }
@@ -520,24 +520,19 @@ export default {
 }
 
 export const template = (
-<Column fill gap="0" padding="16,22,14,22">
-    <Row gap="10" align="center">
-      <Icon name="folder" font-size="18" a-bind:color={theme.tertiary} />
-      <Text font-size="20" font-weight="600" single-line a-bind:color={theme.fg}>项目索引</Text>
-      <Text font-size="12" single-line grow basis="0" min-width="0" a-bind:color={theme.tertiary}>
-        ada_index 进程、语义模型与各工作区索引状态
-      </Text>
-      <Button a-on:click={refreshNow}>刷新</Button>
-    </Row>
-    <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B4444C'} padding="6,0,0,0">{state.error}</Text>
-    <Text a-if={state.notice !== ''} font-size="12" a-bind:color={theme.successText || theme.tertiary} padding="6,0,0,0">{state.notice}</Text>
+<Column fill gap="0">
+    <Scroll fill-y grow min-height="0">
+      <Column padding="16,24" gap="16">
+        <Row gap="8" align="center">
+          <Text font-size="13" single-line grow basis="0" min-width="0" a-bind:color={theme.muted}>
+            ada_index 进程、语义模型与各工作区索引状态 · 增量更新，不全量重建
+          </Text>
+          <Button a-on:click={refreshNow}>刷新</Button>
+        </Row>
+        <Text a-if={state.error !== ''} font-size="13" a-bind:color={theme.errorText}>{state.error}</Text>
+        <Text a-if={state.notice !== ''} font-size="13" a-bind:color={theme.successText}>{state.notice}</Text>
 
-    <Scroll fill-y grow min-height="0" radius="10" border="1"
-            a-bind:border-color={theme.border} a-bind:background={theme.panel}>
-      <Column padding="12" gap="10">
-
-        <Column gap="8" padding="10,12" radius="8" border="1"
-                a-bind:border-color={theme.border} a-bind:background={theme.bg}>
+        <Column gap="10">
           <Row gap="8" align="center">
             <Icon name="search" font-size="14" a-bind:color={theme.tertiary} />
             <Text font-size="13" font-weight="600" single-line a-bind:color={theme.fg}>索引进程</Text>
@@ -547,12 +542,13 @@ export const template = (
               当前机器人:{state.currentBotName}
             </Text>
           </Row>
-          <Text font-size="12" a-bind:color={theme.tertiary}>{processMeta()}</Text>
+          <Divider a-bind:color={theme.divider} />
+          <Text font-size="12" a-bind:color={theme.muted}>{processMeta()}</Text>
           <Text a-if={state.process.detail} font-size="12" a-bind:color={theme.tertiary}>{state.process.detail}</Text>
           <Text a-if={state.process.inBackoff && state.process.backoffUntil} font-size="12" a-bind:color={theme.tertiary}>
             崩溃退避中,预计 {fmtTime(state.process.backoffUntil)} 后重试
           </Text>
-          <Text a-if={state.process.lastExitError} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>
+          <Text a-if={state.process.lastExitError} font-size="12" a-bind:color={theme.errorText}>
             最近退出错误:{state.process.lastExitError}
           </Text>
           <Text a-if={state.process.lastExitAt} font-size="12" a-bind:color={theme.tertiary}>
@@ -562,7 +558,7 @@ export const template = (
             进程未启动时不占用资源;机器人会话首次 search_code 时会自动拉起。
           </Text>
 
-          <Divider a-bind:color={theme.border} />
+          <Divider a-bind:color={theme.divider} />
 
           <Row gap="8" align="center">
             <Column grow basis="0" min-width="0" gap="2">
@@ -581,11 +577,11 @@ export const template = (
               <Text font-size="12" a-bind:color={theme.tertiary}>{modelProgressText()}</Text>
             </Row>
           </Column>
-          <Text a-if={state.model.error} font-size="12" a-bind:color={theme.errorText || '#B4444C'}>
+          <Text a-if={state.model.error} font-size="12" a-bind:color={theme.errorText}>
             模型下载失败:{state.model.error}
           </Text>
           <Text a-if={state.modelError !== '' && state.modelError !== state.model.error} font-size="12"
-                a-bind:color={theme.errorText || '#B4444C'}>
+                a-bind:color={theme.errorText}>
             索引模型错误:{state.modelError}
           </Text>
           <Row a-if={modelFailed() && state.modelEnabled} gap="8" align="center">
@@ -596,18 +592,18 @@ export const template = (
           <Text a-if={state.dataDir !== ''} font-size="11" single-line a-bind:color={theme.tertiary}>索引数据目录:{state.dataDir}</Text>
         </Column>
 
-        <Column gap="8" padding="10,12" radius="8" border="1"
-                a-bind:border-color={theme.border} a-bind:background={theme.bg}>
+        <Column gap="10">
           <Row gap="8" align="center">
             <Icon name="folder" font-size="14" a-bind:color={theme.tertiary} />
             <Text font-size="13" font-weight="600" single-line a-bind:color={theme.fg}>工作区索引</Text>
             <Text font-size="12" a-bind:color={theme.tertiary}>已打开 {state.roots.length} 个</Text>
           </Row>
+          <Divider a-bind:color={theme.divider} />
           <Text a-if={state.loaded && state.roots.length === 0} font-size="12" a-bind:color={theme.tertiary}>
             还没有已打开的工作区索引。机器人会话首次 search_code 时会自动打开当前工作区,之后会出现在这里。
           </Text>
-          <Column a-for="r in state.roots" a-key={r.root} gap="6" padding="10,12" radius="8"
-                  border="1" a-bind:border-color={theme.border} a-bind:background={theme.panel}>
+          <Column a-for="r in state.roots" a-key={r.root} gap="6" padding="9,8" radius="6"
+                  a-bind:hover-background={theme.fillHover}>
             <Text font-size="13" font-weight="600" single-line a-bind:color={theme.fg}>{r.root}</Text>
             <Text font-size="12" a-bind:color={theme.tertiary}>{rootStats(r)}</Text>
             <Text font-size="12" a-bind:color={theme.tertiary}>{rootCacheLine(r)}</Text>
@@ -623,8 +619,7 @@ export const template = (
               <Button a-on:click={toggleMore(r)}>更多操作</Button>
               <Text a-if={busyText(r) !== ''} font-size="12" a-bind:color={theme.tertiary}>{busyText(r)}</Text>
             </Row>
-            <Column a-if={state.confirmRoot === r.root} gap="6" padding="8,10" radius="8" border="1"
-                    a-bind:border-color={theme.border} a-bind:background={theme.bg}>
+            <Column a-if={state.confirmRoot === r.root} gap="8" padding="6,0,4,0">
               <Text font-size="12" a-bind:color={theme.fg}>
                 确定重建这个工作区的索引吗?重建期间检索结果可能不完整,缓存会重新生成。
               </Text>
@@ -633,8 +628,7 @@ export const template = (
                 <Button a-on:click={cancelRebuild}>取消</Button>
               </Row>
             </Column>
-            <Column a-if={state.expandedRoot === r.root} gap="6" padding="8,10" radius="8" border="1"
-                    a-bind:border-color={theme.border} a-bind:background={theme.bg}>
+            <Column a-if={state.expandedRoot === r.root} gap="8" padding="6,0,4,0">
               <Row gap="8" align="center">
                 <Button a-on:click={closeRoot(r)}>关闭索引</Button>
                 <Button a-on:click={openCacheDir(r)}>打开缓存目录</Button>
@@ -643,11 +637,11 @@ export const template = (
                 关闭只是让索引进程放下这个工作区,缓存保留;下次 search_code 会重新打开。
               </Text>
             </Column>
+            <Divider a-bind:color={theme.divider} />
           </Column>
         </Column>
 
-        <Column gap="8" padding="10,12" radius="8" border="1"
-                a-bind:border-color={theme.border} a-bind:background={theme.bg}>
+        <Column gap="10">
           <Row gap="8" align="center">
             <Icon name="search" font-size="14" a-bind:color={theme.tertiary} />
             <Text font-size="13" font-weight="600" single-line a-bind:color={theme.fg}>试搜</Text>
@@ -655,16 +649,18 @@ export const template = (
               hybrid 混合 · bm25 关键词 · vector 语义
             </Text>
           </Row>
+          <Divider a-bind:color={theme.divider} />
           <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>工作区</Text>
           <Text a-if={state.rootChoices.length === 0} font-size="12" a-bind:color={theme.tertiary}>
             没有可试搜的工作区:先在机器人会话里用一次 search_code 打开索引。
           </Text>
-          <Column a-for="c in state.rootChoices" a-key={c.root} gap="2" padding="8,10" radius="8" border="1"
+          <Column a-for="c in state.rootChoices" a-key={c.root} gap="2" padding="8,8" radius="6"
                   role="button" focusable a-bind:label={c.root} a-bind:selected={state.selectedRoot === c.root}
                   cursor="pointer" a-on:click={chooseRoot(c)}
-                  a-bind:border-color={theme.border} a-bind:background={theme.panel}>
+                  a-bind:background={state.selectedRoot === c.root ? theme.fillSelected : theme.panel}
+                  a-bind:hover-background={theme.fillHover}>
             <Row gap="6" align="center">
-              <Icon a-if={state.selectedRoot === c.root} name="check" font-size="12" a-bind:color={theme.successText || theme.fg} />
+              <Icon a-if={state.selectedRoot === c.root} name="check" font-size="12" a-bind:color={theme.successText} />
               <Icon a-if={state.selectedRoot !== c.root} name="circle" font-size="12" a-bind:color={theme.tertiary} />
               <Text font-size="12" single-line grow basis="0" min-width="0" a-bind:color={theme.fg}>{c.root}</Text>
               <Text font-size="11" a-bind:color={theme.tertiary}>{c.tag}</Text>
@@ -682,9 +678,9 @@ export const template = (
                 a-bind:color={theme.tertiary}>
             未找到匹配结果。可以换个关键词,或确认该工作区索引已构建完成。
           </Text>
-          <Column a-for="h in state.hits" a-key={hitLoc(h)} gap="3" padding="8,10" radius="8" border="1"
+          <Column a-for="h in state.hits" a-key={hitLoc(h)} gap="3" padding="8,8" radius="6"
                   role="button" focusable a-bind:label={hitLoc(h)} cursor="pointer" a-on:click={copyHit(h)}
-                  a-bind:border-color={theme.border} a-bind:background={theme.panel}>
+                  a-bind:hover-background={theme.fillHover}>
             <Row gap="8" align="center">
               <Text font-size="12" font-weight="600" single-line grow basis="0" min-width="0"
                     a-bind:color={theme.fg}>{hitLoc(h)}</Text>
@@ -692,6 +688,7 @@ export const template = (
             </Row>
             <Text a-if={h.snippet} font-size="12" max-lines="3" a-bind:color={theme.tertiary}>{h.snippet}</Text>
             <Text font-size="11" a-bind:color={theme.tertiary}>点击复制路径</Text>
+            <Divider a-bind:color={theme.divider} />
           </Column>
         </Column>
 

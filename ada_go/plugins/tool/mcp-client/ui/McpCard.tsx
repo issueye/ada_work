@@ -152,7 +152,7 @@ export default {
     }
 
     function testColor() {
-      return state.testOK ? (theme.tertiary || '#6E6E6E') : (theme.errorText || '#B93B12')
+      return state.testOK ? (theme.muted) : (theme.errorText)
     }
 
     async function probe(s) {
@@ -278,76 +278,104 @@ export default {
 
 export const template = (
 /* MCP 客户端整页(page.main):页头与返回栏由宿主画,这里画当前机器人的服务器列表。
-       配置保存在当前机器人的 .ada/mcp.json;保存后重启机器人进程生效。 */
+       配置保存在当前机器人的 .ada/mcp.json;保存后重启机器人进程生效。
+       统一骨架:行式列表 + 发丝线,不套卡片。 */
   <Column fill gap="0">
-    <Scroll fill-y grow>
-      <Column padding="16,24" gap="12">
-        <Row justify="space-between" align="center" gap="8">
+    <Scroll fill-y grow min-height="0">
+      <Column padding="16,24" gap="16">
+        <Row gap="8" align="center">
           <Text font-size="12" single-line grow basis="0" min-width="0" a-bind:color={theme.tertiary}>{state.pathText}</Text>
           <Button a-on:click={refresh}>刷新</Button>
           <PrimaryButton a-on:click={save}>保存</PrimaryButton>
         </Row>
-        <Text a-if={state.error !== ''} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>{state.error}</Text>
-        <Text a-if={state.status !== ''} font-size="12" a-bind:color={theme.tertiary}>{state.status}</Text>
+        <Text a-if={state.error !== ''} font-size="13" a-bind:color={theme.errorText}>{state.error}</Text>
+        <Text a-if={state.status !== ''} font-size="13" a-bind:color={theme.muted}>{state.status}</Text>
 
-        <Column a-if={state.available} gap="12">
-          <Text a-if={state.servers.length === 0} font-size="12" a-bind:color={theme.tertiary}>还没有配置 MCP 服务器。</Text>
-          <Column a-if={state.servers.length > 0} gap="8">
-            <Column a-for="s in state.servers" a-key={s.name} gap="8" padding="10,12" radius="12" border="1"
-                 a-bind:border-color={theme.border} a-bind:background={theme.elevated}
-                 transition="150" transition-ease="out" enter exit>
-              <Row gap="8" align="center">
-                <Column gap="2" grow basis="0" min-width="0">
-                  <Row gap="6" align="center">
-                    <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>{s.name}</Text>
-                    <Text a-if={!enabled(s)} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>已停用</Text>
+        <Column a-if={state.available} gap="16">
+          <Column gap="0">
+            <Row gap="8" align="center" padding="0,0,8,0">
+              <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>服务器</Text>
+              <Spacer />
+              <Text font-size="12" a-bind:color={theme.tertiary}>{state.servers.length} 个</Text>
+            </Row>
+            <Divider a-bind:color={theme.divider} />
+            <Text a-if={state.servers.length === 0} font-size="13" a-bind:color={theme.muted} padding="10,0">还没有配置 MCP 服务器。</Text>
+            <Column a-if={state.servers.length > 0} gap="0">
+              <Column a-for="s in state.servers" a-key={s.name} gap="0"
+                      transition="150" transition-ease="out" enter exit>
+                <Row gap="10" align="center" padding="9,8" radius="6"
+                     a-bind:hover-background={theme.fillHover}>
+                  <Text font-size="13" a-bind:color={enabled(s) ? theme.successText : theme.tertiary}>●</Text>
+                  <Column gap="2" grow basis="0" min-width="0">
+                    <Row gap="6" align="center">
+                      <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>{s.name}</Text>
+                      <Text a-if={!enabled(s)} font-size="12" a-bind:color={theme.errorText}>已停用</Text>
+                    </Row>
+                    <Text font-size="12" single-line a-bind:color={theme.muted}>{transport(s)}</Text>
+                    <Text a-if={headerCount(s) > 0} font-size="12" single-line a-bind:color={theme.tertiary}>请求头 {headerCount(s)} 项：{headerNames(s)}</Text>
+                    <Text a-if={state.testName === s.name} font-size="12" a-bind:color={testColor()}>{state.testText}</Text>
+                  </Column>
+                  <Row a-on:click={probe(s)} role="button" focusable a-bind:label={'测试 ' + s.name} padding="4,6" radius="6" cursor="pointer"
+                       a-bind:hover-background={theme.fillSelected}>
+                    <Text font-size="13" a-bind:color={theme.accentInk}>测试</Text>
                   </Row>
-                  <Text font-size="12" single-line a-bind:color={theme.tertiary}>{transport(s)}</Text>
-                  <Text a-if={headerCount(s) > 0} font-size="12" single-line a-bind:color={theme.tertiary}>请求头 {headerCount(s)} 项：{headerNames(s)}</Text>
-                  <Text a-if={state.testName === s.name} font-size="12" a-bind:color={testColor()}>{state.testText}</Text>
-                </Column>
-                <Button a-on:click={probe(s)}>测试</Button>
-                <Button a-if={!!s.url} a-on:click={toggleHeaders(s)}>编辑请求头</Button>
-                <Button a-if={enabled(s)} a-on:click={toggle(s)}>停用</Button>
-                <Button a-if={!enabled(s)} a-on:click={toggle(s)}>启用</Button>
-                <Button a-on:click={remove(s.name)}>删除</Button>
-              </Row>
-              <Column a-if={state.editHeader === s.name} gap="6" padding="10" radius="8"
-                      a-bind:background={theme.bg}>
-                <Text font-size="12" font-weight="600" a-bind:color={theme.fg}>HTTP 请求头</Text>
-                <Text font-size="12" a-bind:color={theme.tertiary}>值可写 $&#123;MCP_TOKEN&#125; 引用环境变量；保存后需重启机器人进程。</Text>
-                <Column a-if={state.editHeaders.length > 0} gap="6">
-                  <Row a-for="h in state.editHeaders" a-key={h.id} gap="6" align="center">
-                    <TextInput a-model={h.key} placeholder="请求头名称，如 X-API-Key" grow />
-                    <TextInput a-model={h.value} placeholder="请求头值，可用 ${VAR}" grow />
-                    <Button a-on:click={removeEditHeader(h.id)}>移除</Button>
+                  <Row a-if={!!s.url} a-on:click={toggleHeaders(s)} role="button" focusable a-bind:label={'编辑请求头 ' + s.name} padding="4,6" radius="6" cursor="pointer"
+                       a-bind:hover-background={theme.fillSelected}>
+                    <Text font-size="13" a-bind:color={theme.accentInk}>编辑请求头</Text>
                   </Row>
-                </Column>
-                <Text a-if={state.editHeaders.length === 0} font-size="12" a-bind:color={theme.tertiary}>还没有请求头，点「新增一行」填写名称与值。</Text>
-                <Text a-if={state.editHeaderError !== ''} font-size="12" a-bind:color={theme.errorText || '#B93B12'}>{state.editHeaderError}</Text>
-                <Row gap="6" align="center">
-                  <Button a-on:click={addEditHeader}>新增一行</Button>
-                  <Spacer />
-                  <Button a-on:click={cancelHeaders}>取消</Button>
-                  <PrimaryButton a-on:click={applyHeaders(s)}>完成</PrimaryButton>
+                  <Row a-if={enabled(s)} a-on:click={toggle(s)} role="button" focusable a-bind:label={'停用 ' + s.name} padding="4,6" radius="6" cursor="pointer"
+                       a-bind:hover-background={theme.fillSelected}>
+                    <Text font-size="13" a-bind:color={theme.accentInk}>停用</Text>
+                  </Row>
+                  <Row a-if={!enabled(s)} a-on:click={toggle(s)} role="button" focusable a-bind:label={'启用 ' + s.name} padding="4,6" radius="6" cursor="pointer"
+                       a-bind:hover-background={theme.fillSelected}>
+                    <Text font-size="13" a-bind:color={theme.accentInk}>启用</Text>
+                  </Row>
+                  <Row a-on:click={remove(s.name)} role="button" focusable a-bind:label={'删除 ' + s.name} padding="4,6" radius="6" cursor="pointer"
+                       a-bind:hover-background={theme.fillSelected}>
+                    <Text font-size="13" a-bind:color={theme.muted}>删除</Text>
+                  </Row>
                 </Row>
+                <Column a-if={state.editHeader === s.name} gap="8" padding="10,8,12,28">
+                  <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>HTTP 请求头</Text>
+                  <Text font-size="12" a-bind:color={theme.muted}>值可写 $&#123;MCP_TOKEN&#125; 引用环境变量；保存后需重启机器人进程。</Text>
+                  <Column a-if={state.editHeaders.length > 0} gap="6">
+                    <Row a-for="h in state.editHeaders" a-key={h.id} gap="6" align="center">
+                      <TextInput a-model={h.key} placeholder="请求头名称，如 X-API-Key" grow />
+                      <TextInput a-model={h.value} placeholder="请求头值，可用 ${VAR}" grow />
+                      <Button a-on:click={removeEditHeader(h.id)}>移除</Button>
+                    </Row>
+                  </Column>
+                  <Text a-if={state.editHeaders.length === 0} font-size="13" a-bind:color={theme.muted}>还没有请求头，点「新增一行」填写名称与值。</Text>
+                  <Text a-if={state.editHeaderError !== ''} font-size="13" a-bind:color={theme.errorText}>{state.editHeaderError}</Text>
+                  <Row gap="6" align="center">
+                    <Button a-on:click={addEditHeader}>新增一行</Button>
+                    <Spacer />
+                    <Button a-on:click={cancelHeaders}>取消</Button>
+                    <PrimaryButton a-on:click={applyHeaders(s)}>完成</PrimaryButton>
+                  </Row>
+                </Column>
+                <Divider a-bind:color={theme.divider} />
               </Column>
             </Column>
           </Column>
-          <Divider a-bind:color={theme.border} />
-          <Column gap="8">
-            <Text font-size="13" font-weight="600" a-bind:color={theme.fg}>新增服务器</Text>
-            <Row gap="6" align="center">
+
+          <Column gap="10">
+            <Column gap="0">
+              <Text font-size="13" font-weight="600" a-bind:color={theme.fg} padding="0,0,8,0">新增服务器</Text>
+              <Divider a-bind:color={theme.divider} />
+            </Column>
+            <Row gap="8" align="center">
               <TextInput a-model={state.newName} placeholder="名称,如 filesystem" grow />
               <TextInput a-model={state.newCommand} placeholder="stdio 命令,如 npx" grow />
             </Row>
-            <Row gap="6" align="center">
+            <Row gap="8" align="center">
               <TextInput a-model={state.newArgs} placeholder="stdio 参数,空格分隔" grow />
               <TextInput a-model={state.newURL} placeholder="HTTP URL" grow />
               <Button a-on:click={add}>添加</Button>
             </Row>
             <Row gap="6" align="center">
-              <Text font-size="12" a-bind:color={theme.tertiary}>HTTP 请求头（可选）</Text>
+              <Text font-size="13" a-bind:color={theme.muted}>HTTP 请求头（可选）</Text>
               <Spacer />
               <Button a-on:click={addNewHeader}>添加请求头</Button>
             </Row>
