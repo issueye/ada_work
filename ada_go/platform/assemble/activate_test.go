@@ -14,6 +14,7 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/assemble"
 	"github.com/issueye/ada_go_v2/platform/plugin"
+	"github.com/issueye/ada_plugin"
 )
 
 func writeManifest(t *testing.T, dir string, m map[string]any) string {
@@ -241,5 +242,43 @@ func TestActivateDisabledRefused(t *testing.T) {
 	_, err = act.Activate(context.Background(), assemble.ActivateRequest{Dir: dir})
 	if err == nil || !strings.Contains(err.Error(), "已被用户停用") {
 		t.Fatalf("停用插件应拒绝,实际 %v", err)
+	}
+}
+
+// command 指令贡献是权限面(批 2):新增/改标题相对已同意基线
+// 算扩大,consent 重新问;不变不扩大。host.inbox.record /
+// inbox.record 分别经 uiCapabilities/hostMethods 同口径扩大。
+func TestSurfaceCommandsConsentExpansion(t *testing.T) {
+	base := &plugin.Manifest{ID: "demo", Version: "0.1.0", Kind: "ui",
+		UI: &ada_plugin.Spec{APIVersion: 1, Entry: "E"}}
+	withCmd := &plugin.Manifest{ID: "demo", Version: "0.2.0", Kind: "ui",
+		UI: &ada_plugin.Spec{APIVersion: 1, Entry: "E",
+			Slots:        []ada_plugin.Slot{{Slot: "command", Component: "Cmd", Title: "导出"}},
+			Capabilities: []string{"host.inbox.record"}},
+		Host: []string{"host"}, HostMethods: []string{"inbox.record"}}
+	exp := assemble.SurfaceOf(withCmd).Expansion(assemble.SurfaceOf(base))
+	for _, want := range []string{"command:Cmd:导出", "ui:host.inbox.record", "hostMethods:inbox.record"} {
+		found := false
+		for _, e := range exp {
+			if e == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("扩大清单应含 %q,实际 %v", want, exp)
+		}
+	}
+	if assemble.SurfaceOf(withCmd).Empty() {
+		t.Error("带指令贡献的权限面不应为空")
+	}
+	renamed := *withCmd
+	renamedUI := *withCmd.UI
+	renamedUI.Slots = []ada_plugin.Slot{{Slot: "command", Component: "Cmd", Title: "摘要（压缩当前会话）"}}
+	renamed.UI = &renamedUI
+	if exp := assemble.SurfaceOf(&renamed).Expansion(assemble.SurfaceOf(withCmd)); len(exp) != 1 {
+		t.Errorf("改指令标题应算扩大(防冒充内置指令): %v", exp)
+	}
+	if exp := assemble.SurfaceOf(withCmd).Expansion(assemble.SurfaceOf(withCmd)); len(exp) != 0 {
+		t.Errorf("权限面不变不应扩大: %v", exp)
 	}
 }

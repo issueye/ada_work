@@ -46,6 +46,12 @@ func TestSpecValidateErrors(t *testing.T) {
 		"entry 不在组件表":  func(s *Spec) { s.Components = []string{"Other"} },
 		"槽位缺名字":        func(s *Spec) { s.Slots = []Slot{{Component: "HelloCard"}} },
 		"槽位缺组件":        func(s *Spec) { s.Slots = []Slot{{Slot: "sidebar.item"}} },
+		"槽位标题超限": func(s *Spec) {
+			s.Slots = []Slot{{Slot: "command", Component: "HelloCard", Title: strings.Repeat("题", SlotTitleMax+1)}}
+		},
+		"槽位说明超限": func(s *Spec) {
+			s.Slots = []Slot{{Slot: "command", Component: "HelloCard", Title: "指令", Description: strings.Repeat("说", SlotDescriptionMax+1)}}
+		},
 		"槽位重复": func(s *Spec) {
 			s.Slots = []Slot{{Slot: "s", Component: "HelloCard"}, {Slot: "s", Component: "HelloCard"}}
 		},

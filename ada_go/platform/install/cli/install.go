@@ -140,7 +140,8 @@ func (r Runner) Uninstall(args []string, out, errOut io.Writer) int {
 // caps(seam 调用授权)、host(TS 宿主命名空间白名单)、
 // hostMethods(ada:host.invoke 可调的宿主反向方法)、
 // ui.capabilities(桌面宿主服务白名单)、assets(将从外部域名下载
-// 大文件落盘)。只看 caps 会让 host:["shell","secrets"] 的插件
+// 大文件落盘)、command 指令贡献(在输入区面板新增可点入口,批 2)。
+// 只看 caps 会让 host:["shell","secrets"] 的插件
 // 绕过同意直接安装;assets 同理——下载来源与大小必须先经同意。
 type permissions struct {
 	caps        []string
@@ -148,6 +149,7 @@ type permissions struct {
 	hostMethods []string
 	ui          []string
 	assets      []ada_plugin.Asset
+	commands    []string
 }
 
 func permissionsOf(info *install.Info) permissions {
@@ -155,14 +157,25 @@ func permissionsOf(info *install.Info) permissions {
 		return permissions{}
 	}
 	m := info.Manifest
-	return permissions{caps: m.Caps, host: m.Host, hostMethods: m.HostMethods,
+	p := permissions{caps: m.Caps, host: m.Host, hostMethods: m.HostMethods,
 		ui: m.UICapabilities(), assets: m.Assets}
+	for _, slot := range m.UISlots() {
+		if slot.Slot != "command" {
+			continue
+		}
+		entry := slot.Component
+		if title := strings.TrimSpace(slot.Title); title != "" {
+			entry += ":" + title
+		}
+		p.commands = append(p.commands, entry)
+	}
+	return p
 }
 
-// any 报告是否声明了任一权限;五类全空才可免同意直接安装。
+// any 报告是否声明了任一权限;六类全空才可免同意直接安装。
 func (p permissions) any() bool {
 	return len(p.caps) > 0 || len(p.host) > 0 || len(p.hostMethods) > 0 ||
-		len(p.ui) > 0 || len(p.assets) > 0
+		len(p.ui) > 0 || len(p.assets) > 0 || len(p.commands) > 0
 }
 
 // permissionLines 把全部权限逐类展示(空类写「(无)」,不藏匿);
@@ -176,7 +189,8 @@ func permissionLines(info *install.Info) string {
 		return label + ": " + strings.Join(items, ", ") + "\n"
 	}
 	out := line("能力", p.caps) + line("宿主命名空间", p.host) +
-		line("宿主反向方法", p.hostMethods) + line("界面能力", p.ui)
+		line("宿主反向方法", p.hostMethods) + line("界面能力", p.ui) +
+		line("输入区指令", p.commands)
 	if len(p.assets) == 0 {
 		return out + "资产下载: (无)\n"
 	}
@@ -192,7 +206,7 @@ func permissionLines(info *install.Info) string {
 }
 
 // consent 是安装/升级共用的同意检查:声明任一权限(caps/host/
-// hostMethods/ui.capabilities/assets)的插件都需要 -yes;拒绝即不安装(调用方在
+// hostMethods/ui.capabilities/assets/command)的插件都需要 -yes;拒绝即不安装(调用方在
 // consent 报错时不会走到落盘)。无 caps 但有 host/ui/assets 同样拦截。
 func consent(info *install.Info, yes bool, out, errOut io.Writer) error {
 	if !permissionsOf(info).any() || yes {

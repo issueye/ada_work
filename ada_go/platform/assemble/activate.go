@@ -66,6 +66,13 @@ type Surface struct {
 	HostMethods    []string       `json:"hostMethods,omitempty"`
 	UICapabilities []string       `json:"uiCapabilities,omitempty"`
 	Assets         []plugin.Asset `json:"assets,omitempty"`
+	// Commands 是输入区指令贡献(command 槽位,批 2):此前该槽位
+	// 只注册不渲染,声明无效果;接线后它是在用户输入区面板里
+	// 新增一个可点入口并拿到当前会话回调,属权限面扩大——新增/
+	// 改名指令都要重新 consent,agent 不能自己批准。条目形如
+	// "<component>" 或 "<component>:<title>"(改标题也算变化,
+	// 防借已同意指令换文案冒充内置指令)。
+	Commands []string `json:"commands,omitempty"`
 }
 
 // SurfaceOf 从清单提取权限面(排序去重,比较与落盘都确定)。
@@ -83,13 +90,24 @@ func SurfaceOf(m *plugin.Manifest) Surface {
 		s.Assets = append([]plugin.Asset(nil), m.Assets...)
 		sort.Slice(s.Assets, func(i, j int) bool { return s.Assets[i].Name < s.Assets[j].Name })
 	}
+	for _, slot := range m.UISlots() {
+		if slot.Slot != "command" {
+			continue
+		}
+		entry := slot.Component
+		if title := strings.TrimSpace(slot.Title); title != "" {
+			entry += ":" + title
+		}
+		s.Commands = append(s.Commands, entry)
+	}
+	s.Commands = sortedUnique(s.Commands)
 	return s
 }
 
 // Empty 报告权限面为空:没有声明任何权限,按 install/Reloader
 // 口径不需要 consent(纯工具骨架即此形态)。
 func (s Surface) Empty() bool {
-	return len(s.Caps)+len(s.Host)+len(s.HostMethods)+len(s.UICapabilities)+len(s.Assets) == 0
+	return len(s.Caps)+len(s.Host)+len(s.HostMethods)+len(s.UICapabilities)+len(s.Assets)+len(s.Commands) == 0
 }
 
 // Expansion 列出 current 相对 baseline 新增的权限面条目
@@ -120,6 +138,7 @@ func (s Surface) Expansion(baseline Surface) []string {
 	add("host", baseline.Host, s.Host)
 	add("hostMethods", baseline.HostMethods, s.HostMethods)
 	add("ui", baseline.UICapabilities, s.UICapabilities)
+	add("command", baseline.Commands, s.Commands)
 	haveAssets := make(map[string]plugin.Asset, len(baseline.Assets))
 	for _, a := range baseline.Assets {
 		haveAssets[a.Name] = a
@@ -143,6 +162,7 @@ func (s Surface) Union(o Surface) Surface {
 		Host:           sortedUnique(append(append([]string(nil), s.Host...), o.Host...)),
 		HostMethods:    sortedUnique(append(append([]string(nil), s.HostMethods...), o.HostMethods...)),
 		UICapabilities: sortedUnique(append(append([]string(nil), s.UICapabilities...), o.UICapabilities...)),
+		Commands:       sortedUnique(append(append([]string(nil), s.Commands...), o.Commands...)),
 	}
 	byName := map[string]plugin.Asset{}
 	for _, a := range append(append([]plugin.Asset(nil), s.Assets...), o.Assets...) {

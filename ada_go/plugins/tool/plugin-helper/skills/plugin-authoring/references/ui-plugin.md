@@ -46,7 +46,7 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 | `composer.above.left` / `composer.above.center` / `composer.above.right` | 输入框上方浮动区左/中/右段 | 同上 |
 | `chat.header_action` | 会话头部 | 动作按钮(注意不是 `chat.header`) |
 | `settings.tab` | 设置页 | 插件自己的页签内容 |
-| `command` | 命令面板 | 命令条目 |
+| `command` | 输入区「+」指令面板 | 声明 `{slot, component, title, description?, order?}`;宿主与内置指令统一画菜单,选中后发 `command` 事件(§2.4) |
 | `bot.menu` | 机器人右键菜单 | 声明 `{slot, component, title}`;选中后宿主发 `bot.menu` 事件 |
 
 规则:**只声明槽位,不控制位置/尺寸/主题**;`slots[].width/height`
@@ -110,6 +110,49 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 也不在右侧能力栏里(能力栏默认收起时它仍显示)。任务面板 `todo-panel` 使用这个槽位,
 宿主给的浮列宽 288；它是 ambient 卡,没有计划时整卡不渲染。
 
+### 2.4 输入区指令(`command`)
+
+插件往输入框附件旁「+」指令面板贡献一条指令,声明形态与
+`bot.menu` 一致(清单声明 + 事件回调),宿主统一画菜单:
+
+```json
+"ui": { "slots": [
+  { "slot": "command", "component": "ExportCmd",
+    "title": "导出当前会话", "description": "把当前会话导出为 Markdown", "order": 10 }
+] }
+```
+
+```tsx
+setup(props, ctx) {
+  ctx.on('command', function (payload) {
+    // payload = { component: 'ExportCmd', session: {id, botId, execMode, kind, brief?} }
+    if (payload.component !== 'ExportCmd') return
+    // 执行:开自己的 dialog.layer/page.main,或调 host.* 服务
+  })
+  return { theme: ctx.theme() }
+}
+```
+
+规则:
+
+- `title` 是菜单文案(≤60 字,缺省用组件名),`description`
+  是说明行(≤120 字,缺省宿主用「插件 <id>」兜底;有说明时
+  宿主仍在行尾标来源插件);`order` 决定插件指令之间排序,
+  内置指令恒在前,插件不能改序/抢位;
+- 组件本身**不渲染**(占位,同 `bot.menu`):真正界面放
+  `dialog.layer`/`page.main`/`drawer.right`,回调里打开;
+  一个插件多条指令就声明多个 `command` 槽位(组件可共用,
+  靠 `payload.component` 分流);
+- 键盘上下/回车/Esc、窄窗、单层浮层都由宿主面板统一处理;
+  触发失败宿主 toast 明示,成功 toast 报已触发——执行结果
+  由插件自己的界面或收件箱(§3.2)反馈,不要指望面板替你
+  展示进度;
+- `ctx.emitHost('command', …)` **不受支持**(command 是宿主
+  →插件的回调,不是插件→宿主事件),发了只会在宿主日志里
+  被明示拒绝;
+- 指令贡献是权限面:新增/改标题相对已同意基线算扩大,
+  consent 重新问(见 SKILL §六.4),agent 不能自批。
+
 ## 3. 能力白名单(默认拒绝)
 
 - `ctx.api.call(service, method, ...)` 先查 `plugin.json` 的 `ui.capabilities`;
@@ -139,6 +182,7 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
 | `host.chat.read` | `{botId, sessionId?, allSessions?}` | 最近消息;sessionId=0 取最近会话 |
 | `host.settings.get` | — | `{name,enterToSend,provider,model,endpoint}`(脱敏,不含 API Key) |
 | `host.context.insert` | `{sessionId, text, source}` | bool;往当前回合插上下文并留注入记录 |
+| `host.inbox.record` | `{pluginId, kind, key?, title, detail?}` | `{recorded, kind, key}`;里程碑进收件箱(§3.2) |
 | `host.todo.get` | — | `{sessionId,title,done,total,steps:[{content,status,...}]}` |
 | `host.usage.get` | — | `{active,sessionId,inputTokens,outputTokens,cacheRead,lastInputTokens,lastCacheRead,contextUsed,contextWindow,model}` |
 | `host.review.get` | — | `{sessionId,botId,botName,known,available,latest?}` |
@@ -202,6 +246,36 @@ brief,无契约时 props 无 brief 键)、宿主 `session` 事件(当前会话�
 §4);总线 turn 事件 attrs 带 `execMode/kind/briefGoal/briefKind` 可用
 where 过滤(见 `references/fullstack.md`)。
 
+### 3.2 里程碑进收件箱(`host.inbox.record`)
+
+把插件自己的里程碑报进后台任务收件箱:宿主去重、合并汇报到
+主会话、静默时段只攒不弹、通知可关——策略全留宿主,插件只供
+内容。与 toast 的区别:toast 瞬时消失,收件箱留痕且合并。
+
+```ts
+ctx.api.call('host', 'inbox.record', {
+  pluginId: 'my-plugin',      // 固定写自己的 id,宿主核对已装载
+  kind: 'export-done',        // 本地 kind,宿主落成 plugin:my-plugin/export-done
+  key: 'job-42',              // 去重键:同插件同 key 只记一次;缺省不去重
+  title: '导出完成',           // 必填,≤120 字
+  detail: '共 3 个文件',       // 可选,≤300 字
+})
+// 返回 { recorded: true, kind: 'plugin:my-plugin/export-done', key: 'plugin:my-plugin:job-42' }
+// recorded:false = 同 key 已记过(去重命中,不是失败)
+```
+
+边界(违反明示报错,不静默丢弃):
+
+- `kind` 只报本地 kind(小写字母开头、字母/数字/连字符、≤32):
+  带 `plugin:` 前缀或 `/` 直接拒绝——报不出宿主种类
+  (done/failed…),也报不了别的插件的 kind;
+- `pluginId` 必须是已装载插件(冒充未装载 id 被拒);归属
+  当前会话的机器人,不能选目标机器人跨投;
+- 标题/正文超限报错不截断;`key` ≤64(字母/数字/._-)。
+- 声明:`ui.capabilities` 加 `host.inbox.record`(权限面
+  扩大,consent 重新问)。agent 侧对应面是反向方法
+  `inbox.record`(见 `references/host-methods.md` §5)。
+
 ## 4. 事件
 
 | 方向 | 写法 | 实际事件名 |
@@ -211,14 +285,16 @@ where 过滤(见 `references/fullstack.md`)。
 
 - 宿主 → 插件的已知事件(`ctx.on`):`open`(托盘/入口打开:弹窗类自己弹、
   整页/抽屉/独立窗口刷新)、`close`(整页/抽屉被收回,清内部 open 状态)、
-  `window.close`(独立窗口关闭,停轮询)、`bus.event`(总线有新消息,只带
+  `window.close`(独立窗口关闭,停轮询)、`command`(输入区指令被选中,带 `{component, session}`,见 §2.4)、
+  `bus.event`(总线有新消息,只带
   订阅 id 与队列深度,正文用 `host.bus.poll` 拉)、`bot.menu`(右键菜单
   选中,带机器人信息)、`session`(当前会话切换,或其模式/契约变化;
   载荷 `{id,title,execMode,kind,brief?}`,见 §3.1)、`todo`/`usage`/
   `review`(当前会话计划/用量/回顾变化,载荷同 `host.todo.get` 等);
   `chat.result`/`pet.style` 是宠物专用事件。
 - 插件 → 宿主的已知事件(`ctx.emitHost`):`page.open`/`page.close`、
-  `drawer.open`/`drawer.close`;其余 emitHost 事件宿主不处理,不要自创。
+  `drawer.open`/`drawer.close`;其余 emitHost 事件宿主不处理,不要自创
+  (`command` 尤其不是 emitHost 事件,见 §2.4)。
 - `ctx.on` **自动**只订阅自己命名空间的事件;插件之间默认不能通信(需要协作由宿主中转);
 - `ctx.emit` 只用于插件内部组件树(父组件),不出插件。
 - **全栈数据通道**:agent 侧工具与面板之间没有直连,走宿主总线——工具

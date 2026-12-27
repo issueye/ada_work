@@ -27,6 +27,8 @@ var (
 // Slot 是插件往宿主界面投放的一个槽位贡献。
 //
 // 插件只声明「放哪个槽位、用哪个组件」;位置、尺寸、主题、顺序由宿主决定。
+// Title/Description 是宿主画菜单类贡献(bot.menu 菜单项、command
+// 输入区指令)时用的文案:宿主统一画,插件只供文本,不自绘行。
 type Slot struct {
 	Slot      string `json:"slot"`
 	Component string `json:"component"`
@@ -34,7 +36,17 @@ type Slot struct {
 	Width     int    `json:"width,omitempty"`
 	Height    int    `json:"height,omitempty"`
 	Title     string `json:"title,omitempty"`
+	// Description 是菜单/指令行的副文案(command 指令面板的说明行);
+	// 缺省时宿主用「来自插件 <id>」兜底,不留空行。
+	Description string `json:"description,omitempty"`
 }
+
+// SlotTitleMax/SlotDescriptionMax 是槽位文案限长(rune):菜单行与
+// 指令面板是单行展示,超限在校验期报错,不靠宿主截断静默吞字。
+const (
+	SlotTitleMax       = 60
+	SlotDescriptionMax = 120
+)
 
 // Spec 是 plugin.json 的 ui 段:一个插件最多一个 UI 功能包。
 type Spec struct {
@@ -94,6 +106,12 @@ func (s *Spec) Validate() error {
 		}
 		if c.Order < 0 || c.Width < 0 || c.Height < 0 {
 			return fmt.Errorf("ui: slots[%d] 的 order/尺寸不能为负", i)
+		}
+		if n := len([]rune(strings.TrimSpace(c.Title))); n > SlotTitleMax {
+			return fmt.Errorf("ui: slots[%d] 的 title %d 字超过上限 %d", i, n, SlotTitleMax)
+		}
+		if n := len([]rune(strings.TrimSpace(c.Description))); n > SlotDescriptionMax {
+			return fmt.Errorf("ui: slots[%d] 的 description %d 字超过上限 %d", i, n, SlotDescriptionMax)
 		}
 		key := c.Slot + "/" + c.Component
 		if seenSlot[key] {

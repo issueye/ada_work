@@ -231,6 +231,20 @@ var helloExtensions = []helloExtension{
 		},
 	},
 	{
+		// 里程碑进收件箱(批 2):agent 侧插件把自己的里程碑报进
+		// 后台任务收件箱,去重/合并/静默/上限留宿主;kind 命名
+		// 空间化 plugin:<id>/<kind>,归属会话绑定的机器人。只在
+		// 桌面声明(收件箱是桌面状态,网关不聚合),与 bus 同口径。
+		Names:   []string{"inbox"},
+		Declare: sideDesktop,
+		Methods: []string{"inbox.record"},
+		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
+			reg.Handle("inbox.record", func(_ context.Context, params json.RawMessage) (any, error) {
+				return s.rpcInboxRecord(r, params)
+			})
+		},
+	},
+	{
 		// 消息总线:发布/订阅/取走。身份由会话绑定决定,模型只能选
 		// 主题与内容。
 		Names:   []string{"bus"},

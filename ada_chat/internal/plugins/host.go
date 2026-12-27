@@ -113,6 +113,20 @@ const (
 // EventBotMenu 是宿主 → 插件的「机器人右键菜单被选中」事件。
 const EventBotMenu = "bot.menu"
 
+// EventCommand 是宿主 → 插件的「输入区指令被选中」事件（批 2
+// 接线 command 槽位）：插件在 ui.slots 里用
+// { slot: "command", component, title, description?, order? }
+// 声明一条输入区指令，宿主在「+」指令面板里与内置指令统一画
+// 菜单（标题/说明/排序），选中后 EmitTo(plugin, "command",
+// { component, session }) 回调插件，形态与 bot.menu 一致；
+// 组件本身不渲染（占位），真正界面放 dialog.layer/page.main。
+// 此前 command 槽位只注册不渲染、emit 只落日志，是半成品静默
+// 无效果；本批接线后声明即生效，不再留死槽位。
+const EventCommand = "command"
+
+// SlotCommand 是输入区指令槽位名（ada_t 标准槽位 command）。
+const SlotCommand = plugin.SlotCommand
+
 // EventBusMessage 是宿主 → 插件的「订阅有新消息」通知。JSON 只带订阅 id 与
 // 队列深度，正文由插件调用 host.bus.poll 取走：同一条消息只有一条投递路径。
 const EventBusMessage = "bus.event"
@@ -207,6 +221,21 @@ type BusPollInput struct {
 	PluginID       string `json:"pluginId"`
 	SubscriptionID string `json:"subscriptionId,omitempty"`
 	Limit          int    `json:"limit,omitempty"`
+}
+
+// InboxRecordInput 是 host.inbox.record 的入参：插件把自己的
+// 里程碑报进后台任务收件箱。pluginId 固定写插件自己的 id
+// （宿主核对已装载，冒充未装载插件会被拒）；kind 只报本地
+// kind，宿主命名空间化为 plugin:<id>/<kind>；key 是去重键
+// （缺省不去重）。归属当前会话的机器人，作者面不给 botId/
+// sessionId——不能跨机器人投递。校验/去重/合并/静默口径见
+// app.RecordPluginInbox 与技能 ui-plugin.md。
+type InboxRecordInput struct {
+	PluginID string `json:"pluginId"`
+	Kind     string `json:"kind"`
+	Key      string `json:"key,omitempty"`
+	Title    string `json:"title"`
+	Detail   string `json:"detail,omitempty"`
 }
 
 // SessionInfo 是暴露给插件的会话摘要。
@@ -1066,6 +1095,52 @@ func (h *Host) ActivateBotMenu(entry BotMenuEntry, bot BotInfo) error {
 	})
 }
 
+// CommandEntry 是宿主从 command 槽位读出的一条插件输入区指令。
+type CommandEntry struct {
+	PluginID  string
+	Component string
+	Label     string
+	Desc      string
+	Order     int
+}
+
+// CommandEntries 返回插件贡献的输入区指令，按 order/id 排序
+// （SlotViews 已排序）。宿主指令面板把它们追加在内置指令之后
+// 统一画；单槽位停用的插件指令不出现（slotViews 已过滤）。
+func (h *Host) CommandEntries() []CommandEntry {
+	if h == nil {
+		return nil
+	}
+	views := h.slotViews(SlotCommand)
+	out := make([]CommandEntry, 0, len(views))
+	for _, v := range views {
+		label := strings.TrimSpace(v.Title)
+		if label == "" {
+			label = v.Component
+		}
+		out = append(out, CommandEntry{
+			PluginID: v.Plugin, Component: v.Component, Label: label,
+			Desc: strings.TrimSpace(v.Description), Order: v.Order,
+		})
+	}
+	return out
+}
+
+// ActivateCommand 把选中的指令交给插件；插件用
+// ctx.on("command", fn) 接收，载荷 {component, session}，
+// session 是当前会话摘要（含 execMode/kind/brief 模式投影，
+// 无当前会话时 id=0）。插件未装载/已卸载时 EmitTo 报错，
+// 调用方必须明示给用户，不静默吞掉。
+func (h *Host) ActivateCommand(entry CommandEntry) error {
+	if h == nil {
+		return fmt.Errorf("插件宿主不可用")
+	}
+	return h.adat.EmitTo(entry.PluginID, EventCommand, map[string]any{
+		"component": entry.Component,
+		"session":   activeSessionInfo(h.snapshot()),
+	})
+}
+
 func (h *Host) snapshot() *Snapshot {
 	if s := h.snap.Load(); s != nil {
 		return s
@@ -1119,6 +1194,8 @@ func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "bus.poll", h.busPoll)
 	// 插入上下文的口子：插件和宿主走同一个入口，聊天里统一显示成上下文注入行。
 	_ = h.adat.ExposeHost("host", "context.insert", h.insertContext)
+	// 里程碑进收件箱：插件只供内容，去重/合并/静默/上限留宿主。
+	_ = h.adat.ExposeHost("host", "inbox.record", h.inboxRecord)
 	_ = h.adat.ExposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
 	_ = h.adat.ExposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
 	_ = h.adat.ExposeHost("host", "review.get", func() ReviewStatusInfo { return h.snapshot().Review })
@@ -1235,6 +1312,36 @@ func (h *Host) insertContext(in InsertContextInput) (bool, error) {
 	return true, nil
 }
 
+// inboxRecord 是 host.inbox.record 的实现：核对 pluginId 已
+// 装载（与 bus.* 自报 id 的区别：收件箱条目会以插件名义进
+// 合并汇报，冒充未装载插件必须拒），归属当前会话的机器人。
+func (h *Host) inboxRecord(in InboxRecordInput) (app.PluginInboxResult, error) {
+	pluginID := strings.TrimSpace(in.PluginID)
+	if pluginID == "" {
+		return app.PluginInboxResult{}, fmt.Errorf("inbox.record: pluginId 不能为空（写插件自己的 id）")
+	}
+	if _, ok := h.adat.PluginInfo(pluginID); !ok {
+		return app.PluginInboxResult{}, fmt.Errorf("inbox.record: 插件 %s 未装载，不能以它的名义报里程碑", pluginID)
+	}
+	var (
+		out app.PluginInboxResult
+		err error
+	)
+	if !h.onUI(func() {
+		sessionID := 0
+		if cur := h.app.Current(); cur != nil {
+			sessionID = cur.ID
+		}
+		out, err = h.app.RecordPluginInbox(app.PluginInboxInput{
+			PluginID: pluginID, Kind: in.Kind, Key: in.Key,
+			Title: in.Title, Detail: in.Detail, SessionID: sessionID,
+		})
+	}) {
+		return app.PluginInboxResult{}, fmt.Errorf("宿主忙，里程碑未记录")
+	}
+	return out, err
+}
+
 // onUI 把 fn 送到 UI 线程并等待完成(超时只记日志,不阻塞 JS loop 太久)。
 // UI 线程从不反向等待 JS loop(主题走异步),因此不会互相死锁。
 // onUI 把一段访问 App 的操作排到 UI 线程并等它执行完;返回 false 表示等了 2 秒
@@ -1265,8 +1372,11 @@ func (h *Host) onPluginEvent(pluginID, event string, payload any) {
 		// 只认发件人自己的槽位:A 插件不能替 B 插件开抽屉。
 		// 同一个插件重复 open 是幂等的(插件常常在挂载时就请求一次)。
 		h.setSlotOwner(event, pluginID)
-	case "command":
-		log.Printf("[plugin:%s] command %v", pluginID, payload)
+	case EventCommand:
+		// command 是宿主 → 插件的指令回调（ctx.on("command")），
+		// 不是插件 → 宿主的 emitHost 事件。此前这里只落日志，
+		// 插件以为发出了指令却什么都不发生；现在明示拒绝口径。
+		log.Printf("[plugin:%s] emitHost(\"command\") 不受支持:指令在 plugin.json ui.slots 声明 {slot:\"command\",component,title},选中后宿主回调 ctx.on(\"command\")", pluginID)
 	default:
 		log.Printf("[plugin:%s] event %s %v", pluginID, event, payload)
 	}

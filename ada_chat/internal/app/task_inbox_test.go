@@ -297,3 +297,111 @@ func TestInboxPersistedAcrossRestore(t *testing.T) {
 		t.Fatalf("id 计数应抬到条目 id 之上: nextID=%d entry=%d", b.nextID, b.Inbox[0].ID)
 	}
 }
+
+// 插件里程碑(批 2):kind 命名空间化、Key 去重、归属当前机器人、
+// 合并汇报沿用宿主策略;非法 kind/超限/跨机器人明示拒绝。
+func TestRecordPluginInbox(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
+	a := inboxApp(t)
+	a.ActiveID = 10
+	main := a.MainSession(1)
+
+	res, err := a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "demo-tool", Kind: "export-done", Key: "job-1",
+		Title: "导出完成", Detail: "共 3 个文件", SessionID: 10,
+	})
+	if err != nil || !res.Recorded || res.Kind != "plugin:demo-tool/export-done" || res.Key != "plugin:demo-tool:job-1" {
+		t.Fatalf("首次记录应成功并命名空间化: %+v err=%v", res, err)
+	}
+	if len(a.Inbox) != 1 || a.Inbox[0].Kind != "plugin:demo-tool/export-done" || a.Inbox[0].BotID != 1 {
+		t.Fatalf("条目应归当前机器人且 kind 命名空间化: %+v", a.Inbox)
+	}
+	if got := InboxKindLabel(a.Inbox[0].Kind); got != "插件 demo-tool" {
+		t.Fatalf("插件 kind 标签应报来源: %q", got)
+	}
+	// 主会话空闲:合并汇报一条,带插件来源标签。
+	if digests := digestMessages(main); len(digests) != 1 ||
+		!strings.Contains(digests[0].Text, "[插件 demo-tool] 导出完成") {
+		t.Fatalf("应合并汇报一条: %v", digests)
+	}
+
+	// 同插件同 Key 去重;别的插件同 Key 是另一条(命名空间隔离)。
+	res, err = a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "demo-tool", Kind: "export-done", Key: "job-1", Title: "导出完成", SessionID: 10,
+	})
+	if err != nil || res.Recorded || len(a.Inbox) != 1 {
+		t.Fatalf("同 Key 应去重: %+v inbox=%d err=%v", res, len(a.Inbox), err)
+	}
+	res, err = a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "other-tool", Kind: "export-done", Key: "job-1", Title: "别的导出", SessionID: 10,
+	})
+	if err != nil || !res.Recorded || len(a.Inbox) != 2 {
+		t.Fatalf("别的插件同 Key 不应被去重: %+v inbox=%d err=%v", res, len(a.Inbox), err)
+	}
+	// 无 Key 不去重(每次一条,仍受合并/上限约束)。
+	for i := 0; i < 2; i++ {
+		res, err = a.RecordPluginInbox(PluginInboxInput{
+			PluginID: "demo-tool", Kind: "ping", Title: "心跳里程碑", SessionID: 10,
+		})
+		if err != nil || !res.Recorded {
+			t.Fatalf("无 Key 应每次记录: %+v err=%v", res, err)
+		}
+	}
+
+	// 非法输入明示拒绝,不静默丢弃、不落条目。
+	before := len(a.Inbox)
+	for name, in := range map[string]PluginInboxInput{
+		"宿主 kind 冒充":  {PluginID: "demo-tool", Kind: "plugin:demo-tool/done", Title: "x", SessionID: 10},
+		"带斜杠 kind":    {PluginID: "demo-tool", Kind: "a/b", Title: "x", SessionID: 10},
+		"大写 kind":     {PluginID: "demo-tool", Kind: "Done", Title: "x", SessionID: 10},
+		"空 kind":      {PluginID: "demo-tool", Title: "x", SessionID: 10},
+		"非法 pluginId": {PluginID: "Demo_Tool", Kind: "done", Title: "x", SessionID: 10},
+		"空标题":         {PluginID: "demo-tool", Kind: "done", SessionID: 10},
+		"标题超限":        {PluginID: "demo-tool", Kind: "done", Title: strings.Repeat("题", PluginInboxTitleMax+1), SessionID: 10},
+		"正文超限":        {PluginID: "demo-tool", Kind: "done", Title: "x", Detail: strings.Repeat("文", PluginInboxDetailMax+1), SessionID: 10},
+		"key 非法":      {PluginID: "demo-tool", Kind: "done", Key: "a/b", Title: "x", SessionID: 10},
+		"跨机器人":        {PluginID: "demo-tool", Kind: "done", Title: "x", SessionID: 10, BotID: 2},
+		"无归属":         {PluginID: "demo-tool", Kind: "done", Title: "x"},
+		"会话不存在":       {PluginID: "demo-tool", Kind: "done", Title: "x", SessionID: 999},
+	} {
+		if _, err := a.RecordPluginInbox(in); err == nil {
+			t.Errorf("%s 应明示拒绝", name)
+		}
+	}
+	if len(a.Inbox) != before {
+		t.Fatalf("非法输入不应落条目: %d -> %d", before, len(a.Inbox))
+	}
+
+	// 任务会话归 leader(与宿主里程碑同口径)。
+	res, err = a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "demo-tool", Kind: "step", Key: "s1", Title: "任务内里程碑", SessionID: 30, Turn: 31,
+	})
+	if err != nil || !res.Recorded {
+		t.Fatalf("任务会话里程碑应记录: %+v err=%v", res, err)
+	}
+	last := a.Inbox[len(a.Inbox)-1]
+	if last.BotID != 1 || last.TaskID != 99 {
+		t.Fatalf("任务会话条目应归 leader: %+v", last)
+	}
+}
+
+// 插件里程碑受静默时段/通知关闭约束:只攒不弹,不绕过宿主策略。
+func TestRecordPluginInboxQuietAndOff(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
+	a := inboxApp(t) // now=15:00
+	a.ActiveID = 10
+	a.Prefs.InboxQuiet = "14-16"
+	if _, err := a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "demo-tool", Kind: "done", Key: "q1", Title: "静默期里程碑", SessionID: 10,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(digestMessages(a.MainSession(1))) != 0 || a.InboxPending() != 1 {
+		t.Fatalf("静默时段应只攒不弹: pending=%d", a.InboxPending())
+	}
+	a.Prefs.InboxQuiet = ""
+	a.Prefs.InboxNotifyOff = true
+	if n := a.FlushInbox(); n != 0 || a.InboxPending() != 1 {
+		t.Fatalf("通知关闭应只记录不汇报: n=%d pending=%d", n, a.InboxPending())
+	}
+}

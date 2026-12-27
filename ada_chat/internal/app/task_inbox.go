@@ -48,7 +48,13 @@ const (
 )
 
 // InboxKindLabel 是里程碑种类的中文名，界面与合并汇报共用。
+// 插件里程碑 kind 形如 plugin:<插件id>/<本地kind>，标签只报来源
+// 插件——本地 kind 是插件自己的词表，宿主不翻译、不冒充宿主种类。
 func InboxKindLabel(kind string) string {
+	if id, _, ok := strings.Cut(strings.TrimPrefix(kind, "plugin:"), "/"); ok &&
+		strings.HasPrefix(kind, "plugin:") && id != "" {
+		return "插件 " + id
+	}
 	switch kind {
 	case InboxPlan:
 		return "计划确认"
@@ -546,6 +552,167 @@ func (a *App) recordDecisionInbox(botID, turn int, key, title, detail string) {
 func inboxKeyHash(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:6])
+}
+
+// —— 插件里程碑贡献（批 2）——
+//
+// 第三方插件经 host.inbox.record（UI 插件）/ inbox.record（agent
+// 侧反向方法）把自己的里程碑报进收件箱。分工：插件只供内容
+// （本地 kind/标题/正文/去重键），状态真相与策略留宿主——
+//   - kind 命名空间化：插件只报本地 kind，宿主落成
+//     plugin:<插件id>/<本地kind>，报不出宿主种类（done/failed…），
+//     也报不了别的插件的 kind；
+//   - 归属当前机器人：BotID/SessionID 由宿主按当前会话/会话绑定
+//     填，插件自带的目标与会话不一致时明示拒绝，不跨机器人投递；
+//   - 去重/合并/静默时段/上限沿用收件箱既有策略（Key 去重、
+//     FlushInbox 合并汇报、inboxCap），插件不能改序/改判定；
+//   - 标题/正文限长在入口校验，超限明示报错，不静默截断。
+
+// PluginInboxInput 是插件里程碑的入参。Kind 是插件本地 kind
+// （小写字母开头，字母/数字/连字符，≤32），不要带 plugin: 前缀，
+// 宿主负责命名空间化。Key 是插件自己的去重键（≤64，字母/数字/
+// ._-）：同一插件同 Key 只记一次；缺省不去重（每次一条，仍受
+// 合并汇报与上限约束）。BotID/SessionID 由宿主调用方填归属，
+// 插件作者面不暴露这两个字段。
+type PluginInboxInput struct {
+	PluginID  string
+	Kind      string
+	Key       string
+	Title     string
+	Detail    string
+	BotID     int
+	SessionID int
+	Turn      int
+}
+
+// PluginInboxResult 是记录结果：Recorded=false 表示同 Key 已记过
+// （去重命中，不是失败）；Kind/Key 是宿主命名空间化后的全名，
+// 作者可据此对照收件箱条目。
+type PluginInboxResult struct {
+	Recorded bool   `json:"recorded"`
+	Kind     string `json:"kind"`
+	Key      string `json:"key"`
+}
+
+// 插件里程碑限长（rune），与 recordInbox 的落盘截断同值：入口
+// 先校验，超限报错而不是截断后落盘。
+const (
+	PluginInboxTitleMax  = 120
+	PluginInboxDetailMax = 300
+)
+
+// RecordPluginInbox 校验并记录一条插件里程碑，随后尝试合并汇报
+// （忙碌/静默/关闭/合并窗口内只攒不弹，与宿主里程碑同口径）。
+// 非法输入一律明示报错，不静默丢弃。
+func (a *App) RecordPluginInbox(in PluginInboxInput) (PluginInboxResult, error) {
+	pluginID := strings.TrimSpace(in.PluginID)
+	if !validPluginInboxID(pluginID) {
+		return PluginInboxResult{}, fmt.Errorf("inbox.record: pluginId %q 非法（kebab-case 插件 id）", in.PluginID)
+	}
+	kind := strings.TrimSpace(in.Kind)
+	if !validPluginInboxKind(kind) {
+		return PluginInboxResult{}, fmt.Errorf(
+			"inbox.record: kind %q 非法（只报本地 kind：小写字母开头、字母/数字/连字符、≤32，不要带 plugin: 前缀，宿主会命名空间化为 plugin:%s/<kind>）",
+			in.Kind, pluginID)
+	}
+	key := strings.TrimSpace(in.Key)
+	if key != "" && !validPluginInboxKey(key) {
+		return PluginInboxResult{}, fmt.Errorf("inbox.record: key %q 非法（≤64，字母/数字/._-）", in.Key)
+	}
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		return PluginInboxResult{}, fmt.Errorf("inbox.record: title 不能为空")
+	}
+	if n := len([]rune(title)); n > PluginInboxTitleMax {
+		return PluginInboxResult{}, fmt.Errorf("inbox.record: title %d 字超过上限 %d", n, PluginInboxTitleMax)
+	}
+	detail := strings.TrimSpace(in.Detail)
+	if n := len([]rune(detail)); n > PluginInboxDetailMax {
+		return PluginInboxResult{}, fmt.Errorf("inbox.record: detail %d 字超过上限 %d", n, PluginInboxDetailMax)
+	}
+	// 归属：会话优先（任务会话归 leader），与 BotID 不一致明示拒绝。
+	botID := in.BotID
+	taskID := 0
+	if in.SessionID != 0 {
+		s := a.SessionByID(in.SessionID)
+		if s == nil {
+			return PluginInboxResult{}, fmt.Errorf("inbox.record: 会话 %d 不存在", in.SessionID)
+		}
+		owner := a.inboxOwnerBot(s)
+		if botID != 0 && botID != owner {
+			return PluginInboxResult{}, fmt.Errorf(
+				"inbox.record: 归属机器人 %d 与当前会话所属机器人 %d 不一致，插件里程碑只能归当前机器人", botID, owner)
+		}
+		botID = owner
+		taskID = s.TaskID
+	}
+	if botID == 0 || a.BotByID(botID) == nil {
+		return PluginInboxResult{}, fmt.Errorf("inbox.record: 归属机器人未知（当前没有可用会话），里程碑未记录")
+	}
+	fullKind := "plugin:" + pluginID + "/" + kind
+	fullKey := ""
+	if key != "" {
+		fullKey = "plugin:" + pluginID + ":" + key
+	} else {
+		fullKey = fmt.Sprintf("plugin:%s:auto:%d", pluginID, a.id())
+	}
+	recorded := a.recordInbox(InboxEntry{
+		Key:       fullKey,
+		Kind:      fullKind,
+		BotID:     botID,
+		SessionID: in.SessionID,
+		Turn:      in.Turn,
+		TaskID:    taskID,
+		Title:     title,
+		Detail:    detail,
+	})
+	if recorded {
+		a.FlushInbox()
+	}
+	return PluginInboxResult{Recorded: recorded, Kind: fullKind, Key: fullKey}, nil
+}
+
+func validPluginInboxID(id string) bool {
+	if len(id) == 0 || len(id) > 64 || id[0] < 'a' || id[0] > 'z' {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' {
+			continue
+		}
+		return false
+	}
+	return !strings.HasSuffix(id, "-") && !strings.Contains(id, "--")
+}
+
+func validPluginInboxKind(kind string) bool {
+	if len(kind) == 0 || len(kind) > 32 || kind[0] < 'a' || kind[0] > 'z' {
+		return false
+	}
+	for i := 0; i < len(kind); i++ {
+		c := kind[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' {
+			continue
+		}
+		return false
+	}
+	return !strings.HasSuffix(kind, "-")
+}
+
+func validPluginInboxKey(key string) bool {
+	if len(key) > 64 {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // normalizeInbox 恢复时清洗收件箱：丢空条目/无 Key 条目、按 Key

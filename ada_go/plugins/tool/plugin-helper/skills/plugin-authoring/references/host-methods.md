@@ -83,7 +83,37 @@
 | `index.touch` | `{root, paths}` | 写后通知索引增量更新 |
 | `index.status` | `{root}` | 索引状态 |
 
-## 5. plugin.activate(不要直调)
+## 5. inbox.record(里程碑进收件箱)
+
+把插件自己的里程碑(关键产出/阶段完成/需用户知道的结果)报进
+桌面后台任务收件箱,宿主按收件箱策略去重、合并汇报、静默时段
+只攒不弹——与 `notify`(只弹一条 toast、不落收件箱、不合并)
+的区别就在这里:要留痕、要合并汇报用 `inbox.record`,瞬时
+提示用 notify。普通工具流水不要报,只报里程碑。
+
+| 方法 | params | 返回 |
+|---|---|---|
+| `inbox.record` | `{pluginId, kind, key?, title, detail?}` | `{recorded, kind, key}`(kind/key 是命名空间化后的全名) |
+
+- `pluginId` 写插件自己的 id;`kind` 只报**本地 kind**(小写
+  字母开头、字母/数字/连字符、≤32),宿主落成
+  `plugin:<pluginId>/<kind>`——报不出宿主种类(done/failed…),
+  带 `plugin:` 前缀或 `/` 的 kind 直接报错;
+- `key` 是去重键(≤64,字母/数字/._-):同一插件同 key 只记
+  一次,重复调用返回 `recorded:false`(不是失败);缺省不去重,
+  每次一条(仍受合并汇报与收件箱上限约束)。同一里程碑可能
+  被报多次时务必给稳定 key;
+- `title` 必填 ≤120 字,`detail` ≤300 字,超限明示报错不截断;
+- 归属当前会话绑定的机器人(任务会话归 leader),params 不能
+  选目标机器人;本轮内报的条目会被本轮汇报覆盖标记(仍进
+  收件箱未读,不再单独合并汇报);
+- 只在桌面声明(收件箱是桌面状态):headless/网关会话 invoke
+  会失败,工具必须 try/catch 降级,结论照常返回。声明:
+  `"host": ["host"], "hostMethods": ["inbox.record"]`(权限面
+  扩大,consent 重新问,agent 不能自批)。UI 插件对应面是
+  `host.inbox.record`(见 `references/ui-plugin.md` §3.2)。
+
+## 6. plugin.activate(不要直调)
 
 `plugin.activate` 参数 `{dir, id}`,返回
 `{status, pluginId, name, version, dir, scope, generation, fiberId,
@@ -98,7 +128,7 @@ consent 记录文件路径,两者在 `pending_consent`/`rejected` 时是给
 `plugin_activate` 工具(它处理落点解析与 consent 提示),不要自己
 invoke 它。
 
-## 6. host.pty.* / host.computer.*(内部/专用,不对外)
+## 7. host.pty.* / host.computer.*(内部/专用,不对外)
 
 动态方法族,由 sidecar 的 hello.methods 决定,随版本变。普通插件不要
 声明、不要调用;需要终端/电脑操作时用宿主已有的工具面。

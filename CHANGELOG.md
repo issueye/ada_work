@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 插件指令与里程碑贡献（契合改造批 2）
+
+- **输入区指令开放**：`command` 槽位接线（此前只注册不渲染、emit 只落日志的半成品静默无效果整改）：插件在 `ui.slots` 声明 `{slot:"command",component,title,description?,order?}`（`description` 为清单加法字段，title≤60/description≤120 校验期限长），宿主在「+」指令面板与内置摘要统一画菜单（内置在前、说明行标来源插件、键盘上下/回车/Esc 不变），选中回调 `ctx.on('command',{component,session})`（session 带批 1 模式投影），触发失败/成功 toast 明示。`ctx.emitHost('command')` 明示不受支持。
+- **里程碑进收件箱**：新增 `host.inbox.record`（UI 插件，`ui.capabilities` 声明）与反向方法 `inbox.record`（agent 侧，`hostMethods` 声明，桌面 hello 扩展 `inbox`）：插件只报本地 kind，宿主命名空间化 `plugin:<id>/<kind>`（报不出宿主种类/别的插件 kind），归属当前机器人（任务会话归 leader），Key 去重、合并汇报、静默时段、通知开关与上限沿用收件箱既有策略；标题≤120/正文≤300 超限明示报错不截断，UI 侧核对 pluginId 已装载。
+- **consent**：指令贡献进权限面（assemble Surface/reload gate/install 同意三处同口径，新增/改标题算扩大）；`host.inbox.record`/`inbox.record` 分别经 uiCapabilities/hostMethods 扩大——agent 不能自批。口径单源：技能 `ui-plugin.md` §2.4/§3.2、`host-methods.md` §5。
+
 ### 插件模式感知只读面（契合改造批 1）
 
 - **投影面**：`execMode`（robot/agent）/`kind`（main/side/task）/`brief`（任务契约只读投影，限长、无契约缺省不伪造）以纯加法字段透出到 UI 插件快照（`host.sessions.list/current`、`host.bots.list` 的 `defaultExecMode`）、`message.renderer` props、宿主 `session` 事件、总线 turn 事件 attrs（`briefGoal/briefKind` 可 where 过滤）与 agent 侧 `ada:session.current()`（经 control 层 create/prompt 加法字段声明落会话 Meta）。插件按模式分流不再解析 preamble 文案嗅探；不进 kernel contract v1，状态真相与呈现骨架留宿主。口径单源：技能 `ui-plugin.md` §3.1。

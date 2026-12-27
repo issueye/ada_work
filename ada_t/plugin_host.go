@@ -156,6 +156,9 @@ type SlotView struct {
 	Height    int
 	Order     int
 	Title     string
+	// Description 是清单 slots[].description 的透出(command 指令
+	// 面板的说明行);宿主画菜单类贡献时读它,插件不自绘行。
+	Description string
 }
 
 // PluginStats 是一个插件的运行统计。
@@ -261,7 +264,7 @@ func (a *App) loadPlugin(pkg *compile.Package, m *plugin.Manifest, verifyTrust b
 		}
 		views = append(views, SlotView{
 			ID: viewID, Slot: c.Slot, Plugin: m.ID, Component: c.Component,
-			Width: c.Width, Height: c.Height, Order: c.Order, Title: c.Title,
+			Width: c.Width, Height: c.Height, Order: c.Order, Title: c.Title, Description: c.Description,
 		})
 	}
 	a.mu.Lock()

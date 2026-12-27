@@ -161,7 +161,7 @@ third-party,所以下表里最低信任高于 third-party 的 caps 写了就装�
 | `dir` | 否 | 组件目录,缺省 `ui` |
 | `entry` | ✅ | 入口组件名(编译后的名字),**不是**后端入口 |
 | `components` | 否 | 声明的组件清单;写了就必须包含 `entry` |
-| `slots` | 否 | `{slot, component, order, width, height, title}`;`slot` 必须是宿主已注册的 |
+| `slots` | 否 | `{slot, component, order, width, height, title, description}`;`slot` 必须是宿主已注册的;`title`≤60 字/`description`≤120 字,是菜单类贡献(bot.menu/command)的文案,见 `references/ui-plugin.md` §1/§2.4 |
 | `capabilities` | 否 | 桌面宿主服务白名单 `service.method`,支持 `host.*` 通配;**不进入** `caps` |
 | `digest` | 否 | `ui.manifest.json` 的规范化摘要;发布工具写,存在即校验 |
 

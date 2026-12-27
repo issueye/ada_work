@@ -20,8 +20,9 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
-// composerCommand 是一条可注册指令。新指令往 composerCommands 里加
-// 一项即可,面板的键盘/鼠标/窄窗行为自动跟随。
+// composerCommand 是一条可注册指令。内置指令往 composerCommands
+// 里加一项即可;插件指令经 command 槽位声明(见 plugins.Host.
+// CommandEntries),面板统一画、统一键盘/鼠标/窄窗行为。
 type composerCommand struct {
 	ID    string
 	Label string
@@ -31,7 +32,7 @@ type composerCommand struct {
 }
 
 func (u *UI) composerCommands() []composerCommand {
-	return []composerCommand{
+	cmds := []composerCommand{
 		{
 			ID: "summary", Label: "摘要（压缩当前会话）", Desc: "把较早历史压缩成摘要，保留最近消息与 plan",
 			Icon: lucide.ScrollText(),
@@ -57,6 +58,40 @@ func (u *UI) composerCommands() []composerCommand {
 			},
 		},
 	}
+	// 插件指令追加在内置指令之后：顺序由宿主定（内置在前、插件按
+	// order/id），插件不能改序；说明行带来源插件，用户能分辨是谁
+	// 的指令。执行状态明示：回调失败报错误 toast，成功报已触发，
+	// 后续结果由插件自己的界面/收件箱反馈，不静默。
+	if u.Plugins != nil {
+		for _, entry := range u.Plugins.CommandEntries() {
+			entry := entry
+			desc := entry.Desc
+			if desc != "" {
+				desc += " · "
+			}
+			desc += "插件 " + entry.PluginID
+			cmds = append(cmds, composerCommand{
+				ID:    "plugin:" + entry.PluginID + "/" + entry.Component,
+				Label: entry.Label, Desc: desc,
+				Icon: lucide.Puzzle(),
+				Run: func(c *mui.Context) {
+					if err := u.Plugins.ActivateCommand(entry); err != nil {
+						feedback.ShowToast(c, feedback.ToastProps{
+							Title:       "指令「" + entry.Label + "」触发失败",
+							Description: err.Error(), Type: feedback.ToastError,
+						})
+						return
+					}
+					feedback.ShowToast(c, feedback.ToastProps{
+						Title:       "已触发指令「" + entry.Label + "」",
+						Description: "已交给插件 " + entry.PluginID + "，执行结果看插件界面或收件箱。",
+						Type:        feedback.ToastInfo,
+					})
+				},
+			})
+		}
+	}
+	return cmds
 }
 
 // commandButton 是附件图标旁的「+」:点开/收起指令面板。

@@ -700,6 +700,17 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
   `{ "slot": "bot.menu", "component": "X", "title": "菜单文案" }`，宿主把 `title` 追加到
   机器人右键菜单；选中后发 `ctx.on('bot.menu', ({ bot, component }) => …)`。`component`
   通常只做占位，真正的弹窗仍放 `dialog.layer`。
+- **输入区指令点位**：`command`。插件在 `ui.slots` 里写
+  `{ "slot": "command", "component": "X", "title": "指令名", "description": "说明" }`，
+  宿主在输入区「+」指令面板里与内置摘要统一画菜单（内置在前、说明行标来源
+  插件）；选中后发 `ctx.on('command', ({ component, session }) => …)`，
+  session 带模式投影。组件只做占位，界面仍放 `dialog.layer`/`page.main`；
+  触发失败/成功宿主 toast 明示。指令贡献是 consent 权限面（新增/改标题
+  重新问）。
+- **插件里程碑进收件箱**：UI 插件 `host.inbox.record`、agent 侧反向方法
+  `inbox.record`，参数 `{pluginId, kind, key?, title, detail?}`；kind 只报
+  本地 kind，宿主命名空间化为 `plugin:<id>/<kind>`，归属当前机器人，
+  去重/合并汇报/静默时段/上限沿用收件箱策略，非法明示报错。
 - **内置用量插件**：`chat-usage`（`kind:"ui"`，槽位 `composer.stats`，能力 `host.usage.get`）
   同样随二进制装载；缓存比、上下文比与点击后的 Popover 都在
   `internal/plugins/builtin/chat-usage/UsageCard.tsx`，宿主的 Go 输入框不再拼用量文字。
