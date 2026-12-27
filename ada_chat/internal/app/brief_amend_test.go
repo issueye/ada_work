@@ -12,7 +12,8 @@ import (
 )
 
 // TestBriefAmendAppendOnly 守住修订语义：新增续号、supersede 保留
-// 原文并标注、新条目继承旧条目 Kind（验证类不能降成 custom 自报），
+// 原文并标注、新条目一律 custom 不继承旧 Kind（新文案自拟，
+// 继承客观类别可借任意文案自证完成，只认 plan 证据佐证），
 // 删改类尝试（空文本/无原因/取代不存在/跨段/重复取代/同文）全拒
 // 且契约不变。
 func TestBriefAmendAppendOnly(t *testing.T) {
@@ -29,14 +30,15 @@ func TestBriefAmendAppendOnly(t *testing.T) {
 		t.Fatalf("新增修订不符: rec=%+v err=%v brief=%+v", rec, err, b)
 	}
 	// supersede 验证条目 A2：原文保留标 SupersededBy，新条目 A5
-	// 继承 validation Kind，不降成 custom 自报口径。
+	// 降 custom——核对只认关联 plan 步证据+宿主验证佐证，
+	// 不因有任意验证通过就按新文案自证完成。
 	rec, err = applyBriefAmendment(b, BriefAmendment{
 		Section: "acceptance", Text: "ada_chat 相关测试/vet 通过", Supersedes: "a2",
 		Reason: "全量验证改受影响包", RunID: 7,
 	})
 	if err != nil || rec.ID != "A5" || b.Acceptance[1].SupersededBy != "A5" ||
 		b.Acceptance[1].Text != "相关测试/vet 通过" ||
-		b.Acceptance[4].Kind != BriefItemValidation {
+		b.Acceptance[4].Kind != BriefItemCustom {
 		t.Fatalf("supersede 不符: rec=%+v err=%v acc=%+v", rec, err, b.Acceptance)
 	}
 	// 拒绝矩阵：每条都报错且条目/留痕不增（被拒留痕由调用方记）。

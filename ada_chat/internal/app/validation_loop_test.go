@@ -106,13 +106,13 @@ func TestDiscoverValidationCommandsMultiModule(t *testing.T) {
 		t.Fatalf("web 模块命令不对: %v", byDir["web"])
 	}
 	joined := strings.Join(lines, ";")
-	for _, want := range []string{"cd ada_chat && go test ./...", "cd ada_go && go vet ./...", "cd web && npm run test"} {
+	for _, want := range []string{`cd "ada_chat" && go test ./...`, `cd "ada_go" && go vet ./...`, `cd "web" && npm run test`} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("命令应带工作目录,缺 %q: %v", want, lines)
 		}
 	}
 	pre := validationPreamble(dir)
-	if !strings.Contains(pre, "cd ada_chat && go test ./...") || !strings.Contains(pre, "各模块结局分别汇报") {
+	if !strings.Contains(pre, `cd "ada_chat" && go test ./...`) || !strings.Contains(pre, "各模块结局分别汇报") {
 		t.Fatalf("preamble 应带多模块命令与分模块口径: %s", pre)
 	}
 	// 根模块命令不带 cd。
@@ -124,7 +124,8 @@ func TestDiscoverValidationCommandsMultiModule(t *testing.T) {
 	}
 }
 
-// 识别词表补 npm run *(批 B):发现词表外的脚本名也算宿主观察验证。
+// 识别认验证脚本白名单(批 B+评审修复):check/build 算验证,
+// deploy 等运行/发布脚本不算(见 review_high_fixes_test)。
 func TestValidationRecognizesNpmRunAnyScript(t *testing.T) {
 	for _, cmd := range []string{"npm run check", "cd web && npm run build", "npm --prefix web run lint"} {
 		c := &ToolCall{Name: "run_shell", State: ToolDone,

@@ -65,12 +65,18 @@ type rpcLinkGateway struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
 
-	mu        sync.Mutex
-	bots      []*rpcLinkGatewayBot
-	listener  net.Listener
-	conn      *wire.Conn
-	connClose io.Closer
-	caps      control.ServerCaps
+	mu       sync.Mutex
+	bots     []*rpcLinkGatewayBot
+	listener net.Listener
+	// conn 只发布已完成 hello 鉴权的连接:出站 update/汇报与反向
+	// 请求只认它,未鉴权连接拿不到任何推送,也不能代答权限/提问。
+	// activeConn 是当前 serveConn 的连接(不论鉴权),只供 shutdown
+	// 关闭读端唤醒阻塞,不作任何数据通道。
+	conn        *wire.Conn
+	connClose   io.Closer
+	activeConn  *wire.Conn
+	activeClose io.Closer
+	caps        control.ServerCaps
 
 	// sessionKeys 把子 agent 的原始 rpcSessionId 映射到移动端聚合键；流式
 	// update 每份增量都要查，不能每份都去等 UI 线程读 App.Sessions。
@@ -139,8 +145,12 @@ func (g *rpcLinkGateway) shutdown() {
 		g.listener = nil
 		conn := g.conn
 		closer := g.connClose
+		active := g.activeConn
+		activeCloser := g.activeClose
 		g.conn = nil
 		g.connClose = nil
+		g.activeConn = nil
+		g.activeClose = nil
 		bots := append([]*rpcLinkGatewayBot(nil), g.bots...)
 		g.mu.Unlock()
 		if ln != nil {
@@ -149,8 +159,15 @@ func (g *rpcLinkGateway) shutdown() {
 		if closer != nil {
 			_ = closer.Close()
 		}
+		if activeCloser != nil {
+			// 与 closer 同一连接时重复 Close 只回错误,忽略即可。
+			_ = activeCloser.Close()
+		}
 		if conn != nil {
 			_ = conn.Close()
+		}
+		if active != nil && active != conn {
+			_ = active.Close()
 		}
 		for _, b := range bots {
 			if b.cli != nil {
@@ -469,7 +486,9 @@ func (g *rpcLinkGateway) serveConn(rwc io.ReadWriteCloser) error {
 	ctx, cancel := context.WithCancel(g.ctx)
 	defer cancel()
 	conn := wire.NewConn(ctx, rwc, rwc)
-	cc := &rpcLinkGatewayConn{g: g, conn: conn, authed: g.cfg.Token == ""}
+	// 鉴权状态一律从未鉴权起步:无令牌配置也要先过 hello 才发布
+	// 连接,出站/反向通道不认「连上即信任」。
+	cc := &rpcLinkGatewayConn{g: g, conn: conn, closer: rwc}
 	conn.SetRequestHandler(cc.handle)
 
 	g.mu.Lock()
@@ -478,13 +497,18 @@ func (g *rpcLinkGateway) serveConn(rwc io.ReadWriteCloser) error {
 		_ = rwc.Close()
 		return nil
 	}
-	g.conn, g.connClose = conn, rwc
+	g.activeConn, g.activeClose = conn, rwc
 	g.mu.Unlock()
 
 	err := conn.Serve()
+	// 断开即清:已发布连接与 active 记录都摘掉,后续出站/反向
+	// fail-closed,不往已断开(或下一条未鉴权)连接上发。
 	g.mu.Lock()
 	if g.conn == conn {
 		g.conn, g.connClose = nil, nil
+	}
+	if g.activeConn == conn {
+		g.activeConn, g.activeClose = nil, nil
 	}
 	g.mu.Unlock()
 	_ = conn.Close()
@@ -492,8 +516,46 @@ func (g *rpcLinkGateway) serveConn(rwc io.ReadWriteCloser) error {
 	return err
 }
 
+// publishConn 在 hello 鉴权通过后发布连接:此后出站 update/汇报
+// 与反向请求才认这条连接。连接已断开/网关已停/已被新连接顶替
+// 时不发布,防陈旧连接复活成数据通道。
+func (g *rpcLinkGateway) publishConn(cc *rpcLinkGatewayConn) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.ctx.Err() != nil || g.activeConn != cc.conn {
+		return
+	}
+	g.conn, g.connClose = cc.conn, cc.closer
+}
+
+// unpublishConn 摘掉已发布连接(hello 鉴权失败时):先前鉴权过
+// 的连接再报错误令牌,按未鉴权处理,不保留旧信任。
+func (g *rpcLinkGateway) unpublishConn(cc *rpcLinkGatewayConn) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.conn == cc.conn {
+		g.conn, g.connClose = nil, nil
+	}
+}
+
+// authedConn 取已鉴权发布的连接;无(未连/未过 hello/已断开)
+// 返回 nil,调用方 fail-closed:出站丢弃、反向报错,不降级发送。
+func (g *rpcLinkGateway) authedConn() *wire.Conn {
+	if g.ctx.Err() != nil {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.conn
+}
+
 func (g *rpcLinkGateway) forwardUpdate(botID int, u control.Update) {
-	if u.Kind == "" || u.SessionID == "" || g.ctx.Err() != nil {
+	if u.Kind == "" || u.SessionID == "" {
+		return
+	}
+	// 无已鉴权连接直接丢弃,不查会话映射、不往未鉴权连接推送。
+	conn := g.authedConn()
+	if conn == nil {
 		return
 	}
 	key := g.aggregateSessionKey(botID, u.SessionID)
@@ -501,12 +563,7 @@ func (g *rpcLinkGateway) forwardUpdate(botID int, u control.Update) {
 		return
 	}
 	u.SessionID = key
-	g.mu.Lock()
-	conn := g.conn
-	g.mu.Unlock()
-	if conn != nil {
-		_ = conn.Emit(wire.EventUpdate, u)
-	}
+	_ = conn.Emit(wire.EventUpdate, u)
 }
 
 // forwardChildUpdate 是手机自己触发的子 agent 事件：用户消息已经由手机先
@@ -543,7 +600,7 @@ func (l *rpcLinkState) forwardSessionCreated(info app.SessionCreatedInfo) {
 	l.mu.Lock()
 	g := l.gateway
 	l.mu.Unlock()
-	if g == nil || g.ctx.Err() != nil || g.botByID(info.BotID) == nil {
+	if g == nil || g.authedConn() == nil || g.botByID(info.BotID) == nil {
 		return
 	}
 	key := control.JoinClientSessionID(info.BotID, strconv.Itoa(info.SessionID))
@@ -558,10 +615,7 @@ func (l *rpcLinkState) forwardSessionCreated(info app.SessionCreatedInfo) {
 	if err != nil {
 		return
 	}
-	g.mu.Lock()
-	conn := g.conn
-	g.mu.Unlock()
-	if conn != nil {
+	if conn := g.authedConn(); conn != nil {
 		_ = conn.Emit(wire.EventUpdate, control.Update{
 			SessionID: key, Kind: control.UpdateSessionCreated, Data: data,
 		})
@@ -625,6 +679,12 @@ func (g *rpcLinkGateway) aggregateSessionKey(botID int, raw string) string {
 // forwardReverse 把一个机器人发起的权限/提问请求转给当前手机连接；它的
 // sessionId 同样换成本网关的聚合键，回答由手机在同一请求上返回。
 func (g *rpcLinkGateway) forwardReverse(ctx context.Context, botID int, method string, params json.RawMessage) (any, error) {
+	// 反向通道 fail-closed:无已鉴权连接直接报错,不解析参数、
+	// 不查会话,更不让未鉴权连接代答权限/提问。
+	conn := g.authedConn()
+	if conn == nil {
+		return nil, fmt.Errorf("手机端尚未连接或未完成鉴权")
+	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(params, &m); err != nil {
 		return nil, fmt.Errorf("反向请求参数非法: %w", err)
@@ -646,12 +706,6 @@ func (g *rpcLinkGateway) forwardReverse(ctx context.Context, botID int, method s
 	reqParams, err := json.Marshal(m)
 	if err != nil {
 		return nil, err
-	}
-	g.mu.Lock()
-	conn := g.conn
-	g.mu.Unlock()
-	if conn == nil {
-		return nil, fmt.Errorf("手机端尚未连接")
 	}
 	out, err := conn.Request(ctx, method, json.RawMessage(reqParams))
 	if err != nil {
@@ -714,6 +768,7 @@ func (g *rpcLinkGateway) pluginHealth(ctx context.Context, params json.RawMessag
 type rpcLinkGatewayConn struct {
 	g      *rpcLinkGateway
 	conn   *wire.Conn
+	closer io.Closer
 	mu     sync.Mutex
 	authed bool
 }
@@ -732,18 +787,23 @@ func (c *rpcLinkGatewayConn) handle(ctx context.Context, method string, params j
 				return nil, seamerr.New(seamerr.ErrInvalid, "rpc-link", "hello 参数非法: "+err.Error(), false)
 			}
 		}
-		if c.g.cfg.Token != "" {
-			if subtle.ConstantTimeCompare([]byte(req.Token), []byte(c.g.cfg.Token)) != 1 {
-				return nil, seamerr.New(seamerr.ErrAuth, "rpc-link", "访问令牌不正确", false)
-			}
+		if c.g.cfg.Token != "" &&
+			subtle.ConstantTimeCompare([]byte(req.Token), []byte(c.g.cfg.Token)) != 1 {
 			c.mu.Lock()
-			c.authed = true
+			c.authed = false
 			c.mu.Unlock()
+			c.g.unpublishConn(c)
+			return nil, seamerr.New(seamerr.ErrAuth, "rpc-link", "访问令牌不正确", false)
 		}
+		c.mu.Lock()
+		c.authed = true
+		c.mu.Unlock()
+		// hello 通过才发布连接:发布前出站/反向一律 fail-closed。
+		c.g.publishConn(c)
 		rep := control.HelloReply{Server: "A哒客户端", Caps: c.g.capsCopy()}
 		return json.Marshal(rep)
 	}
-	if c.g.cfg.Token != "" && !c.authenticated() {
+	if !c.authenticated() {
 		return nil, seamerr.New(seamerr.ErrAuth, "rpc-link", "请先完成 hello 令牌认证", false)
 	}
 	switch method {
@@ -1042,6 +1102,11 @@ func (g *rpcLinkGateway) sessionReports(appSessionID int) []control.ReportProjec
 // （批 F）：收尾后判定已落定，手机不必再重拉历史才看到汇报行。
 // 无投影（AGENT 正常轮次）静默不发，与桌面口径一致。
 func (g *rpcLinkGateway) emitTurnReport(aggregateKey string, appSessionID, turn int) {
+	// 无已鉴权连接不拼投影、不推送(汇报含契约核对与风险)。
+	conn := g.authedConn()
+	if conn == nil {
+		return
+	}
 	var proj *control.ReportProjection
 	_ = g.s.app.OnUI(func() {
 		s := g.s.app.SessionByID(appSessionID)
@@ -1062,14 +1127,9 @@ func (g *rpcLinkGateway) emitTurnReport(aggregateKey string, appSessionID, turn 
 	if err != nil {
 		return
 	}
-	g.mu.Lock()
-	conn := g.conn
-	g.mu.Unlock()
-	if conn != nil {
-		_ = conn.Emit(wire.EventUpdate, control.Update{
-			SessionID: aggregateKey, Kind: control.UpdateReportProjection, Data: data,
-		})
-	}
+	_ = conn.Emit(wire.EventUpdate, control.Update{
+		SessionID: aggregateKey, Kind: control.UpdateReportProjection, Data: data,
+	})
 }
 
 func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessage) (json.RawMessage, error) {

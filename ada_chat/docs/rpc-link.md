@@ -74,7 +74,9 @@
   App.Session，桌面端可见同一轮的用户消息、流式回复与工具卡。若该会话此时正在桌面端生成，
   手机端 prompt 会被拒绝并提示等本轮结束（`session.load` 查看不受影响）；
 - hello 带访问令牌校验与令牌一致的 `ServerCaps` 并集（公开给「能力」页）；该 hello 不向
-  机器人声明桌面专属 host 扩展，避免它调用网关没有代理的反向能力。
+  机器人声明桌面专属 host 扩展，避免它调用网关没有代理的反向能力。连接只在 hello
+  鉴权通过后发布：发布前出站 update/汇报不推送、反向权限/提问请求 fail-closed
+  报错，错误令牌摘掉旧信任，断开即清；无令牌配置也要先 hello 才发布/可用。
 
 `RPCLinkInfo` 的 `state` 是聚合出口状态（`stopped` / `starting` / `running` / `error`），
 `running` 表示当前有活动出口（含启动中）；`members` 是已包含的机器人，`address`/`addresses`

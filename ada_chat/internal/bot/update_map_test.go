@@ -233,7 +233,7 @@ func TestRPCUpdateBriefAmended(t *testing.T) {
 		Data: json.RawMessage(`{"id":"A3","section":"acceptance","text":"ada_chat 测试通过","supersedes":"A2","reason":"收窄范围"}`)})
 	if len(msg.Brief.Acceptance) != 3 || msg.Brief.Acceptance[1].SupersededBy != "A3" ||
 		msg.Brief.Acceptance[1].Text != "测试通过" ||
-		msg.Brief.Acceptance[2].Kind != app.BriefItemValidation ||
+		msg.Brief.Acceptance[2].Kind != app.BriefItemCustom || // supersede 不继承类别,降 custom 防自证
 		len(msg.Brief.Amendments) != 1 || msg.Brief.Amendments[0].RunID != msg.ID {
 		t.Fatalf("修订映射不符: %+v", msg.Brief)
 	}

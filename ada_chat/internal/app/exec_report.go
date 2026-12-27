@@ -97,35 +97,14 @@ func captureRobotAck(m *Message) {
 // isValidationTool 判定验证段展示:声明 validation tag 的进段
 // (自报口径,标来源,见 declaredValidation);声明了 tag 但没有
 // validation 的不算(声明为准)。未声明 tag 时只走一条内置兜底:
-// shell 工具跑已知验证命令(run_shell 本身是通用执行,不能无条
-// 件声明 validation,命令级判定只保留在这一条并明示),这条是
-// 宿主观察到的验证,契约核对与无验证风险只认它。名字含
-// test/check 的未声明工具不再猜——声明 tag 才是通道。
+// shell 工具跑结构化识别的已知验证命令(见 classifyValidation:
+// 按段首程序+子命令/脚本白名单认,不做子串匹配,echo "go test"
+// 与 npm run deploy 不算),这条是宿主观察到的验证,契约核对与
+// 无验证风险只认它。名字含 test/check 的未声明工具不再猜——
+// 声明 tag 才是通道。
 func isValidationTool(c *ToolCall) bool {
-	if c == nil {
-		return false
-	}
-	if len(c.Tags) > 0 {
-		return toolHasTag(c, toolTagValidation)
-	}
-	name := strings.ToLower(c.Name)
-	if name == "run_shell" || name == "shell" || name == "exec" {
-		args := strings.ToLower(c.Args + " " + c.Details)
-		// npm run * 全认:发现侧只发 typecheck/lint/test 三个
-		// 固定脚本,但模型跑的其它 npm run 脚本(check/build 等)
-		// 同样是宿主观察到的验证,不因脚本名不在发现词表就漏记。
-		for _, kw := range []string{"go test", "go vet", "go build", "npm test", "npm run ", "pytest", "cargo test", "tsc", "ada check"} {
-			if strings.Contains(args, kw) {
-				return true
-			}
-		}
-		// npm --prefix <dir> run <script>:脚本名与 npm 不相邻,单独认。
-		if strings.Contains(args, "npm ") && strings.Contains(args, "--prefix") &&
-			strings.Contains(args, " run ") {
-			return true
-		}
-	}
-	return false
+	_, ok := classifyValidation(c)
+	return ok
 }
 
 // declaredValidation 报告这次验证是不是插件自报(声明了
@@ -226,8 +205,11 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	outcomes := turnValidationOutcomes(m)
 	selfReportedPassed := outcomes.SelfReportedPassed
 	validationFailed := strings.Join(outcomes.Failed, "；")
+	// 未覆盖改动(写入后无同模块宿主验证)存在时,异模块/写入前
+	// 的通过不作契约验证完成证据,也不抑制无验证风险。
+	uncovered := uncoveredWriteFiles(m)
 	validationPassed := ""
-	if len(outcomes.Failed) == 0 {
+	if len(outcomes.Failed) == 0 && len(uncovered) == 0 {
 		validationPassed = strings.Join(outcomes.Passed, "；")
 	}
 	// plan 只认本轮更新过的步:上一轮的完成/未完成步不进本轮汇报。
@@ -252,13 +234,17 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	if validationFailed != "" {
 		add(&r.Risks, "验证失败："+validationFailed)
 	}
-	if len(r.Changes) > 0 && validationPassed == "" && validationFailed == "" {
-		// 有写入无宿主观察验证:明示风险(plan evidence 与插件
-		// 自报 validation 都不算验证),不让汇报看起来像已验证。
-		if selfReportedPassed != "" {
+	if len(uncovered) > 0 {
+		// 有未覆盖写入:明示风险(plan evidence、插件自报、写入前
+		// /异模块通过、掩盖退出码的完成都不算验证),不让汇报
+		// 看起来像已验证。与另一模块验证失败可并存。
+		switch {
+		case selfReportedPassed != "" && len(outcomes.Passed) == 0:
 			add(&r.Risks, "有写入但无验证记录：仅有插件自报验证，未经宿主核对，改动未经测试确认")
-		} else {
-			add(&r.Risks, "有写入但无验证记录：未跑项目验证命令，改动未经测试确认")
+		case len(outcomes.Untrusted) > 0:
+			add(&r.Risks, "有写入但无验证记录：验证命令退出码被掩盖（|| true 等），完成不证明通过，改动未经测试确认")
+		default:
+			add(&r.Risks, "有写入但无验证记录：写入后未跑对应模块验证命令，改动未经测试确认")
 		}
 	}
 	if strings.TrimSpace(failReason) != "" {
@@ -514,6 +500,25 @@ func extractReportTodos(text string) []string {
 //   - 定性按真实改动记录:未完成/改动 N 个文件/未改文件。
 //
 // 判定字段本身(Checks 状态、验证结局)不在此改动。
+// bestValidationLine 从验证行里挑最能代表结局的一行:失败 >
+// 未确认(退出码被掩盖) > 首行。去重保留与折叠兜底共用。
+func bestValidationLine(lines []string) string {
+	for _, line := range lines {
+		if strings.Contains(line, "（失败）") {
+			return line
+		}
+	}
+	for _, line := range lines {
+		if strings.Contains(line, "退出码被掩盖") {
+			return line
+		}
+	}
+	if len(lines) > 0 {
+		return lines[0]
+	}
+	return ""
+}
+
 func dedupReportSections(r *ExecReport, text string, planEvidence map[string]string, failReason string) {
 	todos := extractReportTodos(text)
 	failLine := ""
@@ -553,7 +558,11 @@ func dedupReportSections(r *ExecReport, text string, planEvidence map[string]str
 
 	var keptValidation []string
 	for _, line := range r.Validation {
-		dup := sameReportText(line, r.Conclusion)
+		// 验证失败/未确认行是判定事实,不因与结论同源被去重掉:
+		// 折叠行与风险抑制都以它为准,删掉会变成「无验证记录」。
+		dup := !strings.Contains(line, "（失败）") &&
+			!strings.Contains(line, "退出码被掩盖") &&
+			sameReportText(line, r.Conclusion)
 		if ev, ok := planEvidence[line]; ok && !dup {
 			for _, ck := range r.Checks {
 				if ev != "" && strings.Contains(ck.Evidence, ev) {
@@ -566,10 +575,22 @@ func dedupReportSections(r *ExecReport, text string, planEvidence map[string]str
 			keptValidation = append(keptValidation, line)
 		}
 	}
+	if len(keptValidation) == 0 && len(r.Validation) > 0 {
+		// 同源去重不能把验证段删空:删空后折叠行会误报无验证
+		// 记录,与真实结局矛盾。保留一行事实(失败优先)。
+		keptValidation = []string{bestValidationLine(r.Validation)}
+	}
 	r.Validation = keptValidation
 
 	var keptRisks []string
 	for _, line := range r.Risks {
+		// 验证失败/无验证风险是宿主判定,不因与结论/待办同源
+		// 被去重抑制:结论里写了不等于风险段可删。
+		if strings.HasPrefix(line, "验证失败：") ||
+			strings.HasPrefix(line, "有写入但无验证记录") {
+			keptRisks = append(keptRisks, line)
+			continue
+		}
 		dup := sameReportText(line, r.Conclusion)
 		for _, td := range r.Todos {
 			if sameReportText(line, td) {
@@ -750,10 +771,19 @@ func evidenceCorroborated(evidence string, m *Message, r *ExecReport, ev checkEv
 		return false
 	}
 	if containsAny("提交", "推送", "commit", "push") {
+		// 只认 shell 段首真跑 git(echo "git push" 不算佐证)。
 		for _, c := range m.Tools {
-			if c != nil && c.State == ToolDone &&
-				strings.Contains(strings.ToLower(c.Args+" "+c.Details), "git ") {
-				return true
+			if c == nil || c.State != ToolDone {
+				continue
+			}
+			segments, _ := splitShellSegments(shellCommandText(c))
+			for _, seg := range segments {
+				for len(seg) > 0 && isEnvAssignment(seg[0]) {
+					seg = seg[1:]
+				}
+				if len(seg) > 0 && shellProgramName(seg[0]) == "git" {
+					return true
+				}
 			}
 		}
 		return false
@@ -927,6 +957,10 @@ func validationLabel(c *ToolCall) string {
 	state := "通过"
 	if c.State == ToolFailed {
 		state = "失败"
+	} else if vc, ok := classifyValidation(c); ok && !vc.Declared && !vc.TrustedPass {
+		// || true / ; echo / 管道掩盖退出码:工具完成不证明验证
+		// 通过,标签明示未确认,不冒充通过(结局也不记通过)。
+		state = "未确认·退出码被掩盖"
 	}
 	label := c.Name
 	if cmd != "" {

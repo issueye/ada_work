@@ -21,12 +21,36 @@ type ValidationCommand struct {
 }
 
 // Line 是给模型看的可直接执行的命令:子模块带 cd 前缀,根模块
-// 原样。目录名来自宿主扫描到的子目录名,不是仓库内容注入。
+// 原样。目录名虽来自宿主扫描,但子目录名本身是仓库内容:含空格/
+// &/;/| 等字符时未引用拼接会变成命令注入(含换行还会注入
+// preamble 行),故目录名恒双引号引用,且发现侧拒绝含控制字符
+// 与引号内仍会展开的字符(" $ ` % ! \\)的子目录——这类模块
+// 不发命令,宁可漏发现也不发可注入的命令。
 func (c ValidationCommand) Line() string {
 	if c.Dir == "" || c.Dir == "." {
 		return c.Command
 	}
-	return "cd " + c.Dir + " && " + c.Command
+	return `cd "` + c.Dir + `" && ` + c.Command
+}
+
+// safeValidationDirName 报告子目录名能否安全进 cd 引用与
+// preamble:控制字符(含换行/回车/制表)与双引号内仍有特殊
+// 含义的字符一律拒绝;空格与 & ; | ( ) 等在双引号内是字面量,
+// 引用后安全。
+func safeValidationDirName(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+		switch r {
+		case '"', '$', '`', '%', '!', '\\', '/':
+			return false
+		}
+	}
+	return true
 }
 
 // validationScanSubdirCap 是一层子目录扫描上限(与 AGENTS nested
@@ -51,7 +75,11 @@ func DiscoverValidationCommands(dir string) []ValidationCommand {
 	for _, e := range entries {
 		name := e.Name()
 		if !e.IsDir() || strings.HasPrefix(name, ".") ||
-			name == "node_modules" || name == "vendor" || name == "testdata" {
+			name == "node_modules" || name == "vendor" || name == "testdata" ||
+			!safeValidationDirName(name) {
+			// 危险目录名(控制字符/换行/展开字符)不发现命令:
+			// 它进 preamble 与 cd 命令都是注入面,漏发现明示无
+			// 命令也比发可注入命令安全。
 			continue
 		}
 		if scanned >= validationScanSubdirCap {
@@ -187,13 +215,7 @@ func validationModule(c *ToolCall) string {
 			return normalizeValidationModule(d)
 		}
 	}
-	cmd := ""
-	if args := toolArgsMap(c); args != nil {
-		cmd = argString(args, "command", "cmd", "script")
-	}
-	if cmd == "" {
-		cmd = strings.TrimSpace(c.Args)
-	}
+	cmd := shellCommandText(c)
 	if m := validationCDRe.FindStringSubmatch(cmd); m != nil {
 		return normalizeValidationModule(m[1])
 	}

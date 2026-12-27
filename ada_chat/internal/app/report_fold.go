@@ -146,26 +146,37 @@ func ChecksFoldSummary(r *ExecReport) (string, int) {
 // 未经宿主核对,不冒充已验证);无记录时按改动/读取情况报
 // 状态,展开看证据行。无工具无核对无改动的纯答复不展示。
 func ValidationFold(r *ExecReport, m *Message) (string, int, []string, bool) {
+	// 摘要以原始验证事实为准,不以同源去重后的展示行为准:
+	// 去重删空展示行时仍报真实结局,不误报「无验证记录」。
+	raw := rawValidationLines(r)
 	lines := ReportValidationLines(r)
-	if len(lines) > 0 {
-		failed, selfReported := 0, 0
-		for _, line := range lines {
+	if len(raw) > 0 {
+		failed, selfReported, untrusted := 0, 0, 0
+		for _, line := range raw {
 			if strings.Contains(line, "（失败）") {
 				failed++
 			}
 			if strings.Contains(line, "插件自报") {
 				selfReported++
 			}
+			if strings.Contains(line, "退出码被掩盖") {
+				untrusted++
+			}
 		}
 		switch {
 		case failed > 0:
 			return fmt.Sprintf("%d 项验证失败", failed), ReportToneError, lines, true
-		case selfReported == len(lines):
+		case untrusted == len(raw):
+			return "验证未确认 · 退出码被掩盖", ReportToneAmber, lines, true
+		case selfReported == len(raw):
 			return "插件自报 · 未经宿主核对", ReportToneAmber, lines, true
 		default:
-			summary := ValidationLineSummary(lines[0])
-			if len(lines) > 1 {
-				summary += fmt.Sprintf(" · 共 %d 项", len(lines))
+			summary := ValidationLineSummary(bestValidationLine(raw))
+			if len(raw) > 1 {
+				summary += fmt.Sprintf(" · 共 %d 项", len(raw))
+			}
+			if untrusted > 0 {
+				summary += fmt.Sprintf(" · %d 项未确认", untrusted)
 			}
 			return summary, ReportToneMuted, lines, true
 		}
@@ -192,28 +203,51 @@ func ValidationFold(r *ExecReport, m *Message) (string, int, []string, bool) {
 	}
 }
 
-// ReportValidationLines 验证证据行:与结论/契约核对证据同源的
-// 行去重(旧汇报同内容三段反复,渲染只留一份)。
-func ReportValidationLines(r *ExecReport) []string {
+// rawValidationLines 原始验证事实行:只滤空行与占位,不做
+// 同源去重。折叠摘要的失败/自报/未确认计数以它为准。
+func rawValidationLines(r *ExecReport) []string {
+	if r == nil {
+		return nil
+	}
 	var out []string
 	for _, line := range r.Validation {
 		line = strings.TrimSpace(line)
 		if line == "" || line == "无验证记录" || line == "无记录" {
 			continue
 		}
-		if SameReportLine(line, r.Conclusion) {
+		out = append(out, line)
+	}
+	return out
+}
+
+// ReportValidationLines 验证证据展示行:与结论/契约核对证据
+// 同源的行去重(旧汇报同内容三段反复,渲染只留一份),但验证
+// 失败/未确认行永不去重删掉,且去重结果为空而原始有记录时
+// 保留一行事实——展示去重不能把「有验证」变成「无验证」。
+func ReportValidationLines(r *ExecReport) []string {
+	raw := rawValidationLines(r)
+	var out []string
+	for _, line := range raw {
+		fact := strings.Contains(line, "（失败）") ||
+			strings.Contains(line, "退出码被掩盖")
+		if !fact && SameReportLine(line, r.Conclusion) {
 			continue
 		}
 		dup := false
-		for _, ck := range r.Checks {
-			if ck.Evidence != "" && SameReportLine(line, ck.Evidence) {
-				dup = true
-				break
+		if !fact {
+			for _, ck := range r.Checks {
+				if ck.Evidence != "" && SameReportLine(line, ck.Evidence) {
+					dup = true
+					break
+				}
 			}
 		}
 		if !dup {
 			out = append(out, line)
 		}
+	}
+	if len(out) == 0 && len(raw) > 0 {
+		out = []string{bestValidationLine(raw)}
 	}
 	return out
 }
@@ -226,6 +260,8 @@ func ValidationLineSummary(line string) string {
 		s = strings.TrimSpace(s[:i]) + " 通过"
 	} else if i := strings.Index(s, "（失败）"); i > 0 {
 		s = strings.TrimSpace(s[:i]) + " 失败"
+	} else if i := strings.Index(s, "（未确认"); i > 0 {
+		s = strings.TrimSpace(s[:i]) + " 未确认"
 	}
 	s = strings.TrimPrefix(s, "run_shell ")
 	s = strings.TrimPrefix(s, "shell ")
@@ -293,7 +329,7 @@ func ReportArtifacts(r *ExecReport) []string {
 // (未核对计数、验证失败、无验证记录)已在折叠行明示,不再
 // 重复一段;与结论/待办同源的行去重。
 func ReportRiskLines(r *ExecReport, m *Message) []string {
-	_, _, _, foldShown := ValidationFold(r, m)
+	foldSummary, foldTone, _, foldShown := ValidationFold(r, m)
 	var out []string
 	for _, line := range r.Risks {
 		line = strings.TrimSpace(line)
@@ -304,8 +340,15 @@ func ReportRiskLines(r *ExecReport, m *Message) []string {
 			(strings.Contains(line, "项契约") && strings.Contains(line, "未核对")) {
 			continue
 		}
-		if foldShown && (strings.HasPrefix(line, "验证失败：") ||
-			strings.HasPrefix(line, "有写入但无验证记录")) {
+		// 只在折叠行确实明示了同一事实时才抑制风险行:折叠行
+		// 没报失败(或报的是无验证)时,验证失败风险必须保留,
+		// 不能被「折叠行已展示」一刀切吞掉。
+		if foldShown && strings.HasPrefix(line, "验证失败：") &&
+			foldTone == ReportToneError {
+			continue
+		}
+		if foldShown && strings.HasPrefix(line, "有写入但无验证记录") &&
+			strings.Contains(foldSummary, "无验证记录") {
 			continue
 		}
 		if SameReportLine(line, r.Conclusion) {

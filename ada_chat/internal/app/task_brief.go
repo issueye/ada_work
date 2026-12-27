@@ -442,9 +442,12 @@ func nextBriefItemID(items []BriefItem, prefix string) string {
 // applyBriefAmendment 把一条修订应用到契约（批 G，append-only）：
 // 只新增条目、或以新条目 supersede 同段现行条目；已有条目永不
 // 删改。校验不过返回错误且契约不变（调用方把被拒尝试留痕）。
-// 新条目 id 由宿主分配；supersede 时新条目继承旧条目的 Kind——
-// 验证/披露等宿主客观核对类别不能借修订降成 custom 自报口径。
-// 纯新增条目为 custom（只认关联 plan 步证据，不自报达成）。
+// 新条目 id 由宿主分配；新条目一律 custom——supersede 不继承
+// 旧条目 Kind:新文案是模型自拟的,继承 disclosure/conclusion
+// 会让任意文案靠汇报段落自证完成,继承 validation/change 也
+// 能把任意文案挂到无关验证/改动上。降 custom 后只认关联 plan
+// 步证据(且证据须有工具记录佐证,见 checkBrief),不自报达成;
+// 旧条目原文与取代关系留痕明示,降门槛修订一眼可见。
 func applyBriefAmendment(b *TaskBrief, req BriefAmendment) (BriefAmendment, error) {
 	if b == nil {
 		return req, fmt.Errorf("本轮没有任务契约，不能修订（AGENT 模式不强制契约）")
@@ -497,7 +500,7 @@ func applyBriefAmendment(b *TaskBrief, req BriefAmendment) (BriefAmendment, erro
 		if old.Text == req.Text {
 			return req, fmt.Errorf("brief_amend 的新条目与 %s 原文相同，无需修订", old.ID)
 		}
-		kind = briefItemKind(*old)
+		// kind 保持 custom:不继承旧类别(见函数注释)。
 	}
 	for _, it := range *items {
 		if it.SupersededBy == "" && it.Text == req.Text {
@@ -542,11 +545,9 @@ func recordBriefAmendment(b *TaskBrief, rec BriefAmendment) {
 	if rec.Rejected == "" && rec.ID != "" {
 		if items := b.briefSectionItems(rec.Section); items != nil &&
 			b.briefItemByID(rec.ID) == nil {
-			kind := BriefItemCustom
-			if old := b.briefItemByID(rec.Supersedes); old != nil && rec.Supersedes != "" {
-				kind = briefItemKind(*old)
-			}
-			*items = append(*items, BriefItem{ID: rec.ID, Text: rec.Text, Kind: kind})
+			// 重放与实时同口径:新条目恒 custom,不继承被取代
+			// 条目的 Kind,防日志重放把自证类别复活。
+			*items = append(*items, BriefItem{ID: rec.ID, Text: rec.Text, Kind: BriefItemCustom})
 			if rec.Supersedes != "" {
 				if old := b.briefItemByID(rec.Supersedes); old != nil {
 					old.SupersededBy = rec.ID
