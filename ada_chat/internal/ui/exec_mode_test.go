@@ -87,21 +87,38 @@ func TestRobotExecModeUI(t *testing.T) {
 	tt := mui.NewTester(u.Root, 1280, 860)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"汇报", "结论", "契约核对", "完成 D1", "未核对 A1", "改动", "tray.go", "产物", "验证", "未完成", "风险", "退出链路已修复", "继续未完成", "导出明细 · 插件 export-tool", "共 3 个文件，耗时 2 秒"} {
+	// 折叠口径:结论一段无标题、待办一行、核对/验证一行状态,
+	// 旧汇报的未核对风险与折叠行同源不重复、空段不展示。
+	for _, want := range []string{"汇报", "改动 1 个文件", "退出链路已修复", "待办", "真机验（阻塞）",
+		"契约核对", "1/2 已核对 · 1 项未核对", "展开", "改动", "tray.go", "产物",
+		"验证", "go test ./... 通过", "继续未完成", "导出明细 · 插件 export-tool", "共 3 个文件，耗时 2 秒"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("报告应显示 %q,实际: %q", want, texts)
 		}
 	}
-	if strings.Contains(texts, "无验证记录") || strings.Contains(texts, "空段") {
-		t.Fatalf("空段占位不应展示: %q", texts)
+	for _, notWant := range []string{"完成 D1", "未核对 A1", "无可追溯证据", "无验证记录", "空段"} {
+		if strings.Contains(texts, notWant) {
+			t.Fatalf("折叠默认不应显示 %q,实际: %q", notWant, texts)
+		}
 	}
 	uiShot(t, tt, "robot-report-wide.png")
 	uiShot(t, tt, "report-extra-wide.png")
-	// 窄窗汇报同样逐项可见,不挤叠。
+	// 点展开契约核对:页内展开逐项证据,不弹窗。
+	if err := tt.Click("展开契约核对"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "完成 D1") ||
+		!strings.Contains(texts, "未核对 A1") {
+		t.Fatalf("展开后应显示逐项核对: %q", texts)
+	}
+	// 窄窗汇报同样状态行可见,不挤叠。
 	tt = mui.NewTester(u.Root, 700, 860)
 	tt.Frame()
-	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "契约核对") || !strings.Contains(texts, "完成 D1") {
-		t.Fatalf("窄窗汇报应含契约核对: %q", texts)
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "契约核对") ||
+		!strings.Contains(texts, "1/2 已核对 · 1 项未核对") {
+		t.Fatalf("窄窗汇报应含契约核对状态行: %q", texts)
 	}
 	uiShot(t, tt, "robot-report-narrow.png")
 	uiShot(t, tt, "report-extra-narrow.png")

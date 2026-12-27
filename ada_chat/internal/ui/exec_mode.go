@@ -1,17 +1,20 @@
 package ui
 
 import (
+	"encoding/json"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/markdown"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
@@ -209,10 +212,11 @@ func (u *UI) robotBubbleEvents(c *mui.Context, tk *theme.Tokens, s *app.Session,
 	}
 }
 
-// execReportCard 画机器人模式完成报告:结论/契约核对/改动/产物/验证/未完成/风险,
-// 空段不展示;有未完成时给一键继续入口。
+// execReportCard 画机器人模式完成报告:汇报头带定性,结论一段、
+// 待办一行,契约核对/验证折叠成一行状态(点开页内展开证据),
+// 用量+成本一行 muted 小字;空段不展示,有未完成时给一键继续。
 // 去 AI 味:上下发丝线分隔的纯文本段落,不再整卡色块底+主色竖条;
-// 段名小号弱化,条目用短横;继续按钮中性实心。
+// 继续按钮中性实心。
 func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
 	r := m.Report
 	if r == nil {
@@ -222,11 +226,13 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
 			kit.Text(c, "汇报", display.TextProps{Strong: true, FontSize: 14})
+			meta := reportQualifierText(r)
 			if m.Elapsed > 0 {
-				kit.Text(c, "用时 "+formatElapsed(m.Elapsed), display.TextProps{
-					Type: display.TextSecondary, FontSize: fontCaption,
-				})
+				meta = "用时 " + formatElapsed(m.Elapsed) + " · " + meta
 			}
+			kit.Text(c, meta, display.TextProps{
+				Type: display.TextSecondary, FontSize: fontCaption,
+			})
 			mui.Spacer(c)
 			detail := mui.ButtonBase(c).Label("查看执行详情").Radius(6).
 				Cursor(mui.CursorPointer).Padding(spaceXS, spaceMD)
@@ -241,21 +247,7 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 				c.Invalidate()
 			}
 		})
-		reportSection(c, tk, "结论", []string{r.Conclusion})
-		reportSection(c, tk, "契约核对", briefCheckLines(r))
-		reportSection(c, tk, "改动", changeLines(r))
-		reportSection(c, tk, "产物", r.Artifacts)
-		reportSection(c, tk, "验证", r.Validation)
-		reportSection(c, tk, "模型用量", r.Models)
-		if r.Cost != "" {
-			reportSection(c, tk, "成本", []string{r.Cost})
-		}
-		reportSection(c, tk, "未完成", r.Unfinished)
-		reportSection(c, tk, "风险", r.Risks)
-		// 插件汇报段(批 3)排在宿主判定段之后,恒标来源插件。
-		for _, sec := range extraReportSections(r) {
-			reportSection(c, tk, sec.title, sec.lines)
-		}
+		u.reportBody(c, tk, m)
 		// 有断点恢复提示时以恢复为准，不再并排「继续未完成」双入口。
 		if text := app.ContinueUnfinishedText(m); text != "" && m.Recovery == nil && s != nil &&
 			u.App.Current() != nil && u.App.Current().ID == s.ID && !u.App.Busy() {
@@ -284,6 +276,537 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 		}
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 	})
+}
+
+// reportBody 是汇报卡与后台弹窗共用的汇报体(同口径):结论一段
+// (无「结论」标题)、待办一行、契约核对/验证折叠状态行、改动/
+// 产物/风险(空段不展示、同源去重)、插件段、用量成本一行。
+func (u *UI) reportBody(c *mui.Context, tk *theme.Tokens, m *app.Message) {
+	r := m.Report
+	if r == nil {
+		return
+	}
+	mui.Column(c).Gap(spaceMD).Children(func() {
+		if concl := reportConclusionText(r); concl != "" {
+			markdownView(c, concl, markdown.MarkdownProps{Variant: markdown.Chat})
+		}
+		if todos := reportTodos(r); len(todos) > 0 {
+			mui.Row(c).Gap(spaceLG).AlignItems(mui.Start).Children(func() {
+				mui.Text(c, "待办").FontSize(13).FontWeight(600).TextColor(tk.Text).Shrink(0)
+				mui.Text(c, strings.Join(todos, " · ")).FontSize(13).LineHeight(1.5).
+					TextColor(tk.Text).Grow(1).Basis(0).MinWidth(0)
+			})
+		}
+		if len(r.Checks) > 0 {
+			summary, tone := checksFoldSummary(r)
+			u.reportFold(c, tk, m, "checks", "契约核对", summary, tone, briefCheckLines(r))
+		}
+		if summary, tone, lines, show := validationFold(r, m); show {
+			u.reportFold(c, tk, m, "validation", "验证", summary, tone, lines)
+		}
+		reportSection(c, tk, "改动", changeLines(r))
+		reportSection(c, tk, "产物", reportArtifacts(r))
+		reportSection(c, tk, "风险", reportRiskLines(r, m))
+		// 插件汇报段(批 3)排在宿主判定段之后,恒标来源插件。
+		for _, sec := range extraReportSections(r) {
+			reportSection(c, tk, sec.title, sec.lines)
+		}
+		if usage := reportUsageLine(r); usage != "" {
+			mui.Text(c, usage).FontSize(fontCaption).TextColor(tk.TextTertiary)
+		}
+	})
+}
+
+// 折叠行状态点色调:灰=无异常,琥珀=未核对/无验证,红=验证失败。
+const (
+	reportToneMuted = iota
+	reportToneAmber
+	reportToneError
+)
+
+// reportFold 画一行折叠状态:状态点+段名+状态摘要+展开入口,
+// 点开页内展开证据行,不弹窗。默认折叠。
+func (u *UI) reportFold(c *mui.Context, tk *theme.Tokens, m *app.Message,
+	section, title, summary string, tone int, lines []string) {
+	key := fmt.Sprintf("%d:%s", m.ID, section)
+	open := u.reportOpen[key]
+	mui.Column(c).Gap(spaceXS).Children(func() {
+		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
+		label := "展开" + title
+		if open {
+			label = "收起" + title
+		}
+		row := mui.ButtonBase(c).Label(label).Row().FillWidth().
+			Padding(spaceXS, 0).Gap(spaceMD).AlignItems(mui.Center).
+			Cursor(mui.CursorPointer).Unselectable()
+		if row.Hovered() {
+			row.Background(tk.PrimaryFillQuaternary).Radius(6)
+		}
+		row.Children(func() {
+			dot := tk.TextTertiary
+			switch tone {
+			case reportToneAmber:
+				dot = tk.Warning
+			case reportToneError:
+				dot = tk.Error
+			}
+			mui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(dot)
+			mui.Text(c, title).FontSize(13).FontWeight(500).TextColor(tk.Text).Shrink(0)
+			mui.Text(c, summary).FontSize(fontCaption).TextColor(tk.TextSecondary).
+				SingleLine().Grow(1).Basis(0).MinWidth(0)
+			act := "展开 ›"
+			if open {
+				act = "收起 ‹"
+			}
+			mui.Text(c, act).FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
+		})
+		if row.Clicked() {
+			if u.reportOpen == nil {
+				u.reportOpen = map[string]bool{}
+			}
+			u.reportOpen[key] = !open
+			c.Invalidate()
+		}
+		if open {
+			for _, line := range lines {
+				mui.Text(c, "– "+line).FontSize(13).LineHeight(1.5).TextColor(tk.Text)
+			}
+		}
+	})
+}
+
+// reportQualifierText 汇报头定性:新汇报认落盘值,旧汇报按改动
+// 记录推导(有改动报文件数,无改动未改文件)。
+func reportQualifierText(r *app.ExecReport) string {
+	if r == nil {
+		return ""
+	}
+	if q := strings.TrimSpace(r.Qualifier); q != "" {
+		return q
+	}
+	if len(r.Changes) > 0 {
+		return fmt.Sprintf("改动 %d 个文件", len(r.Changes))
+	}
+	return "未改文件"
+}
+
+// reportConclusionText 结论渲染文本:剥旧汇报可能带的「结论」
+// 标题/标签,正文直接一段,不再套大标题式段名。
+func reportConclusionText(r *app.ExecReport) string {
+	if r == nil {
+		return ""
+	}
+	text := strings.TrimSpace(r.Conclusion)
+	for {
+		line, rest, _ := strings.Cut(text, "\n")
+		trimmed := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "#>*-•· \t"))
+		trimmed = strings.TrimSpace(strings.Trim(trimmed, "*"))
+		if trimmed == "结论" || trimmed == "汇报" || trimmed == "总结" {
+			text = strings.TrimSpace(rest)
+			continue
+		}
+		for _, lb := range []string{"结论", "汇报", "总结"} {
+			for _, sep := range []string{"：", ":"} {
+				if strings.HasPrefix(trimmed, lb+sep) {
+					return strings.TrimSpace(strings.TrimPrefix(trimmed, lb+sep) +
+						func() string {
+							if rest == "" {
+								return ""
+							}
+							return "\n" + rest
+						}())
+				}
+			}
+		}
+		return text
+	}
+}
+
+// reportTodos 待办一行条目:新汇报认 Todos,旧汇报退回未完成段
+// (去契约前缀);与结论同源的条目不重复展示。
+func reportTodos(r *app.ExecReport) []string {
+	if r == nil {
+		return nil
+	}
+	src := r.Todos
+	if len(src) == 0 {
+		src = r.Unfinished
+	}
+	var out []string
+	for _, it := range src {
+		it = strings.TrimSpace(it)
+		if strings.HasPrefix(it, "契约未完成 ") {
+			if i := strings.Index(it, "："); i > 0 {
+				it = strings.TrimSpace(it[i+len("："):])
+			}
+		}
+		if it == "" || it == "无" || it == "无记录" {
+			continue
+		}
+		if sameReportLine(it, r.Conclusion) {
+			continue
+		}
+		dup := false
+		for _, kept := range out {
+			if sameReportLine(it, kept) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// checksFoldSummary 契约核对折叠行状态:未核对计数优先明示
+// (琥珀点),其次未完成,全核对报总数。
+func checksFoldSummary(r *app.ExecReport) (string, int) {
+	done, unverified, unfinished := 0, 0, 0
+	for _, ck := range r.Checks {
+		switch {
+		case ck.Done || ck.State == "done":
+			done++
+		case ck.State == "unfinished":
+			unfinished++
+		default:
+			unverified++
+		}
+	}
+	switch {
+	case unverified > 0 && done == 0 && unfinished == 0:
+		return fmt.Sprintf("%d 项未核对 · 无工具佐证", unverified), reportToneAmber
+	case unverified > 0:
+		return fmt.Sprintf("%d/%d 已核对 · %d 项未核对", done, len(r.Checks), unverified), reportToneAmber
+	case unfinished > 0:
+		return fmt.Sprintf("%d/%d 已核对 · %d 项未完成", done, len(r.Checks), unfinished), reportToneAmber
+	default:
+		return fmt.Sprintf("%d 项全部核对", len(r.Checks)), reportToneMuted
+	}
+}
+
+// validationFold 验证折叠行:有验证记录报命令结局(自报明示
+// 未经宿主核对,不冒充已验证);无记录时按改动/读取情况报
+// 状态,展开看证据行。无工具无核对无改动的纯答复不展示。
+func validationFold(r *app.ExecReport, m *app.Message) (string, int, []string, bool) {
+	lines := reportValidationLines(r)
+	if len(lines) > 0 {
+		failed, selfReported := 0, 0
+		for _, line := range lines {
+			if strings.Contains(line, "（失败）") {
+				failed++
+			}
+			if strings.Contains(line, "插件自报") {
+				selfReported++
+			}
+		}
+		switch {
+		case failed > 0:
+			return fmt.Sprintf("%d 项验证失败", failed), reportToneError, lines, true
+		case selfReported == len(lines):
+			return "插件自报 · 未经宿主核对", reportToneAmber, lines, true
+		default:
+			summary := validationLineSummary(lines[0])
+			if len(lines) > 1 {
+				summary += fmt.Sprintf(" · 共 %d 项", len(lines))
+			}
+			return summary, reportToneMuted, lines, true
+		}
+	}
+	if len(r.Changes) > 0 {
+		return "无验证记录 · 有写入未跑验证命令", reportToneAmber,
+			[]string{"有写入但无验证记录：未跑项目验证命令，改动未经测试确认"}, true
+	}
+	reads := reportReadFiles(m)
+	switch {
+	case len(reads) > 0:
+		lines := make([]string, 0, len(reads)+1)
+		for _, f := range reads {
+			lines = append(lines, "读取 "+f)
+		}
+		lines = append(lines, "无写入型任务，未跑验证命令")
+		return fmt.Sprintf("读取 %d 文件 · 无写入型任务", len(reads)),
+			reportToneMuted, lines, true
+	case len(m.Tools) > 0 || len(r.Checks) > 0:
+		return "无写入型任务 · 未跑验证命令", reportToneMuted,
+			[]string{"本轮无写入型任务，未跑验证命令"}, true
+	default:
+		return "", reportToneMuted, nil, false
+	}
+}
+
+// reportValidationLines 验证证据行:与结论/契约核对证据同源的
+// 行去重(旧汇报同内容三段反复,渲染只留一份)。
+func reportValidationLines(r *app.ExecReport) []string {
+	var out []string
+	for _, line := range r.Validation {
+		line = strings.TrimSpace(line)
+		if line == "" || line == "无验证记录" || line == "无记录" {
+			continue
+		}
+		if sameReportLine(line, r.Conclusion) {
+			continue
+		}
+		dup := false
+		for _, ck := range r.Checks {
+			if ck.Evidence != "" && sameReportLine(line, ck.Evidence) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// validationLineSummary 把验证证据行压成状态摘要:
+// "run_shell go test ./...（通过）：ok" → "go test ./... 通过"。
+func validationLineSummary(line string) string {
+	s := line
+	if i := strings.Index(s, "（通过）"); i > 0 {
+		s = strings.TrimSpace(s[:i]) + " 通过"
+	} else if i := strings.Index(s, "（失败）"); i > 0 {
+		s = strings.TrimSpace(s[:i]) + " 失败"
+	}
+	s = strings.TrimPrefix(s, "run_shell ")
+	s = strings.TrimPrefix(s, "shell ")
+	return app.Clip(s, 60)
+}
+
+// reportReadFiles 取本轮读取的文件路径(去重),供验证折叠行
+// 报「读取 N 文件」;只认 read 类工具的 path 参数。
+func reportReadFiles(m *app.Message) []string {
+	if m == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, c := range m.Tools {
+		if c == nil || c.State == app.ToolFailed {
+			continue
+		}
+		name := strings.ToLower(c.Name)
+		if name != "read_file" && name != "read" && name != "view_file" {
+			continue
+		}
+		path := ""
+		var args map[string]any
+		if json.Unmarshal([]byte(c.Args), &args) == nil {
+			for _, k := range []string{"path", "file", "filePath"} {
+				if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
+					path = strings.TrimSpace(v)
+					break
+				}
+			}
+		}
+		if path == "" {
+			if p := strings.TrimSpace(c.Args); p != "" && !strings.Contains(p, " ") &&
+				len([]rune(p)) <= 200 {
+				path = p
+			}
+		}
+		if path != "" && !seen[path] {
+			seen[path] = true
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+// reportArtifacts 产物行:已在改动段列出的文件不重复展示。
+func reportArtifacts(r *app.ExecReport) []string {
+	changed := map[string]bool{}
+	for _, f := range r.Changes {
+		changed[strings.TrimSpace(f)] = true
+	}
+	var out []string
+	for _, it := range r.Artifacts {
+		it = strings.TrimSpace(it)
+		if it == "" || changed[it] {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// reportRiskLines 风险行:空段不展示;与折叠行同源的状态
+// (未核对计数、验证失败、无验证记录)已在折叠行明示,不再
+// 重复一段;与结论/待办同源的行去重。
+func reportRiskLines(r *app.ExecReport, m *app.Message) []string {
+	_, _, _, foldShown := validationFold(r, m)
+	var out []string
+	for _, line := range r.Risks {
+		line = strings.TrimSpace(line)
+		if line == "" || line == "无" || line == "无记录" {
+			continue
+		}
+		if strings.Contains(line, "契约无可追溯证据") ||
+			(strings.Contains(line, "项契约") && strings.Contains(line, "未核对")) {
+			continue
+		}
+		if foldShown && (strings.HasPrefix(line, "验证失败：") ||
+			strings.HasPrefix(line, "有写入但无验证记录")) {
+			continue
+		}
+		if sameReportLine(line, r.Conclusion) {
+			continue
+		}
+		dup := false
+		for _, td := range reportTodos(r) {
+			if sameReportLine(line, td) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+var reportUsageNumRe = regexp.MustCompile(`(输入|输出|缓存读)\s*(\d+)`)
+
+// reportUsageLine 模型用量+成本合并一行 muted 小字:模型名 ·
+// 输入/输出(k 记法) · 缓存命中 · 费用口径。Models 与 Cost
+// 的输入/输出同源只留一份;未配单价明示不估费用。
+func reportUsageLine(r *app.ExecReport) string {
+	if r == nil {
+		return ""
+	}
+	cost := strings.TrimSpace(r.Cost)
+	cache := ""
+	if i := strings.Index(cost, "缓存命中"); i >= 0 {
+		rest := cost[i:]
+		if j := strings.Index(rest, "·"); j > 0 {
+			rest = rest[:j]
+		}
+		cache = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), "）"))
+		if k := strings.Index(cache, "（"); k > 0 {
+			cache = strings.TrimSpace(cache[:k])
+		}
+	}
+	fee := ""
+	switch {
+	case strings.Contains(cost, "未配"):
+		fee = "未配单价，不估费用"
+	case strings.Contains(cost, "费用约"):
+		rest := cost[strings.Index(cost, "费用约"):]
+		if j := strings.Index(rest, "（"); j > 0 {
+			rest = rest[:j]
+		}
+		fee = strings.TrimSpace(rest)
+	}
+	formatNums := func(s string) string {
+		return reportUsageNumRe.ReplaceAllStringFunc(s, func(m string) string {
+			parts := reportUsageNumRe.FindStringSubmatch(m)
+			n, _ := strconv.Atoi(parts[2])
+			return parts[1] + " " + formatTokenCount(n)
+		})
+	}
+	var parts []string
+	if len(r.Models) == 1 {
+		line := r.Models[0]
+		name, rest, _ := strings.Cut(line, "：")
+		rest = formatNums(strings.TrimSpace(rest))
+		rest = strings.Replace(rest, " · 输出 ", " / 输出 ", 1)
+		// 缓存读与成本段缓存命中同源:有命中率时去掉缓存读。
+		if cache != "" {
+			if i := strings.Index(rest, " · 缓存读 "); i > 0 {
+				rest = rest[:i]
+			}
+		}
+		parts = append(parts, strings.TrimSpace(name), rest)
+	} else if len(r.Models) > 1 {
+		for _, line := range r.Models {
+			name, rest, _ := strings.Cut(line, "：")
+			rest = formatNums(strings.TrimSpace(rest))
+			rest = strings.Replace(rest, " · 输出 ", " / 输出 ", 1)
+			if i := strings.Index(rest, " · 缓存读 "); i > 0 {
+				rest = rest[:i]
+			}
+			parts = append(parts, strings.TrimSpace(name)+" "+rest)
+		}
+	} else if cost != "" {
+		// 只有成本行:去掉 token 后缀与单价说明,数字 k 记法。
+		line := cost
+		if i := strings.Index(line, " · 缓存命中"); i > 0 {
+			line = line[:i]
+		}
+		if i := strings.Index(line, " · 费用约"); i > 0 {
+			line = line[:i]
+		}
+		if i := strings.Index(line, " · 未配"); i > 0 {
+			line = line[:i]
+		}
+		line = strings.Replace(line, " token", "", 1)
+		line = formatNums(line)
+		line = strings.Replace(line, " · 输出 ", " / 输出 ", 1)
+		parts = append(parts, line)
+	}
+	if cache != "" {
+		parts = append(parts, cache)
+	}
+	if fee != "" {
+		parts = append(parts, fee)
+	}
+	var kept []string
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, " · ")
+}
+
+// formatTokenCount token 数 k/M 记法:100500 → 100.5k。
+func formatTokenCount(n int) string {
+	switch {
+	case n >= 1000000:
+		return trimDecimal(float64(n)/1000000) + "M"
+	case n >= 1000:
+		return trimDecimal(float64(n)/1000) + "k"
+	default:
+		return strconv.Itoa(n)
+	}
+}
+
+func trimDecimal(v float64) string {
+	s := strconv.FormatFloat(v, 'f', 1, 64)
+	return strings.TrimSuffix(s, ".0")
+}
+
+// sameReportLine 渲染侧同源判定:归一化(只留字母/数字/CJK)
+// 后包含即重复,短条目只认近等包含。与生成侧同口径。
+func sameReportLine(a, b string) bool {
+	na, nb := normalizeReportLine(a), normalizeReportLine(b)
+	la, lb := len([]rune(na)), len([]rune(nb))
+	if na == "" || nb == "" {
+		return false
+	}
+	if la < 8 || lb < 8 {
+		short, long := la, lb
+		if short > long {
+			short, long = long, short
+		}
+		return short >= 3 && long-short <= 4 &&
+			(strings.Contains(na, nb) || strings.Contains(nb, na))
+	}
+	return strings.Contains(na, nb) || strings.Contains(nb, na)
+}
+
+func normalizeReportLine(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r > 127 {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func reportSection(c *mui.Context, tk *theme.Tokens, title string, items []string) {

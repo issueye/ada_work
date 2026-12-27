@@ -31,7 +31,14 @@ const (
 // Risks 是未完成之外的风险；无改动时 Changes/DiffStat 为空，界面
 // 不展示改动段，不伪造。旧汇报没有新字段，照常展示四段。
 type ExecReport struct {
-	Conclusion string       `json:"conclusion,omitempty"`
+	Conclusion string `json:"conclusion,omitempty"`
+	// Qualifier 是汇报头定性（未改文件/改动 N 个文件/未完成），
+	// 宿主按真实改动记录拼，旧汇报无此字段时界面按 Changes 推导。
+	Qualifier string `json:"qualifier,omitempty"`
+	// Todos 是抽出的待办一行条目（正文未完成/待办段+宿主未完成
+	// 去重合并），界面单独一行展示，不再与未完成段重复。旧汇报
+	// 无此字段时界面退回 Unfinished。
+	Todos      []string     `json:"todos,omitempty"`
 	Checks     []BriefCheck `json:"checks,omitempty"`
 	Changes    []string     `json:"changes,omitempty"`
 	DiffStat   string       `json:"diffStat,omitempty"`

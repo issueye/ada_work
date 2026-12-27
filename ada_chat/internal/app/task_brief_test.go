@@ -84,7 +84,7 @@ func TestTaskBriefSameTopicAcrossAckPlanReport(t *testing.T) {
 }
 
 // 无改动不伪造:分析轮没有写入工具,改动/diff 为空;无证据条目标
-// 未核对进风险,不冒充完成、不进未完成触发一键继续。
+// 未核对以 Checks 状态明示,不冒充完成、不进未完成触发一键继续。
 func TestTaskBriefNoChangesNoFabrication(t *testing.T) {
 	b := newTaskBrief("分析 ada_kaki 还有哪些值得优化的地方")
 	if b == nil || len(b.Deliverables) != 1 {
@@ -105,8 +105,13 @@ func TestTaskBriefNoChangesNoFabrication(t *testing.T) {
 	if len(r.Unfinished) != 0 {
 		t.Fatalf("未核对不应进未完成: %v", r.Unfinished)
 	}
-	if !strings.Contains(strings.Join(r.Risks, "\n"), "未核对") {
-		t.Fatalf("未核对应进风险明示: %v", r.Risks)
+	// 未核对由 Checks 的 unverified 状态明示(界面折叠行琥珀点+
+	// 计数),不再另写一条同源风险重复。
+	if strings.Contains(strings.Join(r.Risks, "\n"), "未核对") {
+		t.Fatalf("未核对不应再与契约核对同源重复进风险: %v", r.Risks)
+	}
+	if r.Qualifier != "未改文件" {
+		t.Fatalf("无改动定性应为未改文件: %q", r.Qualifier)
 	}
 }
 

@@ -508,6 +508,7 @@ func cloneReport(r *ExecReport) *ExecReport {
 		return nil
 	}
 	cp := *r
+	cp.Todos = append([]string(nil), r.Todos...)
 	cp.Checks = append([]BriefCheck(nil), r.Checks...)
 	cp.Changes = append([]string(nil), r.Changes...)
 	cp.Artifacts = append([]string(nil), r.Artifacts...)

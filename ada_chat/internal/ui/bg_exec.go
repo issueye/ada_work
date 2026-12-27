@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
@@ -75,8 +75,12 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 	}
 	right := func() {
 		u.bgExecTools(c, tk, m)
-		if cost := u.bgExecCost(s, m); cost != "" {
-			reportSection(c, tk, "本轮成本", []string{cost})
+		// 已收尾的用量+成本在左栏汇报体一行展示,不在右栏重复;
+		// 执行中才在右栏报实时成本。
+		if m.Streaming {
+			if cost := u.bgExecCost(s, m); cost != "" {
+				reportSection(c, tk, "本轮成本", []string{cost})
+			}
 		}
 		reportSection(c, tk, "子任务任务图", app.TaskGraphLines(app.TaskGraph(m)))
 		u.bgExecSubagents(c, tk, s, m)
@@ -314,23 +318,12 @@ func (u *UI) bgExecSubagents(c *mui.Context, tk *theme.Tokens, s *app.Session, m
 	})
 }
 
-// bgExecReport 是完成后的汇报摘要:与对话区汇报卡同口径
-// (含批 3 插件 Extra 段,判定段之后、恒标来源)。
+// bgExecReport 是完成后的汇报摘要:与对话区汇报卡同一汇报体
+// (结论一段/待办一行/核对验证折叠/用量成本一行,含批 3 插件
+// Extra 段判定段之后恒标来源),弹窗内点折叠行页内展开。
 func (u *UI) bgExecReport(c *mui.Context, tk *theme.Tokens, m *app.Message) {
 	if m.Report != nil {
-		r := m.Report
-		mui.Column(c).Gap(spaceMD).Children(func() {
-			reportSection(c, tk, "结论", []string{r.Conclusion})
-			reportSection(c, tk, "契约核对", briefCheckLines(r))
-			reportSection(c, tk, "改动", changeLines(r))
-			reportSection(c, tk, "产物", r.Artifacts)
-			reportSection(c, tk, "验证", r.Validation)
-			reportSection(c, tk, "未完成", r.Unfinished)
-			reportSection(c, tk, "风险", r.Risks)
-			for _, sec := range extraReportSections(r) {
-				reportSection(c, tk, sec.title, sec.lines)
-			}
-		})
+		u.reportBody(c, tk, m)
 		return
 	}
 	if text := strings.TrimSpace(m.Text); text != "" {

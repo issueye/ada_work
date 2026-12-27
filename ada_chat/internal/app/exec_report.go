@@ -23,8 +23,10 @@ func robotAckFallback(s *Session, text string) string {
 const robotPreamble = "【机器人模式】像同事接活一样:先用一两句话简单回复用户——按任务契约确认目标/交付物/验收" +
 	"(用自己的话,不要模板承诺具体时长),这段先回复必须是任何工具调用之前的纯文本;" +
 	"然后开始任务后台执行,过程用户默认不看;" +
-	"最后汇报:最终正文按契约逐项核对组织:结论 / 契约核对 / 改动 / 产物 / 验证 / 未完成 / 风险" +
-	"(没有内容的段直接省略,不要写「无」或「无记录」,没有改动不要编改动段)," +
+	"最后汇报:最终正文先给一句话结论(不要加「结论」标题),有待办单独一行写「待办 …」逐项列," +
+	"其余按契约逐项核对组织:契约核对 / 改动 / 产物 / 验证 / 未完成 / 风险" +
+	"(没有内容的段直接省略,不要写「无」或「无记录」,没有改动不要编改动段;" +
+	"同一内容只写一处,不要在结论、契约核对、验证三段重复)," +
 	"结论用自己的话组织,不要贴错误码、堆栈或中止原文;不要把过程流水账写进汇报。" +
 	"子任务失败时先用已收集的内容汇报,未完成项明示,不要整轮放弃。需要用户拍板时照常 ask_user,不要自行猜测。"
 
@@ -152,11 +154,7 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 		text = strings.TrimSpace(strings.TrimPrefix(text, ack))
 	}
 	if text != "" {
-		first := text
-		if i := strings.Index(first, "\n\n"); i > 0 {
-			first = first[:i]
-		}
-		r.Conclusion = Clip(first, 600)
+		r.Conclusion = reportConclusion(text)
 	}
 	seen := map[string]bool{}
 	add := func(dst *[]string, v string) {
@@ -229,9 +227,14 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 		add(&r.Artifacts, link)
 	}
 	// plan 只认本轮更新过的步:上一轮的完成/未完成步不进本轮汇报。
+	// planEvidence 记验证段里来自 plan 的行与其 evidence 原文:
+	// 同一 evidence 若已进契约核对,验证段不再重复存一份。
+	planEvidence := map[string]string{}
 	for _, step := range turnTodoSteps(s, m.At) {
 		if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
-			add(&r.Validation, step.Content+"："+step.Evidence)
+			line := Clip(step.Content+"："+step.Evidence, 240)
+			add(&r.Validation, line)
+			planEvidence[line] = strings.TrimSpace(step.Evidence)
 		}
 		if step.Status != "completed" {
 			label := step.Content
@@ -273,18 +276,14 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 			validationPassed: validationPassed, validationFailed: validationFailed,
 			failed: strings.TrimSpace(failReason) != "",
 		})
-		unverified := 0
 		for _, ck := range r.Checks {
-			switch ck.State {
-			case "unfinished":
+			if ck.State == "unfinished" {
 				add(&r.Unfinished, "契约未完成 "+ck.ID+"："+ck.Text)
-			case "unverified":
-				unverified++
 			}
 		}
-		if unverified > 0 {
-			add(&r.Risks, fmt.Sprintf("%d 项契约无可追溯证据，未核对（plan 步未关联 briefRefs 或无 evidence）", unverified))
-		}
+		// 未核对不再另写一条风险与契约核对同源重复:Checks 的
+		// unverified 状态本身就是明示,界面折叠行以琥珀点+计数
+		// 呈现,不冒充完成、不进未完成触发一键继续。
 		for _, d := range m.Brief.Decisions {
 			add(&r.Risks, "需拍板："+d)
 		}
@@ -292,9 +291,258 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	for _, prob := range TaskGraphProblems(TaskGraph(m)) {
 		add(&r.Risks, prob)
 	}
+	dedupReportSections(r, text, planEvidence, failReason)
 	r.Models = reportModelUsage(s, m)
 	// 空段不占位:没有改动/产物/验证/未完成/风险就不展示该段。
 	return r
+}
+
+// reportSectionLabels 是最终正文里可能出现的段名;结论提取与待办
+// 抽取共用,段名本身不进汇报内容。
+var reportSectionLabels = []string{
+	"结论", "汇报", "总结", "契约核对", "改动", "产物", "验证",
+	"未完成", "风险", "待办", "待处理", "后续",
+}
+
+// stripReportLabel 去掉一行开头的 markdown 标记与段名标签:
+// "## 结论"、"**结论**：xxx"、"结论:xxx" 都归一;返回去标签后
+// 的正文与命中的段名(无标签时段名为空)。
+func stripReportLabel(line string) (body, label string) {
+	line = strings.TrimSpace(line)
+	line = strings.TrimLeft(line, "#>*-•· \t")
+	line = strings.TrimSpace(strings.Trim(line, "*"))
+	for _, lb := range reportSectionLabels {
+		if line == lb {
+			return "", lb
+		}
+		for _, sep := range []string{"：", ":"} {
+			if strings.HasPrefix(line, lb+sep) {
+				return strings.TrimSpace(strings.TrimPrefix(line, lb+sep)), lb
+			}
+		}
+		// "**结论** xxx" 这类标签后直接跟正文:只认结论/汇报/总结,
+		// 避免把以「验证」开头的正常句子误剥。
+		if (lb == "结论" || lb == "汇报" || lb == "总结") &&
+			strings.HasPrefix(line, lb+" ") {
+			return strings.TrimSpace(strings.TrimPrefix(line, lb)), lb
+		}
+	}
+	return line, ""
+}
+
+// reportConclusion 从最终正文取一句话结论:跳过段名标题行、剥
+// 「结论」标签,只留首句——细节在过程回看的最终正文里,不与
+// 契约核对/验证段同内容反复占屏。正文以非结论段开头时无结论,
+// 不拿核对/验证段冒充。
+func reportConclusion(text string) string {
+	for _, para := range strings.Split(text, "\n\n") {
+		var kept []string
+		for _, line := range strings.Split(para, "\n") {
+			body, label := stripReportLabel(line)
+			if label != "" && label != "结论" && label != "汇报" && label != "总结" {
+				if len(kept) == 0 {
+					return ""
+				}
+				break
+			}
+			if body != "" {
+				kept = append(kept, body)
+			}
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		joined := strings.Join(kept, " ")
+		return Clip(firstReportSentence(joined), 300)
+	}
+	return ""
+}
+
+// firstReportSentence 取首句(。！？结尾);无句末标点返回全文。
+func firstReportSentence(s string) string {
+	for i, r := range s {
+		if r == '。' || r == '！' || r == '？' {
+			return strings.TrimSpace(s[:i+len(string(r))])
+		}
+	}
+	return strings.TrimSpace(s)
+}
+
+// normalizeReportText 归一化后比对同源文本:只留字母/数字/CJK,
+// 标点、空格、markdown 差异不算不同内容。
+func normalizeReportText(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r > 127 {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// sameReportText 判断两段文本是否同源重复:归一化后一方包含
+// 另一方且较短一方足够长(短词包含不算重复)。
+func sameReportText(a, b string) bool {
+	na, nb := normalizeReportText(a), normalizeReportText(b)
+	la, lb := len([]rune(na)), len([]rune(nb))
+	if la < 8 || lb < 8 {
+		// 短条目只认相等或近等包含（如「真机验」与
+		// 「真机验（阻塞）」），不拿短词吞长句。
+		if na == "" || nb == "" {
+			return false
+		}
+		short, long := la, lb
+		if short > long {
+			short, long = long, short
+		}
+		return short >= 3 && long-short <= 4 &&
+			(strings.Contains(na, nb) || strings.Contains(nb, na))
+	}
+	return strings.Contains(na, nb) || strings.Contains(nb, na)
+}
+
+var reportTodoMarker = regexp.MustCompile(`(?:待办|待处理|后续待办|未完成)\s*[:：]\s*(.+)`)
+
+// extractReportTodos 从最终正文抽待办:「待办 …」行、未完成/待办
+// 段下的条目行,按、·；;拆项。只抽模型明写的待办,不猜。
+func extractReportTodos(text string) []string {
+	var out []string
+	inTodoSection := false
+	addItems := func(raw string) {
+		raw = strings.TrimSpace(strings.Trim(raw, "。)）"))
+		for _, item := range strings.FieldsFunc(raw, func(r rune) bool {
+			return r == '、' || r == '·' || r == '；' || r == ';'
+		}) {
+			item = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(item), "-*•·0123456789.、)） "))
+			if item == "" || item == "无" || item == "无记录" || item == "暂无" ||
+				len([]rune(item)) < 2 {
+				continue
+			}
+			out = append(out, Clip(item, 60))
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		body, label := stripReportLabel(trimmed)
+		switch label {
+		case "待办", "待处理", "未完成", "后续":
+			inTodoSection = true
+			if body != "" {
+				addItems(body)
+			}
+			continue
+		case "":
+			// 无标签行:段内条目或行内待办标记。
+		default:
+			inTodoSection = false
+			continue
+		}
+		if rest, ok := strings.CutPrefix(trimmed, "待办 "); ok {
+			addItems(rest)
+			continue
+		}
+		if m := reportTodoMarker.FindStringSubmatch(trimmed); m != nil {
+			addItems(m[1])
+			continue
+		}
+		if inTodoSection {
+			addItems(trimmed)
+		}
+	}
+	return out
+}
+
+// dedupReportSections 生成侧去重+定性+待办合并:
+//   - 验证段与结论/契约核对同源的行去掉(plan evidence 已进
+//     核对证据时只留核对一份);
+//   - 风险段与结论/待办同源的行去掉;
+//   - 待办 = 正文抽取 + 宿主未完成(去契约前缀)去重合并,
+//     失败原因的人话句不算待办;
+//   - 定性按真实改动记录:未完成/改动 N 个文件/未改文件。
+//
+// 判定字段本身(Checks 状态、验证结局)不在此改动。
+func dedupReportSections(r *ExecReport, text string, planEvidence map[string]string, failReason string) {
+	todos := extractReportTodos(text)
+	failLine := ""
+	if strings.TrimSpace(failReason) != "" {
+		failLine = humanFailReason(failReason)
+	}
+	for _, it := range r.Unfinished {
+		if it == failLine {
+			continue
+		}
+		// 「契约未完成 A1：xxx」在待办行只留 xxx,条目 id 在
+		// 契约核对折叠展开里可追溯,不重复占行。
+		if strings.HasPrefix(it, "契约未完成 ") {
+			if i := strings.Index(it, "："); i > 0 {
+				it = it[i+len("："):]
+			}
+		}
+		todos = append(todos, Clip(it, 80))
+	}
+	var keptTodos []string
+	for _, td := range todos {
+		dup := sameReportText(td, r.Conclusion)
+		for _, kept := range keptTodos {
+			if sameReportText(td, kept) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			keptTodos = append(keptTodos, td)
+		}
+		if len(keptTodos) >= 8 {
+			break
+		}
+	}
+	r.Todos = keptTodos
+
+	var keptValidation []string
+	for _, line := range r.Validation {
+		dup := sameReportText(line, r.Conclusion)
+		if ev, ok := planEvidence[line]; ok && !dup {
+			for _, ck := range r.Checks {
+				if ev != "" && strings.Contains(ck.Evidence, ev) {
+					dup = true
+					break
+				}
+			}
+		}
+		if !dup {
+			keptValidation = append(keptValidation, line)
+		}
+	}
+	r.Validation = keptValidation
+
+	var keptRisks []string
+	for _, line := range r.Risks {
+		dup := sameReportText(line, r.Conclusion)
+		for _, td := range r.Todos {
+			if sameReportText(line, td) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			keptRisks = append(keptRisks, line)
+		}
+	}
+	r.Risks = keptRisks
+
+	switch {
+	case strings.TrimSpace(failReason) != "" && len(r.Changes) > 0:
+		r.Qualifier = fmt.Sprintf("未完成 · 改动 %d 个文件", len(r.Changes))
+	case strings.TrimSpace(failReason) != "":
+		r.Qualifier = "未完成"
+	case len(r.Changes) > 0:
+		r.Qualifier = fmt.Sprintf("改动 %d 个文件", len(r.Changes))
+	default:
+		r.Qualifier = "未改文件"
+	}
 }
 
 type checkEvidence struct {

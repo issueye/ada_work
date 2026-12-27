@@ -4,10 +4,10 @@ package ui
 import (
 	"time"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/form"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 	components "ada_chat/internal/onevra"
 
 	"github.com/egoist/mygo"
@@ -79,6 +79,9 @@ type UI struct {
 	botCollapsed map[int]bool
 	// processOpen 记录哪些已结束的「过程」行被手动展开;默认收起,只留最终汇报。
 	processOpen map[int]bool
+	// reportOpen 记录汇报折叠行(契约核对/验证)展开态,键为
+	// "消息ID:段名";默认折叠成一行状态,点开页内展开看证据。
+	reportOpen map[string]bool
 
 	chatMenu bool
 
