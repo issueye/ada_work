@@ -70,6 +70,18 @@ func iconByName(name any) *ui.SVG {
 		return lucide.ChevronUp()
 	case "cat":
 		return lucide.Cat()
+	case "terminal":
+		return lucide.Terminal()
+	case "file":
+		return lucide.File()
+	case "download":
+		return lucide.Download()
+	case "upload":
+		return lucide.Upload()
+	case "copy":
+		return lucide.Copy()
+	case "more-horizontal", "ellipsis":
+		return lucide.Ellipsis()
 	case "dog":
 		return lucide.Dog()
 	case "rabbit":

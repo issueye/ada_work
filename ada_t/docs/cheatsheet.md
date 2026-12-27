@@ -88,7 +88,7 @@ export default {
 ### 文本
 | 控件 | 属性 |
 |---|---|
-| `Text` | 内容(子文本)/ font-size / font-weight / bold / italic / underline / color / hover-color / align(行内对齐 start/center/end)/ padding / grow / single-line / max-lines / line-height / min-width / max-width / basis / animate / animate-ease / animate-delay |
+| `Text` | 内容(子文本)/ font-family(如 monospace 等宽)/ font-size / font-weight / bold / italic / underline / color / hover-color / align(行内对齐 start/center/end)/ padding / grow / single-line / max-lines / line-height / min-width / max-width / basis / animate / animate-ease / animate-delay |
 | `Icon` | name(Lucide 名,如 list-todo / chevron-down / check-circle-2 / file-text / search)/ size / font-size / color / hover-color / animate |
 | `Markdown` | text(必填 Markdown 源串) / font-size；支持标题、列表、引用、表格、链接、行内代码与围栏代码块；主题颜色跟随窗口 |
 
@@ -178,7 +178,7 @@ export default {
 
 ## 样式(scoped)
 
-只允许 `.class { 属性: 值 }`;属性白名单:font-size / font-weight / bold / italic / underline /
+只允许 `.class { 属性: 值 }`;属性白名单:font-family / font-size / font-weight / bold / italic / underline /
 color / hover-color / background / hover-background / gap / padding / width / height / min-width /
 max-width / min-height / max-height / basis / radius / border / border-color / clip / cursor /
 opacity / z-index / animate / animate-ease / animate-delay / transition / transition-ease / enter / exit /

@@ -30,6 +30,7 @@ func (e *Error) Error() string {
 
 // 允许的属性 → widget 属性名(渲染端消费)。
 var propWhitelist = map[string]string{
+	"font-family":         "font-family",
 	"font-size":           "font-size",
 	"font-weight":         "font-weight",
 	"bold":                "bold",

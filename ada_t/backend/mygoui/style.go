@@ -151,6 +151,13 @@ func isContainer(tag string) bool {
 // 不再每帧查 Hovered()。
 func textAttrs(tag string, props map[string]any) []s.Attr {
 	var attrs []s.Attr
+	// font-family 只对 Text 生效：终端/代码类界面需要等宽字体（如
+	// "monospace" 或具体族名），缺省仍走宿主界面字体。
+	if tag == "Text" {
+		if v, ok := props["font-family"].(string); ok && v != "" {
+			attrs = append(attrs, s.Font(v))
+		}
+	}
 	if v, ok := propFloat(props, "font-size"); ok {
 		attrs = append(attrs, s.FontSize(float32(v)))
 		if tag == "Icon" {
