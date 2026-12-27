@@ -8,11 +8,13 @@
 // 落盘格式、Normalize 与事件写入由宿主的 ada:plan 负责(同一份 seam/plan 语义)。
 
 import { get, set, update } from "ada:plan"
+import { amendBrief } from "ada:session"
 import { errText, ok, fail } from "ada:tool"
 
 const SET_TOOL = "plan_set"
 const UPDATE_TOOL = "plan_update"
 const SHOW_TOOL = "plan_show"
+const AMEND_TOOL = "brief_amend"
 
 const STATUSES = ["pending", "in_progress", "blocked", "completed"]
 
@@ -138,6 +140,40 @@ export function apply(ctx: Ctx): void {
       try {
         const next = update(stepId === "" ? index : 0, status, typeof args?.evidence === "string" ? args.evidence : "", stepId) as Plan
         return ok("已更新计划\n" + planText(next))
+      } catch (err) {
+        return fail(errText(err))
+      }
+    },
+  )
+
+  ctx.tool(
+    {
+      name: AMEND_TOOL,
+      summary: "修订本轮任务契约(append-only):只能新增交付/验收条目,或以新条目 supersede 旧条目(带 reason),不能删改已有验收——被取代的旧条目保留留痕、汇报明示,核对口径以新条目为准。返回新条目 id,plan briefRefs 改关联新 id。不要用修订降低验收门槛自证完成;无契约(AGENT 模式)时报错",
+      input: {
+        type: "object",
+        required: ["section", "text", "reason"],
+        properties: {
+          section: { type: "string", enum: ["deliverable", "acceptance"], description: "新增条目属于交付还是验收" },
+          text: { type: "string", description: "新条目文案(≤200 字,不静默截断)" },
+          supersedes: { type: "string", description: "可选:被取代的同段现行条目 id,如 \"A2\";省略为纯新增" },
+          reason: { type: "string", description: "为什么修订(必填,汇报明示)" },
+        },
+      },
+    },
+    (args: any) => {
+      try {
+        const rec = amendBrief({
+          section: String((args && args.section) || ""),
+          text: String((args && args.text) || ""),
+          supersedes: typeof args?.supersedes === "string" ? args.supersedes : "",
+          reason: String((args && args.reason) || ""),
+        }) as any
+        let msg = "已修订契约:新增 " + String(rec.id) + "「" + String(rec.text) + "」"
+        if (rec.supersedes) {
+          msg += ",取代 " + String(rec.supersedes) + "(旧条目保留留痕,核对以 " + String(rec.id) + " 为准,plan briefRefs 请改关联 " + String(rec.id) + ")"
+        }
+        return ok(msg + ";汇报将明示本次修订。")
       } catch (err) {
         return fail(errText(err))
       }

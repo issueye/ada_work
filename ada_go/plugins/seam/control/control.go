@@ -209,6 +209,20 @@ type BriefInfo struct {
 	Acceptance   []BriefItem `json:"acceptance,omitempty"`
 	Boundaries   []string    `json:"boundaries,omitempty"`
 	Decisions    []string    `json:"decisions,omitempty"`
+	// Amendments 是契约修订留痕(批 G),形状同 seam/session。
+	Amendments []BriefAmendment `json:"amendments,omitempty"`
+}
+
+// BriefAmendment 是一条契约修订记录(批 G,append-only),形状与
+// seam/session、ada_chat app 一致,改一处须同步。
+type BriefAmendment struct {
+	ID         string `json:"id,omitempty"`
+	Section    string `json:"section"`
+	Text       string `json:"text"`
+	Supersedes string `json:"supersedes,omitempty"`
+	Reason     string `json:"reason"`
+	RunID      int    `json:"runId,omitempty"`
+	Rejected   string `json:"rejected,omitempty"`
 }
 
 // BriefItem 是契约投影里可核对的一条:ID 稳定(D1…/A1…)。
@@ -218,6 +232,8 @@ type BriefItem struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
 	Kind string `json:"kind,omitempty"`
+	// SupersededBy 非空表示已被修订取代(批 G),核对以新条目为准。
+	SupersededBy string `json:"supersededBy,omitempty"`
 }
 
 // PromptImage 是随一次用户输入发送的图片(Data 为 base64,不含 data: 前缀)。

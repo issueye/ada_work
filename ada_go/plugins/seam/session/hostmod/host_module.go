@@ -10,6 +10,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/hostmod"
@@ -29,6 +31,7 @@ export function current() { return JSON.parse(host.dispatch("session", "current"
 export function append(kind, data) { return JSON.parse(host.dispatch("session", "append", JSON.stringify({ kind: String(kind), data: data === undefined ? null : data }))).seq; }
 export function history(from, limit) { return JSON.parse(host.dispatch("session", "history", JSON.stringify({ from: Number(from) || 0, limit: Number(limit) || 0 }))); }
 export function recent(limit) { return JSON.parse(host.dispatch("session", "recent", JSON.stringify({ limit: Number(limit) || 0 }))); }
+export function amendBrief(spec) { return JSON.parse(host.dispatch("session", "amendBrief", JSON.stringify(spec || {}))); }
 `, call)
 }
 
@@ -136,9 +139,128 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 			events = events[len(events)-limit:]
 		}
 		return encodeEvents(events)
+	case "amendBrief":
+		return amendBrief(ctx, payload)
 	default:
 		return nil, fmt.Errorf("ada:session 没有方法 %q", method)
 	}
+}
+
+// amendBrief 是契约修订的 agent 侧入口（批 G，append-only）：按
+// 本轮契约投影（Meta.Brief）+ 本轮已写修订事件折算现行条目，
+// 校验只能新增或 supersede 同段现行条目，分配新条目 id 后写
+// plugin:brief/amended 会话事件，宿主据此修订契约真相并在汇报
+// 明示。删改已有验收（空文本/取代不存在或已取代/跨段/无原因）
+// 在此报错，模型当场知道口径没变；宿主还会复核（投影可能截断），
+// 被拒尝试在宿主留痕进汇报风险。不拒绝其它工具、不停轮。
+func amendBrief(ctx context.Context, payload []byte) ([]byte, error) {
+	var req session.BriefAmendment
+	if err := json.Unmarshal(payload, &req); err != nil {
+		return nil, fmt.Errorf("ada:session.amendBrief 参数非法: %w", err)
+	}
+	sess, ok := session.FromContext(ctx)
+	if !ok || sess == nil {
+		return nil, fmt.Errorf("ada:session.amendBrief 只能在有会话上下文的工具调用里使用")
+	}
+	brief := sess.Meta().Brief
+	if brief == nil {
+		return nil, fmt.Errorf("本轮没有任务契约，不能修订（AGENT 模式不强制契约）")
+	}
+	req.Section = strings.ToLower(strings.TrimSpace(req.Section))
+	req.Text = strings.TrimSpace(req.Text)
+	req.Reason = strings.TrimSpace(req.Reason)
+	req.Supersedes = strings.ToUpper(strings.TrimSpace(req.Supersedes))
+	req.ID, req.RunID, req.Rejected = "", 0, ""
+	var items []session.BriefItem
+	switch req.Section {
+	case "deliverable":
+		items = append(items, brief.Deliverables...)
+	case "acceptance":
+		items = append(items, brief.Acceptance...)
+	default:
+		return nil, fmt.Errorf("brief_amend 的 section 必须是 deliverable 或 acceptance，收到 %q", req.Section)
+	}
+	// 折入本轮已写修订：投影是轮次开始时的快照，同轮多次修订
+	// 靠事件折算现行条目；上一轮修订已在投影里，不重复折。
+	turnID := sess.Turn().ID
+	if events, err := sess.Events(0, 0); err == nil {
+		for _, ev := range events {
+			if ev.Type != session.EventBriefAmended || ev.TurnID != turnID {
+				continue
+			}
+			var prev session.BriefAmendment
+			if json.Unmarshal(ev.Data, &prev) != nil || prev.Section != req.Section || prev.ID == "" {
+				continue
+			}
+			items = append(items, session.BriefItem{ID: prev.ID, Text: prev.Text})
+			if prev.Supersedes != "" {
+				for i := range items {
+					if strings.EqualFold(items[i].ID, prev.Supersedes) {
+						items[i].SupersededBy = prev.ID
+					}
+				}
+			}
+		}
+	}
+	if req.Text == "" {
+		return nil, fmt.Errorf("brief_amend 的 text 不能为空：修订只能新增条目，不能删改已有验收")
+	}
+	if len([]rune(req.Text)) > 200 {
+		return nil, fmt.Errorf("brief_amend 的 text 不能超过 200 字（不静默截断验收口径）")
+	}
+	if req.Reason == "" {
+		return nil, fmt.Errorf("brief_amend 必须带 reason 说明为什么修订，汇报要明示")
+	}
+	if len([]rune(req.Reason)) > 200 {
+		return nil, fmt.Errorf("brief_amend 的 reason 不能超过 200 字")
+	}
+	if len(items) >= 16 {
+		return nil, fmt.Errorf("契约%s条目已达上限 16 条，不能再修订新增；先按现行契约汇报，未完成明示", req.Section)
+	}
+	if req.Supersedes != "" {
+		found := false
+		for _, it := range items {
+			if !strings.EqualFold(it.ID, req.Supersedes) {
+				continue
+			}
+			found = true
+			if it.SupersededBy != "" {
+				return nil, fmt.Errorf("契约条目 %s 已被 %s 取代，不能重复取代；要改口径请 supersede 现行条目 %s", it.ID, it.SupersededBy, it.SupersededBy)
+			}
+			if it.Text == req.Text {
+				return nil, fmt.Errorf("brief_amend 的新条目与 %s 原文相同，无需修订", it.ID)
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("brief_amend 的 supersedes %q 不在契约 %s 段，不能取代不存在或跨段的条目", req.Supersedes, req.Section)
+		}
+	}
+	for _, it := range items {
+		if it.SupersededBy == "" && it.Text == req.Text {
+			return nil, fmt.Errorf("契约现行条目 %s 已是同一文案，不能重复新增", it.ID)
+		}
+	}
+	prefix, maxN := "D", 0
+	if req.Section == "acceptance" {
+		prefix = "A"
+	}
+	for _, it := range items {
+		if n, err := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(it.ID), prefix)); err == nil && n > maxN {
+			maxN = n
+		}
+	}
+	req.ID = prefix + strconv.Itoa(maxN+1)
+	data, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("ada:session.amendBrief 编码失败: %w", err)
+	}
+	if _, err := sess.Append(session.Event{
+		Type: session.EventBriefAmended, TurnID: turnID, Data: data,
+		Source: "bridge/session", Ignorable: true,
+	}); err != nil {
+		return nil, fmt.Errorf("ada:session.amendBrief 写入失败: %w", err)
+	}
+	return data, nil
 }
 
 // appendEvent 只允许写插件自有事件:事件类型固定为

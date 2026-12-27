@@ -34,6 +34,11 @@ const (
 	TypeStepEnd          = "step/end"
 	TypeCompactSummary   = "compact/summary"
 	TypeError            = "error"
+	// EventBriefAmended 是契约修订事件(批 G):brief_amend 工具经
+	// ada:session.amendBrief 写入,载荷 BriefAmendment。append-only:
+	// 只能新增条目或 supersede 旧条目,宿主据此修订任务契约并在
+	// 汇报明示;Ignorable=true,旧读取器可忽略。
+	EventBriefAmended = "plugin:brief/amended"
 )
 
 // ModelVisible 判断某事件类型是否进入模型可见上下文。
@@ -109,6 +114,24 @@ type BriefInfo struct {
 	Acceptance   []BriefItem `json:"acceptance,omitempty"`
 	Boundaries   []string    `json:"boundaries,omitempty"`
 	Decisions    []string    `json:"decisions,omitempty"`
+	// Amendments 是契约修订留痕(批 G):取代关系/原因/被拒尝试,
+	// 与条目 SupersededBy 标注同源,投影面不拿旧条目当现行验收。
+	Amendments []BriefAmendment `json:"amendments,omitempty"`
+}
+
+// BriefAmendment 是一条契约修订(批 G,append-only):ID 是新条目
+// id(宿主/agent 侧按现行契约分配,模型不能自选),Supersedes
+// 非空表示取代该旧条目(原文保留标 SupersededBy,核对以新条目
+// 为准);Rejected 非空是宿主拒绝留痕。形状与 seam/control、
+// ada_chat app 的同名记录一致,改一处须同步。
+type BriefAmendment struct {
+	ID         string `json:"id,omitempty"`
+	Section    string `json:"section"` // deliverable | acceptance
+	Text       string `json:"text"`
+	Supersedes string `json:"supersedes,omitempty"`
+	Reason     string `json:"reason"`
+	RunID      int    `json:"runId,omitempty"`
+	Rejected   string `json:"rejected,omitempty"`
 }
 
 // BriefItem 是契约投影里可核对的一条:ID 稳定(D1…/A1…)。
@@ -118,10 +141,14 @@ type BriefItem struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
 	Kind string `json:"kind,omitempty"`
+	// SupersededBy 非空表示已被修订取代(批 G):原文留痕,核对
+	// 口径以 SupersededBy 条目为准,不再按本条判定。
+	SupersededBy string `json:"supersededBy,omitempty"`
 }
 
 // Clipped 返回限长净化后的投影副本(goal ≤200 rune、条目文本
-// ≤120、条目 id ≤32、交付/验收各 ≤8 条、边界/需拍板各 ≤4 条,
+// ≤120、条目 id ≤32、交付/验收各 ≤16 条(与契约每段上限同数,
+// 修订新增不被截掉)、边界/需拍板各 ≤4 条、修订留痕 ≤16 条,
 // 截断带省略号);nil 返回 nil。控制层写入 Meta 前用它收口,宿主
 // 声明再长也不撑爆投影面。Kind/条目 Kind 枚举净化(词表见
 // seam/control vocab,此处本地白名单避免 seam 间耦合):非法
@@ -135,6 +162,7 @@ func (b *BriefInfo) Clipped() *BriefInfo {
 	out.Acceptance = clipBriefItems(b.Acceptance)
 	out.Boundaries = clipBriefStrings(b.Boundaries)
 	out.Decisions = clipBriefStrings(b.Decisions)
+	out.Amendments = clipBriefAmendments(b.Amendments)
 	return out
 }
 
@@ -160,13 +188,38 @@ func clipBriefItems(items []BriefItem) []BriefItem {
 	if len(items) == 0 {
 		return nil
 	}
-	if len(items) > 8 {
-		items = items[:8]
+	if len(items) > 16 {
+		items = items[:16]
 	}
 	out := make([]BriefItem, 0, len(items))
 	for _, it := range items {
 		out = append(out, BriefItem{ID: clipRunes(it.ID, 32),
 			Text: clipRunes(it.Text, 120), Kind: clipBriefItemKind(it.Kind)})
+	}
+	return out
+}
+
+// clipBriefAmendments 限长修订留痕:最多 16 条留最新,段名只留
+// deliverable/acceptance,其余字段限长净化。
+func clipBriefAmendments(list []BriefAmendment) []BriefAmendment {
+	if len(list) == 0 {
+		return nil
+	}
+	if len(list) > 16 {
+		list = list[len(list)-16:]
+	}
+	out := make([]BriefAmendment, 0, len(list))
+	for _, a := range list {
+		section := a.Section
+		if section != "deliverable" && section != "acceptance" {
+			section = ""
+		}
+		out = append(out, BriefAmendment{
+			ID: clipRunes(a.ID, 32), Section: section,
+			Text: clipRunes(a.Text, 120), Supersedes: clipRunes(a.Supersedes, 32),
+			Reason: clipRunes(a.Reason, 120), RunID: a.RunID,
+			Rejected: clipRunes(a.Rejected, 120),
+		})
 	}
 	return out
 }

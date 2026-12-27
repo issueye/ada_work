@@ -121,6 +121,42 @@ func TestJSPlanTools(t *testing.T) {
 		t.Fatalf("缺少会话上下文应失败: %+v", res)
 	}
 
+	// brief_amend(批 G):无契约会话报错;带契约投影的会话可
+	// supersede,新 id 返回给模型改关联,事件落 plugin:brief/amended。
+	res = call("brief_amend", `{"section":"acceptance","text":"新验收","reason":"补充"}`)
+	if res.Status != seamtools.StatusError || !strings.Contains(text(res), "没有任务契约") {
+		t.Fatalf("无契约 brief_amend 应报错: %+v %s", res, text(res))
+	}
+	briefSess, err := sessions.Open(context.Background(), "", session.Meta{
+		Title: "brief", ExecMode: "robot",
+		Brief: &session.BriefInfo{Goal: "修托盘", Kind: "change",
+			Acceptance: []session.BriefItem{{ID: "A1", Text: "覆盖目标"}, {ID: "A2", Text: "测试通过", Kind: "validation"}}},
+	})
+	kernaltest.NoErr(t, err)
+	bctx := session.WithSession(context.Background(), briefSess)
+	res, err = reg.Invoke(bctx, seamtools.CallInfo{Name: "brief_amend", SessionID: briefSess.ID(),
+		Args: json.RawMessage(`{"section":"acceptance","text":"ada_chat 测试通过","supersedes":"A2","reason":"收窄范围"}`)})
+	if err != nil || res.Status != seamtools.StatusOK ||
+		!strings.Contains(text(res), "新增 A3") || !strings.Contains(text(res), "取代 A2") {
+		t.Fatalf("brief_amend 应成功并返回新 id: %+v %s err=%v", res, text(res), err)
+	}
+	res, err = reg.Invoke(bctx, seamtools.CallInfo{Name: "brief_amend", SessionID: briefSess.ID(),
+		Args: json.RawMessage(`{"section":"acceptance","text":"","supersedes":"A1","reason":"删验收"}`)})
+	if err != nil || res.Status != seamtools.StatusError {
+		t.Fatalf("删验收式修订应被拒: %+v %s err=%v", res, text(res), err)
+	}
+	bevents, err := briefSess.Events(0, 0)
+	kernaltest.NoErr(t, err)
+	amendEvents := 0
+	for _, ev := range bevents {
+		if ev.Type == session.EventBriefAmended {
+			amendEvents++
+		}
+	}
+	if amendEvents != 1 {
+		t.Fatalf("修订事件应恰好一条: %d", amendEvents)
+	}
+
 	// 每次 set/update 各写一条计划事件(与旧实现一致):set、按序号
 	// update、重排 set、按 id update 共四条,失败的按 id 更新不写。
 	events, err := sess.Events(0, 0)

@@ -96,10 +96,16 @@ func controlBriefInfo(b *app.BriefInfo) *control.BriefInfo {
 	out := &control.BriefInfo{Goal: b.Goal, Kind: b.Kind,
 		Boundaries: b.Boundaries, Decisions: b.Decisions}
 	for _, it := range b.Deliverables {
-		out.Deliverables = append(out.Deliverables, control.BriefItem{ID: it.ID, Text: it.Text, Kind: it.Kind})
+		out.Deliverables = append(out.Deliverables, control.BriefItem{ID: it.ID, Text: it.Text, Kind: it.Kind, SupersededBy: it.SupersededBy})
 	}
 	for _, it := range b.Acceptance {
-		out.Acceptance = append(out.Acceptance, control.BriefItem{ID: it.ID, Text: it.Text, Kind: it.Kind})
+		out.Acceptance = append(out.Acceptance, control.BriefItem{ID: it.ID, Text: it.Text, Kind: it.Kind, SupersededBy: it.SupersededBy})
+	}
+	for _, a := range b.Amendments {
+		out.Amendments = append(out.Amendments, control.BriefAmendment{
+			ID: a.ID, Section: a.Section, Text: a.Text, Supersedes: a.Supersedes,
+			Reason: a.Reason, RunID: a.RunID, Rejected: a.Rejected,
+		})
 	}
 	return out
 }

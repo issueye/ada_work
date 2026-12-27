@@ -12,6 +12,7 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
@@ -213,5 +214,33 @@ func TestRPCUpdateIgnoresUnboundSession(t *testing.T) {
 		Data: json.RawMessage(`{"text":"不该出现"}`)})
 	if got := a.Sessions[0].Messages[0].Text; got != "" {
 		t.Fatalf("未绑定会话的更新不应落进界面: %q", got)
+	}
+}
+
+// TestRPCUpdateBriefAmended 守住契约修订事件映射(批 G):
+// plugin:brief/amended 落到本轮契约 append-only 修订,被拒尝试
+// 留痕,不改已有验收原文。
+func TestRPCUpdateBriefAmended(t *testing.T) {
+	a, s, r := fixture()
+	msg := a.Sessions[0].Messages[0]
+	msg.ExecMode = app.ExecModeRobot
+	msg.Brief = &app.TaskBrief{Goal: "修托盘", Kind: "change",
+		Acceptance: []app.BriefItem{
+			{ID: "A1", Text: "覆盖目标", Kind: app.BriefItemCustom},
+			{ID: "A2", Text: "测试通过", Kind: app.BriefItemValidation},
+		}}
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: session.EventBriefAmended,
+		Data: json.RawMessage(`{"id":"A3","section":"acceptance","text":"ada_chat 测试通过","supersedes":"A2","reason":"收窄范围"}`)})
+	if len(msg.Brief.Acceptance) != 3 || msg.Brief.Acceptance[1].SupersededBy != "A3" ||
+		msg.Brief.Acceptance[1].Text != "测试通过" ||
+		msg.Brief.Acceptance[2].Kind != app.BriefItemValidation ||
+		len(msg.Brief.Amendments) != 1 || msg.Brief.Amendments[0].RunID != msg.ID {
+		t.Fatalf("修订映射不符: %+v", msg.Brief)
+	}
+	feed(t, s, r, control.Update{SessionID: "s1", Kind: session.EventBriefAmended,
+		Data: json.RawMessage(`{"section":"acceptance","text":"","supersedes":"A1","reason":"删验收"}`)})
+	if len(msg.Brief.Acceptance) != 3 || len(msg.Brief.Amendments) != 2 ||
+		!strings.Contains(msg.Brief.Amendments[1].Rejected, "不能删改已有验收") {
+		t.Fatalf("被拒修订应留痕且不改契约: %+v", msg.Brief.Amendments)
 	}
 }

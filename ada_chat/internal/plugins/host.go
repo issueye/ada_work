@@ -1106,10 +1106,13 @@ func sessionProjectionKey(s *Snapshot) string {
 	if se.Brief != nil {
 		key += "|" + se.Brief.Kind + "|" + se.Brief.Goal
 		for _, it := range se.Brief.Deliverables {
-			key += "|D" + it.ID + "|" + it.Kind + "|" + it.Text
+			key += "|D" + it.ID + "|" + it.Kind + "|" + it.Text + "|" + it.SupersededBy
 		}
 		for _, it := range se.Brief.Acceptance {
-			key += "|A" + it.ID + "|" + it.Kind + "|" + it.Text
+			key += "|A" + it.ID + "|" + it.Kind + "|" + it.Text + "|" + it.SupersededBy
+		}
+		for _, a := range se.Brief.Amendments {
+			key += "|M" + a.ID + "|" + a.Supersedes + "|" + a.Text + "|" + a.Rejected
 		}
 		for _, b := range se.Brief.Boundaries {
 			key += "|B" + b

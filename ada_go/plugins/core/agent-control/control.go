@@ -133,8 +133,15 @@ func validateModeProjection(execMode, kind string, brief *control.BriefInfo) (st
 	if brief != nil {
 		if len([]rune(brief.Goal)) > 2000 || len(brief.Deliverables) > 64 ||
 			len(brief.Acceptance) > 64 || len(brief.Boundaries) > 64 ||
-			len(brief.Decisions) > 64 {
-			return "", "", control.Invalid("brief 投影超限(goal ≤2000 字、条目/边界/需拍板各 ≤64)")
+			len(brief.Decisions) > 64 || len(brief.Amendments) > 64 {
+			return "", "", control.Invalid("brief 投影超限(goal ≤2000 字、条目/边界/需拍板/修订各 ≤64)")
+		}
+		for _, a := range brief.Amendments {
+			if len([]rune(a.Text)) > 2000 || len([]rune(a.Reason)) > 2000 ||
+				len([]rune(a.Rejected)) > 2000 || len([]rune(a.ID)) > 128 ||
+				len([]rune(a.Supersedes)) > 128 || len([]rune(a.Section)) > 64 {
+				return "", "", control.Invalid("brief 修订记录超限(text/reason/rejected ≤2000、id/supersedes ≤128、section ≤64 字)")
+			}
 		}
 		for _, items := range [][]control.BriefItem{brief.Deliverables, brief.Acceptance} {
 			for _, it := range items {
@@ -266,10 +273,16 @@ func briefInfoOf(b *control.BriefInfo) *session.BriefInfo {
 	out := &session.BriefInfo{Goal: b.Goal, Kind: b.Kind,
 		Boundaries: b.Boundaries, Decisions: b.Decisions}
 	for _, it := range b.Deliverables {
-		out.Deliverables = append(out.Deliverables, session.BriefItem{ID: it.ID, Text: it.Text, Kind: it.Kind})
+		out.Deliverables = append(out.Deliverables, session.BriefItem{ID: it.ID, Text: it.Text, Kind: it.Kind, SupersededBy: it.SupersededBy})
 	}
 	for _, it := range b.Acceptance {
-		out.Acceptance = append(out.Acceptance, session.BriefItem{ID: it.ID, Text: it.Text, Kind: it.Kind})
+		out.Acceptance = append(out.Acceptance, session.BriefItem{ID: it.ID, Text: it.Text, Kind: it.Kind, SupersededBy: it.SupersededBy})
+	}
+	for _, a := range b.Amendments {
+		out.Amendments = append(out.Amendments, session.BriefAmendment{
+			ID: a.ID, Section: a.Section, Text: a.Text, Supersedes: a.Supersedes,
+			Reason: a.Reason, RunID: a.RunID, Rejected: a.Rejected,
+		})
 	}
 	return out
 }

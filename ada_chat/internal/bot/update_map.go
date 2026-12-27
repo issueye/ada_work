@@ -112,6 +112,13 @@ func (s *Supervisor) applyControlUpdateToApp(botID, turn int, u control.Update) 
 		if todo, ok := planTodo(u.Data); ok {
 			s.app.BotTodo(botID, turn, todo)
 		}
+	case session.EventBriefAmended:
+		// 契约修订（批 G）：agent 侧已校验并分配新 id，宿主复核
+		// 后 append-only 落契约真相+run 日志，汇报明示修订。
+		var amend app.BriefAmendment
+		if json.Unmarshal(u.Data, &amend) == nil {
+			s.app.BotBriefAmend(botID, turn, amend)
+		}
 	}
 }
 

@@ -9,5 +9,8 @@
       "tools"
     ]
   },
-  "host": ["plan"]
+  "host": [
+    "plan",
+    "session"
+  ]
 }
