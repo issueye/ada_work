@@ -191,6 +191,30 @@ type CreateRequest struct {
 	Title string         `json:"title,omitempty"`
 	Cwd   string         `json:"cwd,omitempty"`
 	Meta  map[string]any `json:"meta,omitempty"`
+	// ExecMode/Kind 是宿主声明的模式感知只读投影(批 1):对话模式
+	// robot/agent、会话类型 main/side/task,落会话 Meta 供
+	// ada:session.current() 只读;缺省=未声明,不伪造。旧 agent
+	// 忽略未知字段,旧宿主不带时投影为空。
+	ExecMode string `json:"execMode,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+}
+
+// BriefInfo 是任务契约的只读投影(批 1):形状与限长口径与
+// seam/session、ada_chat app 的同名投影一致,改一处须同步。
+// AGENT 模式/无契约时宿主不带 Brief(缺省),不伪造空契约。
+type BriefInfo struct {
+	Goal         string      `json:"goal"`
+	Kind         string      `json:"kind,omitempty"`
+	Deliverables []BriefItem `json:"deliverables,omitempty"`
+	Acceptance   []BriefItem `json:"acceptance,omitempty"`
+	Boundaries   []string    `json:"boundaries,omitempty"`
+	Decisions    []string    `json:"decisions,omitempty"`
+}
+
+// BriefItem 是契约投影里可核对的一条:ID 稳定(D1…/A1…)。
+type BriefItem struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
 }
 
 // PromptImage 是随一次用户输入发送的图片(Data 为 base64,不含 data: 前缀)。
@@ -222,6 +246,14 @@ type PromptRequest struct {
 	// [历史][user(上下文)][user(问题)]。它是**会话事实**:进历史、可回放;
 	// 每轮都要重算的派生提醒仍应走 llm/request 注入,不要走这里。
 	Leading []PromptLeading `json:"leading,omitempty"`
+	// ExecMode/Kind/Brief 是本轮模式感知只读投影(批 1):控制层逐轮
+	// 刷新会话 Meta,ada:session.current() 在工具调用里读到本轮
+	// 模式与契约;旧会话恢复后首轮起齐全。三字段全缺省=本轮未声明
+	// 投影,保留会话已有值;声明了任一字段即整份投影以本轮为准
+	// (Brief 缺省表示本轮无契约,清掉上一轮契约不串轮)。
+	ExecMode string     `json:"execMode,omitempty"`
+	Kind     string     `json:"kind,omitempty"`
+	Brief    *BriefInfo `json:"brief,omitempty"`
 }
 
 // TurnUsage 是一轮的模型用量,协议适配器据此算出缓存命中率与上下文占比。

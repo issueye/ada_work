@@ -38,7 +38,7 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 | `drawer.right` | 右侧抽屉 | 滑出;`ctx.emitHost('drawer.open'/'drawer.close')`,单占用(§2.2) |
 | `window.main` | 独立原生窗口 | 托盘点开/聚焦;收到 `open` 刷新,`window.close` 停轮询;关窗不卸载 |
 | `window.pet` | 桌面宠物窗口 | 宠物组件;与浮卡实例经 `host.pet.get/set` 共享状态(专用) |
-| `message.renderer` | 每条助手消息下方 | 每消息一实例,props=`{messageId, role, review}`;无内容整块不渲染(见 §2.3) |
+| `message.renderer` | 每条助手消息下方 | 每消息一实例,props=`{messageId, role, review, execMode, kind, brief?}`(模式投影见 §3.1);无内容整块不渲染(见 §2.3) |
 | `sidebar.item` | 侧栏底部「插件」抽屉的「插件入口」 | 入口行;不在机器人/会话列表里 |
 | `composer.action` | 输入框按钮行 | 一行动作按钮 |
 | `composer.stats` | 输入框下用量行 | 一行统计(内置 session-stats 用) |
@@ -130,10 +130,10 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
 
 | 服务 | 参数 | 返回 |
 |---|---|---|
-| `host.bots.list` | — | `[{id,name,state,workspace,resolved,model}]` |
+| `host.bots.list` | — | `[{id,name,state,workspace,resolved,model,defaultExecMode}]`(模式投影见 §3.1) |
 | `host.bots.templates` | — | `[{key,name,description,permission,model}]` |
-| `host.sessions.list` | — | `[{id,title,preview,unread,botId}]` |
-| `host.sessions.current` | — | `{id,title,preview,unread,botId}`(无会话时 id=0) |
+| `host.sessions.list` | — | `[{id,title,preview,unread,botId,execMode,kind,brief?}]`(模式投影见 §3.1) |
+| `host.sessions.current` | — | `{id,title,preview,unread,botId,execMode,kind,brief?}`(无会话时 id=0) |
 | `host.chat.append` | `text: string` | bool;往当前会话追加一条助手消息,空文本报错 |
 | `host.chat.send` | `{botId, text}` | 发送结果;给指定机器人发消息 |
 | `host.chat.read` | `{botId, sessionId?, allSessions?}` | 最近消息;sessionId=0 取最近会话 |
@@ -173,6 +173,35 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
 宿主服务在 **JS loop 上同步执行**:只做内存级快操作。慢任务在服务内部
 立即返回,再用事件把结果推回插件。
 
+### 3.1 模式感知只读投影(execMode / kind / brief)
+
+会话分两种对话模式与两种类型,插件按模式分流**只读这些字段**,不要解析
+preamble/汇报文案嗅探(文案会变,字段是契约):
+
+- `execMode`:`"robot"` 机器人模式(先回复→后台执行→汇报)/
+  `"agent"` AGENT 模式(全展开对话)。创建时定性、之后固定;
+  `host.sessions.*` 给的是折算后的有效模式(恒非空)。
+  `host.bots.list` 的 `defaultExecMode` 是机器人默认模式,空串=按会话
+  类型默认(主会话 robot、旁聊 agent),不等于某条会话的实际模式——
+  判断具体会话用它自己的 `execMode`。
+- `kind`:`"main"` 主会话 / `"side"` 旁聊 / `"task"` 编排托管任务会话。
+- `brief`:机器人模式最近一轮的任务契约只读投影,AGENT 模式与无契约时
+  **缺省**(字段不存在,不是空对象,不伪造)。形状:
+  `{goal, kind, deliverables:[{id,text}], acceptance:[{id,text}],
+  boundaries:[string], decisions:[string]}`;`kind` 是契约分类
+  `change`/`analysis`/`answer`,条目 id(`D1`/`A1`…)与 plan 的
+  `briefRefs`、汇报核对同源。限长:goal ≤200 字、条目文本 ≤120 字、
+  交付/验收各 ≤8 条、边界/需拍板各 ≤4 条,超限截断。只读:改它不回写
+  宿主,契约真相在宿主。
+
+出现位置:`host.sessions.list/current` 每条会话(brief 为该会话最近一轮
+契约)、`message.renderer` props(该条消息那一轮的 execMode 快照与
+brief,无契约时 props 无 brief 键)、宿主 `session` 事件(当前会话切换
+或其模式/契约变化时推 `{id,title,execMode,kind,brief?}`)。agent 侧
+工具插件用 `ada:session.current()` 拿同一投影(见 `references/ts-api.md`
+§4);总线 turn 事件 attrs 带 `execMode/kind/briefGoal/briefKind` 可用
+where 过滤(见 `references/fullstack.md`)。
+
 ## 4. 事件
 
 | 方向 | 写法 | 实际事件名 |
@@ -184,7 +213,10 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
   整页/抽屉/独立窗口刷新)、`close`(整页/抽屉被收回,清内部 open 状态)、
   `window.close`(独立窗口关闭,停轮询)、`bus.event`(总线有新消息,只带
   订阅 id 与队列深度,正文用 `host.bus.poll` 拉)、`bot.menu`(右键菜单
-  选中,带机器人信息);`chat.result`/`pet.style` 是宠物专用事件。
+  选中,带机器人信息)、`session`(当前会话切换,或其模式/契约变化;
+  载荷 `{id,title,execMode,kind,brief?}`,见 §3.1)、`todo`/`usage`/
+  `review`(当前会话计划/用量/回顾变化,载荷同 `host.todo.get` 等);
+  `chat.result`/`pet.style` 是宠物专用事件。
 - 插件 → 宿主的已知事件(`ctx.emitHost`):`page.open`/`page.close`、
   `drawer.open`/`drawer.close`;其余 emitHost 事件宿主不处理,不要自创。
 - `ctx.on` **自动**只订阅自己命名空间的事件;插件之间默认不能通信(需要协作由宿主中转);

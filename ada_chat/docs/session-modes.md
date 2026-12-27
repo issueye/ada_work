@@ -18,6 +18,10 @@
 - **AGENT 模式**：延续全展开对话，思考/工具/正文逐步可见；不强制任务契约。
 - 机器人模式不吞关键事件：ask_user 提问、审批冒泡。收尾保底照常。
 
+## 插件模式感知（批 1 只读投影）
+
+- `execMode`/`kind`/`brief`（契约限长投影、无契约缺省）透出到 UI 插件快照（`host.sessions.list/current`、`host.bots.list.defaultExecMode`）、`message.renderer` props、宿主 `session` 事件、总线 turn 事件 attrs（`execMode/kind/briefGoal/briefKind`）与 agent 侧 `ada:session.current()`；插件按模式分流不解析 preamble 文案。形状/限长口径单源：技能 `ui-plugin.md` §3.1。状态真相与呈现骨架仍留宿主，内容贡献的注册面不在本批。
+
 ## 移动端口径
 
 - 协议 `control.SessionInfo` 带 `kind`/`execMode`；移动端会话目录主会话优先排序、行内徽标（主会话/旁聊/机器人/AGENT），新建会话即旁聊（默认 AGENT，协议暂无创建选模式方法，不做假按钮）。

@@ -96,11 +96,17 @@ func (a *App) publishTurnStart(botID, sessionID, turnID int) {
 	if bot := a.BotByID(botID); bot != nil {
 		name = bot.Name
 	}
-	a.publishBusEvent("sys/bot/"+strconv.Itoa(botID)+"/turn-start", "机器人 "+name+" 开始一轮", map[string]string{
+	attrs := map[string]string{
 		"botId":     strconv.Itoa(botID),
 		"sessionId": strconv.Itoa(sessionID),
 		"turnId":    strconv.Itoa(turnID),
-	})
+	}
+	// 模式投影 attrs（批 1）：execMode/kind 恒带可 where 过滤，
+	// 有契约另带 briefGoal/briefKind；完整契约不进 attrs（上限）。
+	for k, v := range a.turnModeAttrs(sessionID, turnID) {
+		attrs[k] = v
+	}
+	a.publishBusEvent("sys/bot/"+strconv.Itoa(botID)+"/turn-start", "机器人 "+name+" 开始一轮", attrs)
 }
 
 // publishTurnEnd 在会话状态已经收尾、等待者尚未唤醒时调用；调用方保证同一轮
@@ -117,13 +123,17 @@ func (a *App) publishTurnEnd(botID, sessionID, turnID int, status, text string, 
 	if summary == "" {
 		summary = "这一轮已经结束。"
 	}
-	a.publishBusEvent("sys/bot/"+strconv.Itoa(botID)+"/turn-end", "机器人 "+name+" 完成一轮："+summary, map[string]string{
+	attrs := map[string]string{
 		"botId":     strconv.Itoa(botID),
 		"sessionId": strconv.Itoa(sessionID),
 		"turnId":    strconv.Itoa(turnID),
 		"status":    status,
 		"elapsedMs": strconv.FormatInt(elapsed.Milliseconds(), 10),
-	})
+	}
+	for k, v := range a.turnModeAttrs(sessionID, turnID) {
+		attrs[k] = v
+	}
+	a.publishBusEvent("sys/bot/"+strconv.Itoa(botID)+"/turn-end", "机器人 "+name+" 完成一轮："+summary, attrs)
 	// 总线事件面向订阅者/agent；onChatResult 是宠物专用的实时推送入口，
 	// 带完整（4000 字符上限）文本与会话标题，直接由插件宿主转发。
 	a.notifyChatResult(botID, sessionID, turnID, status, text, elapsed)

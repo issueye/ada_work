@@ -59,6 +59,11 @@ type Session interface {
 - `session.WithSession` / `FromContext`:agent-loop 在 `Run` 开始时把当前会话放进
   ctx,供 Go 工具/策略追加控制面事件(`core/plan` 的计划事件)。作用域是一次 Run,
   不是跨会话索引;TS 工具拿不到它。
+- `Meta` 的模式投影加法字段（批 1）：`ExecMode`（robot/agent）、`Kind`
+  （main/side/task）、`Brief`（本轮任务契约只读投影 `*BriefInfo`，限长
+  见 `BriefInfo.Clipped`）由宿主经 control 层声明、控制层写入 meta，
+  `ada:session.current()` 只读透出；未声明/无契约时为空，不伪造。
+  真相与呈现骨架留宿主，seam 只承载投影形状，不进 kernel contract v1。
 
 ## 2.1 投影(projection)
 

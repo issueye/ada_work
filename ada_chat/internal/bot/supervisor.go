@@ -1146,7 +1146,10 @@ func (s *Supervisor) rpcSessionFor(ctx context.Context, r *instance, b *app.Bot,
 		}
 		s.app.SetSessionRPCID(sessionID, "")
 	}
-	id, err := r.rpc.NewSession(ctx, s.app.EffectiveWorkspace(b))
+	// 创建时声明模式投影(批 1):agent 侧 ada:session.current()
+	// 从第一轮起就能按机器人/AGENT、主/旁聊分流。
+	proj := s.app.SessionModeProjection(s.app.SessionByID(sessionID))
+	id, err := r.rpc.NewSession(ctx, s.app.EffectiveWorkspace(b), proj.ExecMode, proj.Kind)
 	if err != nil {
 		return "", false, err
 	}
@@ -1436,7 +1439,9 @@ func (s *Supervisor) ContinueSubagent(b *app.Bot, childSessionID, text string, d
 			done("", err)
 			return
 		}
-		pr, err := r.rpc.PromptWithImages(ctx, childSessionID, text, nil)
+		// 子会话续聊不声明模式投影:它不是机器人/AGENT 定性会话,
+		// ada:session.current() 投影缺省,不伪造。
+		pr, err := r.rpc.PromptWithImages(ctx, childSessionID, text, nil, app.ModeProjection{})
 		if err != nil {
 			done("", err)
 			return
@@ -1583,7 +1588,10 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			// 旧会话已经有 agent 上下文,预计算的 preamble 不再使用。
 			_ = s.app.TakeHistoryPrompt(sessionID)
 		}
-		pr, perr, retries := s.promptWithRetry(maxCtx, r, b, turn, session, prompt, original, images)
+		// 本轮模式投影(批 1)随 prompt 声明:agent 侧工具插件经
+		// ada:session.current() 读本轮模式/契约,不嗅探 preamble。
+		proj := s.app.TurnModeProjection(sessionID, turn)
+		pr, perr, retries := s.promptWithRetry(maxCtx, r, b, turn, session, prompt, original, images, proj)
 		// 批 U 到限收尾:总时长闸触发(非手动停、非 idle)不直接掐死,
 		// 先强制一轮无工具收尾(只许正文+plan_update,3 分钟);
 		// 收尾也无产出则宿主拼阶段小结,长轮到限必有结论/小结。
@@ -1591,7 +1599,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 		if perr != nil && maxCtx.Err() == context.DeadlineExceeded &&
 			!s.canceledNow(turn) && !r.turnIdleHit(turn) {
 			wctx, wcancel := context.WithTimeout(ctx, 3*time.Minute)
-			wpr, werr := r.rpc.PromptWithImages(wctx, session, app.TurnWrapupPrompt, nil)
+			wpr, werr := r.rpc.PromptWithImages(wctx, session, app.TurnWrapupPrompt, nil, proj)
 			wcancel()
 			if werr == nil && strings.TrimSpace(wpr.Text) != "" {
 				pr, perr = wpr, nil
@@ -1669,10 +1677,10 @@ func promptRetryDelayFor(retry int) time.Duration {
 
 // promptWithRetry 发一轮 prompt;可重试的错误先报「重试中」再重发,返回用掉的额外重试次数。
 // 只在同一条 RPC 会话上重发:进程已经退出时交给保活与排队逻辑,不在半死的连接上打转。
-func (s *Supervisor) promptWithRetry(ctx context.Context, r *instance, b *app.Bot, turn int, session, first, original string, images []client.Image) (client.TurnResult, error, int) {
+func (s *Supervisor) promptWithRetry(ctx context.Context, r *instance, b *app.Bot, turn int, session, first, original string, images []client.Image, proj app.ModeProjection) (client.TurnResult, error, int) {
 	return retryRPCPrompt(first, original,
 		func(text string) (client.TurnResult, error) {
-			return r.rpc.PromptWithImages(ctx, session, text, images)
+			return r.rpc.PromptWithImages(ctx, session, text, images, proj)
 		},
 		func(used int, err error) bool {
 			if r.stopping.Load() || s.canceledNow(turn) || ctx.Err() != nil {

@@ -9,16 +9,21 @@ import (
 
 	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
+
+	"ada_chat/internal/app"
 )
 
 // engine 是 supervisor 使用的客户端接口;类型都来自共享 client/seam/control,
 // 不再有旧协议的形状。
 type engine interface {
 	Initialize(ctx context.Context) (*client.Capabilities, error)
-	NewSession(ctx context.Context, cwd string) (string, error)
+	// NewSession/PromptWithImages 带模式感知只读投影(批 1):创建时
+	// 声明 execMode/kind,逐轮声明整份投影(含 brief),agent 侧
+	// ada:session.current() 只读透出。
+	NewSession(ctx context.Context, cwd, execMode, kind string) (string, error)
 	LoadSession(ctx context.Context, sessionID, cwd string) error
 	ListSessions(ctx context.Context, cwd string) ([]control.SessionInfo, error)
-	PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image) (client.TurnResult, error)
+	PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image, proj app.ModeProjection) (client.TurnResult, error)
 	Inject(ctx context.Context, sessionID, text string) error
 	Cancel(ctx context.Context, sessionID string) error
 	// PluginHealth 拉这个 agent 进程的插件健康快照(plugin.health)。
@@ -49,8 +54,8 @@ func (e *rpcEngine) Initialize(ctx context.Context) (*client.Capabilities, error
 	return client.CapabilitiesOf(rep), nil
 }
 
-func (e *rpcEngine) NewSession(ctx context.Context, cwd string) (string, error) {
-	info, err := e.cli.NewSession(ctx, "", cwd)
+func (e *rpcEngine) NewSession(ctx context.Context, cwd, execMode, kind string) (string, error) {
+	info, err := e.cli.NewSessionMode(ctx, "", cwd, execMode, kind)
 	if err != nil {
 		return "", err
 	}
@@ -79,8 +84,24 @@ func (e *rpcEngine) ListSessions(ctx context.Context, cwd string) ([]control.Ses
 	return out, nil
 }
 
-func (e *rpcEngine) PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image) (client.TurnResult, error) {
-	return e.cli.Prompt(ctx, sessionID, text, images...)
+func (e *rpcEngine) PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image, proj app.ModeProjection) (client.TurnResult, error) {
+	return e.cli.PromptMode(ctx, sessionID, text, proj.ExecMode, proj.Kind, controlBriefInfo(proj.Brief), images...)
+}
+
+// controlBriefInfo 把 app 契约投影折成 control 层形状;nil 返回 nil。
+func controlBriefInfo(b *app.BriefInfo) *control.BriefInfo {
+	if b == nil {
+		return nil
+	}
+	out := &control.BriefInfo{Goal: b.Goal, Kind: b.Kind,
+		Boundaries: b.Boundaries, Decisions: b.Decisions}
+	for _, it := range b.Deliverables {
+		out.Deliverables = append(out.Deliverables, control.BriefItem{ID: it.ID, Text: it.Text})
+	}
+	for _, it := range b.Acceptance {
+		out.Acceptance = append(out.Acceptance, control.BriefItem{ID: it.ID, Text: it.Text})
+	}
+	return out
 }
 
 func (e *rpcEngine) Inject(ctx context.Context, sessionID, text string) error {

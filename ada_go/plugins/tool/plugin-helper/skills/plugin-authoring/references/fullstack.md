@@ -242,6 +242,12 @@ invoke("bus.unsubscribe", { id: sub.id })
   `bot/<id>/inbox`、`sys/#`、`bot/#` 大通配会被 `EDENIED`。
   机器人通信主题(sys/bot 状态、inbox/outbox)见仓库
   `ada_chat/docs/message-bus.md` §5,不是插件通道,不要混用。
+  其中 `sys/bot/<id>/turn-start|turn-end` 的 attrs 带模式投影
+  `execMode`(`robot`/`agent`)、`kind`(`main`/`side`/`task`),
+  机器人模式另带 `briefGoal`/`briefKind`(契约目标/分类,无契约缺省);
+  订阅可用 `where:{execMode:"robot"}` 只收机器人模式轮次。完整契约
+  投影走 `ada:session.current().brief` / `host.sessions.current`
+  (口径见 `references/ui-plugin.md` §3.1),attrs 只带可过滤的摘要。
 - 面板往 `topic/<id>/cmd` 发布需 `ui.capabilities` 加
   `host.bus.publish`(只能发 topic/*)。「面板点按钮触发工具」仍不是
   默认成立的设计:先把需求收敛成「工具产出、面板展示」;确实要反向,

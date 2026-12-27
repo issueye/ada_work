@@ -340,6 +340,7 @@ func (u *UI) toggleBotCollapsed(botID int) {
 func botMenuInfo(b *app.Bot) chatplugins.BotInfo {
 	return chatplugins.BotInfo{
 		ID: b.ID, Name: b.Name, State: int(b.State), Workspace: b.Workspace, Model: b.Model,
+		DefaultExecMode: app.NormalizeExecMode(b.DefaultExecMode),
 	}
 }
 

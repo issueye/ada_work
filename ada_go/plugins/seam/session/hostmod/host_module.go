@@ -49,9 +49,21 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 			return []byte("null"), nil
 		}
 		meta := sess.Meta()
-		b, err := json.Marshal(map[string]string{
+		// 模式感知只读投影(批 1):宿主声明过才带键,未声明/无契约
+		// 缺省不伪造,插件据此按机器人/AGENT、主/旁聊分流。
+		out := map[string]any{
 			"id": sess.ID(), "title": meta.Title, "workspace": meta.Workspace,
-		})
+		}
+		if meta.ExecMode != "" {
+			out["execMode"] = meta.ExecMode
+		}
+		if meta.Kind != "" {
+			out["kind"] = meta.Kind
+		}
+		if meta.Brief != nil {
+			out["brief"] = meta.Brief
+		}
+		b, err := json.Marshal(out)
 		if err != nil {
 			return nil, fmt.Errorf("ada:session.current 编码失败: %w", err)
 		}

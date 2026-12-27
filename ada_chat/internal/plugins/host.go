@@ -136,6 +136,10 @@ type BotInfo struct {
 	Workspace string `json:"workspace"`
 	Resolved  string `json:"resolved"`
 	Model     string `json:"model"`
+	// DefaultExecMode 是机器人默认对话模式(robot/agent,批 1 模式
+	// 投影);空串=按会话类型默认(主会话 robot、旁聊 agent)。它不是
+	// 某条会话的实际模式,判断具体会话用 SessionInfo.ExecMode。
+	DefaultExecMode string `json:"defaultExecMode"`
 }
 
 // BotTemplateInfo 是暴露给插件的机器人模板摘要。
@@ -212,6 +216,13 @@ type SessionInfo struct {
 	Preview string `json:"preview"`
 	Unread  int    `json:"unread"`
 	BotID   int    `json:"botId"`
+	// ExecMode/Kind/Brief 是模式感知只读投影(批 1):有效对话模式
+	// (robot/agent,恒非空)、会话类型(main/side/task)、最近一轮
+	// 任务契约投影(AGENT/无契约时缺省)。插件按模式分流只读这里,
+	// 不解析 preamble 文案。口径见技能 ui-plugin.md §3.1。
+	ExecMode string         `json:"execMode"`
+	Kind     string         `json:"kind"`
+	Brief    *app.BriefInfo `json:"brief,omitempty"`
 }
 
 // PrefsInfo 是暴露给插件的设置(脱敏:不含 API Key)。
@@ -243,6 +254,10 @@ type Snapshot struct {
 	UsageKey string
 	// ReviewKey 只用于宿主自己的变化检测,不暴露给插件。
 	ReviewKey string
+	// SessionKey 是当前会话模式投影的变化检测键,不暴露给插件:
+	// 同一会话新一轮契约生成时 session 事件也要重推,插件才拿得到
+	// 新 brief(只看 ActiveID 变化会漏)。
+	SessionKey string
 }
 
 // Host 持有 ada_t 应用、embed 后端与插件生命周期。
@@ -916,10 +931,13 @@ func (h *Host) Publish(a *app.App) {
 	}}
 	for _, b := range a.Bots {
 		s.Bots = append(s.Bots, BotInfo{ID: b.ID, Name: b.Name, State: int(b.State),
-			Workspace: b.Workspace, Resolved: a.EffectiveWorkspace(b), Model: b.Model})
+			Workspace: b.Workspace, Resolved: a.EffectiveWorkspace(b), Model: b.Model,
+			DefaultExecMode: app.NormalizeExecMode(b.DefaultExecMode)})
 	}
 	for _, se := range a.Sessions {
-		s.Sessions = append(s.Sessions, SessionInfo{ID: se.ID, Title: se.Title, Preview: se.Preview, Unread: se.Unread, BotID: se.BotID})
+		p := a.SessionModeProjection(se)
+		s.Sessions = append(s.Sessions, SessionInfo{ID: se.ID, Title: se.Title, Preview: se.Preview, Unread: se.Unread, BotID: se.BotID,
+			ExecMode: p.ExecMode, Kind: p.Kind, Brief: p.Brief})
 	}
 	if cur := a.Current(); cur != nil {
 		s.ActiveID = cur.ID
@@ -932,6 +950,8 @@ func (h *Host) Publish(a *app.App) {
 		s.Review = reviewStatusOf(a, cur)
 		s.ReviewKey = reviewStatusKey(s.Review)
 	}
+	// SessionKey 依赖 ActiveID,必须在当前会话填好之后折算。
+	s.SessionKey = sessionProjectionKey(s)
 	// 队首待答提问交给表单插件;插件只读快照,回答仍走 app.AnswerQuestion。
 	if len(a.Questions) > 0 {
 		s.Ask = askFormOf(a.Questions[0])
@@ -940,7 +960,7 @@ func (h *Host) Publish(a *app.App) {
 	if old == nil {
 		// 首帧也要发一次 session:依赖当前会话的插件(如 MCP 管理)
 		// 在装载时读到的是空快照,靠这次事件补上工作区。
-		h.emitAll("session", map[string]any{"id": s.ActiveID, "title": s.ActiveTitle})
+		h.emitAll("session", sessionEventPayload(s))
 		if s.TodoKey != "" {
 			h.emitAll("todo", s.Todo)
 		}
@@ -950,8 +970,8 @@ func (h *Host) Publish(a *app.App) {
 		h.emitAll("review", s.Review)
 		return
 	}
-	if old.ActiveID != s.ActiveID {
-		h.emitAll("session", map[string]any{"id": s.ActiveID, "title": s.ActiveTitle})
+	if old.ActiveID != s.ActiveID || old.SessionKey != s.SessionKey {
+		h.emitAll("session", sessionEventPayload(s))
 	}
 	// 计划更新只在内容真的变化时推:每帧都推会让插件白白重渲染。
 	if old.TodoKey != s.TodoKey {
@@ -963,6 +983,50 @@ func (h *Host) Publish(a *app.App) {
 	if old.ReviewKey != s.ReviewKey {
 		h.emitAll("review", s.Review)
 	}
+}
+
+// activeSessionInfo 取快照里当前会话的摘要;无当前会话返回零值。
+func activeSessionInfo(s *Snapshot) SessionInfo {
+	for _, se := range s.Sessions {
+		if se.ID == s.ActiveID {
+			return se
+		}
+	}
+	return SessionInfo{}
+}
+
+// sessionEventPayload 是 session 事件载荷:身份 + 模式投影(批 1),
+// brief 无契约时不带键(缺省不伪造)。
+func sessionEventPayload(s *Snapshot) map[string]any {
+	se := activeSessionInfo(s)
+	payload := map[string]any{"id": s.ActiveID, "title": s.ActiveTitle}
+	if se.ExecMode != "" {
+		payload["execMode"] = se.ExecMode
+	}
+	if se.Kind != "" {
+		payload["kind"] = se.Kind
+	}
+	if se.Brief != nil {
+		payload["brief"] = se.Brief
+	}
+	return payload
+}
+
+// sessionProjectionKey 折算当前会话模式投影的变化键:模式/类型/契约
+// 目标或条目变化都算变化,session 事件据此重推。
+func sessionProjectionKey(s *Snapshot) string {
+	se := activeSessionInfo(s)
+	key := se.ExecMode + "|" + se.Kind
+	if se.Brief != nil {
+		key += "|" + se.Brief.Kind + "|" + se.Brief.Goal
+		for _, it := range se.Brief.Deliverables {
+			key += "|D" + it.ID + it.Text
+		}
+		for _, it := range se.Brief.Acceptance {
+			key += "|A" + it.ID + it.Text
+		}
+	}
+	return key
 }
 
 // emitAll 把事件广播给所有已装载插件(插件只收到自己命名空间的事件)。

@@ -115,7 +115,9 @@ func (s *Service) create(ctx context.Context, raw json.RawMessage) (json.RawMess
 	if s.runner == nil {
 		return nil, control.Unimplemented("没有 agent.runner")
 	}
-	meta := session.Meta{Title: req.Title}
+	// 模式投影(批 1)随创建落 Meta:ada:session.current() 只读透出,
+	// 宿主未声明时为空不伪造。
+	meta := session.Meta{Title: req.Title, ExecMode: req.ExecMode, Kind: req.Kind}
 	if req.Cwd != "" {
 		id, err := s.bindWorkspace(ctx, req.Cwd)
 		if err != nil {
@@ -173,6 +175,42 @@ func (s *Service) load(ctx context.Context, raw json.RawMessage) (json.RawMessag
 		return nil, err
 	}
 	return json.Marshal(control.LoadReply{Session: info, Updates: updates})
+}
+
+// withModeProjection 把本轮模式投影(批 1)覆盖进会话 meta(同
+// rebindWorkspace 的包装口径,不改 provider 持久化 meta;进程重启后
+// 由下一轮 prompt 重新声明)。brief 写入前限长收口。
+func withModeProjection(sess session.Session, req control.PromptRequest) session.Session {
+	if sess == nil {
+		return sess
+	}
+	meta := sess.Meta()
+	meta.ExecMode = req.ExecMode
+	meta.Kind = req.Kind
+	meta.Brief = briefInfoOf(req.Brief).Clipped()
+	// 逐轮刷新不能逐轮叠一层包装:已有 metaSession 时直接换它的
+	// meta(Workspace 等既有覆盖已在上面复制的 meta 里)。
+	if wrapped, ok := sess.(*metaSession); ok {
+		return &metaSession{Session: wrapped.Session, meta: meta}
+	}
+	return &metaSession{Session: sess, meta: meta}
+}
+
+// briefInfoOf 把 control 层契约投影折成 session seam 形状;nil 返回
+// nil(Clipped 对 nil 安全)。
+func briefInfoOf(b *control.BriefInfo) *session.BriefInfo {
+	if b == nil {
+		return nil
+	}
+	out := &session.BriefInfo{Goal: b.Goal, Kind: b.Kind,
+		Boundaries: b.Boundaries, Decisions: b.Decisions}
+	for _, it := range b.Deliverables {
+		out.Deliverables = append(out.Deliverables, session.BriefItem{ID: it.ID, Text: it.Text})
+	}
+	for _, it := range b.Acceptance {
+		out.Acceptance = append(out.Acceptance, session.BriefItem{ID: it.ID, Text: it.Text})
+	}
+	return out
 }
 
 // rebindWorkspace 复制当前 meta 并覆盖 Workspace;不改底层 provider 的持久化 meta。
@@ -387,6 +425,14 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	m.cancel = cancel
 	m.updatedAt = time.Now()
 	s.mu.Unlock()
+
+	// 本轮模式投影(批 1)在 Run 之前刷新到会话 Meta:工具调用里
+	// ada:session.current() 读到的就是本轮模式与契约。声明了任一
+	// 字段即整份以本轮为准(Brief 缺省=本轮无契约,清上一轮不串轮);
+	// 全缺省(旧宿主/直连客户端)保留已有投影。
+	if req.ExecMode != "" || req.Kind != "" || req.Brief != nil {
+		m.sess = withModeProjection(m.sess, req)
+	}
 
 	// 开场上下文必须在 Run 之前写:agent-loop 在 Run 一开始就追加 user 问题,
 	// 而会话是 append-only——写晚了就只能排在问题之后(session.inject 就是这样)。
@@ -720,10 +766,16 @@ func (s *Service) close(raw json.RawMessage) (json.RawMessage, error) {
 
 func (s *Service) info(id string, m *managed) control.SessionInfo {
 	title := ""
+	info := control.SessionInfo{ID: id}
 	if m != nil && m.sess != nil {
-		title = m.sess.Meta().Title
+		meta := m.sess.Meta()
+		title = meta.Title
+		// 模式投影(批 1)随会话信息透出:与聚合网关填写的同名字段
+		// 同口径,直连 agent 的 session.list/load 也能按模式分流。
+		info.Kind = meta.Kind
+		info.ExecMode = meta.ExecMode
 	}
-	info := control.SessionInfo{ID: id, Title: title}
+	info.Title = title
 	if m != nil {
 		info.Cwd = m.cwd
 		info.CreatedAt = m.createdAt

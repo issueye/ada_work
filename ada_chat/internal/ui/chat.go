@@ -341,16 +341,38 @@ func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
 // messageFooter 把消息级插件槽位(message.renderer)画在这一条助手消息下面。
 //
 // props 是这条消息自己的数据:插件按 key 拿到独立实例,不必向宿主查「当前是哪条」。
-// 只传稳定字段(id / 角色 / 回顾结果):正文每帧都在变,传进来会让实例每帧重建。
+// 只传稳定字段(id / 角色 / 回顾结果 / 模式投影):正文每帧都在变,传进来会让实例每帧重建。
 func (u *UI) messageFooter(c *mui.Context, m *app.Message) {
 	if u.Plugins == nil || m.Streaming || !u.hasPluginSlot(plugin.SlotMessageRenderer) {
 		return
 	}
-	u.Plugins.DrawMessage(c, plugin.SlotMessageRenderer, strconv.Itoa(m.ID), map[string]any{
+	u.Plugins.DrawMessage(c, plugin.SlotMessageRenderer, strconv.Itoa(m.ID), u.messageRendererProps(m))
+}
+
+// messageRendererProps 折算 message.renderer 的 props:模式投影(批 1)
+// 取该轮快照(execMode 为消息发送时模式,旧消息无快照回退会话有效
+// 模式;kind 为会话类型;brief 为该轮契约投影,无契约不带键)。
+// 插件据此按机器人/AGENT 分流渲染,不解析正文嗅探。
+func (u *UI) messageRendererProps(m *app.Message) map[string]any {
+	props := map[string]any{
 		"messageId": m.ID,
 		"role":      roleName(m.Role),
 		"review":    m.Review,
-	})
+	}
+	mode := app.NormalizeExecMode(m.ExecMode)
+	kind := ""
+	if cur := u.App.Current(); cur != nil {
+		kind = app.SessionKindOf(cur)
+		if mode == "" {
+			mode = u.App.EffectiveExecMode(cur)
+		}
+	}
+	props["execMode"] = mode
+	props["kind"] = kind
+	if brief := app.BriefInfoOf(m.Brief); brief != nil {
+		props["brief"] = brief
+	}
+	return props
 }
 
 // roleName 把消息角色折成插件能认的稳定字符串(与 manifest 文案无关)。

@@ -10,7 +10,7 @@ import { current, append } from "ada:session"
 
 | 方法 | 行为 |
 |---|---|
-| `current()` | 返回 `{id, title, workspace}`；没有会话上下文时返回 `null` |
+| `current()` | 返回 `{id, title, workspace, execMode?, kind?, brief?}`；没有会话上下文时返回 `null` |
 | `append(kind, data)` | 追加一条插件自有 session 事件，返回 `seq` |
 | `history(from?, limit?)` | 返回 `seq >= from` 的事件，默认 `from=0`、`limit=50` |
 | `recent(limit?)` | 返回最近 N 条事件，默认 20 |
@@ -30,6 +30,16 @@ import { current, append } from "ada:session"
 
 用途：按会话键控的外部存储、记录插件自己的观察结果、给 `session.load`
 留下可回放的插件事件。模型可见的对话消息仍由 `core/agent-loop` 写。
+
+模式感知只读投影（批 1）：`current()` 的 `execMode`
+（`robot`/`agent`）、`kind`（`main`/`side`/`task`）、`brief`
+（本轮任务契约 `{goal,kind,deliverables,acceptance,boundaries,decisions}`，
+限长口径见技能 `references/ui-plugin.md` §3.1）来自会话 `Meta`，由宿主
+经 control 层 `session.create`/`session.prompt` 的加法字段声明；宿主未
+声明的会话（直连 agent、子代理会话）三字段缺省，AGENT 模式/无契约时
+`brief` 缺省——缺省即未知，不伪造。插件按模式分流只读这些字段，不再
+解析 preamble 文案嗅探。投影不进 kernel contract v1，只落 seam
+（`session.Meta`）与 hostMethods 加法字段。
 
 安全提示：事件里可能包含模型对话、工具参数与结果；脚本不得把 secret
 写进事件、日志或 store。

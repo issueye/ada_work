@@ -190,7 +190,20 @@ func (c *Client) HelloWith(ctx context.Context, req control.HelloRequest) (contr
 
 // NewSession 在 agent 上创建会话。
 func (c *Client) NewSession(ctx context.Context, title, cwd string) (control.SessionInfo, error) {
-	return c.createSession(ctx, map[string]any{"title": title, "cwd": cwd}, 0)
+	return c.NewSessionMode(ctx, title, cwd, "", "")
+}
+
+// NewSessionMode 创建会话并声明模式感知只读投影(批 1:execMode
+// robot/agent、kind main/side/task);空串=未声明,agent 侧投影缺省。
+func (c *Client) NewSessionMode(ctx context.Context, title, cwd, execMode, kind string) (control.SessionInfo, error) {
+	req := map[string]any{"title": title, "cwd": cwd}
+	if execMode != "" {
+		req["execMode"] = execMode
+	}
+	if kind != "" {
+		req["kind"] = kind
+	}
+	return c.createSession(ctx, req, 0)
 }
 
 // CreateSession 在聚合网关指定机器人里新建会话;会话 id 是客户端命名的聚合键。
@@ -261,9 +274,17 @@ func (c *Client) PluginHealth(ctx context.Context, botID int) (control.PluginHea
 // Prompt 发送一轮用户输入(文字 + 可选图片),返回停止原因与用量;
 // 流式内容经 update 事件回调到达。
 func (c *Client) Prompt(ctx context.Context, sessionID, text string, images ...Image) (TurnResult, error) {
+	return c.PromptMode(ctx, sessionID, text, "", "", nil, images...)
+}
+
+// PromptMode 发送一轮并声明本轮模式感知只读投影(批 1):execMode/
+// kind/brief 逐轮刷新 agent 侧会话 Meta,ada:session.current() 在
+// 工具调用里读到本轮模式与契约;三者全空=未声明,保留已有投影。
+func (c *Client) PromptMode(ctx context.Context, sessionID, text, execMode, kind string, brief *control.BriefInfo, images ...Image) (TurnResult, error) {
 	var res TurnResult
 	if err := c.call(ctx, control.MethodSessionPrompt, control.PromptRequest{
 		SessionID: sessionID, Text: text, Images: images,
+		ExecMode: execMode, Kind: kind, Brief: brief,
 	}, &res); err != nil {
 		return TurnResult{}, err
 	}

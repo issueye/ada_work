@@ -7,6 +7,10 @@
 
 ## 未发布
 
+### 插件模式感知只读面（契合改造批 1）
+
+- **投影面**：`execMode`（robot/agent）/`kind`（main/side/task）/`brief`（任务契约只读投影，限长、无契约缺省不伪造）以纯加法字段透出到 UI 插件快照（`host.sessions.list/current`、`host.bots.list` 的 `defaultExecMode`）、`message.renderer` props、宿主 `session` 事件、总线 turn 事件 attrs（`briefGoal/briefKind` 可 where 过滤）与 agent 侧 `ada:session.current()`（经 control 层 create/prompt 加法字段声明落会话 Meta）。插件按模式分流不再解析 preamble 文案嗅探；不进 kernel contract v1，状态真相与呈现骨架留宿主。口径单源：技能 `ui-plugin.md` §3.1。
+
 ### 状态所有权定版与崩溃对账（重构 2）
 
 - **定版**：run 日志=控制面真相（run/start 带模式/契约快照，收尾先落 run/report 汇报快照再落 run/end）、`state.json`=投影（原子写+fsync，`nextId` 高水位永不回退）、workbench=可丢弃重建（plan/deliverable 宿主段可重建，notes/errors 丢了重建空壳并明示）、记忆块=常驻真相（对账不覆盖）。写入顺序定版：投影落盘→preamble 副作用→run/start→checkpoint→汇报拼装→汇报快照→run/end→投影落盘。详见 `ada_chat/docs/state-ownership.md`。

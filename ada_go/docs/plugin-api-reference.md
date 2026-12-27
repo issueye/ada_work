@@ -199,6 +199,16 @@ UI 插件经 `ctx.api.call('host', '<方法>', …)` 调桌面宿主服务，
   槽位同理：槽位常量在 `ada_t/plugin` 与 `ada_chat/internal/plugins`
   两处定义、宿主注册后才可声明，全集操作表在技能 `references/ui-plugin.md` §1；
   声明未注册槽位装载失败。
+- **模式感知只读投影（批 1）**：机器人/AGENT 模式与主/旁聊、任务契约
+  以加法字段透出，插件按模式分流不再解析 preamble 文案嗅探。落点：
+  UI 侧 `host.sessions.list/current`（`execMode/kind/brief?`）、
+  `host.bots.list`（`defaultExecMode`）、`message.renderer` props、
+  宿主 `session` 事件；agent 侧 `ada:session.current()`（同形状，
+  经 control 层 `session.create`/`session.prompt` 加法字段声明）；
+  总线 `sys/bot/<id>/turn-start|turn-end` attrs（`execMode/kind` +
+  有契约时的 `briefGoal/briefKind`，可 where 过滤）。`brief` 形状与
+  限长、无契约缺省口径单源在技能 `references/ui-plugin.md` §3.1；
+  不进 kernel contract v1，状态真相与呈现骨架留宿主。
 
 ## 5. Go 内核契约与 SDK 指针
 

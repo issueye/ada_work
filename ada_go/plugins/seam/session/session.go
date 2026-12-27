@@ -15,6 +15,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -87,6 +88,86 @@ type Meta struct {
 	Agent string `json:"agent,omitempty"`
 	// Depth 是子代理层级:父会话 0,子代理父 Depth+1。
 	Depth int `json:"depth,omitempty"`
+	// ExecMode/Kind/Brief 是模式感知只读投影(批 1):宿主声明的
+	// 对话模式(robot/agent)、会话类型(main/side/task)与本轮任务
+	// 契约投影。真相在宿主,seam 只承载投影形状;宿主未声明时为空
+	// (直连 agent/子代理会话),无契约时 Brief 为 nil,不伪造。
+	// ada:session.current() 只读透出这三字段,插件按模式分流不再
+	// 解析 preamble 文案嗅探。不进 kernel contract v1。
+	ExecMode string     `json:"execMode,omitempty"`
+	Kind     string     `json:"kind,omitempty"`
+	Brief    *BriefInfo `json:"brief,omitempty"`
+}
+
+// BriefInfo 是任务契约的只读投影(批 1):目标/分类/交付/验收/边界/
+// 需拍板,条目 id 与宿主 plan briefRefs、汇报核对同源。形状与限长
+// 口径与 seam/control、ada_chat app 的同名投影一致,改一处须同步。
+type BriefInfo struct {
+	Goal         string      `json:"goal"`
+	Kind         string      `json:"kind,omitempty"`
+	Deliverables []BriefItem `json:"deliverables,omitempty"`
+	Acceptance   []BriefItem `json:"acceptance,omitempty"`
+	Boundaries   []string    `json:"boundaries,omitempty"`
+	Decisions    []string    `json:"decisions,omitempty"`
+}
+
+// BriefItem 是契约投影里可核对的一条:ID 稳定(D1…/A1…)。
+type BriefItem struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+// Clipped 返回限长后的投影副本(goal ≤200 rune、条目文本 ≤120、
+// 交付/验收各 ≤8 条、边界/需拍板各 ≤4 条,截断带省略号);nil 返回
+// nil。控制层写入 Meta 前用它收口,宿主声明再长也不撑爆投影面。
+func (b *BriefInfo) Clipped() *BriefInfo {
+	if b == nil {
+		return nil
+	}
+	out := &BriefInfo{Goal: clipRunes(b.Goal, 200), Kind: b.Kind}
+	out.Deliverables = clipBriefItems(b.Deliverables)
+	out.Acceptance = clipBriefItems(b.Acceptance)
+	out.Boundaries = clipBriefStrings(b.Boundaries)
+	out.Decisions = clipBriefStrings(b.Decisions)
+	return out
+}
+
+func clipBriefItems(items []BriefItem) []BriefItem {
+	if len(items) == 0 {
+		return nil
+	}
+	if len(items) > 8 {
+		items = items[:8]
+	}
+	out := make([]BriefItem, 0, len(items))
+	for _, it := range items {
+		out = append(out, BriefItem{ID: it.ID, Text: clipRunes(it.Text, 120)})
+	}
+	return out
+}
+
+func clipBriefStrings(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	if len(list) > 4 {
+		list = list[:4]
+	}
+	out := make([]string, 0, len(list))
+	for _, s := range list {
+		out = append(out, clipRunes(s, 120))
+	}
+	return out
+}
+
+// clipRunes 按 rune 截断并压平空白(与宿主 Clip 同口径)。
+func clipRunes(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 // sessionKey 是 ctx 中保存当前会话的键类型;避免字符串键冲突。

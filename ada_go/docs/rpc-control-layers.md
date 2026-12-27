@@ -65,10 +65,10 @@ type Invoker interface {
 | 方法 | 方向 | 入参 | 返回 | 说明 |
 |---|---|---|---|---|
 | `hello` | 宿主 → agent | `HelloRequest{clientName, extensions[], features{}}` | `HelloReply{server, version, commit, caps{tools,plugins,toolDetails,pluginDetails}, extensions}` | 取代 `initialize`；不建会话，可重复调用。version/commit 是运行时构建版本与提交（旧运行时为空），桌面 footer/能力抽屉据此核对同批 |
-| `session.create` | 宿主 → agent | `CreateRequest{title, cwd?, meta?}` | `SessionInfo` | `cwd` 经 `workspace.Locator` 映射为工作区 ID |
+| `session.create` | 宿主 → agent | `CreateRequest{title, cwd?, meta?, execMode?, kind?}` | `SessionInfo` | `cwd` 经 `workspace.Locator` 映射为工作区 ID；`execMode`/`kind` 是宿主声明的模式投影（robot/agent、main/side/task），落会话 `Meta` 供 `ada:session.current()` 只读，缺省即未声明不伪造 |
 | `session.load` | 宿主 → agent | `LoadRequest{sessionId, cwd?, history?}` | `SessionInfo`；`history=true` 时 `LoadReply{session, updates}` | 按 id 恢复会话；`cwd` 可重新绑定工作区 |
 | `session.list` | 宿主 → agent | `{}` | `SessionInfo[]` | 按 session id 升序 |
-| `session.prompt` | 宿主 → agent | `PromptRequest{sessionId, text, images?, leading?}` | `TurnResult{id, stopReason, text, usage?}` | 阻塞到一轮结束；流式片段走 `control/update` |
+| `session.prompt` | 宿主 → agent | `PromptRequest{sessionId, text, images?, leading?, execMode?, kind?, brief?}` | `TurnResult{id, stopReason, text, usage?}` | 阻塞到一轮结束；流式片段走 `control/update`；模式投影加法字段逐轮刷新会话 `Meta`（`brief` 为本轮契约只读投影、限长，AGENT/无契约缺省），旧会话恢复后首轮起齐全 |
 | `session.inject` | 宿主 → agent | `{sessionId, text}` | `{injected:true, turnId}` | 向**运行中**的一轮追加 user 事件，不另起 turn |
 | `session.history` | 宿主 → agent | `{sessionId}` | `Update[]` | 按 seq 升序，供回放/导出 |
 | `session.cancel` | 宿主 → agent | `{sessionId}` | `CancelReply{cancelled}` | 请求语义：能区分「确实中断」与「本来没跑」 |
