@@ -35,7 +35,7 @@ const (
 	TypeCompactSummary   = "compact/summary"
 	TypeError            = "error"
 	// EventBriefAmended 是契约修订事件(批 G):brief_amend 工具经
-	// ada:session.amendBrief 写入,载荷 BriefAmendment。append-only:
+	// ada:brief.amendBrief 写入,载荷 BriefAmendment。append-only:
 	// 只能新增条目或 supersede 旧条目,宿主据此修订任务契约并在
 	// 汇报明示;Ignorable=true,旧读取器可忽略。
 	EventBriefAmended = "plugin:brief/amended"
@@ -147,8 +147,10 @@ type BriefItem struct {
 }
 
 // Clipped 返回限长净化后的投影副本(goal ≤200 rune、条目文本
-// ≤120、条目 id ≤32、交付/验收各 ≤16 条(与契约每段上限同数,
-// 修订新增不被截掉)、边界/需拍板各 ≤4 条、修订留痕 ≤16 条,
+// ≤200(与 brief_amend 文本上限同数,投影不截断现行条目原文,
+// agent 侧重复/同文校验与宿主等价,评审中 8)、条目 id ≤32、
+// 交付/验收各 ≤16 条(与契约每段上限同数,修订新增不被截掉)、
+// 边界/需拍板各 ≤4 条、修订留痕 ≤16 条,
 // 截断带省略号);nil 返回 nil。控制层写入 Meta 前用它收口,宿主
 // 声明再长也不撑爆投影面。Kind/条目 Kind 枚举净化(词表见
 // seam/control vocab,此处本地白名单避免 seam 间耦合):非法
@@ -193,8 +195,12 @@ func clipBriefItems(items []BriefItem) []BriefItem {
 	}
 	out := make([]BriefItem, 0, len(items))
 	for _, it := range items {
+		// SupersededBy 必须保留:丢了它 agent 侧会把已被取代
+		// 条目当现行条目再取代/重复新增,报成功后宿主复核
+		// 拒绝,模型拿到假 id(评审中 8)。
 		out = append(out, BriefItem{ID: clipRunes(it.ID, 32),
-			Text: clipRunes(it.Text, 120), Kind: clipBriefItemKind(it.Kind)})
+			Text: clipRunes(it.Text, 200), Kind: clipBriefItemKind(it.Kind),
+			SupersededBy: clipRunes(it.SupersededBy, 32)})
 	}
 	return out
 }
@@ -216,9 +222,9 @@ func clipBriefAmendments(list []BriefAmendment) []BriefAmendment {
 		}
 		out = append(out, BriefAmendment{
 			ID: clipRunes(a.ID, 32), Section: section,
-			Text: clipRunes(a.Text, 120), Supersedes: clipRunes(a.Supersedes, 32),
-			Reason: clipRunes(a.Reason, 120), RunID: a.RunID,
-			Rejected: clipRunes(a.Rejected, 120),
+			Text: clipRunes(a.Text, 200), Supersedes: clipRunes(a.Supersedes, 32),
+			Reason: clipRunes(a.Reason, 200), RunID: a.RunID,
+			Rejected: clipRunes(a.Rejected, 200),
 		})
 	}
 	return out

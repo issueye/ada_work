@@ -48,7 +48,7 @@ func TestContributorsGeneratedUpToDate(t *testing.T) {
 // DefaultRegistry 命名空间与自注册前一致(行为等价)。
 func TestContributorsSelfRegistered(t *testing.T) {
 	got := strings.Join(hostmod.DefaultRegistry().Namespaces(), ",")
-	want := "ask,env,fs,host,jobs,llm,plan,prompt,sched,secrets,session,shell,subagent,tools,workspace"
+	want := "ask,brief,env,fs,host,jobs,llm,plan,prompt,sched,secrets,session,shell,subagent,tools,workspace"
 	if got != want {
 		t.Fatalf("自注册后命名空间应与清单时代一致:\n实际 %s\n期望 %s", got, want)
 	}

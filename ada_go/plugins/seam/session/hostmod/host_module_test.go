@@ -140,9 +140,10 @@ func (f *amendFakeSession) Turn() session.TurnInfo {
 	return session.TurnInfo{ID: f.turnID}
 }
 
-// TestAmendBrief 守住 ada:session.amendBrief(批 G):按投影+本轮
-// 事件折算现行条目,只能新增/supersede,新 id 续号不复用,删改类
-// 尝试报错且不写事件,无契约报错。
+// TestAmendBrief 守住 ada:brief.amendBrief(批 G+评审中 8):按
+// 投影+本轮事件折算现行条目,只能新增/supersede,新 id 续号不
+// 复用,删改类尝试报错且写被拒留痕事件,无契约报错;
+// ada:session 不再提供契约写能力。
 func TestAmendBrief(t *testing.T) {
 	sess := &amendFakeSession{turnID: "turn-1"}
 	sess.meta = session.Meta{ExecMode: "robot", Brief: &session.BriefInfo{
@@ -154,7 +155,7 @@ func TestAmendBrief(t *testing.T) {
 	}}
 	ctx := session.WithSession(context.Background(), sess)
 	amend := func(payload string) (session.BriefAmendment, error) {
-		raw, err := call(ctx, pluginhost.CallInfo{}, "amendBrief", []byte(payload))
+		raw, err := briefCall(ctx, pluginhost.CallInfo{}, "amendBrief", []byte(payload))
 		if err != nil {
 			return session.BriefAmendment{}, err
 		}
@@ -191,16 +192,101 @@ func TestAmendBrief(t *testing.T) {
 			t.Fatalf("非法修订应报错: %s", bad)
 		}
 	}
-	if len(sess.events) != 2 {
-		t.Fatalf("被拒修订不应写事件: %d", len(sess.events))
+	// 被拒尝试全部留痕（评审中 8）：成功 2 条 + 被拒 6 条
+	// （重复取代 1 + 非法矩阵 5），被拒事件 Rejected 非空、
+	// ID 为空，宿主据此落汇报风险。
+	if len(sess.events) != 8 {
+		t.Fatalf("被拒修订应留痕事件: %d", len(sess.events))
+	}
+	rejected := 0
+	for _, ev := range sess.events {
+		var rec session.BriefAmendment
+		if json.Unmarshal(ev.Data, &rec) == nil && rec.Rejected != "" {
+			rejected++
+			if rec.ID != "" {
+				t.Fatalf("被拒留痕不应带新条目 id: %+v", rec)
+			}
+		}
+	}
+	if rejected != 6 {
+		t.Fatalf("被拒留痕应 6 条: %d", rejected)
+	}
+	// ada:session 命名空间不再开放契约写（评审中 8）：只声明
+	// session 的插件调 amendBrief 明示拒绝并指到 ada:brief。
+	if _, err := call(ctx, pluginhost.CallInfo{}, "amendBrief",
+		[]byte(`{"section":"acceptance","text":"x","reason":"r"}`)); err == nil ||
+		!strings.Contains(err.Error(), "ada:brief") {
+		t.Fatalf("ada:session.amendBrief 应明示拒绝: %v", err)
 	}
 	// 无契约(AGENT)报错不伪造。
 	plain := &amendFakeSession{}
 	plain.meta = session.Meta{ExecMode: "agent"}
-	if _, err := call(session.WithSession(context.Background(), plain),
+	if _, err := briefCall(session.WithSession(context.Background(), plain),
 		pluginhost.CallInfo{}, "amendBrief",
 		[]byte(`{"section":"acceptance","text":"x","reason":"r"}`)); err == nil ||
 		!strings.Contains(err.Error(), "没有任务契约") {
 		t.Fatalf("无契约修订应报错: %v", err)
+	}
+}
+
+// errEventsSession 的 Events 必失败：折算不可靠时 amendBrief
+// 必须明示报错，不静默按投影分配 id（评审中 8）。
+type errEventsSession struct{ amendFakeSession }
+
+func (f *errEventsSession) Events(uint64, int) ([]session.Event, error) {
+	return nil, errEventsBoom
+}
+
+var errEventsBoom = errorString("事件存储损坏")
+
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
+
+func TestAmendBriefEventsErrorExplicit(t *testing.T) {
+	sess := &errEventsSession{}
+	sess.turnID = "turn-1"
+	sess.meta = session.Meta{ExecMode: "robot", Brief: &session.BriefInfo{
+		Goal: "修托盘退出",
+		Acceptance: []session.BriefItem{
+			{ID: "A1", Text: "改动覆盖目标", Kind: "custom"},
+		},
+	}}
+	_, err := briefCall(session.WithSession(context.Background(), sess),
+		pluginhost.CallInfo{}, "amendBrief",
+		[]byte(`{"section":"acceptance","text":"新验收","reason":"补充"}`))
+	if err == nil || !strings.Contains(err.Error(), "读取本轮修订事件失败") {
+		t.Fatalf("Events 失败应明示报错不分配 id: %v", err)
+	}
+	if len(sess.events) != 0 {
+		t.Fatalf("Events 失败不应写修订事件: %v", sess.events)
+	}
+}
+
+// TestBriefClippedKeepsSupersededAndFullText 守住投影保真
+// （评审中 8）：SupersededBy 不被 Clipped 丢弃、条目文本
+// 200 字内不截断，agent 侧校验与宿主等价不报假 id。
+func TestBriefClippedKeepsSupersededAndFullText(t *testing.T) {
+	long := strings.Repeat("验", 200)
+	b := &session.BriefInfo{Goal: "目标", Acceptance: []session.BriefItem{
+		{ID: "A2", Text: "旧验收", Kind: "validation", SupersededBy: "A5"},
+		{ID: "A5", Text: long, Kind: "custom"},
+	}}
+	got := b.Clipped()
+	if got.Acceptance[0].SupersededBy != "A5" {
+		t.Fatalf("投影不应丢 SupersededBy: %+v", got.Acceptance[0])
+	}
+	if got.Acceptance[1].Text != long {
+		t.Fatalf("200 字条目文本不应被投影截断: %d rune", len([]rune(got.Acceptance[1].Text)))
+	}
+	// 已被取代条目再取代：agent 侧按投影当场拒绝并留痕，
+	// 不报成功假 id。
+	sess := &amendFakeSession{turnID: "turn-1"}
+	sess.meta = session.Meta{ExecMode: "robot", Brief: got}
+	if _, err := briefCall(session.WithSession(context.Background(), sess),
+		pluginhost.CallInfo{}, "amendBrief",
+		[]byte(`{"section":"acceptance","text":"再降","supersedes":"A2","reason":"r"}`)); err == nil ||
+		!strings.Contains(err.Error(), "已被 A5 取代") {
+		t.Fatalf("取代已取代条目应当场拒绝: %v", err)
 	}
 }

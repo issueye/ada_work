@@ -35,8 +35,8 @@ type BriefInfo struct {
 // 契约原文随消息落盘不受影响，投影只是给插件分流/展示的摘要面。
 const (
 	briefGoalMaxRunes  = 200
-	briefItemMaxRunes  = 120
-	briefItemsMax      = 16 // 与契约每段条目上限同数（批 G），投影不截掉最新修订
+	briefItemMaxRunes  = 200 // 与 brief_amend 文本上限同数（评审中 8），投影不截现行条目原文
+	briefItemsMax      = 16  // 与契约每段条目上限同数（批 G），投影不截掉最新修订
 	briefStringsMax    = 4
 	briefStringMaxRune = 120
 )

@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 评审修复：统一继续失效/互斥与契约修订权限面（赵云高 6 + 中 7、8）
+
+- **统一继续三件套**：shared 任务运行期间继续入口明示阻塞、不静默排队重复执行；降级继续的不可恢复原因与「先核对现状」同时进发给模型的文本；旧轮次继续入口 consumed/superseded 后失效，不按旧目标与最新契约矛盾重复派发。
+- **继续其余面**：文本层直发并核对派发结果（无机器人/任务会话/待发图片明示拒绝，派发失败不报成功、不摘提示、不污染草稿、回滚本次消息可重试）；断点恢复守 shared 互斥且派发成功后才清 checkpoint 入口；抽屉续聊与主轮续派同一子会话互斥；AGENT 轻核对 plan 判定带轮次时间上界，不误报/漏报后续轮次的步。
+- **amendBrief 权限与一致性**：契约修订移至独立命名空间 `ada:brief`（清单 host 声明 `brief` 经同意面，只声明 `session` 不再静默获得契约写能力，core/plan 改声明 `brief` 不再声明 `session`）；投影不再丢 `supersededBy`、条目文本限长与修订上限对齐 200，agent 侧校验与宿主等价、串行分配 id，宿主复核 id 不一致拒绝留痕不改号；事件读取失败明示报错；正常路径被拒修订写留痕事件进汇报风险。
+
 ### 插件界面统一风格（设计稿 design-plugin-*）
 
 - **批 1 令牌与约定**：扁平令牌补齐 P0 组下发插件——中性实心 `solid/solidHover/solidActive/solidText`、行填充 `fillHover/fillSelected`、`divider` 发丝线、皮肤感知的 `controlBorder/controlBorderHover`、强调色文字档 `accentInk/accentInkHover/accentInkActive`（与 accent 填充上的前景 `accentText` 分开），另加 `fontPageTitle`(15) 与 `radiusDialog`(12,仅弹窗)。`TextInput` 新增 `password` 掩码档(可 `a-bind:password` 动态显示/隐藏)。插件文档修正过期口径(默认靛蓝、圆角上限 6、删回退色写法)并写明共享样式约定:整页宿主画页头不重复标题、去卡片化行式列表、发丝线分层、分段控件、标题 15/600 正文 13、阴影只给浮层。
@@ -23,7 +29,7 @@
 ### 机器人模式优化批 G：契约 append-only 修订（brief_amend）
 
 - **只能新增/supersede，不能删改验收**：新增 `brief_amend` 工具（core/plan，登记工具暴露清单）——执行中调整契约只能新增交付/验收条目、或以新条目 supersede 同段现行条目（必填 reason），防模型降验收门槛自证。新条目 id 按现行契约分配不复用旧 id，supersede 新条目一律 custom 不继承旧类别（见上方评审修复）；旧条目原文保留标 `supersededBy`，汇报核对以新条目为准并明示取代关系与原因（旧条目不计分母/未完成），被拒修订尝试留痕进汇报风险，plan 关联旧条目明示改关联。
-- **链路与真相**：`ada:session.amendBrief` 按契约投影+本轮修订事件校验并写 `plugin:brief/amended` 会话事件，宿主复核后 append-only 落契约并写 run 日志 `brief/amended` 事件；崩溃对账以日志修订为准恢复投影。模式感知投影（带 `amendments` 留痕、条目上限 16）、汇报核对、移动汇报投影三处同口径；继续未完成继承契约改深拷贝，续跑修订不串改上一轮。无契约（AGENT）报错不伪造，不拒绝其它工具、不停轮。
+- **链路与真相**：`ada:brief.amendBrief` 按契约投影+本轮修订事件校验并写 `plugin:brief/amended` 会话事件，宿主复核后 append-only 落契约并写 run 日志 `brief/amended` 事件；崩溃对账以日志修订为准恢复投影。模式感知投影（带 `amendments` 留痕、条目上限 16）、汇报核对、移动汇报投影三处同口径；继续未完成继承契约改深拷贝，续跑修订不串改上一轮。无契约（AGENT）报错不伪造，不拒绝其它工具、不停轮。
 
 ### 机器人模式优化批 F：移动端协议（选模式/汇报投影/只读总览）
 

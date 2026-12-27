@@ -191,3 +191,50 @@ func TestBotBriefAmendRunLogReplay(t *testing.T) {
 		t.Fatalf("重复折入应幂等: %+v", st.Brief.Amendments)
 	}
 }
+
+// TestBotBriefAmendRejectedTraceAndIDMismatch 守住评审中 8 宿主侧：
+// agent 侧被拒留痕事件原样落契约进汇报风险；agent 分配 id 与
+// 宿主复核不一致时拒绝并留痕，不静默改号报假 id。
+func TestBotBriefAmendRejectedTraceAndIDMismatch(t *testing.T) {
+	dir := t.TempDir()
+	withStatePath(t, filepath.Join(dir, "state.json"))
+	a, s, turn := runTestApp(t)
+	m := s.Messages[1]
+	if m.Brief == nil {
+		t.Fatal("前置：机器人轮次应有契约")
+	}
+	before := len(m.Brief.Acceptance)
+	// agent 侧被拒留痕（Rejected 预置）：落痕不应用。
+	a.BotBriefAmend(1, turn, BriefAmendment{
+		Section: "acceptance", Text: "", Supersedes: "A1", Reason: "删验收",
+		Rejected: "brief_amend 的 text 不能为空：修订只能新增条目，不能删改已有验收",
+	})
+	if len(m.Brief.Acceptance) != before || len(m.Brief.Amendments) != 1 ||
+		m.Brief.Amendments[0].Rejected == "" || m.Brief.Amendments[0].RunID != turn {
+		t.Fatalf("被拒留痕应落契约不应用: %+v", m.Brief.Amendments)
+	}
+	// id 不一致：agent 报 A99，宿主复核应分配续号——拒绝留痕，
+	// 契约条目不变，不改号应用。
+	a.BotBriefAmend(1, turn, BriefAmendment{
+		ID: "A99", Section: "acceptance", Text: "新验收", Reason: "补充",
+	})
+	if len(m.Brief.Acceptance) != before || len(m.Brief.Amendments) != 2 ||
+		!strings.Contains(m.Brief.Amendments[1].Rejected, "不一致") {
+		t.Fatalf("id 不一致应拒绝留痕不改号: acc=%d amendments=%+v",
+			len(m.Brief.Acceptance), m.Brief.Amendments)
+	}
+	// id 一致正常应用（续号分配与 agent 侧同口径）。
+	wantID := nextBriefItemID(m.Brief.Acceptance, "A")
+	a.BotBriefAmend(1, turn, BriefAmendment{
+		ID: wantID, Section: "acceptance", Text: "新验收", Reason: "补充",
+	})
+	if len(m.Brief.Acceptance) != before+1 ||
+		m.Brief.Acceptance[len(m.Brief.Acceptance)-1].ID != wantID {
+		t.Fatalf("id 一致应正常应用: %+v", m.Brief.Acceptance)
+	}
+	// 汇报风险含被拒留痕（正常路径被拒不静默）。
+	r := buildExecReport(s, m, "")
+	if !strings.Contains(strings.Join(r.Risks, "\n"), "契约修订被拒") {
+		t.Fatalf("汇报风险应明示被拒修订: %v", r.Risks)
+	}
+}

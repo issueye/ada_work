@@ -293,7 +293,7 @@ export function apply(ctx, config) {
 - 第三方依赖：纯 JS/TS 包可以走构建期打包（§4.0.4）；运行时没有 `node_modules`，
   未声明的裸说明符与 `.node` 一律拒绝。
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec/open：`open(program, args, options)` 走 shell seam 返回交互式 `ShellSession`，带 `write/read/stderr/kill/close/wait`）、`ada:env`（expand：展开 `${VAR}`/`$VAR`，用于可信配置占位符；拒绝 `ADA_LLM_API_KEY`/`ADA_SECRET_*` 等密钥类变量）、
-  `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history/amendBrief）、
+  `ada:secrets`（get）、`ada:plan`（get/set/update）、`ada:session`（current/append/history/recent）、`ada:brief`（amendBrief：契约修订写能力，独立命名空间，清单 host 声明 `brief` 后经同意面批准）、
   `ada:store`、`ada:tool`（errText/ok/fail/denied/clip/clipRunes 纯函数助手，核心模块不占 host 白名单）、`ada:prompt`（section(title, body, order, key?)：注册一条系统提示 section，key 省略时由宿主生成 `<plugin>/<title>`；hasSystemSection 判断；insertSystemSection 插在首条 system 之后（稳定内容）；appendSystemSection 追加到请求末尾、同名段原位替换（易变内容））、
   `ada:workspace`（info/list：当前工作区、会话绑定与已配置列表，只读，不含宿主路径）、`ada:tools`（list/invoke：可见工具枚举与按名调用，内层仍走 scope/审批/超时）、`ada:sched`（next：5 段 cron 的下一次触发，语义与桌面宿主共用 `platform/sched`）、`ada:subagent`（run：一次委派，父会话/工具范围/实时进度由宿主补全）、`ada:jobs`（run/get/list/wait/cancel/takeCompleted：后台命令，经 shell seam，按会话隔离）、`ada:host`（read/write/invoke/caps：宿主反向能力与扩展方法调用，invoke 方法须在清单 `hostMethods` 声明；`run` 与 terminal 能力已按 ADR 0026 删除）、`ada:ask`（ask/notify：向用户提问或发通知，走内置 ask seam，见 [seam-ask.md](seam-ask.md)）、
   `ada:llm`（complete：一次独立的模型调用，见 [retrospect.md](retrospect.md) §6）、

@@ -3,7 +3,7 @@
 package caps
 
 // vocabHostNamespaces 是贡献者声明的 host 白名单命名空间全集(排序)。
-var vocabHostNamespaces = []string{"ask", "env", "fs", "host", "jobs", "llm", "net", "plan", "prompt", "sched", "secrets", "session", "shell", "subagent", "tools", "workspace"}
+var vocabHostNamespaces = []string{"ask", "brief", "env", "fs", "host", "jobs", "llm", "net", "plan", "prompt", "sched", "secrets", "session", "shell", "subagent", "tools", "workspace"}
 
 // vocabCaps 是贡献者声明的 caps 词表(按命名空间排序)。
 var vocabCaps = []capDecl{

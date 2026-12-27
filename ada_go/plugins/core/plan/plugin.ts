@@ -8,7 +8,7 @@
 // 落盘格式、Normalize 与事件写入由宿主的 ada:plan 负责(同一份 seam/plan 语义)。
 
 import { get, set, update } from "ada:plan"
-import { amendBrief } from "ada:session"
+import { amendBrief } from "ada:brief"
 import { errText, ok, fail } from "ada:tool"
 
 const SET_TOOL = "plan_set"

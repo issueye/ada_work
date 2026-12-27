@@ -578,12 +578,16 @@ func briefAmendmentNote(b *TaskBrief, itemID string, runID int) string {
 }
 
 // BotBriefAmend 把 agent 侧 brief_amend 事件落到本轮契约（批 G）：
-// 宿主是契约真相，修订在此校验并分配新条目 id——只能新增或
-// supersede 现行条目，删改已有验收的尝试被拒且留痕进汇报风险，
-// 不拒绝工具、不停轮（agent 侧已按投影校验过一遍，宿主复核防
-// 投影截断/串轮）。成功与被拒都落 run 日志 brief/amended 事件
-// 并 persist，崩溃后对账按日志恢复修订口径。无契约轮次（AGENT/
-// 旧轮）不伪造契约，直接忽略（agent 侧无契约时工具已报错）。
+// 宿主是契约真相，修订在此复核——只能新增或 supersede 现行
+// 条目，删改已有验收的尝试被拒且留痕进汇报风险，不拒绝工具、
+// 不停轮。agent 侧已分配并回报模型的新条目 id 必须与宿主复核
+// 分配一致（评审中 8）：不一致说明投影/事件折算已分歧，宁可
+// 拒绝并留痕明示，也不静默改号让模型拿假 id 关联 plan。
+// agent 侧校验被拒的留痕事件（Rejected 预置）原样落契约
+// Amendments 进汇报风险，兑现被拒留痕承诺。成功与被拒都落
+// run 日志 brief/amended 事件并 persist，崩溃后对账按日志
+// 恢复修订口径。无契约轮次（AGENT/旧轮）不伪造契约，直接
+// 忽略（agent 侧无契约时工具已报错）。
 func (a *App) BotBriefAmend(botID, turn int, req BriefAmendment) {
 	a.apply(func() {
 		m, s := a.botTurn(botID, turn)
@@ -591,12 +595,33 @@ func (a *App) BotBriefAmend(botID, turn int, req BriefAmendment) {
 			return
 		}
 		req.RunID = m.ID
-		rec, err := applyBriefAmendment(m.Brief, req)
-		if err != nil {
+		var rec BriefAmendment
+		if strings.TrimSpace(req.Rejected) != "" {
+			// agent 侧被拒留痕：不应用、不再复核，原文落痕。
 			rec = req
 			rec.ID = ""
-			rec.Rejected = err.Error()
 			m.Brief.Amendments = append(m.Brief.Amendments, rec)
+		} else {
+			// 先在克隆上复核：id 不一致/校验失败时契约不变。
+			clone := cloneBrief(m.Brief)
+			applied, err := applyBriefAmendment(clone, req)
+			switch {
+			case err != nil:
+				rec = req
+				rec.ID = ""
+				rec.Rejected = err.Error()
+				m.Brief.Amendments = append(m.Brief.Amendments, rec)
+			case req.ID != "" && !strings.EqualFold(applied.ID, req.ID):
+				rec = req
+				rec.ID = ""
+				rec.Rejected = fmt.Sprintf(
+					"agent 侧分配的条目 id %s 与宿主契约复核分配的 %s 不一致（投影或事件折算分歧），修订未应用；请按汇报现行契约条目重新修订",
+					req.ID, applied.ID)
+				m.Brief.Amendments = append(m.Brief.Amendments, rec)
+			default:
+				m.Brief = clone
+				rec = applied
+			}
 		}
 		a.appendRunEvent(RunEvent{
 			Type: RunEventBriefAmended, SessionID: s.ID, BotID: s.BotID,

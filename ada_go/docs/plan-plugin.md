@@ -26,7 +26,7 @@ ignorable: true
 | `plan_set` | `title?`、`steps[{id?,content,status?,priority?,acceptance?,evidence?,briefRefs?}]` | 创建或整体替换计划;`briefRefs` 关联任务契约条目 id(如 `A1`/`D1`),带 `briefRefs` 时 `acceptance` 可省略(验收以契约条目为准);步 `id` 可省略,宿主按内容继承上一版同一步 id 或补稳定 id(`s1`/`s2`…),新步不复用已删步 id |
 | `plan_update` | `id?` 或 `index`（1 开始）、`status`、`evidence?` | 更新某一步,给了 `id` 按稳定 id 定位(重排后仍准);完成时带证据 |
 | `plan_show` | 无 | 查看当前计划 |
-| `brief_amend` | `section`（deliverable/acceptance）、`text`、`supersedes?`、`reason` | 修订本轮任务契约（append-only）：只能新增条目或以新条目 supersede 同段现行条目，不能删改已有验收；返回新条目 id 供 plan `briefRefs` 改关联，汇报明示修订；无契约（AGENT）报错。实现经 `ada:session.amendBrief` 写 `plugin:brief/amended` 事件，宿主复核落契约真相 |
+| `brief_amend` | `section`（deliverable/acceptance）、`text`、`supersedes?`、`reason` | 修订本轮任务契约（append-only）：只能新增条目或以新条目 supersede 同段现行条目，不能删改已有验收；返回新条目 id 供 plan `briefRefs` 改关联，汇报明示修订；无契约（AGENT）报错。实现经 `ada:brief.amendBrief`（独立命名空间，清单 host 须声明 `brief` 并经同意面）写 `plugin:brief/amended` 事件，宿主复核落契约真相 |
 
 约束：最多 50 步、每步内容 ≤ 200 字符、标题 ≤ 100 字符、`briefRefs` 每步最多 8 个且须为 `D/A+数字` 形态(大写去重,形态不对报错);步 `id` 须为 1-32 位字母/数字/`-`/`_` 且唯一(重复报错不静默覆盖);空状态补 `pending`，
 空优先级补 `medium`；`plan_update` 的越界 index、不存在的 id 与非法 status 都返回工具错误。旧计划事件无步 id 照常解码,下一次 `plan_set`/`plan_update` 时按位置隐含 id 继承补号,不改落盘格式。
@@ -123,5 +123,6 @@ cd ../ada_chat; go test ./internal/bot -run TestRPCUpdateUsageContextPlan
 - 只保留最新计划；历史计划事件仍在 session 里，但不会全部注入请求。
 - 没有自动推断步骤完成（例如工具成功 ≠ 步骤完成），状态由模型显式更新。
 - 计划是会话级，不跨会话共享；需要跨会话保留的事项请写入项目文件或由宿主任务域持久化。
-- TS 通过 `ada:plan` 读写计划，通过 `ada:session.current()` 拿会话身份，
-  通过 `history` / `recent` 只读有界地读取事件（见 [bridge-session-store.md](bridge-session-store.md)）。
+- TS 通过 `ada:plan` 读写计划，通过 `ada:brief.amendBrief` 修订契约
+  （独立命名空间，清单 host 声明 `plan`/`brief`，不再声明 `session`；
+  会话事件读取见 [bridge-session-store.md](bridge-session-store.md)）。

@@ -35,8 +35,9 @@ func TestModeProjectionRobotMainWithBrief(t *testing.T) {
 	if n := len([]rune(p.Brief.Goal)); n > 201 {
 		t.Fatalf("goal 未限长: %d rune", n)
 	}
+	// 条目文本限长 200（与 brief_amend 上限同数，评审中 8）。
 	if len(p.Brief.Deliverables) != 1 || p.Brief.Deliverables[0].ID != "D1" ||
-		len([]rune(p.Brief.Deliverables[0].Text)) > 121 {
+		len([]rune(p.Brief.Deliverables[0].Text)) > 201 {
 		t.Fatalf("交付条目投影不符: %+v", p.Brief.Deliverables)
 	}
 	// 批 G：投影条目上限与契约每段上限同为 16，修订新增不被截掉。

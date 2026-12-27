@@ -67,7 +67,7 @@ type Session interface {
 - 契约修订（批 G）：`BriefItem.SupersededBy` 与 `BriefInfo.Amendments`
   （`BriefAmendment`：新 id/段/文案/取代关系/原因/被拒留痕）随投影
   透出；`EventBriefAmended`（`plugin:brief/amended`，Ignorable）是
-  `brief_amend` 工具经 `ada:session.amendBrief` 写的修订事件——
+  `brief_amend` 工具经 `ada:brief.amendBrief`（独立命名空间，权限面/consent 单独声明）写的修订事件——
   append-only，只能新增或 supersede 同段现行条目，宿主据此修订
   契约真相并在汇报明示。投影条目上限 16（与契约每段上限同数）。
 

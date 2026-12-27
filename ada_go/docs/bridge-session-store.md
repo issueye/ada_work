@@ -5,7 +5,8 @@
 ## 1. `ada:session`
 
 ```ts
-import { current, append, amendBrief } from "ada:session"
+import { current, append } from "ada:session"
+import { amendBrief } from "ada:brief" // 契约修订独立命名空间，清单 host 须声明 "brief"
 ```
 
 | 方法 | 行为 |
@@ -14,7 +15,7 @@ import { current, append, amendBrief } from "ada:session"
 | `append(kind, data)` | 追加一条插件自有 session 事件，返回 `seq` |
 | `history(from?, limit?)` | 返回 `seq >= from` 的事件，默认 `from=0`、`limit=50` |
 | `recent(limit?)` | 返回最近 N 条事件，默认 20 |
-| `amendBrief({section, text, supersedes?, reason})` | 契约修订（append-only）：只能新增交付/验收条目或 supersede 同段现行条目，返回修订记录（含新条目 id）；写 `plugin:brief/amended` 事件，宿主复核落契约并在汇报明示；无契约/删改式修订报错 |
+| `amendBrief({section, text, supersedes?, reason})`（`ada:brief`） | 契约修订（append-only）：只能新增交付/验收条目或 supersede 同段现行条目，返回修订记录（含新条目 id，与宿主复核分配一致，不一致宿主拒绝留痕不改号）；写 `plugin:brief/amended` 事件，宿主复核落契约并在汇报明示；无契约/删改式修订报错且被拒尝试写留痕事件进汇报风险。独立命名空间使契约写能力进权限面：只声明 `session` 的插件拿不到，声明 `brief` 扩大权限面走 consent |
 
 事件形状：`{seq, type, ts, turnId?, stepId?, source, ignorable?, data?}`，
 `data` 保持原始 JSON。
