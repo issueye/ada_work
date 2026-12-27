@@ -128,9 +128,7 @@ func (u *UI) railBotButton(c *mui.Context, tk *theme.Tokens, b *app.Bot, active 
 	kit.Tooltip(c, btn, b.Name+" · "+botStateLabel(b.State), overlay.TooltipProps{})
 	u.botContextMenu(c, btn, b)
 	if btn.Clicked() {
-		u.collabPage = false
-		u.settingsPageOpen = false
-		u.providerPageOpen = false
+		u.closeHostPages()
 		u.App.OpenBotChat(b.ID)
 	}
 }

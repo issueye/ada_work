@@ -55,7 +55,7 @@ func (u *UI) capsAvailable() bool {
 // 对话后在宽屏自动恢复停靠列、普通窗口恢复覆盖侧页），避免在设置页或记忆页
 // 上突兀叠一层遮罩，或让宽屏停靠列把二级页面挤成窄条。
 func (u *UI) capsOnHostPage() bool {
-	if u.settingsPageOpen || u.providerPageOpen || u.pluginListPage || u.memoryPage || u.collabPage {
+	if u.settingsPageOpen || u.providerPageOpen || u.pluginListPage || u.memoryPage || u.collabPage || u.boardPage {
 		return true
 	}
 	return u.Plugins != nil && u.Plugins.PageOwner() != "" && u.hasPluginSlot(plugins.SlotPageMain)

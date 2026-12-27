@@ -503,9 +503,10 @@ func TestPluginInboxEntryQuotaAndTrimProtectsHost(t *testing.T) {
 	}
 }
 
-// 已汇报条目清未读徽标(批 A):合并汇报落主会话后收件箱徽标归零,
-// 不在主会话时只由主会话未读提示;待汇报条目仍计徽标;旧存量
-// reported+unread 恢复时一并清。
+// 已汇报不等于已读(赵云评审 10):合并汇报落主会话时用户
+// 不在主会话,徽标保留;真看到(打开主会话)才清;待汇报
+// 条目打开主会话也不清(还没收敛进汇报);旧存量
+// reported+unread 恢复时不清。
 func TestInboxReportedClearsUnreadBadge(t *testing.T) {
 	a := inboxApp(t) // ActiveID=30,不在 leader 主会话
 	main := a.MainSession(1)
@@ -513,27 +514,36 @@ func TestInboxReportedClearsUnreadBadge(t *testing.T) {
 	if len(a.Inbox) != 1 || !a.Inbox[0].Reported {
 		t.Fatalf("应已合并汇报: %+v", a.Inbox)
 	}
-	if a.InboxUnread() != 0 || !a.Inbox[0].Read {
-		t.Fatalf("已汇报应清未读徽标: unread=%d entry=%+v", a.InboxUnread(), a.Inbox[0])
+	if a.InboxUnread() != 1 || a.Inbox[0].Read {
+		t.Fatalf("已汇报未看到不应清徽标: unread=%d entry=%+v", a.InboxUnread(), a.Inbox[0])
 	}
 	if main.Unread != 1 {
 		t.Fatalf("不在主会话时主会话未读应提示: %d", main.Unread)
 	}
-	// 待汇报条目仍计徽标。
+	// 待汇报条目计徽标,打开主会话只清已汇报的。
 	a.recordInbox(InboxEntry{Key: "pending:1", Kind: InboxBlocked, BotID: 1, Title: "阻塞"})
-	if a.InboxUnread() != 1 {
+	if a.InboxUnread() != 2 {
 		t.Fatalf("待汇报应计未读徽标: %d", a.InboxUnread())
 	}
-	// 旧存量 reported+unread:徽标不计,normalize 后落 Read。
+	a.SelectSession(main.ID)
+	if a.InboxUnread() != 1 {
+		t.Fatalf("打开主会话应只清已汇报: unread=%d inbox=%+v", a.InboxUnread(), a.Inbox)
+	}
+	// 旧存量 reported+unread:徽标计,normalize 不清。
 	a.Inbox = append(a.Inbox, &InboxEntry{ID: 999, Key: "legacy:1", Kind: InboxDone,
 		BotID: 1, Title: "旧条目", Reported: true})
-	if a.InboxUnread() != 1 {
-		t.Fatalf("旧已汇报条目不应计徽标: %d", a.InboxUnread())
+	if a.InboxUnread() != 2 {
+		t.Fatalf("旧已汇报未读应计徽标: %d", a.InboxUnread())
 	}
 	a.normalizeInbox()
 	for _, e := range a.Inbox {
-		if e.Key == "legacy:1" && !e.Read {
-			t.Fatalf("normalize 应清旧已汇报未读: %+v", e)
+		if e.Key == "legacy:1" && e.Read {
+			t.Fatalf("normalize 不应清旧已汇报未读: %+v", e)
 		}
+	}
+	// 已是当前会话再点一次也清(从其它整页点回主会话)。
+	a.SelectSession(main.ID)
+	if a.InboxUnread() != 1 {
+		t.Fatalf("点回主会话应清已汇报徽标: %d", a.InboxUnread())
 	}
 }

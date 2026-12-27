@@ -186,6 +186,22 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 				added, removed, diffKnown = added+a, removed+d, true
 			}
 		}
+		if sw := shellWritesOf(c); len(sw.Files) > 0 || sw.Unknown {
+			// shell 真改了文件:目标可识别的逐个进改动段,
+			// 识别不全的记 ShellWrites,定性不报未改文件。
+			for _, f := range sw.Files {
+				if !changedFiles[f] {
+					changedFiles[f] = true
+					add(&r.Changes, f)
+					if isArtifactPath(f) {
+						r.Artifacts = append(r.Artifacts, Clip(f, 240))
+					}
+				}
+			}
+			if sw.Unknown {
+				r.ShellWrites = true
+			}
+		}
 		if isValidationTool(c) && c.State != ToolRunning {
 			label := validationLabel(c)
 			if declaredValidation(c) {
@@ -437,19 +453,72 @@ func sameReportText(a, b string) bool {
 	return strings.Contains(na, nb) || strings.Contains(nb, na)
 }
 
-var reportTodoMarker = regexp.MustCompile(`(?:待办|待处理|后续待办|未完成)\s*[:：]\s*(.+)`)
+var reportTodoMarker = regexp.MustCompile(`(?:待办|待处理|后续待办|未完成)\s*[:：]\s*`)
+
+// todoEnumeratorRe 只剥列表编号:「1. / 2、/ (3) / - 」这类
+// 编号后跟分隔符的才算编号;「2026年发布」数字后是正文,
+// 不是编号,不能剥成「年发布」。
+var todoEnumeratorRe = regexp.MustCompile(`^\s*(?:[-*•·]\s*)?(?:\(\d{1,3}\)\s*|\d{1,3}\s*[.、)）:：]\s*)?`)
+
+// isTodoListLine 报告一行是不是列表条目行(项目符号/编号开头)。
+func isTodoListLine(line string) bool {
+	t := strings.TrimSpace(line)
+	if strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") ||
+		strings.HasPrefix(t, "•") || strings.HasPrefix(t, "· ") {
+		return true
+	}
+	loc := todoEnumeratorRe.FindStringIndex(t)
+	return loc != nil && loc[1] > 0 && strings.TrimSpace(t[:loc[1]]) != "" &&
+		(t[0] == '(' || (t[0] >= '0' && t[0] <= '9'))
+}
+
+// todoMarkerItems 取行内待办标记后的内容:标记必须在行首或
+// 句界(。；;)之后,且不在引号内——引用别人的「待办：x」
+// 或上一段句子中间提到的待办不抽,不串段。
+func todoMarkerItems(line string) (string, bool) {
+	locs := reportTodoMarker.FindAllStringIndex(line, -1)
+	for idx, loc := range locs {
+		prefix := strings.TrimSpace(line[:loc[0]])
+		prefix = strings.TrimLeft(prefix, "#>*-•· \t")
+		if prefix != "" && !strings.HasSuffix(prefix, "。") &&
+			!strings.HasSuffix(prefix, "；") && !strings.HasSuffix(prefix, ";") &&
+			!strings.HasSuffix(prefix, "：") && !strings.HasSuffix(prefix, ":") {
+			continue
+		}
+		// 引号未闭合:标记在引用内,不抽。
+		if strings.Count(line[:loc[0]], "「") > strings.Count(line[:loc[0]], "」") ||
+			strings.Count(line[:loc[0]], "“") > strings.Count(line[:loc[0]], "”") {
+			continue
+		}
+		rest := line[loc[1]:]
+		if idx+1 < len(locs) {
+			rest = line[loc[1]:locs[idx+1][0]]
+		}
+		if i := strings.Index(rest, "。"); i >= 0 {
+			rest = rest[:i]
+		}
+		return rest, true
+	}
+	return "", false
+}
 
 // extractReportTodos 从最终正文抽待办:「待办 …」行、未完成/待办
 // 段下的条目行,按、·；;拆项。只抽模型明写的待办,不猜。
+// 段边界:空行、任意标题行、其它段名都结束待办段;段内已
+// 出现列表条目后,普通段落行视为下一段正文,不串进待办。
 func extractReportTodos(text string) []string {
 	var out []string
 	inTodoSection := false
+	sectionHasList := false
+	sectionStartItems := 0
 	addItems := func(raw string) {
 		raw = strings.TrimSpace(strings.Trim(raw, "。)）"))
 		for _, item := range strings.FieldsFunc(raw, func(r rune) bool {
 			return r == '、' || r == '·' || r == '；' || r == ';'
 		}) {
-			item = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(item), "-*•·0123456789.、)） "))
+			item = strings.TrimSpace(todoEnumeratorRe.ReplaceAllString(
+				strings.TrimSpace(item), ""))
+			item = strings.TrimSpace(strings.Trim(item, "*"))
 			if item == "" || item == "无" || item == "无记录" || item == "暂无" ||
 				len([]rune(item)) < 2 {
 				continue
@@ -460,12 +529,23 @@ func extractReportTodos(text string) []string {
 	for _, line := range strings.Split(text, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
+			// 空行结束已抽到条目的待办段;段名后紧跟空行再
+			// 列条目的写法不误杀(还没抽到条目时保持段内)。
+			if len(out) > sectionStartItems {
+				inTodoSection, sectionHasList = false, false
+			}
 			continue
+		}
+		if strings.HasPrefix(trimmed, "#") {
+			// 任意 markdown 标题都结束上一段;标题本身是待办
+			// 段名时由下面 label 分支重新开段。
+			inTodoSection, sectionHasList = false, false
 		}
 		body, label := stripReportLabel(trimmed)
 		switch label {
 		case "待办", "待处理", "未完成", "后续":
-			inTodoSection = true
+			inTodoSection, sectionHasList = true, false
+			sectionStartItems = len(out)
 			if body != "" {
 				addItems(body)
 			}
@@ -473,19 +553,27 @@ func extractReportTodos(text string) []string {
 		case "":
 			// 无标签行:段内条目或行内待办标记。
 		default:
-			inTodoSection = false
+			inTodoSection, sectionHasList = false, false
 			continue
 		}
 		if rest, ok := strings.CutPrefix(trimmed, "待办 "); ok {
 			addItems(rest)
 			continue
 		}
-		if m := reportTodoMarker.FindStringSubmatch(trimmed); m != nil {
-			addItems(m[1])
+		if rest, ok := todoMarkerItems(trimmed); ok {
+			addItems(rest)
 			continue
 		}
 		if inTodoSection {
-			addItems(trimmed)
+			if isTodoListLine(trimmed) {
+				sectionHasList = true
+				addItems(trimmed)
+			} else if !sectionHasList {
+				addItems(trimmed)
+			} else {
+				// 列表之后的普通段落是下一段正文,不串段。
+				inTodoSection, sectionHasList = false, false
+			}
 		}
 	}
 	return out
@@ -520,11 +608,17 @@ func bestValidationLine(lines []string) string {
 }
 
 func dedupReportSections(r *ExecReport, text string, planEvidence map[string]string, failReason string) {
-	todos := extractReportTodos(text)
+	// 待办合并:宿主未完成是判定事实,排在正文抽取之前,不被
+	// 正文待办挤出上限;超限明示省略数,不静默丢。
 	failLine := ""
 	if strings.TrimSpace(failReason) != "" {
 		failLine = humanFailReason(failReason)
 	}
+	type todoItem struct {
+		text string
+		host bool
+	}
+	var merged []todoItem
 	for _, it := range r.Unfinished {
 		if it == failLine {
 			continue
@@ -536,23 +630,35 @@ func dedupReportSections(r *ExecReport, text string, planEvidence map[string]str
 				it = it[i+len("："):]
 			}
 		}
-		todos = append(todos, Clip(it, 80))
+		merged = append(merged, todoItem{Clip(it, 80), true})
+	}
+	for _, td := range extractReportTodos(text) {
+		merged = append(merged, todoItem{td, false})
 	}
 	var keptTodos []string
-	for _, td := range todos {
-		dup := sameReportText(td, r.Conclusion)
+	omitted := 0
+	for _, td := range merged {
+		// 正文待办与结论同源不重复;宿主项是判定事实,即使与
+		// 结论同文也不被去重吞掉。
+		dup := !td.host && sameReportText(td.text, r.Conclusion)
 		for _, kept := range keptTodos {
-			if sameReportText(td, kept) {
+			if sameReportText(td.text, kept) {
 				dup = true
 				break
 			}
 		}
-		if !dup {
-			keptTodos = append(keptTodos, td)
+		if dup {
+			continue
 		}
 		if len(keptTodos) >= 8 {
-			break
+			omitted++
+			continue
 		}
+		keptTodos = append(keptTodos, td.text)
+	}
+	if omitted > 0 {
+		keptTodos = append(keptTodos,
+			"另有 "+itoa(omitted)+" 项待办省略（见未完成段）")
 	}
 	r.Todos = keptTodos
 
@@ -604,13 +710,24 @@ func dedupReportSections(r *ExecReport, text string, planEvidence map[string]str
 	}
 	r.Risks = keptRisks
 
+	changeText := ""
 	switch {
-	case strings.TrimSpace(failReason) != "" && len(r.Changes) > 0:
-		r.Qualifier = fmt.Sprintf("未完成 · 改动 %d 个文件", len(r.Changes))
+	case len(r.Changes) > 0 && r.ShellWrites:
+		changeText = fmt.Sprintf("改动 %d 个文件 · 另有 shell 写入未逐文件统计", len(r.Changes))
+	case len(r.Changes) > 0:
+		changeText = fmt.Sprintf("改动 %d 个文件", len(r.Changes))
+	case r.ShellWrites:
+		// shell 写了文件但目标识别不全:明示经 shell 改动,
+		// 不报「未改文件」冒充只读轮。
+		changeText = "经 shell 改动文件（未逐文件统计）"
+	}
+	switch {
+	case strings.TrimSpace(failReason) != "" && changeText != "":
+		r.Qualifier = "未完成 · " + changeText
 	case strings.TrimSpace(failReason) != "":
 		r.Qualifier = "未完成"
-	case len(r.Changes) > 0:
-		r.Qualifier = fmt.Sprintf("改动 %d 个文件", len(r.Changes))
+	case changeText != "":
+		r.Qualifier = changeText
 	default:
 		r.Qualifier = "未改文件"
 	}

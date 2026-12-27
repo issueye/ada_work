@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"unicode/utf8"
 	"regexp"
 	"strconv"
 	"strings"
@@ -146,7 +147,6 @@ var (
 	briefAnalysisWords = []string{"分析", "评审", "看看", "看一下", "为什么", "解释", "查", "排查", "定位", "评估", "对比", "盘点", "值得"}
 	briefDecisionWords = []string{"选哪", "哪个方案", "拍板", "决定", "取舍", "要不要"}
 	briefGoalCut       = regexp.MustCompile(`[。！？\n]`)
-	briefItemCut       = regexp.MustCompile(`[。！？；;\n]`)
 )
 
 func classifyBrief(text string) briefKind {
@@ -278,34 +278,121 @@ func briefHasItemText(items []BriefItem, text string) bool {
 	return false
 }
 
-// explicitBriefItems 取原话里「交付：…」「验收：…」这类明说要求，一句一条、限长去重。
+// briefLabelVariants 是明说要求的标签写法:交付/交付物、
+// 验收/验收标准/验收要求都认,长标签优先不重复匹配。
+var briefLabelVariants = map[string][]string{
+	"交付": {"交付物", "交付"},
+	"验收": {"验收标准", "验收要求", "验收"},
+}
+
+// briefBoundaryLabels 是分号后出现即断句的段名:「交付：X；
+// 验收：Y」两条各归各;分号后是普通内容时分号是条目内部
+// 标点,不截断(「交付：修登录；补测试」整条进契约)。
+var briefBoundaryLabels = []string{
+	"交付物", "交付", "验收标准", "验收要求", "验收",
+	"边界", "目标", "需拍板", "拍板",
+}
+
+// explicitBriefItems 取原话里「交付：…」「验收：…」这类明说
+// 要求,按出现顺序一句一条、限长去重。全角/半角冒号混写
+// 不乱序;条目内部的分号不截断;引用里或否定句里的标签
+// (「不要写『交付：x』」「无需验收：y」)不进契约。
 func explicitBriefItems(text, label string) []string {
+	variants := briefLabelVariants[label]
+	if len(variants) == 0 {
+		variants = []string{label}
+	}
+	type hit struct {
+		start, contentStart int
+	}
+	var hits []hit
+	for i := 0; i < len(text); {
+		matched := ""
+		for _, v := range variants {
+			for _, sep := range []string{"：", ":"} {
+				if strings.HasPrefix(text[i:], v+sep) && len(v) > len(matched) {
+					matched = v + sep
+				}
+			}
+		}
+		if matched == "" {
+			_, size := utf8.DecodeRuneInString(text[i:])
+			i += size
+			continue
+		}
+		hits = append(hits, hit{i, i + len(matched)})
+		i += len(matched)
+	}
 	var out []string
 	seen := map[string]bool{}
-	for _, sep := range []string{label + "：", label + ":"} {
-		idx := 0
-		for {
-			i := strings.Index(text[idx:], sep)
-			if i < 0 {
+	for _, h := range hits {
+		if briefLabelNegatedOrQuoted(text, h.start) {
+			continue
+		}
+		rest := text[h.contentStart:]
+		// 断句:句末标点/换行,或分号后跟段名标签。
+		cut := len(rest)
+		for i := 0; i < len(rest); {
+			r, size := utf8.DecodeRuneInString(rest[i:])
+			if r == '。' || r == '！' || r == '？' || r == '\n' {
+				cut = i
 				break
 			}
-			rest := text[idx+i+len(sep):]
-			// 分号也断句:「交付：X；验收：Y」两条各归各,不互相污染。
-			if loc := briefItemCut.FindStringIndex(rest); loc != nil {
-				rest = rest[:loc[0]]
+			if r == '；' || r == ';' {
+				after := strings.TrimSpace(rest[i+size:])
+				boundary := false
+				for _, lb := range briefBoundaryLabels {
+					if strings.HasPrefix(after, lb+"：") ||
+						strings.HasPrefix(after, lb+":") {
+						boundary = true
+						break
+					}
+				}
+				if boundary {
+					cut = i
+					break
+				}
 			}
-			it := Clip(strings.TrimSpace(rest), 80)
-			if it != "" && !seen[it] {
-				seen[it] = true
-				out = append(out, it)
-			}
-			idx += i + len(sep)
-			if len(out) >= 4 {
-				return out
-			}
+			i += size
+		}
+		it := Clip(strings.TrimSpace(strings.Trim(rest[:cut], "「」『』“”\"' ")), 80)
+		if it != "" && !seen[it] {
+			seen[it] = true
+			out = append(out, it)
+		}
+		if len(out) >= 4 {
+			return out
 		}
 	}
 	return out
+}
+
+// briefLabelNegatedOrQuoted 报告标签出现处是不是在引用或
+// 否定句里:同句(上一个句界到标签之间)有否定词,或引号
+// 未闭合,都不算用户明说要求。
+func briefLabelNegatedOrQuoted(text string, start int) bool {
+	clause := text[:start]
+	if i := strings.LastIndexAny(clause, "。！？\n；;"); i >= 0 {
+		_, size := utf8.DecodeRuneInString(clause[i:])
+		clause = clause[i+size:]
+	}
+	for _, neg := range []string{
+		"不要", "不用", "无需", "不需", "不要求", "不是", "并非",
+		"别写", "别加", "勿", "禁止", "没有", "不算", "不要写",
+	} {
+		if strings.Contains(clause, neg) {
+			return true
+		}
+	}
+	if strings.Count(clause, "「") > strings.Count(clause, "」") ||
+		strings.Count(clause, "『") > strings.Count(clause, "』") ||
+		strings.Count(clause, "“") > strings.Count(clause, "”") {
+		return true
+	}
+	// 标签紧贴在开引号后(『交付：x』整段是引用)也算引用。
+	trimmed := strings.TrimSpace(clause)
+	return strings.HasSuffix(trimmed, "「") || strings.HasSuffix(trimmed, "『") ||
+		strings.HasSuffix(trimmed, "“")
 }
 
 // items 返回全部可核对条目（交付物在前、验收在后），汇报逐项核对用。

@@ -180,14 +180,8 @@ func (u *UI) openSettings() {
 	u.captureSettingsBaseline()
 	u.showKey = false
 	u.userMenu = false
-	u.providerPageOpen = false
 	// 主区一次只显示一页:从其它整页进入时先收掉它们，应用并退出后回到对话。
-	u.memoryPage = false
-	u.pluginListPage = false
-	u.collabPage = false
-	if u.Plugins != nil {
-		u.Plugins.ClosePage()
-	}
+	u.closeHostPages()
 	u.settingsPageOpen = true
 }
 

@@ -101,18 +101,36 @@ type InboxEntry struct {
 	Read           bool      `json:"read,omitempty"`
 }
 
-// InboxUnread 返回未读条目数（侧栏徽标）。已汇报条目不计未读:
-// 合并汇报已落主会话(不在主会话时主会话自身有未读标记),收件箱
-// 徽标再数一遍是双写;旧存量 reported+unread 条目同口径清掉。
-// 无新结果时为 0，不通知。
+// InboxUnread 返回未读条目数（侧栏徽标）。已汇报不等于
+// 已读:合并汇报落主会话时用户可能不在主会话、或在其它
+// 整页上根本没看到,徽标必须留到用户真看到(打开收件箱、
+// 打开主会话,或主会话对话页正在眼前)才清,不提前清提示。
 func (a *App) InboxUnread() int {
 	n := 0
 	for _, e := range a.Inbox {
-		if e != nil && !e.Read && !e.Reported {
+		if e != nil && !e.Read {
 			n++
 		}
 	}
 	return n
+}
+
+// MarkReportedInboxRead 把某机器人已汇报条目标记已读:只在
+// 用户真看到合并汇报时调用(主会话对话页在眼前/打开主
+// 会话)。待汇报条目不动——它们还没收敛成汇报,徽标继续
+// 提示。有变化才落盘,返回是否改了。
+func (a *App) MarkReportedInboxRead(botID int) bool {
+	changed := false
+	for _, e := range a.Inbox {
+		if e != nil && e.BotID == botID && e.Reported && !e.Read {
+			e.Read = true
+			changed = true
+		}
+	}
+	if changed {
+		a.persist()
+	}
+	return changed
 }
 
 // InboxPending 返回待汇报条目数（忙碌/静默/关闭时攒着的）。
@@ -189,7 +207,7 @@ func (a *App) trimInbox() {
 }
 
 // inboxTrimTier 是 trim 丢弃优先级(越小越先丢):已汇报已读
-// 最先(插件的先于宿主的——已汇报即已读后两者同态,仍要保宿主
+// 最先(插件的先于宿主的,仍要保宿主
 // 条目不被插件刷掉);插件条目整体先于宿主条目;宿主待汇报
 // 需拍板/阻塞垫底。
 func inboxTrimTier(e *InboxEntry) int {
@@ -307,9 +325,8 @@ func (a *App) FlushInbox() int {
 		for _, e := range entries {
 			e.Reported = true
 			e.ReportedAt = now
-			// 已汇报即清收件箱未读徽标:汇报已落主会话,不在主
-			// 会话时由主会话未读标记提示,徽标不再重复计数。
-			e.Read = true
+			// 已汇报不等于已读:用户没看到时徽标保留,真看到
+			// (打开主会话/收件箱)才清,见 MarkReportedInboxRead。
 		}
 		if !active {
 			main.Unread++
@@ -417,7 +434,7 @@ func (a *App) inboxTurnEnded(s *Session, turn int) {
 			}
 			if s.TaskID == 0 {
 				e.Reported = true // 本轮汇报已覆盖，不重复通知
-				e.Read = true     // 已汇报条目清未读徽标
+				// 不标已读:用户可能没在看这个会话,徽标留到真看到。
 				changed = true
 			}
 		}
@@ -888,9 +905,8 @@ func (a *App) normalizeInbox() {
 			continue
 		}
 		seen[e.Key] = true
-		if e.Reported {
-			e.Read = true // 旧存量已汇报条目清未读徽标
-		}
+		// 旧存量 reported+unread 不清:已汇报不等于已读,用户
+		// 没看到的提示不能在恢复时被抹掉。
 		if e.ID > a.nextID {
 			a.nextID = e.ID
 		}

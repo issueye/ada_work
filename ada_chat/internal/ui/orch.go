@@ -106,25 +106,16 @@ func (u *UI) openCollabPage(leaderID, tab int) {
 	if u.App.BotByID(leaderID) == nil {
 		return
 	}
+	u.closeHostPages()
 	u.collabLeaderID = leaderID
 	u.collabTab = tab
 	u.collabPage = true
-	u.boardPage = false
 	u.collabDraftLeaderID = 0 // 草稿按当前编排重新装载
-	// 同一块主区一次只画一页:从其它宿主页切过来时先收掉它们，返回对话时才不会
-	// 又落在一个被盖住的旧页面里。
-	u.memoryPage = false
-	u.pluginListPage = false
-	u.settingsPageOpen = false
-	u.providerPageOpen = false
-	if u.Plugins != nil {
-		u.Plugins.ClosePage()
-	}
 }
 
 // openLeaderChat 打开 leader 会话并离开协作页。
 func (u *UI) openLeaderChat(leaderID int) {
-	u.collabPage = false
+	u.closeHostPages()
 	u.App.OpenLeaderChat(leaderID)
 }
 

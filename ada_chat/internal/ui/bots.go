@@ -315,9 +315,7 @@ func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
 		return
 	}
 	if row.Clicked() {
-		u.collabPage = false
-		u.settingsPageOpen = false
-		u.providerPageOpen = false
+		u.closeHostPages()
 		u.App.OpenBotChat(b.ID)
 	}
 }
@@ -416,9 +414,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 	}
 	switch chosen {
 	case "main":
-		u.collabPage = false
-		u.settingsPageOpen = false
-		u.providerPageOpen = false
+		u.closeHostPages()
 		u.App.OpenBotChat(b.ID)
 	case "new-side":
 		u.newSideSessionMode(c, b, u.createExecMode())
@@ -447,9 +443,7 @@ func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
 
 // newBotSession 新开一条对话并切过去；runtime 侧会为它建独立的 agent session。
 func (u *UI) newBotSession(c *mui.Context, b *app.Bot) {
-	u.collabPage = false
-	u.settingsPageOpen = false
-	u.providerPageOpen = false
+	u.closeHostPages()
 	if _, err := u.App.NewBotSession(b.ID); err != nil {
 		feedback.ShowToast(c, feedback.ToastProps{
 			Title: "新建会话失败", Description: err.Error(), Type: feedback.ToastError,
@@ -466,9 +460,7 @@ func (u *UI) newBotSession(c *mui.Context, b *app.Bot) {
 // newSideSessionMode 新开一条旁聊并切过去;不带主会话上下文。菜单不分
 // 类型,模式由调用方传侧栏新建 switch 的当前状态,toast 明示定性结果。
 func (u *UI) newSideSessionMode(c *mui.Context, b *app.Bot, mode string) {
-	u.collabPage = false
-	u.settingsPageOpen = false
-	u.providerPageOpen = false
+	u.closeHostPages()
 	if _, err := u.App.NewSideSessionMode(b.ID, mode); err != nil {
 		feedback.ShowToast(c, feedback.ToastProps{
 			Title: "新建旁聊失败", Description: err.Error(), Type: feedback.ToastError,

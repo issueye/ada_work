@@ -485,22 +485,37 @@ func (u *UI) SetImagePicker(fn func() ([]string, error)) { u.pickImages = fn }
 // SetWindow 把窗口交给视图，标题栏的窗口按钮用它最小化、最大化与关闭。
 func (u *UI) SetWindow(w *mygo.Window) { u.win = w }
 
+// closeHostPageFlags 关掉全部宿主整页标记(设置/供应商/
+// 插件列表/记忆/协作/看板):主区一次只显示一页,打开任一
+// 整页或切回会话前先全关,不留被盖住的旧页在返回时冒头,
+// 也不让优先级高的旧页挡住刚点的页(如插件列表挡记忆页)。
+func (u *UI) closeHostPageFlags() {
+	u.settingsPageOpen = false
+	u.providerPageOpen = false
+	u.pluginListPage = false
+	u.memoryPage = false
+	u.collabPage = false
+	u.boardPage = false
+}
+
+// closeHostPages 关全部整页(含插件 page.main),回到对话。
+func (u *UI) closeHostPages() {
+	u.closeHostPageFlags()
+	if u.Plugins != nil {
+		u.Plugins.ClosePage()
+	}
+}
+
 // SelectConversation 从托盘等窗口外的入口切换会话：先退出会盖住对话的
-// 整页（记忆、插件列表、插件整页），再选中目标会话。主窗口随后由调用方
-// 显示并触发重绘；这里不抢焦点，方便无窗口测试。
+// 全部整页（设置/供应商/插件列表/记忆/协作/看板/插件整页），再选中
+// 目标会话。主窗口随后由调用方显示并触发重绘；这里不抢焦点，方便
+// 无窗口测试。侧栏点会话也走这里,看板等页点会话主区不再被旧页盖。
 func (u *UI) SelectConversation(id int) {
 	if u == nil || u.App.SessionByID(id) == nil {
 		return
 	}
-	u.memoryPage = false
-	u.pluginListPage = false
+	u.closeHostPages()
 	u.railSearch = false
-	u.collabPage = false
-	u.settingsPageOpen = false
-	u.providerPageOpen = false
-	if u.Plugins != nil {
-		u.Plugins.ClosePage()
-	}
 	u.App.SelectSession(id)
 	if u.win != nil {
 		u.win.Invalidate()

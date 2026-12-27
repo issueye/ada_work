@@ -41,6 +41,10 @@ type ExecReport struct {
 	Todos      []string     `json:"todos,omitempty"`
 	Checks     []BriefCheck `json:"checks,omitempty"`
 	Changes    []string     `json:"changes,omitempty"`
+	// ShellWrites 表示本轮 shell 确认写了文件但目标识别不全
+	// (脚本写文件等):定性明示经 shell 改动,不报未改文件。
+	// 能识别目标的 shell 写入已逐个进 Changes。
+	ShellWrites bool `json:"shellWrites,omitempty"`
 	DiffStat   string       `json:"diffStat,omitempty"`
 	Artifacts  []string     `json:"artifacts,omitempty"`
 	Validation []string     `json:"validation,omitempty"`

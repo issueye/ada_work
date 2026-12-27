@@ -34,10 +34,8 @@ func (u *UI) openMemoryPage() { u.openMemoryPageForBot(0) }
 // openMemoryPageForBot 打开记忆页并预选某机器人的记忆块(右键
 // 「记忆块」直达);botID<=0 时按当前会话机器人/第一个默认。
 func (u *UI) openMemoryPageForBot(botID int) {
+	u.closeHostPages()
 	u.memoryPage = true
-	u.collabPage = false
-	u.settingsPageOpen = false
-	u.providerPageOpen = false
 	u.userMenu = false
 	u.memQuery = ""
 	u.memScope = ""

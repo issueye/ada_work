@@ -34,7 +34,7 @@ func TestBotOverviewReadOnly(t *testing.T) {
 	if !strings.Contains(ov.Note, "只读") || !strings.Contains(ov.Note, "桌面") {
 		t.Fatalf("只读口径应明示: %q", ov.Note)
 	}
-	if len(ov.Inbox) != 2 || ov.InboxUnread != 1 || ov.InboxPending != 1 {
+	if len(ov.Inbox) != 2 || ov.InboxUnread != 2 || ov.InboxPending != 1 { // 已汇报未读仍计未读
 		t.Fatalf("收件箱投影/计数不符: %+v unread=%d pending=%d", ov.Inbox, ov.InboxUnread, ov.InboxPending)
 	}
 	if a.Inbox[0].Read {

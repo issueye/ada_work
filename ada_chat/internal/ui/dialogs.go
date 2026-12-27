@@ -58,12 +58,7 @@ func (u *UI) openProviderSettings() {
 	u.providerDraftErr = ""
 	u.modelEditor = false
 	u.modelErr = ""
-	u.memoryPage = false
-	u.pluginListPage = false
-	u.collabPage = false
-	if u.Plugins != nil {
-		u.Plugins.ClosePage()
-	}
+	u.closeHostPages()
 	u.providerPageOpen = true
 }
 

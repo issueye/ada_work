@@ -85,10 +85,9 @@ type pluginRow struct {
 
 // openPluginList 打开插件列表页(整页,占主区)。
 func (u *UI) openPluginList() {
-	u.collabPage = false
+	u.closeHostPages()
 	u.userMenu = false
 	u.pluginTrayUp = false
-	u.settingsPageOpen, u.providerPageOpen = false, false
 	u.pluginTrayFocus = ""
 	u.pluginListPage = true
 	// 每次打开重扫四层目录:外部插件目录可能在关页期间被改动。
@@ -113,7 +112,9 @@ func (u *UI) openPluginDetail(id string) {
 // closePluginList 返回对话。
 func (u *UI) closePluginList(c *mui.Context) {
 	u.pluginListPage = false
-	c.Invalidate()
+	if c != nil {
+		c.Invalidate()
+	}
 }
 
 // pluginListPageView 是整页内容;由 view 在 page.main 区域内调用。

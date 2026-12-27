@@ -148,10 +148,34 @@ func uncoveredWriteFiles(m *Message) []string {
 	seen := map[string]bool{}
 	var out []string
 	for i, c := range m.Tools {
-		if c == nil || !isWriteTool(c) || c.State != ToolDone {
+		if c == nil || c.State != ToolDone {
 			continue
 		}
-		for _, f := range toolChangedFiles(c) {
+		var files []string
+		if isWriteTool(c) {
+			files = toolChangedFiles(c)
+		}
+		if sw := shellWritesOf(c); len(sw.Files) > 0 || sw.Unknown {
+			files = append(files, sw.Files...)
+			if sw.Unknown {
+				// 目标识别不全的 shell 写入:同模块(或根模块)
+				// 验证尝试才算覆盖,不被异模块通过掩盖。
+				covered := false
+				for _, a := range attempts {
+					if a.idx > i && (a.module == "." ||
+						a.module == validationModule(c)) {
+						covered = true
+						break
+					}
+				}
+				const label = "shell 写入（未逐文件统计）"
+				if !covered && !seen[label] {
+					seen[label] = true
+					out = append(out, label)
+				}
+			}
+		}
+		for _, f := range files {
 			covered := false
 			for _, a := range attempts {
 				if a.idx > i && validationCoversFile(a.module, f) {

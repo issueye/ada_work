@@ -27,20 +27,13 @@ func (u *UI) openBotBoard(botID int) {
 	if u.App.BotByID(botID) == nil {
 		return
 	}
+	u.closeHostPages()
 	u.boardBotID = botID
 	u.boardPage = true
 	u.boardSelSession = -1 // -1=默认选第一个(运行中/最近更新);0=全部
 	u.boardShowAll = false
 	u.boardSteerSession = 0
 	u.boardSteerText = ""
-	u.collabPage = false
-	u.memoryPage = false
-	u.pluginListPage = false
-	u.settingsPageOpen = false
-	u.providerPageOpen = false
-	if u.Plugins != nil {
-		u.Plugins.ClosePage()
-	}
 }
 
 var boardStatuses = []struct{ status, label string }{
@@ -269,8 +262,7 @@ func (u *UI) botBoardDetail(c *mui.Context, tk *theme.Tokens, bs app.BotBoardSes
 				}
 			}
 			if kit.Button(c, "打开会话", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.boardPage = false
-				u.App.SelectSession(s.ID)
+				u.SelectConversation(s.ID)
 			}
 		})
 		mui.Text(c, botBoardMeta(bs)).FontSize(fontCaption).TextColor(tk.TextSecondary)
@@ -341,8 +333,7 @@ func (u *UI) botBoardCompactRow(c *mui.Context, tk *theme.Tokens, bs app.BotBoar
 				FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 		})
 		if kit.Button(c, "打开", action.ButtonProps{Size: theme.Small}).Clicked() {
-			u.boardPage = false
-			u.App.SelectSession(s.ID)
+			u.SelectConversation(s.ID)
 		}
 	})
 }

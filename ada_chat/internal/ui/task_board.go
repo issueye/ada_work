@@ -135,8 +135,7 @@ func (u *UI) botTaskCard(c *mui.Context, tk *theme.Tokens, view *orchView, task 
 				if kit.Button(c, "查看 #"+strconv.Itoa(task.ID), action.ButtonProps{
 					Size: theme.Small, Variant: action.Text,
 				}).Clicked() {
-					u.App.SelectSession(task.SessionID)
-					u.collabPage = false
+					u.SelectConversation(task.SessionID)
 				}
 			}
 		})

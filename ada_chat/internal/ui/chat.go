@@ -31,6 +31,11 @@ const (
 
 // chatPanel 是放对话的卡片，位于侧栏右侧。
 func (u *UI) chatPanel(c *mui.Context) {
+	// 主会话对话页正在眼前:已汇报条目算真看到,清未读徽标
+	// (已汇报不等于已读,在其它整页时不清)。无变化不落盘。
+	if cur := u.App.Current(); cur != nil && cur.IsMainSession() {
+		u.App.MarkReportedInboxRead(cur.BotID)
+	}
 	tk := theme.TokensOf(c)
 	u.pageFrame(c, tk, func() {
 		if u.App.Current() == nil {

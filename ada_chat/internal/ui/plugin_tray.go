@@ -315,9 +315,8 @@ func (u *UI) enterPlugin(c *mui.Context, p adat.PluginInfo) {
 			})
 			return
 		}
-		u.collabPage = false
-		u.settingsPageOpen = false
-		u.providerPageOpen = false
+		// 插件整页已打开:关宿主整页标记让它露出来,不关它自己。
+		u.closeHostPageFlags()
 	case u.hasContribution(p, plugins.SlotWindowMain):
 		u.pluginTrayUp = false
 		if u.openPluginWindow == nil || !u.openPluginWindow(p.ID) {

@@ -31,14 +31,14 @@ func (a *App) BotOverview(botID int) (control.OverviewReply, error) {
 			"（已完成写入按幂等键跳过），手机不发起恢复，避免与桌面重复续跑。",
 	}
 	// 收件箱：本机器人归属条目最新在前；未读/待汇报按桌面同口径
-	// （已汇报不计未读）只数本机器人。
+	// （已汇报不等于已读）只数本机器人。
 	var entries []*InboxEntry
 	for _, e := range a.Inbox {
 		if e == nil || e.BotID != botID {
 			continue
 		}
 		entries = append(entries, e)
-		if !e.Read && !e.Reported {
+		if !e.Read {
 			out.InboxUnread++
 		}
 		if !e.Reported {

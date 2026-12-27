@@ -934,19 +934,19 @@ func (a *App) Current() *Session {
 	return nil
 }
 
-// SelectSession 打开一条对话，并清掉它的未读标记。
+// SelectSession 打开一条对话，并清掉它的未读标记。已是
+// 当前会话也清:用户可能在其它整页上点回这个会话,那一刻
+// 才真看到,未读/已汇报徽标此时才该清。
 func (a *App) SelectSession(id int) {
-	if id == a.ActiveID {
-		return
-	}
 	a.ActiveID = id
 	for _, s := range a.Sessions {
 		if s.ID == id {
 			s.Unread = 0
 			if s.IsMainSession() {
-				// 合并汇报就在眼前：该机器人收件箱未读一并清掉。
+				// 合并汇报就在眼前：已汇报条目清未读;待汇报的
+				// 还没收敛进主会话,徽标保留到汇报真出现。
 				for _, e := range a.Inbox {
-					if e != nil && e.BotID == s.BotID {
+					if e != nil && e.BotID == s.BotID && e.Reported {
 						e.Read = true
 					}
 				}
