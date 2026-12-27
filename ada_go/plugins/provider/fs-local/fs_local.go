@@ -776,7 +776,7 @@ func (f *FS) List(ctx context.Context, req seamfs.ListRequest) ([]seamfs.DirEntr
 		} else {
 			kind = kindFor(p, prefixBytes(p))
 		}
-		out = append(out, seamfs.DirEntry{Path: vp, Name: d.Name(), Kind: kind, Size: info2.Size()})
+		out = append(out, seamfs.DirEntry{Path: vp, Name: d.Name(), Kind: kind, Size: info2.Size(), ModTime: info2.ModTime()})
 		if len(out) >= limit {
 			return errListLimit
 		}

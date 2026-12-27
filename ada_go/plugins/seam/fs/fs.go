@@ -80,12 +80,14 @@ type FileInfo struct {
 	Version Version
 }
 
-// DirEntry 是列目录的一条。
+// DirEntry 是列目录的一条。ModTime 与 Size 一起给调用方做缓存校验
+// (如 context-inject 按清单签名判断文件是否变化、避免每轮重读)。
 type DirEntry struct {
-	Path Path
-	Name string
-	Kind FileKind
-	Size int64
+	Path    Path
+	Name    string
+	Kind    FileKind
+	Size    int64
+	ModTime time.Time
 }
 
 // ReadRequest 是有界读。

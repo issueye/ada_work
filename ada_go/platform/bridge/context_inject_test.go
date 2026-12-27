@@ -6,11 +6,14 @@ package bridge_test
 
 import (
 	"context"
+	"fmt"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/loader"
@@ -98,8 +101,8 @@ func TestJSContextInjectTruncates(t *testing.T) {
 		t.Fatalf("没有 system 时应新建一条: %+v", req.Messages)
 	}
 	text := systemText(&req.Messages[0])
-	if !strings.Contains(text, "上下文已截断") {
-		t.Fatalf("超预算时应带截断说明:\n%s", text)
+	if !strings.Contains(text, "本文件已截断") || !strings.Contains(text, "截断:AGENTS.md") {
+		t.Fatalf("超预算时应明示哪个文件被截断:\n%s", text)
 	}
 	if len(text) > 300 {
 		t.Fatalf("截断后仍超过 maxBytes: %d", len(text))
@@ -169,10 +172,10 @@ func TestJSContextInjectFreezesHeadPerSession(t *testing.T) {
 	}
 }
 
-// TestJSContextInjectDiscoversNestedAgents 守住 AGENTS.md 识别:根 + 一层
-// 子目录自动发现(不靠 preset 逐个列),优先级明示,深层在根之后;
-// discoverAgents=false 时只读配置 files。
-func TestJSContextInjectDiscoversNestedAgents(t *testing.T) {
+// TestJSContextInjectDiscoverModes 守住 AGENTS.md 发现档位:默认只识别
+// 根目录(子目录须显式开启),nested/旧 true/nestedAgents 别名扫一层
+// 子目录,优先级明示、深层在根之后;false 只读配置 files。
+func TestJSContextInjectDiscoverModes(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("根约定"), 0o644); err != nil {
 		t.Fatal(err)
@@ -196,23 +199,191 @@ func TestJSContextInjectDiscoversNestedAgents(t *testing.T) {
 			{Role: seamllm.RoleUser, Content: []seamllm.Block{{Kind: seamllm.BlockText, Text: "hi"}}},
 		}}
 	}
-	app := mountContextInject(t, map[string]any{"files": []string{"README.md"}}, true, dir)
-	text := systemText(&runRequestWaterfall(t, app, mkReq()).Messages[0])
-	for _, want := range []string{"### AGENTS.md", "根约定", "### ada_go/AGENTS.md", "子目录约定", "深层优先", "不覆盖安全"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("层级发现注入缺少 %q:\n%s", want, text)
-		}
-	}
-	if strings.Contains(text, "隐藏约定") {
-		t.Fatalf("隐藏目录不应被发现:\n%s", text)
-	}
-	if strings.Index(text, "根约定") > strings.Index(text, "子目录约定") {
-		t.Fatalf("根 AGENTS.md 应排在深层之前:\n%s", text)
+	inject := func(cfg map[string]any) string {
+		app := mountContextInject(t, cfg, true, dir)
+		return systemText(&runRequestWaterfall(t, app, mkReq()).Messages[0])
 	}
 
-	off := mountContextInject(t, map[string]any{"files": []string{"AGENTS.md"}, "discoverAgents": false}, true, dir)
-	text = systemText(&runRequestWaterfall(t, off, mkReq()).Messages[0])
+	// 默认(root):只注入根 AGENTS.md,子目录不自动发现,但明示进子目录先读。
+	text := inject(map[string]any{"files": []string{"README.md"}})
 	if !strings.Contains(text, "根约定") || strings.Contains(text, "子目录约定") {
+		t.Fatalf("默认应只识别根 AGENTS.md:\n%s", text)
+	}
+	if !strings.Contains(text, "子目录的 AGENTS.md 未自动注入") || !strings.Contains(text, "不覆盖安全") {
+		t.Fatalf("root 档应明示子目录未自动注入与优先级:\n%s", text)
+	}
+	// 显式 "root" 与默认同口径。
+	if text := inject(map[string]any{"discoverAgents": "root"}); strings.Contains(text, "子目录约定") {
+		t.Fatalf("discoverAgents=root 不应扫子目录:\n%s", text)
+	}
+	// nested / 旧 true / nestedAgents 别名:根 + 一层子目录,隐藏目录跳过。
+	for name, cfg := range map[string]map[string]any{
+		"nested":       {"files": []string{"README.md"}, "discoverAgents": "nested"},
+		"legacy true":  {"files": []string{"README.md"}, "discoverAgents": true},
+		"nestedAgents": {"files": []string{"README.md"}, "nestedAgents": true},
+	} {
+		text := inject(cfg)
+		for _, want := range []string{"### AGENTS.md", "根约定", "### ada_go/AGENTS.md", "子目录约定", "深层优先", "不覆盖安全"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("%s 层级发现注入缺少 %q:\n%s", name, want, text)
+			}
+		}
+		if strings.Contains(text, "隐藏约定") {
+			t.Fatalf("%s 隐藏目录不应被发现:\n%s", name, text)
+		}
+		if strings.Index(text, "根约定") > strings.Index(text, "子目录约定") {
+			t.Fatalf("%s 根 AGENTS.md 应排在深层之前:\n%s", name, text)
+		}
+	}
+	// false:关发现,只读配置 files(连根也不自动识别)。
+	text = inject(map[string]any{"files": []string{"README.md"}, "discoverAgents": false})
+	if strings.Contains(text, "根约定") || strings.Contains(text, "子目录约定") {
 		t.Fatalf("discoverAgents=false 应只读配置 files:\n%s", text)
+	}
+}
+
+// TestJSContextInjectBudgetPriorityAndReport 守住预算分配与清单一致:
+// AGENTS.md 先占预算、静态 text 其次、其余文件最后;截断/未注入在文本
+// 尾部点名,上报清单只含实际进入文本的文件并附注截断/未注入。
+func TestJSContextInjectBudgetPriorityAndReport(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("AGENTS.md", "根约定标记。"+strings.Repeat("约", 200))
+	write("README.md", "说明标记。"+strings.Repeat("说", 800))
+	write("NOTES.md", "笔记标记。"+strings.Repeat("记", 800))
+	app := mountContextInject(t, map[string]any{
+		"text":     "静态标记。" + strings.Repeat("静", 30),
+		"files":    []string{"README.md", "NOTES.md"},
+		"maxBytes": 2048,
+	}, true, dir)
+	reports := make(chan string, 4)
+	dispose := app.Root().On("control/update", func(_ context.Context, _ contract.Context, args []any) (any, error) {
+		if len(args) > 0 {
+			if m, ok := args[0].(map[string]any); ok {
+				if data, ok := m["data"].(map[string]any); ok {
+					if s, ok := data["text"].(string); ok {
+						reports <- s
+					}
+				}
+			}
+		}
+		return nil, nil
+	})
+	t.Cleanup(func() { _ = dispose(context.Background()) })
+
+	req := runRequestWaterfall(t, app, &seamllm.Request{SessionID: "sess-budget", Messages: []seamllm.Message{
+		{Role: seamllm.RoleUser, Content: []seamllm.Block{{Kind: seamllm.BlockText, Text: "hi"}}},
+	}})
+	text := systemText(&req.Messages[0])
+	if len(text) > 2048 {
+		t.Fatalf("注入文本超过 maxBytes: %d\n%s", len(text), text)
+	}
+	for _, want := range []string{"根约定标记", "静态标记", "说明标记", "截断:README.md", "未注入:NOTES.md"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("预算分配注入缺少 %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "笔记标记") {
+		t.Fatalf("未注入文件的内容不应出现在文本里:\n%s", text)
+	}
+	if strings.Index(text, "根约定标记") > strings.Index(text, "静态标记") ||
+		strings.Index(text, "静态标记") > strings.Index(text, "说明标记") {
+		t.Fatalf("分配顺序应为 AGENTS.md > 静态 text > 其余文件:\n%s", text)
+	}
+	select {
+	case report := <-reports:
+		// 清单主体只报实际进入文本的;NOTES.md 只能出现在未注入附注里。
+		if !strings.HasPrefix(report, "AGENTS.md、README.md") ||
+			!strings.Contains(report, "截断:README.md") ||
+			!strings.Contains(report, "未注入:NOTES.md") {
+			t.Fatalf("上报清单与实际注入不一致: %q", report)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("没有上报 context/injected")
+	}
+}
+
+// TestJSContextInjectDiscoveryOverflow 守住发现上限明示:nested 发现超过
+// 8 份时,超出的逐个点名进注入文本,不静默丢弃。
+func TestJSContextInjectDiscoveryOverflow(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("根约定"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 9; i++ {
+		sub := filepath.Join(dir, fmt.Sprintf("sub%d", i))
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sub, "AGENTS.md"), []byte(fmt.Sprintf("约定%d", i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := mountContextInject(t, map[string]any{"discoverAgents": "nested"}, true, dir)
+	req := runRequestWaterfall(t, app, &seamllm.Request{Messages: []seamllm.Message{
+		{Role: seamllm.RoleUser, Content: []seamllm.Block{{Kind: seamllm.BlockText, Text: "hi"}}},
+	}})
+	text := systemText(&req.Messages[0])
+	// 根 + sub0..sub6 共 8 份注入,sub7/sub8 超上限点名未注入。
+	for _, want := range []string{"约定6", "超过发现上限 8 份未注入:sub7/AGENTS.md、sub8/AGENTS.md"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("发现上限明示缺少 %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "约定7") || strings.Contains(text, "约定8") {
+		t.Fatalf("超上限文件内容不应注入:\n%s", text)
+	}
+}
+
+// TestJSContextInjectCachesByListingSignature 守住清单签名缓存:文件
+// size+mtime 不变时不重读(同尺寸改内容并恢复 mtime 仍用旧文本),
+// mtime 或 size 变了才重读,变更提示照常触发。
+func TestJSContextInjectCachesByListingSignature(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AGENTS.md")
+	if err := os.WriteFile(path, []byte("# 规则 AAAA\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := mountContextInject(t, map[string]any{"files": []string{"AGENTS.md"}}, true, dir)
+	mkReq := func(sess string) *seamllm.Request {
+		return &seamllm.Request{SessionID: sess, Messages: []seamllm.Message{
+			{Role: seamllm.RoleUser, Content: []seamllm.Block{{Kind: seamllm.BlockText, Text: "hi"}}},
+		}}
+	}
+	if got := systemText(&runRequestWaterfall(t, app, mkReq("sess-1")).Messages[0]); !strings.Contains(got, "AAAA") {
+		t.Fatalf("首调应注入 AAAA:\n%s", got)
+	}
+	// 同尺寸改内容 + 恢复 mtime:签名不变,走缓存不重读。
+	if err := os.WriteFile(path, []byte("# 规则 BBBB\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if got := systemText(&runRequestWaterfall(t, app, mkReq("sess-2")).Messages[0]); !strings.Contains(got, "AAAA") {
+		t.Fatalf("签名不变应复用缓存文本:\n%s", got)
+	}
+	// mtime 前进:签名变化,重读新版。
+	later := info.ModTime().Add(2 * time.Second)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if got := systemText(&runRequestWaterfall(t, app, mkReq("sess-3")).Messages[0]); !strings.Contains(got, "BBBB") {
+		t.Fatalf("mtime 变化应重读:\n%s", got)
+	}
+	// size 变化:同样重读。
+	if err := os.WriteFile(path, []byte("# 规则 CCCCCCCC\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := systemText(&runRequestWaterfall(t, app, mkReq("sess-4")).Messages[0]); !strings.Contains(got, "CCCCCCCC") {
+		t.Fatalf("size 变化应重读:\n%s", got)
 	}
 }

@@ -15,7 +15,7 @@
 | Agent 主循环 | ada_go | 可用 | `ada_go/plugins/core/agent-loop/` | 多步工具循环、流式事件、无步数上限；同类失败只在错误结果附换策略提示,不熔断/不短路/不停轮；完成核对只明示未完成不打回 |
 | 并行工具调用 | ada_go | 可用 | `ada_go/plugins/core/agent-loop/` | 同一步并发（默认上限 4），结果按序写回 |
 | 上下文自动压缩 | ada_go | 部分 | `ada_go/plugins/core/compaction-basic/` | 达窗口 80% 自动摘要；摘要质量评估未做 |
-| 系统提示组装与工作区注入 | ada_go | 可用 | `ada_go/plugins/core/system-prompt/`、`policy/context-inject/` | 分段预算裁剪，AGENTS.md 根+一层子目录自动发现/深层优先/优先级明示/注入文件清单上报界面，注入不落会话、头部按会话冻结保缓存 |
+| 系统提示组装与工作区注入 | ada_go | 可用 | `ada_go/plugins/core/system-prompt/`、`policy/context-inject/` | 分段预算裁剪（AGENTS.md 优先占预算，截断/未注入/超发现上限点名明示，清单只报实际注入），AGENTS.md 默认只识别根目录、子目录发现显式 `discoverAgents:"nested"` 开启（旧 `true` 视为 nested），优先级明示/注入文件清单上报界面，清单签名缓存避免每轮重扫重读，注入不落会话、头部按会话冻结保缓存 |
 | 会话级计划 plan | ada_go | 可用 | `ada_go/plugins/core/plan/`、`seam/plan/` | 模型维护计划，最新计划注入请求尾部 |
 | LLM OpenAI 兼容 provider | ada_go | 可用 | `ada_go/plugins/provider/llm-openai/` | 流式、工具、推理、图片、缓存用量；无 Anthropic 原生 |
 | 工具参数 JSON 修复 | ada_go | 可用 | `ada_go/plugins/provider/llm-openai/tool_args.go` | 截断参数不中断整轮、不执行残缺写入（未发布段） |

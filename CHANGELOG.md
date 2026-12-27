@@ -7,6 +7,19 @@
 
 ## 未发布
 
+### context-inject 发现档位、清单一致与 TS 字面量门禁加固（赵云评审 5/10/11）
+
+- **AGENTS.md 默认只识别根目录**：`discoverAgents` 改三档——`"root"`（新默认）/ `"nested"`（根+一层子目录，须显式开启）/ `false`（只读配置 files）；旧配置显式 `true` 视为 `"nested"`，未配置按新默认 `"root"`，`nestedAgents:true` 为别名。发布 preset 显式写 `"root"`；root 档注入段明示子目录 AGENTS.md 未自动注入、进子目录前先读。
+- **注入清单与截断一致**：`maxBytes` 按 AGENTS.md > 静态 text > 其余文件逐段分配，截断/未注入/超发现上限（8 份）在注入文本尾部逐个点名，上报界面的清单只含实际进入最终文本的文件并附注；每轮 `llm/request` 按目录清单签名（size+mtime）缓存拼好的文本，签名不变不重扫重读（`DirEntry` 补 `ModTime`）。
+- **TS 字面量漂移门禁加固**：扫描面扩到 `examples/`，单引号/模板字面量/字面量拼接/常量引用等写法一并解析核对，无法静态解析的 invoke 首参直接变红，不再能靠换写法绕过词表核对。
+
+### 模式投影与工具声明评审修复（赵云评审 2/6/7/9）
+
+- **validation 自报不作数**：插件声明 `validation` tag 只让汇报标来源（插件 id，未声明明示）列进验证段，不单独判契约验证条目完成、不抑制「有写入无验证」风险、不清先前验证失败；宿主核对只认自己观察到的验证（内置 shell 已知验证命令）。工具 `readOnly`/`source` 声明快照随 tool/call 透传宿主卡片与 run 日志（指针区分声明 false 与旧记录未知）；声明非 write 但 `readOnly:false` 保守按有副作用记，中断未等到结果进 UnknownWrites 先核对现状。
+- **总线不广播契约目标**：turn 事件 attrs 去掉 `briefGoal`，只带 `execMode/kind/briefKind` 分类可 where 过滤；契约目标走 `ada:session.current().brief` / `host.sessions.current` 定向投影。
+- **agent-control 投影竞态**：prompt 逐轮刷新模式投影改为锁内赋值、本轮用锁内快照，list/load/info/inject/updates 锁内读，并发测试 `-race` 守住。
+- **brief 投影不过期不透非法值**：会话投影只认最近一轮契约，无契约轮不展示旧契约、找不到轮次不借旧契约；session 事件变化键含契约分类/条目 Kind/边界/需拍板。agent 侧 create/prompt 对 ExecMode/Kind 枚举外（含超长）明示拒绝、旧值归一，brief 体积超限明示、Kind 非法净化丢弃；`ada:session.current()` 与 SessionInfo 透出前枚举净化限长。
+
 ### 工具语义声明与耦合清零（契合改造批 4）
 
 - **工具 tags 声明**：工具注册带 `tags:["write"|"validation"]`（TS `ctx.tool` spec / Go `tools.ToolDef.Tags`，注册期归一校验、写错报错不静默丢），随 tool/call 事件快照透传宿主卡片与 run 日志；机器人汇报改动/验证段、验证闭环、副作用幂等键判定认声明，第三方工具声明后与内置同口径进段。写死名单降级为内置默认 tag 兜底（只对未声明 tag 的调用生效，含 run_shell 命令级验证判定并明示）；未声明的第三方工具不猜，声明了以声明为准。内置 write_file/edit_file/image_edit 已声明 write。
