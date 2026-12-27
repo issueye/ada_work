@@ -14,9 +14,13 @@ import (
 // ClearAgentDerived 清空——新会话里没有这些 plan 事件,继续展示会让 plan_show
 // 与面板互相矛盾。
 type Todo struct {
-	Title   string     `json:"title,omitempty"`
-	Steps   []TodoStep `json:"steps,omitempty"`
-	Updated time.Time  `json:"updated,omitempty"`
+	Title string     `json:"title,omitempty"`
+	Steps []TodoStep `json:"steps,omitempty"`
+	// NextStepSeq 是下一个可发的新步序号(高水位+1):步被删后
+	// 序号不回退,新步不复用已删步 id(评审低 12)。旧数据为 0,
+	// 按现存最大序号推导;与 seam/plan Plan.NextStepSeq 同口径。
+	NextStepSeq int       `json:"nextStepSeq,omitempty"`
+	Updated     time.Time `json:"updated,omitempty"`
 }
 
 // TodoStep 是任务列表中的一步;状态值与 ada_go/RPC 对齐。
@@ -66,7 +70,13 @@ func (a *App) BotTodo(botID, turn int, todo Todo) {
 		m.clearRetry()
 		oldTodo := s.Todo
 		normalizeTodo(&todo)
+		if todo.NextStepSeq < s.PlanNextStepSeq {
+			todo.NextStepSeq = s.PlanNextStepSeq
+		}
 		assignTodoStepIDs(oldTodo, &todo)
+		if todo.NextStepSeq > s.PlanNextStepSeq {
+			s.PlanNextStepSeq = todo.NextStepSeq
+		}
 		stampTodoSteps(oldTodo, &todo, a.now())
 		if len(todo.Steps) == 0 {
 			s.Todo = nil
@@ -275,6 +285,12 @@ func assignTodoStepIDs(old, next *Todo) {
 	}
 	used := map[string]bool{}
 	maxN := 0
+	if next.NextStepSeq-1 > maxN {
+		maxN = next.NextStepSeq - 1
+	}
+	if old != nil && old.NextStepSeq-1 > maxN {
+		maxN = old.NextStepSeq - 1
+	}
 	for _, st := range next.Steps {
 		if st.ID != "" {
 			used[st.ID] = true
@@ -284,8 +300,9 @@ func assignTodoStepIDs(old, next *Todo) {
 		}
 	}
 	type prevStep struct {
-		content, id string
-		taken       bool
+		step  TodoStep
+		id    string
+		taken bool
 	}
 	var prevs []prevStep
 	if old != nil {
@@ -297,21 +314,48 @@ func assignTodoStepIDs(old, next *Todo) {
 			if n := todoStepIDNumber(id); n > maxN {
 				maxN = n
 			}
-			prevs = append(prevs, prevStep{content: st.Content, id: id})
+			prevs = append(prevs, prevStep{step: st, id: id})
 		}
+	}
+	// 同内容多步重排时不能按先来后到交换身份(评审低 12):
+	// 内容相同候选里按状态/证据/验收/引用/优先级吻合度挑,
+	// 全同才按旧顺序。
+	score := func(a, b TodoStep) int {
+		n := 0
+		if a.Status == b.Status {
+			n++
+		}
+		if a.Evidence == b.Evidence {
+			n++
+		}
+		if a.Acceptance == b.Acceptance {
+			n++
+		}
+		if strings.Join(a.BriefRefs, ",") == strings.Join(b.BriefRefs, ",") {
+			n++
+		}
+		if a.Priority == b.Priority {
+			n++
+		}
+		return n
 	}
 	for i := range next.Steps {
 		if next.Steps[i].ID != "" {
 			continue
 		}
 		inherited := ""
+		best, bestScore := -1, -1
 		for j := range prevs {
-			if prevs[j].taken || prevs[j].content != next.Steps[i].Content || used[prevs[j].id] {
+			if prevs[j].taken || prevs[j].step.Content != next.Steps[i].Content || used[prevs[j].id] {
 				continue
 			}
-			prevs[j].taken = true
-			inherited = prevs[j].id
-			break
+			if sc := score(prevs[j].step, next.Steps[i]); sc > bestScore {
+				best, bestScore = j, sc
+			}
+		}
+		if best >= 0 {
+			prevs[best].taken = true
+			inherited = prevs[best].id
 		}
 		if inherited == "" {
 			for {
@@ -324,6 +368,9 @@ func assignTodoStepIDs(old, next *Todo) {
 		}
 		next.Steps[i].ID = inherited
 		used[inherited] = true
+	}
+	if maxN+1 > next.NextStepSeq {
+		next.NextStepSeq = maxN + 1
 	}
 }
 
@@ -353,7 +400,9 @@ func stampTodoSteps(old, next *Todo, now time.Time) {
 		return sig{st.Content, st.Status, st.Evidence, strings.Join(st.BriefRefs, ","), st.Acceptance}
 	}
 	oldByID := map[string]TodoStep{}
-	oldBySig := map[sig]TodoStep{}
+	// 同签名多步按多重集逐个消费:只留首个会让同内容重排的
+	// 第二步继承首步时间戳,本轮/旧轮判定串步。
+	oldBySig := map[sig][]TodoStep{}
 	if old != nil {
 		for _, st := range old.Steps {
 			if st.ID != "" {
@@ -361,9 +410,7 @@ func stampTodoSteps(old, next *Todo, now time.Time) {
 					oldByID[st.ID] = st
 				}
 			}
-			if _, dup := oldBySig[sigOf(st)]; !dup {
-				oldBySig[sigOf(st)] = st
-			}
+			oldBySig[sigOf(st)] = append(oldBySig[sigOf(st)], st)
 		}
 	}
 	for i := range next.Steps {
@@ -373,7 +420,10 @@ func stampTodoSteps(old, next *Todo, now time.Time) {
 			prev, ok = oldByID[st.ID]
 		}
 		if !ok {
-			prev, ok = oldBySig[sigOf(*st)]
+			if queue := oldBySig[sigOf(*st)]; len(queue) > 0 {
+				prev, ok = queue[0], true
+				oldBySig[sigOf(*st)] = queue[1:]
+			}
 		}
 		if ok && sigOf(prev) == sigOf(*st) {
 			// 原样带过的步继承旧戳(旧数据零戳保持零,等它真被
@@ -444,44 +494,88 @@ func turnTodoStepsWindow(s *Session, start, end time.Time) []TodoStep {
 	return out
 }
 
-// classifyBriefRefs 把契约条目引用分成形态合法(D/A+数字,大写
-// 去重,最多 8 个)与形态不对两组。形态不对的不静默丢弃:调用方
-// (任务图校验/BotTask 派单)据此明示,让断链看得见;只有宿主投影
-// 清洗(normalizeBriefRefs)才只取合法组——那条路上游 seam 已校验。
+// canonicalBriefRef 把契约条目引用归一成条目 id 本身形态:
+// 大写、去前导零(A01→A1,与 seam/plan、subagent-helper 同
+// 口径,评审低 13);A0/D0 与非 D/A+数字形态不合法。
+func canonicalBriefRef(r string) (string, bool) {
+	up := strings.ToUpper(strings.TrimSpace(r))
+	if len(up) < 2 || len(up) > 4 || (up[0] != 'D' && up[0] != 'A') {
+		return "", false
+	}
+	n := 0
+	for _, ch := range up[1:] {
+		if ch < '0' || ch > '9' {
+			return "", false
+		}
+		n = n*10 + int(ch-'0')
+	}
+	if n <= 0 {
+		return "", false
+	}
+	return string(up[0]) + strconv.Itoa(n), true
+}
+
+// sanitizeInvalidRef 清洗形态不对的引用原文再进风险/报错:
+// 换行与控制字符压成空格、限长,防原文伪造汇报行(评审低 13)。
+func sanitizeInvalidRef(raw string) string {
+	clean := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, raw)
+	clean = strings.Join(strings.Fields(clean), " ")
+	if runes := []rune(clean); len(runes) > 48 {
+		clean = string(runes[:48]) + "…"
+	}
+	return clean
+}
+
+// classifyBriefRefs 把契约条目引用分成形态合法(D/A+数字,归一
+// 大写去前导零、去重,最多 8 个)与形态不对两组。形态不对的
+// 不静默丢弃:调用方(任务图校验/BotTask 派单)据此明示,让
+// 断链看得见;原文经 sanitizeInvalidRef 清洗限长且最多留
+// 8 条+省略计数,不无限进汇报。宿主投影清洗
+// (normalizeBriefRefs)才只取合法组——那条路上游 seam 已校验。
 func classifyBriefRefs(refs []string) (valid, invalid []string) {
 	seen := map[string]bool{}
 	seenBad := map[string]bool{}
+	omittedBad := 0
+	addBad := func(bad string) {
+		bad = sanitizeInvalidRef(bad)
+		if bad == "" || seenBad[bad] {
+			return
+		}
+		seenBad[bad] = true
+		if len(invalid) >= 8 {
+			omittedBad++
+			return
+		}
+		invalid = append(invalid, bad)
+	}
 	for _, r := range refs {
 		raw := strings.TrimSpace(r)
 		if raw == "" {
 			continue
 		}
-		up := strings.ToUpper(raw)
-		ok := len(up) >= 2 && len(up) <= 4 && (up[0] == 'D' || up[0] == 'A')
-		if ok {
-			for _, ch := range up[1:] {
-				if ch < '0' || ch > '9' {
-					ok = false
-				}
-			}
-		}
+		canon, ok := canonicalBriefRef(raw)
 		if !ok {
-			if !seenBad[raw] {
-				seenBad[raw] = true
-				invalid = append(invalid, raw)
-			}
+			addBad(raw)
 			continue
 		}
-		if seen[up] {
+		if seen[canon] {
 			continue
 		}
-		seen[up] = true
+		seen[canon] = true
 		if len(valid) < 8 {
-			valid = append(valid, up)
+			valid = append(valid, canon)
 		} else {
 			// 超上限的合法引用也不静默消失,归到形态不对组明示。
-			invalid = append(invalid, up+"(超每步 8 个上限)")
+			addBad(canon + "(超每步 8 个上限)")
 		}
+	}
+	if omittedBad > 0 {
+		invalid = append(invalid, "…另有 "+strconv.Itoa(omittedBad)+" 个形态不对的引用省略")
 	}
 	return valid, invalid
 }

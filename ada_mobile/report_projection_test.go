@@ -103,3 +103,37 @@ func TestReportBlockRendersFolds(t *testing.T) {
 	}
 	waitTextUI(t, tt, "– 未核对 D2 补文档")
 }
+
+// 低13:历史末轮进行中时,已完成轮次的汇报投影不整批丢失。
+func TestHistoryReportsSurviveOpenLastTurn(t *testing.T) {
+	st := newChatState("1:7", "主线")
+	rep := reportFixture()
+	rep.Turn = 0
+	st.applyHistory([]control.Update{
+		{Kind: session.TypeUserMessage, Data: json.RawMessage(`{"text":"第一问"}`)},
+		{Kind: session.TypeTurnStart, Data: json.RawMessage(`{}`)},
+		{Kind: session.TypeAssistantMessage, Data: json.RawMessage(`{"text":"第一答"}`)},
+		{Kind: session.TypeTurnEnd, Data: json.RawMessage(`{}`)},
+		{Kind: session.TypeUserMessage, Data: json.RawMessage(`{"text":"第二问"}`)},
+		{Kind: session.TypeTurnStart, Data: json.RawMessage(`{}`)},
+		{Kind: session.TypeAssistantMessage, Data: json.RawMessage(`{"text":"第二答进行中"}`)},
+	}, []control.ReportProjection{rep})
+	var assistants []*chatMessage
+	for _, m := range st.messages.Peek() {
+		if !m.mine {
+			assistants = append(assistants, m)
+		}
+	}
+	if len(assistants) != 2 {
+		t.Fatalf("应有两条助手消息: %d", len(assistants))
+	}
+	if assistants[0].report.Peek() == nil {
+		t.Fatal("末轮进行中不应丢已完成轮次汇报")
+	}
+	if assistants[1].report.Peek() != nil {
+		t.Fatal("进行中轮次不应被误挂汇报")
+	}
+	if !st.streaming.Peek() {
+		t.Fatal("末轮进行中应保持 streaming")
+	}
+}

@@ -214,7 +214,7 @@ func planTodo(raw json.RawMessage) (app.Todo, bool) {
 			Acceptance: st.Acceptance, Evidence: st.Evidence, BriefRefs: st.BriefRefs,
 		})
 	}
-	return app.Todo{Title: p.Title, Steps: steps}, true
+	return app.Todo{Title: p.Title, Steps: steps, NextStepSeq: p.NextStepSeq}, true
 }
 
 // clipContextText 截断上报正文,避免把整段 system prompt 推给界面。

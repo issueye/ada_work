@@ -69,6 +69,10 @@ type Step struct {
 type Plan struct {
 	Title string `json:"title,omitempty"`
 	Steps []Step `json:"steps"`
+	// NextStepSeq 是下一个可发的新步序号(高水位+1):步被删后
+	// 序号不回退,新步不复用已删步 id(评审低 12)。旧事件为 0,
+	// 按现存最大序号推导;旧读取器忽略未知字段。
+	NextStepSeq int `json:"nextStepSeq,omitempty"`
 }
 
 // Valid 判断状态是否是已定义值。
@@ -170,6 +174,14 @@ func Normalize(p Plan) (Plan, error) {
 		used[id] = true
 	}
 	next := 1
+	if p.NextStepSeq > next {
+		next = p.NextStepSeq
+	}
+	for i := range p.Steps {
+		if n := stepIDNumber(p.Steps[i].ID); n >= next {
+			next = n + 1
+		}
+	}
 	for i := range p.Steps {
 		if p.Steps[i].ID != "" {
 			continue
@@ -179,6 +191,10 @@ func Normalize(p Plan) (Plan, error) {
 		}
 		p.Steps[i].ID = "s" + strconv.Itoa(next)
 		used[p.Steps[i].ID] = true
+		next++
+	}
+	if next > p.NextStepSeq {
+		p.NextStepSeq = next
 	}
 	return p, nil
 }
@@ -217,6 +233,12 @@ func stepIDNumber(id string) int {
 func AssignStepIDs(next, prev Plan) Plan {
 	used := map[string]bool{}
 	maxN := 0
+	if next.NextStepSeq-1 > maxN {
+		maxN = next.NextStepSeq - 1
+	}
+	if prev.NextStepSeq-1 > maxN {
+		maxN = prev.NextStepSeq - 1
+	}
 	for _, st := range next.Steps {
 		if id := strings.TrimSpace(st.ID); id != "" {
 			used[id] = true
@@ -226,8 +248,9 @@ func AssignStepIDs(next, prev Plan) Plan {
 		}
 	}
 	type prevStep struct {
-		content, id string
-		taken       bool
+		step  Step
+		id    string
+		taken bool
 	}
 	prevs := make([]prevStep, 0, len(prev.Steps))
 	for i, st := range prev.Steps {
@@ -238,7 +261,28 @@ func AssignStepIDs(next, prev Plan) Plan {
 		if n := stepIDNumber(id); n > maxN {
 			maxN = n
 		}
-		prevs = append(prevs, prevStep{content: strings.TrimSpace(st.Content), id: id})
+		prevs = append(prevs, prevStep{step: st, id: id})
+	}
+	// 同内容多步重排时不能按先来后到交换身份(评审低 12):
+	// 内容相同候选里按状态/证据/验收/引用/优先级吻合度挑。
+	score := func(a, b Step) int {
+		n := 0
+		if a.Status == b.Status {
+			n++
+		}
+		if a.Evidence == b.Evidence {
+			n++
+		}
+		if a.Acceptance == b.Acceptance {
+			n++
+		}
+		if strings.Join(a.BriefRefs, ",") == strings.Join(b.BriefRefs, ",") {
+			n++
+		}
+		if a.Priority == b.Priority {
+			n++
+		}
+		return n
 	}
 	for i := range next.Steps {
 		if strings.TrimSpace(next.Steps[i].ID) != "" {
@@ -246,13 +290,18 @@ func AssignStepIDs(next, prev Plan) Plan {
 		}
 		content := strings.TrimSpace(next.Steps[i].Content)
 		inherited := ""
+		best, bestScore := -1, -1
 		for j := range prevs {
-			if prevs[j].taken || prevs[j].content != content || used[prevs[j].id] {
+			if prevs[j].taken || strings.TrimSpace(prevs[j].step.Content) != content || used[prevs[j].id] {
 				continue
 			}
-			prevs[j].taken = true
-			inherited = prevs[j].id
-			break
+			if sc := score(prevs[j].step, next.Steps[i]); sc > bestScore {
+				best, bestScore = j, sc
+			}
+		}
+		if best >= 0 {
+			prevs[best].taken = true
+			inherited = prevs[best].id
 		}
 		if inherited == "" {
 			for {
@@ -265,6 +314,9 @@ func AssignStepIDs(next, prev Plan) Plan {
 		}
 		next.Steps[i].ID = inherited
 		used[inherited] = true
+	}
+	if maxN+1 > next.NextStepSeq {
+		next.NextStepSeq = maxN + 1
 	}
 	return next
 }
@@ -312,31 +364,37 @@ func Text(p Plan) string {
 // MaxBriefRefs 是每步最多关联的契约条目数。
 const MaxBriefRefs = 8
 
-// normalizeBriefRefs 校验契约条目引用:D/A+数字、大写、去重。
-// 形态不对直接报错并给出正确写法,不静默丢弃让汇报核对断链。
+// normalizeBriefRefs 校验契约条目引用:D/A+数字,归一成条目 id
+// 本身形态(大写、去前导零 A01→A1,与宿主 classifyBriefRefs、
+// subagent-helper 同口径,评审低 13)、去重,最多 MaxBriefRefs
+// 个。形态不对直接报错并给出正确写法,不静默丢弃让汇报核对断链。
 func normalizeBriefRefs(step int, refs []string) ([]string, error) {
-	if len(refs) > MaxBriefRefs {
-		return nil, fmt.Errorf("第 %d 步 briefRefs 最多 %d 个", step+1, MaxBriefRefs)
-	}
 	var out []string
 	seen := map[string]bool{}
 	for _, r := range refs {
-		r = strings.ToUpper(strings.TrimSpace(r))
-		valid := len(r) >= 2 && len(r) <= 4 && (r[0] == 'D' || r[0] == 'A')
+		up := strings.ToUpper(strings.TrimSpace(r))
+		valid := len(up) >= 2 && len(up) <= 4 && (up[0] == 'D' || up[0] == 'A')
+		n := 0
 		if valid {
-			for _, ch := range r[1:] {
+			for _, ch := range up[1:] {
 				if ch < '0' || ch > '9' {
 					valid = false
+					break
 				}
+				n = n*10 + int(ch-'0')
 			}
 		}
-		if !valid {
+		if !valid || n <= 0 {
 			return nil, fmt.Errorf("第 %d 步 briefRefs %q 形态不对,应为契约条目 id 如 \"A1\"、\"D1\"", step+1, r)
 		}
-		if !seen[r] {
-			seen[r] = true
-			out = append(out, r)
+		canon := string(up[0]) + strconv.Itoa(n)
+		if !seen[canon] {
+			seen[canon] = true
+			out = append(out, canon)
 		}
+	}
+	if len(out) > MaxBriefRefs {
+		return nil, fmt.Errorf("第 %d 步 briefRefs 最多 %d 个", step+1, MaxBriefRefs)
 	}
 	return out, nil
 }

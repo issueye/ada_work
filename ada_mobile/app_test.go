@@ -37,6 +37,7 @@ type fakeTransport struct {
 	createMode  string
 	overview    *control.OverviewReply
 	overviewErr error
+	overviewFn  func(ctx context.Context, botID int) (control.OverviewReply, error)
 	listFn      func(ctx context.Context) ([]control.SessionInfo, error)
 	promptSeen  []string
 	cancelSeen  []string
@@ -99,6 +100,12 @@ func (f *fakeTransport) CreateSessionMode(ctx context.Context, botID int, title,
 }
 
 func (f *fakeTransport) Overview(ctx context.Context, botID int) (control.OverviewReply, error) {
+	f.mu.Lock()
+	fn := f.overviewFn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, botID)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.overviewErr != nil {

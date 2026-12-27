@@ -44,6 +44,10 @@ type BotTaskAssignOptions struct {
 	// BriefRefs 关联 leader 本轮任务契约条目 id(D1/A1…,可选,
 	// 最多 8 个):落盘进 BotTask,成员 prompt 与列表呈现。
 	BriefRefs []string
+	// OriginSessionID 是 leader 派单所在会话:briefRefs 悬空/
+	// 已取代对照该会话最新契约校验(评审低 12);0 时退回
+	// leader 名下最新契约。
+	OriginSessionID int
 }
 
 // BotTaskAssignWithSession 与 BotTaskAssign 相同，但允许模型指定
@@ -119,9 +123,7 @@ func (a *App) botTaskAssign(leaderID, targetBotID int, title, brief, key string,
 	if utf8.RuneCountInString(brief) > MaxBotTaskBrief {
 		return nil, fmt.Errorf("任务说明不能超过 %d 字符", MaxBotTaskBrief)
 	}
-	// briefRefs 形态不对直接报错不静默丢弃(与 plan seam 同口径);
-	// 悬空(契约里没有这条)宿主无从判定——契约在 leader 会话上,
-	// 派单层只认形态,呈现与验收对照靠它追溯。
+	// briefRefs 形态不对直接报错不静默丢弃(与 plan seam 同口径)。
 	briefRefs, err := validateBriefRefs(opts.BriefRefs)
 	if err != nil {
 		return nil, err
@@ -130,8 +132,22 @@ func (a *App) botTaskAssign(leaderID, targetBotID int, title, brief, key string,
 	if key != "" {
 		for _, old := range a.Tasks {
 			if old != nil && old.LeaderID == leaderID && old.Key == key {
+				// 幂等命中但新 briefRefs 与已建任务不同:明示
+				// 拒绝,不静默丢弃新关联(评审低 12);要改关联
+				// 换幂等键重派。
+				if !sameBriefRefs(old.BriefRefs, briefRefs) {
+					return nil, fmt.Errorf("幂等键 %q 已有任务 #%d,其 briefRefs 为 %v,与本次 %v 不同;关联不会被静默改写,请换幂等键重派", key, old.ID, old.BriefRefs, briefRefs)
+				}
 				return old, nil
 			}
+		}
+	}
+	// briefRefs 悬空/已取代对照 leader 契约校验(评审低 12):
+	// 契约在 leader 派单会话上,找不到契约或条目不存在/已被
+	// 取代都明示报错,不让断链进成员 prompt 与验收对照。
+	if len(briefRefs) > 0 {
+		if err := a.validateBotTaskBriefRefs(leaderID, opts.OriginSessionID, briefRefs); err != nil {
+			return nil, err
 		}
 	}
 	if reuseSessionID > 0 {
@@ -210,6 +226,81 @@ func (a *App) botTaskAssign(leaderID, targetBotID int, title, brief, key string,
 	}
 	a.startBotTask(task)
 	return task, nil
+}
+
+// sameBriefRefs 按集合比较两组已归一的 briefRefs。
+func sameBriefRefs(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, r := range a {
+		seen[r] = true
+	}
+	for _, r := range b {
+		if !seen[r] {
+			return false
+		}
+	}
+	return true
+}
+
+// leaderBriefFor 取 leader 派单契约:优先 origin 会话里最新
+// 一条带契约的消息,origin 未给/无契约时退回 leader 名下
+// 非任务会话里最新契约(按消息时刻)。都没有返回 nil。
+func (a *App) leaderBriefFor(leaderID, originSessionID int) *TaskBrief {
+	latestIn := func(s *Session) *TaskBrief {
+		if s == nil {
+			return nil
+		}
+		for i := len(s.Messages) - 1; i >= 0; i-- {
+			if m := s.Messages[i]; m != nil && m.Brief != nil {
+				return m.Brief
+			}
+		}
+		return nil
+	}
+	if originSessionID > 0 {
+		if s := a.SessionByID(originSessionID); s != nil && s.BotID == leaderID {
+			if b := latestIn(s); b != nil {
+				return b
+			}
+		}
+	}
+	var best *TaskBrief
+	var bestAt time.Time
+	for _, s := range a.Sessions {
+		if s == nil || s.BotID != leaderID || s.TaskID != 0 || s.Archived {
+			continue
+		}
+		for _, m := range s.Messages {
+			if m != nil && m.Brief != nil && (best == nil || !m.At.Before(bestAt)) {
+				best, bestAt = m.Brief, m.At
+			}
+		}
+	}
+	return best
+}
+
+func (a *App) validateBotTaskBriefRefs(leaderID, originSessionID int, refs []string) error {
+	brief := a.leaderBriefFor(leaderID, originSessionID)
+	if brief == nil {
+		return fmt.Errorf("briefRefs %v 无从关联:leader 当前没有任务契约(机器人模式接活才生成);请去掉 briefRefs 或在契约轮次派单", refs)
+	}
+	byID := map[string]BriefItem{}
+	for _, it := range brief.items() {
+		byID[strings.ToUpper(it.ID)] = it
+	}
+	for _, ref := range refs {
+		it, ok := byID[ref]
+		if !ok {
+			return fmt.Errorf("briefRefs 引用不存在的契约条目 %s,核对不会认它;请改关联现行条目或去掉", ref)
+		}
+		if it.SupersededBy != "" {
+			return fmt.Errorf("briefRefs 关联已被取代的契约条目 %s,核对以 %s 为准,请改关联 %s", ref, it.SupersededBy, it.SupersededBy)
+		}
+	}
+	return nil
 }
 
 // botForSend 返回发送这一轮应使用的机器人视图:任务会话用任务进程克隆

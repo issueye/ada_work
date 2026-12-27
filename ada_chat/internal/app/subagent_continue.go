@@ -140,6 +140,16 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 				}
 				appendTranscript("assistant", reply, "ok")
 				card.Result += "\n\n【续聊】" + reply
+				// 结构化阶段结论同步续聊结论(评审低 12):汇报优先
+				// 读 Details.stageConclusion,不更新会停在旧阶段。
+				var cur subagentCardDetails
+				if json.Unmarshal([]byte(card.Details), &cur) == nil {
+					cur.Subagent.StageConclusion = reply
+					cur.Subagent.Limited = false
+					if raw, err := json.Marshal(cur); err == nil {
+						card.Details = string(raw)
+					}
+				}
 				// 续聊成功后重建父轮次汇报（批 D）：失败子任务
 				// 转完成，未完成/契约核对/已收集结论现算，
 				// 不留过期「子任务未完成」与继续入口。

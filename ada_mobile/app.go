@@ -190,6 +190,8 @@ type app struct {
 	overview       *ui.Signal[*control.OverviewReply]
 	overviewBusy   *ui.Signal[bool]
 	overviewErr    *ui.Signal[string]
+	overviewStale  *ui.Signal[bool] // 面板里是上次总览、正在刷新或刷新失败(评审低 13)
+	overviewGen    int              // 总览拉取世代:迟到回包不串面板、不误清 busy
 	refreshing     *ui.Signal[bool]
 	saving         *ui.Signal[bool]
 	sessionMenu    *ui.Signal[string] // 长按菜单展开的会话 id，空表示关闭
@@ -331,6 +333,7 @@ func newApp() *app {
 		overview:          ui.NewSignal[*control.OverviewReply](nil),
 		overviewBusy:      ui.NewSignal(false),
 		overviewErr:       ui.NewSignal(""),
+		overviewStale:     ui.NewSignal(false),
 		refreshing:        ui.NewSignal(false),
 		saving:            ui.NewSignal(false),
 		sessionMenu:       ui.NewSignal(""),
@@ -1311,15 +1314,25 @@ func (a *app) toggleCreatePanel(botID int) {
 func (a *app) toggleOverview(botID int) {
 	if a.overviewBot.Peek() == botID {
 		a.overviewBot.Set(0)
+		a.overviewGen++ // 作废在飞行的拉取,迟到回包不复活面板状态
+		a.overviewBusy.Set(false)
 		return
 	}
 	a.overviewBot.Set(botID)
 	a.createPanelBot.Set(0)
+	// 已有同机器人上次总览时先明示陈旧再刷新,不冒充最新。
+	if ov := a.overview.Peek(); ov != nil && ov.BotID == botID {
+		a.overviewStale.Set(true)
+	} else {
+		a.overviewStale.Set(false)
+	}
 	tr := a.currentTransport()
 	if tr == nil {
 		a.overviewErr.Set("尚未连接 ada")
 		return
 	}
+	a.overviewGen++
+	gen := a.overviewGen
 	a.overviewBusy.Set(true)
 	a.overviewErr.Set("")
 	go func() {
@@ -1327,17 +1340,23 @@ func (a *app) toggleOverview(botID int) {
 		defer cancel()
 		rep, err := tr.Overview(ctx, botID)
 		a.postRun(func() {
-			a.overviewBusy.Set(false)
-			if a.overviewBot.Peek() != botID {
-				return // 已收起或切到别的机器人，迟到回包不串面板
+			// 只有最新一次拉取能清 busy/落结果:切机器人后旧回包
+			// 迟到不误清新拉取的 busy,也不串面板(评审低 13)。
+			if gen != a.overviewGen || a.overviewBot.Peek() != botID {
+				return
 			}
+			a.overviewBusy.Set(false)
 			if err != nil {
 				a.overviewErr.Set("总览加载失败: " + ada.ErrorText(err) +
 					"（桌面需更新到带只读总览的版本）")
+				if ov := a.overview.Peek(); ov != nil && ov.BotID == botID {
+					a.overviewStale.Set(true)
+				}
 				return
 			}
 			cp := rep
 			a.overview.Set(&cp)
+			a.overviewStale.Set(false)
 		})
 	}()
 }

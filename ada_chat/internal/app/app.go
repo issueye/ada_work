@@ -106,6 +106,10 @@ type Message struct {
 	// 汇报成本/按模型汇总/后台弹窗只认它，不读会话最近一轮用量，
 	// 旧轮次回看不会串上下一轮的数字。旧消息为空，成本段不编造。
 	Usage *Usage `json:"usage,omitempty"`
+	// PlanSteps 是本轮收尾时 plan 步快照(本轮更新过的步):
+	// 汇报重建认它,不读会话当前 plan——后续轮改步/删步不串
+	// 进旧轮汇报(评审低 12)。旧消息为空,退回时间窗判定。
+	PlanSteps []TodoStep `json:"planSteps,omitempty"`
 }
 
 // ReviewInfo 是一轮结束后的会话回顾结果:模型判定记住几条,或者为什么没记。
@@ -183,6 +187,9 @@ type Session struct {
 	Messages            []*Message `json:"messages,omitempty"`
 	// Todo 是 agent 当前的任务计划;随会话持久化,重启后仍可查看。
 	Todo *Todo `json:"todo,omitempty"`
+	// PlanNextStepSeq 是 plan 步 id 序号高水位+1,plan 清空后
+	// 也不回退,新步不复用已删步 id(评审低 12)。
+	PlanNextStepSeq int `json:"planNextStepSeq,omitempty"`
 	// Usage 是最近一轮的模型用量;输入框下方显示缓存命中率与上下文占比。
 	Usage *Usage `json:"usage,omitempty"`
 	// RPCSessionID 是 agent 侧的会话 id;进程重建时用它 session/load 恢复历史。

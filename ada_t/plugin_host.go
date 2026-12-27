@@ -170,6 +170,13 @@ type PluginStats struct {
 	Runtime   map[string]float64 // 全局注册表计数(实例/handler/订阅/窗口/渲染)
 }
 
+// retiredSlots 是已退役的宿主槽位:旧插件清单里声明它们时
+// 跳过该贡献而不是整包装载失败(评审低 13)。composer.stats
+// 随输入区去重整删,旧 session-stats 类插件仍可能声明。
+var retiredSlots = map[string]bool{
+	"composer.stats": true,
+}
+
 // RegisterSlot 注册一个宿主插槽:插件只能往已注册的插槽投放贡献。
 // 幂等(重复注册不报错)。
 func (a *App) RegisterSlot(name string) error {
@@ -234,6 +241,11 @@ func (a *App) loadPlugin(pkg *compile.Package, m *plugin.Manifest, verifyTrust b
 		}
 	}
 	for _, c := range m.UISlots() {
+		if retiredSlots[c.Slot] {
+			// 已退役槽位(评审低 13):旧插件声明它不再整包装载
+			// 失败,该贡献跳过挂载,其余槽位照常。
+			continue
+		}
 		if !a.slotRegistered(c.Slot) {
 			return PluginInfo{}, fmt.Errorf("adat: 插件 %s 投放到未注册的插槽 %q(先调用 RegisterSlot;已注册: %v)",
 				m.ID, c.Slot, a.Slots())
@@ -258,6 +270,12 @@ func (a *App) loadPlugin(pkg *compile.Package, m *plugin.Manifest, verifyTrust b
 	}
 	views := make([]SlotView, 0, len(m.UISlots()))
 	for i, c := range m.UISlots() {
+		if retiredSlots[c.Slot] {
+			if a.opts.Logf != nil {
+				a.opts.Logf("插件 %s 的槽位 %s 已退役,跳过该贡献,其余照常装载", m.ID, c.Slot)
+			}
+			continue
+		}
 		viewID := fmt.Sprintf("slot:%s:%s:%d", c.Slot, m.ID, i)
 		if _, err := a.rt.MountWindowOwned(viewID, c.Component, nil, m.ID); err != nil {
 			_ = a.rt.UnloadPlugin(m.ID)

@@ -50,9 +50,17 @@ func (u *UI) sidebarNarrow(c *mui.Context) bool {
 // 窄窗收成图标轨(见 sidebar_rail.go),宽窗恢复完整侧栏。
 func (u *UI) sidebar(c *mui.Context) {
 	if u.sidebarNarrow(c) {
+		if !u.sidebarOpen {
+			// 轨收起时搜索浮层状态不残留,重开不突然弹浮层。
+			u.railSearch = false
+		}
 		u.sidebarRail(c)
 		return
 	}
+	// 跨宽度残留(评审低 13):窄窗开着搜索浮层时拉宽,浮层
+	// 状态清掉,之后再收窄不突然弹回;搜索词保留在宽侧栏
+	// 搜索框里可见可清,不静默丢。
+	u.railSearch = false
 	layout.DraggablePanel(c, &u.sidebarWidth, &u.sidebarOpen, layout.DraggablePanelProps{
 		Placement: layout.Left,
 		MinSize:   sidebarMin,

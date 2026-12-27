@@ -425,3 +425,36 @@ func TestSlotInstancePerKey(t *testing.T) {
 	}
 	waitFor(t, func() bool { return b.Tree(second[0].ID) == nil }, "卸载插件后实例树仍在")
 }
+
+// 低13:旧插件声明已退役槽位 composer.stats 不整包装载失败,
+// 该贡献跳过、其余槽位照常挂载。
+func TestRetiredComposerStatsSlotSkipped(t *testing.T) {
+	pdir := t.TempDir()
+	writePlugin(t, pdir, `{
+  "id": "hello",
+  "version": "0.1.0",
+  "entry": "HelloCard",
+  "slots": [
+    { "slot": "composer.stats", "component": "HelloSide" },
+    { "slot": "sidebar.item", "component": "HelloSide" }
+  ]
+}`)
+	pkg, man, err := adat.CompilePlugin(pdir)
+	if err != nil {
+		t.Fatalf("CompilePlugin: %v", err)
+	}
+	app := newHostApp(t, embed.New(embed.Options{}), adat.AppOptions{SlotMode: true})
+	defer app.Stop()
+	if err := app.RegisterSlot(plugin.SlotSidebarItem); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.LoadPlugin(pkg, man); err != nil {
+		t.Fatalf("声明退役槽位的旧插件应可装载: %v", err)
+	}
+	if views := app.SlotViews("composer.stats"); len(views) != 0 {
+		t.Fatalf("退役槽位不应挂载视图: %+v", views)
+	}
+	if views := app.SlotViews(plugin.SlotSidebarItem); len(views) != 1 {
+		t.Fatalf("其余槽位应照常挂载: %+v", views)
+	}
+}

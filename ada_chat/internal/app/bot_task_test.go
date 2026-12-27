@@ -213,6 +213,13 @@ func TestBotTaskAssignRequiresNumericMemberID(t *testing.T) {
 // 大写去重;形态不对报错不建任务(不静默丢弃)。
 func TestBotTaskAssignBriefRefs(t *testing.T) {
 	a, leader, member, _ := botTaskFixture(t)
+	// leader 契约在案:briefRefs 对照它校验(评审低 12)。
+	a.Sessions = append(a.Sessions, &Session{ID: 900, BotID: leader.ID, Messages: []*Message{
+		{ID: 901, Role: RoleAssistant, Brief: &TaskBrief{
+			Deliverables: []BriefItem{{ID: "D1", Text: "交付"}},
+			Acceptance:   []BriefItem{{ID: "A1", Text: "验收"}},
+		}},
+	}})
 	task, err := a.BotTaskAssignFull(leader.ID, member.ID, "修登录页", "统一错误码", "", false, nil,
 		BotTaskAssignOptions{BriefRefs: []string{"a1", "D1", "A1"}})
 	if err != nil {

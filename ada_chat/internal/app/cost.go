@@ -121,9 +121,10 @@ func budgetTierFor(total, budget int) int {
 }
 
 // recordedBudgetTier 读收件箱里本轮已记录的最高预算档:新键
-// budget:<会话>:<轮>:<档>,旧版无档键按 100% 档认(升级后不
-// 重复报 100%,200% 仍会报)。
-func (a *App) recordedBudgetTier(sessionID, turn int) int {
+// budget:<会话>:<轮>:<档>:<预算值>(评审低 13:去重键带预算
+// 值,中途改预算后同档按新口径重新提醒,不被旧预算的记录
+// 吞掉),无预算值旧键与无档键按旧口径认(升级后不重复报)。
+func (a *App) recordedBudgetTier(sessionID, turn, budget int) int {
 	prefix := fmt.Sprintf("budget:%d:%d", sessionID, turn)
 	recorded := 0
 	for _, e := range a.Inbox {
@@ -136,10 +137,23 @@ func (a *App) recordedBudgetTier(sessionID, turn int) int {
 			}
 			continue
 		}
-		if rest, ok := strings.CutPrefix(e.Key, prefix+":"); ok {
-			if tier, err := strconv.Atoi(rest); err == nil && tier > recorded {
-				recorded = tier
+		rest, ok := strings.CutPrefix(e.Key, prefix+":")
+		if !ok {
+			continue
+		}
+		parts := strings.Split(rest, ":")
+		tier, err := strconv.Atoi(parts[0])
+		if err != nil {
+			continue
+		}
+		if len(parts) > 1 {
+			// 带预算值的键只认同预算值:改预算即新口径。
+			if v, err := strconv.Atoi(parts[1]); err != nil || v != budget {
+				continue
 			}
+		}
+		if tier > recorded {
+			recorded = tier
 		}
 	}
 	return recorded
@@ -167,15 +181,17 @@ const budgetInjectMaxAttempts = 4
 
 // budgetHintInjected 报告该档是否已注入(过程行标记,重启后
 // 仍在)。
-func budgetHintInjected(s *Session, turn, tier int) bool {
+func budgetHintInjected(s *Session, turn, tier, budget int) bool {
 	marker := fmt.Sprintf("【预算%d%%】", tier)
+	budgetMark := fmt.Sprintf("单轮预算 %d", budget)
 	for _, msg := range s.Messages {
 		if msg == nil || msg.ID != turn {
 			continue
 		}
 		for _, part := range msg.Parts {
 			if part.Kind == PartContext && part.Text == "预算" &&
-				strings.Contains(part.Detail, marker) {
+				strings.Contains(part.Detail, marker) &&
+				strings.Contains(part.Detail, budgetMark) {
 				return true
 			}
 		}
@@ -191,10 +207,10 @@ func budgetHintInjected(s *Session, turn, tier int) bool {
 // (迟到用量)不注入,更不串到下一轮,返回 false 由调用方
 // 在里程碑里明示,下一轮 preamble 会带预算口径。
 func (a *App) injectBudgetHint(s *Session, turn, tier, total, budget int) bool {
-	if budgetHintInjected(s, turn, tier) {
+	if budgetHintInjected(s, turn, tier, budget) {
 		return true
 	}
-	key := fmt.Sprintf("%d:%d:%d", s.ID, turn, tier)
+	key := fmt.Sprintf("%d:%d:%d:%d", s.ID, turn, tier, budget)
 	if a.budgetInjectAttempts[key] >= budgetInjectMaxAttempts {
 		return false
 	}
@@ -225,13 +241,13 @@ func (a *App) checkTurnBudget(s *Session, turn int) {
 	if tier == 0 {
 		return
 	}
-	if tier <= a.recordedBudgetTier(s.ID, turn) {
+	if tier <= a.recordedBudgetTier(s.ID, turn, bot.TurnTokenBudget) {
 		// 该档已记里程碑:只补注入失败的重试。旧版无档键按
 		// 100% 认时没有对应档位条目可改,注入成功也不重复记。
-		recorded := a.recordedBudgetTier(s.ID, turn)
-		if recorded == tier && !budgetHintInjected(s, turn, tier) &&
+		recorded := a.recordedBudgetTier(s.ID, turn, bot.TurnTokenBudget)
+		if recorded == tier && !budgetHintInjected(s, turn, tier, bot.TurnTokenBudget) &&
 			a.injectBudgetHint(s, turn, tier, total, bot.TurnTokenBudget) {
-			key := fmt.Sprintf("budget:%d:%d:%d", s.ID, turn, tier)
+			key := fmt.Sprintf("budget:%d:%d:%d:%d", s.ID, turn, tier, bot.TurnTokenBudget)
 			for _, e := range a.Inbox {
 				if e != nil && e.Key == key &&
 					strings.Contains(e.Detail, "未注入模型") {
@@ -258,7 +274,7 @@ func (a *App) checkTurnBudget(s *Session, turn int) {
 		signal = "本轮不在生成中或注入通道不可用,未注入模型,下一轮 preamble 明示预算"
 	}
 	a.recordInbox(InboxEntry{
-		Key:       fmt.Sprintf("budget:%d:%d:%d", s.ID, turn, tier),
+		Key:       fmt.Sprintf("budget:%d:%d:%d:%d", s.ID, turn, tier, bot.TurnTokenBudget),
 		Kind:      InboxBudget,
 		BotID:     a.inboxOwnerBot(s),
 		SessionID: s.ID,

@@ -511,6 +511,9 @@ func (a *app) overviewPanel(b control.ClientBotInfo, title string) {
 					ui.Text("加载总览…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 				})
 			})
+			ui.Show(func() bool { return a.overviewStale.Get() }, func() {
+				ui.Text("以下为上次总览，可能已陈旧，正在刷新或刷新失败").Style(s.FontSize(11.5), s.TextColor(s.Palette.Warning), s.LineHeight(1.4))
+			})
 			ui.Show(func() bool { return a.overviewErr.Get() != "" }, func() {
 				ui.Text(a.overviewErr).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.LineHeight(1.4))
 			})

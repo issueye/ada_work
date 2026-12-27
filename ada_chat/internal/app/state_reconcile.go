@@ -459,6 +459,39 @@ func runStatusLabel(st *RunState) string {
 	return status
 }
 
+// briefAmendmentsEqual 深比较两份契约的修订留痕与条目取代
+// 关系:条数相同但文本/取代关系不同也算不一致。
+func briefAmendmentsEqual(a, b *TaskBrief) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if len(a.Amendments) != len(b.Amendments) {
+		return false
+	}
+	for i := range a.Amendments {
+		if a.Amendments[i] != b.Amendments[i] {
+			return false
+		}
+	}
+	itemsOf := func(br *TaskBrief) map[string]BriefItem {
+		out := map[string]BriefItem{}
+		for _, it := range br.items() {
+			out[it.ID] = it
+		}
+		return out
+	}
+	ai, bi := itemsOf(a), itemsOf(b)
+	if len(ai) != len(bi) {
+		return false
+	}
+	for id, it := range ai {
+		if bi[id] != it {
+			return false
+		}
+	}
+	return true
+}
+
 // repairMessageFromRun 按 run 日志真相修复一条投影消息。
 // stale 表示投影落盘时这一轮还在流式（或刚物化的孤儿）：投影内容
 // 陈旧，日志为准；不 stale 表示投影已是收尾后版本，只补缺失项。
@@ -468,10 +501,12 @@ func (a *App) repairMessageFromRun(rep *ReconcileReport, s *Session, m *Message,
 	}
 	changed := false
 	if st.Brief != nil && (m.Brief == nil ||
-		len(st.Brief.Amendments) > len(m.Brief.Amendments)) {
+		(len(st.Brief.Amendments) >= len(m.Brief.Amendments) &&
+			!briefAmendmentsEqual(st.Brief, m.Brief))) {
 		// run 日志是契约真相（批 G）：brief/amended 事件比投影
-		// 多说明崩溃在修订落日志后、投影落盘前，按日志恢复
-		// 修订口径并明示；投影修订更多（日志写失败）时不降级。
+		// 多、或条数相同但内容不一致（评审低 13:只比条数会漏
+		// 同数异文的陈旧/损坏投影）都按日志恢复修订口径并
+		// 明示；投影修订更多（日志写失败）时不降级。
 		had := 0
 		if m.Brief != nil {
 			had = len(m.Brief.Amendments)

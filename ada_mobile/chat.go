@@ -492,6 +492,17 @@ func (st *chatState) applyHistory(updates []control.Update, reports ...[]control
 			}
 		}
 	}
+	// 历史汇报投影先挂再处理进行中末轮(评审低 13):末轮
+	// 进行中时整批汇报不能丢,已完成轮次的汇报照常挂回;
+	// 进行中轮次本身没有汇报投影,不会被误挂(attachReports
+	// 兜底不挂进行中的末条)。
+	var exclude *chatMessage
+	if turnOpen {
+		exclude = active
+	}
+	for _, list := range reports {
+		st.attachReportsExcluding(list, exclude)
+	}
 	if turnOpen {
 		if active == nil {
 			st.assistant()
@@ -501,9 +512,6 @@ func (st *chatState) applyHistory(updates []control.Update, reports ...[]control
 	}
 	st.lastAssistant = nil
 	st.streaming.Set(false)
-	for _, list := range reports {
-		st.attachReports(list)
-	}
 }
 
 // attachReports 把网关下发的汇报投影按轮次序号挂回助手消息
@@ -511,6 +519,13 @@ func (st *chatState) applyHistory(updates []control.Update, reports ...[]control
 // 序号对不上（历史形状漂移）时挂到最近一条尚无投影的助手
 // 消息，不丢汇报行。重复下发同序号直接覆盖（重拉历史幂等）。
 func (st *chatState) attachReports(reports []control.ReportProjection) {
+	st.attachReportsExcluding(reports, nil)
+}
+
+// attachReportsExcluding 同 attachReports,但兜底挂载不挂
+// exclude(历史末轮进行中的助手消息):它的汇报还没生成,
+// 序号漂移的旧汇报不能误挂到进行中轮次。
+func (st *chatState) attachReportsExcluding(reports []control.ReportProjection, exclude *chatMessage) {
 	if len(reports) == 0 {
 		return
 	}
@@ -527,7 +542,7 @@ func (st *chatState) attachReports(reports []control.ReportProjection) {
 			target = assistants[p.Turn]
 		} else {
 			for j := len(assistants) - 1; j >= 0; j-- {
-				if assistants[j].report.Peek() == nil {
+				if assistants[j].report.Peek() == nil && assistants[j] != exclude {
 					target = assistants[j]
 					break
 				}

@@ -4,6 +4,7 @@ package main
 // 只读渲染，恢复明示桌面做、无恢复按钮。
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -64,4 +65,51 @@ func TestOverviewPanelRendersReadOnly(t *testing.T) {
 	waitUntil(t, tt, "打开来源会话", func() bool {
 		return a.screen.Peek() == int(screenChat) && a.activeSession.Peek() == "1:7"
 	})
+}
+
+// 低13:切机器人后旧总览回包迟到不误清 busy、不串面板;
+// 重开同机器人先明示上次总览陈旧。
+func TestOverviewBusyRaceAndStaleMark(t *testing.T) {
+	fake := newFakeTransport(control.SessionInfo{ID: "1:7", Title: "主线", BotID: 1, Kind: "main"})
+	release := map[int]chan struct{}{1: make(chan struct{}), 2: make(chan struct{})}
+	fake.overviewFn = func(ctx context.Context, botID int) (control.OverviewReply, error) {
+		<-release[botID]
+		return control.OverviewReply{BotID: botID}, nil
+	}
+	a := newTestApp(t, fake)
+	a.mu.Lock()
+	a.tr = fake
+	a.mu.Unlock()
+	a.toggleOverview(1)
+	a.toggleOverview(2) // 切到机器人 2,1 的回包还在路上
+	close(release[1])
+	// 等旧回包处理完(postRun 内联):busy 应仍为真(2 还在拉)。
+	deadline := time.Now().Add(2 * time.Second)
+	for a.overviewBusy.Peek() == false && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	// 给旧回包 goroutine 一点时间落地再断言不被误清。
+	time.Sleep(50 * time.Millisecond)
+	if !a.overviewBusy.Peek() {
+		t.Fatal("旧回包不应误清新拉取的 busy")
+	}
+	if ov := a.overview.Peek(); ov != nil && ov.BotID == 1 {
+		t.Fatal("旧回包不应串面板")
+	}
+	close(release[2])
+	deadline = time.Now().Add(2 * time.Second)
+	for a.overviewBusy.Peek() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if ov := a.overview.Peek(); ov == nil || ov.BotID != 2 || a.overviewStale.Peek() {
+		t.Fatalf("新回包应落面板且非陈旧: %+v stale=%v", ov, a.overviewStale.Peek())
+	}
+	// 收起再重开同机器人:刷新期间上次总览标陈旧。
+	release[2] = make(chan struct{})
+	a.toggleOverview(2)
+	a.toggleOverview(2)
+	if !a.overviewStale.Peek() {
+		t.Fatal("重开刷新期间应明示上次总览陈旧")
+	}
+	close(release[2])
 }

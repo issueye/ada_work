@@ -129,6 +129,10 @@ func ChecksFoldSummary(r *ExecReport) (string, int) {
 	switch {
 	case unverified > 0 && done == 0 && unfinished == 0:
 		summary, tone = fmt.Sprintf("%d 项未核对 · 无工具佐证", unverified), ReportToneAmber
+	case unverified > 0 && unfinished > 0:
+		// 未核对与未完成同时存在都明示(评审低 13),不拿未核对
+		// 计数掩盖未完成计数。
+		summary, tone = fmt.Sprintf("%d/%d 已核对 · %d 项未完成 · %d 项未核对", done, total, unfinished, unverified), ReportToneAmber
 	case unverified > 0:
 		summary, tone = fmt.Sprintf("%d/%d 已核对 · %d 项未核对", done, total, unverified), ReportToneAmber
 	case unfinished > 0:

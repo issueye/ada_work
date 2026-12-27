@@ -232,7 +232,7 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	// planEvidence 记验证段里来自 plan 的行与其 evidence 原文:
 	// 同一 evidence 若已进契约核对,验证段不再重复存一份。
 	planEvidence := map[string]string{}
-	for _, step := range turnTodoStepsFor(s, m) {
+	for _, step := range reportTodoSteps(s, m) {
 		if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
 			line := Clip(step.Content+"："+step.Evidence, 240)
 			add(&r.Validation, line)
@@ -310,7 +310,7 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 				supersededBy[strings.ToUpper(it.ID)] = it.SupersededBy
 			}
 		}
-		for _, step := range turnTodoStepsFor(s, m) {
+		for _, step := range reportTodoSteps(s, m) {
 			for _, ref := range step.BriefRefs {
 				if by, ok := supersededBy[strings.ToUpper(ref)]; ok {
 					// plan 还关联已被取代的旧条目：核对认新条目，
@@ -748,7 +748,7 @@ type checkEvidence struct {
 // 则未完成 → 否则未核对,不冒充完成。plan 只认本轮更新过的步,
 // 上一轮的完成步不冒充本轮证据。
 func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvidence) []BriefCheck {
-	steps := turnTodoStepsFor(s, m)
+	steps := reportTodoSteps(s, m)
 	var checks []BriefCheck
 	for _, it := range b.items() {
 		ck := BriefCheck{ID: it.ID, Text: it.Text, State: "unverified",
@@ -792,40 +792,54 @@ func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvi
 			checks = append(checks, ck)
 			continue
 		}
-		// 关联 plan 步:任一步本轮完成、带 evidence 且有工具记录
-		// 佐证即有据;有关联但未完成记未完成,不被客观证据掩盖;
-		// evidence 无佐证只记未核对(不等于没做,不冒充完成)。
-		linked, linkedDone, uncorroborated := false, false, ""
+		// 关联 plan 步:全部关联步都完成、带 evidence 且有工具记录
+		// 佐证才算有据——任一步完成不能掩盖其它关联步未完成
+		// (评审低 12);有关联未完成记未完成,evidence 无佐证只记
+		// 未核对(不等于没做,不冒充完成)。
+		linked, linkedDoneCount, linkedUnfinished := 0, 0, 0
+		var doneEvidence []string
+		uncorroborated := ""
 		for _, step := range steps {
 			if !containsRef(step.BriefRefs, it.ID) {
 				continue
 			}
-			linked = true
-			if linkedDone {
-				continue
-			}
+			linked++
 			if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
 				// 验证条目只认宿主观察验证通过:plan evidence +
 				// 自报 validation 工具完成不算佐证,防自报伪造。
 				if evidenceCorroborated(step.Evidence, m, r, ev) &&
 					(!isValidation || ev.validationPassed != "") {
-					linkedDone = true
-					ck.State, ck.Done = "done", true
+					linkedDoneCount++
 					stepRef := "plan「" + Clip(step.Content, 60) + "」"
 					if step.ID != "" {
 						stepRef = "plan " + step.ID + "「" + Clip(step.Content, 60) + "」"
 					}
-					ck.Evidence = stepRef + "证据：" + Clip(step.Evidence, 160)
+					doneEvidence = append(doneEvidence, stepRef+"证据："+Clip(step.Evidence, 160))
 					continue
 				}
-				uncorroborated = step.Evidence
+				if uncorroborated == "" {
+					uncorroborated = step.Evidence
+				}
+				continue
 			}
+			linkedUnfinished++
 		}
-		if linked && !linkedDone {
-			if uncorroborated != "" {
+		if linked > 0 && linkedDoneCount == linked {
+			ck.State, ck.Done = "done", true
+			ck.Evidence = Clip(strings.Join(doneEvidence, "；"), 240)
+			checks = append(checks, ck)
+			continue
+		}
+		if linked > 0 {
+			switch {
+			case linkedUnfinished > 0:
+				ck.State = "unfinished"
+				ck.Evidence = fmt.Sprintf("关联 plan 步 %d/%d 已完成，仍有 %d 步未完成或无 evidence",
+					linkedDoneCount, linked, linkedUnfinished)
+			case uncorroborated != "":
 				ck.State = "unverified"
 				ck.Evidence = "plan evidence 无工具记录佐证，未核对：" + Clip(uncorroborated, 120)
-			} else {
+			default:
 				ck.State = "unfinished"
 				ck.Evidence = "关联 plan 步未完成或无 evidence"
 			}
@@ -917,7 +931,11 @@ func evidenceCorroborated(evidence string, m *Message, r *ExecReport, ev checkEv
 }
 
 func containsRef(refs []string, id string) bool {
+	want, _ := canonicalBriefRef(id)
 	for _, r := range refs {
+		if got, ok := canonicalBriefRef(r); ok && want != "" && got == want {
+			return true
+		}
 		if strings.EqualFold(strings.TrimSpace(r), id) {
 			return true
 		}
@@ -1218,9 +1236,22 @@ func ContinueUnfinishedText(m *Message) string {
 }
 
 // finalizeExecReport 给机器人模式轮次落汇报;AGENT 轮次不生成。
+// reportTodoSteps 取汇报认的 plan 步:优先本轮收尾快照
+// (Message.PlanSteps),旧消息无快照退回时间窗判定。
+func reportTodoSteps(s *Session, m *Message) []TodoStep {
+	if m != nil && len(m.PlanSteps) > 0 {
+		return m.PlanSteps
+	}
+	return turnTodoStepsFor(s, m)
+}
+
 func (a *App) finalizeExecReport(s *Session, m *Message, failReason string) {
 	if m == nil || NormalizeExecMode(m.ExecMode) != ExecModeRobot {
 		return
+	}
+	// 收尾冻结本轮 plan 步快照,之后重建汇报不串后续轮 plan。
+	if steps := turnTodoStepsFor(s, m); len(steps) > 0 {
+		m.PlanSteps = append([]TodoStep(nil), steps...)
 	}
 	m.Report = buildExecReport(s, m, failReason)
 	if m.Report != nil && s != nil {
@@ -1286,8 +1317,8 @@ func (a *App) rebuildExecReport(s *Session, m *Message) {
 	}
 	r.Extra = old.Extra
 	r.Cost = old.Cost
-	if len(r.Models) == 0 {
-		r.Models = old.Models
-	}
+	// 用量认收尾冻结值:重建时会话用量可能已是后续轮的,
+	// 不能串进旧轮汇报(评审低 12);旧汇报无 Models 就保持无。
+	r.Models = old.Models
 	m.Report = r
 }

@@ -244,6 +244,14 @@ func TestTaskSnapshotCopiesEverySlice(t *testing.T) {
 // 批C:RPC bot.task.assign 透传 briefRefs,快照带回;形态不对报错。
 func TestRPCBotTaskAssignBriefRefs(t *testing.T) {
 	a, s, r := botTaskRPCFixture(t)
+	// leader 会话带契约:briefRefs 对照它校验(评审低 12)。
+	if cur := a.Current(); cur != nil {
+		cur.Messages = append(cur.Messages, &app.Message{ID: 901, Role: app.RoleAssistant,
+			Brief: &app.TaskBrief{
+				Deliverables: []app.BriefItem{{ID: "D1", Text: "交付"}},
+				Acceptance:   []app.BriefItem{{ID: "A1", Text: "验收"}},
+			}})
+	}
 	assign, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "to": 2, "title": "修复登录页", "brief": "统一错误码",
 		"wait": false, "briefRefs": []string{"a1", "D1"},

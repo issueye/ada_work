@@ -122,7 +122,7 @@ func (s *Supervisor) rpcBotTaskAssign(r *instance, ctx context.Context, params j
 		task, aerr := s.app.BotTaskAssignFull(botID, targetBotID, p.Title, p.Brief, p.Key,
 			p.ReadOnly, p.WriteSet, app.BotTaskAssignOptions{
 				ReuseSessionID: p.ReuseSessionID, BranchFromSessionID: p.BranchFromSessionID,
-				BriefRefs: p.BriefRefs,
+				BriefRefs: p.BriefRefs, OriginSessionID: bind.SessionID,
 			})
 		if aerr != nil {
 			op = aerr

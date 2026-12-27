@@ -241,9 +241,18 @@ export function apply(ctx: Ctx, config?: Config): void {
       let fullPrompt = prompt
       const extra = String((args && args.context) || "").trim()
       if (extra !== "") fullPrompt += "\n\n补充上下文:\n" + extra
-      const briefRefs = (Array.isArray(args && args.briefRefs) ? args.briefRefs : [])
-        .map((r: any) => String(r || "").trim().toUpperCase())
-        .filter((r: string) => /^[AD][0-9]+$/.test(r))
+      // briefRefs 归一口径与宿主 classifyBriefRefs、seam/plan 一致:
+      // 大写、去前导零(A01→A1)、A0/D0 不合法、去重、最多 8 个;
+      // 形态不对的原文仍留在工具参数里由宿主任务图进风险明示。
+      const briefRefs: string[] = []
+      for (const raw of (Array.isArray(args && args.briefRefs) ? args.briefRefs : [])) {
+        const m = /^([AD])([0-9]+)$/.exec(String(raw || "").trim().toUpperCase())
+        if (!m || m[0].length > 4) continue
+        const n = Number(m[2])
+        if (!(n > 0)) continue
+        const canon = m[1] + String(n)
+        if (!briefRefs.includes(canon) && briefRefs.length < 8) briefRefs.push(canon)
+      }
       const expectedOutput = String((args && args.expectedOutput) || "").trim()
       if (briefRefs.length > 0) fullPrompt += "\n\n【契约条目】本子任务对应任务契约 " + briefRefs.join("、") + ",结论要能逐项核对这些条目。"
       if (expectedOutput !== "") fullPrompt += "\n\n【预期产出】" + expectedOutput + "\n按预期产出组织最终回复;做不到的部分明示未完成与原因,不要用过程流水账代替产出。"

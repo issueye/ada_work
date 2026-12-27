@@ -207,7 +207,6 @@ func TaskGraph(m *Message) []TaskNode {
 	return nodes
 }
 
-
 // sessionGraphMessages 展开会话消息供任务图合并:压缩卡
 // (Compact done)的 Original 原文按原顺序展开在卡的位置,
 // 卡本身不计一轮(摘要无子任务,计入会让后续轮次标号漂移);
@@ -448,10 +447,14 @@ func taskGraphProblems(nodes []TaskNode, brief *TaskBrief, focusTurn int) []stri
 			" 次（"+strings.Join(labels[id], "、")+"），dependsOn 指向不明确，请改用唯一 taskId 重派")
 	}
 	var briefIDs map[string]bool
+	supersededBy := map[string]string{}
 	if brief != nil {
 		briefIDs = map[string]bool{}
 		for _, it := range brief.items() {
 			briefIDs[strings.ToUpper(it.ID)] = true
+			if it.SupersededBy != "" {
+				supersededBy[strings.ToUpper(it.ID)] = it.SupersededBy
+			}
 		}
 	}
 	seen := map[string]bool{}
@@ -476,87 +479,137 @@ func taskGraphProblems(nodes []TaskNode, brief *TaskBrief, focusTurn int) []stri
 			}
 			if briefIDs != nil {
 				for _, ref := range n.BriefRefs {
-					if !briefIDs[ref] {
+					if by, ok := supersededBy[ref]; ok {
+						// 与 plan 步同口径(评审低 12):关联已被取代
+						// 的旧条目进风险,核对以新条目为准。
+						add("子任务 " + n.ID + " 的 briefRefs 关联已被取代的契约条目 " + ref + "，核对以 " + by + " 为准，请改关联 " + by)
+					} else if !briefIDs[ref] {
 						add("子任务 " + n.ID + " 的 briefRefs 引用不存在的契约条目 " + ref + "，核对不会认它")
 					}
 				}
 			}
 		}
 		if n.State == "interrupted" && focused(n) {
-			add("子任务 " + n.ID + "（" + n.Label + "）所在轮次已结束但工具仍标记运行中，已按中断待续派处理，请续派同一子会话或同 taskId 重派")
+			if n.Declared {
+				add("子任务 " + n.ID + "（" + n.Label + "）所在轮次已结束但工具仍标记运行中，已按中断待续派处理，请续派同一子会话或同 taskId 重派")
+			} else {
+				// U<n> 是宿主兜底 id 不是声明(评审低 13):照它
+				// 重派不会与本节点合并,别建议同 taskId。
+				add("子任务 " + n.ID + "（" + n.Label + "，未声明 taskId）所在轮次已结束但工具仍标记运行中，已按中断待续派处理，请续派同一子会话；重派请新声明 taskId（兜底 id " + n.ID + " 重派不会合并）")
+			}
 		}
 		if n.State == "blocked" {
-			relevant := focused(n)
-			if !relevant {
-				for _, dep := range n.DependsOn {
-					if turnOf[dep] == focusTurn {
-						relevant = true
-					}
-				}
-			}
+			// 传递阻塞也要报(评审低 13):本轮失败 A 阻塞旧 B、
+			// B 又阻塞 C 时,C 的直接依赖不在本轮,但阻塞源头在
+			// 本轮——沿依赖链传递找本轮节点。
+			relevant := focused(n) || blockedByFocusTurn(nodes, n, turnOf, focusTurn)
 			if relevant {
 				add("子任务 " + n.ID + "（" + n.Label + "）被失败的依赖阻塞，汇合条件未满足")
 			}
 		}
 	}
-	// 环检测(DFS 三色,带路径取环成员)。重复 id 的依赖取并集,
-	// 不让后声明者覆盖先者;自依赖已单独报,不再重复报成环。
-	// focus 口径下只报含本轮节点的环。
+	// 环检测:Tarjan 强连通分量,所有环都报(评审低 13:只报
+	// 第一个环会漏掉其它环)。重复 id 的依赖取并集,不让后声明
+	// 者覆盖先者;自依赖已单独报,不再重复报成环。focus 口径
+	// 下只报含本轮节点的环。
 	deps := map[string][]string{}
 	for _, n := range nodes {
 		for _, dep := range n.DependsOn {
-			if dep != n.ID {
+			if dep != n.ID && ids[dep] > 0 {
 				deps[n.ID] = append(deps[n.ID], dep)
 			}
 		}
-	}
-	color := map[string]int{}
-	var stack []string
-	var cycle []string
-	var visit func(string) bool
-	visit = func(id string) bool {
-		color[id] = 1
-		stack = append(stack, id)
-		for _, dep := range deps[id] {
-			if ids[dep] == 0 {
-				continue
-			}
-			if color[dep] == 1 {
-				for i, x := range stack {
-					if x == dep {
-						cycle = append([]string(nil), stack[i:]...)
-					}
-				}
-				return true
-			}
-			if color[dep] == 0 && visit(dep) {
-				return true
-			}
-		}
-		stack = stack[:len(stack)-1]
-		color[id] = 2
-		return false
 	}
 	names := make([]string, 0, len(ids))
 	for id := range ids {
 		names = append(names, id)
 	}
 	sort.Strings(names)
-	for _, id := range names {
-		if color[id] == 0 && visit(id) {
-			relevant := focusTurn == 0
-			for _, member := range cycle {
-				if turnOf[member] == focusTurn {
-					relevant = true
+	index := map[string]int{}
+	low := map[string]int{}
+	onStack := map[string]bool{}
+	var stack []string
+	counter := 0
+	var strongConnect func(string)
+	strongConnect = func(v string) {
+		index[v], low[v] = counter, counter
+		counter++
+		stack = append(stack, v)
+		onStack[v] = true
+		for _, w := range deps[v] {
+			if _, seen := index[w]; !seen {
+				strongConnect(w)
+				if low[w] < low[v] {
+					low[v] = low[w]
 				}
+			} else if onStack[w] && index[w] < low[v] {
+				low[v] = index[w]
 			}
-			if relevant {
-				problems = append(problems, "子任务依赖成环，涉及 "+strings.Join(cycle, "、")+"，请拆环后重派")
+		}
+		if low[v] != index[v] {
+			return
+		}
+		var scc []string
+		for {
+			w := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			onStack[w] = false
+			scc = append(scc, w)
+			if w == v {
+				break
 			}
-			break
+		}
+		if len(scc) < 2 {
+			return
+		}
+		sort.Strings(scc)
+		relevant := focusTurn == 0
+		for _, member := range scc {
+			if turnOf[member] == focusTurn {
+				relevant = true
+			}
+		}
+		if relevant {
+			add("子任务依赖成环，涉及 " + strings.Join(scc, "、") + "，请拆环后重派")
+		}
+	}
+	for _, id := range names {
+		if _, seen := index[id]; !seen {
+			strongConnect(id)
 		}
 	}
 	return problems
+}
+
+// blockedByFocusTurn 沿依赖链传递判定:节点任一祖先依赖是
+// 本轮声明/更新的,本轮失败造成的传递阻塞就与本轮有关。
+func blockedByFocusTurn(nodes []TaskNode, n TaskNode, turnOf map[string]int, focusTurn int) bool {
+	if focusTurn == 0 {
+		return true
+	}
+	byID := map[string]TaskNode{}
+	for _, x := range nodes {
+		if _, dup := byID[x.ID]; !dup {
+			byID[x.ID] = x
+		}
+	}
+	seen := map[string]bool{}
+	queue := append([]string(nil), n.DependsOn...)
+	for len(queue) > 0 {
+		dep := queue[0]
+		queue = queue[1:]
+		if seen[dep] {
+			continue
+		}
+		seen[dep] = true
+		if turnOf[dep] == focusTurn {
+			return true
+		}
+		if up, ok := byID[dep]; ok {
+			queue = append(queue, up.DependsOn...)
+		}
+	}
+	return false
 }
 
 // TaskGraphLines 把任务图拼成人话行(弹窗/看板/汇报共用):状态、
@@ -610,14 +663,18 @@ func TaskGraphAdvice(nodes []TaskNode) string {
 	if len(nodes) == 0 {
 		return ""
 	}
-	var done, failed, blocked, ready, waiting, running, interrupted []string
+	var done, failed, failedUndeclared, blocked, ready, waiting, running, interrupted, interruptedUndeclared []string
 	for _, n := range nodes {
 		tag := n.ID + "「" + Clip(n.Label, 30) + "」"
 		switch n.State {
 		case "done":
 			done = append(done, n.ID)
 		case "failed":
-			failed = append(failed, tag)
+			if n.Declared {
+				failed = append(failed, tag)
+			} else {
+				failedUndeclared = append(failedUndeclared, tag)
+			}
 		case "blocked":
 			blocked = append(blocked, tag+"依赖 "+strings.Join(n.DependsOn, "、"))
 		case "ready":
@@ -627,10 +684,14 @@ func TaskGraphAdvice(nodes []TaskNode) string {
 		case "running":
 			running = append(running, tag)
 		case "interrupted":
-			interrupted = append(interrupted, tag)
+			if n.Declared {
+				interrupted = append(interrupted, tag)
+			} else {
+				interruptedUndeclared = append(interruptedUndeclared, tag)
+			}
 		}
 	}
-	if len(failed)+len(blocked)+len(ready)+len(waiting)+len(running)+len(interrupted) == 0 {
+	if len(failed)+len(failedUndeclared)+len(blocked)+len(ready)+len(waiting)+len(running)+len(interrupted)+len(interruptedUndeclared) == 0 {
 		return ""
 	}
 	joinCap := func(items []string, cap int) string {
@@ -654,6 +715,11 @@ func TaskGraphAdvice(nodes []TaskNode) string {
 	if items := take(failed); len(items) > 0 {
 		parts = append(parts, "失败待处理（优先 childSessionId 续派同一子会话或同 taskId 重派重试）："+joinCap(items, len(items)))
 	}
+	if items := take(failedUndeclared); len(items) > 0 {
+		// 未声明节点的 U<n> 是宿主兜底 id(评审低 13):照它重派
+		// 不会合并,建议续派子会话或新声明 taskId 重派。
+		parts = append(parts, "失败待处理·未声明 taskId（优先 childSessionId 续派同一子会话；重派请新声明 taskId，兜底 U id 重派不会合并）："+joinCap(items, len(items)))
+	}
 	if items := take(blocked); len(items) > 0 {
 		parts = append(parts, "被失败依赖阻塞（先解依赖再派，不要假装汇合完成）："+joinCap(items, len(items)))
 	}
@@ -666,10 +732,13 @@ func TaskGraphAdvice(nodes []TaskNode) string {
 	if items := take(interrupted); len(items) > 0 {
 		parts = append(parts, "已中断待续派（所在轮次已结束，不要当运行中等待，优先 childSessionId 续派同一子会话或同 taskId 重派）："+joinCap(items, len(items)))
 	}
+	if items := take(interruptedUndeclared); len(items) > 0 {
+		parts = append(parts, "已中断待续派·未声明 taskId（不要当运行中等待，优先 childSessionId 续派同一子会话；重派请新声明 taskId，兜底 U id 重派不会合并）："+joinCap(items, len(items)))
+	}
 	if items := take(running); len(items) > 0 {
 		parts = append(parts, "运行中勿重复派："+joinCap(items, len(items)))
 	}
-	if omitted := len(failed) + len(blocked) + len(ready) + len(waiting) + len(running) + len(interrupted) - (taskGraphAdviceCap - budget); omitted > 0 {
+	if omitted := len(failed) + len(failedUndeclared) + len(blocked) + len(ready) + len(waiting) + len(running) + len(interrupted) + len(interruptedUndeclared) - (taskGraphAdviceCap - budget); omitted > 0 {
 		parts = append(parts, "另有 "+itoa(omitted)+" 个未完成节点省略点名，看板任务图可见全量")
 	}
 	return "调度建议：" + strings.Join(parts, "。") + "。"
