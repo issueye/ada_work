@@ -98,7 +98,7 @@ func TestSessionTaskGraphMerge(t *testing.T) {
 		{Name: "subagent", State: ToolFailed, Args: `{"description":"实现","taskId":"T2","dependsOn":["T1"]}`},
 		{Name: "subagent", State: ToolDone, Args: `{"description":"没声明"}`},
 	}}
-	turn2 := &Message{ID: 22, Role: RoleAssistant, Tools: []*ToolCall{
+	turn2 := &Message{ID: 22, Role: RoleAssistant, Streaming: true, Tools: []*ToolCall{
 		// 跨轮引用上轮 T1/T2:不重声明上游。
 		{Name: "subagent", State: ToolRunning, Args: `{"description":"文档","taskId":"T3","dependsOn":["T1"]}`},
 		{Name: "subagent", State: ToolDone, Args: `{"description":"汇合","taskId":"T4","dependsOn":["T2"]}`},
@@ -174,6 +174,7 @@ func TestSessionTaskGraphRedeclareAndDuplicate(t *testing.T) {
 		// 重试 T2:不重申 dependsOn/joinCondition,应保留。
 		mk(2, &ToolCall{Name: "subagent", State: ToolRunning, Args: `{"description":"实现重试","taskId":"T2"}`}),
 	}}
+	s.Messages[1].Streaming = true // 重试轮正在生成,T2 才算运行中
 	nodes := SessionTaskGraph(s)
 	if len(nodes) != 2 || nodes[1].ID != "T2" || nodes[1].State != "running" ||
 		nodes[1].Label != "实现重试" || len(nodes[1].DependsOn) != 1 || nodes[1].DependsOn[0] != "T1" ||

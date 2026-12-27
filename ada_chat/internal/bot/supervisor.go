@@ -1423,6 +1423,41 @@ func (s *Supervisor) InjectContext(sessionID int, text string) error {
 	return client.Inject(ctx, rpcSess, text)
 }
 
+// InjectContextForTurn 只把上下文注入 turn 这一轮:按
+// rpcTurns 找该轮绑定的 RPC 会话并核对会话 id 与未收尾
+// 状态;turn 已结束/已换下一轮时报错,不落到会话的下一轮
+// (预算/收敛提示迟到不串轮)。
+func (s *Supervisor) InjectContextForTurn(sessionID, turn int, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return errors.New("插入上下文不能为空")
+	}
+	s.mu.Lock()
+	var (
+		client  engine
+		rpcSess string
+	)
+	for _, r := range s.instances {
+		sess, ok := r.rpcTurns[turn]
+		if !ok || sess == "" || r.rpc == nil {
+			continue
+		}
+		bind, ok := r.rpcBindings[sess]
+		if !ok || bind.Turn != turn || bind.SessionID != sessionID || bind.Ended {
+			continue
+		}
+		client, rpcSess = r.rpc, sess
+		break
+	}
+	s.mu.Unlock()
+	if client == nil || rpcSess == "" {
+		return errors.New("目标轮次已结束，不注入到其它轮次")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return client.Inject(ctx, rpcSess, text)
+}
+
 // ContinueSubagent 把一条消息直发既有子会话续聊:上下文在 agent
 // 进程的子会话里保留,档案范围由控制层按落盘记录续跑。异步执行,
 // 完成回调正文或错误;超时与子代理默认限额同口径(30 分钟兜底)。
@@ -1539,7 +1574,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			remain := remain
 			convergeTimers = append(convergeTimers, time.AfterFunc(max-remain, func() {
 				s.app.OnUI(func() {
-					_ = s.app.InsertContext(sessionID, app.TurnConvergeText(remain), "收敛")
+					_ = s.app.InsertContextForTurn(sessionID, turn, app.TurnConvergeText(remain), "收敛")
 				})
 			}))
 		}

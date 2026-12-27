@@ -558,6 +558,15 @@ type BotContextEngine interface {
 	InjectContext(sessionID int, text string) error
 }
 
+// BotTurnContextEngine 是带轮次的上下文插入(可选扩展):引擎
+// 只把 text 注入 turn 这一轮,turn 已结束/不是会话当前轮时
+// 报错,不落到下一轮。预算/收敛这类绑定具体轮次的宿主提示
+// 走它,防迟到注入串轮;不实现时宿主先核对目标轮仍在生成且
+// 是最新一轮,再退回 session 级注入。
+type BotTurnContextEngine interface {
+	InjectContextForTurn(sessionID, turn int, text string) error
+}
+
 // BotSessionResetEngine 是作废 agent 侧会话的能力（摘要压缩/撤销后）：
 // 引擎丢掉进程内绑定并关闭旧 agent 会话，下一轮新建并经
 // HistoryPrompt 续接宿主记录。不实现时只清落盘 RPC id，进程内
@@ -683,10 +692,11 @@ type App struct {
 	memInjectMu sync.Mutex
 	memInjected map[int]string
 	memStaged   map[int]string
-	// budgetInjected 记预算分档提示已尝试注入的档(批 E,
-	// key=会话:轮:档):注入成功另有过程行标记落盘,内存标记
-	// 只防注入通道不可用时随每次用量更新反复重试。只在内存。
-	budgetInjected map[string]bool
+	// budgetInjectAttempts 记预算分档提示注入尝试次数(批 E,
+	// key=会话:轮:档):注入失败不永久放弃该档,后续用量更新
+	// 时重试,次数封顶防通道已死时每步都撞一次注入。注入
+	// 成功认过程行标记落盘。只在内存。
+	budgetInjectAttempts map[string]int
 	// contribMu 串行化插件贡献登记(批 3,见 plugin_contrib.go):
 	// pendingReport 是按轮归集未收尾的插件汇报段,preambleSections
 	// 是已注册的插件 preamble 段声明+预提交文本。只在内存。
@@ -1100,6 +1110,59 @@ func (a *App) InsertContext(sessionID int, text, source string) error {
 		source = "外部上下文"
 	}
 	return a.injectContext(s, text, source)
+}
+
+// InsertContextForTurn 把 text 注入 sessionID 的 turn 这一轮:
+// 目标消息必须仍在生成、且是会话里最新一条 assistant 消息
+// (其后已有新轮次则本轮注入一律拒绝,不串到下一轮)。引擎
+// 实现 BotTurnContextEngine 时再由引擎按轮核对;过程行挂到
+// turn 消息本身,不挂最新 streaming 消息。
+func (a *App) InsertContextForTurn(sessionID, turn int, text, source string) error {
+	s := a.SessionByID(sessionID)
+	if s == nil {
+		return fmt.Errorf("对话不存在")
+	}
+	var target *Message
+	latestAssistant := 0
+	for _, m := range s.Messages {
+		if m == nil {
+			continue
+		}
+		if m.Role == RoleAssistant {
+			latestAssistant = m.ID
+		}
+		if m.ID == turn {
+			target = m
+		}
+	}
+	if target == nil || !target.Streaming || latestAssistant != turn {
+		return fmt.Errorf("目标轮次已结束，不注入到其它轮次")
+	}
+	source = Clip(strings.ReplaceAll(strings.TrimSpace(source), "\n", " "), 40)
+	if source == "" {
+		source = "外部上下文"
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return fmt.Errorf("上下文不能为空")
+	}
+	if eng, ok := a.Engine.(BotTurnContextEngine); ok {
+		if err := eng.InjectContextForTurn(sessionID, turn, text); err != nil {
+			return err
+		}
+	} else {
+		engine, ok := a.Engine.(BotContextEngine)
+		if !ok {
+			return fmt.Errorf("当前 agent 不支持插入上下文")
+		}
+		if err := engine.InjectContext(sessionID, text); err != nil {
+			return err
+		}
+	}
+	target.Parts = append(target.Parts, Part{Kind: PartContext, Text: source, Detail: text})
+	s.Updated = a.now()
+	a.persist()
+	return nil
 }
 
 // NoteAgentContext 记录一条 agent 侧注入策略上报的上下文(control.Update kind=context/injected)。

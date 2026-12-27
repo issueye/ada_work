@@ -160,43 +160,58 @@ func budgetInjectText(tier, total, budget int) string {
 	}
 }
 
-// injectBudgetHint 把分档提示经现有上下文注入通道送进正在生成
-// 的本轮(下一步模型组装时看到),过程里留一条折叠注入行用户
-// 可见。每档每轮至多尝试一次:已注入认过程行标记(重启后仍
-// 在),尝试过认内存标记(注入通道不可用时不随每次用量更新
-// 反复重试刷错)。本轮不在生成中(迟到用量)不注入,返回 false
-// 由调用方在里程碑里明示,下一轮 preamble 会带预算口径。
-func (a *App) injectBudgetHint(s *Session, turn, tier, total, budget int) bool {
-	var m *Message
-	for _, msg := range s.Messages {
-		if msg != nil && msg.ID == turn {
-			m = msg
-		}
-	}
-	if m == nil || !m.Streaming {
-		return false
-	}
+// budgetInjectMaxAttempts 是同一档注入尝试上限:通道瞬时
+// 不可用(进程重连等)时后续用量更新重试,不永久放弃该档;
+// 通道真死了也不随每步用量更新无限撞注入。
+const budgetInjectMaxAttempts = 4
+
+// budgetHintInjected 报告该档是否已注入(过程行标记,重启后
+// 仍在)。
+func budgetHintInjected(s *Session, turn, tier int) bool {
 	marker := fmt.Sprintf("【预算%d%%】", tier)
-	for _, part := range m.Parts {
-		if part.Kind == PartContext && part.Text == "预算" && strings.Contains(part.Detail, marker) {
-			return true // 已注入过,不重复
+	for _, msg := range s.Messages {
+		if msg == nil || msg.ID != turn {
+			continue
 		}
+		for _, part := range msg.Parts {
+			if part.Kind == PartContext && part.Text == "预算" &&
+				strings.Contains(part.Detail, marker) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// injectBudgetHint 把分档提示经带轮次的上下文注入通道送进
+// 正在生成的本轮(下一步模型组装时看到),过程里留一条折叠
+// 注入行用户可见。已注入认过程行标记不重复;注入失败只记
+// 尝试次数(封顶 budgetInjectMaxAttempts),后续用量更新
+// 还会重试,不永久放弃该档。本轮不在生成中/已不是最新轮
+// (迟到用量)不注入,更不串到下一轮,返回 false 由调用方
+// 在里程碑里明示,下一轮 preamble 会带预算口径。
+func (a *App) injectBudgetHint(s *Session, turn, tier, total, budget int) bool {
+	if budgetHintInjected(s, turn, tier) {
+		return true
 	}
 	key := fmt.Sprintf("%d:%d:%d", s.ID, turn, tier)
-	if a.budgetInjected[key] {
+	if a.budgetInjectAttempts[key] >= budgetInjectMaxAttempts {
 		return false
 	}
-	if a.budgetInjected == nil {
-		a.budgetInjected = map[string]bool{}
+	if a.budgetInjectAttempts == nil {
+		a.budgetInjectAttempts = map[string]int{}
 	}
-	a.budgetInjected[key] = true
-	return a.InsertContext(s.ID, budgetInjectText(tier, total, budget), "预算") == nil
+	a.budgetInjectAttempts[key]++
+	return a.InsertContextForTurn(s.ID, turn,
+		budgetInjectText(tier, total, budget), "预算") == nil
 }
 
 // checkTurnBudget 在用量更新时检查机器人单轮 token 预算分档:
 // 跨新档时向模型注入软提示(见 injectBudgetHint)并记一条
 // 「成本」里程碑进收件箱合并汇报;一跳跨多档只报最高档。
-// 不硬停轮、不拒绝工具。预算 0=不限。
+// 已记录档位若当时注入失败,后续用量更新重试注入(里程碑
+// 不重复记,重试成功后把里程碑的「未注入」改成已注入,不留
+// 过期口径)。不硬停轮、不拒绝工具。预算 0=不限。
 func (a *App) checkTurnBudget(s *Session, turn int) {
 	if s == nil || s.Usage == nil {
 		return
@@ -207,7 +222,26 @@ func (a *App) checkTurnBudget(s *Session, turn int) {
 	}
 	total := s.Usage.InputTokens + s.Usage.OutputTokens
 	tier := budgetTierFor(total, bot.TurnTokenBudget)
-	if tier == 0 || tier <= a.recordedBudgetTier(s.ID, turn) {
+	if tier == 0 {
+		return
+	}
+	if tier <= a.recordedBudgetTier(s.ID, turn) {
+		// 该档已记里程碑:只补注入失败的重试。旧版无档键按
+		// 100% 认时没有对应档位条目可改,注入成功也不重复记。
+		recorded := a.recordedBudgetTier(s.ID, turn)
+		if recorded == tier && !budgetHintInjected(s, turn, tier) &&
+			a.injectBudgetHint(s, turn, tier, total, bot.TurnTokenBudget) {
+			key := fmt.Sprintf("budget:%d:%d:%d", s.ID, turn, tier)
+			for _, e := range a.Inbox {
+				if e != nil && e.Key == key &&
+					strings.Contains(e.Detail, "未注入模型") {
+					e.Detail = strings.Replace(e.Detail,
+						"本轮不在生成中或注入通道不可用,未注入模型,下一轮 preamble 明示预算",
+						"注入通道恢复后已向模型补注入收敛软提示", 1)
+					a.persist()
+				}
+			}
+		}
 		return
 	}
 	injected := a.injectBudgetHint(s, turn, tier, total, bot.TurnTokenBudget)

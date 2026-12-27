@@ -42,7 +42,7 @@ type TaskNode struct {
 	InvalidRefs   []string
 	Expected      string
 	JoinCondition string
-	// State: done/failed/running/blocked(依赖失败)/waiting(依赖未完成)/ready
+	// State: done/failed/running/interrupted(轮次已结束仍 running)/blocked(依赖失败)/waiting(依赖未完成)/ready
 	State string
 	// Declared 表示 taskId 是模型声明的(false=宿主兜底 id,
 	// 不参与跨轮合并认领)。
@@ -105,7 +105,14 @@ func parseTaskNodes(m *Message) []TaskNode {
 		case ToolFailed:
 			node.rawState = "failed"
 		case ToolRunning:
-			node.rawState = "running"
+			// 所在轮次已结束(不再 Streaming)而工具卡仍是
+			// running:子任务不会自己回来收尾,按中断待续派
+			// 处理,不永久显示运行中、也不建议「勿重复派」。
+			if m.Streaming {
+				node.rawState = "running"
+			} else {
+				node.rawState = "interrupted"
+			}
 		default:
 			node.rawState = "ready"
 		}
@@ -200,6 +207,44 @@ func TaskGraph(m *Message) []TaskNode {
 	return nodes
 }
 
+
+// sessionGraphMessages 展开会话消息供任务图合并:压缩卡
+// (Compact done)的 Original 原文按原顺序展开在卡的位置,
+// 卡本身不计一轮(摘要无子任务,计入会让后续轮次标号漂移);
+// 原文里的旧压缩卡递归展开(其快照通常已被剥,剥了就只剩卡
+// 本身跳过)。按消息 id 去重:原文与保留段意外重叠时同一轮
+// 只算一次,不重复派生节点。压缩后图与压缩前同口径——已完成
+// 节点不丢、下游依赖不悬空、未声明 U 标号不漂移。
+func sessionGraphMessages(s *Session) []*Message {
+	if s == nil {
+		return nil
+	}
+	seen := map[int]bool{}
+	var out []*Message
+	var walk func(msgs []*Message)
+	walk = func(msgs []*Message) {
+		for _, m := range msgs {
+			if m == nil {
+				continue
+			}
+			if m.Compact != nil && m.Compact.State == CompactDone &&
+				len(m.Compact.Original) > 0 {
+				walk(m.Compact.Original)
+				continue
+			}
+			if m.ID != 0 {
+				if seen[m.ID] {
+					continue
+				}
+				seen[m.ID] = true
+			}
+			out = append(out, m)
+		}
+	}
+	walk(s.Messages)
+	return out
+}
+
 // SessionTaskGraph 把整个会话各轮的子任务按 taskId 合并成一张
 // 会话级任务图(合并口径见 TaskNode 注释)。看板与下一轮
 // preamble 的调度建议认它;无子任务返回 nil。
@@ -223,7 +268,7 @@ func SessionTaskGraphThrough(s *Session, through *Message) []TaskNode {
 	declaredIDs := map[string]bool{}
 	seq := 0
 	found := through == nil
-	for _, m := range s.Messages {
+	for _, m := range sessionGraphMessages(s) {
 		if m == nil || m.Role != RoleAssistant {
 			continue
 		}
@@ -437,6 +482,9 @@ func taskGraphProblems(nodes []TaskNode, brief *TaskBrief, focusTurn int) []stri
 				}
 			}
 		}
+		if n.State == "interrupted" && focused(n) {
+			add("子任务 " + n.ID + "（" + n.Label + "）所在轮次已结束但工具仍标记运行中，已按中断待续派处理，请续派同一子会话或同 taskId 重派")
+		}
 		if n.State == "blocked" {
 			relevant := focused(n)
 			if !relevant {
@@ -518,6 +566,7 @@ func TaskGraphLines(nodes []TaskNode) []string {
 	stateText := map[string]string{
 		"done": "已完成", "failed": "失败", "running": "运行中",
 		"blocked": "被依赖阻塞", "waiting": "等依赖", "ready": "待派",
+		"interrupted": "已中断待续派",
 	}
 	var lines []string
 	for _, n := range nodes {
@@ -561,7 +610,7 @@ func TaskGraphAdvice(nodes []TaskNode) string {
 	if len(nodes) == 0 {
 		return ""
 	}
-	var done, failed, blocked, ready, waiting, running []string
+	var done, failed, blocked, ready, waiting, running, interrupted []string
 	for _, n := range nodes {
 		tag := n.ID + "「" + Clip(n.Label, 30) + "」"
 		switch n.State {
@@ -577,9 +626,11 @@ func TaskGraphAdvice(nodes []TaskNode) string {
 			waiting = append(waiting, tag+"依赖 "+strings.Join(n.DependsOn, "、"))
 		case "running":
 			running = append(running, tag)
+		case "interrupted":
+			interrupted = append(interrupted, tag)
 		}
 	}
-	if len(failed)+len(blocked)+len(ready)+len(waiting)+len(running) == 0 {
+	if len(failed)+len(blocked)+len(ready)+len(waiting)+len(running)+len(interrupted) == 0 {
 		return ""
 	}
 	joinCap := func(items []string, cap int) string {
@@ -612,10 +663,13 @@ func TaskGraphAdvice(nodes []TaskNode) string {
 	if items := take(waiting); len(items) > 0 {
 		parts = append(parts, "等依赖未完成别抢跑："+joinCap(items, len(items)))
 	}
+	if items := take(interrupted); len(items) > 0 {
+		parts = append(parts, "已中断待续派（所在轮次已结束，不要当运行中等待，优先 childSessionId 续派同一子会话或同 taskId 重派）："+joinCap(items, len(items)))
+	}
 	if items := take(running); len(items) > 0 {
 		parts = append(parts, "运行中勿重复派："+joinCap(items, len(items)))
 	}
-	if omitted := len(failed) + len(blocked) + len(ready) + len(waiting) + len(running) - (taskGraphAdviceCap - budget); omitted > 0 {
+	if omitted := len(failed) + len(blocked) + len(ready) + len(waiting) + len(running) + len(interrupted) - (taskGraphAdviceCap - budget); omitted > 0 {
 		parts = append(parts, "另有 "+itoa(omitted)+" 个未完成节点省略点名，看板任务图可见全量")
 	}
 	return "调度建议：" + strings.Join(parts, "。") + "。"

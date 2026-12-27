@@ -120,7 +120,8 @@ func TestTurnBudgetTiersSoftFeedback(t *testing.T) {
 	if len(a2.Inbox) != 2 || !strings.Contains(a2.Inbox[1].Key, ":200") {
 		t.Fatalf("旧键之后 200%% 档应报: %+v", a2.Inbox)
 	}
-	// 注入通道不可用:里程碑明示未注入,且不随用量更新反复重试。
+	// 注入通道不可用:里程碑明示未注入;后续用量更新重试
+	// (不永久放弃该档),通道恢复后补注入且里程碑口径更新。
 	eng3 := &budgetEngine{err: errInjectClosed}
 	m3 := &Message{ID: 9, Role: RoleAssistant, Streaming: true}
 	s3 := &Session{ID: 10, BotID: 1, Messages: []*Message{m3}, Usage: &Usage{InputTokens: 1100}}
@@ -128,15 +129,29 @@ func TestTurnBudgetTiersSoftFeedback(t *testing.T) {
 	a3.checkTurnBudget(s3, 9)
 	s3.Usage = &Usage{InputTokens: 1300}
 	a3.checkTurnBudget(s3, 9)
-	if len(eng3.texts) != 1 || len(a3.Inbox) != 1 ||
+	if len(eng3.texts) != 2 || len(a3.Inbox) != 1 ||
 		!strings.Contains(a3.Inbox[0].Detail, "未注入模型") {
-		t.Fatalf("注入失败应明示且只尝试一次: inject=%v inbox=%+v", eng3.texts, a3.Inbox)
+		t.Fatalf("注入失败应明示且后续用量更新重试: inject=%v inbox=%+v", eng3.texts, a3.Inbox)
+	}
+	eng3.err = nil
+	s3.Usage = &Usage{InputTokens: 1400}
+	a3.checkTurnBudget(s3, 9)
+	if len(eng3.texts) != 3 || len(a3.Inbox) != 1 ||
+		!strings.Contains(a3.Inbox[0].Detail, "补注入") ||
+		strings.Contains(a3.Inbox[0].Detail, "未注入模型") {
+		t.Fatalf("通道恢复应补注入且里程碑更新: inject=%v inbox=%+v", eng3.texts, a3.Inbox)
+	}
+	// 补注入后同档不再重复注入。
+	s3.Usage = &Usage{InputTokens: 1500}
+	a3.checkTurnBudget(s3, 9)
+	if len(eng3.texts) != 3 {
+		t.Fatalf("已注入同档不应重复: inject=%v", eng3.texts)
 	}
 	// 本轮不在生成中(迟到用量):不注入,里程碑明示。
 	m3.Streaming = false
 	s3.Usage = &Usage{InputTokens: 2200}
 	a3.checkTurnBudget(s3, 9)
-	if len(eng3.texts) != 1 || len(a3.Inbox) != 2 {
+	if len(eng3.texts) != 3 || len(a3.Inbox) != 2 {
 		t.Fatalf("非生成中只记里程碑不注入: inject=%v inbox=%+v", eng3.texts, a3.Inbox)
 	}
 }
