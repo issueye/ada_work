@@ -85,6 +85,7 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 		reportSection(c, tk, "子任务任务图", app.TaskGraphLines(app.TaskGraph(m)))
 		u.bgExecSubagents(c, tk, s, m)
 		u.bgExecRunState(c, tk, s, m)
+		u.bgExecContinue(c, tk, s, m)
 	}
 	// 高度固定为窗体 80%(kit.ModalTall):顶部元信息与底部按钮固定,
 	// 中间左右两栏各自滚动;窄窗堆叠为单列滚动。

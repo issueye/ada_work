@@ -524,9 +524,10 @@ func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, 
 					u.messageBody(c, tk, m, view)
 				}
 			}
-			// 断点恢复提示（批 B）：被中断轮次原地一键恢复/明示不可恢复。
+			// 统一继续（批 D）：ContinuePlan 选层后一个主按钮+
+			// 副文案明示语义（断点恢复/继续未完成/续派/降级）。
 			if !view.ReadOnly {
-				u.runRecoveryBanner(c, tk, u.App.Current(), m)
+				u.continueBanner(c, tk, u.App.Current(), m)
 			}
 			// 重试状态放在内容之后:这一轮没有结束,不显示失败,也不触发上游唤醒。
 			if m.Retry != nil {

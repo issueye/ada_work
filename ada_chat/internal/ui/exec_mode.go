@@ -8,9 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/display"
-	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/markdown"
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
@@ -261,9 +259,9 @@ func (u *UI) robotBubbleEvents(c *mui.Context, tk *theme.Tokens, s *app.Session,
 
 // execReportCard 画机器人模式完成报告:汇报头带定性,结论一段、
 // 待办一行,契约核对/验证折叠成一行状态(点开页内展开证据),
-// 用量+成本一行 muted 小字;空段不展示,有未完成时给一键继续。
-// 去 AI 味:上下发丝线分隔的纯文本段落,不再整卡色块底+主色竖条;
-// 继续按钮中性实心。
+// 用量+成本一行 muted 小字;空段不展示。继续入口统一在
+// 会话内继续行（批 D），汇报卡不另设按钮。
+// 去 AI 味:上下发丝线分隔的纯文本段落,不再整卡色块底+主色竖条。
 func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
 	r := m.Report
 	if r == nil {
@@ -295,32 +293,8 @@ func (u *UI) execReportCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 			}
 		})
 		u.reportBody(c, tk, m)
-		// 有断点恢复提示时以恢复为准，不再并排「继续未完成」双入口。
-		if text := app.ContinueUnfinishedText(m); text != "" && m.Recovery == nil && s != nil &&
-			u.App.Current() != nil && u.App.Current().ID == s.ID && !u.App.Busy() {
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				btn := kit.Button(c, "继续未完成", action.ButtonProps{Variant: action.Primary, Size: theme.Small})
-				// 主操作中性实心:强调色只绑小信号,不做整块按钮底。
-				bg := tk.BgSolid
-				if btn.Hovered() {
-					bg = tk.BgSolidHover
-				}
-				btn.Background(bg).TextColor(tk.BgContainer).Border(1, bg).Radius(6)
-				if btn.Clicked() {
-					if strings.TrimSpace(u.App.Draft) != "" {
-						feedback.ShowToast(c, feedback.ToastProps{
-							Title: "输入框已有草稿", Description: "先发送或清空草稿，再一键继续。", Type: feedback.ToastInfo,
-						})
-					} else {
-						u.App.Draft = text
-						u.App.Send()
-					}
-				}
-				kit.Text(c, "带已收集内容与子会话续派，不从头重做", display.TextProps{
-					Type: display.TextSecondary, FontSize: fontCaption,
-				})
-			})
-		}
+		// 继续入口不在汇报卡另设：会话内统一继续行（批 D，
+		// ContinuePlan 选层）一个主按钮，汇报只报事实。
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 	})
 }

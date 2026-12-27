@@ -38,76 +38,63 @@ func runStatusLabel(status string) string {
 	return status
 }
 
-// recoveryLine 拼恢复提示一行：断点位置 + 已完成量 + 写入跳过口径。
-func recoveryLine(rec *app.RunRecovery) string {
-	if rec == nil {
-		return ""
+// continueMainButton 画统一继续的主按钮（中性实心，强调色只绑
+// 小信号）：点击走 ExecuteContinue 分发选中层；成功回调 onDone
+// （弹窗里关弹窗），失败 toast 明示原因不静默。
+func (u *UI) continueMainButton(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message, plan app.ContinuePlan, onDone func()) {
+	btn := kit.Button(c, plan.Label, action.ButtonProps{Variant: action.Primary, Size: theme.Small})
+	bg := tk.BgSolid
+	if btn.Hovered() {
+		bg = tk.BgSolidHover
 	}
-	if rec.State == "unrecoverable" {
-		return "本轮无法一键恢复：" + rec.Reason
+	btn.Background(bg).TextColor(tk.BgContainer).Border(1, bg).Radius(6)
+	if btn.Clicked() {
+		if err := u.App.ExecuteContinue(s.ID, m.ID); err != nil {
+			feedback.ShowToast(c, feedback.ToastProps{
+				Title: "无法继续", Description: err.Error(), Type: feedback.ToastInfo,
+			})
+		} else if onDone != nil {
+			onDone()
+		}
+		c.Invalidate()
 	}
-	parts := []string{"本轮中断，已停在最近恢复点"}
-	if rec.PlanTotal > 0 {
-		parts = append(parts, fmt.Sprintf("计划 %d/%d", rec.PlanDone, rec.PlanTotal))
-	}
-	if rec.ToolsDone > 0 {
-		parts = append(parts, fmt.Sprintf("已完成 %d 个工具", rec.ToolsDone))
-	}
-	if rec.WritesDone > 0 {
-		parts = append(parts, fmt.Sprintf("%d 笔写入已完成，恢复时跳过不重复", rec.WritesDone))
-	}
-	if rec.UnknownWrite {
-		parts = append(parts, "有写入结果未知，恢复时先核对现状")
-	}
-	// 最近完成步在弹窗运行记录里看，提示行保持一行可读。
-	return strings.Join(parts, " · ")
 }
 
-// runRecoveryBanner 在被中断轮次下方画恢复提示行：一键恢复/不恢复，
-// 不可恢复只展示原因与「知道了」。生成中不给恢复按钮（先停本轮）。
-func (u *UI) runRecoveryBanner(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
-	if s == nil || m == nil || m.Recovery == nil || m.Streaming {
+// continueBanner 在一轮下方画统一继续行：副文案明示选中层语义，
+// 一个主按钮执行，关闭按钮只摘提示。生成中无入口；本会话忙碌
+// 时只留副文案与关闭（先等本轮结束，不排队假装已继续）；
+// 不可恢复无降级时只有原因与「知道了」，不给假按钮。
+func (u *UI) continueBanner(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
+	if s == nil || m == nil {
 		return
 	}
-	rec := m.Recovery
+	plan := u.App.ContinuePlanFor(s, m)
+	if plan.Kind == app.ContinueNone {
+		return
+	}
 	mui.Column(c).Gap(spaceSM).PaddingY(spaceSM).Children(func() {
 		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
 		mui.Row(c).Gap(spaceMD).AlignItems(mui.Start).Children(func() {
-			dot := tk.Warning
-			if rec.State == "unrecoverable" {
+			dot := tk.TextTertiary
+			switch {
+			case plan.Kind == app.ContinueBlocked:
 				dot = tk.Error
+			case plan.Degraded || plan.Kind == app.ContinueRecover:
+				dot = tk.Warning
 			}
 			mui.Box(c).PaddingY(5).Shrink(0).Children(func() {
 				mui.Box(c).Size(6, 6).Radius(3).Background(dot)
 			})
-			mui.Text(c, recoveryLine(rec)).FontSize(fontCaption).
+			mui.Text(c, plan.Detail).FontSize(fontCaption).
 				TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
-			if rec.State == "recoverable" && !u.App.Busy() {
-				btn := kit.Button(c, "一键恢复", action.ButtonProps{Variant: action.Primary, Size: theme.Small})
-				bg := tk.BgSolid
-				if btn.Hovered() {
-					bg = tk.BgSolidHover
-				}
-				btn.Background(bg).TextColor(tk.BgContainer).Border(1, bg).Radius(6)
-				if btn.Clicked() {
-					if err := u.App.RecoverRun(s.ID, m.ID); err != nil {
-						feedback.ShowToast(c, feedback.ToastProps{
-							Title: "恢复失败", Description: err.Error(), Type: feedback.ToastInfo,
-						})
-					}
-					c.Invalidate()
-				}
-				dismiss := kit.Button(c, "不恢复", action.ButtonProps{Size: theme.Small})
+			if plan.Label != "" && !u.App.Busy() {
+				u.continueMainButton(c, tk, s, m, plan, nil)
+			}
+			if plan.DismissLabel != "" {
+				dismiss := kit.Button(c, plan.DismissLabel, action.ButtonProps{Size: theme.Small})
 				dismiss.Radius(6)
 				if dismiss.Clicked() {
-					u.App.DismissRunRecovery(s.ID, m.ID)
-					c.Invalidate()
-				}
-			} else if rec.State == "unrecoverable" {
-				dismiss := kit.Button(c, "知道了", action.ButtonProps{Size: theme.Small})
-				dismiss.Radius(6)
-				if dismiss.Clicked() {
-					u.App.DismissRunRecovery(s.ID, m.ID)
+					u.App.DismissContinue(s.ID, m.ID)
 					c.Invalidate()
 				}
 			}
@@ -115,8 +102,25 @@ func (u *UI) runRecoveryBanner(c *mui.Context, tk *theme.Tokens, s *app.Session,
 	})
 }
 
+// bgExecContinue 是后台执行弹窗里的统一继续行：与会话内同一
+// ContinuePlan 同一主按钮，执行成功关弹窗回会话看新一轮；
+// 无可继续/忙碌/不可恢复无降级时不画（原因在运行记录段与
+// 会话内副文案明示）。弹窗深度仍 ≤1。
+func (u *UI) bgExecContinue(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
+	plan := u.App.ContinuePlanFor(s, m)
+	if plan.Label == "" || u.App.Busy() {
+		return
+	}
+	mui.Row(c).Gap(spaceMD).AlignItems(mui.Start).Children(func() {
+		u.continueMainButton(c, tk, s, m, plan, func() { u.bgUp = false })
+		mui.Text(c, plan.Detail).FontSize(fontCaption).TextColor(tk.TextTertiary).
+			Grow(1).Basis(0).MinWidth(0)
+	})
+}
+
 // bgExecRunState 是后台执行弹窗里的运行记录段：直接读 Run 事件
-// 日志重放状态，与会话内恢复提示同一事件源（批 B）。
+// 日志重放状态，与会话内统一继续同一事件源（批 B）；继续按钮
+// 由 bgExecContinue 同一 ContinuePlan 给出，不在此另设入口。
 func (u *UI) bgExecRunState(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
 	st, ok := u.App.RunStateFor(s.ID, m.ID)
 	if !ok {
@@ -161,26 +165,4 @@ func (u *UI) bgExecRunState(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 		lines = append(lines, "不可恢复："+m.Recovery.Reason)
 	}
 	reportSection(c, tk, "运行记录", lines)
-	if st.Status == app.RunInterrupted && m.Recovery != nil &&
-		m.Recovery.State == "recoverable" && !u.App.Busy() {
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-			btn := kit.Button(c, "一键恢复", action.ButtonProps{Variant: action.Primary, Size: theme.Small})
-			bg := tk.BgSolid
-			if btn.Hovered() {
-				bg = tk.BgSolidHover
-			}
-			btn.Background(bg).TextColor(tk.BgContainer).Border(1, bg).Radius(6)
-			if btn.Clicked() {
-				u.bgUp = false
-				if err := u.App.RecoverRun(s.ID, m.ID); err != nil {
-					feedback.ShowToast(c, feedback.ToastProps{
-						Title: "恢复失败", Description: err.Error(), Type: feedback.ToastInfo,
-					})
-				}
-				c.Invalidate()
-			}
-			mui.Text(c, "从最近恢复点续跑，已完成写入跳过").
-				FontSize(fontCaption).TextColor(tk.TextTertiary)
-		})
-	}
 }

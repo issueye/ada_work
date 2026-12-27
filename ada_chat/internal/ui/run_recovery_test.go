@@ -1,7 +1,7 @@
 package ui
 
-// 批 B 界面：会话内恢复提示（一键恢复/不恢复、不可恢复明示）与
-// 后台执行弹窗运行记录段读同一份 Run 事件日志。
+// 批 B/D 界面：统一继续行（ContinuePlan 选层一个主按钮+副文案、
+// 不可恢复降级明示）与后台执行弹窗运行记录段读同一份 Run 日志。
 
 import (
 	"os"
@@ -96,6 +96,10 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 				t.Fatalf("%s 恢复提示应显示 %q,实际: %q", tc.name, want, texts)
 			}
 		}
+		// 统一继续只有一个主按钮：断点层胜出时汇报未完成不另设入口。
+		if strings.Contains(texts, "继续未完成") {
+			t.Fatalf("%s 断点恢复时不应并排继续未完成入口,实际: %q", tc.name, texts)
+		}
 		uiShot(t, tt, tc.name)
 	}
 
@@ -141,7 +145,8 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 		t.Fatal("恢复后提示应摘掉")
 	}
 
-	// 不可恢复明示原因，会话保留。
+	// 不可恢复降级明示（批 D）：断点不可恢复不压住继续入口，
+	// 主按钮降级为继续未完成，副文案明示原因与不跳过写入。
 	m := a.Sessions[0].Messages[1]
 	m.Recovery = &app.RunRecovery{State: "unrecoverable",
 		Reason: "工作目录不存在（/gone），恢复后也无法继续；会话与记录保留，修复目录后重启即可恢复。"}
@@ -151,10 +156,29 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	tt = mui.NewTester(u.Root, 900, 860)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"本轮无法一键恢复", "工作目录不存在", "知道了"} {
+	for _, want := range []string{
+		"断点不可恢复", "工作目录不存在", "降级为新开一轮",
+		"不按断点跳过已完成写入", "继续未完成", "知道了",
+	} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("不可恢复提示应显示 %q,实际: %q", want, texts)
+			t.Fatalf("不可恢复降级提示应显示 %q,实际: %q", want, texts)
 		}
 	}
+	if strings.Contains(texts, "一键恢复") {
+		t.Fatalf("不可恢复时不应给一键恢复按钮,实际: %q", texts)
+	}
 	uiShot(t, tt, "run-unrecoverable.png")
+	// 点降级继续：发出继续未完成文本，提示摘掉。
+	if err := tt.Click("继续未完成"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if len(eng.sent) != 2 || !strings.Contains(eng.sent[1], "继续上一轮未完成") ||
+		!strings.Contains(eng.sent[1], "写修复并验证") {
+		t.Fatalf("降级继续应发出继续未完成文本: %v", eng.sent)
+	}
+	if m.Recovery != nil {
+		t.Fatal("降级执行后应摘掉不可恢复提示")
+	}
 }
