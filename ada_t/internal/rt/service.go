@@ -3,7 +3,9 @@
 // 契约(rt.Expose / App.Expose):
 //   - 参数按函数签名逐个从 JSON 反序列化;返回值序列化回 JS
 //   - 签名支持 func() T、func(...) (T, error)、func(...) error、func()
-//   - 首参若是 context.Context,自动注入(无调用级取消:长任务请改用 Notify 回推)
+//   - 首参若是 context.Context,自动注入(无调用级取消:长任务请改用 Notify 回推);
+//     ctx 带调用方插件 id(CallerPluginID,由 surface 按组件所属插件填,
+//     插件自报的 payload pluginId 不能替代它——身份绑定在分发层)
 //   - 不支持变参
 //
 // 线程安全:调用发生在 loop goroutine 上(原生函数回调)——服务实现方
@@ -28,6 +30,29 @@ type serviceInvoker struct {
 
 var errType = reflect.TypeOf((*error)(nil)).Elem()
 var ctxType = reflect.TypeOf((*context.Context)(nil)).Elem()
+
+// callerPluginKey 是调用方插件 id 在 ctx 里的键。值由 surface
+// 分发时按组件所属插件(inst.plugin)填入,插件代码碰不到这条
+// 通道——payload 里自报的 pluginId 只是声明,不是身份。
+type callerPluginKey struct{}
+
+// CallerPluginID 返回本次服务调用的调用方插件 id;宿主组件
+// 调用或无分发身份时为空串。需要身份绑定的服务应以它为准,
+// payload pluginId 与它不一致时拒绝。
+func CallerPluginID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(callerPluginKey{}).(string)
+	return id
+}
+
+func withCallerPlugin(ctx context.Context, pluginID string) context.Context {
+	if pluginID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, callerPluginKey{}, pluginID)
+}
 
 func newInvoker(service, method string, fn any) (*serviceInvoker, error) {
 	if service == "" || method == "" {
@@ -70,6 +95,11 @@ func newInvoker(service, method string, fn any) (*serviceInvoker, error) {
 // call 执行一次调用:args 已是 JSON 反序列化后的 []any。
 // panic 被回收为 error:服务实现崩溃不能带走 eventloop/进程。
 func (inv *serviceInvoker) call(args []any) (result any, err error) {
+	return inv.callCtx(context.Background(), args)
+}
+
+// callCtx 同 call,但把分发层绑定的调用方身份带进注入的 ctx。
+func (inv *serviceInvoker) callCtx(ctx context.Context, args []any) (result any, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			result = nil
@@ -82,7 +112,10 @@ func (inv *serviceInvoker) call(args []any) (result any, err error) {
 	}
 	in := make([]reflect.Value, 0, len(args)+1)
 	if inv.hasCtx {
-		in = append(in, reflect.ValueOf(context.Background()))
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		in = append(in, reflect.ValueOf(ctx))
 	}
 	for i, pt := range inv.paramTypes {
 		v, err := convertArg(args[i], pt)

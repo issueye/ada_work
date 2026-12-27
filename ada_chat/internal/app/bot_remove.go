@@ -66,6 +66,9 @@ func (a *App) DeleteBot(id int) (BotRemoval, bool) {
 		}
 	}
 	a.StopBot(id)
+	// agent 侧 preamble 登记随机器人移除回收(共享进程里别的
+	// 机器人来源不误杀);撤销恢复后插件需重新 register。
+	a.RemoveAgentPreambleForBot(id)
 
 	keptBots := make([]*Bot, 0, len(a.Bots))
 	for i, b := range a.Bots {

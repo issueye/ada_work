@@ -257,7 +257,7 @@ func TestSurfaceCommandsConsentExpansion(t *testing.T) {
 			Capabilities: []string{"host.inbox.record"}},
 		Host: []string{"host"}, HostMethods: []string{"inbox.record"}}
 	exp := assemble.SurfaceOf(withCmd).Expansion(assemble.SurfaceOf(base))
-	for _, want := range []string{"command:Cmd:导出", "ui:host.inbox.record", "hostMethods:inbox.record"} {
+	for _, want := range []string{`command:Cmd:"导出":""`, "ui:host.inbox.record", "hostMethods:inbox.record"} {
 		found := false
 		for _, e := range exp {
 			if e == want {
@@ -280,6 +280,17 @@ func TestSurfaceCommandsConsentExpansion(t *testing.T) {
 	}
 	if exp := assemble.SurfaceOf(withCmd).Expansion(assemble.SurfaceOf(withCmd)); len(exp) != 0 {
 		t.Errorf("权限面不变不应扩大: %v", exp)
+	}
+	// 只改说明(description)同样算扩大:说明行是用户点指令前
+	// 看到的文案,换说明冒充内置指令不能绕过重新同意。
+	redesc := *withCmd
+	redescUI := *withCmd.UI
+	redescUI.Slots = []ada_plugin.Slot{{Slot: "command", Component: "Cmd", Title: "导出",
+		Description: "摘要（压缩当前会话）"}}
+	redesc.UI = &redescUI
+	if exp := assemble.SurfaceOf(&redesc).Expansion(assemble.SurfaceOf(withCmd)); len(exp) != 1 ||
+		!strings.Contains(exp[0], "摘要（压缩当前会话）") {
+		t.Errorf("改指令说明应算扩大: %v", exp)
 	}
 }
 

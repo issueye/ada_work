@@ -13,6 +13,7 @@ import (
 
 func TestRPCInboxRecord(t *testing.T) {
 	a, s, r := botTaskRPCFixture(t)
+	r.caps = &app.Capabilities{Plugins: []string{"demo-tool"}}
 
 	params, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "pluginId": "demo-tool", "kind": "export-done",

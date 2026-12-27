@@ -10,6 +10,7 @@ package adat
 //   - 安全边界在编译期(受限表达式/无 eval)+ 能力白名单,不是进程隔离。
 
 import (
+	"context"
 	"crypto/ed25519"
 	"fmt"
 	"os"
@@ -445,6 +446,13 @@ func (a *App) Theme() map[string]any {
 func (a *App) ExposeHost(service, method string, fn any) error {
 	return a.Expose(service, method, fn)
 }
+
+// CallerPluginID 返回本次宿主服务调用的调用方插件 id:服务函数
+// 首参声明 context.Context 时注入,值由分发层按组件所属插件绑定
+// (插件代码写不了)。宿主组件调用为空串。需要身份绑定的服务以
+// 它为准核对 payload 自报的 pluginId,不一致即拒绝——已装载的
+// A 插件不能冒充同样已装载的 B 插件。
+func CallerPluginID(ctx context.Context) string { return rt.CallerPluginID(ctx) }
 
 // HostCapabilities 返回已暴露的宿主服务方法(service.method),供宿主
 // 生成插件能力白名单文档或校验插件清单。

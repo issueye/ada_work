@@ -9,6 +9,7 @@
 package plugins
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -753,9 +754,9 @@ func (h *Host) Unload(id string) error {
 	}
 	if h.app != nil {
 		h.app.BusRemovePlugin(id)
-		// preamble 段登记随卸载回收,不残留注入;已归集的汇报段
-		// 保留到本轮收尾(内容已提交)。
-		h.app.RemovePluginContributions(id)
+		// preamble 段桌面来源登记随卸载回收,不残留注入(同 id
+		// 的 agent 来源登记不误杀);已归集汇报段保留到收尾。
+		h.app.RemoveUIPreambleContributions(id)
 	}
 	if id == terminalPluginID && h.term != nil {
 		h.term.CloseAll()
@@ -1089,17 +1090,24 @@ func sessionEventPayload(s *Snapshot) map[string]any {
 }
 
 // sessionProjectionKey 折算当前会话模式投影的变化键:模式/类型/契约
-// 目标或条目变化都算变化,session 事件据此重推。
+// 全字段(分类/目标/条目 id+类别+文本/边界/需拍板)变化都算变化,
+// session 事件据此重推——只改边界或条目类别也不能漏推过期投影。
 func sessionProjectionKey(s *Snapshot) string {
 	se := activeSessionInfo(s)
 	key := se.ExecMode + "|" + se.Kind
 	if se.Brief != nil {
 		key += "|" + se.Brief.Kind + "|" + se.Brief.Goal
 		for _, it := range se.Brief.Deliverables {
-			key += "|D" + it.ID + it.Text
+			key += "|D" + it.ID + "|" + it.Kind + "|" + it.Text
 		}
 		for _, it := range se.Brief.Acceptance {
-			key += "|A" + it.ID + it.Text
+			key += "|A" + it.ID + "|" + it.Kind + "|" + it.Text
+		}
+		for _, b := range se.Brief.Boundaries {
+			key += "|B" + b
+		}
+		for _, d := range se.Brief.Decisions {
+			key += "|P" + d
 		}
 	}
 	return key
@@ -1218,7 +1226,9 @@ func (h *Host) exposeServices() {
 			return false, fmt.Errorf("消息不能为空")
 		}
 		var ok bool
-		h.onUI(func() { ok = h.app.AppendExternal(text, app.RoleAssistant) })
+		if !h.onUI(func() { ok = h.app.AppendExternal(text, app.RoleAssistant) }) {
+			return false, fmt.Errorf("宿主忙，消息未追加")
+		}
 		if !ok {
 			return false, fmt.Errorf("当前没有可用的会话")
 		}
@@ -1235,19 +1245,37 @@ func (h *Host) exposeServices() {
 		h.onUI(func() { out = h.app.BusPanelInfo() })
 		return out
 	})
-	_ = h.adat.ExposeHost("host", "bus.publish", h.busPublish)
-	_ = h.adat.ExposeHost("host", "bus.subscribe", h.busSubscribe)
-	_ = h.adat.ExposeHost("host", "bus.unsubscribe", h.busUnsubscribe)
-	_ = h.adat.ExposeHost("host", "bus.poll", h.busPoll)
+	// 带 pluginId 的服务一律经分发身份绑定:wrapper 取 caller,
+	// payload 自报 id 只作核对(不一致拒绝、缺省以 caller 为准)。
+	_ = h.adat.ExposeHost("host", "bus.publish", func(ctx context.Context, in BusPublishInput) (app.BusPublishView, error) {
+		return h.busPublish(adat.CallerPluginID(ctx), in)
+	})
+	_ = h.adat.ExposeHost("host", "bus.subscribe", func(ctx context.Context, in BusSubscribeInput) (app.BusSubscribeView, error) {
+		return h.busSubscribe(adat.CallerPluginID(ctx), in)
+	})
+	_ = h.adat.ExposeHost("host", "bus.unsubscribe", func(ctx context.Context, in BusUnsubscribeInput) (bool, error) {
+		return h.busUnsubscribe(adat.CallerPluginID(ctx), in)
+	})
+	_ = h.adat.ExposeHost("host", "bus.poll", func(ctx context.Context, in BusPollInput) (app.BusUIDrain, error) {
+		return h.busPoll(adat.CallerPluginID(ctx), in)
+	})
 	// 插入上下文的口子：插件和宿主走同一个入口，聊天里统一显示成上下文注入行。
 	_ = h.adat.ExposeHost("host", "context.insert", h.insertContext)
 	// 里程碑进收件箱：插件只供内容，去重/合并/静默/上限留宿主。
-	_ = h.adat.ExposeHost("host", "inbox.record", h.inboxRecord)
+	_ = h.adat.ExposeHost("host", "inbox.record", func(ctx context.Context, in InboxRecordInput) (app.PluginInboxResult, error) {
+		return h.inboxRecord(adat.CallerPluginID(ctx), in)
+	})
 	// 汇报段+preamble 段贡献(批 3):插件只供内容,归集/限长/
 	// 顺序带/判定字段留宿主。服务名全集见 contribHostServices。
-	_ = h.adat.ExposeHost("host", "report.section", h.reportSection)
-	_ = h.adat.ExposeHost("host", "preamble.register", h.preambleRegister)
-	_ = h.adat.ExposeHost("host", "preamble.set", h.preambleSet)
+	_ = h.adat.ExposeHost("host", "report.section", func(ctx context.Context, in ReportSectionInput) (app.PluginReportResult, error) {
+		return h.reportSection(adat.CallerPluginID(ctx), in)
+	})
+	_ = h.adat.ExposeHost("host", "preamble.register", func(ctx context.Context, in PreambleRegisterInput) (bool, error) {
+		return h.preambleRegister(adat.CallerPluginID(ctx), in)
+	})
+	_ = h.adat.ExposeHost("host", "preamble.set", func(ctx context.Context, in PreambleSetInput) (bool, error) {
+		return h.preambleSet(adat.CallerPluginID(ctx), in)
+	})
 	_ = h.adat.ExposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
 	_ = h.adat.ExposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
 	_ = h.adat.ExposeHost("host", "review.get", func() ReviewStatusInfo { return h.snapshot().Review })
@@ -1279,32 +1307,68 @@ func (h *Host) exposeServices() {
 	_ = h.adat.ExposeHost("host", "rpclink.stop", h.rpcLinkStop)
 }
 
+// bindCaller 核对带 pluginId 的宿主服务调用身份:caller 是分发层
+// 按组件所属插件绑定的调用方(插件代码写不了),payload 自报 id
+// 只是声明——非空且与 caller 不一致即拒绝(已装载的 A 不能冒充
+// 同样已装载的 B),缺省以 caller 为准。caller 为空(宿主组件/
+// 无分发身份)或 caller 已卸载同样拒绝,不退回自报口径。
+func (h *Host) bindCaller(caller, payloadID, method string) (string, error) {
+	caller = strings.TrimSpace(caller)
+	if caller == "" {
+		return "", fmt.Errorf("%s: 无法确认调用方插件身份（分发未绑定 caller），拒绝按自报 pluginId 执行", method)
+	}
+	if payloadID = strings.TrimSpace(payloadID); payloadID != "" && payloadID != caller {
+		return "", fmt.Errorf("%s: pluginId %q 与调用方插件 %q 不一致，不能以别的插件名义调用（pluginId 写自己的 id 或省略）", method, payloadID, caller)
+	}
+	if _, ok := h.adat.PluginInfo(caller); !ok {
+		return "", fmt.Errorf("%s: 调用方插件 %s 未装载（可能已卸载），不能以它的名义调用", method, caller)
+	}
+	return caller, nil
+}
+
+// stillLoaded 在 UI 线程执行前复核调用方仍装载:卸载与排队
+// 中的调用竞态时,已回收的登记/订阅不能被迟到闭包复活。
+func (h *Host) stillLoaded(pluginID, method string) error {
+	if _, ok := h.adat.PluginInfo(pluginID); !ok {
+		return fmt.Errorf("%s: 调用方插件 %s 已卸载，未执行", method, pluginID)
+	}
+	return nil
+}
+
 // busPublish 是 host.bus.publish 的实现：UI 插件只能发布 topic/* 公共主题。
-func (h *Host) busPublish(in BusPublishInput) (app.BusPublishView, error) {
-	var (
-		out app.BusPublishView
-		err error
-	)
+func (h *Host) busPublish(caller string, in BusPublishInput) (app.BusPublishView, error) {
+	pluginID, err := h.bindCaller(caller, in.PluginID, "bus.publish")
+	if err != nil {
+		return app.BusPublishView{}, err
+	}
+	var out app.BusPublishView
 	if !h.onUI(func() {
-		out, err = h.app.BusPublishPlugin(in.PluginID, in.Topic, in.Text, in.Attrs)
+		if err = h.stillLoaded(pluginID, "bus.publish"); err != nil {
+			return
+		}
+		out, err = h.app.BusPublishPlugin(pluginID, in.Topic, in.Text, in.Attrs)
 	}) {
 		return app.BusPublishView{}, fmt.Errorf("宿主忙，发布未执行")
 	}
 	return out, err
 }
 
-// busSubscribe 是 host.bus.subscribe 的实现：订阅归 pluginId 所有，不落盘。
-func (h *Host) busSubscribe(in BusSubscribeInput) (app.BusSubscribeView, error) {
+// busSubscribe 是 host.bus.subscribe 的实现：订阅归调用方插件所有，不落盘。
+func (h *Host) busSubscribe(caller string, in BusSubscribeInput) (app.BusSubscribeView, error) {
+	pluginID, err := h.bindCaller(caller, in.PluginID, "bus.subscribe")
+	if err != nil {
+		return app.BusSubscribeView{}, err
+	}
 	var expires time.Duration
 	if in.ExpiresSec > 0 {
 		expires = time.Duration(in.ExpiresSec) * time.Second
 	}
-	var (
-		out app.BusSubscribeView
-		err error
-	)
+	var out app.BusSubscribeView
 	if !h.onUI(func() {
-		out, err = h.app.BusSubscribePlugin(in.PluginID, in.Topic, in.Where, expires)
+		if err = h.stillLoaded(pluginID, "bus.subscribe"); err != nil {
+			return
+		}
+		out, err = h.app.BusSubscribePlugin(pluginID, in.Topic, in.Where, expires)
 	}) {
 		return app.BusSubscribeView{}, fmt.Errorf("宿主忙，订阅未执行")
 	}
@@ -1312,13 +1376,17 @@ func (h *Host) busSubscribe(in BusSubscribeInput) (app.BusSubscribeView, error) 
 }
 
 // busUnsubscribe 是 host.bus.unsubscribe 的实现。
-func (h *Host) busUnsubscribe(in BusUnsubscribeInput) (bool, error) {
-	var (
-		ok  bool
-		err error
-	)
+func (h *Host) busUnsubscribe(caller string, in BusUnsubscribeInput) (bool, error) {
+	pluginID, err := h.bindCaller(caller, in.PluginID, "bus.unsubscribe")
+	if err != nil {
+		return false, err
+	}
+	var ok bool
 	if !h.onUI(func() {
-		ok, err = h.app.BusUnsubscribePlugin(in.PluginID, in.SubscriptionID)
+		if err = h.stillLoaded(pluginID, "bus.unsubscribe"); err != nil {
+			return
+		}
+		ok, err = h.app.BusUnsubscribePlugin(pluginID, in.SubscriptionID)
 	}) {
 		return false, fmt.Errorf("宿主忙，取消订阅未执行")
 	}
@@ -1326,13 +1394,17 @@ func (h *Host) busUnsubscribe(in BusUnsubscribeInput) (bool, error) {
 }
 
 // busPoll 是 host.bus.poll 的实现：取走订阅队列，返回给插件渲染。
-func (h *Host) busPoll(in BusPollInput) (app.BusUIDrain, error) {
-	var (
-		out app.BusUIDrain
-		err error
-	)
+func (h *Host) busPoll(caller string, in BusPollInput) (app.BusUIDrain, error) {
+	pluginID, err := h.bindCaller(caller, in.PluginID, "bus.poll")
+	if err != nil {
+		return app.BusUIDrain{Messages: []app.BusUIMessage{}}, err
+	}
+	var out app.BusUIDrain
 	if !h.onUI(func() {
-		out, err = h.app.BusDrainPlugin(in.PluginID, in.SubscriptionID, in.Limit)
+		if err = h.stillLoaded(pluginID, "bus.poll"); err != nil {
+			return
+		}
+		out, err = h.app.BusDrainPlugin(pluginID, in.SubscriptionID, in.Limit)
 	}) {
 		return app.BusUIDrain{Messages: []app.BusUIMessage{}}, fmt.Errorf("宿主忙，读取总线队列未执行")
 	}
@@ -1351,35 +1423,33 @@ func (h *Host) insertContext(in InsertContextInput) (bool, error) {
 		source = "插件"
 	}
 	var err error
-	h.onUI(func() {
+	if !h.onUI(func() {
 		id := in.SessionID
 		if id == 0 {
 			id = h.app.ActiveID
 		}
 		err = h.app.InsertContext(id, text, source)
-	})
+	}) {
+		return false, fmt.Errorf("宿主忙，上下文未插入")
+	}
 	if err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-// inboxRecord 是 host.inbox.record 的实现：核对 pluginId 已
-// 装载（与 bus.* 自报 id 的区别：收件箱条目会以插件名义进
-// 合并汇报，冒充未装载插件必须拒），归属当前会话的机器人。
-func (h *Host) inboxRecord(in InboxRecordInput) (app.PluginInboxResult, error) {
-	pluginID := strings.TrimSpace(in.PluginID)
-	if pluginID == "" {
-		return app.PluginInboxResult{}, fmt.Errorf("inbox.record: pluginId 不能为空（写插件自己的 id）")
+// inboxRecord 是 host.inbox.record 的实现：身份以分发 caller 为
+// 准(bindCaller),归属当前会话的机器人。
+func (h *Host) inboxRecord(caller string, in InboxRecordInput) (app.PluginInboxResult, error) {
+	pluginID, err := h.bindCaller(caller, in.PluginID, "inbox.record")
+	if err != nil {
+		return app.PluginInboxResult{}, err
 	}
-	if _, ok := h.adat.PluginInfo(pluginID); !ok {
-		return app.PluginInboxResult{}, fmt.Errorf("inbox.record: 插件 %s 未装载，不能以它的名义报里程碑", pluginID)
-	}
-	var (
-		out app.PluginInboxResult
-		err error
-	)
+	var out app.PluginInboxResult
 	if !h.onUI(func() {
+		if err = h.stillLoaded(pluginID, "inbox.record"); err != nil {
+			return
+		}
 		sessionID := 0
 		if cur := h.app.Current(); cur != nil {
 			sessionID = cur.ID
@@ -1394,53 +1464,43 @@ func (h *Host) inboxRecord(in InboxRecordInput) (app.PluginInboxResult, error) {
 	return out, err
 }
 
-// checkContribPlugin 核对贡献面 pluginId 已装载(与 inboxRecord
-// 同口径:汇报/preamble 段会以插件名义展示与注入,冒充未装载
-// 插件必须拒)。
-func (h *Host) checkContribPlugin(pluginID, method string) (string, error) {
-	pluginID = strings.TrimSpace(pluginID)
-	if pluginID == "" {
-		return "", fmt.Errorf("%s: pluginId 不能为空（写插件自己的 id）", method)
-	}
-	if _, ok := h.adat.PluginInfo(pluginID); !ok {
-		return "", fmt.Errorf("%s: 插件 %s 未装载，不能以它的名义贡献", method, pluginID)
-	}
-	return pluginID, nil
-}
-
 // reportSection 是 host.report.section 的实现:归属当前会话
 // 生成中的机器人轮次,校验/归集/限长在 app 层。
-func (h *Host) reportSection(in ReportSectionInput) (app.PluginReportResult, error) {
-	pluginID, err := h.checkContribPlugin(in.PluginID, "report.section")
+func (h *Host) reportSection(caller string, in ReportSectionInput) (app.PluginReportResult, error) {
+	pluginID, err := h.bindCaller(caller, in.PluginID, "report.section")
 	if err != nil {
 		return app.PluginReportResult{}, err
 	}
-	var (
-		out app.PluginReportResult
-		op  error
-	)
+	var out app.PluginReportResult
 	if !h.onUI(func() {
+		if err = h.stillLoaded(pluginID, "report.section"); err != nil {
+			return
+		}
 		sessionID := 0
 		if cur := h.app.Current(); cur != nil {
 			sessionID = cur.ID
 		}
-		out, op = h.app.RecordPluginReportSection(app.PluginReportInput{
+		out, err = h.app.RecordPluginReportSection(app.PluginReportInput{
 			PluginID: pluginID, Title: in.Title, Lines: in.Lines, SessionID: sessionID,
 		})
 	}) {
 		return app.PluginReportResult{}, fmt.Errorf("宿主忙，汇报段未记录")
 	}
-	return out, op
+	return out, err
 }
 
-// preambleRegister 是 host.preamble.register 的实现:登记段声明。
-func (h *Host) preambleRegister(in PreambleRegisterInput) (bool, error) {
-	pluginID, err := h.checkContribPlugin(in.PluginID, "preamble.register")
+// preambleRegister 是 host.preamble.register 的实现:登记段声明
+// (桌面来源,卸载/停用时回收)。
+func (h *Host) preambleRegister(caller string, in PreambleRegisterInput) (bool, error) {
+	pluginID, err := h.bindCaller(caller, in.PluginID, "preamble.register")
 	if err != nil {
 		return false, err
 	}
 	var op error
 	if !h.onUI(func() {
+		if op = h.stillLoaded(pluginID, "preamble.register"); op != nil {
+			return
+		}
 		op = h.app.RegisterPluginPreambleSection(app.PluginPreambleDecl{
 			PluginID: pluginID, Name: in.Name, Band: in.Band, Modes: in.Modes, Order: in.Order,
 		})
@@ -1451,39 +1511,66 @@ func (h *Host) preambleRegister(in PreambleRegisterInput) (bool, error) {
 }
 
 // preambleSet 是 host.preamble.set 的实现:预提交段文本。
-func (h *Host) preambleSet(in PreambleSetInput) (bool, error) {
-	pluginID, err := h.checkContribPlugin(in.PluginID, "preamble.set")
+// sessionId>0 时会话必须存在且归属当前会话的机器人(UI 插件没有
+// 自己的机器人绑定,只能给当前机器人名下的会话预提交,不能跨
+// 机器人往别的会话塞注入);无当前会话时只许 sessionId=0 全局段。
+func (h *Host) preambleSet(caller string, in PreambleSetInput) (bool, error) {
+	pluginID, err := h.bindCaller(caller, in.PluginID, "preamble.set")
 	if err != nil {
 		return false, err
 	}
 	var op error
 	if !h.onUI(func() {
-		op = h.app.SetPluginPreambleText(pluginID, in.Name, in.SessionID, in.Text)
+		if op = h.stillLoaded(pluginID, "preamble.set"); op != nil {
+			return
+		}
+		if in.SessionID != 0 {
+			cur := h.app.Current()
+			if cur == nil {
+				op = fmt.Errorf("preamble.set: 当前没有可用会话，sessionId=%d 无归属可核对（全局段用 sessionId=0）", in.SessionID)
+				return
+			}
+			op = h.app.SetPluginPreambleTextForBot(pluginID, in.Name, in.SessionID, cur.BotID, in.Text)
+			return
+		}
+		op = h.app.SetPluginPreambleText(pluginID, in.Name, 0, in.Text)
 	}) {
 		return false, fmt.Errorf("宿主忙，preamble 文本未提交")
 	}
 	return op == nil, op
 }
 
-// onUI 把 fn 送到 UI 线程并等待完成(超时只记日志,不阻塞 JS loop 太久)。
-// UI 线程从不反向等待 JS loop(主题走异步),因此不会互相死锁。
-// onUI 把一段访问 App 的操作排到 UI 线程并等它执行完;返回 false 表示等了 2 秒
-// 还没轮到(界面线程被阻塞),调用方应报「宿主忙」而不是把空值当成缺文件。
+// onUI 把一段访问 App 的操作排到 UI 线程并等它执行完;返回 false
+// 表示等了 2 秒还没轮到(界面线程被阻塞),调用方应报「宿主忙」。
+// 超时即取消:排队闭包被 UI 线程迟到执行时先查取消标记,不再
+// 执行 fn——否则调用方已报「未执行」,副作用却迟到落地(串轮/
+// 竞态写捕获变量)。竞态口径:fn 已开始执行时超时返回 false,
+// fn 仍会跑完(无法中途打断 UI 线程),调用方不得假设副作用
+// 绝对没发生;但 fn 未开始就绝不开始。
 func (h *Host) onUI(fn func()) bool {
+	return h.onUIWithin(fn, 2*time.Second)
+}
+
+func (h *Host) onUIWithin(fn func(), timeout time.Duration) bool {
 	if h.dispatch == nil {
 		fn()
 		return true
 	}
+	var canceled atomic.Bool
 	done := make(chan struct{}, 1)
 	h.dispatch(func() {
+		if canceled.Load() {
+			return
+		}
 		fn()
 		done <- struct{}{}
 	})
 	select {
 	case <-done:
 		return true
-	case <-time.After(2 * time.Second):
-		log.Printf("[plugin] UI 线程 2s 未执行插件请求")
+	case <-time.After(timeout):
+		canceled.Store(true)
+		log.Printf("[plugin] UI 线程 %s 未执行插件请求，已取消排队操作", timeout)
 		return false
 	}
 }

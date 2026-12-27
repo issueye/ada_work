@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ada_chat/internal/app"
 )
@@ -61,35 +62,40 @@ func TestContribHostServices(t *testing.T) {
 		}
 	}
 
-	res, err := h.reportSection(ReportSectionInput{
+	res, err := h.reportSection("contrib-demo", ReportSectionInput{
 		PluginID: "contrib-demo", Title: "导出明细", Lines: []string{"共 3 个文件"},
 	})
 	if err != nil || !res.Recorded || res.Turn != m.ID {
 		t.Fatalf("report.section 应归集本轮: %+v err=%v", res, err)
 	}
-	if _, err := h.reportSection(ReportSectionInput{
+	if _, err := h.reportSection("ghost", ReportSectionInput{
 		PluginID: "ghost", Title: "冒充", Lines: []string{"x"},
 	}); err == nil {
 		t.Fatal("未装载插件提交汇报段应拒绝")
 	}
-	if _, err := h.reportSection(ReportSectionInput{
+	if _, err := h.reportSection("contrib-demo", ReportSectionInput{
+		PluginID: "bus-panel", Title: "冒充已装载", Lines: []string{"x"},
+	}); err == nil || !strings.Contains(err.Error(), "不一致") {
+		t.Fatalf("payload 与 caller 不一致应拒绝: %v", err)
+	}
+	if _, err := h.reportSection("contrib-demo", ReportSectionInput{
 		PluginID: "contrib-demo", Title: "契约核对", Lines: []string{"全部完成"},
 	}); err == nil {
 		t.Fatal("保留标题应拒绝")
 	}
 
 	// preamble:未注册先 set 拒绝;注册+set 后下一轮注入;卸载回收。
-	if _, err := h.preambleSet(PreambleSetInput{
+	if _, err := h.preambleSet("contrib-demo", PreambleSetInput{
 		PluginID: "contrib-demo", Name: "ctx", Text: "约定",
 	}); err == nil || !strings.Contains(err.Error(), "未注册") {
 		t.Fatalf("未注册 set 应拒绝: %v", err)
 	}
-	if _, err := h.preambleRegister(PreambleRegisterInput{
+	if _, err := h.preambleRegister("contrib-demo", PreambleRegisterInput{
 		PluginID: "contrib-demo", Name: "ctx", Band: "context", Modes: "robot",
 	}); err != nil {
 		t.Fatalf("preamble.register 失败: %v", err)
 	}
-	if _, err := h.preambleSet(PreambleSetInput{
+	if _, err := h.preambleSet("contrib-demo", PreambleSetInput{
 		PluginID: "contrib-demo", Name: "ctx", Text: "项目约定:提交前跑测试",
 	}); err != nil {
 		t.Fatalf("preamble.set 失败: %v", err)
@@ -105,5 +111,23 @@ func TestContribHostServices(t *testing.T) {
 	}
 	if pre := ctx.Preamble(); strings.Contains(pre, "项目约定") {
 		t.Fatalf("卸载后不应残留注入:\n%s", pre)
+	}
+}
+
+// onUI 超时即取消:排队闭包迟到执行时不跑 fn,不串轮落地。
+func TestOnUITimeoutCancelsQueuedFn(t *testing.T) {
+	var queued func()
+	h := &Host{dispatch: func(fn func()) { queued = fn }}
+	ran := false
+	if h.onUIWithin(func() { ran = true }, 10*time.Millisecond) {
+		t.Fatal("UI 未执行应超时返回 false")
+	}
+	queued()
+	if ran {
+		t.Fatal("超时取消后排队闭包不应再执行 fn")
+	}
+	h2 := &Host{dispatch: func(fn func()) { fn() }}
+	if !h2.onUIWithin(func() { ran = true }, time.Second) || !ran {
+		t.Fatal("正常派发应执行并返回 true")
 	}
 }

@@ -48,16 +48,20 @@ type ReportSection struct {
 
 // 插件汇报段限长（rune）：入口校验，超限明示报错不截断。
 const (
-	PluginReportMaxSections     = 6
-	PluginReportMaxPerPlugin    = 3
-	PluginReportTitleMaxRunes   = 40
-	PluginReportMaxLines        = 8
-	PluginReportLineMaxRunes    = 200
-	PluginPreambleMaxSections   = 16
-	PluginPreambleMaxPerPlugin  = 4
-	PluginPreambleNameMaxRunes  = 32
-	PluginPreambleTextMaxRunes  = 2000
-	pluginPreambleProviderLimit = 300 * time.Millisecond
+	PluginReportMaxSections    = 6
+	PluginReportMaxPerPlugin   = 3
+	PluginReportTitleMaxRunes  = 40
+	PluginReportMaxLines       = 8
+	PluginReportLineMaxRunes   = 200
+	PluginPreambleMaxSections  = 16
+	PluginPreambleMaxPerPlugin = 4
+	// PluginPreambleMaxTextsPerSection 是每段预提交文本作用域
+	// (sessionId 键)上限:防插件拿任意 sessionId 把 texts map
+	// 撑爆;更新/撤回已有作用域不受限。
+	PluginPreambleMaxTextsPerSection = 32
+	PluginPreambleNameMaxRunes       = 32
+	PluginPreambleTextMaxRunes       = 2000
+	pluginPreambleProviderLimit      = 300 * time.Millisecond
 )
 
 // reservedReportTitles 是宿主汇报段名：插件标题撞名拒绝，防借
@@ -244,24 +248,52 @@ type TurnSummary struct {
 // 见文件头），走注册+预提交。
 type preambleProvider func(sum TurnSummary) (string, error)
 
+// preambleText 是一份预提交文本:botID 是提交归属(0=桌面 UI
+// 来源,>0=该机器人 agent 进程),回收时按归属摘,不误删另一
+// 来源给同一会话的文本。
+type preambleText struct {
+	text  string
+	botID int
+}
+
 type pluginPreambleEntry struct {
 	decl     PluginPreambleDecl
 	provider preambleProvider
 	// texts 是预提交文本：key 为 sessionID，0=全部会话。
-	texts map[int]string
+	texts map[int]preambleText
+	// 登记来源:ui=桌面 UI 插件注册,agentBots=经反向方法注册
+	// 的机器人集合(同工作区多机器人共享进程时可多个)。来源
+	// 全部回收(卸载/进程退出/配置停用)才删段,不残留注入;
+	// 单一来源回收不误杀另一来源的登记。
+	ui        bool
+	agentBots map[int]bool
 }
 
 func preambleKey(pluginID, name string) string { return pluginID + "/" + name }
 
-// RegisterPluginPreambleSection 登记一段插件 preamble 声明。
-// 同插件同段名重注册是更新声明（已预提交文本保留）；非法
-// 段名/顺序带/模式明示报错。注册只在内存：插件每次装载/
-// apply 时重新注册，卸载/重启后不残留冒充。
+// RegisterPluginPreambleSection 登记一段桌面 UI 插件的 preamble
+// 声明。同插件同段名重注册是更新声明（已预提交文本保留）；
+// 非法段名/顺序带/模式明示报错。注册只在内存：插件每次装载
+// 时重新注册，卸载/停用回收（RemoveUIPreambleContributions /
+// RemovePluginContributions），不残留注入。
 func (a *App) RegisterPluginPreambleSection(decl PluginPreambleDecl) error {
-	return a.registerPluginPreamble(decl, nil)
+	return a.registerPluginPreamble(decl, nil, 0)
 }
 
-func (a *App) registerPluginPreamble(decl PluginPreambleDecl, provider preambleProvider) error {
+// RegisterPluginPreambleSectionForBot 登记一段 agent 侧插件的
+// preamble 声明，归属 botID 的机器人进程：进程退出/机器人移除/
+// 该机器人停用此插件时按归属回收（RemoveAgentPreambleForBot /
+// RemoveBotPluginPreamble），不靠插件自觉注销。
+func (a *App) RegisterPluginPreambleSectionForBot(decl PluginPreambleDecl, botID int) error {
+	if botID <= 0 {
+		return fmt.Errorf("preamble.register: agent 侧注册需要归属机器人（botID=%d）", botID)
+	}
+	return a.registerPluginPreamble(decl, nil, botID)
+}
+
+// registerPluginPreamble 是注册实现:botID=0 为桌面来源,>0 为
+// agent 来源并记归属。provider 路径(宿主内部/测试)按桌面来源。
+func (a *App) registerPluginPreamble(decl PluginPreambleDecl, provider preambleProvider, ownerBot int) error {
 	decl.PluginID = strings.TrimSpace(decl.PluginID)
 	decl.Name = strings.TrimSpace(decl.Name)
 	decl.Band = strings.TrimSpace(decl.Band)
@@ -289,6 +321,7 @@ func (a *App) registerPluginPreamble(decl PluginPreambleDecl, provider preambleP
 		if provider != nil {
 			entry.provider = provider
 		}
+		entry.addSource(ownerBot)
 		return nil
 	}
 	perPlugin := 0
@@ -303,18 +336,65 @@ func (a *App) registerPluginPreamble(decl PluginPreambleDecl, provider preambleP
 	if len(a.preambleSections) >= PluginPreambleMaxSections {
 		return fmt.Errorf("preamble.register: 插件 preamble 段已达上限 %d，未注册", PluginPreambleMaxSections)
 	}
-	a.preambleSections[key] = &pluginPreambleEntry{decl: decl, provider: provider, texts: map[int]string{}}
+	entry := &pluginPreambleEntry{decl: decl, provider: provider, texts: map[int]preambleText{}}
+	entry.addSource(ownerBot)
+	a.preambleSections[key] = entry
 	return nil
 }
 
-// SetPluginPreambleText 预提交一段已注册 preamble 段的文本。
-// sessionID=0 表示全部会话，>0 只对该会话（会话专属优先于
-// 全局）；text 为空是撤回该作用域的文本。未注册先提交明示
-// 报错（声明先行，防未声明贡献）；超限报错不截断。
+// addSource 记一个登记来源(botID=0 桌面,>0 agent 机器人)。
+func (e *pluginPreambleEntry) addSource(botID int) {
+	if botID <= 0 {
+		e.ui = true
+		return
+	}
+	if e.agentBots == nil {
+		e.agentBots = map[int]bool{}
+	}
+	e.agentBots[botID] = true
+}
+
+// hasSource 报告登记是否还有任一来源活着。
+func (e *pluginPreambleEntry) hasSource() bool {
+	return e.ui || len(e.agentBots) > 0
+}
+
+// SetPluginPreambleText 预提交一段已注册 preamble 段的文本
+// （桌面来源）。sessionID=0 表示全部会话，>0 只对该会话（会话
+// 专属优先于全局），会话必须存在；text 为空是撤回该作用域的
+// 文本。未注册先提交明示报错（声明先行，防未声明贡献）；
+// 超限/作用域数超上限报错不截断。
 func (a *App) SetPluginPreambleText(pluginID, name string, sessionID int, text string) error {
+	return a.setPluginPreambleText(pluginID, name, sessionID, 0, text)
+}
+
+// SetPluginPreambleTextForBot 预提交 agent 侧段文本:只许作用于
+// botID 名下存在的会话(sessionID 必须 >0 且归属该机器人),
+// 不能给别的机器人/会话塞注入,也不能写全局段串到全部机器人。
+func (a *App) SetPluginPreambleTextForBot(pluginID, name string, sessionID, botID int, text string) error {
+	if botID <= 0 || sessionID <= 0 {
+		return fmt.Errorf("preamble.set: agent 侧提交需要归属机器人与绑定会话（botID=%d sessionId=%d）", botID, sessionID)
+	}
+	s := a.SessionByID(sessionID)
+	if s == nil {
+		return fmt.Errorf("preamble.set: 会话 %d 不存在，文本未提交", sessionID)
+	}
+	if s.BotID != botID {
+		return fmt.Errorf("preamble.set: 会话 %d 归属机器人 %d，与提交方机器人 %d 不一致，文本未提交", sessionID, s.BotID, botID)
+	}
+	return a.setPluginPreambleText(pluginID, name, sessionID, botID, text)
+}
+
+func (a *App) setPluginPreambleText(pluginID, name string, sessionID, ownerBot int, text string) error {
 	pluginID = strings.TrimSpace(pluginID)
 	name = strings.TrimSpace(name)
 	text = strings.TrimSpace(text)
+	if sessionID < 0 {
+		return fmt.Errorf("preamble.set: sessionId %d 非法（0=全部会话，>0=指定会话）", sessionID)
+	}
+	if sessionID > 0 && a.SessionByID(sessionID) == nil {
+		return fmt.Errorf("preamble.set: 会话 %d 不存在，文本未提交", sessionID)
+	}
 	if n := len([]rune(text)); n > PluginPreambleTextMaxRunes {
 		return fmt.Errorf("preamble.set: text %d 字超过上限 %d", n, PluginPreambleTextMaxRunes)
 	}
@@ -325,25 +405,89 @@ func (a *App) SetPluginPreambleText(pluginID, name string, sessionID int, text s
 		return fmt.Errorf("preamble.set: 插件 %s 的段 %q 未注册，先 preamble.register 声明段名/顺序带/适用模式", pluginID, name)
 	}
 	if entry.texts == nil {
-		entry.texts = map[int]string{}
+		entry.texts = map[int]preambleText{}
 	}
 	if text == "" {
 		delete(entry.texts, sessionID)
 		return nil
 	}
-	entry.texts[sessionID] = text
+	if _, exists := entry.texts[sessionID]; !exists &&
+		len(entry.texts) >= PluginPreambleMaxTextsPerSection {
+		return fmt.Errorf("preamble.set: 段 %q 已有 %d 个文本作用域，超过上限 %d（先撤回不用的 sessionId）",
+			name, len(entry.texts), PluginPreambleMaxTextsPerSection)
+	}
+	entry.texts[sessionID] = preambleText{text: text, botID: ownerBot}
 	return nil
 }
 
-// RemovePluginContributions 回收一个插件的全部贡献登记
-// （preamble 声明与预提交文本；已归集未收尾的汇报段保留到
-// 本轮收尾——内容已提交，不因卸载中途消失）。UI 插件卸载时
-// 由插件宿主调用。
+// RemovePluginContributions 回收一个插件的全部贡献登记（桌面+
+// agent 来源一并;全局停用时调用）。已归集未收尾的汇报段保留
+// 到本轮收尾——内容已提交，不因停用中途消失。
 func (a *App) RemovePluginContributions(pluginID string) {
 	a.contribMu.Lock()
 	defer a.contribMu.Unlock()
 	for key, entry := range a.preambleSections {
 		if entry.decl.PluginID == pluginID {
+			delete(a.preambleSections, key)
+		}
+	}
+}
+
+// RemoveUIPreambleContributions 回收一个插件的桌面来源登记
+// (UI 插件卸载时由插件宿主调用):摘桌面来源与桌面提交的文本;
+// 同 id 还有 agent 来源活着时段保留,不误杀机器人进程的登记。
+func (a *App) RemoveUIPreambleContributions(pluginID string) {
+	a.contribMu.Lock()
+	defer a.contribMu.Unlock()
+	for key, entry := range a.preambleSections {
+		if entry.decl.PluginID != pluginID {
+			continue
+		}
+		entry.ui = false
+		for sid, t := range entry.texts {
+			if t.botID == 0 {
+				delete(entry.texts, sid)
+			}
+		}
+		if !entry.hasSource() {
+			delete(a.preambleSections, key)
+		}
+	}
+}
+
+// RemoveAgentPreambleForBot 回收某机器人 agent 进程的全部段
+// 登记(进程退出/停止/机器人移除时调用):摘该机器人来源与它
+// 提交的文本;还有桌面/别的机器人来源时段保留。
+func (a *App) RemoveAgentPreambleForBot(botID int) {
+	a.removeAgentPreamble(botID, "")
+}
+
+// RemoveBotPluginPreamble 回收某机器人名下单个插件的 agent
+// 登记(该机器人停用此插件/配置移除时调用)。
+func (a *App) RemoveBotPluginPreamble(botID int, pluginID string) {
+	a.removeAgentPreamble(botID, pluginID)
+}
+
+func (a *App) removeAgentPreamble(botID int, pluginID string) {
+	if botID <= 0 {
+		return
+	}
+	a.contribMu.Lock()
+	defer a.contribMu.Unlock()
+	for key, entry := range a.preambleSections {
+		if pluginID != "" && entry.decl.PluginID != pluginID {
+			continue
+		}
+		if !entry.agentBots[botID] {
+			continue
+		}
+		delete(entry.agentBots, botID)
+		for sid, t := range entry.texts {
+			if t.botID == botID {
+				delete(entry.texts, sid)
+			}
+		}
+		if !entry.hasSource() {
 			delete(a.preambleSections, key)
 		}
 	}
@@ -361,7 +505,7 @@ func (a *App) pluginPreambleText(sum TurnSummary) string {
 			continue
 		}
 		cp := *entry
-		cp.texts = map[int]string{}
+		cp.texts = map[int]preambleText{}
 		for k, v := range entry.texts {
 			cp.texts[k] = v
 		}
@@ -408,10 +552,10 @@ func (a *App) pluginPreambleText(sum TurnSummary) string {
 // 兜底），否则预提交文本（会话专属优先于全局）。
 func (a *App) preambleEntryText(entry *pluginPreambleEntry, sum TurnSummary) (string, error) {
 	if entry.provider == nil {
-		if text, ok := entry.texts[sum.SessionID]; ok {
-			return text, nil
+		if t, ok := entry.texts[sum.SessionID]; ok {
+			return t.text, nil
 		}
-		return entry.texts[0], nil
+		return entry.texts[0].text, nil
 	}
 	type result struct {
 		text string

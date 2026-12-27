@@ -104,3 +104,27 @@ func TestDropQueued(t *testing.T) {
 		t.Fatalf("移除后应只剩第二条: %+v", a.Sessions[0].Queue)
 	}
 }
+
+// OnUI 超时即取消:排队闭包迟到执行时不跑 fn(防串轮/迟到副作用),
+// 正常派发仍执行并返回 true。
+func TestOnUIWithinTimeoutCancelsQueuedFn(t *testing.T) {
+	var queued func()
+	a := &App{}
+	a.SetDispatch(func(fn func()) { queued = fn })
+	ran := false
+	if a.OnUIWithin(func() { ran = true }, 10*time.Millisecond) {
+		t.Fatal("UI 未执行应超时返回 false")
+	}
+	if queued == nil {
+		t.Fatal("闭包应已排队")
+	}
+	queued() // UI 线程迟到轮到它
+	if ran {
+		t.Fatal("超时取消后排队闭包不应再执行 fn")
+	}
+	// 正常路径:派发即执行。
+	a.SetDispatch(func(fn func()) { fn() })
+	if !a.OnUIWithin(func() { ran = true }, time.Second) || !ran {
+		t.Fatal("正常派发应执行并返回 true")
+	}
+}

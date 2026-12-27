@@ -233,7 +233,8 @@ preamble/汇报文案嗅探(文案会变,字段是契约):
   判断具体会话用它自己的 `execMode`。
 - `kind`:`"main"` 主会话 / `"side"` 旁聊 / `"task"` 编排托管任务会话。
 - `brief`:机器人模式最近一轮的任务契约只读投影,AGENT 模式与无契约时
-  **缺省**(字段不存在,不是空对象,不伪造)。形状:
+  **缺省**(字段不存在,不是空对象,不伪造)。只认最近一轮:最近一轮
+  无契约时缺省,不回扫展示更早轮次的过期契约。形状:
   `{goal, kind, deliverables:[{id,text,kind}], acceptance:[{id,text,kind}],
   boundaries:[string], decisions:[string]}`;`kind` 是契约分类
   `change`/`analysis`/`answer`,条目 id(`D1`/`A1`…)与 plan 的
@@ -249,8 +250,8 @@ preamble/汇报文案嗅探(文案会变,字段是契约):
 brief,无契约时 props 无 brief 键)、宿主 `session` 事件(当前会话切换
 或其模式/契约变化时推 `{id,title,execMode,kind,brief?}`)。agent 侧
 工具插件用 `ada:session.current()` 拿同一投影(见 `references/ts-api.md`
-§4);总线 turn 事件 attrs 带 `execMode/kind/briefGoal/briefKind` 可用
-where 过滤(见 `references/fullstack.md`)。
+§4);总线 turn 事件 attrs 带 `execMode/kind/briefKind` 可用
+where 过滤(契约目标内容不广播,见 `references/fullstack.md`)。
 
 ### 3.2 里程碑进收件箱(`host.inbox.record`)
 
@@ -260,7 +261,7 @@ where 过滤(见 `references/fullstack.md`)。
 
 ```ts
 ctx.api.call('host', 'inbox.record', {
-  pluginId: 'my-plugin',      // 固定写自己的 id,宿主核对已装载
+  pluginId: 'my-plugin',      // 写自己的 id(可省略):宿主以分发绑定的调用方身份为准核对,不一致拒绝
   kind: 'export-done',        // 本地 kind,宿主落成 plugin:my-plugin/export-done
   key: 'job-42',              // 去重键:同插件同 key 只记一次;缺省不去重
   title: '导出完成',           // 必填,≤120 字
@@ -275,9 +276,13 @@ ctx.api.call('host', 'inbox.record', {
 - `kind` 只报本地 kind(小写字母开头、字母/数字/连字符、≤32):
   带 `plugin:` 前缀或 `/` 直接拒绝——报不出宿主种类
   (done/failed…),也报不了别的插件的 kind;
-- `pluginId` 必须是已装载插件(冒充未装载 id 被拒);归属
-  当前会话的机器人,不能选目标机器人跨投;
-- 标题/正文超限报错不截断;`key` ≤64(字母/数字/._-)。
+- 身份以分发绑定的调用方插件为准:`pluginId` 与调用方不一致
+  (冒充别的已装载插件)或调用方未装载都拒绝,缺省按调用方记;
+  归属当前会话的机器人,不能选目标机器人跨投;
+- 标题/正文超限报错不截断,换行/控制字符剥成单行;`key` ≤64
+  (字母/数字/._-)。速率配额:每插件每分钟带键 ≤20 条、无键
+  ≤5 条,单插件收件箱条目 ≤40,超限明示拒绝——只报里程碑,
+  收到速率错误要退避。
 - 声明:`ui.capabilities` 加 `host.inbox.record`(权限面
   扩大,consent 重新问)。agent 侧对应面是反向方法
   `inbox.record`(见 `references/host-methods.md` §5)。
@@ -290,7 +295,7 @@ ctx.api.call('host', 'inbox.record', {
 
 ```ts
 ctx.api.call('host', 'report.section', {
-  pluginId: 'my-plugin',       // 固定写自己的 id,宿主核对已装载
+  pluginId: 'my-plugin',       // 写自己的 id(可省略),宿主以调用方身份核对
   title: '导出明细',            // ≤40 字,不能用宿主段名
   lines: ['共 3 个文件', '耗时 2 秒'],
 })
@@ -349,8 +354,11 @@ beginTurn 正在 UI 线程同步回调必然死锁;agent 侧反向通道也
   判定段之前冒充宿主说明;内置 8 段顺序不变。易变内容用
   `tail`(放最后),相对稳定用 `context`;
 - 未注册先 `set` 明示报错;文本 ≤2000 字超限报错不截断;
-  每插件 ≤4 段、全宿主 ≤16 段;同名重注册是更新声明(已提交
-  文本保留);插件卸载后登记回收,不残留注入;
+  每插件 ≤4 段、全宿主 ≤16 段、每段文本作用域 ≤32;同名
+  重注册是更新声明(已提交文本保留);插件卸载/停用后登记
+  回收,不残留注入;
+- `sessionId>0` 时会话必须存在且归属当前会话的机器人,跨
+  机器人塞注入拒绝;无当前会话只许全局段(sessionId=0);
 - 文本不随轮消费:每轮都带,发送失败下一轮仍在(与内置段同
   一注入确认/回滚口径);内容过期要自己 `set` 新文本或撤回;
 - 缓存:preamble 随用户消息以 **user 角色**拼在历史尾部,插件

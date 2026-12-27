@@ -446,6 +446,9 @@ function makeCtx(inst) {
     // 同步原生调用(在 loop goroutine 上执行);参数与返回值走 JSON;
     // Go 返回 error 时这里抛出(JS 侧 try/catch)。
     // 慢任务请用 callAsync:Go 侧跑在独立 goroutine,返回 Promise,不阻塞渲染。
+    // 分发第二参恒为 inst.plugin(组件所属插件,宿主组件为空串):
+    // 调用方身份由分发绑定,插件在 payload 里自报的 pluginId 只是
+    // 声明,宿主服务以分发身份为准核对,不能冒充别的已装载插件。
     api: {
       call(service, method, ...args) {
         requireCapability(inst, service, method)
@@ -457,7 +460,7 @@ function makeCtx(inst) {
         if (typeof fn !== 'function') {
           throw new Error('surface: 服务 ' + service + ' 没有方法 ' + method)
         }
-        return fn(JSON.stringify(args))
+        return fn(JSON.stringify(args), inst.plugin || '')
       },
       callAsync(service, method, ...args) {
         requireCapability(inst, service, method)
@@ -469,7 +472,7 @@ function makeCtx(inst) {
         if (typeof fn !== 'function') {
           throw new Error('surface: 服务 ' + service + ' 没有异步方法 ' + method + '(Expose 时会自动提供)')
         }
-        return fn(JSON.stringify(args))
+        return fn(JSON.stringify(args), inst.plugin || '')
       },
     },
     // on(event, fn):订阅 Go 侧 Notify 的广播事件;实例卸载时自动退订。

@@ -127,7 +127,9 @@ func (h *Host) addSchedule(title, cronExpr, prompt string) (ScheduleInfo, error)
 		return ScheduleInfo{}, fmt.Errorf("内容不能为空")
 	}
 	var addErr error
-	h.onUI(func() { _, addErr = h.app.AddSchedule(botID, title, cronExpr, prompt) })
+	if !h.onUI(func() { _, addErr = h.app.AddSchedule(botID, title, cronExpr, prompt) }) {
+		return ScheduleInfo{}, fmt.Errorf("宿主忙，任务未新建")
+	}
 	if addErr != nil {
 		return ScheduleInfo{}, addErr
 	}
@@ -145,7 +147,9 @@ func (h *Host) deleteSchedule(id string) (ScheduleInfo, error) {
 		return ScheduleInfo{}, fmt.Errorf("缺少任务 id")
 	}
 	var delErr error
-	h.onUI(func() { delErr = h.app.DeleteSchedule(botID, id) })
+	if !h.onUI(func() { delErr = h.app.DeleteSchedule(botID, id) }) {
+		return ScheduleInfo{}, fmt.Errorf("宿主忙，任务未删除")
+	}
 	if delErr != nil {
 		return ScheduleInfo{}, delErr
 	}
@@ -166,7 +170,9 @@ func (h *Host) toggleSchedule(id string) (ScheduleToggleResult, error) {
 		enabled bool
 		togErr  error
 	)
-	h.onUI(func() { enabled, togErr = h.app.ToggleSchedule(botID, id) })
+	if !h.onUI(func() { enabled, togErr = h.app.ToggleSchedule(botID, id) }) {
+		return ScheduleToggleResult{}, fmt.Errorf("宿主忙，任务状态未切换")
+	}
 	if togErr != nil {
 		return ScheduleToggleResult{}, togErr
 	}
@@ -190,7 +196,9 @@ func (h *Host) runSchedule(id string) (ScheduleInfo, error) {
 		return ScheduleInfo{}, fmt.Errorf("缺少任务 id")
 	}
 	var runErr error
-	h.onUI(func() { runErr = h.app.RunScheduleNow(botID, id) })
+	if !h.onUI(func() { runErr = h.app.RunScheduleNow(botID, id) }) {
+		return ScheduleInfo{}, fmt.Errorf("宿主忙，任务未运行")
+	}
 	if runErr != nil {
 		return ScheduleInfo{}, runErr
 	}

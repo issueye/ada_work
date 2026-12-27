@@ -40,6 +40,9 @@ func (s *Supervisor) rpcInboxRecord(r *instance, params json.RawMessage) (any, e
 		op  error
 	)
 	if !s.app.OnUI(func() {
+		if op = s.checkAgentPluginLoaded(r, bind.BotID, p.PluginID, "inbox.record"); op != nil {
+			return
+		}
 		out, op = s.app.RecordPluginInbox(app.PluginInboxInput{
 			PluginID: p.PluginID, Kind: p.Kind, Key: p.Key,
 			Title: p.Title, Detail: p.Detail,

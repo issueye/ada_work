@@ -88,7 +88,9 @@ func (h *Host) answerAsk(id string, answers []AskAnswer) (bool, error) {
 		})
 	}
 	var err error
-	h.onUI(func() { err = h.app.AnswerQuestion(id, out) })
+	if !h.onUI(func() { err = h.app.AnswerQuestion(id, out) }) {
+		return false, fmt.Errorf("宿主忙，回答未送达")
+	}
 	if err != nil {
 		return false, err
 	}

@@ -163,15 +163,19 @@ func (a *App) recordInbox(e InboxEntry) bool {
 	return true
 }
 
-// trimInbox 把收件箱压回上限：先丢已汇报且已读的最旧条目，实在
-// 没有可丢的才丢最旧的（待汇报条目尽量保留到汇报为止）。
+// trimInbox 把收件箱压回上限，按 inboxTrimTier 从低到高丢最旧
+// 条目：插件条目先于宿主条目被丢，宿主待汇报的需拍板/阻塞
+// 最后才丢——插件刷屏不能把宿主 decision/blocked 挤出收件箱。
 func (a *App) trimInbox() {
 	for len(a.Inbox) > inboxCap {
-		idx := -1
+		idx, tier := -1, 1<<30
 		for i, e := range a.Inbox {
-			if e != nil && e.Reported && e.Read {
-				idx = i
+			if e == nil {
+				idx, tier = i, -1
 				break
+			}
+			if t := inboxTrimTier(e); t < tier {
+				idx, tier = i, t
 			}
 		}
 		if idx < 0 {
@@ -179,6 +183,39 @@ func (a *App) trimInbox() {
 		}
 		a.Inbox = append(a.Inbox[:idx], a.Inbox[idx+1:]...)
 	}
+}
+
+// inboxTrimTier 是 trim 丢弃优先级(越小越先丢):已汇报已读
+// 最先;插件条目整体先于宿主条目;宿主待汇报需拍板/阻塞垫底。
+func inboxTrimTier(e *InboxEntry) int {
+	plugin := strings.HasPrefix(e.Kind, "plugin:")
+	switch {
+	case e.Reported && e.Read:
+		return 0
+	case plugin && (e.Reported || e.Read):
+		return 1
+	case plugin:
+		return 2
+	case e.Reported || e.Read:
+		return 3
+	case e.Kind == InboxDecision || e.Kind == InboxBlocked:
+		return 5
+	default:
+		return 4
+	}
+}
+
+// inboxPluginIDOf 从插件条目 kind(plugin:<id>/<kind>)取插件 id;
+// 非插件条目返回空串。
+func inboxPluginIDOf(e *InboxEntry) string {
+	if e == nil || !strings.HasPrefix(e.Kind, "plugin:") {
+		return ""
+	}
+	id, _, ok := strings.Cut(strings.TrimPrefix(e.Kind, "plugin:"), "/")
+	if !ok {
+		return ""
+	}
+	return id
 }
 
 // resolveInboxKey 移除一条待汇报条目（需拍板已被回答/审批/过期）。
@@ -315,10 +352,12 @@ func inboxDigestText(entries []*InboxEntry) string {
 		b.WriteString("\n- [")
 		b.WriteString(InboxKindLabel(e.Kind))
 		b.WriteString("] ")
-		b.WriteString(e.Title)
-		if e.Detail != "" {
+		// 标题/正文单行化:插件(或旧存量条目)带换行不能在合并
+		// 汇报里伪造宿主行(如另起一行冒充 [需拍板] 条目)。
+		b.WriteString(singleLineInboxText(e.Title))
+		if detail := singleLineInboxText(e.Detail); detail != "" {
 			b.WriteString(" — ")
-			b.WriteString(e.Detail)
+			b.WriteString(detail)
 		}
 	}
 	return b.String()
@@ -566,7 +605,11 @@ func inboxKeyHash(text string) string {
 //     填，插件自带的目标与会话不一致时明示拒绝，不跨机器人投递；
 //   - 去重/合并/静默时段/上限沿用收件箱既有策略（Key 去重、
 //     FlushInbox 合并汇报、inboxCap），插件不能改序/改判定；
-//   - 标题/正文限长在入口校验，超限明示报错，不静默截断。
+//   - 速率与条目配额在宿主:每插件每分钟上限(无键更严)、单
+//     插件条目配额,超限明示拒绝;trim 优先丢插件旧条目,宿主
+//     待汇报需拍板/阻塞不被刷掉;
+//   - 标题/正文限长在入口校验，超限明示报错，不静默截断;
+//     换行/控制字符剥成单行,伪造不了宿主汇报行。
 
 // PluginInboxInput 是插件里程碑的入参。Kind 是插件本地 kind
 // （小写字母开头，字母/数字/连字符，≤32），不要带 plugin: 前缀，
@@ -599,6 +642,15 @@ type PluginInboxResult struct {
 const (
 	PluginInboxTitleMax  = 120
 	PluginInboxDetailMax = 300
+	// 速率配额(每插件每分钟调用上限,含去重命中):带去重键的
+	// 里程碑可稍宽,无键每次都新增条目故更严。超限明示拒绝,
+	// 不静默丢——插件据此退避,宿主条目不被刷屏挤掉。
+	PluginInboxRatePerMinute      = 20
+	PluginInboxRateNoKeyPerMinute = 5
+	// PluginInboxMaxEntriesPerPlugin 是单插件在收件箱里的条目
+	// 配额:满额时先丢自己已汇报已读的旧条目腾位,仍满则明示
+	// 拒绝,不挤占宿主与其它插件的空间。
+	PluginInboxMaxEntriesPerPlugin = 40
 )
 
 // RecordPluginInbox 校验并记录一条插件里程碑，随后尝试合并汇报
@@ -619,14 +671,16 @@ func (a *App) RecordPluginInbox(in PluginInboxInput) (PluginInboxResult, error) 
 	if key != "" && !validPluginInboxKey(key) {
 		return PluginInboxResult{}, fmt.Errorf("inbox.record: key %q 非法（≤64，字母/数字/._-）", in.Key)
 	}
-	title := strings.TrimSpace(in.Title)
+	// 标题/正文剥换行与控制字符并折叠空白:单行化后落盘,
+	// 合并汇报里伪造不了宿主行。
+	title := singleLineInboxText(in.Title)
 	if title == "" {
 		return PluginInboxResult{}, fmt.Errorf("inbox.record: title 不能为空")
 	}
 	if n := len([]rune(title)); n > PluginInboxTitleMax {
 		return PluginInboxResult{}, fmt.Errorf("inbox.record: title %d 字超过上限 %d", n, PluginInboxTitleMax)
 	}
-	detail := strings.TrimSpace(in.Detail)
+	detail := singleLineInboxText(in.Detail)
 	if n := len([]rune(detail)); n > PluginInboxDetailMax {
 		return PluginInboxResult{}, fmt.Errorf("inbox.record: detail %d 字超过上限 %d", n, PluginInboxDetailMax)
 	}
@@ -649,12 +703,22 @@ func (a *App) RecordPluginInbox(in PluginInboxInput) (PluginInboxResult, error) 
 	if botID == 0 || a.BotByID(botID) == nil {
 		return PluginInboxResult{}, fmt.Errorf("inbox.record: 归属机器人未知（当前没有可用会话），里程碑未记录")
 	}
+	if err := a.checkPluginInboxRate(pluginID, key != ""); err != nil {
+		return PluginInboxResult{}, err
+	}
 	fullKind := "plugin:" + pluginID + "/" + kind
 	fullKey := ""
 	if key != "" {
 		fullKey = "plugin:" + pluginID + ":" + key
 	} else {
 		fullKey = fmt.Sprintf("plugin:%s:auto:%d", pluginID, a.id())
+	}
+	// 条目配额:去重命中不占新位,不查配额;新条目满额先丢
+	// 自己已汇报已读旧条目,仍满明示拒绝。
+	if !a.inboxKeyExists(fullKey) {
+		if err := a.makePluginInboxRoom(pluginID); err != nil {
+			return PluginInboxResult{}, err
+		}
 	}
 	recorded := a.recordInbox(InboxEntry{
 		Key:       fullKey,
@@ -670,6 +734,89 @@ func (a *App) RecordPluginInbox(in PluginInboxInput) (PluginInboxResult, error) 
 		a.FlushInbox()
 	}
 	return PluginInboxResult{Recorded: recorded, Kind: fullKind, Key: fullKey}, nil
+}
+
+// singleLineInboxText 把标题/正文收成单行:换行/控制字符换
+// 空格、空白折叠。插件内容进合并汇报与收件箱列表时恒是一行,
+// 伪造不了宿主条目行。
+func singleLineInboxText(text string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, text)
+	return strings.Join(strings.Fields(cleaned), " ")
+}
+
+// checkPluginInboxRate 是每插件速率配额:滑动 1 分钟窗口,带键
+// 与无键分开计数(无键更严)。超限明示拒绝并给出配额,调用
+// 本身不入窗(拒绝不延长惩罚窗口)。
+func (a *App) checkPluginInboxRate(pluginID string, hasKey bool) error {
+	limit := PluginInboxRateNoKeyPerMinute
+	bucket := pluginID + "|nokey"
+	if hasKey {
+		limit = PluginInboxRatePerMinute
+		bucket = pluginID + "|key"
+	}
+	now := a.now()
+	a.contribMu.Lock()
+	defer a.contribMu.Unlock()
+	if a.inboxPluginRate == nil {
+		a.inboxPluginRate = map[string][]time.Time{}
+	}
+	cutoff := now.Add(-time.Minute)
+	kept := a.inboxPluginRate[bucket][:0]
+	for _, at := range a.inboxPluginRate[bucket] {
+		if at.After(cutoff) {
+			kept = append(kept, at)
+		}
+	}
+	if len(kept) >= limit {
+		a.inboxPluginRate[bucket] = kept
+		return fmt.Errorf("inbox.record: 插件 %s 里程碑速率超限（每分钟上限 %d 条%s），本条未记录，请退避后重试",
+			pluginID, limit, map[bool]string{true: "", false: "，无去重键更严"}[hasKey])
+	}
+	a.inboxPluginRate[bucket] = append(kept, now)
+	return nil
+}
+
+// inboxKeyExists 报告去重键是否已在收件箱。
+func (a *App) inboxKeyExists(key string) bool {
+	for _, e := range a.Inbox {
+		if e != nil && e.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// makePluginInboxRoom 给插件新条目腾配额位:未满直接放行;满额
+// 先丢自己已汇报且已读的最旧条目,丢完仍满明示拒绝(不挤宿主
+// 与其它插件条目)。
+func (a *App) makePluginInboxRoom(pluginID string) error {
+	count := 0
+	for _, e := range a.Inbox {
+		if inboxPluginIDOf(e) == pluginID {
+			count++
+		}
+	}
+	for count >= PluginInboxMaxEntriesPerPlugin {
+		idx := -1
+		for i, e := range a.Inbox {
+			if inboxPluginIDOf(e) == pluginID && e.Reported && e.Read {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return fmt.Errorf("inbox.record: 插件 %s 在收件箱已有 %d 条，达到每插件配额 %d（待汇报/未读条目未清），本条未记录",
+				pluginID, count, PluginInboxMaxEntriesPerPlugin)
+		}
+		a.Inbox = append(a.Inbox[:idx], a.Inbox[idx+1:]...)
+		count--
+	}
+	return nil
 }
 
 func validPluginInboxID(id string) bool {

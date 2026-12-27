@@ -70,8 +70,9 @@ type Surface struct {
 	// 只注册不渲染,声明无效果;接线后它是在用户输入区面板里
 	// 新增一个可点入口并拿到当前会话回调,属权限面扩大——新增/
 	// 改名指令都要重新 consent,agent 不能自己批准。条目形如
-	// "<component>" 或 "<component>:<title>"(改标题也算变化,
-	// 防借已同意指令换文案冒充内置指令)。
+	// "<component>" 或 "<component>:<title>":<description>"
+	// (引号定界防拼接碰撞;改标题或改说明都算变化,防借已
+	// 同意指令换文案冒充内置指令)。
 	Commands []string `json:"commands,omitempty"`
 }
 
@@ -95,8 +96,10 @@ func SurfaceOf(m *plugin.Manifest) Surface {
 			continue
 		}
 		entry := slot.Component
-		if title := strings.TrimSpace(slot.Title); title != "" {
-			entry += ":" + title
+		title := strings.TrimSpace(slot.Title)
+		desc := strings.TrimSpace(slot.Description)
+		if title != "" || desc != "" {
+			entry += fmt.Sprintf(":%q:%q", title, desc)
 		}
 		s.Commands = append(s.Commands, entry)
 	}

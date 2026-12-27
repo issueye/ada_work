@@ -84,6 +84,18 @@ func (a *App) SetPluginEnabled(id string, enabled bool) (bool, error) {
 		a.Prefs.DisabledPlugins = old
 		return true, err
 	}
+	if !enabled {
+		// 配置移除即回收 preamble 登记:桌面来源摘掉,agent 来源
+		// 按机器人有效状态摘(显式开覆盖全局关的机器人保留)。
+		// 已运行进程的装配不受影响(见文件头),但桌面注入面
+		// 不再给已停用插件留段。
+		a.RemoveUIPreambleContributions(id)
+		for _, b := range a.Bots {
+			if b != nil && !a.EffectivePluginEnabled(b, id) {
+				a.RemoveBotPluginPreamble(b.ID, id)
+			}
+		}
+	}
 	return true, nil
 }
 
@@ -154,6 +166,11 @@ func (a *App) SetBotPluginOverride(botID int, pluginID string, override PluginOv
 	if err := a.SaveState(); err != nil {
 		b.PluginOverrides = old
 		return true, err
+	}
+	if !a.EffectivePluginEnabled(b, pluginID) {
+		// 该机器人有效停用(显式关,或回到跟随且全局关):回收它
+		// 名下此插件的 agent 段登记,不残留注入。
+		a.RemoveBotPluginPreamble(botID, pluginID)
 	}
 	return true, nil
 }

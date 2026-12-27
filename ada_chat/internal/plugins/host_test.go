@@ -309,7 +309,7 @@ func TestHostBusPluginSubscribe(t *testing.T) {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
 
-	sub, err := h.busSubscribe(BusSubscribeInput{PluginID: "bus-panel", Topic: "topic/#"})
+	sub, err := h.busSubscribe("bus-panel", BusSubscribeInput{PluginID: "bus-panel", Topic: "topic/#"})
 	if err != nil {
 		t.Fatalf("订阅失败: %v", err)
 	}
@@ -317,26 +317,26 @@ func TestHostBusPluginSubscribe(t *testing.T) {
 		t.Fatalf("订阅返回不符: %+v", sub)
 	}
 	// 控制命名空间对 UI 插件开放（只读诊断），非法过滤器仍拒绝。
-	if _, err := h.busSubscribe(BusSubscribeInput{PluginID: "bus-panel", Topic: "sys/bus/#"}); err != nil {
+	if _, err := h.busSubscribe("bus-panel", BusSubscribeInput{PluginID: "bus-panel", Topic: "sys/bus/#"}); err != nil {
 		t.Fatalf("sys/bus/# 应可订阅: %v", err)
 	}
-	if _, err := h.busSubscribe(BusSubscribeInput{PluginID: "bus-panel", Topic: "sys//x"}); err == nil {
+	if _, err := h.busSubscribe("bus-panel", BusSubscribeInput{PluginID: "bus-panel", Topic: "sys//x"}); err == nil {
 		t.Fatalf("非法过滤器应拒绝")
 	}
 
 	if _, err := a.BusPublish(1, 1, bus.PublishRequest{Topic: "topic/x", Text: "事件"}); err != nil {
 		t.Fatalf("发布失败: %v", err)
 	}
-	out, err := h.busPoll(BusPollInput{PluginID: "bus-panel", SubscriptionID: sub.ID, Limit: 5})
+	out, err := h.busPoll("bus-panel", BusPollInput{PluginID: "bus-panel", SubscriptionID: sub.ID, Limit: 5})
 	if err != nil || len(out.Messages) != 1 || out.Messages[0].Text != "事件" {
 		t.Fatalf("poll 结果不符: %+v err=%v", out, err)
 	}
-	if ok, err := h.busUnsubscribe(BusUnsubscribeInput{PluginID: "bus-panel", SubscriptionID: sub.ID}); err != nil || !ok {
+	if ok, err := h.busUnsubscribe("bus-panel", BusUnsubscribeInput{PluginID: "bus-panel", SubscriptionID: sub.ID}); err != nil || !ok {
 		t.Fatalf("取消订阅失败: %v %v", ok, err)
 	}
 
 	// 再订阅一条，停机时随运行时一起回收。
-	if _, err := h.busSubscribe(BusSubscribeInput{PluginID: "bus-panel", Topic: "topic/+/x"}); err != nil {
+	if _, err := h.busSubscribe("bus-panel", BusSubscribeInput{PluginID: "bus-panel", Topic: "topic/+/x"}); err != nil {
 		t.Fatalf("重新订阅失败: %v", err)
 	}
 	h.Stop()

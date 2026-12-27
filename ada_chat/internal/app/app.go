@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ada_chat/internal/bus"
@@ -682,9 +683,13 @@ type App struct {
 	contribMu        sync.Mutex
 	pendingReport    map[reportTurnKey][]ReportSection
 	preambleSections map[string]*pluginPreambleEntry
-	runLoaded        map[int]bool
-	runStates        map[int]map[int]*RunState
-	runSeq           map[int]int64
+	// inboxPluginRate 是插件 inbox.record 的每插件速率窗口
+	// (pluginId → 窗口内调用时刻,见 task_inbox.go 限流口径);
+	// 与贡献登记共用 contribMu,只在内存,重启清零。
+	inboxPluginRate map[string][]time.Time
+	runLoaded       map[int]bool
+	runStates       map[int]map[int]*RunState
+	runSeq          map[int]int64
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。
@@ -814,20 +819,31 @@ func (a *App) OnUI(fn func()) bool {
 
 // OnUIWithin 是带自定义超时的 OnUI。bus.drain 站在模型请求的关键路径上，
 // 不能用 5 秒把一次 llm/request 拖住；超时后调用方跳过本次注入。
+//
+// 超时即取消:排队闭包迟到被 UI 线程执行时先查取消标记,不再
+// 执行 fn——否则调用方已报「未执行/跳过」,副作用却迟到落地
+// (串轮、竞态写捕获变量)。竞态口径:fn 已开始执行时超时返回
+// false,fn 仍跑完(打不断 UI 线程),调用方不得假设副作用绝对
+// 没发生;fn 未开始就绝不开始。
 func (a *App) OnUIWithin(fn func(), timeout time.Duration) bool {
 	if a.dispatch == nil {
 		fn()
 		return true
 	}
-	done := make(chan struct{})
+	var canceled atomic.Bool
+	done := make(chan struct{}, 1)
 	a.dispatch(func() {
+		if canceled.Load() {
+			return
+		}
 		fn()
-		close(done)
+		done <- struct{}{}
 	})
 	select {
 	case <-done:
 		return true
 	case <-time.After(timeout):
+		canceled.Store(true)
 		return false
 	}
 }
@@ -2270,6 +2286,13 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		}
 		if len(ev.Tags) > 0 {
 			call.Tags = append([]string(nil), ev.Tags...)
+		}
+		if ev.ReadOnly != nil {
+			ro := *ev.ReadOnly
+			call.ReadOnly = &ro
+		}
+		if ev.Source != "" {
+			call.Source = ev.Source
 		}
 		if ev.Args != "" {
 			call.Args = ev.Args

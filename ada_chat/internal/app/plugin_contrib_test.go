@@ -233,12 +233,12 @@ func TestPluginPreambleProviderFailureNotBlocking(t *testing.T) {
 	}, func(sum TurnSummary) (string, error) {
 		got = sum
 		return "摘要驱动文本", nil
-	}); err != nil {
+	}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.registerPluginPreamble(PluginPreambleDecl{
 		PluginID: "demo", Name: "broken", Band: PreambleBandTail, Modes: PreambleModesBoth,
-	}, func(TurnSummary) (string, error) { return "", errors.New("上游不可用") }); err != nil {
+	}, func(TurnSummary) (string, error) { return "", errors.New("上游不可用") }, 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.registerPluginPreamble(PluginPreambleDecl{
@@ -246,7 +246,7 @@ func TestPluginPreambleProviderFailureNotBlocking(t *testing.T) {
 	}, func(TurnSummary) (string, error) {
 		time.Sleep(2 * time.Second)
 		return "太晚", nil
-	}); err != nil {
+	}, 0); err != nil {
 		t.Fatal(err)
 	}
 	ctx := &TurnContext{App: a, Session: s, Bot: a.Bots[0],
@@ -272,5 +272,131 @@ func TestPluginPreambleProviderFailureNotBlocking(t *testing.T) {
 	// 内置注册表不变:插件段不进 turnPreambleSections。
 	if names := preambleSectionNames(); len(names) != 8 || names[3] != "brief" {
 		t.Fatalf("内置 8 段顺序不应变: %v", names)
+	}
+}
+
+// preamble.set 的 sessionId 校验:负数/不存在拒绝,agent 侧只许
+// 自己机器人名下会话;每段文本作用域有上限。
+func TestPluginPreambleSessionValidationAndTextCap(t *testing.T) {
+	a, s, _ := contribApp(ExecModeRobot)
+	a.Bots = append(a.Bots, &Bot{ID: 2, Name: "别人"})
+	a.Sessions = append(a.Sessions, &Session{ID: 20, BotID: 2, Kind: SessionKindMain})
+	decl := PluginPreambleDecl{PluginID: "demo", Name: "ctx", Band: PreambleBandContext, Modes: PreambleModesBoth}
+	if err := a.RegisterPluginPreambleSectionForBot(decl, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetPluginPreambleText("demo", "ctx", -1, "x"); err == nil {
+		t.Fatal("负 sessionId 应拒绝")
+	}
+	if err := a.SetPluginPreambleText("demo", "ctx", 999, "x"); err == nil ||
+		!strings.Contains(err.Error(), "不存在") {
+		t.Fatalf("不存在会话应拒绝: %v", err)
+	}
+	if err := a.SetPluginPreambleTextForBot("demo", "ctx", 20, 1, "串机器人"); err == nil ||
+		!strings.Contains(err.Error(), "不一致") {
+		t.Fatalf("agent 侧跨机器人会话应拒绝: %v", err)
+	}
+	if err := a.SetPluginPreambleTextForBot("demo", "ctx", 0, 1, "全局"); err == nil {
+		t.Fatal("agent 侧不应写全局段")
+	}
+	if err := a.SetPluginPreambleTextForBot("demo", "ctx", s.ID, 1, "本机器人"); err != nil {
+		t.Fatalf("本机器人会话应放行: %v", err)
+	}
+	// 作用域上限:塞满后新 sessionId 拒绝,更新已有放行。
+	for i := 0; i < PluginPreambleMaxTextsPerSection; i++ {
+		sid := 1000 + i
+		a.Sessions = append(a.Sessions, &Session{ID: sid, BotID: 1})
+		if err := a.SetPluginPreambleText("demo", "ctx", sid, "文本"); err != nil {
+			if i == PluginPreambleMaxTextsPerSection-1 {
+				break // 已有 s.ID 一份,最后一个名额可能已满
+			}
+			t.Fatalf("上限内作用域应放行(i=%d): %v", i, err)
+		}
+	}
+	a.Sessions = append(a.Sessions, &Session{ID: 2000, BotID: 1})
+	if err := a.SetPluginPreambleText("demo", "ctx", 2000, "超额"); err == nil ||
+		!strings.Contains(err.Error(), "上限") {
+		t.Fatalf("作用域超上限应拒绝: %v", err)
+	}
+	if err := a.SetPluginPreambleText("demo", "ctx", s.ID, "更新"); err != nil {
+		t.Fatalf("更新已有作用域不应受上限挡: %v", err)
+	}
+}
+
+// agent 段登记回收:进程退出(按机器人)/配置停用(全局与每机器
+// 人)后不残留注入;桌面与 agent 双来源互不误杀。
+func TestPluginPreambleAgentReclaim(t *testing.T) {
+	a, s, _ := contribApp(ExecModeRobot)
+	decl := PluginPreambleDecl{PluginID: "demo", Name: "ctx", Band: PreambleBandContext, Modes: PreambleModesBoth}
+	preamble := func() string {
+		ctx := &TurnContext{App: a, Session: s, Bot: a.Bots[0],
+			Message: &Message{ID: 70, ExecMode: ExecModeRobot}, Text: "继续"}
+		return ctx.Preamble()
+	}
+	// agent 注册+提交,进程退出回收后消失。
+	if err := a.RegisterPluginPreambleSectionForBot(decl, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetPluginPreambleTextForBot("demo", "ctx", s.ID, 1, "agent 文本"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(preamble(), "agent 文本") {
+		t.Fatal("回收前应注入")
+	}
+	a.RemoveAgentPreambleForBot(1)
+	if strings.Contains(preamble(), "agent 文本") {
+		t.Fatal("进程退出回收后不应残留注入")
+	}
+	if err := a.SetPluginPreambleTextForBot("demo", "ctx", s.ID, 1, "复活"); err == nil {
+		t.Fatal("回收后未重新注册不应能提交")
+	}
+
+	// 双来源:桌面卸载不误杀 agent,agent 回收不误杀桌面。
+	if err := a.RegisterPluginPreambleSection(decl); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RegisterPluginPreambleSectionForBot(decl, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetPluginPreambleText("demo", "ctx", 0, "桌面文本"); err != nil {
+		t.Fatal(err)
+	}
+	a.RemoveUIPreambleContributions("demo")
+	if strings.Contains(preamble(), "桌面文本") {
+		t.Fatal("桌面来源文本应随卸载回收")
+	}
+	if err := a.SetPluginPreambleTextForBot("demo", "ctx", s.ID, 1, "agent 还在"); err != nil {
+		t.Fatalf("agent 来源不应被桌面卸载误杀: %v", err)
+	}
+	if !strings.Contains(preamble(), "agent 还在") {
+		t.Fatal("agent 文本应继续注入")
+	}
+	// 每机器人停用回收该机器人登记。
+	a.RemoveBotPluginPreamble(1, "demo")
+	if strings.Contains(preamble(), "agent 还在") {
+		t.Fatal("每机器人停用回收后不应残留")
+	}
+}
+
+// 配置停用路径回收:全局停用摘桌面+有效停用机器人的 agent 登
+// 记,显式开的机器人保留;每机器人显式关摘自己的。
+func TestPluginPreambleReclaimOnDisableConfig(t *testing.T) {
+	a, s, _ := contribApp(ExecModeRobot)
+	restore := SetStatePath(t.TempDir() + "/state.json")
+	defer restore()
+	decl := PluginPreambleDecl{PluginID: "demo", Name: "ctx", Band: PreambleBandContext, Modes: PreambleModesBoth}
+	if err := a.RegisterPluginPreambleSectionForBot(decl, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetPluginPreambleTextForBot("demo", "ctx", s.ID, 1, "文本"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetBotPluginOverride(1, "demo", OverrideOff); err != nil {
+		t.Fatal(err)
+	}
+	ctx := &TurnContext{App: a, Session: s, Bot: a.Bots[0],
+		Message: &Message{ID: 71, ExecMode: ExecModeRobot}, Text: "继续"}
+	if strings.Contains(ctx.Preamble(), "【插件上下文 · ctx") {
+		t.Fatal("每机器人显式关后不应残留注入")
 	}
 }

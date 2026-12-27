@@ -3,6 +3,7 @@ package rt_test
 // 插件最小闭环:装载/卸载、模块命名空间、能力白名单、事件前缀、槽位视图。
 
 import (
+	"context"
 	"sync"
 
 	"fmt"
@@ -104,7 +105,11 @@ func TestPluginLifecycle(t *testing.T) {
 		hostEvents = append(hostEvents, name)
 		mu.Unlock()
 	})
-	if err := r.Expose("host", "greet", func() string { return "hi-alpha" }); err != nil {
+	// greet 回显分发绑定的 caller:插件 payload 没带身份,宿主
+	// 拿到的必须是组件所属插件 alpha(身份绑定在分发层)。
+	if err := r.Expose("host", "greet", func(ctx context.Context) string {
+		return "hi-" + rt.CallerPluginID(ctx)
+	}); err != nil {
 		t.Fatalf("Expose greet: %v", err)
 	}
 	if err := r.Expose("host", "secret", func() string { return "should-not-call" }); err != nil {

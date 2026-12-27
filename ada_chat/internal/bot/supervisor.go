@@ -1299,11 +1299,24 @@ func (s *Supervisor) failed(r *instance, reason string) {
 	s.dropped(r, reason, false)
 }
 
+// removeAgentPreamble 回收成员机器人 agent 侧 preamble 登记:
+// 进程没了,段声明与预提交文本不能残留注入后续轮次(插件重启
+// 后重新 register/set)。
+func (s *Supervisor) removeAgentPreamble(members map[int]struct{}) {
+	if s.app == nil {
+		return
+	}
+	for id := range members {
+		s.app.RemoveAgentPreambleForBot(id)
+	}
+}
+
 // dropped 收尾一个不再可用的实例:摘出实例表、关连接、杀进程、结束在途轮次,
 // 最后按保活策略安排重启。fatal 表示「重试也不会成功」的配置类失败。
 func (s *Supervisor) dropped(r *instance, reason string, fatal bool) {
 	already := r.stopping.Swap(true)
 	members := s.membersSnapshot(r)
+	s.removeAgentPreamble(members)
 	if !already {
 		log.Printf("[bot] %s 退出: %s(成员 %d 个)", redactKey(r.key), reason, len(members))
 		s.removeInstance(r)
@@ -2023,6 +2036,9 @@ func (s *Supervisor) Stop(id int) error {
 	}
 	if r == nil {
 		s.mu.Unlock()
+		if s.app != nil {
+			s.app.RemoveAgentPreambleForBot(id)
+		}
 		s.dropMember(id)
 		// 主动停止是明确的「不要再跑」:清掉重试展示,别让界面停在「X 秒后重启」。
 		s.setRetry(map[int]struct{}{id: {}}, 0, time.Time{}, "")
@@ -2035,6 +2051,9 @@ func (s *Supervisor) Stop(id int) error {
 		r.stopping.Store(true)
 	}
 	s.mu.Unlock()
+	if s.app != nil {
+		s.app.RemoveAgentPreambleForBot(id)
+	}
 	s.dropMember(id)
 	s.setRetry(map[int]struct{}{id: {}}, 0, time.Time{}, "")
 	if !last {
@@ -2071,6 +2090,7 @@ func (s *Supervisor) Close() error {
 	}
 	s.mu.Unlock()
 	for _, r := range runs {
+		s.removeAgentPreamble(s.membersSnapshot(r))
 		if r.rpc != nil {
 			_ = r.rpc.Close()
 		}
@@ -2116,6 +2136,7 @@ func (s *Supervisor) removeInstance(r *instance) {
 func (s *Supervisor) drop(r *instance) {
 	s.removeInstance(r)
 	r.stopping.Store(true)
+	s.removeAgentPreamble(s.membersSnapshot(r))
 }
 
 func errText(err error) string {

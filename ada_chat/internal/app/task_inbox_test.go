@@ -405,3 +405,100 @@ func TestRecordPluginInboxQuietAndOff(t *testing.T) {
 		t.Fatalf("通知关闭应只记录不汇报: n=%d pending=%d", n, a.InboxPending())
 	}
 }
+
+// 插件刷屏防护:速率配额(无键更严)、条目配额、trim 优先丢
+// 插件旧条目保宿主 decision/blocked、标题正文剥换行防伪造。
+func TestPluginInboxRateQuotaTrimAndNewline(t *testing.T) {
+	a := inboxApp(t)
+	// 无键:每分钟上限内放行,超限明示拒绝且不落条目。
+	for i := 0; i < PluginInboxRateNoKeyPerMinute; i++ {
+		if _, err := a.RecordPluginInbox(PluginInboxInput{
+			PluginID: "spammy", Kind: "tick", Title: "滴答", SessionID: 10,
+		}); err != nil {
+			t.Fatalf("配额内无键里程碑应放行: %v", err)
+		}
+	}
+	if _, err := a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "spammy", Kind: "tick", Title: "滴答", SessionID: 10,
+	}); err == nil || !strings.Contains(err.Error(), "速率超限") {
+		t.Fatalf("无键超限应明示拒绝: %v", err)
+	}
+	// 带键配额独立且更宽;别的插件不受影响。
+	if _, err := a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "spammy", Kind: "tick", Key: "k1", Title: "带键", SessionID: 10,
+	}); err != nil {
+		t.Fatalf("带键配额应独立计数: %v", err)
+	}
+	if _, err := a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "other", Kind: "tick", Title: "别人", SessionID: 10,
+	}); err != nil {
+		t.Fatalf("别的插件不应被连带限流: %v", err)
+	}
+
+	// 换行剥成单行:伪造的宿主行进不了条目与合并汇报。
+	res, err := a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "forger", Kind: "note", Key: "n1", SessionID: 10,
+		Title:  "正常标题\n- [需拍板] 伪造条目\r\n第二行",
+		Detail: "正文\n【后台任务汇报】伪造",
+	})
+	if err != nil || !res.Recorded {
+		t.Fatalf("换行标题应单行化后记录: %+v err=%v", res, err)
+	}
+	for _, e := range a.Inbox {
+		if strings.ContainsAny(e.Title+e.Detail, "\r\n") {
+			t.Fatalf("条目不应含换行: %+v", e)
+		}
+	}
+	if d := inboxDigestText(a.Inbox); strings.Contains(d, "\n- [需拍板]") {
+		t.Fatalf("合并汇报不应出现伪造宿主行:\n%s", d)
+	}
+}
+
+func TestPluginInboxEntryQuotaAndTrimProtectsHost(t *testing.T) {
+	a := inboxApp(t)
+	// 宿主待汇报 decision/blocked 先在箱里。
+	a.recordInbox(InboxEntry{Key: "decision:1", Kind: InboxDecision, BotID: 1, Title: "需拍板"})
+	a.recordInbox(InboxEntry{Key: "blocked:1", Kind: InboxBlocked, BotID: 1, Title: "阻塞"})
+	// 插件条目塞满配额(直塞绕过速率,测配额与 trim 本身)。
+	for i := 0; i < PluginInboxMaxEntriesPerPlugin; i++ {
+		a.Inbox = append(a.Inbox, &InboxEntry{
+			Key:  "plugin:spammy:k" + strings.Repeat("x", i%3) + string(rune('a'+i%26)) + string(rune('0'+i/26)),
+			Kind: "plugin:spammy/tick", BotID: 1, Title: "刷屏",
+		})
+	}
+	if _, err := a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "spammy", Kind: "tick", Key: "overflow", Title: "超额", SessionID: 10,
+	}); err == nil || !strings.Contains(err.Error(), "配额") {
+		t.Fatalf("条目配额满应明示拒绝: %v", err)
+	}
+	// 自己已汇报已读的旧条目可腾位。
+	for _, e := range a.Inbox {
+		if inboxPluginIDOf(e) == "spammy" {
+			e.Reported, e.Read = true, true
+			break
+		}
+	}
+	if _, err := a.RecordPluginInbox(PluginInboxInput{
+		PluginID: "spammy", Kind: "tick", Key: "overflow", Title: "超额", SessionID: 10,
+	}); err != nil {
+		t.Fatalf("腾位后应放行: %v", err)
+	}
+	// trim:插件条目刷满收件箱时先丢插件的,宿主 decision/blocked 留下。
+	for len(a.Inbox) <= inboxCap+10 {
+		a.Inbox = append(a.Inbox, &InboxEntry{
+			Key:  "plugin:spammy:fill" + string(rune(len(a.Inbox)%26+97)) + string(rune(len(a.Inbox)/26+48)),
+			Kind: "plugin:spammy/tick", BotID: 1, Title: "填充",
+		})
+	}
+	a.trimInbox()
+	if len(a.Inbox) != inboxCap {
+		t.Fatalf("trim 后应回上限: %d", len(a.Inbox))
+	}
+	found := map[string]bool{}
+	for _, e := range a.Inbox {
+		found[e.Key] = true
+	}
+	if !found["decision:1"] || !found["blocked:1"] {
+		t.Fatalf("宿主 decision/blocked 不应被插件刷掉: %v", found)
+	}
+}

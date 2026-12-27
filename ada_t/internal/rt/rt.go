@@ -14,6 +14,7 @@ package rt
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -598,8 +599,8 @@ func (r *Runtime) Expose(service, method string, fn any) error {
 	}
 	ready := make(chan error, 1)
 	if !r.post(func() {
-		syncVal := r.raw.Function("api_"+service+"_"+method, 1, r.nativeServiceCall(inv))
-		asyncVal := r.raw.Function("api_"+service+"_"+method+"_async", 1, r.nativeServiceCallAsync(inv))
+		syncVal := r.raw.Function("api_"+service+"_"+method, 2, r.nativeServiceCall(inv))
+		asyncVal := r.raw.Function("api_"+service+"_"+method+"_async", 2, r.nativeServiceCallAsync(inv))
 		nameV, err1 := r.raw.FromGo(service)
 		methodV, err2 := r.raw.FromGo(method)
 		if err1 != nil || err2 != nil {
@@ -627,30 +628,48 @@ func (r *Runtime) Expose(service, method string, fn any) error {
 	}
 }
 
+// decodeServiceArgs 解析原生服务调用的入参:[argsJSON, callerPluginId]。
+// 第二参由 surface 分发按组件所属插件填(inst.plugin),不是插件
+// 代码能写的 payload——身份绑定在这里,宿主服务据此核对自报 id。
+func (r *Runtime) decodeServiceArgs(inv *serviceInvoker, args []engine.Value) ([]any, string, error) {
+	var argsJSON []byte
+	caller := ""
+	for i, arg := range args {
+		if i > 1 {
+			break
+		}
+		v, err := r.raw.ToGo(arg)
+		if err != nil {
+			return nil, "", fmt.Errorf("rt: 服务 %s.%s 的参数无法读取: %w", inv.service, inv.method, err)
+		}
+		s, _ := v.(string)
+		if i == 0 {
+			argsJSON = []byte(s)
+		} else {
+			caller = s
+		}
+	}
+	var decoded []any
+	if len(argsJSON) > 0 {
+		if err := json.Unmarshal(argsJSON, &decoded); err != nil {
+			return nil, "", fmt.Errorf("rt: 服务 %s.%s 的参数不是合法 JSON: %w", inv.service, inv.method, err)
+		}
+	}
+	return decoded, caller, nil
+}
+
 // nativeServiceCallAsync:异步版本。参数在 loop 上解析,调用跑在独立
 // goroutine,结果经 NewPromise 的 settle 回到 loop settle 掉 Promise;
 // Go error 使 Promise 以该错误拒绝(JS 侧 await/catch 收到)。
 func (r *Runtime) nativeServiceCallAsync(inv *serviceInvoker) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		var argsJSON []byte
-		if len(args) > 0 {
-			v, err := r.raw.ToGo(args[0])
-			if err != nil {
-				return engine.Undefined(), fmt.Errorf("rt: 服务 %s.%s 的参数无法读取: %w", inv.service, inv.method, err)
-			}
-			if s, ok := v.(string); ok {
-				argsJSON = []byte(s)
-			}
-		}
-		var decoded []any
-		if len(argsJSON) > 0 {
-			if err := json.Unmarshal(argsJSON, &decoded); err != nil {
-				return engine.Undefined(), fmt.Errorf("rt: 服务 %s.%s 的参数不是合法 JSON: %w", inv.service, inv.method, err)
-			}
+		decoded, caller, err := r.decodeServiceArgs(inv, args)
+		if err != nil {
+			return engine.Undefined(), err
 		}
 		p, settle := r.loop.NewPromise()
 		go func() {
-			out, err := inv.call(decoded)
+			out, err := inv.callCtx(withCallerPlugin(context.Background(), caller), decoded)
 			settle(func(rt *moejs.Runtime) (moejs.Value, error) {
 				if err != nil {
 					// settle 把返回的 error 转成 Promise 拒绝(ThrownValue)
@@ -670,27 +689,16 @@ func (r *Runtime) nativeServiceCallAsync(inv *serviceInvoker) moejs.NativeFunc {
 	}
 }
 
-// nativeServiceCall 生成一个服务方法的原生函数:入参 [argsJSON 字符串],
-// 出参为结果 JSON;Go error 直接作为 JS 异常抛出。
+// nativeServiceCall 生成一个服务方法的原生函数:入参
+// [argsJSON 字符串, callerPluginId],出参为结果 JSON;Go error
+// 直接作为 JS 异常抛出。
 func (r *Runtime) nativeServiceCall(inv *serviceInvoker) moejs.NativeFunc {
 	return func(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-		var argsJSON []byte
-		if len(args) > 0 {
-			v, err := r.raw.ToGo(args[0])
-			if err != nil {
-				return engine.Undefined(), fmt.Errorf("rt: 服务 %s.%s 的参数无法读取: %w", inv.service, inv.method, err)
-			}
-			if s, ok := v.(string); ok {
-				argsJSON = []byte(s)
-			}
+		decoded, caller, err := r.decodeServiceArgs(inv, args)
+		if err != nil {
+			return engine.Undefined(), err
 		}
-		var decoded []any
-		if len(argsJSON) > 0 {
-			if err := json.Unmarshal(argsJSON, &decoded); err != nil {
-				return engine.Undefined(), fmt.Errorf("rt: 服务 %s.%s 的参数不是合法 JSON: %w", inv.service, inv.method, err)
-			}
-		}
-		out, err := inv.call(decoded)
+		out, err := inv.callCtx(withCallerPlugin(context.Background(), caller), decoded)
 		if err != nil {
 			return engine.Undefined(), err
 		}

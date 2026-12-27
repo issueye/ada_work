@@ -113,7 +113,7 @@ func TestCommandSlotWiredAndInboxRecord(t *testing.T) {
 	}
 
 	// host.inbox.record:进收件箱、命名空间化、去重。
-	res, err := h.inboxRecord(InboxRecordInput{
+	res, err := h.inboxRecord("cmd-demo", InboxRecordInput{
 		PluginID: "cmd-demo", Kind: "export-done", Key: "job-1",
 		Title: "导出完成", Detail: "共 3 个文件",
 	})
@@ -123,19 +123,29 @@ func TestCommandSlotWiredAndInboxRecord(t *testing.T) {
 	if len(a.Inbox) != 1 || a.Inbox[0].BotID != 1 || a.Inbox[0].SessionID != 10 {
 		t.Fatalf("条目应归当前会话机器人: %+v", a.Inbox)
 	}
-	res, err = h.inboxRecord(InboxRecordInput{
+	res, err = h.inboxRecord("cmd-demo", InboxRecordInput{
 		PluginID: "cmd-demo", Kind: "export-done", Key: "job-1", Title: "导出完成",
 	})
 	if err != nil || res.Recorded || len(a.Inbox) != 1 {
 		t.Fatalf("同 Key 应去重: %+v inbox=%d err=%v", res, len(a.Inbox), err)
 	}
-	// 冒充未装载插件、非法 kind:明示拒绝。
-	if _, err := h.inboxRecord(InboxRecordInput{
+	// 冒充未装载插件、冒充已装载的别的插件、非法 kind:明示拒绝。
+	if _, err := h.inboxRecord("ghost", InboxRecordInput{
 		PluginID: "ghost", Kind: "done", Title: "冒充",
 	}); err == nil {
 		t.Fatal("未装载插件报里程碑应拒绝")
 	}
-	if _, err := h.inboxRecord(InboxRecordInput{
+	if _, err := h.inboxRecord("cmd-demo", InboxRecordInput{
+		PluginID: "bus-panel", Kind: "done", Title: "冒充已装载插件",
+	}); err == nil || !strings.Contains(err.Error(), "不一致") {
+		t.Fatalf("payload 与 caller 不一致应拒绝: %v", err)
+	}
+	if _, err := h.inboxRecord("", InboxRecordInput{
+		PluginID: "cmd-demo", Kind: "done", Title: "无分发身份",
+	}); err == nil {
+		t.Fatal("无 caller 身份不应退回自报口径")
+	}
+	if _, err := h.inboxRecord("cmd-demo", InboxRecordInput{
 		PluginID: "cmd-demo", Kind: "plugin:cmd-demo/done", Title: "冒充宿主 kind",
 	}); err == nil {
 		t.Fatal("带命名空间的 kind 应拒绝(只报本地 kind)")
