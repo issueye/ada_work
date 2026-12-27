@@ -74,15 +74,15 @@ func (w *winInput) imageBitmap(nodeID, src string) (*ui.Bitmap, error) {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(src))
 	key := nodeID + ":" + strconv.FormatUint(h.Sum64(), 16)
-	w.mu.Lock()
+	w.imgMu.Lock()
 	if entry := w.images[key]; entry != nil && entry.src == src {
-		w.imageSeq++
-		entry.used = w.imageSeq
+		w.imgSeq++
+		entry.used = w.imgSeq
 		bmp := entry.bmp
-		w.mu.Unlock()
+		w.imgMu.Unlock()
 		return bmp, nil
 	}
-	w.mu.Unlock()
+	w.imgMu.Unlock()
 	bmp, err := decodeInlineImage(src)
 	if err != nil {
 		return nil, err
@@ -90,12 +90,12 @@ func (w *winInput) imageBitmap(nodeID, src string) (*ui.Bitmap, error) {
 	pw, ph := bmp.Size()
 	size := int64(pw) * int64(ph) * 4
 	var release []*ui.Bitmap
-	w.mu.Lock()
-	w.imageSeq++
+	w.imgMu.Lock()
+	w.imgSeq++
 	if old := w.images[key]; old != nil {
 		release = append(release, old.bmp)
 	}
-	w.images[key] = &cachedImage{src: src, bmp: bmp, size: size, used: w.imageSeq}
+	w.images[key] = &cachedImage{src: src, bmp: bmp, size: size, used: w.imgSeq}
 	total := int64(0)
 	for _, entry := range w.images {
 		total += entry.size
@@ -118,7 +118,7 @@ func (w *winInput) imageBitmap(nodeID, src string) (*ui.Bitmap, error) {
 		total -= evicted.size
 		delete(w.images, oldestKey)
 	}
-	w.mu.Unlock()
+	w.imgMu.Unlock()
 	for _, old := range release {
 		if old != nil {
 			old.ReleasePixels()

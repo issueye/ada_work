@@ -10,7 +10,7 @@ import (
 	"github.com/issueye/ada_t/widget"
 )
 
-func TestApplyDrawAndFire(t *testing.T) {
+func TestApplyViewAndFire(t *testing.T) {
 	b := New(Options{})
 	tree := &widget.Node{ID: "root", Tag: "Column", Children: []*widget.Node{
 		{ID: "t", Tag: "Text", Props: map[string]any{"text": "slot-hello"}},
@@ -24,9 +24,11 @@ func TestApplyDrawAndFire(t *testing.T) {
 		t.Fatalf("Slots = %v", slots)
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) { b.Draw(c, "slot-1") }, 320, 200)
+	tt := ui.NewTester(func() { b.View("slot-1") }, 320, 200)
+	defer tt.Close()
+	tt.Frame()
 	if !tt.HasText("slot-hello") {
-		t.Fatalf("Draw 未画出槽位内容: %v", tt.Texts())
+		t.Fatalf("View 未画出槽位内容: %v", tt.Texts())
 	}
 
 	var fired []string
@@ -41,22 +43,22 @@ func TestApplyDrawAndFire(t *testing.T) {
 		t.Fatal("不存在的事件不应派发")
 	}
 
-	// Draw 内的点击检测同样经 Dispatch 回传
+	// View 内的点击同样经 Dispatch 回传
 	if err := tt.Click("Go"); err != nil {
 		t.Fatalf("点击: %v", err)
 	}
 	if len(fired) != 2 {
-		t.Fatalf("Draw 内点击未回传: %v", fired)
+		t.Fatalf("View 内点击未回传: %v", fired)
 	}
 
-	// 卸载:树清空,Draw 画占位文本
+	// 卸载:树清空,已挂载 View 回到占位文本
 	b.Apply("slot-1", nil)
 	if b.Tree("slot-1") != nil || len(b.Slots()) != 0 {
 		t.Fatal("Apply(nil) 后仍保留槽位树")
 	}
-	empty := ui.NewTester(func(c *ui.Context) { b.Draw(c, "slot-1") }, 200, 100)
-	if !empty.HasText("…") {
-		t.Fatalf("空槽位应画占位: %v", empty.Texts())
+	tt.Frame()
+	if !tt.HasText("…") || tt.HasText("slot-hello") {
+		t.Fatalf("卸载后应画占位: %v", tt.Texts())
 	}
 }
 

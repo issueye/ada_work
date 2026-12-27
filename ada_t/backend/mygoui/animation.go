@@ -1,68 +1,158 @@
 package mygoui
 
-// 声明式动画:属性补间(animate)、关键帧(keyframes)、时间线(timeline)、
-// 以及位移/缩放/旋转/模糊这类独立变换。真正的插值与帧调度在 mygo 里,
-// 这里只负责把 widget 属性解析成 AnimateTo/Keyframes/Timeline 调用。
+// 声明式动画,retained 版:
+//   - animate(毫秒):属性变化(颜色/透明度/尺寸/位姿/阴影/圆角)平滑过渡,
+//     落到 mygo 的 ui.Animate 过渡层,不再逐属性 AnimateTo;
+//   - transition(毫秒)+ enter/exit:同上,另带出现/离开位姿(s.Enter/s.Exit);
+//   - keyframes/timeline:ui.Keyframes / ui.NewTimeline 产出动画值,
+//     样式层读它逐帧跟随;规格变化时元素重建重播(见 render.go 的 DynamicOn)。
+//
+// 真正的插值与帧调度在 mygo 里,这里只解析 widget 属性。
 
 import (
 	"strconv"
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/issueye/ada_t/widget"
 )
 
-// applyTransform 应用静态/动画的位移、缩放、旋转与模糊。
-// 位置/尺寸类动画是 "motion",模糊/透明度是 "non-motion"。
-func applyTransform(el ui.Element, props map[string]any) ui.Element {
-	anim, animate := animFor(props, false)
-	tween := func(key string, target float32, nonMotion bool) float32 {
-		if !animate {
-			return target
+// transitionAttr 把 animate/transition 属性折成 ui.Animate 过渡层
+// (+ Enter/Exit 位姿)。transition 优先于 animate(两者同给时取 transition
+// 的时长,enter/exit 只认 transition)。
+func transitionAttr(props map[string]any) (s.Attr, bool) {
+	ms, isTransition := propFloat(props, "transition")
+	prefix := "transition"
+	if !isTransition || ms <= 0 {
+		ms, _ = propFloat(props, "animate")
+		prefix = "animate"
+		isTransition = false
+	}
+	if ms <= 0 {
+		return s.Attr{}, false
+	}
+	anim := ui.Animation{
+		Duration: time.Duration(ms) * time.Millisecond,
+		Ease:     ui.EaseOut,
+	}
+	if v, ok := props[prefix+"-ease"].(string); ok {
+		anim.Ease = easingOf(v)
+	}
+	if d, ok := propFloat(props, prefix+"-delay"); ok && d > 0 {
+		anim.Delay = time.Duration(d) * time.Millisecond
+	}
+	tr := &ui.Transition{
+		Animation: anim,
+		Colors:    true,
+		Opacity:   true,
+		Radius:    true,
+		Shadow:    true,
+		Pose:      true,
+		Size:      true,
+	}
+	attrs := []s.Attr{ui.Animate(tr)}
+	if isTransition {
+		if d, ok := propFloat(props, "exit-delay"); ok && d > 0 {
+			tr.ExitDelay = time.Duration(d) * time.Millisecond
 		}
-		a := anim
-		a.NonMotion = nonMotion
-		return el.AnimateTo(key, target, a)
+		if propBool(props, "enter") || props["enter"] == "true" {
+			attrs = append(attrs, s.Enter(motionAttrs(props, "enter")...))
+		}
+		if propBool(props, "exit") || props["exit"] == "true" {
+			attrs = append(attrs, s.Exit(motionAttrs(props, "exit")...))
+		}
 	}
+	return s.Of(attrs...), true
+}
 
-	x, hasX := propFloat(props, "x")
-	y, hasY := propFloat(props, "y")
-	if hasX || hasY {
-		el = el.Translate(tween("x", float32(x), false), tween("y", float32(y), false))
+// motionAttrs 从 enter-*/exit-* 构造出现/离开位姿;默认淡出并上移 4 DIP。
+func motionAttrs(props map[string]any, prefix string) []s.Attr {
+	opacity, y := float32(0), float32(-4)
+	if v, ok := propFloat(props, prefix+"-y"); ok {
+		y = float32(v)
 	}
-	if s, ok := propFloat(props, "scale"); ok {
-		v := tween("scale", float32(s), false)
-		el = el.Scale(v, v)
+	if v, ok := propFloat(props, prefix+"-opacity"); ok {
+		opacity = float32(v)
+	}
+	attrs := []s.Attr{s.Opacity(opacity), s.Y(y)}
+	if v, ok := propFloat(props, prefix+"-scale"); ok {
+		attrs = append(attrs, s.Scale(float32(v)))
+	}
+	return attrs
+}
+
+// transformAttrs 是静态位移/缩放/旋转/模糊(animate 时由过渡层平滑)。
+func transformAttrs(props map[string]any) []s.Attr {
+	var attrs []s.Attr
+	if v, ok := propFloat(props, "x"); ok {
+		attrs = append(attrs, s.X(float32(v)))
+	}
+	if v, ok := propFloat(props, "y"); ok {
+		attrs = append(attrs, s.Y(float32(v)))
+	}
+	if v, ok := propFloat(props, "scale"); ok {
+		attrs = append(attrs, s.Scale(float32(v)))
 	} else {
-		sx, hasSX := propFloat(props, "scale-x")
-		sy, hasSY := propFloat(props, "scale-y")
-		if hasSX || hasSY {
-			if !hasSX {
-				sx = 1
-			}
-			if !hasSY {
-				sy = 1
-			}
-			el = el.Scale(tween("scale-x", float32(sx), false), tween("scale-y", float32(sy), false))
+		if v, ok := propFloat(props, "scale-x"); ok {
+			attrs = append(attrs, s.ScaleX(float32(v)))
+		}
+		if v, ok := propFloat(props, "scale-y"); ok {
+			attrs = append(attrs, s.ScaleY(float32(v)))
 		}
 	}
 	if v, ok := propFloat(props, "rotate"); ok {
-		el = el.Rotate(tween("rotate", float32(v), false))
+		attrs = append(attrs, s.Rotate(float32(v)))
 	}
 	if v, ok := propFloat(props, "blur"); ok {
-		el = el.Blur(tween("blur", float32(v), true))
+		attrs = append(attrs, s.Blur(float32(v)))
 	}
-	return el
+	return attrs
 }
 
-// applyKeyframes 播放单条关键帧序列,并把结果写入 keyframes-property 指定的属性。
-// 关键帧时间可用百分比(配合 keyframes-duration)或毫秒绝对值。
-func applyKeyframes(el ui.Element, props map[string]any) ui.Element {
+// animSpecKey 是 keyframes/timeline 规格的身份:规格或 run 变了,
+// 元素重建、动画重播。无动画规格时返回空串。
+func animSpecKey(props map[string]any) string {
+	kf, _ := props["keyframes"].(string)
+	tl, _ := props["timeline"].(string)
+	if strings.TrimSpace(kf) == "" && strings.TrimSpace(tl) == "" {
+		return ""
+	}
+	return kf + "\x00" + sprintAny(props["keyframes-run"]) + "\x00" +
+		tl + "\x00" + sprintAny(props["timeline-run"])
+}
+
+// animValues 在元素创建时(组件作用域内)按 props 建 keyframes/timeline
+// 动画值,返回「读当前值拼样式」的函数;无有效规格返回 nil。
+// 返回的函数在 s.Dynamic 里调用,读动画值即订阅逐帧更新。
+func animValues(props map[string]any) func() s.Attr {
+	var parts []func() s.Attr
+	if a := keyframesValue(props); a != nil {
+		parts = append(parts, a)
+	}
+	if a := timelineValues(props); a != nil {
+		parts = append(parts, a)
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return func() s.Attr {
+		attrs := make([]s.Attr, 0, len(parts))
+		for _, p := range parts {
+			attrs = append(attrs, p())
+		}
+		return s.Of(attrs...)
+	}
+}
+
+// keyframesValue 播放单条关键帧序列,结果写入 keyframes-property
+// 指定的属性。关键帧时间可用百分比(配合 keyframes-duration)或毫秒。
+func keyframesValue(props map[string]any) func() s.Attr {
 	src, _ := props["keyframes"].(string)
 	if strings.TrimSpace(src) == "" {
-		return el
+		return nil
 	}
 	prop := strings.ToLower(strings.TrimSpace(stringOf(props["keyframes-property"])))
 	if prop == "" {
@@ -73,12 +163,11 @@ func applyKeyframes(el ui.Element, props map[string]any) ui.Element {
 		durMs = 1000
 	}
 	frames, ok := parseKeyframes(src, durMs)
-	if !ok {
-		return el
+	if !ok || len(frames) < 2 {
+		return nil
 	}
 	applyKeyframesEase(frames, stringOf(props["keyframes-ease"]))
 	opts := ui.KeyframeOptions{
-		Run:       uint64(numberOf(props["keyframes-run"])),
 		Repeat:    repeatOf(props, "keyframes-repeat"),
 		Alternate: propBool(props, "keyframes-alternate"),
 		NonMotion: nonMotionProp(prop),
@@ -86,23 +175,22 @@ func applyKeyframes(el ui.Element, props map[string]any) ui.Element {
 	if d, ok := propFloat(props, "keyframes-delay"); ok && d > 0 {
 		opts.Delay = time.Duration(d) * time.Millisecond
 	}
-	v := el.Keyframes("keyframes", frames, opts)
-	return applyScalar(el, prop, v)
+	v := ui.Keyframes(frames, opts)
+	return func() s.Attr { return scalarAttr(prop, v.Get()) }
 }
 
-// applyTimeline 播放多轨时间线:每条轨道是 "property:from>to@start-end"(ms)。
+// timelineValues 播放多轨时间线:每条轨道是 "property:from>to@start-end"(ms)。
 // 例子:opacity:0>1@0-200;y:20>0@0-300
-func applyTimeline(el ui.Element, props map[string]any) ui.Element {
+func timelineValues(props map[string]any) func() s.Attr {
 	src, _ := props["timeline"].(string)
 	if strings.TrimSpace(src) == "" {
-		return el
+		return nil
 	}
 	tracks, ok := parseTimeline(src)
 	if !ok {
-		return el
+		return nil
 	}
 	opts := ui.TimelineOptions{
-		Run:       uint64(numberOf(props["timeline-run"])),
 		Repeat:    repeatOf(props, "timeline-repeat"),
 		Alternate: propBool(props, "timeline-alternate"),
 		NonMotion: true,
@@ -117,80 +205,51 @@ func applyTimeline(el ui.Element, props map[string]any) ui.Element {
 		opts.Delay = time.Duration(d) * time.Millisecond
 	}
 	ease := ui.EaseOut
-	if s, ok := props["timeline-ease"].(string); ok {
-		ease = easingOf(s)
+	if v, ok := props["timeline-ease"].(string); ok {
+		ease = easingOf(v)
 	}
-	tl := el.Timeline("timeline", opts)
-
-	values := map[string]float32{}
+	tl := ui.NewTimeline(opts)
+	values := map[string]*ui.Memo[float32]{}
 	for _, tr := range tracks {
-		v := tl.Tween(ui.Tween{
+		values[tr.prop] = tl.Tween(ui.Tween{
 			From: tr.from, To: tr.to,
 			Duration: time.Duration(tr.end-tr.start) * time.Millisecond,
 			Ease:     ease,
 		}, ui.AtTime(time.Duration(tr.start)*time.Millisecond))
-		values[tr.prop] = v
 	}
-
-	if v, ok := values["x"]; ok {
-		y := values["y"]
-		el = el.Translate(v, y)
-	} else if v, ok := values["y"]; ok {
-		el = el.Translate(0, v)
-	}
-	if v, ok := values["scale"]; ok {
-		el = el.Scale(v, v)
-	} else if v, ok := values["scale-x"]; ok {
-		sy := values["scale-y"]
-		if _, ok := values["scale-y"]; !ok {
-			sy = 1
+	return func() s.Attr {
+		var attrs []s.Attr
+		for prop, memo := range values {
+			attrs = append(attrs, scalarAttr(prop, memo.Get()))
 		}
-		el = el.Scale(v, sy)
-	} else if v, ok := values["scale-y"]; ok {
-		el = el.Scale(1, v)
+		return s.Of(attrs...)
 	}
-	if v, ok := values["rotate"]; ok {
-		el = el.Rotate(v)
-	}
-	if v, ok := values["blur"]; ok {
-		el = el.Blur(v)
-	}
-	if v, ok := values["opacity"]; ok {
-		el = el.Opacity(v)
-	}
-	if v, ok := values["width"]; ok {
-		el = el.Width(v)
-	}
-	if v, ok := values["height"]; ok {
-		el = el.Height(v)
-	}
-	return el
 }
 
-func applyScalar(el ui.Element, prop string, v float32) ui.Element {
+func scalarAttr(prop string, v float32) s.Attr {
 	switch prop {
 	case "opacity":
-		return el.Opacity(v)
+		return s.Opacity(v)
 	case "blur":
-		return el.Blur(v)
+		return s.Blur(v)
 	case "scale":
-		return el.Scale(v, v)
+		return s.Scale(v)
 	case "scale-x":
-		return el.Scale(v, 1)
+		return s.ScaleX(v)
 	case "scale-y":
-		return el.Scale(1, v)
+		return s.ScaleY(v)
 	case "rotate":
-		return el.Rotate(v)
+		return s.Rotate(v)
 	case "x":
-		return el.Translate(v, 0)
+		return s.X(v)
 	case "y":
-		return el.Translate(0, v)
+		return s.Y(v)
 	case "width":
-		return el.Width(v)
+		return s.Width(v)
 	case "height":
-		return el.Height(v)
+		return s.Height(v)
 	}
-	return el
+	return s.Attr{}
 }
 
 type timelineTrack struct {
@@ -225,9 +284,9 @@ func parseTimeline(src string) ([]timelineTrack, bool) {
 		}
 		f, err1 := strconv.ParseFloat(strings.TrimSpace(from), 64)
 		rv, err2 := strconv.ParseFloat(strings.TrimSpace(to), 64)
-		s, err3 := strconv.ParseFloat(strings.TrimSpace(start), 64)
+		sv, err3 := strconv.ParseFloat(strings.TrimSpace(start), 64)
 		e, err4 := strconv.ParseFloat(strings.TrimSpace(end), 64)
-		if err1 != nil || err2 != nil || err3 != nil || err4 != nil || e <= s {
+		if err1 != nil || err2 != nil || err3 != nil || err4 != nil || e <= sv {
 			return nil, false
 		}
 		p := strings.ToLower(strings.TrimSpace(prop))
@@ -236,7 +295,7 @@ func parseTimeline(src string) ([]timelineTrack, bool) {
 		default:
 			return nil, false
 		}
-		out = append(out, timelineTrack{prop: p, from: float32(f), to: float32(rv), start: int64(s), end: int64(e)})
+		out = append(out, timelineTrack{prop: p, from: float32(f), to: float32(rv), start: int64(sv), end: int64(e)})
 	}
 	if len(out) == 0 {
 		return nil, false
@@ -303,44 +362,48 @@ func repeatOf(props map[string]any, key string) int {
 	if !ok {
 		return 0
 	}
-	if s, ok := v.(string); ok {
-		s = strings.ToLower(strings.TrimSpace(s))
-		if s == "forever" || s == "infinite" || s == "inf" {
+	if str, ok := v.(string); ok {
+		str = strings.ToLower(strings.TrimSpace(str))
+		if str == "forever" || str == "infinite" || str == "inf" {
 			return ui.RepeatForever
 		}
-		if n, err := strconv.Atoi(s); err == nil {
+		if n, err := strconv.Atoi(str); err == nil {
 			return n
 		}
 		return 0
 	}
-	if n, ok := props[key].(float64); ok {
+	if n, ok := v.(float64); ok {
 		return int(n)
 	}
 	return 0
 }
 
-func numberOf(v any) float64 {
-	switch t := v.(type) {
-	case float64:
-		return t
-	case string:
-		f, _ := strconv.ParseFloat(t, 64)
-		return f
-	}
-	return 0
-}
-
 func stringOf(v any) string {
-	s, _ := v.(string)
-	return s
+	str, _ := v.(string)
+	return str
 }
 
 func nonMotionProp(prop string) bool {
 	return prop == "opacity" || prop == "blur"
 }
 
+func easingOf(v string) ui.Easing {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "linear":
+		return ui.Linear
+	case "in":
+		return ui.EaseIn
+	case "in-out", "inout":
+		return ui.EaseInOut
+	case "out", "":
+		return ui.EaseOut
+	}
+	return ui.EaseOut
+}
+
 // withStagger 给列表子项注入进入/退出延迟:父容器 stagger 毫秒,子项按顺序递增。
-// 只有声明了 transition 的子项参与,其它子项原样返回。
+// 只有声明了 transition 的子项参与,其它子项原样返回。对账时在比较前
+// 应用,延迟变化会作为 props 变化传到子项样式层。
 func withStagger(n *widget.Node, index, total int, staggerMs float64, reverse bool) *widget.Node {
 	if n == nil || staggerMs <= 0 {
 		return n

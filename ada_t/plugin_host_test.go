@@ -153,12 +153,16 @@ func TestSlotHostLifecycle(t *testing.T) {
 
 	waitFor(t, func() bool { return b.Tree(side[0].ID) != nil && b.Tree(card.ID) != nil }, "槽位视图首帧未到达 embed")
 
-	// 宿主把自己的 view 画进 ui.Context(主题令牌 → 插件文案)
-	sideTT := ui.NewTester(func(c *ui.Context) { b.Draw(c, side[0].ID) }, 400, 240)
+	// 宿主把槽位 View 挂进自己的窗口(主题令牌 → 插件文案)
+	sideTT := ui.NewTester(func() { b.View(side[0].ID) }, 400, 240)
+	defer sideTT.Close()
+	sideTT.Frame()
 	if !sideTT.HasText("hello-side") {
 		t.Fatalf("侧栏槽位内容未绘制: %v", sideTT.Texts())
 	}
-	cardTT := ui.NewTester(func(c *ui.Context) { b.Draw(c, card.ID) }, 400, 240)
+	cardTT := ui.NewTester(func() { b.View(card.ID) }, 400, 240)
+	defer cardTT.Close()
+	cardTT.Frame()
 	if !cardTT.HasText("theme=#101010") {
 		t.Fatalf("插件未读到主题令牌: %v", cardTT.Texts())
 	}
@@ -398,7 +402,10 @@ func TestSlotInstancePerKey(t *testing.T) {
 	}
 
 	draw := func(id string) *ui.Tester {
-		return ui.NewTester(func(c *ui.Context) { b.Draw(c, id) }, 400, 120)
+		tt := ui.NewTester(func() { b.View(id) }, 400, 120)
+		t.Cleanup(tt.Close)
+		tt.Frame()
+		return tt
 	}
 	if tt := draw(first[0].ID); !tt.HasText("第一条") {
 		t.Fatalf("第一个实例的 props 不对: %v", tt.Texts())

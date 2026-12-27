@@ -1,12 +1,8 @@
 package lobe
 
-import (
-	"testing"
+import "testing"
 
-	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
-)
-
-func TestDefaultTokensMatchLobeMyGo(t *testing.T) {
+func TestDefaultTokensMatchBuiltin(t *testing.T) {
 	th := Default()
 	light := th.FlatTokens(false)
 	dark := th.FlatTokens(true)
@@ -33,15 +29,15 @@ func TestDefaultTokensMatchLobeMyGo(t *testing.T) {
 			t.Fatalf("缺少键 %q", k)
 		}
 	}
-	// 与 lobe-mygo 原始令牌一致。
-	if got, want := light["accent"], hexOf(lobetheme.Light().Primary); got != want {
+	// 与内置令牌一致(值源自 @lobehub/ui,自维护于 tokens.go)。
+	if got, want := light["accent"], hexOf(Light().Primary); got != want {
 		t.Fatalf("accent 映射错误: got %v want %v", got, want)
 	}
-	if got, want := dark["bg"], hexOf(lobetheme.Dark().BgLayout); got != want {
+	if got, want := dark["bg"], hexOf(Dark().BgLayout); got != want {
 		t.Fatalf("dark bg 映射错误: got %v want %v", got, want)
 	}
-	// radius 与 lobe-mygo BorderRadiusSM 一致。
-	if got, want := light["radius"], float64(lobetheme.Light().BorderRadiusSM); got != want {
+	// radius 与 BorderRadiusSM 一致。
+	if got, want := light["radius"], float64(Light().BorderRadiusSM); got != want {
 		t.Fatalf("radius 映射错误: got %v want %v", got, want)
 	}
 }
@@ -84,8 +80,8 @@ func TestApplyFlat(t *testing.T) {
 }
 
 func TestNewTokens(t *testing.T) {
-	light := *lobetheme.Light()
-	dark := *lobetheme.Dark()
+	light := *Light()
+	dark := *Dark()
 	light.Primary = light.Primary.Alpha(1) // 保持合法
 	th := NewTokens(light, dark)
 	if th.FlatTokens(false)["accent"] != hexOf(light.Primary) {

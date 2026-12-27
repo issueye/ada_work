@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/issueye/ada_t"
@@ -107,34 +108,42 @@ func newHost(root string) (*adat.App, *embed.Backend, error) {
 	return app, b, nil
 }
 
-// hostView 是宿主的原生界面:左边侧栏、右边动作区,插件内容由 embed Draw 画进去。
-func hostView(app *adat.App, b *embed.Backend) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		ui.Text(c, "Ada 插件宿主").Bold().FontSize(18)
-		ui.Row(c).Gap(10).Fill().Children(func() {
-			ui.Column(c).Width(240).Gap(8).Padding(8).
-				Background(ui.RGB(29, 36, 48)).Children(func() {
-				ui.Text(c, "会话").Bold().TextColor(ui.RGB(159, 176, 195))
-				drawSlot(c, app, b, plugin.SlotSidebarItem)
-			})
-			ui.Column(c).Grow(1).Gap(10).Padding(8).Children(func() {
-				ui.Text(c, "插件动作 · composer.action").TextColor(ui.RGB(159, 176, 195))
-				drawSlot(c, app, b, plugin.SlotComposerAction)
-				ui.Text(c, "事件与能力:插件只能调 plugin.json 里声明的 host.*").TextColor(ui.RGB(130, 140, 155))
+// hostView 是宿主的原生界面:左边侧栏、右边动作区,插件内容由 embed View 挂进去。
+// retained:view 只跑一次,槽位内容之后靠 Apply 自动更新。
+func hostView(app *adat.App, b *embed.Backend) func() {
+	return func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(10), s.Padding(10),
+			s.Background(s.Hex("#10151d"))).Children(func() {
+			ui.Text("Ada 插件宿主").Style(s.FontWeight(s.Bold), s.FontSize(18),
+				s.TextColor(s.Hex("#e8eef7")))
+			ui.Row().Style(s.Gap(10), s.Grow(1)).Children(func() {
+				ui.Column().Style(s.Width(240), s.Gap(8), s.Padding(8),
+					s.Background(s.Hex("#1d2430")), s.Radius(8)).Children(func() {
+					ui.Text("会话").Style(s.FontWeight(s.Bold), s.TextColor(s.Hex("#9fb0c3")))
+					drawSlot(app, b, plugin.SlotSidebarItem)
+				})
+				ui.Column().Style(s.Grow(1), s.Gap(10), s.Padding(8)).Children(func() {
+					ui.Text("插件动作 · composer.action").Style(s.TextColor(s.Hex("#9fb0c3")))
+					drawSlot(app, b, plugin.SlotComposerAction)
+					ui.Text("事件与能力:插件只能调 plugin.json 里声明的 host.*").
+						Style(s.TextColor(s.Hex("#828c9b")))
+				})
 			})
 		})
 	}
 }
 
-// drawSlot 按宿主决定的位置/顺序画一个槽位里的全部插件视图。
-func drawSlot(c *ui.Context, app *adat.App, b *embed.Backend, slot string) {
+// drawSlot 按宿主决定的位置/顺序挂一个槽位里的全部插件视图。
+// 示例里插件在窗口打开前已装载,视图列表挂载时即定;真实宿主
+// 用 signal + ui.For 跟随槽位视图增删(见 docs/plugins.md)。
+func drawSlot(app *adat.App, b *embed.Backend, slot string) {
 	views := app.SlotViews(slot)
 	if len(views) == 0 {
-		ui.Text(c, "(空槽位 "+slot+")").TextColor(ui.RGB(120, 130, 145))
+		ui.Text("(空槽位 " + slot + ")").Style(s.TextColor(s.Hex("#788291")))
 		return
 	}
 	for _, v := range views {
-		b.Draw(c, v.ID)
+		b.View(v.ID)
 	}
 }
 

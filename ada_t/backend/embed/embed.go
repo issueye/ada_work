@@ -1,25 +1,25 @@
 // Package embed 是「宿主自绘窗口」的渲染后端:插件的槽位树不新建原生窗口,
-// 而是交给宿主在自己的 mygo ui.Context 里绘制。
+// 而是交给宿主在自己的 mygo 窗口里渲染。
 //
-// 用法(宿主侧):
+// 用法(宿主侧,retained):
 //
 //	b := embed.New(embed.Options{Theme: tokens})
 //	app, _ := adat.NewApp(pkg, adat.AppOptions{Backend: b, SlotMode: true})
 //	app.RegisterSlot(plugin.SlotSidebarItem)
 //	app.LoadPlugin(...)          // 贡献自动挂载成 slot 视图
 //	go app.Run()                 // embed.Run 阻塞到 App.Stop
-//	// 宿主自己的 view:
-//	func(c *ui.Context) { b.Draw(c, viewID) }
+//	// 宿主自己的 view 里,每个槽位视图挂载一次:
+//	func() { b.View(viewID) }
 //
-// 事件链路:Draw 里检测到点击/输入 → Dispatch(slotID, hid, payload) → rt.Fire。
+// 之后插件树更新经 Apply 自动对账到已挂载元素,宿主不用重绘;
+// 槽位视图增删由宿主用 signal + ui.For 管理(Options.OnTree 通知树变化)。
+// 事件链路:控件点击/输入 → Dispatch(slotID, hid, payload) → rt.Fire。
 package embed
 
 import (
 	"fmt"
 	"sort"
 	"sync"
-
-	"github.com/egoist/mygo/ui"
 
 	"github.com/issueye/ada_t/backend"
 	"github.com/issueye/ada_t/backend/mygoui"
@@ -32,8 +32,8 @@ type Options struct {
 	// 这里的副本只用于宿主查询与文档。
 	Theme map[string]any
 	// OnTree 在任一槽位视图的树更新后调用(在 JS loop goroutine 上)。
-	// 宿主用它把「插件内容变了」送回 UI 线程请求重绘;插件自己画
-	// Modal/弹层时,不重绘就看不见开合变化。
+	// retained 下已挂载槽位的内容自动更新,宿主用它感知槽位视图
+	// 增删(Tree/Slots 变化),把新视图挂进自己的界面结构。
 	OnTree func()
 }
 
@@ -79,7 +79,8 @@ func (b *Backend) SetDispatch(fn backend.DispatchFunc) {
 	b.mu.Unlock()
 }
 
-// Apply 保存一个槽位视图的最新树(tree == nil 表示视图已卸载)。
+// Apply 保存一个槽位视图的最新树并对账到已挂载元素
+// (tree == nil 表示视图已卸载,释放其渲染状态)。
 func (b *Backend) Apply(slotID string, tree *widget.Node) {
 	b.mu.Lock()
 	if tree == nil {
@@ -88,6 +89,7 @@ func (b *Backend) Apply(slotID string, tree *widget.Node) {
 		b.trees[slotID] = tree
 	}
 	b.mu.Unlock()
+	b.renderer.ApplyTree(slotID, tree)
 	if tree == nil {
 		b.renderer.Forget(slotID)
 	}
@@ -96,13 +98,11 @@ func (b *Backend) Apply(slotID string, tree *widget.Node) {
 	}
 }
 
-// Draw 在宿主的 view 里绘制一个槽位视图;返回是否画了真实树。
-// 只应在 mygo 主线程(view 回调)调用。
-func (b *Backend) Draw(c *ui.Context, slotID string) bool {
-	b.mu.Lock()
-	tree := b.trees[slotID]
-	b.mu.Unlock()
-	return b.renderer.Render(c, slotID, tree)
+// View 在宿主 view 里挂载一个槽位视图(retained:只调一次,之后
+// Apply 自动更新)。只应在 mygo 主线程(view 回调)调用;
+// 同一槽位只应挂载一处,树未到时画占位文本。
+func (b *Backend) View(slotID string) {
+	b.renderer.View(slotID)
 }
 
 // Tree 返回槽位当前树(nil 表示未就绪)。
@@ -149,7 +149,7 @@ func (b *Backend) Renderer() *mygoui.Renderer { return b.renderer }
 // Run 阻塞到 Stop:窗口与事件循环由宿主负责,后端只等待生命周期。
 func (b *Backend) Run(specs []backend.WindowSpec) error {
 	if len(specs) > 0 {
-		return fmt.Errorf("embed: 不能创建原生窗口(%d 个 WindowSpec);槽位由宿主 Draw 承载", len(specs))
+		return fmt.Errorf("embed: 不能创建原生窗口(%d 个 WindowSpec);槽位由宿主 View 承载", len(specs))
 	}
 	<-b.stopCh
 	return nil

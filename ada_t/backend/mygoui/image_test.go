@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/issueye/ada_t/widget"
 )
 
@@ -40,8 +38,7 @@ func TestImageWidgetRenders(t *testing.T) {
 	tree := &widget.Node{ID: "preview", Tag: "Image", Props: map[string]any{
 		"src": red, "width": "100%", "height": "100%", "fit": "contain", "radius": float64(8), "label": "虚拟桌面预览",
 	}}
-	in := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", in, nil) }, 160, 120)
+	tt, ren := mountTree(t, tree, 160, 120, nil)
 	if tt.HasText("[图片无法显示]") {
 		t.Fatalf("合法内联 PNG 不应显示解码失败: %v", tt.Texts())
 	}
@@ -51,7 +48,7 @@ func TestImageWidgetRenders(t *testing.T) {
 	}
 	// 非法数据不能拖垮窗口：画占位文字而不是 panic。
 	tree.Props["src"] = "data:image/png;base64,AAAA"
-	tt.Frame()
+	updateTree(ren, tt, tree)
 	if !tt.HasText("[图片无法显示]") {
 		t.Fatalf("损坏图片应显示占位文案: %v", tt.Texts())
 	}
@@ -79,9 +76,9 @@ func TestImageBitmapCacheAndEviction(t *testing.T) {
 			t.Fatalf("第 %d 帧解码失败: %v", i, err)
 		}
 	}
-	in.mu.Lock()
+	in.imgMu.Lock()
 	got := len(in.images)
-	in.mu.Unlock()
+	in.imgMu.Unlock()
 	if got != maxCachedImagesPerWin {
 		t.Fatalf("位图缓存应淘汰到 %d，实际 %d", maxCachedImagesPerWin, got)
 	}
@@ -97,13 +94,13 @@ func TestImageBitmapMemoryBudgetEvictsOldFrames(t *testing.T) {
 			t.Fatalf("第 %d 帧解码失败: %v", i, err)
 		}
 	}
-	in.mu.Lock()
+	in.imgMu.Lock()
 	var total int64
 	for _, entry := range in.images {
 		total += entry.size
 	}
 	count := len(in.images)
-	in.mu.Unlock()
+	in.imgMu.Unlock()
 	if total > maxCachedImageBytes {
 		t.Fatalf("位图缓存应按字节预算淘汰: total=%d budget=%d", total, maxCachedImageBytes)
 	}

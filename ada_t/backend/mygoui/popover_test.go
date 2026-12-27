@@ -30,16 +30,17 @@ func TestReplayPopover(t *testing.T) {
 				}},
 		},
 	}
-	in := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", in, fire) }, 400, 300)
-	tt.Frame()
+	tt, _ := mountTree(t, tree, 400, 300, fire)
 	if tt.HasText("上下文已用 14%") {
 		t.Fatal("初始关闭时不应画面板")
 	}
 
-	if err := tt.Click("上下文 14%"); err != nil {
-		t.Fatal(err)
+	// 锚点 Row 可点击覆盖文本,按坐标点锚点区域。
+	rect, ok := tt.Find("上下文 14%")
+	if !ok {
+		t.Fatalf("未找到锚点文本: %v", tt.Texts())
 	}
+	tt.ClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
 	tt.Frame()
 	if !tt.HasText("上下文已用 14%") {
 		t.Fatalf("点击锚点后面板未出现: %v", tt.Texts())
@@ -52,7 +53,7 @@ func TestReplayPopover(t *testing.T) {
 	}
 
 	// 点外部:面板关闭,再回传一次 false。
-	tt.ClickAt(5, 290)
+	tt.ClickAt(ui.Point{X: 5, Y: 290})
 	tt.Frame()
 	if tt.HasText("上下文已用 14%") {
 		t.Fatalf("点外部后面板应关闭: %v", tt.Texts())

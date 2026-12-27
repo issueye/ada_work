@@ -22,8 +22,7 @@ func TestReplayCheckboxAndSegmented(t *testing.T) {
 			payloads = append(payloads, payload)
 		}
 	}
-	in := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", in, fire) }, 400, 240)
+	tt, _ := mountTree(t, tree, 400, 240, fire)
 
 	if err := tt.Click("On"); err != nil {
 		t.Fatal(err)
@@ -62,12 +61,11 @@ func TestReplayTextInputModel(t *testing.T) {
 		Props:  map[string]any{"value": "abc", "placeholder": "type here"},
 		Events: map[string]string{"input": "in"}}
 	tree := &widget.Node{Tag: "Column", Children: []*widget.Node{row}}
-	in := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", in, fire) }, 320, 240)
+	tt, r := mountTree(t, tree, 320, 240, fire)
 
 	// 用户输入 → 后端回报 input {value}
 	// Tester 的文本查询不包含输入框内容,这里直接点控件区域。
-	tt.ClickAt(20, 20)
+	tt.ClickAt(ui.Point{X: 20, Y: 20})
 	tt.Key(0, ui.KeyEnd)
 	tt.Type("d")
 	tt.Frame()
@@ -75,18 +73,21 @@ func TestReplayTextInputModel(t *testing.T) {
 		t.Fatalf("输入事件 = %v", values)
 	}
 
-	// JS 侧改值 → 下一帧下发给控件(不回报 input)
+	// JS 侧改值 → 对账同步给控件(不回报 input),且焦点保留
 	before := len(values)
 	row.Props["value"] = "from-js"
-	tt.Frame()
-	in.mu.Lock()
-	got := *in.texts["state.q"]
-	in.mu.Unlock()
-	if got != "from-js" {
-		t.Fatalf("JS 值未同步到控件指针: %q", got)
+	updateTree(r, tt, tree)
+	if got := slotInput(r).texts["state.q"].sig.Peek(); got != "from-js" {
+		t.Fatalf("JS 值未同步到控件 signal: %q", got)
 	}
 	if len(values) != before {
 		t.Fatalf("JS 侧改值不应回报 input: %v", values[before:])
+	}
+	tt.Key(0, ui.KeyEnd)
+	tt.Type("!")
+	tt.Frame()
+	if len(values) == before || values[len(values)-1] != "from-js!" {
+		t.Fatalf("对账后焦点应保留,输入事件 = %v", values)
 	}
 }
 
@@ -100,8 +101,7 @@ func TestReplayButtonClick(t *testing.T) {
 			{ID: "b", Tag: "Button", Props: map[string]any{"label": "Increment"}, Events: map[string]string{"click": "h1"}},
 		},
 	}
-	in := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", in, fire) }, 320, 240)
+	tt, r := mountTree(t, tree, 320, 240, fire)
 	if !tt.HasText("count 0") {
 		t.Fatalf("首帧文本缺失: %v", tt.Texts())
 	}
@@ -112,8 +112,11 @@ func TestReplayButtonClick(t *testing.T) {
 		t.Fatalf("点击事件 = %v", fired)
 	}
 	tree.Children[0].Props["text"] = "count 1"
-	tt.Frame()
+	updateTree(r, tt, tree)
 	if !tt.HasText("count 1") {
 		t.Fatalf("更新后的文本未渲染: %v", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("有 signal 在绑定外被读一次: %v", u)
 	}
 }

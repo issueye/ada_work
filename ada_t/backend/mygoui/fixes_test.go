@@ -3,13 +3,14 @@ package mygoui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/issueye/ada_t/widget"
 )
 
-// TestReplaySplitKeepsBinding 回归:Split 的 float32 绑定表必须初始化,
-// 否则首帧写 sF32 会 panic(assignment to entry in nil map)。
+// TestReplaySplitKeepsBinding 回归:Split 的 float32 绑定必须建立,
+// 否则拖动分栏没有 signal 可写。
 func TestReplaySplitKeepsBinding(t *testing.T) {
 	tree := &widget.Node{
 		ID: "split", Tag: "Split", Model: "state.size",
@@ -19,19 +20,16 @@ func TestReplaySplitKeepsBinding(t *testing.T) {
 			{ID: "right", Tag: "Column", Children: []*widget.Node{{ID: "rt", Tag: "Text", Props: map[string]any{"text": "右"}}}},
 		},
 	}
-	in := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", in, nil) }, 400, 240)
+	tt, r := mountTree(t, tree, 400, 240, nil)
 	if !tt.HasText("左") || !tt.HasText("右") {
 		t.Fatalf("Split 两个面板未渲染: %v", tt.Texts())
 	}
-	in.mu.Lock()
-	ptr := in.f32s["state.size"]
-	in.mu.Unlock()
-	if ptr == nil {
+	b := slotInput(r).f32s["state.size"]
+	if b == nil {
 		t.Fatal("Split 的 float32 绑定未建立")
 	}
-	if *ptr != 120 {
-		t.Fatalf("Split 绑定初值 = %v, want 120", *ptr)
+	if b.sig.Peek() != 120 {
+		t.Fatalf("Split 绑定初值 = %v, want 120", b.sig.Peek())
 	}
 }
 
@@ -47,11 +45,15 @@ func TestReplayContainerClickReachesOuterRow(t *testing.T) {
 				Children: []*widget.Node{{ID: "txt", Tag: "Text", Props: map[string]any{"text": "会话名称"}}}},
 		},
 	}
-	in := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", in, fire) }, 400, 240)
-	if err := tt.Click("会话名称"); err != nil {
-		t.Fatalf("点击失败: %v", err)
+	tt, _ := mountTree(t, tree, 400, 240, fire)
+	// retained 下文本被可点击 Row 覆盖,Tester.Click 按标签找不到可达目标,
+	// 直接点文本区域坐标(真实指针命中的也是外层 Row)。
+	rect, ok := tt.Find("会话名称")
+	if !ok {
+		t.Fatalf("未找到文本: %v", tt.Texts())
 	}
+	tt.ClickAt(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+	tt.Frame()
 	if len(fired) != 1 || fired[0] != "outer" {
 		t.Fatalf("外层 Row 点击事件 = %v, want [outer]", fired)
 	}
@@ -67,27 +69,26 @@ func TestReplayInnerButtonDoesNotFireOuterRow(t *testing.T) {
 			{ID: "btn", Tag: "Button", Props: map[string]any{"label": "点我"}, Events: map[string]string{"click": "inner"}},
 		},
 	}
-	in := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", in, fire) }, 400, 240)
+	tt, _ := mountTree(t, tree, 400, 240, fire)
 	if err := tt.Click("点我"); err != nil {
-		t.Fatalf("点击失败: %v", err)
+		t.Fatal(err)
 	}
 	if len(fired) != 1 || fired[0] != "inner" {
 		t.Fatalf("按钮点击事件 = %v, want [inner](不应冒泡到外层)", fired)
 	}
 }
 
-// TestParseColorFallsBackOnInvalidHex:非法 #hex 不能让 ui.Hex panic。
+// TestParseColorFallsBackOnInvalidHex:非法 #hex 不能让 s.Hex panic。
 func TestParseColorFallsBackOnInvalidHex(t *testing.T) {
 	got := parseColor("#12")
-	want := ui.RGB(130, 130, 130)
+	want := s.RGB(130, 130, 130)
 	if got != want {
 		t.Fatalf("非法颜色应回退 %v,得到 %v", want, got)
 	}
-	if parseColor("#abc") != ui.Hex("#abc") {
+	if parseColor("#abc") != s.Hex("#abc") {
 		t.Fatal("#abc 应正常解析")
 	}
-	if parseColor("#2f6fed") != ui.Hex("#2f6fed") {
+	if parseColor("#2f6fed") != s.Hex("#2f6fed") {
 		t.Fatal("#2f6fed 应正常解析")
 	}
 }
@@ -100,8 +101,8 @@ func TestReplayGrowLayoutApplied(t *testing.T) {
 				{ID: "in", Tag: "TextInput", Model: "state.q", Props: props},
 				{ID: "tail", Tag: "Text", Props: map[string]any{"text": "|"}},
 			}}
-		in := newWinInput()
-		return ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", in, nil) }, 420, 200)
+		tt, _ := mountTree(t, tree, 420, 200, nil)
+		return tt
 	}
 	grow := mk(map[string]any{"value": "abc", "grow": true})
 	noGrow := mk(map[string]any{"value": "abc"})
@@ -123,7 +124,7 @@ func TestReplayTextAlignUsesTextAlign(t *testing.T) {
 			Children: []*widget.Node{
 				{ID: "t", Tag: "Text", Props: map[string]any{"text": "abc", "align": align}},
 			}}
-		tt := ui.NewTester(func(c *ui.Context) { replay(c, tree, "w", newWinInput(), nil) }, 220, 100)
+		tt, _ := mountTree(t, tree, 220, 100, nil)
 		return inkBounds(tt)
 	}
 	startMin, _ := ink("start")
@@ -134,8 +135,8 @@ func TestReplayTextAlignUsesTextAlign(t *testing.T) {
 	}
 }
 
-// TestReplayAllTagsSmoke:23 个原生标签都能在 Tester 里重放(布局属性统一走
-// applyLayout 后,确认没有控件因新增调用而崩溃)。
+// TestReplayAllTagsSmoke:全部原生标签都能在 Tester 里渲染(retained
+// 逐 tag 建元素后,确认没有控件因构造参数而崩溃)。
 func TestReplayAllTagsSmoke(t *testing.T) {
 	col := func(id, text string) *widget.Node {
 		return &widget.Node{ID: id, Tag: "Column", Children: []*widget.Node{{ID: id + "t", Tag: "Text", Props: map[string]any{"text": text}}}}
@@ -145,6 +146,7 @@ func TestReplayAllTagsSmoke(t *testing.T) {
 		{ID: "r", Tag: "Row", Props: map[string]any{"grow": true, "fill-x": true}, Children: []*widget.Node{{ID: "rt", Tag: "Text", Props: map[string]any{"text": "row"}}}},
 		{ID: "s", Tag: "Scroll", Props: map[string]any{"grow": true}, Children: []*widget.Node{{ID: "st", Tag: "Text", Props: map[string]any{"text": "scroll"}}}},
 		{ID: "t", Tag: "Text", Props: map[string]any{"text": "text", "font-size": float64(14), "bold": true, "align": "center", "grow": true}},
+		{ID: "md", Tag: "Markdown", Props: map[string]any{"text": "# 标题\n\n正文"}},
 		{ID: "b", Tag: "Button", Props: map[string]any{"label": "btn", "grow": true}},
 		{ID: "pb", Tag: "PrimaryButton", Props: map[string]any{"label": "pbtn"}},
 		{ID: "ti", Tag: "TextInput", Model: "state.ti", Props: map[string]any{"value": "v", "placeholder": "p", "grow": true}},
@@ -162,20 +164,25 @@ func TestReplayAllTagsSmoke(t *testing.T) {
 			Props: map[string]any{"rows": []any{map[string]any{"a": "r1"}, map[string]any{"a": "r2"}}, "columns": "A", "fields": "a", "selected": float64(0), "grow": true}},
 		{ID: "ra", Tag: "Rating", Model: "state.ra", Props: map[string]any{"selected": float64(3), "max": float64(5)}},
 		{ID: "ad", Tag: "AlertDialog", Model: "state.ad", Props: map[string]any{"open": false, "title": "t", "message": "m", "buttons": "OK"}},
-		{ID: "md", Tag: "Modal", Model: "state.md", Props: map[string]any{"open": true, "width": float64(300)},
-			Children: []*widget.Node{col("md1", "modal")}},
+		{ID: "mo", Tag: "Modal", Model: "state.mo", Props: map[string]any{"open": true, "width": float64(300)},
+			Children: []*widget.Node{col("mo1", "modal")}},
+		{ID: "pop", Tag: "Popover", Props: map[string]any{"open": false},
+			Children: []*widget.Node{col("pop1", "anchor"), col("pop2", "panel")}},
 		{ID: "sp2", Tag: "Spacer"},
 		{ID: "dv", Tag: "Divider"},
 		{ID: "ic", Tag: "Icon", Props: map[string]any{"name": "list-todo", "font-size": float64(14)}},
+		{ID: "im", Tag: "Image", Props: map[string]any{"src": ""}},
 	}
 	for _, node := range cases {
 		node := node
 		t.Run(node.Tag, func(t *testing.T) {
-			in := newWinInput()
-			tt := ui.NewTester(func(c *ui.Context) { replay(c, node, "w", in, nil) }, 400, 240)
+			tt, _ := mountTree(t, node, 400, 240, nil)
 			if len(tt.Texts()) == 0 && node.Tag != "Spacer" && node.Tag != "Divider" {
 				// 部分控件(输入/选择)不产生文本标签,能渲染完一帧即通过。
 				t.Logf("%s 无文本标签(允许)", node.Tag)
+			}
+			if u := tt.Untracked(); len(u) > 0 {
+				t.Errorf("%s 有 signal 在绑定外被读一次: %v", node.Tag, u)
 			}
 		})
 	}

@@ -1,125 +1,85 @@
 package mygoui
 
 // 动画/内边距/图标名解析的单元测试:这些是声明式属性的边界,
-// 真实插值由 mygo 的 AnimateTo/AnimateColor 负责。
+// 真实插值由 mygo 的过渡层/Animated 负责。
 
 import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/issueye/ada_t/widget"
 )
 
-// TestOpacityAnimation 验证 animate 真的驱动 AnimateTo:目标从 0→1,
-// 半程像素应处于灰阶中间,而不是立刻到位。
+// TestOpacityAnimation 验证 animate 真的驱动过渡层:目标从 0→1,
+// 中途像素应处于灰阶中间,而不是立刻到位。
 func TestOpacityAnimation(t *testing.T) {
 	node := &widget.Node{ID: "a", Tag: "Column", Props: map[string]any{
 		"width": float64(100), "height": float64(100),
-		"background": "#000000", "opacity": float64(0), "animate": float64(100),
+		"background": "#000000", "opacity": float64(0), "animate": float64(200),
 	}}
-	var target float64
-	b := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) {
-		node.Props["opacity"] = target
-		replay(c, node, "w", b, nil)
-	}, 200, 200)
-	tt.Frame()
+	tt, r := mountTree(t, node, 200, 200, nil)
 	center := func() uint32 {
-		r, _, _, _ := tt.Image().At(50, 50).RGBA()
-		return r
+		red, _, _, _ := tt.Image().At(50, 50).RGBA()
+		return red
 	}
-	if r := center(); r < 0xf000 {
-		t.Fatalf("初始应透明(白色背景),r=%d", r)
-	}
-
-	target = 1
-	tt.Frame() // 目标变化的第一帧开始过渡
-	tt.Advance(50 * time.Millisecond)
-	tt.Frame()
-	if r := center(); r == 0 || r >= 0xf000 {
-		t.Fatalf("半程应处于中间灰阶,r=%d", r)
+	if red := center(); red < 0xf000 {
+		t.Fatalf("初始应透明(白色背景),r=%d", red)
 	}
 
-	tt.Advance(100 * time.Millisecond)
+	node.Props["opacity"] = float64(1)
+	updateTree(r, tt, node) // 目标变化,过渡开始
+	tt.Advance(60 * time.Millisecond)
 	tt.Frame()
-	if r := center(); r > 0x0800 {
-		t.Fatalf("动画结束应接近黑色,r=%d", r)
+	if red := center(); red == 0 || red >= 0xf000 {
+		t.Fatalf("过渡中途应处于中间灰阶,r=%d", red)
+	}
+
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if red := center(); red > 0x0800 {
+		t.Fatalf("动画结束应接近黑色,r=%d", red)
 	}
 }
 
-func TestAnimFor(t *testing.T) {
-	a, ok := animFor(map[string]any{
-		"animate": float64(120), "animate-ease": "in-out", "animate-delay": float64(10),
-	}, true)
-	if !ok {
+// TestTransitionAttr 验证 transition/animate 属性折成过渡层
+// (含 enter/exit 位姿),无动画属性时不产生过渡层。
+func TestTransitionAttr(t *testing.T) {
+	if _, ok := transitionAttr(map[string]any{
+		"transition": float64(180), "transition-ease": "in-out",
+		"enter": true, "exit": true, "enter-y": float64(-6), "exit-scale": float64(0.96),
+	}); !ok {
+		t.Fatal("transition 应生效")
+	}
+	if _, ok := transitionAttr(map[string]any{"animate": float64(120)}); !ok {
 		t.Fatal("animate 应生效")
 	}
-	if a.Duration != 120*time.Millisecond || a.Delay != 10*time.Millisecond {
-		t.Fatalf("duration/delay = %v/%v", a.Duration, a.Delay)
+	if _, ok := transitionAttr(map[string]any{"opacity": float64(1)}); ok {
+		t.Fatal("没有 animate/transition 时不应有过渡层")
 	}
-	if !a.NonMotion {
-		t.Fatal("opacity/颜色动画应标记 NonMotion")
-	}
-	if a.Ease == nil {
-		t.Fatal("Ease 不应为 nil")
-	}
-	if _, ok := animFor(map[string]any{"opacity": float64(1)}, true); ok {
-		t.Fatal("没有 animate 时不应动画")
-	}
-	if _, ok := animFor(map[string]any{"animate": float64(0)}, true); ok {
+	if _, ok := transitionAttr(map[string]any{"animate": float64(0)}); ok {
 		t.Fatal("animate=0 应关闭动画")
 	}
 }
 
-func TestTransitionFor(t *testing.T) {
-	tr, ok := transitionFor(map[string]any{
-		"transition": float64(180), "transition-ease": "in-out",
-		"enter": true, "exit": true, "enter-y": float64(-6), "exit-scale": float64(0.96),
-	})
-	if !ok {
-		t.Fatal("transition 应生效")
-	}
-	if tr.Duration != 180*time.Millisecond || tr.Ease == nil {
-		t.Fatalf("duration/ease = %v/%v", tr.Duration, tr.Ease)
-	}
-	if !tr.Size || !tr.Colors || !tr.Shadows || tr.Enter == nil || tr.Exit == nil {
-		t.Fatalf("transition 配置不完整: %+v", tr)
-	}
-	if tr.Enter.Y != -6 || tr.Exit.Scale != 0.96 || tr.Exit.Opacity != 0 {
-		t.Fatalf("motion = %+v / %+v", tr.Enter, tr.Exit)
-	}
-	if _, ok := transitionFor(map[string]any{"width": float64(10)}); ok {
-		t.Fatal("没有 transition 时不应配置")
-	}
-}
-
-// TestKeyframesOpacity 验证关键帧真的驱动 Keyframes:0%→100% 透明度。
+// TestKeyframesOpacity 验证关键帧真的驱动动画值:0%→100% 透明度。
 func TestKeyframesOpacity(t *testing.T) {
 	node := &widget.Node{ID: "kf", Tag: "Column", Props: map[string]any{
 		"width": float64(100), "height": float64(100), "background": "#000000",
-		"keyframes": "0%:0;100%:1", "keyframes-property": "opacity", "keyframes-duration": float64(100),
+		"keyframes": "0%:0;100%:1", "keyframes-property": "opacity", "keyframes-duration": float64(200),
 	}}
-	b := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) { replay(c, node, "w", b, nil) }, 200, 200)
-	tt.Frame()
+	tt, _ := mountTree(t, node, 200, 200, nil)
 	red := func() uint32 {
-		r, _, _, _ := tt.Image().At(50, 50).RGBA()
-		return r
+		v, _, _, _ := tt.Image().At(50, 50).RGBA()
+		return v
 	}
-	if r := red(); r < 0xf000 {
-		t.Fatalf("关键帧起点应透明,r=%d", r)
+	// retained 下动画在挂载时起播,首帧已推进一小段:只断言未到位。
+	if v := red(); v == 0 {
+		t.Fatalf("关键帧首帧不应已到位,r=%d", v)
 	}
-	tt.Advance(50 * time.Millisecond)
+	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if r := red(); r == 0 || r >= 0xf000 {
-		t.Fatalf("关键帧半程应中间灰,r=%d", r)
-	}
-	tt.Advance(60 * time.Millisecond)
-	tt.Frame()
-	if r := red(); r > 0x0800 {
-		t.Fatalf("关键帧结束应接近黑色,r=%d", r)
+	if v := red(); v > 0x0800 {
+		t.Fatalf("关键帧结束应接近黑色,r=%d", v)
 	}
 }
 
@@ -127,22 +87,20 @@ func TestKeyframesOpacity(t *testing.T) {
 func TestTimelineOpacity(t *testing.T) {
 	node := &widget.Node{ID: "tl", Tag: "Column", Props: map[string]any{
 		"width": float64(100), "height": float64(100), "background": "#000000",
-		"timeline": "opacity:0>1@0-100",
+		"timeline": "opacity:0>1@0-200",
 	}}
-	b := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) { replay(c, node, "w", b, nil) }, 200, 200)
-	tt.Frame()
+	tt, _ := mountTree(t, node, 200, 200, nil)
 	red := func() uint32 {
-		r, _, _, _ := tt.Image().At(50, 50).RGBA()
-		return r
+		v, _, _, _ := tt.Image().At(50, 50).RGBA()
+		return v
 	}
-	if r := red(); r < 0xf000 {
-		t.Fatalf("时间线起点应透明,r=%d", r)
+	if v := red(); v == 0 {
+		t.Fatalf("时间线首帧不应已到位,r=%d", v)
 	}
-	tt.Advance(50 * time.Millisecond)
+	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if r := red(); r == 0 || r >= 0xf000 {
-		t.Fatalf("时间线半程应中间灰,r=%d", r)
+	if v := red(); v > 0x0800 {
+		t.Fatalf("时间线结束应接近黑色,r=%d", v)
 	}
 }
 

@@ -22,15 +22,11 @@ func TestClickableContainerAccessibility(t *testing.T) {
 		},
 		Events: map[string]string{"click": "pick"},
 	}
-	in := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) {
-		replay(c, tree, "w", in, func(_, hid string, _ any) {
-			if hid == "pick" {
-				clicks++
-			}
-		})
-	}, 220, 40)
-	tt.Frame()
+	tt, _ := mountTree(t, tree, 220, 40, func(_, hid string, _ any) {
+		if hid == "pick" {
+			clicks++
+		}
+	})
 
 	found := false
 	for _, ai := range tt.AccessAll() {
@@ -47,8 +43,9 @@ func TestClickableContainerAccessibility(t *testing.T) {
 		if ai.Description != "运行中" {
 			t.Fatalf("description 未映射: %q", ai.Description)
 		}
-		if !ai.Checked || ai.Mixed {
-			t.Fatalf("selected=true 应为已选/按下状态，实际 checked=%v mixed=%v", ai.Checked, ai.Mixed)
+		// beta.16 的 AccessSelected 落到 Selected(旧版是 Checked)。
+		if !ai.Selected || ai.Mixed {
+			t.Fatalf("selected=true 应为已选状态，实际 selected=%v mixed=%v", ai.Selected, ai.Mixed)
 		}
 	}
 	if !found {
@@ -90,22 +87,18 @@ func TestClickableContainerAccessibilityFalseStates(t *testing.T) {
 		},
 		Events: map[string]string{"click": "pick"},
 	}
-	in := newWinInput()
-	tt := ui.NewTester(func(c *ui.Context) {
-		replay(c, tree, "w", in, func(_, hid string, _ any) {
-			if hid == "pick" {
-				clicks++
-			}
-		})
-	}, 160, 36)
-	tt.Frame()
+	tt, _ := mountTree(t, tree, 160, 36, func(_, hid string, _ any) {
+		if hid == "pick" {
+			clicks++
+		}
+	})
 	found := false
 	for _, ai := range tt.AccessAll() {
 		if ai.Name != "选择形象" {
 			continue
 		}
 		found = true
-		if ai.Role != ui.RoleButton || !ai.Focusable || ai.Checked || ai.Mixed || ai.Expanded {
+		if ai.Role != ui.RoleButton || !ai.Focusable || ai.Selected || ai.Mixed || ai.Expanded {
 			t.Fatalf("false selected/expanded 不应为真: %+v", ai)
 		}
 	}

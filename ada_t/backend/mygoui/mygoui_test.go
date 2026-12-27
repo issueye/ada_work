@@ -3,7 +3,7 @@ package mygoui
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/issueye/ada_t/widget"
 )
 
@@ -54,11 +54,11 @@ func TestPropBool(t *testing.T) {
 }
 
 func TestParseAlign(t *testing.T) {
-	cases := map[string]ui.Align{
-		"start": ui.Start, "center": ui.Center, "end": ui.End,
-		"stretch": ui.Stretch, "space-between": ui.SpaceBetween,
-		"space-around": ui.SpaceAround, "space-evenly": ui.SpaceEvenly,
-		"baseline": ui.Baseline, "": ui.Start, "junk": ui.Start,
+	cases := map[string]s.Alignment{
+		"start": s.Start, "center": s.Center, "end": s.End,
+		"stretch": s.Stretch, "space-between": s.SpaceBetween,
+		"space-around": s.SpaceAround, "space-evenly": s.SpaceEvenly,
+		"baseline": s.Baseline, "": s.Start, "junk": s.Start,
 	}
 	for in, want := range cases {
 		if got := parseAlign(in); got != want {
@@ -80,7 +80,7 @@ func TestParseColor(t *testing.T) {
 	if parseColor("red").R == 0 {
 		t.Error("命名色 red 失效")
 	}
-	if parseColor("unknown-color") == (ui.Color{}) {
+	if parseColor("unknown-color") == (s.Color{}) {
 		t.Error("未知命名色应有回退值")
 	}
 }
