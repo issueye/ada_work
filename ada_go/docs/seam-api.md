@@ -132,6 +132,11 @@ func TestProvider(t *testing.T) {
 > (以及中止)后广播,载荷 `TurnEndEvent` 的文本已截断;它不参与任何拒绝,
 > 回顾/记忆/统计类插件从这里起步([retrospect.md](retrospect.md))。
 >
+> `agent/compacted`（`EventCompacted`）是观察事件:agent-loop 在自动压缩推进
+> `compact/summary` 边界后广播（载荷 `CompactedEvent{sessionId, upTo}`，无事可压
+> 不发），控制层转成 `control/update{kind:compaction/done}` 上报宿主；宿主据此清
+> 记忆注入哈希，下一轮重注入常驻记忆三块（早期块已被折叠）。
+>
 > `agent/usage`（`EventUsage`）同样是观察事件:每次模型调用后广播本轮累计用量与
 > 上下文占用,控制层转成 `control/update{kind:usage}`,再由自研 RPC 的 `ev:"update"`
 > 原样转发给宿主,让宿主的用量行在生成过程中实时刷新;它不写 session。

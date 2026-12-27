@@ -26,6 +26,19 @@ const EventDelta = "agent/delta"
 // 不能把整段会话抄进去;需要全文的插件用 ada:session.history 自己分页读。
 const EventTurnEnd = "agent/turn-end"
 
+// EventCompacted 是自动压缩完成后的事件(emit,不是门禁):agent-loop
+// 在 compaction 服务推进 compact/summary 边界后广播,控制层转成
+// control/update 的 compaction/done 上报宿主。宿主据此清记忆注入
+// 哈希——早期注入的常驻记忆块已被折叠,下一轮必须整块重注入,
+// 不能因为内容未变就跳过。压缩没推进边界(无事可压)不发。
+const EventCompacted = "agent/compacted"
+
+// CompactedEvent 是 EventCompacted 的载荷:UpTo 是新的压缩边界 seq。
+type CompactedEvent struct {
+	SessionID string `json:"sessionId"`
+	UpTo      uint64 `json:"upTo,omitempty"`
+}
+
 // EventUsage 是模型调用后的用量快照(emit,不是门禁):每完成一次模型调用广播一次。
 //
 // 控制层把它转成 RPC 的 `_ada/usage` 更新,宿主的「缓存命中/上下文占比」在生成

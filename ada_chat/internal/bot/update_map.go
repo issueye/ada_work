@@ -108,6 +108,10 @@ func (s *Supervisor) applyControlUpdateToApp(botID, turn int, u control.Update) 
 		if json.Unmarshal(u.Data, &review) == nil && strings.TrimSpace(review.Action) != "" {
 			s.app.NoteReview(botID, turn, review)
 		}
+	case control.UpdateCompacted:
+		// agent 侧自动压缩折叠了早期记忆块:清注入哈希,下一轮
+		// preamble 整块重注入 user/project/task 三块。
+		s.app.NoteCompaction(botID, turn)
 	case planseam.EventUpdated:
 		if todo, ok := planTodo(u.Data); ok {
 			s.app.BotTodo(botID, turn, todo)

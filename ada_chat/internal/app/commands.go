@@ -278,6 +278,8 @@ func (a *App) applyCompact(s *Session, m *Message) bool {
 	m.Compact.At = a.now()
 	s.Messages = append([]*Message{m}, kept...)
 	s.Messages = append(s.Messages, extra...)
+	// 早期记忆块随较早消息一起被折叠：清注入哈希，下一轮整块重注入。
+	a.clearMemoryInjection(s.ID)
 	a.resetAgentSession(s)
 	s.Preview = Clip(fmt.Sprintf("已压缩 %d 条为摘要 · 保留最近 %d 条", len(older), len(kept)), 88)
 	s.Updated = a.now()
@@ -346,6 +348,9 @@ func (a *App) UndoCompact(sessionID, messageID int) error {
 	msgs = append(msgs, kept...)
 	msgs = append(msgs, extra...)
 	s.Messages = msgs
+	// 撤销后 agent 会话重建、上下文经 HistoryPrompt 续接，早期记忆
+	// 块不在其中：同样清哈希，下一轮整块重注入。
+	a.clearMemoryInjection(s.ID)
 	a.resetAgentSession(s)
 	s.Preview = "已撤销摘要压缩，原文恢复"
 	s.Updated = a.now()

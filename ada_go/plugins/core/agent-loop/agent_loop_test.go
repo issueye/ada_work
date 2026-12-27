@@ -119,6 +119,17 @@ func TestAutoCompactionAtModelWindowThreshold(t *testing.T) {
 	ag := kernaltest.Service[*agentloop.Agent](t, app, "agent")
 	sess, err := ag.Open(ctx, session.Meta{Title: "auto-compact"})
 	kernaltest.NoErr(t, err)
+	// 自动压缩必须上报 agent/compacted:宿主据此清记忆注入哈希、
+	// 下一轮重注入常驻记忆(早期块已被折叠)。
+	var compacted []seamagent.CompactedEvent
+	app.Root().On(seamagent.EventCompacted, func(_ context.Context, _ contract.Context, args []any) (any, error) {
+		if len(args) > 0 {
+			if ev, ok := args[0].(seamagent.CompactedEvent); ok {
+				compacted = append(compacted, ev)
+			}
+		}
+		return nil, nil
+	})
 	res, err := ag.Run(ctx, sess, "go")
 	if err != nil || res.Text != "done-after-compress" || res.Steps != 2 || res.ToolCalls != 1 {
 		t.Fatalf("达到阈值应自动压缩后继续: res=%+v err=%v", res, err)
@@ -133,6 +144,9 @@ func TestAutoCompactionAtModelWindowThreshold(t *testing.T) {
 	}
 	if summaries != 1 {
 		t.Fatalf("应在第二次模型调用前自动写入 1 条摘要，实际 %d", summaries)
+	}
+	if len(compacted) != 1 || compacted[0].SessionID != sess.ID() || compacted[0].UpTo == 0 {
+		t.Fatalf("自动压缩应上报 1 次 agent/compacted(带会话与新边界): %+v", compacted)
 	}
 }
 

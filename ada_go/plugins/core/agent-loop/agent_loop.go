@@ -471,8 +471,17 @@ func (a *Agent) checkContext(ctx context.Context, sess session.Session, model ll
 			if c, ok := raw.(interface {
 				Compact(context.Context, session.Session, any) error
 			}); ok {
+				before := a.compactedTo(sess)
 				if err := c.Compact(ctx, sess, ts); err != nil {
 					return err
+				}
+				// 边界推进了才算真压缩:上报宿主清记忆注入哈希,
+				// 下一轮重注入常驻记忆(早期块已被折叠)。观察事件,
+				// 不是门禁;没推进(无事可压)不发,免得每轮误清。
+				if after := a.compactedTo(sess); after > before {
+					a.bus.EmitContext(ctx, seamagent.EventCompacted, seamagent.CompactedEvent{
+						SessionID: sess.ID(), UpTo: after,
+					})
 				}
 				ts, err = a.stats(sess)
 				if err != nil {

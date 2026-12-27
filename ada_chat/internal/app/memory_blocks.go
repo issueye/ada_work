@@ -31,7 +31,9 @@ package app
 // 注入：新会话首轮、宿主重启后首轮、块内容变化后的下一轮，宿主把
 // user/project/task 三块拼进 preamble（persona 已在系统提示里，不重复）；
 // 内容未变不重复注入，省 token。判定靠每会话已注入内容哈希（只在内存，
-// 重启即失效——这正是重启后要重新注入的原因）。
+// 重启即失效——这正是重启后要重新注入的原因）。压缩（手动摘要/撤销、
+// agent 侧自动 compaction）会把早期记忆块折叠掉：三条路径都清哈希，
+// 下一轮整块重注入（见 clearMemoryInjection / NoteCompaction）。
 
 import (
 	"crypto/sha256"
@@ -527,4 +529,31 @@ func (a *App) memoryRecoveryPreamble(s *Session) string {
 		}
 	}
 	return text
+}
+
+// clearMemoryInjection 清掉某会话的记忆注入哈希与暂存：压缩把早期
+// 注入的记忆块折叠消失后，下一轮 preamble 必须整块重注入三块，
+// 不能因为哈希未变就以为模型还看得见。手动摘要/撤销在宿主内直接
+// 调用；agent 侧自动压缩经 NoteCompaction 上报后调用。
+func (a *App) clearMemoryInjection(sessionID int) {
+	a.memInjectMu.Lock()
+	delete(a.memInjected, sessionID)
+	delete(a.memStaged, sessionID)
+	a.memInjectMu.Unlock()
+}
+
+// NoteCompaction 记录 agent 侧自动压缩已发生（control.Update
+// kind=compaction/done，agent-loop 在 compact/summary 边界推进后
+// 上报）：清该会话记忆注入哈希，下一轮重注入 user/project/task
+// 三块。压缩发生在本轮中途，本轮剩余步数靠压缩摘要+工作台文件
+// 续接（preamble 每轮带工作台路径），三块在下一轮补回——不在
+// 本轮中途插入，避免打乱正在进行的工具序列。
+func (a *App) NoteCompaction(botID, turn int) {
+	a.apply(func() {
+		_, s := a.botTurn(botID, turn)
+		if s == nil {
+			return
+		}
+		a.clearMemoryInjection(s.ID)
+	})
 }

@@ -243,3 +243,44 @@ func TestRunCompactCommandGuards(t *testing.T) {
 		t.Fatal("托管任务会话应报错")
 	}
 }
+
+// 压缩闭环(记忆批 A):手动摘要、撤销、agent 侧自动压缩上报三条
+// 路径都必须清记忆注入哈希——早期注入的记忆块已被折叠/重建续接
+// 不含它,下一轮 preamble 要整块重注入,不能因内容未变跳过。
+func TestCompactClearsMemoryInjection(t *testing.T) {
+	a, s, _ := compactFixture(t)
+	a.memInjected = map[int]string{s.ID: "hash-before"}
+	a.memStaged = map[int]string{s.ID: "hash-staged"}
+	card, err := a.RunCompactCommand(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.BotTurnDone(1, card.ID, "摘要正文")
+	if _, ok := a.memInjected[s.ID]; ok {
+		t.Fatal("手动摘要成功后应清记忆注入哈希,下一轮重注入三块")
+	}
+	if _, ok := a.memStaged[s.ID]; ok {
+		t.Fatal("手动摘要成功后应清注入暂存")
+	}
+	// 撤销同样清:重建续接的 HistoryPrompt 不含早期记忆块。
+	a.memInjected[s.ID] = "hash-again"
+	if err := a.UndoCompact(1, card.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.memInjected[s.ID]; ok {
+		t.Fatal("撤销压缩后应清记忆注入哈希")
+	}
+	// agent 侧自动压缩上报:按 bot+turn 定位会话清哈希。
+	a.memInjected[s.ID] = "hash-auto"
+	turn := s.Messages[len(s.Messages)-1].ID
+	a.NoteCompaction(1, turn)
+	if _, ok := a.memInjected[s.ID]; ok {
+		t.Fatal("自动压缩上报后应清记忆注入哈希")
+	}
+	// 定位不到会话的上报安静忽略,不误清别的会话。
+	a.memInjected[s.ID] = "hash-keep"
+	a.NoteCompaction(1, 99999)
+	if a.memInjected[s.ID] != "hash-keep" {
+		t.Fatal("无效上报不应误清注入哈希")
+	}
+}

@@ -672,6 +672,24 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 		})
 	}
 
+	// 自动压缩完成上报:宿主据此清记忆注入哈希、下一轮重注入常驻
+	// 记忆三块(早期块已被折叠)。与 delta/usage 同为观察转发。
+	var disposeCompacted contract.Dispose
+	if s.bus != nil {
+		disposeCompacted = s.bus.On(seamagent.EventCompacted, func(_ context.Context, _ contract.Context, args []any) (any, error) {
+			if len(args) == 0 {
+				return nil, nil
+			}
+			ev, ok := args[0].(seamagent.CompactedEvent)
+			if !ok || ev.SessionID != req.SessionID {
+				return nil, nil
+			}
+			data, _ := json.Marshal(map[string]uint64{"upTo": ev.UpTo})
+			out <- control.Update{SessionID: ev.SessionID, Kind: control.UpdateCompacted, Data: data}
+			return nil, nil
+		})
+	}
+
 	var res seamagent.Result
 	var err error
 	if meta := sess.Meta(); meta.Depth > 0 {
@@ -714,6 +732,9 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	}
 	if disposeUsage != nil {
 		_ = disposeUsage(context.Background())
+	}
+	if disposeCompacted != nil {
+		_ = disposeCompacted(context.Background())
 	}
 	close(out)
 	<-forwardDone
