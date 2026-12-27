@@ -13,9 +13,9 @@ v1.0.0-beta.17，本次按批准口径仍升 beta.16，不顺带跳版）。
 |---|---|---|---|
 | ada_mobile | v1.0.0-beta.14 | 39 | **批 1 已升 beta.16** |
 | tools/ada_pack | v0.10.0 | 2（gui.go、engine.go 的 ldflag） | **批 1 已升 beta.16**（gui.go 重写） |
-| ada_chat | v0.10.0 | 179 | 未动（后续批） |
+| ada_chat | v0.10.0 | 179 | **批 3 已升 beta.16**（对账兼容层，ui 回归 17 未清） |
 | ada_t | v0.10.0 | 21 | **批 2 已升 beta.16** |
-| plugins/ada_kako | v0.10.0 | 1 | 未动（随 ada_chat） |
+| plugins/ada_kako | v0.10.0 | 1 | **批 3 已升 beta.16** |
 | plugins/ada_index、plugins/computer_use | 无直接依赖（经 ada_chat 传递） | 0 | 随 ada_chat |
 | ada_go、ada_jsrt、ada_plugin | 无 mygo | 0 | 不受影响 |
 
@@ -166,3 +166,59 @@ ada_pack engine.go 的三处 ldflag 无需改。
 - 批 3 提示：Checkbox/Switch 的切换占元素 OnClick 槽，覆盖会点不动；
   容器 click 用 `PassThrough` 绑定实现「无 handler 不吞外层点击」；
   `AccessSelected` 在 beta.16 落到 a11y 的 Selected（非 Checked）。
+
+## 批 3 实测记录（ada_chat + plugins/ada_kako，2026-12-27）
+
+- ada_chat 升 beta.16、放弃 lobe-mygo/onevra（go.mod 已无）、
+  lucide 换 mygoicons v0.5.0、limu/limumygo 升 v0.6.0
+  （`limumygo.View(sc, opts)` 无 ctx，mermaid 经 Custom 挂载，编译绿；
+  真实 mermaid 图渲染未在真机验）。plugins/ada_kako 升 beta.16，
+  build/vet/test 绿，windows 交叉编译绿。
+- **渲染口径：对账兼容层，而非逐文件 retained 重写。** ada_chat UI
+  约 35,200 行（internal/ui 180 文件），逐文件重写必然破坏机器人
+  模式功能；新建 `ada_chat/internal/mui` 对账渲染器：页面仍以
+  `Root(c)` 每帧描述树（Column/Row/Text + 链式属性 +
+  `Clicked()/Hovered()` 查询），mui 与上一帧对账，身份相同节点经
+  `ui.For` 按 key 复用 beta 元素，样式/文本/标签走 signal 绑定，
+  焦点/光标/滚动不丢。lobe/onevra 替代件在
+  `ada_chat/internal/lobe/*`、`ada_chat/internal/onevra/*`
+  （theme 别名 ada_t/lobe 令牌，按钮中性实心、Modal 弹窗深度 1、
+  Settings 左分类导航 + 搜索、Select/Menu/Tabs/Sidebar 等自研）。
+  ada_t 插件槽/markdown/mermaid 经 `mui.Custom` 挂 retained 子树。
+  视觉口径保持：去 AI 味中性灰阶、footer、弹窗 ≤1、机器人模式全功能。
+- 已知简化：`AnimateTo` 直接返回目标值（抽屉无滑动动画）；
+  Select/Popover 浮层位置固定近似；List 去虚拟化（长会话性能风险）；
+  markdown 代码块走 beta 默认渲染；Toast TTL 过期不自动移除；
+  菜单选中/下拉开合经包级 map 下一帧回报。
+- 小批提交（均已推送分支）：3.1 `6e4ba85` mui 对账渲染器；
+  3.2 `2d61aff` lobe 替代件；3.3 `9678a3c` onevra 替代件；
+  3.4 `d122600` 185 文件 import 切换接线（build/vet 全绿）；
+  3.5 `a54b2ee` 事件帧补跑/按钮面/颜色标志/kako；
+  3.6 `36c2ded` 布局默认拉伸/开关图标标签命中；
+  3.7 `f088a1a` 输入框高度与按键槽；
+  3.8 `f209e40` Tester 每帧重跑描述；
+  3.9 `e9c8f1b` 局部副本回填/方向不改 kind/焦点转交；
+  3.10 `0b23706` 原生菜单与下拉触发器；
+  3.11 `e7d076b` 标签继承不越过带标签子树；
+  3.12 `4103bc3` 输入回调继承/可点查询标记；
+  3.13 `190021b` 设置导航叠层与弹窗面；
+  3.14 `fabe6a7` Spinner 持续请求帧口径。
+- 测试（2026-12-27 实测）：ada_chat 全量 `go test ./...`——
+  cmd/app/bot/bus/design/mui/skins/ui-kit/procplugin 绿；
+  internal/plugins 1 失败（TestAskFormPluginWizard）；
+  internal/ui 29 失败。main 基线对照（同日 main `8fad323`
+  worktree 全量）：ui 13 失败（Onevra 工作区、pet×2、PTY×3、
+  review×2、status、subagent、todo×3），其中 Onevra 工作区
+  在分支已转绿；分支 ui 回归 17 个：状态点位置、设置搜索第二次
+  Esc/窄屏分类选择器/Esc 放弃确认、MCP 请求头编辑、侧栏平铺/
+  全收起展开/新建工具条、桌面宠物窗、插件列表启停×3、供应商
+  搜索/间距、Ctrl+K 收起侧栏聚焦、能力栏停靠宽度、遮罩后
+  Ctrl+K。**未全绿，不要合并 main。**
+- Windows 交叉编译：ada_chat 与 kako 绿；五件套已按 ada_pack
+  口径重建到 `~/workspace/your_files/`（ada-chat-windows-amd64.exe、
+  ada.exe、ada_pty.exe、computer_use.exe、ada_index.exe，
+  版本 0.4.0 + 分支提交号注入，**分支构建、未签名**）；
+  ada_go/plugins 源码本分支未改，your_files/plugins 未重同步。
+- 未验证：Windows 真机窗口/IME/焦点滚动、插件槽同槽多窗口挂载、
+  长会话列表性能（去虚拟化）、浮层定位近似、抽屉动画缺失、
+  Toast 过期、mermaid 真实渲染、机器人模式全功能真机点一遍。
