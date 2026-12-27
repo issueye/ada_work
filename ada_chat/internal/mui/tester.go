@@ -46,7 +46,7 @@ func (t *Tester) Advance(d time.Duration) {
 	t.t.Advance(d)
 	t.c.bump()
 }
-func (t *Tester) FramePending() bool     { return t.t.FrameRequested() }
+func (t *Tester) FramePending() bool { return t.t.FrameRequested() || t.c.spinnerActive }
 // visibleCenter 找同名可见节点中心:关闭的菜单项也留在无障碍树里
 // (零尺寸),beta Click 会先命中它而报被盖住;回退按坐标点可见的那个。
 func (t *Tester) visibleCenter(s string) (Point, bool) {

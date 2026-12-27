@@ -240,6 +240,8 @@ type Context struct {
 	// inputFocused:输入框聚焦时快捷键由 OnTextKey 收集,根 OnKey
 	// 再收集会让同一次按键回报两帧。
 	inputFocused bool
+	// spinnerActive:本帧描述里有 Spinner(loading 持续请求帧)。
+	spinnerActive bool
 
 	// 浮层(Overlay/Modal/Popover/Toast)收集:帧末挂到根的 overlay 子树。
 	overlays []*vnode

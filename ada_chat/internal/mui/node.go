@@ -140,6 +140,7 @@ func (c *Context) runFrame() {
 		len(c.rightClicked)+len(c.doubleClicked)+len(c.dismissed)+
 		len(c.shortcuts) > 0
 	c.frameCount++
+	c.spinnerActive = false
 	c.now = c.Now()
 	c.seen = map[string]bool{}
 	c.overlays = nil

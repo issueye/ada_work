@@ -662,6 +662,7 @@ func (e Element) KeyID() string {
 
 // Spinner 挂 beta 原生加载指示。
 func Spinner(c *Context, size float32) Element {
+	c.spinnerActive = true
 	e := c.add(&vnode{kind: "custom", customKey: "spinner", custom: func() {
 		ui.Spinner().Style(style.Width(style.Px(size)), style.Height(style.Px(size)))
 	}})
