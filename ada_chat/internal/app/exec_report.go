@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -111,10 +112,18 @@ func isValidationTool(c *ToolCall) bool {
 	name := strings.ToLower(c.Name)
 	if name == "run_shell" || name == "shell" || name == "exec" {
 		args := strings.ToLower(c.Args + " " + c.Details)
-		for _, kw := range []string{"go test", "go vet", "go build", "npm test", "pytest", "cargo test", "tsc", "ada check"} {
+		// npm run * 全认:发现侧只发 typecheck/lint/test 三个
+		// 固定脚本,但模型跑的其它 npm run 脚本(check/build 等)
+		// 同样是宿主观察到的验证,不因脚本名不在发现词表就漏记。
+		for _, kw := range []string{"go test", "go vet", "go build", "npm test", "npm run ", "pytest", "cargo test", "tsc", "ada check"} {
 			if strings.Contains(args, kw) {
 				return true
 			}
+		}
+		// npm --prefix <dir> run <script>:脚本名与 npm 不相邻,单独认。
+		if strings.Contains(args, "npm ") && strings.Contains(args, "--prefix") &&
+			strings.Contains(args, " run ") {
+			return true
 		}
 	}
 	return false
@@ -170,9 +179,12 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	var gathered []string
 	changedFiles := map[string]bool{}
 	added, removed, diffKnown := 0, 0, false
-	// validationPassed 只记宿主观察验证的通过;自报通过只记
+	// 验证结局按模块记录(批 B):每模块只留自己最后一次结局,
+	// 其它模块的通过不清掉本模块失败。自报通过只记
 	// selfReportedPassed 供风险文案明示,不抑制风险不判完成。
-	validationPassed, validationFailed, selfReportedPassed := "", "", ""
+	type moduleValidation struct{ passed, failed string }
+	outcomes := map[string]*moduleValidation{}
+	selfReportedPassed := ""
 	for _, c := range m.Tools {
 		if c == nil {
 			continue
@@ -206,17 +218,25 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 				label += selfReportedValidationLabel(c)
 			}
 			add(&r.Validation, label)
-			// 结局口径:任何验证失败(宿主观察或自报)都保守记
-			// 失败并清先前通过;只有宿主观察验证通过才清失败、
-			// 记通过。自报通过不清失败、不记通过——插件不能
-			// 靠声明 validation 伪造「已验证」。
+			// 结局口径(按模块):本模块任何验证失败(宿主观察
+			// 或自报)都保守记失败并清本模块先前通过;只有本
+			// 模块宿主观察验证通过才清本模块失败、记通过。
+			// 自报通过不清失败、不记通过——插件不能靠声明
+			// validation 伪造「已验证」;其它模块通过同样不
+			// 清本模块失败。
+			mod := validationModule(c)
+			oc := outcomes[mod]
+			if oc == nil {
+				oc = &moduleValidation{}
+				outcomes[mod] = oc
+			}
 			switch {
 			case c.State == ToolFailed:
-				validationFailed, validationPassed = label, ""
+				oc.failed, oc.passed = label, ""
 			case declaredValidation(c):
 				selfReportedPassed = label
 			default:
-				validationPassed, validationFailed = label, ""
+				oc.passed, oc.failed = label, ""
 			}
 		}
 	}
@@ -225,6 +245,28 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	}
 	for _, link := range artifactLinks(text) {
 		add(&r.Artifacts, link)
+	}
+	// 按模块结局收敛成契约核对口径:任一模块失败即整体未通过
+	// (失败标签逐模块列),无失败且有宿主通过才记通过证据。
+	validationPassed, validationFailed := "", ""
+	{
+		mods := make([]string, 0, len(outcomes))
+		for mod := range outcomes {
+			mods = append(mods, mod)
+		}
+		sort.Strings(mods)
+		var passedLabels, failedLabels []string
+		for _, mod := range mods {
+			if outcomes[mod].failed != "" {
+				failedLabels = append(failedLabels, outcomes[mod].failed)
+			} else if outcomes[mod].passed != "" {
+				passedLabels = append(passedLabels, outcomes[mod].passed)
+			}
+		}
+		validationFailed = strings.Join(failedLabels, "；")
+		if len(failedLabels) == 0 {
+			validationPassed = strings.Join(passedLabels, "；")
+		}
 	}
 	// plan 只认本轮更新过的步:上一轮的完成/未完成步不进本轮汇报。
 	// planEvidence 记验证段里来自 plan 的行与其 evidence 原文:
@@ -553,7 +595,7 @@ type checkEvidence struct {
 	failed           bool
 }
 
-// checkBrief 逐项核对契约。判定顺序:验证类条目先看最后一次验证
+// checkBrief 逐项核对契约。判定顺序:验证类条目先看按模块记录的验证
 // 结局(失败优先,不被 plan 自报掩盖)→ 本轮关联 plan 步(完成+
 // evidence+工具佐证=完成,有关联未完成=未完成,evidence 无佐证=
 // 未核对)→ 宿主客观证据(改动文件/验证通过/结论本身)→ 本轮失败
@@ -569,7 +611,7 @@ func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvi
 		isValidation := kind == BriefItemValidation
 		if isValidation && ev.validationFailed != "" {
 			ck.State = "unfinished"
-			ck.Evidence = "最后一次验证失败：" + ev.validationFailed
+			ck.Evidence = "验证失败（按模块记录）：" + ev.validationFailed
 			checks = append(checks, ck)
 			continue
 		}
@@ -638,7 +680,7 @@ func checkBrief(b *TaskBrief, s *Session, m *Message, r *ExecReport, ev checkEvi
 
 // evidenceCorroborated 判断 plan evidence 有没有本轮真实工具记录
 // 佐证:evidence 是模型自报,单独不算完成证据。按 evidence 声称的
-// 类别找对应工具:验证类要最后一次验证通过,提交/推送要 shell
+// 类别找对应工具:验证类要各模块无失败且有宿主通过,提交/推送要 shell
 // 真跑过 git,文件/改动类要有写入工具改动,真机/实测类宿主无从
 // 佐证(明示未核对,不冒充),其余要至少一个完成的工具记录。
 func evidenceCorroborated(evidence string, m *Message, r *ExecReport, ev checkEvidence) bool {
@@ -654,7 +696,7 @@ func evidenceCorroborated(evidence string, m *Message, r *ExecReport, ev checkEv
 	if containsAny("真机", "实测", "手动验证", "人工验证") {
 		return false
 	}
-	if containsAny("go test", "go vet", "go build", "npm test", "pytest", "cargo test",
+	if containsAny("go test", "go vet", "go build", "npm test", "npm run ", "pytest", "cargo test",
 		"单测", "测试", "验证", "vet", "lint", "typecheck", "全量自检", "自检绿") {
 		return ev.validationPassed != ""
 	}
