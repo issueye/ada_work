@@ -992,6 +992,7 @@ func cleanGathered(res string) string {
 		line = strings.TrimSpace(line)
 		line = strings.TrimPrefix(line, "【阶段结论】")
 		line = strings.TrimPrefix(line, "【续跑快照】")
+		line = strings.TrimPrefix(line, "【续聊】")
 		if line == "" || strings.HasPrefix(line, "[error]") ||
 			strings.HasPrefix(line, "【步数到限】") || strings.Contains(line, "ELIMIT") {
 			continue
@@ -1078,4 +1079,54 @@ func (a *App) finalizeExecReport(s *Session, m *Message, failReason string) {
 	// 契约核对追加进工作台 deliverable.md（批 D，按消息 id 去重），
 	// 并刷新 task 记忆块进度；AGENT 轮次不生成汇报也不动工作台。
 	a.appendWorkbenchDeliverable(s, m)
+}
+
+// failReasonForReport 从旧汇报未完成里的人话失败句反推原始
+// 失败原因类别，供汇报重建时保持同一人话口径（原始错误文本
+// 不落汇报，只能认这几句宿主自己写的人话；认不出返回空）。
+func failReasonForReport(old *ExecReport) string {
+	if old == nil {
+		return ""
+	}
+	for _, it := range old.Unfinished {
+		switch strings.TrimSpace(it) {
+		case "你中途停止了本轮":
+			return "用户停止生成"
+		case "子任务连续失败触发保护，本轮先停在这里":
+			return "保护机制触发"
+		case "本轮用时到上限，先收尾汇报":
+			return "已达单轮时长上限"
+		case "与机器人进程的连接中断":
+			return "RPC 连接中断"
+		case "模型端点拒绝了请求":
+			return "400"
+		case "执行中断，未能完成":
+			return "执行中断"
+		}
+	}
+	return ""
+}
+
+// rebuildExecReport 在工具卡片状态变化后（如抽屉续聊成功，
+// 失败子任务转完成）按当前记录重建本轮汇报：未完成/契约核对/
+// 验证/结论已收集都现算，不再留「子任务未完成」的过期口径，
+// 统一继续解析器据此自动降层或消失。插件 Extra 与成本冻结值
+// 沿用旧汇报（重建不伪造插件段、不串新用量）；AGENT 轮无
+// 汇报不重建。工作台 deliverable 按消息 id 去重已追加过，
+// 不重复追加。
+func (a *App) rebuildExecReport(s *Session, m *Message) {
+	if m == nil || m.Report == nil || NormalizeExecMode(m.ExecMode) != ExecModeRobot {
+		return
+	}
+	old := m.Report
+	r := buildExecReport(s, m, failReasonForReport(old))
+	if r == nil {
+		return
+	}
+	r.Extra = old.Extra
+	r.Cost = old.Cost
+	if len(r.Models) == 0 {
+		r.Models = old.Models
+	}
+	m.Report = r
 }

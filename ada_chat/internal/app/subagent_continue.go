@@ -35,7 +35,8 @@ type subagentCardDetails struct {
 
 // ContinueSubagent 从子会话抽屉继续发消息给该 subagent:子会话
 // 上下文保留、档案范围由 agent 进程按落盘记录续跑。发送与完成
-// 都回写父消息的工具卡片(details transcript+状态),抽屉实时可见。
+// 都回写父消息的工具卡片(details transcript+状态),抽屉实时可见；
+// 成功后重建父轮次汇报（批 D），失败保留原汇报口径。
 func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -47,6 +48,8 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 	}
 	var (
 		bot   *Bot
+		sess  *Session
+		msg   *Message
 		card  *ToolCall
 		child string
 	)
@@ -55,10 +58,12 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 			continue
 		}
 		bot = a.BotByID(s.BotID)
+		sess = s
 		for _, m := range s.Messages {
 			if m.ID != turn {
 				continue
 			}
+			msg = m
 			for _, c := range m.Tools {
 				if c.ID == toolID {
 					card = c
@@ -113,6 +118,10 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 				}
 				appendTranscript("assistant", reply, "ok")
 				card.Result += "\n\n【续聊】" + reply
+				// 续聊成功后重建父轮次汇报（批 D）：失败子任务
+				// 转完成，未完成/契约核对/已收集结论现算，
+				// 不留过期「子任务未完成」与继续入口。
+				a.rebuildExecReport(sess, msg)
 			}
 			a.persist()
 		})

@@ -1,0 +1,184 @@
+package app
+
+// 批 D 统一继续：解析器自动选层（断点恢复 > 继续未完成 >
+// 失败子会话续派 > 不可恢复降级明示），执行分发与草稿保护，
+// 抽屉续聊成功后重建汇报。
+
+import (
+	"strings"
+	"testing"
+)
+
+func failedSubagentCard(id, label string) *ToolCall {
+	return &ToolCall{Name: "subagent", State: ToolFailed,
+		Args:    `{"agent":"explore","description":"` + label + `"}`,
+		Details: `{"subagent":{"childSessionId":"` + id + `","status":"error"}}`}
+}
+
+func TestContinuePlanPriority(t *testing.T) {
+	a := &App{}
+	// 1. 可恢复断点压过未完成与失败子任务。
+	m := &Message{ID: 3, ExecMode: ExecModeRobot,
+		Recovery: &RunRecovery{State: "recoverable", PlanDone: 1, PlanTotal: 2, WritesDone: 1},
+		Report:   &ExecReport{Unfinished: []string{"写修复"}},
+		Tools:    []*ToolCall{failedSubagentCard("child-1", "安全护栏")}}
+	plan := a.ContinuePlanFor(nil, m)
+	if plan.Kind != ContinueRecover || plan.Label != "一键恢复" || plan.DismissLabel != "不恢复" ||
+		!strings.Contains(plan.Detail, "计划 1/2") ||
+		!strings.Contains(plan.Detail, "1 笔写入已完成，恢复时跳过不重复") {
+		t.Fatalf("断点恢复应优先: %+v", plan)
+	}
+	// 2. 无断点时继续未完成，失败子任务续派并进文本与副文案。
+	m.Recovery = nil
+	plan = a.ContinuePlanFor(nil, m)
+	if plan.Kind != ContinueUnfinished || plan.Label != "继续未完成" ||
+		!strings.Contains(plan.Text, "childSessionId=child-1") ||
+		!strings.Contains(plan.Detail, "新开一轮") ||
+		!strings.Contains(plan.Detail, "失败子任务续派同一子会话") || plan.Degraded {
+		t.Fatalf("应选继续未完成: %+v", plan)
+	}
+	// 3. 无未完成只有失败子会话（AGENT 轮无汇报同口径）。
+	m.Report = nil
+	m.ExecMode = ExecModeAgent
+	plan = a.ContinuePlanFor(nil, m)
+	if plan.Kind != ContinueSubagents || plan.Label != "续派失败子任务" ||
+		!strings.HasPrefix(plan.Text, "继续上一轮未完成") ||
+		!strings.Contains(plan.Text, "childSessionId=child-1") ||
+		!strings.Contains(plan.Detail, "续派 1 个失败子会话") {
+		t.Fatalf("应选失败子会话续派: %+v", plan)
+	}
+	// 无 childSessionId 的失败子任务续派不了，不给假入口。
+	m.Tools = []*ToolCall{{Name: "subagent", State: ToolFailed}}
+	if plan = a.ContinuePlanFor(nil, m); plan.Kind != ContinueNone {
+		t.Fatalf("无子会话 id 不应给续派入口: %+v", plan)
+	}
+	// 生成中/已完成轮次无继续入口。
+	m.Tools = []*ToolCall{failedSubagentCard("child-1", "安全护栏")}
+	m.Streaming = true
+	if plan = a.ContinuePlanFor(nil, m); plan.Kind != ContinueNone {
+		t.Fatalf("生成中不应给继续入口: %+v", plan)
+	}
+	m.Streaming = false
+	m.Tools = nil
+	if plan = a.ContinuePlanFor(nil, m); plan.Kind != ContinueNone {
+		t.Fatalf("无未完成无失败子任务不应给继续入口: %+v", plan)
+	}
+}
+
+func TestContinuePlanDegradedAndBlocked(t *testing.T) {
+	a := &App{}
+	reason := "工作目录不存在（/gone），恢复后也无法继续；会话与记录保留。"
+	// 不可恢复 + 有未完成：降级继续，副文案明示原因与不跳过写入。
+	m := &Message{ID: 3, ExecMode: ExecModeRobot,
+		Recovery: &RunRecovery{State: "unrecoverable", Reason: reason},
+		Report:   &ExecReport{Unfinished: []string{"写修复"}}}
+	plan := a.ContinuePlanFor(nil, m)
+	if plan.Kind != ContinueUnfinished || !plan.Degraded || plan.Reason != reason ||
+		plan.DismissLabel != "知道了" ||
+		!strings.Contains(plan.Detail, "断点不可恢复："+reason) ||
+		!strings.Contains(plan.Detail, "降级为新开一轮") ||
+		!strings.Contains(plan.Detail, "不按断点跳过已完成写入") {
+		t.Fatalf("不可恢复应降级明示: %+v", plan)
+	}
+	// 不可恢复 + 只有失败子会话：同样降级续派。
+	m.Report = nil
+	m.Tools = []*ToolCall{failedSubagentCard("child-2", "工程化")}
+	plan = a.ContinuePlanFor(nil, m)
+	if plan.Kind != ContinueSubagents || !plan.Degraded ||
+		!strings.Contains(plan.Detail, "降级为新开一轮") {
+		t.Fatalf("不可恢复应降级续派: %+v", plan)
+	}
+	// 不可恢复且无降级内容：只明示原因，无主按钮。
+	m.Tools = nil
+	plan = a.ContinuePlanFor(nil, m)
+	if plan.Kind != ContinueBlocked || plan.Label != "" || plan.Text != "" ||
+		plan.DismissLabel != "知道了" ||
+		!strings.Contains(plan.Detail, "本轮无法一键恢复："+reason) {
+		t.Fatalf("不可恢复无降级应只明示: %+v", plan)
+	}
+}
+
+func TestExecuteContinueDegradedAndDraftGuard(t *testing.T) {
+	eng := &captureEngine{}
+	a := New()
+	a.Engine = eng
+	a.Bots = []*Bot{{ID: 1, Name: "程序员", Workspace: t.TempDir(), State: BotRunning}}
+	m := &Message{ID: 3, Role: RoleAssistant, ExecMode: ExecModeRobot,
+		Recovery: &RunRecovery{State: "unrecoverable", Reason: "日志损坏"},
+		Report:   &ExecReport{Unfinished: []string{"写修复"}}}
+	s := &Session{ID: 10, BotID: 1, Kind: SessionKindMain, ExecMode: ExecModeRobot,
+		Messages: []*Message{m}}
+	a.Sessions = []*Session{s}
+	a.ActiveID = s.ID
+	a.nextID = 100
+	// 草稿未清空：拒绝且不覆盖、不发送、提示不摘。
+	a.Draft = "我先写点别的"
+	if err := a.ExecuteContinue(10, 3); err == nil ||
+		!strings.Contains(err.Error(), "草稿") {
+		t.Fatalf("有草稿应拒绝继续: %v", err)
+	}
+	if a.Draft != "我先写点别的" || len(eng.sent) != 0 || m.Recovery == nil {
+		t.Fatalf("拒绝时不应覆盖草稿/发送/摘提示: draft=%q sent=%v", a.Draft, eng.sent)
+	}
+	// 清空草稿后降级执行：发继续文本、摘不可恢复提示。
+	a.Draft = ""
+	if err := a.ExecuteContinue(10, 3); err != nil {
+		t.Fatal(err)
+	}
+	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "继续上一轮未完成") ||
+		!strings.Contains(eng.sent[0], "写修复") {
+		t.Fatalf("降级应发出继续未完成文本: %v", eng.sent)
+	}
+	if m.Recovery != nil {
+		t.Fatal("降级执行后应摘掉不可恢复提示")
+	}
+}
+
+// 抽屉续聊成功后重建汇报：子任务未完成消失、已收集结论更新、
+// 插件段与成本冻结值保留；全部收敛后统一继续入口消失。
+func TestContinueSubagentRebuildsReport(t *testing.T) {
+	eng := &fakeSubagentEngine{}
+	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "程序员"}}}
+	card := &ToolCall{ID: "tool-1", Name: "subagent", State: ToolFailed,
+		Args:    `{"agent":"explore","description":"安全护栏"}`,
+		Result:  "[error] explore\n【阶段结论】/healthz 未鉴权",
+		Details: `{"subagent":{"childSessionId":"child-9","agent":"explore","status":"error","transcript":[]}}`}
+	m := &Message{ID: 3, Role: RoleAssistant, ExecMode: ExecModeRobot, Failed: true,
+		Text:  "（机器人没有回答：保护机制触发）",
+		Tools: []*ToolCall{card}}
+	m.Report = buildExecReport(nil, m, "保护机制触发: ELIMIT")
+	m.Report.Extra = []ReportSection{{PluginID: "export-tool", Title: "导出明细", Lines: []string{"共 3 个文件"}}}
+	m.Report.Cost = "输入 1000 · 未配单价"
+	if !strings.Contains(strings.Join(m.Report.Unfinished, "\n"), "子任务未完成") {
+		t.Fatalf("重建前汇报应有子任务未完成: %+v", m.Report.Unfinished)
+	}
+	s := &Session{ID: 7, BotID: 1, ExecMode: ExecModeRobot, Messages: []*Message{m}}
+	a.Sessions = []*Session{s}
+	if err := a.ContinueSubagent(7, 3, "tool-1", "继续查 healthz"); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(m.Report.Unfinished, "\n")
+	if strings.Contains(joined, "子任务未完成") {
+		t.Fatalf("续聊成功后汇报不应再报子任务未完成: %+v", m.Report.Unfinished)
+	}
+	// 原失败人话句保持同一口径，不被重建改写成泛化句。
+	if !strings.Contains(joined, "子任务连续失败触发保护") {
+		t.Fatalf("重建应保留原失败人话口径: %+v", m.Report.Unfinished)
+	}
+	if !strings.Contains(m.Report.Conclusion, "续聊结论") ||
+		strings.Contains(m.Report.Conclusion, "【续聊】") {
+		t.Fatalf("已收集结论应更新为续聊结论且不带机器标记: %q", m.Report.Conclusion)
+	}
+	if len(m.Report.Extra) != 1 || m.Report.Cost != "输入 1000 · 未配单价" {
+		t.Fatalf("插件段与成本冻结值应保留: %+v", m.Report)
+	}
+	// 失败人话句仍在未完成里，继续入口仍是继续未完成层；
+	// 汇报收敛（去掉失败句）后入口消失，不留假按钮。
+	if plan := a.ContinuePlanFor(s, m); plan.Kind != ContinueUnfinished {
+		t.Fatalf("仍有未完成时应继续未完成层: %+v", plan)
+	}
+	m.Report.Unfinished = nil
+	if plan := a.ContinuePlanFor(s, m); plan.Kind != ContinueNone {
+		t.Fatalf("汇报收敛后继续入口应消失: %+v", plan)
+	}
+}
