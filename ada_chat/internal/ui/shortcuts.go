@@ -68,6 +68,6 @@ func (u *UI) overlayOpen() bool {
 		u.renameUp || u.approvalUp || u.subagentUp || u.collabRemoveUp ||
 		u.collabDeleteUp || u.contextUp || u.cmdPanelUp ||
 		u.logsUp || u.botUp || u.botDeleteUp || u.userMenu ||
-		u.chatMenu || u.memDeleteUp || u.logClearConfirm ||
+		u.chatMenu || u.logClearConfirm ||
 		u.settingsLeaveConfirm || u.capsOpen || u.pluginTrayUp
 }

@@ -253,6 +253,8 @@ type UI struct {
 	// pluginListRetained 是插件列表页真保留式实现的桥(批 D 试点,
 	// 见 plugin_list_retained.go):信号跨开合保留,子树随页挂载/卸载。
 	pluginListRetained *pluginListBridge
+	// memoryRetained 是记忆页真保留式桥(批 E)。
+	memoryRetained *memoryBridge
 
 	// skillAuditUp 是「技能自检」对话框;skillAuditConfirm 是归档区里
 	// 等待第二次点击确认彻底删除的归档名(两段式确认,避免误删)。
@@ -427,7 +429,6 @@ type UI struct {
 	memAll      []memory.Record
 	memErr      string
 	memDeleteID string
-	memDeleteUp bool
 	// memExpanded 记住哪些长记忆被用户明确展开；默认折叠为可扫读的摘要。
 	memExpanded map[string]bool
 	// 记忆块区（批 D）：选中机器人的四块视图与行内编辑状态，全部页内
