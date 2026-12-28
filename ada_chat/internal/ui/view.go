@@ -212,6 +212,10 @@ type UI struct {
 	// 定时帧的截止时刻(防重复链,关闭清零)。
 	bgFollow bool
 	bgTickAt time.Time
+	// statusTickAt 是头部状态条实时刷新下一次定时帧截止
+	// (防重复链,非执行中清零):完成事件不保证有宿主帧,
+	// 无兜底状态条会冻在「执行中」残留。
+	statusTickAt time.Time
 	// inboxUp 是后台任务收件箱弹窗（批 C）：侧栏底部入口打开，
 	// 条目定位跳转先关它再开抽屉/整页，深度 ≤1。
 	inboxUp bool

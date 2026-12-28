@@ -347,3 +347,45 @@ func TestInspectorDetailDrillAnomalyAndEsc(t *testing.T) {
 		t.Fatal("再 Esc 应收检查器")
 	}
 }
+
+// 状态条完成即消失:执行中排定时兜底链,完成事件无宿主帧
+// 时定时帧拾取完成态撤条,不残留「执行中·不到1秒」。
+func TestStatusBarClearsOnCompletion(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	sess := &app.Session{
+		ID: 1, BotID: 1, Title: "你好", Kind: app.SessionKindMain,
+		ExecMode: app.ExecModeRobot, Updated: now,
+		Messages: []*app.Message{
+			{ID: 2, Role: app.RoleUser, Text: "你是谁", At: now},
+			{ID: 3, Role: app.RoleAssistant, At: now, Streaming: true,
+				ExecMode: app.ExecModeRobot, Text: "我是研究员。"},
+		},
+	}
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir()}},
+		ActiveID: 1, Sessions: []*app.Session{sess},
+	}
+	u := New(a)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
+	tt.Frame()
+	if bar := u.chatShellRetained.snap().StatusBar; bar == nil || !bar.Running {
+		t.Fatalf("执行中应有状态条: %+v", bar)
+	}
+	if u.statusTickAt.IsZero() {
+		t.Fatal("执行中应排状态条定时兜底链")
+	}
+	// 完成落账但不手动帧:定时帧到点应撤条并停链。
+	sess.Messages[1].Streaming = false
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	if bar := u.chatShellRetained.snap().StatusBar; bar != nil && bar.Running {
+		t.Fatalf("完成后状态条不应残留执行中: %+v", bar)
+	}
+	if !u.statusTickAt.IsZero() {
+		t.Fatalf("完成后应停定时链 tick=%v", u.statusTickAt)
+	}
+	if tt.HasText("停止本轮") {
+		t.Fatalf("完成后不应有停止本轮: %v", tt.Texts())
+	}
+}

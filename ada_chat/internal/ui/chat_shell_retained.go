@@ -126,6 +126,19 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	if sess := u.App.Current(); sess != nil {
 		snap.HasSession = true
 		snap.StatusBar = u.statusBarSnapshotOf(sess, time.Now())
+		// 状态条实时兜底:执行中排 1 秒定时帧拾取已用时与
+		// 完成态——流式/完成事件不保证触发宿主帧,无兜底
+		// 对话已完成状态条仍冻在「执行中·不到1秒」。
+		// statusTickAt 防重复链,非执行中清零停链。
+		if snap.StatusBar != nil && snap.StatusBar.Running {
+			now := c.Now()
+			if u.statusTickAt.IsZero() || !now.Before(u.statusTickAt) {
+				u.statusTickAt = now.Add(bgLiveInterval)
+				c.After(bgLiveInterval)
+			}
+		} else {
+			u.statusTickAt = time.Time{}
+		}
 		hasWB := u.App.HasTaskWorkbench(sess.BotID, sess.ID)
 		// 工作台快照:检查器产出页签打开时折算(工作台段
 		// 与产出文件清单同页签,批2)。
