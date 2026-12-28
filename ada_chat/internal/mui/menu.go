@@ -1,6 +1,8 @@
 package mui
 
 import (
+	"time"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -96,21 +98,59 @@ type toastItem struct {
 	Kind        string // info/success/warning/error
 	Action      string
 	OnAction    func()
+	// expires 是过期时刻:到期真移除,不再无限堆在窗口上。
+	expires time.Time
 }
 
-// ShowToast 把提示加入队列(下一帧由 Toasts 绘制层呈现)。
+// toastNow 是 Toast 计时用的时钟:有窗口时走 beta 时钟(测试可 Advance),
+// 无窗口时走真实时间。
+func (c *Context) toastNow() time.Time {
+	if c.beta != nil {
+		return c.beta.Now()
+	}
+	return time.Now()
+}
+
+// ShowToast 把提示加入队列(下一帧由 Toasts 绘制层呈现),toastTTL 后过期移除。
 func (c *Context) ShowToast(title, description, kind, action string, onAction func()) {
-	c.toasts = append(c.toasts, toastItem{title, description, kind, action, onAction})
+	c.pruneToasts()
+	c.toasts = append(c.toasts, toastItem{
+		Title: title, Description: description, Kind: kind,
+		Action: action, OnAction: onAction,
+		expires: c.toastNow().Add(toastTTL),
+	})
 	if len(c.toasts) > 4 {
 		c.toasts = c.toasts[len(c.toasts)-4:]
 	}
 	c.Invalidate()
-	// 自动消失。
+	// 到期唤醒一帧,由 Toasts/runFrame 把过期条目真移除。
 	c.After(toastTTL)
 }
 
-// Toasts 返回当前提示队列(绘制层用)。
-func (c *Context) Toasts() []toastItem { return c.toasts }
+// pruneToasts 移除已过期的提示。
+func (c *Context) pruneToasts() {
+	if len(c.toasts) == 0 {
+		return
+	}
+	now := c.toastNow()
+	kept := c.toasts[:0]
+	for _, t := range c.toasts {
+		if t.expires.After(now) {
+			kept = append(kept, t)
+		}
+	}
+	// 清掉尾部引用,避免已移除条目的回调被切片底层数组留住。
+	for i := len(kept); i < len(c.toasts); i++ {
+		c.toasts[i] = toastItem{}
+	}
+	c.toasts = kept
+}
+
+// Toasts 返回当前未过期的提示队列(绘制层用);过期条目在此真移除。
+func (c *Context) Toasts() []toastItem {
+	c.pruneToasts()
+	return c.toasts
+}
 
 // DismissToast 关闭第 i 条提示。
 func (c *Context) DismissToast(i int) {

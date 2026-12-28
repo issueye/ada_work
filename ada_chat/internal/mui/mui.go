@@ -13,6 +13,12 @@ import (
 	"fmt"
 	"time"
 
+	// mygo 1.0 的 DecodeBitmap 只认 PNG/JPEG/GIF，BMP/WebP 返回错误；
+	// 应用导入 x/image 解码器注册后真解码（官方迁移指南口径），
+	// 白名单里的 bmp/webp 不再是「发得出、画不出」的静默占位。
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -246,6 +252,12 @@ type Context struct {
 	// Effect 刷到时标记已没了(侧栏收起后 Ctrl+K 展开不聚焦)。
 	pendingFocus      string
 	pendingFocusFrame int
+	// focusReq 记录每个节点最近一帧的 Focus/AutoFocus 请求帧号,
+	// 做上升沿守卫:页面每帧重调 Focus 是同一请求的延续,只给一次
+	// 焦点,不抢用户后来点走/Tab 走的焦点(指南:el.Focus 只给一次,
+	// 视图里用 AutoFocus 的首次出现语义)。中间隔过至少一帧没调,
+	// 再调才是新请求(Ctrl+K 这类一次性意图)。
+	focusReq map[string]int
 	// rootEl:根容器元素。聚焦元素被卸载(关抽屉/菜单项消失)后
 	// beta 不会自动把焦点还给谁,按键就无处可去;runFrame 回收
 	// 时把焦点还给根,全局快捷键才继续可达。
@@ -310,6 +322,7 @@ func newContext(view func(c *Context)) *Context {
 		inputs:        map[string]*inputState{},
 		pendingBool:   map[string]bool{},
 		pendingText:   map[string]string{},
+		focusReq:      map[string]int{},
 		now:           time.Now(),
 	}
 }
@@ -369,6 +382,18 @@ func (c *Context) bumpPosted() {
 		return
 	}
 	c.bump()
+}
+
+// focusEdge 报告 key 的这次 Focus/AutoFocus 请求是不是上升沿:
+// 上一帧(或本帧)已经请求过的是每帧重调的延续,不再给焦点;
+// 隔过至少一帧没请求后再调,才是新的聚焦意图。
+func (c *Context) focusEdge(key string) bool {
+	if c.focusReq == nil {
+		c.focusReq = map[string]int{}
+	}
+	last, ok := c.focusReq[key]
+	c.focusReq[key] = c.frameCount
+	return !ok || last < c.frameCount-1
 }
 
 // Key 给下一个建的元素指定稳定身份(列表行、皮肤单选等)。

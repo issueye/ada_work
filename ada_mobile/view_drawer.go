@@ -73,7 +73,10 @@ func (a *app) drawerGroupRow(row dirRow) {
 		ui.Icon(lucide.FolderOpen()).Style(s.Size(14), s.TextColor(s.Palette.TextMuted), s.Shrink(0))
 		ui.Text(row.Title).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		ui.Spacer()
-		ui.Text(strconv.Itoa(a.groupCount(row.Title))).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+		// 计数走绑定函数：分组行按 key 复用只建一次，普通值会在
+		// 客户端增删/改分组后冻结在首次渲染的数字上。
+		ui.Text(func() string { return strconv.Itoa(a.groupCount(row.Title)) }).
+			Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 	})
 }
 

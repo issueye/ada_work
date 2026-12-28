@@ -19,11 +19,12 @@ var equalSegmentOverride = kit.Override{Style: []s.Attr{s.Grow(1), s.MinHeight(4
 // capsScreen 是「能力」Tab：展示 hello 握手带回的工具与插件明细。
 func (a *app) capsScreen() {
 	ui.Column().Style(screenStyle).Children(func() {
-		sub := a.serverInfo.Get()
-		if sub == "" {
-			sub = "连接后查看已装配的工具与插件"
-		}
-		pageHeaderWithLead(a.drawerButton, lucide.Sparkles, "Agent 能力", sub, nil)
+		pageHeaderWithLead(a.drawerButton, lucide.Sparkles, "Agent 能力", func() string {
+			if sub := a.serverInfo.Get(); sub != "" {
+				return sub
+			}
+			return "连接后查看已装配的工具与插件"
+		}, nil)
 		toolList := ui.NewMemoFunc(func() []capTool {
 			info := a.caps.Get()
 			if info == nil {
@@ -40,8 +41,13 @@ func (a *app) capsScreen() {
 		}, nil)
 		ui.ScrollView().Style(scrollStyle).Children(func() {
 			ui.Column().Style(contentCol).Children(func() {
-				ui.Show(func() bool { return a.caps.Get() != nil }, func() {
-					info := a.caps.Get()
+				// DynamicOn 按 capsInfo 指针重建：重连 hello 换了工具/插件
+				// 数时，Show 的条件仍为真、主体不重跑，Tab 计数与空状态/
+				// 搜索阈值会冻结在旧连接的数字上。
+				ui.DynamicOn(a.caps.Get, func(info *capsInfo) {
+					if info == nil {
+						return
+					}
 					kit.Tabs(a.capsTab, kit.Choices{
 						Label: "能力分类",
 						Items: []kit.Choice{

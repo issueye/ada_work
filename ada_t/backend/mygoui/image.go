@@ -8,6 +8,11 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	// 白名单含 webp/bmp，但 mygo 1.0 的 DecodeBitmap 只认
+	// PNG/JPEG/GIF：导入 x/image 解码器注册后真解码，不静默失败。
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 )
 
 const (

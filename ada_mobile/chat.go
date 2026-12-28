@@ -11,6 +11,12 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+
+	// 工具图片可能是 BMP/WebP（保存扩展名表里有这两类）：注册解码器
+	// 让 image.Decode 真解码，而不是解不出就静默丢图。mygo 1.0 的
+	// DecodeBitmap 同理只认 PNG/JPEG/GIF，靠应用导入解码器扩展。
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 	"io"
 	"net"
 	"strconv"

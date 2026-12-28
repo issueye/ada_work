@@ -188,7 +188,7 @@ ada_pack engine.go 的三处 ldflag 无需改。
   视觉口径保持：去 AI 味中性灰阶、footer、弹窗 ≤1、机器人模式全功能。
 - 已知简化：`AnimateTo` 直接返回目标值（抽屉无滑动动画）；
   Select/Popover 浮层位置固定近似；List 去虚拟化（长会话性能风险）；
-  markdown 代码块走 beta 默认渲染；Toast TTL 过期不自动移除；
+  markdown 代码块走 beta 默认渲染；
   菜单选中/下拉开合经包级 map 下一帧回报。
 - 小批提交（均已推送分支）：3.1 `6e4ba85` mui 对账渲染器；
   3.2 `2d61aff` lobe 替代件；3.3 `9678a3c` onevra 替代件；
@@ -231,3 +231,23 @@ ada_pack engine.go 的三处 ldflag 无需改。
   subagent、todo×3、协作页底色采样）；协作页采样点因表单开关占据右下角
   改采主区空白边距后转绿，剩余 13，与 main 基线持平（PTY 比基线多 1、
   协作页比基线少 1）。未合并 main，等 Windows 真机实测。
+
+## 迁移审计批 A 小修（2026-12-28）
+
+对照官方迁移指南（mygo.run/zh/docs/ui/migration）审计后的四项小修：
+
+- **ada_mobile `mygo vet` 6 条清零**：分组计数/caps Tab 计数与副标题
+  改绑定或 `DynamicOn` 按指针重建；工具图片追加走 `Dynamic` 补缩略图；
+  最终报告/汇报投影按身份 `DynamicOn`，迟到事件补展示。均为真问题
+  （保留式主体只跑一次，`Show` 条件不变时主体不重跑），无一靠 Peek 掩盖。
+- **BMP/WebP 真解码**：`DecodeBitmap` 只认 PNG/JPEG/GIF；ada_chat mui 层、
+  ada_t 内联图、ada_mobile 工具图导入 `golang.org/x/image/{bmp,webp}`
+  注册解码器。ada_chat 发送白名单与选图/粘贴扩展名补 webp，与解码能力
+  对齐；fs-local 补 `.bmp` MIME。img-helper 仍只认 png/jpeg/gif 并明示
+  报错（非静默占位），未扩。
+- **Toast 过期真移除**：条目带过期时刻，`After(TTL)` 唤醒帧时在
+  `Toasts()`/每帧清理中真移除（此前只唤醒不移除）。已知简化清单删此项。
+- **Focus 防抢守卫**：mui 对账层对 `Focus()`/`AutoFocus()` 做上升沿
+  守卫——每帧重调只给一次焦点，不抢用户移走的焦点，隔帧再调才是新
+  请求；`finish` 的 Effect 只透传本次挂载第一次 AutoFocus（beta
+  AutoFocus 每次调用都排队聚焦，props 每帧换新会每帧抢）。

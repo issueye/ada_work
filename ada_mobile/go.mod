@@ -9,6 +9,7 @@ require (
 	github.com/Cyenoch/mygoui v0.6.0
 	github.com/egoist/mygo v1.0.0-beta.16
 	github.com/issueye/ada_go_v2 v0.0.0
+	golang.org/x/image v0.48.0
 )
 
 require (
@@ -21,7 +22,6 @@ require (
 	github.com/ulikunitz/xz v0.5.17 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )

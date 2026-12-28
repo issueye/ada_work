@@ -12,6 +12,7 @@ require (
 	github.com/issueye/ada_jsrt v0.0.0
 	github.com/issueye/ada_plugin v0.0.0
 	github.com/issueye/ada_t v0.0.0-20261124083554-a4f16242a7af
+	golang.org/x/image v0.48.0
 )
 
 require (
@@ -26,7 +27,6 @@ require (
 	github.com/pkg/sftp v1.13.12 // indirect
 	github.com/u-root/u-root v0.16.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )

@@ -287,7 +287,9 @@ func chipButton(label string, text func() string, onClick func()) ui.Element {
 }
 
 // pageHeaderWithLead 在品牌栏最左侧再留一个插槽（首页的客户端抽屉入口）。
-func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title, subtitle string, right func()) {
+// subtitle 可传字符串，也可传 func() string 绑定（连接后才有的服务端
+// 信息必须走绑定，否则页头只建一次会冻结在未连接时的文案）。
+func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title string, subtitle any, right func()) {
 	ui.Row().Style(headerStyle).Children(func() {
 		if lead != nil {
 			lead()
@@ -295,7 +297,13 @@ func pageHeaderWithLead(lead func(), icon func() *ui.SVG, title, subtitle string
 		ui.Icon(icon()).Style(s.Size(24), s.TextColor(brandHeaderFg), s.Shrink(0))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(title).Style(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(brandHeaderFg), s.SingleLine(true))
-			ui.Text(subtitle).Style(s.FontSize(12), s.TextColor(brandHeaderSubtitle), s.SingleLine(true))
+			subStyle := []s.Attr{s.FontSize(12), s.TextColor(brandHeaderSubtitle), s.SingleLine(true)}
+			switch sub := subtitle.(type) {
+			case func() string:
+				ui.Text(sub).Style(subStyle...)
+			case string:
+				ui.Text(sub).Style(subStyle...)
+			}
 		})
 		if right != nil {
 			right()

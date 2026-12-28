@@ -937,7 +937,7 @@ var imageExts = map[string]bool{
 
 var mimeByExt = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
-	".webp": "image/webp", ".svg": "image/svg+xml", ".json": "application/json",
+	".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml", ".json": "application/json",
 	".md": "text/markdown", ".go": "text/plain", ".ts": "text/plain", ".txt": "text/plain",
 	".log": "text/plain", ".yaml": "text/yaml", ".yml": "text/yaml",
 }

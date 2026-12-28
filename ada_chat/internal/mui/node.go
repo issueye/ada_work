@@ -87,6 +87,9 @@ type nodeState struct {
 	// 文本/图标信号(内容变化不重建元素)
 	textSig *ui.Signal[string]
 	svgSig  *ui.Signal[*SVG]
+	// autoFocused:本次挂载已透传过 AutoFocus。props 每帧换新指针,
+	// finish 的 Effect 每帧重跑,不守卫会每帧 el.AutoFocus() 抢焦点。
+	autoFocused bool
 }
 
 func (c *Context) stateFor(key, kind string) *nodeState {
@@ -140,6 +143,7 @@ func (c *Context) runFrame() {
 		len(c.rightClicked)+len(c.doubleClicked)+len(c.dismissed)+
 		len(c.shortcuts) > 0
 	c.frameCount++
+	c.pruneToasts()
 	c.spinnerActive = false
 	c.now = c.Now()
 	c.seen = map[string]bool{}
@@ -169,6 +173,7 @@ func (c *Context) runFrame() {
 			}
 			delete(c.states, k)
 			delete(c.inputs, k)
+			delete(c.focusReq, k)
 			delete(c.hovered, k)
 			delete(c.pressed, k)
 			delete(c.focused, k)
@@ -417,6 +422,7 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 	if c.pendingFocus == st.key {
 		// Focus() 请求时元素还没挂载:现在建好了,布局前聚焦。
 		c.pendingFocus = ""
+		st.autoFocused = true
 		el.AutoFocus()
 	}
 	el.Style(style.Dynamic(func() style.Attr {
@@ -489,7 +495,10 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 		if p.focusable {
 			el.Focusable()
 		}
-		if p.autoFocus {
+		if p.autoFocus && !st.autoFocused {
+			// 只透传本次挂载的第一次:Effect 随 props 每帧重跑,
+			// beta AutoFocus 每次调用都排队聚焦,透传即每帧抢焦点。
+			st.autoFocused = true
 			el.AutoFocus()
 		}
 	})

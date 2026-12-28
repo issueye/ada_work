@@ -23,13 +23,15 @@ const (
 	MaxToolImages = 4
 )
 
-// imageExt 是允许发送的图片类型;它同时是 MyGo 画布能解码的格式,
-// 预览与消息气泡不会出现「发得出、画不出」的格式。
+// imageExt 是允许发送的图片类型;它同时是画布能解码的格式
+// (PNG/JPEG/GIF 由 mygo DecodeBitmap 解，BMP/WebP 由 mui 层导入的
+// x/image 解码器解),预览与消息气泡不会出现「发得出、画不出」的格式。
 var imageExt = map[string]string{
 	"image/png":  ".png",
 	"image/jpeg": ".jpg",
 	"image/gif":  ".gif",
 	"image/bmp":  ".bmp",
+	"image/webp": ".webp",
 }
 
 // imageDir 是图片副本目录:与 state.json 同级,随聊天数据一起备份/清理。
@@ -93,7 +95,7 @@ func storeImage(data []byte, name string) (ImageAttachment, error) {
 	mime := strings.Split(http.DetectContentType(data), ";")[0]
 	ext, ok := imageExt[mime]
 	if !ok {
-		return ImageAttachment{}, fmt.Errorf("不支持的图片格式 %q(支持 png/jpeg/gif/bmp)", mime)
+		return ImageAttachment{}, fmt.Errorf("不支持的图片格式 %q(支持 png/jpeg/gif/bmp/webp)", mime)
 	}
 	if strings.TrimSpace(name) == "" {
 		// 没有来源文件名(剪贴板粘贴):按嗅探到的格式给个默认名。

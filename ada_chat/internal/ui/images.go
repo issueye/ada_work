@@ -63,7 +63,7 @@ func pickImageFiles() ([]string, error) {
 		Multiple: true,
 		Filters: []mygo.FileFilter{{
 			Name:       "图片",
-			Extensions: []string{"png", "jpg", "jpeg", "gif", "bmp"},
+			Extensions: []string{"png", "jpg", "jpeg", "gif", "bmp", "webp"},
 			MIMETypes:  []string{"image/*"},
 		}},
 	})
@@ -156,7 +156,7 @@ func (u *UI) pasteAttachments(c *mui.Context, text string) bool {
 // isImagePath 按扩展名判断文件列表里的条目是不是聊天支持的图片。
 func isImagePath(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".bmp":
+	case ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp":
 		return true
 	}
 	return false

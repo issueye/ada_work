@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/image/bmp"
+
 	"github.com/issueye/ada_t/widget"
 )
 
@@ -129,5 +131,24 @@ func TestDecodeInlineImageGuards(t *testing.T) {
 		if _, err := decodeInlineImage(src); err == nil {
 			t.Errorf("%s 应被拒绝", name)
 		}
+	}
+}
+
+// TestDecodeInlineImageBMPWebP: 白名单里的 bmp/webp 必须真解码
+// (mygo DecodeBitmap 只认 PNG/JPEG/GIF，靠导入 x/image 解码器扩展)，
+// 不能过了白名单却在解码处失败成占位。
+func TestDecodeInlineImageBMPWebP(t *testing.T) {
+	var buf bytes.Buffer
+	if err := bmp.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 6, 4))); err != nil {
+		t.Fatal(err)
+	}
+	src := "data:image/bmp;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+	if bmpImg, err := decodeInlineImage(src); err != nil || bmpImg == nil {
+		t.Fatalf("BMP 内联图应真解码: %v", err)
+	}
+	// 1×1 WebP（与 mygo 上游 bitmap_formats_test 同一样本）。
+	webp := "data:image/webp;base64,UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA="
+	if webpImg, err := decodeInlineImage(webp); err != nil || webpImg == nil {
+		t.Fatalf("WebP 内联图应真解码: %v", err)
 	}
 }

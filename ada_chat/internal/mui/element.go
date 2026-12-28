@@ -279,11 +279,12 @@ func (e Element) Bounds() Rect {
 
 // Focus 请求键盘焦点。容器上调用时转给首个交互子控件
 // (kit.Input 返回描边容器,焦点应落在里面的输入框)。
+// 上升沿守卫:每帧重调只给一次焦点,不抢用户后来移走的焦点;
+// 隔一帧没调再调才是新请求(见 Context.focusEdge)。
 func (e Element) Focus() Element {
 	if e.n == nil {
 		return e
 	}
-	e.n.autoFocus = true
 	target := e.n
 	var find func(*vnode) *vnode
 	find = func(x *vnode) *vnode {
@@ -301,6 +302,10 @@ func (e Element) Focus() Element {
 	if t := find(e.n); t != nil {
 		target = t
 	}
+	if !e.c.focusEdge(target.key) {
+		return e
+	}
+	e.n.autoFocus = true
 	target.autoFocus = true
 	if st, ok := e.c.states[target.key]; ok && st.el.Valid() {
 		st.el.Focus()
@@ -424,12 +429,21 @@ func (e Element) Focusable() Element {
 }
 func (e Element) AutoFocus() Element {
 	if e.n != nil {
+		// 上升沿守卫同 Focus:每帧重调只在首次出现那帧给焦点,
+		// 之后不抢用户移走的焦点(beta AutoFocus 每次调用都会
+		// 排队聚焦,不能每帧透传)。
+		if !e.c.focusEdge(e.n.key) {
+			return e
+		}
 		e.n.autoFocus = true
-		// 与 Focus 同理:元素还没挂载时记下待聚焦请求;已挂载
-		// 则不抢焦点(beta AutoFocus 只管首次出现那帧)。
 		if st, ok := e.c.states[e.n.key]; !ok || !st.el.Valid() {
+			// 元素还没挂载:记下待聚焦请求,finish 建好时兑现。
 			e.c.pendingFocus = e.n.key
 			e.c.pendingFocusFrame = e.c.frameCount
+		} else {
+			// 已挂载时 AutoFocus 才出现(条件翻转):这是新的
+			// 出现意图,直接给一次焦点。
+			st.el.Focus()
 		}
 	}
 	return e

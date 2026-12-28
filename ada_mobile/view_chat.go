@@ -653,14 +653,30 @@ func (a *app) processSummaryRow(m *chatMessage) {
 }
 
 // finalReport 是完成后的最终报告：只取最后一段非空正文；过程折叠后仍始终展示。
+// DynamicOn 按「done + 最终块身份 + m.text 是否非空」重建：done 先到、
+// 正文块后到的迟到事件下，Show 主体只跑一次会把报告冻结成空/旧块；
+// 同一块内文字继续增长不重建，markdownBody 的信号绑定自己跟随。
 func (a *app) finalReport(m *chatMessage) {
-	ui.Show(func() bool { return m.done.Get() }, func() {
-		blk := finalTextBlock(m)
-		if blk != nil {
-			markdownBody(blk.text, m.done)
+	type finalKey struct {
+		done    bool
+		blk     *chatBlock
+		hasText bool
+	}
+	ui.DynamicOn(func() finalKey {
+		return finalKey{
+			done:    m.done.Get(),
+			blk:     finalTextBlock(m),
+			hasText: strings.TrimSpace(m.text.Get()) != "",
+		}
+	}, func(k finalKey) {
+		if !k.done {
 			return
 		}
-		if strings.TrimSpace(m.text.Get()) != "" {
+		if k.blk != nil {
+			markdownBody(k.blk.text, m.done)
+			return
+		}
+		if k.hasText {
 			markdownBody(m.text, m.done)
 		}
 	})
@@ -869,9 +885,15 @@ func (a *app) toolCard(m *chatMessage, t *toolCallView) {
 					ui.Text(func() string { return formatToolPayload(t.result.Get()) }).Style(s.Width(s.Fill), s.Padding(10), s.Radius(10), s.Background(thinkingBg),
 						s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 				})
-				ui.Show(func() bool { return len(t.images.Get()) > 0 }, func() {
+				// Dynamic 跟随 images 信号重建缩略图行：工具结果分批
+				// 追加图片时 Show 主体只跑一次，后到的图不会补缩略图。
+				ui.Dynamic(func() {
+					imgs := t.images.Get()
+					if len(imgs) == 0 {
+						return
+					}
 					ui.Row().Style(s.Gap(6), s.Wrap(true), s.Width(s.Fill)).Children(func() {
-						for _, img := range t.images.Get() {
+						for _, img := range imgs {
 							a.toolImageThumb(img)
 						}
 					})
@@ -1234,9 +1256,17 @@ func (a *app) composer(st *chatState) {
 // 判定与文案由桌面宿主拼好下发，移动端不重算；结论已在正文
 // 展示，不重复。AGENT 异常轮次只有一条核对折叠行。
 func (a *app) reportBlock(m *chatMessage) {
-	ui.Show(func() bool { return m.done.Get() && m.report.Get() != nil }, func() {
-		p := m.report.Get()
-		if p == nil {
+	// DynamicOn 按投影指针重建：done 后汇报投影被更新（新指针）时
+	// Show 条件仍为真、主体不重跑，定性/待办/用量会冻结在旧投影。
+	type reportKey struct {
+		done bool
+		p    *control.ReportProjection
+	}
+	ui.DynamicOn(func() reportKey {
+		return reportKey{done: m.done.Get(), p: m.report.Get()}
+	}, func(k reportKey) {
+		p := k.p
+		if !k.done || p == nil {
 			return
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8, 0, 2, 0)).Children(func() {
