@@ -250,6 +250,9 @@ type UI struct {
 	// 能力与开关,弹窗高度不够;而且启停时用户还想对照侧栏的机器人/会话。
 	// 与插件自己占 page.main 互斥——宿主页优先,免得插件把列表盖掉。
 	pluginListPage bool
+	// pluginListRetained 是插件列表页真保留式实现的桥(批 D 试点,
+	// 见 plugin_list_retained.go):信号跨开合保留,子树随页挂载/卸载。
+	pluginListRetained *pluginListBridge
 
 	// skillAuditUp 是「技能自检」对话框;skillAuditConfirm 是归档区里
 	// 等待第二次点击确认彻底删除的归档名(两段式确认,避免误删)。

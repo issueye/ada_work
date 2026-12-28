@@ -9,12 +9,7 @@ package ui
 // 应移到哪、移动后激活」逐条列在页内;没有误放时整区不出现。
 
 import (
-	mui "ada_chat/internal/mui"
-	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/theme"
-
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 )
 
@@ -61,25 +56,4 @@ func (u *UI) cachedMisplacedPlugins(bot *app.Bot) []plugin.Misplaced {
 	u.pluginMisplacedCache = found
 	u.pluginMisplacedCacheKey = key
 	return found
-}
-
-// pluginMisplacedSection 画落点诊断区:无误放不画;有则逐条行内
-// 呈现(图标 SVG、中文文案、窄窗靠文本换行不挤叠,弹窗深度 0)。
-func (u *UI) pluginMisplacedSection(c *mui.Context, tk *theme.Tokens, bot *app.Bot) {
-	misplaced := u.cachedMisplacedPlugins(bot)
-	if len(misplaced) == 0 {
-		return
-	}
-	mui.Column(c).Gap(spaceSM).Padding(spaceXL, space2XL).Radius(design.RadiusCard).
-		Background(tk.BgContainer).Border(1, tk.Warning).Children(func() {
-		mui.Row(c).Gap(spaceSM).Wrap().AlignItems(mui.Center).Children(func() {
-			mui.Icon(c, lucide.TriangleAlert()).FontSize(14).TextColor(tk.Warning)
-			mui.Text(c, "落点诊断").FontSize(fontBody).FontWeight(600).TextColor(tk.Text).SingleLine()
-			mui.Text(c, "以下插件不在五级扫描层内，重启桌面与机器人也看不到").
-				FontSize(fontCaption).TextColor(tk.TextTertiary)
-		})
-		for _, m := range misplaced {
-			mui.Text(c, m.Text()).FontSize(fontCaption).TextColor(tk.TextSecondary).LineHeight(1.5)
-		}
-	})
 }

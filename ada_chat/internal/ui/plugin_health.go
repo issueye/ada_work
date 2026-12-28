@@ -13,15 +13,9 @@ import (
 	"strings"
 	"time"
 
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/display"
-	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
-	"ada_chat/internal/ui/kit"
 	"ada_chat/procplugin"
 )
 
@@ -247,84 +241,6 @@ func (u *UI) ensurePluginHealth(bot *app.Bot) {
 		list, err := work()
 		u.dispatch(func() { apply(list, err) })
 	}()
-}
-
-// pluginHealthSection 画列表页顶部的运行健康区:机器人插件汇总 +
-// sidecar 三行 + 刷新。行内展开,不用弹窗;窄窗靠 Wrap 换行不挤叠。
-func (u *UI) pluginHealthSection(c *mui.Context, tk *theme.Tokens, bot *app.Bot) {
-	hasData := bot != nil && u.pluginHealthBotID == bot.ID && u.pluginHealth != nil
-	state := resolveHealthPageState(bot != nil,
-		bot != nil && u.pluginHealthBotID == bot.ID && u.pluginHealthNoProcess,
-		u.pluginHealthLoading, u.pluginHealthErr, hasData)
-	mui.Column(c).Gap(spaceSM).Padding(spaceXL, space2XL).Radius(design.RadiusCard).
-		Background(tk.BgContainer).Border(1, tk.BorderSecondary).Children(func() {
-		mui.Row(c).Gap(spaceSM).Wrap().AlignItems(mui.Center).Children(func() {
-			mui.Icon(c, lucide.CheckCircle()).FontSize(14).TextColor(tk.TextSecondary)
-			mui.Text(c, "运行健康").FontSize(fontBody).FontWeight(600).TextColor(tk.Text).SingleLine()
-			if state == healthReady {
-				mui.Text(c, healthSummary(u.pluginHealth)).FontSize(fontCaption).
-					TextColor(tk.TextTertiary).SingleLine()
-			}
-			mui.Spacer(c)
-			label := "刷新健康"
-			if u.pluginHealthLoading {
-				label = "拉取中…"
-			}
-			if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.pluginHealthLoading {
-				u.pluginHealthStale = true
-				c.Invalidate()
-			}
-		})
-		switch state {
-		case healthNoBot:
-			mui.Text(c, "当前对话还没有绑定机器人：选一个机器人并启动它，这里显示其 agent 进程的插件运行状态。").
-				FontSize(fontCaption).TextColor(tk.TextTertiary)
-		case healthNoProcess:
-			mui.Text(c, "当前机器人没有运行中的进程：启动机器人后点「刷新健康」，这里显示每个插件的运行状态、最近错误与重载次数。").
-				FontSize(fontCaption).TextColor(tk.TextTertiary)
-		case healthLoading:
-			mui.Text(c, "正在拉取插件健康…").FontSize(fontCaption).TextColor(tk.TextTertiary)
-		case healthFailed:
-			mui.Text(c, "插件健康拉取失败："+u.pluginHealthErr).
-				FontSize(fontCaption).TextColor(tk.Error)
-		case healthReady:
-			if u.pluginHealthErr != "" {
-				mui.Text(c, "刷新失败（下面是上次快照）："+u.pluginHealthErr).
-					FontSize(fontCaption).TextColor(tk.Error)
-			}
-			if len(u.pluginHealth) == 0 {
-				mui.Text(c, "agent 进程里没有任何插件实例。").
-					FontSize(fontCaption).TextColor(tk.TextTertiary)
-			}
-		}
-		// sidecar 与插件健康同一区:它们是桌面侧独立进程,不随机器人
-		// 进程启停,所以无机器人时也照常显示。
-		rows := u.sidecarHealthRows()
-		if rows == nil {
-			mui.Text(c, "sidecar 健康不可用：插件宿主未就绪。").
-				FontSize(fontCaption).TextColor(tk.TextTertiary)
-			return
-		}
-		for _, r := range rows {
-			r := r
-			mui.Row(c).Gap(spaceSM).Wrap().AlignItems(mui.Center).Children(func() {
-				mui.Icon(c, lucide.CPU()).FontSize(13).TextColor(tk.TextTertiary)
-				mui.Text(c, r.Name).FontSize(fontCaption).TextColor(tk.TextSecondary).SingleLine()
-				color := display.TagGray
-				if r.State == "运行中" {
-					color = display.TagSuccess
-				} else if r.Bad {
-					color = display.TagError
-				}
-				kit.Tag(c, r.State, display.TagProps{
-					Variant: display.TagBorderless, Color: color, Size: theme.Small,
-				})
-				if r.Detail != "" {
-					mui.Text(c, r.Detail).FontSize(fontCaption).TextColor(tk.TextTertiary)
-				}
-			})
-		}
-	})
 }
 
 // healthSummary 是健康区标题旁的一行汇总计数。

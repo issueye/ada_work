@@ -17,15 +17,10 @@ import (
 	"log"
 	"strings"
 
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
-	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
-	"ada_chat/internal/ui/kit"
 )
 
 // onPluginNotice 是激活/待同意通知的 UI 线程入口:先让列表
@@ -206,88 +201,6 @@ func consentExpansionLabel(item string) string {
 		return "资产下载 " + value
 	}
 	return item
-}
-
-// pluginConsentSection 画一行内的待同意区:申请明细(expansion
-// 逐条)、落点、同意/拒绝行内二次确认。弹窗深度 0;窄窗靠
-// Wrap 与文本换行,不挤叠。
-func (u *UI) pluginConsentSection(c *mui.Context, tk *theme.Tokens, r pluginRow, bot *app.Bot) {
-	rec := r.Consent
-	if rec == nil || bot == nil {
-		return
-	}
-	key := rec.PluginID + "\x00" + rec.Dir
-	confirm := u.pluginConsentConfirm[key]
-	mui.Column(c).Gap(spaceSM).Padding(spaceLG, spaceXL).Radius(design.RadiusCard).
-		Background(tk.BgContainer).Border(1, tk.Warning).Children(func() {
-		mui.Row(c).Gap(spaceSM).Wrap().AlignItems(mui.Center).Children(func() {
-			mui.Icon(c, lucide.ShieldAlert()).FontSize(14).TextColor(tk.Warning)
-			mui.Text(c, "待同意:机器人申请激活这个插件的新增权限").FontSize(fontBody).
-				FontWeight(600).TextColor(tk.Text)
-		})
-		if len(rec.Expansion) > 0 {
-			mui.Text(c, "新增权限明细:").FontSize(fontCaption).TextColor(tk.TextSecondary)
-			for _, item := range rec.Expansion {
-				mui.Text(c, "· "+consentExpansionLabel(item)).FontSize(fontCaption).
-					TextColor(tk.TextSecondary).LineHeight(1.5)
-			}
-		} else {
-			mui.Text(c, "新增权限明细:(记录里没有扩大条目,同意前请核对插件目录)").
-				FontSize(fontCaption).TextColor(tk.TextSecondary).LineHeight(1.5)
-		}
-		mui.Text(c, "落点:"+rec.Dir+"（"+consentLevel(rec.Scope).Label()+"层）").
-			FontSize(fontCaption).TextColor(tk.TextTertiary).LineHeight(1.5)
-		if rec.Scope == "workspace" {
-			mui.Text(c, "项目层插件的面板不会在桌面挂载(桌面不扫描项目层);同意后机器人侧工具可激活。").
-				FontSize(fontCaption).TextColor(tk.TextTertiary).LineHeight(1.5)
-		}
-		switch confirm {
-		case "approve":
-			mui.Row(c).Gap(spaceSM).Wrap().AlignItems(mui.Center).Children(func() {
-				mui.Text(c, "确认同意以上权限?同意后请让机器人再次激活这个插件。").
-					FontSize(fontCaption).TextColor(tk.TextSecondary)
-				if kit.Button(c, "确认同意", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
-					u.decidePluginConsent(c, bot, rec, true)
-					return
-				}
-				if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
-					delete(u.pluginConsentConfirm, key)
-					c.Invalidate()
-				}
-			})
-		case "reject":
-			mui.Row(c).Gap(spaceSM).Wrap().AlignItems(mui.Center).Children(func() {
-				mui.Text(c, "确认拒绝?同一权限面机器人不会再重复申请。").
-					FontSize(fontCaption).TextColor(tk.TextSecondary)
-				if kit.Button(c, "确认拒绝", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
-					u.decidePluginConsent(c, bot, rec, false)
-					return
-				}
-				if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small}).Clicked() {
-					delete(u.pluginConsentConfirm, key)
-					c.Invalidate()
-				}
-			})
-		default:
-			mui.Row(c).Gap(spaceSM).Wrap().AlignItems(mui.Center).Children(func() {
-				if kit.Button(c, "同意", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
-					if u.pluginConsentConfirm == nil {
-						u.pluginConsentConfirm = map[string]string{}
-					}
-					u.pluginConsentConfirm[key] = "approve"
-					c.Invalidate()
-					return
-				}
-				if kit.Button(c, "拒绝", action.ButtonProps{Size: theme.Small}).Clicked() {
-					if u.pluginConsentConfirm == nil {
-						u.pluginConsentConfirm = map[string]string{}
-					}
-					u.pluginConsentConfirm[key] = "reject"
-					c.Invalidate()
-				}
-			})
-		}
-	})
 }
 
 // decidePluginConsent 写回决定并明示下一步:同意后没有新传输
