@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/issueye/ada_tsx/internal/tailwind"
 	"github.com/issueye/ada_tsx/internal/tsxbc"
 )
 
@@ -56,6 +57,12 @@ type Options struct {
 	// surface). The host owns the icon set; unknown names and a nil
 	// resolver render empty, never crash the panel.
 	IconResolver func(name string) *ui.SVG
+	// ThemeSignal carries the host theme token table as JSON (the
+	// same payload plugins read via useSignal("theme")). Semantic
+	// class colors (bg-panel, text-muted, ...) resolve against it
+	// and re-resolve when it changes. BindSignal(app, "theme", sig)
+	// also wires this automatically.
+	ThemeSignal *ui.Signal[string]
 }
 
 type cachedModule struct {
@@ -99,6 +106,10 @@ type App struct {
 	closeOnce sync.Once
 
 	devTypesOnce sync.Once
+
+	themeSig    *ui.Signal[string] // captured BindSignal("theme", ...)
+	classOnce   sync.Once
+	classEngine *tailwind.Engine
 }
 
 const hotReloadInterval = 100 * time.Millisecond

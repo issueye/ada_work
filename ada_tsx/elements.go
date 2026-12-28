@@ -214,6 +214,8 @@ var uiComponentExports = []struct {
 // is O(1) with zero string allocation.
 type propKeys struct {
 	style              engine.PropertyKey
+	class              engine.PropertyKey
+	className          engine.PropertyKey
 	disabled           engine.PropertyKey
 	label              engine.PropertyKey
 	key                engine.PropertyKey
@@ -290,6 +292,8 @@ type propKeys struct {
 
 func (k *propKeys) init(r *engine.Realm) {
 	k.style = r.KeyFromGoString("style")
+	k.class = r.KeyFromGoString("class")
+	k.className = r.KeyFromGoString("className")
 	k.disabled = r.KeyFromGoString("disabled")
 	k.label = r.KeyFromGoString("label")
 	k.key = r.KeyFromGoString("key")
@@ -373,7 +377,7 @@ func uiExportNames() []string {
 		"createSignal", "createMemo", "createEffect",
 		"reactive", "computed", "watch", "onMount", "onUnmount",
 		"batch", "untrack", "onCleanup", "flush",
-		"createStyle", "createPath", "onShortcut",
+		"createStyle", "cx", "createPath", "onShortcut",
 		"toast", "toastAction", "openURL", "clipboard",
 		"useTheme", "setTheme", "announce",
 	)
@@ -415,6 +419,7 @@ func (s *session) installUIModule() {
 	def("onCleanup", 1, s.jsOnCleanup)
 	def("flush", 0, s.jsFlush)
 	def("createStyle", 1, s.jsCreateStyle)
+	def("cx", 1, s.jsCx)
 	def("createPath", 0, s.jsCreatePath)
 	caps := s.app.opts.Security.Capabilities
 	def("onShortcut", 2, s.capFunc("onShortcut", caps.Shortcut, s.jsOnShortcut))
@@ -746,6 +751,7 @@ func (s *session) mountElement(kind elemKind, propsVal, childrenVal engine.Value
 		openSig := s.bindBoolSignalProp(props, propsVal, s.keys.open, false)
 		ui.Dialog(openSig, func(panel ui.Element) {
 			if props != nil {
+				s.applyClassProp(props, propsVal, func(a ...style.Attr) { panel.Style(a...) })
 				s.applyStyleProp(props, propsVal, func(a ...style.Attr) { panel.Style(a...) })
 			}
 			_ = s.mountChildrenCallback(childrenVal)
@@ -1535,6 +1541,8 @@ func (s *session) applyCommonProps(el ui.Element, props *engine.Object, propsVal
 	if props == nil {
 		return
 	}
+	// Class first, style after: style overrides class.
+	s.applyClassProp(props, propsVal, func(a ...style.Attr) { el.Style(a...) })
 	// Style (static, per-property reactive, or dynamic)
 	s.applyStyleProp(props, propsVal, func(a ...style.Attr) { el.Style(a...) })
 

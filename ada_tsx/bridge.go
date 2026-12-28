@@ -395,6 +395,11 @@ func BindSignal[T comparable](a *App, name string, sig *ui.Signal[T]) *App {
 		a.signalOrder = append(a.signalOrder, name)
 	}
 	a.signals[name] = bs
+	if name == "theme" {
+		if sig, ok := any(sig).(*ui.Signal[string]); ok {
+			a.themeSig = sig
+		}
+	}
 	a.goModDirty = true
 	return a
 }

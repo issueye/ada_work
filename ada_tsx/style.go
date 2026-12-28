@@ -65,6 +65,11 @@ func (s *session) applyStyleProp(props *engine.Object, propVal engine.Value, app
 }
 
 func (s *session) parseStyleValue(v engine.Value) style.Attr {
+	if v.IsString() {
+		// style="p-3 bg-panel" is a class string.
+		classes := valueToString(s.r, v)
+		return style.Dynamic(func() style.Attr { return s.parseClassString(classes) })
+	}
 	if v.IsNullish() || v.IsBool() || !v.IsObject() {
 		return style.Attr{}
 	}

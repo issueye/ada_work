@@ -157,6 +157,7 @@ func (p Props) ApplyStyle(el ui.Element) {
 	if p.props == nil {
 		return
 	}
+	p.s.applyClassProp(p.props, p.propsVal, func(attrs ...styleAttr) { el.Style(attrs...) })
 	p.s.applyStyleProp(p.props, p.propsVal, func(attrs ...styleAttr) { el.Style(attrs...) })
 }
 

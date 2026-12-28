@@ -446,6 +446,7 @@ func (s *session) mountPopover(props *engine.Object, propsVal, childrenVal engin
 	panel := kids[1]
 	ui.Popover(anchor, openSig, func(panelEl ui.Element) {
 		if props != nil {
+			s.applyClassProp(props, propsVal, func(a ...style.Attr) { panelEl.Style(a...) })
 			s.applyStyleProp(props, propsVal, func(a ...style.Attr) { panelEl.Style(a...) })
 		}
 		panel()
@@ -468,6 +469,7 @@ func (s *session) mountModal(props *engine.Object, propsVal, childrenVal engine.
 	}
 	ui.Dialog(openSig, func(panel ui.Element) {
 		if props != nil {
+			s.applyClassProp(props, propsVal, func(a ...style.Attr) { panel.Style(a...) })
 			s.applyStyleProp(props, propsVal, func(a ...style.Attr) { panel.Style(a...) })
 		}
 		if title := s.getStaticString(props, s.keys.title); title != "" {
