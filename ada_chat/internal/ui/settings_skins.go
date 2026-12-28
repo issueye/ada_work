@@ -1,17 +1,15 @@
 package ui
 
 import (
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/action"
-	"ada_chat/internal/lobe/form"
 	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/overlay"
-	"ada_chat/internal/lobe/theme"
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
-	"ada_chat/internal/app"
 	"ada_chat/internal/design"
+	"ada_chat/internal/lobe/theme"
 	sk "ada_chat/internal/skins"
-	"ada_chat/internal/ui/kit"
+	"ada_chat/internal/ui/rkit"
 )
 
 // previewAppearanceDark 按草稿里的明暗选择预判预览模式；「跟随系统」才使用
@@ -40,81 +38,159 @@ func skinTilePreview(info design.SkinInfo, accent, themeChoice string, systemDar
 	return
 }
 
-// skinPicker 是「外观与输入 → 界面皮肤」：把 Bowel 的皮肤库缩成可扫读的
-// 预览卡片。每张卡用该包真实的 paper/card/ink/accent 画迷你配色，选中项用
-// 主色描边与勾选（RadioBase 暴露 selected 语义给读屏）。独立窗点选即立即
-// 写盘应用；旧内嵌页仍先改表单草稿，保存并返回后生效。默认 Onevra 卡
-// 沿用草稿所选主色调色值。
-func (u *UI) skinPicker(c *mui.Context, tk *theme.Tokens, f *form.Form[app.Prefs]) {
+// skinControl 是「外观与输入 → 界面皮肤」真保留式:把 Bowel 的
+// 皮肤库缩成可扫读的预览卡片。每张卡用该包真实的
+// paper/card/ink/accent 画迷你配色,选中项主色描边与勾选。
+// 独立窗点选即立即写盘应用(flush);内嵌页先改草稿。默认
+// Onevra 卡沿用草稿所选主色调色值。
+func (br *settingsBridge) skinControl(u *UI) {
+	tk := br.Tk
 	catalog := design.SkinCatalog()
-	current := design.NormalizeSkin(f.Values.Skin)
-	mui.Column(c).FillWidth().Gap(spaceMD).Children(func() {
-		mui.Row(c).FillWidth().Wrap().Gap(spaceMD).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(spaceMD)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(spaceMD)).Children(func() {
 			for _, info := range catalog {
 				info := info
-				selected := current == info.ID
-				paper, card, ink, accent := skinTilePreview(info, f.Values.Accent, f.Values.Theme, u.systemDark)
-				edge := design.ControlBorder(tk)
-				b := mui.RadioBase(c.Key("skin-"+info.ID), &f.Values.Skin, info.ID).
-					Width(118).Column().Padding(0).Clip().Radius(tk.BorderRadius).
-					Border(1, edge).Background(tk.BgContainer).Cursor(mui.CursorPointer)
-				b.Label(info.Name)
-				if selected {
-					b.Border(2, tk.PrimaryText)
-				} else if b.Hovered() {
-					b.Border(1, tk.PrimaryText).Background(tk.PrimaryFillQuaternary)
+				selected := func() bool {
+					v := br.snap()
+					return v != nil && design.NormalizeSkin(v.Skin) == info.ID
 				}
-				b.Children(func() {
-					// 顶部色纸：真实的包背景、卡片小样、墨色竖线与原始强调色。
-					mui.Row(c).FillWidth().Height(42).AlignItems(mui.Center).Justify(mui.Center).
-						Gap(spaceMD).Background(mui.Hex(paper)).Children(func() {
-						mui.Box(c).Size(12, 12).Radius(6).Background(mui.Hex(accent))
-						mui.Box(c).Size(26, 17).Radius(3*info.Round).Background(mui.Hex(card)).
-							Border(1, mui.Hex(ink).Alpha(0.22))
-						mui.Box(c).Size(3, 17).Radius(1.5).Background(mui.Hex(ink))
-					})
-					mui.Row(c).FillWidth().PaddingX(spaceLG).PaddingY(spaceMD).Gap(spaceSM).
-						AlignItems(mui.Center).Children(func() {
-						mui.Text(c, info.Name).FontSize(fontCaption).FontWeight(500).TextColor(tk.Text).
-							SingleLine().Grow(1).Basis(0).MinWidth(0)
-						if selected {
-							mui.Icon(c, lucide.Check()).FontSize(13).TextColor(tk.PrimaryText).Shrink(0)
-						} else if info.Mode == "dark" {
-							mui.Text(c, "暗").FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
-						} else if info.Mode == "light" {
-							mui.Text(c, "浅").FontSize(fontCaption).TextColor(tk.TextTertiary).Shrink(0)
-						}
-					})
-				})
 				tip := info.Name
 				if info.Note != "" {
 					tip += " · " + info.Note
 				}
-				kit.Tooltip(c, b, tip, overlay.TooltipProps{})
+				card := ui.ButtonBase().Label(info.Name).Tooltip(tip).
+					Role(ui.RoleRadio)
+				ui.Effect(func() { card.Checked(selected()) })
+				card.
+					OnClick(func() {
+						u.settings.Values.Skin = info.ID
+						br.inv()
+					}).Style(
+					s.Width(118), s.Padding(0), s.Overflow(s.Clip),
+					s.Direction(s.Vertical), s.NoShrink(true),
+					s.Cursor(s.CursorPointer),
+					s.Dynamic(func() s.Attr {
+						t := tk.Get()
+						edge, width := design.ControlBorder(t), float32(1)
+						if selected() {
+							edge, width = t.PrimaryText, 2
+						}
+						return s.Of(s.Radius(t.BorderRadius),
+							s.Background(t.BgContainer),
+							s.BorderWidth(style.Pad(width)),
+							s.BorderColor(edge), s.BorderStyle(s.Solid),
+							s.Hover(s.BorderColor(t.PrimaryText),
+								s.Background(t.PrimaryFillQuaternary)))
+					}),
+				).Children(func() {
+					// 顶部色纸:真实的包背景、卡片小样、墨色竖线与强调色。
+					ui.Row().Style(s.Width(s.Fill), s.Height(42),
+						s.Align(s.Center), s.Justify(s.Center), s.Gap(spaceMD),
+						s.Dynamic(func() s.Attr {
+							v := br.snap()
+							paper, _, _, _ := skinTilePreview(info,
+								v.Accent, v.Theme, v.SystemDark)
+							return s.Background(s.Hex(paper))
+						})).Children(func() {
+						ui.Box().Style(s.Width(12), s.Height(12), s.Radius(6),
+							s.Dynamic(func() s.Attr {
+								v := br.snap()
+								_, _, _, accent := skinTilePreview(info,
+									v.Accent, v.Theme, v.SystemDark)
+								return s.Background(s.Hex(accent))
+							}))
+						ui.Box().Style(s.Width(26), s.Height(17),
+							s.Radius(3*info.Round),
+							s.Dynamic(func() s.Attr {
+								v := br.snap()
+								_, card, ink, _ := skinTilePreview(info,
+									v.Accent, v.Theme, v.SystemDark)
+								return s.Of(s.Background(s.Hex(card)),
+									s.BorderWidth(style.Pad(1)),
+									s.BorderColor(s.Hex(ink).Alpha(0.22)),
+									s.BorderStyle(s.Solid))
+							}))
+						ui.Box().Style(s.Width(3), s.Height(17), s.Radius(1.5),
+							s.Dynamic(func() s.Attr {
+								v := br.snap()
+								_, _, ink, _ := skinTilePreview(info,
+									v.Accent, v.Theme, v.SystemDark)
+								return s.Background(s.Hex(ink))
+							}))
+					})
+					ui.Row().Style(s.Width(s.Fill), s.PaddingX(spaceLG),
+						s.PaddingY(spaceMD), s.Gap(spaceSM),
+						s.Align(s.Center)).Children(func() {
+						ui.Text(info.Name).Style(s.FontSize(fontCaption),
+							s.FontWeight(s.Weight(500)), s.SingleLine(true),
+							s.Grow(1), s.MinWidth(0),
+							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+								return t.Text
+							}))
+						ui.DynamicOn(func() string {
+							if selected() {
+								return "check"
+							}
+							return info.Mode
+						}, func(mode string) {
+							switch mode {
+							case "check":
+								ui.Icon(lucide.Check()).Style(
+									s.Width(13), s.Height(13), s.NoShrink(true),
+									rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+										return t.PrimaryText
+									}))
+							case "dark":
+								ui.Text("暗").Style(s.FontSize(fontCaption),
+									s.NoShrink(true),
+									rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+										return t.TextTertiary
+									}))
+							case "light":
+								ui.Text("浅").Style(s.FontSize(fontCaption),
+									s.NoShrink(true),
+									rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+										return t.TextTertiary
+									}))
+							}
+						})
+					})
+				})
 			}
 		})
-		if info, ok := design.SkinInfoOf(current); ok {
-			desc := info.Note
-			if info.Mode == "dark" {
-				desc += " · 固定暗色外观"
-			} else if info.Mode == "light" {
-				desc += " · 固定浅色外观"
-			}
-			if info.ID != sk.DefaultID {
-				desc += " · 强调色由皮肤决定"
-			}
-			mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary).
-					Grow(1).Basis(0).MinWidth(0)
-				// 一键还原为 A哒原生 Onevra：独立窗立即写盘生效；旧内嵌页
-				// 只改外观草稿。两种形态都保留 Enter 发送等非外观偏好。
-				if kit.Button(c, "恢复默认外观", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
-					f.Values.Skin = sk.DefaultID
-					f.Values.Accent = design.DefaultAccent
-					f.Values.Theme = ""
-					c.Invalidate()
+		ui.Row().Style(s.Width(s.Fill), s.Gap(spaceMD),
+			s.Align(s.Center)).Children(func() {
+			ui.Text(func() string {
+				v := br.snap()
+				if v == nil {
+					return ""
 				}
+				info, ok := design.SkinInfoOf(design.NormalizeSkin(v.Skin))
+				if !ok {
+					return ""
+				}
+				desc := info.Note
+				if info.Mode == "dark" {
+					desc += " · 固定暗色外观"
+				} else if info.Mode == "light" {
+					desc += " · 固定浅色外观"
+				}
+				if info.ID != sk.DefaultID {
+					desc += " · 强调色由皮肤决定"
+				}
+				return desc
+			}).Style(s.FontSize(fontCaption), s.LineHeight(1.5),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+			rkit.Button(tk, "恢复默认外观", rkit.BtnGhost, func() {
+				f := u.settings
+				f.Values.Skin = sk.DefaultID
+				f.Values.Accent = design.DefaultAccent
+				f.Values.Theme = ""
+				br.inv()
 			})
-		}
+		})
 	})
 }

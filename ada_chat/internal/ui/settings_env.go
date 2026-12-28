@@ -4,16 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/action"
-	"ada_chat/internal/lobe/field"
-	"ada_chat/internal/lobe/form"
-	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/theme"
-	components "ada_chat/internal/onevra"
-
 	"ada_chat/internal/app"
-	"ada_chat/internal/ui/kit"
 )
 
 // resetEnvPathDraft 把已保存的环境项复制成可编辑草稿。点返回对话应用之前，
@@ -25,121 +16,19 @@ func (u *UI) resetEnvPathDraft() {
 	u.envPathErr = ""
 }
 
-// settingsEnvGroups 是「环境」页的 Onevra Settings 定义：自动检测与命令路径编辑
-// 分别是一条可搜索的设置项；保存的是"命令名 → 可执行文件"而不是任意环境变量。
-func (u *UI) settingsEnvGroups(f *form.Form[app.Prefs]) []components.SettingsGroup {
-	return []components.SettingsGroup{{ID: "environment", Items: []components.SettingsItem{
-		{
-			ID: "env-detect", Title: "自动检测",
+// settingsEnvGroupsMeta 是「环境」页目录元数据:自动检测与命令
+// 路径编辑分别是一条可搜索的设置项;保存的是"命令名 → 可执行
+// 文件"而不是任意环境变量。控件见 settings_controls_retained.go。
+func (u *UI) settingsEnvGroupsMeta() []settingsGroupMeta {
+	return []settingsGroupMeta{{ID: "environment", Items: []settingsItemMeta{
+		{ID: "env-detect", Title: "自动检测",
 			Description: "查找 PowerShell、Node、Python 等常用工具；也可以手动填写或选择可执行文件。",
-			Keywords:    []string{"检测环境", "常用工具", "命令名", "绝对路径", "PATH", "PowerShell", "Node", "Python"},
-			Build: func(c *mui.Context) {
-				if u.standaloneSettings {
-					b := kit.Button(c, "检测环境", action.ButtonProps{Size: theme.Small})
-					if u.settingsEditing != "" && u.settingsEditing != editEnvPaths {
-						b.Disabled(true).Cursor(mui.CursorNotAllowed)
-					}
-					if b.Clicked() && (u.settingsEditing == "" || u.settingsEditing == editEnvPaths) {
-						if u.settingsEditing == "" {
-							u.beginSettingsEdit(c, editEnvPaths)
-						}
-						u.detectAndFillEnvPaths()
-						c.Invalidate()
-					}
-					return
-				}
-				if kit.Button(c, "检测环境", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.detectAndFillEnvPaths()
-				}
-			},
-		},
-		{
-			ID: "env-paths", Title: "命令路径",
+			Keywords:    []string{"检测环境", "常用工具", "命令名", "绝对路径", "PATH", "PowerShell", "Node", "Python"}},
+		{ID: "env-paths", Title: "命令路径",
 			Description: "点本项「保存」后，这些文件所在目录会优先加入新建机器人进程的 PATH；命令名须与文件名一致，Windows 可省略 .exe/.cmd/.bat/.com。已在运行的机器人重启进程后生效。",
 			Keywords:    []string{"环境", "命令路径", "检测环境", "命令名", "绝对路径", "PATH", "添加环境项", "选择文件"},
-			Stacked:     true,
-			Build: func(c *mui.Context) {
-				tk := theme.TokensOf(c)
-				if u.standaloneSettings {
-					u.editableSetting(c, tk, editEnvPaths, "命令路径", u.settingSummary(editEnvPaths), func() {
-						u.envPathEditor(c, tk)
-						if u.envPathNotice != "" {
-							mui.Text(c, u.envPathNotice).FontSize(fontCaption).TextColor(tk.TextSecondary)
-						}
-					})
-					return
-				}
-				mui.Column(c).FillWidth().Gap(spaceSM).Children(func() {
-					u.envPathEditor(c, tk)
-					if u.envPathNotice != "" {
-						mui.Text(c, u.envPathNotice).FontSize(fontCaption).TextColor(tk.TextSecondary)
-					}
-					if u.envPathErr != "" {
-						mui.Text(c, u.envPathErr).FontSize(fontCaption).TextColor(tk.Error)
-					}
-				})
-			},
-		},
+			Stacked:     true, ErrName: "envpaths"},
 	}}}
-}
-
-// envPathEditor 画环境项列表。每行是命令名 + 绝对路径（输入框带文件选择），
-// 删除在列表全部画完后执行，避免在本帧遍历中改切片。
-func (u *UI) envPathEditor(c *mui.Context, tk *theme.Tokens) {
-	remove := -1
-	mui.Column(c).Gap(spaceMD).Children(func() {
-		if len(u.envPathRows) == 0 {
-			mui.Text(c, "还没有环境项。点「检测环境」自动填入，或点下面的「添加环境项」手动设置。").
-				FontSize(fontCaption).TextColor(tk.TextTertiary)
-		} else {
-			// 输入框的 Label 主要给无障碍与校验用，屏幕上不常驻；行内加一行固定表头，
-			// 已填值时也能一眼分清左边是命令名、右边是可执行文件绝对路径。
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				mui.Text(c, "命令名").Width(132).Shrink(0).FontSize(fontCaption).TextColor(tk.TextSecondary)
-				mui.Text(c, "绝对路径（输入或选择文件）").Grow(1).Basis(0).MinWidth(0).
-					FontSize(fontCaption).TextColor(tk.TextSecondary)
-			})
-		}
-		for i := range u.envPathRows {
-			i := i
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				mui.Column(c).Width(132).Shrink(0).Children(func() {
-					kit.Input(c, &u.envPathRows[i].Command, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "node",
-					}).Label("命令名")
-				})
-				mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-						mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-							kit.Input(c, &u.envPathRows[i].Path, field.InputProps{
-								Variant: field.InputOutlined, Placeholder: "例如 C:\\Tools\\node.exe",
-							}).Label("绝对路径")
-						})
-						kind := fmt.Sprintf("envpath-%d", i)
-						label := "选择文件"
-						if u.pathPicking == kind {
-							label = "选择中…"
-						}
-						if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && u.pathPicking == "" {
-							u.pickSettingsFile(kind, &u.envPathRows[i].Path)
-						}
-					})
-				})
-				if kit.ActionIcon(c, lucide.Trash2(), action.ActionIconProps{Size: theme.Small, Title: "删除环境项", Danger: true}).Clicked() {
-					remove = i
-				}
-			})
-		}
-		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			if kit.Button(c, "添加环境项", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.envPathRows = append(u.envPathRows, app.EnvPath{})
-			}
-			hintTip(c, tk, "空行保存时忽略；重名、相对路径、目录或不存在的文件会被拒绝。")
-		})
-	})
-	if remove >= 0 {
-		u.envPathRows = append(u.envPathRows[:remove], u.envPathRows[remove+1:]...)
-	}
 }
 
 // detectAndFillEnvPaths 用检测结果补齐草稿：已有相同命令的只填空路径，绝不覆盖

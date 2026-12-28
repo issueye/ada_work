@@ -9,20 +9,16 @@ import (
 	"strings"
 	"time"
 
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/action"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/field"
-	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/theme"
-	components "ada_chat/internal/onevra"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/ui/kit"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -243,64 +239,6 @@ func (u *UI) fieldError(c *mui.Context, name, msg string) {
 	c.Invalidate()
 }
 
-// apiKeyInput 默认遮住密钥，并提供临时显示按钮。
-func (u *UI) apiKeyInput(c *mui.Context, value *string) {
-	mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			input := kit.Input(c, value, field.InputProps{
-				Variant: field.InputOutlined, Placeholder: "sk-…",
-			}).Label("API Key")
-			if !u.showKey {
-				input.Password()
-			}
-		})
-		icon, title := lucide.Eye(), "显示 API Key"
-		if u.showKey {
-			icon, title = lucide.EyeOff(), "隐藏 API Key"
-		}
-		if kit.ActionIcon(c, icon, small(title)).Clicked() {
-			u.showKey = !u.showKey
-		}
-	})
-}
-
-// settingsPath 是设置页的一行路径：输入框 + 系统文件选择器。
-func (u *UI) settingsPath(c *mui.Context, value *string, kind, label, placeholder string) {
-	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			kit.Input(c, value, field.InputProps{
-				Variant: field.InputOutlined, Placeholder: placeholder,
-			}).Label(label)
-		})
-		text := "选择文件"
-		if u.pathPicking == kind {
-			text = "选择中…"
-		}
-		if kit.Button(c, text, action.ButtonProps{Size: theme.Small}).Clicked() && u.pathPicking == "" {
-			u.pickSettingsFile(kind, value)
-		}
-	})
-}
-
-// settingsDirPath 是设置页的一行目录:输入框 + 系统目录选择器。
-// 选择器与机器人对话框的「选择目录」是同一个(Dialog.Open 的 Directory 模式)。
-func (u *UI) settingsDirPath(c *mui.Context, value *string, kind, label, placeholder string) {
-	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			kit.Input(c, value, field.InputProps{
-				Variant: field.InputOutlined, Placeholder: placeholder,
-			}).Label(label)
-		})
-		text := "选择" + label
-		if u.pathPicking == kind {
-			text = "选择中…"
-		}
-		if kit.Button(c, text, action.ButtonProps{Size: theme.Small}).Clicked() && u.pathPicking == "" {
-			u.pickSettingsDir(kind, value)
-		}
-	})
-}
-
 // pickSettingsDir 在 UI 线程之外弹目录选择框,再把选中的目录写回表单。
 // 与 pickSettingsFile 共用 pathPicking:同一时刻只允许一个选择框。
 func (u *UI) pickSettingsDir(kind string, dst *string) {
@@ -384,16 +322,6 @@ func pickAgentFile(kind string) (string, error) {
 		return "", err
 	}
 	return paths[0], nil
-}
-
-// stretch 让控件占满表单的右侧栏：field.Input 和 field.Select 返回的是内部元素，
-// 不是包住它的那一行。
-func stretch(c *mui.Context, control func()) {
-	mui.Column(c).AlignSelf(mui.Stretch).AlignItems(mui.Stretch).Children(control)
-}
-
-func choiceSwitch(c *mui.Context, on *bool, label string) {
-	components.Switch(c, on, label, components.SwitchOptions{HideLabel: true})
 }
 
 // renameDialog/deleteDialog/approvalDialog 是 dialogs 批真保留式

@@ -226,18 +226,26 @@ func (c *Context) runFrame() {
 	if c.pendingFocus != "" && !c.seen[c.pendingFocus] && c.frameCount > c.pendingFocusFrame {
 		c.pendingFocus = ""
 	}
-	if lostFocus && c.pendingFocus == "" && c.rootEl.Valid() {
-		// 聚焦元素没了且没有新的聚焦目标:焦点还给根容器,
-		// 否则 Esc/Ctrl+K 等全局快捷键无处投递(关能力抽屉、
-		// 点菜单项进设置后都曾如此)。已有元素接管焦点时不抢。
+	// 聚焦元素没了且没有新的聚焦目标:焦点还给根容器,否则
+	// Esc/Ctrl+K 等全局快捷键无处投递(关能力抽屉、点菜单项
+	// 进设置后都曾如此)。retained 子树内部重建(设置页切分类
+	// 重建导航行)同样会让焦点悬空,故不只看 mui 节点回收:
+	// 根内无焦点、不在原生浮层(弹窗/菜单/Popover)里、且无
+	// mui 节点持焦时回收。已有元素接管焦点时不抢。
+	if c.pendingFocus == "" && c.rootEl.Valid() && !c.rootEl.FocusWithin() &&
+		(c.beta == nil || !c.beta.FocusInOverlay()) {
 		anyFocused := false
-		for _, in := range c.focused {
+		for k, in := range c.focused {
+			// focused 表可能留着已卸载浮层项的陈旧 true(用户
+			// 菜单点进设置即如此),以元素真实焦点为准。
 			if in {
-				anyFocused = true
-				break
+				if st, ok := c.states[k]; ok && st.el.Valid() && st.el.Focused() {
+					anyFocused = true
+					break
+				}
 			}
 		}
-		if !anyFocused {
+		if !anyFocused && (lostFocus || c.frameCount > 1) {
 			c.rootEl.Focus()
 		}
 	}

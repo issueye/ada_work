@@ -122,12 +122,33 @@ func ButtonState(tk *ui.Signal[*theme.Tokens], label string, variant BtnVariant,
 	if selected {
 		variant = BtnPrimary
 	}
-	ui.ButtonBase().Label(label).OnClick(onClick).Style(
+	ButtonEx(tk, label, label, variant, false, onClick)
+}
+
+// ButtonEx 是 Button 的全参数形态:可见文案与无障碍名可分开
+// (如「修改」键读屏念「修改Agent 路径」),disabled 时不可点
+// 且呈禁用态(独立设置窗单项编辑互斥口径)。
+func ButtonEx(tk *ui.Signal[*theme.Tokens], label, aria string, variant BtnVariant, disabled bool, onClick func()) {
+	el := ui.ButtonBase().Label(aria).Disabled(disabled)
+	if !disabled {
+		el.OnClick(onClick)
+	}
+	cursor := s.Cursor(s.CursorPointer)
+	if disabled {
+		cursor = s.Cursor(s.CursorNotAllowed)
+	}
+	el.Style(
 		s.Height(28), s.PaddingX(10), s.Gap(4), s.Radius(6), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
-		s.Cursor(s.CursorPointer),
+		cursor,
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
+			if disabled {
+				return s.Of(s.Cursor(s.CursorNotAllowed),
+					s.TextColor(t.TextTertiary),
+					s.BorderWidth(style.Pad(1)), s.BorderColor(design.ControlBorder(t)),
+					s.BorderStyle(s.Solid))
+			}
 			switch variant {
 			case BtnPrimary:
 				// BgSolid 明暗反转(明色近黑/暗色近白),前景用

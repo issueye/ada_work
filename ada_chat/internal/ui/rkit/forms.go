@@ -76,7 +76,7 @@ func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, 
 		)
 		ui.Icon(lucide.Search()).Style(
 			s.Width(14), s.Height(14), s.NoShrink(true),
-			s.Position(s.Absolute), s.Left(10),
+			s.Position(s.Absolute), s.Left(10), s.Top(9),
 			Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 	})
 }

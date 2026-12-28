@@ -8,15 +8,11 @@ import (
 	"strconv"
 	"strings"
 
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/field"
-	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/ui/kit"
 )
 
 // 独立设置窗口的单项编辑 ID（与 Onevra SettingsItem.ID 相同）。
@@ -30,42 +26,6 @@ const (
 	editEnvPaths        = "env-paths"
 	editSkillAuditHours = "skill-audit-hours"
 )
-
-// editableSetting 画出「修改前只读摘要 / 点击后在设置项内展开编辑器」的
-// 通用外壳。独立窗口一次只允许一项处于显式编辑态：其它项的修改按钮禁用，
-// 必须先保存或取消；取消不写盘，保存才提交这一项的字段。
-func (u *UI) editableSetting(c *mui.Context, tk *theme.Tokens, id, title, summary string, controls func()) {
-	if u.settingsEditing != id {
-		mui.Row(c).FillWidth().MaxWidth(620).AlignItems(mui.Center).Gap(spaceLG).Children(func() {
-			mui.Text(c, summary).FontSize(fontLabel).TextColor(tk.TextSecondary).
-				Grow(1).Basis(0).MinWidth(0).SingleLine()
-			b := kit.Button(c, "修改", action.ButtonProps{Size: theme.Small})
-			b.Label("修改" + title)
-			if u.settingsEditing != "" {
-				b.Disabled(true).Cursor(mui.CursorNotAllowed)
-			}
-			if b.Clicked() && u.settingsEditing == "" {
-				u.beginSettingsEdit(c, id)
-			}
-		})
-		return
-	}
-	mui.Column(c).FillWidth().AlignSelf(mui.Start).Gap(spaceMD).Children(func() {
-		controls()
-		if u.settingsEditErr != "" {
-			mui.Text(c, u.settingsEditErr).FontSize(fontCaption).LineHeight(1.5).
-				TextColor(tk.Error).Wrap()
-		}
-		mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-			if kit.Button(c, "保存", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Clicked() {
-				u.saveSettingsEdit(c, id)
-			}
-			if kit.Button(c, "取消", action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
-				u.cancelSettingsEdit(c, id)
-			}
-		})
-	})
-}
 
 func (u *UI) beginSettingsEdit(c *mui.Context, id string) {
 	if u.settingsEditing != "" {
@@ -404,11 +364,4 @@ func (u *UI) flushImmediateSettings(c *mui.Context) {
 		u.syncImmediateDrafts(next)
 		u.captureSettingsBaseline()
 	}
-}
-
-// settingsEditInput 是独立窗单项编辑器的紧凑数值输入。
-func settingsEditInput(c *mui.Context, value *string, label, placeholder string, width float32) mui.Element {
-	return kit.Input(c, value, field.InputProps{
-		Variant: field.InputOutlined, Placeholder: placeholder,
-	}).Label(label).Width(width)
 }

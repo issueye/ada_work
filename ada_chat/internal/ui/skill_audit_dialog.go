@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
 	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
 )
@@ -43,19 +43,6 @@ func (u *UI) skillAuditDialog(c *mui.Context) {
 		u.skillAuditConfirm = ""
 		c.Invalidate()
 	})
-}
-
-// skillAuditNoticeLine 显示上一次手动自检的结果/失败原因(设置页
-// mui 版,随设置批次迁;弹窗内已保留式)。
-func (u *UI) skillAuditNoticeLine(c *mui.Context, tk *theme.Tokens) {
-	if !u.skillAuditBusy && u.skillAuditNotice == "" {
-		return
-	}
-	text := u.skillAuditNotice
-	if u.skillAuditBusy {
-		text = "正在后台自检,完成后这里会显示结果。"
-	}
-	mui.Text(c, text).FontSize(fontCaption).TextColor(tk.TextTertiary)
 }
 
 // runSkillAuditFromAudit 是对话框里的「立即自检」:只跑当前机器人,手动绕开关闭状态;
@@ -142,23 +129,21 @@ func (u *UI) skillAuditDraftConfig() app.SkillAuditConfig {
 	return app.SkillAuditConfigFromPrefs(p, os.Getenv)
 }
 
-func (u *UI) skillAuditSettingsSummary(c *mui.Context, tk *theme.Tokens) {
+// skillAuditSettingsSummaryText 是设置页「自检状态」概览一行
+// (真保留式快照折算,批 E 第三轮)。
+func (u *UI) skillAuditSettingsSummaryText() string {
 	bot := u.botForSession(u.App.Current())
 	if bot == nil {
-		mui.Text(c, "选中一个机器人后,这里显示它最近一次自检结果。").
-			FontSize(fontCaption).TextColor(tk.TextTertiary)
-		return
+		return "选中一个机器人后,这里显示它最近一次自检结果。"
 	}
 	report, ok := u.App.SkillAuditLastReport(bot.ID)
 	if !ok {
-		mui.Text(c, "还没有自检报告;点「立即自检」马上跑一次。").
-			FontSize(fontCaption).TextColor(tk.TextTertiary)
-		return
+		return "还没有自检报告;点「立即自检」马上跑一次。"
 	}
-	mui.Text(c, "最近一次 "+report.GeneratedAt.Format("2006-01-02 15:04")+
-		" · 共 "+strconv.Itoa(report.Total)+" 个技能 · 发现 "+strconv.Itoa(len(report.Findings))+
-		" 项 · 处理 "+strconv.Itoa(len(report.Actions))+" 项").
-		FontSize(fontCaption).TextColor(tk.TextSecondary)
+	return "最近一次 " + report.GeneratedAt.Format("2006-01-02 15:04") +
+		" · 共 " + strconv.Itoa(report.Total) + " 个技能 · 发现 " +
+		strconv.Itoa(len(report.Findings)) + " 项 · 处理 " +
+		strconv.Itoa(len(report.Actions)) + " 项"
 }
 
 func skillAuditOriginsText(origins map[string]int) string {
