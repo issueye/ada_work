@@ -347,6 +347,9 @@ type UI struct {
 	// botDeleteUp/botDeleteID 是「移除机器人」的确认弹窗与目标机器人。
 	botDeleteUp bool
 	botDeleteID int
+	// botDialogRetained 是机器人新建/编辑/移除弹窗真保留式桥
+	// (批 E 第四轮,见 bots_retained.go)。
+	botDialogRetained *botDialogBridge
 
 	dirPicking bool
 	pickDir    func() (string, error)
