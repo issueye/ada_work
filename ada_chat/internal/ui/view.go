@@ -263,6 +263,8 @@ type UI struct {
 	boardRetained *boardBridge
 	// compRetained 是 footer/版本检测真保留式桥(批 E)。
 	compRetained *compBridge
+	// skillAuditRetained 是技能自检真保留式桥(批 E)。
+	skillAuditRetained *skillAuditBridge
 
 	// skillAuditUp 是「技能自检」对话框;skillAuditConfirm 是归档区里
 	// 等待第二次点击确认彻底删除的归档名(两段式确认,避免误删)。
