@@ -2,10 +2,11 @@ package ui
 
 // 机器人模式轮次真保留式(批1 对话极简化):对话区只留先回复
 // (执行中)、冒泡待处理、子代理/后台状态一行与完成后的结论
-// +待办+风险;完整回复长于结论(或含清单/枚举)时结论下留
-// 「展开完整回复」页内展开,不弹窗。契约核对/验证/改动/产物/
-// 用量/过程/回顾全部进轮次详情弹窗(bg_exec_retained),
-// 对话区不再渲染。
+// +待办+风险;极简不藏关键信息——结论默认展示首段多句,
+// 完整回复里的待办/选项/修复方向/清单等关键段默认摘录进
+// 对话区,完整回复长于结论时另留「展开完整回复」页内展开,
+// 不弹窗。契约核对/验证/改动/产物/用量/过程/回顾全部进
+// 检查器轮次详情下钻(bg_exec_retained),对话区不再渲染。
 // AGENT 轮次不走这里,过程折叠/核对行保持原样不被误伤。
 
 import (
@@ -33,15 +34,19 @@ type foldSnap struct {
 	Lines   []string
 }
 
-// reportSnap 是对话区极简汇报快照:结论/产出文件清单/待办/
-// 风险进对话,其余段(核对/验证/改动/插件段/用量)只在
-// 详情弹窗折算。Conclusion 已把产出文件名链成 ada-file:N。
-// FullText 是结论下可展开的完整回复(同口径链文件),仅当
-// 完整回复长于结论展示或含清单/枚举时折算,短回复为空、
-// 不出现多余入口;FullOpen 进快照,展开态变化才触发重建
-// (快照 DeepEqual 门控,见 rkit.Bridge)。
+// reportSnap 是对话区极简汇报快照:结论(首段多句)/关键段
+// 摘录/产出文件清单/待办/风险进对话,其余段(核对/验证/
+// 改动/插件段/用量)只在详情下钻折算。Conclusion/KeyText
+// 已把产出文件名链成 ada-file:N。KeyText 是完整回复里待办/
+// 选项/修复方向/清单等关键段的默认摘录(极简不藏关键信息,
+// 展开完整回复时让位给全文不重复)。FullText 是结论下可
+// 展开的完整回复(同口径链文件),仅当完整回复长于结论展示
+// 或含清单/枚举时折算,短回复为空、不出现多余入口;FullOpen
+// 进快照,展开态变化才触发重建(快照 DeepEqual 门控,见
+// rkit.Bridge)。
 type reportSnap struct {
 	Conclusion string
+	KeyText    string
 	FullText   string
 	FullOpen   bool
 	Outputs    []outputFileSnap
@@ -72,17 +77,163 @@ func (u *UI) reportSnapOf(sess *app.Session, m *app.Message) *reportSnap {
 	}
 	outputs := outputFilesOf(r, workspace, workbench)
 	conclusion := reportConclusionText(r)
+	full := fullReplyTextOf(m)
+	display := displayConclusionText(full, conclusion)
 	snap := &reportSnap{
-		Conclusion: linkifyConclusion(conclusion, outputs),
+		Conclusion: linkifyConclusion(display, outputs),
 		Outputs:    outputs,
 		Todos:      reportTodos(r),
 		RiskLines:  reportRiskLines(r, m),
 	}
-	if full := fullReplyTextOf(m); fullReplyNeedsExpand(full, conclusion) {
+	if key := keyReplyExcerpt(full, display, snap.Todos); key != "" {
+		snap.KeyText = linkifyConclusion(key, outputs)
+	}
+	if fullReplyNeedsExpand(full, display) {
 		snap.FullText = linkifyConclusion(full, outputs)
 		snap.FullOpen = u.reportOpen[fmt.Sprintf("%d:full-reply", m.ID)]
 	}
 	return snap
+}
+
+// displayConclusionText 是对话区默认结论:完整回复首段多句
+// (至多 3 句/360 字),不再只首句藏后续判断;首段是清单或
+// 与存量结论不同源时退回存量结论。
+func displayConclusionText(full, conclusion string) string {
+	full = strings.TrimSpace(full)
+	if full == "" {
+		return conclusion
+	}
+	first := strings.TrimSpace(strings.Split(full, "\n\n")[0])
+	// 剥段名标题/标签行(结论/汇报/总结)。
+	var kept []string
+	for _, line := range strings.Split(first, "\n") {
+		t := strings.TrimSpace(strings.TrimLeft(
+			strings.TrimSpace(line), "#>*-•· \t"))
+		t = strings.TrimSpace(strings.Trim(t, "*"))
+		if t == "结论" || t == "汇报" || t == "总结" {
+			continue
+		}
+		for _, lb := range []string{"结论", "汇报", "总结"} {
+			for _, sep := range []string{"：", ":"} {
+				if strings.HasPrefix(t, lb+sep) {
+					t = strings.TrimSpace(strings.TrimPrefix(t, lb+sep))
+				}
+			}
+		}
+		if t != "" {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) == 0 || hasReplyList(strings.Join(kept, "\n")) {
+		return conclusion
+	}
+	joined := strings.Join(kept, " ")
+	// 与存量结论同源(归一化互含)才升级展示,不同源不冒充。
+	nj, nc := normalizeReplyText(joined), normalizeReplyText(conclusion)
+	if nc != "" && !strings.Contains(nj, nc) && !strings.Contains(nc, nj) {
+		return conclusion
+	}
+	// 至多 3 句。
+	sentences, count := []rune(joined), 0
+	for i, r := range sentences {
+		if r == '。' || r == '！' || r == '？' {
+			count++
+			if count == 3 {
+				joined = string(sentences[:i+1])
+				break
+			}
+		}
+	}
+	if len([]rune(joined)) > 360 {
+		joined = string([]rune(joined)[:360]) + "…"
+	}
+	if len([]rune(joined)) <= len([]rune(conclusion)) {
+		return conclusion
+	}
+	return joined
+}
+
+// keyReplyMarkers 是关键段标记:用户要行动/拍板的内容默认
+// 进对话区,不藏进检查器详情。
+var keyReplyMarkers = []string{
+	"修复方向", "选项", "三选一", "二选一", "请选择", "请确认",
+	"需要你决定", "需要你确认", "待你确认", "下一步", "建议",
+	"待办", "待处理", "后续", "方案",
+}
+
+// keyReplySkipLabels 是已在别处展示的汇报段:核对/验证/改动/
+// 产物/用量进详情,风险/待办(已有 Todos 时)对话区另有行。
+var keyReplySkipLabels = []string{
+	"契约核对", "验证", "改动", "产物", "用量", "成本", "风险",
+}
+
+// keyReplyExcerpt 从完整回复摘关键段:含关键标记的段、清单
+// 段(≥2 条目)、关键标题的下一段,默认展示;与结论/待办
+// 重复的段不重复。总量封顶 14 行/900 字,超出以省略号明示
+// 还有全文可展开。
+func keyReplyExcerpt(full, display string, todos []string) string {
+	full = strings.TrimSpace(full)
+	if full == "" {
+		return ""
+	}
+	nd := normalizeReplyText(display)
+	todoText := normalizeReplyText(strings.Join(todos, " "))
+	var kept []string
+	lines, runes := 0, 0
+	prevKeyHeading := false
+	for _, block := range strings.Split(full, "\n\n") {
+		block = strings.TrimSpace(block)
+		if block == "" {
+			continue
+		}
+		nb := normalizeReplyText(block)
+		if nb == "" || (nd != "" && strings.Contains(nd, nb)) {
+			prevKeyHeading = false
+			continue
+		}
+		// 已在别处展示的段不摘(段名开头判定)。
+		skip := false
+		for _, lb := range keyReplySkipLabels {
+			if strings.HasPrefix(strings.TrimLeft(block, "#>*-•· \t"), lb) {
+				skip = true
+			}
+		}
+		if skip {
+			prevKeyHeading = false
+			continue
+		}
+		hasMarker := false
+		for _, mk := range keyReplyMarkers {
+			if strings.Contains(block, mk) {
+				hasMarker = true
+				break
+			}
+		}
+		isList := hasReplyList(block)
+		// 待办段与 Todos 行重复时不重复摘。
+		if hasMarker && todoText != "" &&
+			(strings.Contains(todoText, nb) || strings.Contains(nb, todoText)) &&
+			!isList {
+			prevKeyHeading = false
+			continue
+		}
+		if !hasMarker && !isList && !prevKeyHeading {
+			continue
+		}
+		prevKeyHeading = hasMarker && !isList &&
+			len([]rune(block)) <= 40
+		for _, line := range strings.Split(block, "\n") {
+			if lines >= 14 || runes >= 900 {
+				kept = append(kept, "…")
+				return strings.Join(kept, "\n")
+			}
+			kept = append(kept, line)
+			lines++
+			runes += len([]rune(line))
+		}
+		kept = append(kept, "")
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
 // fullReplyTextOf 取完整回复:与结论同源的正文全文(m.Text
@@ -326,6 +477,12 @@ func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 		s.Justify(s.Start)).Children(func() {
 		if snap.Conclusion != "" {
 			markdownRetained(tk, snap.Conclusion,
+				u.conclusionProps(br.hostCtx, snap.Outputs))
+		}
+		// 关键段默认展示(待办/选项/修复方向/清单),展开
+		// 完整回复时让位给全文,不重复一份。
+		if snap.KeyText != "" && !snap.FullOpen {
+			markdownRetained(tk, snap.KeyText,
 				u.conclusionProps(br.hostCtx, snap.Outputs))
 		}
 		if snap.FullText != "" {

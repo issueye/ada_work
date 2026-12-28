@@ -316,3 +316,62 @@ func TestChatMinimalFullReplyExpand(t *testing.T) {
 		t.Fatalf("收起后清单应消失且入口复原,实际: %q", texts)
 	}
 }
+
+// 极简不藏关键信息:结论默认首段多句,修复方向三选一/待办
+// 关键段默认进对话区,不用进检查器详情或展开完整回复才看得到。
+func TestChatMinimalKeyExcerptDefault(t *testing.T) {
+	// 单元口径:首段多句升级、关键段摘录、核对段不摘。
+	full := "根因是派发给了只读档案。主轮被迫自己接管，验证也没闭环。\n\n" +
+		"修复方向三选一：\n1. 新增可写执行档案\n2. role 自动映射可写档案\n3. 派发前拦截明示\n\n" +
+		"契约核对：D1 已完成。\n\n待办：等你选方向后开工。"
+	if got := displayConclusionText(full, "根因是派发给了只读档案。"); !strings.Contains(got, "验证也没闭环") {
+		t.Fatalf("结论应默认首段多句: %q", got)
+	}
+	key := keyReplyExcerpt(full, "根因是派发给了只读档案。主轮被迫自己接管，验证也没闭环。", nil)
+	for _, want := range []string{"修复方向三选一", "新增可写执行档案", "派发前拦截明示", "等你选方向后开工"} {
+		if !strings.Contains(key, want) {
+			t.Fatalf("关键段应摘 %q: %q", want, key)
+		}
+	}
+	if strings.Contains(key, "契约核对") {
+		t.Fatalf("核对段不应摘进对话: %q", key)
+	}
+
+	isolateStatePath(t)
+	now := time.Now()
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir(), Icon: "bot"}},
+		ActiveID: 1,
+		Sessions: []*app.Session{{
+			ID: 1, BotID: 1, Title: "派发失败", Kind: app.SessionKindMain,
+			ExecMode: app.ExecModeRobot, Updated: now,
+			Messages: []*app.Message{
+				{ID: 1, Role: app.RoleUser, Text: "为什么失败", At: now},
+				{ID: 2, Role: app.RoleAssistant, At: now,
+					ExecMode: app.ExecModeRobot, Text: full,
+					Parts:  []app.Part{{Kind: app.PartText, Text: full}},
+					Report: &app.ExecReport{Conclusion: "根因是派发给了只读档案。"}},
+			},
+		}},
+	}
+	a.Prefs.Onboarded = true
+	u := New(a)
+	tt := hostui.NewTester(u.Root(), 1280, 900)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"根因是派发给了只读档案", "验证也没闭环",
+		"修复方向三选一", "新增可写执行档案", "role 自动映射可写档案",
+		"派发前拦截明示", "等你选方向后开工",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("对话区默认应显示 %q,实际: %q", want, texts)
+		}
+	}
+	if strings.Contains(texts, "契约核对") {
+		t.Fatalf("核对段仍应只在详情: %q", texts)
+	}
+	uiShot(t, tt, "chat-minimal-key-excerpt-wide.png")
+}
