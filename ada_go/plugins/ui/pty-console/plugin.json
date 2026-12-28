@@ -34,8 +34,7 @@
     ],
     "capabilities": [
       "host.pty.*"
-    ],
-    "digest": "sha256:68a638ec59243604d1eaf5a5570f54b216c8b2dcdd5bccfe4f4b406c2ca7b770"
+    ]
   },
   "skills": [
     {
