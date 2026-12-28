@@ -13,16 +13,14 @@ DOM、不是 React。一个目录 = 一个组件包；清单 `ui.components` 声
 
 ```tsx
 import { Column, PrimaryButton, Text, reactive } from "mygo/ui"
-import { host, onEvent, useSignal } from "mygo/go"
+import { host, onEvent } from "mygo/go"
 
 export default function HelloCard() {
-  const [themeRaw] = useSignal("theme")
-  const theme = () => JSON.parse(themeRaw() || "{}")
   const state = reactive({ n: 0 })
   function inc() { state.n++ }
   return (
-    <Column style={{ padding: 10, gap: 6, background: theme().panel }}>
-      <Text style={{ fontSize: 12, color: theme().fg }}>{state.n}</Text>
+    <Column class="p-2.5 gap-1.5 bg-panel">
+      <Text class="text-[12px] text-fg">{state.n}</Text>
       <PrimaryButton onClick={inc}>加一</PrimaryButton>
     </Column>
   )
@@ -128,22 +126,52 @@ const theme = () => JSON.parse(themeRaw() || "{}")
   锚点 click 切换开合，`onChange` 通知）、`Overlay`。
 - 结构：`Show` `For` `List` `Dynamic` `Fragment`。
 
-通用 prop：`style`（见下）、`onClick`/`onHover`/`onPress`/`onKey`/
+通用 prop：`class`/`className`、`style`（见下）、`onClick`/`onHover`/`onPress`/`onKey`/
 `onKeyUp`/`onFocus`/`onFocusLeave`/`onScroll`、`tooltip`、`disabled`、
 `focusable`、`dragWindow`（拖动窗口）、`role`/`selected`/`expanded`
 （无障碍语义）、`ref`。完整 props 以 `ui/ada-plugin.d.ts` 为准
 （`ada pack -types` 生成）。
 
-## 样式与主题
+## 样式与主题（class 类名优先）
 
-样式写 `style={{ ... }}` 对象（驼峰键）：`padding`/`gap`/`margin`
-（数字或 `"2,4,2,0"` 逗号串）、`width`/`height`/`minWidth`/`maxWidth`/
-`flexGrow`/`flexBasis`、`alignItems`/`justifyContent`、`fontSize`/
-`fontWeight`/`fontFamily`/`lineHeight`/`maxLines`、`color`/`background`/
-`borderColor`/`borderWidth`/`borderRadius`、`opacity`/`cursor`/`clip` 等。
-颜色用主题令牌（`theme().fg/muted/tertiary/panel/elevated/border/accent/
-errorText/warningText/successText` 等），不要硬编码语义色；字号不要小于 12。
-令牌随明暗切换经 theme 信号下发，样式 getter 里读 `theme()` 自动更新。
+样式首选 tailwind 类名字符串 `class="..."`（`className` 别名），与
+对象式 `style={{ ... }}` 共存，**class 先、style 后，后者覆盖**：
+
+```tsx
+<Column class="gap-2 p-3 rounded-md bg-panel">
+  <Row class="gap-1.5 items-center hover:bg-fill-hover">
+    <Text class="text-[13px] font-semibold text-fg">标题</Text>
+    <Text class="text-[12px] text-muted">说明</Text>
+  </Row>
+  <Row class={() => state.on ? "p-3 bg-fill-selected" : "p-3 bg-elevated"} />
+  <Row style={[cx("p-2 rounded-md", state.on && "bg-accent-bg")]} />
+</Column>
+```
+
+- 间距 1 = 4px（`p-3`=12、`px-2.5`=10、`gap-2`=8）；非整档用任意值
+  `p-[10px]`、`w-[260px]`、`text-[13px]`（字号用任意值精确，字号
+  不要小于 12）。圆角宿主上限 6：`rounded-md`=6，更大档位自动钳到 6，
+  `rounded-full` 除外。
+- **语义色**（随皮肤/明暗自动切换，不要硬编码语义色，也不用手读
+  theme 令牌）：`bg-panel`/`bg-elevated`/`bg-fill-hover`/
+  `bg-fill-selected`/`bg-accent-bg`/`bg-solid`、`text-fg`/`text-muted`/
+  `text-tertiary`/`text-accent-ink`/`text-solid-text`/`text-error-text`/
+  `text-success-text`/`text-warning-text`、`border-divider`/
+  `border-border`/`border-control-border`。原始色阶（`bg-pink-500` 等）
+  与任意色（`bg-[#FF00AA]`、`/50` 透明度）也可用，但语义优先。
+- 状态变体：`hover:`/`pressed:`/`focus:`/`disabled:`/`checked:`/
+  `group-hover:`/`enter:`/`exit:`，如 `hover:bg-fill-hover`；
+  `transition duration-200 ease-out` 给状态变化加过渡。
+- 配方：`card`（圆角+边框+panel 底）、`row-hover`、`btn`/`btn-ghost`、
+  `input`。条件拼接用 `cx("p-3", cond && "bg-accent-bg", { "border": on })`
+  （从 `mygo/ui` 导入），或响应式 `class={() => ...}`。
+- `hidden` 是占位隐藏（占布局），条件渲染仍用 `Show`；无响应式断点/
+  Grid/渐变。写错类名 `ada check` 在打包期报错，运行期非法类名只报
+  日志不崩面板。
+- 对象式保留给动态数值：`style={{ width: state.w, background: cond ? theme().accent : theme().border }}`，
+  驼峰键（`padding`/`gap`/`flexGrow`/`alignItems`/`fontSize`/`color`/
+  `borderRadius` 等）；`style="p-3 bg-panel"` 字符串等价于 class。
+  主题令牌仍可经 `useSignal("theme")` 读 JSON（动态色/数值时用）。
 
 ## 打包与验证
 

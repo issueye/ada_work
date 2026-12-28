@@ -207,15 +207,14 @@ export function apply(ctx: Ctx): void {
 // 就是这两步的授权声明;方法名即能力名,未声明会被宿主拒绝。
 export function fullstackPanelTSX(v: TemplateVars): string {
   return `import { Column, For, Row, Show, Text, reactive } from "mygo/ui"
-import { host, onEvent, useSignal } from "mygo/go"
+import { host, onEvent } from "mygo/go"
 
 // ${v.name}的右侧面板:订阅 agent 侧工具发布的检查结果并渲染成列表。
 // 订阅归本插件所有(pluginId 固定写插件 id),不随面板显隐取消;
 // 宿主只推「有新消息」(plugin.${v.id}.bus.event),正文由
 // host.bus.poll 拉取。dispatch 是异步的:初始为空,数据到了再填。
 export default function ${v.component}() {
-  const [themeRaw] = useSignal("theme")
-  const theme = () => JSON.parse(themeRaw() || "{}")
+  // 样式用 class 类名(语义色随主题自动切换),不用手读 theme 令牌。
   const state = reactive({ title: ${q(v.name)}, items: [] as any[], raw: "", seen: false })
 
   function applyMessage(m: any) {
@@ -260,26 +259,26 @@ export default function ${v.component}() {
   }
 
   return (
-    <Column style={{ padding: 10, gap: 6, borderRadius: 8, background: theme().panel }}>
-      <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>{state.title}</Text>
-      <Text style={{ fontSize: 12, color: theme().tertiary }}>{summaryText()}</Text>
+    <Column class="p-2.5 gap-1.5 rounded-md bg-panel">
+      <Text class="text-[12px] font-semibold text-fg">{state.title}</Text>
+      <Text class="text-[12px] text-tertiary">{summaryText()}</Text>
       <Show when={state.items.length > 0}>
-        <Column style={{ gap: 4 }}>
+        <Column class="gap-1">
           <For each={state.items} key={(i: any) => i.label}>
             {(i: any) => (
-              <Column style={{ gap: 2 }}>
-                <Row style={{ gap: 6, alignItems: "center" }}>
-                  <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>{statusText(i.status)}</Text>
-                  <Text style={{ fontSize: 12, color: theme().muted }}>{i.label}</Text>
+              <Column class="gap-0.5">
+                <Row class="gap-1.5 items-center">
+                  <Text class="text-[12px] font-semibold text-fg">{statusText(i.status)}</Text>
+                  <Text class="text-[12px] text-muted">{i.label}</Text>
                 </Row>
-                <Text style={{ fontSize: 12, color: theme().tertiary }}>{i.detail}</Text>
+                <Text class="text-[12px] text-tertiary">{i.detail}</Text>
               </Column>
             )}
           </For>
         </Column>
       </Show>
       <Show when={state.raw !== ""}>
-        <Text style={{ fontSize: 12, color: theme().muted }}>{state.raw}</Text>
+        <Text class="text-[12px] text-muted">{state.raw}</Text>
       </Show>
     </Column>
   )
@@ -291,22 +290,20 @@ export default function ${v.component}() {
 // (ui.capabilities 为空);需要宿主数据时先在清单里声明对应能力。
 export function uiPanelTSX(v: TemplateVars): string {
   return `import { Button, Column, Text, reactive } from "mygo/ui"
-import { useSignal } from "mygo/go"
 
 // ${v.name}:纯界面插件,没有 agent 后端。改这里:卡片内容与交互;
 // 要读宿主数据(如会话列表),先在 plugin.json 的 ui.capabilities
 // 声明 "host.<服务>.<方法>",再从 "mygo/go" 导入 host 用
 // await host.dispatch("host.<服务>.<方法>", {...}) 调用。
 export default function ${v.component}() {
-  const [themeRaw] = useSignal("theme")
-  const theme = () => JSON.parse(themeRaw() || "{}")
+  // 样式用 class 类名(语义色随主题自动切换),不用手读 theme 令牌。
   const state = reactive({ count: 0 })
   function bump() { state.count++ }
   return (
-    <Column style={{ padding: 10, gap: 6, borderRadius: 8, background: theme().panel }}>
-      <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>${v.name}</Text>
-      <Text style={{ fontSize: 12, color: theme().tertiary }}>${v.summary}</Text>
-      <Text style={{ fontSize: 12, color: theme().muted }}>已点 {state.count} 次</Text>
+    <Column class="p-2.5 gap-1.5 rounded-md bg-panel">
+      <Text class="text-[12px] font-semibold text-fg">${v.name}</Text>
+      <Text class="text-[12px] text-tertiary">${v.summary}</Text>
+      <Text class="text-[12px] text-muted">已点 {state.count} 次</Text>
       <Button onClick={bump}>点我</Button>
     </Column>
   )
@@ -333,6 +330,7 @@ declare module "mygo/ui" {
   export function onUnmount(fn: () => void): void;
   /** 对象响应式:属性读写自动跟踪;数组不包装,须整体重赋值。 */
   export function reactive<T extends object>(initial: T): T;
+  export function cx(...classes: Array<string | false | null | undefined | Record<string, boolean>>): Style;
   export function Show(props: { when: any; fallback?: any; children?: any }): any;
   export function For<T>(props: {
     each: readonly T[] | undefined | null;
@@ -341,7 +339,9 @@ declare module "mygo/ui" {
     children: (item: T, index: () => number) => any;
   }): any;
   export interface CommonProps {
-    style?: Style;
+    style?: Style | Style[] | string;
+    class?: string | (() => string);
+    className?: string | (() => string);
     onClick?: (e: any) => void;
     tooltip?: string;
     disabled?: boolean;

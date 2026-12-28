@@ -1,13 +1,12 @@
 import { Column, For, Row, Show, Text, reactive } from "mygo/ui"
-import { host, onEvent, useSignal } from "mygo/go"
+import { host, onEvent } from "mygo/go"
 
 // 检查面板示例的右侧面板:订阅 agent 侧工具发布的检查结果并渲染成列表。
 // 订阅归本插件所有(pluginId 固定写插件 id),不随面板显隐取消;
 // 宿主只推「有新消息」(plugin.fullstack-check.bus.event),正文由
 // host.bus.poll 拉取。dispatch 是异步的:初始为空,数据到了再填。
 export default function FullstackCheckPanel() {
-  const [themeRaw] = useSignal("theme")
-  const theme = () => JSON.parse(themeRaw() || "{}")
+  // 样式用 class 类名(语义色随主题自动切换),不用手读 theme 令牌。
   const state = reactive({ title: "检查面板示例", items: [] as any[], raw: "", seen: false })
 
   function applyMessage(m: any) {
@@ -52,26 +51,26 @@ export default function FullstackCheckPanel() {
   }
 
   return (
-    <Column style={{ padding: 10, gap: 6, borderRadius: 8, background: theme().panel }}>
-      <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>{state.title}</Text>
-      <Text style={{ fontSize: 12, color: theme().tertiary }}>{summaryText()}</Text>
+    <Column class="p-2.5 gap-1.5 rounded-md bg-panel">
+      <Text class="text-[12px] font-semibold text-fg">{state.title}</Text>
+      <Text class="text-[12px] text-tertiary">{summaryText()}</Text>
       <Show when={state.items.length > 0}>
-        <Column style={{ gap: 4 }}>
+        <Column class="gap-1">
           <For each={state.items} key={(i: any) => i.label}>
             {(i: any) => (
-              <Column style={{ gap: 2 }}>
-                <Row style={{ gap: 6, alignItems: "center" }}>
-                  <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>{statusText(i.status)}</Text>
-                  <Text style={{ fontSize: 12, color: theme().muted }}>{i.label}</Text>
+              <Column class="gap-0.5">
+                <Row class="gap-1.5 items-center">
+                  <Text class="text-[12px] font-semibold text-fg">{statusText(i.status)}</Text>
+                  <Text class="text-[12px] text-muted">{i.label}</Text>
                 </Row>
-                <Text style={{ fontSize: 12, color: theme().tertiary }}>{i.detail}</Text>
+                <Text class="text-[12px] text-tertiary">{i.detail}</Text>
               </Column>
             )}
           </For>
         </Column>
       </Show>
       <Show when={state.raw !== ""}>
-        <Text style={{ fontSize: 12, color: theme().muted }}>{state.raw}</Text>
+        <Text class="text-[12px] text-muted">{state.raw}</Text>
       </Show>
     </Column>
   )

@@ -112,10 +112,10 @@ export default function SessionBadge() {
   }
   void refresh()
   return (
-    <Column style={{ padding: 10, gap: 4, borderRadius: 8, background: theme().panel }}>
-      <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>会话</Text>
-      <Text style={{ fontSize: 12, color: theme().muted }}>{state.current}</Text>
-      <Text style={{ fontSize: 12, color: theme().tertiary }}>{state.total} 个会话</Text>
+    <Column class="p-2.5 gap-1 rounded-md bg-panel">
+      <Text class="text-[12px] font-semibold text-fg">会话</Text>
+      <Text class="text-[12px] text-muted">{state.current}</Text>
+      <Text class="text-[12px] text-tertiary">{state.total} 个会话</Text>
     </Column>
   )
 }

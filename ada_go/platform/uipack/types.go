@@ -79,7 +79,9 @@ declare module "mygo/app" {
   /** toast/announce/shortcut/theme/clipboard/openURL 按信任等级与
    *  ui.capabilities 裁剪:未授权时调用静默无效或 reject。 */
   export function flush(): void;
-  export function createStyle(style: Style): Style;
+  export function createStyle(style: Style | string): Style;
+  /** 条件拼接 tailwind 类名,返回可进 style 数组的编译句柄。 */
+  export function cx(...classes: Array<string | false | null | undefined | Record<string, boolean>>): Style;
   export function createPath(): any;
   export function onShortcut(combo: string, handler: () => void): () => void;
   export function toast(message: string): void;
@@ -126,8 +128,10 @@ const uiTypes = `declare module "mygo/ui" {
 
   // —— 通用 props ——
   export interface CommonProps {
-    style?: Style;
-    class?: string;
+    style?: Style | Style[] | string;
+    /** tailwind 类名字符串(语义色 bg-panel/text-muted 等);class 先、style 后覆盖。 */
+    class?: string | (() => string);
+    className?: string | (() => string);
     key?: string | number;
     ref?: (el: any) => void;
     onClick?: (e: any) => void;
@@ -240,7 +244,9 @@ const uiTypes = `declare module "mygo/ui" {
   export function Split(props: CommonProps & { vertical?: boolean; size?: number; onChange?: (size: number) => void }): Child;
 
   export function flush(): void;
-  export function createStyle(style: Style): Style;
+  export function createStyle(style: Style | string): Style;
+  /** 条件拼接 tailwind 类名,返回可进 style 数组的编译句柄。 */
+  export function cx(...classes: Array<string | false | null | undefined | Record<string, boolean>>): Style;
   export function createPath(): any;
   export function onShortcut(combo: string, handler: () => void): () => void;
   export function toast(message: string): void;

@@ -15,6 +15,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_jsrt/compile"
 	"github.com/issueye/ada_plugin"
+	tsx "github.com/issueye/ada_tsx"
 )
 
 // Diagnose 静态核对目标插件的权限声明与源码实际使用是否对齐。
@@ -213,6 +214,14 @@ var (
 	uiDispatchPattern = regexp.MustCompile(`\bdispatch\(\s*["']host\.([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*)["']`)
 	// 裸 import 说明符(相对路径与 mygo/* 之外一律拒绝)。
 	uiImportPattern = regexp.MustCompile(`(?:from\s+|import\s*\(\s*|import\s+)["']([^"']+)["']`)
+	// tailwind 类名字面量:class="..."/className="..."/class={"..."}/
+	// cx("...")/style="..."。动态拼接不查(宁漏不误)。
+	uiClassPatterns = []*regexp.Regexp{
+		regexp.MustCompile(`\bclass(?:Name)?\s*=\s*"([^"$]*)"`),
+		regexp.MustCompile(`\bclass(?:Name)?\s*=\s*\{\s*"([^"$]*)"\s*\}`),
+		regexp.MustCompile(`\bcx\(\s*"([^"$]*)"`),
+		regexp.MustCompile(`\bstyle\s*=\s*"([^"$]*)"`),
+	}
 	// 旧 ada_t 模板语法标记:出现即明示失效。
 	uiLegacyPatterns = []struct {
 		marker string
@@ -318,6 +327,18 @@ func scanUISources(m *plugin.Manifest) sourceScan {
 				scan.problems = append(scan.problems, fmt.Sprintf(
 					"UI 源码 %s 用了旧 ada_t 模板语法 %q,已失效:%s(见技能 plugin-authoring 的 tsx 参考)",
 					rel, legacy.marker, legacy.hint))
+			}
+		}
+		for _, pat := range uiClassPatterns {
+			for _, match := range pat.FindAllStringSubmatch(src, -1) {
+				if strings.TrimSpace(match[1]) == "" {
+					continue
+				}
+				if err := tsx.ValidateClassString(match[1]); err != nil {
+					scan.problems = append(scan.problems, fmt.Sprintf(
+						"UI 源码 %s 的类名 %q 不合法:%v(语义色用 bg-panel/text-muted/border-divider 等,见技能 plugin-authoring 的 tsx 参考)",
+						rel, match[1], err))
+				}
 			}
 		}
 		for _, match := range uiImportPattern.FindAllStringSubmatch(src, -1) {

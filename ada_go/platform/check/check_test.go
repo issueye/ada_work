@@ -246,3 +246,37 @@ func TestDiagnoseUIAuthorSurface(t *testing.T) {
 		}
 	}
 }
+
+// tailwind 类名字面量在 check 期校验:写错类名打包前就红,
+// 合法语义类不误报。
+func TestDiagnoseClassLiterals(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("ui/Card.tsx", "import { Column, Text, cx } from \"mygo/ui\"\nexport default function Card() {\n  return <Column class=\"gap-2 p-3 rounded-md bg-panel hover:bg-fill-hover not-a-class\"><Text class=\"text-[13px] text-muted\">x</Text><Text style={cx(\"bg-nope\")}>y</Text></Column>\n}\n")
+	m, err := plugin.Parse([]byte(`{
+		"id":"demo","version":"0.1.0","kind":"ui","inject":{"required":[]},
+		"ui":{"apiVersion":2,"dir":"ui","entry":"Card","components":["Card"],
+		"slots":[{"slot":"page.main","component":"Card"}],"capabilities":[]}
+	}`), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems, _ := check.Diagnose(m)
+	joined := strings.Join(problems, "\n")
+	for _, want := range []string{"not-a-class", "bg-nope"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("诊断应含 %q:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "bg-panel") && strings.Contains(joined, "不合法") && !strings.Contains(joined, "not-a-class") {
+		t.Fatalf("合法语义类误报:\n%s", joined)
+	}
+}

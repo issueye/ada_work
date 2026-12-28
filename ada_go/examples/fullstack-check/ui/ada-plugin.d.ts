@@ -12,6 +12,7 @@ declare module "mygo/ui" {
   export function onUnmount(fn: () => void): void;
   /** 对象响应式:属性读写自动跟踪;数组不包装,须整体重赋值。 */
   export function reactive<T extends object>(initial: T): T;
+  export function cx(...classes: Array<string | false | null | undefined | Record<string, boolean>>): Style;
   export function Show(props: { when: any; fallback?: any; children?: any }): any;
   export function For<T>(props: {
     each: readonly T[] | undefined | null;
@@ -20,7 +21,9 @@ declare module "mygo/ui" {
     children: (item: T, index: () => number) => any;
   }): any;
   export interface CommonProps {
-    style?: Style;
+    style?: Style | Style[] | string;
+    class?: string | (() => string);
+    className?: string | (() => string);
     onClick?: (e: any) => void;
     tooltip?: string;
     disabled?: boolean;

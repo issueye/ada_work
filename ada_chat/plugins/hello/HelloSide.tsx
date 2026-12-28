@@ -1,9 +1,8 @@
 import { Button, Column, Row, Spacer, Text, reactive } from "mygo/ui"
-import { host, onEvent, useSignal } from "mygo/go"
+import { host, onEvent } from "mygo/go"
 
 export default function HelloSide(props: any) {
-  const [themeRaw] = useSignal("theme")
-  const theme = () => JSON.parse(themeRaw() || "{}")
+  // 样式走 class 类名:语义色(bg-panel/text-fg)随主题自动切换。
   const state = reactive({ sessions: 0, current: '未选择会话' })
   // 只读宿主服务:能力必须写在 plugin.json 的 capabilities 里
   async function refresh() {
@@ -27,16 +26,16 @@ export default function HelloSide(props: any) {
     }
   }
   return (
-    <Column style={{ gap: 4, padding: 6, borderRadius: 6, background: theme().panel }}>
-      <Row style={{ gap: 6, alignItems: "center" }}>
-        <Text style={{ fontWeight: 700, color: theme().fg }}>示例插件</Text>
+    <Column class="gap-1 p-1.5 rounded-md bg-panel">
+      <Row class="gap-1.5 items-center">
+        <Text class="font-bold text-fg">示例插件</Text>
         <Spacer />
-        <Text style={{ fontSize: 12, color: theme().muted }}>
+        <Text class="text-[12px] text-muted">
           {state.sessions}
            个会话
         </Text>
       </Row>
-      <Text style={{ fontSize: 12, color: theme().muted }}>{state.current}</Text>
+      <Text class="text-[12px] text-muted">{state.current}</Text>
       <Button onClick={insert}>插入一条消息</Button>
     </Column>
   )
