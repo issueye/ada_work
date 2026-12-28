@@ -11,7 +11,6 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/ui/kit"
 	"ada_chat/internal/ui/rkit"
 	s "github.com/egoist/mygo/style"
 )
@@ -39,17 +38,22 @@ func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
 		c.Invalidate()
 		return
 	}
-	u.pageFrame(c, tk, func() {
-		u.pageHeader(c, tk, pageHeaderSpec{Title: "供应商", Actions: func() {
-			// 与记忆、协作页、插件列表保持同一出口：明显的主色返回胶囊，
-			// 不只依赖 Esc 或点侧栏其他项才能离开。
-			if kit.BackButton(c, "返回对话").Clicked() {
-				u.providerPageOpen = false
-			}
-		}})
-		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-		u.providerContentView(c, tk)
-	})
+	u.providerContentPush(c, tk)
+	mui.Custom(c, "provider-page", func() {
+		br := u.providerBridge()
+		u.pageFrameMount(br.Tk, func() {
+			u.pageHeaderMount(br.Tk, pageHeaderSpec{Title: "供应商", Actions: func() {
+				// 与记忆、协作页、插件列表保持同一出口:明显的主色返回
+				// 胶囊,不只依赖 Esc 或点侧栏其他项才能离开。
+				rkit.BackButton(br.Tk, "返回对话", func() {
+					u.providerPageOpen = false
+					br.muiCtx.Invalidate()
+				})
+			}})
+			pageHeaderRule(br.Tk)
+			u.providerMount()
+		})
+	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 	u.confirmProviderDelete(c)
 	u.confirmModelDelete(c)
 	u.providerEditorModal(c)

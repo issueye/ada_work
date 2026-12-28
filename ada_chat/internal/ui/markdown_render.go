@@ -17,7 +17,7 @@ import (
 	"ada_chat/internal/design"
 	"ada_chat/internal/lobe/markdown"
 	ltheme "ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"github.com/egoist/mygo/style"
 	mmd "github.com/egoist/mygo/ui/markdown"
 )
 
@@ -75,7 +75,7 @@ func markdownThemeFor(tk *ltheme.Tokens, p markdown.MarkdownProps) *mmd.Theme {
 		QuoteBar:            tk.Border,
 		QuoteText:           tk.TextSecondary,
 		QuoteBarWidth:       4,
-		Alerts:              [5]mui.Color{tk.InfoText, tk.Success, tk.Purple, tk.Warning, tk.Error},
+		Alerts:              [5]style.Color{tk.InfoText, tk.Success, tk.Purple, tk.Warning, tk.Error},
 		Rule:                tk.Border,
 		TableBorder:         tk.BorderSecondary,
 		TableHeader:         tk.PrimaryFillQuaternary,
@@ -110,43 +110,3 @@ func markdownSingleLine(src string) bool {
 	return !strings.Contains(src, "\n") && utf8.RuneCountInString(src) <= 32
 }
 
-// renderMarkdown 以 Lobe 的排版比例和代码块渲染器绘制一段普通 Markdown。
-// Options 每帧新建并转义到堆上,由 MyGo markdown 的内部状态持有;不读取任何
-// 跨帧可变的 Theme 指针,从结构上消除了上游空指针崩溃。
-func renderMarkdown(c *mui.Context, src string, p markdown.MarkdownProps) mui.Element {
-	tk := ltheme.TokensOf(c)
-	if tk == nil {
-		tk = ltheme.Light()
-	}
-	size := markdownScaleOf(p).fontSize * 0.85
-	full := p.FullFeaturedCodeBlock
-	reveal := markdownReveal(p)
-	opts := &mmd.Options{
-		Theme:     markdownThemeFor(tk, p),
-		Reveal:    &reveal,
-		LoadImage: p.LoadImage,
-	}
-	if p.OnLink != nil {
-		onLink := p.OnLink
-		opts.OnLink = func(url string) bool { onLink(url); return true }
-	}
-	// 代码块走 beta 默认渲染(自带复制按钮);单行片段口径保留在
-	// code.Snippet 供工具卡等直接调用点。
-	_ = full
-	_ = size
-	var md mui.Element
-	mui.Column(c).AlignSelf(mui.Stretch).Children(func() {
-		key := "md"
-		if p.Animated {
-			key = "md-stream"
-		}
-		md = mui.Custom(c, key, func() {
-			if p.Animated {
-				mmd.Stream(src, true, opts)
-			} else {
-				mmd.View(src, opts)
-			}
-		})
-	})
-	return md
-}

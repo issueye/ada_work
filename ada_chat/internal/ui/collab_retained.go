@@ -118,15 +118,18 @@ func (u *UI) collabBridge() *collabBridge {
 	return u.collabRetained
 }
 
-// collabContentView 在 pageFrame 壳内每帧调用:折算快照推桥、挂子树。
-func (u *UI) collabContentView(c *mui.Context, tk *theme.Tokens, leader *app.Bot, view *orchView) {
+// collabContentPush 帧内折算快照推桥(挂载见 collabMount)。
+func (u *UI) collabContentPush(c *mui.Context, tk *theme.Tokens, leader *app.Bot, view *orchView) {
 	br := u.collabBridge()
 	br.muiCtx = c
 	br.Push(u.collabSnapshotOf(leader, view), tk)
-	mui.Custom(c, "collab-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
+}
+
+// collabMount 挂协作页 retained 子树(pageFrame 壳内)。
+func (u *UI) collabMount() {
+	br := u.collabBridge()
+	br.Builds++
+	br.view(u)
 }
 
 func (u *UI) collabSnapshotOf(leader *app.Bot, view *orchView) *collabSnapshot {

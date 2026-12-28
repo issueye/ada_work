@@ -162,9 +162,10 @@ func (u *UI) collabPageView(c *mui.Context, tk *theme.Tokens) {
 	}
 	u.ensureCollabDraft(leader.ID)
 	view := u.orchViewOf(leader.ID)
-	u.pageFrame(c, tk, func() {
-		u.collabContentView(c, tk, leader, view)
-	})
+	u.collabContentPush(c, tk, leader, view)
+	mui.Custom(c, "collab-page", func() {
+		u.pageFrameMount(u.collabBridge().Tk, func() { u.collabMount() })
+	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 // saveCollab 把名单页表单写回编排。移出有在途任务的成员会取消其任务,

@@ -8,16 +8,21 @@ import (
 	"image/draw"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/hostui"
 	"ada_chat/internal/lobe/markdown"
+	"ada_chat/internal/lobe/theme"
 )
 
 func renderMarkdownPixels(src string) *image.RGBA {
-	tt := mui.NewTester(func(c *mui.Context) {
-		mui.Column(c).Padding(12).Children(func() {
-			markdownView(c, src, markdown.MarkdownProps{Variant: markdown.Chat})
+	tk := ui.NewSignal(theme.Light())
+	tt := hostui.NewTester(hostui.Root{Build: func(c *hostui.Context) {
+		ui.Column().Style(s.Padding(12)).Children(func() {
+			markdownRetained(tk, src, markdown.MarkdownProps{Variant: markdown.Chat})
 		})
-	}, 600, 400)
+	}}, 600, 400)
 	tt.Frame()
 	img := tt.Image()
 	b := img.Bounds()

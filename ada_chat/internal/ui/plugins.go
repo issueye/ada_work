@@ -3,12 +3,14 @@ package ui
 import (
 	"strings"
 
-	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/plugins"
-	"ada_chat/internal/ui/kit"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/ui/rkit"
 )
 
 // pluginSlot 把某个槽位的插件视图挂进当前布局(retained 子树,
@@ -49,31 +51,34 @@ func (u *UI) pluginPage(c *mui.Context) bool {
 	if owner == "" || !u.hasPluginSlot(plugins.SlotPageMain) {
 		return false
 	}
-	tk := theme.TokensOf(c)
-	u.pageFrame(c, tk, func() {
-		// 返回栏只属于宿主:它不依赖插件是否记得画退出按钮。
-		title, icon := u.pluginPageIdentity(owner)
-		u.pageHeader(c, tk, pageHeaderSpec{
-			Icon:  icon,
-			Title: title,
-			Actions: func() {
-				if kit.BackButton(c, "返回对话").Clicked() {
-					u.Plugins.ClosePage()
-					c.Invalidate()
-				}
-			},
+	title, icon := u.pluginPageIdentity(owner)
+	ids := u.Plugins.SlotViewIDs(plugins.SlotPageMain)
+	mui.Custom(c, "plugin-page:"+owner+":"+ids, func() {
+		tk := u.frameTkSig()
+		u.pageFrameMount(tk, func() {
+			// 返回栏只属于宿主:它不依赖插件是否记得画退出按钮。
+			u.pageHeaderMount(tk, pageHeaderSpec{
+				Icon:  icon,
+				Title: title,
+				Actions: func() {
+					rkit.BackButton(tk, "返回对话", func() {
+						u.Plugins.ClosePage()
+						c.Invalidate()
+					})
+				},
+			})
+			pageHeaderRule(tk)
+			ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+				u.Plugins.DrawRetained(plugins.SlotPageMain)
+			})
 		})
-		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-		mui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			u.pluginSlot(c, plugins.SlotPageMain)
-		})
-	})
+	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 	return true
 }
 
 // pluginPageIdentity 给整页插件一个友好页头:优先用 page.main 贡献声明的 title,
 // 否则用插件清单 name,最后回落 id;图标与插件抽屉同一套语义图标。
-func (u *UI) pluginPageIdentity(owner string) (string, *mui.SVG) {
+func (u *UI) pluginPageIdentity(owner string) (string, *ui.SVG) {
 	title, name := owner, owner
 	if u.Plugins != nil {
 		for _, p := range u.Plugins.Plugins() {

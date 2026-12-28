@@ -78,14 +78,18 @@ func (u *UI) providerBridge() *providerBridge {
 	return u.providerRetained
 }
 
-func (u *UI) providerContentView(c *mui.Context, tk *theme.Tokens) {
+// providerContentPush 帧内折算快照推桥(挂载见 providerMount)。
+func (u *UI) providerContentPush(c *mui.Context, tk *theme.Tokens) {
 	br := u.providerBridge()
 	br.muiCtx = c
 	br.Push(u.providerSnapshotOf(), tk)
-	mui.Custom(c, "provider-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
+}
+
+// providerMount 挂供应商页 retained 子树(pageFrame 壳内)。
+func (u *UI) providerMount() {
+	br := u.providerBridge()
+	br.Builds++
+	br.view(u)
 }
 
 func (u *UI) providerSnapshotOf() *providerSnapshot {

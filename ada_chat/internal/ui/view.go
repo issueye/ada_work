@@ -69,6 +69,9 @@ type UI struct {
 
 	sidebarWidth float32
 	sidebarOpen  bool
+	// frameTk/sidebarOpenSignal 是帧同步信号(retained 壳绑定)。
+	frameTk           *ui.Signal[*theme.Tokens]
+	sidebarOpenSignal *ui.Signal[bool]
 	// createMode 是侧栏顶部创建切换的当前模式(robot/agent,空=机器人):
 	// 左边按钮文案随它变(新建机器人/新建 AGENT),点击按此模式创建,
 	// 模式在创建时定性并固定到新机器人的主会话。
@@ -362,8 +365,6 @@ type UI struct {
 	composerRetained *composerBridge
 	// chatShellRetained 是对话骨架真保留式桥(批 E 第五轮)。
 	chatShellRetained *chatShellBridge
-	// hintRetained 是页头说明提示真保留式桥(批 E 第五轮)。
-	hintRetained *hintBridge
 	// previewRetained 是图片预览层真保留式桥(批 E 第五轮)。
 	previewRetained *previewBridge
 	// chatShown 是长会话分页窗口当前展开行数(0=默认尾部 300)。
@@ -605,6 +606,7 @@ func (u *UI) SetPlugins(h *plugins.Host) {
 func (u *UI) Root(c *mui.Context) {
 	u.applyTheme(c)
 	tk := theme.TokensOf(c)
+	u.syncFrameSignals(tk)
 	if u.standalonePet {
 		u.petWindowRoot(c, tk)
 		return

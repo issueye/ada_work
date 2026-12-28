@@ -15,15 +15,10 @@ import (
 	"strings"
 	"sync"
 
-	mui "ada_chat/internal/mui"
 	"github.com/firede/limu"
 	"github.com/firede/limu/layout"
 	"github.com/firede/limu/limumygo"
 	"github.com/firede/limu/scene"
-	"github.com/firede/limu/style"
-	"ada_chat/internal/lobe/code"
-	"ada_chat/internal/lobe/markdown"
-	ltheme "ada_chat/internal/lobe/theme"
 )
 
 // markdownSegment 是切分后的一段:要么是普通 markdown,要么是一张 mermaid 图。
@@ -86,65 +81,6 @@ func splitMermaid(src string) []markdownSegment {
 		return []markdownSegment{{text: src}}
 	}
 	return out
-}
-
-// markdownView 是聊天正文的统一入口:没有 mermaid 时行为与原来完全一致;
-// 流式动画期间不切分(raw 文本交给 markdown,图会在收尾后出现),避免把
-// 正在流入的段落拆成多块导致重播动画。
-func markdownView(c *mui.Context, src string, p markdown.MarkdownProps) {
-	segs := splitMermaid(src)
-	if p.Animated || len(segs) == 1 {
-		if len(segs) == 1 && segs[0].mermaid != "" && !p.Animated {
-			mermaidDiagram(c, segs[0].mermaid)
-			return
-		}
-		renderMarkdown(c, src, p)
-		return
-	}
-	mui.Column(c).AlignSelf(mui.Stretch).Gap(spaceLG).Children(func() {
-		for _, seg := range segs {
-			if seg.mermaid != "" {
-				mermaidDiagram(c, seg.mermaid)
-				continue
-			}
-			if strings.TrimSpace(seg.text) != "" {
-				renderMarkdown(c, seg.text, p)
-			}
-		}
-	})
-}
-
-// mermaidDiagram 排版并绘制一张图;失败时回退成 mermaid 代码块。
-//
-// 宽度取容器的上一帧布局:第一帧还没有尺寸时用一个保守值,之后按真实可用宽度
-// 让 limu 自己换行收窄(MaxWidth)。不用横向滚动容器——它会限制高度,
-// 图被纵向裁掉;宽度已经收窄,不需要滚动。
-func mermaidDiagram(c *mui.Context, src string) {
-	box := mui.Column(c).AlignSelf(mui.Stretch)
-	width := float64(box.LayoutBounds().W)
-	if width < 120 {
-		width = 640
-	}
-	sc, err := layoutMermaid(src, width-8)
-	if err != nil {
-		box.Children(func() {
-			code.Highlighter(c, src, code.HighlighterProps{Language: "mermaid"})
-			mui.Text(c, "图表无法解析: "+err.Error()).FontSize(fontCaption).TextColor(ltheme.TokensOf(c).Error)
-		})
-		return
-	}
-	theme := style.Kohu()
-	if c.Theme().Dark {
-		theme = style.KohuDark()
-	}
-	box.Children(func() {
-		mui.Custom(c, "mermaid", func() {
-			limumygo.View(sc, &limumygo.Options{
-				Look:  style.Look{Theme: theme},
-				Fonts: limumygo.DefaultFonts,
-			})
-		}).AlignSelf(mui.Start)
-	})
 }
 
 // mermaidKey 是排版缓存的键:源码 + 可用宽度(宽度不同排版结果不同)。
