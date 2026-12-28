@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
@@ -49,23 +48,6 @@ func (u *UI) capsOnHostPage() bool {
 		return true
 	}
 	return u.Plugins != nil && u.Plugins.PageOwner() != "" && u.hasPluginSlot(plugins.SlotPageMain)
-}
-
-// capsToggle 是标题栏右上角的抽屉开关。它画在整张对话卡的最右侧;抽屉展开时
-// 被抬高的抽屉盖住(用抽屉页头的「收起能力栏」关闭),收起后它仍留在这里。
-func (u *UI) capsToggle(c *mui.Context, tk *theme.Tokens) {
-	if !u.capsAvailable() {
-		return
-	}
-	icon, label := lucide.PanelRightClose(), "收起能力栏"
-	if !u.capsOpen {
-		icon, label = lucide.PanelRightOpen(), "展开能力栏"
-	}
-	u.sidebarIconButton(c, tk, icon, label, u.capsOpen, func() {
-		u.capsOpen = !u.capsOpen
-		u.capsDetail = ""
-		u.capsQuery = ""
-	})
 }
 
 // capsDocked 报告当前帧是否用并排停靠列承载能力栏。设置/供应商/记忆/协作/

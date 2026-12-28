@@ -111,97 +111,203 @@ func (u *UI) chatTopRightOverlay(c *mui.Context) {
 	})
 }
 
+// chatHeader 是对话标题栏入口(mui 帧):折算快照推送,
+// retained 子树常驻挂载(见 conversation_retained.go)。
 func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 	s := u.App.Current()
 	if s == nil {
 		return
 	}
+	br := u.chatHeaderBridge()
+	br.muiCtx = c
+	br.Push(u.chatHeaderSnapshotOf(c, s), tk)
+	mui.Custom(c, "chat-header-retained", func() {
+		br.Builds++
+		br.view(u)
+	}).FillWidth().Shrink(0)
+}
+
+// chatHeaderSnapshotOf 把标题栏要读的全部状态折算成快照:
+// 模式是强调色纯文字,机器人名与会话类型降为灰字副标题,
+// 模型/思考/路径/条数降为标题下一行弱化元信息。
+func (u *UI) chatHeaderSnapshotOf(c *mui.Context, s *app.Session) *chatHeaderSnapshot {
 	bot := u.botForSession(s)
-	h := conversationHeaderSpec{
-		Title: s.Title,
-		Tail:  messageCount(len(s.Messages)),
+	width, _ := c.Size()
+	snap := &chatHeaderSnapshot{
+		SessionID:    s.ID,
+		Title:        s.Title,
+		ShowSubtitle: width >= 900,
 	}
-	// 顶栏一行:模式是强调色纯文字,机器人名与会话类型降为灰字副标题。
 	var sub []string
 	if bot != nil {
+		snap.BotID = bot.ID
 		sub = append(sub, bot.Name)
 	}
 	if label := sessionKindLabel(s); label != "" {
 		sub = append(sub, label)
 	}
-	h.Subtitle = strings.Join(sub, " · ")
+	snap.Subtitle = strings.Join(sub, " · ")
 	if s.TaskID == 0 {
-		icon := lucide.Bot()
-		if u.App.EffectiveExecMode(s) == app.ExecModeAgent {
-			icon = lucide.Terminal()
-		}
-		h.Mode = &headerChip{Label: execModeLabel(u.App.EffectiveExecMode(s)), Icon: icon}
+		snap.ModeLabel = execModeLabel(u.App.EffectiveExecMode(s))
 	}
 	if s.Pinned {
-		h.Chips = append(h.Chips, headerChip{Label: "已置顶", Icon: lucide.Pin(), Color: display.TagGold})
-	}
-	if bot != nil {
-		if model := u.App.EffectiveModel(bot); model != "" {
-			h.Meta = append(h.Meta, headerChip{Label: model})
-		}
-		if thinking := u.App.EffectiveThinking(bot); thinking != "" {
-			h.Meta = append(h.Meta, headerChip{Label: "思考 " + thinking, Tip: "思考等级: " + thinking})
-		}
-		ws := u.App.EffectiveWorkspace(bot)
-		tip := "工作目录: " + ws
-		h.Meta = append(h.Meta, headerChip{
-			Label: compactPath(ws), Icon: lucide.FolderClosed(),
-			Tip: tip,
+		snap.Chips = append(snap.Chips, headerChipSnap{
+			Label: "已置顶", Icon: "pin", Gold: true,
 		})
 	}
-	h.Trailing = func() {
-		// 顶栏纯文字动作:看板/任务进度/技能与对话菜单同排,不再悬浮遮挡。
-		// 看板是当前会话机器人的单机器人看板,一步直达,不必绕右键菜单。
-		if bot != nil {
-			if plainTextButton(c, tk, "看板").Clicked() {
-				u.openBotBoard(bot.ID)
-			}
+	var meta []string
+	if bot != nil {
+		if model := u.App.EffectiveModel(bot); model != "" {
+			meta = append(meta, model)
 		}
-		if s.Todo != nil {
-			done, total := s.Todo.Counts()
-			if total > 0 {
-				label := "任务 " + strconv.Itoa(done) + "/" + strconv.Itoa(total)
-				if plainTextButton(c, tk, label).Clicked() {
-					u.todoOverlayOpen = !u.todoOverlayOpen
-				}
-			}
+		if thinking := u.App.EffectiveThinking(bot); thinking != "" {
+			meta = append(meta, "思考 "+thinking)
 		}
-		// 工作台只读入口（记忆批 D）：长任务四文件在此查看，
-		// 不必去家目录翻；没建工作台的会话不显示。
-		if u.App.HasTaskWorkbench(s.BotID, s.ID) {
-			if plainTextButton(c, tk, "工作台").Clicked() {
-				u.workbenchOpen = !u.workbenchOpen
-			}
-		}
-		if u.capsAvailable() {
-			if plainTextButton(c, tk, "技能").Clicked() {
-				u.capsOpen = true
-				u.capsTab = 1
-				u.capsDetail = ""
-			}
-		}
-		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
-			if plainTextButton(c, tk, "协作").Clicked() {
-				u.openCollabPage(leaderID, collabTabRoster)
-			}
-			n := len(u.App.BotTaskList(leaderID, "", 0))
-			if plainTextButton(c, tk, "任务 "+strconv.Itoa(n)).Clicked() {
-				u.openCollabPage(leaderID, collabTabBoard)
-			}
-		}
-		u.pluginSlot(c, plugin.SlotChatHeader)
-		u.conversationMenu(c, s)
-		// 能力栏开关:宽窗收进右侧细轨,窄窗(无细轨)留顶栏最右。
-		if !u.chatRailVisible(c) {
-			u.capsToggle(c, tk)
+		meta = append(meta, compactPath(u.App.EffectiveWorkspace(bot)))
+	}
+	meta = append(meta, messageCount(len(s.Messages)))
+	snap.MetaLine = strings.Join(meta, " · ")
+	// 顶栏纯文字动作:看板/任务进度/技能与对话菜单同排,不再悬浮遮挡。
+	// 看板是当前会话机器人的单机器人看板,一步直达,不必绕右键菜单。
+	if bot != nil {
+		snap.Actions = append(snap.Actions, headerActionSnap{Key: "board", Label: "看板"})
+	}
+	if s.Todo != nil {
+		if done, total := s.Todo.Counts(); total > 0 {
+			snap.Actions = append(snap.Actions, headerActionSnap{
+				Key: "todo", Label: "任务 " + strconv.Itoa(done) + "/" + strconv.Itoa(total),
+			})
 		}
 	}
-	u.conversationHeader(c, tk, h)
+	// 工作台只读入口（记忆批 D）：长任务四文件在此查看，
+	// 不必去家目录翻；没建工作台的会话不显示。
+	if u.App.HasTaskWorkbench(s.BotID, s.ID) {
+		snap.Actions = append(snap.Actions, headerActionSnap{Key: "workbench", Label: "工作台"})
+	}
+	if u.capsAvailable() {
+		snap.Actions = append(snap.Actions, headerActionSnap{Key: "skills", Label: "技能"})
+	}
+	if leaderID := u.sessionLeaderID(s); leaderID != 0 {
+		snap.LeaderID = leaderID
+		n := len(u.App.BotTaskList(leaderID, "", 0))
+		snap.Actions = append(snap.Actions,
+			headerActionSnap{Key: "collab", Label: "协作"},
+			headerActionSnap{Key: "collab-tasks", Label: "任务 " + strconv.Itoa(n)},
+		)
+	}
+	if u.Plugins != nil {
+		snap.PluginSlot = u.Plugins.SlotViewIDs(plugin.SlotChatHeader)
+	}
+	snap.Menu = u.conversationMenuItems(s)
+	// 能力栏开关:宽窗收进右侧细轨,窄窗(无细轨)留顶栏最右。
+	snap.CapsToggle = !u.chatRailVisible(c) && u.capsAvailable()
+	snap.CapsOpen = u.capsOpen
+	return snap
+}
+
+// chatHeaderAction 执行顶栏纯文字动作(点击时按当前会话回查,
+// 不拿快照里的旧 id 冒充现状)。
+func (u *UI) chatHeaderAction(key string) {
+	s := u.App.Current()
+	if s == nil {
+		return
+	}
+	switch key {
+	case "board":
+		if bot := u.botForSession(s); bot != nil {
+			u.openBotBoard(bot.ID)
+		}
+	case "todo":
+		u.todoOverlayOpen = !u.todoOverlayOpen
+	case "workbench":
+		u.workbenchOpen = !u.workbenchOpen
+	case "skills":
+		u.capsOpen = true
+		u.capsTab = 1
+		u.capsDetail = ""
+	case "collab":
+		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
+			u.openCollabPage(leaderID, collabTabRoster)
+		}
+	case "collab-tasks":
+		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
+			u.openCollabPage(leaderID, collabTabBoard)
+		}
+	}
+}
+
+// conversationMenuItems 折算对话菜单项(与旧 conversationMenu 同项同序)。
+func (u *UI) conversationMenuItems(s *app.Session) []menuItemSnap {
+	pinLabel, pinIcon := "置顶对话", "pin"
+	if s.Pinned {
+		pinLabel, pinIcon = "取消置顶", "pin-off"
+	}
+	items := make([]menuItemSnap, 0, 8)
+	if u.App.Busy() {
+		items = append(items,
+			menuItemSnap{Key: "stop", Label: "停止生成", Icon: "square"},
+			menuItemSnap{Key: "div-stop", Divider: true},
+		)
+	}
+	for _, it := range u.sideSessionMenuItems(s) {
+		items = append(items, menuItemSnap{
+			Key: it.Key, Label: it.Label, Danger: it.Danger,
+			Icon: sideMenuIconName(it.Key),
+		})
+	}
+	items = append(items,
+		menuItemSnap{Key: "pin", Label: pinLabel, Icon: pinIcon},
+		menuItemSnap{Key: "rename", Label: "重命名", Icon: "pencil"},
+		menuItemSnap{Key: "copy", Label: "复制对话", Icon: "copy"},
+		menuItemSnap{Key: "branch", Label: "创建分支", Icon: "branch"},
+		menuItemSnap{Key: "div-delete", Divider: true},
+		menuItemSnap{Key: "delete", Label: "删除对话", Icon: "trash", Danger: true},
+	)
+	return items
+}
+
+func sideMenuIconName(key string) string {
+	switch key {
+	case "bring-main":
+		return "undo"
+	case "promote":
+		return "promote"
+	case "discard-side":
+		return "trash"
+	case "new-side":
+		return "message-plus"
+	}
+	return ""
+}
+
+// conversationMenuAction 执行对话菜单动作(与旧 conversationMenu 同口径)。
+func (u *UI) conversationMenuAction(c *mui.Context, chosen string) {
+	s := u.App.Current()
+	if s == nil || c == nil {
+		return
+	}
+	if u.handleSideSessionAction(c, s, chosen) {
+		return
+	}
+	switch chosen {
+	case "stop":
+		if u.App.StopTurn() {
+			feedback.ShowToast(c, feedback.ToastProps{Title: "已停止生成", Type: feedback.ToastInfo})
+		}
+	case "pin":
+		s.Pinned = !s.Pinned
+	case "rename":
+		u.renameDraft = s.Title
+		u.renameUp = true
+	case "copy":
+		c.WriteClipboard(u.conversationText(s))
+		feedback.ShowToast(c, feedback.ToastProps{Title: "已复制对话", Type: feedback.ToastSuccess})
+	case "branch":
+		u.branchConversation(c, s)
+	case "delete":
+		u.deleteID = s.ID
+		u.confirmDel = true
+	}
 }
 
 // botForSession 返回这条对话绑定的机器人。
@@ -248,53 +354,6 @@ func (u *UI) conversationText(s *app.Session) string {
 		b.WriteString(m.Text)
 	}
 	return b.String()
-}
-
-func (u *UI) conversationMenu(c *mui.Context, s *app.Session) {
-	pinLabel, pinIcon := "置顶对话", lucide.Pin()
-	if s.Pinned {
-		pinLabel, pinIcon = "取消置顶", lucide.PinOff()
-	}
-	items := make([]overlay.MenuItem, 0, 6)
-	if u.App.Busy() {
-		items = append(items,
-			overlay.MenuItem{Key: "stop", Label: "停止生成", Icon: lucide.Square()},
-			overlay.MenuItem{Divider: true},
-		)
-	}
-	items = append(items, u.sideSessionMenuItems(s)...)
-	items = append(items,
-		overlay.MenuItem{Key: "pin", Label: pinLabel, Icon: pinIcon},
-		overlay.MenuItem{Key: "rename", Label: "重命名", Icon: lucide.Pencil()},
-		overlay.MenuItem{Key: "copy", Label: "复制对话", Icon: lucide.Copy()},
-		overlay.MenuItem{Key: "branch", Label: "创建分支", Icon: lucide.GitBranch()},
-		overlay.MenuItem{Divider: true},
-		overlay.MenuItem{Key: "delete", Label: "删除对话", Icon: lucide.Trash2(), Danger: true},
-	)
-	trigger := kit.ActionIcon(c, lucide.Ellipsis(), action.ActionIconProps{Size: theme.Small, Title: "对话操作"})
-	chosen := kit.MenuButton(c, trigger, items)
-	if u.handleSideSessionAction(c, s, chosen) {
-		return
-	}
-	switch chosen {
-	case "stop":
-		if u.App.StopTurn() {
-			feedback.ShowToast(c, feedback.ToastProps{Title: "已停止生成", Type: feedback.ToastInfo})
-		}
-	case "pin":
-		s.Pinned = !s.Pinned
-	case "rename":
-		u.renameDraft = s.Title
-		u.renameUp = true
-	case "copy":
-		c.WriteClipboard(u.conversationText(s))
-		feedback.ShowToast(c, feedback.ToastProps{Title: "已复制对话", Type: feedback.ToastSuccess})
-	case "branch":
-		u.branchConversation(c, s)
-	case "delete":
-		u.deleteID = s.ID
-		u.confirmDel = true
-	}
 }
 
 // branchConversation 从当前会话创建带上下文的新分支；成功后切到分支，原会话不动。

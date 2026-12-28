@@ -50,6 +50,7 @@ var menuIconsByName = map[string]func() *ui.SVG{
 	"trash": lucide.Trash2, "copy": lucide.Copy, "branch": lucide.GitBranch,
 	"archive": lucide.Archive, "unarchive": lucide.ArchiveRestore,
 	"undo": lucide.Undo2, "promote": lucide.ArrowUpCircle,
+	"pin": lucide.Pin, "pin-off": lucide.PinOff, "square": lucide.Square,
 }
 
 var menuIconCache = map[string]*mygo.MenuIcon{}

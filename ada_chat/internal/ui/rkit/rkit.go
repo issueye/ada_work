@@ -219,7 +219,12 @@ func BackButton(tk *ui.Signal[*theme.Tokens], label string, onClick func()) {
 // IconButton 是 32×32 图标动作键(kit.ActionIcon 小尺寸同命中区);
 // danger 时悬停亮危险色。label 是无障碍名兼 tooltip。
 func IconButton(tk *ui.Signal[*theme.Tokens], icon *ui.SVG, label string, danger bool, onClick func()) {
-	ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
+	IconButtonEl(tk, icon, label, danger, onClick)
+}
+
+// IconButtonEl 同 IconButton,但返回元素供 Popover 锚定(菜单触发钮)。
+func IconButtonEl(tk *ui.Signal[*theme.Tokens], icon *ui.SVG, label string, danger bool, onClick func()) ui.Element {
+	return ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
 		s.Width(32), s.Height(32), s.Radius(6), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),

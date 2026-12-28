@@ -355,6 +355,8 @@ type UI struct {
 	sidebarRetained *sidebarBridge
 	// bgExecRetained 是后台执行弹窗真保留式桥(批 E 第四轮)。
 	bgExecRetained *bgExecBridge
+	// chatHeaderRetained 是对话标题栏真保留式桥(批 E 第五轮)。
+	chatHeaderRetained *chatHeaderBridge
 
 	dirPicking bool
 	pickDir    func() (string, error)
