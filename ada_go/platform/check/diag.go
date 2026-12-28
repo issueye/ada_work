@@ -26,8 +26,12 @@ import (
 // api.call 形态,与声明逐项对齐,报错直接给出补哪一段。
 //
 // 扫描口径:只认 import 形态的 ada:<ns>、ada:host 的 invoke("方法")
-// 与 UI 的 api.call('host','方法'),注释里提一句不算使用——面向作者的
-// 诊断宁可漏报动态拼接,也不能误报到 check 不可信。
+// 与 UI 的 host.dispatch("host.方法") 字面量,注释里提一句不算使用——
+// 面向作者的诊断宁可漏报动态拼接,也不能误报到 check 不可信。
+// UI 侧另查 ada_tsx 作者面:旧 ada_t 模板语法(ada:surface/
+// export const template/a-if/a-bind/ctx.api)明示失效并给迁移口径,
+// 裸 import 只许 mygo/ui、mygo/go、mygo/app 与相对路径,组件文件
+// 必须存在且 default export。
 func Diagnose(m *plugin.Manifest) (problems, warnings []string) {
 	if m == nil || m.Dir == "" {
 		return nil, nil
@@ -147,8 +151,12 @@ func Diagnose(m *plugin.Manifest) (problems, warnings []string) {
 		}
 	}
 
-	// ui.capabilities:组件经 api.call('host', '方法') 调的宿主服务
-	// 必须在 ui 段声明,否则桌面宿主拒绝。
+	// ui 作者面:旧语法/裸 import/组件缺失在 check 期就报错,
+	// 不等打包或装载。问题统一以 "UI " 开头(ada pack 按此过滤)。
+	problems = append(problems, ui.problems...)
+
+	// ui.capabilities:组件经 host.dispatch("host.方法") 调的宿主
+	// 服务必须在 ui 段声明,否则桌面宿主拒绝。
 	if m.UI != nil {
 		for _, method := range sortedKeys(ui.hostCalls) {
 			capability := "host." + method
@@ -191,6 +199,7 @@ type sourceScan struct {
 	hostCalls     map[string]bool
 	usesNet       bool
 	dynamicInvoke bool
+	problems      []string // UI 作者面问题(以 "UI " 开头)
 }
 
 var (
@@ -200,6 +209,27 @@ var (
 	invokeAnyPattern  = regexp.MustCompile(`\binvoke\(`)
 	dispatchHostPat   = regexp.MustCompile(`dispatch\(\s*["']host["']\s*,\s*["']invoke["']\s*,\s*\{[^}]*method\s*:\s*["']([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+)["']`)
 	uiHostCallPattern = regexp.MustCompile(`\.call\(\s*["']host["']\s*,\s*["']([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+)["']`)
+	// 真 TSX 作者面:host.dispatch("host.bots.list", ...) 字面量。
+	uiDispatchPattern = regexp.MustCompile(`\bdispatch\(\s*["']host\.([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)*)["']`)
+	// 裸 import 说明符(相对路径与 mygo/* 之外一律拒绝)。
+	uiImportPattern = regexp.MustCompile(`(?:from\s+|import\s*\(\s*|import\s+)["']([^"']+)["']`)
+	// 旧 ada_t 模板语法标记:出现即明示失效。
+	uiLegacyPatterns = []struct {
+		marker string
+		hint   string
+	}{
+		{"ada:surface", "改从 \"mygo/ui\" 导入元素与 reactive/createSignal"},
+		{"export const template", "组件改 default export 函数组件,直接 return JSX"},
+		{"a-bind:", "改 JSX 属性表达式 prop={expr}"},
+		{"a-if=", "改 <Show when={cond}>"},
+		{"a-for=", "改 <For each={list} key={...}>"},
+		{"a-model", "改 value + onChange 两向绑定"},
+		{"a-on:", "改 onClick/onSubmit/onChange 等 JSX 事件 prop"},
+		{"ctx.api", "改 await host.dispatch(\"host.方法\", ...) (从 \"mygo/go\" 导入 host)"},
+		{"ctx.toast", "改从 \"mygo/ui\" 导入 toast"},
+		{"ctx.theme", "改 useSignal(\"theme\") 读主题令牌 JSON"},
+		{"ctx.on(", "改 onEvent(\"plugin.<id>.<事件>\", handler)"},
+	}
 )
 
 // scanSources 扫描后端源码(跳过 ui/skills/node_modules)。
@@ -232,13 +262,27 @@ func scanSources(dir, skipUI string) sourceScan {
 	return scan
 }
 
-// scanUISources 扫描 ui 段目录下的组件源码。
+// scanUISources 扫描 ui 段目录下的组件源码:host.dispatch 能力
+// 对齐 + 作者面形状(旧语法/裸 import/组件文件与 default export)。
 func scanUISources(m *plugin.Manifest) sourceScan {
 	scan := newScan()
 	if m.UI == nil {
 		return scan
 	}
 	dir := filepath.Join(m.Dir, m.UI.UIDir())
+	declared := map[string]bool{}
+	if m.UI.Entry != "" {
+		declared[m.UI.Entry] = true
+	}
+	for _, c := range m.UI.Components {
+		declared[c] = true
+	}
+	for _, slot := range m.UI.Slots {
+		if slot.Component != "" {
+			declared[slot.Component] = true
+		}
+	}
+	componentFiles := map[string]string{}
 	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -256,11 +300,63 @@ func scanUISources(m *plugin.Manifest) sourceScan {
 		if rerr != nil {
 			return nil
 		}
-		for _, match := range uiHostCallPattern.FindAllStringSubmatch(string(data), -1) {
+		src := string(data)
+		rel, rerr := filepath.Rel(m.Dir, path)
+		if rerr != nil {
+			rel = path
+		}
+		rel = filepath.ToSlash(rel)
+		for _, match := range uiDispatchPattern.FindAllStringSubmatch(src, -1) {
 			scan.hostCalls[match[1]] = true
+		}
+		// 旧 api.call('host','方法') 仍计入能力对齐,但同时报旧语法。
+		for _, match := range uiHostCallPattern.FindAllStringSubmatch(src, -1) {
+			scan.hostCalls[match[1]] = true
+		}
+		for _, legacy := range uiLegacyPatterns {
+			if strings.Contains(src, legacy.marker) {
+				scan.problems = append(scan.problems, fmt.Sprintf(
+					"UI 源码 %s 用了旧 ada_t 模板语法 %q,已失效:%s(见技能 plugin-authoring 的 tsx 参考)",
+					rel, legacy.marker, legacy.hint))
+			}
+		}
+		for _, match := range uiImportPattern.FindAllStringSubmatch(src, -1) {
+			spec := match[1]
+			if strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../") {
+				continue
+			}
+			switch spec {
+			case "mygo/ui", "mygo/go", "mygo/app":
+			default:
+				scan.problems = append(scan.problems, fmt.Sprintf(
+					"UI 源码 %s import %q 不在作者面内:只许 \"mygo/ui\"(元素/原语)、\"mygo/go\"(host/onEvent/useSignal)、\"mygo/app\"(能力面)与相对路径",
+					rel, spec))
+			}
+		}
+		base := d.Name()
+		ext := filepath.Ext(base)
+		if ext == ".tsx" || ext == ".jsx" {
+			name := strings.TrimSuffix(base, ext)
+			if _, dup := componentFiles[name]; !dup && declared[name] {
+				componentFiles[name] = rel
+				if !strings.Contains(src, "export default") {
+					scan.problems = append(scan.problems, fmt.Sprintf(
+						"UI 组件 %s(%s)缺少 default export:组件必须是 default export 的函数组件",
+						name, rel))
+				}
+			}
 		}
 		return nil
 	})
+	// 清单声明的组件必须有源码文件(entry/components/槽位引用)。
+	for _, name := range sortedKeys(declared) {
+		if _, ok := componentFiles[name]; !ok {
+			scan.problems = append(scan.problems, fmt.Sprintf(
+				"UI 组件 %q 的源码不存在:期望 %s 下有 %s.tsx(default export 函数组件),或先 ada pack 产出 format 3 产物",
+				name, filepath.ToSlash(m.UI.UIDir()), name))
+		}
+	}
+	sort.Strings(scan.problems)
 	return scan
 }
 

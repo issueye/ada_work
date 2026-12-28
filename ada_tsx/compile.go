@@ -51,6 +51,20 @@ func BuildBundleFile(opts BuildOptions, outPath string) error {
 	return tsxbc.BuildBundleFile(opts, outPath)
 }
 
+// PluginVirtualExports returns the virtual-module export table for
+// frontend-plugin bundles (format 3): mygo/ui + mygo/app plus the
+// plugin host face on mygo/go (host dispatch, hostEvents, events,
+// signals). Packing and source loading validate imports against it,
+// so a typo'd import fails at build time instead of mount time.
+func PluginVirtualExports() map[string][]string {
+	return map[string][]string{
+		"mygo/ui":  uiExportNames(),
+		"mygo":     uiExportNames(),
+		"mygo/app": appExportNames(),
+		"mygo/go":  {"host", "hostEvents", "onEvent", "emit", "useSignal"},
+	}
+}
+
 func compileSourceModule(name, src, ext string) (*compiledMod, error) {
 	return tsxbc.CompileSourceModule(name, src, ext)
 }

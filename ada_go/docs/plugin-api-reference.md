@@ -16,7 +16,7 @@
 > 与 `platform/install/cli/install.go`（install 家族），`adat` 在
 > `ada_t/cmd/adat/`。本篇与 `--help` / usage 不一致时以代码为准并修本篇。
 
-## 1. `ada` CLI 全参考（19 个子命令）
+## 1. `ada` CLI 全参考（20 个子命令）
 
 ### 1.1 共通约定
 
@@ -49,7 +49,8 @@
 | `inspect` | `ada inspect <目录\|--preset 文件> [-json] [-chain]` | `ada inspect --preset examples/rpc/rpc.preset.json -chain` | 真挂载 startup 插件（懒插件只列 `懒激活未挂载(N,…)`，不替它付挂载成本）后打印 `顺序` / `fibers`（状态/epoch/parent）/ `services`（provider/dependents）/ `effects` / `events`；`-chain` 另打 fs/shell/workspace 装饰器链优先级（外层到内层）。`-json` 字段 `order`/`fibers`/`services`/`effects`/`events`/`chains`/`deferred`。计划不可执行时同 `plan` 的问题行 + 1 |
 | `caps` | `ada caps <目录\|--preset 文件> [-json]` | `ada caps <插件目录>` | 静态授权检查（不挂载）：逐行 `<id>@<版本> trust=<信任> caps=<声明或(无)>`，末行 `结果: 可授权`（0）/ `结果: 不可授权` + stderr `授权失败:`（1）。`-json` 字段 `ok`/`error`/`plugins[{id,version,trust,caps}]`。信任不足（如 third-party 声明 `fs.write`）在这里被拒，原理见 [caps.md](caps.md) |
 | `check` | 见 §1.3 | `ada check <插件目录>` | 作者验证主入口，见 §1.3 |
-| `verify` | `ada verify <插件目录> [-keys 密钥文件] [-require-signature]` | `ada verify <插件目录>` | 只校验不安装：清单 → 后端/UI/附加文件/assets 组合摘要 → 验签。输出 `插件: <id>@<版本>(<kind>)`、`摘要:`、`信任:`、`已签名:`，再逐类列五类权限面（能力 / 宿主命名空间 / 宿主反向方法 / 界面能力 / 资产下载，空类写 `(无)`）。未签名且未要求签名时信任 `third-party` 照常通过；`-require-signature` 无签名或验签失败以 1 退出。带 ui 段的源码形态（只有 `.tsx`、没 build 产物）在这里严格失败 `EUIARTIFACT`（先 `adat plugin build -write`）；`ada check` 单目录对源码形态只校验 ui 段不验产物，两者口径不同。原理见 [install.md](install.md) §2/§3 |
+| `pack` | `ada pack <插件目录> [-types] [-key <ed25519 私钥文件> -key-id <密钥名>]` | `ada pack <插件目录> -types` | 前端插件 format 3 打包：作者面扫描（旧 ada_t 模板语法/裸 import/未声明 `ui.capabilities` 直接报错）→ 组件表（`ui.entry`+`ui.components`+槽位组件）全部入口编进 `ui/ui.moebc` bundle + 写 `ui/ui.manifest.json`（format 3，规范化摘要）→ 回写 `plugin.json` 的 `ui.digest`。`-types` 另生成 `ui/ada-plugin.d.ts`（`mygo/ui` 元素 props + `mygo/go` 宿主面，`host.dispatch` 方法联合类型来自 `ui.capabilities`）。`-key`（base64 seed/私钥或 PEM PKCS#8）+ `-key-id` 签名：组合摘要与 `verify`/安装验签同口径，写 `plugin.sig.json`（format 3）；未签名发布按 `third-party` 计。成功行 `已打包: <id>@<版本>(format 3)` + 组件表 + `uiDigest:`；无 ui 段、`ui.apiVersion` 不是 2、组件源码缺失/同名多份都以 1 退出且不产半成品 |
+| `verify` | `ada verify <插件目录> [-keys 密钥文件] [-require-signature]` | `ada verify <插件目录>` | 只校验不安装：清单 → 后端/UI/附加文件/assets 组合摘要 → 验签。输出 `插件: <id>@<版本>(<kind>)`、`摘要:`、`信任:`、`已签名:`，再逐类列五类权限面（能力 / 宿主命名空间 / 宿主反向方法 / 界面能力 / 资产下载，空类写 `(无)`）。未签名且未要求签名时信任 `third-party` 照常通过；`-require-signature` 无签名或验签失败以 1 退出。带 ui 段的源码形态（只有 `.tsx`、没 build 产物）在这里严格失败 `EUIARTIFACT`（先 `ada pack <插件目录>` 产出 format 3 产物）；`ada check` 单目录对源码形态只校验 ui 段不验产物，两者口径不同。原理见 [install.md](install.md) §2/§3 |
 
 ### 1.3 `ada check` 三种目标与 `--smoke`
 

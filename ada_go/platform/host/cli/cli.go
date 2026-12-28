@@ -34,6 +34,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
 	"github.com/issueye/ada_go_v2/platform/preset"
+	uipackcli "github.com/issueye/ada_go_v2/platform/uipack/cli"
 	"github.com/issueye/ada_go_v2/platform/version"
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
@@ -102,6 +103,8 @@ func RunWithIO(args []string, in io.Reader, out, errOut io.Writer) int {
 		return inst.Repo(args[1:], out, errOut)
 	case "check":
 		return cmdCheck(args[1:], out, errOut)
+	case "pack":
+		return uipackcli.New(func(w io.Writer) { usage(w) }).Pack(args[1:], out, errOut)
 	case "serve-repo":
 		return cmdServeRepo(args[1:], out, errOut)
 	case "serve":
@@ -135,6 +138,7 @@ func usage(w io.Writer) {
   ada repo    <仓库索引 URL> [-keys 密钥文件] [-require-repo-signature] [-json]
   ada check   <插件目录> [--smoke <工具名> --args '<JSON>'] [-json]
   ada check   <插件集合目录|--preset 文件> [-json]
+  ada pack    <插件目录> [-types] [-key <ed25519 私钥文件> -key-id <密钥名>]   前端插件 format 3 打包(bundle+ui.manifest.json+签名)
   ada serve-repo -root <目录> -addr <地址> [-token <token>]
   ada serve   -root <目录> -addr <地址> [-token <token>] [-rate-limit N]
   ada update  <插件 id> -repo <仓库目录> |-repo-url <索引 URL> -dest <安装根> [-keys 密钥文件] [-require-signature] [-require-repo-signature] [-yes]

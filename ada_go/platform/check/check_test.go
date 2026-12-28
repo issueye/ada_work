@@ -116,7 +116,7 @@ func TestDiagnoseUndeclaredPermissions(t *testing.T) {
 		}
 	}
 	write("plugin.ts", "import { read } from \"ada:fs\"\nimport { invoke } from \"ada:host\"\nexport function apply(ctx:any){ return invoke(\"memory.search\", {}) }\n")
-	write("ui/Card.tsx", "export default { setup(props,ctx){ return ctx.api.call('host','todo.get') } }\n")
+	write("ui/Card.tsx", "import { host } from \"mygo/go\"\nexport default function Card(){ host.dispatch(\"host.todo.get\"); return null }\n")
 	m, err := plugin.Parse([]byte(`{
 		"id":"demo","version":"0.1.0","kind":"ts","entry":"plugin.ts",
 		"inject":{"required":["tools"]},"host":[],"caps":["fs.write"],
@@ -213,5 +213,36 @@ func TestPoolDiscovery(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("磁盘 TS 插件应入池:%s", note)
+	}
+}
+
+// UI 作者面:旧 ada_t 语法/裸 import/组件缺失/default export 缺失
+// 与 dispatch 未声明能力都在 Diagnose 报错(ada pack 共用口径)。
+func TestDiagnoseUIAuthorSurface(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("ui/Card.tsx", "import { reactive } from 'ada:surface'\nimport x from 'lodash'\nexport const template = (<Column a-if=\"x\" />)\n")
+	m, err := plugin.Parse([]byte(`{
+		"id":"demo","version":"0.1.0","kind":"ui","inject":{"required":[]},
+		"ui":{"apiVersion":2,"dir":"ui","entry":"Card","components":["Card","Missing"],
+		"slots":[{"slot":"page.main","component":"Card"}],"capabilities":[]}
+	}`), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems, _ := check.Diagnose(m)
+	joined := strings.Join(problems, "\n")
+	for _, want := range []string{"旧 ada_t", "ada:surface", "lodash", "Missing", "default export"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("诊断应含 %q:\n%s", want, joined)
+		}
 	}
 }
