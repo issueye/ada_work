@@ -43,6 +43,20 @@ ada_work 前端插件的 TSX 运行时：插件用 TypeScript/TSX 写界面，�
 dispatch 的 Authorize 策略、插件目录本身的权限（符号链接检查与读取
 之间有 TOCTOU 窗口，靠目录权限兜底）。
 
+## 类名样式（tailwind 通道）
+
+`internal/tailwind/` fork 自
+[Lotus0614/mygo-tailwind](https://github.com/Lotus0614/mygo-tailwind)
+（`6389431`，MIT，见 `internal/tailwind/LICENSE` 与根
+THIRD_PARTY_NOTICES）：`class="gap-2 p-3 rounded-md bg-panel
+hover:bg-fill-hover"` 类名字符串解析成 `style.Attr`，与对象式
+`style={{...}}` 共存（class 先、style 后覆盖），`cx()` 条件拼接，
+响应式 `class={() => ...}`。相对上游的改动：Parse-only（非法类名
+报错不 panic 宿主）、解析缓存与输入限额、语义色经宿主主题令牌
+动态映射（`bg-panel`/`text-muted`/`border-divider` 等，皮肤切换
+重解析不 stale）、圆角阶梯钳到宿主上限 6。作者面口径见技能
+plugin-authoring 的 tsx 参考；`ada check` 静态校验类名字面量。
+
 ## 开发
 
 ```sh

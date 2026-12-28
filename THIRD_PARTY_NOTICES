@@ -16,3 +16,16 @@ ada_tsx/LICENSE:
 Dependencies fetched as Go modules (mygo, moejs, and their transitive
 dependencies) retain their own licenses in the module cache / upstream
 repositories and are not vendored here.
+
+ada_tsx/internal/tailwind/ — fork of mygo-tailwind
+---------------------------------------------------
+ada_tsx/internal/tailwind/ is a fork of mygo-tailwind
+(https://github.com/Lotus0614/mygo-tailwind) at commit 6389431,
+vendored as the tailwind-style class-string style channel for plugin
+TSX, with a Parse-only API, bounded parse cache, dynamic semantic
+colors and a host radius cap. It is used under the MIT License; the
+upstream copyright and permission notice are preserved in
+ada_tsx/internal/tailwind/LICENSE:
+
+  MIT License
+  Copyright (c) 2026 Lotus0614
