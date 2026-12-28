@@ -3,7 +3,7 @@ package ui
 // 产出文件可点开(设计稿批1):机器人结论里文件名内联链接、
 // 结论下方「产出文件」清单行常显 打开/定位/复制路径,任意
 // 文件引用(结论链接/清单行/改动段/运行记录)右键出窗口内
-// 自绘菜单(打开文件/在文件夹中显示/复制路径/在工作台中
+// 自绘菜单(打开文件/在文件夹中显示/复制路径/在产出页签
 // 预览)。数据来源只认汇报已有记录:Artifacts(宿主判定产物)
 // + Changes 里的交付类文件(文档/表格/压缩包/可执行/图片等,
 // 普通源码只进详情改动段不冒充产出);不额外调模型、不编造。
@@ -218,6 +218,41 @@ func outputFilesOf(r *app.ExecReport, workspace, workbench string) []outputFileS
 	return out
 }
 
+// sessionOutputsOf 折算本会话产出文件清单(检查器产出页签,
+// 批2):全部轮次汇报的产出聚合,按解析路径/原引用去重,
+// 新轮次在前(同文件以最新一轮的快照为准)。口径与结论下
+// 清单同源(outputFilesOf),不额外调模型、不编造。
+func (u *UI) sessionOutputsOf(sess *app.Session) []outputFileSnap {
+	if sess == nil {
+		return nil
+	}
+	workspace, workbench := "", ""
+	if bot := u.botForSession(sess); bot != nil {
+		workspace = u.App.EffectiveWorkspace(bot)
+	}
+	workbench = u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
+	var out []outputFileSnap
+	seen := map[string]bool{}
+	for i := len(sess.Messages) - 1; i >= 0; i-- {
+		m := sess.Messages[i]
+		if m == nil || m.Report == nil {
+			continue
+		}
+		for _, f := range outputFilesOf(m.Report, workspace, workbench) {
+			key := f.Path
+			if key == "" {
+				key = "raw:" + f.Raw
+			}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // changeFilesOf 折算改动段全部文件行(详情弹窗用,批3)。
 func changeFilesOf(r *app.ExecReport, workspace, workbench string) []outputFileSnap {
 	if r == nil {
@@ -290,7 +325,7 @@ func fileMenuItems(f outputFileSnap) []menuItemSnap {
 		{Key: "reveal", Label: "在文件夹中显示", Disabled: !f.Exists},
 		{Key: "copy", Label: "复制路径"},
 		{Key: "divider", Divider: true},
-		{Key: "preview", Label: "在工作台中预览",
+		{Key: "preview", Label: "在产出页签预览",
 			Disabled: !f.Exists || f.IsDir || !previewExts[f.Ext]},
 	}
 }
@@ -563,15 +598,16 @@ func textActionRetained(tk *ui.Signal[*theme.Tokens], label string,
 }
 
 // outputFileRowRetained 画一枚产出文件清单行:扩展名徽标+
-// 文件名(单击打开)+路径/大小/时间或已不存在说明+常显动作;
-// 整行右键出文件菜单。
-func (br *transcriptBridge) outputFileRowRetained(u *UI, f outputFileSnap) {
-	tk := br.Tk
+// 文件名(单击打开)+路径/大小/时间或已不存在说明+常显动作
+// (打开/定位/复制路径);整行右键出文件菜单。结论下清单与
+// 检查器产出页签共用同一行。
+func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
+	hostCtx *hostui.Context, f outputFileSnap) {
 	row := ui.Row().Style(
 		s.Gap(spaceLG), s.Align(s.Center), s.Width(s.Fill),
 		s.Padding(style.Pad(spaceSM, 0)),
 	)
-	u.attachFileMenu(row, br.hostCtx, f)
+	u.attachFileMenu(row, hostCtx, f)
 	row.Children(func() {
 		badge := strings.ToUpper(f.Ext)
 		if badge == "" {
@@ -601,7 +637,7 @@ func (br *transcriptBridge) outputFileRowRetained(u *UI, f outputFileSnap) {
 				Disabled(!f.Exists)
 			if f.Exists {
 				nameEl.OnClick(func() {
-					u.openOutputFile(br.hostCtx, f, false)
+					u.openOutputFile(hostCtx, f, false)
 				})
 			}
 			nameEl.Style(
@@ -646,13 +682,13 @@ func (br *transcriptBridge) outputFileRowRetained(u *UI, f outputFileSnap) {
 				}))
 		})
 		textActionRetained(tk, "打开", !f.Exists, func() {
-			u.openOutputFile(br.hostCtx, f, false)
+			u.openOutputFile(hostCtx, f, false)
 		})
 		textActionRetained(tk, "定位", !f.Exists, func() {
-			u.openOutputFile(br.hostCtx, f, true)
+			u.openOutputFile(hostCtx, f, true)
 		})
 		textActionRetained(tk, "复制路径", false, func() {
-			u.fileMenuAction(br.hostCtx, f, "copy")
+			u.fileMenuAction(hostCtx, f, "copy")
 		})
 	})
 }
@@ -678,7 +714,7 @@ func (br *transcriptBridge) outputListRetained(u *UI, msgID int, files []outputF
 				return t.TextTertiary
 			}))
 		for _, f := range shown {
-			br.outputFileRowRetained(u, f)
+			outputFileRowRetained(u, tk, br.hostCtx, f)
 		}
 		if len(files) > 6 {
 			label := fmt.Sprintf("展开其余 %d 个", len(files)-6)

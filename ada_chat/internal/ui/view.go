@@ -71,12 +71,11 @@ type UI struct {
 	sidebarOpenSignal *ui.Signal[bool]
 	// hostCtx 是最近一帧的宿主上下文(retained 动作回调请求帧)。
 	hostCtx *hostui.Context
-	// routeSignal/slotIDsSignal/capsDrawerSignal/winWidthSignal
+	// routeSignal/slotIDsSignal/winWidthSignal
 	// 是帧同步信号,retained 布局绑定(见 root_build.go)。
-	routeSignal      *ui.Signal[string]
-	slotIDsSignal    *ui.Signal[string]
-	capsDrawerSignal *ui.Signal[bool]
-	winWidthSignal   *ui.Signal[float32]
+	routeSignal    *ui.Signal[string]
+	slotIDsSignal  *ui.Signal[string]
+	winWidthSignal *ui.Signal[float32]
 	// createMode 是侧栏顶部创建切换的当前模式(robot/agent,空=机器人):
 	// 左边按钮文案随它变(新建机器人/新建 AGENT),点击按此模式创建,
 	// 模式在创建时定性并固定到新机器人的主会话。
@@ -186,10 +185,9 @@ type UI struct {
 	subagentSessionID int
 	subagentTurn      int
 	subagentToolID    string
-	// subPanelOpen 是子代理面板(批2,宽窗右侧/窄窗底部
-	// sheet);subPanelSendKey 是行内续聊展开的那条投影 Key,
-	// subPanelDraft 是其草稿。面板跟随当前会话。
-	subPanelOpen     bool
+	// 子代理列表在检查器运行页签(信息架构批2,旧停靠/sheet
+	// 壳已整删);subPanelSendKey 是行内续聊展开的那条投影
+	// Key,subPanelDraft 是其草稿。列表跟随当前会话。
 	subPanelRetained *subPanelBridge
 	subPanelSendKey  string
 	subPanelDraft    string
@@ -301,7 +299,7 @@ type UI struct {
 	onboardRetained *onboardBridge
 	// titleBarRetained 是标题栏真保留式桥(批 E)。
 	titleBarRetained *titleBarBridge
-	// capsRetained 是能力栏真保留式桥(批 E 第二轮)。
+	// capsRetained 是能力页签真保留式桥(批 E 第二轮)。
 	capsRetained *capsBridge
 	// collabRetained 是协作页真保留式桥(批 E 第二轮)。
 	collabRetained *collabBridge
@@ -429,15 +427,10 @@ type UI struct {
 	scrollAway bool
 	// archiveOpen 是侧栏「归档」分组是否展开;默认收缩。
 	archiveOpen bool
-	// capsOpen 是对话区右侧「能力」栏的展开状态；默认收起，把宽度让给对话，
-	// 开关在标题栏右上角，需要时再展开。
-	capsOpen bool
-	// todoOverlayOpen 是检查器计划段开关控制的任务浮层开合;默认收起,
-	// 不再悬浮遮挡消息,点顶栏按钮才展开右上浮层。
-	todoOverlayOpen bool
-	// workbenchOpen/workbenchFile 是任务工作台只读浮层开合与当前
-	// 查看的文件（记忆批 D 可发现性）；默认收起，顶栏「工作台」展开。
-	workbenchOpen bool
+	// 能力/产出/任务插件卡都在检查器页签内(信息架构批2,
+	// 旧能力栏/工作台/右上浮层壳与各自开合 flag 已整删,
+	// 开合只认 inspectorOpen/inspectorTab)。
+	// workbenchFile 是产出页签工作台当前查看的文件。
 	workbenchFile string
 	// workbenchPreview 是「在工作台中预览」的非四文件覆盖态:
 	// 绝对路径,面板只读渲染该文件;选四文件页签即清空。
@@ -446,11 +439,11 @@ type UI struct {
 	workbenchRaw     bool
 	// workbenchStepOpen 记 plan 页签步骤证据展开(键 目录+步)。
 	workbenchStepOpen map[string]bool
-	// capsTab 是能力抽屉里选中的标签页：0 工具、1 技能、2 插件。
+	// capsTab 是能力页签选中的分类：0 技能、1 工具、2 插件(批2 重组)。
 	capsTab int
-	// capsQuery 是能力抽屉的即时筛选词；不改变条目本身，只收窄当前视图。
+	// capsQuery 是能力页签的即时筛选词；不改变条目本身，只收窄当前视图。
 	capsQuery string
-	// capsDetail 是能力抽屉当前打开的工具/技能/插件明细键；空串表示显示能力列表。
+	// capsDetail 是能力页签当前打开的技能/工具/插件明细键；空串表示显示能力列表。
 	capsDetail string
 	// capsDocSource 记录能力明细里的 README.md / SKILL.md 是否选择「源码查看」；
 	// 没有记录的文档默认用 Markdown 渲染的视图查看。
@@ -688,17 +681,8 @@ func (u *UI) frame(c *hostui.Context) {
 	u.titleBar(c)
 	route := u.mainRoutePush(c, tk)
 	u.setRoute(route)
-	// 能力抽屉覆盖形态:非停靠且不在宿主页时显示。
-	drawer := !u.capsDocked(c) && !u.capsOnHostPage() && u.capsOpen && u.capsAvailable() && !u.inspectorOpen
-	if route == "onboard" {
-		drawer = u.capsOpen && u.capsAvailable()
-	}
-	if u.capsDrawerSig().Peek() != drawer {
-		u.capsDrawerSig().Set(drawer)
-	}
-	if drawer || route == "chat-capsdock" ||
-		(u.inspectorCapsOpen() && u.capsAvailable()) {
-		// 检查器能力页签复用能力栏 body,快照同路推送。
+	if u.inspectorCapsOpen() && u.capsAvailable() {
+		// 检查器能力页签是能力内容唯一落点,快照在此推送。
 		u.capsPush(c, tk)
 	}
 	u.appFooter(c, tk)
@@ -781,9 +765,6 @@ func (u *UI) mainRoutePush(c *hostui.Context, tk *theme.Tokens) string {
 		return "pluginpage:" + owner
 	}
 	u.chatPanel(c)
-	if u.capsDocked(c) {
-		return "chat-capsdock"
-	}
 	return "chat"
 }
 

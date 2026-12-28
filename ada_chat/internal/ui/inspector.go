@@ -1,16 +1,19 @@
 package ui
 
-// 检查器壳(机器人模式信息架构批1):头部动作收敛为
-// 「对话|看板」分段 + 「检查器」开关 + ··· 菜单;子代理/
-// 任务/工作台/技能/详情/协作的头部入口全部移除,内容迁入
-// 检查器三页签(运行/产出/能力,恒定存在,空状态明示)。
-// 本批运行页签装当前轮次+计划任务+子代理列表+轮次详情/
-// 协作入口,产出页签复用工作台体,能力页签复用能力栏体;
-// 产出文件清单与能力重组是批2/3。宽窗右侧单一停靠列
-// 360px,窄窗(<900)底部 sheet 同三页签,队列与输入区在
-// sheet 之下。默认关,记住开合与页签(运行期状态);异常/
-// 活跃只亮头部徽标,不自动弹开。状态条:执行中或最新轮
-// 异常时头部下 32px 一行,空闲不占位。
+// 检查器(机器人模式信息架构批1 壳+批2 内容迁入):头部
+// 动作收敛为「对话|看板」分段 + 「检查器」开关 + ··· 菜单;
+// 子代理/任务/工作台/技能/详情/协作的头部入口全部移除,
+// 内容只在检查器三页签(运行/产出/能力,恒定存在,空状态
+// 明示),旧子代理/工作台/能力/右上浮层壳已整删不留双路。
+// 运行页签装当前轮次+计划任务(含 chat.overlay.top_right
+// 插件槽)+子代理列表+轮次详情/协作入口+chat.header_action
+// 插件槽;产出页签装产出文件清单+工作台四文件;能力页签装
+// 技能/工具/该机器人插件+记忆块入口+panel.right 插件槽。
+// 插件槽常量与插件兼容不动,只改宿主摆放。宽窗右侧单一
+// 停靠列 360px,窄窗(<900)底部 sheet 同三页签,队列与
+// 输入区在 sheet 之下。默认关,记住开合与页签(运行期
+// 状态);异常/活跃只亮头部徽标,不自动弹开。状态条:执行
+// 中或最新轮异常时头部下 32px 一行,空闲不占位。
 
 import (
 	"fmt"
@@ -19,8 +22,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/issueye/ada_t/plugin"
+
 	"ada_chat/internal/app"
 	"ada_chat/internal/hostui"
+	chatplugins "ada_chat/internal/plugins"
 	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
@@ -40,18 +46,14 @@ const statusBarHeight float32 = 32
 
 var inspectorTabLabels = []string{"运行", "产出", "能力"}
 
-// openInspector 打开检查器并落到指定页签。旧面板(子代理/
-// 工作台/能力栏)与检查器是同一停靠位的两种形态:打开
-// 检查器时收起旧形态,不出现双停靠列;旧 body 在页签内复用。
+// openInspector 打开检查器并落到指定页签。检查器是唯一
+// 停靠位:子代理/产出/能力内容只在三页签内(批2 旧壳整删)。
 func (u *UI) openInspector(tab int) {
 	if tab < inspectorTabRun || tab > inspectorTabCaps {
 		tab = inspectorTabRun
 	}
 	u.inspectorOpen = true
 	u.inspectorTab = tab
-	u.subPanelOpen = false
-	u.workbenchOpen = false
-	u.capsOpen = false
 }
 
 // toggleInspector 是头部「检查器」开关:开合记住上次页签。
@@ -64,8 +66,7 @@ func (u *UI) toggleInspector() {
 	u.openInspector(u.inspectorTab)
 }
 
-// inspectorOutputOpen 报告产出页签正打开(工作台快照据此
-// 折算,即使旧 workbenchOpen 已收起)。
+// inspectorOutputOpen 报告产出页签正打开(工作台快照据此折算)。
 func (u *UI) inspectorOutputOpen() bool {
 	return u.inspectorOpen && u.inspectorTab == inspectorTabOutput
 }
@@ -89,12 +90,17 @@ type inspectorRunSnap struct {
 	AnomalyTone int
 	// Plan 计划任务:标题/进度/步骤;无计划时 HasPlan=false
 	// 明示空状态,不藏页签段。
-	HasPlan     bool
-	PlanTitle   string
-	PlanDone    int
-	PlanTotal   int
-	Steps       []inspectorStepSnap
-	TodoOverlay bool
+	HasPlan   bool
+	PlanTitle string
+	PlanDone  int
+	PlanTotal int
+	Steps     []inspectorStepSnap
+	// OverlaySlot 是 chat.overlay.top_right 插件槽成员 id 串
+	// (任务/回顾/宠物卡,批2 从消息区右上浮层迁入计划段);
+	// HeaderSlot 是 chat.header_action 成员 id 串(批2 从
+	// 头部迁入运行页签插件动作段)。空串整段不展示。
+	OverlaySlot string
+	HeaderSlot  string
 	// SubCountLine 是子代理计数口径(与旧面板同源);
 	// ActiveSubs 是运行页签徽标计数(活跃子代理)。
 	SubCountLine string
@@ -110,11 +116,13 @@ type inspectorSnapshot struct {
 	// Narrow:窄窗底部 sheet 形态(宽窗停靠列由骨架挂载)。
 	Narrow bool
 	Run    inspectorRunSnap
-	// HasWorkbench/HasPreview 决定产出页签复用工作台体
-	// 还是明示空状态。
+	// Outputs 是本会话产出文件清单(全部轮次汇报聚合去重,
+	// 新的在前);HasWorkbench/HasPreview 决定产出页签工作
+	// 台段装四文件/预览还是明示空状态。两者同页签合并。
+	Outputs      []outputFileSnap
 	HasWorkbench bool
 	HasPreview   bool
-	// CapsAvailable 决定能力页签复用能力栏体还是空状态。
+	// CapsAvailable 决定能力页签装能力内容还是空状态。
 	CapsAvailable bool
 }
 
@@ -164,9 +172,19 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 		CapsAvailable: u.capsAvailable(),
 		HasPreview:    u.workbenchPreview != "",
 	}
+	if u.Plugins != nil {
+		snap.Run.OverlaySlot = u.Plugins.SlotViewIDs(
+			chatplugins.SlotChatOverlayTopRight)
+		snap.Run.HeaderSlot = u.Plugins.SlotViewIDs(plugin.SlotChatHeader)
+	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasWorkbench = u.App.HasTaskWorkbench(sess.BotID, sess.ID)
-		snap.Run = u.inspectorRunSnapshotOf(sess, time.Now())
+		run := u.inspectorRunSnapshotOf(sess, time.Now())
+		run.OverlaySlot, run.HeaderSlot = snap.Run.OverlaySlot, snap.Run.HeaderSlot
+		snap.Run = run
+		if u.inspectorOutputOpen() {
+			snap.Outputs = u.sessionOutputsOf(sess)
+		}
 	} else {
 		snap.Run.TurnLine = "还没有对话轮次"
 		snap.Run.SubCountLine = "本会话还没有子代理"
@@ -176,7 +194,7 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 
 func (u *UI) inspectorRunSnapshotOf(sess *app.Session,
 	now time.Time) inspectorRunSnap {
-	run := inspectorRunSnap{TodoOverlay: u.todoOverlayOpen}
+	run := inspectorRunSnap{}
 	turns := detailTurns(sess)
 	run.HasTurns = len(turns) > 0
 	run.Anomaly, run.AnomalyTone = detailAnomaly(sess)

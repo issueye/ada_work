@@ -1,8 +1,8 @@
 package ui
 
 // 对话标题栏真保留式(批 E 第五轮):标题+模式标识+置顶标签+
-// 灰字副标题+元信息一行+顶栏纯文字动作+插件槽+对话菜单+
-// 能力开关。宿主帧只折算快照推送;动作回调宿主原有方法,
+// 灰字副标题+元信息一行+对话|看板分段+检查器开关+对话菜单
+// (批1 收敛;header_action 插件槽批2 迁检查器运行页签)。宿主帧只折算快照推送;动作回调宿主原有方法,
 // 菜单单层 Popover(深度 1),不弹窗套弹窗。
 
 import (
@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/issueye/ada_t/plugin"
 	"strconv"
 
 	"ada_chat/internal/design"
@@ -49,12 +48,11 @@ type chatHeaderSnapshot struct {
 	ModeLabel    string
 	// ShowBoard:「对话|看板」分段切换(无机器人会话不展示);
 	// Inspector 是检查器开关(徽标汇总活跃/异常)。
-	ShowBoard  bool
-	Inspector  headerActionSnap
-	Chips      []headerChipSnap
-	MetaLine   string
-	Menu       []menuItemSnap
-	PluginSlot string
+	ShowBoard bool
+	Inspector headerActionSnap
+	Chips     []headerChipSnap
+	MetaLine  string
+	Menu      []menuItemSnap
 }
 
 type chatHeaderBridge struct {
@@ -407,16 +405,6 @@ func (br *chatHeaderBridge) view(u *UI) {
 						u.chatHeaderAction("inspector")
 						br.inv()
 					})
-				}
-			})
-			ui.DynamicOn(func() string {
-				if v := br.Snap.Get(); v != nil {
-					return v.PluginSlot
-				}
-				return ""
-			}, func(string) {
-				if u.Plugins != nil {
-					u.Plugins.DrawRetained(plugin.SlotChatHeader)
 				}
 			})
 			menuButtonRetained(tk, "对话操作", lucide.Ellipsis(),

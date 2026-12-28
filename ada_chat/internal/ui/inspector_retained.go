@@ -1,11 +1,13 @@
 package ui
 
-// 检查器 retained 视图(信息架构批1):三页签恒定存在,
-// 宽窗右侧单一停靠列 360px(骨架 Row 末列入流),窄窗
-// 底部 sheet 入流在消息区与输入区之间(队列与输入区在
-// sheet 之下可达,不覆盖)。运行页签:当前轮次+计划任务+
-// 子代理列表(复用 subPanel body)+轮次详情/协作入口;
-// 产出页签复用工作台 body;能力页签复用能力栏 body。
+// 检查器 retained 视图(信息架构批1 壳+批2 内容):三页签
+// 恒定存在,宽窗右侧单一停靠列 360px(骨架 Row 末列入流),
+// 窄窗底部 sheet 入流在消息区与输入区之间(队列与输入区在
+// sheet 之下可达,不覆盖)。运行页签:当前轮次+计划任务
+// (含 overlay 插件槽)+子代理列表+轮次详情/协作入口+
+// header_action 插件槽;产出页签:产出文件清单+工作台四
+// 文件合并单滚动;能力页签:技能/工具/插件+记忆块入口+
+// panel.right 插件槽。旧壳整删,内容只在此出现。
 // 中性灰阶单靛蓝,圆角 ≤6,不弹窗套弹窗。
 
 import (
@@ -17,7 +19,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/issueye/ada_t/plugin"
+
 	"ada_chat/internal/design"
+	chatplugins "ada_chat/internal/plugins"
 	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
@@ -183,6 +188,7 @@ func (br *inspectorBridge) runTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 			br.runPlanSection(u, tk)
 			br.runSubSection(u, tk)
 			br.runDetailSection(u, tk)
+			br.runPluginSection(u, tk)
 		})
 	})
 }
@@ -266,8 +272,8 @@ func (br *inspectorBridge) runPlanSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
 		v := br.snap()
-		key := fmt.Sprintf("%v|%d/%d|%v|", v.Run.HasPlan,
-			v.Run.PlanDone, v.Run.PlanTotal, v.Run.TodoOverlay)
+		key := fmt.Sprintf("%v|%d/%d|%s|", v.Run.HasPlan,
+			v.Run.PlanDone, v.Run.PlanTotal, v.Run.OverlaySlot)
 		for _, step := range v.Run.Steps {
 			key += step.Status + "\x00" + step.Content + "\x00"
 		}
@@ -284,9 +290,8 @@ func (br *inspectorBridge) runPlanSection(u *UI,
 			if !run.HasPlan {
 				inspectorEmptyText(tk,
 					"本会话还没有计划任务。机器人制定计划后，步骤与进度会出现在这里。")
-				return
 			}
-			if run.PlanTitle != "" {
+			if run.HasPlan && run.PlanTitle != "" {
 				ui.Text(run.PlanTitle).Style(s.FontSize(13),
 					s.FontWeight(s.Weight(600)), s.SingleLine(true),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
@@ -322,20 +327,39 @@ func (br *inspectorBridge) runPlanSection(u *UI,
 						}))
 				})
 			}
-			// 任务浮层(插件卡)旧头部入口迁到这里,不让它
-			// 在中间态不可达。
-			ui.Row().Style(s.Justify(s.End), s.Width(s.Fill)).
-				Children(func() {
-					label := "打开任务浮层"
-					if run.TodoOverlay {
-						label = "关闭任务浮层"
-					}
-					plainTextButtonRetainedState(tk, label,
-						run.TodoOverlay, func() {
-							u.todoOverlayOpen = !u.todoOverlayOpen
-							br.inv()
-						})
+			// chat.overlay.top_right 插件槽(任务/回顾/宠物卡)
+			// 批2 从消息区右上浮层迁入计划段:不再悬浮遮挡
+			// 消息,卡片自带标题/折叠,宿主不判断业务条件;
+			// 无计划时任务卡自隐,回顾/宠物卡仍在此可达。
+			if run.OverlaySlot != "" && u.Plugins != nil {
+				ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
+					s.Justify(s.Start)).Children(func() {
+					u.Plugins.DrawRetained(
+						chatplugins.SlotChatOverlayTopRight)
 				})
+			}
+		})
+	})
+}
+
+// runPluginSection 是 chat.header_action 插件槽段(批2 从
+// 头部迁入运行页签):插件的会话动作在此,不再挤头部;
+// 无插件占槽时整段不展示。
+func (br *inspectorBridge) runPluginSection(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
+	ui.DynamicOn(func() string {
+		return br.snap().Run.HeaderSlot
+	}, func(string) {
+		if br.snap().Run.HeaderSlot == "" || u.Plugins == nil {
+			return
+		}
+		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			inspectorSectionHead(tk, "插件动作", "")
+			ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
+				s.Justify(s.Start)).Children(func() {
+				u.Plugins.DrawRetained(plugin.SlotChatHeader)
+			})
 		})
 	})
 }
@@ -424,31 +448,79 @@ func (br *inspectorBridge) runDetailSection(u *UI,
 	})
 }
 
-// outputTab 是产出页签:有工作台/预览时复用工作台 body
-// (四文件页签/渲染/复制都在),否则明示空状态。产出文件
-// 清单迁入是批2,本批先保证工作台可达。
+// outputTab 是产出页签(批2):产出文件清单(本会话全部轮次
+// 聚合,打开/定位/复制/右键菜单与结论下清单同行)+工作台
+// 四文件(计划/笔记/错误/交付物)合并单滚动列;无产出/无
+// 工作台各自明示空状态,页签恒定不藏。工作台旧页头已去,
+// 标题在此段头、关闭收敛到检查器页签行,打开目录在路径行。
 func (br *inspectorBridge) outputTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
+		s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Gap(space2XL), s.Width(s.Fill),
+			s.Justify(s.Start),
+			s.Padding(style.Pad(spaceXL, space2XL, space2XL, space2XL)),
+		).Children(func() {
+			br.outputFilesSection(u, tk)
+			rkit.Divider(tk)
+			br.outputWorkbenchSection(u, tk)
+		})
+	})
+}
+
+func (br *inspectorBridge) outputFilesSection(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
+	ui.DynamicOn(func() string {
+		v := br.snap()
+		key := ""
+		for _, f := range v.Outputs {
+			key += f.Path + "\x00" + f.Raw + "\x00" +
+				strconv.FormatBool(f.Exists) + "\x00"
+		}
+		return key
+	}, func(string) {
+		files := br.snap().Outputs
+		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			right := ""
+			if len(files) > 0 {
+				right = strconv.Itoa(len(files)) + " 个"
+			}
+			inspectorSectionHead(tk, "产出文件", right)
+			if len(files) == 0 {
+				inspectorEmptyText(tk,
+					"本会话还没有产出文件。机器人交付文件后会出现在这里，单击打开、右键可定位/复制路径/预览。")
+				return
+			}
+			for _, f := range files {
+				outputFileRowRetained(u, tk, br.hostCtx, f)
+			}
+		})
+	})
+}
+
+func (br *inspectorBridge) outputWorkbenchSection(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
 		v := br.snap()
 		return fmt.Sprintf("%v|%v", v.HasWorkbench, v.HasPreview)
 	}, func(string) {
 		v := br.snap()
-		if v.HasWorkbench || v.HasPreview {
-			u.chatShellBridge().workbenchBodyRetained(u, tk)
-			return
-		}
-		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
-			s.Justify(s.Start), s.Gap(spaceMD),
-			s.Padding(style.Pad(spaceXL, space2XL))).Children(func() {
-			inspectorSectionHead(tk, "产出", "")
+		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			inspectorSectionHead(tk, "任务工作台", "")
+			if v.HasWorkbench || v.HasPreview {
+				u.chatShellBridge().workbenchBodyRetained(u, tk)
+				return
+			}
 			inspectorEmptyText(tk,
-				"本会话还没有任务工作台。机器人建立工作台后，计划、笔记、错误与交付物会出现在这里；产出文件也可从对话结论中打开预览。")
+				"本会话还没有任务工作台。机器人建立工作台后，计划、笔记、错误与交付物会出现在这里。")
 		})
 	})
 }
 
-// capsTab 是能力页签:复用能力栏 body(工具/技能/插件
-// 三分类与明细都在),无机器人时明示空状态。
+// capsTab 是能力页签(批2):技能/工具/该机器人插件+记忆块
+// 入口+panel.right 插件槽(见 caps_retained.go),旧能力栏
+// 页头已去;无机器人且无插件卡时明示空状态。
 func (br *inspectorBridge) capsTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
 		return strconv.FormatBool(br.snap().CapsAvailable)
@@ -464,7 +536,7 @@ func (br *inspectorBridge) capsTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 			s.Padding(style.Pad(spaceXL, space2XL))).Children(func() {
 			inspectorSectionHead(tk, "能力", "")
 			inspectorEmptyText(tk,
-				"当前会话没有绑定机器人，暂无工具、技能与插件清单。")
+				"当前会话没有绑定机器人，暂无技能、工具与插件清单。")
 		})
 	})
 }

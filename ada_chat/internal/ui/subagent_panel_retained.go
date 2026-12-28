@@ -1,9 +1,8 @@
 package ui
 
-// 子代理面板(批2):列表 body 现迁入检查器运行页签;
-// 旧停靠/sheet 形态保留给直接置位的路径,入口已改道检查器。
-// 宽窗右侧停靠列(入流,头部动作不被盖),窄窗底部 sheet;
-// 列表每行消费统一投影 SubagentView:状态点+描述+状态指标+
+// 子代理列表(信息架构批2):只在检查器运行页签内,旧停靠
+// 列/底部 sheet 壳已整删。列表每行消费统一投影
+// SubagentView:状态点+描述+状态指标+
 // 当前活动/结论首句+发消息/详情。发消息分流:已结束走
 // 续聊通道(行内展开输入,单层不弹窗),运行中/排队明示
 // 批3 steer 不做假按钮,父轮运行中明示互斥等待。详情开
@@ -16,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -36,8 +34,6 @@ type subPanelRow struct {
 }
 
 type subPanelSnapshot struct {
-	Open      bool
-	Narrow    bool
 	CountLine string
 	Rows      []subPanelRow
 }
@@ -62,21 +58,13 @@ func (br *subPanelBridge) inv() {
 	}
 }
 
-// subagentPanel 是面板宿主帧入口:折算当前会话投影推送,
-// Esc 关闭(抽屉开着时 Esc 先关抽屉),有活跃子代理时
-// 保帧刷新用时/活动。
+// subagentPanel 是列表宿主帧入口:折算当前会话投影推送,
+// 检查器运行页签打开且有活跃子代理时保帧刷新用时/活动。
+// Esc 关闭归检查器壳,不在此抢。
 func (u *UI) subagentPanel(c *hostui.Context) {
 	br := u.subPanelBridge()
 	br.hostCtx = c
-	if u.subPanelOpen && !u.subagentUp && c.Shortcut(0, ui.KeyEscape) {
-		u.subPanelOpen = false
-		c.Invalidate()
-	}
-	width, _ := c.Size()
-	snap := &subPanelSnapshot{
-		Open:   u.subPanelOpen,
-		Narrow: width > 0 && width < subPanelNarrowBelow,
-	}
+	snap := &subPanelSnapshot{}
 	if sess := u.App.Current(); sess != nil {
 		views := subagentViewsOf(sess, time.Now())
 		active, queued, total := subagentCounts(views)
@@ -87,7 +75,8 @@ func (u *UI) subagentPanel(c *hostui.Context) {
 				View:     v,
 				SendOpen: u.subPanelSendKey == v.Key && v.Key != "",
 			})
-			if u.subPanelOpen && v.Active() {
+			if u.inspectorOpen && u.inspectorTab == inspectorTabRun &&
+				v.Active() {
 				c.MarkSpinnerActive()
 			}
 		}
@@ -108,126 +97,8 @@ func subPanelCountLine(active, queued, total int) string {
 	return line
 }
 
-func (br *subPanelBridge) panelView(u *UI) {
-	tk := br.Tk
-	shown := ui.AnimateTo(func() float32 {
-		if v := br.Snap.Get(); v != nil && v.Open {
-			return 1
-		}
-		return 0
-	}, ui.Animation{Duration: 220_000_000, Ease: ui.EaseOut})
-	ui.Show(func() bool {
-		v := br.Snap.Get()
-		return (v != nil && v.Open) || shown.Get() > 0.01
-	}, func() {
-		// 宽窗停靠列由对话骨架挂载(dockView),覆盖层只画
-		// 窄窗底部 sheet。
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.Narrow
-		}, func() {
-			br.sheetShell(u, tk, shown)
-		})
-	})
-}
-
-// dockView 是宽窗右侧停靠列(对话骨架 Row 第三列,批2):
-// 入流不覆盖头部动作与状态行,对话列相应收窄。窄窗走
-// sheetShell 覆盖形态(panelView)。
-func (br *subPanelBridge) dockView(u *UI) {
-	tk := br.Tk
-	ui.Column().Style(s.Width(340), s.NoShrink(true),
-		s.Height(s.Fill), s.MinHeight(0),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			return s.Of(s.Background(t.BgContainerSecondary),
-				s.TextColor(t.Text),
-				s.BorderWidth(style.Pad(0, 0, 0, 1)),
-				s.BorderColor(t.BorderSecondary),
-				s.BorderStyle(s.Solid))
-		})).Children(func() {
-		br.panelBody(u, tk, false)
-	})
-}
-
-// sheetShell 是窄窗底部 sheet:全宽、50% 高、顶部圆角与
-// 把手,对话与输入区不被横向挤叠。
-func (br *subPanelBridge) sheetShell(u *UI, tk *ui.Signal[*theme.Tokens], shown *ui.Animated) {
-	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill),
-		s.Position(s.Relative)).Children(func() {
-		ui.Box().Style(s.Position(s.Absolute),
-			s.Left(0), s.Right(0), s.Bottom(0),
-			s.Height(s.Percent(50)),
-			s.Dynamic(func() s.Attr {
-				t := tk.Get()
-				return s.Of(s.Background(t.BgContainerSecondary),
-					s.TextColor(t.Text),
-					s.BorderWidth(style.Pad(1, 0, 0, 0)),
-					s.BorderColor(t.BorderSecondary),
-					s.BorderStyle(s.Solid),
-					s.Radius(12),
-					s.TranslatePercent(0, 100*(1-shown.Get())))
-			})).OnClick(func() {}).Children(func() {
-			br.panelBody(u, tk, true)
-		})
-	})
-}
-
-func (br *subPanelBridge) panelBody(u *UI, tk *ui.Signal[*theme.Tokens], sheet bool) {
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill),
-		s.Justify(s.Start)).Children(func() {
-		if sheet {
-			ui.Row().Style(s.Justify(s.Center), s.NoShrink(true),
-				s.Padding(style.Pad(spaceMD, 0, 0, 0))).Children(func() {
-				ui.Box().Style(s.Width(36), s.Height(4), s.Radius(2),
-					rkit.Bg(tk, func(t *theme.Tokens) s.Color {
-						return t.Border
-					}))
-			})
-		}
-		ui.Row().Style(s.NoShrink(true), s.Align(s.Center),
-			s.Gap(spaceMD),
-			s.Padding(style.Pad(spaceLG, space2XL, spaceSM, space2XL)),
-			s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0),
-				s.Justify(s.Start)).Children(func() {
-				ui.Text("子代理").Style(s.FontSize(14),
-					s.FontWeight(s.Weight(600)), s.SingleLine(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-				ui.Text("主对话只留结论，过程都在这里").Style(
-					s.FontSize(fontCaption), s.SingleLine(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextTertiary
-					}))
-				ui.Text(func() string {
-					if v := br.Snap.Get(); v != nil {
-						return v.CountLine
-					}
-					return ""
-				}).Style(s.FontSize(fontCaption), s.SingleLine(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextTertiary
-					}))
-			})
-			rkit.IconButton(tk, lucide.X(), "关闭子代理面板", false, func() {
-				u.subPanelOpen = false
-				u.subPanelSendKey = ""
-				br.inv()
-			})
-		})
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
-			s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(spaceMD),
-				s.Padding(style.Pad(spaceSM, space2XL, space2XL, space2XL)),
-				s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-				br.panelRows(u, tk)
-			})
-		})
-	})
-}
-
 // panelRows 是子代理列表本体(空状态明示或卡片列,不带滚动
-// 与页头):旧面板与检查器运行页签共用同一 body。
+// 与页头):检查器运行页签子代理段直接挂载。
 func (br *subPanelBridge) panelRows(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.Show(func() bool {
 		v := br.Snap.Get()

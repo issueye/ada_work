@@ -1,9 +1,12 @@
 package ui_test
 
-// 对话页右上角的「回顾」由内置桌面插件渲染:用户能从当前页一眼看出
-// 回顾是否启用、本轮最近结果是什么。
+// 「回顾」由内置桌面插件渲染在 overlay 插件槽:批2 起槽在
+// 检查器运行页签计划段,打开检查器即可看出回顾是否启用、
+// 本轮最近结果是什么;检查器关时不悬浮遮挡消息。
 
 import (
+	"fmt"
+	"sort"
 	"testing"
 	"time"
 
@@ -50,14 +53,15 @@ func TestReviewPanelShowsEnabledAndLatestResult(t *testing.T) {
 		&app.Capabilities{Plugins: []string{"fs-local", "retrospect"}},
 		&app.ReviewInfo{Action: "remember", Written: 2, SkillsWritten: 1,
 			Reason: "有可复用步骤", Kinds: []string{"反思"}})
-	// 收起时停靠在右侧,只显示一枚图标:状态/统计文字不常驻。
+	openInspectorRunTab(t, tt)
+	// 收起时只显示一枚图标:状态/统计文字不常驻。
 	settleOverlay(tt)
 	if tt.HasText("已开启 · 记住 2 条 · 生成 1 个技能 · 反思") || countText(tt, "回顾") != 0 {
 		t.Fatalf("回顾浮窗收起时不应显示文字(只留靠右图标): %v", tt.Texts())
 	}
 	shot(t, tt, "review-panel-collapsed.png")
-	if err := clickDock(tt, 0); err != nil {
-		t.Fatalf("点回顾停靠图标展开失败: %v", err)
+	if err := clickSlotIcon(tt, 0); err != nil {
+		t.Fatalf("点回顾折叠图标展开失败: %v", err)
 	}
 	waitText(t, tt, "已开启 · 记住 2 条 · 生成 1 个技能 · 反思")
 	waitText(t, tt, "最近一次回顾：记住 2 条 · 生成 1 个技能 · 反思")
@@ -94,9 +98,10 @@ func TestReviewPanelShowsDisabledAndUnknown(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, tt := reviewPanelApp(t, tc.caps, nil)
+			openInspectorRunTab(t, tt)
 			settleOverlay(tt)
-			if err := clickDock(tt, 0); err != nil {
-				t.Fatalf("点回顾停靠图标展开失败: %v", err)
+			if err := clickSlotIcon(tt, 0); err != nil {
+				t.Fatalf("点回顾折叠图标展开失败: %v", err)
 			}
 			waitText(t, tt, tc.want)
 		})
@@ -110,15 +115,17 @@ func TestReviewPanelHiddenWithoutBot(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
+	openInspectorRunTab(t, tt)
 	settleOverlay(tt)
-	_ = clickDock(tt, 0)
+	_ = clickSlotIcon(tt, 0)
 	if n := countText(tt, "回顾"); n != 0 {
-		t.Fatalf("普通会话没有机器人时不应出现回顾浮窗或展开内容: 找到 %d 个「回顾」 %v", n, tt.Texts())
+		t.Fatalf("普通会话没有机器人时不应出现回顾卡或展开内容: 找到 %d 个「回顾」 %v", n, tt.Texts())
 	}
 }
 
-// TestStatusPanelsCoexistWithTodo 守住任务卡与回顾卡能同时挂在右上角:
-// 任务卡最上、回顾其次,彼此不重叠;不能因为新卡加入就把任务卡挤没。
+// TestStatusPanelsCoexistWithTodo 守住任务卡与回顾卡能同时
+// 在检查器计划段:任务卡最上、回顾其次,彼此不重叠;不能
+// 因为新卡加入就把任务卡挤没。
 func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{
@@ -144,36 +151,42 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
-	openTodoOverlayViaInspector(t, tt)
-	waitText(t, tt, "发布")
+	openInspectorRunTab(t, tt)
+	waitText(t, tt, "任务")
 
-	// 两张浮窗都收起后只停靠两枚图标,按 任务→回顾 从上到下排列;
-	// 逐枚点开验证各自的落点,证明没有因为新卡加入而把别的图标挤没。
+	// 两张卡都收起后只剩两枚图标,按 任务→回顾 从上到下;
+	// 逐枚点开验证各自落点,证明新卡不把别的卡挤没。
+	// 宿主计划段标题「发布」恒在,与卡内标题各一份。
 	if err := tt.Click("任务"); err != nil {
 		t.Fatalf("收起任务卡失败: %v", err)
 	}
-	waitNoText(t, tt, "发布")
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
 	for _, gone := range []string{"任务", "回顾"} {
 		if countText(tt, gone) != 0 {
-			t.Fatalf("两张浮窗收起后只应有图标,不应出现标题 %q: %v", gone, tt.Texts())
+			t.Fatalf("两张卡收起后只应有图标,不应出现标题 %q: %v", gone, tt.Texts())
 		}
 	}
+	if n := countText(tt, "发布"); n != 1 {
+		t.Fatalf("收起后只应剩宿主计划标题一份,实际 %d: %v", n, tt.Texts())
+	}
 	if tt.HasText("已开启 ·") {
-		t.Fatalf("两张浮窗收起后不应出现状态文字: %v", tt.Texts())
+		t.Fatalf("两张卡收起后不应出现状态文字: %v", tt.Texts())
 	}
 	shot(t, tt, "status-panels-collapsed-icons.png")
 
 	// 第一枚:任务。
-	if err := clickDock(tt, 0); err != nil {
+	if err := clickSlotIcon(tt, 0); err != nil {
 		t.Fatal(err)
 	}
-	waitText(t, tt, "发布")
+	waitText(t, tt, "任务")
 	if err := tt.Click("任务"); err != nil {
 		t.Fatal(err)
 	}
-	waitNoText(t, tt, "发布")
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
 	// 第二枚:回顾。
-	if err := clickDock(tt, 1); err != nil {
+	if err := clickSlotIcon(tt, 1); err != nil {
 		t.Fatal(err)
 	}
 	waitText(t, tt, "已开启 · 记住 1 条")
@@ -194,10 +207,23 @@ func settleOverlay(tt *hostui.Tester) {
 	}
 }
 
-// clickDock 点右上角停靠的第 index 枚收起图标(窗口 1180×820,侧栏 276)。
-// 图标 36×36、贴右 4 DIP、纵向间距 8:中心 x=1150,y=125+44*index。
-func clickDock(tt *hostui.Tester, index int) error {
-	tt.ClickAt(1150, float32(125+44*index))
+// clickSlotIcon 点检查器计划段插件槽第 index 枚折叠图标
+// (任务→回顾顺序):折叠卡只剩 36×36 图标贴停靠列右缘,
+// 纵向位置随上方内容浮动,按无障碍树定位不写死坐标。
+func clickSlotIcon(tt *hostui.Tester, index int) error {
+	var icons []struct{ x, y float32 }
+	for _, a := range tt.AccessAll() {
+		b := a.Bounds
+		if b.W == 36 && b.H == 36 && b.X > 600 {
+			icons = append(icons, struct{ x, y float32 }{
+				b.X + b.W/2, b.Y + b.H/2})
+		}
+	}
+	sort.Slice(icons, func(i, j int) bool { return icons[i].y < icons[j].y })
+	if index < 0 || index >= len(icons) {
+		return fmt.Errorf("折叠图标只有 %d 枚,点不到第 %d 枚", len(icons), index)
+	}
+	tt.ClickAt(icons[index].x, icons[index].y)
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()
 	return nil

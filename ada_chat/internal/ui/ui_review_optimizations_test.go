@@ -251,8 +251,8 @@ func TestShortcutsFireWithInspectorDock(t *testing.T) {
 	if !tt.Focused("搜索对话") {
 		t.Fatal("检查器停靠非模态，Ctrl/⌘+K 应可聚焦侧栏搜索")
 	}
-	if err := tt.Click("收起能力栏"); err != nil {
-		t.Fatalf("收起能力栏失败: %v", err)
+	if err := tt.Click("关闭检查器"); err != nil {
+		t.Fatalf("关闭检查器失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
@@ -292,13 +292,16 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	if !tt.HasText("read_file") || !tt.HasText("shell_exec") {
 		t.Fatalf("停靠列应正常列出能力: %v", tt.Texts())
 	}
-	// 对话区的顶部能力开关仍可见且带激活底；停靠栏自己的收起按钮也工作。
-	if _, ok := tt.AccessByRole(mygoui.RoleButton, "收起能力栏"); !ok {
-		t.Fatal("展开态应提供收起能力栏入口")
+	// 关闭收敛到检查器页签行(旧能力栏页头已删)。
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "关闭检查器"); !ok {
+		t.Fatal("展开态应提供关闭检查器入口")
+	}
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "收起能力栏"); ok {
+		t.Fatal("旧能力栏页头关闭按钮应已删除")
 	}
 	shot(t, tt, "caps-docked-wide.png")
 
-	// 从宽屏停靠态进入设置：能力栏属于对话工作区，应在整页设置上暂时退出，
+	// 从宽屏停靠态进入设置：检查器属于对话工作区，应在整页设置上暂时退出，
 	// 不能突然变成一层遮罩压在设置上；返回对话后原停靠态自动恢复。
 	if err := tt.Click("设置 (Ctrl+,)"); err != nil {
 		t.Fatalf("从停靠态打开设置失败: %v", err)
@@ -317,14 +320,14 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	tt.Frame()
 	restored, ok := tt.Access("搜索能力")
 	if !ok {
-		t.Fatalf("返回对话后宽屏能力栏应恢复停靠: %v", tt.AccessAll())
+		t.Fatalf("返回对话后检查器应恢复停靠: %v", tt.AccessAll())
 	}
 	if restored.Bounds.X < dockLeft-1 || restored.Bounds.X > dockLeft+32 {
 		t.Fatalf("恢复后应回到原停靠列位置: got X=%.2f want≈%.2f", restored.Bounds.X, dockLeft+16)
 	}
 
-	if err := tt.Click("收起能力栏"); err != nil {
-		t.Fatalf("收起停靠能力栏失败: %v", err)
+	if err := tt.Click("关闭检查器"); err != nil {
+		t.Fatalf("关闭检查器失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()

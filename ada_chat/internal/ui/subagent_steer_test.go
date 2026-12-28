@@ -42,7 +42,7 @@ func TestSubagentSteerChipAndPanel(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	u.subPanelOpen = true
+	u.openInspector(inspectorTabRun)
 	u.subPanelSendKey = "child:c1"
 	tt := hostui.NewTester(u.Root(), 1440, 900)
 	tt.Frame()
@@ -79,9 +79,8 @@ func TestSubagentSteerChipAndPanel(t *testing.T) {
 	if texts = strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "已改道") {
 		t.Fatalf("改道后 chip 应明示已改道: %q", texts)
 	}
-	// 窄窗:底部 sheet 盖住输入区(批2 形态),关面板后 chip
-	// 在输入区上方不挤叠;面板窄窗形态见批2 截图。
-	u.subPanelOpen = false
+	// 窄窗:关检查器后 chip 在输入区上方不挤叠。
+	u.inspectorOpen = false
 	tt.Resize(700, 900)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

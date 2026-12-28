@@ -62,7 +62,7 @@ func TestOutputFilesOfAndMissing(t *testing.T) {
 	items := fileMenuItems(*missing)
 	want := map[string]bool{
 		"打开文件": true, "在文件夹中显示": true,
-		"复制路径": false, "在工作台中预览": true,
+		"复制路径": false, "在产出页签预览": true,
 	}
 	for _, it := range items {
 		if it.Divider {

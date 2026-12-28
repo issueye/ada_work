@@ -1,9 +1,10 @@
 package ui
 
-// 能力栏真保留式内容(批 E 第二轮):停靠列/覆盖侧页的壳仍在
-// caps.go(旧对账 布局与遮罩),壳内页头/列表/明细全部走快照+For。
-// 插件 panel.right 槽位经 DrawRetained 直接挂进滚动区,槽位成员
-// 变化以 SlotViewIDs 为 DynamicOn 键重建槽区。
+// 检查器能力页签真保留式内容(信息架构批2):技能/工具/该
+// 机器人插件三分类+记忆块入口+刷新/自检动作,旧能力栏页头
+// (标题/关闭)已去,关闭收敛到检查器页签行。插件 panel.right
+// 槽位经 DrawRetained 直接挂进滚动区,槽位成员变化以
+// SlotViewIDs 为 DynamicOn 键重建槽区。
 
 import (
 	"fmt"
@@ -25,8 +26,8 @@ import (
 )
 
 type capsSnapshot struct {
-	HeaderH    float32
 	Detail     string
+	BotID      int
 	HasSlot    bool
 	SlotIDs    string
 	HasBot     bool
@@ -74,21 +75,24 @@ func (u *UI) capsBridge() *capsBridge {
 	return u.capsRetained
 }
 
-// capsContentView 在停靠列/侧页壳内每帧调用:折算快照推桥、
-// 挂 retained 子树(插件 toast 经 ada_tsx 原生 toast 直达)。
-func (u *UI) capsContentView(c *hostui.Context, tk *theme.Tokens, headerH float32) {
+// capsContentView 在检查器能力页签打开时每帧调用:折算快照
+// 推桥(插件 toast 经 ada_tsx 原生 toast 直达)。
+func (u *UI) capsContentView(c *hostui.Context, tk *theme.Tokens) {
 	br := u.capsBridge()
 	br.hostCtx = c
-	br.Push(u.capsSnapshotOf(headerH), tk)
+	br.Push(u.capsSnapshotOf(), tk)
 }
 
-func (u *UI) capsSnapshotOf(headerH float32) *capsSnapshot {
-	snap := &capsSnapshot{HeaderH: headerH, Detail: u.capsDetail, Tab: u.capsTab}
+func (u *UI) capsSnapshotOf() *capsSnapshot {
+	snap := &capsSnapshot{Detail: u.capsDetail, Tab: u.capsTab}
 	if u.hasPluginSlot(plugin.SlotPanelRight) {
 		snap.HasSlot = true
 		snap.SlotIDs = u.Plugins.SlotViewIDs(plugin.SlotPanelRight)
 	}
 	bot := u.botForSession(u.App.Current())
+	if bot != nil {
+		snap.BotID = bot.ID
+	}
 	if u.capsDetail != "" {
 		snap.DetailView = u.capsDetailSnapshotOf(bot, u.capsDetail)
 		return snap
@@ -104,16 +108,18 @@ func (u *UI) capsSnapshotOf(headerH float32) *capsSnapshot {
 		tools, plugins = len(bot.Caps.Tools), len(bot.Caps.Plugins)
 	}
 	skills := u.App.SkillsForBot(bot)
+	// 批2 重组:技能在前(用户最常核对),工具次之,该机器人
+	// 插件最后;记忆块入口在动作行,不占分类页签。
 	tabs := []capsTabSpec{
-		{
-			label: "工具", count: tools, unit: "个工具", items: toolCapItems(bot),
-			hint:  "agent 在 RPC hello 里报告的工具;机器人没启动时显示「—」",
-			empty: "这个机器人还没有工具。",
-		},
 		{
 			label: "技能", count: len(skills), unit: "个技能", items: skillItems(skills),
 			hint:  "扫描工作区的 skills/、.ada/skills,以及组家目录与机器人家目录的 skills/;每个含 SKILL.md 的目录算一个",
 			empty: "没有技能:工作区没有 skills/ 目录,或下面没有 SKILL.md。",
+		},
+		{
+			label: "工具", count: tools, unit: "个工具", items: toolCapItems(bot),
+			hint:  "agent 在 RPC hello 里报告的工具;机器人没启动时显示「—」",
+			empty: "这个机器人还没有工具。",
 		},
 		{
 			label: "插件", count: plugins, unit: "个运行插件", items: pluginCapItems(bot),
@@ -315,39 +321,40 @@ func (br *capsBridge) view(u *UI) {
 	ui.Column().Style(
 		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Height(s.Fill),
 	).Children(func() {
-		br.header(u)
-		rkit.Divider(tk)
 		ui.Show(func() bool {
 			snap := br.Snap.Get()
 			return snap != nil && snap.Detail != ""
 		}, func() {
 			br.detail(u)
 		}, func() {
+			br.actionsRow(u)
+			rkit.Divider(tk)
 			br.list(u)
 		})
 	})
 }
 
-// header 是抽屉顶部:标题与能力动作,最后是关闭按钮。桌面不提供
-// 手动新建技能:技能只由机器人/AGENT 经工具创建。
-func (br *capsBridge) header(u *UI) {
+// actionsRow 是能力页签动作行(批2 去旧页头后保留):记忆块
+// 入口(该机器人四块常驻记忆,直达记忆页预选)+重新扫描技能/
+// 技能自检。标题与关闭收敛到检查器页签行,不再重复。桌面不
+// 提供手动新建技能:技能只由机器人/AGENT 经工具创建。
+func (br *capsBridge) actionsRow(u *UI) {
 	tk := br.Tk
 	ui.Row().Style(
 		s.NoShrink(true), s.Align(s.Center), s.Gap(spaceMD),
-		s.Padding(style.Pad(spaceMD, spaceLG, spaceMD, space10)),
-		s.Dynamic(func() s.Attr {
-			h := float32(38)
-			if snap := br.Snap.Get(); snap != nil && snap.HeaderH > 0 {
-				h = snap.HeaderH
-			}
-			return s.Height(h)
-		}),
+		s.Padding(style.Pad(spaceMD, space2XL)),
 	).Children(func() {
-		ui.Icon(lucide.Boxes()).Style(s.Width(14), s.Height(14), s.NoShrink(true),
-			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-		ui.Text("能力").Style(s.FontSize(12), s.FontWeight(s.Weight(600)),
-			s.SingleLine(true),
-			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+		ui.Show(func() bool {
+			snap := br.Snap.Get()
+			return snap != nil && snap.BotID != 0
+		}, func() {
+			plainTextButtonRetained(tk, "记忆块 ›", func() {
+				if snap := br.Snap.Peek(); snap != nil {
+					u.openMemoryPageForBot(snap.BotID)
+				}
+				br.hostCtx.Invalidate()
+			})
+		})
 		ui.Spacer()
 		rkit.IconButton(tk, lucide.RefreshCw(), "重新扫描技能", false, func() {
 			u.App.InvalidateSkills()
@@ -355,16 +362,6 @@ func (br *capsBridge) header(u *UI) {
 		})
 		rkit.IconButton(tk, lucide.ShieldCheck(), "技能自检", false, func() {
 			u.openSkillAuditDialog()
-			br.hostCtx.Invalidate()
-		})
-		rkit.IconButton(tk, lucide.X(), "收起能力栏", false, func() {
-			u.capsOpen = false
-			u.capsDetail = ""
-			u.capsQuery = ""
-			// 检查器能力页签托管时关闭即收起检查器。
-			if u.inspectorCapsOpen() {
-				u.inspectorOpen = false
-			}
 			br.hostCtx.Invalidate()
 		})
 	})
@@ -414,8 +411,8 @@ func (br *capsBridge) list(u *UI) {
 							tab = snap.Tab
 						}
 						return []rkit.TabItem{
-							{Value: "0", Label: "工具", Icon: lucide.Wrench(), Selected: tab == 0},
-							{Value: "1", Label: "技能", Icon: lucide.Sparkles(), Selected: tab == 1},
+							{Value: "0", Label: "技能", Icon: lucide.Sparkles(), Selected: tab == 0},
+							{Value: "1", Label: "工具", Icon: lucide.Wrench(), Selected: tab == 1},
 							{Value: "2", Label: "插件", Icon: lucide.Puzzle(), Selected: tab == 2},
 						}
 					}, func(v string) {

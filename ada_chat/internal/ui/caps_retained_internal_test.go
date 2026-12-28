@@ -31,7 +31,10 @@ func TestCapsRetainedBuildsOnce(t *testing.T) {
 			Kind: app.SessionKindMain, ExecMode: app.ExecModeRobot, Updated: now}},
 	}
 	u := New(a)
-	u.capsOpen = true
+	// 批2:能力内容只在检查器能力页签;分类默认技能,
+	// 本用例看工具行,预选工具分类(1)。
+	u.openInspector(inspectorTabCaps)
+	u.capsTab = 1
 	tt := hostui.NewTester(u.Root(), 1500, 900)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)

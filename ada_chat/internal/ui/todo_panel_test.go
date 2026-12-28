@@ -1,9 +1,10 @@
 package ui_test
 
-// 任务面板使用对话消息区右上角的浮动槽位 chat.overlay.top_right，不再占能力栏。
+// 任务面板在 chat.overlay.top_right 插件槽(槽常量不变)。
 //
-// 检查器批1:计划在检查器运行页签,任务浮层开关迁到计划段,
-// 浮层默认收起不遮挡消息;没有计划时整卡消失。
+// 检查器批2:槽从消息区右上浮层迁入运行页签计划段,宿主
+// 计划与插件卡同段;检查器关时卡不出现(不悬浮遮挡消息、
+// 不留双路),没有计划时整卡自隐。
 
 import (
 	"testing"
@@ -34,21 +35,15 @@ func todoCardApp(t *testing.T, steps []app.TodoStep) *hostui.Tester {
 	return tt
 }
 
-// openTodoOverlayViaInspector 经检查器运行页签计划段打开
-// 任务浮层后收起检查器(浮层几何回到对话区右上角)。
-func openTodoOverlayViaInspector(t *testing.T, tt *hostui.Tester) {
+// openInspectorRunTab 打开检查器(默认运行页签)并等插件
+// 槽卡渲染:overlay 槽任务/回顾/宠物卡在计划段。
+func openInspectorRunTab(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	if err := tt.Click("检查器"); err != nil {
 		t.Fatalf("点检查器开关失败: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("打开任务浮层"); err != nil {
-		t.Fatalf("点任务浮层开关失败: %v", err)
-	}
-	if err := tt.Click("关闭检查器"); err != nil {
-		t.Fatalf("关检查器失败: %v", err)
-	}
-	tt.Frame()
+	settleOverlay(tt)
 }
 
 // TestTodoCardHiddenWithoutPlan 守住「没有计划就不画卡」。
@@ -63,8 +58,14 @@ func TestTodoCardHiddenWithoutPlan(t *testing.T) {
 		tt.Frame()
 	}
 	if n := countText(tt, "任务"); n != 0 {
+		t.Fatalf("检查器关时不该出现任务卡(找到 %d 个「任务」): %v", n, tt.Texts())
+	}
+	// 打开检查器:无计划时任务卡自隐,计划段明示空状态。
+	openInspectorRunTab(t, tt)
+	if n := countText(tt, "任务"); n != 0 {
 		t.Fatalf("没有计划时不该出现任务卡(找到 %d 个「任务」): %v", n, tt.Texts())
 	}
+	waitText(t, tt, "计划任务")
 }
 
 // TestTodoCardShownWithPlan 守住反向:有计划时仍然要显示,进度也要对。
@@ -73,30 +74,31 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 		{Content: "读代码", Status: "completed"},
 		{Content: "改实现", Status: "in_progress"},
 	})
-	// 计划进度在检查器运行页签(头部旧任务入口已移除)。
-	if err := tt.Click("检查器"); err != nil {
-		t.Fatalf("点检查器开关失败: %v", err)
+	// 检查器关时任务卡不悬浮消息区(旧右上浮层已整删)。
+	settleOverlay(tt)
+	if n := countText(tt, "任务"); n != 0 {
+		t.Fatalf("检查器关时任务卡不应出现: %v", tt.Texts())
 	}
+	// 计划进度与任务卡都在检查器运行页签计划段。
+	openInspectorRunTab(t, tt)
 	waitText(t, tt, "计划任务")
 	waitText(t, tt, "1/2")
-	// 默认浮层收起不遮挡消息;计划段开关展开任务卡。
-	if err := tt.Click("打开任务浮层"); err != nil {
-		t.Fatalf("点任务浮层开关失败: %v", err)
-	}
-	if err := tt.Click("关闭检查器"); err != nil {
-		t.Fatalf("关检查器失败: %v", err)
-	}
-	tt.Frame()
 	waitText(t, tt, "任务")
 	rect, ok := tt.Find("任务")
-	if !ok || rect.X < 700 || rect.Y > 300 {
-		t.Fatalf("展开后任务卡应浮在消息区右上角: rect=%+v ok=%v", rect, ok)
-	}
-	if _, ok := tt.Find("检查器"); !ok {
-		t.Fatal("能力栏应保持默认收起，头部仍留检查器开关")
+	// 1180 窗检查器停靠列左缘 820,卡在列内不盖消息区。
+	if !ok || rect.X < 820 {
+		t.Fatalf("任务卡应在检查器停靠列内: rect=%+v ok=%v", rect, ok)
 	}
 	if _, ok := tt.Find("技能"); ok {
 		t.Fatal("头部旧技能入口应已移除")
 	}
-	shot(t, tt, "todo-card-top-right-overlay.png")
+	shot(t, tt, "todo-card-inspector-plan.png")
+	// 关检查器卡随之消失,不留双路。
+	if err := tt.Click("关闭检查器"); err != nil {
+		t.Fatalf("关检查器失败: %v", err)
+	}
+	tt.Frame()
+	if n := countText(tt, "任务"); n != 0 {
+		t.Fatalf("关检查器后任务卡不应残留: %v", tt.Texts())
+	}
 }

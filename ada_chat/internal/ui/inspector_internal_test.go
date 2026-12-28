@@ -1,9 +1,11 @@
 package ui
 
-// 检查器批1 守卫:头部只剩「对话|看板」分段+检查器开关
-// (徽标汇总活跃/异常)+ ··· 菜单;检查器三页签恒定存在
-// (空状态明示),默认关、记住页签,不自动弹开;状态条
-// 执行中/异常显示、空闲不占位;窄窗底部 sheet 输入区可达。
+// 检查器守卫(批1 壳+批2 内容迁入):头部只剩「对话|看板」
+// 分段+检查器开关(徽标汇总活跃/异常)+ ··· 菜单;三页签
+// 恒定存在(空状态明示),默认关、记住页签,不自动弹开;
+// 产出清单+工作台同页签、能力重组(技能/工具/插件+记忆块
+// 入口,旧页头不存在)、旧浮层/停靠入口不双路;状态条执行
+// 中/异常显示、空闲不占位;窄窗底部 sheet 输入区可达。
 
 import (
 	"strings"
@@ -96,36 +98,56 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 		"运行 3", "产出", "能力", "当前轮次", "计划任务", "1/3",
 		"读取数据", "生成图表", "进行中", "回读校验", "待处理",
 		"子代理", "活跃 3（排队 1）· 共 4", "后端今年工作",
-		"轮次详情", "打开轮次详情 ›", "打开任务浮层",
+		"轮次详情", "打开轮次详情 ›",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("运行页签应显示 %q: %v", want, tt.Texts())
 		}
 	}
+	// 旧任务浮层开关已整删(插件槽直接在计划段,不双路)。
+	if strings.Contains(texts, "打开任务浮层") ||
+		strings.Contains(texts, "关闭任务浮层") {
+		t.Fatalf("旧任务浮层开关应已删除: %v", tt.Texts())
+	}
 	shotInternal(t, tt, "inspector-run-wide.png")
 
-	// 产出页签:无工作台明示空状态,页签恒定。
+	// 产出页签:产出清单与工作台两段同页签,无产出/无工作
+	// 台各自明示空状态,页签恒定。
 	if err := tt.Click("检查器页签 产出"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if u.inspectorTab != inspectorTabOutput ||
-		!strings.Contains(strings.Join(tt.Texts(), "\n"),
-			"本会话还没有任务工作台") {
-		t.Fatalf("产出页签应明示空状态: tab=%d texts=%v",
-			u.inspectorTab, tt.Texts())
+	texts = strings.Join(tt.Texts(), "\n")
+	if u.inspectorTab != inspectorTabOutput {
+		t.Fatalf("应切到产出页签: tab=%d", u.inspectorTab)
 	}
-	// 能力页签:复用能力栏 body(工具/技能/插件分类在)。
+	for _, want := range []string{
+		"产出文件", "本会话还没有产出文件",
+		"任务工作台", "本会话还没有任务工作台",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("产出页签应明示 %q: %v", want, tt.Texts())
+		}
+	}
+	shotInternal(t, tt, "inspector-output-empty.png")
+	// 能力页签:技能/工具/插件重组+记忆块入口+刷新/自检,
+	// 旧能力栏页头(收起能力栏)不存在。
 	if err := tt.Click("检查器页签 能力"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"工具", "技能", "插件"} {
+	for _, want := range []string{
+		"技能", "工具", "插件", "记忆块 ›",
+		"重新扫描技能", "技能自检",
+	} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("能力页签应复用能力栏 %q: %v", want, tt.Texts())
+			t.Fatalf("能力页签应有 %q: %v", want, tt.Texts())
 		}
+	}
+	if strings.Contains(texts, "收起能力栏") {
+		t.Fatalf("旧能力栏页头应已删除: %v", tt.Texts())
 	}
 	shotInternal(t, tt, "inspector-caps-wide.png")
 

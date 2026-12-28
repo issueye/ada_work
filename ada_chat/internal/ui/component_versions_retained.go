@@ -244,7 +244,7 @@ func (br *compBridge) dialogView(u *UI) {
 			})
 		})
 		ui.Text("换新指引:退出桌面,把新包的五件 exe 与 plugins/ 覆盖到同一目录(ada 路径若在设置里改过,以设置→Agent 路径为准),再重新启动桌面与机器人。"+
-			"若机器人连的是远程运行时,本地 ada 缺失可忽略,以能力抽屉的 hello 核对为准。").
+			"若机器人连的是远程运行时,本地 ada 缺失可忽略,以检查器能力页签的 hello 核对为准。").
 			Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(spaceLG)).Children(func() {

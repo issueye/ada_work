@@ -1,12 +1,12 @@
 package ui
 
 // 对话骨架真保留式(批 E 第五轮):欢迎空态、标题栏下发丝线、
-// 状态条、消息区+输入区布局、右上任务浮层插件槽、检查器
-// 停靠列/底部 sheet、回到底部浮钮。标题栏/消息流/输入区
-// 各自的 retained 视图直接挂进本骨架;宿主帧只折算各桥
-// 快照并挂本骨架一处。检查器(信息架构批1)宽窗右侧单一
-// 停靠列 360px,窄窗底部 sheet 入流在输入区之上;旧子代理/
-// 工作台停靠形态保留但与检查器不并存,body 在页签内复用。
+// 状态条、消息区+输入区布局、检查器停靠列/底部 sheet、
+// 回到底部浮钮。标题栏/消息流/输入区各自的 retained 视图
+// 直接挂进本骨架;宿主帧只折算各桥快照并挂本骨架一处。
+// 检查器宽窗右侧单一停靠列 360px,窄窗底部 sheet 入流在
+// 输入区之上;旧子代理/工作台/能力/右上浮层壳已整删
+// (信息架构批2),内容只在检查器三页签内。
 
 import (
 	"math"
@@ -24,25 +24,9 @@ import (
 
 	"ada_chat/internal/design"
 	"ada_chat/internal/hostui"
-	chatplugins "ada_chat/internal/plugins"
 	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
-
-// chatOverlayWidth 是消息区右上角浮动插槽的宽度;展开的插件卡
-// 按 100% 填满它,收起的插件只画一枚图标并自己靠右对齐。
-// chatOverlayTopMargin 让浮窗离标题分隔线留一点呼吸;
-// chatOverlayRightMargin 只留 8 DIP,让右侧浮动插件贴着对话区
-// 右边缘停靠,而不是悬在消息中间。
-const (
-	chatOverlayWidth       float32 = 288
-	chatOverlayTopMargin   float32 = 16
-	chatOverlayRightMargin float32 = 8
-)
-
-// workbenchPanelWidth 是宽窗停靠面板宽(入流,对话列收窄);
-// 窄窗(<900)全宽抽屉覆盖,不挤正文。
-const workbenchPanelWidth float32 = 400
 
 type workbenchFileSnap struct {
 	Name    string
@@ -57,28 +41,21 @@ type workbenchFileSnap struct {
 }
 
 type chatShellSnapshot struct {
-	HasSession    bool
-	SidebarOpen   bool
-	CreateLabel   string
-	ScrollAway    bool
-	TodoOverlay   bool
-	OverlaySlot   string
+	HasSession  bool
+	SidebarOpen bool
+	CreateLabel string
+	ScrollAway  bool
+	// Workbench* 是检查器产出页签工作台段快照(四文件/预览)。
 	WorkbenchOpen bool
-	// WorkbenchDocked/Narrow:宽窗停靠列/窄窗全宽抽屉。
-	WorkbenchDocked bool
-	WorkbenchNarrow bool
-	WorkbenchDir    string
-	WorkbenchFile   string
-	WorkbenchRaw    bool
-	Workbench       []workbenchFileSnap
+	WorkbenchDir  string
+	WorkbenchFile string
+	WorkbenchRaw  bool
+	Workbench     []workbenchFileSnap
 	// WorkbenchStepOpen 是 plan 步骤证据展开态(键 目录+步),
 	// prepare 时克隆下发,等值跳过不被原地改 map 骗过。
 	WorkbenchStepOpen map[string]bool
 	// WorkbenchPreview 是「在工作台中预览」的非四文件覆盖态。
 	WorkbenchPreview *workbenchFileSnap
-	// SubPanelDocked 是子代理面板宽窗停靠列开合(批2 旧形态,
-	// 检查器打开时不并存)。
-	SubPanelDocked bool
 	// InspectorDocked/Sheet 是检查器宽窗停靠列/窄窗底部
 	// sheet(信息架构批1,单一停靠位)。
 	InspectorDocked bool
@@ -141,11 +118,7 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 		SidebarOpen: u.sidebarOpen,
 		CreateLabel: u.createButtonLabel(),
 		ScrollAway:  u.scrollAway,
-		TodoOverlay: u.todoOverlayOpen,
-		// 宽窗停靠、窄窗底部 sheet(覆盖层),同一开合状态;
-		// 检查器打开时旧形态不并存(单一停靠列)。
-		SubPanelDocked: u.subPanelOpen && !u.inspectorOpen &&
-			winW >= subPanelNarrowBelow,
+		// 检查器单一停靠位:宽窗停靠列、窄窗底部 sheet。
 		InspectorDocked: u.inspectorOpen && winW >= subPanelNarrowBelow,
 		InspectorSheet: u.inspectorOpen && winW > 0 &&
 			winW < subPanelNarrowBelow,
@@ -154,17 +127,12 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 		snap.HasSession = true
 		snap.StatusBar = u.statusBarSnapshotOf(sess, time.Now())
 		hasWB := u.App.HasTaskWorkbench(sess.BotID, sess.ID)
-		// 工作台快照:旧停靠形态或检查器产出页签打开时折算
-		// (产出页签复用同一 body);停靠/抽屉形态只归旧入口,
-		// 检查器打开时不双列。
-		if (u.workbenchOpen || u.inspectorOutputOpen()) &&
+		// 工作台快照:检查器产出页签打开时折算(工作台段
+		// 与产出文件清单同页签,批2)。
+		if u.inspectorOutputOpen() &&
 			(hasWB || u.workbenchPreview != "") {
 			dir := u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
 			snap.WorkbenchOpen = true
-			snap.WorkbenchDocked = u.workbenchOpen && !u.inspectorOpen &&
-				winW >= subPanelNarrowBelow
-			snap.WorkbenchNarrow = u.workbenchOpen && !u.inspectorOpen &&
-				winW < subPanelNarrowBelow
 			snap.WorkbenchDir = dir
 			snap.WorkbenchRaw = u.workbenchRaw
 			if len(u.workbenchStepOpen) > 0 {
@@ -225,9 +193,6 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 			}
 		}
 	}
-	if u.Plugins != nil {
-		snap.OverlaySlot = u.Plugins.SlotViewIDs(chatplugins.SlotChatOverlayTopRight)
-	}
 	br.Push(snap, tk)
 }
 
@@ -287,8 +252,7 @@ func (br *chatShellBridge) welcomeRetained(u *UI, tk *ui.Signal[*theme.Tokens]) 
 }
 
 func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	// 标题栏铺满整张卡,下面消息+输入框+停靠面板。相对定位
-	// 锚住窄窗工作台全宽抽屉(覆盖标题栏以下整区)。
+	// 标题栏铺满整张卡,下面消息+输入框+检查器停靠列。
 	ui.Column().Style(
 		s.Grow(1), s.MinHeight(0), s.MinWidth(0),
 		s.Position(s.Relative), s.Justify(s.Start),
@@ -302,8 +266,9 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 			ui.Column().Style(
 				s.Grow(1), s.MinWidth(0), s.Justify(s.Start),
 			).Children(func() {
-				// 消息区:相对定位锚住右上浮层与回到底部浮钮,
-				// 两者绝对定位不进布局、不挤动消息与输入框。
+				// 消息区:相对定位锚住回到底部浮钮,绝对定位
+				// 不进布局、不挤动消息与输入框。任务插件卡在
+				// 检查器运行页签,不再悬浮遮挡消息(批2)。
 				ui.Column().Style(
 					s.Grow(1), s.MinHeight(0), s.Align(s.Center),
 					s.Position(s.Relative), s.Justify(s.Start),
@@ -316,7 +281,6 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 						u.transcriptBridge().view(u)
 					})
 					br.scrollToEndRetained(u, tk)
-					br.chatOverlayRetained(u)
 				})
 				// 窄窗检查器底部 sheet 入流:其下是队列与
 				// 输入区,不被覆盖(信息架构批1)。
@@ -328,34 +292,13 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 				})
 				u.composerBridge().view(u)
 			})
-			// 工作台宽窗停靠列入流(对话列收窄),子代理停靠在其后。
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.WorkbenchDocked
-			}, func() {
-				br.workbenchDockRetained(u, tk)
-			})
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.SubPanelDocked
-			}, func() {
-				u.subPanelBridge().dockView(u)
-			})
-			// 检查器宽窗单一停靠列 360px(旧停靠形态打开
-			// 检查器时已收起,不双列)。
+			// 检查器宽窗单一停靠列 360px(旧停靠形态已整删)。
 			ui.Show(func() bool {
 				v := br.Snap.Get()
 				return v != nil && v.InspectorDocked
 			}, func() {
 				u.inspectorBridge().dockView(u)
 			})
-		})
-		// 窄窗工作台全宽抽屉:覆盖标题栏以下整区,关闭回对话。
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.WorkbenchNarrow
-		}, func() {
-			br.workbenchDrawerRetained(u, tk)
 		})
 	})
 }
@@ -467,69 +410,6 @@ func (br *chatShellBridge) scrollToEndRetained(u *UI, tk *ui.Signal[*theme.Token
 	})
 }
 
-// chatOverlayRetained 把 chat.overlay.top_right 的插件视图浮在
-// 消息区右上角:绝对定位退出布局,不盖出占位、不挤动消息与
-// 输入框;各卡自己在「当前会话无关」时整卡不渲染,宿主不为
-// 某张卡判断业务条件。浮层默认收起,检查器运行页签计划段
-// 开关展开;浮卡贴消息区右缘。
-func (br *chatShellBridge) chatOverlayRetained(u *UI) {
-	ui.Show(func() bool {
-		v := br.Snap.Get()
-		return v != nil && v.TodoOverlay && v.OverlaySlot != ""
-	}, func() {
-		ui.Column().Style(
-			s.Position(s.Absolute), s.Top(chatOverlayTopMargin),
-			s.Right(chatOverlayRightMargin), s.ZIndex(2),
-			s.Width(chatOverlayWidth), s.Gap(spaceLG), s.NoShrink(true),
-			s.Justify(s.Start),
-		).Children(func() {
-			ui.DynamicOn(func() string {
-				if v := br.Snap.Get(); v != nil {
-					return v.OverlaySlot
-				}
-				return ""
-			}, func(string) {
-				if u.Plugins != nil {
-					u.Plugins.DrawRetained(chatplugins.SlotChatOverlayTopRight)
-				}
-			})
-		})
-	})
-}
-
-// workbenchDockRetained 是宽窗右侧停靠面板(入流,高度撑满,
-// 左发丝线分界);workbenchDrawerRetained 是窄窗全宽抽屉
-// (覆盖标题栏以下整区)。两者共用 workbenchBodyRetained。
-func (br *chatShellBridge) workbenchDockRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	ui.Column().Style(
-		s.Width(workbenchPanelWidth), s.NoShrink(true),
-		s.Height(s.Fill), s.MinHeight(0), s.Justify(s.Start),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			return s.Of(s.Background(t.BgContainer),
-				s.BorderWidth(style.Pad(0, 0, 0, 1)),
-				s.BorderColor(t.BorderSecondary),
-				s.BorderStyle(s.Solid))
-		}),
-	).Children(func() {
-		br.workbenchBodyRetained(u, tk)
-	})
-}
-
-func (br *chatShellBridge) workbenchDrawerRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	ui.Column().Style(
-		s.Position(s.Absolute), s.Left(0), s.Right(0),
-		s.Top(chatHeaderHeight+1), s.Bottom(0), s.ZIndex(4),
-		s.Justify(s.Start),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			return s.Background(t.BgContainer)
-		}),
-	).Children(func() {
-		br.workbenchBodyRetained(u, tk)
-	})
-}
-
 // workbenchDirDisplay 路径行展示形:工作台目录只留
 // data/tasks/session-N/ 尾段,其余目录原样+尾斜杠。
 func workbenchDirDisplay(dir string) string {
@@ -556,11 +436,13 @@ func workbenchTabLabel(name string) string {
 	return strings.TrimSuffix(name, ".md")
 }
 
-// workbenchBodyRetained 是停靠面板本体:头部「任务工作台」+
-// 打开目录/关闭、路径行、四文件页签(有内容点标记)+预览页签、
-// 渲染/原文切换+复制/打开文件、正文滚动(Markdown 渲染复用
-// markdownRetained,deliverable 默认渲染)、底部文件元信息。
-// 只读不编辑,弹窗深度 0。
+// workbenchBodyRetained 是产出页签工作台段本体(批2):旧
+// 面板页头(标题/关闭)已去——标题在检查器段头、关闭收敛到
+// 检查器页签行;打开目录保留在路径行。路径行、四文件页签
+// (有内容点标记)+预览页签、渲染/原文切换+复制/打开文件、
+// 正文(Markdown 渲染复用 markdownRetained,deliverable 默认
+// 渲染)、底部文件元信息。不自带滚动:与产出文件清单共用
+// 产出页签单滚动列。只读不编辑,弹窗深度 0。
 func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
 		v := br.Snap.Get()
@@ -605,58 +487,36 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 			}
 		}
 		ui.Column().Style(
-			s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
-			s.Justify(s.Start),
+			s.Width(s.Fill), s.Justify(s.Start), s.Gap(spaceMD),
 		).Children(func() {
-			// 头部
-			ui.Row().Style(
-				s.Align(s.Center), s.Gap(spaceMD), s.NoShrink(true),
-				s.Padding(style.Pad(spaceXL, space2XL, spaceLG, space2XL)),
-				s.Dynamic(func() s.Attr {
-					t := tk.Get()
-					return s.Background(t.BgContainerSecondary)
-				}),
-			).Children(func() {
-				ui.Text("任务工作台").Style(
-					s.FontSize(14), s.FontWeight(s.Weight(600)),
-					s.Grow(1), s.MinWidth(0), s.SingleLine(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-				rkit.ButtonEx(tk, "打开目录 ↗", "打开工作台目录",
-					rkit.BtnOutline, snap.WorkbenchDir == "", func() {
-						u.openOutputFile(br.hostCtx, outputFileSnap{
-							Name:   filepath.Base(snap.WorkbenchDir),
-							Path:   snap.WorkbenchDir,
-							Exists: true, IsDir: true,
-						}, false)
-					})
-				rkit.Button(tk, "关闭", rkit.BtnOutline, func() {
-					u.workbenchOpen = false
-					u.workbenchPreview = ""
-					// 检查器产出页签托管时关闭即收起检查器。
-					if u.inspectorOutputOpen() {
-						u.inspectorOpen = false
-					}
-					br.inv()
-				})
-			})
-			rkit.Divider(tk)
-			// 路径行:显示尾段(全路径进 tooltip),不被截断藏尾。
+			// 路径行:显示尾段(全路径进 tooltip)+打开目录,
+			// 不被截断藏尾。
 			if snap.WorkbenchDir != "" {
-				pathEl := ui.Text(workbenchDirDisplay(snap.WorkbenchDir)).Style(
-					s.FontSize(fontCaption), s.SingleLine(true),
-					s.MinWidth(0), s.NoShrink(true),
-					s.Padding(style.Pad(spaceMD, space2XL)),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextTertiary
-					}))
-				pathEl.Tooltip(snap.WorkbenchDir)
-				rkit.Divider(tk)
+				ui.Row().Style(s.Align(s.Center), s.Gap(spaceMD),
+					s.Width(s.Fill)).Children(func() {
+					pathEl := ui.Text(workbenchDirDisplay(snap.WorkbenchDir)).Style(
+						s.FontSize(fontCaption), s.SingleLine(true),
+						s.MinWidth(0), s.Grow(1),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+					pathEl.Tooltip(snap.WorkbenchDir)
+					rkit.ButtonEx(tk, "打开目录 ↗", "打开工作台目录",
+						rkit.BtnOutline, false, func() {
+							u.openOutputFile(br.hostCtx, outputFileSnap{
+								Name:   filepath.Base(snap.WorkbenchDir),
+								Path:   snap.WorkbenchDir,
+								Exists: true, IsDir: true,
+							}, false)
+						})
+				})
 			}
 			// 页签行:四文件+预览文件,选中下划线单靛蓝,
-			// 有实质内容点标记,缺失置灰。
+			// 有实质内容点标记,缺失置灰;预览态可关闭预览
+			// 回四文件(无工作台时这是唯一退出预览的路)。
 			ui.Row().Style(
 				s.Gap(spaceLG), s.Align(s.Center), s.NoShrink(true),
-				s.Padding(style.Pad(0, space2XL)),
+				s.Width(s.Fill),
 			).Children(func() {
 				for _, f := range snap.Workbench {
 					name := f.Name
@@ -676,13 +536,18 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 						snap.WorkbenchPreview.Path, false,
 						!snap.WorkbenchPreview.Exists, true,
 						func() {})
+					ui.Box().Style(s.Grow(1))
+					plainTextButtonRetained(tk, "关闭预览", func() {
+						u.workbenchPreview = ""
+						br.inv()
+					})
 				}
 			})
 			rkit.Divider(tk)
 			// 工具行:渲染/原文切换 + 复制/打开文件
 			ui.Row().Style(
 				s.Align(s.Center), s.Gap(spaceMD), s.NoShrink(true),
-				s.Padding(style.Pad(spaceLG, space2XL)),
+				s.Width(s.Fill),
 			).Children(func() {
 				br.workbenchSegRetained(u, tk, snap.WorkbenchRaw)
 				ui.Box().Style(s.Grow(1))
@@ -702,23 +567,17 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 						}
 					})
 			})
-			rkit.Divider(tk)
-			// 正文滚动区
-			ui.ScrollView().Style(
-				s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
+			// 正文:随产出页签整列滚动,不嵌套滚动区。
+			ui.Column().Style(
+				s.Width(s.Fill), s.Justify(s.Start),
 			).Children(func() {
-				ui.Column().Style(
-					s.Width(s.Fill), s.Justify(s.Start),
-					s.Padding(style.Pad(space2XL)),
-				).Children(func() {
-					br.workbenchContentRetained(u, tk, snap, cur)
-				})
+				br.workbenchContentRetained(u, tk, snap, cur)
 			})
 			rkit.Divider(tk)
 			// 底部元信息:名·大小·只读 | 更新于
 			ui.Row().Style(
 				s.Align(s.Center), s.Gap(spaceMD), s.NoShrink(true),
-				s.Padding(style.Pad(spaceLG, space2XL)),
+				s.Width(s.Fill),
 			).Children(func() {
 				meta := "只读"
 				updated := ""

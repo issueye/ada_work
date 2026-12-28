@@ -8,7 +8,6 @@ import (
 
 	"ada_chat/internal/hostui"
 	"ada_chat/internal/theme"
-	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
 )
@@ -98,9 +97,8 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 	// 任务/工作台/技能/详情/协作入口全部迁入检查器三页签。
 	snap.ShowBoard = bot != nil
 	snap.Inspector = u.inspectorHeaderAction(s, time.Now())
-	if u.Plugins != nil {
-		snap.PluginSlot = u.Plugins.SlotViewIDs(plugin.SlotChatHeader)
-	}
+	// chat.header_action 插件槽批2 迁入检查器运行页签插件
+	// 动作段,头部不再摆放插件动作(槽常量/兼容不动)。
 	snap.Menu = u.conversationMenuItems(s)
 	return snap
 }

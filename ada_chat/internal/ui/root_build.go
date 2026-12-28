@@ -36,14 +36,6 @@ func (u *UI) slotIDsSig() *ui.Signal[string] {
 	return u.slotIDsSignal
 }
 
-// capsDrawerSig 是能力抽屉覆盖形态开合信号(帧同步)。
-func (u *UI) capsDrawerSig() *ui.Signal[bool] {
-	if u.capsDrawerSignal == nil {
-		u.capsDrawerSignal = ui.NewSignal(false)
-	}
-	return u.capsDrawerSignal
-}
-
 // winWidthSig 是窗口宽度信号(帧同步,设置页居中留白用)。
 func (u *UI) winWidthSig() *ui.Signal[float32] {
 	if u.winWidthSignal == nil {
@@ -80,14 +72,11 @@ func (u *UI) build(c *hostui.Context) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.DynamicOn(func() string { return u.routeSig().Get() },
 			func(route string) { u.routeMount(c, route) })
-		// 常驻浮层:能力抽屉(覆盖形态)位于普通内容之上、弹窗之下。
-		u.capsDrawerMount()
 		for _, key := range modalKeys {
 			u.modalMount(key)
 		}
-		// 子代理面板在抽屉之下(详情开抽屉,关抽屉回面板);
-		// 子代理/插件抽屉与左侧插件托盘常驻(滑入动画靠 Animated)。
-		absoluteMount(func() { u.subPanelBridge().panelView(u) })
+		// 子代理/插件抽屉与左侧插件托盘常驻(滑入动画靠
+		// Animated);子代理列表在检查器运行页签,无旧面板壳。
 		absoluteMount(func() { u.subagentBridge().drawerView(u) })
 		absoluteMount(func() { u.pluginTrayBridge().drawerView(u) })
 		absoluteMount(func() {
@@ -150,7 +139,7 @@ func (u *UI) routeMount(c *hostui.Context, route string) {
 		u.footerMount()
 		return
 	}
-	// 主工作区:侧栏 + 主区(+宽屏能力停靠列)。
+	// 主工作区:侧栏 + 主区(检查器停靠列在对话骨架内)。
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		u.sidebarMount(c)
 		switch {
@@ -177,11 +166,8 @@ func (u *UI) routeMount(c *hostui.Context, route string) {
 		case len(route) > 11 && route[:11] == "pluginpage:":
 			owner := route[11:]
 			growMount(func() { u.pluginPageMount(owner) })
-		default: // chat / chat-capsdock
+		default: // chat
 			growMount(func() { u.chatShellBridge().view(u) })
-			if route == "chat-capsdock" {
-				u.capsDockMount()
-			}
 		}
 	})
 	u.footerMount()
