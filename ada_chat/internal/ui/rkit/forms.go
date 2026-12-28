@@ -56,24 +56,25 @@ func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, 
 		label = placeholder
 	}
 	var input ui.Element
-	ui.Row().Label(label).Style(
-		s.Height(32), s.Radius(6), s.Align(s.Center),
+	// 外层只定位图标,不带 Label/边框:无障碍名与几何都落在
+	// 输入框本身(同名外框会让 Access 取到无 Value 的容器)。
+	ui.Row().Style(
+		s.Height(32), s.Align(s.Center),
 		s.Grow(1), s.MinWidth(0), s.Position(s.Relative),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			return s.Of(
-				s.Background(t.BgContainer),
-				s.BorderWidth(style.Pad(1)), s.BorderColor(design.ControlBorder(t)),
-				s.BorderStyle(s.Solid),
-				s.Hover(s.BorderColor(design.ControlBorderHover(t))),
-				s.FocusWithin(s.BorderColor(t.Primary)),
-			)
-		}),
 	).Children(func() {
 		input = ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange).Label(label).Style(
-			s.Grow(1), s.MinWidth(0), s.FontSize(13), s.Height(30),
-			s.PaddingLeft(34), s.PaddingRight(10),
-			Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }),
+			s.Grow(1), s.MinWidth(0), s.FontSize(13), s.Height(32),
+			s.PaddingLeft(34), s.PaddingRight(10), s.Radius(6),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(
+					s.Background(t.BgContainer), s.TextColor(t.Text),
+					s.BorderWidth(style.Pad(1)), s.BorderColor(design.ControlBorder(t)),
+					s.BorderStyle(s.Solid),
+					s.Hover(s.BorderColor(design.ControlBorderHover(t))),
+					s.Focused(s.BorderColor(t.Primary)),
+				)
+			}),
 		)
 		ui.Icon(lucide.Search()).Style(
 			s.Width(14), s.Height(14), s.NoShrink(true),

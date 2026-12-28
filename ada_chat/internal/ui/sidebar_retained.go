@@ -1384,7 +1384,8 @@ func (br *sidebarBridge) userMenuPopover(u *UI, anchor ui.Element) {
 					if mode == "dark" {
 						icon, hint = lucide.Sun(), "深色"
 					}
-					br.menuRow(icon, "明暗切换", hint, func() {
+					// 明暗切换不关菜单:切完还要能切回来(旧口径)。
+					br.menuRowKeep(icon, "明暗切换", hint, func() {
 						u.toggleTheme(br.muiCtx)
 					})
 				})
@@ -1397,10 +1398,21 @@ func (br *sidebarBridge) userMenuPopover(u *UI, anchor ui.Element) {
 }
 
 func (br *sidebarBridge) menuRow(icon *ui.SVG, title, hint string, onClick func()) {
+	br.menuRowMode(icon, title, hint, false, onClick)
+}
+
+// menuRowKeep 是不关菜单的行(明暗切换)。
+func (br *sidebarBridge) menuRowKeep(icon *ui.SVG, title, hint string, onClick func()) {
+	br.menuRowMode(icon, title, hint, true, onClick)
+}
+
+func (br *sidebarBridge) menuRowMode(icon *ui.SVG, title, hint string, keepOpen bool, onClick func()) {
 	tk := br.Tk
 	ui.ButtonBase().Label(title).OnClick(func() {
 		onClick()
-		br.userOpen.Set(false)
+		if !keepOpen {
+			br.userOpen.Set(false)
+		}
 		br.inv()
 	}).Style(
 		s.Gap(spaceLG), s.Align(s.Center), s.PaddingY(spaceSM),
