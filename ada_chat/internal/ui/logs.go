@@ -11,14 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/field"
-	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/overlay"
 	"ada_chat/internal/lobe/theme"
-	components "ada_chat/internal/onevra"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
@@ -57,189 +52,14 @@ func (u *UI) openLogs() {
 	u.logSel = best.Path
 }
 
-// logsDialog 是运行日志的模态框:左边文件列表,右边内容。
+// logsDialog 是运行日志的模态框壳:内容真保留式(见 logs_retained.go)。
 func (u *UI) logsDialog(c *mui.Context) {
 	tk := theme.TokensOf(c)
 	// 大弹窗口径:高度固定窗体 80%,左右两列占满剩余高度各自滚动。
 	kit.ModalTall(c, &u.logsUp, feedback.ModalProps{
 		Title: "运行日志", Width: 1000, NoFooter: true,
 	}, func() {
-		files := u.App.LogFiles()
-		mui.Row(c).Gap(spaceXL).AlignItems(mui.Stretch).
-			Grow(1).Basis(0).MinHeight(0).Children(func() {
-			u.logFileList(c, tk, files)
-			mui.Box(c).Width(1).Shrink(0).Background(tk.BorderSecondary)
-			u.logBodyPane(c, tk, files)
-		})
-	})
-	u.logClearDialog(c, tk)
-}
-
-// logClearDialog 是清空日志前的危险确认。确认键由 kit.Modal 按「清空」
-// 文案绘制为实心危险色；取消/点遮罩不改动文件，确认成功后才刷新当前视图。
-func (u *UI) logClearDialog(c *mui.Context, tk *theme.Tokens) {
-	if !u.logsUp || !u.logClearConfirm {
-		return
-	}
-	ok := kit.Modal(c, &u.logClearConfirm, feedback.ModalProps{
-		Title: "清空这个日志？", Width: 420, OkText: "清空", CancelText: "取消",
-	}, func() {
-		mui.Text(c, "将清空当前选中的日志文件，已经写入的内容无法恢复；之后新产生的日志不受影响。").
-			FontSize(fontLabel).LineHeight(1.55).TextColor(tk.TextSecondary)
-	})
-	if !ok {
-		return
-	}
-	u.logClearConfirm = false
-	path := u.logSel
-	if path == "" {
-		return
-	}
-	if err := u.App.ClearLog(path); err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{Title: "清空日志失败", Description: err.Error(), Type: feedback.ToastError})
-		return
-	}
-	u.logAt = time.Time{}
-	u.logBody, u.logErr = "", ""
-	feedback.ShowToast(c, feedback.ToastProps{Title: "日志已清空", Type: feedback.ToastInfo})
-	c.Invalidate()
-}
-
-// logFileList 是左边的文件列表。
-func (u *UI) logFileList(c *mui.Context, tk *theme.Tokens, files []app.LogFile) {
-	mui.Column(c).Width(270).Shrink(0).MinHeight(0).Children(func() {
-		if len(files) == 0 {
-			mui.Text(c, "还没有日志:启动一次机器人或触发一次错误后就有了。").
-				FontSize(12).TextColor(tk.TextTertiary)
-			return
-		}
-		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			mui.Column(c).Gap(spaceXS).Padding(0, spaceSM, spaceSM, 0).Children(func() {
-				for _, f := range files {
-					u.logFileRow(c, tk, f)
-				}
-			})
-		})
-	})
-}
-
-// logFileRow 是一行文件:名字(机器人名 · 文件名)+ 大小与时间。
-//
-// 可点的按钮用「查看…日志」做无障碍名字,而不是文件名本身:文件名会和行内
-// 正文里的同名文本撞,读屏与测试都会指到不确定的那个元素。
-func (u *UI) logFileRow(c *mui.Context, tk *theme.Tokens, f app.LogFile) {
-	title := f.Name
-	label := "查看日志 " + f.Name
-	if f.BotID != 0 {
-		owner := botLabel(u, f.BotID)
-		title = owner + " · " + f.Name
-		label = "查看 " + owner + " 的日志"
-	}
-	row := mui.ButtonBase(c).Label(label).Column().Gap(spaceXS).AlignItems(mui.Start).FillWidth().
-		Padding(spaceMD, spaceLG).Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-	if f.Path == u.logSel {
-		row.Background(tk.PrimaryBg)
-	} else if row.Hovered() {
-		row.Background(tk.PrimaryFillQuaternary)
-	}
-	row.Children(func() {
-		mui.Text(c, title).FontSize(fontLabel).FontWeight(500).TextColor(tk.Text).SingleLine()
-		mui.Text(c, humanBytes(f.Size)+" · "+f.ModTime.Format("01-02 15:04")).
-			FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
-	})
-	if row.Clicked() {
-		u.logSel = f.Path
-		u.logAt = time.Time{}
-		u.logBody, u.logErr = "", ""
-	}
-}
-
-// logBodyPane 是右边的内容区:一行工具按钮 + 日志正文。
-func (u *UI) logBodyPane(c *mui.Context, tk *theme.Tokens, files []app.LogFile) {
-	var sel *app.LogFile
-	for i := range files {
-		if files[i].Path == u.logSel {
-			sel = &files[i]
-			break
-		}
-	}
-	mui.Column(c).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Children(func() {
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Padding(0, 0, spaceMD, 0).Children(func() {
-			path := "(没有选中日志)"
-			if sel != nil {
-				path = sel.Path
-			}
-			mui.Text(c, path).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine().
-				Grow(1).Basis(0).MinWidth(0)
-			if u.logButton(c, tk, lucide.RefreshCw(), "刷新", false) {
-				u.logAt = time.Time{}
-			}
-			if u.logButton(c, tk, lucide.FolderOpen(), "打开日志目录", false) {
-				if dir, err := app.LogDir(); err == nil {
-					go func() { _ = mygo.Shell.OpenPath(dir) }()
-				}
-			}
-			if u.logButton(c, tk, lucide.Trash(), "清空这个日志", true) && sel != nil {
-				u.logClearConfirm = true
-				c.Invalidate()
-			}
-		})
-
-		if sel == nil {
-			mui.Row(c).Grow(1).Basis(0).AlignItems(mui.Center).Children(func() {
-				mui.Text(c, "左边选一个日志文件查看。").FontSize(12).TextColor(tk.TextTertiary)
-			})
-			return
-		}
-
-		u.reloadLogBody(c, sel.Path)
-		if u.logErr != "" {
-			mui.Row(c).Grow(1).Basis(0).Padding(spaceLG, space10).AlignItems(mui.Center).Children(func() {
-				mui.Text(c, u.logErr).FontSize(12).TextColor(tk.Error)
-			})
-			return
-		}
-		rawLines := logLines(u.logBody)
-		severities := classifyLogLines(rawLines)
-		lines, kinds := filterLogLines(rawLines, severities, u.logQuery, u.logFilter)
-		// 第二行是检索与级别筛选：长日志按关键词收窄；高频装配行与异常行混在
-		// 一起时，一键只看错误/警告（其后的堆栈延续行会随所属级别保留）。
-		mui.Row(c).FillWidth().Gap(spaceSM).AlignItems(mui.Center).Padding(0, 0, spaceMD, 0).Children(func() {
-			kit.Input(c, &u.logQuery, field.InputProps{Placeholder: "搜索日志内容", Prefix: lucide.Search()}).
-				Label("搜索日志").Grow(1).Basis(0).MinWidth(0)
-			idx := u.logFilter
-			if idx < 0 || idx > 1 {
-				idx = 0
-			}
-			tabs := components.Tabs(c, &idx, components.TabsSegmented, "全部", "仅问题")
-			tabs.List.Label("日志级别")
-			if idx != u.logFilter {
-				u.logFilter = idx
-				c.Invalidate()
-			}
-			errs, warns := countLogSeverities(rawLines, severities)
-			summary := fmt.Sprintf("%d 行", len(lines))
-			if strings.TrimSpace(u.logQuery) != "" || u.logFilter == 1 {
-				summary += fmt.Sprintf(" / 共 %d", len(rawLines))
-			}
-			summary += fmt.Sprintf(" · %d 错误 · %d 警告", errs, warns)
-			mui.Text(c, summary).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine().Shrink(0)
-		})
-		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			mui.Column(c).Gap(spaceXS).Padding(spaceSM, spaceMD).Children(func() {
-				if len(lines) == 0 {
-					hint := "(空)"
-					if len(rawLines) > 0 {
-						hint = "没有匹配的日志行。试试更短的关键词，或切回「全部」。"
-					}
-					mui.Text(c, hint).FontSize(fontLabel).TextColor(tk.TextTertiary)
-					return
-				}
-				for i, line := range lines {
-					u.logLine(c, tk, line, kinds[i])
-				}
-			})
-		})
+		u.logsContentView(c, tk)
 	})
 }
 
@@ -357,43 +177,6 @@ func filterLogLines(lines []string, severities []logSeverity, query string, filt
 		}
 	}
 	return outLines, outKinds
-}
-
-// logLine 渲染一行等宽日志：错误暖红淡底 + 红字，警告暖黄淡底 + 深琥珀字，
-// 普通行沿用正文说明色；颜色之外级别关键词本身仍在原文里可读。
-func (u *UI) logLine(c *mui.Context, tk *theme.Tokens, line string, kind logSeverity) {
-	e := mui.Text(c, line).Font("monospace").FontSize(fontLabel).LineHeight(1.55).FillWidth().
-		Padding(spaceXS, spaceMD).Radius(tk.BorderRadiusSM)
-	switch kind {
-	case logError:
-		e.Background(tk.ErrorBg).TextColor(tk.Error)
-	case logWarning:
-		e.Background(tk.WarningBg).TextColor(tk.Warning)
-	default:
-		e.TextColor(tk.TextDescription)
-	}
-}
-
-// logButton 是工具行上的图标按钮;返回 true 表示这一帧被点了。
-func (u *UI) logButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, title string, danger bool) bool {
-	// 与宿主其他图标动作统一为 32×32 命中区；危险清空悬停时亮起错误色与
-	// 淡红底，与刷新/打开目录形成清晰区分。
-	b := mui.ButtonBase(c).Label(title).Size(32, 32).Radius(tk.BorderRadius).Center().Cursor(mui.CursorPointer)
-	fg := tk.TextSecondary
-	if b.Hovered() || b.Focused() {
-		if danger {
-			b.Background(tk.ErrorBg)
-			fg = tk.Error
-		} else {
-			b.Background(tk.PrimaryFillQuaternary)
-			fg = tk.Text
-		}
-	}
-	b.Children(func() {
-		mui.Icon(c, icon).FontSize(15).TextColor(fg)
-	})
-	kit.Tooltip(c, b, title, overlay.TooltipProps{})
-	return b.Clicked()
 }
 
 // reloadLogBody 按自动刷新的节拍重读日志;读完让下一帧继续跑,
