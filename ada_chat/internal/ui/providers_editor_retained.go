@@ -1,8 +1,9 @@
 package ui
 
-// 供应商/模型编辑弹窗字段真保留式(批 E 第二轮):弹窗壳仍
-// kit.Modal(dialogs 批迁壳),字段区走快照+草稿信号。校验与
-// 落盘仍在 providers.go 的 commit* 宿主方法,本文件只画字段。
+// 供应商/模型编辑弹窗字段真保留式(批 E 第二轮,第三轮壳随
+// modalRetained 脱 mui):字段区走快照+草稿信号,mui 帧只推送
+// 快照(FieldsPush),正文构建归弹窗壳打开时调用。校验与落盘
+// 仍在 providers.go 的 commit* 宿主方法,本文件只画字段。
 
 import (
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -34,16 +35,12 @@ func (u *UI) providerEditorBridge() *providerEditorBridge {
 	return u.providerEditorRetained
 }
 
-func (u *UI) providerEditorFieldsView(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) providerEditorFieldsPush(c *mui.Context, tk *theme.Tokens) {
 	br := u.providerEditorBridge()
 	br.muiCtx = c
 	br.Push(&providerEditorSnapshot{
 		Kind: u.providerDraft.Kind, ShowKey: u.showKey, Err: u.providerDraftErr,
 	}, tk)
-	mui.Custom(c, "provider-editor-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).FillWidth()
 }
 
 func (br *providerEditorBridge) view(u *UI) {
@@ -169,7 +166,7 @@ func (u *UI) modelEditorBridge() *modelEditorBridge {
 	return u.modelEditorRetained
 }
 
-func (u *UI) modelEditorFieldsView(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) modelEditorFieldsPush(c *mui.Context, tk *theme.Tokens) {
 	br := u.modelEditorBridge()
 	br.muiCtx = c
 	br.Push(&modelEditorSnapshot{
@@ -177,10 +174,6 @@ func (u *UI) modelEditorFieldsView(c *mui.Context, tk *theme.Tokens) {
 		Tags:     append([]string(nil), u.providerTags...),
 		Err:      u.modelErr,
 	}, tk)
-	mui.Custom(c, "model-editor-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).FillWidth()
 }
 
 func (br *modelEditorBridge) view(u *UI) {

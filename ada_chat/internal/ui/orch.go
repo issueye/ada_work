@@ -14,6 +14,9 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
+	"ada_chat/internal/ui/rkit"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // orchView 是 UI 侧的编排视图:一份编排以 leader 机器人为键,Name 取 leader
@@ -256,67 +259,92 @@ func parseBotTaskCopyExcludeDraft(draft string) []string {
 
 // collabRemoveDialog 确认「要移出的成员手上还有在途任务」:移出会取消这些任务。
 // 点「移出」才执行排队的保存动作;取消则回到协作页,草稿还在。
+// 真保留式壳(批 E 第三轮)。
 func (u *UI) collabRemoveDialog(c *mui.Context) {
-	tk := theme.TokensOf(c)
 	if u.collabRemoveApply == nil || u.App.OrchestrationOf(u.collabRemoveID) == nil {
 		u.collabRemoveUp = false
 	}
-	ok := kit.Modal(c, &u.collabRemoveUp, feedback.ModalProps{
+	br := u.modalBridge("collab-remove")
+	u.modalRetained(c, "collab-remove", &u.collabRemoveUp, modalSpec{
 		Title: "移出有在途任务的成员？", Width: 480, OkText: "移出", CancelText: "取消",
+		Body: strings.Join(u.collabRemoveNames, "、") + " 手上还有排队或进行中的任务。",
 	}, func() {
-		mui.Column(c).Gap(spaceLG).Children(func() {
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				mui.Text(c, strings.Join(u.collabRemoveNames, "、")+" 手上还有排队或进行中的任务。").FontSize(12).TextColor(tk.Text)
-				hintTip(c, tk, "移出名单会立即取消这个 leader 名下的任务并停掉任务进程；已经写进基准目录的改动不会回滚。")
-			})
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Width(s.Fill)).Children(func() {
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.Body
+				}
+				return ""
+			}).Style(s.FontSize(12), s.LineHeight(1.44), s.Grow(1), s.MinWidth(0),
+				rkit.Fg(br.Tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			rkit.HintTip(br.Tk, "移出名单会立即取消这个 leader 名下的任务并停掉任务进程；已经写进基准目录的改动不会回滚。")
 		})
-	})
-	if !ok {
-		if !u.collabRemoveUp && u.collabRemoveApply != nil {
-			// 取消/关闭:丢弃排队的保存,草稿留在协作页。
-			u.collabRemoveApply, u.collabRemoveID, u.collabRemoveNames = nil, 0, nil
+	}, func() {
+		apply := u.collabRemoveApply
+		u.collabRemoveUp = false
+		u.collabRemoveApply, u.collabRemoveID, u.collabRemoveNames = nil, 0, nil
+		if apply != nil {
+			apply(c)
 		}
-		return
-	}
-	apply := u.collabRemoveApply
-	u.collabRemoveUp = false
-	u.collabRemoveApply, u.collabRemoveID, u.collabRemoveNames = nil, 0, nil
-	if apply != nil {
-		apply(c)
-	}
+		c.Invalidate()
+	}, func() {
+		// 取消/关闭:丢弃排队的保存,草稿留在协作页。
+		u.collabRemoveUp = false
+		u.collabRemoveApply, u.collabRemoveID, u.collabRemoveNames = nil, 0, nil
+		c.Invalidate()
+	})
 }
 
 // collabDeleteDialog 确认删除协作:编排与名下任务清掉,机器人本身保留。
+// 真保留式壳(批 E 第三轮)。
 func (u *UI) collabDeleteDialog(c *mui.Context) {
-	tk := theme.TokensOf(c)
 	view := u.orchViewOf(u.collabDeleteID)
 	if view == nil {
 		u.collabDeleteUp = false
-		return
 	}
-	ok := kit.Modal(c, &u.collabDeleteUp, feedback.ModalProps{
+	body := ""
+	if view != nil {
+		body = "将删除「" + view.Name + "」的协作以及它名下的任务和任务会话。"
+	}
+	br := u.modalBridge("collab-delete")
+	u.modalRetained(c, "collab-delete", &u.collabDeleteUp, modalSpec{
 		Title: "删除协作？", Width: 460, OkText: "删除", CancelText: "取消",
+		Body: body,
 	}, func() {
-		mui.Column(c).Gap(spaceLG).Children(func() {
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				mui.Text(c, "将删除「"+view.Name+"」的协作以及它名下的任务和任务会话。").FontSize(12).TextColor(tk.Text)
-				hintTip(c, tk, "机器人本身与基准工作区保留；共享记忆(leader 作用域)会一并清除。")
-			})
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Width(s.Fill)).Children(func() {
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.Body
+				}
+				return ""
+			}).Style(s.FontSize(12), s.LineHeight(1.44), s.Grow(1), s.MinWidth(0),
+				rkit.Fg(br.Tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			rkit.HintTip(br.Tk, "机器人本身与基准工作区保留；共享记忆(leader 作用域)会一并清除。")
 		})
-	})
-	if !ok {
-		return
-	}
-	if err := u.App.DeleteOrchestration(view.ID); err != nil {
-		u.collabDeleteUp = true
-		feedback.ShowToast(c, feedback.ToastProps{Title: "删除失败", Description: err.Error(), Type: feedback.ToastError})
-		return
-	}
-	u.collabDeleteUp = false
-	u.collabDeleteID = 0
-	u.collabDraftLeaderID = 0
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "协作已删除", Description: view.Name, Type: feedback.ToastSuccess,
+	}, func() {
+		if view == nil {
+			u.collabDeleteUp = false
+			c.Invalidate()
+			return
+		}
+		if err := u.App.DeleteOrchestration(view.ID); err != nil {
+			u.collabDeleteUp = true
+			feedback.ShowToast(c, feedback.ToastProps{Title: "删除失败", Description: err.Error(), Type: feedback.ToastError})
+			c.Invalidate()
+			return
+		}
+		u.collabDeleteUp = false
+		u.collabDeleteID = 0
+		u.collabDraftLeaderID = 0
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "协作已删除", Description: view.Name, Type: feedback.ToastSuccess,
+		})
+		c.Invalidate()
+	}, func() {
+		u.collabDeleteUp = false
+		c.Invalidate()
 	})
 }
 

@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
@@ -13,6 +12,8 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
+	"ada_chat/internal/ui/rkit"
+	s "github.com/egoist/mygo/style"
 )
 
 // —— 供应商管理:和常规设置一致的搜索型两栏 + 右侧[供应商信息][模型列表] ——
@@ -221,28 +222,34 @@ func intText(n int) string {
 // 关闭弹窗不会退出供应商页，保存校验失败时弹窗保持打开并显示错误；保存成功
 // 立即写入供应商配置并落盘，不再等待页头按钮。
 func (u *UI) modelEditorModal(c *mui.Context) {
-	if !u.modelEditor {
-		return
-	}
-	if u.providerIdx < 0 || u.providerIdx >= len(u.providerList) {
+	if u.modelEditor && (u.providerIdx < 0 || u.providerIdx >= len(u.providerList)) {
 		u.modelEditor = false
-		return
 	}
-	p := &u.providerList[u.providerIdx]
 	title := "添加模型"
 	if u.modelEdit >= 0 {
 		title = "编辑模型"
 	}
-	ok := kit.Modal(c, &u.modelEditor, feedback.ModalProps{
+	if u.modelEditor {
+		u.modelEditorFieldsPush(c, theme.TokensOf(c))
+	}
+	u.modalRetained(c, "model-editor", &u.modelEditor, modalSpec{
 		Title: title, Width: 560, OkText: "保存模型", CancelText: "取消编辑",
 	}, func() {
-		u.modelEditorFieldsView(c, theme.TokensOf(c))
-	})
-	if ok {
+		br := u.modelEditorBridge()
+		br.Builds++
+		br.view(u)
+	}, func() {
+		if u.providerIdx < 0 || u.providerIdx >= len(u.providerList) {
+			u.modelEditor = false
+			c.Invalidate()
+			return
+		}
+		p := &u.providerList[u.providerIdx]
 		// 先保留修改前的候选列表；提交成功后再校验并持久化。若其它供应商
 		// 配置导致落盘前校验失败，恢复列表并让弹窗保持打开以显示原因。
 		prevList := cloneProviders(u.providerList)
 		if !u.commitModel(p) {
+			c.Invalidate()
 			return
 		}
 		if msg := u.persistProviders(c, "模型已保存"); msg != "" {
@@ -252,9 +259,12 @@ func (u *UI) modelEditorModal(c *mui.Context) {
 			feedback.ShowToast(c, feedback.ToastProps{
 				Title: "模型修改未生效", Description: msg, Type: feedback.ToastWarning,
 			})
-			c.Invalidate()
 		}
-	}
+		c.Invalidate()
+	}, func() {
+		u.modelEditor = false
+		c.Invalidate()
+	})
 }
 
 func (u *UI) commitModel(p *app.Provider) bool {
@@ -387,25 +397,26 @@ func (u *UI) nextProviderID() string {
 // providerEditorModal 是添加/修改供应商基本信息的弹窗。确认立即校验、写入
 // 配置并落盘，成功后关闭；失败保持打开并显示原因。
 func (u *UI) providerEditorModal(c *mui.Context) {
-	if !u.providerEditor {
-		return
-	}
-	title := "添加供应商"
+	title, okText := "添加供应商", "确认添加"
 	if u.providerEdit >= 0 {
-		title = "修改供应商"
+		title, okText = "修改供应商", "确认修改"
 	}
-	okText := "确认添加"
-	if u.providerEdit >= 0 {
-		okText = "确认修改"
+	if u.providerEditor {
+		u.providerEditorFieldsPush(c, theme.TokensOf(c))
 	}
-	ok := kit.Modal(c, &u.providerEditor, feedback.ModalProps{
+	u.modalRetained(c, "provider-editor", &u.providerEditor, modalSpec{
 		Title: title, Width: 600, OkText: okText, CancelText: "取消编辑",
 	}, func() {
-		u.providerEditorFieldsView(c, theme.TokensOf(c))
-	})
-	if ok {
+		br := u.providerEditorBridge()
+		br.Builds++
+		br.view(u)
+	}, func() {
 		u.commitProviderDraft(c)
-	}
+		c.Invalidate()
+	}, func() {
+		u.providerEditor = false
+		c.Invalidate()
+	})
 }
 
 // normalizeProviderDraft 清理输入并校验弹窗里的供应商基本信息；与整页保存
@@ -637,23 +648,31 @@ func cloneProviders(in []app.Provider) []app.Provider {
 
 // confirmProviderDelete / confirmModelDelete 是删除的二次确认弹窗。
 // 只有点「删除」才移出配置，并在确认后立即落盘。
+// confirmProviderDelete / confirmModelDelete 是删除的二次确认弹窗
+// (真保留式壳,批 E 第三轮)。只有点「删除」才移出配置,并在确认
+// 后立即落盘。
 func (u *UI) confirmProviderDelete(c *mui.Context) {
-	if len(u.providerList) == 0 || u.providerIdx < 0 || u.providerIdx >= len(u.providerList) {
+	valid := len(u.providerList) > 0 && u.providerIdx >= 0 && u.providerIdx < len(u.providerList)
+	if !valid {
 		u.providerDeleteUp = false
-		return
 	}
-	p := u.providerList[u.providerIdx]
-	name := p.Name
-	if name == "" {
-		name = "未命名供应商"
+	body := ""
+	if valid {
+		p := u.providerList[u.providerIdx]
+		name := p.Name
+		if name == "" {
+			name = "未命名供应商"
+		}
+		body = "确定删除「" + name + "」?它的 " + strconv.Itoa(len(p.Models)) + " 个模型配置会一起删除。"
 	}
-	ok := kit.Modal(c, &u.providerDeleteUp, feedback.ModalProps{
+	u.modalRetained(c, "provider-delete", &u.providerDeleteUp, modalSpec{
 		Title: "删除供应商", Width: 420, OkText: "删除", CancelText: "取消",
+		Body: body,
 	}, func() {
-		kit.Text(c, "确定删除「"+name+"」?它的 "+strconv.Itoa(len(p.Models))+" 个模型配置会一起删除。",
-			display.TextProps{Type: display.TextSecondary, FontSize: 13})
-	})
-	if ok {
+		u.modalSnapText("provider-delete",
+			func(v *rkit.ModalSnapshot) string { return v.Body },
+			13, func(t *theme.Tokens) s.Color { return t.TextSecondary })
+	}, func() {
 		u.providerDeleteUp = false
 		if len(u.providerList) <= 1 {
 			msg := "至少保留一个供应商"
@@ -665,31 +684,45 @@ func (u *UI) confirmProviderDelete(c *mui.Context) {
 		u.updateProviders(c, "供应商已删除", func() {
 			u.deleteProviderAt(u.providerIdx)
 		})
-	}
+		c.Invalidate()
+	}, func() {
+		u.providerDeleteUp = false
+		c.Invalidate()
+	})
 }
 
 func (u *UI) confirmModelDelete(c *mui.Context) {
-	if len(u.providerList) == 0 || u.providerIdx < 0 || u.providerIdx >= len(u.providerList) {
-		u.modelDeleteUp = false
-		return
+	valid := len(u.providerList) > 0 && u.providerIdx >= 0 && u.providerIdx < len(u.providerList)
+	if valid {
+		p := &u.providerList[u.providerIdx]
+		valid = u.modelDeleteIdx >= 0 && u.modelDeleteIdx < len(p.Models)
 	}
-	p := &u.providerList[u.providerIdx]
-	if u.modelDeleteIdx < 0 || u.modelDeleteIdx >= len(p.Models) {
+	if !valid {
 		u.modelDeleteUp = false
-		return
 	}
-	name := p.Models[u.modelDeleteIdx].ID
-	ok := kit.Modal(c, &u.modelDeleteUp, feedback.ModalProps{
+	body := ""
+	if valid {
+		p := &u.providerList[u.providerIdx]
+		body = "确定从「" + p.Name + "」删除模型「" + p.Models[u.modelDeleteIdx].ID + "」?"
+	}
+	u.modalRetained(c, "model-delete", &u.modelDeleteUp, modalSpec{
 		Title: "删除模型", Width: 400, OkText: "删除", CancelText: "取消",
+		Body: body,
 	}, func() {
-		kit.Text(c, "确定从「"+p.Name+"」删除模型「"+name+"」?", display.TextProps{Type: display.TextSecondary, FontSize: 13})
-	})
-	if ok {
+		u.modalSnapText("model-delete",
+			func(v *rkit.ModalSnapshot) string { return v.Body },
+			13, func(t *theme.Tokens) s.Color { return t.TextSecondary })
+	}, func() {
 		u.modelDeleteUp = false
 		index := u.modelDeleteIdx
 		u.modelDeleteIdx = -1
 		u.updateProviders(c, "模型已删除", func() {
 			u.deleteModelAt(index)
 		})
-	}
+		c.Invalidate()
+	}, func() {
+		u.modelDeleteUp = false
+		c.Invalidate()
+	})
 }
+
