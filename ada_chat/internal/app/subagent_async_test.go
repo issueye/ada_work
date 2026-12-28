@@ -5,8 +5,11 @@ package app
 // 改道、孤儿完成记收件箱。
 
 import (
+	"errors"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 type fakeSteerEngine struct {
@@ -16,6 +19,38 @@ type fakeSteerEngine struct {
 	stopped   bool
 	steerText string
 	sent      []string
+	// 插话/转后台注入记录(去阻塞):injected 是 session 级,
+	// turnInjected 是带轮级;injectErr 同时挡两条通道。
+	mu           sync.Mutex
+	injected     []string
+	turnInjected []string
+	injectErr    error
+}
+
+func (f *fakeSteerEngine) InjectContext(_ int, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.injectErr != nil {
+		return f.injectErr
+	}
+	f.injected = append(f.injected, text)
+	return nil
+}
+
+func (f *fakeSteerEngine) InjectContextForTurn(_, _ int, text, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.injectErr != nil {
+		return f.injectErr
+	}
+	f.turnInjected = append(f.turnInjected, text)
+	return nil
+}
+
+func (f *fakeSteerEngine) turnInjectedCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.turnInjected)
 }
 
 func (f *fakeSteerEngine) SteerSubagent(_ *Bot, _, _, text string) (string, error) {
@@ -148,7 +183,7 @@ func TestRouteFiveKindsAndOverride(t *testing.T) {
 		{"帮我分析一下数据库的慢查询问题并给出优化方案", RouteNewTask},
 		{"这个项目用的什么语言?", RouteDirect},
 		{"等它完成后基于结果写汇总", RouteQueueWait},
-		{"嗯", RouteQueue},
+		{"嗯", RouteSteer}, // 去阻塞:不确定也 steer 最近活跃子代理,不保守排队
 	}
 	for _, tc := range cases {
 		a.Draft = tc.draft
@@ -208,5 +243,261 @@ func TestAsyncOrphanCompletionRecordsInbox(t *testing.T) {
 		Details: `{"subagent":{"childSessionId":"child-x","description":"孤儿任务","status":"ok","async":true,"final":true,"summary":"孤儿结论"}}`})
 	if len(a.Inbox) != 1 || !strings.Contains(a.Inbox[0].Title, "原会话已删") {
 		t.Fatalf("孤儿完成应记收件箱明示: %+v", a.Inbox)
+	}
+}
+
+// busyRouteApp 造主轮生成中+后台子代理运行中的会话(去阻塞路由)。
+func busyRouteApp(eng *fakeSteerEngine) *App {
+	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员", State: BotRunning}}, ActiveID: 7}
+	a.Sessions = []*Session{{ID: 7, BotID: 1, Kind: SessionKindMain, ExecMode: ExecModeRobot, Messages: []*Message{
+		{ID: 1, Role: RoleAssistant, Text: "已分发", Tools: []*ToolCall{
+			asyncCard("call-1", "前端分析"),
+			{ID: "call-2", Name: "subagent", State: ToolRunning, LiveSubagent: true,
+				Args:    `{"description":"后端分析","taskId":"T2"}`,
+				Details: `{"subagent":{"childSessionId":"child-2","agent":"explore","description":"后端分析","taskId":"T2","status":"running","async":true,"handle":"call-2"}}`},
+		}},
+		{ID: 2, Role: RoleAssistant, Streaming: true, ExecMode: ExecModeRobot},
+	}}}
+	return a
+}
+
+// 生成中再发默认 steer:不确定/简单问答/新任务都注入当前轮,
+// 只有明说等结果才排队绑定;纠正未指名发给最近活跃子代理。
+func TestRouteBusyDefaultsSteerMain(t *testing.T) {
+	a := busyRouteApp(&fakeSteerEngine{})
+	cases := []struct {
+		draft string
+		kind  RouteKind
+	}{
+		{"嗯", RouteSteerMain},
+		{"这个项目用的什么语言?", RouteSteerMain},
+		{"帮我分析一下数据库的慢查询问题并给出优化方案", RouteSteerMain},
+		{"等它完成后基于结果写汇总", RouteQueueWait},
+		{"补充一下,重点看移动端适配", RouteSteer},
+	}
+	for _, tc := range cases {
+		a.Draft = tc.draft
+		a.ClearRouteOverride()
+		d, show := a.RouteFor()
+		if !show || d.Kind != tc.kind {
+			t.Fatalf("draft %q 路由 = %v show=%v,期望 %v", tc.draft, d.Kind, show, tc.kind)
+		}
+		if !strings.Contains(d.Reason, "改道") {
+			t.Fatalf("chip 理由应明示可改道: %q", d.Reason)
+		}
+		if tc.kind == RouteSteerMain && d.Turn != 2 {
+			t.Fatalf("steerMain 应指向当前轮 2: %+v", d)
+		}
+		if tc.draft == "补充一下,重点看移动端适配" && d.Title != "后端分析" {
+			t.Fatalf("未指名纠正应默认最近活跃子代理: %+v", d)
+		}
+	}
+	// 改道选项保留插话与排队两条路。
+	a.Draft = "嗯"
+	kinds := map[RouteKind]bool{}
+	for _, opt := range a.RouteOptions() {
+		kinds[opt.Kind] = true
+	}
+	if !kinds[RouteSteerMain] || !kinds[RouteQueue] {
+		t.Fatalf("改道应含插话与排队: %v", kinds)
+	}
+}
+
+// 插话发送:注入当前轮并清草稿,不进队列不开新轮;注入失败
+// 明示通知后排队兜底,不丢消息不假成功。
+func TestSendSteerMainInjectsOrQueuesWithNotice(t *testing.T) {
+	eng := &fakeSteerEngine{}
+	a := busyRouteApp(eng)
+	a.Draft = "嗯,先这样推进"
+	a.Send()
+	if len(eng.injected) != 1 || !strings.Contains(eng.injected[0], "用户插话") ||
+		!strings.Contains(eng.injected[0], "嗯,先这样推进") {
+		t.Fatalf("插话应注入当前轮: %v", eng.injected)
+	}
+	if a.Draft != "" || len(a.Sessions[0].Queue) != 0 || len(eng.sent) != 0 {
+		t.Fatalf("插话后应清草稿不排队不开新轮: draft=%q queue=%v sent=%v",
+			a.Draft, a.Sessions[0].Queue, eng.sent)
+	}
+	// 注入失败:排队兜底+通知明示。
+	eng.injectErr = errors.New("通道断开")
+	a.Draft = "嗯,再说一句"
+	a.Send()
+	if len(a.Sessions[0].Queue) != 1 || a.Draft != "" {
+		t.Fatalf("注入失败应排队兜底: queue=%v draft=%q", a.Sessions[0].Queue, a.Draft)
+	}
+	found := false
+	for _, n := range a.Notices {
+		if n.Title == "插话未送达当前轮" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("注入失败应通知明示: %+v", a.Notices)
+	}
+}
+
+// 主轮忙时续聊已结束子代理:插话注入请当前轮续派同一子
+// 会话,不排队等主轮结束。
+func TestSendContinueWhileBusySteersMain(t *testing.T) {
+	eng := &fakeSteerEngine{}
+	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员", State: BotRunning}}, ActiveID: 7}
+	a.Sessions = []*Session{{ID: 7, BotID: 1, Kind: SessionKindMain, Messages: []*Message{
+		{ID: 1, Role: RoleAssistant, Tools: []*ToolCall{
+			{ID: "call-0", Name: "subagent", State: ToolDone,
+				Args:    `{"description":"后端分析"}`,
+				Details: `{"subagent":{"childSessionId":"child-0","agent":"explore","description":"后端分析","status":"ok"}}`},
+		}},
+		{ID: 2, Role: RoleAssistant, Streaming: true},
+	}}}
+	a.Draft = "继续后端分析,追问接口部分"
+	a.Send()
+	if len(eng.injected) != 1 || !strings.Contains(eng.injected[0], "child-0") ||
+		!strings.Contains(eng.injected[0], "追问接口部分") {
+		t.Fatalf("续聊应插话注入当前轮续派: %v", eng.injected)
+	}
+	if len(a.Sessions[0].Queue) != 0 || a.Draft != "" {
+		t.Fatalf("续聊插话不应排队: queue=%v draft=%q", a.Sessions[0].Queue, a.Draft)
+	}
+}
+
+// 主轮超阈值转后台:注入 async 派发指令(上限两次强提醒),
+// 非机器人轮不注入,注入失败通知明示不假成功。
+func TestMaybeBackgroundRobotTurn(t *testing.T) {
+	old := robotTurnBackgroundAfter
+	robotTurnBackgroundAfter = time.Hour // 再挂的定时器别在套件中途真触发
+	defer func() { robotTurnBackgroundAfter = old }()
+	eng := &fakeSteerEngine{}
+	a := busyRouteApp(eng)
+	if !a.maybeBackgroundRobotTurn(7, 2) {
+		t.Fatal("机器人主轮超阈值应注入转后台")
+	}
+	if eng.turnInjectedCount() != 1 ||
+		!strings.Contains(eng.turnInjected[0], "async=true") ||
+		!strings.Contains(eng.turnInjected[0], "释放会话") {
+		t.Fatalf("转后台文案应要求异步派发释放会话: %v", eng.turnInjected)
+	}
+	if !a.maybeBackgroundRobotTurn(7, 2) || eng.turnInjectedCount() != 2 {
+		t.Fatal("仍占会话应有第二次强提醒")
+	}
+	if a.maybeBackgroundRobotTurn(7, 2) || eng.turnInjectedCount() != 2 {
+		t.Fatal("同一轮转后台注入上限两次")
+	}
+	// 轮次已结束不注入。
+	a.Sessions[0].Messages[1].Streaming = false
+	if a.maybeBackgroundRobotTurn(7, 2) {
+		t.Fatal("已结束轮不应注入转后台")
+	}
+	a.Sessions[0].Messages[1].Streaming = true
+	// 非机器人轮不转后台。
+	a.Sessions[0].Messages[1].ExecMode = ExecModeAgent
+	a.Sessions[0].Messages[1].Parts = nil
+	if a.maybeBackgroundRobotTurn(7, 2) {
+		t.Fatal("AGENT 轮不应自动转后台")
+	}
+	// 注入失败:明示通知,不报成功。
+	a.Sessions[0].Messages[1].ExecMode = ExecModeRobot
+	eng.injectErr = errors.New("不支持带轮注入")
+	if a.maybeBackgroundRobotTurn(7, 2) {
+		t.Fatal("注入失败不应报转后台成功")
+	}
+	found := false
+	for _, n := range a.Notices {
+		if n.Title == "自动转后台未送达" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("转后台失败应通知明示: %+v", a.Notices)
+	}
+}
+
+// 发送机器人轮后定时器到时自动注入转后台(阈值缩短实测)。
+func TestRobotTurnBackgroundTimerArmsOnSend(t *testing.T) {
+	old := robotTurnBackgroundAfter
+	robotTurnBackgroundAfter = 10 * time.Millisecond
+	defer func() { robotTurnBackgroundAfter = old }()
+	eng := &fakeSteerEngine{}
+	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员", State: BotRunning}}, ActiveID: 7, nextID: 100}
+	a.Sessions = []*Session{{ID: 7, BotID: 1, Kind: SessionKindMain, ExecMode: ExecModeRobot}}
+	a.Draft = "分析这个仓库"
+	a.Send()
+	if !a.Sessions[0].Running() {
+		t.Fatal("发送后应有机器人轮在生成")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for eng.turnInjectedCount() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if eng.turnInjectedCount() == 0 {
+		t.Fatal("超阈值后应自动注入转后台指令")
+	}
+	// 等强提醒也耗尽(上限两次后不再挂定时器),不把悬空
+	// 定时器留给后续用例。
+	deadline = time.Now().Add(2 * time.Second)
+	for eng.turnInjectedCount() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if eng.turnInjectedCount() != 2 {
+		t.Fatalf("应注入两次后停: %d", eng.turnInjectedCount())
+	}
+}
+
+// 机器人模式发送文本带快速派发纪律(先回复+派发,
+// 不长跑主轮);AGENT 轮不带。
+func TestRobotSendCarriesDispatchDiscipline(t *testing.T) {
+	old := robotTurnBackgroundAfter
+	robotTurnBackgroundAfter = time.Hour // 转后台定时器别在套件中途真触发
+	defer func() { robotTurnBackgroundAfter = old }()
+	eng := &fakeSteerEngine{}
+	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员", State: BotRunning}}, ActiveID: 7, nextID: 100}
+	a.Sessions = []*Session{{ID: 7, BotID: 1, Kind: SessionKindMain, ExecMode: ExecModeRobot}}
+	a.Draft = "分析这个仓库"
+	a.Send()
+	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "主会话快速派发纪律") ||
+		!strings.Contains(eng.sent[0], "async=true") {
+		t.Fatalf("机器人轮发送文本应带快速派发纪律: %v", eng.sent)
+	}
+	if strings.Contains(a.Sessions[0].Messages[0].Text, "快速派发纪律") {
+		t.Fatal("纪律不应写进用户消息记录")
+	}
+	// AGENT 轮不带纪律。
+	a2 := &App{Engine: &fakeSteerEngine{}, Bots: []*Bot{{ID: 1, Name: "研究员", State: BotRunning}}, ActiveID: 7, nextID: 100}
+	a2.Sessions = []*Session{{ID: 7, BotID: 1, Kind: SessionKindSide, ExecMode: ExecModeAgent}}
+	a2.Draft = "你好"
+	a2.Send()
+	if len(a2.Engine.(*fakeSteerEngine).sent) != 1 ||
+		strings.Contains(a2.Engine.(*fakeSteerEngine).sent[0], "快速派发纪律") {
+		t.Fatalf("AGENT 轮不应带派发纪律: %v", a2.Engine.(*fakeSteerEngine).sent)
+	}
+}
+
+// 步数软闸:机器人主轮非子代理工具达阈值注入转派发提醒,
+// 子代理派发不计数,未达阈值不注入;只提醒不硬停。
+func TestRobotTurnStepGate(t *testing.T) {
+	old := robotTurnBackgroundAfter
+	robotTurnBackgroundAfter = time.Hour
+	defer func() { robotTurnBackgroundAfter = old }()
+	eng := &fakeSteerEngine{}
+	a := busyRouteApp(eng)
+	sess, m := a.Sessions[0], a.Sessions[0].Messages[1]
+	for i := 0; i < robotTurnBackgroundSteps-1; i++ {
+		m.Tools = append(m.Tools, &ToolCall{ID: "t", Name: "read_file", State: ToolDone})
+	}
+	// 子代理派发不计数:再加派发卡仍未达阈值。
+	m.Tools = append(m.Tools, &ToolCall{ID: "sub", Name: "subagent", State: ToolDone})
+	if a.maybeBackgroundRobotTurnBySteps(sess, m) || eng.turnInjectedCount() != 0 {
+		t.Fatal("未达步数阈值不应注入转派发")
+	}
+	m.Tools = append(m.Tools, &ToolCall{ID: "t2", Name: "grep", State: ToolDone})
+	if !a.maybeBackgroundRobotTurnBySteps(sess, m) || eng.turnInjectedCount() != 1 {
+		t.Fatal("达步数阈值应注入转派发软提醒")
+	}
+	if !m.Streaming {
+		t.Fatal("步数软闸不硬停轮次")
+	}
+	// 同步数不重复注入(第二次需两倍步数)。
+	if a.maybeBackgroundRobotTurnBySteps(sess, m) || eng.turnInjectedCount() != 1 {
+		t.Fatal("同步数不应重复注入")
 	}
 }

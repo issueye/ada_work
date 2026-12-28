@@ -43,6 +43,9 @@ type composerSnapshot struct {
 	AttachErr   string
 	Queue       []string
 	QueueBound  []bool
+	// SteerLog 是本轮已插话送达的条目(队列条展示:发送后
+	// 消息进队列条可见状态与去向,不与发送按钮挂钩)。
+	SteerLog []steerLogEntry
 	// Route 是批3 路由 chip 快照:去向文案+理由+可改道选项。
 	RouteLabel    string
 	RouteReason   string
@@ -56,6 +59,12 @@ type composerSnapshot struct {
 	SlotCenter    string
 	SlotRight     string
 	SlotAction    string
+}
+
+// steerLogEntry 是队列条里一条已送达插话:正文摘要+状态去向。
+type steerLogEntry struct {
+	Text   string
+	Status string
 }
 
 type composerBridge struct {
@@ -108,7 +117,7 @@ func (u *UI) composerSnapshotOf() *composerSnapshot {
 	}
 	snap.Placeholder = "给 " + snap.Assistant + " 发消息…"
 	if snap.Busy {
-		snap.Placeholder = "生成中…输入会排队，本轮结束后自动发送"
+		snap.Placeholder = "生成中…输入插话，当前轮下一步读到（上方 chip 可改道排队）"
 	}
 	snap.Hint = u.hintForSend()
 	if pct, ok := u.composerContextPct(); ok {
@@ -121,6 +130,7 @@ func (u *UI) composerSnapshotOf() *composerSnapshot {
 			snap.QueueBound = append(snap.QueueBound,
 				i < len(sess.QueueTaskIDs) && sess.QueueTaskIDs[i] != "")
 		}
+		snap.SteerLog = steerLogOf(sess)
 		if sess.TaskID != 0 {
 			snap.TaskLocked = true
 			snap.LeaderID = u.sessionLeaderID(sess)
@@ -250,7 +260,7 @@ func (br *composerBridge) composerColumnRetained(u *UI, tk *ui.Signal[*theme.Tok
 		// 上方;底边读卡片实测高度,队列再长也不挤压输入框。
 		ui.Show(func() bool {
 			v := br.Snap.Get()
-			return v != nil && (len(v.Queue) > 0 || v.SlotRow != "" ||
+			return v != nil && (len(v.Queue) > 0 || len(v.SteerLog) > 0 || v.SlotRow != "" ||
 				v.SlotLeft != "" || v.SlotCenter != "" || v.SlotRight != "" ||
 				v.CmdPanelUp)
 		}, func() {
@@ -439,12 +449,12 @@ func (br *composerBridge) composerFloatRetained(u *UI,
 					})
 				})
 			})
-			// 队列紧贴输入框:它是马上要发出去的东西,离手指最近。
+			// 消息队列条紧贴输入框:排队与已插话的去向/状态都在这。
 			ui.Show(func() bool {
 				v := br.Snap.Get()
-				return v != nil && len(v.Queue) > 0
+				return v != nil && (len(v.Queue) > 0 || len(v.SteerLog) > 0)
 			}, func() {
-				br.queuedMessagesRetained(u, tk)
+				br.messageQueueRetained(u, tk)
 			})
 			// 指令面板贴在卡片上方、与「+」同侧左对齐。
 			ui.Show(func() bool {
@@ -473,16 +483,69 @@ func (br *composerBridge) pluginSlotRetained(u *UI, slot string,
 	})
 }
 
-// queuedMessagesRetained 是输入框上方的「待发送」面板:最多列
-// 4 条,其余折成「还有 N 条」;每条可插入上下文或移除。
-func (br *composerBridge) queuedMessagesRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
+// steerLogOf 折算本轮已插话送达条目(队列条展示):当前轮
+// PartContext「插话」=已注入当前轮;待注入里的子代理 steer
+// 记录=已发给运行中子代理。只在生成中展示,轮次结束后这些
+// 记录已在对话过程/卡片里,不再占队列条。已送达不可撤回,
+// 状态文案明示;可改道/撤回只对排队条目。
+func steerLogOf(sess *app.Session) []steerLogEntry {
+	if sess == nil || !sess.Running() {
+		return nil
+	}
+	var out []steerLogEntry
+	last := sess.Messages[len(sess.Messages)-1]
+	for _, part := range last.Parts {
+		if part.Kind != app.PartContext || part.Text != "插话" {
+			continue
+		}
+		text := strings.TrimSpace(part.Detail)
+		text = strings.TrimPrefix(text, "【用户插话】")
+		if i := strings.Index(text, "\n("); i >= 0 {
+			text = text[:i]
+		}
+		out = append(out, steerLogEntry{
+			Text:   app.Clip(strings.TrimSpace(text), 96),
+			Status: "已注入当前轮 · 下一步读到",
+		})
+	}
+	for _, pending := range sess.PendingContext {
+		if !strings.HasPrefix(pending, "【用户已 steer 子代理") {
+			continue
+		}
+		text := pending
+		status := "已发给运行中子代理"
+		if i := strings.Index(text, "】"); i >= 0 {
+			status = strings.Trim(text[:i], "【") + " · 已送达"
+			text = text[i+len("】"):]
+		}
+		out = append(out, steerLogEntry{
+			Text: app.Clip(strings.TrimSpace(text), 96), Status: status,
+		})
+	}
+	if len(out) > 3 {
+		out = out[len(out)-3:]
+	}
+	return out
+}
+
+// messageQueueRetained 是输入框上方的消息队列条:排队条目
+// (状态/去向明示,可改道插话注入当前轮、可撤回)与本轮已
+// 插话送达条目(状态/去向明示,已送达不可撤回)同条展示;
+// 与发送按钮无关,发送后消息在这里可见去向。最多各列 4/3
+// 条,其余折成「还有 N 条」。
+func (br *composerBridge) messageQueueRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
 		if v := br.Snap.Get(); v != nil {
-			return strings.Join(v.Queue, "\x00")
+			key := strings.Join(v.Queue, "\x00")
+			for _, e := range v.SteerLog {
+				key += "\x00" + e.Status + "\x00" + e.Text
+			}
+			return key
 		}
 		return ""
 	}, func(string) {
-		queue := br.snap().Queue
+		snap := br.snap()
+		queue := snap.Queue
 		shown := len(queue)
 		if shown > 4 {
 			shown = 4
@@ -501,31 +564,53 @@ func (br *composerBridge) queuedMessagesRetained(u *UI, tk *ui.Signal[*theme.Tok
 				ui.Icon(lucide.ListOrdered()).Style(
 					s.Width(12), s.Height(12), s.NoShrink(true),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-				ui.Text("待发送 "+strconv.Itoa(len(queue))+" 条").Style(
+				title := "消息队列"
+				if len(queue) > 0 {
+					title = "待发送 " + strconv.Itoa(len(queue)) + " 条"
+				}
+				if len(snap.SteerLog) > 0 {
+					title += " · 已插话 " + strconv.Itoa(len(snap.SteerLog)) + " 条"
+				}
+				ui.Text(title).Style(
 					s.FontSize(fontCaption),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			})
-			for i := 0; i < shown; i++ {
-				i := i
+			for _, e := range snap.SteerLog {
+				e := e
 				ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
-					label := app.Clip(queue[i], 96)
-					if bound := br.snap().QueueBound; i < len(bound) && bound[i] {
-						label = "等子任务完成后发送 · " + label
-					}
-					ui.Text(label).Style(
+					ui.Text(e.Text).Style(
 						s.FontSize(12), s.SingleLine(true),
 						s.Grow(1), s.MinWidth(0),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-					rkit.Button(tk, "插入", rkit.BtnOutline, func() {
+					ui.Text(e.Status).Style(
+						s.FontSize(fontCaption), s.SingleLine(true), s.NoShrink(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+				})
+			}
+			for i := 0; i < shown; i++ {
+				i := i
+				ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
+					status := "排队中 · 本轮结束后发送"
+					if bound := snap.QueueBound; i < len(bound) && bound[i] {
+						status = "等子任务完成后发送"
+					}
+					ui.Text(app.Clip(queue[i], 96)).Style(
+						s.FontSize(12), s.SingleLine(true),
+						s.Grow(1), s.MinWidth(0),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+					ui.Text(status).Style(
+						s.FontSize(fontCaption), s.SingleLine(true), s.NoShrink(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+					rkit.Button(tk, "改道插话", rkit.BtnOutline, func() {
 						if err := u.App.InjectQueued(i); err != nil {
 							hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-								Title: "插入上下文失败", Description: err.Error(),
+								Title: "改道插话失败", Description: err.Error(),
 								Type: hostui.ToastError,
 							})
 						}
 						br.inv()
 					})
-					rkit.IconButton(tk, lucide.X(), "移除排队消息", false, func() {
+					rkit.IconButton(tk, lucide.X(), "撤回排队消息", false, func() {
 						if sess := u.App.Current(); sess != nil {
 							u.App.DropQueued(sess, i)
 						}
@@ -672,8 +757,10 @@ func (br *composerBridge) attachButtonRetained(u *UI, tk *ui.Signal[*theme.Token
 	})
 }
 
-// sendAreaRetained 是右下主操作区三态:忙碌无草稿实心停止;
-// 忙碌有草稿轻量停止+加入排队;空闲发送(空草稿禁用)。
+// sendAreaRetained 是右下主操作区:发送键始终在(空闲「发送」,
+// 生成中「插话」steer 按 chip 去向注入当前轮/子代理,改道才
+// 排队;空草稿禁用但不消失、不变停止/排队键),生成中另有
+// 独立停止入口在发送键左侧。
 // 段键只含忙碌与「有没有草稿」,打字不重建本段以外任何东西。
 func (br *composerBridge) sendAreaRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
@@ -691,15 +778,11 @@ func (br *composerBridge) sendAreaRetained(u *UI, tk *ui.Signal[*theme.Tokens]) 
 			len(snap.DraftImages) > 0
 		ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
 			if snap.Busy {
-				if !hasDraft {
-					br.stopButtonRetained(u, tk, false)
-					return
-				}
 				br.stopButtonRetained(u, tk, true)
-				br.queueButtonRetained(u, tk)
+				br.sendButtonRetained(u, tk, !hasDraft, "插话")
 				return
 			}
-			br.sendButtonRetained(u, tk, !hasDraft)
+			br.sendButtonRetained(u, tk, !hasDraft, "发送")
 		})
 	})
 }
@@ -716,8 +799,8 @@ func (br *composerBridge) submitFromDraft(u *UI) {
 }
 
 func (br *composerBridge) sendButtonRetained(u *UI,
-	tk *ui.Signal[*theme.Tokens], empty bool) {
-	el := ui.ButtonBase().Label("发送").Disabled(empty)
+	tk *ui.Signal[*theme.Tokens], empty bool, label string) {
+	el := ui.ButtonBase().Label(label).Disabled(empty)
 	if !empty {
 		el.OnClick(func() { br.submitFromDraft(u) })
 	}
@@ -746,7 +829,8 @@ func (br *composerBridge) sendButtonRetained(u *UI,
 }
 
 // stopButtonRetained 停止当前回合。quiet=true 时画成中性描边
-// 圆钮,给旁边的「加入排队」让出视觉主次。
+// 圆钮,给旁边的「插话」让出视觉主次;停止键始终独立存在,
+// 不与插话合并。
 func (br *composerBridge) stopButtonRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], quiet bool) {
 	ui.ButtonBase().Label("停止生成").OnClick(func() {
@@ -778,25 +862,5 @@ func (br *composerBridge) stopButtonRetained(u *UI,
 		}),
 	).Children(func() {
 		ui.Icon(lucide.Square()).Style(s.Width(12), s.Height(12), s.NoShrink(true))
-	})
-}
-
-// queueButtonRetained 是生成中带草稿时的主操作:把当前文本排
-// 到本轮之后,清空输入框,上方立即出现「待发送」面板。
-func (br *composerBridge) queueButtonRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	ui.ButtonBase().Label("加入排队").OnClick(func() {
-		br.submitFromDraft(u)
-	}).Style(
-		s.Width(30), s.Height(30), s.Radius(6), s.NoShrink(true),
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
-		s.Cursor(s.CursorPointer),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			return s.Of(s.Background(t.BgSolid), s.TextColor(t.BgContainer),
-				s.Hover(s.Background(t.BgSolidHover)),
-				s.Pressed(s.Background(t.BgSolidActive)))
-		}),
-	).Children(func() {
-		ui.Icon(lucide.ListPlus()).Style(s.Width(15), s.Height(15), s.NoShrink(true))
 	})
 }

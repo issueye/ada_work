@@ -132,7 +132,7 @@ func TestRunDueSchedulesFires(t *testing.T) {
 	}
 	created := task.CreatedAt
 	a.runDueSchedules(created.Add(90 * time.Second))
-	if len(eng.sent) != 1 || eng.sent[0].text != "总结今天的趋势" {
+	if len(eng.sent) != 1 || !strings.HasPrefix(eng.sent[0].text, "总结今天的趋势") {
 		t.Fatalf("到点应触发一次: %+v", eng.sent)
 	}
 	// 触发后落盘 lastRunAt,并回写 sessionId。
@@ -223,7 +223,7 @@ func TestRunScheduleNow(t *testing.T) {
 	if err := a.RunScheduleNow(1, task.ID); err != nil {
 		t.Fatalf("立即运行失败: %v", err)
 	}
-	if len(eng.sent) != 1 || eng.sent[0].text != "现在就跑" {
+	if len(eng.sent) != 1 || !strings.HasPrefix(eng.sent[0].text, "现在就跑") {
 		t.Fatalf("应立即发送: %+v", eng.sent)
 	}
 	list := a.Schedules(1)

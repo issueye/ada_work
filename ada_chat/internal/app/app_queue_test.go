@@ -30,7 +30,8 @@ func busySession(id, botID int) *App {
 	return a
 }
 
-// TestSendQueuesWhileBusy 守住「生成中可以继续发送」:草稿进队列,不丢。
+// TestSendQueuesWhileBusy 守住「生成中可以继续发送」:默认插话
+// steer 注入当前轮;引擎不支持注入时明示通知后排队兜底,不丢。
 func TestSendQueuesWhileBusy(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
 	a := busySession(1, 1)
@@ -45,6 +46,15 @@ func TestSendQueuesWhileBusy(t *testing.T) {
 	}
 	if got := a.Engine.(*queueEngine).sends; len(got) != 0 {
 		t.Fatalf("忙时不应立刻发出去: %v", got)
+	}
+	found := false
+	for _, n := range a.Notices {
+		if n.Title == "插话未送达当前轮" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("注入不支持降级排队应通知明示: %+v", a.Notices)
 	}
 }
 

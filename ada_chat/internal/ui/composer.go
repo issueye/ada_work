@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"strings"
+	"ada_chat/internal/app"
 
 	"ada_chat/internal/hostui"
 	"ada_chat/internal/theme"
@@ -75,18 +75,22 @@ func (u *UI) contextDialog(c *hostui.Context) {
 }
 
 func (u *UI) hintForSend() string {
-	hasDraft := strings.TrimSpace(u.App.Draft) != "" || len(u.App.DraftImages) > 0
 	if u.App.Busy() {
-		if hasDraft {
-			if u.App.Prefs.EnterToSend {
-				return "Enter 排队"
+		// 生成中发送默认插话(steer 注入当前轮/子代理),提示
+		// 跟 chip 去向走:改道排队/等完成时明示排队,不误导。
+		action := "插话"
+		if route, show := u.App.RouteFor(); show {
+			switch route.Kind {
+			case app.RouteQueue, app.RouteQueueWait:
+				action = "排队"
+			case app.RouteContinue:
+				action = "续聊"
 			}
-			return "Cmd/Ctrl+Enter 排队"
 		}
 		if u.App.Prefs.EnterToSend {
-			return "Enter 排队"
+			return "Enter " + action
 		}
-		return "Cmd/Ctrl+Enter 排队"
+		return "Cmd/Ctrl+Enter " + action
 	}
 	if u.App.Prefs.EnterToSend {
 		return "Enter 发送 · Shift+Enter 换行"
@@ -95,12 +99,13 @@ func (u *UI) hintForSend() string {
 }
 
 // submitDraft 是输入框键盘与按钮共用的提交入口。text 取编辑器此刻的文本；
-// 生成中带图仍不可排队（保留草稿并提示），纯文字由 App.Send 写入待发送队列。
+// 生成中纯文字由 App.Send 按路由插话(默认 steer 注入当前轮/子代理,
+// 改道才排队);带图仍不可插话（保留草稿并提示）。
 func (u *UI) submitDraft(c *hostui.Context, text string) {
 	u.App.Draft = text
 	if u.App.Busy() && len(u.App.DraftImages) > 0 {
 		hostui.ShowToast(c, hostui.ToastProps{
-			Title: "这一轮还在生成", Description: "等它结束后再发图片；文字可以先排队。", Type: hostui.ToastInfo,
+			Title: "这一轮还在生成", Description: "等它结束后再发图片；文字可以先插话。", Type: hostui.ToastInfo,
 		})
 		return
 	}

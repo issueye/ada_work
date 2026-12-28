@@ -38,6 +38,12 @@ func TestComposerShowsQueue(t *testing.T) {
 	if _, ok := tt.Find("下一条消息"); !ok {
 		t.Fatalf("应显示排队消息内容")
 	}
+	if !tt.HasText("排队中 · 本轮结束后发送") {
+		t.Fatalf("队列条应明示每条状态与去向: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "改道插话"); !ok {
+		t.Fatalf("排队条目应可改道插话: %v", tt.AccessAll())
+	}
 	shot(t, tt, "composer-queue.png")
 
 	// 队列面板整块在输入框上方:它的底边不能压到输入框的上沿。
@@ -47,8 +53,8 @@ func TestComposerShowsQueue(t *testing.T) {
 		t.Fatalf("待发送面板应在输入框上方:面板底 %.1f,输入框顶 %.1f", queue.Y+queue.H, input.Y)
 	}
 
-	if err := tt.Click("移除排队消息"); err != nil {
-		t.Fatalf("移除排队消息失败: %v", err)
+	if err := tt.Click("撤回排队消息"); err != nil {
+		t.Fatalf("撤回排队消息失败: %v", err)
 	}
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
@@ -82,7 +88,9 @@ func TestQueueDoesNotSqueezeComposer(t *testing.T) {
 }
 
 // busyComposerApp 造一个正在生成、已经绑定机器人的会话，用来走真实的
-// 输入框按键与按钮排队路径（App 层 Send 测试直接改 Draft，不经过编辑器）。
+// 输入框按键与按钮插话路径（App 层 Send 测试直接改 Draft，不经过编辑器）。
+// 夹具无引擎:插话注入失败明示后排队兜底,队列断言即兜底落点;
+// 注入成功路径由 app 层 TestSendSteerMainInjectsOrQueuesWithNotice 守。
 func busyComposerApp(t *testing.T) *app.App {
 	t.Helper()
 	a := baseApp(t)
@@ -93,17 +101,18 @@ func busyComposerApp(t *testing.T) *app.App {
 	return a
 }
 
-// TestComposerQueuesTypedMessageWithShortcut 守住真实键盘路径：默认
-// Cmd/Ctrl+Enter 排队，取的是编辑器里此刻的文本而不是上一帧的旧绑定值；
-// 输入后立刻按快捷键（中间不插 Frame）也必须把「测试」完整排进队列并清空输入框。
-func TestComposerQueuesTypedMessageWithShortcut(t *testing.T) {
+// TestComposerSteerTypedMessageWithShortcut 守住真实键盘路径：生成中
+// 默认 Cmd/Ctrl+Enter 插话(提示明示插话不排队)，取的是编辑器里此刻
+// 的文本而不是上一帧的旧绑定值；输入后立刻按快捷键（中间不插 Frame）
+// 也必须把「测试」完整送出并清空输入框(无引擎注入失败排队兜底)。
+func TestComposerSteerTypedMessageWithShortcut(t *testing.T) {
 	a := busyComposerApp(t)
 	u := ui.New(a)
 	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("Cmd/Ctrl+Enter 排队") {
-		t.Fatalf("默认发送方式应提示 Ctrl/Cmd+Enter 排队: %v", tt.Texts())
+	if !tt.HasText("Cmd/Ctrl+Enter 插话") {
+		t.Fatalf("生成中默认应提示 Ctrl/Cmd+Enter 插话: %v", tt.Texts())
 	}
 	area, ok := tt.AccessByRole(mygoui.RoleTextField, "给 小A 发消息")
 	if !ok {
@@ -117,7 +126,7 @@ func TestComposerQueuesTypedMessageWithShortcut(t *testing.T) {
 	tt.Frame()
 	queue := a.Sessions[0].Queue
 	if len(queue) != 1 || queue[0] != "测试" {
-		t.Fatalf("Cmd/Ctrl+Enter 应立即把「测试」排入队列, 实际 %+v（草稿 %q）", queue, a.Draft)
+		t.Fatalf("Cmd/Ctrl+Enter 插话注入失败应排队兜底「测试」, 实际 %+v（草稿 %q）", queue, a.Draft)
 	}
 	if a.Draft != "" {
 		t.Fatalf("入队后应清空绑定草稿: %q", a.Draft)
@@ -130,14 +139,23 @@ func TestComposerQueuesTypedMessageWithShortcut(t *testing.T) {
 	}
 }
 
-// TestComposerQueuesWithButtonWhileBusy 守住生成中带草稿时发送按钮变成
-// 「加入排队」：点击立即入队，同时仍保留独立的「停止生成」按钮。
-func TestComposerQueuesWithButtonWhileBusy(t *testing.T) {
+// TestComposerSteerButtonWhileBusy 守住生成中带草稿时发送键作
+// 「插话」：点击按 chip 去向 steer(无引擎注入失败排队兜底)，
+// 同时仍保留独立的「停止生成」按钮;chip 明示去向可改道。
+func TestComposerSteerButtonWhileBusy(t *testing.T) {
 	a := busyComposerApp(t)
 	u := ui.New(a)
 	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	tt.Frame()
+	// 发送键始终在:生成中无草稿也是「插话」键(禁用),不变
+	// 停止/排队键;停止是独立入口。
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "插话"); !ok {
+		t.Fatalf("生成中无草稿也应保留插话发送键: %v", tt.AccessAll())
+	}
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "停止生成"); !ok {
+		t.Fatal("生成中应有独立停止入口")
+	}
 	area, ok := tt.AccessByRole(mygoui.RoleTextField, "给 小A 发消息")
 	if !ok {
 		t.Fatal("找不到正在生成会话的输入框")
@@ -146,21 +164,24 @@ func TestComposerQueuesWithButtonWhileBusy(t *testing.T) {
 	tt.Type("测试")
 	tt.Frame()
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mygoui.RoleButton, "加入排队"); !ok {
-		t.Fatalf("生成中输入文字后应显示可点击的「加入排队」按钮: %v", tt.AccessAll())
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "插话"); !ok {
+		t.Fatalf("生成中输入文字后应显示可点击的「插话」按钮: %v", tt.AccessAll())
 	}
 	if _, ok := tt.AccessByRole(mygoui.RoleButton, "停止生成"); !ok {
-		t.Fatal("显示加入排队时仍应保留独立的停止生成按钮")
+		t.Fatal("显示插话时仍应保留独立的停止生成按钮")
+	}
+	if !tt.HasText("去向:插话注入当前轮 · 下一步读到") {
+		t.Fatalf("chip 应明示默认插话去向: %v", tt.Texts())
 	}
 	shot(t, tt, "composer-busy-typed.png")
-	if err := tt.Click("加入排队"); err != nil {
-		t.Fatalf("点加入排队失败: %v", err)
+	if err := tt.Click("插话"); err != nil {
+		t.Fatalf("点插话失败: %v", err)
 	}
 	tt.Frame()
 	tt.Frame()
 	queue := a.Sessions[0].Queue
 	if len(queue) != 1 || queue[0] != "测试" {
-		t.Fatalf("点加入排队应立即入队: %+v（草稿 %q）", queue, a.Draft)
+		t.Fatalf("点插话注入失败应排队兜底: %+v（草稿 %q）", queue, a.Draft)
 	}
 	if a.Draft != "" {
 		t.Fatalf("入队后应清空草稿: %q", a.Draft)
@@ -169,10 +190,31 @@ func TestComposerQueuesWithButtonWhileBusy(t *testing.T) {
 		t.Fatalf("入队后应显示待发送面板: %v", tt.Texts())
 	}
 	if _, ok := tt.AccessByRole(mygoui.RoleButton, "停止生成"); !ok {
-		t.Fatal("入队清空输入后仍应保留停止生成按钮")
+		t.Fatal("插话清空输入后仍应保留停止生成按钮")
 	}
-	if _, ok := tt.AccessByRole(mygoui.RoleButton, "加入排队"); ok {
-		t.Fatal("草稿已清空时不应继续显示加入排队按钮")
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "插话"); !ok {
+		t.Fatal("草稿清空后发送键仍应在(禁用态),不消失不变停止键")
 	}
 	shot(t, tt, "composer-queued.png")
+}
+
+// TestComposerQueueStripShowsSteerLog 守住队列条展示已插话条目:
+// 发送后消息进队列条可见状态与去向(已注入当前轮),与排队
+// 条目同条,不挂钩发送按钮。
+func TestComposerQueueStripShowsSteerLog(t *testing.T) {
+	a := busyComposerApp(t)
+	a.Sessions[0].Messages[0].Parts = []app.Part{
+		{Kind: app.PartContext, Text: "插话", Detail: "【用户插话】重点看移动端\n(用户在生成中插话)"},
+	}
+	a.Sessions[0].Queue = []string{"排队的一条"}
+	u := ui.New(a)
+	tt := hostui.NewTester(u.Root(), 1000, 820)
+	tt.Frame()
+	tt.Frame()
+	for _, want := range []string{"待发送 1 条 · 已插话 1 条", "重点看移动端",
+		"已注入当前轮 · 下一步读到", "排队的一条", "排队中 · 本轮结束后发送"} {
+		if !tt.HasText(want) {
+			t.Fatalf("队列条应显示 %q: %v", want, tt.Texts())
+		}
+	}
 }

@@ -1099,12 +1099,30 @@ func (a *App) Send() {
 		// 托管任务会话由宿主写入；用户输入必须先「接管」，当前版本不支持。
 		return
 	}
-	// 批3 路由:生成中/后台子代理运行时按 chip 判定去向
-	// (steer/续聊/等完成),其余走原发送/排队路径。steer/
-	// 续聊失败保留草稿并明示,不静默改走排队冒充送达。
+	// 批3 路由:生成中/后台子代理运行时按 chip 判定去向。
+	// 去阻塞默认 steer:插话注入当前轮/发给运行中子代理,
+	// 不确定也 steer(chip 明示可改道);只有明说等结果或
+	// 改道选排队才排队。子代理 steer/续聊失败保留草稿并
+	// 明示;插话注入失败明示通知后排队兜底,不丢消息、
+	// 不冒充已送达当前轮。
 	if len(images) == 0 {
 		if route, show := a.RouteFor(); show {
 			switch route.Kind {
+			case RouteSteerMain:
+				if err := a.InsertContext(s.ID, steerMainText(text), "插话"); err != nil {
+					a.BotNotice(s.BotID, "插话未送达当前轮",
+						"注入失败("+err.Error()+"),已改为排队,本轮结束后发送。", "warning")
+					a.Enqueue(text)
+					a.ClearRouteOverride()
+					if !s.Running() && a.Engine != nil {
+						a.drainQueue(s, a.Engine) // 本轮刚结束的竞态立即发
+					}
+					return
+				}
+				a.Draft = ""
+				a.ClearRouteOverride()
+				a.persist()
+				return
 			case RouteSteer:
 				if _, err := a.SteerSubagent(s.ID, route.Turn, route.ToolID, text); err != nil {
 					return // 草稿保留,送达状态已明示,用户可改道
@@ -1124,11 +1142,23 @@ func (a *App) Send() {
 					a.persist()
 					return
 				}
-				// 主轮运行中续聊互斥:明示降级排队,下一轮由
-				// 编排者续派同一子会话,不并发写子会话。
-				s.PendingContext = append(s.PendingContext,
-					"【用户想续聊已结束子代理「"+route.Title+"」(子会话 "+route.ChildSessionID+"),主轮运行中已排队】下一轮请续派同一子会话处理排队消息。")
-				a.Enqueue(text)
+				// 主轮运行中不能直发子会话(可能正续派同一
+				// 子会话,并发写互斥):插话注入当前轮请其续派
+				// 同一子会话,不排队等主轮结束;注入失败才明示
+				// 降级排队+待注入说明,不静默丢。
+				steer := "【用户插话 · 续聊子代理】用户想续聊已结束子代理「" + route.Title +
+					"」(子会话 " + route.ChildSessionID + "):" + text +
+					"\n请续派同一子会话处理(优先 async=true 异步派发后释放本轮),不要并发直写子会话,也不要等本轮结束才处理。"
+				if err := a.InsertContext(s.ID, steer, "插话"); err != nil {
+					a.BotNotice(s.BotID, "插话未送达当前轮",
+						"注入失败("+err.Error()+"),续聊消息已改为排队。", "warning")
+					s.PendingContext = append(s.PendingContext,
+						"【用户想续聊已结束子代理「"+route.Title+"」(子会话 "+route.ChildSessionID+"),主轮运行中已排队】下一轮请续派同一子会话处理排队消息。")
+					a.Enqueue(text)
+				} else {
+					a.Draft = ""
+					a.persist()
+				}
 				a.ClearRouteOverride()
 				return
 			case RouteQueueWait:
@@ -1161,6 +1191,151 @@ func (a *App) Send() {
 	a.Draft = ""
 	a.DraftImages = nil
 	a.sendText(s, text, images)
+}
+
+// steerMainText 是插话注入当前轮的文案:明示这是用户生成中
+// 插话、与本轮关系由当前轮判断——相关并入调整,不相关的新
+// 任务异步派发后台,不许排队占会话等整轮结束。
+func steerMainText(text string) string {
+	return "【用户插话】" + text +
+		"\n(用户在生成中插话,不是新一轮:与本轮相关就并入调整当前工作;" +
+		"是简单问答就下一步直接答;是无关新任务就用 subagent async=true 异步派发后台处理后继续/收尾本轮," +
+		"不要让它排队等本轮结束。已处理/已派发在正文里一句话明示。)"
+}
+
+// robotTurnBackgroundAfter 是机器人模式主轮自动转后台阈值:
+// 主轮自己跑超过它还没释放会话,就注入转后台指令(见
+// maybeBackgroundRobotTurn)。变量供测试缩短。
+var robotTurnBackgroundAfter = 60 * time.Second
+
+// robotTurnBackgroundSteps 是步数软闸:机器人主轮非子代理工具
+// 调用达此数还没释放会话,注入转派发提醒(与时长闸共用两次
+// 上限)。软闸只注入提醒,不硬停轮、不拒绝工具。变量供测试调。
+var robotTurnBackgroundSteps = 10
+
+// robotDispatchDiscipline 是机器人模式每轮随发送文本带给
+// 模型的快速派发纪律(Jessica 口径:主会话快速处理后就派发
+// 出去,不长跑主轮)。挂在 sendToBot:桌面/排队排空/重新
+// 生成同口径,不进 preamble 注册表(三路径 preamble 逐字
+// 一致口径不动),也不占待注入上下文的确认/回滚语义;
+// 网关(移动端)轮次不经 sendToBot,是已知边界。
+const robotDispatchDiscipline = "【主会话快速派发纪律】机器人模式主轮只做快速判断:先一两句回复确认," +
+	"然后把长任务/多步执行用 subagent async=true 派发出去并结束本轮释放会话;" +
+	"只有简单问答、或一两步能完的小事才在主轮直接做。不要在主轮长跑探索/执行占着会话;" +
+	"派发 prompt 自带目标、范围、现状与验收。主轮步数/时长超阈值宿主会注入转派发软提醒(不硬停)。"
+
+// armRobotTurnBackground 在机器人模式一轮派出后挂转后台
+// 定时器:到时该轮仍在生成则注入转后台指令;已结束空操作。
+// 定时器只挂一次/轮(注入成功后由 maybeBackgroundRobotTurn
+// 按上限再挂一次强提醒),不常驻轮询。
+func (a *App) armRobotTurnBackground(s *Session, m *Message) {
+	a.armRobotTurnBackgroundAfter(s, m, robotTurnBackgroundAfter)
+}
+
+// armRobotTurnBackgroundAfter 阈值在挂定时器时捕获:定时器
+// goroutine 与再挂都不再读包级变量(测试改阈值无竞态)。
+func (a *App) armRobotTurnBackgroundAfter(s *Session, m *Message, after time.Duration) {
+	if s == nil || m == nil || s.TaskID != 0 ||
+		NormalizeExecMode(m.ExecMode) != ExecModeRobot {
+		return
+	}
+	if _, ok := a.Engine.(BotTurnContextEngine); !ok {
+		return // 引擎不支持带轮注入时挂了也送不到,不假装会转后台
+	}
+	sessionID, turn := s.ID, m.ID
+	time.AfterFunc(after, func() {
+		a.apply(func() { a.maybeBackgroundRobotTurnAfter(sessionID, turn, after) })
+	})
+}
+
+// maybeBackgroundRobotTurn 是主轮超阈值自动转后台的落点。
+//
+// 机制边界(明示,不假成功):宿主没有把运行中的主轮整体迁
+// 到后台的引擎 API——主轮就是 agent 会话的一轮,Cancel 只会
+// 掐死它,异步子代理派发也只有模型调 subagent async=true
+// 一条路,宿主不能代派新子代理。最接近的真实现是超阈值后
+// 向当前轮注入转后台指令:剩余工作异步派发、简短说明后结
+// 束本轮释放会话,完成结论经既有收件箱/PendingContext 回
+// 送。释放取决于模型下一步照做;正在跑的单个长工具调用要
+// 等它返回、下一步组上下文时才读到注入。注入失败(引擎不
+// 支持带轮注入等)发通知明示本轮仍在前台,不冒充已转后台。
+// 同一轮最多注入两次(第二次强提醒),过程行「转后台」计数
+// 即去重标记,落盘可回看。
+func (a *App) maybeBackgroundRobotTurn(sessionID, turn int) bool {
+	return a.maybeBackgroundRobotTurnAfter(sessionID, turn, robotTurnBackgroundAfter)
+}
+
+func (a *App) maybeBackgroundRobotTurnAfter(sessionID, turn int, after time.Duration) bool {
+	s := a.SessionByID(sessionID)
+	if s == nil || s.TaskID != 0 || currentTurnID(s) != turn {
+		return false
+	}
+	var m *Message
+	for _, msg := range s.Messages {
+		if msg != nil && msg.ID == turn {
+			m = msg
+		}
+	}
+	if m == nil || NormalizeExecMode(m.ExecMode) != ExecModeRobot {
+		return false
+	}
+	sent := 0
+	for _, part := range m.Parts {
+		if part.Kind == PartContext && part.Text == "转后台" {
+			sent++
+		}
+	}
+	if sent >= 2 {
+		return false
+	}
+	text := "【转后台】本轮已在主会话运行超过 " + after.String() +
+		",机器人模式应先回复后后台执行、释放会话:立即把剩余工作用 subagent async=true 异步派发" +
+		"(已派发的不要重复派发;剩余只是收尾/验证就直接收尾),派发 prompt 须自带目标、范围、现状与验收" +
+		"(子代理看不到本轮未落盘上下文),然后用一两句说明已转后台及子任务名并结束本轮," +
+		"不要继续在主轮长跑探索/执行。完成结论会经收件箱/下一轮上下文回送。"
+	if sent == 1 {
+		text = "【转后台 · 再次提醒】本轮仍未释放会话:不要再调用探索/执行工具," +
+			"立即把剩余工作 subagent async=true 异步派发(已派发勿重复)并结束本轮;" +
+			"实在无法派发就在正文里明示阻塞原因后结束本轮,不要继续占着会话长跑。"
+	}
+	key := fmt.Sprintf("background:%d:%d:%d", sessionID, turn, sent+1)
+	if err := a.InsertContextForTurn(sessionID, turn, text, "转后台", key); err != nil {
+		a.BotNotice(s.BotID, "自动转后台未送达",
+			"本轮超阈值但注入失败("+err.Error()+"),仍在前台运行;可插话调整或停止本轮。", "warning")
+		return false
+	}
+	// 模型没照做仍占会话时再提醒一次(上限两次,见上)。
+	a.armRobotTurnBackgroundAfter(s, m, after)
+	return true
+}
+
+// maybeBackgroundRobotTurnBySteps 是步数软闸落点:机器人主轮
+// 非子代理工具调用数达阈值(第二次提醒达两倍)仍未释放会话,
+// 注入转派发提醒。子代理派发本身不计数——派发正是期望动作。
+// 只提醒不硬停:不取消轮次、不拒绝后续工具。
+func (a *App) maybeBackgroundRobotTurnBySteps(s *Session, m *Message) bool {
+	if s == nil || m == nil || !m.Streaming ||
+		NormalizeExecMode(m.ExecMode) != ExecModeRobot {
+		return false
+	}
+	if _, ok := a.Engine.(BotTurnContextEngine); !ok {
+		return false
+	}
+	steps, sent := 0, 0
+	for _, c := range m.Tools {
+		if c != nil && !strings.EqualFold(c.Name, "subagent") {
+			steps++
+		}
+	}
+	for _, part := range m.Parts {
+		if part.Kind == PartContext && part.Text == "转后台" {
+			sent++
+		}
+	}
+	if steps < robotTurnBackgroundSteps*(sent+1) {
+		return false
+	}
+	return a.maybeBackgroundRobotTurn(s.ID, m.ID)
 }
 
 // Enqueue 把一条消息排进当前会话的待发送队列(不立刻交给机器人)。
@@ -1567,7 +1742,18 @@ func (a *App) stopTurnWith(s *Session, cancelEngine, release bool) bool {
 // opts(桌面/重新生成/续跑恢复)。
 func (a *App) sendToBot(s *Session, text string, images []ImageAttachment, opts turnStartOptions) error {
 	ctx := a.beginTurn(s, text, opts)
-	return a.dispatchTurn(ctx, images)
+	if NormalizeExecMode(ctx.Message.ExecMode) == ExecModeRobot {
+		// 快速派发纪律只进模型看到的发送文本,不改用户消息
+		// 记录与契约目标(beginTurn 已按原话建契约)。
+		ctx.Text = text + "\n\n" + robotDispatchDiscipline
+	}
+	if err := a.dispatchTurn(ctx, images); err != nil {
+		return err
+	}
+	// 机器人模式主轮超阈值自动转后台(注入派发指令释放会话,
+	// 边界见 maybeBackgroundRobotTurn);派出成功才挂定时器。
+	a.armRobotTurnBackground(s, ctx.Message)
+	return nil
 }
 
 // Regenerate 丢掉最后一条回复，按同一个问题再问一次机器人。
@@ -2512,6 +2698,9 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		// 立即收敛汇报，忙碌时攒着合并。
 		a.recordSubagentInbox(s, m, call)
 		a.FlushInbox()
+		// 步数软闸:机器人主轮自己跑太多步还没派发/释放,
+		// 注入转派发提醒(不硬停,见 maybeBackgroundRobotTurn)。
+		a.maybeBackgroundRobotTurnBySteps(s, m)
 	})
 }
 

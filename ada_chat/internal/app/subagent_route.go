@@ -2,15 +2,22 @@ package app
 
 // 批3 路由判断:生成中/后台子代理运行时用户再发,先判定去向
 // 并在输入区上方 chip 明示,可改道。规则优先、可解释(每条
-// 判定带 Reason),不确定时保守排队/新轮,不误 steer。
+// 判定带 Reason)。去阻塞口径:生成中再发默认 steer——注入
+// 当前轮(steerMain,下一步读到)或发给运行中子代理,不再
+// 「去向不明确保守排队」;不确定也 steer,chip 明示默认目标
+// 与可改道(改道里保留排队/新任务/直答)。只有明说等结果
+// (queueWait)与用户改道选排队时才排队。
 //
-// 五类去向:
+// 去向:
+//   - steerMain:插话注入当前轮(session/inject,下一步读到);
 //   - steer:补充纠正 → 送达对应运行中子代理;
-//   - continue:指名已结束子代理 → 续聊同一子会话;
-//   - newTask:新独立任务 → 新一轮(机器人模式由编排者异步派发);
-//   - direct:简单问答 → 新一轮直答(不派子代理的口径进 preamble);
-//   - queueWait:依赖子任务结果 → 排队绑定 taskId,完成触发;
-//   - queue:保守默认 → 生成中排队/空闲新轮,不猜。
+//   - continue:指名已结束子代理 → 续聊同一子会话(主轮忙时
+//     插话注入请当前轮续派,不排队等主轮结束);
+//   - newTask:新独立任务 → 空闲新一轮(忙时默认 steerMain,
+//     当前轮无关时应异步派发,见 Send 插话文案);
+//   - direct:简单问答 → 空闲新一轮直答(忙时 steerMain);
+//   - queueWait:明说依赖子任务结果 → 排队绑定 taskId;
+//   - queue:仅用户改道选择 → 生成中排队/空闲新轮。
 //
 // 判定只在「父轮生成中或有活跃子代理」时介入;完全空闲且无
 // 子代理时不判定(普通发送),chip 不出现。
@@ -24,6 +31,7 @@ import (
 type RouteKind string
 
 const (
+	RouteSteerMain RouteKind = "steerMain"
 	RouteSteer     RouteKind = "steer"
 	RouteContinue  RouteKind = "continue"
 	RouteNewTask   RouteKind = "newTask"
@@ -52,6 +60,8 @@ type RouteDecision struct {
 // Label 是 chip 主文案:去向一句话。
 func (d RouteDecision) Label() string {
 	switch d.Kind {
+	case RouteSteerMain:
+		return "插话注入当前轮 · 下一步读到"
 	case RouteSteer:
 		return "发给运行中的「" + d.Title + "」"
 	case RouteContinue:
@@ -188,35 +198,43 @@ func (a *App) RouteFor() (RouteDecision, bool) {
 		return false
 	}
 
-	// 1. 依赖结果:等完成再发,绑定对应子任务。
+	// 1. 依赖结果:明说等完成再发,绑定对应子任务;未指名
+	// 默认绑定最近活跃的,chip 明示可改道(这是用户明说等,
+	// 不是保守排队)。
 	if len(active) > 0 && containsAny(routeDependMarks) {
 		target := match(active)
-		if target == nil && len(active) == 1 {
-			target = &active[0]
+		uncertain := false
+		if target == nil {
+			target = &active[len(active)-1]
+			uncertain = len(active) > 1
 		}
-		if target != nil {
-			d.Kind, d.Turn, d.ToolID, d.ChildSessionID, d.Title =
-				RouteQueueWait, target.turn, target.toolID, target.childID, target.title
-			d.TaskKey = firstNonEmptyStr(target.taskID, target.toolID)
-			d.Reason = "提到等子任务结果,排队绑定完成后自动发送"
-			return d, true
+		d.Kind, d.Turn, d.ToolID, d.ChildSessionID, d.Title =
+			RouteQueueWait, target.turn, target.toolID, target.childID, target.title
+		d.TaskKey = firstNonEmptyStr(target.taskID, target.toolID)
+		if uncertain {
+			d.Reason = "提到等子任务结果但未指名,先绑定最近运行中的子任务完成后发送;点 chip 可改道"
+		} else {
+			d.Reason = "提到等子任务结果,排队绑定完成后自动发送;点 chip 可改道"
 		}
+		return d, true
 	}
 	// 2. 补充纠正:steer 对应运行中子代理。多个活跃且指名
-	// 不清时不猜,落保守排队(chip 可改道选目标)。
+	// 不清时不排队等:默认发给最近活跃的子代理,chip 明示
+	// 不确定与可改道选其它目标/排队。
 	if len(active) > 0 && containsAny(routeCorrectionMarks) {
 		target := match(active)
-		if target == nil && len(active) == 1 {
-			target = &active[0]
+		uncertain := false
+		if target == nil {
+			target = &active[len(active)-1]
+			uncertain = len(active) > 1
 		}
-		if target != nil {
-			d.Kind, d.Turn, d.ToolID, d.ChildSessionID, d.Title =
-				RouteSteer, target.turn, target.toolID, target.childID, target.title
-			d.Reason = "补充/纠正口吻,送达运行中的子代理下一步读到"
-			return d, true
+		d.Kind, d.Turn, d.ToolID, d.ChildSessionID, d.Title =
+			RouteSteer, target.turn, target.toolID, target.childID, target.title
+		if uncertain {
+			d.Reason = "补充/纠正口吻但未指名,先发给最近运行中的子代理;点 chip 可改道其它目标或排队"
+		} else {
+			d.Reason = "补充/纠正口吻,送达运行中的子代理下一步读到;点 chip 可改道"
 		}
-		d.Kind = RouteQueue
-		d.Reason = "像补充纠正但有多个运行中子代理且未指名,不猜目标;点 chip 可改道"
 		return d, true
 	}
 	// 3. 指名已结束子代理+继续口吻:续聊同一子会话。
@@ -226,25 +244,44 @@ func (a *App) RouteFor() (RouteDecision, bool) {
 		d.Reason = "指名已结束子任务并要求继续,续聊同一子会话带上下文"
 		return d, true
 	}
-	// 4. 简单问答:短句+问号/疑问词且无任务动词,直答不派。
+	// 4. 简单问答:短句+问号/疑问词且无任务动词。空闲直答
+	// 不派;生成中插话注入当前轮下一步直答,不排队等整轮。
 	if isSimpleQuestion(text) && !containsAny(routeTaskMarks) {
-		d.Kind = RouteDirect
-		d.Reason = "简单问答,新一轮直接回答不派子代理"
+		if busy {
+			d.Kind, d.Turn = RouteSteerMain, currentTurnID(s)
+			d.Reason = "简单问答,插话注入当前轮下一步直接回答;点 chip 可改道排队/新一轮"
+		} else {
+			d.Kind = RouteDirect
+			d.Reason = "简单问答,新一轮直接回答不派子代理;点 chip 可改道"
+		}
 		return d, true
 	}
-	// 5. 新独立任务:任务动词或长文本,新一轮派发。
+	// 5. 新独立任务:任务动词或长文本。空闲新一轮派发;生成
+	// 中默认插话注入当前轮——与本轮相关就并入,无关由当前
+	// 轮异步派发子代理(插话文案明示),不排队占会话;chip
+	// 可改道排队等本轮结束再新开一轮。
 	if containsAny(routeTaskMarks) || len([]rune(text)) >= 40 {
-		d.Kind = RouteNewTask
-		d.Reason = "新独立任务,新一轮处理(机器人模式异步派发)"
+		if busy {
+			d.Kind, d.Turn = RouteSteerMain, currentTurnID(s)
+			d.Reason = "新任务,先插话注入当前轮:相关并入、无关异步派发后台;点 chip 可改道排队"
+		} else {
+			d.Kind = RouteNewTask
+			d.Reason = "新独立任务,新一轮处理(机器人模式异步派发);点 chip 可改道"
+		}
 		return d, true
 	}
-	// 6. 保守默认:生成中排队;空闲但后台运行时新轮,不误 steer。
-	d.Kind = RouteQueue
+	// 6. 不确定默认 steer,不保守排队:生成中注入当前轮;
+	// 主轮空闲但后台子代理运行时发给最近活跃子代理。chip
+	// 明示不确定,改道保留排队/新任务/直答。
 	if busy {
-		d.Reason = "去向不明确,保守排队本轮结束后发送;点 chip 可改道"
-	} else {
-		d.Reason = "去向不明确,保守新一轮发送不误发给子代理;点 chip 可改道"
+		d.Kind, d.Turn = RouteSteerMain, currentTurnID(s)
+		d.Reason = "去向不明确,先插话注入当前轮下一步读到;点 chip 可改道排队/新任务"
+		return d, true
 	}
+	target := &active[len(active)-1]
+	d.Kind, d.Turn, d.ToolID, d.ChildSessionID, d.Title =
+		RouteSteer, target.turn, target.toolID, target.childID, target.title
+	d.Reason = "去向不明确,先发给最近运行中的子代理;点 chip 可改道新一轮/排队"
 	return d, true
 }
 
@@ -264,6 +301,19 @@ func isSimpleQuestion(text string) bool {
 	return false
 }
 
+// currentTurnID 是当前生成轮的 assistant 消息 id(steerMain
+// 目标坐标);不在生成时为 0。
+func currentTurnID(s *Session) int {
+	if s == nil || len(s.Messages) == 0 {
+		return 0
+	}
+	last := s.Messages[len(s.Messages)-1]
+	if last.Role == RoleAssistant && last.Streaming {
+		return last.ID
+	}
+	return 0
+}
+
 // RouteOptions 列出可改道的全部去向(chip 展开行):每个活跃
 // 子代理 steer/等完成、最近已结束续聊、新任务/直答/排队。
 func (a *App) RouteOptions() []RouteDecision {
@@ -274,6 +324,12 @@ func (a *App) RouteOptions() []RouteDecision {
 	}
 	base := RouteDecision{SessionID: s.ID, Draft: text, Overridden: true}
 	var out []RouteDecision
+	if s.Running() {
+		d := base
+		d.Kind, d.Turn = RouteSteerMain, currentTurnID(s)
+		d.Reason = "改道:插话注入当前轮"
+		out = append(out, d)
+	}
 	subs := routeSubagentsOf(s)
 	for _, r := range subs {
 		if !r.active {
