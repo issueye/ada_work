@@ -9,7 +9,7 @@
   ],
   "trust": "builtin",
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": "ui",
     "entry": "PetBuddy",
     "components": [

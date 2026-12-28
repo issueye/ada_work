@@ -20,7 +20,7 @@ func writeFakePlugin(t *testing.T, dir string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"id":"todo-panel","version":"0.1.0","kind":"ui","ui":{"apiVersion":1,"entry":"TodoCard"}}`
+	manifest := `{"id":"todo-panel","version":"0.1.0","kind":"ui","ui":{"apiVersion":2,"entry":"TodoCard"}}`
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestOptionalUIInBuiltinRootRuntimeToggle(t *testing.T) {
 	}
 	manifest := `{
   "id": "optional-weather", "name": "可选天气", "version": "0.1.0", "kind": "ui", "caps": ["ui"],
-  "ui": {"apiVersion": 1, "dir": ".", "entry": "OptionalWeather", "components": ["OptionalWeather"],
+  "ui": {"apiVersion": 2, "dir": ".", "entry": "OptionalWeather", "components": ["OptionalWeather"],
          "slots": [{"slot": "composer.above.right", "component": "OptionalWeather"}], "capabilities": []}
 }`
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {

@@ -120,7 +120,7 @@ func TestDiagnoseUndeclaredPermissions(t *testing.T) {
 	m, err := plugin.Parse([]byte(`{
 		"id":"demo","version":"0.1.0","kind":"ts","entry":"plugin.ts",
 		"inject":{"required":["tools"]},"host":[],"caps":["fs.write"],
-		"ui":{"apiVersion":1,"dir":"ui","entry":"Card","components":["Card"],
+		"ui":{"apiVersion":2,"dir":"ui","entry":"Card","components":["Card"],
 		"slots":[{"slot":"page.main","component":"Card"}],"capabilities":[]}
 	}`), dir)
 	if err != nil {
@@ -160,7 +160,7 @@ func TestCompileSourceUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"plugin.json": `{"id":"demo","version":"0.1.0","kind":"ts","entry":"plugin.ts","inject":{"required":["tools"]},"host":[],"ui":{"apiVersion":1,"dir":"ui","entry":"Card","components":["Card"],"slots":[{"slot":"page.main","component":"Card"}]}}`,
+		"plugin.json": `{"id":"demo","version":"0.1.0","kind":"ts","entry":"plugin.ts","inject":{"required":["tools"]},"host":[],"ui":{"apiVersion":2,"dir":"ui","entry":"Card","components":["Card"],"slots":[{"slot":"page.main","component":"Card"}]}}`,
 		"plugin.ts":   "export function apply(ctx:any){}\n",
 		"ui/Card.tsx": "export default { name:'Card' }\n",
 	}

@@ -200,7 +200,7 @@ export function apply(ctx, config) {
   "kind": "ui",
   "caps": ["ui"],
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "entry": "HelloCard",
     "slots": [{ "slot": "panel.right", "component": "HelloCard", "order": 10 }],
     "capabilities": ["host.sessions.current"]

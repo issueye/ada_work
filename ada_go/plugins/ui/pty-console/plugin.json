@@ -18,7 +18,7 @@
     "host.pty.*"
   ],
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": "ui",
     "entry": "PtyConsole",
     "components": [

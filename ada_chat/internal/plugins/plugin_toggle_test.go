@@ -27,7 +27,7 @@ func TestDisabledPluginSkippedAtLoad(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{
   "id": "skipme", "version": "0.1.0", "kind": "ui",
-  "ui": {"apiVersion": 1, "dir": ".", "entry": "Skip", "components": ["Skip"],
+  "ui": {"apiVersion": 2, "dir": ".", "entry": "Skip", "components": ["Skip"],
          "slots": [{"slot": "panel.right", "component": "Skip"}], "capabilities": []}
 }`), 0o644); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestEnableDisabledPluginWithQueuedDispatch(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{
   "id": "skipme", "name": "跳过测试", "version": "0.1.0", "kind": "ui", "caps": ["ui"],
-  "ui": {"apiVersion": 1, "dir": ".", "entry": "Skip", "components": ["Skip"],
+  "ui": {"apiVersion": 2, "dir": ".", "entry": "Skip", "components": ["Skip"],
          "slots": [{"slot": "panel.right", "component": "Skip"}], "capabilities": []}
 }`), 0o644); err != nil {
 		t.Fatal(err)

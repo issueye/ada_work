@@ -59,7 +59,7 @@ func writeTSPlugin(t *testing.T) (dir string, raw []byte, digest string) {
 
 func writeSignature(t *testing.T, dir, keyID, digest string, sig []byte) {
 	t.Helper()
-	body := install.Signature{KeyID: keyID, Algo: "ed25519", Digest: digest, Signature: base64.StdEncoding.EncodeToString(sig)}
+	body := install.Signature{Format: 3, KeyID: keyID, Algo: "ed25519", Digest: digest, Signature: base64.StdEncoding.EncodeToString(sig)}
 	data, err := json.Marshal(body)
 	if err != nil {
 		t.Fatalf("序列化签名失败: %v", err)
@@ -551,7 +551,7 @@ func TestRepoSignature(t *testing.T) {
 	}
 
 	sigBytes := install.SignRepo(priv, data)
-	sig := install.Signature{KeyID: "k1", Algo: "ed25519", Signature: base64.StdEncoding.EncodeToString(sigBytes)}
+	sig := install.Signature{Format: 3, KeyID: "k1", Algo: "ed25519", Signature: base64.StdEncoding.EncodeToString(sigBytes)}
 	sigData, _ := json.Marshal(sig)
 	writeFile(t, repo, install.RepoSignatureFile, string(sigData))
 	if _, err := install.LoadRepoVerified(repo, keys, true); err != nil {
@@ -577,7 +577,7 @@ func TestUpdateFromSignedRepo(t *testing.T) {
 		{ID: "up-demo", Version: "0.2.0", Dir: rel, Digest: digest},
 	}})
 	writeFile(t, repo, install.RepoFile, string(data))
-	sig := install.Signature{KeyID: "k1", Algo: "ed25519", Signature: base64.StdEncoding.EncodeToString(install.SignRepo(priv, data))}
+	sig := install.Signature{Format: 3, KeyID: "k1", Algo: "ed25519", Signature: base64.StdEncoding.EncodeToString(install.SignRepo(priv, data))}
 	sigData, _ := json.Marshal(sig)
 	writeFile(t, repo, install.RepoSignatureFile, string(sigData))
 	info, err := install.UpdateFromRepo(repo, "up-demo", dest, install.Options{RepoKeys: keys, RequireRepoSignature: true})
@@ -610,7 +610,7 @@ func TestFetchRepoIndex(t *testing.T) {
 func TestFetchRepoIndexSigned(t *testing.T) {
 	keys, priv := newKeyRing(t, caps.TrustThirdParty)
 	data := []byte(`{"entries":[{"id":"r-demo","version":"0.2.0","dir":"plugins/r-demo@0.2.0"}]}`)
-	sig := install.Signature{KeyID: "k1", Algo: "ed25519", Signature: base64.StdEncoding.EncodeToString(install.SignRepo(priv, data))}
+	sig := install.Signature{Format: 3, KeyID: "k1", Algo: "ed25519", Signature: base64.StdEncoding.EncodeToString(install.SignRepo(priv, data))}
 	sigData, _ := json.Marshal(sig)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/repo.json", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(data) })

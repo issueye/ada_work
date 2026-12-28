@@ -7,7 +7,7 @@
   "inject": {"required": ["tools"]},
   "caps": ["ui"],
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": "ui",
     "entry": "HelloCard",
     "slots": [

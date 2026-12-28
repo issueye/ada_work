@@ -58,7 +58,7 @@ func writePrebuiltPlugin(t *testing.T, root string) {
   "kind": "ui",
   "caps": ["ui"],
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": "ui",
     "entry": "PreCard",
     "slots": [{"slot": "sidebar.item", "component": "PreCard"}],
@@ -128,12 +128,10 @@ func TestBuildParseBuiltKeepsStyleAndI18n(t *testing.T) {
 	if got.Artifact == nil || got.Artifact.Digest == "" {
 		t.Fatal("预编译装载应带 ui.manifest.json")
 	}
-	verified, err := ap.Verify(uiDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Artifact.Digest != verified.Digest {
-		t.Fatalf("摘要不一致: %s != %s", got.Artifact.Digest, verified.Digest)
+	// legacy format 2 不再是签名对象:ada_plugin Verify 明示失效,
+	// 本地装载只认 compile 的 legacy 自洽校验。
+	if _, err := ap.Verify(uiDir); err == nil {
+		t.Fatal("format 2 产物应被 ada_plugin 明示失效")
 	}
 	want := pkg.Components[0]
 	gotComp := got.Components[0]
@@ -210,12 +208,16 @@ func TestRequireSignatureVerifiesEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	extras, err := ap.ExtrasDigest(root, ap.UICoveredPaths("ui", built), 0, 0)
+	covered := map[string]bool{"ui/" + ap.ArtifactName: true}
+	for _, f := range built.Files {
+		covered["ui/"+f.Name] = true
+	}
+	extras, err := ap.ExtrasDigest(root, covered, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	digest := ap.PayloadDigest("", built.Digest, extras)
-	sig := ap.Signature{KeyID: "k1", Algo: "ed25519", Digest: digest,
+	sig := ap.Signature{Format: ap.SignatureFormat, KeyID: "k1", Algo: "ed25519", Digest: digest,
 		Signature: base64.StdEncoding.EncodeToString(ap.Sign(priv, raw, digest))}
 	sb, _ := json.Marshal(sig)
 	if err := os.WriteFile(filepath.Join(root, ap.SignatureFile), sb, 0o644); err != nil {

@@ -22,7 +22,7 @@ func writeContribPlugin(t *testing.T, root string) string {
 	}
 	manifest := `{
   "id": "contrib-demo", "name": "贡献示例", "version": "0.1.0", "kind": "ui", "caps": ["ui"],
-  "ui": {"apiVersion": 1, "dir": ".", "entry": "ContribEntry", "components": ["ContribEntry"],
+  "ui": {"apiVersion": 2, "dir": ".", "entry": "ContribEntry", "components": ["ContribEntry"],
          "slots": [{"slot": "sidebar.item", "component": "ContribEntry", "title": "贡献"}],
          "capabilities": ["host.report.section", "host.preamble.register", "host.preamble.set"]}
 }`

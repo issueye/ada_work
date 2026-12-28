@@ -21,7 +21,7 @@ const msgDemoJSON = `{
   "version": "0.1.0",
   "kind": "ui",
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": ".",
     "entry": "MsgRow",
     "components": ["MsgRow"],

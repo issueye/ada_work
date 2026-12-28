@@ -7,7 +7,7 @@ import (
 
 func validSpec() *Spec {
 	return &Spec{
-		APIVersion: 1,
+		APIVersion: 2,
 		Dir:        "ui",
 		Entry:      "HelloCard",
 		Components: []string{"HelloCard", "HelloSide"},
@@ -23,7 +23,7 @@ func TestSpecValidateOK(t *testing.T) {
 	if err := validSpec().Validate(); err != nil {
 		t.Fatalf("合法 ui 段被拒绝: %v", err)
 	}
-	if err := (&Spec{APIVersion: 1, Entry: "E", Dir: "."}).Validate(); err != nil {
+	if err := (&Spec{APIVersion: 2, Entry: "E", Dir: "."}).Validate(); err != nil {
 		t.Fatalf("旧布局(dir=.)应合法: %v", err)
 	}
 	if got := validSpec().UIDir(); got != "ui" {
@@ -36,7 +36,7 @@ func TestSpecValidateOK(t *testing.T) {
 
 func TestSpecValidateErrors(t *testing.T) {
 	cases := map[string]func(*Spec){
-		"apiVersion 错": func(s *Spec) { s.APIVersion = 2 },
+		"apiVersion 错": func(s *Spec) { s.APIVersion = 1 },
 		"entry 为空":     func(s *Spec) { s.Entry = "" },
 		"entry 非法":     func(s *Spec) { s.Entry = "a/b" },
 		"dir 越界":       func(s *Spec) { s.Dir = "../x" },
@@ -82,7 +82,7 @@ func TestSpecAllows(t *testing.T) {
 			t.Errorf("Allows(%q) = %v, want %v", cap, got, want)
 		}
 	}
-	star := &Spec{APIVersion: 1, Entry: "E", Capabilities: []string{"*"}}
+	star := &Spec{APIVersion: 2, Entry: "E", Capabilities: []string{"*"}}
 	if !star.Allows("whatever.deep") {
 		t.Fatal("* 应匹配任意能力")
 	}

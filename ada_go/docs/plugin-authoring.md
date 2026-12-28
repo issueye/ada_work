@@ -112,7 +112,7 @@ plugins/<id>/
   "entry": "plugin.ts",
   "inject": { "required": ["tools"] },
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": "ui",
     "entry": "HelloCard",
     "slots": [{ "slot": "sidebar.item", "component": "HelloCard", "order": 10 }],

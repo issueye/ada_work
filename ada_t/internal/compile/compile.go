@@ -35,10 +35,13 @@ import (
 )
 
 // PlanVersion 与 widget 包的契约版本一致(RenderPlan AST 版本)。
-const PlanVersion = ap.PlanVersion
+const PlanVersion = 1
 
-// ArtifactFormat 是 ui.manifest.json 的格式版本(产物清单形状)。
-const ArtifactFormat = ap.ArtifactFormat
+// ArtifactFormat 是 ada_t legacy 预编译清单的格式版本。批2 起签名
+// 对象是 ada_plugin 的 format 3(ada_tsx bundle);这里的 format 2
+// 只服务过渡期本地构建/装载,旧签名已失效,不再进组合摘要验签
+// (见 ada_plugin artifact.go)。新插件请走 ada_tsx 宿主。
+const ArtifactFormat = 2
 
 // Component 是一个 TSX 组件的编译产物。
 type Component struct {
@@ -472,17 +475,60 @@ func DirSignature(dir string) string {
 
 // —— 产物落盘与校验(§5.6 简化版) ——
 
-// FileEntry 是 manifest 的文件表项。
-type FileEntry = ap.FileEntry
+// FileEntry 是 legacy manifest 的文件表项。
+type FileEntry struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+	Bytes  int    `json:"bytes"`
+}
 
-// CompEntry 是 manifest 的组件表项。
-type CompEntry = ap.ComponentEntry
+// CompEntry 是 legacy manifest 的组件表项(plan/module/style/i18n)。
+type CompEntry struct {
+	Name       string `json:"name"`
+	Plan       string `json:"plan"`
+	Module     string `json:"module"`
+	ModuleFile string `json:"moduleFile"`
+	Style      string `json:"style,omitempty"`
+	I18n       string `json:"i18n,omitempty"`
+}
 
 // ModuleEntry 是相对导入模块的产物表项。
-type ModuleEntry = ap.ModuleEntry
+type ModuleEntry struct {
+	Path string `json:"path"`
+	File string `json:"file"`
+}
 
-// Manifest 是组件包清单(ui.manifest.json),形状与 ada_go 共用。
-type Manifest = ap.Manifest
+// Manifest 是 ada_t legacy 组件包清单(ui.manifest.json format 2)。
+// 批2 起它不再是签名对象(ada_plugin format 3 才是);保留只为
+// 过渡期源码插件的本地预编译装载。
+type Manifest struct {
+	Format      int           `json:"format"`
+	PlanVersion int           `json:"planVersion"`
+	Entry       string        `json:"entry"`
+	Components  []CompEntry   `json:"components"`
+	Modules     []ModuleEntry `json:"modules,omitempty"`
+	Files       []FileEntry   `json:"files"`
+	Digest      string        `json:"digest,omitempty"`
+}
+
+// ComputeDigest 是 legacy 摘要(canonical JSON 的 sha256,无域前缀):
+// 只与本包 Build/Verify 自洽,不进签名组合摘要。
+func (m *Manifest) ComputeDigest() (string, error) {
+	type canonical struct {
+		Format      int           `json:"format"`
+		PlanVersion int           `json:"planVersion"`
+		Entry       string        `json:"entry"`
+		Components  []CompEntry   `json:"components"`
+		Modules     []ModuleEntry `json:"modules,omitempty"`
+		Files       []FileEntry   `json:"files"`
+	}
+	raw, err := json.Marshal(canonical{m.Format, m.PlanVersion, m.Entry, m.Components, m.Modules, m.Files})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
 
 // Build 把产物写到 outDir:每个组件 plan/module/style/i18n、相对导入模块、
 // ui.manifest.json。摘要覆盖清单全部字段(不含 digest 自身)。
@@ -566,15 +612,51 @@ func (p *Package) Build(outDir string) (*Manifest, error) {
 	return m, nil
 }
 
-// Verify 校验 outDir 里的产物与 manifest 一致(发布端/安装端共用)。
+// Verify 校验 outDir 里的 legacy 产物与 manifest 一致(文件表
+// 哈希/字节 + 清单摘要)。format 3 产物不走这里:它由 ada_plugin
+// Verify 校验、ada_tsx 宿主装载。
 func Verify(outDir string) (*Manifest, error) {
-	return ap.Verify(outDir)
+	b, err := os.ReadFile(filepath.Join(outDir, ap.ArtifactName))
+	if err != nil {
+		return nil, fmt.Errorf("compile: 读取 %s 失败: %w", ap.ArtifactName, err)
+	}
+	var m Manifest
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("compile: 清单不是合法 JSON: %w", err)
+	}
+	if m.Format != ArtifactFormat {
+		return nil, fmt.Errorf("compile: legacy 产物格式 %d 不支持(本路径只认 %d;format 3 请走 ada_tsx 宿主)", m.Format, ArtifactFormat)
+	}
+	if m.PlanVersion != PlanVersion {
+		return nil, fmt.Errorf("compile: planVersion %d 不支持(当前 %d)", m.PlanVersion, PlanVersion)
+	}
+	want, err := m.ComputeDigest()
+	if err != nil {
+		return nil, err
+	}
+	if m.Digest == "" || m.Digest != want {
+		return nil, fmt.Errorf("compile: %s: 清单 digest 不符", ap.CodeArtifact)
+	}
+	for _, f := range m.Files {
+		if f.Name == "" || strings.ContainsAny(f.Name, `/\:`) || f.Name == "." || f.Name == ".." {
+			return nil, fmt.Errorf("compile: 含非法文件名 %q", f.Name)
+		}
+		raw, err := os.ReadFile(filepath.Join(outDir, f.Name))
+		if err != nil {
+			return nil, fmt.Errorf("compile: 产物 %s 缺失: %w", f.Name, err)
+		}
+		sum := sha256.Sum256(raw)
+		if hex.EncodeToString(sum[:]) != f.SHA256 || len(raw) != f.Bytes {
+			return nil, fmt.Errorf("compile: %s: 产物 %s 摘要/字节数不符", ap.CodeArtifact, f.Name)
+		}
+	}
+	return &m, nil
 }
 
 // ParseBuilt 从 ui.manifest.json + 产物文件复原组件包:
 // 不读 TSX 源码、不编译,只做摘要/文件校验。
 func ParseBuilt(uiDir string) (*Package, error) {
-	m, err := ap.Verify(uiDir)
+	m, err := Verify(uiDir)
 	if err != nil {
 		return nil, err
 	}

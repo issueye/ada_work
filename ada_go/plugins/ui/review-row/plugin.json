@@ -6,7 +6,7 @@
   "trust": "builtin",
   "caps": ["ui"],
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": ".",
     "entry": "ReviewRow",
     "components": ["ReviewRow"],

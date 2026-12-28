@@ -112,7 +112,7 @@ func TestHasUI(t *testing.T) {
 		manifest string
 		want     bool
 	}{
-		"新清单 ui 段":  {`{"id":"ui","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":1,"entry":"E"}}`, true},
+		"新清单 ui 段":  {`{"id":"ui","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":2,"entry":"E"}}`, true},
 		"旧清单无 kind": {`{"id":"old","version":"0.1.0","entry":"E","slots":[]}`, true},
 		"agent 清单":  {`{"id":"tool","version":"0.1.0","kind":"ts","entry":"plugin.ts","inject":{"required":["tools"]}}`, false},
 	}

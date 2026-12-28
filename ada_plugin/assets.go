@@ -174,7 +174,7 @@ func AssetsDigest(assets []Asset) string {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
-// PayloadDigestWithAssets 是组合摘要 v2 的四分量形态:后端/UI/附加/assets 声明。
+// PayloadDigestWithAssets 是组合摘要 v3 的四分量形态:后端/UI/附加/assets 声明。
 //
 // 无 assets(assetsDigest 为 "")时与 PayloadDigest 逐字一致——旧插件的
 // 签名、索引与仓库摘要不因引入 assets 机制而全量失效;有 assets 时
@@ -183,7 +183,7 @@ func PayloadDigestWithAssets(backendDigest, uiDigest, extrasDigest, assetsDigest
 	if assetsDigest == "" {
 		return PayloadDigest(backendDigest, uiDigest, extrasDigest)
 	}
-	sum := sha256.Sum256([]byte("ada-plugin-payload-v2\n" + backendDigest + "\n" +
+	sum := sha256.Sum256([]byte("ada-plugin-payload-v3\n" + backendDigest + "\n" +
 		uiDigest + "\n" + extrasDigest + "\n" + assetsDigest))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }

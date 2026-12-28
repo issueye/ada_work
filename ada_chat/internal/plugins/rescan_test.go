@@ -23,7 +23,7 @@ func writeRescanPlugin(t *testing.T, root, id, version, text string) string {
 	}
 	manifest := `{
   "id": "` + id + `", "name": "重扫测试", "version": "` + version + `", "kind": "ui", "caps": ["ui"],
-  "ui": {"apiVersion": 1, "dir": ".", "entry": "Card", "components": ["Card"],
+  "ui": {"apiVersion": 2, "dir": ".", "entry": "Card", "components": ["Card"],
          "slots": [{"slot": "panel.right", "component": "Card"}], "capabilities": []}
 }`
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {

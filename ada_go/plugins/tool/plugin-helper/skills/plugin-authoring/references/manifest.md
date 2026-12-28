@@ -145,7 +145,7 @@ third-party,所以下表里最低信任高于 third-party 的 caps 写了就装�
 
 ```json
 "ui": {
-  "apiVersion": 1,
+  "apiVersion": 2,
   "dir": "ui",
   "entry": "HelloCard",
   "components": ["HelloCard", "HelloSide"],

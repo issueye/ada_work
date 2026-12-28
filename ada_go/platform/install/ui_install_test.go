@@ -31,11 +31,7 @@ func writeUIArtifacts(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"HelloCard.plan.json":  `{"planVersion":1,"component":"HelloCard"}`,
-		"HelloCard.module.js":  "export default { name: 'HelloCard' }\n",
-		"HelloCard.style.json": `{"hero":{"font-size":20}}`,
-		"HelloCard.i18n.json":  `{"zh-CN":{"hi":"你好"}}`,
-		"dep_util.js":          "export const x = 1\n",
+		ap.BundleName: "moebc-bytes\n",
 	}
 	var entries []ap.FileEntry
 	for name, body := range files {
@@ -47,13 +43,9 @@ func writeUIArtifacts(t *testing.T, dir string) string {
 		}
 	}
 	m := &ap.Manifest{
-		Format: ap.ArtifactFormat, PlanVersion: ap.PlanVersion, Entry: "HelloCard",
-		Components: []ap.ComponentEntry{{
-			Name: "HelloCard", Plan: "HelloCard.plan.json", Module: "HelloCard.tsx.js",
-			ModuleFile: "HelloCard.module.js", Style: "HelloCard.style.json", I18n: "HelloCard.i18n.json",
-		}},
-		Modules: []ap.ModuleEntry{{Path: "util.ts", File: "dep_util.js"}},
-		Files:   entries,
+		Format: ap.ArtifactFormat, Compiler: ap.CompilerID, Runtime: ap.RuntimeID, Entry: "HelloCard",
+		Components: []ap.ComponentEntry{{Name: "HelloCard", Module: "HelloCard.tsx"}},
+		Files:      entries,
 	}
 	digest, err := m.ComputeDigest()
 	if err != nil {
@@ -109,7 +101,7 @@ func TestVerifyUIUnsigned(t *testing.T) {
 
 func TestVerifyUIRejectsTamper(t *testing.T) {
 	dir, _, _ := writeUIPlugin(t)
-	if err := os.WriteFile(filepath.Join(dir, "ui", "HelloCard.module.js"), []byte("bad"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "ui", ap.BundleName), []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := install.VerifyDir(dir, install.Options{}); err == nil || !strings.Contains(err.Error(), "UI 产物") {
@@ -124,7 +116,7 @@ func TestVerifyUISignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := ap.PayloadDigest("", uiDigest, "")
-	sig := install.Signature{KeyID: "k1", Algo: "ed25519", Digest: digest,
+	sig := install.Signature{Format: 3, KeyID: "k1", Algo: "ed25519", Digest: digest,
 		Signature: base64.StdEncoding.EncodeToString(ap.Sign(priv, raw, digest))}
 	b, _ := json.Marshal(sig)
 	if err := os.WriteFile(filepath.Join(dir, install.SignatureFile), b, 0o644); err != nil {
@@ -165,7 +157,7 @@ func TestVerifyUIRejectsSourceOnly(t *testing.T) {
 	dir := t.TempDir()
 	m := plugin.Manifest{
 		ID: "ui-demo", Version: "0.1.0", Kind: "ui", Caps: []string{"ui"},
-		UI: &ap.Spec{APIVersion: 1, Dir: "ui", Entry: "HelloCard"},
+		UI: &ap.Spec{APIVersion: 2, Dir: "ui", Entry: "HelloCard"},
 	}
 	b, _ := json.Marshal(m)
 	_ = os.WriteFile(filepath.Join(dir, "plugin.json"), b, 0o644)
@@ -194,7 +186,7 @@ func TestVerifyFullStackCombinedDigest(t *testing.T) {
 	}
 	m := plugin.Manifest{
 		ID: "full-demo", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts", Caps: []string{"ui"},
-		UI: &ap.Spec{APIVersion: 1, Dir: "ui", Entry: "HelloCard",
+		UI: &ap.Spec{APIVersion: 2, Dir: "ui", Entry: "HelloCard",
 			Slots:  []ap.Slot{{Slot: "sidebar.item", Component: "HelloCard"}},
 			Digest: uiDigest},
 	}

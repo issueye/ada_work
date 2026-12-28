@@ -108,7 +108,7 @@ func (t PluginTrust) verify(pkg *compile.Package, m *plugin.Manifest) error {
 }
 
 // verifyEnvelope 校验 plugin.sig.json:清单原文 + 组合摘要 + keyring。
-func verifyEnvelope(m *plugin.Manifest, artifact *ap.Manifest, keys map[string]ed25519.PublicKey) error {
+func verifyEnvelope(m *plugin.Manifest, artifact *compile.Manifest, keys map[string]ed25519.PublicKey) error {
 	b, err := os.ReadFile(filepath.Join(m.Dir, ap.SignatureFile))
 	if err != nil {
 		return fmt.Errorf("插件 %s 缺少 %s: %w", m.ID, ap.SignatureFile, err)
@@ -131,7 +131,19 @@ func verifyEnvelope(m *plugin.Manifest, artifact *ap.Manifest, keys map[string]e
 	// 全栈插件的 backendDigest 只有安装端知道,桌面只信签名里的组合摘要。
 	if m.IsUIOnly() {
 		// 资产落点不进附加文件(本体由 assets 声明分量绑定,下载前后摘要不变)。
-		covered := ap.UICoveredPaths(m.UIDir(), artifact)
+		// legacy 产物文件表即 uiDigest 覆盖集(与 format 3 的
+		// UICoveredPaths 同口径,只是清单形状不同)。
+		covered := map[string]bool{}
+		join := func(name string) string {
+			if d := m.UIDir(); d != "" && d != "." {
+				return d + "/" + name
+			}
+			return name
+		}
+		covered[join(ap.ArtifactName)] = true
+		for _, f := range artifact.Files {
+			covered[join(f.Name)] = true
+		}
 		for name := range m.AssetCoveredPaths() {
 			covered[name] = true
 		}
@@ -565,6 +577,9 @@ func CompilePluginManifest(dir string, m *plugin.Manifest) (*compile.Package, er
 
 // compilePluginDir 先在 uiDir 找预编译产物,找不到才编译 .tsx 源码。
 func compilePluginDir(uiDir string, m *plugin.Manifest) (*compile.Package, error) {
+	if format, err := ap.ProbeArtifactFormat(uiDir); err == nil && format == ap.ArtifactFormat {
+		return nil, fmt.Errorf("adat: 插件 %s 是 format %d(ada_tsx)产物,ada_t 不装载,请走 ada_tsx 宿主桥", m.ID, format)
+	}
 	if _, err := os.Stat(filepath.Join(uiDir, ap.ArtifactName)); err == nil {
 		return compile.ParseBuilt(uiDir)
 	}

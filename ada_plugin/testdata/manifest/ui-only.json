@@ -5,7 +5,7 @@
   "kind": "ui",
   "caps": ["ui"],
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": ".",
     "entry": "Panel",
     "components": ["Panel"],

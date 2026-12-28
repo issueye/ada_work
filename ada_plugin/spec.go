@@ -12,8 +12,11 @@ import (
 	"strings"
 )
 
-// APIVersion 是 ui 段的接口版本;与 ui.manifest.json 的 planVersion(产物格式)分开。
-const APIVersion = 1
+// APIVersion 是 ui 段的接口版本:2 = ada_tsx 运行时(批2)。
+// 与 ui.manifest.json 的 format(产物清单形状,当前 3)分开;
+// apiVersion 1(ada_t 受限表达式运行时)已失效,清单必须改 2 并
+// 按 ada_tsx 语义重写组件,宿主不静默按新运行时解释旧声明。
+const APIVersion = 2
 
 // ArtifactName 是 UI 产物清单文件名。
 const ArtifactName = "ui.manifest.json"
@@ -75,7 +78,7 @@ func (s *Spec) Validate() error {
 		return fmt.Errorf("ui: ui 段为 nil")
 	}
 	if s.APIVersion != APIVersion {
-		return fmt.Errorf("ui: apiVersion 必须是 %d,得到 %d", APIVersion, s.APIVersion)
+		return fmt.Errorf("ui: apiVersion 必须是 %d(ada_tsx 运行时),得到 %d;apiVersion 1 已失效,请改清单并按新运行时重写/重新打包签名", APIVersion, s.APIVersion)
 	}
 	if err := validName(s.Entry, "entry"); err != nil {
 		return err

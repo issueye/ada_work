@@ -71,7 +71,7 @@ func drainUIQueue(queued *[]func()) {
 func TestPluginListEnableKeepsRowAndLoads(t *testing.T) {
 	const manifest = `{
   "id": "token-weather", "name": "Token 天气", "version": "0.1.0", "kind": "ui", "caps": ["ui"],
-  "ui": {"apiVersion": 1, "dir": ".", "entry": "TokenWeather", "components": ["TokenWeather"],
+  "ui": {"apiVersion": 2, "dir": ".", "entry": "TokenWeather", "components": ["TokenWeather"],
          "slots": [{"slot": "panel.right", "component": "TokenWeather"}], "capabilities": []}
 }`
 	const source = "export const template = (<Text>晴</Text>)\n"
@@ -109,7 +109,7 @@ func TestPluginListEnableKeepsRowAndLoads(t *testing.T) {
 func TestPluginListEnableFailureRollsBackAndKeepsRow(t *testing.T) {
 	const manifest = `{
   "id": "broken-token", "name": "损坏的 Token 插件", "version": "0.1.0", "kind": "ui", "caps": ["ui"],
-  "ui": {"apiVersion": 1, "dir": ".", "entry": "Broken", "components": ["Broken"],
+  "ui": {"apiVersion": 2, "dir": ".", "entry": "Broken", "components": ["Broken"],
          "slots": [{"slot": "panel.right", "component": "Broken"}], "capabilities": []}
 }`
 	a, h, tt, queued := diskPluginApp(t, "broken-token", "Broken", manifest, "")

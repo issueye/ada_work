@@ -25,7 +25,7 @@ func writeCommandPlugin(t *testing.T, root string) string {
 	}
 	manifest := `{
   "id": "cmd-demo", "name": "指令示例", "version": "0.1.0", "kind": "ui", "caps": ["ui"],
-  "ui": {"apiVersion": 1, "dir": ".", "entry": "CmdEntry", "components": ["CmdEntry"],
+  "ui": {"apiVersion": 2, "dir": ".", "entry": "CmdEntry", "components": ["CmdEntry"],
          "slots": [{"slot": "command", "component": "CmdEntry", "title": "示例指令",
                     "description": "把一条标记写进当前会话", "order": 5}],
          "capabilities": ["host.chat.append", "host.inbox.record"]}

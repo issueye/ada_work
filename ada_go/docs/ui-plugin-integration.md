@@ -97,7 +97,7 @@ S1–S5 已实施；契约本体见 §6–§10，决策见 ADR 0019。
   "host": ["host"],
   "hostMethods": ["bus.publish"],
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": "ui",
     "entry": "HelloCard",
     "slots": [
@@ -118,7 +118,7 @@ S1–S5 已实施；契约本体见 §6–§10，决策见 ADR 0019。
   "version": "0.1.0",
   "kind": "ui",
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": "ui",
     "entry": "HelloCard",
     "slots": [
@@ -134,7 +134,7 @@ S1–S5 已实施；契约本体见 §6–§10，决策见 ADR 0019。
 
 | 字段 | 必填 | 规则 |
 |---|---|---|
-| `ui.apiVersion` | 是 | 必须为 `1`；与 `ui.manifest.json` 的 `planVersion` 分开（前者是清单接口，后者是产物格式） |
+| `ui.apiVersion` | 是 | 必须为 `2`（ada_tsx 运行时，批2；`1` 已失效）；与 `ui.manifest.json` 的 `format`（当前 3）分开（前者是清单接口，后者是产物格式） |
 | `ui.dir` | 否 | 相对插件目录，缺省 `"ui"`；禁止 `..`/绝对路径；目录内不得再有 `plugin.json` |
 | `ui.entry` | 是 | 组件名（标识符）；编译后必须存在 |
 | `ui.slots` | 否 | `slot` 非空；`component` 必须是本包组件；`order`/`width`/`height` 非负；`slot+component` 不得重复；`slot` 必须在宿主已注册 |
@@ -223,7 +223,7 @@ sigDigest     = sha256("ada-plugin-payload-v2\n"
 |---|---|
 | `ada install` / `ada verify` | 清单 → `ui.manifest.json` 摘要与文件表 → `sigDigest` → 验签 → 索引 |
 | agent 装配 | 只用后端；`ui/` 不参与后端 Artifact（Loader 跳过）；`kind:"ui"` 在计划期阻断 |
-| 桌面装载（生产） | 读 `<installRoot>/index.json` 取 `trust`/`signed`/`digest`（ADR 0027 §2.4，见 `adat.ReadInstallIndex`） → 摘要交叉核对 → `Verify(ui dir)` 重算 `uiDigest` 并比对 `ui.digest` → 校验 `planVersion`/`apiVersion`；桌面**不再**用 keyring 重推 rank |
+| 桌面装载（生产） | 读 `<installRoot>/index.json` 取 `trust`/`signed`/`digest`（ADR 0027 §2.4，见 `adat.ReadInstallIndex`） → 摘要交叉核对 → `Verify(ui dir)` 重算 `uiDigest` 并比对 `ui.digest` → 校验 `format`/`apiVersion`；桌面**不再**用 keyring 重推 rank |
 | 桌面装载（开发） | 没有 `index.json` 时退化为原策略：允许源码目录现场编译；未配置 keyring 则不验签，日志标注「未经安装索引验签」 |
 
 `planVersion` 的语义检查（是否等于运行时支持的版本）只能在 ada_t 装载时做；
@@ -416,7 +416,7 @@ plugin-helper 技能 `references/fullstack.md`，最小示例
    替代方案（复制 schema）不再采用。
 3. **信任模型**：同进程 = 完全可信（ada_t docs §0）；签名只保证「产物没被换」，
    不隔离能力。第三方自定义 UI 仍只能声明式/隔离；本方案不改变 ADR 0006 的结论。
-4. **`ui.apiVersion` 演进**：apiVersion 与 planVersion 双版本号，需要写清谁能拒绝、
+4. **`ui.apiVersion` 演进**：apiVersion 与 format 双版本号，需要写清谁能拒绝、
    拒绝发生在安装还是装载（当前：安装校验字节，装载校验版本）。
 5. **keyring 分发**：`ADA_CHAT_PLUGIN_KEYS` 是外部文件，包内不放 key；正式 keyring 分发另立 ADR。
 6. **内置插件的 UI**：`catalog.BuiltinManifest` 只从 `kernel.Plugin` 生成，

@@ -87,7 +87,7 @@ export function apply(ctx) {
   "kind": "ui",
   "caps": ["ui"],
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "entry": "SessionBadge",
     "slots": [{ "slot": "panel.right", "component": "SessionBadge", "order": 20 }],
     "capabilities": ["host.sessions.list", "host.sessions.current"]
@@ -132,7 +132,7 @@ export const template = (
 
 ```json
 "ui": {
-  "apiVersion": 1,
+  "apiVersion": 2,
   "entry": "RemindCard",
   "slots": [{ "slot": "dialog.layer", "component": "RemindCard" }],
   "capabilities": ["host.sessions.current"]
@@ -186,7 +186,7 @@ ui 段:
 
 ```json
 "ui": {
-  "apiVersion": 1,
+  "apiVersion": 2,
   "entry": "FilesPage",
   "slots": [{ "slot": "page.main", "component": "FilesPage" }],
   "capabilities": ["host.sessions.current"]
@@ -237,7 +237,7 @@ export const template = (
   "host": ["host"],
   "hostMethods": ["bus.publish"],
   "ui": {
-    "apiVersion": 1, "dir": "ui", "entry": "FullstackCheckPanel",
+    "apiVersion": 2, "dir": "ui", "entry": "FullstackCheckPanel",
     "components": ["FullstackCheckPanel"],
     "slots": [{ "slot": "panel.right", "component": "FullstackCheckPanel", "order": 30, "title": "检查面板示例" }],
     "capabilities": ["host.bus.subscribe", "host.bus.poll"]

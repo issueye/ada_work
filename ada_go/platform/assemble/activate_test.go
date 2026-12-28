@@ -250,9 +250,9 @@ func TestActivateDisabledRefused(t *testing.T) {
 // inbox.record 分别经 uiCapabilities/hostMethods 同口径扩大。
 func TestSurfaceCommandsConsentExpansion(t *testing.T) {
 	base := &plugin.Manifest{ID: "demo", Version: "0.1.0", Kind: "ui",
-		UI: &ada_plugin.Spec{APIVersion: 1, Entry: "E"}}
+		UI: &ada_plugin.Spec{APIVersion: 2, Entry: "E"}}
 	withCmd := &plugin.Manifest{ID: "demo", Version: "0.2.0", Kind: "ui",
-		UI: &ada_plugin.Spec{APIVersion: 1, Entry: "E",
+		UI: &ada_plugin.Spec{APIVersion: 2, Entry: "E",
 			Slots:        []ada_plugin.Slot{{Slot: "command", Component: "Cmd", Title: "导出"}},
 			Capabilities: []string{"host.inbox.record"}},
 		Host: []string{"host"}, HostMethods: []string{"inbox.record"}}
@@ -299,9 +299,9 @@ func TestSurfaceCommandsConsentExpansion(t *testing.T) {
 // consent 重新问,agent 不能自批(与批 2 inbox 同口径)。
 func TestSurfaceContribConsentExpansion(t *testing.T) {
 	base := &plugin.Manifest{ID: "demo", Version: "0.1.0", Kind: "ui",
-		UI: &ada_plugin.Spec{APIVersion: 1, Entry: "E"}}
+		UI: &ada_plugin.Spec{APIVersion: 2, Entry: "E"}}
 	withContrib := &plugin.Manifest{ID: "demo", Version: "0.2.0", Kind: "ui",
-		UI: &ada_plugin.Spec{APIVersion: 1, Entry: "E",
+		UI: &ada_plugin.Spec{APIVersion: 2, Entry: "E",
 			Capabilities: []string{"host.report.section", "host.preamble.register", "host.preamble.set"}},
 		Host:        []string{"host"},
 		HostMethods: []string{"report.section", "preamble.register", "preamble.set"}}

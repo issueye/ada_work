@@ -42,7 +42,7 @@ examples/plugins/hello/
   "kind": "ui",
   "caps": ["ui"],
   "ui": {
-    "apiVersion": 1,
+    "apiVersion": 2,
     "dir": "ui",
     "entry": "HelloCard",
     "slots": [
@@ -63,7 +63,7 @@ examples/plugins/hello/
 | `id` | ✅ | kebab-case(与 ada_go 一致),运行时用它做模块前缀与事件前缀 |
 | `version` | ✅ | semver;宿主展示/升级判断用 |
 | `kind` | 新清单 ✅ | `ui` / `ts` / `go`;缺省视为旧清单 |
-| `ui.apiVersion` | ✅ | 目前只接受 `1` |
+| `ui.apiVersion` | ✅ | 目前只接受 `2`（ada_tsx 运行时；`1` 已失效） |
 | `ui.dir` | 否 | 组件目录,缺省 `ui`;旧清单为 `.` |
 | `ui.entry` | ✅ | 入口组件名(编译后的名字) |
 | `ui.slots` | 否 | 槽位贡献:只声明 `slot` + `component`(+ 建议尺寸/order) |

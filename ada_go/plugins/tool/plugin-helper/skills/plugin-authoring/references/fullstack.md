@@ -95,7 +95,7 @@ agent 侧 plugin.ts                          桌面侧 ui/<Entry>.tsx
   "host": ["host"],
   "hostMethods": ["bus.publish"],
   "ui": {
-    "apiVersion": 1, "dir": "ui", "entry": "<Entry>",
+    "apiVersion": 2, "dir": "ui", "entry": "<Entry>",
     "components": ["<Entry>"],
     "slots": [{ "slot": "panel.right", "component": "<Entry>", "order": 30, "title": "<展示名>" }],
     "capabilities": ["host.bus.subscribe", "host.bus.poll"]

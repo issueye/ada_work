@@ -286,7 +286,7 @@ func TestUIPluginManifest(t *testing.T) {
 	  "id": "hello-panel", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
 	  "caps": ["ui"],
 	  "ui": {
-	    "apiVersion": 1, "dir": "ui", "entry": "HelloCard",
+	    "apiVersion": 2, "dir": "ui", "entry": "HelloCard",
 	    "slots": [{"slot": "sidebar.item", "component": "HelloCard", "order": 10}],
 	    "capabilities": ["host.bots.list"]
 	  }
@@ -302,7 +302,7 @@ func TestUIPluginManifest(t *testing.T) {
 	pure := `{
 	  "id": "hello-card", "version": "0.1.0", "kind": "ui",
 	  "caps": ["ui"],
-	  "ui": {"apiVersion": 1, "entry": "HelloCard", "dir": "."}
+	  "ui": {"apiVersion": 2, "entry": "HelloCard", "dir": "."}
 	}`
 	if _, err := plugin.Parse([]byte(pure), ""); err != nil {
 		t.Fatalf("纯 UI 插件清单应通过: %v", err)
@@ -310,11 +310,11 @@ func TestUIPluginManifest(t *testing.T) {
 
 	cases := map[string]string{
 		"kind=ui 缺 ui 段":   `{"id":"a","version":"0.1.0","kind":"ui"}`,
-		"kind=ui 带 entry":  `{"id":"a","version":"0.1.0","kind":"ui","entry":"x.ts","caps":["ui"],"ui":{"apiVersion":1,"entry":"E"}}`,
-		"kind=ui 带 inject": `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"inject":{"required":["tools"]},"ui":{"apiVersion":1,"entry":"E"}}`,
-		"ui.apiVersion 错":  `{"id":"a","version":"0.1.0","kind":"ts","entry":"p.ts","caps":["ui"],"ui":{"apiVersion":2,"entry":"E"}}`,
-		"ui.dir 越界":        `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":1,"entry":"E","dir":"../x"}}`,
-		"ui 能力含空格":         `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":1,"entry":"E","capabilities":["host .x"]}}`,
+		"kind=ui 带 entry":  `{"id":"a","version":"0.1.0","kind":"ui","entry":"x.ts","caps":["ui"],"ui":{"apiVersion":2,"entry":"E"}}`,
+		"kind=ui 带 inject": `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"inject":{"required":["tools"]},"ui":{"apiVersion":2,"entry":"E"}}`,
+		"ui.apiVersion 错":  `{"id":"a","version":"0.1.0","kind":"ts","entry":"p.ts","caps":["ui"],"ui":{"apiVersion":1,"entry":"E"}}`,
+		"ui.dir 越界":        `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":2,"entry":"E","dir":"../x"}}`,
+		"ui 能力含空格":         `{"id":"a","version":"0.1.0","kind":"ui","caps":["ui"],"ui":{"apiVersion":2,"entry":"E","capabilities":["host .x"]}}`,
 		"digest 非法":        `{"id":"a","version":"0.1.0","kind":"go","digest":"sha256:xyz"}`,
 	}
 	for name, src := range cases {

@@ -19,11 +19,8 @@ func writeArtifact(t *testing.T) (string, *Manifest) {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"Hello.plan.json":  `{"planVersion":1}`,
-		"Hello.module.js":  "export default { name: 'Hello' }\n",
-		"Hello.style.json": `{"hero":{"font-size":40}}`,
-		"Hello.i18n.json":  `{"zh-CN":{"hi":"你好"}}`,
-		"dep_util.js":      "export const x = 1\n",
+		BundleName: "moebc-bytes\n",
+		"logo.png": "png\n",
 	}
 	var entries []FileEntry
 	names := make([]string, 0, len(files))
@@ -40,13 +37,9 @@ func writeArtifact(t *testing.T) (string, *Manifest) {
 		}
 	}
 	m := &Manifest{
-		Format: ArtifactFormat, PlanVersion: PlanVersion, Entry: "Hello",
-		Components: []ComponentEntry{{
-			Name: "Hello", Plan: "Hello.plan.json", Module: "Hello.tsx.js",
-			ModuleFile: "Hello.module.js", Style: "Hello.style.json", I18n: "Hello.i18n.json",
-		}},
-		Modules: []ModuleEntry{{Path: "util.ts", File: "dep_util.js"}},
-		Files:   entries,
+		Format: ArtifactFormat, Compiler: CompilerID, Runtime: RuntimeID, Entry: "Hello",
+		Components: []ComponentEntry{{Name: "Hello", Module: "Hello.tsx"}},
+		Files:      entries,
 	}
 	digest, err := m.ComputeDigest()
 	if err != nil {
@@ -80,7 +73,7 @@ func TestArtifactVerifyOK(t *testing.T) {
 func TestArtifactRejectsTamper(t *testing.T) {
 	dir, _ := writeArtifact(t)
 	// 改产物文件
-	if err := os.WriteFile(filepath.Join(dir, "Hello.module.js"), []byte("bad\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, BundleName), []byte("bad\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Verify(dir); err == nil || !strings.Contains(err.Error(), CodeArtifact) {
@@ -171,9 +164,9 @@ func TestEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := []byte(`{"id":"x","ui":{"apiVersion":1,"entry":"E"}}`)
+	raw := []byte(`{"id":"x","ui":{"apiVersion":2,"entry":"E"}}`)
 	digest := PayloadDigest("sha256:aa", "sha256:bb", "")
-	sig := &Signature{KeyID: "k1", Algo: "ed25519", Digest: digest,
+	sig := &Signature{Format: SignatureFormat, KeyID: "k1", Algo: "ed25519", Digest: digest,
 		Signature: base64.StdEncoding.EncodeToString(Sign(priv, raw, digest))}
 	if err := VerifySignature(pub, raw, sig); err != nil {
 		t.Fatalf("验签失败: %v", err)
@@ -194,5 +187,72 @@ func TestEnvelope(t *testing.T) {
 	otherPub, _, _ := ed25519.GenerateKey(rand.Reader)
 	if err := VerifySignature(otherPub, raw, sig); err == nil {
 		t.Fatal("错误公钥应失败")
+	}
+}
+
+func TestArtifactFormat2ExplicitlyExpired(t *testing.T) {
+	raw := []byte(`{"format":2,"planVersion":1,"entry":"Hello","components":[],"files":[]}`)
+	if _, err := ParseManifest(raw); err == nil || !strings.Contains(err.Error(), "已失效") {
+		t.Fatalf("format 2 应明示失效: %v", err)
+	}
+}
+
+func TestArtifactUnknownFieldRejected(t *testing.T) {
+	_, m := writeArtifact(t)
+	raw, _ := json.Marshal(m)
+	var doc map[string]any
+	_ = json.Unmarshal(raw, &doc)
+	doc["extraPower"] = true
+	raw, _ = json.Marshal(doc)
+	if _, err := ParseManifest(raw); err == nil || !strings.Contains(err.Error(), "未知字段") {
+		t.Fatalf("未知字段应拒绝(不进摘要): %v", err)
+	}
+}
+
+func TestArtifactCompilerRuntimeBoundInDigest(t *testing.T) {
+	_, m := writeArtifact(t)
+	base, _ := m.ComputeDigest()
+	m2 := *m
+	m2.Compiler = "ada_tsx/1.2"
+	d2, _ := m2.ComputeDigest()
+	m3 := *m
+	m3.Runtime = "ada_tsx-runtime/1.1"
+	d3, _ := m3.ComputeDigest()
+	if d2 == base || d3 == base {
+		t.Fatal("compiler/runtime 变化应改变 uiDigest")
+	}
+	m4 := *m
+	m4.Compiler = "ada_tsx/2"
+	if err := m4.Validate(); err == nil {
+		t.Fatal("compiler 大版本不兼容应拒绝")
+	}
+}
+
+func TestSignatureFormat2ExpiredAndUnknownField(t *testing.T) {
+	if _, err := ParseSignature([]byte(`{"keyId":"k","algo":"ed25519","signature":"AA==","digest":"sha256:x"}`)); err == nil || !strings.Contains(err.Error(), "已失效") {
+		t.Fatalf("旧签名应明示失效: %v", err)
+	}
+	if _, err := ParseSignature([]byte(`{"format":3,"keyId":"k","algo":"ed25519","signature":"AA==","digest":"sha256:x","extra":1}`)); err == nil {
+		t.Fatal("签名未知字段应拒绝")
+	}
+}
+
+func TestLimitsForTrustAndCheckArtifact(t *testing.T) {
+	_, m := writeArtifact(t)
+	if err := LimitsForTrust("third-party").CheckArtifact(m); err != nil {
+		t.Fatal(err)
+	}
+	if err := (UILimits{MaxFiles: 1}).CheckArtifact(m); err == nil {
+		t.Fatal("文件数超限应拒绝")
+	}
+	if err := (UILimits{MaxArtifactBytes: 1}).CheckArtifact(m); err == nil {
+		t.Fatal("字节超限应拒绝")
+	}
+	if LimitsForTrust("bogus") != LimitsForTrust("third-party") {
+		t.Fatal("未知 trust 应按 third-party")
+	}
+	if !(LimitsForTrust("builtin").MaxNodes > LimitsForTrust("verified").MaxNodes &&
+		LimitsForTrust("verified").MaxNodes > LimitsForTrust("third-party").MaxNodes) {
+		t.Fatal("限额应 builtin>verified>third-party")
 	}
 }

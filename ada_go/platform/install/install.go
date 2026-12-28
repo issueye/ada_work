@@ -51,7 +51,7 @@ type indexDoc struct {
 }
 
 // MessagePrefix 是签名原文的前缀(区分「插件签名」与其它用途的签名)。
-const MessagePrefix = "ada-plugin-v2\n"
+const MessagePrefix = "ada-plugin-v3\n"
 
 // 默认安装上限。
 const (
@@ -67,6 +67,8 @@ type Key struct {
 
 // Signature 是 plugin.sig.json 的内容。
 type Signature struct {
+	// Format 是签名对象格式(批2 起为 3);旧签名缺失/为 2 明示失效。
+	Format    int    `json:"format"`
 	KeyID     string `json:"keyId"`
 	Algo      string `json:"algo"`
 	Signature string `json:"signature"` // base64
@@ -222,10 +224,12 @@ func VerifyDir(srcDir string, opts Options) (*Info, error) {
 		return nil, fmt.Errorf("install: Go 插件不接受 Artifact 签名(%s)", m.ID)
 	}
 
-	var sig Signature
-	if err := json.Unmarshal(sigData, &sig); err != nil {
-		return nil, fmt.Errorf("install: 签名文件损坏: %w", err)
+	sigParsed, err := ada_plugin.ParseSignature(sigData)
+	if err != nil {
+		return nil, fmt.Errorf("install: 插件 %s 的签名无效: %w", m.ID, err)
 	}
+	sig := Signature{Format: sigParsed.Format, KeyID: sigParsed.KeyID, Algo: sigParsed.Algo,
+		Signature: sigParsed.Signature, Digest: sigParsed.Digest}
 	if sig.Algo != "" && sig.Algo != "ed25519" {
 		return nil, fmt.Errorf("install: 不支持的签名算法 %q", sig.Algo)
 	}
