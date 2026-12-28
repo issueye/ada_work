@@ -1,7 +1,7 @@
 package ui
 
 // 通知 toast:agent 通过 RPC 扩展 `_ada/notify` 发起,展示后从队列丢掉。
-// 提问弹窗已交给 ada_t 插件(chat-ask),这里只留单向通知。
+// 提问弹窗已交给 ada_tsx 插件(ask-helper),这里只留单向通知。
 
 import (
 	"ada_chat/internal/lobe/feedback"

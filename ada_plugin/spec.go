@@ -1,7 +1,7 @@
 // Package ada_plugin 是 ada_go 与 ada_t 共用的插件契约:
 // 清单里的 ui 段、UI 产物清单与摘要、插件签名信封。
 //
-// 只依赖标准库:agent 运行时(ada_go)与桌面渲染(ada_t)必须对同一份清单、
+// 只依赖标准库:agent 运行时(ada_go)与桌面宿主(ada_chat/ada_tsx)必须对同一份清单、
 // 同一份产物算出同一个摘要,否则「一份包、两个运行时」在验签处就会分叉。
 package ada_plugin
 

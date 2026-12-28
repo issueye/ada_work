@@ -6,7 +6,7 @@
 > **未完成**＝只有骨架/计划；**已放弃**＝已删除或 ADR 明确不做。
 > 「可用」不等于本轮真机实测通过；真实窗口/真机路径仍需实测确认。
 >
-> 共 **109 项**：可用 53、部分 43、未完成 6、已放弃 7。
+> 共 **107 项**：可用 53、部分 42、未完成 5、已放弃 7。（2026-12-28 前端插件 mygo-tsx 重构批4 同步 §4/§8 行）
 
 ## 1. 对话与模型
 
@@ -93,14 +93,12 @@
 | TS 插件执行 | ada_jsrt | 可用 | `ada_jsrt/jsrt/runtime.go` | esbuild 降级+moejs 进程内运行，无 Node/CGO；单次调用 CPU 忙碌预算默认 30s（等待不计，超限中断并自动重载） |
 | Node 兼容子集 | ada_jsrt | 部分 | `ada_jsrt/docs/node-runtime-compat.md` | fs/net/http 等 C1~C2-；worker/inspector 明确不提供 |
 | mmnode 独立 TS 程序 | ada_jsrt | 部分 | `ada_jsrt/cmd/mmnode/` | run/check/build/serve/watch；第三方依赖构建期打包（声明门控+digest 锁定，`.node` 拒绝）；CPU 忙碌预算默认 30s（`--cpu-budget`，超限退出码 125/serve `-32005`）；流式 IPC（`stream/1` 增量块+信用背压、`binary/1` 原始字节分帧，能力协商兼容旧对端，`Worker.CallStream`/`ctx.emit`）；JS 信号监听不提供 |
-| 受限 TSX 编译 | ada_t | 可用 | `ada_t/internal/tsxc/`、`docs/tsx.md` | 静态 JSX→RenderPlan，禁 eval；非 React |
-| 原生控件与双向绑定 | ada_t | 部分 | `ada_t/internal/templatec/` | 25 个标签；富文本/日期等未接入 |
-| 四渲染后端 | ada_t | 部分 | `ada_t/backend/` | mygoui/lobe/headless/embed；无像素级目测 |
-| 组件 HMR | ada_t | 可用 | `ada_t/app.go` | 外观保状态；插件不参与 HMR |
-| UI 插件宿主与信任 | ada_t | 可用 | `ada_t/plugin_host.go` | 槽位/白名单/签名/索引；同进程非隔离 |
-| 插件 deps 解析/远程加载 | ada_t | 未完成 | `ada_t/README.md` §8 | deps 只记录不解析 |
+| 前端插件真 TSX 运行时 | ada_tsx | 可用 | `ada_tsx/`、`ada_tsx/docs/` | fork mygo-tsx 独立模块+插件安全面（能力裁剪/限额/caller 绑定），真 TSX 组件挂 mygo 原生控件 |
+| format 3 产物与 ada pack | ada_plugin+ada_go | 可用 | `ada_plugin/artifact.go`、`ada_go/platform/uipack/` | ui.apiVersion 2、单 bundle 产物+摘要绑定签名、consent 纳入 uiRuntime 扩维；format 2/旧签名明示失效 |
+| 桌面插件单路宿主 | ada_chat | 部分 | `ada_chat/internal/plugins/tsx_host.go`、`tsx_source.go` | format 3 产物与真 TSX 源码唯一装载路径，13 内置+hello 全迁；旧标记源码/旧清单明示拒绝需重写重签；真实窗口全量实测待验 |
+| ada_t 包层与主题令牌 | ada_t | 可用 | `ada_t/plugin/`、`ada_t/lobe/` | 清单读取/槽位常量/安装索引/信封验签+Lobe 令牌；旧 RenderPlan/surface.js/mygoui 对账渲染层批4 整删不留 shim |
 | UI 插件契约与签名信封 | ada_plugin | 可用 | `ada_plugin/spec.go`、`envelope.go` | 三方共用同一定义，ed25519 信封 |
-| 桌面 UI 插件宿主 | ada_chat | 部分 | `ada_chat/internal/plugins/host.go` | 14 内置+磁盘插件；内置启停需重启 |
+| 桌面 UI 插件宿主 | ada_chat | 部分 | `ada_chat/internal/plugins/host.go` | 13 内置+磁盘插件（ada_tsx 单路）；command/bot.menu 占位组件借 dialog.layer 挂载注册回调 |
 | 能力抽屉与技能自检 | ada_chat | 部分 | `ada_chat/internal/ui/caps.go`、`app/skill_audit.go` | 自定义 roots 技能暂不统计 |
 | MCP 服务器管理页 | ada_chat | 可用 | `ada_chat/internal/ui/mcp.go` | 增删/启停/请求头/测试连接 |
 
@@ -163,8 +161,8 @@
 | 旧 JSON-RPC 通讯栈 | ada_go | 已放弃 | `ada_go/docs/adr/0018-remove-rpc-stack.md` | 无协议开关 |
 | 桌面宿主骨架 host/desktop | ada_go | 已放弃 | `ada_go/docs/host-desktop.md` | 无真实窗口，桌面方向在 ada_chat；代码已移除，历史靠 git |
 | M4 编排层 flow/bundle/quota/expr | ada_go | 已放弃 | `ada_go/docs/m4-flow.md`、`m4-composition.md` | 零调用方未接线，实际组合层为 preset；代码已移除，历史靠 git |
-| React/通用 JSX/CSS 引擎 | ada_t | 已放弃 | `ada_t/docs/tsx.md` §5 | 路线 A 有意不提供 |
-| 旧 .aui 格式 | ada_t | 已放弃 | `ada_t/docs/tsx.md` | 编译器已移除 |
+| ada_t 受限模板路线（RenderPlan/surface.js/四后端） | ada_t | 已放弃 | `ada_t/README.md` | 批4 整删，前端插件改 ada_tsx 真 TSX；旧标记源码明示拒绝 |
+| 旧 .aui 格式 | ada_t | 已放弃 | `ada_t/README.md` | 编译器已移除 |
 | Blob/WebSocket/worker_threads | ada_jsrt | 已放弃 | `ada_jsrt/docs/node-runtime-compat.md` | C0 不提供 |
 
 ## 已知边界汇总

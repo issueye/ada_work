@@ -53,7 +53,7 @@ type vnode struct {
 	// 列表
 	list *ListState
 
-	// 自定义 retained 构建(ada_t 插件槽、markdown、mermaid 等):
+	// 自定义 retained 构建(ada_tsx 插件槽、markdown、mermaid 等):
 	// 首次挂载时调用一次,内部状态由构建方自己的 signal 维护。
 	custom func()
 	// customKey 变化时重建 custom 子树。

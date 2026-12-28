@@ -1,6 +1,6 @@
 package plugins
 
-// 内置任务面板插件:把 ada_chat 右上角的「任务」浮窗交给 ada_t 的 UI 插件运行时。
+// 内置任务面板插件:把 ada_chat 右上角的「任务」浮窗交给 ada_tsx UI 插件运行时。
 //
 // 清单与组件源码在 ada_go/plugins/ui/todo-panel/(与后端插件同一份目录),
 // 启动时用与外部插件相同的 plugin.Parse/编译入口从磁盘装载。

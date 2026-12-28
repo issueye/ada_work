@@ -23,7 +23,7 @@
 ## 宠物形象选择
 
 - 可选 6 种形象：`cat` 小猫（默认）、`dog` 小狗、`rabbit` 小兔、`bird` 小鸟、`fish` 小鱼、`turtle` 小龟。
-- 形象素材来自开源项目 [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji)（Fluent Emoji，MIT 许可）的 3D 表情：6 张 256×256 PNG 内嵌在 `ui/pet-art.ts`，通过 `<Image>` 渲染；许可证全文见 `ada_go/plugins/ui/pet-buddy/LICENSES/fluentui-emoji-MIT.txt`，出处登记在 `ada_go/docs/third-party-licenses.md` §2。组件里的 `icon` 字段仍保留与形象同名的 Lucide 名称作为语义标识；`ada_t/backend/mygoui` 图标白名单也保留了 `cat` / `dog` / `rabbit` / `bird` / `fish` / `turtle` 供其它插件使用。
+- 形象素材来自开源项目 [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji)（Fluent Emoji，MIT 许可）的 3D 表情：6 张 256×256 PNG 内嵌在 `ui/pet-art.ts`，通过 `<Image>` 渲染；许可证全文见 `ada_go/plugins/ui/pet-buddy/LICENSES/fluentui-emoji-MIT.txt`，出处登记在 `ada_go/docs/third-party-licenses.md` §2。组件里的 `icon` 字段仍保留与形象同名的 Lucide 名称作为语义标识；宿主图标白名单（`ada_chat/internal/plugins/tsx_icons.go`）也保留了 `cat` / `dog` / `rabbit` / `bird` / `fish` / `turtle` 供其它插件使用。
 - 主窗口面板在头部下方提供「选择形象」一行；桌面宠物面板将同一组选项放进「主窗」旁的下拉（Popover，锚点显示当前形象与 `chevron-down`）：每项为图标 + 名称，当前项用 `accentBg` 底 + `accent` 边框 + `fg` 文字标识（不再用白字 `accentText` 压淡底）；选择后立即换形象、写入偏好并收起下拉。
 - 持久化：`App.Prefs.PetStyle`（`config.json` 的 `petStyle`）。`App.CurrentPetStyle` 对空值/非法值回落 `cat`；`App.SetPetStyle` 校验白名单并落盘，保存失败回滚。
 - 同步：两个宠物组件（`PetBuddy` 主窗口 + `PetDesktop` 桌面窗口）各自在挂载、展开/显示时经 `host.pet.get` 读取，并监听宿主广播的 `pet.style` 事件；`host.pet.set` 成功后由宿主异步向 `pet-buddy` 广播 `{style}`，两边同时换图标与名称。
@@ -74,7 +74,7 @@ go test ./internal/ui -run 'TestPetBuddy(ClickChooseBotAndChat|AllSessionsAndPus
 go test ./internal/ui -run 'TestDesktopPet(WindowView|AllSessionsAndPushWhenClosed)' -count=1
 go test ./internal/plugins -run 'TestHostChatServices|TestHostWindowServices|TestHostPetServices' -count=1
 go test ./internal/app -run TestPetStyleDefaultsAndPersistence -count=1
-cd ../ada_t; go test ./backend/mygoui -run TestIconByName -count=1
+cd ada_chat; go test ./internal/plugins/ -count=1
 ```
 
 ## 2026-12-22 UI 评审落地
@@ -85,7 +85,7 @@ cd ../ada_t; go test ./backend/mygoui -run TestIconByName -count=1
 - **对比度**：主窗口选中机器人的 `accentText` on `accentBg`（浅色 1.16:1）改为 `fg` on `accentBg`；
   选中项加 `accent` 边框（与 `accentBg` 底 4.41:1、边框对 `bg` 4.94:1），不再靠淡底独撑状态。
   主窗/桌面窗的形象选项与机器人行统一采用这套配色。
-- **可访问性**：`ada_t` TSX 新增 `role` / `label` / `description` / `focusable` / `selected` / `expanded`
+- **可访问性**：`ada_tsx` 元素支持 `role` / `label` / `description` / `focusable` / `selected` / `expanded`
   映射（`mygoui.applyA11y`）；主窗收起态、形象选项、机器人行和桌面收起态（原先 0 个可聚焦元素）
   都补了可聚焦按钮语义；桌面形象 Popover 的锚点也暴露展开态。
 - **布局与文案**：主窗机器人列表不再裁到两行只露一半；桌面角色标签、辅助文字 10→11px、消息

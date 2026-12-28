@@ -9,8 +9,7 @@
 //
 // 旧 format 2 产物与旧签名明示失效:Verify/ParseSignature 直接报
 // 「已失效,需重新打包并重新签名」,不做兼容解释、不静默换义。
-// ada_t 的旧预编译路径保留自己的 legacy 清单形状(ada_t/internal/
-// compile),只服务过渡期源码插件的本地构建,不再是签名对象。
+// ada_t 旧预编译路径已于批4 整删,不再有 legacy 清单形状。
 package ada_plugin
 
 import (

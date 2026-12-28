@@ -81,9 +81,9 @@
 | `Modal` / `AlertDialog` | `ui.Modal` / `ui.AlertDialog` | `components.Dialog`；`AlertDialog` 保留任意按钮下标、`action` 与 `dismiss` 事件；Modal 的百分比宽高按窗口换算，避免被 20 DIP 视口边距二次缩小 |
 | `Segmented` 的 `change`、数值/评分的 `input/change` | MyGo 原生 `Changed()` | Onevra 控件 `Changed()`，`a-model` 与事件载荷格式保持 |
 
-`ada_t/backend/lobe` 兼容后端的 `Text` / `Button` 映射也已改为 Onevra Text/Button；`WithoutLobeComponents` 回退的 `mygoui` 同样使用 Onevra。
+（历史记录：`ada_t/backend/lobe` 兼容后端已随批4 整删，前端插件改 ada_tsx 真 TSX。）
 
-仍未切换的 `ada_t` 项都是 Onevra 没有一一对应视觉实现的布局/集合基元：`Split`（MyGo 原生可拖拽分栏）、`Scroll`（原生滚动容器；Onevra ScrollView 只是它的薄封装）、`Table`（AUI 使用 MyGo `ui.TableColumn` 虚拟行与 `ListState`，Onevra Table 要求 `TableState` + 声明式 `TableRow`，需单独适配状态与选择事件）。这些不属于按钮/输入/选择器，保留当前实现不阻塞现有插件。
+（历史记录：上述 ada_t 基元已随批4 整删。）
 
 ## 3. 页面与视觉变化
 

@@ -174,7 +174,7 @@ func ftoa(f float32) string {
 }
 
 // bindBool 把 *bool 与 beta 开关信号双向同步(Checkbox/Switch:
-// 切换占 OnClick 槽,click 由 OnChange 补发,同 ada_t 批 2 口径)。
+// 切换占 OnClick 槽,click 由 OnChange 补发)。
 func (c *Context) bindBool(st *nodeState, sig *ui.Signal[bool], get func(*vnode) *bool) {
 	key := st.key
 	shadow := false

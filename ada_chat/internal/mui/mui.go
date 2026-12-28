@@ -1,5 +1,5 @@
 // Package mui 是 ada_chat 的 retained UI 层:mygo v1.0.0-beta.16 原生
-// retained API 之上的对账渲染器(同 ada_t 批 2 范式)。
+// retained API 之上的对账渲染器(宿主 immediate 描述层;插件槽经 Custom 直挂 ada_tsx retained 子树,不经本层对账)。
 //
 // 页面仍以「每帧描述一棵树」的方式写(Root(c) 里 Column/Row/Text +
 // 链式属性 + Clicked()/Hovered() 查询),本包把每帧的描述与上一帧对账:

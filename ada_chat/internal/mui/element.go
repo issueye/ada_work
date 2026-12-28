@@ -158,7 +158,7 @@ func Overlay(c *Context, fn func()) {
 	c.stack = c.stack[:len(c.stack)-1]
 }
 
-// Custom 挂一个 retained 自定义子树(ada_t 插件槽/markdown/mermaid):
+// Custom 挂一个 retained 自定义子树(ada_tsx 插件槽/markdown/mermaid):
 // build 首次挂载时调用一次,key 变化时重建。
 func Custom(c *Context, key string, build func()) Element {
 	return c.add(&vnode{kind: "custom", custom: build, customKey: key})

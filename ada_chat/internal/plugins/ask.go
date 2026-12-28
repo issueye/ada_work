@@ -1,6 +1,6 @@
 package plugins
 
-// 提问表单插件:把 RPC 扩展 `_ada/ask` 的提问交给 ada_t 组件(AskForm.tsx)渲染。
+// 提问表单插件:把 RPC 扩展 `_ada/ask` 的提问交给 ada_tsx 组件(AskForm.tsx)渲染。
 //
 // 待答提问的真源仍然在 app.Questions:插件只是通道,重载或晚装载时用
 // host.ask.pending 补画;回答经 host.ask.answer 回到 app.AnswerQuestion,

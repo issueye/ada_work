@@ -1,6 +1,6 @@
 # 插件 API 参考：CLI、登记表与契约指针
 
-> 这篇是**可查参考**：`ada` / `adat` 全部子命令的签名、最小示例、输出判读与
+> 这篇是**可查参考**：`ada` 全部子命令的签名、最小示例、输出判读与
 > 错误口径，以及反向方法与桌面 `host.*` 服务的登记机制（原理侧）。
 > 分工单源：**怎么做**（配方、合法值表、报错对照）在 plugin-helper 技能
 > 「写一个插件」（`plugins/tool/plugin-helper/skills/plugin-authoring/`，
@@ -13,8 +13,9 @@
 > [plugin-docs-audit.md](plugin-docs-audit.md)。
 >
 > 命令面与代码的对应：`ada` 的开关表在 `platform/host/cli/cli.go`（装配类）
-> 与 `platform/install/cli/install.go`（install 家族），`adat` 在
-> `ada_t/cmd/adat/`。本篇与 `--help` / usage 不一致时以代码为准并修本篇。
+> 与 `platform/install/cli/install.go`（install 家族，含 `ada pack` 前端插件
+> format 3 打包）。旧 `adat` CLI 随 ada_t 渲染层于批4 整删。本篇与
+> `--help` / usage 不一致时以代码为准并修本篇。
 
 ## 1. `ada` CLI 全参考（20 个子命令）
 
@@ -118,32 +119,14 @@ go run ./cmd/ada check --preset <preset文件>                       # 整份组
 | `serve-repo` | `ada serve-repo -root <目录> [-addr 地址] [-token …] [-rate-limit N] [-cert 证书 -key 私钥]` | `ada serve-repo -root ./repo -addr 127.0.0.1:8080` | 只读在线仓库服务端（`/repo.json`、`/repo.sig.json`、`/artifacts/*.zip`），启动行 `仓库服务: http://…`。`-root` 必填（缺了用法错误 2），`-addr` 缺省 `127.0.0.1:8080`；`-token` 后要求 `Authorization: Bearer`；`-cert`/`-key` 成对走 TLS。路由与边界见 [host-registry.md](host-registry.md) |
 | `serve` | `ada serve -root <目录> [-addr 地址] [-token …] [-rate-limit N] [-cert 证书 -key 私钥]` | `ada serve -root . -addr 127.0.0.1:8080` | 只读 HTTP 适配器（`/api/plan`、`/api/caps`、`/api/list`、`/api/inspect`、`/api/verify`，查询路径必须落在 `-root` 下），启动行 `HTTP 服务: http://…`。参数口径同 `serve-repo`；`/api/inspect` 会临时挂载有副作用，只适合本地。见 [host-server.md](host-server.md) |
 
-## 2. `adat` CLI 全参考（10 个子命令）
+## 2. 前端插件打包（ada pack）
 
-`adat` 是 ada_t 的 UI 编译层 CLI，**只在源码仓 `ada_t` 模块里**
-（`cd ada_t && go run ./cmd/adat …`），发行包 `bin/` 里没有它，
-机器人工作区通常也没有 ada_t 源码。没有源码时不要自建一个 adat：
-靠 `plugin_activate` + 桌面重扫按源码形态装载验证，产物预编译是
-打包/发布环节的事（技能 `SKILL.md` §六.3 单源）。
-
-共通约定：退出码 `0` 成功、`1` 编译/运行错误、`2` 用法错误；
-目标目录的口径分三类——**ui 目录**（含 `.tsx` 组件的目录，如
-`<插件目录>/ui`）、**插件目录**（含 `plugin.json`）、组件目录（同 ui 目录）。
-多组件目录加 `-entry <入口组件名>` 指定入口（单组件可省）；
-flag 与位置参数可混排。编译警告打 `[warn] …` 不改变退出码。
-
-| 命令 | 签名 | 最小示例 | 输出判读 / 错误口径 |
-|---|---|---|---|
-| `lint` | `adat lint <ui目录> [-entry 组件]` | `adat lint ../ada_go/examples/fullstack-check/ui -entry FullstackCheckPanel` | 只编译不落盘。成功一行 `OK: 入口组件 X,共 N 个组件`。目标传成插件目录会报没有 `.tsx` 组件文件（1）；多组件未给 `-entry` 编译错误（1） |
-| `build` | `adat build <ui目录> [-entry 组件] [-o 输出目录]` | `adat build <ui目录> -o dist/ui` | 产物落盘（缺省 `dist/ui`）+ `ui.manifest.json` 摘要，逐文件打大小与 sha256 前缀，末行 `manifest: …` + 立刻自校验 `verify: OK`。这是裸组件目录的构建；插件目录用 `plugin build` |
-| `render` | `adat render <ui目录> [-entry 组件] [-locale zh-CN]` | `adat render <ui目录> -entry FullstackCheckPanel` | headless 渲染首帧并打印 widget 树（3 秒无首帧报错 1）。**不注册 `host.*` 服务**：`host.*` 未注册/错误树是预期，不是插件 bug |
-| `inspect` | `adat inspect <ui目录> [-entry 组件] [-locale zh-CN] [-wait 1.2s] [-live 间隔]` | `adat inspect <ui目录> -live 2s` | headless 装载后打印 `stats: 实例=… handler=… 事件订阅=… 窗口=…` 与每窗口组件树；`-live` 周期刷新直到 Ctrl+C，缺省一次性。同样无宿主服务 |
-| `run` | `adat run <ui目录> [-entry 组件] [-title 标题] [-locale zh-CN] [-width 360] [-height 480] [-inspector]` | `adat run <ui目录>` | 打开 mygo 原生窗口（GPU 绘制），关窗退出。需要真实桌面环境，headless 里不要用它验证 |
-| `watch` | `adat watch <ui目录> [同 run 参数] [-interval 600ms]` | `adat watch <ui目录>` | `run` + 文件监听热重载：模板/样式/i18n 变更只换数据保状态，脚本变更重跑 setup，编译失败旧世界继续服务并在终端报错（`[watch] …` 行） |
-| `plugin build` | `adat plugin build <插件目录> [-write]` | `adat plugin build <插件目录> -write` | 编译插件 ui 段：产物写回 `<插件目录>/<ui.dir>/`，打印 `plugin: <id> v<版本> (kind …, entry …)`、组件数、槽位贡献、capabilities 与 `digest:`。不带 `-write` 只打印摘要并提示未写回；带 `-write` 把 `ui.digest` 写回 `plugin.json` 并清掉顶层组合摘要/旧签名（清单变了须发布端重算重签），打印 `已写回 …`。改了 `.tsx` 必须重新 build，不要手改产物 |
-| `plugin show` | `adat plugin show <插件目录>` | `adat plugin show <插件目录>` | 把清单 JSON 原样格式化打印（旧清单不输出归一化 ui 段）。清单读不到/不合法 1 |
-| `plugin verify` | `adat plugin verify <ui目录>` | `adat plugin verify <插件目录>/ui` | 只校验预编译产物：`ui.manifest.json` 摘要与文件表对得上，输出 `ui: <入口> (format …, planVersion …, N 个组件)` + `digest:`。没 build 过报读不到 `ui.manifest.json`（先 build）；**通过只说明摘要对得上，不说明产物是最新源码编的** |
-| `version` | `adat version` | `adat version` | 一行 `adat <版号> (planVersion <N>)`。`planVersion` 是产物格式版本，与清单 `ui.apiVersion` 是两件事 |
+旧 `adat` CLI（lint/build/render/inspect/run/watch/plugin build 等）
+随 ada_t 旧渲染层于前端插件 mygo-tsx 重构批4 整删，不再有独立 UI
+编译 CLI。前端插件打包统一走 `ada pack <插件目录>`（见 §1 `pack`
+行：作者面扫描 → format 3 bundle + `ui.manifest.json` → 回写
+`ui.digest`，可选签名）；校验走 `ada verify` / `ada check`。
+真 TSX 源码形态可直接被桌面宿主装载（开发/内置），分发必须打包签名。
 
 ## 3. 反向方法登记表（原理侧）
 

@@ -7,8 +7,9 @@
 > 本文的浏览器 SPA 路线**延后**，U0–U3 暂缓，不再作为当前验收口径。
 >
 > **组件格式变更（2026-12-20）**：本文是浏览器 SPA 的历史 RFC，下文 `.aui` 模板（含 `<template>`/`<style scoped>`）
-> 与 `{{ expr }}` 仅作为当时的提案记录保留。当前已落地的 native 运行时 `ada_t` 使用受限 `.tsx`（路线 A：
-> 静态 JSX 外观降级为 RenderPlan），旧的 `.aui` 支持已移除；作者请以 `ada_t/docs/tsx.md` 为准。
+> 与 `{{ expr }}` 仅作为当时的提案记录保留。native 运行时曾为 `ada_t` 受限 `.tsx`（路线 A），
+> 2026-12-28 前端插件 mygo-tsx 重构批4 已整删该旧层，现行运行时是 `ada_tsx` 真 TSX；
+> 作者请以 plugin-helper 技能的 tsx/ui-plugin 参考为准。
 >
 > 关联：[plugin-kernel-design.md](plugin-kernel-design.md)（§2 原则、§9 清单、§13 安全、§14 宿主）、[host-server.md](host-server.md)、[host-desktop.md](host-desktop.md)、[install.md](install.md)、[caps.md](caps.md)、[seam-approval.md](seam-approval.md)、[ADR 0005](adr/0005-ui-infrastructure.md)、[ADR 0006](adr/0006-custom-ui-components.md)、[ADR 0007](adr/0007-host-web-budget.md)、[ADR 0008](adr/0008-desktop-webview-shell.md)、AGENTS.md。
 
@@ -36,8 +37,8 @@
 
 ## 墓碑说明（2026-12-24 文档收敛）
 
-浏览器 SPA 路线已延后，现行路线是 ada_t 把 TSX 编译为 mygo 原生控件；决策理由与映射见
-[ada_t/README.md](../../ada_t/README.md) §1，UI 插件接入见 [ui-plugin-integration.md](ui-plugin-integration.md)，
+浏览器 SPA 路线已延后，现行路线是 ada_tsx 把真 TSX 前端插件挂到 mygo 原生控件；
+ada_t 只剩包层与主题令牌（见 [ada_t/README.md](../../ada_t/README.md)），UI 插件接入见 [ui-plugin-integration.md](ui-plugin-integration.md)，
 相关 ADR 0005/0006/0007/0008/0019 保留。原 §1–§17 与附录 A–E 的完整设计（.aui 组件包、
 编译管线、运行时、远程加载、安全模型、里程碑）已删除，历史靠 git 追溯；若重启 web 路线，
 从 git 历史恢复本文并重新评审，不要按旧稿直接施工。

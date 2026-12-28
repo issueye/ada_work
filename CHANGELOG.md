@@ -7,6 +7,14 @@
 
 ## 未发布
 
+### 前端插件 mygo-tsx 重构（批0–4）
+
+- **真 TSX 运行时 ada_tsx**：fork mygo-tsx 为独立模块并加插件安全面（能力按信任裁剪、运行期限额、caller 身份 Go 侧绑定、host 方法级白名单逐调用复核）；插件包方向不变。
+- **契约升级**：签名对象 format 3 + `ui.apiVersion` 2 + consent 扩维纳入 UI 运行时标识（同名能力换运行时须重新同意）；`ada pack` CLI 打包 format 3 产物（单 bundle + 摘要绑定签名），旧 format 2 产物与旧签名明示失效。
+- **全量迁移**：13 个内置 UI 插件 + hello 示例全迁真 TSX 源码装载，scaffold/技能作者面同步；format 3 产物与真 TSX 源码两形态同安全面。
+- **删旧层（批4）**：ada_t 的 RenderPlan 编译、`surface.js` 运行时、四渲染后端（mygoui/lobe/headless/embed 对账）与 `cmd/adat` 整删不留 shim；桌面宿主双路合并为 ada_tsx 单路，旧模板标记源码/旧清单明示拒绝并给重写重签口径。ada_t 只保留包层（清单/槽位/安装索引/信封验签）与 Lobe 主题令牌。command/bot.menu 占位组件借 dialog.layer 挂载注册回调。
+- **未验证**：真实 Windows 窗口全量插件实测（窄窗/独立窗/宠物/PTY/computer_use）与真实签名包安装升级，待五件套同批换新后实测。
+
 ### mygo 迁移审计批 F 跟版 beta.17
 
 - **全仓 mygo v1.0.0-beta.16 → beta.17**（ada_chat/ada_t/ada_mobile+mygoui fork/ada_kako/ada_pack 五模块）：上游相关包导出 API 零删除（`DragAxis` 变参放宽一处），纯升版零代码改动即全模块编译通过；mygoui 上游最新仍 v0.6.0 锁 beta.14，无适配版，本地裁剪 fork 保留（只升其 go.mod 的 mygo 版本）。

@@ -131,7 +131,7 @@ var (
 
 // exposeIndexPanel 注册 host.indexPanel.* 服务;在 exposeServices 里
 // 调用一次。每个方法一个对象参数(无参方法传 {}),参数个数与
-// ada_t 服务桥的精确匹配口径一致。
+// host 服务 dispatch 的精确匹配口径一致。
 func (h *Host) exposeIndexPanel() {
 	_ = h.exposeHost("host", "indexPanel.get", func(struct{}) (IndexPanelInfo, error) {
 		return h.indexPanelGet()

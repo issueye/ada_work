@@ -1,9 +1,10 @@
 # UI 插件接入方案：一份插件包，两个运行时
 
 > 状态：**已实施（S1–S5，2026-11-28）**。落地与本文的差异都回写到对应章节（§7.2、§8.1、§9.3）；
-> 验证与改动落点见 §16。范围：`ada_go`（清单/安装/信任/装配）、`ada_t`（UI 运行时与插件装载）、`ada_chat`（桌面宿主）。
+> 验证与改动落点见 §16。范围：`ada_go`（清单/安装/信任/装配）、`ada_t`（包层/主题令牌）、`ada_tsx`（前端插件运行时）、`ada_chat`（桌面宿主）。
+> **批4 口径（2026-12-28）**：ada_t 旧渲染层（RenderPlan/surface.js/四后端/cmd/adat）已整删，桌面宿主只剩 ada_tsx 单路（format 3 产物/真 TSX 源码）；旧标记源码/旧清单/format 2 明示拒绝需重写重签。下文 S1–S5 实施记录中涉及 ada_t 运行时/预编译 format 2 的段落为历史口径，不再是现行装载路径。
 > 关联：[plugin-authoring.md](plugin-authoring.md)、[install.md](install.md)、[ui-framework.md](ui-framework.md)、
-> [ADR 0005](adr/0005-ui-infrastructure.md)、[ADR 0006](adr/0006-custom-ui-components.md)、[ada_t 插件文档](../../ada_t/docs/plugins.md)。
+> [ADR 0005](adr/0005-ui-infrastructure.md)、[ADR 0006](adr/0006-custom-ui-components.md)、[ada_t README](../../ada_t/README.md)。
 >
 > 结论：**可以接入，但接入对象是「插件包」，不是「插件运行时」**。建议按 §5 方案 A 实施；
 > 若只需要「UI 插件能被安装/发现」，可先走 §4 方案 B。
@@ -147,7 +148,7 @@ S1–S5 已实施；契约本体见 §6–§10，决策见 ADR 0019。
 组件可以用 `<Modal a-model="state.open">` 自己画模态弹窗（标题、表单、按钮、关闭手势都归插件）。
 宿主只需注册一个**常驻**槽位（`ada_chat` 叫 `dialog.layer`）并每帧画一次；打开/关闭由组件
 （`open` 双向）与宿主入口事件约定，例如宿主用户菜单发一次 `open` 事件。见
-[ada_t 插件文档](../../ada_t/docs/plugins.md#自绘模态弹窗宿主的常驻槽位)。
+[plugin-helper 技能 ui-plugin 参考](../plugins/tool/plugin-helper/skills/plugin-authoring/references/ui-plugin.md)。
 
 ### 6.4 校验规则
 
@@ -441,7 +442,7 @@ plugin-helper 技能 `references/fullstack.md`，最小示例
 |---|---|
 | `ada_plugin`（新模块） | [spec.go](../../ada_plugin/spec.go)（ui 段/槽位/能力）、[artifact.go](../../ada_plugin/artifact.go)（`ui.manifest.json`、`format:2`、摘要/验文件）、[envelope.go](../../ada_plugin/envelope.go)（组合摘要/签名原文/ed25519） |
 | `ada_go` | [manifest.go](../platform/plugin/manifest.go)（`kind:"ui"`/`UI`/`Digest` 校验）、[install.go](../platform/install/install.go)（双产物摘要/签名 `digest`）、[loader.go](../platform/loader/loader.go)（跳过 `ui/`、kind ui 明确报错）、[plan.go](../platform/assemble/plan.go)（`ui-plugin` 计划问题）、[package.ps1](../scripts/package.ps1)（`-UiPlugins`/剥离源码/自检）、[testdata/ui-plugin](../testdata/ui-plugin)（全栈示例） |
-| `ada_t` | [plugin.go](../../ada_t/plugin/plugin.go)（新旧清单归一/`ui` 段/`kind` 校验）、[plugin_host.go](../../ada_t/plugin_host.go)（预编译优先/信任信封/`LoadBuiltinPlugin`）、[compile.go](../../ada_t/internal/compile/compile.go)（`format:2`/style/i18n/模块表/`ParseBuilt`）、[cmd/adat/plugin.go](../../ada_t/cmd/adat/plugin.go)（`plugin build/verify`） |
+| `ada_t` | [plugin.go](../../ada_t/plugin/plugin.go)（新旧清单归一/`ui` 段/`kind` 校验）、plugin_host/compile/cmd/adat（批4 已删，历史落点） |
 | `ada_chat` | [host.go](../../ada_chat/internal/plugins/host.go)（跳过非 UI/keyring/能力预检）、[todo.go](../../ada_chat/internal/plugins/todo.go)（内置任务面板插件）、[main.go](../../ada_chat/cmd/ada_chat/main.go)（安装根与 roots） |
 
 ### 16.2 验证

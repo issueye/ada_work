@@ -9,8 +9,9 @@
 | [ada_go](ada_go) | `github.com/issueye/ada_go_v2` | 插件内核与 agent 平台；桌面发行包附带可独立部署的中继程序 `ada-relay`（配置、TLS、健康检查），见 [中继服务说明](ada_go/docs/relay-server.md) |
 | [ada_jsrt](ada_jsrt) | `github.com/issueye/ada_jsrt` | 执行层：esbuild 把 TS 降级为 JS，moejs 在进程内运行；被 `ada_go` 以 `replace ../ada_jsrt` 引用 |
 | [ada_plugin](ada_plugin) | `github.com/issueye/ada_plugin` | UI 插件契约：`ui` 段、`ui.manifest.json` 摘要、签名信封；被 `ada_go`/`ada_t`/`ada_chat` 共用 |
-| [ada_t](ada_t) | `github.com/issueye/ada_t` | 运行时模板/脚本编译与原生控件 UI |
-| `ada_chat` | `ada_chat` | 桌面聊天客户端，依赖 `ada_t` 与 `ada_plugin`（通过 `ada_t`） |
+| [ada_t](ada_t) | `github.com/issueye/ada_t` | 插件包层（清单/安装索引/信封验签）与 Lobe 主题令牌；旧渲染层批4 已删 |
+| [ada_tsx](ada_tsx) | `github.com/issueye/ada_tsx` | 前端插件真 TSX 运行时（fork mygo-tsx + 插件安全面），format 3 产物/源码装载 |
+| `ada_chat` | `ada_chat` | 桌面聊天客户端，插件宿主经 `ada_tsx` 装载前端插件，包层/主题用 `ada_t` |
 | [ada_mobile](ada_mobile) | `ada_mobile` | 用 MyGo + MyGoui（UIArc）写的原生手机客户端：支持局域网直连 `ada rpc -listen` 与中继 `ada relay` 两种模式，提供机器人与分组抽屉、会话搜索、富助手消息（思考/工具/图片/计划/用量）、权限与提问、能力页、自动重连，见 [ada_mobile/README.md](ada_mobile/README.md) |
 | `dist/` | — | 发布打包产物，不入库 |
 
@@ -20,7 +21,7 @@
 （ADR 0026，手机不在局域网时经 `ada-relay` 房间配对透传）→ `ada_go` agent
 进程按 preset 装配插件（llm/tools/session/policy）→ 工具执行
 （fs/shell/子代理/编排）→ 事件流回客户端渲染思考/工具/计划/用量。
-`ada_jsrt` 是 TS 插件执行层，`ada_t` 把 TSX 编译为 mygo 原生控件，
+`ada_jsrt` 是 TS 插件执行层，`ada_tsx` 把真 TSX 前端插件挂到 mygo 原生控件，
 `ada_plugin` 是三方共用的 UI 插件契约。
 
 完成度与已知边界以 [docs/feature-inventory.md](docs/feature-inventory.md) 为单一出处，
@@ -37,6 +38,7 @@ cd ada_plugin; go test ./...
 cd ../ada_jsrt; go test ./...
 cd ../ada_go; go test ./...
 cd ../ada_t; go test ./...
+cd ../ada_tsx; go test ./...
 cd ../ada_chat; go test ./...
 cd ../ada_mobile; go test ./...
 ```

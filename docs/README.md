@@ -21,7 +21,7 @@
 - `ada_chat/docs/`：桌面宿主功能说明（[机器人编排](../ada_chat/docs/orchestration.md)、消息总线、统一记忆、宠物等）。
 - `ada_mobile/`：[README](../ada_mobile/README.md) 为现状与当前边界（含真机待验清单）；
   需求调研与 UI 评审已删除，历史靠 git。
-- `ada_jsrt/docs/`：mmnode 与 Node 运行时设计；`ada_t/docs/`：TSX 与插件。
+- `ada_jsrt/docs/`：mmnode 与 Node 运行时设计；`ada_tsx/docs/`：前端插件真 TSX 运行时；`ada_t/README.md`：包层与主题令牌（旧渲染层批4 已删）。
 - 本目录现行文档：[ui-onevra](ui-onevra/README.md)（桌面外观基线）、
   [ui-settings-window.md](ui-settings-window.md)、[ui-skins.md](ui-skins.md)、
 
