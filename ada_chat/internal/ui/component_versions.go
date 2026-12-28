@@ -13,13 +13,10 @@ import (
 	"strings"
 
 	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
 )
 
@@ -110,52 +107,8 @@ func footerVersionText(name, version, commit string) string {
 	return s
 }
 
-// appFooter 是常驻窗口底部的全局 footer:左桌面版本、ada 运行时
-// 版本,右同批状态;整行可点开详情。灰阶发丝边,不抢对话区。
-func (u *UI) appFooter(c *mui.Context, tk *theme.Tokens) {
-	u.ensureComponentProbe(false)
-	warn := u.footerWarning()
-	row := mui.ButtonBase(c).Label("版本检测详情").Row().FillWidth().Shrink(0).
-		Padding(spaceSM, space2XL).Gap(spaceLG).AlignItems(mui.Center).
-		Cursor(mui.CursorPointer).Unselectable()
-	if row.Hovered() {
-		row.Background(design.HoverSurface(tk))
-	}
-	row.Children(func() {
-		mui.Text(c, footerVersionText("ada_chat", app.Version, app.Commit)).
-			FontSize(11).TextColor(tk.TextTertiary).SingleLine()
-		mui.Text(c, "·").FontSize(11).TextColor(tk.TextTertiary).SingleLine()
-		rtText := "ada 检测中…"
-		if rep := u.compReport; rep != nil {
-			if rt := rep.Runtime(); rt != nil {
-				if rt.Version == "" {
-					rtText = "ada 未找到"
-				} else {
-					rtText = footerVersionText("ada", rt.Version, rt.Commit)
-				}
-			}
-		}
-		rtColor := tk.TextTertiary
-		if warn != "" {
-			rtColor = tk.Error
-		}
-		mui.Text(c, rtText).FontSize(11).TextColor(rtColor).SingleLine()
-		mui.Spacer(c)
-		if warn != "" {
-			mui.Icon(c, lucide.TriangleAlert()).FontSize(12).TextColor(tk.Error).Shrink(0)
-			mui.Text(c, warn).FontSize(11).TextColor(tk.Error).SingleLine()
-		} else if u.compReport != nil && app.Commit != "" {
-			mui.Icon(c, lucide.Check()).FontSize(12).TextColor(tk.Success).Shrink(0)
-			mui.Text(c, "五件同批").FontSize(11).TextColor(tk.TextTertiary).SingleLine()
-		}
-	})
-	if row.Clicked() {
-		u.compDialogUp = true
-	}
-}
-
-// componentDialog 是版本详情单层弹窗:五件明细 + plugins 计数 +
-// 已连接运行时复核 + 换新指引。弹窗深度 1,不再叠确认框。
+// componentDialog 是版本详情单层弹窗壳:明细真保留式(见
+// component_versions_retained.go)。弹窗深度 1,不再叠确认框。
 func (u *UI) componentDialog(c *mui.Context, tk *theme.Tokens) {
 	if !u.compDialogUp {
 		return
@@ -164,42 +117,7 @@ func (u *UI) componentDialog(c *mui.Context, tk *theme.Tokens) {
 	kit.Modal(c, &u.compDialogUp, feedback.ModalProps{
 		Title: "版本检测", Width: 560, NoFooter: true,
 	}, func() {
-		mui.Column(c).Gap(spaceLG).Children(func() {
-			mui.Text(c, "五件套应同批换新:ada_chat / ada / ada_pty / computer_use / ada_index 与 plugins/ 一起替换。"+
-				"agent-loop 等 Go 内置插件编译在 ada 运行时里,只换桌面与 plugins 时机器人仍跑旧运行时,修复不生效。").
-				FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
-			if u.compReport == nil {
-				mui.Text(c, "检测中…").FontSize(fontCaption).TextColor(tk.TextSecondary)
-			} else {
-				for _, comp := range u.compReport.Components {
-					componentRow(c, tk, comp)
-				}
-				mui.Text(c, pluginsCountText(u.compReport)).
-					FontSize(fontCaption).TextColor(tk.TextSecondary)
-			}
-			for _, issue := range u.connectedRuntimeIssues() {
-				mui.Row(c).Gap(spaceSM).AlignItems(mui.Start).Children(func() {
-					mui.Icon(c, lucide.TriangleAlert()).FontSize(13).TextColor(tk.Error).Shrink(0)
-					mui.Text(c, issue+"。换新后需重启机器人进程,已连接的旧进程不会自动切换。").
-						FontSize(fontCaption).LineHeight(1.5).TextColor(tk.Error)
-				})
-			}
-			mui.Text(c, "换新指引:退出桌面,把新包的五件 exe 与 plugins/ 覆盖到同一目录(ada 路径若在设置里改过,以设置→Agent 路径为准),再重新启动桌面与机器人。"+
-				"若机器人连的是远程运行时,本地 ada 缺失可忽略,以能力抽屉的 hello 核对为准。").
-				FontSize(fontCaption).LineHeight(1.5).TextColor(tk.TextSecondary)
-			mui.Row(c).FillWidth().Justify(mui.End).Gap(spaceLG).Children(func() {
-				label := "重新检测"
-				if u.compProbing {
-					label = "检测中…"
-				}
-				if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.compProbing {
-					u.ensureComponentProbe(true)
-				}
-				if kit.Button(c, "关闭", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.compDialogUp = false
-				}
-			})
-		})
+		u.compDialogContentView(c, tk)
 	})
 }
 
