@@ -1,0 +1,18 @@
+Third-party notices for ada_work
+================================
+
+ada_tsx/ — fork of mygo-tsx
+---------------------------
+ada_tsx/ is a fork of mygo-tsx (https://github.com/egoist/mygo-tsx) at
+commit 6f10f026, with the module path renamed, the upstream cmd/,
+examples/ and packages/ directories removed, and a plugin security
+surface added (see ada_tsx/README.md). It is used under the MIT License;
+the upstream copyright and permission notice are preserved in
+ada_tsx/LICENSE:
+
+  MIT License
+  Copyright (c) 2026 MyGo contributors
+
+Dependencies fetched as Go modules (mygo, moejs, and their transitive
+dependencies) retain their own licenses in the module cache / upstream
+repositories and are not vendored here.

@@ -1,0 +1,404 @@
+package tsx
+
+// Security surface for running third-party plugin TSX (ada_tsx fork of
+// mygo-tsx; upstream assumed the app's own trusted sources). Everything
+// here is deny-by-default and explicitly granted by the Go host:
+//
+//   - a default per-realm memory cap (Options.MemoryLimit) and a default
+//     per-turn execution timeout (Security.ExecTimeout), enforced with
+//     moejs realm Interrupt so a dead loop is stopped, including by Close;
+//   - dynamic code generation (eval, the Function family) disabled unless
+//     Security.AllowDynamicCode is set (moejs DisableDynamicCode);
+//   - host capabilities (clipboard, openURL, onShortcut, setTheme, toast,
+//     announce) stubbed to throw unless granted in Security.Capabilities;
+//   - BindOnly method-level allowlists for Go services (bridge.go), and
+//     BindDispatch with a Go-side-bound CallerIdentity the plugin cannot
+//     forge from JavaScript (below);
+//   - module paths contained in the plugin root (internal/tsxbc/path.go).
+//
+// The host remains responsible for what it binds: Bind/Func expose exactly
+// what the host passes, and a bound Go function runs with host privileges.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/MoeForge/moejs/engine"
+	"github.com/issueye/ada_tsx/internal/tsxbc"
+)
+
+// DefaultMemoryLimit caps a plugin realm's retained+allocated JS memory
+// when Options.MemoryLimit is 0. A negative MemoryLimit removes the cap
+// (trusted first-party code only).
+const DefaultMemoryLimit int64 = 64 << 20
+
+// DefaultExecTimeout bounds one top-level turn of plugin JavaScript
+// (module evaluation, an exported call, an event/timer/effect callback and
+// the promise jobs it drains) when Security.ExecTimeout is 0. A negative
+// ExecTimeout removes the bound (trusted first-party code only). Time a
+// turn spends waiting on async Go calls is not counted: the budget covers
+// synchronous JS execution, and each promise continuation gets a fresh
+// turn when it runs.
+const DefaultExecTimeout = 5 * time.Second
+
+var (
+	// ErrExecTimeout is delivered (via moejs *engine.InterruptedError,
+	// which unwraps to it) when a turn exceeds Security.ExecTimeout.
+	ErrExecTimeout = errors.New("tsx: plugin execution timed out")
+	// ErrSessionClosed is delivered to JavaScript still running when its
+	// session (or the whole App) is closed.
+	ErrSessionClosed = errors.New("tsx: session closed")
+	// ErrCapabilityDenied is thrown to JavaScript that uses a host
+	// capability the host did not grant, and returned by dispatch when
+	// the authorizer refuses a method.
+	ErrCapabilityDenied = errors.New("tsx: capability not granted")
+	// ErrModulePathEscape reports a module path resolving outside the
+	// plugin root.
+	ErrModulePathEscape = tsxbc.ErrModulePathEscape
+)
+
+// Capabilities grants host capabilities to plugin code. The zero value
+// grants nothing: the corresponding "mygo/ui" / "mygo/app" exports stay
+// importable (so module linking does not break) but throw
+// ErrCapabilityDenied when called, and a <Link url> renders without a
+// click handler. Grant per plugin, at the level its manifest declared.
+type Capabilities struct {
+	// Clipboard allows clipboard.read / clipboard.write.
+	Clipboard bool
+	// OpenURL allows openURL() and clickable <Link url/href>.
+	OpenURL bool
+	// Shortcut allows onShortcut() global key bindings.
+	Shortcut bool
+	// Theme allows setTheme(). useTheme() (reading light/dark) is always
+	// allowed: it reveals nothing beyond the current appearance.
+	Theme bool
+	// Toast allows toast() / toastAction().
+	Toast bool
+	// Announce allows announce() (screen-reader announcements).
+	Announce bool
+}
+
+// Security configures the plugin sandbox of an App. The zero value is the
+// safe default: default memory cap, default exec timeout, no dynamic
+// code, no host capabilities.
+type Security struct {
+	// ExecTimeout bounds one synchronous turn of plugin JS; 0 means
+	// DefaultExecTimeout, negative means unbounded.
+	ExecTimeout time.Duration
+	// AllowDynamicCode permits eval and the Function / GeneratorFunction /
+	// AsyncFunction constructors inside plugin code. Off by default:
+	// plugin code is compiled ahead of time, so runtime code generation
+	// only serves obfuscation. (The host's own App.Eval is unaffected;
+	// it compiles on the Go side.)
+	AllowDynamicCode bool
+	// Capabilities grants host capabilities; see Capabilities.
+	Capabilities Capabilities
+}
+
+func (s Security) execTimeout() time.Duration {
+	if s.ExecTimeout == 0 {
+		return DefaultExecTimeout
+	}
+	return s.ExecTimeout
+}
+
+func (o Options) effectiveMemoryLimit() int64 {
+	if o.MemoryLimit == 0 {
+		return DefaultMemoryLimit
+	}
+	if o.MemoryLimit < 0 {
+		return 0 // moejs: 0 = no limit
+	}
+	return o.MemoryLimit
+}
+
+// --- Execution guard: per-turn timeout via realm Interrupt ---
+
+// enterExec marks entry into plugin JS execution and returns the exit
+// func. Only the outermost entry arms the timeout timer; nested entries
+// (a component mounting inside a handler, an effect inside a call) share
+// the turn's budget. On outermost exit the timer is disarmed and any
+// interrupt it delivered is cleared so the next turn starts clean —
+// unless the session closed meanwhile, in which case the interrupt stays
+// and the realm remains stopped.
+func (s *session) enterExec() func() {
+	timeout := s.app.opts.Security.execTimeout()
+	if timeout < 0 {
+		return func() {}
+	}
+	s.execMu.Lock()
+	s.execDepth++
+	if s.execDepth == 1 {
+		s.execGen++
+		gen := s.execGen
+		s.execTimer = time.AfterFunc(timeout, func() {
+			s.execMu.Lock()
+			defer s.execMu.Unlock()
+			// Fire only if this turn is still the armed one: exit
+			// invalidates the generation under the same lock, so a
+			// timer racing the end of a turn cannot interrupt the
+			// next one.
+			if s.execGen == gen && s.execDepth > 0 && !s.isClosed() {
+				s.r.Interrupt(fmt.Errorf("%w after %s", ErrExecTimeout, timeout))
+			}
+		})
+	}
+	s.execMu.Unlock()
+	return func() {
+		s.execMu.Lock()
+		s.execDepth--
+		if s.execDepth == 0 {
+			s.execGen++
+			if s.execTimer != nil {
+				s.execTimer.Stop()
+				s.execTimer = nil
+			}
+			if !s.isClosed() {
+				s.r.ClearInterrupt()
+			}
+		}
+		s.execMu.Unlock()
+	}
+}
+
+// --- Capability stubs ---
+
+// capFunc returns fn when granted, else a stub that throws
+// ErrCapabilityDenied naming the capability, so plugin authors see an
+// actionable error instead of a missing export.
+func (s *session) capFunc(name string, granted bool, fn engine.NativeFunc) engine.NativeFunc {
+	if granted {
+		return fn
+	}
+	return func(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
+		return engine.Undefined(), fmt.Errorf("%w: %s (grant it via Options.Security.Capabilities)", ErrCapabilityDenied, name)
+	}
+}
+
+// --- Dispatch with a Go-side-bound caller identity ---
+
+// CallerIdentity identifies the plugin on whose behalf a dispatch runs.
+// It is created by the Go host and captured in the BindDispatch closure;
+// JavaScript never sees it and cannot supply or alter it — a "caller" or
+// "pluginId" field in JS arguments is just data for the method, never the
+// identity the host checks. The zero value is invalid and BindDispatch
+// refuses it.
+type CallerIdentity struct {
+	pluginID string
+}
+
+// NewCallerIdentity binds an identity for pluginID. Host-side only: call
+// it with the id from the plugin's verified manifest, not with anything
+// the plugin itself supplied at runtime.
+func NewCallerIdentity(pluginID string) CallerIdentity {
+	return CallerIdentity{pluginID: pluginID}
+}
+
+// PluginID returns the bound plugin id ("" for the zero value).
+func (c CallerIdentity) PluginID() string { return c.pluginID }
+
+// Valid reports whether the identity was bound by the host.
+func (c CallerIdentity) Valid() bool { return c.pluginID != "" }
+
+// DispatchFunc handles one host-service call from plugin code. caller is
+// the identity bound at BindDispatch time; method and args come from
+// JavaScript and are untrusted. ctx cancels when the session closes.
+// The result is converted back to JS; an error rejects the promise.
+// DispatchFunc runs on its own goroutine, never the UI thread.
+type DispatchFunc func(ctx context.Context, caller CallerIdentity, method string, args []any) (any, error)
+
+// DispatchAuthorizer re-checks one dispatch on the Go side before it
+// runs — the seam where the host applies the plugin's declared
+// ui.capabilities allowlist to (caller, method). Returning false rejects
+// the call with ErrCapabilityDenied and DispatchFunc is not invoked.
+type DispatchAuthorizer func(caller CallerIdentity, method string) bool
+
+// DispatchOptions tunes BindDispatch.
+type DispatchOptions struct {
+	// Authorize, when set, must approve every (caller, method) pair.
+	// When nil, every method the plugin names reaches DispatchFunc,
+	// which must then do its own checking.
+	Authorize DispatchAuthorizer
+}
+
+// BindDispatch exposes a host-service dispatch to plugin code as
+// `import { name } from "mygo/go"` with one method:
+//
+//	await name.dispatch("service.method", arg1, ...)
+//
+// returning a Promise. The caller identity is bound here, on the Go side,
+// per App (one App per plugin), so the host can re-verify it against the
+// plugin's declared capabilities on every call without trusting any
+// JavaScript-supplied identity. Panics on an empty name, an invalid
+// caller, or a nil handler: those are host bugs and must fail loud rather
+// than expose an unauthenticated dispatch.
+func (a *App) BindDispatch(name string, caller CallerIdentity, fn DispatchFunc, opts ...DispatchOptions) *App {
+	if name == "" {
+		panic("tsx: BindDispatch requires a name")
+	}
+	if !caller.Valid() {
+		panic("tsx: BindDispatch requires a caller identity bound by the host (NewCallerIdentity)")
+	}
+	if fn == nil {
+		panic("tsx: BindDispatch requires a handler")
+	}
+	var authorize DispatchAuthorizer
+	if len(opts) > 0 {
+		authorize = opts[0].Authorize
+	}
+	bc := &boundCallable{
+		name:     "dispatch",
+		goName:   "Dispatch",
+		async:    true,
+		variadic: true,
+		params:   []reflect.Type{reflect.TypeFor[string](), reflect.TypeFor[[]any]()},
+		result:   reflect.TypeFor[any](),
+		fast: func(s *session, args []engine.Value) (engine.Value, error) {
+			return s.dispatchCall(caller, authorize, fn, args)
+		},
+	}
+	bs := &boundService{name: name, methods: []*boundCallable{bc}}
+	defer a.bound() // after the unlock
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.services == nil {
+		a.services = make(map[string]*boundService)
+	}
+	if _, exists := a.services[name]; exists {
+		panic(fmt.Sprintf("tsx: service %q already bound", name))
+	}
+	a.services[name] = bs
+	a.serviceOrder = append(a.serviceOrder, name)
+	a.goModDirty = true
+	return a
+}
+
+func (s *session) dispatchCall(caller CallerIdentity, authorize DispatchAuthorizer, fn DispatchFunc, args []engine.Value) (engine.Value, error) {
+	if len(args) == 0 || !args[0].IsString() {
+		return engine.Undefined(), errors.New("tsx: dispatch(method, ...args) requires a method string")
+	}
+	method := valueToString(s.r, args[0])
+	if method == "" {
+		return engine.Undefined(), errors.New("tsx: dispatch method must not be empty")
+	}
+	if authorize != nil && !authorize(caller, method) {
+		return engine.Undefined(), fmt.Errorf("%w: %s may not call %q", ErrCapabilityDenied, caller.PluginID(), method)
+	}
+	converted := make([]any, 0, len(args)-1)
+	for _, arg := range args[1:] {
+		v, err := s.r.ToGoStrict(arg)
+		if err != nil {
+			return engine.Undefined(), fmt.Errorf("tsx: dispatch %q argument: %w", method, err)
+		}
+		converted = append(converted, v)
+	}
+	pObj := s.r.NewHostPromise()
+	s.pendingAsync.Go(func() {
+		var result any
+		var callErr error
+		func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					callErr = fmt.Errorf("tsx: panic in dispatch %q: %v", method, rec)
+				}
+			}()
+			result, callErr = fn(s.ctx, caller, method, converted)
+		}()
+		s.post(func() {
+			if callErr != nil {
+				_ = s.settlePromise(pObj, jsString(callErr.Error()), true)
+				return
+			}
+			val, err := goToJS(s.r, result)
+			if err != nil {
+				_ = s.settlePromise(pObj, jsString(err.Error()), true)
+				return
+			}
+			_ = s.settlePromise(pObj, val, false)
+		})
+	})
+	return engine.ObjectValue(pObj), nil
+}
+
+// --- Method-level allowlists for Bind ---
+
+// BindOnly is Bind with a method-level allowlist: only the named exported
+// methods (Go name "Greet" or JS name "greet") are exposed to plugin
+// code; every other method is invisible, as if it did not exist. Use it
+// whenever the service object has methods the plugin must not reach.
+// Panics on an empty allowlist or a name that matches no method, so a
+// typo cannot silently expose nothing — or, worse, be mistaken for
+// protection while Bind exposes everything.
+func (a *App) BindOnly(svc any, methods ...string) *App {
+	if err := a.bindServiceAllow("", svc, false, nonNilMethods(methods)); err != nil {
+		panic(err)
+	}
+	return a
+}
+
+// BindAsOnly is BindOnly under an explicit module export name.
+func (a *App) BindAsOnly(name string, svc any, methods ...string) *App {
+	if err := a.bindServiceAllow(name, svc, false, nonNilMethods(methods)); err != nil {
+		panic(err)
+	}
+	return a
+}
+
+// BindAsyncOnly is BindOnly with every allowed method exposed as an
+// async Promise-returning function, like BindAsync.
+func (a *App) BindAsyncOnly(svc any, methods ...string) *App {
+	if err := a.bindServiceAllow("", svc, true, nonNilMethods(methods)); err != nil {
+		panic(err)
+	}
+	return a
+}
+
+// nonNilMethods keeps an empty BindOnly allowlist empty-but-present, so
+// it is rejected instead of being read as Bind's "expose all" nil.
+func nonNilMethods(methods []string) []string {
+	if methods == nil {
+		return []string{}
+	}
+	return methods
+}
+
+// allowlistSet validates a BindOnly allowlist against the service's
+// exported methods and returns the set of JS names to expose.
+func allowlistSet(serviceName string, t reflect.Type, methods []string) (map[string]bool, error) {
+	if len(methods) == 0 {
+		return nil, fmt.Errorf("tsx: BindOnly %s requires at least one method name (use Bind to expose all methods of a trusted service)", serviceName)
+	}
+	byName := make(map[string]string) // Go or JS name -> JS name
+	for i := 0; i < t.NumMethod(); i++ {
+		m := t.Method(i)
+		if !m.IsExported() {
+			continue
+		}
+		js := camelCase(m.Name)
+		byName[m.Name] = js
+		byName[js] = js
+	}
+	allowed := make(map[string]bool, len(methods))
+	for _, name := range methods {
+		js, ok := byName[name]
+		if !ok {
+			return nil, fmt.Errorf("tsx: BindOnly %s: no exported method %q (have %s)", serviceName, name, strings.Join(sortedKeys(byName), ", "))
+		}
+		allowed[js] = true
+	}
+	return allowed, nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
