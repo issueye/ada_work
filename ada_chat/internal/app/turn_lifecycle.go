@@ -134,6 +134,11 @@ var turnPreambleSections = []preambleSection{
 	{Name: "pending", Sep: "\n\n", Build: func(c *TurnContext) string {
 		return c.Session.pendingContextText()
 	}},
+	// 后台子代理现状(批3):运行中清单防重复派发/误报完成;
+	// 已完成结论经 pending 段回送,不在此重复。
+	{Name: "asyncSubagents", Sep: "\n\n", Build: func(c *TurnContext) string {
+		return c.App.asyncSubagentPreamble(c.Session)
+	}},
 	// 降级警告不可绕(批3):断点提示被「知道了/不恢复」摘掉后
 	// 警告转存 ContinueWarning,手动下一轮 preamble 仍带先核对
 	// 现状;统一继续文本已自带警告时不重复。本轮 done 后清警告

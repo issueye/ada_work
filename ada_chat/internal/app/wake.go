@@ -218,27 +218,56 @@ func (a *App) bindWaitTurn(waiterID, turn int) {
 
 // enqueue 把一条消息放进待发送队列;tag>0 时记下这条消息对应的等待 id。
 // 队列与标记必须逐项对齐:排在前面的消息先出队、先绑定。
-func (s *Session) enqueue(text string, tag int) {
+func (s *Session) enqueue(text string, tag int) { s.enqueueBound(text, tag, "") }
+
+// enqueueBound 同 enqueue,另带子任务绑定(批3 路由依赖结果):
+// taskKey 非空时该条等对应子代理终态才可发送。
+func (s *Session) enqueueBound(text string, tag int, taskKey string) {
 	for len(s.QueueTags) < len(s.Queue) {
 		s.QueueTags = append(s.QueueTags, 0)
 	}
+	for len(s.QueueTaskIDs) < len(s.Queue) {
+		s.QueueTaskIDs = append(s.QueueTaskIDs, "")
+	}
 	s.Queue = append(s.Queue, text)
 	s.QueueTags = append(s.QueueTags, tag)
+	s.QueueTaskIDs = append(s.QueueTaskIDs, taskKey)
 }
 
 // dequeue 弹出队首与它的等待标记;标记缺失(旧状态/直接构造的测试)按 0 处理。
-func (s *Session) dequeue() (string, int) {
-	if len(s.Queue) == 0 {
+func (s *Session) dequeue() (string, int) { return s.dequeueAt(0) }
+
+// dequeueAt 弹出指定下标的排队消息与等待标记,三队列逐项对齐移除。
+func (s *Session) dequeueAt(index int) (string, int) {
+	if index < 0 || index >= len(s.Queue) {
 		return "", 0
 	}
-	text := s.Queue[0]
-	s.Queue = s.Queue[1:]
+	text := s.Queue[index]
+	s.Queue = append(s.Queue[:index], s.Queue[index+1:]...)
 	tag := 0
-	if len(s.QueueTags) > 0 {
-		tag = s.QueueTags[0]
-		s.QueueTags = s.QueueTags[1:]
+	if index < len(s.QueueTags) {
+		tag = s.QueueTags[index]
+		s.QueueTags = append(s.QueueTags[:index], s.QueueTags[index+1:]...)
+	}
+	if index < len(s.QueueTaskIDs) {
+		s.QueueTaskIDs = append(s.QueueTaskIDs[:index], s.QueueTaskIDs[index+1:]...)
 	}
 	return text, tag
+}
+
+// queueSendableIndex 返回第一条可发送的排队下标:无绑定,或
+// 绑定子任务已终态。依赖未完成的条目不阻塞其后独立消息。
+func (s *Session) queueSendableIndex() int {
+	for i := range s.Queue {
+		key := ""
+		if i < len(s.QueueTaskIDs) {
+			key = s.QueueTaskIDs[i]
+		}
+		if key == "" || s.subagentTaskDone(key) {
+			return i
+		}
+	}
+	return -1
 }
 
 // lastTurnID 返回会话最后一条消息的 id;sendText 之后它就是这一轮的 turn id。

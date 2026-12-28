@@ -502,8 +502,8 @@ func TestJSSubagentAsyncDispatch(t *testing.T) {
 	if time.Since(start) > 5*time.Second {
 		t.Fatal("异步派发不应阻塞等待子代理完成")
 	}
-	if string(res.Status) != "running" || !strings.Contains(res.Content[0].Text, "不要等待") {
-		t.Fatalf("异步应立即回 running 句柄: %+v", res)
+	if res.Status != seamtools.StatusOK || !strings.Contains(res.Content[0].Text, "不要等待") {
+		t.Fatalf("异步应立即回 ok 句柄(details 标 running): %+v", res)
 	}
 	if !strings.Contains(string(res.Details), `"async":true`) ||
 		!strings.Contains(string(res.Details), `"handle":"call-async"`) {

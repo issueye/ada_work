@@ -1175,8 +1175,17 @@ func (s *Supervisor) permission(r *instance, ctx context.Context, params json.Ra
 	s.mu.Lock()
 	bind, ok := r.rpcBindings[p.SessionID]
 	s.mu.Unlock()
+	approvalSource := "宿主"
 	if !ok {
-		return control.PermissionDecision{Cancelled: true}, nil
+		// 审批冒泡(批3):子代理工具审批的 sessionId 是子会话,
+		// 无父轮绑定。按子会话反查父卡片归属,审批面板标明
+		// 子代理让用户可处理;查不到仍 fail-closed 取消。
+		botID, turn, sessionID, label, found := s.app.SubagentParentOf(p.SessionID)
+		if !found {
+			return control.PermissionDecision{Cancelled: true}, nil
+		}
+		bind = rpcBinding{BotID: botID, Turn: turn, SessionID: sessionID, Ended: true}
+		approvalSource = "子代理「" + label + "」"
 	}
 	r.touchTurn(bind.Turn) // 权限请求本身也是一次进展
 	allowOption := permissionOption(p.Options, true)
@@ -1212,7 +1221,7 @@ func (s *Supervisor) permission(r *instance, ctx context.Context, params json.Ra
 		op = "tool"
 	}
 	s.app.BotApproval(bind.BotID, bind.Turn, app.Approval{
-		ID: id, Source: "宿主", Op: op, Target: title,
+		ID: id, Source: approvalSource, Op: op, Target: title,
 		Reason: "agent 请求执行工具,需要你确认", Timeout: 30 * time.Second,
 	})
 	timer := time.NewTimer(30 * time.Second)
@@ -1500,6 +1509,45 @@ func (s *Supervisor) ContinueSubagent(b *app.Bot, childSessionID, text string, d
 		done(pr.Text, nil)
 	}()
 	return nil
+}
+
+// SteerSubagent 给运行中/排队子代理发消息(批3):同步等
+// agent 侧送达状态(delivered/queued),失败明示。进程不在
+// 时不补启动——子代理只活在原进程里,新进程注册表为空,
+// 补启动只会假装送达。
+func (s *Supervisor) SteerSubagent(b *app.Bot, handleID, childSessionID, text string) (string, error) {
+	r, err := s.runningInstance(b)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return r.rpc.SteerSubagent(ctx, handleID, childSessionID, text)
+}
+
+// StopSubagent 单独停止一条运行中子代理(批3)。
+func (s *Supervisor) StopSubagent(b *app.Bot, handleID, childSessionID string) (bool, error) {
+	r, err := s.runningInstance(b)
+	if err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return r.rpc.StopSubagent(ctx, handleID, childSessionID)
+}
+
+// runningInstance 取机器人正在运行的进程实例;不在明示报错。
+func (s *Supervisor) runningInstance(b *app.Bot) (*instance, error) {
+	if b == nil {
+		return nil, errors.New("机器人不存在")
+	}
+	s.mu.Lock()
+	r := s.instances[app.InstanceKey(b)]
+	s.mu.Unlock()
+	if r == nil || r.rpc == nil {
+		return nil, errors.New("机器人进程未运行,子代理不在运行中(可能已随进程结束)")
+	}
+	return r, nil
 }
 
 // SendImages 是带图片版本:图片在这里读成 base64 并随 prompt 一起发送。

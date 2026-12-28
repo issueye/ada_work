@@ -44,8 +44,13 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 		return
 	}
 	// 回合结束后继续接受「回顾结果」:它在回合收尾之后才回来。
+	// 异步子代理进度/完成回送(批3)也在父轮结束后回来,同样
+	// 放行——落卡只认已有 async 卡片,不改写收尾轮次正文。
 	// 其它更新属于已结束的那一轮,晚到会改写已经收尾的消息,仍然丢弃。
-	if bind.Ended != (u.Kind == control.UpdateReview) {
+	if bind.Ended && u.Kind != control.UpdateReview && !isAsyncSubagentUpdate(u) {
+		return
+	}
+	if !bind.Ended && u.Kind == control.UpdateReview {
 		return
 	}
 	// 桌面端自己跑的 agent 更新也要镜像给当前手机连接（同一聚合会话键）。
@@ -81,7 +86,13 @@ func (s *Supervisor) applyControlUpdateToApp(botID, turn int, u control.Update) 
 		}
 	case control.UpdateToolProgress:
 		if ev, ok := toolResultEvent(u.Data, true); ok {
-			s.app.BotTool(botID, turn, ev)
+			if isAsyncSubagentDetails(ev.Details) {
+				// 异步子代理进度/完成回送(批3):父轮可能已
+				// 收尾,走专用落卡,不被 BotTool 的流式门丢弃。
+				s.app.NoteAsyncSubagentProgress(botID, turn, ev)
+			} else {
+				s.app.BotTool(botID, turn, ev)
+			}
 		}
 	case control.UpdateUsage:
 		var usage control.TurnUsage
@@ -139,6 +150,26 @@ func (s *Supervisor) applyControlUpdateToApp(botID, turn int, u control.Update) 
 			s.app.BotBriefAmend(botID, turn, amend)
 		}
 	}
+}
+
+// isAsyncSubagentUpdate 判定一条控制更新是异步子代理进度
+// (tool/progress 且 details.subagent.async=true,批3)。
+func isAsyncSubagentUpdate(u control.Update) bool {
+	if u.Kind != control.UpdateToolProgress {
+		return false
+	}
+	ev, ok := toolResultEvent(u.Data, true)
+	return ok && isAsyncSubagentDetails(ev.Details)
+}
+
+// isAsyncSubagentDetails 判定工具 details 是异步子代理快照。
+func isAsyncSubagentDetails(details string) bool {
+	var d struct {
+		Subagent struct {
+			Async bool `json:"async"`
+		} `json:"subagent"`
+	}
+	return json.Unmarshal([]byte(details), &d) == nil && d.Subagent.Async
 }
 
 // toolCallEvent 把共享解析的 tool/call 载荷映射成工具卡片(状态 running)。

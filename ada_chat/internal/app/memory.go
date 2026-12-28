@@ -62,4 +62,3 @@ func (a *App) ScopesForBot(botID int) []string {
 	}
 	return out
 }
-

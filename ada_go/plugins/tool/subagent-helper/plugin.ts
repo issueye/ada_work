@@ -330,7 +330,9 @@ export function apply(ctx: Ctx, config?: Config): void {
         if (roleNote !== "") text = roleNote + "\n" + text
         if (res.note) text += "\n" + String(res.note)
         return {
-          status: "running",
+          // 工具状态 ok=派发成功;running 只在 details 里表示
+          // 子代理后台运行中,免得被当成工具失败计连败。
+          status: "ok",
           content: [{ kind: "text", text: "[running] " + name + " · 异步派发\n" + text }],
           details: {
             subagent: {

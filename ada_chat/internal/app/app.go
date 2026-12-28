@@ -164,7 +164,12 @@ type Session struct {
 	// QueueTags 与 Queue 逐项对齐:>0 表示这条排队消息是某个「等待唤醒」的触发点
 	// (值是 BotWait.ID)。等待本身不跨重启,所以它也不落盘。
 	QueueTags []int `json:"-"`
-	BotID     int   `json:"botId"`
+	// QueueTaskIDs 与 Queue 逐项对齐(批3 路由):非空表示这条
+	// 排队消息依赖该子任务(taskId 或卡片 id)完成才发送,
+	// 子代理终态时触发 drainQueue。落盘,重启后绑定仍在
+	// (子代理已中断则按终态解除,不永久卡队列)。
+	QueueTaskIDs []string `json:"queueTaskIds,omitempty"`
+	BotID        int      `json:"botId"`
 	// Kind 是会话类型:main 主会话(每机器人一条,主线/plan/记忆)/
 	// side 旁聊(支线,不污染主上下文);空是旧数据或任务会话,
 	// 恢复时归一(见 session_modes.go)。
@@ -628,6 +633,13 @@ type App struct {
 	// Inbox 是后台任务收件箱（批 C，见 task_inbox.go）：里程碑条目
 	// 持久化进 state.json，按 Key 去重，空闲时合并汇报到主会话。
 	Inbox []*InboxEntry
+	// subagentSteerNotes 是 steer/stop 送达状态明示(批3,
+	// 瞬时不落盘):键 会话id/卡片id,面板/抽屉据此展示
+	// 已送达/已排入/失败,不假成功。
+	subagentSteerNotes map[string]string
+	// routeOverride 是用户在路由 chip 上改道的选择(批3,
+	// 瞬时):只对当前会话+当前草稿有效,发送/改草稿后失效。
+	routeOverride *RouteDecision
 	// nowFn 是测试注入的时钟；nil 时用真实时间。
 	nowFn     func() time.Time
 	noticeSeq int
@@ -987,6 +999,10 @@ func (a *App) DeleteSession(id int) (int, bool) {
 		// 正在生成的那一轮随对话一起没了去处,收尾回调再回来也找不到消息:
 		// 这个机器人若正等着换进程(见 applyPendingRestart),得在这里换。
 		abandoned, botID := s.Running(), s.BotID
+		// 孤儿子代理(批3):删会话先逐个停其活跃子代理,
+		// 不让后台子代理在无父会话时继续跑;完成回送到达
+		// 时按孤儿记收件箱明示。撤销恢复不复活已停子代理。
+		a.stopSessionSubagents(s)
 		// 墓碑先行（重构 2）:run 日志保留不删,对账靠墓碑区分用户已删
 		// 与崩溃孤儿,不复活已删会话。撤销删除时会话在投影里,墓碑不生效。
 		a.tombstoneSessionRuns(s, "session")
@@ -1083,6 +1099,54 @@ func (a *App) Send() {
 		// 托管任务会话由宿主写入；用户输入必须先「接管」，当前版本不支持。
 		return
 	}
+	// 批3 路由:生成中/后台子代理运行时按 chip 判定去向
+	// (steer/续聊/等完成),其余走原发送/排队路径。steer/
+	// 续聊失败保留草稿并明示,不静默改走排队冒充送达。
+	if len(images) == 0 {
+		if route, show := a.RouteFor(); show {
+			switch route.Kind {
+			case RouteSteer:
+				if _, err := a.SteerSubagent(s.ID, route.Turn, route.ToolID, text); err != nil {
+					return // 草稿保留,送达状态已明示,用户可改道
+				}
+				a.Draft = ""
+				a.ClearRouteOverride()
+				a.persist()
+				return
+			case RouteContinue:
+				if !a.Busy() {
+					if err := a.ContinueSubagent(s.ID, route.Turn, route.ToolID, text); err != nil {
+						a.setSteerNote(s.ID, route.ToolID, "续聊发送失败:"+err.Error())
+						return
+					}
+					a.Draft = ""
+					a.ClearRouteOverride()
+					a.persist()
+					return
+				}
+				// 主轮运行中续聊互斥:明示降级排队,下一轮由
+				// 编排者续派同一子会话,不并发写子会话。
+				s.PendingContext = append(s.PendingContext,
+					"【用户想续聊已结束子代理「"+route.Title+"」(子会话 "+route.ChildSessionID+"),主轮运行中已排队】下一轮请续派同一子会话处理排队消息。")
+				a.Enqueue(text)
+				a.ClearRouteOverride()
+				return
+			case RouteQueueWait:
+				s.enqueueBound(text, 0, route.TaskKey)
+				a.Draft = ""
+				a.ClearRouteOverride()
+				a.persist()
+				if !a.Busy() && a.Engine != nil {
+					a.drainQueue(s, a.Engine) // 绑定已终态的竞态立即发
+				}
+				return
+			case RouteDirect:
+				s.PendingContext = append(s.PendingContext,
+					"【路由:简单问答】用户下一条是简单问答,直接回答,不要派子代理。")
+			}
+		}
+	}
+	a.ClearRouteOverride()
 	if a.Busy() || a.sharedTaskRunningFor(s.BotID) {
 		// shared 任务与成员自身会话互斥:任务跑着时自身会话的输入先排队,
 		// 任务结束时由 dispatchAfterTaskReleased 排空。
@@ -1343,10 +1407,7 @@ func (a *App) InjectQueued(index int) error {
 	if err := a.InsertContext(s.ID, s.Queue[index], "排队消息"); err != nil {
 		return err
 	}
-	s.Queue = append(s.Queue[:index], s.Queue[index+1:]...)
-	if index < len(s.QueueTags) {
-		s.QueueTags = append(s.QueueTags[:index], s.QueueTags[index+1:]...)
-	}
+	s.dequeueAt(index)
 	a.persist()
 	return nil
 }
@@ -1356,10 +1417,7 @@ func (a *App) DropQueued(s *Session, index int) bool {
 	if s == nil || index < 0 || index >= len(s.Queue) {
 		return false
 	}
-	s.Queue = append(s.Queue[:index], s.Queue[index+1:]...)
-	if index < len(s.QueueTags) {
-		s.QueueTags = append(s.QueueTags[:index], s.QueueTags[index+1:]...)
-	}
+	s.dequeueAt(index)
 	a.persist()
 	return true
 }
@@ -1401,7 +1459,13 @@ func (a *App) drainQueue(s *Session, engine BotEngine) {
 	if s.TaskID == 0 && a.sharedTaskRunningFor(s.BotID) {
 		return // shared 任务还没结束,自身会话队列继续等
 	}
-	text, tag := s.dequeue()
+	// 批3 依赖绑定:只发第一条可发送的(无绑定或绑定子任务
+	// 已终态),依赖未完成的继续等,不阻塞其后独立消息。
+	index := s.queueSendableIndex()
+	if index < 0 {
+		return
+	}
+	text, tag := s.dequeueAt(index)
 	a.sendText(s, text, nil)
 	if tag != 0 {
 		// 这条排队消息属于某个「等待唤醒」:它真正开始一轮了,把等待绑定到这一轮。
@@ -2415,6 +2479,16 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 			call.State = ToolDone
 		default:
 			call.State = ToolFailed
+		}
+		// 异步派发(批3):工具结果 ok 只表示派发成功,details
+		// async+running 表示子代理后台运行中——卡片保持运行态
+		// 并标 LiveSubagent,父轮结束后进度/完成回送继续落卡。
+		if strings.EqualFold(call.Name, "subagent") {
+			if d, ok := subagentDetailsOf(call); ok && d.Subagent.Async &&
+				!d.Subagent.Final && d.Subagent.Status == "running" {
+				call.State = ToolRunning
+				call.LiveSubagent = true
+			}
 		}
 		if ev.Text != "" {
 			call.Result = ev.Text

@@ -38,18 +38,18 @@ type ExecReport struct {
 	// Todos 是抽出的待办一行条目（正文未完成/待办段+宿主未完成
 	// 去重合并），界面单独一行展示，不再与未完成段重复。旧汇报
 	// 无此字段时界面退回 Unfinished。
-	Todos      []string     `json:"todos,omitempty"`
-	Checks     []BriefCheck `json:"checks,omitempty"`
-	Changes    []string     `json:"changes,omitempty"`
+	Todos   []string     `json:"todos,omitempty"`
+	Checks  []BriefCheck `json:"checks,omitempty"`
+	Changes []string     `json:"changes,omitempty"`
 	// ShellWrites 表示本轮 shell 确认写了文件但目标识别不全
 	// (脚本写文件等):定性明示经 shell 改动,不报未改文件。
 	// 能识别目标的 shell 写入已逐个进 Changes。
-	ShellWrites bool `json:"shellWrites,omitempty"`
-	DiffStat   string       `json:"diffStat,omitempty"`
-	Artifacts  []string     `json:"artifacts,omitempty"`
-	Validation []string     `json:"validation,omitempty"`
-	Unfinished []string     `json:"unfinished,omitempty"`
-	Risks      []string     `json:"risks,omitempty"`
+	ShellWrites bool     `json:"shellWrites,omitempty"`
+	DiffStat    string   `json:"diffStat,omitempty"`
+	Artifacts   []string `json:"artifacts,omitempty"`
+	Validation  []string `json:"validation,omitempty"`
+	Unfinished  []string `json:"unfinished,omitempty"`
+	Risks       []string `json:"risks,omitempty"`
 	// Models 是按模型汇总的用量(主会话+子任务分工),无数据为空。
 	Models []string `json:"models,omitempty"`
 	// Cost 是本轮 token/缓存/费用估算一行(批:成本可见)。

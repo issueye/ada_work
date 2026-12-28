@@ -32,6 +32,10 @@ type engine interface {
 	// InjectTurn 带目标轮标识与幂等键注入(批3)。
 	InjectTurn(ctx context.Context, sessionID, text string, turn int, key string) error
 	Cancel(ctx context.Context, sessionID string) error
+	// SteerSubagent/StopSubagent 是批3 运行中子代理通道:
+	// 按句柄(派发工具调用 id)或子会话 id 寻址。
+	SteerSubagent(ctx context.Context, handleID, childSessionID, text string) (string, error)
+	StopSubagent(ctx context.Context, handleID, childSessionID string) (bool, error)
 	// PluginHealth 拉这个 agent 进程的插件健康快照(plugin.health)。
 	PluginHealth(ctx context.Context) (control.PluginHealthReply, error)
 	Handle(method string, h client.Handler)
@@ -131,6 +135,14 @@ func (e *rpcEngine) InjectTurn(ctx context.Context, sessionID, text string, turn
 func (e *rpcEngine) Cancel(ctx context.Context, sessionID string) error {
 	_, err := e.cli.Cancel(ctx, sessionID)
 	return err
+}
+
+func (e *rpcEngine) SteerSubagent(ctx context.Context, handleID, childSessionID, text string) (string, error) {
+	return e.cli.SteerSubagent(ctx, handleID, childSessionID, text)
+}
+
+func (e *rpcEngine) StopSubagent(ctx context.Context, handleID, childSessionID string) (bool, error) {
+	return e.cli.StopSubagent(ctx, handleID, childSessionID)
 }
 
 func (e *rpcEngine) PluginHealth(ctx context.Context) (control.PluginHealthReply, error) {

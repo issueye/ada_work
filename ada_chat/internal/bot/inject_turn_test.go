@@ -41,6 +41,12 @@ func (e *fakeInjectEngine) InjectTurn(_ context.Context, sessionID, text string,
 	return nil
 }
 func (e *fakeInjectEngine) Cancel(context.Context, string) error { return nil }
+func (e *fakeInjectEngine) SteerSubagent(context.Context, string, string, string) (string, error) {
+	return "delivered", nil
+}
+func (e *fakeInjectEngine) StopSubagent(context.Context, string, string) (bool, error) {
+	return true, nil
+}
 func (e *fakeInjectEngine) PluginHealth(context.Context) (control.PluginHealthReply, error) {
 	return control.PluginHealthReply{}, nil
 }

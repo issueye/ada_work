@@ -25,7 +25,27 @@ type subagentCardDetails struct {
 	Subagent struct {
 		ChildSessionID string `json:"childSessionId"`
 		Agent          string `json:"agent"`
+		Description    string `json:"description,omitempty"`
+		TaskID         string `json:"taskId,omitempty"`
 		Status         string `json:"status"`
+		// Async/Final/Handle 是批3 异步派发标记:Async 卡在父轮
+		// 结束后继续跟踪,Final 是完成回送的最终 details,
+		// Handle 是 steer/stop 句柄(派发工具调用 id)。
+		Async   bool   `json:"async,omitempty"`
+		Final   bool   `json:"final,omitempty"`
+		Handle  string `json:"handle,omitempty"`
+		Summary string `json:"summary,omitempty"`
+		Model   string `json:"model,omitempty"`
+		Steps   int    `json:"steps,omitempty"`
+		// ToolCalls/Usage 是完成回送的指标与用量(成本归子代理
+		// 卡片/收件箱,不计派发轮)。
+		ToolCalls int `json:"toolCalls,omitempty"`
+		Usage     struct {
+			InputTokens  int `json:"inputTokens,omitempty"`
+			OutputTokens int `json:"outputTokens,omitempty"`
+			CacheRead    int `json:"cacheRead,omitempty"`
+		} `json:"usage,omitempty"`
+		Error string `json:"error,omitempty"`
 		// StageConclusion/Limited 是结构化阶段结论(批 4):宿主汇报
 		// 优先读它;旧卡片没有时回退文本标记清洗(退役口径)。
 		StageConclusion string `json:"stageConclusion,omitempty"`
