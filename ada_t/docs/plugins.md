@@ -367,7 +367,7 @@ adat.AppOptions{PluginTrust: adat.PluginTrust{Index: recs}}
 
 ada_chat 是独立的 Go module,接入步骤:
 
-1. **统一依赖版本**:ada_t 使用 `mygo v1.0.0-beta.16`(retained API);ada_chat 必须同一版本(否则 `go mod` 只能选一个,`ui` API 可能不兼容)。
+1. **统一依赖版本**:ada_t 使用 `mygo v1.0.0-beta.17`(retained API);ada_chat 必须同一版本(否则 `go mod` 只能选一个,`ui` API 可能不兼容)。
 2. `go.mod` 加 `require github.com/issueye/ada_t <version>` 与 `require github.com/issueye/ada_plugin <version>`;
    同仓库开发时用 `replace ... => ../ada_t`、`../ada_plugin`(ada_chat 当前就是这样接的)。
 3. 在 ada_chat 的 `internal/plugins` 里建 `*adat.App`:

@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/Cyenoch/mygoicons v0.5.0
 	github.com/MoeForge/moejs v0.1.0-alpha.11
-	github.com/egoist/mygo v1.0.0-beta.16
+	github.com/egoist/mygo v1.0.0-beta.17
 	github.com/evanw/esbuild v0.28.2
 	github.com/issueye/ada_jsrt v0.0.0
 	github.com/issueye/ada_plugin v0.0.0

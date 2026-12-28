@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans" // mygo 自带字符串中文目录,缺了编辑菜单回退英文
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

@@ -84,6 +84,7 @@ func TestTextInputEditMenuDrawn(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
 	tt := mui.NewTester(u.Root, 1180, 820)
+	tt.SetLocale("zh-Hans")
 	tt.Frame()
 	if err := tt.Click("搜索对话"); err != nil {
 		t.Fatalf("聚焦搜索框失败: %v", err)
@@ -97,13 +98,16 @@ func TestTextInputEditMenuDrawn(t *testing.T) {
 	tt.Frame()
 	t.Logf("编辑菜单 texts=%v menu=%v", tt.Texts(), tt.Menu())
 	shot(t, tt, "edit-menu-drawn.png")
-	found := 0
-	for _, label := range []string{"剪切", "复制", "粘贴", "全选", "Cut", "Copy", "Paste", "Select All"} {
-		if tt.HasText(label) {
-			found++
+	// 标签必须中文:locales/zh-Hans 目录未导入时 mygo 回退英文
+	// (Cut/Copy/Paste/Select All),此断言守住目录导入不被删。
+	for _, label := range []string{"剪切", "复制", "粘贴", "全选"} {
+		if !tt.HasText(label) {
+			t.Fatalf("编辑菜单缺中文标签 %q,texts=%v", label, tt.Texts())
 		}
 	}
-	if found < 3 {
-		t.Fatalf("编辑菜单命令不全(命中 %d),texts=%v", found, tt.Texts())
+	for _, label := range []string{"Cut", "Copy", "Paste", "Select All"} {
+		if tt.HasText(label) {
+			t.Fatalf("编辑菜单仍有英文标签 %q,texts=%v", label, tt.Texts())
+		}
 	}
 }

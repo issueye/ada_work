@@ -85,6 +85,9 @@ func brandTheme(dark bool) *ui.Theme {
 	t := brandTokens(dark)
 	theme := t.Theme()
 	theme.Spacing = 4
+	// 菜单/下拉高亮走中性悬停面(beta.17 新增字段,留空回退强调色满填)。
+	theme.MenuHighlight = theme.SurfaceHover
+	theme.MenuHighlightText = theme.Text
 	if dark {
 		theme.Accent = s.Hex("#F2E6D0")
 		theme.AccentHover = s.Hex("#FFF7E8")

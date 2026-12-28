@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	ada_chat/ada_kako v0.0.0
 	github.com/Cyenoch/mygoicons v0.5.0
-	github.com/egoist/mygo v1.0.0-beta.16
+	github.com/egoist/mygo v1.0.0-beta.17
 	github.com/firede/limu v0.6.0
 	github.com/firede/limu/limumygo v0.6.0
 	github.com/issueye/ada_go_v2 v0.0.0

@@ -7,6 +7,7 @@ import (
 	"log"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans" // mygo 自带字符串中文目录,缺了编辑菜单回退英文
 	"github.com/egoist/mygo/ui"
 
 	"ada_mobile/internal/resident"
@@ -15,6 +16,7 @@ import (
 )
 
 func main() {
+	mygo.App.SetLocale("zh-Hans")
 	a := newApp()
 	// 通知点击回到对应会话；后台常驻由连接策略申请/释放（Android 使用持久前台服务）。
 	a.notifier = newMyGoMessageNotifier(func(sessionID string) {

@@ -37,6 +37,9 @@ func NewTesterWith(view func(c *Context), width, height int, o TesterOptions) *T
 	return &Tester{t: t, c: c, w: float32(width), h: float32(height)}
 }
 
+// SetLocale 设置测试窗口语言(如 zh-Hans),mygo 自带字符串随之本地化。
+func (t *Tester) SetLocale(tag string) { t.t.SetLocale(tag) }
+
 // Context 返回测试上下文(注入事件/查状态)。
 func (t *Tester) Context() *Context { return t.c }
 

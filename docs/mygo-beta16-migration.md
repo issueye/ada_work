@@ -312,3 +312,48 @@ List 去虚拟化全量描述。本批三项减负，量化场景在
   代价：未展开的更早消息不在无障碍树/不可选，展开时滚动
   位置不做锚定补偿（真机待验）；`ListState` 复用跨会话时
   展开量保留（现调用方切会话重置 ListState）。
+
+## 迁移审计批 F 跟版评估与升 beta.17（2026-12-28）
+
+盘点证据（模块代理 + 模块缓存源码 diff，官方 context-menu/i18n
+文档核对；无上游 changelog 文件，行为变化以 docs-zh diff 为准）：
+
+- **版本面**：mygo 最新 v1.0.0-beta.17（2026-12-26 发布）；mygoui
+  最新仍 v0.6.0（go.mod 锁 mygo beta.14）、mygoicons v0.5.0、
+  mygostack v0.6.0、limumygo v0.6.0 均无新版——mygoui 上游未适配
+  beta.16/17，本地裁剪 fork（约 3.95 万行、唯一补丁 OnLink 签名）
+  不能切回，保留并只升其 go.mod 的 mygo 版本，删除条件不变。
+- **API 面**：beta.16→17 上游 419 文件变化，但本仓实际 import 的
+  13 个包导出 API 零删除、零签名收窄；唯一签名变化
+  `Element.DragAxis(axis)` → `DragAxis(axes...)`（变参放宽，源码
+  兼容），新增主题字段 `MenuHighlight`/`MenuHighlightText`
+  （style.Palette 20→22 色，零值回退 Accent/AccentText）。
+  文档级行为变化均为增补/修复：菜单高亮字段、DragAxis 双轴、
+  markdown HTML 锚点、diff 复制操作、对话框宽度随 Spacing 缩放、
+  pt-PT 语言等。`production` ldflag 符号 beta.17 仍在，
+  mygo 自身 go.mod 依赖未变。
+- **MenuHighlight**：桌面 ada_t lobe 令牌主题与移动端品牌主题设
+  `MenuHighlight=SurfaceHover`、`MenuHighlightText=Text`，菜单/
+  下拉高亮中性化与行悬停同口径（此前 beta.16 无此字段、强调色
+  满填）。ada_pack 未设主题，走默认回退（强调色）。
+- **编辑菜单标签**：beta.16/17 均走 l10n 按应用语言，英文根因是
+  只 `SetLocale("zh-Hans")` 未导入 `locales/zh-Hans` 目录（官方
+  i18n 文档：无自有消息目录的应用自行导入）。桌面
+  （`ada_chat/internal/ui/locale.go`）、ada_kako、ada_pack、
+  ada_mobile（同时补 SetLocale，此前未设）补导入；无头测试实测
+  剪切/复制/粘贴/删除/全选，断言收紧为必须中文、英文即失败。
+- **结论：小步跟版，已升 beta.17**（五模块 go.mod/go.sum +
+  fork go.mod）。验证：纯升版零代码改动五模块 `go build ./...`
+  全过；ada_t/ada_pack/ada_kako 全量测试绿，ada_chat
+  mui/design/kit/cmd 绿，ada_mobile 1 失败
+  （TestP2BubblePercentCapAndFontFloor 字号扫描，beta.16 基线
+  同样失败、与本批无关）；ada_chat internal/ui 基线 15 失败
+  （HEAD 干净 worktree 实测）→ beta.17 同名单 15，带本批代码
+  改动复跑多出 TestPTYConsoleMultipleSessions 一次、单跑 3/3
+  通过，属 PTY 异步关闭时序偶发；五模块 `go vet` 净，
+  `mygo vet` ada_mobile/ada_t/ada_pack/ada_kako 净、ada_chat
+  8 条为对账层既有（与批 B 记录一致）；Windows amd64 交叉编译
+  ada_chat/ada_mobile/ada_kako/ada_pack/ada_t 全过。
+- **回滚**：单提交 `git revert` 即可（无数据格式变化，旧二进制
+  可直接换回）；风险面是上游 419 文件的行为修复在真机窗口/
+  IME/菜单高亮观感/移动端手势上的未验证差异，先合并慢慢测。

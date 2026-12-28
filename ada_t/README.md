@@ -10,7 +10,7 @@
 设计依据:
 
 - [mygo 文档](https://mygo.run/zh/docs) / [mygo UI 文档](https://mygo.run/zh/docs/ui) —— mygo 的原生 UI 是
-  retained 的纯 Go `ui` 包(v1.0.0-beta.16:元素建一次、状态走 signal),窗口在 GPU 上直接绘制
+  retained 的纯 Go `ui` 包(v1.0.0-beta.17:元素建一次、状态走 signal),窗口在 GPU 上直接绘制
   (macOS Metal / Windows Direct3D 11 / Linux OpenGL),没有浏览器也没有 JavaScript;
   ada_t 后端把 widget 树对账到已有元素上,只更新变化部分。
 - 同作者仓库里的 `ada_go_v2/docs/ui-framework.md` —— Ada UI 设计方案(无 Node 的
@@ -467,7 +467,7 @@ examples/plugins/hello/      示例插件:plugin.json + 两个槽位组件
 
 ## 8. 已知边界与后续项
 
-- **mygo 渲染的真机验证**:`backend/mygoui` 按 mygo v1.0.0-beta.16 retained API 编写,
+- **mygo 渲染的真机验证**:`backend/mygoui` 按 mygo v1.0.0-beta.17 retained API 编写,
   Tester 无头测试与截图目检通过,但本环境无显示器,Windows 真机窗口交互未验;
   `adat run` 请在有桌面环境的机器上确认。
 - 输入同步覆盖 TextInput/NumberInput/Slider/Stepper/Segmented/Tabs/Table/Rating/Split/Switch/Checkbox/AlertDialog;

@@ -7,7 +7,7 @@ go 1.27.3
 require (
 	ada_chat v0.0.0
 	github.com/aymanbagabas/go-pty v0.2.3
-	github.com/egoist/mygo v1.0.0-beta.16
+	github.com/egoist/mygo v1.0.0-beta.17
 	github.com/pkg/sftp v1.13.12
 	golang.org/x/crypto v0.59.0
 )

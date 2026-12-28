@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### mygo 迁移审计批 F 跟版 beta.17
+
+- **全仓 mygo v1.0.0-beta.16 → beta.17**（ada_chat/ada_t/ada_mobile+mygoui fork/ada_kako/ada_pack 五模块）：上游相关包导出 API 零删除（`DragAxis` 变参放宽一处），纯升版零代码改动即全模块编译通过；mygoui 上游最新仍 v0.6.0 锁 beta.14，无适配版，本地裁剪 fork 保留（只升其 go.mod 的 mygo 版本）。
+- **菜单高亮中性化**：beta.17 主题新增 `MenuHighlight`/`MenuHighlightText`（留空回退强调色满填）；桌面（ada_t lobe 令牌）与移动端品牌主题设为悬停面+正文色，右键/菜单按钮/下拉高亮与行悬停同口径，不再强调色满填。
+- **编辑菜单中文**：文本输入右键菜单此前是英文（Cut/Copy/Paste/Select All）——根因是只 `SetLocale("zh-Hans")` 未导入 mygo 中文目录；桌面/移动端/ada_kako/ada_pack 补 `locales/zh-Hans` 导入（移动端同时补 SetLocale），现为剪切/复制/粘贴/删除/全选，测试断言收紧为必须中文。
+
 ### mygo 迁移审计批 C mui 减负
 
 - **长会话帧成本下降**：对账层 props 等值跳过下发（200 行流式帧下发 604→1、帧成本约 4.1ms→0.65ms）、未查询悬停态的节点不再触发全帧重跑、消息列表上限分页（尾部 300 行窗口，「显示更早的消息」逐页展开；1000 行帧成本约 31.8ms→1.2ms，无头基准）。

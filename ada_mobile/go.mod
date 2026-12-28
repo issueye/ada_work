@@ -7,7 +7,7 @@ tool github.com/egoist/mygo/cmd/mygo
 require (
 	github.com/Cyenoch/mygoicons v0.5.0
 	github.com/Cyenoch/mygoui v0.6.0
-	github.com/egoist/mygo v1.0.0-beta.16
+	github.com/egoist/mygo v1.0.0-beta.17
 	github.com/issueye/ada_go_v2 v0.0.0
 	golang.org/x/image v0.48.0
 )
@@ -32,6 +32,6 @@ replace github.com/issueye/ada_jsrt => ../ada_jsrt
 
 replace github.com/issueye/ada_plugin => ../ada_plugin
 
-// mygoui v0.6.0(上游最新)锁 mygo beta.14,与 beta.16 差一处 OnLink 签名;
+// mygoui v0.6.0(上游最新)锁 mygo beta.14,与 beta.17 差一处 OnLink 签名;
 // 本地裁剪 fork 只打该补丁,上游出适配版后删除,见 third_party/mygoui/README.md。
 replace github.com/Cyenoch/mygoui => ./third_party/mygoui
