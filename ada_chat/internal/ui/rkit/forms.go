@@ -19,10 +19,19 @@ import (
 // onChange 在每次编辑后调用,宿主把 draft.Peek() 写回字段并
 // Invalidate;不要在回调里改 draft 本身。
 func Input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, onChange func()) {
+	input(tk, draft, label, placeholder, false, onChange)
+}
+
+// PasswordInput 是密码输入框(API Key 等)。
+func PasswordInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, onChange func()) {
+	input(tk, draft, label, placeholder, true, onChange)
+}
+
+func input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, password bool, onChange func()) {
 	if label == "" {
 		label = placeholder
 	}
-	ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange).Label(label).Style(
+	ui.TextInputBase(draft).Placeholder(placeholder).Password(password).OnChange(onChange).Label(label).Style(
 		s.Height(32), s.PaddingX(10), s.Radius(6),
 		s.Grow(1), s.MinWidth(0), s.FontSize(13),
 		s.Dynamic(func() s.Attr {
@@ -64,4 +73,36 @@ func TextArea(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, pla
 				)
 			}),
 		)
+}
+
+// FieldRow 是设置字段行:左标签+说明,右控件列(宽 360/上限 54%),
+// 发丝线分隔。口径同 settingsFieldRowSized。
+func FieldRow(tk *ui.Signal[*theme.Tokens], label, desc string, required bool, control func()) {
+	ui.Row().Style(
+		s.Align(s.Center), s.Width(s.Fill), s.Gap(design.Space2XL),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.BorderWidth(style.Pad(0, 0, 1, 0)),
+				s.BorderColor(t.BorderSecondary), s.BorderStyle(s.Solid))
+		}),
+	).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(design.SpaceSM)).Children(func() {
+			ui.Row().Style(s.Gap(design.SpaceSM), s.Align(s.Center)).Children(func() {
+				ui.Text(label).Style(s.FontSize(design.FontBody),
+					s.FontWeight(s.Weight(500)), s.SingleLine(true),
+					Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+				if required {
+					ui.Text("*").Style(s.FontSize(design.FontBody),
+						Fg(tk, func(t *theme.Tokens) s.Color { return t.Error }))
+				}
+			})
+			if desc != "" {
+				ui.Text(desc).Style(s.FontSize(design.FontCaption), s.LineHeight(1.44),
+					Fg(tk, func(t *theme.Tokens) s.Color { return t.TextDescription }))
+			}
+		})
+		ui.Column().Style(s.Width(300), s.NoShrink(true),
+			s.Padding(style.Pad(design.SpaceXL, 0))).Children(control)
+	})
 }

@@ -15,15 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ada_chat/internal/design"
-	"ada_chat/internal/ui/kit"
 	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/field"
-	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/theme"
-	components "ada_chat/internal/onevra"
 )
 
 // onboardSteps 是引导的总步数(数据与目录 / Agent / 供应商 / 确认)。
@@ -90,82 +83,6 @@ var onboardTitles = [onboardSteps]string{
 	"数据与目录", "Agent", "模型供应商", "确认并开始",
 }
 
-// onboardingPage 画整页引导:标题 + 当前这一步 + 底部动作。
-func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
-	// Onevra 风格的欢迎/设置向导:暖白玻璃卡片浮在暖色页面上,顶部是赤陶
-	// 色标记与标题,中间是真正的 Onevra Stepper 进度条,底部是当前步骤表单。
-	// 外面套一层滚动:小窗口放不下整张卡片时,底部按钮仍要能滚出来。
-	mui.Scroll(c).Fill().Children(func() {
-		mui.Column(c).FillWidth().AlignItems(mui.Center).Padding(space3XL, space2XL).Children(func() {
-			card := mui.Column(c).MaxWidth(780).FillWidth().Gap(space2XL).Padding(space4XL).
-				Radius(6).Background(tk.BgContainer).Border(1, tk.Border)
-			card.Children(func() {
-				mui.Row(c).Gap(spaceXL).AlignItems(mui.Center).Children(func() {
-					mui.Row(c).Size(48, 48).Shrink(0).Radius(design.RadiusCard).Center().
-						Background(tk.BgSolid).
-						Children(func() {
-							mui.Icon(c, lucide.Sparkles()).FontSize(24).TextColor(tk.BgContainer)
-						})
-					mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceXS).Children(func() {
-						mui.Text(c, "欢迎使用 A哒").FontSize(24).FontWeight(700).LineHeight(1.25).TextColor(tk.Text)
-						mui.Text(c, "分四步把环境配好，之后都能在设置里改。目录留空会跟随默认。").
-							FontSize(13).LineHeight(1.5).TextColor(tk.TextSecondary)
-					})
-				})
-				// 真正的 Onevra Stepper + 保留原有可读进度文案(对读屏与测试都友好)。
-				mui.Column(c).Gap(spaceLG).Padding(space2XL, space2XL, space2XL, space2XL).
-					Radius(design.RadiusCard).Background(tk.PrimaryFillQuaternary).Border(1, tk.BorderSecondary).
-					Children(func() {
-						steps := make([]components.StepperStep, onboardSteps)
-						for i, title := range onboardTitles {
-							steps[i] = components.StepperStep{Label: title}
-						}
-						components.Stepper(c, steps, u.onboardStep, components.StepperOptions{Label: "设置向导进度"})
-						mui.Text(c, fmt.Sprintf("第 %d 步,共 %d 步 · %s", u.onboardStep+1, onboardSteps, onboardTitles[u.onboardStep])).
-							FontSize(fontCaption).TextColor(tk.TextSecondary)
-					})
-				switch u.onboardStep {
-				case 0:
-					u.onboardBase(c, tk)
-				case 1:
-					u.onboardAgent(c, tk)
-				case 2:
-					u.onboardModel(c, tk)
-				default:
-					u.onboardSummary(c, tk)
-				}
-				if u.onboardErr != "" {
-					mui.Text(c, u.onboardErr).FontSize(fontCaption).TextColor(tk.Error)
-				}
-				u.onboardFooter(c)
-			})
-		})
-	})
-}
-
-// onboardFooter 画底部动作:稍后再说、上一步、下一步(最后一步是完成)。
-func (u *UI) onboardFooter(c *mui.Context) {
-	mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Margin(0, spaceSM, 0, 0).Children(func() {
-		if kit.Button(c, "稍后再说", action.ButtonProps{Variant: action.Text}).Clicked() {
-			u.skipOnboarding(c)
-		}
-		mui.Spacer(c)
-		if u.onboardStep > 0 {
-			if kit.Button(c, "上一步", action.ButtonProps{}).Clicked() {
-				u.onboardStep--
-				u.onboardErr = ""
-			}
-		}
-		if u.onboardStep < onboardSteps-1 {
-			if kit.Button(c, "下一步", action.ButtonProps{Variant: action.Primary}).Clicked() {
-				u.onboardAdvance(c)
-			}
-		} else if kit.Button(c, "完成，开始使用", action.ButtonProps{Variant: action.Primary}).Clicked() {
-			u.finishOnboarding(c)
-		}
-	})
-}
-
 // onboardAdvance 校验当前这一步,通过才进入下一步。校验失败的文案留在页面上。
 func (u *UI) onboardAdvance(c *mui.Context) {
 	var err error
@@ -184,124 +101,6 @@ func (u *UI) onboardAdvance(c *mui.Context) {
 	}
 	u.onboardErr = ""
 	u.onboardStep++
-}
-
-// onboardStepHeader 是引导页每一步的标题与常驻说明：19px/600 的步骤名放在最前，
-// 下面是该步做什么；后面的字段沿用常规设置的 settingsFieldRowSized 字段行。
-func onboardStepHeader(c *mui.Context, tk *theme.Tokens, title, desc string) {
-	mui.Column(c).Gap(spaceSM).Children(func() {
-		mui.Text(c, title).FontSize(fontHeading).FontWeight(600).TextColor(tk.Text)
-		if desc != "" {
-			mui.Text(c, desc).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.TextDescription)
-		}
-	})
-}
-
-// onboardBase 是第一步:个人资料 + 两个目录(机器人根目录与家目录根)。
-func (u *UI) onboardBase(c *mui.Context, tk *theme.Tokens) {
-	d := &u.onboard
-	mui.Column(c).Children(func() {
-		onboardStepHeader(c, tk, "1. 数据与目录",
-			"机器人与编排的技能、记忆放在数据目录；新建机器人时，在机器人根目录下建项目目录。")
-		settingsFieldRowSized(c, "显示名称", "显示在你发送的消息旁；可留空", false, spaceXL, func() {
-			stretch(c, func() {
-				kit.Input(c, &d.Name, field.InputProps{
-					Variant: field.InputOutlined, Placeholder: "你的名字(可留空)",
-				})
-			})
-		})
-		settingsFieldRowSized(c, "数据目录", "技能、长期记忆、MCP 与任务清单的根目录；留空跟随默认。", false, spaceXL, func() {
-			u.settingsDirPath(c, &d.HomeRoot, "onboard-home", "数据目录", "留空跟随默认")
-		})
-		settingsFieldRowSized(c, "机器人根目录", "新建机器人时按名字建项目目录；留空跟随默认。", false, spaceXL, func() {
-			u.settingsDirPath(c, &d.BotRoot, "onboard-bots", "机器人根目录", "留空跟随默认")
-		})
-	})
-}
-
-// onboardAgent 是第二步:agent 路径与 preset。preset 必填——它是装配的入口,
-// 缺了它机器人起不来,这正是原来的痛处。
-func (u *UI) onboardAgent(c *mui.Context, tk *theme.Tokens) {
-	d := &u.onboard
-	mui.Column(c).Children(func() {
-		onboardStepHeader(c, tk, "2. Agent",
-			"RPC agent 与 preset；留空时回落到环境变量 ADA_BOT_RUNTIME / ADA_GO_AGENT_PRESET。")
-		settingsFieldRowSized(c, "Agent 路径", "ada 可执行文件（或其他 RPC agent）；留空回落到环境变量 ADA_BOT_RUNTIME", false, spaceXL, func() {
-			u.settingsPath(c, &d.RuntimePath, "onboard-runtime", "Agent 路径", "选择 ada.exe(可留空)")
-		})
-		settingsFieldRowSized(c, "Agent preset", "RPC 会话装配用的 preset；传给 ada rpc --preset，留空回落到 ADA_GO_AGENT_PRESET", true, spaceXL, func() {
-			u.settingsPath(c, &d.AgentPreset, "onboard-preset", "Agent preset", "选择 rpc preset(必填)")
-		})
-	})
-}
-
-// onboardModel 是第三步:供应商。留空表示跟随 preset;选 OpenAI 兼容时要求 endpoint。
-func (u *UI) onboardModel(c *mui.Context, tk *theme.Tokens) {
-	d := &u.onboard
-	mui.Column(c).Children(func() {
-		onboardStepHeader(c, tk, "3. 模型供应商", "留空跟随 preset；填了就用这里的配置覆盖。")
-		settingsFieldRowSized(c, "供应商", "跟随 preset，或在这里覆盖为 OpenAI 兼容 / Replay(回放)。", false, spaceXL, func() {
-			provider := d.Provider
-			kit.Select(c, &provider, field.SelectProps{
-				Variant: field.InputOutlined, Options: []field.SelectOption{
-					{Value: "", Label: "跟随 preset"},
-					{Value: "openai", Label: "OpenAI 兼容"},
-					{Value: "replay", Label: "Replay(回放)"},
-				},
-			})
-			d.Provider = provider
-		})
-		if d.Provider == "openai" {
-			settingsFieldRowSized(c, "Endpoint", "OpenAI 兼容接口的 /v1 地址；必须是 http(s) 地址。", false, spaceXL, func() {
-				stretch(c, func() {
-					kit.Input(c, &d.Endpoint, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "https://api.openai.com/v1",
-					})
-				})
-			})
-			settingsFieldRowSized(c, "模型", "填写模型 ID，例如 gpt-4o-mini；可留空。", false, spaceXL, func() {
-				stretch(c, func() {
-					kit.Input(c, &d.Model, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "例如 gpt-4o-mini(可留空)",
-					})
-				})
-			})
-			settingsFieldRowSized(c, "API Key", "保存在本机 config.json；留空时读 ADA_LLM_API_KEY。", false, spaceXL, func() {
-				stretch(c, func() {
-					input := kit.Input(c, &d.APIKey, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "sk-…",
-					})
-					input.Password()
-				})
-			})
-		}
-	})
-}
-
-// onboardSummary 是最后一步:把将写入的配置列出来,确认后才落盘。
-func (u *UI) onboardSummary(c *mui.Context, tk *theme.Tokens) {
-	d := &u.onboard
-	rows := [][2]string{
-		{"显示名称", orDash(d.Name)},
-		{"数据目录", orDash(d.HomeRoot)},
-		{"机器人根目录", orDash(d.BotRoot)},
-		{"Agent 路径", orDash(d.RuntimePath)},
-		{"Agent preset", orDash(d.AgentPreset)},
-		{"模型供应商", providerLabel(d.Provider)},
-	}
-	if d.Provider == "openai" {
-		rows = append(rows, [2]string{"Endpoint", orDash(d.Endpoint)}, [2]string{"模型", orDash(d.Model)})
-	}
-	mui.Column(c).Children(func() {
-		onboardStepHeader(c, tk, "4. 确认", "确认后写入设置并进入工作台；之后都能在设置里改，引导不会创建任何机器人。")
-		for _, row := range rows {
-			value := row[1]
-			settingsFieldRowSized(c, row[0], "", false, spaceXL, func() {
-				// 路径可能很长:占满控件列并单行截断,不让摘要把卡片撑宽。
-				mui.Text(c, value).FontSize(fontCaption).LineHeight(1.44).TextColor(tk.Text).SingleLine()
-			})
-		}
-	})
 }
 
 // orDash 把空值显示成「(默认)」而不是一片空白。
