@@ -1,0 +1,1265 @@
+package ui
+
+// 对话消息流真保留式(批 E 第五轮):消息行进 For(键=消息
+// id),未变行复用;流式尾段正文走信号(markdown Stream
+// 增量揭示),增量只更新信号不重跑行;长会话保留批 C 上限
+// 分页语义(默认尾部 300 行,顶部「显示更早的消息」逐页
+// 展开,尾行恒在场,FollowEnd 不受影响)。mui 帧只折算
+// 快照推送,动作回调宿主原有方法写回宿主状态。
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/issueye/ada_t/plugin"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/design"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/markdown"
+	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/ui/rkit"
+)
+
+// chatWindowPage 是长会话上限分页的窗口/页大小(行,批 C)。
+const chatWindowPage = 300
+
+// partSnap 是一轮回答里一个内容块的快照。
+type partSnap struct {
+	Kind       int
+	Index      int
+	Text       string
+	Detail     string
+	ToolID     string
+	Open       bool
+	StreamTail bool
+}
+
+// compactSnap 是摘要卡的快照。
+type compactSnap struct {
+	State         string
+	Title         string
+	Text          string
+	Open          bool
+	CanOriginal   bool
+	OriginalCount int
+	Original      []string
+}
+
+// continueSnap 是统一继续行的快照。
+type continueSnap struct {
+	Kind         string
+	Detail       string
+	Label        string
+	DismissLabel string
+	Degraded     bool
+	Busy         bool
+}
+
+// messageSnap 是一条消息行的全部展示数据(行项目)。
+type messageSnap struct {
+	ID    int
+	Label string
+	// Mode: user/compact/robot/collapsed/body。
+	Mode           string
+	UserName       string
+	AssistantName  string
+	TimeLabel      string
+	Streaming      bool
+	StreamingLabel string
+	BotIcon        string
+	BotColor       string
+	HasBot         bool
+
+	Text       string
+	StreamTail bool
+	Images     []imageSnap
+	Parts      []partSnap
+	Tools      []toolSnap
+
+	ProcessLabel string
+	ProcessTone  int // 0 灰/1 琥珀/2 红
+	ProcessIcon  string
+	ProcessOpen  bool
+	FinalText    string
+	HasFinal     bool
+	TailLoading  bool
+	SpinOnly     bool
+
+	Ack         string
+	AckOpen     bool
+	BubbleLines []string
+	StatusLabel string
+	Report      *reportSnap
+	ReportMeta  string
+
+	Compact    *compactSnap
+	AgentCheck *foldSnap
+	Continue   *continueSnap
+	RetryLabel string
+
+	FooterSlot  string
+	ShowActions bool
+	CopyText    string
+}
+
+type transcriptSnapshot struct {
+	SessionID     int
+	Empty         bool
+	EmptyTitle    string
+	EmptyDesc     string
+	Rows          []messageSnap
+	HiddenEarlier int
+}
+
+type transcriptBridge struct {
+	*rkit.Bridge[transcriptSnapshot]
+	muiCtx      *mui.Context
+	scroll      *ui.ScrollState
+	streamSrc   *ui.Signal[string]
+	streamDone  *ui.Signal[bool]
+	rowBuilds   int
+	changeCache map[string]toolChangeCacheEntry
+}
+
+func (u *UI) transcriptBridge() *transcriptBridge {
+	if u.transcriptRetained == nil {
+		u.transcriptRetained = &transcriptBridge{
+			Bridge:      rkit.NewBridge[transcriptSnapshot](),
+			scroll:      ui.NewScrollState(),
+			streamSrc:   ui.NewSignal(""),
+			streamDone:  ui.NewSignal(false),
+			changeCache: map[string]toolChangeCacheEntry{},
+		}
+	}
+	return u.transcriptRetained
+}
+
+func (br *transcriptBridge) inv() {
+	if br.muiCtx != nil {
+		br.muiCtx.Invalidate()
+	}
+}
+
+// chatInv 给消息区 retained 组件(图片点击等)一个统一的
+// 重绘入口:任一已挂载的对话桥的 mui 上下文都可失效本帧。
+func (u *UI) chatInv() {
+	if u.transcriptRetained != nil {
+		u.transcriptRetained.inv()
+		return
+	}
+	if u.chatHeaderRetained != nil {
+		u.chatHeaderRetained.inv()
+	}
+}
+
+// transcript 是消息流入口(mui 帧):折算快照、更新流式信号、
+// 挂 retained 子树。滚动/分页/摘要完成定位语义同旧 mui List。
+func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
+	sess := u.App.Current()
+	if sess == nil {
+		return
+	}
+	u.resetListIfSwitched()
+	br := u.transcriptBridge()
+	br.muiCtx = c
+	msgs := sess.Messages
+	// 摘要压缩完成:卡从末尾移到顶部、列表骤短,滚到摘要处;
+	// 不处理的话滚动偏移还停在旧位置,消息区空白一片。
+	for _, m := range msgs {
+		if m.Compact != nil && m.Compact.State == app.CompactRunning {
+			u.compactWatchID = m.ID
+		}
+	}
+	if u.compactWatchID != 0 && len(msgs) > 0 && msgs[0].ID == u.compactWatchID &&
+		msgs[0].Compact != nil && msgs[0].Compact.State == app.CompactDone {
+		u.compactWatchID = 0
+		br.scroll.ScrollTo(0, 0)
+	}
+	snap, streamText, streaming := u.transcriptSnapshotOf(c, sess)
+	if br.streamSrc.Peek() != streamText {
+		br.streamSrc.Set(streamText)
+	}
+	if br.streamDone.Peek() == streaming {
+		br.streamDone.Set(!streaming)
+	}
+	if streaming {
+		c.MarkSpinnerActive()
+	}
+	br.Push(snap, tk)
+	mui.Custom(c, "transcript-retained", func() {
+		br.Builds++
+		br.view(u)
+	}).Grow(1).Basis(0).Width(conversationWidth).MaxWidthPercent(100).MinHeight(0)
+	// 「回到底部」只在列表被滚离末尾时出现;滚动状态读上一帧布局。
+	// 平滑回到底部途中目标已在末尾,不让按钮闪回。
+	_, targetY, targetOn := br.scroll.Target()
+	u.scrollAway = len(msgs) > 0 && br.scroll.Y() < br.scroll.MaxY()-4 &&
+		!(targetOn && targetY >= br.scroll.MaxY()-4)
+}
+
+// transcriptSnapshotOf 折算消息流快照:只折分页窗口内的行,
+// 流式尾段正文单独返回(走信号,不进快照)。
+func (u *UI) transcriptSnapshotOf(c *mui.Context, sess *app.Session) (
+	*transcriptSnapshot, string, bool) {
+	msgs := sess.Messages
+	snap := &transcriptSnapshot{SessionID: sess.ID}
+	if len(msgs) == 0 {
+		snap.Empty = true
+		snap.EmptyTitle, snap.EmptyDesc = u.emptyChatText(sess)
+		return snap, "", false
+	}
+	window := chatWindowPage
+	if u.chatShown > window {
+		window = u.chatShown
+	}
+	start := 0
+	if len(msgs) > window {
+		start = len(msgs) - window
+	}
+	snap.HiddenEarlier = start
+	view := messageView{UserName: u.App.UserName(), AssistantName: u.assistantName()}
+	streamText := ""
+	streaming := false
+	for _, m := range msgs[start:] {
+		row, tail, isStreaming := u.messageSnapOf(c, sess, m, view)
+		if isStreaming {
+			streaming = true
+			streamText = tail
+		}
+		snap.Rows = append(snap.Rows, row)
+	}
+	return snap, streamText, streaming
+}
+
+func (u *UI) emptyChatText(sess *app.Session) (string, string) {
+	bot := u.botForSession(sess)
+	title, desc := "开始一次对话", "消息会交给这个工作目录里的机器人进程。"
+	if sess != nil && sess.IsSideSession() {
+		title = "旁聊"
+		desc = "支线对话:不带主会话上下文,不动主线 plan;结论可带回主会话,也可转正或丢弃。"
+	} else if bot != nil {
+		title = "和 " + bot.Name + " 对话"
+		desc = "它运行在 " + u.App.EffectiveWorkspace(bot) + "，第一句话会发到那个进程。"
+	}
+	return title, desc
+}
+
+// messageSnapOf 折算一条消息行。返回流式尾段正文与是否流式。
+func (u *UI) messageSnapOf(c *mui.Context, sess *app.Session,
+	m *app.Message, view messageView) (messageSnap, string, bool) {
+	row := messageSnap{
+		ID: m.ID, Streaming: m.Streaming,
+		UserName: view.userName(u), AssistantName: view.assistantName(u),
+		TimeLabel: app.RelativeTime(c.Now(), m.At),
+	}
+	name := row.AssistantName
+	if m.Role == app.RoleUser {
+		name = row.UserName
+	}
+	row.Label = name + ": " + app.Clip(m.Text, 80)
+	if n := len(m.Tools); n > 0 {
+		row.Label = name + "（" + strconv.Itoa(n) + " 个工具）：" +
+			app.Clip(m.Text, 80)
+	}
+	if m.Role == app.RoleUser {
+		row.Mode = "user"
+		row.Text = m.Text
+		row.Images = u.imageSnapsOf(m.Images, 300, 240)
+		return row, "", false
+	}
+	if bot := u.botForSession(sess); bot != nil {
+		row.HasBot = true
+		row.BotIcon = bot.Icon
+		row.BotColor = bot.Color
+	}
+	if m.Streaming {
+		row.StreamingLabel = view.streamingLabel()
+		if m.Retry != nil {
+			row.StreamingLabel = "正在重试"
+		}
+	}
+	streamText := ""
+	// 工具快照只折展示需要的:过程折起时不折(只留汇总行)。
+	needTools := false
+	switch {
+	case m.Compact != nil:
+		row.Mode = "compact"
+		row.Compact = u.compactSnapOf(m)
+	case u.robotTurn(sess, m):
+		row.Mode = "robot"
+		row.Ack = strings.TrimSpace(m.Ack)
+		row.AckOpen = u.reportOpen[fmt.Sprintf("%d:ack", m.ID)]
+		row.BubbleLines = u.robotBubbleLines(m)
+		if m.Streaming {
+			row.StatusLabel = robotStatusLabel(sess, m)
+			needTools = false
+		} else if m.Report != nil {
+			row.Report = u.reportSnapOf(m)
+			meta := reportQualifierText(m.Report)
+			if m.Elapsed > 0 {
+				meta = "用时 " + formatElapsed(m.Elapsed) + " · " + meta
+			}
+			row.ReportMeta = meta
+		} else {
+			row.FinalText, row.HasFinal = finalTextOf(m)
+		}
+		if !m.Streaming && (hasCollapsibleProcess(m) || len(m.Tools) > 0) {
+			row.ProcessLabel = processSummaryLabel(m)
+			row.ProcessTone, row.ProcessIcon = processToneIcon(m)
+			row.ProcessOpen = u.processOpen[m.ID]
+			needTools = row.ProcessOpen
+		}
+	case len(m.Parts) > 0 || len(m.Tools) > 0:
+		if !m.Streaming && hasCollapsibleProcess(m) {
+			row.Mode = "collapsed"
+			row.ProcessLabel = processSummaryLabel(m)
+			row.ProcessTone, row.ProcessIcon = processToneIcon(m)
+			row.ProcessOpen = u.processOpen[m.ID]
+			row.FinalText, row.HasFinal = finalTextOf(m)
+			needTools = row.ProcessOpen
+		} else {
+			row.Mode = "body"
+			needTools = true
+		}
+	default:
+		row.Mode = "body"
+	}
+	if needTools {
+		br := u.transcriptBridge()
+		for _, call := range m.Tools {
+			row.Tools = append(row.Tools,
+				u.toolSnapOf(m, call, false, br.changeCache))
+		}
+	}
+	// Parts 折算:流式尾段(最后一段文本/思考)正文走信号。
+	if row.Mode == "body" || row.ProcessOpen {
+		for i, part := range m.Parts {
+			ps := partSnap{
+				Kind: int(part.Kind), Index: i, Text: part.Text,
+				Detail: part.Detail, ToolID: part.ToolID, Open: part.Open,
+			}
+			if m.Streaming && i == len(m.Parts)-1 &&
+				(part.Kind == app.PartText || part.Kind == app.PartReasoning) {
+				ps.StreamTail = true
+				streamText = part.Text
+				ps.Text = ""
+			}
+			row.Parts = append(row.Parts, ps)
+		}
+	}
+	if row.Mode == "body" && len(m.Parts) == 0 {
+		switch {
+		case m.Text == "" && m.Streaming && len(m.Tools) == 0:
+			row.SpinOnly = true
+		case m.Text != "":
+			if m.Streaming {
+				row.StreamTail = true
+				streamText = m.Text
+			} else {
+				row.Text = m.Text
+			}
+		}
+	}
+	if row.Mode == "body" && m.Streaming && m.Retry == nil &&
+		!tailReasoning(m) && len(m.Parts) > 0 {
+		row.TailLoading = true
+	}
+	// AGENT 轻核对:异常时一条折叠核对行,正常静默;
+	// 机器人轮次走汇报不在此重复(app 层判定)。
+	if check := u.App.AgentTurnCheck(sess, m); check != nil {
+		tone := reportToneAmber
+		if check.Failed {
+			tone = reportToneError
+		}
+		row.AgentCheck = u.foldSnapOf(m, "agent-check", "核对",
+			check.Summary, tone, check.Lines)
+	}
+	if plan := u.App.ContinuePlanFor(sess, m); plan.Kind != app.ContinueNone {
+		row.Continue = &continueSnap{
+			Kind: string(plan.Kind), Detail: plan.Detail, Label: plan.Label,
+			DismissLabel: plan.DismissLabel, Degraded: plan.Degraded,
+			Busy: u.App.Busy(),
+		}
+	}
+	if m.Retry != nil {
+		row.RetryLabel = retryLabelOf(m.Retry)
+	}
+	if u.Plugins != nil && !m.Streaming &&
+		u.hasPluginSlot(plugin.SlotMessageRenderer) {
+		row.FooterSlot = u.Plugins.SlotViewIDs(plugin.SlotMessageRenderer) +
+			"\x00" + strconv.Itoa(m.ID) + "\x00" +
+			fmt.Sprintf("%v|%s|%s", m.Review, m.ExecMode, sess.Kind)
+	}
+	row.ShowActions = !m.Streaming && m.Compact == nil
+	row.CopyText = m.Text
+	return row, streamText, m.Streaming
+}
+
+func finalTextOf(m *app.Message) (string, bool) {
+	if idx := lastTextPartIndex(m); idx >= 0 {
+		return m.Parts[idx].Text, true
+	}
+	if len(m.Parts) == 0 && strings.TrimSpace(m.Text) != "" {
+		return m.Text, true
+	}
+	return "", false
+}
+
+func processToneIcon(m *app.Message) (int, string) {
+	tone, icon := 0, "check-circle"
+	if noTurnOutput(m) && m.Report == nil {
+		tone, icon = 1, "alert"
+	}
+	if m.Failed {
+		tone, icon = 2, "alert"
+	} else if strings.Contains(m.Text, "（已停止生成）") {
+		icon = "circle-x"
+	}
+	return tone, icon
+}
+
+func retryLabelOf(r *app.RetryState) string {
+	label := fmt.Sprintf("连接中断，正在重试（%d/%d）", r.Attempt, r.Max)
+	if reason := strings.TrimSpace(r.Reason); reason != "" {
+		label += " · " + app.Clip(reason, 60)
+	}
+	return label
+}
+
+func robotStatusLabel(sess *app.Session, m *app.Message) string {
+	elapsed := time.Since(m.At)
+	if m.At.IsZero() {
+		elapsed = 0
+	}
+	label := fmt.Sprintf("后台执行中 · 已用时 %s · %d 个工具",
+		formatElapsed(elapsed), len(m.Tools))
+	if sub := robotSubagentStatus(m, time.Now()); sub != "" {
+		label += " · " + sub
+	} else if step := robotCurrentStep(sess, m); step != "" {
+		label += " · 当前：" + step
+	}
+	return label
+}
+
+func (u *UI) robotBubbleLines(m *app.Message) []string {
+	var lines []string
+	for _, q := range u.App.Questions {
+		if q.Turn == m.ID && len(q.Items) > 0 {
+			lines = append(lines, "需要你回答："+app.Clip(q.Items[0].Question, 80))
+		}
+	}
+	for _, ap := range u.App.Approvals {
+		if ap.Turn == m.ID {
+			lines = append(lines, "等待审批："+app.Clip(ap.Op+" "+ap.Target, 80))
+		}
+	}
+	return lines
+}
+
+func (u *UI) compactSnapOf(m *app.Message) *compactSnap {
+	info := m.Compact
+	if info == nil {
+		return nil
+	}
+	snap := &compactSnap{
+		State: info.State, Text: m.Text, Open: u.compactOpen[m.ID],
+	}
+	switch info.State {
+	case app.CompactRunning:
+		snap.Title = fmt.Sprintf(
+			"摘要（压缩当前会话）生成中：将把较早 %d 条替换为摘要，保留最近 %d 条原文与 plan/契约；生成成功前原文不动",
+			info.OriginalCount, info.KeptCount)
+	case app.CompactDone:
+		snap.Title = fmt.Sprintf(
+			"已压缩：较早 %d 条 → 摘要 · 保留最近 %d 条原文 · plan/契约未动",
+			info.OriginalCount, info.KeptCount)
+		snap.CanOriginal = len(info.Original) > 0
+		snap.OriginalCount = len(info.Original)
+		if snap.Open {
+			for _, orig := range info.Original {
+				if orig == nil {
+					continue
+				}
+				role := "助手"
+				if orig.Role == app.RoleUser {
+					role = "用户"
+				}
+				text := strings.TrimSpace(orig.Text)
+				if orig.Report != nil &&
+					strings.TrimSpace(orig.Report.Conclusion) != "" {
+					text = strings.TrimSpace(orig.Report.Conclusion)
+				}
+				if text == "" {
+					text = "（无正文）"
+				}
+				snap.Original = append(snap.Original,
+					role+"："+app.Clip(text, 600))
+			}
+		}
+	default:
+		snap.Title = "摘要压缩失败，原文未改动"
+		if info.Error != "" {
+			snap.Title += "：" + info.Error
+		}
+	}
+	return snap
+}
+
+// --- 宿主状态写回(动作回调) ---
+
+func (u *UI) messageByID(id int) (*app.Session, *app.Message) {
+	sess := u.App.Current()
+	if sess == nil {
+		return nil, nil
+	}
+	for _, m := range sess.Messages {
+		if m.ID == id {
+			return sess, m
+		}
+	}
+	return sess, nil
+}
+
+func (u *UI) toggleToolOpen(msgID int, toolID, toolName string) {
+	_, m := u.messageByID(msgID)
+	if m == nil {
+		return
+	}
+	for _, call := range m.Tools {
+		if call.ID == toolID && (toolID != "" || call.Name == toolName) {
+			call.Open = !call.Open
+			return
+		}
+	}
+}
+
+func (u *UI) togglePartOpen(msgID, index int) {
+	_, m := u.messageByID(msgID)
+	if m == nil || index < 0 || index >= len(m.Parts) {
+		return
+	}
+	m.Parts[index].Open = !m.Parts[index].Open
+}
+
+func (u *UI) toggleProcessOpen(msgID int) {
+	if u.processOpen == nil {
+		u.processOpen = map[int]bool{}
+	}
+	u.processOpen[msgID] = !u.processOpen[msgID]
+}
+
+func (u *UI) toggleReportOpen(msgID int, section string) {
+	if u.reportOpen == nil {
+		u.reportOpen = map[string]bool{}
+	}
+	key := fmt.Sprintf("%d:%s", msgID, section)
+	u.reportOpen[key] = !u.reportOpen[key]
+}
+
+func (u *UI) openBgExecForMessage(msgID int) {
+	sess, m := u.messageByID(msgID)
+	if sess != nil && m != nil {
+		u.openBgExec(sess, m)
+	}
+}
+
+func (u *UI) openSubagentFromTool(msgID int, toolID string) {
+	sess, m := u.messageByID(msgID)
+	if sess == nil || m == nil {
+		return
+	}
+	for _, call := range m.Tools {
+		if call.ID == toolID {
+			if d, ok := parseSubagentDetails(call.Details); ok {
+				u.openSubagent(u.App.ActiveID, m.ID, call.ID, d)
+			}
+			return
+		}
+	}
+}
+
+// --- retained 视图 ---
+
+func (br *transcriptBridge) view(u *UI) {
+	tk := br.Tk
+	ui.ScrollView().FollowEnd().TrackScroll(br.scroll).Style(
+		s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
+	).Children(func() {
+		ui.Column().Style(
+			s.Padding(style.Pad(space2XL, space3XL, spaceLG, space3XL)),
+			s.Gap(spaceSM), s.Width(s.Fill), s.MinHeight(s.Fill),
+			s.Dynamic(func() s.Attr {
+				if v := br.Snap.Get(); v != nil && v.Empty {
+					return s.Justify(s.Center)
+				}
+				return s.Justify(s.End)
+			}),
+		).Children(func() {
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.Empty
+			}, func() {
+				ui.DynamicOn(func() string {
+					v := br.Snap.Get()
+					if v == nil {
+						return ""
+					}
+					return strconv.Itoa(v.SessionID) + "\x00" + v.EmptyTitle + "\x00" + v.EmptyDesc
+				}, func(string) {
+					rkit.EmptyState(tk, lucide.MessageSquare(),
+						br.snapTitle(), br.snapDesc(), nil)
+				})
+			})
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.HiddenEarlier > 0
+			}, func() {
+				ui.ButtonBase().Label("显示更早的消息").OnClick(func() {
+					if u.chatShown < chatWindowPage {
+						u.chatShown = chatWindowPage
+					}
+					u.chatShown += chatWindowPage
+					br.inv()
+				}).Style(s.Height(36), s.Width(s.Fill),
+					s.Direction(s.Horizontal), s.Align(s.Center),
+					s.Justify(s.Center), s.Cursor(s.CursorPointer),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					})).Children(func() {
+					ui.Text(func() string {
+						n := 0
+						if v := br.Snap.Get(); v != nil {
+							n = v.HiddenEarlier
+						}
+						return "显示更早的消息（还有 " + strconv.Itoa(n) + " 条）"
+					}).Style(s.FontSize(13))
+				})
+			})
+			ui.For(func() []messageSnap {
+				if v := br.Snap.Get(); v != nil {
+					return v.Rows
+				}
+				return nil
+			}, func(row messageSnap) int { return row.ID },
+				func(row messageSnap) {
+					br.rowBuilds++
+					br.messageRowRetained(u, row)
+				})
+		})
+	})
+}
+
+func (br *transcriptBridge) snapTitle() string {
+	if v := br.Snap.Peek(); v != nil {
+		return v.EmptyTitle
+	}
+	return ""
+}
+
+func (br *transcriptBridge) snapDesc() string {
+	if v := br.Snap.Peek(); v != nil {
+		return v.EmptyDesc
+	}
+	return ""
+}
+
+func (br *transcriptBridge) messageRowRetained(u *UI, row messageSnap) {
+	if row.Mode == "user" {
+		br.userMessageRetained(u, row)
+		return
+	}
+	br.assistantMessageRetained(u, row)
+}
+
+func (br *transcriptBridge) userMessageRetained(u *UI, row messageSnap) {
+	tk := br.Tk
+	ui.Row().Label(row.Label).Style(s.Justify(s.End),
+		s.PaddingY(space10), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.MaxWidth(s.Percent(80)), s.Gap(spaceSM),
+			s.Align(s.End), s.Justify(s.Start)).Children(func() {
+			u.userImagesRetained(tk, row.Images)
+			if strings.TrimSpace(row.Text) != "" {
+				ui.Box().Style(
+					s.Padding(style.Pad(space10, 14)), s.Radius(6),
+					s.Dynamic(func() s.Attr {
+						bg, _ := design.UserBubbleSurface(tk.Get())
+						return s.Background(bg)
+					})).Children(func() {
+					ui.Text(row.Text).Style(s.FontSize(14),
+						s.LineHeight(1.5),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.Text
+						}))
+				})
+			}
+			ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
+				ui.Text(row.TimeLabel+" · "+row.UserName).Style(
+					s.FontSize(fontCaption),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
+				if strings.TrimSpace(row.Text) != "" {
+					rkit.IconButton(tk, lucide.Copy(), "复制消息", false, func() {
+						if br.muiCtx != nil {
+							br.muiCtx.WriteClipboard(row.Text)
+							feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+								Title: "已复制到剪贴板",
+								Type:  feedback.ToastSuccess,
+							})
+						}
+						br.inv()
+					})
+				}
+			})
+		})
+	})
+}
+
+func (br *transcriptBridge) assistantMessageRetained(u *UI, row messageSnap) {
+	tk := br.Tk
+	ui.Row().Label(row.Label).Style(s.Gap(spaceXL), s.Align(s.Start),
+		s.PaddingY(space10), s.Width(s.Fill)).Children(func() {
+		ui.Box().Style(s.PaddingY(spaceSM), s.NoShrink(true)).Children(func() {
+			if row.HasBot {
+				botAvatarRetained(tk, row.BotIcon, row.BotColor, 30)
+			} else {
+				tonedIconRetained(tk, lucide.Bot(), 30)
+			}
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceMD),
+			s.Justify(s.Start)).Children(func() {
+			ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
+				ui.Text(row.AssistantName).Style(s.FontSize(13),
+					s.FontWeight(s.Weight(600)),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+				ui.Text(row.TimeLabel).Style(s.FontSize(fontCaption),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
+				if row.Streaming {
+					ui.Text(row.StreamingLabel).Style(
+						s.FontSize(fontCaption),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextSecondary
+						}))
+				}
+			})
+			switch row.Mode {
+			case "compact":
+				br.compactCardRetained(u, row)
+			case "robot":
+				br.robotAssistantRetained(u, row)
+			case "collapsed":
+				br.processSummaryRetained(u, row)
+				if row.ProcessOpen {
+					br.processBodyRetained(u, row)
+				}
+				br.finalTextRetained(row)
+			default:
+				br.messageBodyRetained(u, row)
+			}
+			if row.AgentCheck != nil {
+				br.reportFoldRetained(u, row.ID, row.AgentCheck)
+			}
+			if row.Continue != nil {
+				br.continueBannerRetained(u, row)
+			}
+			if row.RetryLabel != "" {
+				br.retryStatusRetained(row.RetryLabel)
+			}
+			if row.FooterSlot != "" {
+				ui.DynamicOn(func() string { return row.FooterSlot },
+					func(string) {
+						if u.Plugins == nil {
+							return
+						}
+						_, m := u.messageByID(row.ID)
+						if m == nil {
+							return
+						}
+						u.Plugins.DrawMessageRetained(
+							plugin.SlotMessageRenderer,
+							strconv.Itoa(m.ID),
+							u.messageRendererProps(m))
+					})
+			}
+			if row.ShowActions {
+				br.messageActionsRetained(u, row)
+			}
+		})
+	})
+}
+
+func (br *transcriptBridge) finalTextRetained(row messageSnap) {
+	if row.HasFinal {
+		markdownRetained(br.Tk, row.FinalText,
+			markdown.MarkdownProps{Variant: markdown.Chat})
+	}
+}
+
+// messageBodyRetained 按真实顺序画一轮全部内容。
+func (br *transcriptBridge) messageBodyRetained(u *UI, row messageSnap) {
+	tk := br.Tk
+	if len(row.Parts) > 0 {
+		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			for _, part := range row.Parts {
+				br.partRetained(u, row, part, false)
+			}
+			if row.TailLoading {
+				ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
+					ui.Spinner().Style(s.Width(12), s.Height(12),
+						s.NoShrink(true))
+					ui.Text("生成中").Style(s.FontSize(fontCaption),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextSecondary
+						}))
+				})
+			}
+		})
+		return
+	}
+	if len(row.Tools) > 0 {
+		ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			for _, tool := range row.Tools {
+				br.toolCardRetained(u, row.ID, tool)
+			}
+		})
+	}
+	switch {
+	case row.SpinOnly:
+		ui.Spinner().Style(s.Width(16), s.Height(16), s.NoShrink(true))
+	case row.StreamTail:
+		markdownStreamRetained(tk, br.streamSrc, br.streamDone,
+			markdown.MarkdownProps{Variant: markdown.Chat})
+	case row.Text != "":
+		markdownRetained(tk, row.Text,
+			markdown.MarkdownProps{Variant: markdown.Chat})
+	}
+}
+
+// processBodyRetained 展开一轮过程:工具/思考/中间文字;
+// 最终汇报由 finalTextRetained 单独画。
+func (br *transcriptBridge) processBodyRetained(u *UI, row messageSnap) {
+	if len(row.Parts) == 0 {
+		ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			for _, tool := range row.Tools {
+				br.toolCardRetained(u, row.ID, tool)
+			}
+		})
+		return
+	}
+	final := -1
+	for i := len(row.Parts) - 1; i >= 0; i-- {
+		if row.Parts[i].Kind == int(app.PartText) &&
+			strings.TrimSpace(row.Parts[i].Text) != "" {
+			final = i
+			break
+		}
+	}
+	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+		s.Justify(s.Start)).Children(func() {
+		for i, part := range row.Parts {
+			if i == final {
+				continue
+			}
+			br.partRetained(u, row, part, true)
+		}
+	})
+}
+
+func (br *transcriptBridge) partRetained(u *UI, row messageSnap,
+	part partSnap, inProcess bool) {
+	tk := br.Tk
+	switch app.PartKind(part.Kind) {
+	case app.PartTool:
+		for _, tool := range row.Tools {
+			if tool.ID == part.ToolID {
+				br.toolCardRetained(u, row.ID, tool)
+				return
+			}
+		}
+	case app.PartContext:
+		br.contextInjectionRetained(u, row, part)
+	case app.PartText:
+		if part.StreamTail {
+			markdownStreamRetained(tk, br.streamSrc, br.streamDone,
+				markdown.MarkdownProps{Variant: markdown.Chat})
+			return
+		}
+		if strings.TrimSpace(part.Text) == "" {
+			return
+		}
+		if inProcess {
+			ui.Box().Style(s.Padding(style.Pad(0, 0, 0, processIndent)),
+				s.Width(s.Fill)).Children(func() {
+				markdownRetained(tk, part.Text,
+					markdown.MarkdownProps{Variant: markdown.Chat})
+			})
+			return
+		}
+		markdownRetained(tk, part.Text,
+			markdown.MarkdownProps{Variant: markdown.Chat})
+	case app.PartReasoning:
+		if !part.StreamTail && strings.TrimSpace(part.Text) == "" {
+			return
+		}
+		br.reasoningCardRetained(u, row, part)
+	}
+}
+
+// reasoningCardRetained 是思考过程行:低对比标题+展开卡片,
+// 流式时带 spinner,正文走流式信号。
+func (br *transcriptBridge) reasoningCardRetained(u *UI, row messageSnap, part partSnap) {
+	tk := br.Tk
+	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+		processRowRetained(tk, "思考过程", lucide.Brain(),
+			func(t *theme.Tokens) s.Color { return t.TextTertiary },
+			part.Open, func() {
+				u.togglePartOpen(row.ID, part.Index)
+				br.inv()
+			}, func() {
+				ui.Text("思考过程").Style(s.FontSize(fontCaption),
+					s.FontWeight(s.Weight(500)),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+				if part.StreamTail {
+					ui.Spinner().Style(s.Width(10), s.Height(10),
+						s.NoShrink(true))
+				}
+				ui.Box().Style(s.Grow(1))
+			})
+		if part.Open {
+			ui.Column().Style(s.Width(s.Fill),
+				s.Padding(style.Pad(spaceLG, space10, space10, space10)),
+				s.Opacity(0.85), s.Radius(6),
+				s.Dynamic(func() s.Attr {
+					return s.Background(tk.Get().PrimaryFillQuaternary)
+				}),
+				s.Justify(s.Start)).Children(func() {
+				if part.StreamTail {
+					markdownStreamRetained(tk, br.streamSrc, br.streamDone,
+						markdown.MarkdownProps{
+							Variant: markdown.Chat, FontSize: 12,
+						})
+				} else {
+					markdownRetained(tk, part.Text, markdown.MarkdownProps{
+						Variant: markdown.Chat, FontSize: 12,
+					})
+				}
+			})
+		}
+	})
+}
+
+// contextInjectionRetained 是「上下文注入 · 来源」过程行。
+func (br *transcriptBridge) contextInjectionRetained(u *UI, row messageSnap, part partSnap) {
+	tk := br.Tk
+	label := strings.TrimSpace(part.Text)
+	if label == "" {
+		label = "用户上下文"
+	}
+	body := strings.TrimSpace(part.Detail)
+	if body == "" {
+		body = label
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+		processRowRetained(tk, "上下文注入 · "+label, lucide.MessageSquare(),
+			func(t *theme.Tokens) s.Color { return t.TextTertiary },
+			part.Open, func() {
+				u.togglePartOpen(row.ID, part.Index)
+				br.inv()
+			}, func() {
+				ui.Text("上下文注入").Style(s.FontSize(fontCaption),
+					s.FontWeight(s.Weight(500)), s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+				ui.Text("· "+label).Style(s.FontSize(fontCaption),
+					s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			})
+		if part.Open {
+			ui.Column().Style(s.Width(s.Fill), s.Radius(6),
+				s.Dynamic(func() s.Attr {
+					return s.Background(tk.Get().PrimaryFillQuaternary)
+				}),
+				s.Justify(s.Start)).Children(func() {
+				ui.ScrollView().Style(s.MaxHeight(320), s.Width(s.Fill),
+					s.MinHeight(0)).Children(func() {
+					ui.Column().Style(
+						s.Padding(style.Pad(spaceLG, space10, space10, space10)),
+						s.Gap(spaceMD), s.Width(s.Fill),
+						s.Justify(s.Start)).Children(func() {
+						ui.Text("插入内容").Style(s.FontSize(fontCaption),
+							s.FontWeight(s.Weight(600)),
+							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+								return t.TextTertiary
+							}))
+						markdownRetained(tk, body, markdown.MarkdownProps{
+							Variant: markdown.Chat, FontSize: 12,
+						})
+					})
+				})
+			})
+		}
+	})
+}
+
+// processSummaryRetained 是折起过程后的那一行:结果/耗时/工具数。
+func (br *transcriptBridge) processSummaryRetained(u *UI, row messageSnap) {
+	tk := br.Tk
+	icon := lucide.CheckCircle2()
+	switch row.ProcessIcon {
+	case "alert":
+		icon = lucide.CircleAlert()
+	case "circle-x":
+		icon = lucide.CircleX()
+	}
+	tone := func(t *theme.Tokens) s.Color {
+		switch row.ProcessTone {
+		case 1:
+			return t.Warning
+		case 2:
+			return t.Error
+		}
+		return t.TextSecondary
+	}
+	processRowRetained(tk, row.ProcessLabel, icon, tone, row.ProcessOpen,
+		func() {
+			u.toggleProcessOpen(row.ID)
+			br.inv()
+		}, func() {
+			ui.Text(row.ProcessLabel).Style(s.FontSize(fontCaption),
+				s.FontWeight(s.Weight(500)), rkit.Fg(tk, tone))
+			ui.Box().Style(s.Grow(1))
+		})
+}
+
+func (br *transcriptBridge) retryStatusRetained(label string) {
+	tk := br.Tk
+	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
+		ui.Spinner().Style(s.Width(12), s.Height(12), s.NoShrink(true))
+		ui.Text(label).Style(s.FontSize(fontCaption), s.SingleLine(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextSecondary
+			}))
+	})
+}
+
+// compactCardRetained 是摘要卡:单行 muted 条+摘要正文+
+// 查看原文/撤销/重试,单层内联展开不弹窗。
+func (br *transcriptBridge) compactCardRetained(u *UI, row messageSnap) {
+	tk := br.Tk
+	snap := row.Compact
+	if snap == nil {
+		return
+	}
+	ui.Column().Style(s.Gap(spaceMD),
+		s.Padding(style.Pad(space10, 14)), s.Radius(6), s.Width(s.Fill),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(s.Background(t.BgContainerSecondary),
+				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid))
+		}),
+		s.Justify(s.Start)).Children(func() {
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Width(s.Fill)).Children(func() {
+			ui.Icon(lucide.ScrollText()).Style(s.Width(14), s.Height(14),
+				s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+			ui.Text(snap.Title).Style(s.FontSize(12), s.SingleLine(true),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+			if snap.State == app.CompactDone && snap.CanOriginal {
+				label := fmt.Sprintf("查看原文（%d 条）", snap.OriginalCount)
+				if snap.Open {
+					// 原文条数在折叠时未折算,展开态文案不带条数。
+					label = "收起原文"
+				}
+				plainTextButtonRetained(tk, label, func() {
+					if u.compactOpen == nil {
+						u.compactOpen = map[int]bool{}
+					}
+					u.compactOpen[row.ID] = !u.compactOpen[row.ID]
+					br.inv()
+				})
+				plainTextButtonRetained(tk, "撤销压缩", func() {
+					sess, _ := u.messageByID(row.ID)
+					if sess == nil || br.muiCtx == nil {
+						return
+					}
+					if err := u.App.UndoCompact(sess.ID, row.ID); err != nil {
+						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+							Title: "无法撤销压缩", Description: err.Error(),
+							Type: feedback.ToastError,
+						})
+						return
+					}
+					feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+						Title:       "已撤销压缩",
+						Description: "原文已恢复，下一轮按恢复后的记录续接。",
+						Type:        feedback.ToastSuccess,
+					})
+					br.inv()
+				})
+			}
+		})
+		if strings.TrimSpace(snap.Text) != "" {
+			markdownRetained(tk, snap.Text,
+				markdown.MarkdownProps{Variant: markdown.Chat})
+		}
+		switch snap.State {
+		case app.CompactDone:
+			if snap.Open {
+				ui.Column().Style(s.Gap(spaceMD),
+					s.Padding(style.Pad(spaceMD, spaceLG)), s.Radius(6),
+					s.Width(s.Fill),
+					s.Dynamic(func() s.Attr {
+						return s.Background(design.SelectedSurface(tk.Get()))
+					}),
+					s.Justify(s.Start)).Children(func() {
+					for _, line := range snap.Original {
+						ui.Text(line).Style(s.FontSize(12),
+							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+								return t.TextTertiary
+							}))
+					}
+				})
+			}
+		case app.CompactFailed:
+			ui.Row().Children(func() {
+				plainTextButtonRetained(tk, "重新压缩", func() {
+					sess, _ := u.messageByID(row.ID)
+					if sess == nil || br.muiCtx == nil {
+						return
+					}
+					if _, err := u.App.RunCompactCommand(sess.ID); err != nil {
+						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+							Title: "无法压缩", Description: err.Error(),
+							Type: feedback.ToastError,
+						})
+					}
+					br.inv()
+				})
+			})
+		}
+	})
+}
+
+// continueBannerRetained 是统一继续行:副文案+一个主按钮+
+// 关闭提示;忙碌时只留副文案与关闭。
+func (br *transcriptBridge) continueBannerRetained(u *UI, row messageSnap) {
+	tk := br.Tk
+	plan := row.Continue
+	ui.Column().Style(s.Gap(spaceSM), s.PaddingY(spaceSM),
+		s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+		rkit.Divider(tk)
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
+			s.Width(s.Fill)).Children(func() {
+			ui.Box().Style(s.PaddingY(5), s.NoShrink(true)).Children(func() {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
+					s.Dynamic(func() s.Attr {
+						t := tk.Get()
+						dot := t.TextTertiary
+						switch {
+						case app.ContinueKind(plan.Kind) == app.ContinueBlocked:
+							dot = t.Error
+						case plan.Degraded ||
+							app.ContinueKind(plan.Kind) == app.ContinueRecover:
+							dot = t.Warning
+						}
+						return s.Background(dot)
+					}))
+			})
+			ui.Text(plan.Detail).Style(s.FontSize(fontCaption),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+			if plan.Label != "" && !plan.Busy {
+				rkit.Button(tk, plan.Label, rkit.BtnPrimary, func() {
+					sess, _ := u.messageByID(row.ID)
+					if sess == nil || br.muiCtx == nil {
+						return
+					}
+					if err := u.App.ExecuteContinue(sess.ID, row.ID); err != nil {
+						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+							Title: "无法继续", Description: err.Error(),
+							Type: feedback.ToastInfo,
+						})
+					}
+					br.inv()
+				})
+			}
+			if plan.DismissLabel != "" {
+				rkit.Button(tk, plan.DismissLabel, rkit.BtnOutline, func() {
+					sess, _ := u.messageByID(row.ID)
+					if sess == nil {
+						return
+					}
+					u.App.DismissContinue(sess.ID, row.ID)
+					br.inv()
+				})
+			}
+		})
+	})
+}
+
+// messageActionsRetained 是助手消息动作行:复制/重新生成/更多。
+func (br *transcriptBridge) messageActionsRetained(u *UI, row messageSnap) {
+	tk := br.Tk
+	ui.Row().Style(s.Gap(design.SpaceXS), s.Align(s.Center)).Children(func() {
+		rkit.IconButton(tk, lucide.Copy(), "复制回复", false, func() {
+			if br.muiCtx != nil {
+				br.muiCtx.WriteClipboard(row.CopyText)
+				feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+					Title: "已复制到剪贴板", Type: feedback.ToastSuccess,
+				})
+			}
+			br.inv()
+		})
+		rkit.IconButton(tk, lucide.RefreshCw(), "重新生成", false, func() {
+			sess, _ := u.messageByID(row.ID)
+			if sess != nil {
+				u.App.Regenerate(sess)
+			}
+			br.inv()
+		})
+		menuButtonRetained(tk, "更多操作", lucide.Ellipsis(),
+			func() []menuItemSnap {
+				return []menuItemSnap{{Key: "delete", Label: "删除消息"}}
+			}, func(key string) {
+				if key != "delete" {
+					return
+				}
+				sess, _ := u.messageByID(row.ID)
+				if sess == nil || br.muiCtx == nil {
+					return
+				}
+				u.App.DeleteMessage(sess, row.ID)
+				feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+					Title: "消息已删除", Type: feedback.ToastInfo,
+				})
+				br.inv()
+			})
+	})
+}

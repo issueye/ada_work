@@ -7,13 +7,8 @@ package ui
 
 import (
 	"fmt"
-	"strings"
 
-	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/markdown"
-	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
 	"github.com/Cyenoch/mygoicons/lucide"
 )
@@ -94,105 +89,4 @@ func (u *UI) composerCommands() []composerCommand {
 		}
 	}
 	return cmds
-}
-
-// compactCard 画「摘要（压缩当前会话）」的摘要卡：生成中明示将
-// 替换多少条、保留什么、成功前原文不动；完成后摘要正文 + 查看
-// 原文/撤销压缩；失败明示原文未改动并可原地重试。单层内联展开，
-// 不弹窗。
-func (u *UI) compactCard(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
-	info := m.Compact
-	if info == nil {
-		return
-	}
-	// 摘要条单行 muted(深色设计稿):面板一档底+发丝边框,标题与
-	// 查看原文/撤销同行,摘要正文在条下,不再整卡抬升面抢层级。
-	card := mui.Column(c).Gap(spaceMD).Padding(space10, 14).Radius(6).
-		Background(tk.BgContainerSecondary).Border(1, tk.BorderSecondary)
-	card.Children(func() {
-		title := ""
-		switch info.State {
-		case app.CompactRunning:
-			title = fmt.Sprintf("摘要（压缩当前会话）生成中：将把较早 %d 条替换为摘要，保留最近 %d 条原文与 plan/契约；生成成功前原文不动",
-				info.OriginalCount, info.KeptCount)
-		case app.CompactDone:
-			title = fmt.Sprintf("已压缩：较早 %d 条 → 摘要 · 保留最近 %d 条原文 · plan/契约未动",
-				info.OriginalCount, info.KeptCount)
-		default:
-			title = "摘要压缩失败，原文未改动"
-			if info.Error != "" {
-				title += "：" + info.Error
-			}
-		}
-		mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-			mui.Icon(c, lucide.ScrollText()).FontSize(14).TextColor(tk.TextTertiary).Shrink(0)
-			mui.Text(c, title).FontSize(12).TextColor(tk.TextSecondary).
-				SingleLine().Grow(1).Basis(0).MinWidth(0)
-			if info.State == app.CompactDone && len(info.Original) > 0 {
-				label := fmt.Sprintf("查看原文（%d 条）", len(info.Original))
-				if u.compactOpen[m.ID] {
-					label = "收起原文"
-				}
-				if plainTextButton(c, tk, label).Clicked() {
-					if u.compactOpen == nil {
-						u.compactOpen = map[int]bool{}
-					}
-					u.compactOpen[m.ID] = !u.compactOpen[m.ID]
-					c.Invalidate()
-				}
-				if plainTextButton(c, tk, "撤销压缩").Clicked() {
-					// 列表构建中改消息：等本帧建完再撤销（同 messageActions）。
-					u.pending = func() {
-						if err := u.App.UndoCompact(s.ID, m.ID); err != nil {
-							feedback.ShowToast(c, feedback.ToastProps{
-								Title: "无法撤销压缩", Description: err.Error(), Type: feedback.ToastError,
-							})
-							return
-						}
-						feedback.ShowToast(c, feedback.ToastProps{
-							Title: "已撤销压缩", Description: "原文已恢复，下一轮按恢复后的记录续接。", Type: feedback.ToastSuccess,
-						})
-					}
-				}
-			}
-		})
-		if strings.TrimSpace(m.Text) != "" {
-			markdownView(c, m.Text, markdown.MarkdownProps{Variant: markdown.Chat})
-		}
-		switch info.State {
-		case app.CompactDone:
-			if u.compactOpen[m.ID] {
-				mui.Column(c).Gap(spaceMD).Padding(spaceMD, spaceLG).Radius(6).
-					Background(design.SelectedSurface(tk)).Children(func() {
-					for _, orig := range info.Original {
-						if orig == nil {
-							continue
-						}
-						role := "助手"
-						if orig.Role == app.RoleUser {
-							role = "用户"
-						}
-						text := strings.TrimSpace(orig.Text)
-						if orig.Report != nil && strings.TrimSpace(orig.Report.Conclusion) != "" {
-							text = strings.TrimSpace(orig.Report.Conclusion)
-						}
-						if text == "" {
-							text = "（无正文）"
-						}
-						mui.Text(c, role+"："+app.Clip(text, 600)).FontSize(12).TextColor(tk.TextTertiary)
-					}
-				})
-			}
-		case app.CompactFailed:
-			if plainTextButton(c, tk, "重新压缩").Clicked() {
-				u.pending = func() {
-					if _, err := u.App.RunCompactCommand(s.ID); err != nil {
-						feedback.ShowToast(c, feedback.ToastProps{
-							Title: "无法压缩", Description: err.Error(), Type: feedback.ToastError,
-						})
-					}
-				}
-			}
-		}
-	})
 }

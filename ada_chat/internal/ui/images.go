@@ -6,13 +6,13 @@ import (
 	"strconv"
 	"strings"
 
+	"ada_chat/internal/lobe/display"
+	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	components "ada_chat/internal/onevra"
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/display"
-	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/theme"
-	components "ada_chat/internal/onevra"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
@@ -213,71 +213,6 @@ func (u *UI) composerImages(c *mui.Context, tk *theme.Tokens) {
 	if remove >= 0 {
 		u.App.RemoveDraftImage(remove)
 	}
-}
-
-// userImages 是已发送消息里的图片:按比例缩到气泡宽度以内。
-func (u *UI) userImages(c *mui.Context, tk *theme.Tokens, images []app.ImageAttachment) {
-	if len(images) == 0 {
-		return
-	}
-	mui.Row(c).Gap(spaceMD).Wrap().Justify(mui.End).Children(func() {
-		for _, img := range images {
-			img := img
-			bmp := u.bitmapFor(img.Path)
-			if bmp == nil {
-				kit.Tag(c, "图片不可用: "+img.Name, display.TagProps{
-					Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small,
-				})
-				continue
-			}
-			w, h := fitImage(bmp, 300, 240)
-			// 气泡里的图是缩略图,点开看原图。
-			box := mui.Box(c).Cursor(mui.CursorZoomIn).Radius(tk.BorderRadiusLG).Clip().
-				Label("预览图片 " + img.Name).Children(func() {
-				mui.Image(c, bmp).Width(w).Height(h).Radius(tk.BorderRadiusLG)
-			})
-			if box.Clicked() {
-				u.openPreview(img)
-			}
-		}
-	})
-}
-
-// toolImageStrip 把一次工具调用读回的图片放在它自己的展开卡片里:
-// image_read / computer_screenshot 的缩略图属于对应那张工具卡，不应被
-// 汇总到整轮消息末尾而和工具脱节。点缩略图走全窗口预览;没有图片时不占位。
-func (u *UI) toolImageStrip(c *mui.Context, tk *theme.Tokens, images []app.ImageAttachment) {
-	if len(images) == 0 {
-		return
-	}
-	mui.Column(c).Gap(spaceSM).Children(func() {
-		mui.Text(c, "读取的图片").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary)
-		mui.Row(c).Gap(spaceMD).Wrap().Children(func() {
-			for _, img := range images {
-				img := img
-				bmp := u.bitmapFor(img.Path)
-				if bmp == nil {
-					kit.Tag(c, "图片不可用: "+img.Name, display.TagProps{
-						Variant: display.TagBorderless, Color: display.TagGray, Size: theme.Small,
-					})
-					continue
-				}
-				w, h := fitImage(bmp, 300, 220)
-				mui.Column(c).Gap(spaceXS).Children(func() {
-					box := mui.Box(c).Cursor(mui.CursorZoomIn).Radius(tk.BorderRadiusLG).Clip().
-						Border(1, tk.BorderSecondary).Label("预览工具图片 " + img.Name).Children(func() {
-						mui.Image(c, bmp).Width(w).Height(h)
-					})
-					if box.Clicked() {
-						u.openPreview(img)
-					}
-					kit.Text(c, img.Name+" · "+humanBytes(int64(img.Bytes)), display.TextProps{
-						Type: display.TextSecondary, FontSize: fontCaption,
-					})
-				})
-			}
-		})
-	})
 }
 
 // previewDecodeSide 是预览图解码的边长上限。气泡与缩略图只解到 640,

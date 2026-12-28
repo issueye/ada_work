@@ -11,6 +11,7 @@ import (
 	components "ada_chat/internal/onevra"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -357,6 +358,10 @@ type UI struct {
 	bgExecRetained *bgExecBridge
 	// chatHeaderRetained 是对话标题栏真保留式桥(批 E 第五轮)。
 	chatHeaderRetained *chatHeaderBridge
+	// transcriptRetained 是对话消息流真保留式桥(批 E 第五轮)。
+	transcriptRetained *transcriptBridge
+	// chatShown 是长会话分页窗口当前展开行数(0=默认尾部 300)。
+	chatShown int
 
 	dirPicking bool
 	pickDir    func() (string, error)
@@ -383,14 +388,11 @@ type UI struct {
 	// invalidateOwnWindow 直接 Invalidate u.win。只用于异步完成后的自发刷新。
 	redraw func()
 
-	chatList mui.ListState
 	activeID int
 	// scrollAway 表示对话列表不在末尾:此时输入框上方显示「回到底部」按钮。
 	scrollAway bool
 	// archiveOpen 是侧栏「归档」分组是否展开;默认收缩。
 	archiveOpen bool
-	// pending 是列表行发起的改动，等列表建完再执行。
-	pending func()
 	// capsOpen 是对话区右侧「能力」栏的展开状态；默认收起，把宽度让给对话，
 	// 开关在标题栏右上角，需要时再展开。
 	capsOpen bool
@@ -739,7 +741,10 @@ func (u *UI) resetListIfSwitched() {
 	}
 	u.activeID = u.App.ActiveID
 	u.capsDetail = ""
-	u.chatList = mui.ListState{}
+	u.chatShown = 0
+	if u.transcriptRetained != nil {
+		u.transcriptRetained.scroll = ui.NewScrollState()
+	}
 	u.scrollAway = false
 }
 

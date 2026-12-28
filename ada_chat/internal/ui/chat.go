@@ -2,19 +2,17 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
 
 	"ada_chat/internal/lobe/action"
-	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/layout"
-	"ada_chat/internal/lobe/markdown"
-	"ada_chat/internal/lobe/overlay"
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
 	"github.com/Cyenoch/mygoicons/lucide"
+	mygoui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
@@ -367,71 +365,6 @@ func (u *UI) branchConversation(c *mui.Context, s *app.Session) {
 	feedback.ShowToast(c, feedback.ToastProps{Title: "已创建分支", Description: ns.Title, Type: feedback.ToastSuccess})
 }
 
-func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
-	s := u.App.Current()
-	if s == nil {
-		return
-	}
-	u.resetListIfSwitched()
-	msgs := s.Messages
-	// 摘要压缩完成:卡从末尾移到顶部、列表骤短,滚到摘要处;
-	// 不处理的话滚动偏移还停在旧位置,消息区空白一片。
-	for _, m := range msgs {
-		if m.Compact != nil && m.Compact.State == app.CompactRunning {
-			u.compactWatchID = m.ID
-		}
-	}
-	if u.compactWatchID != 0 && len(msgs) > 0 && msgs[0].ID == u.compactWatchID &&
-		msgs[0].Compact != nil && msgs[0].Compact.State == app.CompactDone {
-		u.compactWatchID = 0
-		u.chatList.ScrollTo(0, mui.Start)
-	}
-	u.chatList.Key = func(i int) any { return msgs[i].ID }
-	u.chatList.Label = func(i int) string {
-		name := u.assistantName()
-		if msgs[i].Role == app.RoleUser {
-			name = u.App.UserName()
-		}
-		label := name + ": " + app.Clip(msgs[i].Text, 80)
-		if n := len(msgs[i].Tools); n > 0 {
-			label = name + "（" + strconv.Itoa(n) + " 个工具）：" + app.Clip(msgs[i].Text, 80)
-		}
-		return label
-	}
-	u.chatList.FollowEnd = true
-	u.chatList.FollowAnimation = &mui.Smooth
-	view := messageView{UserName: u.App.UserName(), AssistantName: u.assistantName()}
-
-	list := mui.List(c, &u.chatList, len(msgs), func(i int) {
-		u.messageRow(c, tk, msgs[i], view)
-	}).Grow(1).Basis(0).Width(conversationWidth).MaxWidthPercent(100).
-		Padding(space2XL, space3XL, spaceLG, space3XL).Gap(spaceSM)
-	if len(msgs) == 0 {
-		list.Justify(mui.Center).Children(func() { u.emptyChat(c) })
-	} else {
-		list.Justify(mui.End)
-	}
-	// 列表行可能要求边构建边改动列表：先记下来，等列表建完再执行。
-	if fn := u.pending; fn != nil {
-		u.pending = nil
-		fn()
-	}
-	// 「回到底部」只在列表被滚离末尾时出现；AtEnd 读的是上一帧的布局结果。
-	u.scrollAway = len(msgs) > 0 && !u.chatList.AtEnd()
-	// 消息级插件实例按可见消息挂载,滚出视口随 retained 子树回收。
-}
-
-// messageFooter 把消息级插件槽位(message.renderer)画在这一条助手消息下面。
-//
-// props 是这条消息自己的数据:插件按 key 拿到独立实例,不必向宿主查「当前是哪条」。
-// 只传稳定字段(id / 角色 / 回顾结果 / 模式投影):正文每帧都在变,传进来会让实例每帧重建。
-func (u *UI) messageFooter(c *mui.Context, m *app.Message) {
-	if u.Plugins == nil || m.Streaming || !u.hasPluginSlot(plugin.SlotMessageRenderer) {
-		return
-	}
-	u.Plugins.DrawMessage(c, plugin.SlotMessageRenderer, strconv.Itoa(m.ID), u.messageRendererProps(m))
-}
-
 // messageRendererProps 折算 message.renderer 的 props:模式投影(批 1)
 // 取该轮快照(execMode 为消息发送时模式,旧消息无快照回退会话有效
 // 模式;kind 为会话类型;brief 为该轮契约投影,无契约不带键)。
@@ -483,228 +416,11 @@ func (u *UI) scrollToEndButton(c *mui.Context, tk *theme.Tokens) {
 		mui.Icon(c, lucide.ChevronDown()).FontSize(15).TextColor(tk.TextSecondary)
 	})
 	if b.Clicked() {
-		u.chatList.ScrollToEnd()
+		u.transcriptBridge().scroll.ScrollTo(0, math.MaxFloat32, mygoui.Smooth)
 		u.scrollAway = false
 	}
 	// 它贴在消息区底部中央,位于输入框正上方,不占消息布局。
 	b.Attach(mui.AnchorBottom, mui.AnchorBottom).Margin(0, 0, space10, 0)
-}
-
-func (u *UI) emptyChat(c *mui.Context) {
-	bot := u.botForSession(u.App.Current())
-	title, desc := "开始一次对话", "消息会交给这个工作目录里的机器人进程。"
-	if s := u.App.Current(); s != nil && s.IsSideSession() {
-		title = "旁聊"
-		desc = "支线对话:不带主会话上下文,不动主线 plan;结论可带回主会话,也可转正或丢弃。"
-	} else if bot != nil {
-		title = "和 " + bot.Name + " 对话"
-		ws := u.App.EffectiveWorkspace(bot)
-		desc = "它运行在 " + ws + "，第一句话会发到那个进程。"
-	}
-	emptyState(c, emptyStateProps{
-		Icon:        lucide.MessageSquare(),
-		Title:       title,
-		Description: desc,
-	})
-}
-
-func (u *UI) messageRow(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
-	if m.Role == app.RoleUser {
-		u.userMessage(c, tk, m, view)
-		return
-	}
-	u.assistantMessage(c, tk, m, view)
-}
-
-func (u *UI) userMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
-	mui.Row(c).Justify(mui.End).PaddingY(space10).Children(func() {
-		mui.Column(c).MaxWidthPercent(80).Gap(spaceSM).AlignItems(mui.End).Children(func() {
-			u.userImages(c, tk, m.Images)
-			if strings.TrimSpace(m.Text) != "" {
-				b := layout.Block(c, layout.BlockProps{Variant: layout.BlockFilled}).Padding(space10, 14).Radius(6)
-				// 去 AI 味:用户气泡一档浅灰,无描边无阴影。
-				bg, _ := design.UserBubbleSurface(tk)
-				b.Background(bg)
-				b.Children(func() {
-					mui.Text(c, m.Text).FontSize(14).LineHeight(1.5).TextColor(tk.Text)
-				})
-			}
-			mui.Row(c).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-				kit.Text(c, app.RelativeTime(c.Now(), m.At)+" · "+view.userName(u), display.TextProps{
-					Type: display.TextSecondary, FontSize: fontCaption,
-				})
-				u.userMessageCopy(c, tk, m)
-			})
-		})
-	})
-}
-
-// userMessageCopy 是用户消息旁的小复制按钮。助手消息的复制在 messageActions 里，
-// 用户气泡原本只有正文与时间，发出的内容无法再次复制；用同样的剪贴板入口补上。
-func (u *UI) userMessageCopy(c *mui.Context, tk *theme.Tokens, m *app.Message) {
-	if strings.TrimSpace(m.Text) == "" {
-		return
-	}
-	b := mui.ButtonBase(c).Label("复制消息").Size(22, 22).Center().Radius(tk.BorderRadiusSM).
-		Cursor(mui.CursorPointer)
-	if b.Hovered() {
-		b.Background(tk.PrimaryFillQuaternary)
-	}
-	b.Children(func() {
-		mui.Icon(c, lucide.Copy()).FontSize(12).TextColor(tk.TextTertiary)
-	})
-	kit.Tooltip(c, b, "复制消息", overlay.TooltipProps{})
-	if b.Clicked() {
-		c.WriteClipboard(m.Text)
-		feedback.ShowToast(c, feedback.ToastProps{Title: "已复制到剪贴板", Type: feedback.ToastSuccess})
-	}
-}
-
-func (u *UI) assistantMessage(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
-	bot := u.botForSession(u.App.Current())
-	name := view.assistantName(u)
-	mui.Row(c).Gap(spaceXL).AlignItems(mui.Start).PaddingY(space10).Children(func() {
-		mui.Box(c).PaddingY(spaceSM).Shrink(0).Children(func() {
-			if bot != nil && !view.ReadOnly {
-				botAvatar(c, bot.Icon, bot.Color, 30)
-				return
-			}
-			fallbackBotAvatar(c, tk, 30)
-		})
-		mui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(spaceMD).Children(func() {
-			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-				kit.Text(c, name, display.TextProps{FontSize: 13, Strong: true})
-				kit.Text(c, app.RelativeTime(c.Now(), m.At), display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
-				if m.Streaming {
-					label := view.streamingLabel()
-					if m.Retry != nil {
-						label = "正在重试"
-					}
-					kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Shiny: true})
-				}
-			})
-			if m.Compact != nil {
-				// 摘要卡自带状态/原文/撤销,不走机器人汇报与过程折叠。
-				u.compactCard(c, tk, u.App.Current(), m)
-			} else if !view.ReadOnly && u.robotTurn(u.App.Current(), m) {
-				u.robotAssistant(c, tk, u.App.Current(), m, view)
-			} else if len(m.Parts) > 0 || len(m.Tools) > 0 {
-				// 一轮结束后把过程(思考/工具/中间文字)折成一行,只留最终汇报;
-				// 运行中或用户手动展开时,过程按原顺序展开在最终汇报之前。
-				if !m.Streaming && !view.ReadOnly && hasCollapsibleProcess(m) {
-					u.processSummary(c, tk, m)
-					if u.processOpen[m.ID] {
-						u.processBody(c, tk, m, view)
-					}
-					u.finalText(c, m)
-				} else {
-					u.messageBody(c, tk, m, view)
-				}
-			}
-			// AGENT 轻核对（批 D）：异常时一条折叠核对行，
-			// 正常静默；机器人轮次走汇报不在此重复。
-			if !view.ReadOnly {
-				u.agentCheckFold(c, tk, u.App.Current(), m)
-			}
-			// 统一继续（批 D）：ContinuePlan 选层后一个主按钮+
-			// 副文案明示语义（断点恢复/继续未完成/续派/降级）。
-			if !view.ReadOnly {
-				u.continueBanner(c, tk, u.App.Current(), m)
-			}
-			// 重试状态放在内容之后:这一轮没有结束,不显示失败,也不触发上游唤醒。
-			if m.Retry != nil {
-				u.retryStatus(c, m.Retry)
-			}
-			u.messageFooter(c, m)
-			if !m.Streaming && !view.ReadOnly && m.Compact == nil {
-				u.messageActions(c, m)
-			}
-		})
-	})
-}
-
-// messageBody 按真实顺序画一轮的全部内容:文字、思考、工具卡片与尾部 loading。
-// 运行中、或用户把折起的过程展开后走这里。
-func (u *UI) messageBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
-	if len(m.Parts) > 0 {
-		// 按真实顺序渲染：模型可能先写一句话，再调用工具，工具之后再继续写。
-		mui.Column(c).Gap(spaceMD).Children(func() {
-			for i, part := range m.Parts {
-				switch part.Kind {
-				case app.PartTool:
-					if call := toolByID(m, part.ToolID); call != nil {
-						u.toolCard(c, tk, m, call, view.ReadOnly)
-					}
-				case app.PartContext:
-					u.contextInjectionRow(c, tk, m, i, &m.Parts[i])
-				case app.PartText:
-					if strings.TrimSpace(part.Text) == "" {
-						continue
-					}
-					// 只有最后一段文本还在流入时做打字动画；被工具打断的那段已经定型。
-					animated := m.Streaming && i == len(m.Parts)-1
-					markdownView(c, part.Text, markdown.MarkdownProps{
-						Variant:  markdown.Chat,
-						Animated: animated,
-					})
-				case app.PartReasoning:
-					if strings.TrimSpace(part.Text) == "" {
-						continue
-					}
-					u.reasoningCard(c, tk, m, i, &m.Parts[i], m.Streaming && i == len(m.Parts)-1)
-				}
-			}
-			// 正文、工具都画完后,如果这一轮还在跑,补一个尾部的 loading:
-			// 模型在写下一段、或工具在长时间执行时,界面必须有「还在动」的信号。
-			// 最后一段是仍在流入的思考块时跳过——思考卡片自己已经有 spinner。
-			// 正在自动重试时只画重试行,避免同时出现两个 spinner。
-			if m.Streaming && m.Retry == nil && !tailReasoning(m) {
-				mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-					kit.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
-					kit.Text(c, "生成中", display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
-				})
-			}
-		})
-		return
-	}
-	if len(m.Tools) > 0 {
-		mui.Column(c).Gap(spaceLG).Children(func() {
-			for _, call := range m.Tools {
-				u.toolCard(c, tk, m, call, view.ReadOnly)
-			}
-		})
-	}
-	switch {
-	case m.Text == "" && m.Streaming && len(m.Tools) == 0:
-		kit.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-	case m.Text != "":
-		markdownView(c, m.Text, markdown.MarkdownProps{
-			Variant:  markdown.Chat,
-			Animated: m.Streaming,
-		})
-	}
-}
-
-// collapsedBody 是过程折起后留下的内容:只画最终汇报(最后一段非空正文)。
-func (u *UI) collapsedBody(c *mui.Context, m *app.Message) {
-	if idx := lastTextPartIndex(m); idx >= 0 {
-		markdownView(c, m.Parts[idx].Text, markdown.MarkdownProps{Variant: markdown.Chat})
-		return
-	}
-	if len(m.Parts) == 0 && strings.TrimSpace(m.Text) != "" {
-		markdownView(c, m.Text, markdown.MarkdownProps{Variant: markdown.Chat})
-	}
-}
-
-// finalText 画最终汇报:最后一段非空正文;没有 Parts 的旧数据退回 m.Text。
-func (u *UI) finalText(c *mui.Context, m *app.Message) {
-	if idx := lastTextPartIndex(m); idx >= 0 {
-		markdownView(c, m.Parts[idx].Text, markdown.MarkdownProps{Variant: markdown.Chat})
-		return
-	}
-	if len(m.Parts) == 0 && strings.TrimSpace(m.Text) != "" {
-		markdownView(c, m.Text, markdown.MarkdownProps{Variant: markdown.Chat})
-	}
 }
 
 // processSlot 是行首图标槽的边长;悬停时箭头替换图标,位置与宽度都不变。
@@ -715,103 +431,6 @@ const (
 	processPadX   = 10
 	processIndent = processPadX + processSlot + processGap
 )
-
-// processBody 展开一轮的过程:工具、思考与中间文字;最终汇报由 finalText 单独画。
-func (u *UI) processBody(c *mui.Context, tk *theme.Tokens, m *app.Message, view messageView) {
-	final := lastTextPartIndex(m)
-	if len(m.Parts) == 0 {
-		mui.Column(c).Gap(spaceLG).Children(func() {
-			for _, call := range m.Tools {
-				u.toolCard(c, tk, m, call, view.ReadOnly)
-			}
-		})
-		return
-	}
-	mui.Column(c).Gap(spaceMD).Children(func() {
-		for i, part := range m.Parts {
-			if i == final {
-				continue
-			}
-			switch part.Kind {
-			case app.PartTool:
-				if call := toolByID(m, part.ToolID); call != nil {
-					u.toolCard(c, tk, m, call, view.ReadOnly)
-				}
-			case app.PartContext:
-				u.contextInjectionRow(c, tk, m, i, &m.Parts[i])
-			case app.PartText:
-				if strings.TrimSpace(part.Text) == "" {
-					continue
-				}
-				mui.Box(c).Padding(0, 0, 0, processIndent).Children(func() {
-					markdownView(c, part.Text, markdown.MarkdownProps{Variant: markdown.Chat})
-				})
-			case app.PartReasoning:
-				if strings.TrimSpace(part.Text) == "" {
-					continue
-				}
-				u.reasoningCard(c, tk, m, i, &m.Parts[i], false)
-			}
-		}
-	})
-}
-
-// contextInjectionRow 是「上下文注入 · 来源」的过程行，和工具/思考行并列：
-// 同样的行首缩进、固定图标槽与悬停高亮，点开看插进这一轮的实际内容（Part.Detail）。
-func (u *UI) contextInjectionRow(c *mui.Context, tk *theme.Tokens, m *app.Message, index int, part *app.Part) {
-	label := strings.TrimSpace(part.Text)
-	if label == "" {
-		label = "用户上下文"
-	}
-	body := strings.TrimSpace(part.Detail)
-	if body == "" {
-		// 旧状态里没存正文：至少把标签展开给用户，别点了什么都没有。
-		body = label
-	}
-	p := mui.CollapsibleBase(c.Key("context:"+strconv.Itoa(m.ID)+":"+strconv.Itoa(index)), &part.Open)
-	tr := p.Trigger.Label("上下文注入 · "+label).Row().FillWidth().Padding(spaceXS, processPadX).
-		Gap(processGap).AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
-	hovered := tr.Hovered()
-	if hovered {
-		tr.Background(tk.PrimaryFillQuaternary).Radius(tk.BorderRadiusSM)
-	}
-	tr.Children(func() {
-		rowIcon(c, tk, lucide.MessageSquare(), tk.TextTertiary, part.Open, hovered)
-		mui.Text(c, "上下文注入").FontSize(fontCaption).FontWeight(500).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
-		mui.Text(c, "· "+label).FontSize(fontCaption).TextColor(tk.TextTertiary).AlignSelf(mui.Center).
-			SingleLine().Grow(1).Basis(0).MinWidth(0)
-	})
-	p.Panel(func() {
-		card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth()
-		card.Background(tk.PrimaryFillQuaternary)
-		card.Children(func() {
-			// 插入的可能是整段说明/文档，限高并在卡片内部滚动，别把对话顶穿。
-			mui.Scroll(c).MaxHeight(320).MaxWidthPercent(100).Children(func() {
-				mui.Column(c).Padding(spaceLG, space10, space10, space10).Gap(spaceMD).Children(func() {
-					mui.Text(c, "插入内容").FontSize(fontCaption).FontWeight(600).TextColor(tk.TextTertiary)
-					markdownView(c, body, markdown.MarkdownProps{Variant: markdown.Chat, FontSize: 12})
-				})
-			})
-		})
-	})
-}
-
-// rowIcon 是行首的图标槽:平时显示工具/状态图标,悬停时原位置换成折叠箭头。
-// 槽位固定大小,图标与箭头互换不会推挤文字。
-func rowIcon(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, color mui.Color, open, hovered bool) {
-	slot := mui.Row(c).Size(processSlot, processSlot).Shrink(0).Center()
-	slot.Children(func() {
-		if hovered {
-			arrow := lucide.ChevronRight()
-			if open {
-				arrow = lucide.ChevronDown()
-			}
-			mui.Icon(c, arrow).FontSize(12).TextColor(tk.TextTertiary)
-			return
-		}
-		mui.Icon(c, icon).FontSize(13).TextColor(color)
-	})
-}
 
 // lastTextPartIndex 返回最后一段非空正文的下标;没有时返回 -1。
 func lastTextPartIndex(m *app.Message) int {
@@ -838,41 +457,6 @@ func hasCollapsibleProcess(m *app.Message) bool {
 		}
 	}
 	return false
-}
-
-// processSummary 是折起过程后的那一行:结果、耗时、工具数;点开才看过程。
-// 默认收起,只留最终汇报,和 DSH 的「已完成,用时 …」一致。
-func (u *UI) processSummary(c *mui.Context, tk *theme.Tokens, m *app.Message) {
-	label := processSummaryLabel(m)
-	tone := tk.TextSecondary
-	icon := lucide.CheckCircle2()
-	if noTurnOutput(m) && m.Report == nil {
-		tone, icon = tk.Warning, lucide.CircleAlert()
-	}
-	if m.Failed {
-		tone, icon = tk.Error, lucide.CircleAlert()
-	} else if strings.Contains(m.Text, "（已停止生成）") {
-		icon = lucide.CircleX()
-	}
-	row := mui.ButtonBase(c).Label(label).Row().FillWidth().Padding(spaceXS, processPadX).Gap(processGap).
-		AlignItems(mui.Center).Cursor(mui.CursorPointer).Unselectable()
-	hovered := row.Hovered()
-	if hovered {
-		row.Background(design.HoverSurface(tk)).Radius(6)
-	}
-	open := u.processOpen[m.ID]
-	row.Children(func() {
-		// 悬停时状态图标原地换成展开/收起箭头。
-		rowIcon(c, tk, icon, tone, open, hovered)
-		mui.Text(c, label).FontSize(fontCaption).FontWeight(500).TextColor(tone).AlignSelf(mui.Center)
-		mui.Spacer(c)
-	})
-	if row.Clicked() {
-		if u.processOpen == nil {
-			u.processOpen = map[int]bool{}
-		}
-		u.processOpen[m.ID] = !u.processOpen[m.ID]
-	}
 }
 
 // processSummaryLabel 是过程行的文字:结果 + 耗时 + 工具数。
@@ -939,94 +523,6 @@ func formatElapsed(d time.Duration) string {
 		return fmt.Sprintf("%d 小时", hours)
 	}
 	return fmt.Sprintf("%d 小时 %d 分", hours, mins)
-}
-
-// retryStatus 显示「连接中断，正在重试(N/M)」:这一轮还没判失败,只是传输层在重发。
-// 它替代「生成中」行,让用户看到进展,也让等待结果的其它机器人继续等。
-func (u *UI) retryStatus(c *mui.Context, r *app.RetryState) {
-	if r == nil {
-		return
-	}
-	label := fmt.Sprintf("连接中断，正在重试（%d/%d）", r.Attempt, r.Max)
-	if reason := strings.TrimSpace(r.Reason); reason != "" {
-		label += " · " + app.Clip(reason, 60)
-	}
-	mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-		kit.Spin(c, feedback.SpinProps{CustomSize: 12}, nil).AlignSelf(mui.Center)
-		kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption, Rows: 1})
-	})
-}
-
-// reasoningCard 显示模型这一段思考内容：默认展开，用户也可以收起；思考流式进行时带 spinner。
-//
-// 它是「过程」而不是「结论」:不套外框、不用填充底色,只用低对比度的一行标题与正文,
-// 让报告(正文 markdown)始终是视觉重点。
-func (u *UI) reasoningCard(c *mui.Context, tk *theme.Tokens, m *app.Message, index int, part *app.Part, streaming bool) {
-	p := mui.CollapsibleBase(c.Key("reasoning:"+strconv.Itoa(m.ID)+":"+strconv.Itoa(index)), &part.Open)
-	tr := p.Trigger.Label("思考过程").Row().FillWidth().Padding(spaceXS, processPadX).Gap(processGap).AlignItems(mui.Center).
-		Cursor(mui.CursorPointer).Unselectable()
-	hovered := tr.Hovered()
-	if hovered {
-		tr.Background(tk.PrimaryFillQuaternary).Radius(tk.BorderRadiusSM)
-	}
-	tr.Children(func() {
-		rowIcon(c, tk, lucide.Brain(), tk.TextTertiary, part.Open, hovered)
-		mui.Text(c, "思考过程").FontSize(fontCaption).FontWeight(500).TextColor(tk.TextTertiary).AlignSelf(mui.Center)
-		if streaming {
-			// Spin 自带 AlignSelf(Start);在居中行里要改回 Center，否则会比文字高一截。
-			kit.Spin(c, feedback.SpinProps{CustomSize: 10}, nil).AlignSelf(mui.Center)
-		}
-		mui.Spacer(c)
-	})
-	p.Panel(func() {
-		// 展开后的思考正文是卡片;收起时只留一行低对比度标题。
-		card := layout.Block(c, layout.BlockProps{Variant: layout.BlockOutlined}).FillWidth()
-		card.Background(tk.PrimaryFillQuaternary)
-		card.Children(func() {
-			mui.Column(c).Padding(spaceLG, space10, space10, space10).Opacity(0.85).Children(func() {
-				renderMarkdown(c, part.Text, markdown.MarkdownProps{
-					Variant:  markdown.Chat,
-					FontSize: 12,
-					Animated: streaming,
-				})
-			})
-		})
-	})
-}
-
-func (u *UI) messageActions(c *mui.Context, m *app.Message) {
-	s := u.App.Current()
-	if s == nil {
-		return
-	}
-	chosen := ""
-	mui.Row(c).Gap(design.SpaceXS).AlignItems(mui.Center).Children(func() {
-		if kit.ActionIcon(c, lucide.Copy(), action.ActionIconProps{Size: theme.Small, Title: "复制回复"}).Clicked() {
-			chosen = "copy"
-		}
-		if kit.ActionIcon(c, lucide.RefreshCw(), action.ActionIconProps{Size: theme.Small, Title: "重新生成"}).Clicked() {
-			chosen = "regenerate"
-		}
-		more := kit.ActionIcon(c, lucide.Ellipsis(), action.ActionIconProps{Size: theme.Small, Title: "更多操作"})
-		if pick := kit.MenuButton(c, more, []overlay.MenuItem{{Key: "delete", Label: "删除消息"}}); pick != "" {
-			chosen = pick
-		}
-	})
-	switch chosen {
-	case "copy":
-		c.WriteClipboard(m.Text)
-		feedback.ShowToast(c, feedback.ToastProps{Title: "已复制到剪贴板", Type: feedback.ToastSuccess})
-	case "regenerate", "delete":
-		// 列表正在构建：等它建完再改。
-		u.pending = func() {
-			if chosen == "regenerate" {
-				u.App.Regenerate(s)
-				return
-			}
-			u.App.DeleteMessage(s, m.ID)
-			feedback.ShowToast(c, feedback.ToastProps{Title: "消息已删除", Type: feedback.ToastInfo})
-		}
-	}
 }
 
 // tailReasoning 报告这一轮最后一个可见 part 是不是仍在流入的思考块。

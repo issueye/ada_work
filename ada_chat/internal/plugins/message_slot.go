@@ -17,35 +17,55 @@ import (
 	mui "ada_chat/internal/mui"
 )
 
-// DrawMessage 在消息级槽位上为一条消息绘制插件实例。
-//
-// props 作为根组件属性传入;同一 key 的 props 变化(例如回顾结果刚刚回来)时,
-// Custom key 含 propsHash,实例自动按新 props 重建。
-func (h *Host) DrawMessage(c *mui.Context, slot, key string, props map[string]any) {
+type messageInst struct {
+	pluginID string
+	draw     func()
+}
+
+func (h *Host) messageInsts(slot string, props map[string]any) []messageInst {
 	if h == nil {
-		return
-	}
-	hash := messagePropsHash(props)
-	type inst struct {
-		pluginID string
-		draw     func()
+		return nil
 	}
 	h.tsxMu.Lock()
-	var insts []inst
+	var insts []messageInst
 	for _, tp := range h.tsxPlugins {
 		for _, s := range tp.slots {
 			if s.view.Slot == slot {
-				insts = append(insts, inst{tp.id, tp.app.ViewFuncProps(s.module, props)})
+				insts = append(insts, messageInst{tp.id, tp.app.ViewFuncProps(s.module, props)})
 			}
 		}
 	}
 	h.tsxMu.Unlock()
+	out := insts[:0]
 	for _, in := range insts {
 		if h.app != nil && !h.app.PluginSlotEnabled(in.pluginID, slot) {
 			continue
 		}
+		out = append(out, in)
+	}
+	return out
+}
+
+// DrawMessage 在消息级槽位上为一条消息绘制插件实例(mui 入口,
+// 既有测试与未迁移调用方用)。
+//
+// props 作为根组件属性传入;同一 key 的 props 变化(例如回顾结果刚刚回来)时,
+// Custom key 含 propsHash,实例自动按新 props 重建。
+func (h *Host) DrawMessage(c *mui.Context, slot, key string, props map[string]any) {
+	hash := messagePropsHash(props)
+	for _, in := range h.messageInsts(slot, props) {
 		draw := in.draw
 		mui.Custom(c, "tsxmsg:"+slot+"#"+key+"#"+in.pluginID+"#"+hash, func() { draw() })
+	}
+}
+
+// DrawMessageRetained 把消息级插件实例直接挂进 retained 子树
+// (批 E 第五轮):只在行构建期调用,槽位成员/props 变化靠宿主
+// 行 DynamicOn 键(SlotViewIDs+消息 id+props 投影)重建本段。
+func (h *Host) DrawMessageRetained(slot, key string, props map[string]any) {
+	_ = key
+	for _, in := range h.messageInsts(slot, props) {
+		in.draw()
 	}
 }
 
