@@ -3,6 +3,7 @@ package plugins
 // 提问表单插件的端到端验证:RPC 提问 → 事件 → 组件绘制 → 点选/提交 → 回答回到引擎。
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -70,7 +71,7 @@ func waitText(t *testing.T, tt *mui.Tester, want string) {
 // askView 找到提问表单的插件视图。
 func askView(t *testing.T, h *Host) string {
 	t.Helper()
-	for _, v := range h.adat.SlotViews(SlotDialogLayer) {
+	for _, v := range h.slotViews(SlotDialogLayer) {
 		if v.Plugin == askPluginID {
 			return v.ID
 		}
@@ -120,7 +121,7 @@ func TestAskFormPluginAnswers(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { mui.Custom(c, "embed", func() { h.embed.View(askView(t, h)) }) }, 560, 420)
+	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 560, 420)
 	waitText(t, tt, "要继续吗?")
 
 	clickFlow(t, tt, []string{"停止", "提交回答"}, func() bool { return len(eng.Answers()) > 0 })
@@ -154,7 +155,7 @@ func TestAskFormPluginWizard(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { mui.Custom(c, "embed", func() { h.embed.View(askView(t, h)) }) }, 560, 420)
+	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 560, 420)
 	waitText(t, tt, "要继续吗?")
 
 	clickFlow(t, tt, []string{"继续", "下一题"}, func() bool {
@@ -170,7 +171,7 @@ func TestAskFormPluginWizard(t *testing.T) {
 		_, ok := tt.Find("要通知谁?")
 		return ok
 	})
-	clickFlow(t, tt, []string{"团队", "提交回答"}, func() bool { return len(eng.Answers()) > 0 })
+	clickFlow(t, tt, []string{"名单成员", "提交回答"}, func() bool { return len(eng.Answers()) > 0 })
 
 	got := eng.Answers()
 	if len(got) != 1 || len(got[0]) != 2 {
@@ -206,7 +207,7 @@ func TestAskFormPluginMultiSelect(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { mui.Custom(c, "embed", func() { h.embed.View(askView(t, h)) }) }, 560, 420)
+	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 560, 420)
 	waitText(t, tt, "要开哪些检查?")
 	// 多选的提示要真的出现:模板里的 a-if 分支与 state.multi 都接通了。
 	waitText(t, tt, "可多选:勾选多项后提交")
@@ -248,32 +249,57 @@ func TestAskFormPluginThemeFollowsHost(t *testing.T) {
 	})
 	h.Publish(a)
 	h.SyncAsk()
-	view := askView(t, h)
+	_ = askView(t, h)
 
-	// 先等浅色面板出现,再切深色。期望值来自宿主实际下发的 Onevra 令牌,
-	// 不在测试里写死旧的 Lobe #ffffff/#1a1a1a。
+	// 先下发浅色令牌等面板按浅色画,再切深色。期望值来自宿主实际下发的
+	// Onevra 令牌,不在测试里写死旧的 Lobe #ffffff/#1a1a1a。ada_tsx 插件
+	// 没有 embed 树可 dump,改扫 Tester 渲染像素里有没有面板底色。
 	lightBg, _ := tokensOf(design.Config().Tokens(false))["elevated"].(string)
 	darkBg, _ := tokensOf(design.Config().Tokens(true))["elevated"].(string)
 	if lightBg == "" || darkBg == "" || lightBg == darkBg {
 		t.Fatalf("宿主主题令牌异常: light=%q dark=%q", lightBg, darkBg)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if tr := h.embed.Tree(view); tr != nil && strings.Contains(strings.ToLower(tr.Dump()), strings.ToLower(lightBg)) {
-			break
+	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 560, 420)
+	waitText(t, tt, "要继续吗?")
+	hasColor := func(hex string) bool {
+		var r, g, b uint8
+		if _, err := fmt.Sscanf(strings.TrimPrefix(hex, "#"), "%02x%02x%02x", &r, &g, &b); err != nil {
+			return false
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := h.adat.SetTheme(tokensOf(design.Config().Tokens(true))); err != nil {
-		t.Fatalf("SetTheme: %v", err)
-	}
-	for time.Now().Before(deadline) {
-		if tr := h.embed.Tree(view); tr != nil && strings.Contains(strings.ToLower(tr.Dump()), strings.ToLower(darkBg)) {
-			return
+		img := tt.Image()
+		if img == nil {
+			return false
 		}
-		time.Sleep(10 * time.Millisecond)
+		bounds := img.Bounds()
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			for x := bounds.Min.X; x < bounds.Max.X; x++ {
+				c := img.RGBAAt(x, y)
+				if c.R == r && c.G == g && c.B == b {
+					return true
+				}
+			}
+		}
+		return false
 	}
-	t.Fatalf("切深色后表单没有重渲染: %s", h.embed.Tree(view).Dump())
+	waitColor := func(hex string) bool {
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			if hasColor(hex) {
+				return true
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	}
+	h.SyncTheme(design.Config().Tokens(false))
+	if !waitColor(lightBg) {
+		t.Fatalf("浅色令牌下发后表单没有按浅色面板底 %s 渲染", lightBg)
+	}
+	h.SyncTheme(design.Config().Tokens(true))
+	if !waitColor(darkBg) {
+		t.Fatalf("切深色后表单没有重渲染为深色面板底 %s", darkBg)
+	}
 }
 
 // TestAskFormPluginCancelOnClose 点遮罩关闭弹窗按取消处理:回答为空且提问出队。
@@ -296,7 +322,7 @@ func TestAskFormPluginCancelOnClose(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { mui.Custom(c, "embed", func() { h.embed.View(askView(t, h)) }) }, 560, 420)
+	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 560, 420)
 	waitText(t, tt, "要继续吗?")
 	// Onevra Dialog 用 180ms 淡入;等入场动画结束再点遮罩,与真实用户看到弹窗后
 	// 点击的节奏一致(首帧透明时遮罩尚未参与命中)。

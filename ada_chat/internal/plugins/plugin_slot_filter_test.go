@@ -48,7 +48,7 @@ func TestHostSlotDisableFiltersOnlyOneSlot(t *testing.T) {
 	if !hostHasPluginSlot(h, "pet-buddy", SlotChatOverlayTopRight) {
 		t.Fatal("停用 window.pet 槽位不应影响同一插件的聊天浮卡槽位")
 	}
-	if len(h.adat.SlotViews(SlotWindowPet)) == 0 {
+	if len(h.tsxSlotViews(SlotWindowPet)) == 0 {
 		t.Fatal("槽位停用不应卸载整个插件/销毁其视图")
 	}
 	if a.DisabledPluginIDs() != nil && len(a.DisabledPluginIDs()) != 0 {

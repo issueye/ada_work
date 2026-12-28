@@ -216,3 +216,25 @@ func TestDecodeInlineImageRefusals(t *testing.T) {
 		t.Fatal("fixture")
 	}
 }
+
+// 伪状态内层 getter(theme().fillHover 一类)必须先求值成常量:mygo 的
+// Hover 不接受 Dynamic 属性,直接透传会 panic(内置插件迁移实测)。
+func TestHoverStyleDynamicInner(t *testing.T) {
+	src := `
+import { Column, Text, reactive } from "mygo/ui"
+export default function App() {
+  const state = reactive({ hoverBg: "#112233" })
+  return (
+    <Column style={{ gap: 4, background: "#ffffff", hover: { background: state.hoverBg } }}>
+      <Text>hoverable</Text>
+    </Column>
+  )
+}
+`
+	tt := ui.NewTester(ViewFuncSource(src), 300, 220)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("hoverable") {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+}

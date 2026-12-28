@@ -555,8 +555,8 @@ func TestBuiltinTodoPlugin(t *testing.T) {
 		t.Fatal("TodoKey 应非空,供变化检测使用")
 	}
 
-	// 插件视图确实绘制出任务标题与步骤(embed 后端快照 → 宿主 Context 重放)。
-	views := h.adat.SlotViews(SlotChatOverlayTopRight)
+	// 插件视图确实绘制出任务标题与步骤(ada_tsx 源码装载,宿主 Draw 挂载)。
+	views := h.slotViews(SlotChatOverlayTopRight)
 	var todoView string
 	for _, v := range views {
 		if v.Plugin == todoPluginID {
@@ -566,11 +566,7 @@ func TestBuiltinTodoPlugin(t *testing.T) {
 	if todoView == "" {
 		t.Fatalf("任务面板应作为 chat.overlay.top_right 的浮卡出现: %+v", views)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for h.embed.Tree(todoView) == nil && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	tt := mui.NewTester(func(c *mui.Context) { mui.Custom(c, "embed", func() { h.embed.View(todoView) }) }, 300, 400)
+	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotChatOverlayTopRight) }, 300, 400)
 	for i := 0; i < 100; i++ {
 		tt.Frame()
 		if _, ok := tt.Find("任务"); ok {

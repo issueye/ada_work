@@ -323,28 +323,47 @@ func (h *Host) tsxSlotViews(slot string) []adat.SlotView {
 	return out
 }
 
-// drawTSXSlot 在 retained 构建期挂载槽位里的 ada_tsx 视图;
-// 返回实际绘制的视图 id 集(供 Draw/DrawRetained 去重)。
-func (h *Host) drawTSXSlot(slot string, views []adat.SlotView) {
+type tsxSlotDraw struct {
+	id   string
+	draw func()
+}
+
+// tsxSlotDraws 收集槽位里应绘制的 ada_tsx 视图挂载函数。
+func (h *Host) tsxSlotDraws(slot string, views []adat.SlotView) []tsxSlotDraw {
 	want := map[string]bool{}
 	for _, v := range views {
 		want[v.ID] = true
 	}
 	if slot == plugin.SlotMessageRenderer {
-		return // 消息级实例只经 DrawMessage 按 key+props 挂载
+		return nil // 消息级实例只经 DrawMessage 按 key+props 挂载
 	}
 	h.tsxMu.Lock()
-	var draws []func()
+	byID := map[string]func(){}
 	for _, tp := range h.tsxPlugins {
 		for _, s := range tp.slots {
 			if s.view.Slot == slot && want[s.view.ID] {
-				draws = append(draws, s.draw)
+				byID[s.view.ID] = s.draw
 			}
 		}
 	}
 	h.tsxMu.Unlock()
-	for _, draw := range draws {
-		draw()
+	// 按 views 的稳定顺序返回:map 迭代顺序随机,immediate 描述里
+	// 位置互换会让 mui 按位置对账把组件重挂(状态全丢)。
+	draws := make([]tsxSlotDraw, 0, len(byID))
+	for _, v := range views {
+		if draw, ok := byID[v.ID]; ok {
+			draws = append(draws, tsxSlotDraw{id: v.ID, draw: draw})
+		}
+	}
+	return draws
+}
+
+// drawTSXSlot 在 retained 构建期挂载槽位里的 ada_tsx 视图。
+// immediate 的 Draw/DrawOwned 不能直接调:ViewFunc 造元素必须在
+// view 作用域内,那边经 mui.Custom 包一层。
+func (h *Host) drawTSXSlot(slot string, views []adat.SlotView) {
+	for _, d := range h.tsxSlotDraws(slot, views) {
+		d.draw()
 	}
 }
 

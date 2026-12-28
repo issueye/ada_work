@@ -465,34 +465,119 @@ func (s *session) parseStaticStyleProp(name string, v engine.Value) (style.Attr,
 		return style.RowStart(n), true
 
 	// Native pseudo-states (ZERO JavaScript runs on hover/press/focus!)
+	// 状态内属性必须是常量:mygo 的 Hover 等不接受 Dynamic 属性,内层
+	// getter(如 theme().fillHover)先求值成静态值,整个状态再包一层
+	// Dynamic,依赖的信号变化时重算。
 	case "hover":
-		return style.Hover(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.Hover), true
 	case "pressed", "active":
-		return style.Pressed(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.Pressed), true
 	case "focused":
-		return style.Focused(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.Focused), true
 	case "focusVisible":
-		return style.FocusVisible(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.FocusVisible), true
 	case "focusWithin":
-		return style.FocusWithin(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.FocusWithin), true
 	case "disabled":
-		return style.Disabled(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.Disabled), true
 	case "checked":
-		return style.Checked(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.Checked), true
 	case "invalid":
-		return style.Invalid(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.Invalid), true
 	case "groupHover":
-		return style.GroupHover(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.GroupHover), true
 	case "groupPressed":
-		return style.GroupPressed(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.GroupPressed), true
 	case "groupFocusWithin":
-		return style.GroupFocusWithin(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.GroupFocusWithin), true
 	case "enter":
-		return style.Enter(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.Enter), true
 	case "exit":
-		return style.Exit(s.parseStyleValue(v)), true
+		return s.stateStyleAttr(v, style.Exit), true
 	}
 	return style.Attr{}, false
+}
+
+// stateStyleAttr 把伪状态样式包成 Dynamic:内层属性求值成常量后交给
+// mygo 的状态构造器,信号变化时 Dynamic 重跑、状态随之更新。
+func (s *session) stateStyleAttr(v engine.Value, wrap func(...style.Attr) style.Attr) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		return wrap(s.parseStaticStyleValue(v))
+	})
+}
+
+// parseStaticStyleValue 与 parseStyleValue 同形,但 accessor/函数值立即
+// 求值,只产出静态属性(供伪状态内部使用)。
+func (s *session) parseStaticStyleValue(v engine.Value) style.Attr {
+	if v.IsNullish() || v.IsBool() || !v.IsObject() {
+		return style.Attr{}
+	}
+	o := v.AsObject()
+	if cs, ok := o.Internal().(*compiledStyle); ok {
+		return cs.attr
+	}
+	if engine.IsArray(v) {
+		items := jsArrayValues(s.r, o)
+		attrs := make([]style.Attr, 0, len(items))
+		for _, item := range items {
+			if item.IsNullish() || item.IsBool() {
+				continue
+			}
+			if engine.IsCallable(item) {
+				res, err := s.callFn(item.AsObject(), engine.Undefined(), nil)
+				if err != nil {
+					s.app.reportError(formatRuntimeError(s.r, err))
+					continue
+				}
+				attrs = append(attrs, s.parseStaticStyleValue(res))
+				continue
+			}
+			attrs = append(attrs, s.parseStaticStyleValue(item))
+		}
+		return style.Of(attrs...)
+	}
+	objVal := engine.ObjectValue(o)
+	var attrs []style.Attr
+	for _, k := range o.OwnEnumerableStringKeys() {
+		desc, ok := o.GetOwnProperty(k)
+		if !ok {
+			continue
+		}
+		name := k.String().GoString()
+		var val engine.Value
+		if desc.IsAccessorDescriptor() {
+			getter := desc.GetterObject()
+			if getter == nil {
+				continue
+			}
+			res, err := s.callFn(getter, objVal, nil)
+			if err != nil {
+				s.app.reportError(formatRuntimeError(s.r, err))
+				continue
+			}
+			val = res
+		} else {
+			val = desc.Value
+			if engine.IsCallable(val) {
+				res, err := s.callFn(val.AsObject(), engine.Undefined(), nil)
+				if err != nil {
+					s.app.reportError(formatRuntimeError(s.r, err))
+					continue
+				}
+				val = res
+			}
+		}
+		if val.IsUndefined() {
+			continue
+		}
+		if attr, ok := s.parseStaticStyleProp(name, val); ok {
+			attrs = append(attrs, attr)
+		}
+	}
+	if len(attrs) == 1 {
+		return attrs[0]
+	}
+	return style.Of(attrs...)
 }
 
 func parseLength(r *engine.Realm, v engine.Value) style.Length {

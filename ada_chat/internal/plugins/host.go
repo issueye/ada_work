@@ -1017,7 +1017,12 @@ func (h *Host) Draw(c *mui.Context, slot string) {
 		return
 	}
 	views := h.slotDrawViews(slot)
-	h.drawTSXSlot(slot, views)
+	for _, d := range h.tsxSlotDraws(slot, views) {
+		el := mui.Custom(c, "tsx:"+d.id, d.draw)
+		if slot == SlotPageMain || slot == SlotDrawerRight {
+			el.Grow(1).Basis(0).MinHeight(0)
+		}
+	}
 	for _, v := range views {
 		if h.isTSXView(v.ID) {
 			continue
@@ -1083,7 +1088,17 @@ func (h *Host) DrawOwned(c *mui.Context, slot, owner string) bool {
 	}
 	drew := false
 	owned := h.slotViews(slot)
-	h.drawTSXSlot(slot, owned)
+	for _, d := range h.tsxSlotDraws(slot, owned) {
+		// 独立窗口只画 owner 自己的视图:视图 id 含插件 id 段。
+		if !strings.Contains(d.id, ":"+owner+":") {
+			continue
+		}
+		el := mui.Custom(c, "tsx:"+d.id, d.draw)
+		if slot == SlotWindowMain {
+			el.Grow(1).Basis(0).MinHeight(0).MinWidth(0)
+		}
+		drew = true
+	}
 	for _, v := range owned {
 		if v.Plugin != owner {
 			continue
