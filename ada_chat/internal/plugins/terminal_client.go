@@ -81,7 +81,7 @@ func (h *Host) UseTerminalProcess(exe string) {
 	var notify func(TerminalEvent)
 	if h.adat != nil {
 		notify = func(ev TerminalEvent) {
-			_ = h.adat.EmitTo(terminalPluginID, terminalEvent, ev)
+			_ = h.emitTo(terminalPluginID, terminalEvent, ev)
 		}
 	}
 	h.term = newTerminalClient(exe, notify)

@@ -98,6 +98,100 @@ type Security struct {
 	AllowDynamicCode bool
 	// Capabilities grants host capabilities; see Capabilities.
 	Capabilities Capabilities
+	// Limits bounds mounted nodes, handlers, subscriptions and
+	// timers per session; see Limits. Zero fields take defaults.
+	Limits Limits
+}
+
+// Limits bounds per-session resource counts for plugin code. A zero
+// field takes the default below; a negative field removes that bound
+// (trusted first-party code only). Exceeding a bound throws
+// ErrLimitExceeded to JavaScript instead of growing without limit:
+// a plugin that renders 100k rows or leaks timers must fail visibly
+// in its own slot, not take the host window with it.
+type Limits struct {
+	// MaxNodes bounds JSX nodes mounted at once in one session
+	// (counted at __mount, released on reactive cleanup; headless
+	// sessions without a UI scope count cumulatively).
+	MaxNodes int
+	// MaxHandlers bounds live handlers: onEvent listeners,
+	// onShortcut bindings and callback props (onClick & friends).
+	MaxHandlers int
+	// MaxSubscriptions bounds live onEvent subscriptions.
+	MaxSubscriptions int
+	// MaxTimers bounds live setTimeout/setInterval timers.
+	MaxTimers int
+}
+
+// Default per-session limits when Security.Limits fields are zero.
+const (
+	DefaultMaxNodes         = 20000
+	DefaultMaxHandlers      = 4000
+	DefaultMaxSubscriptions = 512
+	DefaultMaxTimers        = 512
+)
+
+// ErrLimitExceeded is thrown to JavaScript that exceeds a Limits bound.
+var ErrLimitExceeded = errors.New("tsx: plugin resource limit exceeded")
+
+func limitOr(v, def int) int {
+	if v == 0 {
+		return def
+	}
+	return v
+}
+
+func (l Limits) maxNodes() int         { return limitOr(l.MaxNodes, DefaultMaxNodes) }
+func (l Limits) maxHandlers() int      { return limitOr(l.MaxHandlers, DefaultMaxHandlers) }
+func (l Limits) maxSubscriptions() int { return limitOr(l.MaxSubscriptions, DefaultMaxSubscriptions) }
+func (l Limits) maxTimers() int        { return limitOr(l.MaxTimers, DefaultMaxTimers) }
+
+// acquire counts one live resource against max (negative = unbounded)
+// and returns its release func. The counter lives on the session.
+func (s *session) acquire(counter *int, max int, what string) (func(), error) {
+	s.limitMu.Lock()
+	defer s.limitMu.Unlock()
+	if max >= 0 && *counter >= max {
+		return nil, fmt.Errorf("%w: %s (max %d per session)", ErrLimitExceeded, what, max)
+	}
+	*counter++
+	released := false
+	return func() {
+		s.limitMu.Lock()
+		defer s.limitMu.Unlock()
+		if !released {
+			released = true
+			*counter--
+		}
+	}, nil
+}
+
+func (s *session) acquireNode() (func(), error) {
+	return s.acquire(&s.limitNodes, s.app.opts.Security.Limits.maxNodes(), "mounted nodes")
+}
+
+func (s *session) acquireHandler() (func(), error) {
+	return s.acquire(&s.limitHandlers, s.app.opts.Security.Limits.maxHandlers(), "handlers")
+}
+
+func (s *session) acquireSubscription() (func(), error) {
+	return s.acquire(&s.limitSubs, s.app.opts.Security.Limits.maxSubscriptions(), "event subscriptions")
+}
+
+// checkTimerBound reports whether one more live timer fits. Timers
+// are counted by the timers map itself (entries are removed on fire
+// and on clear), so no separate counter can drift from reality.
+func (s *session) checkTimerBound() error {
+	max := s.app.opts.Security.Limits.maxTimers()
+	if max < 0 {
+		return nil
+	}
+	s.timerMu.Lock()
+	defer s.timerMu.Unlock()
+	if len(s.timers) >= max {
+		return fmt.Errorf("%w: timers (max %d per session)", ErrLimitExceeded, max)
+	}
+	return nil
 }
 
 func (s Security) execTimeout() time.Duration {

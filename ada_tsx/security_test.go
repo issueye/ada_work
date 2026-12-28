@@ -492,3 +492,68 @@ func TestSecurityBindDispatchRejectsUnboundCaller(t *testing.T) {
 		}()
 	}
 }
+
+// --- Resource limits (批2: nodes/handlers/subscriptions/timers) ---
+
+func TestSecurityLimitsTimersAndSubscriptions(t *testing.T) {
+	app := New(Options{
+		Entry: "main.ts",
+		Modules: map[string]string{"main.ts": `
+			import { onEvent } from "mygo/go";
+			export function timers() {
+				let ok = 0;
+				for (let i = 0; i < 5; i++) {
+					try { setInterval(() => {}, 100000); ok++ } catch (e) { return ok + ":" + String(e) }
+				}
+				return ok + ":unbounded";
+			}
+			export function subs() {
+				let ok = 0;
+				for (let i = 0; i < 5; i++) {
+					try { onEvent("x", () => {}); ok++ } catch (e) { return ok + ":" + String(e) }
+				}
+				return ok + ":unbounded";
+			}`},
+		Security: Security{Limits: Limits{MaxTimers: 2, MaxSubscriptions: 3}},
+		OnError:  func(err error) { t.Error(err) },
+	})
+	defer app.Close()
+	got, err := Call[string](app, "timers")
+	if err != nil || !strings.HasPrefix(got, "2:") || !strings.Contains(got, "limit exceeded") {
+		t.Fatalf("timers = %q, %v; want 2 then limit error", got, err)
+	}
+	got, err = Call[string](app, "subs")
+	if err != nil || !strings.HasPrefix(got, "3:") || !strings.Contains(got, "limit exceeded") {
+		t.Fatalf("subs = %q, %v; want 3 then limit error", got, err)
+	}
+}
+
+func TestSecurityLimitsNodes(t *testing.T) {
+	var errs []error
+	app := New(Options{
+		Entry: "main.tsx",
+		Modules: map[string]string{"main.tsx": `
+			import { Column, Text } from "mygo/ui";
+			export default function App() {
+				const rows = [];
+				for (let i = 0; i < 50; i++) rows.push(<Text>row</Text>);
+				return <Column>{rows}</Column>;
+			}`},
+		Security: Security{Limits: Limits{MaxNodes: 10}},
+		OnError:  func(err error) { errs = append(errs, err) },
+	})
+	defer app.Close()
+	page := ui.NewTester(app.ViewFunc(), 300, 200)
+	page.Frame()
+	texts := page.Texts()
+	page.Close()
+	found := false
+	for _, err := range errs {
+		if strings.Contains(err.Error(), ErrLimitExceeded.Error()) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("node limit should surface ErrLimitExceeded, errs=%v texts=%v", errs, texts)
+	}
+}

@@ -1072,6 +1072,12 @@ type session struct {
 
 	seq uint64 // creation order, to pick the next primary
 
+	// Resource limit counters (security.go Limits).
+	limitMu       sync.Mutex
+	limitNodes    int
+	limitHandlers int
+	limitSubs     int
+
 	// Exec guard (security.go): outermost JS entry arms the turn timeout.
 	execMu    sync.Mutex
 	execDepth int

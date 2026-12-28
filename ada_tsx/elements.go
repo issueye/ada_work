@@ -421,6 +421,13 @@ func (s *session) makeClipboardObj() *engine.Object {
 // --- Core __mount(tag, props, children) dispatcher ---
 
 func (s *session) jsMount(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+	release, err := s.acquireNode()
+	if err != nil {
+		return engine.Undefined(), err
+	}
+	if s.uiCtx != nil {
+		ui.OnCleanup(release)
+	}
 	tag := engine.Arg(args, 0)
 	propsVal := engine.Arg(args, 1)
 	childrenVal := engine.Arg(args, 2)
@@ -1917,6 +1924,18 @@ func (s *session) getCallbackProp(props *engine.Object, key engine.PropertyKey) 
 	if !ok || !engine.IsCallable(v) {
 		return nil
 	}
+	// Callback props are handlers: count them against MaxHandlers.
+	// Over the bound the handler is dropped and the error reported
+	// (this getter has no error return); the node renders inert
+	// instead of accumulating unbounded closures.
+	release, err := s.acquireHandler()
+	if err != nil {
+		s.app.reportError(err)
+		return nil
+	}
+	if s.uiCtx != nil {
+		ui.OnCleanup(release)
+	}
 	return v.AsObject()
 }
 
@@ -2064,6 +2083,13 @@ func (s *session) jsOnShortcut(r *engine.Realm, _ engine.Value, args []engine.Va
 	mods, key, ok := parseShortcut(spec)
 	if !ok {
 		return engine.Undefined(), fmt.Errorf("tsx: unknown shortcut %q", spec)
+	}
+	release, err := s.acquireHandler()
+	if err != nil {
+		return engine.Undefined(), err
+	}
+	if s.uiCtx != nil {
+		ui.OnCleanup(release)
 	}
 	fnObj := fnVal.AsObject()
 	ui.Shortcut(mods, key, func() {

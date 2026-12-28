@@ -207,17 +207,17 @@ func (h *Host) runSchedule(id string) (ScheduleInfo, error) {
 
 // exposeSchedule 注册 host.schedule.* 服务。
 func (h *Host) exposeSchedule() {
-	_ = h.adat.ExposeHost("host", "schedule.get", func() ScheduleInfo { return h.scheduleInfo() })
-	_ = h.adat.ExposeHost("host", "schedule.add", func(in ScheduleAddInput) (ScheduleInfo, error) {
+	_ = h.exposeHost("host", "schedule.get", func() ScheduleInfo { return h.scheduleInfo() })
+	_ = h.exposeHost("host", "schedule.add", func(in ScheduleAddInput) (ScheduleInfo, error) {
 		return h.addSchedule(in.Title, in.Cron, in.Prompt)
 	})
-	_ = h.adat.ExposeHost("host", "schedule.delete", func(id string) (ScheduleInfo, error) {
+	_ = h.exposeHost("host", "schedule.delete", func(id string) (ScheduleInfo, error) {
 		return h.deleteSchedule(id)
 	})
-	_ = h.adat.ExposeHost("host", "schedule.toggle", func(id string) (ScheduleToggleResult, error) {
+	_ = h.exposeHost("host", "schedule.toggle", func(id string) (ScheduleToggleResult, error) {
 		return h.toggleSchedule(id)
 	})
-	_ = h.adat.ExposeHost("host", "schedule.run", func(id string) (ScheduleInfo, error) {
+	_ = h.exposeHost("host", "schedule.run", func(id string) (ScheduleInfo, error) {
 		return h.runSchedule(id)
 	})
 }

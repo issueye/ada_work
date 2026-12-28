@@ -19,8 +19,8 @@ type PetStyleInput struct {
 }
 
 func (h *Host) exposePet() {
-	_ = h.adat.ExposeHost("host", "pet.get", h.petGet)
-	_ = h.adat.ExposeHost("host", "pet.set", h.petSet)
+	_ = h.exposeHost("host", "pet.get", h.petGet)
+	_ = h.exposeHost("host", "pet.set", h.petSet)
 }
 
 func (h *Host) petGet() (string, error) {
@@ -55,7 +55,7 @@ func (h *Host) petSet(in PetStyleInput) (string, error) {
 	}
 	// 插件两个组件各自监听 pet.style：从非 JS 调用栈广播，避免同步重入。
 	go func() {
-		_ = h.adat.EmitTo(PetPluginID, "pet.style", map[string]any{"style": out})
+		_ = h.emitTo(PetPluginID, "pet.style", map[string]any{"style": out})
 	}()
 	return out, nil
 }

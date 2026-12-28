@@ -412,6 +412,13 @@ type Host struct {
 	// 子进程；测试可换成替身。插件只经 host.rpclink.* 访问，不直接起进程。
 	rpcLink RPCLinkBackend
 
+	// ada_tsx 宿主桥(批2,tsx_host.go):format 3 插件注册表、
+	// host 服务 dispatch 注册表、安装索引信任结论。
+	tsxMu       sync.Mutex
+	tsxPlugins  map[string]*tsxPlugin
+	tsxServices map[string]hostService
+	trustIndex  map[string]adat.TrustRecord
+
 	// showMain/ setPetPanel 由桌面入口注入，供桌面宠物窗口的 host.window.* 服务
 	// 还原主窗口与切换面板尺寸；测试/嵌入不注入时服务返回明确错误。
 	showMain    func()
@@ -434,10 +441,11 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 			dispatch(func() {})
 		}
 	}})
+	pt := pluginTrust(roots...)
 	aa, err := adat.NewApp(pkg, adat.AppOptions{
 		Backend:     b,
 		SlotMode:    true,
-		PluginTrust: pluginTrust(roots...),
+		PluginTrust: pt,
 		// 初始主题必须在 runtime 启动前注入:组件 setup 会捕获 ctx.theme(),
 		// 晚到的 SetTheme 只能等下一次渲染,首帧会拿到空令牌(背景/边框失效)。
 		Theme: defaultTokens(),
@@ -446,19 +454,19 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 	if err != nil {
 		return nil, fmt.Errorf("创建插件运行时: %w", err)
 	}
-	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa, loaded: map[string]string{}}
+	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa, loaded: map[string]string{}, trustIndex: pt.Index}
 	h.term = newTerminalManager(func(ev TerminalEvent) {
-		_ = aa.EmitTo(terminalPluginID, terminalEvent, ev)
+		_ = h.emitTo(terminalPluginID, terminalEvent, ev)
 	})
 	// 任一会话的一轮结束（成功/失败/停止）都推给宠物，不只推它正在读的那条会话。
 	// 推送走插件事件而非轮询：宠物面板关闭时也能更新气泡的最近回复。
 	a.SetChatResultHook(func(info app.ChatResultInfo) {
-		_ = aa.EmitTo(PetPluginID, "chat.result", info)
+		_ = h.emitTo(PetPluginID, "chat.result", info)
 	})
 	// UI 插件订阅的实时通知：只发订阅 id 与队列深度，正文由插件 poll 取走，
 	// 插件没装载/已卸载时 EmitTo 会报错，消息仍留在队列里等下次订阅。
 	a.SetBusUIHook(func(pluginID, subID string, queue int) {
-		_ = aa.EmitTo(pluginID, EventBusMessage, map[string]any{
+		_ = h.emitTo(pluginID, EventBusMessage, map[string]any{
 			"subscriptionId": subID, "queue": queue,
 		})
 	})
@@ -505,6 +513,7 @@ func (h *Host) Stop() {
 	if h.rpcLink != nil {
 		h.rpcLink.RPCLinkClose()
 	}
+	h.stopTSX()
 	_ = h.adat.Stop()
 }
 
@@ -651,7 +660,7 @@ func (h *Host) loadRootPlugin(dir string) (string, error) {
 	}
 	// 发布包把内置插件放在 <pkg>/plugins,而它同时也在搜索根里;
 	// 已装载的插件直接跳过,重复装载只会得到「已装载」错误,把日志刷满。
-	if _, ok := h.adat.PluginInfo(m.ID); ok {
+	if h.pluginLoaded(m.ID) {
 		log.Printf("[plugin] 跳过已装载的插件目录: %s", dir)
 		return m.ID, nil
 	}
@@ -694,6 +703,10 @@ func (h *Host) loadManifest(dir string, m *plugin.Manifest) (string, error) {
 			return "", fmt.Errorf("%w: %s", errConsentBlocked, reason)
 		}
 	}
+	// format 3 产物走 ada_tsx 宿主桥;源码/legacy 走 ada_t(批3 迁移内置)。
+	if isTSXArtifact(dir, m) {
+		return h.loadTSXPlugin(dir, m)
+	}
 	pkg, err := adat.CompilePluginManifest(dir, m)
 	if err != nil {
 		return "", fmt.Errorf("编译插件 %s: %w", dir, err)
@@ -733,6 +746,9 @@ func (h *Host) checkCapabilities(m *plugin.Manifest) error {
 	for _, c := range h.adat.HostCapabilities() {
 		exposed[c] = true
 	}
+	for _, c := range h.hostCapabilityNames() {
+		exposed[c] = true
+	}
 	for _, c := range m.UICapabilities() {
 		if strings.Contains(c, "*") {
 			continue
@@ -766,11 +782,23 @@ func (h *Host) Unload(id string) error {
 	// 消息级实例的 ID 随插件卸载作废;缓存也要一并丢掉,重新启用时才会按同一条
 	// 消息重新挂载(否则 props 没变,会被当成「已经挂着」而一直不显示)。
 	h.forgetPluginMessageSlots(id)
+	if h.unloadTSX(id) {
+		return nil
+	}
 	return h.adat.UnloadPlugin(id)
 }
 
 // Plugins 返回已装载插件摘要。
-func (h *Host) Plugins() []adat.PluginInfo { return h.adat.Plugins() }
+func (h *Host) Plugins() []adat.PluginInfo {
+	out := h.adat.Plugins()
+	h.tsxMu.Lock()
+	for _, tp := range h.tsxPlugins {
+		out = append(out, tp.info())
+	}
+	h.tsxMu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
 
 // SetEnabled 在运行期启用/停用一个**已装载命中**的桌面插件。
 //
@@ -866,7 +894,7 @@ func (h *Host) Open(id string) error {
 	if id == "" {
 		return fmt.Errorf("插件 id 不能为空")
 	}
-	return h.adat.EmitTo(id, EventOpen, nil)
+	return h.emitTo(id, EventOpen, nil)
 }
 
 // NotifyWindowClosed 通知 window.main 插件它的独立窗口已关闭。只发给指定
@@ -879,7 +907,7 @@ func (h *Host) NotifyWindowClosed(owner string) {
 	if owner == "" {
 		return
 	}
-	_ = h.adat.EmitTo(owner, EventWindowClose, nil)
+	_ = h.emitTo(owner, EventWindowClose, nil)
 }
 
 // NotifyWindowSize 把独立插件窗口的当前内容尺寸发给窗口所属插件。
@@ -892,7 +920,7 @@ func (h *Host) NotifyWindowSize(owner string, width, height float32) {
 	if owner == "" || width <= 0 || height <= 0 {
 		return
 	}
-	_ = h.adat.EmitTo(owner, EventWindowResize, map[string]any{
+	_ = h.emitTo(owner, EventWindowResize, map[string]any{
 		"width": float64(width), "height": float64(height),
 	})
 }
@@ -923,7 +951,13 @@ func (h *Host) slotViews(slot string) []adat.SlotView {
 	if h == nil || h.adat == nil {
 		return nil
 	}
-	views := h.adat.SlotViews(slot)
+	views := append(h.adat.SlotViews(slot), h.tsxSlotViews(slot)...)
+	sort.Slice(views, func(i, j int) bool {
+		if views[i].Order != views[j].Order {
+			return views[i].Order < views[j].Order
+		}
+		return views[i].ID < views[j].ID
+	})
 	if h.app == nil || len(views) == 0 {
 		return views
 	}
@@ -947,7 +981,7 @@ func (h *Host) WindowTitle(pluginID string) string {
 			return v.Title
 		}
 	}
-	for _, p := range h.adat.Plugins() {
+	for _, p := range h.Plugins() {
 		if p.ID == pluginID && strings.TrimSpace(p.Name) != "" {
 			return p.Name
 		}
@@ -982,7 +1016,12 @@ func (h *Host) Draw(c *mui.Context, slot string) {
 	if h == nil {
 		return
 	}
-	for _, v := range h.slotDrawViews(slot) {
+	views := h.slotDrawViews(slot)
+	h.drawTSXSlot(slot, views)
+	for _, v := range views {
+		if h.isTSXView(v.ID) {
+			continue
+		}
 		el := mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
 		if slot == SlotPageMain || slot == SlotDrawerRight {
 			// 整页插件要确定高度链,否则其 Scroll/grow 塌成内容高。
@@ -1000,7 +1039,12 @@ func (h *Host) DrawRetained(slot string) {
 	if h == nil {
 		return
 	}
-	for _, v := range h.slotDrawViews(slot) {
+	views := h.slotDrawViews(slot)
+	h.drawTSXSlot(slot, views)
+	for _, v := range views {
+		if h.isTSXView(v.ID) {
+			continue
+		}
 		h.embed.View(v.ID)
 	}
 }
@@ -1038,8 +1082,14 @@ func (h *Host) DrawOwned(c *mui.Context, slot, owner string) bool {
 		return false
 	}
 	drew := false
-	for _, v := range h.slotViews(slot) {
+	owned := h.slotViews(slot)
+	h.drawTSXSlot(slot, owned)
+	for _, v := range owned {
 		if v.Plugin != owner {
+			continue
+		}
+		if h.isTSXView(v.ID) {
+			drew = true
 			continue
 		}
 		// 独立窗口整窗承载:Custom 盒子必须吃满剩余高度,否则插件根
@@ -1074,6 +1124,7 @@ func (h *Host) SyncTheme(tk *theme.Tokens) {
 		return
 	}
 	tokens := tokensOf(tk)
+	h.syncTSXTheme(tokens)
 	go func() {
 		if err := h.adat.SetTheme(tokens); err != nil {
 			log.Printf("[plugin] 下发主题失败: %v", err)
@@ -1200,8 +1251,8 @@ func sessionProjectionKey(s *Snapshot) string {
 
 // emitAll 把事件广播给所有已装载插件(插件只收到自己命名空间的事件)。
 func (h *Host) emitAll(event string, payload any) {
-	for _, info := range h.adat.Plugins() {
-		_ = h.adat.EmitTo(info.ID, event, payload)
+	for _, info := range h.Plugins() {
+		_ = h.emitTo(info.ID, event, payload)
 	}
 }
 
@@ -1230,7 +1281,7 @@ func (h *Host) ActivateBotMenu(entry BotMenuEntry, bot BotInfo) error {
 	if h == nil {
 		return fmt.Errorf("插件宿主不可用")
 	}
-	return h.adat.EmitTo(entry.PluginID, EventBotMenu, map[string]any{
+	return h.emitTo(entry.PluginID, EventBotMenu, map[string]any{
 		"bot": bot, "component": entry.Component,
 	})
 }
@@ -1275,7 +1326,7 @@ func (h *Host) ActivateCommand(entry CommandEntry) error {
 	if h == nil {
 		return fmt.Errorf("插件宿主不可用")
 	}
-	return h.adat.EmitTo(entry.PluginID, EventCommand, map[string]any{
+	return h.emitTo(entry.PluginID, EventCommand, map[string]any{
 		"component": entry.Component,
 		"session":   activeSessionInfo(h.snapshot()),
 	})
@@ -1291,12 +1342,12 @@ func (h *Host) snapshot() *Snapshot {
 // —— 宿主服务(插件按 capabilities 声明后调用) ——
 
 func (h *Host) exposeServices() {
-	_ = h.adat.ExposeHost("host", "bots.list", func() []BotInfo { return h.snapshot().Bots })
+	_ = h.exposeHost("host", "bots.list", func() []BotInfo { return h.snapshot().Bots })
 	// bots.templates 让 bot-helper 在 bot_add 之前先看有没有模板可用。
 	// 只读摘要:不暴露模板之外的机器人资料(instruction 可能很长,这里给摘要)。
-	_ = h.adat.ExposeHost("host", "bots.templates", func() []BotTemplateInfo { return h.botTemplates() })
-	_ = h.adat.ExposeHost("host", "sessions.list", func() []SessionInfo { return h.snapshot().Sessions })
-	_ = h.adat.ExposeHost("host", "sessions.current", func() SessionInfo {
+	_ = h.exposeHost("host", "bots.templates", func() []BotTemplateInfo { return h.botTemplates() })
+	_ = h.exposeHost("host", "sessions.list", func() []SessionInfo { return h.snapshot().Sessions })
+	_ = h.exposeHost("host", "sessions.current", func() SessionInfo {
 		s := h.snapshot()
 		for _, se := range s.Sessions {
 			if se.ID == s.ActiveID {
@@ -1305,7 +1356,7 @@ func (h *Host) exposeServices() {
 		}
 		return SessionInfo{}
 	})
-	_ = h.adat.ExposeHost("host", "chat.append", func(text string) (bool, error) {
+	_ = h.exposeHost("host", "chat.append", func(text string) (bool, error) {
 		text = strings.TrimSpace(text)
 		if text == "" {
 			return false, fmt.Errorf("消息不能为空")
@@ -1319,56 +1370,56 @@ func (h *Host) exposeServices() {
 		}
 		return true, nil
 	})
-	_ = h.adat.ExposeHost("host", "settings.get", func() PrefsInfo { return h.snapshot().Prefs })
+	_ = h.exposeHost("host", "settings.get", func() PrefsInfo { return h.snapshot().Prefs })
 	h.exposeChat()
 	h.exposeWindow()
 	h.exposePet()
 	// 消息总线：诊断快照 + UI 插件自己的发布/订阅/轮询。插件订阅只读，
 	// 消息进订阅队列，由 host.bus.poll 取走。
-	_ = h.adat.ExposeHost("host", "bus.list", func() app.BusPanelInfo {
+	_ = h.exposeHost("host", "bus.list", func() app.BusPanelInfo {
 		var out app.BusPanelInfo
 		h.onUI(func() { out = h.app.BusPanelInfo() })
 		return out
 	})
 	// 带 pluginId 的服务一律经分发身份绑定:wrapper 取 caller,
 	// payload 自报 id 只作核对(不一致拒绝、缺省以 caller 为准)。
-	_ = h.adat.ExposeHost("host", "bus.publish", func(ctx context.Context, in BusPublishInput) (app.BusPublishView, error) {
+	_ = h.exposeHost("host", "bus.publish", func(ctx context.Context, in BusPublishInput) (app.BusPublishView, error) {
 		return h.busPublish(adat.CallerPluginID(ctx), in)
 	})
-	_ = h.adat.ExposeHost("host", "bus.subscribe", func(ctx context.Context, in BusSubscribeInput) (app.BusSubscribeView, error) {
+	_ = h.exposeHost("host", "bus.subscribe", func(ctx context.Context, in BusSubscribeInput) (app.BusSubscribeView, error) {
 		return h.busSubscribe(adat.CallerPluginID(ctx), in)
 	})
-	_ = h.adat.ExposeHost("host", "bus.unsubscribe", func(ctx context.Context, in BusUnsubscribeInput) (bool, error) {
+	_ = h.exposeHost("host", "bus.unsubscribe", func(ctx context.Context, in BusUnsubscribeInput) (bool, error) {
 		return h.busUnsubscribe(adat.CallerPluginID(ctx), in)
 	})
-	_ = h.adat.ExposeHost("host", "bus.poll", func(ctx context.Context, in BusPollInput) (app.BusUIDrain, error) {
+	_ = h.exposeHost("host", "bus.poll", func(ctx context.Context, in BusPollInput) (app.BusUIDrain, error) {
 		return h.busPoll(adat.CallerPluginID(ctx), in)
 	})
 	// 插入上下文的口子：插件和宿主走同一个入口，聊天里统一显示成上下文注入行。
-	_ = h.adat.ExposeHost("host", "context.insert", h.insertContext)
+	_ = h.exposeHost("host", "context.insert", h.insertContext)
 	// 里程碑进收件箱：插件只供内容，去重/合并/静默/上限留宿主。
-	_ = h.adat.ExposeHost("host", "inbox.record", func(ctx context.Context, in InboxRecordInput) (app.PluginInboxResult, error) {
+	_ = h.exposeHost("host", "inbox.record", func(ctx context.Context, in InboxRecordInput) (app.PluginInboxResult, error) {
 		return h.inboxRecord(adat.CallerPluginID(ctx), in)
 	})
 	// 汇报段+preamble 段贡献(批 3):插件只供内容,归集/限长/
 	// 顺序带/判定字段留宿主。服务名全集见 contribHostServices。
-	_ = h.adat.ExposeHost("host", "report.section", func(ctx context.Context, in ReportSectionInput) (app.PluginReportResult, error) {
+	_ = h.exposeHost("host", "report.section", func(ctx context.Context, in ReportSectionInput) (app.PluginReportResult, error) {
 		return h.reportSection(adat.CallerPluginID(ctx), in)
 	})
-	_ = h.adat.ExposeHost("host", "preamble.register", func(ctx context.Context, in PreambleRegisterInput) (bool, error) {
+	_ = h.exposeHost("host", "preamble.register", func(ctx context.Context, in PreambleRegisterInput) (bool, error) {
 		return h.preambleRegister(adat.CallerPluginID(ctx), in)
 	})
-	_ = h.adat.ExposeHost("host", "preamble.set", func(ctx context.Context, in PreambleSetInput) (bool, error) {
+	_ = h.exposeHost("host", "preamble.set", func(ctx context.Context, in PreambleSetInput) (bool, error) {
 		return h.preambleSet(adat.CallerPluginID(ctx), in)
 	})
-	_ = h.adat.ExposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
-	_ = h.adat.ExposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
-	_ = h.adat.ExposeHost("host", "review.get", func() ReviewStatusInfo { return h.snapshot().Review })
-	_ = h.adat.ExposeHost("host", "mcp.get", func() MCPInfo { return h.mcpInfo() })
-	_ = h.adat.ExposeHost("host", "mcp.save", func(servers []MCPServerInfo) (MCPInfo, error) {
+	_ = h.exposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
+	_ = h.exposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
+	_ = h.exposeHost("host", "review.get", func() ReviewStatusInfo { return h.snapshot().Review })
+	_ = h.exposeHost("host", "mcp.get", func() MCPInfo { return h.mcpInfo() })
+	_ = h.exposeHost("host", "mcp.save", func(servers []MCPServerInfo) (MCPInfo, error) {
 		return h.saveMCP(servers)
 	})
-	_ = h.adat.ExposeHost("host", "mcp.test", func(s MCPServerInfo) MCPProbeResult {
+	_ = h.exposeHost("host", "mcp.test", func(s MCPServerInfo) MCPProbeResult {
 		return h.testMCP(s)
 	})
 	h.exposeAsk()
@@ -1377,22 +1428,22 @@ func (h *Host) exposeServices() {
 	// 给出接口清单，这里逐条映射成 host.<方法名>（如 host.pty.open）。
 	for _, method := range h.TerminalMethods() {
 		name := method.Name
-		_ = h.adat.ExposeHost("host", name, func(args json.RawMessage) (json.RawMessage, error) {
+		_ = h.exposeHost("host", name, func(args json.RawMessage) (json.RawMessage, error) {
 			return h.terminalInvoke(name, args)
 		})
 	}
 	// 接口发现入口，供调试/UI 读取当前进程公布的方法清单。
-	_ = h.adat.ExposeHost("host", "pty.methods", h.TerminalMethods)
+	_ = h.exposeHost("host", "pty.methods", h.TerminalMethods)
 	// 复制输出到系统剪贴板是桌面宿主能力（ada_pty 进程不碰剪贴板），
 	// 单独登记在同一 host.pty.* 能力面下，见 terminal.go 的 ptyCopy。
-	_ = h.adat.ExposeHost("host", "pty.copy", h.ptyCopy)
-	_ = h.adat.ExposeHost("host", "processes.list", h.processesList)
-	_ = h.adat.ExposeHost("host", "processes.stop", h.processesStop)
+	_ = h.exposeHost("host", "pty.copy", h.ptyCopy)
+	_ = h.exposeHost("host", "processes.list", h.processesList)
+	_ = h.exposeHost("host", "processes.stop", h.processesStop)
 	// 索引面板数据通道(host.indexPanel.*,实现见 index_panel.go)。
 	h.exposeIndexPanel()
-	_ = h.adat.ExposeHost("host", "rpclink.get", h.rpcLinkGet)
-	_ = h.adat.ExposeHost("host", "rpclink.start", h.rpcLinkStart)
-	_ = h.adat.ExposeHost("host", "rpclink.stop", h.rpcLinkStop)
+	_ = h.exposeHost("host", "rpclink.get", h.rpcLinkGet)
+	_ = h.exposeHost("host", "rpclink.start", h.rpcLinkStart)
+	_ = h.exposeHost("host", "rpclink.stop", h.rpcLinkStop)
 }
 
 // bindCaller 核对带 pluginId 的宿主服务调用身份:caller 是分发层
@@ -1408,7 +1459,7 @@ func (h *Host) bindCaller(caller, payloadID, method string) (string, error) {
 	if payloadID = strings.TrimSpace(payloadID); payloadID != "" && payloadID != caller {
 		return "", fmt.Errorf("%s: pluginId %q 与调用方插件 %q 不一致，不能以别的插件名义调用（pluginId 写自己的 id 或省略）", method, payloadID, caller)
 	}
-	if _, ok := h.adat.PluginInfo(caller); !ok {
+	if !h.pluginLoaded(caller) {
 		return "", fmt.Errorf("%s: 调用方插件 %s 未装载（可能已卸载），不能以它的名义调用", method, caller)
 	}
 	return caller, nil
@@ -1417,7 +1468,7 @@ func (h *Host) bindCaller(caller, payloadID, method string) (string, error) {
 // stillLoaded 在 UI 线程执行前复核调用方仍装载:卸载与排队
 // 中的调用竞态时,已回收的登记/订阅不能被迟到闭包复活。
 func (h *Host) stillLoaded(pluginID, method string) error {
-	if _, ok := h.adat.PluginInfo(pluginID); !ok {
+	if !h.pluginLoaded(pluginID) {
 		return fmt.Errorf("%s: 调用方插件 %s 已卸载，未执行", method, pluginID)
 	}
 	return nil
@@ -1700,7 +1751,7 @@ func (h *Host) OpenPage(pluginID string) bool {
 	// 每次从入口打开都给插件一次 open 提示(整页组件只在首次挂载时跑 setup,
 	// 重新进入时需要借此刷新磁盘上的清单/配置)。
 	if h.adat != nil {
-		_ = h.adat.EmitTo(pluginID, EventOpen, nil)
+		_ = h.emitTo(pluginID, EventOpen, nil)
 	}
 	return true
 }
@@ -1713,7 +1764,7 @@ func (h *Host) OpenDrawer(pluginID string) bool {
 	// 抽屉组件只在首次绘制时 setup;关掉再点托盘时组件还活着，需要一次 open
 	// 才能重新连接资源（PTY 在关抽屉时已结束）。
 	if h.adat != nil {
-		_ = h.adat.EmitTo(pluginID, EventOpen, nil)
+		_ = h.emitTo(pluginID, EventOpen, nil)
 	}
 	return true
 }
@@ -1806,7 +1857,7 @@ func (h *Host) ClosePage() {
 		return
 	}
 	h.pageOwner.Store(nil)
-	_ = h.adat.EmitTo(owner, EventPageClose, nil)
+	_ = h.emitTo(owner, EventPageClose, nil)
 	if h.dispatch != nil {
 		h.dispatch(func() {})
 	}
@@ -1819,7 +1870,7 @@ func (h *Host) CloseDrawer() {
 		return
 	}
 	h.drawerOwner.Store(nil)
-	_ = h.adat.EmitTo(owner, EventDrawerClose, nil)
+	_ = h.emitTo(owner, EventDrawerClose, nil)
 	if h.dispatch != nil {
 		h.dispatch(func() {})
 	}

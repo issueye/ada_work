@@ -133,18 +133,18 @@ var (
 // 调用一次。每个方法一个对象参数(无参方法传 {}),参数个数与
 // ada_t 服务桥的精确匹配口径一致。
 func (h *Host) exposeIndexPanel() {
-	_ = h.adat.ExposeHost("host", "indexPanel.get", func(struct{}) (IndexPanelInfo, error) {
+	_ = h.exposeHost("host", "indexPanel.get", func(struct{}) (IndexPanelInfo, error) {
 		return h.indexPanelGet()
 	})
-	_ = h.adat.ExposeHost("host", "indexPanel.setModel", h.indexPanelSetModel)
-	_ = h.adat.ExposeHost("host", "indexPanel.retryModel", func(struct{}) (IndexPanelInfo, error) {
+	_ = h.exposeHost("host", "indexPanel.setModel", h.indexPanelSetModel)
+	_ = h.exposeHost("host", "indexPanel.retryModel", func(struct{}) (IndexPanelInfo, error) {
 		return h.indexPanelRetryModel()
 	})
-	_ = h.adat.ExposeHost("host", "indexPanel.search", h.indexPanelSearch)
-	_ = h.adat.ExposeHost("host", "indexPanel.rebuild", h.indexPanelRebuild)
-	_ = h.adat.ExposeHost("host", "indexPanel.closeRoot", h.indexPanelCloseRoot)
-	_ = h.adat.ExposeHost("host", "indexPanel.openCacheDir", h.indexPanelOpenCacheDir)
-	_ = h.adat.ExposeHost("host", "indexPanel.copyPath", h.indexPanelCopyPath)
+	_ = h.exposeHost("host", "indexPanel.search", h.indexPanelSearch)
+	_ = h.exposeHost("host", "indexPanel.rebuild", h.indexPanelRebuild)
+	_ = h.exposeHost("host", "indexPanel.closeRoot", h.indexPanelCloseRoot)
+	_ = h.exposeHost("host", "indexPanel.openCacheDir", h.indexPanelOpenCacheDir)
+	_ = h.exposeHost("host", "indexPanel.copyPath", h.indexPanelCopyPath)
 }
 
 // indexPanelGet 组装面板状态:进程/模型/索引三块 + 当前工作区。

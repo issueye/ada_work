@@ -12,11 +12,13 @@ require (
 	github.com/issueye/ada_jsrt v0.0.0
 	github.com/issueye/ada_plugin v0.0.0
 	github.com/issueye/ada_t v0.0.0-20261124083554-a4f16242a7af
+	github.com/issueye/ada_tsx v0.0.0
 	golang.org/x/image v0.48.0
 )
 
 require (
-	github.com/MoeForge/moejs v0.1.0-alpha.11 // indirect
+	github.com/MoeForge/moego v0.1.0-alpha.3 // indirect
+	github.com/MoeForge/moejs v0.1.1 // indirect
 	github.com/aymanbagabas/go-pty v0.2.3 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/creack/pty v1.1.24 // indirect
@@ -46,3 +48,5 @@ replace github.com/issueye/ada_plugin => ../ada_plugin
 replace github.com/issueye/ada_go_v2 => ../ada_go
 
 replace github.com/issueye/ada_jsrt => ../ada_jsrt
+
+replace github.com/issueye/ada_tsx => ../ada_tsx

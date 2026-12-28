@@ -32,8 +32,8 @@ type ChatReadInput struct {
 
 // exposeChat 暴露按机器人发送/读取对话的宿主服务。
 func (h *Host) exposeChat() {
-	_ = h.adat.ExposeHost("host", "chat.send", h.chatSend)
-	_ = h.adat.ExposeHost("host", "chat.read", h.chatRead)
+	_ = h.exposeHost("host", "chat.send", h.chatSend)
+	_ = h.exposeHost("host", "chat.read", h.chatRead)
 }
 
 func (h *Host) chatSend(in ChatSendInput) (app.ChatSendResult, error) {

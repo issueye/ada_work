@@ -57,16 +57,16 @@ type AskAnswer struct {
 
 // exposeAsk 暴露提问表单用到的宿主服务(默认拒绝,需在清单 capabilities 声明)。
 func (h *Host) exposeAsk() {
-	_ = h.adat.ExposeHost("host", "ask.pending", func() AskForm {
+	_ = h.exposeHost("host", "ask.pending", func() AskForm {
 		if f := h.snapshot().Ask; f != nil {
 			return *f
 		}
 		return AskForm{}
 	})
-	_ = h.adat.ExposeHost("host", "ask.answer", func(id string, answers []AskAnswer) (bool, error) {
+	_ = h.exposeHost("host", "ask.answer", func(id string, answers []AskAnswer) (bool, error) {
 		return h.answerAsk(id, answers)
 	})
-	_ = h.adat.ExposeHost("host", "ask.cancel", func(id string) (bool, error) {
+	_ = h.exposeHost("host", "ask.cancel", func(id string) (bool, error) {
 		return h.answerAsk(id, nil)
 	})
 }
@@ -116,12 +116,12 @@ func (h *Host) SyncAsk() {
 	h.mu.Unlock()
 
 	if id == "" {
-		if err := h.adat.EmitTo(askPluginID, askClear, nil); err != nil {
+		if err := h.emitTo(askPluginID, askClear, nil); err != nil {
 			log.Printf("[plugin] 提问表单未接收 ask.clear: %v", err)
 		}
 		return
 	}
-	if err := h.adat.EmitTo(askPluginID, askEvent, s.Ask); err != nil {
+	if err := h.emitTo(askPluginID, askEvent, s.Ask); err != nil {
 		log.Printf("[plugin] 提问表单未接收 ask: %v", err)
 	}
 }

@@ -100,7 +100,7 @@ func (h *Host) exposeComputerMethods() {
 		if h.computerExposed[name] {
 			continue
 		}
-		if err := h.adat.ExposeHost("host", name, func(args json.RawMessage) (json.RawMessage, error) {
+		if err := h.exposeHost("host", name, func(args json.RawMessage) (json.RawMessage, error) {
 			return h.computer.Invoke(name, args)
 		}); err != nil {
 			log.Printf("[computer_use] 暴露 %s 失败: %v", name, err)

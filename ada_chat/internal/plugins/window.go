@@ -51,8 +51,8 @@ func (h *Host) SyncPetWindow() {
 }
 
 func (h *Host) exposeWindow() {
-	_ = h.adat.ExposeHost("host", "window.showMain", h.windowShowMain)
-	_ = h.adat.ExposeHost("host", "window.setPetPanel", h.windowSetPetPanel)
+	_ = h.exposeHost("host", "window.showMain", h.windowShowMain)
+	_ = h.exposeHost("host", "window.setPetPanel", h.windowSetPetPanel)
 }
 
 func (h *Host) windowShowMain() (bool, error) {

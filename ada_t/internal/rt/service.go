@@ -47,6 +47,12 @@ func CallerPluginID(ctx context.Context) string {
 	return id
 }
 
+// WithCallerPluginID 把调用方插件 id 绑进 ctx(宿主桥 dispatch 用:
+// ada_tsx BindDispatch 的 caller 身份经此与 ada_t 分发同口径)。
+func WithCallerPluginID(ctx context.Context, pluginID string) context.Context {
+	return withCallerPlugin(ctx, pluginID)
+}
+
 func withCallerPlugin(ctx context.Context, pluginID string) context.Context {
 	if pluginID == "" {
 		return ctx

@@ -359,6 +359,9 @@ func (s *session) mountValue(v engine.Value) error {
 // --- Timers & requestAnimationFrame (synced to ui.Context, zero leaks) ---
 
 func (s *session) jsSetTimeout(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+	if err := s.checkTimerBound(); err != nil {
+		return engine.Undefined(), err
+	}
 	fnVal := engine.Arg(args, 0)
 	if !engine.IsCallable(fnVal) {
 		return engine.Undefined(), errors.New("tsx: setTimeout requires a callback function")
@@ -406,6 +409,9 @@ func (s *session) jsSetTimeout(_ *engine.Realm, _ engine.Value, args []engine.Va
 }
 
 func (s *session) jsSetInterval(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+	if err := s.checkTimerBound(); err != nil {
+		return engine.Undefined(), err
+	}
 	fnVal := engine.Arg(args, 0)
 	if !engine.IsCallable(fnVal) {
 		return engine.Undefined(), errors.New("tsx: setInterval requires a callback function")

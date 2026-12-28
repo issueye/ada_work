@@ -806,9 +806,22 @@ func (s *session) jsOnEvent(r *engine.Realm, _ engine.Value, args []engine.Value
 	if !engine.IsCallable(cb) {
 		return engine.Undefined(), errors.New("tsx: onEvent requires a callback function")
 	}
+	relSub, err := s.acquireSubscription()
+	if err != nil {
+		return engine.Undefined(), err
+	}
+	relHandler, err := s.acquireHandler()
+	if err != nil {
+		relSub()
+		return engine.Undefined(), err
+	}
 	fn := cb.AsObject()
 	id := s.addEventListener(event, fn)
-	unsub := func() { s.removeEventListener(event, id) }
+	unsub := func() {
+		s.removeEventListener(event, id)
+		relSub()
+		relHandler()
+	}
 	if s.uiCtx != nil {
 		ui.OnCleanup(unsub)
 	}

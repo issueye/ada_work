@@ -484,6 +484,12 @@ func (a *App) ExposeHost(service, method string, fn any) error {
 // A 插件不能冒充同样已装载的 B 插件。
 func CallerPluginID(ctx context.Context) string { return rt.CallerPluginID(ctx) }
 
+// WithCallerPluginID 把调用方插件 id 绑进 ctx(ada_tsx 宿主桥
+// dispatch 用,与 ada_t 分发注入同一键,服务函数读法一致)。
+func WithCallerPluginID(ctx context.Context, pluginID string) context.Context {
+	return rt.WithCallerPluginID(ctx, pluginID)
+}
+
 // HostCapabilities 返回已暴露的宿主服务方法(service.method),供宿主
 // 生成插件能力白名单文档或校验插件清单。
 func (a *App) HostCapabilities() []string {
