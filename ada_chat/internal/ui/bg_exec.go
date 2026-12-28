@@ -8,14 +8,12 @@ package ui
 // 轮次 u.bgTurn、快照 bgExecSnapshotOf。
 
 import (
-	"strings"
-
 	"ada_chat/internal/app"
 )
 
-// bgRecentTools 是弹窗工具流水最多展示的条数:最近的在下面,更早的
-// 在对话过程回看里看全量。
-const bgRecentTools = 8
+// bgRecentTools 是弹窗最近工具默认展示条数(设计稿最近 3 行,
+// 「展开全部 ›」看本轮全量)。
+const bgRecentTools = 3
 
 func (u *UI) openBgExec(s *app.Session, m *app.Message) {
 	if s == nil || m == nil {
@@ -54,20 +52,6 @@ func (u *UI) bgExecCost(s *app.Session, m *app.Message) string {
 	return ""
 }
 
-func planStepLabel(step app.TodoStep) string {
-	label := step.Content
-	if step.ID != "" {
-		label = step.ID + " " + label
-	}
-	if len(step.BriefRefs) > 0 {
-		label += "（契约 " + strings.Join(step.BriefRefs, ",") + "）"
-	}
-	return label
-}
-
-// detailTurns 是详情弹窗可切换的轮次:本会话全部助手轮次
-// (摘要卡除外),按时间序。AGENT 轮次也在内(过程/回顾可看),
-// 只是对话区不极简化 AGENT。
 func detailTurns(s *app.Session) []*app.Message {
 	if s == nil {
 		return nil

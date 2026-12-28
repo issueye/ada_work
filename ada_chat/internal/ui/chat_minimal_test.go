@@ -131,7 +131,7 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	}
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"先回复", "只读分析后端今年工作",
-		"任务契约", "目标：分析后端今年工作",
+		"任务契约", "分析后端今年工作",
 		"契约核对", "验证", "1 项验证失败",
 		"改动", "report.md", "费用约 $0.0123",
 		"全量过程", "思考：先看提交历史再看模块", "工具 run_shell",

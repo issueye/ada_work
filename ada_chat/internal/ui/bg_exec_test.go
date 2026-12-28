@@ -69,11 +69,18 @@ func TestBgExecDialogUI(t *testing.T) {
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		for _, want := range []string{
-			"详情", "执行中", "思考 33%", "任务契约", "目标：分析并生成技能", "计划 0/2", "抓取并分析 README", "契约 D1",
-			"最近工具（共 2）", "read_file", "子任务（1）", "仓库结构",
-			"查看子会话", "停止本轮", "关闭",
-		} {
+		// 设计稿行式:四格短值/活动条/契约行/计划行/分段段头;
+		// 窄窗工具与子任务段折叠行,子会话入口在展开后。
+		want := []string{
+			"详情", "执行中", "思考 33%", "正在：抓取并分析 README",
+			"任务契约", "分析并生成技能", "计划 0/2", "抓取并分析 README",
+			"最近工具 · 共 2", "read_file", "子任务任务图 · 1",
+			"子任务 · 1", "仓库结构", "停止本轮", "关闭",
+		}
+		if tc.w >= 980 {
+			want = append(want, "查看子会话", "子会话 ›", "契约 D1")
+		}
+		for _, want := range want {
 			if !strings.Contains(texts, want) {
 				t.Fatalf("%s 弹窗应显示 %q,实际: %q", tc.name, want, texts)
 			}
@@ -91,16 +98,17 @@ func TestBgExecDialogUI(t *testing.T) {
 		}
 		// 左右布局:宽窗契约在左、工具流水在右;窄窗上下堆叠。
 		brief, okB := tt.AccessByRole(ui.RoleText, "任务契约")
-		tools, okT := tt.AccessByRole(ui.RoleText, "最近工具（共 2）")
+		// 窄窗工具段是折叠行按钮,标题不在 RoleText 上,用 Find。
+		tools, okT := tt.Find("最近工具 · 共 2")
 		if !okB || !okT {
 			t.Fatalf("%s 应能定位契约/工具标题 okB=%v okT=%v", tc.name, okB, okT)
 		}
 		if tc.w >= 980 {
-			if tools.Bounds.X <= brief.Bounds.X+200 {
-				t.Fatalf("%s 宽窗应左右两栏: brief=%+v tools=%+v", tc.name, brief.Bounds, tools.Bounds)
+			if tools.X <= brief.Bounds.X+200 {
+				t.Fatalf("%s 宽窗应左右两栏: brief=%+v tools=%+v", tc.name, brief.Bounds, tools)
 			}
-		} else if tools.Bounds.Y <= brief.Bounds.Y {
-			t.Fatalf("%s 窄窗应上下堆叠: brief=%+v tools=%+v", tc.name, brief.Bounds, tools.Bounds)
+		} else if tools.Y <= brief.Bounds.Y {
+			t.Fatalf("%s 窄窗应上下堆叠: brief=%+v tools=%+v", tc.name, brief.Bounds, tools)
 		}
 		uiShot(t, tt, tc.name)
 		if err := tt.Click("关闭"); err != nil {
@@ -147,7 +155,7 @@ func TestBgExecDialogUI(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"详情", "已完成", "技能已生成", "新增 mygo-tailwind 技能", "真机验", "子任务（1）"} {
+	for _, want := range []string{"详情", "已完成", "技能已生成", "新增 mygo-tailwind 技能", "真机验", "子任务 · 1"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("完成弹窗应显示 %q,实际: %q", want, texts)
 		}

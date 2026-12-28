@@ -20,11 +20,15 @@ import (
 	"ada_chat/internal/ui/rkit"
 )
 
-// bgStatCell 是一格统计(元信息/用量共用):标签+值+副标。
+// bgStatCell 是一格统计(元信息/用量共用):标签+短值一行
+// (设计稿:值横排不换行,只放短值;长文本不进格)。
+// HasDot 时值前带状态点(状态格:执行中琥珀/完成绿/中断红)。
 type bgStatCell struct {
-	Label string
-	Value string
-	Sub   string
+	Label  string
+	Value  string
+	Sub    string
+	HasDot bool
+	Dot    int
 }
 
 // bgChangeSnap 是改动段一枚文件行:+N −N 按写入工具参数计
@@ -207,15 +211,16 @@ func usageFeeNote(r *app.ExecReport) string {
 	return ""
 }
 
-// statGridRetained 画统计格表:宽窗一行四格,窄窗 2×2;
-// 边框圆角 6、发丝分隔,值不截断(模型名可换行)。
+// statGridRetained 画统计格表:边框圆角 6、发丝分隔。
+// oneRow=true 恒一行横排(元信息四格短值,窄窗也不换行
+// 挤叠);否则宽窗一行、窄窗 2×2(用量四格模型名可换行)。
 func statGridRetained(tk *ui.Signal[*theme.Tokens],
-	cells []bgStatCell, twoCol bool) {
+	cells []bgStatCell, twoCol, oneRow bool) {
 	if len(cells) == 0 {
 		return
 	}
 	cols := len(cells)
-	if !twoCol && len(cells) > 2 {
+	if !oneRow && !twoCol && len(cells) > 2 {
 		cols = 2
 	}
 	ui.Column().Style(
@@ -254,13 +259,23 @@ func statGridRetained(tk *ui.Signal[*theme.Tokens],
 						ui.Row().Style(
 							s.Gap(spaceMD), s.Align(s.Center),
 						).Children(func() {
-							ui.Text(cell.Value).Style(
+							if cell.HasDot {
+								rowDot(tk, cell.Dot)
+							}
+							valueStyle := []s.Attr{
 								s.FontSize(13),
 								s.FontWeight(s.Weight(600)),
 								s.MinWidth(0),
 								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 									return t.Text
-								}))
+								}),
+							}
+							if oneRow {
+								// 短值一行不换行,超宽省略不挤邻格。
+								valueStyle = append(valueStyle,
+									s.SingleLine(true))
+							}
+							ui.Text(cell.Value).Style(valueStyle...)
 							if cell.Sub != "" {
 								ui.Text(cell.Sub).Style(
 									s.FontSize(fontCaption),
@@ -278,8 +293,9 @@ func statGridRetained(tk *ui.Signal[*theme.Tokens],
 }
 
 // turnStepperView 是轮次步进器:‹ 第 N 轮/共 M 轮 ▾ › + 迷你
-// 状态条(每轮一枚状态色条,当前靛蓝、失败红、异常琥珀,
-// 可点跳轮)。只有一轮时只显示状态条不占步进器。
+// 状态条(封顶 12 刻度,超出前置「…共 M 轮」;每轮一枚状态
+// 色条,当前靛蓝、失败红、异常琥珀,可点跳轮)。只有一轮
+// 时只显示状态条不占步进器。
 func (br *bgExecBridge) turnStepperView(u *UI) {
 	tk := br.Tk
 	ui.Show(func() bool {
@@ -290,7 +306,6 @@ func (br *bgExecBridge) turnStepperView(u *UI) {
 			s.Gap(spaceLG), s.Align(s.Center), s.NoShrink(true),
 			s.Width(s.Fill), s.Justify(s.End),
 		).Children(func() {
-			br.turnStripView(u)
 			ui.Show(func() bool {
 				v := br.Snap.Get()
 				return v != nil && v.TurnTotal > 1
@@ -314,6 +329,65 @@ func (br *bgExecBridge) turnStepperView(u *UI) {
 					})
 				})
 			})
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.TurnTotal > bgStripCap
+			}, func() {
+				ui.Text(func() string {
+					if v := br.Snap.Get(); v != nil {
+						return fmt.Sprintf("…共 %d 轮", v.TurnTotal)
+					}
+					return ""
+				}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+					s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			})
+			br.turnStripView(u)
+		})
+	})
+}
+
+// bgStripCap 是迷你状态条刻度封顶(设计稿最多 12 刻度)。
+const bgStripCap = 12
+
+// activityBarView 是当前活动条(移出状态格):琥珀底、
+// 状态点+「正在：…」单行省略+右已用时。仅执行中显示。
+func (br *bgExecBridge) activityBarView() {
+	tk := br.Tk
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.Activity != ""
+	}, func() {
+		ui.Row().Style(
+			s.Gap(spaceMD), s.Align(s.Center), s.Width(s.Fill),
+			s.Radius(6), s.Padding(style.Pad(spaceMD, spaceXL)),
+			rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+				return t.WarningBg
+			}),
+		).Children(func() {
+			rowDot(tk, rowToneAmber)
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return "正在：" + v.Activity
+				}
+				return ""
+			}).Style(s.FontSize(13), s.SingleLine(true),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.WarningText
+				}))
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.ActivityElapsed
+				}
+				return ""
+			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+				s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
 		})
 	})
 }
@@ -422,7 +496,7 @@ func (br *bgExecBridge) turnPickButton(u *UI) {
 	})
 }
 
-// turnStripView 是迷你状态条:当前轮附近最多 24 枚状态色条,
+// turnStripView 是迷你状态条:当前轮附近最多 12 枚状态色条,
 // 可点跳轮;当前靛蓝加长,失败红、异常琥珀、执行中靛蓝。
 func (br *bgExecBridge) turnStripView(u *UI) {
 	tk := br.Tk

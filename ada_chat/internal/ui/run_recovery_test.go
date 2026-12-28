@@ -112,13 +112,25 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
+	// 设计稿运行记录一行摘要,明细/文件/决定进展开。
 	for _, want := range []string{
-		"运行记录", "状态：已中断，可恢复", "已保存 1 个恢复点",
-		"已完成写入 1 笔，恢复时跳过不重复", "login.go",
-		"决定：审批通过", "一键恢复",
+		"运行记录", "已中断，可恢复 · 恢复点 1 · 已完成写入 1 笔",
+		"一键恢复",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("弹窗运行记录应显示 %q,实际: %q", want, texts)
+		}
+	}
+	if err := tt.Click("运行记录展开 ›"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"已完成写入恢复时跳过不重复", "login.go", "决定：审批通过",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("弹窗运行记录展开应显示 %q,实际: %q", want, texts)
 		}
 	}
 	if strings.Contains(texts, "w-0123456789abcdef") || strings.Contains(texts, "幂等键") {

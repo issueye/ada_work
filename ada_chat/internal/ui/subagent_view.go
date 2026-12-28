@@ -184,6 +184,22 @@ func (v SubagentView) MetricsLine() string {
 	return strings.Join(parts, " · ")
 }
 
+// MetricsShort 是步数/工具/用时裸拼一行(设计稿紧凑行:
+// 「43 步 · 130 工具 · 8分48秒」,用时不带「用时」前缀)。
+func (v SubagentView) MetricsShort() string {
+	var parts []string
+	if v.Steps > 0 {
+		parts = append(parts, fmt.Sprintf("%d 步", v.Steps))
+	}
+	if v.ToolCalls > 0 {
+		parts = append(parts, fmt.Sprintf("%d 工具", v.ToolCalls))
+	}
+	if el := v.ElapsedLabel(); el != "" {
+		parts = append(parts, el)
+	}
+	return strings.Join(parts, " · ")
+}
+
 // StatusLine 是状态+指标一行(面板/看板/弹窗行第二行口径)。
 func (v SubagentView) StatusLine() string {
 	if m := v.MetricsLine(); m != "" {
