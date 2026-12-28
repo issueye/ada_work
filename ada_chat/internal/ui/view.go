@@ -220,6 +220,8 @@ type UI struct {
 	boardSelSession int
 	boardShowAll    bool
 	boardStepOpen   map[string]bool
+	// boardGraphOpen 是看板任务图预期/证据展开(设计稿段头动作)。
+	boardGraphOpen bool
 	// pendingDialog/pendingDialogAt 是「等当前弹窗退场动画播完再打开下一个」的排队动作：
 	// 同一帧里关一个、开一个会打断退场动画，新弹窗看起来像是凭空闪出来的。
 	pendingDialog   func()

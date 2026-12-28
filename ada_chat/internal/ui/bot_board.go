@@ -82,7 +82,9 @@ func botBoardMeta(bs app.BotBoardSession) string {
 		meta += fmt.Sprintf(" · 上下文 %d%%", s.Usage.ContextUsed*100/s.Usage.ContextWindow)
 	}
 	if s.Usage != nil && (s.Usage.InputTokens > 0 || s.Usage.OutputTokens > 0) {
-		meta += fmt.Sprintf(" · 本轮入 %d / 出 %d token", s.Usage.InputTokens, s.Usage.OutputTokens)
+		meta += fmt.Sprintf(" · 本轮入 %s/出 %s token",
+			app.FormatTokenCount(s.Usage.InputTokens),
+			app.FormatTokenCount(s.Usage.OutputTokens))
 	}
 	// 思考占比:供应商没报 reasoning_tokens 时不显示,不假装 0%。
 	if pct, ok := app.ReasoningShare(s.Usage); ok {

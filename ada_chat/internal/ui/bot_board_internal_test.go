@@ -55,12 +55,20 @@ func TestBotBoardPage(t *testing.T) {
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
-		for _, want := range []string{
-			"看板 · 程序员", "全部 7", "待办 0 · 进行 0 · 阻塞 0", "完成 2",
-			"盘点 ftp 调用点", "契约 A1 · D1", "展开证据", "其他会话",
-			"子代理（1）", "盘点调用点", "已完成 · 9 工具", "工具 3 次 · 失败 2 · 连错 2 · 最近 edit_file · 上下文 30% · 本轮入 12000 / 出 800 token",
+		// 设计稿行式:meta 合并一行(含计划计数)、完成单行行式、
+		// 任务图一行式、子代理紧凑行;窄窗隐藏契约引用。
+		want := []string{
+			"看板 · 程序员", "全部 7", "完成 2",
+			"盘点 ftp 调用点", "证据 ›", "其他会话",
+			"子任务任务图 · 1", "已完成 · 第1轮",
+			"子代理 · 1", "盘点调用点", "9 工具", "子会话 ›",
+			"工具 3 次 · 失败 2 · 连错 2 · 最近 edit_file · 上下文 30% · 本轮入 12k/出 800 token · 待办 0 · 进行 0 · 阻塞 0",
 			"展开其余 2 个会话",
-		} {
+		}
+		if tc.w >= 900 {
+			want = append(want, "契约 A1·D1")
+		}
+		for _, want := range want {
 			if _, ok := tt.Find(want); !ok {
 				t.Fatalf("%s 应显示 %q,实际文本: %q", tc.name, want, tt.Texts())
 			}
@@ -81,7 +89,7 @@ func TestBotBoardPage(t *testing.T) {
 		t.Fatalf("点展开证据失败: %v", err)
 	}
 	tt.Frame()
-	for _, want := range []string{"清单齐全", "search_files 12 处", "收起"} {
+	for _, want := range []string{"清单齐全", "search_files 12 处", "收起 ‹"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("展开后应显示 %q,实际文本: %q", want, tt.Texts())
 		}

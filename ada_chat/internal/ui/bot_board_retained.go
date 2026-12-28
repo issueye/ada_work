@@ -50,10 +50,12 @@ type boardSnapshot struct {
 	Meta        string
 	SidebarOpen bool
 	Empty       bool
-	Chips       []boardChip
-	Detail      *boardDetail
-	Others      []boardCompact
-	ShowAll     bool
+	// Narrow 窄窗:步骤行隐藏契约引用,行式不挤叠。
+	Narrow  bool
+	Chips   []boardChip
+	Detail  *boardDetail
+	Others  []boardCompact
+	ShowAll bool
 }
 
 type boardChip struct {
@@ -73,15 +75,18 @@ type boardCompact struct {
 }
 
 type boardDetail struct {
-	SessionID  int
-	Title      string
-	Mode       string
-	Meta       string
-	Running    bool
-	SteerOpen  bool
-	PlanEmpty  string // 空状态一行计数;无计划时「暂无计划」
-	Sections   []boardPlanSection
-	GraphLines []string
+	SessionID int
+	Title     string
+	Mode      string
+	// Meta 会话元信息合并一行:工具健康/上下文/本轮 token/
+	// 待办·进行·阻塞计数(无计划明示「暂无计划」)。
+	Meta      string
+	Running   bool
+	SteerOpen bool
+	Sections  []boardPlanSection
+	// Graph 子任务任务图结构化节点行;GraphOpen 展预期/证据。
+	Graph     []taskNodeSnap
+	GraphOpen bool
 	// Subagents 是统一投影(批2,Coarse 去秒级用时防整页
 	// 每帧重建),不再拼字符串丢状态/结论。
 	Subagents []SubagentView
@@ -126,10 +131,11 @@ func (u *UI) botBoardPageView(c *hostui.Context, tk *theme.Tokens) {
 	}
 	br := u.boardBridge()
 	br.hostCtx = c
-	br.Push(u.boardSnapshotOf(c.Now(), bot), tk)
+	winW, _ := c.Size()
+	br.Push(u.boardSnapshotOf(c.Now(), bot, winW < 900), tk)
 }
 
-func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot) *boardSnapshot {
+func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot, narrow bool) *boardSnapshot {
 	board := u.App.BotBoard(bot.ID)
 	sel := -1
 	if u.boardSelSession > 0 {
@@ -148,6 +154,7 @@ func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot) *boardSnapshot {
 		Meta:        strconv.Itoa(len(board)) + " 个会话",
 		SidebarOpen: u.sidebarOpen,
 		Empty:       len(board) == 0,
+		Narrow:      narrow,
 		ShowAll:     u.boardShowAll,
 	}
 	snap.Chips = append(snap.Chips, boardChip{
@@ -212,21 +219,16 @@ func (u *UI) boardDetailOf(now time.Time, bs app.BotBoardSession) *boardDetail {
 		SteerOpen: u.boardSteerSession == sess.ID,
 	}
 	if sess.Todo == nil || len(sess.Todo.Steps) == 0 {
-		d.PlanEmpty = "暂无计划"
+		d.Meta += " · 暂无计划"
 	} else {
 		byStatus := map[string][]app.TodoStep{}
 		for _, step := range sess.Todo.Steps {
 			byStatus[step.Status] = append(byStatus[step.Status], step)
 		}
-		var empty []string
-		for _, st := range []struct{ status, label string }{
-			{"pending", "待办"}, {"in_progress", "进行"}, {"blocked", "阻塞"}, {"completed", "完成"},
-		} {
-			if len(byStatus[st.status]) == 0 {
-				empty = append(empty, st.label+" 0")
-			}
-		}
-		d.PlanEmpty = strings.Join(empty, " · ")
+		// 计划计数并入 meta 一行(设计稿),完成数看段头。
+		d.Meta += fmt.Sprintf(" · 待办 %d · 进行 %d · 阻塞 %d",
+			len(byStatus["pending"]), len(byStatus["in_progress"]),
+			len(byStatus["blocked"]))
 		for _, st := range boardStatuses {
 			steps := byStatus[st.status]
 			if len(steps) == 0 {
@@ -244,18 +246,15 @@ func (u *UI) boardDetailOf(now time.Time, bs app.BotBoardSession) *boardDetail {
 					Open: (step.Acceptance != "" || step.Evidence != "") && u.boardStepOpen[key],
 				}
 				if len(step.BriefRefs) > 0 {
-					bs2.BriefRefs = "契约 " + strings.Join(step.BriefRefs, " · ")
+					bs2.BriefRefs = "契约 " + strings.Join(step.BriefRefs, "·")
 				}
 				sec.Steps = append(sec.Steps, bs2)
 			}
 			d.Sections = append(d.Sections, sec)
 		}
 	}
-	for _, line := range app.TaskGraphLines(app.SessionTaskGraph(sess)) {
-		if line = strings.TrimSpace(line); line != "" && line != "无" {
-			d.GraphLines = append(d.GraphLines, line)
-		}
-	}
+	d.Graph = taskNodeSnaps(app.SessionTaskGraph(sess))
+	d.GraphOpen = u.boardGraphOpen
 	for _, v := range subagentViewsOf(sess, now) {
 		d.Subagents = append(d.Subagents, v.Coarse())
 	}
@@ -280,14 +279,24 @@ func (br *boardBridge) dot(tone boardDotTone, size float32) {
 		}))
 }
 
+// sectionHead 是看板段头:标题加粗+发丝线(设计稿行式密度);
+// action 非空时线后带右动作文字钮(预期/证据展开 ›)。
 func (br *boardBridge) sectionHead(title string) {
+	br.sectionHeadAction(title, "", nil)
+}
+
+func (br *boardBridge) sectionHeadAction(title, action string,
+	onAction func()) {
 	tk := br.Tk
 	ui.Row().Style(s.Gap(spaceXL), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-		ui.Text(title).Style(s.FontSize(fontCaption), s.FontWeight(s.Weight(600)),
+		ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
 			s.SingleLine(true), s.NoShrink(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 		ui.Box().Style(s.Height(1), s.Grow(1),
 			rkit.Bg(tk, func(t *theme.Tokens) s.Color { return t.BorderSecondary }))
+		if action != "" && onAction != nil {
+			textAction(tk, title+action, action, onAction)
+		}
 	})
 }
 
@@ -428,7 +437,7 @@ func (br *boardBridge) body(u *UI) {
 		}
 		ui.Column().Style(s.Gap(spaceXL), s.Width(s.Fill)).Children(func() {
 			if snap.Detail != nil {
-				br.detail(u, snap.Detail)
+				br.detail(u, snap.Detail, snap.Narrow)
 				if len(snap.Others) > 0 {
 					br.sectionHead("其他会话")
 				}
@@ -438,7 +447,7 @@ func (br *boardBridge) body(u *UI) {
 	})
 }
 
-func (br *boardBridge) detail(u *UI, d *boardDetail) {
+func (br *boardBridge) detail(u *UI, d *boardDetail, narrow bool) {
 	tk := br.Tk
 	ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center), s.Wrap(true)).Children(func() {
@@ -469,37 +478,63 @@ func (br *boardBridge) detail(u *UI, d *boardDetail) {
 				br.hostCtx.Invalidate()
 			})
 		})
-		ui.Text(d.Meta).Style(s.FontSize(fontCaption),
+		// 会话 meta 合并一行单行省略,不换行挤叠。
+		ui.Text(d.Meta).Style(s.FontSize(fontCaption), s.SingleLine(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 		if d.SteerOpen {
 			br.steerRow(u, d)
 		}
-		if d.PlanEmpty != "" {
-			ui.Text(d.PlanEmpty).Style(s.FontSize(fontCaption),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-		}
 		for _, sec := range d.Sections {
 			br.sectionHead(sec.Head)
-			for _, step := range sec.Steps {
-				br.stepRow(u, step)
-			}
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				for i, step := range sec.Steps {
+					if i > 0 {
+						rkit.Divider(tk)
+					}
+					br.stepRow(u, step, narrow)
+				}
+			})
 		}
-		if len(d.GraphLines) > 0 {
-			ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill)).Children(func() {
-				ui.Text("子任务任务图（会话合并）").Style(s.FontSize(fontCaption),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-				for _, line := range d.GraphLines {
-					ui.Text("– "+line).Style(s.FontSize(13), s.LineHeight(1.5),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+		if len(d.Graph) > 0 {
+			action, act := "", func() {}
+			hasDetail := false
+			for _, n := range d.Graph {
+				if len(n.Detail) > 0 {
+					hasDetail = true
+				}
+			}
+			if hasDetail {
+				action = "预期/证据展开 ›"
+				if d.GraphOpen {
+					action = "收起 ‹"
+				}
+				act = func() {
+					u.boardGraphOpen = !u.boardGraphOpen
+					br.hostCtx.Invalidate()
+				}
+			}
+			br.sectionHeadAction(
+				fmt.Sprintf("子任务任务图 · %d", len(d.Graph)), action, act)
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				for _, n := range d.Graph {
+					meta := n.Meta
+					if n.Refs != "" {
+						meta += " · " + n.Refs
+					}
+					taskNodeRow(tk, n, meta)
+					if d.GraphOpen {
+						taskNodeDetailRows(tk, n)
+					}
 				}
 			})
 		}
 		if len(d.Subagents) > 0 {
-			ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill)).Children(func() {
-				ui.Text(fmt.Sprintf("子代理（%d）", len(d.Subagents))).Style(
-					s.FontSize(fontCaption), s.FontWeight(s.Weight(600)),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-				for _, sub := range d.Subagents {
+			br.sectionHead(fmt.Sprintf("子代理 · %d", len(d.Subagents)))
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				for i, sub := range d.Subagents {
+					if i > 0 {
+						rkit.Divider(tk)
+					}
 					br.subagentRow(u, sub)
 				}
 			})
@@ -507,31 +542,13 @@ func (br *boardBridge) detail(u *UI, d *boardDetail) {
 	})
 }
 
-// subagentRow 是看板子代理行:状态点+标题+状态指标+活动/
-// 结论首句+查看子会话(抽屉覆盖看板,关闭回看板)。
+// subagentRow 是看板子代理紧凑行(设计稿):点+名称+步数/
+// 工具/用时同行,结论首句第二行截断,右侧「子会话 ›」
+// (抽屉覆盖看板,关闭回看板)。
 func (br *boardBridge) subagentRow(u *UI, sub SubagentView) {
-	tk := br.Tk
-	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
-		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true),
-			s.Margin(style.Pad(5, 0, 0, 0)),
-			s.Dynamic(func() s.Attr {
-				return s.Background(subagentDotColor(tk.Get(), sub))
-			}))
-		ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0),
-			s.Justify(s.Start)).Children(func() {
-			ui.Text(sub.Title()).Style(s.FontSize(13), s.SingleLine(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-			line := sub.StatusLine()
-			if detail := sub.DetailLine(); detail != "" {
-				line += " · " + detail
-			}
-			ui.Text(line).Style(s.FontSize(fontCaption), s.SingleLine(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-		})
-		rkit.Button(tk, "查看子会话", rkit.BtnOutline, func() {
-			u.openSubagentByView(sub)
-			br.hostCtx.Invalidate()
-		})
+	subagentCompactRow(br.Tk, sub, func() {
+		u.openSubagentByView(sub)
+		br.hostCtx.Invalidate()
 	})
 }
 
@@ -561,54 +578,52 @@ func (br *boardBridge) steerRow(u *UI, d *boardDetail) {
 	})
 }
 
-func (br *boardBridge) stepRow(u *UI, step boardStep) {
+// stepRow 是计划步骤单行行式(设计稿完成卡改单行,去卡片化):
+// ✓/状态点+id+标题省略+契约引用(窄窗隐藏)+证据 ›;
+// 验收/证据页内展开,不弹窗。
+func (br *boardBridge) stepRow(u *UI, step boardStep, narrow bool) {
 	br.rowBuilds++
 	tk := br.Tk
-	icon := lucide.Circle()
-	tone := boardDotGray
-	switch step.Status {
-	case "completed":
-		icon, tone = lucide.CheckCircle2(), boardDotSuccess
-	case "in_progress":
-		icon, tone = lucide.Play(), boardDotPrimary
-	case "blocked":
-		icon, tone = lucide.CircleAlert(), boardDotWarning
-	}
-	rkit.Card(tk, false, spaceMD, func() {
-		ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
-			ui.Icon(icon).Style(s.Width(16), s.Height(16), s.NoShrink(true),
-				s.Dynamic(func() s.Attr {
-					t := tk.Get()
-					switch tone {
-					case boardDotSuccess:
-						return s.TextColor(t.Success)
-					case boardDotPrimary:
-						return s.TextColor(t.Primary)
-					case boardDotWarning:
-						return s.TextColor(t.Warning)
-					default:
-						return s.TextColor(t.TextTertiary)
-					}
-				}))
-			if step.ID != "" {
-				ui.Text(step.ID).Style(s.FontSize(fontCaption), s.SingleLine(true),
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Width(s.Fill), s.PaddingY(spaceMD)).Children(func() {
+			switch step.Status {
+			case "completed":
+				ui.Icon(lucide.Check()).Style(s.Width(14), s.Height(14),
 					s.NoShrink(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.Success
+					}))
+			case "in_progress":
+				rowDot(tk, rowToneAmber)
+			case "blocked":
+				rowDot(tk, rowToneError)
+			default:
+				rowDot(tk, rowToneGray)
 			}
-			ui.Text(step.Content).Style(s.FontSize(fontLabel), s.SingleLine(true),
-				s.Grow(1), s.MinWidth(0),
+			if step.ID != "" {
+				ui.Text(step.ID).Style(s.FontSize(fontCaption),
+					s.SingleLine(true), s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			}
+			ui.Text(step.Content).Style(s.FontSize(13),
+				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-			if step.BriefRefs != "" {
+			if step.BriefRefs != "" && !narrow {
 				ui.Text(step.BriefRefs).Style(s.FontSize(fontCaption),
 					s.SingleLine(true), s.NoShrink(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
 			}
 			if step.Acceptance != "" || step.Evidence != "" {
-				label := "展开证据"
+				label, text := "展开证据", "证据 ›"
 				if step.Open {
-					label = "收起"
+					label, text = "收起证据", "收起 ‹"
 				}
-				rkit.Button(tk, label, rkit.BtnOutline, func() {
+				textAction(tk, label, text, func() {
 					if u.boardStepOpen == nil {
 						u.boardStepOpen = map[string]bool{}
 					}
@@ -618,7 +633,6 @@ func (br *boardBridge) stepRow(u *UI, step boardStep) {
 			}
 		})
 		if step.Open {
-			rkit.Divider(tk)
 			if step.Acceptance != "" {
 				br.stepDetail("验收", step.Acceptance)
 			}
