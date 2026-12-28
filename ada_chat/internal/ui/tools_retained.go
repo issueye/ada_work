@@ -345,7 +345,7 @@ func codeBlockRetained(br *transcriptBridge, src string, borderless bool) {
 				return s.Of()
 			}
 			t := tk.Get()
-			return s.Of(s.Background(t.FillQuaternary),
+			return s.Of(s.Background(t.PrimaryFillQuaternary),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid))
 		})).Children(func() {
