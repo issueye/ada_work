@@ -182,26 +182,63 @@ func (br *subagentBridge) drawerHeader(u *UI) {
 	})
 }
 
+// drawerBody 是单一滚动区+固定 footer:描述/结论/过程全进
+// 同一条 ScrollView(长结论不再 NoShrink 撑满面板把过程挤没、
+// 自身也滚不了)。FollowEnd 只在排队/运行中挂(跟随最新过程);
+// 已结束不挂,打开停在顶部先看结论,结论与过程上下滚通。
+// DynamicOn 按子任务身份+活跃态重建滚动区:换子任务或运行
+// 转结束时滚动位置按新语义重置(运行中落末尾/已结束回顶部),
+// 运行中条目追加不换键,FollowEnd 持续跟随。
 func (br *subagentBridge) drawerBody(u *UI) {
-	tk := br.Tk
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
 		s.Justify(s.Start)).Children(func() {
+		ui.DynamicOn(func() string {
+			v := br.Snap.Get()
+			if v == nil {
+				return ""
+			}
+			state := "done"
+			if v.View.Active() {
+				state = "active"
+			}
+			return v.View.Key + "\x00" + strconv.Itoa(v.View.SessionID) +
+				"\x00" + strconv.Itoa(v.View.TurnID) + "\x00" +
+				v.View.CallID + "\x00" + state
+		}, func(key string) {
+			sv := ui.ScrollView()
+			if strings.HasSuffix(key, "\x00active") {
+				sv = sv.FollowEnd()
+			}
+			sv.Style(s.Grow(1), s.MinHeight(0),
+				s.Width(s.Fill)).Children(func() {
+				br.drawerScrollContent(u)
+			})
+		})
+		rkit.Divider(br.Tk)
+		br.drawerFooter(u)
+	})
+}
+
+// drawerScrollContent 是滚动区内容:描述+结论置顶+过程时间线。
+func (br *subagentBridge) drawerScrollContent(u *UI) {
+	tk := br.Tk
+	ui.Column().Style(
+		s.Padding(style.Pad(spaceLG, space2XL, space10, space2XL)),
+		s.Gap(spaceSM), s.Width(s.Fill), s.Justify(s.Start),
+	).Children(func() {
 		ui.Show(func() bool {
 			v := br.Snap.Get()
 			return v != nil && v.View.Description != ""
 		}, func() {
-			ui.Row().Style(s.Padding(style.Pad(spaceLG, space2XL, 0, space2XL)),
-				s.NoShrink(true)).Children(func() {
-				ui.Text(func() string {
-					if v := br.Snap.Get(); v != nil {
-						return v.View.Description
-					}
-					return ""
-				}).Style(s.FontSize(12),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextTertiary
-					}))
-			})
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.View.Description
+				}
+				return ""
+			}).Style(s.FontSize(12),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
 		})
 		// 结论置顶(批2):已结束先看结论,过程时间线在下面;
 		// 运行中无结论不占位,活动在头部状态行与过程里。
@@ -209,8 +246,7 @@ func (br *subagentBridge) drawerBody(u *UI) {
 			v := br.Snap.Get()
 			return v != nil && !v.View.Active() && v.View.Conclusion != ""
 		}, func() {
-			ui.Column().Style(s.Gap(spaceSM), s.NoShrink(true),
-				s.Padding(style.Pad(spaceLG, space2XL, 0, space2XL)),
+			ui.Column().Style(s.Gap(spaceSM),
 				s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
 				ui.Text("结论").Style(s.FontSize(fontCaption),
 					s.FontWeight(s.Weight(600)),
@@ -231,7 +267,7 @@ func (br *subagentBridge) drawerBody(u *UI) {
 			v := br.Snap.Get()
 			return v == nil || len(v.Entries) == 0
 		}, func() {
-			ui.Row().Style(s.Grow(1), s.Padding(space2XL),
+			ui.Row().Style(s.PaddingY(spaceLG),
 				s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
 					v := br.Snap.Get()
@@ -255,32 +291,22 @@ func (br *subagentBridge) drawerBody(u *UI) {
 			v := br.Snap.Get()
 			return v != nil && len(v.Entries) > 0
 		}, func() {
-			// 过程时间线:运行中 FollowEnd 跟随最新记录。
-			ui.ScrollView().FollowEnd().Style(s.Grow(1), s.MinHeight(0),
-				s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(
-					s.Padding(style.Pad(spaceXL, space2XL, space10, space2XL)),
-					s.Gap(spaceSM), s.Width(s.Fill),
-					s.Justify(s.Start)).Children(func() {
-					ui.Text("过程").Style(s.FontSize(fontCaption),
-						s.FontWeight(s.Weight(600)),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.TextSecondary
-						}))
-					ui.For(func() []subagentEntrySnap {
-						if v := br.Snap.Get(); v != nil {
-							return v.Entries
-						}
-						return nil
-					}, func(e subagentEntrySnap) string { return e.Key },
-						func(e subagentEntrySnap) {
-							br.entryView(u, e)
-						})
+			ui.Text("过程").Style(s.FontSize(fontCaption),
+				s.FontWeight(s.Weight(600)),
+				s.PaddingY(spaceSM),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+			ui.For(func() []subagentEntrySnap {
+				if v := br.Snap.Get(); v != nil {
+					return v.Entries
+				}
+				return nil
+			}, func(e subagentEntrySnap) string { return e.Key },
+				func(e subagentEntrySnap) {
+					br.entryView(u, e)
 				})
-			})
 		})
-		rkit.Divider(tk)
-		br.drawerFooter(u)
 	})
 }
 
