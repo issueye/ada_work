@@ -2,9 +2,9 @@ package ui_test
 
 // 任务面板在 chat.overlay.top_right 插件槽(槽常量不变)。
 //
-// 检查器批2:槽从消息区右上浮层迁入运行页签计划段,宿主
-// 计划与插件卡同段;检查器关时卡不出现(不悬浮遮挡消息、
-// 不留双路),没有计划时整卡自隐。
+// 检查器批2:槽从消息区右上浮层迁入运行页签;批3 计划段
+// 只画 todo 卡且步骤只由卡呈现(宿主不重复),回顾/宠物
+// 在状态卡段;检查器关时卡不出现,没有计划时整卡自隐。
 
 import (
 	"testing"
@@ -79,11 +79,15 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 	if n := countText(tt, "任务"); n != 0 {
 		t.Fatalf("检查器关时任务卡不应出现: %v", tt.Texts())
 	}
-	// 计划进度与任务卡都在检查器运行页签计划段。
+	// 计划进度与任务卡都在检查器运行页签计划段,步骤只
+	// 由卡呈现一份(宿主计划段不重复画)。
 	openInspectorRunTab(t, tt)
 	waitText(t, tt, "计划任务")
 	waitText(t, tt, "1/2")
 	waitText(t, tt, "任务")
+	if n := countText(tt, "读代码"); n != 1 {
+		t.Fatalf("计划步骤只应出现一份,实际 %d: %v", n, tt.Texts())
+	}
 	rect, ok := tt.Find("任务")
 	// 1180 窗检查器停靠列左缘 820,卡在列内不盖消息区。
 	if !ok || rect.X < 820 {

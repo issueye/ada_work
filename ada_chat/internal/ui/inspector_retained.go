@@ -192,6 +192,7 @@ func (br *inspectorBridge) runTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 			br.runTurnSection(u, tk)
 			br.runPlanSection(u, tk)
 			br.runSubSection(u, tk)
+			br.runStatusCardSection(u, tk)
 			br.runDetailSection(u, tk)
 			br.runPluginSection(u, tk)
 		})
@@ -277,8 +278,9 @@ func (br *inspectorBridge) runPlanSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
 		v := br.snap()
-		key := fmt.Sprintf("%v|%d/%d|%s|", v.Run.HasPlan,
-			v.Run.PlanDone, v.Run.PlanTotal, v.Run.OverlaySlot)
+		key := fmt.Sprintf("%v|%d/%d|%s|%v|", v.Run.HasPlan,
+			v.Run.PlanDone, v.Run.PlanTotal, v.Run.OverlaySlot,
+			v.Run.TodoCard)
 		for _, step := range v.Run.Steps {
 			key += step.Status + "\x00" + step.Content + "\x00"
 		}
@@ -296,14 +298,22 @@ func (br *inspectorBridge) runPlanSection(u *UI,
 				inspectorEmptyText(tk,
 					"本会话还没有计划任务。机器人制定计划后，步骤与进度会出现在这里。")
 			}
-			if run.HasPlan && run.PlanTitle != "" {
+			// 去重(批3):todo 卡在槽且有计划时步骤只由卡
+			// 呈现,宿主不重复画标题/步骤;卡不在槽(停用)
+			// 时宿主步骤兜底,计划不因插件停用而消失。
+			hostSteps := run.HasPlan && !run.TodoCard
+			if hostSteps && run.PlanTitle != "" {
 				ui.Text(run.PlanTitle).Style(s.FontSize(13),
 					s.FontWeight(s.Weight(600)), s.SingleLine(true),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 						return t.Text
 					}))
 			}
-			for _, step := range run.Steps {
+			steps := run.Steps
+			if !hostSteps {
+				steps = nil
+			}
+			for _, step := range steps {
 				step := step
 				ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
 					s.Width(s.Fill)).Children(func() {
@@ -332,17 +342,46 @@ func (br *inspectorBridge) runPlanSection(u *UI,
 						}))
 				})
 			}
-			// chat.overlay.top_right 插件槽(任务/回顾/宠物卡)
-			// 批2 从消息区右上浮层迁入计划段:不再悬浮遮挡
-			// 消息,卡片自带标题/折叠,宿主不判断业务条件;
-			// 无计划时任务卡自隐,回顾/宠物卡仍在此可达。
-			if run.OverlaySlot != "" && u.Plugins != nil {
+			// 计划段只画 todo 卡(批3 分段):回顾/宠物等
+			// 状态卡在状态卡段,不再挤计划段冒充计划内容。
+			// 无计划时任务卡自隐。
+			if run.TodoCard && u.Plugins != nil {
 				ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
 					s.Justify(s.Start)).Children(func() {
-					u.Plugins.DrawRetained(
-						chatplugins.SlotChatOverlayTopRight)
+					u.Plugins.DrawOwnedRetained(
+						chatplugins.SlotChatOverlayTopRight,
+						todoPanelPluginID)
 				})
 			}
+		})
+	})
+}
+
+// runStatusCardSection 是 overlay 槽状态卡段(批3 从计划段
+// 分出):回顾/宠物等卡在此,不冒充计划内容。检查器关时卡
+// 不出现是既定口径(桌面宠物独立窗口不受影响),段内明示。
+func (br *inspectorBridge) runStatusCardSection(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
+	ui.DynamicOn(func() string {
+		v := br.snap()
+		return v.Run.OverlaySlot + "|" +
+			strconv.FormatBool(v.Run.StatusCards)
+	}, func(string) {
+		run := br.snap().Run
+		if !run.StatusCards || u.Plugins == nil {
+			return
+		}
+		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			inspectorSectionHead(tk, "状态卡", "")
+			inspectorEmptyText(tk,
+				"回顾、宠物等插件卡随检查器开合展示；桌面宠物不受影响。")
+			ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
+				s.Justify(s.Start)).Children(func() {
+				u.Plugins.DrawRetainedExcept(
+					chatplugins.SlotChatOverlayTopRight,
+					todoPanelPluginID)
+			})
 		})
 	})
 }

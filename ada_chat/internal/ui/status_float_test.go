@@ -124,8 +124,9 @@ func TestReviewPanelHiddenWithoutBot(t *testing.T) {
 }
 
 // TestStatusPanelsCoexistWithTodo 守住任务卡与回顾卡能同时
-// 在检查器计划段:任务卡最上、回顾其次,彼此不重叠;不能
-// 因为新卡加入就把任务卡挤没。
+// 在检查器运行页签(批3 分段:任务卡在计划段、回顾卡在
+// 状态卡段),彼此不重叠;计划步骤只由任务卡呈现,宿主
+// 不重复画标题/步骤。
 func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{
@@ -156,7 +157,13 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 
 	// 两张卡都收起后只剩两枚图标,按 任务→回顾 从上到下;
 	// 逐枚点开验证各自落点,证明新卡不把别的卡挤没。
-	// 宿主计划段标题「发布」恒在,与卡内标题各一份。
+	// 去重:宿主计划标题「发布」不重复画,收起后不残留。
+	if n := countText(tt, "写代码"); n != 1 {
+		t.Fatalf("计划步骤只应由任务卡呈现一份,实际 %d: %v", n, tt.Texts())
+	}
+	if _, ok := tt.Find("状态卡"); !ok {
+		t.Fatalf("回顾/宠物卡应在状态卡段: %v", tt.Texts())
+	}
 	if err := tt.Click("任务"); err != nil {
 		t.Fatalf("收起任务卡失败: %v", err)
 	}
@@ -167,8 +174,8 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 			t.Fatalf("两张卡收起后只应有图标,不应出现标题 %q: %v", gone, tt.Texts())
 		}
 	}
-	if n := countText(tt, "发布"); n != 1 {
-		t.Fatalf("收起后只应剩宿主计划标题一份,实际 %d: %v", n, tt.Texts())
+	if n := countText(tt, "发布"); n != 0 {
+		t.Fatalf("去重后宿主不应重复画计划标题,实际 %d: %v", n, tt.Texts())
 	}
 	if tt.HasText("已开启 ·") {
 		t.Fatalf("两张卡收起后不应出现状态文字: %v", tt.Texts())
@@ -207,7 +214,7 @@ func settleOverlay(tt *hostui.Tester) {
 	}
 }
 
-// clickSlotIcon 点检查器计划段插件槽第 index 枚折叠图标
+// clickSlotIcon 点检查器运行页签插件槽第 index 枚折叠图标
 // (任务→回顾顺序):折叠卡只剩 36×36 图标贴停靠列右缘,
 // 纵向位置随上方内容浮动,按无障碍树定位不写死坐标。
 func clickSlotIcon(tt *hostui.Tester, index int) error {

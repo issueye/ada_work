@@ -1059,6 +1059,40 @@ func (h *Host) AllSlotViewIDs() string {
 	return strings.Join(parts, "\x00")
 }
 
+// SlotPluginIDs 返回槽位当前视图的插件 id 清单(按绘制序,
+// 去重),供宿主按插件分段摆放(槽常量与兼容不动)。
+func (h *Host) SlotPluginIDs(slot string) []string {
+	if h == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var ids []string
+	for _, v := range h.slotDrawViews(slot) {
+		if v.Plugin != "" && !seen[v.Plugin] {
+			seen[v.Plugin] = true
+			ids = append(ids, v.Plugin)
+		}
+	}
+	return ids
+}
+
+// DrawRetainedExcept 画槽位里除指定插件外的全部视图
+// (retained 子树内调用),与 DrawOwnedRetained 配对分段。
+func (h *Host) DrawRetainedExcept(slot, except string) bool {
+	if h == nil {
+		return false
+	}
+	drew := false
+	for _, d := range h.tsxSlotDraws(slot, h.slotViews(slot)) {
+		if strings.Contains(d.id, ":"+except+":") {
+			continue
+		}
+		d.draw()
+		drew = true
+	}
+	return drew
+}
+
 // DrawOwnedRetained 只画指定插件在槽位里的视图(retained 子树内
 // 调用),供独立窗口使用(同一个 window.main 槽位可以由多个插件
 // 贡献,每个窗口只显示自己的 owner)。返回是否画了视图。

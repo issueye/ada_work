@@ -38,6 +38,10 @@ const (
 	inspectorTabCaps
 )
 
+// todoPanelPluginID 是内置任务卡插件 id:它在 overlay 槽时
+// 计划步骤只由卡呈现(批3 去重,槽兼容不动)。
+const todoPanelPluginID = "todo-panel"
+
 // inspectorWidth 是宽窗停靠列宽(设计稿 360,单一停靠列)。
 const inspectorWidth float32 = 360
 
@@ -96,10 +100,15 @@ type inspectorRunSnap struct {
 	PlanTotal int
 	Steps     []inspectorStepSnap
 	// OverlaySlot 是 chat.overlay.top_right 插件槽成员 id 串
-	// (任务/回顾/宠物卡,批2 从消息区右上浮层迁入计划段);
+	// (批2 从消息区右上浮层迁入运行页签);TodoCard 表示
+	// todo-panel 任务卡在槽(批3 计划步骤只由卡呈现,宿主
+	// 不重复画;卡不在槽时宿主步骤兜底),StatusCards 表示
+	// 槽内还有回顾/宠物等状态卡(状态卡段呈现,不挤计划段)。
 	// HeaderSlot 是 chat.header_action 成员 id 串(批2 从
 	// 头部迁入运行页签插件动作段)。空串整段不展示。
 	OverlaySlot string
+	TodoCard    bool
+	StatusCards bool
 	HeaderSlot  string
 	// SubCountLine 是子代理计数口径(与旧面板同源);
 	// ActiveSubs 是运行页签徽标计数(活跃子代理)。
@@ -184,12 +193,21 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 	if u.Plugins != nil {
 		snap.Run.OverlaySlot = u.Plugins.SlotViewIDs(
 			chatplugins.SlotChatOverlayTopRight)
+		for _, id := range u.Plugins.SlotPluginIDs(
+			chatplugins.SlotChatOverlayTopRight) {
+			if id == todoPanelPluginID {
+				snap.Run.TodoCard = true
+			} else {
+				snap.Run.StatusCards = true
+			}
+		}
 		snap.Run.HeaderSlot = u.Plugins.SlotViewIDs(plugin.SlotChatHeader)
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasWorkbench = u.App.HasTaskWorkbench(sess.BotID, sess.ID)
 		run := u.inspectorRunSnapshotOf(sess, time.Now())
 		run.OverlaySlot, run.HeaderSlot = snap.Run.OverlaySlot, snap.Run.HeaderSlot
+		run.TodoCard, run.StatusCards = snap.Run.TodoCard, snap.Run.StatusCards
 		snap.Run = run
 		if u.inspectorOutputOpen() {
 			snap.Outputs = u.sessionOutputsOf(sess)
