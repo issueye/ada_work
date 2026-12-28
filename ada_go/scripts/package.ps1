@@ -285,7 +285,7 @@ try {
         }
         if (-not $seen) { $uiDirs += $src }
     }
-    $adatDir = Join-Path $repoRoot "ada_t"
+    $adaGoDir = Join-Path $repoRoot "ada_go"
     foreach ($src in @($uiDirs)) {
         $mf = Get-Content (Join-Path $src "plugin.json") -Raw | ConvertFrom-Json
         if (-not $mf.ui) { throw "UI 插件 $src 缺少 ui 段" }
@@ -304,11 +304,11 @@ try {
         $uiRel = if ($mf.ui.dir) { $mf.ui.dir } else { "ui" }
         $uiDir = Join-Path $dest $uiRel
         if (-not (Test-Path $uiDir)) { throw "UI 插件 $id 的 ui 目录不存在: $uiDir" }
-        Push-Location $adatDir
+        Push-Location $adaGoDir
         try {
-            & go run ./cmd/adat plugin build $dest -write
+            & go run ./cmd/ada pack $dest
             if ($LASTEXITCODE -ne 0) { throw "UI 插件 $id 编译失败(exit $LASTEXITCODE)" }
-            & go run ./cmd/adat plugin verify $uiDir
+            & go run ./cmd/ada verify $dest
             if ($LASTEXITCODE -ne 0) { throw "UI 插件 $id 产物校验失败(exit $LASTEXITCODE)" }
         } finally {
             Pop-Location
@@ -317,9 +317,7 @@ try {
             # 发布包只带预编译产物:源码留在仓库里,包内出现源码会让「安装端不编译」失效。
             Get-ChildItem $uiDir -Filter "*.tsx" -File | Remove-Item -Force
             Get-ChildItem $uiDir -Filter "*.ts" -File | Remove-Item -Force
-            Get-ChildItem $uiDir -Filter "*.js" -File |
-                Where-Object { $_.Name -notlike "*.module.js" -and $_.Name -notlike "dep_*" } |
-                Remove-Item -Force
+            Get-ChildItem $uiDir -Filter "*.js" -File | Remove-Item -Force
         }
         $uiIds += $id
     }
@@ -340,11 +338,11 @@ try {
         $mf = Get-Content (Join-Path $dest "plugin.json") -Raw | ConvertFrom-Json
         $uiRel = if ($mf.ui.dir) { $mf.ui.dir } else { "ui" }
         $uiDir = Join-Path $dest $uiRel
-        Push-Location $adatDir
+        Push-Location $adaGoDir
         try {
-            & go run ./cmd/adat plugin build $dest -write
+            & go run ./cmd/ada pack $dest
             if ($LASTEXITCODE -ne 0) { throw "UI 插件 $id 编译失败(exit $LASTEXITCODE)" }
-            & go run ./cmd/adat plugin verify $uiDir
+            & go run ./cmd/ada verify $dest
             if ($LASTEXITCODE -ne 0) { throw "UI 插件 $id 产物校验失败(exit $LASTEXITCODE)" }
         } finally {
             Pop-Location
@@ -358,7 +356,7 @@ try {
 
     # TS 插件预编译:为每个 kind=ts 插件生成 artifact.json 并回写 plugin.json 的
     # artifact 字段。启动时 loader 直接反序列化 Artifact,不再现场跑 esbuild。
-    # 放在 UI 预编译之后:adat 的 -write 会重写 plugin.json,不能让它覆盖 artifact 字段。
+    # 放在 UI 打包之后:ada pack 会回写 plugin.json 的 ui.digest,不能让它覆盖 artifact 字段。
     foreach ($id in $tsPluginDirs.Keys) {
         $dest = Join-Path $plugins $id
         $mf = Join-Path $dest "plugin.json"

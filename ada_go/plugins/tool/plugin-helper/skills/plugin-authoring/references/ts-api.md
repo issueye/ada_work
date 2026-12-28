@@ -245,7 +245,7 @@ process/tty/assert/child_process/url`。边界:
 
 | 插件形态 | 上报方式 | 效果 |
 |---|---|---|
-| 桌面 UI 插件 | `ctx.api.callAsync('host','context.insert',{sessionId,text,source})`,清单 `ui.capabilities` 声明 `host.context.insert` | 真的插进当前回合,并留一行注入记录 |
+| 桌面 UI 插件 | `await host.dispatch('host.context.insert',{sessionId,text,source})`(host 从 mygo/go 导入),清单 `ui.capabilities` 声明 `host.context.insert` | 真的插进当前回合,并留一行注入记录 |
 | agent 侧插件 | `ctx.emit('control/update',{sessionId,turnId,kind:'context/injected',data:{source,text}})` | 控制层 → 自研 RPC `ev:'update'`(`control.Update` 零映射)→ 宿主只记录展示,不再二次注入 |
 
 ```ts
@@ -272,7 +272,7 @@ ctx.waterfall("llm/request", (req, next) => {
 ## 8. 验证
 
 命令与输出判读的单源在 SKILL §六(ada check 单目录/集合/--preset、
---smoke、-json 字段、adat 三件套与来源)。要点:
+--smoke、-json 字段、ada pack 打包)。要点:
 
 - 不要自建 preset/replay 文件验证工具——`--smoke` 已替代;
 - 冒烟没有桌面宿主,反向方法(`bus.publish` 等)会 `EUNIMPLEMENTED`,

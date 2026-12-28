@@ -13,6 +13,7 @@ import {
   manifestOf,
   readmeOf,
   toolPluginTS,
+  typesDTS,
   uiPanelTSX,
 } from "./templates.ts"
 
@@ -130,8 +131,12 @@ export function planScaffold(args: any, dirs: ScaffoldDirs): ScaffoldPlan {
   if (shape === "fullstack") {
     files.push({ rel: "plugin.ts", content: fullstackPluginTS(v) })
     files.push({ rel: "ui/" + v.component + ".tsx", content: fullstackPanelTSX(v) })
+    files.push({ rel: "ui/ada-plugin.d.ts", content: typesDTS(v, ["host.bus.subscribe", "host.bus.poll"]) })
   }
-  if (shape === "ui") files.push({ rel: "ui/" + v.component + ".tsx", content: uiPanelTSX(v) })
+  if (shape === "ui") {
+    files.push({ rel: "ui/" + v.component + ".tsx", content: uiPanelTSX(v) })
+    files.push({ rel: "ui/ada-plugin.d.ts", content: typesDTS(v, []) })
+  }
   files.push({ rel: "README.md", content: readmeOf(shape, v, dir, level + " " + LEVEL_LABELS[level]) })
 
   // 下一步与 README 同口径,但写成给模型的一段:怎么激活、面板在哪看。

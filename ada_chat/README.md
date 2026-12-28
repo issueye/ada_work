@@ -151,7 +151,7 @@ leader 由内置 `leader-orchestration` 技能明确职责与禁区(任意机器
 插入只有一条入口：宿主的 `App.InsertContext(sessionID, text, source)`。对话框、排队消息、
 机器人互发都走它，后续新增的入口（UI 插件、自动化）也应走它，聊天里才会统一显示成
 「上下文注入 · source」行。UI 插件调用
-`ctx.api.callAsync('host', 'context.insert', { sessionId, text, source })`（清单 `capabilities`
+`await host.dispatch('host.context.insert', { sessionId, text, source })`（清单 `ui.capabilities`
 里声明 `host.context.insert`），`sessionId` 为 0 表示当前会话；没有生成中的回合时返回错误，
 由调用方决定退回排队还是提示用户。
 
@@ -644,8 +644,8 @@ fail-closed（想试 CLI 审批可把 preset 换成 `ada_go/examples/agent/appro
 插件给桌面界面加内容：一个目录一份 `plugin.json`（与 `ada_go` 共用形状），`ui` 段声明组件与槽位。
 `kind:"ui"` 是纯界面；`kind:"ts"`/`"go"` + `ui` 段是全栈插件（后端给 agent，界面给桌面）。
 
-- **构建**：`go run ../ada_t/cmd/adat plugin build <dir> -write` 生成 `ui/ui.manifest.json` 与 `ui.digest`；
-  `go run ../ada_t/cmd/adat plugin verify <dir>/ui` 校验产物。
+- **构建**：`go run ../ada_go/cmd/ada pack <dir>` 生成 format 3 产物（`ui/ui.moebc` + `ui/ui.manifest.json`）与 `ui.digest`；
+  `go run ../ada_go/cmd/ada verify <dir>` 校验产物/摘要/签名。源码形态桌面按源码装载，发布包带产物。
 - **发现根**：`ADA_CHAT_PLUGINS`（多个按系统分隔符）→ `ADA_CHAT_INSTALL_ROOT`（缺省包内 `data/plugins`）
   → 用户配置目录 → cwd/`plugins` → exe 旁 `plugins`。没有 `ui` 段的目录（agent 插件）只记一条“跳过”，不影响启动。
 - **信任**：优先读安装根的 `index.json`（`ada install` 写出的 trust/signed/digest），直接采信安装期验签结论；

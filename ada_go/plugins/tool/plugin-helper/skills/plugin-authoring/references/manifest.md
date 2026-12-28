@@ -157,7 +157,7 @@ third-party,所以下表里最低信任高于 third-party 的 caps 写了就装�
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `apiVersion` | ✅ | 只接受 `1`(与产物格式 `planVersion` 是两件事) |
+| `apiVersion` | ✅ | 只接受 `2`(ada_tsx 运行时;`1` 已失效,须按新作者面重写并重新打包签名) |
 | `dir` | 否 | 组件目录,缺省 `ui` |
 | `entry` | ✅ | 入口组件名(编译后的名字),**不是**后端入口 |
 | `components` | 否 | 声明的组件清单;写了就必须包含 `entry` |
@@ -202,8 +202,9 @@ go run ./scripts/tools/builtins-dump -source plugins   # 生成/刷新 plugins/*
 
 ```powershell
 # 在 ada_t 模块目录执行(<插件目录> 相对 ada_t);口径单源见 SKILL §六.3
-go run ./cmd/adat plugin build <插件目录> -write   # 编译 ui/ 与 ui.manifest.json,写回 ui.digest
-go run ./cmd/adat plugin verify <插件目录>/ui      # 只校验产物摘要,不验新旧
+go run ./cmd/ada pack <插件目录> -types            # format 3 产物(ui.moebc+ui.manifest.json),回写 ui.digest,生成 d.ts
+go run ./cmd/ada pack <插件目录> -key <私钥文件> -key-id <密钥名>  # 打包并签名(plugin.sig.json format 3)
+go run ./cmd/ada verify <插件目录>                 # 只校验产物/摘要/签名,不安装
 ```
 
 发布包默认**不带** `.tsx` 源码,只带预编译产物(`ui.manifest.json` + plan/module/style/i18n)。

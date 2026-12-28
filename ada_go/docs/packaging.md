@@ -20,15 +20,15 @@ TS 插件的 `plugin.ts` 与 `plugin.json` 本来就在同一目录。
 3. 从同一个 `plugins/` 目录按清单自动发现 `kind=ts` 的插件,复制源码与清单
    (工具类 `text`/`shell`/`memory`/`http`/`plugin`/`skill`/`git`/`task`/`command-helper`
    都在 `plugins/tool/`,新增 TS 插件不需要改打包脚本);
-3.1 对带 `ui` 段的插件(自动发现或 `-UiPlugins`):在 `../ada_t` 下执行
-   `adat plugin build <dir> -write`,把 plan/module/style/i18n 与 `ui.manifest.json` 写进 `ui/`,
-   再 `adat plugin verify`;默认剥离 `.tsx`/`ui/*.ts` 源码(开发包用 `-KeepUiSources`);
+3.1 对带 `ui` 段的插件(自动发现或 `-UiPlugins`):执行
+   `ada pack <dir>`,把 format 3 产物(`ui.moebc` + `ui.manifest.json`)写进 `ui/` 并回写 `ui.digest`,
+   再 `ada verify <dir>`;默认剥离 `.tsx`/`ui/*.ts` 源码(开发包用 `-KeepUiSources`);
    仅界面插件(`kind:"ui"`)整目录复制进包内 `plugins/`:登记在 `builtinIDs` 的由桌面宿主按内置面板装载,
     其余目录由发布包里的 `ada_chat`（父目录含 `.ada-base`）启动时自动发现为可选磁盘插件,遵守 `disabledPlugins` 并可在插件列表运行期启停;
 3.2 对每个 `kind=ts` 插件跑 `go run ./scripts/tools/ts-artifact -dir <插件目录>`:
    生成 `artifact.json`(loader.CollectSources + compile.Build)并把 `"artifact": "artifact.json"`
    写回清单(entry 保留)。loader 因此直接反序列化 Artifact,启动时不再跑 esbuild;
-   这一步放在 UI 预编译之后(adat -write 会重写清单);开发模式不预编译,仍从源码编译。
+   这一步放在 UI 打包之后(ada pack 会回写清单 ui.digest);开发模式不预编译,仍从源码编译。
 4. 生成只引用包内 `../plugins`、`workspace/`、`data/` 的 preset;示例/工具插件不在 allowlist 里,随包但默认禁用;
 5. 用打包后的二进制执行 `ada plan`、`ada verify <ui 插件>`、`ada check plugins` 自检(同平台时;
    UI 插件未签名时先移出 `plugins/` 再跑 `check`,见 §5);

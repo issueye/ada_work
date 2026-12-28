@@ -12,11 +12,11 @@
 ```
 agent 侧 plugin.ts                          桌面侧 ui/<Entry>.tsx
   工具产出结果                                setup 里订阅:
-  invoke("bus.publish", {                     ctx.api.call('host','bus.subscribe',
+  invoke("bus.publish", {                     host.dispatch("host.bus.subscribe",
     topic: "topic/<id>/result",                 { pluginId: "<id>",
     text: JSON.stringify({...}),                  topic: "topic/<id>/#" })
     attrs: { plugin: "<id>" } })              宿主推 bus.event(只带通知,不带正文)
-                                              → ctx.api.call('host','bus.poll',
+                                              → host.dispatch("host.bus.poll",
                                                   { pluginId: "<id>", limit: 20 })
                                               → 取最后一条,JSON.parse(m.text) 渲染
 ```

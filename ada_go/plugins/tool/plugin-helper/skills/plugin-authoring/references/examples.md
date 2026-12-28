@@ -98,33 +98,31 @@ export function apply(ctx) {
 `ui/SessionBadge.tsx`:
 
 ```tsx
-import { reactive } from "ada:surface"
+import { Column, Text, reactive } from "mygo/ui"
+import { host, useSignal } from "mygo/go"
 
-export default {
-  name: "SessionBadge",
-  setup(props, ctx) {
-    const theme = ctx.theme()
-    const state = reactive({ current: "", total: 0 })
-    const refresh = () => {
-      const cur = ctx.api.call("host", "sessions.current")
-      state.current = cur && cur.title ? cur.title : "(没有会话)"
-      state.total = (ctx.api.call("host", "sessions.list") || []).length
-    }
-    refresh()
-    return { theme, state }
-  },
+export default function SessionBadge() {
+  const [themeRaw] = useSignal("theme")
+  const theme = () => JSON.parse(themeRaw() || "{}")
+  const state = reactive({ current: "", total: 0 })
+  async function refresh() {
+    const cur = await host.dispatch("host.sessions.current")
+    state.current = cur && cur.title ? cur.title : "(没有会话)"
+    state.total = ((await host.dispatch("host.sessions.list")) || []).length
+  }
+  void refresh()
+  return (
+    <Column style={{ padding: 10, gap: 4, borderRadius: 8, background: theme().panel }}>
+      <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>会话</Text>
+      <Text style={{ fontSize: 12, color: theme().muted }}>{state.current}</Text>
+      <Text style={{ fontSize: 12, color: theme().tertiary }}>{state.total} 个会话</Text>
+    </Column>
+  )
 }
-
-export const template = (
-  <Column fill padding="10" gap="4" radius="8" background={theme.panel}>
-    <Text font-size="12" font-weight="600" color={theme.fg}>会话</Text>
-    <Text font-size="12" color={theme.muted}>{state.current}</Text>
-    <Text font-size="12" color={theme.tertiary}>{state.total} 个会话</Text>
-  </Column>
-)
 ```
 
-要点:`panel.right` 的卡要 `fill` 填满宿主列宽,不要写死像素宽度。
+要点:`panel.right` 的卡填满宿主列宽(不写死 width),不要写死像素宽度;
+dispatch 异步,初始为空、数据到了再填。
 
 ## 3. 自绘弹窗:定时提醒(常驻 `dialog.layer`)
 
@@ -142,43 +140,42 @@ export const template = (
 `ui/RemindCard.tsx`:
 
 ```tsx
-import { reactive } from "ada:surface"
+import { Button, Column, Divider, Modal, PrimaryButton, Row, Spacer, Text, TextInput, reactive, toast } from "mygo/ui"
+import { onEvent, useSignal } from "mygo/go"
 
-export default {
-  name: "RemindCard",
-  setup(props, ctx) {
-    const theme = ctx.theme()
-    const state = reactive({ open: false, text: "" })
-    // 宿主在「插件」面板里点图标时发 open,自己弹自己
-    ctx.on("open", () => { state.open = true })
-    const close = () => { state.open = false }
-    const save = () => {
-      ctx.toast("已保存:" + state.text)
-      state.open = false
-    }
-    return { theme, state, close, save }
-  },
-}
-
-export const template = (
-  <Modal a-model={state.open} width="520" padding="0" radius="12" background={theme.elevated}>
-    <Column gap="0">
-      <Row height="48" padding="0,16" align="center">
-        <Text font-size="14" font-weight="600" color={theme.fg}>提醒</Text>
-        <Spacer />
-        <Button a-on:click={close}>关闭</Button>
-      </Row>
-      <Divider />
-      <Column padding="16" gap="8">
-        <TextInput a-model={state.text} placeholder="提醒内容" />
-        <PrimaryButton a-on:click={save} width="96">保存</PrimaryButton>
+export default function RemindCard() {
+  const [themeRaw] = useSignal("theme")
+  const theme = () => JSON.parse(themeRaw() || "{}")
+  const state = reactive({ open: false, text: "" })
+  // 宿主在「插件」面板里点图标时发 plugin.<id>.open,自己弹自己
+  onEvent("plugin.remind.open", () => { state.open = true })
+  const close = () => { state.open = false }
+  const save = () => {
+    toast("已保存:" + state.text)
+    state.open = false
+  }
+  return (
+    <Modal open={state.open} onChange={(open) => { state.open = open }}
+      style={{ width: 520, padding: 0, borderRadius: 12, background: theme().elevated }}>
+      <Column style={{ gap: 0 }}>
+        <Row style={{ height: 48, padding: "0,16", alignItems: "center" }}>
+          <Text style={{ fontSize: 14, fontWeight: 600, color: theme().fg }}>提醒</Text>
+          <Spacer />
+          <Button onClick={close}>关闭</Button>
+        </Row>
+        <Divider />
+        <Column style={{ padding: 16, gap: 8 }}>
+          <TextInput value={state.text} onChange={(v) => { state.text = v }} placeholder="提醒内容" />
+          <PrimaryButton onClick={save} style={{ width: 96 }}>保存</PrimaryButton>
+        </Column>
       </Column>
-    </Column>
-  </Modal>
-)
+    </Modal>
+  )
+}
 ```
 
-要点:槽位**每帧都画**,开合靠 `a-model`;别忘了处理 `open` 事件,否则「点图标没反应」。
+要点:槽位**每帧都画**,开合靠 `open` 两向绑定;别忘了处理
+`plugin.<id>.open` 事件,否则「点图标没反应」。
 
 ## 4. 整页插件:一个只读的文件浏览页
 
@@ -196,29 +193,28 @@ ui 段:
 `ui/FilesPage.tsx`:
 
 ```tsx
-import { reactive } from "ada:surface"
+import { Column, PrimaryButton, Text, reactive } from "mygo/ui"
+import { host, hostEvents, useSignal } from "mygo/go"
 
-export default {
-  name: "FilesPage",
-  setup(props, ctx) {
-    const theme = ctx.theme()
-    const cur = ctx.api.call("host", "sessions.current")
-    const state = reactive({ title: cur && cur.title ? cur.title : "(没有会话)" })
-    const openIt = () => ctx.emitHost("page.open", null)
-    return { theme, state, openIt }
-  },
+export default function FilesPage() {
+  const [themeRaw] = useSignal("theme")
+  const theme = () => JSON.parse(themeRaw() || "{}")
+  const state = reactive({ title: "" })
+  host.dispatch("host.sessions.current").then((cur: any) => {
+    state.title = cur && cur.title ? cur.title : "(没有会话)"
+  })
+  const openIt = () => hostEvents.emit("page.open")
+  return (
+    <Column style={{ gap: 8, padding: 14 }}>
+      <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>当前会话</Text>
+      <Text style={{ fontSize: 12, color: theme().muted }}>{state.title}</Text>
+      <PrimaryButton onClick={openIt}>打开</PrimaryButton>
+    </Column>
+  )
 }
-
-export const template = (
-  <Column fill gap="8" padding="14">
-    <Text font-size="13" font-weight="600" color={theme.fg}>当前会话</Text>
-    <Text font-size="12" color={theme.muted}>{state.title}</Text>
-    <PrimaryButton a-on:click={openIt}>打开</PrimaryButton>
-  </Column>
-)
 ```
 
-要点:打开要 `emitHost('page.open')`;宿主会画「← 返回对话」,插件不用自己做逃生入口。
+要点:打开要 `hostEvents.emit('page.open')`;宿主会画「← 返回对话」,插件不用自己做逃生入口。
 
 ## 5. 全栈:检查工具 → bus → 右侧面板
 
@@ -248,8 +244,8 @@ export const template = (
 - agent 侧工具产出 `{title, items:[{label,status,detail}]}`,
   `invoke("bus.publish", {topic:"topic/fullstack-check/result", text:JSON.stringify(...)})`;
   发布失败(headless/冒烟无宿主)只在结果里注明,结论照常返回;
-- 面板 setup 里 `host.bus.subscribe {pluginId:"fullstack-check", topic:"topic/fullstack-check/#"}`,
-  收到 `bus.event` 后 `host.bus.poll {pluginId:"fullstack-check"}` 拉正文渲染;
+- 面板挂载时 `host.dispatch("host.bus.subscribe", ...)` {pluginId:"fullstack-check", topic:"topic/fullstack-check/#"}`,
+  收到 `plugin.fullstack-check.bus.event` 后 `host.dispatch("host.bus.poll", {pluginId:"fullstack-check"})` 拉正文渲染;
 - **不写 `caps:["ui"]`**(TS 全栈磁盘装载是 third-party,写了装配失败);
   四处声明、主题命名、订阅限制与落点排查见 `references/fullstack.md`;
 - 面板**整卡常驻**:没结果时显示「还没有结果:让机器人跑一次

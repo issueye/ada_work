@@ -30,8 +30,8 @@ func TestPluginScaffoldShapes(t *testing.T) {
 		kind  string
 	}{
 		{"tool", "shape-tool", []string{"plugin.json", "plugin.ts", "README.md"}, "ts"},
-		{"fullstack", "shape-full", []string{"plugin.json", "plugin.ts", "ui/ShapeFullPanel.tsx", "README.md"}, "ts"},
-		{"ui", "shape-ui", []string{"plugin.json", "ui/ShapeUiPanel.tsx", "README.md"}, "ui"},
+		{"fullstack", "shape-full", []string{"plugin.json", "plugin.ts", "ui/ShapeFullPanel.tsx", "ui/ada-plugin.d.ts", "README.md"}, "ts"},
+		{"ui", "shape-ui", []string{"plugin.json", "ui/ShapeUiPanel.tsx", "ui/ada-plugin.d.ts", "README.md"}, "ui"},
 		{"assets", "shape-assets", []string{"plugin.json", "plugin.ts", "README.md"}, "ts"},
 	}
 	for _, tc := range cases {
@@ -213,7 +213,7 @@ func TestScaffoldFullstackMatchesExample(t *testing.T) {
 		t.Fatalf("生成失败: %s", resultText(res))
 	}
 	gen := filepath.Join(ws, "plugins", "fullstack-check")
-	for _, rel := range []string{"plugin.json", "plugin.ts", filepath.Join("ui", "FullstackCheckPanel.tsx")} {
+	for _, rel := range []string{"plugin.json", "plugin.ts", filepath.Join("ui", "FullstackCheckPanel.tsx"), filepath.Join("ui", "ada-plugin.d.ts")} {
 		got, err := os.ReadFile(filepath.Join(gen, rel))
 		if err != nil {
 			t.Fatal(err)

@@ -1,29 +1,27 @@
 # UI 插件(桌面侧)
 
-UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada_chat`)的**具名槽位**。宿主掌控布局、尺寸、主题、
+UI 插件把 `.tsx` 组件（ada_tsx 真 TSX，`ui.apiVersion: 2`）放进桌面宿主(`ada_chat`)的**具名槽位**。宿主掌控布局、尺寸、主题、
 可用服务与事件边界;插件只声明「放哪个槽位、用哪个组件」。
 
 > 常规 UI 插件落地：**先 `plugin_scaffold shape=ui`(或 `fullstack`)生成骨架再改生成物**，
 > 禁止手写目录/`plugin.json` 新建(落点与形态选择见 `SKILL.md` §一/§四)；
 > 从下面第 1 节和第 5 节的表中选最近槽位与主题令牌，改生成物里的
-> `ui/<Entry>.tsx` 与清单。有 ada_t 源码时在 `ada_t` 下跑
-> `go run ./cmd/adat plugin build <插件目录> -write` 和 `verify`；
-> 无源码时靠 `plugin_activate`+桌面重扫按源码装载,不自建 adat
-> (口径单源见 `SKILL.md` §六.3)。本文件就是宿主契约，不需要再读
-> `ada_chat`/`ada_t` 源码或包内编译产物。
-> `adat render` 是 headless 组件渲染，不注册 `host.*` 服务；它的“服务未注册”不是装载失败。
+> `ui/<Entry>.tsx` 与清单。`ada check` 静态校验作者面与能力对齐；
+> 发布打包用 `ada pack` 产 format 3 产物（可签名），源码形态靠
+> `plugin_activate`+桌面重扫按源码装载（口径单源见 `SKILL.md` §六.3）。
+> 本文件就是宿主契约，不需要再读 `ada_chat` 源码或包内编译产物。
 > 装载/重装发生在桌面宿主启动、插件列表点【启用】/手动刷新，或 agent 调 `plugin_activate` 后桌面收到激活通知自动重扫时（口径单源见仓库 `ada_go/docs/plugin-authoring.md` §5.2/§5.3）；文件保存不自动热载，改完显式调 `plugin_activate`，不要为找热重载继续翻宿主实现。
 
 ## 0. 边界先说清楚
 
 | 维度 | 本层提供 | 本层**不**提供 |
 |---|---|---|
-| 代码执行 | 编译期受限表达式、无 `eval`/`Function`、标签与属性白名单 | 进程级沙箱、系统调用拦截 |
-| 能力 | `ui.capabilities` 白名单,`ctx.api.call` 默认拒绝 | 运行时授权弹窗(用户看到的是安装同意页) |
+| 代码执行 | 完整 TS/JSX,安全面 deny-by-default:内存/超时限额(按信任等级)、`eval` 关、能力开关(toast/shortcut/theme/clipboard/openURL 按信任裁剪)、模块路径根包含 | 进程级沙箱、系统调用拦截 |
+| 能力 | `ui.capabilities` 白名单,`host.dispatch` 逐调用复核、默认拒绝 | 运行时授权弹窗(用户看到的是安装同意页) |
 | 文件/网络 | **插件 JS 没有文件/网络 API**,只能经宿主暴露的服务 | 插件自带 Go 代码 |
-| 隔离 | 模块名按插件前缀、组件名全局唯一、事件名加 `plugin.<id>.` 前缀 | 地址空间/内存隔离 |
+| 隔离 | 每插件独立运行时 realm、事件名加 `plugin.<id>.` 前缀、dispatch 调用方 Go 侧绑定不可伪造 | 地址空间/内存隔离 |
 
-一句话:**编译期安全 + 能力白名单 + 命名空间,不等于运行时权限隔离**。插件与宿主同进程同 loop。
+一句话:**限额 + 能力白名单 + 命名空间,不等于运行时权限隔离**。插件与宿主同进程。
 
 ## 1. 槽位全集(19 个)
 
@@ -31,11 +29,11 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 
 | 槽位 | 位置 | 形态 / 打开方式 |
 |---|---|---|
-| `panel.right` | 右侧信息栏 | 卡片堆叠(按 `order`);根节点 `fill` 填满宿主列宽,**不要写死宽度**(列宽随窗口形态变);一插件一卡;空状态分工见 §2.3 |
+| `panel.right` | 右侧信息栏 | 卡片堆叠(按 `order`);根节点填满宿主列宽,**不要写死宽度**(列宽随窗口形态变);一插件一卡;空状态分工见 §2.3 |
 | `chat.overlay.top_right` | 对话消息区右上角 | 浮动卡(不进布局,宽约 288);无内容整卡不渲染(ambient 卡,见 §2.3) |
-| `dialog.layer` | 窗口 overlay 层 | 自绘模态常驻槽位,每帧都画;`ctx.on('open')` 打开自己(§2.1) |
-| `page.main` | 主区整页 | 接管对话区;`ctx.emitHost('page.open'/'page.close')`,单占用(§2.2) |
-| `drawer.right` | 右侧抽屉 | 滑出;`ctx.emitHost('drawer.open'/'drawer.close')`,单占用(§2.2) |
+| `dialog.layer` | 窗口 overlay 层 | 自绘模态常驻槽位,每帧都画;`onEvent('plugin.<id>.open')` 打开自己(§2.1) |
+| `page.main` | 主区整页 | 接管对话区;`hostEvents.emit('page.open'/'page.close')`,单占用(§2.2) |
+| `drawer.right` | 右侧抽屉 | 滑出;`hostEvents.emit('drawer.open'/'drawer.close')`,单占用(§2.2) |
 | `window.main` | 独立原生窗口 | 托盘点开/聚焦;收到 `open` 刷新,`window.close` 停轮询;关窗不卸载 |
 | `window.pet` | 桌面宠物窗口 | 宠物组件;与浮卡实例经 `host.pet.get/set` 共享状态(专用) |
 | `message.renderer` | 每条助手消息下方 | 每消息一实例,props=`{messageId, role, review, execMode, kind, brief?}`(模式投影见 §3.1);无内容整块不渲染(见 §2.3) |
@@ -51,7 +49,7 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 规则:**只声明槽位,不控制位置/尺寸/主题**;`slots[].width/height`
 只是建议,宿主可忽略;`order` 决定同槽位内排序,`title` 是展示名。
 组件约束:组件名全局唯一且是合法标识符(不能带点);无模块级状态
-(状态放 setup 的 reactive);样式用主题令牌(§5),不自带配色;
+(状态放组件函数内的 reactive/signal);样式用主题令牌(§5),不自带配色;
 字号不小于 12。语法细节见 `references/tsx.md`。
 
 ## 2. 三种特殊形态
@@ -61,9 +59,12 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 宿主注册一个**常驻**槽位并每帧画一次,组件在里面直接用 `<Modal>` 包住自己:
 
 ```tsx
-<Modal a-model={state.open} width="560" padding="0" radius="12" background={theme.elevated}>
-  <Column gap="0">
-    <Row height="48" padding="0,16"><Text font-size="14" font-weight="600">我的面板</Text></Row>
+<Modal open={state.open} onChange={(open) => { state.open = open }}
+  style={{ width: 560, padding: 0, borderRadius: 12, background: theme().elevated }}>
+  <Column style={{ gap: 0 }}>
+    <Row style={{ height: 48, padding: "0,16" }}>
+      <Text style={{ fontSize: 14, fontWeight: 600 }}>我的面板</Text>
+    </Row>
     ...
   </Column>
 </Modal>
@@ -77,8 +78,8 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 
 | 槽位 | 形态 | 开 / 关 | 宿主给的逃生入口 |
 |---|---|---|---|
-| `page.main` | 接管右侧主区,侧栏保留 | `ctx.emitHost('page.open')` / `'page.close'` | 页顶「← 返回对话」 |
-| `drawer.right` | 右侧滑出 | `ctx.emitHost('drawer.open')` / `'drawer.close'` | 抽屉标题栏「×」 |
+| `page.main` | 接管右侧主区,侧栏保留 | `hostEvents.emit('page.open')` / `'page.close'` | 页顶「← 返回对话」 |
+| `drawer.right` | 右侧滑出 | `hostEvents.emit('drawer.open')` / `'drawer.close'` | 抽屉标题栏「×」 |
 
 1. **不抢占**:已被别的插件占用时,后到的 open 被拒(只打日志),用户正在看的页不会被换掉;
 2. **只有占用者能关自己**:对别人的槽位发 close 无效;
@@ -91,14 +92,14 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 
 ### 2.3 右侧信息栏(`panel.right`)与消息区浮动卡(`chat.overlay.top_right`)
 
-- 宿主列宽随窗口形态变(停靠列/覆盖侧页):插件应让卡**填满宿主宽度**(`fill`),不要写死任何像素宽度;
+- 宿主列宽随窗口形态变(停靠列/覆盖侧页):插件应让卡**填满宿主宽度**(不写死 width),不要写死任何像素宽度;
 - 一个插件最多一张卡;要多张就拆成多个插件,或在卡内自己分区。
 - **空状态分工(单源,别把两种口径混用)**:宿主不会替你判断「该不该
   显示」,按插件性质二选一——
 
   | 性质 | 没内容时 | 例 |
   |---|---|---|
-  | 随数据出现的 ambient 提示:有数据才有意义,没数据出现就是噪声 | **整卡不渲染**(条件写内层,根元素不能带 `a-if`,如 `total > 0` 才画) | `chat.overlay.top_right` 任务浮卡、`message.renderer` 回顾行、只在非零时有意义的统计徽标 |
+  | 随数据出现的 ambient 提示:有数据才有意义,没数据出现就是噪声 | **整卡不渲染**(用 `<Show when={total > 0}>` 包住内容) | `chat.overlay.top_right` 任务浮卡、`message.renderer` 回顾行、只在非零时有意义的统计徽标 |
   | 用户显式安装的面板/入口:用户要靠它知道功能在、怎么触发、结果在哪看 | **整卡常驻+空状态文案**(写清怎么产生第一份内容) | 全栈检查面板(scaffold 生成,「还没有结果:让机器人跑一次 <工具>」)、纯 ui 卡片、整页/抽屉里的列表空态 |
 
   判断句:没内容时用户需不需要知道它在、怎么触发?需要 → 常驻空
@@ -122,13 +123,15 @@ UI 插件把 `.tsx` 组件（ada_t 路线 A 受限 TSX）放进桌面宿主(`ada
 ```
 
 ```tsx
-setup(props, ctx) {
-  ctx.on('command', function (payload) {
+import { onEvent } from "mygo/go"
+
+export default function ExportCmd() {
+  onEvent("plugin.<插件 id>.command", (payload: any) => {
     // payload = { component: 'ExportCmd', session: {id, botId, execMode, kind, brief?} }
-    if (payload.component !== 'ExportCmd') return
-    // 执行:开自己的 dialog.layer/page.main,或调 host.* 服务
+    if (payload.component !== "ExportCmd") return
+    // 执行:开自己的 dialog.layer/page.main,或 host.dispatch 调 host.* 服务
   })
-  return { theme: ctx.theme() }
+  return null
 }
 ```
 
@@ -146,27 +149,22 @@ setup(props, ctx) {
   触发失败宿主 toast 明示,成功 toast 报已触发——执行结果
   由插件自己的界面或收件箱(§3.2)反馈,不要指望面板替你
   展示进度;
-- `ctx.emitHost('command', …)` **不受支持**(command 是宿主
-  →插件的回调,不是插件→宿主事件),发了只会在宿主日志里
-  被明示拒绝;
+- `hostEvents.emit('command', …)` **不受支持**(command 是宿主
+  →插件的回调,不是插件→宿主事件),发了只会在宿主日志里被明示拒绝;
 - 指令贡献是权限面:新增/改标题相对已同意基线算扩大,
   consent 重新问(见 SKILL §六.4),agent 不能自批。
 
 ## 3. 能力白名单(默认拒绝)
 
-- `ctx.api.call(service, method, ...)` 先查 `plugin.json` 的 `ui.capabilities`;
+- `host.dispatch("host.<服务>.<方法>", ...)` 先查 `plugin.json` 的 `ui.capabilities`(宿主逐调用复核,调用方身份 Go 侧绑定不可伪造);
 - 命中规则:精确 `host.bots.list`,或通配 `host.*` / `host.*.append` / `*`;
-- 未命中直接抛异常(JS 侧 try/catch;事件处理器里的越权进运行时日志):
-
-```
-surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabilities 声明)
-```
+- 未命中 Promise reject(JS 侧 `.catch`/`try await`;事件处理器里的越权进宿主日志)。`ada check` 静态核对 dispatch 字面量与声明对齐,漏声明在校验期就点名。
 
 `ada_chat` 当前暴露的服务全集。分级:**通用**=普通插件可声明使用;
 **专用**=内置插件的通道,声明了能调但形状随内置插件演进,新插件不要
 依赖(登记在这里是为了声明时能查合法值、拼错能对照)。调用写法:
-`ctx.api.call('host', 'sessions.current')`(同步,只做内存级快操作)、
-慢任务 `await ctx.api.callAsync('host', 'chat.send', {...})`。
+`await host.dispatch("host.sessions.current")`——dispatch 一律异步,
+初始状态为空、数据到了再填;方法名即能力名。
 
 通用:
 
@@ -216,8 +214,8 @@ surface: 插件 hello 无能力调用 host.secret(需在 plugin.json 的 capabil
 | `host.pty.methods` + `host.pty.*` | pty-console 终端(动态方法族) |
 | `host.computer.*` | computer-use 操作界面(动态方法族) |
 
-宿主服务在 **JS loop 上同步执行**:只做内存级快操作。慢任务在服务内部
-立即返回,再用事件把结果推回插件。
+宿主服务只做内存级快操作;慢任务在服务内部立即返回,再用事件把结果
+推回插件。dispatch 有按信任等级的调用频率限额,轮询类调用自己节流。
 
 ### 3.1 模式感知只读投影(execMode / kind / brief)
 
@@ -263,7 +261,7 @@ where 过滤(契约目标内容不广播,见 `references/fullstack.md`)。
 内容。与 toast 的区别:toast 瞬时消失,收件箱留痕且合并。
 
 ```ts
-ctx.api.call('host', 'inbox.record', {
+await host.dispatch("host.inbox.record", {
   pluginId: 'my-plugin',      // 写自己的 id(可省略):宿主以分发绑定的调用方身份为准核对,不一致拒绝
   kind: 'export-done',        // 本地 kind,宿主落成 plugin:my-plugin/export-done
   key: 'job-42',              // 去重键:同插件同 key 只记一次;缺省不去重
@@ -297,7 +295,7 @@ ctx.api.call('host', 'inbox.record', {
 贡献一段自己的内容,排在宿主判定段之后、恒标「· 插件 <id>」:
 
 ```ts
-ctx.api.call('host', 'report.section', {
+await host.dispatch("host.report.section", {
   pluginId: 'my-plugin',       // 写自己的 id(可省略),宿主以调用方身份核对
   title: '导出明细',            // ≤40 字,不能用宿主段名
   lines: ['共 3 个文件', '耗时 2 秒'],
@@ -329,8 +327,8 @@ ctx.api.call('host', 'report.section', {
 上下文。插件可以注册自己的段,拼在内置 8 段**全部之后**:
 
 ```ts
-// 1) 先注册声明(常驻槽位组件 setup 里做一次即可)
-ctx.api.call('host', 'preamble.register', {
+// 1) 先注册声明(常驻槽位组件挂载时做一次即可)
+await host.dispatch("host.preamble.register", {
   pluginId: 'my-plugin',
   name: 'project-ctx',   // kebab-case,插件内唯一
   band: 'context',       // 顺序带:context(内置段后) / tail(最后)
@@ -338,7 +336,7 @@ ctx.api.call('host', 'preamble.register', {
   // order: 0,           // 同带排序,缺省 0
 })
 // 2) 预提交文本(内容变化时再 set;空文本=撤回)
-ctx.api.call('host', 'preamble.set', {
+await host.dispatch("host.preamble.set", {
   pluginId: 'my-plugin', name: 'project-ctx',
   // sessionId: 123,     // 缺省/0=全部会话;>0 只对该会话(优先)
   text: '项目约定:提交前跑全量测试',
@@ -395,23 +393,24 @@ beginTurn 正在 UI 线程同步回调必然死锁;agent 侧反向通道也
 
 | 方向 | 写法 | 实际事件名 |
 |---|---|---|
-| 宿主 → 插件 | `app.EmitTo("hello", "ping", p)` ↔ 组件 `ctx.on('ping', fn)` | `plugin.hello.ping` |
-| 插件 → 宿主 | 组件 `ctx.emitHost('page.open', p)` ↔ 宿主 `OnPluginEvent` | `plugin.hello.page.open` |
+| 宿主 → 插件 | 组件 `onEvent('plugin.<id>.ping', fn)`(从 `mygo/go` 导入) | `plugin.<id>.ping` |
+| 插件 → 宿主 | 组件 `hostEvents.emit('page.open', p)` | `plugin.<id>.page.open`(宿主按绑定身份加前缀) |
 
-- 宿主 → 插件的已知事件(`ctx.on`):`open`(托盘/入口打开:弹窗类自己弹、
-  整页/抽屉/独立窗口刷新)、`close`(整页/抽屉被收回,清内部 open 状态)、
-  `window.close`(独立窗口关闭,停轮询)、`command`(输入区指令被选中,带 `{component, session}`,见 §2.4)、
-  `bus.event`(总线有新消息,只带
-  订阅 id 与队列深度,正文用 `host.bus.poll` 拉)、`bot.menu`(右键菜单
-  选中,带机器人信息)、`session`(当前会话切换,或其模式/契约变化;
-  载荷 `{id,title,execMode,kind,brief?}`,见 §3.1)、`todo`/`usage`/
-  `review`(当前会话计划/用量/回顾变化,载荷同 `host.todo.get` 等);
-  `chat.result`/`pet.style` 是宠物专用事件。
-- 插件 → 宿主的已知事件(`ctx.emitHost`):`page.open`/`page.close`、
-  `drawer.open`/`drawer.close`;其余 emitHost 事件宿主不处理,不要自创
-  (`command` 尤其不是 emitHost 事件,见 §2.4)。
-- `ctx.on` **自动**只订阅自己命名空间的事件;插件之间默认不能通信(需要协作由宿主中转);
-- `ctx.emit` 只用于插件内部组件树(父组件),不出插件。
+- 宿主 → 插件的已知事件(订阅名一律带 `plugin.<自己的 id>.` 前缀):
+  `open`(托盘/入口打开:弹窗类自己弹、整页/抽屉/独立窗口刷新)、
+  `close`(整页/抽屉被收回,清内部 open 状态)、`window.close`
+  (独立窗口关闭,停轮询)、`command`(输入区指令被选中,带
+  `{component, session}`,见 §2.4)、`bus.event`(总线有新消息,只带
+  订阅 id 与队列深度,正文用 `host.bus.poll` 拉)、`bot.menu`
+  (右键菜单选中,带机器人信息)、`session`(当前会话切换,或其模式/
+  契约变化;载荷 `{id,title,execMode,kind,brief?}`,见 §3.1)、
+  `todo`/`usage`/`review`(当前会话计划/用量/回顾变化,载荷同
+  `host.todo.get` 等);`chat.result`/`pet.style` 是宠物专用事件。
+- 插件 → 宿主的已知事件(`hostEvents.emit`,只写事件名):
+  `page.open`/`page.close`、`drawer.open`/`drawer.close`;其余事件
+  宿主不处理,不要自创(`command` 尤其不是 emit 事件,见 §2.4)。
+- 插件之间默认不能通信(事件名空间按插件隔离,需要协作由宿主中转);
+  组件树内父子通信用回调 prop,不走事件。
 - **全栈数据通道**:agent 侧工具与面板之间没有直连,走宿主总线——工具
   `bus.publish` 到 `topic/<id>/result`,面板 `host.bus.subscribe` 订
   `topic/<id>/#`、收到 `bus.event` 通知后 `host.bus.poll` 拉正文。
@@ -420,17 +419,19 @@ beginTurn 正在 UI 线程同步回调必然死锁;agent 侧反向通道也
 
 ## 5. 主题
 
-宿主通过 `SetTheme(tokens)` 下发扁平令牌,组件用 `ctx.theme()` 读:
+宿主经 theme 信号下发扁平令牌 JSON,组件用 `useSignal("theme")` 读:
 
-```ts
-const theme = ctx.theme()   // 令牌全集见下
-ctx.theme('fg')             // 单个令牌;缺失返回 ''
-return { theme, state }
+```tsx
+import { useSignal } from "mygo/go"
+const [themeRaw] = useSignal("theme")
+const theme = () => JSON.parse(themeRaw() || "{}")
+// 样式里读 theme() 自动跟踪明暗切换:
+<Column style={{ background: theme().panel }}>
+  <Text style={{ color: theme().fg }}>标题</Text>
+</Column>
 ```
 
-- 返回的是**实时只读视图**(Proxy),明暗切换后已挂载的组件立刻按新令牌换色;
-- 模板里绑定：`background={theme.panel}`、`color={theme.fg}`（或显式 `a-bind:`）；
-- 不要自带一套配色；`export const style` 样式令牌仍可用，令牌按组件隔离。
+- 不要自带一套配色;语义色用令牌,明暗切换后已挂载组件自动换色。
 - 令牌全集:颜色 `dark`(bool)/`bg`/`panel`/`elevated`/`fg`/`muted`/
   `tertiary`/`accent`/`accentHover`/`accentBg`/`accentText`/`border`/
   `error`/`errorText`/`errorBg`/`success`/`successText`/`successBg`/
@@ -442,15 +443,13 @@ return { theme, state }
 
 ## 6. 已知限制
 
-- **组件名全局唯一**:不能与宿主或其它插件重名(模板按标签名查注册表);需要前缀时用 default export 的
-  `name: 'HelloCard'` 命名并在文件名/清单中保持一致（组件名必须是合法标识符，不能含点号）；
-- **插件不能 Expose 自己的服务**:插件 → 宿主只走 `ctx.emitHost` 或宿主暴露的服务;
+- **组件名在清单内唯一**:`ui.components` 声明的组件名对应同名 `.tsx` 文件(default export 函数组件),必须是合法标识符,不能含点号;同名多份源码打包/装载报错;
+- **插件不能 Expose 自己的服务**:插件 → 宿主只走 `hostEvents.emit` 或宿主暴露的服务;
 - **无运行时权限隔离**:宿主暴露的每个服务都是潜在攻击面,服务实现要自己校验输入;
 - **没有文件监听热载**:保存 `.tsx` 不自动生效,改完显式调
   `plugin_activate`,桌面收到激活通知后自动重扫换新版(宿主内部先
   预编译校验再卸载旧版装新版,编译失败保留旧面板),不用手动
   Unload、不用重开窗口;通知未达时插件列表手动刷新。重扫是卸载
-  重装,不要依赖 setup 状态跨换版保留(`references/tsx.md` 的
-  data-only 状态保留只适用于 adat watch 开发热载,不是桌面重扫);
+  重装,不要依赖组件状态跨换版保留;
 - **`deps` 不自动解析**:装载顺序由宿主决定;
 - 同一窗口的多个插件弹窗没有统一 z-order,由宿主与插件约定。

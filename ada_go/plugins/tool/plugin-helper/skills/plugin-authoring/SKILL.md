@@ -27,12 +27,12 @@ version: 2.0.0
 
 ## 零、先直接交付(避免调查空转)
 
-- **规范和一份参考足够开始。** 常规插件不需要逆查 `ada_chat`/`ada_t` 宿主源码、包内编译后的 `.module.js`/`.plan.json` 或历史会话日志；用户的位置/交互描述不精确时，从下表的现成槽位或接口里选最接近的一个，写完在交付里说明边界，不要为“更完美的位置”反复推演。
-- **先生成，再改生成物，再验证。** 常见 UI 插件读本技能 → `references/ui-plugin.md` → 有语法缺口才读 `references/tsx.md` → `plugin_scaffold shape=ui`(或 `fullstack`)生成 → 改生成物里的 `ui/<Entry>.tsx` 与清单 → `adat plugin build -write` + `verify` → 交付。目标是前几个工具步骤内写出文件，不把整仓扫描、编译产物阅读或重复 `plan_show`/`git status` 当作进度。
+- **规范和一份参考足够开始。** 常规插件不需要逆查 `ada_chat` 宿主源码、包内编译后的 `.module.js`/`.plan.json` 或历史会话日志；用户的位置/交互描述不精确时，从下表的现成槽位或接口里选最接近的一个，写完在交付里说明边界，不要为“更完美的位置”反复推演。
+- **先生成，再改生成物，再验证。** 常见 UI 插件读本技能 → `references/ui-plugin.md` → 有语法缺口才读 `references/tsx.md` → `plugin_scaffold shape=ui`(或 `fullstack`)生成 → 改生成物里的 `ui/<Entry>.tsx` 与清单 → `ada check` 校验(发布打包再 `ada pack`)→ 交付。目标是前几个工具步骤内写出文件，不把整仓扫描、编译产物阅读或重复 `plan_show`/`git status` 当作进度。
 - **查文件先分工,再动手。** 在会话工作区内找定义、相关实现、调用点,先用 `search_code`(代码索引,语义/符号检索);找确切字符串、或查工作区外的路径,用 `search_files`;读已知文件用 `read_file`,看目录用 `list_dir`。`search_code` **只覆盖会话工作区**:宿主源码等工作区外目录查不到,查不到不等于不存在,不要据此下结论,也不要为摸宿主源码反复扫仓——常规插件读本技能与一份参考就够。索引不可用时它会明确报错,届时回退 `search_files`,不要反复重试索引。`run_shell` 只用于构建、校验、测试或真正需要程序执行的步骤，不用 `Get-ChildItem`/`Get-Content`/`Select-String` 代替文件工具；PowerShell 输出中文乱码通常是控制台编码，不代表文件损坏；无 `head` 用
 `Select-Object -First`，原生命令 stderr 触发的 RemoteException 不是
 命令失败，判读以输出的「结果:」行与退出码为准（见 pitfalls §2）。
-- **只修真实失败。** `adat render` 在 headless 环境没有宿主服务，`host.*` 调用出现“服务未注册”或错误树是预期，不是插件 setup 的 bug；以 `plugin build -write`、`plugin verify` 和宿主重装为准，不因此追读宿主主题/服务实现。
+- **只修真实失败。** `ada check` 是静态校验、不挂桌面宿主，`host.*` 调用只核对 `ui.capabilities` 声明对齐；以 `ada check`、`ada pack` 和宿主重装为准，不因此追读宿主主题/服务实现。
 - **部署边界如实说明。** 生成/改完调 `plugin_activate(dir=<目录>)` 动态装配，工具下一轮对话可见；权限面扩大返回 pending_consent 时把权限面告诉用户、等桌面插件列表同意后再调一次，agent 不能自己批准。UI 面板由桌面收到激活通知后自动重扫装载（通知未达时插件列表手动刷新/点【启用】或重启桌面也可）；不要杀掉承载当前会话的 `ada_chat.exe`，也不要翻进程树/日志来确认部署。只有任务明确要求时才修改/重编宿主。
 
 ## 一、先别写代码:三问定归属
@@ -208,31 +208,34 @@ export function apply(ctx, config) {
 }
 ```
 
-`ui/HelloCard.tsx`（受限 TSX 路线 A：静态 JSX 外观 + setup，不是 React；旧 `.aui` 已移除）:
+`ui/HelloCard.tsx`（ada_tsx 真 TSX：default export 函数组件直接 return JSX，不是 React、没有虚拟 DOM）:
 
 ```tsx
-import { reactive } from "ada:surface"
+import { Column, Text, reactive } from "mygo/ui"
+import { host, useSignal } from "mygo/go"
 
-export default {
-  name: "HelloCard",
-  setup(props, ctx) {
-    const theme = ctx.theme()
-    const state = reactive({ title: ctx.api.call("host", "sessions.current").title || "" })
-    return { theme, state }
-  },
+export default function HelloCard() {
+  const [themeRaw] = useSignal("theme")
+  const theme = () => JSON.parse(themeRaw() || "{}")
+  const state = reactive({ title: "" })
+  // dispatch 异步:初始为空,数据到了再填;方法名即 ui.capabilities 声明。
+  host.dispatch("host.sessions.current").then((s: any) => { state.title = s?.title || "" })
+  return (
+    <Column style={{ padding: 10, gap: 6, borderRadius: 8, background: theme().panel }}>
+      <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>当前会话</Text>
+      <Text style={{ fontSize: 12, color: theme().muted }}>{state.title}</Text>
+    </Column>
+  )
 }
-
-export const template = (
-  <Column fill padding="10" gap="6" radius="8" background={theme.panel}>
-    <Text font-size="12" font-weight="600" color={theme.fg}>当前会话</Text>
-    <Text font-size="12" color={theme.muted}>{state.title}</Text>
-  </Column>
-)
 ```
 
-组件文件是标准 `.tsx`，`export const template = (JSX)` 静态降级到 RenderPlan，其余 TS 是 setup；
-可选导出 `style`（模板字符串，class 令牌）与 `i18n`（JSON 对象字面量）。只写真实控件词表/属性，
-表达式用 `{…}` 绑定；完整规则见 `references/tsx.md`。
+组件文件是标准 `.tsx`：元素/原语从 `mygo/ui` 导入，宿主面从 `mygo/go`
+导入（`host.dispatch`/`onEvent`/`useSignal`/`hostEvents`），裸 import 只许
+`mygo/ui`、`mygo/go`、`mygo/app` 与相对路径。`ui/ada-plugin.d.ts` 是作者面
+类型声明（dispatch 方法联合类型来自 `ui.capabilities`，能力变化后
+`ada pack -types` 重新生成）。旧 ada_t 模板语法（`ada:surface`、
+`export const template`、`a-if`/`a-bind`、`ctx.api`）已失效，`ada check`
+会报错并给迁移口径；完整规则见 `references/tsx.md`。
 
 纯 UI 插件**不参与** agent 装配(计划期报 `ui-plugin`),只装桌面侧;
 `ui.capabilities` 是桌面服务白名单,纯 `kind:"ui"` 另写 `caps:["ui"]`。
@@ -282,27 +285,22 @@ go run ./cmd/ada check --preset <preset文件>                       # 整份组
      preset 与每项理由)/`planOk`/`capsOk`/`compileOk`/`notes`/
      `placement`(落点判定)。脚本判读用 `ok` + 三个 *Ok,不要解析中文行。
    - 报错对照见 `references/pitfalls.md`。
-3. UI 侧编译与校验。**adat 来源**:adat 只在源码仓 `ada_t` 模块里,
-   **发行包 bin 里没有 adat**,机器人工作区通常也没有 ada_t 源码。
-   有源码仓时在 `ada_t` 目录执行下面的命令(`<插件目录>` 相对 ada_t,
-   如 `../ada_go/examples/fullstack-check`);**没有源码时不要自建/
-   不要 go build 一个 adat**——靠 `plugin_activate`+桌面重扫装载
-   源码形态 .tsx 验证,产物预编译是打包/发布环节的事,交付时明说
-   「UI 未经 adat 预编译,桌面按源码装载」。
+3. UI 侧校验与打包。源码形态（有 .tsx 无产物）桌面按源码装载，
+   改完 `plugin_activate` + 桌面重扫即可看；`ada check` 静态核对
+   作者面（旧语法/裸 import/组件文件）与 `ui.capabilities` 对齐。
+   发布打包用 `ada pack`（发行包 bin/ada.exe 同参数）：
 
 ```powershell
-# 在 ada_t 模块目录执行;lint/render 目标是 ui 目录,build 目标是插件目录,verify 目标是 ui 目录
-go run ./cmd/adat lint <插件目录>/ui -entry <入口组件>   # 只有编译诊断,不落盘;多组件时 -entry 必填
-go run ./cmd/adat plugin build <插件目录> -write        # 预编译产物与 ui.digest 一起写回清单
-go run ./cmd/adat plugin verify <插件目录>/ui           # 只校验产物摘要,不验新旧
-go run ./cmd/adat render <插件目录>/ui -entry <入口组件> # headless 首帧树;host.* 未注册是预期
+# 在 ada_go 目录执行(发行包里用 bin/ada.exe,参数相同)
+go run ./cmd/ada pack <插件目录> -types                 # format 3 产物(ui.moebc+ui.manifest.json)+回写 ui.digest+生成 d.ts
+go run ./cmd/ada pack <插件目录> -key <ed25519 私钥文件> -key-id <密钥名>  # 打包并签名(plugin.sig.json format 3)
+go run ./cmd/ada verify <插件目录> -keys <密钥文件> -require-signature     # 只校验不安装
 ```
 
-   判读:`lint` 成功输出 `OK: 入口组件 X,共 N 个组件`;目标传成插件
-   目录会报「没有 .tsx 组件文件」。`verify` 在没 build 过时报读不到
-   `ui.manifest.json`——先 build;verify 通过只说明摘要对得上,不说明
-   产物是最新源码编的,改了 .tsx 必须重新 build -write,不要手改产物。
-   adat 退出码:0 成功、1 编译/运行错误、2 用法错误。
+   判读：`ada pack` 成功行 `已打包: <id>@<版本>(format 3)` + 组件表 +
+   `uiDigest:`；旧语法/未声明能力/组件缺失直接报错且不产半成品。
+   改了 .tsx 重新 `ada pack`，不要手改产物；未签名发布按
+   third-party 计。旧 format 2 产物与旧签名已失效，须重新打包签名。
 4. **调 `plugin_activate` 生效**:agent 侧在运行中的机器人进程内动态
    装配(新插件挂载、已装配热重载),工具下一轮可见;面板由桌面收到
    激活通知后自动重扫挂载(未达时手动刷新/重启也可)。时序:生成→
@@ -345,13 +343,13 @@ go run ./cmd/adat render <插件目录>/ui -entry <入口组件> # headless 首�
 - [ ] 失败/拒绝路径用例验过:单独 `--smoke` 给坏参数,smoke 对 error
       判失败(退出码 1)时「失败行+可读文案」即该用例通过证据,单独
       记录不混算(§六.2);检查结论不通过走 ok+结论,冒烟应通过;
-- [ ] `ada check <目录>` 通过,有工具再 `--smoke`;UI/全栈有 ada_t
-      源码才跑 `adat plugin build -write`+`verify`,无源码靠
-      activate+桌面重扫源码装载并明说未预编译(§六.3);
+- [ ] `ada check <目录>` 通过,有工具再 `--smoke`;UI/全栈靠
+      activate+桌面重扫源码装载验证,发布打包跑 `ada pack`(+签名)
+      并 `ada verify`(§六.3);
 - [ ] 业务结论用 `status:"ok"` 返回,error 只给调用本身失败(检查类尤其);
 - [ ] 全栈:正文 ≤4000 rune、pluginId/主题两侧逐字一致、四处声明齐;
 - [ ] 已调 plugin_activate 并按六态收尾(§六.4);未验证边界如实写
-      (无 adat 预编译/无真实宿主/未真机看面板,哪项没验写哪项);
+      (无 format 3 打包/无真实宿主/未真机看面板,哪项没验写哪项);
 - [ ] 文档(范围/配置/事件/错误码/边界):内置仓写
       `ada_go/docs/<id>.md`,扫描层外部插件写目录自带 `README.md`,
       不要自创工作区 `docs/`;

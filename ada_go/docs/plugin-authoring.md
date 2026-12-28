@@ -2,7 +2,7 @@
 
 > 这篇讲**原理与边界**(为什么这样分、信任与落点、动态装配状态机、已知限制)。
 > **怎么做**(配方、合法值表、报错对照)单源在技能,见下;**查全集与判读**
-> (ada/adat 全部子命令、反向方法与 host.* 登记机制、Go 内核契约指针)在
+> (ada 全部子命令、反向方法与 host.* 登记机制、Go 内核契约指针)在
 > [plugin-api-reference.md](plugin-api-reference.md)。同一事实只一处手写,
 > 另一处引用。
 > 模型侧分两级取:`plugin_guide` 工具给速览
@@ -219,9 +219,10 @@ plugins/<id>/
   （否则整个 agent 装配失败）；它的界面能力只由 `ui.capabilities` 表达（如 `pty-console`）。
 - `kind:"ui"` 表示纯界面；它不能出现在 agent preset（计划期报 `ui-plugin`），
   但可以装进桌面安装根。
-- 产物：`go run ./cmd/adat plugin build <dir> -write`（写 `ui/` 与 `ui.digest`）；
-  校验：`go run ./cmd/adat plugin verify <dir>/ui`。发布包默认不带 `.tsx` 源码。
-  adat 全部子命令与判读见 [plugin-api-reference.md](plugin-api-reference.md) §2。
+- 产物：`go run ./cmd/ada pack <dir> [-types]`（format 3：`ui/ui.moebc` +
+  `ui/ui.manifest.json`，回写 `ui.digest`）；签名加 `-key <私钥> -key-id <名>`；
+  校验：`go run ./cmd/ada verify <dir>`。发布包默认不带 `.tsx` 源码。
+  ada 全部子命令与判读见 [plugin-api-reference.md](plugin-api-reference.md) §1。
 
 ### 3.2 信任等级与五级落点（原理）
 
@@ -567,7 +568,7 @@ TS 插件的每次调用（`apply`、工具、事件/后台监听、`waterfall`�
    **不用改 preset**。只有把插件目录写进某份 preset 时才用
    `plugin_preset` / 手改 preset 的 `plugins`+`enable`/`disable`。
 3. 改完先校验（命令见下）：`ada check <目录>`，有工具的再
-   `--smoke`；UI/全栈另跑 `adat plugin build -write` + `verify`。
+   `--smoke`；UI/全栈发布打包另跑 `ada pack` + `ada verify`。
 4. **调 `plugin_activate(dir=<目录>)` 生效**（§5.2）：运行中的机器人
    进程内动态装配，不用重启、不用改 preset；返回 `pending_consent`
    时把权限面告诉用户，等桌面插件列表行内同意后再调一次续跑
@@ -584,8 +585,8 @@ go run ./cmd/ada check <插件集合目录>                              # 逐�
 go run ./cmd/ada check --preset <preset>                           # 整份组合计划/能力(不拼最小集,不能冒烟)
 go run ./cmd/ada plan --preset <preset>      # 清单与顺序
 go run ./cmd/ada inspect --preset <preset>   # fiber / 服务 / effect / 装饰器链
-go run ../ada_t/cmd/adat plugin build <插件目录> -write   # 编译 UI 产物并写 ui.digest
-go run ../ada_t/cmd/adat plugin verify <插件目录>/ui      # 校验 UI 产物摘要
+go run ./cmd/ada pack <插件目录> -types                   # format 3 打包并写 ui.digest + 生成 d.ts
+go run ./cmd/ada verify <插件目录>                        # 校验产物/摘要/签名
 ```
 
 单目录 `ada check` 按清单 `inject`/`host` 自动拼最小 preset（必需
