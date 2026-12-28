@@ -30,11 +30,17 @@ const msgDemoJSON = `{
   }
 }`
 
-const msgDemoTSX = `export const template = (
-<Column gap="2">
-    <Text a-if={props.review}>{props.review.reason}</Text>
-  </Column>
-)
+const msgDemoTSX = `import { Column, Show, Text } from "mygo/ui"
+
+export default function MsgRow(props: any) {
+  return (
+    <Column style={{ gap: 2 }}>
+      <Show when={props.review}>
+        <Text>{props.review.reason}</Text>
+      </Show>
+    </Column>
+  )
+}
 `
 
 // messageSlotApp 造两条带不同回顾结果的助手消息,并装载一个把 reason 画出来的
