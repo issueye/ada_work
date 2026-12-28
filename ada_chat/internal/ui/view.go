@@ -191,13 +191,21 @@ type UI struct {
 	subPanelRetained *subPanelBridge
 	subPanelSendKey  string
 	subPanelDraft    string
-	// inspectorOpen/inspectorTab 是检查器壳(信息架构批1):
-	// 宽窗右侧单一停靠列、窄窗底部 sheet,三页签运行/产出/
-	// 能力恒定存在。默认关,开合与页签只记运行期状态;
-	// 异常/新产出只亮头部徽标,不自动弹开。
-	inspectorOpen     bool
-	inspectorTab      int
-	inspectorRetained *inspectorBridge
+	// inspectorOpen/inspectorTab 是检查器壳(信息架构批1,
+	// 浮动弹窗批改可收起浮动卡片):三页签运行/产出/能力
+	// 恒定存在,浮于对话之上不挤压对话列。默认关,开合与
+	// 页签只记运行期状态;异常/新产出只亮头部徽标,不自动
+	// 弹开。inspectorCollapsed 是胶囊收起态(open 仍真,
+	// 只剩右上胶囊入口);inspectorFloat* 是浮卡右/上偏移
+	// 与宽高(0=默认),拖动/缩放写回,收起/关闭/重开记住。
+	inspectorOpen      bool
+	inspectorCollapsed bool
+	inspectorTab       int
+	inspectorRetained  *inspectorBridge
+	inspectorFloatR    float32
+	inspectorFloatT    float32
+	inspectorFloatW    float32
+	inspectorFloatH    float32
 	// routeOptionsOpen 是输入区路由 chip 的改道展开行(批3,
 	// 内联展开不弹窗);草稿/会话变化时由快照口径自然收起。
 	routeOptionsOpen bool

@@ -1,14 +1,15 @@
 package ui
 
-// 检查器 retained 视图(信息架构批1 壳+批2 内容):三页签
-// 恒定存在,宽窗右侧单一停靠列 360px(骨架 Row 末列入流),
-// 窄窗底部 sheet 入流在消息区与输入区之间(队列与输入区在
-// sheet 之下可达,不覆盖)。运行页签:当前轮次+计划任务
-// (含 overlay 插件槽)+子代理列表+轮次详情/协作入口+
-// header_action 插件槽;产出页签:产出文件清单+工作台四
-// 文件合并单滚动;能力页签:技能/工具/插件+记忆块入口+
-// panel.right 插件槽。旧壳整删,内容只在此出现。
-// 中性灰阶单靛蓝,圆角 ≤6,不弹窗套弹窗。
+// 检查器 retained 视图(信息架构批1 壳+批2 内容,浮动
+// 弹窗批改承载):三页签恒定存在,展开态是浮于对话之上的
+// 可收起卡片(宽窄窗同形态,不挤压对话列;标题拖动条移动、
+// 右下角拖动缩放,几何记住),收起态只剩右上胶囊入口,
+// ✕ 完全关闭;旧停靠列/底部 sheet 已整删。运行页签:当前
+// 轮次+计划任务(含 overlay 插件槽)+子代理列表+轮次详情/
+// 协作入口+header_action 插件槽;产出页签:产出文件清单+
+// 工作台四文件合并单滚动;能力页签:技能/工具/插件+记忆块
+// 入口+panel.right 插件槽。旧壳整删,内容只在此出现。
+// 中性灰阶单靛蓝,不弹窗套弹窗。
 
 import (
 	"fmt"
@@ -27,51 +28,212 @@ import (
 	"ada_chat/internal/ui/rkit"
 )
 
-// dockView 是宽窗右侧停靠列(对话骨架 Row 末列)。
-func (br *inspectorBridge) dockView(u *UI) {
-	tk := br.Tk
-	ui.Column().Style(s.Width(inspectorWidth), s.NoShrink(true),
-		s.Height(s.Fill), s.MinHeight(0), s.Justify(s.Start),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			return s.Of(s.Background(t.BgContainer),
-				s.BorderWidth(style.Pad(0, 0, 0, 1)),
-				s.BorderColor(t.BorderSecondary),
-				s.BorderStyle(s.Solid))
-		})).Children(func() {
-		br.body(u, tk, false)
+// floatView 是检查器浮动承载(对话列相对定位区内绝对
+// 定位,覆盖消息区不进布局):展开态浮卡、收起态右上胶囊,
+// 关闭态不画。几何走快照绑定,拖动/缩放写回宿主记住值,
+// 节点不随几何变化重建(重建吞点击)。
+func (br *inspectorBridge) floatView(u *UI) {
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.Open && v.Collapsed
+	}, func() {
+		br.capsuleView(u)
+	})
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.Open && !v.Collapsed
+	}, func() {
+		br.cardView(u)
 	})
 }
 
-// sheetView 是窄窗底部 sheet:入流占消息区下半,顶部把手+
-// 发丝线,圆角 6;其下是队列与输入区,不被覆盖。
-func (br *inspectorBridge) sheetView(u *UI) {
+// capsuleView 是收起态胶囊:右上浮动入口,带当前页签与
+// 活跃/异常徽标(异常优先红/琥珀,不藏),点击展开浮卡。
+func (br *inspectorBridge) capsuleView(u *UI) {
 	tk := br.Tk
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Percent(45)),
-		s.NoShrink(true), s.MinHeight(0), s.Justify(s.Start),
+	ui.ButtonBase().Label("展开检查器").OnClick(func() {
+		u.openInspector(u.inspectorTab)
+		br.inv()
+	}).Style(
+		s.Position(s.Absolute), s.Right(inspectorFloatMargin),
+		s.Top(12), s.ZIndex(5), s.Radius(16), s.NoShrink(true),
+		s.MinHeight(32), s.PaddingX(space2XL), s.Gap(spaceMD),
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Justify(s.Center), s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
-			return s.Of(s.Background(t.BgContainer),
-				s.BorderWidth(style.Pad(1, 0, 0, 0)),
-				s.BorderColor(t.BorderSecondary),
-				s.BorderStyle(s.Solid),
-				s.Radius(6))
-		})).Children(func() {
-		ui.Row().Style(s.Justify(s.Center), s.NoShrink(true),
-			s.Padding(style.Pad(spaceMD, 0, 0, 0))).Children(func() {
-			ui.Box().Style(s.Width(36), s.Height(4), s.Radius(2),
-				rkit.Bg(tk, func(t *theme.Tokens) s.Color {
-					return t.Border
+			return s.Of(s.Background(t.Text),
+				s.TextColor(t.BgContainer),
+				s.Shadow(s.BoxShadow{Y: 6, Blur: 18,
+					Color: s.Hex("#000000").Alpha(0.22)}),
+				s.Hover(s.Background(t.TextSecondary)))
+		}),
+	).Children(func() {
+		ui.Text(func() string {
+			v := br.Snap.Get()
+			if v == nil {
+				return "检查器"
+			}
+			label := "检查器 · " + inspectorTabLabels[v.Tab]
+			if v.Run.Anomaly > 0 {
+				label += " 异常 " + strconv.Itoa(v.Run.Anomaly)
+			} else if v.Run.ActiveSubs > 0 {
+				label += " " + strconv.Itoa(v.Run.ActiveSubs)
+			}
+			return label
+		}).Style(s.FontSize(12), s.FontWeight(s.Weight(600)),
+			s.SingleLine(true))
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil &&
+				(v.Run.Anomaly > 0 || v.Run.ActiveSubs > 0)
+		}, func() {
+			ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4),
+				s.NoShrink(true),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					if v := br.Snap.Get(); v != nil &&
+						v.Run.Anomaly > 0 {
+						if v.Run.AnomalyTone >= 2 {
+							return s.Background(t.Error)
+						}
+						return s.Background(t.Warning)
+					}
+					return s.Background(t.Success)
 				}))
 		})
-		br.body(u, tk, true)
 	})
 }
 
-// body 是检查器本体:页签行(运行/产出/能力恒定)+当前
-// 页签内容。页签切换只改宿主状态,快照下一帧折算。
-func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens],
-	sheet bool) {
+// cardView 是展开态浮卡:阴影圆角卡片覆盖对话,顶部拖动
+// 条移动、右下角手柄缩放;本体三页签同旧检查器内容。
+func (br *inspectorBridge) cardView(u *UI) {
+	tk := br.Tk
+	ui.Column().Label("检查器浮动卡片").Style(
+		s.Position(s.Absolute), s.ZIndex(5), s.NoShrink(true),
+		s.Justify(s.Start), s.Overflow(s.Clip), s.Radius(10),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			attrs := []s.Attr{
+				s.Background(t.BgElevated), s.TextColor(t.Text),
+				s.BorderWidth(style.Pad(1)),
+				s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid),
+				s.Shadow(s.BoxShadow{Y: 10, Blur: 28,
+					Color: s.Hex("#000000").Alpha(0.20)}),
+			}
+			if v := br.Snap.Get(); v != nil {
+				f := v.Float
+				attrs = append(attrs, s.Right(f.Right),
+					s.Top(f.Top), s.Width(f.W), s.Height(f.H))
+			}
+			return s.Of(attrs...)
+		}),
+	).OnClick(func() {}).Children(func() {
+		br.dragStrip(u, tk)
+		br.body(u, tk)
+		br.resizeHandle(u)
+	})
+}
+
+// dragStrip 是浮卡顶部拖动条:按下记起点与当前几何,拖动
+// 改右/上偏移并钳在容器内,写回宿主记住值。
+func (br *inspectorBridge) dragStrip(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
+	var startX, startY, startR, startT float32
+	dragging := false
+	ui.Row().Label("拖动检查器").Style(
+		s.NoShrink(true), s.Height(16), s.Width(s.Fill),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorMove),
+	).OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button == 0 {
+				dragging = true
+				startX, startY = ev.Window.X, ev.Window.Y
+				f := br.snap().Float
+				startR, startT = f.Right, f.Top
+			}
+		case ui.PointerMove:
+			if dragging {
+				f := br.snap().Float
+				u.inspectorFloatR = clampInspectorFloat(
+					startR-(ev.Window.X-startX), 8,
+					f.ContainerW-f.W-8)
+				u.inspectorFloatT = clampInspectorFloat(
+					startT+(ev.Window.Y-startY), 8,
+					f.ContainerH-f.H-8)
+				br.inv()
+			}
+		default:
+			dragging = false
+		}
+	}).Children(func() {
+		ui.Box().Style(s.Width(36), s.Height(4), s.Radius(2),
+			rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+				return t.Border
+			}))
+	})
+}
+
+// resizeHandle 是浮卡右下角缩放手柄:拖动改宽高,右偏移
+// 随宽同步(右下角跟随指针),钳在限幅与容器内。
+func (br *inspectorBridge) resizeHandle(u *UI) {
+	var startX, startY, startW, startH, startR float32
+	dragging := false
+	ui.Box().Label("缩放检查器").Style(
+		s.Position(s.Absolute), s.Right(0), s.Bottom(0),
+		s.Width(20), s.Height(20), s.ZIndex(6),
+		s.Cursor(s.CursorResizeNWSE),
+	).OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button == 0 {
+				dragging = true
+				startX, startY = ev.Window.X, ev.Window.Y
+				f := br.snap().Float
+				startW, startH, startR = f.W, f.H, f.Right
+			}
+		case ui.PointerMove:
+			if dragging {
+				f := br.snap().Float
+				dx := ev.Window.X - startX
+				maxW := inspectorFloatMaxW
+				if f.ContainerW-16 < maxW {
+					maxW = f.ContainerW - 16
+				}
+				w := clampInspectorFloat(startW+dx,
+					inspectorFloatMinW, maxW)
+				u.inspectorFloatW = w
+				// 右下角跟随:宽增多少右偏移减多少,钳住
+				// 左缘不跑出容器。
+				u.inspectorFloatR = clampInspectorFloat(
+					startR-(w-startW), 8, f.ContainerW-w-8)
+				u.inspectorFloatH = clampInspectorFloat(
+					startH+(ev.Window.Y-startY),
+					inspectorFloatMinH, f.ContainerH-f.Top-8)
+				br.inv()
+			}
+		default:
+			dragging = false
+		}
+	}).Children(func() {
+		// 右下角点阵把手:可发现的缩放 affordance。
+		for _, p := range [][2]float32{{13, 5}, {9, 9}, {5, 13}, {13, 13}} {
+			ui.Box().Style(s.Position(s.Absolute),
+				s.Right(p[0]), s.Bottom(p[1]),
+				s.Width(3), s.Height(3), s.Radius(2),
+				rkit.Bg(br.Tk, func(t *theme.Tokens) s.Color {
+					return t.TextQuaternary
+				}))
+		}
+	})
+}
+
+// body 是检查器本体:页签行(运行/产出/能力恒定+收起/关闭)
+// +当前页签内容。页签切换只改宿主状态,快照下一帧折算。
+func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
 		s.Justify(s.Start)).Children(func() {
 		ui.Row().Style(s.NoShrink(true), s.Align(s.Center),
@@ -85,9 +247,12 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens],
 					br.tabButton(u, tk, tab, label)
 				}
 			})
+			plainTextButtonRetained(tk, "— 收起", func() {
+				u.collapseInspector()
+				br.inv()
+			})
 			rkit.IconButton(tk, lucide.X(), "关闭检查器", false, func() {
-				u.inspectorOpen = false
-				u.subPanelSendKey = ""
+				u.closeInspector()
 				br.inv()
 			})
 		})

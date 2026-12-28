@@ -164,8 +164,8 @@ func TestHeaderActionSlotInInspectorRunTab(t *testing.T) {
 	waitText(t, tt, "插件动作")
 	waitText(t, tt, "头部动作卡片")
 	rect, ok := tt.Find("头部动作卡片")
-	if !ok || rect.X < 820 {
-		t.Fatalf("header_action 卡应在检查器停靠列内: rect=%+v ok=%v",
+	if !ok || rect.X < 768 {
+		t.Fatalf("header_action 卡应在检查器浮卡内: rect=%+v ok=%v",
 			rect, ok)
 	}
 	if err := tt.Click("关闭检查器"); err != nil {

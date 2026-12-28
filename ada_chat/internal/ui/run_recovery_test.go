@@ -150,7 +150,12 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
-	// 点一键恢复：发出带幂等键的续跑轮次，提示摘掉。
+	// 收起浮卡为胶囊后点一键恢复(浮卡覆盖对话右侧):
+	// 发出带幂等键的续跑轮次，提示摘掉。
+	if err := tt.Click("— 收起"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("一键恢复"); err != nil {
 		t.Fatal(err)
 	}

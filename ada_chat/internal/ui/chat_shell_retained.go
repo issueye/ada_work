@@ -1,12 +1,13 @@
 package ui
 
 // 对话骨架真保留式(批 E 第五轮):欢迎空态、标题栏下发丝线、
-// 状态条、消息区+输入区布局、检查器停靠列/底部 sheet、
+// 状态条、消息区+输入区布局、检查器浮动卡片/胶囊、
 // 回到底部浮钮。标题栏/消息流/输入区各自的 retained 视图
 // 直接挂进本骨架;宿主帧只折算各桥快照并挂本骨架一处。
-// 检查器宽窗右侧单一停靠列 360px,窄窗底部 sheet 入流在
-// 输入区之上;旧子代理/工作台/能力/右上浮层壳已整删
-// (信息架构批2),内容只在检查器三页签内。
+// 检查器是可收起浮动卡片覆盖对话(宽窄窗同形态,不挤压
+// 对话列;旧停靠列/底部 sheet 已整删),旧子代理/工作台/
+// 能力/右上浮层壳已整删(信息架构批2),内容只在检查器
+// 三页签内。
 
 import (
 	"math"
@@ -56,10 +57,9 @@ type chatShellSnapshot struct {
 	WorkbenchStepOpen map[string]bool
 	// WorkbenchPreview 是「在工作台中预览」的非四文件覆盖态。
 	WorkbenchPreview *workbenchFileSnap
-	// InspectorDocked/Sheet 是检查器宽窗停靠列/窄窗底部
-	// sheet(信息架构批1,单一停靠位)。
-	InspectorDocked bool
-	InspectorSheet  bool
+	// InspectorFloat 是检查器浮动承载挂载开关(展开浮卡或
+	// 收起胶囊,形态由检查器快照决定;对话列恒全宽)。
+	InspectorFloat bool
 	// StatusBar 是头部下状态条(执行中/最新轮异常),空闲 nil。
 	StatusBar *statusBarSnap
 }
@@ -113,15 +113,12 @@ func workbenchHasContent(content string) bool {
 func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	br := u.chatShellBridge()
 	br.hostCtx = c
-	winW, _ := c.Size()
 	snap := &chatShellSnapshot{
 		SidebarOpen: u.sidebarOpen,
 		CreateLabel: u.createButtonLabel(),
 		ScrollAway:  u.scrollAway,
-		// 检查器单一停靠位:宽窗停靠列、窄窗底部 sheet。
-		InspectorDocked: u.inspectorOpen && winW >= subPanelNarrowBelow,
-		InspectorSheet: u.inspectorOpen && winW > 0 &&
-			winW < subPanelNarrowBelow,
+		// 检查器浮动承载:展开浮卡/收起胶囊都挂,关闭不挂。
+		InspectorFloat: u.inspectorOpen,
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasSession = true
@@ -265,7 +262,8 @@ func (br *chatShellBridge) welcomeRetained(u *UI, tk *ui.Signal[*theme.Tokens]) 
 }
 
 func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	// 标题栏铺满整张卡,下面消息+输入框+检查器停靠列。
+	// 标题栏铺满整张卡,下面消息+输入框全宽;检查器浮卡/
+	// 胶囊绝对定位覆盖其上,不进布局不挤压对话列。
 	ui.Column().Style(
 		s.Grow(1), s.MinHeight(0), s.MinWidth(0),
 		s.Position(s.Relative), s.Justify(s.Start),
@@ -273,45 +271,35 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 		u.chatHeaderBridge().view(u)
 		rkit.Divider(tk)
 		br.statusBarRetained(u, tk)
-		ui.Row().Style(
-			s.Grow(1), s.MinHeight(0), s.Align(s.Stretch),
+		ui.Column().Style(
+			s.Grow(1), s.MinHeight(0), s.MinWidth(0),
+			s.Position(s.Relative), s.Justify(s.Start),
 		).Children(func() {
+			// 消息区:相对定位锚住回到底部浮钮与检查器浮卡,
+			// 绝对定位不进布局、不挤动消息与输入框。任务
+			// 插件卡在检查器运行页签,不再悬浮遮挡消息(批2)。
 			ui.Column().Style(
-				s.Grow(1), s.MinWidth(0), s.Justify(s.Start),
+				s.Grow(1), s.MinHeight(0), s.Align(s.Center),
+				s.Position(s.Relative), s.Justify(s.Start),
 			).Children(func() {
-				// 消息区:相对定位锚住回到底部浮钮,绝对定位
-				// 不进布局、不挤动消息与输入框。任务插件卡在
-				// 检查器运行页签,不再悬浮遮挡消息(批2)。
 				ui.Column().Style(
-					s.Grow(1), s.MinHeight(0), s.Align(s.Center),
-					s.Position(s.Relative), s.Justify(s.Start),
+					s.Grow(1), s.MinHeight(0),
+					s.Width(conversationWidth), s.MaxWidth(s.Percent(100)),
+					s.Justify(s.Start),
 				).Children(func() {
-					ui.Column().Style(
-						s.Grow(1), s.MinHeight(0),
-						s.Width(conversationWidth), s.MaxWidth(s.Percent(100)),
-						s.Justify(s.Start),
-					).Children(func() {
-						u.transcriptBridge().view(u)
-					})
-					br.scrollToEndRetained(u, tk)
+					u.transcriptBridge().view(u)
 				})
-				// 窄窗检查器底部 sheet 入流:其下是队列与
-				// 输入区,不被覆盖(信息架构批1)。
+				br.scrollToEndRetained(u, tk)
+				// 检查器浮动承载(展开浮卡/收起胶囊):只覆盖
+				// 消息区,队列与输入区在浮卡之下恒可达。
 				ui.Show(func() bool {
 					v := br.Snap.Get()
-					return v != nil && v.InspectorSheet
+					return v != nil && v.InspectorFloat
 				}, func() {
-					u.inspectorBridge().sheetView(u)
+					u.inspectorBridge().floatView(u)
 				})
-				u.composerBridge().view(u)
 			})
-			// 检查器宽窗单一停靠列 360px(旧停靠形态已整删)。
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.InspectorDocked
-			}, func() {
-				u.inspectorBridge().dockView(u)
-			})
+			u.composerBridge().view(u)
 		})
 	})
 }

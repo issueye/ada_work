@@ -24,10 +24,6 @@ import (
 	"ada_chat/internal/ui/rkit"
 )
 
-// subPanelNarrowBelow 是面板切底部 sheet 的窗口宽度断点,
-// 与侧栏窄轨/头部副标题同一口径(900)。
-const subPanelNarrowBelow = 900
-
 type subPanelRow struct {
 	View     SubagentView
 	SendOpen bool
@@ -75,7 +71,7 @@ func (u *UI) subagentPanel(c *hostui.Context) {
 				View:     v,
 				SendOpen: u.subPanelSendKey == v.Key && v.Key != "",
 			})
-			if u.inspectorOpen && u.inspectorTab == inspectorTabRun &&
+			if u.inspectorExpanded() && u.inspectorTab == inspectorTabRun &&
 				v.Active() {
 				c.MarkSpinnerActive()
 			}

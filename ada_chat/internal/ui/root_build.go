@@ -139,7 +139,7 @@ func (u *UI) routeMount(c *hostui.Context, route string) {
 		u.footerMount()
 		return
 	}
-	// 主工作区:侧栏 + 主区(检查器停靠列在对话骨架内)。
+	// 主工作区:侧栏 + 主区(检查器浮卡在对话骨架内覆盖)。
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		u.sidebarMount(c)
 		switch {

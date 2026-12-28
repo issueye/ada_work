@@ -1,7 +1,7 @@
 package ui
 
 // 轮次详情下钻真保留式(信息架构批3):旧详情弹窗整删,
-// 正文迁入检查器运行页签下钻(360 停靠列/窄窗 sheet 单栏,
+// 正文迁入检查器运行页签下钻(浮卡单栏,
 // 右栏分段改折叠行不挤叠)。顶部返回运行+轮次选择器可
 // 切换本会话各轮;先回复/契约/计划或汇报体(结论/待办/
 // 核对验证折叠/改动产物风险/插件段/用量)/全量过程时间线/
@@ -183,7 +183,7 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 		u.closeTurnDetail()
 		return
 	}
-	if !u.inspectorOpen || u.inspectorTab != inspectorTabRun {
+	if !u.inspectorExpanded() || u.inspectorTab != inspectorTabRun {
 		u.bgTickAt = time.Time{}
 		return
 	}
@@ -224,7 +224,7 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 	} else {
 		u.bgTickAt = time.Time{}
 	}
-	// 下钻在 360 停靠列/sheet 单栏:恒单栏折叠形态。
+	// 下钻在检查器浮卡单栏:恒单栏折叠形态。
 	br.Push(u.bgExecSnapshotOf(sess, msg, false), tk)
 	if msg.Streaming {
 		c.MarkSpinnerActive()

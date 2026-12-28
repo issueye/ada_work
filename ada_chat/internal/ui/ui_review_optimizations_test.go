@@ -240,7 +240,7 @@ func TestLogClearRequiresDangerConfirmation(t *testing.T) {
 }
 
 // TestShortcutsFireWithInspectorDock 守住检查器非模态语义：
-// 能力页签在停靠列内展开时对话未被遮罩，Ctrl/⌘+K 仍可
+// 能力页签在浮卡内展开时对话未被遮罩，Ctrl/⌘+K 仍可
 // 把焦点送到侧栏搜索框(旧覆盖抽屉的模态语义已随入口迁移)。
 func TestShortcutsFireWithInspectorDock(t *testing.T) {
 	_, tt := capsApp(t)
@@ -249,7 +249,7 @@ func TestShortcutsFireWithInspectorDock(t *testing.T) {
 	tt.Key(mods, key)
 	tt.Frame()
 	if !tt.Focused("搜索对话") {
-		t.Fatal("检查器停靠非模态，Ctrl/⌘+K 应可聚焦侧栏搜索")
+		t.Fatal("检查器浮卡非模态，Ctrl/⌘+K 应可聚焦侧栏搜索")
 	}
 	if err := tt.Click("关闭检查器"); err != nil {
 		t.Fatalf("关闭检查器失败: %v", err)
@@ -263,34 +263,33 @@ func TestShortcutsFireWithInspectorDock(t *testing.T) {
 	}
 }
 
-// TestCapsDockAlongsideChatOnWideWindow 守住检查器单一停靠列：
-// 能力页签在右侧 360px 真实布局列内，搜索框与对话发送区
-// 互不重叠，正文不被覆盖或裁切；普通宽度同为停靠列。
+// TestCapsDockAlongsideChatOnWideWindow 守住检查器浮卡承载：
+// 能力页签在右侧约 396px 浮卡内覆盖对话(对话列全宽不被
+// 挤压)，发送区在浮卡下方仍可达；普通宽度同为浮卡。
 func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	_, tt := capsAppAt(t, 1600, 900)
 	expandCaps(t, tt)
 	search, ok := tt.Access("搜索能力")
 	if !ok {
-		t.Fatalf("宽屏停靠能力栏缺少搜索框: %v", tt.AccessAll())
+		t.Fatalf("宽屏浮卡能力页签缺少搜索框: %v", tt.AccessAll())
 	}
-	// 侧栏 240 + 可伸缩对话 + 检查器固定 360 停靠列：
-	// 能力列应从约 x=1240 起。
+	// 浮卡右上锚定宽 396、右偏移 16:左缘约 1600-16-396=1188。
 	dockLeft := search.Bounds.X - 16 // 内容左右各 16 DIP 内边距
-	if dockLeft < 1230 || dockLeft > 1250 {
-		t.Fatalf("1600 宽时检查器应停靠为右侧 360px 列（左缘≈1240），得到 %.2f", dockLeft)
+	if dockLeft < 1178 || dockLeft > 1198 {
+		t.Fatalf("1600 宽时检查器应为右侧 396px 浮卡（左缘≈1188），得到 %.2f", dockLeft)
 	}
 	if search.Bounds.W < 300 {
-		t.Fatalf("停靠列内搜索框应占满约 328px 可读宽度，得到 %.2f", search.Bounds.W)
+		t.Fatalf("浮卡内搜索框应占满约 364px 可读宽度，得到 %.2f", search.Bounds.W)
 	}
 	send, ok := tt.AccessByRole(mygoui.RoleButton, "发送")
 	if !ok {
-		t.Fatal("停靠模式下对话应保持可见，发送按钮缺失")
+		t.Fatal("浮卡模式下对话应保持可见，发送按钮缺失")
 	}
-	if send.Bounds.X+send.Bounds.W > dockLeft {
-		t.Fatalf("对话发送区不应被停靠能力列盖住: send=%+v dockLeft=%.2f", send.Bounds, dockLeft)
+	if send.Bounds.Y < search.Bounds.Y {
+		t.Fatalf("对话发送区应在浮卡下方可达: send=%+v", send.Bounds)
 	}
 	if !tt.HasText("read_file") || !tt.HasText("shell_exec") {
-		t.Fatalf("停靠列应正常列出能力: %v", tt.Texts())
+		t.Fatalf("浮卡应正常列出能力: %v", tt.Texts())
 	}
 	// 关闭收敛到检查器页签行(旧能力栏页头已删)。
 	if _, ok := tt.AccessByRole(mygoui.RoleButton, "关闭检查器"); !ok {
@@ -299,12 +298,12 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	if _, ok := tt.AccessByRole(mygoui.RoleButton, "收起能力栏"); ok {
 		t.Fatal("旧能力栏页头关闭按钮应已删除")
 	}
-	shot(t, tt, "caps-docked-wide.png")
+	shot(t, tt, "caps-float-wide.png")
 
-	// 从宽屏停靠态进入设置：检查器属于对话工作区，应在整页设置上暂时退出，
-	// 不能突然变成一层遮罩压在设置上；返回对话后原停靠态自动恢复。
+	// 从宽屏浮卡态进入设置：检查器属于对话工作区，应在整页设置上暂时退出，
+	// 不能突然变成一层遮罩压在设置上；返回对话后原浮卡态自动恢复。
 	if err := tt.Click("设置 (Ctrl+,)"); err != nil {
-		t.Fatalf("从停靠态打开设置失败: %v", err)
+		t.Fatalf("从浮卡态打开设置失败: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("搜索设置") || !tt.HasText("个人资料") {
@@ -320,10 +319,10 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	tt.Frame()
 	restored, ok := tt.Access("搜索能力")
 	if !ok {
-		t.Fatalf("返回对话后检查器应恢复停靠: %v", tt.AccessAll())
+		t.Fatalf("返回对话后检查器应恢复浮卡: %v", tt.AccessAll())
 	}
 	if restored.Bounds.X < dockLeft-1 || restored.Bounds.X > dockLeft+32 {
-		t.Fatalf("恢复后应回到原停靠列位置: got X=%.2f want≈%.2f", restored.Bounds.X, dockLeft+16)
+		t.Fatalf("恢复后应回到原浮卡位置: got X=%.2f want≈%.2f", restored.Bounds.X, dockLeft+16)
 	}
 
 	if err := tt.Click("关闭检查器"); err != nil {
@@ -338,8 +337,8 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 		t.Fatal("收起后对话输入应仍可用")
 	}
 
-	// 普通 1180 宽同为 360 停靠列(≥900 不切 sheet):
-	// 搜索框在停靠列内,发送区在其左侧不被盖住。
+	// 普通 1180 宽同为 396 浮卡:左缘约 1180-16-396=768,
+	// 发送区在浮卡下方可达。
 	_, sheet := capsAppAt(t, 1180, 820)
 	expandCaps(t, sheet)
 	sheetSearch, ok := sheet.Access("搜索能力")
@@ -350,9 +349,9 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	if !ok {
 		t.Fatal("普通宽度发送按钮缺失")
 	}
-	if sheetDockLeft := sheetSearch.Bounds.X - 16; sheetDockLeft < 810 ||
-		sheetDockLeft > 830 || sheetSend.Bounds.X+sheetSend.Bounds.W > sheetDockLeft {
-		t.Fatalf("1180 宽应为 360 停靠列且不盖发送区: dockLeft=%.2f send=%+v",
+	if sheetDockLeft := sheetSearch.Bounds.X - 16; sheetDockLeft < 758 ||
+		sheetDockLeft > 778 || sheetSend.Bounds.Y < sheetSearch.Bounds.Y {
+		t.Fatalf("1180 宽应为 396 浮卡且发送区在卡下可达: dockLeft=%.2f send=%+v",
 			sheetDockLeft, sheetSend.Bounds)
 	}
 }

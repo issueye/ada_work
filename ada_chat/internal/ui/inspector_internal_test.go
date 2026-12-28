@@ -1,11 +1,13 @@
 package ui
 
-// 检查器守卫(批1 壳+批2 内容迁入):头部只剩「对话|看板」
-// 分段+检查器开关(徽标汇总活跃/异常)+ ··· 菜单;三页签
-// 恒定存在(空状态明示),默认关、记住页签,不自动弹开;
-// 产出清单+工作台同页签、能力重组(技能/工具/插件+记忆块
-// 入口,旧页头不存在)、旧浮层/停靠入口不双路;状态条执行
-// 中/异常显示、空闲不占位;窄窗底部 sheet 输入区可达。
+// 检查器守卫(批1 壳+批2 内容迁入,浮动弹窗批改承载):
+// 头部只剩「对话|看板」分段+检查器开关(徽标汇总活跃/
+// 异常)+ ··· 菜单;三页签恒定存在(空状态明示),默认关、
+// 记住页签,不自动弹开;产出清单+工作台同页签、能力重组
+// (技能/工具/插件+记忆块入口,旧页头不存在)、旧浮层/
+// 停靠入口不双路;状态条执行中/异常显示、空闲不占位;
+// 浮卡覆盖对话不挤压、胶囊收起、拖动缩放记住几何,窄窗
+// 同浮卡输入区可达。
 
 import (
 	"strings"
@@ -82,7 +84,7 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 		t.Fatalf("状态条应有停止本轮: %v", tt.Texts())
 	}
 
-	// 打开检查器:宽窗停靠列,运行页签装计划+子代理+详情入口。
+	// 打开检查器:展开浮卡覆盖对话,运行页签装计划+子代理+详情入口。
 	if err := tt.Click("检查器（3 个活跃）"); err != nil {
 		t.Fatalf("点检查器开关: %v", err)
 	}
@@ -93,9 +95,13 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 			u.inspectorOpen, u.inspectorTab)
 	}
 	shell := u.chatShellRetained.snap()
-	if !shell.InspectorDocked || shell.InspectorSheet {
-		t.Fatalf("宽窗应停靠列: docked=%v sheet=%v",
-			shell.InspectorDocked, shell.InspectorSheet)
+	if !shell.InspectorFloat || !u.inspectorExpanded() {
+		t.Fatalf("宽窗应展开浮卡: float=%v expanded=%v",
+			shell.InspectorFloat, u.inspectorExpanded())
+	}
+	if f := u.inspectorRetained.snap().Float; f.W != inspectorFloatDefaultW ||
+		f.Right != inspectorFloatMargin {
+		t.Fatalf("浮卡默认几何应右上 396 宽: %+v", f)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
@@ -172,25 +178,29 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 			u.inspectorOpen, u.inspectorTab)
 	}
 
-	// 窄窗:底部 sheet 同三页签,输入区在 sheet 之下可达。
+	// 窄窗:同浮卡覆盖对话,输入区仍可达,浮卡钳在容器内。
 	tt.Resize(700, 900)
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	shell = u.chatShellRetained.snap()
-	if !shell.InspectorSheet || shell.InspectorDocked {
-		t.Fatalf("窄窗应底部 sheet: docked=%v sheet=%v",
-			shell.InspectorDocked, shell.InspectorSheet)
+	if !shell.InspectorFloat || !u.inspectorExpanded() {
+		t.Fatalf("窄窗应同浮卡展开: float=%v expanded=%v",
+			shell.InspectorFloat, u.inspectorExpanded())
+	}
+	if f := u.inspectorRetained.snap().Float; f.W > f.ContainerW-16 ||
+		f.Right < 8 || f.Top < 8 {
+		t.Fatalf("窄窗浮卡应钳在容器内: %+v", f)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"运行 3", "产出", "能力"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("窄窗 sheet 应有页签 %q: %v", want, tt.Texts())
+			t.Fatalf("窄窗浮卡应有页签 %q: %v", want, tt.Texts())
 		}
 	}
 	if !strings.Contains(texts, "发消息") {
-		t.Fatalf("窄窗 sheet 下输入区应可达: %v", tt.Texts())
+		t.Fatalf("窄窗浮卡下输入区应可达: %v", tt.Texts())
 	}
-	shotInternal(t, tt, "inspector-sheet-narrow.png")
+	shotInternal(t, tt, "inspector-float-narrow.png")
 }
 
 func TestInspectorBadgeAnomalyAndStatusBarIdle(t *testing.T) {
@@ -335,16 +345,24 @@ func TestInspectorDetailDrillAnomalyAndEsc(t *testing.T) {
 		!strings.Contains(texts, "已中断") {
 		t.Fatalf("下钻应显异常轮: %q", texts)
 	}
-	// Esc 先退下钻回运行列表,检查器仍开;再 Esc 收检查器。
+	// Esc 先退下钻回运行列表,浮卡仍展开;再 Esc 收起为
+	// 胶囊;胶囊态再 Esc 完全关闭。
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if u.detailDrill || !u.inspectorOpen {
-		t.Fatalf("Esc 应先退下钻: drill=%v open=%v", u.detailDrill, u.inspectorOpen)
+	if u.detailDrill || !u.inspectorExpanded() {
+		t.Fatalf("Esc 应先退下钻: drill=%v expanded=%v",
+			u.detailDrill, u.inspectorExpanded())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !u.inspectorOpen || !u.inspectorCollapsed {
+		t.Fatalf("再 Esc 应收起为胶囊: open=%v collapsed=%v",
+			u.inspectorOpen, u.inspectorCollapsed)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if u.inspectorOpen {
-		t.Fatal("再 Esc 应收检查器")
+		t.Fatal("胶囊态 Esc 应完全关闭检查器")
 	}
 }
 
@@ -473,4 +491,102 @@ func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 	if !u.inspectorTickAt.IsZero() {
 		t.Fatalf("无活跃子代理应停定时链 tick=%v", u.inspectorTickAt)
 	}
+}
+
+// 浮卡收起/展开/拖动/缩放:收起只剩胶囊(带活跃徽标),
+// 胶囊点击展开;拖动条移动、右下角缩放写回记住几何,
+// 关闭重开位置尺寸页签都在;对话列不被挤压(浮卡覆盖)。
+func TestInspectorFloatCapsuleDragResize(t *testing.T) {
+	isolateStatePath(t)
+	a, _ := panelFixture(t)
+	u := New(a)
+	tt := hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	if err := tt.Click("检查器"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if !u.inspectorExpanded() {
+		t.Fatal("点检查器应展开浮卡")
+	}
+	// 收起为胶囊:浮卡内容不在,胶囊带页签与活跃数。
+	if err := tt.Click("— 收起"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !u.inspectorOpen || !u.inspectorCollapsed {
+		t.Fatalf("应收起为胶囊: open=%v collapsed=%v",
+			u.inspectorOpen, u.inspectorCollapsed)
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "检查器 · 运行 3") ||
+		strings.Contains(texts, "检查器页签 运行") {
+		t.Fatalf("胶囊应带活跃徽标且浮卡不画: %v", tt.Texts())
+	}
+	// 胶囊点击展开。
+	if err := tt.Click("展开检查器"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !u.inspectorExpanded() {
+		t.Fatal("点胶囊应展开浮卡")
+	}
+	// 拖动条向左下移动:右偏移与上偏移随之变化。
+	rect, ok := tt.Find("拖动检查器")
+	if !ok {
+		t.Fatalf("应有拖动条: %v", tt.Texts())
+	}
+	from := rect.Center()
+	tt.Drag(from, ui.Point{X: from.X - 120, Y: from.Y + 60})
+	tt.Frame()
+	if u.inspectorFloatR < 100 || u.inspectorFloatT < 50 {
+		t.Fatalf("拖动应写回偏移: R=%v T=%v",
+			u.inspectorFloatR, u.inspectorFloatT)
+	}
+	// 右下角缩放:向右下拖宽高变大。
+	rect, ok = tt.Find("缩放检查器")
+	if !ok {
+		t.Fatalf("应有缩放手柄: %v", tt.Texts())
+	}
+	from = rect.Center()
+	tt.Drag(from, ui.Point{X: from.X + 80, Y: from.Y + 40})
+	tt.Frame()
+	if u.inspectorFloatW <= inspectorFloatDefaultW ||
+		u.inspectorFloatH <= 0 {
+		t.Fatalf("缩放应写回宽高: W=%v H=%v",
+			u.inspectorFloatW, u.inspectorFloatH)
+	}
+	wantR, wantT := u.inspectorFloatR, u.inspectorFloatT
+	wantW, wantH := u.inspectorFloatW, u.inspectorFloatH
+	// 切页签后关闭重开:几何与页签记住。
+	if err := tt.Click("检查器页签 产出"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("关闭检查器"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if u.inspectorOpen {
+		t.Fatal("✕ 应完全关闭,胶囊也不留")
+	}
+	if strings.Contains(strings.Join(tt.Texts(), "\n"),
+		"检查器 · 产出") {
+		t.Fatalf("关闭后不应有胶囊: %v", tt.Texts())
+	}
+	if err := tt.Click("检查器"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !u.inspectorExpanded() || u.inspectorTab != inspectorTabOutput {
+		t.Fatalf("重开应展开并记住页签: tab=%d", u.inspectorTab)
+	}
+	if u.inspectorFloatR != wantR || u.inspectorFloatT != wantT ||
+		u.inspectorFloatW != wantW || u.inspectorFloatH != wantH {
+		t.Fatalf("重开应记住几何: R=%v T=%v W=%v H=%v",
+			u.inspectorFloatR, u.inspectorFloatT,
+			u.inspectorFloatW, u.inspectorFloatH)
+	}
+	shotInternal(t, tt, "inspector-float-wide.png")
 }

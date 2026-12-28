@@ -125,7 +125,12 @@ func TestRobotExecModeUI(t *testing.T) {
 			t.Fatalf("详情下钻不应显示 %q,实际: %q", notWant, texts)
 		}
 	}
-	// 点展开契约核对:下钻内展开逐项证据,不弹窗。
+	// 点展开契约核对:下钻内展开逐项证据,不弹窗。浮卡较矮,
+	// 折叠行在卡外时先滚入。
+	if r, ok := tt.Find("展开契约核对"); ok && r.Y > 520 {
+		tt.Scroll(r.X+r.W/2, 400, 0, r.Y-420)
+		tt.Frame()
+	}
 	if err := tt.Click("展开契约核对"); err != nil {
 		t.Fatal(err)
 	}

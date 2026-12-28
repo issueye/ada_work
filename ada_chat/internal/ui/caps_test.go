@@ -472,6 +472,11 @@ func TestCapsDrawerPluginDetailShowsToolsSkillsReadme(t *testing.T) {
 	if tt.HasText("# text-helper") {
 		t.Fatalf("默认应使用 Markdown 视图，不应显示 README.md 源码标记: %v", tt.Texts())
 	}
+	// 浮卡较矮,README 切换行在卡外时先滚入。
+	if r, ok := tt.Find("源码查看"); ok && r.Y > 520 {
+		tt.Scroll(r.X+r.W/2, 400, 0, r.Y-420)
+		tt.Frame()
+	}
 	if err := tt.Click("源码查看"); err != nil {
 		t.Fatalf("切换 README.md 源码查看失败: %v", err)
 	}

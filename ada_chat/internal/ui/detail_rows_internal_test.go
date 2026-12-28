@@ -194,8 +194,12 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 	// 下钻单栏:计划/工具/成本/任务图折叠行逐段展开。
 	expandFold := func(label string) {
 		t.Helper()
-		tt.Scroll(1100, 450, 0, 500)
-		tt.Frame()
+		// 浮卡比旧停靠列矮:折叠行在卡内可见时不滚动
+		// (滚过头会被下钻滚动区裁掉),低于卡底才滚入。
+		if r, ok := tt.Find(label); ok && r.Y > 560 {
+			tt.Scroll(1100, 450, 0, r.Y-400)
+			tt.Frame()
+		}
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("展开 %q: %v", label, err)
 		}
@@ -247,7 +251,7 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 	if tt.HasText("预期：后端今年工作分析清单") {
 		t.Fatal("任务图预期应默认折叠")
 	}
-	tt.Scroll(1100, 450, 0, 500)
+	tt.Scroll(1100, 450, 0, 300)
 	tt.Frame()
 	if err := tt.Click("子任务任务图展开 ›"); err != nil {
 		t.Fatal(err)

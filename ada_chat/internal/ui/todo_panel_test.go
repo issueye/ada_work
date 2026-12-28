@@ -89,9 +89,9 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 		t.Fatalf("计划步骤只应出现一份,实际 %d: %v", n, tt.Texts())
 	}
 	rect, ok := tt.Find("任务")
-	// 1180 窗检查器停靠列左缘 820,卡在列内不盖消息区。
-	if !ok || rect.X < 820 {
-		t.Fatalf("任务卡应在检查器停靠列内: rect=%+v ok=%v", rect, ok)
+	// 1180 窗检查器浮卡左缘约 768,卡在浮卡内。
+	if !ok || rect.X < 768 {
+		t.Fatalf("任务卡应在检查器浮卡内: rect=%+v ok=%v", rect, ok)
 	}
 	if _, ok := tt.Find("技能"); ok {
 		t.Fatal("头部旧技能入口应已移除")
