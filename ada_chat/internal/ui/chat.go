@@ -167,6 +167,10 @@ func (u *UI) chatHeaderAction(key string) {
 		u.todoOverlayOpen = !u.todoOverlayOpen
 	case "workbench":
 		u.workbenchOpen = !u.workbenchOpen
+		if u.workbenchOpen {
+			// 头部入口恒看四文件,清掉文件预览覆盖态。
+			u.workbenchPreview = ""
+		}
 	case "skills":
 		u.capsOpen = true
 		u.capsTab = 1

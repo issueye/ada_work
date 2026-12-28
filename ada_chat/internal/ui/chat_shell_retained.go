@@ -1,17 +1,22 @@
 package ui
 
 // 对话骨架真保留式(批 E 第五轮):欢迎空态、标题栏下发丝线、
-// 消息区+输入区布局、右上任务浮层插件槽、任务工作台只读浮层、
+// 消息区+输入区布局、右上任务浮层插件槽、任务工作台停靠面板、
 // 回到底部浮钮。任务/能力入口只在头部(批1 去右轨重复,右侧
 // 留给批2 子代理面板)。标题栏/消息流/输入区各自的
 // retained 视图直接挂进本骨架,不再各自经 宿主挂载 挂载;
 // 宿主帧只折算各桥快照并挂本骨架一处。批2 子代理面板宽窗
-// 停靠列挂在本骨架 Row 第三列,窄窗走覆盖 sheet。
+// 停靠列挂在本骨架 Row 第三列,窄窗走覆盖 sheet。工作台
+// (设计稿批2)宽窗右侧停靠面板入流、窄窗全宽抽屉覆盖,
+// 不再是右上小浮卡;只读口径不变。
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
@@ -36,13 +41,20 @@ const (
 	chatOverlayRightMargin float32 = 8
 )
 
-// workbenchPanelWidth 与任务浮层同宽,窄窗不挤正文(浮层覆盖)。
-const workbenchPanelWidth float32 = 360
+// workbenchPanelWidth 是宽窗停靠面板宽(入流,对话列收窄);
+// 窄窗(<900)全宽抽屉覆盖,不挤正文。
+const workbenchPanelWidth float32 = 400
 
 type workbenchFileSnap struct {
 	Name    string
+	Path    string
 	Content string
 	Exists  bool
+	// HasContent 表示有实质内容(去种子注释/标题后非空),
+	// 页签点标记;plan 是宿主快照恒不标。
+	HasContent bool
+	Size       int64
+	ModTime    time.Time
 }
 
 type chatShellSnapshot struct {
@@ -53,10 +65,17 @@ type chatShellSnapshot struct {
 	TodoOverlay   bool
 	OverlaySlot   string
 	WorkbenchOpen bool
+	// WorkbenchDocked/Narrow:宽窗停靠列/窄窗全宽抽屉。
+	WorkbenchDocked bool
+	WorkbenchNarrow bool
+	WorkbenchDir    string
+	WorkbenchFile   string
+	WorkbenchRaw    bool
+	Workbench       []workbenchFileSnap
+	// WorkbenchPreview 是「在工作台中预览」的非四文件覆盖态。
+	WorkbenchPreview *workbenchFileSnap
 	// SubPanelDocked 是子代理面板宽窗停靠列开合(批2)。
 	SubPanelDocked bool
-	WorkbenchFile  string
-	Workbench      []workbenchFileSnap
 }
 
 type chatShellBridge struct {
@@ -88,7 +107,22 @@ func (br *chatShellBridge) snap() *chatShellSnapshot {
 	return &chatShellSnapshot{}
 }
 
-// prepareChatShell 折算骨架快照:工作台文件只在浮层开着时读,
+// workbenchHasContent 判断工作台文件有无实质内容:去掉
+// HTML 注释、标题行与空行后还有正文才算(种子模板不标点)。
+func workbenchHasContent(content string) bool {
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") ||
+			strings.HasPrefix(line, "<!--") ||
+			strings.HasSuffix(line, "-->") {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// prepareChatShell 折算骨架快照:工作台文件只在面板开着时读,
 // 插件槽只带成员 id 串。
 func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	br := u.chatShellBridge()
@@ -104,17 +138,62 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasSession = true
-		if u.workbenchOpen && u.App.HasTaskWorkbench(sess.BotID, sess.ID) {
-			files := u.App.ReadTaskWorkbench(sess.BotID, sess.ID)
-			if u.workbenchFile == "" && len(files) > 0 {
-				u.workbenchFile = files[0].Name
-			}
+		hasWB := u.App.HasTaskWorkbench(sess.BotID, sess.ID)
+		if u.workbenchOpen && (hasWB || u.workbenchPreview != "") {
+			dir := u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
 			snap.WorkbenchOpen = true
+			snap.WorkbenchDocked = winW >= subPanelNarrowBelow
+			snap.WorkbenchNarrow = !snap.WorkbenchDocked
+			snap.WorkbenchDir = dir
+			snap.WorkbenchRaw = u.workbenchRaw
+			if hasWB {
+				files := u.App.ReadTaskWorkbench(sess.BotID, sess.ID)
+				if u.workbenchFile == "" {
+					// 默认落 deliverable(产物证据),缺失退首个。
+					u.workbenchFile = files[0].Name
+					for _, f := range files {
+						if f.Name == "deliverable.md" && f.Exists {
+							u.workbenchFile = f.Name
+						}
+					}
+				}
+				for _, f := range files {
+					fs := workbenchFileSnap{
+						Name: f.Name, Content: f.Content,
+						Exists: f.Exists,
+						Path:   filepath.Join(dir, f.Name),
+					}
+					if f.Name != "plan.md" {
+						fs.HasContent = f.Exists &&
+							workbenchHasContent(f.Content)
+					}
+					if st, err := os.Stat(fs.Path); err == nil {
+						fs.Size, fs.ModTime = st.Size(), st.ModTime()
+					}
+					snap.Workbench = append(snap.Workbench, fs)
+				}
+			}
 			snap.WorkbenchFile = u.workbenchFile
-			for _, f := range files {
-				snap.Workbench = append(snap.Workbench, workbenchFileSnap{
-					Name: f.Name, Content: f.Content, Exists: f.Exists,
-				})
+			if u.workbenchPreview != "" {
+				pv := &workbenchFileSnap{
+					Name: filepath.Base(u.workbenchPreview),
+					Path: u.workbenchPreview,
+				}
+				if st, err := os.Stat(pv.Path); err == nil && !st.IsDir() {
+					pv.Exists = true
+					pv.Size, pv.ModTime = st.Size(), st.ModTime()
+					if raw, err := os.ReadFile(pv.Path); err == nil {
+						pv.Content = string(raw)
+						if len(pv.Content) > 64<<10 {
+							pv.Content = pv.Content[:64<<10] +
+								"\n…(文件过长,只读预览已截断,全文在文件里)"
+						}
+					}
+				}
+				snap.WorkbenchPreview = pv
+				if snap.WorkbenchDir == "" || !hasWB {
+					snap.WorkbenchDir = filepath.Dir(pv.Path)
+				}
 			}
 		}
 	}
@@ -180,41 +259,58 @@ func (br *chatShellBridge) welcomeRetained(u *UI, tk *ui.Signal[*theme.Tokens]) 
 }
 
 func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	// 标题栏铺满整张卡,下面只放消息 + 输入框。能力清单在宽屏
-	// 是主 Row 的第三列(由 Root 在同级追加);普通窗口才以带
-	// 遮罩侧页覆盖本卡片。
-	u.chatHeaderBridge().view(u)
-	rkit.Divider(tk)
-	ui.Row().Style(
-		s.Grow(1), s.MinHeight(0), s.Align(s.Stretch),
+	// 标题栏铺满整张卡,下面消息+输入框+停靠面板。相对定位
+	// 锚住窄窗工作台全宽抽屉(覆盖标题栏以下整区)。
+	ui.Column().Style(
+		s.Grow(1), s.MinHeight(0), s.MinWidth(0),
+		s.Position(s.Relative), s.Justify(s.Start),
 	).Children(func() {
-		ui.Column().Style(
-			s.Grow(1), s.MinWidth(0), s.Justify(s.Start),
+		u.chatHeaderBridge().view(u)
+		rkit.Divider(tk)
+		ui.Row().Style(
+			s.Grow(1), s.MinHeight(0), s.Align(s.Stretch),
 		).Children(func() {
-			// 消息区:相对定位锚住右上浮层与回到底部浮钮,
-			// 两者绝对定位不进布局、不挤动消息与输入框。
 			ui.Column().Style(
-				s.Grow(1), s.MinHeight(0), s.Align(s.Center),
-				s.Position(s.Relative), s.Justify(s.Start),
+				s.Grow(1), s.MinWidth(0), s.Justify(s.Start),
 			).Children(func() {
+				// 消息区:相对定位锚住右上浮层与回到底部浮钮,
+				// 两者绝对定位不进布局、不挤动消息与输入框。
 				ui.Column().Style(
-					s.Grow(1), s.MinHeight(0),
-					s.Width(conversationWidth), s.MaxWidth(s.Percent(100)),
-					s.Justify(s.Start),
+					s.Grow(1), s.MinHeight(0), s.Align(s.Center),
+					s.Position(s.Relative), s.Justify(s.Start),
 				).Children(func() {
-					u.transcriptBridge().view(u)
+					ui.Column().Style(
+						s.Grow(1), s.MinHeight(0),
+						s.Width(conversationWidth), s.MaxWidth(s.Percent(100)),
+						s.Justify(s.Start),
+					).Children(func() {
+						u.transcriptBridge().view(u)
+					})
+					br.scrollToEndRetained(u, tk)
+					br.chatOverlayRetained(u)
 				})
-				br.scrollToEndRetained(u, tk)
-				br.chatOverlayRetained(u)
-				br.workbenchRetained(u, tk)
+				u.composerBridge().view(u)
 			})
-			u.composerBridge().view(u)
+			// 工作台宽窗停靠列入流(对话列收窄),子代理停靠在其后。
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.WorkbenchDocked
+			}, func() {
+				br.workbenchDockRetained(u, tk)
+			})
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.SubPanelDocked
+			}, func() {
+				u.subPanelBridge().dockView(u)
+			})
 		})
+		// 窄窗工作台全宽抽屉:覆盖标题栏以下整区,关闭回对话。
 		ui.Show(func() bool {
 			v := br.Snap.Get()
-			return v != nil && v.SubPanelDocked
+			return v != nil && v.WorkbenchNarrow
 		}, func() {
-			u.subPanelBridge().dockView(u)
+			br.workbenchDrawerRetained(u, tk)
 		})
 	})
 }
@@ -280,90 +376,364 @@ func (br *chatShellBridge) chatOverlayRetained(u *UI) {
 	})
 }
 
-// workbenchRetained 是任务工作台只读浮层:顶栏「工作台」展开,
-// 消息区右上浮卡内按四文件页签只读查看 plan/notes/errors/
-// deliverable。只读不编辑,弹窗深度 0(浮层页内展开)。
-func (br *chatShellBridge) workbenchRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	ui.Show(func() bool {
+// workbenchDockRetained 是宽窗右侧停靠面板(入流,高度撑满,
+// 左发丝线分界);workbenchDrawerRetained 是窄窗全宽抽屉
+// (覆盖标题栏以下整区)。两者共用 workbenchBodyRetained。
+func (br *chatShellBridge) workbenchDockRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	ui.Column().Style(
+		s.Width(workbenchPanelWidth), s.NoShrink(true),
+		s.Height(s.Fill), s.MinHeight(0), s.Justify(s.Start),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(s.Background(t.BgContainer),
+				s.BorderWidth(style.Pad(0, 0, 0, 1)),
+				s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid))
+		}),
+	).Children(func() {
+		br.workbenchBodyRetained(u, tk)
+	})
+}
+
+func (br *chatShellBridge) workbenchDrawerRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	ui.Column().Style(
+		s.Position(s.Absolute), s.Left(0), s.Right(0),
+		s.Top(chatHeaderHeight+1), s.Bottom(0), s.ZIndex(4),
+		s.Justify(s.Start),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Background(t.BgContainer)
+		}),
+	).Children(func() {
+		br.workbenchBodyRetained(u, tk)
+	})
+}
+
+// workbenchDirDisplay 路径行展示形:工作台目录只留
+// data/tasks/session-N/ 尾段,其余目录原样+尾斜杠。
+func workbenchDirDisplay(dir string) string {
+	slash := filepath.ToSlash(dir)
+	if i := strings.Index(slash, "/data/tasks/"); i >= 0 {
+		return slash[i+1:] + "/"
+	}
+	return slash + "/"
+}
+
+// workbenchTabLabel 页签名:四文件去 .md(plan/notes/errors/
+// deliverable),预览文件用全名。
+func workbenchTabLabel(name string) string {
+	return strings.TrimSuffix(name, ".md")
+}
+
+// workbenchBodyRetained 是停靠面板本体:头部「任务工作台」+
+// 打开目录/关闭、路径行、四文件页签(有内容点标记)+预览页签、
+// 渲染/原文切换+复制/打开文件、正文滚动(Markdown 渲染复用
+// markdownRetained,deliverable 默认渲染)、底部文件元信息。
+// 只读不编辑,弹窗深度 0。
+func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	ui.DynamicOn(func() string {
 		v := br.Snap.Get()
-		return v != nil && v.WorkbenchOpen
-	}, func() {
-		ui.DynamicOn(func() string {
-			v := br.Snap.Get()
-			if v == nil {
-				return ""
+		if v == nil {
+			return ""
+		}
+		var b strings.Builder
+		b.WriteString(v.WorkbenchDir + "\x00" + v.WorkbenchFile +
+			"\x00" + strconv.FormatBool(v.WorkbenchRaw))
+		for _, f := range v.Workbench {
+			b.WriteString("\x00" + f.Name + "\x00" +
+				strconv.FormatBool(f.Exists) + "\x00" +
+				strconv.FormatBool(f.HasContent) + "\x00" + f.Content)
+		}
+		if v.WorkbenchPreview != nil {
+			b.WriteString("\x00preview\x00" + v.WorkbenchPreview.Path +
+				"\x00" + v.WorkbenchPreview.Content)
+		}
+		return b.String()
+	}, func(string) {
+		snap := br.snap()
+		// 当前文件:预览覆盖态优先,否则选中页签。
+		var cur *workbenchFileSnap
+		if snap.WorkbenchPreview != nil {
+			cur = snap.WorkbenchPreview
+		} else {
+			for i := range snap.Workbench {
+				if snap.Workbench[i].Name == snap.WorkbenchFile {
+					cur = &snap.Workbench[i]
+				}
 			}
-			var b strings.Builder
-			b.WriteString(v.WorkbenchFile)
-			for _, f := range v.Workbench {
-				b.WriteString("\x00" + f.Name + "\x00" +
-					strconv.FormatBool(f.Exists) + "\x00" + f.Content)
+			if cur == nil && len(snap.Workbench) > 0 {
+				cur = &snap.Workbench[0]
 			}
-			return b.String()
-		}, func(string) {
-			snap := br.snap()
-			ui.Column().Style(
-				s.Position(s.Absolute), s.Top(chatOverlayTopMargin),
-				s.Right(chatOverlayRightMargin), s.ZIndex(3),
-				s.Width(workbenchPanelWidth), s.MaxWidth(s.Percent(92)),
-				s.Gap(spaceSM), s.NoShrink(true), s.Padding(style.Pad(spaceLG)),
-				s.Radius(design.RadiusDialog), s.Justify(s.Start),
+		}
+		ui.Column().Style(
+			s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
+			s.Justify(s.Start),
+		).Children(func() {
+			// 头部
+			ui.Row().Style(
+				s.Align(s.Center), s.Gap(spaceMD), s.NoShrink(true),
+				s.Padding(style.Pad(spaceXL, space2XL, spaceLG, space2XL)),
 				s.Dynamic(func() s.Attr {
 					t := tk.Get()
-					return s.Of(s.Background(t.BgContainer),
-						s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
-						s.BorderStyle(s.Solid))
+					return s.Background(t.BgContainerSecondary)
 				}),
 			).Children(func() {
-				ui.Row().Style(s.Align(s.Center), s.Gap(spaceSM)).Children(func() {
-					ui.Text("任务工作台（只读）").Style(
-						s.FontSize(fontCaption), s.FontWeight(s.Weight(600)),
-						s.Grow(1), s.MinWidth(0),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-					plainTextButtonRetained(tk, "关闭", func() {
-						u.workbenchOpen = false
-						br.inv()
+				ui.Text("任务工作台").Style(
+					s.FontSize(14), s.FontWeight(s.Weight(600)),
+					s.Grow(1), s.MinWidth(0), s.SingleLine(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+				rkit.ButtonEx(tk, "打开目录 ↗", "打开工作台目录",
+					rkit.BtnOutline, snap.WorkbenchDir == "", func() {
+						u.openOutputFile(br.hostCtx, outputFileSnap{
+							Name:   filepath.Base(snap.WorkbenchDir),
+							Path:   snap.WorkbenchDir,
+							Exists: true, IsDir: true,
+						}, false)
 					})
+				rkit.Button(tk, "关闭", rkit.BtnOutline, func() {
+					u.workbenchOpen = false
+					u.workbenchPreview = ""
+					br.inv()
 				})
-				// 四文件页签:纯文字钮,选中态提亮,不用强调色块。
-				ui.Row().Style(s.Gap(spaceXS), s.Align(s.Center)).Children(func() {
-					for _, f := range snap.Workbench {
-						name := f.Name
-						label := name
-						if !f.Exists {
-							label = name + "（缺失）"
-						}
-						plainTextButtonRetainedState(tk, label,
-							name == snap.WorkbenchFile, func() {
-								u.workbenchFile = name
-								br.inv()
-							})
-					}
-				})
+			})
+			rkit.Divider(tk)
+			// 路径行:显示尾段(全路径进 tooltip),不被截断藏尾。
+			if snap.WorkbenchDir != "" {
+				pathEl := ui.Text(workbenchDirDisplay(snap.WorkbenchDir)).Style(
+					s.FontSize(fontCaption), s.SingleLine(true),
+					s.MinWidth(0), s.NoShrink(true),
+					s.Padding(style.Pad(spaceMD, space2XL)),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+				pathEl.Tooltip(snap.WorkbenchDir)
+				rkit.Divider(tk)
+			}
+			// 页签行:四文件+预览文件,选中下划线单靛蓝,
+			// 有实质内容点标记,缺失置灰。
+			ui.Row().Style(
+				s.Gap(spaceLG), s.Align(s.Center), s.NoShrink(true),
+				s.Padding(style.Pad(0, space2XL)),
+			).Children(func() {
 				for _, f := range snap.Workbench {
-					if f.Name != snap.WorkbenchFile {
-						continue
-					}
-					content := f.Content
-					if !f.Exists {
-						content = "（文件不存在：工作台目录在，但这个文件还没生成或已被删）"
-					} else if content == "" {
-						content = "（空文件）"
-					}
-					ui.ScrollView().Style(
-						s.Height(320), s.NoShrink(true), s.MinHeight(0),
-					).Children(func() {
-						ui.Text(content).Style(
-							s.FontSize(fontCaption), s.LineHeight(1.5),
-							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-								return t.TextSecondary
-							}))
-					})
+					name := f.Name
+					selected := snap.WorkbenchPreview == nil &&
+						name == snap.WorkbenchFile
+					br.workbenchTabRetained(u, tk,
+						workbenchTabLabel(name), f.HasContent,
+						!f.Exists, selected, func() {
+							u.workbenchFile = name
+							u.workbenchPreview = ""
+							br.inv()
+						})
 				}
-				ui.Text("plan 为宿主快照勿手改；过程笔记在 notes/errors，产物证据在 deliverable。").Style(
-					s.FontSize(11),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
+				if snap.WorkbenchPreview != nil {
+					br.workbenchTabRetained(u, tk,
+						snap.WorkbenchPreview.Name, false,
+						!snap.WorkbenchPreview.Exists, true,
+						func() {})
+				}
+			})
+			rkit.Divider(tk)
+			// 工具行:渲染/原文切换 + 复制/打开文件
+			ui.Row().Style(
+				s.Align(s.Center), s.Gap(spaceMD), s.NoShrink(true),
+				s.Padding(style.Pad(spaceLG, space2XL)),
+			).Children(func() {
+				br.workbenchSegRetained(u, tk, snap.WorkbenchRaw)
+				ui.Box().Style(s.Grow(1))
+				rkit.ButtonEx(tk, "复制", "复制文件内容",
+					rkit.BtnOutline, cur == nil || !cur.Exists, func() {
+						if cur != nil && br.hostCtx != nil {
+							br.hostCtx.WriteClipboard(cur.Content)
+						}
+					})
+				rkit.ButtonEx(tk, "打开文件 ↗", "用系统默认应用打开文件",
+					rkit.BtnOutline, cur == nil || !cur.Exists, func() {
+						if cur != nil {
+							u.openOutputFile(br.hostCtx, outputFileSnap{
+								Name: cur.Name, Path: cur.Path,
+								Exists: cur.Exists,
+							}, false)
+						}
+					})
+			})
+			rkit.Divider(tk)
+			// 正文滚动区
+			ui.ScrollView().Style(
+				s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
+			).Children(func() {
+				ui.Column().Style(
+					s.Width(s.Fill), s.Justify(s.Start),
+					s.Padding(style.Pad(space2XL)),
+				).Children(func() {
+					br.workbenchContentRetained(u, tk, snap, cur)
+				})
+			})
+			rkit.Divider(tk)
+			// 底部元信息:名·大小·只读 | 更新于
+			ui.Row().Style(
+				s.Align(s.Center), s.Gap(spaceMD), s.NoShrink(true),
+				s.Padding(style.Pad(spaceLG, space2XL)),
+			).Children(func() {
+				meta := "只读"
+				updated := ""
+				if cur != nil {
+					meta = cur.Name
+					if cur.Exists {
+						meta += " · " + fileSizeLabel(cur.Size)
+					} else {
+						meta += " · 已不存在"
+					}
+					meta += " · 只读"
+					if !cur.ModTime.IsZero() {
+						updated = "更新于 " +
+							fileModLabel(cur.ModTime, time.Now())
+					}
+				}
+				ui.Text(meta).Style(
+					s.FontSize(fontCaption), s.SingleLine(true),
+					s.Grow(1), s.MinWidth(0),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+				if updated != "" {
+					ui.Text(updated).Style(
+						s.FontSize(fontCaption), s.SingleLine(true),
+						s.NoShrink(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+				}
 			})
 		})
 	})
+}
+
+// workbenchTabRetained 是一枚页签:文字+有内容点+选中下划线。
+func (br *chatShellBridge) workbenchTabRetained(u *UI,
+	tk *ui.Signal[*theme.Tokens], label string, dot, missing,
+	selected bool, onClick func()) {
+	ui.ButtonBase().Label("工作台页签 "+label).OnClick(onClick).Style(
+		s.MinHeight(32), s.PaddingX(spaceSM), s.NoShrink(true),
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Gap(spaceSM), s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			fg := t.TextSecondary
+			if selected {
+				fg = t.Text
+			}
+			if missing {
+				fg = t.TextQuaternary
+			}
+			attrs := []s.Attr{s.TextColor(fg)}
+			if selected {
+				attrs = append(attrs,
+					s.BorderWidth(style.Pad(0, 0, 2, 0)),
+					s.BorderColor(t.Primary),
+					s.BorderStyle(s.Solid))
+			}
+			return s.Of(attrs...)
+		}),
+	).Children(func() {
+		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true),
+			s.Dynamic(func() s.Attr {
+				if selected {
+					return s.FontWeight(s.Weight(600))
+				}
+				return s.Attr{}
+			}))
+		if dot {
+			ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3),
+				s.NoShrink(true),
+				rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+					return t.Primary
+				}))
+		}
+	})
+}
+
+// workbenchSegRetained 是渲染/原文分段切换(默认渲染)。
+func (br *chatShellBridge) workbenchSegRetained(u *UI,
+	tk *ui.Signal[*theme.Tokens], raw bool) {
+	ui.Row().Style(
+		s.NoShrink(true), s.Radius(6),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.BorderWidth(style.Pad(1)),
+				s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid))
+		}),
+	).Children(func() {
+		for _, seg := range []struct {
+			label string
+			raw   bool
+		}{{"渲染", false}, {"原文", true}} {
+			seg := seg
+			selected := raw == seg.raw
+			ui.ButtonBase().Label("工作台"+seg.label+"视图").
+				OnClick(func() {
+					u.workbenchRaw = seg.raw
+					br.inv()
+				}).Style(
+				s.MinHeight(24), s.PaddingX(spaceLG), s.Radius(5),
+				s.NoShrink(true), s.Direction(s.Horizontal),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Cursor(s.CursorPointer),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					if selected {
+						return s.Of(
+							s.Background(design.SelectedSurface(t)),
+							s.TextColor(t.PrimaryText))
+					}
+					return s.TextColor(t.TextSecondary)
+				}),
+			).Children(func() {
+				ui.Text(seg.label).Style(s.FontSize(fontCaption),
+					s.SingleLine(true))
+			})
+		}
+	})
+}
+
+// workbenchContentRetained 画当前文件正文:Markdown 文件默认
+// 渲染(复用 markdownRetained),原文切换看源码;非 Markdown
+// 文本恒原文;缺失/空明示,不假装有内容。
+func (br *chatShellBridge) workbenchContentRetained(u *UI,
+	tk *ui.Signal[*theme.Tokens], snap *chatShellSnapshot,
+	cur *workbenchFileSnap) {
+	if cur == nil {
+		ui.Text("（暂无工作台文件）").Style(s.FontSize(13),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextTertiary
+			}))
+		return
+	}
+	if !cur.Exists {
+		ui.Text("（文件不存在：工作台目录在，但这个文件还没生成或已被删）").Style(
+			s.FontSize(13), s.LineHeight(1.5),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextTertiary
+			}))
+		return
+	}
+	if strings.TrimSpace(cur.Content) == "" {
+		ui.Text("（空文件）").Style(s.FontSize(13),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextTertiary
+			}))
+		return
+	}
+	ext := fileExtOf(cur.Name)
+	if !snap.WorkbenchRaw && (ext == "md" || ext == "markdown") {
+		markdownRetained(tk, cur.Content,
+			markdownProps{Variant: markdownChat})
+		return
+	}
+	ui.Text(cur.Content).Style(
+		s.FontSize(12.5), s.LineHeight(1.55),
+		rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 }
