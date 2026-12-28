@@ -17,6 +17,12 @@ import (
 // 插件自有事件必须 Ignorable=true(seam-api §4.3),旧读取器才能继续打开会话。
 const EventUpdated = "plugin:plan/updated"
 
+// EventSource 是 EventUpdated 的唯一合法来源:ada:plan 宿主
+// 实现写入时盖此 Source。消费端验 Type 的同时验 Source,
+// 防取 id=plan 的外部插件经 ada:session.append 伪造计划
+// 事件(与 session.BriefAmendSource 同口径)。
+const EventSource = "bridge/plan"
+
 // Status 是步骤状态,取值与 RPC PlanEntryStatus 对齐。
 type Status string
 

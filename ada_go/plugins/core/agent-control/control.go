@@ -388,7 +388,7 @@ func (s *Service) updates(ctx context.Context, id string) ([]control.Update, err
 	out := make([]control.Update, 0, len(events))
 	for _, ev := range events {
 		out = append(out, control.Update{
-			SessionID: id, TurnID: ev.TurnID, Kind: ev.Type, Data: ev.Data,
+			SessionID: id, TurnID: ev.TurnID, Kind: ev.Type, Source: ev.Source, Data: ev.Data,
 		})
 	}
 	return out, nil
@@ -588,7 +588,7 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 					return
 				}
 				out <- control.Update{
-					SessionID: req.SessionID, TurnID: ev.TurnID, Kind: ev.Type, Data: ev.Data,
+					SessionID: req.SessionID, TurnID: ev.TurnID, Kind: ev.Type, Source: ev.Source, Data: ev.Data,
 				}
 			}
 			for {

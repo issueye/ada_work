@@ -47,3 +47,22 @@ func TestNormalizeExecModeVocab(t *testing.T) {
 		}
 	}
 }
+
+// TestCoerceUpdateDropsForgedSource 守住赵云复核残余批 1:
+// TS 经 ctx.emit 发的普通对象自报 source 一律丢弃,伪造
+// plugin:brief/amended 时写 source:"bridge/brief" 冒充不
+// 了宿主修订事件;Go 侧 Update 的 Source 原样保留(控制层
+// 从会话事件投影时填)。
+func TestCoerceUpdateDropsForgedSource(t *testing.T) {
+	u, ok := CoerceUpdate(map[string]any{
+		"sessionId": "s1", "kind": "plugin:brief/amended",
+		"source": "bridge/brief", "data": map[string]any{"id": "A3"},
+	})
+	if !ok || u.Source != "" {
+		t.Fatalf("TS 自报 source 应丢弃: %+v ok=%v", u, ok)
+	}
+	u, ok = CoerceUpdate(Update{SessionID: "s1", Kind: "plugin:brief/amended", Source: "bridge/brief"})
+	if !ok || u.Source != "bridge/brief" {
+		t.Fatalf("Go Update 的 Source 应保留: %+v ok=%v", u, ok)
+	}
+}

@@ -172,7 +172,8 @@ func TestConsentRejectedPersisted(t *testing.T) {
 }
 
 // 3. 启动 gate:pending/rejected 重启禁用;approved 放行;
-// 无记录存量放行;approved 后扩大重启禁用并刷新 pending。
+// 无记录存量首见面捕获基线放行;approved 后扩大重启禁用并
+// 刷新 pending。无记录 brief 与基线后扩大见 3b。
 func TestConsentStartupGate(t *testing.T) {
 	layer := filepath.Join(t.TempDir(), "plugins")
 	consentPath := filepath.Join(t.TempDir(), "plugin-consent.json")
@@ -203,9 +204,9 @@ func TestConsentStartupGate(t *testing.T) {
 	if res, _ := act.Activate(context.Background(), assemble.ActivateRequest{Dir: pending.Dir}); res.Status != assemble.ActivateStatusPendingConsent {
 		t.Fatalf("应 pending: %+v", res)
 	}
-	legacy := mk("legacy", []string{"bus.publish"}) // 无记录存量
+	legacy := mk("legacy", []string{"bus.publish"}) // 无记录存量,首见面捕获基线
 
-	// 重启:pending 禁用,存量放行。
+	// 重启:pending 禁用,存量首见面捕获基线放行。
 	restart := []*plugin.Manifest{mk("pending-one", []string{"bus.publish"}), legacy}
 	disabled, err := store.ApplyStartupGate(restart, nil)
 	if err != nil || len(disabled) != 1 || disabled[0] != "pending-one" || !restart[0].Disabled || restart[1].Disabled {
@@ -285,5 +286,72 @@ func TestConsentPathFor(t *testing.T) {
 		[]plugin.ScopedDir{{Scope: plugin.ScopeWorkspace, Dir: "/ws/.ada/plugins"}})
 	if err != nil || path != filepath.Join("/ws/.ada", "plugin-consent.json") {
 		t.Fatalf("workspace 层推导: %q %v", path, err)
+	}
+}
+
+// 3b. 启动 gate 无记录口径(赵云复核残余批 1):存量手动放置
+// 首见面捕获基线照常装配、此后扩大(含新声明 brief)pending
+// 禁用;无记录直接声明 brief 永不 grandfather,建 pending
+// 禁用,桌面同意后重启放行。
+func TestConsentStartupGateBriefAndBaseline(t *testing.T) {
+	layer := filepath.Join(t.TempDir(), "plugins")
+	consentPath := filepath.Join(t.TempDir(), "plugin-consent.json")
+	store := assemble.NewConsentStore(consentPath)
+	mk := func(id string, host []string) *plugin.Manifest {
+		dir := writeManifest(t, filepath.Join(layer, id), map[string]any{
+			"id": id, "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
+			"host": host,
+		})
+		m, err := plugin.Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plugin.ApplySourceTrust(m)
+		plugin.RegisterSource(m, plugin.ScopePrivate)
+		return m
+	}
+
+	// 无记录声明 brief:禁用 + pending 落盘,不靠重启生效。
+	briefy := mk("briefy", []string{"session", "brief"})
+	disabled, err := store.ApplyStartupGate([]*plugin.Manifest{briefy}, nil)
+	if err != nil || len(disabled) != 1 || disabled[0] != "briefy" || !briefy.Disabled {
+		t.Fatalf("无记录 brief 应禁用: disabled=%v err=%v", disabled, err)
+	}
+	raw, _ := os.ReadFile(consentPath)
+	if !strings.Contains(string(raw), `"status": "pending"`) || !strings.Contains(string(raw), "host:brief") {
+		t.Fatalf("brief pending 记录应落盘: %s", raw)
+	}
+	// 未同意重启仍禁用;同意后重启放行。
+	briefy = mk("briefy", []string{"session", "brief"})
+	if disabled, err = store.ApplyStartupGate([]*plugin.Manifest{briefy}, nil); err != nil ||
+		len(disabled) != 1 || !briefy.Disabled {
+		t.Fatalf("未同意 brief 重启应仍禁用: disabled=%v err=%v", disabled, err)
+	}
+	desktopDecide(t, consentPath, "briefy", assemble.ConsentStatusApproved)
+	briefy = mk("briefy", []string{"session", "brief"})
+	if disabled, err = store.ApplyStartupGate([]*plugin.Manifest{briefy}, nil); err != nil ||
+		len(disabled) != 0 || briefy.Disabled {
+		t.Fatalf("同意后 brief 应放行: disabled=%v err=%v", disabled, err)
+	}
+
+	// 存量无记录(无 brief):首见面捕获基线,照常装配。
+	legacy := mk("legacy2", []string{"session"})
+	if disabled, err = store.ApplyStartupGate([]*plugin.Manifest{legacy}, nil); err != nil ||
+		len(disabled) != 0 || legacy.Disabled {
+		t.Fatalf("存量首见应照常装配: disabled=%v err=%v", disabled, err)
+	}
+	raw, _ = os.ReadFile(consentPath)
+	if !strings.Contains(string(raw), `"decidedBy": "startup-baseline"`) {
+		t.Fatalf("首见面应捕获基线记录: %s", raw)
+	}
+	// 基线后新声明 brief:扩大 pending 禁用,不经同意不生效。
+	legacy = mk("legacy2", []string{"session", "brief"})
+	if disabled, err = store.ApplyStartupGate([]*plugin.Manifest{legacy}, nil); err != nil ||
+		len(disabled) != 1 || !legacy.Disabled {
+		t.Fatalf("基线后新声明 brief 应禁用待同意: disabled=%v err=%v", disabled, err)
+	}
+	raw, _ = os.ReadFile(consentPath)
+	if !strings.Contains(string(raw), "host:brief") {
+		t.Fatalf("扩大 pending 应带 host:brief 明细: %s", raw)
 	}
 }

@@ -143,7 +143,9 @@ func latest(sess session.Session) (plan.Plan, bool) {
 		return plan.Plan{}, false
 	}
 	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].Type != plan.EventUpdated {
+		// 只认宿主实现写的计划事件:同名伪造(Source 不是
+		// bridge/plan)不进计划真相。
+		if events[i].Type != plan.EventUpdated || events[i].Source != plan.EventSource {
 			continue
 		}
 		if p, derr := plan.Decode(events[i].Data); derr == nil {
@@ -156,7 +158,7 @@ func latest(sess session.Session) (plan.Plan, bool) {
 func appendPlan(sess session.Session, p plan.Plan) error {
 	_, err := sess.Append(session.Event{
 		Type: plan.EventUpdated, Data: plan.Encode(p),
-		Source: "bridge/plan", Ignorable: true,
+		Source: plan.EventSource, Ignorable: true,
 	})
 	return err
 }

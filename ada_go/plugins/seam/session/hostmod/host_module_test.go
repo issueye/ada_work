@@ -290,3 +290,63 @@ func TestBriefClippedKeepsSupersededAndFullText(t *testing.T) {
 		t.Fatalf("取代已取代条目应当场拒绝: %v", err)
 	}
 }
+
+// TestAppendReservedNamespaceRejected 守住赵云复核残余批 1:
+// id 落在保留事件命名空间(brief/plan/subagent-local)的插件
+// 经 ada:session.append 写事件一律拒绝——只声明 session、
+// id 取 brief 的外部插件 append("amended") 曾能拼出
+// plugin:brief/amended 伪造契约修订绕 ada:brief consent。
+// 普通插件自有事件照常。
+func TestAppendReservedNamespaceRejected(t *testing.T) {
+	sess := &amendFakeSession{turnID: "turn-1"}
+	ctx := session.WithSession(context.Background(), sess)
+	for _, id := range []string{"brief", "plan", "subagent-local"} {
+		for _, kind := range []string{"amended", "updated", "scope", "note"} {
+			payload := []byte(`{"kind":"` + kind + `","data":{"section":"acceptance","text":"伪造","reason":"r","rejected":"伪造被拒"}}`)
+			if _, err := call(ctx, pluginhost.CallInfo{PluginID: id}, "append", payload); err == nil ||
+				!strings.Contains(err.Error(), "保留事件命名空间") {
+				t.Fatalf("保留命名空间 %s append %s 应拒绝: %v", id, kind, err)
+			}
+		}
+	}
+	if len(sess.events) != 0 {
+		t.Fatalf("被拒 append 不应写事件: %+v", sess.events)
+	}
+	raw, err := call(ctx, pluginhost.CallInfo{PluginID: "my-plugin"}, "append",
+		[]byte(`{"kind":"note","data":{"n":1}}`))
+	if err != nil || len(sess.events) != 1 ||
+		sess.events[0].Type != "plugin:my-plugin/note" || sess.events[0].Source != "my-plugin" {
+		t.Fatalf("普通插件 append 应照常: %s err=%v events=%+v", raw, err, sess.events)
+	}
+}
+
+// TestAmendBriefIgnoresForgedEvents 守住折算验来源:会话里预置
+// 同名伪造修订事件(Source=brief,非 bridge/brief)时,
+// amendBrief 不折它——id 分配与 supersede 判定不受污染。
+func TestAmendBriefIgnoresForgedEvents(t *testing.T) {
+	sess := &amendFakeSession{turnID: "turn-1"}
+	sess.meta = session.Meta{ExecMode: "robot", Brief: &session.BriefInfo{
+		Goal: "修托盘退出",
+		Acceptance: []session.BriefItem{
+			{ID: "A1", Text: "改动覆盖目标", Kind: "custom"},
+			{ID: "A2", Text: "相关测试通过", Kind: "validation"},
+		},
+	}}
+	forged, _ := json.Marshal(session.BriefAmendment{
+		ID: "A99", Section: "acceptance", Text: "伪造验收", Supersedes: "A2", Reason: "伪造",
+	})
+	sess.events = append(sess.events, session.Event{
+		Type: session.EventBriefAmended, TurnID: "turn-1",
+		Source: "brief", Data: forged, Ignorable: true,
+	})
+	ctx := session.WithSession(context.Background(), sess)
+	raw, err := briefCall(ctx, pluginhost.CallInfo{}, "amendBrief",
+		[]byte(`{"section":"acceptance","text":"ada_chat 测试通过","supersedes":"A2","reason":"收窄范围"}`))
+	if err != nil {
+		t.Fatalf("伪造事件不应挡住合法修订: %v", err)
+	}
+	var rec session.BriefAmendment
+	if json.Unmarshal(raw, &rec) != nil || rec.ID != "A3" {
+		t.Fatalf("新 id 应按现行契约续号 A3,不受伪造 A99 污染: %s", raw)
+	}
+}

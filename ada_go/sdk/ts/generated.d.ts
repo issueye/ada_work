@@ -34,7 +34,7 @@ export type KernelErrorCode = "ECONFIG" | "ECYCLE" | "EEFFECTDISPOSED" | "EFIBER
  * 清单 host 字段只能写这里的名字(或通配 "*");未知命名空间在清单
  * 校验期报错。未声明 host = 零命名空间,不是全部开放。
  */
-export type HostNamespace = "ask" | "env" | "fs" | "host" | "jobs" | "llm" | "net" | "plan" | "prompt" | "sched" | "secrets" | "session" | "shell" | "subagent" | "tools" | "workspace"
+export type HostNamespace = "ask" | "brief" | "env" | "fs" | "host" | "jobs" | "llm" | "net" | "plan" | "prompt" | "sched" | "secrets" | "session" | "shell" | "subagent" | "tools" | "workspace"
 
 /** 清单 host 字段的一项:具体命名空间,或通配 "*" 表示全部开放。 */
 export type HostGrant = HostNamespace | "*"
@@ -177,7 +177,7 @@ export type ExecMode = "robot" | "agent"
  * 清单 hostMethods 声明与 invoke 字面量都应落在这组名字里,
  * 内置插件的 invoke 字面量由 sdkgen 门禁扫描核对。
  */
-export type HostReverseMethod = "bot.list" | "bot.send" | "bot.read" | "bot.search" | "bot.add" | "bot.templates" | "bot.update" | "bot.wake" | "bot.task.create" | "bot.task.info" | "bot.task.assign" | "bot.task.list" | "bot.task.progress" | "bot.task.steer" | "bot.task.result" | "bot.task.cancel" | "bot.task.resolve" | "bot.task.stopSession" | "ask.request" | "notify" | "inbox.record" | "report.section" | "preamble.register" | "preamble.set" | "bus.publish" | "bus.subscribe" | "bus.unsubscribe" | "bus.list" | "bus.drain" | "memory.search" | "memory.write" | "memory.read" | "memory.update" | "memory.forget" | "memory.list" | "memory.stats" | "skill.write" | "skill.touch" | "index.search" | "index.touch" | "index.status"
+export type HostReverseMethod = "bot.list" | "bot.send" | "bot.read" | "bot.search" | "bot.add" | "bot.templates" | "bot.update" | "bot.wake" | "bot.task.create" | "bot.task.info" | "bot.task.assign" | "bot.task.list" | "bot.task.progress" | "bot.task.steer" | "bot.task.result" | "bot.task.cancel" | "bot.task.resolve" | "bot.task.stopSession" | "ask.request" | "notify" | "inbox.record" | "report.section" | "preamble.register" | "preamble.set" | "bus.publish" | "bus.subscribe" | "bus.unsubscribe" | "bus.list" | "bus.drain" | "memory.search" | "memory.write" | "memory.read" | "memory.update" | "memory.forget" | "memory.list" | "memory.stats" | "skill.write" | "skill.touch" | "skill.list" | "index.search" | "index.touch" | "index.status"
 
 /**
  * 工具语义 tag(seam/tools,批 4):ctx.tool 的 tags 声明取值。

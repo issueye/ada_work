@@ -221,7 +221,7 @@ func amendBrief(ctx context.Context, payload []byte) ([]byte, error) {
 		if merr == nil {
 			_, merr = sess.Append(session.Event{
 				Type: session.EventBriefAmended, TurnID: turnID, Data: data,
-				Source: "bridge/brief", Ignorable: true,
+				Source: session.BriefAmendSource, Ignorable: true,
 			})
 		}
 		if merr != nil {
@@ -247,7 +247,10 @@ func amendBrief(ctx context.Context, payload []byte) ([]byte, error) {
 		return nil, fmt.Errorf("ada:brief.amendBrief 读取本轮修订事件失败，不能可靠校验与分配条目 id: %w", err)
 	}
 	for _, ev := range events {
-		if ev.Type != session.EventBriefAmended || ev.TurnID != turnID {
+		// 只折宿主实现写的修订事件:同名伪造事件(Source 不是
+		// bridge/brief,如 id=brief 的插件 append 伪造)不进
+		// 折算,否则能污染条目 id 分配与 supersede 判定。
+		if ev.Type != session.EventBriefAmended || ev.Source != session.BriefAmendSource || ev.TurnID != turnID {
 			continue
 		}
 		var prev session.BriefAmendment
@@ -317,7 +320,7 @@ func amendBrief(ctx context.Context, payload []byte) ([]byte, error) {
 	}
 	if _, err := sess.Append(session.Event{
 		Type: session.EventBriefAmended, TurnID: turnID, Data: data,
-		Source: "bridge/brief", Ignorable: true,
+		Source: session.BriefAmendSource, Ignorable: true,
 	}); err != nil {
 		return nil, fmt.Errorf("ada:brief.amendBrief 写入失败: %w", err)
 	}
@@ -328,6 +331,14 @@ func amendBrief(ctx context.Context, payload []byte) ([]byte, error) {
 // plugin:<插件 id>/<kind>,并强制 Ignorable=true,TS 插件不能伪造
 // user/assistant/tool 这些模型可见事件。
 func appendEvent(plugin string, ctx context.Context, kind, dataJSON string) (uint64, error) {
+	// 保留命名空间(brief/plan/subagent-local)的事件由宿主
+	// 实现写入并被宿主消费,append 不许用这些 id 写事件:
+	// id=brief 的外部插件只声明 session 时 append("amended")
+	// 曾能拼出 plugin:brief/amended 伪造契约修订,绕过
+	// ada:brief 的 consent(赵云复核残余批 1)。
+	if session.ReservedPluginEventNamespace(plugin) {
+		return 0, fmt.Errorf("ada:session.append 的插件 id %q 落在宿主保留事件命名空间(brief/plan/subagent-local),不能写插件事件;请换插件 id", plugin)
+	}
 	sess, ok := session.FromContext(ctx)
 	if !ok || sess == nil {
 		return 0, fmt.Errorf("ada:session.append 只能在有会话上下文的工具调用里使用")

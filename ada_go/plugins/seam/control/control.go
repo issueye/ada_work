@@ -374,10 +374,18 @@ type ContextInjected struct {
 
 // Update 是控制层的流式更新;Kind 由控制层定义,协议适配器零映射转发。
 type Update struct {
-	SessionID string          `json:"sessionId"`
-	TurnID    string          `json:"turnId,omitempty"`
-	Kind      string          `json:"kind"`
-	Data      json.RawMessage `json:"data,omitempty"`
+	SessionID string `json:"sessionId"`
+	TurnID    string `json:"turnId,omitempty"`
+	Kind      string `json:"kind"`
+	// Source 是会话事件的来源(session.Event.Source),只由
+	// 控制层从会话事件投影时填。宿主消费宿主事件(契约修订
+	// plugin:brief/amended、计划 plugin:plan/updated)时必须
+	// 验它:只认 Kind 时,外部插件 append/emit 伪造的同名
+	// 更新会被误认(赵云复核残余批 1)。TS 经 ctx.emit 发的
+	// 普通对象不带可信 Source(CoerceUpdate 不解析该键),
+	// 伪造不出 bridge/brief 之类的宿主来源。
+	Source string          `json:"source,omitempty"`
+	Data   json.RawMessage `json:"data,omitempty"`
 }
 
 // CoerceUpdate 归一 control/update 的载荷:Go 实现发 Update,TS 实现/策略插件经
@@ -388,6 +396,10 @@ func CoerceUpdate(v any) (Update, bool) {
 	case Update:
 		return u, true
 	case map[string]any:
+		// 不解析 u["source"]:Source 是可信来源标记,只能由
+		// 控制层从会话事件投影填;TS 插件自报的 source 一律
+		// 丢弃,否则 emit 伪造 plugin:brief/amended 时顺手
+		// 写 source:"bridge/brief" 就能冒充宿主修订事件。
 		out := Update{
 			SessionID: stringOf(u["sessionId"]),
 			TurnID:    stringOf(u["turnId"]),

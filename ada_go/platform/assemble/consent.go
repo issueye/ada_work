@@ -21,7 +21,11 @@ package assemble
 //   - 启动 gate:有记录且当前权限面未被 approvedSurface 覆盖的
 //     外部插件,启动装配时禁用——否则 pending/rejected 插件留在
 //     扫描层,重启会被 MergeScoped 自动装配绕过拒绝。无记录的
-//     存量外部插件保持旧行为(手动放置即信任),不批量禁用;
+//     存量外部插件首见面捕获为已同意基线(手动放置即信任只
+//     认首见面,此后扩大须同意);例外是 host 声明 brief(契约
+//     修订写能力)永不 grandfather:无已同意记录覆盖时建
+//     pending 并禁用,新声明 brief 不能靠重启不经同意生效
+//     (赵云复核残余批 1);
 //   - 文件损坏/版本未知 fail-closed:扩大不放行,不静默覆盖。
 
 import (
@@ -268,35 +272,95 @@ func (s *ConsentStore) ApprovedSurface(id, dir string) (Surface, bool, error) {
 	return *rec.ApprovedSurface, true, nil
 }
 
-// ApplyStartupGate 在启动装配前执行 consent 门禁:有记录且当前
-// 权限面未被 approvedSurface 覆盖的外部插件标记 Disabled 并
-// 告警;权限面变化时刷新 pending 记录供桌面确认(rejected 且
-// 同面保持拒绝)。无记录插件不禁用(存量手动放置保持旧行为),
-// builtin/preset 插件(无等级来源)不走此 gate。
-// 返回被禁用的插件 id 列表。记录损坏时返回 error(fail-closed:
-// 调用方应阻止启动或至少禁用全部有记录插件——见 cli 接线)。
+// surfaceDeclaresBrief 报告权限面是否声明了契约修订写能力
+// (host brief,或覆盖全部命名空间的 host *)。
+func surfaceDeclaresBrief(surface Surface) bool {
+	for _, h := range surface.Host {
+		if h == "brief" || h == "*" {
+			return true
+		}
+	}
+	return false
+}
+
+// ApplyStartupGate 在启动装配前执行 consent 门禁:
+//   - 有记录且当前权限面未被 approvedSurface 覆盖的外部插件
+//     标记 Disabled 并告警;权限面变化时刷新 pending 记录供
+//     桌面确认(rejected 且同面保持拒绝);
+//   - 无记录的存量外部插件(手动放置)首见面捕获为已同意
+//     基线落盘(decidedBy=startup-baseline),本次照常装配,
+//     此后任何权限面扩大都走上面的 pending 路径——手动放置
+//     即信任只认首见面,不再是永久免检;
+//   - 例外:无记录且声明 host brief(契约修订写能力)的插件
+//     永不 grandfather——建 pending 记录并禁用。brief 是后加
+//     的敏感写命名空间,存量插件新声明它必须经用户同意,
+//     不能靠「无记录 gate 跳过」重启生效(赵云复核残余批 1)。
+//     记录无处落盘(path 为空)时同样禁用并告警,不拖垮其它
+//     插件;桌面同意后重启或 plugin_activate 续跑。
+//
+// builtin/preset 插件(无等级来源)不走此 gate。返回被禁用
+// 的插件 id 列表。记录损坏时返回 error(fail-closed:调用方
+// 应阻止启动或至少禁用全部外部插件——见 cli 接线);pending
+// 记录写不进去同样返回 error,仅基线捕获写失败时降级告警
+// (本次装配口径不变,下次启动再捕获)。
 func (s *ConsentStore) ApplyStartupGate(manifests []*plugin.Manifest, logf func(format string, args ...any)) ([]string, error) {
 	f, err := s.load()
 	if err != nil {
 		return nil, err
 	}
-	if len(f.Records) == 0 {
-		return nil, nil
-	}
 	var disabled []string
 	changed := false
+	// mustPersist:本轮有 pending 记录必须落盘(桌面靠它确认);
+	// 只有基线捕获时写失败可降级,不 fail-closed 全场。
+	mustPersist := false
 	for _, m := range manifests {
 		if m == nil || m.Dir == "" {
 			continue
 		}
-		if scope, ok := plugin.SourceScope(m); !ok || scope == plugin.ScopeBuiltin {
-			continue
-		}
-		rec := findRecord(&f, m.ID, m.Dir)
-		if rec == nil {
+		scope, ok := plugin.SourceScope(m)
+		if !ok || scope == plugin.ScopeBuiltin {
 			continue
 		}
 		surface := SurfaceOf(m)
+		rec := findRecord(&f, m.ID, m.Dir)
+		if rec == nil {
+			if surfaceDeclaresBrief(surface) {
+				m.Disabled = true
+				disabled = append(disabled, m.ID)
+				expansion := surface.Expansion(Surface{})
+				if s.path != "" {
+					f.Records = append(f.Records, ConsentRecord{
+						PluginID: m.ID, Dir: m.Dir, Scope: string(scope),
+						Name: m.Name, PluginVersion: m.Version,
+						Status: ConsentStatusPending, Surface: surface,
+						Expansion:   expansion,
+						RequestedAt: s.now().Format(time.RFC3339),
+					})
+					changed = true
+					mustPersist = true
+				}
+				if logf != nil {
+					logf("插件 %s 声明了契约修订写能力(host:brief)但没有已同意记录,启动装配已禁用;请在桌面插件列表同意(记录 %s)后调 plugin_activate 或重启",
+						m.ID, s.path)
+				}
+				continue
+			}
+			// 存量首见面捕获基线:本次照常装配,此后扩大须同意。
+			if s.path != "" {
+				approved := surface
+				f.Records = append(f.Records, ConsentRecord{
+					PluginID: m.ID, Dir: m.Dir, Scope: string(scope),
+					Name: m.Name, PluginVersion: m.Version,
+					Status: ConsentStatusApproved, Surface: surface,
+					ApprovedSurface: &approved,
+					DecidedAt:       s.now().Format(time.RFC3339),
+					DecidedBy:       "startup-baseline",
+					Note:            "存量手动放置首见面捕获为已同意基线;此后权限面扩大须经同意",
+				})
+				changed = true
+			}
+			continue
+		}
 		approved := Surface{}
 		if rec.ApprovedSurface != nil {
 			approved = *rec.ApprovedSurface
@@ -317,6 +381,7 @@ func (s *ConsentStore) ApplyStartupGate(manifests []*plugin.Manifest, logf func(
 			rec.DecidedAt = ""
 			rec.DecidedBy = ""
 			changed = true
+			mustPersist = true
 		}
 		if logf != nil {
 			logf("插件 %s 权限面未同意(%s),启动装配已禁用;请在桌面插件列表同意(记录 %s)后调 plugin_activate 或重启",
@@ -325,7 +390,12 @@ func (s *ConsentStore) ApplyStartupGate(manifests []*plugin.Manifest, logf func(
 	}
 	if changed {
 		if err := s.save(f); err != nil {
-			return disabled, err
+			if mustPersist {
+				return disabled, err
+			}
+			if logf != nil {
+				logf("consent 基线捕获落盘失败(本次装配不受影响,下次启动再捕获): %v", err)
+			}
 		}
 	}
 	return disabled, nil

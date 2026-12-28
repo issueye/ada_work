@@ -147,14 +147,24 @@ func TestJSPlanTools(t *testing.T) {
 	}
 	bevents, err := briefSess.Events(0, 0)
 	kernaltest.NoErr(t, err)
-	amendEvents := 0
+	amendEvents, rejectedEvents := 0, 0
 	for _, ev := range bevents {
-		if ev.Type == session.EventBriefAmended {
-			amendEvents++
+		if ev.Type != session.EventBriefAmended {
+			continue
+		}
+		amendEvents++
+		if ev.Source != session.BriefAmendSource {
+			t.Fatalf("修订事件来源应为 %s: %+v", session.BriefAmendSource, ev)
+		}
+		var rec session.BriefAmendment
+		if json.Unmarshal(ev.Data, &rec) == nil && rec.Rejected != "" {
+			rejectedEvents++
 		}
 	}
-	if amendEvents != 1 {
-		t.Fatalf("修订事件应恰好一条: %d", amendEvents)
+	// 成功修订 1 条 + 被拒尝试留痕 1 条(评审中 8:删验收式
+	// 修订报错且写 Rejected 事件进汇报风险)。
+	if amendEvents != 2 || rejectedEvents != 1 {
+		t.Fatalf("修订事件应为成功+被拒留痕各一条: 共 %d 被拒 %d", amendEvents, rejectedEvents)
 	}
 
 	// 每次 set/update 各写一条计划事件(与旧实现一致):set、按序号

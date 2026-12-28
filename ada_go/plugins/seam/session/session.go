@@ -39,7 +39,29 @@ const (
 	// 只能新增条目或 supersede 旧条目,宿主据此修订任务契约并在
 	// 汇报明示;Ignorable=true,旧读取器可忽略。
 	EventBriefAmended = "plugin:brief/amended"
+	// BriefAmendSource 是 EventBriefAmended 的唯一合法来源:
+	// ada:brief.amendBrief 的宿主实现写入时盖此 Source。消费端
+	// (宿主落契约、amendBrief 折算)必须同时验 Type 与 Source,
+	// 只认 Type 时,取 id=brief 的外部插件经 ada:session.append
+	// 写出的同名事件(Source=其插件 id)会被误认成契约修订,
+	// 绕过 ada:brief 的 consent(赵云复核残余批 1)。
+	BriefAmendSource = "bridge/brief"
 )
+
+// ReservedPluginEventNamespace 报告插件 id 是否落在宿主保留的
+// 事件命名空间:brief/plan/subagent-local 三个命名空间的事件
+// 由宿主实现写入并被宿主消费(契约修订/计划变更/子会话档案
+// 范围),ada:session.append 不许任何插件用这些 id 写事件——
+// 否则 append("amended") 之类就能伪造宿主事件。插件取这些
+// id 本身不禁(装配层同 id 冲突另有裁决),只是拿不到
+// append 写事件面;真要写自有事件请换 id。
+func ReservedPluginEventNamespace(id string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "brief", "plan", "subagent-local":
+		return true
+	}
+	return false
+}
 
 // ModelVisible 判断某事件类型是否进入模型可见上下文。
 //

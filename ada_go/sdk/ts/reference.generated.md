@@ -20,6 +20,7 @@
 | 命名空间 | 对应 caps |
 |---|---|
 | `ask` | —(纯 host 入口) |
+| `brief` | —(纯 host 入口) |
 | `env` | —(纯 host 入口) |
 | `fs` | `fs` |
 | `host` | —(纯 host 入口) |

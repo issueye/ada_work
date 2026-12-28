@@ -765,9 +765,14 @@ agent 再次调 `plugin_activate` 时机器人进程重读记录续跑。
 启动 gate：有记录且当前权限面未被 `approvedSurface` 覆盖的
 外部插件，启动装配时禁用并告警（pending/rejected 留在扫描层
 不能被重启自动装配绕过；已同意后扩大同理，记录刷新为
-pending）。无记录的存量外部插件保持旧行为（手动放置即信任），
-不批量禁用。记录损坏/版本未知 fail-closed：外部插件全部禁用
-并明示，文件不被静默覆盖。
+pending）。无记录的存量外部插件（手动放置）首见面捕获为
+已同意基线落盘（`decidedBy:"startup-baseline"`），本次照常
+装配，此后任何权限面扩大都走 pending——手动放置即信任只认
+首见面。例外：无记录且声明 `host:["brief"]`（契约修订写
+能力）的插件永不 grandfather，建 pending 并禁用，桌面同意
+后重启或 `plugin_activate` 续跑；新声明 brief 不能靠重启
+不经同意生效。记录损坏/版本未知 fail-closed：外部插件全部
+禁用并明示，文件不被静默覆盖。
 
 桌面得知与重扫：`topic/plugin/consent-pending` 到达时重读记录
 文件、在对应机器人插件列表行内展示待同意项；

@@ -113,12 +113,27 @@ func (s *Supervisor) applyControlUpdateToApp(botID, turn int, u control.Update) 
 		// preamble 整块重注入 user/project/task 三块。
 		s.app.NoteCompaction(botID, turn)
 	case planseam.EventUpdated:
+		// 只认 ada:plan 宿主实现写的计划事件（Source=
+		// bridge/plan）：同名伪造（id=plan 的插件 append 或
+		// emit 冒充）不进任务面板。
+		if u.Source != planseam.EventSource {
+			return
+		}
 		if todo, ok := planTodo(u.Data); ok {
 			s.app.BotTodo(botID, turn, todo)
 		}
 	case session.EventBriefAmended:
 		// 契约修订（批 G）：agent 侧已校验并分配新 id，宿主复核
 		// 后 append-only 落契约真相+run 日志，汇报明示修订。
+		// 只认 ada:brief 宿主实现写的修订事件（Source=
+		// bridge/brief）：只声明 session、id 取 brief 的外部
+		// 插件 append("amended") 伪造的同名事件（Source 是
+		// 其插件 id）与 emit 冒充（无可信 Source）一律不落
+		// 契约，伪造的被拒留痕同样不进汇报风险（赵云复核
+		// 残余批 1）。
+		if u.Source != session.BriefAmendSource {
+			return
+		}
 		var amend app.BriefAmendment
 		if json.Unmarshal(u.Data, &amend) == nil {
 			s.app.BotBriefAmend(botID, turn, amend)

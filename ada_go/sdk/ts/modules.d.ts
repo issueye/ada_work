@@ -71,6 +71,17 @@ declare module "ada:plan" {
   export function update(index: number, status: string): any
 }
 
+// 契约修订(append-only)独立命名空间:清单 host 须声明 "brief"
+// 并经同意面批准,只声明 "session" 拿不到契约写能力。
+declare module "ada:brief" {
+  export function amendBrief(spec: {
+    section: "deliverable" | "acceptance"
+    text: string
+    supersedes?: string
+    reason: string
+  }): any
+}
+
 declare module "ada:workspace" {
   export function info(): any
   export function list(): any
