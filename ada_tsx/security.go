@@ -352,6 +352,7 @@ func (a *App) BindDispatch(name string, caller CallerIdentity, fn DispatchFunc, 
 		variadic: true,
 		params:   []reflect.Type{reflect.TypeFor[string](), reflect.TypeFor[[]any]()},
 		result:   reflect.TypeFor[any](),
+		dispatch: true,
 		fast: func(s *session, args []engine.Value) (engine.Value, error) {
 			return s.dispatchCall(caller, authorize, fn, args)
 		},

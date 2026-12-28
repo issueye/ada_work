@@ -52,6 +52,10 @@ type Options struct {
 	// OnConsole intercepts console.log/warn/error/info/debug output.
 	// If nil, output goes to Go's standard log package.
 	OnConsole func(level, message string)
+	// IconResolver resolves <Icon name="…"> to an SVG (plugin author
+	// surface). The host owns the icon set; unknown names and a nil
+	// resolver render empty, never crash the panel.
+	IconResolver func(name string) *ui.SVG
 }
 
 type cachedModule struct {
@@ -157,6 +161,21 @@ func (a *App) ViewFunc(entry ...string) func() {
 }
 
 func (a *App) viewFunc(inWindow bool, entry ...string) func() {
+	return a.viewFuncProps(inWindow, nil, entry...)
+}
+
+// ViewFuncProps is ViewFunc with root props: the entry module's
+// default export is called with props (converted like a dispatch
+// result). Plugin hosts mount per-instance views this way
+// (message.renderer: one instance per message, props are that
+// message's data). Each call of the returned func mounts a fresh
+// session; the caller keys it (retained identity) so a props change
+// remounts instead of mutating a live instance.
+func (a *App) ViewFuncProps(entry string, props any) func() {
+	return a.viewFuncProps(false, props, entry)
+}
+
+func (a *App) viewFuncProps(inWindow bool, props any, entry ...string) func() {
 	return func() {
 		var entryOverride string
 		if len(entry) > 0 {
@@ -171,7 +190,7 @@ func (a *App) viewFunc(inWindow bool, entry ...string) func() {
 			a.mountHotReload(entryPath, inWindow)
 			return
 		}
-		a.mountOnce(entryPath, inWindow)
+		a.mountOnceProps(entryPath, inWindow, props)
 	}
 }
 
@@ -434,6 +453,10 @@ func (a *App) invalidateCache() {
 }
 
 func (a *App) mountOnce(entryPath string, inWindow bool) {
+	a.mountOnceProps(entryPath, inWindow, nil)
+}
+
+func (a *App) mountOnceProps(entryPath string, inWindow bool, props any) {
 	s, err := a.newSession(ui.Current(), false, inWindow)
 	if err != nil {
 		a.reportError(err)
@@ -461,7 +484,17 @@ func (a *App) mountOnce(entryPath string, inWindow bool) {
 		return
 	}
 	if engine.IsCallable(rootFn) {
-		res, err := s.callFn(rootFn.AsObject(), engine.Undefined(), nil)
+		var rootArgs []engine.Value
+		if props != nil {
+			pv, err := goToJS(s.r, props)
+			if err != nil {
+				a.reportError(err)
+				renderErrorView(err)
+				return
+			}
+			rootArgs = []engine.Value{pv}
+		}
+		res, err := s.callFn(rootFn.AsObject(), engine.Undefined(), rootArgs)
 		if err != nil {
 			err = formatRuntimeError(s.r, err)
 			a.reportError(err)
@@ -1071,6 +1104,13 @@ type session struct {
 	nextRafID int
 
 	seq uint64 // creation order, to pick the next primary
+
+	// Plugin element state (elements_plugin.go): retained scroll
+	// positions by scrollKey and the inline-image bitmap cache.
+	captureElement func(ui.Element)
+	scrollStates   map[string]*ui.ScrollState
+	bitmaps        map[string]*cachedBitmap
+	bitmapSeq      int64
 
 	// Resource limit counters (security.go Limits).
 	limitMu       sync.Mutex

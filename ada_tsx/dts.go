@@ -51,6 +51,11 @@ func (a *App) generateTypes() string {
 
 	b.WriteString("declare module \"mygo/go\" {\n")
 	b.WriteString("  import type { Signal } from \"mygo/ui\";\n")
+	// Base exports every App provides (events + signal lookup); plugin
+	// hosts additionally bind host/hostEvents/theme (see dispatch).
+	b.WriteString("  export function onEvent(event: string, handler: (payload: any) => void): () => void;\n")
+	b.WriteString("  export function emit(event: string, payload?: any): void;\n")
+	b.WriteString("  export function useSignal<T = any>(name: string): Signal<T>;\n")
 
 	// Signal map overloads
 	if len(a.signalOrder) > 0 {
@@ -154,6 +159,9 @@ type tsTypeGen struct {
 }
 
 func (g *tsTypeGen) paramsList(bc *boundCallable) string {
+	if bc.dispatch {
+		return "method: string, ...args: any[]"
+	}
 	if bc.native != nil {
 		return "...args: any[]"
 	}
@@ -169,6 +177,9 @@ func (g *tsTypeGen) paramsList(bc *boundCallable) string {
 }
 
 func (g *tsTypeGen) returnType(bc *boundCallable) string {
+	if bc.dispatch {
+		return "Promise<any>"
+	}
 	if bc.native != nil {
 		return "any"
 	}

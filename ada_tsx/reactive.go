@@ -208,6 +208,150 @@ func (s *session) jsOnCleanup(_ *engine.Realm, _ engine.Value, args []engine.Val
 	return engine.Undefined(), nil
 }
 
+// --- Plugin author primitives (batch 3): reactive / watch / onMount ---
+//
+// reactive(init) is a store in the ada:surface shape migrated plugins
+// were written against: plain property reads/writes on a proxy, backed
+// by one version signal. Reads inside a tracked scope (dynamic prop
+// getter, Show/For condition, memo, effect) subscribe to the version;
+// any write bumps it. Nested plain objects are wrapped lazily with a
+// stable identity cache; arrays are NOT wrapped (a Proxy fails the
+// runtime's IsArray checks in For/options) — reassign arrays instead
+// of mutating them in place (state.items = [...state.items, x]).
+// computed is createMemo, onUnmount is onCleanup (aliases registered
+// in installUIModule).
+
+func (s *session) jsReactive(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+	init := engine.Arg(args, 0)
+	if !init.IsObject() || engine.IsArray(init) || engine.IsCallable(init) {
+		return init, nil
+	}
+	ver := ui.NewSignal(0)
+	cache := map[*engine.Object]engine.Value{}
+	var wrap func(v engine.Value) engine.Value
+	wrap = func(v engine.Value) engine.Value {
+		if !v.IsObject() || engine.IsArray(v) || engine.IsCallable(v) {
+			return v
+		}
+		obj := v.AsObject()
+		if existing, ok := cache[obj]; ok {
+			return existing
+		}
+		handler := r.NewObjectCap(2)
+		getFn := r.NewNativeFunction(r.InternGoString("get"), 3,
+			func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+				_ = ver.Get()
+				out, err := s.reflectCall("get", args)
+				if err != nil {
+					return engine.Undefined(), err
+				}
+				return wrap(out), nil
+			})
+		setFn := r.NewNativeFunction(r.InternGoString("set"), 4,
+			func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+				out, err := s.reflectCall("set", args)
+				if err != nil {
+					return engine.Undefined(), err
+				}
+				ver.Set(ui.Untrack(ver.Get) + 1)
+				return out, nil
+			})
+		handler.DefineOwnDataFast(r, r.KeyFromGoString("get"), engine.ObjectValue(getFn), attrDefault)
+		handler.DefineOwnDataFast(r, r.KeyFromGoString("set"), engine.ObjectValue(setFn), attrDefault)
+		proxyCtor, err := r.Global.GetProp(r, r.KeyFromGoString("Proxy"))
+		if err != nil || !proxyCtor.IsObject() {
+			return v
+		}
+		proxy, err := r.Construct(proxyCtor, []engine.Value{v, engine.ObjectValue(handler)}, proxyCtor.AsObject())
+		if err != nil {
+			return v
+		}
+		cache[obj] = proxy
+		// A proxy of an already-wrapped object resolves to itself.
+		if proxy.IsObject() {
+			cache[proxy.AsObject()] = proxy
+		}
+		return proxy
+	}
+	return wrap(init), nil
+}
+
+// reflectCall invokes Reflect.<name>(...args) in the session realm.
+func (s *session) reflectCall(name string, args []engine.Value) (engine.Value, error) {
+	r := s.r
+	reflectVal, err := r.Global.GetProp(r, r.KeyFromGoString("Reflect"))
+	if err != nil || !reflectVal.IsObject() {
+		return engine.Undefined(), errors.New("tsx: Reflect unavailable")
+	}
+	fnVal, err := reflectVal.AsObject().GetProp(r, r.KeyFromGoString(name))
+	if err != nil || !engine.IsCallable(fnVal) {
+		return engine.Undefined(), errors.New("tsx: Reflect." + name + " unavailable")
+	}
+	return r.CallObject(fnVal.AsObject(), reflectVal, args)
+}
+
+// jsWatch implements watch(getter, cb): cb(next, prev) on change only,
+// never for the initial value.
+func (s *session) jsWatch(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+	getVal, cbVal := engine.Arg(args, 0), engine.Arg(args, 1)
+	if !engine.IsCallable(getVal) || !engine.IsCallable(cbVal) {
+		return engine.Undefined(), errors.New("tsx: watch(getter, callback) requires two functions")
+	}
+	getObj, cbObj := getVal.AsObject(), cbVal.AsObject()
+	first := true
+	var prev engine.Value
+	ui.Effect(func() {
+		v, err := s.callFn(getObj, engine.Undefined(), nil)
+		if err != nil {
+			s.app.reportError(formatRuntimeError(s.r, err))
+			return
+		}
+		if first {
+			first = false
+			prev = v
+			return
+		}
+		if jsValueEqual(v, prev) {
+			return
+		}
+		old := prev
+		prev = v
+		// The callback writes state; keep its reads untracked so the
+		// watch does not subscribe to whatever the callback touches.
+		ui.Untrack(func() struct{} {
+			if _, err := s.callFn(cbObj, engine.Undefined(), []engine.Value{v, old}); err != nil {
+				s.app.reportError(formatRuntimeError(s.r, err))
+			}
+			return struct{}{}
+		})
+	})
+	return engine.Undefined(), nil
+}
+
+// jsOnMount implements onMount(fn): fn runs once, untracked, as the
+// component mounts.
+func (s *session) jsOnMount(_ *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+	fnVal := engine.Arg(args, 0)
+	if !engine.IsCallable(fnVal) {
+		return engine.Undefined(), errors.New("tsx: onMount requires a function")
+	}
+	fnObj := fnVal.AsObject()
+	done := false
+	ui.Effect(func() {
+		if done {
+			return
+		}
+		done = true
+		ui.Untrack(func() struct{} {
+			if _, err := s.callFn(fnObj, engine.Undefined(), nil); err != nil {
+				s.app.reportError(formatRuntimeError(s.r, err))
+			}
+			return struct{}{}
+		})
+	})
+	return engine.Undefined(), nil
+}
+
 func (s *session) jsFlush(_ *engine.Realm, _ engine.Value, _ []engine.Value) (engine.Value, error) {
 	ui.Flush()
 	return engine.Undefined(), nil

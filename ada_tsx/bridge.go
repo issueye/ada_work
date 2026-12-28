@@ -38,6 +38,7 @@ type boundCallable struct {
 	variadic bool
 	result   reflect.Type
 	hasErr   bool
+	dispatch bool // BindDispatch: d.ts signature is (method, ...args) => Promise<any>
 }
 
 // boundSignal bridges a Go *ui.Signal[T] directly into moejs so Go and TSX

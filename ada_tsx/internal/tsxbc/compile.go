@@ -24,9 +24,14 @@ func init() {
 // BuildOptions configures AOT precompilation of a TSX/TypeScript app into a
 // binary .moebc bytecode bundle for production builds.
 type BuildOptions struct {
-	FS         fs.FS
-	Dir        string
-	Entry      string
+	FS    fs.FS
+	Dir   string
+	Entry string
+	// Entries lists additional entry modules to include in the bundle
+	// (plugin component tables: every component module must be in the
+	// bundle even though nothing imports the others). Entry remains
+	// the bundle's primary entry.
+	Entries    []string
 	Source     string
 	Modules    map[string]string
 	KeepSource bool
@@ -159,6 +164,15 @@ func BuildBundle(opts BuildOptions) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, extra := range opts.Entries {
+		p := CleanModPath(extra)
+		if p == "" || p == entryPath {
+			continue
+		}
+		if _, err := visit(p); err != nil {
+			return nil, err
+		}
+	}
 
 	byCode := make(map[*bytecode.Function]string, len(collected))
 	for name, cm := range collected {
@@ -183,7 +197,7 @@ func BuildBundle(opts BuildOptions) ([]byte, error) {
 		return fn
 	}
 
-	_, err = engine.LinkModules(entryMod.Code, engine.LinkOptions{
+	linkOpts := engine.LinkOptions{
 		Resolve: func(referrer *bytecode.Function, request int) (*bytecode.Function, error) {
 			spec := referrer.Module.Links.Requests[request].Specifier
 			if isVirtualSpec(spec) {
@@ -203,9 +217,21 @@ func BuildBundle(opts BuildOptions) ([]byte, error) {
 			}
 			return CompileEarlyExports(cm)
 		},
-	})
-	if err != nil {
+	}
+	// Link every entry graph: validates imports per component and
+	// generates EarlyExports variants for cyclic graphs reachable only
+	// from a non-primary entry (mounted later by module name).
+	if _, err = engine.LinkModules(entryMod.Code, linkOpts); err != nil {
 		return nil, err
+	}
+	for _, extra := range opts.Entries {
+		p := CleanModPath(extra)
+		if p == "" || p == entryPath {
+			continue
+		}
+		if _, err = engine.LinkModules(collected[p].Code, linkOpts); err != nil {
+			return nil, err
+		}
 	}
 
 	return EncodeBundle(&Bundle{

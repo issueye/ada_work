@@ -64,6 +64,15 @@ const (
 	elemList
 	elemDynamic
 	elemFragment
+	// Plugin author surface (batch 3): elements the ada_t template
+	// vocabulary had and mygo/ui was missing.
+	elemIcon
+	elemImage
+	elemMarkdown
+	elemAlertDialog
+	elemPopover
+	elemModal
+	elemSplit
 )
 
 var intrinsicTags = map[string]elemKind{
@@ -128,6 +137,13 @@ var intrinsicTags = map[string]elemKind{
 	"list":           elemList,
 	"dynamic":        elemDynamic,
 	"fragment":       elemFragment,
+	"icon":           elemIcon,
+	"image":          elemImage,
+	"markdown":       elemMarkdown,
+	"alertdialog":    elemAlertDialog,
+	"popover":        elemPopover,
+	"modal":          elemModal,
+	"split":          elemSplit,
 }
 
 var uiComponentExports = []struct {
@@ -185,6 +201,13 @@ var uiComponentExports = []struct {
 	{"List", elemList},
 	{"Dynamic", elemDynamic},
 	{"Fragment", elemFragment},
+	{"Icon", elemIcon},
+	{"Image", elemImage},
+	{"Markdown", elemMarkdown},
+	{"AlertDialog", elemAlertDialog},
+	{"Popover", elemPopover},
+	{"Modal", elemModal},
+	{"Split", elemSplit},
 }
 
 // propKeys caches interned PropertyKeys once per session so every prop lookup
@@ -249,6 +272,20 @@ type propKeys struct {
 	fillEqually        engine.PropertyKey
 	scrollbars         engine.PropertyKey
 	index              engine.PropertyKey
+	src                engine.PropertyKey
+	fit                engine.PropertyKey
+	buttons            engine.PropertyKey
+	message            engine.PropertyKey
+	onAction           engine.PropertyKey
+	placement          engine.PropertyKey
+	followEnd          engine.PropertyKey
+	scrollKey          engine.PropertyKey
+	text               engine.PropertyKey
+	vertical           engine.PropertyKey
+	size               engine.PropertyKey
+	dragWindow         engine.PropertyKey
+	role               engine.PropertyKey
+	expanded           engine.PropertyKey
 }
 
 func (k *propKeys) init(r *engine.Realm) {
@@ -311,6 +348,20 @@ func (k *propKeys) init(r *engine.Realm) {
 	k.fillEqually = r.KeyFromGoString("fillEqually")
 	k.scrollbars = r.KeyFromGoString("scrollbars")
 	k.index = r.KeyFromGoString("index")
+	k.src = r.KeyFromGoString("src")
+	k.fit = r.KeyFromGoString("fit")
+	k.buttons = r.KeyFromGoString("buttons")
+	k.message = r.KeyFromGoString("message")
+	k.onAction = r.KeyFromGoString("onAction")
+	k.placement = r.KeyFromGoString("placement")
+	k.followEnd = r.KeyFromGoString("followEnd")
+	k.scrollKey = r.KeyFromGoString("scrollKey")
+	k.text = r.KeyFromGoString("text")
+	k.vertical = r.KeyFromGoString("vertical")
+	k.size = r.KeyFromGoString("size")
+	k.dragWindow = r.KeyFromGoString("dragWindow")
+	k.role = r.KeyFromGoString("role")
+	k.expanded = r.KeyFromGoString("expanded")
 }
 
 func uiExportNames() []string {
@@ -320,6 +371,7 @@ func uiExportNames() []string {
 	}
 	names = append(names,
 		"createSignal", "createMemo", "createEffect",
+		"reactive", "computed", "watch", "onMount", "onUnmount",
 		"batch", "untrack", "onCleanup", "flush",
 		"createStyle", "createPath", "onShortcut",
 		"toast", "toastAction", "openURL", "clipboard",
@@ -336,7 +388,7 @@ func appExportNames() []string {
 
 func (s *session) installUIModule() {
 	r := s.r
-	obj := r.NewObjectCap(len(uiComponentExports) + 16)
+	obj := r.NewObjectCap(len(uiComponentExports) + 24)
 
 	for _, c := range uiComponentExports {
 		sentinel := r.NewObject()
@@ -351,6 +403,11 @@ func (s *session) installUIModule() {
 	}
 
 	def("createSignal", 1, s.jsCreateSignal)
+	def("reactive", 1, s.jsReactive)
+	def("computed", 1, s.jsCreateMemo)
+	def("watch", 2, s.jsWatch)
+	def("onMount", 1, s.jsOnMount)
+	def("onUnmount", 1, s.jsOnCleanup)
 	def("createMemo", 1, s.jsCreateMemo)
 	def("createEffect", 1, s.jsCreateEffect)
 	def("batch", 1, s.jsBatch)
@@ -530,6 +587,12 @@ func (s *session) mountElement(kind elemKind, propsVal, childrenVal engine.Value
 		if props != nil {
 			if v, ok := s.getStaticBool(props, s.keys.scrollbars); ok {
 				el.Scrollbars(v)
+			}
+			if v, ok := s.getStaticBool(props, s.keys.followEnd); ok && v {
+				el.FollowEnd()
+			}
+			if key := s.getStaticString(props, s.keys.scrollKey); key != "" {
+				el = el.TrackScroll(s.scrollStateFor(key))
 			}
 		}
 		s.applyCommonProps(el, props, propsVal)
@@ -755,6 +818,20 @@ func (s *session) mountElement(kind elemKind, propsVal, childrenVal engine.Value
 		s.applyCommonProps(el, props, propsVal)
 		return s.wrapElement(el), nil
 
+	case elemIcon:
+		return s.mountIcon(props, propsVal)
+	case elemImage:
+		return s.mountImage(props, propsVal)
+	case elemMarkdown:
+		return s.mountMarkdown(props, propsVal)
+	case elemAlertDialog:
+		return engine.Undefined(), s.mountAlertDialog(props, propsVal)
+	case elemPopover:
+		return s.mountPopover(props, propsVal, childrenVal)
+	case elemModal:
+		return engine.Undefined(), s.mountModal(props, propsVal, childrenVal)
+	case elemSplit:
+		return s.mountSplit(props, propsVal, childrenVal)
 	case elemShow:
 		return engine.Undefined(), s.mountShow(props, propsVal, childrenVal)
 
@@ -1600,6 +1677,25 @@ func (s *session) applyCommonProps(el ui.Element, props *engine.Object, propsVal
 		})
 	}
 
+	if v, ok := s.getStaticBool(props, s.keys.dragWindow); ok && v {
+		el.DragWindow()
+	}
+	if role := s.getStaticString(props, s.keys.role); role != "" {
+		if r, ok := parseRole(role); ok {
+			el.Role(r)
+		}
+	}
+	if fn, ok := s.getDynamicBool(props, propsVal, s.keys.expanded); ok {
+		el.Expanded(fn)
+	} else if v, ok := s.getStaticBool(props, s.keys.expanded); ok {
+		el.Expanded(v)
+	}
+	if fn, ok := s.getDynamicBool(props, propsVal, s.keys.selected); ok {
+		el.Selected(fn)
+	} else if v, ok := s.getStaticBool(props, s.keys.selected); ok {
+		el.Selected(v)
+	}
+
 	// Custom GPU drawing: onDraw={(p, rect) => ...}
 	s.wireOnDraw(el, props)
 
@@ -1612,6 +1708,9 @@ func (s *session) applyCommonProps(el ui.Element, props *engine.Object, propsVal
 }
 
 func (s *session) wrapElement(el ui.Element) engine.Value {
+	if s.captureElement != nil {
+		s.captureElement(el)
+	}
 	o := s.r.NewObjectCap(4)
 	o.SetInternal(el)
 	o.DefineOwnDataFast(s.r, s.r.KeyFromGoString("focus"), engine.ObjectValue(

@@ -1129,6 +1129,21 @@ func isTextBearingTag(tag string) bool {
 }
 
 func emitChildrenArg(b *strings.Builder, tag string, children []jsxChild) {
+	// Two-child elements (Split panes, Popover anchor/panel) need each
+	// child as its own mount thunk, not one combined block.
+	if tag == "Split" || tag == "Popover" || tag == "split" || tag == "popover" {
+		b.WriteString("[")
+		for i, c := range children {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString("__jsx(() => { ")
+			emitChildStatements(b, []jsxChild{c})
+			b.WriteString(" })")
+		}
+		b.WriteString("]")
+		return
+	}
 	// Fast path 1: single static text child -> plain string literal (zero closure!).
 	if len(children) == 1 && children[0].kind == childText {
 		b.WriteString(strconv.Quote(children[0].text))
