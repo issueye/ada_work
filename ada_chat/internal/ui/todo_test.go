@@ -55,7 +55,7 @@ func waitNoText(t *testing.T, tt *hostui.Tester, want string) {
 }
 
 // TestTodoPanel 守住任务卡:标题、步骤、进度都来自会话的
-// Todo,由插件在检查器计划段渲染(批2)。
+// Todo,由插件在 header 任务下拉渲染(右侧抽屉批)。
 func TestTodoPanel(t *testing.T) {
 	a := baseApp(t)
 	a.Sessions[0].Todo = &app.Todo{
@@ -66,7 +66,7 @@ func TestTodoPanel(t *testing.T) {
 			{Content: "上线", Status: "pending"},
 		},
 	}
-	// 放满一屏消息:检查器停靠列与消息区并排,卡不盖正文。
+	// 放满一屏消息:下拉面板在 header 下,卡不常驻盖正文。
 	for i := 0; i < 14; i++ {
 		a.Sessions[0].Messages = append(a.Sessions[0].Messages, &app.Message{
 			ID: i + 1, Role: app.RoleAssistant, Text: strings.Repeat("背景文字用于检查面板不透明度。", 8),
@@ -77,16 +77,20 @@ func TestTodoPanel(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
-	openInspectorRunTab(t, tt)
+	if err := tt.Click("任务下拉"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	settleOverlay(tt)
 	for _, want := range []string{"任务", "发布", "写代码", "跑测试", "上线", "1/3"} {
 		waitText(t, tt, want)
 	}
 	shot(t, tt, "todo-panel.png")
 }
 
-// TestTodoPanelCollapses 守住任务卡的折叠与批3去重:展开
-// 时步骤只由卡呈现一份(宿主不重复);点标题行收起后卡只
-// 保留一枚图标(计划段头进度仍在);再点图标展开。
+// TestTodoPanelCollapses 守住任务卡的折叠与去重:展开时
+// 步骤只由卡呈现一份(宿主不重复);点标题行收起后卡只
+// 保留一枚图标(下拉标题与进度仍在);再点图标展开。
 func TestTodoPanelCollapses(t *testing.T) {
 	a := baseApp(t)
 	a.Sessions[0].Todo = &app.Todo{
@@ -101,7 +105,11 @@ func TestTodoPanelCollapses(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 1000, 760)
 	tt.Frame()
-	openInspectorRunTab(t, tt)
+	if err := tt.Click("任务下拉"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	settleOverlay(tt)
 	waitText(t, tt, "任务")
 	// 去重:步骤只由任务卡呈现一份。
 	if n := countText(tt, "跑测试"); n != 1 {
@@ -117,11 +125,11 @@ func TestTodoPanelCollapses(t *testing.T) {
 		t.Fatalf("折叠后卡标题应消失,只留图标: %v", tt.Texts())
 	}
 	if n := countText(tt, "跑测试"); n != 0 {
-		t.Fatalf("折叠后步骤应随卡收起(段头进度仍在),实际 %d: %v",
+		t.Fatalf("折叠后步骤应随卡收起(下拉进度仍在),实际 %d: %v",
 			n, tt.Texts())
 	}
-	if _, ok := tt.Find("计划任务"); !ok {
-		t.Fatalf("折叠后计划段头应在: %v", tt.Texts())
+	if _, ok := tt.Find("任务 · 本轮计划"); !ok {
+		t.Fatalf("折叠后下拉标题应在: %v", tt.Texts())
 	}
 	shot(t, tt, "todo-collapsed.png")
 

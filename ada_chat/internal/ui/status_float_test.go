@@ -1,8 +1,8 @@
 package ui_test
 
-// 「回顾」由内置桌面插件渲染在 overlay 插件槽:批2 起槽在
-// 检查器运行页签计划段,打开检查器即可看出回顾是否启用、
-// 本轮最近结果是什么;检查器关时不悬浮遮挡消息。
+// 「回顾」由内置桌面插件渲染在 overlay 插件槽:右侧抽屉
+// 批起卡在 header「回顾」下拉,点开即可看出回顾是否启用、
+// 最近结果是什么;下拉关时不悬浮遮挡消息,抽屉内没有。
 
 import (
 	"fmt"
@@ -53,11 +53,19 @@ func TestReviewPanelShowsEnabledAndLatestResult(t *testing.T) {
 		&app.Capabilities{Plugins: []string{"fs-local", "retrospect"}},
 		&app.ReviewInfo{Action: "remember", Written: 2, SkillsWritten: 1,
 			Reason: "有可复用步骤", Kinds: []string{"反思"}})
-	openInspectorRunTab(t, tt)
-	// 收起时只显示一枚图标:状态/统计文字不常驻。
+	// 下拉关时回顾卡内容不在画面(header 只有入口)。
 	settleOverlay(tt)
-	if tt.HasText("已开启 · 记住 2 条 · 生成 1 个技能 · 反思") || countText(tt, "回顾") != 0 {
-		t.Fatalf("回顾浮窗收起时不应显示文字(只留靠右图标): %v", tt.Texts())
+	if tt.HasText("已开启 · 记住 2 条") {
+		t.Fatalf("回顾下拉关时不应显示卡内容: %v", tt.Texts())
+	}
+	if err := tt.Click("回顾下拉"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	settleOverlay(tt)
+	// 卡收起时只显示一枚图标:状态/统计文字不常驻。
+	if tt.HasText("已开启 · 记住 2 条 · 生成 1 个技能 · 反思") {
+		t.Fatalf("回顾卡收起时不应显示状态文字(只留图标): %v", tt.Texts())
 	}
 	shot(t, tt, "review-panel-collapsed.png")
 	if err := clickSlotIcon(tt, 0); err != nil {
@@ -76,14 +84,11 @@ func TestReviewPanelShowsEnabledAndLatestResult(t *testing.T) {
 	waitText(t, tt, "已开启 · 记住 4 条 · 生成 1 个技能 · 反思")
 	shot(t, tt, "review-panel-open.png")
 
-	// 再点标题收起:文字全部消失,只剩右缘的一枚图标。
-	if err := tt.Click("回顾"); err != nil {
-		t.Fatalf("点回顾标题收起失败: %v", err)
+	// 关下拉:卡内容全部消失,只剩 header 入口。
+	if err := tt.Click("回顾下拉"); err != nil {
+		t.Fatalf("关回顾下拉失败: %v", err)
 	}
 	waitNoText(t, tt, "最近一次回顾：记住 4 条 · 生成 1 个技能 · 反思")
-	if countText(tt, "回顾") != 0 {
-		t.Fatalf("收起后不应再有「回顾」文字: %v", tt.Texts())
-	}
 }
 
 func TestReviewPanelShowsDisabledAndUnknown(t *testing.T) {
@@ -98,7 +103,10 @@ func TestReviewPanelShowsDisabledAndUnknown(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, tt := reviewPanelApp(t, tc.caps, nil)
-			openInspectorRunTab(t, tt)
+			if err := tt.Click("回顾下拉"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
 			settleOverlay(tt)
 			if err := clickSlotIcon(tt, 0); err != nil {
 				t.Fatalf("点回顾折叠图标展开失败: %v", err)
@@ -115,18 +123,20 @@ func TestReviewPanelHiddenWithoutBot(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
-	openInspectorRunTab(t, tt)
 	settleOverlay(tt)
-	_ = clickSlotIcon(tt, 0)
+	// 无机器人:header 没有回顾入口,抽屉内也没有回顾卡。
 	if n := countText(tt, "回顾"); n != 0 {
-		t.Fatalf("普通会话没有机器人时不应出现回顾卡或展开内容: 找到 %d 个「回顾」 %v", n, tt.Texts())
+		t.Fatalf("普通会话没有机器人时不应出现回顾入口/卡: 找到 %d 个「回顾」 %v", n, tt.Texts())
+	}
+	openInspectorRunTab(t, tt)
+	if n := countText(tt, "回顾"); n != 0 {
+		t.Fatalf("抽屉内不应出现回顾卡: 找到 %d 个「回顾」 %v", n, tt.Texts())
 	}
 }
 
-// TestStatusPanelsCoexistWithTodo 守住任务卡与回顾卡能同时
-// 在检查器运行页签(批3 分段:任务卡在计划段、回顾卡在
-// 状态卡段),彼此不重叠;计划步骤只由任务卡呈现,宿主
-// 不重复画标题/步骤。
+// TestStatusPanelsCoexistWithTodo 守住任务卡与回顾卡分别
+// 在 header 任务/回顾下拉(右侧抽屉批移出抽屉),彼此独立;
+// 计划步骤只由任务卡呈现,宿主不重复;抽屉内两卡都不在。
 func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{
@@ -152,55 +162,41 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
-	openInspectorRunTab(t, tt)
+	settleOverlay(tt)
+	// 任务下拉:任务卡在,步骤只一份。
+	if err := tt.Click("任务下拉"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	settleOverlay(tt)
 	waitText(t, tt, "任务")
-
-	// 两张卡都收起后只剩两枚图标,按 任务→回顾 从上到下;
-	// 逐枚点开验证各自落点,证明新卡不把别的卡挤没。
-	// 去重:宿主计划标题「发布」不重复画,收起后不残留。
 	if n := countText(tt, "写代码"); n != 1 {
 		t.Fatalf("计划步骤只应由任务卡呈现一份,实际 %d: %v", n, tt.Texts())
 	}
-	if _, ok := tt.Find("状态卡"); !ok {
-		t.Fatalf("回顾/宠物卡应在状态卡段: %v", tt.Texts())
+	if err := tt.Click("任务下拉"); err != nil {
+		t.Fatal(err)
 	}
-	if err := tt.Click("任务"); err != nil {
-		t.Fatalf("收起任务卡失败: %v", err)
-	}
-	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	for _, gone := range []string{"任务", "回顾"} {
-		if countText(tt, gone) != 0 {
-			t.Fatalf("两张卡收起后只应有图标,不应出现标题 %q: %v", gone, tt.Texts())
-		}
+	// 回顾下拉:回顾卡在,展开看状态。
+	if err := tt.Click("回顾下拉"); err != nil {
+		t.Fatal(err)
 	}
-	if n := countText(tt, "发布"); n != 0 {
-		t.Fatalf("去重后宿主不应重复画计划标题,实际 %d: %v", n, tt.Texts())
-	}
-	if tt.HasText("已开启 ·") {
-		t.Fatalf("两张卡收起后不应出现状态文字: %v", tt.Texts())
-	}
-	shot(t, tt, "status-panels-collapsed-icons.png")
-
-	// 第一枚:任务。
+	tt.Frame()
+	settleOverlay(tt)
 	if err := clickSlotIcon(tt, 0); err != nil {
 		t.Fatal(err)
 	}
-	waitText(t, tt, "任务")
-	if err := tt.Click("任务"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	// 第二枚:回顾。
-	if err := clickSlotIcon(tt, 1); err != nil {
-		t.Fatal(err)
-	}
 	waitText(t, tt, "已开启 · 记住 1 条")
-	if err := tt.Click("回顾"); err != nil {
+	if err := tt.Click("回顾下拉"); err != nil {
 		t.Fatal(err)
 	}
-	waitNoText(t, tt, "已开启 · 记住 1 条")
+	tt.Frame()
+	// 抽屉运行页签:任务/回顾卡都不在(只剩宠物等状态卡)。
+	openInspectorRunTab(t, tt)
+	if tt.HasText("写代码") || tt.HasText("已开启 ·") {
+		t.Fatalf("抽屉内不应再有任务/回顾卡: %v", tt.Texts())
+	}
+	shot(t, tt, "status-panels-header-dropdowns.png")
 }
 
 // settleOverlay 给插件事件与首个渲染帧留出时间。
@@ -214,9 +210,9 @@ func settleOverlay(tt *hostui.Tester) {
 	}
 }
 
-// clickSlotIcon 点检查器运行页签插件槽第 index 枚折叠图标
-// (任务→回顾顺序):折叠卡只剩 36×36 图标贴停靠列右缘,
-// 纵向位置随上方内容浮动,按无障碍树定位不写死坐标。
+// clickSlotIcon 点下拉面板内插件槽第 index 枚折叠图标:
+// 折叠卡只剩 36×36 图标贴面板右缘,按无障碍树定位不
+// 写死坐标。
 func clickSlotIcon(tt *hostui.Tester, index int) error {
 	var icons []struct{ x, y float32 }
 	for _, a := range tt.AccessAll() {

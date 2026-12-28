@@ -52,16 +52,6 @@ func TestTaskNodeSnapsAndSummary(t *testing.T) {
 }
 
 func TestFoldSummariesAndCostSplit(t *testing.T) {
-	tools := []*app.ToolCall{
-		{Name: "run_shell"}, {Name: "run_shell"},
-		{Name: "run_shell", State: app.ToolFailed},
-	}
-	if got := toolsFoldSummary(tools, 1); got != "run_shell ×3 · 失败 1" {
-		t.Fatalf("工具折叠摘要: %q", got)
-	}
-	if got := toolsFoldSummary(nil, 0); got != "尚未调用工具" {
-		t.Fatalf("无工具摘要: %q", got)
-	}
 	main, note := costSplitOf(
 		"输入 660000 · 输出 1100 token · 缓存命中 66%（读 435600）" +
 			" · 未配模型单价，不估费用（供应商→模型编辑可填单价）")
@@ -184,18 +174,26 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 		"第 16 轮/共 16 轮", "…共 16 轮",
 		"状态", "执行中", "工具", "4 · 失败 1", "产出", "0 个文件",
 		"正在：读取 2025 年终总结 docx 模板，提取章节结构与样式",
-		"计划 0/3", "y1", "进行中",
-		"最近工具 · 共 4", "本轮成本", "子任务任务图 · 3",
+		"本轮成本", "子任务任务图 · 3", "任务 0/3",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("详情应显示 %q: %v", want, tt.Texts())
 		}
 	}
-	// 下钻单栏:计划/工具/成本/任务图折叠行逐段展开。
+	// 最近工具/运行记录已移除,计划不在下钻(header 任务下拉)。
+	for _, banned := range []string{"最近工具", "运行记录"} {
+		if tt.HasText(banned) {
+			t.Fatalf("详情不应再有 %q: %v", banned, tt.Texts())
+		}
+	}
+	if tt.HasExactText("计划 0/3") {
+		t.Fatalf("详情不应再有计划段: %v", tt.Texts())
+	}
+	// 下钻单栏:成本/任务图折叠行逐段展开。
 	expandFold := func(label string) {
 		t.Helper()
-		// 浮卡比旧停靠列矮:折叠行在卡内可见时不滚动
-		// (滚过头会被下钻滚动区裁掉),低于卡底才滚入。
+		// 折叠行在抽屉内可见时不滚动(滚过头会被下钻
+		// 滚动区裁掉),低于抽屉底才滚入。
 		if r, ok := tt.Find(label); ok && r.Y > 560 {
 			tt.Scroll(1100, 450, 0, r.Y-400)
 			tt.Frame()
@@ -204,34 +202,6 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 			t.Fatalf("展开 %q: %v", label, err)
 		}
 		tt.Frame()
-	}
-	expandFold("展开计划 0/3")
-	for _, want := range []string{"y2", "待处理", "y3"} {
-		if !tt.HasText(want) {
-			t.Fatalf("计划展开应显示 %q: %v", want, tt.Texts())
-		}
-	}
-	expandFold("展开最近工具")
-	// 工具默认最近 3 行:最早一条摘要只在全量过程时间线出现
-	// 1 处(参数独立节点),展开全部后共 2 处。
-	countNode := func(text string) int {
-		n := 0
-		for _, s := range tt.Texts() {
-			if s == text {
-				n++
-			}
-		}
-		return n
-	}
-	if countNode("检查模板可用性") != 1 {
-		t.Fatal("工具默认应只显最近 3 行(摘要仅时间线 1 处)")
-	}
-	if err := tt.Click("最近工具展开全部 ›"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if countNode("检查模板可用性") != 2 {
-		t.Fatal("展开全部后应显全部工具行(时间线+工具段)")
 	}
 	expandFold("展开本轮成本")
 	for _, want := range []string{
@@ -262,23 +232,28 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 		t.Fatalf("展开后应显预期/契约: %v", tt.Texts())
 	}
 	shotInternal(t, tt, "bg-exec-design-wide.png")
-	// 窄窗单栏折叠行:段名+摘要,不挤叠;点开计划行内展开。
+	// 窄窗单栏折叠行:段名+摘要,不挤叠;header 两行任务/回顾在。
 	tt.Resize(700, 900)
 	tt.Frame()
 	dialogFrame(tt)
 	for _, want := range []string{
 		"执行中", "4 · 失败 1",
 		"正在：读取 2025 年终总结 docx 模板，提取章节结构与样式",
-		"计划 0/3", "run_shell ×4 · 失败 1",
+		"任务 0/3", "回顾",
 		"输入 660k · 输出 1.1k · 缓存 66%", "T1–T3 已完成",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("窄窗详情应显示 %q: %v", want, tt.Texts())
 		}
 	}
-	// 计划折叠展开态跨宽窄保留(宽窗段已展开),步骤行可见。
-	if !tt.HasText("基于已完成的 2026 各项目分析，按模板版式撰写") {
-		t.Fatalf("窄窗计划展开应显步骤行: %v", tt.Texts())
+	// 窄窗详情同样无最近工具/运行记录/计划段。
+	for _, banned := range []string{"最近工具", "运行记录"} {
+		if tt.HasText(banned) {
+			t.Fatalf("窄窗详情不应再有 %q: %v", banned, tt.Texts())
+		}
+	}
+	if tt.HasExactText("计划 0/3") {
+		t.Fatalf("窄窗详情不应再有计划段: %v", tt.Texts())
 	}
 	shotInternal(t, tt, "bg-exec-design-narrow.png")
 }

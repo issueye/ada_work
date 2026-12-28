@@ -185,27 +185,25 @@ type UI struct {
 	subagentSessionID int
 	subagentTurn      int
 	subagentToolID    string
-	// 子代理列表在检查器运行页签(信息架构批2,旧停靠/sheet
+	// 子代理列表在检查器子代理页签(旧停靠/sheet
 	// 壳已整删);subPanelSendKey 是行内续聊展开的那条投影
 	// Key,subPanelDraft 是其草稿。列表跟随当前会话。
 	subPanelRetained *subPanelBridge
 	subPanelSendKey  string
 	subPanelDraft    string
-	// inspectorOpen/inspectorTab 是检查器壳(信息架构批1,
-	// 浮动弹窗批改可收起浮动卡片):三页签运行/产出/能力
-	// 恒定存在,浮于对话之上不挤压对话列。默认关,开合与
-	// 页签只记运行期状态;异常/新产出只亮头部徽标,不自动
-	// 弹开。inspectorCollapsed 是胶囊收起态(open 仍真,
-	// 只剩右上胶囊入口);inspectorFloat* 是浮卡右/上偏移
-	// 与宽高(0=默认),拖动/缩放写回,收起/关闭/重开记住。
-	inspectorOpen      bool
-	inspectorCollapsed bool
-	inspectorTab       int
-	inspectorRetained  *inspectorBridge
-	inspectorFloatR    float32
-	inspectorFloatT    float32
-	inspectorFloatW    float32
-	inspectorFloatH    float32
+	// inspectorOpen/inspectorTab 是检查器右侧抽屉壳:四页签
+	// 运行/子代理/产出/能力恒定存在,宽窗贴右入流、窄窗
+	// 右侧覆盖+遮罩。默认关,开合与页签只记运行期状态;
+	// 异常/新产出只亮头部徽标,不自动弹开。
+	inspectorOpen bool
+	// headerDropdownsOpen:任务/回顾下拉展开时 Esc 先关
+	// 下拉,不连带关抽屉(下拉视图按名同步此表)。
+	headerDropdownsOpen map[string]bool
+	// headerDropdownClosedAt:下拉刚被 Esc 关掉的时刻;同帧
+	// 宿主 Esc 处理不连带关抽屉(100ms 宽限)。
+	headerDropdownClosedAt time.Time
+	inspectorTab           int
+	inspectorRetained      *inspectorBridge
 	// routeOptionsOpen 是输入区路由 chip 的改道展开行(批3,
 	// 内联展开不弹窗);草稿/会话变化时由快照口径自然收起。
 	routeOptionsOpen bool
@@ -225,7 +223,7 @@ type UI struct {
 	// 无兜底状态条会冻在「执行中」残留。
 	statusTickAt time.Time
 	// inspectorTickAt 是检查器实时刷新下一次定时帧截止
-	// (防重复链,关检查器/无活跃清零):运行页签子代理列表
+	// (防重复链,关检查器/无活跃清零):子代理页签列表
 	// 与当前轮次行靠它拾取步数/工具/用时——MarkSpinnerActive
 	// 只对无头 Tester 有效,真机不排帧,异步子代理在主轮
 	// 结束后进度事件之外用时与活动会冻住。

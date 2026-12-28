@@ -82,8 +82,8 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 	if strings.Contains(strings.Join(tt.Texts(), "\n"), "子代理 3/4") {
 		t.Fatal("头部旧子代理入口应已移除")
 	}
-	// 状态行点击直达检查器运行页签本轮下钻(批3);返回
-	// 运行列表看子代理列表。
+	// 状态行点击直达检查器运行页签本轮下钻;返回后切
+	// 子代理页签看列表(子代理单独 tab)。
 	if err := tt.Click("在检查器查看"); err != nil {
 		t.Fatalf("状态行应可点开检查器: %v", err)
 	}
@@ -100,6 +100,10 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 	if u.detailDrill {
 		t.Fatal("返回运行应退出下钻")
 	}
+	if err := tt.Click("检查器页签 子代理"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"子代理", "活跃 3（排队 1）· 共 4",
 		"后端今年工作", "运行中 · 9 步 · 23 工具", "正在统计提交与模块改动",
@@ -111,14 +115,14 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 		}
 	}
 	uiShot(t, tt, "subagent-panel-impl-wide.png")
-	// 窄窗底部 sheet:同内容不挤叠。
+	// 窄窗抽屉覆盖:同内容不挤叠。
 	tt.Resize(700, 900)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"运行 3", "后端今年工作", "排队中", "详情 ›"} {
+	for _, want := range []string{"子代理 3", "后端今年工作", "排队中", "详情 ›"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("窄窗 sheet 应显示 %q,实际: %q", want, texts)
+			t.Fatalf("窄窗抽屉应显示 %q,实际: %q", want, texts)
 		}
 	}
 	uiShot(t, tt, "subagent-panel-impl-narrow.png")
@@ -170,11 +174,15 @@ func TestSubagentPanelSendMessageExpand(t *testing.T) {
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	// 全结束无活跃徽标,经检查器运行页签看子代理。
+	// 全结束无活跃徽标,经检查器子代理页签看子代理。
 	if err := tt.Click("检查器"); err != nil {
 		t.Fatalf("头部检查器开关应可点: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("检查器页签 子代理"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(texts, "发消息") || !strings.Contains(texts, "后端结论已齐。") {
@@ -189,7 +197,7 @@ func TestSubagentPanelSendMessageExpand(t *testing.T) {
 	if !strings.Contains(texts, "给子代理发消息") || !strings.Contains(texts, "收起") {
 		t.Fatalf("发消息应行内展开续聊输入: %q", texts)
 	}
-	// 无子代理时运行页签明示空状态(页签恒定不藏)。
+	// 无子代理时子代理页签明示空状态(页签恒定不藏)。
 	a.Sessions[0].Messages[1].Tools = nil
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")

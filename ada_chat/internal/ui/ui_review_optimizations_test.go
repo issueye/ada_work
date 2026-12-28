@@ -240,7 +240,7 @@ func TestLogClearRequiresDangerConfirmation(t *testing.T) {
 }
 
 // TestShortcutsFireWithInspectorDock 守住检查器非模态语义：
-// 能力页签在浮卡内展开时对话未被遮罩，Ctrl/⌘+K 仍可
+// 能力页签在抽屉内展开时对话未被遮罩，Ctrl/⌘+K 仍可
 // 把焦点送到侧栏搜索框(旧覆盖抽屉的模态语义已随入口迁移)。
 func TestShortcutsFireWithInspectorDock(t *testing.T) {
 	_, tt := capsApp(t)
@@ -249,7 +249,7 @@ func TestShortcutsFireWithInspectorDock(t *testing.T) {
 	tt.Key(mods, key)
 	tt.Frame()
 	if !tt.Focused("搜索对话") {
-		t.Fatal("检查器浮卡非模态，Ctrl/⌘+K 应可聚焦侧栏搜索")
+		t.Fatal("检查器抽屉非模态，Ctrl/⌘+K 应可聚焦侧栏搜索")
 	}
 	if err := tt.Click("关闭检查器"); err != nil {
 		t.Fatalf("关闭检查器失败: %v", err)
@@ -263,33 +263,33 @@ func TestShortcutsFireWithInspectorDock(t *testing.T) {
 	}
 }
 
-// TestCapsDockAlongsideChatOnWideWindow 守住检查器浮卡承载：
-// 能力页签在右侧约 396px 浮卡内覆盖对话(对话列全宽不被
-// 挤压)，发送区在浮卡下方仍可达；普通宽度同为浮卡。
+// TestCapsDockAlongsideChatOnWideWindow 守住检查器抽屉承载：
+// 能力页签在右侧 400px 抽屉内入流(对话列收窄重排不被
+// 覆盖)，发送区仍可达。
 func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	_, tt := capsAppAt(t, 1600, 900)
 	expandCaps(t, tt)
 	search, ok := tt.Access("搜索能力")
 	if !ok {
-		t.Fatalf("宽屏浮卡能力页签缺少搜索框: %v", tt.AccessAll())
+		t.Fatalf("宽屏抽屉能力页签缺少搜索框: %v", tt.AccessAll())
 	}
-	// 浮卡右上锚定宽 396、右偏移 16:左缘约 1600-16-396=1188。
+	// 抽屉贴右入流宽 400:左缘约 1600-400=1200。
 	dockLeft := search.Bounds.X - 16 // 内容左右各 16 DIP 内边距
-	if dockLeft < 1178 || dockLeft > 1198 {
-		t.Fatalf("1600 宽时检查器应为右侧 396px 浮卡（左缘≈1188），得到 %.2f", dockLeft)
+	if dockLeft < 1190 || dockLeft > 1210 {
+		t.Fatalf("1600 宽时检查器应为右侧 400px 抽屉（左缘≈1200），得到 %.2f", dockLeft)
 	}
 	if search.Bounds.W < 300 {
-		t.Fatalf("浮卡内搜索框应占满约 364px 可读宽度，得到 %.2f", search.Bounds.W)
+		t.Fatalf("抽屉内搜索框应占满约 368px 可读宽度，得到 %.2f", search.Bounds.W)
 	}
 	send, ok := tt.AccessByRole(mygoui.RoleButton, "发送")
 	if !ok {
-		t.Fatal("浮卡模式下对话应保持可见，发送按钮缺失")
+		t.Fatal("抽屉入流时对话应保持可见，发送按钮缺失")
 	}
 	if send.Bounds.Y < search.Bounds.Y {
-		t.Fatalf("对话发送区应在浮卡下方可达: send=%+v", send.Bounds)
+		t.Fatalf("对话发送区应可达: send=%+v", send.Bounds)
 	}
 	if !tt.HasText("read_file") || !tt.HasText("shell_exec") {
-		t.Fatalf("浮卡应正常列出能力: %v", tt.Texts())
+		t.Fatalf("抽屉应正常列出能力: %v", tt.Texts())
 	}
 	// 关闭收敛到检查器页签行(旧能力栏页头已删)。
 	if _, ok := tt.AccessByRole(mygoui.RoleButton, "关闭检查器"); !ok {
@@ -337,8 +337,8 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 		t.Fatal("收起后对话输入应仍可用")
 	}
 
-	// 普通 1180 宽同为 396 浮卡:左缘约 1180-16-396=768,
-	// 发送区在浮卡下方可达。
+	// 普通 1180 宽同为 400 抽屉入流:左缘约 1180-400=780,
+	// 发送区可达。
 	_, sheet := capsAppAt(t, 1180, 820)
 	expandCaps(t, sheet)
 	sheetSearch, ok := sheet.Access("搜索能力")
@@ -349,9 +349,9 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	if !ok {
 		t.Fatal("普通宽度发送按钮缺失")
 	}
-	if sheetDockLeft := sheetSearch.Bounds.X - 16; sheetDockLeft < 758 ||
-		sheetDockLeft > 778 || sheetSend.Bounds.Y < sheetSearch.Bounds.Y {
-		t.Fatalf("1180 宽应为 396 浮卡且发送区在卡下可达: dockLeft=%.2f send=%+v",
+	if sheetDockLeft := sheetSearch.Bounds.X - 16; sheetDockLeft < 770 ||
+		sheetDockLeft > 790 || sheetSend.Bounds.Y < sheetSearch.Bounds.Y {
+		t.Fatalf("1180 宽应为 400 抽屉且发送区可达: dockLeft=%.2f send=%+v",
 			sheetDockLeft, sheetSend.Bounds)
 	}
 }

@@ -1,13 +1,12 @@
 package ui
 
-// 检查器守卫(批1 壳+批2 内容迁入,浮动弹窗批改承载):
-// 头部只剩「对话|看板」分段+检查器开关(徽标汇总活跃/
-// 异常)+ ··· 菜单;三页签恒定存在(空状态明示),默认关、
-// 记住页签,不自动弹开;产出清单+工作台同页签、能力重组
-// (技能/工具/插件+记忆块入口,旧页头不存在)、旧浮层/
-// 停靠入口不双路;状态条执行中/异常显示、空闲不占位;
-// 浮卡覆盖对话不挤压、胶囊收起、拖动缩放记住几何,窄窗
-// 同浮卡输入区可达。
+// 检查器守卫(右侧抽屉批):头部「对话|看板」分段+任务/
+// 回顾下拉+检查器开关(徽标汇总活跃/异常)+ ··· 菜单;
+// 四页签运行/子代理/产出/能力恒定存在(空状态明示),
+// 默认关、记住页签,不自动弹开;产出清单+工作台同页签、
+// 能力重组、旧浮层/停靠入口不双路;状态条执行中/异常
+// 显示、空闲不占位;宽窗抽屉入流贴右,窄窗覆盖+遮罩,
+// 旧浮卡拖动/缩放/胶囊不存在。
 
 import (
 	"strings"
@@ -51,13 +50,12 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 		t.Fatalf("徽标口径应明示: %q", head.Inspector.Tip)
 	}
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"对话", "看板", "检查器"} {
-		if !tt.HasText(want) {
+	for _, want := range []string{"对话", "看板", "检查器", "任务 1/3", "回顾"} {
+		if !strings.Contains(texts, want) {
 			t.Fatalf("头部应显示 %q: %v", want, tt.Texts())
 		}
 	}
-	// 「任务 1/3」是对话内状态行一行口径(批3),不在头部;
-	// 头部旧入口只查其余项。
+	// 任务/回顾在 header 下拉;头部旧入口只查其余项。
 	for _, banned := range []string{
 		"子代理 3/4", "工作台", "技能", "协作",
 	} {
@@ -65,13 +63,31 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 			t.Fatalf("头部旧入口 %q 应已移除: %v", banned, tt.Texts())
 		}
 	}
-	// 默认关:三页签不在画面,异常/活跃不自动弹开。
+	// 默认关:四页签不在画面,异常/活跃不自动弹开;计划步骤
+	// 不在画面(任务下拉未展开)。
 	if u.inspectorOpen {
 		t.Fatal("检查器默认应关")
 	}
-	if tt.HasText("检查器页签 运行") || strings.Contains(texts, "计划任务") {
-		t.Fatalf("检查器关时不应渲染页签内容: %v", tt.Texts())
+	if tt.HasText("检查器页签 运行") || strings.Contains(texts, "读取数据") {
+		t.Fatalf("检查器关时不应渲染页签/计划内容: %v", tt.Texts())
 	}
+	// header 任务下拉:点开看计划步骤,不进抽屉。
+	if err := tt.Click("任务下拉"); err != nil {
+		t.Fatalf("点任务下拉: %v", err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"任务 · 本轮计划", "1/3", "读取数据",
+		"生成图表", "进行中", "回读校验", "待处理"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("任务下拉应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	if u.inspectorOpen {
+		t.Fatal("任务下拉不应打开检查器抽屉")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 	// 状态条:执行中一行(活动+已用时+停止)。
 	bar := u.chatShellRetained.snap().StatusBar
 	if bar == nil || !bar.Running ||
@@ -84,7 +100,8 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 		t.Fatalf("状态条应有停止本轮: %v", tt.Texts())
 	}
 
-	// 打开检查器:展开浮卡覆盖对话,运行页签装计划+子代理+详情入口。
+	// 打开检查器:宽窗抽屉入流贴右,运行页签装当前轮次+
+	// 详情入口,计划/子代理不在运行页签。
 	if err := tt.Click("检查器（3 个活跃）"); err != nil {
 		t.Fatalf("点检查器开关: %v", err)
 	}
@@ -95,25 +112,48 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 			u.inspectorOpen, u.inspectorTab)
 	}
 	shell := u.chatShellRetained.snap()
-	if !shell.InspectorFloat || !u.inspectorExpanded() {
-		t.Fatalf("宽窗应展开浮卡: float=%v expanded=%v",
-			shell.InspectorFloat, u.inspectorExpanded())
+	if !shell.InspectorOpen || shell.InspectorNarrow ||
+		shell.InspectorDrawerW != inspectorDrawerWidth {
+		t.Fatalf("宽窗应抽屉入流: %+v", shell)
 	}
-	if f := u.inspectorRetained.snap().Float; f.W != inspectorFloatDefaultW ||
-		f.Right != inspectorFloatMargin {
-		t.Fatalf("浮卡默认几何应右上 396 宽: %+v", f)
+	if _, ok := tt.Find("检查器抽屉"); !ok {
+		t.Fatalf("应有检查器抽屉: %v", tt.Texts())
 	}
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"运行 3", "产出", "能力", "当前轮次", "计划任务", "1/3",
-		"读取数据", "生成图表", "进行中", "回读校验", "待处理",
-		"子代理", "活跃 3（排队 1）· 共 4", "后端今年工作",
+		"运行", "子代理 3", "产出", "能力", "当前轮次",
 		"轮次详情", "打开轮次详情 ›",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("运行页签应显示 %q: %v", want, tt.Texts())
 		}
 	}
+	for _, banned := range []string{"计划任务", "读取数据",
+		"活跃 3（排队 1）· 共 4", "后端今年工作"} {
+		if strings.Contains(texts, banned) {
+			t.Fatalf("运行页签不应有 %q(任务进 header、子代理独立页签): %v",
+				banned, tt.Texts())
+		}
+	}
+	// 子代理单独页签:计数+列表。
+	if err := tt.Click("检查器页签 子代理"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if u.inspectorTab != inspectorTabSub {
+		t.Fatalf("应切到子代理页签: tab=%d", u.inspectorTab)
+	}
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"活跃 3（排队 1）· 共 4", "后端今年工作"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("子代理页签应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	shotInternal(t, tt, "inspector-sub-wide.png")
+	if err := tt.Click("检查器页签 运行"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	// 旧任务浮层开关已整删(插件槽直接在计划段,不双路)。
 	if strings.Contains(texts, "打开任务浮层") ||
 		strings.Contains(texts, "关闭任务浮层") {
@@ -178,29 +218,32 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 			u.inspectorOpen, u.inspectorTab)
 	}
 
-	// 窄窗:同浮卡覆盖对话,输入区仍可达,浮卡钳在容器内。
+	// 窄窗:抽屉右侧覆盖+遮罩,header 两行任务/回顾仍在,
+	// 输入区在遮罩外可达。
 	tt.Resize(700, 900)
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	shell = u.chatShellRetained.snap()
-	if !shell.InspectorFloat || !u.inspectorExpanded() {
-		t.Fatalf("窄窗应同浮卡展开: float=%v expanded=%v",
-			shell.InspectorFloat, u.inspectorExpanded())
-	}
-	if f := u.inspectorRetained.snap().Float; f.W > f.ContainerW-16 ||
-		f.Right < 8 || f.Top < 8 {
-		t.Fatalf("窄窗浮卡应钳在容器内: %+v", f)
+	if !shell.InspectorOpen || !shell.InspectorNarrow ||
+		shell.InspectorDrawerW <= 0 || shell.InspectorDrawerW >= 700 {
+		t.Fatalf("窄窗应抽屉覆盖: %+v", shell)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"运行 3", "产出", "能力"} {
+	for _, want := range []string{"运行", "子代理 3", "产出", "能力",
+		"任务 1/3", "回顾", "发消息"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("窄窗浮卡应有页签 %q: %v", want, tt.Texts())
+			t.Fatalf("窄窗应有 %q: %v", want, tt.Texts())
 		}
 	}
-	if !strings.Contains(texts, "发消息") {
-		t.Fatalf("窄窗浮卡下输入区应可达: %v", tt.Texts())
+	shotInternal(t, tt, "inspector-drawer-narrow.png")
+	// 点遮罩关闭抽屉。
+	if err := tt.Click("关闭检查器遮罩"); err != nil {
+		t.Fatal(err)
 	}
-	shotInternal(t, tt, "inspector-float-narrow.png")
+	tt.Frame()
+	if u.inspectorOpen {
+		t.Fatal("点遮罩应关闭抽屉")
+	}
 }
 
 func TestInspectorBadgeAnomalyAndStatusBarIdle(t *testing.T) {
@@ -345,8 +388,7 @@ func TestInspectorDetailDrillAnomalyAndEsc(t *testing.T) {
 		!strings.Contains(texts, "已中断") {
 		t.Fatalf("下钻应显异常轮: %q", texts)
 	}
-	// Esc 先退下钻回运行列表,浮卡仍展开;再 Esc 收起为
-	// 胶囊;胶囊态再 Esc 完全关闭。
+	// Esc 先退下钻回运行列表,抽屉仍开;再 Esc 关闭抽屉。
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if u.detailDrill || !u.inspectorExpanded() {
@@ -355,14 +397,8 @@ func TestInspectorDetailDrillAnomalyAndEsc(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !u.inspectorOpen || !u.inspectorCollapsed {
-		t.Fatalf("再 Esc 应收起为胶囊: open=%v collapsed=%v",
-			u.inspectorOpen, u.inspectorCollapsed)
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
 	if u.inspectorOpen {
-		t.Fatal("胶囊态 Esc 应完全关闭检查器")
+		t.Fatal("再 Esc 应关闭检查器抽屉")
 	}
 }
 
@@ -410,8 +446,8 @@ func TestStatusBarClearsOnCompletion(t *testing.T) {
 
 // 检查器实时刷新+按钮不被重建吞:主轮已完成、异步子代理
 // 还在跑时检查器排定时链拾取步数变化(不靠手动帧/切页签);
-// 计划段随快照更新(DynamicOn key 必须跟踪信号,Peek 会
-// 整段冻结);指标变化后页签与子代理行按钮一次点击生效。
+// header 任务下拉计划随快照更新;指标变化后页签与子代理
+// 行按钮一次点击生效。
 func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 	isolateStatePath(t)
 	a, _ := panelFixture(t)
@@ -435,12 +471,15 @@ func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 	if u.inspectorTickAt.IsZero() {
 		t.Fatal("有活跃子代理时检查器应排实时刷新定时链")
 	}
-	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "9 步 · 23 工具") ||
-		!strings.Contains(texts, "读取数据") {
-		t.Fatalf("初始应显示子任务指标与计划: %q", texts)
+	if err := tt.Click("检查器页签 子代理"); err != nil {
+		t.Fatal(err)
 	}
-	// 进度落账但不手动帧:定时帧到点拾取新步数与计划状态。
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "9 步 · 23 工具") {
+		t.Fatalf("初始应显示子任务指标: %q", texts)
+	}
+	// 进度落账但不手动帧:定时帧到点拾取新步数。
 	call := sess.Messages[3].Tools[0]
 	call.Details = strings.Replace(call.Details,
 		`"steps":9`, `"steps":20`, 1)
@@ -455,9 +494,17 @@ func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 	if !strings.Contains(texts, "20 步 · 39 工具") {
 		t.Fatalf("子任务步数/工具应实时刷新: %q", texts)
 	}
-	if !strings.Contains(texts, "生成图表") {
-		t.Fatalf("计划段应随快照更新不冻结: %q", texts)
+	// header 任务下拉计划随快照更新不冻结。
+	if err := tt.Click("任务下拉"); err != nil {
+		t.Fatal(err)
 	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "生成图表") {
+		t.Fatalf("任务下拉计划应随快照更新: %q", texts)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
 	// 指标刚变化后按钮一次点击生效(不被整行重建吞)。
 	if err := tt.Click("检查器页签 产出"); err != nil {
 		t.Fatal(err)
@@ -466,7 +513,7 @@ func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 	if u.inspectorTab != inspectorTabOutput {
 		t.Fatalf("页签一次点击应生效 tab=%d", u.inspectorTab)
 	}
-	if err := tt.Click("检查器页签 运行"); err != nil {
+	if err := tt.Click("检查器页签 子代理"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -493,10 +540,9 @@ func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 	}
 }
 
-// 浮卡收起/展开/拖动/缩放:收起只剩胶囊(带活跃徽标),
-// 胶囊点击展开;拖动条移动、右下角缩放写回记住几何,
-// 关闭重开位置尺寸页签都在;对话列不被挤压(浮卡覆盖)。
-func TestInspectorFloatCapsuleDragResize(t *testing.T) {
+// 右侧抽屉收起/关闭/重开:收起与 ✕ 都关闭抽屉(无胶囊/
+// 拖动/缩放残留),重开记住页签;窄窗覆盖+遮罩点关。
+func TestInspectorDrawerCollapseClose(t *testing.T) {
 	isolateStatePath(t)
 	a, _ := panelFixture(t)
 	u := New(a)
@@ -507,59 +553,35 @@ func TestInspectorFloatCapsuleDragResize(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	if !u.inspectorExpanded() {
-		t.Fatal("点检查器应展开浮卡")
+	if !u.inspectorOpen {
+		t.Fatal("点检查器应打开抽屉")
 	}
-	// 收起为胶囊:浮卡内容不在,胶囊带页签与活跃数。
-	if err := tt.Click("— 收起"); err != nil {
+	if _, ok := tt.Find("检查器抽屉"); !ok {
+		t.Fatalf("应有检查器抽屉: %v", tt.Texts())
+	}
+	for _, banned := range []string{"拖动检查器", "缩放检查器",
+		"展开检查器"} {
+		if _, ok := tt.Find(banned); ok {
+			t.Fatalf("旧浮卡件 %q 应已整删", banned)
+		}
+	}
+	// 收起关闭抽屉,不留胶囊。
+	if err := tt.Click("» 收起"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !u.inspectorOpen || !u.inspectorCollapsed {
-		t.Fatalf("应收起为胶囊: open=%v collapsed=%v",
-			u.inspectorOpen, u.inspectorCollapsed)
+	if u.inspectorOpen {
+		t.Fatal("收起应关闭抽屉")
 	}
-	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "检查器 · 运行 3") ||
-		strings.Contains(texts, "检查器页签 运行") {
-		t.Fatalf("胶囊应带活跃徽标且浮卡不画: %v", tt.Texts())
+	if strings.Contains(strings.Join(tt.Texts(), "\n"),
+		"检查器页签 运行") {
+		t.Fatalf("收起后抽屉内容不应在: %v", tt.Texts())
 	}
-	// 胶囊点击展开。
-	if err := tt.Click("展开检查器"); err != nil {
+	// 重开切产出页签,✕ 关闭再重开记住页签。
+	if err := tt.Click("检查器"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !u.inspectorExpanded() {
-		t.Fatal("点胶囊应展开浮卡")
-	}
-	// 拖动条向左下移动:右偏移与上偏移随之变化。
-	rect, ok := tt.Find("拖动检查器")
-	if !ok {
-		t.Fatalf("应有拖动条: %v", tt.Texts())
-	}
-	from := rect.Center()
-	tt.Drag(from, ui.Point{X: from.X - 120, Y: from.Y + 60})
-	tt.Frame()
-	if u.inspectorFloatR < 100 || u.inspectorFloatT < 50 {
-		t.Fatalf("拖动应写回偏移: R=%v T=%v",
-			u.inspectorFloatR, u.inspectorFloatT)
-	}
-	// 右下角缩放:向右下拖宽高变大。
-	rect, ok = tt.Find("缩放检查器")
-	if !ok {
-		t.Fatalf("应有缩放手柄: %v", tt.Texts())
-	}
-	from = rect.Center()
-	tt.Drag(from, ui.Point{X: from.X + 80, Y: from.Y + 40})
-	tt.Frame()
-	if u.inspectorFloatW <= inspectorFloatDefaultW ||
-		u.inspectorFloatH <= 0 {
-		t.Fatalf("缩放应写回宽高: W=%v H=%v",
-			u.inspectorFloatW, u.inspectorFloatH)
-	}
-	wantR, wantT := u.inspectorFloatR, u.inspectorFloatT
-	wantW, wantH := u.inspectorFloatW, u.inspectorFloatH
-	// 切页签后关闭重开:几何与页签记住。
 	if err := tt.Click("检查器页签 产出"); err != nil {
 		t.Fatal(err)
 	}
@@ -569,24 +591,30 @@ func TestInspectorFloatCapsuleDragResize(t *testing.T) {
 	}
 	tt.Frame()
 	if u.inspectorOpen {
-		t.Fatal("✕ 应完全关闭,胶囊也不留")
-	}
-	if strings.Contains(strings.Join(tt.Texts(), "\n"),
-		"检查器 · 产出") {
-		t.Fatalf("关闭后不应有胶囊: %v", tt.Texts())
+		t.Fatal("✕ 应关闭抽屉")
 	}
 	if err := tt.Click("检查器"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !u.inspectorExpanded() || u.inspectorTab != inspectorTabOutput {
-		t.Fatalf("重开应展开并记住页签: tab=%d", u.inspectorTab)
+	if !u.inspectorOpen || u.inspectorTab != inspectorTabOutput {
+		t.Fatalf("重开应记住页签: open=%v tab=%d",
+			u.inspectorOpen, u.inspectorTab)
 	}
-	if u.inspectorFloatR != wantR || u.inspectorFloatT != wantT ||
-		u.inspectorFloatW != wantW || u.inspectorFloatH != wantH {
-		t.Fatalf("重开应记住几何: R=%v T=%v W=%v H=%v",
-			u.inspectorFloatR, u.inspectorFloatT,
-			u.inspectorFloatW, u.inspectorFloatH)
+	shotInternal(t, tt, "inspector-drawer-wide.png")
+	// 窄窗覆盖+遮罩,点遮罩关闭。
+	tt.Resize(700, 900)
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	shell := u.chatShellRetained.snap()
+	if !shell.InspectorNarrow || !u.inspectorOpen {
+		t.Fatalf("窄窗应覆盖抽屉: %+v open=%v", shell, u.inspectorOpen)
 	}
-	shotInternal(t, tt, "inspector-float-wide.png")
+	if err := tt.Click("关闭检查器遮罩"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if u.inspectorOpen {
+		t.Fatal("点遮罩应关闭抽屉")
+	}
 }

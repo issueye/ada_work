@@ -1,7 +1,7 @@
 package ui
 
 // 批 B/D 界面：统一继续行（ContinuePlan 选层一个主按钮+副文案、
-// 不可恢复降级明示）与后台执行弹窗运行记录段读同一份 Run 日志。
+// 不可恢复降级明示）读同一份 Run 日志。
 
 import (
 	"os"
@@ -61,7 +61,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	}
 	eng := &recoveryEngine{}
 	a.Engine = eng
-	// 种一份 Run 事件日志：弹窗运行记录与恢复提示同源于它。
+	// 种一份 Run 事件日志：恢复提示源于它。
 	logPath := a.RunLogPath(1)
 	if logPath == "" {
 		t.Fatal("RunLogPath 不应为空")
@@ -103,45 +103,24 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 		uiShot(t, tt, tc.name)
 	}
 
-	// 下钻运行记录与恢复提示同一事件源。
+	// 运行记录段已移除:下钻只剩恢复提示与一键恢复,
+	// 不露幂等键原文。
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	// 设计稿运行记录一行摘要,明细/文件/决定进展开。
-	for _, want := range []string{
-		"运行记录", "已中断，可恢复 · 恢复点 1 · 已完成写入 1 笔",
-		"一键恢复",
-	} {
+	if strings.Contains(texts, "运行记录") {
+		t.Fatalf("下钻不应再有运行记录段: %q", texts)
+	}
+	for _, want := range []string{"一键恢复", "已停在最近恢复点"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("下钻运行记录应显示 %q,实际: %q", want, texts)
-		}
-	}
-	// 下钻单栏运行记录先展开折叠段,再展开明细。
-	tt.Scroll(1100, 450, 0, 800)
-	tt.Frame()
-	if err := tt.Click("展开运行记录"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Scroll(1100, 450, 0, 400)
-	tt.Frame()
-	if err := tt.Click("运行记录展开 ›"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{
-		"已完成写入恢复时跳过不重复", "login.go", "决定：审批通过",
-	} {
-		if !strings.Contains(texts, want) {
-			t.Fatalf("下钻运行记录展开应显示 %q,实际: %q", want, texts)
+			t.Fatalf("下钻恢复提示应显示 %q,实际: %q", want, texts)
 		}
 	}
 	if strings.Contains(texts, "w-0123456789abcdef") || strings.Contains(texts, "幂等键") {
-		t.Fatalf("下钻运行记录不应露幂等键原文: %q", texts)
+		t.Fatalf("下钻不应露幂等键原文: %q", texts)
 	}
 	uiShot(t, tt, "bg-run-recovery.png")
 	if err := tt.Click("‹ 返回运行"); err != nil {
@@ -150,9 +129,9 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
-	// 收起浮卡为胶囊后点一键恢复(浮卡覆盖对话右侧):
+	// 收起抽屉后点一键恢复:
 	// 发出带幂等键的续跑轮次，提示摘掉。
-	if err := tt.Click("— 收起"); err != nil {
+	if err := tt.Click("» 收起"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

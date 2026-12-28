@@ -42,7 +42,7 @@ func TestSubagentSteerChipAndPanel(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	u.openInspector(inspectorTabRun)
+	u.openInspector(inspectorTabSub)
 	u.subPanelSendKey = "child:c1"
 	tt := hostui.NewTester(u.Root(), 1440, 900)
 	tt.Frame()

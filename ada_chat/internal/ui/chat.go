@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"ada_chat/internal/hostui"
+	chatplugins "ada_chat/internal/plugins"
 	"ada_chat/internal/theme"
 
 	"ada_chat/internal/app"
@@ -91,12 +92,55 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 		// 窄窗元信息只留条数,不把分段/检查器挤出画面。
 		snap.MetaLine = messageCount(len(s.Messages))
 	}
-	// 头部收敛(信息架构批1):只剩「对话|看板」分段切换
-	// (对话选中态,看板进现有单机器人看板页)+「检查器」
-	// 开关(活跃子代理/异常徽标汇总)+ ··· 菜单。子代理/
-	// 任务/工作台/技能/详情/协作入口全部迁入检查器三页签。
+	// 头部(右侧抽屉批):「对话|看板」分段切换+「任务」
+	// 「回顾」下拉(任务计划/回顾移出抽屉)+「检查器」开关
+	// (活跃子代理/异常徽标汇总)+ ··· 菜单。子代理/工作台/
+	// 技能/详情/协作入口在检查器四页签。
 	snap.ShowBoard = bot != nil
+	snap.Narrow = width > 0 && width < sidebarRailBreakpoint
 	snap.Inspector = u.inspectorHeaderAction(s, time.Now())
+	snap.TaskLabel = "任务"
+	if bot != nil || s.Todo != nil {
+		snap.ShowTask = true
+		snap.ShowReview = bot != nil
+		if s.Todo != nil {
+			if done, total := s.Todo.Counts(); total > 0 {
+				snap.HasPlan = true
+				snap.PlanTitle = s.Todo.Title
+				snap.PlanDone, snap.PlanTotal = done, total
+				snap.TaskLabel = fmt.Sprintf("任务 %d/%d", done, total)
+				for _, step := range s.Todo.Steps {
+					snap.PlanSteps = append(snap.PlanSteps,
+						inspectorStepSnap{Content: step.Content,
+							Status: step.Status})
+				}
+			}
+		}
+		if turns := detailTurns(s); len(turns) > 0 {
+			// 回顾认最近一条有回顾结果的轮次(最新轮执行中
+			// 尚无回顾时不拿空结果盖掉上一轮)。
+			snap.ReviewLines = reviewLinesOf(turns[len(turns)-1])
+			for i := len(turns) - 1; i >= 0; i-- {
+				if turns[i].Review != nil {
+					snap.ReviewLines = reviewLinesOf(turns[i])
+					break
+				}
+			}
+		} else {
+			snap.ReviewLines = []string{"还没有对话轮次，暂无回顾。"}
+		}
+		if u.Plugins != nil {
+			for _, id := range u.Plugins.SlotPluginIDs(
+				chatplugins.SlotChatOverlayTopRight) {
+				switch id {
+				case todoPanelPluginID:
+					snap.TodoCard = true
+				case reviewPanelPluginID:
+					snap.ReviewCard = true
+				}
+			}
+		}
+	}
 	// chat.header_action 插件槽批2 迁入检查器运行页签插件
 	// 动作段,头部不再摆放插件动作(槽常量/兼容不动)。
 	snap.Menu = u.conversationMenuItems(s)
@@ -104,8 +148,8 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 }
 
 // chatHeaderAction 执行头部动作(点击时按当前会话回查,
-// 不拿快照里的旧 id 冒充现状)。收敛后只剩看板分段与
-// 检查器开关;其余入口在检查器三页签内。
+// 不拿快照里的旧 id 冒充现状):看板分段与检查器开关;
+// 任务/回顾下拉在标题栏视图内开合,不走此动作。
 func (u *UI) chatHeaderAction(key string) {
 	s := u.App.Current()
 	if s == nil {

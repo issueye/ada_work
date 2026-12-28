@@ -1,22 +1,18 @@
 package ui
 
-// 检查器(机器人模式信息架构批1 壳+批2 内容迁入,浮动
-// 弹窗批改承载):头部动作收敛为「对话|看板」分段 +
-// 「检查器」开关 + ··· 菜单;子代理/任务/工作台/技能/
-// 详情/协作的头部入口全部移除,内容只在检查器三页签
-// (运行/产出/能力,恒定存在,空状态明示),旧子代理/
-// 工作台/能力/右上浮层壳已整删不留双路。运行页签装当前
-// 轮次+计划任务(含 chat.overlay.top_right 插件槽)+子
-// 代理列表+轮次详情/协作入口+chat.header_action 插件槽;
-// 产出页签装产出文件清单+工作台四文件;能力页签装技能/
-// 工具/该机器人插件+记忆块入口+panel.right 插件槽。插件
-// 槽常量与插件兼容不动,只改宿主摆放。承载是可收起浮动
-// 卡片:浮于对话之上不挤压对话列(宽窄窗同形态,旧停靠
-// 列/底部 sheet 已整删),标题栏拖动、右下角拖动缩放,
-// 位置/尺寸/开合/页签记住(运行期状态);收起只剩右上
-// 胶囊入口(带活跃/异常徽标),✕ 完全关闭。默认关;异常/
-// 活跃只亮徽标,不自动弹开。状态条:执行中或最新轮异常
-// 时头部下 32px 一行,空闲不占位。
+// 检查器(机器人模式信息架构批1 壳+批2 内容迁入,右侧
+// 抽屉批改承载):头部动作「对话|看板」分段+任务/回顾
+// 下拉+「检查器」开关+··· 菜单;检查器四页签(运行/子
+// 代理/产出/能力,恒定存在,空状态明示)。运行页签装当前
+// 轮次+轮次详情/协作入口+chat.header_action 插件槽+宠物
+// 等状态卡;子代理页签装子代理列表;产出页签装产出文件
+// 清单+工作台四文件;能力页签装技能/工具/该机器人插件+
+// 记忆块入口+panel.right 插件槽。任务(todo 卡/计划)与
+// 回顾(review 卡/回顾行)移出抽屉,进 header 下拉面板。
+// 承载是右侧抽屉:宽窗贴右入流对话列收窄重排,窄窗右侧
+// 覆盖+遮罩;旧浮卡拖动/缩放/胶囊整删。默认关;异常/活跃
+// 只亮徽标,不自动弹开。状态条:执行中或最新轮异常时头部
+// 下 32px 一行,空闲不占位。
 
 import (
 	"fmt"
@@ -37,68 +33,57 @@ import (
 // 检查器页签:运行/产出/能力,顺序与设计稿一致。
 const (
 	inspectorTabRun = iota
+	inspectorTabSub
 	inspectorTabOutput
 	inspectorTabCaps
 )
 
-// todoPanelPluginID 是内置任务卡插件 id:它在 overlay 槽时
-// 计划步骤只由卡呈现(批3 去重,槽兼容不动)。
-const todoPanelPluginID = "todo-panel"
-
-// 浮卡默认几何与限幅(设计稿:宽约 396,右上锚定)。
+// todoPanelPluginID/reviewPanelPluginID 是内置任务卡/回顾卡
+// 插件 id:在 overlay 槽时 header 任务/回顾下拉只由卡呈现
+// (宿主计划/回顾行兜底,槽兼容不动)。
 const (
-	inspectorFloatDefaultW float32 = 396
-	inspectorFloatMinW     float32 = 320
-	inspectorFloatMaxW     float32 = 640
-	inspectorFloatMinH     float32 = 320
-	inspectorFloatMargin   float32 = 16
+	todoPanelPluginID   = "todo-panel"
+	reviewPanelPluginID = "review-panel"
 )
+
+// inspectorDrawerWidth 是右侧抽屉宽(设计稿约 400,宽窗入流
+// 对话收窄;窄窗覆盖时按窗口钳制,见 chatShellSnapshot)。
+const inspectorDrawerWidth float32 = 400
 
 // statusBarHeight 是状态条高(执行中/异常时头部下 32px)。
 const statusBarHeight float32 = 32
 
-var inspectorTabLabels = []string{"运行", "产出", "能力"}
+var inspectorTabLabels = []string{"运行", "子代理", "产出", "能力"}
 
-// openInspector 展开检查器浮卡并落到指定页签。检查器是
-// 唯一承载位:子代理/产出/能力内容只在三页签内(批2 旧壳
-// 整删)。胶囊态调用即展开,位置/尺寸沿用记住的几何。
+// openInspector 打开检查器抽屉并落到指定页签。检查器是
+// 唯一承载位:运行/子代理/产出/能力内容只在四页签内。
 func (u *UI) openInspector(tab int) {
 	if tab < inspectorTabRun || tab > inspectorTabCaps {
 		tab = inspectorTabRun
 	}
 	u.inspectorOpen = true
-	u.inspectorCollapsed = false
 	u.inspectorTab = tab
 }
 
-// collapseInspector 收起浮卡为右上胶囊(内容/页签/几何都
-// 保留,胶囊或头部按钮再展开)。
-func (u *UI) collapseInspector() {
-	u.inspectorCollapsed = true
-	u.subPanelSendKey = ""
-}
-
-// closeInspector 完全关闭检查器(胶囊也不留,头部按钮再开;
-// 页签与浮卡几何仍记住)。
+// closeInspector 关闭检查器抽屉(头部按钮再开,记住页签)。
 func (u *UI) closeInspector() {
 	u.inspectorOpen = false
-	u.inspectorCollapsed = false
 	u.subPanelSendKey = ""
 }
 
-// toggleInspector 是头部「检查器」开关:展开态点击收起为
-// 胶囊,胶囊/关闭态点击展开,记住上次页签与几何。
+// toggleInspector 是头部「检查器」开关:开着点击关闭抽屉,
+// 关着点击打开并记住上次页签。
 func (u *UI) toggleInspector() {
-	if u.inspectorOpen && !u.inspectorCollapsed {
-		u.collapseInspector()
+	if u.inspectorOpen {
+		u.closeInspector()
 		return
 	}
 	u.openInspector(u.inspectorTab)
 }
 
-// inspectorExpanded 报告浮卡正展开(胶囊态内容不可见)。
+// inspectorExpanded 报告抽屉正打开(旧浮卡口径名保留)。
 func (u *UI) inspectorExpanded() bool {
-	return u.inspectorOpen && !u.inspectorCollapsed
+	return u.inspectorOpen
 }
 
 // inspectorOutputOpen 报告产出页签正展开(工作台快照据此折算)。
@@ -123,26 +108,17 @@ type inspectorRunSnap struct {
 	HasTurns    bool
 	Anomaly     int
 	AnomalyTone int
-	// Plan 计划任务:标题/进度/步骤;无计划时 HasPlan=false
-	// 明示空状态,不藏页签段。
-	HasPlan   bool
-	PlanTitle string
-	PlanDone  int
-	PlanTotal int
-	Steps     []inspectorStepSnap
-	// OverlaySlot 是 chat.overlay.top_right 插件槽成员 id 串
-	// (批2 从消息区右上浮层迁入运行页签);TodoCard 表示
-	// todo-panel 任务卡在槽(批3 计划步骤只由卡呈现,宿主
-	// 不重复画;卡不在槽时宿主步骤兜底),StatusCards 表示
-	// 槽内还有回顾/宠物等状态卡(状态卡段呈现,不挤计划段)。
-	// HeaderSlot 是 chat.header_action 成员 id 串(批2 从
-	// 头部迁入运行页签插件动作段)。空串整段不展示。
+	// OverlaySlot 是 chat.overlay.top_right 插件槽成员 id 串;
+	// StatusCards 表示槽内还有宠物等状态卡(状态卡段呈现)。
+	// todo-panel 任务卡与 review-panel 回顾卡不在此呈现,已
+	// 移 header 任务/回顾下拉。HeaderSlot 是
+	// chat.header_action 成员 id 串(运行页签插件动作段)。
+	// 空串整段不展示。
 	OverlaySlot string
-	TodoCard    bool
 	StatusCards bool
 	HeaderSlot  string
 	// SubCountLine 是子代理计数口径(与旧面板同源);
-	// ActiveSubs 是运行页签徽标计数(活跃子代理)。
+	// ActiveSubs 是子代理页签徽标计数(活跃子代理)。
 	SubCountLine string
 	ActiveSubs   int
 	// LeaderID 非零时运行页签留协作入口(名单/任务板)。
@@ -150,21 +126,9 @@ type inspectorRunSnap struct {
 	CollabTasks int
 }
 
-// inspectorFloatRect 是浮卡解析后几何(右/上偏移+宽高,
-// 已按容器钳制;ContainerW/H 是对话列近似尺寸,拖动/缩放
-// 钳制同口径)。
-type inspectorFloatRect struct {
-	Right, Top, W, H       float32
-	ContainerW, ContainerH float32
-}
-
 type inspectorSnapshot struct {
 	Open bool
-	// Collapsed:胶囊收起态,只画右上胶囊入口不画浮卡。
-	Collapsed bool
-	Tab       int
-	// Float 是浮卡几何(展开态用;胶囊固定右上不随它走)。
-	Float inspectorFloatRect
+	Tab  int
 	// DetailDrill:运行页签正下钻轮次详情(批3),运行列表
 	// 让位给详情,返回运行恢复;切页签/关检查器保留下钻。
 	DetailDrill bool
@@ -216,32 +180,28 @@ func (br *inspectorBridge) snapTracked() *inspectorSnapshot {
 	return &inspectorSnapshot{}
 }
 
-// prepareInspector 折算检查器快照推送;Esc 分层:抽屉开着
-// 先归抽屉,下钻中先退回运行列表,展开态收起为胶囊,
-// 胶囊态完全关闭。
+// prepareInspector 折算检查器快照推送;Esc 分层:子会话
+// 抽屉/header 下拉开着先归它们,下钻中先退回运行列表,
+// 否则关检查器。
 func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 	br := u.inspectorBridge()
 	br.hostCtx = c
 	if u.inspectorOpen && !u.subagentUp &&
+		!u.headerDropdownsOpen["任务下拉"] &&
+		!u.headerDropdownsOpen["回顾下拉"] &&
+		time.Since(u.headerDropdownClosedAt) > 100*time.Millisecond &&
 		c.Shortcut(0, ui.KeyEscape) {
-		switch {
-		case u.inspectorExpanded() && u.detailDrill &&
-			u.inspectorTab == inspectorTabRun:
+		if u.detailDrill && u.inspectorTab == inspectorTabRun {
 			u.closeTurnDetail()
-		case u.inspectorExpanded():
-			u.collapseInspector()
-		default:
+		} else {
 			u.closeInspector()
 		}
 		c.Invalidate()
 	}
 	u.prepareTurnDetail(c, tk)
-	winW, winH := c.Size()
 	snap := &inspectorSnapshot{
 		Open:          u.inspectorOpen,
-		Collapsed:     u.inspectorCollapsed,
 		Tab:           u.inspectorTab,
-		Float:         u.inspectorFloatRectOf(winW, winH),
 		DetailDrill:   u.detailDrill,
 		CapsAvailable: u.capsAvailable(),
 		HasPreview:    u.workbenchPreview != "",
@@ -251,9 +211,8 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 			chatplugins.SlotChatOverlayTopRight)
 		for _, id := range u.Plugins.SlotPluginIDs(
 			chatplugins.SlotChatOverlayTopRight) {
-			if id == todoPanelPluginID {
-				snap.Run.TodoCard = true
-			} else {
+			// 任务/回顾卡移 header 下拉,不进抽屉状态卡段。
+			if id != todoPanelPluginID && id != reviewPanelPluginID {
 				snap.Run.StatusCards = true
 			}
 		}
@@ -263,7 +222,7 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 		snap.HasWorkbench = u.App.HasTaskWorkbench(sess.BotID, sess.ID)
 		run := u.inspectorRunSnapshotOf(sess, time.Now())
 		run.OverlaySlot, run.HeaderSlot = snap.Run.OverlaySlot, snap.Run.HeaderSlot
-		run.TodoCard, run.StatusCards = snap.Run.TodoCard, snap.Run.StatusCards
+		run.StatusCards = snap.Run.StatusCards
 		snap.Run = run
 		if u.inspectorOutputOpen() {
 			snap.Outputs = u.sessionOutputsOf(sess)
@@ -298,76 +257,6 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 	br.Push(snap, tk)
 }
 
-// inspectorFloatRectOf 解析浮卡几何:记住的右/上偏移与宽高
-// (0=默认右上 396 宽、高随容器)按对话列近似尺寸钳制——
-// 窗口变小卡片不跑出可达范围,窗口恢复后记住的位置还在
-// (钳制只作用于快照,不写回记住值)。
-func (u *UI) inspectorFloatRectOf(winW, winH float32) inspectorFloatRect {
-	sidebar := float32(0)
-	if u.sidebarOpen {
-		if winW > 0 && winW < sidebarRailBreakpoint {
-			sidebar = sidebarRailWidth
-		} else {
-			sidebar = u.sidebarWidth
-			if sidebar <= 0 {
-				sidebar = sidebarDefault
-			}
-		}
-	}
-	// 容器是消息区(浮卡只覆盖消息区,不盖队列/输入区):
-	// 高扣标题栏/头部/状态条/输入区/页脚的近似值。
-	cw, ch := winW-sidebar, winH-TitleBarHeight-264
-	if cw < 280 {
-		cw = 280
-	}
-	if ch < 280 {
-		ch = 280
-	}
-	r := inspectorFloatRect{
-		Right: u.inspectorFloatR, Top: u.inspectorFloatT,
-		W: u.inspectorFloatW, H: u.inspectorFloatH,
-		ContainerW: cw, ContainerH: ch,
-	}
-	if r.W <= 0 {
-		r.W = inspectorFloatDefaultW
-	}
-	if r.H <= 0 {
-		// 默认高约消息区九成,留出拖动空间。
-		r.H = ch * 0.9
-		if r.H > 680 {
-			r.H = 680
-		}
-	}
-	if r.Right <= 0 {
-		r.Right = inspectorFloatMargin
-	}
-	if r.Top <= 0 {
-		r.Top = 12
-	}
-	maxW := inspectorFloatMaxW
-	if cw-16 < maxW {
-		maxW = cw - 16
-	}
-	r.W = clampInspectorFloat(r.W, inspectorFloatMinW, maxW)
-	r.H = clampInspectorFloat(r.H, inspectorFloatMinH, ch-16)
-	r.Right = clampInspectorFloat(r.Right, 8, cw-r.W-8)
-	r.Top = clampInspectorFloat(r.Top, 8, ch-r.H-8)
-	return r
-}
-
-func clampInspectorFloat(v, lo, hi float32) float32 {
-	if hi < lo {
-		hi = lo
-	}
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
-
 func (u *UI) inspectorRunSnapshotOf(sess *app.Session,
 	now time.Time) inspectorRunSnap {
 	run := inspectorRunSnap{}
@@ -399,18 +288,6 @@ func (u *UI) inspectorRunSnapshotOf(sess *app.Session,
 			run.TurnLine += " · 用时 " + formatElapsed(m.Elapsed)
 		}
 	}
-	if sess.Todo != nil {
-		if done, total := sess.Todo.Counts(); total > 0 {
-			run.HasPlan = true
-			run.PlanTitle = sess.Todo.Title
-			run.PlanDone, run.PlanTotal = done, total
-			for _, step := range sess.Todo.Steps {
-				run.Steps = append(run.Steps, inspectorStepSnap{
-					Content: step.Content, Status: step.Status,
-				})
-			}
-		}
-	}
 	active, queued, total := subagentCounts(subagentViewsOf(sess, now))
 	run.SubCountLine = subPanelCountLine(active, queued, total)
 	run.ActiveSubs = active
@@ -439,20 +316,17 @@ func (u *UI) inspectorHeaderAction(sess *app.Session,
 		act.Badge = strconv.Itoa(active)
 		act.BadgeTone = 0
 	}
-	tip := "检查器：运行 / 产出 / 能力"
+	tip := "检查器：运行 / 子代理 / 产出 / 能力"
 	if active > 0 {
 		tip += fmt.Sprintf(" · 活跃子代理 %d", active)
 	}
 	if anomaly > 0 {
 		tip += fmt.Sprintf(" · 异常 %d", anomaly)
 	}
-	switch {
-	case u.inspectorExpanded():
-		tip += "，点击收起为胶囊"
-	case u.inspectorOpen:
-		tip += "，已收起，点击展开"
-	default:
-		tip += "，点击打开"
+	if u.inspectorOpen {
+		tip += "，点击关闭抽屉"
+	} else {
+		tip += "，点击打开抽屉"
 	}
 	act.Tip = tip
 	return act

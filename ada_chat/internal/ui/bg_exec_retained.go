@@ -1,14 +1,14 @@
 package ui
 
 // 轮次详情下钻真保留式(信息架构批3):旧详情弹窗整删,
-// 正文迁入检查器运行页签下钻(浮卡单栏,
-// 右栏分段改折叠行不挤叠)。顶部返回运行+轮次选择器可
-// 切换本会话各轮;先回复/契约/计划或汇报体(结论/待办/
-// 核对验证折叠/改动产物风险/插件段/用量)/全量过程时间线/
-// 回顾/工具流水/成本/任务图/子任务/运行记录/统一继续单栏
-// 纵贯。折叠开合真相在宿主 reportOpen,动作回调宿主(切换
-// 轮次只改 bgTurn,查看子会话开抽屉覆于检查器之上、关抽屉
-// 回下钻,深度 ≤1)。
+// 正文迁入检查器运行页签下钻(抽屉单栏,分段改折叠行不
+// 挤叠)。顶部返回运行+轮次选择器可切换本会话各轮;先
+// 回复/契约或汇报体(结论/待办/核对验证折叠/改动产物
+// 风险/插件段/用量)/全量过程时间线/成本/任务图/子任务/
+// 统一继续单栏纵贯。最近工具/运行记录已移除,任务计划与
+// 回顾移 header 下拉,不在下钻重复。折叠开合真相在宿主
+// reportOpen,动作回调宿主(切换轮次只改 bgTurn,查看子
+// 会话开抽屉覆于检查器之上、关抽屉回下钻,深度 ≤1)。
 
 import (
 	"fmt"
@@ -36,16 +36,6 @@ type bgFoldSnap struct {
 type bgSectionSnap struct {
 	Title string
 	Lines []string
-}
-
-type bgPlanStepSnap struct {
-	ID, Content, Refs, Status string
-	Tone                      int // rowTone*:完成绿/进行琥珀/阻塞红/待处理灰
-}
-
-type bgToolSnap struct {
-	Name, Param, Took string
-	State             int
 }
 
 // 子任务段直接消费统一投影 SubagentView(批2),不再另拼
@@ -81,17 +71,11 @@ type bgExecSnapshot struct {
 	Ack             string
 	// Process 是全量过程时间线结构化事件(注入/正文/思考/工具
 	// 按 Parts 真实顺序),ProcessFilter 是段头筛选(0 全部,
-	// 其余与事件 Kind 同值);ReviewLines 是回顾结果。过程无
-	// 记录时段内明示一行,不留空段。
+	// 其余与事件 Kind 同值)。过程无记录时段内明示一行。
 	Process       []bgProcessEvent
 	ProcessFilter int
-	ReviewLines   []string
 
-	Brief       []briefRowSnap
-	PlanTitle   string
-	PlanSteps   []bgPlanStepSnap
-	PlanSummary string // 窄窗折叠行摘要
-	FoldPlan    bool   // 窄窗计划折叠行开合
+	Brief []briefRowSnap
 
 	HasReport  bool
 	Conclusion string
@@ -111,16 +95,9 @@ type bgExecSnapshot struct {
 	UsageFee      string
 	ReportText    string
 
-	// 右栏分段(设计稿):最近工具/ 本轮成本/子任务任务图/
-	// 子任务/运行记录。Tools 全量,默认显最近 3,ToolsAll
-	// 展开全部;Graph 结构化节点行,GraphOpen 展预期明细;
-	// RunSummary 一行摘要,RunOpen 展明细与文件行。
-	// Fold* 是窄窗单栏折叠行开合,*Summary 折叠行摘要。
-	ToolsTotal     int
-	Tools          []bgToolSnap
-	ToolsAll       bool
-	ToolsSummary   string
-	FoldTools      bool
+	// 右栏分段:本轮成本/子任务任务图/子任务。Graph 结构化
+	// 节点行,GraphOpen 展预期明细;Fold* 是窄窗单栏折叠行
+	// 开合,*Summary 折叠行摘要。最近工具/运行记录已移除。
 	CostMain       string
 	CostNote       string
 	CostSummary    string
@@ -132,11 +109,6 @@ type bgExecSnapshot struct {
 	Subs           []SubagentView
 	SubsSummary    string
 	FoldSubs       bool
-	RunSummary     string
-	RunDetail      []string
-	RunFiles       []outputFileSnap
-	RunOpen        bool
-	FoldRun        bool
 	ContinueLabel  string
 	ContinueDetail string
 }
@@ -224,7 +196,7 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 	} else {
 		u.bgTickAt = time.Time{}
 	}
-	// 下钻在检查器浮卡单栏:恒单栏折叠形态。
+	// 下钻在检查器抽屉单栏:恒单栏折叠形态。
 	br.Push(u.bgExecSnapshotOf(sess, msg, false), tk)
 	if msg.Streaming {
 		c.MarkSpinnerActive()
@@ -301,7 +273,6 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 		return u.bgOpen(msg, processThinkKey(idx))
 	})
 	snap.ProcessFilter = u.bgProcessFilter(msg)
-	snap.ReviewLines = reviewLinesOf(msg)
 	// 步进器:全轮次清单进下拉,状态条只画当前附近 24 轮。
 	turns := detailTurns(sess)
 	snap.TurnTotal = len(turns)
@@ -338,42 +309,7 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 	snap.StripTurns = snap.Turns[stripStart:min(
 		stripStart+bgStripCap, len(snap.Turns))]
 	snap.Brief = briefRowSnaps(msg.Brief)
-	snap.FoldPlan = u.bgOpen(msg, "fold-plan")
-	if msg.Streaming {
-		if sess.Todo != nil && len(sess.Todo.Steps) > 0 {
-			done, total := sess.Todo.Counts()
-			snap.PlanTitle = fmt.Sprintf("计划 %d/%d", done, total)
-			if t := strings.TrimSpace(sess.Todo.Title); t != "" {
-				snap.PlanTitle += " · " + app.Clip(t, 48)
-			}
-			for _, step := range sess.Todo.Steps {
-				label, tone := "待处理", rowToneGray
-				switch step.Status {
-				case "completed":
-					label, tone = "已完成", rowToneSuccess
-				case "in_progress":
-					label, tone = "进行中", rowToneAmber
-				case "blocked":
-					label, tone = "阻塞", rowToneError
-				}
-				refs := ""
-				if len(step.BriefRefs) > 0 {
-					refs = "契约 " + strings.Join(step.BriefRefs, "·")
-				}
-				snap.PlanSteps = append(snap.PlanSteps, bgPlanStepSnap{
-					ID: step.ID, Content: step.Content, Refs: refs,
-					Status: label, Tone: tone,
-				})
-				if step.Status == "in_progress" && snap.PlanSummary == "" {
-					snap.PlanSummary = strings.TrimSpace(step.ID+" "+
-						app.Clip(step.Content, 24)) + " · 进行中"
-				}
-			}
-			if snap.PlanSummary == "" {
-				snap.PlanSummary = fmt.Sprintf("已完成 %d/%d", done, total)
-			}
-		}
-	} else if msg.Report != nil {
+	if !msg.Streaming && msg.Report != nil {
 		r := msg.Report
 		snap.HasReport = true
 		snap.Conclusion = linkifyConclusion(
@@ -417,21 +353,7 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 		snap.UsageCells = usageCellsOf(msg.Report, msg)
 	}
 
-	// 右栏分段:最近工具(全量折算,默认显最近 3)/本轮成本/
-	// 子任务任务图/子任务/运行记录/继续。
-	snap.ToolsTotal = len(msg.Tools)
-	snap.ToolsAll = u.bgOpen(msg, "tools-all")
-	snap.FoldTools = u.bgOpen(msg, "fold-tools")
-	for _, call := range msg.Tools {
-		if call == nil {
-			continue
-		}
-		snap.Tools = append(snap.Tools, bgToolSnap{
-			Name: call.Name, Param: toolParamLine(call),
-			Took: toolTook(call), State: int(call.State),
-		})
-	}
-	snap.ToolsSummary = toolsFoldSummary(msg.Tools, failedTools)
+	// 右栏分段:本轮成本/子任务任务图/子任务/继续。
 	if msg.Streaming {
 		snap.CostMain, snap.CostNote, snap.CostSummary =
 			u.bgCostParts(sess, msg)
@@ -447,10 +369,6 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 			snap.Subs[0].StatusLabel()
 	}
 	snap.FoldSubs = u.bgOpen(msg, "fold-subs")
-	snap.RunSummary, snap.RunDetail, snap.RunFiles =
-		u.bgExecRunLines(sess, msg, workspace, workbench)
-	snap.RunOpen = u.bgOpen(msg, "run")
-	snap.FoldRun = u.bgOpen(msg, "fold-run")
 	if plan := u.App.ContinuePlanFor(sess, msg); plan.Label != "" && !u.App.Busy() {
 		snap.ContinueLabel = plan.Label
 		snap.ContinueDetail = plan.Detail
@@ -470,31 +388,6 @@ func (u *UI) bgToggle(section string) {
 	}
 	k := fmt.Sprintf("%d:%s", u.bgTurn, section)
 	u.reportOpen[k] = !u.reportOpen[k]
-}
-
-// toolsFoldSummary 是窄窗工具折叠行摘要:最近工具名×同名
-// 总数+失败数(设计稿「run_shell ×3 · 失败 1」)。
-func toolsFoldSummary(tools []*app.ToolCall, failed int) string {
-	var last string
-	counts := map[string]int{}
-	for _, call := range tools {
-		if call == nil {
-			continue
-		}
-		last = call.Name
-		counts[call.Name]++
-	}
-	if last == "" {
-		return "尚未调用工具"
-	}
-	summary := last
-	if counts[last] > 1 {
-		summary += fmt.Sprintf(" ×%d", counts[last])
-	}
-	if failed > 0 {
-		summary += fmt.Sprintf(" · 失败 %d", failed)
-	}
-	return summary
 }
 
 // bgCostParts 折算本轮成本段:主行输入/输出/缓存命中
@@ -540,68 +433,6 @@ func (u *UI) bgFold(msg *app.Message, section, title, summary string, tone int, 
 		Open:  u.reportOpen[fmt.Sprintf("%d:%s", msg.ID, section)],
 		Lines: lines,
 	}
-}
-
-// bgExecRunLines 是运行记录段折算:一行摘要(状态·恢复点·
-// 已完成写入笔数,含 0 明示)+展开明细行+文件引用行
-// (已完成写入/产物文件可点、右键菜单)。读 Run 事件日志。
-func (u *UI) bgExecRunLines(sess *app.Session, msg *app.Message,
-	workspace, workbench string) (string, []string, []outputFileSnap) {
-	st, ok := u.App.RunStateFor(sess.ID, msg.ID)
-	if !ok {
-		return "", nil, nil
-	}
-	var runFiles []outputFileSnap
-	seenFile := map[string]bool{}
-	addFile := func(raw string) {
-		if isURLRef(raw) || seenFile[raw] {
-			return
-		}
-		seenFile[raw] = true
-		runFiles = append(runFiles,
-			resolveOutputFile(raw, workspace, workbench))
-	}
-	summary := fmt.Sprintf("%s · 恢复点 %d · 已完成写入 %d 笔",
-		runStatusLabel(st.Status), st.Checkpoints,
-		len(st.CompletedWrites))
-	var lines []string
-	if st.LastStep != "" {
-		lines = append(lines, "最近完成："+app.Clip(st.LastStep, 60))
-	}
-	if len(st.CompletedWrites) > 0 {
-		seen := map[string]bool{}
-		var files []string
-		for _, w := range st.CompletedWrites {
-			for _, f := range w.Files {
-				if !seen[f] {
-					seen[f] = true
-					files = append(files, f)
-				}
-			}
-		}
-		for _, f := range files {
-			addFile(f)
-		}
-		lines = append(lines, "已完成写入恢复时跳过不重复")
-	}
-	if len(st.UnknownWrites) > 0 {
-		lines = append(lines, "有写入工具中断未等到结果，是否落盘未知，恢复时先核对现状")
-	}
-	for _, d := range st.Decisions {
-		lines = append(lines, "决定："+d)
-	}
-	for _, art := range st.Artifacts {
-		if isURLRef(art) {
-			lines = append(lines, "产物："+art)
-		} else {
-			addFile(art)
-		}
-	}
-	if st.Status == app.RunInterrupted && msg.Recovery != nil &&
-		msg.Recovery.State == "unrecoverable" {
-		lines = append(lines, "不可恢复："+msg.Recovery.Reason)
-	}
-	return summary, lines, runFiles
 }
 
 // 全量过程时间线事件类型:筛选值与 Kind 同值(0 全部),
@@ -817,8 +648,7 @@ func (br *bgExecBridge) view(u *UI) {
 				})
 				return
 			}
-			// 窄窗单栏:正文照常,计划/工具/成本/任务图/子任务/
-			// 运行记录改折叠行不挤叠。
+			// 窄窗单栏:正文照常,成本/任务图/子任务改折叠行。
 			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
 				s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(s.Gap(spaceLG),
@@ -1293,8 +1123,8 @@ func (br *bgExecBridge) processToolState(ev bgProcessEvent) {
 	}
 }
 
-// leftView 是左栏:先回复/契约行式/计划步骤行式(执行中)或
-// 汇报体/全量过程/回顾。narrow 时计划改折叠行。
+// leftView 是左栏:先回复/契约行式或汇报体/全量过程。
+// 任务计划与回顾在 header 下拉,不在此重复。
 func (br *bgExecBridge) leftView(u *UI, narrow bool) {
 	tk := br.Tk
 	ui.Show(func() bool {
@@ -1338,90 +1168,9 @@ func (br *bgExecBridge) leftView(u *UI, narrow bool) {
 	})
 	ui.Show(func() bool {
 		v := br.Snap.Get()
-		return v != nil && v.Streaming && len(v.PlanSteps) > 0
-	}, func() {
-		ui.DynamicOn(func() string {
-			v := br.Snap.Get()
-			if v == nil {
-				return ""
-			}
-			return fmt.Sprintf("%v|%s|%s|%v|%+v", narrow, v.PlanTitle,
-				v.PlanSummary, v.FoldPlan, v.PlanSteps)
-		}, func(string) {
-			v := br.snap()
-			if v == nil || len(v.PlanSteps) == 0 {
-				return
-			}
-			if narrow {
-				// 折叠行段名只显「计划 x/y」,计划标题进展开后段头
-				// 口径不占行宽(设计稿窄窗)。
-				foldTitle, _, _ := strings.Cut(v.PlanTitle, " · ")
-				ui.Column().Style(s.Width(s.Fill),
-					s.Justify(s.Start)).Children(func() {
-					rkit.Divider(tk)
-					foldRow(tk, foldTitle, v.PlanSummary, v.FoldPlan,
-						func() {
-							u.bgToggle("fold-plan")
-							br.inv()
-						})
-					if v.FoldPlan {
-						br.planStepsView(v)
-					}
-					rkit.Divider(tk)
-				})
-				return
-			}
-			ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill),
-				s.Justify(s.Start)).Children(func() {
-				sectionHeadRow(tk, v.PlanTitle, "", nil)
-				br.planStepsView(v)
-			})
-		})
-	})
-	ui.Show(func() bool {
-		v := br.Snap.Get()
 		return v != nil && !v.Streaming
 	}, func() { br.reportView(u) })
 	br.processView(u)
-	br.sectionView("回顾", func(v *bgExecSnapshot) []string {
-		return v.ReviewLines
-	})
-}
-
-// planStepsView 是计划步骤行式:状态点+id 列+内容省略+
-// 契约引用+右状态(进行中琥珀/完成绿/阻塞红/待处理灰)。
-func (br *bgExecBridge) planStepsView(v *bgExecSnapshot) {
-	tk := br.Tk
-	for _, st := range v.PlanSteps {
-		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
-			s.Width(s.Fill), s.PaddingY(spaceXS)).Children(func() {
-			rowDot(tk, st.Tone)
-			if st.ID != "" {
-				ui.Text(st.ID).Style(s.FontSize(fontCaption),
-					s.SingleLine(true), s.NoShrink(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextTertiary
-					}))
-			}
-			ui.Text(st.Content).Style(s.FontSize(13),
-				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.Text
-				}))
-			if st.Refs != "" {
-				ui.Text(st.Refs).Style(s.FontSize(fontCaption),
-					s.SingleLine(true), s.NoShrink(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextTertiary
-					}))
-			}
-			ui.Text(st.Status).Style(s.FontSize(fontCaption),
-				s.SingleLine(true), s.NoShrink(true),
-				s.Dynamic(func() s.Attr {
-					return s.TextColor(rowToneColor(tk.Get(), st.Tone))
-				}))
-		})
-	}
 }
 
 // reportView 是汇报体 retained 形态(与对话区汇报卡同口径)。
@@ -1619,8 +1368,9 @@ func (br *bgExecBridge) foldView(u *UI, pick func(*bgExecSnapshot) *bgFoldSnap) 
 	})
 }
 
-// rightView 是右栏分段(设计稿):最近工具/本轮成本/子任务
-// 任务图/子任务/运行记录,段头+发丝分隔;窄窗改单栏折叠行。
+// rightView 是右栏分段:本轮成本/子任务任务图/子任务,
+// 段头+发丝分隔;窄窗改单栏折叠行。最近工具/运行记录
+// 已移除。
 // 各段结构用 Show/For 认身份,易变文本(步数/工具/用时/
 // 摘要/成本)走绑定——旧实现整段按快照键 DynamicOn 重建,
 // 运行中逐秒重建全部按钮,按下与抬起落在不同元素上,
@@ -1638,74 +1388,6 @@ func (br *bgExecBridge) rightView(u *UI, narrow bool) {
 		}
 		return &bgExecSnapshot{}
 	}
-	// 最近工具 · 共 N:默认最近 3 行三列对齐,展开全部看全量。
-	br.sectionShellBound(u, narrow,
-		func() string {
-			return fmt.Sprintf("最近工具 · 共 %d", snap().ToolsTotal)
-		},
-		func() string { return snap().ToolsSummary },
-		"fold-tools", func() bool { return snap().FoldTools },
-		"最近工具", "展开全部 ›", "收起 ‹",
-		func() bool {
-			v := snap()
-			return v.ToolsTotal > bgRecentTools && !v.ToolsAll
-		},
-		func() bool {
-			v := snap()
-			return v.ToolsTotal > bgRecentTools && v.ToolsAll
-		},
-		func() {
-			u.bgToggle("tools-all")
-			br.inv()
-		}, func() {
-			ui.Show(func() bool {
-				return len(snap().Tools) == 0
-			}, func() {
-				ui.Text("还在思考，尚未调用工具。").Style(
-					s.FontSize(13),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextSecondary
-					}))
-			})
-			ui.Column().Style(s.Width(s.Fill),
-				s.Justify(s.Start)).Children(func() {
-				// 行身份认下标:工具只追加,状态/用时走绑定。
-				ui.For(func() []int {
-					v := snap()
-					shown := v.Tools
-					start := 0
-					if !v.ToolsAll && len(shown) > bgRecentTools {
-						start = len(shown) - bgRecentTools
-					}
-					idx := make([]int, 0, len(shown)-start)
-					for i := start; i < len(shown); i++ {
-						idx = append(idx, i)
-					}
-					return idx
-				}, func(i int) int { return i },
-					func(i int) {
-						br.toolRowBound(i)
-					})
-				if narrow {
-					br.narrowActionRow("最近工具",
-						"展开全部 ›", "收起 ‹",
-						func() bool {
-							v := snap()
-							return v.ToolsTotal > bgRecentTools &&
-								!v.ToolsAll
-						},
-						func() bool {
-							v := snap()
-							return v.ToolsTotal > bgRecentTools &&
-								v.ToolsAll
-						},
-						func() {
-							u.bgToggle("tools-all")
-							br.inv()
-						})
-				}
-			})
-		})
 	// 本轮成本(执行中):输入/输出/缓存命中一行+费用副行。
 	ui.Show(func() bool { return snap().CostMain != "" }, func() {
 		sep()
@@ -1855,78 +1537,6 @@ func (br *bgExecBridge) rightView(u *UI, narrow bool) {
 				})
 			})
 	})
-	// 运行记录:一行摘要,明细与文件行进展开。
-	ui.Show(func() bool { return snap().RunSummary != "" }, func() {
-		sep()
-		hasRunDetail := func() bool {
-			v := snap()
-			return len(v.RunDetail) > 0 || len(v.RunFiles) > 0
-		}
-		br.sectionShellBound(u, narrow,
-			func() string { return "运行记录" },
-			func() string { return snap().RunSummary },
-			"fold-run", func() bool { return snap().FoldRun },
-			"运行记录", "展开 ›", "收起 ‹",
-			func() bool { return hasRunDetail() && !snap().RunOpen },
-			func() bool { return hasRunDetail() && snap().RunOpen },
-			func() {
-				u.bgToggle("run")
-				br.inv()
-			}, func() {
-				ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
-					s.Justify(s.Start)).Children(func() {
-					if !narrow {
-						ui.Text(func() string {
-							return snap().RunSummary
-						}).Style(s.FontSize(13), s.SingleLine(true),
-							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-								return t.TextSecondary
-							}))
-					}
-					ui.Show(func() bool {
-						return snap().RunOpen
-					}, func() {
-						ui.For(func() []int {
-							v := snap()
-							idx := make([]int, 0, len(v.RunDetail))
-							for i := range v.RunDetail {
-								idx = append(idx, i)
-							}
-							return idx
-						}, func(i int) int { return i },
-							func(i int) {
-								ui.Text(func() string {
-									v := snap()
-									if i < len(v.RunDetail) {
-										return v.RunDetail[i]
-									}
-									return ""
-								}).Style(s.FontSize(fontCaption),
-									s.LineHeight(1.5),
-									rkit.Fg(tk,
-										func(t *theme.Tokens) s.Color {
-											return t.TextSecondary
-										}))
-							})
-						br.runFilesView(u)
-					})
-					if narrow {
-						br.narrowActionRow("运行记录",
-							"展开 ›", "收起 ‹",
-							func() bool {
-								return hasRunDetail() && !snap().RunOpen
-							},
-							func() bool {
-								return hasRunDetail() && snap().RunOpen
-							},
-							func() {
-								u.bgToggle("run")
-								br.inv()
-							})
-					}
-				})
-			})
-	})
 	// 统一继续行:按钮文案随快照绑定,元素只建一次。
 	ui.Show(func() bool { return snap().ContinueLabel != "" },
 		func() {
@@ -2035,65 +1645,6 @@ func (br *bgExecBridge) narrowActionRow(prefix, openLabel,
 		})
 }
 
-// toolRowBound 是最近工具一行:名/参数/状态走绑定,
-// 行元素按下标复用不随状态变化重建。
-func (br *bgExecBridge) toolRowBound(idx int) {
-	tk := br.Tk
-	get := func() bgToolSnap {
-		if v := br.Snap.Get(); v != nil && idx < len(v.Tools) {
-			return v.Tools[idx]
-		}
-		return bgToolSnap{}
-	}
-	ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
-		s.Width(s.Fill), s.PaddingY(spaceXS)).Children(func() {
-		ui.Text(func() string { return get().Name }).Style(
-			s.FontSize(12), s.FontWeight(s.Weight(600)),
-			s.SingleLine(true), s.NoShrink(true), s.MinWidth(88),
-			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-		ui.Text(func() string { return get().Param }).Style(
-			s.FontSize(fontCaption), s.SingleLine(true),
-			s.Grow(1), s.MinWidth(0),
-			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-				return t.TextTertiary
-			}))
-		ui.Show(func() bool {
-			return app.ToolState(get().State) == app.ToolRunning
-		}, func() {
-			ui.Spinner().Style(s.Width(11), s.Height(11),
-				s.NoShrink(true))
-			ui.Text("运行中").Style(s.FontSize(fontCaption),
-				s.SingleLine(true), s.NoShrink(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.PrimaryText
-				}))
-		})
-		ui.Show(func() bool {
-			return app.ToolState(get().State) == app.ToolFailed
-		}, func() {
-			ui.Text(func() string {
-				return toolStateLabel("失败", get().Took)
-			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
-				s.NoShrink(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.ErrorText
-				}))
-		})
-		ui.Show(func() bool {
-			st := app.ToolState(get().State)
-			return st != app.ToolRunning && st != app.ToolFailed
-		}, func() {
-			ui.Text(func() string {
-				return toolStateLabel("已完成", get().Took)
-			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
-				s.NoShrink(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.SuccessText
-				}))
-		})
-	})
-}
-
 // taskNodeRowBound 是任务图节点行:点/名称/meta/展开明细
 // 走绑定,行按节点 id 复用。
 func (br *bgExecBridge) taskNodeRowBound(id string) {
@@ -2180,11 +1731,4 @@ func (br *bgExecBridge) taskNodeRowBound(id string) {
 				})
 		})
 	})
-}
-
-func toolStateLabel(state, took string) string {
-	if took != "" {
-		return state + " · " + took
-	}
-	return state
 }

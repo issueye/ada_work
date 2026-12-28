@@ -177,9 +177,9 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	snap := u.chatShellRetained.snap()
-	if !snap.InspectorFloat || !u.inspectorExpanded() {
-		t.Fatalf("宽窗检查器应展开浮卡: float=%v expanded=%v",
-			snap.InspectorFloat, u.inspectorExpanded())
+	if !snap.InspectorOpen || !u.inspectorExpanded() {
+		t.Fatalf("宽窗检查器应打开抽屉: open=%v expanded=%v",
+			snap.InspectorOpen, u.inspectorExpanded())
 	}
 	// 产出清单与工作台同页签:清单聚合去重(2 个),行内
 	// 打开/定位/复制路径与结论下清单同口径。
@@ -261,19 +261,16 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 		!tt.HasText("已定位根因，待确认口径。") {
 		t.Fatalf("页签切换失败: file=%q", u.workbenchFile)
 	}
-	// 窄窗同浮卡形态覆盖对话(旧底部 sheet 已整删),输入区可达。
+	// 窄窗抽屉右侧覆盖+遮罩,同显产出清单与工作台段。
 	tt.Resize(700, 900)
 	tt.Frame()
 	snap = u.chatShellRetained.snap()
-	if !snap.InspectorFloat || !u.inspectorExpanded() {
-		t.Fatalf("窄窗检查器应同浮卡展开: float=%v expanded=%v",
-			snap.InspectorFloat, u.inspectorExpanded())
-	}
-	if f := u.inspectorRetained.snap().Float; f.W > f.ContainerW-16 {
-		t.Fatalf("窄窗浮卡宽应钳在容器内: %+v", f)
+	if !snap.InspectorOpen || !snap.InspectorNarrow ||
+		snap.InspectorDrawerW <= 0 || snap.InspectorDrawerW >= 700 {
+		t.Fatalf("窄窗检查器应覆盖抽屉: %+v", snap)
 	}
 	if !tt.HasText("任务工作台") || !tt.HasText("产出文件") {
-		t.Fatal("窄窗浮卡应同显产出清单与工作台段")
+		t.Fatal("窄窗抽屉应同显产出清单与工作台段")
 	}
 	shotInternal(t, tt, "inspector-output-narrow.png")
 	// 关闭收敛到检查器页签行。

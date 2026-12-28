@@ -88,7 +88,7 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 			t.Fatalf("极简对话应显示 %q,实际: %q", want, texts)
 		}
 	}
-	for _, gone := range []string{"契约核对", "验证失败", "费用约", "回顾",
+	for _, gone := range []string{"契约核对", "验证失败", "费用约",
 		"查看过程", "先回复已折叠", "汇报", "改动", "任务浮层", "展开能力栏",
 		"技能"} {
 		if strings.Contains(texts, gone) {
@@ -134,10 +134,20 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 		"任务契约", "分析后端今年工作",
 		"契约核对", "验证", "1 项验证失败",
 		"改动", "report.md", "费用约 $0.0123",
-		"全量过程", "先看提交历史再看模块", "run_shell",
-		"回顾", "记住 2 条", "后端模块边界稳定"} {
+		"全量过程", "先看提交历史再看模块", "run_shell"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("详情第 1 轮应显示 %q,实际: %q", want, texts)
+		}
+	}
+	// 回顾移出抽屉:header 回顾下拉看最近回顾结果。
+	if err := tt.Click("回顾下拉"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"记住 2 条", "后端模块边界稳定"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("回顾下拉应显示 %q,实际: %q", want, texts)
 		}
 	}
 }
@@ -183,11 +193,17 @@ func TestChatMinimalAgentNotAffected(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"全量过程", "先定位会话校验",
-		"回顾", "本轮没有回顾记录"} {
+	for _, want := range []string{"全量过程", "先定位会话校验"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("AGENT 详情应显示 %q,实际: %q", want, texts)
 		}
+	}
+	if err := tt.Click("回顾下拉"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "本轮没有回顾记录") {
+		t.Fatalf("回顾下拉应明示无记录,实际: %q", texts)
 	}
 }
 

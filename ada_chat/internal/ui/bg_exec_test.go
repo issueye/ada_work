@@ -65,8 +65,9 @@ func TestBgExecDialogUI(t *testing.T) {
 			t.Fatalf("%s 详情弹窗应已退役,不应存在", tc.name)
 		}
 		texts := strings.Join(tt.Texts(), "\n")
-		// 设计稿行式:四格短值/活动条/契约行/计划行/分段段头;
-		// 下钻单栏工具与子任务段折叠行,子会话入口在展开后。
+		// 设计稿行式:四格短值/活动条/契约行/分段段头;
+		// 下钻单栏子任务段折叠行,子会话入口在展开后。
+		// 计划在 header 任务下拉,最近工具/运行记录已移除。
 		// 状态行收敛:只报后台规模,不重复已用时/当前活动。
 		if !strings.Contains(texts, "后台运行中") {
 			t.Fatalf("%s 状态行应收为一行入口: %q", tc.name, texts)
@@ -74,8 +75,8 @@ func TestBgExecDialogUI(t *testing.T) {
 		want := []string{
 			"轮次详情", "‹ 返回运行", "执行中", "思考 33%",
 			"正在：抓取并分析 README",
-			"任务契约", "分析并生成技能", "计划 0/2", "抓取并分析 README",
-			"最近工具 · 共 2", "子任务任务图 · 1",
+			"任务契约", "分析并生成技能", "任务 0/2", "抓取并分析 README",
+			"子任务任务图 · 1",
 			"子任务 · 1", "仓库结构", "停止本轮", "返回运行",
 		}
 		for _, want := range want {
@@ -86,14 +87,19 @@ func TestBgExecDialogUI(t *testing.T) {
 		if strings.Contains(texts, "监听") {
 			t.Fatalf("%s 下钻不应残留监听文案: %q", tc.name, texts)
 		}
-		// 单栏上下堆叠:工具段在契约之下(360 停靠列/sheet)。
+		for _, banned := range []string{"最近工具", "运行记录"} {
+			if strings.Contains(texts, banned) {
+				t.Fatalf("%s 下钻不应再有 %q: %q", tc.name, banned, texts)
+			}
+		}
+		// 单栏上下堆叠:子任务任务图段在契约之下。
 		brief, okB := tt.AccessByRole(ui.RoleText, "任务契约")
-		tools, okT := tt.Find("最近工具 · 共 2")
+		tools, okT := tt.Find("子任务任务图 · 1")
 		if !okB || !okT {
-			t.Fatalf("%s 应能定位契约/工具标题 okB=%v okT=%v", tc.name, okB, okT)
+			t.Fatalf("%s 应能定位契约/任务图标题 okB=%v okT=%v", tc.name, okB, okT)
 		}
 		if tools.Y <= brief.Bounds.Y {
-			t.Fatalf("%s 下钻应单栏堆叠: brief=%+v tools=%+v", tc.name, brief.Bounds, tools)
+			t.Fatalf("%s 下钻应单栏堆叠: brief=%+v graph=%+v", tc.name, brief.Bounds, tools)
 		}
 		uiShot(t, tt, tc.name)
 		// 返回运行列表:下钻退出,运行段恢复。
@@ -217,8 +223,8 @@ func TestBgExecDialogLiveRefresh(t *testing.T) {
 	if !u.bgTickAt.After(firstTick) {
 		t.Fatalf("定时帧应续链 tick %v -> %v", firstTick, u.bgTickAt)
 	}
-	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "最近工具 · 共 2") {
-		t.Fatalf("详情应实时显示新工具数: %q", texts)
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "read_file") {
+		t.Fatalf("详情应实时显示新工具: %q", texts)
 	}
 	// 跟随:新轮次开始自动跟过去。
 	sess.Messages[1].Streaming = false

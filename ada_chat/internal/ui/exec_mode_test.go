@@ -115,11 +115,22 @@ func TestRobotExecModeUI(t *testing.T) {
 	for _, want := range []string{"先回复", "契约核对", "1/2 已核对 · 1 项未核对",
 		"改动", "tray.go", "产物", "验证", "1 项全部通过 · go test ./...",
 		"导出明细 · 插件 export-tool", "共 3 个文件，耗时 2 秒",
-		"全量过程", "回顾", "本轮没有回顾记录"} {
+		"全量过程"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("详情弹窗应显示 %q,实际: %q", want, texts)
 		}
 	}
+	if err := tt.Click("回顾下拉"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "本轮没有回顾记录") {
+		t.Fatalf("回顾下拉应明示无记录,实际: %q", texts)
+	}
+	if err := tt.Click("回顾下拉"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	for _, notWant := range []string{"无可追溯证据", "无验证记录", "空段"} {
 		if strings.Contains(texts, notWant) {
 			t.Fatalf("详情下钻不应显示 %q,实际: %q", notWant, texts)

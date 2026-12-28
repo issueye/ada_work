@@ -1,6 +1,6 @@
 package ui
 
-// 子代理列表(信息架构批2):只在检查器运行页签内,旧停靠
+// 子代理列表:只在检查器子代理页签内,旧停靠
 // 列/底部 sheet 壳已整删。列表每行消费统一投影
 // SubagentView:状态点+描述+状态指标+
 // 当前活动/结论首句+发消息/详情。发消息分流:已结束走
@@ -55,7 +55,7 @@ func (br *subPanelBridge) inv() {
 }
 
 // subagentPanel 是列表宿主帧入口:折算当前会话投影推送,
-// 检查器运行页签打开且有活跃子代理时保帧刷新用时/活动。
+// 检查器子代理页签打开且有活跃子代理时保帧刷新用时/活动。
 // Esc 关闭归检查器壳,不在此抢。
 func (u *UI) subagentPanel(c *hostui.Context) {
 	br := u.subPanelBridge()
@@ -71,7 +71,7 @@ func (u *UI) subagentPanel(c *hostui.Context) {
 				View:     v,
 				SendOpen: u.subPanelSendKey == v.Key && v.Key != "",
 			})
-			if u.inspectorExpanded() && u.inspectorTab == inspectorTabRun &&
+			if u.inspectorExpanded() && u.inspectorTab == inspectorTabSub &&
 				v.Active() {
 				c.MarkSpinnerActive()
 			}
@@ -94,7 +94,7 @@ func subPanelCountLine(active, queued, total int) string {
 }
 
 // panelRows 是子代理列表本体(空状态明示或卡片列,不带滚动
-// 与页头):检查器运行页签子代理段直接挂载。For 只认行
+// 与页头):检查器子代理页签直接挂载。For 只认行
 // Key:步数/工具/用时变化只更新绑定文本,不整行替换——
 // 整行替换发生在按下与抬起之间会吞发消息/停止/详情点击。
 func (br *subPanelBridge) panelRows(u *UI, tk *ui.Signal[*theme.Tokens]) {

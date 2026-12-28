@@ -1078,13 +1078,20 @@ func (h *Host) SlotPluginIDs(slot string) []string {
 
 // DrawRetainedExcept 画槽位里除指定插件外的全部视图
 // (retained 子树内调用),与 DrawOwnedRetained 配对分段。
-func (h *Host) DrawRetainedExcept(slot, except string) bool {
+func (h *Host) DrawRetainedExcept(slot string, except ...string) bool {
 	if h == nil {
 		return false
 	}
 	drew := false
 	for _, d := range h.tsxSlotDraws(slot, h.slotViews(slot)) {
-		if strings.Contains(d.id, ":"+except+":") {
+		skip := false
+		for _, ex := range except {
+			if strings.Contains(d.id, ":"+ex+":") {
+				skip = true
+				break
+			}
+		}
+		if skip {
 			continue
 		}
 		d.draw()

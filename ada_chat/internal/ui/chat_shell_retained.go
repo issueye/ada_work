@@ -1,13 +1,12 @@
 package ui
 
 // 对话骨架真保留式(批 E 第五轮):欢迎空态、标题栏下发丝线、
-// 状态条、消息区+输入区布局、检查器浮动卡片/胶囊、
-// 回到底部浮钮。标题栏/消息流/输入区各自的 retained 视图
-// 直接挂进本骨架;宿主帧只折算各桥快照并挂本骨架一处。
-// 检查器是可收起浮动卡片覆盖对话(宽窄窗同形态,不挤压
-// 对话列;旧停靠列/底部 sheet 已整删),旧子代理/工作台/
-// 能力/右上浮层壳已整删(信息架构批2),内容只在检查器
-// 三页签内。
+// 状态条、消息区+输入区布局、检查器右侧抽屉、回到底部
+// 浮钮。标题栏/消息流/输入区各自的 retained 视图直接挂进
+// 本骨架;宿主帧只折算各桥快照并挂本骨架一处。检查器是
+// 右侧抽屉:宽窗贴右入流对话列收窄重排,窄窗右侧覆盖+
+// 遮罩(旧浮卡拖动/缩放/胶囊整删);内容只在检查器四页签
+// 内,任务/回顾在 header 下拉。
 
 import (
 	"math"
@@ -57,9 +56,12 @@ type chatShellSnapshot struct {
 	WorkbenchStepOpen map[string]bool
 	// WorkbenchPreview 是「在工作台中预览」的非四文件覆盖态。
 	WorkbenchPreview *workbenchFileSnap
-	// InspectorFloat 是检查器浮动承载挂载开关(展开浮卡或
-	// 收起胶囊,形态由检查器快照决定;对话列恒全宽)。
-	InspectorFloat bool
+	// InspectorOpen/InspectorNarrow/InspectorDrawerW 是检查器
+	// 右侧抽屉挂载口径:宽窗入流贴右,窄窗(<900)右侧覆盖+
+	// 遮罩,抽屉宽按窗口钳制。
+	InspectorOpen    bool
+	InspectorNarrow  bool
+	InspectorDrawerW float32
 	// StatusBar 是头部下状态条(执行中/最新轮异常),空闲 nil。
 	StatusBar *statusBarSnap
 }
@@ -113,12 +115,25 @@ func workbenchHasContent(content string) bool {
 func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	br := u.chatShellBridge()
 	br.hostCtx = c
+	winW, _ := c.Size()
+	drawerW := inspectorDrawerWidth
+	if winW > 0 && winW < sidebarRailBreakpoint {
+		// 窄窗覆盖抽屉:留左侧遮罩可点关,不占满整宽。
+		drawerW = winW - 120
+		if drawerW > 560 {
+			drawerW = 560
+		}
+		if drawerW < 300 {
+			drawerW = 300
+		}
+	}
 	snap := &chatShellSnapshot{
-		SidebarOpen: u.sidebarOpen,
-		CreateLabel: u.createButtonLabel(),
-		ScrollAway:  u.scrollAway,
-		// 检查器浮动承载:展开浮卡/收起胶囊都挂,关闭不挂。
-		InspectorFloat: u.inspectorOpen,
+		SidebarOpen:      u.sidebarOpen,
+		CreateLabel:      u.createButtonLabel(),
+		ScrollAway:       u.scrollAway,
+		InspectorOpen:    u.inspectorOpen,
+		InspectorNarrow:  winW > 0 && winW < sidebarRailBreakpoint,
+		InspectorDrawerW: drawerW,
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasSession = true
@@ -262,44 +277,91 @@ func (br *chatShellBridge) welcomeRetained(u *UI, tk *ui.Signal[*theme.Tokens]) 
 }
 
 func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	// 标题栏铺满整张卡,下面消息+输入框全宽;检查器浮卡/
-	// 胶囊绝对定位覆盖其上,不进布局不挤压对话列。
-	ui.Column().Style(
+	// 宽窗:对话列+右侧抽屉入流并排(抽屉开时对话收窄重排,
+	// 不被覆盖);窄窗:抽屉绝对定位右侧覆盖+遮罩,header 与
+	// 输入区在遮罩外仍可达。
+	ui.Row().Style(
 		s.Grow(1), s.MinHeight(0), s.MinWidth(0),
 		s.Position(s.Relative), s.Justify(s.Start),
+		s.Align(s.Stretch),
 	).Children(func() {
-		u.chatHeaderBridge().view(u)
-		rkit.Divider(tk)
-		br.statusBarRetained(u, tk)
 		ui.Column().Style(
 			s.Grow(1), s.MinHeight(0), s.MinWidth(0),
 			s.Position(s.Relative), s.Justify(s.Start),
 		).Children(func() {
-			// 消息区:相对定位锚住回到底部浮钮与检查器浮卡,
-			// 绝对定位不进布局、不挤动消息与输入框。任务
-			// 插件卡在检查器运行页签,不再悬浮遮挡消息(批2)。
+			u.chatHeaderBridge().view(u)
+			rkit.Divider(tk)
+			br.statusBarRetained(u, tk)
 			ui.Column().Style(
-				s.Grow(1), s.MinHeight(0), s.Align(s.Center),
+				s.Grow(1), s.MinHeight(0), s.MinWidth(0),
 				s.Position(s.Relative), s.Justify(s.Start),
 			).Children(func() {
 				ui.Column().Style(
-					s.Grow(1), s.MinHeight(0),
-					s.Width(conversationWidth), s.MaxWidth(s.Percent(100)),
-					s.Justify(s.Start),
+					s.Grow(1), s.MinHeight(0), s.Align(s.Center),
+					s.Position(s.Relative), s.Justify(s.Start),
 				).Children(func() {
-					u.transcriptBridge().view(u)
+					ui.Column().Style(
+						s.Grow(1), s.MinHeight(0),
+						s.Width(conversationWidth), s.MaxWidth(s.Percent(100)),
+						s.Justify(s.Start),
+					).Children(func() {
+						u.transcriptBridge().view(u)
+					})
+					br.scrollToEndRetained(u, tk)
 				})
-				br.scrollToEndRetained(u, tk)
-				// 检查器浮动承载(展开浮卡/收起胶囊):只覆盖
-				// 消息区,队列与输入区在浮卡之下恒可达。
-				ui.Show(func() bool {
-					v := br.Snap.Get()
-					return v != nil && v.InspectorFloat
-				}, func() {
-					u.inspectorBridge().floatView(u)
+				u.composerBridge().view(u)
+			})
+		})
+		// 宽窗抽屉入流贴右。
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.InspectorOpen && !v.InspectorNarrow
+		}, func() {
+			u.inspectorBridge().drawerView(u, inspectorDrawerWidth, false)
+		})
+		// 窄窗抽屉覆盖+遮罩:遮罩在 header 之下,点击关闭;
+		// 抽屉贴右,宽度随快照钳制。
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.InspectorOpen && v.InspectorNarrow
+		}, func() {
+			ui.ButtonBase().Label("关闭检查器遮罩").OnClick(func() {
+				u.closeInspector()
+				br.inv()
+			}).Style(
+				s.Position(s.Absolute), s.Left(0), s.Right(0),
+				s.Top(chatHeaderHeight+39), s.Bottom(0), s.ZIndex(4),
+				s.Cursor(s.CursorPointer),
+				s.Dynamic(func() s.Attr {
+					return s.Background(
+						s.Hex("#000000").Alpha(0.28))
+				}),
+			)
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Right(0),
+				s.Top(chatHeaderHeight+39), s.Bottom(0), s.ZIndex(5),
+				s.Dynamic(func() s.Attr {
+					w := inspectorDrawerWidth
+					if v := br.Snap.Get(); v != nil &&
+						v.InspectorDrawerW > 0 {
+						w = v.InspectorDrawerW
+					}
+					return s.Width(w)
+				}),
+			).Children(func() {
+				// 宽度走外层绑定,抽屉本体填满。
+				ui.DynamicOn(func() float32 {
+					if v := br.Snap.Get(); v != nil {
+						return v.InspectorDrawerW
+					}
+					return inspectorDrawerWidth
+				}, func(w float32) {
+					if w <= 0 {
+						w = inspectorDrawerWidth
+					}
+					u.inspectorBridge().drawerView(u, w, true)
 				})
 			})
-			u.composerBridge().view(u)
 		})
 	})
 }
