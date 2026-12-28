@@ -42,6 +42,13 @@ type vnode struct {
 	radioVal any
 	radioEq  func() bool
 	radioSet func()
+	// radioChecked 是 reconcile 时求值的 radioEq 结果:闭包不可比,
+	// 折算成值才能参与 props 等值判定。
+	radioChecked bool
+	// *Snap 是 reconcile 时对绑定指针的取值快照:expanded/boolVal
+	// 可能直指页面状态变量,两帧同指针解引用恒等,比快照才
+	// 能发现外部改值(开关被程序拨动)。
+	boolSnap, expandedSnap, selectedSnap, checkedSnap *bool
 
 	// 列表
 	list *ListState
@@ -84,11 +91,16 @@ type vnode struct {
 // nodeState 是 retained 侧状态:beta 元素由 For 按 key 复用,
 // props signal 驱动样式/文本/标签等绑定更新。
 type nodeState struct {
-	key   string
-	kind  string
+	key  string
+	kind string
+	// props 只在渲染相关字段变化时下发(等值跳过,批 C):样式/
+	// 标签/禁用/Effect 绑定读它,不变就不重跑。
 	props *ui.Signal[*vnode]
-	kids  *ui.Signal[[]*nodeState]
-	el    ui.Element
+	// latest 是最近一帧的描述,事件回调读它:闭包每帧新建,
+	// 等值跳过 props 时回调仍须是本帧的(捕获值可能已变)。
+	latest *vnode
+	kids   *ui.Signal[[]*nodeState]
+	el     ui.Element
 	// 文本/图标信号(内容变化不重建元素)
 	textSig *ui.Signal[string]
 	svgSig  *ui.Signal[*SVG]
@@ -183,6 +195,8 @@ func (c *Context) runFrame() {
 			delete(c.hovered, k)
 			delete(c.pressed, k)
 			delete(c.focused, k)
+			delete(c.hoverQueried, k)
+			delete(c.pressQueried, k)
 		}
 	}
 	// 待聚焦目标迟迟不出现(请求后又被页面撤下):过期作废,
@@ -281,10 +295,98 @@ func inheritLabel(n *vnode) {
 	}
 }
 
+// vnodeRenderEqual 判两帧描述的渲染相关字段是否等值(批 C):
+// 等值则不下发 props,retained 侧样式/标签/禁用/角色 Effect
+// 不重跑。回调闭包不参与比较(经 nodeState.latest 读本帧的),
+// 只比存在性——PassThrough/菜单挂载看它。拿不准的字段
+// (指针身份、图片源、列表状态)一律判不等,保守下发。
+func vnodeRenderEqual(a, b *vnode) bool {
+	if a.kind != b.kind || a.text != b.text || a.svg != b.svg ||
+		a.label != b.label || a.role != b.role || a.roleSet != b.roleSet ||
+		a.disabled != b.disabled || a.tooltip != b.tooltip ||
+		a.placeholder != b.placeholder || a.password != b.password ||
+		a.multiline != b.multiline || a.submit != b.submit ||
+		a.customKey != b.customKey || a.radioChecked != b.radioChecked ||
+		a.passThrough != b.passThrough || a.focusable != b.focusable ||
+		a.autoFocus != b.autoFocus || a.modal != b.modal ||
+		a.dragWindow != b.dragWindow || a.maximizeBtn != b.maximizeBtn ||
+		a.selectable != b.selectable || a.unselectable != b.unselectable ||
+		a.followEnd != b.followEnd || a.overlay != b.overlay ||
+		a.popAnchor != b.popAnchor || a.popOpen != b.popOpen ||
+		a.popPlace != b.popPlace {
+		return false
+	}
+	if !boolPtrEqual(a.expandedSnap, b.expandedSnap) || !boolPtrEqual(a.selectedSnap, b.selectedSnap) ||
+		!boolPtrEqual(a.checkedSnap, b.checkedSnap) || !boolPtrEqual(a.boolSnap, b.boolSnap) {
+		return false
+	}
+	// 绑定指针身份变了要下发:bindBool 的 Effect 按指针读写,
+	// 只比值会让它继续写旧变量。
+	if a.input != b.input || a.boolVal != b.boolVal || a.list != b.list ||
+		a.scrollState != b.scrollState || a.src != b.src {
+		return false
+	}
+	if (a.onClick == nil) != (b.onClick == nil) ||
+		(a.onChange == nil) != (b.onChange == nil) ||
+		(a.onSubmit == nil) != (b.onSubmit == nil) ||
+		(a.onKey == nil) != (b.onKey == nil) ||
+		(a.onPaste == nil) != (b.onPaste == nil) ||
+		(a.menu == nil) != (b.menu == nil) ||
+		(a.contextMenu == nil) != (b.contextMenu == nil) ||
+		(a.custom == nil) != (b.custom == nil) ||
+		(a.radioEq == nil) != (b.radioEq == nil) {
+		return false
+	}
+	if len(a.spans) != len(b.spans) || len(a.attrs) != len(b.attrs) {
+		return false
+	}
+	for i := range a.spans {
+		if a.spans[i] != b.spans[i] {
+			return false
+		}
+	}
+	for i := range a.attrs {
+		// 普通属性是值编码,== 即等值;束/状态属性持有新分配
+		// 指针,== 不等时 DeepEqual 兜底,仍不等就保守下发。
+		if a.attrs[i] != b.attrs[i] && !reflect.DeepEqual(a.attrs[i], b.attrs[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func boolPtrEqual(a, b *bool) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 func (c *Context) reconcile(st *nodeState, n *vnode) {
 	c.seen[st.key] = true
 	inheritLabel(n)
-	st.props.Set(n)
+	if n.radioEq != nil {
+		n.radioChecked = n.radioEq()
+	}
+	snap := func(p *bool) *bool {
+		if p == nil {
+			return nil
+		}
+		v := *p
+		return &v
+	}
+	n.boolSnap, n.expandedSnap = snap(n.boolVal), snap(n.expanded)
+	n.selectedSnap, n.checkedSnap = snap(n.selected), snap(n.checked)
+	c.stats.nodes++
+	st.latest = n
+	if old := st.props.Peek(); old != nil && vnodeRenderEqual(old, n) {
+		// 等值跳过:retained 绑定(样式/标签/Effect)不重跑;
+		// 回调经 latest 仍读本帧闭包,子节点照常递归对账。
+		c.stats.propsSkip++
+	} else {
+		c.stats.propsSet++
+		st.props.Set(n)
+	}
 	if st.textSig.Peek() != n.text {
 		st.textSig.Set(n.text)
 	}
@@ -303,7 +405,9 @@ func (c *Context) reconcile(st *nodeState, n *vnode) {
 		kids = append(kids, cst)
 		c.reconcile(cst, ch)
 	}
-	st.kids.Set(kids)
+	if !sameStates(st.kids.Peek(), kids) {
+		st.kids.Set(kids)
+	}
 }
 
 // renderKids 在容器元素内挂 For(按 key+kind 复用)。
@@ -315,7 +419,7 @@ func (c *Context) renderKids(st *nodeState) {
 
 // renderNode 建 retained 元素(只在 key 首次出现时跑)。
 func (c *Context) renderNode(st *nodeState) {
-	n := st.props.Peek()
+	n := st.latest
 	if n == nil {
 		n = &vnode{kind: st.kind}
 	}
@@ -401,7 +505,7 @@ func (c *Context) renderNode(st *nodeState) {
 				}
 				return p.customKey
 			}, func(string) {
-				p := st.props.Peek()
+				p := st.latest
 				if p != nil && p.custom != nil {
 					p.custom()
 				}
@@ -519,13 +623,13 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 	// DragWindow 句柄在 beta 里只在 flags 恰为 dragWindow 时才拖窗:
 	// 绑了 OnClick/OnPress 会多出 clickable 标记,拖拽永远不触发。
 	dragOnly := false
-	if n := st.props.Peek(); n != nil && n.dragWindow {
+	if n := st.latest; n != nil && n.dragWindow {
 		dragOnly = true
 	}
 	if !dragOnly && st.kind != "checkbox" && st.kind != "switch" && st.kind != "radio" &&
 		st.kind != "input" && st.kind != "textarea" {
 		el.OnClick(func() {
-			p := st.props.Peek()
+			p := st.latest
 			if p != nil && p.disabled {
 				return
 			}
@@ -539,14 +643,22 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 	el.OnHover(func(in bool) {
 		if c.hovered[key] != in {
 			c.hovered[key] = in
-			c.bump()
+			// 没查过 Hovered 的节点外观不依赖悬停态,不为它
+			// 重跑全帧描述(批 C);状态照记,日后查询读得到。
+			if c.hoverQueried[key] {
+				c.stats.hoverBump++
+				c.bump()
+			}
 		}
 	})
 	if !dragOnly {
 		el.OnPress(func(down bool) {
 			if c.pressed[key] != down {
 				c.pressed[key] = down
-				c.bump()
+				if c.pressQueried[key] {
+					c.stats.pressBump++
+					c.bump()
+				}
 			}
 		})
 	}
@@ -560,7 +672,7 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 		}
 	})
 	el.PassThrough(func() bool {
-		p := st.props.Peek()
+		p := st.latest
 		if p == nil {
 			return true
 		}
@@ -589,16 +701,16 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 	})
 	// 右键/上下文菜单:beta ContextMenu/Menu 占 OnMenuPress 槽,
 	// 不能再挂自己的 OnMenuPress 覆盖(菜单打不开)。
-	if n := st.props.Peek(); n != nil && n.contextMenu != nil {
+	if n := st.latest; n != nil && n.contextMenu != nil {
 		el.ContextMenu(func(m *ui.Menu) {
-			p := st.props.Peek()
+			p := st.latest
 			if p != nil && p.contextMenu != nil {
 				p.contextMenu(&Menu{m: m, c: c})
 			}
 		})
-	} else if n := st.props.Peek(); n != nil && n.menu != nil {
+	} else if n := st.latest; n != nil && n.menu != nil {
 		el.Menu(func(m *ui.Menu) {
-			p := st.props.Peek()
+			p := st.latest
 			if p != nil && p.menu != nil {
 				p.menu(&Menu{m: m, c: c})
 			}
@@ -614,7 +726,7 @@ func (c *Context) finish(st *nodeState, el ui.Element) {
 	if st.kind != "input" && st.kind != "textarea" {
 		el.OnKey(func(ev ui.KeyEvent) bool {
 			if st.kind == "button" && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
-				p := st.props.Peek()
+				p := st.latest
 				if p == nil || !p.disabled {
 					c.clicked[key]++
 					if p != nil && p.onClick != nil {

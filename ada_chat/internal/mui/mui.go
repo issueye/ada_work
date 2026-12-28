@@ -230,6 +230,13 @@ type Context struct {
 	clickable map[string]bool
 	pressed   map[string]bool
 	focused   map[string]bool
+	// hoverQueried/pressQueried:页面查过 Hovered()/Pressed() 的
+	// 节点(批 C)。没查过的节点悬停/按下不 bump 全帧重跑——
+	// 它的外观不依赖悬停态,扫过一列容器不该每行重跑描述。
+	// 节点回收时一并清,新挂载节点在描述帧里先被查询登记,
+	// 之后 beta 才投递悬停,不会漏掉首次悬停样式。
+	hoverQueried map[string]bool
+	pressQueried map[string]bool
 
 	// 节点状态(对账复用):key -> retained 状态。
 	states map[string]*nodeState
@@ -271,6 +278,9 @@ type Context struct {
 	popSeq map[string]int
 	toasts []toastItem
 
+	// stats 是帧成本计数(批 C 量化对账/悬停减负用,同包测试读)。
+	stats frameStats
+
 	themeDark   bool
 	themeSet    bool
 	sizeW       float32
@@ -282,6 +292,17 @@ type Context struct {
 	frameCount  int
 	pendingMenu func(m *Menu)
 	locals      map[string]any
+}
+
+// frameStats 记对账与事件触发的累计次数:propsSet 是真正下发到
+// retained 绑定的节点数(样式/标签/Effect 重跑),propsSkip 是等值
+// 跳过的节点数,hoverBump/pressBump 是悬停/按下引发的全帧重跑数。
+type frameStats struct {
+	nodes     int
+	propsSet  int
+	propsSkip int
+	hoverBump int
+	pressBump int
 }
 
 type keyEvent struct {
@@ -319,6 +340,8 @@ func newContext(view func(c *Context)) *Context {
 		clickable:     map[string]bool{},
 		pressed:       map[string]bool{},
 		focused:       map[string]bool{},
+		hoverQueried:  map[string]bool{},
+		pressQueried:  map[string]bool{},
 		states:        map[string]*nodeState{},
 		seen:          map[string]bool{},
 		inputs:        map[string]*inputState{},

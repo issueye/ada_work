@@ -75,7 +75,7 @@ func Popover(c *Context, anchor Element, open bool, place Placement, onClose fun
 // 页面若不理 onClose 仍传 open=true,信号被同步回 true,浮层
 // 保持展开(原生口径:关闭时把 open 设回 true 即拒绝关闭)。
 func (c *Context) mountPopover(st *nodeState) {
-	p := st.props.Peek()
+	p := st.latest
 	openSig := ui.NewSignal(p != nil && p.popOpen)
 	// 描述 -> 信号:Watch 的 apply 可写信号(Effect 不许写)。
 	ui.Watch(func() bool {
@@ -92,7 +92,7 @@ func (c *Context) mountPopover(st *nodeState) {
 		if on || !prev {
 			return
 		}
-		if pp := st.props.Peek(); pp != nil && pp.popOnClose != nil {
+		if pp := st.latest; pp != nil && pp.popOnClose != nil {
 			pp.popOnClose()
 		}
 		c.bump()
@@ -102,7 +102,7 @@ func (c *Context) mountPopover(st *nodeState) {
 		if registered {
 			return
 		}
-		pp := st.props.Peek()
+		pp := st.latest
 		if pp == nil {
 			return
 		}

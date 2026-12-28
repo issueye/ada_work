@@ -56,7 +56,7 @@ func (c *Context) renderInput(st *nodeState, n *vnode) ui.Element {
 		in.shadow = v
 		c.pendingText[key] = v
 		c.changed[key] = true
-		if p := st.props.Peek(); p != nil && p.onChange != nil {
+		if p := st.latest; p != nil && p.onChange != nil {
 			p.onChange()
 		}
 		c.bump()
@@ -67,7 +67,7 @@ func (c *Context) renderInput(st *nodeState, n *vnode) ui.Element {
 		ta.OnTextKey(func(k TextKey) bool {
 			// 输入框聚焦时按键不冒泡到根,在这里收集全局快捷键。
 			c.shortcuts[shortcutKey{k.Mods, k.Key}] = true
-			p := st.props.Peek()
+			p := st.latest
 			if p != nil && p.onKey != nil {
 				handled := p.onKey(k)
 				// OnTextKey 可能改写文本(SetText):同步影子。
@@ -82,7 +82,7 @@ func (c *Context) renderInput(st *nodeState, n *vnode) ui.Element {
 			return false
 		})
 		ta.OnPaste(func(text string) bool {
-			p := st.props.Peek()
+			p := st.latest
 			if p != nil && p.onPaste != nil {
 				handled := p.onPaste(text)
 				c.bump()
@@ -103,14 +103,14 @@ func (c *Context) renderInput(st *nodeState, n *vnode) ui.Element {
 	ti.OnChange(onChange)
 	ti.OnSubmit(func() {
 		c.submitted[key] = true
-		if p := st.props.Peek(); p != nil && p.onSubmit != nil {
+		if p := st.latest; p != nil && p.onSubmit != nil {
 			p.onSubmit()
 		}
 		c.bump()
 	})
 	ti.OnTextKey(func(k TextKey) bool {
 		c.shortcuts[shortcutKey{k.Mods, k.Key}] = true
-		p := st.props.Peek()
+		p := st.latest
 		if p != nil && p.onKey != nil {
 			handled := p.onKey(k)
 			c.bump()
@@ -120,7 +120,7 @@ func (c *Context) renderInput(st *nodeState, n *vnode) ui.Element {
 		return false
 	})
 	ti.OnPaste(func(text string) bool {
-		p := st.props.Peek()
+		p := st.latest
 		if p != nil && p.onPaste != nil {
 			handled := p.onPaste(text)
 			c.bump()
@@ -154,7 +154,7 @@ func (c *Context) renderImage(st *nodeState, n *vnode) ui.Element {
 			w, h := ui.ImageSize(p.src)
 			return p.key + "/" + ftoa(w) + "x" + ftoa(h)
 		}, func(string) {
-			p := st.props.Peek()
+			p := st.latest
 			if p == nil || p.src == nil {
 				return
 			}
@@ -178,7 +178,7 @@ func ftoa(f float32) string {
 func (c *Context) bindBool(st *nodeState, sig *ui.Signal[bool], get func(*vnode) *bool) {
 	key := st.key
 	shadow := false
-	if p := st.props.Peek(); p != nil {
+	if p := st.latest; p != nil {
 		if v := get(p); v != nil {
 			shadow = *v
 			sig.Set(shadow)
@@ -203,7 +203,7 @@ func (c *Context) bindBool(st *nodeState, sig *ui.Signal[bool], get func(*vnode)
 		}
 		shadow = v
 		c.pendingBool[key] = v
-		if p := st.props.Peek(); p != nil {
+		if p := st.latest; p != nil {
 			if target := get(p); target != nil {
 				*target = v
 			}
@@ -226,7 +226,9 @@ func (c *Context) bindRadio(st *nodeState, sig *ui.Signal[bool]) {
 		if p == nil || p.radioEq == nil {
 			return
 		}
-		if v := p.radioEq(); v != shadow {
+		// radioChecked 在 reconcile 求值:闭包不可比,折算成值
+		// 才能参与 props 等值判定(批 C)。
+		if v := p.radioChecked; v != shadow {
 			shadow = v
 			sig.Set(v)
 		}
@@ -237,7 +239,7 @@ func (c *Context) bindRadio(st *nodeState, sig *ui.Signal[bool]) {
 			return
 		}
 		shadow = true
-		if p := st.props.Peek(); p != nil && p.radioSet != nil {
+		if p := st.latest; p != nil && p.radioSet != nil {
 			p.radioSet()
 		}
 		c.changed[key] = true
@@ -246,15 +248,28 @@ func (c *Context) bindRadio(st *nodeState, sig *ui.Signal[bool]) {
 	})
 }
 
+// listWindowPage 是长列表上限分页的窗口/页大小(行,批 C)。
+const listWindowPage = 300
+
 // ListState 是消息列表的滚动状态(FollowEnd/Key/Label)。
 type ListState struct {
-	Key            func(row int) any
-	Label          func(row int) string
-	FollowEnd      bool
+	Key             func(row int) any
+	Label           func(row int) string
+	FollowEnd       bool
 	FollowAnimation *Animation
-	KeepOffset     bool
+	KeepOffset      bool
 
 	scroll *ui.ScrollState
+	// shown 是上限分页当前展开的行数(0=默认窗口)。
+	shown int
+}
+
+// expandWindow 展开一页更早的行(上限分页的「显示更早」)。
+func (s *ListState) expandWindow() {
+	if s.shown < listWindowPage {
+		s.shown = listWindowPage
+	}
+	s.shown += listWindowPage
 }
 
 func (s *ListState) scrollState() *ui.ScrollState {
@@ -296,13 +311,39 @@ func (s *ListState) ScrollToEnd() {
 
 // List 描述 n 行(row(i) 建第 i 行),retained 侧为 ScrollView+列;
 // 行身份由 ListState.Key 决定(无 Key 时按下标)。
+//
+// 长列表上限分页(批 C,选分页不选虚拟化):行是变高 markdown,
+// 虚拟化要估高+滚动锚定,会打 FollowEnd/文本选择/消息级插件
+// 槽位;分页只描述尾部窗口(默认 300 行),更早的行经顶部
+// 「显示更早的消息」逐页展开,尾行恒在场,FollowEnd 不受影响。
+// s 为 nil 时无处存展开量,全量描述(调用方自担)。
 func List(c *Context, s *ListState, n int, row ...func(int)) Element {
 	e := c.add(&vnode{kind: "list", list: s})
 	if len(row) == 0 {
 		return e
 	}
+	start := 0
+	if s != nil {
+		window := listWindowPage
+		if s.shown > window {
+			window = s.shown
+		}
+		if n > window {
+			start = n - window
+		}
+	}
 	e.Children(func() {
-		for i := 0; i < n; i++ {
+		if start > 0 {
+			c.Key("mui-list-expand")
+			btn := ButtonBase(c).Label("显示更早的消息").Row().Height(36).AlignItems(Center).Justify(Center).Cursor(CursorPointer)
+			btn.Children(func() {
+				Text(c, "显示更早的消息（还有 "+itoa(start)+" 条）")
+			})
+			if btn.Clicked() {
+				s.expandWindow()
+			}
+		}
+		for i := start; i < n; i++ {
 			if s != nil && s.Key != nil {
 				c.Key(s.Key(i))
 			}

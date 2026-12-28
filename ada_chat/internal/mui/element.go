@@ -200,12 +200,18 @@ func (e Element) DoubleClicked() bool {
 func (e Element) Hovered() bool {
 	if e.n != nil && e.c != nil {
 		e.c.clickable[e.n.key] = true
+		// 登记查询:只有查过的节点悬停变化才 bump 全帧(批 C)。
+		e.c.hoverQueried[e.n.key] = true
 		return e.c.hovered[e.n.key]
 	}
 	return false
 }
 func (e Element) Pressed() bool {
-	return e.n != nil && e.c != nil && e.c.pressed[e.n.key]
+	if e.n != nil && e.c != nil {
+		e.c.pressQueried[e.n.key] = true
+		return e.c.pressed[e.n.key]
+	}
+	return false
 }
 
 // Focused/Changed/Submitted 查自身或后代:kit.Input 返回描边容器,

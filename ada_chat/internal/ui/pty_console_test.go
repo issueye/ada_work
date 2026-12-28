@@ -191,8 +191,12 @@ func TestPTYConsoleMultipleSessions(t *testing.T) {
 	openPTYMenuClose(t, tt)
 	waitText(t, tt, "取消")
 	clickRoleButton(t, tt, "关闭终端")
-	tt.Advance(100 * time.Millisecond)
-	tt.Frame()
+	// pty.close 是异步 host 调用:等它落地再断言(批 C 减负后
+	// 帧节奏变快,固定 Advance+Frame 一帧可能还没等到回调)。
+	for i := 0; i < 20 && len(h.TerminalSessions()) != 1; i++ {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+	}
 	if got := h.TerminalSessions(); len(got) != 1 || got[0].ID != sessions[1].ID || !got[0].Running {
 		t.Fatalf("关闭当前会话不应结束其它会话: %+v", got)
 	}
