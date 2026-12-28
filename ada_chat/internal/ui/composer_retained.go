@@ -29,19 +29,25 @@ import (
 )
 
 type composerSnapshot struct {
-	SessionID     int
-	TaskLocked    bool
-	LeaderID      int
-	Assistant     string
-	Placeholder   string
-	Draft         string
-	Hint          string
-	Busy          bool
-	ImgPicking    bool
-	CmdPanelUp    bool
-	DraftImages   []imageSnap
-	AttachErr     string
-	Queue         []string
+	SessionID   int
+	TaskLocked  bool
+	LeaderID    int
+	Assistant   string
+	Placeholder string
+	Draft       string
+	Hint        string
+	Busy        bool
+	ImgPicking  bool
+	CmdPanelUp  bool
+	DraftImages []imageSnap
+	AttachErr   string
+	Queue       []string
+	QueueBound  []bool
+	// Route 是批3 路由 chip 快照:去向文案+理由+可改道选项。
+	RouteLabel    string
+	RouteReason   string
+	RouteOptions  []app.RouteDecision
+	RouteOpen     bool
 	ContextHint   string
 	ContextUsed   int
 	ContextHasBot bool
@@ -111,9 +117,24 @@ func (u *UI) composerSnapshotOf() *composerSnapshot {
 	if sess := u.App.Current(); sess != nil {
 		snap.SessionID = sess.ID
 		snap.Queue = append(snap.Queue, sess.Queue...)
+		for i := range sess.Queue {
+			snap.QueueBound = append(snap.QueueBound,
+				i < len(sess.QueueTaskIDs) && sess.QueueTaskIDs[i] != "")
+		}
 		if sess.TaskID != 0 {
 			snap.TaskLocked = true
 			snap.LeaderID = u.sessionLeaderID(sess)
+		}
+	}
+	if route, show := u.App.RouteFor(); show {
+		snap.RouteLabel = route.Label()
+		snap.RouteReason = route.Reason
+		if route.Overridden {
+			snap.RouteLabel += "（已改道）"
+		}
+		snap.RouteOpen = u.routeOptionsOpen
+		if snap.RouteOpen {
+			snap.RouteOptions = u.App.RouteOptions()
 		}
 	}
 	if label, used, hasBot, ok := u.contextHintSnapOf(); ok {
@@ -216,6 +237,13 @@ func (br *composerBridge) composerColumnRetained(u *UI, tk *ui.Signal[*theme.Tok
 		}, func() {
 			br.contextHintRetained(u)
 		})
+		// 路由 chip(批3):生成中/后台运行时明示去向,可改道。
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.RouteLabel != ""
+		}, func() {
+			br.routeChipRetained(u, tk)
+		})
 		card := br.composerCardRetained(u, tk)
 		cardSize = card.Size()
 		// 浮动层排在卡片之后建:绝对定位不进布局,z 序压在卡片
@@ -282,6 +310,76 @@ func (br *composerBridge) contextHintRetained(u *UI) {
 				}
 				br.inv()
 			})
+		})
+	})
+}
+
+// routeChipRetained 是输入区上方的路由 chip(批3):明示这条
+// 消息的去向与判定理由,点「改道」内联展开全部去向(单层
+// 不弹窗),选中即覆盖判定。窄窗下文案单行截断不挤叠。
+func (br *composerBridge) routeChipRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	ui.DynamicOn(func() string {
+		v := br.Snap.Get()
+		if v == nil {
+			return ""
+		}
+		key := v.RouteLabel + "\x00" + v.RouteReason
+		if v.RouteOpen {
+			key += "\x00open"
+			for _, opt := range v.RouteOptions {
+				key += "\x00" + opt.Label()
+			}
+		}
+		return key
+	}, func(string) {
+		snap := br.snap()
+		ui.Column().Style(s.Gap(spaceXS), s.Justify(s.Start),
+			s.Padding(style.Pad(spaceSM, spaceLG)),
+			s.Radius(design.RadiusDialog),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(s.Background(t.PrimaryFillQuaternary),
+					s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
+					s.BorderStyle(s.Solid))
+			})).Children(func() {
+			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+				s.Width(s.Fill)).Children(func() {
+				ui.Icon(lucide.Route()).Style(s.Width(13), s.Height(13),
+					s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.PrimaryText }))
+				ui.Text("去向:"+snap.RouteLabel).Style(s.FontSize(12),
+					s.FontWeight(s.Weight(600)), s.SingleLine(true),
+					s.Grow(1), s.MinWidth(0),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+				label := "改道"
+				if snap.RouteOpen {
+					label = "收起"
+				}
+				plainTextButtonRetained(tk, label, func() {
+					u.routeOptionsOpen = !u.routeOptionsOpen
+					br.inv()
+				})
+			})
+			if snap.RouteReason != "" {
+				ui.Text(snap.RouteReason).Style(s.FontSize(fontCaption),
+					s.SingleLine(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			}
+			if snap.RouteOpen {
+				ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+					s.Wrap(true), s.Width(s.Fill)).Children(func() {
+					for _, opt := range snap.RouteOptions {
+						opt := opt
+						plainTextButtonRetained(tk, opt.Label(), func() {
+							u.App.SetRouteOverride(opt)
+							u.routeOptionsOpen = false
+							br.inv()
+						})
+					}
+				})
+			}
 		})
 	})
 }
@@ -410,7 +508,11 @@ func (br *composerBridge) queuedMessagesRetained(u *UI, tk *ui.Signal[*theme.Tok
 			for i := 0; i < shown; i++ {
 				i := i
 				ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
-					ui.Text(app.Clip(queue[i], 96)).Style(
+					label := app.Clip(queue[i], 96)
+					if bound := br.snap().QueueBound; i < len(bound) && bound[i] {
+						label = "等子任务完成后发送 · " + label
+					}
+					ui.Text(label).Style(
 						s.FontSize(12), s.SingleLine(true),
 						s.Grow(1), s.MinWidth(0),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))

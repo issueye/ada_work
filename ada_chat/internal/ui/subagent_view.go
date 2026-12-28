@@ -100,9 +100,14 @@ type SubagentView struct {
 	// CanView 表示 details 有可回放内容(子会话/记录),抽屉
 	// 能打开看过程;排队中为 false 但抽屉仍可开(只看状态)。
 	CanView bool
-	// CanSend 表示已结束且有子会话 id,可走续聊通道发消息;
-	// 运行中/排队发消息是批3 steer,不在此冒充可用。
+	// CanSend 表示已结束且有子会话 id,可走续聊通道发消息。
 	CanSend bool
+	// CanSteer 表示运行中/排队可 steer 发消息(批3),且可
+	// 单独停止;Async 表示异步派发后台运行(父轮已释放)。
+	CanSteer bool
+	Async    bool
+	// SteerNote 是最近一次 steer/stop 送达状态明示(批3)。
+	SteerNote string
 	// ParentRunning 是父会话当前是否在跑一轮:续聊与主轮
 	// 续派互斥,发消息入口据此明示等待,不假装能发。
 	ParentRunning bool
@@ -257,6 +262,8 @@ func subagentViewOf(sessionID int, msg *app.Message, call *app.ToolCall, now tim
 		v.Key = fmt.Sprintf("call:%d/%s", v.TurnID, v.CallID)
 	}
 	v.Status = subagentStatusOf(msg, call, d, hasDetails)
+	v.Async = d.Subagent.Async
+	v.CanSteer = v.Active()
 	if v.Active() {
 		v.Activity = subagentActivity(v.Status, sub.Transcript)
 	} else {

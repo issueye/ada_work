@@ -193,6 +193,9 @@ type UI struct {
 	subPanelRetained *subPanelBridge
 	subPanelSendKey  string
 	subPanelDraft    string
+	// routeOptionsOpen 是输入区路由 chip 的改道展开行(批3,
+	// 内联展开不弹窗);草稿/会话变化时由快照口径自然收起。
+	routeOptionsOpen bool
 	// bgUp/bgSessionID/bgTurn 是机器人模式「后台执行」弹窗:状态行点开,
 	// 只记来源每帧读最新快照,执行中实时刷新、完成后转汇报摘要。
 	bgUp        bool

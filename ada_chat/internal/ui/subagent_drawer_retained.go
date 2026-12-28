@@ -412,10 +412,9 @@ func subagentToolStatusLabel(status string) string {
 	}
 }
 
-// drawerFooter 按状态分流(批2):排队/运行中没有直达子
-// 代理的发消息通道(批3 steer),明示说明+停止本轮(现有
-// 能力,停的是父轮不是单个子代理,文案写清);已结束走
-// 续聊输入,父轮运行中明示互斥等待,不做假按钮。
+// drawerFooter 按状态分流:排队/运行中走 steer 发消息
+// (批3,送达状态明示)+单独停止该子代理;已结束走续聊
+// 输入,父轮运行中明示互斥等待,不做假按钮。
 func (br *subagentBridge) drawerFooter(u *UI) {
 	tk := br.Tk
 	field := newDraftField(u.subagentDraft, func() string {
@@ -441,22 +440,55 @@ func (br *subagentBridge) drawerFooter(u *UI) {
 	}, func(key string) {
 		switch key {
 		case "active":
-			ui.Row().Style(s.NoShrink(true),
+			ui.Column().Style(s.NoShrink(true),
 				s.Padding(style.Pad(spaceLG, space2XL, spaceXL, space2XL)),
-				s.Gap(spaceLG), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Text("运行中纠偏/发消息将在批3 接入（steer）；现在可等它结束后续聊。").
-					Style(s.FontSize(fontCaption), s.LineHeight(1.5),
-						s.Grow(1), s.MinWidth(0),
+				s.Gap(spaceSM), s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+				if snap := br.snap(); snap != nil && snap.View.SteerNote != "" {
+					note := snap.View.SteerNote
+					ui.Text(note).Style(s.FontSize(fontCaption),
+						s.SingleLine(true),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.TextTertiary
+							return t.TextSecondary
 						}))
-				rkit.Button(tk, "停止本轮", rkit.BtnOutline, func() {
-					if u.App.StopTurn() && br.hostCtx != nil {
-						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-							Title: "已停止本轮", Type: hostui.ToastInfo,
-						})
-					}
-					br.inv()
+				}
+				ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
+					s.Width(s.Fill)).Children(func() {
+					ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						field.input(tk, "给运行中子代理发消息",
+							"补充/纠正,送达后下一步读到…",
+							func(v string) { u.subagentDraft = v }, br.inv)
+					})
+					rkit.Button(tk, "发送", rkit.BtnPrimary, func() {
+						text := strings.TrimSpace(u.subagentDraft)
+						if text == "" {
+							return
+						}
+						delivery, err := u.App.SteerSubagent(u.subagentSessionID,
+							u.subagentTurn, u.subagentToolID, text)
+						if err != nil {
+							br.toastError("发送失败,未送达", err.Error())
+							br.inv()
+							return
+						}
+						u.subagentDraft = ""
+						if br.hostCtx != nil {
+							title := "已送达子会话,下一步读到"
+							if delivery == "queued" {
+								title = "已排入,子代理启动后送达"
+							}
+							hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+								Title: title, Type: hostui.ToastSuccess,
+							})
+						}
+						br.inv()
+					})
+					rkit.Button(tk, "停止子代理", rkit.BtnOutline, func() {
+						if _, err := u.App.StopSubagent(u.subagentSessionID,
+							u.subagentTurn, u.subagentToolID); err != nil {
+							br.toastError("停止子代理失败", err.Error())
+						}
+						br.inv()
+					})
 				})
 			})
 		case "parent-running", "no-send":

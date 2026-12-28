@@ -35,9 +35,13 @@ type subagentDetails struct {
 		// (批4 口径,helper 原样透传);Usage 是子代理用量。
 		StageConclusion string `json:"stageConclusion"`
 		Limited         bool   `json:"limited"`
-		Steps           int    `json:"steps"`
-		ToolCalls       int    `json:"toolCalls"`
-		Usage           struct {
+		// Async/Final/Handle 是批3 异步派发标记与 steer 句柄。
+		Async     bool   `json:"async"`
+		Final     bool   `json:"final"`
+		Handle    string `json:"handle"`
+		Steps     int    `json:"steps"`
+		ToolCalls int    `json:"toolCalls"`
+		Usage     struct {
 			InputTokens  int `json:"inputTokens"`
 			OutputTokens int `json:"outputTokens"`
 			CacheRead    int `json:"cacheRead"`
@@ -141,6 +145,7 @@ func (u *UI) subagentViewNow(now time.Time) SubagentView {
 			if sess != nil {
 				v.ParentRunning = sess.Running()
 			}
+			v.SteerNote = u.App.SubagentSteerNote(sid, v.CallID)
 			return v
 		}
 	}

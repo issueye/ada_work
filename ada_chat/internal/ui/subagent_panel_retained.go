@@ -81,6 +81,7 @@ func (u *UI) subagentPanel(c *hostui.Context) {
 		active, queued, total := subagentCounts(views)
 		snap.CountLine = subPanelCountLine(active, queued, total)
 		for _, v := range views {
+			v.SteerNote = u.App.SubagentSteerNote(sess.ID, v.CallID)
 			snap.Rows = append(snap.Rows, subPanelRow{
 				View:     v,
 				SendOpen: u.subPanelSendKey == v.Key && v.Key != "",
@@ -319,23 +320,46 @@ func (br *subPanelBridge) panelRowView(u *UI, tk *ui.Signal[*theme.Tokens], row 
 	})
 }
 
-// panelRowActions 是动作区:详情恒在;发消息按状态分流,
-// 不能发时明示原因(批3 steer/父轮互斥/无子会话),不假按钮。
+// panelRowActions 是动作区:详情恒在;发消息按状态分流——
+// 运行中/排队走 steer(批3,可单独停止),已结束走续聊,
+// 不能发时明示原因(父轮互斥/无子会话),不假按钮。
 func (br *subPanelBridge) panelRowActions(u *UI, tk *ui.Signal[*theme.Tokens], row subPanelRow) {
 	v := row.View
+	if v.SteerNote != "" {
+		ui.Text(v.SteerNote).Style(s.FontSize(fontCaption),
+			s.SingleLine(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextSecondary
+			}))
+	}
 	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
 		s.Justify(s.End), s.Width(s.Fill)).Children(func() {
 		switch {
 		case v.Active():
-			note := "运行中发消息 · 批3"
-			if v.Status == SubagentQueued {
-				note = "排队中发消息 · 批3"
+			label := "发消息"
+			if row.SendOpen {
+				label = "收起"
 			}
-			ui.Text(note).Style(s.FontSize(fontCaption),
-				s.SingleLine(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.TextTertiary
-				}))
+			plainTextButtonRetained(tk, label, func() {
+				if u.subPanelSendKey == v.Key {
+					u.subPanelSendKey = ""
+				} else {
+					u.subPanelSendKey = v.Key
+					u.subPanelDraft = ""
+				}
+				br.inv()
+			})
+			plainTextButtonRetained(tk, "停止", func() {
+				if _, err := u.App.StopSubagent(v.SessionID, v.TurnID, v.CallID); err != nil {
+					if br.hostCtx != nil {
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "停止子代理失败", Description: err.Error(),
+							Type: hostui.ToastError,
+						})
+					}
+				}
+				br.inv()
+			})
 		case !v.CanSend:
 			ui.Text("无子会话 id，不能续聊").Style(s.FontSize(fontCaption),
 				s.SingleLine(true),
@@ -370,8 +394,9 @@ func (br *subPanelBridge) panelRowActions(u *UI, tk *ui.Signal[*theme.Tokens], r
 	})
 }
 
-// panelSendRow 是行内续聊输入(已结束子代理):走现有
-// ContinueSubagent 通道,成功收起,失败 toast 明示。
+// panelSendRow 是行内发消息输入:运行中/排队走 steer
+// (批3,送达状态 toast+行内明示),已结束走续聊通道;
+// 成功收起,失败 toast 明示且保留草稿。
 func (br *subPanelBridge) panelSendRow(u *UI, tk *ui.Signal[*theme.Tokens], v SubagentView) {
 	field := newDraftField(u.subPanelDraft, func() string {
 		_ = br.Snap.Get()
@@ -387,6 +412,33 @@ func (br *subPanelBridge) panelSendRow(u *UI, tk *ui.Signal[*theme.Tokens], v Su
 		rkit.Button(tk, "发送", rkit.BtnPrimary, func() {
 			text := strings.TrimSpace(u.subPanelDraft)
 			if text == "" {
+				return
+			}
+			if v.Active() {
+				delivery, err := u.App.SteerSubagent(v.SessionID, v.TurnID,
+					v.CallID, text)
+				if err != nil {
+					if br.hostCtx != nil {
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "发送失败,未送达", Description: err.Error(),
+							Type: hostui.ToastError,
+						})
+					}
+					br.inv()
+					return
+				}
+				title := "已送达「" + v.Title() + "」,下一步读到"
+				if delivery == "queued" {
+					title = "已排入「" + v.Title() + "」,启动后送达"
+				}
+				u.subPanelDraft = ""
+				u.subPanelSendKey = ""
+				if br.hostCtx != nil {
+					hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+						Title: title, Type: hostui.ToastSuccess,
+					})
+				}
+				br.inv()
 				return
 			}
 			if err := u.App.ContinueSubagent(v.SessionID, v.TurnID,

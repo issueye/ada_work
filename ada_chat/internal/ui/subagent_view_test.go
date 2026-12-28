@@ -190,7 +190,7 @@ func TestSubagentViewsOfMergeAndCounts(t *testing.T) {
 
 // TestSubagentDrawerHeaderConclusionFooter 守抽屉批2形态:
 // 头部状态/模型/指标、结论置顶、过程在后、底部续聊;
-// 运行中底部明示批3 steer 与停止本轮,不给假输入。
+// 运行中底部 steer 输入与停止子代理。
 func TestSubagentDrawerHeaderConclusionFooter(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
@@ -236,7 +236,7 @@ func TestSubagentDrawerHeaderConclusionFooter(t *testing.T) {
 	if strings.Index(texts, "\n结论\n") > strings.Index(texts, "\n过程\n") {
 		t.Fatalf("结论应置顶于过程之前: %q", texts)
 	}
-	// 运行中:底部明示批3 与停止本轮,无续聊输入/发送。
+	// 运行中:底部 steer 输入与停止子代理,无续聊输入。
 	sess := a.Sessions[0]
 	sess.Messages = append(sess.Messages, &app.Message{
 		ID: 3, Role: app.RoleAssistant, At: now, Streaming: true,
@@ -252,7 +252,7 @@ func TestSubagentDrawerHeaderConclusionFooter(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"运行中", "18 工具", "批3", "停止本轮"} {
+	for _, want := range []string{"运行中", "18 工具", "给运行中子代理发消息", "停止子代理"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("运行中抽屉应显示 %q,实际: %q", want, texts)
 		}

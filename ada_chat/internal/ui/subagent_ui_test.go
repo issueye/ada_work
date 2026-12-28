@@ -115,11 +115,10 @@ func TestSubagentViewerLive(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	waitText(t, tt, "找 bar 的定义")
-	// 批2:运行中发消息是批3 steer,底部明示说明+停止本轮,
-	// 不给假的续聊发送按钮(主对话发送键不在此列)。
-	waitText(t, tt, "停止本轮")
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "批3") {
-		t.Fatalf("运行中抽屉应明示批3 steer: %v", tt.Texts())
+	// 批3:运行中抽屉底部 steer 输入+单独停止子代理。
+	waitText(t, tt, "停止子代理")
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "给运行中子代理发消息") {
+		t.Fatalf("运行中抽屉应有 steer 输入: %v", tt.Texts())
 	}
 
 	// 子代理继续跑:工具调用完成、正文落地。弹窗仍开在原地,内容应自己更新。
