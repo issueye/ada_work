@@ -114,7 +114,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"运行记录", "状态：已中断，可恢复", "已保存 1 个恢复点",
-		"已完成写入 1 笔，恢复时跳过不重复（login.go）",
+		"已完成写入 1 笔，恢复时跳过不重复", "login.go",
 		"决定：审批通过", "一键恢复",
 	} {
 		if !strings.Contains(texts, want) {

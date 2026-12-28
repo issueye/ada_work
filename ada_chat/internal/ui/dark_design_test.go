@@ -97,7 +97,7 @@ func TestDarkDesignReportScene(t *testing.T) {
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"契约核对", "4/5 已核对 · 1 项未核对",
 		"验证", "12 项全部通过 · go test ./... · go vet ./...",
-		"改动", "ui_main.go · ui_sidebar.go 等 5 个文件"} {
+		"改动", "ui_main.go", "ui_sidebar.go", "exec_mode.go"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("详情弹窗应显示 %q,实际: %q", want, texts)
 		}

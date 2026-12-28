@@ -109,19 +109,19 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	tt.Frame()
 
 	// 头部详情带异常徽标(第 1 轮验证失败),默认开最新轮,
-	// 轮次选择器切回第 1 轮看全量。
+	// 步进器切回第 1 轮看全量。
 	if err := tt.Click("详情（1 项异常）"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"第 1 轮", "第 2 轮 · 执行中", "执行中"} {
+	for _, want := range []string{"第 2 轮/共 2 轮", "执行中"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("详情弹窗应显示 %q,实际: %q", want, texts)
 		}
 	}
-	if err := tt.Click("第 1 轮"); err != nil {
+	if err := tt.Click("上一轮"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(200 * time.Millisecond)

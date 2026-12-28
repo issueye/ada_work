@@ -121,7 +121,7 @@ func toolChangeFor(call *app.ToolCall) (toolChangeInfo, bool) {
 	}
 	path, _ := firstStringArg(args, "path", "file")
 	switch call.Name {
-	case "write_file":
+	case "write_file", "create_file":
 		content, ok := firstStringArg(args, "content", "text", "contents")
 		if !ok {
 			return toolChangeInfo{}, false

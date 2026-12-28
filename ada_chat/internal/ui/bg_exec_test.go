@@ -70,7 +70,7 @@ func TestBgExecDialogUI(t *testing.T) {
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		for _, want := range []string{
-			"详情", "执行中", "思考约", "任务契约", "目标：分析并生成技能", "计划 0/2", "抓取并分析 README", "契约 D1",
+			"详情", "执行中", "思考 33%", "任务契约", "目标：分析并生成技能", "计划 0/2", "抓取并分析 README", "契约 D1",
 			"最近工具（共 2）", "read_file", "子任务（1）", "仓库结构",
 			"查看子会话", "停止本轮", "关闭",
 		} {

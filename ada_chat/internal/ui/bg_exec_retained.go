@@ -19,7 +19,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 	"ada_chat/internal/hostui"
 	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
@@ -50,12 +49,13 @@ type bgToolSnap struct {
 // 子任务段直接消费统一投影 SubagentView(批2),不再另拼
 // bgSubSnap 丢字段。
 
-// bgTurnSnap 是轮次选择器一枚芯片:第 N 轮+状态,异常带色调点。
+// bgTurnSnap 是步进器下拉/状态条一轮:第 N 轮+状态,异常色调。
 type bgTurnSnap struct {
-	MsgID   int
-	Label   string
-	Current bool
-	Tone    int
+	MsgID     int
+	Label     string
+	Current   bool
+	Streaming bool
+	Tone      int
 }
 
 type bgExecSnapshot struct {
@@ -63,9 +63,17 @@ type bgExecSnapshot struct {
 	Streaming bool
 	Meta      string
 	MetaTone  int // 0 灰 1 主色 2 错误
-	Turns     []bgTurnSnap
-	TurnsNote string
-	Ack       string
+	// MetaCells 元信息四格:状态/用时(含思考占比)/工具(含
+	// 失败)/产出文件数。TurnIndex/TurnTotal 步进器口径,
+	// StripTurns 状态条窗口(当前附近最多 24 轮)。
+	MetaCells  []bgStatCell
+	Turns      []bgTurnSnap
+	StripTurns []bgTurnSnap
+	TurnIndex  int
+	TurnTotal  int
+	PrevMsgID  int
+	NextMsgID  int
+	Ack        string
 	// ProcessLines 是全量过程(思考/中间正文/工具按真实顺序),
 	// ReviewLines 是回顾结果;数据不可得时明示一行,不留空段。
 	ProcessLines []string
@@ -75,16 +83,22 @@ type bgExecSnapshot struct {
 	PlanTitle  string
 	PlanSteps  []bgPlanStepSnap
 
-	HasReport     bool
-	Conclusion    string
-	Todos         []string
-	ChecksFold    *bgFoldSnap
-	ValidFold     *bgFoldSnap
-	ChangesLine   string
-	ArtifactsLine string
+	HasReport  bool
+	Conclusion string
+	Outputs    []outputFileSnap
+	Todos      []string
+	ChecksFold *bgFoldSnap
+	ValidFold  *bgFoldSnap
+	// Changes 改动文件行;ArtifactFiles 改动段外产物文件行;
+	// ShellWrites shell 写入未逐文件统计明示。
+	Changes       []bgChangeSnap
+	ArtifactFiles []outputFileSnap
+	ShellWrites   bool
 	RiskLines     []string
 	ExtraSections []bgSectionSnap
 	UsageLine     string
+	UsageCells    []bgStatCell
+	UsageFee      string
 	ReportText    string
 
 	ToolsTitle     string
@@ -93,6 +107,7 @@ type bgExecSnapshot struct {
 	TaskGraph      []string
 	Subs           []SubagentView
 	RunLines       []string
+	RunFiles       []outputFileSnap
 	ContinueLabel  string
 	ContinueDetail string
 }
@@ -153,50 +168,74 @@ func (u *UI) bgExecDialog(c *hostui.Context) {
 
 func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) *bgExecSnapshot {
 	snap := &bgExecSnapshot{TwoCol: twoCol, Streaming: msg.Streaming}
-	// 元信息一行:状态/已用时/思考占比/工具数/当前步。
+	workspace, workbench := "", ""
+	if bot := u.botForSession(sess); bot != nil {
+		workspace = u.App.EffectiveWorkspace(bot)
+	}
+	if sess != nil {
+		workbench = u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
+	}
+	if msg.Report != nil {
+		snap.Outputs = outputFilesOf(msg.Report, workspace, workbench)
+	}
+	// 元信息四格:状态/用时(含思考占比)/工具(含失败)/产出。
 	elapsed := msg.Elapsed
 	if msg.Streaming && !msg.At.IsZero() {
 		elapsed = time.Since(msg.At)
 	}
-	parts := []string{"已完成"}
+	status := "已完成"
 	if msg.Streaming {
-		parts[0] = "执行中"
+		status = "执行中"
 		snap.MetaTone = 1
 	} else if msg.Failed {
-		parts[0] = "已中断"
+		status = "已中断"
 		snap.MetaTone = 2
 	}
+	elapsedLabel, thinkLabel := "—", ""
 	if elapsed > 0 {
-		parts = append(parts, "已用时 "+formatElapsed(elapsed))
+		elapsedLabel = formatElapsed(elapsed)
 	}
 	if msg.ReasoningElapsed > 0 && elapsed > 0 {
-		pct := int(msg.ReasoningElapsed * 100 / elapsed)
+		pct := int((msg.ReasoningElapsed*100 + elapsed/2) / elapsed)
 		if pct > 100 {
 			pct = 100
 		}
-		parts = append(parts, fmt.Sprintf("思考约 %s（%d%%）",
-			formatElapsed(msg.ReasoningElapsed), pct))
+		thinkLabel = fmt.Sprintf("思考 %d%%", pct)
 	}
-	parts = append(parts, fmt.Sprintf("%d 个工具", len(msg.Tools)))
-	if msg.Streaming {
-		if step := robotCurrentStep(sess, msg); step != "" {
-			parts = append(parts, "当前："+step)
+	failedTools := 0
+	for _, call := range msg.Tools {
+		if call != nil && call.State == app.ToolFailed {
+			failedTools++
 		}
 	}
+	toolsSub := ""
+	if failedTools > 0 {
+		toolsSub = fmt.Sprintf("失败 %d", failedTools)
+	}
+	statusSub := ""
+	if msg.Streaming {
+		statusSub = robotCurrentStep(sess, msg)
+	}
+	snap.MetaCells = []bgStatCell{
+		{Label: "状态", Value: status, Sub: statusSub},
+		{Label: "用时", Value: elapsedLabel, Sub: thinkLabel},
+		{Label: "工具", Value: strconv.Itoa(len(msg.Tools)), Sub: toolsSub},
+		{Label: "产出", Value: fmt.Sprintf("%d 个文件", len(snap.Outputs))},
+	}
+	parts := []string{status}
+	if elapsed > 0 {
+		parts = append(parts, "已用时 "+formatElapsed(elapsed))
+	}
+	parts = append(parts, fmt.Sprintf("%d 个工具", len(msg.Tools)))
 	snap.Meta = strings.Join(parts, " · ")
 	snap.Ack = strings.TrimSpace(msg.Ack)
 	snap.ProcessLines = processLinesOf(msg)
 	snap.ReviewLines = reviewLinesOf(msg)
-	// 轮次选择器:最近 20 轮芯片(编号为全会话绝对轮次),
-	// 更早轮次明示截断,不假装全量。
+	// 步进器:全轮次清单进下拉,状态条只画当前附近 24 轮。
 	turns := detailTurns(sess)
-	start := 0
-	if len(turns) > 20 {
-		start = len(turns) - 20
-		snap.TurnsNote = fmt.Sprintf("仅显示最近 20 轮（共 %d 轮）", len(turns))
-	}
-	for i, m := range turns[start:] {
-		label := fmt.Sprintf("第 %d 轮", start+i+1)
+	snap.TurnTotal = len(turns)
+	for i, m := range turns {
+		label := fmt.Sprintf("第 %d 轮", i+1)
 		switch {
 		case m.Streaming:
 			label += " · 执行中"
@@ -205,9 +244,27 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 		}
 		snap.Turns = append(snap.Turns, bgTurnSnap{
 			MsgID: m.ID, Label: label, Current: m.ID == msg.ID,
-			Tone: turnAnomalyTone(m),
+			Streaming: m.Streaming, Tone: turnAnomalyTone(m),
 		})
+		if m.ID == msg.ID {
+			snap.TurnIndex = i + 1
+			if i > 0 {
+				snap.PrevMsgID = turns[i-1].ID
+			}
+			if i+1 < len(turns) {
+				snap.NextMsgID = turns[i+1].ID
+			}
+		}
 	}
+	stripStart := snap.TurnIndex - 13
+	if stripStart < 0 {
+		stripStart = 0
+	}
+	stripEnd := min(stripStart+24, len(snap.Turns))
+	if stripEnd-stripStart < 24 {
+		stripStart = max(0, stripEnd-24)
+	}
+	snap.StripTurns = snap.Turns[stripStart:stripEnd]
 	snap.BriefLines = briefLines(msg.Brief)
 	if msg.Streaming {
 		if sess.Todo != nil && len(sess.Todo.Steps) > 0 {
@@ -235,7 +292,8 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 	} else if msg.Report != nil {
 		r := msg.Report
 		snap.HasReport = true
-		snap.Conclusion = reportConclusionText(r)
+		snap.Conclusion = linkifyConclusion(
+			reportConclusionText(r), snap.Outputs)
 		snap.Todos = reportTodos(r)
 		if len(r.Checks) > 0 {
 			summary, tone := checksFoldSummary(r)
@@ -246,14 +304,23 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 			snap.ValidFold = u.bgFold(msg, "validation", "验证",
 				summary, tone, lines)
 		}
-		snap.ChangesLine = changeSummaryLine(r)
-		snap.ArtifactsLine = strings.Join(reportArtifacts(r), " · ")
+		snap.Changes = changeSnapsOf(msg, r, workspace, workbench)
+		snap.ShellWrites = r.ShellWrites
+		for _, art := range reportArtifacts(r) {
+			if isURLRef(art) {
+				continue
+			}
+			snap.ArtifactFiles = append(snap.ArtifactFiles,
+				resolveOutputFile(art, workspace, workbench))
+		}
 		snap.RiskLines = reportRiskLines(r, msg)
 		for _, sec := range extraReportSections(r) {
 			snap.ExtraSections = append(snap.ExtraSections,
 				bgSectionSnap{Title: sec.Title, Lines: sec.Lines})
 		}
 		snap.UsageLine = reportUsageLine(r)
+		snap.UsageCells = usageCellsOf(r, msg)
+		snap.UsageFee = usageFeeNote(r)
 	} else if text := strings.TrimSpace(msg.Text); text != "" {
 		snap.ReportText = app.Clip(text, 600)
 	}
@@ -261,6 +328,9 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 		// 无汇报的轮次(AGENT/旧消息)用量认冻结成本行,
 		// 没有就留空不编造。
 		snap.UsageLine = u.bgExecCost(sess, msg)
+	}
+	if len(snap.UsageCells) == 0 && !msg.Streaming {
+		snap.UsageCells = usageCellsOf(msg.Report, msg)
 	}
 
 	// 右栏:工具流水(最近 8)/成本/任务图/子任务/运行记录/继续。
@@ -285,7 +355,8 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 	}
 	snap.TaskGraph = app.TaskGraphLines(app.SessionTaskGraphThrough(sess, msg))
 	snap.Subs = subagentViewsOfMessage(sess.ID, msg, time.Now())
-	snap.RunLines = u.bgExecRunLines(sess, msg)
+	snap.RunLines, snap.RunFiles = u.bgExecRunLines(sess, msg,
+		workspace, workbench)
 	if plan := u.App.ContinuePlanFor(sess, msg); plan.Label != "" && !u.App.Busy() {
 		snap.ContinueLabel = plan.Label
 		snap.ContinueDetail = plan.Detail
@@ -301,12 +372,23 @@ func (u *UI) bgFold(msg *app.Message, section, title, summary string, tone int, 
 	}
 }
 
-// bgExecRunLines 是运行记录段的纯文本行(原 bgExecRunState
-// 折算部分):读 Run 事件日志重放状态。
-func (u *UI) bgExecRunLines(sess *app.Session, msg *app.Message) []string {
+// bgExecRunLines 是运行记录段折算:文本行+文件引用行
+// (已完成写入/产物文件可点、右键菜单)。读 Run 事件日志。
+func (u *UI) bgExecRunLines(sess *app.Session, msg *app.Message,
+	workspace, workbench string) ([]string, []outputFileSnap) {
 	st, ok := u.App.RunStateFor(sess.ID, msg.ID)
 	if !ok {
-		return nil
+		return nil, nil
+	}
+	var runFiles []outputFileSnap
+	seenFile := map[string]bool{}
+	addFile := func(raw string) {
+		if isURLRef(raw) || seenFile[raw] {
+			return
+		}
+		seenFile[raw] = true
+		runFiles = append(runFiles,
+			resolveOutputFile(raw, workspace, workbench))
 	}
 	lines := []string{"状态：" + runStatusLabel(st.Status)}
 	if st.Checkpoints > 0 {
@@ -327,11 +409,11 @@ func (u *UI) bgExecRunLines(sess *app.Session, msg *app.Message) []string {
 				}
 			}
 		}
-		line := fmt.Sprintf("已完成写入 %d 笔，恢复时跳过不重复", len(st.CompletedWrites))
-		if len(files) > 0 {
-			line += "（" + app.Clip(strings.Join(files, "、"), 120) + "）"
+		for _, f := range files {
+			addFile(f)
 		}
-		lines = append(lines, line)
+		lines = append(lines, fmt.Sprintf(
+			"已完成写入 %d 笔，恢复时跳过不重复", len(st.CompletedWrites)))
 	}
 	if len(st.UnknownWrites) > 0 {
 		lines = append(lines, "有写入工具中断未等到结果，是否落盘未知，恢复时先核对现状")
@@ -340,13 +422,17 @@ func (u *UI) bgExecRunLines(sess *app.Session, msg *app.Message) []string {
 		lines = append(lines, "决定："+d)
 	}
 	for _, art := range st.Artifacts {
-		lines = append(lines, "产物："+art)
+		if isURLRef(art) {
+			lines = append(lines, "产物："+art)
+		} else {
+			addFile(art)
+		}
 	}
 	if st.Status == app.RunInterrupted && msg.Recovery != nil &&
 		msg.Recovery.State == "unrecoverable" {
 		lines = append(lines, "不可恢复："+msg.Recovery.Reason)
 	}
-	return lines
+	return lines, runFiles
 }
 
 // processLinesOf 折算全量过程:按 Parts 真实顺序列思考/中间
@@ -442,32 +528,20 @@ func (br *bgExecBridge) view(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(s.Gap(spaceLG), s.Grow(1), s.MinHeight(0),
 		s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-		// 元信息行
-		ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
-			s.NoShrink(true)).Children(func() {
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
-				s.NoShrink(true), s.Dynamic(func() s.Attr {
-					t := tk.Get()
-					dot := t.TextTertiary
-					if v := br.Snap.Get(); v != nil {
-						switch v.MetaTone {
-						case 1:
-							dot = t.Primary
-						case 2:
-							dot = t.Error
-						}
-					}
-					return s.Background(dot)
-				}))
-			ui.Text(func() string {
-				if v := br.Snap.Get(); v != nil {
-					return v.Meta
-				}
+		// 步进器+状态条(右对齐),下接元信息四格。
+		br.turnStepperView(u)
+		ui.DynamicOn(func() string {
+			v := br.Snap.Get()
+			if v == nil {
 				return ""
-			}).Style(s.FontSize(fontCaption), s.Grow(1), s.MinWidth(0),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+			}
+			return fmt.Sprintf("%v|%+v", v.TwoCol, v.MetaCells)
+		}, func(string) {
+			v := br.snap()
+			if v != nil {
+				statGridRetained(tk, v.MetaCells, v.TwoCol)
+			}
 		})
-		br.turnSelectorView(u)
 		ui.DynamicOn(func() bool {
 			v := br.Snap.Get()
 			return v != nil && v.TwoCol
@@ -475,7 +549,8 @@ func (br *bgExecBridge) view(u *UI) {
 			if twoCol {
 				ui.Row().Style(s.Gap(spaceXL), s.Align(s.Stretch),
 					s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-					ui.ScrollView().Style(s.Width(320), s.NoShrink(true),
+					// 左栏加宽约 57%(Grow 57:43)。
+					ui.ScrollView().Style(s.Grow(57), s.MinWidth(0),
 						s.MinHeight(0)).Children(func() {
 						ui.Column().Style(s.Gap(spaceLG),
 							s.Padding(style.Pad(0, spaceMD, 0, 0)),
@@ -487,7 +562,7 @@ func (br *bgExecBridge) view(u *UI) {
 						rkit.Bg(tk, func(t *theme.Tokens) s.Color {
 							return t.BorderSecondary
 						}))
-					ui.ScrollView().Style(s.Grow(1), s.MinWidth(0),
+					ui.ScrollView().Style(s.Grow(43), s.MinWidth(0),
 						s.MinHeight(0)).Children(func() {
 						ui.Column().Style(s.Gap(spaceLG),
 							s.Padding(style.Pad(0, spaceMD, 0, 0)),
@@ -527,84 +602,6 @@ func (br *bgExecBridge) view(u *UI) {
 			rkit.Button(tk, "关闭", rkit.BtnOutline, func() {
 				u.bgUp = false
 				br.inv()
-			})
-		})
-	})
-}
-
-// turnSelectorView 是轮次选择器:芯片行(可换行),点选切换
-// bgTurn,当前轮高亮、异常轮带色调点;只有一轮时不展示。
-func (br *bgExecBridge) turnSelectorView(u *UI) {
-	tk := br.Tk
-	ui.Show(func() bool {
-		v := br.Snap.Get()
-		return v != nil && len(v.Turns) > 1
-	}, func() {
-		ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill),
-			s.NoShrink(true), s.Justify(s.Start)).Children(func() {
-			ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center),
-				s.Wrap(true), s.Width(s.Fill)).Children(func() {
-				ui.For(func() []bgTurnSnap {
-					if v := br.Snap.Get(); v != nil {
-						return v.Turns
-					}
-					return nil
-				}, func(t bgTurnSnap) int { return t.MsgID },
-					func(t bgTurnSnap) {
-						ui.ButtonBase().Label(t.Label).OnClick(func() {
-							u.bgTurn = t.MsgID
-							br.inv()
-						}).Style(
-							s.MinHeight(24), s.PaddingX(spaceMD), s.Radius(12),
-							s.Gap(spaceSM), s.NoShrink(true),
-							s.Direction(s.Horizontal), s.Align(s.Center),
-							s.Justify(s.Center), s.Cursor(s.CursorPointer),
-							s.Dynamic(func() s.Attr {
-								tk2 := tk.Get()
-								if t.Current {
-									return s.Of(
-										s.Background(design.SelectedSurface(tk2)),
-										s.BorderWidth(style.Pad(1)),
-										s.BorderColor(tk2.BorderSecondary),
-										s.BorderStyle(s.Solid),
-										s.TextColor(tk2.Text))
-								}
-								return s.Of(
-									s.Background(tk2.BgContainerSecondary),
-									s.TextColor(tk2.TextSecondary),
-									s.Hover(s.Background(design.HoverSurface(tk2))))
-							}),
-						).Children(func() {
-							if t.Tone > 0 {
-								ui.Box().Style(s.Width(6), s.Height(6),
-									s.Radius(3), s.NoShrink(true),
-									s.Dynamic(func() s.Attr {
-										tk2 := tk.Get()
-										dot := tk2.Warning
-										if t.Tone >= reportToneError {
-											dot = tk2.Error
-										}
-										return s.Background(dot)
-									}))
-							}
-							ui.Text(t.Label).Style(s.FontSize(fontCaption),
-								s.SingleLine(true))
-						})
-					})
-			})
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.TurnsNote != ""
-			}, func() {
-				ui.Text(func() string {
-					if v := br.Snap.Get(); v != nil {
-						return v.TurnsNote
-					}
-					return ""
-				}).Style(s.FontSize(11),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextQuaternary
-					}))
 			})
 		})
 	})
@@ -759,7 +756,9 @@ func (br *bgExecBridge) reportView(u *UI) {
 		if v == nil {
 			return ""
 		}
-		return fmt.Sprintf("%v|%s|%s", v.HasReport, v.Conclusion, v.ReportText)
+		return fmt.Sprintf("%v|%v|%s|%s|%+v|%+v|%+v|%s",
+			v.HasReport, v.TwoCol, v.Conclusion, v.ReportText,
+			v.Changes, v.ArtifactFiles, v.UsageCells, v.UsageFee)
 	}, func(string) {
 		v := br.snap()
 		if v == nil {
@@ -781,8 +780,12 @@ func (br *bgExecBridge) reportView(u *UI) {
 		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
 			s.Justify(s.Start)).Children(func() {
 			if v.Conclusion != "" {
+				ui.Text("结论").Style(s.FontSize(fontCaption),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
 				markdownRetained(tk, v.Conclusion,
-					markdownProps{Variant: markdownChat})
+					u.conclusionProps(br.hostCtx, v.Outputs))
 			}
 			ui.Show(func() bool {
 				cur := br.Snap.Get()
@@ -813,12 +816,7 @@ func (br *bgExecBridge) reportView(u *UI) {
 			br.foldView(u, func(cur *bgExecSnapshot) *bgFoldSnap {
 				return cur.ValidFold
 			})
-			br.mutedLine("改动", func(cur *bgExecSnapshot) string {
-				return cur.ChangesLine
-			})
-			br.mutedLine("产物", func(cur *bgExecSnapshot) string {
-				return cur.ArtifactsLine
-			})
+			br.changesView(u, v)
 			br.sectionView("风险", func(cur *bgExecSnapshot) []string {
 				return cur.RiskLines
 			})
@@ -839,48 +837,28 @@ func (br *bgExecBridge) reportView(u *UI) {
 						return nil
 					})
 				})
-			ui.Show(func() bool {
-				cur := br.Snap.Get()
-				return cur != nil && cur.UsageLine != ""
-			}, func() {
-				ui.Text(func() string {
-					if cur := br.Snap.Get(); cur != nil {
-						return cur.UsageLine
-					}
-					return ""
-				}).Style(s.FontSize(fontCaption),
+			if len(v.UsageCells) > 0 {
+				ui.Text("用量").Style(s.FontSize(fontCaption),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
+				statGridRetained(tk, v.UsageCells, v.TwoCol)
+				if v.UsageFee != "" {
+					ui.Text(v.UsageFee).Style(s.FontSize(fontCaption),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+				}
+			} else if v.UsageLine != "" {
+				ui.Text(v.UsageLine).Style(s.FontSize(fontCaption),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 						return t.TextTertiary
 					}))
-			})
+			}
 		})
 	})
 }
 
-func (br *bgExecBridge) mutedLine(title string, pick func(*bgExecSnapshot) string) {
-	tk := br.Tk
-	ui.Show(func() bool {
-		v := br.Snap.Get()
-		return v != nil && strings.TrimSpace(pick(v)) != ""
-	}, func() {
-		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
-			s.Width(s.Fill)).Children(func() {
-			ui.Text(title).Style(s.FontSize(fontCaption), s.NoShrink(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-			ui.Text(func() string {
-				if v := br.Snap.Get(); v != nil {
-					return pick(v)
-				}
-				return ""
-			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
-				s.Grow(1), s.MinWidth(0),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-		})
-	})
-}
-
-// foldView 是一行折叠状态:状态点+段名+摘要+展开入口,点开
-// 页内展开证据(开合写回宿主 reportOpen)。
 func (br *bgExecBridge) foldView(u *UI, pick func(*bgExecSnapshot) *bgFoldSnap) {
 	tk := br.Tk
 	ui.DynamicOn(func() string {
@@ -1119,6 +1097,7 @@ func (br *bgExecBridge) rightView(u *UI) {
 	br.sectionView("运行记录", func(v *bgExecSnapshot) []string {
 		return v.RunLines
 	})
+	br.runFilesView(u)
 	// 统一继续行
 	ui.DynamicOn(func() string {
 		v := br.Snap.Get()
