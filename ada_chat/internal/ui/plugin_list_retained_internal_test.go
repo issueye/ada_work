@@ -49,7 +49,7 @@ func TestPluginListRetainedBuildsOnce(t *testing.T) {
 	if !tt.HasText("插件列表") || !tt.HasText("运行健康") {
 		t.Fatalf("保留式页未画出页头/健康区\n文本: %v", tt.Texts())
 	}
-	builds, rows := br.builds, br.rowBuilds
+	builds, rows := br.Builds, br.rowBuilds
 	if builds != 1 {
 		t.Fatalf("视图函数应只运行一次,实际 %d", builds)
 	}
@@ -57,23 +57,23 @@ func TestPluginListRetainedBuildsOnce(t *testing.T) {
 		t.Fatal("行函数未运行")
 	}
 	// 连跑多帧(mui 每帧仍描述整窗):快照等值跳过,子树零重跑。
-	skips := br.pushSkips
+	skips := br.Skips
 	for i := 0; i < 10; i++ {
 		tt.Frame()
 	}
-	if br.builds != builds || br.rowBuilds != rows {
+	if br.Builds != builds || br.rowBuilds != rows {
 		t.Fatalf("等值帧重跑了 retained 子树: builds %d->%d rows %d->%d",
-			builds, br.builds, rows, br.rowBuilds)
+			builds, br.Builds, rows, br.rowBuilds)
 	}
-	if br.pushSkips <= skips {
-		t.Fatalf("等值快照未跳过: pushSkips %d->%d pushes=%d", skips, br.pushSkips, br.pushes)
+	if br.Skips <= skips {
+		t.Fatalf("等值快照未跳过: pushSkips %d->%d pushes=%d", skips, br.Skips, br.Pushes)
 	}
 	t.Logf("量化: builds=%d rowBuilds=%d pushes=%d pushSkips=%d(10 等值帧后)",
-		br.builds, br.rowBuilds, br.pushes, br.pushSkips)
+		br.Builds, br.rowBuilds, br.Pushes, br.Skips)
 	shotInternal(t, tt, "plugin-list-retained-wide.png")
 
 	// 筛选交互:点「内置」胶囊只剩内置行,行重建数远小于整表。
-	snap := br.snap.Peek()
+	snap := br.Snap.Peek()
 	label := "内置 " + strconv.Itoa(snap.FilterCounts[levelFilterBuiltin])
 	if err := tt.Click(label); err != nil {
 		t.Fatalf("点筛选胶囊 %q 失败: %v\n文本: %v", label, err, tt.Texts())
@@ -83,10 +83,10 @@ func TestPluginListRetainedBuildsOnce(t *testing.T) {
 	if u.pluginLevelFilter != levelFilterBuiltin {
 		t.Fatalf("筛选未写回宿主状态: %v", u.pluginLevelFilter)
 	}
-	if br.builds != 1 {
-		t.Fatalf("筛选后视图函数重跑: builds=%d", br.builds)
+	if br.Builds != 1 {
+		t.Fatalf("筛选后视图函数重跑: builds=%d", br.Builds)
 	}
-	t.Logf("筛选后: rowBuilds %d->%d pushes=%d", rows, br.rowBuilds, br.pushes)
+	t.Logf("筛选后: rowBuilds %d->%d pushes=%d", rows, br.rowBuilds, br.Pushes)
 	shotInternal(t, tt, "plugin-list-retained-filtered.png")
 
 	// 窄窗:胶囊/行头换行不挤叠(截图人工核对,几何断言守标题可见)。
@@ -103,10 +103,10 @@ func TestPluginListRetainedBuildsOnce(t *testing.T) {
 	tt.Frame()
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()
-	if br.builds != 1 {
-		t.Fatalf("切深色重建了视图: builds=%d", br.builds)
+	if br.Builds != 1 {
+		t.Fatalf("切深色重建了视图: builds=%d", br.Builds)
 	}
-	if !br.tk.Peek().Dark {
+	if !br.Tk.Peek().Dark {
 		t.Fatal("深色令牌未下发到桥")
 	}
 	shotInternal(t, tt, "plugin-list-retained-dark.png")

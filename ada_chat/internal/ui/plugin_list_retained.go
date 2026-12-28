@@ -20,7 +20,6 @@ package ui
 //     项目,不整表重描。
 
 import (
-	"reflect"
 	"strconv"
 	"strings"
 
@@ -32,6 +31,7 @@ import (
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
 	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/ui/rkit"
 	mui "ada_chat/internal/mui"
 )
 
@@ -63,33 +63,21 @@ type pluginListSnapshot struct {
 	Misplaced      []string
 }
 
-// pluginListBridge 是 mui 帧与 retained 子树之间的桥:信号 + 动作上下文。
+// pluginListBridge 是 mui 帧与 retained 子树之间的桥(rkit.Bridge:
+// 快照+令牌信号+计数器)+ 动作上下文。
 type pluginListBridge struct {
-	snap *ui.Signal[*pluginListSnapshot]
-	tk   *ui.Signal[*theme.Tokens]
+	*rkit.Bridge[pluginListSnapshot]
 	// muiCtx/bot 是最近一帧的动作上下文:OnClick 里调宿主方法要用
 	// (toast/invalidate/机器人 id),每帧刷新,不进快照比较。
 	muiCtx *mui.Context
 	bot    *app.Bot
-	// 计数器(批 D 量化):builds 是 retained 视图函数运行次数,
-	// pushes/pushSkips 是快照下发/等值跳过次数,rowBuilds 是
-	// For 行函数运行次数。只在 UI 线程写,测试读。
-	builds    int
-	pushes    int
-	pushSkips int
+	// rowBuilds 是 For 行函数运行次数(批 D 量化)。
 	rowBuilds int
 }
 
 func (u *UI) pluginListBridge() *pluginListBridge {
 	if u.pluginListRetained == nil {
-		u.pluginListRetained = &pluginListBridge{
-			snap: ui.NewSignalFunc[*pluginListSnapshot](nil, func(a, b *pluginListSnapshot) bool {
-				return reflect.DeepEqual(a, b)
-			}),
-			tk: ui.NewSignalFunc[*theme.Tokens](nil, func(a, b *theme.Tokens) bool {
-				return reflect.DeepEqual(a, b)
-			}),
-		}
+		u.pluginListRetained = &pluginListBridge{Bridge: rkit.NewBridge[pluginListSnapshot]()}
 	}
 	return u.pluginListRetained
 }
@@ -103,16 +91,7 @@ func (u *UI) pluginListPageView(c *mui.Context) {
 	br := u.pluginListBridge()
 	br.muiCtx = c
 	br.bot = bot
-	snap := u.pluginListSnapshotOf(rows, bot)
-	if reflect.DeepEqual(br.snap.Peek(), snap) {
-		br.pushSkips++
-	} else {
-		br.pushes++
-		br.snap.Set(snap)
-	}
-	if !reflect.DeepEqual(br.tk.Peek(), tk) {
-		br.tk.Set(tk)
-	}
+	br.Push(u.pluginListSnapshotOf(rows, bot), tk)
 	mui.Custom(c, "plugin-list-retained", func() {
 		br.view(u)
 	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
@@ -207,14 +186,14 @@ func copyStringMap(in map[string]string) map[string]string {
 // --- retained 视图(只运行一次;变化全走信号绑定) ---
 
 func (br *pluginListBridge) view(u *UI) {
-	br.builds++
+	br.Builds++
 	ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0),
 		s.Overflow(s.Clip),
 		s.Dynamic(func() s.Attr {
-			tk := br.tk.Get()
+			tk := br.Tk.Get()
 			attrs := []s.Attr{s.Background(tk.BgContainer)}
-			if snap := br.snap.Get(); snap != nil && snap.SidebarOpen {
+			if snap := br.Snap.Get(); snap != nil && snap.SidebarOpen {
 				attrs = append(attrs,
 					s.BorderWidth(style.Pad(0, 0, 0, 1)),
 					s.BorderColor(tk.Border), s.BorderStyle(s.Solid))
@@ -231,19 +210,19 @@ func (br *pluginListBridge) view(u *UI) {
 				s.Padding(style.Pad(space2XL)), s.Gap(spaceLG), s.Width(s.Fill),
 			).Children(func() {
 				ui.Show(func() bool {
-					snap := br.snap.Get()
+					snap := br.Snap.Get()
 					return snap != nil && snap.Notice != ""
 				}, func() {
-					ui.Text(func() string { return br.snap.Get().Notice }).Style(
+					ui.Text(func() string { return br.Snap.Get().Notice }).Style(
 						s.FontSize(fontCaption), s.LineHeight(1.5),
 						br.fg(func(tk *theme.Tokens) s.Color { return tk.TextSecondary }))
 				})
 				ui.Show(func() bool {
-					snap := br.snap.Get()
+					snap := br.Snap.Get()
 					return snap != nil && snap.ConsentErr != ""
 				}, func() {
 					ui.Text(func() string {
-						return "待同意记录读取失败:" + br.snap.Get().ConsentErr
+						return "待同意记录读取失败:" + br.Snap.Get().ConsentErr
 					}).Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 						br.fg(func(tk *theme.Tokens) s.Color { return tk.Error }))
 				})
@@ -251,7 +230,7 @@ func (br *pluginListBridge) view(u *UI) {
 				br.misplacedSection()
 				br.filterBar(u)
 				ui.Show(func() bool {
-					snap := br.snap.Get()
+					snap := br.Snap.Get()
 					return snap != nil && len(filterPluginRows(snap.Rows, snap.Filter)) == 0
 				}, func() {
 					ui.Text("没有符合当前等级筛选的插件。").Style(
@@ -275,7 +254,7 @@ func (br *pluginListBridge) header(u *UI) {
 			ui.Text("插件列表").Style(s.FontSize(15), s.FontWeight(s.Weight(600)),
 				s.SingleLine(true), br.fg(func(tk *theme.Tokens) s.Color { return tk.Text }))
 			ui.Text(func() string {
-				if snap := br.snap.Get(); snap != nil {
+				if snap := br.Snap.Get(); snap != nil {
 					return snap.Meta
 				}
 				return ""
@@ -286,11 +265,11 @@ func (br *pluginListBridge) header(u *UI) {
 		ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
 			// 无事件时的手动刷新:重扫目录挂载新面板、移除已删除
 			// 插件、重读待同意记录、刷新工具明细。
-			br.smallButton("刷新", btnOutline, func() {
+			rkit.Button(br.Tk, "刷新", rkit.BtnOutline, func() {
 				u.refreshPlugins(br.bot)
 				br.muiCtx.Invalidate()
 			})
-			br.backButton(u)
+			rkit.BackButton(br.Tk, "返回对话", func() { u.closePluginList(br.muiCtx) })
 		})
 	})
 }
@@ -302,7 +281,7 @@ func (br *pluginListBridge) hintButton() {
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
-			return s.Hover(s.Background(br.tk.Get().PrimaryFillQuaternary))
+			return s.Hover(s.Background(br.Tk.Get().PrimaryFillQuaternary))
 		}),
 	).Children(func() {
 		ui.Icon(lucide.CircleAlert()).Style(s.Width(14), s.Height(14),
@@ -310,143 +289,25 @@ func (br *pluginListBridge) hintButton() {
 	})
 }
 
-func (br *pluginListBridge) backButton(u *UI) {
-	ui.ButtonBase().Label("返回对话").OnClick(func() {
-		u.closePluginList(br.muiCtx)
-	}).Style(
-		s.Height(28), s.PaddingX(design.Space10), s.Gap(spaceMD), s.NoShrink(true),
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
-		s.Cursor(s.CursorPointer),
-		s.Dynamic(func() s.Attr {
-			tk := br.tk.Get()
-			return s.Of(
-				s.Radius(tk.BorderRadius),
-				s.Background(tk.PrimaryBg),
-				s.BorderWidth(style.Pad(1)), s.BorderColor(tk.PrimaryBorder),
-				s.BorderStyle(s.Solid),
-				s.Hover(s.Background(tk.PrimaryBgHover), s.BorderColor(tk.PrimaryBorderHover)),
-				s.Pressed(s.Background(tk.PrimaryBgHover), s.BorderColor(tk.PrimaryBorderHover)),
-			)
-		}),
-	).Children(func() {
-		ui.Icon(lucide.ArrowLeft()).Style(s.Width(14), s.Height(14), s.NoShrink(true),
-			br.fg(func(tk *theme.Tokens) s.Color { return tk.PrimaryText }))
-		ui.Text("返回对话").Style(s.FontSize(design.FontLabel), s.FontWeight(s.Weight(600)),
-			s.SingleLine(true), br.fg(func(tk *theme.Tokens) s.Color { return tk.Text }))
-	})
-}
-
-// bg/fg 是令牌颜色绑定:样式属性经 s.Dynamic 读令牌信号,换肤只
-// 重跑绑定。颜色选择函数在绑定内求值,不在视图主体里读信号。
+// bg/fg 是令牌颜色绑定(rkit.Bg/Fg)。
 func (br *pluginListBridge) bg(pick func(*theme.Tokens) s.Color) s.Attr {
-	return s.Dynamic(func() s.Attr { return s.Background(pick(br.tk.Get())) })
+	return rkit.Bg(br.Tk, pick)
 }
 
 func (br *pluginListBridge) fg(pick func(*theme.Tokens) s.Color) s.Attr {
-	return s.Dynamic(func() s.Attr { return s.TextColor(pick(br.tk.Get())) })
+	return rkit.Fg(br.Tk, pick)
 }
 
-type retainedBtnVariant int
-
-const (
-	btnOutline retainedBtnVariant = iota
-	btnPrimary
-	btnGhost
-)
-
-// smallButton 是 kit.Button(Small) 的 retained 对应件:几何与颜色
-// 口径与 onevra Button 一致,悬停/按下走 s.Hover/s.Pressed 状态
-// 属性,不再每帧 Hovered() 轮询重描。
-func (br *pluginListBridge) smallButton(label string, variant retainedBtnVariant, onClick func()) {
-	br.smallButtonState(label, variant, false, onClick)
-}
-
-// smallButtonState 的 selected 只用于筛选/三态胶囊的选中态(主色实心
-// 与 btnPrimary 同外观,但语义是「当前选中」不是「主操作」)。
-func (br *pluginListBridge) smallButtonState(label string, variant retainedBtnVariant, selected bool, onClick func()) {
-	if selected {
-		variant = btnPrimary
-	}
-	ui.ButtonBase().Label(label).OnClick(onClick).Style(
-		s.Height(28), s.PaddingX(10), s.Gap(4), s.Radius(6), s.NoShrink(true),
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
-		s.Cursor(s.CursorPointer),
-		s.Dynamic(func() s.Attr {
-			tk := br.tk.Get()
-			switch variant {
-			case btnPrimary:
-				// BgSolid 明暗反转(明色近黑/暗色近白),前景用
-				// BgContainer 跟着反转;TextLightSolid 恒白在深色
-				// 下白字压浅底不可读(composer 发送键同口径)。
-				return s.Of(
-					s.Background(tk.BgSolid), s.TextColor(tk.BgContainer),
-					s.Hover(s.Background(tk.BgSolidHover)),
-					s.Pressed(s.Background(tk.BgSolidActive)),
-				)
-			case btnGhost:
-				return s.Of(
-					s.TextColor(tk.TextSecondary),
-					s.Hover(s.Background(tk.PrimaryFillQuaternary), s.TextColor(tk.Text)),
-				)
-			default:
-				return s.Of(
-					s.Background(tk.BgLayout), s.TextColor(tk.Text),
-					s.BorderWidth(style.Pad(1)), s.BorderColor(design.ControlBorder(tk)),
-					s.BorderStyle(s.Solid),
-					s.Hover(s.Background(tk.PrimaryFillQuaternary)),
-				)
-			}
-		}),
-	).Children(func() {
-		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true))
-	})
-}
-
-type retainedTagTone int
-
-const (
-	tagNeutral retainedTagTone = iota
-	tagAccent
-	tagDanger
-	tagWarning
-	tagSuccess
-)
-
-// tag 是 kit.Tag 的 retained 对应件(onevra Badge 几何/色口径)。
-func (br *pluginListBridge) tag(label string, tone retainedTagTone) {
-	ui.Row().Style(
-		s.Align(s.Center), s.Gap(4), s.PaddingX(6), s.Height(20), s.Radius(4),
-		s.NoShrink(true),
-		s.Dynamic(func() s.Attr {
-			tk := br.tk.Get()
-			fg, bg := tk.TextSecondary, tk.PrimaryFillQuaternary
-			switch tone {
-			case tagDanger:
-				fg, bg = tk.ErrorText, tk.ErrorBg
-			case tagWarning:
-				fg, bg = tk.WarningText, tk.WarningBg
-			case tagSuccess:
-				fg, bg = tk.SuccessText, tk.SuccessBg
-			case tagAccent:
-				fg, bg = tk.InfoText, tk.InfoBg
-			}
-			return s.Of(s.Background(bg), s.TextColor(fg))
-		}),
-	).Children(func() {
-		ui.Text(label).Style(s.FontSize(11), s.SingleLine(true))
-	})
-}
-
-func healthTagTone(state string) retainedTagTone {
+func healthTagTone(state string) rkit.TagTone {
 	switch state {
 	case "active":
-		return tagSuccess
+		return rkit.TagSuccess
 	case "failed":
-		return tagDanger
+		return rkit.TagDanger
 	case "pending", "loading", "unloading":
-		return tagWarning
+		return rkit.TagWarning
 	default:
-		return tagNeutral
+		return rkit.TagNeutral
 	}
 }
 
@@ -454,7 +315,7 @@ func healthTagTone(state string) retainedTagTone {
 // 健康相关字段的摘要键重建(区小,重建便宜;行表才需要 For 复用)。
 func (br *pluginListBridge) healthSection(u *UI) {
 	ui.DynamicOn(func() string {
-		snap := br.snap.Get()
+		snap := br.Snap.Get()
 		if snap == nil {
 			return ""
 		}
@@ -469,7 +330,7 @@ func (br *pluginListBridge) healthSection(u *UI) {
 		}
 		return b.String()
 	}, func(string) {
-		snap := br.snap.Peek()
+		snap := br.Snap.Peek()
 		if snap == nil {
 			return
 		}
@@ -477,7 +338,7 @@ func (br *pluginListBridge) healthSection(u *UI) {
 			s.Gap(spaceSM), s.Padding(style.Pad(spaceXL, space2XL)),
 			s.Radius(design.RadiusCard),
 			s.Dynamic(func() s.Attr {
-				tk := br.tk.Get()
+				tk := br.Tk.Get()
 				return s.Of(s.Background(tk.BgContainer),
 					s.BorderWidth(style.Pad(1)), s.BorderColor(tk.BorderSecondary),
 					s.BorderStyle(s.Solid))
@@ -497,7 +358,7 @@ func (br *pluginListBridge) healthSection(u *UI) {
 				if snap.HealthLoading {
 					label = "拉取中…"
 				}
-				br.smallButton(label, btnOutline, func() {
+				rkit.Button(br.Tk, label, rkit.BtnOutline, func() {
 					if u.pluginHealthLoading {
 						return
 					}
@@ -542,13 +403,13 @@ func (br *pluginListBridge) healthSection(u *UI) {
 						br.fg(func(tk *theme.Tokens) s.Color { return tk.TextTertiary }))
 					ui.Text(r.Name).Style(s.FontSize(fontCaption), s.SingleLine(true),
 						br.fg(func(tk *theme.Tokens) s.Color { return tk.TextSecondary }))
-					tone := tagNeutral
+					tone := rkit.TagNeutral
 					if r.State == "运行中" {
-						tone = tagSuccess
+						tone = rkit.TagSuccess
 					} else if r.Bad {
-						tone = tagDanger
+						tone = rkit.TagDanger
 					}
-					br.tag(r.State, tone)
+					rkit.Tag(br.Tk, r.State, tone)
 					if r.Detail != "" {
 						ui.Text(r.Detail).Style(s.FontSize(fontCaption),
 							br.fg(func(tk *theme.Tokens) s.Color { return tk.TextTertiary }))
@@ -562,14 +423,14 @@ func (br *pluginListBridge) healthSection(u *UI) {
 // misplacedSection 是落点诊断区:无误放不画(Show),有则逐条行内呈现。
 func (br *pluginListBridge) misplacedSection() {
 	ui.Show(func() bool {
-		snap := br.snap.Get()
+		snap := br.Snap.Get()
 		return snap != nil && len(snap.Misplaced) > 0
 	}, func() {
 		ui.Column().Style(
 			s.Gap(spaceSM), s.Padding(style.Pad(spaceXL, space2XL)),
 			s.Radius(design.RadiusCard),
 			s.Dynamic(func() s.Attr {
-				tk := br.tk.Get()
+				tk := br.Tk.Get()
 				return s.Of(s.Background(tk.BgContainer),
 					s.BorderWidth(style.Pad(1)), s.BorderColor(tk.Warning),
 					s.BorderStyle(s.Solid))
@@ -585,7 +446,7 @@ func (br *pluginListBridge) misplacedSection() {
 						br.fg(func(tk *theme.Tokens) s.Color { return tk.TextTertiary }))
 			})
 			ui.For(func() []string {
-				if snap := br.snap.Get(); snap != nil {
+				if snap := br.Snap.Get(); snap != nil {
 					return snap.Misplaced
 				}
 				return nil
@@ -609,7 +470,7 @@ func (br *pluginListBridge) filterBar(u *UI) {
 		ui.Text("等级").Style(s.FontSize(fontCaption), s.SingleLine(true),
 			br.fg(func(tk *theme.Tokens) s.Color { return tk.TextTertiary }))
 		ui.For(func() []capsule {
-			snap := br.snap.Get()
+			snap := br.Snap.Get()
 			if snap == nil {
 				return nil
 			}
@@ -623,7 +484,7 @@ func (br *pluginListBridge) filterBar(u *UI) {
 			}
 			return out
 		}, func(c capsule) pluginLevelFilter { return c.Filter }, func(c capsule) {
-			br.smallButtonState(c.Label, btnOutline, c.Selected, func() {
+			rkit.ButtonState(br.Tk, c.Label, rkit.BtnOutline, c.Selected, func() {
 				u.pluginLevelFilter = c.Filter
 				br.muiCtx.Invalidate()
 			})
@@ -657,7 +518,7 @@ type pluginSlotItem struct {
 func (br *pluginListBridge) table(u *UI) {
 	ui.Column().Style(s.Gap(space2XL)).Children(func() {
 		ui.For(func() []pluginTableItem {
-			snap := br.snap.Get()
+			snap := br.Snap.Get()
 			if snap == nil {
 				return nil
 			}
@@ -734,7 +595,7 @@ func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 		s.Gap(spaceMD), s.Padding(style.Pad(spaceXL, space2XL)),
 		s.Radius(design.RadiusCard),
 		s.Dynamic(func() s.Attr {
-			tk := br.tk.Get()
+			tk := br.Tk.Get()
 			bg, border := tk.BgContainer, tk.BorderSecondary
 			if item.Focused {
 				bg, border = tk.PrimaryBg, tk.PrimaryText
@@ -746,29 +607,29 @@ func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 		ui.Row().Style(s.Gap(spaceLG), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			ui.Icon(sourceIcon(r.Source)).Style(s.Width(14), s.Height(14),
 				s.Dynamic(func() s.Attr {
-					return s.TextColor(healthIconColor(br.tk.Get(), r))
+					return s.TextColor(healthIconColor(br.Tk.Get(), r))
 				}))
 			ui.Text(pluginDisplayName(r.ID, r.Name)).Style(s.FontSize(fontBody),
 				s.FontWeight(s.Weight(600)), s.SingleLine(true),
 				br.fg(func(tk *theme.Tokens) s.Color { return tk.Text }))
 			ui.Text("#"+r.ID).Style(s.FontSize(fontCaption), s.SingleLine(true),
 				br.fg(func(tk *theme.Tokens) s.Color { return tk.TextTertiary }))
-			br.tag(r.Source.Label(), tagNeutral)
-			br.tag("等级·"+r.Level.Label(), tagAccent)
+			rkit.Tag(br.Tk, r.Source.Label(), rkit.TagNeutral)
+			rkit.Tag(br.Tk, "等级·"+r.Level.Label(), rkit.TagAccent)
 			if r.Health != nil {
-				br.tag(healthStateLabel(r.Health.State), healthTagTone(r.Health.State))
+				rkit.Tag(br.Tk, healthStateLabel(r.Health.State), healthTagTone(r.Health.State))
 				if r.Health.Reloads > 0 {
-					br.tag("重载 "+strconv.Itoa(r.Health.Reloads)+" 次", tagNeutral)
+					rkit.Tag(br.Tk, "重载 "+strconv.Itoa(r.Health.Reloads)+" 次", rkit.TagNeutral)
 				}
 			}
 			for _, badge := range pluginRowBadges(r, item.HasBot) {
-				br.tag(badge, tagDanger)
+				rkit.Tag(br.Tk, badge, rkit.TagDanger)
 			}
 			if r.Consent != nil {
-				br.tag("待同意", tagWarning)
+				rkit.Tag(br.Tk, "待同意", rkit.TagWarning)
 			}
 			if item.Focused {
-				br.tag("从插件面板进入", tagAccent)
+				rkit.Tag(br.Tk, "从插件面板进入", rkit.TagAccent)
 			}
 			ui.Spacer()
 			if item.Detail != "" {
@@ -776,7 +637,7 @@ func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 				if item.ShowDetail {
 					label = "收起详情"
 				}
-				br.smallButton(label, btnGhost, func() {
+				rkit.Button(br.Tk, label, rkit.BtnGhost, func() {
 					if u.pluginTechOpen == nil {
 						u.pluginTechOpen = map[string]bool{}
 					}
@@ -810,14 +671,14 @@ func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 						ui.Text(slot.Label).Style(s.FontSize(fontCaption), s.SingleLine(true),
 							br.fg(func(tk *theme.Tokens) s.Color { return tk.TextSecondary }))
 						if !slot.Enabled {
-							br.tag("槽位已停用", tagDanger)
+							rkit.Tag(br.Tk, "槽位已停用", rkit.TagDanger)
 						}
 						ui.Spacer()
 						label := "停用插槽"
 						if !slot.Enabled {
 							label = "启用插槽"
 						}
-						br.smallButton(label, btnOutline, func() {
+						rkit.Button(br.Tk, label, rkit.BtnOutline, func() {
 							u.togglePluginSlot(br.muiCtx, r, slot.Slot)
 						})
 					})
@@ -842,7 +703,7 @@ func (br *pluginListBridge) rowControls(u *UI, item pluginTableItem) {
 		if !r.Enabled {
 			label = "全局启用"
 		}
-		br.smallButton(label, btnOutline, func() {
+		rkit.Button(br.Tk, label, rkit.BtnOutline, func() {
 			u.togglePlugin(br.muiCtx, r)
 		})
 		if !item.HasBot || !overrideApplicable(r) {
@@ -865,7 +726,7 @@ func (br *pluginListBridge) rowControls(u *UI, item pluginTableItem) {
 			{app.OverrideOff, "仅此机器人关"},
 		} {
 			option := option
-			br.smallButtonState(option.label, btnOutline, r.Override == option.override, func() {
+			rkit.ButtonState(br.Tk, option.label, rkit.BtnOutline, r.Override == option.override, func() {
 				u.setPluginOverride(br.muiCtx, br.bot, r, option.override)
 			})
 		}
@@ -884,7 +745,7 @@ func (br *pluginListBridge) consentSection(u *UI, item pluginTableItem) {
 		s.Gap(spaceSM), s.Padding(style.Pad(spaceLG, spaceXL)),
 		s.Radius(design.RadiusCard),
 		s.Dynamic(func() s.Attr {
-			tk := br.tk.Get()
+			tk := br.Tk.Get()
 			return s.Of(s.Background(tk.BgContainer),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(tk.Warning), s.BorderStyle(s.Solid))
 		}),
@@ -919,10 +780,10 @@ func (br *pluginListBridge) consentSection(u *UI, item pluginTableItem) {
 		case "approve":
 			ui.Row().Style(s.Gap(spaceSM), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				note("确认同意以上权限?同意后请让机器人再次激活这个插件。", false)
-				br.smallButton("确认同意", btnPrimary, func() {
+				rkit.Button(br.Tk, "确认同意", rkit.BtnPrimary, func() {
 					u.decidePluginConsent(br.muiCtx, br.bot, rec, true)
 				})
-				br.smallButton("取消", btnOutline, func() {
+				rkit.Button(br.Tk, "取消", rkit.BtnOutline, func() {
 					delete(u.pluginConsentConfirm, key)
 					br.muiCtx.Invalidate()
 				})
@@ -930,24 +791,24 @@ func (br *pluginListBridge) consentSection(u *UI, item pluginTableItem) {
 		case "reject":
 			ui.Row().Style(s.Gap(spaceSM), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				note("确认拒绝?同一权限面机器人不会再重复申请。", false)
-				br.smallButton("确认拒绝", btnPrimary, func() {
+				rkit.Button(br.Tk, "确认拒绝", rkit.BtnPrimary, func() {
 					u.decidePluginConsent(br.muiCtx, br.bot, rec, false)
 				})
-				br.smallButton("取消", btnOutline, func() {
+				rkit.Button(br.Tk, "取消", rkit.BtnOutline, func() {
 					delete(u.pluginConsentConfirm, key)
 					br.muiCtx.Invalidate()
 				})
 			})
 		default:
 			ui.Row().Style(s.Gap(spaceSM), s.Wrap(true), s.Align(s.Center)).Children(func() {
-				br.smallButton("同意", btnPrimary, func() {
+				rkit.Button(br.Tk, "同意", rkit.BtnPrimary, func() {
 					if u.pluginConsentConfirm == nil {
 						u.pluginConsentConfirm = map[string]string{}
 					}
 					u.pluginConsentConfirm[key] = "approve"
 					br.muiCtx.Invalidate()
 				})
-				br.smallButton("拒绝", btnOutline, func() {
+				rkit.Button(br.Tk, "拒绝", rkit.BtnOutline, func() {
 					if u.pluginConsentConfirm == nil {
 						u.pluginConsentConfirm = map[string]string{}
 					}
