@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -72,6 +73,9 @@ type chatShellSnapshot struct {
 	WorkbenchFile   string
 	WorkbenchRaw    bool
 	Workbench       []workbenchFileSnap
+	// WorkbenchStepOpen 是 plan 步骤证据展开态(键 目录+步),
+	// prepare 时克隆下发,等值跳过不被原地改 map 骗过。
+	WorkbenchStepOpen map[string]bool
 	// WorkbenchPreview 是「在工作台中预览」的非四文件覆盖态。
 	WorkbenchPreview *workbenchFileSnap
 	// SubPanelDocked 是子代理面板宽窗停靠列开合(批2)。
@@ -107,14 +111,14 @@ func (br *chatShellBridge) snap() *chatShellSnapshot {
 	return &chatShellSnapshot{}
 }
 
-// workbenchHasContent 判断工作台文件有无实质内容:去掉
-// HTML 注释、标题行与空行后还有正文才算(种子模板不标点)。
+// workbenchHasContent 判断工作台文件有无实质内容:剥掉
+// HTML 注释(与渲染同口径)再去标题行与空行,还有正文
+// 才算(种子模板不标点)。
 func workbenchHasContent(content string) bool {
-	for _, line := range strings.Split(content, "\n") {
+	for _, line := range strings.Split(
+		stripHTMLComments(content), "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") ||
-			strings.HasPrefix(line, "<!--") ||
-			strings.HasSuffix(line, "-->") {
+		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		return true
@@ -146,6 +150,13 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 			snap.WorkbenchNarrow = !snap.WorkbenchDocked
 			snap.WorkbenchDir = dir
 			snap.WorkbenchRaw = u.workbenchRaw
+			if len(u.workbenchStepOpen) > 0 {
+				snap.WorkbenchStepOpen = make(
+					map[string]bool, len(u.workbenchStepOpen))
+				for k, v := range u.workbenchStepOpen {
+					snap.WorkbenchStepOpen[k] = v
+				}
+			}
 			if hasWB {
 				files := u.App.ReadTaskWorkbench(sess.BotID, sess.ID)
 				if u.workbenchFile == "" {
@@ -419,9 +430,19 @@ func workbenchDirDisplay(dir string) string {
 	return slash + "/"
 }
 
-// workbenchTabLabel 页签名:四文件去 .md(plan/notes/errors/
-// deliverable),预览文件用全名。
+// workbenchTabLabel 页签名:四文件中文名(计划/笔记/错误/
+// 交付物,文件名进 tooltip),其余去 .md。
 func workbenchTabLabel(name string) string {
+	switch name {
+	case "plan.md":
+		return "计划"
+	case "notes.md":
+		return "笔记"
+	case "errors.md":
+		return "错误"
+	case "deliverable.md":
+		return "交付物"
+	}
 	return strings.TrimSuffix(name, ".md")
 }
 
@@ -448,6 +469,14 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 			b.WriteString("\x00preview\x00" + v.WorkbenchPreview.Path +
 				"\x00" + v.WorkbenchPreview.Content)
 		}
+		var open []string
+		for k, on := range v.WorkbenchStepOpen {
+			if on {
+				open = append(open, k)
+			}
+		}
+		sort.Strings(open)
+		b.WriteString("\x00open\x00" + strings.Join(open, "\x00"))
 		return b.String()
 	}, func(string) {
 		snap := br.snap()
@@ -520,7 +549,7 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 					selected := snap.WorkbenchPreview == nil &&
 						name == snap.WorkbenchFile
 					br.workbenchTabRetained(u, tk,
-						workbenchTabLabel(name), f.HasContent,
+						workbenchTabLabel(name), name, f.HasContent,
 						!f.Exists, selected, func() {
 							u.workbenchFile = name
 							u.workbenchPreview = ""
@@ -529,7 +558,8 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 				}
 				if snap.WorkbenchPreview != nil {
 					br.workbenchTabRetained(u, tk,
-						snap.WorkbenchPreview.Name, false,
+						snap.WorkbenchPreview.Name,
+						snap.WorkbenchPreview.Path, false,
 						!snap.WorkbenchPreview.Exists, true,
 						func() {})
 				}
@@ -610,11 +640,13 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 	})
 }
 
-// workbenchTabRetained 是一枚页签:文字+有内容点+选中下划线。
+// workbenchTabRetained 是一枚页签:中文名+有内容点+选中
+// 下划线,文件名进 tooltip。
 func (br *chatShellBridge) workbenchTabRetained(u *UI,
-	tk *ui.Signal[*theme.Tokens], label string, dot, missing,
-	selected bool, onClick func()) {
-	ui.ButtonBase().Label("工作台页签 "+label).OnClick(onClick).Style(
+	tk *ui.Signal[*theme.Tokens], label, tooltip string, dot,
+	missing, selected bool, onClick func()) {
+	tab := ui.ButtonBase().Label("工作台页签 "+label).
+		OnClick(onClick).Style(
 		s.MinHeight(32), s.PaddingX(spaceSM), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Gap(spaceSM), s.Cursor(s.CursorPointer),
@@ -652,6 +684,9 @@ func (br *chatShellBridge) workbenchTabRetained(u *UI,
 				}))
 		}
 	})
+	if tooltip != "" {
+		tab.Tooltip(tooltip)
+	}
 }
 
 // workbenchSegRetained 是渲染/原文分段切换(默认渲染)。
@@ -700,8 +735,9 @@ func (br *chatShellBridge) workbenchSegRetained(u *UI,
 }
 
 // workbenchContentRetained 画当前文件正文:Markdown 文件默认
-// 渲染(复用 markdownRetained),原文切换看源码;非 Markdown
-// 文本恒原文;缺失/空明示,不假装有内容。
+// 渲染(渲染前剥 HTML 注释,种子/宿主标记不摊原文;plan.md
+// 走契约+计划进度结构化行式,见 workbench_plan.go),原文
+// 切换看源码;非 Markdown 文本恒原文;缺失/空明示。
 func (br *chatShellBridge) workbenchContentRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], snap *chatShellSnapshot,
 	cur *workbenchFileSnap) {
@@ -729,7 +765,21 @@ func (br *chatShellBridge) workbenchContentRetained(u *UI,
 	}
 	ext := fileExtOf(cur.Name)
 	if !snap.WorkbenchRaw && (ext == "md" || ext == "markdown") {
-		markdownRetained(tk, cur.Content,
+		stripped := stripHTMLComments(cur.Content)
+		if strings.TrimSpace(stripped) == "" {
+			ui.Text("（暂无内容）").Style(s.FontSize(13),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+			return
+		}
+		if cur.Name == "plan.md" {
+			if doc := parseWorkbenchPlan(stripped); doc.Structured {
+				br.workbenchPlanRetained(u, tk, snap, doc)
+				return
+			}
+		}
+		markdownRetained(tk, stripped,
 			markdownProps{Variant: markdownChat})
 		return
 	}

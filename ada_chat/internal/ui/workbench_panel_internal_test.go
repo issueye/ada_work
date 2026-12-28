@@ -1,8 +1,10 @@
 package ui
 
 // 工作台停靠面板守卫(设计稿批2):宽窗停靠入流、窄窗全宽
-// 抽屉、头部打开目录/关闭、路径行、四页签点标记、deliverable
-// 默认 Markdown 渲染与原文切换、复制/打开文件、底栏元信息。
+// 抽屉、头部打开目录/关闭、路径行、四页签中文名+点标记、
+// 交付物默认 Markdown 渲染(剥 HTML 注释)与原文切换、复制/
+// 打开文件、底栏元信息;plan 页签契约分段行式+计划进度
+// 行式、证据折叠展开。
 
 import (
 	"os"
@@ -40,10 +42,18 @@ func workbenchPanelApp(t *testing.T) (*app.App, string) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"plan.md":        "# 计划\n\n目标：整理\n",
-		"notes.md":       "# 过程笔记\n\n已定位根因，待确认口径。\n",
-		"errors.md":      "# 错误与绕法\n\n<!-- 种子 -->\n",
-		"deliverable.md": "# 工作会话摘要\n\n本轮结论与遗留事项汇总。\n\n## 已完成\n\n- 梳理会话上下文\n",
+		"plan.md": "# 任务计划\n\n<!-- 宿主维护的快照（契约+plan），勿手改，改动会被覆盖；过程记 notes.md。 -->\n\n" +
+			"目标：把工作台计划页签改成结构化行式\n\n" +
+			"- 交付 D1：plan 页签契约分段行式\n" +
+			"- 验收 A1：HTML 注释不渲染，证据默认折叠\n" +
+			"- 边界：只改工作台相关文件，不提交不推送\n\n" +
+			"## 计划进度 1/2\n\n" +
+			"- [x] S1 解析 plan 快照（契约 D1） — 验收：契约四段齐全 — 证据：单测覆盖目标交付验收边界与步骤状态，长证据默认折叠不摊墙\n" +
+			"- [ ] S2 接线停靠面板渲染（in_progress）（契约 A1） — 证据：面板实测待跑\n",
+		"notes.md":  "# 过程笔记\n\n<!-- 临时过程记这里。 -->\n\n已定位根因，待确认口径。\n",
+		"errors.md": "# 错误与绕法\n\n<!-- 种子 -->\n",
+		"deliverable.md": "# 工作会话摘要\n\n<!-- 产物路径记这里。 -->\n\n本轮结论与遗留事项汇总。\n\n" +
+			"<!-- turn:3 -->\n## 已完成\n\n- 梳理会话上下文\n",
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name),
@@ -63,6 +73,84 @@ func TestWorkbenchHasContent(t *testing.T) {
 	}
 	if workbenchHasContent("") {
 		t.Fatal("空文件不应标有内容")
+	}
+	if workbenchHasContent("# 标题\n\n<!-- 多行\n种子注释\n-->\n") {
+		t.Fatal("多行种子注释不应标有内容")
+	}
+}
+
+func TestStripHTMLComments(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"# 标题\n\n<!-- 种子 -->\n\n正文\n", "# 标题\n\n正文\n"},
+		{"正文<!-- 行内 -->续\n", "正文续\n"},
+		{"<!-- 多行\n注释 -->\n正文\n", "正文\n"},
+		{"正文\n<!-- 未闭合\n尾巴", "正文"},
+		// 围栏与行内代码里的注释是字面内容,保留。
+		{"```html\n<!-- 代码 -->\n```\n", "```html\n<!-- 代码 -->\n```\n"},
+		{"用 `<!-- x -->` 标记\n", "用 `<!-- x -->` 标记\n"},
+		{"<!-- turn:3 -->\n## 核对\n", "## 核对\n"},
+	}
+	for _, c := range cases {
+		if got := stripHTMLComments(c.in); got != c.want {
+			t.Fatalf("stripHTMLComments(%q)=%q, want %q",
+				c.in, got, c.want)
+		}
+	}
+}
+
+func TestParseWorkbenchPlan(t *testing.T) {
+	doc := parseWorkbenchPlan(stripHTMLComments(
+		"# 任务计划\n\n<!-- 宿主快照 -->\n\n目标：做完行式\n\n" +
+			"- 交付 D1：契约行式\n- 验收 A1：注释不渲染\n" +
+			"- 修订 D2 取代 D1（原因：口径变）\n" +
+			"- 边界：不提交\n\n## 计划进度 1/3\n\n" +
+			"- [x] S1 解析（契约 D1,A1） — 验收：四段齐 — 证据：单测绿\n" +
+			"- [ ] S2 接线（in_progress）\n" +
+			"- [ ] S3 等拍板（blocked）（契约 A1）\n"))
+	if !doc.Structured || doc.Goal != "做完行式" ||
+		doc.Progress != "1/3" {
+		t.Fatalf("plan 解析头不对: %+v", doc)
+	}
+	if len(doc.Deliverables) != 1 ||
+		doc.Deliverables[0] != (wbContractRow{"D1", "契约行式"}) ||
+		len(doc.Acceptance) != 1 ||
+		doc.Acceptance[0].ID != "A1" ||
+		len(doc.Amendments) != 1 || len(doc.Boundaries) != 1 ||
+		doc.Boundaries[0] != "不提交" {
+		t.Fatalf("契约段解析不对: %+v", doc)
+	}
+	if len(doc.Steps) != 3 {
+		t.Fatalf("步骤数不对: %+v", doc.Steps)
+	}
+	s1, s2, s3 := doc.Steps[0], doc.Steps[1], doc.Steps[2]
+	if s1.ID != "S1" || s1.Content != "解析" ||
+		s1.Status != "completed" || s1.Refs != "D1·A1" ||
+		s1.Acceptance != "四段齐" || s1.Evidence != "单测绿" {
+		t.Fatalf("S1 解析不对: %+v", s1)
+	}
+	if s2.Status != "in_progress" || s2.statusText() != "进行中" ||
+		s3.Status != "blocked" || s3.Refs != "A1" {
+		t.Fatalf("S2/S3 解析不对: %+v %+v", s2, s3)
+	}
+	// 无计划与非快照兜底。
+	if d := parseWorkbenchPlan(
+		"# 任务计划\n\n目标：x\n\n## 计划进度 0/0\n\n（尚未 plan_set）\n"); !d.NoPlan ||
+		!d.Structured {
+		t.Fatalf("无计划解析不对: %+v", d)
+	}
+	if d := parseWorkbenchPlan("# 随手记\n\n自由文本\n"); d.Structured {
+		t.Fatalf("非快照不应走行式: %+v", d)
+	}
+	// 页签中文名。
+	for name, want := range map[string]string{
+		"plan.md": "计划", "notes.md": "笔记",
+		"errors.md": "错误", "deliverable.md": "交付物",
+		"other.md": "other",
+	} {
+		if got := workbenchTabLabel(name); got != want {
+			t.Fatalf("workbenchTabLabel(%q)=%q want %q",
+				name, got, want)
+		}
 	}
 }
 
@@ -90,13 +178,20 @@ func TestWorkbenchDockedPanel(t *testing.T) {
 	}
 	for _, want := range []string{
 		"任务工作台", "打开目录 ↗", "关闭",
-		"plan", "notes", "errors", "deliverable",
+		"计划", "笔记", "错误", "交付物",
 		"渲染", "原文", "复制", "打开文件 ↗",
 		"工作会话摘要", "本轮结论与遗留事项汇总。",
 		"deliverable.md", "只读", "更新于",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("停靠面板应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	// 渲染视图剥 HTML 注释:种子注释与宿主 turn 标记不摊原文。
+	joined := strings.Join(tt.Texts(), "\n")
+	for _, banned := range []string{"<!--", "turn:3", "产物路径记这里"} {
+		if strings.Contains(joined, banned) {
+			t.Fatalf("渲染视图不应显示注释 %q: %v", banned, tt.Texts())
 		}
 	}
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"),
@@ -124,8 +219,8 @@ func TestWorkbenchDockedPanel(t *testing.T) {
 	if u.workbenchRaw {
 		t.Fatal("切回渲染应清原文态")
 	}
-	// 页签切换到 notes。
-	if err := tt.Click("工作台页签 notes"); err != nil {
+	// 页签切换到笔记(notes.md)。
+	if err := tt.Click("工作台页签 笔记"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -179,7 +274,7 @@ func TestWorkbenchPreviewFile(t *testing.T) {
 		}
 	}
 	// 选四文件页签清预览覆盖态。
-	if err := tt.Click("工作台页签 plan"); err != nil {
+	if err := tt.Click("工作台页签 计划"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -187,4 +282,86 @@ func TestWorkbenchPreviewFile(t *testing.T) {
 		t.Fatalf("选页签应清预览: preview=%q file=%q",
 			u.workbenchPreview, u.workbenchFile)
 	}
+}
+
+// TestWorkbenchPlanStructured plan 页签:契约分段行式、计划
+// 进度状态点行式、长证据默认折叠点开才见、注释不渲染,
+// 原文视图仍见源码注释。
+func TestWorkbenchPlanStructured(t *testing.T) {
+	a, _ := workbenchPanelApp(t)
+	u := New(a)
+	u.workbenchOpen = true
+	tt := hostui.NewTester(u.Root(), 1280, 900)
+	tt.Frame()
+	if err := tt.Click("工作台页签 计划"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		"目标", "把工作台计划页签改成结构化行式",
+		"交付", "D1", "plan 页签契约分段行式",
+		"验收", "A1", "HTML 注释不渲染，证据默认折叠",
+		"边界", "只改工作台相关文件，不提交不推送",
+		"计划进度 1/2",
+		"S1", "解析 plan 快照", "已完成",
+		"S2", "接线停靠面板渲染", "进行中",
+		"证据 ›", "plan.md",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("plan 页签应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	joined := strings.Join(tt.Texts(), "\n")
+	for _, banned := range []string{
+		"<!--", "宿主维护的快照", "目标：", "- 交付", "- [x]",
+		"长证据默认折叠不摊墙", "契约四段齐全", "in_progress",
+	} {
+		if strings.Contains(joined, banned) {
+			t.Fatalf("plan 渲染不应摊 %q: %v", banned, tt.Texts())
+		}
+	}
+	shotInternal(t, tt, "workbench-plan-structured.png")
+	// 证据折叠展开:点开见验收/证据/契约,再点收起。
+	if err := tt.Click("展开工作台证据 S1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		"契约", "D1", "契约四段齐全",
+		"单测覆盖目标交付验收边界与步骤状态，长证据默认折叠不摊墙",
+		"收起 ‹",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("展开证据应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("收起工作台证据 S1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if strings.Contains(strings.Join(tt.Texts(), "\n"),
+		"长证据默认折叠不摊墙") {
+		t.Fatal("收起后证据不应再显示")
+	}
+	// 原文视图看源码:注释与纯文本行都在。
+	if err := tt.Click("工作台原文视图"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	joined = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(joined, "<!-- 宿主维护的快照") ||
+		!strings.Contains(joined, "目标：把工作台") {
+		t.Fatalf("原文视图应显示源码: %v", tt.Texts())
+	}
+	// 窄窗抽屉下 plan 行式不挤叠(段头与步骤仍在)。
+	if err := tt.Click("工作台渲染视图"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Resize(700, 900)
+	tt.Frame()
+	if !tt.HasText("计划进度 1/2") ||
+		!tt.HasText("解析 plan 快照") {
+		t.Fatalf("窄窗 plan 行式应仍显示: %v", tt.Texts())
+	}
+	shotInternal(t, tt, "workbench-plan-narrow.png")
 }

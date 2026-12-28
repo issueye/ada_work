@@ -432,6 +432,8 @@ type UI struct {
 	// workbenchRaw 是渲染/原文切换(默认渲染,deliverable 同)。
 	workbenchPreview string
 	workbenchRaw     bool
+	// workbenchStepOpen 记 plan 页签步骤证据展开(键 目录+步)。
+	workbenchStepOpen map[string]bool
 	// capsTab 是能力抽屉里选中的标签页：0 工具、1 技能、2 插件。
 	capsTab int
 	// capsQuery 是能力抽屉的即时筛选词；不改变条目本身，只收窄当前视图。
