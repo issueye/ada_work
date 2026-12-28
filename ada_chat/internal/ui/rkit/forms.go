@@ -54,7 +54,14 @@ func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, 
 	if label == "" {
 		label = placeholder
 	}
-	ui.Row().Label(label).Style(
+	var inner *ui.TextInputElement
+	ui.Row().Label(label).OnClick(func() {
+		// 点容器任意处(含图标/内边距)把焦点送进输入框,同旧
+		// kit.Input 整框可点的口径。
+		if inner != nil {
+			inner.Focus()
+		}
+	}).Style(
 		s.Height(32), s.PaddingX(10), s.Radius(6), s.Gap(design.SpaceMD),
 		s.Align(s.Center), s.Grow(1), s.MinWidth(0),
 		s.Dynamic(func() s.Attr {
@@ -70,7 +77,9 @@ func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, 
 	).Children(func() {
 		ui.Icon(lucide.Search()).Style(s.Width(14), s.Height(14), s.NoShrink(true),
 			Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-		ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange).Label(label).Style(
+		inner = ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange)
+		inner.Label(label)
+		inner.Style(
 			s.Grow(1), s.MinWidth(0), s.FontSize(13), s.Height(30),
 			Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }),
 		)
