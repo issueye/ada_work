@@ -164,8 +164,6 @@ type UI struct {
 	// deleteID 是「移除」要删的对话;0 表示用当前对话(旧入口的默认)。
 	deleteID   int
 	approvalUp bool
-	// composerCardH 是输入卡片高度,供上方浮动槽位定位。
-	composerCardH float32
 	// contextHintDismissed 记录上下文行内提示被忽略时的占用量(批 S,
 	// 按会话);上下文再涨 5 万 token 才重新提示。不落盘:重启后
 	// 重新提示一次是可接受的提醒,不是骚扰。
@@ -360,6 +358,8 @@ type UI struct {
 	chatHeaderRetained *chatHeaderBridge
 	// transcriptRetained 是对话消息流真保留式桥(批 E 第五轮)。
 	transcriptRetained *transcriptBridge
+	// composerRetained 是输入区真保留式桥(批 E 第五轮)。
+	composerRetained *composerBridge
 	// chatShown 是长会话分页窗口当前展开行数(0=默认尾部 300)。
 	chatShown int
 

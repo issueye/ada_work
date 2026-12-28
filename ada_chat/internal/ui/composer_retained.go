@@ -1,0 +1,712 @@
+package ui
+
+// 输入区真保留式(批 E 第五轮):上下文提示行、浮动层(插件槽/
+// 待发送队列/指令面板)、输入卡片(待发送图片/多行输入/附件与
+// 指令钮/发送提示/发送·停止·排队三态)与托管任务只读条。
+//
+// 草稿真相仍在宿主 App.Draft:retained 草稿信号只承接编辑器,
+// 打字经 OnChange 写回宿主并失效下一帧快照;外部改草稿(发送
+// 清空、切会话装载)经 Watch 同步进信号,自己写回的值不回灌,
+// 免得光标与撤销历史被自己打断。IME 组合期 mygo 不把键交给
+// OnTextKey,Enter 发送判定与旧 mui 版逐字一致。
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/issueye/ada_t/plugin"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/design"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	chatplugins "ada_chat/internal/plugins"
+	"ada_chat/internal/ui/rkit"
+)
+
+type composerSnapshot struct {
+	SessionID     int
+	TaskLocked    bool
+	LeaderID      int
+	Assistant     string
+	Placeholder   string
+	Draft         string
+	Hint          string
+	Busy          bool
+	ImgPicking    bool
+	CmdPanelUp    bool
+	DraftImages   []imageSnap
+	AttachErr     string
+	Queue         []string
+	ContextHint   string
+	ContextUsed   int
+	ContextHasBot bool
+	SlotRow       string
+	SlotLeft      string
+	SlotCenter    string
+	SlotRight     string
+	SlotAction    string
+}
+
+type composerBridge struct {
+	*rkit.Bridge[composerSnapshot]
+	muiCtx  *mui.Context
+	draft   *ui.Signal[string]
+	written string
+}
+
+func (u *UI) composerBridge() *composerBridge {
+	if u.composerRetained == nil {
+		u.composerRetained = &composerBridge{
+			Bridge:  rkit.NewBridge[composerSnapshot](),
+			draft:   ui.NewSignal(u.App.Draft),
+			written: u.App.Draft,
+		}
+	}
+	return u.composerRetained
+}
+
+func (br *composerBridge) inv() {
+	if br.muiCtx != nil {
+		br.muiCtx.Invalidate()
+	}
+}
+
+func (br *composerBridge) snap() *composerSnapshot {
+	if v := br.Snap.Peek(); v != nil {
+		return v
+	}
+	return &composerSnapshot{}
+}
+
+// composerArea 是输入区入口(mui 帧):折算快照推送,retained
+// 子树常驻挂载。指令面板的键盘接管在 prepareCommands 里先行,
+// 快照里的 CmdPanelUp 因此是本帧处理后的开合。
+func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
+	u.prepareComposer(c, tk)
+	br := u.composerBridge()
+	mui.Custom(c, "composer-retained", func() {
+		br.view(u)
+	}).FillWidth().Shrink(0)
+}
+
+func (u *UI) prepareComposer(c *mui.Context, tk *theme.Tokens) {
+	br := u.composerBridge()
+	br.muiCtx = c
+	u.prepareCommands(c, tk)
+	br.Push(u.composerSnapshotOf(), tk)
+}
+
+func (u *UI) composerSnapshotOf() *composerSnapshot {
+	snap := &composerSnapshot{
+		Assistant:   u.assistantName(),
+		Draft:       u.App.Draft,
+		Busy:        u.App.Busy(),
+		ImgPicking:  u.imgPicking,
+		CmdPanelUp:  u.cmdPanelUp,
+		DraftImages: u.imageSnapsOf(u.App.DraftImages, 64, 64),
+		AttachErr:   u.attachErr,
+	}
+	snap.Placeholder = "给 " + snap.Assistant + " 发消息…"
+	if snap.Busy {
+		snap.Placeholder = "生成中…输入会排队，本轮结束后自动发送"
+	}
+	snap.Hint = u.hintForSend()
+	if pct, ok := u.composerContextPct(); ok {
+		snap.Hint = "上下文 " + strconv.Itoa(pct) + "% · " + snap.Hint
+	}
+	if sess := u.App.Current(); sess != nil {
+		snap.SessionID = sess.ID
+		snap.Queue = append(snap.Queue, sess.Queue...)
+		if sess.TaskID != 0 {
+			snap.TaskLocked = true
+			snap.LeaderID = u.sessionLeaderID(sess)
+		}
+	}
+	if label, used, hasBot, ok := u.contextHintSnapOf(); ok {
+		snap.ContextHint, snap.ContextUsed, snap.ContextHasBot = label, used, hasBot
+	}
+	if u.Plugins != nil {
+		snap.SlotRow = u.Plugins.SlotViewIDs(chatplugins.SlotComposerAboveRow)
+		snap.SlotLeft = u.Plugins.SlotViewIDs(chatplugins.SlotComposerAboveLeft)
+		snap.SlotCenter = u.Plugins.SlotViewIDs(chatplugins.SlotComposerAboveCenter)
+		snap.SlotRight = u.Plugins.SlotViewIDs(chatplugins.SlotComposerAboveRight)
+		snap.SlotAction = u.Plugins.SlotViewIDs(plugin.SlotComposerAction)
+	}
+	return snap
+}
+
+func (br *composerBridge) view(u *UI) {
+	br.Builds++
+	tk := br.Tk
+	// 外部改草稿同步进编辑器;自己打字写回的值与 written 相等,
+	// 不回灌,光标/选区/撤销历史不受影响。
+	ui.Watch(func() string {
+		if v := br.Snap.Get(); v != nil {
+			return v.Draft
+		}
+		return ""
+	}, func(v, _ string) {
+		if v != br.written {
+			br.written = v
+			br.draft.Set(v)
+		}
+	})
+	ui.Column().Style(
+		s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center),
+		s.Dynamic(func() s.Attr {
+			if v := br.Snap.Get(); v != nil && v.TaskLocked {
+				return s.Padding(style.Pad(spaceXL, space2XL, space2XL, space2XL))
+			}
+			return s.Padding(style.Pad(design.SpaceXL, design.Space2XL))
+		}),
+	).Children(func() {
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.TaskLocked
+		}, func() {
+			br.taskLockedRetained(u)
+		}, func() {
+			br.composerColumnRetained(u, tk)
+		})
+	})
+}
+
+// taskLockedRetained 是托管任务会话的只读条:任务会话不接受
+// 直接输入,结果在任务板里看。
+func (br *composerBridge) taskLockedRetained(u *UI) {
+	tk := br.Tk
+	ui.Row().Style(
+		s.Width(conversationWidth), s.MaxWidth(s.Percent(100)),
+		s.Gap(spaceLG), s.Align(s.Center),
+		s.Padding(style.Pad(space10, spaceXL)),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(s.Radius(t.BorderRadius), s.Background(t.PrimaryBg))
+		}),
+	).Children(func() {
+		ui.Icon(lucide.ListChecks()).Style(
+			s.Width(15), s.Height(15), s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.PrimaryText }))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Justify(s.Start)).Children(func() {
+			ui.Text("托管任务会话").Style(s.FontSize(12),
+				s.FontWeight(s.Weight(600)),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			ui.Text("由编排任务创建，只读；在任务板里查看结果或让 leader 处理").Style(
+				s.FontSize(fontCaption), s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+		})
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.LeaderID != 0
+		}, func() {
+			rkit.Button(tk, "任务板", rkit.BtnOutline, func() {
+				if leaderID := br.snap().LeaderID; leaderID != 0 {
+					u.openCollabPage(leaderID, collabTabBoard)
+					br.inv()
+				}
+			})
+		})
+	})
+}
+
+func (br *composerBridge) composerColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	var cardSize ui.Reader[ui.Size]
+	ui.Column().Style(
+		s.Width(conversationWidth), s.MaxWidth(s.Percent(100)),
+		s.Position(s.Relative), s.Align(s.Stretch), s.Justify(s.Start),
+	).Children(func() {
+		// 上下文行内提示:卡片上方占一行布局,不浮动、不弹窗。
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.ContextHint != ""
+		}, func() {
+			br.contextHintRetained(u)
+		})
+		card := br.composerCardRetained(u, tk)
+		cardSize = card.Size()
+		// 浮动层排在卡片之后建:绝对定位不进布局,z 序压在卡片
+		// 上方;底边读卡片实测高度,队列再长也不挤压输入框。
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && (len(v.Queue) > 0 || v.SlotRow != "" ||
+				v.SlotLeft != "" || v.SlotCenter != "" || v.SlotRight != "" ||
+				v.CmdPanelUp)
+		}, func() {
+			br.composerFloatRetained(u, tk, cardSize)
+		})
+	})
+}
+
+// contextHintRetained 是上下文行内提示行:摘要压缩/新开会话/
+// 忽略,动作点击时按当前会话回查。
+func (br *composerBridge) contextHintRetained(u *UI) {
+	tk := br.Tk
+	ui.DynamicOn(func() string {
+		v := br.Snap.Get()
+		if v == nil {
+			return ""
+		}
+		return v.ContextHint + "\x00" + strconv.Itoa(v.ContextUsed) +
+			"\x00" + strconv.FormatBool(v.ContextHasBot)
+	}, func(string) {
+		snap := br.snap()
+		ui.Row().Style(
+			s.Padding(style.Pad(spaceSM, spaceLG)), s.Gap(spaceMD),
+			s.Align(s.Center), s.Radius(design.RadiusDialog),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(s.Background(t.PrimaryFillQuaternary),
+					s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
+					s.BorderStyle(s.Solid))
+			}),
+		).Children(func() {
+			ui.Text(snap.ContextHint).Style(
+				s.FontSize(fontCaption), s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+			rkit.Button(tk, "摘要压缩", rkit.BtnOutline, func() {
+				u.runSummaryCommand(br.muiCtx)
+				br.inv()
+			})
+			if snap.ContextHasBot {
+				rkit.Button(tk, "新开会话", rkit.BtnOutline, func() {
+					if sess := u.App.Current(); sess != nil {
+						if bot := u.botForSession(sess); bot != nil {
+							u.newBotSession(br.muiCtx, bot)
+						}
+					}
+					br.inv()
+				})
+			}
+			rkit.Button(tk, "忽略", rkit.BtnOutline, func() {
+				if sess := u.App.Current(); sess != nil {
+					if hint := u.App.ContextHintFor(sess); hint != nil {
+						if u.contextHintDismissed == nil {
+							u.contextHintDismissed = map[int]int{}
+						}
+						u.contextHintDismissed[sess.ID] = hint.Used
+					}
+				}
+				br.inv()
+			})
+		})
+	})
+}
+
+// composerFloatRetained 是输入框上方的浮动层:插件槽位、待发送
+// 队列、指令面板。整层 absolute 叠在卡片上方(底边取卡片实测
+// 高度 + 8),不进布局。
+func (br *composerBridge) composerFloatRetained(u *UI,
+	tk *ui.Signal[*theme.Tokens], cardSize ui.Reader[ui.Size]) {
+	ui.Box().Style(
+		s.Position(s.Absolute), s.Left(0), s.Right(0), s.ZIndex(2),
+		s.Dynamic(func() s.Attr {
+			return s.Bottom(cardSize.Get().Height + 8)
+		}),
+	).Children(func() {
+		ui.Column().Style(s.Gap(spaceMD), s.Justify(s.Start)).Children(func() {
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.SlotRow != ""
+			}, func() {
+				ui.Row().Style(
+					s.Padding(style.Pad(0, spaceSM)), s.Align(s.Center),
+				).Children(func() {
+					br.pluginSlotRetained(u, chatplugins.SlotComposerAboveRow,
+						func(v *composerSnapshot) string { return v.SlotRow })
+				})
+			})
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && (v.SlotLeft != "" || v.SlotCenter != "" || v.SlotRight != "")
+			}, func() {
+				ui.Row().Style(
+					s.Padding(style.Pad(0, spaceSM)), s.Gap(spaceLG), s.Align(s.Center),
+				).Children(func() {
+					ui.Show(func() bool {
+						v := br.Snap.Get()
+						return v != nil && v.SlotLeft != ""
+					}, func() {
+						br.pluginSlotRetained(u, chatplugins.SlotComposerAboveLeft,
+							func(v *composerSnapshot) string { return v.SlotLeft })
+					})
+					ui.Spacer()
+					ui.Show(func() bool {
+						v := br.Snap.Get()
+						return v != nil && v.SlotCenter != ""
+					}, func() {
+						br.pluginSlotRetained(u, chatplugins.SlotComposerAboveCenter,
+							func(v *composerSnapshot) string { return v.SlotCenter })
+					})
+					ui.Spacer()
+					ui.Show(func() bool {
+						v := br.Snap.Get()
+						return v != nil && v.SlotRight != ""
+					}, func() {
+						br.pluginSlotRetained(u, chatplugins.SlotComposerAboveRight,
+							func(v *composerSnapshot) string { return v.SlotRight })
+					})
+				})
+			})
+			// 队列紧贴输入框:它是马上要发出去的东西,离手指最近。
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && len(v.Queue) > 0
+			}, func() {
+				br.queuedMessagesRetained(u, tk)
+			})
+			// 指令面板贴在卡片上方、与「+」同侧左对齐。
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.CmdPanelUp
+			}, func() {
+				u.commandPanelView()
+			})
+		})
+	})
+}
+
+// pluginSlotRetained 把一个插件槽挂进 retained 子树:成员增删
+// 靠快照里的 SlotViewIDs 串重建本段。
+func (br *composerBridge) pluginSlotRetained(u *UI, slot string,
+	ids func(*composerSnapshot) string) {
+	ui.DynamicOn(func() string {
+		if v := br.Snap.Get(); v != nil {
+			return ids(v)
+		}
+		return ""
+	}, func(string) {
+		if u.Plugins != nil {
+			u.Plugins.DrawRetained(slot)
+		}
+	})
+}
+
+// queuedMessagesRetained 是输入框上方的「待发送」面板:最多列
+// 4 条,其余折成「还有 N 条」;每条可插入上下文或移除。
+func (br *composerBridge) queuedMessagesRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	ui.DynamicOn(func() string {
+		if v := br.Snap.Get(); v != nil {
+			return strings.Join(v.Queue, "\x00")
+		}
+		return ""
+	}, func(string) {
+		queue := br.snap().Queue
+		shown := len(queue)
+		if shown > 4 {
+			shown = 4
+		}
+		ui.Column().Style(
+			s.Gap(spaceXS), s.Padding(style.Pad(spaceLG, spaceXL)),
+			s.Radius(6), s.Justify(s.Start),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(s.Background(t.BgElevated),
+					s.BorderWidth(style.Pad(1)), s.BorderColor(t.Border),
+					s.BorderStyle(s.Solid))
+			}),
+		).Children(func() {
+			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
+				ui.Icon(lucide.ListOrdered()).Style(
+					s.Width(12), s.Height(12), s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+				ui.Text("待发送 "+strconv.Itoa(len(queue))+" 条").Style(
+					s.FontSize(fontCaption),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+			})
+			for i := 0; i < shown; i++ {
+				i := i
+				ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
+					ui.Text(app.Clip(queue[i], 96)).Style(
+						s.FontSize(12), s.SingleLine(true),
+						s.Grow(1), s.MinWidth(0),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+					rkit.Button(tk, "插入", rkit.BtnOutline, func() {
+						if err := u.App.InjectQueued(i); err != nil {
+							feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+								Title: "插入上下文失败", Description: err.Error(),
+								Type: feedback.ToastError,
+							})
+						}
+						br.inv()
+					})
+					rkit.IconButton(tk, lucide.X(), "移除排队消息", false, func() {
+						if sess := u.App.Current(); sess != nil {
+							u.App.DropQueued(sess, i)
+						}
+						br.inv()
+					})
+				})
+			}
+			if len(queue) > 4 {
+				ui.Text("还有 "+strconv.Itoa(len(queue)-4)+" 条…").Style(
+					s.FontSize(fontCaption),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+			}
+		})
+	})
+}
+
+// composerCardRetained 是输入卡片:发丝边 + 主区底,圆角 6,
+// 零阴影;聚焦时边框提一档。
+func (br *composerBridge) composerCardRetained(u *UI,
+	tk *ui.Signal[*theme.Tokens]) ui.Element {
+	card := ui.Column().Style(
+		s.Radius(6), s.ZIndex(1), s.Justify(s.Start),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(s.Background(t.BgContainer),
+				s.BorderWidth(style.Pad(1)), s.BorderColor(t.Border),
+				s.BorderStyle(s.Solid),
+				s.FocusWithin(s.BorderColor(design.ControlBorder(t))))
+		}),
+	)
+	card.Children(func() {
+		u.composerImagesRetained(tk, br)
+		ui.Row().Style(
+			s.Align(s.Start), s.Gap(spaceLG),
+			s.Padding(style.Pad(design.SpaceXL, design.SpaceXL, design.SpaceSM, design.SpaceXL)),
+		).Children(func() {
+			ui.TextAreaBase(br.draft).
+				Placeholder(func() string { return br.snap().Placeholder }).
+				Lines(3, 10).
+				OnChange(func() {
+					v := br.draft.Peek()
+					if v != br.written {
+						br.written = v
+						u.App.Draft = v
+						br.inv()
+					}
+				}).
+				OnPaste(func(text string) bool {
+					// 粘贴先经过附件判定:剪贴板里是截图就挂成
+					// 待发送图片,否则按普通文字粘贴。
+					took := u.pasteAttachments(br.muiCtx, text)
+					if took {
+						br.inv()
+					}
+					return took
+				}).
+				OnTextKey(func(k ui.TextKey) bool {
+					send := k.Key == ui.KeyEnter &&
+						((k.Mods == 0 && u.App.Prefs.EnterToSend) || k.Mods == ui.Cmd)
+					if !send {
+						return false
+					}
+					// 以 k.Text() 为准提交(编辑器现文本),成功
+					// 清空后 SetText 立即清空编辑器。
+					u.submitDraft(br.muiCtx, k.Text())
+					if u.App.Draft == "" {
+						br.written = ""
+						k.SetText("")
+					} else {
+						br.written = u.App.Draft
+					}
+					br.inv()
+					return true
+				}).
+				Label(func() string { return "给 " + br.snap().Assistant + " 发消息" }).
+				Style(
+					s.Padding(style.Pad(0)), s.FontSize(15), s.LineHeight(1.55),
+					s.Grow(1), s.MinWidth(0),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }),
+				)
+		})
+		ui.Row().Style(
+			s.Padding(style.Pad(design.SpaceSM, design.SpaceXL, design.SpaceXL, design.SpaceXL)),
+			s.Gap(spaceSM), s.Align(s.Center), s.Justify(s.SpaceBetween),
+		).Children(func() {
+			ui.Row().Style(s.Gap(spaceXS), s.Align(s.Center)).Children(func() {
+				br.attachButtonRetained(u, tk)
+				u.commandButtonView()
+				ui.Show(func() bool {
+					v := br.Snap.Get()
+					return v != nil && v.Busy
+				}, func() {
+					plainTextButtonRetained(tk, "插入上下文", func() {
+						u.contextDraft = ""
+						u.contextErr = ""
+						u.contextUp = true
+						br.inv()
+					})
+				})
+				br.pluginSlotRetained(u, plugin.SlotComposerAction,
+					func(v *composerSnapshot) string { return v.SlotAction })
+			})
+			ui.Row().Style(s.Gap(space10), s.Align(s.Center)).Children(func() {
+				// 上下文唯一展示处:框内右下与发送提示同一行小字。
+				ui.Text(func() string { return br.snap().Hint }).Style(
+					s.FontSize(11), s.SingleLine(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
+				br.sendAreaRetained(u, tk)
+			})
+		})
+	})
+	return card
+}
+
+// attachButtonRetained 打开图片选择器;可见文案「附件」与旁边
+// 的「+」指令钮成对,可达性标签明示实际动作「添加图片」。
+func (br *composerBridge) attachButtonRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	ui.DynamicOn(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.ImgPicking
+	}, func(picking bool) {
+		label, text := "添加图片", "附件"
+		if picking {
+			label, text = "选择中…", "选择中…"
+		}
+		ui.ButtonBase().Label(label).OnClick(func() {
+			if !u.imgPicking {
+				u.pickAndAttach()
+				br.inv()
+			}
+		}).Style(
+			s.MinHeight(26), s.PaddingX(spaceLG), s.Radius(6),
+			s.NoShrink(true), s.Direction(s.Horizontal),
+			s.Align(s.Center), s.Justify(s.Center),
+			s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(s.TextColor(t.TextSecondary),
+					s.Hover(s.Background(design.HoverSurface(t))))
+			}),
+		).Children(func() {
+			ui.Text(text).Style(s.FontSize(13), s.SingleLine(true))
+		})
+	})
+}
+
+// sendAreaRetained 是右下主操作区三态:忙碌无草稿实心停止;
+// 忙碌有草稿轻量停止+加入排队;空闲发送(空草稿禁用)。
+// 段键只含忙碌与「有没有草稿」,打字不重建本段以外任何东西。
+func (br *composerBridge) sendAreaRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	ui.DynamicOn(func() string {
+		busy := false
+		hasImages := false
+		if v := br.Snap.Get(); v != nil {
+			busy = v.Busy
+			hasImages = len(v.DraftImages) > 0
+		}
+		hasDraft := strings.TrimSpace(br.draft.Get()) != "" || hasImages
+		return strconv.FormatBool(busy) + "\x00" + strconv.FormatBool(hasDraft)
+	}, func(string) {
+		snap := br.snap()
+		hasDraft := strings.TrimSpace(br.draft.Peek()) != "" ||
+			len(snap.DraftImages) > 0
+		ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
+			if snap.Busy {
+				if !hasDraft {
+					br.stopButtonRetained(u, tk, false)
+					return
+				}
+				br.stopButtonRetained(u, tk, true)
+				br.queueButtonRetained(u, tk)
+				return
+			}
+			br.sendButtonRetained(u, tk, !hasDraft)
+		})
+	})
+}
+
+func (br *composerBridge) submitFromDraft(u *UI) {
+	u.submitDraft(br.muiCtx, br.draft.Peek())
+	if u.App.Draft == "" {
+		br.written = ""
+		br.draft.Set("")
+	} else {
+		br.written = u.App.Draft
+	}
+	br.inv()
+}
+
+func (br *composerBridge) sendButtonRetained(u *UI,
+	tk *ui.Signal[*theme.Tokens], empty bool) {
+	el := ui.ButtonBase().Label("发送").Disabled(empty)
+	if !empty {
+		el.OnClick(func() { br.submitFromDraft(u) })
+	}
+	cursor := s.Cursor(s.CursorPointer)
+	if empty {
+		cursor = s.Cursor(s.CursorNotAllowed)
+	}
+	el.Style(
+		s.Width(30), s.Height(30), s.Radius(6), s.NoShrink(true),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+		cursor,
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			if empty {
+				// 禁用态用中性的暖灰轨道 + 可读的深一档图标,
+				// 仍明确不可用,但不再近乎看不见发送箭头。
+				return s.Of(s.Background(design.DisabledActionSurface(t)),
+					s.TextColor(t.TextTertiary))
+			}
+			return s.Of(s.Background(t.BgSolid), s.TextColor(t.BgContainer),
+				s.Hover(s.Background(t.BgSolidHover)))
+		}),
+	).Children(func() {
+		ui.Icon(sendGlyph).Style(s.Width(14), s.Height(14), s.NoShrink(true))
+	})
+}
+
+// stopButtonRetained 停止当前回合。quiet=true 时画成中性描边
+// 圆钮,给旁边的「加入排队」让出视觉主次。
+func (br *composerBridge) stopButtonRetained(u *UI,
+	tk *ui.Signal[*theme.Tokens], quiet bool) {
+	ui.ButtonBase().Label("停止生成").OnClick(func() {
+		if u.App.StopTurn() {
+			feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+				Title: "已停止生成", Type: feedback.ToastInfo,
+			})
+		}
+		br.inv()
+	}).Style(
+		s.Width(30), s.Height(30), s.Radius(6), s.NoShrink(true),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			if quiet {
+				return s.Of(s.Background(t.BgContainer),
+					s.BorderWidth(style.Pad(1)),
+					s.BorderColor(design.ControlBorder(t)),
+					s.BorderStyle(s.Solid),
+					s.TextColor(t.TextSecondary),
+					s.Hover(s.Background(design.HoverSurface(t)),
+						s.TextColor(t.Text)),
+					s.Pressed(s.Background(design.SelectedSurface(t)),
+						s.TextColor(t.Text)))
+			}
+			return s.Of(s.Background(t.BgSolid), s.TextColor(t.BgContainer),
+				s.Hover(s.Background(t.BgSolidHover)))
+		}),
+	).Children(func() {
+		ui.Icon(lucide.Square()).Style(s.Width(12), s.Height(12), s.NoShrink(true))
+	})
+}
+
+// queueButtonRetained 是生成中带草稿时的主操作:把当前文本排
+// 到本轮之后,清空输入框,上方立即出现「待发送」面板。
+func (br *composerBridge) queueButtonRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	ui.ButtonBase().Label("加入排队").OnClick(func() {
+		br.submitFromDraft(u)
+	}).Style(
+		s.Width(30), s.Height(30), s.Radius(6), s.NoShrink(true),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(s.Background(t.BgSolid), s.TextColor(t.BgContainer),
+				s.Hover(s.Background(t.BgSolidHover)),
+				s.Pressed(s.Background(t.BgSolidActive)))
+		}),
+	).Children(func() {
+		ui.Icon(lucide.ListPlus()).Style(s.Width(15), s.Height(15), s.NoShrink(true))
+	})
+}

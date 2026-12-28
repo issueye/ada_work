@@ -5,6 +5,10 @@ package ui
 // 行重建时按路径取缓存位图;点图打开全窗口预览(宿主状态)。
 
 import (
+	"strconv"
+	"strings"
+
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -121,6 +125,103 @@ func (u *UI) toolImageStripRetained(tk *ui.Signal[*theme.Tokens], images []image
 							return t.TextSecondary
 						}))
 				})
+			}
+		})
+	})
+}
+
+// composerImagesRetained 是输入框上方的待发送图片:64×64
+// 缩略图 + 右上角移除按钮;无图无错时零高度。段键含路径/
+// 可用性/错误文案,打字不重建缩略图段。
+func (u *UI) composerImagesRetained(tk *ui.Signal[*theme.Tokens], br *composerBridge) {
+	ui.DynamicOn(func() string {
+		v := br.Snap.Get()
+		if v == nil {
+			return ""
+		}
+		var b strings.Builder
+		b.WriteString(v.AttachErr)
+		for _, img := range v.DraftImages {
+			b.WriteString("\x00" + img.Path + "\x00" + strconv.FormatBool(img.Available))
+		}
+		return b.String()
+	}, func(string) {
+		snap := br.snap()
+		if len(snap.DraftImages) == 0 && snap.AttachErr == "" {
+			return
+		}
+		ui.Column().Style(
+			s.Gap(spaceSM),
+			s.Padding(style.Pad(spaceLG, spaceXL, 0, spaceXL)),
+			s.Justify(s.Start),
+		).Children(func() {
+			if len(snap.DraftImages) > 0 {
+				ui.Row().Style(s.Gap(spaceLG), s.Wrap(true)).Children(func() {
+					for i, img := range snap.DraftImages {
+						i, img := i, img
+						ui.Box().Label("预览待发送图片 "+strconv.Itoa(i+1)).
+							OnClick(func() {
+								u.openPreview(app.ImageAttachment{
+									Path: img.Path, Name: img.Name, Bytes: img.Bytes,
+								})
+								br.inv()
+							}).
+							Style(
+								s.Width(64), s.Height(64), s.Radius(8),
+								s.Overflow(s.Clip), s.Cursor(s.CursorZoomIn),
+								s.Position(s.Relative),
+								s.Dynamic(func() s.Attr {
+									t := tk.Get()
+									return s.Of(s.Background(t.PrimaryFillQuaternary),
+										s.BorderWidth(style.Pad(1)),
+										s.BorderColor(t.BorderSecondary),
+										s.BorderStyle(s.Solid))
+								}),
+							).Children(func() {
+							if bmp := u.bitmapFor(img.Path); bmp != nil {
+								ui.Image(bmp).Style(s.Width(64), s.Height(64))
+							} else {
+								ui.Column().Style(
+									s.Width(s.Fill), s.Height(s.Fill),
+									s.Align(s.Center), s.Justify(s.Center),
+								).Children(func() {
+									ui.Icon(lucide.ImageOff()).Style(
+										s.Width(18), s.Height(18),
+										rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+											return t.TextTertiary
+										}))
+								})
+							}
+							// 移除按钮浮在右上角;紧凑 20×20 是宿主
+							// 「命中区扩到 32」的明确例外,免得盖住
+							// 缩略图中心截走「点图预览」。
+							ui.ButtonBase().Label("移除图片").OnClick(func() {
+								u.App.RemoveDraftImage(i)
+								br.inv()
+							}).Style(
+								s.Position(s.Absolute), s.Top(2), s.Right(2),
+								s.Width(20), s.Height(20), s.Radius(6),
+								s.Direction(s.Horizontal), s.Align(s.Center),
+								s.Justify(s.Center), s.Cursor(s.CursorPointer),
+								s.Dynamic(func() s.Attr {
+									t := tk.Get()
+									return s.Of(s.Background(t.BgElevated),
+										s.TextColor(t.TextSecondary),
+										s.Hover(s.Background(t.ErrorBg),
+											s.TextColor(t.Error)))
+								}),
+							).Children(func() {
+								ui.Icon(lucide.X()).Style(
+									s.Width(12), s.Height(12), s.NoShrink(true))
+							})
+						})
+					}
+				})
+			}
+			if snap.AttachErr != "" {
+				ui.Text(snap.AttachErr).Style(
+					s.FontSize(fontCaption),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 			}
 		})
 	})

@@ -30,6 +30,7 @@ type commandsSnapshot struct {
 type commandsBridge struct {
 	*rkit.Bridge[commandsSnapshot]
 	muiCtx *mui.Context
+	rows   map[string]ui.Element
 }
 
 func (u *UI) commandsBridge() *commandsBridge {
@@ -39,20 +40,40 @@ func (u *UI) commandsBridge() *commandsBridge {
 	return u.commandsRetained
 }
 
-// commandButtonRetained 是附件图标旁的「+」:点开/收起指令面板。
-func (u *UI) commandButtonRetained(c *mui.Context) {
+// commandButtonView 是附件旁的「+」:点开/收起指令面板。
+// 由输入区 retained 子树直接挂载(批 E 第五轮)。
+func (u *UI) commandButtonView() {
 	br := u.commandsBridge()
-	br.muiCtx = c
-	br.Push(br.snapOrEmpty(), theme.TokensOf(c))
-	mui.Custom(c, "command-button-retained", func() {
-		br.Builds++
-		rkit.IconButton(br.Tk, lucide.Plus(), "指令", false, func() {
-			u.cmdPanelUp = !u.cmdPanelUp
-			u.cmdSel = 0
-			u.cmdFocusPending = u.cmdPanelUp
-			br.muiCtx.Invalidate()
-		})
-	}).Size(32, 32).Shrink(0)
+	el := rkit.IconButtonEl(br.Tk, lucide.Plus(), "指令", false, func() {
+		u.cmdPanelUp = !u.cmdPanelUp
+		u.cmdSel = 0
+		u.cmdFocusPending = u.cmdPanelUp
+		br.muiCtx.Invalidate()
+	})
+	// 面板开着时焦点可能还停在「+」上(选中行首帧聚焦未必
+	// 落稳):此时回车应执行选中指令,而不是把「+」再点一次关掉。
+	el.OnKey(func(ev ui.KeyEvent) bool {
+		if u.cmdPanelUp && ev.Key == ui.KeyEnter && ev.Mods == 0 {
+			u.executeSelectedCommand(br.muiCtx)
+			return true
+		}
+		return false
+	})
+}
+
+// executeSelectedCommand 执行当前选中的指令并关面板。
+func (u *UI) executeSelectedCommand(c *mui.Context) {
+	cmds := u.composerCommands()
+	if u.cmdSel < 0 || u.cmdSel >= len(cmds) {
+		return
+	}
+	cmd := cmds[u.cmdSel]
+	u.cmdPanelUp = false
+	u.cmdFocusPending = false
+	cmd.Run(c)
+	if c != nil {
+		c.Invalidate()
+	}
 }
 
 func (br *commandsBridge) snapOrEmpty() *commandsSnapshot {
@@ -62,9 +83,15 @@ func (br *commandsBridge) snapOrEmpty() *commandsSnapshot {
 	return &commandsSnapshot{}
 }
 
-// commandPanelRetained 是指令浮层:贴在输入卡片上方左对齐,
-// 单层,不弹窗套弹窗。
-func (u *UI) commandPanelRetained(c *mui.Context, tk *theme.Tokens) {
+// prepareCommands 在 mui 帧处理指令面板键盘接管并推送快照:
+// 面板开着时上下/Esc 由面板接管,不落到输入框移光标。
+func (u *UI) prepareCommands(c *mui.Context, tk *theme.Tokens) {
+	br := u.commandsBridge()
+	br.muiCtx = c
+	if !u.cmdPanelUp {
+		br.Push(br.snapOrEmpty(), tk)
+		return
+	}
 	cmds := u.composerCommands()
 	if u.cmdSel >= len(cmds) {
 		u.cmdSel = len(cmds) - 1
@@ -72,11 +99,19 @@ func (u *UI) commandPanelRetained(c *mui.Context, tk *theme.Tokens) {
 	if u.cmdSel < 0 {
 		u.cmdSel = 0
 	}
-	// 面板开着时上下/Esc 由面板接管,不落到输入框移光标。
 	switch {
+	case c.Shortcut(0, mui.KeyEnter):
+		// 面板开着时回车执行选中指令,不落到输入框发送/换行;
+		// 焦点跟随只是视觉与读屏辅助,不作执行前提。
+		if u.cmdSel >= 0 && u.cmdSel < len(cmds) {
+			u.executeSelectedCommand(c)
+			br.Push(br.snapOrEmpty(), tk)
+			return
+		}
 	case c.Shortcut(0, mui.KeyEscape):
 		u.cmdPanelUp = false
 		c.Invalidate()
+		br.Push(br.snapOrEmpty(), tk)
 		return
 	case c.Shortcut(0, mui.KeyDown):
 		if u.cmdSel < len(cmds)-1 {
@@ -102,13 +137,35 @@ func (u *UI) commandPanelRetained(c *mui.Context, tk *theme.Tokens) {
 			Selected: i == u.cmdSel,
 		})
 	}
-	br := u.commandsBridge()
-	br.muiCtx = c
 	br.Push(snap, tk)
-	mui.Custom(c, "command-panel-retained", func() {
+}
+
+// commandPanelView 是指令浮层本体:贴在输入卡片上方左对齐,
+// 单层,不弹窗套弹窗。由输入区浮动层直接挂载。
+func (u *UI) commandPanelView() {
+	br := u.commandsBridge()
+	ui.Box().Style(s.Width(300), s.MaxWidth(s.Percent(92)),
+		s.AlignSelf(s.Start)).Children(func() {
 		br.Builds++
 		br.view(u)
-	}).Width(300).MaxWidthPercent(92).AlignSelf(mui.Start)
+		// 面板行建完后再聚焦选中行:行内 Effect 在 Show 分支
+		// 首建时可能早于元素入树,焦点会落回「+」按钮,回车
+		// 只会把面板关掉而不执行指令。
+		ui.Effect(func() {
+			v := br.Snap.Get()
+			if v == nil || !v.FocusPending {
+				return
+			}
+			for _, it := range v.Items {
+				if it.Selected {
+					if row, ok := br.rows[it.ID]; ok {
+						row.Focus()
+						u.cmdFocusPending = false
+					}
+				}
+			}
+		})
+	})
 }
 
 func (br *commandsBridge) view(u *UI) {
@@ -147,13 +204,10 @@ func (br *commandsBridge) view(u *UI) {
 					}
 					br.muiCtx.Invalidate()
 				})
-			ui.Effect(func() {
-				v := br.Snap.Get()
-				if v != nil && v.FocusPending && it.Selected {
-					row.Focus()
-					u.cmdFocusPending = false
-				}
-			})
+			if br.rows == nil {
+				br.rows = map[string]ui.Element{}
+			}
+			br.rows[it.ID] = row
 			row.Style(
 				s.Width(s.Fill), s.Gap(spaceMD),
 				s.Padding(style.Pad(spaceMD, spaceMD)), s.Radius(6),
@@ -181,6 +235,11 @@ func (br *commandsBridge) view(u *UI) {
 						}))
 				})
 			})
+			if it.Selected {
+				if v := br.Snap.Peek(); v != nil && v.FocusPending {
+					row.Focus()
+				}
+			}
 		})
 		ui.Text("↑↓ 选择 · Enter 执行 · Esc 关闭").Style(s.FontSize(11),
 			s.Padding(style.Pad(spaceXS, spaceMD, spaceXS, spaceMD)),

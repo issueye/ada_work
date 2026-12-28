@@ -11,55 +11,29 @@ package ui
 import (
 	"fmt"
 
-	"ada_chat/internal/lobe/action"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
-
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
-	"ada_chat/internal/ui/kit"
 )
 
 // contextHintDismissStep 是「忽略」后再次提示所需的上下文增量:
 // 忽略不是永久关闭,上下文再涨这么多说明成本又上了一个台阶。
 const contextHintDismissStep = 50000
 
-// contextHintRow 在输入卡片上方渲染提示行;不该提示时什么都不画。
-func (u *UI) contextHintRow(c *mui.Context, tk *theme.Tokens) {
+// contextHintSnapOf 折算上下文行内提示:不该提示时 ok=false。
+// 生成中不显示,免得运行中途诱导切会话;忽略后上下文再涨
+// contextHintDismissStep 才重新提示。
+func (u *UI) contextHintSnapOf() (label string, used int, hasBot, ok bool) {
 	s := u.App.Current()
 	if s == nil || s.TaskID != 0 || s.Running() {
-		return
+		return "", 0, false, false
 	}
 	hint := u.App.ContextHintFor(s)
 	if hint == nil {
-		return
+		return "", 0, false, false
 	}
 	if dismissed := u.contextHintDismissed[s.ID]; dismissed > 0 && hint.Used < dismissed+contextHintDismissStep {
-		return
+		return "", 0, false, false
 	}
-	bot := u.botForSession(s)
-	label := contextHintLabel(hint)
-	row := mui.Row(c).Padding(spaceSM, spaceLG, spaceSM, spaceLG).Gap(spaceMD).
-		AlignItems(mui.Center).Radius(design.RadiusDialog).
-		Background(tk.PrimaryFillQuaternary).Border(1, tk.BorderSecondary)
-	row.Children(func() {
-		mui.Text(c, label).FontSize(fontCaption).TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
-		if kit.Button(c, "摘要压缩", action.ButtonProps{Size: theme.Small}).Clicked() {
-			u.runSummaryCommand(c)
-		}
-		if bot != nil {
-			if kit.Button(c, "新开会话", action.ButtonProps{Size: theme.Small}).Clicked() {
-				u.newBotSession(c, bot)
-			}
-		}
-		if kit.Button(c, "忽略", action.ButtonProps{Size: theme.Small}).Clicked() {
-			if u.contextHintDismissed == nil {
-				u.contextHintDismissed = map[int]int{}
-			}
-			u.contextHintDismissed[s.ID] = hint.Used
-			c.Invalidate()
-		}
-	})
+	return contextHintLabel(hint), hint.Used, u.botForSession(s) != nil, true
 }
 
 // contextHintLabel 是提示行文案:占用量 + 占比(已知窗口时)+ 建议。

@@ -1100,6 +1100,10 @@ func (br *transcriptBridge) compactCardRetained(u *UI, row messageSnap) {
 						u.compactOpen = map[int]bool{}
 					}
 					u.compactOpen[row.ID] = !u.compactOpen[row.ID]
+					// 摘要卡在列表顶部:展开原文会把卡头顶出视口
+					// (FollowEnd 锚着末尾),滚回顶部让卡头与
+					// 「撤销压缩」留在眼前。
+					br.scroll.ScrollTo(0, 0)
 					br.inv()
 				})
 				plainTextButtonRetained(tk, "撤销压缩", func() {

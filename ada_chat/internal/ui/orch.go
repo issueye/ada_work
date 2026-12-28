@@ -5,15 +5,11 @@ import (
 	"strings"
 	"time"
 
-	"ada_chat/internal/lobe/action"
-	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
-	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/ui/kit"
 	"ada_chat/internal/ui/rkit"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -360,26 +356,6 @@ func workspaceSuffix(ws string) string {
 		return ""
 	}
 	return " · " + compactPath(ws)
-}
-
-func (u *UI) taskLockedBar(c *mui.Context, s *app.Session, tk *theme.Tokens) {
-	mui.Column(c).Shrink(0).Padding(spaceXL, space2XL, space2XL, space2XL).AlignItems(mui.Center).Children(func() {
-		mui.Row(c).Width(conversationWidth).MaxWidthPercent(100).Gap(spaceLG).AlignItems(mui.Center).
-			Padding(space10, spaceXL).Radius(tk.BorderRadius).Background(tk.PrimaryBg).Children(func() {
-			mui.Icon(c, lucide.ListChecks()).FontSize(15).TextColor(tk.PrimaryText)
-			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				kit.Text(c, "托管任务会话", display.TextProps{FontSize: 12, Strong: true})
-				kit.Text(c, "由编排任务创建，只读；在任务板里查看结果或让 leader 处理", display.TextProps{
-					Type: display.TextSecondary, FontSize: fontCaption,
-				}).SingleLine()
-			})
-			if leaderID := u.sessionLeaderID(s); leaderID != 0 {
-				if kit.Button(c, "任务板", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.openCollabPage(leaderID, collabTabBoard)
-				}
-			}
-		})
-	})
 }
 
 func botTaskStatusLabel(status string) string {
