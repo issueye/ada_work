@@ -137,6 +137,7 @@ function render(j: Job): string {
 
 function renderCompleted(jobs: Job[], maxBytes: number): string {
   let text = COMPLETED_MARKER + "\n"
+  text += "这是后台任务的真实结果:若它是验证命令,立即 plan_update 回写对应步 evidence(命令与结果)并据此核对契约条目;结果未回前不得宣称验证完成,已汇报过的要补报结论。\n"
   for (let i = 0; i < jobs.length; i++) {
     text += render(jobs[i]) + "\n"
     if (runeLen(text) >= maxBytes) {
@@ -218,7 +219,8 @@ export function apply(ctx: Ctx, config?: Config): void {
       return ok(
         "已启动后台任务 " + job.id + "\n命令: " + command +
         "\n超时: " + humanDuration(timeoutMs) +
-        "\n它不会阻塞本轮;用 " + STATUS_TOOL + " id=" + job.id + " 查询,完成后结果会自动进入下一轮上下文。",
+        "\n它不会阻塞本轮;用 " + STATUS_TOOL + " id=" + job.id + " 查询,完成后结果会自动进入下一轮上下文。" +
+        "\n若这是验证命令:结果未回前契约验证只能标未完成,不要以「进行中」收尾汇报;等结果回送后 plan_update 回写 evidence 并补报。",
       )
     },
   )

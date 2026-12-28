@@ -2714,6 +2714,26 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		// 子任务终态进收件箱（批 C）；普通工具不进。主会话空闲时
 		// 立即收敛汇报，忙碌时攒着合并。
 		a.recordSubagentInbox(s, m, call)
+		// 后台验证完成回写(批5):wait/status 拿到终态记收件箱
+		// 补报,不让验证结果只躺在工具卡里;key 去重防重复记。
+		if (strings.EqualFold(call.Name, "background_wait") ||
+			strings.EqualFold(call.Name, "background_status")) &&
+			call.State == ToolDone && !strings.Contains(call.Result, "仍在运行") {
+			if jobID := backgroundJobIDRe.FindString(call.Args + " " + call.Result); jobID != "" {
+				kind := InboxDone
+				if strings.Contains(call.Result, "exit=") &&
+					!strings.Contains(call.Result, "exit=0") {
+					kind = InboxFailed
+				}
+				a.recordInbox(InboxEntry{
+					Key:   fmt.Sprintf("bg-validation:%d:%s", s.ID, jobID),
+					Kind:  kind,
+					BotID: botID, SessionID: s.ID, Turn: turn, ToolID: call.ID,
+					Title:  "后台任务 " + jobID + " 已完成,验证结果待回写 plan/契约",
+					Detail: Clip(call.Result, 300),
+				})
+			}
+		}
 		a.FlushInbox()
 		// 步数软闸:机器人主轮自己跑太多步还没派发/释放,
 		// 注入转派发提醒(不硬停,见 maybeBackgroundRobotTurn)。

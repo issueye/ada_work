@@ -272,6 +272,12 @@ func buildExecReportIn(s *Session, m *Message, failReason, workspace string) *Ex
 	if validationFailed != "" {
 		add(&r.Risks, "验证失败："+validationFailed)
 	}
+	// 后台验证未回(批5):标未完成+风险,不以「进行中」收尾,
+	// 契约验证条目不认未回结果;完成回送后下一轮补报回写。
+	for _, pending := range pendingBackgroundValidations(m) {
+		add(&r.Unfinished, "验证未回：后台任务 "+pending+" 结果未回,契约验证未完成")
+		add(&r.Risks, "验证未回：后台验证结果未回就汇报,完成将经下一轮上下文补报并回写 plan/契约")
+	}
 	if len(uncovered) > 0 {
 		// 有未覆盖写入:明示风险(plan evidence、插件自报、写入前
 		// /异模块通过、掩盖退出码的完成都不算验证),不让汇报
