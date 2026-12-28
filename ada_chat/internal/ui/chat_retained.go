@@ -160,9 +160,9 @@ func (u *UI) chatInv() {
 	}
 }
 
-// transcript 是消息流入口(mui 帧):折算快照、更新流式信号、
-// 挂 retained 子树。滚动/分页/摘要完成定位语义同旧 mui List。
-func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
+// prepareTranscript 折算消息流快照、更新流式信号(视图由
+// 对话骨架挂载)。滚动/分页/摘要完成定位语义同旧 mui List。
+func (u *UI) prepareTranscript(c *mui.Context, tk *theme.Tokens) {
 	sess := u.App.Current()
 	if sess == nil {
 		return
@@ -194,10 +194,6 @@ func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
 		c.MarkSpinnerActive()
 	}
 	br.Push(snap, tk)
-	mui.Custom(c, "transcript-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).Width(conversationWidth).MaxWidthPercent(100).MinHeight(0)
 	// 「回到底部」只在列表被滚离末尾时出现;滚动状态读上一帧布局。
 	// 平滑回到底部途中目标已在末尾,不让按钮闪回。
 	_, targetY, targetOn := br.scroll.Target()
@@ -589,6 +585,7 @@ func (u *UI) openSubagentFromTool(msgID int, toolID string) {
 // --- retained 视图 ---
 
 func (br *transcriptBridge) view(u *UI) {
+	br.Builds++
 	tk := br.Tk
 	ui.ScrollView().FollowEnd().TrackScroll(br.scroll).Style(
 		s.Grow(1), s.MinHeight(0), s.Width(s.Fill),

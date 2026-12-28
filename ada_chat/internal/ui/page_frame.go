@@ -1,8 +1,8 @@
 package ui
 
 import (
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 )
 
 // pageFrame 是主区独立页面的统一外框：主对话、记忆、插件列表、协作页
@@ -41,7 +41,7 @@ func (u *UI) pageHeader(c *mui.Context, tk *theme.Tokens, h pageHeaderSpec) {
 				mui.Text(c, h.Meta).FontSize(fontCaption).TextColor(tk.TextTertiary).SingleLine()
 			}
 			if h.Hint != "" {
-				hintTip(c, tk, h.Hint)
+				u.hintTipRetained(c, tk, h.Hint)
 			}
 		})
 		if h.Actions != nil {

@@ -84,17 +84,6 @@ func (br *composerBridge) snap() *composerSnapshot {
 	return &composerSnapshot{}
 }
 
-// composerArea 是输入区入口(mui 帧):折算快照推送,retained
-// 子树常驻挂载。指令面板的键盘接管在 prepareCommands 里先行,
-// 快照里的 CmdPanelUp 因此是本帧处理后的开合。
-func (u *UI) composerArea(c *mui.Context, tk *theme.Tokens) {
-	u.prepareComposer(c, tk)
-	br := u.composerBridge()
-	mui.Custom(c, "composer-retained", func() {
-		br.view(u)
-	}).FillWidth().Shrink(0)
-}
-
 func (u *UI) prepareComposer(c *mui.Context, tk *theme.Tokens) {
 	br := u.composerBridge()
 	br.muiCtx = c

@@ -360,6 +360,10 @@ type UI struct {
 	transcriptRetained *transcriptBridge
 	// composerRetained 是输入区真保留式桥(批 E 第五轮)。
 	composerRetained *composerBridge
+	// chatShellRetained 是对话骨架真保留式桥(批 E 第五轮)。
+	chatShellRetained *chatShellBridge
+	// hintRetained 是页头说明提示真保留式桥(批 E 第五轮)。
+	hintRetained *hintBridge
 	// previewRetained 是图片预览层真保留式桥(批 E 第五轮)。
 	previewRetained *previewBridge
 	// chatShown 是长会话分页窗口当前展开行数(0=默认尾部 300)。

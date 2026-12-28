@@ -2,23 +2,16 @@ package ui
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"time"
 
-	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
-	"github.com/Cyenoch/mygoicons/lucide"
-	mygoui "github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
-	chatplugins "ada_chat/internal/plugins"
-	"ada_chat/internal/ui/kit"
 )
 
 // 对话区是一条固定宽度的列，和 lobe-chat 在大窗口里保持一致。
@@ -27,7 +20,8 @@ const (
 	chatHeaderHeight  = 54
 )
 
-// chatPanel 是放对话的卡片，位于侧栏右侧。
+// chatPanel 是放对话的卡片,位于侧栏右侧。mui 帧只折算各桥
+// 快照(标题栏/消息流/输入区/骨架),retained 骨架一处挂载。
 func (u *UI) chatPanel(c *mui.Context) {
 	// 主会话对话页正在眼前:已汇报条目算真看到,清未读徽标
 	// (已汇报不等于已读,在其它整页时不清)。无变化不落盘。
@@ -35,83 +29,20 @@ func (u *UI) chatPanel(c *mui.Context) {
 		u.App.MarkReportedInboxRead(cur.BotID)
 	}
 	tk := theme.TokensOf(c)
-	u.pageFrame(c, tk, func() {
-		if u.App.Current() == nil {
-			u.welcomePanel(c)
-			return
-		}
-		u.chatHeader(c, tk)
-		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-		// 标题栏铺满整张卡,下面只放消息 + 输入框。能力清单在宽屏是主 Row 的
-		// 第三列（由 Root 在同级追加）；普通窗口才以带遮罩侧页覆盖本卡片。
-		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
-			mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				mui.Column(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Center).Children(func() {
-					u.transcript(c, tk)
-					u.scrollToEndButton(c, tk)
-					u.chatTopRightOverlay(c)
-					u.workbenchPanel(c, tk)
-				})
-				u.composerArea(c, tk)
-			})
-			// 右侧浮层按钮收进 40px 细轨(深色设计稿):发丝分隔线+
-			// 中性面板钮+灰图标,宽窗常驻、窄窗不显示(入口回顶栏)。
-			if u.chatRailVisible(c) {
-				u.chatRail(c, tk)
-			}
-		})
-	})
-}
-
-// welcomePanel 是没有任何对话时的空工作台：这里没有预置聊天，只引导添加机器人。
-func (u *UI) welcomePanel(c *mui.Context) {
-	mui.Column(c).Fill().Center().Padding(design.Space4XL).Children(func() {
-		emptyState(c, emptyStateProps{
-			Icon:        lucide.Bot(),
-			Title:       "还没有对话",
-			Description: "添加一个机器人，选择它的工作目录。消息会交给那个工作区里的进程。",
-			Action: func() {
-				if kit.Button(c, u.createButtonLabel(), action.ButtonProps{Variant: action.Primary}).Clicked() {
-					u.openBotDialog()
-				}
-			},
-		})
-	})
-}
-
-// chatOverlayWidth 是消息区右上角浮动插槽的宽度；展开的插件卡按 100% 填满它，
-// 收起的插件只画一枚图标并自己靠右对齐（由贴右的 Right 偏移保证在右缘）。
-// chatOverlayTop 让浮窗离标题分隔线留一点呼吸；chatOverlayRight 只留 4 DIP，
-// 让右侧浮动插件贴着对话区右边缘停靠，而不是悬在消息中间。
-// Attach 之后的 Top/Right 才是相对锚点的偏移；Margin 对这种脱离布局的元素
-// 不会增加与边缘的间距。
-const (
-	chatOverlayWidth       float32 = 288
-	chatOverlayTopMargin   float32 = 16
-	chatOverlayRightMargin float32 = 8
-)
-
-// chatTopRightOverlay 把 chat.overlay.top_right 的插件视图浮在消息区右上角。
-// Attach 让它退出布局，不盖出占位、不挤动 transcript 与输入框；任务/回顾/
-// 浮窗几张卡按各自的 order 纵向叠放，卡与卡之间留 8 DIP，避免贴成一块。
-// 各卡自己在「当前会话无关」时整卡不渲染，宿主不为某张卡判断业务条件。
-func (u *UI) chatTopRightOverlay(c *mui.Context) {
-	// 浮层默认收起不遮挡消息;顶栏「任务」按钮或右侧细轨展开。
-	// 浮卡贴消息区右缘(细轨左侧),不盖细轨按钮。
-	if !u.todoOverlayOpen || !u.hasPluginSlot(chatplugins.SlotChatOverlayTopRight) {
-		return
+	if u.App.Current() != nil {
+		u.prepareChatHeader(c, tk)
+		u.prepareTranscript(c, tk)
+		u.prepareComposer(c, tk)
 	}
-	panel := mui.Column(c).Width(chatOverlayWidth).Gap(spaceLG).Shrink(0).
-		Attach(mui.AnchorTopRight, mui.AnchorTopRight).
-		Top(chatOverlayTopMargin).Right(chatOverlayRightMargin).ZIndex(2)
-	panel.Children(func() {
-		u.pluginSlot(c, chatplugins.SlotChatOverlayTopRight)
-	})
+	u.prepareChatShell(c, tk)
+	br := u.chatShellBridge()
+	mui.Custom(c, "chat-shell-retained", func() {
+		br.view(u)
+	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
-// chatHeader 是对话标题栏入口(mui 帧):折算快照推送,
-// retained 子树常驻挂载(见 conversation_retained.go)。
-func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
+// prepareChatHeader 折算标题栏快照推送(视图由骨架挂载)。
+func (u *UI) prepareChatHeader(c *mui.Context, tk *theme.Tokens) {
 	s := u.App.Current()
 	if s == nil {
 		return
@@ -119,10 +50,6 @@ func (u *UI) chatHeader(c *mui.Context, tk *theme.Tokens) {
 	br := u.chatHeaderBridge()
 	br.muiCtx = c
 	br.Push(u.chatHeaderSnapshotOf(c, s), tk)
-	mui.Custom(c, "chat-header-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).FillWidth().Shrink(0)
 }
 
 // chatHeaderSnapshotOf 把标题栏要读的全部状态折算成快照:
@@ -397,30 +324,6 @@ func roleName(r app.Role) string {
 		return "user"
 	}
 	return "assistant"
-}
-
-// scrollToEndButton 是消息区底部中央的浮动按钮:列表不在末尾时出现,点击回到底部。
-// 它挂消息区底部(Attach 不进布局),所以不会挤动消息与输入框;位置在输入框正上方。
-func (u *UI) scrollToEndButton(c *mui.Context, tk *theme.Tokens) {
-	if !u.scrollAway {
-		return
-	}
-	const size float32 = 32
-	b := mui.ButtonBase(c).Label("回到底部").Size(size, size).Radius(size / 2).Center().Cursor(mui.CursorPointer)
-	bg := tk.BgElevated
-	if b.Hovered() {
-		bg = tk.PrimaryBg
-	}
-	b.Background(bg).Border(1, tk.BorderSecondary)
-	b.Children(func() {
-		mui.Icon(c, lucide.ChevronDown()).FontSize(15).TextColor(tk.TextSecondary)
-	})
-	if b.Clicked() {
-		u.transcriptBridge().scroll.ScrollTo(0, math.MaxFloat32, mygoui.Smooth)
-		u.scrollAway = false
-	}
-	// 它贴在消息区底部中央,位于输入框正上方,不占消息布局。
-	b.Attach(mui.AnchorBottom, mui.AnchorBottom).Margin(0, 0, space10, 0)
 }
 
 // processSlot 是行首图标槽的边长;悬停时箭头替换图标,位置与宽度都不变。

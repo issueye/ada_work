@@ -190,6 +190,7 @@ func menuIconSVG(name string) *ui.SVG {
 }
 
 func (br *chatHeaderBridge) view(u *UI) {
+	br.Builds++
 	tk := br.Tk
 	ui.Row().Style(
 		s.Height(chatHeaderHeight), s.NoShrink(true), s.Width(s.Fill),
