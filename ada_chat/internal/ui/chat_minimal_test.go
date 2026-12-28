@@ -6,6 +6,7 @@ package ui
 // 宽/窄截图经 ADA_CHAT_SHOT_DIR 落盘 chat-minimal-impl-*。
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -134,7 +135,7 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 		"任务契约", "分析后端今年工作",
 		"契约核对", "验证", "1 项验证失败",
 		"改动", "report.md", "费用约 $0.0123",
-		"全量过程", "思考：先看提交历史再看模块", "工具 run_shell",
+		"全量过程", "先看提交历史再看模块", "run_shell",
 		"回顾", "记住 2 条", "后端模块边界稳定"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("详情第 1 轮应显示 %q,实际: %q", want, texts)
@@ -185,10 +186,136 @@ func TestChatMinimalAgentNotAffected(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"全量过程", "思考：先定位会话校验",
+	for _, want := range []string{"全量过程", "先定位会话校验",
 		"回顾", "本轮没有回顾记录"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("AGENT 详情应显示 %q,实际: %q", want, texts)
 		}
+	}
+}
+
+// 完整回复展开判定:长于结论/含清单才留入口,短回复与结论
+// 等同、仅标签标点差异、结论已含清单排版时不留多余入口。
+func TestFullReplyNeedsExpand(t *testing.T) {
+	cases := []struct {
+		name       string
+		full       string
+		conclusion string
+		want       bool
+	}{
+		{"短回复等同", "已完成。", "已完成。", false},
+		{"仅标签差异", "结论：已完成。", "已完成。", false},
+		{"仅标点差异", "**已完成**", "已完成。", false},
+		{"尾巴太短", "已修复。好。", "已修复。", false},
+		{"多句长于结论", "已修复。测试全部通过。", "已修复。", true},
+		{"清单被首句藏起", "共有 3 个技能。\n\n1. 技能甲\n2. 技能乙\n3. 技能丙",
+			"共有 3 个技能。", true},
+		{"项目符号清单", "如下：\n- 甲\n- 乙", "如下：", true},
+		{"清单被结论压平", "- 甲\n- 乙\n- 丙", "甲 乙 丙", true},
+		{"结论已含清单", "- 甲\n- 乙", "- 甲\n- 乙", false},
+		{"小数不是编号", "提升 3.5 倍。\n增长 2.5 倍。", "提升 3.5 倍。增长 2.5 倍。", false},
+		{"无结论有全文", "这是完整说明，包含全部细节。", "", true},
+		{"全文为空", "", "已完成。", false},
+		{"结论覆盖全文", "已完成。", "已完成，测试通过。", false},
+	}
+	for _, c := range cases {
+		if got := fullReplyNeedsExpand(c.full, c.conclusion); got != c.want {
+			t.Errorf("%s: fullReplyNeedsExpand(%q, %q)=%v, want %v",
+				c.name, c.full, c.conclusion, got, c.want)
+		}
+	}
+}
+
+// 机器人极简对话:结论只留首句时清单看不到,结论下「展开
+// 完整回复」页内展开完整 Markdown、可收起;短回复轮次不
+// 出现多余入口(全场只有一个入口)。
+func TestChatMinimalFullReplyExpand(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	var list strings.Builder
+	list.WriteString("共有 19 个技能。\n")
+	for i := 1; i <= 19; i++ {
+		fmt.Fprintf(&list, "\n%d. 技能%02d", i, i)
+	}
+	full := list.String()
+	ack := "收到，正在列技能清单。"
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir(), Icon: "bot"}},
+		ActiveID: 1,
+		Sessions: []*app.Session{{
+			ID: 1, BotID: 1, Title: "技能清单", Kind: app.SessionKindMain,
+			ExecMode: app.ExecModeRobot, Updated: now,
+			Messages: []*app.Message{
+				{ID: 1, Role: app.RoleUser, Text: "先确认一下", At: now.Add(-2 * time.Minute)},
+				{ID: 2, Role: app.RoleAssistant, At: now.Add(-time.Minute),
+					ExecMode: app.ExecModeRobot, Text: "已确认。",
+					Parts:  []app.Part{{Kind: app.PartText, Text: "已确认。"}},
+					Report: &app.ExecReport{Conclusion: "已确认。"}},
+				{ID: 3, Role: app.RoleUser, Text: "列出19个技能", At: now},
+				{ID: 4, Role: app.RoleAssistant, At: now,
+					ExecMode: app.ExecModeRobot, Ack: ack,
+					Text:   ack + "\n\n" + full,
+					Parts:  []app.Part{{Kind: app.PartText, Text: full}},
+					Report: &app.ExecReport{Conclusion: "共有 19 个技能。"}},
+			},
+		}},
+	}
+	a.Prefs.Onboarded = true
+	u := New(a)
+	tt := hostui.NewTester(u.Root(), 1280, 900)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "共有 19 个技能。") ||
+		!strings.Contains(texts, "展开完整回复") {
+		t.Fatalf("结论与展开入口应可见,实际: %q", texts)
+	}
+	if n := strings.Count(texts, "展开完整回复"); n != 1 {
+		t.Fatalf("短回复不应有入口,展开入口应只有 1 个,实际 %d: %q", n, texts)
+	}
+	// 行无障碍标签带正文截断(含清单头),以清单尾项判可见性。
+	if strings.Contains(texts, "技能19") {
+		t.Fatalf("未展开时清单不应可见,实际: %q", texts)
+	}
+	// 窄窗入口仍在,不挤叠。
+	tt.Resize(700, 900)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if texts = strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "展开完整回复") {
+		t.Fatalf("窄窗展开入口应可见,实际: %q", texts)
+	}
+	tt.Resize(1280, 900)
+	tt.Frame()
+
+	// 页内展开完整回复 Markdown:清单首尾都在,先回复不重复。
+	if err := tt.Click("展开完整回复 ›"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"技能01", "技能19", "收起完整回复"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("展开后应显示 %q,实际: %q", want, texts)
+		}
+	}
+	// 先回复只应出现在行无障碍标签里,展开正文不重复一份。
+	if n := strings.Count(texts, ack); n != 1 {
+		t.Fatalf("展开的完整回复不应重复先回复,实际出现 %d 次: %q", n, texts)
+	}
+	uiShot(t, tt, "chat-minimal-full-reply-wide.png")
+
+	// 收起后清单消失,入口回到展开态。
+	if err := tt.Click("收起完整回复 ‹"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "技能19") ||
+		!strings.Contains(texts, "展开完整回复") {
+		t.Fatalf("收起后清单应消失且入口复原,实际: %q", texts)
 	}
 }

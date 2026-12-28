@@ -2,13 +2,16 @@ package ui
 
 // 机器人模式轮次真保留式(批1 对话极简化):对话区只留先回复
 // (执行中)、冒泡待处理、子代理/后台状态一行与完成后的结论
-// +待办+风险;契约核对/验证/改动/产物/用量/过程/回顾全部
-// 进头部「详情」弹窗(bg_exec_retained),对话区不再渲染。
+// +待办+风险;完整回复长于结论(或含清单/枚举)时结论下留
+// 「展开完整回复」页内展开,不弹窗。契约核对/验证/改动/产物/
+// 用量/过程/回顾全部进头部「详情」弹窗(bg_exec_retained),
+// 对话区不再渲染。
 // AGENT 轮次不走这里,过程折叠/核对行保持原样不被误伤。
 
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
@@ -33,8 +36,14 @@ type foldSnap struct {
 // reportSnap 是对话区极简汇报快照:结论/产出文件清单/待办/
 // 风险进对话,其余段(核对/验证/改动/插件段/用量)只在
 // 详情弹窗折算。Conclusion 已把产出文件名链成 ada-file:N。
+// FullText 是结论下可展开的完整回复(同口径链文件),仅当
+// 完整回复长于结论展示或含清单/枚举时折算,短回复为空、
+// 不出现多余入口;FullOpen 进快照,展开态变化才触发重建
+// (快照 DeepEqual 门控,见 rkit.Bridge)。
 type reportSnap struct {
 	Conclusion string
+	FullText   string
+	FullOpen   bool
 	Outputs    []outputFileSnap
 	Todos      []string
 	RiskLines  []string
@@ -62,12 +71,133 @@ func (u *UI) reportSnapOf(sess *app.Session, m *app.Message) *reportSnap {
 		workbench = u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
 	}
 	outputs := outputFilesOf(r, workspace, workbench)
-	return &reportSnap{
-		Conclusion: linkifyConclusion(reportConclusionText(r), outputs),
+	conclusion := reportConclusionText(r)
+	snap := &reportSnap{
+		Conclusion: linkifyConclusion(conclusion, outputs),
 		Outputs:    outputs,
 		Todos:      reportTodos(r),
 		RiskLines:  reportRiskLines(r, m),
 	}
+	if full := fullReplyTextOf(m); fullReplyNeedsExpand(full, conclusion) {
+		snap.FullText = linkifyConclusion(full, outputs)
+		snap.FullOpen = u.reportOpen[fmt.Sprintf("%d:full-reply", m.ID)]
+	}
+	return snap
+}
+
+// fullReplyTextOf 取完整回复:与结论同源的正文全文(m.Text
+// 剥先回复前缀,口径同 app buildExecReport);最终正文段更长
+// 时取它(旧记录/恢复态全文可能只剩在 Parts 里)。
+func fullReplyTextOf(m *app.Message) string {
+	stripAck := func(text string) string {
+		text = strings.TrimSpace(text)
+		if ack := strings.TrimSpace(m.Ack); ack != "" && !m.AckFallback &&
+			strings.HasPrefix(text, ack) {
+			text = strings.TrimSpace(strings.TrimPrefix(text, ack))
+		}
+		return text
+	}
+	full := stripAck(m.Text)
+	if final, ok := finalTextOf(m); ok {
+		if final = stripAck(final); len([]rune(final)) > len([]rune(full)) {
+			full = final
+		}
+	}
+	return full
+}
+
+// fullReplyNeedsExpand 判定结论下要不要留「展开完整回复」:
+// 完整回复里有结论没展示的内容(归一化后隐藏部分≥4 字,
+// 滤掉标签/标点/markdown 噪声)才留;清单/枚举被结论压成
+// 一段时即使内容都在也留,展开看原清单排版。短回复与结论
+// 等同(或结论已含清单排版)不留多余入口。
+func fullReplyNeedsExpand(full, conclusion string) bool {
+	nf := normalizeReplyText(full)
+	if nf == "" {
+		return false
+	}
+	nc := normalizeReplyText(conclusion)
+	hidden := nf
+	switch {
+	case nc != "" && strings.Contains(nf, nc):
+		hidden = strings.Replace(nf, nc, "", 1)
+	case nc != "" && strings.Contains(nc, nf):
+		hidden = ""
+	}
+	if len([]rune(hidden)) >= 4 {
+		return true
+	}
+	return hasReplyList(full) && !hasReplyList(conclusion)
+}
+
+// normalizeReplyText 归一化比对:只留字母/数字,标点、空格、
+// markdown 标记差异不算不同内容。
+func normalizeReplyText(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// hasReplyList 报告文本是否含清单/枚举(≥2 行条目):项目
+// 符号、编号(1. / 1、/ 一、,小数不是编号)、表格行。
+func hasReplyList(text string) bool {
+	n := 0
+	for _, line := range strings.Split(text, "\n") {
+		if isReplyListLine(line) {
+			n++
+			if n >= 2 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isReplyListLine(line string) bool {
+	t := strings.TrimSpace(line)
+	if t == "" {
+		return false
+	}
+	for _, p := range []string{"- ", "* ", "+ ", "• ", "· "} {
+		if strings.HasPrefix(t, p) && strings.TrimSpace(t[len(p):]) != "" {
+			return true
+		}
+	}
+	if strings.HasPrefix(t, "|") && strings.Count(t, "|") >= 2 &&
+		strings.Trim(t, "|-: ") != "" {
+		return true
+	}
+	// 编号:阿拉伯/中文数字 + 分隔符 + 内容。
+	runes := []rune(t)
+	i := 0
+	for i < len(runes) && unicode.IsDigit(runes[i]) {
+		i++
+	}
+	if i == 0 {
+		for i < len(runes) && strings.ContainsRune("一二三四五六七八九十百", runes[i]) {
+			i++
+		}
+	}
+	if i == 0 || i >= len(runes) {
+		return false
+	}
+	sep := runes[i]
+	if sep != '.' && sep != '、' && sep != ')' && sep != '）' && sep != '．' {
+		return false
+	}
+	rest := strings.TrimSpace(string(runes[i+1:]))
+	if rest == "" {
+		return false
+	}
+	// 「3.5倍」是小数不是编号。
+	if sep == '.' && unicode.IsDigit([]rune(rest)[0]) {
+		return false
+	}
+	return true
 }
 
 // reportFoldRetained 画一行折叠状态:状态点+段名+摘要+展开
@@ -182,8 +312,10 @@ func (br *transcriptBridge) robotAssistantRetained(u *UI, row messageSnap) {
 }
 
 // robotConclusionRetained 是完成后的极简结论:结论一段无标题
-// (产出文件名内联链接,单击打开/右键文件菜单)+产出文件
-// 清单+待办一行、风险逐行(用户要行动的留在对话),其余进详情。
+// (产出文件名内联链接,单击打开/右键文件菜单)+完整回复
+// 展开入口(长于结论/含清单时,页内展开完整 Markdown,可
+// 收起,不弹窗)+产出文件清单+待办一行、风险逐行(用户要
+// 行动的留在对话),其余进详情。
 func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 	tk := br.Tk
 	snap := row.Report
@@ -195,6 +327,23 @@ func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 		if snap.Conclusion != "" {
 			markdownRetained(tk, snap.Conclusion,
 				u.conclusionProps(br.hostCtx, snap.Outputs))
+		}
+		if snap.FullText != "" {
+			label := "展开完整回复 ›"
+			if snap.FullOpen {
+				label = "收起完整回复 ‹"
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).
+				Children(func() {
+					textActionRetained(tk, label, false, func() {
+						u.toggleReportOpen(row.ID, "full-reply")
+						br.inv()
+					})
+				})
+			if snap.FullOpen {
+				markdownRetained(tk, snap.FullText,
+					u.conclusionProps(br.hostCtx, snap.Outputs))
+			}
 		}
 		br.outputListRetained(u, row.ID, snap.Outputs)
 		if len(snap.Todos) > 0 {
