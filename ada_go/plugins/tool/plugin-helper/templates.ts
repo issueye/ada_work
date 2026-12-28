@@ -71,7 +71,7 @@ export function manifestOf(shape: ScaffoldShape, v: TemplateVars): Record<string
       ...base,
       kind: "ts",
       entry: "plugin.ts",
-      inject: { required: ["tools"] },
+      inject: { required: ["tools", "fs"] },
       host: ["fs"],
       assets: [v.asset],
     }

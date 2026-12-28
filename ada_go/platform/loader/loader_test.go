@@ -171,3 +171,21 @@ func TestCollectSources(t *testing.T) {
 		}
 	}
 }
+
+// host 命名空间进可选 inject:服务后装配时插件跟随 epoch 重载,
+// 清单只声明 host、没写 inject 也成立(project-board 真机事故)。
+func TestTSHostNamespaceOptionalInject(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "plugin.ts"), []byte(tsPlugin), 0o644); err != nil {
+		t.Fatalf("写源码失败: %v", err)
+	}
+	lookup := loader.Lookup(loader.Options{})
+	p, err := lookup(&plugin.Manifest{ID: "ts-host", Kind: "ts", Version: "0.1.0", Entry: "plugin.ts", Dir: dir, Host: []string{"fs", "*"}})
+	if err != nil {
+		t.Fatalf("装载失败: %v", err)
+	}
+	optional := strings.Join(p.Inject().Optional, ",")
+	if !strings.Contains(optional, "fs") || !strings.Contains(optional, hostmod.ServiceName) || strings.Contains(optional, "*") {
+		t.Fatalf("host 命名空间应进可选 inject(不含 *): %s", optional)
+	}
+}

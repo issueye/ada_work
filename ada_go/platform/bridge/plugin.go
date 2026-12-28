@@ -466,6 +466,32 @@ func bridgePermissions(ctx contract.Context, session *pluginhost.Session) jsrt.P
 	return perms
 }
 
+// unresolvedHostHint 把「无法解析 ada:<ns>」翻译成可行动的原因:
+// 清单 host 没声明该命名空间,或同名服务缺席(preset 没启用提供者)。
+// jsrt 的原始错误只说解析失败,作者无从判断该改清单还是改 preset。
+func unresolvedHostHint(err error, allow []string, lookup pluginhost.ServiceLookup) string {
+	msg := err.Error()
+	i := strings.Index(msg, `无法解析 "ada:`)
+	if i < 0 {
+		return ""
+	}
+	rest := msg[i+len(`无法解析 "ada:`):]
+	j := strings.IndexByte(rest, '"')
+	if j <= 0 {
+		return ""
+	}
+	ns := rest[:j]
+	if !pluginhost.Allowed(allow, ns) {
+		return fmt.Sprintf(";清单 host 未声明 %q,补上 host:[%q] 后重新装配", ns, ns)
+	}
+	if lookup != nil {
+		if _, ok := lookup(ns); !ok {
+			return fmt.Sprintf(";host 已声明 %q 但同名服务缺席,确认 preset 已启用提供 %q 服务的插件", ns, ns)
+		}
+	}
+	return fmt.Sprintf(";host 已声明 %q 且同名服务在场,模块仍不可用(贡献者未注册或可用性判定拒绝)", ns)
+}
+
 // Apply 装配 JS 运行时,调用入口模块的 apply(ctx, cfg),再提交暂存的 provide/emit。
 func (p *Plugin) Apply(ctx contract.Context, cfg contract.Config) (contract.Dispose, error) {
 	// kernel.Apply 的签名没有 context(M1 冻结),这里用一个有界预算兜底。
@@ -700,7 +726,7 @@ func (p *Plugin) Apply(ctx contract.Context, cfg contract.Config) (contract.Disp
 			}, p.opts.HostAllow),
 		})
 		if err != nil {
-			return nil, slotRegs{}, contract.Wrap(contract.CodeInvalid, err, "JS 插件 %s 装配失败", p.opts.Name)
+			return nil, slotRegs{}, contract.Wrap(contract.CodeInvalid, err, "JS 插件 %s 装配失败%s", p.opts.Name, unresolvedHostHint(err, p.opts.HostAllow, ctx.TryService))
 		}
 
 		// AGENTS §6.2 的入口约定:apply(ctx, config)。

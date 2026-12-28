@@ -85,6 +85,17 @@ func Lookup(opts Options) func(m *plugin.Manifest) (contract.Plugin, error) {
 			if !slices.Contains(optional, hostmod.ServiceName) && !slices.Contains(m.Inject.Required, hostmod.ServiceName) {
 				optional = append(optional, hostmod.ServiceName)
 			}
+			// host 命名空间的可用性依赖同名服务在场(ada:fs 需 fs 服务):
+			// 声明为可选 inject 只为 epoch——服务后装配/重载时本插件
+			// 跟着重载,模块表按新可用性重收集,而不是在服务缺席时
+			// Apply 失败后永久卡在 failed。清单没写 inject 也成立;
+			// 计划期顺序边由 assemble.Plan 按同一口径建立。
+			for _, ns := range m.Host {
+				if ns == "*" || slices.Contains(optional, ns) || slices.Contains(m.Inject.Required, ns) {
+					continue
+				}
+				optional = append(optional, ns)
+			}
 			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
 				Inject:       contract.Inject{Names: m.Inject.Required, Optional: optional, MinVersion: injectMinVersions(m), MaxVersion: injectMaxVersions(m)},
 				ConfigSchema: cfgSchema, HostAllow: m.Host, HostMethods: m.HostMethods, Pool: pool, CPUBudget: opts.CPUBudget,

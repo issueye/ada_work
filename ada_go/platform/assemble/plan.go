@@ -309,6 +309,19 @@ func Plan(manifests []*plugin.Manifest) *Report {
 				addEdge(ids[0], m.ID)
 			}
 		}
+		// host 命名空间的可用性依赖同名服务在场(贡献者 RequireService
+		// 如 ada:fs 需 fs 服务):清单只声明 host、没写 inject 时也要
+		// 保证提供者先装配,否则静态 import 在 Apply 期因服务缺席被
+		// 裁掉而整批回滚(project-board 真机事故)。只加顺序边不阻断:
+		// 提供者缺席/歧义时不告警不报错,模块不可用由装配期错误点名。
+		for _, ns := range m.Host {
+			if ns == "*" {
+				continue
+			}
+			if ids := providers[ns]; len(ids) == 1 && !ambiguous[ns] {
+				addEdge(ids[0], m.ID)
+			}
+		}
 	}
 
 	// Kahn 拓扑排序;ready 集合按 id 排序,保证确定性。

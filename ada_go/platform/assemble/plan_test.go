@@ -182,3 +182,19 @@ func TestPlanMechanismFor(t *testing.T) {
 		t.Fatalf("未声明 mechanismFor 不应加边: %v %v", rep.Order, rep.Err())
 	}
 }
+
+// host 命名空间顺序边:只声明 host、没写 inject 的 TS 插件,
+// 同名服务提供者必须排在它之前(ada:fs 可用性依赖 fs 服务在场,
+// 否则 Apply 期 import 被裁掉整批回滚);提供者缺席不阻断计划。
+func TestPlanHostNamespaceOrdering(t *testing.T) {
+	consumer := &plugin.Manifest{ID: "aaa-board", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts", Host: []string{"fs"}}
+	provider := mf("zzz-seam", []string{"fs"}, nil, nil)
+	rep := assemble.Plan([]*plugin.Manifest{consumer, provider})
+	if !rep.OK() || strings.Join(rep.Order, ",") != "zzz-seam,aaa-board" {
+		t.Fatalf("host 同名服务提供者应排在消费者之前: %v %v", rep.Order, rep.Err())
+	}
+	rep = assemble.Plan([]*plugin.Manifest{consumer})
+	if !rep.OK() {
+		t.Fatalf("host 提供者缺席不应阻断计划: %v", rep.Err())
+	}
+}

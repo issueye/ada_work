@@ -400,7 +400,7 @@ import 拉入全部贡献者包（`scripts/tools/hostmod-gen` 扫描
 第四批起 bridge 不再用默认注册表兜底，服务缺席时 TS 插件装配直接报错
 （`host-modules` 清单声明 `mechanismFor:["ts"]`，装配计划据此给它到全部 TS 插件加顺序边；loader 给 TS 插件声明了该服务的可选 inject 只为内核排序）；shim 在消费 TS 插件 Apply 时按注册表快照收集，
 经白名单与可用性（依赖服务是否在场，如 `ada:fs`/`ada:workspace`/`ada:ask`
-服务缺席时静态 import 失败，与迁移前一致）裁剪；dispatch 在调用时经
+服务缺席时静态 import 失败，与迁移前一致）裁剪。清单只声明 `host`、没写 `inject` 时，装配计划仍按 host 命名空间给同名服务提供者加顺序边、loader 补可选 inject 供服务后到时重载，不会因排序抢先整批回滚；`inject.required` 仍是「服务缺席就 pending」的强语义，推荐照写；dispatch 在调用时经
 `CallInfo.Services` 动态查贡献者自己的服务链，服务后装/卸载如实反映
 （缺席即报错），不留捕获旧链的僵尸引用。`ada:prompt.section` 只允许
 apply 期调用（`CallInfo.Applying`），注册的 section 随消费插件卸载撤销。
