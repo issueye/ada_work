@@ -195,7 +195,10 @@ export function apply(ctx: Ctx, config?: Config): void {
         required: ["description", "prompt"],
         properties: {
           description: { type: "string", description: "一句话任务名,用于 UI 与日志" },
-          agent: { type: "string", enum: s.names, description: "档案名;缺省 " + s.defaultAgent },
+          // 不设 enum:schema 层拒绝会让 executor 这类角色名填错
+          // 位置时只报枚举错误、任务图还记一个失败节点;handler
+          // 做别名映射与写意图校验,未知档案明示可用清单。
+          agent: { type: "string", description: "档案名(" + s.names.join("/") + ");缺省 " + s.defaultAgent + "。executor 是 role 不是档案,写任务用 execute 档案" },
           prompt: { type: "string", description: "完整任务说明;子代理看不到父对话" },
           context: { type: "string", description: "可选补充数据(片段、约束、验收标准)" },
           childSessionId: { type: "string", description: "可选:续派既有子会话的 id(上次结果里的子会话),带上下文继续,不新建" },
@@ -230,7 +233,16 @@ export function apply(ctx: Ctx, config?: Config): void {
       },
     },
     async (args: any) => {
-      let name = String((args && args.agent) || "").trim() || s.defaultAgent
+      let name = String((args && args.agent) || "").trim().toLowerCase() || s.defaultAgent
+      // 角色名误填 agent 的别名映射:executor→execute(可写执行),
+      // planner→review(规划/审查只读);目标档案不存在时落到
+      // 未知档案明示,不静默换成默认只读档案空跑。
+      const alias: Record<string, string> = { executor: "execute", planner: "review" }
+      let aliasNote = ""
+      if (!s.agents[name] && alias[name] && s.agents[alias[name]]) {
+        aliasNote = "agent=" + name + " 是模型分工角色不是档案,已映射到 " + alias[name] + " 档案。"
+        name = alias[name]
+      }
       // 批 W 派单前校验:explore 无 shell 查不了 module cache/依赖
       // 源码,任务需要时自动改 investigate;无该档案则拒绝说明,
       // 不让 explore 注定超时 600 秒无结论。
@@ -245,8 +257,36 @@ export function apply(ctx: Ctx, config?: Config): void {
           return fail("explore 档案无 shell,查不了 module cache/依赖源码;请改派 investigate 档案(当前 preset 未配置)或缩小到工作区内范围")
         }
       }
+      // 写意图 + 只读档案拦截:克隆/改文件/生成产物等任务派给
+      // 只读档案注定干不了、还会逼主轮接管重复工作。有 execute
+      // 档案自动改派并明示;没有则派发前拒绝,不后台空跑。
+      // role=executor 同样视为写意图(批量执行)。
+      const roleEarly = String((args && args.role) || "").trim().toLowerCase()
+      const writeIntent = roleEarly === "executor" ||
+        /克隆|git\s+clone|拉取项目|下载仓库|修改文件|编辑文件|写入文件|创建文件|生成文件|生成文档|修复代码|实现功能|提交代码|删除文件|移动文件|重命名|安装依赖|构建并|打包发布/i.test(taskText)
+      const allowOf = (n: string): string[] => {
+        const a = s.agents[n] && s.agents[n].tools && s.agents[n].tools!.allow
+        return Array.isArray(a) ? a : []
+      }
+      const WRITE_TOOLS = ["write_file", "edit_file", "run_shell", "background_run", "image_edit", "plugin_scaffold"]
+      const isReadonly = (n: string): boolean => {
+        const allow = allowOf(n)
+        // investigate 有 run_shell 但受 shell-guard 只读白名单约束。
+        if (n === "investigate") return true
+        if (n === "execute") return false
+        return allow.length > 0 && !allow.some((t) => WRITE_TOOLS.includes(t))
+      }
+      if (writeIntent && s.agents[name] && isReadonly(name)) {
+        if (s.agents["execute"] && !isReadonly("execute")) {
+          rerouted = (rerouted ? rerouted + " " : "") + name + " 是只读档案,干不了写任务,已自动改派 execute(可写执行)。"
+          name = "execute"
+        } else {
+          return fail(name + " 是只读档案,无法执行写任务(克隆/改文件/生成产物);当前 preset 没有可写 execute 档案,请先补 execute 档案再派,不要派只读档案空跑")
+        }
+      }
+      if (aliasNote !== "") rerouted = (rerouted ? rerouted + " " : "") + aliasNote
       const prof = s.agents[name]
-      if (!prof) return fail("未知子代理档案: " + name)
+      if (!prof) return fail("未知子代理档案: " + name + ";可用档案: " + s.names.map((n) => n + "(" + String((s.agents[n] && s.agents[n].description) || "") + ")").join("、") + "。executor/planner 是 role(模型分工)不是档案名")
       const prompt = String((args && args.prompt) || "")
       if (prompt.trim() === "") return fail("prompt 不能为空")
       let fullPrompt = prompt

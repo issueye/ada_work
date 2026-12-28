@@ -37,7 +37,7 @@ func modelRolesPreamble(b *Bot) string {
 		parts = append(parts, "规划/审查类子任务用 subagent role=\"planner\"(模型 "+planner+")")
 	}
 	if executor != "" {
-		parts = append(parts, "批量执行类子任务用 subagent role=\"executor\"(模型 "+executor+")")
+		parts = append(parts, "批量执行类子任务用 subagent agent=\"execute\" role=\"executor\"(模型 "+executor+";executor 是 role 不是档案名)")
 	}
 	return "\n【模型分工】" + strings.Join(parts, ";") +
 		"。主会话负责理解、规划与收敛汇报,不要把批量执行堆在主上下文;汇报会按模型汇总用量。"

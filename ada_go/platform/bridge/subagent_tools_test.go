@@ -372,9 +372,10 @@ func TestJSSubagentToolErrors(t *testing.T) {
 		return res
 	}
 
-	// 档案名是 schema enum:未知档案在 schema 层就被拒(与旧 Go 版同一份 schema)。
+	// 未知档案由 handler 拒绝并明示可用清单(批1 去 enum,
+	// executor 误填走别名映射,不再 schema 层硬拒)。
 	res := invoke(`{"description":"x","prompt":"y","agent":"missing"}`)
-	if res.Status != seamtools.StatusError || !strings.Contains(res.Content[0].Text, "agent") {
+	if res.Status != seamtools.StatusError || !strings.Contains(res.Content[0].Text, "可用档案") {
 		t.Fatalf("未知档案应被拒绝: %+v", res)
 	}
 	res = invoke(`{"description":"x","prompt":"   "}`)
@@ -572,4 +573,58 @@ func (g *gatedAsyncBackend) Run(ctx context.Context, req subagent.Request) (suba
 		ChildSessionID: "child-async", Status: seamtools.StatusOK, Summary: "异步结论",
 		Model: "fast", Steps: 1, Started: time.Now().UTC(), Ended: time.Now().UTC(),
 	}, nil
+}
+
+// 派发修复批1:executor 误填 agent 映射 execute;写意图派只读
+// 档案自动改派 execute;无 execute 时派发前拒绝;未知档案明示清单。
+func TestJSSubagentExecuteProfile(t *testing.T) {
+	cfg := subagentConfig()
+	cfg["agents"].(map[string]any)["execute"] = map[string]any{
+		"description": "可写执行", "prompt": "执行", "timeoutSeconds": 60,
+		"tools": map[string]any{"allow": []any{"read_file"}},
+	}
+	fake := &fakeSubagent{}
+	_, reg, sessions, _ := mountSubagentHelper(t, cfg, fake)
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub-exec"})
+	kernaltest.NoErr(t, err)
+	ctx := session.WithSession(context.Background(), sess)
+	invoke := func(args string) seamtools.Result {
+		t.Helper()
+		res, err := reg.Invoke(ctx, seamtools.CallInfo{
+			ID: "call-exec", Name: "subagent", SessionID: sess.ID(), Args: json.RawMessage(args),
+		})
+		if err != nil {
+			t.Fatalf("调用失败: %v", err)
+		}
+		return res
+	}
+	res := invoke(`{"description":"克隆 go_dao","prompt":"git clone 仓库并验证","agent":"executor","role":"executor"}`)
+	if res.Status != seamtools.StatusOK || fake.req.Agent != "execute" {
+		t.Fatalf("executor 应映射 execute: %+v req=%+v", res, fake.req)
+	}
+	res = invoke(`{"description":"克隆 go_dao","prompt":"克隆仓库到工作区"}`)
+	if res.Status != seamtools.StatusOK || fake.req.Agent != "execute" ||
+		!strings.Contains(res.Content[0].Text, "只读档案") {
+		t.Fatalf("写意图派默认只读应改派 execute 并明示: %+v req=%+v", res, fake.req)
+	}
+	res = invoke(`{"description":"x","prompt":"y","agent":"nosuch"}`)
+	if res.Status != seamtools.StatusError || !strings.Contains(res.Content[0].Text, "可用档案") {
+		t.Fatalf("未知档案应明示清单: %+v", res)
+	}
+
+	// 无 execute 档案:写任务派只读派发前拒绝,不后台空跑。
+	fake2 := &fakeSubagent{}
+	_, reg2, sessions2, _ := mountSubagentHelper(t, subagentConfig(), fake2)
+	sess2, err := sessions2.Open(context.Background(), "", session.Meta{Title: "sub-exec2"})
+	kernaltest.NoErr(t, err)
+	res, err = reg2.Invoke(session.WithSession(context.Background(), sess2), seamtools.CallInfo{
+		ID: "call-exec2", Name: "subagent", SessionID: sess2.ID(),
+		Args: json.RawMessage(`{"description":"克隆","prompt":"克隆仓库"}`),
+	})
+	if err != nil {
+		t.Fatalf("调用失败: %v", err)
+	}
+	if res.Status != seamtools.StatusError || !strings.Contains(res.Content[0].Text, "只读档案") {
+		t.Fatalf("无 execute 时写任务应拒绝: %+v", res)
+	}
 }
