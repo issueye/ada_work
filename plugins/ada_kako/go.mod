@@ -27,7 +27,7 @@ replace github.com/issueye/ada_jsrt => ../../ada_jsrt
 
 require (
 	github.com/Cyenoch/mygoicons v0.5.0 // indirect
-	github.com/MoeForge/moejs v0.1.0-alpha.11 // indirect
+	github.com/MoeForge/moejs v0.1.1 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/creack/pty v1.1.24 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
