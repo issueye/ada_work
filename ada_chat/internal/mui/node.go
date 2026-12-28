@@ -180,9 +180,19 @@ func (c *Context) runFrame() {
 	// 且焦点在它里面时,对账前先记下,对账后同样把焦点还给根,
 	// 否则焦点悬在已卸载元素上,后续 Focus() 请求会被焦点恢复
 	// 顶掉(批 E 能力栏关抽屉后 Ctrl+K 聚焦搜索失效实证)。
+	// c.seen 在 reconcile 里才填充,这里按描述树现收集本帧 key。
+	described := map[string]bool{}
+	var walk func(n *vnode)
+	walk = func(n *vnode) {
+		described[n.key] = true
+		for _, ch := range n.children {
+			walk(ch)
+		}
+	}
+	walk(root)
 	customLostFocus := false
 	for k, st := range c.states {
-		if k != "root" && !c.seen[k] && st.kind == "custom" &&
+		if k != "root" && !described[k] && st.kind == "custom" &&
 			st.el.Valid() && st.el.FocusWithin() {
 			customLostFocus = true
 			break
