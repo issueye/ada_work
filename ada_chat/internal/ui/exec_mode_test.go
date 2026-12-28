@@ -120,23 +120,23 @@ func TestRobotExecModeUI(t *testing.T) {
 			t.Fatalf("详情弹窗应显示 %q,实际: %q", want, texts)
 		}
 	}
-	if err := tt.Click("回顾下拉"); err != nil {
+	if err := tt.Click("展开回顾卡"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "本轮没有回顾记录") {
-		t.Fatalf("回顾下拉应明示无记录,实际: %q", texts)
+		t.Fatalf("回顾浮卡应明示无记录,实际: %q", texts)
 	}
-	if err := tt.Click("回顾下拉"); err != nil {
+	if err := tt.Click("收缩回顾卡"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	for _, notWant := range []string{"无可追溯证据", "无验证记录", "空段"} {
 		if strings.Contains(texts, notWant) {
-			t.Fatalf("详情下钻不应显示 %q,实际: %q", notWant, texts)
+			t.Fatalf("一级详情不应显示 %q,实际: %q", notWant, texts)
 		}
 	}
-	// 点展开契约核对:下钻内展开逐项证据,不弹窗。浮卡较矮,
+	// 点展开契约核对:详情内展开逐项证据,不弹窗。抽屉较矮,
 	// 折叠行在卡外时先滚入。
 	if r, ok := tt.Find("展开契约核对"); ok && r.Y > 520 {
 		tt.Scroll(r.X+r.W/2, 400, 0, r.Y-420)
@@ -151,7 +151,7 @@ func TestRobotExecModeUI(t *testing.T) {
 		!strings.Contains(texts, "未核对 A1") {
 		t.Fatalf("展开后应显示逐项核对: %q", texts)
 	}
-	if err := tt.Click("‹ 返回运行"); err != nil {
+	if err := tt.Click("关闭检查器"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

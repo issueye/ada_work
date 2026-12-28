@@ -70,56 +70,49 @@ export default function TodoCard(props: any) {
   }
   return (
     /* 没有计划时整张卡不渲染。
-    它现在占的是对话消息区右上角的浮动插槽 chat.overlay.top_right；宿主不再替它判断
-    「当前会话有没有计划」——那条判断本来就该归组件自己:
-    否则一个没有计划的会话会永远挂着一个「任务 0/0」的空胶囊。
+    它现在是对话区右上(窄窗左上)浮窗可收缩卡片,占 chat.overlay.top_right 槽由宿主定位;
+    宿主不再替它判断「当前会话有没有计划」——那条判断本来就该归组件自己:
+    否则一个没有计划的会话会永远挂着一个「任务 0/0」的空卡。
     条件必须写在内层:编译器不允许根元素带 a-if(a-if 会替换掉整个根)。 */
-    /* 停靠右侧:展开显示完整任务列表;收起只保留一枚靠右的 36×36 图标,
-    图标颜色随进度/进行中状态变化。 */
-    <Column class="gap-0 w-[100%] items-end">
+    /* 展开:标题+done/total+步骤清单;收缩:整宽一条标题+done/total+展开箭头。
+    收缩状态按会话记住,有新步骤只更新计数不自动弹开。 */
+    <Column class="gap-0 w-[100%]">
       <Show when={state.total > 0}>
-        <Column class="gap-0 w-[100%] items-end">
-        <Show when={state.open}>
-          <Column class="w-[100%] gap-0 rounded-md overflow-clip border border-border bg-elevated" style={{ shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
-          <Row onClick={toggle} class="py-2.5 px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">
+        <Column class="w-[100%] gap-0 rounded-lg overflow-clip border border-border bg-elevated" style={{ shadow: { y: 6, blur: 20, color: "rgba(0,0,0,0.14)" } }}>
+          <Row role="button" focusable label={state.open ? '收缩任务卡' : '展开任务卡'} onClick={toggle} class="py-2.5 px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">
             <Icon name="list-todo" class="text-[14px] text-muted" />
-            <Text class="text-[12px] font-semibold text-muted">任务</Text>
-            <Show when={state.title !== ''}>
-              <Text class="text-[12px] grow truncate min-w-0 text-tertiary">{state.title}</Text>
-            </Show>
+            <Text class="text-[13px] font-semibold text-fg">任务</Text>
+            <Text class="text-[12px] grow truncate min-w-0 text-tertiary">{state.title}</Text>
             <Text class="text-[12px]" style={{ color: progressColor() }}>{state.progress}</Text>
-            <Icon name="chevron-down" class="text-[12px] text-tertiary" />
+            <Icon name={state.open ? 'chevron-down' : 'chevron-right'} class="text-[14px] text-tertiary" />
           </Row>
-          <Divider class="text-divider" />
           <Show when={state.open}>
-            <ScrollView class="max-h-[200px]">
-            <Column class="gap-1.5 p-3">
-              <For each={state.steps} key={(step) => step.content}>
-                {(step) => (
-                  <Row class="gap-2 items-start">
-                <Show when={step.status !== 'in_progress'}>
-                  <Icon name={stepIcon(step.status)} class="text-[13px]" style={{ color: stepColor(step.status) }} />
-                </Show>
-                <Show when={step.status === 'in_progress'}>
-                  <Icon name="circle-dot" class="text-[13px]" style={{ color: stepColor(step.status) }} />
-                </Show>
-                <Text class="text-[12px] grow leading-[1.45]" style={{ color: stepTextColor(step.status) }}>{step.content}</Text>
-                <Show when={step.priority === 'high'}>
-                  <Text class="text-[12px] text-warning-text">高</Text>
-                </Show>
-              </Row>
-                )}
-              </For>
-              <Spacer class="h-[10px]" />
+            <Column class="gap-0">
+              <Divider class="text-divider" />
+              <ScrollView class="max-h-[200px]">
+                <Column class="gap-1.5 p-3">
+                  <For each={state.steps} key={(step) => step.content}>
+                    {(step) => (
+                      <Row class="gap-2 items-start">
+                        <Show when={step.status !== 'in_progress'}>
+                          <Icon name={stepIcon(step.status)} class="text-[13px]" style={{ color: stepColor(step.status) }} />
+                        </Show>
+                        <Show when={step.status === 'in_progress'}>
+                          <Icon name="circle-dot" class="text-[13px]" style={{ color: stepColor(step.status) }} />
+                        </Show>
+                        <Text class="text-[13px] grow leading-[1.45]" style={{ color: stepTextColor(step.status) }}>{step.content}</Text>
+                        <Show when={step.priority === 'high'}>
+                          <Text class="text-[12px] text-warning-text">高</Text>
+                        </Show>
+                      </Row>
+                    )}
+                  </For>
+                  <Spacer class="h-[2px]" />
+                </Column>
+              </ScrollView>
             </Column>
-          </ScrollView>
           </Show>
         </Column>
-        </Show>
-        <Show when={!state.open}>
-          <Row onClick={toggle} class="w-[36px] h-[36px] rounded-md items-center justify-center cursor-pointer border border-border bg-elevated hover:bg-fill-hover"><Icon name="list-todo" class="text-[16px] text-muted" /></Row>
-        </Show>
-      </Column>
       </Show>
     </Column>
   )

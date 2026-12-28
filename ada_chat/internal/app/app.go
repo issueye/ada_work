@@ -315,6 +315,14 @@ type Prefs struct {
 	// 落 models/(见 index_model.go);关着时 ada_index 不传
 	// --model-dir,纯 BM25 可用。
 	SemanticIndexModel bool `json:"semanticIndexModel,omitempty"`
+	// InspectorDrawerWidth 是检查器右侧抽屉拖拽调宽后记住的
+	// 宽度(DIP,钳制 320-720);0 表示默认 400。
+	InspectorDrawerWidth int `json:"inspectorDrawerWidth,omitempty"`
+	// TaskCardCollapsed/ReviewCardExpanded 是对话区任务/回顾
+	// 浮卡宿主兜底形态的收缩状态(插件卡在槽时由插件按会话
+	// 记住):任务默认展开、回顾默认收缩为一行摘要。
+	TaskCardCollapsed  bool `json:"taskCardCollapsed,omitempty"`
+	ReviewCardExpanded bool `json:"reviewCardExpanded,omitempty"`
 }
 
 // ModelSpec 是供应商下的一个模型及其运行参数。

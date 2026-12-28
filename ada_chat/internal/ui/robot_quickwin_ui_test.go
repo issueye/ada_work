@@ -63,9 +63,9 @@ func TestRobotQuickWinEntries(t *testing.T) {
 	tt.Frame()
 	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "先回复") ||
 		!strings.Contains(texts, "后台推进") || !strings.Contains(texts, "全量过程") {
-		t.Fatalf("详情下钻应含先回复与全量过程: %q", texts)
+		t.Fatalf("一级详情应含先回复与全量过程: %q", texts)
 	}
-	if err := tt.Click("‹ 返回运行"); err != nil {
+	if err := tt.Click("关闭检查器"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

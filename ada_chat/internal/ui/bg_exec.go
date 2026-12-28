@@ -1,11 +1,11 @@
 package ui
 
-// 轮次详情下钻(信息架构批3):契约/核对/验证/用量/全量
-// 过程在检查器运行页签内下钻呈现,对话区只留结论,
-// 旧详情弹窗已整删不留双路。只记来源(session/turn),每帧
-// 从 App 读最新快照,执行中实时刷新;下钻内可切换轮次,
-// 返回运行列表退出。子代理抽屉从下钻内打开、关抽屉回下钻,
-// 不弹窗套面板,深度始终 ≤1。
+// 轮次详情一级呈现(信息架构批3 下钻,抽屉三点批提到
+// 第一级):契约/核对/验证/用量/全量过程在检查器运行
+// 页签打开即见,对话区只留结论,旧详情弹窗与旧下钻层
+// 整删不留双路。只记来源(session/turn),每帧从 App 读
+// 最新快照,执行中实时刷新;步进器切换历史轮次。子代理
+// 抽屉从详情内打开、关抽屉回详情,不弹窗套面板,深度 ≤1。
 
 import (
 	"time"
@@ -13,15 +13,14 @@ import (
 	"ada_chat/internal/app"
 )
 
-// openTurnDetail 进入检查器运行页签轮次详情下钻并定位到
-// 指定轮次(状态行/异常行/运行页签入口共用)。
+// openTurnDetail 打开检查器运行页签并定位到指定轮次
+// (状态行/异常行共用;运行页签本身即一级轮次详情)。
 func (u *UI) openTurnDetail(s *app.Session, m *app.Message) {
 	if s == nil || m == nil {
 		return
 	}
 	u.openInspector(inspectorTabRun)
 	u.bgSessionID, u.bgTurn = s.ID, m.ID
-	u.detailDrill = true
 	u.bgTickAt = time.Time{}
 	// 打开时停在最新一轮才跟随新轮次;从状态行点开旧轮
 	// 不跟随,免得查看被新轮次抢走。
@@ -45,7 +44,7 @@ func (u *UI) bgSelectTurn(id int) {
 	}
 }
 
-// bgExecNow 返回下钻这一刻的会话与轮次;已被删除时返回 nil。
+// bgExecNow 返回详情选中这一刻的会话与轮次;已被删除时返回 nil。
 func (u *UI) bgExecNow() (*app.Session, *app.Message) {
 	for _, s := range u.App.Sessions {
 		if s.ID != u.bgSessionID {
@@ -88,7 +87,7 @@ func detailTurns(s *app.Session) []*app.Message {
 }
 
 // turnAnomalyTone 是一轮的异常色调:失败/验证失败=红,
-// 待核对/未完成/无验证=琥珀,无异常=0。判定与详情下钻
+// 待核对/未完成/无验证=琥珀,无异常=0。判定与详情
 // 折叠行同源(app/report_fold),徽标不另立口径。
 func turnAnomalyTone(m *app.Message) int {
 	if m == nil || m.Streaming {
@@ -126,8 +125,8 @@ func detailAnomaly(s *app.Session) (int, int) {
 	return n, worst
 }
 
-// openLatestTurnDetail 从检查器运行页签进入下钻:默认定位
-// 最新一轮(执行中的那轮优先,即最后一轮)。
+// openLatestTurnDetail 打开运行页签定位最新一轮(执行中
+// 的那轮优先,即最后一轮)。
 func (u *UI) openLatestTurnDetail(s *app.Session) {
 	turns := detailTurns(s)
 	if len(turns) == 0 {
@@ -136,7 +135,7 @@ func (u *UI) openLatestTurnDetail(s *app.Session) {
 	u.openTurnDetail(s, turns[len(turns)-1])
 }
 
-// openAnomalyDetail 从状态条异常行进入下钻:定位最新一轮
+// openAnomalyDetail 从状态条异常行打开运行页签:定位最新一轮
 // 异常(状态条口径即最新轮异常);无异常退最新轮。
 func (u *UI) openAnomalyDetail(s *app.Session) {
 	turns := detailTurns(s)
@@ -147,10 +146,4 @@ func (u *UI) openAnomalyDetail(s *app.Session) {
 		}
 	}
 	u.openLatestTurnDetail(s)
-}
-
-// closeTurnDetail 退出下钻返回运行列表,并停实时刷新链。
-func (u *UI) closeTurnDetail() {
-	u.detailDrill = false
-	u.bgTickAt = time.Time{}
 }

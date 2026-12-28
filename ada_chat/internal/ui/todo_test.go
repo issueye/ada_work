@@ -55,7 +55,7 @@ func waitNoText(t *testing.T, tt *hostui.Tester, want string) {
 }
 
 // TestTodoPanel 守住任务卡:标题、步骤、进度都来自会话的
-// Todo,由插件在 header 任务下拉渲染(右侧抽屉批)。
+// Todo,由插件在对话区右上浮卡渲染(抽屉三点批)。
 func TestTodoPanel(t *testing.T) {
 	a := baseApp(t)
 	a.Sessions[0].Todo = &app.Todo{
@@ -66,7 +66,7 @@ func TestTodoPanel(t *testing.T) {
 			{Content: "上线", Status: "pending"},
 		},
 	}
-	// 放满一屏消息:下拉面板在 header 下,卡不常驻盖正文。
+	// 放满一屏消息:浮卡在右上,不盖满正文。
 	for i := 0; i < 14; i++ {
 		a.Sessions[0].Messages = append(a.Sessions[0].Messages, &app.Message{
 			ID: i + 1, Role: app.RoleAssistant, Text: strings.Repeat("背景文字用于检查面板不透明度。", 8),
@@ -77,10 +77,6 @@ func TestTodoPanel(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
-	if err := tt.Click("任务下拉"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 	settleOverlay(tt)
 	for _, want := range []string{"任务", "发布", "写代码", "跑测试", "上线", "1/3"} {
 		waitText(t, tt, want)
@@ -88,9 +84,9 @@ func TestTodoPanel(t *testing.T) {
 	shot(t, tt, "todo-panel.png")
 }
 
-// TestTodoPanelCollapses 守住任务卡的折叠与去重:展开时
-// 步骤只由卡呈现一份(宿主不重复);点标题行收起后卡只
-// 保留一枚图标(下拉标题与进度仍在);再点图标展开。
+// TestTodoPanelCollapses 守住任务卡的收缩与去重:展开时
+// 步骤只由卡呈现一份(宿主不重复);收缩后只剩标题+计数
+// 整宽条;再展开恢复。
 func TestTodoPanelCollapses(t *testing.T) {
 	a := baseApp(t)
 	a.Sessions[0].Todo = &app.Todo{
@@ -105,10 +101,6 @@ func TestTodoPanelCollapses(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 1000, 760)
 	tt.Frame()
-	if err := tt.Click("任务下拉"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 	settleOverlay(tt)
 	waitText(t, tt, "任务")
 	// 去重:步骤只由任务卡呈现一份。
@@ -116,26 +108,28 @@ func TestTodoPanelCollapses(t *testing.T) {
 		t.Fatalf("展开时步骤应只一份,实际 %d: %v", n, tt.Texts())
 	}
 
-	if err := tt.Click("任务"); err != nil {
-		t.Fatalf("点任务标题失败: %v", err)
+	if err := tt.Click("收缩任务卡"); err != nil {
+		t.Fatalf("收缩任务卡失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if n := countText(tt, "任务"); n != 0 {
-		t.Fatalf("折叠后卡标题应消失,只留图标: %v", tt.Texts())
+	if n := countText(tt, "任务"); n != 1 {
+		t.Fatalf("收缩后应剩标题条: %v", tt.Texts())
 	}
 	if n := countText(tt, "跑测试"); n != 0 {
-		t.Fatalf("折叠后步骤应随卡收起(下拉进度仍在),实际 %d: %v",
+		t.Fatalf("收缩后步骤应隐藏(计数仍在),实际 %d: %v",
 			n, tt.Texts())
 	}
-	if _, ok := tt.Find("任务 · 本轮计划"); !ok {
-		t.Fatalf("折叠后下拉标题应在: %v", tt.Texts())
+	if !tt.HasText("1/2") {
+		t.Fatalf("收缩条应保留计数: %v", tt.Texts())
 	}
 	shot(t, tt, "todo-collapsed.png")
 
-	if err := clickSlotIcon(tt, 0); err != nil {
-		t.Fatalf("点折叠图标展开失败: %v", err)
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatalf("展开任务卡失败: %v", err)
 	}
+	tt.Frame()
+	settleOverlay(tt)
 	waitText(t, tt, "任务")
 	if n := countText(tt, "跑测试"); n != 1 {
 		t.Fatalf("再展开应恢复卡内列表一份,实际 %d: %v", n, tt.Texts())

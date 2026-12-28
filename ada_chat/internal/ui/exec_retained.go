@@ -6,7 +6,7 @@ package ui
 // 完整回复里的待办/选项/修复方向/清单等关键段默认摘录进
 // 对话区,完整回复长于结论时另留「展开完整回复」页内展开,
 // 不弹窗。契约核对/验证/改动/产物/用量/过程/回顾全部进
-// 检查器轮次详情下钻(bg_exec_retained),对话区不再渲染。
+// 检查器一级轮次详情(bg_exec_retained),对话区不再渲染。
 // AGENT 轮次不走这里,过程折叠/核对行保持原样不被误伤。
 
 import (
@@ -36,7 +36,7 @@ type foldSnap struct {
 
 // reportSnap 是对话区极简汇报快照:结论(首段多句)/关键段
 // 摘录/产出文件清单/待办/风险进对话,其余段(核对/验证/
-// 改动/插件段/用量)只在详情下钻折算。Conclusion/KeyText
+// 改动/插件段/用量)只在一级详情折算。Conclusion/KeyText
 // 已把产出文件名链成 ada-file:N。KeyText 是完整回复里待办/
 // 选项/修复方向/清单等关键段的默认摘录(极简不藏关键信息,
 // 展开完整回复时让位给全文不重复)。FullText 是结论下可
@@ -419,9 +419,9 @@ func (br *transcriptBridge) reportFoldRetained(u *UI, msgID int, f *foldSnap) {
 
 // robotAssistantRetained 画机器人模式轮次(批1 极简):执行中
 // 先回复+冒泡+状态一行;完成后只结论+待办+风险(+失败一行)。
-// 先回复折叠行/汇报卡头/查看过程已整删,全量在检查器下钻。
+// 先回复折叠行/汇报卡头/查看过程已整删,全量在检查器一级详情。
 // 子代理/后台状态行即 robotStatusRowRetained,数据在
-// messageSnap.StatusLabel,点击直达本轮详情下钻。
+// messageSnap.StatusLabel,点击直达本轮一级详情。
 func (br *transcriptBridge) robotAssistantRetained(u *UI, row messageSnap) {
 	tk := br.Tk
 	if row.Streaming && row.Ack != "" {
@@ -537,7 +537,7 @@ func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 
 // robotStatusRowRetained 是执行中状态行(批3 收敛为一行
 // 入口):状态点+后台规模一行+「在检查器查看 ›」,整行可点
-// 直达检查器运行页签本轮详情下钻;活动/已用时/停止在
+// 直达检查器运行页签本轮一级详情;活动/已用时/停止在
 // 头部下状态条,不重复。
 func (br *transcriptBridge) robotStatusRowRetained(u *UI, row messageSnap) {
 	tk := br.Tk

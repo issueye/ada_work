@@ -103,7 +103,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 		uiShot(t, tt, tc.name)
 	}
 
-	// 运行记录段已移除:下钻只剩恢复提示与一键恢复,
+	// 运行记录段已移除:一级详情只剩恢复提示与一键恢复,
 	// 不露幂等键原文。
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
@@ -112,29 +112,25 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	if strings.Contains(texts, "运行记录") {
-		t.Fatalf("下钻不应再有运行记录段: %q", texts)
+		t.Fatalf("一级详情不应再有运行记录段: %q", texts)
 	}
 	for _, want := range []string{"一键恢复", "已停在最近恢复点"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("下钻恢复提示应显示 %q,实际: %q", want, texts)
+			t.Fatalf("一级详情恢复提示应显示 %q,实际: %q", want, texts)
 		}
 	}
 	if strings.Contains(texts, "w-0123456789abcdef") || strings.Contains(texts, "幂等键") {
-		t.Fatalf("下钻不应露幂等键原文: %q", texts)
+		t.Fatalf("一级详情不应露幂等键原文: %q", texts)
 	}
 	uiShot(t, tt, "bg-run-recovery.png")
-	if err := tt.Click("‹ 返回运行"); err != nil {
+	if err := tt.Click("关闭检查器"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
-	// 收起抽屉后点一键恢复:
+	// 关抽屉后点一键恢复:
 	// 发出带幂等键的续跑轮次，提示摘掉。
-	if err := tt.Click("» 收起"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 	if err := tt.Click("一键恢复"); err != nil {
 		t.Fatal(err)
 	}

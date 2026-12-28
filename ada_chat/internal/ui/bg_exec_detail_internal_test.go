@@ -416,9 +416,11 @@ func TestBgExecProcessTimeline(t *testing.T) {
 		}
 	}
 	proc, okP := tt.Find("全量过程")
-	tools, okT := tt.Find("最近工具 · 共 2")
-	if !okP || !okT || tools.Y <= proc.Y {
-		t.Fatalf("窄窗应单列堆叠 proc=%+v tools=%+v", proc, tools)
+	if !okP || proc.W <= 0 {
+		t.Fatalf("窄窗时间线应单列全宽 proc=%+v", proc)
+	}
+	if strings.Contains(texts, "最近工具") {
+		t.Fatalf("最近工具段已移除不应再有: %q", texts)
 	}
 	shotInternal(t, tt, "bg-exec-timeline-narrow.png")
 }

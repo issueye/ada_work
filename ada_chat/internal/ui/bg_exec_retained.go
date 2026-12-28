@@ -1,14 +1,15 @@
 package ui
 
-// 轮次详情下钻真保留式(信息架构批3):旧详情弹窗整删,
-// 正文迁入检查器运行页签下钻(抽屉单栏,分段改折叠行不
-// 挤叠)。顶部返回运行+轮次选择器可切换本会话各轮;先
+// 轮次详情真保留式(信息架构批3 下钻,抽屉三点批提到
+// 运行页签第一级):旧详情弹窗与旧下钻层整删,打开运行
+// 页签即当前轮次详情(抽屉单栏,分段改折叠行不挤叠)。
+// 标题+执行中徽标+轮次步进器切换本会话各轮;四格/先
 // 回复/契约或汇报体(结论/待办/核对验证折叠/改动产物
-// 风险/插件段/用量)/全量过程时间线/成本/任务图/子任务/
-// 统一继续单栏纵贯。最近工具/运行记录已移除,任务计划与
-// 回顾移 header 下拉,不在下钻重复。折叠开合真相在宿主
-// reportOpen,动作回调宿主(切换轮次只改 bgTurn,查看子
-// 会话开抽屉覆于检查器之上、关抽屉回下钻,深度 ≤1)。
+// 风险/插件段/用量)/全量过程时间线+筛选/成本/任务图/
+// 子任务/统一继续一级纵向滚动。最近工具/运行记录已移除,
+// 任务计划与回顾改对话区浮卡,不在此重复。折叠开合真相
+// 在宿主 reportOpen,动作回调宿主(切换轮次只改 bgTurn,
+// 查看子会话开抽屉覆于检查器之上、关抽屉回详情,深度 ≤1)。
 
 import (
 	"fmt"
@@ -53,8 +54,12 @@ type bgTurnSnap struct {
 type bgExecSnapshot struct {
 	TwoCol    bool
 	Streaming bool
-	Meta      string
-	MetaTone  int // 0 灰 1 主色 2 错误
+	// HasTurn/IsLatest:运行页签一级详情标题口径(无轮次
+	// 明示空状态;选中历史轮次标题改历史轮次详情)。
+	HasTurn  bool
+	IsLatest bool
+	Meta     string
+	MetaTone int // 0 灰 1 主色 2 错误
 	// MetaCells 元信息四格短值:状态(带点)/用时·思考占比/
 	// 工具·失败/产出文件数,横排不换行。Activity 当前活动
 	// 移出四格进活动条(执行中)。TurnIndex/TurnTotal 步进器
@@ -133,43 +138,50 @@ func (br *bgExecBridge) inv() {
 	}
 }
 
-// bgLiveInterval 是详情下钻实时刷新间隔:长工具运行期间没有
+// bgLiveInterval 是详情实时刷新间隔:长工具运行期间没有
 // 流式事件触发帧,用时/活动/工具状态靠定时帧拾取,不冻在
 // 打开那一刻。流式事件本身仍即时触发帧,定时只兜底。
 const bgLiveInterval = time.Second
 
-// prepareTurnDetail 是下钻宿主帧(prepareInspector 调用):
-// 折算快照推送;会话切换/轮次已删时退出下钻回运行列表。
-// 检查器关或不在运行页签时不折算、不排定时帧(下钻状态
-// 保留,重开检查器回下钻)。
+// prepareTurnDetail 是一级详情宿主帧(prepareInspector
+// 调用):检查器开且在运行页签时折算快照推送;选中轮次
+// 缺失/会话切换时自动定位当前会话最新一轮(打开运行页签
+// 即当前轮次详情),无轮次推空快照明示。关检查器/不在
+// 运行页签不折算、不排定时帧(选中保留,重开回原轮次)。
 func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 	br := u.bgExecBridge()
 	br.hostCtx = c
-	if !u.detailDrill {
-		u.bgTickAt = time.Time{}
-		return
-	}
-	sess, msg := u.bgExecNow()
-	if sess == nil || msg == nil ||
-		u.App.Current() == nil || u.App.Current().ID != sess.ID {
-		u.closeTurnDetail()
-		return
-	}
 	if !u.inspectorExpanded() || u.inspectorTab != inspectorTabRun {
 		u.bgTickAt = time.Time{}
 		return
 	}
+	sess := u.App.Current()
+	if sess == nil {
+		u.bgTickAt = time.Time{}
+		br.Push(&bgExecSnapshot{}, tk)
+		return
+	}
+	turns := detailTurns(sess)
+	if len(turns) == 0 {
+		u.bgTickAt = time.Time{}
+		br.Push(&bgExecSnapshot{}, tk)
+		return
+	}
+	// 选中失效(换会话/轮次已删/从未选)定位最新一轮并跟随。
+	curSess, msg := u.bgExecNow()
+	if curSess == nil || msg == nil || curSess.ID != sess.ID {
+		msg = turns[len(turns)-1]
+		u.bgSessionID, u.bgTurn = sess.ID, msg.ID
+		u.bgFollow = true
+	}
 	// 跟随当前轮:停在最新一轮时新轮次开始自动跟过去;
 	// 手动切到旧轮(bgFollow=false)不打断查看。
-	if u.bgFollow {
-		if turns := detailTurns(sess); len(turns) > 0 &&
-			turns[len(turns)-1].ID != u.bgTurn {
-			u.bgTurn = turns[len(turns)-1].ID
-			msg = turns[len(turns)-1]
-		}
+	if u.bgFollow && turns[len(turns)-1].ID != u.bgTurn {
+		msg = turns[len(turns)-1]
+		u.bgTurn = msg.ID
 	}
-	// 实时刷新:下钻开着且本会话有执行中轮次时排定时帧
-	// (新轮次开始自有发送帧拾取跟随,不空转);退出清零
+	// 实时刷新:详情开着且本会话有执行中轮次时排定时帧
+	// (新轮次开始自有发送帧拾取跟随,不空转);关停清零
 	// 停链。bgTickAt 防重复链:其它帧先到不重排,定时帧
 	// 到点才续下一拍。
 	live := false
@@ -196,8 +208,11 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 	} else {
 		u.bgTickAt = time.Time{}
 	}
-	// 下钻在检查器抽屉单栏:恒单栏折叠形态。
-	br.Push(u.bgExecSnapshotOf(sess, msg, false), tk)
+	// 详情在检查器抽屉单栏:恒单栏折叠形态。
+	snap := u.bgExecSnapshotOf(sess, msg, false)
+	snap.HasTurn = true
+	snap.IsLatest = turns[len(turns)-1].ID == msg.ID
+	br.Push(snap, tk)
 	if msg.Streaming {
 		c.MarkSpinnerActive()
 	}
@@ -587,100 +602,97 @@ func reviewLinesOf(msg *app.Message) []string {
 	return lines
 }
 
-func (br *bgExecBridge) view(u *UI) {
+// runDetailView 是运行页签一级轮次详情:标题(当前/历史
+// 轮次详情)+执行中徽标+轮次步进器同行,其下四格/活动条/
+// 先回复/契约/核对/验证/改动/风险/全量过程+筛选/成本/
+// 任务图/子任务/统一继续,与运行页签共用单滚动列(本件
+// 不自带滚动与页脚,旧返回运行整删)。无轮次明示空状态。
+// 标题/徽标走绑定,步进器按钮节点稳定不逐秒重建吞点击。
+func (br *bgExecBridge) runDetailView(u *UI) {
 	tk := br.Tk
-	ui.Column().Style(s.Gap(spaceLG), s.Grow(1), s.MinHeight(0),
-		s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-		// 下钻头:返回运行列表+标题,深度 1 不弹窗。
+	ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
+		s.Justify(s.Start)).Children(func() {
 		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
 			s.NoShrink(true), s.Width(s.Fill)).Children(func() {
-			plainTextButtonRetained(tk, "‹ 返回运行", func() {
-				u.closeTurnDetail()
-				br.inv()
-			})
-			ui.Text("轮次详情").Style(s.FontSize(13),
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil && v.HasTurn &&
+					!v.IsLatest {
+					return "历史轮次详情"
+				}
+				return "当前轮次详情"
+			}).Style(s.FontSize(14),
 				s.FontWeight(s.Weight(600)), s.SingleLine(true),
+				s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.Text
 				}))
-		})
-		// 步进器+状态条(右对齐),下接元信息四格短值横排,
-		// 当前活动移出四格进下方活动条。
-		br.turnStepperView(u)
-		ui.DynamicOn(func() string {
-			v := br.Snap.Get()
-			if v == nil {
-				return ""
-			}
-			return fmt.Sprintf("%+v", v.MetaCells)
-		}, func(string) {
-			v := br.snap()
-			if v != nil {
-				statGridRetained(tk, v.MetaCells, v.TwoCol, true)
-			}
-		})
-		br.activityBarView()
-		ui.DynamicOn(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.TwoCol
-		}, func(twoCol bool) {
-			if twoCol {
-				ui.Row().Style(s.Gap(spaceXL), s.Align(s.Stretch),
-					s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-					// 左栏加宽约 57%(Grow 57:43)。
-					ui.ScrollView().Style(s.Grow(57), s.MinWidth(0),
-						s.MinHeight(0)).Children(func() {
-						ui.Column().Style(s.Gap(spaceLG),
-							s.Padding(style.Pad(0, spaceMD, 0, 0)),
-							s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-							br.leftView(u, false)
-						})
-					})
-					ui.Box().Style(s.Width(1), s.NoShrink(true),
-						rkit.Bg(tk, func(t *theme.Tokens) s.Color {
-							return t.BorderSecondary
-						}))
-					ui.ScrollView().Style(s.Grow(43), s.MinWidth(0),
-						s.MinHeight(0)).Children(func() {
-						ui.Column().Style(s.Gap(spaceLG),
-							s.Padding(style.Pad(0, spaceMD, 0, 0)),
-							s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-							br.rightView(u, false)
-						})
-					})
-				})
-				return
-			}
-			// 窄窗单栏:正文照常,成本/任务图/子任务改折叠行。
-			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
-				s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Gap(spaceLG),
-					s.Padding(style.Pad(0, spaceMD, 0, 0)),
-					s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-					br.leftView(u, true)
-					br.rightView(u, true)
-				})
-			})
-		})
-		rkit.Divider(tk)
-		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
-			s.Justify(s.End), s.NoShrink(true)).Children(func() {
 			ui.Show(func() bool {
 				v := br.Snap.Get()
 				return v != nil && v.Streaming
 			}, func() {
-				rkit.Button(tk, "停止本轮", rkit.BtnOutline, func() {
-					if u.App.StopTurn() {
-						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-							Title: "已停止本轮", Type: hostui.ToastInfo,
-						})
-					}
-					br.inv()
+				ui.Box().Style(s.Radius(6), s.NoShrink(true),
+					s.Padding(style.Pad(2, spaceLG)),
+					s.Dynamic(func() s.Attr {
+						t := tk.Get()
+						return s.Of(s.Background(t.WarningBg),
+							s.TextColor(t.WarningText))
+					})).Children(func() {
+					ui.Text("执行中").Style(s.FontSize(fontCaption),
+						s.FontWeight(s.Weight(600)),
+						s.SingleLine(true))
 				})
 			})
-			rkit.Button(tk, "返回运行", rkit.BtnOutline, func() {
-				u.closeTurnDetail()
-				br.inv()
+			ui.Box().Style(s.Grow(1), s.MinWidth(0))
+			br.turnStepperView(u)
+		})
+		br.turnStripRow(u)
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v == nil || !v.HasTurn
+		}, func() {
+			inspectorEmptyText(tk,
+				"还没有对话轮次。契约、验证、用量与全量过程会在轮次产生后出现在这里。")
+		})
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.HasTurn
+		}, func() {
+			ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
+				s.Justify(s.Start)).Children(func() {
+				ui.DynamicOn(func() string {
+					v := br.Snap.Get()
+					if v == nil {
+						return ""
+					}
+					return fmt.Sprintf("%+v", v.MetaCells)
+				}, func(string) {
+					v := br.snap()
+					if v != nil {
+						statGridRetained(tk, v.MetaCells, false, true)
+					}
+				})
+				br.activityBarView()
+				br.leftView(u, true)
+				br.rightView(u, true)
+				ui.Show(func() bool {
+					v := br.Snap.Get()
+					return v != nil && v.Streaming
+				}, func() {
+					ui.Row().Style(s.Justify(s.End),
+						s.Width(s.Fill)).Children(func() {
+						rkit.Button(tk, "停止本轮", rkit.BtnOutline,
+							func() {
+								if u.App.StopTurn() {
+									hostui.ShowToast(br.hostCtx,
+										hostui.ToastProps{
+											Title: "已停止本轮",
+											Type:  hostui.ToastInfo,
+										})
+								}
+								br.inv()
+							})
+					})
+				})
 			})
 		})
 	})
@@ -1236,8 +1248,8 @@ func processToolStateView(tk *ui.Signal[*theme.Tokens],
 	}
 }
 
-// leftView 是左栏:先回复/契约行式或汇报体/全量过程。
-// 任务计划与回顾在 header 下拉,不在此重复。
+// leftView 是详情正文:先回复/契约行式或汇报体/全量过程。
+// 任务计划与回顾改对话区浮卡,不在此重复。
 func (br *bgExecBridge) leftView(u *UI, narrow bool) {
 	tk := br.Tk
 	ui.Show(func() bool {
@@ -1638,7 +1650,7 @@ func (br *bgExecBridge) rightView(u *UI, narrow bool) {
 											d, _ := decodeSubagentDetails(
 												call.Details)
 											// 抽屉覆于检查器之上,
-											// 关抽屉回下钻。
+											// 关抽屉回详情。
 											u.openSubagent(sess.ID,
 												msg.ID, call.ID, d)
 											break
@@ -1674,9 +1686,8 @@ func (br *bgExecBridge) rightView(u *UI, narrow bool) {
 									Description: err.Error(),
 									Type:        hostui.ToastInfo,
 								})
-						} else {
-							u.closeTurnDetail()
 						}
+						// 继续成功停在一级详情跟随新轮次,不再有下钻要退。
 						br.inv()
 					})
 				})

@@ -1,12 +1,10 @@
 package ui_test
 
-// 「回顾」由内置桌面插件渲染在 overlay 插件槽:右侧抽屉
-// 批起卡在 header「回顾」下拉,点开即可看出回顾是否启用、
-// 最近结果是什么;下拉关时不悬浮遮挡消息,抽屉内没有。
+// 「回顾」由内置桌面插件渲染在 overlay 插件槽:抽屉三点
+// 批起卡是对话区右上(窄窗左上)浮窗可收缩卡片,收缩条
+// 摘要即可看出最近结果,展开看是否启用与理由;抽屉内没有。
 
 import (
-	"fmt"
-	"sort"
 	"testing"
 	"time"
 
@@ -53,42 +51,43 @@ func TestReviewPanelShowsEnabledAndLatestResult(t *testing.T) {
 		&app.Capabilities{Plugins: []string{"fs-local", "retrospect"}},
 		&app.ReviewInfo{Action: "remember", Written: 2, SkillsWritten: 1,
 			Reason: "有可复用步骤", Kinds: []string{"反思"}})
-	// 下拉关时回顾卡内容不在画面(header 只有入口)。
+	// 收缩条:标题+摘要+展开箭头,详情不常驻。
 	settleOverlay(tt)
-	if tt.HasText("已开启 · 记住 2 条") {
-		t.Fatalf("回顾下拉关时不应显示卡内容: %v", tt.Texts())
+	waitText(t, tt, "回顾")
+	waitText(t, tt, "记住 2 条 · 生成 1 个技能 · 反思")
+	if tt.HasText("最近一次回顾：记住 2 条 · 生成 1 个技能 · 反思") {
+		t.Fatalf("回顾卡收缩时不应显示详情: %v", tt.Texts())
 	}
-	if err := tt.Click("回顾下拉"); err != nil {
-		t.Fatal(err)
+	shot(t, tt, "review-panel-collapsed.png")
+	if err := tt.Click("展开回顾卡"); err != nil {
+		t.Fatalf("展开回顾卡失败: %v", err)
 	}
 	tt.Frame()
 	settleOverlay(tt)
-	// 卡收起时只显示一枚图标:状态/统计文字不常驻。
-	if tt.HasText("已开启 · 记住 2 条 · 生成 1 个技能 · 反思") {
-		t.Fatalf("回顾卡收起时不应显示状态文字(只留图标): %v", tt.Texts())
-	}
-	shot(t, tt, "review-panel-collapsed.png")
-	if err := clickSlotIcon(tt, 0); err != nil {
-		t.Fatalf("点回顾折叠图标展开失败: %v", err)
-	}
-	waitText(t, tt, "已开启 · 记住 2 条 · 生成 1 个技能 · 反思")
 	waitText(t, tt, "最近一次回顾：记住 2 条 · 生成 1 个技能 · 反思")
 	if !tt.HasText("有可复用步骤") {
 		t.Fatal("展开后应显示最近一次回顾的理由")
 	}
 
 	// 回顾结果在回合结束后才回来:修改结果后 Publish 应广播 review,
-	// 浮窗不刷新整页也能变成新数字。
+	// 浮卡不刷新整页也能变成新数字。
 	a.Sessions[0].Messages[0].Review.Written = 4
 	h.Publish(a)
-	waitText(t, tt, "已开启 · 记住 4 条 · 生成 1 个技能 · 反思")
+	waitText(t, tt, "记住 4 条 · 生成 1 个技能 · 反思")
 	shot(t, tt, "review-panel-open.png")
 
-	// 关下拉:卡内容全部消失,只剩 header 入口。
-	if err := tt.Click("回顾下拉"); err != nil {
-		t.Fatalf("关回顾下拉失败: %v", err)
+	// 收缩后新内容只更新摘要不自动弹开。
+	if err := tt.Click("收缩回顾卡"); err != nil {
+		t.Fatalf("收缩回顾卡失败: %v", err)
 	}
-	waitNoText(t, tt, "最近一次回顾：记住 4 条 · 生成 1 个技能 · 反思")
+	tt.Frame()
+	settleOverlay(tt)
+	a.Sessions[0].Messages[0].Review.Written = 5
+	h.Publish(a)
+	waitText(t, tt, "记住 5 条 · 生成 1 个技能 · 反思")
+	if tt.HasText("最近一次回顾：记住 5 条 · 生成 1 个技能 · 反思") {
+		t.Fatalf("新回顾不应自动弹开收缩卡: %v", tt.Texts())
+	}
 }
 
 func TestReviewPanelShowsDisabledAndUnknown(t *testing.T) {
@@ -103,14 +102,14 @@ func TestReviewPanelShowsDisabledAndUnknown(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, tt := reviewPanelApp(t, tc.caps, nil)
-			if err := tt.Click("回顾下拉"); err != nil {
-				t.Fatal(err)
+			settleOverlay(tt)
+			// 收缩条摘要直接报状态,不把等待连接误报未启用。
+			waitText(t, tt, tc.want)
+			if err := tt.Click("展开回顾卡"); err != nil {
+				t.Fatalf("展开回顾卡失败: %v", err)
 			}
 			tt.Frame()
 			settleOverlay(tt)
-			if err := clickSlotIcon(tt, 0); err != nil {
-				t.Fatalf("点回顾折叠图标展开失败: %v", err)
-			}
 			waitText(t, tt, tc.want)
 		})
 	}
@@ -124,9 +123,9 @@ func TestReviewPanelHiddenWithoutBot(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	settleOverlay(tt)
-	// 无机器人:header 没有回顾入口,抽屉内也没有回顾卡。
+	// 无机器人:没有回顾浮卡,抽屉内也没有回顾卡。
 	if n := countText(tt, "回顾"); n != 0 {
-		t.Fatalf("普通会话没有机器人时不应出现回顾入口/卡: 找到 %d 个「回顾」 %v", n, tt.Texts())
+		t.Fatalf("普通会话没有机器人时不应出现回顾浮卡: 找到 %d 个「回顾」 %v", n, tt.Texts())
 	}
 	openInspectorRunTab(t, tt)
 	if n := countText(tt, "回顾"); n != 0 {
@@ -134,9 +133,9 @@ func TestReviewPanelHiddenWithoutBot(t *testing.T) {
 	}
 }
 
-// TestStatusPanelsCoexistWithTodo 守住任务卡与回顾卡分别
-// 在 header 任务/回顾下拉(右侧抽屉批移出抽屉),彼此独立;
-// 计划步骤只由任务卡呈现,宿主不重复;抽屉内两卡都不在。
+// TestStatusPanelsCoexistWithTodo 守住任务卡与回顾卡同在
+// 对话区右上浮窗列(抽屉三点批),彼此独立收缩;计划步骤
+// 只由任务卡呈现,宿主不重复;打开抽屉两卡仍只浮窗一份。
 func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{
@@ -163,40 +162,40 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	settleOverlay(tt)
-	// 任务下拉:任务卡在,步骤只一份。
-	if err := tt.Click("任务下拉"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	settleOverlay(tt)
+	// 两卡同框:任务展开见步骤只一份,回顾收缩见摘要。
 	waitText(t, tt, "任务")
+	waitText(t, tt, "回顾")
+	waitText(t, tt, "记住 1 条")
 	if n := countText(tt, "写代码"); n != 1 {
 		t.Fatalf("计划步骤只应由任务卡呈现一份,实际 %d: %v", n, tt.Texts())
 	}
-	if err := tt.Click("任务下拉"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	// 回顾下拉:回顾卡在,展开看状态。
-	if err := tt.Click("回顾下拉"); err != nil {
+	// 独立收缩:任务收缩不影响回顾展开。
+	if err := tt.Click("收缩任务卡"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	settleOverlay(tt)
-	if err := clickSlotIcon(tt, 0); err != nil {
-		t.Fatal(err)
+	if tt.HasText("写代码") {
+		t.Fatalf("任务卡收缩后步骤应隐藏: %v", tt.Texts())
 	}
-	waitText(t, tt, "已开启 · 记住 1 条")
-	if err := tt.Click("回顾下拉"); err != nil {
+	if err := tt.Click("展开回顾卡"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	// 抽屉运行页签:任务/回顾卡都不在(只剩宠物等状态卡)。
-	openInspectorRunTab(t, tt)
-	if tt.HasText("写代码") || tt.HasText("已开启 ·") {
-		t.Fatalf("抽屉内不应再有任务/回顾卡: %v", tt.Texts())
+	settleOverlay(tt)
+	waitText(t, tt, "最近一次回顾：记住 1 条")
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatal(err)
 	}
-	shot(t, tt, "status-panels-header-dropdowns.png")
+	tt.Frame()
+	settleOverlay(tt)
+	waitText(t, tt, "写代码")
+	// 打开抽屉运行页签:两卡仍只浮窗一份,不进抽屉重复。
+	openInspectorRunTab(t, tt)
+	if n := countText(tt, "写代码"); n != 1 {
+		t.Fatalf("打开抽屉后步骤仍应只一份,实际 %d: %v", n, tt.Texts())
+	}
+	shot(t, tt, "status-panels-float-cards.png")
 }
 
 // settleOverlay 给插件事件与首个渲染帧留出时间。
@@ -208,26 +207,4 @@ func settleOverlay(tt *hostui.Tester) {
 		// 完成。留几毫秒真实等待，避免前一个测试的调度把首帧拖到点击之后。
 		time.Sleep(5 * time.Millisecond)
 	}
-}
-
-// clickSlotIcon 点下拉面板内插件槽第 index 枚折叠图标:
-// 折叠卡只剩 36×36 图标贴面板右缘,按无障碍树定位不
-// 写死坐标。
-func clickSlotIcon(tt *hostui.Tester, index int) error {
-	var icons []struct{ x, y float32 }
-	for _, a := range tt.AccessAll() {
-		b := a.Bounds
-		if b.W == 36 && b.H == 36 && b.X > 600 {
-			icons = append(icons, struct{ x, y float32 }{
-				b.X + b.W/2, b.Y + b.H/2})
-		}
-	}
-	sort.Slice(icons, func(i, j int) bool { return icons[i].y < icons[j].y })
-	if index < 0 || index >= len(icons) {
-		return fmt.Errorf("折叠图标只有 %d 枚,点不到第 %d 枚", len(icons), index)
-	}
-	tt.ClickAt(icons[index].x, icons[index].y)
-	tt.Advance(120 * time.Millisecond)
-	tt.Frame()
-	return nil
 }

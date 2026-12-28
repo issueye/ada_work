@@ -180,7 +180,7 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 			t.Fatalf("详情应显示 %q: %v", want, tt.Texts())
 		}
 	}
-	// 最近工具/运行记录已移除,计划不在下钻(header 任务下拉)。
+	// 最近工具/运行记录已移除,计划不在详情(对话区任务浮卡)。
 	for _, banned := range []string{"最近工具", "运行记录"} {
 		if tt.HasText(banned) {
 			t.Fatalf("详情不应再有 %q: %v", banned, tt.Texts())
@@ -189,10 +189,10 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 	if tt.HasExactText("计划 0/3") {
 		t.Fatalf("详情不应再有计划段: %v", tt.Texts())
 	}
-	// 下钻单栏:成本/任务图折叠行逐段展开。
+	// 一级详情单栏:成本/任务图折叠行逐段展开。
 	expandFold := func(label string) {
 		t.Helper()
-		// 折叠行在抽屉内可见时不滚动(滚过头会被下钻
+		// 折叠行在抽屉内可见时不滚动(滚过头会被详情
 		// 滚动区裁掉),低于抽屉底才滚入。
 		if r, ok := tt.Find(label); ok && r.Y > 560 {
 			tt.Scroll(1100, 450, 0, r.Y-400)

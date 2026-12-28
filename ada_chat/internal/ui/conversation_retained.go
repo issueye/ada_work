@@ -1,17 +1,15 @@
 package ui
 
-// 对话标题栏真保留式(批 E 第五轮):标题+模式标识+置顶标签+
-// 灰字副标题+元信息一行+对话|看板分段+任务/回顾下拉+
-// 检查器开关+对话菜单(任务/回顾移出抽屉进 header 下拉;
+// 对话标题栏真保留式(批 E 第五轮,抽屉三点批收敛):
+// 标题+模式标识+置顶标签+灰字副标题+元信息一行+对话|
+// 看板分段+检查器开关(徽标)+对话菜单,header 不再有
+// 任务/回顾(改对话区浮卡,见 status_cards.go;
 // header_action 插件槽在检查器运行页签)。宿主帧只折算
-// 快照推送;动作回调宿主原有方法,下拉/菜单单层 Popover
+// 快照推送;动作回调宿主原有方法,菜单单层 Popover
 // (深度 1),不弹窗套弹窗。窄窗 header 两行:标题行+动作行。
 
 import (
-	"fmt"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
@@ -20,7 +18,6 @@ import (
 
 	"ada_chat/internal/design"
 	"ada_chat/internal/hostui"
-	chatplugins "ada_chat/internal/plugins"
 	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
@@ -59,25 +56,9 @@ type chatHeaderSnapshot struct {
 	ShowBoard bool
 	Narrow    bool
 	Inspector headerActionSnap
-	// ShowTask/ShowReview:任务/回顾下拉(任务绑定机器人或
-	// 有计划时展示,回顾绑定机器人时展示;均移出抽屉)。
-	// TaskLabel 带进度「任务 2/3」;TodoCard/ReviewCard 表示
-	// overlay 槽任务卡/回顾卡在槽,下拉只由卡呈现,宿主
-	// 计划步骤/回顾行兜底。
-	ShowTask    bool
-	ShowReview  bool
-	TaskLabel   string
-	HasPlan     bool
-	PlanTitle   string
-	PlanDone    int
-	PlanTotal   int
-	PlanSteps   []inspectorStepSnap
-	TodoCard    bool
-	ReviewCard  bool
-	ReviewLines []string
-	Chips       []headerChipSnap
-	MetaLine    string
-	Menu        []menuItemSnap
+	Chips     []headerChipSnap
+	MetaLine  string
+	Menu      []menuItemSnap
 }
 
 type chatHeaderBridge struct {
@@ -433,7 +414,7 @@ func (br *chatHeaderBridge) headerTitleRetained(tk *ui.Signal[*theme.Tokens]) {
 }
 
 // headerActionsRetained 是 header 动作行:对话|看板分段+
-// 任务/回顾下拉+检查器开关+··· 菜单。
+// 检查器开关(徽标)+··· 菜单。
 func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center),
@@ -443,18 +424,6 @@ func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 			return v != nil && v.ShowBoard
 		}, func() {
 			br.headerSegmentRetained(u, tk)
-		})
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.ShowTask
-		}, func() {
-			br.taskDropdownRetained(u, tk)
-		})
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.ShowReview
-		}, func() {
-			br.reviewDropdownRetained(u, tk)
 		})
 		ui.DynamicOn(func() string {
 			if v := br.Snap.Get(); v != nil {
@@ -482,228 +451,6 @@ func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 				u.conversationMenuAction(br.hostCtx, key)
 				br.inv()
 			})
-	})
-}
-
-// headerDropdownRetained 是 header 下拉面板外壳:文字触发钮
-// (文案绑定)+单层 Popover 面板(点外/Esc 关闭,不占抽屉)。
-func (br *chatHeaderBridge) headerDropdownRetained(u *UI,
-	tk *ui.Signal[*theme.Tokens], name string,
-	label func() string, panel func()) {
-	open := ui.NewSignal(false)
-	// 同步开合到宿主:Esc 先关下拉不连带关抽屉。
-	ui.DynamicOn(func() bool { return open.Get() },
-		func(v bool) {
-			if u.headerDropdownsOpen == nil {
-				u.headerDropdownsOpen = map[string]bool{}
-			}
-			if u.headerDropdownsOpen[name] && !v {
-				u.headerDropdownClosedAt = time.Now()
-			}
-			u.headerDropdownsOpen[name] = v
-		})
-	trigger := ui.ButtonBase().Label(name).OnClick(func() {
-		open.Set(!open.Peek())
-	}).Style(
-		s.MinHeight(26), s.PaddingX(spaceLG), s.Radius(6),
-		s.NoShrink(true), s.Direction(s.Horizontal),
-		s.Align(s.Center), s.Justify(s.Center),
-		s.Cursor(s.CursorPointer),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			if open.Get() {
-				return s.Of(s.Background(design.SelectedSurface(t)),
-					s.TextColor(t.Text),
-					s.BorderWidth(style.Pad(1)),
-					s.BorderColor(t.BorderSecondary),
-					s.BorderStyle(s.Solid))
-			}
-			return s.Of(s.TextColor(t.TextSecondary),
-				s.Hover(s.Background(design.HoverSurface(t))))
-		}),
-	).Children(func() {
-		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true))
-	})
-	ui.PopoverBase(trigger, open, func(p ui.Element) {
-		p.Style(
-			s.Radius(8), s.Padding(spaceXL), s.Width(340),
-			s.Dynamic(func() s.Attr {
-				t := tk.Get()
-				return s.Of(s.Background(t.BgElevated),
-					s.TextColor(t.Text),
-					s.BorderWidth(style.Pad(1)),
-					s.BorderColor(t.BorderSecondary),
-					s.BorderStyle(s.Solid),
-					s.Shadow(s.BoxShadow{Y: 8, Blur: 24,
-						Color: s.Hex("#000000").Alpha(0.18)}))
-			}),
-		)
-		p.Children(panel)
-	}, ui.Placement{
-		Side: ui.SideBottom, Align: s.End, Offset: 4, EdgeMargin: 8,
-		SwallowOutside: true,
-	})
-}
-
-// taskDropdownRetained 是 header「任务」下拉:本轮计划步骤
-// (todo 卡在槽时只由卡呈现,宿主步骤兜底),不进抽屉。
-func (br *chatHeaderBridge) taskDropdownRetained(u *UI,
-	tk *ui.Signal[*theme.Tokens]) {
-	br.headerDropdownRetained(u, tk, "任务下拉", func() string {
-		if v := br.Snap.Get(); v != nil && v.TaskLabel != "" {
-			return v.TaskLabel
-		}
-		return "任务"
-	}, func() {
-		ui.DynamicOn(func() string {
-			v := br.Snap.Get()
-			if v == nil {
-				return ""
-			}
-			// 卡在槽时只认卡在槽/有无计划:步骤变化由卡
-			// 自己订阅事件更新,面板重建会重置卡折叠态。
-			if v.TodoCard {
-				return fmt.Sprintf("card|%v", v.HasPlan)
-			}
-			key := fmt.Sprintf("%v|%v|%d/%d|%s|", v.TodoCard,
-				v.HasPlan, v.PlanDone, v.PlanTotal, v.PlanTitle)
-			for _, step := range v.PlanSteps {
-				key += step.Status + "\x00" + step.Content + "\x00"
-			}
-			return key
-		}, func(string) {
-			v := br.snap()
-			ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-				s.Justify(s.Start)).Children(func() {
-				ui.Row().Style(s.Align(s.Center), s.Width(s.Fill)).
-					Children(func() {
-						ui.Text("任务 · 本轮计划").Style(
-							s.FontSize(13), s.FontWeight(s.Weight(600)),
-							s.SingleLine(true), s.Grow(1), s.MinWidth(0),
-							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-								return t.Text
-							}))
-						ui.Show(func() bool {
-							snap := br.Snap.Get()
-							return snap != nil && snap.HasPlan
-						}, func() {
-							ui.Text(func() string {
-								if snap := br.Snap.Get(); snap != nil {
-									return fmt.Sprintf("%d/%d",
-										snap.PlanDone, snap.PlanTotal)
-								}
-								return ""
-							}).Style(
-								s.FontSize(fontCaption),
-								s.SingleLine(true), s.NoShrink(true),
-								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-									return t.TextTertiary
-								}))
-						})
-					})
-				if v != nil && v.TodoCard && u.Plugins != nil {
-					u.Plugins.DrawOwnedRetained(
-						chatplugins.SlotChatOverlayTopRight,
-						todoPanelPluginID)
-					if !v.HasPlan {
-						inspectorEmptyText(tk,
-							"本会话还没有计划任务。机器人制定计划后，步骤与进度会出现在这里。")
-					}
-					return
-				}
-				if v == nil || !v.HasPlan {
-					inspectorEmptyText(tk,
-						"本会话还没有计划任务。机器人制定计划后，步骤与进度会出现在这里。")
-					return
-				}
-				if v.PlanTitle != "" {
-					ui.Text(v.PlanTitle).Style(s.FontSize(13),
-						s.FontWeight(s.Weight(600)),
-						s.SingleLine(true),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.Text
-						}))
-				}
-				for _, step := range v.PlanSteps {
-					step := step
-					ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
-						s.Width(s.Fill)).Children(func() {
-						inspectorStepIcon(tk, step.Status)
-						ui.Text(step.Content).Style(s.FontSize(13),
-							s.LineHeight(1.45), s.Grow(1), s.MinWidth(0),
-							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-								if step.Status == "completed" {
-									return t.TextSecondary
-								}
-								return t.Text
-							}))
-						ui.Text(inspectorStepStatusLabel(step.Status)).
-							Style(s.FontSize(fontCaption),
-								s.SingleLine(true), s.NoShrink(true),
-								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-									switch step.Status {
-									case "completed":
-										return t.SuccessText
-									case "in_progress":
-										return t.WarningText
-									case "blocked":
-										return t.ErrorText
-									}
-									return t.TextTertiary
-								}))
-					})
-				}
-			})
-		})
-	})
-}
-
-// reviewDropdownRetained 是 header「回顾」下拉:最新轮次
-// 回顾结果(review 卡在槽时只由卡呈现,宿主回顾行兜底)。
-func (br *chatHeaderBridge) reviewDropdownRetained(u *UI,
-	tk *ui.Signal[*theme.Tokens]) {
-	br.headerDropdownRetained(u, tk, "回顾下拉", func() string {
-		return "回顾"
-	}, func() {
-		ui.DynamicOn(func() string {
-			v := br.Snap.Get()
-			if v == nil {
-				return ""
-			}
-			// 卡在槽时回顾变化由卡自己订阅事件更新,面板
-			// 不重建(否则卡折叠态被重置)。
-			if v.ReviewCard {
-				return "card"
-			}
-			return "host|" + strings.Join(v.ReviewLines, "\x00")
-		}, func(string) {
-			v := br.snap()
-			ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-				s.Justify(s.Start)).Children(func() {
-				ui.Text("回顾").Style(s.FontSize(13),
-					s.FontWeight(s.Weight(600)), s.SingleLine(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.Text
-					}))
-				if v != nil && v.ReviewCard && u.Plugins != nil {
-					u.Plugins.DrawOwnedRetained(
-						chatplugins.SlotChatOverlayTopRight,
-						reviewPanelPluginID)
-					return
-				}
-				if v == nil || len(v.ReviewLines) == 0 {
-					inspectorEmptyText(tk, "本轮没有回顾记录（未触发或尚未返回）。")
-					return
-				}
-				for _, line := range v.ReviewLines {
-					ui.Text(line).Style(s.FontSize(13),
-						s.LineHeight(1.5),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.Text
-						}))
-				}
-			})
-		})
 	})
 }
 

@@ -1,33 +1,51 @@
-# header 回顾下拉：回顾卡
+# 对话区浮卡：任务卡与回顾卡
 
-> 状态：已实现（2026-12-16）。
+> 状态：已实现（抽屉三点批）。
 > 相关：[retrospect.md](../../ada_go/docs/retrospect.md)。
 
 ## 1. 形态
 
-回顾卡通过**桌面插件**挂在 `chat.overlay.top_right` 槽位（常量名保留历史叫法），
-在 header「回顾」下拉面板内呈现（右侧抽屉批起移出检查器抽屉；任务卡同理进
-header「任务」下拉，宠物等其余状态卡仍在检查器运行页签状态卡段）。
-卡不在槽（停用）时宿主回顾行兜底呈现最新轮次回顾结果。
+任务卡与回顾卡通过**桌面插件**挂在 `chat.overlay.top_right` 槽位
+（常量名保留历史叫法），在对话区右上浮窗列呈现（窄窗左上、在
+检查器抽屉遮罩之上仍可见），不再占 header——header 只剩
+「对话|看板 · 检查器(徽标) · ···」。卡不在槽（停用）时宿主
+计划步骤/回顾行以同形态浮卡兜底，收缩状态落 Prefs 记住
+（`taskCardCollapsed` / `reviewCardExpanded`）；插件卡在槽时
+收缩状态由插件按会话记住。两卡各自独立收缩/展开，有新内容
+只更新计数/摘要，不自动弹开。
+
+- 任务卡：标题「任务」+ done/total + 步骤清单 + 收缩；收缩为
+  整宽一条标题+计数+展开箭头。没有计划时整卡不渲染，不占浮窗。
+- 回顾卡：标题「回顾」+ 摘要（记住 N 条 · 生成 M 个技能）+
+  展开；展开看启用状态与最近一次详情。当前会话没有机器人时
+  整卡不渲染。
 
 | 插件 id | 组件 | 槽位 order | 能力 |
 |---|---|---|---|
+| `todo-panel` | `TodoCard` | 10 | `host.todo.get` |
 | `review-panel` | `ReviewCard` | 20 | `host.review.get` |
 
-清单与 `.tsx` 源码在 `ada_go/plugins/ui/review-panel/`，
-由 `ada_chat/internal/plugins/builtin.go` 的 `builtinIDs` 装载。宿主只提供只读快照，
-文案、显隐与展开状态都在插件组件里。
+清单与 `.tsx` 源码在 `ada_go/plugins/ui/todo-panel/` 与
+`ada_go/plugins/ui/review-panel/`，由
+`ada_chat/internal/plugins/builtin.go` 的 `builtinIDs` 装载。
+宿主只提供只读快照，文案、显隐与展开状态都在插件组件里；
+宿主浮卡定位与兜底形态在 `ada_chat/internal/ui/status_cards.go`。
 
-卡默认收起为一行状态条，点标题行展开详情；展开状态由插件按会话记住。
-当前会话没有机器人时整卡不渲染。
+检查器右侧抽屉左缘可左右拖拽调宽（整条拖拽带+中部点阵
+手柄，拖动浮出宽度提示，钳制 320-720 并落 Prefs
+`inspectorDrawerWidth` 记住）；宽窗入流对话重排，窄窗覆盖
+同样可拖、不盖满输入区。运行页签第一级即当前轮次详情
+（标题+执行中徽标+轮次步进器切历史轮次，其下四格/先回复/
+任务契约/契约核对/验证/改动/风险/全量过程时间线+筛选一级
+纵向滚动），旧下钻层与「返回运行」已整删。
 
-## 2. 回顾浮窗
+## 2. 回顾浮卡
 
-头部永远回答「这个机器人到底有没有在回顾」：
+收缩条摘要与展开详情共同回答「这个机器人到底有没有在回顾」：
 
-| 状态 | 条件 | 头部 |
+| 状态 | 条件 | 收缩条摘要 |
 |---|---|---|
-| 已开启 | 机器人 `Caps.Plugins` 含 `retrospect` | `已开启`，有最近结果时附摘要 |
+| 已开启 | 机器人 `Caps.Plugins` 含 `retrospect` | 有最近结果时报记住/生成摘要，否则「已开启」 |
 | 未启用 | 已收到能力清单，但没有 `retrospect` | `未启用` |
 | 等待连接 | 机器人尚未握手/还没报告能力（`Caps == nil`） | `等待连接` |
 
@@ -41,14 +59,14 @@ header「任务」下拉，宠物等其余状态卡仍在检查器运行页签�
 - `latest` 是当前会话最近一条带 `Message.Review` 的助手消息，包含消息 id、时间、
   `action`、`written`、`skillsWritten`、`kinds` 与 `reason`。
 
-消息下方的回顾行（`review-row`）记录「某一轮」；这张浮窗回答「这个机器人有没有在
+消息下方的回顾行（`review-row`）记录「某一轮」；这张浮卡回答「这个机器人有没有在
 回顾，以及最近一次是什么」。两者数据同源，但更新路径不同：回顾结果后到时由
-`NoteReview` 写消息，下一帧快照换键并广播 `review` 事件，浮窗随即可见。
+`NoteReview` 写消息，下一帧快照换键并广播 `review` 事件，浮卡随即可见。
 
 ## 3. 宿主数据通道
 
-- 服务：`host.review.get` → `ReviewStatusInfo`。
-- 事件：`review`（快照变化时广播完整状态）。
+- 服务：`host.review.get` → `ReviewStatusInfo`；`host.todo.get` → 计划快照。
+- 事件：`review` / `todo`（快照变化时广播完整状态）。
 - 快照在 `Host.Publish` 的 UI 线程上生成；插件只能读快照，不直接碰 `App`。
 - 变化键：`ReviewKey` 覆盖会话、开关、结果等字段；初次快照也会广播一次，
   保证插件装载晚于首帧时能同步。
@@ -56,8 +74,11 @@ header「任务」下拉，宠物等其余状态卡仍在检查器运行页签�
 ## 4. 验证
 
 - `plugins.TestReviewStatusSnapshot`：已开启/未启用/等待连接，取最近一条结果，换键。
-- `ui.TestReviewPanel*`：真实内置插件装载与渲染，已开启带最近结果、未启用、等待连接、
-  无机器人时隐藏。
-- `ui.TestStatusPanelsCoexistWithTodo`：任务/回顾两张浮窗同时在右上角按序叠放且不重叠。
-- `ui.TestBotSidebarShowsBotTaskSession`：任务会话挂在执行成员名下并可点开，打开后
-  仍显示「托管任务会话」只读提示。
+- `ui.TestReviewPanel*`：真实内置插件装载与渲染，收缩条摘要、展开详情、
+  新结果只更新摘要不自动弹开，未启用/等待连接，无机器人时隐藏。
+- `ui.TestStatusPanelsCoexistWithTodo`：任务/回顾两张浮卡同框独立收缩，
+  步骤只一份，打开抽屉不重复。
+- `ui.TestInspectorDrawer2Shots`：宽/窄无头截图核对设计稿
+  （`inspector-drawer2-wide.png` / `inspector-drawer2-narrow.png`）。
+- `ui.TestInspectorDrawerCollapseClose`：抽屉左缘拖拽调宽钳制
+  320-720 并落 Prefs。

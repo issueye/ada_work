@@ -202,21 +202,24 @@ type UI struct {
 	// 右侧覆盖+遮罩。默认关,开合与页签只记运行期状态;
 	// 异常/新产出只亮头部徽标,不自动弹开。
 	inspectorOpen bool
-	// headerDropdownsOpen:任务/回顾下拉展开时 Esc 先关
-	// 下拉,不连带关抽屉(下拉视图按名同步此表)。
-	headerDropdownsOpen map[string]bool
-	// headerDropdownClosedAt:下拉刚被 Esc 关掉的时刻;同帧
-	// 宿主 Esc 处理不连带关抽屉(100ms 宽限)。
-	headerDropdownClosedAt time.Time
-	inspectorTab           int
-	inspectorRetained      *inspectorBridge
+	// inspectorDrawerW 是抽屉左缘拖拽调宽的当前宽度(钳制
+	// 320-720,松手落 Prefs);inspectorDragging 拖动中浮出
+	// 宽度提示。winWidth 是最近一帧窗口宽,窄窗拖拽钳制用。
+	inspectorDrawerW  float32
+	inspectorDragging bool
+	winWidth          float32
+	inspectorTab      int
+	inspectorRetained *inspectorBridge
+	// statusCardsRetained 是任务/回顾浮卡桥(对话区右上,
+	// 窄窗左上;收缩状态插件按会话/宿主兜底落 Prefs)。
+	statusCardsRetained *statusCardsBridge
 	// routeOptionsOpen 是输入区路由 chip 的改道展开行(批3,
 	// 内联展开不弹窗);草稿/会话变化时由快照口径自然收起。
 	routeOptionsOpen bool
-	// detailDrill/bgSessionID/bgTurn 是检查器运行页签内的轮次
-	// 详情下钻(批3,详情弹窗已退役整删):只记来源每帧读最新
-	// 快照,执行中实时刷新;返回运行列表即退出下钻,深度 ≤1。
-	detailDrill bool
+	// bgSessionID/bgTurn 是检查器运行页签一级轮次详情选中
+	// 的轮次(旧下钻层整删,打开运行页签即当前轮次详情,
+	// 步进器切历史轮次):只记来源每帧读最新快照,执行中
+	// 实时刷新,深度 ≤1。
 	bgSessionID int
 	bgTurn      int
 	// bgFollow:详情停在最新一轮时跟随新轮次;手动切到旧轮
@@ -411,7 +414,7 @@ type UI struct {
 	// sidebarRetained 是侧栏+图标轨真保留式桥(批 E 第四轮,
 	// 见 sidebar_retained.go)。
 	sidebarRetained *sidebarBridge
-	// bgExecRetained 是轮次详情下钻真保留式桥(批3 迁入检查器)。
+	// bgExecRetained 是轮次详情真保留式桥(运行页签一级呈现)。
 	bgExecRetained *bgExecBridge
 	// chatHeaderRetained 是对话标题栏真保留式桥(批 E 第五轮)。
 	chatHeaderRetained *chatHeaderBridge
@@ -576,7 +579,10 @@ func New(a *app.App) *UI {
 		activeID:     a.ActiveID,
 		imageCache:   map[string]*ui.Bitmap{},
 		// switch 记住上次待创建模式,重启恢复,不每次回落机器人。
-		createMode:   app.NormalizeExecMode(a.Prefs.CreateExecMode),
+		createMode: app.NormalizeExecMode(a.Prefs.CreateExecMode),
+		// 抽屉宽度恢复上次拖拽结果,钳制 320-720。
+		inspectorDrawerW: clampInspectorDrawerW(
+			float32(a.Prefs.InspectorDrawerWidth)),
 		botExpanded:  map[int]bool{},
 		botCollapsed: map[int]bool{},
 		processOpen:  map[int]bool{},

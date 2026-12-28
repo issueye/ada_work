@@ -291,7 +291,7 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 	case u.robotTurn(sess, m):
 		// 批1 极简:对话区只先回复(执行中)/状态一行/结论+
 		// 待办+风险;过程/核对/验证/用量不折进对话快照,
-		// 全量在检查器运行页签的轮次详情下钻按轮次查看。
+		// 全量在检查器运行页签一级轮次详情按轮次查看。
 		row.Mode = "robot"
 		row.Ack = strings.TrimSpace(m.Ack)
 		row.BubbleLines = u.robotBubbleLines(m)
@@ -429,7 +429,7 @@ func retryLabelOf(r *app.RetryState) string {
 
 // robotStatusLabel 是对话内状态行一行口径(信息架构批3
 // 收敛):活动/已用时/停止归头部下状态条,本行只报后台
-// 规模(子代理活跃/排队+任务进度)并作检查器下钻入口,
+// 规模(子代理活跃/排队+任务进度)并作检查器详情入口,
 // 不与状态条重复抢位。
 func robotStatusLabel(sess *app.Session, m *app.Message) string {
 	label := "后台运行中"

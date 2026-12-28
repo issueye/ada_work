@@ -11,9 +11,10 @@ import (
 	"ada_chat/internal/app"
 )
 
-// 轮次详情下钻(批3):状态行直达检查器运行页签下钻,无详情
-// 弹窗;plan/工具流水/子任务/停止/返回运行;完成后转汇报
-// 摘要;查看子会话开抽屉覆于检查器、关抽屉回下钻,深度 ≤1。
+// 轮次详情一级呈现(批3 下钻,抽屉三点批提到第一级):
+// 状态行直达检查器运行页签当前轮次详情,无详情弹窗/下钻
+// 层;plan 浮卡/工具流水/子任务/停止;完成后转汇报摘要;
+// 查看子会话开抽屉覆于检查器、关抽屉回详情,深度 ≤1。
 func TestBgExecDialogUI(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
@@ -52,44 +53,44 @@ func TestBgExecDialogUI(t *testing.T) {
 	}{{"bg-exec-wide.png", 1280, 860}, {"bg-exec-narrow.png", 700, 860}} {
 		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
-		// 状态行点击直达检查器运行页签本轮下钻,不开弹窗。
+		// 状态行点击直达检查器运行页签本轮详情,不开弹窗。
 		if err := tt.Click("在检查器查看"); err != nil {
 			t.Fatalf("%s 点状态行: %v", tc.name, err)
 		}
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
-		if !u.inspectorOpen || !u.detailDrill {
-			t.Fatalf("%s 状态行应直达下钻 inspector=%v drill=%v", tc.name, u.inspectorOpen, u.detailDrill)
+		if !u.inspectorOpen || u.inspectorTab != inspectorTabRun {
+			t.Fatalf("%s 状态行应直达运行页签 inspector=%v tab=%d", tc.name, u.inspectorOpen, u.inspectorTab)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleDialog, "详情"); ok {
 			t.Fatalf("%s 详情弹窗应已退役,不应存在", tc.name)
 		}
 		texts := strings.Join(tt.Texts(), "\n")
 		// 设计稿行式:四格短值/活动条/契约行/分段段头;
-		// 下钻单栏子任务段折叠行,子会话入口在展开后。
-		// 计划在 header 任务下拉,最近工具/运行记录已移除。
+		// 一级详情单栏子任务段折叠行,子会话入口在展开后。
+		// 计划在对话区任务浮卡,最近工具/运行记录已移除。
 		// 状态行收敛:只报后台规模,不重复已用时/当前活动。
 		if !strings.Contains(texts, "后台运行中") {
 			t.Fatalf("%s 状态行应收为一行入口: %q", tc.name, texts)
 		}
 		want := []string{
-			"轮次详情", "‹ 返回运行", "执行中", "思考 33%",
+			"当前轮次详情", "执行中", "思考 33%",
 			"正在：抓取并分析 README",
-			"任务契约", "分析并生成技能", "任务 0/2", "抓取并分析 README",
+			"任务契约", "分析并生成技能", "0/2", "抓取并分析 README",
 			"子任务任务图 · 1",
-			"子任务 · 1", "仓库结构", "停止本轮", "返回运行",
+			"子任务 · 1", "仓库结构", "停止本轮",
 		}
 		for _, want := range want {
 			if !strings.Contains(texts, want) {
-				t.Fatalf("%s 下钻应显示 %q,实际: %q", tc.name, want, texts)
+				t.Fatalf("%s 详情应显示 %q,实际: %q", tc.name, want, texts)
 			}
 		}
 		if strings.Contains(texts, "监听") {
-			t.Fatalf("%s 下钻不应残留监听文案: %q", tc.name, texts)
+			t.Fatalf("%s 详情不应残留监听文案: %q", tc.name, texts)
 		}
-		for _, banned := range []string{"最近工具", "运行记录"} {
+		for _, banned := range []string{"最近工具", "运行记录", "返回运行", "打开轮次详情"} {
 			if strings.Contains(texts, banned) {
-				t.Fatalf("%s 下钻不应再有 %q: %q", tc.name, banned, texts)
+				t.Fatalf("%s 详情不应再有 %q: %q", tc.name, banned, texts)
 			}
 		}
 		// 单栏上下堆叠:子任务任务图段在契约之下。
@@ -99,28 +100,25 @@ func TestBgExecDialogUI(t *testing.T) {
 			t.Fatalf("%s 应能定位契约/任务图标题 okB=%v okT=%v", tc.name, okB, okT)
 		}
 		if tools.Y <= brief.Bounds.Y {
-			t.Fatalf("%s 下钻应单栏堆叠: brief=%+v graph=%+v", tc.name, brief.Bounds, tools)
+			t.Fatalf("%s 详情应单栏堆叠: brief=%+v graph=%+v", tc.name, brief.Bounds, tools)
 		}
 		uiShot(t, tt, tc.name)
-		// 返回运行列表:下钻退出,运行段恢复。
-		if err := tt.Click("‹ 返回运行"); err != nil {
-			t.Fatalf("%s 返回运行: %v", tc.name, err)
+		// 关闭检查器:详情随抽屉收起,无下钻层要先退。
+		if err := tt.Click("关闭检查器"); err != nil {
+			t.Fatalf("%s 关闭检查器: %v", tc.name, err)
 		}
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
-		if u.detailDrill {
-			t.Fatalf("%s 返回后 detailDrill 应为 false", tc.name)
+		if u.inspectorOpen {
+			t.Fatalf("%s 关闭后检查器应收起", tc.name)
 		}
-		if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "当前轮次") ||
-			!strings.Contains(texts, "打开轮次详情 ›") {
-			t.Fatalf("%s 返回应回运行列表: %q", tc.name, texts)
+		if texts := strings.Join(tt.Texts(), "\n"); strings.Contains(texts, "当前轮次详情") {
+			t.Fatalf("%s 关闭后详情不应在画面: %q", tc.name, texts)
 		}
-		// 关闭检查器,下一尺寸从状态行重新进。
-		u.inspectorOpen = false
 	}
 
-	// 查看子会话:下钻内展开子任务段开抽屉,下钻保留在
-	// 抽屉下,关抽屉回下钻,不弹窗套面板。
+	// 查看子会话:详情内展开子任务段开抽屉,详情保留在
+	// 抽屉下,关抽屉回详情,不弹窗套面板。
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	openDetailViaInspector(t, tt)
@@ -138,23 +136,23 @@ func TestBgExecDialogUI(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.detailDrill || !u.subagentUp || !u.inspectorOpen {
-		t.Fatalf("查看子会话应开抽屉且保留下钻,drill=%v subagentUp=%v inspector=%v", u.detailDrill, u.subagentUp, u.inspectorOpen)
+	if !u.subagentUp || !u.inspectorOpen {
+		t.Fatalf("查看子会话应开抽屉且保留详情,subagentUp=%v inspector=%v", u.subagentUp, u.inspectorOpen)
 	}
 	if err := tt.Click("关闭子会话抽屉"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if u.subagentUp || !u.detailDrill {
-		t.Fatalf("关抽屉应回下钻,subagentUp=%v drill=%v", u.subagentUp, u.detailDrill)
+	if u.subagentUp || !u.inspectorOpen {
+		t.Fatalf("关抽屉应回详情,subagentUp=%v inspector=%v", u.subagentUp, u.inspectorOpen)
 	}
-	if err := tt.Click("‹ 返回运行"); err != nil {
+	if err := tt.Click("关闭检查器"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 
-	// 完成后下钻转汇报摘要:经检查器重开(批1 对话区无汇报卡)。
+	// 完成后详情转汇报摘要:经检查器重开(批1 对话区无汇报卡)。
 	m := a.Sessions[0].Messages[1]
 	m.Streaming = false
 	m.Elapsed = 4 * time.Minute
@@ -168,9 +166,9 @@ func TestBgExecDialogUI(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"轮次详情", "已完成", "技能已生成", "新增 mygo-tailwind 技能", "真机验", "子任务 · 1"} {
+	for _, want := range []string{"当前轮次详情", "已完成", "技能已生成", "新增 mygo-tailwind 技能", "真机验", "子任务 · 1"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("完成下钻应显示 %q,实际: %q", want, texts)
+			t.Fatalf("完成详情应显示 %q,实际: %q", want, texts)
 		}
 	}
 	if strings.Contains(texts, "停止本轮") {
@@ -179,9 +177,9 @@ func TestBgExecDialogUI(t *testing.T) {
 	uiShot(t, tt, "bg-exec-report.png")
 }
 
-// 详情下钻实时刷新:执行中打开后排定时帧拾取新工具/活动
+// 一级详情实时刷新:执行中打开后排定时帧拾取新工具/活动
 // (长工具无流式事件也不冻),跟随最新轮,切旧轮不打断,
-// 返回运行停链。
+// 关检查器停链。
 func TestBgExecDialogLiveRefresh(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
@@ -208,8 +206,8 @@ func TestBgExecDialogLiveRefresh(t *testing.T) {
 	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.detailDrill || !u.bgFollow {
-		t.Fatalf("打开最新轮应跟随 drill=%v follow=%v", u.detailDrill, u.bgFollow)
+	if !u.inspectorOpen || !u.bgFollow {
+		t.Fatalf("打开最新轮应跟随 inspector=%v follow=%v", u.inspectorOpen, u.bgFollow)
 	}
 	if u.bgTickAt.IsZero() {
 		t.Fatal("执行中打开详情应排实时刷新定时帧")
@@ -251,13 +249,13 @@ func TestBgExecDialogLiveRefresh(t *testing.T) {
 	if u.bgTurn != 3 {
 		t.Fatalf("停跟随后不应被新轮抢走,实际 %d", u.bgTurn)
 	}
-	// 返回运行停链。
-	if err := tt.Click("‹ 返回运行"); err != nil {
+	// 关检查器停链。
+	if err := tt.Click("关闭检查器"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if u.detailDrill || !u.bgTickAt.IsZero() {
-		t.Fatalf("返回应停实时链 drill=%v tick=%v", u.detailDrill, u.bgTickAt)
+	if u.inspectorOpen || !u.bgTickAt.IsZero() {
+		t.Fatalf("关闭应停实时链 inspector=%v tick=%v", u.inspectorOpen, u.bgTickAt)
 	}
 }

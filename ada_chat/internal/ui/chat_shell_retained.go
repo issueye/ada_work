@@ -1,12 +1,13 @@
 package ui
 
-// 对话骨架真保留式(批 E 第五轮):欢迎空态、标题栏下发丝线、
-// 状态条、消息区+输入区布局、检查器右侧抽屉、回到底部
-// 浮钮。标题栏/消息流/输入区各自的 retained 视图直接挂进
-// 本骨架;宿主帧只折算各桥快照并挂本骨架一处。检查器是
-// 右侧抽屉:宽窗贴右入流对话列收窄重排,窄窗右侧覆盖+
-// 遮罩(旧浮卡拖动/缩放/胶囊整删);内容只在检查器四页签
-// 内,任务/回顾在 header 下拉。
+// 对话骨架真保留式(批 E 第五轮,抽屉三点批):欢迎空态、
+// 标题栏下发丝线、状态条、消息区+输入区布局、任务/回顾
+// 浮卡、检查器右侧抽屉、回到底部浮钮。标题栏/消息流/
+// 输入区各自的 retained 视图直接挂进本骨架;宿主帧只折算
+// 各桥快照并挂本骨架一处。检查器是右侧抽屉:左缘可拖拽
+// 调宽,宽窗贴右入流对话列收窄重排,窄窗右侧覆盖+遮罩
+// 同样可拖;内容只在检查器四页签内,任务/回顾是对话区
+// 右上(窄窗左上)浮窗可收缩卡片。
 
 import (
 	"math"
@@ -116,17 +117,10 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	br := u.chatShellBridge()
 	br.hostCtx = c
 	winW, _ := c.Size()
-	drawerW := inspectorDrawerWidth
-	if winW > 0 && winW < sidebarRailBreakpoint {
-		// 窄窗覆盖抽屉:留左侧遮罩可点关,不占满整宽。
-		drawerW = winW - 120
-		if drawerW > 560 {
-			drawerW = 560
-		}
-		if drawerW < 300 {
-			drawerW = 300
-		}
-	}
+	u.winWidth = winW
+	// 抽屉有效宽:记住的拖拽宽钳制 320-720,窄窗再钳到
+	// 窗口宽-160 留遮罩与输入区,不盖满。
+	drawerW := u.inspectorDrawerEffectiveW(winW)
 	snap := &chatShellSnapshot{
 		SidebarOpen:      u.sidebarOpen,
 		CreateLabel:      u.createButtonLabel(),
@@ -311,13 +305,16 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 				})
 				u.composerBridge().view(u)
 			})
+			// 任务/回顾浮卡:对话区右上(窄窗左上),在抽屉
+			// 遮罩之上仍可见,不占 header。
+			u.statusCardsBridge().floatView(u)
 		})
-		// 宽窗抽屉入流贴右。
+		// 宽窗抽屉入流贴右(宽度绑定,拖拽调宽对话重排)。
 		ui.Show(func() bool {
 			v := br.Snap.Get()
 			return v != nil && v.InspectorOpen && !v.InspectorNarrow
 		}, func() {
-			u.inspectorBridge().drawerView(u, inspectorDrawerWidth, false)
+			u.inspectorBridge().drawerView(u, false)
 		})
 		// 窄窗抽屉覆盖+遮罩:遮罩在 header 之下,点击关闭;
 		// 抽屉贴右,宽度随快照钳制。
@@ -349,18 +346,8 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 					return s.Width(w)
 				}),
 			).Children(func() {
-				// 宽度走外层绑定,抽屉本体填满。
-				ui.DynamicOn(func() float32 {
-					if v := br.Snap.Get(); v != nil {
-						return v.InspectorDrawerW
-					}
-					return inspectorDrawerWidth
-				}, func(w float32) {
-					if w <= 0 {
-						w = inspectorDrawerWidth
-					}
-					u.inspectorBridge().drawerView(u, w, true)
-				})
+				// 宽度走绑定不重建抽屉节点,拖拽手柄不丢捕获。
+				u.inspectorBridge().drawerView(u, true)
 			})
 		})
 	})
@@ -369,8 +356,8 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 // statusBarRetained 是头部下状态条(信息架构批1):执行中
 // 或最新轮异常时 32px 一行(状态点+活动/异常+停止本轮或
 // 查看异常),空闲不占位。活动/已用时/停止只在此承载;
-// 对话内状态行批3 收为一行下钻入口,不重复抢位。查看
-// 异常直达检查器运行页签异常轮下钻。
+// 对话内状态行批3 收为一行详情入口,不重复抢位。查看
+// 异常直达检查器运行页签异常轮一级详情。
 func (br *chatShellBridge) statusBarRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	// 文本/色调/按钮走绑定不整条重建:DynamicOn key 若用

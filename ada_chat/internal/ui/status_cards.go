@@ -1,0 +1,402 @@
+package ui
+
+// 任务/回顾浮卡(抽屉三点批):移出 header 下拉,改回对话
+// 区右上浮窗可收缩卡片(窄窗左上、抽屉遮罩之上仍可见)。
+// 任务卡标题+done/total+步骤清单+收缩,回顾卡标题+摘要+
+// 展开;各自独立收缩/展开并记住状态(插件卡在槽时由插件
+// 按会话记住,宿主兜底落 Prefs),有新内容只更新计数/摘要
+// 不自动弹开。header 只剩对话|看板·检查器· ···。
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/design"
+	"ada_chat/internal/hostui"
+	chatplugins "ada_chat/internal/plugins"
+	"ada_chat/internal/theme"
+	"ada_chat/internal/ui/rkit"
+)
+
+type statusCardsSnapshot struct {
+	// Narrow/FloatW/StatusBarOn 决定浮卡位置:宽窗右上,
+	// 窄窗左上(抽屉覆盖右侧时仍可见),状态条在时下移。
+	Narrow      bool
+	FloatW      float32
+	StatusBarOn bool
+	// ShowTask 只在有计划时出任务卡(无计划不占浮窗);
+	// TodoCard 表示插件任务卡在槽,只由卡呈现。
+	ShowTask      bool
+	PlanTitle     string
+	PlanDone      int
+	PlanTotal     int
+	PlanSteps     []inspectorStepSnap
+	TodoCard      bool
+	TaskCollapsed bool
+	// ShowReview 绑定机器人时出回顾卡;ReviewCard 表示插件
+	// 回顾卡在槽。ReviewSummary 是收缩条摘要,ReviewLines
+	// 是展开详情(宿主兜底口径)。
+	ShowReview     bool
+	ReviewSummary  string
+	ReviewLines    []string
+	ReviewCard     bool
+	ReviewExpanded bool
+}
+
+type statusCardsBridge struct {
+	*rkit.Bridge[statusCardsSnapshot]
+	hostCtx *hostui.Context
+}
+
+func (u *UI) statusCardsBridge() *statusCardsBridge {
+	if u.statusCardsRetained == nil {
+		u.statusCardsRetained = &statusCardsBridge{
+			Bridge: rkit.NewBridge[statusCardsSnapshot](),
+		}
+	}
+	return u.statusCardsRetained
+}
+
+func (br *statusCardsBridge) inv() {
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
+	}
+}
+
+func (br *statusCardsBridge) snap() *statusCardsSnapshot {
+	if v := br.Snap.Peek(); v != nil {
+		return v
+	}
+	return &statusCardsSnapshot{}
+}
+
+// prepareStatusCards 折算浮卡快照推送(视图由骨架挂载)。
+func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
+	br := u.statusCardsBridge()
+	br.hostCtx = c
+	winW, _ := c.Size()
+	snap := &statusCardsSnapshot{
+		Narrow:         winW > 0 && winW < sidebarRailBreakpoint,
+		FloatW:         300,
+		TaskCollapsed:  u.App.Prefs.TaskCardCollapsed,
+		ReviewExpanded: u.App.Prefs.ReviewCardExpanded,
+	}
+	if snap.Narrow && winW-32 < snap.FloatW {
+		snap.FloatW = winW - 32
+		if snap.FloatW < 240 {
+			snap.FloatW = 240
+		}
+	}
+	sess := u.App.Current()
+	if sess != nil {
+		snap.StatusBarOn = u.statusBarSnapshotOf(sess, c.Now()) != nil
+		bot := u.botForSession(sess)
+		if sess.Todo != nil {
+			if done, total := sess.Todo.Counts(); total > 0 {
+				snap.ShowTask = true
+				snap.PlanTitle = sess.Todo.Title
+				snap.PlanDone, snap.PlanTotal = done, total
+				for _, step := range sess.Todo.Steps {
+					snap.PlanSteps = append(snap.PlanSteps,
+						inspectorStepSnap{Content: step.Content,
+							Status: step.Status})
+				}
+			}
+		}
+		if bot != nil {
+			snap.ShowReview = true
+			if turns := detailTurns(sess); len(turns) > 0 {
+				// 回顾认最近一条有回顾结果的轮次(最新轮执行中
+				// 尚无回顾时不拿空结果盖掉上一轮)。
+				snap.ReviewLines = reviewLinesOf(turns[len(turns)-1])
+				for i := len(turns) - 1; i >= 0; i-- {
+					if turns[i].Review != nil {
+						snap.ReviewLines = reviewLinesOf(turns[i])
+						break
+					}
+				}
+			} else {
+				snap.ReviewLines = []string{"还没有对话轮次，暂无回顾。"}
+			}
+			if len(snap.ReviewLines) > 0 {
+				snap.ReviewSummary = snap.ReviewLines[0]
+			}
+		}
+		if u.Plugins != nil {
+			for _, id := range u.Plugins.SlotPluginIDs(
+				chatplugins.SlotChatOverlayTopRight) {
+				switch id {
+				case todoPanelPluginID:
+					snap.TodoCard = true
+				case reviewPanelPluginID:
+					snap.ReviewCard = true
+				}
+			}
+		}
+	}
+	br.Push(snap, tk)
+}
+
+// floatView 是浮卡列:绝对定位对话区右上(窄窗左上),在
+// 抽屉遮罩之上(z 6 > 遮罩 4/抽屉 5)仍可见可点;两卡
+// 独立收缩,新内容只更新计数不自动弹开。
+func (br *statusCardsBridge) floatView(u *UI) {
+	br.Builds++
+	tk := br.Tk
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && (v.ShowTask || v.ShowReview)
+	}, func() {
+		ui.Column().Label("任务回顾浮卡").Style(
+			s.Position(s.Absolute), s.ZIndex(6), s.Gap(spaceMD),
+			s.Justify(s.Start),
+			s.Dynamic(func() s.Attr {
+				v := br.Snap.Get()
+				w := float32(300)
+				top := float32(chatHeaderHeight + 12)
+				attrs := []s.Attr{}
+				if v != nil {
+					if v.FloatW > 0 {
+						w = v.FloatW
+					}
+					if v.Narrow {
+						top = chatHeaderHeight + 39 + 12
+						attrs = append(attrs, s.Left(16))
+					} else {
+						attrs = append(attrs, s.Right(16))
+					}
+					if v.StatusBarOn {
+						top += statusBarHeight
+					}
+				} else {
+					attrs = append(attrs, s.Right(16))
+				}
+				attrs = append(attrs, s.Width(w), s.Top(top))
+				return s.Of(attrs...)
+			}),
+		).Children(func() {
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.ShowTask
+			}, func() { br.taskCardView(u, tk) })
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.ShowReview
+			}, func() { br.reviewCardView(u, tk) })
+		})
+	})
+}
+
+// floatCardShell 是宿主兜底浮卡外壳:白底发丝边框+浮窗
+// 阴影,圆角 8(浮窗同此前口径略大于 6)。
+func floatCardShell(tk *ui.Signal[*theme.Tokens], children func()) {
+	ui.Column().Style(
+		s.Width(s.Fill), s.Justify(s.Start), s.Radius(8),
+		s.Overflow(s.Clip),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.Background(t.BgElevated), s.TextColor(t.Text),
+				s.BorderWidth(style.Pad(1)),
+				s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid),
+				s.Shadow(s.BoxShadow{Y: 6, Blur: 20,
+					Color: s.Hex("#000000").Alpha(0.14)}))
+		}),
+	).Children(children)
+}
+
+// floatCardHeader 是兜底浮卡标题行:图标+标题+右侧计数/
+// 摘要+收缩/展开箭头,整行可点切换并记住状态。
+func (br *statusCardsBridge) floatCardHeader(u *UI,
+	tk *ui.Signal[*theme.Tokens], label, title, right string,
+	expanded bool, icon *ui.SVG, onToggle func()) {
+	ui.ButtonBase().Label(label).OnClick(onToggle).Style(
+		s.Width(s.Fill), s.MinHeight(38),
+		s.Padding(style.Pad(spaceMD, spaceXL)),
+		s.Gap(spaceMD), s.Direction(s.Horizontal),
+		s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Hover(s.Background(design.HoverSurface(t)))
+		}),
+	).Children(func() {
+		ui.Icon(icon).Style(s.Width(14), s.Height(14), s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextSecondary
+			}))
+		ui.Text(title).Style(s.FontSize(13),
+			s.FontWeight(s.Weight(600)), s.SingleLine(true),
+			s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+		ui.Text(right).Style(s.FontSize(12), s.SingleLine(true),
+			s.Grow(1), s.MinWidth(0),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextTertiary
+			}))
+		chev := lucide.ChevronRight()
+		if expanded {
+			chev = lucide.ChevronDown()
+		}
+		ui.Icon(chev).Style(s.Width(14), s.Height(14), s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextTertiary
+			}))
+	})
+}
+
+func (br *statusCardsBridge) taskCardView(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
+	ui.DynamicOn(func() string {
+		v := br.Snap.Get()
+		if v == nil {
+			return ""
+		}
+		// 卡在槽时只认卡在槽/有无计划:步骤变化由卡自己
+		// 订阅事件更新,重建会重置卡收缩态。
+		if v.TodoCard {
+			return fmt.Sprintf("card|%v", v.ShowTask)
+		}
+		key := fmt.Sprintf("host|%v|%d/%d|%s|", v.TaskCollapsed,
+			v.PlanDone, v.PlanTotal, v.PlanTitle)
+		for _, step := range v.PlanSteps {
+			key += step.Status + "\x00" + step.Content + "\x00"
+		}
+		return key
+	}, func(string) {
+		v := br.snap()
+		if v.TodoCard && u.Plugins != nil {
+			u.Plugins.DrawOwnedRetained(
+				chatplugins.SlotChatOverlayTopRight,
+				todoPanelPluginID)
+			return
+		}
+		expanded := !v.TaskCollapsed
+		label := "展开任务卡"
+		if expanded {
+			label = "收缩任务卡"
+		}
+		floatCardShell(tk, func() {
+			br.floatCardHeader(u, tk, label, "任务",
+				fmt.Sprintf("%d/%d", v.PlanDone, v.PlanTotal),
+				expanded, lucide.ListTodo(), func() {
+					u.App.Prefs.TaskCardCollapsed =
+						!u.App.Prefs.TaskCardCollapsed
+					_ = u.App.SavePrefs()
+					br.inv()
+				})
+			if !expanded {
+				return
+			}
+			rkit.Divider(tk)
+			ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+				s.Justify(s.Start),
+				s.Padding(style.Pad(spaceLG, spaceXL, spaceXL, spaceXL)),
+			).Children(func() {
+				if v.PlanTitle != "" {
+					ui.Text(v.PlanTitle).Style(s.FontSize(12),
+						s.SingleLine(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+				}
+				for _, step := range v.PlanSteps {
+					step := step
+					ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
+						s.Width(s.Fill)).Children(func() {
+						inspectorStepIcon(tk, step.Status)
+						ui.Text(step.Content).Style(s.FontSize(13),
+							s.LineHeight(1.45), s.Grow(1), s.MinWidth(0),
+							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+								if step.Status == "completed" {
+									return t.TextSecondary
+								}
+								return t.Text
+							}))
+						ui.Text(inspectorStepStatusLabel(step.Status)).
+							Style(s.FontSize(fontCaption),
+								s.SingleLine(true), s.NoShrink(true),
+								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+									switch step.Status {
+									case "completed":
+										return t.SuccessText
+									case "in_progress":
+										return t.WarningText
+									case "blocked":
+										return t.ErrorText
+									}
+									return t.TextTertiary
+								}))
+					})
+				}
+			})
+		})
+	})
+}
+
+func (br *statusCardsBridge) reviewCardView(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
+	ui.DynamicOn(func() string {
+		v := br.Snap.Get()
+		if v == nil {
+			return ""
+		}
+		// 卡在槽时回顾变化由卡自己订阅事件更新,不重建
+		// (否则卡收缩态被重置)。
+		if v.ReviewCard {
+			return "card"
+		}
+		return "host|" + strconv.FormatBool(v.ReviewExpanded) +
+			"|" + strings.Join(v.ReviewLines, "\x00")
+	}, func(string) {
+		v := br.snap()
+		if v.ReviewCard && u.Plugins != nil {
+			u.Plugins.DrawOwnedRetained(
+				chatplugins.SlotChatOverlayTopRight,
+				reviewPanelPluginID)
+			return
+		}
+		expanded := v.ReviewExpanded
+		label := "展开回顾卡"
+		if expanded {
+			label = "收缩回顾卡"
+		}
+		floatCardShell(tk, func() {
+			br.floatCardHeader(u, tk, label, "回顾",
+				v.ReviewSummary, expanded, lucide.Sparkles(),
+				func() {
+					u.App.Prefs.ReviewCardExpanded =
+						!u.App.Prefs.ReviewCardExpanded
+					_ = u.App.SavePrefs()
+					br.inv()
+				})
+			if !expanded {
+				return
+			}
+			rkit.Divider(tk)
+			ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+				s.Justify(s.Start),
+				s.Padding(style.Pad(spaceLG, spaceXL, spaceXL, spaceXL)),
+			).Children(func() {
+				if len(v.ReviewLines) == 0 {
+					inspectorEmptyText(tk,
+						"本轮没有回顾记录（未触发或尚未返回）。")
+					return
+				}
+				for _, line := range v.ReviewLines {
+					ui.Text(line).Style(s.FontSize(13),
+						s.LineHeight(1.5),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.Text
+						}))
+				}
+			})
+		})
+	})
+}

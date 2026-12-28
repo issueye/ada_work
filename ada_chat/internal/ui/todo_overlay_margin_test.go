@@ -6,19 +6,15 @@ import (
 	"ada_chat/internal/app"
 )
 
-// TestTodoCardInInspectorColumn 守住任务卡在 header 任务
-// 下拉面板内的几何(右侧抽屉批移出抽屉):
-//   - 卡片填满下拉面板内容宽(340 面板减内边距);
+// TestTodoCardInInspectorColumn 守住任务浮卡几何(抽屉
+// 三点批对话区右上浮窗):
+//   - 卡片宽约 300 贴右上;
 //   - 右缘不溢出窗口右缘。
 func TestTodoCardInInspectorColumn(t *testing.T) {
 	tt := todoCardApp(t, []app.TodoStep{
 		{Content: "读代码", Status: "completed"},
 		{Content: "改实现", Status: "in_progress"},
 	})
-	if err := tt.Click("任务下拉"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 	settleOverlay(tt)
 	waitText(t, tt, "任务")
 	found := false
@@ -28,10 +24,10 @@ func TestTodoCardInInspectorColumn(t *testing.T) {
 			found = true
 		}
 		if b.X >= 700 && b.X+b.W > 1180 {
-			t.Fatalf("下拉内容不应溢出窗口右缘: %+v", b)
+			t.Fatalf("浮卡不应溢出窗口右缘: %+v", b)
 		}
 	}
 	if !found {
-		t.Fatalf("任务卡应填满下拉面板内容宽: %v", tt.AccessAll())
+		t.Fatalf("任务浮卡应约 300 宽贴右上: %v", tt.AccessAll())
 	}
 }

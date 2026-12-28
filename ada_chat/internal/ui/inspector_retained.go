@@ -1,13 +1,15 @@
 package ui
 
-// 检查器 retained 视图(右侧抽屉批):四页签恒定存在,
-// 宽窗贴右入流(对话列收窄重排不被覆盖),窄窗右侧覆盖+
-// 遮罩;旧浮卡拖动/缩放/胶囊整删。运行页签:当前轮次+
-// 状态卡(宠物等)+轮次详情/协作入口+header_action 插件
-// 槽;子代理页签:子代理列表;产出页签:产出文件清单+工作
-// 台四文件合并单滚动;能力页签:技能/工具/插件+记忆块入口
-// +panel.right 插件槽。任务/回顾不在抽屉,进 header 下拉。
-// 中性灰阶单靛蓝,不弹窗套弹窗。
+// 检查器 retained 视图(右侧抽屉批,抽屉三点批):四页签
+// 恒定存在,左缘整条拖拽带+中部点阵手柄调宽(320-720
+// 记住,拖动浮出宽度提示),宽窗贴右入流(对话列收窄重排
+// 不被覆盖),窄窗右侧覆盖+遮罩同样可拖。运行页签第一级
+// 即当前轮次详情(旧下钻层整删),其后状态卡(宠物等)+
+// 协作入口+header_action 插件槽;子代理页签:子代理列表;
+// 产出页签:产出文件清单+工作台四文件合并单滚动;能力
+// 页签:技能/工具/插件+记忆块入口+panel.right 插件槽。
+// 任务/回顾不在抽屉,改对话区浮卡。中性灰阶单靛蓝,
+// 不弹窗套弹窗。
 
 import (
 	"fmt"
@@ -29,15 +31,22 @@ import (
 // drawerView 是检查器右侧抽屉:宽窗入流贴右(对话列收窄
 // 重排),窄窗由骨架绝对定位覆盖+遮罩(overlay=true 时带
 // 阴影与左发丝线)。标题行「检查器」+收起/关闭,下接四
-// 页签与当前页签内容。宽度由骨架快照折算传入。
-func (br *inspectorBridge) drawerView(u *UI, width float32, overlay bool) {
+// 页签与当前页签内容。宽度走快照绑定(拖拽调宽不重建
+// 节点丢捕获),左缘整条拖拽带+中部点阵手柄。
+func (br *inspectorBridge) drawerView(u *UI, overlay bool) {
 	tk := br.Tk
 	ui.Column().Label("检查器抽屉").Style(
-		s.Width(width), s.NoShrink(true), s.MinHeight(0),
+		s.NoShrink(true), s.MinHeight(0),
+		s.Position(s.Relative),
 		s.Justify(s.Start), s.Overflow(s.Clip),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
+			w := inspectorDrawerWidth
+			if v := br.Snap.Get(); v != nil && v.DrawerW > 0 {
+				w = v.DrawerW
+			}
 			attrs := []s.Attr{
+				s.Width(w),
 				s.Background(t.BgElevated), s.TextColor(t.Text),
 				s.BorderWidth(style.Pad(0, 0, 0, 1)),
 				s.BorderColor(t.BorderSecondary),
@@ -52,6 +61,107 @@ func (br *inspectorBridge) drawerView(u *UI, width float32, overlay bool) {
 		}),
 	).OnClick(func() {}).Children(func() {
 		br.body(u, tk)
+		br.drawerDragHandle(u, tk)
+	})
+}
+
+// drawerDragHandle 是抽屉左缘拖拽带:整条可拖,中部点阵
+// 手柄(靛蓝点+发丝边框胶囊),拖动浮出宽度提示;宽度
+// 钳制 320-720,窄窗再钳到不盖满输入区,松手落 Prefs。
+// 手柄节点只建一次,宽度走绑定,逐帧拖动不重建丢捕获。
+func (br *inspectorBridge) drawerDragHandle(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
+	var startX, startW float32
+	dragging := false
+	ui.Box().Label("拖拽调整检查器宽度").Style(
+		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0),
+		s.Width(12), s.ZIndex(7), s.Cursor(s.CursorResizeEW),
+	).OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button == 0 {
+				dragging = true
+				u.inspectorDragging = true
+				startX = ev.Window.X
+				startW = u.inspectorDrawerEffectiveW(u.winWidth)
+				br.inv()
+			}
+		case ui.PointerMove:
+			if dragging {
+				maxW := inspectorDrawerMax
+				if u.winWidth > 0 &&
+					u.winWidth < sidebarRailBreakpoint {
+					if cap := u.winWidth - 160; cap < maxW {
+						maxW = cap
+					}
+				}
+				w := startW + startX - ev.Window.X
+				if w < inspectorDrawerMin {
+					w = inspectorDrawerMin
+				}
+				if w > maxW {
+					w = maxW
+				}
+				u.inspectorDrawerW = w
+				br.inv()
+			}
+		default:
+			if dragging {
+				dragging = false
+				u.inspectorDragging = false
+				u.persistInspectorDrawerW()
+				br.inv()
+			}
+		}
+	}).Children(func() {
+		// 中部点阵手柄:三点竖排胶囊,贴左缘居中。
+		ui.Column().Style(
+			s.Position(s.Absolute), s.Left(1),
+			s.Top(s.Percent(50)), s.TranslatePercent(0, -50),
+			s.Width(10), s.Padding(style.Pad(spaceMD, 0)),
+			s.Gap(4), s.Align(s.Center), s.Radius(5),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(
+					s.Background(t.BgElevated),
+					s.BorderWidth(style.Pad(1)),
+					s.BorderColor(t.Primary),
+					s.BorderStyle(s.Solid))
+			}),
+		).Children(func() {
+			for i := 0; i < 3; i++ {
+				ui.Box().Style(s.Width(4), s.Height(4), s.Radius(2),
+					s.NoShrink(true),
+					rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+						return t.Primary
+					}))
+			}
+		})
+	})
+	// 拖动宽度提示:手柄左侧深色小签,数值走绑定实时更新。
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.Dragging
+	}, func() {
+		ui.Box().Label("检查器宽度提示").Style(
+			s.Position(s.Absolute), s.Left(-118),
+			s.Top(s.Percent(50)), s.TranslatePercent(0, -50),
+			s.ZIndex(8), s.Radius(6), s.NoShrink(true),
+			s.Padding(style.Pad(spaceMD, spaceLG)),
+			s.Dynamic(func() s.Attr {
+				return s.Of(
+					s.Background(s.Hex("#262626")),
+					s.TextColor(s.Hex("#ffffff")))
+			}),
+		).Children(func() {
+			ui.Text(func() string {
+				w := inspectorDrawerWidth
+				if v := br.Snap.Get(); v != nil && v.DrawerW > 0 {
+					w = v.DrawerW
+				}
+				return fmt.Sprintf("↔ 拖拽调宽 %d", int(w+0.5))
+			}).Style(s.FontSize(12), s.SingleLine(true))
+		})
 	})
 }
 
@@ -92,13 +202,12 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens]) {
 		rkit.Divider(tk)
 		// 页签内容按快照 Tab 切换;四页签恒定存在,内容为空
 		// 时各自明示空状态,不藏页签。
-		ui.DynamicOn(func() string {
+		ui.DynamicOn(func() int {
 			if v := br.Snap.Get(); v != nil {
-				return strconv.Itoa(v.Tab) + "|" +
-					strconv.FormatBool(v.DetailDrill)
+				return v.Tab
 			}
-			return "0|false"
-		}, func(string) {
+			return 0
+		}, func(int) {
 			switch br.snap().Tab {
 			case inspectorTabSub:
 				br.subTab(u, tk)
@@ -107,11 +216,7 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens]) {
 			case inspectorTabCaps:
 				br.capsTab(u, tk)
 			default:
-				if br.snap().DetailDrill {
-					br.detailDrillTab(u, tk)
-				} else {
-					br.runTab(u, tk)
-				}
+				br.runTab(u, tk)
 			}
 		})
 	})
@@ -199,9 +304,12 @@ func (br *inspectorBridge) tabButton(u *UI, tk *ui.Signal[*theme.Tokens],
 	})
 }
 
-// runTab 是运行页签:当前轮次、状态卡、轮次详情与协作
-// 入口、插件动作,单滚动列;每段空状态明示。计划任务与
-// 子代理不在此(任务进 header 下拉,子代理独立页签)。
+// runTab 是运行页签:第一级即当前轮次详情(标题+执行中
+// 徽标+步进器/四格/先回复/契约/核对/验证/改动/风险/
+// 全量过程+筛选,见 bgExecBridge.runDetailView),其后
+// 状态卡/协作/插件动作,单滚动列纵贯;旧下钻层与返回
+// 运行整删。计划任务与子代理不在此(任务浮卡,子代理
+// 独立页签)。
 func (br *inspectorBridge) runTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
 		s.Width(s.Fill)).Children(func() {
@@ -209,7 +317,9 @@ func (br *inspectorBridge) runTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 			s.Justify(s.Start),
 			s.Padding(style.Pad(spaceXL, space2XL, space2XL, space2XL)),
 		).Children(func() {
-			br.runTurnSection(u, tk)
+			bg := u.bgExecBridge()
+			bg.Builds++
+			bg.runDetailView(u)
 			br.runStatusCardSection(u, tk)
 			br.runDetailSection(u, tk)
 			br.runPluginSection(u, tk)
@@ -244,72 +354,8 @@ func inspectorEmptyText(tk *ui.Signal[*theme.Tokens], text string) {
 		}))
 }
 
-// runTurnSection 是当前轮次段:轮次行/异常行走绑定,
-// 「打开轮次详情」按钮只建一次不随用时逐秒重建吞点击;
-// 结构只随有无轮次切换。
-func (br *inspectorBridge) runTurnSection(u *UI,
-	tk *ui.Signal[*theme.Tokens]) {
-	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-		s.Justify(s.Start)).Children(func() {
-		inspectorSectionHead(tk, "当前轮次", "")
-		ui.Text(func() string {
-			if v := br.Snap.Get(); v != nil {
-				return v.Run.TurnLine
-			}
-			return ""
-		}).Style(s.FontSize(13), s.LineHeight(1.5),
-			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-				return t.Text
-			}))
-		// 轮次详情入口贴当前轮次(设计稿轮次卡),窄窗
-		// sheet 首屏可达,不埋在滚动底部。异常明示不藏。
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v == nil || !v.Run.HasTurns
-		}, func() {
-			inspectorEmptyText(tk,
-				"契约、验证、用量与全量过程会在轮次产生后从这里打开。")
-		})
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.Run.HasTurns && v.Run.Anomaly > 0
-		}, func() {
-			ui.Text(func() string {
-				if v := br.Snap.Get(); v != nil {
-					return fmt.Sprintf(
-						"异常 %d 轮 · 打开详情逐轮核对", v.Run.Anomaly)
-				}
-				return ""
-			}).Style(s.FontSize(12), s.LineHeight(1.5),
-				s.Dynamic(func() s.Attr {
-					t := tk.Get()
-					if v := br.Snap.Get(); v != nil &&
-						v.Run.AnomalyTone >= 2 {
-						return s.TextColor(t.ErrorText)
-					}
-					return s.TextColor(t.WarningText)
-				}))
-		})
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.Run.HasTurns
-		}, func() {
-			ui.Row().Style(s.Justify(s.End), s.Width(s.Fill)).
-				Children(func() {
-					plainTextButtonRetained(tk, "打开轮次详情 ›",
-						func() {
-							if sess := u.App.Current(); sess != nil {
-								u.openLatestTurnDetail(sess)
-							}
-							br.inv()
-						})
-				})
-		})
-	})
-}
-
 // runStatusCardSection 是 overlay 槽状态卡段:宠物等卡在
-// 此;任务卡/回顾卡已移 header 下拉,不在此重复。检查器关
+// 此;任务卡/回顾卡已移对话区浮卡,不在此重复。检查器关
 // 时卡不出现是既定口径(桌面宠物独立窗口不受影响)。
 func (br *inspectorBridge) runStatusCardSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
@@ -421,8 +467,8 @@ func (br *inspectorBridge) subTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	})
 }
 
-// runDetailSection 是协作入口(旧头部「协作」迁入;轮次
-// 详情入口在当前轮次段)。无编排时整段不展示。
+// runDetailSection 是协作入口(旧头部「协作」迁入)。
+// 无编排时整段不展示。
 func (br *inspectorBridge) runDetailSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
@@ -542,19 +588,5 @@ func (br *inspectorBridge) capsTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 			inspectorEmptyText(tk,
 				"当前会话没有绑定机器人，暂无技能、工具与插件清单。")
 		})
-	})
-}
-
-// detailDrillTab 是运行页签轮次详情下钻(批3):复用详情
-// body 单栏纵贯,顶部返回运行;与运行列表互斥呈现,深度 1。
-func (br *inspectorBridge) detailDrillTab(u *UI,
-	tk *ui.Signal[*theme.Tokens]) {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
-		s.Justify(s.Start),
-		s.Padding(style.Pad(spaceXL, space2XL, space2XL, space2XL)),
-	).Children(func() {
-		bg := u.bgExecBridge()
-		bg.Builds++
-		bg.view(u)
 	})
 }

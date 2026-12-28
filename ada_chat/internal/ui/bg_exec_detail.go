@@ -1,6 +1,6 @@
 package ui
 
-// 轮次详情下钻设计稿:轮次步进器(‹ 第 N 轮/共 M 轮 ▾ ›)+
+// 轮次详情设计稿:轮次步进器(‹ 第 N 轮/共 M 轮 ▾ ›)+
 // 迷你状态条、元信息四格、改动文件行、用量四格表。数据只认
 // 已有记录(汇报/工具参数/用量快照),不编造;窄窗四格 2×2。
 
@@ -292,10 +292,9 @@ func statGridRetained(tk *ui.Signal[*theme.Tokens],
 	})
 }
 
-// turnStepperView 是轮次步进器:‹ 第 N 轮/共 M 轮 ▾ › + 迷你
-// 状态条(封顶 12 刻度,超出前置「…共 M 轮」;每轮一枚状态
-// 色条,当前靛蓝、失败红、异常琥珀,可点跳轮)。只有一轮
-// 时只显示状态条不占步进器。
+// turnStepperView 是轮次步进器紧凑形态:‹ 第 N 轮/共 M 轮
+// ▾ ›,与详情标题+执行中徽标同行不挤溢;迷你状态条另行
+// turnStripRow 在标题行下右对齐。只有一轮时不占步进器。
 func (br *bgExecBridge) turnStepperView(u *UI) {
 	tk := br.Tk
 	ui.Show(func() bool {
@@ -304,7 +303,7 @@ func (br *bgExecBridge) turnStepperView(u *UI) {
 	}, func() {
 		ui.Row().Style(
 			s.Gap(spaceLG), s.Align(s.Center), s.NoShrink(true),
-			s.Width(s.Fill), s.Justify(s.End),
+			s.Justify(s.End),
 		).Children(func() {
 			ui.Show(func() bool {
 				v := br.Snap.Get()
@@ -329,6 +328,23 @@ func (br *bgExecBridge) turnStepperView(u *UI) {
 					})
 				})
 			})
+		})
+	})
+}
+
+// turnStripRow 是迷你状态条行:标题行下右对齐,封顶 12
+// 刻度,超出前置「…共 M 轮」;每轮一枚状态色条,当前
+// 靛蓝、失败红、异常琥珀,可点跳轮。
+func (br *bgExecBridge) turnStripRow(u *UI) {
+	tk := br.Tk
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.TurnTotal > 1
+	}, func() {
+		ui.Row().Style(
+			s.Gap(spaceLG), s.Align(s.Center), s.NoShrink(true),
+			s.Width(s.Fill), s.Justify(s.End),
+		).Children(func() {
 			ui.Show(func() bool {
 				v := br.Snap.Get()
 				return v != nil && v.TurnTotal > bgStripCap

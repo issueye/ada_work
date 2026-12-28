@@ -2,9 +2,9 @@ package ui_test
 
 // 任务面板在 chat.overlay.top_right 插件槽(槽常量不变)。
 //
-// 右侧抽屉批:任务卡移出抽屉进 header「任务」下拉,只画
-// todo 卡且步骤只由卡呈现(宿主不重复);下拉关时卡不出现,
-// 没有计划时整卡自隐、宿主明示空状态。
+// 抽屉三点批:任务卡移出 header 改对话区右上浮窗可收缩
+// 卡片,只画 todo 卡且步骤只由卡呈现(宿主不重复);没有
+// 计划时整卡自隐不占浮窗。
 
 import (
 	"testing"
@@ -36,8 +36,8 @@ func todoCardApp(t *testing.T, steps []app.TodoStep) *hostui.Tester {
 }
 
 // openInspectorRunTab 打开检查器(默认运行页签)并等插件
-// 槽卡渲染(宠物等状态卡在运行页签;任务/回顾卡在 header
-// 下拉,不在此)。
+// 槽卡渲染(宠物等状态卡在运行页签;任务/回顾卡是对话区
+// 浮卡,不在抽屉内重复)。
 func openInspectorRunTab(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	if err := tt.Click("检查器"); err != nil {
@@ -53,63 +53,53 @@ func openInspectorRunTab(t *testing.T, tt *hostui.Tester) {
 // 「…指派任务」,子串匹配会让「任务」永远"存在",断言无论怎么写都会假通过。
 func TestTodoCardHiddenWithoutPlan(t *testing.T) {
 	tt := todoCardApp(t, nil)
-	for i := 0; i < 20; i++ {
-		tt.Advance(10e6) // 10ms
-		tt.Frame()
-	}
-	// header 有「任务」下拉入口,但卡内容不在画面。
-	if tt.HasText("本会话还没有计划任务") {
-		t.Fatalf("下拉关时不应出现任务面板内容: %v", tt.Texts())
-	}
-	if err := tt.Click("任务下拉"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 	settleOverlay(tt)
-	// 无计划:卡自隐,宿主明示空状态,不画步骤。
-	waitText(t, tt, "任务 · 本轮计划")
-	if !tt.HasText("本会话还没有计划任务") {
-		t.Fatalf("无计划时下拉应明示空状态: %v", tt.Texts())
+	// 无计划:任务浮卡整卡自隐,不占浮窗、不明示空状态卡。
+	if n := countText(tt, "任务"); n != 0 {
+		t.Fatalf("无计划时不应出现任务浮卡: %v", tt.Texts())
+	}
+	if tt.HasText("本会话还没有计划任务") {
+		t.Fatalf("无计划时不应出现任务空状态卡: %v", tt.Texts())
 	}
 }
 
-// TestTodoCardShownWithPlan 守住反向:有计划时仍然要显示,进度也要对。
+// TestTodoCardShownWithPlan 守住反向:有计划时浮卡在对话区
+// 右上,进度对,步骤只一份;独立收缩为标题+计数条,展开
+// 恢复;打开抽屉步骤仍只浮卡一份不进抽屉重复。
 func TestTodoCardShownWithPlan(t *testing.T) {
 	tt := todoCardApp(t, []app.TodoStep{
 		{Content: "读代码", Status: "completed"},
 		{Content: "改实现", Status: "in_progress"},
 	})
-	// 下拉关时任务卡不悬浮消息区,步骤不在画面。
 	settleOverlay(tt)
-	if tt.HasText("读代码") {
-		t.Fatalf("下拉关时任务卡不应出现: %v", tt.Texts())
-	}
-	if err := tt.Click("任务下拉"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	settleOverlay(tt)
-	waitText(t, tt, "任务 · 本轮计划")
-	waitText(t, tt, "1/2")
 	waitText(t, tt, "任务")
+	waitText(t, tt, "1/2")
 	if n := countText(tt, "读代码"); n != 1 {
 		t.Fatalf("计划步骤只应出现一份,实际 %d: %v", n, tt.Texts())
 	}
 	rect, ok := tt.Find("任务")
 	if !ok || rect.X < 600 {
-		t.Fatalf("任务卡应在 header 下拉面板内: rect=%+v ok=%v", rect, ok)
+		t.Fatalf("任务浮卡应在对话区右上: rect=%+v ok=%v", rect, ok)
 	}
-	shot(t, tt, "todo-card-header-dropdown.png")
-	// 关下拉卡随之消失,不留双路;抽屉运行页签也没有任务卡。
-	if err := tt.Click("任务下拉"); err != nil {
+	shot(t, tt, "todo-card-float.png")
+	// 收缩:只剩标题+计数条,步骤隐藏;再展开恢复。
+	if err := tt.Click("收缩任务卡"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if tt.HasText("读代码") {
-		t.Fatalf("关下拉后任务卡不应残留: %v", tt.Texts())
+	settleOverlay(tt)
+	if tt.HasText("读代码") || !tt.HasText("1/2") {
+		t.Fatalf("任务卡收缩应只剩标题计数: %v", tt.Texts())
 	}
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	settleOverlay(tt)
+	waitText(t, tt, "读代码")
+	// 打开抽屉:步骤仍只浮卡一份,抽屉内不重复。
 	openInspectorRunTab(t, tt)
-	if tt.HasText("读代码") {
-		t.Fatalf("检查器抽屉不应再有任务卡: %v", tt.Texts())
+	if n := countText(tt, "读代码"); n != 1 {
+		t.Fatalf("打开抽屉后步骤仍应只一份,实际 %d: %v", n, tt.Texts())
 	}
 }

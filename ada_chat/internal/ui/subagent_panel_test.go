@@ -82,23 +82,19 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 	if strings.Contains(strings.Join(tt.Texts(), "\n"), "子代理 3/4") {
 		t.Fatal("头部旧子代理入口应已移除")
 	}
-	// 状态行点击直达检查器运行页签本轮下钻;返回后切
+	// 状态行点击直达检查器运行页签本轮一级详情;再切
 	// 子代理页签看列表(子代理单独 tab)。
 	if err := tt.Click("在检查器查看"); err != nil {
 		t.Fatalf("状态行应可点开检查器: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.inspectorOpen || u.inspectorTab != inspectorTabRun || !u.detailDrill {
-		t.Fatal("状态行点击应直达运行页签下钻")
+	if !u.inspectorOpen || u.inspectorTab != inspectorTabRun {
+		t.Fatal("状态行点击应直达运行页签一级详情")
 	}
-	if err := tt.Click("‹ 返回运行"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
-	if u.detailDrill {
-		t.Fatal("返回运行应退出下钻")
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "当前轮次详情") ||
+		strings.Contains(texts, "返回运行") {
+		t.Fatalf("运行页签应一级详情无返回运行: %q", texts)
 	}
 	if err := tt.Click("检查器页签 子代理"); err != nil {
 		t.Fatal(err)

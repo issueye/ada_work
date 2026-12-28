@@ -65,8 +65,8 @@ export default function ReviewCard(props: any) {
   }
 
   function headline() {
-    const label = statusLabel()
-    return state.hasLatest ? label + ' · ' + latestSummary() : label
+    /* 收缩条摘要:有结果只报记住/生成(设计稿),无结果报状态。 */
+    return state.hasLatest ? latestSummary() : statusLabel()
   }
 
   function latestText() {
@@ -82,44 +82,39 @@ export default function ReviewCard(props: any) {
     return '回顾已启用。消息下方的回顾行记录每一轮的结果，这里保留最近一次。'
   }
 
-  function statusColor() {
-    if (state.available) return theme().accentInk
-    return theme().tertiary
-  }
   return (
-    /* 回顾状态浮窗:只有当前会话绑定了机器人才出现。
+    /* 回顾浮卡(对话区右上,窄窗左上):只有当前会话绑定了机器人才出现。
     它和消息下方的回顾行互补:行记录某一轮的结果,这张卡回答「这个机器人到底
     有没有在回顾、最近一次是什么」。没有数据时也要能看出「未启用/等待连接」,
     所以不按 hasLatest 隐藏整张卡。 */
-    /* 停靠右侧:展开时是贴右的完整卡片(288 宽);收起时只留一枚靠右的 36×36 图标,
-    不再常驻标题/状态文字。 */
-    <Column class="gap-0 w-[100%] items-end">
-      <Show when={state.botId > 0 && state.open}>
-        <Column class="w-[100%] gap-0 rounded-md overflow-clip border border-border bg-elevated" style={{ shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
-        <Row onClick={toggle} class="py-[9px] px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">
-          <Icon name="sparkles" class="text-[14px] text-tertiary" />
-          <Text class="text-[12px] font-semibold text-muted">回顾</Text>
-          <Text class="text-[12px] grow truncate basis-0 min-w-0" style={{ color: statusColor() }}>{headline()}</Text>
-          <Icon name="chevron-down" class="text-[12px] text-tertiary" />
-        </Row>
-        <Column class="gap-0">
-          <Divider class="text-divider" />
-          <Column class="gap-1.5 pt-2.5 px-3 pb-3">
-            <Text class="text-[12px] leading-[1.45] text-muted">{statusText()}</Text>
-            <Show when={state.hasLatest}>
-              <Column class="gap-1">
-              <Text class="text-[12px] font-semibold leading-[1.45] text-fg">{latestText()}</Text>
-              <Show when={state.latestReason !== ''}>
-                <Text class="text-[12px] leading-[1.45] text-tertiary">{state.latestReason}</Text>
-              </Show>
+    /* 收缩:整宽一条标题+摘要+展开箭头;展开:状态说明+最近一次详情。
+    收缩状态按会话记住,有新回顾只更新摘要不自动弹开。 */
+    <Column class="gap-0 w-[100%]">
+      <Show when={state.botId > 0}>
+        <Column class="w-[100%] gap-0 rounded-lg overflow-clip border border-border bg-elevated" style={{ shadow: { y: 6, blur: 20, color: "rgba(0,0,0,0.14)" } }}>
+          <Row role="button" focusable label={state.open ? '收缩回顾卡' : '展开回顾卡'} onClick={toggle} class="py-2.5 px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">
+            <Icon name="sparkles" class="text-[14px] text-tertiary" />
+            <Text class="text-[13px] font-semibold text-fg">回顾</Text>
+            <Text class="text-[12px] grow truncate basis-0 min-w-0 text-tertiary">{headline()}</Text>
+            <Icon name={state.open ? 'chevron-down' : 'chevron-right'} class="text-[14px] text-tertiary" />
+          </Row>
+          <Show when={state.open}>
+            <Column class="gap-0">
+              <Divider class="text-divider" />
+              <Column class="gap-1.5 pt-2.5 px-3 pb-3">
+                <Text class="text-[12px] leading-[1.45] text-muted">{statusText()}</Text>
+                <Show when={state.hasLatest}>
+                  <Column class="gap-1">
+                    <Text class="text-[12px] font-semibold leading-[1.45] text-fg">{latestText()}</Text>
+                    <Show when={state.latestReason !== ''}>
+                      <Text class="text-[12px] leading-[1.45] text-tertiary">{state.latestReason}</Text>
+                    </Show>
+                  </Column>
+                </Show>
+              </Column>
             </Column>
-            </Show>
-          </Column>
+          </Show>
         </Column>
-      </Column>
-      </Show>
-      <Show when={state.botId > 0 && !state.open}>
-        <Row onClick={toggle} class="w-[36px] h-[36px] rounded-md items-center justify-center cursor-pointer border border-border bg-elevated hover:bg-fill-hover"><Icon name="sparkles" class="text-[16px] text-muted" /></Row>
       </Show>
     </Column>
   )

@@ -1,18 +1,22 @@
 package ui
 
 // 检查器(机器人模式信息架构批1 壳+批2 内容迁入,右侧
-// 抽屉批改承载):头部动作「对话|看板」分段+任务/回顾
-// 下拉+「检查器」开关+··· 菜单;检查器四页签(运行/子
-// 代理/产出/能力,恒定存在,空状态明示)。运行页签装当前
-// 轮次+轮次详情/协作入口+chat.header_action 插件槽+宠物
-// 等状态卡;子代理页签装子代理列表;产出页签装产出文件
-// 清单+工作台四文件;能力页签装技能/工具/该机器人插件+
-// 记忆块入口+panel.right 插件槽。任务(todo 卡/计划)与
-// 回顾(review 卡/回顾行)移出抽屉,进 header 下拉面板。
-// 承载是右侧抽屉:宽窗贴右入流对话列收窄重排,窄窗右侧
-// 覆盖+遮罩;旧浮卡拖动/缩放/胶囊整删。默认关;异常/活跃
-// 只亮徽标,不自动弹开。状态条:执行中或最新轮异常时头部
-// 下 32px 一行,空闲不占位。
+// 抽屉批改承载,抽屉三点批再改):头部动作只剩「对话|
+// 看板」分段+「检查器」开关(徽标)+··· 菜单;检查器四
+// 页签(运行/子代理/产出/能力,恒定存在,空状态明示)。
+// 运行页签第一级即当前轮次详情(四格/先回复/契约/核对/
+// 验证/改动/风险/全量过程+筛选纵向滚动,步进器切历史
+// 轮次,旧下钻层与返回运行整删),其后协作入口+
+// chat.header_action 插件槽+宠物等状态卡;子代理页签装
+// 子代理列表;产出页签装产出文件清单+工作台四文件;能力
+// 页签装技能/工具/该机器人插件+记忆块入口+panel.right
+// 插件槽。任务(todo 卡/计划)与回顾(review 卡/回顾行)
+// 不在抽屉也不在 header,改对话区浮窗可收缩卡片(见
+// status_cards.go)。承载是右侧抽屉:左缘可拖拽调宽
+// (320-720 记住),宽窗贴右入流对话列收窄重排,窄窗右
+// 侧覆盖+遮罩同样可拖。默认关;异常/活跃只亮徽标,不
+// 自动弹开。状态条:执行中或最新轮异常时头部下 32px
+// 一行,空闲不占位。
 
 import (
 	"fmt"
@@ -39,16 +43,59 @@ const (
 )
 
 // todoPanelPluginID/reviewPanelPluginID 是内置任务卡/回顾卡
-// 插件 id:在 overlay 槽时 header 任务/回顾下拉只由卡呈现
-// (宿主计划/回顾行兜底,槽兼容不动)。
+// 插件 id:在 overlay 槽时对话区浮卡只由卡呈现(宿主计划/
+// 回顾行兜底,槽兼容不动)。
 const (
 	todoPanelPluginID   = "todo-panel"
 	reviewPanelPluginID = "review-panel"
 )
 
-// inspectorDrawerWidth 是右侧抽屉宽(设计稿约 400,宽窗入流
-// 对话收窄;窄窗覆盖时按窗口钳制,见 chatShellSnapshot)。
+// inspectorDrawerWidth 是右侧抽屉默认宽(设计稿约 400);
+// 左缘拖拽调宽钳制 inspectorDrawerMin-Max 并落 Prefs 记住,
+// 窄窗覆盖时有效宽再按窗口钳制不盖满输入区。
 const inspectorDrawerWidth float32 = 400
+const (
+	inspectorDrawerMin float32 = 320
+	inspectorDrawerMax float32 = 720
+)
+
+// clampInspectorDrawerW 把抽屉宽钳制到 320-720;0/负数回默认。
+func clampInspectorDrawerW(w float32) float32 {
+	if w <= 0 {
+		return inspectorDrawerWidth
+	}
+	if w < inspectorDrawerMin {
+		return inspectorDrawerMin
+	}
+	if w > inspectorDrawerMax {
+		return inspectorDrawerMax
+	}
+	return w
+}
+
+// inspectorDrawerEffectiveW 是当前窗口下抽屉实际宽:宽窗
+// 入流用记住的宽度对话重排;窄窗覆盖再钳到窗口宽-160,
+// 左侧留遮罩与输入区可达,不盖满。
+func (u *UI) inspectorDrawerEffectiveW(winW float32) float32 {
+	w := clampInspectorDrawerW(u.inspectorDrawerW)
+	if winW > 0 && winW < sidebarRailBreakpoint {
+		if cap := winW - 160; w > cap {
+			w = cap
+		}
+		if w < 280 {
+			w = 280
+		}
+	}
+	return w
+}
+
+// persistInspectorDrawerW 松手落盘抽屉宽(沿用 Prefs 偏好
+// 存储);落盘失败保留运行期宽度,不阻断拖拽。
+func (u *UI) persistInspectorDrawerW() {
+	u.App.Prefs.InspectorDrawerWidth = int(
+		clampInspectorDrawerW(u.inspectorDrawerW) + 0.5)
+	_ = u.App.SavePrefs()
+}
 
 // statusBarHeight 是状态条高(执行中/异常时头部下 32px)。
 const statusBarHeight float32 = 32
@@ -111,7 +158,7 @@ type inspectorRunSnap struct {
 	// OverlaySlot 是 chat.overlay.top_right 插件槽成员 id 串;
 	// StatusCards 表示槽内还有宠物等状态卡(状态卡段呈现)。
 	// todo-panel 任务卡与 review-panel 回顾卡不在此呈现,已
-	// 移 header 任务/回顾下拉。HeaderSlot 是
+	// 移对话区浮卡。HeaderSlot 是
 	// chat.header_action 成员 id 串(运行页签插件动作段)。
 	// 空串整段不展示。
 	OverlaySlot string
@@ -129,10 +176,11 @@ type inspectorRunSnap struct {
 type inspectorSnapshot struct {
 	Open bool
 	Tab  int
-	// DetailDrill:运行页签正下钻轮次详情(批3),运行列表
-	// 让位给详情,返回运行恢复;切页签/关检查器保留下钻。
-	DetailDrill bool
-	Run         inspectorRunSnap
+	// DrawerW/Dragging 是抽屉有效宽与拖动中标记:宽度走
+	// 绑定不重建抽屉节点,拖动中浮出宽度提示。
+	DrawerW  float32
+	Dragging bool
+	Run      inspectorRunSnap
 	// Outputs 是本会话产出文件清单(全部轮次汇报聚合去重,
 	// 新的在前);HasWorkbench/HasPreview 决定产出页签工作
 	// 台段装四文件/预览还是明示空状态。两者同页签合并。
@@ -181,28 +229,24 @@ func (br *inspectorBridge) snapTracked() *inspectorSnapshot {
 }
 
 // prepareInspector 折算检查器快照推送;Esc 分层:子会话
-// 抽屉/header 下拉开着先归它们,下钻中先退回运行列表,
-// 否则关检查器。
+// 抽屉开着先归它(其 Esc 在子抽屉侧处理),否则关检查器
+// (运行页签已是一级详情,无下钻层要先退)。
 func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 	br := u.inspectorBridge()
 	br.hostCtx = c
+	winW, _ := c.Size()
+	u.winWidth = winW
 	if u.inspectorOpen && !u.subagentUp &&
-		!u.headerDropdownsOpen["任务下拉"] &&
-		!u.headerDropdownsOpen["回顾下拉"] &&
-		time.Since(u.headerDropdownClosedAt) > 100*time.Millisecond &&
 		c.Shortcut(0, ui.KeyEscape) {
-		if u.detailDrill && u.inspectorTab == inspectorTabRun {
-			u.closeTurnDetail()
-		} else {
-			u.closeInspector()
-		}
+		u.closeInspector()
 		c.Invalidate()
 	}
 	u.prepareTurnDetail(c, tk)
 	snap := &inspectorSnapshot{
 		Open:          u.inspectorOpen,
 		Tab:           u.inspectorTab,
-		DetailDrill:   u.detailDrill,
+		DrawerW:       u.inspectorDrawerEffectiveW(winW),
+		Dragging:      u.inspectorDragging,
 		CapsAvailable: u.capsAvailable(),
 		HasPreview:    u.workbenchPreview != "",
 	}
@@ -211,7 +255,7 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 			chatplugins.SlotChatOverlayTopRight)
 		for _, id := range u.Plugins.SlotPluginIDs(
 			chatplugins.SlotChatOverlayTopRight) {
-			// 任务/回顾卡移 header 下拉,不进抽屉状态卡段。
+			// 任务/回顾卡移对话区浮卡,不进抽屉状态卡段。
 			if id != todoPanelPluginID && id != reviewPanelPluginID {
 				snap.Run.StatusCards = true
 			}
