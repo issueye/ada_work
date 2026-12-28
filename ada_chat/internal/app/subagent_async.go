@@ -10,6 +10,15 @@ package app
 // preamble 带给模型,发送确认/回滚走既有注入机制)+绑定的
 // 排队消息触发。成本口径:异步用量归卡片/收件箱,不计派发轮。
 //
+// 计划回送(Jessica 口径:主轮只管任务管理与派发,派发后
+// 子代理先给出计划和方向,主轮据此回复用户):派发登记即
+// 挂等待上限,子代理首个计划信号(首段发言或 plan_set)
+// 到达时注入仍在生成的主轮,主轮据此同步方向后结束本轮;
+// 等待上限到仍无计划则注入超时明示,主轮明示已派发、
+// 计划未回送,不编造计划。主轮已结束时计划进待注入上下
+// 文下一轮同步,不追开新轮、不假装已回复。只认机器人
+// 模式主会话轮次;AGENT 轮主轮自己执行,不走此机制。
+//
 // steer/stop:运行中/排队子代理可发消息,送达状态明示
 // (delivered 已写入子会话下一步读到/queued 已排入待子会话
 // 建好后写入/失败报错),不假成功。孤儿:删会话/删机器人时
@@ -21,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // BotSteerEngine 是 steer/stop 的可选引擎扩展:按句柄(派发
@@ -233,6 +243,10 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 		if !d.Subagent.Final {
 			card.State = ToolRunning
 			card.LiveSubagent = true
+			// 计划回送:派发事件漏挂时在此补挂等待上限;
+			// 首个计划信号到达即回送主轮(去重见状态表)。
+			a.armSubagentPlanWait(s, m, card)
+			a.maybeReturnSubagentPlan(s, m, card, d)
 			a.persist()
 			return
 		}
@@ -484,4 +498,171 @@ func (s *Session) subagentTaskDone(key string) bool {
 	}
 	_ = found
 	return true
+}
+
+// subagentPlanWaitAfter 是主轮等待子代理计划回送的上限:
+// 派发后超过它仍无计划信号,宿主注入超时明示让主轮明示
+// 已派发、计划未回送后释放会话,不无限等、不编造计划。
+// 变量供测试缩短。
+var subagentPlanWaitAfter = 45 * time.Second
+
+// 计划回送状态(见 App.subagentPlanState)。
+const (
+	subagentPlanArmed = iota + 1
+	subagentPlanReturned
+	subagentPlanTimedOut
+)
+
+func subagentPlanKey(sessionID, turn int, toolID string) string {
+	return fmt.Sprintf("%d/%d/%s", sessionID, turn, toolID)
+}
+
+// robotMainTurn 判定计划回送适用轮次:机器人模式主会话
+// (编排任务会话/AGENT 轮不走,主轮自己执行或由 leader 管)。
+func robotMainTurn(s *Session, m *Message) bool {
+	return s != nil && m != nil && s.TaskID == 0 &&
+		NormalizeExecMode(m.ExecMode) == ExecModeRobot
+}
+
+// armSubagentPlanWait 在异步派发登记时挂计划等待上限:
+// 同卡只挂一次;引擎不支持带轮注入时不挂(计划仍经待注入
+// 上下文下一轮回送,不假装本轮能等到)。阈值挂载时捕获,
+// 定时器不再读包级变量(测试改阈值无竞态)。
+func (a *App) armSubagentPlanWait(s *Session, m *Message, card *ToolCall) {
+	if a == nil || card == nil || !robotMainTurn(s, m) {
+		return
+	}
+	if _, ok := a.Engine.(BotTurnContextEngine); !ok {
+		return
+	}
+	key := subagentPlanKey(s.ID, m.ID, card.ID)
+	if a.subagentPlanState == nil {
+		a.subagentPlanState = map[string]int{}
+	}
+	if a.subagentPlanState[key] != 0 {
+		return
+	}
+	a.subagentPlanState[key] = subagentPlanArmed
+	wait := subagentPlanWaitAfter
+	sessionID, turn, toolID := s.ID, m.ID, card.ID
+	time.AfterFunc(wait, func() {
+		a.apply(func() {
+			a.subagentPlanTimeout(sessionID, turn, toolID, wait)
+		})
+	})
+}
+
+// subagentPlanOf 从进度 details 提取子代理首个计划信号:
+// 按 transcript 顺序,首段 assistant 发言(纪律要求子代理
+// 第一步先给计划和方向)或 plan_set 步骤,先到者为准。
+// 无计划信号返回 false,不拿进展/结论冒充计划。
+func subagentPlanOf(d subagentCardDetails) (string, bool) {
+	for _, e := range d.Subagent.Transcript {
+		switch {
+		case e.Kind == "assistant" && strings.TrimSpace(e.Text) != "":
+			return Clip(strings.TrimSpace(e.Text), 800), true
+		case e.Kind == "tool" && e.Name == "plan_set":
+			if plan := planStepsText(e.Args); plan != "" {
+				return Clip(plan, 800), true
+			}
+		}
+	}
+	return "", false
+}
+
+// planStepsText 把 plan_set 参数里的步骤拼成计划文本:
+// 容忍 steps 为字符串数组或对象数组(title/content/text)。
+func planStepsText(args string) string {
+	var raw struct {
+		Steps []json.RawMessage `json:"steps"`
+	}
+	if json.Unmarshal([]byte(args), &raw) != nil || len(raw.Steps) == 0 {
+		return ""
+	}
+	var lines []string
+	for i, step := range raw.Steps {
+		var text string
+		if json.Unmarshal(step, &text) != nil {
+			var obj struct {
+				Title   string `json:"title"`
+				Content string `json:"content"`
+				Text    string `json:"text"`
+			}
+			if json.Unmarshal(step, &obj) != nil {
+				continue
+			}
+			text = firstNonEmptyStr(obj.Title, obj.Content, obj.Text)
+		}
+		if text = strings.TrimSpace(text); text != "" {
+			lines = append(lines, fmt.Sprintf("%d. %s", i+1, text))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// maybeReturnSubagentPlan 在子代理首个计划信号到达时回送:
+// 主轮仍在生成则注入本轮(主轮据此向用户同步方向后结束
+// 本轮);主轮已结束则进待注入上下文下一轮同步,不追开新
+// 轮。同卡只回送一次(超时明示后计划迟到仍回送,主轮还
+// 在生成就据此补同步)。
+func (a *App) maybeReturnSubagentPlan(s *Session, m *Message,
+	card *ToolCall, d subagentCardDetails) {
+	if a == nil || card == nil || !robotMainTurn(s, m) {
+		return
+	}
+	key := subagentPlanKey(s.ID, m.ID, card.ID)
+	if a.subagentPlanState[key] == subagentPlanReturned {
+		return
+	}
+	plan, ok := subagentPlanOf(d)
+	if !ok {
+		return
+	}
+	if a.subagentPlanState == nil {
+		a.subagentPlanState = map[string]int{}
+	}
+	a.subagentPlanState[key] = subagentPlanReturned
+	label := subagentLabel(card)
+	if m.Streaming {
+		text := "【子代理计划回送】子代理「" + label + "」已给出计划和方向:\n" + plan +
+			"\n请据此用一两句向用户说明已派发与计划方向,然后结束本轮释放会话;" +
+			"不要自己执行该任务,也不要等它完成。完成结论会经收件箱/下一轮上下文回送。"
+		if err := a.InsertContextForTurn(s.ID, m.ID, text,
+			"子代理计划", "plan:"+card.ID); err == nil {
+			return
+		}
+		// 注入失败(主轮刚结束等)落待注入,不静默丢计划。
+	}
+	s.PendingContext = append(s.PendingContext,
+		"【子代理「"+label+"」计划/方向】\n"+plan+
+			"\n(主轮已结束,下一轮据此向用户同步方向;不要重复派发同一任务。)")
+}
+
+// subagentPlanTimeout 是计划等待上限到时的明示:主轮仍在
+// 生成则注入超时说明(明示已派发、计划未回送,不编造),
+// 主轮已结束则不追开新轮——计划迟到时经待注入上下文回送。
+// 注入失败发通知明示,不假装已同步用户。
+func (a *App) subagentPlanTimeout(sessionID, turn int, toolID string,
+	wait time.Duration) {
+	key := subagentPlanKey(sessionID, turn, toolID)
+	if a.subagentPlanState[key] != subagentPlanArmed {
+		return
+	}
+	a.subagentPlanState[key] = subagentPlanTimedOut
+	s, m, card := a.findSubagentCard(sessionID, turn, toolID)
+	if s == nil || m == nil || card == nil || !m.Streaming ||
+		!robotMainTurn(s, m) {
+		return
+	}
+	label := subagentLabel(card)
+	text := "【子代理计划未回送】子代理「" + label + "」已派发后台运行,但等待约 " +
+		wait.String() + " 仍未回送计划和方向。不要编造它的计划:" +
+		"向用户明示已派发、计划尚未回送、完成后汇报,然后结束本轮释放会话;" +
+		"不要自己执行该任务。计划或完成结论到达后会经收件箱/下一轮上下文回送。"
+	if err := a.InsertContextForTurn(sessionID, turn, text,
+		"子代理计划", "plan-timeout:"+toolID); err != nil {
+		a.BotNotice(s.BotID, "子代理计划未回送",
+			"「"+label+"」已派发但计划等待超时,且超时明示注入失败("+err.Error()+
+				");计划到达后下一轮同步,不冒充已向用户说明。", "warning")
+	}
 }

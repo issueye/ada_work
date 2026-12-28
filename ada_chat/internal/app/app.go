@@ -637,6 +637,11 @@ type App struct {
 	// 瞬时不落盘):键 会话id/卡片id,面板/抽屉据此展示
 	// 已送达/已排入/失败,不假成功。
 	subagentSteerNotes map[string]string
+	// subagentPlanState 是子代理计划回送状态(瞬时不落盘):
+	// 键 会话id/轮次/卡片id,值 1 已派发等计划/2 计划已回送/
+	// 3 等待上限到已明示。进程重启后旧卡不冒充运行中,计划
+	// 回送不重放(见 subagent_async.go 计划回送)。
+	subagentPlanState map[string]int
 	// routeOverride 是用户在路由 chip 上改道的选择(批3,
 	// 瞬时):只对当前会话+当前草稿有效,发送/改草稿后失效。
 	routeOverride *RouteDecision
@@ -1199,8 +1204,9 @@ func (a *App) Send() {
 func steerMainText(text string) string {
 	return "【用户插话】" + text +
 		"\n(用户在生成中插话,不是新一轮:与本轮相关就并入调整当前工作;" +
-		"是简单问答就下一步直接答;是无关新任务就用 subagent async=true 异步派发后台处理后继续/收尾本轮," +
-		"不要让它排队等本轮结束。已处理/已派发在正文里一句话明示。)"
+		"是简单问答/短任务就下一步直接答;是无关新任务就用 subagent async=true 异步派发后台" +
+		"(派发 prompt 要求子代理先给出计划和方向再执行),计划回送后据此一句话向用户同步方向再继续/收尾本轮," +
+		"不要让它排队等本轮结束,也不要自己执行长任务。已处理/已派发在正文里一句话明示。)"
 }
 
 // robotTurnBackgroundAfter 是机器人模式主轮自动转后台阈值:
@@ -1214,15 +1220,22 @@ var robotTurnBackgroundAfter = 60 * time.Second
 var robotTurnBackgroundSteps = 10
 
 // robotDispatchDiscipline 是机器人模式每轮随发送文本带给
-// 模型的快速派发纪律(Jessica 口径:主会话快速处理后就派发
-// 出去,不长跑主轮)。挂在 sendToBot:桌面/排队排空/重新
+// 模型的快速派发纪律(Jessica 口径:主轮只管任务管理与派
+// 发,不自己执行长任务;派发后子代理先给出计划和方向,主
+// 轮据此回复用户)。挂在 sendToBot:桌面/排队排空/重新
 // 生成同口径,不进 preamble 注册表(三路径 preamble 逐字
 // 一致口径不动),也不占待注入上下文的确认/回滚语义;
-// 网关(移动端)轮次不经 sendToBot,是已知边界。
-const robotDispatchDiscipline = "【主会话快速派发纪律】机器人模式主轮只做快速判断:先一两句回复确认," +
-	"然后把长任务/多步执行用 subagent async=true 派发出去并结束本轮释放会话;" +
-	"只有简单问答、或一两步能完的小事才在主轮直接做。不要在主轮长跑探索/执行占着会话;" +
-	"派发 prompt 自带目标、范围、现状与验收。主轮步数/时长超阈值宿主会注入转派发软提醒(不硬停)。"
+// 网关(移动端)轮次不经 sendToBot,是已知边界。计划回送
+// 机制(宿主注入/等待上限/超时明示)见 subagent_async.go。
+const robotDispatchDiscipline = "【主会话快速派发纪律】机器人模式主轮只做任务管理与派发,不自己执行长任务:" +
+	"先一两句回复确认;只有简单问答、或一两步能完的短任务才在主轮直接答/做;" +
+	"长任务/多步执行一律用 subagent async=true 派发,不要在主轮长跑探索/执行占着会话。" +
+	"派发 prompt 自带目标、范围、现状与验收,并要求子代理第一步先给出计划和方向" +
+	"(目标理解、步骤、方向与风险;多步任务先 plan_set)再执行。" +
+	"派发后不要立刻用空话收尾:宿主会在子代理计划回送时注入【子代理计划回送】," +
+	"据此用一两句向用户说明已派发与计划方向,然后结束本轮释放会话;" +
+	"若宿主注入【子代理计划未回送】(等待上限到),明示已派发、计划尚未回送、完成后汇报," +
+	"不要编造计划,然后结束本轮。主轮步数/时长超阈值宿主会注入转派发软提醒(不硬停)。"
 
 // armRobotTurnBackground 在机器人模式一轮派出后挂转后台
 // 定时器:到时该轮仍在生成则注入转后台指令;已结束空操作。
@@ -1289,9 +1302,10 @@ func (a *App) maybeBackgroundRobotTurnAfter(sessionID, turn int, after time.Dura
 		return false
 	}
 	text := "【转后台】本轮已在主会话运行超过 " + after.String() +
-		",机器人模式应先回复后后台执行、释放会话:立即把剩余工作用 subagent async=true 异步派发" +
+		",主轮只管任务管理与派发、不自己执行长任务:立即把剩余工作用 subagent async=true 异步派发" +
 		"(已派发的不要重复派发;剩余只是收尾/验证就直接收尾),派发 prompt 须自带目标、范围、现状与验收" +
-		"(子代理看不到本轮未落盘上下文),然后用一两句说明已转后台及子任务名并结束本轮," +
+		"(子代理看不到本轮未落盘上下文),并要求子代理先给出计划和方向再执行;" +
+		"计划回送注入后据此向用户同步方向,等待上限到则明示计划未回送不编造,然后结束本轮释放会话," +
 		"不要继续在主轮长跑探索/执行。完成结论会经收件箱/下一轮上下文回送。"
 	if sent == 1 {
 		text = "【转后台 · 再次提醒】本轮仍未释放会话:不要再调用探索/执行工具," +
@@ -2674,6 +2688,9 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 				!d.Subagent.Final && d.Subagent.Status == "running" {
 				call.State = ToolRunning
 				call.LiveSubagent = true
+				// 计划回送:派发登记即挂等待上限(机器人主轮
+				// 据子代理计划回复用户,见 subagent_async.go)。
+				a.armSubagentPlanWait(s, m, call)
 			}
 		}
 		if ev.Text != "" {
