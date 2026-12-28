@@ -47,7 +47,7 @@ func TestCollabPageCreatesOrch(t *testing.T) {
 		{ID: 2, Name: "小B", Workspace: t.TempDir(), Icon: "bot", Color: "#12a"},
 	}}
 	u := New(a)
-	u.openCollabPage(1, collabTabRoster)
+	u.openBoardCollab(1, collabTabRoster)
 	u.ensureCollabDraft(1)
 	u.collabDraftWS = ws
 	u.collabDraftMembers = map[int]bool{1: true, 2: true}
@@ -56,7 +56,7 @@ func TestCollabPageCreatesOrch(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("协作 · 小A"); !ok {
+	if _, ok := tt.Find("看板 · 小A"); !ok {
 		t.Fatal("应显示协作页")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleDialog, ""); ok {
@@ -91,7 +91,7 @@ func TestOrchMemberCancelKeepsCollabPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -100,8 +100,8 @@ func TestOrchMemberCancelKeepsCollabPage(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.botUp || !u.collabPage {
-		t.Fatalf("成员表单应叠在协作页上面: botUp=%v collab=%v", u.botUp, u.collabPage)
+	if !u.botUp || !u.boardCollabOpen() {
+		t.Fatalf("成员表单应叠在协作页上面: botUp=%v collab=%v", u.botUp, u.boardCollabOpen())
 	}
 	if err := tt.Click("取消"); err != nil {
 		t.Fatalf("取消成员表单失败: %v", err)
@@ -111,7 +111,7 @@ func TestOrchMemberCancelKeepsCollabPage(t *testing.T) {
 	if u.botUp {
 		t.Fatal("取消后成员表单应关闭")
 	}
-	if !u.collabPage {
+	if !u.boardCollabOpen() {
 		t.Fatal("取消后应回到协作页")
 	}
 }
@@ -133,12 +133,12 @@ func TestCollabBoardShowsTasksAndOpensSession(t *testing.T) {
 		Status: app.BotTaskDone, Result: "已修复",
 	})
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabBoard)
+	u.openBoardCollab(tm.LeaderID, collabTabBoard)
 	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("协作 · 小A"); !ok {
+	if _, ok := tt.Find("看板 · 小A"); !ok {
 		t.Fatal("应显示协作页")
 	}
 	if _, ok := tt.Find("修复登录页"); !ok {
@@ -152,8 +152,8 @@ func TestCollabBoardShowsTasksAndOpensSession(t *testing.T) {
 		t.Fatalf("点任务失败: %v", err)
 	}
 	tt.Frame()
-	if a.ActiveID != s.ID || u.collabPage {
-		t.Fatalf("点任务应打开会话并离开协作页: active=%d page=%v", a.ActiveID, u.collabPage)
+	if a.ActiveID != s.ID || u.boardCollabOpen() {
+		t.Fatalf("点任务应打开会话并离开协作页: active=%d page=%v", a.ActiveID, u.boardCollabOpen())
 	}
 }
 
@@ -169,7 +169,7 @@ func TestCollabEditAndDelete(t *testing.T) {
 	}
 	a.OpenLeaderChat(tm.LeaderID)
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	u.ensureCollabDraft(tm.LeaderID)
 	newWS := t.TempDir()
 	u.collabDraftWS = newWS
@@ -177,7 +177,7 @@ func TestCollabEditAndDelete(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("协作 · 小A"); !ok {
+	if _, ok := tt.Find("看板 · 小A"); !ok {
 		t.Fatal("应显示协作页")
 	}
 	if err := tt.Click("保存"); err != nil {
@@ -227,12 +227,12 @@ func TestCollabPageShowsRosterAndBoard(t *testing.T) {
 		ID: 41, LeaderID: tm.LeaderID, BotID: 2, Title: "协作页里的任务", Status: app.BotTaskDone,
 	})
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("协作 · 小A"); !ok {
+	if _, ok := tt.Find("看板 · 小A"); !ok {
 		t.Fatal("应显示协作页")
 	}
 	uiShot(t, tt, "collab-roster.png")
@@ -254,8 +254,10 @@ func TestCollabPageShowsRosterAndBoard(t *testing.T) {
 	}
 }
 
-// TestSidebarBotContextMenuOpensCollab 守住协作入口:侧栏只列机器人,
-// 右键机器人选「协作」打开它的协作页;点机器人行本身仍是打开对话。
+// TestSidebarBotContextMenuOpensCollab 守住批3右键去重与
+// 协作并入看板:机器人右键只留机器人级动作(无看板/记忆块/
+// 协作重复入口);协作从看板页签进入,名单与打开 leader
+// 会话都在,打开不切会话,返回对话关闭看板保持原会话。
 func TestSidebarBotContextMenuOpensCollab(t *testing.T) {
 	isolateStatePath(t)
 	a := &app.App{Bots: []*app.Bot{
@@ -270,6 +272,21 @@ func TestSidebarBotContextMenuOpensCollab(t *testing.T) {
 	a.ActiveID = 99
 
 	u := New(a)
+	// 右键菜单项口径:机器人级动作在,重复入口不在。
+	keys := map[string]bool{}
+	for _, it := range u.botMenuItems(a.Bots[0]) {
+		keys[it.Key] = true
+	}
+	for _, want := range []string{"main", "new-side", "edit", "collapse", "stop", "restart", "remove"} {
+		if !keys[want] {
+			t.Fatalf("右键应保留机器人级动作 %q: %v", want, keys)
+		}
+	}
+	for _, banned := range []string{"board", "memory", "collab"} {
+		if keys[banned] {
+			t.Fatalf("右键重复入口 %q 应已删除: %v", banned, keys)
+		}
+	}
 	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	if _, ok := tt.Find("机器人"); !ok {
@@ -284,27 +301,49 @@ func TestSidebarBotContextMenuOpensCollab(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if err := tt.Click("协作"); err != nil {
-		t.Fatalf("点协作失败: %v", err)
+	for _, banned := range []string{"看板", "记忆块", "协作"} {
+		if _, ok := tt.Find(banned); ok {
+			t.Fatalf("右键菜单不应再有 %q: %v", banned, tt.Texts())
+		}
 	}
+	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !u.collabPage || u.collabLeaderID != tm.LeaderID {
-		t.Fatalf("右键协作应打开协作页: page=%v leader=%d", u.collabPage, u.collabLeaderID)
-	}
-	if a.ActiveID != 99 {
-		t.Fatalf("打开协作页不应切会话: active=%d", a.ActiveID)
-	}
+	// 协作入口:看板协作页签(运行页签/任务板入口同路)。
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("打开 leader 会话"); !ok {
-		t.Fatal("协作页应保留进入 leader 会话的入口")
+	if !u.boardCollabOpen() || u.collabLeaderID != tm.LeaderID {
+		t.Fatalf("应打开看板协作页签: open=%v leader=%d", u.boardCollabOpen(), u.collabLeaderID)
+	}
+	if a.ActiveID != 99 {
+		t.Fatalf("打开协作页签不应切会话: active=%d", a.ActiveID)
+	}
+	for _, want := range []string{"看板页签 看板", "看板页签 协作", "名单", "任务板", "打开 leader 会话"} {
+		if _, ok := tt.Find(want); !ok {
+			t.Fatalf("看板协作页签应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	// 切看板页签再切回协作,名单草稿不丢。
+	if err := tt.Click("看板页签 看板"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if u.boardCollabOpen() {
+		t.Fatal("切看板页签后不应停在协作")
+	}
+	if err := tt.Click("看板页签 协作"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !u.boardCollabOpen() {
+		t.Fatal("切回协作页签应恢复名单")
 	}
 	if err := tt.Click("返回对话"); err != nil {
 		t.Fatalf("点返回对话失败: %v", err)
 	}
 	tt.Frame()
-	if u.collabPage || a.ActiveID != 99 {
-		t.Fatalf("返回对话后应关闭协作页且保持原会话: page=%v active=%d", u.collabPage, a.ActiveID)
+	if u.boardPage || a.ActiveID != 99 {
+		t.Fatalf("返回对话后应关闭看板且保持原会话: page=%v active=%d", u.boardPage, a.ActiveID)
 	}
 }
 
@@ -320,7 +359,7 @@ func TestCollabPageUsesWhitePanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)

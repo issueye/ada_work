@@ -33,7 +33,7 @@ func TestCollabRetainedBuildsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := New(a)
-	u.openCollabPage(1, collabTabRoster)
+	u.openBoardCollab(1, collabTabRoster)
 	tt := hostui.NewTester(u.Root(), 1180, 860)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)

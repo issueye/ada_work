@@ -423,7 +423,8 @@ func (u *UI) sessionRowSnap(c *hostui.Context, sess *app.Session, indent float32
 	return row
 }
 
-// botMenuItems 折算机器人右键菜单(与旧 botContextMenu 同项)。
+// botMenuItems 折算机器人右键菜单(批3 只留机器人级动作:
+// 主会话/旁聊/编辑/收起/启停/重启/插件项/移除)。
 func (u *UI) botMenuItems(b *app.Bot) []menuItemSnap {
 	startLabel := "重启进程"
 	if b.State == app.BotStopped || b.State == app.BotError {
@@ -445,9 +446,9 @@ func (u *UI) botMenuItems(b *app.Bot) []menuItemSnap {
 	items := []menuItemSnap{
 		{Key: "main", Label: mainLabel, Icon: "message"},
 		{Key: "new-side", Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）", Icon: "message-plus"},
-		{Key: "board", Label: "看板", Icon: "board"},
-		{Key: "memory", Label: "记忆块", Icon: "database"},
-		{Key: "collab", Label: "协作", Icon: "users"},
+		// 看板(头部对话|看板分段,协作在看板页签)/记忆块
+		// (检查器能力页签+侧栏记忆)与头部/检查器重复,批3
+		// 右键只留机器人级动作,不再重复入口。
 		{Key: "edit", Label: "编辑信息", Icon: "pencil"},
 		{Key: "collapse", Label: collapseLabel, Icon: collapseIcon,
 			Disabled: u.botSessionCount(b.ID) == 0},
@@ -495,12 +496,6 @@ func (u *UI) botMenuAction(c *hostui.Context, botID int, key string) {
 		u.App.OpenBotChat(b.ID)
 	case "new-side":
 		u.newSideSessionMode(c, b, u.createExecMode())
-	case "board":
-		u.openBotBoard(b.ID)
-	case "memory":
-		u.openMemoryPageForBot(b.ID)
-	case "collab":
-		u.openCollabPage(b.ID, collabTabRoster)
 	case "edit":
 		u.openBotEdit(b)
 	case "collapse":

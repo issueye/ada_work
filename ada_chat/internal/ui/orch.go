@@ -89,32 +89,40 @@ func (u *UI) flushDeferredDialog(c *hostui.Context) {
 	c.Invalidate()
 }
 
-// 协作页页签:名单(含 watch 开关与编排设置)/ 任务板。
+// 看板协作页签内页签:名单(含 watch 开关与编排设置)/ 任务板。
 const (
 	collabTabRoster = iota
 	collabTabBoard
 )
 
-// openCollabPage 打开某个机器人的协作页:它有编排时是 leader 的名单与
-// 任务板,没有时是「开启协作」的页内表单。tab 取 collabTab*。
-func (u *UI) openCollabPage(leaderID, tab int) {
+// openBoardCollab 打开看板协作页签(批3 协作整页并入看板,
+// 不留双入口):它有编排时是 leader 的名单与任务板,没有时
+// 是「开启协作」的页内表单。tab 取 collabTab*。
+func (u *UI) openBoardCollab(leaderID, tab int) {
 	if u.App.BotByID(leaderID) == nil {
 		return
 	}
 	u.closeHostPages()
+	u.boardBotID = leaderID
+	u.boardPage = true
+	u.boardTab = boardTabCollab
 	u.collabLeaderID = leaderID
 	u.collabTab = tab
-	u.collabPage = true
 	u.collabDraftLeaderID = 0 // 草稿按当前编排重新装载
 }
 
-// openLeaderChat 打开 leader 会话并离开协作页。
+// boardCollabOpen 报告看板正打开且停在协作页签。
+func (u *UI) boardCollabOpen() bool {
+	return u.boardPage && u.boardTab == boardTabCollab
+}
+
+// openLeaderChat 打开 leader 会话并离开看板协作页签。
 func (u *UI) openLeaderChat(leaderID int) {
 	u.closeHostPages()
 	u.App.OpenLeaderChat(leaderID)
 }
 
-// ensureCollabDraft 在协作页换 leader 或保存/删除后把草稿装回当前编排;
+// ensureCollabDraft 在协作页签换 leader 或保存/删除后把草稿装回当前编排;
 // 同一 leader 的未保存草稿跨帧保留,不被每帧重装冲掉。
 func (u *UI) ensureCollabDraft(leaderID int) {
 	if u.collabDraftLeaderID == leaderID {
@@ -149,16 +157,15 @@ func (u *UI) ensureCollabDraft(leaderID int) {
 	u.collabDraftUseGitignore = true
 }
 
-// collabPageView 把协作页画在主区右侧;它不是弹窗，侧栏保持可用。
-// 名单页含编排设置表单,任务板页签列任务与裁决。内容真保留式
-// (collab_retained.go),这里只留 pageFrame 壳与草稿装载。
-func (u *UI) collabPageView(c *hostui.Context, tk *theme.Tokens) {
-	leader := u.App.BotByID(u.collabLeaderID)
+// prepareBoardCollab 折算看板协作页签快照(宿主帧由看板页
+// 调用):名单含编排设置表单,任务板列任务与裁决。内容真
+// 保留式(collab_retained.go),这里只留草稿装载与推送。
+func (u *UI) prepareBoardCollab(c *hostui.Context, tk *theme.Tokens) {
+	leader := u.App.BotByID(u.boardBotID)
 	if leader == nil {
-		u.collabPage = false
-		u.chatPanel(c)
 		return
 	}
+	u.collabLeaderID = leader.ID
 	u.ensureCollabDraft(leader.ID)
 	view := u.orchViewOf(leader.ID)
 	u.collabContentPush(c, tk, leader, view)

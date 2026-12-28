@@ -1,7 +1,8 @@
 package ui
 
-// 协作页真保留式内容(批 E 第二轮):pageFrame 壳已迁,页头/
-// 页签/名单表单/任务板全部走快照+For。草稿仍归宿主 collabDraft*
+// 看板协作页签真保留式内容(批 E 第二轮,批3 并入看板):
+// 页头归看板,名单/任务板子页签与表单全部走快照+For。
+// 草稿仍归宿主 collabDraft*
 // 字段(跨帧保留、保存才写编排),输入草稿信号写回宿主;外部改值
 // (选文件夹/换 leader 重装草稿)经 Watch 同步进草稿,不覆盖正在
 // 打的字。移出/删除确认弹窗随 dialogs 批迁,本页只触发。
@@ -117,18 +118,18 @@ func (u *UI) collabBridge() *collabBridge {
 	return u.collabRetained
 }
 
-// collabContentPush 帧内折算快照推桥(挂载见 collabMount)。
+// collabContentPush 帧内折算快照推桥(挂载见看板协作页签)。
 func (u *UI) collabContentPush(c *hostui.Context, tk *theme.Tokens, leader *app.Bot, view *orchView) {
 	br := u.collabBridge()
 	br.hostCtx = c
 	br.Push(u.collabSnapshotOf(leader, view), tk)
 }
 
-// collabMount 挂协作页 retained 子树(pageFrame 壳内)。
+// collabMount 挂看板协作页签 retained 子树。
 func (u *UI) collabMount() {
 	br := u.collabBridge()
 	br.Builds++
-	br.view(u)
+	br.bodyView(u)
 }
 
 func (u *UI) collabSnapshotOf(leader *app.Bot, view *orchView) *collabSnapshot {
@@ -296,12 +297,13 @@ func collabResolveRowOf(task *app.BotTask, path, status string, tone rkit.TagTon
 	return collabResolveRow{Path: path, Status: status, Tone: tone, Text: app.Clip(text, 72)}
 }
 
-func (br *collabBridge) view(u *UI) {
+// bodyView 是协作页签本体:名单/任务板子页签+滚动内容,
+// 页头(标题/保存/返回)归看板页头,不再自带整页壳。
+func (br *collabBridge) bodyView(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(
 		s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Height(s.Fill),
 	).Children(func() {
-		br.header(u)
 		ui.Column().Style(s.NoShrink(true),
 			s.Padding(style.Pad(space2XL, 0, space2XL, spaceLG))).Children(func() {
 			rkit.PageTabs(tk, "协作分类", func() []rkit.TabItem {
@@ -335,57 +337,37 @@ func (br *collabBridge) view(u *UI) {
 	})
 }
 
-func (br *collabBridge) header(u *UI) {
+// headerActions 是协作页签在看板页头右侧的动作:名单子
+// 页签保存/开启协作,有编排时打开 leader 会话。
+func (br *collabBridge) headerActions(u *UI) {
 	tk := br.Tk
-	ui.Row().Style(
-		s.Height(chatHeaderHeight), s.NoShrink(true), s.Align(s.Center),
-		s.Gap(spaceLG), s.Padding(style.Pad(spaceLG, space2XL)),
-	).Children(func() {
-		ui.Icon(lucide.Users()).Style(s.Width(16), s.Height(16), s.NoShrink(true),
-			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string {
-				if snap := br.Snap.Get(); snap != nil {
-					return "协作 · " + snap.LeaderName
+	ui.DynamicOn(func() string {
+		snap := br.Snap.Get()
+		if snap == nil {
+			return ""
+		}
+		return strconv.Itoa(snap.Tab) + "\x00" + snap.SaveLabel + "\x00" +
+			strconv.FormatBool(snap.HasView)
+	}, func(string) {
+		snap := br.Snap.Peek()
+		if snap == nil {
+			return
+		}
+		if snap.Tab == collabTabRoster {
+			rkit.Button(tk, snap.SaveLabel, rkit.BtnPrimary, func() {
+				leader := u.App.BotByID(u.collabLeaderID)
+				if leader != nil {
+					u.saveCollab(br.hostCtx, leader, u.orchViewOf(leader.ID))
 				}
-				return "协作"
-			}).Style(s.FontSize(15), s.FontWeight(s.Weight(600)), s.SingleLine(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-		})
-		ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
-			ui.DynamicOn(func() string {
-				snap := br.Snap.Get()
-				if snap == nil {
-					return ""
-				}
-				return strconv.Itoa(snap.Tab) + "\x00" + snap.SaveLabel + "\x00" +
-					strconv.FormatBool(snap.HasView)
-			}, func(string) {
-				snap := br.Snap.Peek()
-				if snap == nil {
-					return
-				}
-				if snap.Tab == collabTabRoster {
-					rkit.Button(tk, snap.SaveLabel, rkit.BtnPrimary, func() {
-						leader := u.App.BotByID(u.collabLeaderID)
-						if leader != nil {
-							u.saveCollab(br.hostCtx, leader, u.orchViewOf(leader.ID))
-						}
-						br.hostCtx.Invalidate()
-					})
-				}
-				if snap.HasView {
-					rkit.Button(tk, "打开 leader 会话", rkit.BtnOutline, func() {
-						u.openLeaderChat(u.collabLeaderID)
-						br.hostCtx.Invalidate()
-					})
-				}
-			})
-			rkit.BackButton(tk, "返回对话", func() {
-				u.collabPage = false
 				br.hostCtx.Invalidate()
 			})
-		})
+		}
+		if snap.HasView {
+			rkit.Button(tk, "打开 leader 会话", rkit.BtnOutline, func() {
+				u.openLeaderChat(u.collabLeaderID)
+				br.hostCtx.Invalidate()
+			})
+		}
 	})
 }
 

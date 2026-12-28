@@ -216,13 +216,16 @@ type UI struct {
 	// 条目定位跳转先关它再开抽屉/整页，深度 ≤1。
 	inboxUp bool
 
-	// 协作页:名单/任务板/watch 开关占用右侧主区,不是弹窗,侧栏保持可用。
-	// collabLeaderID 是当前看的 leader(没有编排时是待开启协作的机器人)。
-	collabPage     bool
+	// 看板协作页签(批3 协作整页并入看板):名单/任务板在
+	// 看板页内,不是弹窗,侧栏保持可用。collabLeaderID 是
+	// 当前看的 leader(= boardBotID,没有编排时是待开启
+	// 协作的机器人),collabTab 是名单/任务板子页签。
 	collabLeaderID int
 	collabTab      int
-	// 单机器人看板页(批 M):与协作页同占主区;boardSteer* 是行内留言纠偏草稿。
+	// 单机器人看板页(批 M):boardTab 看板/协作两页签;
+	// boardSteer* 是行内留言纠偏草稿。
 	boardPage         bool
+	boardTab          int
 	boardBotID        int
 	boardSteerSession int
 	boardSteerText    string
@@ -587,7 +590,6 @@ func (u *UI) closeHostPageFlags() {
 	u.providerPageOpen = false
 	u.pluginListPage = false
 	u.memoryPage = false
-	u.collabPage = false
 	u.boardPage = false
 }
 
@@ -743,14 +745,6 @@ func (u *UI) mainRoutePush(c *hostui.Context, tk *theme.Tokens) string {
 	if u.memoryPage {
 		u.memoryPageView(c, tk)
 		return "memory"
-	}
-	if u.collabPage {
-		if u.App.BotByID(u.collabLeaderID) == nil {
-			u.collabPage = false
-		} else {
-			u.collabPageView(c, tk)
-			return "collab"
-		}
 	}
 	if u.boardPage {
 		if u.App.BotByID(u.boardBotID) == nil {

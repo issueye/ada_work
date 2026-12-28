@@ -226,7 +226,7 @@ func (br *composerBridge) taskLockedRetained(u *UI) {
 		}, func() {
 			rkit.Button(tk, "任务板", rkit.BtnOutline, func() {
 				if leaderID := br.snap().LeaderID; leaderID != 0 {
-					u.openCollabPage(leaderID, collabTabBoard)
+					u.openBoardCollab(leaderID, collabTabBoard)
 					br.inv()
 				}
 			})

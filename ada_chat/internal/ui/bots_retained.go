@@ -277,7 +277,7 @@ func (u *UI) submitBotDialog(c *hostui.Context) {
 	if leaderID != 0 {
 		if view := u.orchViewOf(leaderID); view != nil {
 			// 等成员表单退场后再回协作页（协作页本来就开着时这个调用是幂等的）。
-			u.deferAfterDialogClose(c, func() { u.openCollabPage(view.ID, collabTabRoster) })
+			u.deferAfterDialogClose(c, func() { u.openBoardCollab(view.ID, collabTabRoster) })
 			hostui.ShowToast(c, hostui.ToastProps{
 				Title: "成员已创建", Description: bot.Name + " 已加入「" + view.Name + "」的名单",
 				Type: hostui.ToastSuccess,

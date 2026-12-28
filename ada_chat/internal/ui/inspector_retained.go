@@ -441,11 +441,11 @@ func (br *inspectorBridge) runDetailSection(u *UI,
 			ui.Row().Style(s.Gap(spaceMD), s.Justify(s.End),
 				s.Width(s.Fill)).Children(func() {
 				plainTextButtonRetained(tk, "协作名单 ›", func() {
-					u.openCollabPage(run.LeaderID, collabTabRoster)
+					u.openBoardCollab(run.LeaderID, collabTabRoster)
 					br.inv()
 				})
 				plainTextButtonRetained(tk, "协作任务板 ›", func() {
-					u.openCollabPage(run.LeaderID, collabTabBoard)
+					u.openBoardCollab(run.LeaderID, collabTabBoard)
 					br.inv()
 				})
 			})

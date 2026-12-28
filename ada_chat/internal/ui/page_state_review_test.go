@@ -21,7 +21,7 @@ func TestPageStateConsistency(t *testing.T) {
 		pages := map[string]bool{
 			"settings": u.settingsPageOpen, "provider": u.providerPageOpen,
 			"pluginList": u.pluginListPage, "memory": u.memoryPage,
-			"collab": u.collabPage, "board": u.boardPage,
+			"board": u.boardPage,
 		}
 		for name, open := range pages {
 			if open && name != want {
@@ -43,8 +43,11 @@ func TestPageStateConsistency(t *testing.T) {
 	if a.ActiveID != 2 {
 		t.Fatalf("应切到会话 2: %d", a.ActiveID)
 	}
-	u.openCollabPage(1, collabTabRoster)
-	assertOnly("collab")
+	u.openBoardCollab(1, collabTabRoster) // 协作是看板页签,同属看板整页
+	assertOnly("board")
+	if !u.boardCollabOpen() {
+		t.Fatal("打开协作应停在看板协作页签")
+	}
 	u.SelectConversation(1)
 	assertOnly("")
 	u.openMemoryPage()

@@ -76,7 +76,7 @@ func TestCollabPageFieldRowStyle(t *testing.T) {
 	bot := &app.Bot{ID: 41, Name: "小A", Workspace: ws, Icon: "bot", Color: "#7858f9"}
 	a.Bots = []*app.Bot{bot}
 	u := New(a)
-	u.openCollabPage(bot.ID, collabTabRoster)
+	u.openBoardCollab(bot.ID, collabTabRoster)
 	tt := hostui.NewTester(u.Root(), 1100, 820)
 	tt.Frame()
 	dialogFrame(tt)

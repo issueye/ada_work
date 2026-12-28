@@ -33,13 +33,13 @@ func TestCollabBoardGroupsTasksWithCards(t *testing.T) {
 			Error: "文件夹不存在"},
 	}
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabBoard)
+	u.openBoardCollab(tm.LeaderID, collabTabBoard)
 	tt := hostui.NewTester(u.Root(), 1000, 800)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
-	if _, ok := tt.Find("协作 · 小A"); !ok {
+	if _, ok := tt.Find("看板 · 小A"); !ok {
 		t.Fatal("应显示任务板")
 	}
 	for _, want := range []string{"进行中", "排队", "完成", "失败", "独立验收接口改动", "等待写测试", "修复登录页", "补充文档"} {
@@ -90,7 +90,7 @@ func TestTaskBoardResolveSection(t *testing.T) {
 	}
 	a.Tasks = []*app.BotTask{task}
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabBoard)
+	u.openBoardCollab(tm.LeaderID, collabTabBoard)
 	tt := hostui.NewTester(u.Root(), 1000, 800)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)

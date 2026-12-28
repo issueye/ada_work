@@ -45,7 +45,7 @@ func TestCollabEditRestartsEachMemberOnce(t *testing.T) {
 	a.Engine = eng
 	a.Bots[0].State, a.Bots[1].State = app.BotRunning, app.BotRunning
 
-	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	u.ensureCollabDraft(tm.LeaderID)
 	u.collabSharePlugins = false
 	u.collabDraftWS = t.TempDir()
@@ -77,7 +77,7 @@ func TestCollabIsolationSelect(t *testing.T) {
 		{ID: 2, Name: "小B", Workspace: t.TempDir(), Icon: "bot", Color: "#12a"},
 	}}
 	u := New(a)
-	u.openCollabPage(1, collabTabRoster)
+	u.openBoardCollab(1, collabTabRoster)
 	u.ensureCollabDraft(1)
 	u.collabDraftWS = t.TempDir()
 	u.collabDraftMembers = map[int]bool{1: true, 2: true}
@@ -123,7 +123,7 @@ func TestCollabEditKeepsSharedIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	u.ensureCollabDraft(tm.LeaderID)
 	if u.collabDraftIsolation != app.IsolationShared {
 		t.Fatalf("编辑时应带出原来的隔离模式: %q", u.collabDraftIsolation)
@@ -161,7 +161,7 @@ func TestCollabEditLegacyWorktreeFallsBackToCopy(t *testing.T) {
 	tm.Isolation = app.IsolationWorktree
 
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	u.ensureCollabDraft(tm.LeaderID)
 	if u.collabDraftIsolation != app.IsolationCopy {
 		t.Fatalf("草稿应退回 copy: %q", u.collabDraftIsolation)
@@ -197,7 +197,7 @@ func TestCollabEditRemoveBusyMemberAsksFirst(t *testing.T) {
 	a.Tasks = append(a.Tasks, task)
 
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	u.ensureCollabDraft(tm.LeaderID)
 	// 取消勾选小B(手上有在途任务)和小C(空闲)。
 	u.collabDraftMembers[2] = false
@@ -227,8 +227,8 @@ func TestCollabEditRemoveBusyMemberAsksFirst(t *testing.T) {
 	}
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
-	if !u.collabPage || u.collabRemoveUp {
-		t.Fatalf("取消后应回到协作页: page=%v removeUp=%v", u.collabPage, u.collabRemoveUp)
+	if !u.boardCollabOpen() || u.collabRemoveUp {
+		t.Fatalf("取消后应回到协作页: page=%v removeUp=%v", u.boardCollabOpen(), u.collabRemoveUp)
 	}
 	if !tm.HasMember(2) || !tm.HasMember(3) || task.Status != app.BotTaskRunning {
 		t.Fatal("取消后成员和任务都应保持原样")
@@ -270,7 +270,7 @@ func TestCollabEditRemoveIdleMemberNoConfirm(t *testing.T) {
 	a.Tasks = append(a.Tasks, task)
 
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	u.ensureCollabDraft(tm.LeaderID)
 	// 只取消勾选空闲的小C;小B 手上有活,但没被移出。
 	u.collabDraftMembers[3] = false
@@ -303,7 +303,7 @@ func TestCollabCopyExcludeDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := New(a)
-	u.openCollabPage(tm.LeaderID, collabTabRoster)
+	u.openBoardCollab(tm.LeaderID, collabTabRoster)
 	u.ensureCollabDraft(tm.LeaderID)
 	if u.collabDraftCopyExclude != "coverage\n!dist" {
 		t.Fatalf("编辑草稿应带出排除规则: %q", u.collabDraftCopyExclude)
@@ -319,7 +319,7 @@ func TestCollabCopyExcludeDraft(t *testing.T) {
 	if err := a.DeleteOrchestration(1); err != nil {
 		t.Fatal(err)
 	}
-	u.openCollabPage(1, collabTabRoster)
+	u.openBoardCollab(1, collabTabRoster)
 	u.ensureCollabDraft(1)
 	if u.collabDraftCopyExclude != "" || !u.collabDraftUseGitignore {
 		t.Fatalf("开启协作草稿应为空规则+默认开 gitignore: %q %v",

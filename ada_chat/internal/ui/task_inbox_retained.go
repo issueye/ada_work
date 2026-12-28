@@ -285,7 +285,7 @@ func (br *inboxBridge) entryRow(u *UI, e inboxItem) {
 				if e.CanTask {
 					rkit.Button(tk, "查看任务", rkit.BtnOutline, func() {
 						u.inboxUp = false
-						u.openCollabPage(e.LeaderID, collabTabBoard)
+						u.openBoardCollab(e.LeaderID, collabTabBoard)
 						br.hostCtx.Invalidate()
 					})
 				}

@@ -153,10 +153,6 @@ func (u *UI) routeMount(c *hostui.Context, route string) {
 				br.Builds++
 				br.view(u)
 			})
-		case route == "collab":
-			growMount(func() {
-				u.pageFrameMount(u.collabBridge().Tk, func() { u.collabMount() })
-			})
 		case route == "board":
 			growMount(func() {
 				br := u.boardBridge()

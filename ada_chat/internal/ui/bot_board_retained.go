@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/design"
 	"ada_chat/internal/hostui"
 	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
@@ -49,7 +50,10 @@ type boardSnapshot struct {
 	BotName     string
 	Meta        string
 	SidebarOpen bool
-	Empty       bool
+	// Tab 是看板页签:boardTabBoard/boardTabCollab(批3
+	// 协作并入,名单/任务板在协作页签内)。
+	Tab   int
+	Empty bool
 	// Narrow 窄窗:步骤行隐藏契约引用,行式不挤叠。
 	Narrow  bool
 	Chips   []boardChip
@@ -122,6 +126,7 @@ func (u *UI) boardBridge() *boardBridge {
 }
 
 // botBoardPageView 画看板整页(宿主每帧调用):折算快照推桥,挂子树。
+// 协作页签时一并折算协作快照(名单/任务板)。
 func (u *UI) botBoardPageView(c *hostui.Context, tk *theme.Tokens) {
 	bot := u.App.BotByID(u.boardBotID)
 	if bot == nil {
@@ -133,6 +138,9 @@ func (u *UI) botBoardPageView(c *hostui.Context, tk *theme.Tokens) {
 	br.hostCtx = c
 	winW, _ := c.Size()
 	br.Push(u.boardSnapshotOf(c.Now(), bot, winW < 900), tk)
+	if u.boardTab == boardTabCollab {
+		u.prepareBoardCollab(c, tk)
+	}
 }
 
 func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot, narrow bool) *boardSnapshot {
@@ -153,6 +161,7 @@ func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot, narrow bool) *boardSna
 		BotName:     bot.Name,
 		Meta:        strconv.Itoa(len(board)) + " 个会话",
 		SidebarOpen: u.sidebarOpen,
+		Tab:         u.boardTab,
 		Empty:       len(board) == 0,
 		Narrow:      narrow,
 		ShowAll:     u.boardShowAll,
@@ -337,15 +346,30 @@ func (br *boardBridge) view(u *UI) {
 				}).Style(s.FontSize(fontCaption), s.SingleLine(true),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			})
+			// 协作页签动作(保存/打开 leader 会话)在页头右侧。
+			ui.Show(func() bool {
+				snap := br.Snap.Get()
+				return snap != nil && snap.Tab == boardTabCollab
+			}, func() {
+				u.collabBridge().headerActions(u)
+			})
 			rkit.BackButton(tk, "返回对话", func() {
 				u.boardPage = false
 				br.hostCtx.Invalidate()
 			})
 		})
+		br.tabRow(u)
 		rkit.Divider(tk)
+		// 协作页签:名单/任务板内嵌(批3),与看板内容互斥。
 		ui.Show(func() bool {
 			snap := br.Snap.Get()
-			return snap != nil && snap.Empty
+			return snap != nil && snap.Tab == boardTabCollab
+		}, func() {
+			u.collabMount()
+		})
+		ui.Show(func() bool {
+			snap := br.Snap.Get()
+			return snap != nil && snap.Tab == boardTabBoard && snap.Empty
 		}, func() {
 			ui.Column().Style(s.Grow(1), s.Padding(style.Pad(space2XL)),
 				s.Align(s.Center), s.Gap(spaceSM)).Children(func() {
@@ -360,7 +384,7 @@ func (br *boardBridge) view(u *UI) {
 		})
 		ui.Show(func() bool {
 			snap := br.Snap.Get()
-			return snap != nil && !snap.Empty
+			return snap != nil && snap.Tab == boardTabBoard && !snap.Empty
 		}, func() {
 			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				br.chips(u)
@@ -373,6 +397,72 @@ func (br *boardBridge) view(u *UI) {
 			})
 		})
 	})
+}
+
+// tabRow 是看板页签行:看板/协作(批3 协作并入),选中灰底
+// 圆角 6,与检查器页签同形。
+func (br *boardBridge) tabRow(u *UI) {
+	tk := br.Tk
+	ui.Row().Style(s.NoShrink(true), s.Gap(spaceSM), s.Align(s.Center),
+		s.Padding(style.Pad(spaceSM, space2XL, spaceSM, space2XL)),
+		s.Width(s.Fill)).Children(func() {
+		for _, tab := range []struct {
+			id    int
+			label string
+		}{{boardTabBoard, "看板"}, {boardTabCollab, "协作"}} {
+			tab := tab
+			ui.DynamicOn(func() string {
+				snap := br.Snap.Get()
+				if snap == nil {
+					return ""
+				}
+				return strconv.Itoa(snap.Tab)
+			}, func(string) {
+				selected := br.snapTab() == tab.id
+				ui.ButtonBase().Label("看板页签 "+tab.label).OnClick(func() {
+					u.boardTab = tab.id
+					if tab.id == boardTabCollab {
+						u.collabLeaderID = u.boardBotID
+						u.collabDraftLeaderID = 0
+					}
+					br.hostCtx.Invalidate()
+				}).Style(
+					s.MinHeight(28), s.PaddingX(space2XL), s.Radius(6),
+					s.Direction(s.Horizontal), s.Align(s.Center),
+					s.Justify(s.Center), s.Cursor(s.CursorPointer),
+					s.Dynamic(func() s.Attr {
+						t := tk.Get()
+						if selected {
+							return s.Of(
+								s.Background(design.SelectedSurface(t)),
+								s.TextColor(t.Text),
+								s.BorderWidth(style.Pad(1)),
+								s.BorderColor(t.BorderSecondary),
+								s.BorderStyle(s.Solid))
+						}
+						return s.Of(s.TextColor(t.TextSecondary),
+							s.Hover(s.Background(design.HoverSurface(t))))
+					}),
+				).Children(func() {
+					ui.Text(tab.label).Style(s.FontSize(13),
+						s.SingleLine(true),
+						s.Dynamic(func() s.Attr {
+							if selected {
+								return s.FontWeight(s.Weight(600))
+							}
+							return s.Attr{}
+						}))
+				})
+			})
+		}
+	})
+}
+
+func (br *boardBridge) snapTab() int {
+	if snap := br.Snap.Peek(); snap != nil {
+		return snap.Tab
+	}
+	return boardTabBoard
 }
 
 func (br *boardBridge) chips(u *UI) {

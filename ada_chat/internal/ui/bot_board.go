@@ -4,7 +4,8 @@ package ui
 // 选中会话 plan 分段(空状态合并一行、步骤一行证据折叠)、其他会话
 // 紧凑行,数据直读 App 状态(见 app.BotBoard)。视图真保留式见
 // bot_board_retained.go(批 E)。机器人有人格家目录、
-// 有看板可见,而不是聊天框+黑盒循环。整页仿协作页,弹窗深度 0。
+// 有看板可见,而不是聊天框+黑盒循环。批3 协作整页并入
+// 看板协作页签(名单/任务板),不留双入口,弹窗深度 0。
 
 import (
 	"fmt"
@@ -14,7 +15,13 @@ import (
 	"ada_chat/internal/app"
 )
 
-// openBotBoard 打开某机器人的看板页;与协作页同占主区,互斥。
+// 看板页签:看板(会话/计划)/ 协作(名单/任务板,批3 并入)。
+const (
+	boardTabBoard = iota
+	boardTabCollab
+)
+
+// openBotBoard 打开某机器人的看板页并停在看板页签。
 func (u *UI) openBotBoard(botID int) {
 	if u.App.BotByID(botID) == nil {
 		return
@@ -22,6 +29,7 @@ func (u *UI) openBotBoard(botID int) {
 	u.closeHostPages()
 	u.boardBotID = botID
 	u.boardPage = true
+	u.boardTab = boardTabBoard
 	u.boardSelSession = -1 // -1=默认选第一个(运行中/最近更新);0=全部
 	u.boardShowAll = false
 	u.boardSteerSession = 0

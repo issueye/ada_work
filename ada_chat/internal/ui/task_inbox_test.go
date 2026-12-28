@@ -132,9 +132,9 @@ func TestTaskInboxUI(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if u.inboxUp || !u.collabPage || u.collabLeaderID != 1 {
+	if u.inboxUp || !u.boardCollabOpen() || u.collabLeaderID != 1 {
 		t.Fatalf("查看任务应关弹窗开任务板: inboxUp=%v collab=%v leader=%d",
-			u.inboxUp, u.collabPage, u.collabLeaderID)
+			u.inboxUp, u.boardCollabOpen(), u.collabLeaderID)
 	}
 }
 
