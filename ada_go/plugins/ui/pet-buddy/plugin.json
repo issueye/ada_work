@@ -37,7 +37,6 @@
       "host.window.setPetPanel",
       "host.pet.get",
       "host.pet.set"
-    ],
-    "digest": "sha256:9ae5e521611fdfcf4520383a69fdfa63222c8f9e8600d42d12feeab6da7899b3"
+    ]
   }
 }

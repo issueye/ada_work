@@ -2,12 +2,15 @@
 // 状态、形象/机器人/消息逻辑，只差气泡与消息截断长度、读取条数、轮询条件与
 // 各自的窗口动作。发送/读取走 host.chat.*，形象经 host.pet.* 持久化，两个组件
 // 通过宿主广播的 pet.style 事件同步换形象。
+import { reactive, onUnmount } from "mygo/ui"
+import { host, onEvent } from "mygo/go"
 import { PET_ART } from './pet-art'
 
 const POLL_INTERVAL = 700
 
-export function createPetCore(deps, ctx, opts) {
-  const theme = ctx.theme() || {}
+// theme 是组件的主题令牌 getter(useSignal("theme") 解析),样式函数里读
+// theme() 才能随宿主换主题更新。host 调用全是异步 dispatch。
+export function createPetCore(theme, opts) {
   // 形象素材来自 Microsoft Fluent Emoji（MIT）；图标名仍保留给宿主/旧配置语义。
   const pets = [
     { id: 'cat', name: '小猫', icon: 'cat', art: PET_ART.cat },
@@ -35,7 +38,7 @@ export function createPetCore(deps, ctx, opts) {
   if (opts.extraState) {
     for (const k in opts.extraState) initial[k] = opts.extraState[k]
   }
-  const state = deps.reactive(initial)
+  const state = reactive(initial)
 
   let alive = true
   let timer = null
@@ -67,41 +70,41 @@ export function createPetCore(deps, ctx, opts) {
     state.petName = found.name
   }
 
-  function loadPetStyle() {
+  async function loadPetStyle() {
     try {
-      applyStyle(ctx.api.call('host', 'pet.get'))
+      applyStyle(await host.dispatch("host.pet.get"))
     } catch (e) {
       // 读取失败保留当前形象，不打断对话。
     }
   }
 
-  function choosePet(p) {
+  async function choosePet(p) {
     if (!p) return
     if (opts.onChoosePet) opts.onChoosePet()
     try {
-      applyStyle(ctx.api.call('host', 'pet.set', { style: p.id }))
+      applyStyle(await host.dispatch("host.pet.set", { style: p.id }))
     } catch (e) {
       state.error = errorText(e)
     }
   }
 
   function petCardBg(id) {
-    if (state.petStyle === id) return theme.fillSelected
-    return theme.panel
+    if (state.petStyle === id) return theme().fillSelected
+    return theme().panel
   }
 
   function petCardBorder(id) {
-    if (state.petStyle === id) return theme.accent
-    return theme.border
+    if (state.petStyle === id) return theme().accent
+    return theme().border
   }
 
   function petCardText(id) {
-    return theme.fg
+    return theme().fg
   }
 
   function petIconColor(id) {
-    if (state.petStyle === id) return theme.accentInk
-    return theme.tertiary
+    if (state.petStyle === id) return theme().accentInk
+    return theme().tertiary
   }
 
   function stateLabel(s) {
@@ -119,17 +122,17 @@ export function createPetCore(deps, ctx, opts) {
   }
 
   function botRowBg(id) {
-    if (isPicked(id)) return theme.fillSelected
-    return theme.panel
+    if (isPicked(id)) return theme().fillSelected
+    return theme().panel
   }
 
   function botRowColor(id) {
-    return theme.fg
+    return theme().fg
   }
 
   function botRowBorder(id) {
-    if (isPicked(id)) return theme.accent
-    return theme.border
+    if (isPicked(id)) return theme().accent
+    return theme().border
   }
 
   function petCardLabel(p) {
@@ -145,8 +148,8 @@ export function createPetCore(deps, ctx, opts) {
   }
 
   function msgBg(role) {
-    if (role === 'user') return theme.fillSelected
-    return theme.panel
+    if (role === 'user') return theme().fillSelected
+    return theme().panel
   }
 
   function roleLabel(m) {
@@ -199,10 +202,10 @@ export function createPetCore(deps, ctx, opts) {
     if (t !== '') state.speech = clipText(plainSpeech(t), opts.speechClip)
   }
 
-  function refreshChat() {
+  async function refreshChat() {
     if (!state.selectedId) return
     try {
-      const r = ctx.api.call('host', 'chat.read', {
+      const r = await host.dispatch("host.chat.read", {
         botId: state.selectedId,
         allSessions: true,
         limit: opts.chatLimit,
@@ -229,9 +232,9 @@ export function createPetCore(deps, ctx, opts) {
     refreshChat()
   }
 
-  function refreshBots() {
+  async function refreshBots() {
     try {
-      const list = ctx.api.call('host', 'bots.list') || []
+      const list = await host.dispatch("host.bots.list") || []
       state.bots = Array.isArray(list) ? list : []
       state.loaded = true
     } catch (e) {
@@ -288,7 +291,7 @@ export function createPetCore(deps, ctx, opts) {
     }
   }
 
-  function send() {
+  async function send() {
     const text = String(state.draft || '').trim()
     if (text === '') {
       state.error = '先输入想说的话'
@@ -299,7 +302,7 @@ export function createPetCore(deps, ctx, opts) {
       return
     }
     try {
-      const r = ctx.api.call('host', 'chat.send', {
+      const r = await host.dispatch("host.chat.send", {
         botId: state.selectedId,
         text: text,
       })
@@ -316,7 +319,7 @@ export function createPetCore(deps, ctx, opts) {
   }
 
   // 任一会话的一轮结束都由宿主推 chat.result：收起态也能换气泡，开着就立刻刷新。
-  ctx.on('chat.result', function (ev) {
+  onEvent("plugin.pet-buddy.chat.result", function (ev) {
     if (!ev || !ev.botId) return
     // 已选定机器人时只跟随它；还没选过时接受任意机器人的最新结果。
     if (state.selectedId !== 0 && state.selectedId !== ev.botId) return
@@ -325,10 +328,10 @@ export function createPetCore(deps, ctx, opts) {
     if (state.open) refreshChat()
   })
   // 另一个宠物组件切换形象后，宿主广播 pet.style 同步当前组件。
-  ctx.on('pet.style', function (p) {
+  onEvent("plugin.pet-buddy.pet.style", function (p) {
     applyStyle(p && p.style)
   })
-  deps.onUnmount(function () {
+  onUnmount(function () {
     alive = false
     stopPolling()
   })
@@ -336,7 +339,7 @@ export function createPetCore(deps, ctx, opts) {
   loadPetStyle()
 
   return {
-    state, theme, pets, errorText, loadPetStyle, choosePet, chooseBot, isPicked,
+    state, pets, errorText, loadPetStyle, choosePet, chooseBot, isPicked,
     petCardBg, petCardBorder, petCardText, petIconColor, petCardLabel, botRowLabel,
     botRowBg, botRowColor, botRowBorder, collapsedLabel, messageOrigin,
     stateLabel, botLabel, msgBg, roleLabel, msgText, msgSource, send,
