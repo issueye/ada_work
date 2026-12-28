@@ -82,6 +82,9 @@ func (u *UI) openSubagent(sessionID, turn int, toolID string, d subagentDetails)
 	u.subagentToolID = toolID
 	u.subagentUp = true
 	u.userMenu = false
+	u.subagentProcFilter = procFilterAll
+	u.subagentProcOpen = nil
+	u.subagentConclusionOpen = false
 }
 
 // openSubagentByView 按投影坐标打开抽屉(看板/面板/收件箱

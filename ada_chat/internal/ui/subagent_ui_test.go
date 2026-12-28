@@ -61,15 +61,18 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	for _, want := range []string{"子会话 · explore", "查 foo", "找 foo 的定义", "read_file", "子代理结论:foo 在 a.go。"} {
+	for _, want := range []string{"‹ 返回子代理", "查 foo", "explore · 子会话 sess-child-1", "找 foo 的定义", "read_file", "子代理结论:foo 在 a.go。"} {
 		waitText(t, tt, want)
 	}
-	// 批2 头部:状态/模型/指标一行(不再只有用时),结论置顶。
-	if !tt.HasText("已完成 · fast · 2 步 · 1 工具 · 用时 5 秒") {
-		t.Fatalf("子会话头部应显示状态/模型/指标: %v", tt.Texts())
-	}
+	// 子对话展示:四格状态/用时/工具/产出+用量模型,结论置顶。
 	texts := strings.Join(tt.Texts(), "\n")
-	if strings.Index(texts, "\n结论\n") > strings.Index(texts, "\n过程\n") {
+	for _, want := range []string{"状态\n已完成", "用时\n5 秒",
+		"工具\n1", "产出\n0 个文件", "模型\nfast", "全量过程\n4 步"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("子会话抽屉应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	if strings.Index(texts, "\n结论\n") > strings.Index(texts, "\n全量过程\n") {
 		t.Fatalf("结论应置顶于过程之前: %v", tt.Texts())
 	}
 	// 工具卡片和主对话一样默认折叠;点开后才能看到参数与结果。
@@ -78,7 +81,9 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	waitText(t, tt, "package main")
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "package main") {
+		t.Fatalf("工具行展开应露参数与结果: %v", tt.Texts())
+	}
 	// 续聊:抽屉底部应有继续发消息的输入与发送按钮。
 	if _, ok := tt.Find("发送"); !ok {
 		t.Fatal("子会话抽屉应有续聊发送按钮")
@@ -140,7 +145,7 @@ func TestSubagentViewerLive(t *testing.T) {
 	}
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
-	waitNoText(t, tt, "子会话 · explore")
+	waitNoText(t, tt, "‹ 返回子代理")
 }
 
 func liveDetails(t *testing.T, status string, steps, tools int, entries ...map[string]any) string {

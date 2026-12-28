@@ -463,6 +463,9 @@ type bgProcessEvent struct {
 	Name    string
 	Param   string
 	State   int
+	// Detail 是子会话时间线工具/注入行的展开明细(参数与
+	// 结果/注入全文);轮次详情不填,行不可展开,行为不变。
+	Detail string
 }
 
 func processThinkKey(idx int) string {
@@ -765,8 +768,13 @@ func (br *bgExecBridge) processView(u *UI) {
 				ui.Box().Style(s.Grow(1), s.MinWidth(0))
 				if len(v.Process) > 0 {
 					for kind, label := range procFilterLabels {
-						br.processFilterChip(u, kind, label,
-							v.ProcessFilter == kind)
+						selected := v.ProcessFilter == kind
+						processFilterChipView(tk, label,
+							"全量过程筛选·"+label,
+							func() bool { return selected }, func() {
+								u.bgSetProcessFilter(kind)
+								br.inv()
+							})
 					}
 				}
 			})
@@ -851,7 +859,11 @@ func (br *bgExecBridge) processView(u *UI) {
 						}
 						for _, ev := range v.Process {
 							if ev.Idx == r.Ev.Idx {
-								br.processEventRow(u, ev, r.First, r.Last)
+								processEventRowView(tk, ev, r.First, r.Last, "",
+									func(ev bgProcessEvent) {
+										u.bgToggle(processThinkKey(ev.Idx))
+										br.inv()
+									})
 								return
 							}
 						}
@@ -861,22 +873,20 @@ func (br *bgExecBridge) processView(u *UI) {
 	})
 }
 
-// processFilterChip 是段头一枚筛选 chip:选中靛蓝底靛蓝字,
-// 未选描边灰字;label 带段名前缀防与类型标签同名冲突。
-func (br *bgExecBridge) processFilterChip(u *UI, kind int,
-	label string, selected bool) {
-	tk := br.Tk
-	ui.ButtonBase().Label("全量过程筛选·"+label).OnClick(func() {
-		u.bgSetProcessFilter(kind)
-		br.inv()
-	}).Style(
+// processFilterChipView 是段头一枚筛选 chip(轮次详情与
+// 子会话抽屉共用):选中靛蓝底靛蓝字,未选描边灰字;
+// aria 带段名前缀防两处同挂时同名冲突;selected 走绑定,
+// 按钮节点不随筛选/步数变化重建吞点击。
+func processFilterChipView(tk *ui.Signal[*theme.Tokens],
+	label, aria string, selected func() bool, onClick func()) {
+	ui.ButtonBase().Label(aria).OnClick(onClick).Style(
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Justify(s.Center), s.NoShrink(true), s.Radius(6),
 		s.Padding(style.Pad(spaceSM, space10)),
 		s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
-			if selected {
+			if selected() {
 				return s.Of(s.Background(t.PrimaryFillQuaternary),
 					s.TextColor(t.PrimaryText))
 			}
@@ -893,10 +903,9 @@ func (br *bgExecBridge) processFilterChip(u *UI, kind int,
 	})
 }
 
-// processTag 是事件行类型标签:小圆角底+11px 字,色调按类
+// processTagView 是事件行类型标签:小圆角底+11px 字,色调按类
 // (注入灰/正文靛蓝/思考琥珀/工具中性)。
-func (br *bgExecBridge) processTag(kind int) {
-	tk := br.Tk
+func processTagView(tk *ui.Signal[*theme.Tokens], kind int) {
 	ui.Row().Style(s.NoShrink(true), s.Radius(4),
 		s.Padding(style.Pad(spaceXS, spaceMD)),
 		s.Dynamic(func() s.Attr {
@@ -948,13 +957,17 @@ func processDotTone(ev bgProcessEvent) int {
 	return rowToneGray
 }
 
-// processEventRow 画一枚时间线事件:左竖线 rail(点+线段,
-// 末行无线)+类型标签+内容。注入压一行 muted;正文 Markdown
-// 段落;思考默认折叠一行摘要+字数+展开,展开左竖线缩进
-// 全文;工具一行名加粗+参数 muted+状态右对齐。
-func (br *bgExecBridge) processEventRow(u *UI, ev bgProcessEvent,
-	first, last bool) {
-	tk := br.Tk
+// processEventRowView 画一枚时间线事件(轮次详情与子会话
+// 抽屉共用同一行式):左竖线 rail(点+线段,末行无线)+
+// 类型标签+内容。注入压一行 muted;正文 Markdown 段落;
+// 思考默认折叠一行摘要+字数+展开,展开左竖线缩进全文;
+// 工具一行名加粗+参数 muted+状态右对齐。Detail 非空的
+// 注入/工具行整行可点展开明细(子会话参数与结果/注入
+// 全文),轮次详情不填 Detail 行为不变。labelPrefix 区分
+// 两处同挂时的无障碍名;onToggle 由调用方落展开真相。
+func processEventRowView(tk *ui.Signal[*theme.Tokens],
+	ev bgProcessEvent, first, last bool, labelPrefix string,
+	onToggle func(bgProcessEvent)) {
 	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Stretch),
 		s.Width(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(14), s.NoShrink(true),
@@ -992,54 +1005,154 @@ func (br *bgExecBridge) processEventRow(u *UI, ev bgProcessEvent,
 		})
 		ui.Box().Style(s.Margin(style.Pad(5, 0, 0, 0)),
 			s.NoShrink(true)).Children(func() {
-			br.processTag(ev.Kind)
+			processTagView(tk, ev.Kind)
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0),
 			s.PaddingY(spaceSM), s.Justify(s.Start)).Children(func() {
 			switch ev.Kind {
 			case procKindInject:
-				ui.Text(ev.Text).Style(s.FontSize(13),
-					s.SingleLine(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextSecondary
-					}))
+				processInjectBody(tk, ev, labelPrefix, onToggle)
 			case procKindText:
 				markdownRetained(tk, ev.Text, markdownProps{
 					Variant: markdownChat, FontSize: 13,
 				})
 			case procKindThink:
-				br.processThinkBody(u, ev)
+				processThinkBody(tk, ev, labelPrefix, onToggle)
 			case procKindTool:
-				ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
-					s.Width(s.Fill)).Children(func() {
-					ui.Text(ev.Name).Style(s.FontSize(13),
-						s.FontWeight(s.Weight(600)),
-						s.SingleLine(true), s.NoShrink(true),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.Text
-						}))
-					ui.Text(ev.Param).Style(s.FontSize(13),
-						s.SingleLine(true), s.Grow(1), s.MinWidth(0),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.TextTertiary
-						}))
-					br.processToolState(ev)
-				})
+				processToolBody(tk, ev, labelPrefix, onToggle)
 			}
 		})
 	})
 }
 
+// processDetailBlock 是展开明细块:左竖线缩进灰小字全文
+// (注入全文/工具参数与结果)。
+func processDetailBlock(tk *ui.Signal[*theme.Tokens], text string) {
+	ui.Box().Style(s.Width(s.Fill),
+		s.Margin(style.Pad(spaceSM, 0, 0, 0)),
+		s.Padding(style.Pad(0, 0, 0, spaceXL)),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.BorderWidth(style.Pad(0, 0, 0, 1)),
+				s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid))
+		})).Children(func() {
+		ui.Text(text).Style(s.FontSize(11),
+			s.LineHeight(1.5),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextSecondary
+			}))
+	})
+}
+
+// processInjectBody 是注入行体:压一行 muted;Detail 非空时
+// 整行可点展开全文(子会话任务/补充原文不丢)。
+func processInjectBody(tk *ui.Signal[*theme.Tokens],
+	ev bgProcessEvent, labelPrefix string,
+	onToggle func(bgProcessEvent)) {
+	if ev.Detail == "" || onToggle == nil {
+		ui.Text(ev.Text).Style(s.FontSize(13),
+			s.SingleLine(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextSecondary
+			}))
+		return
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+		ui.ButtonBase().Label(fmt.Sprintf("%s展开注入 %d",
+			labelPrefix, ev.Idx+1)).OnClick(func() {
+			onToggle(ev)
+		}).Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal),
+			s.Align(s.Center), s.Gap(spaceLG),
+			s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Hover(s.Of(
+					s.Background(t.PrimaryFillQuaternary),
+					s.Radius(6)))
+			}),
+		).Children(func() {
+			ui.Text(ev.Text).Style(s.FontSize(13),
+				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+			ui.Text(func() string {
+				if ev.Open {
+					return "收起 ›"
+				}
+				return "展开 ›"
+			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+				s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+		})
+		if ev.Open {
+			processDetailBlock(tk, ev.Detail)
+		}
+	})
+}
+
+// processToolBody 是工具行体:名加粗+参数 muted+状态右
+// 对齐;Detail 非空时整行可点展开参数与结果。
+func processToolBody(tk *ui.Signal[*theme.Tokens],
+	ev bgProcessEvent, labelPrefix string,
+	onToggle func(bgProcessEvent)) {
+	row := func() {
+		ui.Text(ev.Name).Style(s.FontSize(13),
+			s.FontWeight(s.Weight(600)),
+			s.SingleLine(true), s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.Text
+			}))
+		ui.Text(ev.Param).Style(s.FontSize(13),
+			s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextTertiary
+			}))
+		processToolStateView(tk, ev)
+	}
+	if ev.Detail == "" || onToggle == nil {
+		ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
+			s.Width(s.Fill)).Children(row)
+		return
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+		ui.ButtonBase().Label(ev.Name).OnClick(func() {
+			onToggle(ev)
+		}).Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal),
+			s.Align(s.Center), s.Gap(spaceLG),
+			s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Hover(s.Of(
+					s.Background(t.PrimaryFillQuaternary),
+					s.Radius(6)))
+			}),
+		).Children(row)
+		if ev.Open {
+			processDetailBlock(tk, ev.Detail)
+		}
+	})
+}
+
 // processThinkBody 是思考行体:折叠态整行可点(摘要省略+
 // 字数+展开 ›),展开态收起 › 右对齐+左竖线缩进全文。
-func (br *bgExecBridge) processThinkBody(u *UI, ev bgProcessEvent) {
-	tk := br.Tk
+func processThinkBody(tk *ui.Signal[*theme.Tokens],
+	ev bgProcessEvent, labelPrefix string,
+	onToggle func(bgProcessEvent)) {
 	toggle := func() {
-		u.bgToggle(processThinkKey(ev.Idx))
-		br.inv()
+		if onToggle != nil {
+			onToggle(ev)
+		}
 	}
 	if !ev.Open {
-		ui.ButtonBase().Label(fmt.Sprintf("展开思考 %d", ev.Idx+1)).
+		ui.ButtonBase().Label(fmt.Sprintf("%s展开思考 %d",
+			labelPrefix, ev.Idx+1)).
 			OnClick(toggle).Style(
 			s.Width(s.Fill), s.Direction(s.Horizontal),
 			s.Align(s.Center), s.Gap(spaceLG),
@@ -1074,8 +1187,8 @@ func (br *bgExecBridge) processThinkBody(u *UI, ev bgProcessEvent) {
 		s.Justify(s.Start)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End),
 			s.Align(s.Center)).Children(func() {
-			textAction(tk, fmt.Sprintf("收起思考 %d", ev.Idx+1),
-				"收起 ›", toggle)
+			textAction(tk, fmt.Sprintf("%s收起思考 %d",
+				labelPrefix, ev.Idx+1), "收起 ›", toggle)
 		})
 		ui.Box().Style(s.Width(s.Fill),
 			s.Padding(style.Pad(0, 0, 0, spaceXL)),
@@ -1095,10 +1208,10 @@ func (br *bgExecBridge) processThinkBody(u *UI, ev bgProcessEvent) {
 	})
 }
 
-// processToolState 是时间线工具状态右对齐字:已完成绿/
+// processToolStateView 是时间线工具状态右对齐字:已完成绿/
 // 失败红/运行中琥珀+转圈(设计稿脚注口径)。
-func (br *bgExecBridge) processToolState(ev bgProcessEvent) {
-	tk := br.Tk
+func processToolStateView(tk *ui.Signal[*theme.Tokens],
+	ev bgProcessEvent) {
 	switch app.ToolState(ev.State) {
 	case app.ToolRunning:
 		ui.Spinner().Style(s.Width(11), s.Height(11),

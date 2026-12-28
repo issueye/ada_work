@@ -138,7 +138,8 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 		t.Fatalf("详情应开抽屉且检查器保留: drawer=%v inspector=%v", u.subagentUp, u.inspectorOpen)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "子会话 · explore") {
+	if !strings.Contains(texts, "‹ 返回子代理") ||
+		!strings.Contains(texts, "explore · 子会话 c1") {
 		t.Fatalf("抽屉应打开: %q", texts)
 	}
 }

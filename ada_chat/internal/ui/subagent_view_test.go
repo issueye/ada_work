@@ -226,14 +226,15 @@ func TestSubagentDrawerHeaderConclusionFooter(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"子会话 · explore", "已完成", "m-fast",
-		"3 步", "6 工具", "输入 2000", "结论", "文档已齐", "过程",
-		"read_file", "发送"} {
+	for _, want := range []string{"‹ 返回子代理", "配套平台与文档",
+		"explore · 子会话 c1", "已完成", "m-fast", "工具\n6",
+		"2k", "未配模型单价，不估费用", "结论", "文档已齐。",
+		"全量过程", "3 步", "read_file", "发送"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("抽屉应显示 %q,实际: %q", want, texts)
 		}
 	}
-	if strings.Index(texts, "\n结论\n") > strings.Index(texts, "\n过程\n") {
+	if strings.Index(texts, "\n结论\n") > strings.Index(texts, "\n全量过程\n") {
 		t.Fatalf("结论应置顶于过程之前: %q", texts)
 	}
 	// 运行中:底部 steer 输入与停止子代理,无续聊输入。
@@ -252,12 +253,12 @@ func TestSubagentDrawerHeaderConclusionFooter(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"运行中", "18 工具", "给运行中子代理发消息", "停止子代理"} {
+	for _, want := range []string{"运行中", "工具\n18", "给运行中子代理发消息", "停止子代理"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("运行中抽屉应显示 %q,实际: %q", want, texts)
 		}
 	}
-	if strings.Contains(texts, "继续发消息给这个 subagent") {
+	if strings.Contains(texts, "子会话续聊") {
 		t.Fatalf("运行中不应给续聊输入假装能发: %q", texts)
 	}
 }

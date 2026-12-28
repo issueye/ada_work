@@ -185,6 +185,12 @@ type UI struct {
 	subagentSessionID int
 	subagentTurn      int
 	subagentToolID    string
+	// subagentProcFilter/subagentProcOpen/subagentConclusionOpen
+	// 是子会话抽屉全量过程筛选与展开真相(宿主持有,快照
+	// 逐秒刷新不重建按钮节点);打开新子任务时重置。
+	subagentProcFilter     int
+	subagentProcOpen       map[int]bool
+	subagentConclusionOpen bool
 	// 子代理列表在检查器子代理页签(旧停靠/sheet
 	// 壳已整删);subPanelSendKey 是行内续聊展开的那条投影
 	// Key,subPanelDraft 是其草稿。列表跟随当前会话。
