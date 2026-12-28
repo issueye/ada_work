@@ -16,11 +16,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// GUI:参考 PagePack 窗体风格——侧栏导航、浅灰底白卡片、胶囊
-// 单选、低顶栏(38px)。mygo v1.0.0-beta.16 retained API:元素建
-// 一次,状态全走 signal,流水线 goroutine 经 Window.Update 回主线程
-// 写 signal。弹窗深度 0。页:流水线(五段状态+选项+日志)/产物/关于。
-// 窄窗侧栏收窄、卡片单列,不挤叠。
+// GUI:无原生 header——Windows Frameless + 自绘三键,非 Windows
+// 隐藏标题栏保留系统键;一条 40px 自绘顶栏(A 标+页签+状态+
+// 三键,空白区拖拽/双击最大化),流水线以五步步骤条+总进度
+// 展示。mygo retained API:元素建一次,状态全走 signal,流水线
+// goroutine 经 Window.Update 回主线程写 signal。弹窗深度 0。
+// 页:流水线(步骤条+选项+日志一行展开)/产物/关于。窄窗顶栏
+// 只留 A 标+页签+状态点+三键,步骤条五节点不挤叠。
 
 type guiState struct {
 	win *mygo.Window
@@ -48,7 +50,13 @@ type guiState struct {
 	status   *ui.Signal[string]
 	stages   *ui.Signal[map[StageID]StageEvent]
 	logText  *ui.Signal[string]
+	logOpen  *ui.Signal[bool]
 	artsText *ui.Signal[string]
+	// maximized 供自绘三键在最大化/还原间切换,由窗口事件维护。
+	maximized *ui.Signal[bool]
+	// customControls:Windows Frameless 自绘三键;无头截图置 true
+	// 预览 Windows 形态。非 Windows 系统键保留,不自绘。
+	customControls bool
 }
 
 var platforms = []struct{ id, label, goos, goarch string }{
@@ -66,27 +74,30 @@ func newGUIState() *guiState {
 		stages[id] = StageEvent{ID: id, State: StagePending}
 	}
 	g := &guiState{
-		nav:      ui.NewSignal("pipeline"),
-		root:     ui.NewSignal(""),
-		version:  ui.NewSignal(""),
-		outDir:   ui.NewSignal(""),
-		platform: ui.NewSignal(runtime.GOOS + "/" + runtime.GOARCH),
-		desktop:  ui.NewSignal(true),
-		runtimeT: ui.NewSignal(false),
-		relay:    ui.NewSignal(false),
-		server:   ui.NewSignal(false),
-		mobile:   ui.NewSignal(false),
-		pull:     ui.NewSignal(true),
-		update:   ui.NewSignal(true),
-		clean:    ui.NewSignal(false),
-		vet:      ui.NewSignal(false),
-		test:     ui.NewSignal(false),
-		zip:      ui.NewSignal(true),
-		building: ui.NewSignal(false),
-		status:   ui.NewSignal("就绪"),
-		stages:   ui.NewSignalFunc(stages, nil),
-		logText:  ui.NewSignal(""),
-		artsText: ui.NewSignal(""),
+		nav:            ui.NewSignal("pipeline"),
+		root:           ui.NewSignal(""),
+		version:        ui.NewSignal(""),
+		outDir:         ui.NewSignal(""),
+		platform:       ui.NewSignal(runtime.GOOS + "/" + runtime.GOARCH),
+		desktop:        ui.NewSignal(true),
+		runtimeT:       ui.NewSignal(false),
+		relay:          ui.NewSignal(false),
+		server:         ui.NewSignal(false),
+		mobile:         ui.NewSignal(false),
+		pull:           ui.NewSignal(true),
+		update:         ui.NewSignal(true),
+		clean:          ui.NewSignal(false),
+		vet:            ui.NewSignal(false),
+		test:           ui.NewSignal(false),
+		zip:            ui.NewSignal(true),
+		building:       ui.NewSignal(false),
+		status:         ui.NewSignal("就绪"),
+		stages:         ui.NewSignalFunc(stages, nil),
+		logText:        ui.NewSignal(""),
+		logOpen:        ui.NewSignal(false),
+		artsText:       ui.NewSignal(""),
+		maximized:      ui.NewSignal(false),
+		customControls: runtime.GOOS == "windows",
 	}
 	root := ""
 	if wd, err := os.Getwd(); err == nil {
@@ -239,7 +250,6 @@ func (g *guiState) openOutDir() {
 // PagePack 风格 token:浅灰底、白卡、发丝边、中性灰阶、单强调。
 var (
 	colBg       = s.RGB(245, 245, 246) // 主区浅灰
-	colSidebar  = s.RGB(238, 238, 240)
 	colCard     = s.RGB(255, 255, 255)
 	colBorder   = s.RGB(228, 228, 231)
 	colText     = s.RGB(27, 27, 30)
@@ -256,112 +266,181 @@ func (g *guiState) view() {
 	size := ui.Current().Size()
 	narrow := func() bool {
 		w := size.Get().Width
-		return w > 0 && w < 760
+		return w > 0 && w < 900
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch),
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill),
 		s.Background(colBg)).Children(func() {
-		g.sidebar(narrow)
-		ui.Box().Style(s.Width(1), s.Shrink(0), s.Background(colBorder))
-		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0),
-			s.Height(s.Fill)).Children(func() {
-			g.topBar()
-			ui.Box().Style(s.Height(1), s.Shrink(0), s.Background(colBorder))
-			ui.ScrollView().Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Gap(12), s.Padding(12), s.Width(s.Fill)).Children(func() {
-					ui.Dynamic(func() {
-						switch g.nav.Get() {
-						case "artifacts":
-							g.artifactsPage()
-						case "about":
-							g.aboutPage()
-						default:
-							g.pipelinePage()
-						}
-					})
+		g.topBar(narrow)
+		ui.Box().Style(s.Height(1), s.Shrink(0), s.Background(colBorder))
+		ui.ScrollView().Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(12), s.Padding(16), s.Width(s.Fill)).Children(func() {
+				ui.Dynamic(func() {
+					switch g.nav.Get() {
+					case "artifacts":
+						g.artifactsPage()
+					case "about":
+						g.aboutPage()
+					default:
+						g.pipelinePage(narrow)
+					}
 				})
 			})
 		})
 	})
 }
 
-func (g *guiState) sidebar(narrow func() bool) {
-	ui.Column().Style(
+// topBar 40px 自绘顶栏:A 标 + Ada Pack + 版本·提交 + 页签 +
+// 状态 + (Windows)三键。整条 DragWindow,空白区拖拽、双击
+// 最大化;页签/三键是子按钮,点击不触发拖拽。非 Windows 隐藏
+// 标题栏时按 TitleBar 读数给系统键留位。
+func (g *guiState) topBar(narrow func() bool) {
+	bar := ui.Current().TitleBar()
+	ui.Row().DragWindow().Style(
+		s.Height(40), s.Gap(10), s.Align(s.Center), s.Shrink(0),
 		s.Dynamic(func() s.Attr {
-			if narrow() {
-				return s.Of(s.Width(64), s.Padding(6))
+			b := bar.Get()
+			left, right := float32(12), float32(8)
+			if b.Left > 0 {
+				left = b.Left + 8
 			}
-			return s.Of(s.Width(188), s.Padding(10))
+			if b.Right > 0 {
+				right = b.Right + 8
+			}
+			if g.customControls {
+				right = 4
+			}
+			return s.Padding(0, right, 0, left)
 		}),
-		s.Shrink(0), s.Gap(2), s.Background(colSidebar), s.Height(s.Fill),
 	).Children(func() {
-		// 品牌行
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(4)).Children(func() {
-			ui.Box().Style(s.Size(20, 20), s.Radius(5), s.Shrink(0),
-				s.Background(colCapsule), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Text("A").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colCard))
-			})
-			ui.Show(func() bool { return !narrow() }, func() {
-				ui.Text("Ada Pack").Style(s.FontSize(13), s.FontWeight(s.Semibold),
-					s.TextColor(colText), s.SingleLine(true))
-			})
+		ui.Box().Style(s.Size(20, 20), s.Radius(5), s.Shrink(0),
+			s.Background(colCapsule), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text("A").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colCard))
 		})
-		ui.Box().Style(s.Height(10))
-		navItem := func(id, label, short string) {
+		ui.Show(func() bool { return !narrow() }, func() {
+			ui.Text("Ada Pack").Style(s.FontSize(13), s.FontWeight(s.Semibold),
+				s.TextColor(colText), s.SingleLine(true), s.Shrink(0))
+			ui.Text(func() string {
+				v := Version
+				if v == "" {
+					v = g.version.Get()
+				}
+				if v == "" {
+					return ""
+				}
+				if v != "dev" {
+					v = "v" + v
+				}
+				if Commit != "" {
+					return v + " · " + Commit
+				}
+				return v
+			}).Style(s.FontSize(11), s.TextColor(colFaint), s.SingleLine(true), s.Shrink(0))
+		})
+		tab := func(id, label string) {
 			selected := func() bool { return g.nav.Get() == id }
 			ui.ButtonBase().Label(label).
-				Style(s.MinHeight(28), s.PaddingX(8), s.Radius(6),
-					s.Cursor(s.CursorPointer), s.Justify(s.Start),
-					s.Hover(s.Background(colBg)),
+				Style(s.MinHeight(26), s.PaddingX(10), s.Radius(6), s.Shrink(0),
+					s.Cursor(s.CursorPointer), s.Justify(s.Center),
+					s.Hover(s.Background(colSelected)),
 					s.When(selected, s.Background(colSelected))).
 				OnClick(func() { g.nav.Set(id) }).
 				Children(func() {
-					ui.Text(func() string {
-						if narrow() {
-							return short
-						}
-						return label
-					}).Style(s.FontSize(13), s.TextColor(colText), s.SingleLine(true),
-						s.Dynamic(func() s.Attr {
-							if selected() {
-								return s.FontWeight(s.Semibold)
-							}
-							return s.FontWeight(s.Regular)
-						}))
+					ui.Text(label).Style(s.FontSize(13), s.SingleLine(true),
+						s.TextColor(colMuted),
+						s.When(selected, s.TextColor(colText), s.FontWeight(s.Semibold)))
 				})
 		}
-		navItem("pipeline", "流水线", "流水")
-		navItem("artifacts", "产物", "产物")
-		navItem("about", "关于", "关于")
+		tab("pipeline", "流水线")
+		tab("artifacts", "产物")
+		tab("about", "关于")
 		ui.Spacer()
-		ui.Show(func() bool { return !narrow() }, func() {
-			ui.Text("拉取 → 更新 → 版本").Style(s.FontSize(11), s.TextColor(colFaint))
-			ui.Text("→ 编译 → 打包").Style(s.FontSize(11), s.TextColor(colFaint))
-			ui.Box().Style(s.Height(6))
-			ui.Text("ada_pack "+orDash(Version)).Style(s.FontSize(11),
-				s.TextColor(colMuted), s.SingleLine(true))
-			if Commit != "" {
-				ui.Text(Commit).Style(s.FontSize(11), s.TextColor(colFaint), s.SingleLine(true))
-			}
+		// 状态:点 + 文案;窄窗只留点。
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Shrink(0)).Children(func() {
+			ui.Box().Style(s.Size(8, 8), s.Radius(4), s.Shrink(0),
+				s.Dynamic(func() s.Attr {
+					return s.Background(g.statusColor())
+				}))
+			ui.Show(func() bool { return !narrow() }, func() {
+				ui.Text(g.status).Style(s.FontSize(12), s.SingleLine(true),
+					s.Dynamic(func() s.Attr {
+						return s.TextColor(g.statusColor())
+					}))
+			})
 		})
+		if g.customControls {
+			g.windowControls()
+		}
 	})
 }
 
-// topBar 低顶栏 38px(PagePack 口径):页名 + 状态。
-func (g *guiState) topBar() {
-	ui.Row().Style(s.Height(38), s.Gap(10), s.PaddingX(14),
-		s.Align(s.Center), s.Shrink(0)).Children(func() {
-		ui.Text(func() string {
-			return map[string]string{
-				"pipeline": "流水线", "artifacts": "产物", "about": "关于",
-			}[g.nav.Get()]
-		}).Style(s.FontSize(13), s.FontWeight(s.Semibold),
-			s.TextColor(colText), s.SingleLine(true))
-		ui.Show(func() bool { return g.version.Get() != "" }, func() {
-			ui.Text(func() string { return "v" + g.version.Get() }).
-				Style(s.FontSize(11), s.TextColor(colFaint), s.SingleLine(true))
+// statusColor 状态点/文案色:运行靛蓝、失败红、完成绿、其余灰。
+func (g *guiState) statusColor() s.Color {
+	if g.building.Get() {
+		return colAccent
+	}
+	st := g.status.Get()
+	switch {
+	case strings.HasPrefix(st, "失败"):
+		return colFail
+	case strings.HasPrefix(st, "完成"):
+		return colOK
+	default:
+		return colMuted
+	}
+}
+
+// windowControls Frameless Windows 三键:最小化/最大化(还原)/关闭,
+// 关闭悬停红底白字,只染按钮本身。
+func (g *guiState) windowControls() {
+	control := func(label, glyph string, isClose, maximize bool, fn func()) {
+		el := ui.ButtonBase().Label(label).OnClick(fn).Style(
+			s.Width(40), s.Height(28), s.Radius(6), s.Shrink(0),
+			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+			s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				if isClose {
+					return s.Of(s.TextColor(colText),
+						s.Hover(s.Background(s.Hex("#C42B1C")), s.TextColor(s.Hex("#FFFFFF"))),
+						s.Pressed(s.Background(s.Hex("#C42B1C")), s.TextColor(s.Hex("#FFFFFF"))))
+				}
+				return s.Of(s.TextColor(colText),
+					s.Hover(s.Background(colSelected)),
+					s.Pressed(s.Background(colBorder)))
+			}),
+		)
+		if maximize {
+			el.MaximizeButton() // 原生贴靠布局入口
+		}
+		el.Children(func() {
+			ui.Text(glyph).Style(s.FontSize(11), s.SingleLine(true))
 		})
-		ui.Spacer()
-		ui.Text(g.status).Style(s.FontSize(12), s.TextColor(colMuted), s.SingleLine(true))
+	}
+	ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Shrink(0)).Children(func() {
+		control("最小化", "—", false, false, func() {
+			if g.win != nil {
+				g.win.Minimize()
+			}
+		})
+		ui.Dynamic(func() {
+			if g.maximized.Get() {
+				control("还原", "❐", false, true, func() {
+					if g.win != nil {
+						g.win.Unmaximize()
+					}
+				})
+			} else {
+				control("最大化", "□", false, true, func() {
+					if g.win != nil {
+						g.win.Maximize()
+					}
+				})
+			}
+		})
+		control("关闭", "✕", true, false, func() {
+			if g.win != nil {
+				g.win.Close()
+			}
+		})
 	})
 }
 
@@ -418,50 +497,217 @@ func stageDot(state StageState) (s.Color, string) {
 	}
 }
 
-func (g *guiState) pipelinePage() {
-	// 五段状态卡
-	card("流水线", func() {
-		for i, id := range stageOrder {
-			i, id := i, id
-			ev := func() StageEvent { return g.stages.Get()[id] }
-			ui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinHeight(26)).Children(func() {
-				ui.Box().Style(s.Size(8, 8), s.Radius(4), s.Shrink(0),
-					s.Dynamic(func() s.Attr {
-						dot, _ := stageDot(ev().State)
-						return s.Background(dot)
-					}))
-				ui.Text(fmt.Sprintf("%d. %s", i+1, id.Label())).
-					Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colText),
-						s.SingleLine(true), s.Width(76), s.Shrink(0))
-				ui.Text(func() string {
-					if d := ev().Detail; d != "" {
-						return d
-					}
-					return map[StageID]string{
-						StagePull: "git pull --ff-only", StageUpdate: "依赖 + 插件/preset 核对",
-						StageVersion: "版本/提交/五件核对", StageCompile: "五件套编译",
-						StagePackage: "plugins/presets/manifest/zip",
-					}[id]
-				}).Style(s.FontSize(12), s.TextColor(colMuted), s.SingleLine(true),
-					s.Grow(1), s.Basis(0), s.MinWidth(0))
-				ui.Text(func() string {
-					_, stateText := stageDot(ev().State)
-					return stateText
-				}).Style(s.FontSize(12), s.SingleLine(true), s.Shrink(0),
-					s.Dynamic(func() s.Attr {
-						dot, _ := stageDot(ev().State)
-						return s.TextColor(dot)
-					}))
-			})
-			if i < len(stageOrder)-1 {
-				ui.Box().Style(s.Height(1), s.Background(colBorder))
-			}
+// stageProgress 总进度 0..1:完成/跳过计整步,运行中计半步,
+// 失败停在该步起点。纯函数,单测守口径。
+func stageProgress(stages map[StageID]StageEvent) float32 {
+	done := float32(0)
+	for _, id := range stageOrder {
+		switch stages[id].State {
+		case StageOK, StageSkipped:
+			done++
+		case StageRunning:
+			done += 0.5
 		}
+	}
+	return done / float32(len(stageOrder))
+}
+
+func stageDefaultDetail(id StageID) string {
+	return map[StageID]string{
+		StagePull: "git pull --ff-only", StageUpdate: "依赖 + 插件/preset 核对",
+		StageVersion: "版本/提交/五件核对", StageCompile: "五件套编译",
+		StagePackage: "plugins/presets/manifest/zip",
+	}[id]
+}
+
+// stepper 五步步骤条:节点(完成绿勾/运行靛蓝编号+光晕/失败红叉/
+// 跳过灰勾/待运行灰圈编号)+连接线按进度填充,下方总进度条与
+// 一行各步详情(窄窗只留版本与当前步)。
+func (g *guiState) stepper(narrow func() bool) {
+	ui.Column().Style(s.Gap(12), s.Padding(16), s.Radius(10),
+		s.BorderWidth(1), s.BorderColor(colBorder), s.Background(colCard),
+		s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+			for i, id := range stageOrder {
+				i, id := i, id
+				ev := func() StageEvent { return g.stages.Get()[id] }
+				last := i == len(stageOrder)-1
+				colStyle := []s.Attr{s.Gap(6)}
+				if last {
+					colStyle = append(colStyle, s.Shrink(0))
+				} else {
+					colStyle = append(colStyle, s.Grow(1), s.Basis(0), s.MinWidth(0))
+				}
+				ui.Column().Style(colStyle...).Children(func() {
+					// 节点 + 连接线
+					ui.Row().Style(s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+						ui.Box().Style(s.Size(26, 26), s.Radius(13), s.Shrink(0),
+							s.Align(s.Center), s.Justify(s.Center),
+							s.Dynamic(func() s.Attr {
+								switch ev().State {
+								case StageOK:
+									return s.Background(colOK)
+								case StageFailed:
+									return s.Background(colFail)
+								case StageRunning:
+									return s.Of(s.Background(colCard),
+										s.BorderWidth(2), s.BorderColor(colAccent),
+										s.Shadow(s.BoxShadow{Spread: 4, Color: s.Hex("#E3E6FA")}))
+								case StageSkipped:
+									return s.Background(colFaint)
+								default:
+									return s.Of(s.Background(colCard),
+										s.BorderWidth(1), s.BorderColor(colBorder))
+								}
+							})).Children(func() {
+							ui.Text(func() string {
+								switch ev().State {
+								case StageOK, StageSkipped:
+									return "✓"
+								case StageFailed:
+									return "✕"
+								default:
+									return strconv.Itoa(i + 1)
+								}
+							}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true),
+								s.Dynamic(func() s.Attr {
+									switch ev().State {
+									case StageOK, StageFailed, StageSkipped:
+										return s.TextColor(colCard)
+									case StageRunning:
+										return s.TextColor(colAccent)
+									default:
+										return s.TextColor(colFaint)
+									}
+								}))
+						})
+						if !last {
+							next := stageOrder[i+1]
+							ui.Box().Style(s.Height(2), s.Grow(1), s.Basis(0), s.MinWidth(8),
+								s.Dynamic(func() s.Attr {
+									stages := g.stages.Get()
+									switch {
+									case stages[next].State == StageRunning:
+										return s.Background(colAccent)
+									case stages[id].State == StageOK:
+										return s.Background(colOK)
+									case stages[id].State == StageFailed:
+										return s.Background(colFail)
+									default:
+										return s.Background(colBorder)
+									}
+								}))
+						}
+					})
+					// 步名 + 状态
+					ui.Column().Style(s.Gap(1),
+						s.Dynamic(func() s.Attr {
+							if last {
+								return s.Align(s.End)
+							}
+							return s.Align(s.Start)
+						})).Children(func() {
+						ui.Text(id.Label()).Style(s.FontSize(13),
+							s.FontWeight(s.Semibold), s.TextColor(colText), s.SingleLine(true))
+						ui.Text(func() string {
+							_, stateText := stageDot(ev().State)
+							return stateText
+						}).Style(s.FontSize(11), s.SingleLine(true),
+							s.Dynamic(func() s.Attr {
+								dot, _ := stageDot(ev().State)
+								if ev().State == StagePending {
+									dot = colFaint
+								}
+								return s.TextColor(dot)
+							}))
+					})
+				})
+			}
+		})
+		// 总进度条
+		ui.Box().Style(s.Height(5), s.Radius(3), s.Background(colSelected),
+			s.Width(s.Fill)).Children(func() {
+			ui.Box().Style(s.Height(5), s.Radius(3),
+				s.Dynamic(func() s.Attr {
+					stages := g.stages.Get()
+					col := colAccent
+					for _, id := range stageOrder {
+						if stages[id].State == StageFailed {
+							col = colFail
+						}
+					}
+					if stageProgress(stages) >= 1 {
+						col = colOK
+					}
+					return s.Of(s.Width(s.Percent(stageProgress(stages)*100)),
+						s.Background(col))
+				}))
+		})
+		ui.Box().Style(s.Height(1), s.Background(colBorder))
+		// 一行各步详情;窄窗只留版本与当前步。
+		ui.Row().Style(s.Gap(16), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			for _, id := range stageOrder {
+				id := id
+				ev := func() StageEvent { return g.stages.Get()[id] }
+				show := func() bool {
+					if !narrow() {
+						return true
+					}
+					return id == StageVersion || ev().State == StageRunning || ev().State == StageFailed
+				}
+				ui.Show(show, func() {
+					ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.Text(id.Label()).Style(s.FontSize(12),
+							s.FontWeight(s.Semibold), s.SingleLine(true),
+							s.Dynamic(func() s.Attr {
+								if ev().State == StageRunning {
+									return s.TextColor(colAccent)
+								}
+								return s.TextColor(colText)
+							}))
+						ui.Text(func() string {
+							if d := ev().Detail; d != "" {
+								return d
+							}
+							if ev().State == StageRunning {
+								return stageDefaultDetail(id) + "中…"
+							}
+							return stageDefaultDetail(id)
+						}).Style(s.FontSize(12), s.SingleLine(true),
+							s.Dynamic(func() s.Attr {
+								if ev().State == StageRunning {
+									return s.TextColor(colAccent)
+								}
+								return s.TextColor(colMuted)
+							}))
+					})
+				})
+			}
+		})
 	})
-	// 选项卡
+}
+
+func (g *guiState) pipelinePage(narrow func() bool) {
+	g.stepper(narrow)
+	// 选项卡:仓库根与版本宽窗并排、窄窗堆叠。
 	card("选项", func() {
-		field("仓库根(自动探测,可改)", g.root)
-		field("版本(VERSION)", g.version)
+		ui.Dynamic(func() {
+			if narrow() {
+				field("仓库根(自动探测,可改)", g.root)
+				ui.Box().Style(s.Width(180)).Children(func() {
+					field("版本(VERSION)", g.version)
+				})
+				return
+			}
+			ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+					field("仓库根(自动探测,可改)", g.root)
+				})
+				ui.Box().Style(s.Width(200), s.Shrink(0)).Children(func() {
+					field("版本(VERSION)", g.version)
+				})
+			})
+		})
 		capsuleRow("平台", func() {
 			for _, p := range platforms {
 				p := p
@@ -492,27 +738,71 @@ func (g *guiState) pipelinePage() {
 		})
 		ui.Text("桌面五件套 = ada 运行时 + ada_chat + ada_pty + computer_use + ada_index + plugins/ + presets/;拉取只 ff-only,脏工作区拒绝;移动端需 Android SDK/NDK/JDK").
 			Style(s.FontSize(11), s.TextColor(colFaint))
-		ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ui.Button(func() string {
-				if g.building.Get() {
-					return "运行中…"
+	})
+	// 运行行独立成卡。
+	ui.Row().Style(s.Gap(10), s.Padding(12), s.Radius(10), s.Align(s.Center),
+		s.Wrap(true), s.BorderWidth(1), s.BorderColor(colBorder),
+		s.Background(colCard), s.Width(s.Fill)).Children(func() {
+		ui.Button(func() string {
+			if g.building.Get() {
+				return "运行中…"
+			}
+			return "运行流水线"
+		}).Disabled(g.building).OnClick(g.startBuild)
+		ui.Button("打开产物目录").OnClick(g.openOutDir)
+		ui.Text("产物 → dist/ada-pack/bin + plugins/ + presets/ + manifest.json").
+			Style(s.FontSize(11), s.TextColor(colMuted))
+	})
+	// 日志一行预览,点开展开/收起。
+	ui.Column().Style(s.Radius(10), s.BorderWidth(1), s.BorderColor(colBorder),
+		s.Background(colCard), s.Width(s.Fill)).Children(func() {
+		ui.ButtonBase().Label("日志").
+			Style(s.MinHeight(36), s.PaddingX(12), s.Radius(10),
+				s.Cursor(s.CursorPointer), s.Justify(s.Start), s.Width(s.Fill),
+				s.Hover(s.Background(colBg))).
+			OnClick(func() { g.logOpen.Set(!g.logOpen.Peek()) }).
+			Children(func() {
+				ui.Text(func() string {
+					arrow := "›"
+					if g.logOpen.Get() {
+						arrow = "⌄"
+					}
+					return arrow + " " + g.logPreview()
+				}).Style(s.FontSize(12), s.TextColor(colMuted), s.SingleLine(true),
+					s.Grow(1), s.Basis(0), s.MinWidth(0))
+			})
+		ui.Show(func() bool { return g.logOpen.Get() }, func() {
+			ui.Box().Style(s.Height(1), s.Background(colBorder))
+			ui.Text(func() string {
+				if t := g.logText.Get(); t != "" {
+					return t
 				}
-				return "运行流水线"
-			}).Disabled(g.building).OnClick(g.startBuild)
-			ui.Button("打开产物目录").OnClick(g.openOutDir)
-			ui.Text("产物 → dist/ada-pack/bin + plugins/ + presets/ + manifest.json + SHA256SUMS").
-				Style(s.FontSize(11), s.TextColor(colMuted))
+				return "(尚无日志)"
+			}).Style(s.FontSize(11), s.TextColor(colText), s.Padding(12))
 		})
 	})
-	// 日志卡
-	card("日志", func() {
-		ui.Text(func() string {
-			if t := g.logText.Get(); t != "" {
-				return t
-			}
-			return "(尚无日志)"
-		}).Style(s.FontSize(11), s.TextColor(colText))
-	})
+}
+
+// logPreview 日志一行预览:最后一行非空日志 + 「日志(点开展开)」。
+func (g *guiState) logPreview() string {
+	lines := strings.Split(strings.TrimRight(g.logText.Get(), "\n"), "\n")
+	last := ""
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.TrimSpace(lines[i]) != "" {
+			last = strings.TrimSpace(lines[i])
+			break
+		}
+	}
+	if g.logOpen.Get() {
+		if last == "" {
+			return "日志(点收起)"
+		}
+		return last + " · 日志(点收起)"
+	}
+	if last == "" {
+		return "日志(点展开)"
+	}
+	return last + " · 日志(点展开)"
 }
 
 func (g *guiState) artifactsPage() {
@@ -572,15 +862,31 @@ func runGUI() {
 	mygo.App.SetLocale("zh-Hans")
 	g := newGUIState()
 	mygo.App.WhenReady(func() {
-		g.win = mygo.NewWindow(mygo.WindowOptions{
+		o := mygo.WindowOptions{
 			Title:           "Ada Pack · ada_work 编译打包",
-			Width:           980,
-			Height:          720,
+			Width:           1100,
+			Height:          780,
 			MinWidth:        480,
 			MinHeight:       520,
 			StateKey:        "ada-pack-main",
 			BackgroundColor: "light-dark(#f5f5f6, #1a1b1d)",
 			Content:         ui.View(g.view),
+		}
+		if runtime.GOOS == "windows" {
+			// Frameless 去原生 header(与 ada_chat 主窗同口径),
+			// 三键由顶栏自绘。
+			o.Frameless = true
+			o.CornerRadius = 8
+		} else {
+			// 隐藏标题栏保留系统键,顶栏按 TitleBar 读数留位。
+			o.TitleBarStyle = mygo.TitleBarHidden
+			o.TitleBarHeight = 40
+		}
+		g.win = mygo.NewWindow(o)
+		g.win.OnMaximize(func() { g.post(func() { g.maximized.Set(true) }) })
+		g.win.OnUnmaximize(func() { g.post(func() { g.maximized.Set(false) }) })
+		g.win.OnRestore(func() {
+			g.post(func() { g.maximized.Set(g.win.IsMaximized()) })
 		})
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -602,17 +908,25 @@ func cmdScreenshot(args []string) int {
 		h, _ = strconv.Atoi(args[2])
 	}
 	g := newGUIState()
+	g.customControls = true // 预览 Windows Frameless 三键形态
 	if len(args) > 3 {
 		g.nav.Set(args[3])
 	}
 	stages := g.stages.Peek()
-	stages[StagePull] = StageEvent{ID: StagePull, State: StageOK, Detail: "已是最新 main @ 145b4a0 ↑0 ↓0"}
-	stages[StageUpdate] = StageEvent{ID: StageUpdate, State: StageOK, Detail: "依赖 5 个模块已就绪,桌面插件 16 个"}
-	stages[StageVersion] = StageEvent{ID: StageVersion, State: StageOK, Detail: "v0.4.0 · 145b4a0"}
+	stages[StagePull] = StageEvent{ID: StagePull, State: StageOK, Detail: "c98a868 → 48662133"}
+	stages[StageUpdate] = StageEvent{ID: StageUpdate, State: StageOK, Detail: "依赖 5 个模块 · 插件 13 个"}
+	stages[StageVersion] = StageEvent{ID: StageVersion, State: StageOK, Detail: "v0.4.0 · 48662133"}
 	stages[StageCompile] = StageEvent{ID: StageCompile, State: StageRunning}
 	g.stages.Set(stages)
+	g.building.Set(true)
 	g.status.Set("编译中…")
-	g.logText.Set("== 拉取 ==\n拉取后 main @ 145b4a0 ↑0 ↓0\n== 编译 ==\n[1/5] ada Agent 运行时\n  产物 ada.exe 38.20 MB sha256 abc…\n[2/5] ada_chat 桌面主程序\n")
+	if g.root.Peek() == "" {
+		g.root.Set(`E:\codes\go_projects\ada_work`)
+	}
+	if g.version.Peek() == "" {
+		g.version.Set("0.4.0")
+	}
+	g.logText.Set("== 拉取 ==\n拉取后 main @ 48662133 ↑0 ↓0\n== 编译 ==\ngo build 五件套编译中\n")
 	g.artsText.Set("ada.exe  38.20 MB\n  sha256 0123456789abcdef…  版本 0.4.0 提交 145b4a0\nada_chat.exe  42.10 MB\n  sha256 fedcba9876543210…  版本 0.4.0 提交 145b4a0\nplugins/ 16 个\nzip: dist/ada-pack/ada-0.4.0-windows-amd64.zip\n")
 	img := ui.Render(g.view, w, h, 1)
 	f, err := os.Create(out)
