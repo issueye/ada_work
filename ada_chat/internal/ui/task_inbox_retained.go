@@ -6,6 +6,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
@@ -31,6 +32,9 @@ type inboxItem struct {
 	Title     string
 	Detail    string
 	Meta      string
+	// SubLine 是子代理投影一行(状态/指标/用量/结论首句),
+	// 条目定位到子任务卡时才有;与面板/看板同口径。
+	SubLine string
 	// 定位动作的可用性与坐标(点击时按坐标回调宿主,不持条目指针)。
 	CanSub     bool
 	CanTask    bool
@@ -98,7 +102,17 @@ func (u *UI) inboxSnapshotOf() *inboxSnapshot {
 			TaskID: e.TaskID, LeaderID: e.LeaderID,
 		}
 		if e.ToolID != "" && e.SessionID != 0 {
-			_, item.CanSub = u.inboxSubagentDetails(e)
+			if v, ok := u.inboxSubagentView(e); ok {
+				item.CanSub = true
+				parts := []string{v.StatusLine()}
+				if usage := v.Usage.Line(); usage != "" {
+					parts = append(parts, usage)
+				}
+				if detail := v.DetailLine(); detail != "" {
+					parts = append(parts, detail)
+				}
+				item.SubLine = strings.Join(parts, " · ")
+			}
 		}
 		item.CanTask = e.TaskID != 0 && e.LeaderID != 0 && u.App.BotTaskByID(e.TaskID) != nil
 		item.CanSession = e.SessionID != 0 && u.App.SessionByID(e.SessionID) != nil
@@ -250,15 +264,20 @@ func (br *inboxBridge) entryRow(u *UI, e inboxItem) {
 			ui.Text(e.Detail).Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 		}
+		if e.SubLine != "" {
+			ui.Text(e.SubLine).Style(s.FontSize(fontCaption),
+				s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+		}
 		if e.CanSub || e.CanTask || e.CanSession {
 			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				if e.CanSub {
 					rkit.Button(tk, "查看子会话", rkit.BtnOutline, func() {
 						entry := &app.InboxEntry{SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID}
-						if d, ok := u.inboxSubagentDetails(entry); ok {
+						if v, ok := u.inboxSubagentView(entry); ok {
 							u.inboxUp = false
 							u.SelectConversation(e.SessionID)
-							u.openSubagent(e.SessionID, e.Turn, e.ToolID, d)
+							u.openSubagentByView(v)
 						}
 						br.hostCtx.Invalidate()
 					})

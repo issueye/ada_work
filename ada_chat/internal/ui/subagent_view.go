@@ -1,0 +1,458 @@
+package ui
+
+// SubagentView 是子代理的统一展示投影(批2):状态行/工具卡/
+// 详情弹窗子任务段/看板/收件箱/子代理面板/抽屉共用同一结构
+// 与构造器,不再各拼一套、各自丢字段。数据来源只有父消息的
+// subagent 工具卡:参数(派发身份,排队中也有)、details
+// (运行期快照与最终结果,见 subagent-helper/hostmod 口径)、
+// 卡片状态与父轮次是否还在跑。构造是纯函数,now 由调用方给,
+// 便于单测与快照等值判定。
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/theme"
+)
+
+// subagentDotColor 是状态点颜色(全消费方同口径):运行主色、
+// 失败红、排队/超时/中断琥珀、完成灰。
+func subagentDotColor(t *theme.Tokens, v SubagentView) style.Color {
+	switch v.Tone() {
+	case 1:
+		return t.Primary
+	case 2:
+		return t.Error
+	case 3:
+		return t.Warning
+	}
+	return t.TextTertiary
+}
+
+// SubagentStatus 是子代理展示状态口径:queued 已派发未启动
+// (工具卡已建、details 还没有子会话/记录,含并行排队),
+// running 运行中,done 已完成,failed 失败(含被拒绝),
+// timeout 已超时,stopped 已中断(父轮停止/重启残留)。
+type SubagentStatus string
+
+const (
+	SubagentQueued  SubagentStatus = "queued"
+	SubagentRunning SubagentStatus = "running"
+	SubagentDone    SubagentStatus = "done"
+	SubagentFailed  SubagentStatus = "failed"
+	SubagentTimeout SubagentStatus = "timeout"
+	SubagentStopped SubagentStatus = "stopped"
+)
+
+// SubagentUsage 是子代理用量(details.usage,llm.Usage 口径)。
+type SubagentUsage struct {
+	InputTokens  int
+	OutputTokens int
+	CacheRead    int
+}
+
+// Line 是用量一行;无数据返回空,不编造 0。
+func (u SubagentUsage) Line() string {
+	if u.InputTokens == 0 && u.OutputTokens == 0 {
+		return ""
+	}
+	line := fmt.Sprintf("输入 %d · 输出 %d token", u.InputTokens, u.OutputTokens)
+	if u.CacheRead > 0 {
+		line += fmt.Sprintf(" · 缓存读 %d", u.CacheRead)
+	}
+	return line
+}
+
+// SubagentView 是一次子代理派发的展示投影。坐标字段
+// (SessionID/TurnID/CallID)供动作回调回查卡片,不持指针。
+type SubagentView struct {
+	// Key 是列表身份:有子会话 id 用它(续派同一子会话跨轮
+	// 合并),否则用轮次/卡片坐标(排队中也有身份)。
+	Key            string
+	SessionID      int
+	TurnID         int
+	CallID         string
+	ChildSessionID string
+	Agent          string
+	Description    string
+	TaskID         string
+	BriefRefs      []string
+	Model          string
+	Status         SubagentStatus
+	// Activity 是当前活动一行(运行中:正在调用什么/最新进展;
+	// 排队:排队等待执行)。已结束为空,看 Conclusion。
+	Activity string
+	// Conclusion 是结论全文(阶段结论优先,其次最后发言,
+	// 再其次工具结果摘要);ConclusionFirst 是其首句。
+	Conclusion      string
+	ConclusionFirst string
+	Steps           int
+	ToolCalls       int
+	Usage           SubagentUsage
+	StartedAt       time.Time
+	EndedAt         time.Time
+	Elapsed         time.Duration
+	// CanView 表示 details 有可回放内容(子会话/记录),抽屉
+	// 能打开看过程;排队中为 false 但抽屉仍可开(只看状态)。
+	CanView bool
+	// CanSend 表示已结束且有子会话 id,可走续聊通道发消息;
+	// 运行中/排队发消息是批3 steer,不在此冒充可用。
+	CanSend bool
+	// ParentRunning 是父会话当前是否在跑一轮:续聊与主轮
+	// 续派互斥,发消息入口据此明示等待,不假装能发。
+	ParentRunning bool
+}
+
+// Active 报告是否还在排队/运行(头部计数与状态行口径)。
+func (v SubagentView) Active() bool {
+	return v.Status == SubagentQueued || v.Status == SubagentRunning
+}
+
+// StatusLabel 是状态人话标签(全消费方同口径)。
+func (v SubagentView) StatusLabel() string {
+	switch v.Status {
+	case SubagentQueued:
+		return "排队中"
+	case SubagentRunning:
+		return "运行中"
+	case SubagentDone:
+		return "已完成"
+	case SubagentFailed:
+		return "失败"
+	case SubagentTimeout:
+		return "已超时"
+	case SubagentStopped:
+		return "已中断"
+	}
+	return string(v.Status)
+}
+
+// Tone 是状态点色调:0 灰/1 主色(运行)/2 红/3 琥珀(排队/超时/中断)。
+func (v SubagentView) Tone() int {
+	switch v.Status {
+	case SubagentRunning:
+		return 1
+	case SubagentFailed:
+		return 2
+	case SubagentQueued, SubagentTimeout, SubagentStopped:
+		return 3
+	}
+	return 0
+}
+
+// Title 是行标题:描述优先,其次档案名,兜底「子任务」。
+func (v SubagentView) Title() string {
+	if d := strings.TrimSpace(v.Description); d != "" {
+		return d
+	}
+	if a := strings.TrimSpace(v.Agent); a != "" {
+		return a + " 子任务"
+	}
+	return "子任务"
+}
+
+// ElapsedLabel 是用时人话(无开始时间为空)。
+func (v SubagentView) ElapsedLabel() string {
+	if v.Elapsed <= 0 {
+		return ""
+	}
+	return formatElapsed(v.Elapsed)
+}
+
+// MetricsLine 是步数/工具/用时一行,只拼有数据的项。
+func (v SubagentView) MetricsLine() string {
+	var parts []string
+	if v.Steps > 0 {
+		parts = append(parts, fmt.Sprintf("%d 步", v.Steps))
+	}
+	if v.ToolCalls > 0 {
+		parts = append(parts, fmt.Sprintf("%d 工具", v.ToolCalls))
+	}
+	if el := v.ElapsedLabel(); el != "" {
+		parts = append(parts, "用时 "+el)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// StatusLine 是状态+指标一行(面板/看板/弹窗行第二行口径)。
+func (v SubagentView) StatusLine() string {
+	if m := v.MetricsLine(); m != "" {
+		return v.StatusLabel() + " · " + m
+	}
+	return v.StatusLabel()
+}
+
+// DetailLine 是活动/结论首句一行:运行中看活动,已结束看
+// 结论首句;都没有为空。
+func (v SubagentView) DetailLine() string {
+	if v.Active() {
+		return v.Activity
+	}
+	return v.ConclusionFirst
+}
+
+// Coarse 返回去掉秒级用时的副本:看板等整页快照用,避免
+// 运行中每帧因用时变化整页重建;已结束用时是定值保留。
+func (v SubagentView) Coarse() SubagentView {
+	if v.Active() {
+		v.Elapsed = 0
+	}
+	return v
+}
+
+// subagentArgs 是 subagent 工具参数里展示要用的身份字段:
+// details 还没回来(排队中)时靠它认人。
+type subagentArgs struct {
+	Agent          string   `json:"agent"`
+	Description    string   `json:"description"`
+	ChildSessionID string   `json:"childSessionId"`
+	TaskID         string   `json:"taskId"`
+	BriefRefs      []string `json:"briefRefs"`
+}
+
+// subagentViewOf 从一张 subagent 工具卡折算投影。msg 是父
+// 轮次(判中断残留与父轮运行),now 折算运行中用时。
+func subagentViewOf(sessionID int, msg *app.Message, call *app.ToolCall, now time.Time) SubagentView {
+	v := SubagentView{SessionID: sessionID}
+	if msg != nil {
+		v.TurnID = msg.ID
+		v.ParentRunning = msg.Streaming
+	}
+	if call == nil {
+		v.Status = SubagentStopped
+		return v
+	}
+	v.CallID = call.ID
+	var args subagentArgs
+	_ = json.Unmarshal([]byte(call.Args), &args)
+	d, hasDetails := decodeSubagentDetails(call.Details)
+	sub := d.Subagent
+	v.Agent = firstNonEmpty(sub.Agent, args.Agent)
+	v.Description = firstNonEmpty(sub.Description, args.Description)
+	v.ChildSessionID = firstNonEmpty(sub.ChildSessionID, args.ChildSessionID)
+	v.TaskID = firstNonEmpty(sub.TaskID, args.TaskID)
+	v.BriefRefs = sub.BriefRefs
+	if len(v.BriefRefs) == 0 {
+		v.BriefRefs = args.BriefRefs
+	}
+	v.Model = sub.Model
+	v.Steps = sub.Steps
+	v.ToolCalls = sub.ToolCalls
+	v.Usage = SubagentUsage{
+		InputTokens:  sub.Usage.InputTokens,
+		OutputTokens: sub.Usage.OutputTokens,
+		CacheRead:    sub.Usage.CacheRead,
+	}
+	v.StartedAt = sub.StartedAt
+	v.EndedAt = sub.EndedAt
+	v.CanView = hasDetails && (sub.ChildSessionID != "" || len(sub.Transcript) > 0)
+	if v.ChildSessionID != "" {
+		v.Key = "child:" + v.ChildSessionID
+	} else {
+		v.Key = fmt.Sprintf("call:%d/%s", v.TurnID, v.CallID)
+	}
+	v.Status = subagentStatusOf(msg, call, d, hasDetails)
+	if v.Active() {
+		v.Activity = subagentActivity(v.Status, sub.Transcript)
+	} else {
+		v.Conclusion = subagentConclusion(call, d)
+		v.ConclusionFirst = firstSentence(v.Conclusion)
+		v.CanSend = v.ChildSessionID != ""
+	}
+	if !v.StartedAt.IsZero() {
+		end := v.EndedAt
+		if v.Active() || end.IsZero() || end.Before(v.StartedAt) {
+			end = now
+		}
+		if end.After(v.StartedAt) {
+			// 量化到秒:快照等值判定不因纳秒级用时每帧失效
+			// (否则工具卡按钮每帧重建、点击丢失)。
+			v.Elapsed = end.Sub(v.StartedAt).Truncate(time.Second)
+		}
+	}
+	return v
+}
+
+// subagentStatusOf 判定展示状态:details.status 是后端口径
+// 优先;卡片状态兜底。运行卡但 details 还没有任何子会话/
+// 记录=排队中(已派发未启动);父轮已结束而卡片仍 running
+// 且非抽屉续聊真运行=中断残留,不冒充运行中。
+func subagentStatusOf(msg *app.Message, call *app.ToolCall, d subagentDetails, hasDetails bool) SubagentStatus {
+	raw := strings.ToLower(strings.TrimSpace(d.Subagent.Status))
+	switch raw {
+	case "queued", "pending":
+		return SubagentQueued
+	case "timeout":
+		return SubagentTimeout
+	case "denied", "error", "failed":
+		return SubagentFailed
+	case "stopped", "cancelled", "canceled", "interrupted", "aborted":
+		return SubagentStopped
+	case "ok", "done", "completed":
+		return SubagentDone
+	}
+	if call.State == app.ToolFailed {
+		return SubagentFailed
+	}
+	if call.State == app.ToolDone {
+		return SubagentDone
+	}
+	// 卡片 running:分排队/运行/中断残留。
+	if msg != nil && !msg.Streaming && !call.LiveSubagent {
+		return SubagentStopped
+	}
+	if !hasDetails || (d.Subagent.ChildSessionID == "" &&
+		len(d.Subagent.Transcript) == 0 && d.Subagent.StartedAt.IsZero()) {
+		return SubagentQueued
+	}
+	return SubagentRunning
+}
+
+// subagentActivity 折算运行中当前活动:最后一个工具记录在跑
+// 就报它,其次最新发言/提示首句,兜底状态本身。
+func subagentActivity(status SubagentStatus, transcript []subagentTranscript) string {
+	if status == SubagentQueued {
+		return "排队等待执行"
+	}
+	for i := len(transcript) - 1; i >= 0; i-- {
+		e := transcript[i]
+		if e.Kind == "tool" && strings.EqualFold(e.Status, "running") {
+			return "正在调用 " + e.Name
+		}
+		break
+	}
+	for i := len(transcript) - 1; i >= 0; i-- {
+		e := transcript[i]
+		switch e.Kind {
+		case "assistant", "info":
+			if t := strings.TrimSpace(e.Text); t != "" {
+				return app.Clip(firstSentence(t), 80)
+			}
+		case "tool":
+			if e.Name != "" {
+				return "刚完成 " + e.Name
+			}
+		}
+	}
+	return "运行中"
+}
+
+// subagentConclusion 取结论全文:结构化阶段结论优先,其次
+// transcript 最后一段发言,再其次工具结果摘要(剥掉
+// helper 的 [status] 前缀行)。
+func subagentConclusion(call *app.ToolCall, d subagentDetails) string {
+	if stage := strings.TrimSpace(d.Subagent.StageConclusion); stage != "" {
+		return stage
+	}
+	for i := len(d.Subagent.Transcript) - 1; i >= 0; i-- {
+		e := d.Subagent.Transcript[i]
+		if e.Kind == "assistant" && strings.TrimSpace(e.Text) != "" {
+			return strings.TrimSpace(e.Text)
+		}
+	}
+	text := strings.TrimSpace(call.Result)
+	if strings.HasPrefix(text, "[") {
+		if idx := strings.Index(text, "\n"); idx >= 0 {
+			text = strings.TrimSpace(text[idx+1:])
+		}
+	}
+	return text
+}
+
+// firstSentence 取首句:第一行里第一个句末标点为止,过长截断。
+func firstSentence(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	if idx := strings.Index(text, "\n"); idx >= 0 {
+		text = strings.TrimSpace(text[:idx])
+	}
+	for _, sep := range []string{"。", "！", "？", ". ", "! ", "? "} {
+		if idx := strings.Index(text, sep); idx > 0 {
+			text = text[:idx+len(sep)]
+			break
+		}
+	}
+	return app.Clip(strings.TrimSpace(text), 120)
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// subagentViewsOfMessage 折算一轮里全部子代理(派发序)。
+func subagentViewsOfMessage(sessionID int, msg *app.Message, now time.Time) []SubagentView {
+	if msg == nil {
+		return nil
+	}
+	var out []SubagentView
+	for _, call := range msg.Tools {
+		if call == nil || !strings.EqualFold(call.Name, "subagent") {
+			continue
+		}
+		out = append(out, subagentViewOf(sessionID, msg, call, now))
+	}
+	return out
+}
+
+// subagentViewsOf 折算一个会话全部子代理:同一子会话跨轮
+// 续派合并为一条(以最新卡片为准,坐标随最新),排队/运行
+// 在前(派发序),已结束在后(最近结束在前)。
+func subagentViewsOf(sess *app.Session, now time.Time) []SubagentView {
+	if sess == nil {
+		return nil
+	}
+	var order []string
+	byKey := map[string]SubagentView{}
+	for _, msg := range sess.Messages {
+		for _, v := range subagentViewsOfMessage(sess.ID, msg, now) {
+			if _, seen := byKey[v.Key]; !seen {
+				order = append(order, v.Key)
+			}
+			byKey[v.Key] = v
+		}
+	}
+	var active, done []SubagentView
+	for _, key := range order {
+		v := byKey[key]
+		// 续聊互斥认父会话当前轮次,不是卡片所在旧轮次。
+		v.ParentRunning = sess.Running()
+		if v.Active() {
+			active = append(active, v)
+		} else {
+			done = append(done, v)
+		}
+	}
+	// 已结束最近的在前:派发序逆序即可(结束时刻与派发序
+	// 大体一致,不为排序再引入不稳定比较)。
+	for i, j := 0, len(done)-1; i < j; i, j = i+1, j-1 {
+		done[i], done[j] = done[j], done[i]
+	}
+	return append(active, done...)
+}
+
+// subagentCounts 是头部/面板计数口径:active=排队+运行,
+// total=会话内子代理总数(续派合并后)。
+func subagentCounts(views []SubagentView) (active, queued, total int) {
+	total = len(views)
+	for _, v := range views {
+		if v.Active() {
+			active++
+		}
+		if v.Status == SubagentQueued {
+			queued++
+		}
+	}
+	return active, queued, total
+}

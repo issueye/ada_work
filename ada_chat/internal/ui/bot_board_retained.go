@@ -82,7 +82,9 @@ type boardDetail struct {
 	PlanEmpty  string // 空状态一行计数;无计划时「暂无计划」
 	Sections   []boardPlanSection
 	GraphLines []string
-	Subagents  []string
+	// Subagents 是统一投影(批2,Coarse 去秒级用时防整页
+	// 每帧重建),不再拼字符串丢状态/结论。
+	Subagents []SubagentView
 }
 
 type boardPlanSection struct {
@@ -254,25 +256,8 @@ func (u *UI) boardDetailOf(now time.Time, bs app.BotBoardSession) *boardDetail {
 			d.GraphLines = append(d.GraphLines, line)
 		}
 	}
-	for _, m := range sess.Messages {
-		for _, tc := range m.Tools {
-			if tc.Name != "subagent" {
-				continue
-			}
-			det, ok := parseSubagentDetails(tc.Details)
-			if !ok {
-				continue
-			}
-			sub := det.Subagent
-			line := sub.Agent + " · " + sub.Description
-			if sub.Status != "" {
-				line += " · " + sub.Status
-			}
-			if sub.ToolCalls > 0 {
-				line += fmt.Sprintf(" · %d 工具", sub.ToolCalls)
-			}
-			d.Subagents = append(d.Subagents, line)
-		}
+	for _, v := range subagentViewsOf(sess, now) {
+		d.Subagents = append(d.Subagents, v.Coarse())
 	}
 	return d
 }
@@ -511,15 +496,42 @@ func (br *boardBridge) detail(u *UI, d *boardDetail) {
 		}
 		if len(d.Subagents) > 0 {
 			ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill)).Children(func() {
-				ui.Text("子代理").Style(s.FontSize(fontCaption),
-					s.FontWeight(s.Weight(600)),
+				ui.Text(fmt.Sprintf("子代理（%d）", len(d.Subagents))).Style(
+					s.FontSize(fontCaption), s.FontWeight(s.Weight(600)),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-				for _, line := range d.Subagents {
-					ui.Text(line).Style(s.FontSize(fontCaption), s.LineHeight(1.5),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+				for _, sub := range d.Subagents {
+					br.subagentRow(u, sub)
 				}
 			})
 		}
+	})
+}
+
+// subagentRow 是看板子代理行:状态点+标题+状态指标+活动/
+// 结论首句+查看子会话(抽屉覆盖看板,关闭回看板)。
+func (br *boardBridge) subagentRow(u *UI, sub SubagentView) {
+	tk := br.Tk
+	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true),
+			s.Margin(style.Pad(5, 0, 0, 0)),
+			s.Dynamic(func() s.Attr {
+				return s.Background(subagentDotColor(tk.Get(), sub))
+			}))
+		ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0),
+			s.Justify(s.Start)).Children(func() {
+			ui.Text(sub.Title()).Style(s.FontSize(13), s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			line := sub.StatusLine()
+			if detail := sub.DetailLine(); detail != "" {
+				line += " · " + detail
+			}
+			ui.Text(line).Style(s.FontSize(fontCaption), s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+		})
+		rkit.Button(tk, "查看子会话", rkit.BtnOutline, func() {
+			u.openSubagentByView(sub)
+			br.hostCtx.Invalidate()
+		})
 	})
 }
 

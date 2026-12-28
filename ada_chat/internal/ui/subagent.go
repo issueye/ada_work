@@ -1,15 +1,17 @@
 package ui
 
-// 子代理会话的只读查看弹窗:数据来自父工具卡片的 details(agent/subagent-local
-// 回放的 transcript)。工具还在运行时也能打开,每帧从 App 读最新快照,
-// 因此弹窗会随着子代理的步骤、发言和工具调用实时刷新;它不接 composer,
-// 也没有发送入口。
+// 子代理会话抽屉:数据来自父工具卡片的 details(agent/
+// subagent-local 回放的 transcript)与统一投影 SubagentView
+// (批2:头部状态/模型/指标、结论置顶、过程时间线跟随)。
+// 工具还在运行时也能打开,每帧从 App 读最新快照;已结束可
+// 在抽屉底部续聊,运行中发消息是批3 steer。
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 	"time"
+
+	"ada_chat/internal/app"
 )
 
 type subagentTranscript struct {
@@ -22,23 +24,46 @@ type subagentTranscript struct {
 
 type subagentDetails struct {
 	Subagent struct {
-		ChildSessionID string               `json:"childSessionId"`
-		Agent          string               `json:"agent"`
-		Description    string               `json:"description"`
-		Model          string               `json:"model"`
-		Status         string               `json:"status"`
-		Steps          int                  `json:"steps"`
-		ToolCalls      int                  `json:"toolCalls"`
-		StartedAt      time.Time            `json:"startedAt"`
-		EndedAt        time.Time            `json:"endedAt"`
-		Transcript     []subagentTranscript `json:"transcript"`
+		ChildSessionID string   `json:"childSessionId"`
+		Agent          string   `json:"agent"`
+		Description    string   `json:"description"`
+		BriefRefs      []string `json:"briefRefs"`
+		TaskID         string   `json:"taskId"`
+		Model          string   `json:"model"`
+		Status         string   `json:"status"`
+		// StageConclusion/Limited 是到限收尾的结构化阶段结论
+		// (批4 口径,helper 原样透传);Usage 是子代理用量。
+		StageConclusion string `json:"stageConclusion"`
+		Limited         bool   `json:"limited"`
+		Steps           int    `json:"steps"`
+		ToolCalls       int    `json:"toolCalls"`
+		Usage           struct {
+			InputTokens  int `json:"inputTokens"`
+			OutputTokens int `json:"outputTokens"`
+			CacheRead    int `json:"cacheRead"`
+		} `json:"usage"`
+		StartedAt  time.Time            `json:"startedAt"`
+		EndedAt    time.Time            `json:"endedAt"`
+		Transcript []subagentTranscript `json:"transcript"`
 	} `json:"subagent"`
 }
 
-// parseSubagentDetails 解析 subagent 工具结果的 details;不是该工具时返回 false。
-func parseSubagentDetails(raw string) (subagentDetails, bool) {
+// decodeSubagentDetails 解析 details 原文;第二个返回值只
+// 表示「有 subagent 对象」,不判有没有可回放内容(排队中
+// 的运行期快照也算有)。展示投影走 subagentViewOf。
+func decodeSubagentDetails(raw string) (subagentDetails, bool) {
 	var d subagentDetails
 	if strings.TrimSpace(raw) == "" || json.Unmarshal([]byte(raw), &d) != nil {
+		return d, false
+	}
+	return d, true
+}
+
+// parseSubagentDetails 解析 subagent 工具结果的 details;
+// 没有子会话/记录(排队中或不是该工具)时返回 false。
+func parseSubagentDetails(raw string) (subagentDetails, bool) {
+	d, ok := decodeSubagentDetails(raw)
+	if !ok {
 		return d, false
 	}
 	return d, d.Subagent.ChildSessionID != "" || len(d.Subagent.Transcript) > 0
@@ -55,67 +80,79 @@ func (u *UI) openSubagent(sessionID, turn int, toolID string, d subagentDetails)
 	u.userMenu = false
 }
 
-// subagentNow 返回这一刻的最新快照;工具卡片已被替换/删除时回退到打开时的副本。
-func (u *UI) subagentNow() subagentDetails {
-	if u.subagentTurn != 0 && u.subagentToolID != "" {
-		for _, s := range u.App.Sessions {
-			if u.subagentSessionID != 0 && s.ID != u.subagentSessionID {
+// openSubagentByView 按投影坐标打开抽屉(看板/面板/收件箱
+// 共用):回查卡片拿最新 details,排队中无 details 也开。
+func (u *UI) openSubagentByView(v SubagentView) {
+	if _, _, call := u.subagentCardAt(v.SessionID, v.TurnID, v.CallID); call != nil {
+		d, _ := decodeSubagentDetails(call.Details)
+		u.openSubagent(v.SessionID, v.TurnID, v.CallID, d)
+		return
+	}
+	u.openSubagent(v.SessionID, v.TurnID, v.CallID, subagentDetails{})
+}
+
+// subagentCardAt 按坐标回查子代理工具卡;找不到返回 nil。
+func (u *UI) subagentCardAt(sessionID, turn int, toolID string) (*app.Session, *app.Message, *app.ToolCall) {
+	for _, s := range u.App.Sessions {
+		if sessionID != 0 && s.ID != sessionID {
+			continue
+		}
+		for _, m := range s.Messages {
+			if m == nil || m.ID != turn {
 				continue
 			}
-			for _, m := range s.Messages {
-				if m.ID != u.subagentTurn {
-					continue
+			for _, c := range m.Tools {
+				if c != nil && c.ID == toolID {
+					return s, m, c
 				}
-				for _, c := range m.Tools {
-					if c.ID != u.subagentToolID {
-						continue
-					}
-					if d, ok := parseSubagentDetails(c.Details); ok {
-						return d
-					}
-				}
+			}
+		}
+	}
+	return nil, nil, nil
+}
+
+// subagentNow 返回这一刻的最新 details;工具卡片已被
+// 替换/删除时回退到打开时的副本。排队中 details 为空也
+// 返回空结构,头部靠投影(参数身份)展示。
+func (u *UI) subagentNow() subagentDetails {
+	if u.subagentTurn != 0 && u.subagentToolID != "" {
+		if _, _, call := u.subagentCardAt(u.subagentSessionID,
+			u.subagentTurn, u.subagentToolID); call != nil {
+			if d, ok := decodeSubagentDetails(call.Details); ok {
+				return d
 			}
 		}
 	}
 	return u.subagentView
 }
 
-func subagentRunning(d subagentDetails) bool {
-	return strings.EqualFold(d.Subagent.Status, "running")
-}
-
-func subagentStatusText(d subagentDetails) string {
-	switch strings.ToLower(d.Subagent.Status) {
-	case "running":
-		return "运行中 · 实时更新"
-	case "", "ok":
-		return "已完成"
-	case "timeout":
-		return "已超时"
-	case "denied":
-		return "已拒绝"
-	case "error":
-		return "失败"
-	default:
-		return d.Subagent.Status
+// subagentViewNow 折算抽屉当前子代理的统一投影:优先按
+// 坐标回查卡片(排队/运行/已结束同一口径),卡片已删时
+// 用打开时的 details 副本兜底。
+func (u *UI) subagentViewNow(now time.Time) SubagentView {
+	if u.subagentTurn != 0 && u.subagentToolID != "" {
+		if sess, msg, call := u.subagentCardAt(u.subagentSessionID,
+			u.subagentTurn, u.subagentToolID); call != nil {
+			sid := u.subagentSessionID
+			if sess != nil {
+				sid = sess.ID
+			}
+			v := subagentViewOf(sid, msg, call, now)
+			if sess != nil {
+				v.ParentRunning = sess.Running()
+			}
+			return v
+		}
 	}
-}
-
-// subagentElapsed 返回「用时」;运行中按当前时间算,结束后按结束时间算。
-func subagentElapsed(d subagentDetails) string {
-	if d.Subagent.StartedAt.IsZero() {
-		return ""
+	d := u.subagentView
+	call := &app.ToolCall{ID: u.subagentToolID, Name: "subagent"}
+	if raw, err := json.Marshal(d); err == nil {
+		call.Details = string(raw)
 	}
-	end := d.Subagent.EndedAt
-	if subagentRunning(d) || end.IsZero() || end.Before(d.Subagent.StartedAt) {
-		end = time.Now()
+	if strings.EqualFold(d.Subagent.Status, "running") {
+		call.State = app.ToolRunning
+		call.LiveSubagent = true
 	}
-	dur := end.Sub(d.Subagent.StartedAt)
-	if dur < time.Second {
-		return "用时 <1s"
-	}
-	if dur < time.Minute {
-		return "用时 " + strconv.Itoa(int(dur/time.Second)) + "s"
-	}
-	return "用时 " + strconv.Itoa(int(dur/time.Minute)) + "m" + strconv.Itoa(int(dur/time.Second)%60) + "s"
+	return subagentViewOf(u.subagentSessionID,
+		&app.Message{ID: u.subagentTurn}, call, now)
 }

@@ -1,13 +1,16 @@
 package ui
 
-// 子代理会话抽屉真保留式(批 E 第四轮):右侧滑出壳(无遮罩、
-// 不抢主对话输入)+头部(标题/用时/关闭)+transcript 回放
-// (任务气泡/发言 markdown/工具折叠行)+续聊输入脱旧对账。
-// 宿主帧折算快照推送;运行中每帧读最新 details 实时刷新。
+// 子代理会话抽屉真保留式(批 E 第四轮,批2 展示收口):
+// 右侧滑出壳(无遮罩、不抢主对话输入)+头部(状态点/标题/
+// 状态·模型·指标/关闭)+结论置顶+过程时间线(transcript
+// 回放:任务气泡/发言 markdown/工具折叠行,运行中跟随)+
+// 底部按状态分流(已结束续聊输入;运行中明示批3 steer +
+// 停止本轮)。宿主帧折算快照推送,投影与面板/看板同源。
 
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
@@ -29,13 +32,11 @@ type subagentEntrySnap struct {
 }
 
 type subagentSnapshot struct {
-	Open        bool
-	Title       string
-	Agent       string
-	Description string
-	Elapsed     string
-	Running     bool
-	Entries     []subagentEntrySnap
+	Open bool
+	// View 是统一投影:头部状态/模型/指标/结论都读它。
+	View    SubagentView
+	Title   string
+	Entries []subagentEntrySnap
 }
 
 type subagentBridge struct {
@@ -61,15 +62,12 @@ func (br *subagentBridge) inv() {
 func (u *UI) subagentSnapshotOf() *subagentSnapshot {
 	d := u.subagentNow()
 	snap := &subagentSnapshot{
-		Open:        u.subagentUp,
-		Agent:       d.Subagent.Agent,
-		Description: d.Subagent.Description,
-		Elapsed:     subagentElapsed(d),
-		Running:     subagentRunning(d),
+		Open: u.subagentUp,
+		View: u.subagentViewNow(time.Now()),
 	}
 	snap.Title = "子会话"
-	if snap.Agent != "" {
-		snap.Title = "子会话 · " + snap.Agent
+	if snap.View.Agent != "" {
+		snap.Title = "子会话 · " + snap.View.Agent
 	}
 	for i, e := range d.Subagent.Transcript {
 		snap.Entries = append(snap.Entries, subagentEntrySnap{
@@ -91,7 +89,7 @@ func (u *UI) subagentDrawer(c *hostui.Context) {
 			u.subagentUp = false
 			c.Invalidate()
 		}
-		if subagentRunning(u.subagentNow()) {
+		if u.subagentViewNow(time.Now()).Active() {
 			c.MarkSpinnerActive()
 		}
 	}
@@ -137,28 +135,50 @@ func (br *subagentBridge) drawerView(u *UI) {
 
 func (br *subagentBridge) drawerHeader(u *UI) {
 	tk := br.Tk
-	ui.Row().Style(s.Height(40), s.NoShrink(true),
-		s.PaddingX(spaceLG), s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
+	ui.Column().Style(s.NoShrink(true), s.Width(s.Fill),
+		s.Padding(style.Pad(spaceLG, spaceLG, spaceSM, spaceLG)),
+		s.Gap(spaceXS), s.Justify(s.Start)).Children(func() {
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Width(s.Fill)).Children(func() {
+			ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4),
+				s.NoShrink(true), s.Dynamic(func() s.Attr {
+					if v := br.Snap.Get(); v != nil {
+						return s.Background(subagentDotColor(tk.Get(), v.View))
+					}
+					return s.Background(tk.Get().TextTertiary)
+				}))
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.Title
+				}
+				return "子会话"
+			}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
+				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			rkit.IconButton(tk, lucide.X(), "关闭子会话抽屉", false, func() {
+				u.subagentUp = false
+				br.inv()
+			})
+		})
+		// 状态/模型/指标/用量一行:读统一投影,不再只显示用时。
 		ui.Text(func() string {
-			if v := br.Snap.Get(); v != nil {
-				return v.Title
+			v := br.Snap.Get()
+			if v == nil {
+				return ""
 			}
-			return "子会话"
-		}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
-			s.SingleLine(true),
-			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-		ui.Text(func() string {
-			if v := br.Snap.Get(); v != nil {
-				return v.Elapsed
+			parts := []string{v.View.StatusLabel()}
+			if v.View.Model != "" {
+				parts = append(parts, v.View.Model)
 			}
-			return ""
+			if m := v.View.MetricsLine(); m != "" {
+				parts = append(parts, m)
+			}
+			if usage := v.View.Usage.Line(); usage != "" {
+				parts = append(parts, usage)
+			}
+			return strings.Join(parts, " · ")
 		}).Style(s.FontSize(fontCaption), s.SingleLine(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-		ui.Box().Style(s.Grow(1))
-		rkit.IconButton(tk, lucide.X(), "关闭子会话抽屉", false, func() {
-			u.subagentUp = false
-			br.inv()
-		})
 	})
 }
 
@@ -168,19 +188,43 @@ func (br *subagentBridge) drawerBody(u *UI) {
 		s.Justify(s.Start)).Children(func() {
 		ui.Show(func() bool {
 			v := br.Snap.Get()
-			return v != nil && v.Description != ""
+			return v != nil && v.View.Description != ""
 		}, func() {
 			ui.Row().Style(s.Padding(style.Pad(spaceLG, space2XL, 0, space2XL)),
 				s.NoShrink(true)).Children(func() {
 				ui.Text(func() string {
 					if v := br.Snap.Get(); v != nil {
-						return v.Description
+						return v.View.Description
 					}
 					return ""
 				}).Style(s.FontSize(12),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 						return t.TextTertiary
 					}))
+			})
+		})
+		// 结论置顶(批2):已结束先看结论,过程时间线在下面;
+		// 运行中无结论不占位,活动在头部状态行与过程里。
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && !v.View.Active() && v.View.Conclusion != ""
+		}, func() {
+			ui.Column().Style(s.Gap(spaceSM), s.NoShrink(true),
+				s.Padding(style.Pad(spaceLG, space2XL, 0, space2XL)),
+				s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+				ui.Text("结论").Style(s.FontSize(fontCaption),
+					s.FontWeight(s.Weight(600)),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
+				ui.DynamicOn(func() string {
+					if v := br.Snap.Get(); v != nil {
+						return v.View.Conclusion
+					}
+					return ""
+				}, func(conclusion string) {
+					markdownRetained(tk, conclusion, markdownProps{})
+				})
 			})
 		})
 		ui.Show(func() bool {
@@ -190,7 +234,14 @@ func (br *subagentBridge) drawerBody(u *UI) {
 			ui.Row().Style(s.Grow(1), s.Padding(space2XL),
 				s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
-					if v := br.Snap.Get(); v != nil && v.Running {
+					v := br.Snap.Get()
+					if v == nil {
+						return "没有可回放的内容。"
+					}
+					switch v.View.Status {
+					case SubagentQueued:
+						return "子任务已派发,排队等待执行,启动后这里实时显示过程。"
+					case SubagentRunning:
 						return "子代理已启动,正在等待第一条记录…"
 					}
 					return "没有可回放的内容。"
@@ -204,12 +255,18 @@ func (br *subagentBridge) drawerBody(u *UI) {
 			v := br.Snap.Get()
 			return v != nil && len(v.Entries) > 0
 		}, func() {
-			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
+			// 过程时间线:运行中 FollowEnd 跟随最新记录。
+			ui.ScrollView().FollowEnd().Style(s.Grow(1), s.MinHeight(0),
 				s.Width(s.Fill)).Children(func() {
 				ui.Column().Style(
 					s.Padding(style.Pad(spaceXL, space2XL, space10, space2XL)),
 					s.Gap(spaceSM), s.Width(s.Fill),
 					s.Justify(s.Start)).Children(func() {
+					ui.Text("过程").Style(s.FontSize(fontCaption),
+						s.FontWeight(s.Weight(600)),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextSecondary
+						}))
 					ui.For(func() []subagentEntrySnap {
 						if v := br.Snap.Get(); v != nil {
 							return v.Entries
@@ -331,8 +388,8 @@ func (br *subagentBridge) entryView(u *UI, e subagentEntrySnap) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(spaceXS),
 			s.PaddingY(spaceSM), s.Justify(s.Start)).Children(func() {
 			ui.Text(func() string {
-				if v := br.Snap.Get(); v != nil && v.Agent != "" {
-					return v.Agent
+				if v := br.Snap.Get(); v != nil && v.View.Agent != "" {
+					return v.View.Agent
 				}
 				return "子代理"
 			}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
@@ -355,6 +412,10 @@ func subagentToolStatusLabel(status string) string {
 	}
 }
 
+// drawerFooter 按状态分流(批2):排队/运行中没有直达子
+// 代理的发消息通道(批3 steer),明示说明+停止本轮(现有
+// 能力,停的是父轮不是单个子代理,文案写清);已结束走
+// 续聊输入,父轮运行中明示互斥等待,不做假按钮。
 func (br *subagentBridge) drawerFooter(u *UI) {
 	tk := br.Tk
 	field := newDraftField(u.subagentDraft, func() string {
@@ -362,40 +423,80 @@ func (br *subagentBridge) drawerFooter(u *UI) {
 		_ = br.Snap.Get()
 		return u.subagentDraft
 	})
-	ui.Row().Style(s.NoShrink(true),
-		s.Padding(style.Pad(spaceLG, space2XL, spaceXL, space2XL)),
-		s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
-		ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			ui.DynamicOn(func() string {
-				if v := br.Snap.Get(); v != nil && v.Running {
-					return "running"
-				}
-				return "idle"
-			}, func(key string) {
-				placeholder := "继续发消息给这个 subagent…"
-				if key == "running" {
-					placeholder = "子代理运行中,等这一轮结束再继续发…"
-				}
-				field.input(tk, "子会话续聊", placeholder,
-					func(v string) { u.subagentDraft = v }, br.inv)
+	ui.DynamicOn(func() string {
+		v := br.Snap.Get()
+		if v == nil {
+			return "idle"
+		}
+		if v.View.Active() {
+			return "active"
+		}
+		if v.View.ParentRunning {
+			return "parent-running"
+		}
+		if !v.View.CanSend {
+			return "no-send"
+		}
+		return "idle"
+	}, func(key string) {
+		switch key {
+		case "active":
+			ui.Row().Style(s.NoShrink(true),
+				s.Padding(style.Pad(spaceLG, space2XL, spaceXL, space2XL)),
+				s.Gap(spaceLG), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+				ui.Text("运行中纠偏/发消息将在批3 接入（steer）；现在可等它结束后续聊。").
+					Style(s.FontSize(fontCaption), s.LineHeight(1.5),
+						s.Grow(1), s.MinWidth(0),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+				rkit.Button(tk, "停止本轮", rkit.BtnOutline, func() {
+					if u.App.StopTurn() && br.hostCtx != nil {
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "已停止本轮", Type: hostui.ToastInfo,
+						})
+					}
+					br.inv()
+				})
 			})
-		})
-		rkit.Button(tk, "发送", rkit.BtnPrimary, func() {
-			text := strings.TrimSpace(u.subagentDraft)
-			if text == "" {
-				return
+		case "parent-running", "no-send":
+			note := "主轮正在执行，续聊需等主轮结束（防与主轮续派同一子会话并发）。"
+			if key == "no-send" {
+				note = "这个子任务没有子会话 id，不能续聊；可在主对话里重新派发。"
 			}
-			if v := br.snap(); v != nil && v.Running {
-				return
-			}
-			if err := u.App.ContinueSubagent(u.subagentSessionID,
-				u.subagentTurn, u.subagentToolID, text); err != nil {
-				br.toastError("续聊发送失败", err.Error())
-				return
-			}
-			u.subagentDraft = ""
-			br.inv()
-		})
+			ui.Row().Style(s.NoShrink(true),
+				s.Padding(style.Pad(spaceLG, space2XL, spaceXL, space2XL)),
+				s.Width(s.Fill)).Children(func() {
+				ui.Text(note).Style(s.FontSize(fontCaption),
+					s.LineHeight(1.5),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			})
+		default:
+			ui.Row().Style(s.NoShrink(true),
+				s.Padding(style.Pad(spaceLG, space2XL, spaceXL, space2XL)),
+				s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					field.input(tk, "子会话续聊",
+						"继续发消息给这个 subagent…",
+						func(v string) { u.subagentDraft = v }, br.inv)
+				})
+				rkit.Button(tk, "发送", rkit.BtnPrimary, func() {
+					text := strings.TrimSpace(u.subagentDraft)
+					if text == "" {
+						return
+					}
+					if err := u.App.ContinueSubagent(u.subagentSessionID,
+						u.subagentTurn, u.subagentToolID, text); err != nil {
+						br.toastError("续聊发送失败", err.Error())
+						return
+					}
+					u.subagentDraft = ""
+					br.inv()
+				})
+			})
+		}
 	})
 }
 

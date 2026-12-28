@@ -48,7 +48,7 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 1100, 900)
 	tt.Frame()
 	// 一轮结束后过程默认折起:先展开那一行,才能看到工具卡片里的入口。
-	if err := tt.Click("已完成 · 1 个工具"); err != nil {
+	if err := tt.Click("本轮无产出 · 1 个工具"); err != nil {
 		t.Fatalf("展开过程失败: %v", err)
 	}
 	tt.Advance(200 * time.Millisecond)
@@ -64,20 +64,13 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	for _, want := range []string{"子会话 · explore", "查 foo", "找 foo 的定义", "read_file", "子代理结论:foo 在 a.go。"} {
 		waitText(t, tt, want)
 	}
-	if !tt.HasText("用时 5s") {
-		t.Fatalf("子会话头部应显示用时: %v", tt.Texts())
+	// 批2 头部:状态/模型/指标一行(不再只有用时),结论置顶。
+	if !tt.HasText("已完成 · fast · 2 步 · 1 工具 · 用时 5 秒") {
+		t.Fatalf("子会话头部应显示状态/模型/指标: %v", tt.Texts())
 	}
-	texts := tt.Texts()
-	head := -1
-	for i, s := range texts {
-		if s == "子会话 · explore" {
-			head = i
-			break
-		}
-	}
-	if head < 0 || head+2 >= len(texts) ||
-		strings.Join(texts[head:head+3], " ") != "子会话 · explore 用时 5s 关闭子会话抽屉" {
-		t.Fatalf("子会话头部只应留标题、用时与关闭按钮: %v", texts)
+	texts := strings.Join(tt.Texts(), "\n")
+	if strings.Index(texts, "\n结论\n") > strings.Index(texts, "\n过程\n") {
+		t.Fatalf("结论应置顶于过程之前: %v", tt.Texts())
 	}
 	// 工具卡片和主对话一样默认折叠;点开后才能看到参数与结果。
 	if err := tt.Click("read_file"); err != nil {
@@ -122,8 +115,11 @@ func TestSubagentViewerLive(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	waitText(t, tt, "找 bar 的定义")
-	if _, ok := tt.Find("发送"); !ok {
-		t.Fatal("运行中的子会话抽屉也应有续聊入口(运行中禁用发送)")
+	// 批2:运行中发消息是批3 steer,底部明示说明+停止本轮,
+	// 不给假的续聊发送按钮(主对话发送键不在此列)。
+	waitText(t, tt, "停止本轮")
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "批3") {
+		t.Fatalf("运行中抽屉应明示批3 steer: %v", tt.Texts())
 	}
 
 	// 子代理继续跑:工具调用完成、正文落地。弹窗仍开在原地,内容应自己更新。

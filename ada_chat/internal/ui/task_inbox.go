@@ -7,6 +7,8 @@ package ui
 // 定位跳转先关本弹窗再开抽屉/整页，弹窗深度始终 ≤1。
 
 import (
+	"time"
+
 	"ada_chat/internal/hostui"
 	"ada_chat/internal/theme"
 
@@ -37,22 +39,16 @@ func (u *UI) saveInboxPrefs(c *hostui.Context) {
 	c.Invalidate()
 }
 
-// inboxSubagentDetails 按条目定位找回子任务工具卡片的 details；
-// 来源会话/卡片已被删除时返回 false，按钮不展示。
-func (u *UI) inboxSubagentDetails(e *app.InboxEntry) (subagentDetails, bool) {
-	s := u.App.SessionByID(e.SessionID)
-	if s == nil {
-		return subagentDetails{}, false
+// inboxSubagentView 按条目定位找回子任务工具卡并折算统一
+// 投影(批2);来源会话/卡片已被删除时返回 false。
+func (u *UI) inboxSubagentView(e *app.InboxEntry) (SubagentView, bool) {
+	sess, msg, call := u.subagentCardAt(e.SessionID, e.Turn, e.ToolID)
+	if call == nil {
+		return SubagentView{}, false
 	}
-	for _, m := range s.Messages {
-		if m == nil || m.ID != e.Turn {
-			continue
-		}
-		for _, call := range m.Tools {
-			if call != nil && call.ID == e.ToolID {
-				return parseSubagentDetails(call.Details)
-			}
-		}
+	v := subagentViewOf(e.SessionID, msg, call, time.Now())
+	if sess != nil {
+		v.ParentRunning = sess.Running()
 	}
-	return subagentDetails{}, false
+	return v, true
 }

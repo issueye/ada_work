@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
@@ -33,7 +34,9 @@ type toolSnap struct {
 	HasChange  bool
 	Change     toolChangeInfo
 	ArgsPretty string
-	// SubagentLabel 非空时展开区有「查看子会话」入口。
+	// Sub 是 subagent 卡的统一投影(批2):标题/状态/展开摘要
+	// 都读它;SubagentLabel 非空时展开区有「查看子会话」入口。
+	Sub           *SubagentView
 	SubagentLabel string
 	RunningText   string
 	// ResultKind: ""/failed/empty/diff/code/markdown。
@@ -53,6 +56,19 @@ func (u *UI) toolSnapOf(m *app.Message, call *app.ToolCall, readOnly bool,
 		ID: call.ID, Name: call.Name, Param: toolParamLine(call),
 		State: int(call.State), Open: call.Open, Took: toolTook(call),
 	}
+	if strings.EqualFold(call.Name, "subagent") {
+		// 子代理卡走统一投影:标题用描述(排队中靠参数认人),
+		// 状态含排队/中断,不再只有工具三态。
+		v := subagentViewOf(0, m, call, time.Now())
+		snap.Sub = &v
+		snap.Param = v.Title()
+		if v.Agent != "" && v.Description != "" {
+			snap.Param = v.Agent + " · " + v.Description
+		}
+		if snap.Took == "" && v.Elapsed > 0 {
+			snap.Took = v.ElapsedLabel()
+		}
+	}
 	change, hasChange := toolChangeCached(call, changeCache)
 	snap.HasChange = hasChange
 	if hasChange {
@@ -67,12 +83,11 @@ func (u *UI) toolSnapOf(m *app.Message, call *app.ToolCall, readOnly bool,
 	if !hasChange {
 		snap.ArgsPretty = prettyToolArgs(call.Args)
 	}
-	if !readOnly {
-		if _, ok := parseSubagentDetails(call.Details); ok {
-			snap.SubagentLabel = "查看子会话"
-			if call.State == app.ToolRunning {
-				snap.SubagentLabel = "查看运行中的子会话"
-			}
+	if !readOnly && snap.Sub != nil {
+		// 排队中也能开抽屉看状态,不等 details 回来。
+		snap.SubagentLabel = "查看子会话"
+		if snap.Sub.Status == SubagentRunning {
+			snap.SubagentLabel = "查看运行中的子会话"
 		}
 	}
 	if call.State == app.ToolRunning {
@@ -238,7 +253,7 @@ func (br *transcriptBridge) toolCardRetained(u *UI, msgID int, snap toolSnap) {
 							return t.TextTertiary
 						}))
 				}
-				toolStatusRetained(tk, snap.State)
+				toolStatusRetained(tk, snap)
 				if snap.Took != "" {
 					ui.Text(snap.Took).Style(s.FontSize(fontCaption),
 						s.NoShrink(true),
@@ -253,8 +268,30 @@ func (br *transcriptBridge) toolCardRetained(u *UI, msgID int, snap toolSnap) {
 	})
 }
 
-func toolStatusRetained(tk *ui.Signal[*theme.Tokens], state int) {
-	switch app.ToolState(state) {
+func toolStatusRetained(tk *ui.Signal[*theme.Tokens], snap toolSnap) {
+	if snap.Sub != nil {
+		// 子代理卡状态读投影:排队中/已中断等工具三态表达不了。
+		v := snap.Sub
+		if v.Active() {
+			ui.Spinner().Style(s.Width(11), s.Height(11), s.NoShrink(true))
+		}
+		ui.Text(v.StatusLabel()).Style(s.FontSize(fontCaption),
+			s.NoShrink(true), s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				col := t.TextTertiary
+				switch v.Tone() {
+				case 1:
+					col = t.TextSecondary
+				case 2:
+					col = t.Error
+				case 3:
+					col = t.WarningText
+				}
+				return s.TextColor(col)
+			}))
+		return
+	}
+	switch app.ToolState(snap.State) {
 	case app.ToolRunning:
 		ui.Spinner().Style(s.Width(11), s.Height(11), s.NoShrink(true))
 		ui.Text("运行中").Style(s.FontSize(fontCaption), s.NoShrink(true),
@@ -265,6 +302,35 @@ func toolStatusRetained(tk *ui.Signal[*theme.Tokens], state int) {
 	default:
 		ui.Text("已完成").Style(s.FontSize(fontCaption), s.NoShrink(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+	}
+}
+
+// subagentSummaryRetained 是子代理卡展开区的投影摘要:
+// 状态/模型/步数工具/用量一行,活动或结论首句一行。
+// 工具卡、面板、抽屉读同一投影,这里不另拼字段。
+func subagentSummaryRetained(tk *ui.Signal[*theme.Tokens], v SubagentView) {
+	var parts []string
+	parts = append(parts, v.StatusLabel())
+	if v.Model != "" {
+		parts = append(parts, v.Model)
+	}
+	if m := v.MetricsLine(); m != "" {
+		parts = append(parts, m)
+	}
+	if usage := v.Usage.Line(); usage != "" {
+		parts = append(parts, usage)
+	}
+	// 直接发两行文本进父列,不套 Column(套列会盖住下面的
+	// 查看按钮拦截点击,实测)。
+	ui.Text(strings.Join(parts, " · ")).Style(
+		s.FontSize(fontCaption), s.LineHeight(1.5),
+		rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+			return t.TextSecondary
+		}))
+	if detail := v.DetailLine(); detail != "" {
+		ui.Text(detail).Style(s.FontSize(fontCaption),
+			s.LineHeight(1.5),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 	}
 }
 
@@ -283,11 +349,10 @@ func (br *transcriptBridge) toolPanelRetained(u *UI, msgID int, snap toolSnap) {
 				s.Padding(style.Pad(spaceLG, space10, space10, space10)),
 				s.Gap(spaceMD), s.Width(s.Fill),
 				s.Justify(s.Start)).Children(func() {
-				if snap.HasChange {
-					toolChangeRetained(tk, snap.Change)
-				} else {
-					sectionLabelRetained(tk, "参数")
-					codeBlockRetained(br, snap.ArgsPretty, true)
+				// 子代理卡:投影摘要与查看入口在参数之前,不埋在
+				// 长参数下面(批2)。
+				if snap.Sub != nil {
+					subagentSummaryRetained(tk, *snap.Sub)
 				}
 				if snap.SubagentLabel != "" {
 					ui.Row().Children(func() {
@@ -296,6 +361,12 @@ func (br *transcriptBridge) toolPanelRetained(u *UI, msgID int, snap toolSnap) {
 							br.inv()
 						})
 					})
+				}
+				if snap.HasChange {
+					toolChangeRetained(tk, snap.Change)
+				} else {
+					sectionLabelRetained(tk, "参数")
+					codeBlockRetained(br, snap.ArgsPretty, true)
 				}
 				if app.ToolState(snap.State) == app.ToolRunning {
 					if snap.RunningText != "" {

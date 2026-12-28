@@ -46,54 +46,57 @@ func (u *UI) robotTurn(s *app.Session, m *app.Message) bool {
 	return app.NormalizeExecMode(m.ExecMode) == app.ExecModeRobot
 }
 
-// robotSubagentStatus 汇总正在跑的子任务:几个并行、谁在跑、跑了多久。
-// 状态行直接可见,不用展开过程。无子任务在跑时返回空。
+// robotSubagentStatus 汇总本轮子任务(批2 走统一投影):
+// 几个并行、谁在跑、跑了多久、几个排队。状态行直接可见,
+// 不用展开过程。无排队/运行子任务时返回空。
 func robotSubagentStatus(m *app.Message, now time.Time) string {
-	type running struct {
-		label   string
-		elapsed time.Duration
-	}
-	var list []running
-	for _, c := range m.Tools {
-		if c == nil || c.Name != "subagent" || c.State != app.ToolRunning {
-			continue
+	var running, queued []SubagentView
+	for _, v := range subagentViewsOfMessage(0, m, now) {
+		switch v.Status {
+		case SubagentRunning:
+			running = append(running, v)
+		case SubagentQueued:
+			queued = append(queued, v)
 		}
-		r := running{label: "子任务"}
-		if d, ok := parseSubagentDetails(c.Details); ok {
-			if desc := strings.TrimSpace(d.Subagent.Description); desc != "" {
-				r.label = app.Clip(desc, 24)
-			} else if ag := strings.TrimSpace(d.Subagent.Agent); ag != "" {
-				r.label = ag + " 子任务"
-			}
-			if !d.Subagent.StartedAt.IsZero() && now.After(d.Subagent.StartedAt) {
-				r.elapsed = now.Sub(d.Subagent.StartedAt)
-			}
-		}
-		list = append(list, r)
 	}
-	if len(list) == 0 {
+	if len(running) == 0 && len(queued) == 0 {
 		return ""
 	}
-	if len(list) == 1 {
-		s := "子任务「" + list[0].label + "」"
-		if list[0].elapsed > 0 {
-			s += "已跑 " + formatElapsed(list[0].elapsed)
+	label := func(v SubagentView) string { return app.Clip(v.Title(), 24) }
+	var s string
+	switch {
+	case len(running) == 1:
+		s = "子任务「" + label(running[0]) + "」"
+		if running[0].Elapsed > 0 {
+			s += "已跑 " + formatElapsed(running[0].Elapsed)
 		} else {
 			s += "运行中"
 		}
-		return s
-	}
-	var longest time.Duration
-	var names []string
-	for _, r := range list {
-		names = append(names, r.label)
-		if r.elapsed > longest {
-			longest = r.elapsed
+	case len(running) > 1:
+		var longest time.Duration
+		var names []string
+		for _, v := range running {
+			names = append(names, label(v))
+			if v.Elapsed > longest {
+				longest = v.Elapsed
+			}
+		}
+		s = fmt.Sprintf("%d 个子任务并行（%s）", len(running),
+			app.Clip(strings.Join(names, "、"), 48))
+		if longest > 0 {
+			s += "，最久 " + formatElapsed(longest)
 		}
 	}
-	s := fmt.Sprintf("%d 个子任务并行（%s）", len(list), app.Clip(strings.Join(names, "、"), 48))
-	if longest > 0 {
-		s += "，最久 " + formatElapsed(longest)
+	if len(queued) > 0 {
+		q := fmt.Sprintf("%d 个子任务排队中", len(queued))
+		if len(queued) == 1 {
+			q = "子任务「" + label(queued[0]) + "」排队中"
+		}
+		if s != "" {
+			s += " · " + q
+		} else {
+			s = q
+		}
 	}
 	return s
 }

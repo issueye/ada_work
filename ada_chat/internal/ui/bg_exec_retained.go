@@ -47,11 +47,8 @@ type bgToolSnap struct {
 	State             int
 }
 
-type bgSubSnap struct {
-	Label, Status, CallID string
-	State                 int
-	CanView               bool
-}
+// 子任务段直接消费统一投影 SubagentView(批2),不再另拼
+// bgSubSnap 丢字段。
 
 // bgTurnSnap 是轮次选择器一枚芯片:第 N 轮+状态,异常带色调点。
 type bgTurnSnap struct {
@@ -94,7 +91,7 @@ type bgExecSnapshot struct {
 	Tools          []bgToolSnap
 	CostLine       string
 	TaskGraph      []string
-	Subs           []bgSubSnap
+	Subs           []SubagentView
 	RunLines       []string
 	ContinueLabel  string
 	ContinueDetail string
@@ -287,29 +284,7 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 		snap.CostLine = u.bgExecCost(sess, msg)
 	}
 	snap.TaskGraph = app.TaskGraphLines(app.SessionTaskGraphThrough(sess, msg))
-	for _, call := range msg.Tools {
-		if call == nil || call.Name != "subagent" {
-			continue
-		}
-		d, ok := parseSubagentDetails(call.Details)
-		label := "子任务"
-		if desc := strings.TrimSpace(d.Subagent.Description); desc != "" {
-			label = app.Clip(desc, 40)
-		} else if ag := strings.TrimSpace(d.Subagent.Agent); ag != "" {
-			label = ag + " 子任务"
-		}
-		status := subagentStatusText(d)
-		if call.State == app.ToolRunning && !subagentRunning(d) {
-			status = "运行中"
-		}
-		if el := subagentElapsed(d); el != "" {
-			status += " · " + el
-		}
-		snap.Subs = append(snap.Subs, bgSubSnap{
-			Label: label, Status: status, CallID: call.ID,
-			State: int(call.State), CanView: ok,
-		})
-	}
+	snap.Subs = subagentViewsOfMessage(sess.ID, msg, time.Now())
 	snap.RunLines = u.bgExecRunLines(sess, msg)
 	if plan := u.App.ContinuePlanFor(sess, msg); plan.Label != "" && !u.App.Busy() {
 		snap.ContinueLabel = plan.Label
@@ -1086,55 +1061,57 @@ func (br *bgExecBridge) rightView(u *UI) {
 				return ""
 			}).Style(s.FontSize(fontCaption), s.FontWeight(s.Weight(600)),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-			ui.For(func() []bgSubSnap {
+			ui.For(func() []SubagentView {
 				if v := br.Snap.Get(); v != nil {
 					return v.Subs
 				}
 				return nil
-			}, func(sub bgSubSnap) string { return sub.CallID },
-				func(sub bgSubSnap) {
-					ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			}, func(sub SubagentView) string { return sub.Key },
+				func(sub SubagentView) {
+					ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
 						s.Width(s.Fill)).Children(func() {
 						ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
-							s.NoShrink(true), s.Dynamic(func() s.Attr {
-								t := tk.Get()
-								dot := t.TextTertiary
-								switch app.ToolState(sub.State) {
-								case app.ToolRunning:
-									dot = t.Primary
-								case app.ToolFailed:
-									dot = t.Error
+							s.NoShrink(true), s.Margin(style.Pad(5, 0, 0, 0)),
+							s.Dynamic(func() s.Attr {
+								return s.Background(subagentDotColor(tk.Get(), sub))
+							}))
+						ui.Column().Style(s.Gap(spaceXS), s.Grow(1),
+							s.MinWidth(0), s.Justify(s.Start)).Children(func() {
+							ui.Text(sub.Title()).Style(s.FontSize(13),
+								s.SingleLine(true),
+								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+									return t.Text
+								}))
+							ui.Text(sub.StatusLine()).Style(
+								s.FontSize(fontCaption), s.SingleLine(true),
+								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+									return t.TextTertiary
+								}))
+							if detail := sub.DetailLine(); detail != "" {
+								ui.Text(detail).Style(
+									s.FontSize(fontCaption),
+									s.SingleLine(true),
+									rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+										return t.TextSecondary
+									}))
+							}
+						})
+						rkit.Button(tk, "查看子会话", rkit.BtnOutline,
+							func() {
+								sess, msg := u.bgExecNow()
+								if sess == nil || msg == nil {
+									return
 								}
-								return s.Background(dot)
-							}))
-						ui.Text(sub.Label).Style(s.FontSize(13),
-							s.SingleLine(true), s.Grow(1), s.MinWidth(0),
-							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-								return t.Text
-							}))
-						ui.Text(sub.Status).Style(s.FontSize(fontCaption),
-							s.NoShrink(true),
-							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-								return t.TextTertiary
-							}))
-						if sub.CanView {
-							rkit.Button(tk, "查看子会话", rkit.BtnOutline,
-								func() {
-									sess, msg := u.bgExecNow()
-									if sess == nil || msg == nil {
-										return
+								for _, call := range msg.Tools {
+									if call != nil && call.ID == sub.CallID {
+										d, _ := decodeSubagentDetails(call.Details)
+										u.bgUp = false
+										u.openSubagent(sess.ID, msg.ID, call.ID, d)
+										break
 									}
-									for _, call := range msg.Tools {
-										if call != nil && call.ID == sub.CallID {
-											d, _ := parseSubagentDetails(call.Details)
-											u.bgUp = false
-											u.openSubagent(sess.ID, msg.ID, call.ID, d)
-											break
-										}
-									}
-									br.inv()
-								})
-						}
+								}
+								br.inv()
+							})
 					})
 				})
 		})

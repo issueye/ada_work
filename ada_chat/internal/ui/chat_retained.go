@@ -571,9 +571,10 @@ func (u *UI) openSubagentFromTool(msgID int, toolID string) {
 	}
 	for _, call := range m.Tools {
 		if call.ID == toolID {
-			if d, ok := parseSubagentDetails(call.Details); ok {
-				u.openSubagent(u.App.ActiveID, m.ID, call.ID, d)
-			}
+			// 排队中 details 还没回来也开抽屉:头部状态/身份
+			// 读投影(参数认人),过程区明示等待启动。
+			d, _ := decodeSubagentDetails(call.Details)
+			u.openSubagent(u.App.ActiveID, m.ID, call.ID, d)
 			return
 		}
 	}
