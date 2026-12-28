@@ -88,7 +88,7 @@ func TestDarkDesignReportScene(t *testing.T) {
 		}
 	}
 	uiShot(t, tt, "dark-impl-wide.png")
-	// 头部详情(带 1 项异常徽标)打开弹窗:核对/验证/改动都在。
+	// 检查器详情下钻(带 1 项异常徽标):核对/验证/改动都在。
 	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -97,19 +97,19 @@ func TestDarkDesignReportScene(t *testing.T) {
 		"验证", "12 项全部通过 · go test ./... · go vet ./...",
 		"改动", "ui_main.go", "ui_sidebar.go", "exec_mode.go"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("详情弹窗应显示 %q,实际: %q", want, texts)
+			t.Fatalf("详情下钻应显示 %q,实际: %q", want, texts)
 		}
 	}
 	if strings.Contains(texts, "$env:PATH") {
 		t.Fatalf("验证折叠行不应带原始命令前缀: %q", texts)
 	}
-	if err := tt.Click("关闭"); err != nil {
+	if err := tt.Click("‹ 返回运行"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
-	// 窄窗:头部入口仍在(技能/详情),结论不挤叠,无右轨。
+	// 窄窗:头部入口仍在(检查器),结论不挤叠,无右轨。
 	tt = hostui.NewTester(u.Root(), 760, 900)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)

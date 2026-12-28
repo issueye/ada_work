@@ -9,6 +9,8 @@ package ui
 
 import (
 	"strings"
+
+	"github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
@@ -52,8 +54,10 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 			t.Fatalf("头部应显示 %q: %v", want, tt.Texts())
 		}
 	}
+	// 「任务 1/3」是对话内状态行一行口径(批3),不在头部;
+	// 头部旧入口只查其余项。
 	for _, banned := range []string{
-		"子代理 3/4", "任务 1/3", "工作台", "技能", "协作",
+		"子代理 3/4", "工作台", "技能", "协作",
 	} {
 		if strings.Contains(texts, banned) {
 			t.Fatalf("头部旧入口 %q 应已移除: %v", banned, tt.Texts())
@@ -253,17 +257,25 @@ func TestInspectorBadgeAnomalyAndStatusBarIdle(t *testing.T) {
 	}
 }
 
-// openDetailViaInspector 经检查器运行页签打开轮次详情
-// (旧头部「详情」入口已迁入,相关用例共用)。
+// openDetailViaInspector 经检查器运行页签进入轮次详情
+// 下钻(批3,旧详情弹窗已退役;相关用例共用)。已在下钻
+// 时直接返回。
 func openDetailViaInspector(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
+	// 需要 UI 状态判断是否已下钻:调用方画面含返回运行即已在。
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "‹ 返回运行") {
+		return
+	}
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"),
 		"打开轮次详情") {
-		if err := tt.Click("检查器"); err != nil {
-			t.Fatalf("点检查器开关: %v", err)
+		if !strings.Contains(strings.Join(tt.Texts(), "\n"),
+			"检查器页签") {
+			if err := tt.Click("检查器"); err != nil {
+				t.Fatalf("点检查器开关: %v", err)
+			}
+			tt.Advance(200 * time.Millisecond)
+			tt.Frame()
 		}
-		tt.Advance(200 * time.Millisecond)
-		tt.Frame()
 		if err := tt.Click("检查器页签 运行"); err != nil {
 			t.Fatalf("点运行页签: %v", err)
 		}
@@ -274,4 +286,64 @@ func openDetailViaInspector(t *testing.T, tt *hostui.Tester) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
+}
+
+// TestInspectorDetailDrillAnomalyAndEsc 守卫批3下钻:状态条
+// 异常行直达异常轮下钻(无详情弹窗),Esc 先退回运行列表
+// 再收检查器;状态行口径只报后台规模不重复活动/已用时。
+func TestInspectorDetailDrillAnomalyAndEsc(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	sess := &app.Session{
+		ID: 1, BotID: 1, Title: "会话", Kind: app.SessionKindMain,
+		ExecMode: app.ExecModeRobot, Updated: now,
+		Todo: &app.Todo{Title: "计划", Steps: []app.TodoStep{
+			{Content: "一", Status: "completed"},
+			{Content: "二", Status: "in_progress"},
+		}},
+		Messages: []*app.Message{
+			{ID: 2, Role: app.RoleAssistant, Text: "完成", At: now,
+				ExecMode: app.ExecModeRobot,
+				Report:   &app.ExecReport{Conclusion: "完成"}},
+			{ID: 3, Role: app.RoleAssistant, Text: "失败", At: now,
+				ExecMode: app.ExecModeRobot, Failed: true},
+		},
+	}
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir()}},
+		ActiveID: 1, Sessions: []*app.Session{sess},
+	}
+	a.Prefs.Onboarded = true
+	u := New(a)
+	// 状态行口径:后台规模一行,无已用时/工具数/当前活动。
+	label := robotStatusLabel(sess, sess.Messages[1])
+	if label != "后台运行中 · 任务 1/2" {
+		t.Fatalf("状态行口径应收敛: %q", label)
+	}
+	tt := hostui.NewTester(u.Root(), 1280, 860)
+	tt.Frame()
+	if err := tt.Click("查看异常 ›"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !u.inspectorOpen || !u.detailDrill || u.bgTurn != 3 {
+		t.Fatalf("异常行应直达异常轮下钻: open=%v drill=%v turn=%d",
+			u.inspectorOpen, u.detailDrill, u.bgTurn)
+	}
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "轮次详情") ||
+		!strings.Contains(texts, "已中断") {
+		t.Fatalf("下钻应显异常轮: %q", texts)
+	}
+	// Esc 先退下钻回运行列表,检查器仍开;再 Esc 收检查器。
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if u.detailDrill || !u.inspectorOpen {
+		t.Fatalf("Esc 应先退下钻: drill=%v open=%v", u.detailDrill, u.inspectorOpen)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if u.inspectorOpen {
+		t.Fatal("再 Esc 应收检查器")
+	}
 }

@@ -1,12 +1,14 @@
 package ui
 
-// 详情弹窗真保留式(批1):壳走 modalPush(Tall 80%),正文
-// retained 自绘。检查器运行页签打开,顶部轮次选择器可切换
-// 本会话各轮;左先回复/契约/计划或汇报体(结论/待办/核对
-// 验证折叠/改动产物风险/插件段/用量)/全量过程时间线/回顾,右
-// 工具流水/成本/任务图/子任务/运行记录/统一继续。折叠开合
-// 真相在宿主 reportOpen,动作回调宿主(切换轮次只改 bgTurn,
-// 停止本轮/查看子会话先关弹窗再开抽屉/继续)。
+// 轮次详情下钻真保留式(信息架构批3):旧详情弹窗整删,
+// 正文迁入检查器运行页签下钻(360 停靠列/窄窗 sheet 单栏,
+// 右栏分段改折叠行不挤叠)。顶部返回运行+轮次选择器可
+// 切换本会话各轮;先回复/契约/计划或汇报体(结论/待办/
+// 核对验证折叠/改动产物风险/插件段/用量)/全量过程时间线/
+// 回顾/工具流水/成本/任务图/子任务/运行记录/统一继续单栏
+// 纵贯。折叠开合真相在宿主 reportOpen,动作回调宿主(切换
+// 轮次只改 bgTurn,查看子会话开抽屉覆于检查器之上、关抽屉
+// 回下钻,深度 ≤1)。
 
 import (
 	"fmt"
@@ -159,76 +161,66 @@ func (br *bgExecBridge) inv() {
 	}
 }
 
-// bgLiveInterval 是详情弹窗实时刷新间隔:长工具运行期间没有
+// bgLiveInterval 是详情下钻实时刷新间隔:长工具运行期间没有
 // 流式事件触发帧,用时/活动/工具状态靠定时帧拾取,不冻在
 // 打开那一刻。流式事件本身仍即时触发帧,定时只兜底。
 const bgLiveInterval = time.Second
 
-// bgExecDialog 是后台执行弹窗入口(宿主帧):折算快照推送,
-// 壳 retained;会话/轮次已删时关壳。每帧调用保 Custom 稳定。
-func (u *UI) bgExecDialog(c *hostui.Context) {
+// prepareTurnDetail 是下钻宿主帧(prepareInspector 调用):
+// 折算快照推送;会话切换/轮次已删时退出下钻回运行列表。
+// 检查器关或不在运行页签时不折算、不排定时帧(下钻状态
+// 保留,重开检查器回下钻)。
+func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 	br := u.bgExecBridge()
 	br.hostCtx = c
+	if !u.detailDrill {
+		u.bgTickAt = time.Time{}
+		return
+	}
 	sess, msg := u.bgExecNow()
-	if u.bgUp && (sess == nil || msg == nil) {
-		u.bgUp = false
+	if sess == nil || msg == nil ||
+		u.App.Current() == nil || u.App.Current().ID != sess.ID {
+		u.closeTurnDetail()
+		return
+	}
+	if !u.inspectorOpen || u.inspectorTab != inspectorTabRun {
+		u.bgTickAt = time.Time{}
+		return
 	}
 	// 跟随当前轮:停在最新一轮时新轮次开始自动跟过去;
 	// 手动切到旧轮(bgFollow=false)不打断查看。
-	if u.bgUp && u.bgFollow && sess != nil {
+	if u.bgFollow {
 		if turns := detailTurns(sess); len(turns) > 0 &&
 			turns[len(turns)-1].ID != u.bgTurn {
 			u.bgTurn = turns[len(turns)-1].ID
 			msg = turns[len(turns)-1]
 		}
 	}
-	// 实时刷新:弹窗开着且本会话有执行中轮次时排定时帧
-	// (新轮次开始自有发送帧拾取跟随,不空转);关闭清零
+	// 实时刷新:下钻开着且本会话有执行中轮次时排定时帧
+	// (新轮次开始自有发送帧拾取跟随,不空转);退出清零
 	// 停链。bgTickAt 防重复链:其它帧先到不重排,定时帧
 	// 到点才续下一拍。
-	if u.bgUp && sess != nil && msg != nil {
-		live := false
-		for _, m := range sess.Messages {
-			if m != nil && m.Streaming {
-				live = true
-				break
-			}
+	live := false
+	for _, m := range sess.Messages {
+		if m != nil && m.Streaming {
+			live = true
+			break
 		}
-		if live {
-			now := c.Now()
-			if u.bgTickAt.IsZero() || !now.Before(u.bgTickAt) {
-				u.bgTickAt = now.Add(bgLiveInterval)
-				c.After(bgLiveInterval)
-			}
-		} else {
-			u.bgTickAt = time.Time{}
+	}
+	if live {
+		now := c.Now()
+		if u.bgTickAt.IsZero() || !now.Before(u.bgTickAt) {
+			u.bgTickAt = now.Add(bgLiveInterval)
+			c.After(bgLiveInterval)
 		}
 	} else {
 		u.bgTickAt = time.Time{}
 	}
-	winW, _ := c.Size()
-	twoCol := winW >= 980
-	width := float32(560)
-	if twoCol {
-		width = 880
+	// 下钻在 360 停靠列/sheet 单栏:恒单栏折叠形态。
+	br.Push(u.bgExecSnapshotOf(sess, msg, false), tk)
+	if msg.Streaming {
+		c.MarkSpinnerActive()
 	}
-	if sess != nil && msg != nil {
-		br.Push(u.bgExecSnapshotOf(sess, msg, twoCol), theme.TokensOf(c.Beta()))
-		if msg.Streaming {
-			c.MarkSpinnerActive()
-		}
-	} else {
-		br.Push(&bgExecSnapshot{TwoCol: twoCol}, theme.TokensOf(c.Beta()))
-	}
-	u.modalPush(c, "bg-exec", &u.bgUp, modalSpec{
-		Title: "详情", Width: width, Tall: true, NoFooter: true,
-	}, func() {
-		br.Builds++
-		br.view(u)
-	}, nil, func() {
-		u.bgUp = false
-		br.inv()
-	})
 }
 
 func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) *bgExecSnapshot {
@@ -757,6 +749,19 @@ func (br *bgExecBridge) view(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(s.Gap(spaceLG), s.Grow(1), s.MinHeight(0),
 		s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+		// 下钻头:返回运行列表+标题,深度 1 不弹窗。
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.NoShrink(true), s.Width(s.Fill)).Children(func() {
+			plainTextButtonRetained(tk, "‹ 返回运行", func() {
+				u.closeTurnDetail()
+				br.inv()
+			})
+			ui.Text("轮次详情").Style(s.FontSize(13),
+				s.FontWeight(s.Weight(600)), s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.Text
+				}))
+		})
 		// 步进器+状态条(右对齐),下接元信息四格短值横排,
 		// 当前活动移出四格进下方活动条。
 		br.turnStepperView(u)
@@ -832,8 +837,8 @@ func (br *bgExecBridge) view(u *UI) {
 					br.inv()
 				})
 			})
-			rkit.Button(tk, "关闭", rkit.BtnOutline, func() {
-				u.bgUp = false
+			rkit.Button(tk, "返回运行", rkit.BtnOutline, func() {
+				u.closeTurnDetail()
 				br.inv()
 			})
 		})
@@ -1792,7 +1797,7 @@ func (br *bgExecBridge) rightSections(u *UI, v *bgExecSnapshot,
 							for _, call := range msg.Tools {
 								if call != nil && call.ID == sub.CallID {
 									d, _ := decodeSubagentDetails(call.Details)
-									u.bgUp = false
+									// 抽屉覆于检查器之上,关抽屉回下钻。
 									u.openSubagent(sess.ID, msg.ID, call.ID, d)
 									break
 								}
@@ -1863,7 +1868,7 @@ func (br *bgExecBridge) rightSections(u *UI, v *bgExecSnapshot,
 						Type: hostui.ToastInfo,
 					})
 				} else {
-					u.bgUp = false
+					u.closeTurnDetail()
 				}
 				br.inv()
 			})

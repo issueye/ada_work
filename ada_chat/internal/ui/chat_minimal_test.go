@@ -82,7 +82,7 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	// 对话区极简:用户气泡/结论+待办/先回复/状态一行/头部入口。
 	for _, want := range []string{"先分析后端", "后端今年以接口收敛为主",
 		"待办", "等前端汇总后合稿", "已分发子代理并行分析前端",
-		"后台执行中", "2 个子任务并行", "在检查器查看 ›",
+		"后台运行中", "子代理 2 活跃", "任务 1/2", "在检查器查看 ›",
 		"对话", "看板", "检查器"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("极简对话应显示 %q,实际: %q", want, texts)
@@ -90,7 +90,7 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	}
 	for _, gone := range []string{"契约核对", "验证失败", "费用约", "回顾",
 		"查看过程", "先回复已折叠", "汇报", "改动", "任务浮层", "展开能力栏",
-		"任务 1/2", "技能"} {
+		"技能"} {
 		if strings.Contains(texts, gone) {
 			t.Fatalf("对话区不应再有 %q,实际: %q", gone, texts)
 		}
@@ -102,7 +102,7 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "检查器") || !strings.Contains(texts, "后台执行中") ||
+	if !strings.Contains(texts, "检查器") || !strings.Contains(texts, "后台运行中") ||
 		strings.Contains(texts, "契约核对") {
 		t.Fatalf("窄窗极简对话不符: %q", texts)
 	}
@@ -118,7 +118,7 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"第 2 轮/共 2 轮", "执行中"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("详情弹窗应显示 %q,实际: %q", want, texts)
+			t.Fatalf("详情下钻应显示 %q,实际: %q", want, texts)
 		}
 	}
 	if err := tt.Click("上一轮"); err != nil {

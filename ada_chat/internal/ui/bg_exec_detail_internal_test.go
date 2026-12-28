@@ -1,6 +1,6 @@
 package ui
 
-// 详情弹窗设计稿批3守卫:步进器切换+状态条、元信息四格、
+// 轮次详情下钻守卫:步进器切换+状态条、元信息四格、
 // 改动文件行(+N −N/新建/已不存在)、用量四格不截断、
 // 窄窗单栏。纯折算另测 usageCellsOf/changeSnapsOf。
 
@@ -139,7 +139,7 @@ func TestBgExecDetailStepperAndCells(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	u.openBgExec(a.Sessions[0], turn8)
+	u.openTurnDetail(a.Sessions[0], turn8)
 	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	dialogFrame(tt)
@@ -193,7 +193,7 @@ func TestBgExecDetailStepperAndCells(t *testing.T) {
 		t.Fatalf("下拉选轮应切到 msg 8,实际 %d", u.bgTurn)
 	}
 	// 窄窗单栏:四格 2×2 仍全显,不挤叠。
-	u.openBgExec(a.Sessions[0], turn8)
+	u.openTurnDetail(a.Sessions[0], turn8)
 	tt.Resize(700, 900)
 	tt.Frame()
 	dialogFrame(tt)
@@ -332,7 +332,7 @@ func TestBgExecProcessTimeline(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	u.openBgExec(a.Sessions[0], turn)
+	u.openTurnDetail(a.Sessions[0], turn)
 	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	dialogFrame(tt)
@@ -391,7 +391,7 @@ func TestBgExecProcessTimeline(t *testing.T) {
 		t.Fatal("切回全部应恢复注入行")
 	}
 	// 无该类记录时明示,不留空段。
-	u.openBgExec(a.Sessions[0], plain)
+	u.openTurnDetail(a.Sessions[0], plain)
 	tt.Frame()
 	dialogFrame(tt)
 	if err := tt.Click("全量过程筛选·思考"); err != nil {
@@ -403,7 +403,7 @@ func TestBgExecProcessTimeline(t *testing.T) {
 		t.Fatalf("筛选无记录应明示: %v", tt.Texts())
 	}
 	// 窄窗单列:时间线全宽在右栏段之前,chips 保留。
-	u.openBgExec(a.Sessions[0], turn)
+	u.openTurnDetail(a.Sessions[0], turn)
 	tt.Resize(700, 900)
 	tt.Frame()
 	dialogFrame(tt)

@@ -201,9 +201,10 @@ type UI struct {
 	// routeOptionsOpen 是输入区路由 chip 的改道展开行(批3,
 	// 内联展开不弹窗);草稿/会话变化时由快照口径自然收起。
 	routeOptionsOpen bool
-	// bgUp/bgSessionID/bgTurn 是机器人模式「后台执行」弹窗:状态行点开,
-	// 只记来源每帧读最新快照,执行中实时刷新、完成后转汇报摘要。
-	bgUp        bool
+	// detailDrill/bgSessionID/bgTurn 是检查器运行页签内的轮次
+	// 详情下钻(批3,详情弹窗已退役整删):只记来源每帧读最新
+	// 快照,执行中实时刷新;返回运行列表即退出下钻,深度 ≤1。
+	detailDrill bool
 	bgSessionID int
 	bgTurn      int
 	// bgFollow:详情停在最新一轮时跟随新轮次;手动切到旧轮
@@ -382,7 +383,7 @@ type UI struct {
 	// sidebarRetained 是侧栏+图标轨真保留式桥(批 E 第四轮,
 	// 见 sidebar_retained.go)。
 	sidebarRetained *sidebarBridge
-	// bgExecRetained 是后台执行弹窗真保留式桥(批 E 第四轮)。
+	// bgExecRetained 是轮次详情下钻真保留式桥(批3 迁入检查器)。
 	bgExecRetained *bgExecBridge
 	// chatHeaderRetained 是对话标题栏真保留式桥(批 E 第五轮)。
 	chatHeaderRetained *chatHeaderBridge
@@ -700,7 +701,6 @@ func (u *UI) frame(c *hostui.Context) {
 	u.approvalDialog(c)
 	u.flushDeferredDialog(c)
 	u.flushNotices(c)
-	u.bgExecDialog(c)
 	u.inboxDialog(c)
 	u.subagentPanel(c)
 	u.subagentDrawer(c)

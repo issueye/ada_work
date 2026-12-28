@@ -305,8 +305,9 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 
 // statusBarRetained 是头部下状态条(信息架构批1):执行中
 // 或最新轮异常时 32px 一行(状态点+活动/异常+停止本轮或
-// 查看异常),空闲不占位。对话内状态行本批保留(批3 再收),
-// 状态条承载当前活动,两者不抢位:状态行是轮次内入口。
+// 查看异常),空闲不占位。活动/已用时/停止只在此承载;
+// 对话内状态行批3 收为一行下钻入口,不重复抢位。查看
+// 异常直达检查器运行页签异常轮下钻。
 func (br *chatShellBridge) statusBarRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.Show(func() bool {
@@ -370,7 +371,9 @@ func (br *chatShellBridge) statusBarRetained(u *UI,
 					})
 				} else {
 					plainTextButtonRetained(tk, "查看异常 ›", func() {
-						u.openInspector(inspectorTabRun)
+						if sess := u.App.Current(); sess != nil {
+							u.openAnomalyDetail(sess)
+						}
 						br.inv()
 					})
 				}

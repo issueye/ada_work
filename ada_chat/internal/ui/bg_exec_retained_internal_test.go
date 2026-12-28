@@ -1,6 +1,6 @@
 package ui
 
-// 详情弹窗真保留式守卫:正文打开只建一次、
+// 轮次详情下钻真保留式守卫:正文打开只建一次、
 // 等值帧零重跑;宽/窄/深色截图经 ADA_CHAT_SHOT_DIR 落盘。
 
 import (
@@ -37,7 +37,7 @@ func TestBgExecRetainedBuildsOnce(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	u.openBgExec(a.Sessions[0], a.Sessions[0].Messages[1])
+	u.openTurnDetail(a.Sessions[0], a.Sessions[0].Messages[1])
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	dialogFrame(tt)
@@ -46,7 +46,7 @@ func TestBgExecRetainedBuildsOnce(t *testing.T) {
 		t.Fatal("详情桥未创建")
 	}
 	if !tt.HasText("详情") || !tt.HasText("已完成改动并验证。") {
-		t.Fatalf("弹窗未画出: %v", tt.Texts())
+		t.Fatalf("下钻未画出: %v", tt.Texts())
 	}
 	built, skips := br.Builds, br.Skips
 	for range 5 {

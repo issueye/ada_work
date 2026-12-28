@@ -113,6 +113,9 @@ type inspectorRunSnap struct {
 type inspectorSnapshot struct {
 	Open bool
 	Tab  int
+	// DetailDrill:运行页签正下钻轮次详情(批3),运行列表
+	// 让位给详情,返回运行恢复;切页签/关检查器保留下钻。
+	DetailDrill bool
 	// Narrow:窄窗底部 sheet 形态(宽窗停靠列由骨架挂载)。
 	Narrow bool
 	Run    inspectorRunSnap
@@ -153,21 +156,27 @@ func (br *inspectorBridge) snap() *inspectorSnapshot {
 	return &inspectorSnapshot{}
 }
 
-// prepareInspector 折算检查器快照推送;Esc 收起(抽屉/详情
-// 弹窗开着时 Esc 先归它们,不抢)。
+// prepareInspector 折算检查器快照推送;Esc 分层:抽屉开着
+// 先归抽屉,下钻中先退回运行列表,否则收起检查器。
 func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 	br := u.inspectorBridge()
 	br.hostCtx = c
-	if u.inspectorOpen && !u.subagentUp && !u.bgUp &&
+	if u.inspectorOpen && !u.subagentUp &&
 		c.Shortcut(0, ui.KeyEscape) {
-		u.inspectorOpen = false
-		u.subPanelSendKey = ""
+		if u.detailDrill && u.inspectorTab == inspectorTabRun {
+			u.closeTurnDetail()
+		} else {
+			u.inspectorOpen = false
+			u.subPanelSendKey = ""
+		}
 		c.Invalidate()
 	}
+	u.prepareTurnDetail(c, tk)
 	width, _ := c.Size()
 	snap := &inspectorSnapshot{
 		Open:          u.inspectorOpen,
 		Tab:           u.inspectorTab,
+		DetailDrill:   u.detailDrill,
 		Narrow:        width > 0 && width < subPanelNarrowBelow,
 		CapsAvailable: u.capsAvailable(),
 		HasPreview:    u.workbenchPreview != "",

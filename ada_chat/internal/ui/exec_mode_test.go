@@ -57,7 +57,7 @@ func TestRobotExecModeUI(t *testing.T) {
 		tt.Advance(200 * time.Millisecond)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		for _, want := range []string{"机器人模式", "目标：修托盘退出", "交付：", "验收：", "后台执行中", "2 个子任务并行", "安全护栏", "需要你回答"} {
+		for _, want := range []string{"机器人模式", "目标：修托盘退出", "交付：", "验收：", "后台运行中", "子代理 2 活跃", "安全护栏", "需要你回答"} {
 			if !strings.Contains(texts, want) {
 				t.Fatalf("%s 应显示 %q,实际: %q", tc.name, want, texts)
 			}

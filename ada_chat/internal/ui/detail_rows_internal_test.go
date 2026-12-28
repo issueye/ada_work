@@ -167,7 +167,7 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	u.openBgExec(a.Sessions[0], current)
+	u.openTurnDetail(a.Sessions[0], current)
 	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	dialogFrame(tt)
@@ -184,18 +184,32 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 		"第 16 轮/共 16 轮", "…共 16 轮",
 		"状态", "执行中", "工具", "4 · 失败 1", "产出", "0 个文件",
 		"正在：读取 2025 年终总结 docx 模板，提取章节结构与样式",
-		"计划 0/3", "y1", "进行中", "y2", "待处理",
-		"最近工具 · 共 4", "展开全部 ›",
-		"本轮成本", "输入 660k · 输出 1.1k · 缓存命中 66%",
-		"未配单价，不估费用",
-		"子任务任务图 · 3", "T1", "后端今年工作分析", "已完成 · 第2轮",
+		"计划 0/3", "y1", "进行中",
+		"最近工具 · 共 4", "本轮成本", "子任务任务图 · 3",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("详情应显示 %q: %v", want, tt.Texts())
 		}
 	}
+	// 下钻单栏:计划/工具/成本/任务图折叠行逐段展开。
+	expandFold := func(label string) {
+		t.Helper()
+		tt.Scroll(1100, 450, 0, 500)
+		tt.Frame()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("展开 %q: %v", label, err)
+		}
+		tt.Frame()
+	}
+	expandFold("展开计划 0/3")
+	for _, want := range []string{"y2", "待处理", "y3"} {
+		if !tt.HasText(want) {
+			t.Fatalf("计划展开应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	expandFold("展开最近工具 · 共 4")
 	// 工具默认最近 3 行:最早一条摘要只在全量过程时间线出现
-	// 1 处(参数独立节点),右栏展开全部后共 2 处。
+	// 1 处(参数独立节点),展开全部后共 2 处。
 	countNode := func(text string) int {
 		n := 0
 		for _, s := range tt.Texts() {
@@ -208,18 +222,34 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 	if countNode("检查模板可用性") != 1 {
 		t.Fatal("工具默认应只显最近 3 行(摘要仅时间线 1 处)")
 	}
-	if err := tt.Click("最近工具 · 共 4展开全部 ›"); err != nil {
+	if err := tt.Click("最近工具展开全部 ›"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if countNode("检查模板可用性") != 2 {
-		t.Fatal("展开全部后应显全部工具行(时间线+右栏)")
+		t.Fatal("展开全部后应显全部工具行(时间线+工具段)")
 	}
-	// 任务图预期默认折叠,展开后可见。
+	expandFold("展开本轮成本")
+	for _, want := range []string{
+		"输入 660k · 输出 1.1k · 缓存命中 66%", "未配单价，不估费用",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("成本展开应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	expandFold("展开子任务任务图 · 3")
+	for _, want := range []string{"T1", "后端今年工作分析", "已完成 · 第2轮"} {
+		if !tt.HasText(want) {
+			t.Fatalf("任务图展开应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	// 任务图预期默认折叠,段内展开后可见。
 	if tt.HasText("预期：后端今年工作分析清单") {
 		t.Fatal("任务图预期应默认折叠")
 	}
-	if err := tt.Click("子任务任务图 · 3展开 ›"); err != nil {
+	tt.Scroll(1100, 450, 0, 500)
+	tt.Frame()
+	if err := tt.Click("子任务任务图展开 ›"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -242,12 +272,9 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 			t.Fatalf("窄窗详情应显示 %q: %v", want, tt.Texts())
 		}
 	}
-	if err := tt.Click("展开计划 0/3"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	// 计划折叠展开态跨宽窄保留(宽窗段已展开),步骤行可见。
 	if !tt.HasText("基于已完成的 2026 各项目分析，按模板版式撰写") {
-		t.Fatalf("窄窗展开计划应显步骤行: %v", tt.Texts())
+		t.Fatalf("窄窗计划展开应显步骤行: %v", tt.Texts())
 	}
 	shotInternal(t, tt, "bg-exec-design-narrow.png")
 }

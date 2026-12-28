@@ -268,9 +268,9 @@ func (br *transcriptBridge) reportFoldRetained(u *UI, msgID int, f *foldSnap) {
 
 // robotAssistantRetained 画机器人模式轮次(批1 极简):执行中
 // 先回复+冒泡+状态一行;完成后只结论+待办+风险(+失败一行)。
-// 先回复折叠行/汇报卡头/查看过程已整删,全量在详情弹窗。
+// 先回复折叠行/汇报卡头/查看过程已整删,全量在检查器下钻。
 // 子代理/后台状态行即 robotStatusRowRetained,数据在
-// messageSnap.StatusLabel,点击开子代理面板(无子代理开详情)。
+// messageSnap.StatusLabel,点击直达本轮详情下钻。
 func (br *transcriptBridge) robotAssistantRetained(u *UI, row messageSnap) {
 	tk := br.Tk
 	if row.Streaming && row.Ack != "" {
@@ -378,14 +378,21 @@ func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 	})
 }
 
-// robotStatusRowRetained 是执行中状态行:状态点+一行状态+
-// 「在检查器查看 ›」,整行可点开检查器运行页签(子代理/
-// 计划/轮次详情都在那里;信息架构批1)。对话内状态行本批
-// 保留,批3 再收;状态条承载当前活动。
+// robotStatusRowRetained 是执行中状态行(批3 收敛为一行
+// 入口):状态点+后台规模一行+「在检查器查看 ›」,整行可点
+// 直达检查器运行页签本轮详情下钻;活动/已用时/停止在
+// 头部下状态条,不重复。
 func (br *transcriptBridge) robotStatusRowRetained(u *UI, row messageSnap) {
 	tk := br.Tk
 	ui.ButtonBase().Label("在检查器查看").OnClick(func() {
-		u.openInspector(inspectorTabRun)
+		if sess := u.App.Current(); sess != nil {
+			for _, m := range sess.Messages {
+				if m != nil && m.ID == row.ID {
+					u.openTurnDetail(sess, m)
+					break
+				}
+			}
+		}
 		br.inv()
 	}).Style(
 		s.Width(s.Fill), s.Gap(spaceLG), s.Radius(6),

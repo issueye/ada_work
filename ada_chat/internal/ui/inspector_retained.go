@@ -96,9 +96,10 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens],
 		// 时各自明示空状态,不藏页签。
 		ui.DynamicOn(func() string {
 			if v := br.Snap.Get(); v != nil {
-				return strconv.Itoa(v.Tab)
+				return strconv.Itoa(v.Tab) + "|" +
+					strconv.FormatBool(v.DetailDrill)
 			}
-			return "0"
+			return "0|false"
 		}, func(string) {
 			switch br.snap().Tab {
 			case inspectorTabOutput:
@@ -106,7 +107,11 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens],
 			case inspectorTabCaps:
 				br.capsTab(u, tk)
 			default:
-				br.runTab(u, tk)
+				if br.snap().DetailDrill {
+					br.detailDrillTab(u, tk)
+				} else {
+					br.runTab(u, tk)
+				}
 			}
 		})
 	})
@@ -258,7 +263,7 @@ func (br *inspectorBridge) runTurnSection(u *UI,
 						plainTextButtonRetained(tk, "打开轮次详情 ›",
 							func() {
 								if sess := u.App.Current(); sess != nil {
-									u.openDetail(sess)
+									u.openLatestTurnDetail(sess)
 								}
 								br.inv()
 							})
@@ -538,5 +543,19 @@ func (br *inspectorBridge) capsTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 			inspectorEmptyText(tk,
 				"当前会话没有绑定机器人，暂无技能、工具与插件清单。")
 		})
+	})
+}
+
+// detailDrillTab 是运行页签轮次详情下钻(批3):复用详情
+// body 单栏纵贯,顶部返回运行;与运行列表互斥呈现,深度 1。
+func (br *inspectorBridge) detailDrillTab(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
+		s.Justify(s.Start),
+		s.Padding(style.Pad(spaceXL, space2XL, space2XL, space2XL)),
+	).Children(func() {
+		bg := u.bgExecBridge()
+		bg.Builds++
+		bg.view(u)
 	})
 }
