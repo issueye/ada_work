@@ -259,6 +259,8 @@ type UI struct {
 	logsRetained *logsBridge
 	// inboxRetained 是任务收件箱真保留式桥(批 E)。
 	inboxRetained *inboxBridge
+	// boardRetained 是单机器人看板真保留式桥(批 E)。
+	boardRetained *boardBridge
 
 	// skillAuditUp 是「技能自检」对话框;skillAuditConfirm 是归档区里
 	// 等待第二次点击确认彻底删除的归档名(两段式确认,避免误删)。
