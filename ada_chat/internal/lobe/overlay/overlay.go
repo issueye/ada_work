@@ -1,5 +1,5 @@
 // Package overlay 是 lobe-mygo overlay 的替代:下拉菜单/上下文菜单/
-// 提示描述。菜单本体走 beta 原生菜单。
+// 提示描述。菜单本体走 beta 菜单,窗口已设 PopoverMenus 自绘。
 package overlay
 
 import (
@@ -13,6 +13,7 @@ type MenuItem struct {
 	Hotkey   string
 	Extra    string
 	Danger   bool
+	Checked  bool
 	Disabled bool
 	Divider  bool
 }
@@ -55,8 +56,16 @@ func ContextMenu(c *mui.Context, target mui.Element, p DropdownMenuProps) string
 			if item.Danger {
 				mi.Danger()
 			}
+			if item.Checked {
+				mi.Checked(true)
+			}
 			if item.Icon != nil {
 				mi.Icon(item.Icon)
+			}
+			if item.Hotkey != "" {
+				mi.Trailing(item.Hotkey)
+			} else if item.Extra != "" {
+				mi.Trailing(item.Extra)
 			}
 			mi.OnClick(func() { chosen = item.Key })
 		}
@@ -79,7 +88,17 @@ func DropdownMenu(c *mui.Context, open *bool, p DropdownMenuProps, trigger func(
 					continue
 				}
 				item := it
-				m.Item(item.Label).Disabled(item.Disabled).OnClick(func() {
+				mi := m.Item(item.Label).Disabled(item.Disabled)
+				if item.Danger {
+					mi.Danger()
+				}
+				if item.Checked {
+					mi.Checked(true)
+				}
+				if item.Icon != nil {
+					mi.Icon(item.Icon)
+				}
+				mi.OnClick(func() {
 					chosen = item.Key
 					*open = false
 				})

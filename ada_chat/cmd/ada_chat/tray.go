@@ -142,7 +142,8 @@ func (a *trayApp) trayPanelCaptureWhenReady() {
 }
 
 // buildTrayMenu 是 Linux 的 AppIndicator 原生菜单：行来自 trayPanelEntries，
-// 和自绘面板共用一份文案、顺序与选中状态。
+// 和自绘面板共用一份文案、顺序与选中状态。托盘菜单按 mygo 口径
+// 仍由系统显示,不受窗口 PopoverMenus 自绘设置影响(明示保留)。
 func (a *trayApp) buildTrayMenu() *mygo.Menu {
 	entries := a.trayPanelEntries()
 	items := make([]*mygo.MenuItem, 0, len(entries)+2)

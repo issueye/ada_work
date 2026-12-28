@@ -102,6 +102,10 @@ type menuEntry struct {
 	label    string
 	disabled bool
 	divider  bool
+	danger   bool
+	checked  bool
+	icon     *mui.SVG
+	trailing string
 	id       string
 }
 
@@ -132,7 +136,40 @@ func (it *MenuItem) Disabled(d bool) *MenuItem {
 	}
 	return it
 }
-func (it *MenuItem) Shortcut(s string) *MenuItem { it.shortcut = s; return it }
+
+// Shortcut 记快捷键提示文本,自绘菜单里以尾随文本显示
+// (只提示不绑键,按键处理仍归页面快捷键)。
+func (it *MenuItem) Shortcut(s string) *MenuItem {
+	it.shortcut = s
+	it.update(func(e *menuEntry) { e.trailing = s })
+	return it
+}
+
+// Danger 把菜单项标为破坏性操作(自绘菜单红色显示)。
+func (it *MenuItem) Danger() *MenuItem {
+	it.update(func(e *menuEntry) { e.danger = true })
+	return it
+}
+
+// Checked 显示对勾(切换类菜单项)。
+func (it *MenuItem) Checked(on bool) *MenuItem {
+	it.update(func(e *menuEntry) { e.checked = on })
+	return it
+}
+
+// Icon 给菜单项加 SVG 图标。
+func (it *MenuItem) Icon(svg *mui.SVG) *MenuItem {
+	it.update(func(e *menuEntry) { e.icon = svg })
+	return it
+}
+
+func (it *MenuItem) update(fn func(e *menuEntry)) {
+	for i := range it.m.items {
+		if it.m.items[i].id == it.id {
+			fn(&it.m.items[i])
+		}
+	}
+}
 
 // Chosen 报告该项在上一帧被选中。
 func (it *MenuItem) Chosen() bool {
@@ -152,7 +189,20 @@ func registerMenu(c *mui.Context, target mui.Element, m *Menu) {
 				continue
 			}
 			entry := e
-			bm.Item(entry.label).Disabled(entry.disabled).OnClick(func() {
+			mi := bm.Item(entry.label).Disabled(entry.disabled)
+			if entry.danger {
+				mi.Danger()
+			}
+			if entry.checked {
+				mi.Checked(true)
+			}
+			if entry.icon != nil {
+				mi.Icon(entry.icon)
+			}
+			if entry.trailing != "" {
+				mi.Trailing(entry.trailing)
+			}
+			mi.OnClick(func() {
 				menuChosen[key] = entry.id
 				c.Invalidate()
 			})
@@ -187,7 +237,20 @@ func MenuButton(c *mui.Context, button mui.Element, build func(m *Menu)) {
 				continue
 			}
 			entry := e
-			bm.Item(entry.label).Disabled(entry.disabled).OnClick(func() {
+			mi := bm.Item(entry.label).Disabled(entry.disabled)
+			if entry.danger {
+				mi.Danger()
+			}
+			if entry.checked {
+				mi.Checked(true)
+			}
+			if entry.icon != nil {
+				mi.Icon(entry.icon)
+			}
+			if entry.trailing != "" {
+				mi.Trailing(entry.trailing)
+			}
+			mi.OnClick(func() {
 				menuChosen[key] = entry.id
 				c.Invalidate()
 			})

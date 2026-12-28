@@ -380,9 +380,8 @@ func (u *UI) sessionRow(c *mui.Context, tk *theme.Tokens, s *app.Session, active
 			mui.Text(c, "AGENT").FontSize(10).TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
 		}
 	})
-	// 右键菜单与会话行、机器人行共用 overlay.ContextMenu:
-	// 系统菜单(mui.Menu)由宿主绘制,字体、行高、分隔线与阴影都与窗口内的
-	// 机器人菜单不同,两条侧栏行摆在一起就会像两个产品。
+	// 右键菜单与会话行、机器人行共用 kit.ContextMenu:窗口已设
+	// PopoverMenus,菜单在窗口内按主题自绘,不用操作系统样式。
 	archiveLabel, archiveKey, archiveIcon := "归档", "archive", lucide.Archive()
 	if s.Archived {
 		archiveLabel, archiveKey, archiveIcon = "取消归档", "unarchive", lucide.ArchiveRestore()

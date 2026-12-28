@@ -41,8 +41,8 @@ var (
 	RGBA        = style.RGBA
 	Transparent = style.Transparent
 
-	MustParseSVG      = ui.MustParseSVG
-	DecodeImage       = ui.DecodeImage
+	MustParseSVG       = ui.MustParseSVG
+	DecodeImage        = ui.DecodeImage
 	DecodeBitmapScaled = ui.DecodeBitmapScaled
 )
 
@@ -79,35 +79,35 @@ const (
 
 // 无障碍角色(beta AccessRole 常量)。
 const (
-	RoleNone         = ui.RoleNone
-	RoleButton       = ui.RoleButton
-	RoleCheckBox     = ui.RoleCheckBox
-	RoleRadio        = ui.RoleRadio
-	RoleSwitch       = ui.RoleSwitch
-	RoleText         = ui.RoleText
-	RoleTextField    = ui.RoleTextField
-	RoleDialog       = ui.RoleDialog
-	RoleMenu         = ui.RoleMenu
-	RoleMenuItem     = ui.RoleMenuItem
+	RoleNone          = ui.RoleNone
+	RoleButton        = ui.RoleButton
+	RoleCheckBox      = ui.RoleCheckBox
+	RoleRadio         = ui.RoleRadio
+	RoleSwitch        = ui.RoleSwitch
+	RoleText          = ui.RoleText
+	RoleTextField     = ui.RoleTextField
+	RoleDialog        = ui.RoleDialog
+	RoleMenu          = ui.RoleMenu
+	RoleMenuItem      = ui.RoleMenuItem
 	RoleMenuItemRadio = ui.RoleMenuItemRadio
-	RoleTab          = ui.RoleTab
-	RoleTabList      = ui.RoleTabList
-	RoleList         = ui.RoleList
-	RoleListItem     = ui.RoleListItem
-	RoleImage        = ui.RoleImage
-	RoleLink         = ui.RoleLink
-	RoleHeading      = ui.RoleHeading
-	RolePopup        = ui.RolePopup
-	RoleSlider       = ui.RoleSlider
-	RoleProgressBar  = ui.RoleProgress
-	RoleSeparator    = ui.RoleSeparator
-	RoleGroup        = ui.RoleGroup
-	RoleStatus       = ui.RoleStatus
-	RoleAlert        = ui.RoleAlert
-	RoleTreeItem     = ui.RoleTreeItem
-	RoleOption       = ui.RoleOption
-	RoleComboBox     = ui.RoleComboBox
-	RoleSearchBox    = ui.RoleSearch
+	RoleTab           = ui.RoleTab
+	RoleTabList       = ui.RoleTabList
+	RoleList          = ui.RoleList
+	RoleListItem      = ui.RoleListItem
+	RoleImage         = ui.RoleImage
+	RoleLink          = ui.RoleLink
+	RoleHeading       = ui.RoleHeading
+	RolePopup         = ui.RolePopup
+	RoleSlider        = ui.RoleSlider
+	RoleProgressBar   = ui.RoleProgress
+	RoleSeparator     = ui.RoleSeparator
+	RoleGroup         = ui.RoleGroup
+	RoleStatus        = ui.RoleStatus
+	RoleAlert         = ui.RoleAlert
+	RoleTreeItem      = ui.RoleTreeItem
+	RoleOption        = ui.RoleOption
+	RoleComboBox      = ui.RoleComboBox
+	RoleSearchBox     = ui.RoleSearch
 )
 
 // 按键与修饰键(beta 常量)。
@@ -208,22 +208,22 @@ type Context struct {
 	keySet  bool
 
 	// 事件回报:beta 回调写入,下一帧描述时查询,帧末清空。
-	clicked     map[string]int
-	rightClicked map[string]bool
+	clicked       map[string]int
+	rightClicked  map[string]bool
 	doubleClicked map[string]bool
-	changed     map[string]bool
-	submitted   map[string]bool
-	dismissed   map[string]bool
-	keys        []keyEvent
-	shortcuts   map[shortcutKey]bool
+	changed       map[string]bool
+	submitted     map[string]bool
+	dismissed     map[string]bool
+	keys          []keyEvent
+	shortcuts     map[shortcutKey]bool
 
 	// 持续状态:悬停/按下/聚焦,beta 回调维护。
 	hovered map[string]bool
 	// clickable:页面查过 Clicked/Hovered 的节点吃点击
 	// (图片缩略图 Box 无 role/onClick,靠 Clicked 查询表明可点)。
 	clickable map[string]bool
-	pressed map[string]bool
-	focused map[string]bool
+	pressed   map[string]bool
+	focused   map[string]bool
 
 	// 节点状态(对账复用):key -> retained 状态。
 	states map[string]*nodeState
@@ -257,17 +257,17 @@ type Context struct {
 	overlays []*vnode
 	toasts   []toastItem
 
-	themeDark  bool
-	themeSet   bool
-	sizeW      float32
-	sizeH      float32
-	titleBarH  float32
-	vibrancy   bool
-	now        time.Time
-	inFrame    bool
-	frameCount int
+	themeDark   bool
+	themeSet    bool
+	sizeW       float32
+	sizeH       float32
+	titleBarH   float32
+	vibrancy    bool
+	now         time.Time
+	inFrame     bool
+	frameCount  int
 	pendingMenu func(m *Menu)
-	locals map[string]any
+	locals      map[string]any
 }
 
 type keyEvent struct {
@@ -292,31 +292,36 @@ func View(view func(c *Context)) *Content {
 
 func newContext(view func(c *Context)) *Context {
 	return &Context{
-		view:         view,
-		version:      ui.NewSignal(0),
-		clicked:      map[string]int{},
-		rightClicked: map[string]bool{},
+		view:          view,
+		version:       ui.NewSignal(0),
+		clicked:       map[string]int{},
+		rightClicked:  map[string]bool{},
 		doubleClicked: map[string]bool{},
-		changed:      map[string]bool{},
-		submitted:    map[string]bool{},
-		dismissed:    map[string]bool{},
-		shortcuts:    map[shortcutKey]bool{},
-		hovered:      map[string]bool{},
-		clickable:    map[string]bool{},
-		pressed:      map[string]bool{},
-		focused:      map[string]bool{},
-		states:       map[string]*nodeState{},
-		seen:         map[string]bool{},
-		inputs:       map[string]*inputState{},
-		pendingBool:  map[string]bool{},
-		pendingText:  map[string]string{},
-		now:          time.Now(),
+		changed:       map[string]bool{},
+		submitted:     map[string]bool{},
+		dismissed:     map[string]bool{},
+		shortcuts:     map[shortcutKey]bool{},
+		hovered:       map[string]bool{},
+		clickable:     map[string]bool{},
+		pressed:       map[string]bool{},
+		focused:       map[string]bool{},
+		states:        map[string]*nodeState{},
+		seen:          map[string]bool{},
+		inputs:        map[string]*inputState{},
+		pendingBool:   map[string]bool{},
+		pendingText:   map[string]string{},
+		now:           time.Now(),
 	}
 }
 
 // mount 在 beta 视图构建期调用:建根容器 + 版本 effect。
 func (c *Context) mount() {
 	c.beta = ui.Current()
+	// 右键菜单与菜单按钮一律窗口内自绘(PopoverMenus):按主题
+	// 外观绘制,锚点/翻转/键盘导航由 mygo 负责,不用操作系统
+	// 样式;文本输入的编辑菜单同走自绘。菜单栏/托盘/Dock 菜单
+	// 不受此设置影响,仍由系统显示(托盘面板是自绘 Flyout)。
+	c.beta.SetMenuPresentation(ui.PopoverMenus)
 	root := c.stateFor("root", "column")
 	// 根可聚焦并自动聚焦:无输入框聚焦时全局快捷键(↑↓/Esc/Ctrl+K)
 	// 也能到达;输入框聚焦时未消费的键冒泡到根。

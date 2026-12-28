@@ -7,6 +7,11 @@
 
 ## 未发布
 
+### 右键菜单自绘
+
+- **PopoverMenus**：桌面各窗口（主窗/设置/插件/宠物/托盘面板）统一 `SetMenuPresentation(ui.PopoverMenus)`，右键菜单、菜单按钮与文本输入编辑菜单在窗口内按主题自绘，不用操作系统样式；锚点/翻转/键盘导航由 mygo 负责。托盘菜单与菜单栏仍由系统显示（明示保留）。
+- **菜单项保真**：图标（SVG 模板图随文字/高亮染色）、Danger 红色、Checked 对勾、Disabled、分隔线与快捷键提示（尾随文本）全透传，此前 kit 层丢弃图标/Danger。beta.16 主题无 `MenuHighlight` 字段，高亮为单一强调色 Accent。
+
 ### 下拉面板锚定修复
 
 - **根因**：onevra 与 lobe/field 两处下拉替代件把选项面板写死窗口右上角（`Right(12).Top(48)`），新建机器人思考等级等所有下拉与字段脱离。mui 新增锚定浮层几何（`PlaceAnchored`/`AnchoredOverlay`）：面板同宽左对齐贴触发器下方、空间不足翻上、左右夹进窗口、超高封顶滚动，锚点移动/窗口缩放每帧重算跟随；用户菜单 Popover 同走锚定几何。触发器补 SVG 下拉箭头。
