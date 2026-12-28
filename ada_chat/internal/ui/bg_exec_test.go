@@ -11,7 +11,7 @@ import (
 	"ada_chat/internal/app"
 )
 
-// 后台执行弹窗:状态行点开单层弹窗,plan/工具流水/子任务/停止/关闭;
+// 详情弹窗:状态行/头部「详情」点开单层弹窗,plan/工具流水/子任务/停止/关闭;
 // 完成后转汇报摘要;查看子会话先关弹窗再开抽屉,深度 ≤1。
 func TestBgExecDialogUI(t *testing.T) {
 	isolateStatePath(t)
@@ -58,7 +58,7 @@ func TestBgExecDialogUI(t *testing.T) {
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		for _, want := range []string{
-			"后台执行", "执行中", "思考约", "任务契约", "目标：分析并生成技能", "计划 0/2", "抓取并分析 README", "契约 D1",
+			"详情", "执行中", "思考约", "任务契约", "目标：分析并生成技能", "计划 0/2", "抓取并分析 README", "契约 D1",
 			"最近工具（共 2）", "read_file", "子任务（1）", "仓库结构",
 			"查看子会话", "停止本轮", "关闭",
 		} {
@@ -70,7 +70,7 @@ func TestBgExecDialogUI(t *testing.T) {
 			t.Fatalf("%s 弹窗不应残留监听文案: %q", tc.name, texts)
 		}
 		// 高度固定为窗体 80%,不随内容多少伸缩。
-		dlg, ok := tt.AccessByRole(ui.RoleDialog, "后台执行")
+		dlg, ok := tt.AccessByRole(ui.RoleDialog, "详情")
 		if !ok {
 			t.Fatalf("%s 应能定位弹窗", tc.name)
 		}
@@ -119,7 +119,7 @@ func TestBgExecDialogUI(t *testing.T) {
 	}
 	u.subagentUp = false
 
-	// 完成后弹窗转汇报摘要:汇报卡「执行详情」重开。
+	// 完成后弹窗转汇报摘要:头部「详情」重开(批1 对话区无汇报卡)。
 	m := a.Sessions[0].Messages[1]
 	m.Streaming = false
 	m.Elapsed = 4 * time.Minute
@@ -129,13 +129,13 @@ func TestBgExecDialogUI(t *testing.T) {
 	}
 	tt = hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
-	if err := tt.Click("查看执行详情"); err != nil {
+	if err := tt.Click("详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"后台执行", "已完成", "技能已生成", "新增 mygo-tailwind 技能", "真机验", "子任务（1）"} {
+	for _, want := range []string{"详情", "已完成", "技能已生成", "新增 mygo-tailwind 技能", "真机验", "子任务（1）"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("完成弹窗应显示 %q,实际: %q", want, texts)
 		}

@@ -25,9 +25,11 @@ export default function ReviewRow(props: any) {
   return (
     /* 宿主按消息 id 挂实例,props.review 是这一轮的回顾结果(null 表示没有)。
     没有结果就整块不渲染:宿主每帧都会调 Draw,不能留下一行空白。
-    条件必须写在内层:编译器不允许根元素带 a-if。 */
+    条件必须写在内层:编译器不允许根元素带 a-if。
+    批1 对话极简化:机器人轮次的回顾进头部「详情」弹窗,对话区
+    不再渲染本行;AGENT 轮次保持原样。 */
     <Column class="gap-0">
-      <Show when={props.review}>
+      <Show when={props.review && props.execMode !== 'robot'}>
         <Column class="gap-0 py-0.5 pr-1 pl-0">
         <Row class="gap-1.5 items-center">
           <Icon name="sparkles" class="text-[12px] text-tertiary" />

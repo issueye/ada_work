@@ -11,9 +11,9 @@ import (
 	"ada_chat/internal/app"
 )
 
-// 深色设计稿(design-dark-wide/narrow)对照场景:摘要条、用户气泡、
-// 先回复折叠、汇报正文行内代码 chip、契约/验证折叠行、改动单行、
-// 右侧 40px 细轨(宽窗有、窄窗无)。截图经 ADA_CHAT_SHOT_DIR 落盘。
+// 深色场景:摘要条、用户气泡、极简结论行内代码 chip;批1 后
+// 契约/验证/改动只在详情弹窗、右轨已删入口全在头部。
+// 截图经 ADA_CHAT_SHOT_DIR 落盘。
 func TestDarkDesignReportScene(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now().Add(-24 * time.Hour)
@@ -74,42 +74,58 @@ func TestDarkDesignReportScene(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{
-		"先回复已折叠", "汇报", "ui_sidebar", "契约核对", "4/5 已核对 · 1 项未核对",
-		"验证", "12 项全部通过 · go test ./... · go vet ./...",
-		"改动", "ui_main.go · ui_sidebar.go 等 5 个文件",
-	} {
+	// 对话区只结论;核对/验证/改动不在对话区,详情徽标报异常。
+	for _, want := range []string{"ui_sidebar", "详情"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("宽窗深色场景应显示 %q,实际: %q", want, texts)
+		}
+	}
+	for _, gone := range []string{"先回复已折叠", "契约核对", "4/5 已核对",
+		"12 项全部通过", "ui_main.go · ui_sidebar.go 等 5 个文件",
+		"任务浮层", "展开能力栏"} {
+		if strings.Contains(texts, gone) {
+			t.Fatalf("对话区/右轨不应再有 %q: %q", gone, texts)
+		}
+	}
+	uiShot(t, tt, "dark-impl-wide.png")
+	// 头部详情(带 1 项异常徽标)打开弹窗:核对/验证/改动都在。
+	if err := tt.Click("详情（1 项异常）"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"契约核对", "4/5 已核对 · 1 项未核对",
+		"验证", "12 项全部通过 · go test ./... · go vet ./...",
+		"改动", "ui_main.go · ui_sidebar.go 等 5 个文件"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("详情弹窗应显示 %q,实际: %q", want, texts)
 		}
 	}
 	if strings.Contains(texts, "$env:PATH") {
 		t.Fatalf("验证折叠行不应带原始命令前缀: %q", texts)
 	}
-	// 宽窗右侧细轨:任务浮层+能力栏两枚中性钮贴右缘。
-	for _, label := range []string{"任务浮层", "展开能力栏"} {
-		rect, ok := tt.Find(label)
-		if !ok || rect.X < 1440-60 {
-			t.Fatalf("宽窗细轨应有 %q 贴右缘: rect=%+v ok=%v", label, rect, ok)
-		}
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatal(err)
 	}
-	uiShot(t, tt, "dark-impl-wide.png")
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
 
-	// 窄窗不显示细轨,能力栏入口回顶栏,汇报状态行不挤叠。
+	// 窄窗:头部入口仍在(技能/详情),结论不挤叠,无右轨。
 	tt = hostui.NewTester(u.Root(), 760, 900)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	if _, ok := tt.Find("任务浮层"); ok {
-		t.Fatal("窄窗不应显示右侧细轨")
-	}
-	if _, ok := tt.Find("展开能力栏"); !ok {
-		t.Fatal("窄窗能力栏入口应回顶栏")
+		t.Fatal("不应再有右侧细轨")
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "12 项全部通过") ||
-		!strings.Contains(texts, "4/5 已核对 · 1 项未核对") {
-		t.Fatalf("窄窗汇报状态行不符: %q", texts)
+	if !strings.Contains(texts, "技能") || !strings.Contains(texts, "详情") ||
+		!strings.Contains(texts, "ui_sidebar") {
+		t.Fatalf("窄窗头部入口/结论不符: %q", texts)
+	}
+	if strings.Contains(texts, "契约核对") {
+		t.Fatalf("窄窗对话区不应有契约核对: %q", texts)
 	}
 	uiShot(t, tt, "dark-impl-narrow.png")
 }

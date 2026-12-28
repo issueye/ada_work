@@ -92,11 +92,12 @@ type messageSnap struct {
 	SpinOnly     bool
 
 	Ack         string
-	AckOpen     bool
 	BubbleLines []string
 	StatusLabel string
 	Report      *reportSnap
-	ReportMeta  string
+	// NoticeLabel 是机器人轮次失败/无产出的极简一行(详情在
+	// 头部「详情」弹窗);正常完成为空。
+	NoticeLabel string
 
 	Compact    *compactSnap
 	AgentCheck *foldSnap
@@ -288,28 +289,26 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 		row.Mode = "compact"
 		row.Compact = u.compactSnapOf(m)
 	case u.robotTurn(sess, m):
+		// 批1 极简:对话区只先回复(执行中)/状态一行/结论+
+		// 待办+风险;过程/核对/验证/用量不折进对话快照,
+		// 全量在头部「详情」弹窗按轮次查看。
 		row.Mode = "robot"
 		row.Ack = strings.TrimSpace(m.Ack)
-		row.AckOpen = u.reportOpen[fmt.Sprintf("%d:ack", m.ID)]
 		row.BubbleLines = u.robotBubbleLines(m)
 		if m.Streaming {
 			row.StatusLabel = robotStatusLabel(sess, m)
-			needTools = false
 		} else if m.Report != nil {
 			row.Report = u.reportSnapOf(m)
-			meta := reportQualifierText(m.Report)
-			if m.Elapsed > 0 {
-				meta = "用时 " + formatElapsed(m.Elapsed) + " · " + meta
-			}
-			row.ReportMeta = meta
 		} else {
 			row.FinalText, row.HasFinal = finalTextOf(m)
 		}
-		if !m.Streaming && (hasCollapsibleProcess(m) || len(m.Tools) > 0) {
-			row.ProcessLabel = processSummaryLabel(m)
-			row.ProcessTone, row.ProcessIcon = processToneIcon(m)
-			row.ProcessOpen = u.processOpen[m.ID]
-			needTools = row.ProcessOpen
+		if !m.Streaming {
+			switch {
+			case m.Failed:
+				row.NoticeLabel = "本轮失败 · 过程与原因见头部「详情」"
+			case m.Report == nil && !row.HasFinal && len(m.Tools) > 0:
+				row.NoticeLabel = "本轮无产出 · 过程见头部「详情」"
+			}
 		}
 	case len(m.Parts) > 0 || len(m.Tools) > 0:
 		if !m.Streaming && hasCollapsibleProcess(m) {

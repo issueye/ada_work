@@ -66,8 +66,8 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 	if !ok || rect.X < 700 || rect.Y > 300 {
 		t.Fatalf("展开后任务卡应浮在消息区右上角: rect=%+v ok=%v", rect, ok)
 	}
-	if _, ok := tt.Find("展开能力栏"); !ok {
-		t.Fatal("能力栏应保持默认收起，仍留展开开关")
+	if _, ok := tt.Find("技能"); !ok {
+		t.Fatal("能力栏应保持默认收起，头部仍留技能入口")
 	}
 	shot(t, tt, "todo-card-top-right-overlay.png")
 }

@@ -76,8 +76,8 @@ func panelApp(t *testing.T) (*ui.UI, *hostui.Tester) {
 // TestPanelRightShowsWithoutTodoOrCaps 守住「插件卡自己就能撑起整栏」。
 func TestPanelRightShowsWithoutTodoOrCaps(t *testing.T) {
 	_, tt := panelApp(t)
-	if err := tt.Click("展开能力栏"); err != nil {
-		t.Fatalf("展开能力栏失败: %v", err)
+	if err := tt.Click("技能"); err != nil {
+		t.Fatalf("点头部技能打开能力栏失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()

@@ -2,7 +2,8 @@ package ui
 
 // 对话骨架真保留式(批 E 第五轮):欢迎空态、标题栏下发丝线、
 // 消息区+输入区布局、右上任务浮层插件槽、任务工作台只读浮层、
-// 回到底部浮钮与右侧 40px 细轨。标题栏/消息流/输入区各自的
+// 回到底部浮钮。任务/能力入口只在头部(批1 去右轨重复,右侧
+// 留给批2 子代理面板)。标题栏/消息流/输入区各自的
 // retained 视图直接挂进本骨架,不再各自经 宿主挂载 挂载;
 // 宿主帧只折算各桥快照并挂本骨架一处。
 
@@ -34,14 +35,6 @@ const (
 	chatOverlayRightMargin float32 = 8
 )
 
-// chatRailWidth 是细轨宽度:32px 按钮两侧各留 4px。
-// chatRailMinWindow 是显示细轨的最小窗口宽度;低于它正文优先,
-// 入口回顶栏。宽稿 1440 显示、窄稿 760 不显示。
-const (
-	chatRailWidth     float32 = 40
-	chatRailMinWindow float32 = 1024
-)
-
 // workbenchPanelWidth 与任务浮层同宽,窄窗不挤正文(浮层覆盖)。
 const workbenchPanelWidth float32 = 360
 
@@ -61,10 +54,6 @@ type chatShellSnapshot struct {
 	WorkbenchOpen bool
 	WorkbenchFile string
 	Workbench     []workbenchFileSnap
-	RailVisible   bool
-	RailHasTodo   bool
-	CapsAvailable bool
-	CapsOpen      bool
 }
 
 type chatShellBridge struct {
@@ -96,37 +85,19 @@ func (br *chatShellBridge) snap() *chatShellSnapshot {
 	return &chatShellSnapshot{}
 }
 
-// chatRailVisible 报告本帧是否显示右侧细轨:宽窗且有可收纳的
-// 入口(能力栏或任务计划)才显示,不留空轨。
-func (u *UI) chatRailVisible(c *hostui.Context) bool {
-	width, _ := c.Size()
-	if width < chatRailMinWindow {
-		return false
-	}
-	if u.capsAvailable() {
-		return true
-	}
-	sess := u.App.Current()
-	return sess != nil && sess.Todo != nil && len(sess.Todo.Steps) > 0
-}
-
 // prepareChatShell 折算骨架快照:工作台文件只在浮层开着时读,
 // 插件槽只带成员 id 串。
 func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	br := u.chatShellBridge()
 	br.hostCtx = c
 	snap := &chatShellSnapshot{
-		SidebarOpen:   u.sidebarOpen,
-		CreateLabel:   u.createButtonLabel(),
-		ScrollAway:    u.scrollAway,
-		TodoOverlay:   u.todoOverlayOpen,
-		RailVisible:   u.chatRailVisible(c),
-		CapsAvailable: u.capsAvailable(),
-		CapsOpen:      u.capsOpen,
+		SidebarOpen: u.sidebarOpen,
+		CreateLabel: u.createButtonLabel(),
+		ScrollAway:  u.scrollAway,
+		TodoOverlay: u.todoOverlayOpen,
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasSession = true
-		snap.RailHasTodo = sess.Todo != nil && len(sess.Todo.Steps) > 0
 		if u.workbenchOpen && u.App.HasTaskWorkbench(sess.BotID, sess.ID) {
 			files := u.App.ReadTaskWorkbench(sess.BotID, sess.ID)
 			if u.workbenchFile == "" && len(files) > 0 {
@@ -232,14 +203,6 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 				br.workbenchRetained(u, tk)
 			})
 			u.composerBridge().view(u)
-		})
-		// 右侧浮层按钮收进 40px 细轨:发丝分隔线+中性面板钮+
-		// 灰图标,宽窗常驻、窄窗不显示(入口回顶栏)。
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.RailVisible
-		}, func() {
-			br.chatRailRetained(u, tk)
 		})
 	})
 }
@@ -390,81 +353,5 @@ func (br *chatShellBridge) workbenchRetained(u *UI, tk *ui.Signal[*theme.Tokens]
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
 			})
 		})
-	})
-}
-
-// chatRailRetained 是右侧细轨本体:任务浮层与能力栏两个中性
-// 面板钮纵向排。窄窗不显示细轨,入口回到顶栏,不挤压正文。
-func (br *chatShellBridge) chatRailRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	ui.Column().Style(
-		s.Width(chatRailWidth), s.NoShrink(true), s.Height(s.Fill),
-		s.Align(s.Center), s.Gap(spaceLG),
-		s.Padding(style.Pad(spaceLG, 0)), s.Justify(s.Start),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			return s.Of(s.Background(t.BgContainer),
-				s.BorderWidth(style.Pad(0, 0, 0, 1)),
-				s.BorderColor(t.BorderSecondary), s.BorderStyle(s.Solid))
-		}),
-	).Children(func() {
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.RailHasTodo
-		}, func() {
-			ui.DynamicOn(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.TodoOverlay
-			}, func(open bool) {
-				chatRailButtonRetained(tk, lucide.ListTodo(), "任务浮层", open, func() {
-					u.todoOverlayOpen = !u.todoOverlayOpen
-					br.inv()
-				})
-			})
-		})
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.CapsAvailable
-		}, func() {
-			ui.DynamicOn(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.CapsOpen
-			}, func(open bool) {
-				icon, label := lucide.PanelRightOpen(), "展开能力栏"
-				if open {
-					icon, label = lucide.PanelRightClose(), "收起能力栏"
-				}
-				chatRailButtonRetained(tk, icon, label, open, func() {
-					u.capsOpen = !u.capsOpen
-					u.capsDetail = ""
-					u.capsQuery = ""
-					br.inv()
-				})
-			})
-		})
-	})
-}
-
-// chatRailButtonRetained 是一枚细轨按钮:32×32 中性面板钮,
-// 灰图标;展开态底色抬一档、图标提亮,不用强调色块。
-func chatRailButtonRetained(tk *ui.Signal[*theme.Tokens], icon *ui.SVG,
-	label string, active bool, onClick func()) {
-	ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
-		s.Width(32), s.Height(32), s.Radius(6), s.NoShrink(true),
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
-		s.Cursor(s.CursorPointer),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			if active {
-				return s.Of(s.Background(design.SelectedSurface(t)),
-					s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
-					s.BorderStyle(s.Solid), s.TextColor(t.Text))
-			}
-			return s.Of(s.Background(t.BgContainerSecondary),
-				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
-				s.BorderStyle(s.Solid), s.TextColor(t.TextSecondary),
-				s.Hover(s.Background(design.HoverSurface(t))))
-		}),
-	).Children(func() {
-		ui.Icon(icon).Style(s.Width(16), s.Height(16), s.NoShrink(true))
 	})
 }

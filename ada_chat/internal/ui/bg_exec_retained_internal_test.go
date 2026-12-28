@@ -1,6 +1,6 @@
 package ui
 
-// 批 E 第四轮后台执行弹窗真保留式守卫:正文打开只建一次、
+// 详情弹窗真保留式守卫:正文打开只建一次、
 // 等值帧零重跑;宽/窄/深色截图经 ADA_CHAT_SHOT_DIR 落盘。
 
 import (
@@ -43,9 +43,9 @@ func TestBgExecRetainedBuildsOnce(t *testing.T) {
 	dialogFrame(tt)
 	br := u.bgExecRetained
 	if br == nil {
-		t.Fatal("后台执行桥未创建")
+		t.Fatal("详情桥未创建")
 	}
-	if !tt.HasText("后台执行") || !tt.HasText("已完成改动并验证。") {
+	if !tt.HasText("详情") || !tt.HasText("已完成改动并验证。") {
 		t.Fatalf("弹窗未画出: %v", tt.Texts())
 	}
 	built, skips := br.Builds, br.Skips

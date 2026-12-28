@@ -106,7 +106,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	// 弹窗运行记录与恢复提示同一事件源。
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
-	if err := tt.Click("查看执行详情"); err != nil {
+	if err := tt.Click("详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

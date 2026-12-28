@@ -10,7 +10,8 @@ import (
 	"ada_chat/internal/app"
 )
 
-// 机器人模式:先回复+状态行+冒泡,汇报四段;宽窄窗不挤叠、弹窗深度 0。
+// 机器人模式:先回复+状态行+冒泡;完成后对话区极简结论,
+// 全量进详情弹窗;宽窄窗不挤叠、弹窗深度 ≤1。
 func TestRobotExecModeUI(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
@@ -87,23 +88,44 @@ func TestRobotExecModeUI(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	// 折叠口径:结论一段无标题、待办一行、核对/验证一行状态,
-	// 旧汇报的未核对风险与折叠行同源不重复、空段不展示。
-	for _, want := range []string{"汇报", "改动 1 个文件", "退出链路已修复", "待办", "真机验（阻塞）",
-		"契约核对", "1/2 已核对 · 1 项未核对", "展开", "改动", "tray.go", "产物",
-		"验证", "1 项全部通过 · go test ./...", "继续未完成", "导出明细 · 插件 export-tool", "共 3 个文件，耗时 2 秒"} {
+	// 批1 极简:对话区只结论+待办(+继续行),核对/验证/改动/
+	// 产物/插件段/先回复/过程全部进头部「详情」弹窗。
+	for _, want := range []string{"退出链路已修复", "待办", "真机验（阻塞）",
+		"继续未完成", "详情"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("报告应显示 %q,实际: %q", want, texts)
+			t.Fatalf("极简对话应显示 %q,实际: %q", want, texts)
 		}
 	}
-	for _, notWant := range []string{"完成 D1", "未核对 A1", "无可追溯证据", "无验证记录", "空段"} {
+	for _, notWant := range []string{"汇报", "改动 1 个文件", "契约核对",
+		"1/2 已核对", "tray.go", "产物", "验证", "导出明细",
+		"先回复已折叠", "查看过程", "完成 D1", "未核对 A1"} {
 		if strings.Contains(texts, notWant) {
-			t.Fatalf("折叠默认不应显示 %q,实际: %q", notWant, texts)
+			t.Fatalf("对话区不应再显示 %q,实际: %q", notWant, texts)
 		}
 	}
 	uiShot(t, tt, "robot-report-wide.png")
 	uiShot(t, tt, "report-extra-wide.png")
-	// 点展开契约核对:页内展开逐项证据,不弹窗。
+	// 头部详情带异常徽标(1 项未核对),点开弹窗看全量。
+	if err := tt.Click("详情（1 项异常）"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"先回复", "契约核对", "1/2 已核对 · 1 项未核对",
+		"改动", "tray.go", "产物", "验证", "1 项全部通过 · go test ./...",
+		"导出明细 · 插件 export-tool", "共 3 个文件，耗时 2 秒",
+		"全量过程", "回顾", "本轮没有回顾记录"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("详情弹窗应显示 %q,实际: %q", want, texts)
+		}
+	}
+	for _, notWant := range []string{"无可追溯证据", "无验证记录", "空段"} {
+		if strings.Contains(texts, notWant) {
+			t.Fatalf("详情弹窗不应显示 %q,实际: %q", notWant, texts)
+		}
+	}
+	// 点展开契约核对:弹窗内展开逐项证据,不再套弹窗。
 	if err := tt.Click("展开契约核对"); err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +135,17 @@ func TestRobotExecModeUI(t *testing.T) {
 		!strings.Contains(texts, "未核对 A1") {
 		t.Fatalf("展开后应显示逐项核对: %q", texts)
 	}
-	// 窄窗汇报同样状态行可见,不挤叠。
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	// 窄窗极简同样:结论+详情入口可见,不挤叠。
 	tt = hostui.NewTester(u.Root(), 700, 860)
 	tt.Frame()
-	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "契约核对") ||
-		!strings.Contains(texts, "1/2 已核对 · 1 项未核对") {
-		t.Fatalf("窄窗汇报应含契约核对状态行: %q", texts)
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "退出链路已修复") ||
+		!strings.Contains(texts, "详情") || strings.Contains(texts, "契约核对") {
+		t.Fatalf("窄窗极简对话不符: %q", texts)
 	}
 	uiShot(t, tt, "robot-report-narrow.png")
 	uiShot(t, tt, "report-extra-narrow.png")

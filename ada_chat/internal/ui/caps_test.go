@@ -90,13 +90,16 @@ func capsAppAt(t *testing.T, width, height int) (*app.App, *hostui.Tester) {
 }
 
 // expandCaps 点开默认收起的能力栏；涉及栏内清单的用例先调用它。
+// 批1 入口收敛:头部「技能」是唯一入口(右轨已删),打开落在
+// 技能标签,这里切回工具标签保持旧用例口径。
 func expandCaps(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
-	if err := tt.Click("展开能力栏"); err != nil {
-		t.Fatalf("展开能力栏失败: %v", err)
+	if err := tt.Click("技能"); err != nil {
+		t.Fatalf("点头部技能打开能力栏失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
+	clickCapsTab(t, tt, "工具")
 }
 
 // clickCapsTab 点能力抽屉里的一个标签页。按页角色找而不是按文本找，避免和侧栏里的
@@ -121,12 +124,15 @@ func clickCapsTab(t *testing.T, tt *hostui.Tester, label string) {
 func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	_, tt := capsApp(t)
 
-	// 默认收起：只留标题栏上的「展开能力栏」，不占对话宽度、也不显示明细。
+	// 默认收起：只留头部「技能」入口，不占对话宽度、也不显示明细。
 	if _, ok := tt.Find("能力"); ok {
 		t.Fatal("能力栏默认应处于收起状态")
 	}
-	if _, ok := tt.Find("展开能力栏"); !ok {
-		t.Fatalf("收起时标题栏右上角应有展开开关\n文本: %v", tt.Texts())
+	if _, ok := tt.Find("技能"); !ok {
+		t.Fatalf("收起时头部应有技能入口\n文本: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("展开能力栏"); ok {
+		t.Fatal("右轨/能力开关已删,不应再有展开能力栏")
 	}
 	expandCaps(t, tt)
 	for _, want := range []string{"能力", "工具", "技能", "插件"} {
@@ -173,7 +179,7 @@ func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	}
 	shot(t, tt, "caps-sidebar.png")
 
-	// 收起:整栏消失,名字与标题都不见了,但开关还在(变成展开态)。
+	// 收起:整栏消失,名字与标题都不见了,头部技能入口还在。
 	if err := tt.Click("收起能力栏"); err != nil {
 		t.Fatalf("点收起失败: %v", err)
 	}
@@ -185,15 +191,18 @@ func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	if tt.HasText("read_file") || tt.HasText("GitHub Trending") {
 		t.Fatal("收起后不该再有明细")
 	}
-	if _, ok := tt.Find("展开能力栏"); !ok {
-		t.Fatal("收起后开关应变成「展开能力栏」")
+	if _, ok := tt.Find("技能"); !ok {
+		t.Fatal("收起后头部技能入口应在")
 	}
 	shot(t, tt, "caps-sidebar-collapsed.png")
 
-	// 再点开:明细回来。
-	if err := tt.Click("展开能力栏"); err != nil {
+	// 再点开:明细回来(落在技能标签,切回工具看 read_file)。
+	if err := tt.Click("技能"); err != nil {
 		t.Fatalf("点展开失败: %v", err)
 	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	clickCapsTab(t, tt, "工具")
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if _, ok := tt.Find("read_file"); !ok {

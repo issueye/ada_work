@@ -1,0 +1,194 @@
+package ui
+
+// 批1 对话极简化守卫:机器人对话区只用户气泡/先回复/结论+
+// 待办/状态一行;契约核对/验证/用量/过程/回顾进头部「详情」
+// 弹窗(带异常徽标、轮次选择器);右轨已删;AGENT 不被误伤。
+// 宽/窄截图经 ADA_CHAT_SHOT_DIR 落盘 chat-minimal-impl-*。
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"ada_chat/internal/hostui"
+
+	"ada_chat/internal/app"
+)
+
+func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir(), Icon: "bot"}},
+		ActiveID: 1,
+		Sessions: []*app.Session{{
+			ID: 1, BotID: 1, Title: "分析 pbgl 今年工作", Kind: app.SessionKindMain,
+			ExecMode: app.ExecModeRobot, Updated: now,
+			Todo: &app.Todo{Steps: []app.TodoStep{
+				{Content: "后端统计", Status: "completed"},
+				{Content: "前端统计", Status: "in_progress"},
+			}},
+			Messages: []*app.Message{
+				{ID: 1, Role: app.RoleUser, Text: "先分析后端", At: now.Add(-20 * time.Minute)},
+				{ID: 2, Role: app.RoleAssistant, At: now.Add(-19 * time.Minute),
+					ExecMode: app.ExecModeRobot, Elapsed: 5 * time.Minute,
+					Ack:   "收到。只读分析后端今年工作，后台推进。",
+					Brief: &app.TaskBrief{Goal: "分析后端今年工作"},
+					Parts: []app.Part{
+						{Kind: app.PartReasoning, Text: "先看提交历史再看模块"},
+						{Kind: app.PartTool, ToolID: "t1"},
+						{Kind: app.PartText, Text: "后端结论正文"},
+					},
+					Tools: []*app.ToolCall{
+						{ID: "t1", Name: "run_shell", State: app.ToolDone,
+							Args: `{"command":"git log"}`, Took: time.Second},
+					},
+					Review: &app.ReviewInfo{Action: "remember", Written: 2,
+						Reason: "后端模块边界稳定", Kinds: []string{"归纳"}},
+					Report: &app.ExecReport{
+						Conclusion: "后端今年以接口收敛为主",
+						Todos:      []string{"等前端汇总后合稿"},
+						Checks: []app.BriefCheck{
+							{ID: "D1", Text: "完成分析", Done: true, State: "done"},
+						},
+						Changes:    []string{"report.md"},
+						Validation: []string{"run_shell go test ./...（失败）：exit 1"},
+						Models:     []string{"m1：输入 2000 · 输出 500"},
+						Cost:       "输入 2000 · 输出 500 token · 缓存命中 0%（读 0） · 费用约 $0.0123（按配置单价估算）",
+					}},
+				{ID: 3, Role: app.RoleUser, Text: "再分析前端，重点看移动端适配", At: now.Add(-10 * time.Minute)},
+				{ID: 4, Role: app.RoleAssistant, At: now.Add(-9 * time.Minute),
+					Streaming: true, ExecMode: app.ExecModeRobot,
+					Ack: "收到。已分发子代理并行分析前端，你可以继续发消息补充要求。",
+					Tools: []*app.ToolCall{
+						{ID: "s1", Name: "subagent", State: app.ToolRunning,
+							Details: `{"subagent":{"childSessionId":"c1","agent":"explore","description":"前端今年工作","startedAt":"` +
+								now.Add(-9*time.Minute).Format(time.RFC3339) + `"}}`},
+						{ID: "s2", Name: "subagent", State: app.ToolRunning,
+							Details: `{"subagent":{"childSessionId":"c2","agent":"explore","description":"配套平台与文档","startedAt":"` +
+								now.Add(-9*time.Minute).Format(time.RFC3339) + `"}}`},
+					}},
+			},
+		}},
+	}
+	a.Prefs.Onboarded = true
+	u := New(a)
+	tt := hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	// 对话区极简:用户气泡/结论+待办/先回复/状态一行/头部入口。
+	for _, want := range []string{"先分析后端", "后端今年以接口收敛为主",
+		"待办", "等前端汇总后合稿", "已分发子代理并行分析前端",
+		"后台执行中", "2 个子任务并行", "查看 ›",
+		"看板", "任务 1/2", "技能", "详情"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("极简对话应显示 %q,实际: %q", want, texts)
+		}
+	}
+	for _, gone := range []string{"契约核对", "验证失败", "费用约", "回顾",
+		"查看过程", "先回复已折叠", "汇报", "改动", "任务浮层", "展开能力栏"} {
+		if strings.Contains(texts, gone) {
+			t.Fatalf("对话区不应再有 %q,实际: %q", gone, texts)
+		}
+	}
+	uiShot(t, tt, "chat-minimal-impl-wide.png")
+	// 窄窗同口径:结论/状态行/详情入口在,不挤叠。
+	tt.Resize(700, 900)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "详情") || !strings.Contains(texts, "后台执行中") ||
+		strings.Contains(texts, "契约核对") {
+		t.Fatalf("窄窗极简对话不符: %q", texts)
+	}
+	uiShot(t, tt, "chat-minimal-impl-narrow.png")
+	tt.Resize(1440, 900)
+	tt.Frame()
+
+	// 头部详情带异常徽标(第 1 轮验证失败),默认开最新轮,
+	// 轮次选择器切回第 1 轮看全量。
+	if err := tt.Click("详情（1 项异常）"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"第 1 轮", "第 2 轮 · 执行中", "执行中"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("详情弹窗应显示 %q,实际: %q", want, texts)
+		}
+	}
+	if err := tt.Click("第 1 轮"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if u.bgTurn != 2 {
+		t.Fatalf("轮次选择应切到第 1 轮(msg 2),实际 bgTurn=%d", u.bgTurn)
+	}
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"先回复", "只读分析后端今年工作",
+		"任务契约", "目标：分析后端今年工作",
+		"契约核对", "验证", "1 项验证失败",
+		"改动", "report.md", "费用约 $0.0123",
+		"全量过程", "思考：先看提交历史再看模块", "工具 run_shell",
+		"回顾", "记住 2 条", "后端模块边界稳定"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("详情第 1 轮应显示 %q,实际: %q", want, texts)
+		}
+	}
+}
+
+// AGENT 模式不被机器人极简化误伤:过程折叠行/最终正文保持,
+// 头部详情同样可用(过程/回顾明示)。
+func TestChatMinimalAgentNotAffected(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	call := &app.ToolCall{ID: "c1", Name: "run_shell", State: app.ToolDone,
+		Args: `{"command":"go test ./..."}`, Result: "ok", Took: time.Second}
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "程序员", Workspace: t.TempDir(), Icon: "code"}},
+		ActiveID: 1,
+		Sessions: []*app.Session{{
+			ID: 1, BotID: 1, Title: "修登录", Kind: app.SessionKindMain,
+			ExecMode: app.ExecModeAgent, Updated: now,
+			Messages: []*app.Message{
+				{ID: 1, Role: app.RoleUser, Text: "修登录", At: now},
+				{ID: 2, Role: app.RoleAssistant, At: now, Text: "登录已修复",
+					ExecMode: app.ExecModeAgent, Elapsed: time.Minute,
+					Parts: []app.Part{
+						{Kind: app.PartReasoning, Text: "先定位会话校验"},
+						{Kind: app.PartTool, ToolID: call.ID},
+						{Kind: app.PartText, Text: "登录已修复"},
+					},
+					Tools: []*app.ToolCall{call}},
+			},
+		}},
+	}
+	a.Prefs.Onboarded = true
+	u := New(a)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"AGENT 模式", "已完成", "用时 1 分钟",
+		"1 个工具", "登录已修复", "详情"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("AGENT 对话应保持 %q,实际: %q", want, texts)
+		}
+	}
+	if err := tt.Click("详情"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"全量过程", "思考：先定位会话校验",
+		"回顾", "本轮没有回顾记录"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("AGENT 详情应显示 %q,实际: %q", want, texts)
+		}
+	}
+}

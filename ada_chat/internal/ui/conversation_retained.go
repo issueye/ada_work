@@ -26,10 +26,14 @@ type headerChipSnap struct {
 	Gold  bool
 }
 
-// headerActionSnap 是顶栏一枚纯文字动作(看板/任务/技能/协作)。
+// headerActionSnap 是顶栏一枚纯文字动作(看板/任务/技能/详情)。
+// Badge 非空时在文字后画异常计数徽标(BadgeTone 同汇报色调:
+// 1 琥珀待核对/2 红验证失败),警告不藏进详情。
 type headerActionSnap struct {
-	Key   string
-	Label string
+	Key       string
+	Label     string
+	Badge     string
+	BadgeTone int
 }
 
 type chatHeaderSnapshot struct {
@@ -45,8 +49,6 @@ type chatHeaderSnapshot struct {
 	MetaLine     string
 	Menu         []menuItemSnap
 	PluginSlot   string
-	CapsToggle   bool
-	CapsOpen     bool
 }
 
 type chatHeaderBridge struct {
@@ -99,6 +101,46 @@ func plainTextButtonRetainedState(tk *ui.Signal[*theme.Tokens], label string, se
 // menuButtonRetained 是图标触发的单层菜单浮层(kit.MenuButton
 // 对应件):点触发钮展开,点项执行并收起,点外/Esc 关闭。
 // items 在绑定里读快照折算,菜单开着时项变化只重建面板行。
+// headerActionButtonRetained 是顶栏动作钮:纯文字+可选异常
+// 徽标(计数小 pill,琥珀/红),无徽标与 plainTextButton 同形。
+func headerActionButtonRetained(tk *ui.Signal[*theme.Tokens],
+	a headerActionSnap, onClick func()) {
+	label := a.Label
+	if a.Badge != "" {
+		label = a.Label + "（" + a.Badge + " 项异常）"
+	}
+	ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
+		s.MinHeight(26), s.PaddingX(spaceLG), s.Radius(6), s.NoShrink(true),
+		s.Gap(spaceSM),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(s.TextColor(t.TextSecondary),
+				s.Hover(s.Background(design.HoverSurface(t))))
+		}),
+	).Children(func() {
+		ui.Text(a.Label).Style(s.FontSize(13), s.SingleLine(true))
+		if a.Badge != "" {
+			ui.Box().Style(s.MinWidth(16), s.Height(16), s.Radius(8),
+				s.PaddingX(4), s.NoShrink(true),
+				s.Direction(s.Horizontal), s.Align(s.Center),
+				s.Justify(s.Center),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					bg, fg := t.WarningBg, t.WarningText
+					if a.BadgeTone >= 2 {
+						bg, fg = t.ErrorBg, t.ErrorText
+					}
+					return s.Of(s.Background(bg), s.TextColor(fg))
+				})).Children(func() {
+				ui.Text(a.Badge).Style(s.FontSize(11),
+					s.FontWeight(s.Weight(600)), s.SingleLine(true))
+			})
+		}
+	})
+}
+
 func menuButtonRetained(tk *ui.Signal[*theme.Tokens], triggerLabel string,
 	triggerIcon *ui.SVG, items func() []menuItemSnap, onPick func(string)) {
 	open := ui.NewSignal(false)
@@ -271,13 +313,14 @@ func (br *chatHeaderBridge) view(u *UI) {
 					return v.Actions
 				}
 				return nil
-			}, func(a headerActionSnap) string { return a.Key },
-				func(a headerActionSnap) {
-					plainTextButtonRetained(tk, a.Label, func() {
-						u.chatHeaderAction(a.Key)
-						br.inv()
-					})
+			}, func(a headerActionSnap) string {
+				return a.Key + "|" + a.Label + "|" + a.Badge
+			}, func(a headerActionSnap) {
+				headerActionButtonRetained(tk, a, func() {
+					u.chatHeaderAction(a.Key)
+					br.inv()
 				})
+			})
 			ui.DynamicOn(func() string {
 				if v := br.Snap.Get(); v != nil {
 					return v.PluginSlot
@@ -298,28 +341,6 @@ func (br *chatHeaderBridge) view(u *UI) {
 					u.conversationMenuAction(br.hostCtx, key)
 					br.inv()
 				})
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.CapsToggle
-			}, func() {
-				ui.DynamicOn(func() string {
-					if v := br.Snap.Get(); v != nil && v.CapsOpen {
-						return "open"
-					}
-					return "closed"
-				}, func(state string) {
-					icon, label := lucide.PanelRightOpen(), "展开能力栏"
-					if state == "open" {
-						icon, label = lucide.PanelRightClose(), "收起能力栏"
-					}
-					rkit.IconButton(tk, icon, label, false, func() {
-						u.capsOpen = !u.capsOpen
-						u.capsDetail = ""
-						u.capsQuery = ""
-						br.inv()
-					})
-				})
-			})
 		})
 	})
 }

@@ -75,7 +75,7 @@ func TestTranscriptRetainedBuildsOnceAndStreamTail(t *testing.T) {
 		t.Fatal("消息流桥未创建")
 	}
 	for _, want := range []string{"已压缩：较早 2 条", "查看原文（2 条）",
-		"修好登录", "已完成", "登录已修复", "汇报", "登录链路已修复",
+		"修好登录", "已完成", "登录已修复", "登录链路已修复",
 		"思考过程", "生成中"} {
 		if !tt.HasText(want) {
 			t.Fatalf("消息流应显示 %q: %v", want, tt.Texts())

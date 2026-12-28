@@ -1,10 +1,9 @@
 package ui
 
 // 批 A 快赢 UI:顶栏「看板」直达、侧栏「记忆」行、右键「记忆块」
-// 预选(经 openMemoryPageForBot)、Ack 完成后折叠、用时只写一份。
+// 预选(经 openMemoryPageForBot);批1 后 Ack/过程只在详情弹窗。
 
 import (
-	"github.com/egoist/mygo/ui"
 	"strings"
 	"testing"
 	"time"
@@ -50,25 +49,29 @@ func TestRobotQuickWinEntries(t *testing.T) {
 			t.Fatalf("应显示入口 %q,实际: %q", want, texts)
 		}
 	}
-	// Ack 完成后折叠成一行;用时只在汇报头一份,过程行不双写。
-	if !strings.Contains(texts, "先回复") || !strings.Contains(texts, "查看过程") {
-		t.Fatalf("完成后应折叠先回复并留过程行: %q", texts)
+	// 批1 极简:完成后对话区只剩结论,先回复/过程/用时进详情。
+	if !strings.Contains(texts, "已修复") {
+		t.Fatalf("完成后对话区应留结论: %q", texts)
 	}
-	if n := strings.Count(texts, "用时 3 分钟"); n != 1 {
-		t.Fatalf("用时应只写一份,实际 %d 次: %q", n, texts)
+	for _, gone := range []string{"先回复已折叠", "查看过程", "用时 3 分钟", "后台推进"} {
+		if strings.Contains(texts, gone) {
+			t.Fatalf("对话区不应再有 %q: %q", gone, texts)
+		}
 	}
-	// 点开先回复页内展开全文,不弹窗。
-	if err := tt.Click("展开先回复"); err != nil {
+	if err := tt.Click("详情"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "收起先回复") &&
-		!strings.Contains(texts, "后台推进") {
-		t.Fatalf("展开先回复应显示全文: %q", texts)
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "先回复") ||
+		!strings.Contains(texts, "后台推进") || !strings.Contains(texts, "全量过程") {
+		t.Fatalf("详情弹窗应含先回复与全量过程: %q", texts)
 	}
-	if _, ok := tt.AccessByRole(ui.RoleDialog, ""); ok {
-		t.Fatal("展开先回复不应弹窗")
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatal(err)
 	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
 	// 顶栏看板直达当前机器人看板页。
 	if err := tt.Click("看板"); err != nil {
 		t.Fatal(err)

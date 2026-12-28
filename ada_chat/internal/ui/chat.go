@@ -87,6 +87,11 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 	}
 	meta = append(meta, messageCount(len(s.Messages)))
 	snap.MetaLine = strings.Join(meta, " · ")
+	if width < 900 {
+		// 窄窗头部入口优先(看板/任务/技能/详情全留),元信息
+		// 只留条数,不把动作挤出画面。
+		snap.MetaLine = messageCount(len(s.Messages))
+	}
 	// 顶栏纯文字动作:看板/任务进度/技能与对话菜单同排,不再悬浮遮挡。
 	// 看板是当前会话机器人的单机器人看板,一步直达,不必绕右键菜单。
 	if bot != nil {
@@ -107,6 +112,16 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 	if u.capsAvailable() {
 		snap.Actions = append(snap.Actions, headerActionSnap{Key: "skills", Label: "技能"})
 	}
+	// 详情(批1):契约/验证/用量/过程/回顾的唯一入口,打开
+	// 后台详情弹窗(可切换轮次);异常带徽标不藏警告。
+	if turns := detailTurns(s); len(turns) > 0 {
+		act := headerActionSnap{Key: "detail", Label: "详情"}
+		if n, tone := detailAnomaly(s); n > 0 {
+			act.Badge = strconv.Itoa(n)
+			act.BadgeTone = tone
+		}
+		snap.Actions = append(snap.Actions, act)
+	}
 	if leaderID := u.sessionLeaderID(s); leaderID != 0 {
 		snap.LeaderID = leaderID
 		n := len(u.App.BotTaskList(leaderID, "", 0))
@@ -119,9 +134,6 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 		snap.PluginSlot = u.Plugins.SlotViewIDs(plugin.SlotChatHeader)
 	}
 	snap.Menu = u.conversationMenuItems(s)
-	// 能力栏开关:宽窗收进右侧细轨,窄窗(无细轨)留顶栏最右。
-	snap.CapsToggle = !u.chatRailVisible(c) && u.capsAvailable()
-	snap.CapsOpen = u.capsOpen
 	return snap
 }
 
@@ -145,6 +157,8 @@ func (u *UI) chatHeaderAction(key string) {
 		u.capsOpen = true
 		u.capsTab = 1
 		u.capsDetail = ""
+	case "detail":
+		u.openDetail(s)
 	case "collab":
 		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
 			u.openCollabPage(leaderID, collabTabRoster)
@@ -365,15 +379,9 @@ func noTurnOutput(m *app.Message) bool {
 		strings.TrimSpace(m.Text) == ""
 }
 
+// processSummaryLabel 只供 AGENT 轮次折叠行;机器人轮次
+// 批1 后对话区无过程行,全量过程在详情弹窗。
 func processSummaryLabel(m *app.Message) string {
-	if app.NormalizeExecMode(m.ExecMode) == app.ExecModeRobot && m.Report != nil {
-		// 用时只在汇报头写一份,过程行不再双写,只报工具数。
-		label := "查看过程"
-		if n := len(m.Tools); n > 0 {
-			label += fmt.Sprintf(" · %d 个工具", n)
-		}
-		return label
-	}
 	label := "已完成"
 	if m.Failed {
 		label = "已中断"

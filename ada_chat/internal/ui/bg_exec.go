@@ -1,9 +1,11 @@
 package ui
 
-// 后台执行弹窗:机器人模式状态行点开的单层弹窗,看这一轮后台在干什么。
-// 只记来源(session/turn),每帧从 App 读最新快照,执行中实时刷新;
-// 完成后同一弹窗转汇报摘要,不再开第二层。查看子会话时先关本弹窗
-// 再开抽屉,弹窗深度始终 ≤1。
+// 详情弹窗(批1):头部「详情」/状态行点开的单层弹窗,契约/
+// 核对/验证/用量/全量过程/回顾都在这里,对话区只留结论。
+// 只记来源(session/turn),每帧从 App 读最新快照,执行中实时
+// 刷新;弹窗内可切换轮次。查看子会话时先关本弹窗再开抽屉,
+// 弹窗深度始终 ≤1。批2/3 接口:轮次清单 detailTurns、当前
+// 轮次 u.bgTurn、快照 bgExecSnapshotOf。
 
 import (
 	"strings"
@@ -61,4 +63,69 @@ func planStepLabel(step app.TodoStep) string {
 		label += "（契约 " + strings.Join(step.BriefRefs, ",") + "）"
 	}
 	return label
+}
+
+// detailTurns 是详情弹窗可切换的轮次:本会话全部助手轮次
+// (摘要卡除外),按时间序。AGENT 轮次也在内(过程/回顾可看),
+// 只是对话区不极简化 AGENT。
+func detailTurns(s *app.Session) []*app.Message {
+	if s == nil {
+		return nil
+	}
+	var out []*app.Message
+	for _, m := range s.Messages {
+		if m != nil && m.Role == app.RoleAssistant && m.Compact == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// turnAnomalyTone 是一轮的异常色调:失败/验证失败=红,
+// 待核对/未完成/无验证=琥珀,无异常=0。判定与详情弹窗
+// 折叠行同源(app/report_fold),徽标不另立口径。
+func turnAnomalyTone(m *app.Message) int {
+	if m == nil || m.Streaming {
+		return 0
+	}
+	tone := 0
+	if m.Failed {
+		tone = reportToneError
+	}
+	if r := m.Report; r != nil {
+		if len(r.Checks) > 0 {
+			if _, t := checksFoldSummary(r); t > tone {
+				tone = t
+			}
+		}
+		if _, t, _, show := validationFold(r, m); show && t > tone {
+			tone = t
+		}
+	}
+	return tone
+}
+
+// detailAnomaly 汇总本会话异常轮次:计数与最重色调,供头部
+// 「详情」徽标——警告从对话区移走后仍在入口可见。
+func detailAnomaly(s *app.Session) (int, int) {
+	n, worst := 0, 0
+	for _, m := range detailTurns(s) {
+		if t := turnAnomalyTone(m); t > 0 {
+			n++
+			if t > worst {
+				worst = t
+			}
+		}
+	}
+	return n, worst
+}
+
+// openDetail 从头部「详情」打开弹窗:默认定位最新一轮
+// (执行中的那轮优先,即最后一轮)。
+func (u *UI) openDetail(s *app.Session) {
+	turns := detailTurns(s)
+	if len(turns) == 0 {
+		return
+	}
+	u.openBgExec(s, turns[len(turns)-1])
 }
