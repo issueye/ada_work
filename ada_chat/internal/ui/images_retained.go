@@ -15,6 +15,7 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -223,6 +224,120 @@ func (u *UI) composerImagesRetained(tk *ui.Signal[*theme.Tokens], br *composerBr
 					s.FontSize(fontCaption),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 			}
+		})
+	})
+}
+
+// previewSnapshot 是全窗口图片预览的快照:路径/说明/窗口尺寸。
+// 窗口变大时尺寸变化触发重解码(previewBitmap 按边长缓存)。
+type previewSnapshot struct {
+	Path  string
+	Name  string
+	Bytes int
+	W, H  float32
+}
+
+type previewBridge struct {
+	*rkit.Bridge[previewSnapshot]
+	muiCtx *mui.Context
+}
+
+func (u *UI) previewBridge() *previewBridge {
+	if u.previewRetained == nil {
+		u.previewRetained = &previewBridge{Bridge: rkit.NewBridge[previewSnapshot]()}
+	}
+	return u.previewRetained
+}
+
+func (br *previewBridge) inv() {
+	if br.muiCtx != nil {
+		br.muiCtx.Invalidate()
+	}
+}
+
+func (br *previewBridge) snap() *previewSnapshot {
+	if v := br.Snap.Peek(); v != nil {
+		return v
+	}
+	return &previewSnapshot{}
+}
+
+// imagePreview 是预览层入口(mui 帧):折算快照推送,retained
+// 子树常驻挂载(零尺寸占位,真层走原生 Overlay)。
+func (u *UI) imagePreview(c *mui.Context, tk *theme.Tokens) {
+	br := u.previewBridge()
+	br.muiCtx = c
+	w, h := c.Size()
+	br.Push(&previewSnapshot{
+		Path: u.previewImg.Path, Name: u.previewImg.Name,
+		Bytes: u.previewImg.Bytes, W: w, H: h,
+	}, tk)
+	mui.Custom(c, "image-preview-retained", func() {
+		br.view(u)
+	}).Size(0, 0).Shrink(0)
+}
+
+// view 是全窗口图片预览:深色遮罩 + 居中大图。点任意位置或
+// 按 Esc 关闭,包括点在图上——这是「看一眼就回去」的查看器,
+// 不留需要瞄准的关闭按钮。
+func (br *previewBridge) view(u *UI) {
+	br.Builds++
+	tk := br.Tk
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.Path != ""
+	}, func() {
+		ui.Overlay(func() {
+			closePreview := func() {
+				u.closePreview()
+				br.inv()
+			}
+			ui.Box().OnClick(closePreview).
+				OverlayShortcut(0, ui.KeyEscape, closePreview).
+				Style(
+					s.Position(s.Absolute), s.Left(0), s.Right(0),
+					s.Top(0), s.Bottom(0),
+					s.Background(s.RGBA(0, 0, 0, 0.72)),
+				)
+			body := ui.Column().OnClick(closePreview).
+				OverlayShortcut(0, ui.KeyEscape, closePreview)
+			body.Style(
+				s.Position(s.Absolute), s.Left(0), s.Right(0),
+				s.Top(0), s.Bottom(0), s.Padding(style.Pad(48)),
+				s.Align(s.Center), s.Justify(s.Center), s.Gap(spaceXL),
+			).Children(func() {
+				ui.DynamicOn(func() previewSnapshot {
+					if v := br.Snap.Get(); v != nil {
+						return *v
+					}
+					return previewSnapshot{}
+				}, func(snap previewSnapshot) {
+					img := app.ImageAttachment{
+						Path: snap.Path, Name: snap.Name, Bytes: snap.Bytes,
+					}
+					bmp := u.previewBitmap(img, snap.W, snap.H)
+					if bmp == nil {
+						ui.Text("图片不可用: "+snap.Name).Style(
+							s.FontSize(13),
+							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+								return t.TextSecondary
+							}))
+						return
+					}
+					bw, bh := fitImage(bmp, snap.W-96, snap.H-140)
+					ui.Box().OnClick(closePreview).Style(
+						s.Cursor(s.CursorZoomOut), s.Overflow(s.Clip),
+						s.Dynamic(func() s.Attr {
+							return s.Radius(tk.Get().BorderRadiusLG)
+						}),
+					).Children(func() {
+						ui.Image(bmp).Style(s.Width(bw), s.Height(bh))
+					})
+					ui.Text(snap.Name+" · "+humanBytes(int64(snap.Bytes))).Style(
+						s.FontSize(fontCaption),
+						s.TextColor(s.RGBA(255, 255, 255, 0.75)))
+				})
+			})
 		})
 	})
 }

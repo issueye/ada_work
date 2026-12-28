@@ -3,19 +3,13 @@ package ui
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
-	"ada_chat/internal/lobe/display"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
-	components "ada_chat/internal/onevra"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/ui/kit"
 )
 
 // imagePreviewSide 是消息与输入框缩略图的解码上限:只用于屏幕显示,
@@ -24,7 +18,7 @@ const imagePreviewSide = 640
 
 // bitmapFor 按路径缓存解码后的位图;读不到或格式不支持时返回 nil,
 // 界面画「图片不可用」占位而不是让整帧失败。
-func (u *UI) bitmapFor(path string) *mui.Bitmap {
+func (u *UI) bitmapFor(path string) *ui.Bitmap {
 	if b, ok := u.imageCache[path]; ok {
 		return b
 	}
@@ -32,7 +26,7 @@ func (u *UI) bitmapFor(path string) *mui.Bitmap {
 	if err != nil {
 		return nil
 	}
-	bmp, err := mui.DecodeBitmapScaled(data, imagePreviewSide)
+	bmp, err := ui.DecodeBitmapScaled(data, imagePreviewSide)
 	if err != nil {
 		return nil
 	}
@@ -41,8 +35,8 @@ func (u *UI) bitmapFor(path string) *mui.Bitmap {
 }
 
 // fitImage 把图片按比例缩到 maxW×maxH 以内,不放大。
-func fitImage(bmp *mui.Bitmap, maxW, maxH float32) (float32, float32) {
-	w, h := mui.ImageSize(bmp)
+func fitImage(bmp *ui.Bitmap, maxW, maxH float32) (float32, float32) {
+	w, h := ui.ImageSize(bmp)
 	if w <= 0 || h <= 0 {
 		return maxW, maxH
 	}
@@ -110,11 +104,11 @@ func (u *UI) pickAndAttach() {
 //
 // 只在剪贴板没有文字时接管。从浏览器「复制图片」常常同时带来一段 alt 文本,
 // 那种情况按文字粘贴更符合预期;只有截图这类纯图片的粘贴才走这里。
-func (u *UI) pasteAttachments(c *mui.Context, text string) bool {
+func (u *UI) pasteAttachments(readClipboard func(...transfer.Format) transfer.Data, text string) bool {
 	if strings.TrimSpace(text) != "" {
 		return false
 	}
-	d := c.Services().ReadClipboardData(transfer.PNG, transfer.FileList)
+	d := readClipboard(transfer.PNG, transfer.FileList)
 	if len(d.Items()) == 0 {
 		return false
 	}
@@ -162,59 +156,6 @@ func isImagePath(path string) bool {
 	return false
 }
 
-// composerImages 是输入框上方的待发送图片:缩略图 + 右上角移除按钮。
-//
-// 没有图片时仍然建一个空 Box 占位:节点 id 按「父节点 + 兄弟序号」算,这块
-// 按需出现会把下面的输入框整体挪位,焦点与光标就跟着丢(粘贴/选图之后
-// 接着打字会断)。占位让兄弟序号保持不变。
-func (u *UI) composerImages(c *mui.Context, tk *theme.Tokens) {
-	if len(u.App.DraftImages) == 0 && u.attachErr == "" {
-		mui.Box(c)
-		return
-	}
-	remove := -1
-	mui.Column(c).Gap(spaceSM).Padding(spaceLG, spaceXL, 0, spaceXL).Children(func() {
-		if len(u.App.DraftImages) > 0 {
-			mui.Row(c).Gap(spaceLG).Wrap().Children(func() {
-				for i, img := range u.App.DraftImages {
-					i, img := i, img
-					thumb := mui.Box(c).Width(64).Height(64).Radius(8).Clip().Border(1, tk.BorderSecondary).
-						Cursor(mui.CursorZoomIn).Background(tk.PrimaryFillQuaternary).
-						Label("预览待发送图片 " + strconv.Itoa(i+1)).Children(func() {
-						if bmp := u.bitmapFor(img.Path); bmp != nil {
-							mui.Image(c, bmp).Width(64).Height(64)
-						} else {
-							mui.Column(c).Fill().Center().Children(func() {
-								mui.Icon(c, lucide.ImageOff()).FontSize(18).TextColor(tk.TextTertiary)
-							})
-						}
-						// 移除按钮浮在右上角;这是宿主「紧凑命中区扩到 32」的明确例外:
-						// 缩略图只有 64×64，32px 热区会盖住中心并截走「点图预览」。
-						// 保留 Onevra 原生紧凑 20×20，贴着上/右边缘，不挡缩略图主体。
-						mui.Box(c).Absolute().Top(2).Right(2).Children(func() {
-							if components.IconButton(c, lucide.X(), "移除图片", components.IconButtonCompact).Clicked() {
-								remove = i
-							}
-						})
-					})
-					// 点缩略图先看一眼大图;移除按钮盖在右上角,不受影响。
-					if thumb.Clicked() {
-						u.openPreview(img)
-					}
-				}
-			})
-		}
-		if u.attachErr != "" {
-			kit.Text(c, u.attachErr, display.TextProps{
-				Type: display.TextSecondary, FontSize: fontCaption,
-			})
-		}
-	})
-	if remove >= 0 {
-		u.App.RemoveDraftImage(remove)
-	}
-}
-
 // previewDecodeSide 是预览图解码的边长上限。气泡与缩略图只解到 640,
 // 直接放大来看是糊的,所以预览另解一份;上限挡住超大截图的内存开销。
 const previewDecodeSide = 1600
@@ -231,7 +172,7 @@ func (u *UI) closePreview() {
 }
 
 // previewBitmap 按窗口尺寸解一份预览用的位图;同一张图在窗口变大时重解。
-func (u *UI) previewBitmap(img app.ImageAttachment, w, h float32) *mui.Bitmap {
+func (u *UI) previewBitmap(img app.ImageAttachment, w, h float32) *ui.Bitmap {
 	side := int(w)
 	if int(h) > side {
 		side = int(h)
@@ -249,58 +190,10 @@ func (u *UI) previewBitmap(img app.ImageAttachment, w, h float32) *mui.Bitmap {
 	if err != nil {
 		return nil
 	}
-	bmp, err := mui.DecodeBitmapScaled(data, side)
+	bmp, err := ui.DecodeBitmapScaled(data, side)
 	if err != nil {
 		return nil
 	}
 	u.previewBmp, u.previewFor, u.previewSide = bmp, img.Path, side
 	return bmp
-}
-
-// imagePreview 是全窗口的图片预览层:深色遮罩 + 居中大图。
-//
-// 点任意位置或按 Esc 关闭,包括点在图上——这是「看一眼就回去」的查看器,
-// 不是编辑器,不留需要瞄准的关闭按钮。遮罩盖满窗口,所以点哪里都算。
-func (u *UI) imagePreview(c *mui.Context, tk *theme.Tokens) {
-	if u.previewImg.Path == "" {
-		return
-	}
-	w, h := c.Size()
-	img := u.previewImg
-	close := false
-	mui.Overlay(c, func() {
-		scrim := mui.Box(c).Absolute().Fill().Background(mui.RGBA(0, 0, 0, 0.72))
-		if scrim.Clicked() || scrim.OverlayShortcut(0, mui.KeyEscape) {
-			close = true
-		}
-		// 这一层铺满窗口,盖在遮罩上面;它也得接住点击,否则点在图片四周的
-		// 空白处会落到空处,预览关不掉。
-		body := mui.Column(c).Absolute().Fill().Padding(48).Center().Gap(spaceXL)
-		if body.Clicked() || body.OverlayShortcut(0, mui.KeyEscape) {
-			close = true
-		}
-		body.Children(func() {
-			bmp := u.previewBitmap(img, w, h)
-			if bmp == nil {
-				kit.Text(c, "图片不可用: "+img.Name, display.TextProps{
-					Type: display.TextSecondary, FontSize: 13,
-				})
-				return
-			}
-			bw, bh := fitImage(bmp, w-96, h-140)
-			shot := mui.Box(c).Cursor(mui.CursorZoomOut).Radius(tk.BorderRadiusLG).Clip().
-				Children(func() {
-					mui.Image(c, bmp).Width(bw).Height(bh)
-				})
-			if shot.Clicked() {
-				close = true
-			}
-			kit.Text(c, img.Name+" · "+humanBytes(int64(img.Bytes)), display.TextProps{
-				FontSize: fontCaption,
-			}).TextColor(mui.RGBA(255, 255, 255, 0.75))
-		})
-	})
-	if close {
-		u.closePreview()
-	}
 }

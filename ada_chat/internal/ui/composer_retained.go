@@ -486,7 +486,7 @@ func (br *composerBridge) composerCardRetained(u *UI,
 				OnPaste(func(text string) bool {
 					// 粘贴先经过附件判定:剪贴板里是截图就挂成
 					// 待发送图片,否则按普通文字粘贴。
-					took := u.pasteAttachments(br.muiCtx, text)
+					took := u.pasteAttachments(br.muiCtx.Services().ReadClipboardData, text)
 					if took {
 						br.inv()
 					}

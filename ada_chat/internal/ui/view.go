@@ -360,6 +360,8 @@ type UI struct {
 	transcriptRetained *transcriptBridge
 	// composerRetained 是输入区真保留式桥(批 E 第五轮)。
 	composerRetained *composerBridge
+	// previewRetained 是图片预览层真保留式桥(批 E 第五轮)。
+	previewRetained *previewBridge
 	// chatShown 是长会话分页窗口当前展开行数(0=默认尾部 300)。
 	chatShown int
 
@@ -369,12 +371,12 @@ type UI struct {
 	// 位图,避免每帧重新读盘解码;attachErr 显示添加失败的最近原因。
 	imgPicking bool
 	pickImages func() ([]string, error)
-	imageCache map[string]*mui.Bitmap
+	imageCache map[string]*ui.Bitmap
 	attachErr  string
 	// previewImg 是正在看的大图(Path 为空表示没打开);previewBmp/previewFor/
 	// previewSide 缓存它按窗口尺寸解出来的位图,关闭时一起放掉。
 	previewImg  app.ImageAttachment
-	previewBmp  *mui.Bitmap
+	previewBmp  *ui.Bitmap
 	previewFor  string
 	previewSide int
 
@@ -509,7 +511,7 @@ func New(a *app.App) *UI {
 		settings:     form.New(a.Prefs),
 		botDraft:     app.Bot{Workspace: a.Workspace},
 		activeID:     a.ActiveID,
-		imageCache:   map[string]*mui.Bitmap{},
+		imageCache:   map[string]*ui.Bitmap{},
 		// switch 记住上次待创建模式,重启恢复,不每次回落机器人。
 		createMode:   app.NormalizeExecMode(a.Prefs.CreateExecMode),
 		botExpanded:  map[int]bool{},
