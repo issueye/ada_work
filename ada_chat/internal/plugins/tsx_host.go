@@ -1,11 +1,12 @@
 package plugins
 
-// ada_tsx 宿主桥(批2):format 3 产物(ui.manifest.json format=3,
-// ada_tsx bundle)的插件经 ada_tsx 挂载槽位,与 ada_t 源码插件
-// 并存于同一 Host、同一槽位表。过渡期路由口径:
+// ada_tsx 宿主桥(批2/批3):format 3 产物与真 TSX 源码插件经
+// ada_tsx 挂载槽位,与 ada_t legacy 插件并存于同一 Host、同一
+// 槽位表。路由口径见 tsx_source.go(routeTSX):
 //
-//   - ui 目录有 format 3 产物 → 本桥(ada_tsx,完整 JS + 安全面);
-//   - 否则 → ada_t 旧路径(源码/legacy 预编译,内置插件批3 迁移)。
+//   - ui 目录有 format 3 产物 → 产物装载(校验摘要);
+//   - 组件源码是真 TSX → 源码装载(内存编译);
+//   - 否则 → ada_t 旧路径(批4 删除)。
 //
 // 安全面(deny-by-default,按信任分级裁剪):
 //   - 每插件一个 tsx.App(独立 realm),Options.Security 按 trust:
@@ -33,7 +34,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -61,8 +61,9 @@ type tsxPlugin struct {
 }
 
 type tsxSlot struct {
-	view adat.SlotView
-	draw func() // tsx App.ViewFunc(module),构建期调用
+	view   adat.SlotView
+	module string // 组件入口模块(message.renderer 按实例挂载用)
+	draw   func() // tsx App.ViewFunc(module),构建期调用
 }
 
 // retiredTSXSlots 与 ada_t retiredSlots 同集:已退役槽位贡献跳过
@@ -157,26 +158,21 @@ func isTSXArtifact(dir string, m *plugin.Manifest) bool {
 	return err == nil && format == ada_plugin.ArtifactFormat
 }
 
-// loadTSXPlugin 装载 format 3 插件:校验产物/限额/能力声明后
-// 建 tsx.App 并登记槽位视图。调用方已做 consent/停用检查。
+// loadTSXPlugin 装载 ada_tsx 插件(产物或源码形态,见
+// resolveTSXBundle):校验能力声明后建 tsx.App 并登记槽位视图。
+// 调用方已做 consent/停用检查。
 func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
-	uiDir := filepath.Join(dir, m.UIDir())
-	artifact, err := ada_plugin.Verify(uiDir)
+	route := routeTSX(dir, m)
+	bundle, components, err := h.resolveTSXBundle(dir, m, route)
 	if err != nil {
-		return "", fmt.Errorf("装载插件 %s: UI 产物无效: %w", m.ID, err)
-	}
-	if m.UI.Digest != "" && m.UI.Digest != artifact.Digest {
-		return "", fmt.Errorf("装载插件 %s: ui.digest 与产物不符(清单 %s,实际 %s)", m.ID, m.UI.Digest, artifact.Digest)
+		return "", fmt.Errorf("装载插件 %s: %w", m.ID, err)
 	}
 	trust, signed := h.trustOf(m)
 	lim := ada_plugin.LimitsForTrust(trust)
-	if err := lim.CheckArtifact(artifact); err != nil {
-		return "", fmt.Errorf("装载插件 %s: %w", m.ID, err)
-	}
 	if err := h.checkCapabilities(m); err != nil {
 		return "", err
 	}
-	// 槽位必须已注册、组件必须在产物组件表里(与 ada_t 路径同口径)。
+	// 槽位必须已注册、组件必须在组件表里(与 ada_t 路径同口径)。
 	for _, c := range m.UISlots() {
 		if retiredTSXSlots[c.Slot] {
 			continue
@@ -184,13 +180,9 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 		if !h.adatSlotRegistered(c.Slot) {
 			return "", fmt.Errorf("装载插件 %s: 投放到未注册的插槽 %q", m.ID, c.Slot)
 		}
-		if _, ok := artifact.Component(c.Component); !ok {
-			return "", fmt.Errorf("装载插件 %s: 槽位 %s 引用了产物中不存在的组件 %q", m.ID, c.Slot, c.Component)
+		if _, ok := components[c.Component]; !ok {
+			return "", fmt.Errorf("装载插件 %s: 槽位 %s 引用了不存在的组件 %q", m.ID, c.Slot, c.Component)
 		}
-	}
-	bundle, err := os.ReadFile(filepath.Join(uiDir, ada_plugin.BundleName))
-	if err != nil {
-		return "", fmt.Errorf("装载插件 %s: 读取 bundle 失败: %w", m.ID, err)
 	}
 	h.tsxMu.Lock()
 	if h.tsxPlugins == nil {
@@ -208,9 +200,10 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 		limiter: newCallLimiter(lim.HostCallsPerSecond, lim.HostCallBurst),
 	}
 	app := tsx.New(tsx.Options{
-		Bytecode:    bundle,
-		MemoryLimit: lim.MemoryBytes,
-		Security:    tsxSecurityFor(trust, lim),
+		Bytecode:     bundle,
+		MemoryLimit:  lim.MemoryBytes,
+		Security:     tsxSecurityFor(trust, lim),
+		IconResolver: resolvePluginIcon,
 		OnError: func(err error) {
 			log.Printf("[plugin] %s (ada_tsx): %v", m.ID, err)
 			if h.dispatch != nil {
@@ -245,7 +238,7 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 			log.Printf("[plugin] 插件 %s 的槽位 %s 已退役,跳过该贡献,其余照常装载", m.ID, c.Slot)
 			continue
 		}
-		comp, _ := artifact.Component(c.Component)
+		module := components[c.Component]
 		tp.slots = append(tp.slots, tsxSlot{
 			view: adat.SlotView{
 				ID:   fmt.Sprintf("slot:%s:%s:%d", c.Slot, m.ID, i),
@@ -253,7 +246,8 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 				Width: c.Width, Height: c.Height, Order: c.Order,
 				Title: c.Title, Description: c.Description,
 			},
-			draw: app.ViewFunc(comp.Module),
+			module: module,
+			draw:   app.ViewFunc(module),
 		})
 	}
 	h.tsxMu.Lock()
@@ -262,7 +256,11 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 	h.mu.Lock()
 	h.loaded[m.ID] = dir
 	h.mu.Unlock()
-	log.Printf("插件已装载(ada_tsx): %s v%s trust=%s(%d 个槽位贡献)", m.ID, m.Version, trust, len(tp.slots))
+	form := "产物"
+	if route == tsxRouteSource {
+		form = "源码"
+	}
+	log.Printf("插件已装载(ada_tsx %s): %s v%s trust=%s(%d 个槽位贡献)", form, m.ID, m.Version, trust, len(tp.slots))
 	return m.ID, nil
 }
 
@@ -331,6 +329,9 @@ func (h *Host) drawTSXSlot(slot string, views []adat.SlotView) {
 	want := map[string]bool{}
 	for _, v := range views {
 		want[v.ID] = true
+	}
+	if slot == plugin.SlotMessageRenderer {
+		return // 消息级实例只经 DrawMessage 按 key+props 挂载
 	}
 	h.tsxMu.Lock()
 	var draws []func()

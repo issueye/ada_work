@@ -13,7 +13,7 @@ package plugins
 //   - 找不到目录时内置面板不显示(打一条 warn),而不是让窗口起不来——
 //     内置 chrome 是体验增强,不是启动前提。
 //
-// 信任:仍走 LoadBuiltinPlugin(标 builtin),因为它们随发行包发布、不经安装根验签。
+// 信任:标 builtin(trustOf 按 builtinIDs 判定),因为它们随发行包发布、不经安装根验签。
 
 import (
 	"fmt"
@@ -329,6 +329,14 @@ func (h *Host) loadBuiltinDir(dir, id string) error {
 		h.loaded[m.ID] = dir
 		h.mu.Unlock()
 		log.Printf("内置插件已跳过(用户停用): %s", m.ID)
+		return nil
+	}
+	// format 3 产物与真 TSX 源码走 ada_tsx 宿主桥(内置信任由
+	// trustOf 按 builtinIDs 给);legacy 源码走 ada_t 过渡路径。
+	if routeTSX(dir, m) != tsxRouteNone {
+		if _, err := h.loadTSXPlugin(dir, m); err != nil {
+			return err
+		}
 		return nil
 	}
 	pkg, err := adat.CompilePluginManifest(dir, m)

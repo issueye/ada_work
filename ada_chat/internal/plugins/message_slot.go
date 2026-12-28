@@ -7,16 +7,19 @@ package plugins
 // 内容盖掉;这里按 key 各挂一份,props 是这条消息自己的数据(消息 id、角色、回顾结果),
 // 组件在 setup 里直接读 props,不需要再向宿主查「当前是哪条消息」。
 //
-// 挂载在 JS 运行时上完成,是异步的:UI 线程只画已经就绪的树,首帧还没到时留空(不画
-// 占位符),OnTree 到达后会请求重绘。滚出视口的实例闲置一段时间后自动卸载。
+// ada_t 实例挂载在 JS 运行时上完成,是异步的:UI 线程只画已经就绪的树,首帧还没到时
+// 留空(不画占位符),OnTree 到达后会请求重绘。滚出视口的实例闲置一段时间后自动卸载。
+// ada_tsx 实例(批3)同步挂载:按 slot#key#插件#propsHash 用 mui.Custom 包裹
+// ViewFuncProps,Custom key 变化即重建实例,props 变化自动重挂,滚出视口随
+// retained 子树回收,不需要闲置缓存。
 
 import (
 	"encoding/json"
 	"log"
 	"time"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/feedback"
+	mui "ada_chat/internal/mui"
 
 	"github.com/issueye/ada_t"
 )
@@ -42,6 +45,7 @@ func (h *Host) DrawMessage(c *mui.Context, slot, key string, props map[string]an
 		return
 	}
 	hash := messagePropsHash(props)
+	h.drawTSXMessageInstances(c, slot, key, hash, props)
 	now := time.Now()
 	cacheKey := slot + "#" + key
 
@@ -67,6 +71,32 @@ func (h *Host) DrawMessage(c *mui.Context, slot, key string, props map[string]an
 	h.msgMu.Unlock()
 
 	h.drawMessageInstances(c, ids)
+}
+
+// drawTSXMessageInstances 画 ada_tsx 插件在消息级槽位的实例:
+// 每条消息一份,props 作为根组件属性传入。
+func (h *Host) drawTSXMessageInstances(c *mui.Context, slot, key, hash string, props map[string]any) {
+	type inst struct {
+		pluginID string
+		draw     func()
+	}
+	h.tsxMu.Lock()
+	var insts []inst
+	for _, tp := range h.tsxPlugins {
+		for _, s := range tp.slots {
+			if s.view.Slot == slot {
+				insts = append(insts, inst{tp.id, tp.app.ViewFuncProps(s.module, props)})
+			}
+		}
+	}
+	h.tsxMu.Unlock()
+	for _, in := range insts {
+		if h.app != nil && !h.app.PluginSlotEnabled(in.pluginID, slot) {
+			continue
+		}
+		draw := in.draw
+		mui.Custom(c, "tsxmsg:"+slot+"#"+key+"#"+in.pluginID+"#"+hash, func() { draw() })
+	}
 }
 
 // mountMessageSlot 在 JS 运行时上挂载实例;old 非空时先卸载旧实例。

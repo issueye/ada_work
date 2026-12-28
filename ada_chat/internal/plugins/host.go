@@ -703,8 +703,8 @@ func (h *Host) loadManifest(dir string, m *plugin.Manifest) (string, error) {
 			return "", fmt.Errorf("%w: %s", errConsentBlocked, reason)
 		}
 	}
-	// format 3 产物走 ada_tsx 宿主桥;源码/legacy 走 ada_t(批3 迁移内置)。
-	if isTSXArtifact(dir, m) {
+	// format 3 产物与真 TSX 源码走 ada_tsx 宿主桥;legacy 走 ada_t。
+	if routeTSX(dir, m) != tsxRouteNone {
 		return h.loadTSXPlugin(dir, m)
 	}
 	pkg, err := adat.CompilePluginManifest(dir, m)
