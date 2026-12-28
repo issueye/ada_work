@@ -5,13 +5,10 @@ package ui
 // 与后台执行弹窗同一事件源。不可恢复明示原因，会话不丢。
 
 import (
-	"fmt"
-	"strings"
-
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
@@ -100,69 +97,4 @@ func (u *UI) continueBanner(c *mui.Context, tk *theme.Tokens, s *app.Session, m 
 			}
 		})
 	})
-}
-
-// bgExecContinue 是后台执行弹窗里的统一继续行：与会话内同一
-// ContinuePlan 同一主按钮，执行成功关弹窗回会话看新一轮；
-// 无可继续/忙碌/不可恢复无降级时不画（原因在运行记录段与
-// 会话内副文案明示）。弹窗深度仍 ≤1。
-func (u *UI) bgExecContinue(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
-	plan := u.App.ContinuePlanFor(s, m)
-	if plan.Label == "" || u.App.Busy() {
-		return
-	}
-	mui.Row(c).Gap(spaceMD).AlignItems(mui.Start).Children(func() {
-		u.continueMainButton(c, tk, s, m, plan, func() { u.bgUp = false })
-		mui.Text(c, plan.Detail).FontSize(fontCaption).TextColor(tk.TextTertiary).
-			Grow(1).Basis(0).MinWidth(0)
-	})
-}
-
-// bgExecRunState 是后台执行弹窗里的运行记录段：直接读 Run 事件
-// 日志重放状态，与会话内统一继续同一事件源（批 B）；继续按钮
-// 由 bgExecContinue 同一 ContinuePlan 给出，不在此另设入口。
-func (u *UI) bgExecRunState(c *mui.Context, tk *theme.Tokens, s *app.Session, m *app.Message) {
-	st, ok := u.App.RunStateFor(s.ID, m.ID)
-	if !ok {
-		return
-	}
-	lines := []string{"状态：" + runStatusLabel(st.Status)}
-	if st.Checkpoints > 0 {
-		line := fmt.Sprintf("已保存 %d 个恢复点", st.Checkpoints)
-		if st.LastStep != "" {
-			line += "，最近完成：" + app.Clip(st.LastStep, 60)
-		}
-		lines = append(lines, line)
-	}
-	if len(st.CompletedWrites) > 0 {
-		// 人话摘要:只报笔数与涉及文件,不露幂等键原文。
-		seen := map[string]bool{}
-		var files []string
-		for _, w := range st.CompletedWrites {
-			for _, f := range w.Files {
-				if !seen[f] {
-					seen[f] = true
-					files = append(files, f)
-				}
-			}
-		}
-		line := fmt.Sprintf("已完成写入 %d 笔，恢复时跳过不重复", len(st.CompletedWrites))
-		if len(files) > 0 {
-			line += "（" + app.Clip(strings.Join(files, "、"), 120) + "）"
-		}
-		lines = append(lines, line)
-	}
-	if len(st.UnknownWrites) > 0 {
-		lines = append(lines, "有写入工具中断未等到结果，是否落盘未知，恢复时先核对现状")
-	}
-	for _, d := range st.Decisions {
-		lines = append(lines, "决定："+d)
-	}
-	for _, art := range st.Artifacts {
-		lines = append(lines, "产物："+art)
-	}
-	if st.Status == app.RunInterrupted && m.Recovery != nil && m.Recovery.State == "unrecoverable" {
-		lines = append(lines, "不可恢复："+m.Recovery.Reason)
-	}
-	reportSection(c, tk, "运行记录", lines)
 }

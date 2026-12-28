@@ -354,6 +354,8 @@ type UI struct {
 	// sidebarRetained 是侧栏+图标轨真保留式桥(批 E 第四轮,
 	// 见 sidebar_retained.go)。
 	sidebarRetained *sidebarBridge
+	// bgExecRetained 是后台执行弹窗真保留式桥(批 E 第四轮)。
+	bgExecRetained *bgExecBridge
 
 	dirPicking bool
 	pickDir    func() (string, error)
