@@ -61,6 +61,12 @@ func (s *Shell) prepare(ctx context.Context, cmd seamshell.Command) (invocation,
 			return invocation{}, seamshell.Invalid("shell-local: ShellProgram 未配置")
 		}
 		line := strings.Join(append([]string{cmd.Program}, cmd.Args...), " ")
+		// 虚拟路径翻译+cd 预检(批4):/workspace 在 shell 里
+		// 不存在,cd 失败后续命令会在错目录继续跑。
+		line = s.translateVirtualPaths(ctx, line)
+		if err := checkCdTargets(line, dir); err != nil {
+			return invocation{}, err
+		}
 		program = canonicalProgram(s.shellProgram)
 		args = append(append([]string(nil), cmd.ShellArgs...), line)
 	} else {
