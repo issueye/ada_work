@@ -79,11 +79,11 @@ export default function ProcessManager(props: any) {
   return (
     /* 进程管理整页(page.main):页头与返回栏由宿主画,这里不重复标题;
     统一骨架——行式列表 + 发丝线,去外框卡与行卡。 */
-    <Column style={{ width: "fill", height: "fill", gap: 0 }}>
-      <ScrollView style={{ height: "fill", flexGrow: 1, minHeight: 0 }}>
-        <Column style={{ padding: "16,24", gap: 16 }}>
-          <Row style={{ gap: 8, alignItems: "center" }}>
-            <Text style={{ fontSize: 13, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().muted }}>
+    <Column class="w-full h-full gap-0">
+      <ScrollView class="h-full grow min-h-0">
+        <Column class="py-4 px-6 gap-4">
+          <Row class="gap-2 items-center">
+            <Text class="text-[13px] grow basis-0 min-w-0 text-muted">
 
             ada_chat 管理的所有进程 · 运行中 
               {runningCount()}
@@ -92,63 +92,63 @@ export default function ProcessManager(props: any) {
             </Text>
             <Button onClick={reload}>刷新</Button>
           </Row>
-          <Text style={{ fontSize: 13, lineHeight: 1.5, color: theme().muted }}>
+          <Text class="text-[13px] leading-[1.5] text-muted">
 
           这里只列 ada_chat 自己启动或管理的进程：宿主、各工作区 Agent 进程、独立 ada_pty 服务及其终端。不会扫描系统里的其它进程。
 
           </Text>
           <Show when={state.error !== ''}>
-            <Text style={{ fontSize: 13, color: theme().errorText }}>{state.error}</Text>
+            <Text class="text-[13px] text-error-text">{state.error}</Text>
           </Show>
-          <Column style={{ gap: 0 }}>
-            <Row style={{ gap: 8, alignItems: "center", padding: "0,0,8,0" }}>
-              <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>进程</Text>
+          <Column class="gap-0">
+            <Row class="gap-2 items-center pt-0 px-0 pb-2">
+              <Text class="text-[13px] font-semibold text-fg">进程</Text>
               <Spacer />
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+              <Text class="text-[12px] text-tertiary">
                 运行中 
                 {runningCount()}
                  / 
                 {state.processes.length}
               </Text>
             </Row>
-            <Divider style={{ color: theme().divider }} />
+            <Divider class="text-divider" />
             <Show when={state.loaded && state.processes.length === 0}>
-              <Text style={{ fontSize: 13, color: theme().muted, padding: "10,0" }}>还没有由 ada_chat 管理的进程。</Text>
+              <Text class="text-[13px] text-muted py-2.5 px-0">还没有由 ada_chat 管理的进程。</Text>
             </Show>
             <Show when={state.processes.length > 0}>
-              <Column style={{ gap: 0 }}>
+              <Column class="gap-0">
               <For each={state.processes} key={(p) => p.id}>
                 {(p) => (
-                  <Column style={{ gap: 0 }}>
-                <Row style={{ gap: 10, alignItems: "center", padding: "9,8", borderRadius: 6, hover: { background: theme().fillHover } }}>
-                  <Text style={{ fontSize: 13, color: stateColor(p.state) }}>●</Text>
-                  <Column style={{ gap: 2, flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
-                    <Text style={{ fontSize: 13, fontWeight: 600, singleLine: true, color: theme().fg }}>{p.name}</Text>
+                  <Column class="gap-0">
+                <Row class="gap-2.5 items-center py-[9px] px-2 rounded-md hover:bg-fill-hover">
+                  <Text class="text-[13px]" style={{ color: stateColor(p.state) }}>●</Text>
+                  <Column class="gap-0.5 grow basis-0 min-w-0">
+                    <Text class="text-[13px] font-semibold truncate text-fg">{p.name}</Text>
                     <Show when={p.detail}>
-                      <Text style={{ fontSize: 12, singleLine: true, color: theme().muted }}>{p.detail}</Text>
+                      <Text class="text-[12px] truncate text-muted">{p.detail}</Text>
                     </Show>
                     <Show when={p.workspace}>
-                      <Text style={{ fontSize: 12, singleLine: true, color: theme().tertiary }}>{p.workspace}</Text>
+                      <Text class="text-[12px] truncate text-tertiary">{p.workspace}</Text>
                     </Show>
                   </Column>
-                  <Text style={{ fontSize: 12, fontWeight: 600, color: stateColor(p.state) }}>{p.state}</Text>
-                  <Text style={{ fontSize: 12, color: theme().tertiary }}>{kindLabel(p.kind)}</Text>
-                  <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                  <Text class="text-[12px] font-semibold" style={{ color: stateColor(p.state) }}>{p.state}</Text>
+                  <Text class="text-[12px] text-tertiary">{kindLabel(p.kind)}</Text>
+                  <Text class="text-[12px] text-tertiary">
                     PID 
                     {p.pid}
                   </Text>
                   <Show when={p.stoppable}>
-                    <Row role="button" focusable label={'结束此进程 ' + p.name} onClick={() => { askStop(p) }} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillSelected } }}><Text style={{ fontSize: 13, color: theme().accentInk }}>结束此进程</Text></Row>
+                    <Row role="button" focusable label={'结束此进程 ' + p.name} onClick={() => { askStop(p) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">结束此进程</Text></Row>
                   </Show>
                 </Row>
-                <Divider style={{ color: theme().divider }} />
+                <Divider class="text-divider" />
               </Column>
                 )}
               </For>
             </Column>
             </Show>
           </Column>
-          <Text style={{ fontSize: 12, lineHeight: 1.5, color: theme().tertiary }}>
+          <Text class="text-[12px] leading-[1.5] text-tertiary">
 
           进程 id：self / agent:&lt;工作区 key&gt; / pty-worker / pty:&lt;终端 id&gt;。结束工作区 Agent 进程后，再次发消息会重新启动它；结束 ada_pty 会同时关闭其全部终端。
 

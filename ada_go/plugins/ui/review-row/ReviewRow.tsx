@@ -26,14 +26,14 @@ export default function ReviewRow(props: any) {
     /* 宿主按消息 id 挂实例,props.review 是这一轮的回顾结果(null 表示没有)。
     没有结果就整块不渲染:宿主每帧都会调 Draw,不能留下一行空白。
     条件必须写在内层:编译器不允许根元素带 a-if。 */
-    <Column style={{ gap: 0 }}>
+    <Column class="gap-0">
       <Show when={props.review}>
-        <Column style={{ gap: 0, padding: "2,4,2,0" }}>
-        <Row style={{ gap: 6, alignItems: "center" }}>
-          <Icon name="sparkles" style={{ fontSize: 12, color: theme().tertiary }} />
-          <Text style={{ fontSize: 12, fontWeight: 500, color: labelColor() }}>{label()}</Text>
+        <Column class="gap-0 py-0.5 pr-1 pl-0">
+        <Row class="gap-1.5 items-center">
+          <Icon name="sparkles" class="text-[12px] text-tertiary" />
+          <Text class="text-[12px] font-medium" style={{ color: labelColor() }}>{label()}</Text>
           <Show when={props.review.reason !== ''}>
-            <Text style={{ fontSize: 12, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().tertiary }}>
+            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">
             · 
             {props.review.reason}
           </Text>

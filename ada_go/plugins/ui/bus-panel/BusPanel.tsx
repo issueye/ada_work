@@ -154,93 +154,93 @@ export default function BusPanel(props: any) {
   reload()
   poll()
   return (
-    <Modal open={state.open} onChange={(v) => { state.open = v }} style={{ width: "70%", height: "70%", gap: 0, padding: 0, borderRadius: 12, background: theme().elevated }}>
-      <Column style={{ width: "fill", height: "fill", gap: 0 }}>
-        <Row style={{ height: 48, padding: "0,16", justifyContent: "space-between", alignItems: "center" }}>
-          <Text style={{ fontSize: 15, fontWeight: 600, color: theme().fg }}>消息总线</Text>
-          <Row role="button" focusable label="关闭消息总线" onClick={close} style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 18, color: theme().tertiary }}>×</Text></Row>
+    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[70%] h-[70%] gap-0 p-0 rounded-[12px] bg-elevated">
+      <Column class="w-full h-full gap-0">
+        <Row class="h-[48px] py-0 px-4 justify-between items-center">
+          <Text class="text-[15px] font-semibold text-fg">消息总线</Text>
+          <Row role="button" focusable label="关闭消息总线" onClick={close} class="w-[32px] h-[32px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[18px] text-tertiary">×</Text></Row>
         </Row>
-        <Column style={{ padding: "0,16", gap: 8 }}>
-          <Text style={{ fontSize: 12, color: theme().tertiary }}>{summaryText()}</Text>
-          <Text style={{ fontSize: 12, color: theme().tertiary }}>{limitsText()}</Text>
+        <Column class="py-0 px-4 gap-2">
+          <Text class="text-[12px] text-tertiary">{summaryText()}</Text>
+          <Text class="text-[12px] text-tertiary">{limitsText()}</Text>
           <Show when={!state.available}>
-            <Text style={{ fontSize: 12, color: theme().tertiary }}>宿主还没有创建总线实例；机器人第一次发布/订阅后这里会显示状态。</Text>
+            <Text class="text-[12px] text-tertiary">宿主还没有创建总线实例；机器人第一次发布/订阅后这里会显示状态。</Text>
           </Show>
-          <Row style={{ gap: 6, alignItems: "center" }}>
-            <TextInput placeholder="topic/ui" value={state.pubTopic} onChange={(v) => { state.pubTopic = v }} style={{ width: 220 }} />
-            <TextInput placeholder="发一条测试消息到 topic/*" value={state.pubText} onChange={(v) => { state.pubText = v }} style={{ flexGrow: 1 }} />
+          <Row class="gap-1.5 items-center">
+            <TextInput placeholder="topic/ui" value={state.pubTopic} onChange={(v) => { state.pubTopic = v }} class="w-[220px]" />
+            <TextInput placeholder="发一条测试消息到 topic/*" value={state.pubText} onChange={(v) => { state.pubText = v }} class="grow" />
             <Button onClick={publish}>发布</Button>
           </Row>
-          <Row style={{ gap: 6, alignItems: "center" }}>
-            <TextInput placeholder="topic/#" value={state.subTopic} onChange={(v) => { state.subTopic = v }} style={{ width: 220 }} />
+          <Row class="gap-1.5 items-center">
+            <TextInput placeholder="topic/#" value={state.subTopic} onChange={(v) => { state.subTopic = v }} class="w-[220px]" />
             <Button onClick={subscribe}>订阅（本面板）</Button>
           </Row>
-          <Text style={{ fontSize: 12, color: theme().tertiary }}>订阅 sys/bus/# 可看每 20 秒聚合的丢弃诊断事件。</Text>
+          <Text class="text-[12px] text-tertiary">订阅 sys/bus/# 可看每 20 秒聚合的丢弃诊断事件。</Text>
         </Column>
-        <Split size="340" style={{ height: "fill", flexGrow: 1 }}>
-          <Column style={{ width: "fill", height: "fill", gap: 8, padding: "8,16,8,8" }}>
-            <Row style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>订阅</Text>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+        <Split size="340" class="h-full grow">
+          <Column class="w-full h-full gap-2 py-2 pr-4 pl-2">
+            <Row class="justify-between items-center">
+              <Text class="text-[13px] font-semibold text-fg">订阅</Text>
+              <Text class="text-[12px] text-tertiary">
                 {state.subs.length}
                  条
               </Text>
             </Row>
-            <ScrollView style={{ height: "fill", flexGrow: 1 }}>
-              <Column style={{ gap: 6 }}>
+            <ScrollView class="h-full grow">
+              <Column class="gap-1.5">
                 <Show when={state.subs.length === 0}>
-                  <Text style={{ fontSize: 12, color: theme().tertiary }}>还没有订阅。</Text>
+                  <Text class="text-[12px] text-tertiary">还没有订阅。</Text>
                 </Show>
                 <Show when={state.subs.length > 0}>
-                  <Column style={{ gap: 6 }}>
+                  <Column class="gap-1.5">
                   <For each={state.subs} key={(s) => s.id}>
                     {(s) => (
-                      <Column style={{ gap: 2, padding: "8,8", borderRadius: 6, hover: { background: theme().fillHover } }}>
-                    <Row style={{ gap: 8, alignItems: "center" }}>
-                      <Text style={{ fontSize: 12, fontWeight: 600, singleLine: true, color: theme().fg }}>
+                      <Column class="gap-0.5 p-2 rounded-md hover:bg-fill-hover">
+                    <Row class="gap-2 items-center">
+                      <Text class="text-[12px] font-semibold truncate text-fg">
                         {s.ownerName}
                          · 
                         {s.topic}
                       </Text>
-                      <Text style={{ fontSize: 12, color: theme().tertiary }}>{s.mode}</Text>
+                      <Text class="text-[12px] text-tertiary">{s.mode}</Text>
                       <Show when={s.hostOwned}>
-                        <Text style={{ fontSize: 12, color: theme().accentInk }}>宿主</Text>
+                        <Text class="text-[12px] text-accent-ink">宿主</Text>
                       </Show>
                       <Show when={s.allowSelf}>
-                        <Text style={{ fontSize: 12, color: theme().warningText }}>allowSelf</Text>
+                        <Text class="text-[12px] text-warning-text">allowSelf</Text>
                       </Show>
                       <Show when={s.pluginId === 'bus-panel'}>
                         <Button onClick={() => { unsubscribe(s.id) }}>取消订阅</Button>
                       </Show>
                     </Row>
-                    <Row style={{ gap: 8, alignItems: "center" }}>
-                      <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                    <Row class="gap-2 items-center">
+                      <Text class="text-[12px] text-tertiary">
                         队列 
                         {s.queue}
                          · 丢弃 
                         {s.dropped}
                       </Text>
                       <Show when={s.lastDrop}>
-                        <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                        <Text class="text-[12px] text-tertiary">
                         最近丢弃原因: 
                         {s.lastDrop}
                       </Text>
                       </Show>
                       <Show when={s.sessionId > 0}>
-                        <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                        <Text class="text-[12px] text-tertiary">
                         会话 #
                         {s.sessionId}
                       </Text>
                       </Show>
                       <Show when={s.expiresAt !== ''}>
-                        <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                        <Text class="text-[12px] text-tertiary">
                         到期 
                         {s.expiresAt}
                       </Text>
                       </Show>
                     </Row>
                     <Show when={whereText(s) !== ''}>
-                      <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                      <Text class="text-[12px] text-tertiary">
                       过滤 
                       {whereText(s)}
                     </Text>
@@ -253,11 +253,11 @@ export default function BusPanel(props: any) {
               </Column>
             </ScrollView>
           </Column>
-          <Column style={{ width: "fill", height: "fill", gap: 8, padding: "8,8,8,16" }}>
-            <ScrollView style={{ height: "fill", flexGrow: 1 }}>
-              <Column style={{ gap: 10 }}>
-                <Row style={{ justifyContent: "space-between", alignItems: "center" }}>
-                  <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>实时消息（本面板订阅）</Text>
+          <Column class="w-full h-full gap-2 py-2 pr-2 pl-4">
+            <ScrollView class="h-full grow">
+              <Column class="gap-2.5">
+                <Row class="justify-between items-center">
+                  <Text class="text-[13px] font-semibold text-fg">实时消息（本面板订阅）</Text>
                   <Show when={state.live.length > 0}>
                     <Button onClick={clearLive}>
                     清空（
@@ -267,49 +267,49 @@ export default function BusPanel(props: any) {
                   </Show>
                 </Row>
                 <Show when={state.live.length === 0}>
-                  <Text style={{ fontSize: 12, color: theme().tertiary }}>先在上面订阅一个主题；收到消息时这里会实时出现。</Text>
+                  <Text class="text-[12px] text-tertiary">先在上面订阅一个主题；收到消息时这里会实时出现。</Text>
                 </Show>
                 <Show when={state.live.length > 0}>
-                  <Column style={{ gap: 6 }}>
+                  <Column class="gap-1.5">
                   <For each={state.live} key={(m) => m.id}>
                     {(m) => (
-                      <Column style={{ gap: 2, padding: "8,8", borderRadius: 6, hover: { background: theme().fillHover } }}>
-                    <Row style={{ gap: 8, alignItems: "center" }}>
-                      <Text style={{ fontSize: 12, fontWeight: 600, singleLine: true, color: theme().fg }}>{m.topic}</Text>
-                      <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                      <Column class="gap-0.5 p-2 rounded-md hover:bg-fill-hover">
+                    <Row class="gap-2 items-center">
+                      <Text class="text-[12px] font-semibold truncate text-fg">{m.topic}</Text>
+                      <Text class="text-[12px] text-tertiary">
                         {m.from}
                          · 
                         {m.at}
                       </Text>
                     </Row>
-                    <Text style={{ fontSize: 12, color: theme().tertiary }}>{m.text}</Text>
+                    <Text class="text-[12px] text-tertiary">{m.text}</Text>
                     <Show when={replyText(m) !== ''}>
-                      <Text style={{ fontSize: 12, color: theme().tertiary }}>{replyText(m)}</Text>
+                      <Text class="text-[12px] text-tertiary">{replyText(m)}</Text>
                     </Show>
                   </Column>
                     )}
                   </For>
                 </Column>
                 </Show>
-                <Divider style={{ color: theme().divider }} />
-                <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>最近消息（全总线）</Text>
+                <Divider class="text-divider" />
+                <Text class="text-[13px] font-semibold text-fg">最近消息（全总线）</Text>
                 <Show when={state.msgs.length === 0}>
-                  <Text style={{ fontSize: 12, color: theme().tertiary }}>还没有发布过消息。</Text>
+                  <Text class="text-[12px] text-tertiary">还没有发布过消息。</Text>
                 </Show>
                 <Show when={state.msgs.length > 0}>
-                  <Column style={{ gap: 6 }}>
+                  <Column class="gap-1.5">
                   <For each={state.msgs} key={(m) => m.id}>
                     {(m) => (
-                      <Column style={{ gap: 2, padding: "8,8", borderRadius: 6, hover: { background: theme().fillHover } }}>
-                    <Row style={{ gap: 8, alignItems: "center" }}>
-                      <Text style={{ fontSize: 12, fontWeight: 600, singleLine: true, color: theme().fg }}>{m.topic}</Text>
-                      <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                      <Column class="gap-0.5 p-2 rounded-md hover:bg-fill-hover">
+                    <Row class="gap-2 items-center">
+                      <Text class="text-[12px] font-semibold truncate text-fg">{m.topic}</Text>
+                      <Text class="text-[12px] text-tertiary">
                         {m.from}
                          · 
                         {m.at}
                       </Text>
                     </Row>
-                    <Text style={{ fontSize: 12, color: theme().tertiary }}>{m.text}</Text>
+                    <Text class="text-[12px] text-tertiary">{m.text}</Text>
                   </Column>
                     )}
                   </For>
@@ -319,7 +319,7 @@ export default function BusPanel(props: any) {
             </ScrollView>
           </Column>
         </Split>
-        <Row style={{ padding: "12,16", justifyContent: "end", gap: 8, alignItems: "center" }}>
+        <Row class="py-3 px-4 justify-end gap-2 items-center">
           <Button onClick={refresh}>刷新</Button>
           <Button onClick={close}>关闭</Button>
         </Row>

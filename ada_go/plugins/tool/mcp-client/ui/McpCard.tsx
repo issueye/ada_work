@@ -273,52 +273,52 @@ export default function McpCard(props: any) {
     /* MCP 客户端整页(page.main):页头与返回栏由宿主画,这里画当前机器人的服务器列表。
     配置保存在当前机器人的 .ada/mcp.json;保存后重启机器人进程生效。
     统一骨架:行式列表 + 发丝线,不套卡片。 */
-    <Column style={{ width: "fill", height: "fill", gap: 0 }}>
-      <ScrollView style={{ height: "fill", flexGrow: 1, minHeight: 0 }}>
-        <Column style={{ padding: "16,24", gap: 16 }}>
-          <Row style={{ gap: 8, alignItems: "center" }}>
-            <Text style={{ fontSize: 12, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().tertiary }}>{state.pathText}</Text>
+    <Column class="w-full h-full gap-0">
+      <ScrollView class="h-full grow min-h-0">
+        <Column class="py-4 px-6 gap-4">
+          <Row class="gap-2 items-center">
+            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{state.pathText}</Text>
             <Button onClick={refresh}>刷新</Button>
             <PrimaryButton onClick={save}>保存</PrimaryButton>
           </Row>
           <Show when={state.error !== ''}>
-            <Text style={{ fontSize: 13, color: theme().errorText }}>{state.error}</Text>
+            <Text class="text-[13px] text-error-text">{state.error}</Text>
           </Show>
           <Show when={state.status !== ''}>
-            <Text style={{ fontSize: 13, color: theme().muted }}>{state.status}</Text>
+            <Text class="text-[13px] text-muted">{state.status}</Text>
           </Show>
           <Show when={state.available}>
-            <Column style={{ gap: 16 }}>
-            <Column style={{ gap: 0 }}>
-              <Row style={{ gap: 8, alignItems: "center", padding: "0,0,8,0" }}>
-                <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>服务器</Text>
+            <Column class="gap-4">
+            <Column class="gap-0">
+              <Row class="gap-2 items-center pt-0 px-0 pb-2">
+                <Text class="text-[13px] font-semibold text-fg">服务器</Text>
                 <Spacer />
-                <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                <Text class="text-[12px] text-tertiary">
                   {state.servers.length}
                    个
                 </Text>
               </Row>
-              <Divider style={{ color: theme().divider }} />
+              <Divider class="text-divider" />
               <Show when={state.servers.length === 0}>
-                <Text style={{ fontSize: 13, color: theme().muted, padding: "10,0" }}>还没有配置 MCP 服务器。</Text>
+                <Text class="text-[13px] text-muted py-2.5 px-0">还没有配置 MCP 服务器。</Text>
               </Show>
               <Show when={state.servers.length > 0}>
-                <Column style={{ gap: 0 }}>
+                <Column class="gap-0">
                 <For each={state.servers} key={(s) => s.name}>
                   {(s) => (
-                    <Column style={{ gap: 0 }}>
-                  <Row style={{ gap: 10, alignItems: "center", padding: "9,8", borderRadius: 6, hover: { background: theme().fillHover } }}>
-                    <Text style={{ fontSize: 13, color: enabled(s) ? theme().successText : theme().tertiary }}>●</Text>
-                    <Column style={{ gap: 2, flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
-                      <Row style={{ gap: 6, alignItems: "center" }}>
-                        <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>{s.name}</Text>
+                    <Column class="gap-0">
+                  <Row class="gap-2.5 items-center py-[9px] px-2 rounded-md hover:bg-fill-hover">
+                    <Text class={() => "text-[13px]" + ((enabled(s)) ? " text-success-text" : " text-tertiary")}>●</Text>
+                    <Column class="gap-0.5 grow basis-0 min-w-0">
+                      <Row class="gap-1.5 items-center">
+                        <Text class="text-[13px] font-semibold text-fg">{s.name}</Text>
                         <Show when={!enabled(s)}>
-                          <Text style={{ fontSize: 12, color: theme().errorText }}>已停用</Text>
+                          <Text class="text-[12px] text-error-text">已停用</Text>
                         </Show>
                       </Row>
-                      <Text style={{ fontSize: 12, singleLine: true, color: theme().muted }}>{transport(s)}</Text>
+                      <Text class="text-[12px] truncate text-muted">{transport(s)}</Text>
                       <Show when={headerCount(s) > 0}>
-                        <Text style={{ fontSize: 12, singleLine: true, color: theme().tertiary }}>
+                        <Text class="text-[12px] truncate text-tertiary">
                         请求头 
                         {headerCount(s)}
                          项：
@@ -326,32 +326,32 @@ export default function McpCard(props: any) {
                       </Text>
                       </Show>
                       <Show when={state.testName === s.name}>
-                        <Text style={{ fontSize: 12, color: testColor() }}>{state.testText}</Text>
+                        <Text class="text-[12px]" style={{ color: testColor() }}>{state.testText}</Text>
                       </Show>
                     </Column>
-                    <Row role="button" focusable label={'测试 ' + s.name} onClick={() => { probe(s) }} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillSelected } }}><Text style={{ fontSize: 13, color: theme().accentInk }}>测试</Text></Row>
+                    <Row role="button" focusable label={'测试 ' + s.name} onClick={() => { probe(s) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">测试</Text></Row>
                     <Show when={!!s.url}>
-                      <Row role="button" focusable label={'编辑请求头 ' + s.name} onClick={() => { toggleHeaders(s) }} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillSelected } }}><Text style={{ fontSize: 13, color: theme().accentInk }}>编辑请求头</Text></Row>
+                      <Row role="button" focusable label={'编辑请求头 ' + s.name} onClick={() => { toggleHeaders(s) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">编辑请求头</Text></Row>
                     </Show>
                     <Show when={enabled(s)}>
-                      <Row role="button" focusable label={'停用 ' + s.name} onClick={() => { toggle(s) }} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillSelected } }}><Text style={{ fontSize: 13, color: theme().accentInk }}>停用</Text></Row>
+                      <Row role="button" focusable label={'停用 ' + s.name} onClick={() => { toggle(s) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">停用</Text></Row>
                     </Show>
                     <Show when={!enabled(s)}>
-                      <Row role="button" focusable label={'启用 ' + s.name} onClick={() => { toggle(s) }} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillSelected } }}><Text style={{ fontSize: 13, color: theme().accentInk }}>启用</Text></Row>
+                      <Row role="button" focusable label={'启用 ' + s.name} onClick={() => { toggle(s) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">启用</Text></Row>
                     </Show>
-                    <Row role="button" focusable label={'删除 ' + s.name} onClick={() => { remove(s.name) }} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillSelected } }}><Text style={{ fontSize: 13, color: theme().muted }}>删除</Text></Row>
+                    <Row role="button" focusable label={'删除 ' + s.name} onClick={() => { remove(s.name) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">删除</Text></Row>
                   </Row>
                   <Show when={state.editHeader === s.name}>
-                    <Column style={{ gap: 8, padding: "10,8,12,28" }}>
-                    <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>HTTP 请求头</Text>
-                    <Text style={{ fontSize: 12, color: theme().muted }}>值可写 $&#123;MCP_TOKEN&#125; 引用环境变量；保存后需重启机器人进程。</Text>
+                    <Column class="gap-2 pt-2.5 pr-2 pb-3 pl-7">
+                    <Text class="text-[13px] font-semibold text-fg">HTTP 请求头</Text>
+                    <Text class="text-[12px] text-muted">值可写 $&#123;MCP_TOKEN&#125; 引用环境变量；保存后需重启机器人进程。</Text>
                     <Show when={state.editHeaders.length > 0}>
-                      <Column style={{ gap: 6 }}>
+                      <Column class="gap-1.5">
                       <For each={state.editHeaders} key={(h) => h.id}>
                         {(h) => (
-                          <Row style={{ gap: 6, alignItems: "center" }}>
-                        <TextInput placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} style={{ flexGrow: 1 }} />
-                        <TextInput placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} style={{ flexGrow: 1 }} />
+                          <Row class="gap-1.5 items-center">
+                        <TextInput placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
+                        <TextInput placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
                         <Button onClick={() => { removeEditHeader(h.id) }}>移除</Button>
                       </Row>
                         )}
@@ -359,12 +359,12 @@ export default function McpCard(props: any) {
                     </Column>
                     </Show>
                     <Show when={state.editHeaders.length === 0}>
-                      <Text style={{ fontSize: 13, color: theme().muted }}>还没有请求头，点「新增一行」填写名称与值。</Text>
+                      <Text class="text-[13px] text-muted">还没有请求头，点「新增一行」填写名称与值。</Text>
                     </Show>
                     <Show when={state.editHeaderError !== ''}>
-                      <Text style={{ fontSize: 13, color: theme().errorText }}>{state.editHeaderError}</Text>
+                      <Text class="text-[13px] text-error-text">{state.editHeaderError}</Text>
                     </Show>
-                    <Row style={{ gap: 6, alignItems: "center" }}>
+                    <Row class="gap-1.5 items-center">
                       <Button onClick={addEditHeader}>新增一行</Button>
                       <Spacer />
                       <Button onClick={cancelHeaders}>取消</Button>
@@ -372,39 +372,39 @@ export default function McpCard(props: any) {
                     </Row>
                   </Column>
                   </Show>
-                  <Divider style={{ color: theme().divider }} />
+                  <Divider class="text-divider" />
                 </Column>
                   )}
                 </For>
               </Column>
               </Show>
             </Column>
-            <Column style={{ gap: 10 }}>
-              <Column style={{ gap: 0 }}>
-                <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg, padding: "0,0,8,0" }}>新增服务器</Text>
-                <Divider style={{ color: theme().divider }} />
+            <Column class="gap-2.5">
+              <Column class="gap-0">
+                <Text class="text-[13px] font-semibold text-fg pt-0 px-0 pb-2">新增服务器</Text>
+                <Divider class="text-divider" />
               </Column>
-              <Row style={{ gap: 8, alignItems: "center" }}>
-                <TextInput placeholder="名称,如 filesystem" value={state.newName} onChange={(v) => { state.newName = v }} style={{ flexGrow: 1 }} />
-                <TextInput placeholder="stdio 命令,如 npx" value={state.newCommand} onChange={(v) => { state.newCommand = v }} style={{ flexGrow: 1 }} />
+              <Row class="gap-2 items-center">
+                <TextInput placeholder="名称,如 filesystem" value={state.newName} onChange={(v) => { state.newName = v }} class="grow" />
+                <TextInput placeholder="stdio 命令,如 npx" value={state.newCommand} onChange={(v) => { state.newCommand = v }} class="grow" />
               </Row>
-              <Row style={{ gap: 8, alignItems: "center" }}>
-                <TextInput placeholder="stdio 参数,空格分隔" value={state.newArgs} onChange={(v) => { state.newArgs = v }} style={{ flexGrow: 1 }} />
-                <TextInput placeholder="HTTP URL" value={state.newURL} onChange={(v) => { state.newURL = v }} style={{ flexGrow: 1 }} />
+              <Row class="gap-2 items-center">
+                <TextInput placeholder="stdio 参数,空格分隔" value={state.newArgs} onChange={(v) => { state.newArgs = v }} class="grow" />
+                <TextInput placeholder="HTTP URL" value={state.newURL} onChange={(v) => { state.newURL = v }} class="grow" />
                 <Button onClick={add}>添加</Button>
               </Row>
-              <Row style={{ gap: 6, alignItems: "center" }}>
-                <Text style={{ fontSize: 13, color: theme().muted }}>HTTP 请求头（可选）</Text>
+              <Row class="gap-1.5 items-center">
+                <Text class="text-[13px] text-muted">HTTP 请求头（可选）</Text>
                 <Spacer />
                 <Button onClick={addNewHeader}>添加请求头</Button>
               </Row>
               <Show when={state.newHeaders.length > 0}>
-                <Column style={{ gap: 6 }}>
+                <Column class="gap-1.5">
                 <For each={state.newHeaders} key={(h) => h.id}>
                   {(h) => (
-                    <Row style={{ gap: 6, alignItems: "center" }}>
-                  <TextInput placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} style={{ flexGrow: 1 }} />
-                  <TextInput placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} style={{ flexGrow: 1 }} />
+                    <Row class="gap-1.5 items-center">
+                  <TextInput placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
+                  <TextInput placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
                   <Button onClick={() => { removeNewHeader(h.id) }}>移除</Button>
                 </Row>
                   )}

@@ -268,57 +268,57 @@ export default function RpcLink(props: any) {
   return (
     /* RPC 连接整页(page.main):页头与返回栏由宿主画,这里不重复标题;
     统一骨架——分区标题 13/600 + 发丝线、行式列表、去三层卡。 */
-    <Column style={{ width: "fill", height: "fill", gap: 0 }}>
-      <ScrollView style={{ height: "fill", flexGrow: 1, minHeight: 0 }}>
-        <Column style={{ padding: "16,24", gap: 16 }}>
-          <Column style={{ gap: 4 }}>
-            <Text style={{ fontSize: 15, fontWeight: 600, color: theme().fg }}>供移动端连接桌面客户端</Text>
-            <Text style={{ fontSize: 13, lineHeight: 1.5, color: theme().muted }}>
+    <Column class="w-full h-full gap-0">
+      <ScrollView class="h-full grow min-h-0">
+        <Column class="py-4 px-6 gap-4">
+          <Column class="gap-1">
+            <Text class="text-[15px] font-semibold text-fg">供移动端连接桌面客户端</Text>
+            <Text class="text-[13px] leading-[1.5] text-muted">
 
             多选机器人聚合到同一个客户端出口，只使用一个监听地址或一个中继房间；各机器人仍用自己的工作区、模型、权限与插件配置。手机连接到这个客户端后，会看到客户端下的机器人和每个机器人的会话。
 
             </Text>
           </Column>
           <Show when={state.error !== ''}>
-            <Text style={{ fontSize: 13, color: theme().errorText }}>{state.error}</Text>
+            <Text class="text-[13px] text-error-text">{state.error}</Text>
           </Show>
           <Show when={state.message !== ''}>
-            <Text style={{ fontSize: 13, color: theme().muted }}>{state.message}</Text>
+            <Text class="text-[13px] text-muted">{state.message}</Text>
           </Show>
           <Show when={!state.running}>
-            <Column style={{ gap: 0 }}>
-            <Row style={{ gap: 8, alignItems: "center", padding: "0,0,8,0" }}>
-              <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>机器人</Text>
+            <Column class="gap-0">
+            <Row class="gap-2 items-center pt-0 px-0 pb-2">
+              <Text class="text-[13px] font-semibold text-fg">机器人</Text>
               <Spacer />
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+              <Text class="text-[12px] text-tertiary">
                 已选 
                 {selectedCount()}
                  / 
                 {state.choices.length}
               </Text>
             </Row>
-            <Divider style={{ color: theme().divider }} />
+            <Divider class="text-divider" />
             <Show when={state.choices.length === 0}>
-              <Text style={{ fontSize: 13, color: theme().muted, padding: "10,0" }}>
+              <Text class="text-[13px] text-muted py-2.5 px-0">
 
             桌面还没有已存在的机器人，请先在主界面添加机器人。
 
             </Text>
             </Show>
             <Show when={state.choices.length > 0}>
-              <Column style={{ gap: 0 }}>
+              <Column class="gap-0">
               <For each={state.choices} key={(bot) => bot.id}>
                 {(bot) => (
-                  <Column style={{ gap: 0 }}>
-                <Row style={{ gap: 10, alignItems: "center", padding: "9,8", borderRadius: 6, hover: { background: theme().fillHover } }}>
+                  <Column class="gap-0">
+                <Row class="gap-2.5 items-center py-[9px] px-2 rounded-md hover:bg-fill-hover">
                   <Checkbox checked={bot.selected} onChange={(v) => { bot.selected = v }}>{bot.name}</Checkbox>
                   <Show when={bot.current}>
-                    <Text style={{ fontSize: 12, color: theme().tertiary }}>当前会话</Text>
+                    <Text class="text-[12px] text-tertiary">当前会话</Text>
                   </Show>
                   <Spacer />
-                  <Text style={{ fontSize: 12, singleLine: true, color: theme().tertiary }}>{bot.workspace || '未设置工作区'}</Text>
+                  <Text class="text-[12px] truncate text-tertiary">{bot.workspace || '未设置工作区'}</Text>
                 </Row>
-                <Divider style={{ color: theme().divider }} />
+                <Divider class="text-divider" />
               </Column>
                 )}
               </For>
@@ -327,17 +327,17 @@ export default function RpcLink(props: any) {
           </Column>
           </Show>
           <Show when={!state.running}>
-            <Column style={{ gap: 12 }}>
-            <Column style={{ gap: 0 }}>
-              <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg, padding: "0,0,8,0" }}>连接方式</Text>
-              <Divider style={{ color: theme().divider }} />
+            <Column class="gap-3">
+            <Column class="gap-0">
+              <Text class="text-[13px] font-semibold text-fg pt-0 px-0 pb-2">连接方式</Text>
+              <Divider class="text-divider" />
             </Column>
             <Segmented options="局域网直连,中继连接" value={state.tab} onChange={(v) => { state.tab = v }} />
             <Show when={state.tab === '局域网直连'}>
-              <Column style={{ gap: 6 }}>
-              <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>监听地址</Text>
+              <Column class="gap-1.5">
+              <Text class="text-[13px] font-semibold text-fg">监听地址</Text>
               <TextInput placeholder="监听地址，如 0.0.0.0:17890" value={state.listen} onChange={(v) => { state.listen = v }} />
-              <Text style={{ fontSize: 12, lineHeight: 1.5, color: theme().muted }}>
+              <Text class="text-[12px] leading-[1.5] text-muted">
 
               0.0.0.0:17890 可供同一 Wi-Fi 里的手机访问；只填 127.0.0.1 则限本机。无论选几个机器人都只监听这一个地址；端口填 0 由系统分配。监听非回环地址时必须填写访问令牌。
 
@@ -345,165 +345,165 @@ export default function RpcLink(props: any) {
             </Column>
             </Show>
             <Show when={state.tab === '中继连接'}>
-              <Column style={{ gap: 12 }}>
-              <Row style={{ gap: 12, alignItems: "start" }}>
-                <Column style={{ gap: 6, flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
-                  <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>中继地址</Text>
+              <Column class="gap-3">
+              <Row class="gap-3 items-start">
+                <Column class="gap-1.5 grow basis-0 min-w-0">
+                  <Text class="text-[13px] font-semibold text-fg">中继地址</Text>
                   <TextInput placeholder="中继地址，如 relay.example.com:17900" value={state.relay} onChange={(v) => { state.relay = v }} />
                 </Column>
-                <Column style={{ gap: 6, flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
-                  <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>房间号</Text>
+                <Column class="gap-1.5 grow basis-0 min-w-0">
+                  <Text class="text-[13px] font-semibold text-fg">房间号</Text>
                   <TextInput placeholder="房间号，如 office-desktop" value={state.room} onChange={(v) => { state.room = v }} />
                 </Column>
               </Row>
-              <Text style={{ fontSize: 12, lineHeight: 1.5, color: theme().muted }}>
+              <Text class="text-[12px] leading-[1.5] text-muted">
 
               中继服务需已运行（ada relay）；手机与电脑填相同的地址、房间号和令牌。省略端口时默认 17900。无论选几个机器人都只使用这一个房间。
 
               </Text>
             </Column>
             </Show>
-            <Column style={{ gap: 6 }}>
-              <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>访问令牌</Text>
-              <Row style={{ gap: 8, alignItems: "center" }}>
-                <Column style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}><TextInput password={!state.showToken} placeholder="访问令牌（手机连接时填同一个）" value={state.token} onChange={(v) => { state.token = v }} /></Column>
+            <Column class="gap-1.5">
+              <Text class="text-[13px] font-semibold text-fg">访问令牌</Text>
+              <Row class="gap-2 items-center">
+                <Column class="grow basis-0 min-w-0"><TextInput password={!state.showToken} placeholder="访问令牌（手机连接时填同一个）" value={state.token} onChange={(v) => { state.token = v }} /></Column>
                 <Button onClick={toggleToken}>{state.showToken ? '隐藏' : '显示'}</Button>
               </Row>
-              <Text style={{ fontSize: 12, lineHeight: 1.5, color: theme().muted }}>
+              <Text class="text-[12px] leading-[1.5] text-muted">
 
               桌面与手机必须一致；保存在本机配置目录，不写入日志。强烈建议设置，局域网监听非回环地址时必填。
 
               </Text>
             </Column>
-            <Row style={{ gap: 10, alignItems: "center" }}>
+            <Row class="gap-2.5 items-center">
               <Show when={canStart()}>
                 <PrimaryButton onClick={start}>开启 RPC 连接</PrimaryButton>
               </Show>
               <Show when={state.busy}>
-                <Text style={{ fontSize: 13, color: theme().muted }}>正在处理…</Text>
+                <Text class="text-[13px] text-muted">正在处理…</Text>
               </Show>
               <Show when={state.choices.length > 0 && selectedCount() === 0}>
-                <Text style={{ fontSize: 13, color: theme().errorText }}>
+                <Text class="text-[13px] text-error-text">
 
               至少勾选一个机器人。
 
               </Text>
               </Show>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>中继为明文 TCP，请放在可信网络或 VPN / SSH 隧道内。</Text>
+              <Text class="text-[12px] text-tertiary">中继为明文 TCP，请放在可信网络或 VPN / SSH 隧道内。</Text>
             </Row>
           </Column>
           </Show>
           <Show when={state.running}>
-            <Column style={{ gap: 12 }}>
-            <Column style={{ gap: 0 }}>
-              <Row style={{ gap: 8, alignItems: "center", padding: "0,0,8,0" }}>
-                <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>客户端出口</Text>
-                <Text style={{ fontSize: 13, fontWeight: 600, color: stateColor() }}>{stateLabel()}</Text>
+            <Column class="gap-3">
+            <Column class="gap-0">
+              <Row class="gap-2 items-center pt-0 px-0 pb-2">
+                <Text class="text-[13px] font-semibold text-fg">客户端出口</Text>
+                <Text class="text-[13px] font-semibold" style={{ color: stateColor() }}>{stateLabel()}</Text>
                 <Spacer />
                 <Show when={state.stateName === 'running' && state.members.length > 0}>
-                  <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                  <Text class="text-[12px] text-tertiary">
                   {state.members.length}
                    个机器人 · 共用 1 个出口
 
                 </Text>
                 </Show>
               </Row>
-              <Divider style={{ color: theme().divider }} />
+              <Divider class="text-divider" />
             </Column>
             <Show when={state.tab === '局域网直连' && state.addresses.length > 0}>
-              <Column style={{ gap: 4 }}>
-              <Text style={{ fontSize: 13, color: theme().muted }}>手机端「局域网模式」服务器地址（任选一个，所有机器人共用一个出口）：</Text>
+              <Column class="gap-1">
+              <Text class="text-[13px] text-muted">手机端「局域网模式」服务器地址（任选一个，所有机器人共用一个出口）：</Text>
               <For each={state.addresses} key={(addr) => addr}>
                 {(addr) => (
-                  <Text style={{ fontSize: 15, fontWeight: 600, color: theme().fg }}>{addr}</Text>
+                  <Text class="text-[15px] font-semibold text-fg">{addr}</Text>
                 )}
               </For>
             </Column>
             </Show>
             <Show when={state.tab === '局域网直连' && state.stateName === 'starting'}>
-              <Text style={{ fontSize: 13, color: theme().muted }}>
+              <Text class="text-[13px] text-muted">
 
             正在启动机器人并绑定唯一的客户端出口…
 
             </Text>
             </Show>
             <Show when={state.tab === '局域网直连' && state.stateName === 'running' && state.addresses.length === 0}>
-              <Text style={{ fontSize: 13, color: theme().muted }}>
+              <Text class="text-[13px] text-muted">
 
             未发现可用局域网地址，可改监听 0.0.0.0 后重试，或用 adb reverse 配 127.0.0.1。
 
             </Text>
             </Show>
             <Show when={state.tab === '中继连接' && state.stateName === 'running'}>
-              <Column style={{ gap: 4 }}>
-              <Text style={{ fontSize: 13, color: theme().fg }}>
+              <Column class="gap-1">
+              <Text class="text-[13px] text-fg">
                 中继：
                 {state.relay}
               </Text>
-              <Text style={{ fontSize: 13, color: theme().fg }}>
+              <Text class="text-[13px] text-fg">
                 房间号：
                 {state.room}
               </Text>
             </Column>
             </Show>
             <Show when={state.tab === '中继连接' && state.stateName === 'starting'}>
-              <Text style={{ fontSize: 13, color: theme().muted }}>
+              <Text class="text-[13px] text-muted">
 
             正在连接中继并注册唯一房间…
 
             </Text>
             </Show>
-            <Column style={{ gap: 0 }}>
-              <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg, padding: "0,0,8,0" }}>
+            <Column class="gap-0">
+              <Text class="text-[13px] font-semibold text-fg pt-0 px-0 pb-2">
                 已包含的机器人（
                 {state.members.length}
                 ）
               </Text>
-              <Divider style={{ color: theme().divider }} />
-              <Text style={{ fontSize: 12, color: theme().muted, padding: "8,0,4,0" }}>
+              <Divider class="text-divider" />
+              <Text class="text-[12px] text-muted pt-2 px-0 pb-1">
 
               手机连接到这个客户端后，会看到这些机器人，以及每个机器人下列出的会话。
 
               </Text>
               <Show when={state.members.length > 0}>
-                <Column style={{ gap: 0 }}>
+                <Column class="gap-0">
                 <For each={state.members} key={(m) => m.botId}>
                   {(m) => (
-                    <Column style={{ gap: 0 }}>
-                  <Row style={{ gap: 8, alignItems: "center", padding: "8,8", borderRadius: 6, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>{m.botName}</Text></Row>
-                  <Divider style={{ color: theme().divider }} />
+                    <Column class="gap-0">
+                  <Row class="gap-2 items-center p-2 rounded-md hover:bg-fill-hover"><Text class="text-[13px] font-semibold text-fg">{m.botName}</Text></Row>
+                  <Divider class="text-divider" />
                 </Column>
                   )}
                 </For>
               </Column>
               </Show>
             </Column>
-            <Text style={{ fontSize: 12, color: theme().muted }}>
+            <Text class="text-[12px] text-muted">
               访问令牌：与上方设置保持一致（当前
               {tokenState()}
               ）。
             </Text>
-            <Row style={{ gap: 10, alignItems: "center" }}>
+            <Row class="gap-2.5 items-center">
               <Show when={canStop()}>
                 <Button onClick={stop}>停止客户端连接</Button>
               </Show>
               <Show when={state.busy}>
-                <Text style={{ fontSize: 13, color: theme().muted }}>正在处理…</Text>
+                <Text class="text-[13px] text-muted">正在处理…</Text>
               </Show>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>停止后可重新选择机器人并修改参数。</Text>
+              <Text class="text-[12px] text-tertiary">停止后可重新选择机器人并修改参数。</Text>
             </Row>
           </Column>
           </Show>
-          <Column style={{ gap: 0 }}>
-            <Divider style={{ color: theme().divider }} />
-            <Row style={{ gap: 8, alignItems: "center", padding: "10,0,0,0" }}>
-              <Text style={{ fontSize: 13, fontWeight: 600, color: stateColor() }}>
+          <Column class="gap-0">
+            <Divider class="text-divider" />
+            <Row class="gap-2 items-center pt-2.5 px-0 pb-0">
+              <Text class="text-[13px] font-semibold" style={{ color: stateColor() }}>
                 ● 
                 {stateLabel()}
               </Text>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>{state.running ? '关闭或退出桌面后连接结束。' : '配置已保存到本机配置目录。'}</Text>
+              <Text class="text-[12px] text-tertiary">{state.running ? '关闭或退出桌面后连接结束。' : '配置已保存到本机配置目录。'}</Text>
               <Spacer />
-              <Row role="button" focusable label="刷新状态" onClick={refreshStatus} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 13, color: theme().accentInk }}>刷新状态</Text></Row>
+              <Row role="button" focusable label="刷新状态" onClick={refreshStatus} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-accent-ink">刷新状态</Text></Row>
             </Row>
           </Column>
         </Column>

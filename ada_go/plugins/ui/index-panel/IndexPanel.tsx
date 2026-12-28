@@ -460,11 +460,11 @@ export default function IndexPanel(props: any) {
   })
   refresh(false)
   return (
-    <Column style={{ width: "fill", height: "fill", gap: 0 }}>
-      <ScrollView style={{ height: "fill", flexGrow: 1, minHeight: 0 }}>
-        <Column style={{ padding: "16,24", gap: 16 }}>
-          <Row style={{ gap: 8, alignItems: "center" }}>
-            <Text style={{ fontSize: 13, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().muted }}>
+    <Column class="w-full h-full gap-0">
+      <ScrollView class="h-full grow min-h-0">
+        <Column class="py-4 px-6 gap-4">
+          <Row class="gap-2 items-center">
+            <Text class="text-[13px] truncate grow basis-0 min-w-0 text-muted">
 
             ada_index 进程、语义模型与各工作区索引状态 · 增量更新，不全量重建
 
@@ -472,32 +472,32 @@ export default function IndexPanel(props: any) {
             <Button onClick={refreshNow}>刷新</Button>
           </Row>
           <Show when={state.error !== ''}>
-            <Text style={{ fontSize: 13, color: theme().errorText }}>{state.error}</Text>
+            <Text class="text-[13px] text-error-text">{state.error}</Text>
           </Show>
           <Show when={state.notice !== ''}>
-            <Text style={{ fontSize: 13, color: theme().successText }}>{state.notice}</Text>
+            <Text class="text-[13px] text-success-text">{state.notice}</Text>
           </Show>
-          <Column style={{ gap: 10 }}>
-            <Row style={{ gap: 8, alignItems: "center" }}>
-              <Icon name="search" style={{ fontSize: 14, color: theme().tertiary }} />
-              <Text style={{ fontSize: 13, fontWeight: 600, singleLine: true, color: theme().fg }}>索引进程</Text>
-              <Text style={{ fontSize: 12, fontWeight: 600, color: processColor() }}>{processLabel()}</Text>
+          <Column class="gap-2.5">
+            <Row class="gap-2 items-center">
+              <Icon name="search" class="text-[14px] text-tertiary" />
+              <Text class="text-[13px] font-semibold truncate text-fg">索引进程</Text>
+              <Text class="text-[12px] font-semibold" style={{ color: processColor() }}>{processLabel()}</Text>
               <Spacer />
               <Show when={state.currentBotName !== ''}>
-                <Text style={{ fontSize: 12, singleLine: true, color: theme().tertiary }}>
+                <Text class="text-[12px] truncate text-tertiary">
 
               当前机器人:
                 {state.currentBotName}
               </Text>
               </Show>
             </Row>
-            <Divider style={{ color: theme().divider }} />
-            <Text style={{ fontSize: 12, color: theme().muted }}>{processMeta()}</Text>
+            <Divider class="text-divider" />
+            <Text class="text-[12px] text-muted">{processMeta()}</Text>
             <Show when={state.process.detail}>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>{state.process.detail}</Text>
+              <Text class="text-[12px] text-tertiary">{state.process.detail}</Text>
             </Show>
             <Show when={state.process.inBackoff && state.process.backoffUntil}>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+              <Text class="text-[12px] text-tertiary">
 
             崩溃退避中,预计 
               {fmtTime(state.process.backoffUntil)}
@@ -506,31 +506,31 @@ export default function IndexPanel(props: any) {
             </Text>
             </Show>
             <Show when={state.process.lastExitError}>
-              <Text style={{ fontSize: 12, color: theme().errorText }}>
+              <Text class="text-[12px] text-error-text">
 
             最近退出错误:
               {state.process.lastExitError}
             </Text>
             </Show>
             <Show when={state.process.lastExitAt}>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+              <Text class="text-[12px] text-tertiary">
 
             最近退出时间:
               {fmtTime(state.process.lastExitAt)}
             </Text>
             </Show>
             <Show when={!state.process.running && !state.process.inBackoff}>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+              <Text class="text-[12px] text-tertiary">
 
             进程未启动时不占用资源;机器人会话首次 search_code 时会自动拉起。
 
             </Text>
             </Show>
-            <Divider style={{ color: theme().divider }} />
-            <Row style={{ gap: 8, alignItems: "center" }}>
-              <Column style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 2 }}>
-                <Text style={{ fontSize: 13, fontWeight: 600, singleLine: true, color: theme().fg }}>语义索引模型</Text>
-                <Text style={{ fontSize: 12, color: theme().tertiary }}>
+            <Divider class="text-divider" />
+            <Row class="gap-2 items-center">
+              <Column class="grow basis-0 min-w-0 gap-0.5">
+                <Text class="text-[13px] font-semibold truncate text-fg">语义索引模型</Text>
+                <Text class="text-[12px] text-tertiary">
 
                 开启后下载 potion-code-16M-v2(约 33MB,支持断点续传),索引可做语义检索;关闭时纯 BM25 关键词检索。
 
@@ -539,70 +539,70 @@ export default function IndexPanel(props: any) {
               <Switch checked={state.modelEnabled} onChange={(v) => { state.modelEnabled = v }} />
             </Row>
             <Show when={state.model.label}>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+              <Text class="text-[12px] text-tertiary">
               模型状态:
               {state.model.label}
             </Text>
             </Show>
             <Show when={state.modelBusy}>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>正在应用模型开关…</Text>
+              <Text class="text-[12px] text-tertiary">正在应用模型开关…</Text>
             </Show>
             <Show when={modelDownloading()}>
-              <Column style={{ gap: 4 }}>
-              <Row style={{ gap: 8, alignItems: "center" }}>
-                <ProgressBar value={modelRatio()} style={{ flexGrow: 1 }} />
-                <Text style={{ fontSize: 12, color: theme().tertiary }}>{modelProgressText()}</Text>
+              <Column class="gap-1">
+              <Row class="gap-2 items-center">
+                <ProgressBar value={modelRatio()} class="grow" />
+                <Text class="text-[12px] text-tertiary">{modelProgressText()}</Text>
               </Row>
             </Column>
             </Show>
             <Show when={state.model.error}>
-              <Text style={{ fontSize: 12, color: theme().errorText }}>
+              <Text class="text-[12px] text-error-text">
 
             模型下载失败:
               {state.model.error}
             </Text>
             </Show>
             <Show when={state.modelError !== '' && state.modelError !== state.model.error}>
-              <Text style={{ fontSize: 12, color: theme().errorText }}>
+              <Text class="text-[12px] text-error-text">
 
             索引模型错误:
               {state.modelError}
             </Text>
             </Show>
             <Show when={modelFailed() && state.modelEnabled}>
-              <Row style={{ gap: 8, alignItems: "center" }}>
+              <Row class="gap-2 items-center">
               <Button onClick={retryModel}>重试下载</Button>
               <Show when={state.modelBusy}>
-                <Text style={{ fontSize: 12, color: theme().tertiary }}>处理中…</Text>
+                <Text class="text-[12px] text-tertiary">处理中…</Text>
               </Show>
             </Row>
             </Show>
             <Show when={state.model.dir}>
-              <Text style={{ fontSize: 11, singleLine: true, color: theme().tertiary }}>
+              <Text class="text-[11px] truncate text-tertiary">
               模型目录:
               {state.model.dir}
             </Text>
             </Show>
             <Show when={state.dataDir !== ''}>
-              <Text style={{ fontSize: 11, singleLine: true, color: theme().tertiary }}>
+              <Text class="text-[11px] truncate text-tertiary">
               索引数据目录:
               {state.dataDir}
             </Text>
             </Show>
           </Column>
-          <Column style={{ gap: 10 }}>
-            <Row style={{ gap: 8, alignItems: "center" }}>
-              <Icon name="folder" style={{ fontSize: 14, color: theme().tertiary }} />
-              <Text style={{ fontSize: 13, fontWeight: 600, singleLine: true, color: theme().fg }}>工作区索引</Text>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+          <Column class="gap-2.5">
+            <Row class="gap-2 items-center">
+              <Icon name="folder" class="text-[14px] text-tertiary" />
+              <Text class="text-[13px] font-semibold truncate text-fg">工作区索引</Text>
+              <Text class="text-[12px] text-tertiary">
                 已打开 
                 {state.roots.length}
                  个
               </Text>
             </Row>
-            <Divider style={{ color: theme().divider }} />
+            <Divider class="text-divider" />
             <Show when={state.loaded && state.roots.length === 0}>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+              <Text class="text-[12px] text-tertiary">
 
             还没有已打开的工作区索引。机器人会话首次 search_code 时会自动打开当前工作区,之后会出现在这里。
 
@@ -610,76 +610,76 @@ export default function IndexPanel(props: any) {
             </Show>
             <For each={state.roots} key={(r) => r.root}>
               {(r) => (
-                <Column style={{ gap: 6, padding: "9,8", borderRadius: 6, hover: { background: theme().fillHover } }}>
-              <Text style={{ fontSize: 13, fontWeight: 600, singleLine: true, color: theme().fg }}>{r.root}</Text>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>{rootStats(r)}</Text>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>{rootCacheLine(r)}</Text>
+                <Column class="gap-1.5 py-[9px] px-2 rounded-md hover:bg-fill-hover">
+              <Text class="text-[13px] font-semibold truncate text-fg">{r.root}</Text>
+              <Text class="text-[12px] text-tertiary">{rootStats(r)}</Text>
+              <Text class="text-[12px] text-tertiary">{rootCacheLine(r)}</Text>
               <Show when={r.cacheDir}>
-                <Text style={{ fontSize: 11, singleLine: true, color: theme().tertiary }}>
+                <Text class="text-[11px] truncate text-tertiary">
                 缓存目录:
                 {r.cacheDir}
               </Text>
               </Show>
               <Show when={r.building}>
-                <Column style={{ gap: 4 }}>
-                <Row style={{ gap: 8, alignItems: "center" }}>
-                  <ProgressBar value={buildRatio(r)} style={{ flexGrow: 1 }} />
-                  <Text style={{ fontSize: 12, color: theme().tertiary }}>{buildText(r)}</Text>
+                <Column class="gap-1">
+                <Row class="gap-2 items-center">
+                  <ProgressBar value={buildRatio(r)} class="grow" />
+                  <Text class="text-[12px] text-tertiary">{buildText(r)}</Text>
                 </Row>
               </Column>
               </Show>
-              <Row style={{ gap: 8, alignItems: "center" }}>
+              <Row class="gap-2 items-center">
                 <Button onClick={() => { askRebuild(r) }}>重建索引</Button>
                 <Button onClick={() => { toggleMore(r) }}>更多操作</Button>
                 <Show when={busyText(r) !== ''}>
-                  <Text style={{ fontSize: 12, color: theme().tertiary }}>{busyText(r)}</Text>
+                  <Text class="text-[12px] text-tertiary">{busyText(r)}</Text>
                 </Show>
               </Row>
               <Show when={state.confirmRoot === r.root}>
-                <Column style={{ gap: 8, padding: "6,0,4,0" }}>
-                <Text style={{ fontSize: 12, color: theme().fg }}>
+                <Column class="gap-2 pt-1.5 px-0 pb-1">
+                <Text class="text-[12px] text-fg">
 
                 确定重建这个工作区的索引吗?重建期间检索结果可能不完整,缓存会重新生成。
 
                 </Text>
-                <Row style={{ gap: 8, alignItems: "center" }}>
+                <Row class="gap-2 items-center">
                   <PrimaryButton onClick={() => { rebuildRoot(r) }}>确认重建</PrimaryButton>
                   <Button onClick={cancelRebuild}>取消</Button>
                 </Row>
               </Column>
               </Show>
               <Show when={state.expandedRoot === r.root}>
-                <Column style={{ gap: 8, padding: "6,0,4,0" }}>
-                <Row style={{ gap: 8, alignItems: "center" }}>
+                <Column class="gap-2 pt-1.5 px-0 pb-1">
+                <Row class="gap-2 items-center">
                   <Button onClick={() => { closeRoot(r) }}>关闭索引</Button>
                   <Button onClick={() => { openCacheDir(r) }}>打开缓存目录</Button>
                 </Row>
-                <Text style={{ fontSize: 11, color: theme().tertiary }}>
+                <Text class="text-[11px] text-tertiary">
 
                 关闭只是让索引进程放下这个工作区,缓存保留;下次 search_code 会重新打开。
 
                 </Text>
               </Column>
               </Show>
-              <Divider style={{ color: theme().divider }} />
+              <Divider class="text-divider" />
             </Column>
               )}
             </For>
           </Column>
-          <Column style={{ gap: 10 }}>
-            <Row style={{ gap: 8, alignItems: "center" }}>
-              <Icon name="search" style={{ fontSize: 14, color: theme().tertiary }} />
-              <Text style={{ fontSize: 13, fontWeight: 600, singleLine: true, color: theme().fg }}>试搜</Text>
-              <Text style={{ fontSize: 12, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().tertiary }}>
+          <Column class="gap-2.5">
+            <Row class="gap-2 items-center">
+              <Icon name="search" class="text-[14px] text-tertiary" />
+              <Text class="text-[13px] font-semibold truncate text-fg">试搜</Text>
+              <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">
 
               hybrid 混合 · bm25 关键词 · vector 语义
 
               </Text>
             </Row>
-            <Divider style={{ color: theme().divider }} />
-            <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>工作区</Text>
+            <Divider class="text-divider" />
+            <Text class="text-[12px] font-semibold text-fg">工作区</Text>
             <Show when={state.rootChoices.length === 0}>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+              <Text class="text-[12px] text-tertiary">
 
             没有可试搜的工作区:先在机器人会话里用一次 search_code 打开索引。
 
@@ -687,34 +687,34 @@ export default function IndexPanel(props: any) {
             </Show>
             <For each={state.rootChoices} key={(c) => c.root}>
               {(c) => (
-                <Column role="button" focusable label={c.root} selected={state.selectedRoot === c.root} onClick={() => { chooseRoot(c) }} style={{ gap: 2, padding: "8,8", borderRadius: 6, cursor: "pointer", background: state.selectedRoot === c.root ? theme().fillSelected : theme().panel, hover: { background: theme().fillHover } }}>
-              <Row style={{ gap: 6, alignItems: "center" }}>
+                <Column role="button" focusable label={c.root} selected={state.selectedRoot === c.root} onClick={() => { chooseRoot(c) }} class={() => "gap-0.5 p-2 rounded-md cursor-pointer" + ((state.selectedRoot === c.root) ? " bg-fill-selected" : " bg-panel") + " hover:bg-fill-hover"}>
+              <Row class="gap-1.5 items-center">
                 <Show when={state.selectedRoot === c.root}>
-                  <Icon name="check" style={{ fontSize: 12, color: theme().successText }} />
+                  <Icon name="check" class="text-[12px] text-success-text" />
                 </Show>
                 <Show when={state.selectedRoot !== c.root}>
-                  <Icon name="circle" style={{ fontSize: 12, color: theme().tertiary }} />
+                  <Icon name="circle" class="text-[12px] text-tertiary" />
                 </Show>
-                <Text style={{ fontSize: 12, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().fg }}>{c.root}</Text>
-                <Text style={{ fontSize: 11, color: theme().tertiary }}>{c.tag}</Text>
+                <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{c.root}</Text>
+                <Text class="text-[11px] text-tertiary">{c.tag}</Text>
               </Row>
             </Column>
               )}
             </For>
-            <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>模式</Text>
+            <Text class="text-[12px] font-semibold text-fg">模式</Text>
             <Segmented options="hybrid,bm25,vector" value={state.mode} onChange={(v) => { state.mode = v }} />
-            <Row style={{ gap: 8, alignItems: "center" }}>
-              <TextInput placeholder="输入关键词或符号,如 search_code" value={state.query} onChange={(v) => { state.query = v }} onSubmit={search} style={{ flexGrow: 1 }} />
+            <Row class="gap-2 items-center">
+              <TextInput placeholder="输入关键词或符号,如 search_code" value={state.query} onChange={(v) => { state.query = v }} onSubmit={search} class="grow" />
               <PrimaryButton onClick={search}>试搜</PrimaryButton>
             </Row>
             <Show when={state.searching}>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>正在搜索…</Text>
+              <Text class="text-[12px] text-tertiary">正在搜索…</Text>
             </Show>
             <Show when={state.searchMeta !== ''}>
-              <Text style={{ fontSize: 11, color: theme().tertiary }}>{state.searchMeta}</Text>
+              <Text class="text-[11px] text-tertiary">{state.searchMeta}</Text>
             </Show>
             <Show when={state.searched && !state.searching && state.hits.length === 0}>
-              <Text style={{ fontSize: 12, color: theme().tertiary }}>
+              <Text class="text-[12px] text-tertiary">
 
             未找到匹配结果。可以换个关键词,或确认该工作区索引已构建完成。
 
@@ -722,16 +722,16 @@ export default function IndexPanel(props: any) {
             </Show>
             <For each={state.hits} key={(h) => hitLoc(h)}>
               {(h) => (
-                <Column role="button" focusable label={hitLoc(h)} onClick={() => { copyHit(h) }} style={{ gap: 3, padding: "8,8", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}>
-              <Row style={{ gap: 8, alignItems: "center" }}>
-                <Text style={{ fontSize: 12, fontWeight: 600, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().fg }}>{hitLoc(h)}</Text>
-                <Text style={{ fontSize: 11, color: theme().tertiary }}>{hitMeta(h)}</Text>
+                <Column role="button" focusable label={hitLoc(h)} onClick={() => { copyHit(h) }} class="gap-[3px] p-2 rounded-md cursor-pointer hover:bg-fill-hover">
+              <Row class="gap-2 items-center">
+                <Text class="text-[12px] font-semibold truncate grow basis-0 min-w-0 text-fg">{hitLoc(h)}</Text>
+                <Text class="text-[11px] text-tertiary">{hitMeta(h)}</Text>
               </Row>
               <Show when={h.snippet}>
-                <Text style={{ fontSize: 12, maxLines: 3, color: theme().tertiary }}>{h.snippet}</Text>
+                <Text class="text-[12px] text-tertiary" style={{ maxLines: 3 }}>{h.snippet}</Text>
               </Show>
-              <Text style={{ fontSize: 11, color: theme().tertiary }}>点击复制路径</Text>
-              <Divider style={{ color: theme().divider }} />
+              <Text class="text-[11px] text-tertiary">点击复制路径</Text>
+              <Divider class="text-divider" />
             </Column>
               )}
             </For>

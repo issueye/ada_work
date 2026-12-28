@@ -93,24 +93,24 @@ export default function ReviewCard(props: any) {
     所以不按 hasLatest 隐藏整张卡。 */
     /* 停靠右侧:展开时是贴右的完整卡片(288 宽);收起时只留一枚靠右的 36×36 图标,
     不再常驻标题/状态文字。 */
-    <Column style={{ gap: 0, width: "100%", alignItems: "end" }}>
+    <Column class="gap-0 w-[100%] items-end">
       <Show when={state.botId > 0 && state.open}>
-        <Column style={{ width: "100%", gap: 0, borderRadius: 6, overflow: "clip", borderWidth: 1, borderColor: theme().border, background: theme().elevated, shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
-        <Row onClick={toggle} style={{ padding: "9,12,9,12", gap: 6, alignItems: "center", cursor: "pointer", background: theme().elevated, hover: { background: theme().fillHover } }}>
-          <Icon name="sparkles" style={{ fontSize: 14, color: theme().tertiary }} />
-          <Text style={{ fontSize: 12, fontWeight: 600, color: theme().muted }}>回顾</Text>
-          <Text style={{ fontSize: 12, flexGrow: 1, singleLine: true, flexBasis: 0, minWidth: 0, color: statusColor() }}>{headline()}</Text>
-          <Icon name="chevron-down" style={{ fontSize: 12, color: theme().tertiary }} />
+        <Column class="w-[100%] gap-0 rounded-md overflow-clip border border-border bg-elevated" style={{ shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
+        <Row onClick={toggle} class="py-[9px] px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">
+          <Icon name="sparkles" class="text-[14px] text-tertiary" />
+          <Text class="text-[12px] font-semibold text-muted">回顾</Text>
+          <Text class="text-[12px] grow truncate basis-0 min-w-0" style={{ color: statusColor() }}>{headline()}</Text>
+          <Icon name="chevron-down" class="text-[12px] text-tertiary" />
         </Row>
-        <Column style={{ gap: 0 }}>
-          <Divider style={{ color: theme().divider }} />
-          <Column style={{ gap: 6, padding: "10,12,12,12" }}>
-            <Text style={{ fontSize: 12, lineHeight: 1.45, color: theme().muted }}>{statusText()}</Text>
+        <Column class="gap-0">
+          <Divider class="text-divider" />
+          <Column class="gap-1.5 pt-2.5 px-3 pb-3">
+            <Text class="text-[12px] leading-[1.45] text-muted">{statusText()}</Text>
             <Show when={state.hasLatest}>
-              <Column style={{ gap: 4 }}>
-              <Text style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.45, color: theme().fg }}>{latestText()}</Text>
+              <Column class="gap-1">
+              <Text class="text-[12px] font-semibold leading-[1.45] text-fg">{latestText()}</Text>
               <Show when={state.latestReason !== ''}>
-                <Text style={{ fontSize: 12, lineHeight: 1.45, color: theme().tertiary }}>{state.latestReason}</Text>
+                <Text class="text-[12px] leading-[1.45] text-tertiary">{state.latestReason}</Text>
               </Show>
             </Column>
             </Show>
@@ -119,7 +119,7 @@ export default function ReviewCard(props: any) {
       </Column>
       </Show>
       <Show when={state.botId > 0 && !state.open}>
-        <Row onClick={toggle} style={{ width: 36, height: 36, borderRadius: 6, alignItems: "center", justifyContent: "center", cursor: "pointer", borderWidth: 1, borderColor: theme().border, background: theme().elevated, hover: { background: theme().fillHover } }}><Icon name="sparkles" style={{ fontSize: 16, color: theme().muted }} /></Row>
+        <Row onClick={toggle} class="w-[36px] h-[36px] rounded-md items-center justify-center cursor-pointer border border-border bg-elevated hover:bg-fill-hover"><Icon name="sparkles" class="text-[16px] text-muted" /></Row>
       </Show>
     </Column>
   )

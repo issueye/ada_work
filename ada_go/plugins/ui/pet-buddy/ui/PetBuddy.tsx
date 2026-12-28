@@ -33,74 +33,75 @@ export default function PetBuddy(props: any) {
   })
 
   return (
-    <Column style={{ gap: 0, alignItems: "start" }}>
+    <Column class="gap-0 items-start">
       <Show when={!state.open}>
-        <Column style={{ gap: 0 }}>
-        <Row role="button" focusable label={collapsedLabel()} onClick={toggle} style={{ alignItems: "center", gap: 6, padding: "4,10,4,8", borderRadius: 14, borderWidth: 1, borderColor: theme().border, background: theme().elevated, cursor: "pointer", shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" }, hover: { background: theme().fillHover } }}>
-          <Image src={state.petArt} fit="contain" style={{ width: 20, height: 20 }} />
-          <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>小宠</Text>
-          <Text style={{ fontSize: 12, singleLine: true, maxWidth: 200, color: theme().tertiary }}>{state.speech}</Text>
+        <Column class="gap-0">
+        <Row role="button" focusable label={collapsedLabel()} onClick={toggle} class="items-center gap-1.5 py-1 pr-2.5 pl-2 rounded-[14px] border border-border bg-elevated cursor-pointer hover:bg-fill-hover" style={{ shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
+          <Image src={state.petArt} fit="contain" class="w-[20px] h-[20px]" />
+          <Text class="text-[12px] font-semibold text-fg">小宠</Text>
+          <Text class="text-[12px] truncate max-w-[200px] text-tertiary">{state.speech}</Text>
         </Row>
       </Column>
       </Show>
       <Show when={state.open}>
-        <Column style={{ width: 288, maxWidth: "100%", gap: 8, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: theme().border, background: theme().elevated, shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
-        <Row style={{ gap: 8, alignItems: "center" }}>
-          <Row style={{ width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center", background: theme().accentBg }}><Image src={state.petArt} fit="contain" style={{ width: 24, height: 24 }} /></Row>
-          <Column style={{ gap: 1, flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
-            <Row style={{ gap: 6, alignItems: "center" }}>
-              <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>小宠</Text>
-              <Text style={{ fontSize: 11, color: theme().tertiary }}>{state.petName}</Text>
+        <Column class="w-[288px] max-w-[100%] gap-2 p-3 rounded-[14px] border border-border bg-elevated" style={{ shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
+        <Row class="gap-2 items-center">
+          <Row class="w-[30px] h-[30px] rounded-[10px] items-center justify-center bg-accent-bg"><Image src={state.petArt} fit="contain" class="w-[24px] h-[24px]" /></Row>
+          <Column class="gap-px grow basis-0 min-w-0">
+            <Row class="gap-1.5 items-center">
+              <Text class="text-[13px] font-semibold text-fg">小宠</Text>
+              <Text class="text-[11px] text-tertiary">{state.petName}</Text>
             </Row>
-            <Text style={{ fontSize: 11, singleLine: true, color: theme().tertiary }}>{state.speech}</Text>
+            <Text class="text-[11px] truncate text-tertiary">{state.speech}</Text>
           </Column>
           <Button onClick={toggle}>收起</Button>
         </Row>
-        <Divider style={{ color: theme().divider }} />
-        <Text style={{ fontSize: 12, color: theme().tertiary }}>选择形象</Text>
-        <Row style={{ gap: 3, alignItems: "center" }}>
+        <Divider class="text-divider" />
+        <Text class="text-[12px] text-tertiary">选择形象</Text>
+        <Row class="gap-[3px] items-center">
           <For each={pets} key={(p) => p.id}>
             {(p) => (
-              <Column role="button" focusable label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} style={{ gap: 2, alignItems: "center", padding: "4,4", borderRadius: 8, borderWidth: 1, cursor: "pointer", borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
-            <Image src={p.art} fit="contain" style={{ width: 24, height: 24 }} />
-            <Text style={{ fontSize: 11, color: petCardText(p.id) }}>{p.name}</Text>
+              <Column role="button" focusable label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-0.5 items-center p-1 rounded-[8px] border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
+            <Image src={p.art} fit="contain" class="w-[24px] h-[24px]" />
+            <Text class="text-[11px]" style={{ color: petCardText(p.id) }}>{p.name}</Text>
           </Column>
             )}
           </For>
         </Row>
-        <Text style={{ fontSize: 12, color: theme().tertiary }}>选一个机器人</Text>
+        <Text class="text-[12px] text-tertiary">选一个机器人</Text>
         <Show when={state.loaded && state.bots.length === 0}>
-          <Text style={{ fontSize: 12, color: theme().tertiary }}>还没有机器人，先在侧栏添加一个吧。</Text>
+          <Text class="text-[12px] text-tertiary">还没有机器人，先在侧栏添加一个吧。</Text>
         </Show>
         <Show when={state.bots.length > 0}>
-          <ScrollView scrollKey="pet-buddy-bots" style={{ maxHeight: 132 }}>
-          <Column style={{ gap: 4 }}>
+          <ScrollView scrollKey="pet-buddy-bots" class="max-h-[132px]">
+          <Column class="gap-1">
             <For each={state.bots} key={(b) => b.id}>
               {(b) => (
-                <Row role="button" focusable label={botRowLabel(b)} selected={isPicked(b.id)} onClick={() => { chooseBot(b) }} style={{ gap: 6, alignItems: "center", padding: "7,8", borderRadius: 8, borderWidth: 1, cursor: "pointer", background: botRowBg(b.id), borderColor: botRowBorder(b.id) }}>
-              <Text style={{ fontSize: 12, fontWeight: 600, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: botRowColor(b.id) }}>{botLabel(b)}</Text>
-              <Text style={{ fontSize: 11, color: theme().tertiary }}>{stateLabel(b.state)}</Text>
+                <Row role="button" focusable label={botRowLabel(b)} selected={isPicked(b.id)} onClick={() => { chooseBot(b) }} class="gap-1.5 items-center py-[7px] px-2 rounded-[8px] border cursor-pointer" style={{ background: botRowBg(b.id), borderColor: botRowBorder(b.id) }}>
+              <Text class="text-[12px] font-semibold truncate grow basis-0 min-w-0" style={{ color: botRowColor(b.id) }}>{botLabel(b)}</Text>
+              <Text class="text-[11px] text-tertiary">{stateLabel(b.state)}</Text>
             </Row>
               )}
             </For>
           </Column>
         </ScrollView>
         </Show>
-        <Divider style={{ color: theme().divider }} />
+        <Divider class="text-divider" />
         <Show when={state.messages.length > 0}>
-          <Column style={{ gap: 4 }}>
-          <ScrollView scrollKey="pet-buddy-messages" followEnd style={{ maxHeight: 120 }}>
-            <Column style={{ gap: 6 }}>
+          <Column class="gap-1">
+          <ScrollView scrollKey="pet-buddy-messages" followEnd class="max-h-[120px]">
+            <Column class="gap-1.5">
               <For each={state.messages} key={(m) => m.id}>
                 {(m) => (
-                  <Column style={{ gap: 2, padding: "6,8", borderRadius: 8, background: msgBg(m.role) }}>
-                <Row style={{ gap: 6, alignItems: "center" }}>
-                  <Text style={{ fontSize: 11, color: theme().tertiary }}>{roleLabel(m)}</Text>
+                  <Column class="gap-0.5 py-1.5 px-2 rounded-[8px]" style={{ background: msgBg(m.role) }}>
+                <Row class="gap-1.5 items-center">
+                  <Text class="text-[11px] text-tertiary">{roleLabel(m)}</Text>
                   <Spacer />
                   <Show when={messageOrigin(m) !== ''}>
-                    <Text style={{ fontSize: 11, singleLine: true, maxWidth: 120, color: theme().tertiary }}>{messageOrigin(m)}</Text>
+                    <Text class="text-[11px] truncate max-w-[120px] text-tertiary">{messageOrigin(m)}</Text>
                   </Show>
                 </Row>
+                {/* Markdown 主题字号由宿主读 style.fontSize,类名通道未接此处,保留对象式 */}
                 <Markdown text={msgSource(m)} style={{ fontSize: 13 }} />
               </Column>
                 )}
@@ -110,18 +111,18 @@ export default function PetBuddy(props: any) {
         </Column>
         </Show>
         <Show when={state.messages.length === 0 && state.selectedId > 0}>
-          <Text style={{ fontSize: 12, color: theme().tertiary }}>
+          <Text class="text-[12px] text-tertiary">
           还没有对话，和「
           {state.selectedName}
           」打个招呼吧～
         </Text>
         </Show>
-        <Row style={{ gap: 6, alignItems: "center" }}>
-          <TextInput placeholder="对小宠说点什么…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} style={{ flexGrow: 1 }} />
+        <Row class="gap-1.5 items-center">
+          <TextInput placeholder="对小宠说点什么…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
           <PrimaryButton onClick={send}>发送</PrimaryButton>
         </Row>
         <Show when={state.error !== ''}>
-          <Text style={{ fontSize: 12, color: theme().errorText }}>{state.error}</Text>
+          <Text class="text-[12px] text-error-text">{state.error}</Text>
         </Show>
       </Column>
       </Show>

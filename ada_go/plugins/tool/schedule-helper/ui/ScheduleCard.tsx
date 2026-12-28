@@ -126,87 +126,87 @@ export default function ScheduleCard(props: any) {
     /* 定时任务整页(page.main):页头与返回栏由宿主画,这里只画内容。
     到点由这台电脑打开机器人在工作区里跑一轮;关掉窗口后不再触发。
     统一骨架:行式列表 + 发丝线,不套卡片。 */
-    <Column style={{ width: "fill", height: "fill", gap: 0 }}>
-      <ScrollView style={{ height: "fill", flexGrow: 1, minHeight: 0 }}>
-        <Column style={{ padding: "16,24", gap: 16 }}>
-          <Row style={{ justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <Text style={{ fontSize: 12, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().tertiary }}>{state.pathText}</Text>
+    <Column class="w-full h-full gap-0">
+      <ScrollView class="h-full grow min-h-0">
+        <Column class="py-4 px-6 gap-4">
+          <Row class="justify-between items-center gap-2">
+            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{state.pathText}</Text>
             <Button onClick={refresh}>刷新</Button>
           </Row>
           <Show when={state.error !== ''}>
-            <Text style={{ fontSize: 13, color: theme().errorText }}>{state.error}</Text>
+            <Text class="text-[13px] text-error-text">{state.error}</Text>
           </Show>
           <Show when={state.status !== ''}>
-            <Text style={{ fontSize: 13, color: theme().muted }}>{state.status}</Text>
+            <Text class="text-[13px] text-muted">{state.status}</Text>
           </Show>
           <Show when={state.hasBot}>
-            <Column style={{ gap: 16 }}>
-            <Column style={{ gap: 0 }}>
-              <Row style={{ gap: 8, alignItems: "center", padding: "0,0,8,0" }}>
-                <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>任务</Text>
+            <Column class="gap-4">
+            <Column class="gap-0">
+              <Row class="gap-2 items-center pt-0 px-0 pb-2">
+                <Text class="text-[13px] font-semibold text-fg">任务</Text>
                 <Spacer />
-                <Text style={{ fontSize: 12, color: theme().tertiary }}>
+                <Text class="text-[12px] text-tertiary">
                   {state.tasks.length}
                    条
                 </Text>
               </Row>
-              <Divider style={{ color: theme().divider }} />
+              <Divider class="text-divider" />
               <Show when={state.tasks.length === 0}>
-                <Text style={{ fontSize: 13, color: theme().muted, padding: "10,0" }}>还没有定时任务。下面新建一条，或让机器人用 schedule_create 建。</Text>
+                <Text class="text-[13px] text-muted py-2.5 px-0">还没有定时任务。下面新建一条，或让机器人用 schedule_create 建。</Text>
               </Show>
               <Show when={state.tasks.length > 0}>
-                <Column style={{ gap: 0 }}>
+                <Column class="gap-0">
                 <For each={state.tasks} key={(t) => t.id}>
                   {(t) => (
-                    <Column style={{ gap: 0 }}>
-                  <Row style={{ gap: 10, alignItems: "center", padding: "9,8", borderRadius: 6, hover: { background: theme().fillHover } }}>
-                    <Text style={{ fontSize: 13, color: t.enabled ? theme().accentInk : theme().tertiary }}>●</Text>
-                    <Column style={{ gap: 2, flexGrow: 1, flexBasis: 0, minWidth: 0 }}>
-                      <Row style={{ gap: 6, alignItems: "center" }}>
-                        <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>{t.title}</Text>
+                    <Column class="gap-0">
+                  <Row class="gap-2.5 items-center py-[9px] px-2 rounded-md hover:bg-fill-hover">
+                    <Text class={() => "text-[13px]" + ((t.enabled) ? " text-accent-ink" : " text-tertiary")}>●</Text>
+                    <Column class="gap-0.5 grow basis-0 min-w-0">
+                      <Row class="gap-1.5 items-center">
+                        <Text class="text-[13px] font-semibold text-fg">{t.title}</Text>
                         <Show when={t.enabled}>
-                          <Text style={{ fontSize: 12, color: theme().muted }}>启用</Text>
+                          <Text class="text-[12px] text-muted">启用</Text>
                         </Show>
                         <Show when={!t.enabled}>
-                          <Text style={{ fontSize: 12, color: theme().tertiary }}>停用</Text>
+                          <Text class="text-[12px] text-tertiary">停用</Text>
                         </Show>
                         <Show when={t.cronBad}>
-                          <Text style={{ fontSize: 12, color: theme().errorText }}>cron 非法</Text>
+                          <Text class="text-[12px] text-error-text">cron 非法</Text>
                         </Show>
                         <Show when={t.lastStatus === 'error'}>
-                          <Text style={{ fontSize: 12, color: theme().errorText }}>上次失败</Text>
+                          <Text class="text-[12px] text-error-text">上次失败</Text>
                         </Show>
                       </Row>
-                      <Text style={{ fontSize: 12, singleLine: true, color: theme().muted }}>{meta(t)}</Text>
+                      <Text class="text-[12px] truncate text-muted">{meta(t)}</Text>
                     </Column>
-                    <Row role="button" focusable label={'立即运行 ' + t.title} onClick={() => { run(t) }} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillSelected } }}><Text style={{ fontSize: 13, color: theme().accentInk }}>立即运行</Text></Row>
+                    <Row role="button" focusable label={'立即运行 ' + t.title} onClick={() => { run(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">立即运行</Text></Row>
                     <Show when={t.enabled}>
-                      <Row role="button" focusable label={'停用 ' + t.title} onClick={() => { toggle(t) }} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillSelected } }}><Text style={{ fontSize: 13, color: theme().accentInk }}>停用</Text></Row>
+                      <Row role="button" focusable label={'停用 ' + t.title} onClick={() => { toggle(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">停用</Text></Row>
                     </Show>
                     <Show when={!t.enabled}>
-                      <Row role="button" focusable label={'启用 ' + t.title} onClick={() => { toggle(t) }} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillSelected } }}><Text style={{ fontSize: 13, color: theme().accentInk }}>启用</Text></Row>
+                      <Row role="button" focusable label={'启用 ' + t.title} onClick={() => { toggle(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">启用</Text></Row>
                     </Show>
-                    <Row role="button" focusable label={'删除 ' + t.title} onClick={() => { remove(t) }} style={{ padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillSelected } }}><Text style={{ fontSize: 13, color: theme().muted }}>删除</Text></Row>
+                    <Row role="button" focusable label={'删除 ' + t.title} onClick={() => { remove(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">删除</Text></Row>
                   </Row>
-                  <Divider style={{ color: theme().divider }} />
+                  <Divider class="text-divider" />
                 </Column>
                   )}
                 </For>
               </Column>
               </Show>
             </Column>
-            <Column style={{ gap: 10 }}>
-              <Column style={{ gap: 0 }}>
-                <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg, padding: "0,0,8,0" }}>新建任务</Text>
-                <Divider style={{ color: theme().divider }} />
+            <Column class="gap-2.5">
+              <Column class="gap-0">
+                <Text class="text-[13px] font-semibold text-fg pt-0 px-0 pb-2">新建任务</Text>
+                <Divider class="text-divider" />
               </Column>
               <TextInput placeholder="任务名(可空，默认取内容前 40 字)" value={state.newTitle} onChange={(v) => { state.newTitle = v }} />
               <TextInput placeholder="0 9 * * *   (分 时 日 月 周；每天 9:00)" value={state.newCron} onChange={(v) => { state.newCron = v }} />
               <TextInput placeholder="到点要做什么，例如「总结今天的 GitHub 趋势」" value={state.newPrompt} onChange={(v) => { state.newPrompt = v }} />
               <Show when={state.formError !== ''}>
-                <Text style={{ fontSize: 13, color: theme().errorText }}>{state.formError}</Text>
+                <Text class="text-[13px] text-error-text">{state.formError}</Text>
               </Show>
-              <Row style={{ justifyContent: "end", alignItems: "center" }}><PrimaryButton onClick={add}>添加</PrimaryButton></Row>
+              <Row class="justify-end items-center"><PrimaryButton onClick={add}>添加</PrimaryButton></Row>
             </Column>
           </Column>
           </Show>

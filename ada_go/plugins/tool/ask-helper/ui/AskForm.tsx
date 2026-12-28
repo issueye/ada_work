@@ -172,32 +172,32 @@ export default function AskForm(props: any) {
     }
   })
   return (
-    <Modal open={state.open} onChange={(v) => { state.open = v }} style={{ width: 520, padding: 0, borderRadius: 12, background: theme().elevated }}>
-      <Column style={{ gap: 0 }}>
-        <Row style={{ height: 48, padding: "0,16", justifyContent: "space-between", alignItems: "center" }}>
-          <Row style={{ gap: 8, alignItems: "center", minWidth: 0 }}>
-            <Text style={{ fontSize: 15, fontWeight: 600, color: theme().fg }}>提问</Text>
+    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[520px] p-0 rounded-[12px] bg-elevated">
+      <Column class="gap-0">
+        <Row class="h-[48px] py-0 px-4 justify-between items-center">
+          <Row class="gap-2 items-center min-w-0">
+            <Text class="text-[15px] font-semibold text-fg">提问</Text>
             <Show when={state.progress !== ''}>
-              <Text style={{ fontSize: 12, singleLine: true, color: theme().tertiary }}>{state.progress}</Text>
+              <Text class="text-[12px] truncate text-tertiary">{state.progress}</Text>
             </Show>
           </Row>
-          <Row role="button" focusable label="取消提问" onClick={cancel} style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 18, color: theme().tertiary }}>×</Text></Row>
+          <Row role="button" focusable label="取消提问" onClick={cancel} class="w-[32px] h-[32px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[18px] text-tertiary">×</Text></Row>
         </Row>
-        <Column style={{ padding: "0,16,16,16", gap: 12 }}>
-          <Text style={{ fontSize: 13, lineHeight: 1.5, color: theme().fg }}>{state.question}</Text>
+        <Column class="pt-0 px-4 pb-4 gap-3">
+          <Text class="text-[13px] leading-[1.5] text-fg">{state.question}</Text>
           <Show when={state.multi}>
-            <Text style={{ fontSize: 12, color: theme().tertiary }}>可多选:勾选多项后提交</Text>
+            <Text class="text-[12px] text-tertiary">可多选:勾选多项后提交</Text>
           </Show>
           <Show when={state.opts.length > 0}>
-            <Column style={{ gap: 6 }}>
+            <Column class="gap-1.5">
             <For each={state.opts} key={(opt) => opt.id}>
               {(opt) => (
-                <Row onClick={() => { pick(opt.id) }} style={{ gap: 10, alignItems: "center", padding: "8,10", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: picked(opt.id) ? theme().accent : theme().border, background: picked(opt.id) ? theme().fillSelected : theme().elevated, hover: { background: picked(opt.id) ? theme().fillSelected : theme().fillHover } }}>
-              <Icon name={iconFor(opt.id)} style={{ fontSize: 14, color: picked(opt.id) ? theme().accent : theme().tertiary }} />
-              <Column style={{ gap: 2, flexGrow: 1, minWidth: 0 }}>
-                <Text style={{ fontSize: 13, color: theme().fg }}>{opt.label}</Text>
+                <Row onClick={() => { pick(opt.id) }} class={() => "gap-2.5 items-center py-2 px-2.5 rounded-md border cursor-pointer" + ((picked(opt.id)) ? " border-accent" : " border-border") + ((picked(opt.id)) ? " bg-fill-selected" : " bg-elevated") + ((picked(opt.id)) ? " hover:bg-fill-selected" : " hover:bg-fill-hover")}>
+              <Icon name={iconFor(opt.id)} class={() => "text-[14px]" + ((picked(opt.id)) ? " text-accent" : " text-tertiary")} />
+              <Column class="gap-0.5 grow min-w-0">
+                <Text class="text-[13px] text-fg">{opt.label}</Text>
                 <Show when={opt.description !== ''}>
-                  <Text style={{ fontSize: 12, lineHeight: 1.4, color: theme().tertiary }}>{opt.description}</Text>
+                  <Text class="text-[12px] leading-[1.4] text-tertiary">{opt.description}</Text>
                 </Show>
               </Column>
             </Row>
@@ -209,13 +209,13 @@ export default function AskForm(props: any) {
             <TextInput placeholder="输入回答…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={next} />
           </Show>
           <Show when={state.hint !== ''}>
-            <Text style={{ fontSize: 12, color: theme().tertiary }}>{state.hint}</Text>
+            <Text class="text-[12px] text-tertiary">{state.hint}</Text>
           </Show>
           <Show when={state.error !== ''}>
-            <Text style={{ fontSize: 12, color: theme().errorText }}>{state.error}</Text>
+            <Text class="text-[12px] text-error-text">{state.error}</Text>
           </Show>
         </Column>
-        <Row style={{ padding: "12,16", justifyContent: "end", gap: 8, alignItems: "center" }}>
+        <Row class="py-3 px-4 justify-end gap-2 items-center">
           <Button onClick={cancel}>取消</Button>
           <Show when={state.step > 0}>
             <Button onClick={prev}>上一题</Button>

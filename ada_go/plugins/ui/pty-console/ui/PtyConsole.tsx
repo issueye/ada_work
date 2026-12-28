@@ -928,84 +928,84 @@ export default function PtyConsole(props: any) {
   })
   ensureStarted()
   return (
-    <Column style={{ width: "fill", height: "fill", gap: 8, padding: "12,16" }}>
-      <Row style={{ gap: 10, alignItems: "center" }}>
-        <Row style={{ width: 28, height: 28, borderRadius: 6, alignItems: "center", justifyContent: "center", background: theme().fillSelected }}><Icon name="terminal" style={{ fontSize: 15, color: theme().accentInk }} /></Row>
-        <Text style={{ fontSize: 15, fontWeight: 600, color: theme().fg }}>PTY 控制台</Text>
-        <Row style={{ width: 8, height: 8, borderRadius: 4, background: statusDot(currentInfo()) }} />
-        <Text style={{ fontSize: 12, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().tertiary }}>{headerStatus()}</Text>
+    <Column class="w-full h-full gap-2 py-3 px-4">
+      <Row class="gap-2.5 items-center">
+        <Row class="w-[28px] h-[28px] rounded-md items-center justify-center bg-fill-selected"><Icon name="terminal" class="text-[15px] text-accent-ink" /></Row>
+        <Text class="text-[15px] font-semibold text-fg">PTY 控制台</Text>
+        <Row class="w-[8px] h-[8px] rounded" style={{ background: statusDot(currentInfo()) }} />
+        <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{headerStatus()}</Text>
         <PrimaryButton onClick={() => { newSession('') }}>+ 新建会话</PrimaryButton>
         <Button onClick={toggleSSH}>{state.sshOpen ? '取消 SSH' : 'SSH 连接'}</Button>
         <Popover open={state.menuOpen} placement="bottom" onChange={onMenuChange}>
           <Button>…</Button>
-          <Column style={{ width: 210, padding: 6, gap: 2, borderRadius: 6, borderWidth: 1, borderColor: theme().border, background: theme().elevated }}>
-            <Row onClick={menuNewCwd} style={{ padding: "6,8", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 13, color: theme().fg }}>在指定目录新建…</Text></Row>
-            <Row onClick={menuRename} style={{ padding: "6,8", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 13, color: theme().fg }}>重命名当前会话…</Text></Row>
-            <Row onClick={menuSearch} style={{ padding: "6,8", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 13, color: theme().fg }}>搜索输出</Text></Row>
-            <Row onClick={menuCopy} style={{ padding: "6,8", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 13, color: theme().fg }}>复制全部输出</Text></Row>
+          <Column class="w-[210px] p-1.5 gap-0.5 rounded-md border border-border bg-elevated">
+            <Row onClick={menuNewCwd} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">在指定目录新建…</Text></Row>
+            <Row onClick={menuRename} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">重命名当前会话…</Text></Row>
+            <Row onClick={menuSearch} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">搜索输出</Text></Row>
+            <Row onClick={menuCopy} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">复制全部输出</Text></Row>
             <Show when={currentKind() === 'ssh'}>
-              <Row onClick={menuFiles} style={{ padding: "6,8", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 13, color: theme().fg }}>SFTP 文件</Text></Row>
+              <Row onClick={menuFiles} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">SFTP 文件</Text></Row>
             </Show>
             <Divider />
-            <Row onClick={menuClear} style={{ padding: "6,8", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 13, color: theme().fg }}>清空显示</Text></Row>
-            <Row onClick={menuRestart} style={{ padding: "6,8", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 13, color: theme().fg }}>重启终端</Text></Row>
-            <Row onClick={menuClose} style={{ padding: "6,8", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Text style={{ fontSize: 13, color: theme().errorText }}>关闭终端</Text></Row>
+            <Row onClick={menuClear} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">清空显示</Text></Row>
+            <Row onClick={menuRestart} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">重启终端</Text></Row>
+            <Row onClick={menuClose} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-error-text">关闭终端</Text></Row>
           </Column>
         </Popover>
       </Row>
       <Show when={state.sshOpen}>
-        <Column style={{ gap: 6, padding: "10,12", borderRadius: 6, borderWidth: 1, borderColor: theme().border, background: theme().panel }}>
-        <Row style={{ gap: 6, alignItems: "center" }}>
-          <TextInput placeholder="SSH 主机，如 192.168.1.10" value={state.sshHost} onChange={(v) => { state.sshHost = v }} style={{ flexGrow: 1 }} />
-          <TextInput placeholder="端口 22" value={state.sshPort} onChange={(v) => { state.sshPort = v }} style={{ width: 84 }} />
+        <Column class="gap-1.5 py-2.5 px-3 rounded-md border border-border bg-panel">
+        <Row class="gap-1.5 items-center">
+          <TextInput placeholder="SSH 主机，如 192.168.1.10" value={state.sshHost} onChange={(v) => { state.sshHost = v }} class="grow" />
+          <TextInput placeholder="端口 22" value={state.sshPort} onChange={(v) => { state.sshPort = v }} class="w-[84px]" />
         </Row>
-        <Row style={{ gap: 6, alignItems: "center" }}>
-          <TextInput placeholder="用户名" value={state.sshUser} onChange={(v) => { state.sshUser = v }} style={{ flexGrow: 1 }} />
-          <TextInput password placeholder="密码（不保存）" value={state.sshPass} onChange={(v) => { state.sshPass = v }} style={{ flexGrow: 1 }} />
+        <Row class="gap-1.5 items-center">
+          <TextInput placeholder="用户名" value={state.sshUser} onChange={(v) => { state.sshUser = v }} class="grow" />
+          <TextInput password placeholder="密码（不保存）" value={state.sshPass} onChange={(v) => { state.sshPass = v }} class="grow" />
           <PrimaryButton onClick={connectSSH}>连接 SSH</PrimaryButton>
         </Row>
       </Column>
       </Show>
       <Show when={state.newCwdOpen}>
-        <Row style={{ gap: 6, alignItems: "center" }}>
-        <Text style={{ fontSize: 12, color: theme().tertiary }}>本地目录</Text>
-        <TextInput placeholder="绝对路径，如 D:\work\ada_work" value={state.newCwd} onChange={(v) => { state.newCwd = v }} onSubmit={openNewCwd} style={{ flexGrow: 1 }} />
+        <Row class="gap-1.5 items-center">
+        <Text class="text-[12px] text-tertiary">本地目录</Text>
+        <TextInput placeholder="绝对路径，如 D:\work\ada_work" value={state.newCwd} onChange={(v) => { state.newCwd = v }} onSubmit={openNewCwd} class="grow" />
         <PrimaryButton onClick={openNewCwd}>新建会话</PrimaryButton>
         <Button onClick={cancelNewCwd}>取消</Button>
       </Row>
       </Show>
       <Show when={state.renameOpen}>
-        <Row style={{ gap: 6, alignItems: "center" }}>
-        <Text style={{ fontSize: 12, color: theme().tertiary }}>会话名</Text>
-        <TextInput placeholder="留空恢复目录名" value={state.renameDraft} onChange={(v) => { state.renameDraft = v }} onSubmit={saveRename} style={{ flexGrow: 1 }} />
+        <Row class="gap-1.5 items-center">
+        <Text class="text-[12px] text-tertiary">会话名</Text>
+        <TextInput placeholder="留空恢复目录名" value={state.renameDraft} onChange={(v) => { state.renameDraft = v }} onSubmit={saveRename} class="grow" />
         <PrimaryButton onClick={saveRename}>保存名称</PrimaryButton>
         <Button onClick={cancelRename}>取消</Button>
       </Row>
       </Show>
-      <Row style={{ gap: 4, alignItems: "center" }}>
+      <Row class="gap-1 items-center">
         <For each={state.sessions} key={(s) => s.id}>
           {(s) => (
-            <Row role="tab" focusable label={sessionLabel(s)} selected={s.id === state.current} onClick={() => { select(s.id) }} style={{ gap: 6, alignItems: "center", padding: "5,8", borderRadius: 6, cursor: "pointer", background: s.id === state.current ? theme().fillSelected : theme().panel, hover: { background: s.id === state.current ? theme().fillSelected : theme().fillHover } }}>
-          <Row style={{ width: 7, height: 7, borderRadius: 4, background: statusDot(s) }} />
-          <Text style={{ fontSize: 13, singleLine: true, maxWidth: 170, fontWeight: s.id === state.current ? 600 : 400, color: s.running ? theme().fg : theme().tertiary }}>{tabTitle(s)}</Text>
+            <Row role="tab" focusable label={sessionLabel(s)} selected={s.id === state.current} onClick={() => { select(s.id) }} class={() => "gap-1.5 items-center py-[5px] px-2 rounded-md cursor-pointer" + ((s.id === state.current) ? " bg-fill-selected" : " bg-panel") + ((s.id === state.current) ? " hover:bg-fill-selected" : " hover:bg-fill-hover")}>
+          <Row class="w-[7px] h-[7px] rounded" style={{ background: statusDot(s) }} />
+          <Text class={() => "text-[13px] truncate max-w-[170px]" + ((s.id === state.current) ? " font-semibold" : " font-normal") + ((s.running) ? " text-fg" : " text-tertiary")}>{tabTitle(s)}</Text>
           <Show when={state.unread[s.id] && s.id !== state.current}>
-            <Row style={{ width: 7, height: 7, borderRadius: 4, background: theme().accentInk }} />
+            <Row class="w-[7px] h-[7px] rounded bg-accent-ink" />
           </Show>
-          <Row role="button" focusable label={'关闭会话 ' + tabTitle(s)} onClick={() => { closeTab(s) }} style={{ padding: "0,2", borderRadius: 4, cursor: "pointer", hover: { background: theme().fillHover } }}><Icon name="x" style={{ fontSize: 12, color: theme().tertiary }} /></Row>
+          <Row role="button" focusable label={'关闭会话 ' + tabTitle(s)} onClick={() => { closeTab(s) }} class="py-0 px-0.5 rounded cursor-pointer hover:bg-fill-hover"><Icon name="x" class="text-[12px] text-tertiary" /></Row>
         </Row>
           )}
         </For>
-        <Row role="button" focusable label="新建会话" onClick={() => { newSession('') }} style={{ padding: "5,8", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}><Icon name="plus" style={{ fontSize: 14, color: theme().tertiary }} /></Row>
+        <Row role="button" focusable label="新建会话" onClick={() => { newSession('') }} class="py-[5px] px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Icon name="plus" class="text-[14px] text-tertiary" /></Row>
         <Spacer />
         <Show when={state.winW >= 900}>
-          <Text style={{ fontSize: 11, color: theme().tertiary }}>未读输出以圆点提示 · 重命名在 ··· 菜单</Text>
+          <Text class="text-[11px] text-tertiary">未读输出以圆点提示 · 重命名在 ··· 菜单</Text>
         </Show>
       </Row>
       <Show when={state.searchOpen}>
-        <Row style={{ gap: 6, alignItems: "center" }}>
-        <Icon name="search" style={{ fontSize: 14, color: theme().tertiary }} />
-        <TextInput placeholder="搜索输出（只显示命中行并高亮）" value={state.searchQuery} onChange={(v) => { state.searchQuery = v }} style={{ flexGrow: 1 }} />
-        <Text style={{ fontSize: 12, color: theme().tertiary }}>
+        <Row class="gap-1.5 items-center">
+        <Icon name="search" class="text-[14px] text-tertiary" />
+        <TextInput placeholder="搜索输出（只显示命中行并高亮）" value={state.searchQuery} onChange={(v) => { state.searchQuery = v }} class="grow" />
+        <Text class="text-[12px] text-tertiary">
           {searchCount()}
            行命中
         </Text>
@@ -1013,21 +1013,21 @@ export default function PtyConsole(props: any) {
       </Row>
       </Show>
       <Show when={state.error !== ''}>
-        <Text style={{ fontSize: 12, color: theme().errorText }}>{state.error}</Text>
+        <Text class="text-[12px] text-error-text">{state.error}</Text>
       </Show>
-      <Row style={{ flexGrow: 1, flexBasis: 0, minHeight: 0, gap: 10, alignItems: "stretch" }}>
-        <Column style={{ flexGrow: 1, flexBasis: 0, minWidth: 0, borderRadius: 6, padding: "8,12", background: VT_DEFAULT_BG }}>
-          <ScrollView scrollKey={outputScrollKey()} followEnd style={{ flexGrow: 1, minHeight: 0 }}>
-            <Column style={{ gap: 0 }}>
+      <Row class="grow basis-0 min-h-0 gap-2.5 items-stretch">
+        <Column class="grow basis-0 min-w-0 rounded-md py-2 px-3" style={{ background: VT_DEFAULT_BG }}>
+          <ScrollView scrollKey={outputScrollKey()} followEnd class="grow min-h-0">
+            <Column class="gap-0">
               <Show when={outputHint() !== ''}>
-                <Text style={{ fontSize: 12, color: "#9b9ba2" }}>{outputHint()}</Text>
+                <Text class="text-[12px] text-[#9b9ba2]">{outputHint()}</Text>
               </Show>
               <For each={lines()} key={(line) => line.key}>
                 {(line) => (
-                  <Row style={{ height: 18, alignItems: "center", gap: 0 }}>
+                  <Row class="h-[18px] items-center gap-0">
                 <For each={line.runs} key={(run) => ri}>
                   {(run, ri) => (
-                    <Row style={{ height: 18, alignItems: "center", minWidth: run.text === ' ' ? 8 : 0, background: run.bg }}><Text style={{ fontFamily: "monospace", fontSize: 13, singleLine: true, color: run.fg, fontWeight: (run.bold ? 700 : 400), italic: run.italic, underline: run.underline }}>{run.text}</Text></Row>
+                    <Row class={() => "h-[18px] items-center" + ((run.text === ' ') ? " min-w-[8px]" : " min-w-0")} style={{ background: run.bg }}><Text class={() => "text-[13px] truncate" + ((run.bold) ? " font-bold" : " font-normal") + ((run.italic) ? " italic" : " not-italic") + ((run.underline) ? " underline" : " no-underline")} style={{ fontFamily: "monospace", color: run.fg }}>{run.text}</Text></Row>
                   )}
                 </For>
               </Row>
@@ -1037,32 +1037,32 @@ export default function PtyConsole(props: any) {
           </ScrollView>
         </Column>
         <Show when={currentKind() === 'ssh' && state.sftpOpen}>
-          <Column style={{ width: 300, minHeight: 0, gap: 6, padding: "10,12", borderRadius: 6, borderWidth: 1, borderColor: theme().border, background: theme().panel }}>
-          <Row style={{ gap: 6, alignItems: "center" }}>
-            <Text style={{ fontSize: 13, fontWeight: 600, color: theme().fg }}>SFTP 文件</Text>
+          <Column class="w-[300px] min-h-0 gap-1.5 py-2.5 px-3 rounded-md border border-border bg-panel">
+          <Row class="gap-1.5 items-center">
+            <Text class="text-[13px] font-semibold text-fg">SFTP 文件</Text>
             <Spacer />
             <Button onClick={toggleFiles}>关闭</Button>
           </Row>
-          <Row style={{ gap: 6, alignItems: "center" }}>
+          <Row class="gap-1.5 items-center">
             <Button onClick={sftpParent}>上级</Button>
-            <TextInput placeholder="远程目录路径" value={state.sftpPath} onChange={(v) => { state.sftpPath = v }} onSubmit={sftpReload} style={{ flexGrow: 1 }} />
+            <TextInput placeholder="远程目录路径" value={state.sftpPath} onChange={(v) => { state.sftpPath = v }} onSubmit={sftpReload} class="grow" />
             <Button onClick={sftpReload}>加载</Button>
           </Row>
           <Show when={state.sftpMsg !== ''}>
-            <Text style={{ fontSize: 11, color: sftpMsgColor() }}>{state.sftpMsg}</Text>
+            <Text class="text-[11px]" style={{ color: sftpMsgColor() }}>{state.sftpMsg}</Text>
           </Show>
-          <ScrollView style={{ maxHeight: 180, minHeight: 0 }}>
-            <Column style={{ gap: 2 }}>
+          <ScrollView class="max-h-[180px] min-h-0">
+            <Column class="gap-0.5">
               <Show when={state.sftpLoaded && state.sftpEntries.length === 0}>
-                <Text style={{ fontSize: 12, color: theme().tertiary, padding: 4 }}>此目录没有文件。</Text>
+                <Text class="text-[12px] text-tertiary p-1">此目录没有文件。</Text>
               </Show>
               <For each={state.sftpEntries} key={(e) => e.name}>
                 {(e) => (
-                  <Row role="button" focusable label={sftpEntryLabel(e)} onClick={() => { sftpClick(e) }} style={{ gap: 6, alignItems: "center", padding: "4,6", borderRadius: 6, cursor: "pointer", hover: { background: theme().fillHover } }}>
-                <Icon name={e.isDir ? 'folder' : 'file'} style={{ fontSize: 13, color: e.isDir ? theme().accentInk : theme().tertiary }} />
-                <Text style={{ fontSize: 12, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().fg }}>{e.name}</Text>
+                  <Row role="button" focusable label={sftpEntryLabel(e)} onClick={() => { sftpClick(e) }} class="gap-1.5 items-center py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-hover">
+                <Icon name={e.isDir ? 'folder' : 'file'} class={() => "text-[13px]" + ((e.isDir) ? " text-accent-ink" : " text-tertiary")} />
+                <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{e.name}</Text>
                 <Show when={!e.isDir}>
-                  <Text style={{ fontSize: 11, color: theme().tertiary }}>{formatBytes(e.size)}</Text>
+                  <Text class="text-[11px] text-tertiary">{formatBytes(e.size)}</Text>
                 </Show>
               </Row>
                 )}
@@ -1070,29 +1070,29 @@ export default function PtyConsole(props: any) {
             </Column>
           </ScrollView>
           <Divider />
-          <Row style={{ gap: 6, alignItems: "center" }}>
-            <Text style={{ fontSize: 12, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().fg }}>{state.sftpFile === '' ? '点选文件后在此编辑' : state.sftpFile}</Text>
+          <Row class="gap-1.5 items-center">
+            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{state.sftpFile === '' ? '点选文件后在此编辑' : state.sftpFile}</Text>
             <Show when={sftpDirty()}>
-              <Row style={{ width: 7, height: 7, borderRadius: 4, background: theme().accentInk }} />
+              <Row class="w-[7px] h-[7px] rounded bg-accent-ink" />
             </Show>
             <Show when={sftpDirty()}>
-              <Text style={{ fontSize: 11, color: theme().tertiary }}>未保存</Text>
+              <Text class="text-[11px] text-tertiary">未保存</Text>
             </Show>
           </Row>
-          <ScrollView style={{ flexGrow: 1, minHeight: 0 }}>
-            <Column style={{ gap: 4 }}>
+          <ScrollView class="grow min-h-0">
+            <Column class="gap-1">
               <For each={state.sftpLines} key={(line) => line.n}>
                 {(line) => (
-                  <Row style={{ gap: 6, alignItems: "center" }}>
-                <Text style={{ fontSize: 11, width: 28, color: theme().tertiary }}>{line.n}</Text>
-                <TextInput placeholder=" " value={line.text} onChange={(v) => { line.text = v }} style={{ flexGrow: 1 }} />
-                <Row role="button" focusable label={'删除第 ' + line.n + ' 行'} onClick={() => { sftpRemoveLine(line) }} style={{ padding: "2,4", borderRadius: 4, cursor: "pointer", hover: { background: theme().fillHover } }}><Icon name="x" style={{ fontSize: 12, color: theme().tertiary }} /></Row>
+                  <Row class="gap-1.5 items-center">
+                <Text class="text-[11px] w-[28px] text-tertiary">{line.n}</Text>
+                <TextInput placeholder=" " value={line.text} onChange={(v) => { line.text = v }} class="grow" />
+                <Row role="button" focusable label={'删除第 ' + line.n + ' 行'} onClick={() => { sftpRemoveLine(line) }} class="py-0.5 px-1 rounded cursor-pointer hover:bg-fill-hover"><Icon name="x" class="text-[12px] text-tertiary" /></Row>
               </Row>
                 )}
               </For>
             </Column>
           </ScrollView>
-          <Row style={{ gap: 6, alignItems: "center" }}>
+          <Row class="gap-1.5 items-center">
             <Button onClick={sftpAddLine}>加一行</Button>
             <Show when={sftpDirty()}>
               <Button onClick={sftpRestore}>还原</Button>
@@ -1103,38 +1103,38 @@ export default function PtyConsole(props: any) {
             </Show>
           </Row>
           <Divider />
-          <Text style={{ fontSize: 12, fontWeight: 600, color: theme().fg }}>上传 / 下载</Text>
+          <Text class="text-[12px] font-semibold text-fg">上传 / 下载</Text>
           <TextInput placeholder="本机路径，如 D:\downloads\file.txt" value={state.sftpLocalPath} onChange={(v) => { state.sftpLocalPath = v }} />
           <TextInput placeholder="上传后的远程文件名（留空用本机文件名）" value={state.sftpUploadName} onChange={(v) => { state.sftpUploadName = v }} />
-          <Row style={{ gap: 6, alignItems: "center" }}>
+          <Row class="gap-1.5 items-center">
             <Button onClick={sftpDownload}>下载选中文件</Button>
             <Button onClick={sftpUpload}>上传到当前目录</Button>
           </Row>
         </Column>
         </Show>
       </Row>
-      <Row style={{ gap: 8, alignItems: "center" }}>
-        <Text style={{ fontSize: 14, fontWeight: 600, color: theme().accentInk }}>›</Text>
-        <TextInput placeholder="输入命令，Tab 补全 · ↑↓ 历史 · 粘贴多行先确认" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} style={{ flexGrow: 1 }} />
+      <Row class="gap-2 items-center">
+        <Text class="text-[14px] font-semibold text-accent-ink">›</Text>
+        <TextInput placeholder="输入命令，Tab 补全 · ↑↓ 历史 · 粘贴多行先确认" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
         <PrimaryButton onClick={send}>发送</PrimaryButton>
       </Row>
-      <Row style={{ gap: 4, alignItems: "center" }}>
-        <Row role="button" focusable label="Tab 补全" onClick={chipTab} style={{ padding: "4,8", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: theme().border, background: theme().panel, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 12, color: theme().fg }}>Tab 补全</Text></Row>
-        <Row role="button" focusable label="↑ 历史" onClick={chipUp} style={{ padding: "4,8", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: theme().border, background: theme().panel, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 12, color: theme().fg }}>↑ 历史</Text></Row>
-        <Row role="button" focusable label="↓" onClick={chipDown} style={{ padding: "4,8", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: theme().border, background: theme().panel, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 12, color: theme().fg }}>↓</Text></Row>
-        <Text style={{ fontSize: 12, color: theme().tertiary }}>|</Text>
-        <Row role="button" focusable label="Ctrl+C" onClick={ctrlC} style={{ padding: "4,8", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: theme().border, background: theme().panel, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 12, color: theme().fg }}>Ctrl+C</Text></Row>
-        <Row role="button" focusable label="Ctrl+A" onClick={ctrlA} style={{ padding: "4,8", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: theme().border, background: theme().panel, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 12, color: theme().fg }}>Ctrl+A</Text></Row>
-        <Row role="button" focusable label="Ctrl+E" onClick={ctrlE} style={{ padding: "4,8", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: theme().border, background: theme().panel, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 12, color: theme().fg }}>Ctrl+E</Text></Row>
-        <Row role="button" focusable label="Ctrl+U" onClick={ctrlU} style={{ padding: "4,8", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: theme().border, background: theme().panel, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 12, color: theme().fg }}>Ctrl+U</Text></Row>
-        <Row role="button" focusable label="Ctrl+K" onClick={ctrlK} style={{ padding: "4,8", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: theme().border, background: theme().panel, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 12, color: theme().fg }}>Ctrl+K</Text></Row>
-        <Row role="button" focusable label="Ctrl+L" onClick={ctrlL} style={{ padding: "4,8", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: theme().border, background: theme().panel, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 12, color: theme().fg }}>Ctrl+L</Text></Row>
-        <Row role="button" focusable label="Ctrl+D" onClick={ctrlD} style={{ padding: "4,8", borderRadius: 6, borderWidth: 1, cursor: "pointer", borderColor: theme().border, background: theme().panel, hover: { background: theme().fillHover } }}><Text style={{ fontSize: 12, color: theme().fg }}>Ctrl+D</Text></Row>
+      <Row class="gap-1 items-center">
+        <Row role="button" focusable label="Tab 补全" onClick={chipTab} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Tab 补全</Text></Row>
+        <Row role="button" focusable label="↑ 历史" onClick={chipUp} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">↑ 历史</Text></Row>
+        <Row role="button" focusable label="↓" onClick={chipDown} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">↓</Text></Row>
+        <Text class="text-[12px] text-tertiary">|</Text>
+        <Row role="button" focusable label="Ctrl+C" onClick={ctrlC} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+C</Text></Row>
+        <Row role="button" focusable label="Ctrl+A" onClick={ctrlA} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+A</Text></Row>
+        <Row role="button" focusable label="Ctrl+E" onClick={ctrlE} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+E</Text></Row>
+        <Row role="button" focusable label="Ctrl+U" onClick={ctrlU} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+U</Text></Row>
+        <Row role="button" focusable label="Ctrl+K" onClick={ctrlK} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+K</Text></Row>
+        <Row role="button" focusable label="Ctrl+L" onClick={ctrlL} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+L</Text></Row>
+        <Row role="button" focusable label="Ctrl+D" onClick={ctrlD} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+D</Text></Row>
       </Row>
-      <Row style={{ gap: 8, alignItems: "center" }}>
-        <Text style={{ fontSize: 11, singleLine: true, flexGrow: 1, flexBasis: 0, minWidth: 0, color: theme().tertiary }}>{statusBarLeft()}</Text>
+      <Row class="gap-2 items-center">
+        <Text class="text-[11px] truncate grow basis-0 min-w-0 text-tertiary">{statusBarLeft()}</Text>
         <Show when={state.winW >= 900}>
-          <Text style={{ fontSize: 11, color: theme().tertiary }}>搜索/复制/清空/重启/关闭收进 ··· 菜单</Text>
+          <Text class="text-[11px] text-tertiary">搜索/复制/清空/重启/关闭收进 ··· 菜单</Text>
         </Show>
       </Row>
       <AlertDialog title={closeDialogTitle()} message="将结束该会话中正在运行的程序。关闭后进程和未保存的输出都不可恢复。" buttons="取消,关闭终端" open={state.confirmClose} onChange={(v) => { state.confirmClose = v }} onAction={closeConfirmed} />

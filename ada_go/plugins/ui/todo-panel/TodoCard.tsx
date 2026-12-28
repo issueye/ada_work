@@ -76,48 +76,48 @@ export default function TodoCard(props: any) {
     条件必须写在内层:编译器不允许根元素带 a-if(a-if 会替换掉整个根)。 */
     /* 停靠右侧:展开显示完整任务列表;收起只保留一枚靠右的 36×36 图标,
     图标颜色随进度/进行中状态变化。 */
-    <Column style={{ gap: 0, width: "100%", alignItems: "end" }}>
+    <Column class="gap-0 w-[100%] items-end">
       <Show when={state.total > 0}>
-        <Column style={{ gap: 0, width: "100%", alignItems: "end" }}>
+        <Column class="gap-0 w-[100%] items-end">
         <Show when={state.open}>
-          <Column style={{ width: "100%", gap: 0, borderRadius: 6, overflow: "clip", borderWidth: 1, borderColor: theme().border, background: theme().elevated, shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
-          <Row onClick={toggle} style={{ padding: "10,12,10,12", gap: 6, alignItems: "center", cursor: "pointer", background: theme().elevated, hover: { background: theme().fillHover } }}>
-            <Icon name="list-todo" style={{ fontSize: 14, color: theme().muted }} />
-            <Text style={{ fontSize: 12, fontWeight: 600, color: theme().muted }}>任务</Text>
+          <Column class="w-[100%] gap-0 rounded-md overflow-clip border border-border bg-elevated" style={{ shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
+          <Row onClick={toggle} class="py-2.5 px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">
+            <Icon name="list-todo" class="text-[14px] text-muted" />
+            <Text class="text-[12px] font-semibold text-muted">任务</Text>
             <Show when={state.title !== ''}>
-              <Text style={{ fontSize: 12, flexGrow: 1, singleLine: true, minWidth: 0, color: theme().tertiary }}>{state.title}</Text>
+              <Text class="text-[12px] grow truncate min-w-0 text-tertiary">{state.title}</Text>
             </Show>
-            <Text style={{ fontSize: 12, color: progressColor() }}>{state.progress}</Text>
-            <Icon name="chevron-down" style={{ fontSize: 12, color: theme().tertiary }} />
+            <Text class="text-[12px]" style={{ color: progressColor() }}>{state.progress}</Text>
+            <Icon name="chevron-down" class="text-[12px] text-tertiary" />
           </Row>
-          <Divider style={{ color: theme().divider }} />
+          <Divider class="text-divider" />
           <Show when={state.open}>
-            <ScrollView style={{ maxHeight: 200 }}>
-            <Column style={{ gap: 6, padding: 12 }}>
+            <ScrollView class="max-h-[200px]">
+            <Column class="gap-1.5 p-3">
               <For each={state.steps} key={(step) => step.content}>
                 {(step) => (
-                  <Row style={{ gap: 8, alignItems: "start" }}>
+                  <Row class="gap-2 items-start">
                 <Show when={step.status !== 'in_progress'}>
-                  <Icon name={stepIcon(step.status)} style={{ fontSize: 13, color: stepColor(step.status) }} />
+                  <Icon name={stepIcon(step.status)} class="text-[13px]" style={{ color: stepColor(step.status) }} />
                 </Show>
                 <Show when={step.status === 'in_progress'}>
-                  <Icon name="circle-dot" style={{ fontSize: 13, color: stepColor(step.status) }} />
+                  <Icon name="circle-dot" class="text-[13px]" style={{ color: stepColor(step.status) }} />
                 </Show>
-                <Text style={{ fontSize: 12, flexGrow: 1, lineHeight: 1.45, color: stepTextColor(step.status) }}>{step.content}</Text>
+                <Text class="text-[12px] grow leading-[1.45]" style={{ color: stepTextColor(step.status) }}>{step.content}</Text>
                 <Show when={step.priority === 'high'}>
-                  <Text style={{ fontSize: 12, color: theme().warningText }}>高</Text>
+                  <Text class="text-[12px] text-warning-text">高</Text>
                 </Show>
               </Row>
                 )}
               </For>
-              <Spacer style={{ height: 10 }} />
+              <Spacer class="h-[10px]" />
             </Column>
           </ScrollView>
           </Show>
         </Column>
         </Show>
         <Show when={!state.open}>
-          <Row onClick={toggle} style={{ width: 36, height: 36, borderRadius: 6, alignItems: "center", justifyContent: "center", cursor: "pointer", borderWidth: 1, borderColor: theme().border, background: theme().elevated, hover: { background: theme().fillHover } }}><Icon name="list-todo" style={{ fontSize: 16, color: theme().muted }} /></Row>
+          <Row onClick={toggle} class="w-[36px] h-[36px] rounded-md items-center justify-center cursor-pointer border border-border bg-elevated hover:bg-fill-hover"><Icon name="list-todo" class="text-[16px] text-muted" /></Row>
         </Show>
       </Column>
       </Show>
