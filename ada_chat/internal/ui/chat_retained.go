@@ -302,7 +302,7 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 			row.StatusLabel = robotStatusLabel(sess, m)
 			row.HasSubs = len(subagentViewsOfMessage(sess.ID, m, time.Now())) > 0
 		} else if m.Report != nil {
-			row.Report = u.reportSnapOf(m)
+			row.Report = u.reportSnapOf(sess, m)
 		} else {
 			row.FinalText, row.HasFinal = finalTextOf(m)
 		}

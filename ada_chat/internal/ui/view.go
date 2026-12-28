@@ -425,6 +425,11 @@ type UI struct {
 	// 查看的文件（记忆批 D 可发现性）；默认收起，顶栏「工作台」展开。
 	workbenchOpen bool
 	workbenchFile string
+	// workbenchPreview 是「在工作台中预览」的非四文件覆盖态:
+	// 绝对路径,面板只读渲染该文件;选四文件页签即清空。
+	// workbenchRaw 是渲染/原文切换(默认渲染,deliverable 同)。
+	workbenchPreview string
+	workbenchRaw     bool
 	// capsTab 是能力抽屉里选中的标签页：0 工具、1 技能、2 插件。
 	capsTab int
 	// capsQuery 是能力抽屉的即时筛选词；不改变条目本身，只收窄当前视图。

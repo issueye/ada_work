@@ -62,8 +62,10 @@ func markdownSegmentRetained(tk *ui.Signal[*theme.Tokens], src string, p markdow
 			LoadImage: p.LoadImage,
 		}
 		if p.OnLink != nil {
-			onLink := p.OnLink
-			opts.OnLink = func(url string) bool { onLink(url); return true }
+			opts.OnLink = p.OnLink
+		}
+		if p.LinkMenu != nil {
+			opts.LinkMenu = p.LinkMenu
 		}
 		mmd.View(src, opts)
 	})
@@ -87,8 +89,10 @@ func markdownStreamRetained(tk *ui.Signal[*theme.Tokens], src *ui.Signal[string]
 			LoadImage: p.LoadImage,
 		}
 		if p.OnLink != nil {
-			onLink := p.OnLink
-			opts.OnLink = func(url string) bool { onLink(url); return true }
+			opts.OnLink = p.OnLink
+		}
+		if p.LinkMenu != nil {
+			opts.LinkMenu = p.LinkMenu
 		}
 		mmd.Stream(src, done, opts)
 	})

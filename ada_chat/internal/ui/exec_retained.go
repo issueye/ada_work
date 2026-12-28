@@ -30,10 +30,12 @@ type foldSnap struct {
 	Lines   []string
 }
 
-// reportSnap 是对话区极简汇报快照:只结论/待办/风险进对话,
-// 其余段(核对/验证/改动/产物/插件段/用量)只在详情弹窗折算。
+// reportSnap 是对话区极简汇报快照:结论/产出文件清单/待办/
+// 风险进对话,其余段(核对/验证/改动/插件段/用量)只在
+// 详情弹窗折算。Conclusion 已把产出文件名链成 ada-file:N。
 type reportSnap struct {
 	Conclusion string
+	Outputs    []outputFileSnap
 	Todos      []string
 	RiskLines  []string
 }
@@ -47,13 +49,22 @@ func (u *UI) foldSnapOf(m *app.Message, section, title, summary string,
 	}
 }
 
-func (u *UI) reportSnapOf(m *app.Message) *reportSnap {
+func (u *UI) reportSnapOf(sess *app.Session, m *app.Message) *reportSnap {
 	r := m.Report
 	if r == nil {
 		return nil
 	}
+	workspace, workbench := "", ""
+	if bot := u.botForSession(sess); bot != nil {
+		workspace = u.App.EffectiveWorkspace(bot)
+	}
+	if sess != nil {
+		workbench = u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
+	}
+	outputs := outputFilesOf(r, workspace, workbench)
 	return &reportSnap{
-		Conclusion: reportConclusionText(r),
+		Conclusion: linkifyConclusion(reportConclusionText(r), outputs),
+		Outputs:    outputs,
 		Todos:      reportTodos(r),
 		RiskLines:  reportRiskLines(r, m),
 	}
@@ -151,7 +162,7 @@ func (br *transcriptBridge) robotAssistantRetained(u *UI, row messageSnap) {
 	case row.Streaming:
 		br.robotStatusRowRetained(u, row)
 	case row.Report != nil:
-		br.robotConclusionRetained(row)
+		br.robotConclusionRetained(u, row)
 	default:
 		br.finalTextRetained(row)
 	}
@@ -170,9 +181,10 @@ func (br *transcriptBridge) robotAssistantRetained(u *UI, row messageSnap) {
 	}
 }
 
-// robotConclusionRetained 是完成后的极简结论:结论一段无标题,
-// 待办一行、风险逐行(用户要行动的留在对话),其余进详情。
-func (br *transcriptBridge) robotConclusionRetained(row messageSnap) {
+// robotConclusionRetained 是完成后的极简结论:结论一段无标题
+// (产出文件名内联链接,单击打开/右键文件菜单)+产出文件
+// 清单+待办一行、风险逐行(用户要行动的留在对话),其余进详情。
+func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 	tk := br.Tk
 	snap := row.Report
 	if snap == nil {
@@ -182,8 +194,9 @@ func (br *transcriptBridge) robotConclusionRetained(row messageSnap) {
 		s.Justify(s.Start)).Children(func() {
 		if snap.Conclusion != "" {
 			markdownRetained(tk, snap.Conclusion,
-				markdownProps{Variant: markdownChat})
+				u.conclusionProps(br.hostCtx, snap.Outputs))
 		}
+		br.outputListRetained(u, row.ID, snap.Outputs)
 		if len(snap.Todos) > 0 {
 			ui.Row().Style(s.Gap(spaceLG), s.Align(s.Start),
 				s.Width(s.Fill)).Children(func() {

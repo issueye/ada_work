@@ -34,9 +34,12 @@ type markdownProps struct {
 	MarginMultiple        float32
 	LineHeight            float32
 	FullFeaturedCodeBlock bool
-	OnLink                func(url string)
-	LoadImage             func(url string) (ui.ImageSource, error)
-	Animated              bool
-	Smoothing             markdownSmoothing
-	Granularity           markdownGranularity
+	// OnLink 返回 true 表示已处理(抑制 markdown 默认打开);
+	// LinkMenu 是链接右键菜单(文件引用菜单,自绘)。
+	OnLink      func(url string) bool
+	LinkMenu    func(m *ui.Menu, url string)
+	LoadImage   func(url string) (ui.ImageSource, error)
+	Animated    bool
+	Smoothing   markdownSmoothing
+	Granularity markdownGranularity
 }
