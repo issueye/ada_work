@@ -414,6 +414,8 @@ type UI struct {
 	// 在插件列表页高亮的那一行(空串表示不高亮)。
 	pluginTrayUp    bool
 	pluginTrayFocus string
+	// pluginTrayRetained 是插件托盘+右侧插件抽屉的真保留式桥(批 E)。
+	pluginTrayRetained *pluginTrayBridge
 	// pluginTechOpen 记录插件列表里哪些行明确展开了槽位/能力技术详情；
 	// 默认收起，从托盘点进的那一行仍自动展开以便对照。
 	pluginTechOpen map[string]bool

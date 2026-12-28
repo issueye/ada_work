@@ -1,11 +1,9 @@
 package ui
 
 import (
+	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
 	"github.com/issueye/ada_t/plugin"
-	"ada_chat/internal/lobe/display"
-	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui/kit"
@@ -87,44 +85,4 @@ func (u *UI) pluginPageIdentity(owner string) (string, *mui.SVG) {
 		}
 	}
 	return title, pluginGlyph(owner, name)
-}
-
-// pluginDrawer 画占用 drawer.right 的插件的抽屉。
-//
-// 与子代理抽屉同一形态:右侧滑出、不铺遮罩、不抢主对话输入。关闭入口由宿主
-// 提供(标题栏 Onevra 图标按钮),插件也可以自己 emitHost("drawer.close")。
-func (u *UI) pluginDrawer(c *mui.Context) {
-	if u.Plugins == nil {
-		return
-	}
-	owner := u.Plugins.DrawerOwner()
-	if owner == "" || !u.hasPluginSlot(plugins.SlotDrawerRight) {
-		return
-	}
-	tk := theme.TokensOf(c)
-	mui.Overlay(c, func() {
-		panel := mui.Box(c).Absolute().Top(TitleBarHeight).Right(0).Bottom(0).
-			WidthPercent(50).MinWidth(440).MaxWidth(600).
-			Background(tk.BgElevated).TextColor(tk.Text).FontSize(tk.FontSize)
-		panel.OnClick(func() {}) // 吃掉面板空白处的点击,不让它落到主对话
-		panel.Border(1, tk.BorderSecondary)
-		panel.Children(func() {
-			mui.Row(c).Height(36).Shrink(0).Padding(0, space10).Gap(spaceMD).
-				AlignItems(mui.Center).Children(func() {
-				title, icon := u.pluginPageIdentity(owner)
-				mui.Icon(c, icon).FontSize(14).TextColor(tk.TextSecondary)
-				kit.Text(c, title, display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
-				mui.Row(c).Grow(1).Basis(0).Children(func() {})
-				if kit.ActionIcon(c, lucide.X(), small("关闭插件抽屉")).Clicked() {
-					u.Plugins.CloseDrawer()
-					c.Invalidate()
-					return
-				}
-			})
-			mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-			mui.Column(c).Grow(1).Basis(0).MinHeight(0).Padding(space10).Children(func() {
-				u.pluginSlot(c, plugins.SlotDrawerRight)
-			})
-		})
-	})
 }
