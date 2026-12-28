@@ -671,6 +671,11 @@ func (e Element) KeyID() string {
 	return e.n.key
 }
 
+// MarkSpinnerActive 标记本帧有 retained 子树里的 Spinner:
+// 与 Spinner 同口径,FramePending 据此持续请求帧;retained 页
+// 自绘 ui.Spinner 时在 mui 帧折算处调用。
+func (c *Context) MarkSpinnerActive() { c.spinnerActive = true }
+
 // Spinner 挂 beta 原生加载指示。
 func Spinner(c *Context, size float32) Element {
 	c.spinnerActive = true

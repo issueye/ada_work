@@ -5,9 +5,10 @@ package ui
 import (
 	"strings"
 
-	mui "ada_chat/internal/mui"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+
+	"github.com/Cyenoch/mygoicons/lucide"
 )
 
 // tonedIcon 画细线图标,无色块底衬(去 AI 味)。
@@ -17,13 +18,6 @@ func tonedIcon(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, size float32) {
 	})
 }
 
-// userAvatar 是用户自己的图标:灰色细线人像。
-func userAvatar(c *mui.Context, tk *theme.Tokens, size float32) {
-	tonedIcon(c, tk, lucide.UserRound(), size)
-}
-
-// pluginGlyphs 为已知内置插件配一枚语义图标;未登记的第三方插件回落到拼图。
-// 键是 plugin.json 的 id;只影响展示,不参与插件契约。
 var pluginGlyphs = map[string]*mui.SVG{
 	"todo-panel":       lucide.ListTodo(),
 	"bus-panel":        lucide.Network(),

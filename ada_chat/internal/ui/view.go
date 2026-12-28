@@ -16,6 +16,7 @@ import (
 	"ada_chat/internal/design"
 	"ada_chat/internal/memory"
 	"ada_chat/internal/plugins"
+
 	adaplugin "github.com/issueye/ada_go_v2/platform/plugin"
 )
 
@@ -350,6 +351,9 @@ type UI struct {
 	// botDialogRetained 是机器人新建/编辑/移除弹窗真保留式桥
 	// (批 E 第四轮,见 bots_retained.go)。
 	botDialogRetained *botDialogBridge
+	// sidebarRetained 是侧栏+图标轨真保留式桥(批 E 第四轮,
+	// 见 sidebar_retained.go)。
+	sidebarRetained *sidebarBridge
 
 	dirPicking bool
 	pickDir    func() (string, error)

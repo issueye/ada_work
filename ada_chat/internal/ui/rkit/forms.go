@@ -51,11 +51,12 @@ func input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeh
 // SearchInput 是带放大镜前缀的搜索框(kit.Input Prefix 对应件):
 // 输入框占满容器(左内边距让出图标位),图标叠加在左;容器只承载
 // 边框/底色,标签与焦点都在输入框本身,整框点击即聚焦。
-func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, onChange func()) {
+func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, onChange func()) ui.Element {
 	if label == "" {
 		label = placeholder
 	}
-	ui.Row().Style(
+	var input ui.Element
+	ui.Row().Label(label).Style(
 		s.Height(32), s.Radius(6), s.Align(s.Center),
 		s.Grow(1), s.MinWidth(0), s.Position(s.Relative),
 		s.Dynamic(func() s.Attr {
@@ -69,7 +70,7 @@ func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, 
 			)
 		}),
 	).Children(func() {
-		ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange).Label(label).Style(
+		input = ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange).Label(label).Style(
 			s.Grow(1), s.MinWidth(0), s.FontSize(13), s.Height(30),
 			s.PaddingLeft(34), s.PaddingRight(10),
 			Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }),
@@ -79,6 +80,7 @@ func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, 
 			s.Position(s.Absolute), s.Left(10), s.Top(9),
 			Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 	})
+	return input
 }
 
 // TextArea 是多行输入框,行数范围同 kit.TextArea 的 Lines。
@@ -136,7 +138,7 @@ func FieldRow(tk *ui.Signal[*theme.Tokens], label, desc string, required bool, c
 					Fg(tk, func(t *theme.Tokens) s.Color { return t.TextDescription }))
 			}
 		})
-		ui.Column().Style(s.Width(300), s.NoShrink(true),
+		ui.Column().Style(s.Width(300), s.MaxWidth(s.Percent(54)),
 			s.Padding(style.Pad(design.SpaceXL, 0))).Children(control)
 	})
 }

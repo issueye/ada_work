@@ -24,10 +24,10 @@ import (
 	"ada_chat/internal/lobe/overlay"
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
+
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/issueye/ada_t/plugin"
 
-	"ada_chat/internal/design"
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui/kit"
 )
@@ -205,32 +205,6 @@ func (u *UI) pluginTrayFooter(c *mui.Context, tk *theme.Tokens, n int) {
 				display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
 		}
 	})
-}
-
-// pluginTrayButton 是侧栏底部、用户区上方的入口按钮。
-func (u *UI) pluginTrayButton(c *mui.Context, tk *theme.Tokens) {
-	n := 0
-	if u.Plugins != nil {
-		n = len(u.Plugins.Plugins())
-	}
-	// 与用户行同样的内边距,两行左边缘对齐;Grow 让整行都能点。
-	b := mui.ButtonBase(c).Label("插件").Row().Gap(spaceLG).AlignItems(mui.Center).
-		Grow(1).Basis(0).MinWidth(0).MinHeight(28).Padding(spaceSM, spaceSM, spaceSM, spaceMD).
-		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-	if u.pluginTrayUp {
-		b.Background(design.SelectedSurface(tk))
-	} else if b.Hovered() {
-		b.Background(design.HoverSurface(tk))
-	}
-	b.Children(func() {
-		mui.Icon(c, lucide.Puzzle()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)
-		mui.Text(c, "插件").FontSize(13).TextColor(tk.Text).SingleLine().Grow(1).Basis(0).MinWidth(0)
-		mui.Text(c, strconv.Itoa(n)).FontSize(fontCaption).TextColor(tk.TextTertiary)
-		mui.Icon(c, lucide.ChevronRight()).FontSize(14).TextColor(tk.TextTertiary).Shrink(0)
-	})
-	if b.Clicked() {
-		u.pluginTrayUp = !u.pluginTrayUp
-	}
 }
 
 // trayPlugins 返回抽屉里要展示的插件:已装载的那些，按稳定 ID 排序。完整

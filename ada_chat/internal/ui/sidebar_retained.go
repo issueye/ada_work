@@ -1,0 +1,1673 @@
+package ui
+
+// 侧栏+窄窗图标轨真保留式(批 E 第四轮):品牌行/新建区(无
+// 文字模式 switch)/搜索(高亮片段)/机器人区(botSection 扁平
+// 行)/会话行/页脚入口/用户菜单浮层/图标轨/轨搜索浮层全部
+// retained 自绘。mui 帧只折算快照推送:机器人与会话扁平成
+// 一列行进 For(分组头/机器人行/会话行/展开行同列),未变行
+// 复用;右键菜单走原生 ui.Menu 自绘(图标/Danger/禁用),
+// 动作回调宿主 botMenuAction/sessionMenuAction。侧栏宽度拖拽
+// 是右缘手柄 OnPointer 自绘(DraggablePanel 原件并无手柄,
+// 只是定宽容器),夹在 sidebarMin/Max。
+//
+// 状态真相仍在宿主:query/createMode/botCollapsed/botExpanded/
+// archiveOpen/userMenu/railSearch/sidebarWidth;快照单向推送,
+// 动作写回宿主 + Invalidate,不双写。
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/design"
+	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/ui/rkit"
+)
+
+// menuItemSnap 是右键菜单一项的快照(图标以名字折算,构建菜单
+// 时查表;插件贡献项 key 为 plugin:N,动作时按序回查)。
+type menuItemSnap struct {
+	Key, Label, Icon string
+	Danger, Disabled bool
+	Divider          bool
+}
+
+var menuIconsByName = map[string]func() *ui.SVG{
+	"message": lucide.MessageSquare, "message-plus": lucide.MessageSquarePlus,
+	"board": lucide.ListTodo, "database": lucide.Database, "users": lucide.Users,
+	"pencil": lucide.Pencil, "chev-down": lucide.ChevronDown,
+	"chev-right": lucide.ChevronRight, "power": lucide.Power,
+	"refresh": lucide.RefreshCw, "checks": lucide.ListChecks,
+	"trash": lucide.Trash2, "copy": lucide.Copy, "branch": lucide.GitBranch,
+	"archive": lucide.Archive, "unarchive": lucide.ArchiveRestore,
+	"undo": lucide.Undo2, "promote": lucide.ArrowUpCircle,
+}
+
+var menuIconCache = map[string]*mygo.MenuIcon{}
+
+func menuIconForName(name string) *mygo.MenuIcon {
+	if icon, ok := menuIconCache[name]; ok {
+		return icon
+	}
+	var icon *mygo.MenuIcon
+	if fn := menuIconsByName[name]; fn != nil {
+		icon, _ = mygo.NewMenuIconSVG(fn(), true)
+	}
+	menuIconCache[name] = icon
+	return icon
+}
+
+// attachContextMenu 给 retained 元素挂自绘右键菜单。
+func attachContextMenu(el ui.Element, items []menuItemSnap, onPick func(string)) {
+	if len(items) == 0 {
+		return
+	}
+	el.ContextMenu(func(m *ui.Menu) {
+		for _, it := range items {
+			if it.Divider {
+				m.Separator()
+				continue
+			}
+			item := m.Item(it.Label).Disabled(it.Disabled)
+			if it.Danger {
+				item.Danger()
+			}
+			if icon := menuIconForName(it.Icon); icon != nil {
+				item.Icon(icon)
+			}
+			key := it.Key
+			item.OnClick(func() { onPick(key) })
+		}
+	})
+}
+
+// sidebarRow 是侧栏滚动区扁平化的一行。
+type sidebarRow struct {
+	Key, Kind, Label string
+	Count            int
+	Indent           float32
+	Guide            bool // 机器人下引导线段
+	// 机器人行
+	BotID       int
+	Icon, Color string
+	State       int
+	Active      bool
+	Collapsed   bool
+	HasSessions bool
+	Tooltip     string
+	// 会话行
+	SessionID  int
+	Title      string
+	Snippet    string
+	SearchMode bool
+	Main       bool
+	Running    bool
+	Unread     int
+	TimeLabel  string
+	AgentTag   bool
+	// 分组头
+	Collapsible bool
+	ArchiveOpen bool
+	Menu        []menuItemSnap
+}
+
+type railBotSnap struct {
+	ID          int
+	Name        string
+	Icon, Color string
+	State       int
+	Active      bool
+	Menu        []menuItemSnap
+}
+
+type sidebarSnapshot struct {
+	CreateLabel string
+	AgentMode   bool
+	ModeLabel   string
+	Query       string
+	FocusSearch bool
+	Rows        []sidebarRow
+	RailRows    []sidebarRow
+	RailBots    []railBotSnap
+	RailSearch  bool
+
+	UserName     string
+	UserMenu     bool
+	MenuWidth    float32
+	Dark         bool
+	SkinFixed    bool
+	InboxUnread  int
+	InboxUp      bool
+	MemoryPage   bool
+	PluginTrayUp bool
+	PluginCount  int
+	SidebarOpen  bool
+}
+
+type sidebarBridge struct {
+	*rkit.Bridge[sidebarSnapshot]
+	muiCtx    *mui.Context
+	userOpen  *ui.Signal[bool]
+	syncing   bool
+	rowBuilds int
+}
+
+func (u *UI) sidebarBridge() *sidebarBridge {
+	if u.sidebarRetained == nil {
+		u.sidebarRetained = &sidebarBridge{
+			Bridge:   rkit.NewBridge[sidebarSnapshot](),
+			userOpen: ui.NewSignal(false),
+		}
+	}
+	return u.sidebarRetained
+}
+
+func (br *sidebarBridge) snap() *sidebarSnapshot { return br.Snap.Peek() }
+
+func (br *sidebarBridge) inv() {
+	if br.muiCtx != nil {
+		br.muiCtx.Invalidate()
+	}
+}
+
+// sidebar 是侧栏入口(mui 帧):窄窗图标轨/宽窗完整侧栏都挂
+// retained 子树;开合与宽度由宿主字段决定,Custom 尺寸随之。
+func (u *UI) sidebar(c *mui.Context) {
+	br := u.sidebarBridge()
+	br.muiCtx = c
+	if u.sidebarNarrow(c) {
+		if !u.sidebarOpen {
+			u.railSearch = false
+		}
+		snap := u.sidebarSnapshotOf(c, true)
+		br.Push(snap, theme.TokensOf(c))
+		u.markRunningSpinner(c, snap)
+		br.syncUserMenu(u)
+		if !u.sidebarOpen {
+			mui.Box(c).Width(0).Shrink(0)
+			return
+		}
+		mui.Custom(c, "sidebar-rail-retained", func() {
+			br.Builds++
+			br.railView(u)
+		}).Width(sidebarRailWidth).Shrink(0).FillHeight()
+		if u.railSearch {
+			mui.Custom(c, "sidebar-rail-search", func() {
+				br.railSearchView(u)
+			}).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+		}
+		return
+	}
+	// 跨宽度残留:窄窗开着搜索浮层时拉宽,浮层状态清掉;搜索词保留。
+	u.railSearch = false
+	snap := u.sidebarSnapshotOf(c, false)
+	br.Push(snap, theme.TokensOf(c))
+	u.markRunningSpinner(c, snap)
+	br.syncUserMenu(u)
+	if !u.sidebarOpen {
+		mui.Box(c).Width(0).Shrink(0)
+		return
+	}
+	w := u.sidebarWidth
+	if w <= 0 {
+		w = sidebarDefault
+	}
+	mui.Custom(c, "sidebar-retained", func() {
+		br.Builds++
+		br.wideView(u)
+	}).Width(w).Shrink(0).FillHeight()
+}
+
+// syncUserMenu 把宿主 userMenu 同步进浮层 open 信号;用户点外/
+// Esc 关闭经 Watch 写回(见 userMenuView)。
+func (br *sidebarBridge) syncUserMenu(u *UI) {
+	if br.userOpen.Peek() != u.userMenu {
+		br.syncing = true
+		br.userOpen.Set(u.userMenu)
+		br.syncing = false
+	}
+}
+
+func (u *UI) sidebarSnapshotOf(c *mui.Context, narrow bool) *sidebarSnapshot {
+	tk := theme.TokensOf(c)
+	agent := u.createExecMode() == app.ExecModeAgent
+	modeLabel := "创建模式：机器人模式，切换为 AGENT 模式"
+	if agent {
+		modeLabel = "创建模式：AGENT 模式，切换为机器人模式"
+	}
+	snap := &sidebarSnapshot{
+		CreateLabel: u.createButtonLabel(), AgentMode: agent, ModeLabel: modeLabel,
+		Query: u.query, FocusSearch: u.focusSearch,
+		RailSearch: u.railSearch,
+		UserName:   u.App.UserName(), UserMenu: u.userMenu,
+		Dark: tk.Dark, SkinFixed: design.SkinFixedMode(u.App.Prefs.Skin) != "",
+		InboxUnread: u.App.InboxUnread(), InboxUp: u.inboxUp,
+		MemoryPage: u.memoryPage, PluginTrayUp: u.pluginTrayUp,
+		SidebarOpen: u.sidebarOpen,
+	}
+	if u.Plugins != nil {
+		snap.PluginCount = len(u.Plugins.Plugins())
+	}
+	if narrow {
+		snap.MenuWidth = 224
+		activeBot := 0
+		if sess := u.App.Current(); sess != nil {
+			activeBot = sess.BotID
+		}
+		for _, b := range u.App.Bots {
+			if b == nil {
+				continue
+			}
+			snap.RailBots = append(snap.RailBots, railBotSnap{
+				ID: b.ID, Name: b.Name, Icon: b.Icon, Color: b.Color,
+				State: int(b.State), Active: activeBot == b.ID,
+				Menu: u.botMenuItems(b),
+			})
+		}
+		if u.railSearch {
+			snap.RailRows = u.sessionSectionRows(c)
+		}
+		return snap
+	}
+	snap.MenuWidth = u.sidebarWidth - 16
+	if len(u.App.Bots) > 0 && strings.TrimSpace(u.query) == "" {
+		snap.Rows = u.botSectionRows(c)
+	} else {
+		snap.Rows = u.sessionSectionRows(c)
+	}
+	return snap
+}
+
+// botSectionRows 折算机器人区:标题行+每机器人行+其会话分组+
+// 孤儿会话(机器人已删但会话留着)。
+func (u *UI) botSectionRows(c *mui.Context) []sidebarRow {
+	activeBot, activeSession := 0, ""
+	if sess := u.App.Current(); sess != nil {
+		activeBot, activeSession = sess.BotID, keyOf(sess.ID)
+	}
+	rows := []sidebarRow{{
+		Key: "bots-label", Kind: "bots-label", Label: "机器人",
+		Count: len(u.App.Bots),
+	}}
+	for _, b := range u.App.Bots {
+		if b == nil {
+			continue
+		}
+		rows = append(rows, sidebarRow{
+			Key: fmt.Sprintf("bot-%d", b.ID), Kind: "bot", BotID: b.ID,
+			Label: b.Name, Icon: b.Icon, Color: b.Color, State: int(b.State),
+			Active: activeBot == b.ID, Collapsed: u.botCollapsed[b.ID],
+			HasSessions: u.botSessionCount(b.ID) > 0,
+			Tooltip:     botTooltip(u.App, b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)),
+			Menu:        u.botMenuItems(b),
+		})
+		if u.botCollapsed[b.ID] {
+			continue
+		}
+		rows = append(rows, u.botSessionRows(c, b, activeSession)...)
+	}
+	var orphans []*app.Session
+	for _, sess := range u.App.Sessions {
+		if sess.BotID == 0 || u.App.BotByID(sess.BotID) == nil {
+			orphans = append(orphans, sess)
+		}
+	}
+	if len(orphans) > 0 {
+		rows = append(rows, u.groupRows(c, groupSessions(orphans, "", c.Now()), 0, activeSession, false)...)
+	}
+	return rows
+}
+
+// botSessionRows 把机器人下会话按主会话/旁聊/任务/归档分组
+// 折算:主会话永远露头,旁聊默认最近 3 条,其余展开行承载。
+func (u *UI) botSessionRows(c *mui.Context, b *app.Bot, active string) []sidebarRow {
+	var main, side, task, archived []*app.Session
+	for _, sess := range u.App.Sessions {
+		if sess.BotID != b.ID {
+			continue
+		}
+		switch {
+		case sess.Archived:
+			archived = append(archived, sess)
+		case sess.TaskID != 0:
+			task = append(task, sess)
+		case sess.IsMainSession():
+			main = append(main, sess)
+		default:
+			side = append(side, sess)
+		}
+	}
+	if len(main)+len(side)+len(task)+len(archived) == 0 {
+		return nil
+	}
+	const collapsed = 3
+	visibleSide, hidden := side, 0
+	if !u.botExpanded[b.ID] && len(side) > collapsed {
+		visibleSide = side[:collapsed]
+		hidden = len(side) - collapsed
+	}
+	groups := []sessionGroup{
+		{label: "主会话", items: main},
+		{label: "旁聊", items: visibleSide},
+		{label: "任务", items: task},
+		{label: "归档", items: archived},
+	}
+	rows := u.groupRows(c, groups, sessionIndent, active, true)
+	if hidden > 0 {
+		rows = append(rows, sidebarRow{
+			Key: fmt.Sprintf("toggle-%d", b.ID), Kind: "toggle", BotID: b.ID,
+			Label: fmt.Sprintf("展开其余 %d 个会话", hidden), Guide: true,
+		})
+	} else if u.botExpanded[b.ID] && len(side) > collapsed {
+		rows = append(rows, sidebarRow{
+			Key: fmt.Sprintf("toggle-%d", b.ID), Kind: "toggle", BotID: b.ID,
+			Label: "收起会话", Guide: true,
+		})
+	}
+	return rows
+}
+
+// sessionSectionRows 是无机器人/搜索时的平铺会话列表。
+func (u *UI) sessionSectionRows(c *mui.Context) []sidebarRow {
+	active := ""
+	if sess := u.App.Current(); sess != nil {
+		active = keyOf(sess.ID)
+	}
+	groups := groupSessions(u.App.Sessions, u.query, c.Now())
+	if strings.TrimSpace(u.query) != "" && (len(groups) == 0 || len(groups[0].items) == 0) {
+		return []sidebarRow{
+			{Key: "group-搜索结果", Kind: "group", Label: "搜索结果", Count: 0},
+			{Key: "search-empty", Kind: "search-empty"},
+		}
+	}
+	return u.groupRows(c, groups, 0, active, false)
+}
+
+// groupRows 把分组折算成行:只有「今天」一组时不画分组标题;
+// 归档组可折叠,收起时只留标题行。
+func (u *UI) groupRows(c *mui.Context, groups []sessionGroup, indent float32, active string, guide bool) []sidebarRow {
+	var nonEmpty []sessionGroup
+	for _, g := range groups {
+		if len(g.items) > 0 {
+			nonEmpty = append(nonEmpty, g)
+		}
+	}
+	var rows []sidebarRow
+	for _, g := range nonEmpty {
+		if len(nonEmpty) > 1 || g.label != "今天" {
+			rows = append(rows, sidebarRow{
+				Key: fmt.Sprintf("group-%s-%v", g.label, indent), Kind: "group",
+				Label: g.label, Count: len(g.items), Indent: indent, Guide: guide,
+				Collapsible: g.label == "归档", ArchiveOpen: u.archiveOpen,
+			})
+		}
+		if g.label == "归档" && !u.archiveOpen {
+			continue
+		}
+		for _, sess := range g.items {
+			rows = append(rows, u.sessionRowSnap(c, sess, indent,
+				keyOf(sess.ID) == active, g.label == "主会话", guide))
+		}
+	}
+	return rows
+}
+
+func (u *UI) sessionRowSnap(c *mui.Context, sess *app.Session, indent float32, active, main, guide bool) sidebarRow {
+	searchMode := strings.TrimSpace(u.query) != ""
+	row := sidebarRow{
+		Key: keyOf(sess.ID), Kind: "session", SessionID: sess.ID,
+		Title: sess.Title, Indent: indent, Guide: guide,
+		Active: active, Main: main, SearchMode: searchMode,
+		Running: sess.Running(), Unread: sess.Unread,
+		TimeLabel: app.RelativeTime(c.Now(), sess.Updated),
+		Tooltip:   u.sessionTooltip(sess, c.Now()),
+		Menu:      u.sessionMenuItems(sess),
+	}
+	if searchMode {
+		if text := strings.TrimSpace(sess.Preview); text != "" {
+			row.Snippet = searchSnippet(text, u.query, 8, 22)
+		}
+	} else if sess.TaskID == 0 && u.App.EffectiveExecMode(sess) == app.ExecModeAgent {
+		row.AgentTag = true
+	}
+	return row
+}
+
+// botMenuItems 折算机器人右键菜单(与旧 botContextMenu 同项)。
+func (u *UI) botMenuItems(b *app.Bot) []menuItemSnap {
+	startLabel := "重启进程"
+	if b.State == app.BotStopped || b.State == app.BotError {
+		startLabel = "启动进程"
+	}
+	running := b.State == app.BotRunning || b.State == app.BotStarting
+	stopLabel, stopEnabled := "停止进程", running
+	if b.State == app.BotError && !b.NextRetry.IsZero() {
+		stopLabel, stopEnabled = "停止自动重启", true
+	}
+	mainLabel := "打开主会话"
+	if main := u.App.MainSession(b.ID); main != nil {
+		mainLabel += "（" + execModeLabel(u.App.EffectiveExecMode(main)) + "）"
+	}
+	collapseLabel, collapseIcon := "收起会话", "chev-down"
+	if u.botCollapsed[b.ID] {
+		collapseLabel, collapseIcon = "展开会话", "chev-right"
+	}
+	items := []menuItemSnap{
+		{Key: "main", Label: mainLabel, Icon: "message"},
+		{Key: "new-side", Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）", Icon: "message-plus"},
+		{Key: "board", Label: "看板", Icon: "board"},
+		{Key: "memory", Label: "记忆块", Icon: "database"},
+		{Key: "collab", Label: "协作", Icon: "users"},
+		{Key: "edit", Label: "编辑信息", Icon: "pencil"},
+		{Key: "collapse", Label: collapseLabel, Icon: collapseIcon,
+			Disabled: u.botSessionCount(b.ID) == 0},
+		{Key: "stop", Label: stopLabel, Icon: "power", Disabled: !stopEnabled},
+		{Key: "restart", Label: startLabel, Icon: "refresh",
+			Disabled: b.State == app.BotStarting},
+	}
+	if u.Plugins != nil {
+		if entries := u.Plugins.BotMenuEntries(); len(entries) > 0 {
+			items = append(items, menuItemSnap{Divider: true})
+			for i, e := range entries {
+				items = append(items, menuItemSnap{
+					Key: "plugin:" + strconv.Itoa(i), Label: e.Label, Icon: "checks",
+				})
+			}
+		}
+	}
+	items = append(items, menuItemSnap{Divider: true},
+		menuItemSnap{Key: "remove", Label: "移除机器人", Icon: "trash", Danger: true})
+	return items
+}
+
+// botMenuAction 执行机器人右键菜单动作(宿主原有逻辑)。
+func (u *UI) botMenuAction(c *mui.Context, botID int, key string) {
+	b := u.App.BotByID(botID)
+	if b == nil {
+		return
+	}
+	if strings.HasPrefix(key, "plugin:") && u.Plugins != nil {
+		idx, err := strconv.Atoi(strings.TrimPrefix(key, "plugin:"))
+		entries := u.Plugins.BotMenuEntries()
+		if err == nil && idx >= 0 && idx < len(entries) {
+			if err := u.Plugins.ActivateBotMenu(entries[idx], botMenuInfo(b)); err != nil {
+				feedback.ShowToast(c, feedback.ToastProps{
+					Title: "插件菜单执行失败", Description: err.Error(), Type: feedback.ToastError,
+				})
+			}
+		}
+		c.Invalidate()
+		return
+	}
+	switch key {
+	case "main":
+		u.closeHostPages()
+		u.App.OpenBotChat(b.ID)
+	case "new-side":
+		u.newSideSessionMode(c, b, u.createExecMode())
+	case "board":
+		u.openBotBoard(b.ID)
+	case "memory":
+		u.openMemoryPageForBot(b.ID)
+	case "collab":
+		u.openCollabPage(b.ID, collabTabRoster)
+	case "edit":
+		u.openBotEdit(b)
+	case "collapse":
+		u.toggleBotCollapsed(b.ID)
+	case "stop":
+		u.App.StopBot(b.ID)
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "机器人进程已停止", Description: b.Name + " 不会再被自动拉起", Type: feedback.ToastInfo,
+		})
+	case "restart":
+		u.restartBot(c, b)
+	case "remove":
+		u.botDeleteID = b.ID
+		u.botDeleteUp = true
+	}
+	c.Invalidate()
+}
+
+// sessionMenuItems 折算会话右键菜单(旁聊专属项与
+// sideSessionMenuItems 同口径,图标以名字折算)。
+func (u *UI) sessionMenuItems(sess *app.Session) []menuItemSnap {
+	items := []menuItemSnap{
+		{Key: "copy", Label: "复制会话 ID", Icon: "copy"},
+		{Key: "branch", Label: "创建分支", Icon: "branch"},
+	}
+	if sess.TaskID == 0 {
+		if sess.IsSideSession() {
+			items = append(items,
+				menuItemSnap{Key: "bring-main", Label: "结论带回主会话", Icon: "undo"},
+				menuItemSnap{Key: "promote", Label: "转正为主会话", Icon: "promote"},
+				menuItemSnap{Key: "discard-side", Label: "丢弃旁聊", Icon: "trash", Danger: true},
+			)
+		} else {
+			items = append(items, menuItemSnap{
+				Key:   "new-side",
+				Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）",
+				Icon:  "message-plus",
+			})
+		}
+	}
+	archiveLabel, archiveKey, archiveIcon := "归档", "archive", "archive"
+	if sess.Archived {
+		archiveLabel, archiveKey, archiveIcon = "取消归档", "unarchive", "unarchive"
+	}
+	items = append(items,
+		menuItemSnap{Key: archiveKey, Label: archiveLabel, Icon: archiveIcon},
+		menuItemSnap{Divider: true},
+		menuItemSnap{Key: "remove", Label: "移除", Icon: "trash", Danger: true},
+	)
+	return items
+}
+
+// sessionMenuAction 执行会话右键菜单动作(宿主原有逻辑)。
+func (u *UI) sessionMenuAction(c *mui.Context, sessionID int, key string) {
+	sess := u.App.SessionByID(sessionID)
+	if sess == nil {
+		return
+	}
+	if u.handleSideSessionAction(c, sess, key) {
+		c.Invalidate()
+		return
+	}
+	switch key {
+	case "copy":
+		c.WriteClipboard(strconv.Itoa(sess.ID))
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "已复制会话 ID", Description: "s-" + strconv.Itoa(sess.ID),
+			Type: feedback.ToastSuccess,
+		})
+	case "branch":
+		u.branchConversation(c, sess)
+	case "archive":
+		u.App.ArchiveSession(sess.ID, true)
+	case "unarchive":
+		u.App.ArchiveSession(sess.ID, false)
+	case "remove":
+		u.deleteID = sess.ID
+		u.confirmDel = true
+	}
+	c.Invalidate()
+}
+
+// ---- 宽侧栏视图 ----
+
+func (br *sidebarBridge) wideView(u *UI) {
+	tk := br.Tk
+	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill),
+		s.Position(s.Relative)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill),
+			s.Justify(s.Start),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }),
+		).Children(func() {
+			br.headerView(u)
+			br.createView(u)
+			br.searchView(u, false)
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
+				s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Padding(style.Pad(spaceSM, spaceSM)),
+					s.Gap(spaceXS), s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+					br.rowsView(u, false)
+				})
+			})
+			br.footerView(u)
+		})
+		br.dragHandle(u)
+	})
+}
+
+// dragHandle 是侧栏右缘宽度拖拽手柄:按下记起点,拖动夹在
+// sidebarMin/Max 写回宿主宽度(原 DraggablePanel 无手柄,
+// 宽度一直是定值;这里补真拖拽)。
+func (br *sidebarBridge) dragHandle(u *UI) {
+	var startX, startW float32
+	dragging := false
+	ui.Box().Label("调整侧栏宽度").Style(
+		s.Position(s.Absolute), s.Right(0), s.Top(0), s.Bottom(0),
+		s.Width(6), s.Cursor(s.CursorResizeEW),
+	).OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button == 0 {
+				dragging = true
+				startX = ev.Window.X
+				startW = u.sidebarWidth
+				if startW <= 0 {
+					startW = sidebarDefault
+				}
+			}
+		case ui.PointerMove:
+			if dragging {
+				w := startW + ev.Window.X - startX
+				if w < sidebarMin {
+					w = sidebarMin
+				}
+				if w > sidebarMax {
+					w = sidebarMax
+				}
+				u.sidebarWidth = w
+				br.inv()
+			}
+		default:
+			dragging = false
+		}
+	})
+}
+
+func (br *sidebarBridge) headerView(u *UI) {
+	tk := br.Tk
+	ui.Column().Style(s.NoShrink(true), s.Justify(s.Start)).Children(func() {
+		ui.Row().Style(s.Padding(style.Pad(spaceLG, space10)),
+			s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
+			ui.Image(func() ui.ImageSource { return AppLogo() }).Label("A哒 Logo").Style(
+				s.Width(22), s.Height(22), s.Radius(6), s.NoShrink(true))
+			ui.Text("A哒").Style(s.FontSize(14), s.FontWeight(s.Weight(700)),
+				s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			ui.Box().Style(s.Grow(1))
+			ui.Text("本地").Style(s.FontSize(11), s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
+		})
+		ui.Box().Style(s.Height(1), s.MarginX(space10),
+			rkit.Bg(tk, func(t *theme.Tokens) s.Color { return t.BorderSecondary }))
+	})
+}
+
+// createView 是新建区:左创建动作(文案随模式),右无文字
+// switch(关=机器人、开=AGENT,模式名只进标签/tooltip)。
+func (br *sidebarBridge) createView(u *UI) {
+	tk := br.Tk
+	ui.Box().Style(s.NoShrink(true),
+		s.Padding(style.Pad(spaceSM, space10))).Children(func() {
+		ui.Row().Label("新建操作").Style(s.Width(s.Fill),
+			s.Align(s.Center), s.Gap(spaceXS)).Children(func() {
+			ui.DynamicOn(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.CreateLabel
+				}
+				return ""
+			}, func(label string) {
+				ui.ButtonBase().Label(label).OnClick(func() {
+					u.openBotDialog()
+					br.inv()
+				}).Style(
+					s.Grow(1), s.MinWidth(0), s.MinHeight(28),
+					s.PaddingX(spaceSM), s.Radius(6), s.Gap(spaceSM),
+					s.Direction(s.Horizontal), s.Align(s.Center),
+					s.Justify(s.Start), s.Cursor(s.CursorPointer),
+					s.Dynamic(func() s.Attr {
+						t := tk.Get()
+						return s.Hover(s.Background(design.HoverSurface(t)))
+					}),
+				).Children(func() {
+					ui.Icon(lucide.Plus()).Style(s.Width(15), s.Height(15),
+						s.NoShrink(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+					ui.Text(label).Style(s.FontSize(13),
+						s.FontWeight(s.Weight(500)), s.SingleLine(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+				})
+			})
+			// 无文字 switch:选中态读快照,切换写回宿主并落 Prefs。
+			ui.DynamicOn(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.ModeLabel
+				}
+				return ""
+			}, func(label string) {
+				rkit.Switch(tk, label, true, func() bool {
+					v := br.Snap.Get()
+					return v != nil && v.AgentMode
+				}, func(on bool) {
+					if on {
+						u.createMode = app.ExecModeAgent
+					} else {
+						u.createMode = app.ExecModeRobot
+					}
+					_ = u.App.SetCreateExecMode(u.createMode)
+					br.inv()
+				})
+			})
+		})
+	})
+}
+
+// searchView 是搜索框:草稿同步宿主 query,Esc 清词(轨浮层
+// 里 Esc 同时关浮层);Ctrl/⌘+K 的 focusSearch 经 Effect 聚焦。
+func (br *sidebarBridge) searchView(u *UI, rail bool) {
+	initial := ""
+	if v := br.snap(); v != nil {
+		initial = v.Query
+	}
+	d := newDraftField(initial, func() string {
+		if v := br.Snap.Get(); v != nil {
+			return v.Query
+		}
+		return ""
+	})
+	ui.Box().Style(s.NoShrink(true),
+		s.Padding(style.Pad(0, space10, spaceMD, space10))).Children(func() {
+		input := rkit.SearchInput(br.Tk, d.draft, "搜索对话", "搜索对话", func() {
+			d.written = d.draft.Peek()
+			u.query = d.written
+			br.inv()
+		})
+		input.OnKey(func(ev ui.KeyEvent) bool {
+			if ev.Key == ui.KeyEscape && ev.Mods == 0 {
+				u.query = ""
+				if rail {
+					u.railSearch = false
+				}
+				br.inv()
+				return true
+			}
+			return false
+		})
+		ui.Effect(func() {
+			v := br.Snap.Get()
+			if v != nil && v.FocusSearch {
+				input.Focus()
+				u.focusSearch = false
+			}
+		})
+	})
+}
+
+// rowsView 把扁平行进 For:未变行复用,变化只重建该行。
+func (br *sidebarBridge) rowsView(u *UI, rail bool) {
+	ui.For(func() []sidebarRow {
+		v := br.Snap.Get()
+		if v == nil {
+			return nil
+		}
+		if rail {
+			return v.RailRows
+		}
+		return v.Rows
+	}, func(r sidebarRow) string { return r.Key }, func(r sidebarRow) {
+		br.rowBuilds++
+		br.rowView(u, r, rail)
+	})
+}
+
+func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
+	tk := br.Tk
+	// 引导线:机器人下各行左侧发丝竖线段,上下各探 2px 桥接行距。
+	guide := func() {
+		if r.Guide {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(18),
+				s.Top(-2), s.Bottom(-2), s.Width(1),
+				rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+					return t.BorderSecondary
+				}))
+		}
+	}
+	switch r.Kind {
+	case "bots-label":
+		ui.Row().Style(s.Width(s.Fill), s.Position(s.Relative),
+			s.Padding(style.Pad(space10, spaceLG, spaceXS, spaceLG)),
+			s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
+			ui.Text(r.Label).Style(s.FontSize(11), s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+			ui.Box().Style(s.Grow(1))
+			ui.Text(strconv.Itoa(r.Count)).Style(s.FontSize(11),
+				s.SingleLine(true), s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
+			br.iconButton(lucide.ListCollapse(), "全部收起", false, func() {
+				u.collapseAllSidebar()
+				br.inv()
+			})
+		})
+	case "bot":
+		row := ui.ButtonBase().Label(r.Label).Tooltip(r.Tooltip).
+			OnClick(func() {
+				u.closeHostPages()
+				u.App.OpenBotChat(r.BotID)
+				br.inv()
+			}).Style(
+			s.Height(28), s.Padding(style.Pad(0, spaceLG, 0, 8)),
+			s.Gap(spaceLG), s.Align(s.Center), s.Radius(6),
+			s.Direction(s.Horizontal), s.Width(s.Fill),
+			s.Cursor(s.CursorPointer), s.Position(s.Relative),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				if r.Active {
+					return s.Background(design.SelectedSurface(t))
+				}
+				return s.Hover(s.Background(design.HoverSurface(t)))
+			}),
+		)
+		row.Children(func() {
+			botAvatarRetained(tk, r.Icon, r.Color, 20)
+			ui.Text(r.Label).Style(s.FontSize(13),
+				s.FontWeight(s.Weight(600)), s.SingleLine(true),
+				s.Shrink(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
+				s.NoShrink(true),
+				s.Dynamic(func() s.Attr {
+					return s.Background(botStateColor(tk.Get(),
+						app.BotState(r.State)))
+				}))
+			ui.Box().Style(s.Grow(1))
+			if r.HasSessions {
+				label, icon := "收起会话", lucide.ChevronDown()
+				if r.Collapsed {
+					label, icon = "展开会话", lucide.ChevronRight()
+				}
+				ui.ButtonBase().Label(label).OnClick(func() {
+					u.toggleBotCollapsed(r.BotID)
+					br.inv()
+				}).Style(
+					s.Width(22), s.Height(22), s.NoShrink(true), s.Radius(4),
+					s.Direction(s.Horizontal), s.Align(s.Center),
+					s.Justify(s.Center), s.Cursor(s.CursorPointer),
+					s.Dynamic(func() s.Attr {
+						t := tk.Get()
+						return s.Of(
+							s.TextColor(t.TextTertiary),
+							s.Hover(s.Background(design.HoverSurface(t))))
+					}),
+				).Children(func() {
+					ui.Icon(icon).Style(s.Width(14), s.Height(14),
+						s.NoShrink(true))
+				})
+			}
+		})
+		attachContextMenu(row, r.Menu, func(key string) {
+			u.botMenuAction(br.muiCtx, r.BotID, key)
+		})
+	case "group":
+		if r.Collapsible {
+			icon := lucide.ChevronRight()
+			if r.ArchiveOpen {
+				icon = lucide.ChevronDown()
+			}
+			ui.ButtonBase().Label(r.Label).OnClick(func() {
+				u.archiveOpen = !u.archiveOpen
+				br.inv()
+			}).Style(
+				s.Gap(spaceSM), s.Align(s.Center), s.Width(s.Fill),
+				s.Padding(style.Pad(spaceMD, spaceLG, spaceXS, 8+r.Indent)),
+				s.Radius(4), s.Direction(s.Horizontal),
+				s.Cursor(s.CursorPointer), s.Position(s.Relative),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					return s.Hover(s.Background(design.HoverSurface(t)))
+				}),
+			).Children(func() {
+				guide()
+				ui.Icon(icon).Style(s.Width(12), s.Height(12),
+					s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+				ui.Text(r.Label).Style(s.FontSize(fontCaption),
+					s.FontWeight(s.Weight(600)), s.SingleLine(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
+				ui.Box().Style(s.Grow(1))
+				ui.Text(strconv.Itoa(r.Count)).Style(
+					s.FontSize(fontCaption), s.SingleLine(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
+			})
+			return
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Position(s.Relative),
+			s.Padding(style.Pad(spaceLG, spaceLG, spaceXS, 8+r.Indent)),
+			s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
+			guide()
+			ui.Text(strings.ToUpper(r.Label)).Style(s.FontSize(11),
+				s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+			ui.Box().Style(s.Grow(1))
+			ui.Text(strconv.Itoa(r.Count)).Style(s.FontSize(11),
+				s.SingleLine(true), s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
+		})
+	case "toggle":
+		ui.ButtonBase().Label(r.Label).OnClick(func() {
+			if u.botExpanded == nil {
+				u.botExpanded = map[int]bool{}
+			}
+			u.botExpanded[r.BotID] = !u.botExpanded[r.BotID]
+			br.inv()
+		}).Style(
+			s.Gap(spaceSM), s.Align(s.Center), s.Justify(s.Start),
+			s.Width(s.Fill), s.Position(s.Relative),
+			s.Padding(style.Pad(spaceSM, spaceLG, spaceSM, 8+sessionIndent)),
+			s.Radius(4), s.Direction(s.Horizontal),
+			s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Hover(s.Background(design.HoverSurface(t)))
+			}),
+		).Children(func() {
+			guide()
+			ui.Text(r.Label).Style(s.FontSize(fontCaption),
+				s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+		})
+	case "search-empty":
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center),
+			s.Gap(spaceMD), s.Justify(s.Start),
+			s.Padding(style.Pad(space3XL, spaceXL))).Children(func() {
+			ui.Icon(lucide.SearchX()).Style(s.Width(26), s.Height(26),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+			ui.Text("没有找到相关对话").Style(s.FontSize(fontLabel),
+				s.FontWeight(s.Weight(500)), s.TextAlign(s.Center),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			ui.Text("试试更短的标题或正文关键词").Style(
+				s.FontSize(fontCaption), s.LineHeight(1.5),
+				s.TextAlign(s.Center),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+			rkit.Button(tk, "清除搜索", rkit.BtnOutline, func() {
+				u.query = ""
+				br.inv()
+			})
+		})
+	case "session":
+		br.sessionRowView(u, r, rail, guide)
+	}
+}
+
+// sessionRowView 是一行会话:标题+尾部状态,搜索模式标题/
+// 片段高亮;选中浅灰底+左侧 2px 靛蓝条。
+func (br *sidebarBridge) sessionRowView(u *UI, r sidebarRow, rail bool, guide func()) {
+	tk := br.Tk
+	row := ui.ButtonBase().Label(r.Title).Tooltip(r.Tooltip).
+		OnClick(func() {
+			u.SelectConversation(r.SessionID)
+			if rail {
+				u.railSearch = false
+			}
+			br.inv()
+		}).Style(
+		s.Gap(spaceMD), s.Align(s.Center), s.Justify(s.Start),
+		s.MinHeight(27), s.PaddingY(3), s.PaddingX(spaceLG),
+		s.MarginLeft(r.Indent), s.Radius(6), s.FontSize(13),
+		s.Direction(s.Horizontal), s.AlignSelf(s.Stretch),
+		s.Cursor(s.CursorPointer), s.Position(s.Relative),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			fg := t.TextSecondary
+			if r.Active {
+				fg = t.Text
+				return s.Of(s.Background(design.SelectedSurface(t)),
+					s.TextColor(fg))
+			}
+			return s.Of(s.TextColor(fg),
+				s.Hover(s.Background(design.HoverSurface(t)),
+					s.TextColor(t.Text)))
+		}),
+	)
+	row.Children(func() {
+		guide()
+		if r.Active {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0),
+				s.Top(4), s.Bottom(4), s.Width(2), s.Radius(1),
+				rkit.Bg(tk, func(t *theme.Tokens) s.Color { return t.Primary }))
+		}
+		if r.SearchMode {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceXS),
+				s.Justify(s.Start)).Children(func() {
+				ui.Spans(func() []ui.Span {
+					t := tk.Get()
+					return highlightSpansRetained(r.Title, br.query(),
+						t.Text, t.PrimaryTextActive, t.PrimaryFillTertiary)
+				}).Style(s.FontSize(fontLabel), s.SingleLine(true),
+					s.Width(s.Fill), s.MinWidth(0))
+				if r.Snippet != "" {
+					ui.Spans(func() []ui.Span {
+						t := tk.Get()
+						return highlightSpansRetained(r.Snippet, br.query(),
+							t.TextDescription, t.PrimaryTextActive,
+							t.PrimaryFillQuaternary)
+					}).Style(s.FontSize(fontCaption), s.LineHeight(1.45),
+						s.MaxLines(2), s.Width(s.Fill), s.MinWidth(0))
+				}
+			})
+		} else {
+			title := ui.Text(r.Title).Style(s.SingleLine(true),
+				s.Grow(1), s.MinWidth(0))
+			if r.Active || r.Main || r.Unread > 0 {
+				weight := 500
+				if r.Unread > 0 {
+					weight = 600
+				}
+				title.Style(s.FontWeight(s.Weight(weight)))
+			}
+		}
+		switch {
+		case r.Running:
+			ui.Spinner().Style(s.Width(14), s.Height(14), s.NoShrink(true))
+		case r.Unread > 0:
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
+				s.NoShrink(true),
+				rkit.Bg(tk, func(t *theme.Tokens) s.Color { return t.Primary }))
+			ui.Text(r.TimeLabel).Style(s.FontSize(11), s.SingleLine(true),
+				s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+		default:
+			ui.Text(r.TimeLabel).Style(s.FontSize(11), s.SingleLine(true),
+				s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+		}
+		if r.AgentTag {
+			ui.Text("AGENT").Style(s.FontSize(10), s.SingleLine(true),
+				s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
+		}
+	})
+	attachContextMenu(row, r.Menu, func(key string) {
+		u.sessionMenuAction(br.muiCtx, r.SessionID, key)
+	})
+}
+
+func (br *sidebarBridge) query() string {
+	if v := br.Snap.Get(); v != nil {
+		return v.Query
+	}
+	return ""
+}
+
+// highlightSpansRetained 把命中片段标成强调色/加重/淡底
+// (highlightSearchSpans 的 retained 形态)。
+func highlightSpansRetained(text, query string, base, accent, mark s.Color) []ui.Span {
+	plain := func(t string) ui.Span {
+		return ui.Span{Text: t, Style: s.TextColor(base)}
+	}
+	runes := []rune(text)
+	q := []rune(strings.TrimSpace(query))
+	if len(q) == 0 || len(runes) == 0 {
+		return []ui.Span{plain(text)}
+	}
+	var spans []ui.Span
+	plainStart := 0
+	for i := 0; i < len(runes); {
+		idx := indexFold(runes[i:], q)
+		if idx < 0 {
+			break
+		}
+		matchStart := i + idx
+		if matchStart > plainStart {
+			spans = append(spans, plain(string(runes[plainStart:matchStart])))
+		}
+		spans = append(spans, ui.Span{
+			Text: string(runes[matchStart : matchStart+len(q)]),
+			Style: s.Of(s.TextColor(accent), s.FontWeight(s.Weight(600)),
+				s.Background(mark), s.Radius(3)),
+		})
+		i = matchStart + len(q)
+		plainStart = i
+	}
+	if plainStart < len(runes) {
+		spans = append(spans, plain(string(runes[plainStart:])))
+	}
+	return spans
+}
+
+// iconButton 是侧栏小图标键(24×24,悬停/选中灰底)。
+func (br *sidebarBridge) iconButton(icon *ui.SVG, label string, active bool, onClick func()) {
+	tk := br.Tk
+	ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
+		s.Width(24), s.Height(24), s.Radius(4), s.NoShrink(true),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			if active {
+				return s.Of(s.Background(design.SelectedSurface(t)),
+					s.TextColor(t.Text))
+			}
+			return s.Of(s.TextColor(t.TextSecondary),
+				s.Hover(s.Background(design.HoverSurface(t))))
+		}),
+	).Children(func() {
+		ui.Icon(icon).Style(s.Width(15), s.Height(15), s.NoShrink(true))
+	})
+}
+
+// footerView 是侧栏底部:收件箱/记忆/插件入口+用户区(点开
+// 用户菜单浮层)。
+func (br *sidebarBridge) footerView(u *UI) {
+	tk := br.Tk
+	ui.Column().Style(s.NoShrink(true), s.Justify(s.Start)).Children(func() {
+		rkit.Divider(tk)
+		br.footerRow(lucide.Inbox(), "任务收件箱",
+			func(v *sidebarSnapshot) bool { return v.InboxUp },
+			func(v *sidebarSnapshot) string {
+				if v.InboxUnread > 0 {
+					return strconv.Itoa(v.InboxUnread)
+				}
+				return ""
+			}, true, func() {
+				u.inboxUp = true
+				u.App.MarkInboxRead()
+				br.inv()
+			})
+		br.footerRow(lucide.Database(), "记忆",
+			func(v *sidebarSnapshot) bool { return v.MemoryPage },
+			nil, false, func() {
+				u.openMemoryPage()
+				br.inv()
+			})
+		br.footerRow(lucide.Puzzle(), "插件",
+			func(v *sidebarSnapshot) bool { return v.PluginTrayUp },
+			func(v *sidebarSnapshot) string { return strconv.Itoa(v.PluginCount) },
+			false, func() {
+				u.pluginTrayUp = !u.pluginTrayUp
+				br.inv()
+			})
+		ui.Row().Style(s.NoShrink(true), s.Padding(spaceLG),
+			s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
+			br.userButton(u, false)
+		})
+	})
+}
+
+// footerRow 是底部入口行:图标+文字+尾随计数/徽标。
+func (br *sidebarBridge) footerRow(icon *ui.SVG, label string,
+	active func(*sidebarSnapshot) bool,
+	trailing func(*sidebarSnapshot) string, badge bool, onClick func()) {
+	tk := br.Tk
+	ui.Row().Style(s.NoShrink(true),
+		s.Padding(style.Pad(spaceMD, spaceLG, 0, spaceLG)),
+		s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
+		ui.ButtonBase().Label(label).OnClick(onClick).Style(
+			s.Grow(1), s.MinWidth(0), s.MinHeight(28),
+			s.Padding(style.Pad(spaceSM, spaceSM, spaceSM, spaceMD)),
+			s.Radius(6), s.Gap(spaceLG), s.Direction(s.Horizontal),
+			s.Align(s.Center), s.Width(s.Fill),
+			s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				if v := br.Snap.Get(); v != nil && active(v) {
+					return s.Background(design.SelectedSurface(t))
+				}
+				return s.Hover(s.Background(design.HoverSurface(t)))
+			}),
+		).Children(func() {
+			ui.Icon(icon).Style(s.Width(15), s.Height(15), s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+			ui.Text(label).Style(s.FontSize(13), s.SingleLine(true),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			if trailing != nil {
+				if badge {
+					ui.Show(func() bool {
+						v := br.Snap.Get()
+						return v != nil && trailing(v) != ""
+					}, func() {
+						ui.Row().Style(s.MinWidth(18), s.Height(18),
+							s.PaddingX(5), s.Radius(9), s.NoShrink(true),
+							s.Align(s.Center), s.Justify(s.Center),
+							rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+								return t.Primary
+							})).Children(func() {
+							ui.Text(func() string {
+								if v := br.Snap.Get(); v != nil {
+									return trailing(v)
+								}
+								return ""
+							}).Style(s.FontSize(11), s.FontWeight(s.Weight(600)),
+								s.SingleLine(true),
+								s.TextColor(s.Hex("#FFFFFF")))
+						})
+					})
+				} else {
+					ui.Text(func() string {
+						if v := br.Snap.Get(); v != nil {
+							return trailing(v)
+						}
+						return ""
+					}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+						s.NoShrink(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+					ui.Icon(lucide.ChevronRight()).Style(s.Width(14),
+						s.Height(14), s.NoShrink(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+				}
+			}
+		})
+	})
+}
+
+// userButton 是用户区入口+菜单浮层(宽侧栏带名字,图标轨
+// 只头像;菜单内容共用)。
+func (br *sidebarBridge) userButton(u *UI, rail bool) {
+	tk := br.Tk
+	anchor := ui.ButtonBase().Label(func() string {
+		if v := br.Snap.Get(); v != nil {
+			return v.UserName
+		}
+		return ""
+	}).OnClick(func() {
+		u.userMenu = !u.userMenu
+		br.inv()
+	})
+	if rail {
+		anchor.Style(
+			s.Width(sidebarRailWidth), s.Height(38), s.NoShrink(true),
+			s.Direction(s.Horizontal), s.Align(s.Center),
+			s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		).Children(func() {
+			ui.Row().Style(s.Width(40), s.Height(34), s.Radius(6),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					if v := br.Snap.Get(); v != nil && v.UserMenu {
+						return s.Background(design.SelectedSurface(t))
+					}
+					return s.Hover(s.Background(design.HoverSurface(t)))
+				})).Children(func() {
+				tonedIconRetained(tk, lucide.UserRound(), 22)
+			})
+		})
+	} else {
+		anchor.Style(
+			s.Grow(1), s.MinWidth(0), s.Gap(spaceLG),
+			s.Padding(style.Pad(spaceSM, spaceSM, spaceSM, spaceMD)),
+			s.Radius(4), s.Direction(s.Horizontal), s.Align(s.Center),
+			s.Width(s.Fill), s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				if v := br.Snap.Get(); v != nil && v.UserMenu {
+					return s.Background(design.SelectedSurface(t))
+				}
+				return s.Hover(s.Background(design.HoverSurface(t)))
+			}),
+		).Children(func() {
+			tonedIconRetained(tk, lucide.UserRound(), 26)
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.UserName
+				}
+				return ""
+			}).Style(s.FontSize(13), s.FontWeight(s.Weight(500)),
+				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			ui.DynamicOn(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.UserMenu
+			}, func(open bool) {
+				icon := lucide.ChevronUp()
+				if open {
+					icon = lucide.ChevronDown()
+				}
+				ui.Icon(icon).Style(s.Width(14), s.Height(14),
+					s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			})
+		})
+	}
+	br.userMenuPopover(u, anchor)
+}
+
+// userMenuPopover 是用户菜单单层浮层:锚点上方展开,点外/
+// Esc 关闭经 Watch 写回宿主;只放原生功能,插件在底部面板。
+func (br *sidebarBridge) userMenuPopover(u *UI, anchor ui.Element) {
+	tk := br.Tk
+	ui.Watch(func() bool { return br.userOpen.Get() }, func(v, prev bool) {
+		if prev && !v && !br.syncing {
+			u.userMenu = false
+			br.inv()
+		}
+	})
+	ui.PopoverBase(anchor, br.userOpen, func(panel ui.Element) {
+		panel.Style(s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			width := float32(224)
+			if v := br.Snap.Get(); v != nil && v.MenuWidth > 0 {
+				width = v.MenuWidth
+			}
+			return s.Of(s.Width(width), s.Padding(spaceSM), s.Radius(6),
+				s.Background(t.BgElevated),
+				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid),
+				s.Shadow(s.BoxShadow{Y: 8, Blur: 24,
+					Color: s.Hex("#000000").Alpha(0.18)}))
+		}))
+		panel.Children(func() {
+			ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
+				s.Justify(s.Start)).Children(func() {
+				br.menuRow(lucide.CPU(), "供应商", "模型", func() {
+					u.openProviderSettings()
+				})
+				br.menuRow(lucide.SlidersHorizontal(), "常规设置", "偏好与外观", func() {
+					u.requestOpenSettings()
+				})
+				br.menuRow(lucide.ScrollText(), "运行日志", "宿主 / 机器人", func() {
+					u.openLogs()
+				})
+				br.menuRow(lucide.Database(), "记忆", "统一记忆", func() {
+					u.openMemoryPage()
+				})
+				// 固定明暗皮肤不显示点了没变化的明暗入口。
+				ui.DynamicOn(func() string {
+					v := br.Snap.Get()
+					if v == nil || v.SkinFixed {
+						return ""
+					}
+					if v.Dark {
+						return "dark"
+					}
+					return "light"
+				}, func(mode string) {
+					if mode == "" {
+						return
+					}
+					icon, hint := lucide.Moon(), "浅色"
+					if mode == "dark" {
+						icon, hint = lucide.Sun(), "深色"
+					}
+					br.menuRow(icon, "明暗切换", hint, func() {
+						u.toggleTheme(br.muiCtx)
+					})
+				})
+			})
+		})
+	}, ui.Placement{
+		Side: ui.SideTop, Align: s.Start, Offset: 6, EdgeMargin: 8,
+		SwallowOutside: true,
+	})
+}
+
+func (br *sidebarBridge) menuRow(icon *ui.SVG, title, hint string, onClick func()) {
+	tk := br.Tk
+	ui.ButtonBase().Label(title).OnClick(func() {
+		onClick()
+		br.userOpen.Set(false)
+		br.inv()
+	}).Style(
+		s.Gap(spaceLG), s.Align(s.Center), s.PaddingY(spaceSM),
+		s.PaddingX(spaceLG), s.MinHeight(28), s.Radius(4),
+		s.Direction(s.Horizontal), s.Width(s.Fill),
+		s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Hover(s.Background(design.HoverSurface(t)))
+		}),
+	).Children(func() {
+		ui.Icon(icon).Style(s.Width(15), s.Height(15), s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+		ui.Text(title).Style(s.FontSize(13), s.SingleLine(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+		ui.Box().Style(s.Grow(1))
+		if hint != "" {
+			ui.Text(hint).Style(s.FontSize(fontCaption),
+				s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+		}
+	})
+}
+
+// ---- 窄窗图标轨视图 ----
+
+func (br *sidebarBridge) railView(u *UI) {
+	tk := br.Tk
+	ui.Column().Style(s.Width(sidebarRailWidth), s.Height(s.Fill),
+		s.PaddingY(spaceLG), s.Gap(spaceSM), s.Align(s.Center),
+		s.Justify(s.Start)).Children(func() {
+		ui.Image(func() ui.ImageSource { return AppLogo() }).Label("A哒 Logo").Style(
+			s.Width(22), s.Height(22), s.Radius(6), s.NoShrink(true))
+		ui.Box().Style(s.Height(1), s.Width(32), s.NoShrink(true),
+			rkit.Bg(tk, func(t *theme.Tokens) s.Color { return t.BorderSecondary }))
+		ui.DynamicOn(func() string {
+			if v := br.Snap.Get(); v != nil {
+				return v.CreateLabel
+			}
+			return ""
+		}, func(label string) {
+			br.railButton(lucide.Plus(), label, false, func() {
+				u.openBotDialog()
+				br.inv()
+			})
+		})
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
+			s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(spaceSM), s.Align(s.Center),
+				s.Justify(s.Start), s.Width(s.Fill)).Children(func() {
+				ui.For(func() []railBotSnap {
+					if v := br.Snap.Get(); v != nil {
+						return v.RailBots
+					}
+					return nil
+				}, func(b railBotSnap) string {
+					return fmt.Sprintf("rail-bot-%d", b.ID)
+				}, func(b railBotSnap) {
+					br.railBotButton(u, b)
+				})
+				br.railButton(lucide.Search(), "搜索对话",
+					br.snap() != nil && br.snap().RailSearch, func() {
+						u.railSearch = !u.railSearch
+						if u.railSearch {
+							u.focusSearch = true
+						}
+						br.inv()
+					})
+			})
+		})
+		br.railInboxButton(u)
+		br.railButton(lucide.Database(), "记忆",
+			br.snap() != nil && br.snap().MemoryPage, func() {
+				u.openMemoryPage()
+				br.inv()
+			})
+		br.railButton(lucide.Puzzle(), "插件",
+			br.snap() != nil && br.snap().PluginTrayUp, func() {
+				u.pluginTrayUp = !u.pluginTrayUp
+				br.inv()
+			})
+		br.userButton(u, true)
+	})
+}
+
+// railButton 是图标轨一枚图标键:40×34 命中面,选中/悬停灰底。
+// active 在构建时定,调用方以 DynamicOn/For 重建跟随状态。
+func (br *sidebarBridge) railButton(icon *ui.SVG, label string, active bool, onClick func()) {
+	tk := br.Tk
+	ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
+		s.Width(sidebarRailWidth), s.Height(38), s.NoShrink(true),
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Justify(s.Center), s.Cursor(s.CursorPointer),
+	).Children(func() {
+		ui.Row().Style(s.Width(40), s.Height(34), s.Radius(6),
+			s.Align(s.Center), s.Justify(s.Center),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				if active {
+					return s.Of(s.Background(design.SelectedSurface(t)),
+						s.TextColor(t.Text))
+				}
+				return s.Of(s.TextColor(t.TextSecondary),
+					s.Hover(s.Background(design.HoverSurface(t))))
+			})).Children(func() {
+			ui.Icon(icon).Style(s.Width(17), s.Height(17), s.NoShrink(true))
+		})
+	})
+}
+
+func (br *sidebarBridge) railBotButton(u *UI, b railBotSnap) {
+	tk := br.Tk
+	btn := ui.ButtonBase().Label(b.Name).
+		Tooltip(b.Name+" · "+botStateLabel(app.BotState(b.State))).
+		OnClick(func() {
+			u.closeHostPages()
+			u.App.OpenBotChat(b.ID)
+			br.inv()
+		}).Style(
+		s.Width(sidebarRailWidth), s.Height(38), s.NoShrink(true),
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		s.Position(s.Relative),
+	)
+	btn.Children(func() {
+		if b.Active {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0),
+				s.Top(5), s.Bottom(5), s.Width(2), s.Radius(1),
+				rkit.Bg(tk, func(t *theme.Tokens) s.Color { return t.Primary }))
+		}
+		ui.Box().Style(s.Width(40), s.Height(34), s.Radius(6),
+			s.Position(s.Relative),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				if b.Active {
+					return s.Background(design.SelectedSurface(t))
+				}
+				return s.Hover(s.Background(design.HoverSurface(t)))
+			})).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill),
+				s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				botAvatarRetained(tk, b.Icon, b.Color, 20)
+			})
+			ui.Box().Style(s.Position(s.Absolute), s.Right(5),
+				s.Top(4), s.Width(6), s.Height(6), s.Radius(3),
+				s.Dynamic(func() s.Attr {
+					return s.Background(botStateColor(tk.Get(),
+						app.BotState(b.State)))
+				}))
+		})
+	})
+	attachContextMenu(btn, b.Menu, func(key string) {
+		u.botMenuAction(br.muiCtx, b.ID, key)
+	})
+}
+
+func (br *sidebarBridge) railInboxButton(u *UI) {
+	tk := br.Tk
+	ui.DynamicOn(func() string {
+		v := br.Snap.Get()
+		if v == nil {
+			return ""
+		}
+		return fmt.Sprintf("%v|%d", v.InboxUp, v.InboxUnread)
+	}, func(string) {
+		v := br.snap()
+		if v == nil {
+			return
+		}
+		label := "任务收件箱"
+		if v.InboxUnread > 0 {
+			label += "（" + strconv.Itoa(v.InboxUnread) + " 条未读）"
+		}
+		ui.ButtonBase().Label("任务收件箱").Tooltip(label).
+			OnClick(func() {
+				u.inboxUp = true
+				u.App.MarkInboxRead()
+				br.inv()
+			}).Style(
+			s.Width(sidebarRailWidth), s.Height(38), s.NoShrink(true),
+			s.Direction(s.Horizontal), s.Align(s.Center),
+			s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		).Children(func() {
+			ui.Box().Style(s.Width(40), s.Height(34), s.Radius(6),
+				s.Position(s.Relative),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					if v.InboxUp {
+						return s.Background(design.SelectedSurface(t))
+					}
+					return s.Hover(s.Background(design.HoverSurface(t)))
+				})).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill),
+					s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Icon(lucide.Inbox()).Style(s.Width(17), s.Height(17),
+						s.NoShrink(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextSecondary
+						}))
+				})
+				if v.InboxUnread > 0 {
+					ui.Row().Style(s.Position(s.Absolute), s.Right(0),
+						s.Top(-4), s.MinWidth(18), s.Height(18),
+						s.PaddingX(5), s.Radius(9), s.NoShrink(true),
+						s.Align(s.Center), s.Justify(s.Center),
+						rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+							return t.Primary
+						})).Children(func() {
+						ui.Text(strconv.Itoa(v.InboxUnread)).Style(
+							s.FontSize(11), s.FontWeight(s.Weight(600)),
+							s.SingleLine(true), s.TextColor(s.Hex("#FFFFFF")))
+					})
+				}
+			})
+		})
+	})
+}
+
+// railSearchView 是图标轨搜索浮层:贴轨右侧单层面板,点外/
+// Esc 关闭,选会话后自动关。
+func (br *sidebarBridge) railSearchView(u *UI) {
+	tk := br.Tk
+	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill),
+		s.Position(s.Relative)).Children(func() {
+		ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0),
+			s.Right(0), s.Bottom(0)).OnClick(func() {
+			u.railSearch = false
+			br.inv()
+		})
+		ui.Column().Style(s.Position(s.Absolute),
+			s.Left(sidebarRailWidth+8), s.Top(96),
+			s.Width(280), s.Height(440), s.MaxHeight(s.Percent(80)),
+			s.Padding(spaceLG), s.Gap(spaceLG), s.Radius(6),
+			s.Justify(s.Start),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(s.Background(t.BgElevated),
+					s.BorderWidth(style.Pad(1)),
+					s.BorderColor(t.BorderSecondary), s.BorderStyle(s.Solid),
+					s.Shadow(s.BoxShadow{Y: 8, Blur: 24,
+						Color: s.Hex("#000000").Alpha(0.18)}))
+			})).Children(func() {
+			br.searchView(u, true)
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
+				s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
+					s.Justify(s.Start)).Children(func() {
+					br.rowsView(u, true)
+				})
+			})
+		})
+	})
+}
+
+// markRunningSpinner 在有会话生成时标记 spinner 活跃:
+// 动画靠持续请求帧推进(旧 mui Spin 同口径),停了就静下来。
+func (u *UI) markRunningSpinner(c *mui.Context, snap *sidebarSnapshot) {
+	for _, r := range snap.Rows {
+		if r.Running {
+			c.MarkSpinnerActive()
+			return
+		}
+	}
+	for _, r := range snap.RailRows {
+		if r.Running {
+			c.MarkSpinnerActive()
+			return
+		}
+	}
+}

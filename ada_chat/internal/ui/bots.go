@@ -1,25 +1,21 @@
 package ui
 
 import (
-	"fmt"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
-	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/overlay"
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
+
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 	chatplugins "ada_chat/internal/plugins"
-	"ada_chat/internal/ui/kit"
 )
 
 // botGlyph is one icon choice; its color tints the avatar and the process
@@ -126,198 +122,8 @@ func fallbackBotAvatar(c *mui.Context, tk *theme.Tokens, size float32) {
 	tintedBotAvatar(c, lucide.Bot(), tk.TextSecondary, tk.TextSecondary, size)
 }
 
-// botSection 列出全部机器人(平铺,一机器人一行):成员被多个 leader
-// 引用也不会在侧栏重复出现,名单关系在各 leader 的协作页里看。
-func (u *UI) botSection(c *mui.Context) {
-	tk := theme.TokensOf(c)
-	if len(u.App.Bots) == 0 || strings.TrimSpace(u.query) != "" {
-		return
-	}
-	active := 0
-	if s := u.App.Current(); s != nil {
-		active = s.BotID
-	}
-	mui.Column(c).Gap(spaceXS).Children(func() {
-		u.sectionLabel(c, tk, "机器人", true)
-		for _, b := range u.App.Bots {
-			if b == nil {
-				continue
-			}
-			u.botRow(c, tk, b, active == b.ID)
-			u.botSessions(c, tk, b)
-		}
-		u.orphanSessions(c, tk)
-	})
-}
-
-// sectionLabel 是侧栏的分组小标题。
-// collapse=true 时把全局「全部收起」贴在标题行右侧。
-func (u *UI) sectionLabel(c *mui.Context, tk *theme.Tokens, label string, collapse bool) {
-	mui.Row(c).FillWidth().Padding(space10, spaceLG, spaceXS, spaceLG).Gap(spaceSM).AlignItems(mui.Center).Children(func() {
-		mui.Text(c, label).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
-		if collapse {
-			mui.Spacer(c)
-			mui.Text(c, strconv.Itoa(len(u.App.Bots))).FontSize(11).
-				TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
-			u.sidebarIconButton(c, tk, lucide.ListCollapse(), "全部收起", false, u.collapseAllSidebar)
-		}
-	})
-}
-
-// botSessions 把机器人下的会话按主会话/旁聊/任务/归档分组缩进展示:
-// 主会话永远露头(主线),旁聊默认露最近 3 条,其余展开行承载。
-// 任务会话也挂在执行成员下面(只读),不列出来只能从任务板反查。
-func (u *UI) botSessions(c *mui.Context, tk *theme.Tokens, b *app.Bot) {
-	if u.botCollapsed[b.ID] {
-		return
-	}
-	var main, side, task, archived []*app.Session
-	for _, s := range u.App.Sessions {
-		if s.BotID != b.ID {
-			continue
-		}
-		switch {
-		case s.Archived:
-			archived = append(archived, s)
-		case s.TaskID != 0:
-			task = append(task, s)
-		case s.IsMainSession():
-			main = append(main, s)
-		default:
-			side = append(side, s)
-		}
-	}
-	if len(main)+len(side)+len(task)+len(archived) == 0 {
-		return
-	}
-	active := ""
-	if s := u.App.Current(); s != nil {
-		active = keyOf(s.ID)
-	}
-	groups := []sessionGroup{{label: "主会话", items: main}}
-	const collapsed = 3
-	visibleSide, hidden := side, 0
-	if !u.botExpanded[b.ID] && len(side) > collapsed {
-		visibleSide = side[:collapsed]
-		hidden = len(side) - collapsed
-	}
-	groups = append(groups,
-		sessionGroup{label: "旁聊", items: visibleSide},
-		sessionGroup{label: "任务", items: task},
-		sessionGroup{label: "归档", items: archived},
-	)
-	// 引导线:机器人行图标中心下方一条发丝竖线贯穿主会话/旁聊分组,
-	// 会话靠缩进+字重分层,不套卡片。线位 = 内容边距(4)+行内边距(8)
-	// +图标半径(10)-内容列起点(4) ≈ 18。
-	mui.Column(c).AlignSelf(mui.Stretch).Children(func() {
-		mui.Box(c).Absolute().Left(18).Top(2).Bottom(2).Width(1).
-			Background(tk.BorderSecondary)
-		u.sessionGroupsBlock(c, tk, groups, sessionIndent, active)
-		if hidden > 0 {
-			u.botSessionToggle(c, tk, b.ID, hidden, false)
-		} else if u.botExpanded[b.ID] && len(side) > collapsed {
-			u.botSessionToggle(c, tk, b.ID, 0, true)
-		}
-	})
-}
-
-// botSessionToggle 是机器人下的「展开其余 N 个会话 / 收起会话」小行。
-func (u *UI) botSessionToggle(c *mui.Context, tk *theme.Tokens, botID, hidden int, expanded bool) {
-	label := "收起会话"
-	if !expanded {
-		label = fmt.Sprintf("展开其余 %d 个会话", hidden)
-	}
-	b := mui.ButtonBase(c).Label(label).Row().Gap(spaceSM).AlignItems(mui.Center).
-		Justify(mui.Start).Padding(spaceSM, spaceLG, spaceSM, 8+sessionIndent).Radius(tk.BorderRadiusSM).
-		Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-	if b.Hovered() {
-		b.Background(tk.PrimaryFillQuaternary)
-	}
-	b.Children(func() {
-		kit.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: fontCaption})
-	})
-	if b.Clicked() {
-		u.botExpanded[botID] = !u.botExpanded[botID]
-	}
-}
-
-// sessionIndent 是会话行相对机器人行再缩进的宽度;机器人行本身缩进多少另算。
 const sessionIndent = 30
 
-// orphanSessions 兜底:机器人已经被删除,但会话还留着;放在机器人列表末尾。
-func (u *UI) orphanSessions(c *mui.Context, tk *theme.Tokens) {
-	var items []*app.Session
-	for _, s := range u.App.Sessions {
-		if s.BotID == 0 || u.App.BotByID(s.BotID) == nil {
-			items = append(items, s)
-		}
-	}
-	if len(items) == 0 {
-		return
-	}
-	active := ""
-	if s := u.App.Current(); s != nil {
-		active = keyOf(s.ID)
-	}
-	u.sessionGroupsBlock(c, tk, groupSessions(items, "", c.Now()), 0, active)
-}
-
-// botRow 画一行机器人。Row() 不能省:旧 mygo ButtonBase 默认横排,
-// mui 对账层的 button 是 Box(默认竖排),不写会把头像/名字/折叠钮
-// 竖着叠,状态点与折叠钮都落到行外。
-func (u *UI) botRow(c *mui.Context, tk *theme.Tokens, b *app.Bot, active bool) {
-	row := mui.ButtonBase(c).Label(b.Name).Row().Height(28).Padding(0, spaceLG, 0, 8).Gap(spaceLG).
-		AlignItems(mui.Center).Radius(6).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-	// 选中一档浅灰底(竖条只给选中的会话行,机器人行不重复)。
-	bg := mui.Transparent
-	if active {
-		bg = design.SelectedSurface(tk)
-	} else if row.Hovered() {
-		bg = design.HoverSurface(tk)
-	}
-	row.Background(bg)
-	kit.Tooltip(c, row, botTooltip(u.App, b, u.App.WaitingNames(b.ID), u.App.EffectiveThinking(b)), overlay.TooltipProps{})
-	hasSessions := u.botSessionCount(b.ID) > 0
-	collapsed := u.botCollapsed[b.ID]
-	var chev mui.Element
-	hasChev := false
-	row.Children(func() {
-		botAvatar(c, b.Icon, b.Color, 20)
-		// 名字字重与会话行拉开层级;状态点紧跟名字(设计稿),长名截断。
-		mui.Text(c, b.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine().
-			Shrink(1).MinWidth(0)
-		mui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(botStateColor(tk, b.State))
-		mui.Spacer(c)
-		// 折叠按钮只负责收起/展开会话;机器人行本身仍是「打开对话」。
-		if hasSessions {
-			hasChev = true
-			label := "收起会话"
-			icon := lucide.ChevronDown()
-			if collapsed {
-				label, icon = "展开会话", lucide.ChevronRight()
-			}
-			chev = mui.ButtonBase(c).Label(label).Size(22, 22).Shrink(0).Center().
-				Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
-			if chev.Hovered() {
-				chev.Background(design.HoverSurface(tk))
-			}
-			chev.Children(func() {
-				mui.Icon(c, icon).FontSize(14).TextColor(tk.TextTertiary)
-			})
-		}
-	})
-	u.botContextMenu(c, row, b)
-	if hasChev && chev.Clicked() {
-		u.toggleBotCollapsed(b.ID)
-		return
-	}
-	if row.Clicked() {
-		u.closeHostPages()
-		u.App.OpenBotChat(b.ID)
-	}
-}
-
-// botSessionCount 数一个机器人名下有多少条会话(折叠按钮只在有会话时出现)。
 func (u *UI) botSessionCount(botID int) int {
 	n := 0
 	for _, s := range u.App.Sessions {
@@ -341,100 +147,6 @@ func botMenuInfo(b *app.Bot) chatplugins.BotInfo {
 	return chatplugins.BotInfo{
 		ID: b.ID, Name: b.Name, State: int(b.State), Workspace: b.Workspace, Model: b.Model,
 		DefaultExecMode: app.NormalizeExecMode(b.DefaultExecMode),
-	}
-}
-
-// botCollapseMenu 生成「收起会话 / 展开会话」菜单项;机器人名下没有会话时置灰。
-func botCollapseMenu(collapsed, hasSessions bool) overlay.MenuItem {
-	label, icon := "收起会话", lucide.ChevronDown()
-	if collapsed {
-		label, icon = "展开会话", lucide.ChevronRight()
-	}
-	return overlay.MenuItem{Key: "collapse", Label: label, Icon: icon, Disabled: !hasSessions}
-}
-
-// botContextMenu 让机器人的侧栏行可以右键：新建会话、编辑资料、启停进程。
-func (u *UI) botContextMenu(c *mui.Context, row mui.Element, b *app.Bot) {
-	startLabel := "重启进程"
-	if b.State == app.BotStopped || b.State == app.BotError {
-		startLabel = "启动进程"
-	}
-	running := b.State == app.BotRunning || b.State == app.BotStarting
-	stopLabel, stopEnabled := "停止进程", running
-	if b.State == app.BotError && !b.NextRetry.IsZero() {
-		// 崩溃后正在等下一次自动重启:同样要能「停下来」。
-		stopLabel, stopEnabled = "停止自动重启", true
-	}
-	mainLabel := "打开主会话"
-	if main := u.App.MainSession(b.ID); main != nil {
-		mainLabel += "（" + execModeLabel(u.App.EffectiveExecMode(main)) + "）"
-	}
-	items := []overlay.MenuItem{
-		{Key: "main", Label: mainLabel, Icon: lucide.MessageSquare()},
-		// 旁聊模式跟随侧栏新建 switch,菜单项带模式,点之前明示定性。
-		{Key: "new-side", Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）", Icon: lucide.MessageSquarePlus()},
-		{Key: "board", Label: "看板", Icon: lucide.ListTodo()},
-		{Key: "memory", Label: "记忆块", Icon: lucide.Database()},
-		{Key: "collab", Label: "协作", Icon: lucide.Users()},
-		{Key: "edit", Label: "编辑信息", Icon: lucide.Pencil()},
-		botCollapseMenu(u.botCollapsed[b.ID], u.botSessionCount(b.ID) > 0),
-		// 停止是「别再自动拉起」:保活会把该机器人从期望运行集合里摘掉。
-		{Key: "stop", Label: stopLabel, Icon: lucide.Power(), Disabled: !stopEnabled},
-		{Key: "restart", Label: startLabel, Icon: lucide.RefreshCw(), Disabled: b.State == app.BotStarting},
-	}
-	// 插件贡献的菜单项(bot.menu 点位):宿主只画 title,选中后把机器人交给插件。
-	var pluginItems map[string]chatplugins.BotMenuEntry
-	if u.Plugins != nil {
-		entries := u.Plugins.BotMenuEntries()
-		if len(entries) > 0 {
-			items = append(items, overlay.MenuItem{Divider: true})
-			pluginItems = make(map[string]chatplugins.BotMenuEntry, len(entries))
-			for i, e := range entries {
-				key := "plugin:" + strconv.Itoa(i)
-				pluginItems[key] = e
-				items = append(items, overlay.MenuItem{Key: key, Label: e.Label, Icon: lucide.ListChecks()})
-			}
-		}
-	}
-	// 移除单独成组:它有确认弹窗与撤销,但仍属于「少点一次」的那类操作,
-	// 所以放在最后,并与常规操作之间留一条分隔线。
-	items = append(items, overlay.MenuItem{Divider: true},
-		overlay.MenuItem{Key: "remove", Label: "移除机器人", Icon: lucide.Trash2(), Danger: true})
-	chosen := kit.ContextMenu(c, row, overlay.DropdownMenuProps{Items: items})
-	if e, ok := pluginItems[chosen]; ok {
-		if err := u.Plugins.ActivateBotMenu(e, botMenuInfo(b)); err != nil {
-			feedback.ShowToast(c, feedback.ToastProps{
-				Title: "插件菜单执行失败", Description: err.Error(), Type: feedback.ToastError,
-			})
-		}
-		return
-	}
-	switch chosen {
-	case "main":
-		u.closeHostPages()
-		u.App.OpenBotChat(b.ID)
-	case "new-side":
-		u.newSideSessionMode(c, b, u.createExecMode())
-	case "board":
-		u.openBotBoard(b.ID)
-	case "memory":
-		u.openMemoryPageForBot(b.ID)
-	case "collab":
-		u.openCollabPage(b.ID, collabTabRoster)
-	case "edit":
-		u.openBotEdit(b)
-	case "collapse":
-		u.toggleBotCollapsed(b.ID)
-	case "stop":
-		u.App.StopBot(b.ID)
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "机器人进程已停止", Description: b.Name + " 不会再被自动拉起", Type: feedback.ToastInfo,
-		})
-	case "restart":
-		u.restartBot(c, b)
-	case "remove":
-		u.botDeleteID = b.ID
-		u.botDeleteUp = true
 	}
 }
 

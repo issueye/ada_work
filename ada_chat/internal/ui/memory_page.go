@@ -12,12 +12,7 @@ import (
 	"fmt"
 	"strings"
 
-	mui "ada_chat/internal/mui"
-	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/theme"
-
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 	"ada_chat/internal/memory"
 )
 
@@ -42,29 +37,6 @@ func (u *UI) openMemoryPageForBot(botID int) {
 	u.loadMemoryBlocks()
 }
 
-// memorySidebarButton 是侧栏底部的记忆入口:图标+文字,一步直达
-// 记忆页(记忆块+统一记忆),不必绕用户菜单。当前在记忆页时灰底选中。
-func (u *UI) memorySidebarButton(c *mui.Context, tk *theme.Tokens) {
-	b := mui.ButtonBase(c).Label("记忆").Row().Gap(spaceLG).AlignItems(mui.Center).
-		Grow(1).Basis(0).MinWidth(0).MinHeight(28).Padding(spaceSM, spaceSM, spaceSM, spaceMD).
-		Radius(6).Cursor(mui.CursorPointer).AlignSelf(mui.Stretch)
-	if u.memoryPage {
-		b.Background(design.SelectedSurface(tk))
-	} else if b.Hovered() {
-		b.Background(design.HoverSurface(tk))
-	}
-	b.Children(func() {
-		mui.Icon(c, lucide.Database()).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)
-		mui.Text(c, "记忆").FontSize(13).TextColor(tk.Text).SingleLine().
-			Grow(1).Basis(0).MinWidth(0)
-	})
-	if b.Clicked() {
-		u.openMemoryPage()
-		c.Invalidate()
-	}
-}
-
-// loadMemories 从宿主记忆服务取全量记录;页面自己筛选与截断。
 func (u *UI) loadMemories() {
 	recs, _, err := u.App.Memory().List("", 0, 0)
 	u.memErr = ""
