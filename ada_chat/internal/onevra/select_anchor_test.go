@@ -19,7 +19,6 @@ func dropdownView(top float32) (func(c *mui.Context), *string) {
 				mui.Box(c).Width(300).Shrink(0)
 				mui.Box(c).Width(260).Shrink(0).Children(func() {
 					sel := components.Select(c, &selected)
-					sel.ExpectItems(5)
 					sel.Trigger.Label("思考等级")
 					sel.Trigger.Children(func() {
 						mui.Text(c, selected).FontSize(13).SingleLine()
@@ -119,7 +118,6 @@ func TestSelectPopupFollowsAnchorAndResize(t *testing.T) {
 			mui.Box(c).Height(top)
 			mui.Box(c).Width(260).Children(func() {
 				sel := components.Select(c, &selected)
-				sel.ExpectItems(5)
 				sel.Trigger.Label("思考等级")
 				sel.Trigger.Children(func() { mui.Text(c, selected).FontSize(13) })
 				sel.Popup(func(panel mui.Element) {

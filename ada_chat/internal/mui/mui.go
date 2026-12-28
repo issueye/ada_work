@@ -267,7 +267,9 @@ type Context struct {
 
 	// 浮层(Overlay/Modal/Popover/Toast)收集:帧末挂到根的 overlay 子树。
 	overlays []*vnode
-	toasts   []toastItem
+	// popSeq 是本帧同锚点浮层的出现序,给 popover 节点分配身份。
+	popSeq map[string]int
+	toasts []toastItem
 
 	themeDark   bool
 	themeSet    bool

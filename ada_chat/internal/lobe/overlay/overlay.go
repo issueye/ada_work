@@ -72,38 +72,3 @@ func ContextMenu(c *mui.Context, target mui.Element, p DropdownMenuProps) string
 	})
 	return chosen
 }
-
-// DropdownMenu 画下拉菜单触发器(开合由 *open 控制)。
-func DropdownMenu(c *mui.Context, open *bool, p DropdownMenuProps, trigger func(t mui.Element)) string {
-	chosen := ""
-	t := mui.Box(c)
-	if trigger != nil {
-		trigger(t)
-	}
-	if open != nil && *open {
-		t.Menu(func(m *mui.Menu) {
-			for _, it := range p.Items {
-				if it.Divider {
-					m.Separator()
-					continue
-				}
-				item := it
-				mi := m.Item(item.Label).Disabled(item.Disabled)
-				if item.Danger {
-					mi.Danger()
-				}
-				if item.Checked {
-					mi.Checked(true)
-				}
-				if item.Icon != nil {
-					mi.Icon(item.Icon)
-				}
-				mi.OnClick(func() {
-					chosen = item.Key
-					*open = false
-				})
-			}
-		})
-	}
-	return chosen
-}

@@ -96,12 +96,12 @@ func TextArea(c *mui.Context, value *string, p field.TextAreaProps) mui.Element 
 	return e
 }
 
-// Select 使用 Onevra 的触发器与玻璃浮层实现字符串下拉选择。
-// p.Options 的图标进入选项前置插槽,当前项在触发器里回显;点击选项由
-// MyGo SelectBase 写回 *selected,调用方照旧读取绑定值或 Changed。
+// Select 使用 Onevra 的触发器与浮层实现字符串下拉选择:面板走
+// 原生 ui.PopoverBase+Placement(MatchWidth 同宽、翻转、夹边)。
+// p.Options 的图标进入选项前置插槽,当前项在触发器里回显;点击选项
+// 写回 *selected 并关闭,调用方照旧读取绑定值或 Changed。
 func Select(c *mui.Context, selected *string, p field.SelectProps) mui.Element {
 	sel := components.Select(c, selected)
-	sel.ExpectItems(len(p.Options))
 	tr := sel.Trigger
 	if p.Disabled {
 		tr.Disabled(true)
@@ -136,7 +136,7 @@ func Select(c *mui.Context, selected *string, p field.SelectProps) mui.Element {
 				TextColor(tk.TextTertiary).Shrink(0)
 		})
 	})
-	// Popup 的回调只在展开时运行;面板样式由 Onevra SelectParts.Popup 统一提供。
+	// Popup 每帧描述、展开时挂载;面板样式由 Onevra SelectParts.Popup 统一提供。
 	sel.Popup(func(panel mui.Element) {
 		for _, opt := range p.Options {
 			opt := opt

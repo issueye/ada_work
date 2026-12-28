@@ -1,6 +1,8 @@
 package onevra
 
 import (
+	"fmt"
+
 	"ada_chat/internal/lobe/theme"
 	"ada_chat/internal/mui"
 )
@@ -12,8 +14,6 @@ type SelectParts struct {
 	selected *string
 	open     bool
 	key      string
-	// expect 是调用方预告的选项行数,供面板预估高翻转判定。
-	expect int
 }
 
 var selectOpenState = map[string]bool{}
@@ -24,32 +24,33 @@ func Select(c *mui.Context, selected *string) *SelectParts {
 	tr := mui.Row(c).AlignItems(mui.Center).Gap(8).PaddingX(10).Height(32).Radius(6).
 		FillWidth().Background(tk.BgContainer).Border(1, tk.Border)
 	tr.Role(mui.RoleButton)
-	key := tr.KeyID()
+	// 状态键带 Context:元素 key 只在单窗口内唯一,包级表不隔离
+	// 会让别的窗口/测试的同名触发器串开合状态。
+	key := fmt.Sprintf("%p|%s", c, tr.KeyID())
 	if tr.Clicked() && !tr.IsDisabled() {
 		selectOpenState[key] = !selectOpenState[key]
 	}
 	return &SelectParts{Trigger: tr, c: c, selected: selected, open: selectOpenState[key], key: key}
 }
 
-// Popup 在展开时画浮层面板(build 收到面板元素,内建 Item)。
-// 面板锚定触发器:同宽左对齐贴下方,下方放不下翻上,超高
-// 封顶滚动;不得写死窗口坐标(曾漂移到右上角,见 mui/popover.go)。
+// Popup 描述浮层面板(build 收到面板元素,内建 Item);每帧都
+// 描述,内容只在展开时挂载。面板走原生 ui.PopoverBase(批 B):
+// MatchWidth 与触发器同宽左对齐贴下方,下方放不下翻上,超高
+// 封顶滚动,点外/Esc 关闭经 onClose 回报;不写死窗口坐标
+// (曾漂移到右上角,手工锚定已整删)。
 func (s *SelectParts) Popup(build func(panel mui.Element)) {
-	if !s.open {
-		return
-	}
 	c := s.c
 	tk := theme.TokensOf(c)
-	open := selectOpenState[s.key]
-	mui.AnchoredOverlay(c, s.Trigger, &open, mui.AnchoredOptions{
-		MinWidth: 200, MaxHeight: 360,
-		Height: float32(s.expect)*34 + 8,
-	}, func(panel mui.Element, maxHeight float32) {
+	mui.Popover(c, s.Trigger, s.open, mui.Placement{
+		Side: mui.SideBottom, Align: mui.Start, Offset: 4, EdgeMargin: 8,
+		MatchWidth: true, SwallowOutside: true,
+	}, func() { selectOpenState[s.key] = false }, func(panel mui.Element) {
 		panel.Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(8).Padding(4).
+			MaxHeight(360).Clip().
 			Shadow(0, 8, 24, 0, mui.Hex("#000000").Alpha(0.18))
 		panel.Role(mui.RoleMenu)
 		panel.Children(func() {
-			mui.Scroll(c).MaxHeight(maxHeight - 8).Children(func() {
+			mui.Scroll(c).MaxHeight(352).Shrink(1).MinHeight(0).Children(func() {
 				mui.Column(c).Gap(2).Children(func() {
 					if build != nil {
 						build(panel)
@@ -58,15 +59,7 @@ func (s *SelectParts) Popup(build func(panel mui.Element)) {
 			})
 		})
 	})
-	if !open && selectOpenState[s.key] {
-		selectOpenState[s.key] = false
-	}
 }
-
-// ExpectItems 告诉 Popup 本次选项行数(含分组标题行),
-// 供展开首帧预估面板高决定向下还是翻上;不调用时按
-// 上一帧实测高判定,首帧可能先贴下方下一帧再翻。
-func (s *SelectParts) ExpectItems(n int) { s.expect = n }
 
 // Item 建一个选项行;点击写回 *selected 并关闭。
 func (s *SelectParts) Item(value string) mui.Element {

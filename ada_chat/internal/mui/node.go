@@ -74,6 +74,11 @@ type vnode struct {
 
 	// 浮层
 	overlay bool
+	// popover:原生 ui.PopoverBase 的锚点身份/开合/定位/关闭回报。
+	popAnchor  string
+	popOpen    bool
+	popPlace   ui.Placement
+	popOnClose func()
 }
 
 // nodeState 是 retained 侧状态:beta 元素由 For 按 key 复用,
@@ -148,6 +153,7 @@ func (c *Context) runFrame() {
 	c.now = c.Now()
 	c.seen = map[string]bool{}
 	c.overlays = nil
+	c.popSeq = nil
 	root := &vnode{key: "root", kind: "column"}
 	c.root = root
 	c.stack = nil
@@ -401,6 +407,11 @@ func (c *Context) renderNode(st *nodeState) {
 				}
 			})
 		})
+	case "popover":
+		// 占位零尺寸元素:真面板由原生 layer 呈现,不占布局。
+		el = ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0),
+			style.Width(style.Px(0)), style.Height(style.Px(0)))
+		c.mountPopover(st)
 	case "overlay":
 		el = ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
 		el.Children(func() { c.renderKids(st) })

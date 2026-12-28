@@ -251,3 +251,33 @@ ada_pack engine.go 的三处 ldflag 无需改。
   守卫——每帧重调只给一次焦点，不抢用户移走的焦点，隔帧再调才是新
   请求；`finish` 的 Effect 只透传本次挂载第一次 AutoFocus（beta
   AutoFocus 每次调用都排队聚焦，props 每帧换新会每帧抢）。
+
+## 迁移审计批 B 浮层收敛官方（2026-12-28）
+
+对照官方迁移指南与 context-menu 文档，把锚定浮层从手工几何收敛到
+原生 `ui.PopoverBase` + `ui.Placement{Side, Align, Offset,
+EdgeMargin, MatchWidth, SwallowOutside}`（beta.16 模块源码核对，
+非照文档猜）：
+
+- **删手工定位**：`mui.PlaceAnchored`/`AnchoredOverlay`/
+  `AnchoredOptions`（全窗遮罩 + 每帧按锚点上一帧边界重算）整删，
+  不留双实现；`onevra.SelectParts.ExpectItems` 预估高判定与未用
+  的 `lobe/overlay.DropdownMenu` 一并整删。mui 新
+  `Popover(c, anchor, open, place, onClose, build)` 描述式 API
+  内部挂原生 layer：翻转/夹边/跟随锚点与滚动/点外与 Esc 关闭/
+  焦点回锚点全归 mygo，面板外观仍由页面主题令牌自绘
+  （`PopoverBase` 无外观版，与主页面一致）。
+- **下拉**（onevra 与 lobe/field 两处 Select）：`MatchWidth`
+  同宽贴触发器下方、`SwallowOutside` 点外吞掉不穿透弹窗；
+  用户菜单 `SideTop` 优先上方。右键/菜单按钮此前已是
+  `PopoverMenus` 自绘（原生 Menu/ContextMenu），本批只回归。
+- **官方覆盖不了的边角**：`MatchWidth` 与面板 `MinWidth` 互斥
+  （同宽时宽度被锚点定死），选同宽，窄触发器面板随之变窄但仍
+  夹窗；Dialog/Toast/抽屉/窄轨搜索/composer 浮动层不是锚定
+  popover，未在本批收敛（原生 Dialog/Toast 另批评估）。
+- **状态隔离**：下拉开合包级表改按 Context+元素 key 索引，
+  常驻描述后跨窗口/测试串状态会直接显形。
+- 验证：mui 原生浮层测试（锚定/翻转/夹边/Esc/点外/toggle）、
+  onevra 锚定三测、ui 批 B 宽/窄截图回归（思考等级下拉/用户
+  菜单/右键/菜单按钮）；`mygo vet` ada_chat 8 条为对账层既有
+  （本批零新增）。

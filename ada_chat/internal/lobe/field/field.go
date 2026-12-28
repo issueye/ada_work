@@ -3,6 +3,8 @@
 package field
 
 import (
+	"fmt"
+
 	"ada_chat/internal/lobe/theme"
 	"ada_chat/internal/mui"
 
@@ -135,61 +137,64 @@ func Select(c *mui.Context, selected *string, p SelectProps) mui.Element {
 		mui.Icon(c, lucide.ChevronDown()).Size(14, 14).TextColor(tk.TextTertiary).Shrink(0)
 	})
 	open := selectOpen(c, trigger)
-	if open && !p.Disabled {
-		// 面板锚定触发器(同宽贴下方、放不下翻上、超高滚动),
-		// 不写死窗口坐标;与 onevra 下拉共用 mui 锚定几何。
-		mui.AnchoredOverlay(c, trigger, &open, mui.AnchoredOptions{
-			MinWidth: 200, MaxHeight: 360, Height: float32(len(p.Options))*32 + 8,
-		}, func(panel mui.Element, maxHeight float32) {
-			panel.Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(8).Padding(4).
-				Shadow(0, 8, 24, 0, mui.Hex("#000000").Alpha(0.18))
-			panel.Children(func() {
-				mui.Scroll(c).MaxHeight(maxHeight - 8).Children(func() {
-					mui.Column(c).Gap(2).Children(func() {
-						for _, o := range p.Options {
-							row := mui.Row(c).AlignItems(mui.Center).Gap(8).Height(30).PaddingX(8).Radius(6)
-							row.Role(mui.RoleMenuItem).Label(o.Label).Disabled(o.Disabled)
-							if row.Hovered() && !o.Disabled {
-								row.Background(tk.FillSecondary)
-							}
-							row.Children(func() {
-								if o.Icon != nil {
-									mui.Icon(c, o.Icon).FontSize(14).TextColor(tk.TextSecondary)
-								}
-								mui.Text(c, o.Label).FontSize(13).TextColor(tk.Text).SingleLine()
-							})
-							if row.Clicked() && !o.Disabled {
-								if selected != nil {
-									*selected = o.Value
-								}
-								setSelectOpen(c, trigger, false)
-								c.Invalidate()
-							}
+	// 面板走原生 ui.PopoverBase(批 B):MatchWidth 与触发器同宽贴
+	// 下方、放不下翻上、夹进窗口、点外/Esc 关闭经 onClose 回报;
+	// 不写死窗口坐标,不手工算几何。
+	mui.Popover(c, trigger, open && !p.Disabled, mui.Placement{
+		Side: mui.SideBottom, Align: mui.Start, Offset: 4, EdgeMargin: 8,
+		MatchWidth: true, SwallowOutside: true,
+	}, func() { setSelectOpen(c, trigger, false) }, func(panel mui.Element) {
+		panel.Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(8).Padding(4).
+			MaxHeight(360).Clip().
+			Shadow(0, 8, 24, 0, mui.Hex("#000000").Alpha(0.18))
+		panel.Children(func() {
+			mui.Scroll(c).MaxHeight(352).Shrink(1).MinHeight(0).Children(func() {
+				mui.Column(c).Gap(2).Children(func() {
+					for _, o := range p.Options {
+						row := mui.Row(c).AlignItems(mui.Center).Gap(8).Height(30).PaddingX(8).Radius(6)
+						row.Role(mui.RoleMenuItem).Label(o.Label).Disabled(o.Disabled)
+						if row.Hovered() && !o.Disabled {
+							row.Background(tk.FillSecondary)
 						}
-					})
+						row.Children(func() {
+							if o.Icon != nil {
+								mui.Icon(c, o.Icon).FontSize(14).TextColor(tk.TextSecondary)
+							}
+							mui.Text(c, o.Label).FontSize(13).TextColor(tk.Text).SingleLine()
+						})
+						if row.Clicked() && !o.Disabled {
+							if selected != nil {
+								*selected = o.Value
+							}
+							setSelectOpen(c, trigger, false)
+							c.Invalidate()
+						}
+					}
 				})
 			})
 		})
-		if !open {
-			// 遮罩/Esc 关闭经 AnchoredOverlay 回写 open,同步回状态表。
-			selectStates[trigger.KeyID()] = false
-		}
-	}
+	})
 	return trigger
 }
 
-// 下拉开合状态按触发器身份存放在 Context 的帧外状态里:
-// 用包级 map 以元素 key 索引(单窗口足够,关窗即弃)。
+// 下拉开合状态按触发器身份存放在帧外状态里:包级 map 以
+// Context+元素 key 索引(元素 key 只在单窗口内唯一,不带
+// Context 会让别的窗口/测试的同名触发器串开合状态)。
 var selectStates = map[string]bool{}
 
+func selectStateKey(c *mui.Context, trigger mui.Element) string {
+	return fmt.Sprintf("%p|%s", c, trigger.KeyID())
+}
+
 func selectOpen(c *mui.Context, trigger mui.Element) bool {
+	key := selectStateKey(c, trigger)
 	if trigger.Clicked() {
-		selectStates[trigger.KeyID()] = !selectStates[trigger.KeyID()]
+		selectStates[key] = !selectStates[key]
 	}
-	return selectStates[trigger.KeyID()]
+	return selectStates[key]
 }
 
 func setSelectOpen(c *mui.Context, trigger mui.Element, open bool) {
-	selectStates[trigger.KeyID()] = open
+	selectStates[selectStateKey(c, trigger)] = open
 	c.Invalidate()
 }

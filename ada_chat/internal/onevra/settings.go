@@ -97,7 +97,6 @@ func Settings(c *mui.Context, state *SettingsState, categories []SettingsCategor
 				before := state.Category
 				sel := Select(c, &state.Category)
 				// 分类行+分组标题行一起预估,面板翻转判定才准。
-				sel.ExpectItems(len(categories) + 2)
 				sel.Trigger.Label(label)
 				sel.Trigger.Children(func() {
 					for _, cat := range categories {

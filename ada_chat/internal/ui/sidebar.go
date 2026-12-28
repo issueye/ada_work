@@ -603,25 +603,32 @@ func (u *UI) sidebarFooter(c *mui.Context) {
 // userMenuPopover 是用户菜单单层 Popover,宽侧栏与窄窗图标轨共用;
 // width 由调用方按侧栏形态给,窄轨不沿用完整侧栏宽度。
 func (u *UI) userMenuPopover(c *mui.Context, tk *theme.Tokens, anchor mui.Element, width float32) {
-	mui.Popover(c, anchor, &u.userMenu, func() {
-		mui.Column(c).Gap(spaceXS).Width(width).Padding(spaceSM).
-			Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(6).
-			Shadow(0, 8, 24, 0, mui.Hex("#000000").Alpha(0.18)).Children(func() {
-			// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
-			// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
-			u.menuRow(c, tk, lucide.CPU(), "供应商", "模型", u.openProviderSettings)
-			u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "偏好与外观", u.requestOpenSettings)
-			u.menuRow(c, tk, lucide.ScrollText(), "运行日志", "宿主 / 机器人", u.openLogs)
-			u.menuRow(c, tk, lucide.Database(), "记忆", "统一记忆", u.openMemoryPage)
-			// 固定明暗的单色皮肤由皮肤决定外观：不显示一个点了没有
-			// 视觉变化、却悄悄写 Theme 的入口。切回默认或双色皮肤后恢复。
-			if design.SkinFixedMode(u.App.Prefs.Skin) == "" {
-				icon, hint := lucide.Moon(), "浅色"
-				if theme.TokensOf(c).Dark {
-					icon, hint = lucide.Sun(), "深色"
+	// 原生 ui.PopoverBase(批 B):优先锚点上方展开,上方放不下
+	// 翻下,夹进窗口;点外/Esc 关闭经 onClose 回报。
+	mui.Popover(c, anchor, u.userMenu, mui.Placement{
+		Side: mui.SideTop, Align: mui.Start, Offset: 6, EdgeMargin: 8,
+		SwallowOutside: true,
+	}, func() { u.userMenu = false }, func(panel mui.Element) {
+		panel.Children(func() {
+			mui.Column(c).Gap(spaceXS).Width(width).Padding(spaceSM).
+				Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(6).
+				Shadow(0, 8, 24, 0, mui.Hex("#000000").Alpha(0.18)).Children(func() {
+				// 这里只放原生功能。插件(MCP 管理、定时任务、插件列表…)在侧栏底部
+				// 的「插件」面板里:自带的与装上去的分开,用户才不会把它们当同类。
+				u.menuRow(c, tk, lucide.CPU(), "供应商", "模型", u.openProviderSettings)
+				u.menuRow(c, tk, lucide.SlidersHorizontal(), "常规设置", "偏好与外观", u.requestOpenSettings)
+				u.menuRow(c, tk, lucide.ScrollText(), "运行日志", "宿主 / 机器人", u.openLogs)
+				u.menuRow(c, tk, lucide.Database(), "记忆", "统一记忆", u.openMemoryPage)
+				// 固定明暗的单色皮肤由皮肤决定外观：不显示一个点了没有
+				// 视觉变化、却悄悄写 Theme 的入口。切回默认或双色皮肤后恢复。
+				if design.SkinFixedMode(u.App.Prefs.Skin) == "" {
+					icon, hint := lucide.Moon(), "浅色"
+					if theme.TokensOf(c).Dark {
+						icon, hint = lucide.Sun(), "深色"
+					}
+					u.menuRow(c, tk, icon, "明暗切换", hint, func() { u.toggleTheme(c) })
 				}
-				u.menuRow(c, tk, icon, "明暗切换", hint, func() { u.toggleTheme(c) })
-			}
+			})
 		})
 	})
 }

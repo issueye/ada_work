@@ -158,22 +158,6 @@ func Overlay(c *Context, fn func()) {
 	c.stack = c.stack[:len(c.stack)-1]
 }
 
-// Popover 在锚点上方弹出浮层(*open 控制开合,Esc/点外关闭):
-// 几何走 AnchoredOverlay(贴锚点、夹进窗口、上方放不下翻下),
-// 宽由内容定。下拉类面板不要用它,应直接用 AnchoredOverlay
-// 并给预估高/最小宽。
-func Popover(c *Context, anchor Element, open *bool, fn func()) Element {
-	if open == nil || !*open {
-		return Element{c: c, n: &vnode{kind: "box", key: "popover-closed"}}
-	}
-	AnchoredOverlay(c, anchor, open, AnchoredOptions{
-		Width: -1, Height: 220, PreferAbove: true, Gap: 6,
-	}, func(panel Element, _ float32) {
-		panel.Children(fn)
-	})
-	return Element{c: c, n: &vnode{kind: "box", key: "popover-open"}}
-}
-
 // Custom 挂一个 retained 自定义子树(ada_t 插件槽/markdown/mermaid):
 // build 首次挂载时调用一次,key 变化时重建。
 func Custom(c *Context, key string, build func()) Element {
