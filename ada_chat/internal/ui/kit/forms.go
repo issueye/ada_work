@@ -6,9 +6,9 @@ package kit
 // 输入法、焦点、校验错误与表单字段绑定仍由 MyGo 的输入基元负责。
 
 import (
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/field"
 	ltheme "ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 	components "ada_chat/internal/onevra"
 	"github.com/Cyenoch/mygoicons/lucide"
 
@@ -101,6 +101,7 @@ func TextArea(c *mui.Context, value *string, p field.TextAreaProps) mui.Element 
 // MyGo SelectBase 写回 *selected,调用方照旧读取绑定值或 Changed。
 func Select(c *mui.Context, selected *string, p field.SelectProps) mui.Element {
 	sel := components.Select(c, selected)
+	sel.ExpectItems(len(p.Options))
 	tr := sel.Trigger
 	if p.Disabled {
 		tr.Disabled(true)
@@ -130,6 +131,9 @@ func Select(c *mui.Context, selected *string, p field.SelectProps) mui.Element {
 				color = tk.TextPlaceholder
 			}
 			components.Text(c, label).SingleLine().Grow(1).Basis(0).MinWidth(0).TextColor(color)
+			// 下拉箭头用 SVG 图标:没有它字段看起来像文本输入框。
+			components.Icon(c, lucide.ChevronDown()).Size(14, 14).
+				TextColor(tk.TextTertiary).Shrink(0)
 		})
 	})
 	// Popup 的回调只在展开时运行;面板样式由 Onevra SelectParts.Popup 统一提供。

@@ -5,6 +5,8 @@ import (
 
 	"ada_chat/internal/lobe/theme"
 	"ada_chat/internal/mui"
+
+	"github.com/Cyenoch/mygoicons/lucide"
 )
 
 // SettingsItem 是一个设置项:标题/说明 + 控件(Build 或 Content)。
@@ -94,6 +96,8 @@ func Settings(c *mui.Context, state *SettingsState, categories []SettingsCategor
 				}
 				before := state.Category
 				sel := Select(c, &state.Category)
+				// 分类行+分组标题行一起预估,面板翻转判定才准。
+				sel.ExpectItems(len(categories) + 2)
 				sel.Trigger.Label(label)
 				sel.Trigger.Children(func() {
 					for _, cat := range categories {
@@ -106,7 +110,7 @@ func Settings(c *mui.Context, state *SettingsState, categories []SettingsCategor
 						mui.Text(c, cat.Title).FontSize(13).TextColor(tk.Text).
 							SingleLine().Grow(1).Basis(0).MinWidth(0)
 					}
-					mui.Text(c, "▾").FontSize(11).TextColor(tk.TextTertiary)
+					mui.Icon(c, lucide.ChevronDown()).Size(14, 14).TextColor(tk.TextTertiary).Shrink(0)
 				})
 				sel.Popup(func(panel mui.Element) {
 					section := ""

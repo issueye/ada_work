@@ -158,35 +158,18 @@ func Overlay(c *Context, fn func()) {
 	c.stack = c.stack[:len(c.stack)-1]
 }
 
-// Popover 在锚点旁弹出浮层(*open 控制开合,Esc/点外关闭)。
+// Popover 在锚点上方弹出浮层(*open 控制开合,Esc/点外关闭):
+// 几何走 AnchoredOverlay(贴锚点、夹进窗口、上方放不下翻下),
+// 宽由内容定。下拉类面板不要用它,应直接用 AnchoredOverlay
+// 并给预估高/最小宽。
 func Popover(c *Context, anchor Element, open *bool, fn func()) Element {
 	if open == nil || !*open {
 		return Element{c: c, n: &vnode{kind: "box", key: "popover-closed"}}
 	}
-	Overlay(c, func() {
-		scrim := Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		if scrim.Clicked() {
-			*open = false
-			c.Invalidate()
-		}
-		// 面板贴锚点上方:锚点上一帧盒子定左缘与底边(overlay 根是全窗)。
-		// 首帧锚点未挂载时回落左下角,下一帧自会校正。
-		left, bottom := float32(12), float32(64)
-		if b := anchor.Bounds(); b.W > 0 && b.H > 0 {
-			_, h := c.Size()
-			left = b.X
-			bottom = h - b.Y + 6
-			if bottom < 6 {
-				bottom = 6
-			}
-		}
-		panel := Box(c).Absolute().Left(left).Bottom(bottom).ZIndex(10)
-		panel.n.role, panel.n.roleSet = RolePopup, true
+	AnchoredOverlay(c, anchor, open, AnchoredOptions{
+		Width: -1, Height: 220, PreferAbove: true, Gap: 6,
+	}, func(panel Element, _ float32) {
 		panel.Children(fn)
-		if c.Shortcut(0, KeyEscape) {
-			*open = false
-			c.Invalidate()
-		}
 	})
 	return Element{c: c, n: &vnode{kind: "box", key: "popover-open"}}
 }

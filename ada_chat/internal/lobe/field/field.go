@@ -5,6 +5,8 @@ package field
 import (
 	"ada_chat/internal/lobe/theme"
 	"ada_chat/internal/mui"
+
+	"github.com/Cyenoch/mygoicons/lucide"
 )
 
 type InputVariant int
@@ -130,40 +132,48 @@ func Select(c *mui.Context, selected *string, p SelectProps) mui.Element {
 	trigger.Role(mui.RoleButton).Label(label).Disabled(p.Disabled)
 	trigger.Children(func() {
 		mui.Text(c, label).FontSize(13).TextColor(tk.Text).Grow(1).SingleLine()
-		mui.Text(c, "▾").FontSize(11).TextColor(tk.TextTertiary)
+		mui.Icon(c, lucide.ChevronDown()).Size(14, 14).TextColor(tk.TextTertiary).Shrink(0)
 	})
 	open := selectOpen(c, trigger)
 	if open && !p.Disabled {
-		mui.Overlay(c, func() {
-			scrim := mui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-			if scrim.Clicked() {
-				setSelectOpen(c, trigger, false)
-			}
-			panel := mui.Column(c).Absolute().Right(12).Top(48).Width(240).
-				Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(8).Padding(4).Gap(2)
+		// 面板锚定触发器(同宽贴下方、放不下翻上、超高滚动),
+		// 不写死窗口坐标;与 onevra 下拉共用 mui 锚定几何。
+		mui.AnchoredOverlay(c, trigger, &open, mui.AnchoredOptions{
+			MinWidth: 200, MaxHeight: 360, Height: float32(len(p.Options))*32 + 8,
+		}, func(panel mui.Element, maxHeight float32) {
+			panel.Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(8).Padding(4).
+				Shadow(0, 8, 24, 0, mui.Hex("#000000").Alpha(0.18))
 			panel.Children(func() {
-				for _, o := range p.Options {
-					row := mui.Row(c).AlignItems(mui.Center).Gap(8).Height(30).PaddingX(8).Radius(6)
-					row.Role(mui.RoleMenuItem).Label(o.Label).Disabled(o.Disabled)
-					if row.Hovered() && !o.Disabled {
-						row.Background(tk.FillSecondary)
-					}
-					row.Children(func() {
-						if o.Icon != nil {
-							mui.Icon(c, o.Icon).FontSize(14).TextColor(tk.TextSecondary)
+				mui.Scroll(c).MaxHeight(maxHeight - 8).Children(func() {
+					mui.Column(c).Gap(2).Children(func() {
+						for _, o := range p.Options {
+							row := mui.Row(c).AlignItems(mui.Center).Gap(8).Height(30).PaddingX(8).Radius(6)
+							row.Role(mui.RoleMenuItem).Label(o.Label).Disabled(o.Disabled)
+							if row.Hovered() && !o.Disabled {
+								row.Background(tk.FillSecondary)
+							}
+							row.Children(func() {
+								if o.Icon != nil {
+									mui.Icon(c, o.Icon).FontSize(14).TextColor(tk.TextSecondary)
+								}
+								mui.Text(c, o.Label).FontSize(13).TextColor(tk.Text).SingleLine()
+							})
+							if row.Clicked() && !o.Disabled {
+								if selected != nil {
+									*selected = o.Value
+								}
+								setSelectOpen(c, trigger, false)
+								c.Invalidate()
+							}
 						}
-						mui.Text(c, o.Label).FontSize(13).TextColor(tk.Text).SingleLine()
 					})
-					if row.Clicked() && !o.Disabled {
-						if selected != nil {
-							*selected = o.Value
-						}
-						setSelectOpen(c, trigger, false)
-						c.Invalidate()
-					}
-				}
+				})
 			})
 		})
+		if !open {
+			// 遮罩/Esc 关闭经 AnchoredOverlay 回写 open,同步回状态表。
+			selectStates[trigger.KeyID()] = false
+		}
 	}
 	return trigger
 }

@@ -12,6 +12,8 @@ type SelectParts struct {
 	selected *string
 	open     bool
 	key      string
+	// expect 是调用方预告的选项行数,供面板预估高翻转判定。
+	expect int
 }
 
 var selectOpenState = map[string]bool{}
@@ -30,32 +32,41 @@ func Select(c *mui.Context, selected *string) *SelectParts {
 }
 
 // Popup 在展开时画浮层面板(build 收到面板元素,内建 Item)。
+// 面板锚定触发器:同宽左对齐贴下方,下方放不下翻上,超高
+// 封顶滚动;不得写死窗口坐标(曾漂移到右上角,见 mui/popover.go)。
 func (s *SelectParts) Popup(build func(panel mui.Element)) {
 	if !s.open {
 		return
 	}
 	c := s.c
 	tk := theme.TokensOf(c)
-	mui.Overlay(c, func() {
-		scrim := mui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		if scrim.Clicked() {
-			selectOpenState[s.key] = false
-			c.Invalidate()
-		}
-		panel := mui.Column(c).Absolute().Right(12).Top(48).Width(280).MaxWidthPercent(92).
-			Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(8).Padding(4).Gap(2)
+	open := selectOpenState[s.key]
+	mui.AnchoredOverlay(c, s.Trigger, &open, mui.AnchoredOptions{
+		MinWidth: 200, MaxHeight: 360,
+		Height: float32(s.expect)*34 + 8,
+	}, func(panel mui.Element, maxHeight float32) {
+		panel.Background(tk.BgElevated).Border(1, tk.BorderSecondary).Radius(8).Padding(4).
+			Shadow(0, 8, 24, 0, mui.Hex("#000000").Alpha(0.18))
 		panel.Role(mui.RoleMenu)
 		panel.Children(func() {
-			if build != nil {
-				build(panel)
-			}
+			mui.Scroll(c).MaxHeight(maxHeight - 8).Children(func() {
+				mui.Column(c).Gap(2).Children(func() {
+					if build != nil {
+						build(panel)
+					}
+				})
+			})
 		})
-		if c.Shortcut(0, mui.KeyEscape) {
-			selectOpenState[s.key] = false
-			c.Invalidate()
-		}
 	})
+	if !open && selectOpenState[s.key] {
+		selectOpenState[s.key] = false
+	}
 }
+
+// ExpectItems 告诉 Popup 本次选项行数(含分组标题行),
+// 供展开首帧预估面板高决定向下还是翻上;不调用时按
+// 上一帧实测高判定,首帧可能先贴下方下一帧再翻。
+func (s *SelectParts) ExpectItems(n int) { s.expect = n }
 
 // Item 建一个选项行;点击写回 *selected 并关闭。
 func (s *SelectParts) Item(value string) mui.Element {
