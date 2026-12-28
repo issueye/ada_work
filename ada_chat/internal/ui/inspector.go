@@ -165,6 +165,16 @@ func (br *inspectorBridge) snap() *inspectorSnapshot {
 	return &inspectorSnapshot{}
 }
 
+// snapTracked 同 snap 但读信号被跟踪:DynamicOn 的 key 与
+// 绑定文本必须用它——Peek 不跟踪,key 永不变化,整段冻在
+// 首次构建(计划/产出/能力段不实时即由此来)。
+func (br *inspectorBridge) snapTracked() *inspectorSnapshot {
+	if v := br.Snap.Get(); v != nil {
+		return v
+	}
+	return &inspectorSnapshot{}
+}
+
 // prepareInspector 折算检查器快照推送;Esc 分层:抽屉开着
 // 先归抽屉,下钻中先退回运行列表,否则收起检查器。
 func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
@@ -215,6 +225,29 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 	} else {
 		snap.Run.TurnLine = "还没有对话轮次"
 		snap.Run.SubCountLine = "本会话还没有子代理"
+	}
+	// 检查器实时兜底:开着且有活跃子代理或主轮执行中时排
+	// 1 秒定时帧拾取步数/工具/用时/活动——进度事件不保证
+	// 逐秒到达,主轮结束后异步子代理更没有流式帧;无兜底
+	// 子任务行冻在打开那一刻。inspectorTickAt 防重复链,
+	// 关检查器/无活跃清零停链。
+	live := false
+	if u.inspectorOpen && snap.Run.ActiveSubs > 0 {
+		live = true
+	}
+	if u.inspectorOpen {
+		if sess := u.App.Current(); sess != nil && sess.Running() {
+			live = true
+		}
+	}
+	if live {
+		now := c.Now()
+		if u.inspectorTickAt.IsZero() || !now.Before(u.inspectorTickAt) {
+			u.inspectorTickAt = now.Add(bgLiveInterval)
+			c.After(bgLiveInterval)
+		}
+	} else {
+		u.inspectorTickAt = time.Time{}
 	}
 	br.Push(snap, tk)
 }

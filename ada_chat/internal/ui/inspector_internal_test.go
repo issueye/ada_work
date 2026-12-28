@@ -389,3 +389,88 @@ func TestStatusBarClearsOnCompletion(t *testing.T) {
 		t.Fatalf("完成后不应有停止本轮: %v", tt.Texts())
 	}
 }
+
+// 检查器实时刷新+按钮不被重建吞:主轮已完成、异步子代理
+// 还在跑时检查器排定时链拾取步数变化(不靠手动帧/切页签);
+// 计划段随快照更新(DynamicOn key 必须跟踪信号,Peek 会
+// 整段冻结);指标变化后页签与子代理行按钮一次点击生效。
+func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
+	isolateStatePath(t)
+	a, _ := panelFixture(t)
+	sess := a.Sessions[0]
+	// 主轮完成,子代理转异步继续跑。
+	sess.Messages[3].Streaming = false
+	for _, call := range sess.Messages[3].Tools {
+		call.LiveSubagent = true
+	}
+	sess.Todo = &app.Todo{Title: "分析计划", Steps: []app.TodoStep{
+		{Content: "读取数据", Status: "in_progress"},
+	}}
+	u := New(a)
+	tt := hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	if err := tt.Click("检查器"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if u.inspectorTickAt.IsZero() {
+		t.Fatal("有活跃子代理时检查器应排实时刷新定时链")
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "9 步 · 23 工具") ||
+		!strings.Contains(texts, "读取数据") {
+		t.Fatalf("初始应显示子任务指标与计划: %q", texts)
+	}
+	// 进度落账但不手动帧:定时帧到点拾取新步数与计划状态。
+	call := sess.Messages[3].Tools[0]
+	call.Details = strings.Replace(call.Details,
+		`"steps":9`, `"steps":20`, 1)
+	call.Details = strings.Replace(call.Details,
+		`"toolCalls":23`, `"toolCalls":39`, 1)
+	sess.Todo.Steps[0].Status = "completed"
+	sess.Todo.Steps = append(sess.Todo.Steps,
+		app.TodoStep{Content: "生成图表", Status: "in_progress"})
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "20 步 · 39 工具") {
+		t.Fatalf("子任务步数/工具应实时刷新: %q", texts)
+	}
+	if !strings.Contains(texts, "生成图表") {
+		t.Fatalf("计划段应随快照更新不冻结: %q", texts)
+	}
+	// 指标刚变化后按钮一次点击生效(不被整行重建吞)。
+	if err := tt.Click("检查器页签 产出"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if u.inspectorTab != inspectorTabOutput {
+		t.Fatalf("页签一次点击应生效 tab=%d", u.inspectorTab)
+	}
+	if err := tt.Click("检查器页签 运行"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("详情 ›"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !u.subagentUp {
+		t.Fatal("子代理行详情一次点击应开抽屉")
+	}
+	// 子代理全部结束:定时链停。
+	for _, c := range sess.Messages[3].Tools {
+		c.LiveSubagent = false
+		c.State = app.ToolDone
+	}
+	if err := tt.Click("关闭子会话抽屉"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	if !u.inspectorTickAt.IsZero() {
+		t.Fatalf("无活跃子代理应停定时链 tick=%v", u.inspectorTickAt)
+	}
+}

@@ -403,3 +403,136 @@ func briefRow(tk *ui.Signal[*theme.Tokens], row briefRowSnap) {
 		})
 	})
 }
+
+// textActionBound 是 textAction 的绑定版:显示文案与显隐走
+// 绑定,按钮元素只建一次——快照逐秒变化时整钮重建会吞
+// 按下与抬起之间的点击(右侧按钮要点几次才生效)。
+// labelPrefix+当前文案拼无障碍名,文案变化时名随之变
+// (Label 静态取首次文案,测试按名点击展开/收起两态都
+// 可能:调用方给两态各建一枚 Show 分支更稳,这里只供
+// 文案不变、仅显隐变的动作)。
+func textActionBound(tk *ui.Signal[*theme.Tokens], label string,
+	text func() string, show func() bool, onClick func()) {
+	ui.Show(show, func() {
+		ui.ButtonBase().Label(label).OnClick(onClick).Style(
+			s.Direction(s.Horizontal), s.Align(s.Center),
+			s.NoShrink(true),
+			s.Padding(s.Pad(spaceXS, spaceMD)), s.Radius(6),
+			s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(s.TextColor(t.TextTertiary),
+					s.Hover(s.Background(t.PrimaryFillQuaternary)))
+			}),
+		).Children(func() {
+			ui.Text(text).Style(s.FontSize(fontCaption),
+				s.SingleLine(true))
+		})
+	})
+}
+
+// foldRowBound 是 foldRow 的绑定版:标题/摘要/开合文案走
+// 绑定,整行按钮只建一次不随摘要变化重建吞点击。
+// 无障碍名固定「展开<段名>」:开合两态同名,点选按名
+// 找得到(旧口径两态异名,测试只点展开态)。
+func foldRowBound(tk *ui.Signal[*theme.Tokens], label string,
+	title, summary func() string, open func() bool,
+	onToggle func()) {
+	ui.ButtonBase().Label("展开"+label).OnClick(onToggle).Style(
+		s.Width(s.Fill), s.PaddingY(spaceMD), s.Gap(spaceLG),
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Hover(s.Of(
+				s.Background(t.PrimaryFillQuaternary), s.Radius(6)))
+		}),
+	).Children(func() {
+		ui.Text(title).Style(s.FontSize(13),
+			s.FontWeight(s.Weight(600)),
+			s.SingleLine(true), s.NoShrink(true), s.MinWidth(96),
+			s.MaxWidth(220),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.Text
+			}))
+		ui.Text(summary).Style(s.FontSize(fontCaption),
+			s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextSecondary
+			}))
+		ui.Text(func() string {
+			if open() {
+				return "收起 ‹"
+			}
+			return "展开 ›"
+		}).Style(s.FontSize(fontCaption), s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextTertiary
+			}))
+	})
+}
+
+// subagentCompactRowBound 是 subagentCompactRow 的绑定版:
+// get 在绑定内读当前投影,步数/工具/用时/活动只更新文本,
+// 「子会话 ›」按钮只建一次不被逐秒重建吞点击。
+func subagentCompactRowBound(tk *ui.Signal[*theme.Tokens],
+	get func() (SubagentView, bool), onOpen func()) {
+	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
+		s.Width(s.Fill), s.PaddingY(spaceXS)).Children(func() {
+		ui.Box().Style(s.Margin(s.Pad(5, 0, 0, 0))).Children(func() {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
+				s.NoShrink(true),
+				s.Dynamic(func() s.Attr {
+					sub, _ := get()
+					return s.Background(
+						rowToneColor(tk.Get(), subagentRowTone(sub)))
+				}))
+		})
+		ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0),
+			s.Justify(s.Start)).Children(func() {
+			ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
+				s.Width(s.Fill)).Children(func() {
+				ui.Text(func() string {
+					sub, _ := get()
+					return sub.Title()
+				}).Style(s.FontSize(13),
+					s.FontWeight(s.Weight(600)),
+					s.SingleLine(true), s.MinWidth(0),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.Text
+					}))
+				ui.Text(func() string {
+					sub, _ := get()
+					metrics := sub.MetricsShort()
+					if sub.Status != SubagentDone {
+						if metrics != "" {
+							metrics = sub.StatusLabel() +
+								" · " + metrics
+						} else {
+							metrics = sub.StatusLabel()
+						}
+					}
+					return metrics
+				}).Style(s.FontSize(fontCaption),
+					s.SingleLine(true), s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			})
+			ui.Show(func() bool {
+				sub, ok := get()
+				return ok && sub.DetailLine() != ""
+			}, func() {
+				ui.Text(func() string {
+					sub, _ := get()
+					return sub.DetailLine()
+				}).Style(s.FontSize(fontCaption),
+					s.SingleLine(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			})
+		})
+		textAction(tk, "查看子会话", "子会话 ›", onOpen)
+	})
+}

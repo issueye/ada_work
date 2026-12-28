@@ -323,73 +323,80 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 // 异常直达检查器运行页签异常轮下钻。
 func (br *chatShellBridge) statusBarRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
+	// 文本/色调/按钮走绑定不整条重建:DynamicOn key 若用
+	// Peek 读快照则不跟踪、活动与用时冻住;若 key 含文本
+	// 则逐秒重建吞「停止本轮」点击。Show 只管有无。
 	ui.Show(func() bool {
 		v := br.Snap.Get()
 		return v != nil && v.StatusBar != nil
 	}, func() {
-		ui.DynamicOn(func() string {
-			v := br.snap()
-			if v.StatusBar == nil {
-				return ""
-			}
-			return v.StatusBar.Text + "|" +
-				strconv.Itoa(v.StatusBar.Tone) + "|" +
-				strconv.FormatBool(v.StatusBar.Running)
-		}, func(string) {
-			bar := br.snap().StatusBar
-			if bar == nil {
-				return
-			}
-			ui.Row().Style(
-				s.Height(statusBarHeight), s.NoShrink(true),
-				s.Width(s.Fill), s.Align(s.Center),
-				s.Gap(spaceMD),
-				s.Padding(style.Pad(0, space2XL)),
+		ui.Row().Style(
+			s.Height(statusBarHeight), s.NoShrink(true),
+			s.Width(s.Fill), s.Align(s.Center),
+			s.Gap(spaceMD),
+			s.Padding(style.Pad(0, space2XL)),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				bg := t.WarningBg
+				if v := br.Snap.Get(); v != nil &&
+					v.StatusBar != nil && v.StatusBar.Tone >= 2 {
+					bg = t.ErrorBg
+				}
+				return s.Of(s.Background(bg),
+					s.BorderWidth(style.Pad(0, 0, 1, 0)),
+					s.BorderColor(t.BorderSecondary),
+					s.BorderStyle(s.Solid))
+			}),
+		).Children(func() {
+			ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4),
+				s.NoShrink(true),
 				s.Dynamic(func() s.Attr {
 					t := tk.Get()
-					bg := t.WarningBg
-					if bar.Tone >= 2 {
-						bg = t.ErrorBg
+					if v := br.Snap.Get(); v != nil &&
+						v.StatusBar != nil &&
+						v.StatusBar.Tone >= 2 {
+						return s.Background(t.Error)
 					}
-					return s.Of(s.Background(bg),
-						s.BorderWidth(style.Pad(0, 0, 1, 0)),
-						s.BorderColor(t.BorderSecondary),
-						s.BorderStyle(s.Solid))
-				}),
-			).Children(func() {
-				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4),
-					s.NoShrink(true),
-					s.Dynamic(func() s.Attr {
-						t := tk.Get()
-						if bar.Tone >= 2 {
-							return s.Background(t.Error)
-						}
-						return s.Background(t.Warning)
-					}))
-				ui.Text(bar.Text).Style(s.FontSize(12),
-					s.SingleLine(true), s.Grow(1), s.MinWidth(0),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.Text
-					}))
-				if bar.Running {
-					plainTextButtonRetained(tk, "停止本轮", func() {
-						if u.App.StopTurn() && br.hostCtx != nil {
-							hostui.ShowToast(br.hostCtx,
-								hostui.ToastProps{
-									Title: "已停止生成",
-									Type:  hostui.ToastInfo,
-								})
-						}
-						br.inv()
-					})
-				} else {
-					plainTextButtonRetained(tk, "查看异常 ›", func() {
-						if sess := u.App.Current(); sess != nil {
-							u.openAnomalyDetail(sess)
-						}
-						br.inv()
-					})
+					return s.Background(t.Warning)
+				}))
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil &&
+					v.StatusBar != nil {
+					return v.StatusBar.Text
 				}
+				return ""
+			}).Style(s.FontSize(12),
+				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.Text
+				}))
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.StatusBar != nil &&
+					v.StatusBar.Running
+			}, func() {
+				plainTextButtonRetained(tk, "停止本轮", func() {
+					if u.App.StopTurn() && br.hostCtx != nil {
+						hostui.ShowToast(br.hostCtx,
+							hostui.ToastProps{
+								Title: "已停止生成",
+								Type:  hostui.ToastInfo,
+							})
+					}
+					br.inv()
+				})
+			})
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.StatusBar != nil &&
+					!v.StatusBar.Running
+			}, func() {
+				plainTextButtonRetained(tk, "查看异常 ›", func() {
+					if sess := u.App.Current(); sess != nil {
+						u.openAnomalyDetail(sess)
+					}
+					br.inv()
+				})
 			})
 		})
 	})

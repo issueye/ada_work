@@ -91,7 +91,19 @@ func (u *UI) subagentDrawer(c *hostui.Context) {
 		}
 		if u.subagentViewNow(time.Now()).Active() {
 			c.MarkSpinnerActive()
+			// 真机实时兜底:MarkSpinnerActive 只对无头 Tester
+			// 有效,抽屉开着且子代理活跃时排 1 秒定时帧拾取
+			// 步数/工具/用时;subTickAt 防重复链。
+			now := c.Now()
+			if u.subTickAt.IsZero() || !now.Before(u.subTickAt) {
+				u.subTickAt = now.Add(bgLiveInterval)
+				c.After(bgLiveInterval)
+			}
+		} else {
+			u.subTickAt = time.Time{}
 		}
+	} else {
+		u.subTickAt = time.Time{}
 	}
 	br.Push(u.subagentSnapshotOf(), theme.TokensOf(c.Beta()))
 }

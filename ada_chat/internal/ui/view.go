@@ -216,6 +216,15 @@ type UI struct {
 	// (防重复链,非执行中清零):完成事件不保证有宿主帧,
 	// 无兜底状态条会冻在「执行中」残留。
 	statusTickAt time.Time
+	// inspectorTickAt 是检查器实时刷新下一次定时帧截止
+	// (防重复链,关检查器/无活跃清零):运行页签子代理列表
+	// 与当前轮次行靠它拾取步数/工具/用时——MarkSpinnerActive
+	// 只对无头 Tester 有效,真机不排帧,异步子代理在主轮
+	// 结束后进度事件之外用时与活动会冻住。
+	inspectorTickAt time.Time
+	// subTickAt 是子会话抽屉实时刷新下一次定时帧截止
+	// (同上口径,抽屉关/子代理结束清零)。
+	subTickAt time.Time
 	// inboxUp 是后台任务收件箱弹窗（批 C）：侧栏底部入口打开，
 	// 条目定位跳转先关它再开抽屉/整页，深度 ≤1。
 	inboxUp bool

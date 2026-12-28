@@ -118,65 +118,71 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens],
 }
 
 // tabButton 是一枚页签:选中灰底圆角 6;运行页签带活跃
-// 子代理计数(设计稿「运行 2」),异常时计数换异常数红/
-// 琥珀点不藏。
+// 子代理计数(设计稿「运行 2」),异常时红/琥珀点不藏。
+// 按钮元素只建一次:计数/选中态/异常点走绑定,不随快照
+// 变化整钮重建——重建发生在按下与抬起之间会吞点击,
+// 右侧按钮要点几次才生效即由此来。
 func (br *inspectorBridge) tabButton(u *UI, tk *ui.Signal[*theme.Tokens],
 	tab int, label string) {
-	ui.DynamicOn(func() string {
+	selected := func() bool {
 		v := br.Snap.Get()
-		if v == nil {
-			return ""
-		}
-		return fmt.Sprintf("%d|%d|%d|%d", v.Tab, v.Run.ActiveSubs,
-			v.Run.Anomaly, v.Run.AnomalyTone)
-	}, func(string) {
-		v := br.snap()
-		selected := v.Tab == tab
-		text := label
-		if tab == inspectorTabRun && v.Run.ActiveSubs > 0 {
-			text = label + " " + strconv.Itoa(v.Run.ActiveSubs)
-		}
-		ui.ButtonBase().Label("检查器页签 "+label).OnClick(func() {
-			u.inspectorTab = tab
-			br.inv()
-		}).Style(
-			s.Grow(1), s.MinHeight(28), s.PaddingX(spaceLG),
-			s.Radius(6), s.Gap(spaceSM),
-			s.Direction(s.Horizontal), s.Align(s.Center),
-			s.Justify(s.Center), s.Cursor(s.CursorPointer),
-			s.Dynamic(func() s.Attr {
-				t := tk.Get()
-				if selected {
-					return s.Of(
-						s.Background(design.SelectedSurface(t)),
-						s.TextColor(t.Text),
-						s.BorderWidth(style.Pad(1)),
-						s.BorderColor(t.BorderSecondary),
-						s.BorderStyle(s.Solid))
+		return v != nil && v.Tab == tab
+	}
+	ui.ButtonBase().Label("检查器页签 "+label).OnClick(func() {
+		u.inspectorTab = tab
+		br.inv()
+	}).Style(
+		s.Grow(1), s.MinHeight(28), s.PaddingX(spaceLG),
+		s.Radius(6), s.Gap(spaceSM),
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			if selected() {
+				return s.Of(
+					s.Background(design.SelectedSurface(t)),
+					s.TextColor(t.Text),
+					s.BorderWidth(style.Pad(1)),
+					s.BorderColor(t.BorderSecondary),
+					s.BorderStyle(s.Solid))
+			}
+			return s.Of(s.TextColor(t.TextSecondary),
+				s.Hover(s.Background(design.HoverSurface(t))))
+		}),
+	).Children(func() {
+		ui.Text(func() string {
+			if tab == inspectorTabRun {
+				if v := br.Snap.Get(); v != nil &&
+					v.Run.ActiveSubs > 0 {
+					return label + " " +
+						strconv.Itoa(v.Run.ActiveSubs)
 				}
-				return s.Of(s.TextColor(t.TextSecondary),
-					s.Hover(s.Background(design.HoverSurface(t))))
-			}),
-		).Children(func() {
-			ui.Text(text).Style(s.FontSize(13), s.SingleLine(true),
-				s.Dynamic(func() s.Attr {
-					if selected {
-						return s.FontWeight(s.Weight(600))
-					}
-					return s.Attr{}
-				}))
-			if tab == inspectorTabRun && v.Run.Anomaly > 0 {
+			}
+			return label
+		}).Style(s.FontSize(13), s.SingleLine(true),
+			s.Dynamic(func() s.Attr {
+				if selected() {
+					return s.FontWeight(s.Weight(600))
+				}
+				return s.Attr{}
+			}))
+		if tab == inspectorTabRun {
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.Run.Anomaly > 0
+			}, func() {
 				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
 					s.NoShrink(true),
 					s.Dynamic(func() s.Attr {
 						t := tk.Get()
-						if v.Run.AnomalyTone >= 2 {
+						if v := br.Snap.Get(); v != nil &&
+							v.Run.AnomalyTone >= 2 {
 							return s.Background(t.Error)
 						}
 						return s.Background(t.Warning)
 					}))
-			}
-		})
+			})
+		}
 	})
 }
 
@@ -226,50 +232,66 @@ func inspectorEmptyText(tk *ui.Signal[*theme.Tokens], text string) {
 		}))
 }
 
+// runTurnSection 是当前轮次段:轮次行/异常行走绑定,
+// 「打开轮次详情」按钮只建一次不随用时逐秒重建吞点击;
+// 结构只随有无轮次切换。
 func (br *inspectorBridge) runTurnSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
-	ui.DynamicOn(func() string {
-		run := br.snap().Run
-		return fmt.Sprintf("%s|%v|%d|%d", run.TurnLine,
-			run.HasTurns, run.Anomaly, run.AnomalyTone)
-	}, func(string) {
-		run := br.snap().Run
-		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-			s.Justify(s.Start)).Children(func() {
-			inspectorSectionHead(tk, "当前轮次", "")
-			ui.Text(run.TurnLine).Style(s.FontSize(13),
-				s.LineHeight(1.5),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.Text
-				}))
-			// 轮次详情入口贴当前轮次(设计稿轮次卡),窄窗
-			// sheet 首屏可达,不埋在滚动底部。异常明示不藏。
-			if !run.HasTurns {
-				inspectorEmptyText(tk,
-					"契约、验证、用量与全量过程会在轮次产生后从这里打开。")
-			} else {
-				if run.Anomaly > 0 {
-					ui.Text(fmt.Sprintf("异常 %d 轮 · 打开详情逐轮核对",
-						run.Anomaly)).Style(s.FontSize(12),
-						s.LineHeight(1.5),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							if run.AnomalyTone >= 2 {
-								return t.ErrorText
-							}
-							return t.WarningText
-						}))
-				}
-				ui.Row().Style(s.Justify(s.End), s.Width(s.Fill)).
-					Children(func() {
-						plainTextButtonRetained(tk, "打开轮次详情 ›",
-							func() {
-								if sess := u.App.Current(); sess != nil {
-									u.openLatestTurnDetail(sess)
-								}
-								br.inv()
-							})
-					})
+	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+		s.Justify(s.Start)).Children(func() {
+		inspectorSectionHead(tk, "当前轮次", "")
+		ui.Text(func() string {
+			if v := br.Snap.Get(); v != nil {
+				return v.Run.TurnLine
 			}
+			return ""
+		}).Style(s.FontSize(13), s.LineHeight(1.5),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.Text
+			}))
+		// 轮次详情入口贴当前轮次(设计稿轮次卡),窄窗
+		// sheet 首屏可达,不埋在滚动底部。异常明示不藏。
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v == nil || !v.Run.HasTurns
+		}, func() {
+			inspectorEmptyText(tk,
+				"契约、验证、用量与全量过程会在轮次产生后从这里打开。")
+		})
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.Run.HasTurns && v.Run.Anomaly > 0
+		}, func() {
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return fmt.Sprintf(
+						"异常 %d 轮 · 打开详情逐轮核对", v.Run.Anomaly)
+				}
+				return ""
+			}).Style(s.FontSize(12), s.LineHeight(1.5),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					if v := br.Snap.Get(); v != nil &&
+						v.Run.AnomalyTone >= 2 {
+						return s.TextColor(t.ErrorText)
+					}
+					return s.TextColor(t.WarningText)
+				}))
+		})
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.Run.HasTurns
+		}, func() {
+			ui.Row().Style(s.Justify(s.End), s.Width(s.Fill)).
+				Children(func() {
+					plainTextButtonRetained(tk, "打开轮次详情 ›",
+						func() {
+							if sess := u.App.Current(); sess != nil {
+								u.openLatestTurnDetail(sess)
+							}
+							br.inv()
+						})
+				})
 		})
 	})
 }
@@ -277,7 +299,7 @@ func (br *inspectorBridge) runTurnSection(u *UI,
 func (br *inspectorBridge) runPlanSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
-		v := br.snap()
+		v := br.snapTracked()
 		key := fmt.Sprintf("%v|%d/%d|%s|%v|", v.Run.HasPlan,
 			v.Run.PlanDone, v.Run.PlanTotal, v.Run.OverlaySlot,
 			v.Run.TodoCard)
@@ -363,7 +385,7 @@ func (br *inspectorBridge) runPlanSection(u *UI,
 func (br *inspectorBridge) runStatusCardSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
-		v := br.snap()
+		v := br.snapTracked()
 		return v.Run.OverlaySlot + "|" +
 			strconv.FormatBool(v.Run.StatusCards)
 	}, func(string) {
@@ -392,7 +414,7 @@ func (br *inspectorBridge) runStatusCardSection(u *UI,
 func (br *inspectorBridge) runPluginSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
-		return br.snap().Run.HeaderSlot
+		return br.snapTracked().Run.HeaderSlot
 	}, func(string) {
 		if br.snap().Run.HeaderSlot == "" || u.Plugins == nil {
 			return
@@ -448,7 +470,10 @@ func (br *inspectorBridge) runSubSection(u *UI,
 		s.Justify(s.Start)).Children(func() {
 		inspectorSectionHead(tk, "子代理", "")
 		ui.Text(func() string {
-			return br.snap().Run.SubCountLine
+			if v := br.Snap.Get(); v != nil {
+				return v.Run.SubCountLine
+			}
+			return ""
 		}).Style(s.FontSize(fontCaption), s.SingleLine(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.TextTertiary
@@ -466,7 +491,7 @@ func (br *inspectorBridge) runSubSection(u *UI,
 func (br *inspectorBridge) runDetailSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
-		run := br.snap().Run
+		run := br.snapTracked().Run
 		return fmt.Sprintf("%d|%d", run.LeaderID, run.CollabTasks)
 	}, func(string) {
 		run := br.snap().Run
@@ -514,7 +539,7 @@ func (br *inspectorBridge) outputTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 func (br *inspectorBridge) outputFilesSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
-		v := br.snap()
+		v := br.snapTracked()
 		key := ""
 		for _, f := range v.Outputs {
 			key += f.Path + "\x00" + f.Raw + "\x00" +
@@ -545,7 +570,7 @@ func (br *inspectorBridge) outputFilesSection(u *UI,
 func (br *inspectorBridge) outputWorkbenchSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
-		v := br.snap()
+		v := br.snapTracked()
 		return fmt.Sprintf("%v|%v", v.HasWorkbench, v.HasPreview)
 	}, func(string) {
 		v := br.snap()
@@ -567,7 +592,7 @@ func (br *inspectorBridge) outputWorkbenchSection(u *UI,
 // 页头已去;无机器人且无插件卡时明示空状态。
 func (br *inspectorBridge) capsTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
-		return strconv.FormatBool(br.snap().CapsAvailable)
+		return strconv.FormatBool(br.snapTracked().CapsAvailable)
 	}, func(string) {
 		if br.snap().CapsAvailable {
 			capsBr := u.capsBridge()

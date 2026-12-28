@@ -207,6 +207,14 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 			break
 		}
 	}
+	if !live {
+		// 主轮已完成但异步子代理还在跑:子任务段步数/工具/
+		// 用时同样要实时拾取,不能只认主轮 Streaming。
+		if active, _, _ := subagentCounts(
+			subagentViewsOf(sess, time.Now())); active > 0 {
+			live = true
+		}
+	}
 	if live {
 		now := c.Now()
 		if u.bgTickAt.IsZero() || !now.Before(u.bgTickAt) {
@@ -1613,291 +1621,445 @@ func (br *bgExecBridge) foldView(u *UI, pick func(*bgExecSnapshot) *bgFoldSnap) 
 
 // rightView 是右栏分段(设计稿):最近工具/本轮成本/子任务
 // 任务图/子任务/运行记录,段头+发丝分隔;窄窗改单栏折叠行。
-// 整段按快照摘要键重建(段结构随数据变,等值帧桥层跳过)。
+// 各段结构用 Show/For 认身份,易变文本(步数/工具/用时/
+// 摘要/成本)走绑定——旧实现整段按快照键 DynamicOn 重建,
+// 运行中逐秒重建全部按钮,按下与抬起落在不同元素上,
+// 右侧按钮要点几次才生效。
 func (br *bgExecBridge) rightView(u *UI, narrow bool) {
-	ui.DynamicOn(func() string {
-		v := br.Snap.Get()
-		if v == nil {
-			return ""
-		}
-		return fmt.Sprintf("%v|%d|%v|%s|%v|%+v|%s|%s|%s|%v|%+v|%v|%s|%v|%+v|%s|%v|%s|%v|%v|%s|%s",
-			narrow, v.ToolsTotal, v.ToolsAll, v.ToolsSummary, v.FoldTools,
-			v.Tools, v.CostMain, v.CostNote, v.CostSummary, v.FoldCost,
-			v.Graph, v.GraphOpen, v.GraphSummary, v.FoldGraph,
-			v.Subs, v.SubsSummary, v.FoldSubs,
-			v.RunSummary, v.RunOpen, v.FoldRun,
-			v.ContinueLabel, v.ContinueDetail)
-	}, func(string) {
-		v := br.snap()
-		if v == nil {
-			return
-		}
-		br.rightSections(u, v, narrow)
-	})
-}
-
-// sectionShell 是右栏一段的外壳:宽窗段头(标题+右动作),
-// 窄窗折叠行(段名+摘要+展开 ›)页内展开;body 段内容。
-func (br *bgExecBridge) sectionShell(u *UI, narrow bool,
-	title, summary, foldKey string, foldOpen bool,
-	action string, onAction func(), body func()) {
-	tk := br.Tk
-	if narrow {
-		ui.Column().Style(s.Width(s.Fill),
-			s.Justify(s.Start)).Children(func() {
-			foldRow(tk, title, summary, foldOpen, func() {
-				u.bgToggle(foldKey)
-				br.inv()
-			})
-			if foldOpen {
-				body()
-			}
-		})
-		return
-	}
-	ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill),
-		s.Justify(s.Start)).Children(func() {
-		sectionHeadRow(tk, title, action, onAction)
-		body()
-	})
-}
-
-func (br *bgExecBridge) rightSections(u *UI, v *bgExecSnapshot,
-	narrow bool) {
 	tk := br.Tk
 	sep := func() {
 		if !narrow {
 			rkit.Divider(tk)
 		}
 	}
-	// 最近工具 · 共 N:默认最近 3 行三列对齐,展开全部看全量。
-	toolsAction, toolsAct := "", func() {}
-	if v.ToolsTotal > bgRecentTools {
-		toolsAction = "展开全部 ›"
-		if v.ToolsAll {
-			toolsAction = "收起 ‹"
+	snap := func() *bgExecSnapshot {
+		if v := br.Snap.Get(); v != nil {
+			return v
 		}
-		toolsAct = func() {
+		return &bgExecSnapshot{}
+	}
+	// 最近工具 · 共 N:默认最近 3 行三列对齐,展开全部看全量。
+	br.sectionShellBound(u, narrow,
+		func() string {
+			return fmt.Sprintf("最近工具 · 共 %d", snap().ToolsTotal)
+		},
+		func() string { return snap().ToolsSummary },
+		"fold-tools", func() bool { return snap().FoldTools },
+		"最近工具", "展开全部 ›", "收起 ‹",
+		func() bool {
+			v := snap()
+			return v.ToolsTotal > bgRecentTools && !v.ToolsAll
+		},
+		func() bool {
+			v := snap()
+			return v.ToolsTotal > bgRecentTools && v.ToolsAll
+		},
+		func() {
 			u.bgToggle("tools-all")
 			br.inv()
-		}
-	}
-	br.sectionShell(u, narrow,
-		fmt.Sprintf("最近工具 · 共 %d", v.ToolsTotal),
-		v.ToolsSummary, "fold-tools", v.FoldTools,
-		toolsAction, toolsAct, func() {
-			if len(v.Tools) == 0 {
+		}, func() {
+			ui.Show(func() bool {
+				return len(snap().Tools) == 0
+			}, func() {
 				ui.Text("还在思考，尚未调用工具。").Style(
 					s.FontSize(13),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 						return t.TextSecondary
 					}))
-				return
-			}
-			shown := v.Tools
-			if !v.ToolsAll && len(shown) > bgRecentTools {
-				shown = shown[len(shown)-bgRecentTools:]
-			}
+			})
 			ui.Column().Style(s.Width(s.Fill),
 				s.Justify(s.Start)).Children(func() {
-				for _, tool := range shown {
-					br.toolRow(tool)
-				}
-				if narrow && toolsAction != "" {
-					ui.Row().Style(s.Justify(s.End),
-						s.Width(s.Fill)).Children(func() {
-						textAction(tk, "最近工具"+toolsAction, toolsAction,
-							toolsAct)
+				// 行身份认下标:工具只追加,状态/用时走绑定。
+				ui.For(func() []int {
+					v := snap()
+					shown := v.Tools
+					start := 0
+					if !v.ToolsAll && len(shown) > bgRecentTools {
+						start = len(shown) - bgRecentTools
+					}
+					idx := make([]int, 0, len(shown)-start)
+					for i := start; i < len(shown); i++ {
+						idx = append(idx, i)
+					}
+					return idx
+				}, func(i int) int { return i },
+					func(i int) {
+						br.toolRowBound(i)
 					})
+				if narrow {
+					br.narrowActionRow("最近工具",
+						"展开全部 ›", "收起 ‹",
+						func() bool {
+							v := snap()
+							return v.ToolsTotal > bgRecentTools &&
+								!v.ToolsAll
+						},
+						func() bool {
+							v := snap()
+							return v.ToolsTotal > bgRecentTools &&
+								v.ToolsAll
+						},
+						func() {
+							u.bgToggle("tools-all")
+							br.inv()
+						})
 				}
 			})
 		})
 	// 本轮成本(执行中):输入/输出/缓存命中一行+费用副行。
-	if v.CostMain != "" {
+	ui.Show(func() bool { return snap().CostMain != "" }, func() {
 		sep()
-		br.sectionShell(u, narrow, "本轮成本", v.CostSummary,
-			"fold-cost", v.FoldCost, "", nil, func() {
+		br.sectionShellBound(u, narrow,
+			func() string { return "本轮成本" },
+			func() string { return snap().CostSummary },
+			"fold-cost", func() bool { return snap().FoldCost },
+			"", "", "", nil, nil, nil, func() {
 				ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
 					s.Justify(s.Start)).Children(func() {
-					ui.Text(v.CostMain).Style(s.FontSize(13),
-						s.SingleLine(true),
+					ui.Text(func() string {
+						return snap().CostMain
+					}).Style(s.FontSize(13), s.SingleLine(true),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 							return t.Text
 						}))
-					if v.CostNote != "" {
-						ui.Text(v.CostNote).Style(
-							s.FontSize(fontCaption),
+					ui.Show(func() bool {
+						return snap().CostNote != ""
+					}, func() {
+						ui.Text(func() string {
+							return snap().CostNote
+						}).Style(s.FontSize(fontCaption),
 							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 								return t.TextTertiary
 							}))
-					}
+					})
 				})
 			})
-	}
+	})
 	// 子任务任务图 · N:一行式节点,预期/依赖/契约进展开。
-	if len(v.Graph) > 0 {
+	ui.Show(func() bool { return len(snap().Graph) > 0 }, func() {
 		sep()
-		graphAction, graphAct := "", func() {}
-		hasDetail := false
-		for _, n := range v.Graph {
-			if len(n.Detail) > 0 {
-				hasDetail = true
+		hasDetail := func() bool {
+			for _, n := range snap().Graph {
+				if len(n.Detail) > 0 {
+					return true
+				}
 			}
+			return false
 		}
-		if hasDetail {
-			graphAction = "展开 ›"
-			if v.GraphOpen {
-				graphAction = "收起 ‹"
-			}
-			graphAct = func() {
+		br.sectionShellBound(u, narrow,
+			func() string {
+				return fmt.Sprintf("子任务任务图 · %d",
+					len(snap().Graph))
+			},
+			func() string { return snap().GraphSummary },
+			"fold-graph", func() bool { return snap().FoldGraph },
+			"子任务任务图", "展开 ›", "收起 ‹",
+			func() bool { return hasDetail() && !snap().GraphOpen },
+			func() bool { return hasDetail() && snap().GraphOpen },
+			func() {
 				u.bgToggle("graph")
 				br.inv()
-			}
-		}
-		br.sectionShell(u, narrow,
-			fmt.Sprintf("子任务任务图 · %d", len(v.Graph)),
-			v.GraphSummary, "fold-graph", v.FoldGraph,
-			graphAction, graphAct, func() {
+			}, func() {
 				ui.Column().Style(s.Width(s.Fill),
 					s.Justify(s.Start)).Children(func() {
-					for _, n := range v.Graph {
-						taskNodeRow(tk, n, n.Meta)
-						if v.GraphOpen {
-							taskNodeDetailRows(tk, n)
+					ui.For(func() []string {
+						v := snap()
+						ids := make([]string, 0, len(v.Graph))
+						for _, n := range v.Graph {
+							ids = append(ids, n.ID)
 						}
-					}
-					if narrow && graphAction != "" {
-						ui.Row().Style(s.Justify(s.End),
-							s.Width(s.Fill)).Children(func() {
-							textAction(tk, "子任务任务图"+graphAction, graphAction,
-								graphAct)
+						return ids
+					}, func(id string) string { return id },
+						func(id string) {
+							br.taskNodeRowBound(id)
 						})
+					if narrow {
+						br.narrowActionRow("子任务任务图",
+							"展开 ›", "收起 ‹",
+							func() bool {
+								return hasDetail() && !snap().GraphOpen
+							},
+							func() bool {
+								return hasDetail() && snap().GraphOpen
+							},
+							func() {
+								u.bgToggle("graph")
+								br.inv()
+							})
 					}
 				})
 			})
-	}
+	})
 	// 子任务:紧凑行(名称+指标同行,结论首句第二行,子会话 ›)。
-	if len(v.Subs) > 0 {
+	ui.Show(func() bool { return len(snap().Subs) > 0 }, func() {
 		sep()
-		br.sectionShell(u, narrow,
-			fmt.Sprintf("子任务 · %d", len(v.Subs)),
-			v.SubsSummary, "fold-subs", v.FoldSubs, "", nil, func() {
+		br.sectionShellBound(u, narrow,
+			func() string {
+				return fmt.Sprintf("子任务 · %d", len(snap().Subs))
+			},
+			func() string { return snap().SubsSummary },
+			"fold-subs", func() bool { return snap().FoldSubs },
+			"", "", "", nil, nil, nil, func() {
 				ui.Column().Style(s.Width(s.Fill),
 					s.Justify(s.Start)).Children(func() {
-					for i, sub := range v.Subs {
-						if i > 0 {
-							rkit.Divider(tk)
+					ui.For(func() []string {
+						v := snap()
+						keys := make([]string, 0, len(v.Subs))
+						for _, sub := range v.Subs {
+							keys = append(keys, sub.Key)
 						}
-						sub := sub
-						subagentCompactRow(tk, sub, func() {
-							sess, msg := u.bgExecNow()
-							if sess == nil || msg == nil {
-								return
-							}
-							for _, call := range msg.Tools {
-								if call != nil && call.ID == sub.CallID {
-									d, _ := decodeSubagentDetails(call.Details)
-									// 抽屉覆于检查器之上,关抽屉回下钻。
-									u.openSubagent(sess.ID, msg.ID, call.ID, d)
-									break
-								}
-							}
-							br.inv()
+						return keys
+					}, func(key string) string { return key },
+						func(key string) {
+							// 首行外发丝分隔:显隐随位置绑定,
+							// 不随指标重建行。
+							ui.Show(func() bool {
+								v := snap()
+								return len(v.Subs) > 0 &&
+									v.Subs[0].Key != key
+							}, func() { rkit.Divider(tk) })
+							subagentCompactRowBound(tk,
+								func() (SubagentView, bool) {
+									for _, sub := range snap().Subs {
+										if sub.Key == key {
+											return sub, true
+										}
+									}
+									return SubagentView{}, false
+								}, func() {
+									var callID string
+									for _, sub := range snap().Subs {
+										if sub.Key == key {
+											callID = sub.CallID
+										}
+									}
+									sess, msg := u.bgExecNow()
+									if sess == nil || msg == nil {
+										return
+									}
+									for _, call := range msg.Tools {
+										if call != nil &&
+											call.ID == callID {
+											d, _ := decodeSubagentDetails(
+												call.Details)
+											// 抽屉覆于检查器之上,
+											// 关抽屉回下钻。
+											u.openSubagent(sess.ID,
+												msg.ID, call.ID, d)
+											break
+										}
+									}
+									br.inv()
+								})
 						})
-					}
 				})
 			})
-	}
+	})
 	// 运行记录:一行摘要,明细与文件行进展开。
-	if v.RunSummary != "" {
+	ui.Show(func() bool { return snap().RunSummary != "" }, func() {
 		sep()
-		runAction, runAct := "", func() {}
-		if len(v.RunDetail) > 0 || len(v.RunFiles) > 0 {
-			runAction = "展开 ›"
-			if v.RunOpen {
-				runAction = "收起 ‹"
-			}
-			runAct = func() {
+		hasRunDetail := func() bool {
+			v := snap()
+			return len(v.RunDetail) > 0 || len(v.RunFiles) > 0
+		}
+		br.sectionShellBound(u, narrow,
+			func() string { return "运行记录" },
+			func() string { return snap().RunSummary },
+			"fold-run", func() bool { return snap().FoldRun },
+			"运行记录", "展开 ›", "收起 ‹",
+			func() bool { return hasRunDetail() && !snap().RunOpen },
+			func() bool { return hasRunDetail() && snap().RunOpen },
+			func() {
 				u.bgToggle("run")
 				br.inv()
-			}
-		}
-		br.sectionShell(u, narrow, "运行记录", v.RunSummary,
-			"fold-run", v.FoldRun, runAction, runAct, func() {
+			}, func() {
 				ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
 					s.Justify(s.Start)).Children(func() {
 					if !narrow {
-						ui.Text(v.RunSummary).Style(s.FontSize(13),
-							s.SingleLine(true),
+						ui.Text(func() string {
+							return snap().RunSummary
+						}).Style(s.FontSize(13), s.SingleLine(true),
 							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 								return t.TextSecondary
 							}))
 					}
-					if v.RunOpen {
-						for _, line := range v.RunDetail {
-							ui.Text(line).Style(s.FontSize(fontCaption),
-								s.LineHeight(1.5),
-								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-									return t.TextSecondary
-								}))
-						}
+					ui.Show(func() bool {
+						return snap().RunOpen
+					}, func() {
+						ui.For(func() []int {
+							v := snap()
+							idx := make([]int, 0, len(v.RunDetail))
+							for i := range v.RunDetail {
+								idx = append(idx, i)
+							}
+							return idx
+						}, func(i int) int { return i },
+							func(i int) {
+								ui.Text(func() string {
+									v := snap()
+									if i < len(v.RunDetail) {
+										return v.RunDetail[i]
+									}
+									return ""
+								}).Style(s.FontSize(fontCaption),
+									s.LineHeight(1.5),
+									rkit.Fg(tk,
+										func(t *theme.Tokens) s.Color {
+											return t.TextSecondary
+										}))
+							})
 						br.runFilesView(u)
-					}
-					if narrow && runAction != "" {
-						ui.Row().Style(s.Justify(s.End),
-							s.Width(s.Fill)).Children(func() {
-							textAction(tk, "运行记录"+runAction, runAction, runAct)
-						})
+					})
+					if narrow {
+						br.narrowActionRow("运行记录",
+							"展开 ›", "收起 ‹",
+							func() bool {
+								return hasRunDetail() && !snap().RunOpen
+							},
+							func() bool {
+								return hasRunDetail() && snap().RunOpen
+							},
+							func() {
+								u.bgToggle("run")
+								br.inv()
+							})
 					}
 				})
 			})
-	}
-	// 统一继续行
-	if v.ContinueLabel != "" {
-		sep()
-		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
-			s.Width(s.Fill)).Children(func() {
-			rkit.Button(tk, v.ContinueLabel, rkit.BtnPrimary, func() {
-				sess, msg := u.bgExecNow()
-				if sess == nil || msg == nil {
-					return
-				}
-				if err := u.App.ExecuteContinue(sess.ID, msg.ID); err != nil {
-					hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-						Title: "无法继续", Description: err.Error(),
-						Type: hostui.ToastInfo,
+	})
+	// 统一继续行:按钮文案随快照绑定,元素只建一次。
+	ui.Show(func() bool { return snap().ContinueLabel != "" },
+		func() {
+			sep()
+			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
+				s.Width(s.Fill)).Children(func() {
+				// 文案罕变(计划种类切换),按文案 key 重建保
+				// 无障碍名与可见一致;指标变化不重建。
+				ui.DynamicOn(func() string {
+					return snap().ContinueLabel
+				}, func(label string) {
+					rkit.Button(tk, label, rkit.BtnPrimary, func() {
+						sess, msg := u.bgExecNow()
+						if sess == nil || msg == nil {
+							return
+						}
+						if err := u.App.ExecuteContinue(sess.ID,
+							msg.ID); err != nil {
+							hostui.ShowToast(br.hostCtx,
+								hostui.ToastProps{
+									Title:       "无法继续",
+									Description: err.Error(),
+									Type:        hostui.ToastInfo,
+								})
+						} else {
+							u.closeTurnDetail()
+						}
+						br.inv()
 					})
-				} else {
-					u.closeTurnDetail()
-				}
-				br.inv()
+				})
+				ui.Text(func() string {
+					return snap().ContinueDetail
+				}).Style(s.FontSize(fontCaption),
+					s.LineHeight(1.44), s.Grow(1), s.MinWidth(0),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
 			})
-			ui.Text(v.ContinueDetail).Style(s.FontSize(fontCaption),
-				s.LineHeight(1.44), s.Grow(1), s.MinWidth(0),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.TextTertiary
-				}))
 		})
-	}
 }
 
-// toolRow 是最近工具一行三列对齐:名定宽列/摘要省略/
-// 状态右对齐(已完成绿/失败红/运行中转圈+靛蓝,用时拼后)。
-func (br *bgExecBridge) toolRow(tool bgToolSnap) {
+// sectionShellBound 是右栏一段外壳的绑定版:宽窗段头
+// (标题绑定+右动作两态各一枚稳定按钮),窄窗折叠行
+// (摘要绑定)页内展开;body 段内容。动作显隐走 Show,
+// 不随标题/摘要变化重建按钮吞点击。
+func (br *bgExecBridge) sectionShellBound(u *UI, narrow bool,
+	title, summary func() string, foldKey string,
+	foldOpen func() bool, actionPrefix, actionOpen,
+	actionClose string, showOpen, showClose func() bool,
+	onAction func(), body func()) {
 	tk := br.Tk
+	if narrow {
+		// 折叠行无障碍名取标题首段定名,标题文本绑定实时
+		// (含计数后缀,同旧口径)。
+		name := title()
+		if cut, _, ok := strings.Cut(name, " · "); ok {
+			name = cut
+		}
+		ui.Column().Style(s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			foldRowBound(tk, name, title, summary, foldOpen, func() {
+				u.bgToggle(foldKey)
+				br.inv()
+			})
+			ui.Show(foldOpen, body)
+		})
+		return
+	}
+	ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill),
+		s.Justify(s.Start)).Children(func() {
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Width(s.Fill)).Children(func() {
+			ui.Text(title).Style(s.FontSize(13),
+				s.FontWeight(s.Weight(600)), s.SingleLine(true),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.Text
+				}))
+			if onAction != nil {
+				textActionBound(tk, actionPrefix+actionOpen,
+					func() string { return actionOpen },
+					showOpen, onAction)
+				textActionBound(tk, actionPrefix+actionClose,
+					func() string { return actionClose },
+					showClose, onAction)
+			}
+		})
+		body()
+	})
+}
+
+// narrowActionRow 是窄窗段内尾部动作行(展开/收起两态
+// 各一枚稳定按钮,显隐走 Show)。
+func (br *bgExecBridge) narrowActionRow(prefix, openLabel,
+	closeLabel string, showOpen, showClose func() bool,
+	onAction func()) {
+	tk := br.Tk
+	ui.Row().Style(s.Justify(s.End), s.Width(s.Fill)).
+		Children(func() {
+			textActionBound(tk, prefix+openLabel,
+				func() string { return openLabel },
+				showOpen, onAction)
+			textActionBound(tk, prefix+closeLabel,
+				func() string { return closeLabel },
+				showClose, onAction)
+		})
+}
+
+// toolRowBound 是最近工具一行:名/参数/状态走绑定,
+// 行元素按下标复用不随状态变化重建。
+func (br *bgExecBridge) toolRowBound(idx int) {
+	tk := br.Tk
+	get := func() bgToolSnap {
+		if v := br.Snap.Get(); v != nil && idx < len(v.Tools) {
+			return v.Tools[idx]
+		}
+		return bgToolSnap{}
+	}
 	ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
 		s.Width(s.Fill), s.PaddingY(spaceXS)).Children(func() {
-		ui.Text(tool.Name).Style(s.FontSize(12),
-			s.FontWeight(s.Weight(600)), s.SingleLine(true),
-			s.NoShrink(true), s.MinWidth(88),
+		ui.Text(func() string { return get().Name }).Style(
+			s.FontSize(12), s.FontWeight(s.Weight(600)),
+			s.SingleLine(true), s.NoShrink(true), s.MinWidth(88),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-		ui.Text(tool.Param).Style(s.FontSize(fontCaption),
-			s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+		ui.Text(func() string { return get().Param }).Style(
+			s.FontSize(fontCaption), s.SingleLine(true),
+			s.Grow(1), s.MinWidth(0),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.TextTertiary
 			}))
-		switch app.ToolState(tool.State) {
-		case app.ToolRunning:
+		ui.Show(func() bool {
+			return app.ToolState(get().State) == app.ToolRunning
+		}, func() {
 			ui.Spinner().Style(s.Width(11), s.Height(11),
 				s.NoShrink(true))
 			ui.Text("运行中").Style(s.FontSize(fontCaption),
@@ -1905,21 +2067,118 @@ func (br *bgExecBridge) toolRow(tool bgToolSnap) {
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.PrimaryText
 				}))
-		case app.ToolFailed:
-			ui.Text(toolStateLabel("失败", tool.Took)).Style(
-				s.FontSize(fontCaption), s.SingleLine(true),
+		})
+		ui.Show(func() bool {
+			return app.ToolState(get().State) == app.ToolFailed
+		}, func() {
+			ui.Text(func() string {
+				return toolStateLabel("失败", get().Took)
+			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
 				s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.ErrorText
 				}))
-		default:
-			ui.Text(toolStateLabel("已完成", tool.Took)).Style(
-				s.FontSize(fontCaption), s.SingleLine(true),
+		})
+		ui.Show(func() bool {
+			st := app.ToolState(get().State)
+			return st != app.ToolRunning && st != app.ToolFailed
+		}, func() {
+			ui.Text(func() string {
+				return toolStateLabel("已完成", get().Took)
+			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
 				s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.SuccessText
 				}))
+		})
+	})
+}
+
+// taskNodeRowBound 是任务图节点行:点/名称/meta/展开明细
+// 走绑定,行按节点 id 复用。
+func (br *bgExecBridge) taskNodeRowBound(id string) {
+	tk := br.Tk
+	get := func() (taskNodeSnap, bool) {
+		if v := br.Snap.Get(); v != nil {
+			for _, n := range v.Graph {
+				if n.ID == id {
+					return n, true
+				}
+			}
 		}
+		return taskNodeSnap{}, false
+	}
+	ui.Column().Style(s.Width(s.Fill),
+		s.Justify(s.Start)).Children(func() {
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Width(s.Fill), s.PaddingY(spaceXS)).Children(func() {
+			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
+				s.NoShrink(true),
+				s.Dynamic(func() s.Attr {
+					n, _ := get()
+					return s.Background(rowToneColor(tk.Get(), n.Tone))
+				}))
+			ui.Text(id).Style(s.FontSize(fontCaption),
+				s.SingleLine(true), s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+			ui.Text(func() string {
+				n, _ := get()
+				return n.Label
+			}).Style(s.FontSize(13), s.SingleLine(true),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.Text
+				}))
+			ui.Show(func() bool {
+				n, ok := get()
+				return ok && n.Meta != ""
+			}, func() {
+				ui.Text(func() string {
+					n, _ := get()
+					return n.Meta
+				}).Style(s.FontSize(fontCaption),
+					s.SingleLine(true), s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			})
+		})
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.GraphOpen
+		}, func() {
+			ui.For(func() []int {
+				n, ok := get()
+				if !ok {
+					return nil
+				}
+				idx := make([]int, 0, len(n.Detail))
+				for i := range n.Detail {
+					idx = append(idx, i)
+				}
+				return idx
+			}, func(i int) int { return i },
+				func(i int) {
+					ui.Row().Style(s.Width(s.Fill),
+						s.Padding(s.Pad(0, 0, 0, 12))).Children(func() {
+						ui.Text(func() string {
+							n, ok := get()
+							if ok && i < len(n.Detail) {
+								return n.Detail[i]
+							}
+							return ""
+						}).Style(s.FontSize(fontCaption),
+							s.LineHeight(1.5), s.Grow(1),
+							s.MinWidth(0),
+							rkit.Fg(tk,
+								func(t *theme.Tokens) s.Color {
+									return t.TextSecondary
+								}))
+					})
+				})
+		})
 	})
 }
 

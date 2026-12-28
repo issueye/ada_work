@@ -98,7 +98,9 @@ func subPanelCountLine(active, queued, total int) string {
 }
 
 // panelRows 是子代理列表本体(空状态明示或卡片列,不带滚动
-// 与页头):检查器运行页签子代理段直接挂载。
+// 与页头):检查器运行页签子代理段直接挂载。For 只认行
+// Key:步数/工具/用时变化只更新绑定文本,不整行替换——
+// 整行替换发生在按下与抬起之间会吞发消息/停止/详情点击。
 func (br *subPanelBridge) panelRows(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.Show(func() bool {
 		v := br.Snap.Get()
@@ -114,22 +116,42 @@ func (br *subPanelBridge) panelRows(u *UI, tk *ui.Signal[*theme.Tokens]) {
 		v := br.Snap.Get()
 		return v != nil && len(v.Rows) > 0
 	}, func() {
-		ui.For(func() []subPanelRow {
-			if v := br.Snap.Get(); v != nil {
-				return v.Rows
+		ui.For(func() []string {
+			v := br.Snap.Get()
+			if v == nil {
+				return nil
 			}
-			return nil
-		}, func(row subPanelRow) string { return row.View.Key },
-			func(row subPanelRow) {
-				br.panelRowView(u, tk, row)
+			keys := make([]string, 0, len(v.Rows))
+			for _, row := range v.Rows {
+				keys = append(keys, row.View.Key)
+			}
+			return keys
+		}, func(key string) string { return key },
+			func(key string) {
+				br.panelRowView(u, tk, key)
 			})
 	})
 }
 
+// rowOf 按 Key 取当前行快照(绑定内读信号被跟踪)。
+func (br *subPanelBridge) rowOf(key string) (subPanelRow, bool) {
+	v := br.Snap.Get()
+	if v == nil {
+		return subPanelRow{}, false
+	}
+	for _, row := range v.Rows {
+		if row.View.Key == key {
+			return row, true
+		}
+	}
+	return subPanelRow{}, false
+}
+
 // panelRowView 是一张子代理卡:状态点+描述、状态指标、
-// 活动/结论首句、动作区(发消息/详情或明示说明)。
-func (br *subPanelBridge) panelRowView(u *UI, tk *ui.Signal[*theme.Tokens], row subPanelRow) {
-	v := row.View
+// 活动/结论首句、动作区(发消息/详情或明示说明)。全部
+// 文本走绑定,按钮只建一次。
+func (br *subPanelBridge) panelRowView(u *UI,
+	tk *ui.Signal[*theme.Tokens], key string) {
 	ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill),
 		s.Padding(style.Pad(spaceLG, space2XL)), s.Radius(radiusCard),
 		s.Justify(s.Start),
@@ -145,108 +167,165 @@ func (br *subPanelBridge) panelRowView(u *UI, tk *ui.Signal[*theme.Tokens], row 
 			ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4),
 				s.NoShrink(true),
 				s.Dynamic(func() s.Attr {
-					return s.Background(subagentDotColor(tk.Get(), v))
+					row, _ := br.rowOf(key)
+					return s.Background(
+						subagentDotColor(tk.Get(), row.View))
 				}))
-			ui.Text(v.Title()).Style(s.FontSize(13),
+			ui.Text(func() string {
+				row, _ := br.rowOf(key)
+				return row.View.Title()
+			}).Style(s.FontSize(13),
 				s.FontWeight(s.Weight(600)), s.SingleLine(true),
 				s.Grow(1), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-			if v.Agent != "" && v.Description != "" {
-				ui.Text(v.Agent).Style(s.FontSize(fontCaption),
+			ui.Show(func() bool {
+				row, ok := br.rowOf(key)
+				return ok && row.View.Agent != "" &&
+					row.View.Description != ""
+			}, func() {
+				ui.Text(func() string {
+					row, _ := br.rowOf(key)
+					return row.View.Agent
+				}).Style(s.FontSize(fontCaption),
 					s.SingleLine(true), s.NoShrink(true),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 						return t.TextTertiary
 					}))
-			}
+			})
 		})
-		ui.Text(v.StatusLine()).Style(s.FontSize(fontCaption),
+		ui.Text(func() string {
+			row, _ := br.rowOf(key)
+			return row.View.StatusLine()
+		}).Style(s.FontSize(fontCaption),
 			s.SingleLine(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.TextSecondary
 			}))
-		if detail := v.DetailLine(); detail != "" {
-			ui.Text(detail).Style(s.FontSize(fontCaption),
+		ui.Show(func() bool {
+			row, ok := br.rowOf(key)
+			return ok && row.View.DetailLine() != ""
+		}, func() {
+			ui.Text(func() string {
+				row, _ := br.rowOf(key)
+				return row.View.DetailLine()
+			}).Style(s.FontSize(fontCaption),
 				s.SingleLine(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.TextTertiary
 				}))
-		}
-		br.panelRowActions(u, tk, row)
-		if row.SendOpen {
-			br.panelSendRow(u, tk, v)
-		}
+		})
+		br.panelRowActions(u, tk, key)
+		ui.Show(func() bool {
+			row, ok := br.rowOf(key)
+			return ok && row.SendOpen
+		}, func() {
+			if row, ok := br.rowOf(key); ok {
+				br.panelSendRow(u, tk, row.View)
+			}
+		})
 	})
 }
 
 // panelRowActions 是动作区:详情恒在;发消息按状态分流——
 // 运行中/排队走 steer(批3,可单独停止),已结束走续聊,
-// 不能发时明示原因(父轮互斥/无子会话),不假按钮。
-func (br *subPanelBridge) panelRowActions(u *UI, tk *ui.Signal[*theme.Tokens], row subPanelRow) {
-	v := row.View
-	if v.SteerNote != "" {
-		ui.Text(v.SteerNote).Style(s.FontSize(fontCaption),
+// 不能发时明示原因(父轮互斥/无子会话),不假按钮。分支
+// 用 Show 切换,按钮元素不随指标变化重建。
+func (br *subPanelBridge) panelRowActions(u *UI,
+	tk *ui.Signal[*theme.Tokens], key string) {
+	ui.Show(func() bool {
+		row, ok := br.rowOf(key)
+		return ok && row.View.SteerNote != ""
+	}, func() {
+		ui.Text(func() string {
+			row, _ := br.rowOf(key)
+			return row.View.SteerNote
+		}).Style(s.FontSize(fontCaption),
 			s.SingleLine(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.TextSecondary
 			}))
+	})
+	sendButton := func() {
+		ui.Show(func() bool {
+			row, ok := br.rowOf(key)
+			return ok && !row.SendOpen
+		}, func() {
+			plainTextButtonRetained(tk, "发消息", func() {
+				u.subPanelSendKey = key
+				u.subPanelDraft = ""
+				br.inv()
+			})
+		})
+		ui.Show(func() bool {
+			row, ok := br.rowOf(key)
+			return ok && row.SendOpen
+		}, func() {
+			plainTextButtonRetained(tk, "收起", func() {
+				u.subPanelSendKey = ""
+				br.inv()
+			})
+		})
 	}
 	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
 		s.Justify(s.End), s.Width(s.Fill)).Children(func() {
-		switch {
-		case v.Active():
-			label := "发消息"
-			if row.SendOpen {
-				label = "收起"
-			}
-			plainTextButtonRetained(tk, label, func() {
-				if u.subPanelSendKey == v.Key {
-					u.subPanelSendKey = ""
-				} else {
-					u.subPanelSendKey = v.Key
-					u.subPanelDraft = ""
-				}
-				br.inv()
-			})
+		// 运行中/排队:发消息(steer)+停止。
+		ui.Show(func() bool {
+			row, ok := br.rowOf(key)
+			return ok && row.View.Active()
+		}, func() {
+			sendButton()
 			plainTextButtonRetained(tk, "停止", func() {
-				if _, err := u.App.StopSubagent(v.SessionID, v.TurnID, v.CallID); err != nil {
+				row, ok := br.rowOf(key)
+				if !ok {
+					return
+				}
+				v := row.View
+				if _, err := u.App.StopSubagent(v.SessionID,
+					v.TurnID, v.CallID); err != nil {
 					if br.hostCtx != nil {
-						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-							Title: "停止子代理失败", Description: err.Error(),
-							Type: hostui.ToastError,
-						})
+						hostui.ShowToast(br.hostCtx,
+							hostui.ToastProps{
+								Title:       "停止子代理失败",
+								Description: err.Error(),
+								Type:        hostui.ToastError,
+							})
 					}
 				}
 				br.inv()
 			})
-		case !v.CanSend:
-			ui.Text("无子会话 id，不能续聊").Style(s.FontSize(fontCaption),
-				s.SingleLine(true),
+		})
+		ui.Show(func() bool {
+			row, ok := br.rowOf(key)
+			return ok && !row.View.Active() && !row.View.CanSend
+		}, func() {
+			ui.Text("无子会话 id，不能续聊").Style(
+				s.FontSize(fontCaption), s.SingleLine(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.TextTertiary
 				}))
-		case v.ParentRunning:
+		})
+		ui.Show(func() bool {
+			row, ok := br.rowOf(key)
+			return ok && !row.View.Active() && row.View.CanSend &&
+				row.View.ParentRunning
+		}, func() {
 			ui.Text("主轮结束后续聊").Style(s.FontSize(fontCaption),
 				s.SingleLine(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.TextTertiary
 				}))
-		default:
-			label := "发消息"
-			if row.SendOpen {
-				label = "收起"
-			}
-			plainTextButtonRetained(tk, label, func() {
-				if u.subPanelSendKey == v.Key {
-					u.subPanelSendKey = ""
-				} else {
-					u.subPanelSendKey = v.Key
-					u.subPanelDraft = ""
-				}
-				br.inv()
-			})
-		}
+		})
+		ui.Show(func() bool {
+			row, ok := br.rowOf(key)
+			return ok && !row.View.Active() && row.View.CanSend &&
+				!row.View.ParentRunning
+		}, func() {
+			sendButton()
+		})
 		plainTextButtonRetained(tk, "详情 ›", func() {
-			u.openSubagentByView(v)
+			if row, ok := br.rowOf(key); ok {
+				u.openSubagentByView(row.View)
+			}
 			br.inv()
 		})
 	})

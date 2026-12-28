@@ -122,7 +122,7 @@ func TestBgExecDialogUI(t *testing.T) {
 	tt.Frame()
 	tt.Scroll(1100, 450, 0, 800)
 	tt.Frame()
-	if err := tt.Click("展开子任务 · 1"); err != nil {
+	if err := tt.Click("展开子任务"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Scroll(1100, 450, 0, 500)

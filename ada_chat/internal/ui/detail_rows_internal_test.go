@@ -207,7 +207,7 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 			t.Fatalf("计划展开应显示 %q: %v", want, tt.Texts())
 		}
 	}
-	expandFold("展开最近工具 · 共 4")
+	expandFold("展开最近工具")
 	// 工具默认最近 3 行:最早一条摘要只在全量过程时间线出现
 	// 1 处(参数独立节点),展开全部后共 2 处。
 	countNode := func(text string) int {
@@ -237,7 +237,7 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 			t.Fatalf("成本展开应显示 %q: %v", want, tt.Texts())
 		}
 	}
-	expandFold("展开子任务任务图 · 3")
+	expandFold("展开子任务任务图")
 	for _, want := range []string{"T1", "后端今年工作分析", "已完成 · 第2轮"} {
 		if !tt.HasText(want) {
 			t.Fatalf("任务图展开应显示 %q: %v", want, tt.Texts())
