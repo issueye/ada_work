@@ -49,21 +49,15 @@ func input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeh
 }
 
 // SearchInput 是带放大镜前缀的搜索框(kit.Input Prefix 对应件):
-// 容器承载边框/底色,内层输入无边框;聚焦描边走 FocusWithin。
+// 输入框占满容器(左内边距让出图标位),图标叠加在左;容器只承载
+// 边框/底色,标签与焦点都在输入框本身,整框点击即聚焦。
 func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, onChange func()) {
 	if label == "" {
 		label = placeholder
 	}
-	var inner *ui.TextInputElement
-	ui.Row().Label(label).OnClick(func() {
-		// 点容器任意处(含图标/内边距)把焦点送进输入框,同旧
-		// kit.Input 整框可点的口径。
-		if inner != nil {
-			inner.Focus()
-		}
-	}).Style(
-		s.Height(32), s.PaddingX(10), s.Radius(6), s.Gap(design.SpaceMD),
-		s.Align(s.Center), s.Grow(1), s.MinWidth(0),
+	ui.Row().Style(
+		s.Height(32), s.Radius(6), s.Align(s.Center),
+		s.Grow(1), s.MinWidth(0), s.Position(s.Relative),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			return s.Of(
@@ -75,14 +69,15 @@ func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, 
 			)
 		}),
 	).Children(func() {
-		ui.Icon(lucide.Search()).Style(s.Width(14), s.Height(14), s.NoShrink(true),
-			Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-		inner = ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange)
-		inner.Label(label)
-		inner.Style(
+		ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange).Label(label).Style(
 			s.Grow(1), s.MinWidth(0), s.FontSize(13), s.Height(30),
+			s.PaddingLeft(34), s.PaddingRight(10),
 			Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }),
 		)
+		ui.Icon(lucide.Search()).Style(
+			s.Width(14), s.Height(14), s.NoShrink(true),
+			s.Position(s.Absolute), s.Left(10),
+			Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 	})
 }
 
