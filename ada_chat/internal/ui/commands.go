@@ -11,12 +11,10 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/markdown"
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
-	"ada_chat/internal/ui/kit"
 	"github.com/Cyenoch/mygoicons/lucide"
 )
 
@@ -96,80 +94,6 @@ func (u *UI) composerCommands() []composerCommand {
 		}
 	}
 	return cmds
-}
-
-// commandButton 是附件图标旁的「+」:点开/收起指令面板。
-func (u *UI) commandButton(c *mui.Context) {
-	if kit.ActionIcon(c, lucide.Plus(), action.ActionIconProps{Size: theme.Small, Title: "指令"}).Clicked() {
-		u.cmdPanelUp = !u.cmdPanelUp
-		u.cmdSel = 0
-		u.cmdFocusPending = u.cmdPanelUp
-		c.Invalidate()
-	}
-}
-
-// commandPanel 是指令浮层:贴在输入卡片上方左对齐,单层,不弹窗套弹窗。
-// 键盘:上下选择、回车执行、Esc 关闭(焦点在选中行上,回车即点它)。
-func (u *UI) commandPanel(c *mui.Context, tk *theme.Tokens) {
-	cmds := u.composerCommands()
-	if u.cmdSel >= len(cmds) {
-		u.cmdSel = len(cmds) - 1
-	}
-	if u.cmdSel < 0 {
-		u.cmdSel = 0
-	}
-	panel := mui.Column(c).Width(300).MaxWidthPercent(92).AlignSelf(mui.Start).
-		Padding(spaceSM).Gap(2).Radius(6).
-		Background(tk.BgElevated).Border(1, tk.Border)
-	// 面板开着时上下/Esc 由面板接管,不落到输入框移光标。
-	switch {
-	case panel.OverlayShortcut(0, mui.KeyEscape), c.Shortcut(0, mui.KeyEscape):
-		u.cmdPanelUp = false
-		c.Invalidate()
-		return
-	case c.Shortcut(0, mui.KeyDown):
-		if u.cmdSel < len(cmds)-1 {
-			u.cmdSel++
-			u.cmdFocusPending = true
-			c.Invalidate()
-		}
-	case c.Shortcut(0, mui.KeyUp):
-		if u.cmdSel > 0 {
-			u.cmdSel--
-			u.cmdFocusPending = true
-			c.Invalidate()
-		}
-	}
-	panel.Children(func() {
-		mui.Text(c, "指令").FontSize(11).TextColor(tk.TextTertiary).
-			Padding(spaceXS, spaceMD, spaceXS, spaceMD)
-		for i, cmd := range cmds {
-			i, cmd := i, cmd
-			row := mui.ButtonBase(c).Label(cmd.Label).Row().AlignItems(mui.Center).
-				Gap(spaceMD).Padding(spaceMD, spaceMD).Radius(6).Cursor(mui.CursorPointer)
-			if i == u.cmdSel || row.Hovered() {
-				row.Background(design.SelectedSurface(tk))
-			}
-			if i == u.cmdSel && u.cmdFocusPending {
-				row.Focus()
-				u.cmdFocusPending = false
-			}
-			row.Children(func() {
-				mui.Icon(c, cmd.Icon).FontSize(15).TextColor(tk.TextSecondary).Shrink(0)
-				mui.Column(c).Gap(1).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					mui.Text(c, cmd.Label).FontSize(13).TextColor(tk.Text).SingleLine()
-					mui.Text(c, cmd.Desc).FontSize(11).TextColor(tk.TextTertiary).SingleLine()
-				})
-			})
-			if row.Clicked() {
-				u.cmdPanelUp = false
-				cmd.Run(c)
-				c.Invalidate()
-			}
-		}
-		mui.Text(c, "↑↓ 选择 · Enter 执行 · Esc 关闭").FontSize(11).TextColor(tk.TextQuaternary).
-			Padding(spaceXS, spaceMD, spaceXS, spaceMD)
-	})
 }
 
 // compactCard 画「摘要（压缩当前会话）」的摘要卡：生成中明示将

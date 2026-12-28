@@ -235,9 +235,10 @@ type UI struct {
 	contextErr          string
 	// cmdPanelUp/cmdSel/cmdFocusPending 是输入区「+」指令面板的开合、
 	// 键盘选中行与待聚焦标记(见 commands.go)。
-	cmdPanelUp      bool
-	cmdSel          int
-	cmdFocusPending bool
+	cmdPanelUp       bool
+	commandsRetained *commandsBridge
+	cmdSel           int
+	cmdFocusPending  bool
 	// compactOpen 记录哪些摘要卡展开了被压缩的原文;默认收起。
 	compactOpen map[int]bool
 	// compactWatchID 是正在生成摘要的消息 id:它完成并移到列表

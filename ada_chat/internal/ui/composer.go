@@ -14,9 +14,9 @@ import (
 	chatplugins "ada_chat/internal/plugins"
 	"ada_chat/internal/ui/kit"
 	"ada_chat/internal/ui/rkit"
+	"github.com/Cyenoch/mygoicons/lucide"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/issueye/ada_t/plugin"
 )
 
@@ -88,7 +88,7 @@ func (u *UI) composerFloat(c *mui.Context, tk *theme.Tokens) {
 			}
 			// 指令面板贴在卡片上方、与「+」同侧左对齐。
 			if u.cmdPanelUp {
-				u.commandPanel(c, tk)
+				u.commandPanelRetained(c, tk)
 			}
 		})
 	})
@@ -147,7 +147,7 @@ func (u *UI) composerCard(c *mui.Context, tk *theme.Tokens) mui.Element {
 		mui.Row(c).Padding(design.SpaceSM, design.SpaceXL, design.SpaceXL, design.SpaceXL).Gap(spaceSM).AlignItems(mui.Center).Justify(mui.SpaceBetween).Children(func() {
 			mui.Row(c).Gap(spaceXS).AlignItems(mui.Center).Children(func() {
 				u.attachButton(c, tk)
-				u.commandButton(c)
+				u.commandButtonRetained(c)
 				if u.App.Busy() {
 					if plainTextButton(c, tk, "插入上下文").Clicked() {
 						u.contextDraft = ""

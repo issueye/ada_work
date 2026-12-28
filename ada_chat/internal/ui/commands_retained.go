@@ -1,0 +1,189 @@
+package ui
+
+// 指令面板真保留式(批 E 第三轮):「+」按钮与单层浮层脱 mui,
+// 键盘上下/Esc 仍由 mui 帧 Shortcut 接管(面板开着时不落到
+// 输入框),选中行焦点经 Effect 跟随,回车即点选中行。指令
+// 注册与执行仍在 commands.go。
+
+import (
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/design"
+	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	"ada_chat/internal/ui/rkit"
+)
+
+type cmdItem struct {
+	ID, Label, Desc, Icon string
+	Selected              bool
+}
+
+type commandsSnapshot struct {
+	Items        []cmdItem
+	FocusPending bool
+}
+
+type commandsBridge struct {
+	*rkit.Bridge[commandsSnapshot]
+	muiCtx *mui.Context
+}
+
+func (u *UI) commandsBridge() *commandsBridge {
+	if u.commandsRetained == nil {
+		u.commandsRetained = &commandsBridge{Bridge: rkit.NewBridge[commandsSnapshot]()}
+	}
+	return u.commandsRetained
+}
+
+// commandButtonRetained 是附件图标旁的「+」:点开/收起指令面板。
+func (u *UI) commandButtonRetained(c *mui.Context) {
+	br := u.commandsBridge()
+	br.muiCtx = c
+	br.Push(br.snapOrEmpty(), theme.TokensOf(c))
+	mui.Custom(c, "command-button-retained", func() {
+		br.Builds++
+		rkit.IconButton(br.Tk, lucide.Plus(), "指令", false, func() {
+			u.cmdPanelUp = !u.cmdPanelUp
+			u.cmdSel = 0
+			u.cmdFocusPending = u.cmdPanelUp
+			br.muiCtx.Invalidate()
+		})
+	}).Size(32, 32).Shrink(0)
+}
+
+func (br *commandsBridge) snapOrEmpty() *commandsSnapshot {
+	if v := br.Snap.Peek(); v != nil {
+		return v
+	}
+	return &commandsSnapshot{}
+}
+
+// commandPanelRetained 是指令浮层:贴在输入卡片上方左对齐,
+// 单层,不弹窗套弹窗。
+func (u *UI) commandPanelRetained(c *mui.Context, tk *theme.Tokens) {
+	cmds := u.composerCommands()
+	if u.cmdSel >= len(cmds) {
+		u.cmdSel = len(cmds) - 1
+	}
+	if u.cmdSel < 0 {
+		u.cmdSel = 0
+	}
+	// 面板开着时上下/Esc 由面板接管,不落到输入框移光标。
+	switch {
+	case c.Shortcut(0, mui.KeyEscape):
+		u.cmdPanelUp = false
+		c.Invalidate()
+		return
+	case c.Shortcut(0, mui.KeyDown):
+		if u.cmdSel < len(cmds)-1 {
+			u.cmdSel++
+			u.cmdFocusPending = true
+			c.Invalidate()
+		}
+	case c.Shortcut(0, mui.KeyUp):
+		if u.cmdSel > 0 {
+			u.cmdSel--
+			u.cmdFocusPending = true
+			c.Invalidate()
+		}
+	}
+	snap := &commandsSnapshot{FocusPending: u.cmdFocusPending}
+	for i, cmd := range cmds {
+		icon := "plugin"
+		if cmd.ID == "summary" {
+			icon = "summary"
+		}
+		snap.Items = append(snap.Items, cmdItem{
+			ID: cmd.ID, Label: cmd.Label, Desc: cmd.Desc, Icon: icon,
+			Selected: i == u.cmdSel,
+		})
+	}
+	br := u.commandsBridge()
+	br.muiCtx = c
+	br.Push(snap, tk)
+	mui.Custom(c, "command-panel-retained", func() {
+		br.Builds++
+		br.view(u)
+	}).Width(300).MaxWidthPercent(92).AlignSelf(mui.Start)
+}
+
+func (br *commandsBridge) view(u *UI) {
+	tk := br.Tk
+	ui.Column().Style(
+		s.Width(s.Fill), s.Padding(spaceSM), s.Gap(2), s.Radius(6),
+		s.Justify(s.Start), s.AlignContent(s.Start),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(s.Background(t.BgElevated),
+				s.BorderWidth(style.Pad(1)), s.BorderColor(t.Border),
+				s.BorderStyle(s.Solid))
+		}),
+	).Children(func() {
+		ui.Text("指令").Style(s.FontSize(11),
+			s.Padding(style.Pad(spaceXS, spaceMD, spaceXS, spaceMD)),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+		ui.For(func() []cmdItem {
+			if v := br.Snap.Get(); v != nil {
+				return v.Items
+			}
+			return nil
+		}, func(it cmdItem) string { return it.ID }, func(it cmdItem) {
+			icon := lucide.Puzzle()
+			if it.Icon == "summary" {
+				icon = lucide.ScrollText()
+			}
+			row := ui.ButtonBase().Label(it.Label).
+				OnClick(func() {
+					u.cmdPanelUp = false
+					for _, cmd := range u.composerCommands() {
+						if cmd.ID == it.ID {
+							cmd.Run(br.muiCtx)
+							break
+						}
+					}
+					br.muiCtx.Invalidate()
+				})
+			ui.Effect(func() {
+				v := br.Snap.Get()
+				if v != nil && v.FocusPending && it.Selected {
+					row.Focus()
+					u.cmdFocusPending = false
+				}
+			})
+			row.Style(
+				s.Width(s.Fill), s.Gap(spaceMD),
+				s.Padding(style.Pad(spaceMD, spaceMD)), s.Radius(6),
+				s.Direction(s.Horizontal), s.Align(s.Center),
+				s.Justify(s.Start), s.Cursor(s.CursorPointer),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					if it.Selected {
+						return s.Background(design.SelectedSurface(t))
+					}
+					return s.Hover(s.Background(design.SelectedSurface(t)))
+				}),
+			).Children(func() {
+				ui.Icon(icon).Style(s.Width(15), s.Height(15), s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
+				ui.Column().Style(s.Gap(1), s.Grow(1), s.MinWidth(0),
+					s.Justify(s.Start)).Children(func() {
+					ui.Text(it.Label).Style(s.FontSize(13), s.SingleLine(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+					ui.Text(it.Desc).Style(s.FontSize(11), s.SingleLine(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+				})
+			})
+		})
+		ui.Text("↑↓ 选择 · Enter 执行 · Esc 关闭").Style(s.FontSize(11),
+			s.Padding(style.Pad(spaceXS, spaceMD, spaceXS, spaceMD)),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
+	})
+}
