@@ -405,7 +405,7 @@ func (br *bgExecBridge) stepButton(u *UI, label, glyph string,
 		el := ui.ButtonBase().Label(label).Disabled(target == 0)
 		if target != 0 {
 			el.OnClick(func() {
-				u.bgTurn = target
+				u.bgSelectTurn(target)
 				br.inv()
 			})
 		}
@@ -483,7 +483,7 @@ func (br *bgExecBridge) turnPickButton(u *UI) {
 								Label: t.Label,
 							}, func() {
 								open.Set(false)
-								u.bgTurn = t.MsgID
+								u.bgSelectTurn(t.MsgID)
 								br.inv()
 							})
 						})
@@ -515,7 +515,7 @@ func (br *bgExecBridge) turnStripView(u *UI) {
 					w = 18
 				}
 				ui.ButtonBase().Label(t.Label).OnClick(func() {
-					u.bgTurn = t.MsgID
+					u.bgSelectTurn(t.MsgID)
 					br.inv()
 				}).Style(
 					s.Width(w), s.Height(14), s.NoShrink(true),

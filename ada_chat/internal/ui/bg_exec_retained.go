@@ -159,6 +159,11 @@ func (br *bgExecBridge) inv() {
 	}
 }
 
+// bgLiveInterval 是详情弹窗实时刷新间隔:长工具运行期间没有
+// 流式事件触发帧,用时/活动/工具状态靠定时帧拾取,不冻在
+// 打开那一刻。流式事件本身仍即时触发帧,定时只兜底。
+const bgLiveInterval = time.Second
+
 // bgExecDialog 是后台执行弹窗入口(宿主帧):折算快照推送,
 // 壳 retained;会话/轮次已删时关壳。每帧调用保 Custom 稳定。
 func (u *UI) bgExecDialog(c *hostui.Context) {
@@ -167,6 +172,39 @@ func (u *UI) bgExecDialog(c *hostui.Context) {
 	sess, msg := u.bgExecNow()
 	if u.bgUp && (sess == nil || msg == nil) {
 		u.bgUp = false
+	}
+	// 跟随当前轮:停在最新一轮时新轮次开始自动跟过去;
+	// 手动切到旧轮(bgFollow=false)不打断查看。
+	if u.bgUp && u.bgFollow && sess != nil {
+		if turns := detailTurns(sess); len(turns) > 0 &&
+			turns[len(turns)-1].ID != u.bgTurn {
+			u.bgTurn = turns[len(turns)-1].ID
+			msg = turns[len(turns)-1]
+		}
+	}
+	// 实时刷新:弹窗开着且本会话有执行中轮次时排定时帧
+	// (新轮次开始自有发送帧拾取跟随,不空转);关闭清零
+	// 停链。bgTickAt 防重复链:其它帧先到不重排,定时帧
+	// 到点才续下一拍。
+	if u.bgUp && sess != nil && msg != nil {
+		live := false
+		for _, m := range sess.Messages {
+			if m != nil && m.Streaming {
+				live = true
+				break
+			}
+		}
+		if live {
+			now := c.Now()
+			if u.bgTickAt.IsZero() || !now.Before(u.bgTickAt) {
+				u.bgTickAt = now.Add(bgLiveInterval)
+				c.After(bgLiveInterval)
+			}
+		} else {
+			u.bgTickAt = time.Time{}
+		}
+	} else {
+		u.bgTickAt = time.Time{}
 	}
 	winW, _ := c.Size()
 	twoCol := winW >= 980

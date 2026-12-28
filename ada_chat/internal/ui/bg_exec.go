@@ -8,6 +8,8 @@ package ui
 // 轮次 u.bgTurn、快照 bgExecSnapshotOf。
 
 import (
+	"time"
+
 	"ada_chat/internal/app"
 )
 
@@ -21,6 +23,27 @@ func (u *UI) openBgExec(s *app.Session, m *app.Message) {
 	}
 	u.bgSessionID, u.bgTurn = s.ID, m.ID
 	u.bgUp = true
+	u.bgTickAt = time.Time{}
+	// 打开时停在最新一轮才跟随新轮次;从状态行点开旧轮
+	// 不跟随,免得查看被新轮次抢走。
+	turns := detailTurns(s)
+	u.bgFollow = len(turns) > 0 && turns[len(turns)-1].ID == m.ID
+}
+
+// bgSelectTurn 是详情内手动切轮(步进器/下拉/状态条共用):
+// 切到最新一轮恢复跟随,切到旧轮停跟随不打断。
+func (u *UI) bgSelectTurn(id int) {
+	u.bgTurn = id
+	u.bgFollow = false
+	for _, s := range u.App.Sessions {
+		if s.ID != u.bgSessionID {
+			continue
+		}
+		if turns := detailTurns(s); len(turns) > 0 &&
+			turns[len(turns)-1].ID == id {
+			u.bgFollow = true
+		}
+	}
 }
 
 // bgExecNow 返回弹窗这一刻的会话与轮次;已被删除时返回 nil。

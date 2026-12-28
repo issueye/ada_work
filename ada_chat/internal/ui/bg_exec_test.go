@@ -165,3 +165,87 @@ func TestBgExecDialogUI(t *testing.T) {
 	}
 	uiShot(t, tt, "bg-exec-report.png")
 }
+
+// 详情实时刷新:执行中打开后排定时帧拾取新工具/活动(长工具
+// 无流式事件也不冻),跟随最新轮,手动切旧轮不打断,关闭停链。
+func TestBgExecDialogLiveRefresh(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	sess := &app.Session{
+		ID: 1, BotID: 1, Title: "实时", Kind: app.SessionKindMain,
+		ExecMode: app.ExecModeRobot, Updated: now,
+		Messages: []*app.Message{
+			{ID: 2, Role: app.RoleUser, Text: "做 PPT", At: now},
+			{ID: 3, Role: app.RoleAssistant, At: now.Add(-time.Minute),
+				Streaming: true, ExecMode: app.ExecModeRobot,
+				Ack: "收到，后台推进。",
+				Tools: []*app.ToolCall{
+					{ID: "t1", Name: "run_shell", State: app.ToolRunning},
+				}},
+		},
+	}
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir()}},
+		ActiveID: 1, Sessions: []*app.Session{sess},
+	}
+	u := New(a)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
+	tt.Frame()
+	if err := tt.Click("详情"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !u.bgUp || !u.bgFollow {
+		t.Fatalf("打开最新轮应跟随 bgUp=%v follow=%v", u.bgUp, u.bgFollow)
+	}
+	if u.bgTickAt.IsZero() {
+		t.Fatal("执行中打开详情应排实时刷新定时帧")
+	}
+	firstTick := u.bgTickAt
+	// 长工具期间新工具落账:定时帧到点拾取,不靠手动帧。
+	sess.Messages[1].Tools = append(sess.Messages[1].Tools,
+		&app.ToolCall{ID: "t2", Name: "read_file", State: app.ToolDone})
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	if !u.bgTickAt.After(firstTick) {
+		t.Fatalf("定时帧应续链 tick %v -> %v", firstTick, u.bgTickAt)
+	}
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "最近工具 · 共 2") {
+		t.Fatalf("详情应实时显示新工具数: %q", texts)
+	}
+	// 跟随:新轮次开始自动跟过去。
+	sess.Messages[1].Streaming = false
+	sess.Messages = append(sess.Messages,
+		&app.Message{ID: 4, Role: app.RoleUser, Text: "继续", At: now},
+		&app.Message{ID: 5, Role: app.RoleAssistant, At: now,
+			Streaming: true, ExecMode: app.ExecModeRobot, Ack: "收到。"})
+	tt.Frame()
+	if u.bgTurn != 5 {
+		t.Fatalf("跟随应切到新轮 5,实际 %d", u.bgTurn)
+	}
+	// 手动切回旧轮停跟随:再来新轮不打断。
+	if err := tt.Click("上一轮"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if u.bgTurn != 3 || u.bgFollow {
+		t.Fatalf("切旧轮应停跟随 turn=%d follow=%v", u.bgTurn, u.bgFollow)
+	}
+	sess.Messages = append(sess.Messages,
+		&app.Message{ID: 6, Role: app.RoleAssistant, At: now,
+			Streaming: true, ExecMode: app.ExecModeRobot, Ack: "收到。"})
+	tt.Frame()
+	if u.bgTurn != 3 {
+		t.Fatalf("停跟随后不应被新轮抢走,实际 %d", u.bgTurn)
+	}
+	// 关闭停链。
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if u.bgUp || !u.bgTickAt.IsZero() {
+		t.Fatalf("关闭应停实时链 bgUp=%v tick=%v", u.bgUp, u.bgTickAt)
+	}
+}

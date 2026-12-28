@@ -201,6 +201,11 @@ type UI struct {
 	bgUp        bool
 	bgSessionID int
 	bgTurn      int
+	// bgFollow:详情停在最新一轮时跟随新轮次;手动切到旧轮
+	// 即停跟随,不打断查看。bgTickAt 是详情实时刷新下一次
+	// 定时帧的截止时刻(防重复链,关闭清零)。
+	bgFollow bool
+	bgTickAt time.Time
 	// inboxUp 是后台任务收件箱弹窗（批 C）：侧栏底部入口打开，
 	// 条目定位跳转先关它再开抽屉/整页，深度 ≤1。
 	inboxUp bool
