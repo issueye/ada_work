@@ -5,17 +5,14 @@ import (
 	"strings"
 	"time"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/field"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/theme"
-	components "ada_chat/internal/onevra"
+	mui "ada_chat/internal/mui"
+	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
 )
 
@@ -155,7 +152,8 @@ func (u *UI) ensureCollabDraft(leaderID int) {
 }
 
 // collabPageView 把协作页画在主区右侧;它不是弹窗，侧栏保持可用。
-// 名单页含编排设置表单,任务板页签列任务与裁决。
+// 名单页含编排设置表单,任务板页签列任务与裁决。内容真保留式
+// (collab_retained.go),这里只留 pageFrame 壳与草稿装载。
 func (u *UI) collabPageView(c *mui.Context, tk *theme.Tokens) {
 	leader := u.App.BotByID(u.collabLeaderID)
 	if leader == nil {
@@ -166,193 +164,7 @@ func (u *UI) collabPageView(c *mui.Context, tk *theme.Tokens) {
 	u.ensureCollabDraft(leader.ID)
 	view := u.orchViewOf(leader.ID)
 	u.pageFrame(c, tk, func() {
-		u.pageHeader(c, tk, pageHeaderSpec{
-			Icon:  lucide.Users(),
-			Title: "协作 · " + leader.Name,
-			Actions: func() {
-				if u.collabTab == collabTabRoster {
-					saveLabel := "保存"
-					if view == nil {
-						saveLabel = "开启协作"
-					}
-					if kit.Button(c, saveLabel, action.ButtonProps{Variant: action.Primary, Size: theme.Small}).Clicked() {
-						u.saveCollab(c, leader, view)
-					}
-				}
-				if view != nil {
-					if kit.Button(c, "打开 leader 会话", action.ButtonProps{Size: theme.Small}).Clicked() {
-						u.openLeaderChat(leader.ID)
-					}
-				}
-				if kit.BackButton(c, "返回对话").Clicked() {
-					u.collabPage = false
-				}
-			},
-		})
-		mui.Column(c).Shrink(0).Padding(space2XL, 0, space2XL, spaceLG).Children(func() {
-			onevraPageTabs(c, &u.collabTab, "协作分类",
-				[]*mui.SVG{lucide.Users(), lucide.ListChecks()},
-				[]string{"名单", "任务板"})
-		})
-		mui.Box(c).Height(1).Shrink(0).Background(tk.BorderSecondary)
-		mui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			mui.Column(c).Padding(space2XL, spaceXL, space2XL, space2XL).Children(func() {
-				if u.collabTab == collabTabBoard {
-					if view == nil {
-						emptyState(c, emptyStateProps{
-							Icon: lucide.ListChecks(), Title: "还没有开启协作",
-							Description: "在「名单」页开启协作并选好成员后，leader 派发的任务会出现在这里。",
-						})
-						return
-					}
-					u.botTaskBoard(c, view, 0)
-					return
-				}
-				u.collabRosterPane(c, tk, leader, view)
-			})
-		})
-	})
-}
-
-// collabRosterPane 是名单页:当前名单与编排设置表单。
-// 没有编排时表单就是「开启协作」,不再有建组弹窗。
-func (u *UI) collabRosterPane(c *mui.Context, tk *theme.Tokens, leader *app.Bot, view *orchView) {
-	mui.Column(c).Gap(space2XL).Children(func() {
-		if view == nil {
-			mui.Text(c, leader.Name+" 还没有开启协作。开启后它就是 leader：可以把任务派给名单成员，成员可同时在多个 leader 的名单里。").
-				FontSize(fontLabel).LineHeight(1.6).TextColor(tk.TextSecondary)
-		} else {
-			u.collabMemberCard(c, tk, view)
-		}
-		u.collabForm(c, tk, leader, view)
-	})
-}
-
-// collabMemberCard 列出当前名单与角色;创建成员从这里进机器人表单。
-func (u *UI) collabMemberCard(c *mui.Context, tk *theme.Tokens, view *orchView) {
-	mui.Column(c).Gap(design.SpaceXL).Padding(design.Space20).Radius(design.RadiusCard).
-		Background(tk.BgContainer).Border(1, tk.BorderSecondary).Children(func() {
-		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			mui.Icon(c, lucide.Users()).FontSize(15).TextColor(tk.PrimaryText)
-			mui.Text(c, "名单").FontSize(fontLabel).FontWeight(600).TextColor(tk.Text)
-			kit.Text(c, strconv.Itoa(len(view.Members))+" 人", display.TextProps{
-				Type: display.TextSecondary, FontSize: fontCaption,
-			})
-			mui.Spacer(c)
-			if len(view.Members) < app.MaxOrchMembers {
-				if kit.Button(c, "创建成员", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.openOrchMemberDialog(c, view)
-				}
-			}
-		})
-		for _, m := range view.Members {
-			b := u.App.BotByID(m.BotID)
-			if b == nil {
-				continue
-			}
-			role := m.Role
-			if role == "" {
-				role = app.OrchRoleMember
-			}
-			mui.Row(c).Gap(design.SpaceLG).AlignItems(mui.Center).Children(func() {
-				tonedIcon(c, tk, botGlyphSVG(b.Icon), 24)
-				mui.Text(c, "· "+b.Name+"（"+role+"）"+workspaceSuffix(u.App.EffectiveWorkspace(b))).
-					FontSize(fontLabel).TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
-			})
-		}
-		if len(view.Members) >= app.MaxOrchMembers {
-			mui.Text(c, "成员已达上限 "+strconv.Itoa(app.MaxOrchMembers)+" 个；先把不用的成员移出再加。").
-				FontSize(fontCaption).TextColor(tk.TextTertiary)
-		}
-		mui.Text(c, "基准工作区："+view.Workspace+" · 隔离："+app.IsolationLabel(view.Isolation)+
-			" · 共享插件："+boolLabel(view.SharePlugins)).
-			FontSize(fontCaption).TextColor(tk.TextTertiary)
-	})
-}
-
-// collabForm 是编排设置表单:成员勾选、基准工作区、隔离、副本排除、
-// 共享插件。已有编排时保存即更新;没有编排时点「开启协作」创建。
-func (u *UI) collabForm(c *mui.Context, tk *theme.Tokens, leader *app.Bot, view *orchView) {
-	mui.Column(c).Gap(spaceLG).Children(func() {
-		settingsFieldRowSized(c, "成员", "名单成员可被多个 leader 引用；leader 自动加入。", false, spaceXL, func() {
-			if u.collabDraftMembers == nil {
-				u.collabDraftMembers = map[int]bool{}
-			}
-			mui.Row(c).Wrap().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				for _, b := range u.App.Bots {
-					if b == nil || b.ID == leader.ID {
-						continue
-					}
-					label := b.Name
-					if u.collabDraftMembers[b.ID] {
-						label = "✓ " + label
-					}
-					if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() {
-						u.collabDraftMembers[b.ID] = !u.collabDraftMembers[b.ID]
-					}
-				}
-			})
-		})
-		if u.collabDraftIsolation != app.IsolationShared {
-			u.collabDraftIsolation = app.IsolationCopy
-		}
-		settingsFieldRowSized(c, "隔离模式", orchIsolationHint(u.collabDraftIsolation), false, spaceXL, func() {
-			kit.Select(c, &u.collabDraftIsolation, field.SelectProps{
-				Variant: field.InputOutlined,
-				Options: []field.SelectOption{
-					{Value: app.IsolationCopy, Label: "项目副本（copy）"},
-					{Value: app.IsolationShared, Label: "共享工作区（shared）"},
-				},
-			}).Label("隔离模式")
-			if view != nil && view.Isolation == app.IsolationWorktree {
-				mui.Text(c, "这份编排存的是尚未实现的 worktree 隔离，任务不会派发；选一种模式并保存即可恢复。").
-					FontSize(fontCaption).TextColor(tk.Warning)
-			}
-		})
-		settingsFieldRowSized(c, "基准工作区", "任务在这里执行(copy 任务在它的副本里);成员常驻进程仍用各自的工作区。", false, spaceXL, func() {
-			mui.Row(c).FillWidth().Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				mui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					kit.Input(c, &u.collabDraftWS, field.InputProps{
-						Variant: field.InputOutlined, Placeholder: "选择项目文件夹",
-					}).Label("基准工作区")
-				})
-				label := "选择基准工作区"
-				if u.collabDirPicking {
-					label = "选择中…"
-				}
-				if kit.Button(c, label, action.ButtonProps{Size: theme.Small}).Clicked() && !u.collabDirPicking {
-					u.pickCollabWorkspace()
-				}
-			})
-		})
-		settingsFieldRowSized(c, "副本排除", "按 .gitignore 排除：开启时被 .gitignore 忽略的未跟踪文件不进副本（已跟踪文件和 .env 仍会进）。", false, spaceXL, func() {
-			settingControlEnd(c, func() {
-				components.Switch(c, &u.collabDraftUseGitignore, "按 .gitignore 排除", components.SwitchOptions{HideLabel: true})
-			})
-		})
-		settingsFieldRowSized(c, "排除规则", "一行一条，如 coverage、packages/*/dist；! 开头重新包含。最多 64 条，.git/node_modules 等硬排除改不了。", false, spaceXL, func() {
-			kit.TextArea(c, &u.collabDraftCopyExclude, field.TextAreaProps{
-				Variant: field.InputOutlined, Placeholder: "例如：coverage\npackages/*/dist",
-				MinRows: 3, MaxRows: 6,
-			}).Label("副本排除规则")
-		})
-		settingsFieldRowSized(c, "共享插件", "默认开启：任务进程装载编排共享插件目录；关闭后各自只用自己的插件。", false, spaceXL, func() {
-			settingControlEnd(c, func() {
-				components.Switch(c, &u.collabSharePlugins, "共享插件", components.SwitchOptions{HideLabel: true})
-			})
-		})
-		if u.collabErr != "" {
-			mui.Text(c, u.collabErr).FontSize(fontCaption).TextColor(tk.Error).Padding(spaceSM, 0)
-		}
-		if view != nil {
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				mui.Spacer(c)
-				if kit.Button(c, "删除协作", action.ButtonProps{Size: theme.Small}).Clicked() {
-					u.collabDeleteID = view.ID
-					u.collabDeleteUp = true
-				}
-			})
-		}
+		u.collabContentView(c, tk, leader, view)
 	})
 }
 
