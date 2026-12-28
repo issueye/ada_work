@@ -22,9 +22,11 @@ import (
 //     状态认最新一轮声明;dependsOn/briefRefs/expectedOutput/
 //     joinCondition 只在最新声明非空时覆盖,留空表示未重申、保留
 //     旧值,不静默清掉依赖关系。节点位置认首次出现,不随更新漂移。
-//   - 同一轮内重复声明同一 taskId 仍是真重复:该轮的多个节点都
-//     保留、依赖认先声明者、进汇报风险;之后某轮只声明一次即
-//     合并回一个节点,旧重复不再年年报。
+//   - 同一轮内重复声明同一 taskId:派发未启动的失败(schema/
+//     未知档案/只读拦截等,子代理根本没跑)不建节点,同轮重试
+//     只留成功那次,不报重复(派发修复批2);前次已失败/中断的
+//     同 id 重派合并为更新同一节点。两个都真跑起来的同 id 仍
+//     是真重复:都保留、依赖认先声明者、进汇报风险。
 //   - 没声明 taskId 的子任务无法跨轮认领:每轮各算一个节点,宿主
 //     给会话内唯一的 U<n> 兜底 id(避开会话里所有已声明 id),
 //     明示「未声明」;它不与任何已声明节点合并。
@@ -120,6 +122,34 @@ func parseTaskNodes(m *Message) []TaskNode {
 			node.rawState = "ready"
 		}
 		node.State = node.rawState
+		// 派发未启动不建节点:参数/schema/档案校验失败时子代理
+		// 根本没跑,记成节点会让同轮重试报 taskId 重复、依赖
+		// 指向一个不存在的任务。认失败结果的校验类标记且无
+		// 子会话 details;真跑过又失败的保留 failed 节点。
+		if c.State == ToolFailed && !strings.Contains(c.Details, "childSessionId") &&
+			(strings.Contains(c.Result, "ESCHEMA") ||
+				strings.Contains(c.Result, "未知子代理档案") ||
+				strings.Contains(c.Result, "只读档案") ||
+				strings.Contains(c.Result, "prompt 不能为空") ||
+				strings.Contains(c.Result, "role 不合法")) {
+			continue
+		}
+		// 同轮同 taskId 重试合并:前次失败/中断、这次重派视为
+		// 更新同一节点(位置认首次),不留两个节点报重复。
+		if node.Declared {
+			merged := false
+			for i := range nodes {
+				if nodes[i].Declared && nodes[i].ID == node.ID &&
+					(nodes[i].rawState == "failed" || nodes[i].rawState == "interrupted") {
+					nodes[i] = node
+					merged = true
+					break
+				}
+			}
+			if merged {
+				continue
+			}
+		}
 		nodes = append(nodes, node)
 	}
 	return nodes

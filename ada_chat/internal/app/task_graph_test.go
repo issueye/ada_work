@@ -235,3 +235,31 @@ func TestSessionTaskGraphRedeclareAndDuplicate(t *testing.T) {
 		t.Fatalf("图全完成续跑提示不加建议: %s", got)
 	}
 }
+
+// 派发修复批2:schema 失败派发不建节点,同轮同 taskId 重试
+// 只留一次不报重复;真失败后重派合并同一节点。
+func TestTaskGraphFailedDispatchNoNode(t *testing.T) {
+	m := &Message{Tools: []*ToolCall{
+		{Name: "subagent", State: ToolFailed, Result: "ESCHEMA: $.agent 不在枚举范围内",
+			Args: `{"description":"克隆","taskId":"T1","agent":"executor"}`},
+		{Name: "subagent", State: ToolDone, Details: `{"subagent":{"childSessionId":"c1"}}`,
+			Args: `{"description":"克隆","taskId":"T1","agent":"execute"}`},
+	}}
+	nodes := TaskGraph(m)
+	if len(nodes) != 1 || nodes[0].State != "done" {
+		t.Fatalf("失败派发不应建节点: %+v", nodes)
+	}
+	if probs := strings.Join(TaskGraphProblems(nodes, nil), ";"); strings.Contains(probs, "重复") {
+		t.Fatalf("重试不应报重复: %s", probs)
+	}
+	m2 := &Message{Tools: []*ToolCall{
+		{Name: "subagent", State: ToolFailed, Result: "子代理失败", Details: `{"subagent":{"childSessionId":"c1"}}`,
+			Args: `{"description":"克隆","taskId":"T1"}`},
+		{Name: "subagent", State: ToolDone, Details: `{"subagent":{"childSessionId":"c2"}}`,
+			Args: `{"description":"克隆重试","taskId":"T1"}`},
+	}}
+	nodes = TaskGraph(m2)
+	if len(nodes) != 1 || nodes[0].Label != "克隆重试" || nodes[0].State != "done" {
+		t.Fatalf("真失败后同 id 重派应合并: %+v", nodes)
+	}
+}
