@@ -244,27 +244,47 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 			res.Summary = last
 		}
 	}
-	if runErr != nil && (res.Status == tools.StatusTimeout || seamerr.Is(runErr, seamerr.ErrLimit)) {
-		// 批 W 超时/步数到限回阶段结论:步数/工具数+最后进展,
-		// 不只回只读回放让父代理无从收敛。批 4 起阶段结论走结构化
-		// 字段(StageConclusion/Limited),宿主汇报优先读它;Summary
-		// 里的【阶段结论】文本标记只为模型可读保留(退役口径)。
-		stage := fmt.Sprintf("【阶段结论】子代理%s:%d 步/%d 次工具。", map[bool]string{true: "超时", false: "步数到限"}[res.Status == tools.StatusTimeout], res.Steps, res.ToolCalls)
+	// 无正文收尾(只有思考/流截断)不冒充成功:agent-loop 以
+	// 【未完成】正文正常 finish,子代理层转失败+阶段结论,
+	// 否则父轮/收件箱把未完成当完成汇报。
+	if runErr == nil && strings.HasPrefix(strings.TrimSpace(res.Summary), "【未完成】") {
+		res.Status = tools.StatusError
+		res.Error = "子代理无正文产出(只有思考或流被截断),任务未完成"
+		runErr = errors.New(res.Error)
+	}
+	if runErr != nil {
+		// 一切非正常收尾都回阶段结论(批 W 先做超时/到限,现
+		// 扩到失败/中断/拒绝):此前通用失败的 Summary 是最后
+		// 一步的中间文本(「我来验证…」),盖过 Error 被汇报成
+		// 像思考泄漏的结论,真实原因反而看不到。阶段结论=
+		// 状态+步数/工具+原因,最后进展明确标注非结论。
+		verb := "失败"
+		switch {
+		case res.Status == tools.StatusTimeout:
+			verb = "超时"
+		case seamerr.Is(runErr, seamerr.ErrLimit):
+			verb = "步数到限"
+		case res.Status == tools.Status("stopped"):
+			verb = "已中断"
+		case res.Status == tools.StatusDenied:
+			verb = "被拒绝"
+		}
 		progress := strings.TrimSpace(res.Summary)
 		progress = strings.TrimPrefix(progress, "【阶段结论】")
 		progress = strings.TrimPrefix(progress, "【步数到限】")
-		res.Limited = true
-		res.StageConclusion = strings.TrimPrefix(stage, "【阶段结论】")
+		progress = strings.TrimPrefix(progress, "【未完成】")
+		progress = strings.TrimSpace(progress)
+		if res.Status == tools.StatusTimeout || seamerr.Is(runErr, seamerr.ErrLimit) {
+			res.Limited = true
+		}
+		res.StageConclusion = fmt.Sprintf("子代理%s:%d 步/%d 次工具。原因:%s",
+			verb, res.Steps, res.ToolCalls, clipRunes(res.Error, 500))
 		if progress != "" {
-			res.StageConclusion += progress
+			res.StageConclusion += "\n最后进展(非结论):" + progress
 		} else {
-			res.StageConclusion += "暂无可用进展,请缩小任务重新委派或父代理直接收敛给结论。"
+			res.StageConclusion += "\n暂无可用进展,请缩小任务重新委派或父代理直接收敛给结论。"
 		}
-		if strings.TrimSpace(res.Summary) == "" {
-			res.Summary = stage + "暂无可用进展,请缩小任务重新委派或父代理直接收敛给结论。"
-		} else if !strings.HasPrefix(res.Summary, "【阶段结论】") && !strings.HasPrefix(res.Summary, "【步数到限】") {
-			res.Summary = stage + "\n" + res.Summary
-		}
+		res.Summary = "【阶段结论】" + res.StageConclusion
 	}
 	return res, nil
 }

@@ -203,3 +203,54 @@ func TestLocalContinueChildSession(t *testing.T) {
 		t.Fatal("父子不匹配续派应拒绝")
 	}
 }
+
+// failRunner 模拟上游错误中止:最后一步只有中间文本。
+type failRunner struct{ text string }
+
+func (f *failRunner) Open(context.Context, session.Meta) (session.Session, error) {
+	return nil, nil
+}
+func (f *failRunner) Run(context.Context, session.Session, string) (seamagent.Result, error) {
+	return seamagent.Result{}, nil
+}
+func (f *failRunner) RunScoped(_ context.Context, _ session.Session, _ string, _ seamagent.RunOptions) (seamagent.Result, error) {
+	if f.text == "【未完成】本轮无正文产出" {
+		return seamagent.Result{Text: f.text, Steps: 52, ToolCalls: 40}, nil
+	}
+	return seamagent.Result{Text: f.text, Steps: 44, ToolCalls: 38},
+		seamerr.New(seamerr.ErrUnavailable, "llm", "上游 502", true)
+}
+
+// 通用失败回阶段结论:原因在前、中间文本标注非结论,不冒充结论;
+// 无正文收尾转失败不标 ok。
+func TestLocalFailureStageConclusion(t *testing.T) {
+	app := newApp(t, map[string]any{"maxDepth": 1},
+		&failRunner{text: "我来验证裁剪机制。"})
+	reg := kernaltest.Service[*subagent.Registry](t, app, "subagent")
+	res, err := reg.Run(context.Background(), "", subagent.Request{
+		ParentSessionID: "p", Agent: "explore", Prompt: "x", Depth: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != tools.StatusError ||
+		!strings.Contains(res.StageConclusion, "子代理失败:44 步/38 次工具") ||
+		!strings.Contains(res.StageConclusion, "上游 502") ||
+		!strings.Contains(res.StageConclusion, "最后进展(非结论):我来验证裁剪机制。") ||
+		!strings.HasPrefix(res.Summary, "【阶段结论】") {
+		t.Fatalf("失败阶段结论不对: %+v", res)
+	}
+	app2 := newApp(t, map[string]any{"maxDepth": 1},
+		&failRunner{text: "【未完成】本轮无正文产出"})
+	reg2 := kernaltest.Service[*subagent.Registry](t, app2, "subagent")
+	res2, err := reg2.Run(context.Background(), "", subagent.Request{
+		ParentSessionID: "p", Agent: "explore", Prompt: "x", Depth: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Status != tools.StatusError ||
+		!strings.Contains(res2.StageConclusion, "无正文产出") {
+		t.Fatalf("无正文应转失败: %+v", res2)
+	}
+}

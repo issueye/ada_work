@@ -541,6 +541,11 @@ func (a *Agent) finish(ctx context.Context, sess session.Session, turn session.T
 
 func (a *Agent) abort(ctx context.Context, sess session.Session, turn session.TurnInfo, res TurnResult, userText string, cause error) (TurnResult, error) {
 	turn.State = session.TurnAborted
+	// 终止原因随 turn/end 落盘(截断):子会话失败后只看会话
+	// 文件就能定位上游错误/取消/到限,不靠宿主内存里的 error。
+	if cause != nil {
+		turn.Error = clipText(cause.Error(), 2000)
+	}
 	_, _ = sess.Append(session.Event{
 		Type: session.TypeTurnEnd, TurnID: turn.ID,
 		Data: mustJSON(turn), Source: "core/agent-loop",

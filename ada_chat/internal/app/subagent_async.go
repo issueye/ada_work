@@ -228,7 +228,7 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 					BotID: botID, Turn: turn, ToolID: ev.ID,
 					ChildSessionID: d.Subagent.ChildSessionID,
 					Title:          "子任务「" + Clip(title, 80) + "」" + inboxVerbOfStatus(d.Subagent.Status) + "(原会话已删)",
-					Detail:         Clip(firstNonEmptyStr(d.Subagent.Summary, d.Subagent.Error), 300),
+					Detail:         Clip(firstNonEmptyStr(d.Subagent.StageConclusion, d.Subagent.Error, d.Subagent.Summary), 300),
 				})
 				a.FlushInbox()
 			}
@@ -259,7 +259,15 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 			card.State = ToolFailed
 		}
 		summary := strings.TrimSpace(d.Subagent.Summary)
-		if summary == "" {
+		if card.State == ToolFailed {
+			// 失败汇报优先阶段结论/真实原因:Summary 可能是
+			// 最后一步中间文本,盖过 Error 会像思考泄漏。
+			if stage := strings.TrimSpace(d.Subagent.StageConclusion); stage != "" {
+				summary = stage
+			} else if errText := strings.TrimSpace(d.Subagent.Error); errText != "" {
+				summary = errText
+			}
+		} else if summary == "" {
 			summary = strings.TrimSpace(d.Subagent.StageConclusion)
 		}
 		if summary != "" {

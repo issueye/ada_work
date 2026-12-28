@@ -103,6 +103,9 @@ type TurnInfo struct {
 	Index   int       `json:"index"`
 	State   TurnState `json:"state"`
 	Started time.Time `json:"started"`
+	// Error 是 aborted 时的终止原因(截断落盘):此前 turn/end
+	// 只记 state,子会话失败后无从定位是上游错误/取消/到限。
+	Error string `json:"error,omitempty"`
 }
 
 // Meta 是会话的元信息。
