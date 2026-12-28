@@ -247,8 +247,10 @@ func (br *providerBridge) sidebar(u *UI, query *ui.Signal[string], queryWritten 
 		s.Width(providerNavWidth), s.NoShrink(true), s.Gap(spaceLG),
 		s.Padding(style.Pad(spaceXL, 0, spaceXL, 0)),
 	).Children(func() {
+		// 左内边距 +1:搜索框边框落在输入框本身后,左缘与下方
+		// 供应商项(列表内边距多 1)对齐。
 		ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center), s.Width(s.Fill),
-			s.Padding(style.Pad(0, spaceXL))).Children(func() {
+			s.Padding(style.Pad(1, spaceXL, 0, spaceXL+1))).Children(func() {
 			rkit.SearchInput(tk, query, "搜索供应商", "搜索供应商", func() {
 				*queryWritten = query.Peek()
 				u.providerQuery = *queryWritten
