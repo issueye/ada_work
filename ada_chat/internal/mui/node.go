@@ -176,9 +176,21 @@ func (c *Context) runFrame() {
 		root.children = append(root.children, ov)
 	}
 	c.inFrame = false
+	// retained 子树(Custom)内的焦点不进 c.focused:子树本帧消失
+	// 且焦点在它里面时,对账前先记下,对账后同样把焦点还给根,
+	// 否则焦点悬在已卸载元素上,后续 Focus() 请求会被焦点恢复
+	// 顶掉(批 E 能力栏关抽屉后 Ctrl+K 聚焦搜索失效实证)。
+	customLostFocus := false
+	for k, st := range c.states {
+		if k != "root" && !c.seen[k] && st.kind == "custom" &&
+			st.el.Valid() && st.el.FocusWithin() {
+			customLostFocus = true
+			break
+		}
+	}
 	c.reconcile(c.stateFor("root", "column"), root)
 	// 回收本帧未出现的节点状态(输入影子一并)。
-	lostFocus := false
+	lostFocus := customLostFocus
 	for k, st := range c.states {
 		if k != "root" && !c.seen[k] {
 			if c.focused[k] {

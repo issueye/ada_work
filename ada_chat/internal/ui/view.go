@@ -269,6 +269,8 @@ type UI struct {
 	onboardRetained *onboardBridge
 	// titleBarRetained 是标题栏真保留式桥(批 E)。
 	titleBarRetained *titleBarBridge
+	// capsRetained 是能力栏真保留式桥(批 E 第二轮)。
+	capsRetained *capsBridge
 
 	// skillAuditUp 是「技能自检」对话框;skillAuditConfirm 是归档区里
 	// 等待第二次点击确认彻底删除的归档名(两段式确认,避免误删)。

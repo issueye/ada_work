@@ -7,6 +7,7 @@ package rkit
 // ControlBorder 描边,悬停加深,聚焦主色描边。
 
 import (
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -47,6 +48,35 @@ func input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeh
 	)
 }
 
+// SearchInput 是带放大镜前缀的搜索框(kit.Input Prefix 对应件):
+// 容器承载边框/底色,内层输入无边框;聚焦描边走 FocusWithin。
+func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, onChange func()) {
+	if label == "" {
+		label = placeholder
+	}
+	ui.Row().Label(label).Style(
+		s.Height(32), s.PaddingX(10), s.Radius(6), s.Gap(design.SpaceMD),
+		s.Align(s.Center), s.Grow(1), s.MinWidth(0),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.Background(t.BgContainer),
+				s.BorderWidth(style.Pad(1)), s.BorderColor(design.ControlBorder(t)),
+				s.BorderStyle(s.Solid),
+				s.Hover(s.BorderColor(design.ControlBorderHover(t))),
+				s.FocusWithin(s.BorderColor(t.Primary)),
+			)
+		}),
+	).Children(func() {
+		ui.Icon(lucide.Search()).Style(s.Width(14), s.Height(14), s.NoShrink(true),
+			Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+		ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange).Label(label).Style(
+			s.Grow(1), s.MinWidth(0), s.FontSize(13), s.Height(30),
+			Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }),
+		)
+	})
+}
+
 // TextArea 是多行输入框,行数范围同 kit.TextArea 的 Lines。
 func TextArea(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, minRows, maxRows int, onChange func()) {
 	if label == "" {
@@ -60,19 +90,19 @@ func TextArea(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, pla
 	}
 	ui.TextAreaBase(draft).Placeholder(placeholder).Lines(minRows, maxRows).
 		OnChange(onChange).Label(label).Style(
-			s.Padding(style.Pad(8, 10)), s.Radius(6),
-			s.Grow(1), s.MinWidth(0), s.FontSize(13), s.LineHeight(1.5),
-			s.Dynamic(func() s.Attr {
-				t := tk.Get()
-				return s.Of(
-					s.Background(t.BgContainer), s.TextColor(t.Text),
-					s.BorderWidth(style.Pad(1)), s.BorderColor(design.ControlBorder(t)),
-					s.BorderStyle(s.Solid),
-					s.Hover(s.BorderColor(design.ControlBorderHover(t))),
-					s.Focused(s.BorderColor(t.Primary)),
-				)
-			}),
-		)
+		s.Padding(style.Pad(8, 10)), s.Radius(6),
+		s.Grow(1), s.MinWidth(0), s.FontSize(13), s.LineHeight(1.5),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.Background(t.BgContainer), s.TextColor(t.Text),
+				s.BorderWidth(style.Pad(1)), s.BorderColor(design.ControlBorder(t)),
+				s.BorderStyle(s.Solid),
+				s.Hover(s.BorderColor(design.ControlBorderHover(t))),
+				s.Focused(s.BorderColor(t.Primary)),
+			)
+		}),
+	)
 }
 
 // FieldRow 是设置字段行:左标签+说明,右控件列(宽 360/上限 54%),

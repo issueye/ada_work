@@ -955,26 +955,76 @@ func (h *Host) WindowTitle(pluginID string) string {
 	return pluginID
 }
 
+// slotDrawViews 是 Draw/DrawRetained 共用的视图过滤:整页/抽屉
+// 槽位同一时刻只有 owner 占着,只画 owner 的视图,避免打开 A 时
+// 把 B 的整页也叠在主区里。
+func (h *Host) slotDrawViews(slot string) []adat.SlotView {
+	views := h.slotViews(slot)
+	if slot != SlotPageMain && slot != SlotDrawerRight {
+		return views
+	}
+	owner := ownerOf(&h.pageOwner)
+	if owner == "" {
+		return views
+	}
+	out := make([]adat.SlotView, 0, len(views))
+	for _, v := range views {
+		if v.Plugin == owner {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // Draw 把某槽位的全部插件视图画进宿主当前的 ui.Context。
 // 只在 mygo 主线程调用。
 func (h *Host) Draw(c *mui.Context, slot string) {
 	if h == nil {
 		return
 	}
-	for _, v := range h.slotViews(slot) {
-		// 多个插件都可以声明 page.main,但同一时刻只有 pageOwner 占着整页:
-		// 只画 owner 的视图,避免打开 A 时把 B 的整页也叠在主区里。
-		if slot == SlotPageMain || slot == SlotDrawerRight {
-			if owner := ownerOf(&h.pageOwner); owner != "" && v.Plugin != owner {
-				continue
-			}
-		}
+	for _, v := range h.slotDrawViews(slot) {
 		el := mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
 		if slot == SlotPageMain || slot == SlotDrawerRight {
 			// 整页插件要确定高度链,否则其 Scroll/grow 塌成内容高。
 			el.Grow(1).Basis(0).MinHeight(0)
 		}
-		// 插件 ctx.toast 的提示由宿主展示
+	}
+	h.DrainToasts(c, slot)
+}
+
+// DrawRetained 把某槽位的插件视图直接挂进 retained 子树(批 E
+// 第二轮):embed.View 本就是保留式元素,不再经 mui 描述+Custom。
+// 只在视图构建期调用一次;槽位成员变化靠宿主页 DynamicOn 键
+// (SlotViewIDs)重建。toast 排空仍是每帧动作,走 DrainToasts。
+func (h *Host) DrawRetained(slot string) {
+	if h == nil {
+		return
+	}
+	for _, v := range h.slotDrawViews(slot) {
+		h.embed.View(v.ID)
+	}
+}
+
+// SlotViewIDs 返回槽位当前视图 id 串,供 retained 页 DynamicOn
+// 键感知槽位成员增删(插件启停/槽位开关)。
+func (h *Host) SlotViewIDs(slot string) string {
+	if h == nil {
+		return ""
+	}
+	ids := make([]string, 0, 4)
+	for _, v := range h.slotDrawViews(slot) {
+		ids = append(ids, v.ID)
+	}
+	return strings.Join(ids, "\x00")
+}
+
+// DrainToasts 把槽位插件 ctx.toast 的提示交给宿主展示。每帧调用
+// (mui 帧入口),retained 页在推快照前调用同一份。
+func (h *Host) DrainToasts(c *mui.Context, slot string) {
+	if h == nil {
+		return
+	}
+	for _, v := range h.slotDrawViews(slot) {
 		for _, msg := range h.embed.DrainToasts(v.ID) {
 			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
 		}
