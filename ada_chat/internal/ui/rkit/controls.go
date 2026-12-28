@@ -27,7 +27,9 @@ func Switch(tk *ui.Signal[*theme.Tokens], label string, hideLabel bool, checked 
 		}
 	})
 	ui.Row().Style(s.Align(s.Center), s.Gap(design.SpaceLG), s.NoShrink(true)).Children(func() {
-		ui.SwitchBase(on).Label(label).OnChange(func() {
+		// 原生 Switch 带轨道/旋钮外观(36×20,主题强调色);可见
+		// 标签由本件自绘,无障碍名后置覆盖。
+		ui.Switch(on, "").Label(label).OnChange(func() {
 			onToggle(on.Peek())
 		})
 		if !hideLabel && label != "" {
