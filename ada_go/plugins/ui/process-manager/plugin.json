@@ -27,7 +27,6 @@
     "capabilities": [
       "host.processes.list",
       "host.processes.stop"
-    ],
-    "digest": "sha256:2a5657bd7cd1d9255d5511848b239baa123d9304c04097685824250a4c52df52"
+    ]
   }
 }
