@@ -466,3 +466,110 @@ func TestJSSubagentRoleNormalize(t *testing.T) {
 		t.Fatalf("非法 role 应明示报错: %+v", res)
 	}
 }
+
+// 批3 异步派发:async=true 立即返回 running 句柄不阻塞父轮,
+// 活跃注册表可查、排队 steer 先排入;后台完成经进度事件回送
+// final details,注销注册表。
+func TestJSSubagentAsyncDispatch(t *testing.T) {
+	release := make(chan struct{})
+	backend := &gatedAsyncBackend{release: release}
+	app, reg, sessions, subs := mountSubagentHelperWith(t, subagentConfig(), backend)
+
+	var mu sync.Mutex
+	var progress []seamtools.Progress
+	app.Root().On(seamtools.EventProgress, func(_ context.Context, _ contract.Context, args []any) (any, error) {
+		if len(args) > 0 {
+			if p, ok := args[0].(seamtools.Progress); ok {
+				mu.Lock()
+				progress = append(progress, p)
+				mu.Unlock()
+			}
+		}
+		return nil, nil
+	})
+
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub-async"})
+	kernaltest.NoErr(t, err)
+	ctx := session.WithSession(context.Background(), sess)
+	start := time.Now()
+	res, err := reg.Invoke(ctx, seamtools.CallInfo{
+		ID: "call-async", Name: "subagent", SessionID: sess.ID(), TurnID: "t1",
+		Args: json.RawMessage(`{"description":"查 a","prompt":"找 a.go","async":true}`),
+	})
+	if err != nil {
+		t.Fatalf("异步调用失败: %v", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("异步派发不应阻塞等待子代理完成")
+	}
+	if string(res.Status) != "running" || !strings.Contains(res.Content[0].Text, "不要等待") {
+		t.Fatalf("异步应立即回 running 句柄: %+v", res)
+	}
+	if !strings.Contains(string(res.Details), `"async":true`) ||
+		!strings.Contains(string(res.Details), `"handle":"call-async"`) {
+		t.Fatalf("details 应标 async+handle: %s", res.Details)
+	}
+	active := subs.Active(sess.ID())
+	if len(active) != 1 || !active[0].Async || active[0].HandleID != "call-async" {
+		t.Fatalf("活跃注册表不对: %+v", active)
+	}
+	// 子会话未建(fake 后端不 BindChild):steer 排入不假送达。
+	delivery, err := subs.Steer("call-async", "", "补充一句")
+	if err != nil || delivery != subagent.SteerQueued {
+		t.Fatalf("排队 steer = %q %v", delivery, err)
+	}
+
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mu.Lock()
+		var final *seamtools.Progress
+		for i := range progress {
+			if strings.Contains(string(progress[i].Details), `"final":true`) {
+				final = &progress[i]
+			}
+		}
+		mu.Unlock()
+		if final != nil {
+			if !strings.Contains(string(final.Details), `"status":"ok"`) ||
+				!strings.Contains(string(final.Details), "异步结论") {
+				t.Fatalf("final details 不对: %s", final.Details)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("异步完成未回送 final 进度")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for len(subs.Active(sess.ID())) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("完成后应注销活跃注册表")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := subs.Steer("call-async", "", "迟到"); err == nil {
+		t.Fatal("完成后 steer 应明示失败")
+	}
+}
+
+type gatedAsyncBackend struct {
+	release chan struct{}
+}
+
+func (g *gatedAsyncBackend) Name() string { return "gated-async" }
+func (g *gatedAsyncBackend) Run(ctx context.Context, req subagent.Request) (subagent.Result, error) {
+	if req.OnUpdate != nil {
+		req.OnUpdate(subagent.Update{Kind: "start", ChildSessionID: "child-async", Model: "fast"})
+	}
+	select {
+	case <-g.release:
+	case <-ctx.Done():
+		return subagent.Result{ChildSessionID: "child-async", Status: "stopped"}, ctx.Err()
+	}
+	return subagent.Result{
+		ChildSessionID: "child-async", Status: seamtools.StatusOK, Summary: "异步结论",
+		Model: "fast", Steps: 1, Started: time.Now().UTC(), Ended: time.Now().UTC(),
+	}, nil
+}

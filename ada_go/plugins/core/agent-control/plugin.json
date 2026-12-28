@@ -10,7 +10,8 @@
     ],
     "optional": [
       "approval",
-      "workspace"
+      "workspace",
+      "subagent"
     ]
   },
   "provide": [

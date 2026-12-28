@@ -45,6 +45,14 @@ type Request struct {
 	// 结论,负数不限。只作防失控兜底,模型不能改,档案/preset 决定。
 	MaxSteps int `json:"maxSteps,omitempty"`
 	Depth    int `json:"depth,omitempty"`
+	// HandleID 是本次运行的句柄(批3):宿主以工具调用 id 充当,
+	// 运行期在 Registry 登记活跃运行,steer/stop 按它寻址;
+	// 空表示不登记(直连 API 且不需要运行中通道)。
+	HandleID string `json:"handleId,omitempty"`
+	// Async 表示异步派发(批3):宿主立即返回句柄、后台运行,
+	// 完成经进度事件回送;后端本身仍同步执行,异步是宿主
+	// (hostmod)的调度口径,Request 只携带标记供登记/展示。
+	Async bool `json:"async,omitempty"`
 	// OnUpdate 是运行期的实时回调(开始/步骤/消息/工具/增量),给宿主
 	// 在子代理尚未结束时展示过程。它不进模型上下文,不是 Result 的一部分;
 	// 回调可能来自多个 goroutine,实现方必须自行串行化。
@@ -119,6 +127,13 @@ type Result struct {
 	Started         time.Time         `json:"started,omitempty"`
 	Ended           time.Time         `json:"ended,omitempty"`
 	Error           string            `json:"error,omitempty"`
+	// Async/HandleID 是异步派发立即返回的句柄(批3):Status
+	// 为 "running" 表示已登记后台运行、尚无结论,完成结果经
+	// 宿主进度事件回送,不在本 Result 里。Note 是宿主明示
+	// (如并行写冲突提醒),模型可见但不是结论。
+	Async    bool   `json:"async,omitempty"`
+	HandleID string `json:"handleId,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // Backend 是执行后端(例如 provider/subagent-local)。
@@ -132,6 +147,9 @@ type Backend interface {
 type Registry struct {
 	mu       sync.RWMutex
 	backends map[string]Backend
+	// active 是运行中子代理注册表(批3,见 running.go):
+	// handle -> 活跃运行,steer/stop/活跃清单都认它。
+	active map[string]*activeRun
 }
 
 // NewRegistry 构造空注册表。

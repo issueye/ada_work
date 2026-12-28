@@ -39,6 +39,16 @@ const (
 	MethodSessionCancel     = "session.cancel"
 	MethodSessionPermission = "session.permission"
 	MethodSessionClose      = "session.close"
+	// MethodSubagentSteer 给运行中/排队子代理发消息(批3):
+	// 按句柄(handleId,派发工具调用 id)或子会话 id 寻址,
+	// 回送达状态 delivered/queued;已结束明示拒绝,不假成功。
+	MethodSubagentSteer = "subagent.steer"
+	// MethodSubagentStop 单独停止一条运行中子代理(批3),
+	// 不连带父轮;回是否真找到并取消。
+	MethodSubagentStop = "subagent.stop"
+	// MethodSubagentList 列活跃子代理注册表(批3),宿主
+	// 面板/头部与卡片投影对账;进程重启后为空。
+	MethodSubagentList = "subagent.list"
 	// MethodPluginHealth 是插件健康快照:宿主问 agent 进程里每个插件的
 	// 运行状态(内核 Inspect 的线形状)。它不是会话操作,不带 sessionId;
 	// 聚合网关靠 PluginHealthRequest.BotID 路由到某个机器人的子 agent,
@@ -479,6 +489,55 @@ type InjectRequest struct {
 	// 一条，重复请求返回已注入不重复 append——注入结果歧义
 	// （已写入但响应丢失）时宿主重试同 key 不产生双份。
 	IdempotencyKey string `json:"idempotencyKey,omitempty"`
+}
+
+// SubagentSteerRequest 给运行中/排队子代理发一条消息(批3)。
+// HandleID 与 ChildSessionID 至少给一个,句柄优先。
+type SubagentSteerRequest struct {
+	HandleID       string `json:"handleId,omitempty"`
+	ChildSessionID string `json:"childSessionId,omitempty"`
+	Text           string `json:"text"`
+}
+
+// SubagentSteerReply 是 steer 送达状态:delivered 已写入子
+// 会话(下一步读到),queued 已排入待子会话建好后写入。
+type SubagentSteerReply struct {
+	Delivery string `json:"delivery"`
+}
+
+// SubagentStopRequest 单独停止一条运行中子代理(批3)。
+type SubagentStopRequest struct {
+	HandleID       string `json:"handleId,omitempty"`
+	ChildSessionID string `json:"childSessionId,omitempty"`
+}
+
+// SubagentStopReply 报告是否真找到并取消;最终状态由运行
+// 本身收尾上报(stopped),这里只确认取消已发出。
+type SubagentStopReply struct {
+	Stopped bool `json:"stopped"`
+}
+
+// SubagentListRequest 列活跃子代理;ParentSessionID 非空时
+// 只列该父会话的。
+type SubagentListRequest struct {
+	ParentSessionID string `json:"parentSessionId,omitempty"`
+}
+
+// SubagentRunInfo 是一条活跃子代理运行的线形状(批3)。
+type SubagentRunInfo struct {
+	HandleID        string    `json:"handleId"`
+	ParentSessionID string    `json:"parentSessionId"`
+	ChildSessionID  string    `json:"childSessionId,omitempty"`
+	Agent           string    `json:"agent,omitempty"`
+	Description     string    `json:"description,omitempty"`
+	Async           bool      `json:"async,omitempty"`
+	State           string    `json:"state"`
+	StartedAt       time.Time `json:"startedAt"`
+}
+
+// SubagentListReply 是活跃子代理清单。
+type SubagentListReply struct {
+	Runs []SubagentRunInfo `json:"runs"`
 }
 
 // PermissionDecision 是 client 对权限请求的回答。

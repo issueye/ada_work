@@ -8,6 +8,7 @@
 // 进度上报都在宿主);脚本负责档案选择、提示词与结果格式化。
 
 import { run as runSubagent } from "ada:subagent"
+import { current as currentSession } from "ada:session"
 import { section as registerSection } from "ada:prompt"
 import { errText, fail } from "ada:tool"
 import { expand as expandEnv } from "ada:env"
@@ -67,6 +68,11 @@ type SubagentResult = {
   // 宿主汇报优先读它,不靠【阶段结论】文本标记清洗。
   stageConclusion?: string
   limited?: boolean
+  // 异步派发(批3):status=running 表示已登记后台运行、立即
+  // 返回句柄,尚无结论;完成经宿主收件箱/回送汇报。
+  async?: boolean
+  handleId?: string
+  note?: string
   model?: string
   steps?: number
   toolCalls?: number
@@ -129,6 +135,7 @@ function defaultPrompt(s: Settings): string {
     if (desc !== "") out += "(" + desc + ")"
   }
   out += ";不填 agent 用 `" + s.defaultAgent + "`。\n"
+  out += "- 异步派发(批3):机器人模式默认 async=true——立即返回句柄、子代理后台跑,你先回复用户并结束本轮释放会话,不要原地等待;完成结果经收件箱/回送汇报到主会话,下一轮 preamble 也会带已完成结论。需要当轮拿到结果才能继续(强依赖)时显式 async=false 同步等待;AGENT 模式默认同步。并行派多个时写集必须不重叠,重叠的串行派;只读探索可放心并行。\n"
   out += "- 子代理只回摘要与用量;完整过程在子会话里。需要更多信息时,重新委派并把新线索放进 prompt/context。\n"
   out += "- 子代理只做交办的那一段,不会继承父会话的对话或计划;不要让它\"继续刚才的对话\"。\n"
   out += "- 续派同一子代理:结果里有子会话 id,需要追问/补充/让它基于已收集上下文继续时,传 childSessionId 续派同一子会话(上下文保留),不要新建一个从头调研。"
@@ -215,6 +222,10 @@ export function apply(ctx: Ctx, config?: Config): void {
             type: "string",
             description: "可选:预期产出——子代理应回什么、什么形态(如结论+文件:行证据/改动文件清单/验证命令结果)",
           },
+          async: {
+            type: "boolean",
+            description: "可选:异步派发——立即返回句柄、子代理后台运行、完成经收件箱汇报,不阻塞本轮。机器人模式默认 true,AGENT 默认 false;当轮强依赖结果时显式 false 同步等待",
+          },
         },
       },
     },
@@ -276,9 +287,21 @@ export function apply(ctx: Ctx, config?: Config): void {
       const roleNote = role !== "" && roleModel === ""
         ? "role=" + role + " 的分工模型未配置,本子任务已降级跟随档案/主模型。"
         : ""
+      // 异步口径(批3):显式 async 优先;未显式时机器人模式
+      // 默认异步(编排者先回复释放会话),AGENT/读不到模式
+      // 保守同步——不确定时不擅自后台化。
+      let asyncDispatch = args && typeof args.async === "boolean" ? args.async : undefined
+      if (asyncDispatch === undefined) {
+        asyncDispatch = false
+        try {
+          const cur: any = currentSession()
+          if (cur && String(cur.execMode || "") === "robot") asyncDispatch = true
+        } catch (e) { /* 读不到模式按同步,不假装异步 */ }
+      }
       let res: SubagentResult
       try {
         res = await runSubagent({
+          async: asyncDispatch,
           agent: name,
           childSessionId: String((args && args.childSessionId) || "").trim(),
           description: String((args && args.description) || ""),
@@ -294,6 +317,50 @@ export function apply(ctx: Ctx, config?: Config): void {
       } catch (err) {
         const msg = errText(err)
         return { status: statusFromError(msg), content: msg }
+      }
+
+      // 异步立即返回(批3):只有句柄没有结论。明示不要等待、
+      // 先回复收尾;details 标 async+running,宿主卡片据此在
+      // 父轮结束后继续跟踪进度与完成回送。用量此刻为 0 不
+      // 计入本轮,完成时归子代理卡片/收件箱(成本口径)。
+      if (res.async && res.status === "running") {
+        let text = "已异步派发子代理「" + String((args && args.description) || name) + "」后台运行(句柄 " + String(res.handleId || "") + ")。"
+        text += "不要等待它:先向用户回复已分发并结束本轮释放会话;完成结果经收件箱汇报到主会话,下一轮也能看到已完成结论。用户补充/纠正可由宿主 steer 送达运行中的它。"
+        if (rerouted !== "") text = rerouted + "\n" + text
+        if (roleNote !== "") text = roleNote + "\n" + text
+        if (res.note) text += "\n" + String(res.note)
+        return {
+          status: "running",
+          content: [{ kind: "text", text: "[running] " + name + " · 异步派发\n" + text }],
+          details: {
+            subagent: {
+              childSessionId: res.childSessionId || "",
+              agent: name,
+              description: String((args && args.description) || ""),
+              briefRefs,
+              expectedOutput,
+              role,
+              taskId: String((args && args.taskId) || ""),
+              dependsOn: Array.isArray(args && args.dependsOn) ? args.dependsOn : [],
+              joinCondition: String((args && args.joinCondition) || ""),
+              model: "",
+              stageConclusion: "",
+              limited: false,
+              status: "running",
+              async: true,
+              handle: String(res.handleId || ""),
+              steps: 0,
+              toolCalls: 0,
+              usage: {},
+              truncated: false,
+              transcript: [],
+              error: "",
+              startedAt: res.started || "",
+              endedAt: "",
+            },
+          },
+          usage: {},
+        }
       }
 
       const transcript = Array.isArray(res.transcript) ? res.transcript : []

@@ -62,7 +62,10 @@ type Service struct {
 	runner    seamagent.Runner
 	approval  *approval.Registry
 	workspace *workspace.Chain
-	bus       contract.Context
+	// subs 是子代理注册表(批3,可选):steer/stop/list 认它;
+	// 缺席时三方法明示 Unimplemented,不假成功。
+	subs *subagent.Registry
+	bus  contract.Context
 
 	mu       sync.Mutex
 	sessions map[string]*managed
@@ -96,6 +99,12 @@ func (s *Service) Invoke(ctx context.Context, method string, params json.RawMess
 		return s.permission(ctx, params)
 	case control.MethodSessionClose:
 		return s.close(params)
+	case control.MethodSubagentSteer:
+		return s.subagentSteer(params)
+	case control.MethodSubagentStop:
+		return s.subagentStop(params)
+	case control.MethodSubagentList:
+		return s.subagentList(params)
 	default:
 		return nil, control.Unimplemented("未知控制方法: " + method)
 	}
@@ -969,10 +978,69 @@ func (s *Service) infoLocked(id string, m *managed) control.SessionInfo {
 	return info
 }
 
+// subagentSteer 给运行中/排队子代理发消息(批3):送达状态
+// 原样回宿主,已结束/未登记明示拒绝,不假成功。
+func (s *Service) subagentSteer(raw json.RawMessage) (json.RawMessage, error) {
+	var req control.SubagentSteerRequest
+	if err := json.Unmarshal(raw, &req); err != nil ||
+		(req.HandleID == "" && req.ChildSessionID == "") || strings.TrimSpace(req.Text) == "" {
+		return nil, control.Invalid("subagent.steer 需要 handleId/childSessionId 与 text")
+	}
+	if s.subs == nil {
+		return nil, control.Unimplemented("没有 subagent 服务,不能 steer 子代理")
+	}
+	delivery, err := s.subs.Steer(req.HandleID, req.ChildSessionID, req.Text)
+	if err != nil {
+		return nil, control.Invalid(err.Error())
+	}
+	return json.Marshal(control.SubagentSteerReply{Delivery: string(delivery)})
+}
+
+// subagentStop 单独停止一条运行中子代理(批3)。
+func (s *Service) subagentStop(raw json.RawMessage) (json.RawMessage, error) {
+	var req control.SubagentStopRequest
+	if err := json.Unmarshal(raw, &req); err != nil ||
+		(req.HandleID == "" && req.ChildSessionID == "") {
+		return nil, control.Invalid("subagent.stop 需要 handleId/childSessionId")
+	}
+	if s.subs == nil {
+		return nil, control.Unimplemented("没有 subagent 服务,不能停子代理")
+	}
+	return json.Marshal(control.SubagentStopReply{
+		Stopped: s.subs.Stop(req.HandleID, req.ChildSessionID),
+	})
+}
+
+// subagentList 列活跃子代理注册表(批3)。
+func (s *Service) subagentList(raw json.RawMessage) (json.RawMessage, error) {
+	var req control.SubagentListRequest
+	if len(raw) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, control.Invalid("subagent.list 参数非法: " + err.Error())
+		}
+	}
+	if s.subs == nil {
+		return nil, control.Unimplemented("没有 subagent 服务")
+	}
+	reply := control.SubagentListReply{Runs: []control.SubagentRunInfo{}}
+	for _, info := range s.subs.Active(req.ParentSessionID) {
+		reply.Runs = append(reply.Runs, control.SubagentRunInfo{
+			HandleID: info.HandleID, ParentSessionID: info.ParentSessionID,
+			ChildSessionID: info.ChildSessionID, Agent: info.Agent,
+			Description: info.Description, Async: info.Async,
+			State: info.State, StartedAt: info.StartedAt,
+		})
+	}
+	return json.Marshal(reply)
+}
+
 // onToolProgress 把工具执行中的进度转成控制层更新。
 //
 // 只转发属于「正在跑的那一轮」的会话:工具可能被后台调用或已结束的轮次触发,
-// 这些更新没有客户端可收。进度是观察数据,不改变工具结果。
+// 这些更新没有客户端可收。例外是异步子代理(批3):父轮收尾后它
+// 还在后台跑,进度与完成回送必须送达,details 带 async 标记
+// 识别;宿主侧只认已有 async 卡片,不复活已收尾轮次的其它更新。
+// 进度是观察数据,不改变工具结果。
 func (s *Service) onToolProgress(ctx context.Context, _ contract.Context, args []any) (any, error) {
 	if len(args) == 0 {
 		return nil, nil
@@ -984,8 +1052,9 @@ func (s *Service) onToolProgress(ctx context.Context, _ contract.Context, args [
 	s.mu.Lock()
 	m := s.sessions[p.Call.SessionID]
 	running := m != nil && m.cancel != nil
+	known := m != nil
 	s.mu.Unlock()
-	if !running {
+	if !running && !(known && isAsyncSubagentProgress(p.Details)) {
 		return nil, nil
 	}
 	data, err := json.Marshal(p)
@@ -997,6 +1066,17 @@ func (s *Service) onToolProgress(ctx context.Context, _ contract.Context, args [
 		Kind: control.UpdateToolProgress, Data: data,
 	})
 	return nil, nil
+}
+
+// isAsyncSubagentProgress 判定进度 details 是否异步子代理
+// 快照/完成回送(hostmod 写入 async=true)。
+func isAsyncSubagentProgress(details json.RawMessage) bool {
+	var d struct {
+		Subagent struct {
+			Async bool `json:"async"`
+		} `json:"subagent"`
+	}
+	return json.Unmarshal(details, &d) == nil && d.Subagent.Async
 }
 
 // Plugin 返回 Go 控制层插件。
@@ -1015,6 +1095,9 @@ func Plugin() contract.Plugin {
 		if v, ok := ctx.TryService(workspace.ServiceName); ok {
 			svc.workspace, _ = v.(*workspace.Chain)
 		}
+		if v, ok := ctx.TryService(subagent.ServiceName); ok {
+			svc.subs, _ = v.(*subagent.Registry)
+		}
 		_, err = ctx.Provide(control.ServiceName, svc, contract.WithVersion(1), contract.WithKind("object"))
 		if err != nil {
 			return nil, err
@@ -1023,7 +1106,7 @@ func Plugin() contract.Plugin {
 		// 才能把它当作 tool_call_update 推给客户端。
 		dispose := ctx.On(tools.EventProgress, svc.onToolProgress)
 		return func(c context.Context) error { return dispose(c) }, nil
-	}).WithInject("agent.runner").WithOptional("approval", workspace.ServiceName).WithProvide(control.ServiceName)
+	}).WithInject("agent.runner").WithOptional("approval", workspace.ServiceName, subagent.ServiceName).WithProvide(control.ServiceName)
 }
 
 // 编译期确认实现。

@@ -347,6 +347,36 @@ func (c *Client) Cancel(ctx context.Context, sessionID string) (bool, error) {
 	return rep.Cancelled, nil
 }
 
+// SteerSubagent 给运行中/排队子代理发消息(批3),返回送达
+// 状态 delivered/queued;已结束时 agent 侧明示拒绝。
+func (c *Client) SteerSubagent(ctx context.Context, handleID, childSessionID, text string) (string, error) {
+	var rep control.SubagentSteerReply
+	err := c.call(ctx, control.MethodSubagentSteer, control.SubagentSteerRequest{
+		HandleID: handleID, ChildSessionID: childSessionID, Text: text,
+	}, &rep)
+	return rep.Delivery, err
+}
+
+// StopSubagent 单独停止一条运行中子代理(批3),返回是否真
+// 找到并取消。
+func (c *Client) StopSubagent(ctx context.Context, handleID, childSessionID string) (bool, error) {
+	var rep control.SubagentStopReply
+	err := c.call(ctx, control.MethodSubagentStop, control.SubagentStopRequest{
+		HandleID: handleID, ChildSessionID: childSessionID,
+	}, &rep)
+	return rep.Stopped, err
+}
+
+// ListSubagents 列活跃子代理注册表(批3);parentSessionID
+// 非空时只列该父会话的。
+func (c *Client) ListSubagents(ctx context.Context, parentSessionID string) ([]control.SubagentRunInfo, error) {
+	var rep control.SubagentListReply
+	err := c.call(ctx, control.MethodSubagentList, control.SubagentListRequest{
+		ParentSessionID: parentSessionID,
+	}, &rep)
+	return rep.Runs, err
+}
+
 // CloseSession 关闭 agent 侧会话。
 func (c *Client) CloseSession(ctx context.Context, sessionID string) error {
 	return c.call(ctx, control.MethodSessionClose, map[string]any{"sessionId": sessionID}, nil)

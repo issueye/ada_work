@@ -15,9 +15,21 @@
 
 | 工具 | 参数 | 返回 |
 |---|---|---|
-| `subagent` | `description`（必填，一句话任务名）、`prompt`（必填，子代理看不到父对话）、`agent`（档案名，缺省 defaultAgent）、`context`（可选补充数据）、`childSessionId`（可选，续派既有子会话带上下文继续） | 状态 + 摘要 + `details.subagent`（childSessionId/agent/model/steps/toolCalls/usage/truncated/**transcript**） |
+| `subagent` | `description`（必填，一句话任务名）、`prompt`（必填，子代理看不到父对话）、`agent`（档案名，缺省 defaultAgent）、`context`（可选补充数据）、`childSessionId`（可选，续派既有子会话带上下文继续）、`async`（可选，异步派发，见下） | 状态 + 摘要 + `details.subagent`（childSessionId/agent/model/steps/toolCalls/usage/truncated/**transcript**） |
 
-- `Status`：`ok` / `denied` / `timeout` / `error`；失败仍回给模型。
+- `Status`：`ok` / `denied` / `timeout` / `error` / `stopped`（单独停止/取消，批3）；失败仍回给模型。
+- **异步派发（批3）**：`async=true` 时宿主登记活跃运行后立即返回 `status=running` + 句柄
+  （`details.subagent.async/handle`，句柄=工具调用 id），子代理后台运行、父轮可收尾释放会话；
+  进度快照与完成回送（`final=true` 的最终 details，含结论/用量/transcript）经同一进度事件
+  送达，父轮已结束也送。未显式给 `async` 时机器人模式（`ada:session.current().execMode=robot`）
+  默认异步、AGENT/读不到模式保守同步；强依赖当轮结果时显式 `async=false`。异步用量不计入
+  派发轮，完成时归子代理卡片/收件箱。并行写同一工作区无锁保护：已有后台子代理时句柄
+  结果明示写冲突提醒，写集不重叠才并行。
+- **运行中通道（批3）**：同步/异步运行都登记进 `seam/subagent` 活跃注册表（进程内，
+  重启即空、不冒充运行中）。控制层 `subagent.steer`（handleId/childSessionId + text →
+  `delivered` 已写入子会话下一步读到 / `queued` 排队期排入待子会话建好后写入；已结束
+  明示拒绝）、`subagent.stop`（单独停一条，不连带父轮）、`subagent.list`（活跃清单）。
+  排队期 steer 先于任务文本落子会话，以「【用户补充/纠正】」标记区分。
 - 超时/失败且没有最终正文时，摘要从回放的最后一条助手正文（或最后一次工具结果）回退，并标注「运行未完成」；此时 `details.subagent.transcript` 仍会保留，父代理可基于已完成部分继续。
 - 结果文本按 `resultMaxChars`（默认 8192 runes）截断，超出提示子会话 id。
 - `transcript` 是只读回放（≤256 条/128K runes、单条 ≤8K），只给桌面抽屉查看，不进模型上下文；超出时保留最近记录并在开头标出省略，桌面点「查看子会话」打开右侧抽屉，底部输入框可继续发消息给该 subagent 续聊（按落盘档案范围续跑）。

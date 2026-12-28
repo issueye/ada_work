@@ -58,9 +58,12 @@ type config struct {
 type backend struct {
 	runner   seamagent.ScopedRunner
 	sessions *session.Registry
-	bus      contract.Context
-	sem      chan struct{}
-	conf     config
+	// subs 是 seam 注册表:子会话建好后登记 steer 注入端点
+	// (批3),排队期积压的 steer 在此 flush 进子会话。
+	subs *subagent.Registry
+	bus  contract.Context
+	sem  chan struct{}
+	conf config
 }
 
 // Plugin 返回 subagent-local:inject subagent/session/agent.runner,
@@ -87,6 +90,7 @@ func Plugin() contract.Plugin {
 		b := &backend{
 			runner:   runner,
 			sessions: sessions,
+			subs:     reg,
 			bus:      ctx,
 			sem:      make(chan struct{}, conf.MaxConcurrent),
 			conf:     conf,
@@ -149,6 +153,46 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// steer 通道(批3):子会话建好即登记注入端点,用户运行中
+	// 发的消息 append 成 user 事件,子代理下一步组装时读到
+	// (与 session.inject 同机制)。closed 在 RunScoped 返回
+	// 后置位:迟到 steer 明示失败,不写进已结束的子会话冒充
+	// 送达。排队期积压的 steer 先 flush,写失败记进结果明示。
+	var steerMu sync.Mutex
+	steerClosed := false
+	appendSteer := func(text string) error {
+		steerMu.Lock()
+		defer steerMu.Unlock()
+		if steerClosed {
+			return seamerr.New(seamerr.ErrInvalid, PluginName,
+				"子代理已结束,消息未送达;可续派同一子会话", false)
+		}
+		msg := llm.Message{Role: llm.RoleUser, Content: []llm.Block{
+			{Kind: llm.BlockText, Text: "【用户补充/纠正】\n" + text},
+		}}
+		data, err := json.Marshal(msg)
+		if err != nil {
+			return err
+		}
+		_, err = child.Append(session.Event{
+			Type: session.TypeUserMessage, Data: data, Source: "subagent.steer",
+		})
+		return err
+	}
+	var steerNote string
+	if b.subs != nil && req.HandleID != "" {
+		for _, pending := range b.subs.BindChild(req.HandleID, child.ID(), appendSteer) {
+			if err := appendSteer(pending); err != nil {
+				steerNote = "排队期补充消息写入子会话失败:" + err.Error()
+			}
+		}
+	}
+	defer func() {
+		steerMu.Lock()
+		steerClosed = true
+		steerMu.Unlock()
+	}()
+
 	// 实时回调在子会话写事件/模型增量时触发,让宿主在子代理结束前就能展开查看。
 	// 它只观察,不影响执行;done 之后迟到的更新由调用方忽略。
 	stopWatch := b.watch(runCtx, child, req)
@@ -177,11 +221,16 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 		Started:        started,
 		Ended:          time.Now().UTC(),
 	}
+	res.Note = steerNote
 	if runErr != nil {
 		res.Error = runErr.Error()
 		switch {
 		case errors.Is(runErr, context.DeadlineExceeded), seamerr.Is(runErr, seamerr.ErrTimeout):
 			res.Status = tools.StatusTimeout
+		case errors.Is(runErr, context.Canceled), seamerr.Is(runErr, seamerr.ErrCanceled):
+			// 单独停止子代理/父轮取消(批3):明示 stopped,
+			// 不冒充失败,桌面据此标已中断可续派。
+			res.Status = tools.Status("stopped")
 		case seamerr.Is(runErr, seamerr.ErrDenied):
 			res.Status = tools.StatusDenied
 		default:

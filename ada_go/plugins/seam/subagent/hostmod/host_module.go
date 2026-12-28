@@ -65,6 +65,10 @@ type subagentSpec struct {
 	ToolsDeny      []string `json:"toolsDeny,omitempty"`
 	TimeoutMs      int64    `json:"timeoutMs,omitempty"`
 	MaxSteps       int      `json:"maxSteps,omitempty"`
+	// Async 异步派发(批3):登记活跃运行后立即返回句柄,
+	// 后台 goroutine 跑子代理,进度/完成经 tools 进度事件
+	// 回送(父轮已结束也送,details 带 async+final 标记)。
+	Async bool `json:"async,omitempty"`
 }
 
 // hostSubagentRun 执行一次子代理委派,返回 subagent.Result 的 JSON。
@@ -134,11 +138,79 @@ func hostSubagentRun(ctx context.Context, specJSON string, reg *subagent.Registr
 	if spec.MaxSteps != 0 {
 		req.MaxSteps = spec.MaxSteps
 	}
+	// 句柄=外层工具调用 id(批3):同步/异步都登记活跃运行,
+	// steer/stop 按句柄(或子会话 id)寻址。同步运行的 cancel
+	// 是本次调用的子 ctx:单独停子代理不连带停父轮,父轮取消
+	// 经 ctx 传播仍停子代理。异步运行的 ctx 脱离父轮
+	// (WithoutCancel):父轮收尾释放会话,子代理后台继续;
+	// 停止只能走 subagent.stop/删会话时宿主逐个停,超时上限
+	// 仍由后端施加,不无限跑。
+	req.HandleID = call.ID
+	req.Async = spec.Async
 	live := newSubagentLive(time.Now().UTC(), spec.Agent, spec.Description, spec.Model)
-	req.OnUpdate = func(u subagent.Update) {
-		live.apply(ctx, call, toolsReg, u)
+	live.async = spec.Async
+	live.handle = call.ID
+	others := 0
+	for _, info := range reg.Active(parent.ID()) {
+		if info.HandleID != call.ID {
+			others++
+		}
 	}
-	res, runErr := reg.Run(ctx, "", req)
+	if spec.Async {
+		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		finish := reg.Track(subagent.ActiveInfo{
+			HandleID: call.ID, ParentSessionID: parent.ID(),
+			ChildSessionID: req.ChildSessionID,
+			Agent:          spec.Agent, Description: spec.Description, Async: true,
+		}, cancel)
+		req.OnUpdate = func(u subagent.Update) {
+			live.apply(runCtx, call, toolsReg, u)
+		}
+		go func() {
+			defer finish()
+			defer cancel()
+			res, runErr := reg.Run(runCtx, "", req)
+			live.close()
+			if runErr != nil && res.Error == "" {
+				res.Error = runErr.Error()
+			}
+			if res.Status == "" {
+				res.Status = "error"
+			}
+			// 完成回送:最终进度事件带完整 details(final=true),
+			// 宿主据此更新卡片/收件箱/绑定的排队消息。父轮
+			// 已结束也必须送达——控制层对 async 进度放行。
+			live.final(runCtx, call, toolsReg, res)
+		}()
+		note := ""
+		if others > 0 {
+			note = fmt.Sprintf("本会话已有 %d 个子代理在后台运行;并行写同一工作区可能冲突,写集不重叠才并行,重叠的改串行派。", others)
+		}
+		res := subagent.Result{
+			ChildSessionID: req.ChildSessionID, Status: "running",
+			Async: true, HandleID: call.ID, Note: note,
+			Started: live.started,
+		}
+		body, err := json.Marshal(res)
+		if err != nil {
+			cancel()
+			finish()
+			return "", fmt.Errorf("ada:subagent.run 编码失败: %w", err)
+		}
+		return string(body), nil
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	finish := reg.Track(subagent.ActiveInfo{
+		HandleID: call.ID, ParentSessionID: parent.ID(),
+		ChildSessionID: req.ChildSessionID,
+		Agent:          spec.Agent, Description: spec.Description,
+	}, cancel)
+	defer finish()
+	req.OnUpdate = func(u subagent.Update) {
+		live.apply(runCtx, call, toolsReg, u)
+	}
+	res, runErr := reg.Run(runCtx, "", req)
 	live.close()
 	if runErr != nil {
 		res.Error = runErr.Error()
@@ -159,6 +231,10 @@ type subagentLive struct {
 	agent       string
 	description string
 	started     time.Time
+	// async/handle 随每次快照透出(批3):控制层据 async 放行
+	// 父轮结束后的进度,宿主据 handle 对账活跃注册表。
+	async  bool
+	handle string
 
 	steps      int
 	toolCalls  int
@@ -241,8 +317,35 @@ func (l *subagentLive) apply(ctx context.Context, call tools.CallInfo, reg *tool
 		"childSessionId": snap.childID, "agent": snap.agent, "description": snap.description,
 		"model": snap.model, "status": "running", "steps": snap.steps, "toolCalls": snap.toolCalls,
 		"startedAt": snap.started, "transcript": snap.transcript,
+		"async": l.async, "handle": l.handle,
 	}})
 	reg.ReportProgress(ctx, call, fmt.Sprintf("子代理运行中 · %d 步 / %d 次工具", snap.steps, snap.toolCalls), details)
+}
+
+// final 是异步运行的完成回送(批3):最终 details 与同步工具
+// 结果同形(status/结论/用量/transcript)+async/final/handle,
+// 宿主据 final 判定终态,不靠文本猜。同步路径不走这里——
+// 它的终态就是工具结果本身。
+func (l *subagentLive) final(ctx context.Context, call tools.CallInfo, reg *tools.Registry, res subagent.Result) {
+	details, _ := json.Marshal(map[string]any{"subagent": map[string]any{
+		"childSessionId": res.ChildSessionID, "agent": l.agent, "description": l.description,
+		"model": res.Model, "status": string(res.Status), "steps": res.Steps,
+		"toolCalls": res.ToolCalls, "usage": res.Usage, "transcript": res.Transcript,
+		"stageConclusion": res.StageConclusion, "limited": res.Limited,
+		"summary": res.Summary, "error": res.Error, "note": res.Note,
+		"startedAt": res.Started, "endedAt": res.Ended,
+		"async": true, "final": true, "handle": l.handle,
+	}})
+	text := "子代理已完成"
+	switch res.Status {
+	case "stopped":
+		text = "子代理已停止"
+	case "timeout":
+		text = "子代理已超时"
+	case "denied", "error", "failed":
+		text = "子代理失败"
+	}
+	reg.ReportProgress(ctx, call, text, details)
 }
 
 type subagentSnap struct {
