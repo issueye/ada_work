@@ -171,15 +171,14 @@ type UI struct {
 	contextHintDismissed map[int]int
 	// subagentUp 是子代理会话抽屉:展示过程并可继续发消息续聊。
 	// 保存来源(turn/tool id),每帧从 App 读最新 details,运行中也能持续刷新。
-	subagentUp        bool
+	subagentUp bool
+	// subagentRetained 是子代理抽屉真保留式桥(批 E)。
+	subagentRetained  *subagentBridge
 	subagentDraft     string
 	subagentView      subagentDetails
 	subagentSessionID int
 	subagentTurn      int
 	subagentToolID    string
-	subagentList      mui.ListState
-	// subagentCalls 复用子会话工具卡片的指针,折叠状态才不会每帧重建后丢失。
-	subagentCalls map[string]*app.ToolCall
 	// bgUp/bgSessionID/bgTurn 是机器人模式「后台执行」弹窗:状态行点开,
 	// 只记来源每帧读最新快照,执行中实时刷新、完成后转汇报摘要。
 	bgUp        bool

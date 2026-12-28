@@ -10,10 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	mui "ada_chat/internal/mui"
-
-	"ada_chat/internal/app"
 )
 
 type subagentTranscript struct {
@@ -55,8 +51,6 @@ func (u *UI) openSubagent(sessionID, turn int, toolID string, d subagentDetails)
 	u.subagentSessionID = sessionID
 	u.subagentTurn = turn
 	u.subagentToolID = toolID
-	u.subagentList = mui.ListState{}
-	u.subagentCalls = map[string]*app.ToolCall{}
 	u.subagentUp = true
 	u.userMenu = false
 }
@@ -124,70 +118,4 @@ func subagentElapsed(d subagentDetails) string {
 		return "用时 " + strconv.Itoa(int(dur/time.Second)) + "s"
 	}
 	return "用时 " + strconv.Itoa(int(dur/time.Minute)) + "m" + strconv.Itoa(int(dur/time.Second)%60) + "s"
-}
-
-// subagentMessages 把子会话 transcript 还原成和主对话相同的消息结构:
-// 任务是一条用户消息,之后的发言/工具调用/压缩提示合成一条助手消息,
-// 由同一套 messageRow 渲染。工具卡片在只读模式下不显示嵌套查看入口。
-func subagentMessages(d subagentDetails, calls map[string]*app.ToolCall) []*app.Message {
-	if calls == nil {
-		calls = map[string]*app.ToolCall{}
-	}
-	started := d.Subagent.StartedAt
-	if started.IsZero() {
-		started = time.Now()
-	}
-	var msgs []*app.Message
-	var assistant *app.Message
-	ensureAssistant := func() *app.Message {
-		if assistant == nil {
-			assistant = &app.Message{ID: len(msgs) + 1, Role: app.RoleAssistant, At: started}
-			msgs = append(msgs, assistant)
-		}
-		return assistant
-	}
-	for i, e := range d.Subagent.Transcript {
-		switch e.Kind {
-		case "user":
-			assistant = nil
-			msgs = append(msgs, &app.Message{ID: len(msgs) + 1, Role: app.RoleUser, Text: e.Text, At: started})
-		case "assistant":
-			a := ensureAssistant()
-			if e.Text != "" {
-				a.Parts = append(a.Parts, app.Part{Kind: app.PartText, Text: e.Text})
-			}
-		case "tool":
-			a := ensureAssistant()
-			id := "child-" + strconv.Itoa(i) + "-" + e.Name
-			call := calls[id]
-			// 运行期窗口会向前滑动(最早的过程记录被丢掉),同一槽位可能换成
-			// 另一次调用;参数变了就重建卡片,免得把上一条的展开状态带过来。
-			if call == nil || call.Name != e.Name || call.Args != e.Args {
-				call = &app.ToolCall{ID: id}
-				calls[id] = call
-			}
-			call.Name, call.Args, call.Result = e.Name, e.Args, e.Text
-			call.State = subagentToolState(e.Status)
-			if call.State == app.ToolDone && call.Result == "" {
-				call.Result = "(无输出)"
-			}
-			a.Tools = append(a.Tools, call)
-			a.Parts = append(a.Parts, app.Part{Kind: app.PartTool, ToolID: id})
-		case "info":
-			if e.Text != "" {
-				a := ensureAssistant()
-				a.Parts = append(a.Parts, app.Part{Kind: app.PartText, Text: e.Text})
-			}
-		}
-	}
-	if assistant != nil {
-		last := d.Subagent.Transcript[len(d.Subagent.Transcript)-1]
-		switch last.Kind {
-		case "assistant":
-			assistant.Streaming = last.Status == "streaming"
-		case "tool":
-			assistant.Streaming = last.Status == "running"
-		}
-	}
-	return msgs
 }

@@ -9,13 +9,12 @@ import (
 
 	"ada_chat/internal/design"
 
-	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/overlay"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
 
-	"ada_chat/internal/app"
 	"ada_chat/internal/ui/kit"
 )
 
@@ -146,16 +145,4 @@ func (v messageView) streamingLabel() string {
 		return v.StreamingLabel
 	}
 	return "思考中"
-}
-
-// subagentToolState 把子会话 transcript 的 tool 状态映射成卡片状态。
-func subagentToolState(status string) app.ToolState {
-	switch status {
-	case "running":
-		return app.ToolRunning
-	case "", "ok":
-		return app.ToolDone
-	default:
-		return app.ToolFailed
-	}
 }
