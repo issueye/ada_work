@@ -144,6 +144,7 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
+	openTodoOverlayViaInspector(t, tt)
 	waitText(t, tt, "发布")
 
 	// 两张浮窗都收起后只停靠两枚图标,按 任务→回顾 从上到下排列;

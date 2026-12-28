@@ -1,7 +1,7 @@
 package ui
 
-// 批2 子代理面板守卫:头部「子代理 活跃/总数」入口、右侧
-// 面板/窄窗底部 sheet、行内容读统一投影、发消息分流
+// 批2 子代理面板守卫(批1 后列表在检查器运行页签):
+// 头部徽标汇总、停靠列/窄窗底部 sheet、行内容读统一投影、发消息分流
 // (已结束行内续聊/运行中 steer/父轮互斥)、详情开抽屉、
 // 状态行点击开面板。宽/窄截图经 ADA_CHAT_SHOT_DIR 落盘
 // subagent-panel-impl-*。
@@ -74,21 +74,24 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	texts := strings.Join(tt.Texts(), "\n")
-	// 头部计数口径:活跃 3(2 运行+1 排队)/共 4。
-	if !strings.Contains(texts, "子代理 3/4") {
-		t.Fatalf("头部应有子代理 3/4 入口: %q", texts)
+	// 头部徽标汇总活跃 3(2 运行+1 排队),旧子代理入口已移除。
+	if head := u.chatHeaderRetained.snap(); head == nil ||
+		head.Inspector.Badge != "3" {
+		t.Fatalf("头部检查器徽标应为活跃 3: %+v", head)
 	}
-	// 状态行点击开面板(本轮有子代理)。
-	if err := tt.Click("查看子代理"); err != nil {
-		t.Fatalf("状态行应可点开面板: %v", err)
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "子代理 3/4") {
+		t.Fatal("头部旧子代理入口应已移除")
+	}
+	// 状态行点击开检查器运行页签(子代理列表在那里)。
+	if err := tt.Click("在检查器查看"); err != nil {
+		t.Fatalf("状态行应可点开检查器: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.subPanelOpen {
-		t.Fatal("状态行点击应打开子代理面板")
+	if !u.inspectorOpen || u.inspectorTab != inspectorTabRun {
+		t.Fatal("状态行点击应打开检查器运行页签")
 	}
-	texts = strings.Join(tt.Texts(), "\n")
+	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"子代理", "活跃 3（排队 1）· 共 4",
 		"后端今年工作", "运行中 · 9 步 · 23 工具", "正在统计提交与模块改动",
 		"前端今年工作", "18 工具", "汇总报告复核", "排队中", "排队等待执行",
@@ -104,13 +107,13 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"子代理 3/4", "后端今年工作", "排队中", "详情 ›"} {
+	for _, want := range []string{"运行 3", "后端今年工作", "排队中", "详情 ›"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("窄窗 sheet 应显示 %q,实际: %q", want, texts)
 		}
 	}
 	uiShot(t, tt, "subagent-panel-impl-narrow.png")
-	// 详情开抽屉,面板留在抽屉下。
+	// 行内详情开抽屉,检查器留在抽屉下。
 	tt.Resize(1440, 900)
 	tt.Frame()
 	if err := tt.Click("详情 ›"); err != nil {
@@ -118,8 +121,8 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.subagentUp || !u.subPanelOpen {
-		t.Fatalf("详情应开抽屉且面板保留: drawer=%v panel=%v", u.subagentUp, u.subPanelOpen)
+	if !u.subagentUp || !u.inspectorOpen {
+		t.Fatalf("详情应开抽屉且检查器保留: drawer=%v inspector=%v", u.subagentUp, u.inspectorOpen)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(texts, "子会话 · explore") {
@@ -158,9 +161,9 @@ func TestSubagentPanelSendMessageExpand(t *testing.T) {
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	// 全结束只报总数。
-	if err := tt.Click("子代理 1"); err != nil {
-		t.Fatalf("头部子代理入口应可点: %v", err)
+	// 全结束无活跃徽标,经检查器运行页签看子代理。
+	if err := tt.Click("检查器"); err != nil {
+		t.Fatalf("头部检查器开关应可点: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -177,11 +180,11 @@ func TestSubagentPanelSendMessageExpand(t *testing.T) {
 	if !strings.Contains(texts, "给子代理发消息") || !strings.Contains(texts, "收起") {
 		t.Fatalf("发消息应行内展开续聊输入: %q", texts)
 	}
-	// 无子代理会话不展示头部入口。
+	// 无子代理时运行页签明示空状态(页签恒定不藏)。
 	a.Sessions[0].Messages[1].Tools = nil
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if strings.Contains(texts, "子代理 1") {
-		t.Fatalf("无子代理不应展示头部入口: %q", texts)
+	if !strings.Contains(texts, "本会话还没有子代理") {
+		t.Fatalf("无子代理应明示空状态: %q", texts)
 	}
 }

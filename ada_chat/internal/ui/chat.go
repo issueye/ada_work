@@ -33,6 +33,7 @@ func (u *UI) chatPanel(c *hostui.Context) {
 		u.prepareTranscript(c, tk)
 		u.prepareComposer(c, tk)
 	}
+	u.prepareInspector(c, tk)
 	u.prepareChatShell(c, tk)
 }
 
@@ -88,57 +89,15 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 	meta = append(meta, messageCount(len(s.Messages)))
 	snap.MetaLine = strings.Join(meta, " · ")
 	if width < 900 {
-		// 窄窗头部入口优先(看板/任务/技能/详情全留),元信息
-		// 只留条数,不把动作挤出画面。
+		// 窄窗元信息只留条数,不把分段/检查器挤出画面。
 		snap.MetaLine = messageCount(len(s.Messages))
 	}
-	// 顶栏纯文字动作:看板/任务进度/技能与对话菜单同排,不再悬浮遮挡。
-	// 看板是当前会话机器人的单机器人看板,一步直达,不必绕右键菜单。
-	if bot != nil {
-		snap.Actions = append(snap.Actions, headerActionSnap{Key: "board", Label: "看板"})
-	}
-	// 子代理(批2):有子代理才展示,计数口径明示(活跃/总数),
-	// 点击开关右侧面板(窄窗底部 sheet)。
-	if label, tip, show := subagentHeaderLabel(subagentCounts(
-		subagentViewsOf(s, time.Now()))); show {
-		snap.Actions = append(snap.Actions, headerActionSnap{
-			Key: "subagents", Label: label, Tip: tip,
-			Selected: u.subPanelOpen,
-		})
-	}
-	if s.Todo != nil {
-		if done, total := s.Todo.Counts(); total > 0 {
-			snap.Actions = append(snap.Actions, headerActionSnap{
-				Key: "todo", Label: "任务 " + strconv.Itoa(done) + "/" + strconv.Itoa(total),
-			})
-		}
-	}
-	// 工作台只读入口（记忆批 D）：长任务四文件在此查看，
-	// 不必去家目录翻；没建工作台的会话不显示。
-	if u.App.HasTaskWorkbench(s.BotID, s.ID) {
-		snap.Actions = append(snap.Actions, headerActionSnap{Key: "workbench", Label: "工作台"})
-	}
-	if u.capsAvailable() {
-		snap.Actions = append(snap.Actions, headerActionSnap{Key: "skills", Label: "技能"})
-	}
-	// 详情(批1):契约/验证/用量/过程/回顾的唯一入口,打开
-	// 后台详情弹窗(可切换轮次);异常带徽标不藏警告。
-	if turns := detailTurns(s); len(turns) > 0 {
-		act := headerActionSnap{Key: "detail", Label: "详情"}
-		if n, tone := detailAnomaly(s); n > 0 {
-			act.Badge = strconv.Itoa(n)
-			act.BadgeTone = tone
-		}
-		snap.Actions = append(snap.Actions, act)
-	}
-	if leaderID := u.sessionLeaderID(s); leaderID != 0 {
-		snap.LeaderID = leaderID
-		n := len(u.App.BotTaskList(leaderID, "", 0))
-		snap.Actions = append(snap.Actions,
-			headerActionSnap{Key: "collab", Label: "协作"},
-			headerActionSnap{Key: "collab-tasks", Label: "任务 " + strconv.Itoa(n)},
-		)
-	}
+	// 头部收敛(信息架构批1):只剩「对话|看板」分段切换
+	// (对话选中态,看板进现有单机器人看板页)+「检查器」
+	// 开关(活跃子代理/异常徽标汇总)+ ··· 菜单。子代理/
+	// 任务/工作台/技能/详情/协作入口全部迁入检查器三页签。
+	snap.ShowBoard = bot != nil
+	snap.Inspector = u.inspectorHeaderAction(s, time.Now())
 	if u.Plugins != nil {
 		snap.PluginSlot = u.Plugins.SlotViewIDs(plugin.SlotChatHeader)
 	}
@@ -146,8 +105,9 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 	return snap
 }
 
-// chatHeaderAction 执行顶栏纯文字动作(点击时按当前会话回查,
-// 不拿快照里的旧 id 冒充现状)。
+// chatHeaderAction 执行头部动作(点击时按当前会话回查,
+// 不拿快照里的旧 id 冒充现状)。收敛后只剩看板分段与
+// 检查器开关;其余入口在检查器三页签内。
 func (u *UI) chatHeaderAction(key string) {
 	s := u.App.Current()
 	if s == nil {
@@ -158,33 +118,8 @@ func (u *UI) chatHeaderAction(key string) {
 		if bot := u.botForSession(s); bot != nil {
 			u.openBotBoard(bot.ID)
 		}
-	case "subagents":
-		u.subPanelOpen = !u.subPanelOpen
-		if !u.subPanelOpen {
-			u.subPanelSendKey = ""
-		}
-	case "todo":
-		u.todoOverlayOpen = !u.todoOverlayOpen
-	case "workbench":
-		u.workbenchOpen = !u.workbenchOpen
-		if u.workbenchOpen {
-			// 头部入口恒看四文件,清掉文件预览覆盖态。
-			u.workbenchPreview = ""
-		}
-	case "skills":
-		u.capsOpen = true
-		u.capsTab = 1
-		u.capsDetail = ""
-	case "detail":
-		u.openDetail(s)
-	case "collab":
-		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
-			u.openCollabPage(leaderID, collabTabRoster)
-		}
-	case "collab-tasks":
-		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
-			u.openCollabPage(leaderID, collabTabBoard)
-		}
+	case "inspector":
+		u.toggleInspector()
 	}
 }
 

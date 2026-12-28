@@ -89,9 +89,7 @@ func TestDarkDesignReportScene(t *testing.T) {
 	}
 	uiShot(t, tt, "dark-impl-wide.png")
 	// 头部详情(带 1 项异常徽标)打开弹窗:核对/验证/改动都在。
-	if err := tt.Click("详情（1 项异常）"); err != nil {
-		t.Fatal(err)
-	}
+	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")

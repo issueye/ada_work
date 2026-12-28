@@ -55,7 +55,8 @@ func (u *UI) capsOnHostPage() bool {
 // capsDocked 报告当前帧是否用并排停靠列承载能力栏。设置/供应商/记忆/协作/
 // 插件整页等主区已被其它页面接管时仍走覆盖侧页，避免在二级页面里挤压布局。
 func (u *UI) capsDocked(c *hostui.Context) bool {
-	if !u.capsOpen || !u.capsAvailable() {
+	if !u.capsOpen || !u.capsAvailable() || u.inspectorOpen {
+		// 检查器打开时能力栏在页签内,不再另起停靠列。
 		return false
 	}
 	width, _ := c.Size()

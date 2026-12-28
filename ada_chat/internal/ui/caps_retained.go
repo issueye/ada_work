@@ -361,6 +361,10 @@ func (br *capsBridge) header(u *UI) {
 			u.capsOpen = false
 			u.capsDetail = ""
 			u.capsQuery = ""
+			// 检查器能力页签托管时关闭即收起检查器。
+			if u.inspectorCapsOpen() {
+				u.inspectorOpen = false
+			}
 			br.hostCtx.Invalidate()
 		})
 	})

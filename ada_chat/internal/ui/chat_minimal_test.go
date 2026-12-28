@@ -2,7 +2,7 @@ package ui
 
 // 批1 对话极简化守卫:机器人对话区只用户气泡/先回复/结论+
 // 待办/状态一行;契约核对/验证/用量/过程/回顾进头部「详情」
-// 弹窗(带异常徽标、轮次选择器);右轨已删;AGENT 不被误伤。
+// 弹窗(检查器徽标汇总异常、轮次选择器);右轨已删;AGENT 不被误伤。
 // 宽/窄截图经 ADA_CHAT_SHOT_DIR 落盘 chat-minimal-impl-*。
 
 import (
@@ -82,26 +82,27 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	// 对话区极简:用户气泡/结论+待办/先回复/状态一行/头部入口。
 	for _, want := range []string{"先分析后端", "后端今年以接口收敛为主",
 		"待办", "等前端汇总后合稿", "已分发子代理并行分析前端",
-		"后台执行中", "2 个子任务并行", "查看 ›",
-		"看板", "任务 1/2", "技能", "详情"} {
+		"后台执行中", "2 个子任务并行", "在检查器查看 ›",
+		"对话", "看板", "检查器"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("极简对话应显示 %q,实际: %q", want, texts)
 		}
 	}
 	for _, gone := range []string{"契约核对", "验证失败", "费用约", "回顾",
-		"查看过程", "先回复已折叠", "汇报", "改动", "任务浮层", "展开能力栏"} {
+		"查看过程", "先回复已折叠", "汇报", "改动", "任务浮层", "展开能力栏",
+		"任务 1/2", "技能"} {
 		if strings.Contains(texts, gone) {
 			t.Fatalf("对话区不应再有 %q,实际: %q", gone, texts)
 		}
 	}
 	uiShot(t, tt, "chat-minimal-impl-wide.png")
-	// 窄窗同口径:结论/状态行/详情入口在,不挤叠。
+	// 窄窗同口径:结论/状态行/检查器入口在,不挤叠。
 	tt.Resize(700, 900)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "详情") || !strings.Contains(texts, "后台执行中") ||
+	if !strings.Contains(texts, "检查器") || !strings.Contains(texts, "后台执行中") ||
 		strings.Contains(texts, "契约核对") {
 		t.Fatalf("窄窗极简对话不符: %q", texts)
 	}
@@ -109,11 +110,9 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	tt.Resize(1440, 900)
 	tt.Frame()
 
-	// 头部详情带异常徽标(第 1 轮验证失败),默认开最新轮,
+	// 检查器徽标带异常(第 1 轮验证失败),详情默认开最新轮,
 	// 步进器切回第 1 轮看全量。
-	if err := tt.Click("详情（1 项异常）"); err != nil {
-		t.Fatal(err)
-	}
+	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
@@ -144,7 +143,7 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 }
 
 // AGENT 模式不被机器人极简化误伤:过程折叠行/最终正文保持,
-// 头部详情同样可用(过程/回顾明示)。
+// 经检查器详情同样可用(过程/回顾明示)。
 func TestChatMinimalAgentNotAffected(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
@@ -175,14 +174,12 @@ func TestChatMinimalAgentNotAffected(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"AGENT 模式", "已完成", "用时 1 分钟",
-		"1 个工具", "登录已修复", "详情"} {
+		"1 个工具", "登录已修复", "检查器"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("AGENT 对话应保持 %q,实际: %q", want, texts)
 		}
 	}
-	if err := tt.Click("详情"); err != nil {
-		t.Fatal(err)
-	}
+	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")

@@ -2,8 +2,8 @@ package ui_test
 
 // 任务面板使用对话消息区右上角的浮动槽位 chat.overlay.top_right，不再占能力栏。
 //
-// 设计稿:浮钮内嵌顶栏「任务 n/m」按钮,浮层默认收起不遮挡消息,
-// 点顶栏按钮才展开;没有计划时顶栏不出现任务按钮、整卡消失。
+// 检查器批1:计划在检查器运行页签,任务浮层开关迁到计划段,
+// 浮层默认收起不遮挡消息;没有计划时整卡消失。
 
 import (
 	"testing"
@@ -34,6 +34,23 @@ func todoCardApp(t *testing.T, steps []app.TodoStep) *hostui.Tester {
 	return tt
 }
 
+// openTodoOverlayViaInspector 经检查器运行页签计划段打开
+// 任务浮层后收起检查器(浮层几何回到对话区右上角)。
+func openTodoOverlayViaInspector(t *testing.T, tt *hostui.Tester) {
+	t.Helper()
+	if err := tt.Click("检查器"); err != nil {
+		t.Fatalf("点检查器开关失败: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("打开任务浮层"); err != nil {
+		t.Fatalf("点任务浮层开关失败: %v", err)
+	}
+	if err := tt.Click("关闭检查器"); err != nil {
+		t.Fatalf("关检查器失败: %v", err)
+	}
+	tt.Frame()
+}
+
 // TestTodoCardHiddenWithoutPlan 守住「没有计划就不画卡」。
 //
 // 断言用 countText(精确相等)而不是 HasText(子串):侧栏说明里就有
@@ -56,18 +73,30 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 		{Content: "读代码", Status: "completed"},
 		{Content: "改实现", Status: "in_progress"},
 	})
-	waitText(t, tt, "任务 1/2")
-	// 默认浮层收起:只有顶栏按钮,不遮挡消息;点按钮展开任务卡。
-	if err := tt.Click("任务 1/2"); err != nil {
-		t.Fatalf("点顶栏任务按钮失败: %v", err)
+	// 计划进度在检查器运行页签(头部旧任务入口已移除)。
+	if err := tt.Click("检查器"); err != nil {
+		t.Fatalf("点检查器开关失败: %v", err)
 	}
+	waitText(t, tt, "计划任务")
+	waitText(t, tt, "1/2")
+	// 默认浮层收起不遮挡消息;计划段开关展开任务卡。
+	if err := tt.Click("打开任务浮层"); err != nil {
+		t.Fatalf("点任务浮层开关失败: %v", err)
+	}
+	if err := tt.Click("关闭检查器"); err != nil {
+		t.Fatalf("关检查器失败: %v", err)
+	}
+	tt.Frame()
 	waitText(t, tt, "任务")
 	rect, ok := tt.Find("任务")
 	if !ok || rect.X < 700 || rect.Y > 300 {
 		t.Fatalf("展开后任务卡应浮在消息区右上角: rect=%+v ok=%v", rect, ok)
 	}
-	if _, ok := tt.Find("技能"); !ok {
-		t.Fatal("能力栏应保持默认收起，头部仍留技能入口")
+	if _, ok := tt.Find("检查器"); !ok {
+		t.Fatal("能力栏应保持默认收起，头部仍留检查器开关")
+	}
+	if _, ok := tt.Find("技能"); ok {
+		t.Fatal("头部旧技能入口应已移除")
 	}
 	shot(t, tt, "todo-card-top-right-overlay.png")
 }

@@ -1,0 +1,328 @@
+package ui
+
+// 检查器壳(机器人模式信息架构批1):头部动作收敛为
+// 「对话|看板」分段 + 「检查器」开关 + ··· 菜单;子代理/
+// 任务/工作台/技能/详情/协作的头部入口全部移除,内容迁入
+// 检查器三页签(运行/产出/能力,恒定存在,空状态明示)。
+// 本批运行页签装当前轮次+计划任务+子代理列表+轮次详情/
+// 协作入口,产出页签复用工作台体,能力页签复用能力栏体;
+// 产出文件清单与能力重组是批2/3。宽窗右侧单一停靠列
+// 360px,窄窗(<900)底部 sheet 同三页签,队列与输入区在
+// sheet 之下。默认关,记住开合与页签(运行期状态);异常/
+// 活跃只亮头部徽标,不自动弹开。状态条:执行中或最新轮
+// 异常时头部下 32px 一行,空闲不占位。
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
+	"ada_chat/internal/ui/rkit"
+)
+
+// 检查器页签:运行/产出/能力,顺序与设计稿一致。
+const (
+	inspectorTabRun = iota
+	inspectorTabOutput
+	inspectorTabCaps
+)
+
+// inspectorWidth 是宽窗停靠列宽(设计稿 360,单一停靠列)。
+const inspectorWidth float32 = 360
+
+// statusBarHeight 是状态条高(执行中/异常时头部下 32px)。
+const statusBarHeight float32 = 32
+
+var inspectorTabLabels = []string{"运行", "产出", "能力"}
+
+// openInspector 打开检查器并落到指定页签。旧面板(子代理/
+// 工作台/能力栏)与检查器是同一停靠位的两种形态:打开
+// 检查器时收起旧形态,不出现双停靠列;旧 body 在页签内复用。
+func (u *UI) openInspector(tab int) {
+	if tab < inspectorTabRun || tab > inspectorTabCaps {
+		tab = inspectorTabRun
+	}
+	u.inspectorOpen = true
+	u.inspectorTab = tab
+	u.subPanelOpen = false
+	u.workbenchOpen = false
+	u.capsOpen = false
+}
+
+// toggleInspector 是头部「检查器」开关:开合记住上次页签。
+func (u *UI) toggleInspector() {
+	if u.inspectorOpen {
+		u.inspectorOpen = false
+		u.subPanelSendKey = ""
+		return
+	}
+	u.openInspector(u.inspectorTab)
+}
+
+// inspectorOutputOpen 报告产出页签正打开(工作台快照据此
+// 折算,即使旧 workbenchOpen 已收起)。
+func (u *UI) inspectorOutputOpen() bool {
+	return u.inspectorOpen && u.inspectorTab == inspectorTabOutput
+}
+
+// inspectorCapsOpen 报告能力页签正打开(能力快照据此推送)。
+func (u *UI) inspectorCapsOpen() bool {
+	return u.inspectorOpen && u.inspectorTab == inspectorTabCaps
+}
+
+type inspectorStepSnap struct {
+	Content string
+	Status  string
+}
+
+type inspectorRunSnap struct {
+	// TurnLine 是当前/最新轮次一行状态;无轮次时明示空状态。
+	TurnLine string
+	// HasTurns 表示有可打开的轮次详情。
+	HasTurns    bool
+	Anomaly     int
+	AnomalyTone int
+	// Plan 计划任务:标题/进度/步骤;无计划时 HasPlan=false
+	// 明示空状态,不藏页签段。
+	HasPlan     bool
+	PlanTitle   string
+	PlanDone    int
+	PlanTotal   int
+	Steps       []inspectorStepSnap
+	TodoOverlay bool
+	// SubCountLine 是子代理计数口径(与旧面板同源);
+	// ActiveSubs 是运行页签徽标计数(活跃子代理)。
+	SubCountLine string
+	ActiveSubs   int
+	// LeaderID 非零时运行页签留协作入口(名单/任务板)。
+	LeaderID    int
+	CollabTasks int
+}
+
+type inspectorSnapshot struct {
+	Open bool
+	Tab  int
+	// Narrow:窄窗底部 sheet 形态(宽窗停靠列由骨架挂载)。
+	Narrow bool
+	Run    inspectorRunSnap
+	// HasWorkbench/HasPreview 决定产出页签复用工作台体
+	// 还是明示空状态。
+	HasWorkbench bool
+	HasPreview   bool
+	// CapsAvailable 决定能力页签复用能力栏体还是空状态。
+	CapsAvailable bool
+}
+
+type inspectorBridge struct {
+	*rkit.Bridge[inspectorSnapshot]
+	hostCtx *hostui.Context
+}
+
+func (u *UI) inspectorBridge() *inspectorBridge {
+	if u.inspectorRetained == nil {
+		u.inspectorRetained = &inspectorBridge{
+			Bridge: rkit.NewBridge[inspectorSnapshot](),
+		}
+	}
+	return u.inspectorRetained
+}
+
+func (br *inspectorBridge) inv() {
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
+	}
+}
+
+func (br *inspectorBridge) snap() *inspectorSnapshot {
+	if v := br.Snap.Peek(); v != nil {
+		return v
+	}
+	return &inspectorSnapshot{}
+}
+
+// prepareInspector 折算检查器快照推送;Esc 收起(抽屉/详情
+// 弹窗开着时 Esc 先归它们,不抢)。
+func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
+	br := u.inspectorBridge()
+	br.hostCtx = c
+	if u.inspectorOpen && !u.subagentUp && !u.bgUp &&
+		c.Shortcut(0, ui.KeyEscape) {
+		u.inspectorOpen = false
+		u.subPanelSendKey = ""
+		c.Invalidate()
+	}
+	width, _ := c.Size()
+	snap := &inspectorSnapshot{
+		Open:          u.inspectorOpen,
+		Tab:           u.inspectorTab,
+		Narrow:        width > 0 && width < subPanelNarrowBelow,
+		CapsAvailable: u.capsAvailable(),
+		HasPreview:    u.workbenchPreview != "",
+	}
+	if sess := u.App.Current(); sess != nil {
+		snap.HasWorkbench = u.App.HasTaskWorkbench(sess.BotID, sess.ID)
+		snap.Run = u.inspectorRunSnapshotOf(sess, time.Now())
+	} else {
+		snap.Run.TurnLine = "还没有对话轮次"
+		snap.Run.SubCountLine = "本会话还没有子代理"
+	}
+	br.Push(snap, tk)
+}
+
+func (u *UI) inspectorRunSnapshotOf(sess *app.Session,
+	now time.Time) inspectorRunSnap {
+	run := inspectorRunSnap{TodoOverlay: u.todoOverlayOpen}
+	turns := detailTurns(sess)
+	run.HasTurns = len(turns) > 0
+	run.Anomaly, run.AnomalyTone = detailAnomaly(sess)
+	switch {
+	case len(turns) == 0:
+		run.TurnLine = "还没有对话轮次"
+	case turns[len(turns)-1].Streaming:
+		m := turns[len(turns)-1]
+		elapsed := time.Duration(0)
+		if !m.At.IsZero() {
+			elapsed = now.Sub(m.At)
+		}
+		run.TurnLine = fmt.Sprintf("执行中 · 已用时 %s · %d 个工具 · 正在：%s",
+			formatElapsed(elapsed), len(m.Tools),
+			robotCurrentStep(sess, m))
+	default:
+		m := turns[len(turns)-1]
+		label := "已完成"
+		if m.Failed {
+			label = "已中断"
+		} else if noTurnOutput(m) {
+			label = "本轮无产出"
+		}
+		run.TurnLine = fmt.Sprintf("最新轮次%s · 共 %d 轮", label, len(turns))
+		if m.Elapsed > 0 {
+			run.TurnLine += " · 用时 " + formatElapsed(m.Elapsed)
+		}
+	}
+	if sess.Todo != nil {
+		if done, total := sess.Todo.Counts(); total > 0 {
+			run.HasPlan = true
+			run.PlanTitle = sess.Todo.Title
+			run.PlanDone, run.PlanTotal = done, total
+			for _, step := range sess.Todo.Steps {
+				run.Steps = append(run.Steps, inspectorStepSnap{
+					Content: step.Content, Status: step.Status,
+				})
+			}
+		}
+	}
+	active, queued, total := subagentCounts(subagentViewsOf(sess, now))
+	run.SubCountLine = subPanelCountLine(active, queued, total)
+	run.ActiveSubs = active
+	if leaderID := u.sessionLeaderID(sess); leaderID != 0 {
+		run.LeaderID = leaderID
+		run.CollabTasks = len(u.App.BotTaskList(leaderID, "", 0))
+	}
+	return run
+}
+
+// inspectorHeaderAction 折算头部「检查器」开关:活跃子代理/
+// 异常徽标汇总——异常优先占徽标(琥珀/红,不藏),无异常
+// 时活跃数占徽标(靛蓝);两者口径都写进 tooltip。
+func (u *UI) inspectorHeaderAction(sess *app.Session,
+	now time.Time) headerActionSnap {
+	act := headerActionSnap{
+		Key: "inspector", Label: "检查器", Selected: u.inspectorOpen,
+	}
+	active, _, _ := subagentCounts(subagentViewsOf(sess, now))
+	anomaly, tone := detailAnomaly(sess)
+	switch {
+	case anomaly > 0:
+		act.Badge = strconv.Itoa(anomaly)
+		act.BadgeTone = tone
+	case active > 0:
+		act.Badge = strconv.Itoa(active)
+		act.BadgeTone = 0
+	}
+	tip := "检查器：运行 / 产出 / 能力"
+	if active > 0 {
+		tip += fmt.Sprintf(" · 活跃子代理 %d", active)
+	}
+	if anomaly > 0 {
+		tip += fmt.Sprintf(" · 异常 %d", anomaly)
+	}
+	if u.inspectorOpen {
+		tip += "，点击收起"
+	} else {
+		tip += "，点击打开"
+	}
+	act.Tip = tip
+	return act
+}
+
+// statusBarSnap 是头部下状态条一行:执行中(活动+已用时+
+// 停止)或最新轮异常(查看异常);空闲为 nil 不占位。
+// Tone 同汇报色调:1 琥珀/2 红。
+type statusBarSnap struct {
+	Text    string
+	Tone    int
+	Running bool
+}
+
+// statusBarSnapshotOf 折算状态条。执行中优先;异常只认
+// 最新一轮(状态条是当前状态,历史异常汇总在头部徽标与
+// 运行页签,不让旧轮异常永久占条)。
+func (u *UI) statusBarSnapshotOf(sess *app.Session,
+	now time.Time) *statusBarSnap {
+	if sess == nil {
+		return nil
+	}
+	turns := detailTurns(sess)
+	if len(turns) == 0 {
+		return nil
+	}
+	m := turns[len(turns)-1]
+	if m.Streaming {
+		elapsed := time.Duration(0)
+		if !m.At.IsZero() {
+			elapsed = now.Sub(m.At)
+		}
+		label := "执行中"
+		if u.App.EffectiveExecMode(sess) != app.ExecModeRobot {
+			label = "生成中"
+		}
+		text := fmt.Sprintf("%s · 已用时 %s · 当前：%s",
+			label, formatElapsed(elapsed), robotCurrentStep(sess, m))
+		if active, _, _ := subagentCounts(
+			subagentViewsOf(sess, now)); active > 0 {
+			text += fmt.Sprintf(" · 子代理 %d 活跃", active)
+		}
+		return &statusBarSnap{Text: text, Tone: reportToneAmber, Running: true}
+	}
+	if tone := turnAnomalyTone(m); tone > 0 {
+		text := "最新轮次待核对"
+		if tone >= reportToneError {
+			text = "最新轮次异常 · 验证失败或已中断"
+		}
+		if n, _ := detailAnomaly(sess); n > 1 {
+			text += fmt.Sprintf(" · 共 %d 轮异常", n)
+		}
+		return &statusBarSnap{Text: text, Tone: tone}
+	}
+	return nil
+}
+
+// inspectorStepStatusLabel 是计划步骤状态的人话标签。
+func inspectorStepStatusLabel(status string) string {
+	switch status {
+	case "completed":
+		return "已完成"
+	case "in_progress":
+		return "进行中"
+	case "blocked":
+		return "受阻"
+	default:
+		return "待处理"
+	}
+}

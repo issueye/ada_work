@@ -1,6 +1,7 @@
 package ui
 
-// 子代理面板(批2):头部「子代理 N」/对话状态行打开。
+// 子代理面板(批2):列表 body 现迁入检查器运行页签;
+// 旧停靠/sheet 形态保留给直接置位的路径,入口已改道检查器。
 // 宽窗右侧停靠列(入流,头部动作不被盖),窄窗底部 sheet;
 // 列表每行消费统一投影 SubagentView:状态点+描述+状态指标+
 // 当前活动/结论首句+发消息/详情。发消息分流:已结束走
@@ -105,23 +106,6 @@ func subPanelCountLine(active, queued, total int) string {
 		line = fmt.Sprintf("活跃 %d（排队 %d）· 共 %d", active, queued, total)
 	}
 	return line
-}
-
-// subagentHeaderLabel 是头部入口文案与口径说明:有活跃时
-// 「子代理 活跃/总数」,全结束只报总数;无子代理不展示入口。
-func subagentHeaderLabel(active, queued, total int) (label, tip string, show bool) {
-	if total == 0 {
-		return "", "", false
-	}
-	if active > 0 {
-		tip = fmt.Sprintf("子代理：活跃 %d（运行中/排队）/ 共 %d，点击打开面板", active, total)
-		if queued > 0 {
-			tip = fmt.Sprintf("子代理：活跃 %d（其中排队 %d）/ 共 %d，点击打开面板", active, queued, total)
-		}
-		return fmt.Sprintf("子代理 %d/%d", active, total), tip, true
-	}
-	return fmt.Sprintf("子代理 %d", total),
-		fmt.Sprintf("子代理：共 %d 个（已结束），点击打开面板", total), true
 }
 
 func (br *subPanelBridge) panelView(u *UI) {
@@ -231,40 +215,43 @@ func (br *subPanelBridge) panelBody(u *UI, tk *ui.Signal[*theme.Tokens], sheet b
 				br.inv()
 			})
 		})
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v == nil || len(v.Rows) == 0
-		}, func() {
-			ui.Row().Style(s.Grow(1), s.Padding(space2XL),
-				s.Align(s.Center)).Children(func() {
-				ui.Text("本会话还没有子代理。机器人派发子任务后会出现在这里。").
-					Style(s.FontSize(12), s.LineHeight(1.5),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.TextTertiary
-						}))
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
+			s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(spaceMD),
+				s.Padding(style.Pad(spaceSM, space2XL, space2XL, space2XL)),
+				s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+				br.panelRows(u, tk)
 			})
 		})
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && len(v.Rows) > 0
-		}, func() {
-			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
-				s.Width(s.Fill)).Children(func() {
-				ui.Column().Style(s.Gap(spaceMD),
-					s.Padding(style.Pad(spaceSM, space2XL, space2XL, space2XL)),
-					s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-					ui.For(func() []subPanelRow {
-						if v := br.Snap.Get(); v != nil {
-							return v.Rows
-						}
-						return nil
-					}, func(row subPanelRow) string { return row.View.Key },
-						func(row subPanelRow) {
-							br.panelRowView(u, tk, row)
-						})
-				})
+	})
+}
+
+// panelRows 是子代理列表本体(空状态明示或卡片列,不带滚动
+// 与页头):旧面板与检查器运行页签共用同一 body。
+func (br *subPanelBridge) panelRows(u *UI, tk *ui.Signal[*theme.Tokens]) {
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v == nil || len(v.Rows) == 0
+	}, func() {
+		ui.Text("本会话还没有子代理。机器人派发子任务后会出现在这里。").
+			Style(s.FontSize(12), s.LineHeight(1.5),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+	})
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && len(v.Rows) > 0
+	}, func() {
+		ui.For(func() []subPanelRow {
+			if v := br.Snap.Get(); v != nil {
+				return v.Rows
+			}
+			return nil
+		}, func(row subPanelRow) string { return row.View.Key },
+			func(row subPanelRow) {
+				br.panelRowView(u, tk, row)
 			})
-		})
 	})
 }
 

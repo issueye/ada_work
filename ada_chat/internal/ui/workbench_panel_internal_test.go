@@ -262,9 +262,10 @@ func TestWorkbenchPreviewFile(t *testing.T) {
 	u.previewOutputFile(outputFileSnap{
 		Name: "工作会话摘要.md", Path: preview, Exists: true,
 	})
-	if !u.workbenchOpen || u.workbenchPreview != preview {
-		t.Fatalf("预览应开工作台覆盖态: open=%v preview=%q",
-			u.workbenchOpen, u.workbenchPreview)
+	if !u.inspectorOpen || u.inspectorTab != inspectorTabOutput ||
+		u.workbenchPreview != preview {
+		t.Fatalf("预览应开检查器产出页签覆盖态: open=%v tab=%d preview=%q",
+			u.inspectorOpen, u.inspectorTab, u.workbenchPreview)
 	}
 	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()

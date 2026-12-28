@@ -17,6 +17,7 @@ func TestTodoOverlayHasEdgeInset(t *testing.T) {
 		{Content: "读代码", Status: "completed"},
 		{Content: "改实现", Status: "in_progress"},
 	})
+	openTodoOverlayViaInspector(t, tt)
 	waitText(t, tt, "1/2")
 	head, ok := tt.Find("任务")
 	if !ok || head.Y < 115 {

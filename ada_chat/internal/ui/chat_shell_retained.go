@@ -1,14 +1,12 @@
 package ui
 
 // 对话骨架真保留式(批 E 第五轮):欢迎空态、标题栏下发丝线、
-// 消息区+输入区布局、右上任务浮层插件槽、任务工作台停靠面板、
-// 回到底部浮钮。任务/能力入口只在头部(批1 去右轨重复,右侧
-// 留给批2 子代理面板)。标题栏/消息流/输入区各自的
-// retained 视图直接挂进本骨架,不再各自经 宿主挂载 挂载;
-// 宿主帧只折算各桥快照并挂本骨架一处。批2 子代理面板宽窗
-// 停靠列挂在本骨架 Row 第三列,窄窗走覆盖 sheet。工作台
-// (设计稿批2)宽窗右侧停靠面板入流、窄窗全宽抽屉覆盖,
-// 不再是右上小浮卡;只读口径不变。
+// 状态条、消息区+输入区布局、右上任务浮层插件槽、检查器
+// 停靠列/底部 sheet、回到底部浮钮。标题栏/消息流/输入区
+// 各自的 retained 视图直接挂进本骨架;宿主帧只折算各桥
+// 快照并挂本骨架一处。检查器(信息架构批1)宽窗右侧单一
+// 停靠列 360px,窄窗底部 sheet 入流在输入区之上;旧子代理/
+// 工作台停靠形态保留但与检查器不并存,body 在页签内复用。
 
 import (
 	"math"
@@ -78,8 +76,15 @@ type chatShellSnapshot struct {
 	WorkbenchStepOpen map[string]bool
 	// WorkbenchPreview 是「在工作台中预览」的非四文件覆盖态。
 	WorkbenchPreview *workbenchFileSnap
-	// SubPanelDocked 是子代理面板宽窗停靠列开合(批2)。
+	// SubPanelDocked 是子代理面板宽窗停靠列开合(批2 旧形态,
+	// 检查器打开时不并存)。
 	SubPanelDocked bool
+	// InspectorDocked/Sheet 是检查器宽窗停靠列/窄窗底部
+	// sheet(信息架构批1,单一停靠位)。
+	InspectorDocked bool
+	InspectorSheet  bool
+	// StatusBar 是头部下状态条(执行中/最新轮异常),空闲 nil。
+	StatusBar *statusBarSnap
 }
 
 type chatShellBridge struct {
@@ -137,17 +142,29 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 		CreateLabel: u.createButtonLabel(),
 		ScrollAway:  u.scrollAway,
 		TodoOverlay: u.todoOverlayOpen,
-		// 宽窗停靠、窄窗底部 sheet(覆盖层),同一开合状态。
-		SubPanelDocked: u.subPanelOpen && winW >= subPanelNarrowBelow,
+		// 宽窗停靠、窄窗底部 sheet(覆盖层),同一开合状态;
+		// 检查器打开时旧形态不并存(单一停靠列)。
+		SubPanelDocked: u.subPanelOpen && !u.inspectorOpen &&
+			winW >= subPanelNarrowBelow,
+		InspectorDocked: u.inspectorOpen && winW >= subPanelNarrowBelow,
+		InspectorSheet: u.inspectorOpen && winW > 0 &&
+			winW < subPanelNarrowBelow,
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasSession = true
+		snap.StatusBar = u.statusBarSnapshotOf(sess, time.Now())
 		hasWB := u.App.HasTaskWorkbench(sess.BotID, sess.ID)
-		if u.workbenchOpen && (hasWB || u.workbenchPreview != "") {
+		// 工作台快照:旧停靠形态或检查器产出页签打开时折算
+		// (产出页签复用同一 body);停靠/抽屉形态只归旧入口,
+		// 检查器打开时不双列。
+		if (u.workbenchOpen || u.inspectorOutputOpen()) &&
+			(hasWB || u.workbenchPreview != "") {
 			dir := u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
 			snap.WorkbenchOpen = true
-			snap.WorkbenchDocked = winW >= subPanelNarrowBelow
-			snap.WorkbenchNarrow = !snap.WorkbenchDocked
+			snap.WorkbenchDocked = u.workbenchOpen && !u.inspectorOpen &&
+				winW >= subPanelNarrowBelow
+			snap.WorkbenchNarrow = u.workbenchOpen && !u.inspectorOpen &&
+				winW < subPanelNarrowBelow
 			snap.WorkbenchDir = dir
 			snap.WorkbenchRaw = u.workbenchRaw
 			if len(u.workbenchStepOpen) > 0 {
@@ -278,6 +295,7 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 	).Children(func() {
 		u.chatHeaderBridge().view(u)
 		rkit.Divider(tk)
+		br.statusBarRetained(u, tk)
 		ui.Row().Style(
 			s.Grow(1), s.MinHeight(0), s.Align(s.Stretch),
 		).Children(func() {
@@ -300,6 +318,14 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 					br.scrollToEndRetained(u, tk)
 					br.chatOverlayRetained(u)
 				})
+				// 窄窗检查器底部 sheet 入流:其下是队列与
+				// 输入区,不被覆盖(信息架构批1)。
+				ui.Show(func() bool {
+					v := br.Snap.Get()
+					return v != nil && v.InspectorSheet
+				}, func() {
+					u.inspectorBridge().sheetView(u)
+				})
 				u.composerBridge().view(u)
 			})
 			// 工作台宽窗停靠列入流(对话列收窄),子代理停靠在其后。
@@ -315,6 +341,14 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 			}, func() {
 				u.subPanelBridge().dockView(u)
 			})
+			// 检查器宽窗单一停靠列 360px(旧停靠形态打开
+			// 检查器时已收起,不双列)。
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.InspectorDocked
+			}, func() {
+				u.inspectorBridge().dockView(u)
+			})
 		})
 		// 窄窗工作台全宽抽屉:覆盖标题栏以下整区,关闭回对话。
 		ui.Show(func() bool {
@@ -322,6 +356,82 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 			return v != nil && v.WorkbenchNarrow
 		}, func() {
 			br.workbenchDrawerRetained(u, tk)
+		})
+	})
+}
+
+// statusBarRetained 是头部下状态条(信息架构批1):执行中
+// 或最新轮异常时 32px 一行(状态点+活动/异常+停止本轮或
+// 查看异常),空闲不占位。对话内状态行本批保留(批3 再收),
+// 状态条承载当前活动,两者不抢位:状态行是轮次内入口。
+func (br *chatShellBridge) statusBarRetained(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.StatusBar != nil
+	}, func() {
+		ui.DynamicOn(func() string {
+			v := br.snap()
+			if v.StatusBar == nil {
+				return ""
+			}
+			return v.StatusBar.Text + "|" +
+				strconv.Itoa(v.StatusBar.Tone) + "|" +
+				strconv.FormatBool(v.StatusBar.Running)
+		}, func(string) {
+			bar := br.snap().StatusBar
+			if bar == nil {
+				return
+			}
+			ui.Row().Style(
+				s.Height(statusBarHeight), s.NoShrink(true),
+				s.Width(s.Fill), s.Align(s.Center),
+				s.Gap(spaceMD),
+				s.Padding(style.Pad(0, space2XL)),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					bg := t.WarningBg
+					if bar.Tone >= 2 {
+						bg = t.ErrorBg
+					}
+					return s.Of(s.Background(bg),
+						s.BorderWidth(style.Pad(0, 0, 1, 0)),
+						s.BorderColor(t.BorderSecondary),
+						s.BorderStyle(s.Solid))
+				}),
+			).Children(func() {
+				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4),
+					s.NoShrink(true),
+					s.Dynamic(func() s.Attr {
+						t := tk.Get()
+						if bar.Tone >= 2 {
+							return s.Background(t.Error)
+						}
+						return s.Background(t.Warning)
+					}))
+				ui.Text(bar.Text).Style(s.FontSize(12),
+					s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.Text
+					}))
+				if bar.Running {
+					plainTextButtonRetained(tk, "停止本轮", func() {
+						if u.App.StopTurn() && br.hostCtx != nil {
+							hostui.ShowToast(br.hostCtx,
+								hostui.ToastProps{
+									Title: "已停止生成",
+									Type:  hostui.ToastInfo,
+								})
+						}
+						br.inv()
+					})
+				} else {
+					plainTextButtonRetained(tk, "查看异常 ›", func() {
+						u.openInspector(inspectorTabRun)
+						br.inv()
+					})
+				}
+			})
 		})
 	})
 }
@@ -360,8 +470,8 @@ func (br *chatShellBridge) scrollToEndRetained(u *UI, tk *ui.Signal[*theme.Token
 // chatOverlayRetained 把 chat.overlay.top_right 的插件视图浮在
 // 消息区右上角:绝对定位退出布局,不盖出占位、不挤动消息与
 // 输入框;各卡自己在「当前会话无关」时整卡不渲染,宿主不为
-// 某张卡判断业务条件。浮层默认收起,顶栏「任务」按钮或右侧
-// 细轨展开;浮卡贴消息区右缘(细轨左侧),不盖细轨按钮。
+// 某张卡判断业务条件。浮层默认收起,检查器运行页签计划段
+// 开关展开;浮卡贴消息区右缘。
 func (br *chatShellBridge) chatOverlayRetained(u *UI) {
 	ui.Show(func() bool {
 		v := br.Snap.Get()
@@ -522,6 +632,10 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 				rkit.Button(tk, "关闭", rkit.BtnOutline, func() {
 					u.workbenchOpen = false
 					u.workbenchPreview = ""
+					// 检查器产出页签托管时关闭即收起检查器。
+					if u.inspectorOutputOpen() {
+						u.inspectorOpen = false
+					}
 					br.inv()
 				})
 			})

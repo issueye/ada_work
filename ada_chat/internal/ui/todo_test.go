@@ -76,6 +76,7 @@ func TestTodoPanel(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
+	openTodoOverlayViaInspector(t, tt)
 	for _, want := range []string{"任务", "发布", "写代码", "跑测试", "上线", "1/3"} {
 		waitText(t, tt, want)
 	}
@@ -98,6 +99,7 @@ func TestTodoPanelCollapses(t *testing.T) {
 	u.SetPlugins(h)
 	tt := hostui.NewTester(u.Root(), 1000, 760)
 	tt.Frame()
+	openTodoOverlayViaInspector(t, tt)
 	waitText(t, tt, "跑测试")
 
 	if err := tt.Click("任务"); err != nil {

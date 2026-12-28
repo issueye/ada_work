@@ -4,7 +4,7 @@ package ui
 // (执行中)、冒泡待处理、子代理/后台状态一行与完成后的结论
 // +待办+风险;完整回复长于结论(或含清单/枚举)时结论下留
 // 「展开完整回复」页内展开,不弹窗。契约核对/验证/改动/产物/
-// 用量/过程/回顾全部进头部「详情」弹窗(bg_exec_retained),
+// 用量/过程/回顾全部进轮次详情弹窗(bg_exec_retained),
 // 对话区不再渲染。
 // AGENT 轮次不走这里,过程折叠/核对行保持原样不被误伤。
 
@@ -379,20 +379,13 @@ func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 }
 
 // robotStatusRowRetained 是执行中状态行:状态点+一行状态+
-// 「查看 ›」,整行可点——本轮有子代理开子代理面板(批2),
-// 无子代理开详情弹窗;行位置与 StatusLabel 口径不变。
+// 「在检查器查看 ›」,整行可点开检查器运行页签(子代理/
+// 计划/轮次详情都在那里;信息架构批1)。对话内状态行本批
+// 保留,批3 再收;状态条承载当前活动。
 func (br *transcriptBridge) robotStatusRowRetained(u *UI, row messageSnap) {
 	tk := br.Tk
-	label := "查看后台执行"
-	if row.HasSubs {
-		label = "查看子代理"
-	}
-	ui.ButtonBase().Label(label).OnClick(func() {
-		if row.HasSubs {
-			u.subPanelOpen = true
-		} else {
-			u.openBgExecForMessage(row.ID)
-		}
+	ui.ButtonBase().Label("在检查器查看").OnClick(func() {
+		u.openInspector(inspectorTabRun)
 		br.inv()
 	}).Style(
 		s.Width(s.Fill), s.Gap(spaceLG), s.Radius(6),
@@ -415,7 +408,7 @@ func (br *transcriptBridge) robotStatusRowRetained(u *UI, row messageSnap) {
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.TextSecondary
 			}))
-		ui.Text("查看 ›").Style(s.FontSize(fontCaption), s.NoShrink(true),
+		ui.Text("在检查器查看 ›").Style(s.FontSize(fontCaption), s.NoShrink(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.PrimaryText
 			}))

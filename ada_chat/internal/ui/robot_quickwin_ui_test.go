@@ -58,9 +58,7 @@ func TestRobotQuickWinEntries(t *testing.T) {
 			t.Fatalf("对话区不应再有 %q: %q", gone, texts)
 		}
 	}
-	if err := tt.Click("详情"); err != nil {
-		t.Fatal(err)
-	}
+	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "先回复") ||

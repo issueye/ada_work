@@ -90,12 +90,17 @@ func capsAppAt(t *testing.T, width, height int) (*app.App, *hostui.Tester) {
 }
 
 // expandCaps 点开默认收起的能力栏；涉及栏内清单的用例先调用它。
-// 批1 入口收敛:头部「技能」是唯一入口(右轨已删),打开落在
-// 技能标签,这里切回工具标签保持旧用例口径。
+// 检查器批1:头部「检查器」开关打开后切能力页签(能力栏
+// body 复用),再切回工具标签保持旧用例口径。
 func expandCaps(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
-	if err := tt.Click("技能"); err != nil {
-		t.Fatalf("点头部技能打开能力栏失败: %v", err)
+	if err := tt.Click("检查器"); err != nil {
+		t.Fatalf("点头部检查器失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("检查器页签 能力"); err != nil {
+		t.Fatalf("点检查器能力页签失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
@@ -124,12 +129,15 @@ func clickCapsTab(t *testing.T, tt *hostui.Tester, label string) {
 func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	_, tt := capsApp(t)
 
-	// 默认收起：只留头部「技能」入口，不占对话宽度、也不显示明细。
+	// 默认收起：只留头部「检查器」开关，不占对话宽度、也不显示明细。
 	if _, ok := tt.Find("能力"); ok {
 		t.Fatal("能力栏默认应处于收起状态")
 	}
-	if _, ok := tt.Find("技能"); !ok {
-		t.Fatalf("收起时头部应有技能入口\n文本: %v", tt.Texts())
+	if _, ok := tt.Find("检查器"); !ok {
+		t.Fatalf("收起时头部应有检查器开关\n文本: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("技能"); ok {
+		t.Fatal("头部旧技能入口应已移除")
 	}
 	if _, ok := tt.Find("展开能力栏"); ok {
 		t.Fatal("右轨/能力开关已删,不应再有展开能力栏")
@@ -179,7 +187,7 @@ func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	}
 	shot(t, tt, "caps-sidebar.png")
 
-	// 收起:整栏消失,名字与标题都不见了,头部技能入口还在。
+	// 收起:整栏消失,名字与标题都不见了,头部检查器开关还在。
 	if err := tt.Click("收起能力栏"); err != nil {
 		t.Fatalf("点收起失败: %v", err)
 	}
@@ -191,13 +199,13 @@ func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	if tt.HasText("read_file") || tt.HasText("GitHub Trending") {
 		t.Fatal("收起后不该再有明细")
 	}
-	if _, ok := tt.Find("技能"); !ok {
-		t.Fatal("收起后头部技能入口应在")
+	if _, ok := tt.Find("检查器"); !ok {
+		t.Fatal("收起后头部检查器开关应在")
 	}
 	shot(t, tt, "caps-sidebar-collapsed.png")
 
-	// 再点开:明细回来(落在技能标签,切回工具看 read_file)。
-	if err := tt.Click("技能"); err != nil {
+	// 再点开:明细回来(检查器记住能力页签,切回工具看 read_file)。
+	if err := tt.Click("检查器"); err != nil {
 		t.Fatalf("点展开失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)

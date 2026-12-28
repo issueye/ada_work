@@ -94,12 +94,9 @@ type messageSnap struct {
 	Ack         string
 	BubbleLines []string
 	StatusLabel string
-	// HasSubs 表示本轮有子代理:状态行点击开子代理面板
-	// (批2),无子代理仍开详情弹窗。
-	HasSubs bool
-	Report  *reportSnap
+	Report      *reportSnap
 	// NoticeLabel 是机器人轮次失败/无产出的极简一行(详情在
-	// 头部「详情」弹窗);正常完成为空。
+	// 检查器运行页签的轮次详情);正常完成为空。
 	NoticeLabel string
 
 	Compact    *compactSnap
@@ -294,13 +291,12 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 	case u.robotTurn(sess, m):
 		// 批1 极简:对话区只先回复(执行中)/状态一行/结论+
 		// 待办+风险;过程/核对/验证/用量不折进对话快照,
-		// 全量在头部「详情」弹窗按轮次查看。
+		// 全量在检查器运行页签的轮次详情弹窗按轮次查看。
 		row.Mode = "robot"
 		row.Ack = strings.TrimSpace(m.Ack)
 		row.BubbleLines = u.robotBubbleLines(m)
 		if m.Streaming {
 			row.StatusLabel = robotStatusLabel(sess, m)
-			row.HasSubs = len(subagentViewsOfMessage(sess.ID, m, time.Now())) > 0
 		} else if m.Report != nil {
 			row.Report = u.reportSnapOf(sess, m)
 		} else {
@@ -309,9 +305,9 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 		if !m.Streaming {
 			switch {
 			case m.Failed:
-				row.NoticeLabel = "本轮失败 · 过程与原因见头部「详情」"
+				row.NoticeLabel = "本轮失败 · 过程与原因见检查器「运行」页签的轮次详情"
 			case m.Report == nil && !row.HasFinal && len(m.Tools) > 0:
-				row.NoticeLabel = "本轮无产出 · 过程见头部「详情」"
+				row.NoticeLabel = "本轮无产出 · 过程见检查器「运行」页签的轮次详情"
 			}
 		}
 	case len(m.Parts) > 0 || len(m.Tools) > 0:
@@ -559,13 +555,6 @@ func (u *UI) toggleReportOpen(msgID int, section string) {
 	}
 	key := fmt.Sprintf("%d:%s", msgID, section)
 	u.reportOpen[key] = !u.reportOpen[key]
-}
-
-func (u *UI) openBgExecForMessage(msgID int) {
-	sess, m := u.messageByID(msgID)
-	if sess != nil && m != nil {
-		u.openBgExec(sess, m)
-	}
 }
 
 func (u *UI) openSubagentFromTool(msgID int, toolID string) {

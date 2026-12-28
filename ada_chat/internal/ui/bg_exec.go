@@ -1,6 +1,6 @@
 package ui
 
-// 详情弹窗(批1):头部「详情」/状态行点开的单层弹窗,契约/
+// 详情弹窗:检查器运行页签「打开轮次详情」点开的单层弹窗,契约/
 // 核对/验证/用量/全量过程/回顾都在这里,对话区只留结论。
 // 只记来源(session/turn),每帧从 App 读最新快照,执行中实时
 // 刷新;弹窗内可切换轮次。查看子会话时先关本弹窗再开抽屉,
@@ -127,7 +127,7 @@ func detailAnomaly(s *app.Session) (int, int) {
 	return n, worst
 }
 
-// openDetail 从头部「详情」打开弹窗:默认定位最新一轮
+// openDetail 从检查器运行页签打开弹窗:默认定位最新一轮
 // (执行中的那轮优先,即最后一轮)。
 func (u *UI) openDetail(s *app.Session) {
 	turns := detailTurns(s)

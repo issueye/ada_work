@@ -27,10 +27,10 @@ type headerChipSnap struct {
 	Gold  bool
 }
 
-// headerActionSnap 是顶栏一枚纯文字动作(看板/子代理/任务/
-// 技能/详情)。Badge 非空时在文字后画异常计数徽标(BadgeTone
-// 同汇报色调:1 琥珀待核对/2 红验证失败),警告不藏进详情。
-// Tip 是口径说明(子代理计数等),Selected 是面板开着的选中态。
+// headerActionSnap 是顶栏一枚纯文字动作(收敛后只剩检查器
+// 开关)。Badge 非空时在文字后画计数徽标(BadgeTone 同汇报
+// 色调:0 靛蓝活跃/1 琥珀待核对/2 红验证失败),警告不藏
+// 进检查器。Tip 是口径说明,Selected 是检查器开着的选中态。
 type headerActionSnap struct {
 	Key       string
 	Label     string
@@ -43,16 +43,18 @@ type headerActionSnap struct {
 type chatHeaderSnapshot struct {
 	SessionID    int
 	BotID        int
-	LeaderID     int
 	Title        string
 	Subtitle     string
 	ShowSubtitle bool
 	ModeLabel    string
-	Actions      []headerActionSnap
-	Chips        []headerChipSnap
-	MetaLine     string
-	Menu         []menuItemSnap
-	PluginSlot   string
+	// ShowBoard:「对话|看板」分段切换(无机器人会话不展示);
+	// Inspector 是检查器开关(徽标汇总活跃/异常)。
+	ShowBoard  bool
+	Inspector  headerActionSnap
+	Chips      []headerChipSnap
+	MetaLine   string
+	Menu       []menuItemSnap
+	PluginSlot string
 }
 
 type chatHeaderBridge struct {
@@ -110,8 +112,10 @@ func plainTextButtonRetainedState(tk *ui.Signal[*theme.Tokens], label string, se
 func headerActionButtonRetained(tk *ui.Signal[*theme.Tokens],
 	a headerActionSnap, onClick func()) {
 	label := a.Label
-	if a.Badge != "" {
+	if a.Badge != "" && a.BadgeTone > 0 {
 		label = a.Label + "（" + a.Badge + " 项异常）"
+	} else if a.Badge != "" {
+		label = a.Label + "（" + a.Badge + " 个活跃）"
 	}
 	tip := label
 	if a.Tip != "" {
@@ -143,7 +147,10 @@ func headerActionButtonRetained(tk *ui.Signal[*theme.Tokens],
 				s.Justify(s.Center),
 				s.Dynamic(func() s.Attr {
 					t := tk.Get()
-					bg, fg := t.WarningBg, t.WarningText
+					bg, fg := t.PrimaryBg, t.PrimaryText
+					if a.BadgeTone == 1 {
+						bg, fg = t.WarningBg, t.WarningText
+					}
 					if a.BadgeTone >= 2 {
 						bg, fg = t.ErrorBg, t.ErrorText
 					}
@@ -151,6 +158,61 @@ func headerActionButtonRetained(tk *ui.Signal[*theme.Tokens],
 				})).Children(func() {
 				ui.Text(a.Badge).Style(s.FontSize(11),
 					s.FontWeight(s.Weight(600)), s.SingleLine(true))
+			})
+		}
+	})
+}
+
+// headerSegmentRetained 是「对话|看板」分段切换:外框发丝线
+// 圆角 6,对话选中态灰底(本页),看板点击进看板页。
+func (br *chatHeaderBridge) headerSegmentRetained(u *UI,
+	tk *ui.Signal[*theme.Tokens]) {
+	ui.Row().Style(
+		s.NoShrink(true), s.Radius(6), s.Padding(2), s.Gap(2),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.BorderWidth(style.Pad(1)),
+				s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid))
+		}),
+	).Children(func() {
+		for _, seg := range []struct {
+			label    string
+			selected bool
+		}{{"对话", true}, {"看板", false}} {
+			seg := seg
+			ui.ButtonBase().Label(seg.label).OnClick(func() {
+				if !seg.selected {
+					u.chatHeaderAction("board")
+					br.inv()
+				}
+			}).Style(
+				s.MinHeight(24), s.PaddingX(spaceLG), s.Radius(5),
+				s.NoShrink(true), s.Direction(s.Horizontal),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Cursor(s.CursorPointer),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					if seg.selected {
+						return s.Of(
+							s.Background(design.SelectedSurface(t)),
+							s.TextColor(t.Text),
+							s.BorderWidth(style.Pad(1)),
+							s.BorderColor(t.BorderSecondary),
+							s.BorderStyle(s.Solid))
+					}
+					return s.Of(s.TextColor(t.TextSecondary),
+						s.Hover(s.Background(design.HoverSurface(t))))
+				}),
+			).Children(func() {
+				ui.Text(seg.label).Style(s.FontSize(13),
+					s.SingleLine(true), s.Dynamic(func() s.Attr {
+						if seg.selected {
+							return s.FontWeight(s.Weight(600))
+						}
+						return s.Attr{}
+					}))
 			})
 		}
 	})
@@ -323,18 +385,29 @@ func (br *chatHeaderBridge) view(u *UI) {
 		})
 		ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center),
 			s.NoShrink(true)).Children(func() {
-			ui.For(func() []headerActionSnap {
+			// 「对话|看板」分段切换:对话恒选中(本页),看板进
+			// 现有单机器人看板页;无机器人会话不展示分段。
+			ui.Show(func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.ShowBoard
+			}, func() {
+				br.headerSegmentRetained(u, tk)
+			})
+			ui.DynamicOn(func() string {
 				if v := br.Snap.Get(); v != nil {
-					return v.Actions
+					a := v.Inspector
+					return a.Label + "|" + a.Badge + "|" +
+						strconv.Itoa(a.BadgeTone) + "|" + a.Tip +
+						"|" + strconv.FormatBool(a.Selected)
 				}
-				return nil
-			}, func(a headerActionSnap) string {
-				return a.Key + "|" + a.Label + "|" + a.Badge + "|" + a.Tip + "|" + strconv.FormatBool(a.Selected)
-			}, func(a headerActionSnap) {
-				headerActionButtonRetained(tk, a, func() {
-					u.chatHeaderAction(a.Key)
-					br.inv()
-				})
+				return ""
+			}, func(string) {
+				if v := br.snap(); v != nil {
+					headerActionButtonRetained(tk, v.Inspector, func() {
+						u.chatHeaderAction("inspector")
+						br.inv()
+					})
+				}
 			})
 			ui.DynamicOn(func() string {
 				if v := br.Snap.Get(); v != nil {

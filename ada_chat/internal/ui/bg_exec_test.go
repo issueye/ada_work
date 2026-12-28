@@ -11,7 +11,7 @@ import (
 	"ada_chat/internal/app"
 )
 
-// 详情弹窗:头部「详情」点开单层弹窗(批2 状态行有子代理时改开面板),plan/工具流水/子任务/停止/关闭;
+// 详情弹窗:检查器运行页签「打开轮次详情」点开单层弹窗,plan/工具流水/子任务/停止/关闭;
 // 完成后转汇报摘要;查看子会话先关弹窗再开抽屉,深度 ≤1。
 func TestBgExecDialogUI(t *testing.T) {
 	isolateStatePath(t)
@@ -51,21 +51,17 @@ func TestBgExecDialogUI(t *testing.T) {
 	}{{"bg-exec-wide.png", 1280, 860}, {"bg-exec-narrow.png", 700, 860}} {
 		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
-		// 批2:本轮有子代理,状态行点击开子代理面板;详情弹窗
-		// 走头部「详情」。
-		if err := tt.Click("查看子代理"); err != nil {
+		// 状态行点击开检查器运行页签不开弹窗;详情弹窗
+		// 走运行页签「打开轮次详情」。
+		if err := tt.Click("在检查器查看"); err != nil {
 			t.Fatalf("%s 点状态行: %v", tc.name, err)
 		}
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
-		if !u.subPanelOpen || u.bgUp {
-			t.Fatalf("%s 状态行应开面板不开弹窗 panel=%v bg=%v", tc.name, u.subPanelOpen, u.bgUp)
+		if !u.inspectorOpen || u.bgUp {
+			t.Fatalf("%s 状态行应开检查器不开弹窗 inspector=%v bg=%v", tc.name, u.inspectorOpen, u.bgUp)
 		}
-		u.subPanelOpen = false
-		tt.Frame()
-		if err := tt.Click("详情"); err != nil {
-			t.Fatalf("%s 点头部详情: %v", tc.name, err)
-		}
+		openDetailViaInspector(t, tt)
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
@@ -124,9 +120,7 @@ func TestBgExecDialogUI(t *testing.T) {
 	// 查看子会话:先关弹窗再开抽屉,不叠层。
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
-	if err := tt.Click("详情"); err != nil {
-		t.Fatal(err)
-	}
+	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if err := tt.Click("查看子会话"); err != nil {
@@ -139,7 +133,7 @@ func TestBgExecDialogUI(t *testing.T) {
 	}
 	u.subagentUp = false
 
-	// 完成后弹窗转汇报摘要:头部「详情」重开(批1 对话区无汇报卡)。
+	// 完成后弹窗转汇报摘要:经检查器重开(批1 对话区无汇报卡)。
 	m := a.Sessions[0].Messages[1]
 	m.Streaming = false
 	m.Elapsed = 4 * time.Minute
@@ -149,9 +143,7 @@ func TestBgExecDialogUI(t *testing.T) {
 	}
 	tt = hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
-	if err := tt.Click("详情"); err != nil {
-		t.Fatal(err)
-	}
+	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
@@ -191,9 +183,7 @@ func TestBgExecDialogLiveRefresh(t *testing.T) {
 	u := New(a)
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
-	if err := tt.Click("详情"); err != nil {
-		t.Fatal(err)
-	}
+	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if !u.bgUp || !u.bgFollow {

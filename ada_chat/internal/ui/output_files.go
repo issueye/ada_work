@@ -348,13 +348,14 @@ func (u *UI) openOutputFile(c *hostui.Context, f outputFileSnap, reveal bool) {
 	}
 }
 
-// previewOutputFile 在工作台停靠面板只读预览该文件:工作台
-// 四文件选对应页签,其余文件走预览覆盖态(批2 面板渲染)。
+// previewOutputFile 在检查器产出页签只读预览该文件(复用
+// 工作台 body):工作台四文件选对应页签,其余文件走预览
+// 覆盖态。信息架构批1 起入口改道检查器,不再另起停靠列。
 func (u *UI) previewOutputFile(f outputFileSnap) {
 	if !f.Exists || f.Path == "" {
 		return
 	}
-	u.workbenchOpen = true
+	u.openInspector(inspectorTabOutput)
 	if sess := u.App.Current(); sess != nil {
 		dir := u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
 		if dir != "" && filepath.Dir(f.Path) == dir {

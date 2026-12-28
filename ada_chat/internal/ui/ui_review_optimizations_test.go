@@ -239,16 +239,17 @@ func TestLogClearRequiresDangerConfirmation(t *testing.T) {
 	}
 }
 
-// TestShortcutsDoNotFireBehindCapsSheet 守住模态遮罩语义：能力抽屉展开时
-// 底层对话已被遮罩并暂时让位，Ctrl/⌘+K 不应把焦点送到被遮住的侧栏搜索框。
-func TestShortcutsDoNotFireBehindCapsSheet(t *testing.T) {
+// TestShortcutsFireWithInspectorDock 守住检查器非模态语义：
+// 能力页签在停靠列内展开时对话未被遮罩，Ctrl/⌘+K 仍可
+// 把焦点送到侧栏搜索框(旧覆盖抽屉的模态语义已随入口迁移)。
+func TestShortcutsFireWithInspectorDock(t *testing.T) {
 	_, tt := capsApp(t)
 	expandCaps(t, tt)
 	mods, key := hotkey(t, "mod+k")
 	tt.Key(mods, key)
 	tt.Frame()
-	if tt.Focused("搜索对话") {
-		t.Fatal("能力抽屉/遮罩打开时，底层搜索不应被全局快捷键抢走焦点")
+	if !tt.Focused("搜索对话") {
+		t.Fatal("检查器停靠非模态，Ctrl/⌘+K 应可聚焦侧栏搜索")
 	}
 	if err := tt.Click("收起能力栏"); err != nil {
 		t.Fatalf("收起能力栏失败: %v", err)
@@ -262,9 +263,9 @@ func TestShortcutsDoNotFireBehindCapsSheet(t *testing.T) {
 	}
 }
 
-// TestCapsDockAlongsideChatOnWideWindow 守住响应式第三列：窗口达到停靠断点后
-// 能力栏作为真实布局列出现在对话右侧，搜索框与对话发送区互不重叠，正文不再
-// 被覆盖或裁切；普通宽度仍保持原来的覆盖侧页。
+// TestCapsDockAlongsideChatOnWideWindow 守住检查器单一停靠列：
+// 能力页签在右侧 360px 真实布局列内，搜索框与对话发送区
+// 互不重叠，正文不被覆盖或裁切；普通宽度同为停靠列。
 func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	_, tt := capsAppAt(t, 1600, 900)
 	expandCaps(t, tt)
@@ -272,13 +273,14 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	if !ok {
 		t.Fatalf("宽屏停靠能力栏缺少搜索框: %v", tt.AccessAll())
 	}
-	// 侧栏 240 + 可伸缩对话 + 固定 440 停靠列：能力列应从约 x=1160 起。
-	dockLeft := search.Bounds.X - 16 // 抽屉内容左右各 16 DIP 内边距
-	if dockLeft < 1150 || dockLeft > 1170 {
-		t.Fatalf("1600 宽时能力栏应停靠为右侧约 440px 列（左缘≈1160），得到 %.2f", dockLeft)
+	// 侧栏 240 + 可伸缩对话 + 检查器固定 360 停靠列：
+	// 能力列应从约 x=1240 起。
+	dockLeft := search.Bounds.X - 16 // 内容左右各 16 DIP 内边距
+	if dockLeft < 1230 || dockLeft > 1250 {
+		t.Fatalf("1600 宽时检查器应停靠为右侧 360px 列（左缘≈1240），得到 %.2f", dockLeft)
 	}
-	if search.Bounds.W < 400 {
-		t.Fatalf("停靠列内搜索框应占满约 408px 可读宽度，得到 %.2f", search.Bounds.W)
+	if search.Bounds.W < 300 {
+		t.Fatalf("停靠列内搜索框应占满约 328px 可读宽度，得到 %.2f", search.Bounds.W)
 	}
 	send, ok := tt.AccessByRole(mygoui.RoleButton, "发送")
 	if !ok {
@@ -333,18 +335,21 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 		t.Fatal("收起后对话输入应仍可用")
 	}
 
-	// 普通 1180 宽仍是覆盖侧页：面板右对齐约 520px，对话发送区在其下方。
+	// 普通 1180 宽同为 360 停靠列(≥900 不切 sheet):
+	// 搜索框在停靠列内,发送区在其左侧不被盖住。
 	_, sheet := capsAppAt(t, 1180, 820)
 	expandCaps(t, sheet)
 	sheetSearch, ok := sheet.Access("搜索能力")
 	if !ok {
-		t.Fatalf("普通宽度能力侧页缺少搜索框: %v", sheet.AccessAll())
+		t.Fatalf("普通宽度能力页签缺少搜索框: %v", sheet.AccessAll())
 	}
 	sheetSend, ok := sheet.AccessByRole(mygoui.RoleButton, "发送")
 	if !ok {
 		t.Fatal("普通宽度发送按钮缺失")
 	}
-	if sheetSearch.Bounds.X >= sheetSend.Bounds.X {
-		t.Fatalf("1180 宽应保持覆盖侧页（搜索框在对话右侧上方）: searchX=%.2f sendX=%.2f", sheetSearch.Bounds.X, sheetSend.Bounds.X)
+	if sheetDockLeft := sheetSearch.Bounds.X - 16; sheetDockLeft < 810 ||
+		sheetDockLeft > 830 || sheetSend.Bounds.X+sheetSend.Bounds.W > sheetDockLeft {
+		t.Fatalf("1180 宽应为 360 停靠列且不盖发送区: dockLeft=%.2f send=%+v",
+			sheetDockLeft, sheetSend.Bounds)
 	}
 }

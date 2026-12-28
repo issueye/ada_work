@@ -193,6 +193,13 @@ type UI struct {
 	subPanelRetained *subPanelBridge
 	subPanelSendKey  string
 	subPanelDraft    string
+	// inspectorOpen/inspectorTab 是检查器壳(信息架构批1):
+	// 宽窗右侧单一停靠列、窄窗底部 sheet,三页签运行/产出/
+	// 能力恒定存在。默认关,开合与页签只记运行期状态;
+	// 异常/新产出只亮头部徽标,不自动弹开。
+	inspectorOpen     bool
+	inspectorTab      int
+	inspectorRetained *inspectorBridge
 	// routeOptionsOpen 是输入区路由 chip 的改道展开行(批3,
 	// 内联展开不弹窗);草稿/会话变化时由快照口径自然收起。
 	routeOptionsOpen bool
@@ -425,7 +432,7 @@ type UI struct {
 	// capsOpen 是对话区右侧「能力」栏的展开状态；默认收起，把宽度让给对话，
 	// 开关在标题栏右上角，需要时再展开。
 	capsOpen bool
-	// todoOverlayOpen 是顶栏「任务 n/m」按钮控制的任务浮层开合;默认收起,
+	// todoOverlayOpen 是检查器计划段开关控制的任务浮层开合;默认收起,
 	// 不再悬浮遮挡消息,点顶栏按钮才展开右上浮层。
 	todoOverlayOpen bool
 	// workbenchOpen/workbenchFile 是任务工作台只读浮层开合与当前
@@ -682,14 +689,16 @@ func (u *UI) frame(c *hostui.Context) {
 	route := u.mainRoutePush(c, tk)
 	u.setRoute(route)
 	// 能力抽屉覆盖形态:非停靠且不在宿主页时显示。
-	drawer := !u.capsDocked(c) && !u.capsOnHostPage() && u.capsOpen && u.capsAvailable()
+	drawer := !u.capsDocked(c) && !u.capsOnHostPage() && u.capsOpen && u.capsAvailable() && !u.inspectorOpen
 	if route == "onboard" {
 		drawer = u.capsOpen && u.capsAvailable()
 	}
 	if u.capsDrawerSig().Peek() != drawer {
 		u.capsDrawerSig().Set(drawer)
 	}
-	if drawer || route == "chat-capsdock" {
+	if drawer || route == "chat-capsdock" ||
+		(u.inspectorCapsOpen() && u.capsAvailable()) {
+		// 检查器能力页签复用能力栏 body,快照同路推送。
 		u.capsPush(c, tk)
 	}
 	u.appFooter(c, tk)
