@@ -131,6 +131,13 @@ func selfReportedValidationLabel(c *ToolCall) string {
 // 只认关联 plan 步 evidence 与真实工具记录,无证据明示未核对/未完成。
 // 全部来自已有记录,不额外调模型,无改动不伪造改动段。
 func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
+	return buildExecReportIn(s, m, failReason, "")
+}
+
+// buildExecReportIn 同 buildExecReport,workspace 是工作区锚点:
+// 验证结局与覆盖判定靠它区分本仓绝对路径与外部 checkout
+// 的同名路径(见 anchorModule)。
+func buildExecReportIn(s *Session, m *Message, failReason, workspace string) *ExecReport {
 	if m == nil {
 		return nil
 	}
@@ -218,12 +225,12 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 	}
 	// 按模块结局收敛成契约核对口径:任一模块失败即整体未通过
 	// (失败标签逐模块列),无失败且有宿主通过才记通过证据。
-	outcomes := turnValidationOutcomes(m)
+	outcomes := turnValidationOutcomesIn(m, workspace)
 	selfReportedPassed := outcomes.SelfReportedPassed
 	validationFailed := strings.Join(outcomes.Failed, "；")
 	// 未覆盖改动(写入后无同模块宿主验证)存在时,异模块/写入前
 	// 的通过不作契约验证完成证据,也不抑制无验证风险。
-	uncovered := uncoveredWriteFiles(m)
+	uncovered := uncoveredWriteFilesIn(m, workspace)
 	validationPassed := ""
 	if len(outcomes.Failed) == 0 && len(uncovered) == 0 {
 		validationPassed = strings.Join(outcomes.Passed, "；")
@@ -258,7 +265,7 @@ func buildExecReport(s *Session, m *Message, failReason string) *ExecReport {
 		case selfReportedPassed != "" && len(outcomes.Passed) == 0:
 			add(&r.Risks, "有写入但无验证记录：仅有插件自报验证，未经宿主核对，改动未经测试确认")
 		case len(outcomes.Untrusted) > 0:
-			add(&r.Risks, "有写入但无验证记录：验证命令退出码被掩盖（|| true 等），完成不证明通过，改动未经测试确认")
+			add(&r.Risks, "有写入但无验证记录：验证未确认（退出码被掩盖或归属/作用域不确定），完成不证明通过，改动未经测试确认")
 		default:
 			add(&r.Risks, "有写入但无验证记录：写入后未跑对应模块验证命令，改动未经测试确认")
 		}
@@ -589,7 +596,7 @@ func extractReportTodos(text string) []string {
 //
 // 判定字段本身(Checks 状态、验证结局)不在此改动。
 // bestValidationLine 从验证行里挑最能代表结局的一行:失败 >
-// 未确认(退出码被掩盖) > 首行。去重保留与折叠兜底共用。
+// 未确认(退出码被掩盖/归属作用域不确定) > 首行。去重保留与折叠兜底共用。
 func bestValidationLine(lines []string) string {
 	for _, line := range lines {
 		if strings.Contains(line, "（失败）") {
@@ -597,7 +604,7 @@ func bestValidationLine(lines []string) string {
 		}
 	}
 	for _, line := range lines {
-		if strings.Contains(line, "退出码被掩盖") {
+		if isUntrustedValidationLine(line) {
 			return line
 		}
 	}
@@ -667,7 +674,7 @@ func dedupReportSections(r *ExecReport, text string, planEvidence map[string]str
 		// 验证失败/未确认行是判定事实,不因与结论同源被去重掉:
 		// 折叠行与风险抑制都以它为准,删掉会变成「无验证记录」。
 		dup := !strings.Contains(line, "（失败）") &&
-			!strings.Contains(line, "退出码被掩盖") &&
+			!isUntrustedValidationLine(line) &&
 			sameReportText(line, r.Conclusion)
 		if ev, ok := planEvidence[line]; ok && !dup {
 			for _, ck := range r.Checks {
@@ -1092,10 +1099,22 @@ func validationLabel(c *ToolCall) string {
 	state := "通过"
 	if c.State == ToolFailed {
 		state = "失败"
-	} else if vc, ok := classifyValidation(c); ok && !vc.Declared && !vc.TrustedPass {
-		// || true / ; echo / 管道掩盖退出码:工具完成不证明验证
-		// 通过,标签明示未确认,不冒充通过(结局也不记通过)。
-		state = "未确认·退出码被掩盖"
+	} else if vc, ok := classifyValidation(c); ok && !vc.Declared {
+		switch {
+		case !vc.TrustedPass:
+			// || true / ; echo / 管道掩盖退出码:工具完成不证明
+			// 验证通过,标签明示未确认,不冒充通过(结局也不记通过)。
+			state = "未确认·退出码被掩盖"
+		default:
+			for _, e := range vc.Entries {
+				if !e.KnownDir || e.ScopeUnknown {
+					// 归属/作用域不确定的通过同样未确认:不知道
+					// 它验证的是哪个模块,不冒充本仓已验证。
+					state = "未确认·归属或作用域不确定"
+					break
+				}
+			}
+		}
 	}
 	label := c.Name
 	if cmd != "" {
@@ -1110,6 +1129,13 @@ func validationLabel(c *ToolCall) string {
 		}
 	}
 	return label
+}
+
+// isUntrustedValidationLine 认验证证据行里的未确认标记
+// (退出码被掩盖或归属/作用域不确定):折叠计数与去重保留
+// 共用,不把未确认行当通过或被同源去重吞掉。
+func isUntrustedValidationLine(line string) bool {
+	return strings.Contains(line, "未确认·")
 }
 
 // isPlaceholderConclusion 判断结论是不是宿主占位/中止原文而非机器人组织的话。
@@ -1253,7 +1279,7 @@ func (a *App) finalizeExecReport(s *Session, m *Message, failReason string) {
 	if steps := turnTodoStepsFor(s, m); len(steps) > 0 {
 		m.PlanSteps = append([]TodoStep(nil), steps...)
 	}
-	m.Report = buildExecReport(s, m, failReason)
+	m.Report = buildExecReportIn(s, m, failReason, a.validationWorkspace(s))
 	if m.Report != nil && s != nil {
 		// 插件汇报段(批 3)按轮归集后并入 Extra,排在宿主判定段
 		// 之后;判定字段仍只由宿主拼装,插件写不进去。
@@ -1311,7 +1337,7 @@ func (a *App) rebuildExecReport(s *Session, m *Message) {
 		return
 	}
 	old := m.Report
-	r := buildExecReport(s, m, failReasonForReport(old))
+	r := buildExecReportIn(s, m, failReasonForReport(old), a.validationWorkspace(s))
 	if r == nil {
 		return
 	}

@@ -27,12 +27,19 @@ type ValidationCommand struct {
 // &/;/| 等字符时未引用拼接会变成命令注入(含换行还会注入
 // preamble 行),故目录名恒双引号引用,且发现侧拒绝含控制字符
 // 与引号内仍会展开的字符(" $ ` % ! \\)的子目录——这类模块
-// 不发命令,宁可漏发现也不发可注入的命令。
+// 不发命令,宁可漏发现也不发可注入的命令。目录名以 - 开头时
+// 引用救不了(cd "-P" 的 -P 仍是选项,无目录参数切 HOME 后
+// 在 HOME 执行验证命令),故加 ./ 前缀写成路径(cd "./-P"),
+// bash/cmd/PowerShell 都按目录处理不按选项处理。
 func (c ValidationCommand) Line() string {
 	if c.Dir == "" || c.Dir == "." {
 		return c.Command
 	}
-	return `cd "` + c.Dir + `" && ` + c.Command
+	dir := c.Dir
+	if strings.HasPrefix(dir, "-") {
+		dir = "./" + dir
+	}
+	return `cd "` + dir + `" && ` + c.Command
 }
 
 // safeValidationDirName 报告子目录名能否安全进 cd 引用与
@@ -70,8 +77,10 @@ type validationDiscovery struct {
 // DiscoverValidationCommands 按标记文件发现验证命令:工作区根
 // + 一层子目录(多模块仓库每模块各一份,命令带工作目录)。
 // 跳过隐藏目录与 node_modules/vendor/testdata;符号链接到
-// 目录的子目录照扫(链接名进 cd 命令,目标在工作区外也只
-// 读标记文件不执行其内容);无标记返回空,宿主不编造命令。
+// 工作区内目录的子目录照扫,指向工作区外的符号链接不纳入
+// 并明示——preamble 会要求模型运行发现到的命令,纳入外部
+// 链接等于要求在外部项目里执行其 test/lint 脚本,越过用户
+// 指定的工作区边界;无标记返回空,宿主不编造命令。
 // 根在前、子目录按名排序,结果确定。
 func DiscoverValidationCommands(dir string) []ValidationCommand {
 	return discoverValidation(dir).Commands
@@ -90,7 +99,16 @@ func discoverValidation(dir string) validationDiscovery {
 	if err != nil {
 		return disc
 	}
-	scanned, truncated, unsafe := 0, 0, 0
+	scanned, truncated, unsafe, unresolved := 0, 0, 0, 0
+	var external []string
+	rootResolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		if abs, absErr := filepath.Abs(dir); absErr == nil {
+			rootResolved = abs
+		} else {
+			rootResolved = dir
+		}
+	}
 	for _, e := range entries {
 		name := e.Name()
 		if strings.HasPrefix(name, ".") ||
@@ -115,6 +133,20 @@ func discoverValidation(dir string) validationDiscovery {
 			unsafe++
 			continue
 		}
+		// 指向工作区外的符号链接(含 junction 等重解析点:
+		// 不看链接标记,直接比解析后路径是否还在根内)不
+		// 纳入发现并明示,见函数注释;断链/不可解析的链接
+		// 同样跳过明示,不静默。
+		if resolved, err := filepath.EvalSymlinks(filepath.Join(dir, name)); err != nil {
+			if e.Type()&os.ModeSymlink != 0 {
+				unresolved++
+				continue
+			}
+		} else if rel, relErr := filepath.Rel(rootResolved, resolved); relErr != nil ||
+			rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			external = append(external, name)
+			continue
+		}
 		if scanned >= validationScanSubdirCap {
 			truncated++
 			continue
@@ -132,6 +164,19 @@ func discoverValidation(dir string) validationDiscovery {
 	if unsafe > 0 {
 		disc.Notes = append(disc.Notes,
 			"另有 "+itoa(unsafe)+" 个子目录名含不安全字符未发现验证命令（防命令注入）,其模块改动需自行确认验证方式")
+	}
+	if len(external) > 0 {
+		names := external
+		if len(names) > 5 {
+			names = names[:5]
+		}
+		disc.Notes = append(disc.Notes,
+			"子目录 "+strings.Join(names, "、")+" 是指向工作区外的符号链接,未纳入验证命令发现:"+
+				"运行其 test/lint 脚本等于执行工作区外项目代码,需在该项目内自行确认后运行,其模块改动需自行确认验证方式")
+	}
+	if unresolved > 0 {
+		disc.Notes = append(disc.Notes,
+			"另有 "+itoa(unresolved)+" 个子目录符号链接不可解析未发现验证命令,其模块改动需自行确认验证方式")
 	}
 	return disc
 }
@@ -306,61 +351,103 @@ func hasWrites(m *Message) bool {
 }
 
 // validationModule 取一次验证调用所属模块(结局按模块记录、
-// 不互相覆盖的键),按真实执行目录逐层叠加规范化:
-//   - 基准是工具参数工作目录(cwd/workdir/dir),没有则根 "." ;
-//   - 命令开头连续 cd 段相对基准逐层进入(cd a && cd b = a/b,
-//     cd .. 回上一层),不再只认首个 cd、也不被 cwd 吞掉;
-//   - npm/pnpm/yarn/bun 的 --prefix/--prefix=/ -C/--dir
-//     相对当前目录叠加(cwd=web + --prefix sub = web/sub)。
-//
-// 绝对路径与相对路径的等价在结局收敛时按后缀判定
-// (modulesEquivalent),键本身保留规范化后的原形态。
+// 不互相覆盖的键):与 classifyValidation 同一份段跟踪
+// (parseValidationCommand),有验证条目取首条归属,没有取
+// 第一条非导航段的执行目录;归属不确定返回未知哨兵,不归
+// 根冒充全仓。无工作区锚点时绝对路径保持绝对形态,不与
+// 相对模块等价。
 func validationModule(c *ToolCall) string {
+	return validationModuleIn(c, "")
+}
+
+// validationModuleIn 同 validationModule,workspace 是工作区
+// 锚点:锚点内的绝对路径归一成相对模块,锚点外保持绝对。
+func validationModuleIn(c *ToolCall, workspace string) string {
 	if c == nil {
 		return "."
 	}
-	module := "."
-	if args := toolArgsMap(c); args != nil {
-		if d := argString(args, "cwd", "workdir", "workingDir", "dir"); d != "" {
-			module = normalizeValidationModule(d)
-		}
+	parsed := parseValidationCommand(c, workspace)
+	if len(parsed.entries) > 0 {
+		return parsed.entries[0].Module
 	}
-	segments, _ := splitShellSegments(shellCommandText(c))
-	for _, seg := range segments {
-		tokens := seg
-		for len(tokens) > 0 && isEnvAssignment(tokens[0]) {
-			tokens = tokens[1:]
+	if parsed.execDir.known {
+		return parsed.execDir.module
+	}
+	return validationUnknownModule
+}
+
+// anchorModule 把模块键按工作区锚点归一:绝对路径落在锚点
+// 内归一成相对模块(/repo/ada_chat + 锚点 /repo = ada_chat,
+// 与相对写法等价);落在锚点外(/tmp/ada_chat、另一
+// checkout)保持绝对,永不与本仓相对模块等价;相对路径逃出
+// 根(../other)靠锚点解析成工作区外绝对。无锚点或锚点非
+// 绝对时原样返回——绝对/相对后缀相同不算等价,宁可漏记。
+func anchorModule(module, workspace string) string {
+	if module == validationUnknownModule {
+		return module
+	}
+	module = normalizeValidationModule(module)
+	ws := normalizeValidationModule(workspace)
+	if strings.TrimSpace(workspace) == "" || !isAbsModulePath(ws) {
+		return module
+	}
+	if isAbsModulePath(module) {
+		if rel, ok := relativeModulePath(ws, module); ok {
+			return rel
 		}
-		if len(tokens) == 0 {
-			continue
-		}
-		prog := shellProgramName(tokens[0])
-		if prog == "cd" {
-			args := tokens[1:]
-			if len(args) > 0 && strings.EqualFold(args[0], "/d") {
-				args = args[1:]
-			}
-			if len(args) > 0 {
-				module = joinValidationModule(module, args[0])
-			}
-			continue
-		}
-		if prog == "npm" || prog == "pnpm" || prog == "yarn" || prog == "bun" {
-			if prefix := prefixArgOf(tokens[1:]); prefix != "" {
-				module = joinValidationModule(module, prefix)
-			}
-		}
-		break // 第一个非 cd 段就是执行段,之后的 cd 不算本调用目录
+		return module
+	}
+	if module == ".." || strings.HasPrefix(module, "../") {
+		return normalizeValidationModule(ws + "/" + module)
 	}
 	return module
 }
 
+// relativeModulePath 算 abs 相对 ws 的路径;abs 不在 ws 内
+// 返回 ok=false。Windows 盘符段大小写不敏感,其余段大小写
+// 敏感(POSIX 口径;大小写不敏感文件系统上写法不同只会
+// 漏记不会误记)。
+func relativeModulePath(ws, abs string) (string, bool) {
+	wsParts := strings.Split(strings.Trim(ws, "/"), "/")
+	absParts := strings.Split(strings.Trim(abs, "/"), "/")
+	if ws == "/" {
+		wsParts = nil
+	}
+	if len(absParts) < len(wsParts) {
+		return "", false
+	}
+	for i, p := range wsParts {
+		if strings.HasSuffix(p, ":") {
+			if !strings.EqualFold(p, absParts[i]) {
+				return "", false
+			}
+			continue
+		}
+		if p != absParts[i] {
+			return "", false
+		}
+	}
+	rel := strings.Join(absParts[len(wsParts):], "/")
+	if rel == "" {
+		return ".", true
+	}
+	return rel, true
+}
+
+// anchorFilePath 把改动文件路径按锚点归一,与作用域前缀同
+// 口径比较:锚点内绝对文件归一相对,锚点外保持绝对(本仓
+// 相对作用域覆盖不了它),相对文件原样规范化。
+func anchorFilePath(file, workspace string) string {
+	return anchorModule(strings.TrimSpace(file), workspace)
+}
+
 // prefixArgOf 取包管理器的目录参数:--prefix <dir> /
-// --prefix=<dir> / -C <dir> / --dir <dir> / --dir=<dir>。
+// --prefix=<dir> / -C <dir> / --dir <dir> / --dir=<dir> /
+// --cwd <dir>(yarn/bun)。
 func prefixArgOf(args []string) string {
 	for i, a := range args {
 		switch {
-		case a == "--prefix" || a == "-C" || a == "--dir":
+		case a == "--prefix" || a == "-C" || a == "--dir" || a == "--cwd":
 			if i+1 < len(args) {
 				return args[i+1]
 			}
@@ -368,6 +455,8 @@ func prefixArgOf(args []string) string {
 			return strings.TrimPrefix(a, "--prefix=")
 		case strings.HasPrefix(a, "--dir="):
 			return strings.TrimPrefix(a, "--dir=")
+		case strings.HasPrefix(a, "--cwd="):
+			return strings.TrimPrefix(a, "--cwd=")
 		}
 	}
 	return ""
@@ -422,25 +511,21 @@ func normalizeValidationModule(d string) string {
 	return cleaned
 }
 
-// modulesEquivalent 判定两个模块键是不是同一模块:规范化
-// 后相等,或一绝对一相对且绝对路径以相对路径为后缀段
-// (同一会话同一工作区内 /repo/ada_chat 与 ada_chat 是
-// 同一模块,失败与重跑通过不能因写法不同对不上)。根
-// 模块 "." 不与任何绝对路径等价——根通过不清子模块失败。
+// modulesEquivalent 判定两个模块键是不是同一模块:只认
+// 规范化后相等。绝对/相对后缀相同(/tmp/ada_chat 与
+// ada_chat)不算等价——那可能是另一 checkout 或临时副本,
+// 其通过不能清本仓失败;同一模块的两种写法靠工作区锚点
+// 归一后相等(anchorModule)。未知哨兵与任何模块(包括
+// 另一个未知)都不等价。根模块 "." 只与自身等价,根通过
+// 不清子模块失败。
 func modulesEquivalent(a, b string) bool {
-	a, b = normalizeValidationModule(a), normalizeValidationModule(b)
-	if a == b {
-		return true
-	}
-	if a == "." || b == "." {
+	if a == validationUnknownModule || b == validationUnknownModule {
 		return false
 	}
-	abs, rel := a, b
-	if !isAbsModulePath(abs) {
-		abs, rel = b, a
-	}
-	if !isAbsModulePath(abs) || isAbsModulePath(rel) {
-		return false
-	}
-	return strings.HasSuffix(abs, "/"+rel)
+	return normalizeValidationModule(a) == normalizeValidationModule(b)
+}
+
+// modulesEquivalentIn 先按工作区锚点归一再判等价。
+func modulesEquivalentIn(a, b, workspace string) bool {
+	return modulesEquivalent(anchorModule(a, workspace), anchorModule(b, workspace))
 }

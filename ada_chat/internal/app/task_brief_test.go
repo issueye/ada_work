@@ -42,7 +42,7 @@ func TestTaskBriefSameTopicAcrossAckPlanReport(t *testing.T) {
 	}
 	// plan 关联同一条目 id 后,汇报逐项核对同一组 id。
 	s := &Session{Todo: &Todo{Steps: []TodoStep{
-		{Content: "修退出链路", Status: "completed", Evidence: "go test ./internal/ui/ 通过", BriefRefs: []string{"A1", "D1"}},
+		{Content: "修退出链路", Status: "completed", Evidence: "go test ./... 通过", BriefRefs: []string{"A1", "D1"}},
 		{Content: "跑全量验证", Status: "completed", Evidence: "go vet ./... 通过", BriefRefs: []string{"A2"}},
 	}}}
 	m := &Message{
@@ -51,7 +51,7 @@ func TestTaskBriefSameTopicAcrossAckPlanReport(t *testing.T) {
 		Tools: []*ToolCall{
 			{Name: "edit_file", State: ToolDone, Args: `{"path":"tray.go","old":"a\nb","new":"a\nc\nd"}`},
 			{Name: "write_file", State: ToolDone, Args: `{"path":"your_files/ada-chat-windows-amd64.exe","content":"bin"}`},
-			{Name: "run_shell", State: ToolDone, Args: `{"command":"go test ./internal/ui/ -count=1"}`, Result: "ok  ada_chat/internal/ui  1.2s"},
+			{Name: "run_shell", State: ToolDone, Args: `{"command":"go test ./... -count=1"}`, Result: "ok  ada_chat/internal/ui  1.2s"},
 		},
 	}
 	r := buildExecReport(s, m, "")
@@ -77,7 +77,7 @@ func TestTaskBriefSameTopicAcrossAckPlanReport(t *testing.T) {
 	if len(r.Artifacts) != 1 || !strings.Contains(r.Artifacts[0], ".exe") {
 		t.Fatalf("产物应含交付 exe: %v", r.Artifacts)
 	}
-	if len(r.Validation) == 0 || !strings.Contains(r.Validation[0], "go test ./internal/ui/") ||
+	if len(r.Validation) == 0 || !strings.Contains(r.Validation[0], "go test ./...") ||
 		!strings.Contains(r.Validation[0], "ok") {
 		t.Fatalf("验证应含真实命令与结果: %v", r.Validation)
 	}

@@ -168,7 +168,7 @@ func ValidationFold(r *ExecReport, m *Message) (string, int, []string, bool) {
 			if strings.Contains(line, "插件自报") {
 				selfReported++
 			}
-			if strings.Contains(line, "退出码被掩盖") {
+			if isUntrustedValidationLine(line) {
 				untrusted++
 			}
 		}
@@ -180,7 +180,7 @@ func ValidationFold(r *ExecReport, m *Message) (string, int, []string, bool) {
 			}
 			return summary, ReportToneError, lines, true
 		case untrusted == len(raw):
-			return "验证未确认 · 退出码被掩盖", ReportToneAmber, lines, true
+			return "验证未确认 · 退出码被掩盖或归属不确定", ReportToneAmber, lines, true
 		case selfReported == len(raw):
 			return "插件自报 · 未经宿主核对", ReportToneAmber, lines, true
 		default:
@@ -249,7 +249,7 @@ func ReportValidationLines(r *ExecReport) []string {
 	var out []string
 	for _, line := range raw {
 		fact := strings.Contains(line, "（失败）") ||
-			strings.Contains(line, "退出码被掩盖")
+			isUntrustedValidationLine(line)
 		if !fact && SameReportLine(line, r.Conclusion) {
 			continue
 		}

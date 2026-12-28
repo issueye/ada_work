@@ -66,7 +66,7 @@ func TestBuildExecReportDedupValidationEvidence(t *testing.T) {
 			Acceptance: []BriefItem{{ID: "A1", Text: "跑验证", Kind: BriefItemValidation}}},
 		Text: "## 结论\n托盘退出残留已修复，单测全绿。后续细节略。\n\n未完成：\n- 真机验\n- 打 tag",
 		Tools: []*ToolCall{
-			{Name: "edit_file", State: ToolDone, Args: `{"path":"tray.go","old":"a","new":"b"}`},
+			{Name: "edit_file", State: ToolDone, Args: `{"path":"internal/ui/tray.go","old":"a","new":"b"}`},
 			{Name: "run_shell", State: ToolDone, Args: `{"command":"go test ./internal/ui/ -count=1"}`, Result: "ok"},
 		},
 	}

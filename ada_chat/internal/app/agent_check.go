@@ -21,13 +21,17 @@ type AgentCheck struct {
 	Failed  bool
 }
 
-// validationOutcomes 按模块+类别收敛一轮验证结局:失败只被
-// 同模块同类别的宿主可信通过清除(go vet 失败不被 go test
-// 通过掩盖、ada_go 失败不被 ada_chat 通过掩盖);掩盖退出码
-// 的完成(|| true 等)记 Untrusted,不记通过、不清失败;插件
-// 自报通过只记 SelfReportedPassed,不清失败、不算已验证,自报
-// 失败保守记失败(同模块宿主可信通过可清自报失败,宿主观察
-// 优先于插件声称)。机器人汇报与 AGENT 轻核对共用这一份。
+// validationOutcomes 按模块+类别+作用域收敛一轮验证结局:
+// 失败只被同模块同类别、作用域罩住失败范围的宿主可信通过
+// 清除(go vet 失败不被 go test 通过掩盖、ada_go 失败不被
+// ada_chat 通过掩盖、go test ./internal/app 的窄通过不清
+// go test ./... 的宽失败、/tmp/ada_chat 的通过不清本仓
+// ada_chat 失败);掩盖退出码的完成(|| true 等)、归属不
+// 确定或作用域识别不出的通过记 Untrusted,不记通过、不清
+// 失败;插件自报通过只记 SelfReportedPassed,不清失败、不算
+// 已验证,自报失败保守记失败(同模块宿主可信通过可清自报
+// 失败,宿主观察优先于插件声称)。机器人汇报与 AGENT 轻
+// 核对共用这一份。
 type validationOutcomes struct {
 	Passed             []string
 	Failed             []string
@@ -36,37 +40,54 @@ type validationOutcomes struct {
 }
 
 func turnValidationOutcomes(m *Message) validationOutcomes {
-	type key struct{ module, class string }
-	passed := map[key]string{}
-	failed := map[key]string{}
+	return turnValidationOutcomesIn(m, "")
+}
+
+// turnValidationOutcomesIn 同 turnValidationOutcomes,workspace
+// 是工作区锚点:锚点内绝对路径与相对写法同模块互清,锚点
+// 外绝对路径(/tmp/ada_chat、另一 checkout)永不清本仓失败。
+func turnValidationOutcomesIn(m *Message, workspace string) validationOutcomes {
+	type outcome struct {
+		entry validationEntry
+		label string
+	}
+	var passed, failed []outcome
 	var untrusted []string
 	var selfReported string
-	// 模块键等价清理:同一模块绝对/相对两种写法(/repo/ada_chat
-	// 与 ada_chat)是同一结局,重跑通过要清掉旧写法的失败,
-	// 不因键不规范化永久留假失败。
-	clearEquivalent := func(m map[key]string, module, class string) {
-		for k := range m {
-			if k.class == class && modulesEquivalent(k.module, module) {
-				delete(m, k)
+	addOutcome := func(list []outcome, e validationEntry, label string) []outcome {
+		for i, o := range list {
+			if o.entry.Class == e.Class && o.entry.Module == e.Module &&
+				encodeScopes(o.entry) == encodeScopes(e) {
+				list[i].label = label
+				return list
 			}
 		}
+		return append(list, outcome{e, label})
 	}
 	if m != nil {
 		for _, c := range m.Tools {
 			if c == nil || c.State == ToolRunning {
 				continue
 			}
-			vc, ok := classifyValidation(c)
+			vc, ok := classifyValidationIn(c, workspace)
 			if !ok {
 				continue
 			}
 			label := validationLabel(c)
 			if vc.Declared {
 				label += selfReportedValidationLabel(c)
-				k := key{vc.Module, vc.Classes[0]}
+				e := vc.Entries[0]
 				if c.State == ToolFailed {
-					clearEquivalent(passed, vc.Module, vc.Classes[0])
-					failed[k] = label
+					// 自报失败保守记失败;同模块宿主通过随之
+					// 不再作数(宿主通过清自报失败见下)。
+					var kept []outcome
+					for _, o := range passed {
+						if !modulesEquivalent(o.entry.Module, e.Module) {
+							kept = append(kept, o)
+						}
+					}
+					passed = kept
+					failed = addOutcome(failed, e, label)
 				} else {
 					selfReported = label
 				}
@@ -74,23 +95,46 @@ func turnValidationOutcomes(m *Message) validationOutcomes {
 			}
 			switch {
 			case c.State == ToolFailed:
-				// 复合命令失败拆不开是哪段:涉及类别保守全记
-				// 失败,逐类重跑通过才逐类清,不猜哪段挂的。
-				for _, class := range vc.Classes {
-					clearEquivalent(passed, vc.Module, class)
-					failed[key{vc.Module, class}] = label
+				// 复合命令失败拆不开是哪段:涉及条目保守全记
+				// 失败,逐条重跑通过才逐条清,不猜哪段挂的。
+				// 作用域未知的失败按模块全量记(宽失败),窄
+				// 通过罩不住不清;归属未知的失败任何通过都不
+				// 清(不知道挂在哪个模块),本轮内明示保留。
+				for _, e := range vc.Entries {
+					if e.ScopeUnknown && e.KnownDir {
+						e.Scopes = []validationScope{{Prefix: e.Module, Recursive: true}}
+						e.ScopeUnknown = false
+					}
+					var kept []outcome
+					for _, o := range passed {
+						if !(o.entry.Class == e.Class &&
+							modulesEquivalent(o.entry.Module, e.Module)) {
+							kept = append(kept, o)
+						}
+					}
+					passed = kept
+					failed = addOutcome(failed, e, label)
 				}
 			case vc.TrustedPass:
-				for _, class := range vc.Classes {
-					clearEquivalent(failed, vc.Module, class)
-					passed[key{vc.Module, class}] = label
-				}
-				// 同模块宿主可信通过清自报失败(见类型注释)。
-				for k := range failed {
-					if modulesEquivalent(k.module, vc.Module) &&
-						strings.HasPrefix(k.class, "declared:") {
-						delete(failed, k)
+				for _, e := range vc.Entries {
+					if !e.KnownDir || e.ScopeUnknown {
+						// 归属/作用域不确定的通过不记通过、不清
+						// 失败,单列明示,无验证提醒不被抑制。
+						untrusted = append(untrusted, label)
+						continue
 					}
+					var kept []outcome
+					for _, o := range failed {
+						cleared := modulesEquivalent(o.entry.Module, e.Module) &&
+							((o.entry.Class == e.Class &&
+								scopeSuperset(e.Scopes, o.entry.Scopes)) ||
+								strings.HasPrefix(o.entry.Class, "declared:"))
+						if !cleared {
+							kept = append(kept, o)
+						}
+					}
+					failed = kept
+					passed = addOutcome(passed, e, label)
 				}
 			default:
 				// 完成但退出码被掩盖:不记通过、不清失败,单列
@@ -99,58 +143,79 @@ func turnValidationOutcomes(m *Message) validationOutcomes {
 			}
 		}
 	}
-	collect := func(src map[key]string) []string {
-		keys := make([]key, 0, len(src))
-		for k := range src {
-			keys = append(keys, k)
-		}
-		sort.Slice(keys, func(i, j int) bool {
-			if keys[i].module != keys[j].module {
-				return keys[i].module < keys[j].module
+	collect := func(list []outcome) []string {
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].entry.Module != list[j].entry.Module {
+				return list[i].entry.Module < list[j].entry.Module
 			}
-			return keys[i].class < keys[j].class
+			if list[i].entry.Class != list[j].entry.Class {
+				return list[i].entry.Class < list[j].entry.Class
+			}
+			return encodeScopes(list[i].entry) < encodeScopes(list[j].entry)
 		})
 		var out []string
 		seen := map[string]bool{}
-		for _, k := range keys {
-			if !seen[src[k]] {
-				seen[src[k]] = true
-				out = append(out, src[k])
+		for _, o := range list {
+			if !seen[o.label] {
+				seen[o.label] = true
+				out = append(out, o.label)
 			}
 		}
 		return out
 	}
+	// Untrusted 去重保序:同一命令多条目不确定只明示一次。
+	var untrustedOut []string
+	seenUntrusted := map[string]bool{}
+	for _, label := range untrusted {
+		if !seenUntrusted[label] {
+			seenUntrusted[label] = true
+			untrustedOut = append(untrustedOut, label)
+		}
+	}
 	return validationOutcomes{
 		Passed: collect(passed), Failed: collect(failed),
-		Untrusted: untrusted, SelfReportedPassed: selfReported,
+		Untrusted: untrustedOut, SelfReportedPassed: selfReported,
 	}
 }
 
-// uncoveredWriteFiles 返回本轮没有被「写入之后、同模块」宿主
-// 验证覆盖的改动文件:写入前跑的验证、异模块通过、掩盖退出
-// 码的完成、插件自报都不算覆盖;同模块验证失败算已尝试(失败
-// 另行明示,不再叠加无验证提醒)。无验证提醒与契约验证条目
-// 据此判定,不被无关通过抑制。
+// uncoveredWriteFiles 返回本轮没有被「写入之后、作用域罩住
+// 改动文件」宿主验证覆盖的改动文件:写入前跑的验证、目标包
+// 不含改动文件的验证(根目录 go test ./ada_go/... 不覆盖
+// ada_chat 改动)、掩盖退出码的完成、归属/作用域不确定的
+// 通过、插件自报都不算覆盖;作用域罩住的验证失败算已尝试
+// (失败另行明示,不再叠加无验证提醒)。无验证提醒与契约
+// 验证条目据此判定,不被无关通过抑制。
 func uncoveredWriteFiles(m *Message) []string {
+	return uncoveredWriteFilesIn(m, "")
+}
+
+// uncoveredWriteFilesIn 同 uncoveredWriteFiles,workspace 是
+// 工作区锚点:绝对文件/模块路径靠锚点归一后与相对作用域
+// 比较,锚点外路径不被本仓作用域覆盖。
+func uncoveredWriteFilesIn(m *Message, workspace string) []string {
 	if m == nil {
 		return nil
 	}
 	type attempt struct {
-		idx    int
-		module string
+		idx   int
+		entry validationEntry
 	}
 	var attempts []attempt
 	for i, c := range m.Tools {
 		if c == nil || c.State == ToolRunning {
 			continue
 		}
-		vc, ok := classifyValidation(c)
+		vc, ok := classifyValidationIn(c, workspace)
 		if !ok || vc.Declared {
 			continue
 		}
 		// 可信通过与失败都是真实尝试;掩盖退出码的完成不是。
+		// 归属/作用域不确定的条目作用域为空,天然罩不住任何
+		// 文件,不必特判。
 		if c.State == ToolFailed || vc.TrustedPass {
-			attempts = append(attempts, attempt{i, vc.Module})
+			for _, e := range vc.Entries {
+				attempts = append(attempts, attempt{i, e})
+			}
 		}
 	}
 	seen := map[string]bool{}
@@ -166,12 +231,16 @@ func uncoveredWriteFiles(m *Message) []string {
 		if sw := shellWritesOf(c); len(sw.Files) > 0 || sw.Unknown {
 			files = append(files, sw.Files...)
 			if sw.Unknown {
-				// 目标识别不全的 shell 写入:同模块(或根模块)
-				// 验证尝试才算覆盖,不被异模块通过掩盖。
+				// 目标识别不全的 shell 写入:写入后验证的
+				// 作用域罩住写入目录才算覆盖(根目录 go test
+				// ./ada_go/... 罩不住 ada_chat 里的 shell
+				// 写入),不被异模块通过掩盖。
+				writeModule := validationModuleIn(c, workspace)
 				covered := false
 				for _, a := range attempts {
-					if a.idx > i && (a.module == "." ||
-						modulesEquivalent(a.module, validationModule(c))) {
+					if a.idx > i && a.entry.KnownDir && !a.entry.ScopeUnknown &&
+						writeModule != validationUnknownModule &&
+						scopeCoversModule(a.entry.Scopes, writeModule) {
 						covered = true
 						break
 					}
@@ -184,9 +253,11 @@ func uncoveredWriteFiles(m *Message) []string {
 			}
 		}
 		for _, f := range files {
+			anchored := anchorFilePath(f, workspace)
 			covered := false
 			for _, a := range attempts {
-				if a.idx > i && validationCoversFile(a.module, f) {
+				if a.idx > i && a.entry.KnownDir && !a.entry.ScopeUnknown &&
+					scopesCoverFile(a.entry.Scopes, anchored) {
 					covered = true
 					break
 				}
@@ -200,38 +271,33 @@ func uncoveredWriteFiles(m *Message) []string {
 	return out
 }
 
-// validationCoversFile 判定某模块的验证是否覆盖某改动文件:
-// 根模块验证(./... 等)按覆盖全仓记;命名模块只覆盖路径中
-// 含该模块目录段的文件(ada_go 的验证不覆盖 ada_chat 的
-// 改动,反之亦然)。模块是绝对路径而文件是相对路径时认末段
-// 目录名对文件首段;其余对不上不猜覆盖。
-func validationCoversFile(module, file string) bool {
-	module = normalizeValidationModule(module)
-	if module == "." {
-		return true
-	}
-	file = strings.ReplaceAll(strings.TrimSpace(file), "\\", "/")
-	fileParts := strings.Split(strings.Trim(file, "/"), "/")
-	modParts := strings.Split(strings.Trim(module, "/"), "/")
-	// 模块段作为连续路径段出现在文件路径里即覆盖。
-	for i := 0; i+len(modParts) <= len(fileParts); i++ {
-		match := true
-		for j, p := range modParts {
-			if fileParts[i+j] != p {
-				match = false
-				break
-			}
-		}
-		if match {
+// scopeCoversModule 判定作用域是否罩住一个模块目录(shell
+// 未知写入的覆盖判定):递归作用域罩住其下模块,非递归
+// 作用域只罩住同目录模块。
+func scopeCoversModule(scopes []validationScope, module string) bool {
+	for _, s := range scopes {
+		if scopeContains(s, validationScope{Prefix: module, Recursive: true}) {
 			return true
 		}
 	}
-	// 绝对模块路径 vs 相对文件路径:末段对首段。
-	if strings.HasPrefix(module, "/") && len(fileParts) > 0 &&
-		fileParts[0] == modParts[len(modParts)-1] {
-		return true
-	}
 	return false
+}
+
+// validationWorkspace 取会话对应的工作区锚点:机器人有效
+// 工作区优先,退回 App 最近工作区;都没有返回空(绝对/相对
+// 不等价,漏记方向)。
+func (a *App) validationWorkspace(s *Session) string {
+	if a == nil {
+		return ""
+	}
+	if s != nil {
+		if b := a.BotByID(s.BotID); b != nil {
+			if ws := a.EffectiveWorkspace(b); ws != "" {
+				return ws
+			}
+		}
+	}
+	return a.Workspace
 }
 
 // AgentTurnCheck 判定一轮 AGENT 轮次要不要出轻核对行：模式
@@ -252,7 +318,7 @@ func (a *App) AgentTurnCheck(s *Session, m *Message) *AgentCheck {
 	var lines []string
 	failed := false
 
-	outcomes := turnValidationOutcomes(m)
+	outcomes := turnValidationOutcomesIn(m, a.validationWorkspace(s))
 	if len(outcomes.Failed) > 0 {
 		failed = true
 		summary = append(summary, fmt.Sprintf("验证失败 %d 项", len(outcomes.Failed)))
@@ -263,7 +329,7 @@ func (a *App) AgentTurnCheck(s *Session, m *Message) *AgentCheck {
 	// 无验证提醒按未覆盖改动判定:写入前/异模块/掩盖退出码的
 	// 通过不抑制;与另一模块的验证失败可并存(失败模块的改动
 	// 已算尝试,不重复报无验证)。
-	if uncovered := uncoveredWriteFiles(m); len(uncovered) > 0 {
+	if uncovered := uncoveredWriteFilesIn(m, a.validationWorkspace(s)); len(uncovered) > 0 {
 		summary = append(summary, "有写入无验证")
 		line := fmt.Sprintf("改动 %d 个文件（%s）无验证记录：写入后未跑对应模块验证命令，改动未经测试确认",
 			len(uncovered), Clip(strings.Join(uncovered, "、"), 120))
@@ -272,7 +338,7 @@ func (a *App) AgentTurnCheck(s *Session, m *Message) *AgentCheck {
 			line = fmt.Sprintf("改动 %d 个文件（%s）无宿主验证记录：仅有插件自报验证，未经宿主核对，改动未经测试确认",
 				len(uncovered), Clip(strings.Join(uncovered, "、"), 120))
 		case len(outcomes.Untrusted) > 0:
-			line = fmt.Sprintf("改动 %d 个文件（%s）无验证记录：验证命令退出码被掩盖（|| true 等），完成不证明通过，改动未经测试确认",
+			line = fmt.Sprintf("改动 %d 个文件（%s）无验证记录：验证未确认（退出码被掩盖或归属/作用域不确定），完成不证明通过，改动未经测试确认",
 				len(uncovered), Clip(strings.Join(uncovered, "、"), 120))
 		}
 		lines = append(lines, line)

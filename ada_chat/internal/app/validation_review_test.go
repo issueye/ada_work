@@ -34,22 +34,27 @@ func TestValidationModuleNormalization(t *testing.T) {
 			t.Fatalf("模块规范化 %s: got %q want %q", tc.args, got, tc.want)
 		}
 	}
-	// 绝对/相对等价,根不等价于子模块。
-	if !modulesEquivalent("/repo/ada_chat", "ada_chat") ||
-		!modulesEquivalent("ada_chat/internal", "/repo/ada_chat/internal") ||
-		modulesEquivalent(".", "/repo") ||
-		modulesEquivalent("/repo/ada_chat", "ada_go") ||
+	// 绝对/相对只在工作区锚点内等价(赵云复核残余批2):
+	// 无锚点时后缀相同不算等价,/tmp/ada_chat 可能是另一
+	// checkout;有锚点 /repo 时 /repo/ada_chat 与 ada_chat
+	// 同模块,锚点外 /tmp/ada_chat 仍不等价。根不等价于子模块。
+	if modulesEquivalent("/repo/ada_chat", "ada_chat") ||
+		!modulesEquivalentIn("/repo/ada_chat", "ada_chat", "/repo") ||
+		!modulesEquivalentIn("ada_chat/internal", "/repo/ada_chat/internal", "/repo") ||
+		modulesEquivalentIn("/tmp/ada_chat", "ada_chat", "/repo") ||
+		modulesEquivalentIn(".", "/repo/ada_chat", "/repo") ||
+		modulesEquivalentIn("/repo/ada_chat", "ada_go", "/repo") ||
 		modulesEquivalent("ada_chat", "ada_go") {
 		t.Fatal("模块等价判定不对")
 	}
-	// 失败用绝对写法、重跑通过用相对写法:同一模块清失败。
+	// 失败用锚点内绝对写法、重跑通过用相对写法:同一模块清失败。
 	m := &Message{Tools: []*ToolCall{
 		{Name: "run_shell", State: ToolFailed,
 			Args: `{"command":"go test ./...","cwd":"/repo/ada_chat"}`, Result: "fail"},
 		{Name: "run_shell", State: ToolDone,
 			Args: `{"command":"cd ada_chat && go test ./..."}`, Result: "ok"},
 	}}
-	out := turnValidationOutcomes(m)
+	out := turnValidationOutcomesIn(m, "/repo")
 	if len(out.Failed) != 0 || len(out.Passed) != 1 {
 		t.Fatalf("绝对/相对同模块重跑通过应清失败: %+v", out)
 	}
