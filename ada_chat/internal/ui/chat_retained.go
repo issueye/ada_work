@@ -291,7 +291,7 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 	case u.robotTurn(sess, m):
 		// 批1 极简:对话区只先回复(执行中)/状态一行/结论+
 		// 待办+风险;过程/核对/验证/用量不折进对话快照,
-		// 全量在检查器运行页签的轮次详情弹窗按轮次查看。
+		// 全量在检查器运行页签的轮次详情下钻按轮次查看。
 		row.Mode = "robot"
 		row.Ack = strings.TrimSpace(m.Ack)
 		row.BubbleLines = u.robotBubbleLines(m)

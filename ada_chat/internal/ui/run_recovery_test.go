@@ -103,7 +103,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 		uiShot(t, tt, tc.name)
 	}
 
-	// 弹窗运行记录与恢复提示同一事件源。
+	// 下钻运行记录与恢复提示同一事件源。
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	openDetailViaInspector(t, tt)
@@ -116,9 +116,18 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 		"一键恢复",
 	} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("弹窗运行记录应显示 %q,实际: %q", want, texts)
+			t.Fatalf("下钻运行记录应显示 %q,实际: %q", want, texts)
 		}
 	}
+	// 下钻单栏运行记录先展开折叠段,再展开明细。
+	tt.Scroll(1100, 450, 0, 800)
+	tt.Frame()
+	if err := tt.Click("展开运行记录"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Scroll(1100, 450, 0, 400)
+	tt.Frame()
 	if err := tt.Click("运行记录展开 ›"); err != nil {
 		t.Fatal(err)
 	}
@@ -128,14 +137,14 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 		"已完成写入恢复时跳过不重复", "login.go", "决定：审批通过",
 	} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("弹窗运行记录展开应显示 %q,实际: %q", want, texts)
+			t.Fatalf("下钻运行记录展开应显示 %q,实际: %q", want, texts)
 		}
 	}
 	if strings.Contains(texts, "w-0123456789abcdef") || strings.Contains(texts, "幂等键") {
-		t.Fatalf("弹窗运行记录不应露幂等键原文: %q", texts)
+		t.Fatalf("下钻运行记录不应露幂等键原文: %q", texts)
 	}
 	uiShot(t, tt, "bg-run-recovery.png")
-	if err := tt.Click("关闭"); err != nil {
+	if err := tt.Click("‹ 返回运行"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

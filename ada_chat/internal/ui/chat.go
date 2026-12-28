@@ -331,7 +331,7 @@ func noTurnOutput(m *app.Message) bool {
 }
 
 // processSummaryLabel 只供 AGENT 轮次折叠行;机器人轮次
-// 批1 后对话区无过程行,全量过程在详情弹窗。
+// 批1 后对话区无过程行,全量过程在检查器详情下钻。
 func processSummaryLabel(m *app.Message) string {
 	label := "已完成"
 	if m.Failed {

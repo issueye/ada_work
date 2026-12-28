@@ -57,7 +57,9 @@ func TestRobotExecModeUI(t *testing.T) {
 		tt.Advance(200 * time.Millisecond)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		for _, want := range []string{"机器人模式", "目标：修托盘退出", "交付：", "验收：", "后台运行中", "子代理 2 活跃", "安全护栏", "需要你回答"} {
+		// 状态行批3收敛为后台规模一行,不再报子代理名字
+		// (名字在检查器运行页签子代理段)。
+		for _, want := range []string{"机器人模式", "目标：修托盘退出", "交付：", "验收：", "后台运行中", "子代理 2 活跃", "需要你回答"} {
 			if !strings.Contains(texts, want) {
 				t.Fatalf("%s 应显示 %q,实际: %q", tc.name, want, texts)
 			}
@@ -120,10 +122,10 @@ func TestRobotExecModeUI(t *testing.T) {
 	}
 	for _, notWant := range []string{"无可追溯证据", "无验证记录", "空段"} {
 		if strings.Contains(texts, notWant) {
-			t.Fatalf("详情弹窗不应显示 %q,实际: %q", notWant, texts)
+			t.Fatalf("详情下钻不应显示 %q,实际: %q", notWant, texts)
 		}
 	}
-	// 点展开契约核对:弹窗内展开逐项证据,不再套弹窗。
+	// 点展开契约核对:下钻内展开逐项证据,不弹窗。
 	if err := tt.Click("展开契约核对"); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +135,7 @@ func TestRobotExecModeUI(t *testing.T) {
 		!strings.Contains(texts, "未核对 A1") {
 		t.Fatalf("展开后应显示逐项核对: %q", texts)
 	}
-	if err := tt.Click("关闭"); err != nil {
+	if err := tt.Click("‹ 返回运行"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

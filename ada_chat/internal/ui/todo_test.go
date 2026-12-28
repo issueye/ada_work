@@ -84,9 +84,9 @@ func TestTodoPanel(t *testing.T) {
 	shot(t, tt, "todo-panel.png")
 }
 
-// TestTodoPanelCollapses 守住任务卡的折叠:展开时卡内完整
-// 列表与宿主计划段同显步骤(各一份);点标题行收起后卡只
-// 保留一枚图标(宿主计划段仍在);再点图标展开。
+// TestTodoPanelCollapses 守住任务卡的折叠与批3去重:展开
+// 时步骤只由卡呈现一份(宿主不重复);点标题行收起后卡只
+// 保留一枚图标(计划段头进度仍在);再点图标展开。
 func TestTodoPanelCollapses(t *testing.T) {
 	a := baseApp(t)
 	a.Sessions[0].Todo = &app.Todo{
@@ -103,9 +103,9 @@ func TestTodoPanelCollapses(t *testing.T) {
 	tt.Frame()
 	openInspectorRunTab(t, tt)
 	waitText(t, tt, "任务")
-	// 宿主计划段一份 + 任务卡一份。
-	if n := countText(tt, "跑测试"); n != 2 {
-		t.Fatalf("展开时步骤应宿主+卡各一份,实际 %d: %v", n, tt.Texts())
+	// 去重:步骤只由任务卡呈现一份。
+	if n := countText(tt, "跑测试"); n != 1 {
+		t.Fatalf("展开时步骤应只一份,实际 %d: %v", n, tt.Texts())
 	}
 
 	if err := tt.Click("任务"); err != nil {
@@ -116,9 +116,12 @@ func TestTodoPanelCollapses(t *testing.T) {
 	if n := countText(tt, "任务"); n != 0 {
 		t.Fatalf("折叠后卡标题应消失,只留图标: %v", tt.Texts())
 	}
-	if n := countText(tt, "跑测试"); n != 1 {
-		t.Fatalf("折叠后只应剩宿主计划段一份步骤,实际 %d: %v",
+	if n := countText(tt, "跑测试"); n != 0 {
+		t.Fatalf("折叠后步骤应随卡收起(段头进度仍在),实际 %d: %v",
 			n, tt.Texts())
+	}
+	if _, ok := tt.Find("计划任务"); !ok {
+		t.Fatalf("折叠后计划段头应在: %v", tt.Texts())
 	}
 	shot(t, tt, "todo-collapsed.png")
 
@@ -126,7 +129,7 @@ func TestTodoPanelCollapses(t *testing.T) {
 		t.Fatalf("点折叠图标展开失败: %v", err)
 	}
 	waitText(t, tt, "任务")
-	if n := countText(tt, "跑测试"); n != 2 {
-		t.Fatalf("再展开应恢复卡内列表,实际 %d: %v", n, tt.Texts())
+	if n := countText(tt, "跑测试"); n != 1 {
+		t.Fatalf("再展开应恢复卡内列表一份,实际 %d: %v", n, tt.Texts())
 	}
 }
