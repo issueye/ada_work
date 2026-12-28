@@ -269,8 +269,11 @@ func AssignStepIDs(next, prev Plan) Plan {
 		}
 		prevs = append(prevs, prevStep{step: st, id: id})
 	}
-	// 同内容多步重排时不能按先来后到交换身份(评审低 12):
-	// 内容相同候选里按状态/证据/验收/引用/优先级吻合度挑。
+	// 同内容多步重排时不能交换身份(评审低 12,复核残余批4):
+	// 按状态/证据/验收/引用/优先级吻合度做全局最优匹配,
+	// 不是逐行贪心——贪心首步会抢走次步唯一全吻合的旧步。
+	// 权重=基础分(同内容宁可继承不发新号)+吻合度大权重
+	// -位置位移惩罚(全同多步保持相对顺序)。
 	score := func(a, b Step) int {
 		n := 0
 		if a.Status == b.Status {
@@ -290,25 +293,58 @@ func AssignStepIDs(next, prev Plan) Plan {
 		}
 		return n
 	}
-	for i := range next.Steps {
-		if strings.TrimSpace(next.Steps[i].ID) != "" {
-			continue
-		}
-		content := strings.TrimSpace(next.Steps[i].Content)
-		inherited := ""
-		best, bestScore := -1, -1
-		for j := range prevs {
-			if prevs[j].taken || strings.TrimSpace(prevs[j].step.Content) != content || used[prevs[j].id] {
+	inheritedByIndex := map[int]string{}
+	{
+		groups := map[string][]int{}
+		var groupOrder []string
+		for i := range next.Steps {
+			if next.Steps[i].ID != "" {
 				continue
 			}
-			if sc := score(prevs[j].step, next.Steps[i]); sc > bestScore {
-				best, bestScore = j, sc
+			c := strings.TrimSpace(next.Steps[i].Content)
+			if _, ok := groups[c]; !ok {
+				groupOrder = append(groupOrder, c)
+			}
+			groups[c] = append(groups[c], i)
+		}
+		for _, content := range groupOrder {
+			rows := groups[content]
+			var cols []int
+			for j := range prevs {
+				if !prevs[j].taken && strings.TrimSpace(prevs[j].step.Content) == content &&
+					!used[prevs[j].id] {
+					cols = append(cols, j)
+				}
+			}
+			if len(cols) == 0 {
+				continue
+			}
+			weights := make([][]int64, len(rows))
+			for ri, i := range rows {
+				weights[ri] = make([]int64, len(cols))
+				for cj, j := range cols {
+					disp := i - j
+					if disp < 0 {
+						disp = -disp
+					}
+					weights[ri][cj] = 500000 +
+						int64(score(prevs[j].step, next.Steps[i]))*1000000 -
+						int64(disp)*100 - int64(j)
+				}
+			}
+			for ri, cj := range optimalStepMatch(weights) {
+				if cj >= 0 {
+					prevs[cols[cj]].taken = true
+					inheritedByIndex[rows[ri]] = prevs[cols[cj]].id
+				}
 			}
 		}
-		if best >= 0 {
-			prevs[best].taken = true
-			inherited = prevs[best].id
+	}
+	for i := range next.Steps {
+		if next.Steps[i].ID != "" {
+			continue
 		}
+		inherited := inheritedByIndex[i]
 		if inherited == "" {
 			for {
 				maxN++
@@ -325,6 +361,96 @@ func AssignStepIDs(next, prev Plan) Plan {
 		next.NextStepSeq = maxN + 1
 	}
 	return next
+}
+
+// optimalStepMatch 求权重矩阵的全局最优指派(匈牙利算法,
+// 步数 ≤50,O(n³) 足够):返回每行匹配的列号,无匹配为 -1。
+// 贪心逐行挑最高分会交换身份(首行抢走次行唯一全吻合的旧
+// 步),全局最优保证总吻合度最高;权重里的位置惩罚让全同
+// 多步保持相对顺序,身份稳定。
+func optimalStepMatch(weights [][]int64) []int {
+	rows := len(weights)
+	if rows == 0 {
+		return nil
+	}
+	cols := len(weights[0])
+	n := rows
+	if cols > n {
+		n = cols
+	}
+	// 补成方阵:虚拟行/列权重 0,真实匹配权重恒正(见调用方
+	// 基础分),宁可匹配同内容旧步也不发新号。
+	var maxW int64
+	for _, row := range weights {
+		for _, w := range row {
+			if w > maxW {
+				maxW = w
+			}
+		}
+	}
+	cost := func(i, j int) int64 { // 1-indexed
+		if i > rows || j > cols {
+			return maxW
+		}
+		return maxW - weights[i-1][j-1]
+	}
+	const inf = int64(1) << 60
+	u := make([]int64, n+1)
+	v := make([]int64, n+1)
+	p := make([]int, n+1)   // p[j]=与列 j 匹配的行
+	way := make([]int, n+1) // 增广路径回溯
+	for i := 1; i <= n; i++ {
+		p[0] = i
+		j0 := 0
+		minv := make([]int64, n+1)
+		usedCol := make([]bool, n+1)
+		for j := range minv {
+			minv[j] = inf
+		}
+		for {
+			usedCol[j0] = true
+			i0, delta, j1 := p[j0], inf, 0
+			for j := 1; j <= n; j++ {
+				if usedCol[j] {
+					continue
+				}
+				cur := cost(i0, j) - u[i0] - v[j]
+				if cur < minv[j] {
+					minv[j], way[j] = cur, j0
+				}
+				if minv[j] < delta {
+					delta, j1 = minv[j], j
+				}
+			}
+			for j := 0; j <= n; j++ {
+				if usedCol[j] {
+					u[p[j]] += delta
+					v[j] -= delta
+				} else {
+					minv[j] -= delta
+				}
+			}
+			j0 = j1
+			if p[j0] == 0 {
+				break
+			}
+		}
+		for j0 != 0 {
+			j1 := way[j0]
+			p[j0] = p[j1]
+			j0 = j1
+		}
+	}
+	out := make([]int, rows)
+	for i := range out {
+		out[i] = -1
+	}
+	for j := 1; j <= cols; j++ {
+		if p[j] >= 1 && p[j] <= rows {
+			out[p[j]-1] = j - 1
+		}
+	}
+	return out
 }
 
 // Text 把计划渲染成模型可读文本:状态用 [ ]/[~]/[!]/[x] 标记,高优先级额外标注。

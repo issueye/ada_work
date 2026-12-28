@@ -462,21 +462,13 @@ func sameReportText(a, b string) bool {
 
 var reportTodoMarker = regexp.MustCompile(`(?:待办|待处理|后续待办|未完成)\s*[:：]\s*`)
 
-// todoEnumeratorRe 只剥列表编号:「1. / 2、/ (3) / - 」这类
-// 编号后跟分隔符的才算编号;「2026年发布」数字后是正文,
-// 不是编号,不能剥成「年发布」。
-var todoEnumeratorRe = regexp.MustCompile(`^\s*(?:[-*•·]\s*)?(?:\(\d{1,3}\)\s*|\d{1,3}\s*[.、)）:：]\s*)?`)
-
 // isTodoListLine 报告一行是不是列表条目行(项目符号/编号开头)。
+// 编号判定与契约列表同口径(stripBriefListMarker):小数与
+// 时刻不是编号,「3.5倍提升」「12:30前复测」不剥正文数字
+// (复核残余批4 低项)。
 func isTodoListLine(line string) bool {
-	t := strings.TrimSpace(line)
-	if strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") ||
-		strings.HasPrefix(t, "•") || strings.HasPrefix(t, "· ") {
-		return true
-	}
-	loc := todoEnumeratorRe.FindStringIndex(t)
-	return loc != nil && loc[1] > 0 && strings.TrimSpace(t[:loc[1]]) != "" &&
-		(t[0] == '(' || (t[0] >= '0' && t[0] <= '9'))
+	_, ok := stripBriefListMarker(line)
+	return ok
 }
 
 // todoMarkerItems 取行内待办标记后的内容:标记必须在行首或
@@ -511,20 +503,24 @@ func todoMarkerItems(line string) (string, bool) {
 
 // extractReportTodos 从最终正文抽待办:「待办 …」行、未完成/待办
 // 段下的条目行,按、·；;拆项。只抽模型明写的待办,不猜。
-// 段边界:空行、任意标题行、其它段名都结束待办段;段内已
-// 出现列表条目后,普通段落行视为下一段正文,不串进待办。
+// 段边界:空行、任意标题行、其它段名都结束待办段;列表条目
+// 或纯段落首行之后,普通段落行视为下一段正文,不串进待办。
 func extractReportTodos(text string) []string {
 	var out []string
 	inTodoSection := false
 	sectionHasList := false
+	sectionParaDone := false
 	sectionStartItems := 0
 	addItems := func(raw string) {
 		raw = strings.TrimSpace(strings.Trim(raw, "。)）"))
 		for _, item := range strings.FieldsFunc(raw, func(r rune) bool {
 			return r == '、' || r == '·' || r == '；' || r == ';'
 		}) {
-			item = strings.TrimSpace(todoEnumeratorRe.ReplaceAllString(
-				strings.TrimSpace(item), ""))
+			if stripped, ok := stripBriefListMarker(item); ok {
+				item = stripped
+			} else {
+				item = strings.TrimSpace(item)
+			}
 			item = strings.TrimSpace(strings.Trim(item, "*"))
 			if item == "" || item == "无" || item == "无记录" || item == "暂无" ||
 				len([]rune(item)) < 2 {
@@ -539,19 +535,20 @@ func extractReportTodos(text string) []string {
 			// 空行结束已抽到条目的待办段;段名后紧跟空行再
 			// 列条目的写法不误杀(还没抽到条目时保持段内)。
 			if len(out) > sectionStartItems {
-				inTodoSection, sectionHasList = false, false
+				inTodoSection, sectionHasList, sectionParaDone = false, false, false
 			}
 			continue
 		}
 		if strings.HasPrefix(trimmed, "#") {
 			// 任意 markdown 标题都结束上一段;标题本身是待办
 			// 段名时由下面 label 分支重新开段。
-			inTodoSection, sectionHasList = false, false
+			inTodoSection, sectionHasList, sectionParaDone = false, false, false
 		}
 		body, label := stripReportLabel(trimmed)
 		switch label {
 		case "待办", "待处理", "未完成", "后续":
 			inTodoSection, sectionHasList = true, false
+			sectionParaDone = body != ""
 			sectionStartItems = len(out)
 			if body != "" {
 				addItems(body)
@@ -560,7 +557,7 @@ func extractReportTodos(text string) []string {
 		case "":
 			// 无标签行:段内条目或行内待办标记。
 		default:
-			inTodoSection, sectionHasList = false, false
+			inTodoSection, sectionHasList, sectionParaDone = false, false, false
 			continue
 		}
 		if rest, ok := strings.CutPrefix(trimmed, "待办 "); ok {
@@ -575,11 +572,14 @@ func extractReportTodos(text string) []string {
 			if isTodoListLine(trimmed) {
 				sectionHasList = true
 				addItems(trimmed)
-			} else if !sectionHasList {
+			} else if !sectionHasList && !sectionParaDone {
+				// 纯段落待办只取首行:后续段落行是正文
+				// 说明,整段串进待办是误报(批4 低项)。
+				sectionParaDone = true
 				addItems(trimmed)
 			} else {
-				// 列表之后的普通段落是下一段正文,不串段。
-				inTodoSection, sectionHasList = false, false
+				// 列表/首段之后的普通段落是下一段正文,不串段。
+				inTodoSection, sectionHasList, sectionParaDone = false, false, false
 			}
 		}
 	}

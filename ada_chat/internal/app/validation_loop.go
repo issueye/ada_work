@@ -330,19 +330,20 @@ func validationPreamble(dir string) string {
 	return b.String()
 }
 
-// hasWrites 判断本轮是否有成功的写入:写入类工具或 shell
-// 真改了文件都算,不只统计写入工具。
+// hasWrites 判断本轮是否有写入:成功的写入类工具,或 shell
+// 真改了文件(含失败 shell 已发生的写入)都算。
 func hasWrites(m *Message) bool {
 	if m == nil {
 		return false
 	}
 	for _, c := range m.Tools {
-		if c == nil || c.State != ToolDone {
+		if c == nil {
 			continue
 		}
-		if isWriteTool(c) {
+		if c.State == ToolDone && isWriteTool(c) {
 			return true
 		}
+		// 失败 shell 已发生的写入同样需要验证覆盖(批4)。
 		if sw := shellWritesOf(c); len(sw.Files) > 0 || sw.Unknown {
 			return true
 		}

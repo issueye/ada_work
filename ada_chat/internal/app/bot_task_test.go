@@ -221,7 +221,7 @@ func TestBotTaskAssignBriefRefs(t *testing.T) {
 		}},
 	}})
 	task, err := a.BotTaskAssignFull(leader.ID, member.ID, "修登录页", "统一错误码", "", false, nil,
-		BotTaskAssignOptions{BriefRefs: []string{"a1", "D1", "A1"}})
+		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"a1", "D1", "A1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestBotTaskAssignBriefRefs(t *testing.T) {
 	}
 	before := len(a.Tasks)
 	if _, err := a.BotTaskAssignFull(leader.ID, member.ID, "坏引用", "x", "", false, nil,
-		BotTaskAssignOptions{BriefRefs: []string{"bogus"}}); err == nil ||
+		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"bogus"}}); err == nil ||
 		!strings.Contains(err.Error(), "briefRefs") {
 		t.Fatalf("形态不对的 briefRefs 应报错: %v", err)
 	}

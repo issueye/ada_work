@@ -104,6 +104,26 @@ func TestPlanStepIDHighWaterAndBriefRefCanonical(t *testing.T) {
 	if reorder.Steps[0].ID != "s2" || reorder.Steps[1].ID != "s1" {
 		t.Fatalf("同内容重排不应交换身份: %+v", reorder.Steps)
 	}
+	// 复核残余批4 贪心反例:首步与 s1 吻合 3、s2 吻合 2,
+	// 次步与 s1 全吻合、s2 全不吻合;全局最优首步 s2、次步
+	// s1,贪心会交换身份。
+	optimal := plan.AssignStepIDs(plan.Plan{Steps: []plan.Step{
+		{Content: "测试", Status: plan.StatusCompleted,
+			Evidence: "go test 通过", Acceptance: "全绿",
+			Priority: plan.PriorityLow},
+		{Content: "测试", Status: plan.StatusCompleted,
+			Evidence: "go test 通过", Acceptance: "全绿",
+			BriefRefs: []string{"D1"}, Priority: plan.PriorityHigh},
+	}}, plan.Plan{Steps: []plan.Step{
+		{ID: "s1", Content: "测试", Status: plan.StatusCompleted,
+			Evidence: "go test 通过", Acceptance: "全绿",
+			BriefRefs: []string{"D1"}, Priority: plan.PriorityHigh},
+		{ID: "s2", Content: "测试", Status: plan.StatusPending,
+			Priority: plan.PriorityLow},
+	}})
+	if optimal.Steps[0].ID != "s2" || optimal.Steps[1].ID != "s1" {
+		t.Fatalf("同内容应全局最优匹配不交换身份: %+v", optimal.Steps)
+	}
 	p, err := plan.Normalize(plan.Plan{Steps: []plan.Step{
 		{Content: "a", BriefRefs: []string{"A01", "a1", "D02"}},
 	}})

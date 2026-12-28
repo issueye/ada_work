@@ -221,11 +221,11 @@ func uncoveredWriteFilesIn(m *Message, workspace string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for i, c := range m.Tools {
-		if c == nil || c.State != ToolDone {
+		if c == nil || (c.State != ToolDone && c.State != ToolFailed) {
 			continue
 		}
 		var files []string
-		if isWriteTool(c) {
+		if c.State == ToolDone && isWriteTool(c) {
 			files = toolChangedFiles(c)
 		}
 		if sw := shellWritesOf(c); len(sw.Files) > 0 || sw.Unknown {

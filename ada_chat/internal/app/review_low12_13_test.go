@@ -84,26 +84,26 @@ func TestBotTaskBriefRefsDanglingSupersededIdempotent(t *testing.T) {
 		}},
 	}})
 	if _, err := a.BotTaskAssignFull(leader.ID, member.ID, "悬空", "x", "", false, nil,
-		BotTaskAssignOptions{BriefRefs: []string{"A9"}}); err == nil || !strings.Contains(err.Error(), "不存在") {
+		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"A9"}}); err == nil || !strings.Contains(err.Error(), "不存在") {
 		t.Fatalf("悬空 briefRefs 应报错: %v", err)
 	}
 	if _, err := a.BotTaskAssignFull(leader.ID, member.ID, "已取代", "x", "", false, nil,
-		BotTaskAssignOptions{BriefRefs: []string{"A1"}}); err == nil || !strings.Contains(err.Error(), "已被取代") {
+		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"A1"}}); err == nil || !strings.Contains(err.Error(), "已被取代") {
 		t.Fatalf("已取代 briefRefs 应报错: %v", err)
 	}
 	task, err := a.BotTaskAssignFull(leader.ID, member.ID, "正常", "x", "k-refs", false, nil,
-		BotTaskAssignOptions{BriefRefs: []string{"A02"}})
+		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"A02"}})
 	if err != nil || len(task.BriefRefs) != 1 || task.BriefRefs[0] != "A2" {
 		t.Fatalf("A02 应归一 A2 派单: %+v %v", task, err)
 	}
 	// 同幂等键同 refs 返回原任务;不同 refs 明示拒绝不静默丢。
 	again, err := a.BotTaskAssignFull(leader.ID, member.ID, "正常", "x", "k-refs", false, nil,
-		BotTaskAssignOptions{BriefRefs: []string{"A2"}})
+		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"A2"}})
 	if err != nil || again.ID != task.ID {
 		t.Fatalf("同键同 refs 应幂等: %+v %v", again, err)
 	}
 	if _, err := a.BotTaskAssignFull(leader.ID, member.ID, "正常", "x", "k-refs", false, nil,
-		BotTaskAssignOptions{BriefRefs: []string{"D1"}}); err == nil || !strings.Contains(err.Error(), "幂等键") {
+		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"D1"}}); err == nil || !strings.Contains(err.Error(), "幂等键") {
 		t.Fatalf("同键不同 refs 应明示拒绝: %v", err)
 	}
 	if _, err := a.BotTaskAssignFull(leader.ID, member.ID, "正常", "x", "k-refs", false, nil,

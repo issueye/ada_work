@@ -45,8 +45,9 @@ type BotTaskAssignOptions struct {
 	// 最多 8 个):落盘进 BotTask,成员 prompt 与列表呈现。
 	BriefRefs []string
 	// OriginSessionID 是 leader 派单所在会话:briefRefs 悬空/
-	// 已取代对照该会话最新契约校验(评审低 12);0 时退回
-	// leader 名下最新契约。
+	// 已取代只对照该会话当前契约校验(评审低 12,复核残余
+	// 批4);不借其它会话或本会话历史契约,0/无当前契约时
+	// 带 briefRefs 直接报错。
 	OriginSessionID int
 }
 
@@ -245,47 +246,38 @@ func sameBriefRefs(a, b []string) bool {
 	return true
 }
 
-// leaderBriefFor 取 leader 派单契约:优先 origin 会话里最新
-// 一条带契约的消息,origin 未给/无契约时退回 leader 名下
-// 非任务会话里最新契约(按消息时刻)。都没有返回 nil。
+// leaderBriefFor 取 leader 派单的当前契约(复核残余批4):
+// 只认 origin 会话当前一轮的契约——会话末条助手消息带契约,
+// 或生成中的助手消息带契约(其后只有 steer 用户消息)。不借
+// 其它会话的契约,也不借本会话历史轮次的最新契约:新轮次
+// 无契约(AGENT/纯答复)时借旧契约校验会让断链冒充关联。
 func (a *App) leaderBriefFor(leaderID, originSessionID int) *TaskBrief {
-	latestIn := func(s *Session) *TaskBrief {
-		if s == nil {
-			return nil
-		}
-		for i := len(s.Messages) - 1; i >= 0; i-- {
-			if m := s.Messages[i]; m != nil && m.Brief != nil {
-				return m.Brief
-			}
-		}
+	if originSessionID <= 0 {
 		return nil
 	}
-	if originSessionID > 0 {
-		if s := a.SessionByID(originSessionID); s != nil && s.BotID == leaderID {
-			if b := latestIn(s); b != nil {
-				return b
-			}
-		}
+	s := a.SessionByID(originSessionID)
+	if s == nil || s.BotID != leaderID || s.Archived {
+		return nil
 	}
-	var best *TaskBrief
-	var bestAt time.Time
-	for _, s := range a.Sessions {
-		if s == nil || s.BotID != leaderID || s.TaskID != 0 || s.Archived {
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		m := s.Messages[i]
+		if m == nil || m.Role != RoleAssistant {
 			continue
 		}
-		for _, m := range s.Messages {
-			if m != nil && m.Brief != nil && (best == nil || !m.At.Before(bestAt)) {
-				best, bestAt = m.Brief, m.At
-			}
+		// 最新助手消息就是当前轮:其后有消息且已不在生成,
+		// 说明新请求已进来、这一轮已是历史。
+		if i != len(s.Messages)-1 && !m.Streaming {
+			return nil
 		}
+		return m.Brief
 	}
-	return best
+	return nil
 }
 
 func (a *App) validateBotTaskBriefRefs(leaderID, originSessionID int, refs []string) error {
 	brief := a.leaderBriefFor(leaderID, originSessionID)
 	if brief == nil {
-		return fmt.Errorf("briefRefs %v 无从关联:leader 当前没有任务契约(机器人模式接活才生成);请去掉 briefRefs 或在契约轮次派单", refs)
+		return fmt.Errorf("briefRefs %v 无从关联:本会话当前没有任务契约(机器人模式接活才生成,不借其它会话/历史契约);请去掉 briefRefs 或在本会话契约轮次派单", refs)
 	}
 	byID := map[string]BriefItem{}
 	for _, it := range brief.items() {

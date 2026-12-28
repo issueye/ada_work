@@ -2,10 +2,10 @@ package app
 
 import (
 	"fmt"
-	"unicode/utf8"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // TaskBrief 是机器人模式接活时生成的任务契约（批 A）：目标、交付物、
@@ -281,8 +281,8 @@ func briefHasItemText(items []BriefItem, text string) bool {
 // briefLabelVariants 是明说要求的标签写法:交付/交付物、
 // 验收/验收标准/验收要求都认,长标签优先不重复匹配。
 var briefLabelVariants = map[string][]string{
-	"交付": {"交付物", "交付"},
-	"验收": {"验收标准", "验收要求", "验收"},
+	"交付": {"交付物清单", "交付清单", "交付物", "交付"},
+	"验收": {"验收标准", "验收要求", "验收清单", "验收"},
 }
 
 // briefBoundaryLabels 是分号后出现即断句的段名:「交付：X；
@@ -293,10 +293,12 @@ var briefBoundaryLabels = []string{
 	"边界", "目标", "需拍板", "拍板",
 }
 
-// explicitBriefItems 取原话里「交付：…」「验收：…」这类明说
-// 要求,按出现顺序一句一条、限长去重。全角/半角冒号混写
-// 不乱序;条目内部的分号不截断;引用里或否定句里的标签
-// (「不要写『交付：x』」「无需验收：y」)不进契约。
+// explicitBriefItems 取原话里明说的交付/验收要求:「交付：…」
+// 一句一条,标签后换行列表(交付：\n- 甲\n- 乙、编号列表、
+// 「交付物如下：」)逐项一条,按出现顺序限长去重。引用里或
+// 否定直接辖标签的(「不要写『交付：x』」「无需验收：y」)
+// 不进契约;否定只辖本分句,「不要改接口，交付：修登录」
+// 的明说交付照常进契约。
 func explicitBriefItems(text, label string) []string {
 	variants := briefLabelVariants[label]
 	if len(variants) == 0 {
@@ -304,15 +306,26 @@ func explicitBriefItems(text, label string) []string {
 	}
 	type hit struct {
 		start, contentStart int
+		listStart           bool // 标题式标签:内容直接是列表行
 	}
 	var hits []hit
 	for i := 0; i < len(text); {
 		matched := ""
 		for _, v := range variants {
-			for _, sep := range []string{"：", ":"} {
-				if strings.HasPrefix(text[i:], v+sep) && len(v) > len(matched) {
-					matched = v + sep
+			for _, suffix := range []string{"如下", "包括", "为", ""} {
+				for _, sep := range []string{"：", ":"} {
+					cand := v + suffix + sep
+					if strings.HasPrefix(text[i:], cand) &&
+						len(cand) > len(matched) {
+						matched = cand
+					}
 				}
+			}
+			// 标题式标签:行首「交付」后直接换行接列表。
+			if strings.HasPrefix(text[i:], v+"\n") &&
+				briefLabelAtLineStart(text, i) &&
+				len(v)+1 > len(matched) {
+				matched = v + "\n"
 			}
 		}
 		if matched == "" {
@@ -320,17 +333,55 @@ func explicitBriefItems(text, label string) []string {
 			i += size
 			continue
 		}
-		hits = append(hits, hit{i, i + len(matched)})
+		hits = append(hits, hit{i, i + len(matched),
+			strings.HasSuffix(matched, "\n")})
 		i += len(matched)
 	}
 	var out []string
 	seen := map[string]bool{}
+	add := func(it string) bool {
+		it = Clip(strings.TrimSpace(strings.Trim(it, "「」『』“”\"' ")), 80)
+		it = strings.TrimSpace(strings.TrimSuffix(it, "。"))
+		if it != "" && !seen[it] {
+			seen[it] = true
+			out = append(out, it)
+		}
+		return len(out) >= 4
+	}
 	for _, h := range hits {
 		if briefLabelNegatedOrQuoted(text, h.start) {
 			continue
 		}
 		rest := text[h.contentStart:]
-		// 断句:句末标点/换行,或分号后跟段名标签。
+		if h.listStart {
+			items, isList := briefListItems(rest)
+			if isList {
+				for _, it := range items {
+					if add(it) {
+						return out
+					}
+				}
+			}
+			continue
+		}
+		// 标签后换行:列表逐项抽;无列表时紧跟的一行段落
+		// 整句抽,不被换行截空。
+		if trimmed := strings.TrimLeft(rest, " \t"); strings.HasPrefix(trimmed, "\n") {
+			items, isList := briefListItems(trimmed[1:])
+			if isList {
+				for _, it := range items {
+					if add(it) {
+						return out
+					}
+				}
+				continue
+			}
+			if len(items) > 0 && add(items[0]) {
+				return out
+			}
+			continue
+		}
+		// 行内写法:断句于句末标点/换行,或分号后跟段名标签。
 		cut := len(rest)
 		for i := 0; i < len(rest); {
 			r, size := utf8.DecodeRuneInString(rest[i:])
@@ -355,44 +406,253 @@ func explicitBriefItems(text, label string) []string {
 			}
 			i += size
 		}
-		it := Clip(strings.TrimSpace(strings.Trim(rest[:cut], "「」『』“”\"' ")), 80)
-		if it != "" && !seen[it] {
-			seen[it] = true
-			out = append(out, it)
-		}
-		if len(out) >= 4 {
-			return out
+		for _, it := range splitInlineBriefList(rest[:cut]) {
+			if add(it) {
+				return out
+			}
 		}
 	}
 	return out
 }
 
+// briefLabelAtLineStart 报告标签是否在行首(允许 markdown
+// 标题/列表/加粗标记在前),标题式标签只认行首写法。
+func briefLabelAtLineStart(text string, start int) bool {
+	lineStart := strings.LastIndex(text[:start], "\n") + 1
+	prefix := strings.TrimSpace(text[lineStart:start])
+	prefix = strings.Trim(prefix, "#>*-•· \t")
+	return prefix == ""
+}
+
+// briefListItems 取标签后换行的内容:连续列表行逐项返回
+// (isList=true);不是列表时返回紧跟的一行段落(至多一条,
+// 段名行/空行开头返回空)。列表前的空行允许,列表后的普通
+// 段落与其它段名结束列表,不串段。
+func briefListItems(rest string) (items []string, isList bool) {
+	lines := strings.Split(rest, "\n")
+	i := 0
+	for i < len(lines) && strings.TrimSpace(lines[i]) == "" {
+		i++ // 标签与列表之间的空行
+	}
+	if i >= len(lines) {
+		return nil, false
+	}
+	if _, ok := stripBriefListMarker(lines[i]); !ok {
+		// 纯段落:只认紧跟标签的一行(i==0),空行后的段落
+		// 是正文不抽;段名行是下一段不抽。
+		if i > 0 || briefLineIsBoundaryLabel(lines[i]) {
+			return nil, false
+		}
+		return []string{briefCutAtBoundaryLabel(lines[i])}, false
+	}
+	for ; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
+		if line == "" || briefLineIsBoundaryLabel(line) {
+			break
+		}
+		item, ok := stripBriefListMarker(line)
+		if !ok {
+			break // 列表后普通段落不串进条目
+		}
+		items = append(items, briefCutAtBoundaryLabel(item))
+	}
+	return items, true
+}
+
+// briefLineIsBoundaryLabel 报告一行是不是段名标签行
+// (交付/验收/边界…),列表到此结束。
+func briefLineIsBoundaryLabel(line string) bool {
+	trimmed := strings.TrimSpace(strings.TrimLeft(
+		strings.TrimSpace(line), "#>*-•· \t"))
+	for _, lb := range briefBoundaryLabels {
+		if trimmed == lb || strings.HasPrefix(trimmed, lb+"：") ||
+			strings.HasPrefix(trimmed, lb+":") ||
+			strings.HasPrefix(trimmed, lb+"如下") {
+			return true
+		}
+	}
+	return false
+}
+
+// briefCutAtBoundaryLabel 截掉条目内分号后的段名部分
+// (「修登录；验收：全绿」条目只留修登录)。
+func briefCutAtBoundaryLabel(s string) string {
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == '；' || r == ';' {
+			after := strings.TrimSpace(s[i+size:])
+			for _, lb := range briefBoundaryLabels {
+				if strings.HasPrefix(after, lb+"：") ||
+					strings.HasPrefix(after, lb+":") {
+					return strings.TrimSpace(s[:i])
+				}
+			}
+		}
+		if r == '。' {
+			return strings.TrimSpace(s[:i])
+		}
+		i += size
+	}
+	return strings.TrimSpace(s)
+}
+
+// stripBriefListMarker 剥列表标记(- / * / • / 1. / 1、/
+// (1) / 一、),返回条目正文;不是列表行返回 false。
+// 小数与时刻不是编号:「3.5倍」「12:30」不剥。
+func stripBriefListMarker(line string) (string, bool) {
+	t := strings.TrimSpace(line)
+	for _, bullet := range []string{"- ", "* ", "• ", "· ", "•", "·"} {
+		if strings.HasPrefix(t, bullet) {
+			return strings.TrimSpace(t[len(bullet):]), true
+		}
+	}
+	// 中文数字编号:一、二、…十、
+	if idx := strings.Index(t, "、"); idx > 0 && idx <= 9 {
+		head := t[:idx]
+		isNum := true
+		for _, r := range head {
+			if !strings.ContainsRune("一二三四五六七八九十", r) {
+				isNum = false
+				break
+			}
+		}
+		if isNum {
+			return strings.TrimSpace(t[idx+len("、"):]), true
+		}
+	}
+	// 阿拉伯编号:(1) / 1. / 1、/ 1) / 1：
+	s := t
+	if strings.HasPrefix(s, "(") || strings.HasPrefix(s, "（") {
+		close := strings.IndexAny(s, ")）")
+		if close > 1 && isAllDigits(s[1:close]) {
+			_, size := utf8.DecodeRuneInString(s[close:])
+			return strings.TrimSpace(s[close+size:]), true
+		}
+		return "", false
+	}
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i == 0 || i > 3 || i >= len(s) {
+		return "", false
+	}
+	sep, size := utf8.DecodeRuneInString(s[i:])
+	if !strings.ContainsRune(".、)）:：", sep) {
+		return "", false
+	}
+	rest := strings.TrimSpace(s[i+size:])
+	// 点/冒号后紧跟数字是小数/时刻(3.5、12:30),不是编号。
+	if (sep == '.' || sep == ':' || sep == '：') && rest != "" &&
+		rest[0] >= '0' && rest[0] <= '9' &&
+		!strings.ContainsRune(" \t", rune(s[i+size])) {
+		return "", false
+	}
+	if rest == "" {
+		return "", false
+	}
+	return rest, true
+}
+
+// splitInlineBriefList 拆行内列表写法:「1. 甲 2. 乙」
+// 「- 甲；- 乙」逐项;普通一句原样一条(剥首个列表标记)。
+func splitInlineBriefList(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	// 分号分隔的项目符号列表。
+	if strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "* ") {
+		var out []string
+		for _, part := range strings.FieldsFunc(s, func(r rune) bool {
+			return r == '；' || r == ';'
+		}) {
+			if item, ok := stripBriefListMarker(part); ok {
+				out = append(out, item)
+			} else if strings.TrimSpace(part) != "" {
+				out = append(out, strings.TrimSpace(part))
+			}
+		}
+		return out
+	}
+	// 编号列表:首项编号为 1 且后续编号递增出现才拆,
+	// 避免把正文里的数字误拆。
+	if _, ok := stripBriefListMarker(s); ok {
+		var out []string
+		rest := s
+		for n := 1; ; n++ {
+			item, ok := stripBriefListMarker(rest)
+			if !ok {
+				break
+			}
+			// 找下一个编号标记的位置(空格/分号后)。
+			nextAt := -1
+			for _, sep := range []string{" ", "；", ";", "、"} {
+				marker := sep + itoa(n+1)
+				for _, tail := range []string{".", "、", ")", "）"} {
+					if idx := strings.Index(item, marker+tail); idx >= 0 &&
+						(nextAt < 0 || idx < nextAt) {
+						nextAt = idx
+					}
+				}
+			}
+			if nextAt < 0 {
+				out = append(out, item)
+				rest = ""
+				break
+			}
+			out = append(out, strings.TrimSpace(item[:nextAt]))
+			rest = strings.TrimSpace(item[nextAt+1:])
+			// rest 以分号开头时剥掉再认编号。
+			rest = strings.TrimSpace(strings.TrimLeft(rest, "；;"))
+		}
+		if len(out) > 1 {
+			return out
+		}
+		if len(out) == 1 {
+			return out
+		}
+	}
+	return []string{s}
+}
+
 // briefLabelNegatedOrQuoted 报告标签出现处是不是在引用或
-// 否定句里:同句(上一个句界到标签之间)有否定词,或引号
-// 未闭合,都不算用户明说要求。
+// 否定辖域里。引用按全文未闭合引号判定,句界不重置
+// (「旧事。交付：x」仍在引用内);否定只辖本分句(逗号/
+// 顿号/句界之后重新起算,「不要改接口，交付：修登录」
+// 不误杀),转折「而是」之后也不再辖。
 func briefLabelNegatedOrQuoted(text string, start int) bool {
-	clause := text[:start]
-	if i := strings.LastIndexAny(clause, "。！？\n；;"); i >= 0 {
+	before := text[:start]
+	for _, pair := range [][2]string{
+		{"「", "」"}, {"『", "』"}, {"“", "”"}, {"《", "》"},
+	} {
+		if strings.Count(before, pair[0]) > strings.Count(before, pair[1]) {
+			return true
+		}
+	}
+	if strings.Count(before, "\"")%2 == 1 {
+		return true
+	}
+	clause := before
+	if i := strings.LastIndexAny(clause, "。！？\n；;，,、"); i >= 0 {
 		_, size := utf8.DecodeRuneInString(clause[i:])
 		clause = clause[i+size:]
 	}
+	if i := strings.LastIndex(clause, "而是"); i >= 0 {
+		clause = clause[i+len("而是"):]
+	}
 	for _, neg := range []string{
-		"不要", "不用", "无需", "不需", "不要求", "不是", "并非",
-		"别写", "别加", "勿", "禁止", "没有", "不算", "不要写",
+		"不要", "不用", "无需", "无须", "不需", "不必", "不要求",
+		"不是", "并非", "别写", "别加", "勿", "禁止", "没有",
+		"不算", "不要写",
 	} {
 		if strings.Contains(clause, neg) {
 			return true
 		}
 	}
-	if strings.Count(clause, "「") > strings.Count(clause, "」") ||
-		strings.Count(clause, "『") > strings.Count(clause, "』") ||
-		strings.Count(clause, "“") > strings.Count(clause, "”") {
-		return true
-	}
-	// 标签紧贴在开引号后(『交付：x』整段是引用)也算引用。
 	trimmed := strings.TrimSpace(clause)
 	return strings.HasSuffix(trimmed, "「") || strings.HasSuffix(trimmed, "『") ||
-		strings.HasSuffix(trimmed, "“")
+		strings.HasSuffix(trimmed, "“") || strings.HasSuffix(trimmed, "\"")
 }
 
 // items 返回全部可核对条目（交付物在前、验收在后），汇报逐项核对用。
