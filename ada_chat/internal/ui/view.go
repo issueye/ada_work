@@ -203,10 +203,6 @@ type UI struct {
 	boardSelSession int
 	boardShowAll    bool
 	boardStepOpen   map[string]bool
-	// lastPluginPageOwner 是上一帧插件整页占用者:插件自发
-	// emitHost page.open 时据此关宿主整页标记(批5),否则宿主
-	// 页优先级更高盖住插件页,返回对话后插件页又陈旧冒头。
-	lastPluginPageOwner string
 	// pendingDialog/pendingDialogAt 是「等当前弹窗退场动画播完再打开下一个」的排队动作：
 	// 同一帧里关一个、开一个会打断退场动画，新弹窗看起来像是凭空闪出来的。
 	pendingDialog   func()
@@ -261,6 +257,8 @@ type UI struct {
 	memoryRetained *memoryBridge
 	// logsRetained 是运行日志面板真保留式桥(批 E)。
 	logsRetained *logsBridge
+	// inboxRetained 是任务收件箱真保留式桥(批 E)。
+	inboxRetained *inboxBridge
 
 	// skillAuditUp 是「技能自检」对话框;skillAuditConfirm 是归档区里
 	// 等待第二次点击确认彻底删除的归档名(两段式确认,避免误删)。
@@ -544,6 +542,13 @@ func (u *UI) SelectConversation(id int) {
 // 刷新列表与工具明细(见 plugin_consent.go)。
 func (u *UI) SetPlugins(h *plugins.Host) {
 	u.Plugins = h
+	if h != nil {
+		// 插件自发开整页(page.open)或宿主入口开插件页时关
+		// 宿主整页标记(批5):宿主页优先级更高,不关会盖住
+		// 插件页,返回对话后插件页又陈旧冒头。只关标记不关
+		// 插件页本身。
+		h.SetOnPageOpen(u.closeHostPageFlags)
+	}
 	if u.App != nil {
 		u.App.SetPluginNoticeHook(u.onPluginNotice)
 	}
@@ -552,19 +557,6 @@ func (u *UI) SetPlugins(h *plugins.Host) {
 // Root 是窗口的内容：每帧由 MyGo 调用，按状态重建。
 func (u *UI) Root(c *mui.Context) {
 	u.applyTheme(c)
-	// 插件自发开整页(page.open)关宿主整页(批5):占用者由空
-	// 变非空/换人时关设置/供应商/插件列表/记忆/协作/看板
-	// 标记,让插件页露出来;宿主入口打开的整页都先 closeHostPages
-	// 清占用者,不会被这里误关。引导期不抢(插件页此时不渲染)。
-	if u.Plugins != nil && !u.onboardActive &&
-		!u.standalonePet && u.standalonePlugin == "" &&
-		!u.standaloneSettings {
-		owner := u.Plugins.PageOwner()
-		if owner != "" && owner != u.lastPluginPageOwner {
-			u.closeHostPageFlags()
-		}
-		u.lastPluginPageOwner = owner
-	}
 	tk := theme.TokensOf(c)
 	if u.standalonePet {
 		u.petWindowRoot(c, tk)
