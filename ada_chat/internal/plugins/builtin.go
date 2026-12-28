@@ -82,7 +82,7 @@ func (h *Host) BuiltinHealth() BuiltinHealth {
 	h.mu.Unlock()
 	for _, id := range builtinIDs {
 		switch {
-		case h.adat != nil && func() bool { _, ok := h.adat.PluginInfo(id); return ok }():
+		case h.pluginLoaded(id):
 			health.Loaded = append(health.Loaded, id)
 		case h.app != nil && !h.app.PluginEnabled(id):
 			health.Disabled = append(health.Disabled, id)

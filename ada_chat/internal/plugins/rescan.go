@@ -111,7 +111,7 @@ func (h *Host) Rescan(noticeID, noticeDir, noticeScope string) RescanResult {
 	defer h.rescanMu.Unlock()
 
 	before := map[string]bool{}
-	for _, p := range h.adat.Plugins() {
+	for _, p := range h.Plugins() {
 		before[p.ID] = true
 	}
 
