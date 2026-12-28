@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
 	sk "ada_chat/internal/skins"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 

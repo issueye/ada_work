@@ -1,13 +1,14 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -34,13 +35,13 @@ func capsWorkspace(t *testing.T) string {
 }
 
 // capsApp 造一个会话绑定小张、小张报告了工具与插件的工作台。
-func capsApp(t *testing.T) (*app.App, *mui.Tester) {
+func capsApp(t *testing.T) (*app.App, *hostui.Tester) {
 	return capsAppAt(t, 1180, 820)
 }
 
 // capsAppAt 用指定窗口尺寸造同样的能力工作台，供宽屏停靠/普通覆盖两种
 // 响应式形态分别取几何与截图。
-func capsAppAt(t *testing.T, width, height int) (*app.App, *mui.Tester) {
+func capsAppAt(t *testing.T, width, height int) (*app.App, *hostui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{
@@ -83,13 +84,13 @@ func capsAppAt(t *testing.T, width, height int) (*app.App, *mui.Tester) {
 	a.Sessions[0].BotID = 1
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, width, height)
+	tt := hostui.NewTester(u.Root(), width, height)
 	tt.Frame()
 	return a, tt
 }
 
 // expandCaps 点开默认收起的能力栏；涉及栏内清单的用例先调用它。
-func expandCaps(t *testing.T, tt *mui.Tester) {
+func expandCaps(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	if err := tt.Click("展开能力栏"); err != nil {
 		t.Fatalf("展开能力栏失败: %v", err)
@@ -100,9 +101,9 @@ func expandCaps(t *testing.T, tt *mui.Tester) {
 
 // clickCapsTab 点能力抽屉里的一个标签页。按页角色找而不是按文本找，避免和侧栏里的
 // 同名文字（比如「插件」「技能自检」）撞车。
-func clickCapsTab(t *testing.T, tt *mui.Tester, label string) {
+func clickCapsTab(t *testing.T, tt *hostui.Tester, label string) {
 	t.Helper()
-	info, ok := tt.AccessByRole(mui.RoleTab, label)
+	info, ok := tt.AccessByRole(mygoui.RoleTab, label)
 	if !ok {
 		t.Fatalf("找不到能力标签页 %q\n文本: %v", label, tt.Texts())
 	}
@@ -265,7 +266,7 @@ func TestCapsSidebarUnknownWithoutAgent(t *testing.T) {
 	a.Sessions[0].BotID = 1
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	expandCaps(t, tt)
 	if _, ok := tt.Find("—"); !ok {
@@ -296,7 +297,7 @@ func TestCapsDrawerScrollsWholeList(t *testing.T) {
 	a.Sessions[0].BotID = 1
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	expandCaps(t, tt)
 
@@ -490,4 +491,3 @@ func TestCapsDrawerNoManualSkillCreate(t *testing.T) {
 	}
 	shot(t, tt, "caps-no-manual-skill-create.png")
 }
-

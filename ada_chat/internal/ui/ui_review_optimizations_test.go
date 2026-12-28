@@ -1,12 +1,13 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -24,7 +25,7 @@ func TestSidebarSearchExplainsMatchAndEmptyResult(t *testing.T) {
 		Preview: "下周准备发布新版本，请确认时间和负责人。",
 	})
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 700)
+	tt := hostui.NewTester(u.Root(), 1000, 700)
 	tt.Frame()
 	mods, key := hotkey(t, "mod+k")
 	tt.Key(mods, key)
@@ -40,12 +41,12 @@ func TestSidebarSearchExplainsMatchAndEmptyResult(t *testing.T) {
 		t.Fatalf("结果行应展示包含关键词的上下文片段，而不只是标题: %v", tt.Texts())
 	}
 	shot(t, tt, "sidebar-search-snippet.png")
-	if _, ok := tt.AccessByRole(mui.RoleButton, "你好"); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "你好"); ok {
 		t.Fatalf("未命中的会话不应出现在侧栏结果中: %v", tt.Texts())
 	}
 
 	// Esc 清词后输入一个不可能命中的词：空态应说明原因并可一键恢复。
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
 	tt.Key(mods, key)
@@ -279,7 +280,7 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	if search.Bounds.W < 400 {
 		t.Fatalf("停靠列内搜索框应占满约 408px 可读宽度，得到 %.2f", search.Bounds.W)
 	}
-	send, ok := tt.AccessByRole(mui.RoleButton, "发送")
+	send, ok := tt.AccessByRole(mygoui.RoleButton, "发送")
 	if !ok {
 		t.Fatal("停靠模式下对话应保持可见，发送按钮缺失")
 	}
@@ -290,7 +291,7 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 		t.Fatalf("停靠列应正常列出能力: %v", tt.Texts())
 	}
 	// 对话区的顶部能力开关仍可见且带激活底；停靠栏自己的收起按钮也工作。
-	if _, ok := tt.AccessByRole(mui.RoleButton, "收起能力栏"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "收起能力栏"); !ok {
 		t.Fatal("展开态应提供收起能力栏入口")
 	}
 	shot(t, tt, "caps-docked-wide.png")
@@ -339,7 +340,7 @@ func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
 	if !ok {
 		t.Fatalf("普通宽度能力侧页缺少搜索框: %v", sheet.AccessAll())
 	}
-	sheetSend, ok := sheet.AccessByRole(mui.RoleButton, "发送")
+	sheetSend, ok := sheet.AccessByRole(mygoui.RoleButton, "发送")
 	if !ok {
 		t.Fatal("普通宽度发送按钮缺失")
 	}

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -27,7 +27,7 @@ func TestComposerRetainedBuildsOnceAndDraftSync(t *testing.T) {
 	a.Prefs.Onboarded = true
 	a.Prefs.EnterToSend = true
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1280, 900)
+	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	br := u.composerRetained
 	if br == nil {

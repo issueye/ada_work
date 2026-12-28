@@ -2,14 +2,15 @@ package main
 
 import (
 	"bytes"
+	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"ada_chat/internal/hostui"
 	"github.com/egoist/mygo"
-	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 )
@@ -132,8 +133,8 @@ func TestTrayPanelIsOpaque(t *testing.T) {
 	a := &trayApp{state: st}
 	for _, mode := range []string{"light", "dark"} {
 		st.Prefs.Theme = mode
-		tt := mui.NewTesterWith(a.trayPanelView, int(trayPanelWidth), a.trayPanelHeight(), mui.TesterOptions{
-			Preferences: mui.Preferences{ReduceMotion: true},
+		tt := hostui.NewTesterWith(a.trayRoot(), int(trayPanelWidth), a.trayPanelHeight(), ui.TesterOptions{
+			Preferences: ui.Preferences{ReduceMotion: true},
 		})
 		img := tt.Image()
 		b := img.Bounds()
@@ -155,8 +156,8 @@ func TestTrayPanelClick(t *testing.T) {
 	a := &trayApp{state: st}
 	quit := 0
 	a.trayQuit = func() { quit++ }
-	tt := mui.NewTesterWith(a.trayPanelView, int(trayPanelWidth), a.trayPanelHeight(), mui.TesterOptions{
-		Preferences: mui.Preferences{ReduceMotion: true},
+	tt := hostui.NewTesterWith(a.trayRoot(), int(trayPanelWidth), a.trayPanelHeight(), ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
 	})
 	if dir := os.Getenv("ADA_CHAT_SHOT_DIR"); dir != "" {
 		if f, err := os.Create(filepath.Join(dir, "tray-panel.png")); err == nil {
@@ -170,14 +171,14 @@ func TestTrayPanelClick(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"显示主窗口", "新建对话（AGENT 模式）", "退出"} {
-		if _, ok := tt.AccessByRole(mui.RoleMenuItem, name); !ok {
+		if _, ok := tt.AccessByRole(ui.RoleMenuItem, name); !ok {
 			t.Fatalf("%q 不是可访问的菜单项", name)
 		}
 	}
-	if v, ok := tt.AccessByRole(mui.RoleMenuItemRadio, "项目规划"); !ok || !v.Checked {
+	if v, ok := tt.AccessByRole(ui.RoleMenuItemRadio, "项目规划"); !ok || !v.Checked {
 		t.Fatalf("当前对话应是勾选的 radio: %+v %v", v, ok)
 	}
-	if v, ok := tt.AccessByRole(mui.RoleMenuItemRadio, "登录修复"); !ok || v.Checked {
+	if v, ok := tt.AccessByRole(ui.RoleMenuItemRadio, "登录修复"); !ok || v.Checked {
 		t.Fatalf("非当前对话应是未勾选的 radio: %+v %v", v, ok)
 	}
 	if v, ok := tt.Access("隐藏到托盘"); !ok || !v.Disabled {
@@ -190,7 +191,7 @@ func TestTrayPanelClick(t *testing.T) {
 	if st.ActiveID != second.ID {
 		t.Fatalf("点击对话后 ActiveID=%d，期望 %d", st.ActiveID, second.ID)
 	}
-	if v, ok := tt.AccessByRole(mui.RoleMenuItemRadio, "登录修复"); !ok || !v.Checked {
+	if v, ok := tt.AccessByRole(ui.RoleMenuItemRadio, "登录修复"); !ok || !v.Checked {
 		t.Fatalf("勾选应移到登录修复: %+v %v", v, ok)
 	}
 	if err := tt.Click("新建对话（AGENT 模式）"); err != nil {
@@ -214,17 +215,17 @@ func TestTrayPanelClick(t *testing.T) {
 func TestTrayPanelKeyboard(t *testing.T) {
 	st, _, _ := trayTestState(t)
 	a := &trayApp{state: st}
-	tt := mui.NewTesterWith(a.trayPanelView, int(trayPanelWidth), a.trayPanelHeight(), mui.TesterOptions{
-		Preferences: mui.Preferences{ReduceMotion: true},
+	tt := hostui.NewTesterWith(a.trayRoot(), int(trayPanelWidth), a.trayPanelHeight(), ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: true},
 	})
 	if a.panelSel != 0 {
 		t.Fatalf("面板应从第一项开始，实际 %d", a.panelSel)
 	}
-	tt.Key(0, mui.KeyDown)
+	tt.Key(0, ui.KeyDown)
 	if a.panelSel != 1 {
 		t.Fatalf("Down 应到第 2 个可用项（新建对话），实际 %d", a.panelSel)
 	}
-	tt.Key(0, mui.KeyEnter)
+	tt.Key(0, ui.KeyEnter)
 	if n := len(st.Sessions); n != 3 {
 		t.Fatalf("Enter 应执行新建对话，sesions=%d", n)
 	}
@@ -233,11 +234,11 @@ func TestTrayPanelKeyboard(t *testing.T) {
 	n := trayPanelRowCount(entries)
 	a.panelSel = n - 1
 	tt.Frame()
-	tt.Key(0, mui.KeyDown)
+	tt.Key(0, ui.KeyDown)
 	if a.panelSel != 0 {
 		t.Fatalf("最后一项 Down 应回到 0，实际 %d", a.panelSel)
 	}
-	tt.Key(0, mui.KeyUp)
+	tt.Key(0, ui.KeyUp)
 	if a.panelSel != n-1 {
 		t.Fatalf("第一项 Up 应回到 %d，实际 %d", n-1, a.panelSel)
 	}

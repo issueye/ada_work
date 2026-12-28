@@ -1,7 +1,7 @@
 package ui
 
-// 指令面板真保留式(批 E 第三轮):「+」按钮与单层浮层脱 mui,
-// 键盘上下/Esc 仍由 mui 帧 Shortcut 接管(面板开着时不落到
+// 指令面板真保留式(批 E 第三轮):「+」按钮与单层浮层脱旧对账,
+// 键盘上下/Esc 仍由 宿主帧 Shortcut 接管(面板开着时不落到
 // 输入框),选中行焦点经 Effect 跟随,回车即点选中行。指令
 // 注册与执行仍在 commands.go。
 
@@ -12,8 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -29,8 +29,8 @@ type commandsSnapshot struct {
 
 type commandsBridge struct {
 	*rkit.Bridge[commandsSnapshot]
-	muiCtx *mui.Context
-	rows   map[string]ui.Element
+	hostCtx *hostui.Context
+	rows    map[string]ui.Element
 }
 
 func (u *UI) commandsBridge() *commandsBridge {
@@ -48,13 +48,13 @@ func (u *UI) commandButtonView() {
 		u.cmdPanelUp = !u.cmdPanelUp
 		u.cmdSel = 0
 		u.cmdFocusPending = u.cmdPanelUp
-		br.muiCtx.Invalidate()
+		br.hostCtx.Invalidate()
 	})
 	// 面板开着时焦点可能还停在「+」上(选中行首帧聚焦未必
 	// 落稳):此时回车应执行选中指令,而不是把「+」再点一次关掉。
 	el.OnKey(func(ev ui.KeyEvent) bool {
 		if u.cmdPanelUp && ev.Key == ui.KeyEnter && ev.Mods == 0 {
-			u.executeSelectedCommand(br.muiCtx)
+			u.executeSelectedCommand(br.hostCtx)
 			return true
 		}
 		return false
@@ -62,7 +62,7 @@ func (u *UI) commandButtonView() {
 }
 
 // executeSelectedCommand 执行当前选中的指令并关面板。
-func (u *UI) executeSelectedCommand(c *mui.Context) {
+func (u *UI) executeSelectedCommand(c *hostui.Context) {
 	cmds := u.composerCommands()
 	if u.cmdSel < 0 || u.cmdSel >= len(cmds) {
 		return
@@ -83,11 +83,11 @@ func (br *commandsBridge) snapOrEmpty() *commandsSnapshot {
 	return &commandsSnapshot{}
 }
 
-// prepareCommands 在 mui 帧处理指令面板键盘接管并推送快照:
+// prepareCommands 在 宿主帧处理指令面板键盘接管并推送快照:
 // 面板开着时上下/Esc 由面板接管,不落到输入框移光标。
-func (u *UI) prepareCommands(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) prepareCommands(c *hostui.Context, tk *theme.Tokens) {
 	br := u.commandsBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	if !u.cmdPanelUp {
 		br.Push(br.snapOrEmpty(), tk)
 		return
@@ -100,7 +100,7 @@ func (u *UI) prepareCommands(c *mui.Context, tk *theme.Tokens) {
 		u.cmdSel = 0
 	}
 	switch {
-	case c.Shortcut(0, mui.KeyEnter):
+	case c.Shortcut(0, ui.KeyEnter):
 		// 面板开着时回车执行选中指令,不落到输入框发送/换行;
 		// 焦点跟随只是视觉与读屏辅助,不作执行前提。
 		if u.cmdSel >= 0 && u.cmdSel < len(cmds) {
@@ -108,18 +108,18 @@ func (u *UI) prepareCommands(c *mui.Context, tk *theme.Tokens) {
 			br.Push(br.snapOrEmpty(), tk)
 			return
 		}
-	case c.Shortcut(0, mui.KeyEscape):
+	case c.Shortcut(0, ui.KeyEscape):
 		u.cmdPanelUp = false
 		c.Invalidate()
 		br.Push(br.snapOrEmpty(), tk)
 		return
-	case c.Shortcut(0, mui.KeyDown):
+	case c.Shortcut(0, ui.KeyDown):
 		if u.cmdSel < len(cmds)-1 {
 			u.cmdSel++
 			u.cmdFocusPending = true
 			c.Invalidate()
 		}
-	case c.Shortcut(0, mui.KeyUp):
+	case c.Shortcut(0, ui.KeyUp):
 		if u.cmdSel > 0 {
 			u.cmdSel--
 			u.cmdFocusPending = true
@@ -198,11 +198,11 @@ func (br *commandsBridge) view(u *UI) {
 					u.cmdPanelUp = false
 					for _, cmd := range u.composerCommands() {
 						if cmd.ID == it.ID {
-							cmd.Run(br.muiCtx)
+							cmd.Run(br.hostCtx)
 							break
 						}
 					}
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			if br.rows == nil {
 				br.rows = map[string]ui.Element{}

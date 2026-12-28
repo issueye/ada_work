@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -36,7 +36,7 @@ func TestSidebarRetainedBuildsOnce(t *testing.T) {
 	a.Prefs.Onboarded = true
 	u := New(a)
 	u.botCollapsed = map[int]bool{}
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	br := u.sidebarRetained
 	if br == nil {

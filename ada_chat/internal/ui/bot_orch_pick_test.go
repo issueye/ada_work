@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -33,7 +33,7 @@ func orchPickApp(t *testing.T) (*app.App, *app.Orchestration) {
 func TestAddBotDialogOffersOrchPick(t *testing.T) {
 	a, orch := orchPickApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	if err := tt.Click("新建机器人"); err != nil {
@@ -58,7 +58,7 @@ func TestAddBotDialogOffersOrchPick(t *testing.T) {
 func TestNoOrchNoOrchPick(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	if err := tt.Click("新建机器人"); err != nil {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/ui"
 )
@@ -19,7 +19,7 @@ func TestIndexPanelPageRendersWideAndNarrow(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1000, 800)
+	tt := hostui.NewTester(u.Root(), 1000, 800)
 	tt.Frame()
 	if !h.OpenPage("index-panel") {
 		t.Fatal("项目索引应能占用 page.main")
@@ -41,7 +41,7 @@ func TestIndexPanelPageRendersWideAndNarrow(t *testing.T) {
 	shot(t, tt, "index-panel.png")
 
 	// 窄窗:同根换一个窄 Tester 重画,纵向堆叠,关键区块仍在。
-	tt = mui.NewTester(u.Root, 640, 800)
+	tt = hostui.NewTester(u.Root(), 640, 800)
 	tt.Frame()
 	for _, want := range []string{"项目索引", "索引进程", "语义索引模型", "工作区索引", "试搜"} {
 		waitUntil(t, tt, want)

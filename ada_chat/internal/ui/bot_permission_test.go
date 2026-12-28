@@ -1,10 +1,11 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -17,7 +18,7 @@ func TestBotPermissionPicker(t *testing.T) {
 	a := baseApp(t)
 	a.Workspace = t.TempDir()
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 780)
+	tt := hostui.NewTester(u.Root(), 1180, 780)
 	tt.Frame()
 
 	if err := tt.Click("新建机器人"); err != nil {
@@ -49,7 +50,7 @@ func TestBotPermissionPicker(t *testing.T) {
 	shot(t, tt, "bot-permission-selected.png")
 
 	// 名称是必填项:按可访问角色找到输入框再输入(标题「名称」与输入框同名)。
-	name, ok := tt.AccessByRole(mui.RoleTextField, "名称")
+	name, ok := tt.AccessByRole(mygoui.RoleTextField, "名称")
 	if !ok {
 		t.Fatalf("找不到名称输入框")
 	}
@@ -57,7 +58,7 @@ func TestBotPermissionPicker(t *testing.T) {
 	tt.Type("权限测试")
 	tt.Frame()
 	// 弹窗已去掉顶部预览,直接核对输入框自己的值(而不是预览里的回显)。
-	if field, ok := tt.AccessByRole(mui.RoleTextField, "名称"); !ok || field.Value != "权限测试" {
+	if field, ok := tt.AccessByRole(mygoui.RoleTextField, "名称"); !ok || field.Value != "权限测试" {
 		t.Fatalf("名称没有输入到表单: ok=%v field=%+v", ok, field)
 	}
 	if err := tt.Click("创建"); err != nil {

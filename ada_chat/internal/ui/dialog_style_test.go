@@ -1,11 +1,12 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/ui"
 	"image/color"
 	"math"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -21,12 +22,12 @@ func TestBotDialogsShareFieldRowStyle(t *testing.T) {
 	bot := &app.Bot{ID: 41, Name: "小A", Workspace: ws, Icon: "bot", Color: "#7858f9"}
 	a.Bots = []*app.Bot{bot}
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1100, 820)
+	tt := hostui.NewTester(u.Root(), 1100, 820)
 	tt.Frame()
 
 	u.openBotDialog()
 	dialogFrame(tt)
-	info, ok := tt.AccessByRole(mui.RoleDialog, "")
+	info, ok := tt.AccessByRole(ui.RoleDialog, "")
 	if !ok || info.Bounds.W != formDialogWidth {
 		t.Fatalf("新建机器人弹窗宽度应为 %.0f，得到 ok=%v %.0f", formDialogWidth, ok, info.Bounds.W)
 	}
@@ -48,7 +49,7 @@ func TestBotDialogsShareFieldRowStyle(t *testing.T) {
 	dialogFrame(tt)
 	u.openBotEdit(bot)
 	dialogFrame(tt)
-	info, ok = tt.AccessByRole(mui.RoleDialog, "")
+	info, ok = tt.AccessByRole(ui.RoleDialog, "")
 	if !ok || info.Bounds.W != formDialogWidth {
 		t.Fatalf("编辑机器人弹窗宽度应为 %.0f，得到 ok=%v %.0f", formDialogWidth, ok, info.Bounds.W)
 	}
@@ -76,10 +77,10 @@ func TestCollabPageFieldRowStyle(t *testing.T) {
 	a.Bots = []*app.Bot{bot}
 	u := New(a)
 	u.openCollabPage(bot.ID, collabTabRoster)
-	tt := mui.NewTester(u.Root, 1100, 820)
+	tt := hostui.NewTester(u.Root(), 1100, 820)
 	tt.Frame()
 	dialogFrame(tt)
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+	if _, ok := tt.AccessByRole(ui.RoleDialog, ""); ok {
 		t.Fatal("开启协作不应弹建组弹窗")
 	}
 	for _, want := range []string{
@@ -107,7 +108,7 @@ func TestLeftPanesUsePageBackground(t *testing.T) {
 		ID: "deepseek", Name: "DeepSeek", Kind: "openai", Models: []app.ModelSpec{{ID: "deepseek-chat"}},
 	}}
 	u := New(a)
-	tt := mui.NewTester(u.Root, 980, 720)
+	tt := hostui.NewTester(u.Root(), 980, 720)
 	tt.Frame()
 	u.openSettings()
 	tt.Frame()
@@ -156,7 +157,7 @@ func TestLeftPanesUsePageBackground(t *testing.T) {
 	}
 
 	u.openProviderSettings()
-	tt = mui.NewTester(u.Root, 1200, 860)
+	tt = hostui.NewTester(u.Root(), 1200, 860)
 	tt.Frame()
 	img = tt.Image()
 	left = img.RGBAAt(330, 500)

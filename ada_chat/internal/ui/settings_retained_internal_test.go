@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -24,7 +24,7 @@ func TestSettingsRetainedBuildsOnce(t *testing.T) {
 	a.Prefs.Onboarded = true
 	u := New(a)
 	u.openSettings()
-	tt := mui.NewTester(u.Root, 1180, 860)
+	tt := hostui.NewTester(u.Root(), 1180, 860)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

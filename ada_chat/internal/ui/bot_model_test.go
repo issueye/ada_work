@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -25,7 +25,7 @@ func TestBotModelPicker(t *testing.T) {
 	a.Sessions[0].BotID = 1
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 
 	// 右键机器人 → 编辑信息。

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui"
@@ -43,7 +43,7 @@ export default function PanelDemo() {
 //
 // 两个「没有」都是刻意的:这里没有 todo,会话的 BotID 也刻意指向不存在的机器人
 // (botForSession 返回 nil),插件卡若不能自己撑起整栏就一条也画不出来。
-func panelApp(t *testing.T) (*ui.UI, *mui.Tester) {
+func panelApp(t *testing.T) (*ui.UI, *hostui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Sessions[0].BotID = 999 // 没有这个机器人
@@ -68,7 +68,7 @@ func panelApp(t *testing.T) (*ui.UI, *mui.Tester) {
 
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	return u, tt
 }
@@ -91,7 +91,7 @@ func TestPanelRightHiddenWithoutPlugin(t *testing.T) {
 	a.Sessions[0].Todo = nil
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	if tt.HasText("插件侧栏卡片") {
 		t.Fatal("没有插件时不该出现插件卡")

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -20,7 +20,7 @@ func TestBotDialogRoleTemplateQuickCreate(t *testing.T) {
 	a.Engine = &restartCountingEngine{}
 	u := New(a)
 	u.openBotDialog()
-	tt := mui.NewTester(u.Root, 1000, 820)
+	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	dialogFrame(tt)
 	uiShot(t, tt, "bot-role-templates.png")

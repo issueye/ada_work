@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -39,7 +39,7 @@ func writePreset(t *testing.T, dir string) string {
 }
 
 // onboardStepThree 连点三次「下一步」到确认页。
-func onboardStepThree(t *testing.T, tt *mui.Tester) {
+func onboardStepThree(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	for i := 0; i < 3; i++ {
 		if err := tt.Click("下一步"); err != nil {
@@ -60,7 +60,7 @@ func TestOnboardingShownOnFirstRun(t *testing.T) {
 	if u.onboard.BotRoot != a.BotRootDir() || u.onboard.HomeRoot != a.HomeRoot() {
 		t.Fatalf("目录应预填默认值: bot=%q home=%q", u.onboard.BotRoot, u.onboard.HomeRoot)
 	}
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	for _, want := range []string{"欢迎使用 A哒", "1. 数据与目录", "数据目录", "机器人根目录", "下一步"} {
 		if _, ok := tt.Find(want); !ok {
@@ -89,7 +89,7 @@ func TestOnboardingShownOnFirstRun(t *testing.T) {
 // 进度文案跟着走,回到第一步时草稿还在。
 func TestOnboardingStepsNavigate(t *testing.T) {
 	u, _, _ := onboardApp(t)
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	if err := tt.Click("下一步"); err != nil {
 		t.Fatalf("点下一步失败: %v", err)
@@ -123,7 +123,7 @@ func TestOnboardingStepsNavigate(t *testing.T) {
 func TestOnboardingRequiresPreset(t *testing.T) {
 	u, _, _ := onboardApp(t)
 	u.onboard.AgentPreset = ""
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	if err := tt.Click("下一步"); err != nil {
 		t.Fatalf("点下一步失败: %v", err)
@@ -150,7 +150,7 @@ func TestOnboardingEndpointRequired(t *testing.T) {
 	u.onboard.AgentPreset = writePreset(t, dir)
 	u.onboard.Provider = "openai"
 	u.onboard.Endpoint = "not-a-url"
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	onboardStepThree(t, tt)
 	// onboardStepThree 会点三次下一步:前两次成功(0→1→2),第三次应在第 3 步被拦住。
@@ -179,7 +179,7 @@ func TestOnboardingFinishSaves(t *testing.T) {
 	u.onboard.Model = "demo"
 	u.onboard.APIKey = "sk-test"
 
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	onboardStepThree(t, tt)
 	if _, ok := tt.Find("4. 确认"); !ok {
@@ -223,7 +223,7 @@ func TestOnboardingFinishSaves(t *testing.T) {
 func TestOnboardingFinishCreatesNothing(t *testing.T) {
 	u, a, _ := onboardApp(t)
 	u.onboard.AgentPreset = writePreset(t, t.TempDir())
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	onboardStepThree(t, tt)
 	if err := tt.Click("完成，开始使用"); err != nil {
@@ -240,7 +240,7 @@ func TestOnboardingFinishCreatesNothing(t *testing.T) {
 // 也不创建任何东西。
 func TestOnboardingSkipMarksOnboarded(t *testing.T) {
 	u, a, _ := onboardApp(t)
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	if err := tt.Click("稍后再说"); err != nil {
 		t.Fatalf("点稍后再说失败: %v", err)
@@ -268,7 +268,7 @@ func TestSettingsReopenOnboarding(t *testing.T) {
 	}
 	u.openSettings()
 	u.settingsTab = settingsTabOther
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	if _, ok := tt.Find("重新运行设置向导"); !ok {
 		t.Fatalf("常规设置缺少重新运行入口: %v", tt.Texts())
@@ -285,7 +285,7 @@ func TestSettingsReopenOnboarding(t *testing.T) {
 
 // shotOnboard 把当前帧写成 PNG(只在 ADA_CHAT_SHOT_DIR 设置时落盘)。
 // 本文件是 package ui 的内部测试,拿不到 package ui_test 里的 shot。
-func shotOnboard(t *testing.T, tt *mui.Tester, name string) {
+func shotOnboard(t *testing.T, tt *hostui.Tester, name string) {
 	t.Helper()
 	dir := os.Getenv("ADA_CHAT_SHOT_DIR")
 	if dir == "" {

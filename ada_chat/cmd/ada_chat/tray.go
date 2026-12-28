@@ -1,7 +1,7 @@
 package main
 
 // A哒 的托盘图标与自绘菜单。托盘菜单不是系统原生菜单，而是 MyGo 的
-// Flyout 里用 mui 画的面板；Linux 的 AppIndicator 只能显示原生菜单，所以
+// Flyout 里用 旧对账 画的面板；Linux 的 AppIndicator 只能显示原生菜单，所以
 // 只在 Linux 上使用由同一份行数据构建的原生菜单。
 
 import (
@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"ada_chat/internal/hostui"
 	"github.com/egoist/mygo"
-	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -212,7 +212,7 @@ func (a *trayApp) toggleTrayPanel() {
 		Focusable: true,
 		Shadow:    true,
 		Popover:   runtime.GOOS == "darwin",
-		Content:   mui.View(a.trayPanelView),
+		Content:   hostui.View(a.trayRoot()),
 	})
 	a.panel = panel
 	panel.OnClosed(func() {

@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"ada_chat/internal/lobe/display"
-
 	"ada_chat/internal/app"
 	"ada_chat/procplugin"
 )
@@ -106,16 +104,16 @@ func healthStateLabel(state string) string {
 
 // healthTagColor 是健康标签颜色:绿=运行中,红=失败,橙=等待/过渡,
 // 灰=已卸载/未知。
-func healthTagColor(state string) display.TagColor {
+func healthTagColor(state string) string {
 	switch state {
 	case "active":
-		return display.TagSuccess
+		return "success"
 	case "failed":
-		return display.TagError
+		return "error"
 	case "pending", "loading", "unloading":
-		return display.TagWarning
+		return "warning"
 	default:
-		return display.TagGray
+		return "gray"
 	}
 }
 

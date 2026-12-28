@@ -1,13 +1,14 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/design"
 )
@@ -20,7 +21,7 @@ func TestSkinPickerSelectsAndSavesFixedAppearance(t *testing.T) {
 	u, a, dir := settingsApp(t)
 	u.settingsTab = settingsTabInput
 	u.onboardActive = false
-	tt := mui.NewTester(u.Root, 1192, 1200)
+	tt := hostui.NewTester(u.Root(), 1192, 1200)
 	tt.Frame()
 	tt.Frame()
 	for _, want := range []string{"界面皮肤", "A哒 · 原生", "荧光屏", "蓝图", "樱", "极光"} {
@@ -28,7 +29,7 @@ func TestSkinPickerSelectsAndSavesFixedAppearance(t *testing.T) {
 			t.Fatalf("皮肤选择器缺少 %q: %v", want, tt.Texts())
 		}
 	}
-	native, ok := tt.AccessByRole(mui.RoleRadio, "A哒 · 原生")
+	native, ok := tt.AccessByRole(ui.RoleRadio, "A哒 · 原生")
 	// 格子必须真画出预览+名称:高度远大于旧 18px 空条,名称文本落在格内。
 	if native.Bounds.H < 60 {
 		t.Fatalf("皮肤格高度=%v,预览/名称被裁掉: %+v", native.Bounds.H, native.Bounds)
@@ -45,7 +46,7 @@ func TestSkinPickerSelectsAndSavesFixedAppearance(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	choose, _ := tt.AccessByRole(mui.RoleRadio, "荧光屏")
+	choose, _ := tt.AccessByRole(ui.RoleRadio, "荧光屏")
 	if !choose.Checked {
 		t.Fatal("点选后荧光屏应成为选中皮肤")
 	}
@@ -78,7 +79,7 @@ func TestSkinPickerSelectsAndSavesFixedAppearance(t *testing.T) {
 	u.settingsTab = settingsTabInput
 	tt.Frame()
 	tt.Frame()
-	again, ok := tt.AccessByRole(mui.RoleRadio, "荧光屏")
+	again, ok := tt.AccessByRole(ui.RoleRadio, "荧光屏")
 	if !ok || !again.Checked {
 		t.Fatalf("重新打开设置应选中荧光屏: ok=%v checked=%v", ok, again.Checked)
 	}

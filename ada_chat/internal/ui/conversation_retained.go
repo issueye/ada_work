@@ -2,7 +2,7 @@ package ui
 
 // 对话标题栏真保留式(批 E 第五轮):标题+模式标识+置顶标签+
 // 灰字副标题+元信息一行+顶栏纯文字动作+插件槽+对话菜单+
-// 能力开关。mui 帧只折算快照推送;动作回调宿主原有方法,
+// 能力开关。宿主帧只折算快照推送;动作回调宿主原有方法,
 // 菜单单层 Popover(深度 1),不弹窗套弹窗。
 
 import (
@@ -13,8 +13,8 @@ import (
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -51,7 +51,7 @@ type chatHeaderSnapshot struct {
 
 type chatHeaderBridge struct {
 	*rkit.Bridge[chatHeaderSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) chatHeaderBridge() *chatHeaderBridge {
@@ -64,8 +64,8 @@ func (u *UI) chatHeaderBridge() *chatHeaderBridge {
 }
 
 func (br *chatHeaderBridge) inv() {
-	if br.muiCtx != nil {
-		br.muiCtx.Invalidate()
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
 	}
 }
 
@@ -295,7 +295,7 @@ func (br *chatHeaderBridge) view(u *UI) {
 					}
 					return nil
 				}, func(key string) {
-					u.conversationMenuAction(br.muiCtx, key)
+					u.conversationMenuAction(br.hostCtx, key)
 					br.inv()
 				})
 			ui.Show(func() bool {

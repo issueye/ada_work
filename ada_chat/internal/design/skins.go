@@ -11,13 +11,14 @@ package design
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"math"
 	"sort"
 	"strings"
 	"sync"
 
-	lobetheme "ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	lobetheme "ada_chat/internal/theme"
 	adat "github.com/issueye/ada_t/lobe"
 
 	sk "ada_chat/internal/skins"
@@ -39,7 +40,7 @@ type SkinInfo struct {
 
 type skinTokenInfo struct {
 	id            string
-	border, hover mui.Color
+	border, hover style.Color
 }
 
 var (
@@ -307,21 +308,21 @@ func skinFont(name string) string {
 	}
 }
 
-func skinRGBA(s string) mui.Color {
+func skinRGBA(s string) style.Color {
 	c, err := sk.ParsedColor(s)
 	if err != nil {
-		return mui.Transparent
+		return style.Transparent
 	}
-	return mui.RGBA(c.R, c.G, c.B, float32(c.A)/255)
+	return style.RGBA(c.R, c.G, c.B, float32(c.A)/255)
 }
 
-func skinOpaque(s string) mui.Color {
+func skinOpaque(s string) style.Color {
 	c := skinRGBA(s)
 	c.A = 255
 	return c
 }
 
-func skinHex(c mui.Color) string {
+func skinHex(c style.Color) string {
 	const digits = "0123456789abcdef"
 	b := []byte{'#', 0, 0, 0, 0, 0, 0}
 	vals := []uint8{c.R, c.G, c.B}
@@ -332,7 +333,7 @@ func skinHex(c mui.Color) string {
 	return string(b)
 }
 
-func skinContrast(a, b mui.Color) float64 {
+func skinContrast(a, b style.Color) float64 {
 	lin := func(v uint8) float64 {
 		x := float64(v) / 255
 		if x <= 0.04045 {
@@ -340,7 +341,7 @@ func skinContrast(a, b mui.Color) float64 {
 		}
 		return math.Pow((x+0.055)/1.055, 2.4)
 	}
-	lum := func(c mui.Color) float64 {
+	lum := func(c style.Color) float64 {
 		return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 	}
 	la, lb := lum(a), lum(b)
@@ -352,8 +353,8 @@ func skinContrast(a, b mui.Color) float64 {
 
 // readableToward moves fg toward ink until it meets target on every opaque
 // surface in backgrounds. It keeps the source hue as far as possible.
-func readableToward(fg mui.Color, ink mui.Color, backgrounds []mui.Color, target float64) mui.Color {
-	ok := func(c mui.Color) bool {
+func readableToward(fg style.Color, ink style.Color, backgrounds []style.Color, target float64) style.Color {
+	ok := func(c style.Color) bool {
 		for _, bg := range backgrounds {
 			if skinContrast(c, bg) < target {
 				return false
@@ -379,10 +380,10 @@ func readableToward(fg mui.Color, ink mui.Color, backgrounds []mui.Color, target
 // then on the translucent status backgrounds derived from the calibrated
 // color itself. Two short passes converge without changing the palette's hue
 // family; Theme audit still rejects a pack if the target cannot be reached.
-func readableSemantic(seed, ink, card mui.Color, surfaces []mui.Color, target float64) mui.Color {
+func readableSemantic(seed, ink, card style.Color, surfaces []style.Color, target float64) style.Color {
 	col := readableToward(seed, ink, surfaces, target)
 	for pass := 0; pass < 3; pass++ {
-		bgs := append([]mui.Color(nil), surfaces...)
+		bgs := append([]style.Color(nil), surfaces...)
 		bgs = append(bgs,
 			lobetheme.Mix(card, col, 0.085),
 			lobetheme.Mix(card, col, 0.15),
@@ -398,9 +399,9 @@ func readableSemantic(seed, ink, card mui.Color, surfaces []mui.Color, target fl
 	return col
 }
 
-func bestForeground(bg mui.Color) mui.Color {
-	black := mui.RGB(0, 0, 0)
-	white := mui.RGB(255, 255, 255)
+func bestForeground(bg style.Color) style.Color {
+	black := style.RGB(0, 0, 0)
+	white := style.RGB(255, 255, 255)
 	if skinContrast(black, bg) >= skinContrast(white, bg) {
 		return black
 	}
@@ -412,8 +413,8 @@ func bestForeground(bg mui.Color) mui.Color {
 // tints, and the translucent accent fills (hover, avatar chips, search marks)
 // composited over any of those. A foreground that clears these also clears the
 // nested active-row + hover combinations, not only flat page surfaces.
-func skinReadableSurfaces(raw mui.Color, bases ...mui.Color) []mui.Color {
-	out := append([]mui.Color(nil), bases...)
+func skinReadableSurfaces(raw style.Color, bases ...style.Color) []style.Color {
+	out := append([]style.Color(nil), bases...)
 	for _, bg := range bases {
 		for _, tint := range [...]float32{0.075, 0.14, 0.15} {
 			out = append(out, lobetheme.Mix(bg, raw, tint))
@@ -425,7 +426,7 @@ func skinReadableSurfaces(raw mui.Color, bases ...mui.Color) []mui.Color {
 // skinCodeBackgrounds lists the surfaces on which lobe-mygo paints syntax
 // spans: Outlined code uses the card, Snippet uses paper2, and the default
 // Filled highlighter composites the pack's translucent hover fill over card.
-func skinCodeBackgrounds(tk *lobetheme.Tokens) []mui.Color {
+func skinCodeBackgrounds(tk *lobetheme.Tokens) []style.Color {
 	filled := tk.BgContainer
 	if hover := tk.FillQuaternary; hover.A == 255 {
 		filled = hover
@@ -434,7 +435,7 @@ func skinCodeBackgrounds(tk *lobetheme.Tokens) []mui.Color {
 		opaque.A = 255
 		filled = lobetheme.Mix(tk.BgContainer, opaque, float32(hover.A)/255)
 	}
-	return []mui.Color{tk.BgContainer, tk.FillTertiary, filled}
+	return []style.Color{tk.BgContainer, tk.FillTertiary, filled}
 }
 
 // auditSkinTokens is the runtime invariant for installed packs. Static pack
@@ -456,7 +457,7 @@ func auditSkinTokens(tk *lobetheme.Tokens) error {
 	}
 	roles := []struct {
 		name string
-		c    mui.Color
+		c    style.Color
 	}{
 		{"text", tk.Text}, {"label", tk.TextLabel}, {"secondary", tk.TextSecondary},
 		{"description", tk.TextDescription}, {"tertiary", tk.TextTertiary},
@@ -485,7 +486,7 @@ func auditSkinTokens(tk *lobetheme.Tokens) error {
 	for _, bg := range skinCodeBackgrounds(tk) {
 		for _, syntax := range []struct {
 			name string
-			c    mui.Color
+			c    style.Color
 		}{
 			{"syntax text/fallback", tk.Text}, {"syntax keyword", tk.Info}, {"syntax string", tk.Success},
 			{"syntax type", tk.Warning}, {"syntax property", tk.Volcano},
@@ -497,19 +498,19 @@ func auditSkinTokens(tk *lobetheme.Tokens) error {
 			}
 		}
 	}
-	for _, bg := range []mui.Color{tk.Primary, tk.PrimaryHover, tk.PrimaryActive} {
+	for _, bg := range []style.Color{tk.Primary, tk.PrimaryHover, tk.PrimaryActive} {
 		if got := skinContrast(tk.PrimaryForeground, bg); got+0.005 < 4.5 {
 			return fmt.Errorf("primary fill foreground contrast %.2f < 4.5 on %v", got, bg)
 		}
 	}
 	for _, status := range []struct {
 		name string
-		fg   mui.Color
-		bgs  []mui.Color
+		fg   style.Color
+		bgs  []style.Color
 	}{
-		{"error text on tint", tk.Error, []mui.Color{tk.ErrorBg, tk.ErrorBgHover, tk.ErrorBgActive}},
-		{"success text on tint", tk.Success, []mui.Color{tk.SuccessBg, tk.SuccessBgHover}},
-		{"warning text on tint", tk.Warning, []mui.Color{tk.WarningBg, tk.WarningBgHover}},
+		{"error text on tint", tk.Error, []style.Color{tk.ErrorBg, tk.ErrorBgHover, tk.ErrorBgActive}},
+		{"success text on tint", tk.Success, []style.Color{tk.SuccessBg, tk.SuccessBgHover}},
+		{"warning text on tint", tk.Warning, []style.Color{tk.WarningBg, tk.WarningBgHover}},
 	} {
 		if status.fg.A != 255 {
 			return fmt.Errorf("%s is not opaque", status.name)
@@ -524,7 +525,7 @@ func auditSkinTokens(tk *lobetheme.Tokens) error {
 	if border.A != 255 || hover.A != 255 {
 		return fmt.Errorf("control borders must be opaque")
 	}
-	for _, bg := range []mui.Color{tk.BgLayout, tk.BgContainer, tk.BgElevated, tk.BgContainerSecondary} {
+	for _, bg := range []style.Color{tk.BgLayout, tk.BgContainer, tk.BgElevated, tk.BgContainerSecondary} {
 		if got := skinContrast(border, bg); got+0.005 < 3.0 {
 			return fmt.Errorf("control border contrast %.2f < 3.0 on %v", got, bg)
 		}
@@ -568,10 +569,10 @@ func auditSkinTheme(th *adat.Theme, p *sk.Pack) error {
 // accessibleAccent returns the accent used for native interactive components
 // and text/icons on a palette: the pack's authored accent adjusted only as
 // much as needed for 4.5:1 on the palette surfaces, including accent tints.
-func accessibleAccent(raw mui.Color, ink mui.Color, dark bool, bgs []mui.Color) mui.Color {
-	toward := mui.RGB(0, 0, 0)
+func accessibleAccent(raw style.Color, ink style.Color, dark bool, bgs []style.Color) style.Color {
+	toward := style.RGB(0, 0, 0)
 	if dark {
-		toward = mui.RGB(255, 255, 255)
+		toward = style.RGB(255, 255, 255)
 	}
 	// Mixing a bright yellow toward warm ink can lose its hue; white/black
 	// moves luminance predictably while preserving the hue family.
@@ -643,9 +644,9 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 	tk.BgSpotlight = paper2
 	tk.BgContainerDisabled = paper2
 	tk.BgBlur = paper
-	tk.BgMask = mui.RGBA(0, 0, 0, 120.0/255)
+	tk.BgMask = style.RGBA(0, 0, 0, 120.0/255)
 	if dark {
-		tk.BgMask = mui.RGBA(0, 0, 0, 150.0/255)
+		tk.BgMask = style.RGBA(0, 0, 0, 150.0/255)
 	}
 	tk.FillQuaternary = skinRGBA(pal.Hover)
 	tk.FillTertiary = paper2
@@ -661,7 +662,7 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 	tk.BorderBg = card
 	tk.Split = skinRGBA(pal.Hair2)
 	// 零阴影口径对皮肤同样生效:分层靠发丝线与底色,不靠投影。
-	tk.Shadow = mui.Transparent
+	tk.Shadow = style.Transparent
 
 	// Accent: raw fill for authored character, and a readable ink for text,
 	// icons and native Onevra components.
@@ -669,18 +670,18 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 	rawFG := bestForeground(raw)
 	hover, pressed := raw, raw
 	if rawFG.R == 0 {
-		hover = lobetheme.Mix(raw, mui.RGB(255, 255, 255), 0.10)
-		pressed = lobetheme.Mix(raw, mui.RGB(255, 255, 255), 0.20)
+		hover = lobetheme.Mix(raw, style.RGB(255, 255, 255), 0.10)
+		pressed = lobetheme.Mix(raw, style.RGB(255, 255, 255), 0.20)
 	} else {
-		hover = lobetheme.Mix(raw, mui.RGB(0, 0, 0), 0.12)
-		pressed = lobetheme.Mix(raw, mui.RGB(0, 0, 0), 0.25)
+		hover = lobetheme.Mix(raw, style.RGB(0, 0, 0), 0.12)
+		pressed = lobetheme.Mix(raw, style.RGB(0, 0, 0), 0.25)
 	}
 	applyAccent(tk, [4]string{skinHex(raw), skinHex(hover), skinHex(pressed), skinHex(rawFG)})
 	bgs := skinReadableSurfaces(raw, paper, card, sheet, paper2, tk.PrimaryBg, tk.PrimaryBgHover)
 	accentInk := accessibleAccent(raw, ink, dark, bgs)
-	toward := mui.RGB(0, 0, 0)
+	toward := style.RGB(0, 0, 0)
 	if dark {
-		toward = mui.RGB(255, 255, 255)
+		toward = style.RGB(255, 255, 255)
 	}
 	accHover := lobetheme.Mix(accentInk, toward, 0.12)
 	accPressed := lobetheme.Mix(accentInk, toward, 0.22)
@@ -709,9 +710,9 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 	faintAlpha := float32(faint.A) / 255
 	faint.A = 255
 	tk.TextDisabled = lobetheme.Mix(paper, faint, faintAlpha)
-	tk.TextLightSolid = mui.RGB(255, 255, 255)
+	tk.TextLightSolid = style.RGB(255, 255, 255)
 	tk.Icon, tk.IconHover = secondary, ink
-	tk.White = mui.RGB(255, 255, 255)
+	tk.White = style.RGB(255, 255, 255)
 
 	// Semantic colors are the pack's signal/good/warn, adjusted for text on
 	// both neutral/accent surfaces and their own tinted status badges.
@@ -772,9 +773,9 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 
 	// Accessible control boundary namespaced to this palette.
 	ctrlToward := ink
-	ctrl := readableToward(mute, ctrlToward, []mui.Color{paper, card, sheet, paper2}, 3.05)
+	ctrl := readableToward(mute, ctrlToward, []style.Color{paper, card, sheet, paper2}, 3.05)
 	ctrl.A = 255
-	hoverCtrl := readableToward(mute, ctrlToward, []mui.Color{paper, card, sheet, paper2}, 5.5)
+	hoverCtrl := readableToward(mute, ctrlToward, []style.Color{paper, card, sheet, paper2}, 5.5)
 	if hoverCtrl == ctrl {
 		hoverCtrl = lobetheme.Mix(ctrl, ink, 0.18)
 	}
@@ -782,7 +783,7 @@ func applySkinPalette(tk *lobetheme.Tokens, p *sk.Pack, pal *sk.Palette, dark bo
 	return skinTokenInfo{id: p.ID, border: ctrl, hover: hoverCtrl}
 }
 
-func applySkinNative(nt *mui.Theme, tk *lobetheme.Tokens, p *sk.Pack, dark bool, info skinTokenInfo) {
+func applySkinNative(nt *ui.Theme, tk *lobetheme.Tokens, p *sk.Pack, dark bool, info skinTokenInfo) {
 	nt.Dark = dark
 	nt.Background, nt.Text, nt.TextMuted = tk.BgLayout, tk.Text, tk.TextSecondary
 	nt.Surface, nt.SurfaceHover, nt.SurfacePressed = tk.FillTertiary, tk.FillSecondary, tk.Fill

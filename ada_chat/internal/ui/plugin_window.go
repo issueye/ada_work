@@ -2,12 +2,14 @@ package ui
 
 import (
 	"github.com/egoist/mygo"
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/theme"
-	components "ada_chat/internal/onevra"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/hostui"
 	"ada_chat/internal/plugins"
+	"ada_chat/internal/theme"
+	"ada_chat/internal/ui/rkit"
 )
 
 // NewPluginWindow 创建只承载一个插件 window.main 组件的独立原生窗口视图。
@@ -33,7 +35,7 @@ func PluginWindowOptions(v *UI, title, owner string) mygo.WindowOptions {
 		MinHeight:       480,
 		StateKey:        "ada-chat-plugin-window-" + owner,
 		BackgroundColor: "light-dark(#fcfbf9, #211f1c)",
-		Content:         mui.View(v.Root),
+		Content:         hostui.View(v.Root()),
 	}
 }
 
@@ -45,39 +47,37 @@ func (u *UI) SetOpenPluginWindow(fn func(pluginID string) bool) {
 	}
 }
 
-// pluginWindowRoot 是独立插件窗口的完整根：只发布快照、下发主题并画该插件
-// 的 window.main 组件；不画主窗口的侧栏、对话与标题栏，也不吞主窗口快捷键。
-func (u *UI) pluginWindowRoot(c *mui.Context, tk *theme.Tokens) {
-	// 必须在画插件组件前发布快照：插件 setup/点击同步调用 host.pty.open，
-	// 它会用当前快照解析活动会话的默认工作区；放进 Children 回调就晚了一拍。
+// pluginWindowFrame 是独立插件窗口帧:发布快照、下发主题、
+// 尺寸变化通知插件(PTY 控制台据此估算列行);不吞主窗口快捷键。
+func (u *UI) pluginWindowFrame(c *hostui.Context, tk *theme.Tokens) {
+	if !c.Vibrancy() {
+		c.SetRootBackground(tk.BgLayout)
+	}
 	if u.Plugins != nil {
 		u.Plugins.Publish(u.App)
 		u.Plugins.SyncTheme(tk)
 		u.Plugins.SyncAsk()
-		// 插件界面拿不到窗口尺寸：尺寸变化时发 window.resize，PTY 控制台
-		// 据此估算列行并调 pty.resize。只发给窗口所属插件。
 		if w, h := c.Size(); w != u.pluginWinW || h != u.pluginWinH {
 			u.pluginWinW, u.pluginWinH = w, h
 			u.Plugins.NotifyWindowSize(u.standalonePlugin, w, h)
 		}
 	}
-	page := mui.Column(c).Fill()
-	if !c.Vibrancy() {
-		page.Background(tk.BgLayout)
-	}
-	page.Children(func() {
-		// 与主窗口的整页容器同形：给插件的根 Column fill 一个确定的剩余高度，
-		// 否则它的 Scroll/grow 只按内容高度计算，内容会缩在窗口中间。
-		mui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			if u.Plugins == nil {
-				mui.Text(c, "插件宿主未就绪").FontSize(13).TextColor(tk.TextSecondary).Padding(16)
-				return
-			}
-			if !u.drawOwnedSlot(c, plugins.SlotWindowMain, u.standalonePlugin) {
-				mui.Text(c, "此插件没有可用的独立窗口组件").FontSize(13).
-					TextColor(tk.TextSecondary).Padding(16)
-			}
-		})
-		components.Toasts(c, components.ToastOptions{Placement: components.ToastTop})
+}
+
+// pluginWindowMount 挂独立插件窗口组件;未装载时明示空态。
+func (u *UI) pluginWindowMount() {
+	tk := u.frameTkSig()
+	// 给插件根一个确定的剩余高度,否则 Scroll/grow 只按内容高。
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+		ui.Show(func() bool { return u.ownedSlotPresent(plugins.SlotWindowMain, u.standalonePlugin) },
+			func() { u.ownedSlotMount(plugins.SlotWindowMain, u.standalonePlugin) },
+			func() {
+				msg := "此插件没有可用的独立窗口组件"
+				if u.Plugins == nil {
+					msg = "插件宿主未就绪"
+				}
+				ui.Text(msg).Style(s.FontSize(13), s.Padding(16),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+			})
 	})
 }

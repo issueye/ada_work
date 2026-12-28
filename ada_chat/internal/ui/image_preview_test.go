@@ -1,10 +1,11 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"path/filepath"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -25,7 +26,7 @@ func TestUserImagePreview(t *testing.T) {
 	}}
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 780)
+	tt := hostui.NewTester(u.Root(), 1180, 780)
 	tt.Frame()
 
 	// 发送后的气泡是纯文字 + 图,这里直接把消息塞进会话,先确认缩略图在。
@@ -60,7 +61,7 @@ func TestUserImagePreview(t *testing.T) {
 		t.Fatalf("再次点图片失败: %v", err)
 	}
 	tt.Frame()
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 	if u.PreviewPath() != "" {
 		t.Fatalf("按 Esc 后预览应关闭,实际 %q", u.PreviewPath())
@@ -77,7 +78,7 @@ func TestDraftImagePreview(t *testing.T) {
 	}
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 780)
+	tt := hostui.NewTester(u.Root(), 1180, 780)
 	tt.Frame()
 
 	if err := tt.Click("预览待发送图片 1"); err != nil {
@@ -91,7 +92,7 @@ func TestDraftImagePreview(t *testing.T) {
 	// 进入预览层之前先关掉,再看移除按钮仍然有效。
 	if err := tt.Click("移除图片"); err != nil {
 		// 预览层盖住了移除按钮,先按 Esc 再点。
-		tt.Key(0, mui.KeyEscape)
+		tt.Key(0, mygoui.KeyEscape)
 		tt.Frame()
 		if err := tt.Click("移除图片"); err != nil {
 			t.Fatalf("关掉预览后点移除图片失败: %v", err)

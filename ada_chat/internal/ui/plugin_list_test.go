@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -16,7 +16,7 @@ import (
 
 // pluginPageApp 造一个「桌面有 todo-panel、机器人也报告 todo-panel」的工作台,
 // 用来验证合并:同一个 id 只应该出现一行,来源标「桌面+机器人」。
-func pluginPageApp(t *testing.T) (*app.App, *mui.Tester) {
+func pluginPageApp(t *testing.T) (*app.App, *hostui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{
@@ -31,7 +31,7 @@ func pluginPageApp(t *testing.T) (*app.App, *mui.Tester) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 
 	openPluginListPage(t, tt)
@@ -40,7 +40,7 @@ func pluginPageApp(t *testing.T) (*app.App, *mui.Tester) {
 
 // clickPluginList 点插件列表里的按钮:行高含控制区,目标可能在折叠
 // 下方,先滚动再点(整页内容区可滚动)。
-func clickPluginList(t *testing.T, tt *mui.Tester, label string) {
+func clickPluginList(t *testing.T, tt *hostui.Tester, label string) {
 	t.Helper()
 	for i := 0; i < 12; i++ {
 		if err := tt.Click(label); err == nil {
@@ -54,7 +54,7 @@ func clickPluginList(t *testing.T, tt *mui.Tester, label string) {
 }
 
 // openPluginListPage 从侧栏底部的插件面板进「插件列表」整页。
-func openPluginListPage(t *testing.T, tt *mui.Tester) {
+func openPluginListPage(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	openPluginTray(t, tt)
 	if err := tt.Click("插件列表"); err != nil {
@@ -196,7 +196,7 @@ func TestPluginListShowsDisabledNotLoaded(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	openPluginListPage(t, tt)
 
@@ -236,7 +236,7 @@ func TestPluginListLevelsAndOverride(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	openPluginListPage(t, tt)
 
@@ -297,7 +297,7 @@ func TestPluginListLevelsAndOverride(t *testing.T) {
 	shot(t, tt, "plugin-list-levels.png")
 
 	// 窄窗:筛选胶囊与行头标签换行不挤叠,关键文本仍在。
-	narrow := mui.NewTester(u.Root, 640, 820)
+	narrow := hostui.NewTester(u.Root(), 640, 820)
 	narrow.Frame()
 	for _, want := range []string{"等级·项目", "全部等级", "全局默认（所有机器人）"} {
 		found := false
@@ -321,7 +321,7 @@ func TestPluginListNoBotOverrideHint(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 980, 720)
+	tt := hostui.NewTester(u.Root(), 980, 720)
 	tt.Frame()
 	openPluginListPage(t, tt)
 	if !tt.HasText("运行健康") || !tt.HasText("当前对话还没有绑定机器人：选一个机器人并启动它，这里显示其 agent 进程的插件运行状态。") {

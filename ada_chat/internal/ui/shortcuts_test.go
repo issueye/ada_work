@@ -3,18 +3,18 @@ package ui_test
 // 全局快捷键:搜索、新建会话与设置只在没有弹窗时生效,且侧栏收起时也能用。
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/display"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
 )
 
-func hotkey(t *testing.T, spec string) (mui.Modifiers, mui.Key) {
+func hotkey(t *testing.T, spec string) (mygoui.Modifiers, mygoui.Key) {
 	t.Helper()
-	mods, key, ok := display.HotkeyBinding(spec, display.HotkeyAuto)
+	mods, key, ok := ui.HotkeyBinding(spec, ui.HotkeyAuto)
 	if !ok {
 		t.Fatalf("快捷键 %q 解析失败", spec)
 	}
@@ -29,7 +29,7 @@ func TestShortcutSearchFocusesAndEscapeClears(t *testing.T) {
 	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir(), State: app.BotRunning}}
 	a.Sessions[0].BotID = 1
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 700)
+	tt := hostui.NewTester(u.Root(), 1000, 700)
 	tt.Frame()
 	if _, ok := tt.Access("搜索对话"); !ok {
 		t.Fatal("侧栏搜索框应常显，默认就能看到")
@@ -47,7 +47,7 @@ func TestShortcutSearchFocusesAndEscapeClears(t *testing.T) {
 	if !ok || info.Value != "登录" {
 		t.Fatalf("聚焦后应能直接输入搜索词: ok=%v value=%q", ok, info.Value)
 	}
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
 	info, ok = tt.Access("搜索对话")
@@ -72,7 +72,7 @@ func TestShortcutNewSession(t *testing.T) {
 	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir(), State: app.BotRunning}}
 	a.Sessions[0].BotID = 1
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 700)
+	tt := hostui.NewTester(u.Root(), 1000, 700)
 	tt.Frame()
 	before := len(a.Sessions)
 	mods, key := hotkey(t, "mod+n")
@@ -91,7 +91,7 @@ func TestShortcutSettings(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir(), State: app.BotRunning}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 700)
+	tt := hostui.NewTester(u.Root(), 1000, 700)
 	tt.Frame()
 	mods, key := hotkey(t, "mod+comma")
 	tt.Key(mods, key)

@@ -4,7 +4,7 @@ import (
 	"runtime"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/ui"
 )
@@ -17,7 +17,7 @@ func TestWindowControls(t *testing.T) {
 	}
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 700)
+	tt := hostui.NewTester(u.Root(), 1000, 700)
 	tt.Frame()
 	for _, label := range []string{"最小化", "最大化", "关闭"} {
 		if _, ok := tt.Find(label); !ok {

@@ -1,9 +1,10 @@
-// Package theme 是 lobe-mygo theme 的自维护替代:令牌值源在
-// ada_t/lobe(批 2 自维护),这里只做 ada_chat 侧的 Context 适配。
+// Package theme 是宿主主题令牌适配:令牌值源在 ada_t/lobe
+// (批 2 自维护),这里只做 ada_chat 侧的 beta Context 适配
+// (批 E 收尾从 internal/lobe 迁出,lobe 整删)。
 package theme
 
 import (
-	"ada_chat/internal/mui"
+	"github.com/egoist/mygo/ui"
 
 	adat "github.com/issueye/ada_t/lobe"
 )
@@ -29,21 +30,21 @@ var (
 )
 
 // TokensOf 返回当前窗口主题的令牌(未设置时回落默认明色)。
-func TokensOf(c *mui.Context) *Tokens {
-	if c == nil || c.Beta() == nil {
+func TokensOf(beta *ui.Context) *Tokens {
+	if beta == nil {
 		return Light()
 	}
-	if tk := adat.TokensOf(c.Beta()); tk != nil {
+	if tk := adat.TokensOf(beta); tk != nil {
 		return tk
 	}
 	return Light()
 }
 
-// Apply 把配置的明/暗双主题设到窗口(跟随系统)。
-func Apply(c *mui.Context, cfgs ...*Config) {
+// Themes 返回配置的明/暗双主题(跟随系统,调用方 SetThemes)。
+func Themes(cfgs ...*Config) (light, dark *ui.Theme) {
 	cfg := Default()
 	if len(cfgs) > 0 && cfgs[0] != nil {
 		cfg = cfgs[0]
 	}
-	c.SetThemes(cfg.Theme(false), cfg.Theme(true))
+	return cfg.Theme(false), cfg.Theme(true)
 }

@@ -25,7 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 
 	"github.com/issueye/ada_t/plugin"
 
@@ -1044,6 +1044,19 @@ func (h *Host) SlotViewIDs(slot string) string {
 		ids = append(ids, v.ID)
 	}
 	return strings.Join(ids, "\x00")
+}
+
+// AllSlotViewIDs 返回全部注册槽位的视图 id 串,供宿主帧同步
+// 成员信号(任一槽位成员增删都重建槽位子树)。
+func (h *Host) AllSlotViewIDs() string {
+	if h == nil {
+		return ""
+	}
+	var parts []string
+	for _, slot := range registeredSlots {
+		parts = append(parts, slot+"="+h.SlotViewIDs(slot))
+	}
+	return strings.Join(parts, "\x00")
 }
 
 // DrawOwnedRetained 只画指定插件在槽位里的视图(retained 子树内

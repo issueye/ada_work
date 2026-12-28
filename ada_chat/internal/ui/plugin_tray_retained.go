@@ -3,9 +3,9 @@ package ui
 // 插件托盘+插件抽屉真保留式(批 E 第四轮):左侧启动器抽屉
 // (遮罩+滑入动画+分类图标栅格+插件自绘入口槽+底部列表
 // 入口)与右侧插件抽屉壳(宿主标题栏+关闭,正文插件槽
-// DrawRetained)脱 mui。同意段已在插件列表页 retained
+// DrawRetained)脱旧对账。同意段已在插件列表页 retained
 // (plugin_list_retained consentSection),不在此重复。
-// mui 帧折算快照推送,进入插件回调宿主 enterPlugin。
+// 宿主帧折算快照推送,进入插件回调宿主 enterPlugin。
 
 import (
 	"strconv"
@@ -16,9 +16,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
 
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 	"ada_chat/internal/plugins"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -45,7 +45,7 @@ type pluginTraySnapshot struct {
 
 type pluginTrayBridge struct {
 	*rkit.Bridge[pluginTraySnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) pluginTrayBridge() *pluginTrayBridge {
@@ -60,8 +60,8 @@ func (u *UI) pluginTrayBridge() *pluginTrayBridge {
 func (br *pluginTrayBridge) snap() *pluginTraySnapshot { return br.Snap.Peek() }
 
 func (br *pluginTrayBridge) inv() {
-	if br.muiCtx != nil {
-		br.muiCtx.Invalidate()
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
 	}
 }
 
@@ -94,20 +94,16 @@ func (u *UI) pluginTraySnapshotOf() *pluginTraySnapshot {
 	return snap
 }
 
-// pluginTray 是左侧插件抽屉入口(mui 帧):Esc 关闭,快照推送,
+// pluginTray 是左侧插件抽屉入口(宿主帧):Esc 关闭,快照推送,
 // retained 子树常驻挂载(滑入动画靠 Animated,关着不画)。
-func (u *UI) pluginTray(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) pluginTray(c *hostui.Context, tk *theme.Tokens) {
 	br := u.pluginTrayBridge()
-	br.muiCtx = c
-	if u.pluginTrayUp && c.Shortcut(0, mui.KeyEscape) {
+	br.hostCtx = c
+	if u.pluginTrayUp && c.Shortcut(0, ui.KeyEscape) {
 		u.pluginTrayUp = false
 		c.Invalidate()
 	}
 	br.Push(u.pluginTraySnapshotOf(), tk)
-	mui.Custom(c, "plugin-tray-retained", func() {
-		br.Builds++
-		br.trayView(u)
-	}).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 }
 
 func (br *pluginTrayBridge) trayView(u *UI) {
@@ -243,7 +239,7 @@ func (br *pluginTrayBridge) trayGrid(u *UI) {
 								OnClick(func() {
 									for _, p := range u.trayPlugins() {
 										if p.ID == tile.ID {
-											u.enterPlugin(br.muiCtx, p)
+											u.enterPlugin(br.hostCtx, p)
 											break
 										}
 									}
@@ -347,15 +343,12 @@ func (br *pluginTrayBridge) trayFooter(u *UI) {
 	})
 }
 
-// pluginDrawer 是右侧插件抽屉入口(mui 帧):与托盘共用桥与
+// pluginDrawer 是右侧插件抽屉入口(宿主帧):与托盘共用桥与
 // 快照;壳 retained,正文插件槽 DrawRetained。
-func (u *UI) pluginDrawer(c *mui.Context) {
+func (u *UI) pluginDrawer(c *hostui.Context) {
 	br := u.pluginTrayBridge()
-	br.muiCtx = c
-	br.Push(u.pluginTraySnapshotOf(), theme.TokensOf(c))
-	mui.Custom(c, "plugin-drawer-retained", func() {
-		br.drawerView(u)
-	}).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+	br.hostCtx = c
+	br.Push(u.pluginTraySnapshotOf(), theme.TokensOf(c.Beta()))
 }
 
 func (br *pluginTrayBridge) drawerView(u *UI) {

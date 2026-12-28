@@ -1,7 +1,7 @@
 package ui
 
 // 供应商/模型编辑弹窗字段真保留式(批 E 第二轮,第三轮壳随
-// modalRetained 脱 mui):字段区走快照+草稿信号,mui 帧只推送
+// modalPush 脱旧对账):字段区走快照+草稿信号,宿主帧只推送
 // 快照(FieldsPush),正文构建归弹窗壳打开时调用。校验与落盘
 // 仍在 providers.go 的 commit* 宿主方法,本文件只画字段。
 
@@ -11,8 +11,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -24,7 +24,7 @@ type providerEditorSnapshot struct {
 
 type providerEditorBridge struct {
 	*rkit.Bridge[providerEditorSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) providerEditorBridge() *providerEditorBridge {
@@ -35,9 +35,9 @@ func (u *UI) providerEditorBridge() *providerEditorBridge {
 	return u.providerEditorRetained
 }
 
-func (u *UI) providerEditorFieldsPush(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) providerEditorFieldsPush(c *hostui.Context, tk *theme.Tokens) {
 	br := u.providerEditorBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(&providerEditorSnapshot{
 		Kind: u.providerDraft.Kind, ShowKey: u.showKey, Err: u.providerDraftErr,
 	}, tk)
@@ -57,7 +57,7 @@ func (br *providerEditorBridge) view(u *UI) {
 		_ = br.Snap.Get()
 		return u.providerDraft.APIKey
 	})
-	inv := func() { br.muiCtx.Invalidate() }
+	inv := func() { br.hostCtx.Invalidate() }
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Text("确认后立即写入配置并生效；新启动的机器人进程才会使用新配置，已运行进程不受影响。").
 			Style(s.FontSize(fontCaption), s.LineHeight(1.44),
@@ -155,7 +155,7 @@ type modelEditorSnapshot struct {
 
 type modelEditorBridge struct {
 	*rkit.Bridge[modelEditorSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) modelEditorBridge() *modelEditorBridge {
@@ -166,9 +166,9 @@ func (u *UI) modelEditorBridge() *modelEditorBridge {
 	return u.modelEditorRetained
 }
 
-func (u *UI) modelEditorFieldsPush(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) modelEditorFieldsPush(c *hostui.Context, tk *theme.Tokens) {
 	br := u.modelEditorBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(&modelEditorSnapshot{
 		Thinking: u.modelThinking,
 		Tags:     append([]string(nil), u.providerTags...),
@@ -178,7 +178,7 @@ func (u *UI) modelEditorFieldsPush(c *mui.Context, tk *theme.Tokens) {
 
 func (br *modelEditorBridge) view(u *UI) {
 	tk := br.Tk
-	inv := func() { br.muiCtx.Invalidate() }
+	inv := func() { br.hostCtx.Invalidate() }
 	field := func(initial string, get func() string) *draftField {
 		return newDraftField(initial, func() string {
 			_ = br.Snap.Get()
@@ -271,14 +271,14 @@ func (br *modelEditorBridge) thinkingChip(u *UI, tag string) {
 	).Children(func() {
 		ui.ButtonBase().Label(tag).OnClick(func() {
 			u.modelThinking = tag
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		}).Style(s.Cursor(s.CursorPointer), s.Padding(style.Pad(0, 2)),
 			s.Direction(s.Horizontal), s.Align(s.Center)).Children(func() {
 			ui.Text(tag).Style(s.FontSize(12), s.SingleLine(true))
 		})
 		ui.ButtonBase().Label("移除标签 "+tag).OnClick(func() {
 			u.removeThinkingTag(tag)
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		}).Style(s.Width(18), s.Height(18), s.Radius(4), s.NoShrink(true),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorPointer),

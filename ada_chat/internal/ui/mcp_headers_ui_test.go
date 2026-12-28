@@ -5,13 +5,14 @@ package ui_test
 
 import (
 	"encoding/json"
+	mygoui "github.com/egoist/mygo/ui"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -56,23 +57,23 @@ func mcpAuthProbe(t *testing.T, headerName, headerValue string) *httptest.Server
 	}))
 }
 
-func mcpHeaderField(t *testing.T, tt *mui.Tester, placeholder string) mui.AccessInfo {
+func mcpHeaderField(t *testing.T, tt *hostui.Tester, placeholder string) mygoui.AccessInfo {
 	t.Helper()
 	for _, a := range tt.AccessAll() {
-		if a.Role == mui.RoleTextField && a.Placeholder == placeholder {
+		if a.Role == mygoui.RoleTextField && a.Placeholder == placeholder {
 			return a
 		}
 	}
 	t.Fatalf("找不到输入框 %q: %+v", placeholder, tt.AccessAll())
-	return mui.AccessInfo{}
+	return mygoui.AccessInfo{}
 }
 
-func waitMCPHeaderField(t *testing.T, tt *mui.Tester, placeholder string) mui.AccessInfo {
+func waitMCPHeaderField(t *testing.T, tt *hostui.Tester, placeholder string) mygoui.AccessInfo {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		for _, a := range tt.AccessAll() {
-			if a.Role == mui.RoleTextField && a.Placeholder == placeholder {
+			if a.Role == mygoui.RoleTextField && a.Placeholder == placeholder {
 				return a
 			}
 		}
@@ -85,13 +86,13 @@ func waitMCPHeaderField(t *testing.T, tt *mui.Tester, placeholder string) mui.Ac
 	}
 }
 
-func fillMCPHeaderField(t *testing.T, tt *mui.Tester, placeholder, value string) {
+func fillMCPHeaderField(t *testing.T, tt *hostui.Tester, placeholder, value string) {
 	t.Helper()
 	field := waitMCPHeaderField(t, tt, placeholder)
 	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
 	tt.Frame()
 	if field.Value != "" {
-		tt.Key(mui.Cmd, mui.KeyA)
+		tt.Key(mygoui.Cmd, mygoui.KeyA)
 	}
 	tt.Type(value)
 	deadline := time.Now().Add(3 * time.Second)
@@ -136,7 +137,7 @@ func TestMCPHeaderEditorUsesConfiguredKey(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 1000)
+	tt := hostui.NewTester(u.Root(), 1180, 1000)
 	tt.Frame()
 	openMCPDialog(t, tt)
 	waitText(t, tt, "keenable")
@@ -198,7 +199,7 @@ func TestMCPAddHTTPServerWithHeader(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 1100)
+	tt := hostui.NewTester(u.Root(), 1180, 1100)
 	tt.Frame()
 	openMCPDialog(t, tt)
 	waitText(t, tt, "新增服务器")

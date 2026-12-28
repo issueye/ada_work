@@ -1,13 +1,13 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/ui"
 	"net/url"
 	"strconv"
 	"strings"
 
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
@@ -24,36 +24,21 @@ const providerNavWidth float32 = 220
 // providerPageView 是供应商管理占用主区时的整页:与常规设置同样的 pageFrame +
 // 固定页头,下面是搜索式供应商导航 + 当前供应商的只读明细。添加与修改供应商
 // 都在独立弹窗里填写，确认后立即写入配置并生效；页头不再需要取消/保存按钮。
-func (u *UI) providerPageView(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) providerPageView(c *hostui.Context, tk *theme.Tokens) {
 	// 搜索词非空时 Esc 先清空筛选；与常规设置页一致，再按一次才退出整页。
 	// 编辑/删除弹窗开着时 Esc 归弹窗,不清词也不退出。
 	if !u.providerEditor && !u.modelEditor && !u.providerDeleteUp && !u.modelDeleteUp &&
-		strings.TrimSpace(u.providerQuery) != "" && c.Shortcut(0, mui.KeyEscape) {
+		strings.TrimSpace(u.providerQuery) != "" && c.Shortcut(0, ui.KeyEscape) {
 		u.providerQuery = ""
 		c.Invalidate()
 	}
 	if !u.providerEditor && !u.modelEditor && !u.providerDeleteUp && !u.modelDeleteUp && strings.TrimSpace(u.providerQuery) == "" &&
-		c.Shortcut(0, mui.KeyEscape) {
+		c.Shortcut(0, ui.KeyEscape) {
 		u.providerPageOpen = false
 		c.Invalidate()
 		return
 	}
 	u.providerContentPush(c, tk)
-	mui.Custom(c, "provider-page", func() {
-		br := u.providerBridge()
-		u.pageFrameMount(br.Tk, func() {
-			u.pageHeaderMount(br.Tk, pageHeaderSpec{Title: "供应商", Actions: func() {
-				// 与记忆、协作页、插件列表保持同一出口:明显的主色返回
-				// 胶囊,不只依赖 Esc 或点侧栏其他项才能离开。
-				rkit.BackButton(br.Tk, "返回对话", func() {
-					u.providerPageOpen = false
-					br.muiCtx.Invalidate()
-				})
-			}})
-			pageHeaderRule(br.Tk)
-			u.providerMount()
-		})
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 	u.confirmProviderDelete(c)
 	u.confirmModelDelete(c)
 	u.providerEditorModal(c)
@@ -127,7 +112,7 @@ func providerKindLabel(kind string) string {
 	}
 }
 
-func providerKindIcon(kind string) *mui.SVG {
+func providerKindIcon(kind string) *ui.SVG {
 	switch kind {
 	case "openai":
 		return lucide.Cloud()
@@ -225,7 +210,7 @@ func intText(n int) string {
 // 但不再嵌在模型列表下面：页面很长时不用先滚到编辑器才能填参数；取消或 Esc
 // 关闭弹窗不会退出供应商页，保存校验失败时弹窗保持打开并显示错误；保存成功
 // 立即写入供应商配置并落盘，不再等待页头按钮。
-func (u *UI) modelEditorModal(c *mui.Context) {
+func (u *UI) modelEditorModal(c *hostui.Context) {
 	if u.modelEditor && (u.providerIdx < 0 || u.providerIdx >= len(u.providerList)) {
 		u.modelEditor = false
 	}
@@ -234,9 +219,9 @@ func (u *UI) modelEditorModal(c *mui.Context) {
 		title = "编辑模型"
 	}
 	if u.modelEditor {
-		u.modelEditorFieldsPush(c, theme.TokensOf(c))
+		u.modelEditorFieldsPush(c, theme.TokensOf(c.Beta()))
 	}
-	u.modalRetained(c, "model-editor", &u.modelEditor, modalSpec{
+	u.modalPush(c, "model-editor", &u.modelEditor, modalSpec{
 		Title: title, Width: 560, OkText: "保存模型", CancelText: "取消编辑",
 	}, func() {
 		br := u.modelEditorBridge()
@@ -260,8 +245,8 @@ func (u *UI) modelEditorModal(c *mui.Context) {
 			u.providerList = prevList
 			u.modelEditor = true
 			u.modelErr = msg
-			feedback.ShowToast(c, feedback.ToastProps{
-				Title: "模型修改未生效", Description: msg, Type: feedback.ToastWarning,
+			hostui.ShowToast(c, hostui.ToastProps{
+				Title: "模型修改未生效", Description: msg, Type: hostui.ToastWarning,
 			})
 		}
 		c.Invalidate()
@@ -400,15 +385,15 @@ func (u *UI) nextProviderID() string {
 
 // providerEditorModal 是添加/修改供应商基本信息的弹窗。确认立即校验、写入
 // 配置并落盘，成功后关闭；失败保持打开并显示原因。
-func (u *UI) providerEditorModal(c *mui.Context) {
+func (u *UI) providerEditorModal(c *hostui.Context) {
 	title, okText := "添加供应商", "确认添加"
 	if u.providerEdit >= 0 {
 		title, okText = "修改供应商", "确认修改"
 	}
 	if u.providerEditor {
-		u.providerEditorFieldsPush(c, theme.TokensOf(c))
+		u.providerEditorFieldsPush(c, theme.TokensOf(c.Beta()))
 	}
-	u.modalRetained(c, "provider-editor", &u.providerEditor, modalSpec{
+	u.modalPush(c, "provider-editor", &u.providerEditor, modalSpec{
 		Title: title, Width: 600, OkText: okText, CancelText: "取消编辑",
 	}, func() {
 		br := u.providerEditorBridge()
@@ -448,7 +433,7 @@ func normalizeProviderDraft(p *app.Provider) string {
 // commitProviderDraft 在弹窗确认时校验并立即应用：新增分配到列表末尾并设为
 // 当前供应商；修改保留模型、当前模型选择与 ID。写入成功后关闭弹窗；任何
 // 一步失败都留在弹窗内显示错误，候选列表恢复原样。
-func (u *UI) commitProviderDraft(c *mui.Context) {
+func (u *UI) commitProviderDraft(c *hostui.Context) {
 	draft := u.providerDraft
 	if msg := normalizeProviderDraft(&draft); msg != "" {
 		u.providerDraftErr = msg
@@ -543,7 +528,7 @@ func (u *UI) deleteModelAt(index int) {
 // 当前候选列表、当前供应商、标签与界面定位状态，再执行 mutate 并持久化。
 // 若整份配置校验失败，恢复所有这些状态并给出可见提示，调用方的弹窗可保持
 // 打开；成功时页面不退出，当前筛选/选中位置保持不变（新增会选中新供应商）。
-func (u *UI) updateProviders(c *mui.Context, okTitle string, mutate func()) bool {
+func (u *UI) updateProviders(c *hostui.Context, okTitle string, mutate func()) bool {
 	prevList := cloneProviders(u.providerList)
 	prevActive := u.providerActive
 	prevTags := append([]string(nil), u.providerTags...)
@@ -561,8 +546,8 @@ func (u *UI) updateProviders(c *mui.Context, okTitle string, mutate func()) bool
 	u.providerIdx, u.providerTab, u.providerQuery = prevIdx, prevTab, prevQuery
 	u.modelEditor = prevModelEditor
 	u.providerErr = msg
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "修改未生效", Description: msg, Type: feedback.ToastWarning,
+	hostui.ShowToast(c, hostui.ToastProps{
+		Title: "修改未生效", Description: msg, Type: hostui.ToastWarning,
 	})
 	c.Invalidate()
 	return false
@@ -571,7 +556,7 @@ func (u *UI) updateProviders(c *mui.Context, okTitle string, mutate func()) bool
 // persistProviders 校验整份供应商列表并立即写回偏好、落盘与同步旧单供应商
 // 字段。返回非空字符串表示配置未通过校验（此时不改 App.Prefs）；磁盘写入
 // 失败时内存中的新配置已生效，仅用错误 Toast 提示落盘失败。
-func (u *UI) persistProviders(c *mui.Context, okTitle string) string {
+func (u *UI) persistProviders(c *hostui.Context, okTitle string) string {
 	if len(u.providerList) == 0 {
 		return "至少保留一个供应商"
 	}
@@ -616,12 +601,12 @@ func (u *UI) persistProviders(c *mui.Context, okTitle string) string {
 		title = "供应商配置已更新"
 	}
 	if err := u.App.SavePrefs(); err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: title, Description: "已生效，但写入配置文件失败: " + err.Error(), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: title, Description: "已生效，但写入配置文件失败: " + err.Error(), Type: hostui.ToastError,
 		})
 		return ""
 	}
-	feedback.ShowToast(c, feedback.ToastProps{Title: title, Type: feedback.ToastSuccess})
+	hostui.ShowToast(c, hostui.ToastProps{Title: title, Type: hostui.ToastSuccess})
 	return ""
 }
 
@@ -655,7 +640,7 @@ func cloneProviders(in []app.Provider) []app.Provider {
 // confirmProviderDelete / confirmModelDelete 是删除的二次确认弹窗
 // (真保留式壳,批 E 第三轮)。只有点「删除」才移出配置,并在确认
 // 后立即落盘。
-func (u *UI) confirmProviderDelete(c *mui.Context) {
+func (u *UI) confirmProviderDelete(c *hostui.Context) {
 	valid := len(u.providerList) > 0 && u.providerIdx >= 0 && u.providerIdx < len(u.providerList)
 	if !valid {
 		u.providerDeleteUp = false
@@ -669,7 +654,7 @@ func (u *UI) confirmProviderDelete(c *mui.Context) {
 		}
 		body = "确定删除「" + name + "」?它的 " + strconv.Itoa(len(p.Models)) + " 个模型配置会一起删除。"
 	}
-	u.modalRetained(c, "provider-delete", &u.providerDeleteUp, modalSpec{
+	u.modalPush(c, "provider-delete", &u.providerDeleteUp, modalSpec{
 		Title: "删除供应商", Width: 420, OkText: "删除", CancelText: "取消",
 		Body: body,
 	}, func() {
@@ -681,7 +666,7 @@ func (u *UI) confirmProviderDelete(c *mui.Context) {
 		if len(u.providerList) <= 1 {
 			msg := "至少保留一个供应商"
 			u.providerErr = msg
-			feedback.ShowToast(c, feedback.ToastProps{Title: "无法删除供应商", Description: msg, Type: feedback.ToastWarning})
+			hostui.ShowToast(c, hostui.ToastProps{Title: "无法删除供应商", Description: msg, Type: hostui.ToastWarning})
 			c.Invalidate()
 			return
 		}
@@ -695,7 +680,7 @@ func (u *UI) confirmProviderDelete(c *mui.Context) {
 	})
 }
 
-func (u *UI) confirmModelDelete(c *mui.Context) {
+func (u *UI) confirmModelDelete(c *hostui.Context) {
 	valid := len(u.providerList) > 0 && u.providerIdx >= 0 && u.providerIdx < len(u.providerList)
 	if valid {
 		p := &u.providerList[u.providerIdx]
@@ -709,7 +694,7 @@ func (u *UI) confirmModelDelete(c *mui.Context) {
 		p := &u.providerList[u.providerIdx]
 		body = "确定从「" + p.Name + "」删除模型「" + p.Models[u.modelDeleteIdx].ID + "」?"
 	}
-	u.modalRetained(c, "model-delete", &u.modelDeleteUp, modalSpec{
+	u.modalPush(c, "model-delete", &u.modelDeleteUp, modalSpec{
 		Title: "删除模型", Width: 400, OkText: "删除", CancelText: "取消",
 		Body: body,
 	}, func() {
@@ -729,4 +714,3 @@ func (u *UI) confirmModelDelete(c *mui.Context) {
 		c.Invalidate()
 	})
 }
-

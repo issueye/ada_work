@@ -6,7 +6,7 @@ package ui
 import (
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -18,7 +18,7 @@ func TestRailSearchNotResidualAcrossWidth(t *testing.T) {
 		ActiveID: 1,
 	}
 	u := New(a)
-	narrow := mui.NewTester(u.Root, 760, 900)
+	narrow := hostui.NewTester(u.Root(), 760, 900)
 	narrow.Frame()
 	u.railSearch = true
 	u.query = "主"
@@ -26,7 +26,7 @@ func TestRailSearchNotResidualAcrossWidth(t *testing.T) {
 	if !u.railSearch {
 		t.Fatal("窄窗搜索浮层应保持打开")
 	}
-	wide := mui.NewTester(u.Root, 1280, 900)
+	wide := hostui.NewTester(u.Root(), 1280, 900)
 	wide.Frame()
 	if u.railSearch {
 		t.Fatal("拉宽后图标轨搜索状态应清掉")
@@ -34,7 +34,7 @@ func TestRailSearchNotResidualAcrossWidth(t *testing.T) {
 	if u.query != "主" {
 		t.Fatal("搜索词应保留在宽侧栏搜索框,不静默丢")
 	}
-	narrow2 := mui.NewTester(u.Root, 760, 900)
+	narrow2 := hostui.NewTester(u.Root(), 760, 900)
 	narrow2.Frame()
 	if u.railSearch {
 		t.Fatal("再收窄不应弹回搜索浮层")

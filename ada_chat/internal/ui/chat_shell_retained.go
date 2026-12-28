@@ -3,8 +3,8 @@ package ui
 // 对话骨架真保留式(批 E 第五轮):欢迎空态、标题栏下发丝线、
 // 消息区+输入区布局、右上任务浮层插件槽、任务工作台只读浮层、
 // 回到底部浮钮与右侧 40px 细轨。标题栏/消息流/输入区各自的
-// retained 视图直接挂进本骨架,不再各自经 mui.Custom 挂载;
-// mui 帧只折算各桥快照并挂本骨架一处。
+// retained 视图直接挂进本骨架,不再各自经 宿主挂载 挂载;
+// 宿主帧只折算各桥快照并挂本骨架一处。
 
 import (
 	"math"
@@ -17,9 +17,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 	chatplugins "ada_chat/internal/plugins"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -69,7 +69,7 @@ type chatShellSnapshot struct {
 
 type chatShellBridge struct {
 	*rkit.Bridge[chatShellSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) chatShellBridge() *chatShellBridge {
@@ -84,8 +84,8 @@ func (u *UI) chatShellBridge() *chatShellBridge {
 func (u *UI) chatShellBridgeValue() *chatShellBridge { return u.chatShellRetained }
 
 func (br *chatShellBridge) inv() {
-	if br.muiCtx != nil {
-		br.muiCtx.Invalidate()
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
 	}
 }
 
@@ -98,7 +98,7 @@ func (br *chatShellBridge) snap() *chatShellSnapshot {
 
 // chatRailVisible 报告本帧是否显示右侧细轨:宽窗且有可收纳的
 // 入口(能力栏或任务计划)才显示,不留空轨。
-func (u *UI) chatRailVisible(c *mui.Context) bool {
+func (u *UI) chatRailVisible(c *hostui.Context) bool {
 	width, _ := c.Size()
 	if width < chatRailMinWindow {
 		return false
@@ -112,9 +112,9 @@ func (u *UI) chatRailVisible(c *mui.Context) bool {
 
 // prepareChatShell 折算骨架快照:工作台文件只在浮层开着时读,
 // 插件槽只带成员 id 串。
-func (u *UI) prepareChatShell(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	br := u.chatShellBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	snap := &chatShellSnapshot{
 		SidebarOpen:   u.sidebarOpen,
 		CreateLabel:   u.createButtonLabel(),

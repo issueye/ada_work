@@ -17,8 +17,7 @@ import (
 	"log"
 	"strings"
 
-	"ada_chat/internal/lobe/feedback"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -205,30 +204,30 @@ func consentExpansionLabel(item string) string {
 
 // decidePluginConsent 写回决定并明示下一步:同意后没有新传输
 // 通道,靠 agent 再次调 plugin_activate 续跑,文案说清。
-func (u *UI) decidePluginConsent(c *mui.Context, bot *app.Bot, rec *app.PluginConsentRecord, approve bool) {
+func (u *UI) decidePluginConsent(c *hostui.Context, bot *app.Bot, rec *app.PluginConsentRecord, approve bool) {
 	if u.App == nil || bot == nil || rec == nil {
 		return
 	}
 	if err := u.App.DecidePluginConsent(bot.ID, rec.PluginID, rec.Dir, approve); err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "记录插件同意决定失败", Description: err.Error(), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "记录插件同意决定失败", Description: err.Error(), Type: hostui.ToastError,
 		})
 		return
 	}
 	delete(u.pluginConsentConfirm, rec.PluginID+"\x00"+rec.Dir)
 	u.pluginConsentLoaded = false
 	if approve {
-		feedback.ShowToast(c, feedback.ToastProps{
+		hostui.ShowToast(c, hostui.ToastProps{
 			Title:       "已同意插件 " + rec.PluginID + " 的权限申请",
 			Description: "请在对话里告诉机器人已同意,让它再次调用 plugin_activate 激活;激活后面板会自动挂载。",
-			Type:        feedback.ToastInfo,
+			Type:        hostui.ToastInfo,
 		})
 		u.pluginNoticeText = "已同意插件 " + rec.PluginID + ":请让机器人再次激活它,激活后面板会自动挂载。"
 	} else {
-		feedback.ShowToast(c, feedback.ToastProps{
+		hostui.ShowToast(c, hostui.ToastProps{
 			Title:       "已拒绝插件 " + rec.PluginID + " 的权限申请",
 			Description: "同一权限面机器人不会再重复申请;权限面变化后才会重新请求。",
-			Type:        feedback.ToastInfo,
+			Type:        hostui.ToastInfo,
 		})
 		u.pluginNoticeText = "已拒绝插件 " + rec.PluginID + " 的权限申请。"
 	}

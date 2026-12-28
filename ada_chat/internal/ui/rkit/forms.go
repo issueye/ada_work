@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 )
 
 // Input 是单行输入框。label 是无障碍名(空则用 placeholder)。

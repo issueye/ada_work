@@ -1,10 +1,8 @@
 package ui
 
 import (
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/hostui"
 	"github.com/Cyenoch/mygoicons/lucide"
-	"ada_chat/internal/lobe/overlay"
 
 	"ada_chat/internal/app"
 )
@@ -12,48 +10,48 @@ import (
 // sideSessionMenuItems 是旁聊专属菜单项:带回结论/转正/丢弃。
 // 主会话给「新建旁聊」入口,菜单项带上 switch 当前模式——模式
 // 创建时定性,点之前就该知道会建成哪种。侧栏右键与对话菜单共用。
-func (u *UI) sideSessionMenuItems(s *app.Session) []overlay.MenuItem {
+func (u *UI) sideSessionMenuItems(s *app.Session) []sideMenuItem {
 	if s == nil || s.TaskID != 0 {
 		return nil
 	}
 	if s.IsSideSession() {
-		return []overlay.MenuItem{
+		return []sideMenuItem{
 			{Key: "bring-main", Label: "结论带回主会话", Icon: lucide.Undo2()},
 			{Key: "promote", Label: "转正为主会话", Icon: lucide.ArrowUpCircle()},
 			{Key: "discard-side", Label: "丢弃旁聊", Icon: lucide.Trash2(), Danger: true},
 		}
 	}
 	// 旁聊不分类型:模式跟随侧栏新建 switch 的当前状态。
-	return []overlay.MenuItem{
+	return []sideMenuItem{
 		{Key: "new-side", Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）", Icon: lucide.MessageSquarePlus()},
 	}
 }
 
 // handleSideSessionAction 执行旁聊菜单动作,返回是否已处理。
-func (u *UI) handleSideSessionAction(c *mui.Context, s *app.Session, key string) bool {
+func (u *UI) handleSideSessionAction(c *hostui.Context, s *app.Session, key string) bool {
 	switch key {
 	case "bring-main":
 		main, err := u.App.BringSideConclusionToMain(s.ID)
 		if err != nil {
-			feedback.ShowToast(c, feedback.ToastProps{Title: "带回失败", Description: err.Error(), Type: feedback.ToastError})
+			hostui.ShowToast(c, hostui.ToastProps{Title: "带回失败", Description: err.Error(), Type: hostui.ToastError})
 			return true
 		}
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "结论已带回主会话", Description: main.Title, Type: feedback.ToastSuccess,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "结论已带回主会话", Description: main.Title, Type: hostui.ToastSuccess,
 		})
 	case "promote":
 		if err := u.App.PromoteSideSession(s.ID); err != nil {
-			feedback.ShowToast(c, feedback.ToastProps{Title: "转正失败", Description: err.Error(), Type: feedback.ToastError})
+			hostui.ShowToast(c, hostui.ToastProps{Title: "转正失败", Description: err.Error(), Type: hostui.ToastError})
 			return true
 		}
 		u.SelectConversation(s.ID)
-		feedback.ShowToast(c, feedback.ToastProps{Title: "已转正为主会话", Description: s.Title, Type: feedback.ToastSuccess})
+		hostui.ShowToast(c, hostui.ToastProps{Title: "已转正为主会话", Description: s.Title, Type: hostui.ToastSuccess})
 	case "discard-side":
 		if err := u.App.DiscardSideSession(s.ID); err != nil {
-			feedback.ShowToast(c, feedback.ToastProps{Title: "丢弃失败", Description: err.Error(), Type: feedback.ToastError})
+			hostui.ShowToast(c, hostui.ToastProps{Title: "丢弃失败", Description: err.Error(), Type: hostui.ToastError})
 			return true
 		}
-		feedback.ShowToast(c, feedback.ToastProps{Title: "旁聊已丢弃", Description: s.Title, Type: feedback.ToastInfo})
+		hostui.ShowToast(c, hostui.ToastProps{Title: "旁聊已丢弃", Description: s.Title, Type: hostui.ToastInfo})
 	case "new-side":
 		if b := u.botForSession(s); b != nil {
 			u.newSideSessionMode(c, b, u.createExecMode())

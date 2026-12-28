@@ -1,10 +1,11 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/ui"
 )
@@ -16,7 +17,7 @@ import (
 func TestContextMenuDrawnInWindow(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 
 	row, ok := tt.Find("你好")
@@ -44,7 +45,7 @@ func TestContextMenuDrawnInWindow(t *testing.T) {
 	shot(t, tt, "context-menu-drawn.png")
 
 	// Esc 关闭自绘菜单。
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
 	if tt.HasText("复制会话 ID") {
@@ -61,16 +62,16 @@ func TestContextMenuDrawnInWindow(t *testing.T) {
 		t.Fatalf("菜单按钮缺少删除对话,texts=%v", tt.Texts())
 	}
 	shot(t, tt, "menu-button-drawn.png")
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 
 	// 键盘导航:右键打开后 ↓ 高亮首项,Enter 选中(复制会话 ID)。
 	menuFrame(t, tt, "你好")
-	tt.Key(0, mui.KeyDown)
+	tt.Key(0, mygoui.KeyDown)
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
 	shot(t, tt, "context-menu-keyboard.png")
-	tt.Key(0, mui.KeyEnter)
+	tt.Key(0, mygoui.KeyEnter)
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
 	if got := tt.Clipboard(); got != "1" {
@@ -83,7 +84,7 @@ func TestContextMenuDrawnInWindow(t *testing.T) {
 func TestTextInputEditMenuDrawn(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
 	if err := tt.Click("搜索对话"); err != nil {

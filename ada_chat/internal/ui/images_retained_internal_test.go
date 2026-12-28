@@ -4,12 +4,13 @@ package ui
 // 重跑、点遮罩/Esc 关闭;宽/窄/深色截图经 ADA_CHAT_SHOT_DIR 落盘。
 
 import (
+	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -43,7 +44,7 @@ func TestImagePreviewRetainedBuildsOnce(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1280, 900)
+	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	br := u.previewRetained
 	if br == nil {
@@ -76,7 +77,7 @@ func TestImagePreviewRetainedBuildsOnce(t *testing.T) {
 	u.App.Prefs.Theme = "dark"
 	tt.Frame()
 	shotInternal(t, tt, "image-preview-retained-dark.png")
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if u.PreviewPath() != "" {
 		t.Fatalf("Esc 应关闭预览: %q", u.PreviewPath())

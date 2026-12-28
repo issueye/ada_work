@@ -1,10 +1,11 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -24,7 +25,7 @@ func botApp(t *testing.T) *app.App {
 func TestBotContextMenuRemove(t *testing.T) {
 	a := botApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	menuFrame(t, tt, "小助手")
@@ -63,7 +64,7 @@ func TestBotContextMenuRemove(t *testing.T) {
 	if len(a.Sessions) != 1 || a.Sessions[0].BotID != 2 {
 		t.Fatalf("撤销后它名下的对话应回来")
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "小助手"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "小助手"); !ok {
 		t.Fatalf("撤销后侧栏应重新出现机器人行: %v", tt.AccessAll())
 	}
 }

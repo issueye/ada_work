@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/plugins"
@@ -64,7 +64,7 @@ func TestStandaloneSettingsKeepsPluginHost(t *testing.T) {
 	}
 	sv := NewSettingsWindow(a)
 	sv.SetPlugins(h)
-	tt := mui.NewTester(sv.Root, 1060, 860)
+	tt := hostui.NewTester(sv.Root(), 1060, 860)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("插件设置") {

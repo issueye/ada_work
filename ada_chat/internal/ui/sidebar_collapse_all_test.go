@@ -1,11 +1,12 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"math"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -23,7 +24,7 @@ func TestSidebarAllCollapsedOnOpenAndButton(t *testing.T) {
 	a.ActiveID = 1
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	sessionBase := countText(tt, "甲会话")
 	if got := countText(tt, "甲会话"); got >= 2 {
@@ -45,13 +46,13 @@ func TestSidebarAllCollapsedOnOpenAndButton(t *testing.T) {
 	if !ok {
 		t.Fatal("应显示机器人标题")
 	}
-	collapse, ok := tt.AccessByRole(mui.RoleButton, "全部收起")
+	collapse, ok := tt.AccessByRole(mygoui.RoleButton, "全部收起")
 	if !ok {
 		t.Fatalf("应提供全部收起按钮: %v", tt.AccessAll())
 	}
 	collapseCount := 0
 	for _, n := range tt.AccessAll() {
-		if n.Role == mui.RoleButton && n.Name == "全部收起" {
+		if n.Role == mygoui.RoleButton && n.Name == "全部收起" {
 			collapseCount++
 		}
 	}
@@ -96,7 +97,7 @@ func TestSidebarAllCollapsedOnOpenAndButton(t *testing.T) {
 
 	// 再次打开界面仍然是从全部收起开始，不把上次展开的会话带回来。
 	u2 := ui.New(a)
-	tt2 := mui.NewTester(u2.Root, 980, 760)
+	tt2 := hostui.NewTester(u2.Root(), 980, 760)
 	tt2.Frame()
 	if got := countText(tt2, "甲会话"); got != sessionBase {
 		t.Fatalf("重新打开界面时会话行不应显示: %d -> %d", sessionBase, got)

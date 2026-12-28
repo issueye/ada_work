@@ -1,10 +1,11 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/ui"
 )
@@ -14,7 +15,7 @@ import (
 func TestBotDialogTabs(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 820)
+	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	if err := tt.Click("新建机器人"); err != nil {
 		t.Fatalf("打开对话框失败: %v", err)
@@ -47,8 +48,8 @@ func TestBotDialogTabs(t *testing.T) {
 	if _, ok := tt.Find("系统提示词"); !ok {
 		t.Fatalf("提示词页应显示系统提示词")
 	}
-	title, hasTitle := tt.AccessByRole(mui.RoleText, "系统提示词")
-	input, hasInput := tt.AccessByRole(mui.RoleTextField, "系统提示词")
+	title, hasTitle := tt.AccessByRole(mygoui.RoleText, "系统提示词")
+	input, hasInput := tt.AccessByRole(mygoui.RoleTextField, "系统提示词")
 	if !hasTitle || !hasInput {
 		t.Fatalf("系统提示词应有标题与文本输入框: title=%v input=%v", hasTitle, hasInput)
 	}

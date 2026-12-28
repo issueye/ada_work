@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -24,7 +24,7 @@ func TestStreamingMessageShowsLoading(t *testing.T) {
 	}}
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 700, 760)
+	tt := hostui.NewTester(u.Root(), 700, 760)
 	tt.Frame()
 	if !tt.FramePending() {
 		t.Fatalf("正文流入时应有持续请求帧的 loading")
@@ -62,7 +62,7 @@ func TestReasoningTailKeepsSpinner(t *testing.T) {
 		}},
 	}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 700, 760)
+	tt := hostui.NewTester(u.Root(), 700, 760)
 	tt.Frame()
 	if !tt.FramePending() {
 		t.Fatalf("思考流式进行时应有动画")

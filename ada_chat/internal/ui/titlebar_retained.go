@@ -11,8 +11,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -30,7 +30,7 @@ type titleBarSnapshot struct {
 
 type titleBarBridge struct {
 	*rkit.Bridge[titleBarSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) titleBarBridge() *titleBarBridge {
@@ -40,10 +40,10 @@ func (u *UI) titleBarBridge() *titleBarBridge {
 	return u.titleBarRetained
 }
 
-// titleBar 在系统窗口按钮下方画出窗口自己的标题栏(mui 每帧推快照)。
+// titleBar 在系统窗口按钮下方画出窗口自己的标题栏(宿主每帧推快照)。
 // Windows Frameless 三枚按钮自绘;macOS/Linux 系统按钮保留。
-func (u *UI) titleBar(c *mui.Context) {
-	tk := theme.TokensOf(c)
+func (u *UI) titleBar(c *hostui.Context) {
+	tk := theme.TokensOf(c.Beta())
 	bar := c.TitleBar()
 	height := float32(TitleBarHeight)
 	if bar.Height > 0 {
@@ -61,7 +61,7 @@ func (u *UI) titleBar(c *mui.Context) {
 		right = bar.Right + 8
 	}
 	br := u.titleBarBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(&titleBarSnapshot{
 		Height: height, Inset: inset, Right: right, Custom: custom,
 		SettingsOpen: u.settingsPageOpen,
@@ -70,10 +70,6 @@ func (u *UI) titleBar(c *mui.Context) {
 		SidebarOpen:  u.sidebarOpen,
 		Maximized:    u.win != nil && u.win.IsMaximized(),
 	}, tk)
-	mui.Custom(c, "titlebar-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).FillWidth().Shrink(0)
 }
 
 func (br *titleBarBridge) view(u *UI) {
@@ -107,7 +103,7 @@ func (br *titleBarBridge) view(u *UI) {
 				if !snap.SettingsOpen {
 					rkit.IconButton(tk, lucide.SlidersHorizontal(), "设置 (Ctrl+,)", false, func() {
 						u.requestOpenSettings()
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 				}
 			})
@@ -124,7 +120,7 @@ func (br *titleBarBridge) leftActions(u *UI, snap *titleBarSnapshot) {
 		if snap.Standalone {
 			rkit.BackButton(tk, "关闭设置", func() {
 				u.finishSettingsExit()
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 			return
 		}
@@ -135,16 +131,16 @@ func (br *titleBarBridge) leftActions(u *UI, snap *titleBarSnapshot) {
 		ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
 			rkit.BackButton(tk, label, func() {
 				if snap.Dirty {
-					u.savePrefs(br.muiCtx)
+					u.savePrefs(br.hostCtx)
 				} else {
 					u.finishSettingsExit()
 				}
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 			if snap.Dirty {
 				ui.ButtonBase().Label("放弃更改").OnClick(func() {
 					u.settingsLeaveConfirm = true
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				}).Style(
 					s.Height(28), s.PaddingX(10), s.Radius(6), s.NoShrink(true),
 					s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
@@ -168,7 +164,7 @@ func (br *titleBarBridge) leftActions(u *UI, snap *titleBarSnapshot) {
 	}
 	rkit.IconButton(tk, icon, title, false, func() {
 		u.sidebarOpen = !u.sidebarOpen
-		br.muiCtx.Invalidate()
+		br.hostCtx.Invalidate()
 	})
 }
 

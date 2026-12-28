@@ -1,11 +1,12 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/ui"
 	"strings"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -48,7 +49,7 @@ func TestBgExecDialogUI(t *testing.T) {
 		name string
 		w, h int
 	}{{"bg-exec-wide.png", 1280, 860}, {"bg-exec-narrow.png", 700, 860}} {
-		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
 		if err := tt.Click("查看后台执行"); err != nil {
 			t.Fatalf("%s 点状态行: %v", tc.name, err)
@@ -69,7 +70,7 @@ func TestBgExecDialogUI(t *testing.T) {
 			t.Fatalf("%s 弹窗不应残留监听文案: %q", tc.name, texts)
 		}
 		// 高度固定为窗体 80%,不随内容多少伸缩。
-		dlg, ok := tt.AccessByRole(mui.RoleDialog, "后台执行")
+		dlg, ok := tt.AccessByRole(ui.RoleDialog, "后台执行")
 		if !ok {
 			t.Fatalf("%s 应能定位弹窗", tc.name)
 		}
@@ -77,8 +78,8 @@ func TestBgExecDialogUI(t *testing.T) {
 			t.Fatalf("%s 弹窗高应为窗体 80%%(%.0f),实际 %.0f", tc.name, want, dlg.Bounds.H)
 		}
 		// 左右布局:宽窗契约在左、工具流水在右;窄窗上下堆叠。
-		brief, okB := tt.AccessByRole(mui.RoleText, "任务契约")
-		tools, okT := tt.AccessByRole(mui.RoleText, "最近工具（共 2）")
+		brief, okB := tt.AccessByRole(ui.RoleText, "任务契约")
+		tools, okT := tt.AccessByRole(ui.RoleText, "最近工具（共 2）")
 		if !okB || !okT {
 			t.Fatalf("%s 应能定位契约/工具标题 okB=%v okT=%v", tc.name, okB, okT)
 		}
@@ -101,7 +102,7 @@ func TestBgExecDialogUI(t *testing.T) {
 	}
 
 	// 查看子会话:先关弹窗再开抽屉,不叠层。
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	if err := tt.Click("查看后台执行"); err != nil {
 		t.Fatal(err)
@@ -126,7 +127,7 @@ func TestBgExecDialogUI(t *testing.T) {
 		Conclusion: "技能已生成", Changes: []string{"新增 mygo-tailwind 技能"},
 		Unfinished: []string{"真机验"},
 	}
-	tt = mui.NewTester(u.Root, 1280, 860)
+	tt = hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	if err := tt.Click("查看执行详情"); err != nil {
 		t.Fatal(err)

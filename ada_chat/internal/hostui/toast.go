@@ -29,6 +29,7 @@ type ToastProps struct {
 
 // ToastItem 是队列里待呈现的提示(绘制层读)。
 type ToastItem struct {
+	ID          int
 	Title       string
 	Description string
 	Kind        string // info/success/warning/error
@@ -58,7 +59,9 @@ func ShowToast(c *Context, p ToastProps) {
 
 func (c *Context) showToast(title, description, kind, action string, onAction func()) {
 	c.pruneToasts()
+	c.toastSeq++
 	items := append(append([]ToastItem(nil), c.toasts.Peek()...), ToastItem{
+		ID:    c.toastSeq,
 		Title: title, Description: description, Kind: kind,
 		Action: action, OnAction: onAction,
 		expires: c.Now().Add(toastTTL),

@@ -15,8 +15,7 @@ import (
 	"unicode/utf8"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/markdown"
-	ltheme "ada_chat/internal/lobe/theme"
+	ltheme "ada_chat/internal/theme"
 	"github.com/egoist/mygo/style"
 	mmd "github.com/egoist/mygo/ui/markdown"
 )
@@ -25,9 +24,9 @@ type markdownScale struct {
 	fontSize, headerMultiple, marginMultiple, lineHeight float32
 }
 
-func markdownScaleOf(p markdown.MarkdownProps) markdownScale {
+func markdownScaleOf(p markdownProps) markdownScale {
 	s := markdownScale{16, 1, 2, 1.8}
-	if p.Variant == markdown.Chat {
+	if p.Variant == markdownChat {
 		s = markdownScale{14, 0.25, 1, 1.6}
 	}
 	set := func(v *float32, o float32) {
@@ -45,7 +44,7 @@ func markdownScaleOf(p markdown.MarkdownProps) markdownScale {
 // markdownThemeFor 复刻 lobe-mygo 的 Chat/Default 字阶,颜色全部取宿主当前
 // Onevra/Lobe 映射令牌;因此 Markdown 的正文、引用、表格、链接与代码块也跟随
 // 暖白/暖炭主题和所选强调色。
-func markdownThemeFor(tk *ltheme.Tokens, p markdown.MarkdownProps) *mmd.Theme {
+func markdownThemeFor(tk *ltheme.Tokens, p markdownProps) *mmd.Theme {
 	s := markdownScaleOf(p)
 	// 行内代码 chip 走中性抬升底+可读强调字(深色 #26282E+浅靛蓝),
 	// 不取 PrimaryBg:强调色淡底在皮肤/浅色强调下是刺眼的彩色浅块。
@@ -81,6 +80,7 @@ func markdownThemeFor(tk *ltheme.Tokens, p markdown.MarkdownProps) *mmd.Theme {
 		TableHeader:         tk.PrimaryFillQuaternary,
 		TableCellPadding:    [2]float32{1, 0.75},
 		Checkbox:            tk.PrimaryText,
+		CodeColors:          design.CodeColorsOf(tk),
 	}
 	grow := [6]float32{1.5, 1, 0.5, 0.25, 0, 0}
 	for i := range th.Headings {
@@ -91,15 +91,15 @@ func markdownThemeFor(tk *ltheme.Tokens, p markdown.MarkdownProps) *mmd.Theme {
 	return th
 }
 
-func markdownReveal(p markdown.MarkdownProps) mmd.Reveal {
+func markdownReveal(p markdownProps) mmd.Reveal {
 	r := mmd.Reveal{Unit: mmd.ByCharacter, CatchUp: 120 * time.Millisecond, Fade: 300 * time.Millisecond}
 	switch p.Smoothing {
-	case markdown.Realtime:
+	case markdownRealtime:
 		r.CatchUp = 40 * time.Millisecond
-	case markdown.Silky:
+	case markdownSilky:
 		r.CatchUp = 170 * time.Millisecond
 	}
-	if p.Granularity == markdown.ByWord {
+	if p.Granularity == markdownByWord {
 		r.Unit = mmd.ByWord
 	}
 	return r
@@ -109,4 +109,3 @@ func markdownSingleLine(src string) bool {
 	src = strings.TrimRight(src, "\n")
 	return !strings.Contains(src, "\n") && utf8.RuneCountInString(src) <= 32
 }
-

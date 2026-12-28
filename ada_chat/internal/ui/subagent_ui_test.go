@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -45,7 +45,7 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 		Tools: []*app.ToolCall{call},
 	}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1100, 900)
+	tt := hostui.NewTester(u.Root(), 1100, 900)
 	tt.Frame()
 	// 一轮结束后过程默认折起:先展开那一行,才能看到工具卡片里的入口。
 	if err := tt.Click("已完成 · 1 个工具"); err != nil {
@@ -111,7 +111,7 @@ func TestSubagentViewerLive(t *testing.T) {
 		Tools: []*app.ToolCall{call},
 	}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1100, 900)
+	tt := hostui.NewTester(u.Root(), 1100, 900)
 	tt.Frame()
 	if _, ok := tt.Find("查看运行中的子会话"); !ok {
 		t.Fatal("运行中的 subagent 卡片应有实时查看入口")

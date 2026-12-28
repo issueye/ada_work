@@ -2,18 +2,18 @@ package ui
 
 // 插件列表页的真保留式实现(mygo 迁移审计批 D 试点)。
 //
-// 与 mui 即时模拟的共存方式(批 E 逐页重写的配方见
+// 与 旧即时模拟的共存方式(批 E 逐页重写的配方见
 // docs/mygo-retained-rewrite-recipe.md):
-//   - 挂载:mui.Custom 是既有 retained 挂点(插件槽/markdown 同路),
+//   - 挂载:宿主挂载 是既有 retained 挂点(插件槽/markdown 同路),
 //     build 只在首次挂载跑一次;关页卸载、开页重建,页面局部信号随之
 //     重生,所以跨开合要保留的状态(筛选/展开/确认)仍归宿主 UI 字段。
-//   - 状态同步:宿主数据(App/插件宿主/健康快照)不是信号,mui 每帧
+//   - 状态同步:宿主数据(App/插件宿主/健康快照)不是信号,宿主每帧
 //     描述时把页面要读的全部数据折算成一份不可变快照推给桥;快照与
 //     上一份 DeepEqual 时不下发,retained 子树零重跑。动作(OnClick)
 //     回调用宿主原有方法(togglePlugin 等),写完靠 c.Invalidate 触发
-//     下一帧 mui 描述把新快照推回来——单向数据流,不双写。
+//     下一帧 旧描述把新快照推回来——单向数据流,不双写。
 //   - 主题:令牌不走 s.Palette 近似映射(皮肤包的 BgContainer 等不在
-//     Palette 里),桥持一份令牌信号,mui 帧推当前 Tokens,样式经
+//     Palette 里),桥持一份令牌信号,宿主帧推当前 Tokens,样式经
 //     s.Dynamic 读它;换肤/明暗切换只重跑样式绑定,不重建元素。
 //   - 列表:行项目录进 ui.For(键=插件 id),未变行元素保留,变了的
 //     行按 For 语义重建该行;筛选/展开等页内状态变化只影响对应行
@@ -30,12 +30,12 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
-	mui "ada_chat/internal/mui"
 )
 
-// pluginListSnapshot 是 mui 帧推给 retained 页的全部输入:页面只读它,
+// pluginListSnapshot 是 宿主帧推给 retained 页的全部输入:页面只读它,
 // 不直接读 App/UI 字段(动作回调除外)。字段全部可 DeepEqual 比较。
 type pluginListSnapshot struct {
 	Meta         string
@@ -63,14 +63,14 @@ type pluginListSnapshot struct {
 	Misplaced      []string
 }
 
-// pluginListBridge 是 mui 帧与 retained 子树之间的桥(rkit.Bridge:
+// pluginListBridge 是 宿主帧与 retained 子树之间的桥(rkit.Bridge:
 // 快照+令牌信号+计数器)+ 动作上下文。
 type pluginListBridge struct {
 	*rkit.Bridge[pluginListSnapshot]
-	// muiCtx/bot 是最近一帧的动作上下文:OnClick 里调宿主方法要用
+	// hostCtx/bot 是最近一帧的动作上下文:OnClick 里调宿主方法要用
 	// (toast/invalidate/机器人 id),每帧刷新,不进快照比较。
-	muiCtx *mui.Context
-	bot    *app.Bot
+	hostCtx *hostui.Context
+	bot     *app.Bot
 	// rowBuilds 是 For 行函数运行次数(批 D 量化)。
 	rowBuilds int
 }
@@ -82,19 +82,16 @@ func (u *UI) pluginListBridge() *pluginListBridge {
 	return u.pluginListRetained
 }
 
-// pluginListPageView 是整页入口(mui 每帧调用):折算快照推给桥,
+// pluginListPageView 是整页入口(宿主每帧调用):折算快照推给桥,
 // 再挂 retained 子树。描述成本只剩快照折算+比较,页面元素不重描。
-func (u *UI) pluginListPageView(c *mui.Context) {
-	tk := theme.TokensOf(c)
+func (u *UI) pluginListPageView(c *hostui.Context) {
+	tk := theme.TokensOf(c.Beta())
 	rows, bot, _ := u.pluginRows()
 	u.ensurePluginHealth(bot)
 	br := u.pluginListBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.bot = bot
 	br.Push(u.pluginListSnapshotOf(rows, bot), tk)
-	mui.Custom(c, "plugin-list-retained", func() {
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 // pluginListSnapshotOf 把宿主当前状态折算成快照(纯读,不改状态)。
@@ -267,9 +264,9 @@ func (br *pluginListBridge) header(u *UI) {
 			// 插件、重读待同意记录、刷新工具明细。
 			rkit.Button(br.Tk, "刷新", rkit.BtnOutline, func() {
 				u.refreshPlugins(br.bot)
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
-			rkit.BackButton(br.Tk, "返回对话", func() { u.closePluginList(br.muiCtx) })
+			rkit.BackButton(br.Tk, "返回对话", func() { u.closePluginList(br.hostCtx) })
 		})
 	})
 }
@@ -363,7 +360,7 @@ func (br *pluginListBridge) healthSection(u *UI) {
 						return
 					}
 					u.pluginHealthStale = true
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 			note := func(text string, danger bool) {
@@ -486,7 +483,7 @@ func (br *pluginListBridge) filterBar(u *UI) {
 		}, func(c capsule) pluginLevelFilter { return c.Filter }, func(c capsule) {
 			rkit.ButtonState(br.Tk, c.Label, rkit.BtnOutline, c.Selected, func() {
 				u.pluginLevelFilter = c.Filter
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 	})
@@ -642,7 +639,7 @@ func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 						u.pluginTechOpen = map[string]bool{}
 					}
 					u.pluginTechOpen[r.ID] = !item.ShowDetail
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			}
 			if r.Version != "" {
@@ -679,7 +676,7 @@ func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 							label = "启用插槽"
 						}
 						rkit.Button(br.Tk, label, rkit.BtnOutline, func() {
-							u.togglePluginSlot(br.muiCtx, r, slot.Slot)
+							u.togglePluginSlot(br.hostCtx, r, slot.Slot)
 						})
 					})
 				}
@@ -704,7 +701,7 @@ func (br *pluginListBridge) rowControls(u *UI, item pluginTableItem) {
 			label = "全局启用"
 		}
 		rkit.Button(br.Tk, label, rkit.BtnOutline, func() {
-			u.togglePlugin(br.muiCtx, r)
+			u.togglePlugin(br.hostCtx, r)
 		})
 		if !item.HasBot || !overrideApplicable(r) {
 			return
@@ -727,7 +724,7 @@ func (br *pluginListBridge) rowControls(u *UI, item pluginTableItem) {
 		} {
 			option := option
 			rkit.ButtonState(br.Tk, option.label, rkit.BtnOutline, r.Override == option.override, func() {
-				u.setPluginOverride(br.muiCtx, br.bot, r, option.override)
+				u.setPluginOverride(br.hostCtx, br.bot, r, option.override)
 			})
 		}
 	})
@@ -781,22 +778,22 @@ func (br *pluginListBridge) consentSection(u *UI, item pluginTableItem) {
 			ui.Row().Style(s.Gap(spaceSM), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				note("确认同意以上权限?同意后请让机器人再次激活这个插件。", false)
 				rkit.Button(br.Tk, "确认同意", rkit.BtnPrimary, func() {
-					u.decidePluginConsent(br.muiCtx, br.bot, rec, true)
+					u.decidePluginConsent(br.hostCtx, br.bot, rec, true)
 				})
 				rkit.Button(br.Tk, "取消", rkit.BtnOutline, func() {
 					delete(u.pluginConsentConfirm, key)
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		case "reject":
 			ui.Row().Style(s.Gap(spaceSM), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				note("确认拒绝?同一权限面机器人不会再重复申请。", false)
 				rkit.Button(br.Tk, "确认拒绝", rkit.BtnPrimary, func() {
-					u.decidePluginConsent(br.muiCtx, br.bot, rec, false)
+					u.decidePluginConsent(br.hostCtx, br.bot, rec, false)
 				})
 				rkit.Button(br.Tk, "取消", rkit.BtnOutline, func() {
 					delete(u.pluginConsentConfirm, key)
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		default:
@@ -806,14 +803,14 @@ func (br *pluginListBridge) consentSection(u *UI, item pluginTableItem) {
 						u.pluginConsentConfirm = map[string]string{}
 					}
 					u.pluginConsentConfirm[key] = "approve"
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 				rkit.Button(br.Tk, "拒绝", rkit.BtnOutline, func() {
 					if u.pluginConsentConfirm == nil {
 						u.pluginConsentConfirm = map[string]string{}
 					}
 					u.pluginConsentConfirm[key] = "reject"
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		}

@@ -5,10 +5,11 @@ package ui
 // 经 ADA_CHAT_SHOT_DIR 落盘。
 
 import (
+	"github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -24,7 +25,7 @@ func TestModalRetainedShellBuildsOnce(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1180, 860)
+	tt := hostui.NewTester(u.Root(), 1180, 860)
 	tt.Frame()
 
 	u.renameDraft = "旧名字"
@@ -39,7 +40,7 @@ func TestModalRetainedShellBuildsOnce(t *testing.T) {
 	if !tt.HasText("重命名对话") || !tt.HasText("取一个在列表里好认的名字。") {
 		t.Fatalf("重命名弹窗未画出: %v", tt.Texts())
 	}
-	if info, ok := tt.AccessByRole(mui.RoleDialog, "重命名对话"); !ok || info.Bounds.W != 440 {
+	if info, ok := tt.AccessByRole(ui.RoleDialog, "重命名对话"); !ok || info.Bounds.W != 440 {
 		t.Fatalf("弹窗宽度应为 440,得到 ok=%v %.0f", ok, info.Bounds.W)
 	}
 	if br.Builds != 1 {
@@ -69,7 +70,7 @@ func TestModalRetainedShellBuildsOnce(t *testing.T) {
 	tt.Frame()
 
 	// Esc 关闭写回宿主字段。
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

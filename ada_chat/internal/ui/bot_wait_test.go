@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -32,7 +32,7 @@ func TestBotContextMenuHasStop(t *testing.T) {
 	a := waitingApp(t)
 	a.Bots[0].State = app.BotRunning
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	menuFrame(t, tt, "小助手")

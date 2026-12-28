@@ -1,7 +1,7 @@
 package ui
 
-// 后台执行弹窗真保留式(批 E 第四轮):壳走 modalRetained
-// (Tall 80%),正文 retained 自绘。mui 帧折算快照推送:左
+// 后台执行弹窗真保留式(批 E 第四轮):壳走 modalPush
+// (Tall 80%),正文 retained 自绘。宿主帧折算快照推送:左
 // 契约/计划或汇报体(结论 markdown/待办/核对验证折叠/改动
 // 产物风险/插件段/用量),右工具流水/成本/任务图/子任务/
 // 运行记录/统一继续。折叠开合真相在宿主 reportOpen,动作
@@ -18,10 +18,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/markdown"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -87,7 +85,7 @@ type bgExecSnapshot struct {
 
 type bgExecBridge struct {
 	*rkit.Bridge[bgExecSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) bgExecBridge() *bgExecBridge {
@@ -100,16 +98,16 @@ func (u *UI) bgExecBridge() *bgExecBridge {
 func (br *bgExecBridge) snap() *bgExecSnapshot { return br.Snap.Peek() }
 
 func (br *bgExecBridge) inv() {
-	if br.muiCtx != nil {
-		br.muiCtx.Invalidate()
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
 	}
 }
 
-// bgExecDialog 是后台执行弹窗入口(mui 帧):折算快照推送,
+// bgExecDialog 是后台执行弹窗入口(宿主帧):折算快照推送,
 // 壳 retained;会话/轮次已删时关壳。每帧调用保 Custom 稳定。
-func (u *UI) bgExecDialog(c *mui.Context) {
+func (u *UI) bgExecDialog(c *hostui.Context) {
 	br := u.bgExecBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	sess, msg := u.bgExecNow()
 	if u.bgUp && (sess == nil || msg == nil) {
 		u.bgUp = false
@@ -121,14 +119,14 @@ func (u *UI) bgExecDialog(c *mui.Context) {
 		width = 880
 	}
 	if sess != nil && msg != nil {
-		br.Push(u.bgExecSnapshotOf(sess, msg, twoCol), theme.TokensOf(c))
+		br.Push(u.bgExecSnapshotOf(sess, msg, twoCol), theme.TokensOf(c.Beta()))
 		if msg.Streaming {
 			c.MarkSpinnerActive()
 		}
 	} else {
-		br.Push(&bgExecSnapshot{TwoCol: twoCol}, theme.TokensOf(c))
+		br.Push(&bgExecSnapshot{TwoCol: twoCol}, theme.TokensOf(c.Beta()))
 	}
-	u.modalRetained(c, "bg-exec", &u.bgUp, modalSpec{
+	u.modalPush(c, "bg-exec", &u.bgUp, modalSpec{
 		Title: "后台执行", Width: width, Tall: true, NoFooter: true,
 	}, func() {
 		br.Builds++
@@ -409,8 +407,8 @@ func (br *bgExecBridge) view(u *UI) {
 			}, func() {
 				rkit.Button(tk, "停止本轮", rkit.BtnOutline, func() {
 					if u.App.StopTurn() {
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "已停止本轮", Type: feedback.ToastInfo,
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "已停止本轮", Type: hostui.ToastInfo,
 						})
 					}
 					br.inv()
@@ -570,7 +568,7 @@ func (br *bgExecBridge) reportView(u *UI) {
 			s.Justify(s.Start)).Children(func() {
 			if v.Conclusion != "" {
 				markdownRetained(tk, v.Conclusion,
-					markdown.MarkdownProps{Variant: markdown.Chat})
+					markdownProps{Variant: markdownChat})
 			}
 			ui.Show(func() bool {
 				cur := br.Snap.Get()
@@ -925,9 +923,9 @@ func (br *bgExecBridge) rightView(u *UI) {
 					return
 				}
 				if err := u.App.ExecuteContinue(sess.ID, msg.ID); err != nil {
-					feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+					hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 						Title: "无法继续", Description: err.Error(),
-						Type: feedback.ToastInfo,
+						Type: hostui.ToastInfo,
 					})
 				} else {
 					u.bgUp = false

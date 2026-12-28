@@ -7,11 +7,11 @@ package ui
 // 换肤/明暗只重跑样式绑定;侧栏开合走信号决定左发丝线。
 
 import (
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 

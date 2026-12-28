@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"ada_chat/internal/lobe/theme"
 	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"github.com/issueye/ada_t/plugin"
 

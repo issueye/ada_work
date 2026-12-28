@@ -4,10 +4,11 @@ package ui_test
 // 引用的成员也只出现一行;名单关系在协作页里看。
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -43,7 +44,7 @@ func TestSidebarBotsFlat(t *testing.T) {
 	a.ActiveID = 1
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	for _, gone := range []string{"未分组", "展开组员", "收起组员"} {
 		if _, ok := tt.Find(gone); ok {
@@ -104,11 +105,11 @@ func TestSidebarMultiLeaderMemberSingleRow(t *testing.T) {
 	}
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	rows := 0
 	for _, n := range tt.AccessAll() {
-		if n.Role == mui.RoleButton && n.Name == "甲成员" {
+		if n.Role == mygoui.RoleButton && n.Name == "甲成员" {
 			rows++
 		}
 	}

@@ -1,6 +1,6 @@
 package ui
 
-// 任务收件箱真保留式内容(批 E,第三轮壳随 modalRetained 脱 mui),
+// 任务收件箱真保留式内容(批 E,第三轮壳随 modalPush 脱旧对账),
 // 壳内控制行/条目表走快照+For;
 // 定位跳转先关弹窗再开抽屉/整页,深度 ≤1 口径不变。
 
@@ -12,8 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -44,7 +44,7 @@ type inboxItem struct {
 
 type inboxBridge struct {
 	*rkit.Bridge[inboxSnapshot]
-	muiCtx    *mui.Context
+	hostCtx   *hostui.Context
 	rowBuilds int
 }
 
@@ -57,9 +57,9 @@ func (u *UI) inboxBridge() *inboxBridge {
 
 // inboxContentPush 在弹窗开着时每帧调用:折算快照推桥。
 // 正文构建归保留式弹窗壳打开时调用(批 E 第三轮)。
-func (u *UI) inboxContentPush(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) inboxContentPush(c *hostui.Context, tk *theme.Tokens) {
 	br := u.inboxBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.inboxSnapshotOf(), tk)
 }
 
@@ -123,7 +123,7 @@ func (br *inboxBridge) view(u *UI) {
 		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			rkit.Button(tk, "关闭", rkit.BtnOutline, func() {
 				u.inboxUp = false
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 	})
@@ -149,7 +149,7 @@ func (br *inboxBridge) controls(u *UI) {
 			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				rkit.Button(tk, snap.NotifyLabel, rkit.BtnOutline, func() {
 					p.InboxNotifyOff = !p.InboxNotifyOff
-					u.saveInboxPrefs(br.muiCtx)
+					u.saveInboxPrefs(br.hostCtx)
 				})
 				rkit.Button(tk, snap.MergeLabel, rkit.BtnOutline, func() {
 					switch p.InboxMergeMinutes {
@@ -162,7 +162,7 @@ func (br *inboxBridge) controls(u *UI) {
 					default:
 						p.InboxMergeMinutes = 0
 					}
-					u.saveInboxPrefs(br.muiCtx)
+					u.saveInboxPrefs(br.hostCtx)
 				})
 				rkit.Button(tk, snap.QuietLabel, rkit.BtnOutline, func() {
 					switch p.InboxQuiet {
@@ -173,7 +173,7 @@ func (br *inboxBridge) controls(u *UI) {
 					default:
 						p.InboxQuiet = ""
 					}
-					u.saveInboxPrefs(br.muiCtx)
+					u.saveInboxPrefs(br.hostCtx)
 				})
 			})
 			ui.Text("关闭通知后仍记录进收件箱，只是不自动汇报；静默时段内攒着，结束后合并成一条；"+
@@ -260,21 +260,21 @@ func (br *inboxBridge) entryRow(u *UI, e inboxItem) {
 							u.SelectConversation(e.SessionID)
 							u.openSubagent(e.SessionID, e.Turn, e.ToolID, d)
 						}
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 				}
 				if e.CanTask {
 					rkit.Button(tk, "查看任务", rkit.BtnOutline, func() {
 						u.inboxUp = false
 						u.openCollabPage(e.LeaderID, collabTabBoard)
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 				}
 				if e.CanSession {
 					rkit.Button(tk, "打开会话", rkit.BtnOutline, func() {
 						u.inboxUp = false
 						u.SelectConversation(e.SessionID)
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 				}
 			})

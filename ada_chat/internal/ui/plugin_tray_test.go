@@ -5,17 +5,18 @@ package ui_test
 // 插件(MCP 管理、定时任务、插件列表)只在这里,两边不混。
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
 )
 
 // openPluginTray 点侧栏底部的「插件」按钮,等抽屉滑出来。
-func openPluginTray(t *testing.T, tt *mui.Tester) {
+func openPluginTray(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	if err := tt.Click("插件"); err != nil {
 		t.Fatalf("点「插件」按钮失败: %v", err)
@@ -25,7 +26,7 @@ func openPluginTray(t *testing.T, tt *mui.Tester) {
 }
 
 // openPluginFromTray 从插件面板进入一个插件;图标块的可访问名字是「打开插件 <名字>」。
-func openPluginFromTray(t *testing.T, tt *mui.Tester, name string) {
+func openPluginFromTray(t *testing.T, tt *hostui.Tester, name string) {
 	t.Helper()
 	openPluginTray(t, tt)
 	if err := tt.Click("打开插件 " + name); err != nil {
@@ -36,7 +37,7 @@ func openPluginFromTray(t *testing.T, tt *mui.Tester, name string) {
 }
 
 // trayApp 造一个接上插件宿主的工作台(内置插件真的装载)。
-func trayApp(t *testing.T) (*app.App, *mui.Tester) {
+func trayApp(t *testing.T) (*app.App, *hostui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir(), State: app.BotRunning}}
@@ -44,7 +45,7 @@ func trayApp(t *testing.T) (*app.App, *mui.Tester) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	return a, tt
 }
@@ -67,7 +68,7 @@ func TestPluginTrayShowsPluginsAsIcons(t *testing.T) {
 	shot(t, tt, "plugin-tray.png")
 
 	// Esc 关掉。
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if _, ok := tt.Find("打开插件 MCP 服务"); ok {

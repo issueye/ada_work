@@ -4,11 +4,12 @@ package ui
 // 预选(经 openMemoryPageForBot)、Ack 完成后折叠、用时只写一份。
 
 import (
+	"github.com/egoist/mygo/ui"
 	"strings"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -40,7 +41,7 @@ func TestRobotQuickWinEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	// 顶栏看板 + 侧栏记忆行都在。
@@ -65,7 +66,7 @@ func TestRobotQuickWinEntries(t *testing.T) {
 		!strings.Contains(texts, "后台推进") {
 		t.Fatalf("展开先回复应显示全文: %q", texts)
 	}
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+	if _, ok := tt.AccessByRole(ui.RoleDialog, ""); ok {
 		t.Fatal("展开先回复不应弹窗")
 	}
 	// 顶栏看板直达当前机器人看板页。
@@ -81,14 +82,14 @@ func TestRobotQuickWinEntries(t *testing.T) {
 	if u.memBotID != 2 {
 		t.Fatalf("记忆块应预选乙: memBotID=%d", u.memBotID)
 	}
-	tt = mui.NewTester(u.Root, 1280, 900)
+	tt = hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "乙的专属记忆") {
 		t.Fatalf("预选后应显示乙的记忆块: %q", texts)
 	}
 	// 侧栏记忆行同口径打开(默认预选当前会话机器人)。
 	u.memoryPage = false
-	tt = mui.NewTester(u.Root, 1280, 900)
+	tt = hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	if err := tt.Click("记忆"); err != nil {
 		t.Fatal(err)

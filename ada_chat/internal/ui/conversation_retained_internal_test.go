@@ -4,10 +4,11 @@ package ui
 // 重跑、菜单可开;宽/窄/深色截图经 ADA_CHAT_SHOT_DIR 落盘。
 
 import (
+	"github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -29,7 +30,7 @@ func TestChatHeaderRetainedBuildsOnce(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	br := u.chatHeaderRetained
 	if br == nil {
@@ -62,7 +63,7 @@ func TestChatHeaderRetainedBuildsOnce(t *testing.T) {
 		}
 	}
 	shotInternal(t, tt, "chat-header-retained-menu.png")
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	shotInternal(t, tt, "chat-header-retained-wide.png")
 	tt.Resize(700, 860)

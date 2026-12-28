@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/design"
 	sk "ada_chat/internal/skins"
@@ -33,7 +33,7 @@ func TestBowelSkinsLookAppliedToWholeWorkspace(t *testing.T) {
 			a.Prefs.Skin = tc.id
 			a.Prefs.Theme = tc.theme
 			u := ui.New(a)
-			tt := mui.NewTester(u.Root, 1180, 820)
+			tt := hostui.NewTester(u.Root(), 1180, 820)
 			tt.Frame()
 			tt.Advance(350 * time.Millisecond)
 			tt.Frame()

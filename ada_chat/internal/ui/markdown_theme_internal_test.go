@@ -3,8 +3,6 @@ package ui
 import (
 	"testing"
 
-	"ada_chat/internal/lobe/markdown"
-
 	"ada_chat/internal/design"
 )
 
@@ -14,7 +12,7 @@ import (
 func TestMarkdownInlineCodeChip(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		tk := design.Config().Tokens(dark)
-		th := markdownThemeFor(tk, markdown.MarkdownProps{Variant: markdown.Chat})
+		th := markdownThemeFor(tk, markdownProps{Variant: markdownChat})
 		bg, fg := design.CodeChipSurface(tk)
 		if th.CodeBackground != bg || th.Code != fg {
 			t.Fatalf("dark=%v 行内代码 chip = %v/%v, want %v/%v",
@@ -34,7 +32,7 @@ func TestMarkdownInlineCodeChip(t *testing.T) {
 	// 皮肤(Samaritan 深色):chip 底是皮肤中性抬升面,不是红色强调淡底;
 	// 正文是皮肤 ink,不被次要色压暗。
 	tk := design.ConfigForSkin(design.DefaultAccent, "samaritan").Tokens(true)
-	th := markdownThemeFor(tk, markdown.MarkdownProps{Variant: markdown.Chat})
+	th := markdownThemeFor(tk, markdownProps{Variant: markdownChat})
 	if th.CodeBackground == tk.PrimaryBg || th.Text != tk.Text {
 		t.Fatalf("皮肤下 chip/正文口径不符: bg=%v primaryBg=%v text=%v tkText=%v",
 			th.CodeBackground, tk.PrimaryBg, th.Text, tk.Text)

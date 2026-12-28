@@ -7,12 +7,12 @@ import (
 	"sort"
 	"strings"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"github.com/Cyenoch/mygoicons/lucide"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
 )
@@ -192,14 +192,14 @@ func (a *trayApp) activateTrayPanelSelection() {
 	}
 }
 
-func (a *trayApp) applyTrayTheme(c *mui.Context) {
+func (a *trayApp) applyTrayTheme(c *hostui.Context) {
 	switch {
 	case a != nil && a.state != nil && a.state.Prefs.Theme == "light":
 		c.SetTheme(theme.Default().Theme(false))
 	case a != nil && a.state != nil && a.state.Prefs.Theme == "dark":
 		c.SetTheme(theme.Default().Theme(true))
 	default:
-		theme.Apply(c)
+		c.SetThemes(theme.Themes())
 	}
 }
 
@@ -216,18 +216,18 @@ type trayPanelItem struct {
 }
 
 type trayPanelSnapshot struct {
-	Items   []trayPanelItem
-	Version string
-	Bg      s.Color
-	Border  s.Color
-	Text    s.Color
-	Muted   s.Color
-	Accent  s.Color
-	AccentText s.Color
-	Hover   s.Color
-	Radius  float32
-	Pad     float32
-	Gap     float32
+	Items                                                            []trayPanelItem
+	Version                                                          string
+	Bg                                                               s.Color
+	Border                                                           s.Color
+	Text                                                             s.Color
+	Muted                                                            s.Color
+	Accent                                                           s.Color
+	AccentText                                                       s.Color
+	Hover                                                            s.Color
+	Radius                                                           float32
+	Pad                                                              float32
+	Gap                                                              float32
 	TitleSize, VersionSize, SectionSize, RowSize, HintSize, IconSize float32
 }
 
@@ -249,14 +249,25 @@ func (a *trayApp) trayBridge() *trayPanelBridge {
 	return a.panelBridge
 }
 
-// trayPanelView 是 flyout 的根视图(帧入口):应用主题、折算条目
-// 快照推桥、挂 retained 面板;键盘 ↑↓/Enter 帧内处理。
-func (a *trayApp) trayPanelView(c *mui.Context) {
+// trayRoot 是 flyout 的宿主根:帧折算快照,Build 挂 retained 面板。
+func (a *trayApp) trayRoot() hostui.Root {
+	return hostui.Root{
+		Frame: a.trayPanelFrame,
+		Build: func(c *hostui.Context) {
+			a.trayBridge().builds++
+			a.trayPanelMount()
+		},
+	}
+}
+
+// trayPanelFrame 是 flyout 帧:应用主题、折算条目快照推桥;
+// 键盘 ↑↓/Enter 帧内处理。
+func (a *trayApp) trayPanelFrame(c *hostui.Context) {
 	a.applyTrayTheme(c)
 	t := c.Theme()
 	// 面板必须是实色:用不透明的 BgContainer 填根与外框。
-	bg := theme.TokensOf(c).BgContainer
-	c.Root().Background(bg)
+	bg := theme.TokensOf(c.Beta()).BgContainer
+	c.SetRootBackground(bg)
 	entries := a.trayPanelEntries()
 	a.panelEntries = entries
 	n := trayPanelRowCount(entries)
@@ -297,13 +308,9 @@ func (a *trayApp) trayPanelView(c *mui.Context) {
 		br.pushes++
 		br.snap.Set(snap)
 	}
-	mui.Custom(c, "tray-panel-retained", func() {
-		br.builds++
-		a.trayPanelMount()
-	}).Fill()
-	c.OnShortcut(0, mui.KeyUp, func() { a.moveTrayPanelSelection(-1) })
-	c.OnShortcut(0, mui.KeyDown, func() { a.moveTrayPanelSelection(1) })
-	c.OnShortcut(0, mui.KeyEnter, a.activateTrayPanelSelection)
+	c.OnShortcut(0, ui.KeyUp, func() { a.moveTrayPanelSelection(-1) })
+	c.OnShortcut(0, ui.KeyDown, func() { a.moveTrayPanelSelection(1) })
+	c.OnShortcut(0, ui.KeyEnter, a.activateTrayPanelSelection)
 }
 
 // trayPanelMount 挂 retained 面板:页头 + 条目 For(键=行 id/分隔序)。

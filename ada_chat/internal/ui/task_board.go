@@ -8,8 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ada_chat/internal/lobe/feedback"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -20,17 +19,17 @@ var botTaskStatusOrder = []string{
 }
 
 // resolveBotTaskFile 执行一次逐文件裁决，错误用 toast 明示不静默。
-func (u *UI) resolveBotTaskFile(c *mui.Context, view *orchView, task *app.BotTask, path, action string) {
+func (u *UI) resolveBotTaskFile(c *hostui.Context, view *orchView, task *app.BotTask, path, action string) {
 	result, err := u.App.BotTaskResolveFiles(view.ID, task.ID, map[string]string{path: action})
 	if err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "裁决失败", Description: app.Clip(err.Error(), 180), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "裁决失败", Description: app.Clip(err.Error(), 180), Type: hostui.ToastError,
 		})
 		return
 	}
 	if action == app.ResolveSkip {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "已跳过", Description: path + " 仍待裁决", Type: feedback.ToastInfo,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "已跳过", Description: path + " 仍待裁决", Type: hostui.ToastInfo,
 		})
 		return
 	}
@@ -41,8 +40,8 @@ func (u *UI) resolveBotTaskFile(c *mui.Context, view *orchView, task *app.BotTas
 	} else {
 		desc += "，全部裁决完成"
 	}
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "裁决完成", Description: desc, Type: feedback.ToastSuccess,
+	hostui.ShowToast(c, hostui.ToastProps{
+		Title: "裁决完成", Description: desc, Type: hostui.ToastSuccess,
 	})
 }
 

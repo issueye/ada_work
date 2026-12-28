@@ -11,9 +11,9 @@ package design
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/style"
 
-	lobetheme "ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	lobetheme "ada_chat/internal/theme"
 	adat "github.com/issueye/ada_t/lobe"
 )
 
@@ -137,7 +137,7 @@ func AccentHex(key string, dark bool) string {
 }
 
 // Swatch 返回该预设在当前明暗下的色块颜色与可读前景色(用于设置页色点与勾选图标)。
-func Swatch(key string, dark bool) (bg, fg mui.Color) {
+func Swatch(key string, dark bool) (bg, fg style.Color) {
 	key = NormalizeAccent(key)
 	for _, s := range accentSpecs {
 		if s.Key != key {
@@ -147,9 +147,9 @@ func Swatch(key string, dark bool) (bg, fg mui.Color) {
 		if dark {
 			colors = s.dark
 		}
-		return mui.Hex(colors[0]), mui.Hex(colors[3])
+		return style.Hex(colors[0]), style.Hex(colors[3])
 	}
-	return mui.Hex("#5E6AD2"), mui.Hex("#FFFFFF")
+	return style.Hex("#5E6AD2"), style.Hex("#FFFFFF")
 }
 
 // ThemeFor 返回指定主色调的主题;空串/未知值回落到靛蓝。
@@ -174,7 +174,7 @@ func FlatTokensFor(accent string, dark bool) map[string]any {
 }
 
 // hexOf 把颜色转为扁平令牌表的 #rrggbb 形式(忽略 alpha)。
-func hexOf(c mui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+func hexOf(c style.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
 // withControlBorder 把控件边界色按当前令牌(含皮肤)覆盖进扁平表:
 // ada_t/lobe 只给原生默认值,皮肤包的边界色只有宿主知道。
@@ -197,7 +197,7 @@ func AccentOf(tk *lobetheme.Tokens) string {
 		if tk.Dark {
 			colors = s.dark
 		}
-		if mui.Hex(colors[0]) == tk.Primary {
+		if style.Hex(colors[0]) == tk.Primary {
 			return s.Key
 		}
 	}
@@ -228,60 +228,60 @@ func baseTokens() (light, dark lobetheme.Tokens) {
 	applyStatuses(&dark, true,
 		statusSeed{error: "#E58F95", success: "#6FCF97", warning: "#E0B15C"})
 
-	light.BlueActive = mui.Hex("#0B69C7")
-	light.GoldActive = mui.Hex("#8F5B00")
-	light.GrayActive = mui.Hex("#62626A")
-	dark.GrayActive = mui.Hex("#C9C9D1")
-	dark.BlueActive = mui.Hex("#78B7F5")
-	dark.GoldActive = mui.Hex("#F2BE68")
+	light.BlueActive = style.Hex("#0B69C7")
+	light.GoldActive = style.Hex("#8F5B00")
+	light.GrayActive = style.Hex("#62626A")
+	dark.GrayActive = style.Hex("#C9C9D1")
+	dark.BlueActive = style.Hex("#78B7F5")
+	dark.GoldActive = style.Hex("#F2BE68")
 	return light, dark
 }
 
 // applyLightStructure 设置浅色灰阶:侧栏 #F5F5F6、主区纯白、边框 #E4E4E7、
 // 正文 #1B1B1E、次级 #62626A、弱化 #9B9BA2(设计稿五档)。
 func applyLightStructure(tk *lobetheme.Tokens) {
-	side, main := mui.Hex("#F5F5F6"), mui.Hex("#FFFFFF")
+	side, main := style.Hex("#F5F5F6"), style.Hex("#FFFFFF")
 	tk.BgLayout = side
 	tk.BgContainer = main
 	tk.BgBase = main
-	tk.BgContainerSecondary = mui.Hex("#F0F0F2")
+	tk.BgContainerSecondary = style.Hex("#F0F0F2")
 	tk.BgElevated = main
-	tk.BgSpotlight = mui.Hex("#E9E9ED")
-	tk.BgSolid = mui.Hex("#1B1B1E")
-	tk.BgSolidHover = mui.Hex("#2E2E33")
-	tk.BgSolidActive = mui.Hex("#000000")
-	tk.BgContainerDisabled = mui.Hex("#F0F0F2")
-	tk.BgMask = mui.RGBA(27, 27, 30, 0.36)
+	tk.BgSpotlight = style.Hex("#E9E9ED")
+	tk.BgSolid = style.Hex("#1B1B1E")
+	tk.BgSolidHover = style.Hex("#2E2E33")
+	tk.BgSolidActive = style.Hex("#000000")
+	tk.BgContainerDisabled = style.Hex("#F0F0F2")
+	tk.BgMask = style.RGBA(27, 27, 30, 0.36)
 
-	tk.FillQuaternary = mui.Hex("#F7F7F8")
-	tk.FillTertiary = mui.Hex("#F0F0F2")
-	tk.FillSecondary = mui.Hex("#E9E9ED")
-	tk.Fill = mui.Hex("#DEDEE3")
-	tk.FillAlter = mui.Hex("#FAFAFB")
-	tk.FillContent = mui.Hex("#E4E4E7")
-	tk.FillContentHover = mui.Hex("#DEDEE3")
-	tk.BgBlur = mui.RGBA(245, 245, 246, 0.88)
+	tk.FillQuaternary = style.Hex("#F7F7F8")
+	tk.FillTertiary = style.Hex("#F0F0F2")
+	tk.FillSecondary = style.Hex("#E9E9ED")
+	tk.Fill = style.Hex("#DEDEE3")
+	tk.FillAlter = style.Hex("#FAFAFB")
+	tk.FillContent = style.Hex("#E4E4E7")
+	tk.FillContentHover = style.Hex("#DEDEE3")
+	tk.BgBlur = style.RGBA(245, 245, 246, 0.88)
 
-	tk.Border = mui.Hex("#E4E4E7")
-	tk.BorderSecondary = mui.Hex("#E9E9ED")
-	tk.BorderDisabled = mui.Hex("#DEDEE3")
+	tk.Border = style.Hex("#E4E4E7")
+	tk.BorderSecondary = style.Hex("#E9E9ED")
+	tk.BorderDisabled = style.Hex("#DEDEE3")
 	tk.BorderBg = main
-	tk.Split = mui.RGBA(27, 27, 30, 0.08)
-	tk.Shadow = mui.Transparent
+	tk.Split = style.RGBA(27, 27, 30, 0.08)
+	tk.Shadow = style.Transparent
 
-	tk.Text = mui.Hex("#1B1B1E")
-	tk.TextBase = mui.Hex("#111113")
+	tk.Text = style.Hex("#1B1B1E")
+	tk.TextBase = style.Hex("#111113")
 	tk.TextHeading = tk.TextBase
-	tk.TextLabel = mui.Hex("#3D3D44")
-	tk.TextSecondary = mui.Hex("#62626A")
+	tk.TextLabel = style.Hex("#3D3D44")
+	tk.TextSecondary = style.Hex("#62626A")
 	// 说明/三级文字落在侧栏底与选中淡底上仍保持 AA,比 sec 再压一档。
-	tk.TextDescription = mui.Hex("#5C5C64")
-	tk.TextTertiary = mui.Hex("#5C5C64")
-	tk.TextPlaceholder = mui.Hex("#62626A")
-	tk.TextQuaternary = mui.Hex("#9B9BA2")
-	tk.TextDisabled = mui.Hex("#B8B8BE")
+	tk.TextDescription = style.Hex("#5C5C64")
+	tk.TextTertiary = style.Hex("#5C5C64")
+	tk.TextPlaceholder = style.Hex("#62626A")
+	tk.TextQuaternary = style.Hex("#9B9BA2")
+	tk.TextDisabled = style.Hex("#B8B8BE")
 	tk.TextLightSolid = uiRGB(255, 255, 255)
-	tk.Icon = mui.Hex("#62626A")
+	tk.Icon = style.Hex("#62626A")
 	tk.IconHover = tk.Text
 	tk.White = uiRGB(255, 255, 255)
 	applyGeometry(tk)
@@ -295,48 +295,48 @@ func applyLightStructure(tk *lobetheme.Tokens) {
 // 正文不用次要色:汇报结论/段落行走 tk.Text,次要色只给
 // 元信息与折叠摘要,层级靠明度差而不是整段压暗。
 func applyDarkStructure(tk *lobetheme.Tokens) {
-	side, main := mui.Hex("#16171A"), mui.Hex("#111214")
+	side, main := style.Hex("#16171A"), style.Hex("#111214")
 	tk.Dark = true
 	tk.BgLayout = side
 	tk.BgContainer = main
-	tk.BgBase = mui.Hex("#0D0E10")
-	tk.BgContainerSecondary = mui.Hex("#202226")
-	tk.BgElevated = mui.Hex("#26282E")
-	tk.BgSpotlight = mui.Hex("#282A30")
-	tk.BgSolid = mui.Hex("#F2F2F4")
+	tk.BgBase = style.Hex("#0D0E10")
+	tk.BgContainerSecondary = style.Hex("#202226")
+	tk.BgElevated = style.Hex("#26282E")
+	tk.BgSpotlight = style.Hex("#282A30")
+	tk.BgSolid = style.Hex("#F2F2F4")
 	tk.BgSolidHover = uiRGB(255, 255, 255)
-	tk.BgSolidActive = mui.Hex("#DEDEE3")
-	tk.BgContainerDisabled = mui.Hex("#232428")
-	tk.BgMask = mui.RGBA(0, 0, 0, 0.5)
+	tk.BgSolidActive = style.Hex("#DEDEE3")
+	tk.BgContainerDisabled = style.Hex("#232428")
+	tk.BgMask = style.RGBA(0, 0, 0, 0.5)
 
-	tk.FillQuaternary = mui.Hex("#1A1B1F")
-	tk.FillTertiary = mui.Hex("#202226")
-	tk.FillSecondary = mui.Hex("#26282E")
-	tk.Fill = mui.Hex("#2E3036")
-	tk.FillAlter = mui.Hex("#17181C")
+	tk.FillQuaternary = style.Hex("#1A1B1F")
+	tk.FillTertiary = style.Hex("#202226")
+	tk.FillSecondary = style.Hex("#26282E")
+	tk.Fill = style.Hex("#2E3036")
+	tk.FillAlter = style.Hex("#17181C")
 	tk.FillContent = lobetheme.Mix(main, uiRGB(255, 255, 255), 0.12)
-	tk.FillContentHover = mui.Hex("#2E3036")
-	tk.BgBlur = mui.RGBA(22, 23, 26, 0.88)
+	tk.FillContentHover = style.Hex("#2E3036")
+	tk.BgBlur = style.RGBA(22, 23, 26, 0.88)
 
-	tk.Border = mui.Hex("#28292E")
-	tk.BorderSecondary = mui.Hex("#1F2024")
-	tk.BorderDisabled = mui.Hex("#2E3036")
+	tk.Border = style.Hex("#28292E")
+	tk.BorderSecondary = style.Hex("#1F2024")
+	tk.BorderDisabled = style.Hex("#2E3036")
 	tk.BorderBg = main
-	tk.Split = mui.RGBA(215, 217, 222, 0.08)
-	tk.Shadow = mui.Transparent
+	tk.Split = style.RGBA(215, 217, 222, 0.08)
+	tk.Shadow = style.Transparent
 
-	tk.Text = mui.Hex("#D7D9DE")
-	tk.TextBase = mui.Hex("#F2F3F5")
+	tk.Text = style.Hex("#D7D9DE")
+	tk.TextBase = style.Hex("#F2F3F5")
 	tk.TextHeading = tk.TextBase
-	tk.TextLabel = mui.Hex("#C9CCD3")
-	tk.TextSecondary = mui.Hex("#A7ABB3")
-	tk.TextDescription = mui.Hex("#A7ABB3")
-	tk.TextTertiary = mui.Hex("#A7ABB3")
-	tk.TextPlaceholder = mui.Hex("#A7ABB3")
-	tk.TextQuaternary = mui.Hex("#7D828C")
-	tk.TextDisabled = mui.Hex("#55585F")
+	tk.TextLabel = style.Hex("#C9CCD3")
+	tk.TextSecondary = style.Hex("#A7ABB3")
+	tk.TextDescription = style.Hex("#A7ABB3")
+	tk.TextTertiary = style.Hex("#A7ABB3")
+	tk.TextPlaceholder = style.Hex("#A7ABB3")
+	tk.TextQuaternary = style.Hex("#7D828C")
+	tk.TextDisabled = style.Hex("#55585F")
 	tk.TextLightSolid = uiRGB(255, 255, 255)
-	tk.Icon = mui.Hex("#A7ABB3")
+	tk.Icon = style.Hex("#A7ABB3")
 	tk.IconHover = tk.Text
 	tk.White = uiRGB(255, 255, 255)
 	applyGeometry(tk)
@@ -362,16 +362,16 @@ func applyGeometry(tk *lobetheme.Tokens) {
 type statusSeed struct{ error, success, warning string }
 
 type statusPalette struct {
-	base, active, hover mui.Color
+	base, active, hover style.Color
 }
 
 // applyStatuses 为 error / success / warning / info 四组状态角色填入协调的
 // 主色、悬停/按下三态、文字色、柔和底、边框与透明填充。
 func applyStatuses(tk *lobetheme.Tokens, dark bool, seed statusSeed) {
 	bg := tk.BgContainer
-	base := func(s string) mui.Color { return mui.Hex(s) }
+	base := func(s string) style.Color { return style.Hex(s) }
 	// 暗色下 active 略向亮处走,浅色下向深处走:两种模式都保持对比度。
-	shade := func(c mui.Color, active bool) mui.Color {
+	shade := func(c style.Color, active bool) style.Color {
 		if dark {
 			if active {
 				return lobetheme.Mix(c, uiRGB(255, 255, 255), 0.16)
@@ -383,7 +383,7 @@ func applyStatuses(tk *lobetheme.Tokens, dark bool, seed statusSeed) {
 		}
 		return lobetheme.Mix(c, uiRGB(255, 255, 255), 0.10)
 	}
-	alphaBase := func(c mui.Color, a float32) mui.Color { return c.Alpha(a) }
+	alphaBase := func(c style.Color, a float32) style.Color { return c.Alpha(a) }
 
 	// Error / Danger
 	e := statusPalette{base(seed.error), shade(base(seed.error), true), shade(base(seed.error), false)}
@@ -432,38 +432,38 @@ func applyStatuses(tk *lobetheme.Tokens, dark bool, seed statusSeed) {
 
 }
 
-func uiRGB(r, g, b uint8) mui.Color { return mui.RGB(r, g, b) }
+func uiRGB(r, g, b uint8) style.Color { return style.RGB(r, g, b) }
 
 // ControlBorder 是输入框、描边按钮等可交互控件专用的边界色。它与装饰性
 // 分隔线（tk.Border 发丝线）分开：控件边界在主区、侧栏底、选中淡底与
 // 暗色表面上都达到或超过非文本对比 3:1。
-func ControlBorder(tk *lobetheme.Tokens) mui.Color {
+func ControlBorder(tk *lobetheme.Tokens) style.Color {
 	if info, ok := skinInfoForTokens(tk); ok {
 		return info.border
 	}
 	if tk != nil && tk.Dark {
-		return mui.Hex("#8A8A92")
+		return style.Hex("#8A8A92")
 	}
-	return mui.Hex("#8A8A92")
+	return style.Hex("#8A8A92")
 }
 
 // ControlBorderHover 是控件悬停时的加深边界；聚焦仍由主色描边表达。
-func ControlBorderHover(tk *lobetheme.Tokens) mui.Color {
+func ControlBorderHover(tk *lobetheme.Tokens) style.Color {
 	if info, ok := skinInfoForTokens(tk); ok {
 		return info.hover
 	}
 	if tk != nil && tk.Dark {
-		return mui.Hex("#B0B0B8")
+		return style.Hex("#B0B0B8")
 	}
-	return mui.Hex("#62626A")
+	return style.Hex("#62626A")
 }
 
 // DisabledActionSurface 是禁用主按钮（例如空输入时的发送键）的中性灰
 // 轨道：比页面底深约 10%，配合 tk.TextTertiary 图标仍清晰可辨，但明确没有
 // 主色那么醒目。不直接把主色整体降透明度，避免浅色下白色箭头几乎消失。
-func DisabledActionSurface(tk *lobetheme.Tokens) mui.Color {
+func DisabledActionSurface(tk *lobetheme.Tokens) style.Color {
 	if tk == nil {
-		return mui.Hex("#F0F0F2")
+		return style.Hex("#F0F0F2")
 	}
 	return lobetheme.Mix(tk.BgContainer, tk.Text, 0.10)
 }
@@ -479,10 +479,10 @@ func configForSpec(spec accentSpec) *lobetheme.Config {
 // 标识/未读/运行状态与焦点/链接,选中与悬停底走中性灰(Fill 系列),
 // PrimaryBg 只保留极淡一档给开关等小信号,不再整行染色。
 func applyAccent(tk *lobetheme.Tokens, c [4]string) {
-	tk.Primary = mui.Hex(c[0])
-	tk.PrimaryHover = mui.Hex(c[1])
-	tk.PrimaryActive = mui.Hex(c[2])
-	tk.PrimaryForeground = mui.Hex(c[3])
+	tk.Primary = style.Hex(c[0])
+	tk.PrimaryHover = style.Hex(c[1])
+	tk.PrimaryActive = style.Hex(c[2])
+	tk.PrimaryForeground = style.Hex(c[3])
 	tk.PrimaryText = tk.Primary
 	tk.PrimaryTextHover = tk.PrimaryHover
 	tk.PrimaryTextActive = tk.PrimaryActive
@@ -529,7 +529,7 @@ func mixAlpha(dark bool, light float32) float32 {
 }
 
 // AccentSurface 是头像/图标底板用的主色淡底:与机器人头像的 14% 同色底同一手法。
-func AccentSurface(tk *lobetheme.Tokens) mui.Color { return tk.Primary.Alpha(0.14) }
+func AccentSurface(tk *lobetheme.Tokens) style.Color { return tk.Primary.Alpha(0.14) }
 
 // 去 AI 味消息面:用户气泡一档浅灰(无描边),汇报与状态行不再有色块底
 // (发丝线+纯文本段 / 状态点+灰字,见 exec_mode.go)。函数保留给皮肤包
@@ -537,11 +537,11 @@ func AccentSurface(tk *lobetheme.Tokens) mui.Color { return tk.Primary.Alpha(0.1
 
 // UserBubbleSurface 是用户气泡底:浅色 #F0F0F2 一档,深色抬升一档;
 // 第二个返回值保留兼容旧调用,恒为透明(无描边)。
-func UserBubbleSurface(tk *lobetheme.Tokens) (bg, border mui.Color) {
+func UserBubbleSurface(tk *lobetheme.Tokens) (bg, border style.Color) {
 	if tk.Dark {
-		return tk.BgElevated, mui.Transparent
+		return tk.BgElevated, style.Transparent
 	}
-	return tk.BgContainerSecondary, mui.Transparent
+	return tk.BgContainerSecondary, style.Transparent
 }
 
 // CodeChipSurface 是行内代码 chip 的底与字色。底走中性抬升面
@@ -549,7 +549,7 @@ func UserBubbleSurface(tk *lobetheme.Tokens) (bg, border mui.Color) {
 // 皮肤/浅色强调下会变成刺眼的彩色浅块,且与气泡/选中行抢层级。
 // 字色取可读强调档(深色悬停档的浅靛蓝、浅色按下档),皮肤下
 // PrimaryText* 已按可读性校准,chip 上仍保持 AA。
-func CodeChipSurface(tk *lobetheme.Tokens) (bg, fg mui.Color) {
+func CodeChipSurface(tk *lobetheme.Tokens) (bg, fg style.Color) {
 	if tk.Dark {
 		return tk.BgElevated, tk.PrimaryTextHover
 	}
@@ -558,10 +558,10 @@ func CodeChipSurface(tk *lobetheme.Tokens) (bg, fg mui.Color) {
 
 // SelectedSurface 是侧栏选中行的一档灰底(浅色 #E9E9ED / 深色 #26282E),
 // 不再白底 pill + 主色竖条。
-func SelectedSurface(tk *lobetheme.Tokens) mui.Color { return tk.FillSecondary }
+func SelectedSurface(tk *lobetheme.Tokens) style.Color { return tk.FillSecondary }
 
 // HoverSurface 是侧栏/列表悬停的一档灰底,比选中浅一档。
-func HoverSurface(tk *lobetheme.Tokens) mui.Color { return tk.FillTertiary }
+func HoverSurface(tk *lobetheme.Tokens) style.Color { return tk.FillTertiary }
 
 // 间距基线:2px 步进为主,常用 8/12/16;沿用 Onevra 的 4 DIP 基准节奏。
 const (

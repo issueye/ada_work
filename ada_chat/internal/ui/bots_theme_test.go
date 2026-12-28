@@ -1,14 +1,14 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/style"
 	"math"
 	"testing"
 
-	mui "ada_chat/internal/mui"
-	lobetheme "ada_chat/internal/lobe/theme"
+	lobetheme "ada_chat/internal/theme"
 )
 
-func luminance(c mui.Color) float64 {
+func luminance(c style.Color) float64 {
 	lin := func(v uint8) float64 {
 		x := float64(v) / 255
 		if x <= 0.04045 {
@@ -19,7 +19,7 @@ func luminance(c mui.Color) float64 {
 	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 }
 
-func ratio(a, b mui.Color) float64 {
+func ratio(a, b style.Color) float64 {
 	la, lb := luminance(a), luminance(b)
 	hi, lo := math.Max(la, lb), math.Min(la, lb)
 	return (hi + 0.05) / (lo + 0.05)

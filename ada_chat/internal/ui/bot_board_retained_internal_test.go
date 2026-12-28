@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -27,7 +27,7 @@ func TestBotBoardRetainedBuildsOnce(t *testing.T) {
 	}
 	u := New(a)
 	u.openBotBoard(1)
-	tt := mui.NewTester(u.Root, 1180, 860)
+	tt := hostui.NewTester(u.Root(), 1180, 860)
 	tt.Frame()
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()

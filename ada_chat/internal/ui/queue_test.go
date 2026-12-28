@@ -1,19 +1,20 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
 )
 
 // composerInput 取输入框的可见盒子:队列浮层的几何断言拿它当参照。
-func composerInput(t *testing.T, tt *mui.Tester, label string) mui.Rect {
+func composerInput(t *testing.T, tt *hostui.Tester, label string) mygoui.Rect {
 	t.Helper()
-	area, ok := tt.AccessByRole(mui.RoleTextField, label)
+	area, ok := tt.AccessByRole(mygoui.RoleTextField, label)
 	if !ok {
 		t.Fatalf("找不到输入框 %q", label)
 	}
@@ -27,7 +28,7 @@ func TestComposerShowsQueue(t *testing.T) {
 	a.Sessions[0].Queue = []string{"下一条消息", "再下一条"}
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 820)
+	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	tt.Frame() // 浮层位置取卡片上一帧高度,第二帧才是稳的
 
@@ -62,12 +63,12 @@ func TestComposerShowsQueue(t *testing.T) {
 // TestQueueDoesNotSqueezeComposer 守住「浮层不进布局」:队列再长也不改变
 // 输入框的高度与位置——这正是把队列从卡片里搬出去的目的。
 func TestQueueDoesNotSqueezeComposer(t *testing.T) {
-	build := func(queue []string) mui.Rect {
+	build := func(queue []string) mygoui.Rect {
 		a := baseApp(t)
 		a.Sessions[0].Messages = []*app.Message{{ID: 1, Role: app.RoleAssistant, Streaming: true}}
 		a.Sessions[0].Queue = queue
 		u := ui.New(a)
-		tt := mui.NewTester(u.Root, 1000, 820)
+		tt := hostui.NewTester(u.Root(), 1000, 820)
 		tt.Frame()
 		tt.Frame()
 		return composerInput(t, tt, "给 机器人 发消息")
@@ -98,20 +99,20 @@ func busyComposerApp(t *testing.T) *app.App {
 func TestComposerQueuesTypedMessageWithShortcut(t *testing.T) {
 	a := busyComposerApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 820)
+	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Cmd/Ctrl+Enter 排队") {
 		t.Fatalf("默认发送方式应提示 Ctrl/Cmd+Enter 排队: %v", tt.Texts())
 	}
-	area, ok := tt.AccessByRole(mui.RoleTextField, "给 小A 发消息")
+	area, ok := tt.AccessByRole(mygoui.RoleTextField, "给 小A 发消息")
 	if !ok {
 		t.Fatal("找不到正在生成会话的输入框")
 	}
 	tt.ClickAt(area.Bounds.X+area.Bounds.W/2, area.Bounds.Y+area.Bounds.H/2)
 	tt.Type("测试")
 	// 关键：这里刻意不 Frame。编辑器的文本领先于绑定值，提交逻辑必须读 k.Text()。
-	tt.Key(mui.Cmd, mui.KeyEnter)
+	tt.Key(mygoui.Cmd, mygoui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
 	queue := a.Sessions[0].Queue
@@ -124,7 +125,7 @@ func TestComposerQueuesTypedMessageWithShortcut(t *testing.T) {
 	if !tt.HasText("待发送 1 条") || !tt.HasText("测试") {
 		t.Fatalf("入队后应在输入框上方显示待发送面板: %v", tt.Texts())
 	}
-	if area, ok := tt.AccessByRole(mui.RoleTextField, "给 小A 发消息"); !ok || area.Value != "" {
+	if area, ok := tt.AccessByRole(mygoui.RoleTextField, "给 小A 发消息"); !ok || area.Value != "" {
 		t.Fatalf("入队后编辑器本身也应清空: ok=%v value=%q", ok, area.Value)
 	}
 }
@@ -134,10 +135,10 @@ func TestComposerQueuesTypedMessageWithShortcut(t *testing.T) {
 func TestComposerQueuesWithButtonWhileBusy(t *testing.T) {
 	a := busyComposerApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 820)
+	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	tt.Frame()
-	area, ok := tt.AccessByRole(mui.RoleTextField, "给 小A 发消息")
+	area, ok := tt.AccessByRole(mygoui.RoleTextField, "给 小A 发消息")
 	if !ok {
 		t.Fatal("找不到正在生成会话的输入框")
 	}
@@ -145,10 +146,10 @@ func TestComposerQueuesWithButtonWhileBusy(t *testing.T) {
 	tt.Type("测试")
 	tt.Frame()
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleButton, "加入排队"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "加入排队"); !ok {
 		t.Fatalf("生成中输入文字后应显示可点击的「加入排队」按钮: %v", tt.AccessAll())
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "停止生成"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "停止生成"); !ok {
 		t.Fatal("显示加入排队时仍应保留独立的停止生成按钮")
 	}
 	shot(t, tt, "composer-busy-typed.png")
@@ -167,10 +168,10 @@ func TestComposerQueuesWithButtonWhileBusy(t *testing.T) {
 	if !tt.HasText("待发送 1 条") {
 		t.Fatalf("入队后应显示待发送面板: %v", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "停止生成"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "停止生成"); !ok {
 		t.Fatal("入队清空输入后仍应保留停止生成按钮")
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "加入排队"); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "加入排队"); ok {
 		t.Fatal("草稿已清空时不应继续显示加入排队按钮")
 	}
 	shot(t, tt, "composer-queued.png")

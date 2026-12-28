@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -25,7 +25,7 @@ func TestPluginTrayRetainedBuildsOnce(t *testing.T) {
 	a.Prefs.Onboarded = true
 	u := New(a)
 	u.pluginTrayUp = true
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

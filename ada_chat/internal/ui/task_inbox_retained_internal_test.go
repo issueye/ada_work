@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -29,7 +29,7 @@ func TestInboxRetainedBuildsOnce(t *testing.T) {
 	a.Prefs.InboxNotifyOff = true
 	u := New(a)
 	u.inboxUp = true
-	tt := mui.NewTester(u.Root, 1180, 860)
+	tt := hostui.NewTester(u.Root(), 1180, 860)
 	tt.Frame()
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()

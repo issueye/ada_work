@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 	"net/http"
 	"net/http/httptest"
 
@@ -70,7 +70,7 @@ func TestMCPPageLayout(t *testing.T) {
 
 	view := ui.New(a)
 	view.SetPlugins(h)
-	tt := mui.NewTester(view.Root, 900, 700)
+	tt := hostui.NewTester(view.Root(), 900, 700)
 	tt.Frame()
 	if err := h.OpenMCP(); err != nil {
 		t.Fatalf("打开 MCP 管理页: %v", err)

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -41,7 +41,7 @@ func TestOnevraWorkspaceLightAndDark(t *testing.T) {
 	a := onevraWorkspaceApp(t)
 	a.Prefs.Theme = "light"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

@@ -1,7 +1,7 @@
 package ui
 
 // 能力栏真保留式内容(批 E 第二轮):停靠列/覆盖侧页的壳仍在
-// caps.go(mui 布局与遮罩),壳内页头/列表/明细全部走快照+For。
+// caps.go(旧对账 布局与遮罩),壳内页头/列表/明细全部走快照+For。
 // 插件 panel.right 槽位经 DrawRetained 直接挂进滚动区,槽位成员
 // 变化以 SlotViewIDs 为 DynamicOn 键重建槽区。
 
@@ -19,10 +19,8 @@ import (
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/markdown"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -65,7 +63,7 @@ type capsDocSnap struct {
 
 type capsBridge struct {
 	*rkit.Bridge[capsSnapshot]
-	muiCtx    *mui.Context
+	hostCtx   *hostui.Context
 	rowBuilds int
 }
 
@@ -78,14 +76,10 @@ func (u *UI) capsBridge() *capsBridge {
 
 // capsContentView 在停靠列/侧页壳内每帧调用:折算快照推桥、
 // 挂 retained 子树(插件 toast 经 ada_tsx 原生 toast 直达)。
-func (u *UI) capsContentView(c *mui.Context, tk *theme.Tokens, headerH float32) {
+func (u *UI) capsContentView(c *hostui.Context, tk *theme.Tokens, headerH float32) {
 	br := u.capsBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.capsSnapshotOf(headerH), tk)
-	mui.Custom(c, "caps-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 func (u *UI) capsSnapshotOf(headerH float32) *capsSnapshot {
@@ -357,17 +351,17 @@ func (br *capsBridge) header(u *UI) {
 		ui.Spacer()
 		rkit.IconButton(tk, lucide.RefreshCw(), "重新扫描技能", false, func() {
 			u.App.InvalidateSkills()
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 		rkit.IconButton(tk, lucide.ShieldCheck(), "技能自检", false, func() {
 			u.openSkillAuditDialog()
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 		rkit.IconButton(tk, lucide.X(), "收起能力栏", false, func() {
 			u.capsOpen = false
 			u.capsDetail = ""
 			u.capsQuery = ""
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 	})
 }
@@ -422,13 +416,13 @@ func (br *capsBridge) list(u *UI) {
 						}
 					}, func(v string) {
 						u.capsTab, _ = strconv.Atoi(v)
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 					// 85 个工具 / 53 个组件时只靠滚动查找成本太高;搜索
 					// 常显在页签下方,即时过滤当前类目。
 					rkit.SearchInput(tk, query, "搜索能力", "搜索名称、用途或标识符", func() {
 						u.capsQuery = query.Peek()
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 					ui.Row().Style(s.Align(s.Center), s.Gap(spaceSM)).Children(func() {
 						ui.Text(func() string {
@@ -501,16 +495,16 @@ func (br *capsBridge) itemRow(u *UI, it capItem) {
 			rkit.IconButton(tk, icon, label, false, func() {
 				bot := u.botForSession(u.App.Current())
 				if err := u.App.SetSkillLocked(bot, it.SkillScope, it.SkillID, !it.Locked); err != nil {
-					feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-						Title: "锁定技能失败", Description: err.Error(), Type: feedback.ToastError})
+					hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+						Title: "锁定技能失败", Description: err.Error(), Type: hostui.ToastError})
 				}
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		}
 		if it.DetailKey != "" {
 			rkit.IconButton(tk, lucide.ChevronRight(), "查看 "+it.Name+" 明细", false, func() {
 				u.capsDetail = it.DetailKey
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		}
 	})
@@ -527,7 +521,7 @@ func (br *capsBridge) detail(u *UI) {
 		).Children(func() {
 			rkit.BackButton(tk, "返回能力列表", func() {
 				u.capsDetail = ""
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 			ui.Text("能力明细").Style(s.FontSize(fontCaption), s.SingleLine(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
@@ -650,7 +644,7 @@ func (br *capsBridge) doc(u *UI, doc *capsDocSnap) {
 					u.capsDocSource = map[string]bool{}
 				}
 				u.capsDocSource[doc.Key] = v == "source"
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 		switch {
@@ -661,8 +655,8 @@ func (br *capsBridge) doc(u *UI, doc *capsDocSnap) {
 			ui.Text(doc.Body).Style(s.FontSize(12), s.LineHeight(1.55),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 		default:
-			markdownRetained(tk, doc.Body, markdown.MarkdownProps{
-				Variant: markdown.Chat, FontSize: 12})
+			markdownRetained(tk, doc.Body, markdownProps{
+				Variant: markdownChat, FontSize: 12})
 		}
 	})
 }

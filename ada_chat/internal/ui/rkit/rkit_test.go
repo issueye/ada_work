@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 )
 
 type snap struct{ N int }

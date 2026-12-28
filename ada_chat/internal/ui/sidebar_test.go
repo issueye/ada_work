@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -31,7 +31,7 @@ func wildcardApp() *app.App {
 }
 
 // shot 把当前帧写成 PNG(只在 ADA_CHAT_SHOT_DIR 设置时落盘),供人工核对动画位置。
-func shot(t *testing.T, tt *mui.Tester, name string) {
+func shot(t *testing.T, tt *hostui.Tester, name string) {
 	t.Helper()
 	dir := os.Getenv("ADA_CHAT_SHOT_DIR")
 	if dir == "" {
@@ -52,7 +52,7 @@ func shot(t *testing.T, tt *mui.Tester, name string) {
 func TestRunningSessionSpins(t *testing.T) {
 	a := wildcardApp()
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 720)
+	tt := hostui.NewTester(u.Root(), 980, 720)
 	tt.Frame()
 	if !tt.FramePending() {
 		t.Fatalf("生成中的会话应在侧栏持续请求帧(loading 动画)")
@@ -89,7 +89,7 @@ func TestSessionsNestUnderBot(t *testing.T) {
 	a.Sessions[0].Title = "乙会话"
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	if err := tt.Click("展开会话"); err != nil {
 		t.Fatalf("默认全收起后展开会话失败: %v", err)
@@ -127,7 +127,7 @@ func TestSidebarCollapsesLongSessionList(t *testing.T) {
 	a.ActiveID = 1
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	if err := tt.Click("展开会话"); err != nil {
 		t.Fatalf("默认全收起后展开会话失败: %v", err)
@@ -172,7 +172,7 @@ func equalRGBA(a, b *image.RGBA) bool {
 func TestRunningSessionRowKeepsTitle(t *testing.T) {
 	a := wildcardApp()
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 720)
+	tt := hostui.NewTester(u.Root(), 980, 720)
 	tt.Frame()
 	if _, ok := tt.Access("你是谁"); !ok {
 		t.Fatalf("侧栏行应以会话标题作为可访问名字")

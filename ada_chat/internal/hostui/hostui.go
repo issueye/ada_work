@@ -2,14 +2,14 @@
 // retained 视图之上只保留宿主帧语义——版本号 Effect 每帧折算快照
 // 推桥、窗口级快捷键收集(消费语义)、toast 队列、主题/尺寸/剪贴板
 // 适配与无头 Tester。页面结构全部是 retained 子树(Build 只跑一次,
-// 路由/开合靠信号),不再有每帧描述树与对账(旧 internal/mui 整删)。
+// 路由/开合靠信号),不再有每帧描述树与对账(旧 旧对账层 整删)。
 package hostui
 
 import (
 	"time"
 
 	// mygo 的 DecodeBitmap 只认 PNG/JPEG/GIF;导入 x/image 解码器
-	// 注册后 BMP/WebP 真解码(旧 mui 同口径,白名单不静默占位)。
+	// 注册后 BMP/WebP 真解码(旧 旧对账 同口径,白名单不静默占位)。
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
 
@@ -33,6 +33,7 @@ type Context struct {
 
 	shortcuts map[shortcutKey]bool
 	toasts    *ui.Signal[[]ToastItem]
+	toastSeq  int
 	// spinnerActive:本帧有 Spinner(FramePending 持续请求帧)。
 	spinnerActive bool
 	frameCount    int
@@ -68,15 +69,18 @@ func newContext(r Root) *Context {
 		toasts: ui.NewSignalFunc[[]ToastItem](nil, func(a, b []ToastItem) bool {
 			return len(a) == len(b)
 		}),
-		rootBg:    ui.NewSignal(s.Transparent),
-		now:       time.Now(),
+		rootBg: ui.NewSignal(s.Transparent),
+		now:    time.Now(),
 	}
 }
 
-// mount 在 beta 视图构建期调用:建根容器、跑 Build、挂帧 Effect。
+// mount 在 beta 视图构建期调用:先跑一帧折算快照推桥(同旧帧
+// 先推后挂口径,retained 子树挂载时快照/令牌已就绪),再建根容器
+// 跑 Build,最后挂帧 Effect。
 func (c *Context) mount() {
 	c.beta = ui.Current()
-	// 右键菜单与菜单按钮一律窗口内自绘(PopoverMenus),同旧 mui 口径。
+	c.runFrame()
+	// 右键菜单与菜单按钮一律窗口内自绘(PopoverMenus),同旧 旧对账 口径。
 	c.beta.SetMenuPresentation(ui.PopoverMenus)
 	c.rootEl = ui.Column().Focusable().AutoFocus().
 		Style(s.Width(s.Fill), s.Height(s.Fill),

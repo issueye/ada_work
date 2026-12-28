@@ -9,9 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -63,7 +62,7 @@ func (u *UI) openProviderSettings() {
 
 // savePrefs 保存常规设置(含 Agent)的草稿:所有字段一起校验,写回偏好并落盘。
 // 它是标题栏「返回对话」和 Esc 的统一应用入口；校验失败时保持设置页并定位错误。
-func (u *UI) savePrefs(c *mui.Context) {
+func (u *UI) savePrefs(c *hostui.Context) {
 	// 在规范化之前记录是否真的有改动：只是打开看看再返回不应写盘或报「已保存」。
 	dirty := u.settingsDirty()
 	v := u.settings.Values
@@ -98,8 +97,8 @@ func (u *UI) savePrefs(c *mui.Context) {
 		// 写盘失败时恢复内存偏好并保持设置页/窗口打开，用户可修正后重试；
 		// 不把「已应用」当成「已保存」。
 		u.App.Prefs = oldPrefs
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "保存设置失败", Description: "写入配置文件失败: " + err.Error(), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "保存设置失败", Description: "写入配置文件失败: " + err.Error(), Type: hostui.ToastError,
 		})
 		return
 	}
@@ -112,7 +111,7 @@ func (u *UI) savePrefs(c *mui.Context) {
 		if u.standaloneSettings && u.settingsApplied != nil {
 			u.settingsApplied()
 		} else {
-			feedback.ShowToast(c, feedback.ToastProps{Title: "设置已保存", Type: feedback.ToastSuccess})
+			hostui.ShowToast(c, hostui.ToastProps{Title: "设置已保存", Type: hostui.ToastSuccess})
 		}
 	}
 	if u.standaloneSettings {
@@ -122,7 +121,7 @@ func (u *UI) savePrefs(c *mui.Context) {
 	u.settingsPageOpen = false
 }
 
-func (u *UI) checkAgent(c *mui.Context, v *app.Prefs) bool {
+func (u *UI) checkAgent(c *hostui.Context, v *app.Prefs) bool {
 	if v.AgentPreset == "" && strings.TrimSpace(os.Getenv("ADA_BOT_RUNTIME_ARGS")) == "" {
 		u.fieldError(c, "preset", "RPC 需要 Agent preset 或 ADA_BOT_RUNTIME_ARGS")
 		return false
@@ -161,7 +160,7 @@ func (u *UI) checkAgent(c *mui.Context, v *app.Prefs) bool {
 // 三个字段的约束不同:数据目录与机器人根目录留空表示跟随默认,非空必须是已存在的
 // 目录;无进展中断留空表示用默认 10 分钟,填了必须是 1..60 的整数(太小会把工具多的
 // 长任务误杀,太大等于放羊)。
-func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
+func (u *UI) checkGeneral(c *hostui.Context, v *app.Prefs) (int, bool) {
 	u.envPathErr = ""
 	// 数据目录(家目录根):它决定技能/记忆/任务落在哪,存一个打错的路径会让机器人「失忆」。
 	if v.HomeRoot != "" {
@@ -221,7 +220,7 @@ func (u *UI) checkGeneral(c *mui.Context, v *app.Prefs) (int, bool) {
 }
 
 // fieldError 把错误挂到表单字段上并重画这一帧:弹窗保持打开,错误显示在字段下。
-func (u *UI) fieldError(c *mui.Context, name, msg string) {
+func (u *UI) fieldError(c *hostui.Context, name, msg string) {
 	u.settings.SetError(name, msg)
 	// 搜索结果是跨分类的临时视图;保存失败时退出搜索,确保出错控件可见。
 	u.settingsQuery = ""
@@ -325,12 +324,12 @@ func pickAgentFile(kind string) (string, error) {
 }
 
 // renameDialog/deleteDialog/approvalDialog 是 dialogs 批真保留式
-// 弹窗(批 E 第三轮):壳走 modalRetained(原生 ui.Dialog),正文
+// 弹窗(批 E 第三轮):壳走 modalPush(原生 ui.Dialog),正文
 // 绑定壳快照槽位,确认/关闭回调宿主原有动作。
 
-func (u *UI) renameDialog(c *mui.Context) {
+func (u *UI) renameDialog(c *hostui.Context) {
 	br := u.modalBridge("rename")
-	u.modalRetained(c, "rename", &u.renameUp, modalSpec{
+	u.modalPush(c, "rename", &u.renameUp, modalSpec{
 		Title: "重命名对话", Width: 440, OkText: "重命名",
 	}, func() {
 		draft := ui.NewSignal(u.renameDraft)
@@ -349,7 +348,7 @@ func (u *UI) renameDialog(c *mui.Context) {
 		}
 		u.App.Rename(sess.ID, title)
 		u.renameUp = false
-		feedback.ShowToast(c, feedback.ToastProps{Title: "对话已重命名", Description: app.Clip(title, 48), Type: feedback.ToastSuccess})
+		hostui.ShowToast(c, hostui.ToastProps{Title: "对话已重命名", Description: app.Clip(title, 48), Type: hostui.ToastSuccess})
 		c.Invalidate()
 	}, func() {
 		u.renameUp = false
@@ -357,7 +356,7 @@ func (u *UI) renameDialog(c *mui.Context) {
 	})
 }
 
-func (u *UI) deleteDialog(c *mui.Context) {
+func (u *UI) deleteDialog(c *hostui.Context) {
 	sess := u.App.SessionByID(u.deleteID)
 	if sess == nil {
 		sess = u.App.Current()
@@ -370,7 +369,7 @@ func (u *UI) deleteDialog(c *mui.Context) {
 		title = sess.Title
 	}
 	br := u.modalBridge("delete-session")
-	u.modalRetained(c, "delete-session", &u.confirmDel, modalSpec{
+	u.modalPush(c, "delete-session", &u.confirmDel, modalSpec{
 		Title: "删除对话", Width: 440, OkText: "删除", CancelText: "保留",
 		Body: title,
 	}, func() {
@@ -400,8 +399,8 @@ func (u *UI) deleteDialog(c *mui.Context) {
 			return
 		}
 		svc := c.Services()
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "对话已删除", Description: app.Clip(sess.Title, 48), Type: feedback.ToastInfo,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "对话已删除", Description: app.Clip(sess.Title, 48), Type: hostui.ToastInfo,
 			Action: "撤销",
 			OnAction: func() {
 				u.App.RestoreSession(sess, at)
@@ -417,10 +416,10 @@ func (u *UI) deleteDialog(c *mui.Context) {
 // approvalDialog 显示 runtime 发来的升级审批请求：允许/拒绝都会把结果回给 runtime，
 // 超时未答复时 runtime 自己按拒绝处理（fail-closed）。队列还有
 // 下一条时确认/拒绝后下一帧自动再打开,正文经快照更新。
-func (u *UI) approvalDialog(c *mui.Context) {
+func (u *UI) approvalDialog(c *hostui.Context) {
 	if len(u.App.Approvals) == 0 {
 		u.approvalUp = false
-		u.modalRetained(c, "approval", &u.approvalUp,
+		u.modalPush(c, "approval", &u.approvalUp,
 			modalSpec{Title: "需要审批", Width: 480}, nil, nil, nil)
 		return
 	}
@@ -444,14 +443,14 @@ func (u *UI) approvalDialog(c *mui.Context) {
 			reason = "用户拒绝"
 		}
 		if err := u.App.DecideApproval(ap.ID, allow, reason); err != nil {
-			feedback.ShowToast(c, feedback.ToastProps{
-				Title: "审批未送达", Description: err.Error(), Type: feedback.ToastError,
+			hostui.ShowToast(c, hostui.ToastProps{
+				Title: "审批未送达", Description: err.Error(), Type: hostui.ToastError,
 			})
 		}
 		u.approvalUp = false
 		c.Invalidate()
 	}
-	u.modalRetained(c, "approval", &u.approvalUp, modalSpec{
+	u.modalPush(c, "approval", &u.approvalUp, modalSpec{
 		Title: "需要审批", Width: 480, OkText: "允许一次", CancelText: "拒绝",
 		Body: ap.Reason, Detail: detail, Hint: hint,
 	}, func() {

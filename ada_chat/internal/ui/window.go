@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 )
 
 // WindowOptions 是打开窗口时的参数：尺寸、自绘标题栏和画这一页的视图。
@@ -20,7 +20,7 @@ func WindowOptions(v *UI) mygo.WindowOptions {
 		MinHeight:       560,
 		StateKey:        "ada-chat-main",
 		BackgroundColor: "light-dark(#fcfbf9, #211f1c)",
-		Content:         mui.View(v.Root),
+		Content:         hostui.View(v.Root()),
 	}
 	if runtime.GOOS == "windows" {
 		// A frameless window lets MyGo cover Windows 10's visible white

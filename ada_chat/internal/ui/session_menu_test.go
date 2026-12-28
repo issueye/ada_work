@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/ui"
 )
@@ -13,7 +13,7 @@ import (
 //
 // 菜单与会话行、机器人行共用 overlay.ContextMenu(窗口内绘制),不是系统菜单,
 // 所以要按文本点条目,而不是走 ChooseMenuItem 的系统菜单模型。
-func menuFrame(t *testing.T, tt *mui.Tester, title string) {
+func menuFrame(t *testing.T, tt *hostui.Tester, title string) {
 	t.Helper()
 	if err := tt.RightClick(title); err != nil {
 		t.Fatalf("右键 %q 失败: %v", title, err)
@@ -23,7 +23,7 @@ func menuFrame(t *testing.T, tt *mui.Tester, title string) {
 }
 
 // choose 点窗口内菜单的一项,并等菜单关闭后的那一帧。
-func choose(t *testing.T, tt *mui.Tester, label string) {
+func choose(t *testing.T, tt *hostui.Tester, label string) {
 	t.Helper()
 	if err := tt.Click(label); err != nil {
 		t.Fatalf("点菜单项 %q 失败: %v", label, err)
@@ -37,7 +37,7 @@ func choose(t *testing.T, tt *mui.Tester, label string) {
 func TestSessionContextMenuCopyAndArchive(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	menuFrame(t, tt, "你好")
@@ -76,7 +76,7 @@ func TestSessionContextMenuCopyAndArchive(t *testing.T) {
 func TestSessionContextMenuRemove(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	menuFrame(t, tt, "你好")

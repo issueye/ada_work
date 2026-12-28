@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -30,7 +30,7 @@ func TestToolCardScrollsInternally(t *testing.T) {
 	}}
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 820)
+	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	if _, ok := tt.Find("http_request"); !ok {
 		t.Fatalf("工具卡片应渲染出来")
@@ -57,7 +57,7 @@ func TestScrollToEndButton(t *testing.T) {
 	a.Sessions[0].Messages = msgs
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 820)
+	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	if _, ok := tt.Find("回到底部"); ok {
 		t.Fatalf("列表停在末尾时不应显示回到底部按钮")
@@ -111,7 +111,7 @@ func TestTurnDoneCollapsesDetails(t *testing.T) {
 	a.Sessions[0].BotID = 1
 	a.Sessions[0].Messages = []*app.Message{m}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 900, 760)
+	tt := hostui.NewTester(u.Root(), 900, 760)
 	tt.Frame()
 	if _, ok := tt.Find("参数"); !ok {
 		t.Fatalf("运行中展开的工具卡片应显示参数")
@@ -175,7 +175,7 @@ func TestProcessTextAlignsWithRowText(t *testing.T) {
 		Tools: []*app.ToolCall{call},
 	}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1100, 900)
+	tt := hostui.NewTester(u.Root(), 1100, 900)
 	tt.Frame()
 	summary := "已完成 · 用时 2 分钟 · 1 个工具"
 	if err := tt.Click(summary); err != nil {

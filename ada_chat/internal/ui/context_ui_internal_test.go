@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -49,7 +49,7 @@ func TestContextDialogInjectsIntoRunningTurn(t *testing.T) {
 	u := New(a)
 	u.contextUp = true
 	u.contextDraft = "补充一段接口约定"
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -93,7 +93,7 @@ func TestContextInjectionRowAlignsAndExpands(t *testing.T) {
 		}},
 	}
 	u := New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

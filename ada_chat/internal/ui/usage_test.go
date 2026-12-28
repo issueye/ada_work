@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -27,7 +27,7 @@ func TestComposerContextOnlyInside(t *testing.T) {
 		ContextUsed: 120, ContextWindow: 8192, Model: "deepseek-chat",
 	}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	ctxCount := 0
@@ -62,7 +62,7 @@ func TestComposerContextLargeWindow(t *testing.T) {
 		ContextWindow: 8192, Model: model,
 	}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	if !tt.HasText("上下文 1%") {
 		t.Fatalf("框内上下文应按 1M 上限显示 1%%: %v", tt.Texts())

@@ -7,7 +7,7 @@ package ui
 import (
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -38,7 +38,7 @@ func TestMergeSettingsSemanticIndexModel(t *testing.T) {
 func TestSettingsRobotTabHasNoSemanticIndexModel(t *testing.T) {
 	u, _, _ := settingsApp(t)
 	u.settingsTab = settingsTabRobot
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	for _, want := range []string{"数据目录", "机器人根目录", "无进展中断"} {
 		if _, ok := tt.Find(want); !ok {
@@ -61,7 +61,7 @@ func TestStandaloneFlushKeepsSemanticIndexModel(t *testing.T) {
 	sv.settingsTab = settingsTabInput
 	sv.settings.Values.SemanticIndexModel = false // 设置草稿里的旧值
 	sv.settings.Values.EnterToSend = true         // 触发一次立即生效落盘
-	tt := mui.NewTester(sv.Root, 1060, 900)
+	tt := hostui.NewTester(sv.Root(), 1060, 900)
 	tt.Frame()
 	tt.Frame()
 	if !a.Prefs.EnterToSend {

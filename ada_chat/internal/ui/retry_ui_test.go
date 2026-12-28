@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -20,7 +20,7 @@ func TestRetryStatusShown(t *testing.T) {
 		Retry: &app.RetryState{Attempt: 1, Max: 3, Reason: "ETIMEOUT: waterfall 监听器超时"},
 	}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	if _, ok := tt.Find("正在重试"); !ok {
@@ -44,7 +44,7 @@ func TestRetryStatusHiddenWhenTurnResumes(t *testing.T) {
 	m := &app.Message{ID: 2, Role: app.RoleAssistant, At: time.Now(), Streaming: true, Text: "先看看"}
 	a.Sessions[0].Messages = []*app.Message{m}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	a.BotTurnRetrying(1, 2, 1, 3, "ETIMEOUT: waterfall 监听器超时")
@@ -72,7 +72,7 @@ func TestRetryStatusHiddenAfterDone(t *testing.T) {
 	m.Retry = &app.RetryState{Attempt: 1, Max: 3}
 	a.Sessions[0].Messages = []*app.Message{m}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	if _, ok := tt.Find("正在重试"); !ok {
 		t.Fatalf("重试中应显示状态: %v", tt.Texts())

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -47,7 +47,7 @@ func TestSettingsBotRootPickedAndSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.pickDir = func() (string, error) { return root, nil }
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	if _, ok := tt.Find("机器人根目录"); !ok {
 		t.Fatalf("常规设置应显示机器人根目录: %v", tt.Texts())
@@ -86,7 +86,7 @@ func TestSettingsBotRootRejectsMissingDir(t *testing.T) {
 	u.settingsTab = settingsTabRobot
 	missing := filepath.Join(dir, "not-created")
 	u.pickDir = func() (string, error) { return missing, nil }
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	if err := tt.Click("选择机器人根目录"); err != nil {
 		t.Fatalf("点选择目录失败: %v", err)
@@ -118,7 +118,7 @@ func TestSettingsHomeRootPickedAndSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.pickDir = func() (string, error) { return root, nil }
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	if _, ok := tt.Find("数据目录"); !ok {
 		t.Fatalf("常规设置应显示数据目录: %v", tt.Texts())
@@ -146,7 +146,7 @@ func TestSettingsHomeRootRejectsMissingDir(t *testing.T) {
 	u, a, dir := settingsApp(t)
 	u.settingsTab = settingsTabRobot
 	u.pickDir = func() (string, error) { return filepath.Join(dir, "nope"), nil }
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	if err := tt.Click("选择数据目录"); err != nil {
 		t.Fatalf("点选择数据目录失败: %v", err)
@@ -169,7 +169,7 @@ func TestSettingsHomeRootRejectsMissingDir(t *testing.T) {
 func TestSettingsIdleTimeoutSaved(t *testing.T) {
 	u, a, _ := settingsApp(t)
 	u.settingsTab = settingsTabRobot
-	tt := mui.NewTester(u.Root, 980, 940)
+	tt := hostui.NewTester(u.Root(), 980, 940)
 	tt.Frame()
 	if _, ok := tt.Find("无进展中断"); !ok {
 		t.Fatalf("常规设置应显示无进展中断: %v", tt.Texts())
@@ -191,7 +191,7 @@ func TestSettingsIdleTimeoutRejectsOutOfRange(t *testing.T) {
 	u, a, _ := settingsApp(t)
 	u.settingsTab = settingsTabRobot
 	u.idleDraft = "99"
-	tt := mui.NewTester(u.Root, 980, 940)
+	tt := hostui.NewTester(u.Root(), 980, 940)
 	tt.Frame()
 	if err := tt.Click("保存并返回"); err != nil {
 		t.Fatalf("点保存并返回失败: %v", err)
@@ -208,7 +208,7 @@ func TestSettingsIdleTimeoutEmptyUsesDefault(t *testing.T) {
 	u, a, _ := settingsApp(t)
 	u.settingsTab = settingsTabRobot
 	u.idleDraft = ""
-	tt := mui.NewTester(u.Root, 980, 940)
+	tt := hostui.NewTester(u.Root(), 980, 940)
 	tt.Frame()
 	if err := tt.Click("返回对话"); err != nil {
 		t.Fatalf("点返回对话失败: %v", err)

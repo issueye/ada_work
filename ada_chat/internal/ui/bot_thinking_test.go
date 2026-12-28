@@ -1,10 +1,11 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -24,7 +25,7 @@ func TestBotThinkingPicker(t *testing.T) {
 	a.Prefs.Model = "model-a"
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 
 	if err := tt.Click("新建机器人"); err != nil {
@@ -55,7 +56,7 @@ func TestBotThinkingPicker(t *testing.T) {
 	tt.Frame()
 	shot(t, tt, "bot-thinking-selected.png")
 
-	name, ok := tt.AccessByRole(mui.RoleTextField, "名称")
+	name, ok := tt.AccessByRole(mygoui.RoleTextField, "名称")
 	if !ok {
 		t.Fatalf("找不到名称输入框")
 	}

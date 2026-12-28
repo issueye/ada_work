@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -30,7 +30,7 @@ func TestBotThinkingDropdownAnchored(t *testing.T) {
 			a.Prefs.ActiveProvider = "p"
 			a.Prefs.Model = "model-a"
 			u := ui.New(a)
-			tt := mui.NewTester(u.Root, size.w, size.h)
+			tt := hostui.NewTester(u.Root(), size.w, size.h)
 			tt.Frame()
 			if err := tt.Click("新建机器人"); err != nil {
 				t.Fatalf("打开对话框失败: %v", err)

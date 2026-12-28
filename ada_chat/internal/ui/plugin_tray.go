@@ -16,8 +16,7 @@ import (
 	"sort"
 	"strings"
 
-	"ada_chat/internal/lobe/feedback"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/plugins"
 )
@@ -96,7 +95,7 @@ func (u *UI) hasContribution(p plugins.PluginInfo, slot string) bool {
 // 抽屉 → 右侧滑出;面板自绘在 dialog.layer 上的(消息总线)→ 发 open
 // 事件让它自己弹;其余是「随对话出现」的(待办、用量、任务卡片…),没有可打开的
 // 一页,于是进插件列表并高亮那一行——那里的槽位与能力说明了它到底在哪儿出现。
-func (u *UI) enterPlugin(c *mui.Context, p plugins.PluginInfo) {
+func (u *UI) enterPlugin(c *hostui.Context, p plugins.PluginInfo) {
 	if u.Plugins == nil {
 		return
 	}
@@ -104,9 +103,9 @@ func (u *UI) enterPlugin(c *mui.Context, p plugins.PluginInfo) {
 	case u.hasContribution(p, plugins.SlotPageMain):
 		u.pluginTrayUp = false
 		if !u.Plugins.OpenPage(p.ID) {
-			feedback.ShowToast(c, feedback.ToastProps{
+			hostui.ShowToast(c, hostui.ToastProps{
 				Title: "整页已被占用", Description: "先返回到对话,再打开「" + p.Name + "」。",
-				Type: feedback.ToastWarning,
+				Type: hostui.ToastWarning,
 			})
 			return
 		}
@@ -115,26 +114,26 @@ func (u *UI) enterPlugin(c *mui.Context, p plugins.PluginInfo) {
 	case u.hasContribution(p, plugins.SlotWindowMain):
 		u.pluginTrayUp = false
 		if u.openPluginWindow == nil || !u.openPluginWindow(p.ID) {
-			feedback.ShowToast(c, feedback.ToastProps{
+			hostui.ShowToast(c, hostui.ToastProps{
 				Title: "独立窗口不可用", Description: "当前环境无法打开「" + p.Name + "」的独立窗口。",
-				Type: feedback.ToastWarning,
+				Type: hostui.ToastWarning,
 			})
 			return
 		}
 	case u.hasContribution(p, plugins.SlotDrawerRight):
 		u.pluginTrayUp = false
 		if !u.Plugins.OpenDrawer(p.ID) {
-			feedback.ShowToast(c, feedback.ToastProps{
+			hostui.ShowToast(c, hostui.ToastProps{
 				Title: "抽屉已被占用", Description: "先关掉当前的抽屉,再打开「" + p.Name + "」。",
-				Type: feedback.ToastWarning,
+				Type: hostui.ToastWarning,
 			})
 			return
 		}
 	case u.Plugins.OpenableByEvent(p.ID):
 		u.pluginTrayUp = false
 		if err := u.Plugins.Open(p.ID); err != nil {
-			feedback.ShowToast(c, feedback.ToastProps{
-				Title: "打开「" + p.Name + "」失败", Description: err.Error(), Type: feedback.ToastError,
+			hostui.ShowToast(c, hostui.ToastProps{
+				Title: "打开「" + p.Name + "」失败", Description: err.Error(), Type: hostui.ToastError,
 			})
 			return
 		}

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -33,7 +33,7 @@ func TestStandaloneSettingsMergesConcurrentExternalPrefs(t *testing.T) {
 	live, saved := 0, 0
 	sv.SetSettingsLiveApplied(func() { live++ })
 	sv.SetSettingsApplied(func() { saved++ })
-	mt := mui.NewTester(main.Root, 1060, 760)
+	mt := hostui.NewTester(main.Root(), 1060, 760)
 	mt.Frame()
 	mt.Frame()
 
@@ -59,7 +59,7 @@ func TestStandaloneSettingsMergesConcurrentExternalPrefs(t *testing.T) {
 		t.Fatalf("写外部标记失败: %v", err)
 	}
 
-	st := mui.NewTester(sv.Root, 1060, 860)
+	st := hostui.NewTester(sv.Root(), 1060, 860)
 	st.Frame()
 	st.Frame()
 	if sv.settings.Values.Theme != "dark" {
@@ -117,7 +117,7 @@ func TestStandaloneAppearanceImmediateWinsAfterExternalChange(t *testing.T) {
 	live, saved := 0, 0
 	sv.SetSettingsLiveApplied(func() { live++ })
 	sv.SetSettingsApplied(func() { saved++ })
-	st := mui.NewTester(sv.Root, 1060, 860)
+	st := hostui.NewTester(sv.Root(), 1060, 860)
 	st.Frame()
 	st.Frame()
 
@@ -150,7 +150,7 @@ func TestFixedSkinDoesNotOfferHiddenThemeToggle(t *testing.T) {
 	a.Prefs.Theme = "light"
 	main := New(a)
 	main.onboardActive = false
-	mt := mui.NewTester(main.Root, 1060, 760)
+	mt := hostui.NewTester(main.Root(), 1060, 760)
 	mt.Frame()
 	mt.Frame()
 	if err := mt.Click("老王"); err != nil {
@@ -166,7 +166,7 @@ func TestFixedSkinDoesNotOfferHiddenThemeToggle(t *testing.T) {
 	}
 	sv := NewSettingsWindow(a)
 	sv.settingsTab = settingsTabInput
-	st := mui.NewTester(sv.Root, 1060, 860)
+	st := hostui.NewTester(sv.Root(), 1060, 860)
 	st.Frame()
 	st.Frame()
 	if !st.HasText("当前皮肤固定为暗色外观") {
@@ -195,7 +195,7 @@ func TestStandaloneRerunOnboardingRoutesToMain(t *testing.T) {
 		routed++
 		main.RerunOnboarding()
 	})
-	st := mui.NewTester(sv.Root, 1060, 860)
+	st := hostui.NewTester(sv.Root(), 1060, 860)
 	st.Frame()
 	st.Frame()
 	if err := st.Click("重新运行设置向导"); err != nil {
@@ -209,7 +209,7 @@ func TestStandaloneRerunOnboardingRoutesToMain(t *testing.T) {
 	if sv.settingsPageOpen {
 		t.Fatal("独立设置视图应正常结束")
 	}
-	mt := mui.NewTester(main.Root, 1060, 860)
+	mt := hostui.NewTester(main.Root(), 1060, 860)
 	mt.Frame()
 	mt.Frame()
 	if !mt.HasText("设置向导") && !mt.HasText("数据与目录") {
@@ -220,7 +220,7 @@ func TestStandaloneRerunOnboardingRoutesToMain(t *testing.T) {
 	bare := NewSettingsWindow(a)
 	bare.settingsPageOpen = true
 	bare.settingsTab = settingsTabOther
-	bt := mui.NewTester(bare.Root, 1060, 860)
+	bt := hostui.NewTester(bare.Root(), 1060, 860)
 	bt.Frame()
 	bt.Frame()
 	if err := bt.Click("重新运行设置向导"); err != nil {
@@ -292,7 +292,7 @@ func TestStandaloneSettingsAsyncPickerAndAuditRefresh(t *testing.T) {
 	sv.settingsTab = settingsTabSkillAudit
 	var redraws atomic.Int32
 	sv.redraw = func() { redraws.Add(1) }
-	st := mui.NewTester(sv.Root, 1060, 860)
+	st := hostui.NewTester(sv.Root(), 1060, 860)
 	st.Frame()
 	st.Frame()
 	if err := st.Click("立即自检"); err != nil {
@@ -327,7 +327,7 @@ func TestStandaloneImmediateSaveFailureRollsBackAndRetries(t *testing.T) {
 	if err := os.MkdirAll(blocked, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	st := mui.NewTester(sv.Root, 1060, 1020)
+	st := hostui.NewTester(sv.Root(), 1060, 1020)
 	st.Frame()
 	st.Frame()
 	if err := st.Click("深色"); err != nil {
@@ -380,7 +380,7 @@ func TestStandaloneExplicitSaveFailureKeepsDraftAndRetries(t *testing.T) {
 	if err := os.MkdirAll(blocked, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	st := mui.NewTester(sv.Root, 1060, 1020)
+	st := hostui.NewTester(sv.Root(), 1060, 1020)
 	st.Frame()
 	st.Frame()
 	if err := st.Click("修改显示名称"); err != nil {

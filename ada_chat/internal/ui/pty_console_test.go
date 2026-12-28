@@ -6,6 +6,7 @@ package ui_test
 
 import (
 	"encoding/json"
+	mygoui "github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,19 +14,19 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui"
 )
 
-func newPTYWindowTester(t *testing.T, a *app.App, h *plugins.Host, cwd string) *mui.Tester {
+func newPTYWindowTester(t *testing.T, a *app.App, h *plugins.Host, cwd string) *hostui.Tester {
 	t.Helper()
 	v := ui.NewPluginWindow(a, "pty-console")
 	v.SetPlugins(h)
 	h.Publish(a)
-	tt := mui.NewTester(v.Root, 1060, 720)
+	tt := hostui.NewTester(v.Root(), 1060, 720)
 	tt.Frame()
 	// 和真实 openPluginWindow 同一顺序：窗口先画了首帧，再在登记后发 open。
 	// setup 可能在插件装载时（快照仍为空）已跑过，这次事件必须能刷新并建首会话：
@@ -66,7 +67,7 @@ func TestPTYConsoleAutoOpensWorkspaceSession(t *testing.T) {
 	h.Publish(a)
 	v := ui.NewPluginWindow(a, "pty-console")
 	v.SetPlugins(h)
-	tt := mui.NewTester(v.Root, 1060, 720)
+	tt := hostui.NewTester(v.Root(), 1060, 720)
 	tt.Frame()
 	if err := h.Open("pty-console"); err != nil {
 		t.Fatal(err)
@@ -99,7 +100,7 @@ func TestPTYConsoleWindowSlotInWorkspace(t *testing.T) {
 	u.SetPlugins(h)
 	opened := ""
 	u.SetOpenPluginWindow(func(id string) bool { opened = id; return true })
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 
 	openPluginTray(t, tt)
@@ -204,7 +205,7 @@ func TestPTYConsoleMultipleSessions(t *testing.T) {
 }
 
 // openPTYMenuClose 打开页头「…」菜单并点「关闭终端」，等确认框出现。
-func openPTYMenuClose(t *testing.T, tt *mui.Tester) {
+func openPTYMenuClose(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	if err := tt.Click("…"); err != nil {
 		t.Fatalf("打开页头菜单失败: %v", err)
@@ -220,10 +221,10 @@ func openPTYMenuClose(t *testing.T, tt *mui.Tester) {
 
 // clickRoleButton 按可访问角色 + 名称点击按钮；AlertDialog 的确认按钮与页面
 // 上同名按钮并存时，普通文本点击会先命中对话框标题，不能区分目标。
-func clickRoleButton(t *testing.T, tt *mui.Tester, name string) {
+func clickRoleButton(t *testing.T, tt *hostui.Tester, name string) {
 	t.Helper()
 	for _, a := range tt.AccessAll() {
-		if a.Role == mui.RoleButton && a.Name == name {
+		if a.Role == mygoui.RoleButton && a.Name == name {
 			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
 			return
 		}
@@ -231,7 +232,7 @@ func clickRoleButton(t *testing.T, tt *mui.Tester, name string) {
 	t.Fatalf("找不到按钮 %q: %+v", name, tt.AccessAll())
 }
 
-func clickAccessContaining(t *testing.T, tt *mui.Tester, want string) {
+func clickAccessContaining(t *testing.T, tt *hostui.Tester, want string) {
 	t.Helper()
 	for _, a := range tt.AccessAll() {
 		if strings.Contains(a.Name, want) {
@@ -256,9 +257,9 @@ func TestPTYConsoleRunsCommand(t *testing.T) {
 	tt := newPTYWindowTester(t, a, h, ws)
 	waitUntil(t, tt, "运行中")
 
-	var input mui.AccessInfo
+	var input mygoui.AccessInfo
 	for _, a := range tt.AccessAll() {
-		if a.Role == mui.RoleTextField && strings.Contains(a.Placeholder, "输入命令") {
+		if a.Role == mygoui.RoleTextField && strings.Contains(a.Placeholder, "输入命令") {
 			input = a
 			break
 		}
@@ -273,14 +274,14 @@ func TestPTYConsoleRunsCommand(t *testing.T) {
 		cmd = "type marker.txt"
 	}
 	tt.Type(cmd)
-	tt.Key(0, mui.KeyEnter)
+	tt.Key(0, mygoui.KeyEnter)
 	tt.Frame()
 	waitUntil(t, tt, "pty-console-marker-2068")
 	shot(t, tt, "pty-console-output.png")
 }
 
 // waitUntil 等插件事件循环把后台 PTY 输出推回视图并完成重渲染。
-func waitUntil(t *testing.T, tt *mui.Tester, want string) {
+func waitUntil(t *testing.T, tt *hostui.Tester, want string) {
 	t.Helper()
 	deadline := time.Now().Add(12 * time.Second)
 	for time.Now().Before(deadline) {
@@ -339,9 +340,9 @@ func TestPTYConsoleAnsiAndSearch(t *testing.T) {
 		t.Fatalf("点击搜索输出失败: %v (%v)", err, tt.Texts())
 	}
 	waitUntil(t, tt, "关闭搜索")
-	var search mui.AccessInfo
+	var search mygoui.AccessInfo
 	for _, acc := range tt.AccessAll() {
-		if acc.Role == mui.RoleTextField && strings.Contains(acc.Placeholder, "搜索输出") {
+		if acc.Role == mygoui.RoleTextField && strings.Contains(acc.Placeholder, "搜索输出") {
 			search = acc
 			break
 		}
@@ -372,7 +373,7 @@ func TestPTYConsoleNarrowWindow(t *testing.T) {
 	h.Publish(a)
 	v := ui.NewPluginWindow(a, "pty-console")
 	v.SetPlugins(h)
-	tt := mui.NewTester(v.Root, 720, 480)
+	tt := hostui.NewTester(v.Root(), 720, 480)
 	tt.Frame()
 	if err := h.Open("pty-console"); err != nil {
 		t.Fatal(err)

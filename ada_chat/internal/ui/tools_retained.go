@@ -17,8 +17,7 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/markdown"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -357,8 +356,8 @@ func codeBlockRetained(br *transcriptBridge, src string, borderless bool) {
 		ui.Row().Style(s.Justify(s.End),
 			s.Padding(style.Pad(4, spaceLG))).Children(func() {
 			ui.ButtonBase().Label("复制代码").Tooltip("复制").OnClick(func() {
-				if br.muiCtx != nil {
-					br.muiCtx.WriteClipboard(src)
+				if br.hostCtx != nil {
+					br.hostCtx.WriteClipboard(src)
 				}
 			}).Style(s.Height(24), s.PaddingX(spaceLG), s.Radius(4),
 				s.Direction(s.Horizontal), s.Align(s.Center),
@@ -413,8 +412,8 @@ func (br *transcriptBridge) toolResultRetained(snap toolSnap) {
 		if snap.ResultBOM {
 			toolBOMNoticeRetained(tk)
 		}
-		markdownRetained(tk, snap.ResultText, markdown.MarkdownProps{
-			Variant: markdown.Chat, FontSize: 12,
+		markdownRetained(tk, snap.ResultText, markdownProps{
+			Variant: markdownChat, FontSize: 12,
 		})
 	}
 }

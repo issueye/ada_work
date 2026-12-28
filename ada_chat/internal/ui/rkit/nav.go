@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 )
 
 // TabItem 是页签条的一项;Value 是回调键,Selected 进快照折算。

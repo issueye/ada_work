@@ -1,9 +1,8 @@
 package ui
 
 import (
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/theme"
-	components "ada_chat/internal/onevra"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"ada_chat/internal/app"
 )
@@ -11,7 +10,7 @@ import (
 // NewSettingsWindow 创建只承载「常规设置」的独立视图，与主窗口共享同一个
 // App 状态。宿主为它新建原生窗口并 SetWindow；保存写回共享偏好后由
 // settingsApplied 回调刷新/通知主窗口，随后关闭本窗口。无头测试可直接
-// 挂到 mui.Tester 上验证独立根布局。
+// 挂到 hostui.Tester 上验证独立根布局。
 func NewSettingsWindow(a *app.App) *UI {
 	u := New(a)
 	u.standaloneSettings = true
@@ -71,29 +70,23 @@ func (u *UI) requestOpenSettings() {
 	u.openSettings()
 }
 
-// settingsWindowRoot 是独立设置窗口的完整根视图：标题栏（含动态保存/放弃
-// 动作）、居中限宽的原生 Onevra Settings、放弃确认与反馈层；不绘制主窗口
-// 的侧栏、对话、插件或托盘，也跳过主窗口的全局快捷键。
-func (u *UI) settingsWindowRoot(c *mui.Context, tk *theme.Tokens) {
-	// 先与共享偏好对齐，再绘制页签与草稿；插件设置页依赖与主窗相同的
-	// 发布快照和皮肤主题，不能因为入口换到独立窗口而丢失插件宿主。
+// settingsWindowFrame 是独立设置窗口帧:与共享偏好对齐、发布
+// 快照、推标题栏/设置页/放弃确认;不画主窗口侧栏对话与插件托盘,
+// 也跳过主窗口全局快捷键。布局见 root_build 的 settingswin 路由。
+func (u *UI) settingsWindowFrame(c *hostui.Context, tk *theme.Tokens) {
 	u.syncExternalSettings()
 	if u.Plugins != nil {
 		u.Plugins.Publish(u.App)
 		u.Plugins.SyncTheme(tk)
 	}
-	page := mui.Column(c).Fill()
 	if !c.Vibrancy() {
-		page.Background(tk.BgLayout)
+		c.SetRootBackground(tk.BgLayout)
 	}
-	page.Children(func() {
-		u.titleBar(c)
-		if u.settingsPageOpen {
-			u.settingsPageView(c, tk)
-		}
-		u.settingsLeaveDialog(c)
-		components.Toasts(c, components.ToastOptions{Placement: components.ToastTop})
-	})
+	u.titleBar(c)
+	if u.settingsPageOpen {
+		u.settingsPageView(c, tk)
+	}
+	u.settingsLeaveDialog(c)
 }
 
 // finishSettingsExit 统一收尾：内嵌形态恢复主工作区；独立形态关闭自己的

@@ -1,11 +1,12 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"os"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -35,7 +36,7 @@ func TestToolImageShownInChat(t *testing.T) {
 	a.BotDelta(1, 5, "图里是一片暖色渐变。")
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1100, 820)
+	tt := hostui.NewTester(u.Root(), 1100, 820)
 	tt.Frame()
 
 	// 生成中:图片在对应 image_read 工具卡展开后才显示，不再挂在整条消息末尾。
@@ -68,7 +69,7 @@ func TestToolImageShownInChat(t *testing.T) {
 	if u.PreviewPath() != call.Images[0].Path {
 		t.Fatalf("点缩略图应打开原图预览,实际 %q", u.PreviewPath())
 	}
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 	if u.PreviewPath() != "" {
 		t.Fatalf("按 Esc 后应关闭预览")

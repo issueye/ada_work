@@ -11,7 +11,6 @@ package plugins
 // props 变化靠宿主行 DynamicOn 键重建本段,滚出视口随 retained
 // 子树回收,不需要闲置缓存(批4 删旧 ada_t 异步实例缓存)。
 
-
 type messageInst struct {
 	pluginID string
 	draw     func()
@@ -50,4 +49,3 @@ func (h *Host) DrawMessageRetained(slot, key string, props map[string]any) {
 		in.draw()
 	}
 }
-

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
@@ -44,7 +44,7 @@ export default function PageDemo() {
 `
 
 // pageApp 造一个装好 page-demo 插件的工作台。
-func pageApp(t *testing.T) (*app.App, *ui.UI, *mui.Tester, *plugins.Host) {
+func pageApp(t *testing.T) (*app.App, *ui.UI, *hostui.Tester, *plugins.Host) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir()}}
@@ -69,7 +69,7 @@ func pageApp(t *testing.T) (*app.App, *ui.UI, *mui.Tester, *plugins.Host) {
 
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	return a, u, tt, h
 }

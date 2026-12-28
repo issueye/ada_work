@@ -1,6 +1,6 @@
 package ui
 
-// 单机器人看板真保留式实现(批 E)。快照折算在 mui 帧完成
+// 单机器人看板真保留式实现(批 E)。快照折算在 宿主帧完成
 // (BotBoard/plan/任务图/子代理全折成字符串与行项目),retained
 // 子树只读快照;动作回调宿主字段/方法。相对时间在折算时取,
 // 每帧折算但快照等值跳过——分钟级变化自然推入。
@@ -17,9 +17,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -58,10 +57,10 @@ type boardSnapshot struct {
 }
 
 type boardChip struct {
-	Key      string
-	Label    string
-	Dot      boardDotTone
-	Selected bool
+	Key       string
+	Label     string
+	Dot       boardDotTone
+	Selected  bool
 	SessionID int // 0=全部
 }
 
@@ -104,7 +103,7 @@ type boardStep struct {
 
 type boardBridge struct {
 	*rkit.Bridge[boardSnapshot]
-	muiCtx    *mui.Context
+	hostCtx   *hostui.Context
 	rowBuilds int
 }
 
@@ -115,8 +114,8 @@ func (u *UI) boardBridge() *boardBridge {
 	return u.boardRetained
 }
 
-// botBoardPageView 画看板整页(mui 每帧调用):折算快照推桥,挂子树。
-func (u *UI) botBoardPageView(c *mui.Context, tk *theme.Tokens) {
+// botBoardPageView 画看板整页(宿主每帧调用):折算快照推桥,挂子树。
+func (u *UI) botBoardPageView(c *hostui.Context, tk *theme.Tokens) {
 	bot := u.App.BotByID(u.boardBotID)
 	if bot == nil {
 		u.boardPage = false
@@ -124,12 +123,8 @@ func (u *UI) botBoardPageView(c *mui.Context, tk *theme.Tokens) {
 		return
 	}
 	br := u.boardBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.boardSnapshotOf(c.Now(), bot), tk)
-	mui.Custom(c, "bot-board-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot) *boardSnapshot {
@@ -350,7 +345,7 @@ func (br *boardBridge) view(u *UI) {
 			})
 			rkit.BackButton(tk, "返回对话", func() {
 				u.boardPage = false
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 		rkit.Divider(tk)
@@ -401,7 +396,7 @@ func (br *boardBridge) chips(u *UI) {
 				if ch.SessionID == 0 {
 					u.boardShowAll = false
 				}
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			}).Style(
 				s.Direction(s.Horizontal), s.Gap(spaceMD), s.Align(s.Center),
 				s.Padding(style.Pad(spaceSM, spaceXL)), s.Radius(radiusCard),
@@ -481,12 +476,12 @@ func (br *boardBridge) detail(u *UI, d *boardDetail) {
 						u.boardSteerSession = d.SessionID
 						u.boardSteerText = ""
 					}
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			}
 			rkit.Button(tk, "打开会话", rkit.BtnOutline, func() {
 				u.SelectConversation(d.SessionID)
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 		ui.Text(d.Meta).Style(s.FontSize(fontCaption),
@@ -541,15 +536,15 @@ func (br *boardBridge) steerRow(u *UI, d *boardDetail) {
 				return
 			}
 			if err := u.App.InsertContext(d.SessionID, "【看板留言】"+text, "看板"); err != nil {
-				feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-					Title: "注入失败", Description: err.Error(), Type: feedback.ToastError})
+				hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+					Title: "注入失败", Description: err.Error(), Type: hostui.ToastError})
 				return
 			}
 			u.boardSteerText = ""
 			u.boardSteerSession = 0
-			feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-				Title: "已注入,下一步生效", Type: feedback.ToastSuccess})
-			br.muiCtx.Invalidate()
+			hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+				Title: "已注入,下一步生效", Type: hostui.ToastSuccess})
+			br.hostCtx.Invalidate()
 		})
 	})
 }
@@ -606,7 +601,7 @@ func (br *boardBridge) stepRow(u *UI, step boardStep) {
 						u.boardStepOpen = map[string]bool{}
 					}
 					u.boardStepOpen[step.Key] = !step.Open
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			}
 		})
@@ -650,7 +645,7 @@ func (br *boardBridge) compactRows(u *UI, snap *boardSnapshot) {
 		}
 		ui.ButtonBase().Label(label).OnClick(func() {
 			u.boardShowAll = !u.boardShowAll
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		}).Style(
 			s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Center),
 			s.Padding(style.Pad(spaceLG, spaceXL)), s.Radius(radiusCard),
@@ -700,7 +695,7 @@ func (br *boardBridge) compactRow(u *UI, row boardCompact) {
 		})
 		rkit.Button(tk, "打开", rkit.BtnOutline, func() {
 			u.SelectConversation(row.SessionID)
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 	})
 }

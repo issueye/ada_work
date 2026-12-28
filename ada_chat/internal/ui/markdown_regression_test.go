@@ -1,12 +1,13 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/ui"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -51,7 +52,7 @@ func TestFinishedTurnWithInjectedContextRendersFinalMarkdown(t *testing.T) {
 		}},
 	}
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -89,10 +90,10 @@ func TestFinishedTurnWithInjectedContextRendersFinalMarkdown(t *testing.T) {
 
 // clickProcessSummary 点击「已完成 · 用时 …」过程摘要行;其可访问名称带有
 // 耗时等动态后缀,所以按角色 + 前缀定位按钮中心。
-func clickProcessSummary(t *testing.T, tt *mui.Tester) {
+func clickProcessSummary(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	for _, a := range tt.AccessAll() {
-		if a.Role == mui.RoleButton && strings.HasPrefix(a.Name, "已完成") {
+		if a.Role == ui.RoleButton && strings.HasPrefix(a.Name, "已完成") {
 			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
 			return
 		}

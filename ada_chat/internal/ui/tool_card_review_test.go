@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
 )
 
-func toolCardAppForReview(t *testing.T, name string, args any, result string, open bool) (*app.App, *mui.Tester) {
+func toolCardAppForReview(t *testing.T, name string, args any, result string, open bool) (*app.App, *hostui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir(), State: app.BotRunning}}
@@ -31,7 +31,7 @@ func toolCardAppForReview(t *testing.T, name string, args any, result string, op
 		Tools: []*app.ToolCall{call},
 	}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 820)
+	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	return a, tt
 }

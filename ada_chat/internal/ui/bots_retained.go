@@ -1,8 +1,8 @@
 package ui
 
 // 机器人弹窗真保留式(批 E 第四轮):新建/编辑表单与移除确认脱
-// kit.Modal,壳走 modalRetained(原生 ui.Dialog),正文 retained
-// 自绘。草稿真相仍在宿主 u.botDraft/botEnvRows, mui 帧折算
+// kit.Modal,壳走 modalPush(原生 ui.Dialog),正文 retained
+// 自绘。草稿真相仍在宿主 u.botDraft/botEnvRows, 宿主帧折算
 // 快照推送;文本字段草稿信号播种自快照、外部改值(模板填入/
 // 纪律同步/选目录)经 draftField Watch 同步,打字写回宿主不
 // 回灌。提交/删除动作回调宿主原有逻辑(submitBotDialog/
@@ -20,9 +20,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -74,7 +73,7 @@ type botDialogSnapshot struct {
 
 type botDialogBridge struct {
 	*rkit.Bridge[botDialogSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) botDialogBridge() *botDialogBridge {
@@ -87,8 +86,8 @@ func (u *UI) botDialogBridge() *botDialogBridge {
 func (br *botDialogBridge) snap() *botDialogSnapshot { return br.Snap.Peek() }
 
 func (br *botDialogBridge) inv() {
-	if br.muiCtx != nil {
-		br.muiCtx.Invalidate()
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
 	}
 }
 
@@ -156,17 +155,17 @@ func (u *UI) botDialogSnapshotOf() *botDialogSnapshot {
 	return snap
 }
 
-func (u *UI) pushBotDialogSnapshot(c *mui.Context) *botDialogBridge {
+func (u *UI) pushBotDialogSnapshot(c *hostui.Context) *botDialogBridge {
 	br := u.botDialogBridge()
-	br.muiCtx = c
-	br.Push(u.botDialogSnapshotOf(), theme.TokensOf(c))
+	br.hostCtx = c
+	br.Push(u.botDialogSnapshotOf(), theme.TokensOf(c.Beta()))
 	return br
 }
 
 // botDialog 是新建/编辑机器人弹窗:壳 retained,确认走
 // submitBotDialog(校验失败不关),取消/Esc/遮罩只关壳——
 // 成员上下文由下一次 openBotDialog 统一重置,不在这里清。
-func (u *UI) botDialog(c *mui.Context) {
+func (u *UI) botDialog(c *hostui.Context) {
 	u.botDraft.Color = botGlyphColor(u.botDraft.Icon)
 	title, okText := "新建机器人", "创建"
 	if app.NormalizeExecMode(u.botDraft.DefaultExecMode) == app.ExecModeAgent {
@@ -179,13 +178,13 @@ func (u *UI) botDialog(c *mui.Context) {
 		title = "新建成员"
 	}
 	br := u.pushBotDialogSnapshot(c)
-	u.modalRetained(c, "bot", &u.botUp, modalSpec{
+	u.modalPush(c, "bot", &u.botUp, modalSpec{
 		Title: title, Width: formDialogWidth, OkText: okText, CancelText: "取消",
 	}, func() {
 		br.Builds++
 		br.formView(u)
 	}, func() {
-		u.submitBotDialog(br.muiCtx)
+		u.submitBotDialog(br.hostCtx)
 	}, func() {
 		u.botUp = false
 		br.inv()
@@ -194,7 +193,7 @@ func (u *UI) botDialog(c *mui.Context) {
 
 // submitBotDialog 是确认键的宿主逻辑(原 botDialog 在 Modal
 // 返回 true 后的整段):校验失败写错误并切页、保持打开。
-func (u *UI) submitBotDialog(c *mui.Context) {
+func (u *UI) submitBotDialog(c *hostui.Context) {
 	// 每次提交都从干净的错误状态开始，失败原因只保留到下一次提交。
 	u.botErr, u.botDirErr, u.botEnvErr = "", "", ""
 	u.botDraft.Name = strings.TrimSpace(u.botDraft.Name)
@@ -233,8 +232,8 @@ func (u *UI) submitBotDialog(c *mui.Context) {
 		}
 		u.botUp = false
 		u.botEditID = 0
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "机器人信息已更新", Description: bot.Name, Type: feedback.ToastSuccess,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "机器人信息已更新", Description: bot.Name, Type: hostui.ToastSuccess,
 		})
 		c.Invalidate()
 		return
@@ -262,10 +261,10 @@ func (u *UI) submitBotDialog(c *mui.Context) {
 		if joinErr := u.App.AddOrchMember(picked, bot.ID, ""); joinErr != nil {
 			u.botUp = false
 			u.botCollabPick = 0
-			feedback.ShowToast(c, feedback.ToastProps{
+			hostui.ShowToast(c, hostui.ToastProps{
 				Title:       "机器人已添加，但没能加入编排名单",
 				Description: bot.Name + "：" + joinErr.Error(),
-				Type:        feedback.ToastWarning,
+				Type:        hostui.ToastWarning,
 			})
 			u.App.OpenBotChat(bot.ID)
 			c.Invalidate()
@@ -279,24 +278,24 @@ func (u *UI) submitBotDialog(c *mui.Context) {
 		if view := u.orchViewOf(leaderID); view != nil {
 			// 等成员表单退场后再回协作页（协作页本来就开着时这个调用是幂等的）。
 			u.deferAfterDialogClose(c, func() { u.openCollabPage(view.ID, collabTabRoster) })
-			feedback.ShowToast(c, feedback.ToastProps{
+			hostui.ShowToast(c, hostui.ToastProps{
 				Title: "成员已创建", Description: bot.Name + " 已加入「" + view.Name + "」的名单",
-				Type: feedback.ToastSuccess,
+				Type: hostui.ToastSuccess,
 			})
 			c.Invalidate()
 			return
 		}
 	}
 	u.App.OpenBotChat(bot.ID)
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "机器人已添加", Description: bot.Name, Type: feedback.ToastSuccess,
+	hostui.ShowToast(c, hostui.ToastProps{
+		Title: "机器人已添加", Description: bot.Name, Type: hostui.ToastSuccess,
 	})
 	c.Invalidate()
 }
 
 // botDeleteDialog 是「移除机器人」确认框:壳 retained,正文
 // 头像+名字+工作区+后果说明,确认后提示带「撤销」。
-func (u *UI) botDeleteDialog(c *mui.Context) {
+func (u *UI) botDeleteDialog(c *hostui.Context) {
 	if !u.botDeleteUp {
 		u.botDeleteID = 0
 	} else if u.App.BotByID(u.botDeleteID) == nil {
@@ -304,19 +303,19 @@ func (u *UI) botDeleteDialog(c *mui.Context) {
 	}
 	br := u.pushBotDialogSnapshot(c)
 	// 每帧都调用保证 Custom 位置稳定;关着时壳不画。
-	u.modalRetained(c, "bot-delete", &u.botDeleteUp, modalSpec{
+	u.modalPush(c, "bot-delete", &u.botDeleteUp, modalSpec{
 		Title: "移除机器人", Width: 440, OkText: "确认移除", CancelText: "保留",
 	}, func() {
 		br.deleteView(u)
 	}, func() {
-		u.confirmBotDelete(br.muiCtx)
+		u.confirmBotDelete(br.hostCtx)
 	}, func() {
 		u.botDeleteUp = false
 		br.inv()
 	})
 }
 
-func (u *UI) confirmBotDelete(c *mui.Context) {
+func (u *UI) confirmBotDelete(c *hostui.Context) {
 	b := u.App.BotByID(u.botDeleteID)
 	if b == nil {
 		u.botDeleteUp, u.botDeleteID = false, 0
@@ -330,8 +329,8 @@ func (u *UI) confirmBotDelete(c *mui.Context) {
 		return
 	}
 	svc := c.Services()
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "机器人已移除", Description: app.Clip(b.Name, 40), Type: feedback.ToastInfo,
+	hostui.ShowToast(c, hostui.ToastProps{
+		Title: "机器人已移除", Description: app.Clip(b.Name, 40), Type: hostui.ToastInfo,
 		Action: "撤销",
 		OnAction: func() {
 			u.App.RestoreBot(rem)

@@ -5,14 +5,11 @@ import (
 	"strings"
 	"time"
 
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/overlay"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/ui/kit"
 )
 
 // 侧栏留出足够宽度，让较长的对话标题也不至于挤到对话区。
@@ -34,7 +31,7 @@ type sessionGroup struct {
 }
 
 // sidebarNarrow 报告当前窗口是否窄到要把侧栏收成图标轨。
-func (u *UI) sidebarNarrow(c *mui.Context) bool {
+func (u *UI) sidebarNarrow(c *hostui.Context) bool {
 	w, _ := c.Size()
 	return w > 0 && w < sidebarRailBreakpoint
 }
@@ -53,28 +50,6 @@ func (u *UI) collapseAllSidebar() {
 	}
 	u.botExpanded = map[int]bool{}
 	u.archiveOpen = false
-}
-
-// sidebarIconButton 是侧栏顶部的小图标按钮;hover 时加底色,tooltip 说明动作。
-func (u *UI) sidebarIconButton(c *mui.Context, tk *theme.Tokens, icon *mui.SVG, label string, active bool, onClick func()) {
-	b := mui.ButtonBase(c).Label(label).Size(24, 24).Center().
-		Radius(tk.BorderRadiusSM).Cursor(mui.CursorPointer)
-	if active {
-		b.Background(design.SelectedSurface(tk))
-	} else if b.Hovered() {
-		b.Background(design.HoverSurface(tk))
-	}
-	b.Children(func() {
-		col := tk.TextSecondary
-		if active {
-			col = tk.Text
-		}
-		mui.Icon(c, icon).FontSize(15).TextColor(col)
-	})
-	kit.Tooltip(c, b, label, overlay.TooltipProps{})
-	if b.Clicked() {
-		onClick()
-	}
 }
 
 func indexFold(hay, needle []rune) int {
@@ -182,11 +157,11 @@ func groupSessions(all []*app.Session, query string, now time.Time) []sessionGro
 }
 
 // toggleTheme 在浅色/深色之间切换并落盘;跟随系统时按当前实际外观决定切到哪一边。
-func (u *UI) toggleTheme(c *mui.Context) {
+func (u *UI) toggleTheme(c *hostui.Context) {
 	if design.SkinFixedMode(u.App.Prefs.Skin) != "" {
 		return // 固定外观的皮肤不篡改其不生效的持久 Theme
 	}
-	dark := theme.TokensOf(c).Dark
+	dark := theme.TokensOf(c.Beta()).Dark
 	old := u.App.Prefs.Theme
 	switch u.App.Prefs.Theme {
 	case "dark":
@@ -202,8 +177,8 @@ func (u *UI) toggleTheme(c *mui.Context) {
 	}
 	if err := u.App.SavePrefs(); err != nil {
 		u.App.Prefs.Theme = old
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "切换明暗失败", Description: "写入配置文件失败: " + err.Error(), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "切换明暗失败", Description: "写入配置文件失败: " + err.Error(), Type: hostui.ToastError,
 		})
 		return
 	}

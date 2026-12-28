@@ -2,10 +2,11 @@ package ui
 
 import (
 	"fmt"
+	"github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -50,7 +51,7 @@ func TestBotBoardPage(t *testing.T) {
 		{"bot-board-wide.png", 1280, 860},
 		{"bot-board-narrow.png", 760, 860},
 	} {
-		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
@@ -68,13 +69,13 @@ func TestBotBoardPage(t *testing.T) {
 		if _, ok := tt.Find("清单齐全"); ok {
 			t.Fatalf("%s 证据应默认折叠", tc.name)
 		}
-		if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+		if _, ok := tt.AccessByRole(ui.RoleDialog, ""); ok {
 			t.Fatalf("%s 看板不应弹窗", tc.name)
 		}
 		uiShot(t, tt, tc.name)
 	}
 	// 展开证据:页内展开验收/证据,不弹窗。
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	if err := tt.Click("展开证据"); err != nil {
 		t.Fatalf("点展开证据失败: %v", err)

@@ -1,6 +1,6 @@
 package ui
 
-// 协作页真保留式内容(批 E 第二轮):pageFrame 壳仍 mui,页头/
+// 协作页真保留式内容(批 E 第二轮):pageFrame 壳已迁,页头/
 // 页签/名单表单/任务板全部走快照+For。草稿仍归宿主 collabDraft*
 // 字段(跨帧保留、保存才写编排),输入草稿信号写回宿主;外部改值
 // (选文件夹/换 leader 重装草稿)经 Watch 同步进草稿,不覆盖正在
@@ -17,9 +17,8 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -107,7 +106,7 @@ type collabResolveRow struct {
 
 type collabBridge struct {
 	*rkit.Bridge[collabSnapshot]
-	muiCtx    *mui.Context
+	hostCtx   *hostui.Context
 	rowBuilds int
 }
 
@@ -119,9 +118,9 @@ func (u *UI) collabBridge() *collabBridge {
 }
 
 // collabContentPush 帧内折算快照推桥(挂载见 collabMount)。
-func (u *UI) collabContentPush(c *mui.Context, tk *theme.Tokens, leader *app.Bot, view *orchView) {
+func (u *UI) collabContentPush(c *hostui.Context, tk *theme.Tokens, leader *app.Bot, view *orchView) {
 	br := u.collabBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.collabSnapshotOf(leader, view), tk)
 }
 
@@ -316,7 +315,7 @@ func (br *collabBridge) view(u *UI) {
 				}
 			}, func(v string) {
 				u.collabTab, _ = strconv.Atoi(v)
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 		rkit.Divider(tk)
@@ -370,21 +369,21 @@ func (br *collabBridge) header(u *UI) {
 					rkit.Button(tk, snap.SaveLabel, rkit.BtnPrimary, func() {
 						leader := u.App.BotByID(u.collabLeaderID)
 						if leader != nil {
-							u.saveCollab(br.muiCtx, leader, u.orchViewOf(leader.ID))
+							u.saveCollab(br.hostCtx, leader, u.orchViewOf(leader.ID))
 						}
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 				}
 				if snap.HasView {
 					rkit.Button(tk, "打开 leader 会话", rkit.BtnOutline, func() {
 						u.openLeaderChat(u.collabLeaderID)
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 				}
 			})
 			rkit.BackButton(tk, "返回对话", func() {
 				u.collabPage = false
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 	})
@@ -445,9 +444,9 @@ func (br *collabBridge) memberCard(u *UI) {
 			}, func() {
 				rkit.Button(tk, "创建成员", rkit.BtnOutline, func() {
 					if view := u.orchViewOf(u.collabLeaderID); view != nil {
-						u.openOrchMemberDialog(br.muiCtx, view)
+						u.openOrchMemberDialog(br.hostCtx, view)
 					}
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		})
@@ -531,7 +530,7 @@ func (br *collabBridge) form(u *UI) {
 							u.collabDraftMembers = map[int]bool{}
 						}
 						u.collabDraftMembers[m.BotID] = !u.collabDraftMembers[m.BotID]
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 				})
 			})
@@ -559,7 +558,7 @@ func (br *collabBridge) form(u *UI) {
 						return ""
 					}, func(v string) {
 						u.collabDraftIsolation = v
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 					if snap.WorktreeWarn {
 						ui.Text("这份编排存的是尚未实现的 worktree 隔离，任务不会派发；选一种模式并保存即可恢复。").
@@ -574,7 +573,7 @@ func (br *collabBridge) form(u *UI) {
 				rkit.Input(tk, wsDraft, "基准工作区", "选择项目文件夹", func() {
 					wsWritten = wsDraft.Peek()
 					u.collabDraftWS = wsWritten
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 				ui.DynamicOn(func() bool {
 					snap := br.Snap.Get()
@@ -587,7 +586,7 @@ func (br *collabBridge) form(u *UI) {
 					rkit.Button(tk, label, rkit.BtnOutline, func() {
 						if !u.collabDirPicking {
 							u.pickCollabWorkspace()
-							br.muiCtx.Invalidate()
+							br.hostCtx.Invalidate()
 						}
 					})
 				})
@@ -600,7 +599,7 @@ func (br *collabBridge) form(u *UI) {
 					return snap != nil && snap.UseGitignore
 				}, func(v bool) {
 					u.collabDraftUseGitignore = v
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		})
@@ -608,7 +607,7 @@ func (br *collabBridge) form(u *UI) {
 			rkit.TextArea(tk, excludeDraft, "副本排除规则", "例如：coverage\npackages/*/dist", 3, 6, func() {
 				excludeWritten = excludeDraft.Peek()
 				u.collabDraftCopyExclude = excludeWritten
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 		rkit.FieldRow(tk, "共享插件", "默认开启：任务进程装载编排共享插件目录；关闭后各自只用自己的插件。", false, func() {
@@ -618,7 +617,7 @@ func (br *collabBridge) form(u *UI) {
 					return snap != nil && snap.SharePlugins
 				}, func(v bool) {
 					u.collabSharePlugins = v
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		})
@@ -643,7 +642,7 @@ func (br *collabBridge) form(u *UI) {
 				rkit.Button(tk, "删除协作", rkit.BtnOutline, func() {
 					u.collabDeleteID = u.collabLeaderID
 					u.collabDeleteUp = true
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		})
@@ -745,28 +744,28 @@ func (br *collabBridge) taskCard(u *UI, task collabTaskItem) {
 			ui.Spacer()
 			if strings.TrimSpace(task.Result) != "" {
 				rkit.Button(tk, "复制结果", rkit.BtnGhost, func() {
-					br.muiCtx.WriteClipboard(task.Result)
-					feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-						Title: "任务结果已复制", Type: feedback.ToastSuccess})
-					br.muiCtx.Invalidate()
+					br.hostCtx.WriteClipboard(task.Result)
+					hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+						Title: "任务结果已复制", Type: hostui.ToastSuccess})
+					br.hostCtx.Invalidate()
 				})
 			}
 			if task.CanCancel {
 				rkit.Button(tk, "取消任务", rkit.BtnGhost, func() {
 					if _, err := u.App.CancelBotTaskByUser(task.ID); err != nil {
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "取消失败", Description: err.Error(), Type: feedback.ToastError})
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "取消失败", Description: err.Error(), Type: hostui.ToastError})
 					} else {
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "任务已取消", Type: feedback.ToastInfo})
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "任务已取消", Type: hostui.ToastInfo})
 					}
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			}
 			if task.SessionID != 0 {
 				rkit.Button(tk, "查看 #"+strconv.Itoa(task.ID), rkit.BtnGhost, func() {
 					u.SelectConversation(task.SessionID)
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			}
 		})
@@ -824,7 +823,7 @@ func (br *collabBridge) resolveSection(u *UI, task collabTaskItem) {
 				u.taskResolveExpanded = map[int]bool{}
 			}
 			u.taskResolveExpanded[task.ID] = !task.Expanded
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 	})
 	if !task.Expanded {
@@ -845,9 +844,9 @@ func (br *collabBridge) resolveSection(u *UI, task collabTaskItem) {
 				b := btn
 				rkit.Button(tk, b.label, rkit.BtnGhost, func() {
 					if view := u.orchViewOf(u.collabLeaderID); view != nil {
-						u.resolveBotTaskFile(br.muiCtx, view, &app.BotTask{ID: task.ID}, r.Path, b.action)
+						u.resolveBotTaskFile(br.hostCtx, view, &app.BotTask{ID: task.ID}, r.Path, b.action)
 					}
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			}
 		})

@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui"
 )
 
-func reviewPanelApp(t *testing.T, caps *app.Capabilities, review *app.ReviewInfo) (*app.App, *plugins.Host, *mui.Tester) {
+func reviewPanelApp(t *testing.T, caps *app.Capabilities, review *app.ReviewInfo) (*app.App, *plugins.Host, *hostui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir(), Caps: caps}}
@@ -25,13 +25,13 @@ func reviewPanelApp(t *testing.T, caps *app.Capabilities, review *app.ReviewInfo
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	return a, h, tt
 }
 
 // waitHasText 等一个作为更长文本节点一部分的字串出现(waitText 找的是整段文本)。
-func waitHasText(t *testing.T, tt *mui.Tester, want string) {
+func waitHasText(t *testing.T, tt *hostui.Tester, want string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -108,7 +108,7 @@ func TestReviewPanelHiddenWithoutBot(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	settleOverlay(tt)
 	_ = clickDock(tt, 0)
@@ -142,7 +142,7 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	waitText(t, tt, "发布")
 
@@ -183,7 +183,7 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 }
 
 // settleOverlay 给插件事件与首个渲染帧留出时间。
-func settleOverlay(tt *mui.Tester) {
+func settleOverlay(tt *hostui.Tester) {
 	for i := 0; i < 12; i++ {
 		tt.Advance(20 * time.Millisecond)
 		tt.Frame()
@@ -195,7 +195,7 @@ func settleOverlay(tt *mui.Tester) {
 
 // clickDock 点右上角停靠的第 index 枚收起图标(窗口 1180×820,侧栏 276)。
 // 图标 36×36、贴右 4 DIP、纵向间距 8:中心 x=1150,y=125+44*index。
-func clickDock(tt *mui.Tester, index int) error {
+func clickDock(tt *hostui.Tester, index int) error {
 	tt.ClickAt(1150, float32(125+44*index))
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()

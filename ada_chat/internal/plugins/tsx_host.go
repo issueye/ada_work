@@ -358,7 +358,7 @@ func (h *Host) tsxSlotDraws(slot string, views []SlotView) []tsxSlotDraw {
 	}
 	h.tsxMu.Unlock()
 	// 按 views 的稳定顺序返回:map 迭代顺序随机,immediate 描述里
-	// 位置互换会让 mui 按位置对账把组件重挂(状态全丢)。
+	// 位置互换会让 旧对账按位置把组件重挂(状态全丢)。
 	draws := make([]tsxSlotDraw, 0, len(byID))
 	for _, v := range views {
 		if draw, ok := byID[v.ID]; ok {
@@ -370,7 +370,7 @@ func (h *Host) tsxSlotDraws(slot string, views []SlotView) []tsxSlotDraw {
 
 // drawTSXSlot 在 retained 构建期挂载槽位里的 ada_tsx 视图。
 // 帧回调里不能直接调 DrawRetained:ViewFunc 造元素必须在
-// view 作用域内,那边经 mui.Custom 包一层。
+// view 作用域内,那边经 宿主挂载 包一层。
 func (h *Host) drawTSXSlot(slot string, views []SlotView) {
 	for _, d := range h.tsxSlotDraws(slot, views) {
 		d.draw()

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -85,7 +85,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 		name string
 		w, h int
 	}{{"run-recovery-wide.png", 1280, 860}, {"run-recovery-narrow.png", 700, 860}} {
-		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		for _, want := range []string{
@@ -104,7 +104,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	}
 
 	// 弹窗运行记录与恢复提示同一事件源。
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	if err := tt.Click("查看执行详情"); err != nil {
 		t.Fatal(err)
@@ -153,7 +153,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	// 续跑轮次还在流式中会让 Busy 为真；收尾它再看提示。
 	last := a.Sessions[0].Messages[len(a.Sessions[0].Messages)-1]
 	last.Streaming = false
-	tt = mui.NewTester(u.Root, 900, 860)
+	tt = hostui.NewTester(u.Root(), 900, 860)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{

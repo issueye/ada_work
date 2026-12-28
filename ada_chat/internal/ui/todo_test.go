@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
@@ -26,7 +26,7 @@ func todoHost(t *testing.T, a *app.App) *plugins.Host {
 }
 
 // waitText 在插件事件到达并重渲染之前多刷几帧。
-func waitText(t *testing.T, tt *mui.Tester, want string) {
+func waitText(t *testing.T, tt *hostui.Tester, want string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -40,7 +40,7 @@ func waitText(t *testing.T, tt *mui.Tester, want string) {
 	t.Fatalf("等待文本 %q 超时: %v", want, tt.Texts())
 }
 
-func waitNoText(t *testing.T, tt *mui.Tester, want string) {
+func waitNoText(t *testing.T, tt *hostui.Tester, want string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -74,7 +74,7 @@ func TestTodoPanel(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	for _, want := range []string{"任务", "发布", "写代码", "跑测试", "上线", "1/3"} {
 		waitText(t, tt, want)
@@ -96,7 +96,7 @@ func TestTodoPanelCollapses(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1000, 760)
+	tt := hostui.NewTester(u.Root(), 1000, 760)
 	tt.Frame()
 	waitText(t, tt, "跑测试")
 

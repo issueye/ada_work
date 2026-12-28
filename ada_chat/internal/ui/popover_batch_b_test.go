@@ -1,10 +1,11 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -24,7 +25,7 @@ func TestPopoverBatchBWide(t *testing.T) {
 	a.Prefs.ActiveProvider = "p"
 	a.Prefs.Model = "model-a"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 
 	// 思考等级下拉:选项贴触发器下方、同宽左对齐、不出窗。
@@ -33,7 +34,7 @@ func TestPopoverBatchBWide(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	trig, ok := tt.AccessByRole(mui.RoleButton, "思考等级")
+	trig, ok := tt.AccessByRole(mygoui.RoleButton, "思考等级")
 	if !ok {
 		t.Fatalf("找不到思考等级触发器,texts=%v", tt.Texts())
 	}
@@ -42,7 +43,7 @@ func TestPopoverBatchBWide(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	first, ok := tt.AccessByRole(mui.RoleMenuItem, "跟随模型")
+	first, ok := tt.AccessByRole(mygoui.RoleMenuItem, "跟随模型")
 	if !ok {
 		t.Fatalf("下拉未展开,texts=%v", tt.Texts())
 	}
@@ -58,7 +59,7 @@ func TestPopoverBatchBWide(t *testing.T) {
 	}
 	shot(t, tt, "batch-b-thinking-dropdown-wide.png")
 	// Esc 只关下拉,不关新建机器人弹窗(弹窗深度 1)。
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	if tt.HasText("high") {
@@ -67,7 +68,7 @@ func TestPopoverBatchBWide(t *testing.T) {
 	if !tt.HasText("新建机器人") {
 		t.Fatalf("Esc 不应连带关弹窗,texts=%v", tt.Texts())
 	}
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 
@@ -90,7 +91,7 @@ func TestPopoverBatchBWide(t *testing.T) {
 		t.Fatalf("用户菜单应贴用户行上方:末项=%+v 用户行=%+v", mem, user)
 	}
 	shot(t, tt, "batch-b-user-menu-wide.png")
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
 
@@ -111,7 +112,7 @@ func TestPopoverBatchBWide(t *testing.T) {
 		t.Fatalf("右键菜单首项 %+v 未贴会话行 %+v", item, row)
 	}
 	shot(t, tt, "batch-b-context-menu-wide.png")
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 }
 
@@ -128,7 +129,7 @@ func TestPopoverBatchBNarrow(t *testing.T) {
 	a.Prefs.ActiveProvider = "p"
 	a.Prefs.Model = "model-a"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 640, 760)
+	tt := hostui.NewTester(u.Root(), 640, 760)
 	tt.Frame()
 
 	// 窄轨用户菜单:宽 224 面板左缘贴轨、整体夹进 640 窗口。
@@ -146,7 +147,7 @@ func TestPopoverBatchBNarrow(t *testing.T) {
 		t.Fatalf("窄窗用户菜单溢出窗口:%+v", mem)
 	}
 	shot(t, tt, "batch-b-user-menu-narrow.png")
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
 
@@ -156,7 +157,7 @@ func TestPopoverBatchBNarrow(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	trig, ok := tt.AccessByRole(mui.RoleButton, "思考等级")
+	trig, ok := tt.AccessByRole(mygoui.RoleButton, "思考等级")
 	if !ok {
 		t.Fatalf("窄窗找不到思考等级触发器,texts=%v", tt.Texts())
 	}
@@ -165,7 +166,7 @@ func TestPopoverBatchBNarrow(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	first, ok := tt.AccessByRole(mui.RoleMenuItem, "跟随模型")
+	first, ok := tt.AccessByRole(mygoui.RoleMenuItem, "跟随模型")
 	if !ok {
 		t.Fatalf("窄窗下拉未展开,texts=%v", tt.Texts())
 	}
@@ -174,10 +175,10 @@ func TestPopoverBatchBNarrow(t *testing.T) {
 		t.Fatalf("窄窗下拉溢出窗口:%+v", first.Bounds)
 	}
 	shot(t, tt, "batch-b-thinking-dropdown-narrow.png")
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(150 * time.Millisecond)
 	tt.Frame()
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 
@@ -196,6 +197,6 @@ func TestPopoverBatchBNarrow(t *testing.T) {
 		t.Fatalf("窄窗菜单溢出窗口:%+v", item)
 	}
 	shot(t, tt, "batch-b-menu-button-narrow.png")
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 }

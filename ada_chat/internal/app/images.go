@@ -24,7 +24,7 @@ const (
 )
 
 // imageExt 是允许发送的图片类型;它同时是画布能解码的格式
-// (PNG/JPEG/GIF 由 mygo DecodeBitmap 解，BMP/WebP 由 mui 层导入的
+// (PNG/JPEG/GIF 由 mygo DecodeBitmap 解，BMP/WebP 由 宿主层导入的
 // x/image 解码器解),预览与消息气泡不会出现「发得出、画不出」的格式。
 var imageExt = map[string]string{
 	"image/png":  ".png",

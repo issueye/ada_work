@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"ada_chat/internal/app"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 )
 
 // 指令面板计数器守卫(批 E):开合与等值帧不重建 retained 子树。
@@ -21,7 +21,7 @@ func TestCommandsRetainedBuildsOnce(t *testing.T) {
 		}},
 	}
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	if err := tt.Click("指令"); err != nil {
 		t.Fatal(err)

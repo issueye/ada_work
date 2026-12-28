@@ -2,8 +2,8 @@ package ui
 
 // 子代理会话抽屉真保留式(批 E 第四轮):右侧滑出壳(无遮罩、
 // 不抢主对话输入)+头部(标题/用时/关闭)+transcript 回放
-// (任务气泡/发言 markdown/工具折叠行)+续聊输入脱 mui。
-// mui 帧折算快照推送;运行中每帧读最新 details 实时刷新。
+// (任务气泡/发言 markdown/工具折叠行)+续聊输入脱旧对账。
+// 宿主帧折算快照推送;运行中每帧读最新 details 实时刷新。
 
 import (
 	"strconv"
@@ -14,10 +14,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/markdown"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -42,7 +40,7 @@ type subagentSnapshot struct {
 
 type subagentBridge struct {
 	*rkit.Bridge[subagentSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) subagentBridge() *subagentBridge {
@@ -55,8 +53,8 @@ func (u *UI) subagentBridge() *subagentBridge {
 }
 
 func (br *subagentBridge) inv() {
-	if br.muiCtx != nil {
-		br.muiCtx.Invalidate()
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
 	}
 }
 
@@ -83,13 +81,13 @@ func (u *UI) subagentSnapshotOf() *subagentSnapshot {
 	return snap
 }
 
-// subagentDrawer 是子代理抽屉入口(mui 帧):Esc 关闭,快照
+// subagentDrawer 是子代理抽屉入口(宿主帧):Esc 关闭,快照
 // 推送,retained 子树常驻挂载(滑入动画靠 Animated)。
-func (u *UI) subagentDrawer(c *mui.Context) {
+func (u *UI) subagentDrawer(c *hostui.Context) {
 	br := u.subagentBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	if u.subagentUp {
-		if c.Shortcut(0, mui.KeyEscape) {
+		if c.Shortcut(0, ui.KeyEscape) {
 			u.subagentUp = false
 			c.Invalidate()
 		}
@@ -97,11 +95,7 @@ func (u *UI) subagentDrawer(c *mui.Context) {
 			c.MarkSpinnerActive()
 		}
 	}
-	br.Push(u.subagentSnapshotOf(), theme.TokensOf(c))
-	mui.Custom(c, "subagent-drawer-retained", func() {
-		br.Builds++
-		br.drawerView(u)
-	}).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+	br.Push(u.subagentSnapshotOf(), theme.TokensOf(c.Beta()))
 }
 
 func (br *subagentBridge) drawerView(u *UI) {
@@ -343,7 +337,7 @@ func (br *subagentBridge) entryView(u *UI, e subagentEntrySnap) {
 				return "子代理"
 			}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-			markdownRetained(tk, e.Text, markdown.MarkdownProps{})
+			markdownRetained(tk, e.Text, markdownProps{})
 		})
 	}
 }
@@ -407,11 +401,11 @@ func (br *subagentBridge) drawerFooter(u *UI) {
 
 func (br *subagentBridge) snap() *subagentSnapshot { return br.Snap.Peek() }
 
-// toastError 经 mui 帧发错误 toast(反馈层仍在 mui)。
+// toastError 经 宿主帧发错误 toast(反馈层仍在 旧对账)。
 func (br *subagentBridge) toastError(title, desc string) {
-	if br.muiCtx != nil {
-		feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-			Title: title, Description: desc, Type: feedback.ToastError,
+	if br.hostCtx != nil {
+		hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+			Title: title, Description: desc, Type: hostui.ToastError,
 		})
 	}
 }

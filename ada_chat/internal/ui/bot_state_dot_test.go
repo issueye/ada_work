@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -19,7 +19,7 @@ func TestBotStateDotAfterName(t *testing.T) {
 	a.Bots = []*app.Bot{{ID: 1, Name: "甲机器人", Workspace: t.TempDir(), State: app.BotRunning}}
 	a.Sessions = []*app.Session{{ID: 1, Title: "你好", BotID: 1}}
 	u := New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	row, ok := tt.Access("甲机器人")

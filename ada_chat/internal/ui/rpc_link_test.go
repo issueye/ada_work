@@ -5,10 +5,11 @@ package ui_test
 // 已有机器人、LAN 与中继两种模式的表单、状态与停止流程。
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"sync"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
@@ -112,7 +113,7 @@ func TestRPCLinkPageMultiSelectStartsLANAndRelay(t *testing.T) {
 	h.SetRPCLinkBackend(fake)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 1000)
+	tt := hostui.NewTester(u.Root(), 1180, 1000)
 	tt.Frame()
 	if !h.OpenPage("rpc-link") {
 		t.Fatal("RPC 连接插件不能占用 page.main")
@@ -126,7 +127,7 @@ func TestRPCLinkPageMultiSelectStartsLANAndRelay(t *testing.T) {
 	waitText(t, tt, "开启 RPC 连接")
 
 	// 勾选第二个机器人：默认只有当前会话的小张，允许再勾选已有机器人。
-	box, ok := tt.AccessByRole(mui.RoleCheckBox, "小李")
+	box, ok := tt.AccessByRole(mygoui.RoleCheckBox, "小李")
 	if !ok {
 		t.Fatalf("找不到小李的勾选框: %+v", tt.AccessAll())
 	}

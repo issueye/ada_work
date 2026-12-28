@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -24,7 +24,7 @@ func TestNotifyToastShows(t *testing.T) {
 	a := noticeApp()
 	a.BotNotice(1, "构建", "构建完成", "success")
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 900, 700)
+	tt := hostui.NewTester(u.Root(), 900, 700)
 	tt.Frame()
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()

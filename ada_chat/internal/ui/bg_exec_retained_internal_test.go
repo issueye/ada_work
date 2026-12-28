@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -38,7 +38,7 @@ func TestBgExecRetainedBuildsOnce(t *testing.T) {
 	a.Prefs.Onboarded = true
 	u := New(a)
 	u.openBgExec(a.Sessions[0], a.Sessions[0].Messages[1])
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	dialogFrame(tt)
 	br := u.bgExecRetained

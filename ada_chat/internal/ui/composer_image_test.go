@@ -2,6 +2,7 @@ package ui_test
 
 import (
 	"bytes"
+	mygoui "github.com/egoist/mygo/ui"
 	"image"
 	"image/color"
 	"image/png"
@@ -9,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -47,7 +48,7 @@ func TestComposerAttachButtonAddsImage(t *testing.T) {
 		return []string{src}, nil
 	})
 
-	tt := mui.NewTester(u.Root, 1180, 780)
+	tt := hostui.NewTester(u.Root(), 1180, 780)
 	tt.Frame()
 	if err := tt.Click("添加图片"); err != nil {
 		t.Fatalf("点添加图片失败: %v", err)
@@ -81,12 +82,12 @@ func TestComposerImageAttachment(t *testing.T) {
 	a.Draft = "看图"
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 780)
+	tt := hostui.NewTester(u.Root(), 1180, 780)
 	tt.Frame()
 	if _, ok := tt.Find("移除图片"); !ok {
 		t.Fatalf("输入框上方应显示待发送图片的移除按钮")
 	}
-	if area, ok := tt.AccessByRole(mui.RoleTextField, "给 小张 发消息"); !ok || area.Value != "看图" {
+	if area, ok := tt.AccessByRole(mygoui.RoleTextField, "给 小张 发消息"); !ok || area.Value != "看图" {
 		t.Fatalf("草稿文字应仍在输入框: %+v", area)
 	}
 	shot(t, tt, "composer-image.png")
@@ -99,7 +100,7 @@ func TestComposerImageAttachment(t *testing.T) {
 	if len(a.DraftImages) != 0 {
 		t.Fatalf("移除后不应还有待发送图片")
 	}
-	if area, ok := tt.AccessByRole(mui.RoleTextField, "给 小张 发消息"); !ok || area.Value != "看图" {
+	if area, ok := tt.AccessByRole(mygoui.RoleTextField, "给 小张 发消息"); !ok || area.Value != "看图" {
 		t.Fatalf("移除图片不应清掉文字: %+v", area)
 	}
 

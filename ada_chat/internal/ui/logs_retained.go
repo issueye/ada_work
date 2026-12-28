@@ -1,36 +1,35 @@
 package ui
 
-// 运行日志面板真保留式内容(批 E,第三轮壳随 modalRetained
-// 脱 mui)。壳内文件列表/工具行/日志行
+// 运行日志面板真保留式内容(批 E,第三轮壳随 modalPush
+// 脱旧对账)。壳内文件列表/工具行/日志行
 // 走快照+For;清空确认改行内两段式,不再叠第二层弹窗(深度 ≤1)。
-// 自动刷新节拍仍在 mui 帧 reloadLogBody,新行经快照推入。
+// 自动刷新节拍仍在 宿主帧 reloadLogBody,新行经快照推入。
 
 import (
 	"fmt"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
 type logsSnapshot struct {
-	Files       []logFileItem
-	SelPath     string
-	HasSel      bool
-	Err         string
-	Filter      int
-	Summary     string
-	EmptyHint   string
-	Lines       []logLineItem
+	Files        []logFileItem
+	SelPath      string
+	HasSel       bool
+	Err          string
+	Filter       int
+	Summary      string
+	EmptyHint    string
+	Lines        []logLineItem
 	ClearConfirm bool
 }
 
@@ -50,7 +49,7 @@ type logLineItem struct {
 
 type logsBridge struct {
 	*rkit.Bridge[logsSnapshot]
-	muiCtx    *mui.Context
+	hostCtx   *hostui.Context
 	rowBuilds int
 }
 
@@ -63,7 +62,7 @@ func (u *UI) logsBridge() *logsBridge {
 
 // logsContentPush 在弹窗开着时每帧调用:按节拍重读日志、
 // 折算快照推桥。正文构建归保留式弹窗壳打开时调用(批 E 第三轮)。
-func (u *UI) logsContentPush(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) logsContentPush(c *hostui.Context, tk *theme.Tokens) {
 	files := u.App.LogFiles()
 	var sel *app.LogFile
 	for i := range files {
@@ -76,7 +75,7 @@ func (u *UI) logsContentPush(c *mui.Context, tk *theme.Tokens) {
 		u.reloadLogBody(c, sel.Path)
 	}
 	br := u.logsBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.logsSnapshotOf(files, sel), tk)
 }
 
@@ -180,7 +179,7 @@ func (br *logsBridge) fileRow(u *UI, f logFileItem) {
 		u.logAt = u.logAt.Add(-logRefresh * 2) // 立即重读
 		u.logBody, u.logErr = "", ""
 		u.logClearConfirm = false
-		br.muiCtx.Invalidate()
+		br.hostCtx.Invalidate()
 	}).Style(
 		s.Direction(s.Vertical), s.Gap(spaceXS), s.Align(s.Start),
 		s.Width(s.Fill), s.Padding(style.Pad(spaceMD, spaceLG)),
@@ -218,7 +217,7 @@ func (br *logsBridge) bodyPane(u *UI) {
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			rkit.IconButton(tk, lucide.RefreshCw(), "刷新", false, func() {
 				u.logAt = u.logAt.Add(-logRefresh * 2)
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 			rkit.IconButton(tk, lucide.FolderOpen(), "打开日志目录", false, func() {
 				if dir, err := app.LogDir(); err == nil {
@@ -228,7 +227,7 @@ func (br *logsBridge) bodyPane(u *UI) {
 			rkit.IconButton(tk, lucide.Trash(), "清空这个日志", true, func() {
 				if snap := br.Snap.Peek(); snap != nil && snap.HasSel {
 					u.logClearConfirm = true
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				}
 			})
 		})
@@ -244,19 +243,19 @@ func (br *logsBridge) bodyPane(u *UI) {
 				rkit.Button(tk, "清空", rkit.BtnPrimary, func() {
 					u.logClearConfirm = false
 					if err := u.App.ClearLog(u.logSel); err != nil {
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "清空日志失败", Description: err.Error(), Type: feedback.ToastError})
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "清空日志失败", Description: err.Error(), Type: hostui.ToastError})
 					} else {
 						u.logAt = u.logAt.Add(-logRefresh * 2)
 						u.logBody, u.logErr = "", ""
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "日志已清空", Type: feedback.ToastInfo})
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "日志已清空", Type: hostui.ToastInfo})
 					}
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 				rkit.Button(tk, "取消", rkit.BtnOutline, func() {
 					u.logClearConfirm = false
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		})
@@ -288,7 +287,7 @@ func (br *logsBridge) bodyPane(u *UI) {
 					s.Wrap(true), s.Padding(style.Pad(0, 0, spaceMD, 0))).Children(func() {
 					rkit.Input(tk, query, "搜索日志", "搜索日志内容", func() {
 						u.logQuery = query.Peek()
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 					rkit.Capsules(tk, func() []rkit.Capsule {
 						filter := 0
@@ -305,7 +304,7 @@ func (br *logsBridge) bodyPane(u *UI) {
 						} else {
 							u.logFilter = 0
 						}
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 					ui.Text(func() string {
 						if snap := br.Snap.Get(); snap != nil {

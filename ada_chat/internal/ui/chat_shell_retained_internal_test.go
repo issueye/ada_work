@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -30,7 +30,7 @@ func TestChatShellRetainedBuildsOnce(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1280, 900)
+	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	shell := u.chatShellRetained
 	if shell == nil || u.chatHeaderRetained == nil ||
@@ -72,7 +72,7 @@ func TestChatShellRetainedWelcome(t *testing.T) {
 	a := &app.App{}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1280, 900)
+	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	if !tt.HasText("还没有对话") {
 		t.Fatalf("无会话应显示欢迎空态: %v", tt.Texts())

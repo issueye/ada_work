@@ -3,11 +3,12 @@ package ui_test
 // 宠物伙伴插件：点击小宠展开面板 → 选择机器人 → 输入并发送 → 面板显示对话内容。
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"strings"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -47,7 +48,7 @@ func TestPetBuddyClickChooseBotAndChat(t *testing.T) {
 	h.Publish(a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1100, 820)
+	tt := hostui.NewTester(u.Root(), 1100, 820)
 	tt.Frame()
 
 	// 折叠态在对话区右上角；点小宠展开面板。
@@ -60,7 +61,7 @@ func TestPetBuddyClickChooseBotAndChat(t *testing.T) {
 	for _, name := range []string{"和小橘聊天", "和小蓝聊天", "发送"} {
 		waitText(t, tt, name)
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "小猫，当前形象"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "小猫，当前形象"); !ok {
 		t.Fatalf("形象选项应有 button + 当前形象语义: %+v", tt.AccessAll())
 	}
 
@@ -83,10 +84,10 @@ func TestPetBuddyClickChooseBotAndChat(t *testing.T) {
 	waitText(t, tt, "想和「小蓝」聊点什么？")
 
 	// 在宠物输入框里输入并发送。
-	var field mui.AccessInfo
+	var field mygoui.AccessInfo
 	foundField := false
 	for _, ai := range tt.AccessAll() {
-		if ai.Role == mui.RoleTextField && ai.Placeholder == "对小宠说点什么…" {
+		if ai.Role == mygoui.RoleTextField && ai.Placeholder == "对小宠说点什么…" {
 			field, foundField = ai, true
 			break
 		}
@@ -97,10 +98,10 @@ func TestPetBuddyClickChooseBotAndChat(t *testing.T) {
 	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
 	tt.Type("你好小宠")
 	tt.Frame()
-	var sendBtn mui.AccessInfo
+	var sendBtn mygoui.AccessInfo
 	foundSend := false
 	for _, ai := range tt.AccessAll() {
-		if ai.Role == mui.RoleButton && ai.Name == "发送" &&
+		if ai.Role == mygoui.RoleButton && ai.Name == "发送" &&
 			ai.Bounds.Y > field.Bounds.Y-10 && ai.Bounds.Y < field.Bounds.Y+field.Bounds.H {
 			sendBtn, foundSend = ai, true
 			break
@@ -125,7 +126,7 @@ func TestPetBuddyClickChooseBotAndChat(t *testing.T) {
 	waitText(t, tt, "我")
 	waitText(t, tt, "喵～我听到啦")
 	for _, ai := range tt.AccessAll() {
-		if ai.Role == mui.RoleTextField && ai.Placeholder == "对小宠说点什么…" && ai.Value != "" {
+		if ai.Role == mygoui.RoleTextField && ai.Placeholder == "对小宠说点什么…" && ai.Value != "" {
 			t.Fatalf("发送后输入框应清空，实际 %q", ai.Value)
 		}
 	}
@@ -162,7 +163,7 @@ func TestPetBuddyAllSessionsAndPushWhenClosed(t *testing.T) {
 	h.Publish(a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1100, 820)
+	tt := hostui.NewTester(u.Root(), 1100, 820)
 	tt.Frame()
 	waitText(t, tt, "小宠")
 	if err := tt.Click("小宠"); err != nil {
@@ -195,7 +196,7 @@ func TestPetBuddyAllSessionsAndPushWhenClosed(t *testing.T) {
 		tt.Frame()
 		time.Sleep(10 * time.Millisecond)
 		for _, ai := range tt.AccessAll() {
-			if ai.Role == mui.RoleButton && strings.Contains(ai.Name, "关着也收到的新结果") {
+			if ai.Role == mygoui.RoleButton && strings.Contains(ai.Name, "关着也收到的新结果") {
 				found = true
 				break
 			}

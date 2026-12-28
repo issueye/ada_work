@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -40,7 +40,7 @@ func TestMemoryBlocksUI(t *testing.T) {
 		name string
 		w, h int
 	}{{"memory-blocks-wide.png", 1280, 900}, {"memory-blocks-narrow.png", 700, 900}} {
-		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
 		for _, want := range []string{
@@ -57,7 +57,7 @@ func TestMemoryBlocksUI(t *testing.T) {
 	}
 
 	// 添加条目：点开行内输入，保存后落盘并刷新展示。
-	tt := mui.NewTester(u.Root, 1280, 900)
+	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	if err := tt.Click("添加条目"); err != nil {
 		t.Fatal(err)

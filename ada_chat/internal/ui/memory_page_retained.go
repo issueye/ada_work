@@ -19,10 +19,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/hostui"
 	"ada_chat/internal/memory"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -49,19 +48,19 @@ type memBotItem struct {
 }
 
 type memRecordItem struct {
-	ID        string
-	Scope     string
-	Meta      string // 重要度 + 标签
-	Time      string
-	Text      string
-	Long      bool
-	Expanded  bool
-	Confirm   bool // 行内删除确认展开
+	ID       string
+	Scope    string
+	Meta     string // 重要度 + 标签
+	Time     string
+	Text     string
+	Long     bool
+	Expanded bool
+	Confirm  bool // 行内删除确认展开
 }
 
 type memoryBridge struct {
 	*rkit.Bridge[memorySnapshot]
-	muiCtx   *mui.Context
+	hostCtx   *hostui.Context
 	rowBuilds int
 }
 
@@ -72,15 +71,11 @@ func (u *UI) memoryBridge() *memoryBridge {
 	return u.memoryRetained
 }
 
-// memoryPageView 是整页入口(mui 每帧调用):折算快照推桥,挂子树。
-func (u *UI) memoryPageView(c *mui.Context, tk *theme.Tokens) {
+// memoryPageView 是整页入口(宿主每帧调用):折算快照推桥,挂子树。
+func (u *UI) memoryPageView(c *hostui.Context, tk *theme.Tokens) {
 	br := u.memoryBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.memorySnapshotOf(), tk)
-	mui.Custom(c, "memory-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 func (u *UI) memorySnapshotOf() *memorySnapshot {
@@ -196,11 +191,11 @@ func (br *memoryBridge) header(u *UI) {
 			rkit.Button(tk, "刷新", rkit.BtnOutline, func() {
 				u.loadMemories()
 				u.loadMemoryBlocks()
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 			rkit.BackButton(tk, "返回对话", func() {
 				u.memoryPage = false
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 	})
@@ -218,7 +213,7 @@ func (br *memoryBridge) filterBar(u *UI) {
 		ui.Row().Style(s.Grow(1), s.MinWidth(200)).Children(func() {
 			rkit.Input(tk, query, "搜索记忆", "搜索正文 / 标签 / 作用域", func() {
 				u.memQuery = query.Peek()
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 		rkit.Capsules(tk, func() []rkit.Capsule {
@@ -239,7 +234,7 @@ func (br *memoryBridge) filterBar(u *UI) {
 			return out
 		}, func(v string) {
 			u.memScope = v
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 	})
 }
@@ -278,7 +273,7 @@ func (br *memoryBridge) recordRow(u *UI, r memRecordItem) {
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			rkit.IconButton(tk, lucide.Trash2(), "删除这条记忆", true, func() {
 				u.memDeleteID = r.ID
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 		body := ui.Text(r.Text).Style(s.FontSize(fontBody), s.LineHeight(1.6),
@@ -298,7 +293,7 @@ func (br *memoryBridge) recordRow(u *UI, r memRecordItem) {
 						u.memExpanded = map[string]bool{}
 					}
 					u.memExpanded[r.ID] = !r.Expanded
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		}
@@ -309,18 +304,18 @@ func (br *memoryBridge) recordRow(u *UI, r memRecordItem) {
 				rkit.Button(tk, "删除", rkit.BtnPrimary, func() {
 					u.memDeleteID = ""
 					if _, err := u.App.Memory().Forget(r.ID); err != nil {
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "删除失败", Description: err.Error(), Type: feedback.ToastError})
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "删除失败", Description: err.Error(), Type: hostui.ToastError})
 					} else {
 						u.loadMemories()
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "记忆已删除", Type: feedback.ToastSuccess})
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "记忆已删除", Type: hostui.ToastSuccess})
 					}
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 				rkit.Button(tk, "取消", rkit.BtnOutline, func() {
 					u.memDeleteID = ""
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		}
@@ -385,7 +380,7 @@ func (br *memoryBridge) blocksBody(u *UI, snap *memorySnapshot) {
 					if id, err := strconv.Atoi(v); err == nil && id != u.memBotID {
 						u.memBotID = id
 						u.loadMemoryBlocks()
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					}
 				})
 			}
@@ -432,7 +427,7 @@ func (br *memoryBridge) blockCard(u *UI, snap *memorySnapshot, blk app.MemoryBlo
 			if blk.Kind != app.BlockPersona && len(blk.Entries) > 0 {
 				rkit.Button(tk, "清空", rkit.BtnGhost, func() {
 					u.memClearKind = string(blk.Kind)
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			}
 		})
@@ -470,11 +465,11 @@ func (br *memoryBridge) clearConfirm(u *UI, blk app.MemoryBlockView, text, confi
 				u.memBlockErr = err.Error()
 			}
 			u.loadMemoryBlocks()
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 		rkit.Button(tk, "取消", rkit.BtnGhost, func() {
 			u.memClearKind = ""
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 	})
 }
@@ -498,16 +493,16 @@ func (br *memoryBridge) personaEditor(u *UI, snap *memorySnapshot, blk app.Memor
 			if err := u.App.WriteBotSoul(u.memBotID, u.memPersonaText); err != nil {
 				u.memBlockErr = err.Error()
 			} else {
-				feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-					Title: "人格已保存，下次启动生效", Type: feedback.ToastSuccess})
+				hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+					Title: "人格已保存，下次启动生效", Type: hostui.ToastSuccess})
 			}
 			u.loadMemoryBlocks()
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 		if blk.Text != "" {
 			rkit.Button(tk, "删除人格", rkit.BtnGhost, func() {
 				u.memClearKind = string(app.BlockPersona)
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		}
 	})
@@ -531,11 +526,11 @@ func (br *memoryBridge) entryRow(u *UI, snap *memorySnapshot, blk app.MemoryBloc
 						u.memBlockErr = err.Error()
 					}
 					u.loadMemoryBlocks()
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 				rkit.Button(tk, "取消", rkit.BtnGhost, func() {
 					u.memEditKind, u.memEditIdx = "", -1
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		})
@@ -557,14 +552,14 @@ func (br *memoryBridge) entryRow(u *UI, snap *memorySnapshot, blk app.MemoryBloc
 		})
 		rkit.IconButton(tk, lucide.Pencil(), "编辑这条", false, func() {
 			u.memEditKind, u.memEditIdx, u.memEditText = string(blk.Kind), idx, e.Text
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 		rkit.IconButton(tk, lucide.Trash2(), "删除这条", true, func() {
 			if err := u.App.DeleteMemoryBlockEntry(u.memBotID, blk.Kind, idx); err != nil {
 				u.memBlockErr = err.Error()
 			}
 			u.loadMemoryBlocks()
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 	})
 }
@@ -575,7 +570,7 @@ func (br *memoryBridge) addRow(u *UI, snap *memorySnapshot, blk app.MemoryBlockV
 		ui.Row().Children(func() {
 			rkit.Button(tk, "添加条目", rkit.BtnGhost, func() {
 				u.memAddKind, u.memAddText = string(blk.Kind), ""
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 		return
@@ -590,12 +585,11 @@ func (br *memoryBridge) addRow(u *UI, snap *memorySnapshot, blk app.MemoryBlockV
 				u.memBlockErr = err.Error()
 			}
 			u.loadMemoryBlocks()
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 		rkit.Button(tk, "取消", rkit.BtnGhost, func() {
 			u.memAddKind = ""
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 	})
 }
-

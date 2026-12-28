@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -27,7 +27,7 @@ func TestProcessHoverKeepsLayout(t *testing.T) {
 		Tools: []*app.ToolCall{call}, Text: final,
 	}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1100, 900)
+	tt := hostui.NewTester(u.Root(), 1100, 900)
 	tt.Frame()
 
 	summary := "已完成 · 用时 2 分钟 · 1 个工具"

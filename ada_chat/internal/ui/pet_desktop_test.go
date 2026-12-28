@@ -5,11 +5,12 @@ package ui_test
 // 也能请求还原主窗口与收起面板。
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"strings"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -28,7 +29,7 @@ func TestDesktopPetRendersMarkdown(t *testing.T) {
 	h.Publish(a)
 	v := ui.NewDesktopPetWindow(a)
 	v.SetPlugins(h)
-	tt := mui.NewTester(v.Root, ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
+	tt := hostui.NewTester(v.Root(), ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
 	tt.Frame()
 	if err := h.Open("pet-buddy"); err != nil {
 		t.Fatal(err)
@@ -45,7 +46,7 @@ func TestDesktopPetRendersMarkdown(t *testing.T) {
 	if !tt.HasText("选一个机器人") {
 		t.Fatalf("点击宠物应展开对话面板: %v", tt.Texts())
 	}
-	et := mui.NewTester(v.Root, ui.PetWindowExpandedWidth, ui.PetWindowExpandedHeight)
+	et := hostui.NewTester(v.Root(), ui.PetWindowExpandedWidth, ui.PetWindowExpandedHeight)
 	et.Frame()
 	waitHasText(t, et, "标题")
 	all := strings.Join(et.Texts(), "\n")
@@ -84,7 +85,7 @@ func TestDesktopPetWindowView(t *testing.T) {
 
 	v := ui.NewDesktopPetWindow(a)
 	v.SetPlugins(h)
-	tt := mui.NewTester(v.Root, ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
+	tt := hostui.NewTester(v.Root(), ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
 	tt.Frame()
 	// 宿主显示宠物窗口时发 open 事件，组件才刷新并开始轮询。
 	if err := h.Open("pet-buddy"); err != nil {
@@ -93,7 +94,7 @@ func TestDesktopPetWindowView(t *testing.T) {
 	waitText(t, tt, "小宠")
 	waitText(t, tt, "桌面上陪你")
 	waitText(t, tt, "点我和机器人聊天")
-	if _, ok := tt.AccessByRole(mui.RoleButton, "点我聊天"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "点我聊天"); !ok {
 		t.Fatalf("收起态宠物应有可聚焦的按钮语义，不能只能点静态文本: %+v", tt.AccessAll())
 	}
 	shot(t, tt, "pet-desktop-collapsed.png")
@@ -113,12 +114,12 @@ func TestDesktopPetWindowView(t *testing.T) {
 	}
 
 	// 展开态窗口尺寸下绘制同一视图，完成选机器人/输入/查看回复。
-	et := mui.NewTester(v.Root, ui.PetWindowExpandedWidth, ui.PetWindowExpandedHeight)
+	et := hostui.NewTester(v.Root(), ui.PetWindowExpandedWidth, ui.PetWindowExpandedHeight)
 	et.Frame()
 	for _, want := range []string{"小宠", "选择形象", "选一个机器人", "和小橘聊天", "和小蓝聊天"} {
 		waitText(t, et, want)
 	}
-	if _, ok := et.AccessByRole(mui.RoleButton, "和小橘聊天，运行中，已选中"); !ok {
+	if _, ok := et.AccessByRole(mygoui.RoleButton, "和小橘聊天，运行中，已选中"); !ok {
 		t.Fatalf("当前机器人应有 button + 已选中语义: %+v", et.AccessAll())
 	}
 	if err := et.Click("选择形象"); err != nil {
@@ -144,14 +145,14 @@ func TestDesktopPetWindowView(t *testing.T) {
 	et.Advance(80 * time.Millisecond)
 	et.Frame()
 	waitText(t, et, "想和「小蓝」聊点什么？")
-	if _, ok := et.AccessByRole(mui.RoleButton, "和小蓝聊天，运行中，已选中"); !ok {
+	if _, ok := et.AccessByRole(mygoui.RoleButton, "和小蓝聊天，运行中，已选中"); !ok {
 		t.Fatalf("切换后新机器人应暴露已选中语义: %+v", et.AccessAll())
 	}
 
-	var field mui.AccessInfo
+	var field mygoui.AccessInfo
 	foundField := false
 	for _, ai := range et.AccessAll() {
-		if ai.Role == mui.RoleTextField && ai.Placeholder == "对小宠说点什么…" {
+		if ai.Role == mygoui.RoleTextField && ai.Placeholder == "对小宠说点什么…" {
 			field, foundField = ai, true
 			break
 		}
@@ -162,10 +163,10 @@ func TestDesktopPetWindowView(t *testing.T) {
 	et.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
 	et.Type("你好小宠")
 	et.Frame()
-	var sendBtn mui.AccessInfo
+	var sendBtn mygoui.AccessInfo
 	foundSend := false
 	for _, ai := range et.AccessAll() {
-		if ai.Role == mui.RoleButton && ai.Name == "发送" &&
+		if ai.Role == mygoui.RoleButton && ai.Name == "发送" &&
 			ai.Bounds.Y > field.Bounds.Y-10 && ai.Bounds.Y < field.Bounds.Y+field.Bounds.H {
 			sendBtn, foundSend = ai, true
 			break
@@ -240,7 +241,7 @@ func TestDesktopPetAllSessionsAndPushWhileClosed(t *testing.T) {
 	h.Publish(a)
 	v := ui.NewDesktopPetWindow(a)
 	v.SetPlugins(h)
-	tt := mui.NewTester(v.Root, ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
+	tt := hostui.NewTester(v.Root(), ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
 	tt.Frame()
 	if err := h.Open("pet-buddy"); err != nil {
 		t.Fatal(err)
@@ -249,7 +250,7 @@ func TestDesktopPetAllSessionsAndPushWhileClosed(t *testing.T) {
 	if err := tt.Click("点我聊天"); err != nil {
 		t.Fatalf("展开桌面宠物失败: %v", err)
 	}
-	et := mui.NewTester(v.Root, ui.PetWindowExpandedWidth, ui.PetWindowExpandedHeight)
+	et := hostui.NewTester(v.Root(), ui.PetWindowExpandedWidth, ui.PetWindowExpandedHeight)
 	et.Frame()
 	waitText(t, et, "选一个机器人")
 	for _, want := range []string{"会话一结果", "会话二结果", "会话二"} {
@@ -270,7 +271,7 @@ func TestDesktopPetAllSessionsAndPushWhileClosed(t *testing.T) {
 	s2.Updated = time.Now()
 	a.BotDelta(1, turn, "桌面收着也收到的新结果")
 	a.BotTurnDone(1, turn, "桌面收着也收到的新结果")
-	ct := mui.NewTester(v.Root, ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
+	ct := hostui.NewTester(v.Root(), ui.PetWindowCollapsedWidth, ui.PetWindowCollapsedHeight)
 	ct.Frame()
 	deadline := time.Now().Add(3 * time.Second)
 	found := false
@@ -279,7 +280,7 @@ func TestDesktopPetAllSessionsAndPushWhileClosed(t *testing.T) {
 		ct.Frame()
 		time.Sleep(10 * time.Millisecond)
 		for _, ai := range ct.AccessAll() {
-			if ai.Role == mui.RoleButton && strings.Contains(ai.Name, "桌面收着也收到的新结果") {
+			if ai.Role == mygoui.RoleButton && strings.Contains(ai.Name, "桌面收着也收到的新结果") {
 				found = true
 				break
 			}

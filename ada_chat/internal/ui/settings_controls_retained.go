@@ -17,11 +17,11 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
-func (br *settingsBridge) inv() { br.muiCtx.Invalidate() }
+func (br *settingsBridge) inv() { br.hostCtx.Invalidate() }
 
 // draftInput 是绑定宿主字符串字段的单行输入:草稿信号播种自
 // 快照,外部改值经 Watch 同步(聚焦中不覆盖正在打的字——
@@ -104,7 +104,7 @@ func (br *settingsBridge) editableRetained(u *UI, id, title string, controls fun
 					}))
 				rkit.ButtonEx(tk, "修改", "修改"+title, rkit.BtnOutline,
 					v.Editing != "", func() {
-						u.beginSettingsEdit(br.muiCtx, id)
+						u.beginSettingsEdit(br.hostCtx, id)
 					})
 			})
 			return
@@ -125,10 +125,10 @@ func (br *settingsBridge) editableRetained(u *UI, id, title string, controls fun
 			})
 			ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
 				rkit.Button(tk, "保存", rkit.BtnPrimary, func() {
-					u.saveSettingsEdit(br.muiCtx, id)
+					u.saveSettingsEdit(br.hostCtx, id)
 				})
 				rkit.Button(tk, "取消", rkit.BtnGhost, func() {
-					u.cancelSettingsEdit(br.muiCtx, id)
+					u.cancelSettingsEdit(br.hostCtx, id)
 				})
 			})
 		})
@@ -220,7 +220,7 @@ func (br *settingsBridge) itemControl(u *UI, it settingsItemMeta) {
 			rkit.ButtonEx(tk, "检测环境", "检测环境", rkit.BtnOutline,
 				disabled, func() {
 					if standalone && u.settingsEditing == "" {
-						u.beginSettingsEdit(br.muiCtx, editEnvPaths)
+						u.beginSettingsEdit(br.hostCtx, editEnvPaths)
 					}
 					u.detectAndFillEnvPaths()
 					br.inv()
@@ -316,7 +316,7 @@ func (br *settingsBridge) itemControl(u *UI, it settingsItemMeta) {
 					}))
 			} else {
 				rkit.Button(tk, "立即自检", rkit.BtnOutline, func() {
-					u.runSkillAuditFromSettings(br.muiCtx)
+					u.runSkillAuditFromSettings(br.hostCtx)
 				})
 			}
 		})

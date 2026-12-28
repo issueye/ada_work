@@ -16,8 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/markdown"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -164,7 +163,7 @@ func (br *transcriptBridge) reportBodyRetained(u *UI, msgID int, snap *reportSna
 		s.Justify(s.Start)).Children(func() {
 		if snap.Conclusion != "" {
 			markdownRetained(tk, snap.Conclusion,
-				markdown.MarkdownProps{Variant: markdown.Chat})
+				markdownProps{Variant: markdownChat})
 		}
 		if len(snap.Todos) > 0 {
 			ui.Row().Style(s.Gap(spaceLG), s.Align(s.Start),

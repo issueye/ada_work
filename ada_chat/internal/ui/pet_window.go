@@ -2,11 +2,14 @@ package ui
 
 import (
 	"github.com/egoist/mygo"
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/theme"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/hostui"
 	"ada_chat/internal/plugins"
+	"ada_chat/internal/theme"
+	"ada_chat/internal/ui/rkit"
 )
 
 // 桌面宠物独立窗口的尺寸：收起态是一枚大猫头像 + 对话气泡，展开后是精简的
@@ -42,25 +45,33 @@ func DesktopPetWindowOptions(v *UI) mygo.WindowOptions {
 		DisableMinimize: true,
 		DisableMaximize: true,
 		DisableShadow:   true,
-		Content:         mui.View(v.Root),
+		Content:         hostui.View(v.Root()),
 	}
 }
 
-// petWindowRoot 是桌面宠物窗口的完整根视图：只渲染宠物插件在 window.pet
-// 槽位里的组件，不画主窗口的侧栏、对话与标题栏；背景保持透明以便看到桌面。
-func (u *UI) petWindowRoot(c *mui.Context, tk *theme.Tokens) {
-	c.Root().Background(mui.Transparent)
+// petWindowFrame 是桌面宠物窗口帧:透明背景、发布快照、下发主题。
+func (u *UI) petWindowFrame(c *hostui.Context, tk *theme.Tokens) {
+	c.SetRootBackground(s.Transparent)
 	if u.Plugins != nil {
 		u.Plugins.Publish(u.App)
 		u.Plugins.SyncTheme(tk)
 	}
-	mui.Column(c).Fill().Center().Children(func() {
-		if u.Plugins == nil {
-			mui.Text(c, "插件宿主未就绪").FontSize(13).TextColor(tk.TextSecondary).Padding(16)
-			return
-		}
-		if !u.drawOwnedSlot(c, plugins.SlotWindowPet, plugins.PetPluginID) {
-			mui.Text(c, "桌面宠物组件未装载").FontSize(13).TextColor(tk.TextSecondary).Padding(16)
-		}
+}
+
+// petMount 挂宠物槽位组件(居中);未装载时明示空态。
+func (u *UI) petMount() {
+	tk := u.frameTkSig()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill),
+		s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Show(func() bool { return u.ownedSlotPresent(plugins.SlotWindowPet, plugins.PetPluginID) },
+			func() { u.ownedSlotMount(plugins.SlotWindowPet, plugins.PetPluginID) },
+			func() {
+				msg := "桌面宠物组件未装载"
+				if u.Plugins == nil {
+					msg = "插件宿主未就绪"
+				}
+				ui.Text(msg).Style(s.FontSize(13), s.Padding(16),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+			})
 	})
 }

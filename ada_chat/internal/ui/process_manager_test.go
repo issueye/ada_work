@@ -6,7 +6,7 @@ package ui_test
 import (
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui"
@@ -27,7 +27,7 @@ func TestProcessManagerListsManagedProcessesAndStops(t *testing.T) {
 
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1000, 800)
+	tt := hostui.NewTester(u.Root(), 1000, 800)
 	tt.Frame()
 	if !h.OpenPage("process-manager") {
 		t.Fatal("进程管理应能占用 page.main")

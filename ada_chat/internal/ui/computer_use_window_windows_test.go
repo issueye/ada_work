@@ -4,6 +4,7 @@ package ui_test
 
 import (
 	"encoding/json"
+	mygoui "github.com/egoist/mygo/ui"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/plugins"
 	"ada_chat/internal/ui"
@@ -75,7 +76,7 @@ func TestComputerUseConsoleWindowLivePreview(t *testing.T) {
 	v := ui.NewPluginWindow(a, "computer-use")
 	v.SetPlugins(h)
 	h.Publish(a)
-	tt := mui.NewTester(v.Root, 1060, 720)
+	tt := hostui.NewTester(v.Root(), 1060, 720)
 	tt.Frame()
 	if !strings.Contains(strings.Join(tt.Texts(), " "), "computer_use 操作界面") {
 		t.Fatalf("独立窗口应显示操作界面标题: %v", tt.Texts())
@@ -179,9 +180,9 @@ func TestComputerUseConsoleWindowLivePreview(t *testing.T) {
 	}
 
 	// 操作记录筛选：不存在的关键词给出明确空态；清空记录先确认、取消不改历史。
-	var search mui.AccessInfo
+	var search mygoui.AccessInfo
 	for _, a := range tt.AccessAll() {
-		if a.Role == mui.RoleTextField && strings.Contains(a.Placeholder, "搜索方法") {
+		if a.Role == mygoui.RoleTextField && strings.Contains(a.Placeholder, "搜索方法") {
 			search = a
 			break
 		}

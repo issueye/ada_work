@@ -1,10 +1,11 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -29,7 +30,7 @@ func TestProviderManagerLayout(t *testing.T) {
 	a.Prefs.ThinkingTags = []string{"low", "medium", "high"}
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1200, 860)
+	tt := hostui.NewTester(u.Root(), 1200, 860)
 	tt.Frame()
 
 	// 从用户 Popover 进入供应商管理。
@@ -66,7 +67,7 @@ func TestProviderManagerLayout(t *testing.T) {
 	}
 	// 所有修改即时生效，页头不再提供取消/保存按钮。
 	for _, gone := range []string{"取消", "保存"} {
-		if _, ok := tt.AccessByRole(mui.RoleButton, gone); ok {
+		if _, ok := tt.AccessByRole(mygoui.RoleButton, gone); ok {
 			t.Fatalf("供应商页头不应再提供 %q 按钮", gone)
 		}
 	}
@@ -178,14 +179,14 @@ func TestProviderManagerLayout(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); !ok {
 		t.Fatal("添加供应商应打开弹窗")
 	}
 	const providerNote = "确认后立即写入配置并生效；新启动的机器人进程才会使用新配置，已运行进程不受影响。"
 	if !tt.HasText(providerNote) {
 		t.Fatalf("添加供应商弹窗应说明确认后立即生效: %v", tt.Texts())
 	}
-	if name, ok := tt.AccessByRole(mui.RoleTextField, "名称"); !ok || name.Value != "" {
+	if name, ok := tt.AccessByRole(mygoui.RoleTextField, "名称"); !ok || name.Value != "" {
 		t.Fatalf("添加供应商弹窗的名称应为空: ok=%v value=%q", ok, name.Value)
 	}
 	if _, ok := tt.Find("供应商 2"); ok {
@@ -201,13 +202,13 @@ func TestProviderManagerLayout(t *testing.T) {
 	if !tt.HasText("供应商名称不能为空") {
 		t.Fatalf("空名称应在供应商弹窗内报错: %v", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); !ok {
 		t.Fatal("校验失败后添加供应商弹窗应保持打开")
 	}
-	name, _ := tt.AccessByRole(mui.RoleTextField, "名称")
+	name, _ := tt.AccessByRole(mygoui.RoleTextField, "名称")
 	tt.ClickAt(name.Bounds.X+name.Bounds.W/2, name.Bounds.Y+name.Bounds.H/2)
 	tt.Type("备用网关")
-	endpoint, _ := tt.AccessByRole(mui.RoleTextField, "Endpoint")
+	endpoint, _ := tt.AccessByRole(mygoui.RoleTextField, "Endpoint")
 	tt.ClickAt(endpoint.Bounds.X+endpoint.Bounds.W/2, endpoint.Bounds.Y+endpoint.Bounds.H/2)
 	tt.Type("https://api.example.com/v1")
 	tt.Frame()
@@ -216,7 +217,7 @@ func TestProviderManagerLayout(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); ok {
 		t.Fatal("保存通过后添加供应商弹窗应关闭")
 	}
 	if _, ok := tt.Find("备用网关"); !ok {
@@ -251,7 +252,7 @@ func TestProviderSearch(t *testing.T) {
 	}
 	a.Prefs.ActiveProvider = "deepseek"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 720)
+	tt := hostui.NewTester(u.Root(), 980, 720)
 	tt.Frame()
 	if err := tt.Click("老王"); err != nil {
 		t.Fatalf("打开用户菜单失败: %v", err)
@@ -305,13 +306,13 @@ func TestProviderSearch(t *testing.T) {
 	}
 	shot(t, tt, "provider-search-empty.png")
 
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("备用网关"); !ok {
 		t.Fatalf("Esc 清空关键词后应恢复全部供应商: %v", tt.Texts())
 	}
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 	if _, ok := tt.Find("搜索供应商"); ok {
 		t.Fatal("搜索框为空时 Esc 应退出供应商页")
@@ -335,7 +336,7 @@ func TestProviderEditorModal(t *testing.T) {
 	a.Prefs.ActiveProvider = "deepseek"
 	a.Prefs.ThinkingTags = []string{"low", "medium", "high"}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1200, 860)
+	tt := hostui.NewTester(u.Root(), 1200, 860)
 	tt.Frame()
 	if err := tt.Click("老王"); err != nil {
 		t.Fatalf("打开用户菜单失败: %v", err)
@@ -350,14 +351,14 @@ func TestProviderEditorModal(t *testing.T) {
 
 	// 详情页不再内嵌可编辑输入框：显示配置摘要，修改入口是页头按钮。
 	for _, readonly := range []string{"名称", "Endpoint", "API Key"} {
-		if _, ok := tt.AccessByRole(mui.RoleTextField, readonly); ok {
+		if _, ok := tt.AccessByRole(mygoui.RoleTextField, readonly); ok {
 			t.Fatalf("供应商详情页不应再内嵌可编辑字段 %q", readonly)
 		}
 	}
 	if !tt.HasText("https://api.deepseek.com") || !tt.HasText("已设置（隐藏显示）") {
 		t.Fatalf("详情页应展示 Endpoint 与 API Key 设置状态: %v", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "修改供应商"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "修改供应商"); !ok {
 		t.Fatal("供应商详情页应提供「修改供应商」入口")
 	}
 
@@ -366,34 +367,34 @@ func TestProviderEditorModal(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); !ok {
 		t.Fatal("修改供应商应打开弹窗")
 	}
 	if !tt.HasText("确认后立即写入配置并生效；新启动的机器人进程才会使用新配置，已运行进程不受影响。") {
 		t.Fatalf("修改弹窗应说明确认后立即生效: %v", tt.Texts())
 	}
-	name, ok := tt.AccessByRole(mui.RoleTextField, "名称")
+	name, ok := tt.AccessByRole(mygoui.RoleTextField, "名称")
 	if !ok || name.Value != "DeepSeek" {
 		t.Fatalf("修改弹窗应带出现有名称: ok=%v value=%q", ok, name.Value)
 	}
-	endpoint, ok := tt.AccessByRole(mui.RoleTextField, "Endpoint")
+	endpoint, ok := tt.AccessByRole(mygoui.RoleTextField, "Endpoint")
 	if !ok || endpoint.Value != "https://api.deepseek.com" {
 		t.Fatalf("修改弹窗应带出现有 Endpoint: ok=%v value=%q", ok, endpoint.Value)
 	}
-	if _, ok := tt.AccessByRole(mui.RoleTextField, "API Key"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleTextField, "API Key"); !ok {
 		t.Fatal("修改弹窗应带出 API Key 输入框（默认隐藏显示）")
 	}
 	shot(t, tt, "provider-edit-modal.png")
 
 	// Esc 只取消供应商弹窗，供应商整页、草稿与已保存配置都不变。
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); ok {
 		t.Fatal("Esc 应关闭修改供应商弹窗")
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "修改供应商"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "修改供应商"); !ok {
 		t.Fatal("Esc 只关闭弹窗，不应退出供应商页")
 	}
 	if a.Prefs.Providers[0].Name != "DeepSeek" {
@@ -407,12 +408,12 @@ func TestProviderEditorModal(t *testing.T) {
 	tt.Frame()
 	replace := func(label, value string) {
 		t.Helper()
-		info, ok := tt.AccessByRole(mui.RoleTextField, label)
+		info, ok := tt.AccessByRole(mygoui.RoleTextField, label)
 		if !ok {
 			t.Fatalf("找不到输入框 %q", label)
 		}
 		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
-		tt.Key(mui.Cmd, mui.KeyA)
+		tt.Key(mygoui.Cmd, mygoui.KeyA)
 		tt.Type(value)
 		tt.Frame()
 	}
@@ -425,7 +426,7 @@ func TestProviderEditorModal(t *testing.T) {
 	if !tt.HasText("Endpoint 必须是 http(s) 地址") {
 		t.Fatalf("非法 Endpoint 应在弹窗内报错: %v", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); !ok {
 		t.Fatal("校验失败后修改供应商弹窗应保持打开")
 	}
 	if a.Prefs.Providers[0].Name != "DeepSeek" || a.Prefs.Providers[0].Endpoint != "https://api.deepseek.com" {
@@ -438,7 +439,7 @@ func TestProviderEditorModal(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); ok {
 		t.Fatal("校验通过后修改供应商弹窗应关闭")
 	}
 	if !tt.HasText("DeepSeek Pro") || !tt.HasText("https://api.example.com/v1") {
@@ -485,7 +486,7 @@ func TestProviderMutationsPersistImmediately(t *testing.T) {
 	a.Prefs.ActiveProvider = "deepseek"
 	a.Prefs.ThinkingTags = []string{"low", "medium", "high"}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1200, 860)
+	tt := hostui.NewTester(u.Root(), 1200, 860)
 	tt.Frame()
 	if err := tt.Click("老王"); err != nil {
 		t.Fatal(err)
@@ -497,7 +498,7 @@ func TestProviderMutationsPersistImmediately(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleButton, "保存"); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "保存"); ok {
 		t.Fatal("页头不应有保存按钮")
 	}
 
@@ -563,7 +564,7 @@ func TestProviderMutationsPersistImmediately(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	idInput, ok := tt.AccessByRole(mui.RoleTextField, "模型 ID")
+	idInput, ok := tt.AccessByRole(mygoui.RoleTextField, "模型 ID")
 	if !ok {
 		t.Fatal("添加模型弹窗缺少模型 ID 输入框")
 	}
@@ -642,7 +643,7 @@ func TestModelEditorModal(t *testing.T) {
 	a.Prefs.ActiveProvider = "deepseek"
 	a.Prefs.ThinkingTags = []string{"low", "medium", "high"}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 720)
+	tt := hostui.NewTester(u.Root(), 980, 720)
 	tt.Frame()
 	if err := tt.Click("老王"); err != nil {
 		t.Fatalf("打开用户菜单失败: %v", err)
@@ -659,7 +660,7 @@ func TestModelEditorModal(t *testing.T) {
 	}
 	tt.Frame()
 
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); ok {
 		t.Fatal("打开模型页签时不应有模型弹窗")
 	}
 	if err := tt.Click("编辑模型"); err != nil {
@@ -667,23 +668,23 @@ func TestModelEditorModal(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); !ok {
 		t.Fatal("编辑模型应打开弹窗")
 	}
 	if !tt.HasText("保存后立即写入供应商配置；新启动的机器人进程才使用新参数，已运行进程不受影响。") {
 		t.Fatalf("编辑模型弹窗应说明保存后立即生效: %v", tt.Texts())
 	}
-	if in, ok := tt.AccessByRole(mui.RoleTextField, "模型 ID"); !ok || in.Value != "deepseek-chat" {
+	if in, ok := tt.AccessByRole(mygoui.RoleTextField, "模型 ID"); !ok || in.Value != "deepseek-chat" {
 		t.Fatalf("编辑模型弹窗应带出已有模型 ID: ok=%v value=%q", ok, in.Value)
 	}
 	shot(t, tt, "provider-model-edit-modal.png")
 
 	// Esc 只关模型弹窗，底下的供应商页仍在。
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); ok {
 		t.Fatal("Esc 应关闭编辑模型弹窗")
 	}
 	if _, ok := tt.Find("模型列表"); !ok {
@@ -695,10 +696,10 @@ func TestModelEditorModal(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); !ok {
 		t.Fatal("添加模型也应打开弹窗")
 	}
-	if in, ok := tt.AccessByRole(mui.RoleTextField, "模型 ID"); !ok || in.Value != "" {
+	if in, ok := tt.AccessByRole(mygoui.RoleTextField, "模型 ID"); !ok || in.Value != "" {
 		t.Fatalf("添加模型弹窗的模型 ID 应为空: ok=%v value=%q", ok, in.Value)
 	}
 	if err := tt.Click("取消编辑"); err != nil {
@@ -706,7 +707,7 @@ func TestModelEditorModal(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); ok {
 		t.Fatal("取消添加后弹窗应关闭")
 	}
 }
@@ -720,7 +721,7 @@ func TestProviderPageSpacing(t *testing.T) {
 	a.Prefs.Providers = []app.Provider{{ID: "deepseek", Name: "DeepSeek", Kind: "openai", Endpoint: "https://api.deepseek.com", Models: []app.ModelSpec{{ID: "deepseek-chat"}}}}
 	a.Prefs.ActiveProvider = "deepseek"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1200, 860)
+	tt := hostui.NewTester(u.Root(), 1200, 860)
 	tt.Frame()
 	if err := tt.Click("老王"); err != nil {
 		t.Fatal(err)
@@ -732,23 +733,23 @@ func TestProviderPageSpacing(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	search, ok := tt.AccessByRole(mui.RoleTextField, "搜索供应商")
+	search, ok := tt.AccessByRole(mygoui.RoleTextField, "搜索供应商")
 	if !ok {
 		t.Fatal("找不到「搜索供应商」输入框")
 	}
-	add, ok := tt.AccessByRole(mui.RoleButton, "添加供应商")
+	add, ok := tt.AccessByRole(mygoui.RoleButton, "添加供应商")
 	if !ok {
 		t.Fatal("找不到「添加供应商」按钮")
 	}
-	row, ok := tt.AccessByRole(mui.RoleButton, "DeepSeek")
+	row, ok := tt.AccessByRole(mygoui.RoleButton, "DeepSeek")
 	if !ok {
 		t.Fatal("找不到左侧 DeepSeek 供应商项")
 	}
-	modify, ok := tt.AccessByRole(mui.RoleButton, "修改供应商")
+	modify, ok := tt.AccessByRole(mygoui.RoleButton, "修改供应商")
 	if !ok {
 		t.Fatal("找不到「修改供应商」按钮")
 	}
-	title, ok := tt.AccessByRole(mui.RoleText, "DeepSeek")
+	title, ok := tt.AccessByRole(mygoui.RoleText, "DeepSeek")
 	if !ok {
 		t.Fatal("找不到右侧 DeepSeek 详情标题")
 	}

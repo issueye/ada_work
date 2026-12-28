@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
@@ -15,7 +15,7 @@ import (
 
 // diskPluginApp 造一个带磁盘 UI 插件的真实宿主；dispatch 与正式窗口一样只入队，
 // 由测试在点击后模拟主循环排空队列。
-func diskPluginApp(t *testing.T, id, entry, manifest, source string) (*app.App, *plugins.Host, *mui.Tester, *[]func()) {
+func diskPluginApp(t *testing.T, id, entry, manifest, source string) (*app.App, *plugins.Host, *hostui.Tester, *[]func()) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "通用助手", State: app.BotRunning}}
@@ -51,7 +51,7 @@ func diskPluginApp(t *testing.T, id, entry, manifest, source string) (*app.App, 
 	u := ui.New(a)
 	u.SetPlugins(h)
 	// 磁盘插件排在全部内置桌面插件之后，窗口给足高度让底部的启用按钮可见。
-	tt := mui.NewTester(u.Root, 1180, 1200)
+	tt := hostui.NewTester(u.Root(), 1180, 1200)
 	tt.Frame()
 	openPluginListPage(t, tt)
 	return a, h, tt, &queued

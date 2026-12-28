@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -51,7 +51,7 @@ func TestRobotExecModeUI(t *testing.T) {
 		name string
 		w, h int
 	}{{"robot-exec-wide.png", 1280, 860}, {"robot-exec-narrow.png", 700, 860}} {
-		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
 		tt.Advance(200 * time.Millisecond)
 		tt.Frame()
@@ -84,7 +84,7 @@ func TestRobotExecModeUI(t *testing.T) {
 		},
 	}
 	a.Questions = nil
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	// 折叠口径:结论一段无标题、待办一行、核对/验证一行状态,
@@ -114,7 +114,7 @@ func TestRobotExecModeUI(t *testing.T) {
 		t.Fatalf("展开后应显示逐项核对: %q", texts)
 	}
 	// 窄窗汇报同样状态行可见,不挤叠。
-	tt = mui.NewTester(u.Root, 700, 860)
+	tt = hostui.NewTester(u.Root(), 700, 860)
 	tt.Frame()
 	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "契约核对") ||
 		!strings.Contains(texts, "1/2 已核对 · 1 项未核对") {
@@ -124,7 +124,7 @@ func TestRobotExecModeUI(t *testing.T) {
 	uiShot(t, tt, "report-extra-narrow.png")
 	// 深色同口径截图对照设计稿。
 	a.Prefs.Theme = "dark"
-	tt = mui.NewTester(u.Root, 1280, 860)
+	tt = hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	uiShot(t, tt, "robot-report-dark.png")
 }

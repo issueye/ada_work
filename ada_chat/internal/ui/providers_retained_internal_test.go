@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"ada_chat/internal/app"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 )
 
 func TestProviderRetainedBuildsOnce(t *testing.T) {
@@ -32,7 +32,7 @@ func TestProviderRetainedBuildsOnce(t *testing.T) {
 	a.Prefs.ActiveProvider = "deepseek"
 	u := New(a)
 	u.openProviderSettings()
-	tt := mui.NewTester(u.Root, 1180, 860)
+	tt := hostui.NewTester(u.Root(), 1180, 860)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

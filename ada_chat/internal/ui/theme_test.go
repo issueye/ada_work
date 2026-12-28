@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/ui"
 )
@@ -15,7 +15,7 @@ func TestThemeToggle(t *testing.T) {
 	a.Prefs.Theme = "light"
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	if err := tt.Click("老王"); err != nil {
@@ -58,7 +58,7 @@ func TestAccentSelectionAppliesAndPersists(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Theme = "light"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	if err := tt.Click("老王"); err != nil {
 		t.Fatalf("打开用户菜单失败: %v", err)

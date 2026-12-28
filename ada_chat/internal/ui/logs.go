@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"ada_chat/internal/app"
 )
@@ -53,11 +53,11 @@ func (u *UI) openLogs() {
 // logsDialog 是运行日志的模态框壳:真保留式壳+内容(见
 // logs_retained.go)。大弹窗口径:高度固定窗体 80%,左右两列
 // 占满剩余高度各自滚动。
-func (u *UI) logsDialog(c *mui.Context) {
+func (u *UI) logsDialog(c *hostui.Context) {
 	if u.logsUp {
-		u.logsContentPush(c, theme.TokensOf(c))
+		u.logsContentPush(c, theme.TokensOf(c.Beta()))
 	}
-	u.modalRetained(c, "logs", &u.logsUp, modalSpec{
+	u.modalPush(c, "logs", &u.logsUp, modalSpec{
 		Title: "运行日志", Width: 1000, Tall: true, NoFooter: true,
 	}, func() {
 		br := u.logsBridge()
@@ -187,7 +187,7 @@ func filterLogLines(lines []string, severities []logSeverity, query string, filt
 
 // reloadLogBody 按自动刷新的节拍重读日志;读完让下一帧继续跑,
 // 这样日志新增的行会自己滚进来,不用手动点刷新。
-func (u *UI) reloadLogBody(c *mui.Context, path string) {
+func (u *UI) reloadLogBody(c *hostui.Context, path string) {
 	now := time.Now()
 	if !u.logAt.IsZero() && now.Sub(u.logAt) < logRefresh {
 		return

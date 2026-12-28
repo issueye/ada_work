@@ -9,7 +9,7 @@ package ui_test
 import (
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
@@ -17,7 +17,7 @@ import (
 )
 
 // scheduleApp 造一份「一个机器人 + 一个会话」的工作台,并接上插件宿主。
-func scheduleApp(t *testing.T) (*app.App, *ui.UI, *mui.Tester, string) {
+func scheduleApp(t *testing.T) (*app.App, *ui.UI, *hostui.Tester, string) {
 	t.Helper()
 	a := baseApp(t)
 	ws := t.TempDir()
@@ -32,14 +32,14 @@ func scheduleApp(t *testing.T) (*app.App, *ui.UI, *mui.Tester, string) {
 
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	return a, u, tt, ws
 }
 
 // openScheduleDialog 从侧栏底部的插件面板打开定时任务整页(沿用旧 helper 名);面板由插件画,
 // 要等它渲染出来。
-func openScheduleDialog(t *testing.T, tt *mui.Tester) {
+func openScheduleDialog(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	openPluginFromTray(t, tt, "定时任务")
 	waitText(t, tt, "新建任务")

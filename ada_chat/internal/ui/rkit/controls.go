@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 )
 
 // Switch 是开关件:checked 读快照(绑定),本地信号承载控件状态,

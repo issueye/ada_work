@@ -1,7 +1,7 @@
 package ui
 
 // 供应商页真保留式内容(批 E 第二轮):pageFrame 与编辑/删除弹窗
-// 壳仍 mui(弹窗壳随 dialogs 批迁),页内两栏/详情/模型列表与
+// 壳已迁(弹窗壳随 dialogs 批迁),页内两栏/详情/模型列表与
 // 弹窗字段全部走快照+For。草稿归宿主 providerDraft/model* 字段,
 // 输入信号写回,外部重置(打开编辑器)靠弹窗卸载重建草稿。
 
@@ -15,8 +15,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -67,7 +67,7 @@ type providerModelItem struct {
 
 type providerBridge struct {
 	*rkit.Bridge[providerSnapshot]
-	muiCtx    *mui.Context
+	hostCtx   *hostui.Context
 	rowBuilds int
 }
 
@@ -79,9 +79,9 @@ func (u *UI) providerBridge() *providerBridge {
 }
 
 // providerContentPush 帧内折算快照推桥(挂载见 providerMount)。
-func (u *UI) providerContentPush(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) providerContentPush(c *hostui.Context, tk *theme.Tokens) {
 	br := u.providerBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.providerSnapshotOf(), tk)
 }
 
@@ -258,11 +258,11 @@ func (br *providerBridge) sidebar(u *UI, query *ui.Signal[string], queryWritten 
 			rkit.SearchInput(tk, query, "搜索供应商", "搜索供应商", func() {
 				*queryWritten = query.Peek()
 				u.providerQuery = *queryWritten
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 			rkit.IconButton(tk, lucide.Plus(), "添加供应商", false, func() {
 				u.openProviderEditor(-1)
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 		ui.Show(func() bool {
@@ -330,7 +330,7 @@ func (br *providerBridge) sidebarItem(u *UI, it providerItem) {
 	ui.ButtonBase().Label(it.Name).AccessSelected(it.Selected).
 		OnClick(func() {
 			u.selectProvider(it.Index)
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		}).Style(
 		s.Gap(design.SpaceLG), s.Padding(style.Pad(6, 8)), s.Radius(6),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Width(s.Fill),
@@ -346,7 +346,7 @@ func (br *providerBridge) sidebarItem(u *UI, it providerItem) {
 	).Children(func() {
 		ui.Icon(providerKindIcon(it.Kind)).Style(s.Width(16), s.Height(16), s.NoShrink(true),
 			s.Dynamic(func() s.Attr {
-				return s.TextColor(br.muiCtx.Theme().Accent)
+				return s.TextColor(br.hostCtx.Theme().Accent)
 			}))
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			ui.Text(it.Name).Style(s.FontSize(13), s.SingleLine(true))
@@ -356,7 +356,7 @@ func (br *providerBridge) sidebarItem(u *UI, it providerItem) {
 		if it.Selected && it.Active {
 			ui.Icon(lucide.Star()).Style(s.Width(12), s.Height(12), s.NoShrink(true),
 				s.Dynamic(func() s.Attr {
-					return s.TextColor(br.muiCtx.Theme().Accent)
+					return s.TextColor(br.hostCtx.Theme().Accent)
 				}))
 		}
 	})
@@ -396,7 +396,7 @@ func (br *providerBridge) detail(u *UI) {
 				})
 				rkit.Button(tk, "修改供应商", rkit.BtnOutline, func() {
 					u.openProviderEditor(u.providerIdx)
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 			rkit.PageTabs(tk, "供应商详情", func() []rkit.TabItem {
@@ -410,7 +410,7 @@ func (br *providerBridge) detail(u *UI) {
 				}
 			}, func(v string) {
 				u.providerTab, _ = strconv.Atoi(v)
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 			ui.Show(func() bool {
 				snap := br.Snap.Get()
@@ -472,11 +472,11 @@ func (br *providerBridge) infoPane(u *UI, d *providerDetailSnap) {
 						rkit.Button(tk, "设为当前供应商", rkit.BtnOutline, func() {
 							if u.providerIdx >= 0 && u.providerIdx < len(u.providerList) {
 								id := u.providerList[u.providerIdx].ID
-								u.updateProviders(br.muiCtx, "当前供应商已切换", func() {
+								u.updateProviders(br.hostCtx, "当前供应商已切换", func() {
 									u.providerActive = id
 								})
 							}
-							br.muiCtx.Invalidate()
+							br.hostCtx.Invalidate()
 						})
 					}
 				})
@@ -487,7 +487,7 @@ func (br *providerBridge) infoPane(u *UI, d *providerDetailSnap) {
 				ui.Row().Style(s.Justify(s.End), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 					dangerButton(tk, "删除供应商", func() {
 						u.providerDeleteUp = true
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 				})
 			})
@@ -501,7 +501,7 @@ func (br *providerBridge) modelsPane(u *UI) {
 			ui.Row().Style(s.Justify(s.End), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 				rkit.Button(tk, "添加模型", rkit.BtnOutline, func() {
 					u.openModelEditor(-1)
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		})
@@ -543,11 +543,11 @@ func (br *providerBridge) modelRow(u *UI, m providerModelItem) {
 		}
 		id := p.Models[m.Index].ID
 		if p.Model != id {
-			u.updateProviders(br.muiCtx, "当前模型已切换", func() {
+			u.updateProviders(br.hostCtx, "当前模型已切换", func() {
 				p.Model = id
 			})
 		}
-		br.muiCtx.Invalidate()
+		br.hostCtx.Invalidate()
 	}
 	ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center), s.Width(s.Fill),
 		s.Dynamic(func() s.Attr {
@@ -584,12 +584,12 @@ func (br *providerBridge) modelRow(u *UI, m providerModelItem) {
 			rkit.IconButton(tk, lucide.Star(), starLabel, false, selectModel)
 			rkit.IconButton(tk, lucide.Pencil(), "编辑模型", false, func() {
 				u.openModelEditor(m.Index)
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 			rkit.IconButton(tk, lucide.Trash2(), "删除模型", true, func() {
 				u.modelDeleteIdx = m.Index
 				u.modelDeleteUp = true
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 	})

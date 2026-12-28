@@ -1,19 +1,20 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
 )
 
-func uiShot(t *testing.T, tt *mui.Tester, name string) {
+func uiShot(t *testing.T, tt *hostui.Tester, name string) {
 	t.Helper()
 	dir := os.Getenv("ADA_CHAT_SHOT_DIR")
 	if dir == "" {
@@ -51,14 +52,14 @@ func TestCollabPageCreatesOrch(t *testing.T) {
 	u.collabDraftWS = ws
 	u.collabDraftMembers = map[int]bool{1: true, 2: true}
 
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if _, ok := tt.Find("协作 · 小A"); !ok {
 		t.Fatal("应显示协作页")
 	}
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+	if _, ok := tt.AccessByRole(ui.RoleDialog, ""); ok {
 		t.Fatal("开启协作不应再弹建组弹窗")
 	}
 	uiShot(t, tt, "collab-create.png")
@@ -91,7 +92,7 @@ func TestOrchMemberCancelKeepsCollabPage(t *testing.T) {
 	}
 	u := New(a)
 	u.openCollabPage(tm.LeaderID, collabTabRoster)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if err := tt.Click("创建成员"); err != nil {
@@ -133,7 +134,7 @@ func TestCollabBoardShowsTasksAndOpensSession(t *testing.T) {
 	})
 	u := New(a)
 	u.openCollabPage(tm.LeaderID, collabTabBoard)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -172,7 +173,7 @@ func TestCollabEditAndDelete(t *testing.T) {
 	u.ensureCollabDraft(tm.LeaderID)
 	newWS := t.TempDir()
 	u.collabDraftWS = newWS
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -227,7 +228,7 @@ func TestCollabPageShowsRosterAndBoard(t *testing.T) {
 	})
 	u := New(a)
 	u.openCollabPage(tm.LeaderID, collabTabRoster)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -269,7 +270,7 @@ func TestSidebarBotContextMenuOpensCollab(t *testing.T) {
 	a.ActiveID = 99
 
 	u := New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	if _, ok := tt.Find("机器人"); !ok {
 		t.Fatal("侧栏应显示机器人分组")
@@ -320,7 +321,7 @@ func TestCollabPageUsesWhitePanel(t *testing.T) {
 	}
 	u := New(a)
 	u.openCollabPage(tm.LeaderID, collabTabRoster)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

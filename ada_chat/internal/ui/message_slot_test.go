@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
@@ -45,7 +45,7 @@ export default function MsgRow(props: any) {
 
 // messageSlotApp 造两条带不同回顾结果的助手消息,并装载一个把 reason 画出来的
 // 消息级插件。
-func messageSlotApp(t *testing.T) (*app.App, *mui.Tester) {
+func messageSlotApp(t *testing.T) (*app.App, *hostui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张"}}
@@ -82,7 +82,7 @@ func messageSlotApp(t *testing.T) (*app.App, *mui.Tester) {
 
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	return a, tt
 }
@@ -127,7 +127,7 @@ func TestMessageSlotRemountOnReview(t *testing.T) {
 	}
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 
 	if tt.HasText("后来才回来的理由") {
@@ -147,7 +147,7 @@ func TestMessageSlotHiddenWithoutPlugin(t *testing.T) {
 		Review: &app.ReviewInfo{Action: "skip", Reason: "不该渲染"},
 	}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1100, 820)
+	tt := hostui.NewTester(u.Root(), 1100, 820)
 	tt.Frame()
 	if tt.HasText("不该渲染") {
 		t.Fatalf("没有消息级插件时不该有回顾行: %v", tt.Texts())
@@ -175,7 +175,7 @@ func TestReviewRowBuiltin(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 
 	waitText(t, tt, "回顾 · 未记录")

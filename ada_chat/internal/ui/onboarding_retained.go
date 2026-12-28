@@ -15,8 +15,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -30,7 +30,7 @@ type onboardSnapshot struct {
 
 type onboardBridge struct {
 	*rkit.Bridge[onboardSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) onboardBridge() *onboardBridge {
@@ -40,10 +40,10 @@ func (u *UI) onboardBridge() *onboardBridge {
 	return u.onboardRetained
 }
 
-// onboardingPage 画整页引导(mui 每帧调用推快照)。
-func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
+// onboardingPage 画整页引导(宿主每帧调用推快照)。
+func (u *UI) onboardingPage(c *hostui.Context, tk *theme.Tokens) {
 	br := u.onboardBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	d := &u.onboard
 	rows := [][2]string{
 		{"显示名称", orDash(d.Name)},
@@ -60,10 +60,6 @@ func (u *UI) onboardingPage(c *mui.Context, tk *theme.Tokens) {
 		Step: u.onboardStep, Err: u.onboardErr, Provider: d.Provider,
 		PathPicking: u.pathPicking, Summary: rows,
 	}, tk)
-	mui.Custom(c, "onboarding-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 func (br *onboardBridge) view(u *UI) {
@@ -198,7 +194,7 @@ func (br *onboardBridge) pathField(u *UI, kind, label, placeholder, pickLabel st
 			} else {
 				u.pickSettingsFile(kind, dst)
 			}
-			br.muiCtx.Invalidate()
+			br.hostCtx.Invalidate()
 		})
 	})
 }
@@ -263,7 +259,7 @@ func (br *onboardBridge) stepBody(u *UI) {
 						return out
 					}, func(v string) {
 						d.Provider = v
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 				})
 				if snap.Provider == "openai" {
@@ -302,8 +298,8 @@ func (br *onboardBridge) footer(u *UI) {
 	ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
 		s.Padding(style.Pad(spaceSM, 0, 0, 0))).Children(func() {
 		rkit.Button(tk, "稍后再说", rkit.BtnGhost, func() {
-			u.skipOnboarding(br.muiCtx)
-			br.muiCtx.Invalidate()
+			u.skipOnboarding(br.hostCtx)
+			br.hostCtx.Invalidate()
 		})
 		ui.Spacer()
 		ui.DynamicOn(func() int {
@@ -317,18 +313,18 @@ func (br *onboardBridge) footer(u *UI) {
 					rkit.Button(tk, "上一步", rkit.BtnOutline, func() {
 						u.onboardStep--
 						u.onboardErr = ""
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					})
 				}
 				if step < onboardSteps-1 {
 					rkit.Button(tk, "下一步", rkit.BtnPrimary, func() {
-						u.onboardAdvance(br.muiCtx)
-						br.muiCtx.Invalidate()
+						u.onboardAdvance(br.hostCtx)
+						br.hostCtx.Invalidate()
 					})
 				} else {
 					rkit.Button(tk, "完成，开始使用", rkit.BtnPrimary, func() {
-						u.finishOnboarding(br.muiCtx)
-						br.muiCtx.Invalidate()
+						u.finishOnboarding(br.hostCtx)
+						br.hostCtx.Invalidate()
 					})
 				}
 			})

@@ -1,11 +1,11 @@
 package ui_test
 
-import mui "ada_chat/internal/mui"
+import "ada_chat/internal/hostui"
 
 // hasSendButton 报告当前帧是否画出了对话输入框的发送按钮。输入框底部的
 // 「本机运行」标签已移除,测试统一用带可访问名称的「发送」按钮判断输入框
 // 是否存在,避免把关注点绑在装饰文案上。
-func hasSendButton(tt *mui.Tester) bool {
+func hasSendButton(tt *hostui.Tester) bool {
 	_, ok := tt.Find("发送")
 	return ok
 }

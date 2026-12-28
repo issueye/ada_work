@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -41,7 +41,7 @@ func createStockSkillUI(a *app.App, in app.SkillCreateInput) (app.SkillCreateRes
 	return res, nil
 }
 
-func shotSettings(t *testing.T, tt *mui.Tester, name string) {
+func shotSettings(t *testing.T, tt *hostui.Tester, name string) {
 	t.Helper()
 	dir := os.Getenv("ADA_CHAT_SHOT_DIR")
 	if dir == "" {
@@ -61,7 +61,7 @@ func TestSettingsSkillAuditFieldsSave(t *testing.T) {
 	u, a, _ := settingsApp(t)
 	u.settingsTab = settingsTabSkillAudit
 	u.onboardActive = false
-	tt := mui.NewTester(u.Root, 980, 880)
+	tt := hostui.NewTester(u.Root(), 980, 880)
 	tt.Frame()
 	for _, want := range []string{"技能自检", "定期自检", "检查周期(小时)", "只报告", "合并后润色", "立即自检"} {
 		if _, ok := tt.Find(want); !ok {
@@ -102,7 +102,7 @@ func TestSettingsSkillAuditRejectsBadHours(t *testing.T) {
 	u, _, _ := settingsApp(t)
 	u.settingsTab = settingsTabSkillAudit
 	u.skillAuditHoursDraft = "0"
-	tt := mui.NewTester(u.Root, 980, 880)
+	tt := hostui.NewTester(u.Root(), 980, 880)
 	tt.Frame()
 	if err := tt.Click("保存并返回"); err != nil {
 		t.Fatalf("点保存并返回失败: %v", err)
@@ -134,7 +134,7 @@ func TestSettingsSkillAuditRunNow(t *testing.T) {
 		}
 	}
 	u.settingsTab = settingsTabSkillAudit
-	tt := mui.NewTester(u.Root, 980, 880)
+	tt := hostui.NewTester(u.Root(), 980, 880)
 	tt.Frame()
 	if err := tt.Click("立即自检"); err != nil {
 		t.Fatalf("点立即自检失败: %v", err)

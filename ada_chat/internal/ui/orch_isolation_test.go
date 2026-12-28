@@ -4,14 +4,14 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
 
 // dialogFrame 等弹窗的入场动画播完再画一帧,和其它弹窗用例的节奏一致。
 // 排队打开的弹窗(等上一个退场)在第一帧末尾才被放行,要再过一会儿、多画一帧才看得见。
-func dialogFrame(tt *mui.Tester) {
+func dialogFrame(tt *hostui.Tester) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -49,7 +49,7 @@ func TestCollabEditRestartsEachMemberOnce(t *testing.T) {
 	u.ensureCollabDraft(tm.LeaderID)
 	u.collabSharePlugins = false
 	u.collabDraftWS = t.TempDir()
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	dialogFrame(tt)
 	if err := tt.Click("保存"); err != nil {
@@ -85,7 +85,7 @@ func TestCollabIsolationSelect(t *testing.T) {
 	// 没碰过下拉的草稿是空的:页里退回默认的项目副本。
 	u.collabDraftIsolation = ""
 
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	dialogFrame(tt)
 	if _, ok := tt.Find("项目副本（copy）"); !ok {
@@ -128,7 +128,7 @@ func TestCollabEditKeepsSharedIsolation(t *testing.T) {
 	if u.collabDraftIsolation != app.IsolationShared {
 		t.Fatalf("编辑时应带出原来的隔离模式: %q", u.collabDraftIsolation)
 	}
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	dialogFrame(tt)
 	if err := tt.Click("保存"); err != nil {
@@ -166,7 +166,7 @@ func TestCollabEditLegacyWorktreeFallsBackToCopy(t *testing.T) {
 	if u.collabDraftIsolation != app.IsolationCopy {
 		t.Fatalf("草稿应退回 copy: %q", u.collabDraftIsolation)
 	}
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	dialogFrame(tt)
 	if _, ok := tt.Find("这份编排存的是尚未实现的 worktree 隔离，任务不会派发；选一种模式并保存即可恢复。"); !ok {
@@ -202,7 +202,7 @@ func TestCollabEditRemoveBusyMemberAsksFirst(t *testing.T) {
 	// 取消勾选小B(手上有在途任务)和小C(空闲)。
 	u.collabDraftMembers[2] = false
 	u.collabDraftMembers[3] = false
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	dialogFrame(tt)
 	if err := tt.Click("保存"); err != nil {
@@ -274,7 +274,7 @@ func TestCollabEditRemoveIdleMemberNoConfirm(t *testing.T) {
 	u.ensureCollabDraft(tm.LeaderID)
 	// 只取消勾选空闲的小C;小B 手上有活,但没被移出。
 	u.collabDraftMembers[3] = false
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	dialogFrame(tt)
 	if err := tt.Click("保存"); err != nil {

@@ -7,7 +7,7 @@ package rkit
 // 关闭键、正文滚动、底部取消/确认)。Tall 口径高度固定窗体
 // 80%,正文区占满剩余高度不套外层滚动,内部滚动归调用方。
 //
-// 开合真相仍在宿主 *bool:mui 帧把开合同步进 open 信号,用户
+// 开合真相仍在宿主 *bool:宿主帧把开合同步进 open 信号,用户
 // Esc/遮罩/取消/关闭键把信号置 false,宿主经 Watch 收 onClose
 // 写回 *bool——单向,不双写。确认键只回调 onConfirm,关不关由
 // 宿主决定(校验失败保持打开)。
@@ -19,7 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 )
 
 // ModalSnapshot 是弹窗壳一帧要读的全部数据(宿主折算推送)。

@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 )
 
 func TestMemoryPageRetainedBuildsOnce(t *testing.T) {
 	u, _ := memoryPageFixture(t)
-	tt := mui.NewTester(u.Root, 1180, 900)
+	tt := hostui.NewTester(u.Root(), 1180, 900)
 	tt.Frame()
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()

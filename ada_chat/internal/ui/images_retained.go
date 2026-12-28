@@ -14,8 +14,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -239,7 +239,7 @@ type previewSnapshot struct {
 
 type previewBridge struct {
 	*rkit.Bridge[previewSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) previewBridge() *previewBridge {
@@ -250,8 +250,8 @@ func (u *UI) previewBridge() *previewBridge {
 }
 
 func (br *previewBridge) inv() {
-	if br.muiCtx != nil {
-		br.muiCtx.Invalidate()
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
 	}
 }
 
@@ -262,19 +262,16 @@ func (br *previewBridge) snap() *previewSnapshot {
 	return &previewSnapshot{}
 }
 
-// imagePreview 是预览层入口(mui 帧):折算快照推送,retained
+// imagePreview 是预览层入口(宿主帧):折算快照推送,retained
 // 子树常驻挂载(零尺寸占位,真层走原生 Overlay)。
-func (u *UI) imagePreview(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) imagePreview(c *hostui.Context, tk *theme.Tokens) {
 	br := u.previewBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	w, h := c.Size()
 	br.Push(&previewSnapshot{
 		Path: u.previewImg.Path, Name: u.previewImg.Name,
 		Bytes: u.previewImg.Bytes, W: w, H: h,
 	}, tk)
-	mui.Custom(c, "image-preview-retained", func() {
-		br.view(u)
-	}).Size(0, 0).Shrink(0)
 }
 
 // view 是全窗口图片预览:深色遮罩 + 居中大图。点任意位置或

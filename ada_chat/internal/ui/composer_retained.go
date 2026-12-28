@@ -8,7 +8,7 @@ package ui
 // 打字经 OnChange 写回宿主并失效下一帧快照;外部改草稿(发送
 // 清空、切会话装载)经 Watch 同步进信号,自己写回的值不回灌,
 // 免得光标与撤销历史被自己打断。IME 组合期 mygo 不把键交给
-// OnTextKey,Enter 发送判定与旧 mui 版逐字一致。
+// OnTextKey,Enter 发送判定与旧 旧版逐字一致。
 
 import (
 	"strconv"
@@ -22,10 +22,9 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 	chatplugins "ada_chat/internal/plugins"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -55,7 +54,7 @@ type composerSnapshot struct {
 
 type composerBridge struct {
 	*rkit.Bridge[composerSnapshot]
-	muiCtx  *mui.Context
+	hostCtx *hostui.Context
 	draft   *ui.Signal[string]
 	written string
 }
@@ -72,8 +71,8 @@ func (u *UI) composerBridge() *composerBridge {
 }
 
 func (br *composerBridge) inv() {
-	if br.muiCtx != nil {
-		br.muiCtx.Invalidate()
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
 	}
 }
 
@@ -84,9 +83,9 @@ func (br *composerBridge) snap() *composerSnapshot {
 	return &composerSnapshot{}
 }
 
-func (u *UI) prepareComposer(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) prepareComposer(c *hostui.Context, tk *theme.Tokens) {
 	br := u.composerBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	u.prepareCommands(c, tk)
 	br.Push(u.composerSnapshotOf(), tk)
 }
@@ -259,14 +258,14 @@ func (br *composerBridge) contextHintRetained(u *UI) {
 				s.FontSize(fontCaption), s.Grow(1), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 			rkit.Button(tk, "摘要压缩", rkit.BtnOutline, func() {
-				u.runSummaryCommand(br.muiCtx)
+				u.runSummaryCommand(br.hostCtx)
 				br.inv()
 			})
 			if snap.ContextHasBot {
 				rkit.Button(tk, "新开会话", rkit.BtnOutline, func() {
 					if sess := u.App.Current(); sess != nil {
 						if bot := u.botForSession(sess); bot != nil {
-							u.newBotSession(br.muiCtx, bot)
+							u.newBotSession(br.hostCtx, bot)
 						}
 					}
 					br.inv()
@@ -417,9 +416,9 @@ func (br *composerBridge) queuedMessagesRetained(u *UI, tk *ui.Signal[*theme.Tok
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 					rkit.Button(tk, "插入", rkit.BtnOutline, func() {
 						if err := u.App.InjectQueued(i); err != nil {
-							feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+							hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 								Title: "插入上下文失败", Description: err.Error(),
-								Type: feedback.ToastError,
+								Type: hostui.ToastError,
 							})
 						}
 						br.inv()
@@ -475,7 +474,7 @@ func (br *composerBridge) composerCardRetained(u *UI,
 				OnPaste(func(text string) bool {
 					// 粘贴先经过附件判定:剪贴板里是截图就挂成
 					// 待发送图片,否则按普通文字粘贴。
-					took := u.pasteAttachments(br.muiCtx.Services().ReadClipboardData, text)
+					took := u.pasteAttachments(br.hostCtx.Services().ReadClipboardData, text)
 					if took {
 						br.inv()
 					}
@@ -489,7 +488,7 @@ func (br *composerBridge) composerCardRetained(u *UI,
 					}
 					// 以 k.Text() 为准提交(编辑器现文本),成功
 					// 清空后 SetText 立即清空编辑器。
-					u.submitDraft(br.muiCtx, k.Text())
+					u.submitDraft(br.hostCtx, k.Text())
 					if u.App.Draft == "" {
 						br.written = ""
 						k.SetText("")
@@ -604,7 +603,7 @@ func (br *composerBridge) sendAreaRetained(u *UI, tk *ui.Signal[*theme.Tokens]) 
 }
 
 func (br *composerBridge) submitFromDraft(u *UI) {
-	u.submitDraft(br.muiCtx, br.draft.Peek())
+	u.submitDraft(br.hostCtx, br.draft.Peek())
 	if u.App.Draft == "" {
 		br.written = ""
 		br.draft.Set("")
@@ -650,8 +649,8 @@ func (br *composerBridge) stopButtonRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], quiet bool) {
 	ui.ButtonBase().Label("停止生成").OnClick(func() {
 		if u.App.StopTurn() {
-			feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-				Title: "已停止生成", Type: feedback.ToastInfo,
+			hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+				Title: "已停止生成", Type: hostui.ToastInfo,
 			})
 		}
 		br.inv()

@@ -1,13 +1,14 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/plugins"
@@ -42,7 +43,7 @@ func TestCommandPanelUI(t *testing.T) {
 		name string
 		w, h int
 	}{{"cmd-panel-wide.png", 1280, 860}, {"cmd-panel-narrow.png", 700, 860}} {
-		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
 		if err := tt.Click("指令"); err != nil {
 			t.Fatalf("%s 点 +: %v", tc.name, err)
@@ -59,7 +60,7 @@ func TestCommandPanelUI(t *testing.T) {
 		}
 		uiShot(t, tt, tc.name)
 		// Esc 关闭。
-		tt.Key(0, mui.KeyEscape)
+		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
 		if u.cmdPanelUp {
 			t.Fatalf("%s Esc 应关闭面板", tc.name)
@@ -67,20 +68,20 @@ func TestCommandPanelUI(t *testing.T) {
 	}
 
 	// 键盘：打开后上下不越界，回车执行摘要——当前会话压缩，不切旁聊。
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	if err := tt.Click("指令"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	tt.Key(0, mui.KeyDown)
+	tt.Key(0, ui.KeyDown)
 	tt.Frame()
-	tt.Key(0, mui.KeyUp)
+	tt.Key(0, ui.KeyUp)
 	tt.Frame()
 	if u.cmdSel != 0 {
 		t.Fatalf("单指令上下不应越界，sel=%d", u.cmdSel)
 	}
-	tt.Key(0, mui.KeyEnter)
+	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if u.cmdPanelUp {
 		t.Fatal("回车执行后面板应关闭")
@@ -186,7 +187,7 @@ func TestCommandPanelPluginCommand(t *testing.T) {
 		name string
 		w, h int
 	}{{"cmd-panel-plugin-wide.png", 1280, 860}, {"cmd-panel-plugin-narrow.png", 700, 860}} {
-		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
 		if err := tt.Click("指令"); err != nil {
 			t.Fatalf("%s 点 +: %v", tc.name, err)
@@ -199,7 +200,7 @@ func TestCommandPanelPluginCommand(t *testing.T) {
 			}
 		}
 		uiShot(t, tt, tc.name)
-		tt.Key(0, mui.KeyEscape)
+		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
 		if u.cmdPanelUp {
 			t.Fatalf("%s Esc 应关闭面板", tc.name)
@@ -207,18 +208,18 @@ func TestCommandPanelPluginCommand(t *testing.T) {
 	}
 
 	// 键盘:下移选中插件指令,回车回调插件,结果写回当前会话。
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	if err := tt.Click("指令"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	tt.Key(0, mui.KeyDown)
+	tt.Key(0, ui.KeyDown)
 	tt.Frame()
 	if u.cmdSel != 1 {
 		t.Fatalf("下移应选中插件指令 sel=%d", u.cmdSel)
 	}
-	tt.Key(0, mui.KeyEnter)
+	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if u.cmdPanelUp {
 		t.Fatal("回车执行后面板应关闭")

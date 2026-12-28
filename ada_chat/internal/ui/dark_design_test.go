@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -69,7 +69,7 @@ func TestDarkDesignReportScene(t *testing.T) {
 	u := New(a)
 	u.contextHintDismissed = map[int]int{1: 180000}
 
-	tt := mui.NewTester(u.Root, 1440, 900)
+	tt := hostui.NewTester(u.Root(), 1440, 900)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
@@ -96,7 +96,7 @@ func TestDarkDesignReportScene(t *testing.T) {
 	uiShot(t, tt, "dark-impl-wide.png")
 
 	// 窄窗不显示细轨,能力栏入口回顶栏,汇报状态行不挤叠。
-	tt = mui.NewTester(u.Root, 760, 900)
+	tt = hostui.NewTester(u.Root(), 760, 900)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()

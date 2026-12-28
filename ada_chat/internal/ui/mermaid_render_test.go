@@ -12,15 +12,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/hostui"
-	"ada_chat/internal/lobe/markdown"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 )
 
 func renderMarkdownPixels(src string) *image.RGBA {
 	tk := ui.NewSignal(theme.Light())
 	tt := hostui.NewTester(hostui.Root{Build: func(c *hostui.Context) {
 		ui.Column().Style(s.Padding(12)).Children(func() {
-			markdownRetained(tk, src, markdown.MarkdownProps{Variant: markdown.Chat})
+			markdownRetained(tk, src, markdownProps{Variant: markdownChat})
 		})
 	}}, 600, 400)
 	tt.Frame()

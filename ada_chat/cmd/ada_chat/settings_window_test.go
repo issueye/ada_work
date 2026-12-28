@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/ui"
 )
@@ -17,7 +17,7 @@ func TestQuitAndWindowCloseNeverBlockOnStandaloneSettings(t *testing.T) {
 	st, _, _ := trayTestState(t)
 	desk := &trayApp{state: st}
 	sv := ui.NewSettingsWindow(st)
-	tt := mui.NewTester(sv.Root, 1060, 860)
+	tt := hostui.NewTester(sv.Root(), 1060, 860)
 	tt.Frame()
 	tt.Frame()
 	if desk.shouldInterceptSettingsClose(sv) {

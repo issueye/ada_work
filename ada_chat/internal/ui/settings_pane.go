@@ -8,12 +8,15 @@ package ui
 // 写盘并应用；设置页内不再另放取消、保存或关闭按钮。
 
 import (
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"reflect"
 	"strconv"
 	"strings"
 
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
@@ -85,7 +88,7 @@ func (u *UI) settingsDirty() bool {
 
 // discardSettingsDraft 把全部草稿恢复到上次保存的偏好，但不离开设置页，
 // 让用户可以对照干净状态继续修改。导航分类与搜索词保持不动。
-func (u *UI) discardSettingsDraft(c *mui.Context) {
+func (u *UI) discardSettingsDraft(c *hostui.Context) {
 	u.resetSettingsDraftValues()
 	u.captureSettingsBaseline()
 	u.settingsLeaveConfirm = false
@@ -146,10 +149,10 @@ func settingsTabOfCategory(id string) (int, bool) {
 // 也不显示对话侧栏。内部整块交给 Onevra Settings(左栏「设置」标题/搜索/分组导航,
 // 右栏当前分类标题、可滚动内容与窄屏分类选择器)。标题栏只保留一个「返回对话」，
 // 点击它才统一校验并应用全部草稿；Esc 在无搜索词时走同一个应用并返回的入口。
-func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) settingsPageView(c *hostui.Context, tk *theme.Tokens) {
 	// 页内搜索有词时 Esc 先清词；干净状态直接返回；有未保存修改时先确认，
 	// 不再让 Esc 静默提交草稿。
-	if !u.settingsLeaveConfirm && c.Shortcut(0, mui.KeyEscape) {
+	if !u.settingsLeaveConfirm && c.Shortcut(0, ui.KeyEscape) {
 		switch {
 		case strings.TrimSpace(u.settingsQuery) != "":
 			// 清词后照常渲染本页:早退一帧会把搜索框卸载再重挂,
@@ -178,25 +181,25 @@ func (u *UI) settingsPageView(c *mui.Context, tk *theme.Tokens) {
 			return
 		}
 	}
-	u.generalPane(c, tk)
+	u.settingsContentView(c, tk)
 }
 
 // settingsLeaveDialog 是「有未保存修改时离开」的确认框。返回键本身已是
 // 「保存并返回」；只有点「放弃更改」或按 Esc 才会来到这里，避免静默丢失或
 // 静默提交。选择继续编辑时全部草稿保持原样。真保留式壳(批 E 第三轮)。
-func (u *UI) settingsLeaveDialog(c *mui.Context) {
+func (u *UI) settingsLeaveDialog(c *hostui.Context) {
 	open := u.settingsPageOpen && u.settingsLeaveConfirm
 	if !open {
 		u.settingsLeaveConfirm = false
 	}
-	u.modalRetained(c, "settings-leave", &u.settingsLeaveConfirm, modalSpec{
+	u.modalPush(c, "settings-leave", &u.settingsLeaveConfirm, modalSpec{
 		Title: "放弃未保存的更改？", Width: 440,
 		OkText: "放弃更改", CancelText: "继续编辑",
 		Body: "当前设置还没有保存。放弃后，本次在各分类里做的修改都会丢失，并恢复为上次保存的设置。",
 	}, func() {
 		u.modalSnapText("settings-leave",
 			func(v *rkit.ModalSnapshot) string { return v.Body },
-			fontLabel, func(t *theme.Tokens) mui.Color { return t.TextSecondary })
+			fontLabel, func(t *theme.Tokens) style.Color { return t.TextSecondary })
 	}, func() {
 		u.discardSettingsDraft(c)
 		u.finishSettingsExit()
@@ -348,28 +351,37 @@ func (u *UI) settingsOtherGroupsMeta() []settingsGroupMeta {
 	}
 }
 
-// generalPane 画常规设置主体:整页底 + 居中限宽的 retained
+// settingsMount 挂常规设置主体:整页底 + 居中限宽的 retained
 // 设置面板。宽屏面板居中限宽时左侧留白延伸导航叠层色,与面板
-// 内导航拼成同一块连续侧栏;独立窗口面板贴左。应用并退出统一
-// 走标题栏「返回对话」（或 Esc）,页内不重复取消/保存按钮。
-func (u *UI) generalPane(c *mui.Context, tk *theme.Tokens) {
-	width, _ := c.Size()
-	root := mui.Column(c).Grow(1).Basis(0).FillWidth().MinWidth(0).MinHeight(0).
-		Background(tk.BgContainer)
-	root.Children(func() {
-		if margin := (width - settingsContentMax) / 2; margin > 0 && !u.standaloneSettings {
-			mui.Box(c).Absolute().Top(0).Left(0).Bottom(0).Width(margin).
-				Background(theme.Mix(tk.BgContainer, tk.Text, 0.035))
-		}
-		panel := mui.Column(c).Grow(1).Basis(0).FillWidth().MinWidth(0).MinHeight(0).
-			MaxWidth(settingsContentMax)
+// 内导航拼成同一块连续侧栏;独立窗口面板贴左。
+func (u *UI) settingsMount() {
+	br := u.settingsBridge()
+	ui.Column().Style(
+		s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0),
+		s.Dynamic(func() s.Attr { return s.Background(br.Tk.Get().BgContainer) }),
+	).Children(func() {
+		ui.Show(func() bool {
+			return !u.standaloneSettings && u.winWidthSig().Get() > settingsContentMax
+		}, func() {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Top(0), s.Left(0), s.Bottom(0),
+				s.Dynamic(func() s.Attr {
+					t := br.Tk.Get()
+					margin := (u.winWidthSig().Get() - settingsContentMax) / 2
+					return s.Of(s.Width(margin),
+						s.Background(theme.Mix(t.BgContainer, t.Text, 0.035)))
+				}))
+		})
+		align := s.Center
 		if u.standaloneSettings {
-			panel.AlignSelf(mui.Start)
-		} else {
-			panel.AlignSelf(mui.Center)
+			align = s.Start
 		}
-		panel.Children(func() {
-			u.settingsContentView(c, tk)
+		ui.Column().Style(
+			s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0),
+			s.MaxWidth(settingsContentMax), s.AlignSelf(align),
+		).Children(func() {
+			br.Builds++
+			br.view(u)
 		})
 	})
 }

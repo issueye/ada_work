@@ -4,7 +4,7 @@ package ui
 // id),未变行复用;流式尾段正文走信号(markdown Stream
 // 增量揭示),增量只更新信号不重跑行;长会话保留批 C 上限
 // 分页语义(默认尾部 300 行,顶部「显示更早的消息」逐页
-// 展开,尾行恒在场,FollowEnd 不受影响)。mui 帧只折算
+// 展开,尾行恒在场,FollowEnd 不受影响)。宿主帧只折算
 // 快照推送,动作回调宿主原有方法写回宿主状态。
 
 import (
@@ -21,10 +21,8 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/markdown"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -121,7 +119,7 @@ type transcriptSnapshot struct {
 
 type transcriptBridge struct {
 	*rkit.Bridge[transcriptSnapshot]
-	muiCtx      *mui.Context
+	hostCtx     *hostui.Context
 	scroll      *ui.ScrollState
 	streamSrc   *ui.Signal[string]
 	streamDone  *ui.Signal[bool]
@@ -143,13 +141,13 @@ func (u *UI) transcriptBridge() *transcriptBridge {
 }
 
 func (br *transcriptBridge) inv() {
-	if br.muiCtx != nil {
-		br.muiCtx.Invalidate()
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
 	}
 }
 
 // chatInv 给消息区 retained 组件(图片点击等)一个统一的
-// 重绘入口:任一已挂载的对话桥的 mui 上下文都可失效本帧。
+// 重绘入口:任一已挂载的对话桥的 宿主上下文都可失效本帧。
 func (u *UI) chatInv() {
 	if u.transcriptRetained != nil {
 		u.transcriptRetained.inv()
@@ -161,15 +159,15 @@ func (u *UI) chatInv() {
 }
 
 // prepareTranscript 折算消息流快照、更新流式信号(视图由
-// 对话骨架挂载)。滚动/分页/摘要完成定位语义同旧 mui List。
-func (u *UI) prepareTranscript(c *mui.Context, tk *theme.Tokens) {
+// 对话骨架挂载)。滚动/分页/摘要完成定位语义同旧 旧 List。
+func (u *UI) prepareTranscript(c *hostui.Context, tk *theme.Tokens) {
 	sess := u.App.Current()
 	if sess == nil {
 		return
 	}
 	u.resetListIfSwitched()
 	br := u.transcriptBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	msgs := sess.Messages
 	// 摘要压缩完成:卡从末尾移到顶部、列表骤短,滚到摘要处;
 	// 不处理的话滚动偏移还停在旧位置,消息区空白一片。
@@ -203,7 +201,7 @@ func (u *UI) prepareTranscript(c *mui.Context, tk *theme.Tokens) {
 
 // transcriptSnapshotOf 折算消息流快照:只折分页窗口内的行,
 // 流式尾段正文单独返回(走信号,不进快照)。
-func (u *UI) transcriptSnapshotOf(c *mui.Context, sess *app.Session) (
+func (u *UI) transcriptSnapshotOf(c *hostui.Context, sess *app.Session) (
 	*transcriptSnapshot, string, bool) {
 	msgs := sess.Messages
 	snap := &transcriptSnapshot{SessionID: sess.ID}
@@ -249,7 +247,7 @@ func (u *UI) emptyChatText(sess *app.Session) (string, string) {
 }
 
 // messageSnapOf 折算一条消息行。返回流式尾段正文与是否流式。
-func (u *UI) messageSnapOf(c *mui.Context, sess *app.Session,
+func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 	m *app.Message, view messageView) (messageSnap, string, bool) {
 	row := messageSnap{
 		ID: m.ID, Streaming: m.Streaming,
@@ -705,11 +703,11 @@ func (br *transcriptBridge) userMessageRetained(u *UI, row messageSnap) {
 					}))
 				if strings.TrimSpace(row.Text) != "" {
 					rkit.IconButton(tk, lucide.Copy(), "复制消息", false, func() {
-						if br.muiCtx != nil {
-							br.muiCtx.WriteClipboard(row.Text)
-							feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+						if br.hostCtx != nil {
+							br.hostCtx.WriteClipboard(row.Text)
+							hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 								Title: "已复制到剪贴板",
-								Type:  feedback.ToastSuccess,
+								Type:  hostui.ToastSuccess,
 							})
 						}
 						br.inv()
@@ -798,7 +796,7 @@ func (br *transcriptBridge) assistantMessageRetained(u *UI, row messageSnap) {
 func (br *transcriptBridge) finalTextRetained(row messageSnap) {
 	if row.HasFinal {
 		markdownRetained(br.Tk, row.FinalText,
-			markdown.MarkdownProps{Variant: markdown.Chat})
+			markdownProps{Variant: markdownChat})
 	}
 }
 
@@ -837,10 +835,10 @@ func (br *transcriptBridge) messageBodyRetained(u *UI, row messageSnap) {
 		ui.Spinner().Style(s.Width(16), s.Height(16), s.NoShrink(true))
 	case row.StreamTail:
 		markdownStreamRetained(tk, br.streamSrc, br.streamDone,
-			markdown.MarkdownProps{Variant: markdown.Chat})
+			markdownProps{Variant: markdownChat})
 	case row.Text != "":
 		markdownRetained(tk, row.Text,
-			markdown.MarkdownProps{Variant: markdown.Chat})
+			markdownProps{Variant: markdownChat})
 	}
 }
 
@@ -891,7 +889,7 @@ func (br *transcriptBridge) partRetained(u *UI, row messageSnap,
 	case app.PartText:
 		if part.StreamTail {
 			markdownStreamRetained(tk, br.streamSrc, br.streamDone,
-				markdown.MarkdownProps{Variant: markdown.Chat})
+				markdownProps{Variant: markdownChat})
 			return
 		}
 		if strings.TrimSpace(part.Text) == "" {
@@ -901,12 +899,12 @@ func (br *transcriptBridge) partRetained(u *UI, row messageSnap,
 			ui.Box().Style(s.Padding(style.Pad(0, 0, 0, processIndent)),
 				s.Width(s.Fill)).Children(func() {
 				markdownRetained(tk, part.Text,
-					markdown.MarkdownProps{Variant: markdown.Chat})
+					markdownProps{Variant: markdownChat})
 			})
 			return
 		}
 		markdownRetained(tk, part.Text,
-			markdown.MarkdownProps{Variant: markdown.Chat})
+			markdownProps{Variant: markdownChat})
 	case app.PartReasoning:
 		if !part.StreamTail && strings.TrimSpace(part.Text) == "" {
 			return
@@ -947,12 +945,12 @@ func (br *transcriptBridge) reasoningCardRetained(u *UI, row messageSnap, part p
 				s.Justify(s.Start)).Children(func() {
 				if part.StreamTail {
 					markdownStreamRetained(tk, br.streamSrc, br.streamDone,
-						markdown.MarkdownProps{
-							Variant: markdown.Chat, FontSize: 12,
+						markdownProps{
+							Variant: markdownChat, FontSize: 12,
 						})
 				} else {
-					markdownRetained(tk, part.Text, markdown.MarkdownProps{
-						Variant: markdown.Chat, FontSize: 12,
+					markdownRetained(tk, part.Text, markdownProps{
+						Variant: markdownChat, FontSize: 12,
 					})
 				}
 			})
@@ -1006,8 +1004,8 @@ func (br *transcriptBridge) contextInjectionRetained(u *UI, row messageSnap, par
 							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 								return t.TextTertiary
 							}))
-						markdownRetained(tk, body, markdown.MarkdownProps{
-							Variant: markdown.Chat, FontSize: 12,
+						markdownRetained(tk, body, markdownProps{
+							Variant: markdownChat, FontSize: 12,
 						})
 					})
 				})
@@ -1105,20 +1103,20 @@ func (br *transcriptBridge) compactCardRetained(u *UI, row messageSnap) {
 				})
 				plainTextButtonRetained(tk, "撤销压缩", func() {
 					sess, _ := u.messageByID(row.ID)
-					if sess == nil || br.muiCtx == nil {
+					if sess == nil || br.hostCtx == nil {
 						return
 					}
 					if err := u.App.UndoCompact(sess.ID, row.ID); err != nil {
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 							Title: "无法撤销压缩", Description: err.Error(),
-							Type: feedback.ToastError,
+							Type: hostui.ToastError,
 						})
 						return
 					}
-					feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+					hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 						Title:       "已撤销压缩",
 						Description: "原文已恢复，下一轮按恢复后的记录续接。",
-						Type:        feedback.ToastSuccess,
+						Type:        hostui.ToastSuccess,
 					})
 					br.inv()
 				})
@@ -1126,7 +1124,7 @@ func (br *transcriptBridge) compactCardRetained(u *UI, row messageSnap) {
 		})
 		if strings.TrimSpace(snap.Text) != "" {
 			markdownRetained(tk, snap.Text,
-				markdown.MarkdownProps{Variant: markdown.Chat})
+				markdownProps{Variant: markdownChat})
 		}
 		switch snap.State {
 		case app.CompactDone:
@@ -1150,13 +1148,13 @@ func (br *transcriptBridge) compactCardRetained(u *UI, row messageSnap) {
 			ui.Row().Children(func() {
 				plainTextButtonRetained(tk, "重新压缩", func() {
 					sess, _ := u.messageByID(row.ID)
-					if sess == nil || br.muiCtx == nil {
+					if sess == nil || br.hostCtx == nil {
 						return
 					}
 					if _, err := u.App.RunCompactCommand(sess.ID); err != nil {
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 							Title: "无法压缩", Description: err.Error(),
-							Type: feedback.ToastError,
+							Type: hostui.ToastError,
 						})
 					}
 					br.inv()
@@ -1199,13 +1197,13 @@ func (br *transcriptBridge) continueBannerRetained(u *UI, row messageSnap) {
 			if plan.Label != "" && !plan.Busy {
 				rkit.Button(tk, plan.Label, rkit.BtnPrimary, func() {
 					sess, _ := u.messageByID(row.ID)
-					if sess == nil || br.muiCtx == nil {
+					if sess == nil || br.hostCtx == nil {
 						return
 					}
 					if err := u.App.ExecuteContinue(sess.ID, row.ID); err != nil {
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 							Title: "无法继续", Description: err.Error(),
-							Type: feedback.ToastInfo,
+							Type: hostui.ToastInfo,
 						})
 					}
 					br.inv()
@@ -1230,10 +1228,10 @@ func (br *transcriptBridge) messageActionsRetained(u *UI, row messageSnap) {
 	tk := br.Tk
 	ui.Row().Style(s.Gap(design.SpaceXS), s.Align(s.Center)).Children(func() {
 		rkit.IconButton(tk, lucide.Copy(), "复制回复", false, func() {
-			if br.muiCtx != nil {
-				br.muiCtx.WriteClipboard(row.CopyText)
-				feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-					Title: "已复制到剪贴板", Type: feedback.ToastSuccess,
+			if br.hostCtx != nil {
+				br.hostCtx.WriteClipboard(row.CopyText)
+				hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+					Title: "已复制到剪贴板", Type: hostui.ToastSuccess,
 				})
 			}
 			br.inv()
@@ -1253,12 +1251,12 @@ func (br *transcriptBridge) messageActionsRetained(u *UI, row messageSnap) {
 					return
 				}
 				sess, _ := u.messageByID(row.ID)
-				if sess == nil || br.muiCtx == nil {
+				if sess == nil || br.hostCtx == nil {
 					return
 				}
 				u.App.DeleteMessage(sess, row.ID)
-				feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-					Title: "消息已删除", Type: feedback.ToastInfo,
+				hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+					Title: "消息已删除", Type: hostui.ToastInfo,
 				})
 				br.inv()
 			})

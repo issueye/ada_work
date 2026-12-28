@@ -4,11 +4,8 @@ package ui
 import (
 	"time"
 
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/form"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
-	components "ada_chat/internal/onevra"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -72,6 +69,14 @@ type UI struct {
 	// frameTk/sidebarOpenSignal 是帧同步信号(retained 壳绑定)。
 	frameTk           *ui.Signal[*theme.Tokens]
 	sidebarOpenSignal *ui.Signal[bool]
+	// hostCtx 是最近一帧的宿主上下文(retained 动作回调请求帧)。
+	hostCtx *hostui.Context
+	// routeSignal/slotIDsSignal/capsDrawerSignal/winWidthSignal
+	// 是帧同步信号,retained 布局绑定(见 root_build.go)。
+	routeSignal      *ui.Signal[string]
+	slotIDsSignal    *ui.Signal[string]
+	capsDrawerSignal *ui.Signal[bool]
+	winWidthSignal   *ui.Signal[float32]
 	// createMode 是侧栏顶部创建切换的当前模式(robot/agent,空=机器人):
 	// 左边按钮文案随它变(新建机器人/新建 AGENT),点击按此模式创建,
 	// 模式在创建时定性并固定到新机器人的主会话。
@@ -96,7 +101,7 @@ type UI struct {
 
 	chatMenu bool
 
-	settings *form.Form[app.Prefs]
+	settings *prefsForm[app.Prefs]
 	// settingsEditing/settingsEditErr 是独立设置窗的单项编辑态：一次只编辑
 	// 一个有「修改」按钮的设置项，点「保存」才提交该项，取消/关窗丢弃草稿。
 	// 其它立即生效项不进入全局待保存状态，修改即写盘并应用。
@@ -226,7 +231,7 @@ type UI struct {
 	collabRemoveUp    bool
 	collabRemoveID    int
 	collabRemoveNames []string
-	collabRemoveApply func(*mui.Context)
+	collabRemoveApply func(*hostui.Context)
 	collabDeleteUp    bool
 	collabDeleteID    int
 	// taskResolveExpanded 记录哪些任务卡的冲突/写集外逐文件裁决区被展开；
@@ -513,7 +518,7 @@ func New(a *app.App) *UI {
 		App:          a,
 		sidebarWidth: sidebarDefault,
 		sidebarOpen:  true,
-		settings:     form.New(a.Prefs),
+		settings:     newPrefsForm(a.Prefs),
 		botDraft:     app.Bot{Workspace: a.Workspace},
 		activeID:     a.ActiveID,
 		imageCache:   map[string]*ui.Bitmap{},
@@ -602,26 +607,44 @@ func (u *UI) SetPlugins(h *plugins.Host) {
 	}
 }
 
-// Root 是窗口的内容：每帧由 MyGo 调用，按状态重建。
-func (u *UI) Root(c *mui.Context) {
+// frame 是宿主帧:每帧折算快照推桥、处理快捷键、同步路由/
+// 槽位/抽屉信号;retained 布局见 root_build.go 的 build。
+func (u *UI) frame(c *hostui.Context) {
+	u.hostCtx = c
 	u.applyTheme(c)
-	tk := theme.TokensOf(c)
+	tk := theme.TokensOf(c.Beta())
 	u.syncFrameSignals(tk)
+	if w, _ := c.Size(); u.winWidthSig().Peek() != w {
+		u.winWidthSig().Set(w)
+	}
+	// 插件槽位成员信号:全部槽位 id 串,成员增删重建槽位子树。
+	if u.Plugins != nil {
+		ids := u.Plugins.AllSlotViewIDs()
+		if u.slotIDsSig().Peek() != ids {
+			u.slotIDsSig().Set(ids)
+		}
+	}
 	if u.standalonePet {
-		u.petWindowRoot(c, tk)
+		u.petWindowFrame(c, tk)
+		u.setRoute("pet")
 		return
 	}
 	if u.standalonePlugin != "" {
-		u.pluginWindowRoot(c, tk)
+		u.pluginWindowFrame(c, tk)
+		u.setRoute("pluginwin")
 		return
 	}
 	if u.standaloneSettings {
-		u.settingsWindowRoot(c, tk)
+		u.settingsWindowFrame(c, tk)
+		u.setRoute("settingswin")
 		return
+	}
+	if !c.Vibrancy() {
+		c.SetRootBackground(tk.BgLayout)
 	}
 	if u.settingsSavedPending {
 		u.settingsSavedPending = false
-		feedback.ShowToast(c, feedback.ToastProps{Title: "设置已保存", Type: feedback.ToastSuccess})
+		hostui.ShowToast(c, hostui.ToastProps{Title: "设置已保存", Type: hostui.ToastSuccess})
 	}
 	u.handleShortcuts(c)
 	// 插件:发布只读快照(服务线程不直接读 App)、外观切换时下发主题,
@@ -631,115 +654,103 @@ func (u *UI) Root(c *mui.Context) {
 		u.Plugins.SyncTheme(tk)
 		u.Plugins.SyncAsk()
 	}
-	page := mui.Column(c).Fill()
-	if !c.Vibrancy() {
-		page.Background(tk.BgLayout)
+	u.titleBar(c)
+	route := u.mainRoutePush(c, tk)
+	u.setRoute(route)
+	// 能力抽屉覆盖形态:非停靠且不在宿主页时显示。
+	drawer := !u.capsDocked(c) && !u.capsOnHostPage() && u.capsOpen && u.capsAvailable()
+	if route == "onboard" {
+		drawer = u.capsOpen && u.capsAvailable()
 	}
-	page.Children(func() {
-		u.titleBar(c)
-		if u.onboardActive {
-			// 引导页占满主区:此时还没有任何机器人/会话可看,侧栏是空的。
-			// 标题栏的齿轮仍能用:常规设置作为独立页替换引导内容，退出后回到引导。
-			if u.settingsPageOpen {
-				u.settingsPageView(c, tk)
-				u.appFooter(c, tk)
-				u.componentDialog(c, tk)
-				u.flushNotices(c)
-				return
-			}
-			if u.providerPageOpen {
-				u.providerPageView(c, tk)
-				u.appFooter(c, tk)
-				u.componentDialog(c, tk)
-				u.flushNotices(c)
-				return
-			}
-			u.onboardingPage(c, tk)
-			u.appFooter(c, tk)
-			u.capsDrawer(c)
-			u.componentDialog(c, tk)
-			u.flushNotices(c)
-			return
+	if u.capsDrawerSig().Peek() != drawer {
+		u.capsDrawerSig().Set(drawer)
+	}
+	if drawer || route == "chat-capsdock" {
+		u.capsPush(c, tk)
+	}
+	u.appFooter(c, tk)
+	u.componentDialog(c, tk)
+	u.renameDialog(c)
+	u.deleteDialog(c)
+	u.botDialog(c)
+	u.collabRemoveDialog(c)
+	u.collabDeleteDialog(c)
+	u.contextDialog(c)
+	u.botDeleteDialog(c)
+	u.skillAuditDialog(c)
+	u.settingsLeaveDialog(c)
+	u.logsDialog(c)
+	u.approvalDialog(c)
+	u.flushDeferredDialog(c)
+	u.flushNotices(c)
+	u.bgExecDialog(c)
+	u.inboxDialog(c)
+	u.subagentDrawer(c)
+	u.pluginDrawer(c)
+	u.pluginTray(c, tk)
+	u.imagePreview(c, tk)
+}
+
+// mainRoutePush 判定主区路由并推送该页快照,返回路由串。
+func (u *UI) mainRoutePush(c *hostui.Context, tk *theme.Tokens) string {
+	if u.onboardActive {
+		// 引导页占满主区:此时还没有机器人/会话可看,侧栏是空的。
+		// 标题栏齿轮仍能用:常规设置/供应商替换引导内容。
+		if u.settingsPageOpen {
+			u.settingsPageView(c, tk)
+			return "onboard-settings"
 		}
-		mui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(mui.Stretch).Children(func() {
-			// 常规设置独占标题栏以下的整个版面:对话侧栏暂时隐藏，由标题栏里的
-			// 「返回对话」应用配置并退出，而不是盖成模态框；退出后恢复原侧栏状态。
-			if u.settingsPageOpen {
-				u.settingsPageView(c, tk)
-				return
-			}
-			u.sidebar(c)
-			if u.providerPageOpen {
-				u.providerPageView(c, tk)
-				return
-			}
-			// 宿主自绘的整页优先于插件页:插件列表不能被别的插件盖掉。
-			if u.pluginListPage {
-				u.pluginListPageView(c)
-				return
-			}
-			if u.memoryPage {
-				u.memoryPageView(c, tk)
-				return
-			}
-			// 协作页和记忆/插件列表一样占主区，不盖成弹窗：侧栏仍能切换会话。
-			if u.collabPage {
-				u.collabPageView(c, tk)
-				return
-			}
-			if u.boardPage {
-				u.botBoardPageView(c, tk)
-				return
-			}
-			// 整页槽位:有插件占着 page.main 时,主区换它的页;否则是对话。
-			// 侧栏一直保留——用户要能随时切机器人/会话,而不是被锁在一页里。
-			if u.pluginPage(c) {
-				return
-			}
-			u.chatPanel(c)
-			// 宽屏能力栏是真实第三列：由主 Row 分配宽度，对话卡自动收窄。
-			if u.capsDocked(c) {
-				u.capsDock(c, tk)
-			}
-		})
-		// 普通/较窄窗口能力栏是带遮罩的覆盖侧页，位于普通内容之上、模态对话框
-		// 之下；宽屏已作为 Row 第三列停靠，不再重复绘制或铺遮罩。
-		if !u.capsDocked(c) && !u.capsOnHostPage() {
-			u.capsDrawer(c)
+		if u.providerPageOpen {
+			u.providerPageView(c, tk)
+			return "onboard-provider"
 		}
-		// 全局 footer 常驻窗口底部:只留桌面+ada 版本与五件同批状态。
-		u.appFooter(c, tk)
-		u.componentDialog(c, tk)
-		u.renameDialog(c)
-		u.deleteDialog(c)
-		u.botDialog(c)
-		u.collabRemoveDialog(c)
-		u.collabDeleteDialog(c)
-		u.contextDialog(c)
-		u.botDeleteDialog(c)
-		u.skillAuditDialog(c)
-		u.settingsLeaveDialog(c)
-		u.logsDialog(c)
-		u.approvalDialog(c)
-		u.flushDeferredDialog(c)
-		u.flushNotices(c)
-		u.bgExecDialog(c)
-		u.inboxDialog(c)
-		u.subagentDrawer(c)
-		// 插件抽屉:与子代理抽屉同一形态(右侧滑出、不铺遮罩)。
-		u.pluginDrawer(c)
-		// 左侧插件抽屉:所有插件集中在这里,原生导航里不再混入插件入口。
-		u.pluginTray(c, tk)
-		// 插件自绘弹窗:宿主只提供这层常驻画布,开合与内容都归插件。
-		u.pluginSlot(c, plugins.SlotDialogLayer)
-		// 图片预览盖在所有弹窗之上:它是对当前内容的一次性查看,不参与弹窗层级。
-		u.imagePreview(c, tk)
-		// 提示统一交给 Onevra Toasts 绘制;feedback.ShowToast 仍走 MyGo 的
-		// 同一队列,因此调用点不用关心外观。
-		// 提示在窗口顶部居中浮现（与标题栏同高的轻量浮层）：不压住输入卡底部
-		// 的发送区，也不遮挡页签行等高频操作区。
-		components.Toasts(c, components.ToastOptions{Placement: components.ToastTop})
-	})
+		u.onboardingPage(c, tk)
+		return "onboard"
+	}
+	// 常规设置独占标题栏以下整版:对话侧栏暂时隐藏。
+	if u.settingsPageOpen {
+		u.settingsPageView(c, tk)
+		return "settings"
+	}
+	u.sidebar(c)
+	if u.providerPageOpen {
+		u.providerPageView(c, tk)
+		return "provider"
+	}
+	// 宿主自绘整页优先于插件页:插件列表不能被别的插件盖掉。
+	if u.pluginListPage {
+		u.pluginListPageView(c)
+		return "pluginlist"
+	}
+	if u.memoryPage {
+		u.memoryPageView(c, tk)
+		return "memory"
+	}
+	if u.collabPage {
+		if u.App.BotByID(u.collabLeaderID) == nil {
+			u.collabPage = false
+		} else {
+			u.collabPageView(c, tk)
+			return "collab"
+		}
+	}
+	if u.boardPage {
+		if u.App.BotByID(u.boardBotID) == nil {
+			u.boardPage = false
+		} else {
+			u.botBoardPageView(c, tk)
+			return "board"
+		}
+	}
+	// 整页槽位:有插件占着 page.main 时主区换它的页;侧栏保留。
+	if owner := u.pluginPageOwner(); owner != "" {
+		return "pluginpage:" + owner
+	}
+	u.chatPanel(c)
+	if u.capsDocked(c) {
+		return "chat-capsdock"
+	}
+	return "chat"
 }
 
 // resetListIfSwitched 让列表在切换会话后从新的一头开始，不带着上一条对话的滚动位置。
@@ -757,10 +768,10 @@ func (u *UI) resetListIfSwitched() {
 }
 
 // applyTheme 按偏好的明暗模式切换主题;偏好为空时跟随系统。
-func (u *UI) applyTheme(c *mui.Context) {
+func (u *UI) applyTheme(c *hostui.Context) {
 	// 记下本次 SetTheme 之前由系统给出的明暗；固定皮肤随后会覆盖 c 的
 	// 外观，但设置页预览默认/双色包时仍需要真实的系统外观。
-	u.systemDark = theme.TokensOf(c).Dark
+	u.systemDark = theme.TokensOf(c.Beta()).Dark
 	cfg := design.ConfigForSkin(u.App.Prefs.Accent, u.App.Prefs.Skin)
 	// 单色皮肤包（只提供 light 或 dark 调色板）像 Bowel 一样固定外观；
 	// 双色包与默认 Onevra 继续跟随 Theme/系统。
@@ -774,6 +785,6 @@ func (u *UI) applyTheme(c *mui.Context) {
 	case "dark":
 		c.SetTheme(cfg.Theme(true))
 	default:
-		theme.Apply(c, cfg)
+		c.SetThemes(theme.Themes(cfg))
 	}
 }

@@ -1,11 +1,12 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"math"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -20,7 +21,7 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小A", Workspace: t.TempDir()}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	for _, gone := range []string{"导入机器人", "新建项目组", "添加机器人", "未分组"} {
 		if _, ok := tt.Find(gone); ok {
@@ -36,7 +37,7 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 	}
 	brandNames := 0
 	for _, n := range tt.AccessAll() {
-		if n.Role == mui.RoleText && n.Name == "A哒" && n.Bounds.X < 240 && n.Bounds.Y > float32(ui.TitleBarHeight) {
+		if n.Role == mygoui.RoleText && n.Name == "A哒" && n.Bounds.X < 240 && n.Bounds.Y > float32(ui.TitleBarHeight) {
 			brandNames++
 		}
 	}
@@ -47,11 +48,11 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 	if !ok {
 		t.Fatalf("应有新建操作切换按钮: %v", tt.AccessAll())
 	}
-	action, ok := tt.AccessByRole(mui.RoleButton, "新建机器人")
+	action, ok := tt.AccessByRole(mygoui.RoleButton, "新建机器人")
 	if !ok {
 		t.Fatal("切换按钮左边应有创建动作「新建机器人」")
 	}
-	sw, ok := tt.AccessByRole(mui.RoleSwitch, "创建模式：机器人模式，切换为 AGENT 模式")
+	sw, ok := tt.AccessByRole(mygoui.RoleSwitch, "创建模式：机器人模式，切换为 AGENT 模式")
 	if !ok {
 		t.Fatalf("新建区右边应有无文字 switch(可达性标签明示当前模式): %v", tt.AccessAll())
 	}
@@ -59,11 +60,11 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 		t.Fatalf("switch 应在创建动作右边: action=%+v switch=%+v", action.Bounds, sw.Bounds)
 	}
 	for _, gone := range []string{"切换为机器人", "切换为AGENT"} {
-		if _, ok := tt.AccessByRole(mui.RoleButton, gone); ok {
+		if _, ok := tt.AccessByRole(mygoui.RoleButton, gone); ok {
 			t.Fatalf("switch 不应再有文字分段按钮 %q", gone)
 		}
 	}
-	collapse, ok := tt.AccessByRole(mui.RoleButton, "全部收起")
+	collapse, ok := tt.AccessByRole(mygoui.RoleButton, "全部收起")
 	if !ok {
 		t.Fatal("找不到「全部收起」按钮")
 	}
@@ -78,7 +79,7 @@ func TestSidebarCreateUsesFloatingToolbar(t *testing.T) {
 		t.Fatalf("布局应为品牌行 → 新建工具条 → 搜索框: logo=%+v toolbar=%+v search=%+v", logo.Bounds, toolbar.Bounds, search.Bounds)
 	}
 	// 分组标题「机器人」:取搜索框下方那个。
-	var heading mui.Rect
+	var heading mygoui.Rect
 	ok = false
 	for _, n := range tt.AccessAll() {
 		if n.Name == "机器人" && n.Bounds.Y > search.Bounds.Y+search.Bounds.H {
@@ -112,14 +113,14 @@ func TestSidebarCreateOpensBotDialog(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
 	a.Draft = "测试"
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	if err := tt.Click("新建机器人"); err != nil {
 		t.Fatalf("点新建机器人失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleDialog, ""); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); !ok {
 		t.Fatal("应打开机器人弹窗")
 	}
 	for _, want := range []string{"角色模板", "创建", "取消"} {
@@ -134,21 +135,21 @@ func TestSidebarCreateOpensBotDialog(t *testing.T) {
 func TestSidebarCreateToggleSwitchesMode(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	if err := tt.Click("创建模式：机器人模式，切换为 AGENT 模式"); err != nil {
 		t.Fatalf("拨 switch 到 AGENT 失败: %v", err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleButton, "新建 AGENT"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "新建 AGENT"); !ok {
 		t.Fatalf("切到 AGENT 后左边应展示「新建 AGENT」: %v", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "新建机器人"); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "新建机器人"); ok {
 		t.Fatal("切到 AGENT 后左边不应再展示「新建机器人」")
 	}
 	shot(t, tt, "sidebar-create-agent.png")
-	narrow := mui.NewTester(u.Root, 700, 860)
+	narrow := hostui.NewTester(u.Root(), 700, 860)
 	narrow.Frame()
 	shot(t, narrow, "sidebar-create-agent-narrow.png")
 	if err := tt.Click("新建 AGENT"); err != nil {
@@ -170,7 +171,7 @@ func TestBotContextMenuSingleSideSession(t *testing.T) {
 		ExecMode: app.ExecModeRobot, Updated: time.Now()}}
 	a.ActiveID = 1
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	if err := tt.Click("创建模式：机器人模式，切换为 AGENT 模式"); err != nil {
 		t.Fatalf("拨 switch 到 AGENT 失败: %v", err)

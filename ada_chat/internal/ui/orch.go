@@ -5,9 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui/rkit"
@@ -66,13 +65,13 @@ func (u *UI) orchViews() []*orchView {
 	return out
 }
 
-// dialogExitDelay 是弹窗退场动画的上限（feedback.Modal 用 160ms 淡出）。
+// dialogExitDelay 是弹窗退场动画的上限（hostui.Modal 用 160ms 淡出）。
 // 关掉一个弹窗后要等它退场结束再打开下一个，否则退场动画会被打断。
 const dialogExitDelay = 200 * time.Millisecond
 
 // deferAfterDialogClose 把「打开下一个弹窗」排到当前弹窗退场之后：
 // 同一帧里关一个、开一个，正在淡出的弹窗会直接消失，新弹窗看起来像凭空闪出来。
-func (u *UI) deferAfterDialogClose(c *mui.Context, fn func()) {
+func (u *UI) deferAfterDialogClose(c *hostui.Context, fn func()) {
 	u.pendingDialog = fn
 	u.pendingDialogAt = c.Now().Add(dialogExitDelay)
 	c.After(dialogExitDelay)
@@ -80,7 +79,7 @@ func (u *UI) deferAfterDialogClose(c *mui.Context, fn func()) {
 
 // flushDeferredDialog 在排队的时刻执行弹窗动作；早到的帧什么都不做，
 // c.After 已经保证到点的帧会来。
-func (u *UI) flushDeferredDialog(c *mui.Context) {
+func (u *UI) flushDeferredDialog(c *hostui.Context) {
 	if u.pendingDialog == nil || c.Now().Before(u.pendingDialogAt) {
 		return
 	}
@@ -153,7 +152,7 @@ func (u *UI) ensureCollabDraft(leaderID int) {
 // collabPageView 把协作页画在主区右侧;它不是弹窗，侧栏保持可用。
 // 名单页含编排设置表单,任务板页签列任务与裁决。内容真保留式
 // (collab_retained.go),这里只留 pageFrame 壳与草稿装载。
-func (u *UI) collabPageView(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) collabPageView(c *hostui.Context, tk *theme.Tokens) {
 	leader := u.App.BotByID(u.collabLeaderID)
 	if leader == nil {
 		u.collabPage = false
@@ -163,14 +162,11 @@ func (u *UI) collabPageView(c *mui.Context, tk *theme.Tokens) {
 	u.ensureCollabDraft(leader.ID)
 	view := u.orchViewOf(leader.ID)
 	u.collabContentPush(c, tk, leader, view)
-	mui.Custom(c, "collab-page", func() {
-		u.pageFrameMount(u.collabBridge().Tk, func() { u.collabMount() })
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 // saveCollab 把名单页表单写回编排。移出有在途任务的成员会取消其任务,
 // 先走确认框(见 collabRemoveDialog),草稿留在页里不丢。
-func (u *UI) saveCollab(c *mui.Context, leader *app.Bot, view *orchView) {
+func (u *UI) saveCollab(c *hostui.Context, leader *app.Bot, view *orchView) {
 	u.collabErr = ""
 	if u.collabDraftMembers == nil {
 		u.collabDraftMembers = map[int]bool{}
@@ -196,7 +192,7 @@ func (u *UI) saveCollab(c *mui.Context, leader *app.Bot, view *orchView) {
 		CopyExclude: parseBotTaskCopyExcludeDraft(u.collabDraftCopyExclude), CopyExcludeSet: true,
 		CopyUseGitignore: &useGitignore,
 	}
-	apply := func(c *mui.Context) {
+	apply := func(c *hostui.Context) {
 		if _, err := u.App.SetOrchestration(leader.ID, in); err != nil {
 			u.collabErr = err.Error()
 			c.Invalidate()
@@ -205,9 +201,9 @@ func (u *UI) saveCollab(c *mui.Context, leader *app.Bot, view *orchView) {
 		created := view == nil
 		u.collabDraftLeaderID = 0 // 草稿按保存后的编排重装
 		if created {
-			feedback.ShowToast(c, feedback.ToastProps{Title: "协作已开启", Description: leader.Name, Type: feedback.ToastSuccess})
+			hostui.ShowToast(c, hostui.ToastProps{Title: "协作已开启", Description: leader.Name, Type: hostui.ToastSuccess})
 		} else {
-			feedback.ShowToast(c, feedback.ToastProps{Title: "协作已更新", Description: leader.Name, Type: feedback.ToastSuccess})
+			hostui.ShowToast(c, hostui.ToastProps{Title: "协作已更新", Description: leader.Name, Type: hostui.ToastSuccess})
 		}
 		c.Invalidate()
 	}
@@ -257,12 +253,12 @@ func parseBotTaskCopyExcludeDraft(draft string) []string {
 // collabRemoveDialog 确认「要移出的成员手上还有在途任务」:移出会取消这些任务。
 // 点「移出」才执行排队的保存动作;取消则回到协作页,草稿还在。
 // 真保留式壳(批 E 第三轮)。
-func (u *UI) collabRemoveDialog(c *mui.Context) {
+func (u *UI) collabRemoveDialog(c *hostui.Context) {
 	if u.collabRemoveApply == nil || u.App.OrchestrationOf(u.collabRemoveID) == nil {
 		u.collabRemoveUp = false
 	}
 	br := u.modalBridge("collab-remove")
-	u.modalRetained(c, "collab-remove", &u.collabRemoveUp, modalSpec{
+	u.modalPush(c, "collab-remove", &u.collabRemoveUp, modalSpec{
 		Title: "移出有在途任务的成员？", Width: 480, OkText: "移出", CancelText: "取消",
 		Body: strings.Join(u.collabRemoveNames, "、") + " 手上还有排队或进行中的任务。",
 	}, func() {
@@ -295,7 +291,7 @@ func (u *UI) collabRemoveDialog(c *mui.Context) {
 
 // collabDeleteDialog 确认删除协作:编排与名下任务清掉,机器人本身保留。
 // 真保留式壳(批 E 第三轮)。
-func (u *UI) collabDeleteDialog(c *mui.Context) {
+func (u *UI) collabDeleteDialog(c *hostui.Context) {
 	view := u.orchViewOf(u.collabDeleteID)
 	if view == nil {
 		u.collabDeleteUp = false
@@ -305,7 +301,7 @@ func (u *UI) collabDeleteDialog(c *mui.Context) {
 		body = "将删除「" + view.Name + "」的协作以及它名下的任务和任务会话。"
 	}
 	br := u.modalBridge("collab-delete")
-	u.modalRetained(c, "collab-delete", &u.collabDeleteUp, modalSpec{
+	u.modalPush(c, "collab-delete", &u.collabDeleteUp, modalSpec{
 		Title: "删除协作？", Width: 460, OkText: "删除", CancelText: "取消",
 		Body: body,
 	}, func() {
@@ -328,15 +324,15 @@ func (u *UI) collabDeleteDialog(c *mui.Context) {
 		}
 		if err := u.App.DeleteOrchestration(view.ID); err != nil {
 			u.collabDeleteUp = true
-			feedback.ShowToast(c, feedback.ToastProps{Title: "删除失败", Description: err.Error(), Type: feedback.ToastError})
+			hostui.ShowToast(c, hostui.ToastProps{Title: "删除失败", Description: err.Error(), Type: hostui.ToastError})
 			c.Invalidate()
 			return
 		}
 		u.collabDeleteUp = false
 		u.collabDeleteID = 0
 		u.collabDraftLeaderID = 0
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "协作已删除", Description: view.Name, Type: feedback.ToastSuccess,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "协作已删除", Description: view.Name, Type: hostui.ToastSuccess,
 		})
 		c.Invalidate()
 	}, func() {

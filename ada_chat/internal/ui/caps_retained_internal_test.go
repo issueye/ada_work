@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -32,7 +32,7 @@ func TestCapsRetainedBuildsOnce(t *testing.T) {
 	}
 	u := New(a)
 	u.capsOpen = true
-	tt := mui.NewTester(u.Root, 1500, 900)
+	tt := hostui.NewTester(u.Root(), 1500, 900)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

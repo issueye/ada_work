@@ -1,15 +1,16 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo"
@@ -22,7 +23,7 @@ import (
 // status, so bots stay distinguishable without a color picker.
 type botGlyph struct {
 	key, label, color string
-	svg               func() *mui.SVG
+	svg               func() *ui.SVG
 }
 
 var botGlyphs = []botGlyph{
@@ -60,20 +61,20 @@ var botAccentThemes = func() map[string][2]string {
 }()
 
 // botAccentColor 返回该机器人色在当前主题下的可读变体;未登记的自定义色原样使用。
-func botAccentColor(tk *theme.Tokens, color string) mui.Color {
+func botAccentColor(tk *theme.Tokens, color string) style.Color {
 	if color == "" {
 		color = botGlyphs[0].color
 	}
 	if pair, ok := botAccentThemes[strings.ToLower(color)]; ok {
 		if tk.Dark {
-			return mui.Hex(pair[1])
+			return style.Hex(pair[1])
 		}
-		return mui.Hex(pair[0])
+		return style.Hex(pair[0])
 	}
-	return mui.Hex(color)
+	return style.Hex(color)
 }
 
-func botGlyphSVG(key string) *mui.SVG {
+func botGlyphSVG(key string) *ui.SVG {
 	for _, g := range botGlyphs {
 		if g.key == key {
 			return g.svg()
@@ -100,26 +101,6 @@ func compactPath(path string) string {
 		return base
 	}
 	return parent + string(filepath.Separator) + base
-}
-
-// tintedBotAvatar 画细线图标,无色块底衬；机器人头像与无绑定
-// 会话的占位头像共用它，保证尺寸、圆角和图标比例完全相同。
-func tintedBotAvatar(c *mui.Context, icon *mui.SVG, accent, glyph mui.Color, size float32) {
-	_ = accent
-	mui.Row(c).Size(size, size).Shrink(0).Center().Children(func() {
-		mui.Icon(c, icon).FontSize(size * 0.72).TextColor(glyph)
-	})
-}
-
-// botAvatar 用机器人自选图标的身份色画头像，侧栏的行、对话与任务板共用它。
-func botAvatar(c *mui.Context, icon, color string, size float32) {
-	identity := botAccentColor(theme.TokensOf(c), color)
-	tintedBotAvatar(c, botGlyphSVG(icon), identity, identity, size)
-}
-
-// fallbackBotAvatar 是会话尚未绑定机器人或只读查看时的占位头像:灰色线稿。
-func fallbackBotAvatar(c *mui.Context, tk *theme.Tokens, size float32) {
-	tintedBotAvatar(c, lucide.Bot(), tk.TextSecondary, tk.TextSecondary, size)
 }
 
 const sessionIndent = 30
@@ -151,39 +132,39 @@ func botMenuInfo(b *app.Bot) chatplugins.BotInfo {
 }
 
 // newBotSession 新开一条对话并切过去；runtime 侧会为它建独立的 agent session。
-func (u *UI) newBotSession(c *mui.Context, b *app.Bot) {
+func (u *UI) newBotSession(c *hostui.Context, b *app.Bot) {
 	u.closeHostPages()
 	if _, err := u.App.NewBotSession(b.ID); err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "新建会话失败", Description: err.Error(), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "新建会话失败", Description: err.Error(), Type: hostui.ToastError,
 		})
 		return
 	}
 	u.App.StartBot(b.ID)
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "已新建会话", Description: b.Name, Type: feedback.ToastSuccess,
+	hostui.ShowToast(c, hostui.ToastProps{
+		Title: "已新建会话", Description: b.Name, Type: hostui.ToastSuccess,
 	})
 	c.Invalidate()
 }
 
 // newSideSessionMode 新开一条旁聊并切过去;不带主会话上下文。菜单不分
 // 类型,模式由调用方传侧栏新建 switch 的当前状态,toast 明示定性结果。
-func (u *UI) newSideSessionMode(c *mui.Context, b *app.Bot, mode string) {
+func (u *UI) newSideSessionMode(c *hostui.Context, b *app.Bot, mode string) {
 	u.closeHostPages()
 	if _, err := u.App.NewSideSessionMode(b.ID, mode); err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "新建旁聊失败", Description: err.Error(), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "新建旁聊失败", Description: err.Error(), Type: hostui.ToastError,
 		})
 		return
 	}
 	u.App.StartBot(b.ID)
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "已新建旁聊", Description: b.Name + " · " + execModeLabel(mode) + " · 不影响主会话", Type: feedback.ToastSuccess,
+	hostui.ShowToast(c, hostui.ToastProps{
+		Title: "已新建旁聊", Description: b.Name + " · " + execModeLabel(mode) + " · 不影响主会话", Type: hostui.ToastSuccess,
 	})
 	c.Invalidate()
 }
 
-func (u *UI) restartBot(c *mui.Context, b *app.Bot) {
+func (u *UI) restartBot(c *hostui.Context, b *app.Bot) {
 	if b.State == app.BotStarting {
 		return
 	}
@@ -191,8 +172,8 @@ func (u *UI) restartBot(c *mui.Context, b *app.Bot) {
 		u.App.StopBot(b.ID)
 	}
 	u.App.StartBot(b.ID)
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "机器人进程已重启", Description: b.Name, Type: feedback.ToastSuccess,
+	hostui.ShowToast(c, hostui.ToastProps{
+		Title: "机器人进程已重启", Description: b.Name, Type: hostui.ToastSuccess,
 	})
 }
 
@@ -254,7 +235,7 @@ func botStateLabel(s app.BotState) string {
 	}
 }
 
-func botStateColor(tk *theme.Tokens, s app.BotState) mui.Color {
+func botStateColor(tk *theme.Tokens, s app.BotState) style.Color {
 	switch s {
 	case app.BotStarting:
 		return tk.Warning
@@ -364,15 +345,15 @@ func (u *UI) openBotEdit(b *app.Bot) {
 // openOrchMemberDialog 在协作页里直接新建一名成员：保存时机器人记录与
 // 成员身份一次写成（见 App.CreateOrchMember）。新成员的常驻工作区默认
 // 用编排基准，之后可单独改。
-func (u *UI) openOrchMemberDialog(c *mui.Context, view *orchView) {
+func (u *UI) openOrchMemberDialog(c *hostui.Context, view *orchView) {
 	if view == nil {
 		return
 	}
 	if len(view.Members) >= app.MaxOrchMembers {
-		feedback.ShowToast(c, feedback.ToastProps{
+		hostui.ShowToast(c, hostui.ToastProps{
 			Title:       "编排名单已满",
 			Description: "每份编排最多 " + strconv.Itoa(app.MaxOrchMembers) + " 个成员",
-			Type:        feedback.ToastWarning,
+			Type:        hostui.ToastWarning,
 		})
 		return
 	}
@@ -399,7 +380,7 @@ func (u *UI) botThinkingHint(d *app.Bot) string {
 // ADA_BOT_PERMISSION,agent 装配前据此改沙箱模式与 fs 策略。
 var botPermissionOptions = []struct {
 	value, label, desc string
-	icon               func() *mui.SVG
+	icon               func() *ui.SVG
 }{
 	{app.PermissionReadOnly, "仅可查看", "可读文件与搜索；不能写文件，命令工具停用", lucide.Eye},
 	{app.PermissionWorkspace, "工作区修改", "仅可改工作目录及 .ada_tmp，命令沿用 preset", lucide.PenLine},

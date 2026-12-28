@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
 )
 
 // logsApp 造一个带日志文件的工作台并打开运行日志面板。
-func logsApp(t *testing.T) (*app.App, *mui.Tester) {
+func logsApp(t *testing.T) (*app.App, *hostui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 4, Name: "开发助手", Workspace: t.TempDir(), State: app.BotRunning}}
@@ -42,7 +42,7 @@ func logsApp(t *testing.T) (*app.App, *mui.Tester) {
 	}
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 860)
+	tt := hostui.NewTester(u.Root(), 1180, 860)
 	tt.Frame()
 
 	// 入口在左下角用户区的 Popover 里。

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -40,7 +40,7 @@ func mcpApp(t *testing.T) (*app.App, string) {
 
 // openMCPDialog 从侧栏底部的插件面板打开 MCP 整页(沿用旧 helper 名减少改动),
 // 插件页组件挂载后要等首帧把服务器与新增表单渲染出来。
-func openMCPDialog(t *testing.T, tt *mui.Tester) {
+func openMCPDialog(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	openPluginFromTray(t, tt, "MCP 服务")
 	waitText(t, tt, "新增服务器")
@@ -54,7 +54,7 @@ func TestMCPManagerIndependent(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 
 	// 常规设置只放偏好:不应再混入 MCP。
@@ -125,7 +125,7 @@ func TestMCPManagerAddAndSave(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	openMCPDialog(t, tt)
 	waitText(t, tt, "filesystem")

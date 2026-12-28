@@ -20,11 +20,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 )
 
-// Bridge 是 mui 帧与 retained 子树之间的桥:快照信号 + 令牌信号 +
-// 计数器。宿主数据不是信号源,mui 每帧把页面要读的全部数据折算成
+// Bridge 是 宿主帧与 retained 子树之间的桥:快照信号 + 令牌信号 +
+// 计数器。宿主数据不是信号源,宿主每帧把页面要读的全部数据折算成
 // 不可变快照 Push 过来;与上一份 DeepEqual 时不下发,子树零重跑。
 // 动作回调宿主原有方法,写完靠 Invalidate 触发下一帧快照推送——
 // 单向数据流,不双写(配方见 docs/mygo-retained-rewrite-recipe.md)。
@@ -44,7 +44,7 @@ func NewBridge[S any]() *Bridge[S] {
 		Snap: ui.NewSignalFunc[*S](nil, func(a, b *S) bool {
 			return reflect.DeepEqual(a, b)
 		}),
-		Tk: ui.NewSignalFunc[*theme.Tokens](nil, func(a, b *theme.Tokens) bool {
+		Tk: ui.NewSignalFunc[*theme.Tokens](theme.Light(), func(a, b *theme.Tokens) bool {
 			return reflect.DeepEqual(a, b)
 		}),
 	}

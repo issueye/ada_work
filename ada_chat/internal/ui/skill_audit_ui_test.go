@@ -9,19 +9,19 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
 )
 
-func auditUIApp(t *testing.T) (*app.App, *mui.Tester) {
+func auditUIApp(t *testing.T) (*app.App, *hostui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir(), State: app.BotRunning}}
 	a.Sessions[0].BotID = 1
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 860)
+	tt := hostui.NewTester(u.Root(), 1180, 860)
 	tt.Frame()
 	expandCaps(t, tt)
 	clickCapsTab(t, tt, "技能")

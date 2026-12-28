@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/memory"
@@ -39,7 +39,7 @@ func memoryPageFixture(t *testing.T) (*UI, *app.App) {
 // TestMemoryPageListsAndFilters 守住列表与筛选:三条都在,按作用域与关键词能缩小。
 func TestMemoryPageListsAndFilters(t *testing.T) {
 	u, _ := memoryPageFixture(t)
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	for _, want := range []string{"记忆", "3 条", "用户偏好中文回答", "项目代号是凤凰", "组约定:先写测试"} {
 		if !tt.HasText(want) {
@@ -72,7 +72,7 @@ func TestMemoryPageListsAndFilters(t *testing.T) {
 // TestMemoryPageDelete 守住删除:点垃圾桶 → 确认 → 记录消失、统计更新。
 func TestMemoryPageDelete(t *testing.T) {
 	u, a := memoryPageFixture(t)
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 
 	// 第一条(按更新时间倒序,最新是组记忆)删除。
@@ -103,7 +103,7 @@ func TestMemoryPageOpenFromMenu(t *testing.T) {
 	u, _ := memoryPageFixture(t)
 	u.memoryPage = false
 	u.userMenu = true
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	if err := tt.Click("记忆"); err != nil {
 		t.Fatalf("点记忆入口失败: %v", err)

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -30,7 +30,7 @@ func TestMainSideSidebarUI(t *testing.T) {
 		w, h   int
 		narrow bool
 	}{{"main-side-wide.png", 1280, 860, false}, {"main-side-narrow.png", 700, 860, true}} {
-		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
 		if _, ok := tt.Find("展开会话"); ok {
 			if err := tt.Click("展开会话"); err != nil {

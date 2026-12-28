@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 )
 
 // TestSettingsWindowAllCategoriesRender 渲染独立设置窗口全部分类的 1060×860
@@ -13,7 +13,7 @@ import (
 func TestSettingsWindowAllCategoriesRender(t *testing.T) {
 	_, a, _ := settingsApp(t)
 	sv := NewSettingsWindow(a)
-	tt := mui.NewTester(sv.Root, 1060, 860)
+	tt := hostui.NewTester(sv.Root(), 1060, 860)
 	for _, tc := range []struct {
 		tab  int
 		name string

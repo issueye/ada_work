@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -34,7 +34,7 @@ func TestCollabBoardGroupsTasksWithCards(t *testing.T) {
 	}
 	u := New(a)
 	u.openCollabPage(tm.LeaderID, collabTabBoard)
-	tt := mui.NewTester(u.Root, 1000, 800)
+	tt := hostui.NewTester(u.Root(), 1000, 800)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -91,7 +91,7 @@ func TestTaskBoardResolveSection(t *testing.T) {
 	a.Tasks = []*app.BotTask{task}
 	u := New(a)
 	u.openCollabPage(tm.LeaderID, collabTabBoard)
-	tt := mui.NewTester(u.Root, 1000, 800)
+	tt := hostui.NewTester(u.Root(), 1000, 800)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

@@ -1,9 +1,9 @@
 package ui
 
-// markdown/mermaid 真保留式入口(批 E 第二轮):与 mui 版 markdownView
+// markdown/mermaid 真保留式入口(批 E 第二轮):与 旧版 markdownView
 // 共用切分(splitMermaid)、主题映射(markdownThemeFor)与排版缓存
 // (layoutMermaid),只换挂载形态——retained 子树里直接建 mygo
-// markdown.View/limumygo.View,不再经 mui 描述+Custom。mui 版随
+// markdown.View/limumygo.View,不再经 旧描述+Custom。旧版随
 // 对话区迁移整删,本文件是终点形态。
 //
 // 主题:Options.Theme 在构建时按令牌定格,令牌信号变化(换肤/明暗)
@@ -21,13 +21,12 @@ import (
 	"github.com/firede/limu/limumygo"
 	limustyle "github.com/firede/limu/style"
 
-	"ada_chat/internal/lobe/markdown"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
 // markdownRetained 画一段静态 Markdown(含 mermaid 围栏切分)。
-func markdownRetained(tk *ui.Signal[*theme.Tokens], src string, p markdown.MarkdownProps) {
+func markdownRetained(tk *ui.Signal[*theme.Tokens], src string, p markdownProps) {
 	segs := splitMermaid(src)
 	if len(segs) == 1 && segs[0].mermaid != "" {
 		mermaidRetained(tk, segs[0].mermaid)
@@ -48,7 +47,7 @@ func markdownRetained(tk *ui.Signal[*theme.Tokens], src string, p markdown.Markd
 	})
 }
 
-func markdownSegmentRetained(tk *ui.Signal[*theme.Tokens], src string, p markdown.MarkdownProps) {
+func markdownSegmentRetained(tk *ui.Signal[*theme.Tokens], src string, p markdownProps) {
 	ui.DynamicOn(func() string {
 		return fmt.Sprintf("%p", tk.Get())
 	}, func(string) {
@@ -72,8 +71,8 @@ func markdownSegmentRetained(tk *ui.Signal[*theme.Tokens], src string, p markdow
 
 // markdownStreamRetained 是流式正文:源与完成态都是信号,mygo
 // markdown.Stream 内部增量揭示,不重建元素。mermaid 围栏在流式
-// 期间不切分(同 mui 版口径,收尾后由静态入口切图)。
-func markdownStreamRetained(tk *ui.Signal[*theme.Tokens], src *ui.Signal[string], done *ui.Signal[bool], p markdown.MarkdownProps) {
+// 期间不切分(同 旧版口径,收尾后由静态入口切图)。
+func markdownStreamRetained(tk *ui.Signal[*theme.Tokens], src *ui.Signal[string], done *ui.Signal[bool], p markdownProps) {
 	ui.DynamicOn(func() string {
 		return fmt.Sprintf("%p", tk.Get())
 	}, func(string) {
@@ -116,7 +115,7 @@ func mermaidRetained(tk *ui.Signal[*theme.Tokens], src string) {
 			sc, err := layoutMermaid(src, width-8)
 			if err != nil {
 				markdownSegmentRetained(tk, "```mermaid\n"+src+"\n```",
-					markdown.MarkdownProps{Variant: markdown.Chat})
+					markdownProps{Variant: markdownChat})
 				ui.Text("图表无法解析: "+err.Error()).Style(
 					s.FontSize(fontCaption),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Error }))

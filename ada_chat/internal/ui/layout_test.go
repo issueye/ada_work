@@ -5,7 +5,7 @@ package ui_test
 import (
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -20,7 +20,7 @@ func TestDialogLayerKeepsPageHeight(t *testing.T) {
 	a.Sessions[0].BotID = 1
 	u := ui.New(a)
 	u.SetPlugins(todoHost(t, a))
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	r, ok := tt.Find("发送")
 	if !ok {

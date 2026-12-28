@@ -5,10 +5,11 @@ package ui_test
 // (框下整行用量已整删);宽/窄两档截图核对不挤叠。
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -57,7 +58,7 @@ func TestThinkingContextHintWideNarrow(t *testing.T) {
 		h := todoHost(t, a)
 		u := ui.New(a)
 		u.SetPlugins(h)
-		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
 		// 行内提示:占用量 + 建议 + 一键新开,不弹窗。
 		waitText(t, tt, "上下文已用 193K / 1M(19%),新任务建议新开会话(旧会话保留),或摘要压缩当前会话继续;继续发送也可以,自动压缩按模型阈值触发。")
@@ -70,7 +71,7 @@ func TestThinkingContextHintWideNarrow(t *testing.T) {
 			t.Fatalf("%s 框下整行用量应已删除: %v", tc.name, tt.Texts())
 		}
 		waitText(t, tt, "已完成 · 用时 48 分钟 · 思考约 47 分钟(97%) · 1 个工具")
-		if _, ok := tt.AccessByRole(mui.RoleDialog, ""); ok {
+		if _, ok := tt.AccessByRole(mygoui.RoleDialog, ""); ok {
 			t.Fatalf("%s 上下文提示不应弹窗", tc.name)
 		}
 		shot(t, tt, tc.name)
@@ -82,7 +83,7 @@ func TestContextHintDismissAndNewSession(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	waitText(t, tt, "上下文已用 193K / 1M(19%),新任务建议新开会话(旧会话保留),或摘要压缩当前会话继续;继续发送也可以,自动压缩按模型阈值触发。")
 
@@ -130,7 +131,7 @@ func TestContextHintHiddenBelowThreshold(t *testing.T) {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()

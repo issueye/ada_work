@@ -1,7 +1,7 @@
 package ui
 
 // 常规设置页真保留式(批 E 第三轮):onevra Settings 壳 + form
-// 字段行 + 各分类控件全部脱 mui。目录元数据(分类/分组/条目/
+// 字段行 + 各分类控件全部脱旧对账。目录元数据(分类/分组/条目/
 // 关键词)仍由 settings_pane.go/settings_env.go 声明,每帧折算
 // 进快照;控件按条目 ID 分发构建,值读写宿主草稿(form.Values
 // 与辅助草稿),校验错误经快照 Errors 展示在条目下。独立窗单项
@@ -17,9 +17,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 	"ada_chat/internal/plugins"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -86,7 +86,7 @@ type settingsSnapshot struct {
 
 type settingsBridge struct {
 	*rkit.Bridge[settingsSnapshot]
-	muiCtx *mui.Context
+	hostCtx *hostui.Context
 }
 
 func (u *UI) settingsBridge() *settingsBridge {
@@ -98,7 +98,7 @@ func (u *UI) settingsBridge() *settingsBridge {
 
 func (br *settingsBridge) snap() *settingsSnapshot { return br.Snap.Get() }
 
-func (u *UI) settingsSnapshotOf(c *mui.Context) *settingsSnapshot {
+func (u *UI) settingsSnapshotOf(c *hostui.Context) *settingsSnapshot {
 	f := u.settings
 	width, _ := c.Size()
 	snap := &settingsSnapshot{
@@ -202,16 +202,12 @@ func (u *UI) settingsErrors() map[string]string {
 	return out
 }
 
-// settingsContentView 在 mui 帧里推送快照并挂 retained 子树;
+// settingsContentView 在 宿主帧里推送快照并挂 retained 子树;
 // 独立窗立即生效项在本帧绘制后 flush(旧口径)。
-func (u *UI) settingsContentView(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) settingsContentView(c *hostui.Context, tk *theme.Tokens) {
 	br := u.settingsBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.settingsSnapshotOf(c), tk)
-	mui.Custom(c, "settings-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).FillWidth().MinWidth(0).MinHeight(0)
 	if u.standaloneSettings {
 		u.flushImmediateSettings(c)
 	}
@@ -244,7 +240,7 @@ func settingsCatIcon(key string) *ui.SVG {
 func (br *settingsBridge) view(u *UI) {
 	tk := br.Tk
 	// 根可聚焦:正文按分类重建时被卸载控件的焦点落回这里,
-	// Esc 等全局快捷键才能继续冒泡到 mui 根收集(否则焦点
+	// Esc 等全局快捷键才能继续冒泡到 旧对账 根收集(否则焦点
 	// 悬空,按键无处投递)。
 	ui.Column().Focusable().Style(s.Grow(1), s.MinHeight(0),
 		s.MinWidth(0), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -277,7 +273,7 @@ func (br *settingsBridge) viewBody(u *UI, tk *ui.Signal[*theme.Tokens]) {
 
 func (br *settingsBridge) nav(u *UI, narrow bool) {
 	tk := br.Tk
-	inv := func() { br.muiCtx.Invalidate() }
+	inv := func() { br.hostCtx.Invalidate() }
 	query := newDraftField("", func() string {
 		if v := br.snap(); v != nil {
 			return v.Query
@@ -321,7 +317,7 @@ func (br *settingsBridge) nav(u *UI, narrow bool) {
 
 func (br *settingsBridge) navRows(u *UI) {
 	tk := br.Tk
-	inv := func() { br.muiCtx.Invalidate() }
+	inv := func() { br.hostCtx.Invalidate() }
 	type navRow struct {
 		Key, Section, CatID, Title, Icon string
 		Selected                         bool
@@ -390,7 +386,7 @@ func (br *settingsBridge) navRows(u *UI) {
 // 下拉选其它分类,切分类清搜索词(旧 onevra 窄屏口径)。
 func (br *settingsBridge) narrowCatSelect(u *UI) {
 	tk := br.Tk
-	inv := func() { br.muiCtx.Invalidate() }
+	inv := func() { br.hostCtx.Invalidate() }
 	ui.DynamicOn(func() string {
 		v := br.snap()
 		if v == nil {

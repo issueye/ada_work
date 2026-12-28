@@ -15,8 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/feedback"
+	"ada_chat/internal/hostui"
 )
 
 // onboardSteps 是引导的总步数(数据与目录 / Agent / 供应商 / 确认)。
@@ -84,7 +83,7 @@ var onboardTitles = [onboardSteps]string{
 }
 
 // onboardAdvance 校验当前这一步,通过才进入下一步。校验失败的文案留在页面上。
-func (u *UI) onboardAdvance(c *mui.Context) {
+func (u *UI) onboardAdvance(c *hostui.Context) {
 	var err error
 	switch u.onboardStep {
 	case 0:
@@ -125,7 +124,7 @@ func providerLabel(v string) string {
 
 // finishOnboarding 校验并写回偏好。目录不存在的默认路径会被建出来(引导页就是
 // 把「默认值」落成明确配置),但用户手填的路径必须真实存在,不能凭空创建。
-func (u *UI) finishOnboarding(c *mui.Context) {
+func (u *UI) finishOnboarding(c *hostui.Context) {
 	d := u.onboard
 	u.onboardErr = ""
 	if err := u.checkOnboardDirs(&d); err != nil {
@@ -163,17 +162,17 @@ func (u *UI) finishOnboarding(c *mui.Context) {
 	u.onboardActive = false
 	u.settings.ResetTo(u.App.Prefs)
 	// 引导只落配置:不建机器人,空工作台交给用户自己开始。
-	feedback.ShowToast(c, feedback.ToastProps{Title: "设置完成", Description: "目录、agent 与供应商都已保存;需要时可在设置里再改。", Type: feedback.ToastSuccess})
+	hostui.ShowToast(c, hostui.ToastProps{Title: "设置完成", Description: "目录、agent 与供应商都已保存;需要时可在设置里再改。", Type: hostui.ToastSuccess})
 }
 
 // skipOnboarding 跳过:只记「问过了」,不改任何配置;设置页仍能重新打开引导。
-func (u *UI) skipOnboarding(c *mui.Context) {
+func (u *UI) skipOnboarding(c *hostui.Context) {
 	p := u.App.Prefs
 	p.Onboarded = true
 	u.App.Prefs = p
 	_ = u.App.SavePrefs()
 	u.onboardActive = false
-	feedback.ShowToast(c, feedback.ToastProps{Title: "已跳过引导", Description: "可以在设置 → 常规设置里重新运行设置向导。", Type: feedback.ToastInfo})
+	hostui.ShowToast(c, hostui.ToastProps{Title: "已跳过引导", Description: "可以在设置 → 常规设置里重新运行设置向导。", Type: hostui.ToastInfo})
 }
 
 // checkOnboardDirs 校验两个目录:空值跟随默认(不建也不写),非空必须是绝对路径;

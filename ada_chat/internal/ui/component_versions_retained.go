@@ -1,8 +1,8 @@
 package ui
 
 // 全局 footer + 版本检测弹窗真保留式内容(批 E,第三轮壳随
-// modalRetained 脱 mui);footer 整行与弹窗明细走同一桥快照。关于页的 componentRow
-// mui 版随设置页批次一起迁,暂保留。
+// modalPush 脱旧对账);footer 整行与弹窗明细走同一桥快照。关于页的 componentRow
+// 旧版随设置页批次一起迁,暂保留。
 
 import (
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -11,8 +11,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -38,7 +38,7 @@ type compRowItem struct {
 
 type compBridge struct {
 	*rkit.Bridge[compSnapshot]
-	muiCtx    *mui.Context
+	hostCtx   *hostui.Context
 	rowBuilds int
 }
 
@@ -93,23 +93,19 @@ func (u *UI) compSnapshotOf() *compSnapshot {
 	return snap
 }
 
-// appFooter 是常驻窗口底部的全局 footer(mui 每帧调用推快照)。
-func (u *UI) appFooter(c *mui.Context, tk *theme.Tokens) {
+// appFooter 是常驻窗口底部的全局 footer(宿主每帧调用推快照)。
+func (u *UI) appFooter(c *hostui.Context, tk *theme.Tokens) {
 	u.ensureComponentProbe(false)
 	br := u.compBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.compSnapshotOf(), tk)
-	mui.Custom(c, "app-footer-retained", func() {
-		br.Builds++
-		br.footerView(u)
-	}).FillWidth().Shrink(0)
 }
 
 func (br *compBridge) footerView(u *UI) {
 	tk := br.Tk
 	ui.ButtonBase().Label("版本检测详情").OnClick(func() {
 		u.compDialogUp = true
-		br.muiCtx.Invalidate()
+		br.hostCtx.Invalidate()
 	}).Style(
 		s.Direction(s.Horizontal), s.Width(s.Fill), s.NoShrink(true),
 		s.Padding(style.Pad(spaceSM, space2XL)), s.Gap(spaceLG), s.Align(s.Center),
@@ -169,16 +165,16 @@ func (br *compBridge) footerView(u *UI) {
 
 // compDialogContentPush 在弹窗开着时每帧折算快照推桥;
 // 正文构建归保留式弹窗壳打开时调用(批 E 第三轮)。
-func (u *UI) compDialogContentPush(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) compDialogContentPush(c *hostui.Context, tk *theme.Tokens) {
 	br := u.compBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.compSnapshotOf(), tk)
 }
 
 func (br *compBridge) dialogView(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill)).Children(func() {
-		ui.Text("五件套应同批换新:ada_chat / ada / ada_pty / computer_use / ada_index 与 plugins/ 一起替换。" +
+		ui.Text("五件套应同批换新:ada_chat / ada / ada_pty / computer_use / ada_index 与 plugins/ 一起替换。"+
 			"agent-loop 等 Go 内置插件编译在 ada 运行时里,只换桌面与 plugins 时机器人仍跑旧运行时,修复不生效。").
 			Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
@@ -242,12 +238,12 @@ func (br *compBridge) dialogView(u *UI) {
 				ui.Icon(lucide.TriangleAlert()).Style(s.Width(13), s.Height(13),
 					s.NoShrink(true),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Error }))
-				ui.Text(issue + "。换新后需重启机器人进程,已连接的旧进程不会自动切换。").
+				ui.Text(issue+"。换新后需重启机器人进程,已连接的旧进程不会自动切换。").
 					Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Error }))
 			})
 		})
-		ui.Text("换新指引:退出桌面,把新包的五件 exe 与 plugins/ 覆盖到同一目录(ada 路径若在设置里改过,以设置→Agent 路径为准),再重新启动桌面与机器人。" +
+		ui.Text("换新指引:退出桌面,把新包的五件 exe 与 plugins/ 覆盖到同一目录(ada 路径若在设置里改过,以设置→Agent 路径为准),再重新启动桌面与机器人。"+
 			"若机器人连的是远程运行时,本地 ada 缺失可忽略,以能力抽屉的 hello 核对为准。").
 			Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
@@ -263,13 +259,13 @@ func (br *compBridge) dialogView(u *UI) {
 				rkit.Button(tk, label, rkit.BtnOutline, func() {
 					if !u.compProbing {
 						u.ensureComponentProbe(true)
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 					}
 				})
 			})
 			rkit.Button(tk, "关闭", rkit.BtnOutline, func() {
 				u.compDialogUp = false
-				br.muiCtx.Invalidate()
+				br.hostCtx.Invalidate()
 			})
 		})
 	})

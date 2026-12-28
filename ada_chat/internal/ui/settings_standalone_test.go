@@ -2,13 +2,14 @@ package ui
 
 import (
 	"encoding/json"
+	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -26,7 +27,7 @@ func TestStandaloneImmediateSwitchesPersistWithoutGlobalSave(t *testing.T) {
 	live, saved := 0, 0
 	sv.SetSettingsLiveApplied(func() { live++ })
 	sv.SetSettingsApplied(func() { saved++ })
-	tt := mui.NewTester(sv.Root, 1060, 1020)
+	tt := hostui.NewTester(sv.Root(), 1060, 1020)
 	tt.Frame()
 	tt.Frame()
 
@@ -39,7 +40,7 @@ func TestStandaloneImmediateSwitchesPersistWithoutGlobalSave(t *testing.T) {
 	}
 	clickSwitch := func(label string) {
 		t.Helper()
-		sw, ok := tt.AccessByRole(mui.RoleSwitch, label)
+		sw, ok := tt.AccessByRole(ui.RoleSwitch, label)
 		if !ok {
 			t.Fatalf("找不到开关 %q: %v", label, tt.AccessAll())
 		}
@@ -196,7 +197,7 @@ func TestStandaloneExplicitEditsCommitOnlySelectedItem(t *testing.T) {
 			live, saved := 0, 0
 			sv.SetSettingsLiveApplied(func() { live++ })
 			sv.SetSettingsApplied(func() { saved++ })
-			tt := mui.NewTester(sv.Root, 1060, 1120)
+			tt := hostui.NewTester(sv.Root(), 1060, 1120)
 			tt.Frame()
 			tt.Frame()
 			sv.beginSettingsEdit(nil, c.id)
@@ -206,7 +207,7 @@ func TestStandaloneExplicitEditsCommitOnlySelectedItem(t *testing.T) {
 				// 文档截图用简洁示例路径；随后恢复本用例真实存在的临时文件再保存。
 				validRows := append([]app.EnvPath(nil), sv.envPathRows...)
 				sv.envPathRows = []app.EnvPath{{Command: "node", Path: `C:\Tools\node.exe`}}
-				compact := mui.NewTester(sv.Root, 1060, 860)
+				compact := hostui.NewTester(sv.Root(), 1060, 860)
 				compact.Frame()
 				compact.Frame()
 				shotSettings(t, compact, "settings-window-edit-env.png")
@@ -216,7 +217,7 @@ func TestStandaloneExplicitEditsCommitOnlySelectedItem(t *testing.T) {
 			if sv.settingsEditing != c.id {
 				t.Fatalf("应进入 %s 的编辑态: %q", c.name, sv.settingsEditing)
 			}
-			if _, ok := tt.AccessByRole(mui.RoleButton, "保存"); !ok {
+			if _, ok := tt.AccessByRole(ui.RoleButton, "保存"); !ok {
 				t.Fatalf("%s 编辑态应显示保存按钮: %v", c.name, tt.Texts())
 			}
 			// 模拟编辑期间外部入口写入共享偏好：单项保存始终基于当前 App 补丁，
@@ -283,7 +284,7 @@ func TestStandaloneExplicitEditsRejectInvalidDraftInPlace(t *testing.T) {
 			sv.settingsTab = c.tab
 			saved := 0
 			sv.SetSettingsApplied(func() { saved++ })
-			tt := mui.NewTester(sv.Root, 1060, 1120)
+			tt := hostui.NewTester(sv.Root(), 1060, 1120)
 			tt.Frame()
 			sv.beginSettingsEdit(nil, c.id)
 			c.prepare(sv)
@@ -324,7 +325,7 @@ func TestStandaloneOnlyOneExplicitItemEditsAtATime(t *testing.T) {
 	_, a, _ := settingsApp(t)
 	sv := NewSettingsWindow(a)
 	sv.settingsTab = settingsTabAgent
-	tt := mui.NewTester(sv.Root, 1060, 900)
+	tt := hostui.NewTester(sv.Root(), 1060, 900)
 	tt.Frame()
 	tt.Frame()
 	if err := tt.Click("修改Agent 路径"); err != nil {
@@ -334,7 +335,7 @@ func TestStandaloneOnlyOneExplicitItemEditsAtATime(t *testing.T) {
 	if sv.settingsEditing != editRuntimePath {
 		t.Fatalf("当前编辑项=%q want %q", sv.settingsEditing, editRuntimePath)
 	}
-	other, ok := tt.AccessByRole(mui.RoleButton, "修改Agent preset")
+	other, ok := tt.AccessByRole(ui.RoleButton, "修改Agent preset")
 	if !ok {
 		t.Fatalf("其它设置项应保留修改按钮: %v", tt.AccessAll())
 	}

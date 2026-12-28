@@ -9,11 +9,12 @@ package ui
 // 汇报用量行,不再在框下/footer 重复。
 
 import (
+	"github.com/egoist/mygo/style"
 	"strconv"
 	"strings"
 
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"ada_chat/internal/app"
 )
@@ -107,12 +108,12 @@ func footerVersionText(name, version, commit string) string {
 
 // componentDialog 是版本详情单层弹窗壳:明细真保留式(见
 // component_versions_retained.go)。弹窗深度 1,不再叠确认框。
-func (u *UI) componentDialog(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) componentDialog(c *hostui.Context, tk *theme.Tokens) {
 	if u.compDialogUp {
 		u.ensureComponentProbe(false)
 		u.compDialogContentPush(c, tk)
 	}
-	u.modalRetained(c, "component-versions", &u.compDialogUp, modalSpec{
+	u.modalPush(c, "component-versions", &u.compDialogUp, modalSpec{
 		Title: "版本检测", Width: 560, NoFooter: true,
 	}, func() {
 		br := u.compBridge()
@@ -121,31 +122,6 @@ func (u *UI) componentDialog(c *mui.Context, tk *theme.Tokens) {
 	}, nil, func() {
 		u.compDialogUp = false
 		c.Invalidate()
-	})
-}
-
-// componentRow 是详情/关于页共用的一件组件行:名称、版本、提交、
-// 构建时间、状态(同批绿、不一致/缺失/未报告红、dev 灰)。
-func componentRow(c *mui.Context, tk *theme.Tokens, comp app.ComponentVersion) {
-	mui.Column(c).Gap(spaceXS).Children(func() {
-		mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, comp.Label).FontSize(fontLabel).FontWeight(500).
-				TextColor(tk.Text).SingleLine().Grow(1).Basis(0).MinWidth(0)
-			mui.Text(c, componentValueText(comp)).FontSize(fontCaption).
-				TextColor(tk.TextSecondary).SingleLine()
-			mui.Text(c, comp.Status.Label()).FontSize(fontCaption).
-				TextColor(componentStatusColor(tk, comp.Status)).SingleLine().Shrink(0)
-		})
-		if comp.Detail != "" || comp.Path != "" {
-			detail := comp.Detail
-			if comp.Path != "" {
-				if detail != "" {
-					detail += " · "
-				}
-				detail += comp.Path
-			}
-			mui.Text(c, detail).FontSize(11).TextColor(tk.TextTertiary)
-		}
 	})
 }
 
@@ -166,7 +142,7 @@ func componentValueText(comp app.ComponentVersion) string {
 	return s
 }
 
-func componentStatusColor(tk *theme.Tokens, s app.ComponentStatus) mui.Color {
+func componentStatusColor(tk *theme.Tokens, s app.ComponentStatus) style.Color {
 	switch {
 	case s == app.ComponentOK:
 		return tk.Success

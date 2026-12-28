@@ -1,12 +1,13 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"ada_chat/internal/hostui"
 	"github.com/egoist/mygo/transfer"
-	mui "ada_chat/internal/mui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -31,7 +32,7 @@ func TestComposerPasteImage(t *testing.T) {
 	a.Draft = "看图"
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 780)
+	tt := hostui.NewTester(u.Root(), 1180, 780)
 	tt.Frame()
 
 	src := filepath.Join(t.TempDir(), "shot.png")
@@ -41,7 +42,7 @@ func TestComposerPasteImage(t *testing.T) {
 	if err := tt.Click("给 小张 发消息"); err != nil {
 		t.Fatalf("点输入框失败: %v", err)
 	}
-	tt.Key(mui.Cmd, mui.KeyV)
+	tt.Key(mygoui.Cmd, mygoui.KeyV)
 	tt.Frame()
 
 	if len(a.DraftImages) != 1 {
@@ -57,7 +58,7 @@ func TestComposerPasteImage(t *testing.T) {
 
 	// 连粘两次同一张图:内容哈希去重,但仍是两个附件(与选择文件一致)。
 	// 这里不重新点输入框:粘贴出缩略图之后,焦点与光标应留在原处。
-	tt.Key(mui.Cmd, mui.KeyV)
+	tt.Key(mygoui.Cmd, mygoui.KeyV)
 	tt.Frame()
 	if len(a.DraftImages) != 2 {
 		t.Fatalf("再粘贴一次应再加一张附件,实际 %d 张", len(a.DraftImages))
@@ -82,14 +83,14 @@ func TestComposerPasteImage(t *testing.T) {
 func TestComposerPasteText(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 780)
+	tt := hostui.NewTester(u.Root(), 1180, 780)
 	tt.Frame()
 
 	tt.SetClipboard("粘来的文字")
 	if err := tt.Click("给 机器人 发消息"); err != nil {
 		t.Fatalf("点输入框失败: %v", err)
 	}
-	tt.Key(mui.Cmd, mui.KeyV)
+	tt.Key(mygoui.Cmd, mygoui.KeyV)
 	tt.Frame()
 
 	if a.Draft != "粘来的文字" {
@@ -105,7 +106,7 @@ func TestComposerPasteText(t *testing.T) {
 func TestComposerPasteTextWithImage(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 780)
+	tt := hostui.NewTester(u.Root(), 1180, 780)
 	tt.Frame()
 
 	src := filepath.Join(t.TempDir(), "shot.png")
@@ -122,7 +123,7 @@ func TestComposerPasteTextWithImage(t *testing.T) {
 	if err := tt.Click("给 机器人 发消息"); err != nil {
 		t.Fatalf("点输入框失败: %v", err)
 	}
-	tt.Key(mui.Cmd, mui.KeyV)
+	tt.Key(mygoui.Cmd, mygoui.KeyV)
 	tt.Frame()
 
 	if a.Draft != "图片说明" {
@@ -138,7 +139,7 @@ func TestComposerPasteTextWithImage(t *testing.T) {
 func TestComposerPasteImageFile(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 780)
+	tt := hostui.NewTester(u.Root(), 1180, 780)
 	tt.Frame()
 
 	src := filepath.Join(t.TempDir(), "shot.png")
@@ -152,7 +153,7 @@ func TestComposerPasteImageFile(t *testing.T) {
 	if err := tt.Click("给 机器人 发消息"); err != nil {
 		t.Fatalf("点输入框失败: %v", err)
 	}
-	tt.Key(mui.Cmd, mui.KeyV)
+	tt.Key(mygoui.Cmd, mygoui.KeyV)
 	tt.Frame()
 
 	if len(a.DraftImages) != 1 {

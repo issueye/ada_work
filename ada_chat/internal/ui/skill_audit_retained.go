@@ -1,7 +1,7 @@
 package ui
 
-// 技能自检对话框真保留式内容(批 E,第三轮壳随 modalRetained 脱 mui);
-// 报告/发现/处理/归档走快照+For。设置页摘要 mui 版随设置批次迁。
+// 技能自检对话框真保留式内容(批 E,第三轮壳随 modalPush 脱旧对账);
+// 报告/发现/处理/归档走快照+For。设置页摘要 旧版随设置批次迁。
 
 import (
 	"strconv"
@@ -13,9 +13,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -61,7 +60,7 @@ type skillArchiveItem struct {
 
 type skillAuditBridge struct {
 	*rkit.Bridge[skillAuditSnapshot]
-	muiCtx    *mui.Context
+	hostCtx   *hostui.Context
 	rowBuilds int
 }
 
@@ -74,9 +73,9 @@ func (u *UI) skillAuditBridge() *skillAuditBridge {
 
 // skillAuditContentPush 在弹窗开着时每帧折算快照推桥;
 // 正文构建归保留式弹窗壳打开时调用(批 E 第三轮)。
-func (u *UI) skillAuditContentPush(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) skillAuditContentPush(c *hostui.Context, tk *theme.Tokens) {
 	br := u.skillAuditBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.skillAuditSnapshotOf(), tk)
 }
 
@@ -121,7 +120,7 @@ func (u *UI) skillAuditSnapshotOf() *skillAuditSnapshot {
 			strconv.Itoa(len(report.Actions)) + " 项"
 		for i, f := range report.Findings {
 			snap.Findings = append(snap.Findings, skillFindingItem{
-				Key: strconv.Itoa(i) + "\x00" + f.Kind + "\x00" + strings.Join(f.IDs, ","),
+				Key:  strconv.Itoa(i) + "\x00" + f.Kind + "\x00" + strings.Join(f.IDs, ","),
 				Kind: f.Kind, Label: skillAuditKindLabel(f.Kind), Auto: f.Auto,
 				IDs: strings.Join(f.IDs, "、"), Reason: f.Reason,
 			})
@@ -205,7 +204,7 @@ func (br *skillAuditBridge) view(u *UI) {
 					case state != "":
 						rkit.Button(tk, "立即自检", rkit.BtnOutline, func() {
 							if snap := br.Snap.Peek(); snap != nil {
-								u.runSkillAuditFromAudit(br.muiCtx, snap.BotID)
+								u.runSkillAuditFromAudit(br.hostCtx, snap.BotID)
 							}
 						})
 					}
@@ -240,7 +239,7 @@ func (br *skillAuditBridge) view(u *UI) {
 				ui.Spacer()
 				rkit.Button(tk, "关闭", rkit.BtnOutline, func() {
 					u.skillAuditUp = false
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		})
@@ -437,14 +436,14 @@ func (br *skillAuditBridge) archives(u *UI) {
 						return
 					}
 					if err := u.App.RestoreSkillArchive(snap.BotID, a.ID, a.Archive); err != nil {
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "恢复失败", Description: err.Error(), Type: feedback.ToastError})
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "恢复失败", Description: err.Error(), Type: hostui.ToastError})
 					} else {
 						u.skillAuditConfirm = ""
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "技能已恢复", Description: a.Name, Type: feedback.ToastSuccess})
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "技能已恢复", Description: a.Name, Type: hostui.ToastSuccess})
 					}
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 				label := "删除"
 				if a.Confirm {
@@ -457,18 +456,18 @@ func (br *skillAuditBridge) archives(u *UI) {
 					}
 					if u.skillAuditConfirm != a.Archive {
 						u.skillAuditConfirm = a.Archive
-						br.muiCtx.Invalidate()
+						br.hostCtx.Invalidate()
 						return
 					}
 					if err := u.App.DeleteSkillArchive(snap.BotID, a.Archive); err != nil {
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "删除失败", Description: err.Error(), Type: feedback.ToastError})
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "删除失败", Description: err.Error(), Type: hostui.ToastError})
 					} else {
 						u.skillAuditConfirm = ""
-						feedback.ShowToast(br.muiCtx, feedback.ToastProps{
-							Title: "归档已删除", Description: a.Name, Type: feedback.ToastInfo})
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "归档已删除", Description: a.Name, Type: hostui.ToastInfo})
 					}
-					br.muiCtx.Invalidate()
+					br.hostCtx.Invalidate()
 				})
 			})
 		})

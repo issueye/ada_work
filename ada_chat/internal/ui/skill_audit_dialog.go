@@ -8,13 +8,14 @@ package ui
 // 这里不复制任何判断,避免界面和后台各有一套「什么算过期」。
 
 import (
+	"github.com/egoist/mygo/ui"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
@@ -25,14 +26,14 @@ func (u *UI) openSkillAuditDialog() {
 	u.skillAuditUp = true
 }
 
-func (u *UI) skillAuditDialog(c *mui.Context) {
+func (u *UI) skillAuditDialog(c *hostui.Context) {
 	if u.skillAuditUp {
-		u.skillAuditContentPush(c, theme.TokensOf(c))
+		u.skillAuditContentPush(c, theme.TokensOf(c.Beta()))
 	} else {
 		u.skillAuditConfirm = ""
 	}
 	// 大弹窗口径:高度固定窗体 80%,正文区滚动。壳真保留式。
-	u.modalRetained(c, "skill-audit", &u.skillAuditUp, modalSpec{
+	u.modalPush(c, "skill-audit", &u.skillAuditUp, modalSpec{
 		Title: "技能自检", Width: 720, Tall: true, NoFooter: true,
 	}, func() {
 		br := u.skillAuditBridge()
@@ -47,7 +48,7 @@ func (u *UI) skillAuditDialog(c *mui.Context) {
 
 // runSkillAuditFromAudit 是对话框里的「立即自检」:只跑当前机器人,手动绕开关闭状态;
 // 是否自动处理仍由「只报告」决定。
-func (u *UI) runSkillAuditFromAudit(c *mui.Context, botID int) {
+func (u *UI) runSkillAuditFromAudit(c *hostui.Context, botID int) {
 	cfg := u.App.SkillAuditConfig()
 	cfg.Enabled = true
 	if !u.runSkillAuditAsync(botID, cfg) {
@@ -58,7 +59,7 @@ func (u *UI) runSkillAuditFromAudit(c *mui.Context, botID int) {
 
 // runSkillAuditFromSettings 用设置表单里的当前值跑一次,不要求先点保存:
 // 用户填完周期/只报告后点「立即自检」,应该按眼前这份设置执行。
-func (u *UI) runSkillAuditFromSettings(c *mui.Context) {
+func (u *UI) runSkillAuditFromSettings(c *hostui.Context) {
 	cfg := u.skillAuditDraftConfig()
 	cfg.Enabled = true
 	bot := u.botForSession(u.App.Current())
@@ -182,7 +183,7 @@ func skillAuditKindLabel(kind string) string {
 	return kind
 }
 
-func skillAuditKindIcon(kind string) *mui.SVG {
+func skillAuditKindIcon(kind string) *ui.SVG {
 	switch kind {
 	case app.SkillAuditExactDuplicate, app.SkillAuditNearDuplicate:
 		return lucide.Copy()

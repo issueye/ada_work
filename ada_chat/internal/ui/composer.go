@@ -3,9 +3,8 @@ package ui
 import (
 	"strings"
 
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -40,9 +39,9 @@ func (u *UI) composerContextPct() (int, bool) {
 
 // contextDialog 在运行中的回合里插入一段用户上下文。真保留式
 // 弹窗(批 E 第三轮):草稿信号打开时从宿主字段播种,编辑写回。
-func (u *UI) contextDialog(c *mui.Context) {
+func (u *UI) contextDialog(c *hostui.Context) {
 	br := u.modalBridge("context")
-	u.modalRetained(c, "context", &u.contextUp, modalSpec{
+	u.modalPush(c, "context", &u.contextUp, modalSpec{
 		Title: "插入上下文", Width: 560, OkText: "插入", CancelText: "取消",
 		Err: u.contextErr,
 	}, func() {
@@ -67,7 +66,7 @@ func (u *UI) contextDialog(c *mui.Context) {
 			return
 		}
 		u.contextUp = false
-		feedback.ShowToast(c, feedback.ToastProps{Title: "上下文已插入", Type: feedback.ToastSuccess})
+		hostui.ShowToast(c, hostui.ToastProps{Title: "上下文已插入", Type: hostui.ToastSuccess})
 		c.Invalidate()
 	}, func() {
 		u.contextUp = false
@@ -97,11 +96,11 @@ func (u *UI) hintForSend() string {
 
 // submitDraft 是输入框键盘与按钮共用的提交入口。text 取编辑器此刻的文本；
 // 生成中带图仍不可排队（保留草稿并提示），纯文字由 App.Send 写入待发送队列。
-func (u *UI) submitDraft(c *mui.Context, text string) {
+func (u *UI) submitDraft(c *hostui.Context, text string) {
 	u.App.Draft = text
 	if u.App.Busy() && len(u.App.DraftImages) > 0 {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "这一轮还在生成", Description: "等它结束后再发图片；文字可以先排队。", Type: feedback.ToastInfo,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "这一轮还在生成", Description: "等它结束后再发图片；文字可以先排队。", Type: hostui.ToastInfo,
 		})
 		return
 	}

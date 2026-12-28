@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -48,7 +48,7 @@ func TestTaskInboxUI(t *testing.T) {
 		name string
 		w, h int
 	}{{"task-inbox-wide.png", 1280, 860}, {"task-inbox-narrow.png", 700, 860}} {
-		tt := mui.NewTester(u.Root, tc.w, tc.h)
+		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
 		if err := tt.Click("任务收件箱"); err != nil {
 			t.Fatalf("%s 点侧栏收件箱入口: %v", tc.name, err)
@@ -82,7 +82,7 @@ func TestTaskInboxUI(t *testing.T) {
 	}
 
 	// 通知开关:关→开后攒着的条目立即收敛一条合并汇报到主会话。
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	if err := tt.Click("任务收件箱"); err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestTaskInboxUI(t *testing.T) {
 	u.subagentUp = false
 
 	// 定位任务:先关收件箱再开协作任务板。
-	tt = mui.NewTester(u.Root, 1280, 860)
+	tt = hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	if err := tt.Click("任务收件箱"); err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestTaskInboxEmptyUI(t *testing.T) {
 	}
 	u := New(a)
 	u.inboxUp = true
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

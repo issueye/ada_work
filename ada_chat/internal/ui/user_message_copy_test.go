@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -18,7 +18,7 @@ func TestUserMessageCanBeCopied(t *testing.T) {
 		ID: 101, Role: app.RoleUser, Text: text, At: time.Now(),
 	}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1000, 760)
+	tt := hostui.NewTester(u.Root(), 1000, 760)
 	tt.Frame()
 
 	if _, ok := tt.Find("复制消息"); !ok {

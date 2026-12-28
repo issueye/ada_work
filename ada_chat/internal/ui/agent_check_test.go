@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -41,7 +41,7 @@ func TestAgentCheckFoldUI(t *testing.T) {
 		}},
 	}
 	u := New(a)
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
@@ -70,7 +70,7 @@ func TestAgentCheckFoldUI(t *testing.T) {
 	}
 	uiShot(t, tt, "agent-check-wide.png")
 	// 窄窗同口径不挤叠。
-	tt = mui.NewTester(u.Root, 700, 860)
+	tt = hostui.NewTester(u.Root(), 700, 860)
 	tt.Frame()
 	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "有写入无验证") {
 		t.Fatalf("窄窗应含核对行,实际: %q", texts)
@@ -84,7 +84,7 @@ func TestAgentCheckFoldUI(t *testing.T) {
 		{ID: "t3", Name: "run_shell", State: app.ToolDone,
 			Args: `{"command":"go test ./..."}`, Result: "ok"},
 	}
-	tt = mui.NewTester(u.Root, 1280, 860)
+	tt = hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, notWant := range []string{"有写入无验证", "子任务失败", "续派失败子任务", "展开核对"} {

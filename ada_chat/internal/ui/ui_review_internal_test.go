@@ -1,11 +1,12 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/ui"
 	"strings"
 	"testing"
 
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"ada_chat/internal/design"
 	"ada_chat/internal/memory"
@@ -78,7 +79,7 @@ func TestMemoryPageCollapsesAndExpandsLongRecord(t *testing.T) {
 	}
 	u.memScope, u.memQuery = "", ""
 	u.loadMemories()
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("展开全文"); !ok {
@@ -120,7 +121,7 @@ func TestSettingsLargeWindowCentersBoundedPanel(t *testing.T) {
 	u, _, _ := settingsApp(t)
 	u.settingsTab = settingsTabProfile
 	u.onboardActive = false
-	tt := mui.NewTester(u.Root, 1192, 870)
+	tt := hostui.NewTester(u.Root(), 1192, 870)
 	tt.Frame()
 	tt.Frame()
 	search, ok := tt.Access("搜索设置")
@@ -141,7 +142,7 @@ func TestSettingsLargeWindowCentersBoundedPanel(t *testing.T) {
 		t.Fatalf("导航不应越过限宽面板右缘: %+v", search.Bounds)
 	}
 	shotOnboard(t, tt, "settings-wide-centered.png")
-	edit, ok := tt.AccessByRole(mui.RoleTextField, "显示名称")
+	edit, ok := tt.AccessByRole(ui.RoleTextField, "显示名称")
 	if !ok {
 		t.Fatalf("宽屏个人资料页缺少显示名称输入: %v", tt.AccessAll())
 	}

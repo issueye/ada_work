@@ -6,9 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
@@ -20,42 +19,38 @@ const (
 	chatHeaderHeight  = 54
 )
 
-// chatPanel 是放对话的卡片,位于侧栏右侧。mui 帧只折算各桥
+// chatPanel 是放对话的卡片,位于侧栏右侧。宿主帧只折算各桥
 // 快照(标题栏/消息流/输入区/骨架),retained 骨架一处挂载。
-func (u *UI) chatPanel(c *mui.Context) {
+func (u *UI) chatPanel(c *hostui.Context) {
 	// 主会话对话页正在眼前:已汇报条目算真看到,清未读徽标
 	// (已汇报不等于已读,在其它整页时不清)。无变化不落盘。
 	if cur := u.App.Current(); cur != nil && cur.IsMainSession() {
 		u.App.MarkReportedInboxRead(cur.BotID)
 	}
-	tk := theme.TokensOf(c)
+	tk := theme.TokensOf(c.Beta())
 	if u.App.Current() != nil {
 		u.prepareChatHeader(c, tk)
 		u.prepareTranscript(c, tk)
 		u.prepareComposer(c, tk)
 	}
 	u.prepareChatShell(c, tk)
-	br := u.chatShellBridge()
-	mui.Custom(c, "chat-shell-retained", func() {
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 // prepareChatHeader 折算标题栏快照推送(视图由骨架挂载)。
-func (u *UI) prepareChatHeader(c *mui.Context, tk *theme.Tokens) {
+func (u *UI) prepareChatHeader(c *hostui.Context, tk *theme.Tokens) {
 	s := u.App.Current()
 	if s == nil {
 		return
 	}
 	br := u.chatHeaderBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	br.Push(u.chatHeaderSnapshotOf(c, s), tk)
 }
 
 // chatHeaderSnapshotOf 把标题栏要读的全部状态折算成快照:
 // 模式是强调色纯文字,机器人名与会话类型降为灰字副标题,
 // 模型/思考/路径/条数降为标题下一行弱化元信息。
-func (u *UI) chatHeaderSnapshotOf(c *mui.Context, s *app.Session) *chatHeaderSnapshot {
+func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeaderSnapshot {
 	bot := u.botForSession(s)
 	width, _ := c.Size()
 	snap := &chatHeaderSnapshot{
@@ -206,7 +201,7 @@ func sideMenuIconName(key string) string {
 }
 
 // conversationMenuAction 执行对话菜单动作(与旧 conversationMenu 同口径)。
-func (u *UI) conversationMenuAction(c *mui.Context, chosen string) {
+func (u *UI) conversationMenuAction(c *hostui.Context, chosen string) {
 	s := u.App.Current()
 	if s == nil || c == nil {
 		return
@@ -217,7 +212,7 @@ func (u *UI) conversationMenuAction(c *mui.Context, chosen string) {
 	switch chosen {
 	case "stop":
 		if u.App.StopTurn() {
-			feedback.ShowToast(c, feedback.ToastProps{Title: "已停止生成", Type: feedback.ToastInfo})
+			hostui.ShowToast(c, hostui.ToastProps{Title: "已停止生成", Type: hostui.ToastInfo})
 		}
 	case "pin":
 		s.Pinned = !s.Pinned
@@ -226,7 +221,7 @@ func (u *UI) conversationMenuAction(c *mui.Context, chosen string) {
 		u.renameUp = true
 	case "copy":
 		c.WriteClipboard(u.conversationText(s))
-		feedback.ShowToast(c, feedback.ToastProps{Title: "已复制对话", Type: feedback.ToastSuccess})
+		hostui.ShowToast(c, hostui.ToastProps{Title: "已复制对话", Type: hostui.ToastSuccess})
 	case "branch":
 		u.branchConversation(c, s)
 	case "delete":
@@ -282,14 +277,14 @@ func (u *UI) conversationText(s *app.Session) string {
 }
 
 // branchConversation 从当前会话创建带上下文的新分支；成功后切到分支，原会话不动。
-func (u *UI) branchConversation(c *mui.Context, s *app.Session) {
+func (u *UI) branchConversation(c *hostui.Context, s *app.Session) {
 	ns, err := u.App.BranchSession(s.ID)
 	if err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{Title: "创建分支失败", Description: err.Error(), Type: feedback.ToastError})
+		hostui.ShowToast(c, hostui.ToastProps{Title: "创建分支失败", Description: err.Error(), Type: hostui.ToastError})
 		return
 	}
 	u.SelectConversation(ns.ID)
-	feedback.ShowToast(c, feedback.ToastProps{Title: "已创建分支", Description: ns.Title, Type: feedback.ToastSuccess})
+	hostui.ShowToast(c, hostui.ToastProps{Title: "已创建分支", Description: ns.Title, Type: hostui.ToastSuccess})
 }
 
 // messageRendererProps 折算 message.renderer 的 props:模式投影(批 1)

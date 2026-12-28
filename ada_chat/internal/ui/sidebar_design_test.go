@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -68,7 +68,7 @@ func designApp(t *testing.T) *app.App {
 func TestSidebarHierarchyDesign(t *testing.T) {
 	a := designApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1440, 900)
+	tt := hostui.NewTester(u.Root(), 1440, 900)
 	tt.Frame()
 	if err := tt.Click("展开会话"); err != nil {
 		t.Fatalf("展开机器人会话失败: %v", err)
@@ -124,7 +124,7 @@ func TestSidebarHierarchyDesign(t *testing.T) {
 func TestComposerContextDedup(t *testing.T) {
 	a := designApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1440, 900)
+	tt := hostui.NewTester(u.Root(), 1440, 900)
 	tt.Frame()
 
 	ctxCount := 0
@@ -166,7 +166,7 @@ func TestComposerContextDedup(t *testing.T) {
 func TestSidebarRailNarrow(t *testing.T) {
 	a := designApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 760, 900)
+	tt := hostui.NewTester(u.Root(), 760, 900)
 	tt.Frame()
 
 	for _, label := range []string{"新建机器人", "程序员", "搜索对话", "任务收件箱", "插件", "老板"} {

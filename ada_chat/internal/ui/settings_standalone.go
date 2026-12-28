@@ -8,8 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ada_chat/internal/lobe/feedback"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -27,7 +26,7 @@ const (
 	editSkillAuditHours = "skill-audit-hours"
 )
 
-func (u *UI) beginSettingsEdit(c *mui.Context, id string) {
+func (u *UI) beginSettingsEdit(c *hostui.Context, id string) {
 	if u.settingsEditing != "" {
 		return
 	}
@@ -39,7 +38,7 @@ func (u *UI) beginSettingsEdit(c *mui.Context, id string) {
 	}
 }
 
-func (u *UI) cancelSettingsEdit(c *mui.Context, id string) {
+func (u *UI) cancelSettingsEdit(c *hostui.Context, id string) {
 	if u.settingsEditing != id {
 		return
 	}
@@ -247,7 +246,7 @@ func (u *UI) validateSettingsEdit(id string) (app.Prefs, string) {
 	return next, ""
 }
 
-func (u *UI) saveSettingsEdit(c *mui.Context, id string) {
+func (u *UI) saveSettingsEdit(c *hostui.Context, id string) {
 	if u.settingsEditing != id {
 		return
 	}
@@ -282,13 +281,13 @@ func (u *UI) resetStandaloneFormToSaved() {
 // commitStandalonePrefs 是独立窗口唯一的写盘入口：候选值来自当前 App.Prefs，
 // 只替换本次明确改变的一个/一组立即生效字段。失败恢复内存旧值，成功刷新
 // 后台循环、通知主窗并重绘自己的设置窗口。
-func (u *UI) commitStandalonePrefs(c *mui.Context, next app.Prefs, explicit bool) error {
+func (u *UI) commitStandalonePrefs(c *hostui.Context, next app.Prefs, explicit bool) error {
 	old := u.App.Prefs
 	u.App.Prefs = next
 	if err := u.App.SavePrefs(); err != nil {
 		u.App.Prefs = old
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "保存设置失败", Description: "写入配置文件失败: " + err.Error(), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "保存设置失败", Description: "写入配置文件失败: " + err.Error(), Type: hostui.ToastError,
 		})
 		return err
 	}
@@ -327,7 +326,7 @@ func (u *UI) syncImmediateDrafts(p app.Prefs) {
 // flushImmediateSettings 在独立设置帧绘制后提交真正改变的立即生效字段：
 // 深浅色/主色/皮肤/Enter 发送/自检开关。显式编辑中的文本字段不在
 // 这里读取，因此未点「保存」的输入绝不会落盘。
-func (u *UI) flushImmediateSettings(c *mui.Context) {
+func (u *UI) flushImmediateSettings(c *hostui.Context) {
 	if !u.standaloneSettings || u.settings == nil {
 		return
 	}

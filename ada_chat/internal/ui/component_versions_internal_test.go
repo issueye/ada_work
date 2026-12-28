@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -45,7 +45,7 @@ func footerTestUI(t *testing.T) *UI {
 	return u
 }
 
-func shotInternal(t *testing.T, tt *mui.Tester, name string) {
+func shotInternal(t *testing.T, tt *hostui.Tester, name string) {
 	t.Helper()
 	dir := os.Getenv("ADA_CHAT_SHOT_DIR")
 	if dir == "" {
@@ -67,7 +67,7 @@ func TestFooterShowsVersionsAndWarning(t *testing.T) {
 		w, h int
 	}{{"wide", 1180, 820}, {"narrow", 620, 720}} {
 		u := footerTestUI(t)
-		tt := mui.NewTester(u.Root, size.w, size.h)
+		tt := hostui.NewTester(u.Root(), size.w, size.h)
 		tt.Frame()
 		for _, want := range []string{
 			"ada_chat v0.4.0 · abc1234",
@@ -117,7 +117,7 @@ func TestFooterSameBatchNoWarning(t *testing.T) {
 	if warn := u.footerWarning(); warn != "" {
 		t.Fatalf("同批不应警告: %q", warn)
 	}
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	if !tt.HasText("五件同批") {
 		t.Errorf("同批 footer 应明示五件同批;texts=%v", tt.Texts())
@@ -151,7 +151,7 @@ func TestAboutPageListsFiveComponents(t *testing.T) {
 	u := footerTestUI(t)
 	u.settingsPageOpen = true
 	u.settingsTab = settingsTabOther
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	for _, want := range []string{
 		"ada_chat 桌面", "ada Agent 运行时", "ada_pty 终端",

@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
 
-func retainedPluginListUI(t testing.TB) (*UI, *mui.Tester) {
+func retainedPluginListUI(t testing.TB) (*UI, *hostui.Tester) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Cleanup(app.SetStatePath(dir + "/state.json"))
@@ -33,7 +33,7 @@ func retainedPluginListUI(t testing.TB) (*UI, *mui.Tester) {
 	}
 	u := New(a)
 	u.openPluginList()
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	tt.Advance(120 * time.Millisecond)
 	tt.Frame()
@@ -56,7 +56,7 @@ func TestPluginListRetainedBuildsOnce(t *testing.T) {
 	if rows == 0 {
 		t.Fatal("行函数未运行")
 	}
-	// 连跑多帧(mui 每帧仍描述整窗):快照等值跳过,子树零重跑。
+	// 连跑多帧(宿主每帧仍描述整窗):快照等值跳过,子树零重跑。
 	skips := br.Skips
 	for i := 0; i < 10; i++ {
 		tt.Frame()
@@ -113,7 +113,7 @@ func TestPluginListRetainedBuildsOnce(t *testing.T) {
 }
 
 // BenchmarkPluginListFrame 量整窗一帧成本(插件列表页打开、无变化):
-// mui 仍描述整窗,retained 页只做快照折算+等值比较。基线对比见
+// 旧对账 仍描述整窗,retained 页只做快照折算+等值比较。基线对比见
 // docs/mygo-retained-rewrite-recipe.md 量化节。
 func BenchmarkPluginListFrame(b *testing.B) {
 	_, tt := retainedPluginListUI(b)

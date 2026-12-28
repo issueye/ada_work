@@ -1,12 +1,13 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -50,7 +51,7 @@ func baseApp(t *testing.T) *app.App {
 func TestUserPopoverHasSettingsEntries(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 720)
+	tt := hostui.NewTester(u.Root(), 980, 720)
 	tt.Frame()
 
 	if err := tt.Click("老王"); err != nil {
@@ -108,7 +109,7 @@ func TestUserPopoverHasSettingsEntries(t *testing.T) {
 func TestGeneralSettingsHasBotRoot(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 
 	if err := tt.Click("老王"); err != nil {
@@ -153,7 +154,7 @@ func TestGeneralSettingsIsPage(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Theme = "dark"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	openSettingsForTest(t, tt)
 
@@ -168,7 +169,7 @@ func TestGeneralSettingsIsPage(t *testing.T) {
 			t.Fatalf("设置整页打开时对话侧栏应隐藏，不应找到 %q", hidden)
 		}
 	}
-	back, ok := tt.AccessByRole(mui.RoleButton, "返回对话")
+	back, ok := tt.AccessByRole(mygoui.RoleButton, "返回对话")
 	if !ok {
 		t.Fatal("设置整页标题栏内应提供「返回对话」")
 	}
@@ -177,12 +178,12 @@ func TestGeneralSettingsIsPage(t *testing.T) {
 	}
 	// 原右栏页头的取消、保存与关闭 X 全部移除；窗口自身的关闭按钮不属于设置页。
 	for _, gone := range []string{"取消", "保存", "关闭设置"} {
-		if _, ok := tt.AccessByRole(mui.RoleButton, gone); ok {
+		if _, ok := tt.AccessByRole(mygoui.RoleButton, gone); ok {
 			t.Fatalf("设置页内不应再提供 %q 按钮", gone)
 		}
 	}
 	for _, hidden := range []string{"收起侧栏", "展开侧栏", "设置 (Ctrl+,)"} {
-		if _, ok := tt.AccessByRole(mui.RoleButton, hidden); ok {
+		if _, ok := tt.AccessByRole(mygoui.RoleButton, hidden); ok {
 			t.Fatalf("设置整页打开时标题栏不应保留重复/无效入口 %q", hidden)
 		}
 	}
@@ -223,10 +224,10 @@ func TestGeneralSettingsIsPage(t *testing.T) {
 	if a.ActiveID != 1 {
 		t.Fatalf("返回对话后应保持原活动会话，得到 %d", a.ActiveID)
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "收起侧栏"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "收起侧栏"); !ok {
 		t.Fatal("返回对话后标题栏应恢复侧栏开关")
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "返回对话"); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "返回对话"); ok {
 		t.Fatal("返回对话后标题栏不应残留设置页返回按钮")
 	}
 }
@@ -237,14 +238,14 @@ func TestSettingsCleanExitDoesNotPromptSaved(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Theme = "light"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	openSettingsForTest(t, tt)
-	if _, ok := tt.AccessByRole(mui.RoleButton, "返回对话"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "返回对话"); !ok {
 		t.Fatal("干净设置页应显示「返回对话」")
 	}
 	for _, absent := range []string{"保存并返回", "放弃更改"} {
-		if _, ok := tt.AccessByRole(mui.RoleButton, absent); ok {
+		if _, ok := tt.AccessByRole(mygoui.RoleButton, absent); ok {
 			t.Fatalf("干净设置页不应显示 %q", absent)
 		}
 	}
@@ -270,7 +271,7 @@ func TestSettingsDirtyDiscardRestoresSaved(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Theme = "light"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	openSettingsForTest(t, tt)
 	if err := tt.Click("外观与输入"); err != nil {
@@ -281,10 +282,10 @@ func TestSettingsDirtyDiscardRestoresSaved(t *testing.T) {
 		t.Fatalf("选择深色失败: %v", err)
 	}
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleButton, "保存并返回"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "保存并返回"); !ok {
 		t.Fatal("有修改后主操作应变为「保存并返回」")
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "返回对话"); ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "返回对话"); ok {
 		t.Fatal("有修改后不应继续显示会让人误以为只是离开的「返回对话」")
 	}
 	if err := tt.Click("放弃更改"); err != nil {
@@ -300,7 +301,7 @@ func TestSettingsDirtyDiscardRestoresSaved(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(mui.RoleButton, "保存并返回"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "保存并返回"); !ok {
 		t.Fatal("继续编辑应保留草稿与「保存并返回」")
 	}
 	if a.Prefs.Theme != "light" {
@@ -334,7 +335,7 @@ func TestSettingsEscapeAsksBeforeDiscard(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Theme = "dark"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	openSettingsForTest(t, tt)
 	if err := tt.Click("外观与输入"); err != nil {
@@ -348,7 +349,7 @@ func TestSettingsEscapeAsksBeforeDiscard(t *testing.T) {
 	if a.Prefs.Theme != "dark" {
 		t.Fatalf("按 Esc 前不应提前应用主题草稿: %q", a.Prefs.Theme)
 	}
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if !tt.HasText("放弃未保存的更改？") {
@@ -369,7 +370,7 @@ func TestSettingsEscapeAsksBeforeDiscard(t *testing.T) {
 		t.Fatalf("继续编辑后不应提交草稿: %q", a.Prefs.Theme)
 	}
 	// 再次按 Esc 并明确放弃：草稿丢弃、不写盘，干净退出到原对话。
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if err := tt.Click("放弃更改"); err != nil {
@@ -391,7 +392,7 @@ func TestProviderPageIndependent(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Provider = "openai"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 720)
+	tt := hostui.NewTester(u.Root(), 980, 720)
 	tt.Frame()
 
 	if err := tt.Click("老王"); err != nil {

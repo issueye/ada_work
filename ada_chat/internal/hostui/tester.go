@@ -11,7 +11,7 @@ import (
 
 // Tester 是 beta Tester 的薄封装:宿主根经 mount 挂载,点击/按键/
 // 输入走 beta 原生事件,Frame 先重跑宿主帧(外部状态变化靠下一帧
-// 拾取)再让 beta 布局绘制。可见性守卫同旧 mui Tester 口径:
+// 拾取)再让 beta 布局绘制。可见性守卫同旧 旧对账 Tester 口径:
 // 同名节点不在窗内可点区域时报错,不假装点中。
 type Tester struct {
 	t    *ui.Tester

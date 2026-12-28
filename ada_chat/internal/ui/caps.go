@@ -8,15 +8,17 @@ package ui
 // 暂时盖住对话而不是裁切正文。两种形态共享同一面板内容与 panel.right 插件槽。
 
 import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"strconv"
 	"strings"
 
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 	"ada_chat/internal/plugins"
+	"ada_chat/internal/theme"
 )
 
 // capsDrawerWidth 是覆盖侧页形态的目标宽度。旧插件卡按 238 自绘,现在给它
@@ -52,7 +54,7 @@ func (u *UI) capsOnHostPage() bool {
 
 // capsDocked 报告当前帧是否用并排停靠列承载能力栏。设置/供应商/记忆/协作/
 // 插件整页等主区已被其它页面接管时仍走覆盖侧页，避免在二级页面里挤压布局。
-func (u *UI) capsDocked(c *mui.Context) bool {
+func (u *UI) capsDocked(c *hostui.Context) bool {
 	if !u.capsOpen || !u.capsAvailable() {
 		return false
 	}
@@ -66,53 +68,63 @@ func (u *UI) capsDocked(c *mui.Context) bool {
 	return true
 }
 
-// capsDock 是宽屏下的真实右侧列：作为主 Row 的第三列参与布局，对话卡自动
-// 让出宽度。没有 Overlay、遮罩、阴影或假装悬浮；左缘 1px 分隔与顶部 54 DIP
-// 页头同对话标题栏对齐，读起来是工作区的一部分而不是临时覆盖物。
-func (u *UI) capsDock(c *mui.Context, tk *theme.Tokens) {
-	mui.Column(c).Width(capsDockWidth).Shrink(0).FillHeight().MinWidth(0).MinHeight(0).
-		Background(tk.BgContainer).BorderWidth(0, 0, 0, 1).BorderColor(tk.BorderSecondary).
-		Children(func() {
-			u.capsContentView(c, tk, chatHeaderHeight)
-		})
+// capsPush 帧内折算能力栏快照(停靠/抽屉共用内容,页头高随形态)。
+func (u *UI) capsPush(c *hostui.Context, tk *theme.Tokens) {
+	headerH := float32(38)
+	if u.capsDocked(c) {
+		headerH = chatHeaderHeight
+	}
+	u.capsContentView(c, tk, headerH)
 }
 
-// capsDrawer 画较窄窗口的覆盖侧页形态。它不占布局宽度，用遮罩明确底层暂时
-// 让位；能力栏内容与宽屏停靠列完全共用。
-func (u *UI) capsDrawer(c *mui.Context) {
-	if !u.capsOpen || !u.capsAvailable() {
-		return
-	}
-	tk := theme.TokensOf(c)
-	mui.Overlay(c, func() {
-		// 右侧抽屉是盖在主内容上的临时侧页：用一层轻柔暖色遮罩明确「底层已
-		// 暂时让位」，点击遮罩即可收起。没有遮罩时，被面板切掉半句的正文会
-		// 与抽屉争抢注意，看起来像布局被裁坏。
-		scrim := mui.Box(c).Absolute().Top(TitleBarHeight).Left(0).Right(0).Bottom(0).
-			Background(tk.BgMask.Alpha(0.60))
-		if scrim.Clicked() {
-			u.capsOpen = false
-			u.capsDetail = ""
-			u.capsQuery = ""
-			c.Invalidate()
-		}
-		// 抽屉从窗口标题栏下方就开始,和右侧主区页同高,不再等对话标题栏让出高度。
-		// 打开时盖住对话标题栏右侧的能力开关;抽屉自己的「收起能力栏」按钮在页头右侧。
-		panel := mui.Box(c).Absolute().Top(TitleBarHeight).Right(0).Bottom(0).
-			WidthPercent(50).MinWidth(420).MaxWidth(capsDrawerWidth).
-			Background(tk.BgElevated).TextColor(tk.Text).FontSize(tk.FontSize)
-		panel.OnClick(func() {}) // 吃掉面板空白处的点击,不让它落到主对话
-		panel.Border(1, tk.BorderSecondary)
-		if panel.OverlayShortcut(0, mui.KeyEscape) {
-			u.capsOpen = false
-			u.capsDetail = ""
-			u.capsQuery = ""
-			c.Invalidate()
-			return
-		}
-		panel.Children(func() {
-			mui.Column(c).Fill().Children(func() {
-				u.capsContentView(c, tk, 38)
+// capsDockMount 挂宽屏停靠列:主 Row 第三列,左缘发丝线。
+func (u *UI) capsDockMount() {
+	br := u.capsBridge()
+	ui.Column().Style(
+		s.Width(capsDockWidth), s.NoShrink(true), s.Height(s.Fill),
+		s.MinWidth(0), s.MinHeight(0),
+		s.Dynamic(func() s.Attr {
+			t := br.Tk.Get()
+			return s.Of(s.Background(t.BgContainer),
+				s.BorderWidth(s.Pad(0, 0, 0, 1)), s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid))
+		}),
+	).Children(func() { br.Builds++; br.view(u) })
+}
+
+// capsDrawerMount 挂覆盖侧页:遮罩点击/Esc 收起,面板吃点击。
+func (u *UI) capsDrawerMount() {
+	br := u.capsBridge()
+	ui.Show(func() bool { return u.capsDrawerSig().Get() }, func() {
+		ui.Overlay(func() {
+			closeCaps := func() {
+				u.capsOpen = false
+				u.capsDetail = ""
+				u.capsQuery = ""
+				u.invalidateHost()
+			}
+			ui.Box().OnClick(closeCaps).Style(
+				s.Position(s.Absolute), s.Top(TitleBarHeight), s.Left(0), s.Right(0), s.Bottom(0),
+				s.Dynamic(func() s.Attr {
+					return s.Background(br.Tk.Get().BgMask.Alpha(0.60))
+				}))
+			ui.Box().OnClick(func() {}).
+				OverlayShortcut(0, ui.KeyEscape, closeCaps).
+				Style(
+					s.Position(s.Absolute), s.Top(TitleBarHeight), s.Right(0), s.Bottom(0),
+					s.Width(s.Percent(50)), s.MinWidth(420), s.MaxWidth(capsDrawerWidth),
+					s.Dynamic(func() s.Attr {
+						t := br.Tk.Get()
+						return s.Of(s.Background(t.BgElevated), s.TextColor(t.Text),
+							s.FontSize(t.FontSize),
+							s.BorderWidth(s.Pad(1)), s.BorderColor(t.BorderSecondary),
+							s.BorderStyle(s.Solid))
+					}),
+				).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					br.Builds++
+					br.view(u)
+				})
 			})
 		})
 	})

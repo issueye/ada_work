@@ -12,12 +12,13 @@ package ui
 // 来源用列/标签标「桌面 / 机器人 / 桌面+机器人」,相同 id 只出现一次。
 
 import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"sort"
 	"strings"
 
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
@@ -105,7 +106,7 @@ func (u *UI) openPluginDetail(id string) {
 }
 
 // closePluginList 返回对话。
-func (u *UI) closePluginList(c *mui.Context) {
+func (u *UI) closePluginList(c *hostui.Context) {
 	u.pluginListPage = false
 	if c != nil {
 		c.Invalidate()
@@ -269,24 +270,24 @@ func (u *UI) cachedPluginLevels(bot *app.Bot) map[string]pluginLevel {
 
 // setPluginOverride 写当前机器人的三态覆盖并提示生效口径:只影响这个
 // 机器人下一次启动的进程,不动全局默认、也不重启正在跑的回合。
-func (u *UI) setPluginOverride(c *mui.Context, bot *app.Bot, r pluginRow, override app.PluginOverride) {
+func (u *UI) setPluginOverride(c *hostui.Context, bot *app.Bot, r pluginRow, override app.PluginOverride) {
 	if u.App == nil || bot == nil {
 		return
 	}
 	changed, err := u.App.SetBotPluginOverride(bot.ID, r.ID, override)
 	if err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "保存机器人插件覆盖失败", Description: err.Error(), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "保存机器人插件覆盖失败", Description: err.Error(), Type: hostui.ToastError,
 		})
 		return
 	}
 	if !changed {
 		return
 	}
-	feedback.ShowToast(c, feedback.ToastProps{
+	hostui.ShowToast(c, hostui.ToastProps{
 		Title:       "机器人插件覆盖已记录",
 		Description: "仅当前机器人（" + bot.Name + "），重启该机器人的进程后生效。",
-		Type:        feedback.ToastInfo,
+		Type:        hostui.ToastInfo,
 	})
 	c.Invalidate()
 }
@@ -308,15 +309,15 @@ func uniquePluginSlots(slots []plugin.Contribution) []plugin.Contribution {
 
 // togglePluginSlot 停用/启用某个桌面插件的一个槽位；它只改该槽位的过滤
 // 状态，不卸载插件，下一次重绘就生效。
-func (u *UI) togglePluginSlot(c *mui.Context, r pluginRow, slot string) {
+func (u *UI) togglePluginSlot(c *hostui.Context, r pluginRow, slot string) {
 	if u.App == nil || !r.Source.Has(SourceDesktop) {
 		return
 	}
 	enabled := u.App.PluginSlotEnabled(r.ID, slot)
 	changed, err := u.App.SetPluginSlotEnabled(r.ID, slot, !enabled)
 	if err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "保存插件槽位设置失败", Description: err.Error(), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "保存插件槽位设置失败", Description: err.Error(), Type: hostui.ToastError,
 		})
 		return
 	}
@@ -329,12 +330,12 @@ func (u *UI) togglePluginSlot(c *mui.Context, r pluginRow, slot string) {
 }
 
 // togglePlugin 切换启用状态:写配置,再让对应宿主生效。
-func (u *UI) togglePlugin(c *mui.Context, r pluginRow) {
+func (u *UI) togglePlugin(c *hostui.Context, r pluginRow) {
 	enable := !r.Enabled
 	changed, err := u.App.SetPluginEnabled(r.ID, enable)
 	if err != nil {
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "保存插件设置失败", Description: err.Error(), Type: feedback.ToastError,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "保存插件设置失败", Description: err.Error(), Type: hostui.ToastError,
 		})
 		return
 	}
@@ -354,25 +355,25 @@ func (u *UI) togglePlugin(c *mui.Context, r pluginRow) {
 				if _, rollbackErr := u.App.SetPluginEnabled(r.ID, !enable); rollbackErr != nil {
 					description += "；恢复原状态也失败: " + rollbackErr.Error()
 				}
-				feedback.ShowToast(c, feedback.ToastProps{
-					Title: title, Description: description, Type: feedback.ToastError,
+				hostui.ShowToast(c, hostui.ToastProps{
+					Title: title, Description: description, Type: hostui.ToastError,
 				})
 				c.Invalidate()
 				return
 			}
 			// 内置插件无法运行期启停(它们编译进二进制且没有来源目录):
 			// 如实告知,不要假装成功。
-			feedback.ShowToast(c, feedback.ToastProps{
+			hostui.ShowToast(c, hostui.ToastProps{
 				Title:       "已保存，但需要重启窗口才生效",
-				Description: err.Error(), Type: feedback.ToastWarning,
+				Description: err.Error(), Type: hostui.ToastWarning,
 			})
 		}
 	}
 	if r.Source.Has(SourceBot) {
-		feedback.ShowToast(c, feedback.ToastProps{
+		hostui.ShowToast(c, hostui.ToastProps{
 			Title:       "机器人插件已记录",
 			Description: "重启该机器人的进程后生效(装配在进程启动时定死)。",
-			Type:        feedback.ToastInfo,
+			Type:        hostui.ToastInfo,
 		})
 	}
 	if u.Plugins != nil {
@@ -382,7 +383,7 @@ func (u *UI) togglePlugin(c *mui.Context, r pluginRow) {
 }
 
 // sourceIcon 按来源给图标:只桌面、只机器人、两侧都有。
-func sourceIcon(s PluginSource) *mui.SVG {
+func sourceIcon(s PluginSource) *ui.SVG {
 	switch {
 	case s.Has(SourceDesktop) && s.Has(SourceBot):
 		return lucide.Puzzle()
@@ -396,7 +397,7 @@ func sourceIcon(s PluginSource) *mui.SVG {
 // healthIconColor 按运行健康给行图标上色:失败红、等待/过渡橙、
 // 运行中次要色;没有健康数据(纯桌面/未拉到)回退中性色,不再拿
 // 启停配置冒充运行状态。
-func healthIconColor(tk *theme.Tokens, r pluginRow) mui.Color {
+func healthIconColor(tk *theme.Tokens, r pluginRow) style.Color {
 	if r.Health == nil {
 		return tk.TextTertiary
 	}

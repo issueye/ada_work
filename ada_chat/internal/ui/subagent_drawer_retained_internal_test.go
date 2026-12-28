@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -52,7 +52,7 @@ func TestSubagentDrawerRetainedBuildsOnce(t *testing.T) {
 		t.Fatal("details 解析失败")
 	}
 	u.openSubagent(1, 2, "call-sub-1", d)
-	tt := mui.NewTester(u.Root, 1280, 860)
+	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

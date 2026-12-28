@@ -3,16 +3,8 @@ package ui
 import (
 	"strconv"
 
-	"ada_chat/internal/lobe/action"
-	"ada_chat/internal/lobe/theme"
-
-
 	"ada_chat/internal/design"
 )
-
-func small(title string) action.ActionIconProps {
-	return action.ActionIconProps{Size: theme.Small, Title: title}
-}
 
 // openSettings 打开常规设置:先把已保存的偏好放回表单,并关掉其它弹窗/菜单。
 func (u *UI) openSettings() {

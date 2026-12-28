@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -23,7 +23,7 @@ func TestConversationMenuBranch(t *testing.T) {
 		{ID: 9002, Role: app.RoleAssistant, Text: "已定位到错误码映射", At: time.Now()},
 	}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 
 	if err := tt.Click("对话操作"); err != nil {

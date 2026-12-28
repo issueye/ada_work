@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/ui"
 )
 
 // countText 数界面上精确等于 want 的文本节点。
-func countText(tt *mui.Tester, want string) int {
+func countText(tt *hostui.Tester, want string) int {
 	n := 0
 	for _, s := range tt.Texts() {
 		if s == want {
@@ -25,7 +25,7 @@ func countText(tt *mui.Tester, want string) int {
 func TestBotSessionsCollapse(t *testing.T) {
 	a := botApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	before := countText(tt, "你好")
 	if _, ok := tt.Find("展开会话"); !ok {
@@ -56,7 +56,7 @@ func TestBotSessionsCollapse(t *testing.T) {
 func TestBotCollapseFromMenu(t *testing.T) {
 	a := botApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	before := countText(tt, "你好")
 

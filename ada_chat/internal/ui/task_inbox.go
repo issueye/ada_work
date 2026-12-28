@@ -7,19 +7,19 @@ package ui
 // 定位跳转先关本弹窗再开抽屉/整页，弹窗深度始终 ≤1。
 
 import (
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"ada_chat/internal/app"
 )
 
-func (u *UI) inboxDialog(c *mui.Context) {
+func (u *UI) inboxDialog(c *hostui.Context) {
 	if u.inboxUp {
-		u.inboxContentPush(c, theme.TokensOf(c))
+		u.inboxContentPush(c, theme.TokensOf(c.Beta()))
 	}
 	// 大弹窗口径:高度固定窗体 80%,说明/控制/关闭固定,条目区滚动。
 	// 壳与内容真保留式(见 task_inbox_retained.go)。
-	u.modalRetained(c, "inbox", &u.inboxUp, modalSpec{
+	u.modalPush(c, "inbox", &u.inboxUp, modalSpec{
 		Title: "任务收件箱", Width: 560, Tall: true, NoFooter: true,
 	}, func() {
 		br := u.inboxBridge()
@@ -31,7 +31,7 @@ func (u *UI) inboxDialog(c *mui.Context) {
 	})
 }
 
-func (u *UI) saveInboxPrefs(c *mui.Context) {
+func (u *UI) saveInboxPrefs(c *hostui.Context) {
 	_ = u.App.SavePrefs()
 	u.App.FlushInbox() // 重新打开/结束静默后，攒着的立即收敛
 	c.Invalidate()

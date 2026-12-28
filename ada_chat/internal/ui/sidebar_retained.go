@@ -3,7 +3,7 @@ package ui
 // 侧栏+窄窗图标轨真保留式(批 E 第四轮):品牌行/新建区(无
 // 文字模式 switch)/搜索(高亮片段)/机器人区(botSection 扁平
 // 行)/会话行/页脚入口/用户菜单浮层/图标轨/轨搜索浮层全部
-// retained 自绘。mui 帧只折算快照推送:机器人与会话扁平成
+// retained 自绘。宿主帧只折算快照推送:机器人与会话扁平成
 // 一列行进 For(分组头/机器人行/会话行/展开行同列),未变行
 // 复用;右键菜单走原生 ui.Menu 自绘(图标/Danger/禁用),
 // 动作回调宿主 botMenuAction/sessionMenuAction。侧栏宽度拖拽
@@ -27,9 +27,8 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/lobe/feedback"
-	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
 
@@ -152,11 +151,13 @@ type sidebarSnapshot struct {
 	PluginTrayUp bool
 	PluginCount  int
 	SidebarOpen  bool
+	Narrow       bool
+	Width        float32
 }
 
 type sidebarBridge struct {
 	*rkit.Bridge[sidebarSnapshot]
-	muiCtx    *mui.Context
+	hostCtx   *hostui.Context
 	userOpen  *ui.Signal[bool]
 	syncing   bool
 	rowBuilds int
@@ -175,57 +176,32 @@ func (u *UI) sidebarBridge() *sidebarBridge {
 func (br *sidebarBridge) snap() *sidebarSnapshot { return br.Snap.Peek() }
 
 func (br *sidebarBridge) inv() {
-	if br.muiCtx != nil {
-		br.muiCtx.Invalidate()
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
 	}
 }
 
-// sidebar 是侧栏入口(mui 帧):窄窗图标轨/宽窗完整侧栏都挂
-// retained 子树;开合与宽度由宿主字段决定,Custom 尺寸随之。
-func (u *UI) sidebar(c *mui.Context) {
+// sidebar 是侧栏帧入口:折算快照推桥(挂载见 root_build 的
+// sidebarMount,窄轨/宽栏/搜索浮层按快照信号切换)。
+func (u *UI) sidebar(c *hostui.Context) {
 	br := u.sidebarBridge()
-	br.muiCtx = c
+	br.hostCtx = c
 	if u.sidebarNarrow(c) {
 		if !u.sidebarOpen {
 			u.railSearch = false
 		}
 		snap := u.sidebarSnapshotOf(c, true)
-		br.Push(snap, theme.TokensOf(c))
+		br.Push(snap, theme.TokensOf(c.Beta()))
 		u.markRunningSpinner(c, snap)
 		br.syncUserMenu(u)
-		if !u.sidebarOpen {
-			mui.Box(c).Width(0).Shrink(0)
-			return
-		}
-		mui.Custom(c, "sidebar-rail-retained", func() {
-			br.Builds++
-			br.railView(u)
-		}).Width(sidebarRailWidth).Shrink(0).FillHeight()
-		if u.railSearch {
-			mui.Custom(c, "sidebar-rail-search", func() {
-				br.railSearchView(u)
-			}).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		}
 		return
 	}
 	// 跨宽度残留:窄窗开着搜索浮层时拉宽,浮层状态清掉;搜索词保留。
 	u.railSearch = false
 	snap := u.sidebarSnapshotOf(c, false)
-	br.Push(snap, theme.TokensOf(c))
+	br.Push(snap, theme.TokensOf(c.Beta()))
 	u.markRunningSpinner(c, snap)
 	br.syncUserMenu(u)
-	if !u.sidebarOpen {
-		mui.Box(c).Width(0).Shrink(0)
-		return
-	}
-	w := u.sidebarWidth
-	if w <= 0 {
-		w = sidebarDefault
-	}
-	mui.Custom(c, "sidebar-retained", func() {
-		br.Builds++
-		br.wideView(u)
-	}).Width(w).Shrink(0).FillHeight()
 }
 
 // syncUserMenu 把宿主 userMenu 同步进浮层 open 信号;用户点外/
@@ -238,8 +214,8 @@ func (br *sidebarBridge) syncUserMenu(u *UI) {
 	}
 }
 
-func (u *UI) sidebarSnapshotOf(c *mui.Context, narrow bool) *sidebarSnapshot {
-	tk := theme.TokensOf(c)
+func (u *UI) sidebarSnapshotOf(c *hostui.Context, narrow bool) *sidebarSnapshot {
+	tk := theme.TokensOf(c.Beta())
 	agent := u.createExecMode() == app.ExecModeAgent
 	modeLabel := "创建模式：机器人模式，切换为 AGENT 模式"
 	if agent {
@@ -253,7 +229,7 @@ func (u *UI) sidebarSnapshotOf(c *mui.Context, narrow bool) *sidebarSnapshot {
 		Dark: tk.Dark, SkinFixed: design.SkinFixedMode(u.App.Prefs.Skin) != "",
 		InboxUnread: u.App.InboxUnread(), InboxUp: u.inboxUp,
 		MemoryPage: u.memoryPage, PluginTrayUp: u.pluginTrayUp,
-		SidebarOpen: u.sidebarOpen,
+		SidebarOpen: u.sidebarOpen, Narrow: narrow,
 	}
 	if u.Plugins != nil {
 		snap.PluginCount = len(u.Plugins.Plugins())
@@ -279,6 +255,10 @@ func (u *UI) sidebarSnapshotOf(c *mui.Context, narrow bool) *sidebarSnapshot {
 		}
 		return snap
 	}
+	snap.Width = u.sidebarWidth
+	if snap.Width <= 0 {
+		snap.Width = sidebarDefault
+	}
 	snap.MenuWidth = u.sidebarWidth - 16
 	if len(u.App.Bots) > 0 && strings.TrimSpace(u.query) == "" {
 		snap.Rows = u.botSectionRows(c)
@@ -290,7 +270,7 @@ func (u *UI) sidebarSnapshotOf(c *mui.Context, narrow bool) *sidebarSnapshot {
 
 // botSectionRows 折算机器人区:标题行+每机器人行+其会话分组+
 // 孤儿会话(机器人已删但会话留着)。
-func (u *UI) botSectionRows(c *mui.Context) []sidebarRow {
+func (u *UI) botSectionRows(c *hostui.Context) []sidebarRow {
 	activeBot, activeSession := 0, ""
 	if sess := u.App.Current(); sess != nil {
 		activeBot, activeSession = sess.BotID, keyOf(sess.ID)
@@ -330,7 +310,7 @@ func (u *UI) botSectionRows(c *mui.Context) []sidebarRow {
 
 // botSessionRows 把机器人下会话按主会话/旁聊/任务/归档分组
 // 折算:主会话永远露头,旁聊默认最近 3 条,其余展开行承载。
-func (u *UI) botSessionRows(c *mui.Context, b *app.Bot, active string) []sidebarRow {
+func (u *UI) botSessionRows(c *hostui.Context, b *app.Bot, active string) []sidebarRow {
 	var main, side, task, archived []*app.Session
 	for _, sess := range u.App.Sessions {
 		if sess.BotID != b.ID {
@@ -378,7 +358,7 @@ func (u *UI) botSessionRows(c *mui.Context, b *app.Bot, active string) []sidebar
 }
 
 // sessionSectionRows 是无机器人/搜索时的平铺会话列表。
-func (u *UI) sessionSectionRows(c *mui.Context) []sidebarRow {
+func (u *UI) sessionSectionRows(c *hostui.Context) []sidebarRow {
 	active := ""
 	if sess := u.App.Current(); sess != nil {
 		active = keyOf(sess.ID)
@@ -395,7 +375,7 @@ func (u *UI) sessionSectionRows(c *mui.Context) []sidebarRow {
 
 // groupRows 把分组折算成行:只有「今天」一组时不画分组标题;
 // 归档组可折叠,收起时只留标题行。
-func (u *UI) groupRows(c *mui.Context, groups []sessionGroup, indent float32, active string, guide bool) []sidebarRow {
+func (u *UI) groupRows(c *hostui.Context, groups []sessionGroup, indent float32, active string, guide bool) []sidebarRow {
 	var nonEmpty []sessionGroup
 	for _, g := range groups {
 		if len(g.items) > 0 {
@@ -422,7 +402,7 @@ func (u *UI) groupRows(c *mui.Context, groups []sessionGroup, indent float32, ac
 	return rows
 }
 
-func (u *UI) sessionRowSnap(c *mui.Context, sess *app.Session, indent float32, active, main, guide bool) sidebarRow {
+func (u *UI) sessionRowSnap(c *hostui.Context, sess *app.Session, indent float32, active, main, guide bool) sidebarRow {
 	searchMode := strings.TrimSpace(u.query) != ""
 	row := sidebarRow{
 		Key: keyOf(sess.ID), Kind: "session", SessionID: sess.ID,
@@ -491,7 +471,7 @@ func (u *UI) botMenuItems(b *app.Bot) []menuItemSnap {
 }
 
 // botMenuAction 执行机器人右键菜单动作(宿主原有逻辑)。
-func (u *UI) botMenuAction(c *mui.Context, botID int, key string) {
+func (u *UI) botMenuAction(c *hostui.Context, botID int, key string) {
 	b := u.App.BotByID(botID)
 	if b == nil {
 		return
@@ -501,8 +481,8 @@ func (u *UI) botMenuAction(c *mui.Context, botID int, key string) {
 		entries := u.Plugins.BotMenuEntries()
 		if err == nil && idx >= 0 && idx < len(entries) {
 			if err := u.Plugins.ActivateBotMenu(entries[idx], botMenuInfo(b)); err != nil {
-				feedback.ShowToast(c, feedback.ToastProps{
-					Title: "插件菜单执行失败", Description: err.Error(), Type: feedback.ToastError,
+				hostui.ShowToast(c, hostui.ToastProps{
+					Title: "插件菜单执行失败", Description: err.Error(), Type: hostui.ToastError,
 				})
 			}
 		}
@@ -527,8 +507,8 @@ func (u *UI) botMenuAction(c *mui.Context, botID int, key string) {
 		u.toggleBotCollapsed(b.ID)
 	case "stop":
 		u.App.StopBot(b.ID)
-		feedback.ShowToast(c, feedback.ToastProps{
-			Title: "机器人进程已停止", Description: b.Name + " 不会再被自动拉起", Type: feedback.ToastInfo,
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "机器人进程已停止", Description: b.Name + " 不会再被自动拉起", Type: hostui.ToastInfo,
 		})
 	case "restart":
 		u.restartBot(c, b)
@@ -574,7 +554,7 @@ func (u *UI) sessionMenuItems(sess *app.Session) []menuItemSnap {
 }
 
 // sessionMenuAction 执行会话右键菜单动作(宿主原有逻辑)。
-func (u *UI) sessionMenuAction(c *mui.Context, sessionID int, key string) {
+func (u *UI) sessionMenuAction(c *hostui.Context, sessionID int, key string) {
 	sess := u.App.SessionByID(sessionID)
 	if sess == nil {
 		return
@@ -586,9 +566,9 @@ func (u *UI) sessionMenuAction(c *mui.Context, sessionID int, key string) {
 	switch key {
 	case "copy":
 		c.WriteClipboard(strconv.Itoa(sess.ID))
-		feedback.ShowToast(c, feedback.ToastProps{
+		hostui.ShowToast(c, hostui.ToastProps{
 			Title: "已复制会话 ID", Description: "s-" + strconv.Itoa(sess.ID),
-			Type: feedback.ToastSuccess,
+			Type: hostui.ToastSuccess,
 		})
 	case "branch":
 		u.branchConversation(c, sess)
@@ -888,7 +868,7 @@ func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
 			}
 		})
 		attachContextMenu(row, r.Menu, func(key string) {
-			u.botMenuAction(br.muiCtx, r.BotID, key)
+			u.botMenuAction(br.hostCtx, r.BotID, key)
 		})
 	case "group":
 		if r.Collapsible {
@@ -1078,7 +1058,7 @@ func (br *sidebarBridge) sessionRowView(u *UI, r sidebarRow, rail bool, guide fu
 		}
 	})
 	attachContextMenu(row, r.Menu, func(key string) {
-		u.sessionMenuAction(br.muiCtx, r.SessionID, key)
+		u.sessionMenuAction(br.hostCtx, r.SessionID, key)
 	})
 }
 
@@ -1387,7 +1367,7 @@ func (br *sidebarBridge) userMenuPopover(u *UI, anchor ui.Element) {
 					}
 					// 明暗切换不关菜单:切完还要能切回来(旧口径)。
 					br.menuRowKeep(icon, "明暗切换", hint, func() {
-						u.toggleTheme(br.muiCtx)
+						u.toggleTheme(br.hostCtx)
 					})
 				})
 			})
@@ -1566,7 +1546,7 @@ func (br *sidebarBridge) railBotButton(u *UI, b railBotSnap) {
 		})
 	})
 	attachContextMenu(btn, b.Menu, func(key string) {
-		u.botMenuAction(br.muiCtx, b.ID, key)
+		u.botMenuAction(br.hostCtx, b.ID, key)
 	})
 }
 
@@ -1669,8 +1649,8 @@ func (br *sidebarBridge) railSearchView(u *UI) {
 }
 
 // markRunningSpinner 在有会话生成时标记 spinner 活跃:
-// 动画靠持续请求帧推进(旧 mui Spin 同口径),停了就静下来。
-func (u *UI) markRunningSpinner(c *mui.Context, snap *sidebarSnapshot) {
+// 动画靠持续请求帧推进(旧 旧对账 Spin 同口径),停了就静下来。
+func (u *UI) markRunningSpinner(c *hostui.Context, snap *sidebarSnapshot) {
 	for _, r := range snap.Rows {
 		if r.Running {
 			c.MarkSpinnerActive()

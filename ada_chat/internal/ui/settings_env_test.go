@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -41,7 +41,7 @@ func TestSettingsEnvDetectAndSave(t *testing.T) {
 			{Command: "python", Path: python},
 		}
 	}
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -107,7 +107,7 @@ func TestSettingsEnvDetectionKeepsExistingPath(t *testing.T) {
 			{Command: "python", Path: python},
 		}
 	}
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	if err := tt.Click("检测环境"); err != nil {
 		t.Fatalf("点检测环境失败: %v", err)
@@ -132,7 +132,7 @@ func TestSettingsEnvDetectionKeepsExistingPath(t *testing.T) {
 func TestSettingsEnvManualEditAndPicker(t *testing.T) {
 	u, a, dir := settingsApp(t)
 	u.settingsTab = settingsTabEnv
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	if err := tt.Click("添加环境项"); err != nil {
 		t.Fatalf("点添加环境项失败: %v", err)
@@ -180,7 +180,7 @@ func TestSettingsEnvRejectsInvalidPath(t *testing.T) {
 	u, a, _ := settingsApp(t)
 	u.settingsTab = settingsTabProfile
 	u.envPathRows = []app.EnvPath{{Command: "node", Path: "relative/node"}}
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	if err := tt.Click("保存并返回"); err != nil {
 		t.Fatalf("点保存并返回失败: %v", err)
@@ -207,7 +207,7 @@ func TestSettingsEnvDetectNoResult(t *testing.T) {
 	u.settingsTab = settingsTabEnv
 	u.envPathRows = []app.EnvPath{{Command: "node", Path: `C:\Tools\node.exe`}}
 	u.detectEnvPaths = func() []app.EnvPath { return nil }
-	tt := mui.NewTester(u.Root, 980, 900)
+	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
 	if err := tt.Click("检测环境"); err != nil {
 		t.Fatalf("点检测环境失败: %v", err)

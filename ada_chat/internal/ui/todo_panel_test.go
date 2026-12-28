@@ -8,14 +8,14 @@ package ui_test
 import (
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
 )
 
 // todoCardApp 造一个带/不带计划的工作台。
-func todoCardApp(t *testing.T, steps []app.TodoStep) *mui.Tester {
+func todoCardApp(t *testing.T, steps []app.TodoStep) *hostui.Tester {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir()}}
@@ -29,7 +29,7 @@ func todoCardApp(t *testing.T, steps []app.TodoStep) *mui.Tester {
 	h := todoHost(t, a)
 	u := ui.New(a)
 	u.SetPlugins(h)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	return tt
 }

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 )
@@ -32,7 +32,7 @@ func TestLogsRetainedBuildsOnce(t *testing.T) {
 	}
 	u := New(a)
 	u.openLogs()
-	tt := mui.NewTester(u.Root, 1180, 860)
+	tt := hostui.NewTester(u.Root(), 1180, 860)
 	tt.Frame()
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()

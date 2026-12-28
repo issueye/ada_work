@@ -1,18 +1,19 @@
 package ui_test
 
 import (
+	mygoui "github.com/egoist/mygo/ui"
 	"strings"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/design"
 	"ada_chat/internal/ui"
 )
 
 // openSettingsForTest 打开常规设置页，供本文件的布局测试用。
-func openSettingsForTest(t *testing.T, tt *mui.Tester) {
+func openSettingsForTest(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	if err := tt.Click("老王"); err != nil {
 		t.Fatalf("打开用户菜单失败: %v", err)
@@ -38,18 +39,18 @@ func TestSettingsLayout(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Theme = "light"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	openSettingsForTest(t, tt)
 
-	back, ok := tt.AccessByRole(mui.RoleButton, "返回对话")
+	back, ok := tt.AccessByRole(mygoui.RoleButton, "返回对话")
 	if !ok {
 		t.Fatal("设置页标题栏应有「返回对话」按钮")
 	}
 	if back.Bounds.Y < 0 || back.Bounds.Y+back.Bounds.H > float32(ui.TitleBarHeight) {
 		t.Fatalf("「返回对话」应位于窗口标题栏 header 内: back=%+v headerHeight=%d", back.Bounds, ui.TitleBarHeight)
 	}
-	heading, ok := tt.AccessByRole(mui.RoleText, "设置")
+	heading, ok := tt.AccessByRole(mygoui.RoleText, "设置")
 	if !ok {
 		t.Fatal("设置页左栏应有「设置」标题")
 	}
@@ -114,7 +115,7 @@ func TestSettingsLayout(t *testing.T) {
 func TestSettingsSearch(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	openSettingsForTest(t, tt)
 
@@ -146,7 +147,7 @@ func TestSettingsSearch(t *testing.T) {
 		t.Fatalf("搜索无结果时右栏应显示空态: %v", tt.Texts())
 	}
 
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("个人资料"); !ok {
@@ -156,7 +157,7 @@ func TestSettingsSearch(t *testing.T) {
 		t.Fatalf("Esc 清空搜索后应恢复搜索前的个人资料页: %v", tt.Texts())
 	}
 	// 关键词已清空时再按 Esc，与标题栏「返回对话」一样应用并退出设置页。
-	tt.Key(0, mui.KeyEscape)
+	tt.Key(0, mygoui.KeyEscape)
 	tt.Frame()
 	if _, ok := tt.Find("显示名称"); ok {
 		t.Fatal("搜索框为空时 Esc 应退出设置页")
@@ -169,11 +170,11 @@ func TestSettingsSearch(t *testing.T) {
 func TestSettingsNarrowUsesCategorySelector(t *testing.T) {
 	a := baseApp(t)
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 560, 760)
+	tt := hostui.NewTester(u.Root(), 560, 760)
 	tt.Frame()
 	openSettingsForTest(t, tt)
 
-	if _, ok := tt.AccessByRole(mui.RoleButton, "返回对话"); !ok {
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "返回对话"); !ok {
 		t.Fatal("窄屏设置页标题栏仍应显示「返回对话」按钮")
 	}
 	if _, ok := tt.Access("设置分类"); !ok {
@@ -194,7 +195,7 @@ func TestSettingsThemeSegmentedSaves(t *testing.T) {
 	a := baseApp(t)
 	a.Prefs.Theme = "dark"
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 780)
+	tt := hostui.NewTester(u.Root(), 980, 780)
 	tt.Frame()
 	openSettingsForTest(t, tt)
 	if err := tt.Click("外观与输入"); err != nil {

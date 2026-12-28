@@ -6,7 +6,7 @@ package ui_test
 import (
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
@@ -22,7 +22,7 @@ func TestBotSidebarShowsBotTaskSession(t *testing.T) {
 	a.ActiveID = 2
 
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 980, 760)
+	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	if err := tt.Click("展开会话"); err != nil {
 		t.Fatalf("默认全收起后展开机器人会话失败: %v", err)

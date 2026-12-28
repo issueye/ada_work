@@ -8,14 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/ui"
 )
 
 // toolApp 造一轮带工具调用的回答;手写 Args 与结果,模拟 agent 上报的形态。
-func toolApp(t *testing.T, name, args string) (*app.App, *mui.Tester) {
+func toolApp(t *testing.T, name, args string) (*app.App, *hostui.Tester) {
 	t.Helper()
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir(), State: app.BotRunning}}
@@ -28,7 +28,7 @@ func toolApp(t *testing.T, name, args string) (*app.App, *mui.Tester) {
 		Tools: []*app.ToolCall{call},
 	}}
 	u := ui.New(a)
-	tt := mui.NewTester(u.Root, 1180, 820)
+	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	return a, tt
 }

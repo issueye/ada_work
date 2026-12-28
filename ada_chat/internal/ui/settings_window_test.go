@@ -1,14 +1,15 @@
 package ui
 
 import (
+	"github.com/egoist/mygo/ui"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/theme"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
 
 	"ada_chat/internal/design"
 )
@@ -32,7 +33,7 @@ func TestSettingsWindowIsDedicatedView(t *testing.T) {
 	if opt.StateKey == mainOpt.StateKey {
 		t.Fatal("设置窗口应有独立状态键与自己的 Content")
 	}
-	tt := mui.NewTester(sv.Root, opt.Width, opt.Height)
+	tt := hostui.NewTester(sv.Root(), opt.Width, opt.Height)
 	tt.Frame()
 	tt.Frame()
 	for _, want := range []string{"关闭设置", "设置", "搜索设置", "个人资料", "外观与输入"} {
@@ -45,13 +46,13 @@ func TestSettingsWindowIsDedicatedView(t *testing.T) {
 			t.Fatalf("独立设置窗口不应出现 %q: %v", hidden, tt.Texts())
 		}
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "收起侧栏"); ok {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "收起侧栏"); ok {
 		t.Fatal("独立设置窗口不应有主窗口的侧栏开关")
 	}
 	// 1060 宽的有界设置面板（上限 1000）现在从 x=0 贴左。旧版居中时
 	// x=0..22 只是补色的外部空栏，搜索框要到 x≈35 才出现；这里直接守住
 	// 导航内容的真实几何位置。
-	search, ok := tt.AccessByRole(mui.RoleTextField, "搜索设置")
+	search, ok := tt.AccessByRole(ui.RoleTextField, "搜索设置")
 	if !ok {
 		t.Fatalf("独立设置窗口缺少搜索设置输入框: %v", tt.AccessAll())
 	}
@@ -86,7 +87,7 @@ func TestStandaloneAppearanceAppliesImmediatelyAndRefreshesMain(t *testing.T) {
 	live, saved := 0, 0
 	sv.SetSettingsLiveApplied(func() { live++ })
 	sv.SetSettingsApplied(func() { saved++ })
-	tt := mui.NewTester(sv.Root, 1060, 980)
+	tt := hostui.NewTester(sv.Root(), 1060, 980)
 	tt.Frame()
 	tt.Frame()
 	if err := tt.Click("樱"); err != nil {
@@ -108,7 +109,7 @@ func TestStandaloneAppearanceAppliesImmediatelyAndRefreshesMain(t *testing.T) {
 	}
 	// 主窗下一帧直接读取共享 App.Prefs，已应用新皮肤（宿主 live 回调负责
 	// Invalidate；这里验证重绘后的真实像素）。
-	mt := mui.NewTester(main.Root, 1060, 860)
+	mt := hostui.NewTester(main.Root(), 1060, 860)
 	mt.Frame()
 	mt.Frame()
 	tk := design.ConfigForSkin("terracotta", "sakura").Tokens(false)
@@ -133,18 +134,18 @@ func TestStandaloneExplicitEditUsesPerItemSaveCancel(t *testing.T) {
 	live, saved := 0, 0
 	sv.SetSettingsLiveApplied(func() { live++ })
 	sv.SetSettingsApplied(func() { saved++ })
-	tt := mui.NewTester(sv.Root, 1060, 860)
+	tt := hostui.NewTester(sv.Root(), 1060, 860)
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("老王") || !tt.HasText("修改") {
 		t.Fatalf("只读态应显示已生效值和修改按钮: %v", tt.Texts())
 	}
 	for _, old := range []string{"保存并关闭", "保存并返回", "放弃更改"} {
-		if _, ok := tt.AccessByRole(mui.RoleButton, old); ok {
+		if _, ok := tt.AccessByRole(ui.RoleButton, old); ok {
 			t.Fatalf("独立窗口不应再有全局 %q", old)
 		}
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "保存显示名称"); ok {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "保存显示名称"); ok {
 		t.Fatal("未点修改前不应出现保存按钮")
 	}
 	if err := tt.Click("修改显示名称"); err != nil {
@@ -154,10 +155,10 @@ func TestStandaloneExplicitEditUsesPerItemSaveCancel(t *testing.T) {
 	if sv.settingsEditing != editName {
 		t.Fatalf("应进入显示名称单项编辑: %q", sv.settingsEditing)
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "保存"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "保存"); !ok {
 		t.Fatalf("点修改后应出现保存按钮: %v", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(mui.RoleButton, "取消"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "取消"); !ok {
 		t.Fatal("点修改后应出现取消按钮")
 	}
 	sv.settings.Values.Name = "临时草稿"
@@ -202,7 +203,7 @@ func TestStandaloneExplicitEditUsesPerItemSaveCancel(t *testing.T) {
 	// 最后明确编辑并点「保存」：只提交当前项，面板保持打开，主窗收到一次保存通知。
 	sv = NewSettingsWindow(a)
 	sv.SetSettingsApplied(func() { saved++ })
-	tt = mui.NewTester(sv.Root, 1060, 860)
+	tt = hostui.NewTester(sv.Root(), 1060, 860)
 	tt.Frame()
 	tt.Frame()
 	if err := tt.Click("修改显示名称"); err != nil {
@@ -242,7 +243,7 @@ func TestStandaloneAppearanceResetRestoresNativeDefaultsImmediately(t *testing.T
 	live, saved := 0, 0
 	sv.SetSettingsLiveApplied(func() { live++ })
 	sv.SetSettingsApplied(func() { saved++ })
-	tt := mui.NewTester(sv.Root, 1060, 1020)
+	tt := hostui.NewTester(sv.Root(), 1060, 1020)
 	tt.Frame()
 	tt.Frame()
 	if err := tt.Click("恢复默认外观"); err != nil {
@@ -269,7 +270,7 @@ func TestMainWindowRoutesSettingsEntryToDedicatedWindow(t *testing.T) {
 	main.onboardActive = false
 	opened := 0
 	main.SetOpenSettingsWindow(func() { opened++ })
-	tt := mui.NewTester(main.Root, 1000, 720)
+	tt := hostui.NewTester(main.Root(), 1000, 720)
 	tt.Frame()
 	if err := tt.Click("设置 (Ctrl+,)"); err != nil {
 		t.Fatalf("点主窗口设置齿轮失败: %v", err)
