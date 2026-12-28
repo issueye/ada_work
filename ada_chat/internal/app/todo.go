@@ -71,7 +71,14 @@ func (a *App) BotTodo(botID, turn int, todo Todo) {
 		oldTodo := s.Todo
 		normalizeTodo(&todo)
 		if todo.NextStepSeq < s.PlanNextStepSeq {
-			todo.NextStepSeq = s.PlanNextStepSeq
+			// agent 会话重建后 plan 状态归零,显式步 id 从 s1
+			// 重新发:低于宿主高水位、且不是旧计划同 id 同内容
+			// 的步重映射到高水位之上,不复用旧步身份(收件箱
+			// 去重/汇报证据认 id,复用会串旧步;批5)。
+			remapRebuiltTodoStepIDs(oldTodo, &todo, s.PlanNextStepSeq)
+			if todo.NextStepSeq < s.PlanNextStepSeq {
+				todo.NextStepSeq = s.PlanNextStepSeq
+			}
 		}
 		assignTodoStepIDs(oldTodo, &todo)
 		if todo.NextStepSeq > s.PlanNextStepSeq {
@@ -511,6 +518,55 @@ func todoStepIDNumber(id string) int {
 		return 0
 	}
 	return n
+}
+
+// remapRebuiltTodoStepIDs 把重建后 agent 重发的低序号显式
+// s<n> 步 id 重映射到宿主高水位之上(批5):同 id 同内容是
+// 同一步重报,保留身份;同 id 异内容/旧计划已清(ClearAgentDerived)
+// 时是新步冒用旧号,发新号。非 s<n> 的自定义 id 不动。
+func remapRebuiltTodoStepIDs(old, next *Todo, highWater int) {
+	if next == nil || highWater <= 1 {
+		return
+	}
+	oldContent := map[string]string{}
+	if old != nil {
+		for _, st := range old.Steps {
+			if st.ID != "" {
+				oldContent[st.ID] = st.Content
+			}
+		}
+	}
+	used := map[string]bool{}
+	for _, st := range next.Steps {
+		if st.ID != "" {
+			used[st.ID] = true
+		}
+	}
+	nextN := highWater
+	for i := range next.Steps {
+		id := next.Steps[i].ID
+		n := todoStepIDNumber(id)
+		if n == 0 || n >= highWater {
+			continue
+		}
+		if content, ok := oldContent[id]; ok &&
+			content == next.Steps[i].Content {
+			continue
+		}
+		for {
+			if !used["s"+strconv.Itoa(nextN)] {
+				break
+			}
+			nextN++
+		}
+		delete(used, id)
+		next.Steps[i].ID = "s" + strconv.Itoa(nextN)
+		used[next.Steps[i].ID] = true
+		nextN++
+	}
+	if nextN > next.NextStepSeq {
+		next.NextStepSeq = nextN
+	}
 }
 
 // stampTodoSteps 给本轮 plan 更新打步级时间戳:与旧 plan 同一步

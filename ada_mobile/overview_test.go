@@ -113,3 +113,40 @@ func TestOverviewBusyRaceAndStaleMark(t *testing.T) {
 	}
 	close(release[2])
 }
+
+// 批5:断连时切机器人,旧拉取的 busy 必须清掉,不永久转圈。
+func TestOverviewBusyClearedOnDisconnectSwitch(t *testing.T) {
+	fake := newFakeTransport(control.SessionInfo{ID: "1:7", Title: "主线", BotID: 1, Kind: "main"})
+	release := make(chan struct{})
+	fake.overviewFn = func(ctx context.Context, botID int) (control.OverviewReply, error) {
+		<-release
+		return control.OverviewReply{BotID: botID}, nil
+	}
+	a := newTestApp(t, fake)
+	a.mu.Lock()
+	a.tr = fake
+	a.mu.Unlock()
+	a.toggleOverview(1)
+	if !a.overviewBusy.Peek() {
+		t.Fatal("拉取中 busy 应为真")
+	}
+	// 断连后切到机器人 2:无 transport,busy 立即清、报错明示。
+	a.mu.Lock()
+	a.tr = nil
+	a.mu.Unlock()
+	a.toggleOverview(2)
+	if a.overviewBusy.Peek() {
+		t.Fatal("断连切机器人后 busy 应清,不永久转圈")
+	}
+	if a.overviewErr.Peek() == "" {
+		t.Fatal("断连应明示未连接")
+	}
+	close(release) // 旧回包迟到不复活 busy/面板
+	time.Sleep(50 * time.Millisecond)
+	if a.overviewBusy.Peek() {
+		t.Fatal("旧回包不应复活 busy")
+	}
+	if ov := a.overview.Peek(); ov != nil && ov.BotID == 1 {
+		t.Fatal("旧回包不应串面板")
+	}
+}

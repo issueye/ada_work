@@ -472,6 +472,11 @@ func taskGraphProblems(nodes []TaskNode, brief *TaskBrief, focusTurn int) []stri
 			problems = append(problems, p)
 		}
 	}
+	// InvalidRefs 上限原先只按单节点计(每节点 ≤9),节点数无界
+	// 时问题列表总量无界,汇报风险段可被刷爆;总量封顶,超出
+	// 只报省略计数(批5)。
+	const invalidRefsProblemCap = 16
+	invalidShown, invalidOmitted := 0, 0
 	for _, n := range nodes {
 		if focused(n) {
 			for _, dep := range n.DependsOn {
@@ -483,6 +488,11 @@ func taskGraphProblems(nodes []TaskNode, brief *TaskBrief, focusTurn int) []stri
 				}
 			}
 			for _, bad := range n.InvalidRefs {
+				if invalidShown >= invalidRefsProblemCap {
+					invalidOmitted++
+					continue
+				}
+				invalidShown++
 				add("子任务 " + n.ID + " 的 briefRefs「" + bad + "」形态不对，应为契约条目 id 如 A1/D1，核对不会认它")
 			}
 			if briefIDs != nil {
@@ -515,6 +525,10 @@ func taskGraphProblems(nodes []TaskNode, brief *TaskBrief, focusTurn int) []stri
 				add("子任务 " + n.ID + "（" + n.Label + "）被失败的依赖阻塞，汇合条件未满足")
 			}
 		}
+	}
+	if invalidOmitted > 0 {
+		problems = append(problems, "另有 "+itoa(invalidOmitted)+
+			" 个子任务 briefRefs 形态不对已省略（总量上限 "+itoa(invalidRefsProblemCap)+" 条），应为契约条目 id 如 A1/D1，核对不会认它们")
 	}
 	// 环检测:Tarjan 强连通分量,所有环都报(评审低 13:只报
 	// 第一个环会漏掉其它环)。重复 id 的依赖取并集,不让后声明

@@ -393,6 +393,7 @@ func (a *App) normalizeRestored() {
 				maxID = m.ID
 			}
 			normalizeMessage(m)
+			healBriefSuperseded(m.Brief) // 旧落盘缺取代标注自愈(批5)
 			msgs = append(msgs, m)
 		}
 		s.Messages = msgs

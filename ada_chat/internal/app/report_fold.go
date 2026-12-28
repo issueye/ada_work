@@ -152,8 +152,22 @@ func ChecksFoldSummary(r *ExecReport) (string, int) {
 func ValidationFold(r *ExecReport, m *Message) (string, int, []string, bool) {
 	// 摘要以原始验证事实为准,不以同源去重后的展示行为准:
 	// 去重删空展示行时仍报真实结局,不误报「无验证记录」。
-	raw := rawValidationLines(r)
+	rawAll := rawValidationLines(r)
 	lines := ReportValidationLines(r)
+	// plan 自报证据行不进验证计数(批5):它混在验证段展示,
+	// 但不是宿主验证事实,自报「（通过）」不能凑全部通过。
+	var raw []string
+	planEvidence := 0
+	for _, line := range rawAll {
+		if isPlanEvidenceLine(line) {
+			planEvidence++
+			continue
+		}
+		raw = append(raw, line)
+	}
+	if len(rawAll) > 0 && len(raw) == 0 {
+		return "仅 plan 自报证据 · 未经宿主验证", ReportToneAmber, lines, true
+	}
 	if len(raw) > 0 {
 		failed, selfReported, untrusted, passed := 0, 0, 0, 0
 		var failedLines []string
@@ -197,6 +211,9 @@ func ValidationFold(r *ExecReport, m *Message) (string, int, []string, bool) {
 			}
 			if untrusted > 0 {
 				summary += fmt.Sprintf(" · %d 项未确认", untrusted)
+			}
+			if planEvidence > 0 {
+				summary += fmt.Sprintf(" · %d 项 plan 自报", planEvidence)
 			}
 			return summary, ReportToneMuted, lines, true
 		}

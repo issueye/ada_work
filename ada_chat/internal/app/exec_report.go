@@ -47,6 +47,15 @@ const (
 	toolTagValidation = "validation"
 )
 
+// planEvidencePrefix 标验证段里来自 plan 步 evidence 的行:
+// 模型自报,未经宿主核对,折叠计数/通过判定不认(批5)。
+const planEvidencePrefix = "plan 自报证据（未经宿主核对）："
+
+// isPlanEvidenceLine 认 plan 自报证据行。
+func isPlanEvidenceLine(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), planEvidencePrefix)
+}
+
 // builtinWriteToolNames 是内置写入工具的默认 tag 兜底:只对未声明
 // 任何 tag 的调用生效(旧 agent/旧记录/未声明的内置工具)。声明了
 // tag 的工具以声明为准,不再按名字猜——声明 validation 的工具即使
@@ -241,7 +250,10 @@ func buildExecReportIn(s *Session, m *Message, failReason, workspace string) *Ex
 	planEvidence := map[string]string{}
 	for _, step := range reportTodoSteps(s, m) {
 		if step.Status == "completed" && strings.TrimSpace(step.Evidence) != "" {
-			line := Clip(step.Content+"："+step.Evidence, 240)
+			// plan evidence 是模型自报,不是宿主验证事实:标明
+			// 来源进验证段,折叠计数不认它(批5),否则自报
+			// 「go test（通过）」会冒充宿主验证通过。
+			line := Clip(planEvidencePrefix+step.Content+"："+step.Evidence, 240)
 			add(&r.Validation, line)
 			planEvidence[line] = strings.TrimSpace(step.Evidence)
 		}
@@ -318,23 +330,29 @@ func buildExecReportIn(s *Session, m *Message, failReason, workspace string) *Ex
 			}
 		}
 		for _, step := range reportTodoSteps(s, m) {
-			for _, ref := range step.BriefRefs {
-				if by, ok := supersededBy[strings.ToUpper(ref)]; ok {
+			for _, rawRef := range step.BriefRefs {
+				// 旧落盘步可能带 A01 形态:归一后再查悬空/取代,
+				// 只大写会把 A01 误报不存在(批5 A01 残处)。
+				ref := strings.ToUpper(rawRef)
+				if canon, ok := canonicalBriefRef(rawRef); ok {
+					ref = canon
+				}
+				if by, ok := supersededBy[ref]; ok {
 					// plan 还关联已被取代的旧条目：核对认新条目，
 					// 明示改关联，不拿旧口径证据冒充新条目完成。
 					stepRef := "plan 步「" + Clip(step.Content, 40) + "」"
 					if step.ID != "" {
 						stepRef = "plan 步 " + step.ID + "「" + Clip(step.Content, 40) + "」"
 					}
-					add(&r.Risks, stepRef+"的 briefRefs 关联已被取代的契约条目 "+strings.ToUpper(ref)+"，核对以 "+by+" 为准，请改关联 "+by)
+					add(&r.Risks, stepRef+"的 briefRefs 关联已被取代的契约条目 "+ref+"，核对以 "+by+" 为准，请改关联 "+by)
 					continue
 				}
-				if !briefIDs[strings.ToUpper(ref)] {
+				if !briefIDs[ref] {
 					stepRef := "plan 步「" + Clip(step.Content, 40) + "」"
 					if step.ID != "" {
 						stepRef = "plan 步 " + step.ID + "「" + Clip(step.Content, 40) + "」"
 					}
-					add(&r.Risks, stepRef+"的 briefRefs 引用不存在的契约条目 "+strings.ToUpper(ref)+"，核对不会认它")
+					add(&r.Risks, stepRef+"的 briefRefs 引用不存在的契约条目 "+ref+"，核对不会认它")
 				}
 			}
 		}
@@ -599,12 +617,12 @@ func extractReportTodos(text string) []string {
 // 未确认(退出码被掩盖/归属作用域不确定) > 首行。去重保留与折叠兜底共用。
 func bestValidationLine(lines []string) string {
 	for _, line := range lines {
-		if strings.Contains(line, "（失败）") {
+		if !isPlanEvidenceLine(line) && strings.Contains(line, "（失败）") {
 			return line
 		}
 	}
 	for _, line := range lines {
-		if isUntrustedValidationLine(line) {
+		if !isPlanEvidenceLine(line) && isUntrustedValidationLine(line) {
 			return line
 		}
 	}

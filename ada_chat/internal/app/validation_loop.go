@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"unicode"
 )
 
 // ValidationCommand 是宿主从项目标记文件发现的一条验证命令。
@@ -50,16 +51,30 @@ func safeValidationDirName(name string) bool {
 	if name == "" || name == "." || name == ".." {
 		return false
 	}
+	latin, lookalike := false, false
 	for _, r := range name {
 		if r < 0x20 || r == 0x7f {
+			return false
+		}
+		// 格式字符(bidi 覆盖/零宽/方向标记等 Cf 类)能让目录名
+		// 在 preamble 里视觉伪装成另一模块,一律拒绝(批5)。
+		if unicode.Is(unicode.Cf, r) {
 			return false
 		}
 		switch r {
 		case '"', '$', '`', '%', '!', '\\', '/':
 			return false
 		}
+		if r < 0x80 && unicode.IsLetter(r) {
+			latin = true
+		}
+		// 西里尔/希腊字母与拉丁字母同形混排(如 аda_chat 的
+		// 西里尔 а)是视觉伪装;纯西里尔/希腊目录名不误伤。
+		if unicode.Is(unicode.Cyrillic, r) || unicode.Is(unicode.Greek, r) {
+			lookalike = true
+		}
 	}
-	return true
+	return !(latin && lookalike)
 }
 
 // validationScanSubdirCap 是一层子目录扫描上限(与 AGENTS nested
@@ -97,6 +112,9 @@ func discoverValidation(dir string) validationDiscovery {
 	disc.Notes = append(disc.Notes, notes...)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		// 根目录不可读:子模块全漏扫必须明示,不静默当无模块(批5)。
+		disc.Notes = append(disc.Notes,
+			"工作区根目录不可读,子目录验证命令未发现,其模块改动需自行确认验证方式")
 		return disc
 	}
 	scanned, truncated, unsafe, unresolved := 0, 0, 0, 0
@@ -109,10 +127,19 @@ func discoverValidation(dir string) validationDiscovery {
 			rootResolved = dir
 		}
 	}
+	hiddenModules := 0
 	for _, e := range entries {
 		name := e.Name()
-		if strings.HasPrefix(name, ".") ||
-			name == "node_modules" || name == "vendor" || name == "testdata" {
+		if strings.HasPrefix(name, ".") {
+			// 隐藏目录照例不扫,但带项目标记的隐藏模块漏发现要
+			// 明示(.git 除外,它不是模块);无标记的隐藏目录
+			// (.github/.vscode)不刷噪声(批5)。
+			if name != ".git" && e.IsDir() && hasAnyValidationMarker(filepath.Join(dir, name)) {
+				hiddenModules++
+			}
+			continue
+		}
+		if name == "node_modules" || name == "vendor" || name == "testdata" {
 			continue
 		}
 		isDir := e.IsDir()
@@ -178,17 +205,33 @@ func discoverValidation(dir string) validationDiscovery {
 		disc.Notes = append(disc.Notes,
 			"另有 "+itoa(unresolved)+" 个子目录符号链接不可解析未发现验证命令,其模块改动需自行确认验证方式")
 	}
+	if hiddenModules > 0 {
+		disc.Notes = append(disc.Notes,
+			"另有 "+itoa(hiddenModules)+" 个隐藏子目录带项目标记未纳入验证命令发现(隐藏目录不扫),其模块改动需自行确认验证方式")
+	}
 	return disc
+}
+
+// validationMarkerNames 是发现认的全部标记文件名。
+var validationMarkerNames = []string{
+	"go.mod", "package.json", "Cargo.toml",
+	"pyproject.toml", "pytest.ini", "setup.py", "Makefile",
+}
+
+// hasAnyValidationMarker 报告目录里有没有任一项目标记文件。
+func hasAnyValidationMarker(dir string) bool {
+	for _, name := range validationMarkerNames {
+		if st, err := os.Stat(filepath.Join(dir, name)); err == nil && !st.IsDir() {
+			return true
+		}
+	}
+	return false
 }
 
 // discoverValidationIn 发现单个目录(根或一层子目录)内的验证
 // 命令;rel 是相对工作区根的目录(根为空串),进 Dir 与 Why。
 // 标记文件存在但不可读/过大时返回说明,不静默当无命令。
 func discoverValidationIn(dir, rel string) ([]ValidationCommand, []string) {
-	has := func(name string) bool {
-		st, err := os.Stat(filepath.Join(dir, name))
-		return err == nil && !st.IsDir()
-	}
 	why := func(marker string) string {
 		if rel == "" {
 			return marker
@@ -197,6 +240,19 @@ func discoverValidationIn(dir, rel string) ([]ValidationCommand, []string) {
 	}
 	var out []ValidationCommand
 	var notes []string
+	has := func(name string) bool {
+		st, err := os.Stat(filepath.Join(dir, name))
+		if err == nil && st.Mode().IsRegular() {
+			return true
+		}
+		// 标记名存在却不是普通文件(目录/FIFO/断链/不可读):
+		// 静默当无标记会漏发现且无从知晓,明示(批5)。
+		if _, lerr := os.Lstat(filepath.Join(dir, name)); lerr == nil {
+			notes = append(notes, why(name)+
+				" 存在但不是可读的普通文件,未发现对应验证命令,改动该模块时自行确认")
+		}
+		return false
+	}
 	if has("go.mod") {
 		out = append(out,
 			ValidationCommand{"go vet ./...", why("go.mod"), rel},
@@ -249,13 +305,16 @@ func readMarkerFile(path string, maxBytes int64) ([]byte, bool) {
 	if err != nil || !st.Mode().IsRegular() || st.Size() > maxBytes {
 		return nil, false
 	}
-	f, err := os.Open(path)
+	f, err := openMarkerFile(path)
 	if err != nil {
 		return nil, false
 	}
 	defer f.Close()
-	// 打开后再核一次类型:防 stat 与 open 之间被换成 FIFO/设备。
-	if fst, err := f.Stat(); err != nil || !fst.Mode().IsRegular() {
+	// 打开后再核类型与同一文件:防 stat 与 open 之间被换成
+	// FIFO/设备(非阻塞打开不挂死)或另一普通文件(批5
+	// TOCTOU);fd 钉住后内容不再被路径替换影响。
+	if fst, err := f.Stat(); err != nil || !fst.Mode().IsRegular() ||
+		!os.SameFile(st, fst) {
 		return nil, false
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxBytes+1))

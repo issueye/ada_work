@@ -1328,6 +1328,11 @@ func (a *app) toggleOverview(botID int) {
 	}
 	tr := a.currentTransport()
 	if tr == nil {
+		// 断连切机器人:作废在飞行的旧拉取并清 busy,否则旧
+		// 回包被世代/机器人校验挡掉后没人清 spinner,永久转圈
+		// (赵云复核残余批5)。
+		a.overviewGen++
+		a.overviewBusy.Set(false)
 		a.overviewErr.Set("尚未连接 ada")
 		return
 	}

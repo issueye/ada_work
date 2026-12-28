@@ -803,6 +803,9 @@ func applyBriefAmendment(b *TaskBrief, req BriefAmendment) (BriefAmendment, erro
 	req.Text = strings.TrimSpace(req.Text)
 	req.Reason = strings.TrimSpace(req.Reason)
 	req.Supersedes = strings.ToUpper(strings.TrimSpace(req.Supersedes))
+	if canon, ok := canonicalBriefRef(req.Supersedes); ok {
+		req.Supersedes = canon // A01→A1,与 briefRefs 同口径(批5)
+	}
 	items := b.briefSectionItems(req.Section)
 	if items == nil {
 		return req, fmt.Errorf("brief_amend 的 section 必须是 deliverable 或 acceptance，收到 %q", req.Section)
@@ -886,6 +889,7 @@ func recordBriefAmendment(b *TaskBrief, rec BriefAmendment) {
 	for _, a := range b.Amendments {
 		if a.ID == rec.ID && a.RunID == rec.RunID && a.Rejected == rec.Rejected &&
 			a.Text == rec.Text && a.Supersedes == rec.Supersedes {
+			healBriefSuperseded(b)
 			return
 		}
 	}
@@ -895,14 +899,40 @@ func recordBriefAmendment(b *TaskBrief, rec BriefAmendment) {
 			// 重放与实时同口径:新条目恒 custom,不继承被取代
 			// 条目的 Kind,防日志重放把自证类别复活。
 			*items = append(*items, BriefItem{ID: rec.ID, Text: rec.Text, Kind: BriefItemCustom})
-			if rec.Supersedes != "" {
-				if old := b.briefItemByID(rec.Supersedes); old != nil {
-					old.SupersededBy = rec.ID
-				}
+		}
+		// 取代标注独立于新条目是否已存在:旧落盘契约已有新条目
+		// 与修订留痕、却缺 SupersededBy 时也要补上(批5 自愈),
+		// 否则被取代条目仍按现行口径核对。
+		if rec.Supersedes != "" && b.briefItemByID(rec.ID) != nil {
+			if old := b.briefItemByID(rec.Supersedes); old != nil &&
+				old.SupersededBy == "" {
+				old.SupersededBy = rec.ID
 			}
 		}
 	}
 	b.Amendments = append(b.Amendments, rec)
+}
+
+// healBriefSuperseded 按修订留痕补齐缺失的 SupersededBy:
+// 旧落盘/部分写入的契约可能有 amendment 与新条目、旧条目却
+// 没标取代,核对会把新旧两条都当现行。只补空缺,不改已有标注,
+// 新条目不存在的留痕不伪造标注。
+func healBriefSuperseded(b *TaskBrief) {
+	if b == nil {
+		return
+	}
+	for _, a := range b.Amendments {
+		if a.Rejected != "" || a.ID == "" || a.Supersedes == "" {
+			continue
+		}
+		if b.briefItemByID(a.ID) == nil {
+			continue
+		}
+		if old := b.briefItemByID(a.Supersedes); old != nil &&
+			old.SupersededBy == "" {
+			old.SupersededBy = a.ID
+		}
+	}
 }
 
 // briefAmendmentNote 拼本轮修订明示：新增/取代关系+原因，汇报

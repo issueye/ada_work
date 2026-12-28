@@ -205,7 +205,9 @@ func budgetInjectBackoff(attempts int) time.Duration {
 // 仍在)。
 func budgetHintInjected(s *Session, turn, tier, budget int) bool {
 	marker := fmt.Sprintf("【预算%d%%】", tier)
-	budgetMark := fmt.Sprintf("单轮预算 %d", budget)
+	// 带尾随逗号锚定数值边界:旧行「单轮预算 1000,」含子串
+	// 「单轮预算 100」,预算改小后会被误认已注入(批5)。
+	budgetMark := fmt.Sprintf("单轮预算 %d,", budget)
 	for _, msg := range s.Messages {
 		if msg == nil || msg.ID != turn {
 			continue

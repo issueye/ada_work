@@ -137,3 +137,31 @@ func TestHistoryReportsSurviveOpenLastTurn(t *testing.T) {
 		t.Fatal("末轮进行中应保持 streaming")
 	}
 }
+
+// 批5:序号直挂落点恰是进行中轮时不误挂,兜底挂已完成轮。
+func TestAttachReportsDirectOrdinalExcludesStreaming(t *testing.T) {
+	st := newChatState("1:7", "主线")
+	rep := reportFixture()
+	rep.Turn = 1 // 漂移后直挂落点是进行中的第二轮
+	st.applyHistory([]control.Update{
+		{Kind: session.TypeUserMessage, Data: json.RawMessage(`{"text":"第一问"}`)},
+		{Kind: session.TypeTurnStart, Data: json.RawMessage(`{}`)},
+		{Kind: session.TypeAssistantMessage, Data: json.RawMessage(`{"text":"第一答"}`)},
+		{Kind: session.TypeTurnEnd, Data: json.RawMessage(`{}`)},
+		{Kind: session.TypeUserMessage, Data: json.RawMessage(`{"text":"第二问"}`)},
+		{Kind: session.TypeTurnStart, Data: json.RawMessage(`{}`)},
+		{Kind: session.TypeAssistantMessage, Data: json.RawMessage(`{"text":"第二答进行中"}`)},
+	}, []control.ReportProjection{rep})
+	var assistants []*chatMessage
+	for _, m := range st.messages.Peek() {
+		if !m.mine {
+			assistants = append(assistants, m)
+		}
+	}
+	if len(assistants) != 2 || assistants[1].report.Peek() != nil {
+		t.Fatal("序号直挂不应误挂进行中轮")
+	}
+	if assistants[0].report.Peek() == nil {
+		t.Fatal("应兜底挂最近已完成轮,不丢汇报")
+	}
+}

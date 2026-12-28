@@ -353,6 +353,9 @@ type Host struct {
 	// 空串表示没人占用(主区回到对话)。
 	pageOwner   atomic.Pointer[string]
 	drawerOwner atomic.Pointer[string]
+	// onPageOpen 是整页被占用成功后的宿主回调(UI 线程执行):
+	// UI 据此关宿主整页标记,不让宿主页盖住插件页(批5)。
+	onPageOpen func()
 
 	// loaded 记录每个磁盘插件的来源目录:id → dir。
 	//
@@ -1627,6 +1630,14 @@ func (h *Host) onPluginEvent(pluginID, event string, payload any) {
 	}
 }
 
+// SetOnPageOpen 注册整页占用成功回调(UI 线程执行,见
+// setSlotOwner);传 nil 清除。
+func (h *Host) SetOnPageOpen(fn func()) {
+	if h != nil {
+		h.onPageOpen = fn
+	}
+}
+
 // OpenPage 让某个插件占住整页(page.main)。
 //
 // 两个来源共用它:插件自己 emitHost("page.open"),或宿主从菜单/命令里
@@ -1638,7 +1649,9 @@ func (h *Host) OpenPage(pluginID string) bool {
 	}
 	// 每次从入口打开都给插件一次 open 提示(整页组件只在首次挂载时跑 setup,
 	// 重新进入时需要借此刷新磁盘上的清单/配置)。
-	_ = h.adat.EmitTo(pluginID, EventOpen, nil)
+	if h.adat != nil {
+		_ = h.adat.EmitTo(pluginID, EventOpen, nil)
+	}
 	return true
 }
 
@@ -1649,7 +1662,9 @@ func (h *Host) OpenDrawer(pluginID string) bool {
 	}
 	// 抽屉组件只在首次绘制时 setup;关掉再点托盘时组件还活着，需要一次 open
 	// 才能重新连接资源（PTY 在关抽屉时已结束）。
-	_ = h.adat.EmitTo(pluginID, EventOpen, nil)
+	if h.adat != nil {
+		_ = h.adat.EmitTo(pluginID, EventOpen, nil)
+	}
 	return true
 }
 
@@ -1690,9 +1705,17 @@ func (h *Host) setSlotOwner(event, pluginID string) bool {
 		slot.Store(nil)
 	}
 	log.Printf("[plugin:%s] %s %s", pluginID, label, map[bool]string{true: "打开", false: "关闭"}[open])
+	notify := func() {
+		// 整页占用成功先关宿主整页(批5),再重绘:layout 的
+		// 取舍在 Root 里做,宿主页优先级更高会盖住插件页。
+		if event == EventPageOpen && h.onPageOpen != nil {
+			h.onPageOpen()
+		}
+	}
 	if h.dispatch != nil {
-		// UI 线程改状态后要重绘:layout 的取舍在 Root 里做。
-		h.dispatch(func() {})
+		h.dispatch(notify)
+	} else {
+		notify()
 	}
 	return true
 }

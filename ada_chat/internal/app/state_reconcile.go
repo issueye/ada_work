@@ -39,6 +39,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -459,11 +460,18 @@ func runStatusLabel(st *RunState) string {
 	return status
 }
 
-// briefAmendmentsEqual 深比较两份契约的修订留痕与条目取代
-// 关系:条数相同但文本/取代关系不同也算不一致。
+// briefAmendmentsEqual 深比较两份契约的全部内容:目标/分类/
+// 边界/拍板项、修订留痕与条目(含所属段)——只比修订与条目
+// 会漏 Goal/Kind/Boundaries/Decisions 被改的陈旧/损坏投影,
+// 条目挪段(D↔A)也看不见(赵云复核残余批5)。
 func briefAmendmentsEqual(a, b *TaskBrief) bool {
 	if a == nil || b == nil {
 		return a == b
+	}
+	if a.Goal != b.Goal || a.Kind != b.Kind ||
+		!slices.Equal(a.Boundaries, b.Boundaries) ||
+		!slices.Equal(a.Decisions, b.Decisions) {
+		return false
 	}
 	if len(a.Amendments) != len(b.Amendments) {
 		return false
@@ -475,8 +483,11 @@ func briefAmendmentsEqual(a, b *TaskBrief) bool {
 	}
 	itemsOf := func(br *TaskBrief) map[string]BriefItem {
 		out := map[string]BriefItem{}
-		for _, it := range br.items() {
-			out[it.ID] = it
+		for _, it := range br.Deliverables {
+			out["deliverable/"+it.ID] = it
+		}
+		for _, it := range br.Acceptance {
+			out["acceptance/"+it.ID] = it
 		}
 		return out
 	}

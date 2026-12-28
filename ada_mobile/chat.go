@@ -544,9 +544,13 @@ func (st *chatState) attachReportsExcluding(reports []control.ReportProjection, 
 	for i := range reports {
 		p := reports[i]
 		var target *chatMessage
-		if p.Turn >= 0 && p.Turn < len(assistants) {
+		if p.Turn >= 0 && p.Turn < len(assistants) &&
+			assistants[p.Turn] != exclude {
 			target = assistants[p.Turn]
 		} else {
+			// 序号直挂也要避开进行中轮(批5):序号漂移时直挂
+			// 落点恰是进行中末轮,旧汇报会冒充本轮汇报;落到
+			// 兜底挂最近一条尚无投影且非进行中的助手消息。
 			for j := len(assistants) - 1; j >= 0; j-- {
 				if assistants[j].report.Peek() == nil && assistants[j] != exclude {
 					target = assistants[j]
@@ -778,7 +782,13 @@ func (st *chatState) applyUpdate(u control.Update) {
 		// 挂到本轮助手消息；历史重拉时 Reports 会再覆盖同一份。
 		var p control.ReportProjection
 		if json.Unmarshal(u.Data, &p) == nil {
-			st.attachReports([]control.ReportProjection{p})
+			// 下一轮已在流式时,迟到的上一轮汇报不直挂/兜底
+			// 到进行中轮(批5)。
+			var exclude *chatMessage
+			if st.streaming.Peek() {
+				exclude = st.lastAssistant
+			}
+			st.attachReportsExcluding([]control.ReportProjection{p}, exclude)
 		}
 	case planseam.EventUpdated:
 		if p, ok := parsePlan(u.Data); ok {
