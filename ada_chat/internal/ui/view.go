@@ -278,6 +278,9 @@ type UI struct {
 	providerRetained       *providerBridge
 	providerEditorRetained *providerEditorBridge
 	modelEditorRetained    *modelEditorBridge
+	// modalBridges 是各弹窗保留式壳的桥(批 E 第三轮,见
+	// modal_retained.go):按弹窗 key 常驻,开合信号跨开合保留。
+	modalBridges map[string]*modalBridge
 
 	// skillAuditUp 是「技能自检」对话框;skillAuditConfirm 是归档区里
 	// 等待第二次点击确认彻底删除的归档名(两段式确认,避免误删)。

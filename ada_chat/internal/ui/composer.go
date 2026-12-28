@@ -13,6 +13,9 @@ import (
 	mui "ada_chat/internal/mui"
 	chatplugins "ada_chat/internal/plugins"
 	"ada_chat/internal/ui/kit"
+	"ada_chat/internal/ui/rkit"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/issueye/ada_t/plugin"
 )
@@ -193,40 +196,41 @@ func (u *UI) composerContextPct() (int, bool) {
 	return pct, true
 }
 
-// contextDialog 在运行中的回合里插入一段用户上下文。
+// contextDialog 在运行中的回合里插入一段用户上下文。真保留式
+// 弹窗(批 E 第三轮):草稿信号打开时从宿主字段播种,编辑写回。
 func (u *UI) contextDialog(c *mui.Context) {
-	if !u.contextUp {
-		return
-	}
-	tk := theme.TokensOf(c)
-	ok := kit.Modal(c, &u.contextUp, feedback.ModalProps{
+	br := u.modalBridge("context")
+	u.modalRetained(c, "context", &u.contextUp, modalSpec{
 		Title: "插入上下文", Width: 560, OkText: "插入", CancelText: "取消",
+		Err: u.contextErr,
 	}, func() {
-		mui.Column(c).Gap(spaceLG).Children(func() {
-			mui.Row(c).Gap(spaceMD).AlignItems(mui.Center).Children(func() {
-				hintTip(c, tk, "这段内容会通过 session/inject 插入当前回合，agent 在下一步读取；不会结束当前生成。")
+		draft := ui.NewSignal(u.contextDraft)
+		ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
+				rkit.HintTip(br.Tk, "这段内容会通过 session/inject 插入当前回合，agent 在下一步读取；不会结束当前生成。")
 			})
-			kit.TextArea(c, &u.contextDraft, field.TextAreaProps{
-				Variant: field.InputOutlined, Placeholder: "例如：补充约束、接口约定、刚查到的文件内容…",
-				MinRows: 4, MaxRows: 8,
-			}).Label("上下文")
-			if u.contextErr != "" {
-				mui.Text(c, u.contextErr).FontSize(fontCaption).TextColor(tk.Error)
-			}
+			rkit.TextArea(br.Tk, draft, "上下文",
+				"例如：补充约束、接口约定、刚查到的文件内容…", 4, 8, func() {
+					u.contextDraft = draft.Peek()
+				})
+			u.modalSnapText("context", func(v *rkit.ModalSnapshot) string { return v.Err },
+				fontCaption, func(t *theme.Tokens) s.Color { return t.Error })
 		})
-	})
-	if !ok {
-		return
-	}
-	u.contextErr = ""
-	if err := u.App.InjectContextText(u.contextDraft); err != nil {
-		u.contextErr = err.Error()
-		u.contextUp = true
+	}, func() {
+		u.contextErr = ""
+		if err := u.App.InjectContextText(u.contextDraft); err != nil {
+			u.contextErr = err.Error()
+			u.contextUp = true
+			c.Invalidate()
+			return
+		}
+		u.contextUp = false
+		feedback.ShowToast(c, feedback.ToastProps{Title: "上下文已插入", Type: feedback.ToastSuccess})
 		c.Invalidate()
-		return
-	}
-	u.contextUp = false
-	feedback.ShowToast(c, feedback.ToastProps{Title: "上下文已插入", Type: feedback.ToastSuccess})
+	}, func() {
+		u.contextUp = false
+		c.Invalidate()
+	})
 }
 
 func (u *UI) hintForSend() string {

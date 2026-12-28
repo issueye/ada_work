@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	mui "ada_chat/internal/mui"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/feedback"
@@ -21,6 +23,7 @@ import (
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
 	"ada_chat/internal/ui/kit"
+	"ada_chat/internal/ui/rkit"
 )
 
 // —— 设置界面 ——
@@ -393,102 +396,120 @@ func choiceSwitch(c *mui.Context, on *bool, label string) {
 	components.Switch(c, on, label, components.SwitchOptions{HideLabel: true})
 }
 
+// renameDialog/deleteDialog/approvalDialog 是 dialogs 批真保留式
+// 弹窗(批 E 第三轮):壳走 modalRetained(原生 ui.Dialog),正文
+// 绑定壳快照槽位,确认/关闭回调宿主原有动作。
+
 func (u *UI) renameDialog(c *mui.Context) {
-	tk := theme.TokensOf(c)
-	ok := kit.Modal(c, &u.renameUp, feedback.ModalProps{
+	br := u.modalBridge("rename")
+	u.modalRetained(c, "rename", &u.renameUp, modalSpec{
 		Title: "重命名对话", Width: 440, OkText: "重命名",
 	}, func() {
-		mui.Column(c).Gap(spaceLG).Children(func() {
-			mui.Text(c, "取一个在列表里好认的名字。").FontSize(13).TextColor(tk.TextSecondary)
-			kit.Input(c, &u.renameDraft, field.InputProps{
-				Variant: field.InputOutlined, Placeholder: "对话名称",
-			}).Label("对话名称")
+		draft := ui.NewSignal(u.renameDraft)
+		ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill)).Children(func() {
+			ui.Text("取一个在列表里好认的名字。").Style(s.FontSize(13),
+				rkit.Fg(br.Tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+			rkit.Input(br.Tk, draft, "对话名称", "对话名称", func() {
+				u.renameDraft = draft.Peek()
+			})
 		})
+	}, func() {
+		title := strings.TrimSpace(u.renameDraft)
+		sess := u.App.Current()
+		if title == "" || sess == nil {
+			return
+		}
+		u.App.Rename(sess.ID, title)
+		u.renameUp = false
+		feedback.ShowToast(c, feedback.ToastProps{Title: "对话已重命名", Description: app.Clip(title, 48), Type: feedback.ToastSuccess})
+		c.Invalidate()
+	}, func() {
+		u.renameUp = false
+		c.Invalidate()
 	})
-	if !ok {
-		return
-	}
-	title := strings.TrimSpace(u.renameDraft)
-	s := u.App.Current()
-	if title == "" || s == nil {
-		return
-	}
-	u.App.Rename(s.ID, title)
-	u.renameUp = false
-	feedback.ShowToast(c, feedback.ToastProps{Title: "对话已重命名", Description: app.Clip(title, 48), Type: feedback.ToastSuccess})
 }
 
 func (u *UI) deleteDialog(c *mui.Context) {
-	tk := theme.TokensOf(c)
-	s := u.App.SessionByID(u.deleteID)
-	if s == nil {
-		s = u.App.Current()
+	sess := u.App.SessionByID(u.deleteID)
+	if sess == nil {
+		sess = u.App.Current()
 	}
-	if s == nil {
+	if sess == nil {
 		u.confirmDel = false
-		return
 	}
-	ok := kit.Modal(c, &u.confirmDel, feedback.ModalProps{
+	title := ""
+	if sess != nil {
+		title = sess.Title
+	}
+	br := u.modalBridge("delete-session")
+	u.modalRetained(c, "delete-session", &u.confirmDel, modalSpec{
 		Title: "删除对话", Width: 440, OkText: "删除", CancelText: "保留",
+		Body: title,
 	}, func() {
-		mui.Column(c).Gap(spaceLG).Children(func() {
-			mui.Row(c).Gap(spaceLG).AlignItems(mui.Center).Children(func() {
-				tonedIcon(c, tk, lucide.MessageSquare(), 26)
-				mui.Text(c, s.Title).FontSize(14).FontWeight(500).TextColor(tk.Text).SingleLine()
-				hintTip(c, tk, "这条对话的消息会从这个窗口移除。撤销按钮会在提示里保留一会儿。")
-			})
+		ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
+			s.Width(s.Fill)).Children(func() {
+			tonedIconRetained(br.Tk, lucide.MessageSquare(), 26)
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.Body
+				}
+				return ""
+			}).Style(s.FontSize(14), s.FontWeight(s.Weight(500)),
+				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				rkit.Fg(br.Tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			rkit.HintTip(br.Tk, "这条对话的消息会从这个窗口移除。撤销按钮会在提示里保留一会儿。")
 		})
-	})
-	if !ok {
-		u.deleteID = 0
-		return
-	}
-	at, deleted := u.App.DeleteSession(s.ID)
-	u.confirmDel, u.deleteID = false, 0
-	if !deleted {
-		return
-	}
-	svc := c.Services()
-	feedback.ShowToast(c, feedback.ToastProps{
-		Title: "对话已删除", Description: app.Clip(s.Title, 48), Type: feedback.ToastInfo,
-		Action: "撤销",
-		OnAction: func() {
-			u.App.RestoreSession(s, at)
-			svc.Invalidate()
-		},
+	}, func() {
+		if sess == nil {
+			u.confirmDel, u.deleteID = false, 0
+			c.Invalidate()
+			return
+		}
+		at, deleted := u.App.DeleteSession(sess.ID)
+		u.confirmDel, u.deleteID = false, 0
+		c.Invalidate()
+		if !deleted {
+			return
+		}
+		svc := c.Services()
+		feedback.ShowToast(c, feedback.ToastProps{
+			Title: "对话已删除", Description: app.Clip(sess.Title, 48), Type: feedback.ToastInfo,
+			Action: "撤销",
+			OnAction: func() {
+				u.App.RestoreSession(sess, at)
+				svc.Invalidate()
+			},
+		})
+	}, func() {
+		u.confirmDel, u.deleteID = false, 0
+		c.Invalidate()
 	})
 }
 
 // approvalDialog 显示 runtime 发来的升级审批请求：允许/拒绝都会把结果回给 runtime，
-// 超时未答复时 runtime 自己按拒绝处理（fail-closed）。
+// 超时未答复时 runtime 自己按拒绝处理（fail-closed）。队列还有
+// 下一条时确认/拒绝后下一帧自动再打开,正文经快照更新。
 func (u *UI) approvalDialog(c *mui.Context) {
 	if len(u.App.Approvals) == 0 {
 		u.approvalUp = false
+		u.modalRetained(c, "approval", &u.approvalUp,
+			modalSpec{Title: "需要审批", Width: 480}, nil, nil, nil)
 		return
 	}
 	ap := u.App.Approvals[0]
-	tk := theme.TokensOf(c)
 	u.approvalUp = true
-	ok := kit.Modal(c, &u.approvalUp, feedback.ModalProps{
-		Title: "需要审批", Width: 480, OkText: "允许一次", CancelText: "拒绝",
-	}, func() {
-		botName := "机器人"
-		if b := u.App.BotByID(ap.BotID); b != nil {
-			botName = b.Name
-		}
-		mui.Column(c).Gap(spaceMD).Children(func() {
-			mui.Text(c, ap.Reason).FontSize(14).TextColor(tk.Text)
-			detail := botName + " · " + ap.Source
-			if ap.Target != "" {
-				detail += " · " + ap.Target
-			}
-			mui.Text(c, detail).FontSize(12).TextColor(tk.TextTertiary)
-			if ap.Timeout > 0 {
-				mui.Text(c, fmt.Sprintf("超时未答复会按拒绝处理（%s）。", ap.Timeout.Round(time.Second))).
-					FontSize(12).TextColor(tk.TextTertiary)
-			}
-		})
-	})
+	botName := "机器人"
+	if b := u.App.BotByID(ap.BotID); b != nil {
+		botName = b.Name
+	}
+	detail := botName + " · " + ap.Source
+	if ap.Target != "" {
+		detail += " · " + ap.Target
+	}
+	hint := ""
+	if ap.Timeout > 0 {
+		hint = fmt.Sprintf("超时未答复会按拒绝处理（%s）。", ap.Timeout.Round(time.Second))
+	}
 	decide := func(allow bool) {
 		reason := "用户允许"
 		if !allow {
@@ -502,12 +523,17 @@ func (u *UI) approvalDialog(c *mui.Context) {
 		u.approvalUp = false
 		c.Invalidate()
 	}
-	if ok {
-		decide(true)
-		return
-	}
-	// 取消/关闭按钮会把开关置回 false；仍为 true 表示面板还开着。
-	if !u.approvalUp {
-		decide(false)
-	}
+	u.modalRetained(c, "approval", &u.approvalUp, modalSpec{
+		Title: "需要审批", Width: 480, OkText: "允许一次", CancelText: "拒绝",
+		Body: ap.Reason, Detail: detail, Hint: hint,
+	}, func() {
+		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill)).Children(func() {
+			u.modalSnapText("approval", func(v *rkit.ModalSnapshot) string { return v.Body },
+				14, func(t *theme.Tokens) s.Color { return t.Text })
+			u.modalSnapText("approval", func(v *rkit.ModalSnapshot) string { return v.Detail },
+				12, func(t *theme.Tokens) s.Color { return t.TextTertiary })
+			u.modalSnapText("approval", func(v *rkit.ModalSnapshot) string { return v.Hint },
+				12, func(t *theme.Tokens) s.Color { return t.TextTertiary })
+		})
+	}, func() { decide(true) }, func() { decide(false) })
 }

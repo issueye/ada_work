@@ -1,0 +1,153 @@
+package rkit
+
+// modal.go 是 kit.Modal/ModalTall 的真保留式对应件(批 E 第三轮):
+// 壳走原生 ui.Dialog(open 信号驱动,Esc/遮罩关闭、焦点陷阱、
+// 关闭后焦点回原处都归 mygo),面板几何/色口径与 onevra Dialog
+// + kit.Modal 一致(宽由调用方、圆角 12、内边距 20、标题行 +
+// 关闭键、正文滚动、底部取消/确认)。Tall 口径高度固定窗体
+// 80%,正文区占满剩余高度不套外层滚动,内部滚动归调用方。
+//
+// 开合真相仍在宿主 *bool:mui 帧把开合同步进 open 信号,用户
+// Esc/遮罩/取消/关闭键把信号置 false,宿主经 Watch 收 onClose
+// 写回 *bool——单向,不双写。确认键只回调 onConfirm,关不关由
+// 宿主决定(校验失败保持打开)。
+
+import (
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/design"
+	"ada_chat/internal/lobe/theme"
+)
+
+// ModalSnapshot 是弹窗壳一帧要读的全部数据(宿主折算推送)。
+// Body/Detail/Hint/Err 是小确认弹窗的正文槽位,内容绑定读它,
+// 弹窗开着时数据变化(审批队列下一条等)直接更新不重建。
+type ModalSnapshot struct {
+	Title      string
+	Width      float32
+	Height     float32 // Tall 时为窗体高 80%;0 表示按内容高
+	NoFooter   bool
+	OkText     string
+	CancelText string
+	Danger     bool
+	Body       string
+	Detail     string
+	Hint       string
+	Err        string
+}
+
+// DestructiveLabel 识别确认按钮文案是否属于不可逆/放弃性动作
+// (口径同 kit.destructiveConfirmLabel,名单显式,不误染「拒绝」)。
+func DestructiveLabel(label string) bool {
+	switch label {
+	case "删除", "确认移除", "移出", "清空", "放弃更改":
+		return true
+	}
+	return false
+}
+
+// Modal 画保留式弹窗壳。snap 读快照信号(绑定内求值);content
+// 在每次打开时构建一次;onConfirm 为确认键回调(可为 nil,
+// NoFooter 时不用)。
+func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
+	snap func() *ModalSnapshot, content func(), onConfirm func()) {
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Label(func() string {
+			if v := snap(); v != nil && v.Title != "" {
+				return v.Title
+			}
+			return "对话框"
+		})
+		panel.Style(s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			v := snap()
+			width := float32(520)
+			if v != nil && v.Width > 0 {
+				width = v.Width
+			}
+			attrs := []s.Attr{
+				s.Width(width), s.MaxWidth(s.Percent(100)),
+				s.Padding(20), s.Gap(14), s.Radius(12),
+				s.Background(t.BgLayout), s.TextColor(t.Text),
+				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid),
+			}
+			if v != nil && v.Height > 0 {
+				attrs = append(attrs, s.Height(v.Height))
+			}
+			return s.Of(attrs...)
+		}))
+		// 标题行:左侧标题,右侧关闭键(口径同 kit.Modal)。
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center),
+			s.Gap(design.Space2XL), s.NoShrink(true)).Children(func() {
+			ui.Text(func() string {
+				if v := snap(); v != nil {
+					return v.Title
+				}
+				return ""
+			}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
+				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			IconButton(tk, lucide.X(), "关闭", false, func() { open.Set(false) })
+		})
+		// 正文:Tall 占满剩余高度(内部滚动归调用方),普通弹窗
+		// 较长内容在面板内滚动,标题与底部操作始终可见。
+		ui.DynamicOn(func() bool {
+			v := snap()
+			return v != nil && v.Height > 0
+		}, func(tall bool) {
+			if tall {
+				ui.Column().Style(s.Grow(1), s.MinHeight(0),
+					s.Width(s.Fill)).Children(content)
+			} else {
+				ui.ScrollView().Style(s.Shrink(1), s.MinHeight(0),
+					s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill)).Children(content)
+				})
+			}
+		})
+		// 底部操作:文案/危险态变化只重建这一行,不重建正文。
+		ui.DynamicOn(func() string {
+			v := snap()
+			if v == nil || v.NoFooter {
+				return ""
+			}
+			danger := ""
+			if v.Danger {
+				danger = "!"
+			}
+			return v.CancelText + "\x00" + v.OkText + danger
+		}, func(key string) {
+			if key == "" {
+				return
+			}
+			v := snap()
+			cancel, confirm := "取消", "确定"
+			variant := BtnPrimary
+			if v != nil {
+				if v.CancelText != "" {
+					cancel = v.CancelText
+				}
+				if v.OkText != "" {
+					confirm = v.OkText
+				}
+				if v.Danger {
+					variant = BtnDanger
+				}
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Justify(s.End),
+				s.Align(s.Center), s.Gap(design.SpaceLG),
+				s.NoShrink(true)).Children(func() {
+				Button(tk, cancel, BtnOutline, func() { open.Set(false) })
+				Button(tk, confirm, variant, func() {
+					if onConfirm != nil {
+						onConfirm()
+					}
+				})
+			})
+		})
+	})
+}

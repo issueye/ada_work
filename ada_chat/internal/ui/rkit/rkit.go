@@ -106,6 +106,9 @@ const (
 	BtnOutline BtnVariant = iota
 	BtnPrimary
 	BtnGhost
+	// BtnDanger 是危险确认实心键(kit dangerPrimaryButton 口径):
+	// 语义危险色填充,深色下改深色字保持高对比。
+	BtnDanger
 )
 
 // Button 是 kit.Button(Small) 的 retained 对应件。
@@ -134,6 +137,18 @@ func ButtonState(tk *ui.Signal[*theme.Tokens], label string, variant BtnVariant,
 					s.Background(t.BgSolid), s.TextColor(t.BgContainer),
 					s.Hover(s.Background(t.BgSolidHover)),
 					s.Pressed(s.Background(t.BgSolidActive)),
+				)
+			case BtnDanger:
+				fg := s.RGB(255, 255, 255)
+				if t.Dark {
+					fg = s.Hex("#291B14")
+				}
+				return s.Of(
+					s.Background(t.Error), s.TextColor(fg),
+					s.BorderWidth(style.Pad(1)), s.BorderColor(t.Error),
+					s.BorderStyle(s.Solid),
+					s.Hover(s.Background(t.ErrorHover), s.BorderColor(t.ErrorHover)),
+					s.Pressed(s.Background(t.ErrorActive), s.BorderColor(t.ErrorActive)),
 				)
 			case BtnGhost:
 				return s.Of(
