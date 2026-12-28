@@ -666,3 +666,65 @@ func (a *App) subagentPlanTimeout(sessionID, turn int, toolID string,
 				");计划到达后下一轮同步,不冒充已向用户说明。", "warning")
 	}
 }
+
+// maybeCancelTakenOverSubagents 接管清理(派发修复批3):机器人
+// 主轮本轮已异步派发子代理,随后自己又跑写/执行工具——说明
+// 主轮接管了同一任务,原子代理还在后台跑就是重复工作(只读
+// 档案空跑、execute 档案并行写冲突)。自动取消本轮运行中
+// 的异步子代理并明示,不静默双跑。只认同轮卡片:上一轮派的
+// 后台任务与本轮短写无关,不误杀。
+func (a *App) maybeCancelTakenOverSubagents(s *Session, m *Message, call *ToolCall) {
+	if a == nil || call == nil || !robotMainTurn(s, m) {
+		return
+	}
+	if strings.EqualFold(call.Name, "subagent") {
+		return
+	}
+	write := false
+	switch strings.ToLower(call.Name) {
+	case "write_file", "edit_file", "run_shell", "background_run",
+		"image_edit", "plugin_scaffold", "plugin_activate":
+		write = true
+	}
+	for _, t := range call.Tags {
+		if t == "write" {
+			write = true
+		}
+	}
+	if !write {
+		return
+	}
+	eng, ok := a.Engine.(BotSteerEngine)
+	if !ok || eng == nil {
+		return
+	}
+	bot := a.BotByID(s.BotID)
+	if bot == nil {
+		return
+	}
+	for _, c := range m.Tools {
+		if c == nil || c == call || c.State != ToolRunning ||
+			!strings.EqualFold(c.Name, "subagent") || !isAsyncSubagentCard(c) {
+			continue
+		}
+		if strings.Contains(a.SubagentSteerNote(s.ID, c.ID), "接管") {
+			continue
+		}
+		stopped, err := eng.StopSubagent(bot, c.ID, subagentChildID(c))
+		label := subagentLabel(c)
+		switch {
+		case err != nil:
+			a.setSteerNote(s.ID, c.ID, "主轮接管,自动取消失败:"+err.Error())
+			a.BotNotice(s.BotID, "子代理接管清理失败",
+				"主轮已自己执行写工具,但取消子代理「"+label+"」失败("+err.Error()+
+					"),可能重复工作,请在检查器手动停止。", "warning")
+		case stopped:
+			a.setSteerNote(s.ID, c.ID, "主轮接管执行,已自动取消该子代理避免重复工作")
+			s.PendingContext = append(s.PendingContext,
+				"【接管清理】主轮已自己执行写工具,同轮子代理「"+label+
+					"」已自动取消,不要再等它的结论,也不要重复派发同一任务。")
+		default:
+			a.setSteerNote(s.ID, c.ID, "主轮接管;该子代理未找到运行实例(可能刚结束)")
+		}
+	}
+}

@@ -2718,6 +2718,8 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		// 步数软闸:机器人主轮自己跑太多步还没派发/释放,
 		// 注入转派发提醒(不硬停,见 maybeBackgroundRobotTurn)。
 		a.maybeBackgroundRobotTurnBySteps(s, m)
+		// 接管清理:主轮派发后又自己跑写工具,取消同轮子代理。
+		a.maybeCancelTakenOverSubagents(s, m, call)
 	})
 }
 

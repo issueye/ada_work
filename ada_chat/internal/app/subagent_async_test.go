@@ -640,3 +640,28 @@ func TestSubagentPlanOfSignals(t *testing.T) {
 		t.Fatal("无计划信号不应冒充计划")
 	}
 }
+
+// 派发修复批3:主轮同轮派发后自己跑写工具,自动取消原子
+// 代理并明示;只读工具不触发。
+func TestTakeoverCancelsSameTurnSubagent(t *testing.T) {
+	eng := &fakeSteerEngine{}
+	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员"}}}
+	card := asyncCard("call-1", "克隆 go_dao")
+	sess := &Session{ID: 7, BotID: 1, Kind: SessionKindMain}
+	m := &Message{ID: 2, Role: RoleAssistant, ExecMode: ExecModeRobot, Streaming: true,
+		Tools: []*ToolCall{card}}
+	a.maybeCancelTakenOverSubagents(sess, m, &ToolCall{Name: "read_file"})
+	if eng.stopped {
+		t.Fatal("只读工具不应触发接管清理")
+	}
+	a.maybeCancelTakenOverSubagents(sess, m, &ToolCall{Name: "run_shell"})
+	if !eng.stopped {
+		t.Fatal("主轮跑写/执行工具应自动取消同轮子代理")
+	}
+	if note := a.SubagentSteerNote(7, "call-1"); !strings.Contains(note, "接管") {
+		t.Fatalf("取消应明示: %q", note)
+	}
+	if pending := strings.Join(sess.PendingContext, "\n"); !strings.Contains(pending, "接管清理") {
+		t.Fatalf("应进待注入上下文: %q", pending)
+	}
+}
