@@ -150,6 +150,9 @@ type permissions struct {
 	ui          []string
 	assets      []ada_plugin.Asset
 	commands    []string
+	// uiRuntime 是 UI 运行时标识(批2):带 ui 段即声明,同名能力
+	// 在新运行时下权力不同,安装同意须覆盖它。
+	uiRuntime string
 }
 
 func permissionsOf(info *install.Info) permissions {
@@ -159,6 +162,9 @@ func permissionsOf(info *install.Info) permissions {
 	m := info.Manifest
 	p := permissions{caps: m.Caps, host: m.Host, hostMethods: m.HostMethods,
 		ui: m.UICapabilities(), assets: m.Assets}
+	if m.UI != nil {
+		p.uiRuntime = ada_plugin.UIRuntimeSurface
+	}
 	for _, slot := range m.UISlots() {
 		if slot.Slot != "command" {
 			continue
@@ -175,7 +181,7 @@ func permissionsOf(info *install.Info) permissions {
 // any 报告是否声明了任一权限;六类全空才可免同意直接安装。
 func (p permissions) any() bool {
 	return len(p.caps) > 0 || len(p.host) > 0 || len(p.hostMethods) > 0 ||
-		len(p.ui) > 0 || len(p.assets) > 0 || len(p.commands) > 0
+		len(p.ui) > 0 || len(p.assets) > 0 || len(p.commands) > 0 || p.uiRuntime != ""
 }
 
 // permissionLines 把全部权限逐类展示(空类写「(无)」,不藏匿);
@@ -191,6 +197,11 @@ func permissionLines(info *install.Info) string {
 	out := line("能力", p.caps) + line("宿主命名空间", p.host) +
 		line("宿主反向方法", p.hostMethods) + line("界面能力", p.ui) +
 		line("输入区指令", p.commands)
+	if p.uiRuntime != "" {
+		out += "界面运行时: " + p.uiRuntime + "\n"
+	} else {
+		out += "界面运行时: (无)\n"
+	}
 	if len(p.assets) == 0 {
 		return out + "资产下载: (无)\n"
 	}

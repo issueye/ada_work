@@ -324,3 +324,37 @@ func TestSurfaceContribConsentExpansion(t *testing.T) {
 		t.Errorf("不变不应扩大: %v", exp)
 	}
 }
+
+// UI 运行时标识是权限面维度(批2):带 ui 段即有标识;旧 consent
+// 记录缺失标识(ada_t 时代同意)相对新面算扩大,同名能力须在
+// ada_tsx 运行时下重新 consent;标识不变不扩大;无 ui 段无标识。
+func TestSurfaceUIRuntimeConsentExpansion(t *testing.T) {
+	ui := &plugin.Manifest{ID: "demo", Version: "0.1.0", Kind: "ui",
+		UI: &ada_plugin.Spec{APIVersion: 2, Entry: "E",
+			Capabilities: []string{"host.bots.list"}}}
+	surf := assemble.SurfaceOf(ui)
+	if surf.UIRuntime != ada_plugin.UIRuntimeSurface {
+		t.Fatalf("UIRuntime = %q", surf.UIRuntime)
+	}
+	// 旧记录:同能力、缺运行时标识。
+	old := assemble.Surface{UICapabilities: []string{"host.bots.list"}}
+	exp := surf.Expansion(old)
+	if len(exp) != 1 || exp[0] != "ui-runtime:"+ada_plugin.UIRuntimeSurface {
+		t.Fatalf("旧记录缺标识应触发重新 consent: %v", exp)
+	}
+	if exp := surf.Expansion(surf); len(exp) != 0 {
+		t.Fatalf("标识不变不应扩大: %v", exp)
+	}
+	// Union 不静默覆盖:基线旧标识 + 已同意缺标识,新标识仍扩大。
+	union := assemble.Surface{UIRuntime: "ada_t/api1"}.Union(old)
+	if exp := surf.Expansion(union); len(exp) != 1 {
+		t.Fatalf("Union 不应覆盖新运行时标识: %v", exp)
+	}
+	noUI := &plugin.Manifest{ID: "demo", Version: "0.1.0", Kind: "ts", Entry: "p.ts"}
+	if assemble.SurfaceOf(noUI).UIRuntime != "" || !assemble.SurfaceOf(noUI).Empty() {
+		t.Fatal("无 ui 段不应有运行时标识")
+	}
+	if surf.Empty() {
+		t.Fatal("带 ui 段的权限面不应为空")
+	}
+}

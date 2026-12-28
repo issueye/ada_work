@@ -36,6 +36,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/plugin"
+	"github.com/issueye/ada_plugin"
 )
 
 // 激活结果状态。pending_* 不是错误:调用方应把原因转告用户,
@@ -74,6 +75,12 @@ type Surface struct {
 	// (引号定界防拼接碰撞;改标题或改说明都算变化,防借已
 	// 同意指令换文案冒充内置指令)。
 	Commands []string `json:"commands,omitempty"`
+	// UIRuntime 是 UI 运行时标识(ada_plugin.UIRuntimeSurface,
+	// 含 ui.apiVersion,批2):带 ui 段即有值。同名
+	// ui.capabilities 在 ada_t 受限表达式与 ada_tsx 完整 JS 下
+	// 权力不同,运行时标识变化(或旧记录缺失)算权限面扩大,
+	// 触发重新 consent——不能拿旧运行时的同意覆盖新运行时。
+	UIRuntime string `json:"uiRuntime,omitempty"`
 }
 
 // SurfaceOf 从清单提取权限面(排序去重,比较与落盘都确定)。
@@ -104,13 +111,16 @@ func SurfaceOf(m *plugin.Manifest) Surface {
 		s.Commands = append(s.Commands, entry)
 	}
 	s.Commands = sortedUnique(s.Commands)
+	if m.UI != nil {
+		s.UIRuntime = ada_plugin.UIRuntimeSurface
+	}
 	return s
 }
 
 // Empty 报告权限面为空:没有声明任何权限,按 install/Reloader
 // 口径不需要 consent(纯工具骨架即此形态)。
 func (s Surface) Empty() bool {
-	return len(s.Caps)+len(s.Host)+len(s.HostMethods)+len(s.UICapabilities)+len(s.Assets)+len(s.Commands) == 0
+	return len(s.Caps)+len(s.Host)+len(s.HostMethods)+len(s.UICapabilities)+len(s.Assets)+len(s.Commands) == 0 && s.UIRuntime == ""
 }
 
 // Expansion 列出 current 相对 baseline 新增的权限面条目
@@ -142,6 +152,9 @@ func (s Surface) Expansion(baseline Surface) []string {
 	add("hostMethods", baseline.HostMethods, s.HostMethods)
 	add("ui", baseline.UICapabilities, s.UICapabilities)
 	add("command", baseline.Commands, s.Commands)
+	if s.UIRuntime != "" && s.UIRuntime != baseline.UIRuntime {
+		out = append(out, "ui-runtime:"+s.UIRuntime)
+	}
 	haveAssets := make(map[string]plugin.Asset, len(baseline.Assets))
 	for _, a := range baseline.Assets {
 		haveAssets[a.Name] = a
@@ -166,6 +179,13 @@ func (s Surface) Union(o Surface) Surface {
 		HostMethods:    sortedUnique(append(append([]string(nil), s.HostMethods...), o.HostMethods...)),
 		UICapabilities: sortedUnique(append(append([]string(nil), s.UICapabilities...), o.UICapabilities...)),
 		Commands:       sortedUnique(append(append([]string(nil), s.Commands...), o.Commands...)),
+		// 运行时标识不取并集:已同意面(o)的标识优先;只有基线
+		// (s,当前装配旧版)有标识时用它。新版标识与两者都不同
+		// 时 Expansion 仍报扩大,不会被并集静默覆盖。
+		UIRuntime: o.UIRuntime,
+	}
+	if out.UIRuntime == "" {
+		out.UIRuntime = s.UIRuntime
 	}
 	byName := map[string]plugin.Asset{}
 	for _, a := range append(append([]plugin.Asset(nil), s.Assets...), o.Assets...) {

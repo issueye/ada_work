@@ -468,6 +468,11 @@ func permissionExpansion(old, new *plugin.Manifest) []string {
 	add("hostMethods", old.HostMethods, new.HostMethods)
 	add("ui", old.UICapabilities(), new.UICapabilities())
 	add("command", SurfaceOf(old).Commands, SurfaceOf(new).Commands)
+	// UI 运行时标识变化(含旧版无 ui 段→新版带 ui 段)同 Surface
+	// 口径算扩大:同名能力在新运行时下权力不同,须重新 consent。
+	if rt := SurfaceOf(new).UIRuntime; rt != "" && rt != SurfaceOf(old).UIRuntime {
+		out = append(out, "ui-runtime:"+rt)
+	}
 	sort.Strings(out)
 	return out
 }
