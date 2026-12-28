@@ -1,8 +1,6 @@
 package plugin
 
 import (
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -140,39 +138,6 @@ func TestSharedManifestFixture(t *testing.T) {
 	}
 	if m.Kind != "ts" || m.Description != "一份清单,两个运行时都能解析" || m.Engines["ada"] != ">=2.0.0" {
 		t.Fatalf("并集字段没读全: %+v", m)
-	}
-}
-
-func TestSignature(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := validManifest()
-	m.SHA256 = "sha256:" + strings.Repeat("b", 64)
-	if err := Sign(m, priv); err != nil {
-		t.Fatalf("Sign: %v", err)
-	}
-	if err := VerifySignature(m, pub); err != nil {
-		t.Fatalf("验签失败: %v", err)
-	}
-	// 摘要被改 → 验签失败
-	bad := *m
-	bad.SHA256 = "sha256:" + strings.Repeat("c", 64)
-	if err := VerifySignature(&bad, pub); err == nil {
-		t.Fatal("摘要被改后验签应失败")
-	}
-	// 错公钥
-	otherPub, _, _ := ed25519.GenerateKey(rand.Reader)
-	if err := VerifySignature(m, otherPub); err == nil {
-		t.Fatal("错误公钥应验签失败")
-	}
-	// 没有签名/摘要
-	if err := VerifySignature(&Manifest{ID: "x"}, pub); err == nil {
-		t.Fatal("无签名应报错")
-	}
-	if err := VerifySignature(m); err == nil {
-		t.Fatal("无公钥应报错")
 	}
 }
 

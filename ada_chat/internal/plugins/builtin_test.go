@@ -24,7 +24,7 @@ func writeFakePlugin(t *testing.T, dir string) {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "TodoCard.tsx"), []byte("export default { setup(){ return {} } }\nexport const template = (<Text>x</Text>)\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "TodoCard.tsx"), []byte("import { Text } from \"mygo/ui\";\nexport default function TodoCard() { return <Text>x</Text>; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -99,7 +99,6 @@ func TestBuiltinPluginsActuallyLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 
 	loaded := map[string]bool{}
@@ -151,7 +150,6 @@ func TestDisabledBuiltinPetBuddySkippedAndReenabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	if !builtinLoaded(h, "pet-buddy") {
 		t.Fatal("初始应装载 pet-buddy")
 	}
@@ -171,7 +169,6 @@ func TestDisabledBuiltinPetBuddySkippedAndReenabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重启插件宿主: %v", err)
 	}
-	h2.Start()
 	t.Cleanup(h2.Stop)
 	if builtinLoaded(h2, "pet-buddy") {
 		t.Fatal("停用后重启仍装载了 pet-buddy")
@@ -212,7 +209,7 @@ func TestOptionalUIInBuiltinRootRuntimeToggle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "OptionalWeather.tsx"),
-		[]byte("export const template = (<Text>晴</Text>)\n"), 0o644); err != nil {
+		[]byte("import { Text } from \"mygo/ui\";\nexport default function OptionalWeather() { return <Text>晴</Text>; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(builtinRootEnv, root)
@@ -231,7 +228,6 @@ func TestOptionalUIInBuiltinRootRuntimeToggle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	if !loaded(h) {
 		t.Fatal("打包根下未登记的纯 UI 插件应自动装载")
@@ -253,7 +249,6 @@ func TestOptionalUIInBuiltinRootRuntimeToggle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新创建宿主: %v", err)
 	}
-	h2.Start()
 	t.Cleanup(h2.Stop)
 	if loaded(h2) {
 		t.Fatal("重启时不应装载用户已停用的可选 UI 插件")

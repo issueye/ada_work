@@ -37,19 +37,10 @@ const pagePluginJSON = `{
 }`
 
 // pagePluginTSX 是最小的可用组件:一段能被 Find 到的文本。
-const pagePluginTSX = `export default {
-  name: 'PageDemo',
-  setup(props, ctx) {
-    const theme = ctx.theme() || {}
-    return { theme }
-  },
+const pagePluginTSX = `import { Column, Text } from "mygo/ui";
+export default function PageDemo() {
+  return <Column style={{ gap: 8, padding: 16 }}><Text>插件整页内容</Text></Column>;
 }
-
-export const template = (
-<Column fill gap="8" padding="16">
-    <Text a-bind:color={theme.fg}>插件整页内容</Text>
-  </Column>
-)
 `
 
 // pageApp 造一个装好 page-demo 插件的工作台。
@@ -71,7 +62,6 @@ func pageApp(t *testing.T) (*app.App, *ui.UI, *mui.Tester, *plugins.Host) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	if _, err := h.LoadDir(dir); err != nil {
 		t.Fatalf("装载 page-demo: %v", err)

@@ -74,7 +74,6 @@ func TestSyncThemeKeyIncludesAppliedSkin(t *testing.T) {
 		t.Fatalf("创建插件宿主失败: %v", err)
 	}
 	t.Cleanup(h.Stop)
-	h.Start()
 	for _, tc := range []struct {
 		accent, skin string
 		dark         bool
@@ -280,12 +279,12 @@ func TestHostBusList(t *testing.T) {
 	defer h.Stop()
 
 	caps := map[string]bool{}
-	for _, c := range h.adat.HostCapabilities() {
+	for _, c := range h.hostCapabilityNames() {
 		caps[c] = true
 	}
 	for _, want := range []string{"host.bus.list", "host.bus.publish", "host.bus.subscribe", "host.bus.unsubscribe", "host.bus.poll"} {
 		if !caps[want] {
-			t.Fatalf("%s 未暴露: %v", want, h.adat.HostCapabilities())
+			t.Fatalf("%s 未暴露: %v", want, h.hostCapabilityNames())
 		}
 	}
 	info := a.BusPanelInfo()
@@ -408,13 +407,13 @@ func TestHostContextInsert(t *testing.T) {
 	defer h.Stop()
 
 	exposed := false
-	for _, c := range h.adat.HostCapabilities() {
+	for _, c := range h.hostCapabilityNames() {
 		if c == "host.context.insert" {
 			exposed = true
 		}
 	}
 	if !exposed {
-		t.Fatalf("host.context.insert 未暴露: %v", h.adat.HostCapabilities())
+		t.Fatalf("host.context.insert 未暴露: %v", h.hostCapabilityNames())
 	}
 
 	// sessionId 为 0 表示当前会话。

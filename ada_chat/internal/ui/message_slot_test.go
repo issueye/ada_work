@@ -75,7 +75,6 @@ func messageSlotApp(t *testing.T) (*app.App, *mui.Tester) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	if _, err := h.LoadDir(dir); err != nil {
 		t.Fatalf("装载 msg-demo: %v", err)
@@ -122,7 +121,6 @@ func TestMessageSlotRemountOnReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	if _, err := h.LoadDir(dir); err != nil {
 		t.Fatal(err)

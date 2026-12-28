@@ -106,7 +106,6 @@ func TestTSXHostLoadDispatchEventsUnload(t *testing.T) {
 		t.Fatalf("创建插件宿主失败: %v", err)
 	}
 	t.Cleanup(h.Stop)
-	h.Start()
 
 	dir := writeTSXPlugin(t, []string{"host.bots.list"})
 	id, err := h.LoadDir(dir)

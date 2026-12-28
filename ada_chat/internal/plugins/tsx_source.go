@@ -1,16 +1,20 @@
 package plugins
 
-// ada_tsx 源码装载路径(批3):真 TSX 源码插件不先打包也能装载——
-// scaffold 生成的新插件激活即出现,内置插件随仓源码装载;分发
-// 打包(ada pack)产 format 3 产物,摘要绑定签名。两条路径安全面
-// 与 consent 口径一致(uiRuntime=ada_tsx/api2、capabilities 逐
-// 调用复核、限额按信任),产物摘要只绑定签名分发,不决定能不能跑。
+// ada_tsx 装载路由(批3 源码装载 + 批4 删旧层):真 TSX 源码插件
+// 不先打包也能装载——scaffold 生成的新插件激活即出现,内置插件随仓
+// 源码装载;分发打包(ada pack)产 format 3 产物,摘要绑定签名。两条
+// 形态安全面与 consent 口径一致(uiRuntime=ada_tsx/api2、capabilities
+// 逐调用复核、限额按信任),产物摘要只绑定签名分发,不决定能不能跑。
 //
-// 路由口径(loadManifest/loadBuiltinDir/rescan 共用):
-//   - ui 目录有 format 3 产物 → 产物装载(校验摘要);
-//   - 否则组件源码是真 TSX(无旧 ada_t 模板标记)→ 源码装载
-//     (内存 BuildBundle,组件表全部入口);
-//   - 否则 → ada_t 旧路径(过渡期 legacy 源码/预编译,批4 删除)。
+// 路由口径(loadManifest/loadBuiltinDir/rescan 共用),legacy 一律
+// 明示拒绝不留过渡路径:
+//   - 旧清单(无 kind/顶层 slots)或内嵌 sha256/signature → 拒绝,
+//     需改新清单并重新打包签名;
+//   - ui 目录有 ui.manifest.json:format 3 → 产物装载(校验摘要),
+//     其它 format → 拒绝,需用 ada pack 重新打包并重新签名;
+//   - 否则组件源码含旧 ada_t 模板标记 → 拒绝,需按 ada_tsx 作者面
+//     重写(见技能 plugin-authoring 的 tsx 参考)并重新打包签名;
+//   - 否则真 TSX 源码 → 源码装载(内存 BuildBundle,组件表全部入口)。
 
 import (
 	"fmt"
@@ -28,44 +32,51 @@ import (
 type tsxRoute int
 
 const (
-	tsxRouteNone     tsxRoute = iota // 走 ada_t 旧路径
+	tsxRouteNone     tsxRoute = iota // 无界面段(不装载)
 	tsxRouteArtifact                 // format 3 产物
 	tsxRouteSource                   // 真 TSX 源码
 )
 
 // legacyUIMarkers 是旧 ada_t 模板语法标记(与 ada check 的作者面
-// 扫描同集,见 ada_go/platform/check):出现任一即按 legacy 路由,
-// 不把旧语法喂给 ada_tsx 编译器报一堆看不懂的错。
+// 扫描同集,见 ada_go/platform/check):出现任一即明示拒绝,不把旧
+// 语法喂给 ada_tsx 编译器报一堆看不懂的错,也不再走旧运行时。
 var legacyUIMarkers = []string{
 	"ada:surface", "export const template", "a-bind:", "a-if=",
 	"a-for=", "a-model", "a-on:", "ctx.api", "ctx.toast",
 	"ctx.theme", "ctx.on(",
 }
 
-// routeTSX 判定插件走哪条装载路径。
-func routeTSX(dir string, m *plugin.Manifest) tsxRoute {
+// routeTSX 判定插件的装载形态;legacy 形态返回明示拒绝错误。
+func routeTSX(dir string, m *plugin.Manifest) (tsxRoute, error) {
 	if m == nil || m.UI == nil {
-		return tsxRouteNone
+		return tsxRouteNone, nil
 	}
-	if isTSXArtifact(dir, m) {
-		return tsxRouteArtifact
+	if m.Legacy || m.SHA256 != "" || m.Signature != "" {
+		return tsxRouteNone, fmt.Errorf("插件 %s 是旧清单形态(无 kind/顶层 slots/内嵌 sha256·signature),已失效:请改成 kind+ui 段新清单,组件按 ada_tsx 作者面重写后用 ada pack 重新打包并重新签名", m.ID)
 	}
 	uiDir := filepath.Join(dir, m.UIDir())
-	components, err := tsxComponentModules(uiDir, m)
-	if err != nil || len(components) == 0 {
-		return tsxRouteNone
+	if format, err := ada_plugin.ProbeArtifactFormat(uiDir); err != nil {
+		return tsxRouteNone, fmt.Errorf("插件 %s 的 UI 产物清单无效: %w", m.ID, err)
+	} else if format != 0 {
+		if format != ada_plugin.ArtifactFormat {
+			return tsxRouteNone, fmt.Errorf("插件 %s 的 UI 产物 format %d 已失效(当前 %d):请用 ada pack 重新打包并重新签名,旧签名不再有效", m.ID, format, ada_plugin.ArtifactFormat)
+		}
+		return tsxRouteArtifact, nil
 	}
-	if uiSourceIsLegacy(uiDir) {
-		return tsxRouteNone
+	if marker := legacyUIMarker(uiDir); marker != "" {
+		return tsxRouteNone, fmt.Errorf("插件 %s 的 UI 源码用了旧 ada_t 模板语法 %q,已失效:请按 ada_tsx 作者面重写(见技能 plugin-authoring 的 tsx 参考),再用 ada pack 重新打包并重新签名", m.ID, marker)
 	}
-	return tsxRouteSource
+	if _, err := tsxComponentModules(uiDir, m); err != nil {
+		return tsxRouteNone, fmt.Errorf("插件 %s: %w", m.ID, err)
+	}
+	return tsxRouteSource, nil
 }
 
-// uiSourceIsLegacy 扫描 ui 目录源码是否含旧模板语法标记。
-func uiSourceIsLegacy(uiDir string) bool {
-	legacy := false
+// legacyUIMarker 扫描 ui 目录源码,返回命中的第一个旧模板语法标记。
+func legacyUIMarker(uiDir string) string {
+	legacy := ""
 	_ = filepath.WalkDir(uiDir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || legacy {
+		if err != nil || legacy != "" {
 			return nil
 		}
 		if d.IsDir() {
@@ -86,7 +97,7 @@ func uiSourceIsLegacy(uiDir string) bool {
 		src := string(data)
 		for _, marker := range legacyUIMarkers {
 			if strings.Contains(src, marker) {
-				legacy = true
+				legacy = marker
 				return nil
 			}
 		}
@@ -184,6 +195,9 @@ func (h *Host) resolveTSXBundle(dir string, m *plugin.Manifest, route tsxRoute) 
 		if err := lim.CheckArtifact(artifact); err != nil {
 			return nil, nil, err
 		}
+		if err := h.verifyArtifactTrust(dir, m, artifact); err != nil {
+			return nil, nil, err
+		}
 		bundle, err := os.ReadFile(filepath.Join(uiDir, ada_plugin.BundleName))
 		if err != nil {
 			return nil, nil, fmt.Errorf("读取 bundle 失败: %w", err)
@@ -194,6 +208,11 @@ func (h *Host) resolveTSXBundle(dir string, m *plugin.Manifest, route tsxRoute) 
 		}
 		return bundle, components, nil
 	case tsxRouteSource:
+		if h.trust.RequirePrebuilt && !IsBuiltinUI(m.ID) {
+			if _, indexed := h.trust.Index[m.ID]; !indexed {
+				return nil, nil, fmt.Errorf("插件 %s 只有源码、没有 format 3 预编译产物(信任策略要求预编译+签名):请用 ada pack 打包并签名", m.ID)
+			}
+		}
 		components, err := tsxComponentModules(uiDir, m)
 		if err != nil {
 			return nil, nil, err

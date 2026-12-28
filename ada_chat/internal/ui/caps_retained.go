@@ -76,14 +76,11 @@ func (u *UI) capsBridge() *capsBridge {
 	return u.capsRetained
 }
 
-// capsContentView 在停靠列/侧页壳内每帧调用:排空插件 toast、
-// 折算快照推桥、挂 retained 子树。
+// capsContentView 在停靠列/侧页壳内每帧调用:折算快照推桥、
+// 挂 retained 子树(插件 toast 经 ada_tsx 原生 toast 直达)。
 func (u *UI) capsContentView(c *mui.Context, tk *theme.Tokens, headerH float32) {
 	br := u.capsBridge()
 	br.muiCtx = c
-	if u.Plugins != nil {
-		u.Plugins.DrainToasts(c, plugin.SlotPanelRight)
-	}
 	br.Push(u.capsSnapshotOf(headerH), tk)
 	mui.Custom(c, "caps-retained", func() {
 		br.Builds++

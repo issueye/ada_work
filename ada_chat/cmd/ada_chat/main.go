@@ -125,7 +125,6 @@ func main() {
 			}
 			log.Printf("插件装载失败: %v", e)
 		}
-		host.Start()
 	}
 
 	mygo.App.WhenReady(func() {

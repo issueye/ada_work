@@ -21,7 +21,6 @@ func ownerHost(t *testing.T) *Host {
 	if err != nil {
 		t.Fatalf("创建宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	return h
 }

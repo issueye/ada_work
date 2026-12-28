@@ -21,7 +21,6 @@ func todoHost(t *testing.T, a *app.App) *plugins.Host {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	return h
 }

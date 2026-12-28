@@ -2,11 +2,12 @@ package plugins
 
 // ada_tsx 源码装载与 message.renderer 实例测试(批3):真 TSX
 // 源码不打包直接装载;消息级槽位按 key+props 每消息一实例;
-// legacy 语法仍路由 ada_t。
+// legacy 语法明示拒绝(批4)。
 
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -46,7 +47,6 @@ func TestTSXSourceLoadAndDraw(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(h.Stop)
-	h.Start()
 
 	dir := writeSourcePlugin(t, "src-demo", "sidebar.item", "Card", `
 		import { Column, Icon, Text } from "mygo/ui";
@@ -61,8 +61,8 @@ func TestTSXSourceLoadAndDraw(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if route := routeTSX(dir, m); route != tsxRouteSource {
-		t.Fatalf("真 TSX 源码应路由源码装载,实际 %v", route)
+	if route, err := routeTSX(dir, m); err != nil || route != tsxRouteSource {
+		t.Fatalf("真 TSX 源码应路由源码装载,实际 %v %v", route, err)
 	}
 	id, err := h.LoadDir(dir)
 	if err != nil {
@@ -85,7 +85,6 @@ func TestTSXMessageRendererProps(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(h.Stop)
-	h.Start()
 
 	dir := writeSourcePlugin(t, "msg-demo", "message.renderer", "Row", `
 		import { Text } from "mygo/ui";
@@ -107,7 +106,7 @@ func TestTSXMessageRendererProps(t *testing.T) {
 	}
 }
 
-func TestLegacySourceRoutesToAdaT(t *testing.T) {
+func TestLegacySourceExplicitlyRejected(t *testing.T) {
 	dir := writeSourcePlugin(t, "legacy-demo", "sidebar.item", "Card", `
 		import { reactive } from 'ada:surface'
 		export default { name: 'Card', setup(props, ctx) { return {} } }
@@ -116,7 +115,40 @@ func TestLegacySourceRoutesToAdaT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if route := routeTSX(dir, m); route != tsxRouteNone {
-		t.Fatalf("legacy 语法应路由 ada_t,实际 %v", route)
+	if _, err := routeTSX(dir, m); err == nil || !strings.Contains(err.Error(), "旧 ada_t 模板语法") ||
+		!strings.Contains(err.Error(), "重新打包并重新签名") {
+		t.Fatalf("legacy 语法应明示拒绝并给重写口径,实际 %v", err)
+	}
+	h, err := New(&app.App{}, func(fn func()) { fn() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.Stop)
+	if _, err := h.LoadDir(dir); err == nil || !strings.Contains(err.Error(), "已失效") {
+		t.Fatalf("legacy 插件装载应明示拒绝,实际 %v", err)
+	}
+	if h.pluginLoaded("legacy-demo") {
+		t.Fatal("legacy 插件不应装载")
+	}
+}
+
+func TestLegacyManifestExplicitlyRejected(t *testing.T) {
+	dir := t.TempDir()
+	manifest := `{"id":"old-demo","name":"Old","version":"0.1.0","entry":"Card",
+		"slots":[{"slot":"sidebar.item","component":"Card"}],
+		"capabilities":["host.bots.list"]}`
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Card.tsx"),
+		[]byte(`import { Text } from "mygo/ui"; export default function Card() { return <Text>old</Text>; }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := plugin.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := routeTSX(dir, m); err == nil || !strings.Contains(err.Error(), "旧清单形态") {
+		t.Fatalf("旧清单应明示拒绝,实际 %v", err)
 	}
 }

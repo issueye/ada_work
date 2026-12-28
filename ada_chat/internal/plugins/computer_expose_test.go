@@ -17,12 +17,12 @@ func TestComputerMethodsExposedWithoutProcess(t *testing.T) {
 	defer h.Stop()
 	h.UseComputerProcess(filepath.Join(t.TempDir(), "computer_use-missing"))
 	caps := map[string]bool{}
-	for _, c := range h.adat.HostCapabilities() {
+	for _, c := range h.hostCapabilityNames() {
 		caps[c] = true
 	}
 	for _, want := range []string{"host.computer.desktop.status", "host.computer.history.list", "host.computer.screenshot"} {
 		if !caps[want] {
-			t.Fatalf("%s 未暴露: %v", want, h.adat.HostCapabilities())
+			t.Fatalf("%s 未暴露: %v", want, h.hostCapabilityNames())
 		}
 	}
 	// 重复补暴露不报错、不重复注册。

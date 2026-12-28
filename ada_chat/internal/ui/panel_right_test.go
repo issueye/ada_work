@@ -32,19 +32,10 @@ const panelPluginJSON = `{
   }
 }`
 
-const panelPluginTSX = `export default {
-  name: 'PanelDemo',
-  setup(props, ctx) {
-    const theme = ctx.theme() || {}
-    return { theme }
-  },
+const panelPluginTSX = `import { Column, Text } from "mygo/ui";
+export default function PanelDemo() {
+  return <Column style={{ gap: 8, padding: 16 }}><Text>插件侧栏卡片</Text></Column>;
 }
-
-export const template = (
-<Column fill gap="4" padding="10">
-    <Text a-bind:color={theme.fg}>插件侧栏卡片</Text>
-  </Column>
-)
 `
 
 // panelApp 造一个「有会话,但既没有任务计划、也定位不到机器人」的工作台,
@@ -70,7 +61,6 @@ func panelApp(t *testing.T) (*ui.UI, *mui.Tester) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	if _, err := h.LoadDir(dir); err != nil {
 		t.Fatalf("装载 panel-demo: %v", err)

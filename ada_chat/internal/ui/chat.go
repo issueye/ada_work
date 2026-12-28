@@ -359,10 +359,7 @@ func (u *UI) transcript(c *mui.Context, tk *theme.Tokens) {
 	}
 	// 「回到底部」只在列表被滚离末尾时出现；AtEnd 读的是上一帧的布局结果。
 	u.scrollAway = len(msgs) > 0 && !u.chatList.AtEnd()
-	// 消息级插件实例按可见消息挂载:滚出视口一段时间的回收掉。
-	if u.Plugins != nil {
-		u.Plugins.SweepMessageSlots()
-	}
+	// 消息级插件实例按可见消息挂载,滚出视口随 retained 子树回收。
 }
 
 // messageFooter 把消息级插件槽位(message.renderer)画在这一条助手消息下面。

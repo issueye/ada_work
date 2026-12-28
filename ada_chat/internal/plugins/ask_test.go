@@ -108,7 +108,6 @@ func TestAskFormPluginAnswers(t *testing.T) {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
 	defer h.Stop()
-	h.Start()
 
 	a.BotQuestion(1, 1, app.Question{
 		ID: "ask-plugin", Items: []app.QuestionItem{{
@@ -143,7 +142,6 @@ func TestAskFormPluginWizard(t *testing.T) {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
 	defer h.Stop()
-	h.Start()
 
 	a.BotQuestion(1, 1, app.Question{
 		ID: "ask-multi", Items: []app.QuestionItem{
@@ -190,7 +188,6 @@ func TestAskFormPluginMultiSelect(t *testing.T) {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
 	defer h.Stop()
-	h.Start()
 
 	a.BotQuestion(1, 1, app.Question{
 		ID: "ask-multi-select", Items: []app.QuestionItem{{
@@ -238,7 +235,6 @@ func TestAskFormPluginThemeFollowsHost(t *testing.T) {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
 	defer h.Stop()
-	h.Start()
 
 	a.BotQuestion(1, 1, app.Question{
 		ID: "ask-theme", Items: []app.QuestionItem{{
@@ -310,7 +306,6 @@ func TestAskFormPluginCancelOnClose(t *testing.T) {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
 	defer h.Stop()
-	h.Start()
 
 	a.BotQuestion(1, 1, app.Question{
 		ID: "ask-close", Items: []app.QuestionItem{{

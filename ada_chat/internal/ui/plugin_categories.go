@@ -7,7 +7,7 @@ package ui
 // 未登记的第三方/新插件归入「其他」,不会因为没填分类就消失。
 
 import (
-	"github.com/issueye/ada_t"
+	"ada_chat/internal/plugins"
 )
 
 // pluginDisplayName 是面向用户的内置插件短名。少数早期内置插件只有英文
@@ -77,12 +77,12 @@ func pluginCategoryOf(id string) pluginCategory {
 // pluginTrayGroup 是插件抽屉里的一个分组(标题 + 图标列表)。
 type pluginTrayGroup struct {
 	Category pluginCategory
-	Plugins  []adat.PluginInfo
+	Plugins  []plugins.PluginInfo
 }
 
 // groupTrayPlugins 按分类聚合已装载插件;保留输入在组内的相对顺序。
-func groupTrayPlugins(list []adat.PluginInfo) []pluginTrayGroup {
-	buckets := make(map[string][]adat.PluginInfo, len(pluginCategoryOrder))
+func groupTrayPlugins(list []plugins.PluginInfo) []pluginTrayGroup {
+	buckets := make(map[string][]plugins.PluginInfo, len(pluginCategoryOrder))
 	for _, p := range list {
 		c := pluginCategoryOf(p.ID)
 		buckets[c.Key] = append(buckets[c.Key], p)

@@ -30,7 +30,7 @@ func writeRescanPlugin(t *testing.T, root, id, version, text string) string {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "Card.tsx"),
-		[]byte("export const template = (<Text>"+text+"</Text>)\n"), 0o644); err != nil {
+		[]byte("import { Text } from \"mygo/ui\";\nexport default function Card() { return <Text>"+text+"</Text>; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -45,7 +45,6 @@ func rescanHost(t *testing.T) (*app.App, *Host) {
 	if err != nil {
 		t.Fatalf("创建宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	return a, h
 }

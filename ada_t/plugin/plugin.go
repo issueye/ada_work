@@ -1,4 +1,7 @@
-// Package plugin 定义 ada_t 插件清单的读取入口、旧清单兼容与能力查询。
+// Package plugin 是 ada_t 的包层:插件清单读取入口、槽位常量、安装索引
+// 与签名信封校验(批4 渲染旧层删除后保留的非 UI 职责,见 install_index.go/
+// envelope.go)。旧清单(无 kind/顶层 slots/内嵌 signature)只解析供诊断,
+// 宿主装载时明示拒绝,需改新清单并按 ada_tsx 重写、重新打包签名。
 //
 // 清单字段、UI 访问器与两侧校验器都在 github.com/issueye/ada_plugin 里
 // (并集 struct + ValidateAgent/ValidateUI,ADR 0027);本包只保留桌面侧的
@@ -7,8 +10,6 @@ package plugin
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -90,41 +91,3 @@ func Load(dir string) (*Manifest, error) {
 // 之所以是包级函数而不是方法:Manifest 是 ada_plugin 的别名,方法定义在那里,
 // 桌面侧特有的入口(这里)只做转发,避免两边各写一套规则。
 func Validate(m *Manifest) error { return m.ValidateUI() }
-
-// VerifySignature 校验旧清单内嵌的 signature(对 sha256 字符串的 ed25519 签名)。
-// 新清单用 plugin.sig.json 与 ada_plugin.VerifySignature;此函数只为兼容旧插件。
-func VerifySignature(m *Manifest, keys ...ed25519.PublicKey) error {
-	if m == nil || m.Signature == "" {
-		return fmt.Errorf("plugin: 清单没有签名")
-	}
-	if m.SHA256 == "" {
-		return fmt.Errorf("plugin %s: 签名前必须先有 sha256 摘要", m.ID)
-	}
-	if len(keys) == 0 {
-		return fmt.Errorf("plugin %s: 未配置发布者公钥", m.ID)
-	}
-	sig, err := base64.StdEncoding.DecodeString(m.Signature)
-	if err != nil {
-		return fmt.Errorf("plugin %s: 签名不是合法 base64: %w", m.ID, err)
-	}
-	msg := []byte(m.SHA256)
-	for _, k := range keys {
-		if len(k) != ed25519.PublicKeySize {
-			continue
-		}
-		if ed25519.Verify(k, msg, sig) {
-			return nil
-		}
-	}
-	return fmt.Errorf("plugin %s: 签名校验失败(没有匹配的发布者公钥)", m.ID)
-}
-
-// Sign 用私钥为旧摘要生成签名(打包工具与测试用)。
-func Sign(m *Manifest, priv ed25519.PrivateKey) error {
-	if m.SHA256 == "" {
-		return fmt.Errorf("plugin %s: 签名前必须先有 sha256 摘要", m.ID)
-	}
-	sig := ed25519.Sign(priv, []byte(m.SHA256))
-	m.Signature = base64.StdEncoding.EncodeToString(sig)
-	return nil
-}

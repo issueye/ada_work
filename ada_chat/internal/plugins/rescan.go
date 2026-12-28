@@ -25,7 +25,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/issueye/ada_t"
 	"github.com/issueye/ada_t/plugin"
 )
 
@@ -237,11 +236,11 @@ func (h *Host) reloadDir(id, dir string) error {
 			return nil // 用户已停用:不换版也不复活
 		}
 	}
-	if route := routeTSX(dir, m); route != tsxRouteNone {
-		if _, _, err := h.resolveTSXBundle(dir, m, route); err != nil {
-			return fmt.Errorf("重载插件 %s 编译失败,保留旧版: %w", id, err)
-		}
-	} else if _, err := adat.CompilePluginManifest(dir, m); err != nil {
+	route, err := routeTSX(dir, m)
+	if err != nil {
+		return fmt.Errorf("重载插件 %s 新版被拒绝,保留旧版: %w", id, err)
+	}
+	if _, _, err := h.resolveTSXBundle(dir, m, route); err != nil {
 		return fmt.Errorf("重载插件 %s 编译失败,保留旧版: %w", id, err)
 	}
 	if err := h.checkCapabilities(m); err != nil {

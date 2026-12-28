@@ -163,11 +163,11 @@ func TestCommandPanelPluginCommand(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tsx := "export default {\n  name: 'CmdEntry',\n  setup(props, ctx) {\n" +
-		"    ctx.on('command', function (payload) {\n" +
-		"      ctx.api.call('host', 'chat.append', '插件指令已执行:' + payload.component)\n" +
-		"    })\n    return { theme: ctx.theme() }\n  },\n}\n" +
-		"export const template = (<Text>指令占位</Text>)\n"
+	tsx := "import { host, onEvent } from \"mygo/go\";\n" +
+		"export default function CmdEntry() {\n" +
+		"  onEvent(\"plugin.cmd-demo.command\", (payload) => {\n" +
+		"    host.dispatch(\"host.chat.append\", \"插件指令已执行:\" + payload.component);\n" +
+		"  });\n  return null;\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, "CmdEntry.tsx"), []byte(tsx), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,6 @@ func TestCommandPanelPluginCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	host.Start()
 	t.Cleanup(host.Stop)
 	if _, err := host.LoadDir(dir); err != nil {
 		t.Fatalf("装载指令插件: %v", err)

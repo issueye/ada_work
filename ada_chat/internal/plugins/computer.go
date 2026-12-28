@@ -89,7 +89,7 @@ func (h *Host) UseComputerProcess(exe string) {
 }
 
 func (h *Host) exposeComputerMethods() {
-	if h == nil || h.computer == nil || h.adat == nil {
+	if h == nil || h.computer == nil {
 		return
 	}
 	names := ComputerMethodNames()

@@ -17,16 +17,15 @@ import (
 	"strconv"
 	"strings"
 
-	mui "ada_chat/internal/mui"
-	"github.com/issueye/ada_t"
-	"github.com/issueye/ada_t/plugin"
 	"ada_chat/internal/lobe/action"
 	"ada_chat/internal/lobe/display"
 	"ada_chat/internal/lobe/feedback"
-	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/motion"
 	"ada_chat/internal/lobe/overlay"
 	"ada_chat/internal/lobe/theme"
+	mui "ada_chat/internal/mui"
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/design"
 	"ada_chat/internal/plugins"
@@ -139,7 +138,7 @@ func (u *UI) pluginTrayHeader(c *mui.Context, tk *theme.Tokens, n int) {
 
 // pluginTrayGrid 是分类图标栅格:先按用途分组(对话与任务 / 集成与自动化 /
 // 运行与诊断 / 其他),组内一个插件一块,点进去。分组与插件列表页共用同一张表。
-func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []adat.PluginInfo) {
+func (u *UI) pluginTrayGrid(c *mui.Context, tk *theme.Tokens, list []plugins.PluginInfo) {
 	if len(list) == 0 {
 		mui.Column(c).Padding(spaceLG, spaceSM).Gap(spaceSM).Children(func() {
 			kit.Text(c, "没有装载插件。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
@@ -236,7 +235,7 @@ func (u *UI) pluginTrayButton(c *mui.Context, tk *theme.Tokens) {
 
 // trayPlugins 返回抽屉里要展示的插件:已装载的那些，按稳定 ID 排序。完整
 // 插件列表也按同一 ID 键排序，同一对象在两处保持相同相对位置。
-func (u *UI) trayPlugins() []adat.PluginInfo {
+func (u *UI) trayPlugins() []plugins.PluginInfo {
 	if u.Plugins == nil {
 		return nil
 	}
@@ -248,7 +247,7 @@ func (u *UI) trayPlugins() []adat.PluginInfo {
 }
 
 // trayTooltip 是图标上的悬停提示:id、版本与它提供什么形态的界面。
-func (u *UI) trayTooltip(p adat.PluginInfo) string {
+func (u *UI) trayTooltip(p plugins.PluginInfo) string {
 	parts := []string{pluginDisplayName(p.ID, p.Name) + " · #" + p.ID}
 	if p.Version != "" {
 		parts = append(parts, "v"+p.Version)
@@ -261,7 +260,7 @@ func (u *UI) trayTooltip(p adat.PluginInfo) string {
 }
 
 // pluginForm 说这个插件以什么形态出现:整页 / 抽屉 / 弹窗 / 随对话。
-func (u *UI) pluginForm(p adat.PluginInfo) string {
+func (u *UI) pluginForm(p plugins.PluginInfo) string {
 	switch {
 	case u.hasContribution(p, plugins.SlotPageMain):
 		return "整页"
@@ -277,7 +276,7 @@ func (u *UI) pluginForm(p adat.PluginInfo) string {
 }
 
 // hasContribution 报告插件是否向某个槽位贡献了组件。
-func hasContribution(p adat.PluginInfo, slot string) bool {
+func hasContribution(p plugins.PluginInfo, slot string) bool {
 	for _, s := range p.Slots {
 		if s.Slot == slot {
 			return true
@@ -288,7 +287,7 @@ func hasContribution(p adat.PluginInfo, slot string) bool {
 
 // hasContribution 同时检查该插件没有停用这个槽位；桌面插件的槽位开关
 // 只影响桌面渲染入口，机器人工具的装配不受影响。
-func (u *UI) hasContribution(p adat.PluginInfo, slot string) bool {
+func (u *UI) hasContribution(p plugins.PluginInfo, slot string) bool {
 	if !hasContribution(p, slot) {
 		return false
 	}
@@ -301,7 +300,7 @@ func (u *UI) hasContribution(p adat.PluginInfo, slot string) bool {
 // 抽屉 → 右侧滑出;面板自绘在 dialog.layer 上的(消息总线)→ 发 open
 // 事件让它自己弹;其余是「随对话出现」的(待办、用量、任务卡片…),没有可打开的
 // 一页,于是进插件列表并高亮那一行——那里的槽位与能力说明了它到底在哪儿出现。
-func (u *UI) enterPlugin(c *mui.Context, p adat.PluginInfo) {
+func (u *UI) enterPlugin(c *mui.Context, p plugins.PluginInfo) {
 	if u.Plugins == nil {
 		return
 	}

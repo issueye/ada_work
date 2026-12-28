@@ -28,7 +28,6 @@ func scheduleApp(t *testing.T) (*app.App, *ui.UI, *mui.Tester, string) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 
 	u := ui.New(a)

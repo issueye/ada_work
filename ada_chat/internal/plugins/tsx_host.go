@@ -1,12 +1,8 @@
 package plugins
 
-// ada_tsx 宿主桥(批2/批3):format 3 产物与真 TSX 源码插件经
-// ada_tsx 挂载槽位,与 ada_t legacy 插件并存于同一 Host、同一
-// 槽位表。路由口径见 tsx_source.go(routeTSX):
-//
-//   - ui 目录有 format 3 产物 → 产物装载(校验摘要);
-//   - 组件源码是真 TSX → 源码装载(内存编译);
-//   - 否则 → ada_t 旧路径(批4 删除)。
+// ada_tsx 宿主桥(批2/批3 建,批4 成唯一路径):format 3 产物与
+// 真 TSX 源码插件经 ada_tsx 挂载槽位。路由与 legacy 明示拒绝口径
+// 见 tsx_source.go(routeTSX)。
 //
 // 安全面(deny-by-default,按信任分级裁剪):
 //   - 每插件一个 tsx.App(独立 realm),Options.Security 按 trust:
@@ -34,7 +30,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -43,7 +38,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_plugin"
-	"github.com/issueye/ada_t"
 	"github.com/issueye/ada_t/plugin"
 	tsx "github.com/issueye/ada_tsx"
 )
@@ -61,14 +55,14 @@ type tsxPlugin struct {
 }
 
 type tsxSlot struct {
-	view   adat.SlotView
+	view   SlotView
 	module string // 组件入口模块(message.renderer 按实例挂载用)
 	draw   func() // tsx App.ViewFunc(module),构建期调用
 }
 
-// retiredTSXSlots 与 ada_t retiredSlots 同集:已退役槽位贡献跳过
-// 不整包失败。ada_t 侧未导出,这里镜像一份(批3 删 ada_t 后只剩这份)。
-var retiredTSXSlots = map[string]bool{"composer.stats": true}
+// retiredSlots 是已退役的宿主槽位:旧插件清单里声明它们时跳过该
+// 贡献而不是整包装载失败。composer.stats 随输入区去重整删。
+var retiredSlots = map[string]bool{"composer.stats": true}
 
 func tokensJSON(tokens map[string]any) string {
 	raw, err := json.Marshal(tokens)
@@ -78,22 +72,20 @@ func tokensJSON(tokens map[string]any) string {
 	return string(raw)
 }
 
-// hostService 是宿主服务注册表一项(与 ada_t ExposeHost 同一份
-// 注册,见 Host.exposeHost)。
+// hostService 是宿主服务注册表一项(见 Host.exposeHost)。
 type hostService struct {
 	fn any
 }
 
-// exposeHost 注册一个宿主服务方法:同时进 ada_t 运行时与 tsx
-// dispatch 注册表,两条装载路径看到同一份 host.* 全集。
+// exposeHost 注册一个宿主服务方法进 dispatch 注册表(host.* 全集)。
 func (h *Host) exposeHost(service, method string, fn any) error {
 	h.tsxMu.Lock()
+	defer h.tsxMu.Unlock()
 	if h.tsxServices == nil {
 		h.tsxServices = map[string]hostService{}
 	}
 	h.tsxServices[service+"."+method] = hostService{fn: fn}
-	h.tsxMu.Unlock()
-	return h.adat.ExposeHost(service, method, fn)
+	return nil
 }
 
 // hostCapabilityNames 返回已暴露 host.* 方法名全集(排序)。
@@ -111,7 +103,7 @@ func (h *Host) hostCapabilityNames() []string {
 // trustOf 判定插件信任等级:安装索引结论优先;内置标 builtin;
 // 其余(开发模式手工投放)按 third-party 裁剪,不自述提升。
 func (h *Host) trustOf(m *plugin.Manifest) (string, bool) {
-	if rec, ok := h.trustIndex[m.ID]; ok && rec.Trust != "" {
+	if rec, ok := h.trust.Index[m.ID]; ok && rec.Trust != "" {
 		return rec.Trust, rec.Signed
 	}
 	if IsBuiltinUI(m.ID) {
@@ -149,20 +141,17 @@ func tsxSecurityFor(trust string, lim ada_plugin.UILimits) tsx.Security {
 	return sec
 }
 
-// isTSXArtifact 报告插件 ui 目录是否为 format 3 产物。
-func isTSXArtifact(dir string, m *plugin.Manifest) bool {
-	if m == nil || m.UI == nil {
-		return false
-	}
-	format, err := ada_plugin.ProbeArtifactFormat(filepath.Join(dir, m.UIDir()))
-	return err == nil && format == ada_plugin.ArtifactFormat
-}
-
 // loadTSXPlugin 装载 ada_tsx 插件(产物或源码形态,见
 // resolveTSXBundle):校验能力声明后建 tsx.App 并登记槽位视图。
 // 调用方已做 consent/停用检查。
 func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
-	route := routeTSX(dir, m)
+	route, err := routeTSX(dir, m)
+	if err != nil {
+		return "", err
+	}
+	if route == tsxRouteNone {
+		return "", fmt.Errorf("插件 %s 没有界面段", m.ID)
+	}
 	bundle, components, err := h.resolveTSXBundle(dir, m, route)
 	if err != nil {
 		return "", fmt.Errorf("装载插件 %s: %w", m.ID, err)
@@ -172,12 +161,12 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 	if err := h.checkCapabilities(m); err != nil {
 		return "", err
 	}
-	// 槽位必须已注册、组件必须在组件表里(与 ada_t 路径同口径)。
+	// 槽位必须已注册、组件必须在组件表里。
 	for _, c := range m.UISlots() {
-		if retiredTSXSlots[c.Slot] {
+		if retiredSlots[c.Slot] {
 			continue
 		}
-		if !h.adatSlotRegistered(c.Slot) {
+		if !slotRegistered(c.Slot) {
 			return "", fmt.Errorf("装载插件 %s: 投放到未注册的插槽 %q", m.ID, c.Slot)
 		}
 		if _, ok := components[c.Component]; !ok {
@@ -234,13 +223,13 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 	tsx.BindSignal(app, "theme", tp.theme)
 
 	for i, c := range m.UISlots() {
-		if retiredTSXSlots[c.Slot] {
+		if retiredSlots[c.Slot] {
 			log.Printf("[plugin] 插件 %s 的槽位 %s 已退役,跳过该贡献,其余照常装载", m.ID, c.Slot)
 			continue
 		}
 		module := components[c.Component]
 		tp.slots = append(tp.slots, tsxSlot{
-			view: adat.SlotView{
+			view: SlotView{
 				ID:   fmt.Sprintf("slot:%s:%s:%d", c.Slot, m.ID, i),
 				Slot: c.Slot, Plugin: m.ID, Component: c.Component,
 				Width: c.Width, Height: c.Height, Order: c.Order,
@@ -264,9 +253,9 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 	return m.ID, nil
 }
 
-// adatSlotRegistered 查 ada_t 槽位注册表(两条路径共用一份注册)。
-func (h *Host) adatSlotRegistered(name string) bool {
-	for _, s := range h.adat.Slots() {
+// slotRegistered 查宿主槽位注册表(registeredSlots 全集)。
+func slotRegistered(name string) bool {
+	for _, s := range registeredSlots {
 		if s == name {
 			return true
 		}
@@ -274,10 +263,31 @@ func (h *Host) adatSlotRegistered(name string) bool {
 	return false
 }
 
+// verifyArtifactTrust 做产物形态的包层信任校验(批4 自旧 ada_t
+// PluginTrust.verify 迁入口径):安装索引结论优先但摘要交叉核对;
+// 无索引且 keyring 要求签名时验 plugin.sig.json 信封;内置与开发
+// 模式不验签(信任等级已由 trustOf 裁剪安全面)。
+func (h *Host) verifyArtifactTrust(dir string, m *plugin.Manifest, artifact *ada_plugin.Manifest) error {
+	if rec, ok := h.trust.Index[m.ID]; ok {
+		if rec.Digest != "" && m.Digest != "" && rec.Digest != m.Digest {
+			return fmt.Errorf("插件 %s 的清单摘要与安装索引不符(索引 %s,清单 %s)", m.ID, rec.Digest, m.Digest)
+		}
+		return nil
+	}
+	if IsBuiltinUI(m.ID) || !h.trust.RequireSignature {
+		return nil
+	}
+	mm := *m
+	mm.Dir = dir
+	return plugin.VerifyEnvelope(&mm, artifact, h.trust.Keys)
+}
+
 // currentTokens 返回当前主题令牌(初始下发用)。
 func (h *Host) currentTokens() map[string]any {
-	if tokens := h.adat.Theme(); len(tokens) > 0 {
-		return tokens
+	h.themeMu.Lock()
+	defer h.themeMu.Unlock()
+	if len(h.theme) > 0 {
+		return h.theme
 	}
 	return defaultTokens()
 }
@@ -296,14 +306,14 @@ func (h *Host) syncTSXTheme(tokens map[string]any) {
 	}
 }
 
-// tsxSlotViews 返回 ada_tsx 插件在槽位里的视图(与 ada_t 视图同形)。
-func (h *Host) tsxSlotViews(slot string) []adat.SlotView {
+// tsxSlotViews 返回插件在槽位里的视图。
+func (h *Host) tsxSlotViews(slot string) []SlotView {
 	if h == nil {
 		return nil
 	}
 	h.tsxMu.Lock()
 	defer h.tsxMu.Unlock()
-	var out []adat.SlotView
+	var out []SlotView
 	for _, tp := range h.tsxPlugins {
 		for _, s := range tp.slots {
 			if slot == "" || s.view.Slot == slot {
@@ -329,7 +339,7 @@ type tsxSlotDraw struct {
 }
 
 // tsxSlotDraws 收集槽位里应绘制的 ada_tsx 视图挂载函数。
-func (h *Host) tsxSlotDraws(slot string, views []adat.SlotView) []tsxSlotDraw {
+func (h *Host) tsxSlotDraws(slot string, views []SlotView) []tsxSlotDraw {
 	want := map[string]bool{}
 	for _, v := range views {
 		want[v.ID] = true
@@ -361,38 +371,24 @@ func (h *Host) tsxSlotDraws(slot string, views []adat.SlotView) []tsxSlotDraw {
 // drawTSXSlot 在 retained 构建期挂载槽位里的 ada_tsx 视图。
 // immediate 的 Draw/DrawOwned 不能直接调:ViewFunc 造元素必须在
 // view 作用域内,那边经 mui.Custom 包一层。
-func (h *Host) drawTSXSlot(slot string, views []adat.SlotView) {
+func (h *Host) drawTSXSlot(slot string, views []SlotView) {
 	for _, d := range h.tsxSlotDraws(slot, views) {
 		d.draw()
 	}
 }
 
-// isTSXView 报告视图是否来自 ada_tsx 插件。
-func (h *Host) isTSXView(viewID string) bool {
-	h.tsxMu.Lock()
-	defer h.tsxMu.Unlock()
-	for _, tp := range h.tsxPlugins {
-		for _, s := range tp.slots {
-			if s.view.ID == viewID {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// tsxPluginInfo 返回 ada_tsx 插件摘要(与 ada_t PluginInfo 同形)。
-func (h *Host) tsxPluginInfo(id string) (adat.PluginInfo, bool) {
+// tsxPluginInfo 返回插件摘要。
+func (h *Host) tsxPluginInfo(id string) (PluginInfo, bool) {
 	h.tsxMu.Lock()
 	defer h.tsxMu.Unlock()
 	tp, ok := h.tsxPlugins[id]
 	if !ok {
-		return adat.PluginInfo{}, false
+		return PluginInfo{}, false
 	}
 	return tp.info(), true
 }
 
-func (tp *tsxPlugin) info() adat.PluginInfo {
+func (tp *tsxPlugin) info() PluginInfo {
 	m := tp.manifest
 	slots := make([]plugin.Contribution, 0, len(m.UISlots()))
 	for _, c := range m.UISlots() {
@@ -405,33 +401,30 @@ func (tp *tsxPlugin) info() adat.PluginInfo {
 	if m.UI != nil {
 		comps = append(comps, m.UI.Components...)
 	}
-	return adat.PluginInfo{
+	return PluginInfo{
 		ID: m.ID, Name: m.Name, Version: m.Version, Entry: m.UIEntry(),
 		Components: comps, Capabilities: m.UICapabilities(), Slots: slots,
 		Trust: tp.trust, Signed: tp.signed,
 	}
 }
 
-// pluginLoaded 报告插件是否已装载(任一运行时)。
+// pluginLoaded 报告插件是否已装载。
 func (h *Host) pluginLoaded(id string) bool {
-	if _, ok := h.adat.PluginInfo(id); ok {
-		return true
-	}
 	_, ok := h.tsxPluginInfo(id)
 	return ok
 }
 
-// emitTo 向插件发事件,按装载运行时路由;事件名空间隔离:
-// ada_tsx 插件收到 plugin.<id>.<event>,ada_t 同口径(运行时加前缀)。
+// emitTo 向插件发事件;事件名空间隔离:插件收到
+// plugin.<id>.<event>,伪造不了别的插件的事件。
 func (h *Host) emitTo(id, event string, payload any) error {
 	h.tsxMu.Lock()
 	tp := h.tsxPlugins[id]
 	h.tsxMu.Unlock()
-	if tp != nil {
-		tp.app.Emit("plugin."+id+"."+event, payload)
-		return nil
+	if tp == nil {
+		return fmt.Errorf("插件 %s 未装载", id)
 	}
-	return h.adat.EmitTo(id, event, payload)
+	tp.app.Emit("plugin."+id+"."+event, payload)
+	return nil
 }
 
 // unloadTSX 卸载 ada_tsx 插件;不是 tsx 插件返回 false。
@@ -477,8 +470,8 @@ func (s *hostEventsService) Emit(event string, payload any) {
 }
 
 // dispatchHost 执行一次 host.* 调用:注册表查方法,JSON 形态
-// 参数反射转换,ctx 带 caller 身份(与 ada_t 分发同口径,
-// adat.CallerPluginID 可读)。白名单与频率已在 Authorize 复核;
+// 参数反射转换,ctx 带 caller 身份(CallerPluginID 可读)。
+// 白名单与频率已在 Authorize 复核;
 // 这里再核插件仍装载,防卸载竞态复活登记。
 func (h *Host) dispatchHost(ctx context.Context, callerID, method string, args []any) (any, error) {
 	if !h.pluginLoaded(callerID) {
@@ -490,7 +483,7 @@ func (h *Host) dispatchHost(ctx context.Context, callerID, method string, args [
 	if !ok {
 		return nil, fmt.Errorf("host dispatch: 宿主未暴露方法 %q", method)
 	}
-	return invokeHostService(adat.WithCallerPluginID(ctx, callerID), method, svc.fn, args)
+	return invokeHostService(WithCallerPluginID(ctx, callerID), method, svc.fn, args)
 }
 
 // invokeHostService 反射调用宿主服务函数:首参 context.Context

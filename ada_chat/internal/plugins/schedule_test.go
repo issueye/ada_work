@@ -23,7 +23,6 @@ func scheduleHost(t *testing.T) (*Host, string) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	h.Publish(a)
 	return h, ws
@@ -99,7 +98,6 @@ func TestScheduleHostWithoutSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	h.Publish(a)
 

@@ -1,7 +1,7 @@
 package plugins
 
 // 批 2 回归:command 槽位接线(声明即进指令面板条目、选中回调
-// ctx.on("command"))与 host.inbox.record(里程碑进收件箱、
+// onEvent("plugin.<id>.command"))与 host.inbox.record(里程碑进收件箱、
 // 去重、未装载冒充拒绝、非法 kind 明示报错)。
 
 import (
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/mui"
 )
 
 // writeCommandPlugin 写一个带 command 指令的纯 UI 插件:指令被
@@ -33,18 +34,14 @@ func writeCommandPlugin(t *testing.T, root string) string {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tsx := `export default {
-  name: 'CmdEntry',
-  setup(props, ctx) {
-    ctx.on('command', function (payload) {
-      var mode = payload && payload.session ? payload.session.execMode : ''
-      ctx.api.call('host', 'chat.append',
-        '指令回调:' + payload.component + ':' + mode)
-    })
-    return { theme: ctx.theme() }
-  },
+	tsx := `import { host, onEvent } from "mygo/go";
+export default function CmdEntry() {
+  onEvent("plugin.cmd-demo.command", (payload) => {
+    const mode = payload && payload.session ? payload.session.execMode : "";
+    host.dispatch("host.chat.append", "指令回调:" + payload.component + ":" + mode);
+  });
+  return null;
 }
-export const template = (<Text>指令占位</Text>)
 `
 	if err := os.WriteFile(filepath.Join(dir, "CmdEntry.tsx"), []byte(tsx), 0o644); err != nil {
 		t.Fatal(err)
@@ -67,7 +64,6 @@ func commandHost(t *testing.T) (*app.App, *Host) {
 	if err != nil {
 		t.Fatalf("创建宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	h.Publish(a)
 	return a, h
@@ -87,6 +83,12 @@ func TestCommandSlotWiredAndInboxRecord(t *testing.T) {
 		t.Fatalf("command 槽位应产出指令条目: %+v", entries)
 	}
 
+	// 真实界面每帧画 dialog.layer,command 占位组件随之挂载并注册
+	// onEvent;无头测试画一帧模拟(不画则回调无订阅者)。
+	page := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 400, 300)
+	defer page.Close()
+	page.Frame()
+
 	// 选中回调:插件收到 component 与当前会话模式投影。
 	if err := h.ActivateCommand(entries[0]); err != nil {
 		t.Fatalf("ActivateCommand: %v", err)
@@ -100,6 +102,7 @@ func TestCommandSlotWiredAndInboxRecord(t *testing.T) {
 			}
 		}
 		if !found {
+			page.Frame()
 			time.Sleep(20 * time.Millisecond)
 		}
 	}

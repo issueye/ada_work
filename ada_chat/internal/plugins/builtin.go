@@ -22,7 +22,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/issueye/ada_t"
 	"github.com/issueye/ada_t/plugin"
 )
 
@@ -331,27 +330,8 @@ func (h *Host) loadBuiltinDir(dir, id string) error {
 		log.Printf("内置插件已跳过(用户停用): %s", m.ID)
 		return nil
 	}
-	// format 3 产物与真 TSX 源码走 ada_tsx 宿主桥(内置信任由
-	// trustOf 按 builtinIDs 给);legacy 源码走 ada_t 过渡路径。
-	if routeTSX(dir, m) != tsxRouteNone {
-		if _, err := h.loadTSXPlugin(dir, m); err != nil {
-			return err
-		}
-		return nil
-	}
-	pkg, err := adat.CompilePluginManifest(dir, m)
-	if err != nil {
-		return fmt.Errorf("编译组件: %w", err)
-	}
-	if err := h.checkCapabilities(m); err != nil {
-		return err
-	}
-	if _, err := h.adat.LoadBuiltinPlugin(pkg, m); err != nil {
-		return fmt.Errorf("装载: %w", err)
-	}
-	h.mu.Lock()
-	h.loaded[m.ID] = dir
-	h.mu.Unlock()
-	log.Printf("内置插件已装载: %s(%d 个槽位贡献)", m.ID, len(m.UISlots()))
-	return nil
+	// 唯一装载路径 ada_tsx(内置信任由 trustOf 按 builtinIDs 给);
+	// legacy 形态明示拒绝,内置面板缺失在关于页健康快照里可见。
+	_, err = h.loadTSXPlugin(dir, m)
+	return err
 }

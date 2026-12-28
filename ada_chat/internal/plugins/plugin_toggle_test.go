@@ -21,7 +21,6 @@ func TestDisabledPluginSkippedAtLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 
 	dir := t.TempDir()
@@ -33,7 +32,7 @@ func TestDisabledPluginSkippedAtLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "Skip.tsx"),
-		[]byte("export const template = (<Text>x</Text>)\n"), 0o644); err != nil {
+		[]byte("import { Text } from \"mygo/ui\";\nexport default function Skip() { return <Text>x</Text>; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -88,7 +87,6 @@ func TestEnableDisabledPluginWithQueuedDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 
 	dir := t.TempDir()
@@ -100,7 +98,7 @@ func TestEnableDisabledPluginWithQueuedDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "Skip.tsx"),
-		[]byte("export const template = (<Text>x</Text>)\n"), 0o644); err != nil {
+		[]byte("import { Text } from \"mygo/ui\";\nexport default function Skip() { return <Text>x</Text>; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if id, err := h.LoadDir(dir); err != nil || id != "" {

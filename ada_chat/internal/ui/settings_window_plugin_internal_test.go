@@ -28,19 +28,10 @@ const settingsDemoPluginJSON = `{
   }
 }`
 
-const settingsDemoTSX = `export default {
-  name: 'SettingsDemo',
-  setup(props, ctx) {
-    const theme = ctx.theme() || {}
-    return { theme }
-  },
+const settingsDemoTSX = `import { Column, Text } from "mygo/ui";
+export default function SettingsDemo() {
+  return <Column style={{ gap: 8, padding: 16 }}><Text>插件设置内容</Text></Column>;
 }
-
-export const template = (
-<Column fill gap="8" padding="16">
-    <Text a-bind:color={theme.fg}>插件设置内容</Text>
-  </Column>
-)
 `
 
 // TestStandaloneSettingsKeepsPluginHost 守住独立设置窗接入真实插件宿主：
@@ -60,7 +51,6 @@ func TestStandaloneSettingsKeepsPluginHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建插件宿主失败: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	if _, err := h.LoadDir(dir); err != nil {
 		t.Fatalf("装载 settings-demo 插件失败: %v", err)

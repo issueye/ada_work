@@ -16,11 +16,10 @@ func TestHostWindowServices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 
 	caps := map[string]bool{}
-	for _, c := range h.adat.HostCapabilities() {
+	for _, c := range h.hostCapabilityNames() {
 		caps[c] = true
 	}
 	for _, want := range []string{"host.window.showMain", "host.window.setPetPanel"} {

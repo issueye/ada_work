@@ -66,7 +66,6 @@ func TestMCPPageLayout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 
 	view := ui.New(a)

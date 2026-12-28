@@ -34,11 +34,10 @@ func TestHostChatServices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 
 	caps := map[string]bool{}
-	for _, c := range h.adat.HostCapabilities() {
+	for _, c := range h.hostCapabilityNames() {
 		caps[c] = true
 	}
 	for _, want := range []string{"host.chat.send", "host.chat.read"} {
@@ -93,7 +92,6 @@ func TestHostChatReadAllSessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 
 	read, err := h.chatRead(ChatReadInput{BotID: 1, AllSessions: true, Limit: 10})

@@ -1,11 +1,13 @@
-// Package plugins 是 ada_chat 的插件宿主:把 ada_t 的组件包(插件)嵌进
-// 这个窗口的侧栏、输入框、会话头部、设置页签与 MCP 管理整页。
+// Package plugins 是 ada_chat 的插件宿主:把 ada_tsx 前端插件(format 3
+// 产物或真 TSX 源码,批4 起唯一装载路径)嵌进这个窗口的侧栏、输入框、
+// 会话头部、设置页签与 MCP 管理整页。旧 ada_t 模板标记源码/旧清单/
+// format 2 产物明示拒绝,需按 ada_tsx 重写并重新打包签名,不留过渡路径。
 //
 // 边界:
 //   - 插件只声明「槽位 + 组件」,位置/尺寸/主题由本包与 ui 决定;
 //   - 插件只能调用 plugin.json 里声明过的 host.* 服务(默认拒绝);
 //   - 插件事件名带 plugin.<id>. 前缀,多个插件不会串;
-//   - 插件与宿主同进程,安全靠编译期受限表达式 + 能力白名单,不是进程隔离。
+//   - 插件与宿主同进程,安全靠 ada_tsx 安全面 + 能力白名单,不是进程隔离。
 package plugins
 
 import (
@@ -23,12 +25,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
 
-	"github.com/issueye/ada_t"
-	"github.com/issueye/ada_t/backend/embed"
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
@@ -124,7 +123,7 @@ const EventBotMenu = "bot.menu"
 // 无效果；本批接线后声明即生效，不再留死槽位。
 const EventCommand = "command"
 
-// SlotCommand 是输入区指令槽位名（ada_t 标准槽位 command）。
+// SlotCommand 是输入区指令槽位名（标准槽位 command）。
 const SlotCommand = plugin.SlotCommand
 
 // EventBusMessage 是宿主 → 插件的「订阅有新消息」通知。JSON 只带订阅 id 与
@@ -333,12 +332,70 @@ type Snapshot struct {
 	SessionKey string
 }
 
-// Host 持有 ada_t 应用、embed 后端与插件生命周期。
+// PluginInfo 是已装载插件摘要(宿主与界面共用;批4 自 ada_t 迁入,
+// 旧运行时删除后摘要形状由宿主自己维护)。
+type PluginInfo struct {
+	ID           string
+	Name         string
+	Version      string
+	Entry        string
+	Components   []string
+	Capabilities []string
+	Slots        []plugin.Contribution
+	// Trust 是信任等级;Signed 表示安装期/ keyring 验签通过。
+	Trust  string
+	Signed bool
+}
+
+// SlotView 是一个已挂载的插件槽位视图。
+type SlotView struct {
+	ID        string
+	Slot      string
+	Plugin    string
+	Component string
+	Width     int
+	Height    int
+	Order     int
+	Title     string
+	// Description 是清单 slots[].description 的透出(command 指令
+	// 面板的说明行);宿主画菜单类贡献时读它,插件不自绘行。
+	Description string
+}
+
+// callerPluginIDKey 是 host 服务分发身份的 context 键:caller 由
+// dispatch 层按组件所属插件绑定,插件代码写不了(批4 自 ada_t 迁入)。
+type callerPluginIDKey struct{}
+
+// CallerPluginID 返回 ctx 里分发层绑定的调用方插件 id;无绑定返回空串。
+func CallerPluginID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(callerPluginIDKey{}).(string)
+	return id
+}
+
+// WithCallerPluginID 把调用方插件 id 绑进 ctx(dispatch 层专用)。
+func WithCallerPluginID(ctx context.Context, pluginID string) context.Context {
+	return context.WithValue(ctx, callerPluginIDKey{}, pluginID)
+}
+
+// pluginTrustPolicy 是宿主信任策略:安装索引优先;无索引且配了
+// keyring 时要求 format 3 预编译产物 + 信封验签;都没有是开发模式。
+type pluginTrustPolicy struct {
+	RequireSignature bool
+	RequirePrebuilt  bool
+	Keys             map[string]ed25519.PublicKey
+	Index            map[string]plugin.TrustRecord
+}
+
+// Host 持有 ada_tsx 插件注册表与插件生命周期。
 type Host struct {
 	app      *app.App
 	dispatch func(func())
-	embed    *embed.Backend
-	adat     *adat.App
+	// theme 是当前主题令牌(初始下发与新装载插件用;SyncTheme 更新)。
+	themeMu sync.Mutex
+	theme   map[string]any
 
 	snap atomic.Pointer[Snapshot]
 
@@ -376,11 +433,6 @@ type Host struct {
 	rootsProvider func() []string
 	rescanMu      sync.Mutex
 
-	// msgSlots 是消息级槽位(message.renderer)按消息 key 挂载的实例缓存。
-	// 挂载在 JS 运行时上异步完成,UI 线程只读已经就绪的树。
-	msgMu    sync.Mutex
-	msgSlots map[string]*msgSlotEntry
-
 	// term 是桌面侧 PTY 控制台的会话后端：测试/嵌入用进程内管理器，桌面
 	// 入口通过 UseTerminalProcess 换成独立 ada_pty 进程的 RPC 客户端。
 	term terminalBackend
@@ -412,12 +464,12 @@ type Host struct {
 	// 子进程；测试可换成替身。插件只经 host.rpclink.* 访问，不直接起进程。
 	rpcLink RPCLinkBackend
 
-	// ada_tsx 宿主桥(批2,tsx_host.go):format 3 插件注册表、
-	// host 服务 dispatch 注册表、安装索引信任结论。
+	// ada_tsx 宿主桥(tsx_host.go):插件注册表、host 服务 dispatch
+	// 注册表与信任策略(安装索引结论/keyring)。
 	tsxMu       sync.Mutex
 	tsxPlugins  map[string]*tsxPlugin
 	tsxServices map[string]hostService
-	trustIndex  map[string]adat.TrustRecord
+	trust       pluginTrustPolicy
 
 	// showMain/ setPetPanel 由桌面入口注入，供桌面宠物窗口的 host.window.* 服务
 	// 还原主窗口与切换面板尺寸；测试/嵌入不注入时服务返回明确错误。
@@ -430,31 +482,9 @@ type Host struct {
 // roots 是插件搜索根:只有它们里面的 index.json 会被当成安装期验签结论;
 // 不传表示开发模式(不读索引,按 keyring 策略自证)。
 func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
-	pkg, err := adat.CompileSource("Host.tsx", "export const template = (<Column><Text>host</Text></Column>)")
-	if err != nil {
-		return nil, fmt.Errorf("编译宿主占位组件: %w", err)
-	}
-	b := embed.New(embed.Options{OnTree: func() {
-		// 插件树更新(含弹窗开合)在 JS loop 上;送回 UI 线程请求重绘,
-		// 否则宿主不重画,插件画出来的 Modal 要等下一次输入才可见。
-		if dispatch != nil {
-			dispatch(func() {})
-		}
-	}})
-	pt := pluginTrust(roots...)
-	aa, err := adat.NewApp(pkg, adat.AppOptions{
-		Backend:     b,
-		SlotMode:    true,
-		PluginTrust: pt,
-		// 初始主题必须在 runtime 启动前注入:组件 setup 会捕获 ctx.theme(),
-		// 晚到的 SetTheme 只能等下一次渲染,首帧会拿到空令牌(背景/边框失效)。
-		Theme: defaultTokens(),
-		Logf:  func(f string, args ...any) { log.Printf("[plugin] "+f, args...) },
-	})
-	if err != nil {
-		return nil, fmt.Errorf("创建插件运行时: %w", err)
-	}
-	h := &Host{app: a, dispatch: dispatch, embed: b, adat: aa, loaded: map[string]string{}, trustIndex: pt.Index}
+	h := &Host{app: a, dispatch: dispatch, loaded: map[string]string{},
+		tsxPlugins: map[string]*tsxPlugin{}, tsxServices: map[string]hostService{},
+		theme: defaultTokens(), trust: pluginTrust(roots...)}
 	h.term = newTerminalManager(func(ev TerminalEvent) {
 		_ = h.emitTo(terminalPluginID, terminalEvent, ev)
 	})
@@ -470,26 +500,16 @@ func New(a *app.App, dispatch func(func()), roots ...string) (*Host, error) {
 			"subscriptionId": subID, "queue": queue,
 		})
 	})
-	for _, s := range registeredSlots {
-		if err := aa.RegisterSlot(s); err != nil {
-			_ = aa.Stop()
-			return nil, fmt.Errorf("注册槽位 %s: %w", s, err)
-		}
-	}
 	h.exposeServices()
 	// 内置 UI 插件从磁盘装载(与后端插件同一份目录,不再 go:embed)。
 	// 单个面板失败只记日志:它们随发行包发布、是体验增强,不该让窗口起不来。
 	for _, err := range h.loadBuiltins() {
 		log.Printf("[plugin] 内置插件装载失败: %v", err)
 	}
-	aa.OnPluginEvent(h.onPluginEvent)
 	return h, nil
 }
 
-// Start 启动 JS 世界(embed.Run 阻塞到 Stop)。
-func (h *Host) Start() { go func() { _ = h.adat.Run() }() }
-
-// Stop 停止 JS 世界并回收插件。
+// Stop 回收全部插件与宿主资源。
 func (h *Host) Stop() {
 	h.mu.Lock()
 	stopped := h.stopped
@@ -514,7 +534,6 @@ func (h *Host) Stop() {
 		h.rpcLink.RPCLinkClose()
 	}
 	h.stopTSX()
-	_ = h.adat.Stop()
 }
 
 // pluginTrust 构造信任策略:**安装索引优先**。
@@ -525,11 +544,11 @@ func (h *Host) Stop() {
 //
 // 没有索引的根(开发模式)退化为原规则:ADA_CHAT_PLUGIN_KEYS 指向 keyring 才要求
 // 签名与预编译产物,否则全部放行;两条路径都会打日志说明当前信任来源。
-func pluginTrust(roots ...string) adat.PluginTrust {
-	records := map[string]adat.TrustRecord{}
+func pluginTrust(roots ...string) pluginTrustPolicy {
+	records := map[string]plugin.TrustRecord{}
 	indexed := false
 	for _, root := range roots {
-		recs, found, err := adat.ReadInstallIndex(root)
+		recs, found, err := plugin.ReadInstallIndex(root)
 		if err != nil {
 			log.Printf("[plugin] %v(该根下的插件按未经验签索引处理)", err)
 			continue
@@ -547,24 +566,24 @@ func pluginTrust(roots ...string) adat.PluginTrust {
 	}
 	if indexed {
 		log.Printf("[plugin] 按安装索引信任 %d 个插件(不再读 keyring)", len(records))
-		return adat.PluginTrust{Index: records}
+		return pluginTrustPolicy{Index: records}
 	}
 	log.Printf("[plugin] 没有安装索引 index.json(开发模式),插件未经安装期验签")
 	path := strings.TrimSpace(os.Getenv("ADA_CHAT_PLUGIN_KEYS"))
 	if path == "" {
-		return adat.PluginTrust{}
+		return pluginTrustPolicy{}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		log.Printf("[plugin] 读取 keyring 失败: %v", err)
-		return adat.PluginTrust{RequireSignature: true, RequirePrebuilt: true}
+		return pluginTrustPolicy{RequireSignature: true, RequirePrebuilt: true}
 	}
 	var doc map[string]struct {
 		Public string `json:"public"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		log.Printf("[plugin] keyring 解析失败: %v", err)
-		return adat.PluginTrust{RequireSignature: true, RequirePrebuilt: true}
+		return pluginTrustPolicy{RequireSignature: true, RequirePrebuilt: true}
 	}
 	keys := map[string]ed25519.PublicKey{}
 	for id, k := range doc {
@@ -577,9 +596,9 @@ func pluginTrust(roots ...string) adat.PluginTrust {
 	}
 	if len(keys) == 0 {
 		log.Printf("[plugin] keyring 为空,拒绝装载插件")
-		return adat.PluginTrust{RequireSignature: true, RequirePrebuilt: true}
+		return pluginTrustPolicy{RequireSignature: true, RequirePrebuilt: true}
 	}
-	t := adat.PluginTrust{Keys: keys, RequireSignature: true, RequirePrebuilt: true}
+	t := pluginTrustPolicy{Keys: keys, RequireSignature: true, RequirePrebuilt: true}
 	if os.Getenv("ADA_CHAT_REQUIRE_SIGNATURE") == "0" {
 		t.RequireSignature = false
 	}
@@ -703,26 +722,9 @@ func (h *Host) loadManifest(dir string, m *plugin.Manifest) (string, error) {
 			return "", fmt.Errorf("%w: %s", errConsentBlocked, reason)
 		}
 	}
-	// format 3 产物与真 TSX 源码走 ada_tsx 宿主桥;legacy 走 ada_t。
-	if routeTSX(dir, m) != tsxRouteNone {
-		return h.loadTSXPlugin(dir, m)
-	}
-	pkg, err := adat.CompilePluginManifest(dir, m)
-	if err != nil {
-		return "", fmt.Errorf("编译插件 %s: %w", dir, err)
-	}
-	if err := h.checkCapabilities(m); err != nil {
-		return "", err
-	}
-	info, err := h.adat.LoadPlugin(pkg, m)
-	if err != nil {
-		return "", fmt.Errorf("装载插件 %s: %w", dir, err)
-	}
-	h.mu.Lock()
-	h.loaded[info.ID] = dir
-	h.mu.Unlock()
-	log.Printf("插件已装载: %s v%s(%d 个槽位贡献)", info.ID, info.Version, len(info.Slots))
-	return info.ID, nil
+	// 唯一装载路径:ada_tsx(format 3 产物或真 TSX 源码);
+	// legacy 形态在 loadTSXPlugin 里明示拒绝。
+	return h.loadTSXPlugin(dir, m)
 }
 
 // PluginDir 返回某个磁盘插件的来源目录;第二个返回值报告是否来自磁盘。
@@ -743,9 +745,6 @@ func (h *Host) PluginDir(id string) (string, bool) {
 // 通配能力交给运行时逐次判定,这里不展开。
 func (h *Host) checkCapabilities(m *plugin.Manifest) error {
 	exposed := map[string]bool{}
-	for _, c := range h.adat.HostCapabilities() {
-		exposed[c] = true
-	}
 	for _, c := range h.hostCapabilityNames() {
 		exposed[c] = true
 	}
@@ -779,18 +778,15 @@ func (h *Host) Unload(id string) error {
 	if id == terminalPluginID && h.term != nil {
 		h.term.CloseAll()
 	}
-	// 消息级实例的 ID 随插件卸载作废;缓存也要一并丢掉,重新启用时才会按同一条
-	// 消息重新挂载(否则 props 没变,会被当成「已经挂着」而一直不显示)。
-	h.forgetPluginMessageSlots(id)
 	if h.unloadTSX(id) {
 		return nil
 	}
-	return h.adat.UnloadPlugin(id)
+	return fmt.Errorf("插件 %s 未装载", id)
 }
 
 // Plugins 返回已装载插件摘要。
-func (h *Host) Plugins() []adat.PluginInfo {
-	out := h.adat.Plugins()
+func (h *Host) Plugins() []PluginInfo {
+	var out []PluginInfo
 	h.tsxMu.Lock()
 	for _, tp := range h.tsxPlugins {
 		out = append(out, tp.info())
@@ -900,7 +896,7 @@ func (h *Host) Open(id string) error {
 // NotifyWindowClosed 通知 window.main 插件它的独立窗口已关闭。只发给指定
 // 插件自己的命名空间，其它插件收不到。
 func (h *Host) NotifyWindowClosed(owner string) {
-	if h == nil || h.adat == nil {
+	if h == nil {
 		return
 	}
 	owner = strings.TrimSpace(owner)
@@ -913,7 +909,7 @@ func (h *Host) NotifyWindowClosed(owner string) {
 // NotifyWindowSize 把独立插件窗口的当前内容尺寸发给窗口所属插件。
 // 去重由调用方（窗口视图）负责，这里只做转发；尺寸非法时不发。
 func (h *Host) NotifyWindowSize(owner string, width, height float32) {
-	if h == nil || h.adat == nil {
+	if h == nil {
 		return
 	}
 	owner = strings.TrimSpace(owner)
@@ -947,11 +943,11 @@ func (h *Host) Has(slot string) bool {
 // slotViews 返回指定槽位当前应绘制的插件视图，过滤用户停用的单槽位。
 // 过滤放在宿主读取层，所以 Draw/DrawOwned/Has/WindowTitle/BotMenuEntries
 // 以及各页面/抽屉入口都会一致生效；插件本身仍装载，其他槽位照常工作。
-func (h *Host) slotViews(slot string) []adat.SlotView {
-	if h == nil || h.adat == nil {
+func (h *Host) slotViews(slot string) []SlotView {
+	if h == nil {
 		return nil
 	}
-	views := append(h.adat.SlotViews(slot), h.tsxSlotViews(slot)...)
+	views := h.tsxSlotViews(slot)
 	sort.Slice(views, func(i, j int) bool {
 		if views[i].Order != views[j].Order {
 			return views[i].Order < views[j].Order
@@ -961,7 +957,7 @@ func (h *Host) slotViews(slot string) []adat.SlotView {
 	if h.app == nil || len(views) == 0 {
 		return views
 	}
-	out := make([]adat.SlotView, 0, len(views))
+	out := make([]SlotView, 0, len(views))
 	for _, v := range views {
 		if h.app.PluginSlotEnabled(v.Plugin, v.Slot) {
 			out = append(out, v)
@@ -992,7 +988,7 @@ func (h *Host) WindowTitle(pluginID string) string {
 // slotDrawViews 是 Draw/DrawRetained 共用的视图过滤:整页/抽屉
 // 槽位同一时刻只有 owner 占着,只画 owner 的视图,避免打开 A 时
 // 把 B 的整页也叠在主区里。
-func (h *Host) slotDrawViews(slot string) []adat.SlotView {
+func (h *Host) slotDrawViews(slot string) []SlotView {
 	views := h.slotViews(slot)
 	if slot != SlotPageMain && slot != SlotDrawerRight {
 		return views
@@ -1001,7 +997,7 @@ func (h *Host) slotDrawViews(slot string) []adat.SlotView {
 	if owner == "" {
 		return views
 	}
-	out := make([]adat.SlotView, 0, len(views))
+	out := make([]SlotView, 0, len(views))
 	for _, v := range views {
 		if v.Plugin == owner {
 			out = append(out, v)
@@ -1011,47 +1007,51 @@ func (h *Host) slotDrawViews(slot string) []adat.SlotView {
 }
 
 // Draw 把某槽位的全部插件视图画进宿主当前的 ui.Context。
-// 只在 mygo 主线程调用。
+// 只在 mygo 主线程调用。ada_tsx ViewFunc 造元素必须在 view 作用域
+// 内,immediate 路径经 mui.Custom 包一层(retained 路径见 DrawRetained)。
 func (h *Host) Draw(c *mui.Context, slot string) {
 	if h == nil {
 		return
 	}
 	views := h.slotDrawViews(slot)
-	for _, d := range h.tsxSlotDraws(slot, views) {
+	draws := h.tsxSlotDraws(slot, views)
+	if slot == SlotDialogLayer {
+		draws = append(draws, h.placeholderDraws()...)
+	}
+	for _, d := range draws {
 		el := mui.Custom(c, "tsx:"+d.id, d.draw)
 		if slot == SlotPageMain || slot == SlotDrawerRight {
 			el.Grow(1).Basis(0).MinHeight(0)
 		}
 	}
-	for _, v := range views {
-		if h.isTSXView(v.ID) {
-			continue
-		}
-		el := mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
-		if slot == SlotPageMain || slot == SlotDrawerRight {
-			// 整页插件要确定高度链,否则其 Scroll/grow 塌成内容高。
-			el.Grow(1).Basis(0).MinHeight(0)
-		}
-	}
-	h.DrainToasts(c, slot)
 }
 
-// DrawRetained 把某槽位的插件视图直接挂进 retained 子树(批 E
-// 第二轮):embed.View 本就是保留式元素,不再经 mui 描述+Custom。
+// DrawRetained 把某槽位的插件视图直接挂进 retained 子树。
 // 只在视图构建期调用一次;槽位成员变化靠宿主页 DynamicOn 键
-// (SlotViewIDs)重建。toast 排空仍是每帧动作,走 DrainToasts。
+// (SlotViewIDs)重建。
 func (h *Host) DrawRetained(slot string) {
 	if h == nil {
 		return
 	}
-	views := h.slotDrawViews(slot)
-	h.drawTSXSlot(slot, views)
-	for _, v := range views {
-		if h.isTSXView(v.ID) {
-			continue
+	h.drawTSXSlot(slot, h.slotDrawViews(slot))
+	if slot == SlotDialogLayer {
+		for _, d := range h.placeholderDraws() {
+			d.draw()
 		}
-		h.embed.View(v.ID)
 	}
+}
+
+// placeholderDraws 返回 command/bot.menu 占位组件的挂载函数:这两类
+// 贡献宿主只画菜单、组件本身不渲染(作者契约 return null),但组件
+// 里的 onEvent("plugin.<id>.command"/"bot.menu") 注册必须有挂载点
+// ——旧 ada_t setup 在装载期就跑,ada_tsx 组件不挂载不执行。借
+// dialog.layer 常驻层挂载它们(零尺寸),回调才真的到达插件。
+func (h *Host) placeholderDraws() []tsxSlotDraw {
+	var draws []tsxSlotDraw
+	for _, slot := range []string{SlotCommand, SlotBotMenu} {
+		draws = append(draws, h.tsxSlotDraws(slot, h.slotViews(slot))...)
+	}
+	return draws
 }
 
 // SlotViewIDs 返回槽位当前视图 id 串,供 retained 页 DynamicOn
@@ -1067,19 +1067,6 @@ func (h *Host) SlotViewIDs(slot string) string {
 	return strings.Join(ids, "\x00")
 }
 
-// DrainToasts 把槽位插件 ctx.toast 的提示交给宿主展示。每帧调用
-// (mui 帧入口),retained 页在推快照前调用同一份。
-func (h *Host) DrainToasts(c *mui.Context, slot string) {
-	if h == nil {
-		return
-	}
-	for _, v := range h.slotDrawViews(slot) {
-		for _, msg := range h.embed.DrainToasts(v.ID) {
-			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
-		}
-	}
-}
-
 // DrawOwned 只画指定插件在槽位里的视图，供独立窗口使用（同一个 window.main
 // 槽位可以由多个插件贡献，每个窗口只显示自己的 owner）。
 func (h *Host) DrawOwned(c *mui.Context, slot, owner string) bool {
@@ -1087,8 +1074,7 @@ func (h *Host) DrawOwned(c *mui.Context, slot, owner string) bool {
 		return false
 	}
 	drew := false
-	owned := h.slotViews(slot)
-	for _, d := range h.tsxSlotDraws(slot, owned) {
+	for _, d := range h.tsxSlotDraws(slot, h.slotViews(slot)) {
 		// 独立窗口只画 owner 自己的视图:视图 id 含插件 id 段。
 		if !strings.Contains(d.id, ":"+owner+":") {
 			continue
@@ -1096,25 +1082,6 @@ func (h *Host) DrawOwned(c *mui.Context, slot, owner string) bool {
 		el := mui.Custom(c, "tsx:"+d.id, d.draw)
 		if slot == SlotWindowMain {
 			el.Grow(1).Basis(0).MinHeight(0).MinWidth(0)
-		}
-		drew = true
-	}
-	for _, v := range owned {
-		if v.Plugin != owner {
-			continue
-		}
-		if h.isTSXView(v.ID) {
-			drew = true
-			continue
-		}
-		// 独立窗口整窗承载:Custom 盒子必须吃满剩余高度,否则插件根
-		// Column fill 无确定高,内部 Scroll 塌成 0(PTY 输出区空白)。
-		el := mui.Custom(c, "embed:"+v.ID, func() { h.embed.View(v.ID) })
-		if slot == SlotWindowMain {
-			el.Grow(1).Basis(0).MinHeight(0).MinWidth(0)
-		}
-		for _, msg := range h.embed.DrainToasts(v.ID) {
-			feedback.ShowToast(c, feedback.ToastProps{Title: msg, Type: feedback.ToastInfo})
 		}
 		drew = true
 	}
@@ -1139,12 +1106,10 @@ func (h *Host) SyncTheme(tk *theme.Tokens) {
 		return
 	}
 	tokens := tokensOf(tk)
+	h.themeMu.Lock()
+	h.theme = tokens
+	h.themeMu.Unlock()
 	h.syncTSXTheme(tokens)
-	go func() {
-		if err := h.adat.SetTheme(tokens); err != nil {
-			log.Printf("[plugin] 下发主题失败: %v", err)
-		}
-	}()
 }
 
 // Publish 在 UI 线程把当前 App 状态发布成快照(服务只读快照),
@@ -1399,33 +1364,33 @@ func (h *Host) exposeServices() {
 	// 带 pluginId 的服务一律经分发身份绑定:wrapper 取 caller,
 	// payload 自报 id 只作核对(不一致拒绝、缺省以 caller 为准)。
 	_ = h.exposeHost("host", "bus.publish", func(ctx context.Context, in BusPublishInput) (app.BusPublishView, error) {
-		return h.busPublish(adat.CallerPluginID(ctx), in)
+		return h.busPublish(CallerPluginID(ctx), in)
 	})
 	_ = h.exposeHost("host", "bus.subscribe", func(ctx context.Context, in BusSubscribeInput) (app.BusSubscribeView, error) {
-		return h.busSubscribe(adat.CallerPluginID(ctx), in)
+		return h.busSubscribe(CallerPluginID(ctx), in)
 	})
 	_ = h.exposeHost("host", "bus.unsubscribe", func(ctx context.Context, in BusUnsubscribeInput) (bool, error) {
-		return h.busUnsubscribe(adat.CallerPluginID(ctx), in)
+		return h.busUnsubscribe(CallerPluginID(ctx), in)
 	})
 	_ = h.exposeHost("host", "bus.poll", func(ctx context.Context, in BusPollInput) (app.BusUIDrain, error) {
-		return h.busPoll(adat.CallerPluginID(ctx), in)
+		return h.busPoll(CallerPluginID(ctx), in)
 	})
 	// 插入上下文的口子：插件和宿主走同一个入口，聊天里统一显示成上下文注入行。
 	_ = h.exposeHost("host", "context.insert", h.insertContext)
 	// 里程碑进收件箱：插件只供内容，去重/合并/静默/上限留宿主。
 	_ = h.exposeHost("host", "inbox.record", func(ctx context.Context, in InboxRecordInput) (app.PluginInboxResult, error) {
-		return h.inboxRecord(adat.CallerPluginID(ctx), in)
+		return h.inboxRecord(CallerPluginID(ctx), in)
 	})
 	// 汇报段+preamble 段贡献(批 3):插件只供内容,归集/限长/
 	// 顺序带/判定字段留宿主。服务名全集见 contribHostServices。
 	_ = h.exposeHost("host", "report.section", func(ctx context.Context, in ReportSectionInput) (app.PluginReportResult, error) {
-		return h.reportSection(adat.CallerPluginID(ctx), in)
+		return h.reportSection(CallerPluginID(ctx), in)
 	})
 	_ = h.exposeHost("host", "preamble.register", func(ctx context.Context, in PreambleRegisterInput) (bool, error) {
-		return h.preambleRegister(adat.CallerPluginID(ctx), in)
+		return h.preambleRegister(CallerPluginID(ctx), in)
 	})
 	_ = h.exposeHost("host", "preamble.set", func(ctx context.Context, in PreambleSetInput) (bool, error) {
-		return h.preambleSet(adat.CallerPluginID(ctx), in)
+		return h.preambleSet(CallerPluginID(ctx), in)
 	})
 	_ = h.exposeHost("host", "todo.get", func() TodoInfo { return h.snapshot().Todo })
 	_ = h.exposeHost("host", "usage.get", func() UsageInfo { return h.snapshot().Usage })
@@ -1765,9 +1730,7 @@ func (h *Host) OpenPage(pluginID string) bool {
 	}
 	// 每次从入口打开都给插件一次 open 提示(整页组件只在首次挂载时跑 setup,
 	// 重新进入时需要借此刷新磁盘上的清单/配置)。
-	if h.adat != nil {
-		_ = h.emitTo(pluginID, EventOpen, nil)
-	}
+	_ = h.emitTo(pluginID, EventOpen, nil)
 	return true
 }
 
@@ -1778,9 +1741,7 @@ func (h *Host) OpenDrawer(pluginID string) bool {
 	}
 	// 抽屉组件只在首次绘制时 setup;关掉再点托盘时组件还活着，需要一次 open
 	// 才能重新连接资源（PTY 在关抽屉时已结束）。
-	if h.adat != nil {
-		_ = h.emitTo(pluginID, EventOpen, nil)
-	}
+	_ = h.emitTo(pluginID, EventOpen, nil)
 	return true
 }
 
@@ -1899,7 +1860,7 @@ func defaultTokens() map[string]any {
 	return tokensOf(theme.Light())
 }
 
-// tokensOf 统一走 design 的扁平令牌表:UI 与插件、ada_t 公共 API 只维护一份键集合。
+// tokensOf 统一走 design 的扁平令牌表:UI 与插件只维护一份键集合。
 // 从已应用的令牌反查主色调与明暗,保证插件拿到与宿主同一套语义色/间距/字号。
 func tokensOf(tk *theme.Tokens) map[string]any {
 	return design.FlatTokensOf(tk)

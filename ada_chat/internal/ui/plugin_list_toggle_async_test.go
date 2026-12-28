@@ -32,7 +32,6 @@ func diskPluginApp(t *testing.T, id, entry, manifest, source string) (*app.App, 
 	if err != nil {
 		t.Fatalf("创建插件宿主: %v", err)
 	}
-	h.Start()
 	t.Cleanup(h.Stop)
 	dir := filepath.Join(t.TempDir(), id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -74,7 +73,7 @@ func TestPluginListEnableKeepsRowAndLoads(t *testing.T) {
   "ui": {"apiVersion": 2, "dir": ".", "entry": "TokenWeather", "components": ["TokenWeather"],
          "slots": [{"slot": "panel.right", "component": "TokenWeather"}], "capabilities": []}
 }`
-	const source = "export const template = (<Text>晴</Text>)\n"
+	const source = "import { Text } from \"mygo/ui\";\nexport default function TokenWeather() { return <Text>晴</Text>; }\n"
 	a, h, tt, queued := diskPluginApp(t, "token-weather", "TokenWeather", manifest, source)
 	if !tt.HasText("#token-weather") || countText(tt, "全局已停用") == 0 {
 		t.Fatalf("停用的插件应保留在列表里\n文本: %v", tt.Texts())

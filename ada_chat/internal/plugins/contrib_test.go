@@ -29,11 +29,8 @@ func writeContribPlugin(t *testing.T, root string) string {
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tsx := `export default {
-  name: 'ContribEntry',
-  setup(props, ctx) { return { theme: ctx.theme() } },
-}
-export const template = (<Text>贡献占位</Text>)
+	tsx := `import { Text } from "mygo/ui";
+export default function ContribEntry() { return <Text>贡献占位</Text>; }
 `
 	if err := os.WriteFile(filepath.Join(dir, "ContribEntry.tsx"), []byte(tsx), 0o644); err != nil {
 		t.Fatal(err)
@@ -53,7 +50,7 @@ func TestContribHostServices(t *testing.T) {
 	}
 	// 暴露面含三服务(consent 声明拼错时 checkCapabilities 据此拒)。
 	exposed := map[string]bool{}
-	for _, c := range h.adat.HostCapabilities() {
+	for _, c := range h.hostCapabilityNames() {
 		exposed[c] = true
 	}
 	for _, svc := range contribHostServices {
