@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"github.com/issueye/ada_t/plugin"
 
@@ -565,7 +565,7 @@ func TestBuiltinTodoPlugin(t *testing.T) {
 	if todoView == "" {
 		t.Fatalf("任务面板应作为 chat.overlay.top_right 的浮卡出现: %+v", views)
 	}
-	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotChatOverlayTopRight) }, 300, 400)
+	tt := hostui.NewTester(hostui.Root{Build: func(c *hostui.Context) { h.DrawRetained(SlotChatOverlayTopRight) }}, 300, 400)
 	for i := 0; i < 100; i++ {
 		tt.Frame()
 		if _, ok := tt.Find("任务"); ok {

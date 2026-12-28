@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 )
 
 // writeCommandPlugin 写一个带 command 指令的纯 UI 插件:指令被
@@ -85,7 +85,7 @@ func TestCommandSlotWiredAndInboxRecord(t *testing.T) {
 
 	// 真实界面每帧画 dialog.layer,command 占位组件随之挂载并注册
 	// onEvent;无头测试画一帧模拟(不画则回调无订阅者)。
-	page := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 400, 300)
+	page := hostui.NewTester(hostui.Root{Build: func(c *hostui.Context) { h.DrawRetained(SlotDialogLayer) }}, 400, 300)
 	defer page.Close()
 	page.Frame()
 

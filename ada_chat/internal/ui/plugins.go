@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
 	"github.com/issueye/ada_t/plugin"
@@ -9,12 +11,19 @@ import (
 	"ada_chat/internal/ui/kit"
 )
 
-// pluginSlot 把某个槽位的插件视图画进当前布局。
+// pluginSlot 把某个槽位的插件视图挂进当前布局(retained 子树,
+// 槽位成员变化靠 DynamicOn 键重建;批 E 宿主槽位 retained-only)。
 func (u *UI) pluginSlot(c *mui.Context, slot string) {
 	if u.Plugins == nil {
 		return
 	}
-	u.Plugins.Draw(c, slot)
+	ids := u.Plugins.SlotViewIDs(slot)
+	el := mui.Custom(c, "slot:"+slot+":"+ids, func() {
+		u.Plugins.DrawRetained(slot)
+	})
+	if slot == plugins.SlotPageMain || slot == plugins.SlotDrawerRight {
+		el.Grow(1).Basis(0).MinHeight(0)
+	}
 }
 
 func (u *UI) hasPluginSlot(slot string) bool {
@@ -85,4 +94,22 @@ func (u *UI) pluginPageIdentity(owner string) (string, *mui.SVG) {
 		}
 	}
 	return title, pluginGlyph(owner, name)
+}
+
+// drawOwnedSlot 把指定插件的槽位视图挂进当前布局(独立窗口用)。
+func (u *UI) drawOwnedSlot(c *mui.Context, slot, owner string) bool {
+	if u.Plugins == nil {
+		return false
+	}
+	ids := u.Plugins.SlotViewIDs(slot)
+	drew := false
+	el := mui.Custom(c, "slot-owned:"+slot+":"+owner+":"+ids, func() {
+		drew = u.Plugins.DrawOwnedRetained(slot, owner)
+	})
+	if slot == plugins.SlotWindowMain {
+		el.Grow(1).Basis(0).MinHeight(0).MinWidth(0)
+	}
+	// Custom 构建在对账期同步跑首挂;drew 在首帧后才定,空态文案
+	// 下一帧纠正(插件装载本就异步,空态闪一帧可接受)。
+	return drew || strings.Contains(ids, owner)
 }

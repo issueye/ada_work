@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	mui "ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
@@ -55,7 +55,7 @@ func askTestApp() (*app.App, *askEngine) {
 }
 
 // waitText 反复出帧,直到界面里出现目标文本。
-func waitText(t *testing.T, tt *mui.Tester, want string) {
+func waitText(t *testing.T, tt *hostui.Tester, want string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -82,7 +82,7 @@ func askView(t *testing.T, h *Host) string {
 
 // clickFlow 反复执行一串点击,直到条件成立:插件事件在 JS loop 上处理,
 // 一次点击不一定在同一帧生效,所以整串重试(丢掉的那次点击会被下一次补上)。
-func clickFlow(t *testing.T, tt *mui.Tester, labels []string, done func() bool) {
+func clickFlow(t *testing.T, tt *hostui.Tester, labels []string, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -120,7 +120,7 @@ func TestAskFormPluginAnswers(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 560, 420)
+	tt := hostui.NewTester(hostui.Root{Build: func(c *hostui.Context) { h.DrawRetained(SlotDialogLayer) }}, 560, 420)
 	waitText(t, tt, "要继续吗?")
 
 	clickFlow(t, tt, []string{"停止", "提交回答"}, func() bool { return len(eng.Answers()) > 0 })
@@ -153,7 +153,7 @@ func TestAskFormPluginWizard(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 560, 420)
+	tt := hostui.NewTester(hostui.Root{Build: func(c *hostui.Context) { h.DrawRetained(SlotDialogLayer) }}, 560, 420)
 	waitText(t, tt, "要继续吗?")
 
 	clickFlow(t, tt, []string{"继续", "下一题"}, func() bool {
@@ -204,7 +204,7 @@ func TestAskFormPluginMultiSelect(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 560, 420)
+	tt := hostui.NewTester(hostui.Root{Build: func(c *hostui.Context) { h.DrawRetained(SlotDialogLayer) }}, 560, 420)
 	waitText(t, tt, "要开哪些检查?")
 	// 多选的提示要真的出现:模板里的 a-if 分支与 state.multi 都接通了。
 	waitText(t, tt, "可多选:勾选多项后提交")
@@ -255,7 +255,7 @@ func TestAskFormPluginThemeFollowsHost(t *testing.T) {
 	if lightBg == "" || darkBg == "" || lightBg == darkBg {
 		t.Fatalf("宿主主题令牌异常: light=%q dark=%q", lightBg, darkBg)
 	}
-	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 560, 420)
+	tt := hostui.NewTester(hostui.Root{Build: func(c *hostui.Context) { h.DrawRetained(SlotDialogLayer) }}, 560, 420)
 	waitText(t, tt, "要继续吗?")
 	hasColor := func(hex string) bool {
 		var r, g, b uint8
@@ -317,7 +317,7 @@ func TestAskFormPluginCancelOnClose(t *testing.T) {
 	h.Publish(a)
 	h.SyncAsk()
 
-	tt := mui.NewTester(func(c *mui.Context) { h.Draw(c, SlotDialogLayer) }, 560, 420)
+	tt := hostui.NewTester(hostui.Root{Build: func(c *hostui.Context) { h.DrawRetained(SlotDialogLayer) }}, 560, 420)
 	waitText(t, tt, "要继续吗?")
 	// Onevra Dialog 用 180ms 淡入;等入场动画结束再点遮罩,与真实用户看到弹窗后
 	// 点击的节奏一致(首帧透明时遮罩尚未参与命中)。

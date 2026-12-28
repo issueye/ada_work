@@ -73,7 +73,7 @@ func (u *UI) pluginWindowRoot(c *mui.Context, tk *theme.Tokens) {
 				mui.Text(c, "插件宿主未就绪").FontSize(13).TextColor(tk.TextSecondary).Padding(16)
 				return
 			}
-			if !u.Plugins.DrawOwned(c, plugins.SlotWindowMain, u.standalonePlugin) {
+			if !u.drawOwnedSlot(c, plugins.SlotWindowMain, u.standalonePlugin) {
 				mui.Text(c, "此插件没有可用的独立窗口组件").FontSize(13).
 					TextColor(tk.TextSecondary).Padding(16)
 			}

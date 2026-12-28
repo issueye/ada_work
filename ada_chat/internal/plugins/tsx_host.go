@@ -369,7 +369,7 @@ func (h *Host) tsxSlotDraws(slot string, views []SlotView) []tsxSlotDraw {
 }
 
 // drawTSXSlot 在 retained 构建期挂载槽位里的 ada_tsx 视图。
-// immediate 的 Draw/DrawOwned 不能直接调:ViewFunc 造元素必须在
+// 帧回调里不能直接调 DrawRetained:ViewFunc 造元素必须在
 // view 作用域内,那边经 mui.Custom 包一层。
 func (h *Host) drawTSXSlot(slot string, views []SlotView) {
 	for _, d := range h.tsxSlotDraws(slot, views) {

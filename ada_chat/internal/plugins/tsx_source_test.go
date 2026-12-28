@@ -14,7 +14,7 @@ import (
 	"github.com/issueye/ada_t/plugin"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/mui"
+	"ada_chat/internal/hostui"
 )
 
 func writeSourcePlugin(t *testing.T, id, slot, component, src string) string {
@@ -94,11 +94,11 @@ func TestTSXMessageRendererProps(t *testing.T) {
 	if _, err := h.LoadDir(dir); err != nil {
 		t.Fatalf("装载 message.renderer 插件失败: %v", err)
 	}
-	// 普通槽位绘制不画消息级实例(只经 DrawMessage)。
-	page := mui.NewTester(func(c *mui.Context) {
-		h.DrawMessage(c, "message.renderer", "m1", map[string]any{"messageId": "m1", "role": "assistant"})
-		h.DrawMessage(c, "message.renderer", "m2", map[string]any{"messageId": "m2", "role": "user"})
-	}, 400, 300)
+	// 普通槽位绘制不画消息级实例(只经 DrawMessageRetained)。
+	page := hostui.NewTester(hostui.Root{Build: func(c *hostui.Context) {
+		h.DrawMessageRetained("message.renderer", "m1", map[string]any{"messageId": "m1", "role": "assistant"})
+		h.DrawMessageRetained("message.renderer", "m2", map[string]any{"messageId": "m2", "role": "user"})
+	}}, 400, 300)
 	defer page.Close()
 	page.Frame()
 	if !page.HasExactText("msg:m1:assistant") || !page.HasExactText("msg:m2:user") {

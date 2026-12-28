@@ -59,7 +59,7 @@ func (u *UI) petWindowRoot(c *mui.Context, tk *theme.Tokens) {
 			mui.Text(c, "插件宿主未就绪").FontSize(13).TextColor(tk.TextSecondary).Padding(16)
 			return
 		}
-		if !u.Plugins.DrawOwned(c, plugins.SlotWindowPet, plugins.PetPluginID) {
+		if !u.drawOwnedSlot(c, plugins.SlotWindowPet, plugins.PetPluginID) {
 			mui.Text(c, "桌面宠物组件未装载").FontSize(13).TextColor(tk.TextSecondary).Padding(16)
 		}
 	})

@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"ada_chat/internal/lobe/theme"
-	mui "ada_chat/internal/mui"
 
 	"github.com/issueye/ada_t/plugin"
 
@@ -941,7 +940,7 @@ func (h *Host) Has(slot string) bool {
 }
 
 // slotViews 返回指定槽位当前应绘制的插件视图，过滤用户停用的单槽位。
-// 过滤放在宿主读取层，所以 Draw/DrawOwned/Has/WindowTitle/BotMenuEntries
+// 过滤放在宿主读取层，所以 DrawRetained/DrawOwnedRetained/Has/WindowTitle/BotMenuEntries
 // 以及各页面/抽屉入口都会一致生效；插件本身仍装载，其他槽位照常工作。
 func (h *Host) slotViews(slot string) []SlotView {
 	if h == nil {
@@ -985,7 +984,7 @@ func (h *Host) WindowTitle(pluginID string) string {
 	return pluginID
 }
 
-// slotDrawViews 是 Draw/DrawRetained 共用的视图过滤:整页/抽屉
+// slotDrawViews 是槽位绘制共用的视图过滤:整页/抽屉
 // 槽位同一时刻只有 owner 占着,只画 owner 的视图,避免打开 A 时
 // 把 B 的整页也叠在主区里。
 func (h *Host) slotDrawViews(slot string) []SlotView {
@@ -1004,26 +1003,6 @@ func (h *Host) slotDrawViews(slot string) []SlotView {
 		}
 	}
 	return out
-}
-
-// Draw 把某槽位的全部插件视图画进宿主当前的 ui.Context。
-// 只在 mygo 主线程调用。ada_tsx ViewFunc 造元素必须在 view 作用域
-// 内,immediate 路径经 mui.Custom 包一层(retained 路径见 DrawRetained)。
-func (h *Host) Draw(c *mui.Context, slot string) {
-	if h == nil {
-		return
-	}
-	views := h.slotDrawViews(slot)
-	draws := h.tsxSlotDraws(slot, views)
-	if slot == SlotDialogLayer {
-		draws = append(draws, h.placeholderDraws()...)
-	}
-	for _, d := range draws {
-		el := mui.Custom(c, "tsx:"+d.id, d.draw)
-		if slot == SlotPageMain || slot == SlotDrawerRight {
-			el.Grow(1).Basis(0).MinHeight(0)
-		}
-	}
 }
 
 // DrawRetained 把某槽位的插件视图直接挂进 retained 子树。
@@ -1067,9 +1046,10 @@ func (h *Host) SlotViewIDs(slot string) string {
 	return strings.Join(ids, "\x00")
 }
 
-// DrawOwned 只画指定插件在槽位里的视图，供独立窗口使用（同一个 window.main
-// 槽位可以由多个插件贡献，每个窗口只显示自己的 owner）。
-func (h *Host) DrawOwned(c *mui.Context, slot, owner string) bool {
+// DrawOwnedRetained 只画指定插件在槽位里的视图(retained 子树内
+// 调用),供独立窗口使用(同一个 window.main 槽位可以由多个插件
+// 贡献,每个窗口只显示自己的 owner)。返回是否画了视图。
+func (h *Host) DrawOwnedRetained(slot, owner string) bool {
 	if h == nil {
 		return false
 	}
@@ -1079,10 +1059,7 @@ func (h *Host) DrawOwned(c *mui.Context, slot, owner string) bool {
 		if !strings.Contains(d.id, ":"+owner+":") {
 			continue
 		}
-		el := mui.Custom(c, "tsx:"+d.id, d.draw)
-		if slot == SlotWindowMain {
-			el.Grow(1).Basis(0).MinHeight(0).MinWidth(0)
-		}
+		d.draw()
 		drew = true
 	}
 	return drew
