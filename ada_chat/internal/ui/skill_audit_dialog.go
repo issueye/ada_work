@@ -14,12 +14,10 @@ import (
 	"time"
 
 	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/feedback"
 	"github.com/Cyenoch/mygoicons/lucide"
 	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/ui/kit"
 )
 
 func (u *UI) openSkillAuditDialog() {
@@ -28,16 +26,23 @@ func (u *UI) openSkillAuditDialog() {
 }
 
 func (u *UI) skillAuditDialog(c *mui.Context) {
-	tk := theme.TokensOf(c)
-	// 大弹窗口径:高度固定窗体 80%,正文区滚动。
-	kit.ModalTall(c, &u.skillAuditUp, feedback.ModalProps{
-		Title: "技能自检", Width: 720, NoFooter: true,
-	}, func() {
-		u.skillAuditContentView(c, tk)
-	})
-	if !u.skillAuditUp {
+	if u.skillAuditUp {
+		u.skillAuditContentPush(c, theme.TokensOf(c))
+	} else {
 		u.skillAuditConfirm = ""
 	}
+	// 大弹窗口径:高度固定窗体 80%,正文区滚动。壳真保留式。
+	u.modalRetained(c, "skill-audit", &u.skillAuditUp, modalSpec{
+		Title: "技能自检", Width: 720, Tall: true, NoFooter: true,
+	}, func() {
+		br := u.skillAuditBridge()
+		br.Builds++
+		br.view(u)
+	}, nil, func() {
+		u.skillAuditUp = false
+		u.skillAuditConfirm = ""
+		c.Invalidate()
+	})
 }
 
 // skillAuditNoticeLine 显示上一次手动自检的结果/失败原因(设置页

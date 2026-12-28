@@ -13,11 +13,9 @@ import (
 	"strings"
 
 	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/ui/kit"
 )
 
 // ensureComponentProbe 启动时触发一次五件套检测;force 为弹窗/关于页
@@ -110,14 +108,19 @@ func footerVersionText(name, version, commit string) string {
 // componentDialog 是版本详情单层弹窗壳:明细真保留式(见
 // component_versions_retained.go)。弹窗深度 1,不再叠确认框。
 func (u *UI) componentDialog(c *mui.Context, tk *theme.Tokens) {
-	if !u.compDialogUp {
-		return
+	if u.compDialogUp {
+		u.ensureComponentProbe(false)
+		u.compDialogContentPush(c, tk)
 	}
-	u.ensureComponentProbe(false)
-	kit.Modal(c, &u.compDialogUp, feedback.ModalProps{
+	u.modalRetained(c, "component-versions", &u.compDialogUp, modalSpec{
 		Title: "版本检测", Width: 560, NoFooter: true,
 	}, func() {
-		u.compDialogContentView(c, tk)
+		br := u.compBridge()
+		br.Builds++
+		br.dialogView(u)
+	}, nil, func() {
+		u.compDialogUp = false
+		c.Invalidate()
 	})
 }
 

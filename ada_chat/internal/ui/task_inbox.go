@@ -9,14 +9,12 @@ package ui
 import (
 	"strconv"
 
-	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/theme"
 	mui "ada_chat/internal/mui"
 	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/design"
-	"ada_chat/internal/ui/kit"
 )
 
 // inboxBadge 是收件箱未读数徽标:靛蓝胶囊+白字(单一强调色只绑
@@ -57,14 +55,20 @@ func (u *UI) inboxSidebarButton(c *mui.Context, tk *theme.Tokens) {
 }
 
 func (u *UI) inboxDialog(c *mui.Context) {
-	if !u.inboxUp {
-		return
+	if u.inboxUp {
+		u.inboxContentPush(c, theme.TokensOf(c))
 	}
-	tk := theme.TokensOf(c)
 	// 大弹窗口径:高度固定窗体 80%,说明/控制/关闭固定,条目区滚动。
-	// 内容真保留式(见 task_inbox_retained.go)。
-	kit.ModalTall(c, &u.inboxUp, feedback.ModalProps{Title: "任务收件箱", Width: 560, NoFooter: true}, func() {
-		u.inboxContentView(c, tk)
+	// 壳与内容真保留式(见 task_inbox_retained.go)。
+	u.modalRetained(c, "inbox", &u.inboxUp, modalSpec{
+		Title: "任务收件箱", Width: 560, Tall: true, NoFooter: true,
+	}, func() {
+		br := u.inboxBridge()
+		br.Builds++
+		br.view(u)
+	}, nil, func() {
+		u.inboxUp = false
+		c.Invalidate()
 	})
 }
 

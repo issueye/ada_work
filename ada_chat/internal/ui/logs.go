@@ -12,11 +12,9 @@ import (
 	"time"
 
 	mui "ada_chat/internal/mui"
-	"ada_chat/internal/lobe/feedback"
 	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/ui/kit"
 )
 
 const (
@@ -52,14 +50,22 @@ func (u *UI) openLogs() {
 	u.logSel = best.Path
 }
 
-// logsDialog 是运行日志的模态框壳:内容真保留式(见 logs_retained.go)。
+// logsDialog 是运行日志的模态框壳:真保留式壳+内容(见
+// logs_retained.go)。大弹窗口径:高度固定窗体 80%,左右两列
+// 占满剩余高度各自滚动。
 func (u *UI) logsDialog(c *mui.Context) {
-	tk := theme.TokensOf(c)
-	// 大弹窗口径:高度固定窗体 80%,左右两列占满剩余高度各自滚动。
-	kit.ModalTall(c, &u.logsUp, feedback.ModalProps{
-		Title: "运行日志", Width: 1000, NoFooter: true,
+	if u.logsUp {
+		u.logsContentPush(c, theme.TokensOf(c))
+	}
+	u.modalRetained(c, "logs", &u.logsUp, modalSpec{
+		Title: "运行日志", Width: 1000, Tall: true, NoFooter: true,
 	}, func() {
-		u.logsContentView(c, tk)
+		br := u.logsBridge()
+		br.Builds++
+		br.view(u)
+	}, nil, func() {
+		u.logsUp = false
+		c.Invalidate()
 	})
 }
 

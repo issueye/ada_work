@@ -1,7 +1,7 @@
 package ui
 
-// 运行日志面板真保留式内容(批 E)。弹窗壳仍是 mui ModalTall
-// (全局弹窗层随 dialogs 批一起迁),壳内文件列表/工具行/日志行
+// 运行日志面板真保留式内容(批 E,第三轮壳随 modalRetained
+// 脱 mui)。壳内文件列表/工具行/日志行
 // 走快照+For;清空确认改行内两段式,不再叠第二层弹窗(深度 ≤1)。
 // 自动刷新节拍仍在 mui 帧 reloadLogBody,新行经快照推入。
 
@@ -61,8 +61,9 @@ func (u *UI) logsBridge() *logsBridge {
 	return u.logsRetained
 }
 
-// logsContentView 在弹窗壳内每帧调用:折算快照推桥,挂子树。
-func (u *UI) logsContentView(c *mui.Context, tk *theme.Tokens) {
+// logsContentPush 在弹窗开着时每帧调用:按节拍重读日志、
+// 折算快照推桥。正文构建归保留式弹窗壳打开时调用(批 E 第三轮)。
+func (u *UI) logsContentPush(c *mui.Context, tk *theme.Tokens) {
 	files := u.App.LogFiles()
 	var sel *app.LogFile
 	for i := range files {
@@ -77,10 +78,6 @@ func (u *UI) logsContentView(c *mui.Context, tk *theme.Tokens) {
 	br := u.logsBridge()
 	br.muiCtx = c
 	br.Push(u.logsSnapshotOf(files, sel), tk)
-	mui.Custom(c, "logs-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 func (u *UI) logsSnapshotOf(files []app.LogFile, sel *app.LogFile) *logsSnapshot {

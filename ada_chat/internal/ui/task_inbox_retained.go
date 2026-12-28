@@ -1,7 +1,7 @@
 package ui
 
-// 任务收件箱真保留式内容(批 E)。弹窗壳仍是 mui ModalTall(全局
-// 弹窗层随 dialogs 批一起迁),壳内控制行/条目表走快照+For;
+// 任务收件箱真保留式内容(批 E,第三轮壳随 modalRetained 脱 mui),
+// 壳内控制行/条目表走快照+For;
 // 定位跳转先关弹窗再开抽屉/整页,深度 ≤1 口径不变。
 
 import (
@@ -55,15 +55,12 @@ func (u *UI) inboxBridge() *inboxBridge {
 	return u.inboxRetained
 }
 
-// inboxContentView 在弹窗壳内每帧调用:折算快照推桥,挂子树。
-func (u *UI) inboxContentView(c *mui.Context, tk *theme.Tokens) {
+// inboxContentPush 在弹窗开着时每帧调用:折算快照推桥。
+// 正文构建归保留式弹窗壳打开时调用(批 E 第三轮)。
+func (u *UI) inboxContentPush(c *mui.Context, tk *theme.Tokens) {
 	br := u.inboxBridge()
 	br.muiCtx = c
 	br.Push(u.inboxSnapshotOf(), tk)
-	mui.Custom(c, "inbox-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 func (u *UI) inboxSnapshotOf() *inboxSnapshot {

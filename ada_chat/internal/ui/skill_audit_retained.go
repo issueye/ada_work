@@ -1,6 +1,6 @@
 package ui
 
-// 技能自检对话框真保留式内容(批 E)。弹窗壳仍是 mui ModalTall;
+// 技能自检对话框真保留式内容(批 E,第三轮壳随 modalRetained 脱 mui);
 // 报告/发现/处理/归档走快照+For。设置页摘要 mui 版随设置批次迁。
 
 import (
@@ -72,14 +72,12 @@ func (u *UI) skillAuditBridge() *skillAuditBridge {
 	return u.skillAuditRetained
 }
 
-func (u *UI) skillAuditContentView(c *mui.Context, tk *theme.Tokens) {
+// skillAuditContentPush 在弹窗开着时每帧折算快照推桥;
+// 正文构建归保留式弹窗壳打开时调用(批 E 第三轮)。
+func (u *UI) skillAuditContentPush(c *mui.Context, tk *theme.Tokens) {
 	br := u.skillAuditBridge()
 	br.muiCtx = c
 	br.Push(u.skillAuditSnapshotOf(), tk)
-	mui.Custom(c, "skill-audit-retained", func() {
-		br.Builds++
-		br.view(u)
-	}).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 }
 
 func (u *UI) skillAuditSnapshotOf() *skillAuditSnapshot {

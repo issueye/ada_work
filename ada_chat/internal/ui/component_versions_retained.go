@@ -1,7 +1,7 @@
 package ui
 
-// 全局 footer + 版本检测弹窗真保留式内容(批 E)。弹窗壳仍是 mui
-// Modal;footer 整行与弹窗明细走同一桥快照。关于页的 componentRow
+// 全局 footer + 版本检测弹窗真保留式内容(批 E,第三轮壳随
+// modalRetained 脱 mui);footer 整行与弹窗明细走同一桥快照。关于页的 componentRow
 // mui 版随设置页批次一起迁,暂保留。
 
 import (
@@ -167,15 +167,12 @@ func (br *compBridge) footerView(u *UI) {
 	})
 }
 
-// compDialogContentView 在弹窗壳内每帧调用。
-func (u *UI) compDialogContentView(c *mui.Context, tk *theme.Tokens) {
+// compDialogContentPush 在弹窗开着时每帧折算快照推桥;
+// 正文构建归保留式弹窗壳打开时调用(批 E 第三轮)。
+func (u *UI) compDialogContentPush(c *mui.Context, tk *theme.Tokens) {
 	br := u.compBridge()
 	br.muiCtx = c
 	br.Push(u.compSnapshotOf(), tk)
-	mui.Custom(c, "component-dialog-retained", func() {
-		br.Builds++
-		br.dialogView(u)
-	}).FillWidth()
 }
 
 func (br *compBridge) dialogView(u *UI) {
