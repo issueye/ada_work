@@ -68,8 +68,8 @@ type Invoker interface {
 | `session.create` | 宿主 → agent | `CreateRequest{title, cwd?, meta?, execMode?, kind?}` | `SessionInfo` | `cwd` 经 `workspace.Locator` 映射为工作区 ID；`execMode`/`kind` 是宿主声明的模式投影（robot/agent、main/side/task），落会话 `Meta` 供 `ada:session.current()` 只读，缺省即未声明不伪造 |
 | `session.load` | 宿主 → agent | `LoadRequest{sessionId, cwd?, history?}` | `SessionInfo`；`history=true` 时 `LoadReply{session, updates}` | 按 id 恢复会话；`cwd` 可重新绑定工作区 |
 | `session.list` | 宿主 → agent | `{}` | `SessionInfo[]` | 按 session id 升序 |
-| `session.prompt` | 宿主 → agent | `PromptRequest{sessionId, text, images?, leading?, execMode?, kind?, brief?}` | `TurnResult{id, stopReason, text, usage?}` | 阻塞到一轮结束；流式片段走 `control/update`；模式投影加法字段逐轮刷新会话 `Meta`（`brief` 为本轮契约只读投影、限长，AGENT/无契约缺省），旧会话恢复后首轮起齐全 |
-| `session.inject` | 宿主 → agent | `{sessionId, text}` | `{injected:true, turnId}` | 向**运行中**的一轮追加 user 事件，不另起 turn |
+| `session.prompt` | 宿主 → agent | `PromptRequest{sessionId, text, images?, leading?, execMode?, kind?, brief?, turnId?}` | `TurnResult{id, stopReason, text, usage?}` | 阻塞到一轮结束；流式片段走 `control/update`；模式投影加法字段逐轮刷新会话 `Meta`（`brief` 为本轮契约只读投影、限长，AGENT/无契约缺省），旧会话恢复后首轮起齐全 |
+| `session.inject` | 宿主 → agent | `{sessionId, text, turnId?, idempotencyKey?}` | `{injected:true, turnId}`（同键重复为 `{injected:true, duplicate:true}`） | 向**运行中**的一轮追加 user 事件，不另起 turn；带 `turnId` 时必须等于当前 prompt 声明的宿主轮标识才落盘（落盘前复核，防迟到注入串到下一轮），带 `idempotencyKey` 时同会话同键只落一条（歧义失败重试不重复注入） |
 | `session.history` | 宿主 → agent | `{sessionId}` | `Update[]` | 按 seq 升序，供回放/导出 |
 | `session.cancel` | 宿主 → agent | `{sessionId}` | `CancelReply{cancelled}` | 请求语义：能区分「确实中断」与「本来没跑」 |
 | `session.permission` | **agent → 宿主** | `PermissionRequest` | `PermissionDecision` | 反向请求；由 `control-rpc` 的审批人发出 |
@@ -102,7 +102,10 @@ type Invoker interface {
 - `session.load` 带 `cwd` 时控制层重新解析工作区并覆盖本进程内会话的 `Meta.Workspace`；
   会话正在跑 prompt 时拒绝切换，避免运行中的工具与工作区不一致。
 - `session.inject` 只在 `m.cancel != nil`（有运行中的 prompt）时可用，否则返回 `EINVALID`；
-  agent 在下一步 `render(sess)` 时读到这条 user 事件。
+  agent 在下一步 `render(sess)` 时读到这条 user 事件。带 `turnId` 的注入另核对它与当前
+  prompt 的 `PromptRequest.turnId` 相等（首检+落盘前复核，核对与落盘同锁），不等返回
+  `EINVALID` 不落到下一轮；带 `idempotencyKey` 的注入同会话同键只落一条，重复请求
+  返回 `duplicate:true` 不重复 append（键集有界淘汰最旧）。两字段都缺省为旧口径。
 - `session.prompt` 的 `leading` 在**写问题之前**落成 user 事件（`source` 以 `control.leading`
   起头），所以请求顺序是 `[历史][user(上下文)][user(问题)]`；它进会话历史、可回放，属于
   「会话事实」。每轮都要重算的派生提醒不要走这里（会随轮数堆叠），仍用 `llm/request` 注入、

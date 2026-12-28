@@ -22,7 +22,10 @@ package app
 // 落盘，入口不复活。shared 任务与成员自身会话互斥期间入口
 // 明示阻塞（不静默排队，排队会重复执行且用户以为已开始）。
 // 降级警告同时进发给模型的文本（不可恢复原因+先核对现状），
-// 不只给用户副文案。
+// 不只给用户副文案。点「知道了/不恢复」只摘提示横幅，警告
+// 本身不可绕（赵云复核残余批3）：原因转存 ContinueWarning，
+// 之后统一继续文本与手动下一轮 preamble 都仍带先核对现状，
+// 直到一轮真完成才清。
 //
 // 只明示与续跑，不拒绝工具、不停轮；弹窗深度不变（会话内行内）。
 
@@ -184,10 +187,12 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 	plan := a.continuePlanLayers(s, m)
 	// 抽屉续聊进行中（评审中 7）：本轮有子会话卡片正在续聊，
 	// 主轮继续会让模型续派同一子会话并发。明示阻塞，续聊
-	// 结束后解析器按重建汇报重新选层。
+	// 结束后解析器按重建汇报重新选层。只认 LiveSubagent 真
+	// 运行（批3）：落盘残留的永久 running（同步报错/重启）
+	// 不是真运行，不挡继续。
 	if plan.Label != "" {
 		for _, c := range m.Tools {
-			if c != nil && strings.ToLower(c.Name) == "subagent" && c.State == ToolRunning {
+			if c != nil && strings.ToLower(c.Name) == "subagent" && c.State == ToolRunning && c.LiveSubagent {
 				reason := "子会话抽屉续聊正在进行，等它结束后再继续，避免同一子会话并发续派"
 				return ContinuePlan{
 					Kind: ContinueBlocked, Reason: reason,
@@ -217,7 +222,16 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 func (a *App) continuePlanLayers(s *Session, m *Message) ContinuePlan {
 	children := failedSubagentChildren(m)
 	unfinishedText := appendTaskGraphAdvice(s, m, ContinueUnfinishedText(m))
-	degraded := m.Recovery != nil && m.Recovery.State == "unrecoverable"
+	// 降级来源两处:断点不可恢复提示还在,或提示已被「知道了」
+	// 摘掉但警告转存 ContinueWarning(批3,不可绕)。后者不再给
+	// 关闭按钮——警告只能靠真继续一轮并带核对来解除。
+	degraded := (m.Recovery != nil && m.Recovery.State == "unrecoverable") ||
+		m.ContinueWarning != ""
+	degradedReason := m.ContinueWarning
+	if m.Recovery != nil && m.Recovery.State == "unrecoverable" {
+		degradedReason = m.Recovery.Reason
+	}
+	dismissable := m.Recovery != nil && m.Recovery.State == "unrecoverable"
 
 	// 1. 断点恢复优先：能从 checkpoint 续跑就不新开一轮重做。
 	if m.Recovery != nil && m.Recovery.State == "recoverable" {
@@ -238,11 +252,13 @@ func (a *App) continuePlanLayers(s *Session, m *Message) ContinuePlan {
 			plan.Detail += "；失败子任务续派同一子会话"
 		}
 		if degraded {
-			plan.Degraded, plan.Reason = true, m.Recovery.Reason
-			plan.DismissLabel = "知道了"
-			plan.Detail = "断点不可恢复：" + m.Recovery.Reason +
+			plan.Degraded, plan.Reason = true, degradedReason
+			if dismissable {
+				plan.DismissLabel = "知道了"
+			}
+			plan.Detail = "断点不可恢复：" + degradedReason +
 				" 降级为" + plan.Detail + "（不按断点跳过已完成写入，先核对现状）"
-			plan.Text = degradedContinueText(plan.Text, m.Recovery.Reason)
+			plan.Text = degradedContinueText(plan.Text, degradedReason)
 		}
 		return plan
 	}
@@ -256,21 +272,29 @@ func (a *App) continuePlanLayers(s *Session, m *Message) ContinuePlan {
 			FailedSubagents: len(children),
 		}
 		if degraded {
-			plan.Degraded, plan.Reason = true, m.Recovery.Reason
-			plan.DismissLabel = "知道了"
-			plan.Detail = "断点不可恢复：" + m.Recovery.Reason +
+			plan.Degraded, plan.Reason = true, degradedReason
+			if dismissable {
+				plan.DismissLabel = "知道了"
+			}
+			plan.Detail = "断点不可恢复：" + degradedReason +
 				" 降级为" + plan.Detail + "（不按断点跳过已完成写入，先核对现状）"
-			plan.Text = degradedContinueText(plan.Text, m.Recovery.Reason)
+			plan.Text = degradedContinueText(plan.Text, degradedReason)
 		}
 		return plan
 	}
-	// 4. 不可恢复且无降级内容：只明示原因，不给假按钮。
+	// 4. 不可恢复且无降级内容：只明示原因，不给假按钮。警告
+	// 已转存(提示摘过)时不再给「知道了」重复绕过;手动下一轮
+	// preamble 仍带先核对现状(见 turn_lifecycle 警告段)。
 	if degraded {
-		return ContinuePlan{
-			Kind: ContinueBlocked, DismissLabel: "知道了",
-			Reason: m.Recovery.Reason,
-			Detail: "本轮无法一键恢复：" + m.Recovery.Reason,
+		plan := ContinuePlan{
+			Kind:   ContinueBlocked,
+			Reason: degradedReason,
+			Detail: "本轮无法一键恢复：" + degradedReason,
 		}
+		if dismissable {
+			plan.DismissLabel = "知道了"
+		}
+		return plan
 	}
 	return ContinuePlan{}
 }
@@ -286,7 +310,11 @@ func (a *App) rollbackFailedContinueSend(s *Session, snapshot int) {
 		return
 	}
 	failed := s.Messages[snapshot+1]
-	if failed == nil || failed.Role != RoleAssistant || !failed.Failed {
+	// Failed 或仍 Streaming 都回滚(批3):真实窗口里收尾经
+	// dispatch 异步 apply,同步派发失败返回时 Failed 可能还没
+	// 落上,只认 Failed 会让失败轮留下来 supersede 旧入口。
+	// 摘掉后迟到的收尾回调找不到本轮即空操作。
+	if failed == nil || failed.Role != RoleAssistant || (!failed.Failed && !failed.Streaming) {
 		return
 	}
 	a.recordRunTombstone(s.BotID, s.ID, failed.ID, "continue-dispatch-failed")
@@ -348,12 +376,12 @@ func (a *App) ExecuteContinue(sessionID, turn int) error {
 			a.rollbackFailedContinueSend(s, snapshot)
 			return fmt.Errorf("继续没有发出去：%w（提示保留，可修复后重试）", err)
 		}
-		if plan.Degraded {
-			a.DismissRunRecovery(sessionID, turn)
-		}
-		// 入口一次性消费：新一轮已发出，旧轮次入口不复活
-		// （后续消息 superseded 之外再落一层显式标记）。
-		m.ContinueConsumed = true
+		// 派发返回成功只代表已交给引擎 goroutine:BotStarting
+		// 异步初始化仍可能失败(批3)。入口先摘提示/标记消费防
+		// 重复点击,但登记待确认快照——新轮有真进展才落
+		// dismissed 事件并清警告,无进展失败/停止则回滚失败轮
+		// 并恢复入口,不报假成功。
+		a.registerPendingContinue(s, m, snapshot, plan.Degraded, false)
 		a.persist()
 		return nil
 	case ContinueBlocked:
@@ -364,9 +392,149 @@ func (a *App) ExecuteContinue(sessionID, turn int) error {
 }
 
 // DismissContinue 关闭统一继续的提示（不恢复/知道了）：只摘
-// 断点恢复提示并记 dismissed 事件，会话与记录保留；关掉后
-// 解析器按下一层重新选（未完成/续派入口仍在，语义变回普通
-// 新开一轮，不再带降级说明）。
+// 断点恢复提示横幅并记 dismissed 事件，会话与记录保留；但
+// 降级警告不可绕（批3）——原因转存 ContinueWarning，解析器
+// 重新选层后继续文本仍带先核对现状且不再给关闭按钮，手动
+// 下一轮 preamble 同样带警告。警告已转存时再 dismiss 是空
+// 操作，不给第二次绕过。
 func (a *App) DismissContinue(sessionID, turn int) {
+	s := a.SessionByID(sessionID)
+	if s != nil {
+		for _, m := range s.Messages {
+			if m != nil && m.ID == turn && m.Recovery == nil && m.ContinueWarning != "" {
+				return
+			}
+		}
+	}
 	a.DismissRunRecovery(sessionID, turn)
+}
+
+// pendingContinueRestore 是已派发未确认的统一继续/断点恢复
+// 入口快照（批3）：新轮真进展确认前保留旧入口的恢复提示与
+// 警告，异步初始化失败时原样恢复。
+type pendingContinueRestore struct {
+	sessionID int
+	fromTurn  int
+	// recovery/warning 是派发前旧轮的提示与警告快照。
+	recovery *RunRecovery
+	warning  string
+	// degraded 表示文本层降级继续（确认时落 dismissed 事件）；
+	// recover 表示断点恢复（确认时落 recovered 事件）。
+	degraded bool
+	recover  bool
+}
+
+// registerPendingContinue 在继续/恢复新轮派发成功后登记待
+// 确认入口并先摘旧提示防重复点击：旧轮标记消费、Recovery
+// 摘掉（界面即时反馈不变），但 dismissed/recovered 事件与
+// 警告清除等真进展确认（confirmPendingContinue）；无进展
+// 失败/停止走 restorePendingContinue 恢复入口。snapshot 是
+// 派发前消息数，新轮助手消息在 snapshot+1。
+func (a *App) registerPendingContinue(s *Session, m *Message, snapshot int, degraded, recover bool) {
+	if s == nil || m == nil || snapshot+1 >= len(s.Messages) {
+		return
+	}
+	newTurn := s.Messages[snapshot+1]
+	if newTurn == nil || newTurn.Role != RoleAssistant {
+		return
+	}
+	p := &pendingContinueRestore{
+		sessionID: s.ID, fromTurn: m.ID,
+		recovery: m.Recovery, warning: m.ContinueWarning,
+		degraded: degraded, recover: recover,
+	}
+	m.Recovery = nil
+	m.ContinueConsumed = true
+	if a.pendingContinue == nil {
+		a.pendingContinue = map[int]*pendingContinueRestore{}
+	}
+	a.pendingContinue[newTurn.ID] = p
+	// 引擎同步收尾（无异步窗口）时立即按结局确认/恢复，
+	// 不留永远等不到回调的待确认登记。
+	if !newTurn.Streaming {
+		if newTurn.Failed {
+			a.restorePendingContinue(s, newTurn)
+		} else {
+			a.confirmPendingContinue(newTurn.ID)
+		}
+	}
+}
+
+// confirmPendingContinue 在继续/恢复新轮出现真进展（首个
+// 增量/思考/工具/用量）或 done 收尾时确认消费入口：落
+// dismissed/recovered 事件、清降级警告。幂等：无登记空操作。
+// 必须在 UI 线程调用（各进展回调的 apply 内）。
+func (a *App) confirmPendingContinue(newTurn int) {
+	p, ok := a.pendingContinue[newTurn]
+	if !ok {
+		return
+	}
+	delete(a.pendingContinue, newTurn)
+	s := a.SessionByID(p.sessionID)
+	if s == nil {
+		return
+	}
+	for _, m := range s.Messages {
+		if m != nil && m.ID == p.fromTurn {
+			m.ContinueWarning = ""
+			break
+		}
+	}
+	switch {
+	case p.recover:
+		a.appendRunEvent(RunEvent{
+			Type: RunEventRecovered, SessionID: p.sessionID, BotID: s.BotID, RunID: p.fromTurn,
+			Status: RunRecovered,
+		})
+	case p.degraded && p.recovery != nil:
+		a.appendRunEvent(RunEvent{
+			Type: RunEventDismissed, SessionID: p.sessionID, BotID: s.BotID, RunID: p.fromTurn,
+			Status: RunDismissed,
+		})
+	}
+	a.persist()
+}
+
+// restorePendingContinue 在继续/恢复新轮无真进展就失败/停止
+// 时恢复旧入口（批3）：回滚本次追加的用户+失败助手消息
+// （不 supersede 旧入口）、旧轮恢复提示/警告/未消费状态
+// 原样放回，checkpoint 入口保留可修复后重试。收尾的收件箱
+// 合并汇报等其它消息保留。幂等：无登记空操作。
+func (a *App) restorePendingContinue(s *Session, failed *Message) {
+	if s == nil || failed == nil {
+		return
+	}
+	p, ok := a.pendingContinue[failed.ID]
+	if !ok || p.sessionID != s.ID {
+		return
+	}
+	delete(a.pendingContinue, failed.ID)
+	a.recordRunTombstone(s.BotID, s.ID, failed.ID, "continue-dispatch-failed")
+	kept := make([]*Message, 0, len(s.Messages))
+	for i, msg := range s.Messages {
+		if msg == failed {
+			continue
+		}
+		// 本次追加的用户消息紧挨失败助手之前，一并回滚；
+		// 其余消息（含收尾期间的合并汇报/排队新轮）保留。
+		if i+1 < len(s.Messages) && s.Messages[i+1] == failed && msg != nil && msg.Role == RoleUser {
+			continue
+		}
+		kept = append(kept, msg)
+	}
+	s.Messages = kept
+	for _, m := range s.Messages {
+		if m != nil && m.ID == p.fromTurn {
+			m.Recovery = p.recovery
+			m.ContinueWarning = p.warning
+			m.ContinueConsumed = false
+			break
+		}
+	}
+	if n := len(s.Messages); n > 0 && s.Messages[n-1] != nil {
+		s.Preview = Clip(s.Messages[n-1].Text, 88)
+	} else {
+		s.Preview = ""
+	}
+	a.persist()
 }

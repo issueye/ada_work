@@ -270,8 +270,8 @@ func TestPluginPreambleProviderFailureNotBlocking(t *testing.T) {
 		t.Fatalf("超时文本不应注入:\n%s", pre)
 	}
 	// 内置注册表不变:插件段不进 turnPreambleSections。
-	if names := preambleSectionNames(); len(names) != 9 || names[3] != "brief" {
-		t.Fatalf("内置 9 段顺序不应变: %v", names)
+	if names := preambleSectionNames(); len(names) != 10 || names[4] != "brief" {
+		t.Fatalf("内置 10 段顺序不应变: %v", names)
 	}
 }
 

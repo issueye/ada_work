@@ -134,6 +134,26 @@ var turnPreambleSections = []preambleSection{
 	{Name: "pending", Sep: "\n\n", Build: func(c *TurnContext) string {
 		return c.Session.pendingContextText()
 	}},
+	// 降级警告不可绕(批3):断点提示被「知道了/不恢复」摘掉后
+	// 警告转存 ContinueWarning,手动下一轮 preamble 仍带先核对
+	// 现状;统一继续文本已自带警告时不重复。本轮 done 后清警告
+	// (TurnFinalizer),失败/停止保留下一轮再带。
+	{Name: "continueWarning", Sep: "\n\n", Build: func(c *TurnContext) string {
+		if strings.Contains(c.Text, "先核对现状") {
+			return ""
+		}
+		reason := ""
+		for _, m := range c.Session.Messages {
+			if m != nil && m != c.Message && m.ContinueWarning != "" {
+				reason = m.ContinueWarning
+			}
+		}
+		if reason == "" {
+			return ""
+		}
+		return "【断点警告】" + reason +
+			" 本轮不是断点续跑：不按断点跳过已完成写入，动手前先核对现状（文件/记录是否已落盘），现状已符合就跳过，避免重复写入。"
+	}},
 	{Name: "brief", Sep: "\n\n", Build: func(c *TurnContext) string {
 		if c.Brief() == nil {
 			return ""
@@ -187,7 +207,7 @@ var turnPreambleSections = []preambleSection{
 // Preamble 按注册表拼本轮要进模型上下文的全部宿主说明。只进
 // 模型上下文,不写进对话记录。段 Build 的副作用(记忆暂存哈希、
 // 建工作台)按注册顺序发生,与重构前一致。插件段(批 3,见
-// plugin_contrib.go)拼在内置 9 段全部之后:顺序带只许
+// plugin_contrib.go)拼在内置 10 段全部之后:顺序带只许
 // context/tail,插不到契约/验证等判定段之前;与内置段同走
 // PendingPreamble 的注入确认/回滚,随用户消息以 user 角色进
 // 历史尾部,不进 system 头部(缓存口径见 prompt-cache.md)。
@@ -299,14 +319,18 @@ func (a *App) beginTurn(s *Session, text string, opts turnStartOptions) *TurnCon
 // 同步派发失败（无机器人/引擎未接/启动失败/发送报错）除收尾
 // 本轮明示失败外还返回错误（评审中 7）：统一继续/断点恢复
 // 据此核对「是否真发出」，不报假成功、不摘提示、不丢 checkpoint。
+// 收尾必须同步直达 TurnFinalizer（批3）：beginTurn 已在调用方
+// 线程改状态，走 BotTurnFailed 的异步 apply 在真实窗口里要等
+// 下一帧才落 Failed，统一继续的回滚核对会扑空、失败轮留下来
+// supersede 旧入口。
 func (a *App) dispatchTurn(ctx *TurnContext, images []ImageAttachment) error {
 	s, m, bot := ctx.Session, ctx.Message, ctx.Bot
 	if bot == nil {
-		a.BotTurnFailed(s.BotID, m.ID, "这个机器人已经不在了")
+		a.TurnFinalizer(s, m, turnFinalizeOptions{Outcome: TurnFailed, Reason: "这个机器人已经不在了"})
 		return errors.New("这个机器人已经不在了")
 	}
 	if a.Engine == nil {
-		a.BotTurnFailed(s.BotID, m.ID, "机器人进程还没有接上")
+		a.TurnFinalizer(s, m, turnFinalizeOptions{Outcome: TurnFailed, Reason: "机器人进程还没有接上"})
 		return errors.New("机器人进程还没有接上")
 	}
 	if bot.State != BotRunning {
@@ -318,7 +342,7 @@ func (a *App) dispatchTurn(ctx *TurnContext, images []ImageAttachment) error {
 			if reason == "" {
 				reason = "机器人启动失败"
 			}
-			a.BotTurnFailed(bot.ID, m.ID, reason)
+			a.TurnFinalizer(s, m, turnFinalizeOptions{Outcome: TurnFailed, Reason: reason})
 			return errors.New(reason)
 		}
 	}
@@ -334,7 +358,7 @@ func (a *App) dispatchTurn(ctx *TurnContext, images []ImageAttachment) error {
 		sendErr = a.Engine.Send(bot, m.ID, ctx.Text, s.ID)
 	}
 	if sendErr != nil {
-		a.BotTurnFailed(bot.ID, m.ID, sendErr.Error())
+		a.TurnFinalizer(s, m, turnFinalizeOptions{Outcome: TurnFailed, Reason: sendErr.Error()})
 		a.persist()
 		return sendErr
 	}
@@ -624,6 +648,29 @@ func (a *App) TurnFinalizer(s *Session, m *Message, opts turnFinalizeOptions) bo
 		doRelease()
 		a.drainQueue(s, a.Engine)
 		a.inboxTurnEnded(s, turn)
+	}
+	// 13. 统一继续/断点恢复待确认入口(批3):done 确认消费
+	// (落 dismissed/recovered 事件、清警告);无真进展就失败/
+	// 停止(pending 还在=没确认过)恢复旧入口并回滚失败轮,
+	// checkpoint 不丢。手动轮 done 同样清降级警告——本轮
+	// preamble 已带先核对现状,警告使命完成;摘要轮不带
+	// preamble,不清。
+	if opts.Outcome == TurnDone {
+		a.confirmPendingContinue(turn)
+		if !compact {
+			cleared := false
+			for _, msg := range s.Messages {
+				if msg != nil && msg != m && msg.ContinueWarning != "" {
+					msg.ContinueWarning = ""
+					cleared = true
+				}
+			}
+			if cleared {
+				a.persist()
+			}
+		}
+	} else {
+		a.restorePendingContinue(s, m)
 	}
 	return true
 }

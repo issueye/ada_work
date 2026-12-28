@@ -108,7 +108,10 @@ func parseTaskNodes(m *Message) []TaskNode {
 			// 所在轮次已结束(不再 Streaming)而工具卡仍是
 			// running:子任务不会自己回来收尾,按中断待续派
 			// 处理,不永久显示运行中、也不建议「勿重复派」。
-			if m.Streaming {
+			// 例外是抽屉续聊真运行(LiveSubagent,批3):父轮
+			// 已结束但子会话正在跑,误判 interrupted 会建议
+			// 续派致同一子会话并发,必须认 running 勿重复派。
+			if m.Streaming || c.LiveSubagent {
 				node.rawState = "running"
 			} else {
 				node.rawState = "interrupted"
@@ -210,8 +213,9 @@ func TaskGraph(m *Message) []TaskNode {
 // sessionGraphMessages 展开会话消息供任务图合并:压缩卡
 // (Compact done)的 Original 原文按原顺序展开在卡的位置,
 // 卡本身不计一轮(摘要无子任务,计入会让后续轮次标号漂移);
-// 原文里的旧压缩卡递归展开(其快照通常已被剥,剥了就只剩卡
-// 本身跳过)。按消息 id 去重:原文与保留段意外重叠时同一轮
+// 原文里的旧压缩卡递归展开——其 Original 已被剥时改展开
+// GraphSkeleton 任务图骨架(批3:二次压缩/分支克隆剥原文
+// 不丢节点)。按消息 id 去重:原文与保留段意外重叠时同一轮
 // 只算一次,不重复派生节点。压缩后图与压缩前同口径——已完成
 // 节点不丢、下游依赖不悬空、未声明 U 标号不漂移。
 func sessionGraphMessages(s *Session) []*Message {
@@ -227,8 +231,12 @@ func sessionGraphMessages(s *Session) []*Message {
 				continue
 			}
 			if m.Compact != nil && m.Compact.State == CompactDone &&
-				len(m.Compact.Original) > 0 {
-				walk(m.Compact.Original)
+				(len(m.Compact.Original) > 0 || len(m.Compact.GraphSkeleton) > 0) {
+				if len(m.Compact.Original) > 0 {
+					walk(m.Compact.Original)
+				} else {
+					walk(m.Compact.GraphSkeleton)
+				}
 				continue
 			}
 			if m.ID != 0 {

@@ -26,7 +26,7 @@
 
 - **指令与里程碑（批 2）**：`command` 槽位接线进输入区指令面板；`host.inbox.record`/`inbox.record` 把插件里程碑报进收件箱（kind 命名空间化、去重/合并/静默留宿主）。口径：技能 `ui-plugin.md` §2.4/§3.2。
 - **汇报 Extra 段（批 3）**：插件 turn-end 前经 `host.report.section`/`report.section` 给本轮汇报加一段，宿主按轮归集限长、判定段之后渲染并恒标来源；判定字段不开放写入（防自报达成），标题撞宿主段名拒绝。旧汇报无 Extra 照常展示/对账；崩溃对账重建汇报时内存归集已丢，Extra 为空不伪造。
-- **preamble 段（批 3）**：插件注册声明（段名/顺序带 context|tail/适用模式）+预提交文本，宿主 beginTurn 拼在内置 9 段全部之后（插不到契约/判定段之前），按模式过滤、段头标来源；随用户消息 user 角色进历史尾部不进 system 头部，注入确认/回滚与内置段同路径，失败/超时明示不阻断轮次。与 agent 层 `ada:prompt.section`（system 头部/会话冻结/无模式感知）的两层边界见技能 `ui-plugin.md` §3.4。
+- **preamble 段（批 3）**：插件注册声明（段名/顺序带 context|tail/适用模式）+预提交文本，宿主 beginTurn 拼在内置 10 段全部之后（插不到契约/判定段之前），按模式过滤、段头标来源；随用户消息 user 角色进历史尾部不进 system 头部，注入确认/回滚与内置段同路径，失败/超时明示不阻断轮次。与 agent 层 `ada:prompt.section`（system 头部/会话冻结/无模式感知）的两层边界见技能 `ui-plugin.md` §3.4。
 - **consent**：贡献面经 uiCapabilities/hostMethods 扩大，agent 不能自批。
 
 ## 移动端口径

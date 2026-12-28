@@ -126,11 +126,17 @@ func TestRunRecoveryAfterKillAndRestart(t *testing.T) {
 	if m2.Recovery != nil {
 		t.Fatal("恢复后旧轮次提示应摘掉")
 	}
-	if stOld, _ := a2.RunStateFor(s.ID, turn); stOld.Status != RunRecovered {
-		t.Fatalf("旧轮次状态应为 recovered: %+v", stOld)
+	// recovered 事件等新轮真进展才落(批3:异步初始化失败
+	// 要能恢复 checkpoint 入口,不先报假成功)。
+	if stOld, _ := a2.RunStateFor(s.ID, turn); stOld.Status == RunRecovered {
+		t.Fatal("真进展前旧轮次不应记 recovered")
 	}
 	// 新一轮标注来源且沿用同一契约。
 	last := s2.Messages[len(s2.Messages)-1]
+	a2.BotDelta(1, last.ID, "从断点继续")
+	if stOld, _ := a2.RunStateFor(s.ID, turn); stOld.Status != RunRecovered {
+		t.Fatalf("真进展后旧轮次状态应为 recovered: %+v", stOld)
+	}
 	if !last.Streaming || last.Brief == nil {
 		t.Fatalf("续跑轮次应流式中且带契约: %+v", last)
 	}

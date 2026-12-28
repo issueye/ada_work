@@ -1427,7 +1427,7 @@ func (s *Supervisor) InjectContext(sessionID int, text string) error {
 // rpcTurns 找该轮绑定的 RPC 会话并核对会话 id 与未收尾
 // 状态;turn 已结束/已换下一轮时报错,不落到会话的下一轮
 // (预算/收敛提示迟到不串轮)。
-func (s *Supervisor) InjectContextForTurn(sessionID, turn int, text string) error {
+func (s *Supervisor) InjectContextForTurn(sessionID, turn int, text, key string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return errors.New("插入上下文不能为空")
@@ -1455,7 +1455,10 @@ func (s *Supervisor) InjectContextForTurn(sessionID, turn int, text string) erro
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return client.Inject(ctx, rpcSess, text)
+	// 线协议带 turn 标识+幂等键(批3):agent 侧落盘前复核
+	// 当前轮身份,同 key 重试不重复写入——宿主侧绑定核对与
+	// agent 落盘之间的 TOCTOU/歧义双份都在 agent 侧收口。
+	return client.InjectTurn(ctx, rpcSess, text, turn, key)
 }
 
 // ContinueSubagent 把一条消息直发既有子会话续聊:上下文在 agent
@@ -1489,7 +1492,7 @@ func (s *Supervisor) ContinueSubagent(b *app.Bot, childSessionID, text string, d
 		}
 		// 子会话续聊不声明模式投影:它不是机器人/AGENT 定性会话,
 		// ada:session.current() 投影缺省,不伪造。
-		pr, err := r.rpc.PromptWithImages(ctx, childSessionID, text, nil, app.ModeProjection{})
+		pr, err := r.rpc.PromptWithImages(ctx, childSessionID, text, nil, app.ModeProjection{}, 0)
 		if err != nil {
 			done("", err)
 			return
@@ -1574,7 +1577,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 			remain := remain
 			convergeTimers = append(convergeTimers, time.AfterFunc(max-remain, func() {
 				s.app.OnUI(func() {
-					_ = s.app.InsertContextForTurn(sessionID, turn, app.TurnConvergeText(remain), "收敛")
+					_ = s.app.InsertContextForTurn(sessionID, turn, app.TurnConvergeText(remain), "收敛", fmt.Sprintf("converge:%d:%d:%d", sessionID, turn, int(remain/time.Minute)))
 				})
 			}))
 		}
@@ -1647,7 +1650,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 		if perr != nil && maxCtx.Err() == context.DeadlineExceeded &&
 			!s.canceledNow(turn) && !r.turnIdleHit(turn) {
 			wctx, wcancel := context.WithTimeout(ctx, 3*time.Minute)
-			wpr, werr := r.rpc.PromptWithImages(wctx, session, app.TurnWrapupPrompt, nil, proj)
+			wpr, werr := r.rpc.PromptWithImages(wctx, session, app.TurnWrapupPrompt, nil, proj, turn)
 			wcancel()
 			if werr == nil && strings.TrimSpace(wpr.Text) != "" {
 				pr, perr = wpr, nil
@@ -1728,7 +1731,7 @@ func promptRetryDelayFor(retry int) time.Duration {
 func (s *Supervisor) promptWithRetry(ctx context.Context, r *instance, b *app.Bot, turn int, session, first, original string, images []client.Image, proj app.ModeProjection) (client.TurnResult, error, int) {
 	return retryRPCPrompt(first, original,
 		func(text string) (client.TurnResult, error) {
-			return r.rpc.PromptWithImages(ctx, session, text, images, proj)
+			return r.rpc.PromptWithImages(ctx, session, text, images, proj, turn)
 		},
 		func(used int, err error) bool {
 			if r.stopping.Load() || s.canceledNow(turn) || ctx.Err() != nil {

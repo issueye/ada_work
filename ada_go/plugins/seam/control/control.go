@@ -278,6 +278,11 @@ type PromptRequest struct {
 	ExecMode string     `json:"execMode,omitempty"`
 	Kind     string     `json:"kind,omitempty"`
 	Brief    *BriefInfo `json:"brief,omitempty"`
+	// TurnID 是宿主侧本轮标识（赵云复核残余批3）：agent 侧记
+	// 为当前轮身份，带 TurnID 的 session.inject 必须与它相等
+	// 才落盘——注入核对与落盘之间本轮结束、下一轮开始时，
+	// 迟到注入被拒不串轮。空表示旧宿主未声明，inject 不核对。
+	TurnID string `json:"turnId,omitempty"`
 }
 
 // TurnUsage 是一轮的模型用量,协议适配器据此算出缓存命中率与上下文占比。
@@ -466,6 +471,14 @@ type PermissionRequest struct {
 type InjectRequest struct {
 	SessionID string `json:"sessionId"`
 	Text      string `json:"text"`
+	// TurnID 是注入目标轮的宿主标识（批3）：非空时必须等于
+	// 当前 prompt 的 PromptRequest.TurnID，否则拒绝——防
+	// TOCTOU 串到下一轮。空为旧口径，只认有运行中 prompt。
+	TurnID string `json:"turnId,omitempty"`
+	// IdempotencyKey 是注入幂等键（批3）：同会话同 key 只落
+	// 一条，重复请求返回已注入不重复 append——注入结果歧义
+	// （已写入但响应丢失）时宿主重试同 key 不产生双份。
+	IdempotencyKey string `json:"idempotencyKey,omitempty"`
 }
 
 // PermissionDecision 是 client 对权限请求的回答。

@@ -142,12 +142,18 @@ func TestDrawerContinueMutexWithMainTurn(t *testing.T) {
 		Tools:  []*ToolCall{card}}
 	s := &Session{ID: 7, BotID: 1, ExecMode: ExecModeRobot, Messages: []*Message{m}}
 	a.Sessions = []*Session{s}
-	// 抽屉续聊进行中（卡片 running）：主轮继续明示阻塞。
+	// 永久 running 残留（无 LiveSubagent,批3）不挡继续。
 	card.State = ToolRunning
+	if plan := a.ContinuePlanFor(s, m); plan.Kind == ContinueBlocked {
+		t.Fatalf("永久 running 残留不应阻塞继续: %+v", plan)
+	}
+	// 抽屉续聊真运行（LiveSubagent）：主轮继续明示阻塞。
+	card.LiveSubagent = true
 	plan := a.ContinuePlanFor(s, m)
 	if plan.Kind != ContinueBlocked || !strings.Contains(plan.Detail, "抽屉续聊") {
 		t.Fatalf("抽屉续聊中主轮继续应阻塞明示: %+v", plan)
 	}
+	card.LiveSubagent = false
 	// 主轮正在生成：抽屉续聊拒绝（可能正续派同一子会话）。
 	card.State = ToolFailed
 	s.Messages = append(s.Messages,
@@ -159,7 +165,7 @@ func TestDrawerContinueMutexWithMainTurn(t *testing.T) {
 	}
 	// 同一子会话已在新一轮卡片运行：抽屉续聊拒绝。
 	s.Messages[2].Streaming = false
-	s.Messages[2].Tools = []*ToolCall{{ID: "tool-2", Name: "subagent", State: ToolRunning,
+	s.Messages[2].Tools = []*ToolCall{{ID: "tool-2", Name: "subagent", State: ToolRunning, LiveSubagent: true,
 		Details: `{"subagent":{"childSessionId":"child-9","status":"running"}}`}}
 	if err := a.ContinueSubagent(7, 3, "tool-1", "继续查"); err == nil ||
 		!strings.Contains(err.Error(), "同一子会话已在另一处运行") {

@@ -86,7 +86,7 @@ func TestInsertContextForTurnNoCrossTurn(t *testing.T) {
 	s := &Session{ID: 7, BotID: 1, Messages: []*Message{old, {ID: 4, Role: RoleUser}, next}}
 	a := &App{Bots: []*Bot{{ID: 1, Name: "b", TurnTokenBudget: 1000}},
 		Sessions: []*Session{s}, Engine: eng}
-	if err := a.InsertContextForTurn(7, 3, "【预算100%】迟到", "预算"); err == nil {
+	if err := a.InsertContextForTurn(7, 3, "【预算100%】迟到", "预算", "budget:7:3:100:1000"); err == nil {
 		t.Fatal("已结束轮次注入应拒绝")
 	}
 	if len(eng.texts) != 0 || len(next.Parts) != 0 {
@@ -94,11 +94,11 @@ func TestInsertContextForTurnNoCrossTurn(t *testing.T) {
 	}
 	// 目标轮仍 streaming 但其后已有新 assistant 轮:同样拒绝。
 	old.Streaming = true
-	if err := a.InsertContextForTurn(7, 3, "x", "预算"); err == nil {
+	if err := a.InsertContextForTurn(7, 3, "x", "预算", "budget:7:3:80:1000"); err == nil {
 		t.Fatal("非最新轮注入应拒绝")
 	}
 	// 当前轮注入正常,过程行挂本轮。
-	if err := a.InsertContextForTurn(7, 5, "【预算80%】提示", "预算"); err != nil {
+	if err := a.InsertContextForTurn(7, 5, "【预算80%】提示", "预算", "budget:7:5:80:1000"); err != nil {
 		t.Fatal(err)
 	}
 	if len(eng.texts) != 1 || len(next.Parts) != 1 || next.Parts[0].Text != "预算" {

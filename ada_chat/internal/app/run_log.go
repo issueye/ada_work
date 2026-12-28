@@ -909,20 +909,23 @@ func (a *App) RecoverRun(sessionID, runID int) error {
 		a.rollbackFailedContinueSend(s, snapshot)
 		return fmt.Errorf("恢复没有发出去：%w（断点入口保留，可修复后重试）", err)
 	}
-	a.appendRunEvent(RunEvent{
-		Type: RunEventRecovered, SessionID: s.ID, BotID: s.BotID, RunID: runID,
-		Status: RunRecovered,
-	})
+	// 派发成功≠真恢复(批3):BotStarting 异步初始化失败会在
+	// 摘提示消费之后才报。先摘提示防重复点击并登记待确认
+	// 快照,recovered 事件等新轮真进展才落;无进展失败/停止
+	// 回滚失败轮并恢复 checkpoint 入口,不报假成功。
 	if msg != nil {
-		msg.Recovery = nil
-		msg.ContinueConsumed = true
+		a.registerPendingContinue(s, msg, snapshot, false, true)
 	}
 	a.persist()
 	return nil
 }
 
 // DismissRunRecovery 关闭恢复提示（用户决定不恢复/已知不可恢复）。
-// 只追加 dismissed 事件并摘提示，会话与日志保留。
+// 追加 dismissed 事件并摘提示横幅，会话与日志保留；但降级
+// 警告不可绕（批3）：原因转存 ContinueWarning——之后统一
+// 继续文本与手动下一轮 preamble 都仍带「不按断点跳过已
+// 完成写入、先核对现状」，直到一轮真完成才清。无降级内容
+// 时同样转存，防手动普通继续绕过核对。
 func (a *App) DismissRunRecovery(sessionID, runID int) {
 	s := a.SessionByID(sessionID)
 	if s == nil {
@@ -934,6 +937,19 @@ func (a *App) DismissRunRecovery(sessionID, runID int) {
 	})
 	for _, m := range s.Messages {
 		if m != nil && m.ID == runID {
+			if m.Recovery != nil {
+				reason := m.Recovery.Reason
+				if m.Recovery.State == "recoverable" {
+					reason = "已放弃断点恢复（用户选择不恢复）"
+					if m.Recovery.UnknownWrite {
+						reason += "；有写入结果未知"
+					}
+				}
+				if reason == "" {
+					reason = "断点不可恢复"
+				}
+				m.ContinueWarning = reason
+			}
 			m.Recovery = nil
 		}
 	}

@@ -4,8 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 )
+
+// subagentContinueTimeout 是抽屉续聊无回调的收尾上限(批3):
+// 引擎同步报错已即时回滚,但异步回调永不回来(进程假死等)
+// 不能让卡片永久 running 挡继续。略大于 Supervisor 的
+// 31 分钟续聊超时,正常超时先由引擎回调收尾。变量供测试缩短。
+var subagentContinueTimeout = 32 * time.Minute
 
 // BotSubagentEngine 是子会话续聊的可选引擎扩展:把一条消息直发到
 // 既有子会话(带上下文续跑),完成时回调正文或错误。不实现时
@@ -79,8 +86,17 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 		return errors.New("该工具卡片没有子会话 id,不能续聊")
 	}
 	child = d.Subagent.ChildSessionID
-	if strings.EqualFold(d.Subagent.Status, "running") || card.State == ToolRunning {
+	// 只认 LiveSubagent 真运行(批3):落盘残留的永久 running
+	// (引擎同步报错旧账/重启后无回调)不是真运行,修复为失败
+	// 后允许续聊,不永久拒绝。
+	if card.State == ToolRunning && card.LiveSubagent {
 		return errors.New("子代理正在运行,等这一轮结束再继续发")
+	}
+	if card.State == ToolRunning && !card.LiveSubagent {
+		card.State = ToolFailed
+		if card.Result == "" {
+			card.Result = "子代理上一轮续聊未收尾（进程重启或引擎报错），已按中断处理，可继续发"
+		}
 	}
 	// 与主轮续派互斥（评审中 7）：主轮正在生成时可能正续派
 	// 同一子会话（统一继续文本带 childSessionId），抽屉再直发
@@ -98,7 +114,12 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 				if c == nil || c == card || c.State != ToolRunning {
 					continue
 				}
-				if strings.ToLower(c.Name) == "subagent" && subagentChildID(c) == child {
+				if strings.ToLower(c.Name) != "subagent" || subagentChildID(c) != child {
+					continue
+				}
+				// 真运行才互斥:抽屉续聊认 LiveSubagent,主轮
+				// 续派认所在轮仍在生成;永久 running 残留不挡。
+				if c.LiveSubagent || m.Streaming {
 					return errors.New("同一子会话已在另一处运行(主轮续派或抽屉续聊),等它结束再继续发")
 				}
 			}
@@ -123,39 +144,66 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 			card.Details = string(raw)
 		}
 	}
+	prevState, prevDetails, prevResult := card.State, card.Details, card.Result
 	appendTranscript("user", text, "running")
 	card.State = ToolRunning
+	card.LiveSubagent = true
 	a.persist()
 	started := time.Now()
-	return eng.ContinueSubagent(bot, child, text, func(reply string, err error) {
-		a.apply(func() {
-			card.Took += time.Since(started)
-			if err != nil {
-				card.State = ToolFailed
-				appendTranscript("assistant", "续聊失败："+err.Error(), "error")
-			} else {
-				card.State = ToolDone
-				if strings.TrimSpace(reply) == "" {
-					reply = "（子代理本轮没有产出文本）"
-				}
-				appendTranscript("assistant", reply, "ok")
-				card.Result += "\n\n【续聊】" + reply
-				// 结构化阶段结论同步续聊结论(评审低 12):汇报优先
-				// 读 Details.stageConclusion,不更新会停在旧阶段。
-				var cur subagentCardDetails
-				if json.Unmarshal([]byte(card.Details), &cur) == nil {
-					cur.Subagent.StageConclusion = reply
-					cur.Subagent.Limited = false
-					if raw, err := json.Marshal(cur); err == nil {
-						card.Details = string(raw)
+	// finish 只收尾一次:引擎回调与无回调超时看门狗谁先到谁
+	// 收尾,迟到的另一方空操作,不重复追加 transcript/耗时。
+	var finishOnce sync.Once
+	finish := func(reply string, err error) {
+		finishOnce.Do(func() {
+			a.apply(func() {
+				card.LiveSubagent = false
+				card.Took += time.Since(started)
+				if err != nil {
+					card.State = ToolFailed
+					appendTranscript("assistant", "续聊失败："+err.Error(), "error")
+				} else {
+					card.State = ToolDone
+					if strings.TrimSpace(reply) == "" {
+						reply = "（子代理本轮没有产出文本）"
 					}
+					appendTranscript("assistant", reply, "ok")
+					card.Result += "\n\n【续聊】" + reply
+					// 结构化阶段结论同步续聊结论(评审低 12):汇报优先
+					// 读 Details.stageConclusion,不更新会停在旧阶段。
+					var cur subagentCardDetails
+					if json.Unmarshal([]byte(card.Details), &cur) == nil {
+						cur.Subagent.StageConclusion = reply
+						cur.Subagent.Limited = false
+						if raw, err := json.Marshal(cur); err == nil {
+							card.Details = string(raw)
+						}
+					}
+					// 续聊成功后重建父轮次汇报（批 D）：失败子任务
+					// 转完成，未完成/契约核对/已收集结论现算，
+					// 不留过期「子任务未完成」与继续入口。
+					a.rebuildExecReport(sess, msg)
 				}
-				// 续聊成功后重建父轮次汇报（批 D）：失败子任务
-				// 转完成，未完成/契约核对/已收集结论现算，
-				// 不留过期「子任务未完成」与继续入口。
-				a.rebuildExecReport(sess, msg)
-			}
-			a.persist()
+				a.persist()
+			})
 		})
+	}
+	if err := eng.ContinueSubagent(bot, child, text, finish); err != nil {
+		// 引擎同步报错且无回调(批3):回滚卡片到发送前状态,
+		// 不留永久 running 挡继续/抽屉再发;错误明示给点击方。
+		// 若引擎已同步回调收尾,finishOnce 已消费,不回滚结局。
+		rolled := false
+		finishOnce.Do(func() { rolled = true })
+		if rolled {
+			card.State, card.Details, card.Result = prevState, prevDetails, prevResult
+			card.LiveSubagent = false
+			a.persist()
+		}
+		return err
+	}
+	// 无回调看门狗:超时按失败收尾,卡片转 failed 可再续聊,
+	// 不永久 running。正常回调先到时 finishOnce 让它空操作。
+	time.AfterFunc(subagentContinueTimeout, func() {
+		finish("", errors.New("子会话续聊超时未收尾，已按中断处理，可重新发送"))
 	})
+	return nil
 }

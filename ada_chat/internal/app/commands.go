@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -29,6 +30,11 @@ type CompactInfo struct {
 	// Original 是被压缩消息的原文快照，供「查看原文」与撤销；
 	// 只保留最近一次压缩的快照（再次压缩时旧快照剥掉，防嵌套膨胀）。
 	Original []*Message `json:"original,omitempty"`
+	// GraphSkeleton 是 Original 被剥（二次压缩/分支克隆）后
+	// 保留的任务图骨架（批3）：每条助手消息一个占位（保轮次
+	// 标号）+ subagent 工具卡的最小字段，任务图节点不因剥
+	// 原文丢失。只供 SessionTaskGraph 展开，不供查看/撤销。
+	GraphSkeleton []*Message `json:"graphSkeleton,omitempty"`
 	// Error 是失败原因（failed 时）。
 	Error string    `json:"error,omitempty"`
 	At    time.Time `json:"at,omitempty"`
@@ -261,9 +267,13 @@ func (a *App) applyCompact(s *Session, m *Message) bool {
 		return false
 	}
 	// 只留最近一次撤销快照：旧摘要消息进快照时剥掉它自己的快照，
-	// 防反复压缩让 state.json 嵌套膨胀。
+	// 防反复压缩让 state.json 嵌套膨胀。剥前先留任务图骨架
+	// (批3):二次压缩不再丢第一段的任务图节点。
 	for _, x := range older {
 		if x.Compact != nil {
+			if len(x.Compact.GraphSkeleton) == 0 && len(x.Compact.Original) > 0 {
+				x.Compact.GraphSkeleton = graphSkeleton(x.Compact.Original)
+			}
 			x.Compact.Original = nil
 		}
 	}
@@ -423,4 +433,55 @@ func summaryTranscript(msgs []*Message) string {
 		joined = "…(更早的对话已省略，以下是最近一段）\n\n" + string(r[len(r)-summaryTranscriptChars:])
 	}
 	return joined
+}
+
+// graphSkeleton 把一段消息压成任务图骨架(批3):递归展开旧
+// 压缩卡(Original 优先,已剥则其骨架),每条助手消息留占位
+// (id/模式,保会话图轮次标号与去重口径),subagent 工具卡
+// 只留图重建需要的最小字段(参数含 taskId/依赖/契约引用,
+// details 只留 childSessionId/status 供续派认领)。正文、
+// 汇报、其它工具一概不带,骨架体积与节点数同阶不膨胀。
+func graphSkeleton(msgs []*Message) []*Message {
+	var out []*Message
+	var walk func(ms []*Message)
+	walk = func(ms []*Message) {
+		for _, m := range ms {
+			if m == nil {
+				continue
+			}
+			if m.Compact != nil && m.Compact.State == CompactDone &&
+				(len(m.Compact.Original) > 0 || len(m.Compact.GraphSkeleton) > 0) {
+				if len(m.Compact.Original) > 0 {
+					walk(m.Compact.Original)
+				} else {
+					walk(m.Compact.GraphSkeleton)
+				}
+				continue
+			}
+			if m.Role != RoleAssistant {
+				continue
+			}
+			skel := &Message{ID: m.ID, Role: RoleAssistant, ExecMode: m.ExecMode}
+			for _, c := range m.Tools {
+				if c == nil || !strings.EqualFold(c.Name, "subagent") {
+					continue
+				}
+				card := &ToolCall{ID: c.ID, Name: c.Name, Args: c.Args, State: c.State}
+				if child := subagentChildID(c); child != "" {
+					status := "ok"
+					if c.State == ToolFailed {
+						status = "error"
+					} else if c.State == ToolRunning {
+						status = "running"
+					}
+					card.Details = `{"subagent":{"childSessionId":` +
+						strconv.Quote(child) + `,"status":"` + status + `"}}`
+				}
+				skel.Tools = append(skel.Tools, card)
+			}
+			out = append(out, skel)
+		}
+	}
+	walk(msgs)
+	return out
 }

@@ -37,6 +37,15 @@ type managed struct {
 	cwd       string
 	cancel    context.CancelFunc
 	seq       uint64
+	// hostTurn 是当前 prompt 的宿主轮标识(PromptRequest.TurnID,
+	// 批3):带 TurnID 的 inject 必须与它相等才落盘,防迟到注入
+	// 串到下一轮。prompt 收尾时清掉。
+	hostTurn string
+	// injectKeys 是已落盘注入的幂等键集(批3):同 key 重试
+	// 返回已注入不重复 append。injectKeyOrder 按落盘顺序排,
+	// 超上限淘汰最旧(键只在当轮重试窗口内有意义)。
+	injectKeys     map[string]bool
+	injectKeyOrder []string
 }
 
 // metaSession 覆盖 Meta,用于 session/load 带 cwd 时重新绑定工作区。
@@ -415,19 +424,33 @@ func (s *Service) inject(ctx context.Context, raw json.RawMessage) (json.RawMess
 		return nil, control.Invalid("session.inject 需要 sessionId 与 text")
 	}
 	m := s.getOrResume(ctx, req.SessionID)
-	// sess/cancel 锁内快照:与 prompt 的投影刷新赋值互斥,不竞态。
+	// sess/cancel/hostTurn 锁内快照:与 prompt 的投影刷新赋值
+	// 互斥,不竞态。turn 核对与幂等判定也在锁内定版(批3):
+	// 核对通过后即使本轮随即结束,注入事件的 TurnID 仍是目标
+	// 轮的 agent turn,不会被下一轮当作自己的上下文误读顺序
+	// 之外再串轮——落盘前复核见下方 append 前。
 	s.mu.Lock()
 	var sess session.Session
 	running := false
+	hostTurn := ""
+	duplicate := false
 	if m != nil {
-		sess, running = m.sess, m.cancel != nil
+		sess, running, hostTurn = m.sess, m.cancel != nil, m.hostTurn
+		duplicate = req.IdempotencyKey != "" && m.injectKeys[req.IdempotencyKey]
 	}
 	s.mu.Unlock()
 	if sess == nil {
 		return nil, control.Invalid("会话不存在: " + req.SessionID)
 	}
+	if duplicate {
+		// 同幂等键已落盘:歧义重试直接报已注入,不重复 append。
+		return json.Marshal(map[string]any{"injected": true, "duplicate": true})
+	}
 	if !running {
 		return nil, control.Invalid("会话没有进行中的 prompt")
+	}
+	if req.TurnID != "" && req.TurnID != hostTurn {
+		return nil, control.Invalid("目标轮次已结束，不注入到其它轮次")
 	}
 	turn := sess.Turn()
 	// 极简 runner 可能没有写 turn/start；注入只需要在下一步被 render 读到，
@@ -437,11 +460,37 @@ func (s *Service) inject(ctx context.Context, raw json.RawMessage) (json.RawMess
 	if err != nil {
 		return nil, control.Invalid("session.inject 编码失败: " + err.Error())
 	}
+	// 落盘前复核(批3 TOCTOU 收口):组装 data 期间本轮可能已
+	// 结束、下一轮已开始——带 TurnID 的注入再核对一次当前轮
+	// 身份,不等就拒绝,绝不落到下一轮。幂等键同时复核,防
+	// 两条同 key 并发都通过首检重复 append。
+	s.mu.Lock()
+	if req.IdempotencyKey != "" && m.injectKeys[req.IdempotencyKey] {
+		s.mu.Unlock()
+		return json.Marshal(map[string]any{"injected": true, "duplicate": true})
+	}
+	if req.TurnID != "" && (m.cancel == nil || m.hostTurn != req.TurnID) {
+		s.mu.Unlock()
+		return nil, control.Invalid("目标轮次已结束，不注入到其它轮次")
+	}
 	if _, err := sess.Append(session.Event{
 		Type: session.TypeUserMessage, TurnID: turn.ID, Data: data, Source: "control.inject",
 	}); err != nil {
+		s.mu.Unlock()
 		return nil, control.Unavailable("写入注入上下文失败: " + err.Error())
 	}
+	if req.IdempotencyKey != "" {
+		if m.injectKeys == nil {
+			m.injectKeys = map[string]bool{}
+		}
+		m.injectKeys[req.IdempotencyKey] = true
+		m.injectKeyOrder = append(m.injectKeyOrder, req.IdempotencyKey)
+		for len(m.injectKeyOrder) > 256 {
+			delete(m.injectKeys, m.injectKeyOrder[0])
+			m.injectKeyOrder = m.injectKeyOrder[1:]
+		}
+	}
+	s.mu.Unlock()
 	return json.Marshal(map[string]any{"injected": true, "turnId": turn.ID})
 }
 
@@ -513,6 +562,7 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	m.seq++
 	seq := m.seq
 	m.cancel = cancel
+	m.hostTurn = req.TurnID
 	m.updatedAt = time.Now()
 	// 本轮模式投影(批 1)在 Run 之前刷新到会话 Meta:工具调用里
 	// ada:session.current() 读到的就是本轮模式与契约。声明了任一
@@ -534,6 +584,7 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 		s.mu.Lock()
 		if m.seq == seq {
 			m.cancel = nil
+			m.hostTurn = ""
 		}
 		m.updatedAt = time.Now()
 		s.mu.Unlock()
@@ -744,6 +795,7 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	s.mu.Lock()
 	if m.seq == seq {
 		m.cancel = nil
+		m.hostTurn = ""
 	}
 	m.updatedAt = time.Now()
 	s.mu.Unlock()

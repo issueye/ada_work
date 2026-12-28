@@ -33,10 +33,21 @@ func cloneBranchMessage(m *Message) *Message {
 	if cp.Compact != nil {
 		// 摘要卡的原文快照与分界 id 属于来源会话：分支里撤销会把
 		// 来源 id 的消息塞回来与全 Bot turn 查找撞号。分支只留摘要
-		// 正文与计数，原文/撤销回来源会话操作。
+		// 正文与计数，原文/撤销回来源会话操作。但任务图节点不能
+		// 随原文一起剥掉(批3):剥前留骨架,分支会话图与来源同口径
+		// (骨架 id 在 newBranchSession 里重分配,不与来源撞号)。
+		if len(cp.Compact.GraphSkeleton) == 0 && len(cp.Compact.Original) > 0 {
+			cp.Compact.GraphSkeleton = graphSkeleton(cp.Compact.Original)
+		}
 		cp.Compact.Original = nil
 		cp.Compact.OlderIDs = nil
 		cp.Compact.KeptIDs = nil
+	}
+	// 抽屉真运行标记是来源会话的瞬时状态,分支里不冒充真运行。
+	for _, c := range cp.Tools {
+		if c != nil {
+			c.LiveSubagent = false
+		}
 	}
 	return &cp
 }
@@ -61,6 +72,13 @@ func (a *App) newBranchSession(source *Session) *Session {
 			continue
 		}
 		cp.ID = a.id()
+		if cp.Compact != nil {
+			for _, skel := range cp.Compact.GraphSkeleton {
+				if skel != nil {
+					skel.ID = a.id()
+				}
+			}
+		}
 		ns.Messages = append(ns.Messages, cp)
 	}
 	return ns

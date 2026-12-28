@@ -99,6 +99,12 @@ type Message struct {
 	// Brief/preamble 矛盾时重复派发；后续轮次存在时入口另按
 	// superseded 失效（见 ContinuePlanFor），两道都留。
 	ContinueConsumed bool `json:"continueConsumed,omitempty"`
+	// ContinueWarning 是用户点「知道了/不恢复」摘掉断点提示后
+	// 仍保留的降级警告原因（赵云复核残余批3）：提示可关，但
+	// 警告不可绕——之后无论点统一继续还是手动发下一轮，文本/
+	// preamble 都必须带「不按断点跳过已完成写入、先核对现状」，
+	// 直到一轮真发出并完成才清。落盘，重启不丢。
+	ContinueWarning string `json:"continueWarning,omitempty"`
 	// Compact 非空表示这是「摘要（压缩当前会话）」的摘要消息：
 	// 生成中/已压缩/失败状态与撤销原文快照都在里面（见 commands.go）。
 	Compact *CompactInfo `json:"compact,omitempty"`
@@ -568,10 +574,12 @@ type BotContextEngine interface {
 // BotTurnContextEngine 是带轮次的上下文插入(可选扩展):引擎
 // 只把 text 注入 turn 这一轮,turn 已结束/不是会话当前轮时
 // 报错,不落到下一轮。预算/收敛这类绑定具体轮次的宿主提示
-// 走它,防迟到注入串轮;不实现时宿主先核对目标轮仍在生成且
-// 是最新一轮,再退回 session 级注入。
+// 走它,防迟到注入串轮。key 是幂等键（赵云复核残余批3）：
+// 注入结果歧义（agent 已写入但响应丢失/超时）时重试同 key
+// 不得重复写入。不实现本扩展的引擎一律拒绝带轮注入——退回
+// session 级注入没有 turn 标识,TOCTOU 下会串到下一轮。
 type BotTurnContextEngine interface {
-	InjectContextForTurn(sessionID, turn int, text string) error
+	InjectContextForTurn(sessionID, turn int, text, key string) error
 }
 
 // BotSessionResetEngine 是作废 agent 侧会话的能力（摘要压缩/撤销后）：
@@ -699,11 +707,19 @@ type App struct {
 	memInjectMu sync.Mutex
 	memInjected map[int]string
 	memStaged   map[int]string
-	// budgetInjectAttempts 记预算分档提示注入尝试次数(批 E,
-	// key=会话:轮:档):注入失败不永久放弃该档,后续用量更新
-	// 时重试,次数封顶防通道已死时每步都撞一次注入。注入
-	// 成功认过程行标记落盘。只在内存。
-	budgetInjectAttempts map[string]int
+	// budgetInjectAttempts 记预算分档提示注入尝试(批 E,
+	// key=会话:轮:档:预算):注入失败不永久放弃该档,后续用量
+	// 更新时按退避重试(赵云复核残余批3:无退避时频繁用量
+	// 更新会在通道恢复前烧完封顶次数),次数封顶防通道已死
+	// 时每步都撞一次注入。注入成功认过程行标记落盘。只在内存。
+	budgetInjectAttempts map[string]*budgetInjectAttempt
+	// pendingContinue 记统一继续/断点恢复已派发、等真进展确认
+	// 的入口(赵云复核残余批3,key=新轮 turn):派发返回成功只
+	// 代表 goroutine 已启动,BotStarting 异步初始化仍可能失败
+	// ——入口先摘提示防重复点击,但确认(首个增量/工具/用量或
+	// done)前保留恢复快照,无进展失败/停止时回滚失败轮并
+	// 恢复入口,不报假成功、不丢 checkpoint。只在内存。
+	pendingContinue map[int]*pendingContinueRestore
 	// contribMu 串行化插件贡献登记(批 3,见 plugin_contrib.go):
 	// pendingReport 是按轮归集未收尾的插件汇报段,preambleSections
 	// 是已注册的插件 preamble 段声明+预提交文本。只在内存。
@@ -1121,10 +1137,13 @@ func (a *App) InsertContext(sessionID int, text, source string) error {
 
 // InsertContextForTurn 把 text 注入 sessionID 的 turn 这一轮:
 // 目标消息必须仍在生成、且是会话里最新一条 assistant 消息
-// (其后已有新轮次则本轮注入一律拒绝,不串到下一轮)。引擎
-// 实现 BotTurnContextEngine 时再由引擎按轮核对;过程行挂到
-// turn 消息本身,不挂最新 streaming 消息。
-func (a *App) InsertContextForTurn(sessionID, turn int, text, source string) error {
+// (其后已有新轮次则本轮注入一律拒绝,不串到下一轮)。key 是
+// 幂等键:同一 key 重试不重复注入(歧义失败防双份)。引擎必须
+// 实现 BotTurnContextEngine 按 turn+key 在 agent 侧核对去重;
+// 不实现时明示拒绝,不退回无 turn 标识的 session 级注入
+// (核对与落盘之间本轮可能已结束、下一轮已开始,会串轮)。
+// 过程行挂到 turn 消息本身,不挂最新 streaming 消息。
+func (a *App) InsertContextForTurn(sessionID, turn int, text, source, key string) error {
 	s := a.SessionByID(sessionID)
 	if s == nil {
 		return fmt.Errorf("对话不存在")
@@ -1153,18 +1172,12 @@ func (a *App) InsertContextForTurn(sessionID, turn int, text, source string) err
 	if text == "" {
 		return fmt.Errorf("上下文不能为空")
 	}
-	if eng, ok := a.Engine.(BotTurnContextEngine); ok {
-		if err := eng.InjectContextForTurn(sessionID, turn, text); err != nil {
-			return err
-		}
-	} else {
-		engine, ok := a.Engine.(BotContextEngine)
-		if !ok {
-			return fmt.Errorf("当前 agent 不支持插入上下文")
-		}
-		if err := engine.InjectContext(sessionID, text); err != nil {
-			return err
-		}
+	eng, ok := a.Engine.(BotTurnContextEngine)
+	if !ok {
+		return fmt.Errorf("当前 agent 不支持带轮次插入上下文（无 turn 标识会串轮，已拒绝）")
+	}
+	if err := eng.InjectContextForTurn(sessionID, turn, text, key); err != nil {
+		return err
 	}
 	target.Parts = append(target.Parts, Part{Kind: PartContext, Text: source, Detail: text})
 	s.Updated = a.now()
@@ -2287,6 +2300,7 @@ func (a *App) BotDelta(botID, turn int, chunk string) {
 				if m.ID == turn && m.Streaming {
 					// 有增量就说明重发的这一轮跑起来了,重试状态到此为止。
 					m.clearRetry()
+					a.confirmPendingContinue(turn)
 					m.Text += chunk
 					captureRobotAck(m)
 					// 工具调用会把一段文本截断：后续增量要开一个新的文本块，
@@ -2318,6 +2332,7 @@ func (a *App) BotReasoning(botID, turn int, chunk string) {
 					continue
 				}
 				m.clearRetry()
+				a.confirmPendingContinue(turn)
 				// 思考耗时按相邻 chunk 间隔累加(批 S):新思考段的
 				// 首个 chunk 只打点不累加,免得把工具执行时间算进
 				// 思考;间隔异常大(>2 分钟,多半是断流/等待)不计。
@@ -2356,6 +2371,7 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		}
 		// 工具事件是「agent 正在干活」最直接的证据:重试状态到此清掉。
 		m.clearRetry()
+		a.confirmPendingContinue(turn)
 		var call *ToolCall
 		for _, c := range m.Tools {
 			if c.ID == ev.ID {

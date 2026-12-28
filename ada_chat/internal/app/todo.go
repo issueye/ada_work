@@ -140,6 +140,8 @@ func (a *App) applyUsage(botID, turn int, usage Usage, persist bool) {
 		if m != nil && m.Streaming {
 			snap := u
 			m.Usage = &snap
+			// 用量到了说明模型真跑起来了:统一继续/恢复入口确认消费。
+			a.confirmPendingContinue(turn)
 		}
 		a.checkTurnBudget(s, turn)
 		if persist {

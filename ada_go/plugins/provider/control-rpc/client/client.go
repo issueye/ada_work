@@ -312,9 +312,30 @@ func (c *Client) PromptMode(ctx context.Context, sessionID, text, execMode, kind
 	return res, nil
 }
 
+// PromptModeTurn 同 PromptMode,另带宿主轮标识 turnID(批3):
+// agent 侧记为当前轮身份,带 turn 的 Inject 据此核对不串轮。
+func (c *Client) PromptModeTurn(ctx context.Context, sessionID, text, execMode, kind string, brief *control.BriefInfo, turnID string, images ...Image) (TurnResult, error) {
+	var res TurnResult
+	if err := c.call(ctx, control.MethodSessionPrompt, control.PromptRequest{
+		SessionID: sessionID, Text: text, Images: images,
+		ExecMode: execMode, Kind: kind, Brief: brief, TurnID: turnID,
+	}, &res); err != nil {
+		return TurnResult{}, err
+	}
+	return res, nil
+}
+
 // Inject 在会话进行中追加一条用户上下文。
 func (c *Client) Inject(ctx context.Context, sessionID, text string) error {
 	return c.call(ctx, control.MethodSessionInject, control.InjectRequest{SessionID: sessionID, Text: text}, nil)
+}
+
+// InjectTurn 把上下文注入 turnID 这一轮并带幂等键(批3):
+// agent 侧核对当前轮身份相等才落盘,同 key 重试不重复写入。
+func (c *Client) InjectTurn(ctx context.Context, sessionID, text, turnID, key string) error {
+	return c.call(ctx, control.MethodSessionInject, control.InjectRequest{
+		SessionID: sessionID, Text: text, TurnID: turnID, IdempotencyKey: key,
+	}, nil)
 }
 
 // Cancel 中断当前轮,返回是否真的中断了一轮。

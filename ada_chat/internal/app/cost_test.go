@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCostLineAndBudget(t *testing.T) {
@@ -42,11 +43,18 @@ func TestCostLineAndBudget(t *testing.T) {
 type budgetEngine struct {
 	recordingBotEngine
 	texts []string
+	keys  []string
 	err   error
 }
 
 func (e *budgetEngine) InjectContext(sessionID int, text string) error {
 	e.texts = append(e.texts, text)
+	return e.err
+}
+
+func (e *budgetEngine) InjectContextForTurn(sessionID, turn int, text, key string) error {
+	e.texts = append(e.texts, text)
+	e.keys = append(e.keys, key)
 	return e.err
 }
 
@@ -120,20 +128,29 @@ func TestTurnBudgetTiersSoftFeedback(t *testing.T) {
 	if len(a2.Inbox) != 2 || !strings.Contains(a2.Inbox[1].Key, ":200") {
 		t.Fatalf("旧键之后 200%% 档应报: %+v", a2.Inbox)
 	}
-	// 注入通道不可用:里程碑明示未注入;后续用量更新重试
-	// (不永久放弃该档),通道恢复后补注入且里程碑口径更新。
+	// 注入通道不可用:里程碑明示未注入;退避窗口内用量更新
+	// 不重试不烧次数(批3),退避后重试(不永久放弃该档),
+	// 通道恢复后补注入且里程碑口径更新。重试带同一幂等键。
 	eng3 := &budgetEngine{err: errInjectClosed}
 	m3 := &Message{ID: 9, Role: RoleAssistant, Streaming: true}
 	s3 := &Session{ID: 10, BotID: 1, Messages: []*Message{m3}, Usage: &Usage{InputTokens: 1100}}
 	a3 := &App{Bots: a.Bots, Sessions: []*Session{s3}, Engine: eng3}
+	clock := time.Now()
+	a3.nowFn = func() time.Time { return clock }
 	a3.checkTurnBudget(s3, 9)
 	s3.Usage = &Usage{InputTokens: 1300}
 	a3.checkTurnBudget(s3, 9)
-	if len(eng3.texts) != 2 || len(a3.Inbox) != 1 ||
+	if len(eng3.texts) != 1 || len(a3.Inbox) != 1 ||
 		!strings.Contains(a3.Inbox[0].Detail, "未注入模型") {
-		t.Fatalf("注入失败应明示且后续用量更新重试: inject=%v inbox=%+v", eng3.texts, a3.Inbox)
+		t.Fatalf("退避窗口内不应重试烧次数: inject=%v inbox=%+v", eng3.texts, a3.Inbox)
+	}
+	clock = clock.Add(6 * time.Second)
+	a3.checkTurnBudget(s3, 9)
+	if len(eng3.texts) != 2 || eng3.keys[0] == "" || eng3.keys[0] != eng3.keys[1] {
+		t.Fatalf("退避后应同幂等键重试: inject=%v keys=%v", eng3.texts, eng3.keys)
 	}
 	eng3.err = nil
+	clock = clock.Add(16 * time.Second)
 	s3.Usage = &Usage{InputTokens: 1400}
 	a3.checkTurnBudget(s3, 9)
 	if len(eng3.texts) != 3 || len(a3.Inbox) != 1 ||

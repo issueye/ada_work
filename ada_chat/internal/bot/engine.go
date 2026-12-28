@@ -6,6 +6,7 @@ package bot
 import (
 	"context"
 	"io"
+	"strconv"
 
 	"github.com/issueye/ada_go_v2/plugins/provider/control-rpc/client"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
@@ -23,8 +24,13 @@ type engine interface {
 	NewSession(ctx context.Context, cwd, execMode, kind string) (string, error)
 	LoadSession(ctx context.Context, sessionID, cwd string) error
 	ListSessions(ctx context.Context, cwd string) ([]control.SessionInfo, error)
-	PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image, proj app.ModeProjection) (client.TurnResult, error)
+	// PromptWithImages 的 turn 是宿主轮标识(批3):随 prompt
+	// 声明给 agent,带轮注入据此核对不串轮。0 表示未声明
+	// (子会话续聊/收尾轮)。
+	PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image, proj app.ModeProjection, turn int) (client.TurnResult, error)
 	Inject(ctx context.Context, sessionID, text string) error
+	// InjectTurn 带目标轮标识与幂等键注入(批3)。
+	InjectTurn(ctx context.Context, sessionID, text string, turn int, key string) error
 	Cancel(ctx context.Context, sessionID string) error
 	// PluginHealth 拉这个 agent 进程的插件健康快照(plugin.health)。
 	PluginHealth(ctx context.Context) (control.PluginHealthReply, error)
@@ -84,8 +90,12 @@ func (e *rpcEngine) ListSessions(ctx context.Context, cwd string) ([]control.Ses
 	return out, nil
 }
 
-func (e *rpcEngine) PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image, proj app.ModeProjection) (client.TurnResult, error) {
-	return e.cli.PromptMode(ctx, sessionID, text, proj.ExecMode, proj.Kind, controlBriefInfo(proj.Brief), images...)
+func (e *rpcEngine) PromptWithImages(ctx context.Context, sessionID, text string, images []client.Image, proj app.ModeProjection, turn int) (client.TurnResult, error) {
+	turnID := ""
+	if turn != 0 {
+		turnID = strconv.Itoa(turn)
+	}
+	return e.cli.PromptModeTurn(ctx, sessionID, text, proj.ExecMode, proj.Kind, controlBriefInfo(proj.Brief), turnID, images...)
 }
 
 // controlBriefInfo 把 app 契约投影折成 control 层形状;nil 返回 nil。
@@ -112,6 +122,10 @@ func controlBriefInfo(b *app.BriefInfo) *control.BriefInfo {
 
 func (e *rpcEngine) Inject(ctx context.Context, sessionID, text string) error {
 	return e.cli.Inject(ctx, sessionID, text)
+}
+
+func (e *rpcEngine) InjectTurn(ctx context.Context, sessionID, text string, turn int, key string) error {
+	return e.cli.InjectTurn(ctx, sessionID, text, strconv.Itoa(turn), key)
 }
 
 func (e *rpcEngine) Cancel(ctx context.Context, sessionID string) error {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // CostLine 拼会话最近一轮成本一行:token/缓存命中率/费用估算。
@@ -179,6 +180,27 @@ func budgetInjectText(tier, total, budget int) string {
 // 通道真死了也不随每步用量更新无限撞注入。
 const budgetInjectMaxAttempts = 4
 
+// budgetInjectAttempt 是一档注入的重试状态(批3):尝试次数 +
+// 下次可重试时刻。退避防频繁用量更新在通道恢复前烧完封顶
+// 次数——失败后 5s/15s/45s 再试,窗口内的用量更新直接跳过
+// 不计数。
+type budgetInjectAttempt struct {
+	attempts  int
+	nextRetry time.Time
+}
+
+// budgetInjectBackoff 是第 attempts 次失败后的退避时长。
+func budgetInjectBackoff(attempts int) time.Duration {
+	switch attempts {
+	case 1:
+		return 5 * time.Second
+	case 2:
+		return 15 * time.Second
+	default:
+		return 45 * time.Second
+	}
+}
+
 // budgetHintInjected 报告该档是否已注入(过程行标记,重启后
 // 仍在)。
 func budgetHintInjected(s *Session, turn, tier, budget int) bool {
@@ -201,25 +223,42 @@ func budgetHintInjected(s *Session, turn, tier, budget int) bool {
 
 // injectBudgetHint 把分档提示经带轮次的上下文注入通道送进
 // 正在生成的本轮(下一步模型组装时看到),过程里留一条折叠
-// 注入行用户可见。已注入认过程行标记不重复;注入失败只记
-// 尝试次数(封顶 budgetInjectMaxAttempts),后续用量更新
-// 还会重试,不永久放弃该档。本轮不在生成中/已不是最新轮
-// (迟到用量)不注入,更不串到下一轮,返回 false 由调用方
-// 在里程碑里明示,下一轮 preamble 会带预算口径。
+// 注入行用户可见。已注入认过程行标记不重复;注入失败记
+// 尝试次数并退避(批3:5s/15s/45s,封顶
+// budgetInjectMaxAttempts),退避窗口内的用量更新跳过不
+// 计数,后续还会重试,不永久放弃该档。幂等键按会话:轮:档:
+// 预算确定性生成——注入结果歧义(已写入但响应丢失)时重试
+// 同 key 由 agent 侧去重,不重复注入最多四份。本轮不在
+// 生成中/已不是最新轮(迟到用量)不注入,更不串到下一轮,
+// 返回 false 由调用方在里程碑里明示,下一轮 preamble 会带
+// 预算口径。
 func (a *App) injectBudgetHint(s *Session, turn, tier, total, budget int) bool {
 	if budgetHintInjected(s, turn, tier, budget) {
 		return true
 	}
 	key := fmt.Sprintf("%d:%d:%d:%d", s.ID, turn, tier, budget)
-	if a.budgetInjectAttempts[key] >= budgetInjectMaxAttempts {
+	if a.budgetInjectAttempts == nil {
+		a.budgetInjectAttempts = map[string]*budgetInjectAttempt{}
+	}
+	att := a.budgetInjectAttempts[key]
+	if att == nil {
+		att = &budgetInjectAttempt{}
+		a.budgetInjectAttempts[key] = att
+	}
+	if att.attempts >= budgetInjectMaxAttempts {
 		return false
 	}
-	if a.budgetInjectAttempts == nil {
-		a.budgetInjectAttempts = map[string]int{}
+	if a.now().Before(att.nextRetry) {
+		return false
 	}
-	a.budgetInjectAttempts[key]++
-	return a.InsertContextForTurn(s.ID, turn,
-		budgetInjectText(tier, total, budget), "预算") == nil
+	att.attempts++
+	if err := a.InsertContextForTurn(s.ID, turn,
+		budgetInjectText(tier, total, budget), "预算",
+		"budget:"+key); err != nil {
+		att.nextRetry = a.now().Add(budgetInjectBackoff(att.attempts))
+		return false
+	}
+	return true
 }
 
 // checkTurnBudget 在用量更新时检查机器人单轮 token 预算分档:
