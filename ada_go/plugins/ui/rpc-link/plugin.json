@@ -28,7 +28,6 @@
       "host.rpclink.get",
       "host.rpclink.start",
       "host.rpclink.stop"
-    ],
-    "digest": "sha256:323742d9367aa338588771497817da50663d819098e18622468e2291388ccf61"
+    ]
   }
 }

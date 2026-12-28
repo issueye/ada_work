@@ -33,7 +33,6 @@
       "host.indexPanel.closeRoot",
       "host.indexPanel.openCacheDir",
       "host.indexPanel.copyPath"
-    ],
-    "digest": "sha256:5501806777656362877edfeb09dd262287cdf714b5c15a5e2ea1db92c09ed310"
+    ]
   }
 }
