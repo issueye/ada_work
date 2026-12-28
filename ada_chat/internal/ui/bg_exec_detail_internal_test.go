@@ -207,3 +207,218 @@ func TestBgExecDetailStepperAndCells(t *testing.T) {
 	}
 	shotInternal(t, tt, "bg-exec-detail-narrow.png")
 }
+
+// TestProcessEventsOf 守住全量过程结构化事件折算:Parts 顺序、
+// 注入压来源一行、正文 Markdown 全文、思考摘要+字数+展开态、
+// 工具名/参数/状态;无 Parts 退工具清单,空消息无事件。
+func TestProcessEventsOf(t *testing.T) {
+	think := strings.Repeat("思考内容。", 30) + "尾巴标记"
+	msg := &app.Message{
+		Parts: []app.Part{
+			{Kind: app.PartContext, Text: "工具索引",
+				Detail: "【工具索引】\n以下工具按需加载。"},
+			{Kind: app.PartText,
+				Text: "先查**全部技能**，再复查。\n\n第二段正文。"},
+			{Kind: app.PartTool, ToolID: "t1"},
+			{Kind: app.PartReasoning, Text: think},
+			{Kind: app.PartContext, Text: "预算"},
+			{Kind: app.PartTool, ToolID: "t2"},
+			{Kind: app.PartText, Text: "  "},
+			{Kind: app.PartReasoning, Text: ""},
+		},
+		Tools: []*app.ToolCall{
+			{ID: "t1", Name: "skill_list", State: app.ToolDone,
+				Args: `{"title":"查找美化相关技能"}`},
+			{ID: "t2", Name: "run_shell", State: app.ToolFailed,
+				Args: `{"command":"go test ./..."}`},
+		},
+	}
+	events := processEventsOf(msg, func(idx int) bool { return idx == 3 })
+	wantKinds := []int{procKindInject, procKindText, procKindTool,
+		procKindThink, procKindInject, procKindTool}
+	if len(events) != len(wantKinds) {
+		t.Fatalf("事件数: %+v", events)
+	}
+	for i, kind := range wantKinds {
+		if events[i].Kind != kind || events[i].Idx != i {
+			t.Fatalf("事件 %d 顺序/下标: %+v", i, events[i])
+		}
+	}
+	if events[0].Text != "工具索引" || events[4].Text != "预算" {
+		t.Fatalf("注入应压来源一行: %+v", events)
+	}
+	if !strings.Contains(events[1].Text, "**全部技能**") ||
+		!strings.Contains(events[1].Text, "第二段正文。") {
+		t.Fatalf("正文应保留 Markdown 全文: %q", events[1].Text)
+	}
+	th := events[3]
+	if th.Runes != len([]rune(think)) || !th.Open ||
+		strings.Contains(th.Summary, "尾巴标记") ||
+		!strings.HasSuffix(th.Summary, "…") || th.Text != think {
+		t.Fatalf("思考摘要/字数/展开态: %+v", th)
+	}
+	if events[2].Name != "skill_list" ||
+		!strings.Contains(events[2].Param, "查找美化相关技能") ||
+		events[2].State != int(app.ToolDone) ||
+		events[5].State != int(app.ToolFailed) {
+		t.Fatalf("工具事件: %+v / %+v", events[2], events[5])
+	}
+	// 无 Parts 退工具清单;空来源注入标用户上下文;空消息无事件。
+	fallback := processEventsOf(&app.Message{Tools: msg.Tools}, nil)
+	if len(fallback) != 2 || fallback[0].Kind != procKindTool {
+		t.Fatalf("无 Parts 应退工具清单: %+v", fallback)
+	}
+	anon := processEventsOf(&app.Message{Parts: []app.Part{
+		{Kind: app.PartContext, Detail: "补充"},
+	}}, nil)
+	if len(anon) != 1 || anon[0].Text != "用户上下文" {
+		t.Fatalf("空来源注入: %+v", anon)
+	}
+	if got := processEventsOf(&app.Message{}, nil); len(got) != 0 {
+		t.Fatalf("空消息不应编造事件: %+v", got)
+	}
+}
+
+// TestBgExecProcessTimeline 守住详情全量过程时间线:段头步数+
+// 筛选 chips、类型标签、注入一行、正文 Markdown、思考默认
+// 折叠摘要+字数点开全文、工具一行状态右对齐、筛选只隐行、
+// 窄窗单列 chips 保留。
+func TestBgExecProcessTimeline(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	think := strings.Repeat("思考内容。", 30) + "尾巴标记"
+	turn := &app.Message{
+		ID: 3, Role: app.RoleAssistant, At: now,
+		ExecMode: app.ExecModeRobot, Elapsed: 37 * time.Second,
+		Report: &app.ExecReport{Conclusion: "已查完。"},
+		Parts: []app.Part{
+			{Kind: app.PartContext, Text: "工具索引",
+				Detail: "【工具索引】\n以下工具按需加载。"},
+			{Kind: app.PartText,
+				Text: "先查**全部技能**，再按关键词复查。\n\n第二段正文。"},
+			{Kind: app.PartTool, ToolID: "t1"},
+			{Kind: app.PartReasoning, Text: think},
+			{Kind: app.PartContext, Text: "预算"},
+			{Kind: app.PartTool, ToolID: "t2"},
+		},
+		Tools: []*app.ToolCall{
+			{ID: "t1", Name: "skill_list", State: app.ToolDone,
+				Args: `{"title":"查找美化相关技能"}`},
+			{ID: "t2", Name: "run_shell", State: app.ToolFailed,
+				Args: `{"command":"go test ./..."}`},
+		},
+	}
+	plain := &app.Message{
+		ID: 5, Role: app.RoleAssistant, At: now,
+		ExecMode: app.ExecModeRobot,
+		Report:   &app.ExecReport{Conclusion: "只有正文。"},
+		Parts: []app.Part{
+			{Kind: app.PartText, Text: "只有正文的一轮。"},
+		},
+	}
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir(), Icon: "bot"}},
+		ActiveID: 1,
+		Sessions: []*app.Session{{
+			ID: 1, BotID: 1, Title: "任务", Kind: app.SessionKindMain,
+			ExecMode: app.ExecModeRobot, Updated: now,
+			Messages: []*app.Message{
+				{ID: 2, Role: app.RoleUser, Text: "查找技能", At: now},
+				turn,
+				{ID: 4, Role: app.RoleUser, Text: "继续", At: now},
+				plain,
+			},
+		}},
+	}
+	a.Prefs.Onboarded = true
+	u := New(a)
+	u.openBgExec(a.Sessions[0], turn)
+	tt := hostui.NewTester(u.Root(), 1280, 900)
+	tt.Frame()
+	dialogFrame(tt)
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"全量过程", "6 步", "全部", "注入", "正文", "思考", "工具",
+		"工具索引", "预算", "全部技能", "第二段正文。",
+		"skill_list", "查找美化相关技能", "已完成", "失败",
+		fmt.Sprintf("%d 字", len([]rune(think))), "展开 ›",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("时间线应显示 %q: %q", want, texts)
+		}
+	}
+	for _, banned := range []string{"尾巴标记", "正文：", "思考：", "上下文注入："} {
+		if strings.Contains(texts, banned) {
+			t.Fatalf("时间线不应出现 %q(思考未展开/旧拼串): %q",
+				banned, texts)
+		}
+	}
+	shotInternal(t, tt, "bg-exec-timeline-wide.png")
+	// 展开思考看全文,再收起。
+	if err := tt.Click("展开思考 4"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if texts = strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "尾巴标记") ||
+		!strings.Contains(texts, "收起 ›") {
+		t.Fatalf("展开思考应显全文: %q", texts)
+	}
+	shotInternal(t, tt, "bg-exec-timeline-think-open.png")
+	if err := tt.Click("收起思考 4"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "尾巴标记") {
+		t.Fatal("收起思考应隐全文")
+	}
+	// 筛选工具:正文/注入/思考行隐去,步数不变;切回全部恢复。
+	if err := tt.Click("全量过程筛选·工具"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if strings.Contains(texts, "全部技能") ||
+		strings.Contains(texts, "工具索引") ||
+		!strings.Contains(texts, "skill_list") ||
+		!strings.Contains(texts, "6 步") {
+		t.Fatalf("筛选工具后: %q", texts)
+	}
+	if err := tt.Click("全量过程筛选·全部"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "工具索引") {
+		t.Fatal("切回全部应恢复注入行")
+	}
+	// 无该类记录时明示,不留空段。
+	u.openBgExec(a.Sessions[0], plain)
+	tt.Frame()
+	dialogFrame(tt)
+	if err := tt.Click("全量过程筛选·思考"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"),
+		"本轮没有思考记录。") {
+		t.Fatalf("筛选无记录应明示: %v", tt.Texts())
+	}
+	// 窄窗单列:时间线全宽在右栏段之前,chips 保留。
+	u.openBgExec(a.Sessions[0], turn)
+	tt.Resize(700, 900)
+	tt.Frame()
+	dialogFrame(tt)
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"全量过程", "6 步", "全部", "工具索引", "全部技能",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("窄窗时间线应显示 %q: %q", want, texts)
+		}
+	}
+	proc, okP := tt.Find("全量过程")
+	tools, okT := tt.Find("最近工具 · 共 2")
+	if !okP || !okT || tools.Y <= proc.Y {
+		t.Fatalf("窄窗应单列堆叠 proc=%+v tools=%+v", proc, tools)
+	}
+	shotInternal(t, tt, "bg-exec-timeline-narrow.png")
+}

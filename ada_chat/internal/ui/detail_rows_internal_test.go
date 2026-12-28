@@ -194,8 +194,8 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 			t.Fatalf("详情应显示 %q: %v", want, tt.Texts())
 		}
 	}
-	// 工具默认最近 3 行:最早一条摘要节点不占屏(全量过程段
-	// 整行含该串,故按独立节点计数),展开全部后出现。
+	// 工具默认最近 3 行:最早一条摘要只在全量过程时间线出现
+	// 1 处(参数独立节点),右栏展开全部后共 2 处。
 	countNode := func(text string) int {
 		n := 0
 		for _, s := range tt.Texts() {
@@ -205,15 +205,15 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 		}
 		return n
 	}
-	if countNode("检查模板可用性") != 0 {
-		t.Fatal("工具默认应只显最近 3 行")
+	if countNode("检查模板可用性") != 1 {
+		t.Fatal("工具默认应只显最近 3 行(摘要仅时间线 1 处)")
 	}
 	if err := tt.Click("最近工具 · 共 4展开全部 ›"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if countNode("检查模板可用性") != 1 {
-		t.Fatal("展开全部后应显全部工具行")
+	if countNode("检查模板可用性") != 2 {
+		t.Fatal("展开全部后应显全部工具行(时间线+右栏)")
 	}
 	// 任务图预期默认折叠,展开后可见。
 	if tt.HasText("预期：后端今年工作分析清单") {

@@ -3,7 +3,7 @@ package ui
 // 详情弹窗真保留式(批1):壳走 modalPush(Tall 80%),正文
 // retained 自绘。头部「详情」打开,顶部轮次选择器可切换
 // 本会话各轮;左先回复/契约/计划或汇报体(结论/待办/核对
-// 验证折叠/改动产物风险/插件段/用量)/全量过程/回顾,右
+// 验证折叠/改动产物风险/插件段/用量)/全量过程时间线/回顾,右
 // 工具流水/成本/任务图/子任务/运行记录/统一继续。折叠开合
 // 真相在宿主 reportOpen,动作回调宿主(切换轮次只改 bgTurn,
 // 停止本轮/查看子会话先关弹窗再开抽屉/继续)。
@@ -77,10 +77,13 @@ type bgExecSnapshot struct {
 	PrevMsgID       int
 	NextMsgID       int
 	Ack             string
-	// ProcessLines 是全量过程(思考/中间正文/工具按真实顺序),
-	// ReviewLines 是回顾结果;数据不可得时明示一行,不留空段。
-	ProcessLines []string
-	ReviewLines  []string
+	// Process 是全量过程时间线结构化事件(注入/正文/思考/工具
+	// 按 Parts 真实顺序),ProcessFilter 是段头筛选(0 全部,
+	// 其余与事件 Kind 同值);ReviewLines 是回顾结果。过程无
+	// 记录时段内明示一行,不留空段。
+	Process       []bgProcessEvent
+	ProcessFilter int
+	ReviewLines   []string
 
 	Brief       []briefRowSnap
 	PlanTitle   string
@@ -256,7 +259,10 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 	parts = append(parts, fmt.Sprintf("%d 个工具", len(msg.Tools)))
 	snap.Meta = strings.Join(parts, " · ")
 	snap.Ack = strings.TrimSpace(msg.Ack)
-	snap.ProcessLines = processLinesOf(msg)
+	snap.Process = processEventsOf(msg, func(idx int) bool {
+		return u.bgOpen(msg, processThinkKey(idx))
+	})
+	snap.ProcessFilter = u.bgProcessFilter(msg)
 	snap.ReviewLines = reviewLinesOf(msg)
 	// 步进器:全轮次清单进下拉,状态条只画当前附近 24 轮。
 	turns := detailTurns(sess)
@@ -560,67 +566,127 @@ func (u *UI) bgExecRunLines(sess *app.Session, msg *app.Message,
 	return summary, lines, runFiles
 }
 
-// processLinesOf 折算全量过程:按 Parts 真实顺序列思考/中间
-// 正文/工具/上下文注入(各截断一行);无 Parts 退回工具清单;
-// 都没有明示无记录。思考全文只在此处与 AGENT 对话区可见。
-func processLinesOf(msg *app.Message) []string {
-	var lines []string
-	clip := func(text string) string {
-		return app.Clip(strings.Join(strings.Fields(text), " "), 160)
+// 全量过程时间线事件类型:筛选值与 Kind 同值(0 全部),
+// 段头 chips 顺序 全部/正文/思考/工具/注入。
+const (
+	procFilterAll = iota
+	procKindText
+	procKindThink
+	procKindTool
+	procKindInject
+)
+
+var procFilterLabels = []string{"全部", "正文", "思考", "工具", "注入"}
+
+// bgProcessEvent 是全量过程一枚结构化事件行(替代纯文本拼串):
+// 注入 Text 是来源标签压一行;正文 Text 是 Markdown 全文;
+// 思考 Text 是全文、Summary 一行摘要、Runes 字数、Open 展开态;
+// 工具 Name/Param/State 一行(用时在右栏最近工具,不重复)。
+// Idx 是 Parts 下标(无 Parts 退工具清单时为工具序号),作行键
+// 与思考展开键,流式追加不漂移。
+type bgProcessEvent struct {
+	Idx     int
+	Kind    int
+	Text    string
+	Summary string
+	Runes   int
+	Open    bool
+	Name    string
+	Param   string
+	State   int
+}
+
+func processThinkKey(idx int) string {
+	return fmt.Sprintf("process-think-%d", idx)
+}
+
+// bgProcessFilter 读段头筛选(与折叠共用 reportOpen,每类一键
+// 互斥,全关=全部);bgSetProcessFilter 供 chips 回调切换。
+func (u *UI) bgProcessFilter(msg *app.Message) int {
+	for kind := procKindText; kind <= procKindInject; kind++ {
+		if u.bgOpen(msg, fmt.Sprintf("process-filter-%d", kind)) {
+			return kind
+		}
 	}
+	return procFilterAll
+}
+
+func (u *UI) bgSetProcessFilter(kind int) {
+	if u.reportOpen == nil {
+		u.reportOpen = map[string]bool{}
+	}
+	for k := procKindText; k <= procKindInject; k++ {
+		key := fmt.Sprintf("%d:process-filter-%d", u.bgTurn, k)
+		if k == kind {
+			u.reportOpen[key] = true
+		} else {
+			delete(u.reportOpen, key)
+		}
+	}
+}
+
+// processEventsOf 折算全量过程:按 Parts 真实顺序出结构化
+// 事件;无 Parts(或 Parts 全空)退回工具清单;都没有返回空,
+// 段内明示无记录。思考全文只在此处与 AGENT 对话区可见。
+func processEventsOf(msg *app.Message,
+	thinkOpen func(idx int) bool) []bgProcessEvent {
 	toolByID := map[string]*app.ToolCall{}
 	for _, c := range msg.Tools {
 		if c != nil {
 			toolByID[c.ID] = c
 		}
 	}
-	for _, part := range msg.Parts {
+	toolEvent := func(idx int, c *app.ToolCall) bgProcessEvent {
+		return bgProcessEvent{
+			Idx: idx, Kind: procKindTool, Name: c.Name,
+			Param: toolParamLine(c), State: int(c.State),
+		}
+	}
+	var events []bgProcessEvent
+	for i, part := range msg.Parts {
 		switch part.Kind {
 		case app.PartReasoning:
-			if t := clip(part.Text); t != "" {
-				lines = append(lines, "思考："+t)
+			text := strings.TrimSpace(part.Text)
+			if text == "" {
+				continue
 			}
+			ev := bgProcessEvent{
+				Idx: i, Kind: procKindThink, Text: text,
+				Summary: app.Clip(text, 72),
+				Runes:   len([]rune(text)),
+			}
+			if thinkOpen != nil {
+				ev.Open = thinkOpen(i)
+			}
+			events = append(events, ev)
 		case app.PartText:
-			if t := clip(part.Text); t != "" {
-				lines = append(lines, "正文："+t)
+			if text := strings.TrimSpace(part.Text); text != "" {
+				events = append(events, bgProcessEvent{
+					Idx: i, Kind: procKindText, Text: text,
+				})
 			}
 		case app.PartContext:
-			lines = append(lines, "上下文注入："+clip(part.Text))
+			label := strings.TrimSpace(part.Text)
+			if label == "" {
+				label = "用户上下文"
+			}
+			events = append(events, bgProcessEvent{
+				Idx: i, Kind: procKindInject, Text: label,
+			})
 		case app.PartTool:
 			if c := toolByID[part.ToolID]; c != nil {
-				lines = append(lines, toolProcessLine(c))
+				events = append(events, toolEvent(i, c))
 			}
 		}
 	}
-	if len(lines) == 0 {
-		for _, c := range msg.Tools {
+	if len(events) == 0 {
+		for i, c := range msg.Tools {
 			if c != nil {
-				lines = append(lines, toolProcessLine(c))
+				events = append(events, toolEvent(i, c))
 			}
 		}
 	}
-	if len(lines) == 0 {
-		lines = append(lines, "本轮没有过程记录（无思考、工具或中间正文）。")
-	}
-	return lines
-}
-
-func toolProcessLine(c *app.ToolCall) string {
-	state := "已完成"
-	switch c.State {
-	case app.ToolRunning:
-		state = "运行中"
-	case app.ToolFailed:
-		state = "失败"
-	}
-	line := "工具 " + c.Name + " · " + state
-	if param := toolParamLine(c); param != "" {
-		line += " · " + app.Clip(param, 100)
-	}
-	if took := toolTook(c); took != "" {
-		line += " · " + took
-	}
-	return line
+	return events
 }
 
 // reviewLinesOf 折算回顾段:有结果报记住/生成技能/理由,
@@ -782,6 +848,400 @@ func (br *bgExecBridge) sectionView(title string, lines func(*bgExecSnapshot) []
 	})
 }
 
+// processView 是全量过程时间线(设计稿):段头标题+步数+
+// 类型筛选 chips,下发丝线;事件行竖线串步序,类型标签
+// 分层(注入灰/正文靛蓝/思考琥珀/工具中性)。窄窗同单列
+// 全宽,chips 保留同行。筛选只隐行不改步数(总步数恒定)。
+func (br *bgExecBridge) processView(u *UI) {
+	tk := br.Tk
+	ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill),
+		s.Justify(s.Start)).Children(func() {
+		ui.DynamicOn(func() string {
+			v := br.Snap.Get()
+			if v == nil {
+				return ""
+			}
+			return fmt.Sprintf("%d|%d", v.ProcessFilter, len(v.Process))
+		}, func(string) {
+			v := br.snap()
+			if v == nil {
+				return
+			}
+			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+				s.Width(s.Fill)).Children(func() {
+				ui.Text("全量过程").Style(s.FontSize(13),
+					s.FontWeight(s.Weight(600)), s.SingleLine(true),
+					s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.Text
+					}))
+				ui.Text(fmt.Sprintf("%d 步", len(v.Process))).Style(
+					s.FontSize(fontCaption), s.SingleLine(true),
+					s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+				ui.Box().Style(s.Grow(1), s.MinWidth(0))
+				if len(v.Process) > 0 {
+					for kind, label := range procFilterLabels {
+						br.processFilterChip(u, kind, label,
+							v.ProcessFilter == kind)
+					}
+				}
+			})
+		})
+		rkit.Divider(tk)
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && len(v.Process) == 0
+		}, func() {
+			ui.Text("本轮没有过程记录（无思考、工具或中间正文）。").Style(
+				s.FontSize(13), s.LineHeight(1.5),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+		})
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			if v == nil || v.ProcessFilter == procFilterAll {
+				return false
+			}
+			for _, ev := range v.Process {
+				if ev.Kind == v.ProcessFilter {
+					return false
+				}
+			}
+			return len(v.Process) > 0
+		}, func() {
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil &&
+					v.ProcessFilter >= procKindText &&
+					v.ProcessFilter <= procKindInject {
+					return "本轮没有" +
+						procFilterLabels[v.ProcessFilter] + "记录。"
+				}
+				return ""
+			}).Style(s.FontSize(13), s.LineHeight(1.5),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+		})
+		type procRow struct {
+			Ev    bgProcessEvent
+			First bool
+			Last  bool
+		}
+		ui.Column().Style(s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			ui.For(func() []procRow {
+				v := br.Snap.Get()
+				if v == nil {
+					return nil
+				}
+				var rows []procRow
+				for _, ev := range v.Process {
+					if v.ProcessFilter == procFilterAll ||
+						ev.Kind == v.ProcessFilter {
+						rows = append(rows, procRow{Ev: ev})
+					}
+				}
+				if len(rows) > 0 {
+					rows[0].First = true
+					rows[len(rows)-1].Last = true
+				}
+				return rows
+			}, func(r procRow) int { return r.Ev.Idx },
+				func(r procRow) {
+					ui.DynamicOn(func() string {
+						v := br.Snap.Get()
+						if v == nil {
+							return ""
+						}
+						for _, ev := range v.Process {
+							if ev.Idx == r.Ev.Idx {
+								return fmt.Sprintf("%+v|%v|%v", ev, r.First, r.Last)
+							}
+						}
+						return ""
+					}, func(string) {
+						v := br.snap()
+						if v == nil {
+							return
+						}
+						for _, ev := range v.Process {
+							if ev.Idx == r.Ev.Idx {
+								br.processEventRow(u, ev, r.First, r.Last)
+								return
+							}
+						}
+					})
+				})
+		})
+	})
+}
+
+// processFilterChip 是段头一枚筛选 chip:选中靛蓝底靛蓝字,
+// 未选描边灰字;label 带段名前缀防与类型标签同名冲突。
+func (br *bgExecBridge) processFilterChip(u *UI, kind int,
+	label string, selected bool) {
+	tk := br.Tk
+	ui.ButtonBase().Label("全量过程筛选·"+label).OnClick(func() {
+		u.bgSetProcessFilter(kind)
+		br.inv()
+	}).Style(
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Justify(s.Center), s.NoShrink(true), s.Radius(6),
+		s.Padding(style.Pad(spaceSM, space10)),
+		s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			if selected {
+				return s.Of(s.Background(t.PrimaryFillQuaternary),
+					s.TextColor(t.PrimaryText))
+			}
+			return s.Of(
+				s.BorderWidth(style.Pad(1)),
+				s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid),
+				s.TextColor(t.TextSecondary),
+				s.Hover(s.Background(t.PrimaryFillQuaternary)))
+		}),
+	).Children(func() {
+		ui.Text(label).Style(s.FontSize(fontCaption),
+			s.SingleLine(true))
+	})
+}
+
+// processTag 是事件行类型标签:小圆角底+11px 字,色调按类
+// (注入灰/正文靛蓝/思考琥珀/工具中性)。
+func (br *bgExecBridge) processTag(kind int) {
+	tk := br.Tk
+	ui.Row().Style(s.NoShrink(true), s.Radius(4),
+		s.Padding(style.Pad(spaceXS, spaceMD)),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			bg := t.FillTertiary
+			switch kind {
+			case procKindText:
+				bg = t.PrimaryFillQuaternary
+			case procKindThink:
+				bg = t.WarningBg
+			}
+			return s.Background(bg)
+		})).Children(func() {
+		ui.Text(procFilterLabels[kind]).Style(s.FontSize(11),
+			s.SingleLine(true), s.NoShrink(true),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				fg := t.TextSecondary
+				switch kind {
+				case procKindText:
+					fg = t.PrimaryText
+				case procKindThink:
+					fg = t.WarningText
+				case procKindTool:
+					fg = t.Text
+				}
+				return s.TextColor(fg)
+			}))
+	})
+}
+
+// processDotTone 是时间线点色:正文靛蓝/思考琥珀/注入灰/
+// 工具中性深(失败红、运行中琥珀,与状态字同口径)。
+func processDotTone(ev bgProcessEvent) int {
+	switch ev.Kind {
+	case procKindText:
+		return rowTonePrimary
+	case procKindThink:
+		return rowToneAmber
+	case procKindTool:
+		switch app.ToolState(ev.State) {
+		case app.ToolFailed:
+			return rowToneError
+		case app.ToolRunning:
+			return rowToneAmber
+		}
+		return -1 // 中性深点,非 rowTone 档
+	}
+	return rowToneGray
+}
+
+// processEventRow 画一枚时间线事件:左竖线 rail(点+线段,
+// 末行无线)+类型标签+内容。注入压一行 muted;正文 Markdown
+// 段落;思考默认折叠一行摘要+字数+展开,展开左竖线缩进
+// 全文;工具一行名加粗+参数 muted+状态右对齐。
+func (br *bgExecBridge) processEventRow(u *UI, ev bgProcessEvent,
+	first, last bool) {
+	tk := br.Tk
+	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Stretch),
+		s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(14), s.NoShrink(true),
+			s.Align(s.Center), s.Justify(s.Start)).Children(func() {
+			if !first {
+				ui.Box().Style(s.Width(1), s.Height(9),
+					s.NoShrink(true),
+					rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+						return t.BorderSecondary
+					}))
+			}
+			dotTop := float32(0)
+			if first {
+				dotTop = 9
+			}
+			ui.Box().Style(s.Margin(style.Pad(dotTop, 0, 0, 0))).
+				Children(func() {
+					if tone := processDotTone(ev); tone >= 0 {
+						rowDot(tk, tone)
+					} else {
+						ui.Box().Style(s.Width(6), s.Height(6),
+							s.Radius(3), s.NoShrink(true),
+							rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+								return t.Text
+							}))
+					}
+				})
+			if !last {
+				ui.Box().Style(s.Width(1), s.Grow(1),
+					s.Margin(style.Pad(spaceSM, 0, 0, 0)),
+					rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+						return t.BorderSecondary
+					}))
+			}
+		})
+		ui.Box().Style(s.Margin(style.Pad(5, 0, 0, 0)),
+			s.NoShrink(true)).Children(func() {
+			br.processTag(ev.Kind)
+		})
+		ui.Column().Style(s.Grow(1), s.MinWidth(0),
+			s.PaddingY(spaceSM), s.Justify(s.Start)).Children(func() {
+			switch ev.Kind {
+			case procKindInject:
+				ui.Text(ev.Text).Style(s.FontSize(13),
+					s.SingleLine(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
+			case procKindText:
+				markdownRetained(tk, ev.Text, markdownProps{
+					Variant: markdownChat, FontSize: 13,
+				})
+			case procKindThink:
+				br.processThinkBody(u, ev)
+			case procKindTool:
+				ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
+					s.Width(s.Fill)).Children(func() {
+					ui.Text(ev.Name).Style(s.FontSize(13),
+						s.FontWeight(s.Weight(600)),
+						s.SingleLine(true), s.NoShrink(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.Text
+						}))
+					ui.Text(ev.Param).Style(s.FontSize(13),
+						s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+					br.processToolState(ev)
+				})
+			}
+		})
+	})
+}
+
+// processThinkBody 是思考行体:折叠态整行可点(摘要省略+
+// 字数+展开 ›),展开态收起 › 右对齐+左竖线缩进全文。
+func (br *bgExecBridge) processThinkBody(u *UI, ev bgProcessEvent) {
+	tk := br.Tk
+	toggle := func() {
+		u.bgToggle(processThinkKey(ev.Idx))
+		br.inv()
+	}
+	if !ev.Open {
+		ui.ButtonBase().Label(fmt.Sprintf("展开思考 %d", ev.Idx+1)).
+			OnClick(toggle).Style(
+			s.Width(s.Fill), s.Direction(s.Horizontal),
+			s.Align(s.Center), s.Gap(spaceLG),
+			s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Hover(s.Of(
+					s.Background(t.PrimaryFillQuaternary),
+					s.Radius(6)))
+			}),
+		).Children(func() {
+			ui.Text(ev.Summary).Style(s.FontSize(13),
+				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+			ui.Text(fmt.Sprintf("%d 字", ev.Runes)).Style(
+				s.FontSize(fontCaption), s.SingleLine(true),
+				s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+			ui.Text("展开 ›").Style(s.FontSize(fontCaption),
+				s.SingleLine(true), s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+		})
+		return
+	}
+	ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill),
+		s.Justify(s.Start)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End),
+			s.Align(s.Center)).Children(func() {
+			textAction(tk, fmt.Sprintf("收起思考 %d", ev.Idx+1),
+				"收起 ›", toggle)
+		})
+		ui.Box().Style(s.Width(s.Fill),
+			s.Padding(style.Pad(0, 0, 0, spaceXL)),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(
+					s.BorderWidth(style.Pad(0, 0, 0, 1)),
+					s.BorderColor(t.WarningBorder),
+					s.BorderStyle(s.Solid))
+			})).Children(func() {
+			ui.Text(ev.Text).Style(s.FontSize(13),
+				s.LineHeight(1.55),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+		})
+	})
+}
+
+// processToolState 是时间线工具状态右对齐字:已完成绿/
+// 失败红/运行中琥珀+转圈(设计稿脚注口径)。
+func (br *bgExecBridge) processToolState(ev bgProcessEvent) {
+	tk := br.Tk
+	switch app.ToolState(ev.State) {
+	case app.ToolRunning:
+		ui.Spinner().Style(s.Width(11), s.Height(11),
+			s.NoShrink(true))
+		ui.Text("运行中").Style(s.FontSize(fontCaption),
+			s.SingleLine(true), s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.WarningText
+			}))
+	case app.ToolFailed:
+		ui.Text("失败").Style(s.FontSize(fontCaption),
+			s.SingleLine(true), s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.ErrorText
+			}))
+	default:
+		ui.Text("已完成").Style(s.FontSize(fontCaption),
+			s.SingleLine(true), s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.SuccessText
+			}))
+	}
+}
+
 // leftView 是左栏:先回复/契约行式/计划步骤行式(执行中)或
 // 汇报体/全量过程/回顾。narrow 时计划改折叠行。
 func (br *bgExecBridge) leftView(u *UI, narrow bool) {
@@ -871,9 +1331,7 @@ func (br *bgExecBridge) leftView(u *UI, narrow bool) {
 		v := br.Snap.Get()
 		return v != nil && !v.Streaming
 	}, func() { br.reportView(u) })
-	br.sectionView("全量过程", func(v *bgExecSnapshot) []string {
-		return v.ProcessLines
-	})
+	br.processView(u)
 	br.sectionView("回顾", func(v *bgExecSnapshot) []string {
 		return v.ReviewLines
 	})
