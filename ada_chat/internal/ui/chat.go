@@ -97,6 +97,15 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 	if bot != nil {
 		snap.Actions = append(snap.Actions, headerActionSnap{Key: "board", Label: "看板"})
 	}
+	// 子代理(批2):有子代理才展示,计数口径明示(活跃/总数),
+	// 点击开关右侧面板(窄窗底部 sheet)。
+	if label, tip, show := subagentHeaderLabel(subagentCounts(
+		subagentViewsOf(s, time.Now()))); show {
+		snap.Actions = append(snap.Actions, headerActionSnap{
+			Key: "subagents", Label: label, Tip: tip,
+			Selected: u.subPanelOpen,
+		})
+	}
 	if s.Todo != nil {
 		if done, total := s.Todo.Counts(); total > 0 {
 			snap.Actions = append(snap.Actions, headerActionSnap{
@@ -148,6 +157,11 @@ func (u *UI) chatHeaderAction(key string) {
 	case "board":
 		if bot := u.botForSession(s); bot != nil {
 			u.openBotBoard(bot.ID)
+		}
+	case "subagents":
+		u.subPanelOpen = !u.subPanelOpen
+		if !u.subPanelOpen {
+			u.subPanelSendKey = ""
 		}
 	case "todo":
 		u.todoOverlayOpen = !u.todoOverlayOpen

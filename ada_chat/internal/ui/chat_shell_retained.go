@@ -5,7 +5,8 @@ package ui
 // 回到底部浮钮。任务/能力入口只在头部(批1 去右轨重复,右侧
 // 留给批2 子代理面板)。标题栏/消息流/输入区各自的
 // retained 视图直接挂进本骨架,不再各自经 宿主挂载 挂载;
-// 宿主帧只折算各桥快照并挂本骨架一处。
+// 宿主帧只折算各桥快照并挂本骨架一处。批2 子代理面板宽窗
+// 停靠列挂在本骨架 Row 第三列,窄窗走覆盖 sheet。
 
 import (
 	"math"
@@ -52,8 +53,10 @@ type chatShellSnapshot struct {
 	TodoOverlay   bool
 	OverlaySlot   string
 	WorkbenchOpen bool
-	WorkbenchFile string
-	Workbench     []workbenchFileSnap
+	// SubPanelDocked 是子代理面板宽窗停靠列开合(批2)。
+	SubPanelDocked bool
+	WorkbenchFile  string
+	Workbench      []workbenchFileSnap
 }
 
 type chatShellBridge struct {
@@ -90,11 +93,14 @@ func (br *chatShellBridge) snap() *chatShellSnapshot {
 func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	br := u.chatShellBridge()
 	br.hostCtx = c
+	winW, _ := c.Size()
 	snap := &chatShellSnapshot{
 		SidebarOpen: u.sidebarOpen,
 		CreateLabel: u.createButtonLabel(),
 		ScrollAway:  u.scrollAway,
 		TodoOverlay: u.todoOverlayOpen,
+		// 宽窗停靠、窄窗底部 sheet(覆盖层),同一开合状态。
+		SubPanelDocked: u.subPanelOpen && winW >= subPanelNarrowBelow,
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasSession = true
@@ -203,6 +209,12 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 				br.workbenchRetained(u, tk)
 			})
 			u.composerBridge().view(u)
+		})
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.SubPanelDocked
+		}, func() {
+			u.subPanelBridge().dockView(u)
 		})
 	})
 }

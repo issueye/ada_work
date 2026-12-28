@@ -85,7 +85,9 @@ func (u *UI) build(c *hostui.Context) {
 		for _, key := range modalKeys {
 			u.modalMount(key)
 		}
+		// 子代理面板在抽屉之下(详情开抽屉,关抽屉回面板);
 		// 子代理/插件抽屉与左侧插件托盘常驻(滑入动画靠 Animated)。
+		absoluteMount(func() { u.subPanelBridge().panelView(u) })
 		absoluteMount(func() { u.subagentBridge().drawerView(u) })
 		absoluteMount(func() { u.pluginTrayBridge().drawerView(u) })
 		absoluteMount(func() {

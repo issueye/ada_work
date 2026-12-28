@@ -94,7 +94,10 @@ type messageSnap struct {
 	Ack         string
 	BubbleLines []string
 	StatusLabel string
-	Report      *reportSnap
+	// HasSubs 表示本轮有子代理:状态行点击开子代理面板
+	// (批2),无子代理仍开详情弹窗。
+	HasSubs bool
+	Report  *reportSnap
 	// NoticeLabel 是机器人轮次失败/无产出的极简一行(详情在
 	// 头部「详情」弹窗);正常完成为空。
 	NoticeLabel string
@@ -297,6 +300,7 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 		row.BubbleLines = u.robotBubbleLines(m)
 		if m.Streaming {
 			row.StatusLabel = robotStatusLabel(sess, m)
+			row.HasSubs = len(subagentViewsOfMessage(sess.ID, m, time.Now())) > 0
 		} else if m.Report != nil {
 			row.Report = u.reportSnapOf(m)
 		} else {

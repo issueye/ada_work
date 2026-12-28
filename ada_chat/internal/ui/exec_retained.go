@@ -128,8 +128,8 @@ func (br *transcriptBridge) reportFoldRetained(u *UI, msgID int, f *foldSnap) {
 // robotAssistantRetained 画机器人模式轮次(批1 极简):执行中
 // 先回复+冒泡+状态一行;完成后只结论+待办+风险(+失败一行)。
 // 先回复折叠行/汇报卡头/查看过程已整删,全量在详情弹窗。
-// 批2/3 接口:子代理/后台状态行即 robotStatusRowRetained,
-// 数据在 messageSnap.StatusLabel,点击开详情弹窗。
+// 子代理/后台状态行即 robotStatusRowRetained,数据在
+// messageSnap.StatusLabel,点击开子代理面板(无子代理开详情)。
 func (br *transcriptBridge) robotAssistantRetained(u *UI, row messageSnap) {
 	tk := br.Tk
 	if row.Streaming && row.Ack != "" {
@@ -217,12 +217,20 @@ func (br *transcriptBridge) robotConclusionRetained(row messageSnap) {
 }
 
 // robotStatusRowRetained 是执行中状态行:状态点+一行状态+
-// 「查看 ›」,整行可点打开详情弹窗(批2 子代理面板将接管
-// 点击目标,行位置与 StatusLabel 口径保持不变)。
+// 「查看 ›」,整行可点——本轮有子代理开子代理面板(批2),
+// 无子代理开详情弹窗;行位置与 StatusLabel 口径不变。
 func (br *transcriptBridge) robotStatusRowRetained(u *UI, row messageSnap) {
 	tk := br.Tk
-	ui.ButtonBase().Label("查看后台执行").OnClick(func() {
-		u.openBgExecForMessage(row.ID)
+	label := "查看后台执行"
+	if row.HasSubs {
+		label = "查看子代理"
+	}
+	ui.ButtonBase().Label(label).OnClick(func() {
+		if row.HasSubs {
+			u.subPanelOpen = true
+		} else {
+			u.openBgExecForMessage(row.ID)
+		}
 		br.inv()
 	}).Style(
 		s.Width(s.Fill), s.Gap(spaceLG), s.Radius(6),

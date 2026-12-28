@@ -186,6 +186,13 @@ type UI struct {
 	subagentSessionID int
 	subagentTurn      int
 	subagentToolID    string
+	// subPanelOpen 是子代理面板(批2,宽窗右侧/窄窗底部
+	// sheet);subPanelSendKey 是行内续聊展开的那条投影 Key,
+	// subPanelDraft 是其草稿。面板跟随当前会话。
+	subPanelOpen     bool
+	subPanelRetained *subPanelBridge
+	subPanelSendKey  string
+	subPanelDraft    string
 	// bgUp/bgSessionID/bgTurn 是机器人模式「后台执行」弹窗:状态行点开,
 	// 只记来源每帧读最新快照,执行中实时刷新、完成后转汇报摘要。
 	bgUp        bool
@@ -685,6 +692,7 @@ func (u *UI) frame(c *hostui.Context) {
 	u.flushNotices(c)
 	u.bgExecDialog(c)
 	u.inboxDialog(c)
+	u.subagentPanel(c)
 	u.subagentDrawer(c)
 	u.pluginDrawer(c)
 	u.pluginTray(c, tk)

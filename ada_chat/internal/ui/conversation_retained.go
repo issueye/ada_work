@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/issueye/ada_t/plugin"
+	"strconv"
 
 	"ada_chat/internal/design"
 	"ada_chat/internal/hostui"
@@ -26,14 +27,17 @@ type headerChipSnap struct {
 	Gold  bool
 }
 
-// headerActionSnap 是顶栏一枚纯文字动作(看板/任务/技能/详情)。
-// Badge 非空时在文字后画异常计数徽标(BadgeTone 同汇报色调:
-// 1 琥珀待核对/2 红验证失败),警告不藏进详情。
+// headerActionSnap 是顶栏一枚纯文字动作(看板/子代理/任务/
+// 技能/详情)。Badge 非空时在文字后画异常计数徽标(BadgeTone
+// 同汇报色调:1 琥珀待核对/2 红验证失败),警告不藏进详情。
+// Tip 是口径说明(子代理计数等),Selected 是面板开着的选中态。
 type headerActionSnap struct {
 	Key       string
 	Label     string
 	Badge     string
 	BadgeTone int
+	Tip       string
+	Selected  bool
 }
 
 type chatHeaderSnapshot struct {
@@ -109,13 +113,24 @@ func headerActionButtonRetained(tk *ui.Signal[*theme.Tokens],
 	if a.Badge != "" {
 		label = a.Label + "（" + a.Badge + " 项异常）"
 	}
-	ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
+	tip := label
+	if a.Tip != "" {
+		tip = a.Tip
+	}
+	ui.ButtonBase().Label(label).Tooltip(tip).OnClick(onClick).Style(
 		s.MinHeight(26), s.PaddingX(spaceLG), s.Radius(6), s.NoShrink(true),
 		s.Gap(spaceSM),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
+			if a.Selected {
+				return s.Of(s.Background(design.SelectedSurface(t)),
+					s.TextColor(t.Text),
+					s.BorderWidth(style.Pad(1)),
+					s.BorderColor(t.BorderSecondary),
+					s.BorderStyle(s.Solid))
+			}
 			return s.Of(s.TextColor(t.TextSecondary),
 				s.Hover(s.Background(design.HoverSurface(t))))
 		}),
@@ -314,7 +329,7 @@ func (br *chatHeaderBridge) view(u *UI) {
 				}
 				return nil
 			}, func(a headerActionSnap) string {
-				return a.Key + "|" + a.Label + "|" + a.Badge
+				return a.Key + "|" + a.Label + "|" + a.Badge + "|" + a.Tip + "|" + strconv.FormatBool(a.Selected)
 			}, func(a headerActionSnap) {
 				headerActionButtonRetained(tk, a, func() {
 					u.chatHeaderAction(a.Key)
