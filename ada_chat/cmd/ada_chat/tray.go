@@ -58,8 +58,10 @@ type trayApp struct {
 	trayMenu *mygo.Menu
 	quitting bool
 
-	panel    *mygo.Window
-	panelSel int
+	panel        *mygo.Window
+	panelSel     int
+	panelBridge  *trayPanelBridge
+	panelEntries []trayPanelEntry
 	// trayQuit 在测试里替换 mygo.App.Quit，避免真的结束测试进程。
 	trayQuit func()
 }

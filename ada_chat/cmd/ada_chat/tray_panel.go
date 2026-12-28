@@ -2,12 +2,16 @@ package main
 
 import (
 	"fmt"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
 
 	mui "ada_chat/internal/mui"
 	"github.com/Cyenoch/mygoicons/lucide"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"ada_chat/internal/lobe/theme"
 
 	"ada_chat/internal/app"
@@ -28,7 +32,7 @@ type trayPanelEntry struct {
 	ID       string
 	Label    string
 	Hint     string
-	Icon     *mui.SVG
+	Icon     *ui.SVG
 	Checked  bool
 	Radio    bool
 	Disabled bool
@@ -199,26 +203,62 @@ func (a *trayApp) applyTrayTheme(c *mui.Context) {
 	}
 }
 
-// trayPanelView 是 flyout 的根视图：顶部应用名与版本，下面三组命令、
-// 最近对话（当前项为已选中的 radio）与退出。
+// trayPanelItem 是面板一行的快照(动作不进快照,点击按下标回查
+// 帧内最新 entries)。
+type trayPanelItem struct {
+	ID, Label, Hint   string
+	Icon              *ui.SVG
+	Checked, Radio    bool
+	Disabled, Sep     bool
+	Section, Selected bool
+	Index             int
+	Key               string
+}
+
+type trayPanelSnapshot struct {
+	Items   []trayPanelItem
+	Version string
+	Bg      s.Color
+	Border  s.Color
+	Text    s.Color
+	Muted   s.Color
+	Accent  s.Color
+	AccentText s.Color
+	Hover   s.Color
+	Radius  float32
+	Pad     float32
+	Gap     float32
+	TitleSize, VersionSize, SectionSize, RowSize, HintSize, IconSize float32
+}
+
+type trayPanelBridge struct {
+	snap   *ui.Signal[*trayPanelSnapshot]
+	builds int
+	pushes int
+	skips  int
+}
+
+func (a *trayApp) trayBridge() *trayPanelBridge {
+	if a.panelBridge == nil {
+		a.panelBridge = &trayPanelBridge{
+			snap: ui.NewSignalFunc[*trayPanelSnapshot](nil, func(x, y *trayPanelSnapshot) bool {
+				return reflect.DeepEqual(x, y)
+			}),
+		}
+	}
+	return a.panelBridge
+}
+
+// trayPanelView 是 flyout 的根视图(帧入口):应用主题、折算条目
+// 快照推桥、挂 retained 面板;键盘 ↑↓/Enter 帧内处理。
 func (a *trayApp) trayPanelView(c *mui.Context) {
 	a.applyTrayTheme(c)
 	t := c.Theme()
-	// Lobe 的 Surface 来自 FillTertiary（3% 透明），直接把 MyGo 的 t.Surface
-	// 当整张面板的底会让后面的窗口/桌面透出来。面板必须是实色：用不透明的
-	// BgContainer 同时填根视图和外框，非 Windows 再自己画圆角描边。
+	// 面板必须是实色:用不透明的 BgContainer 填根与外框。
 	bg := theme.TokensOf(c).BgContainer
 	c.Root().Background(bg)
-	box := mui.Column(c).Fill()
-	switch runtime.GOOS {
-	case "windows":
-		// Windows 11 的 flyout 自己画圆角与描边。
-		box.Background(bg)
-	default:
-		box.Background(bg).Radius(t.Space(2.5)).Border(1, t.Border)
-	}
-
 	entries := a.trayPanelEntries()
+	a.panelEntries = entries
 	n := trayPanelRowCount(entries)
 	if a.panelSel >= n {
 		a.panelSel = n - 1
@@ -226,88 +266,172 @@ func (a *trayApp) trayPanelView(c *mui.Context) {
 	if a.panelSel < 0 {
 		a.panelSel = 0
 	}
-	box.Padding(panelPad).Children(func() {
-		mui.Row(c).Key("panel-header").FillWidth().Height(panelHeaderH).
-			AlignItems(mui.Center).Gap(t.Space(1.5)).Padding(0, t.Space(2)).Children(func() {
-			mui.Text(c, appTitle).FontSize(t.Rem(.95)).Bold().Grow(1).Shrink(1).MinWidth(0).
-				SingleLine().Ellipsis("…")
-			mui.Text(c, trayVersionLabel()).FontSize(t.Rem(.7)).TextColor(t.TextMuted)
-		})
-
-		row, rule, caption := 0, 0, 0
-		for _, e := range entries {
-			switch {
-			case e.Sep:
-				mui.Box(c).Key(fmt.Sprintf("panel-rule-%d", rule)).FillWidth().Height(1).
-					Background(t.Border).Margin(t.Space(1), t.Space(2), t.Space(1), t.Space(2))
-				rule++
-			case e.Section:
-				mui.Row(c).Key(fmt.Sprintf("panel-caption-%d", caption)).FillWidth().
-					Height(panelSectionH).AlignItems(mui.Center).
-					Padding(0, t.Space(2)).Children(func() {
-					mui.Text(c, e.Label).FontSize(t.Rem(.7)).Bold().TextColor(t.TextMuted)
-				})
-				caption++
-			default:
-				index := -1
-				if !e.Disabled {
-					index = row
-					row++
-				}
-				a.trayPanelRow(c, index, e, index >= 0 && index == a.panelSel)
-			}
+	snap := &trayPanelSnapshot{
+		Version: trayVersionLabel(), Bg: bg, Border: t.Border,
+		Text: t.Text, Muted: t.TextMuted, Accent: t.Accent,
+		AccentText: t.AccentText, Hover: t.SurfaceHover,
+		Radius: t.Space(2.5), Pad: t.Space(2), Gap: t.Space(1.5),
+		TitleSize: t.Rem(.95), VersionSize: t.Rem(.7),
+		SectionSize: t.Rem(.7), RowSize: t.Rem(.85),
+		HintSize: t.Rem(.7), IconSize: t.Rem(.9),
+	}
+	row := 0
+	for i, e := range entries {
+		item := trayPanelItem{
+			ID: e.ID, Label: e.Label, Hint: e.Hint, Icon: e.Icon,
+			Checked: e.Checked, Radio: e.Radio, Disabled: e.Disabled,
+			Sep: e.Sep, Section: e.Section, Index: -1,
+			Key: fmt.Sprintf("item-%d", i),
 		}
-	})
-
+		if !e.Sep && !e.Section && !e.Disabled {
+			item.Index = row
+			item.Selected = row == a.panelSel
+			row++
+		}
+		snap.Items = append(snap.Items, item)
+	}
+	br := a.trayBridge()
+	if reflect.DeepEqual(br.snap.Peek(), snap) {
+		br.skips++
+	} else {
+		br.pushes++
+		br.snap.Set(snap)
+	}
+	mui.Custom(c, "tray-panel-retained", func() {
+		br.builds++
+		a.trayPanelMount()
+	}).Fill()
 	c.OnShortcut(0, mui.KeyUp, func() { a.moveTrayPanelSelection(-1) })
 	c.OnShortcut(0, mui.KeyDown, func() { a.moveTrayPanelSelection(1) })
 	c.OnShortcut(0, mui.KeyEnter, a.activateTrayPanelSelection)
 }
 
-func (a *trayApp) trayPanelRow(c *mui.Context, index int, e trayPanelEntry, selected bool) {
-	t := c.Theme()
-	role := mui.RoleMenuItem
-	if e.Radio {
-		role = mui.RoleMenuItemRadio
-	}
-	row := mui.ButtonBase(c).Key("panel:" + e.ID).Label(e.Label).Row().FillWidth().
-		Height(panelRowHeight).AlignItems(mui.Center).Gap(t.Space(1.5)).
-		PaddingStart(t.Space(2)).PaddingEnd(t.Space(1.5)).Radius(t.Space(1.5)).
-		Role(role).Checked(e.Checked)
-	if e.Disabled {
-		row.Disabled(true)
-	}
-	switch {
-	case selected:
-		row.Background(t.Accent)
-	case row.Hovered():
-		row.Background(t.SurfaceHover)
-	}
-	fg, muted := t.Text, t.TextMuted
-	if selected {
-		fg, muted = t.AccentText, t.AccentText.Alpha(.8)
-	}
-	if e.Disabled {
-		fg, muted = t.TextMuted, t.TextMuted
-	}
-	row.Children(func() {
-		if e.Icon != nil {
-			mui.Icon(c, e.Icon).FontSize(t.Rem(.9)).TextColor(muted).Shrink(0)
-		}
-		mui.Text(c, e.Label).FontSize(t.Rem(.85)).TextColor(fg).
-			Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-		if e.Hint != "" {
-			mui.Text(c, e.Hint).FontSize(t.Rem(.7)).TextColor(muted).Shrink(0)
-		}
-		if e.Checked {
-			mui.Icon(c, lucide.Check()).FontSize(t.Rem(.85)).TextColor(fg).Shrink(0)
-		}
+// trayPanelMount 挂 retained 面板:页头 + 条目 For(键=行 id/分隔序)。
+func (a *trayApp) trayPanelMount() {
+	br := a.trayBridge()
+	snap := br.snap
+	ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Padding(panelPad),
+		s.Dynamic(func() s.Attr {
+			v := snap.Get()
+			attrs := []s.Attr{s.Background(v.Bg)}
+			if runtime.GOOS != "windows" {
+				// Windows 11 的 flyout 自己画圆角与描边。
+				attrs = append(attrs, s.Radius(v.Radius),
+					s.BorderWidth(1), s.BorderColor(v.Border), s.BorderStyle(s.Solid))
+			}
+			return s.Of(attrs...)
+		}),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(panelHeaderH), s.Align(s.Center),
+			s.Dynamic(func() s.Attr {
+				v := snap.Get()
+				return s.Of(s.Gap(v.Gap), s.PaddingX(v.Pad))
+			})).Children(func() {
+			ui.Text(appTitle).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true),
+				s.Dynamic(func() s.Attr {
+					v := snap.Get()
+					return s.Of(s.FontSize(v.TitleSize), s.FontWeight(700), s.TextColor(v.Text))
+				}))
+			ui.Text(func() string { return snap.Get().Version }).Style(
+				s.Dynamic(func() s.Attr {
+					v := snap.Get()
+					return s.Of(s.FontSize(v.VersionSize), s.TextColor(v.Muted))
+				}))
+		})
+		ui.For(func() []trayPanelItem { return snap.Get().Items },
+			func(it trayPanelItem) string { return it.Key },
+			func(it trayPanelItem) { a.trayPanelRowMount(snap, it) })
 	})
-	if !e.Disabled && row.Clicked() {
-		a.panelSel = index
-		a.dismissTrayPanel()
-		if e.Act != nil {
-			e.Act()
+}
+
+func (a *trayApp) trayPanelRowMount(snap *ui.Signal[*trayPanelSnapshot], it trayPanelItem) {
+	switch {
+	case it.Sep:
+		ui.Box().Style(s.Width(s.Fill), s.Height(1),
+			s.Dynamic(func() s.Attr {
+				v := snap.Get()
+				return s.Of(s.Background(v.Border),
+					s.Margin(style.Pad(v.Gap*0.67, v.Pad, v.Gap*0.67, v.Pad)))
+			}))
+	case it.Section:
+		ui.Row().Style(s.Width(s.Fill), s.Height(panelSectionH), s.Align(s.Center),
+			s.Dynamic(func() s.Attr { return s.PaddingX(snap.Get().Pad) })).Children(func() {
+			ui.Text(it.Label).Style(s.Dynamic(func() s.Attr {
+				v := snap.Get()
+				return s.Of(s.FontSize(v.SectionSize), s.FontWeight(700), s.TextColor(v.Muted))
+			}))
+		})
+	default:
+		role := ui.RoleMenuItem
+		if it.Radio {
+			role = ui.RoleMenuItemRadio
 		}
+		btn := ui.ButtonBase().Label(it.Label).Role(role).Checked(it.Checked)
+		if it.Disabled {
+			btn.Disabled(true)
+		}
+		btn.OnClick(func() {
+			if it.Disabled || it.Index < 0 {
+				return
+			}
+			a.panelSel = it.Index
+			a.dismissTrayPanel()
+			if i := trayPanelRowIndex(a.panelEntries, it.Index); i >= 0 && a.panelEntries[i].Act != nil {
+				a.panelEntries[i].Act()
+			}
+		}).Style(
+			s.Width(s.Fill), s.Height(panelRowHeight), s.Align(s.Center),
+			s.Direction(s.Horizontal), s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				v := snap.Get()
+				fg := v.Text
+				attrs := []s.Attr{s.Gap(v.Gap), s.PaddingStart(v.Pad),
+					s.PaddingEnd(v.Gap), s.Radius(v.Gap)}
+				switch {
+				case it.Selected:
+					attrs = append(attrs, s.Background(v.Accent))
+					fg = v.AccentText
+				default:
+					attrs = append(attrs, s.Hover(s.Background(v.Hover)))
+				}
+				if it.Disabled {
+					fg = v.Muted
+				}
+				return s.Of(append(attrs, s.TextColor(fg))...)
+			}),
+		).Children(func() {
+			if it.Icon != nil {
+				ui.Icon(it.Icon).Style(s.NoShrink(true),
+					s.Dynamic(func() s.Attr {
+						v := snap.Get()
+						muted := v.Muted
+						if it.Selected {
+							muted = v.AccentText.Alpha(.8)
+						}
+						return s.Of(s.Width(v.IconSize), s.Height(v.IconSize), s.TextColor(muted))
+					}))
+			}
+			ui.Text(it.Label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true),
+				s.Dynamic(func() s.Attr { return s.FontSize(snap.Get().RowSize) }))
+			if it.Hint != "" {
+				ui.Text(it.Hint).Style(s.NoShrink(true),
+					s.Dynamic(func() s.Attr {
+						v := snap.Get()
+						muted := v.Muted
+						if it.Selected {
+							muted = v.AccentText.Alpha(.8)
+						}
+						return s.Of(s.FontSize(v.HintSize), s.TextColor(muted))
+					}))
+			}
+			if it.Checked {
+				ui.Icon(lucide.Check()).Style(s.NoShrink(true),
+					s.Dynamic(func() s.Attr {
+						v := snap.Get()
+						return s.Of(s.Width(v.HintSize+2), s.Height(v.HintSize+2))
+					}))
+			}
+		})
 	}
 }
