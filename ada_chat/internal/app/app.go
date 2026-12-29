@@ -2728,7 +2728,7 @@ func (a *App) botTurn(botID, turn int) (*Message, *Session) {
 
 // ContextWindowFor 按模型 id 在供应商配置里找上下文上限,供 UI 显示上下文占比。
 // 设置是用户在 A哒 里维护的模型参数,优先于 agent 上报值:agent 拿不到模型
-// 元数据时会回落到保守默认值(8192),不能让它把 1M 上下文的模型显示成 8k。
+// 元数据时窗口报未知(0,旧运行时曾伪造 8192),不能让旧值把 1M 上下文的模型显示成 8k。
 func (a *App) ContextWindowFor(model string) int {
 	model = strings.TrimSpace(model)
 	for _, p := range a.Prefs.Providers {

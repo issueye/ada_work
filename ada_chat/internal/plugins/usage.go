@@ -29,8 +29,8 @@ type UsageInfo struct {
 
 // usageInfoOf 把会话最近一轮用量转成插件可见的快照。
 //
-// 上下文上限优先用供应商设置里的值:agent 没拿到模型元数据时会报保守的
-// 8192,否则 1M 上下文的模型会被算成 100%。
+// 上下文上限优先用供应商设置里的值:agent 没拿到模型元数据时窗口报未知(0,旧运行时曾伪造
+// 8192),否则 1M 上下文的模型会被算成 100%。
 func usageInfoOf(a *app.App, s *app.Session) UsageInfo {
 	if s == nil || s.Usage == nil {
 		return UsageInfo{}

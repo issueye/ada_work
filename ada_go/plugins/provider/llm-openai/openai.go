@@ -83,7 +83,9 @@ func New(opts Options) (*Provider, error) {
 		http:      &http.Client{Timeout: timeout},
 	}
 	if len(p.models) == 0 {
-		p.models = []llm.ModelInfo{{ID: model, ContextWindow: 8192}}
+		// 未配置模型元数据:窗口未知(0),不伪造 8192(下沉批0);
+		// 宿主设置里有窗口时以设置值为准显示占比。
+		p.models = []llm.ModelInfo{{ID: model}}
 	}
 	return p, nil
 }

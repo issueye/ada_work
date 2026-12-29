@@ -13,7 +13,7 @@ import (
 var sendGlyph = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>`))
 
 // composerContextPct 是输入框内上下文百分比:上限优先用供应商
-// 设置里的值(agent 没拿到模型元数据时会报保守的 8192,否则 1M
+// 设置里的值(agent 没拿到模型元数据时窗口报未知(旧运行时曾伪造 8192),否则 1M
 // 上下文会被算成 100%+),结果夹在 0–100。无用量时不显示。
 func (u *UI) composerContextPct() (int, bool) {
 	sess := u.App.Current()

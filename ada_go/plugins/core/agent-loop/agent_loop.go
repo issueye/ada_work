@@ -263,6 +263,14 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			} else if r, ok := v.(*llm.Request); ok && r != nil {
 				req = *r
 			}
+			// 身份字段恢复(下沉批0 守卫):SessionID/TurnID/StepID
+			// 是宿主给这次请求的坐标,下游注入上报(context/injected
+			// 等)与 provider 按它归属;Metadata 本步未设。waterfall
+			// 插件改写内容/工具面/思考档是本职,改坐标等于伪造
+			// 来源——改了也不生效,恢复为组装时的真值。Model 是
+			// 路由选择不在此列(策略切模型是既有契约面)。
+			req.SessionID, req.TurnID, req.StepID = sess.ID(), turn.ID, stepID
+			req.Metadata = nil
 		}
 		provider, err := a.llms.Get("")
 		if err != nil {
@@ -661,7 +669,10 @@ func (a *Agent) model(ctx context.Context, override string) (llm.ModelInfo, erro
 		}
 	}
 	if pick != "" {
-		return llm.ModelInfo{ID: pick, ContextWindow: 8192}, nil
+		// 未知模型窗口回退不伪造(下沉批0):ContextWindow=0
+		// 表示未知,压缩预算/用量占比按未知处理;伪造 8192 会
+		// 让大窗口模型被误判满格、提前压缩。
+		return llm.ModelInfo{ID: pick}, nil
 	}
 	if len(models) > 0 {
 		return models[0], nil

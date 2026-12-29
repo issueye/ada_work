@@ -175,3 +175,15 @@ func TestWireCompleteAndStream(t *testing.T) {
 		t.Fatalf("Stream 失败: %+v %v deltas=%d", streamResp, err, deltas)
 	}
 }
+
+// 未知窗口不伪造(下沉批0):未配置 models 时窗口为 0(未知)。
+func TestUnknownModelWindowNotFabricated(t *testing.T) {
+	p, err := openai.New(openai.Options{Model: "mystery"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	models, err := p.Models(context.Background())
+	if err != nil || len(models) != 1 || models[0].ContextWindow != 0 {
+		t.Fatalf("未知窗口应为 0: %+v %v", models, err)
+	}
+}

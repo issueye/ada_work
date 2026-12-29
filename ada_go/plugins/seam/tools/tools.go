@@ -431,6 +431,7 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	}
 
 	if bus != nil {
+		identity := call
 		v, err := bus.Waterfall(ctx, EventPreExecute, &call)
 		if err != nil {
 			return r.finishNote(ctx, bus, call, note, failed(StatusDenied, err))
@@ -438,6 +439,13 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 		if c, ok := v.(*CallInfo); ok && c != nil {
 			call = *c
 		}
+		// 身份字段恢复(下沉批0 守卫):pre-execute 只许改写
+		// Args(审批后参数收紧等);ID/Name/SessionID/TurnID/
+		// StepID/Origin/Tags/ReadOnly/Source 是调用坐标与来源
+		// 快照,改了等于伪造调用归属或语义 tag,恢复真值。
+		call.ID, call.Name = identity.ID, identity.Name
+		call.SessionID, call.TurnID, call.StepID = identity.SessionID, identity.TurnID, identity.StepID
+		call.Origin, call.Tags, call.ReadOnly, call.Source = identity.Origin, identity.Tags, identity.ReadOnly, identity.Source
 	}
 
 	// pre-execute waterfall 可能改写参数,再归一一次(说明合并,不重复附)。
@@ -455,6 +463,7 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 
 	run := Execution{Call: &call, DeclaredTimeout: def.Timeout}
 	if bus != nil {
+		identity := call // waterfall 前快照:监听器原地改 Call 时不能拿改后值当真值
 		v, werr := bus.Waterfall(ctx, EventExecute, &run)
 		if werr != nil {
 			return r.finishNote(ctx, bus, call, note, failed(StatusError, werr))
@@ -463,7 +472,18 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 		// TS 监听器拿到的是 JSON 副本,无法像 Go 监听器那样原地改写;
 		// 只认同一指针会让跨语言的时间策略静默失效。
 		if e, ok := v.(*Execution); ok && e != nil {
+			// execute waterfall 只许改 Timeout/Done/Result 与
+			// Args;Call 身份字段同 pre-execute 口径恢复,防
+			// 换 Call 冒充别的工具/会话执行。
 			run = *e
+			if run.Call == nil {
+				run.Call = &identity
+			} else {
+				args := run.Call.Args
+				*run.Call = identity
+				run.Call.Args = args
+			}
+			call = *run.Call
 		}
 	}
 	if !run.Done {

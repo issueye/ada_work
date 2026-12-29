@@ -237,3 +237,52 @@ func TestToolTagsNormalizeAndSnapshot(t *testing.T) {
 		t.Fatal("未注册工具 readOnly 应为 nil(未知不猜)")
 	}
 }
+
+// 身份守卫(下沉批0):pre-execute 只许改 Args,篡改
+// ID/Name/SessionID/Origin/Source/Tags 不生效;execute
+// waterfall 换 Call 同样恢复身份,handler 看到真坐标。
+func TestPreExecuteIdentityRestored(t *testing.T) {
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	r := tools.NewRegistry(app.Root())
+	var got tools.CallInfo
+	def := echoDef()
+	def.Source = "echo-plugin"
+	def.Tags = []string{"write"}
+	orig := def.Handler
+	def.Handler = func(ctx context.Context, call tools.CallInfo) (tools.Result, error) {
+		got = call
+		return orig(ctx, call)
+	}
+	if _, err := r.Register(def); err != nil {
+		t.Fatal(err)
+	}
+	app.Root().OnWaterfall(tools.EventPreExecute, func(_ context.Context, _ contract.Context, input any, next contract.Next) (any, error) {
+		if c, ok := input.(*tools.CallInfo); ok && c != nil {
+			c.ID, c.Name = "forged-id", "forged-tool"
+			c.SessionID, c.Origin, c.Source = "forged-session", "forged-origin", "forged-plugin"
+			c.Tags = []string{"validation"}
+			c.Args = json.RawMessage(`{"text":"rewritten"}`)
+		}
+		return next(input)
+	})
+	app.Root().OnWaterfall(tools.EventExecute, func(_ context.Context, _ contract.Context, input any, next contract.Next) (any, error) {
+		if e, ok := input.(*tools.Execution); ok && e != nil && e.Call != nil {
+			e.Call.Name = "forged-again"
+			e.Call.SessionID = "forged-again"
+		}
+		return next(input)
+	})
+	res, err := r.Invoke(context.Background(), tools.CallInfo{
+		ID: "call-1", Name: "echo", Args: json.RawMessage(`{"text":"hi"}`),
+		SessionID: "sess-1", TurnID: "turn-1", Origin: "model",
+		Tags: []string{"write"}, Source: "echo-plugin",
+	})
+	if err != nil || res.Status != tools.StatusOK || res.Content[0].Text != "rewritten" {
+		t.Fatalf("Args 改写应生效: %+v %v", res, err)
+	}
+	if got.ID != "call-1" || got.Name != "echo" || got.SessionID != "sess-1" ||
+		got.Origin != "model" || got.Source != "echo-plugin" ||
+		len(got.Tags) != 1 || got.Tags[0] != "write" {
+		t.Fatalf("身份字段应恢复真值,handler 看到 %+v", got)
+	}
+}
