@@ -151,15 +151,25 @@ func (a *App) rebuildWorkbench(s *Session) ([]string, bool) {
 // syncWorkbenchPlan 重写 plan.md 快照：契约 + 当前 plan 步骤/证据。
 // 目录不存在（纯答复/未建工作台）时什么都不做。
 func (a *App) syncWorkbenchPlan(s *Session, brief *TaskBrief) {
-	if s == nil {
+	dir, text, gen, ok := a.workbenchPlanSnapshot(s, brief)
+	if !ok {
 		return
+	}
+	a.writeWorkbenchPlan(dir, text, gen)
+}
+
+// workbenchPlanSnapshot 在调用方线程(UI)拼 plan.md 全文
+// 并领代际号;写盘可异步,代际防旧快照覆盖新快照。
+func (a *App) workbenchPlanSnapshot(s *Session, brief *TaskBrief) (string, string, int64, bool) {
+	if s == nil {
+		return "", "", 0, false
 	}
 	dir := a.TaskWorkbenchDir(s.BotID, s.ID)
 	if dir == "" {
-		return
+		return "", "", 0, false
 	}
 	if _, err := os.Stat(dir); err != nil {
-		return
+		return "", "", 0, false
 	}
 	if brief == nil {
 		// 从会话最近一条契约取（plan 更新时本轮契约在消息上）。
@@ -224,18 +234,50 @@ func (a *App) syncWorkbenchPlan(s *Session, brief *TaskBrief) {
 	} else {
 		b.WriteString("## 计划进度 0/0\n\n（尚未 plan_set）\n")
 	}
-	_ = writeFileAtomic(filepath.Join(dir, "plan.md"), []byte(b.String()))
+	a.workbenchMu.Lock()
+	if a.workbenchPlanGen == nil {
+		a.workbenchPlanGen = map[string]int64{}
+	}
+	a.workbenchPlanGen[dir]++
+	gen := a.workbenchPlanGen[dir]
+	a.workbenchMu.Unlock()
+	return dir, b.String(), gen, true
+}
+
+// writeWorkbenchPlan 写一份 plan 快照(workbenchMu 串行化,
+// 代际不比已写新的丢弃)。
+func (a *App) writeWorkbenchPlan(dir, text string, gen int64) {
+	a.workbenchMu.Lock()
+	defer a.workbenchMu.Unlock()
+	if gen < a.workbenchPlanWritten[dir] {
+		return
+	}
+	if writeFileAtomic(filepath.Join(dir, "plan.md"), []byte(text)) == nil {
+		if a.workbenchPlanWritten == nil {
+			a.workbenchPlanWritten = map[string]int64{}
+		}
+		a.workbenchPlanWritten[dir] = gen
+	}
 }
 
 // appendWorkbenchDeliverable 轮次结束时把契约核对追加进 deliverable.md，
 // 按消息 id 标记去重（finalize 可能被多条路径调用）。同时刷新 task 块进度。
+//
+// 主轮阻塞审计:deliverable.md 是全文件读+重写+fsync,
+// 随轮次累积变大,旧口径在 TurnFinalizer 同步跑、卡在
+// 排队新消息发出之前。真实窗口(dispatch 已设)时 UI 线程
+// 只拼快照文本,文件写丢 goroutine(workbenchMu 串行化、
+// marker 去重在锁内);task 记忆块更新仍同步(小文件、
+// 无锁的记忆存储不进 goroutine)。崩溃在异步写前:
+// 汇报已在 state 投影/run 日志,对账回填 deliverable。
+// 无 dispatch(测试/对账)保持同步,行为确定。
 func (a *App) appendWorkbenchDeliverable(s *Session, m *Message) {
 	a.appendWorkbenchDeliverableMode(s, m, true)
 }
 
 // appendWorkbenchDeliverableMode 同 appendWorkbenchDeliverable；
 // updateTaskBlock=false 时只回填 deliverable，不改 current-task
-// 记忆指针（对账重建旧会话时用）。
+// 记忆指针（对账重建旧会话时用,恒同步）。
 func (a *App) appendWorkbenchDeliverableMode(s *Session, m *Message, updateTaskBlock bool) {
 	if s == nil || m == nil || m.Report == nil {
 		return
@@ -247,12 +289,7 @@ func (a *App) appendWorkbenchDeliverableMode(s *Session, m *Message, updateTaskB
 	if _, err := os.Stat(dir); err != nil {
 		return
 	}
-	path := filepath.Join(dir, "deliverable.md")
-	raw, _ := os.ReadFile(path)
 	marker := "<!-- turn:" + itoa(m.ID) + " -->"
-	if strings.Contains(string(raw), marker) {
-		return
-	}
 	var b strings.Builder
 	b.WriteString("\n" + marker + "\n## " + a.now().Format("2006-01-02 15:04") + " 轮次核对\n\n")
 	if m.Report.Conclusion != "" {
@@ -278,7 +315,7 @@ func (a *App) appendWorkbenchDeliverableMode(s *Session, m *Message, updateTaskB
 	for _, v := range m.Report.Validation {
 		b.WriteString("- 验证：" + Clip(v, 200) + "\n")
 	}
-	_ = writeFileAtomic(path, append(raw, []byte(b.String())...))
+	section := b.String()
 	// task 块进度刷新：已完成证据在 deliverable.md，块里只留指针与进度。
 	if updateTaskBlock && m.Brief != nil {
 		progress := ""
@@ -291,7 +328,24 @@ func (a *App) appendWorkbenchDeliverableMode(s *Session, m *Message, updateTaskB
 				"；工作台 data/tasks/session-"+itoa(s.ID)+"，已完成证据见 deliverable.md",
 			"宿主", 4, "current-task")
 	}
-	a.syncWorkbenchPlan(s, m.Brief)
+	planDir, planText, planGen, planOK := a.workbenchPlanSnapshot(s, m.Brief)
+	write := func() {
+		a.workbenchMu.Lock()
+		path := filepath.Join(dir, "deliverable.md")
+		raw, _ := os.ReadFile(path)
+		if !strings.Contains(string(raw), marker) {
+			_ = writeFileAtomic(path, append(raw, []byte(section)...))
+		}
+		a.workbenchMu.Unlock()
+		if planOK {
+			a.writeWorkbenchPlan(planDir, planText, planGen)
+		}
+	}
+	if updateTaskBlock && a.dispatch != nil {
+		go write()
+		return
+	}
+	write()
 }
 
 // workbenchPreamble 每轮机器人模式注入的工作台说明：路径是绝对的，

@@ -5,6 +5,7 @@ package app
 // AGENT 模式口径不变。
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -151,4 +152,90 @@ func TestSendDuringCompactQueuesNotInjects(t *testing.T) {
 	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "压缩完帮我看这个") {
 		t.Fatalf("压缩完成后排队消息应自动发出: sent=%v queue=%v", eng.sent, sess.Queue)
 	}
+}
+
+// 落盘合并异步写:真实窗口(dispatch 已设)时 persist 只
+// 标脏合并,窗口内多次调用只写一次;SaveState 同步刷盘
+// 立即落盘且不被旧异步快照覆盖。
+func TestPersistCoalescesAndSaveStateFlushes(t *testing.T) {
+	old := persistDebounce
+	persistDebounce = 30 * time.Millisecond
+	defer func() { persistDebounce = old }()
+	a := &App{Bots: []*Bot{{ID: 1, Name: "落盘合并标记甲"}}, ActiveID: 1, nextID: 10}
+	a.SetDispatch(func(fn func()) { fn() })
+	for i := 0; i < 20; i++ {
+		a.persist()
+	}
+	// 合并窗口内还没写盘:代际未推进。
+	a.persistMu.Lock()
+	gen := a.persistGen
+	a.persistMu.Unlock()
+	if gen != 0 {
+		t.Fatalf("合并窗口内不应已写盘: gen=%d", gen)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		a.persistMu.Lock()
+		written := a.persistWritten
+		a.persistMu.Unlock()
+		if written == 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	a.persistMu.Lock()
+	gen, written := a.persistGen, a.persistWritten
+	a.persistMu.Unlock()
+	if gen != 1 || written != 1 {
+		t.Fatalf("20 次 persist 应合并成一次写盘: gen=%d written=%d", gen, written)
+	}
+	path, err := statePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), "落盘合并标记甲") {
+		t.Fatalf("合并写盘应落最新状态: %s", raw)
+	}
+	// SaveState 同步刷盘:立即落新值。
+	a.Bots[0].Name = "落盘合并标记乙"
+	if err := a.SaveState(); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(path)
+	if !strings.Contains(string(raw), "落盘合并标记乙") {
+		t.Fatalf("SaveState 应同步刷盘: %s", raw)
+	}
+}
+
+// 工作台汇报文件异步写:真实窗口时 appendWorkbenchDeliverable
+// 不在调用线程写 deliverable/plan,快照最终落盘且去重。
+func TestWorkbenchDeliverableAsyncWrite(t *testing.T) {
+	a, bot := blocksApp(t)
+	s := &Session{ID: 41, BotID: bot.ID, Kind: SessionKindMain, ExecMode: ExecModeRobot}
+	a.Sessions = append(a.Sessions, s)
+	brief := newTaskBrief("实现异步落盘并跑测试，验收：汇报不阻塞")
+	dir := a.ensureTaskWorkbench(s, brief)
+	if dir == "" {
+		t.Fatal("应建工作台")
+	}
+	a.SetDispatch(func(fn func()) { fn() })
+	m := &Message{ID: 99, Role: RoleAssistant, ExecMode: ExecModeRobot, Brief: brief,
+		Report: &ExecReport{Conclusion: "已完成", Checks: []BriefCheck{
+			{ID: "A1", Text: "汇报不阻塞", State: "done", Evidence: "测试绿"},
+		}}}
+	a.appendWorkbenchDeliverable(s, m)
+	a.appendWorkbenchDeliverable(s, m)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		raw, _ := os.ReadFile(dir + "/deliverable.md")
+		if strings.Contains(string(raw), "turn:99") {
+			if strings.Count(string(raw), "turn:99") != 1 {
+				t.Fatalf("异步写不应重复追加: %s", raw)
+			}
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("异步 deliverable 应最终落盘")
 }

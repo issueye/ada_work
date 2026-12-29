@@ -629,6 +629,23 @@ type App struct {
 	// stateHealthy 表示当前 state.json 可解析;只有健康时才把旧文件写进 .bak,
 	// 避免「主文件损坏 → 下次保存把损坏内容覆盖到唯一备份」。
 	stateHealthy bool
+	// 落盘合并异步写(主轮阻塞审计,见 state.go persist):
+	// persistMu 护 dirty/timer/gen;persistWriteMu 串行化
+	// 实际写盘(异步写者与 SaveState 同步刷盘互斥,代际
+	// 防旧快照覆盖新快照)。workbenchMu 串行化工作台
+	// deliverable/plan 异步文件写。
+	persistMu      sync.Mutex
+	persistDirty   bool
+	persistTimer   *time.Timer
+	persistGen     int64
+	persistWritten int64
+	persistWriteMu sync.Mutex
+	workbenchMu    sync.Mutex
+	// workbenchPlanGen/Written 是 plan.md 快照代际(键
+	// 工作台目录):异步写者只写不比已写旧的快照,迟到
+	// 的旧快照不覆盖新 plan。
+	workbenchPlanGen     map[string]int64
+	workbenchPlanWritten map[string]int64
 	// restartBatch/restartBatched 把一次操作里连着登记的换进程压成每个机器人一次
 	// (见 BatchRestarts)。只在内存里。
 	restartBatch   int

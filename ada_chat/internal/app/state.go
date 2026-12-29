@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"ada_chat/internal/bus"
 )
@@ -59,23 +60,62 @@ type savedState struct {
 	BusSubs []bus.SubscriptionState `json:"busSubs,omitempty"`
 }
 
-// SaveState 把机器人、对话与 id 计数原子写入状态文件。
+// SaveState 同步刷盘:取消待合并的异步落盘,立即 marshal
+// 并写盘(与异步写者互斥,代际保证旧快照不覆盖新快照)。
+// 关闭窗口/显式保存走它;日常 persist() 走合并异步写。
+func (a *App) SaveState() error {
+	a.persistMu.Lock()
+	if a.persistTimer != nil {
+		a.persistTimer.Stop()
+		a.persistTimer = nil
+	}
+	a.persistDirty = false
+	a.persistGen++
+	gen := a.persistGen
+	a.persistMu.Unlock()
+	data, err := a.marshalState()
+	if err != nil {
+		return err
+	}
+	return a.writeStateBytes(gen, data)
+}
+
+// marshalState 在调用方线程(UI 线程)把投影 marshal 成
+// 字节快照:指针图只在 UI 线程读,写盘 goroutine 只碰字节。
+// 紧凑 marshal:state.json 是机器投影不是人读文档,缩进
+// 版实测 10MB 状态 marshal 39ms、紧凑 8ms,文件也更小。
+func (a *App) marshalState() ([]byte, error) {
+	data, err := json.Marshal(savedState{
+		Version: stateSchema, NextID: a.nextID, ActiveID: a.ActiveID,
+		Workspace: a.Workspace, Bots: a.Bots, Sessions: a.Sessions,
+		Tasks: a.Tasks, Inbox: a.Inbox, BusSubs: a.busStates(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+// writeStateBytes 把一份快照原子写入状态文件(异步写者与
+// SaveState 共用,persistWriteMu 串行化):代际不比已写新
+// 的快照直接丢弃,旧异步写不覆盖新同步刷盘。
 //
 // 只有主文件当前是健康的,才在覆盖前留一份上一版 .bak;主文件损坏时恢复流程
 // 会用 .bak 兜底,若这里再无条件拷贝会把唯一备份覆盖成坏文件。
-func (a *App) SaveState() error {
+func (a *App) writeStateBytes(gen int64, data []byte) error {
 	path, err := statePath()
 	if err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(savedState{
-		Version: stateSchema, NextID: a.nextID, ActiveID: a.ActiveID,
-		Workspace: a.Workspace, Bots: a.Bots, Sessions: a.Sessions,
-		Tasks: a.Tasks, Inbox: a.Inbox, BusSubs: a.busStates(),
-	}, "", "  ")
-	if err != nil {
-		return err
+	a.persistWriteMu.Lock()
+	defer a.persistWriteMu.Unlock()
+	a.persistMu.Lock()
+	if gen <= a.persistWritten {
+		a.persistMu.Unlock()
+		return nil
 	}
+	healthy := a.stateHealthy
+	a.persistMu.Unlock()
 	// .bak 与主文件都走原子写+fsync（writeFileAtomic）:崩溃在备份或
 	// 主写任一写入点,留下的都是完整旧版或完整新版,没有半截文件。
 	backup := func() {
@@ -83,18 +123,75 @@ func (a *App) SaveState() error {
 			_ = writeFileAtomic(path+".bak", old)
 		}
 	}
-	if a.stateHealthy {
+	if healthy {
 		backup()
 	} else if _, ok := readState(path); ok {
 		// 还没有经过 restore(例如测试或首次运行状态健康)时,主文件能解析才备份;
 		// 损坏的主文件不能覆盖唯一的 .bak。
 		backup()
 	}
-	if err := writeFileAtomic(path, append(data, '\n')); err != nil {
+	if err := writeFileAtomic(path, data); err != nil {
 		return err
 	}
+	a.persistMu.Lock()
+	a.persistWritten = gen
 	a.stateHealthy = true
+	a.persistMu.Unlock()
 	return nil
+}
+
+// persistDebounce 是合并落盘窗口:窗口内的多次 persist
+// 只 marshal+写盘一次。变量供测试缩短。
+var persistDebounce = 200 * time.Millisecond
+
+// persist 是保存的尽力而为版本：保存失败不该打断聊天。
+//
+// 主轮阻塞审计:旧口径每次 persist 都在 UI 线程全量
+// marshalIndent+读旧文件+写 .bak+写主文件(双 fsync),
+// 10MB 状态实测约 57ms,且一轮内被调用多次(beginTurn/
+// 工具事件/收尾/收件箱),直接卡 UI 帧与新消息响应。
+// 新口径:真实窗口(dispatch 已设)时只标脏并合并——
+// 窗口到期在 UI 线程 marshal 一次快照,写盘丢 goroutine;
+// 无 dispatch(测试/无头)保持同步,行为确定。
+// 崩溃语义:投影晚落盘的窗口内崩溃,run 日志仍是控制面
+// 真相,启动对账按日志修复投影(孤儿物化/汇报恢复),
+// 与既有「日志在而投影旧」对账路径同口径;关闭窗口走
+// SaveState 同步刷盘,不丢正常退出的数据。
+func (a *App) persist() {
+	if a.dispatch == nil {
+		_ = a.SaveState()
+		return
+	}
+	a.persistMu.Lock()
+	a.persistDirty = true
+	if a.persistTimer == nil {
+		a.persistTimer = time.AfterFunc(persistDebounce, func() {
+			a.apply(a.flushPersistAsync)
+		})
+	}
+	a.persistMu.Unlock()
+}
+
+// flushPersistAsync 在 UI 线程 marshal 脏快照并丢给写盘
+// goroutine;无脏直接返回。marshal 本身仍在 UI 线程
+// (指针图只许 UI 线程读),但合并后一轮至多几次、且
+// 紧凑 marshal 量级远小于旧全量同步写。
+func (a *App) flushPersistAsync() {
+	a.persistMu.Lock()
+	a.persistTimer = nil
+	if !a.persistDirty {
+		a.persistMu.Unlock()
+		return
+	}
+	a.persistDirty = false
+	a.persistGen++
+	gen := a.persistGen
+	a.persistMu.Unlock()
+	data, err := a.marshalState()
+	if err != nil {
+		return
+	}
+	go func() { _ = a.writeStateBytes(gen, data) }()
 }
 
 // SetStatePath 覆盖状态文件位置,返回恢复函数。只给宿主集成测试/工具用;生产代码不要调用。
@@ -108,9 +205,6 @@ func SetStatePath(path string) (restore func()) {
 		probeLegacy = oldProbe
 	}
 }
-
-// persist 是保存的尽力而为版本：保存失败不该打断聊天。
-func (a *App) persist() { _ = a.SaveState() }
 
 // legacyStatePaths 返回历史安装可能使用的状态文件位置。
 // 只读探测:找不到就忽略,不作为新的写入位置。
