@@ -42,7 +42,15 @@ func TestSidebarAllCollapsedOnOpenAndButton(t *testing.T) {
 	if _, ok := tt.Find("展开会话"); !ok {
 		t.Fatal("机器人的会话应默认收起")
 	}
-	heading, ok := tt.Find("机器人")
+	// 「机器人」有分段标签与分组标题两处:取与全部收起同行那处。
+	collapseBtn, _ := tt.AccessByRole(mygoui.RoleButton, "全部收起")
+	var heading mygoui.Rect
+	ok := false
+	for _, n := range tt.AccessAll() {
+		if n.Name == "机器人" && n.Bounds.Y > collapseBtn.Bounds.Y-40 {
+			heading, ok = n.Bounds, true
+		}
+	}
 	if !ok {
 		t.Fatal("应显示机器人标题")
 	}

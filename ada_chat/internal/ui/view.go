@@ -76,8 +76,8 @@ type UI struct {
 	routeSignal    *ui.Signal[string]
 	slotIDsSignal  *ui.Signal[string]
 	winWidthSignal *ui.Signal[float32]
-	// createMode 是侧栏顶部创建切换的当前模式(robot/agent,空=机器人):
-	// 左边按钮文案随它变(新建机器人/新建 AGENT),点击按此模式创建,
+	// createMode 是侧栏顶部分段的当前模式(robot/agent,空=机器人):
+	// 下方主按钮文案随它变(新建机器人/新建 AGENT),点击按此模式创建,
 	// 模式在创建时定性并固定到新机器人的主会话。
 	createMode string
 
@@ -578,7 +578,7 @@ func New(a *app.App) *UI {
 		botDraft:     app.Bot{Workspace: a.Workspace},
 		activeID:     a.ActiveID,
 		imageCache:   map[string]*ui.Bitmap{},
-		// switch 记住上次待创建模式,重启恢复,不每次回落机器人。
+		// 分段记住上次待创建模式,重启恢复,不每次回落机器人。
 		createMode: app.NormalizeExecMode(a.Prefs.CreateExecMode),
 		// 抽屉宽度恢复上次拖拽结果,钳制 320-720。
 		inspectorDrawerW: clampInspectorDrawerW(

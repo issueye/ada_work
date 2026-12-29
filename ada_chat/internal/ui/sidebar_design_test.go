@@ -80,13 +80,13 @@ func TestSidebarHierarchyDesign(t *testing.T) {
 			t.Fatalf("宽侧栏缺少 %q: %v", want, tt.Texts())
 		}
 	}
-	// 机器人模式默认不打标:侧栏不应出现「机器人」模式标(分组名除外,
-	// 分组名只出现一次);AGENT 旁聊两条各带一个小标。
-	if got := countText(tt, "机器人"); got != 1 {
-		t.Fatalf("「机器人」只应是分组名出现一次,实际 %d 次: %v", got, tt.Texts())
+	// 机器人模式默认不打标:「机器人」只在新建分段与分组名各
+	// 出现一次;AGENT 在分段一处 + 旁聊两条各带一个小标。
+	if got := countText(tt, "机器人"); got != 2 {
+		t.Fatalf("「机器人」只应在分段与分组名各出现一次,实际 %d 次: %v", got, tt.Texts())
 	}
-	if got := countText(tt, "AGENT"); got != 2 {
-		t.Fatalf("AGENT 小标应有 2 个,实际 %d: %v", got, tt.Texts())
+	if got := countText(tt, "AGENT"); got != 3 {
+		t.Fatalf("AGENT 应为分段一处+小标 2 个,实际 %d: %v", got, tt.Texts())
 	}
 	// 收件箱未读徽标为 2。
 	if got := countText(tt, "2"); got != 1 {

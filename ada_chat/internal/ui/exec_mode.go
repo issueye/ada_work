@@ -18,7 +18,7 @@ func execModeLabel(mode string) string {
 	return "AGENT 模式"
 }
 
-// createExecMode 是侧栏创建切换的当前模式:空值按机器人模式。
+// createExecMode 是侧栏创建分段的当前模式:空值按机器人模式。
 func (u *UI) createExecMode() string {
 	if app.NormalizeExecMode(u.createMode) == app.ExecModeAgent {
 		return app.ExecModeAgent
@@ -26,7 +26,7 @@ func (u *UI) createExecMode() string {
 	return app.ExecModeRobot
 }
 
-// createButtonLabel 是创建切换左侧按钮文案:随右侧切换的模式变。
+// createButtonLabel 是分段下方主按钮文案:随分段选中的模式变。
 func (u *UI) createButtonLabel() string {
 	if u.createExecMode() == app.ExecModeAgent {
 		return "新建 AGENT"

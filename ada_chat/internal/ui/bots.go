@@ -148,7 +148,7 @@ func (u *UI) newBotSession(c *hostui.Context, b *app.Bot) {
 }
 
 // newSideSessionMode 新开一条旁聊并切过去;不带主会话上下文。菜单不分
-// 类型,模式由调用方传侧栏新建 switch 的当前状态,toast 明示定性结果。
+// 类型,模式由调用方传侧栏新建分段的当前状态,toast 明示定性结果。
 func (u *UI) newSideSessionMode(c *hostui.Context, b *app.Bot, mode string) {
 	u.closeHostPages()
 	if _, err := u.App.NewSideSessionMode(b.ID, mode); err != nil {

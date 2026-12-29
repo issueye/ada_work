@@ -8,7 +8,7 @@ import (
 )
 
 // sideSessionMenuItems 是旁聊专属菜单项:带回结论/转正/丢弃。
-// 主会话给「新建旁聊」入口,菜单项带上 switch 当前模式——模式
+// 主会话给「新建旁聊」入口,菜单项带上分段当前模式——模式
 // 创建时定性,点之前就该知道会建成哪种。侧栏右键与对话菜单共用。
 func (u *UI) sideSessionMenuItems(s *app.Session) []sideMenuItem {
 	if s == nil || s.TaskID != 0 {
@@ -21,7 +21,7 @@ func (u *UI) sideSessionMenuItems(s *app.Session) []sideMenuItem {
 			{Key: "discard-side", Label: "丢弃旁聊", Icon: lucide.Trash2(), Danger: true},
 		}
 	}
-	// 旁聊不分类型:模式跟随侧栏新建 switch 的当前状态。
+	// 旁聊不分类型:模式跟随侧栏新建分段的当前状态。
 	return []sideMenuItem{
 		{Key: "new-side", Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）", Icon: lucide.MessageSquarePlus()},
 	}

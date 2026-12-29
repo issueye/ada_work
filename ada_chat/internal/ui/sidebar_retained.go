@@ -1,7 +1,7 @@
 package ui
 
-// 侧栏+窄窗图标轨真保留式(批 E 第四轮):品牌行/新建区(无
-// 文字模式 switch)/搜索(高亮片段)/机器人区(botSection 扁平
+// 侧栏+窄窗图标轨真保留式(批 E 第四轮):品牌行/新建区(分段
+// 双标签+实心主按钮)/搜索(高亮片段)/机器人区(botSection 扁平
 // 行)/会话行/页脚入口/用户菜单浮层/图标轨/轨搜索浮层全部
 // retained 自绘。宿主帧只折算快照推送:机器人与会话扁平成
 // 一列行进 For(分组头/机器人行/会话行/展开行同列),未变行
@@ -132,7 +132,6 @@ type railBotSnap struct {
 type sidebarSnapshot struct {
 	CreateLabel string
 	AgentMode   bool
-	ModeLabel   string
 	Query       string
 	FocusSearch bool
 	Rows        []sidebarRow
@@ -217,12 +216,8 @@ func (br *sidebarBridge) syncUserMenu(u *UI) {
 func (u *UI) sidebarSnapshotOf(c *hostui.Context, narrow bool) *sidebarSnapshot {
 	tk := theme.TokensOf(c.Beta())
 	agent := u.createExecMode() == app.ExecModeAgent
-	modeLabel := "创建模式：机器人模式，切换为 AGENT 模式"
-	if agent {
-		modeLabel = "创建模式：AGENT 模式，切换为机器人模式"
-	}
 	snap := &sidebarSnapshot{
-		CreateLabel: u.createButtonLabel(), AgentMode: agent, ModeLabel: modeLabel,
+		CreateLabel: u.createButtonLabel(), AgentMode: agent,
 		Query: u.query, FocusSearch: u.focusSearch,
 		RailSearch: u.railSearch,
 		UserName:   u.App.UserName(), UserMenu: u.userMenu,
@@ -661,14 +656,50 @@ func (br *sidebarBridge) headerView(u *UI) {
 	})
 }
 
-// createView 是新建区:左创建动作(文案随模式),右无文字
-// switch(关=机器人、开=AGENT,模式名只进标签/tooltip)。
+// setCreateMode 写回宿主创建模式并落 Prefs(分段/轨图标共用)。
+func (br *sidebarBridge) setCreateMode(u *UI, agent bool) {
+	if agent {
+		u.createMode = app.ExecModeAgent
+	} else {
+		u.createMode = app.ExecModeRobot
+	}
+	_ = u.App.SetCreateExecMode(u.createMode)
+	br.inv()
+}
+
+// agentMode 读快照当前创建模式是否为 AGENT。
+func (br *sidebarBridge) agentMode() bool {
+	v := br.Snap.Get()
+	return v != nil && v.AgentMode
+}
+
+// createView 是新建区(设计稿 B):上方分段双标签写明
+// 「机器人 / AGENT」,下方中性实心主按钮承接新建,文案随
+// 模式变;模式创建时定性固定。分段是 radiogroup:Tab 进
+// 选中段,左右/Home/End 移焦点并同步选中(OnKey 先选中
+// 再放行给 FocusGroup 移焦点)。
 func (br *sidebarBridge) createView(u *UI) {
 	tk := br.Tk
 	ui.Box().Style(s.NoShrink(true),
-		s.Padding(style.Pad(spaceSM, space10))).Children(func() {
-		ui.Row().Label("新建操作").Style(s.Width(s.Fill),
-			s.Align(s.Center), s.Gap(spaceXS)).Children(func() {
+		s.Padding(style.Pad(spaceSM, space10, 8, space10))).Children(func() {
+		ui.Column().Label("新建操作").Style(s.Width(s.Fill), s.Gap(8),
+			s.Justify(s.Start)).Children(func() {
+			ui.Row().Label("创建模式").Role(ui.RoleRadioGroup).
+				FocusGroup(ui.Horizontal).Style(
+				s.Width(s.Fill), s.Height(30), s.Padding(2),
+				s.Radius(6), s.Align(s.Center),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					return s.Of(
+						s.Background(t.BgContainerSecondary),
+						s.BorderWidth(style.Pad(1)),
+						s.BorderColor(t.Border),
+						s.BorderStyle(s.Solid))
+				}),
+			).Children(func() {
+				br.modeSegment(u, false)
+				br.modeSegment(u, true)
+			})
 			ui.DynamicOn(func() string {
 				if v := br.Snap.Get(); v != nil {
 					return v.CreateLabel
@@ -679,44 +710,95 @@ func (br *sidebarBridge) createView(u *UI) {
 					u.openBotDialog()
 					br.inv()
 				}).Style(
-					s.Grow(1), s.MinWidth(0), s.MinHeight(28),
-					s.PaddingX(spaceSM), s.Radius(6), s.Gap(spaceSM),
-					s.Direction(s.Horizontal), s.Align(s.Center),
-					s.Justify(s.Start), s.Cursor(s.CursorPointer),
+					s.Width(s.Fill), s.Height(36), s.Radius(6),
+					s.Gap(7), s.Direction(s.Horizontal),
+					s.Align(s.Center), s.Justify(s.Center),
+					s.Cursor(s.CursorPointer),
 					s.Dynamic(func() s.Attr {
 						t := tk.Get()
-						return s.Hover(s.Background(design.HoverSurface(t)))
+						return s.Of(
+							s.Background(t.BgSolid),
+							s.TextColor(t.BgContainer),
+							s.BorderWidth(style.Pad(1)),
+							s.BorderColor(s.Transparent),
+							s.BorderStyle(s.Solid),
+							s.Hover(s.Background(t.BgSolidHover)),
+							s.Pressed(s.Background(t.BgSolidActive)),
+							s.Focused(s.BorderColor(t.Primary)))
 					}),
 				).Children(func() {
-					ui.Icon(lucide.Plus()).Style(s.Width(15), s.Height(15),
-						s.NoShrink(true),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+					ui.Icon(lucide.Plus()).Style(s.Width(14),
+						s.Height(14), s.NoShrink(true))
 					ui.Text(label).Style(s.FontSize(13),
-						s.FontWeight(s.Weight(500)), s.SingleLine(true),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-				})
-			})
-			// 无文字 switch:选中态读快照,切换写回宿主并落 Prefs。
-			ui.DynamicOn(func() string {
-				if v := br.Snap.Get(); v != nil {
-					return v.ModeLabel
-				}
-				return ""
-			}, func(label string) {
-				rkit.Switch(tk, label, true, func() bool {
-					v := br.Snap.Get()
-					return v != nil && v.AgentMode
-				}, func(on bool) {
-					if on {
-						u.createMode = app.ExecModeAgent
-					} else {
-						u.createMode = app.ExecModeRobot
-					}
-					_ = u.App.SetCreateExecMode(u.createMode)
-					br.inv()
+						s.FontWeight(s.Weight(600)),
+						s.SingleLine(true))
 				})
 			})
 		})
+	})
+}
+
+// modeSegment 是分段一格:选中容器底+发丝边+靛蓝模式图标,
+// 未选次级字、悬停提亮;焦点环走主色描边(边宽常驻 1 不跳版)。
+func (br *sidebarBridge) modeSegment(u *UI, agent bool) {
+	tk := br.Tk
+	label, icon, tip := "机器人", lucide.Bot(), "创建模式：机器人模式"
+	if agent {
+		label, icon, tip = "AGENT", lucide.Terminal(), "创建模式：AGENT 模式"
+	}
+	seg := ui.ButtonBase().Label(label).Tooltip(tip).Role(ui.RoleRadio)
+	ui.Effect(func() { seg.Checked(br.agentMode() == agent) })
+	seg.OnClick(func() { br.setCreateMode(u, agent) })
+	seg.OnKey(func(ev ui.KeyEvent) bool {
+		if ev.Mods != 0 {
+			return false
+		}
+		switch ev.Key {
+		case ui.KeyLeft, ui.KeyHome:
+			br.setCreateMode(u, false)
+		case ui.KeyRight, ui.KeyEnd:
+			br.setCreateMode(u, true)
+		}
+		return false // 放行:FocusGroup 负责把焦点移到目标段
+	})
+	seg.Style(
+		s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(4),
+		s.Gap(5), s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			if br.agentMode() == agent {
+				bg := t.BgContainer
+				if t.Dark {
+					bg = t.BgElevated
+				}
+				return s.Of(s.Background(bg), s.TextColor(t.Text),
+					s.BorderWidth(style.Pad(1)),
+					s.BorderColor(t.Border), s.BorderStyle(s.Solid),
+					s.Focused(s.BorderColor(t.Primary)))
+			}
+			return s.Of(s.TextColor(t.TextSecondary),
+				s.BorderWidth(style.Pad(1)),
+				s.BorderColor(s.Transparent), s.BorderStyle(s.Solid),
+				s.Hover(s.TextColor(t.Text)),
+				s.Focused(s.BorderColor(t.Primary)))
+		}),
+	).Children(func() {
+		ui.Icon(icon).Style(s.Width(15), s.Height(15), s.NoShrink(true),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				if br.agentMode() == agent {
+					return s.TextColor(t.Primary)
+				}
+				return s.TextColor(t.TextSecondary)
+			}))
+		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true),
+			s.Dynamic(func() s.Attr {
+				if br.agentMode() == agent {
+					return s.FontWeight(s.Weight(600))
+				}
+				return s.FontWeight(s.Weight(400))
+			}))
 	})
 }
 
@@ -1430,10 +1512,17 @@ func (br *sidebarBridge) railView(u *UI) {
 			}
 			return ""
 		}, func(label string) {
-			br.railButton(lucide.Plus(), label, false, func() {
-				u.openBotDialog()
-				br.inv()
-			})
+			br.railCreateButton(u, label)
+		})
+		// 窄轨模式分段(设计稿 B):两枚模式图标上下排,
+		// radiogroup 上下/Home/End 移焦点并同步选中。
+		ui.Column().Label("创建模式").Role(ui.RoleRadioGroup).
+			FocusGroup(ui.Vertical).Style(
+			s.Gap(spaceSM), s.Align(s.Center), s.Justify(s.Start),
+			s.NoShrink(true),
+		).Children(func() {
+			br.railModeButton(u, false)
+			br.railModeButton(u, true)
 		})
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
 			s.Width(s.Fill)).Children(func() {
@@ -1495,6 +1584,90 @@ func (br *sidebarBridge) railButton(icon *ui.SVG, label string, active bool, onC
 					s.Hover(s.Background(design.HoverSurface(t))))
 			})).Children(func() {
 			ui.Icon(icon).Style(s.Width(17), s.Height(17), s.NoShrink(true))
+		})
+	})
+}
+
+// railCreateButton 是图标轨实心新建键(设计稿 B):中性实心
+// 与宽侧栏主按钮同口径,label 随模式变进无障碍名/tooltip。
+func (br *sidebarBridge) railCreateButton(u *UI, label string) {
+	tk := br.Tk
+	ui.ButtonBase().Label(label).Tooltip(label).OnClick(func() {
+		u.openBotDialog()
+		br.inv()
+	}).Style(
+		s.Width(sidebarRailWidth), s.Height(38), s.NoShrink(true),
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Justify(s.Center), s.Cursor(s.CursorPointer),
+	).Children(func() {
+		ui.Row().Style(s.Width(40), s.Height(34), s.Radius(6),
+			s.Align(s.Center), s.Justify(s.Center),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(s.Background(t.BgSolid),
+					s.TextColor(t.BgContainer),
+					s.BorderWidth(style.Pad(1)),
+					s.BorderColor(s.Transparent), s.BorderStyle(s.Solid),
+					s.Hover(s.Background(t.BgSolidHover)),
+					s.Pressed(s.Background(t.BgSolidActive)),
+					s.Focused(s.BorderColor(t.Primary)))
+			})).Children(func() {
+			ui.Icon(lucide.Plus()).Style(s.Width(17), s.Height(17),
+				s.NoShrink(true))
+		})
+	})
+}
+
+// railModeButton 是图标轨一枚模式图标:选中灰底+靛蓝图标,
+// 未选次级色悬停灰底;焦点环主色描边(边宽常驻不跳版)。
+func (br *sidebarBridge) railModeButton(u *UI, agent bool) {
+	tk := br.Tk
+	label, icon := "创建模式：机器人", lucide.Bot()
+	if agent {
+		label, icon = "创建模式：AGENT", lucide.Terminal()
+	}
+	btn := ui.ButtonBase().Label(label).Tooltip(label).Role(ui.RoleRadio)
+	ui.Effect(func() { btn.Checked(br.agentMode() == agent) })
+	btn.OnClick(func() { br.setCreateMode(u, agent) })
+	btn.OnKey(func(ev ui.KeyEvent) bool {
+		if ev.Mods != 0 {
+			return false
+		}
+		switch ev.Key {
+		case ui.KeyUp, ui.KeyHome:
+			br.setCreateMode(u, false)
+		case ui.KeyDown, ui.KeyEnd:
+			br.setCreateMode(u, true)
+		}
+		return false // 放行:FocusGroup 负责把焦点移到目标图标
+	})
+	btn.Style(
+		s.Width(sidebarRailWidth), s.Height(38), s.NoShrink(true),
+		s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Justify(s.Center), s.Cursor(s.CursorPointer),
+	).Children(func() {
+		ui.Row().Style(s.Width(40), s.Height(34), s.Radius(6),
+			s.Align(s.Center), s.Justify(s.Center),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				if br.agentMode() == agent {
+					return s.Of(
+						s.Background(design.SelectedSurface(t)),
+						s.TextColor(t.Primary),
+						s.BorderWidth(style.Pad(1)),
+						s.BorderColor(s.Transparent),
+						s.BorderStyle(s.Solid),
+						s.Focused(s.BorderColor(t.Primary)))
+				}
+				return s.Of(s.TextColor(t.TextSecondary),
+					s.BorderWidth(style.Pad(1)),
+					s.BorderColor(s.Transparent), s.BorderStyle(s.Solid),
+					s.Hover(s.Background(design.HoverSurface(t)),
+						s.TextColor(t.Text)),
+					s.Focused(s.BorderColor(t.Primary)))
+			})).Children(func() {
+			ui.Icon(icon).Style(s.Width(17), s.Height(17),
+				s.NoShrink(true))
 		})
 	})
 }
