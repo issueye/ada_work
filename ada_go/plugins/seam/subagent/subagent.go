@@ -86,6 +86,16 @@ type TranscriptEntry struct {
 	Status string `json:"status,omitempty"`
 }
 
+// PlanStep 是子会话计划一步的宿主投影(检查器批6):来自
+// 子会话 plan 事件(ada:plan 落盘的最新计划),只带展示要
+// 的 id/内容/状态,不带验收/证据等模型侧字段。Status 取值
+// 与 seam/plan 对齐:pending/in_progress/completed/blocked。
+type PlanStep struct {
+	ID      string `json:"id,omitempty"`
+	Content string `json:"content"`
+	Status  string `json:"status,omitempty"`
+}
+
 // Update 是子代理运行期间的实时记录,只给宿主 UI,不进父模型上下文。
 //
 // Kind 的约定:
@@ -95,6 +105,7 @@ type TranscriptEntry struct {
 //   - assistant:一步完成后的完整发言;
 //   - assistant_delta:正在流入的发言增量(Text 是新增片段);
 //   - tool:工具调用或结果,Status 为 running/ok/denied/error/timeout;
+//   - plan:子会话计划变更,PlanSteps 是最新计划全量投影;
 //   - info:压缩/截断等提示;
 //   - done:本轮即将返回,之后不应再有更新。
 type Update struct {
@@ -106,6 +117,8 @@ type Update struct {
 	Args           string `json:"args,omitempty"`
 	Status         string `json:"status,omitempty"`
 	Step           int    `json:"step,omitempty"`
+	// PlanSteps 只在 Kind=plan 时有值:子会话最新计划全量。
+	PlanSteps []PlanStep `json:"planSteps,omitempty"`
 }
 
 // Result 是一次子代理运行的结果。
@@ -126,9 +139,12 @@ type Result struct {
 	Usage           llm.Usage         `json:"usage,omitempty"`
 	Truncated       bool              `json:"truncated,omitempty"`
 	Transcript      []TranscriptEntry `json:"transcript,omitempty"`
-	Started         time.Time         `json:"started,omitempty"`
-	Ended           time.Time         `json:"ended,omitempty"`
-	Error           string            `json:"error,omitempty"`
+	// PlanSteps 是子会话结束时最新计划投影(检查器批6);
+	// 子代理没建计划时为空,宿主明示无计划,不编造步骤。
+	PlanSteps []PlanStep `json:"planSteps,omitempty"`
+	Started   time.Time  `json:"started,omitempty"`
+	Ended     time.Time  `json:"ended,omitempty"`
+	Error     string     `json:"error,omitempty"`
 	// Async/HandleID 是异步派发立即返回的句柄(批3):Status
 	// 为 "running" 表示已登记后台运行、尚无结论,完成结果经
 	// 宿主进度事件回送,不在本 Result 里。Note 是宿主明示

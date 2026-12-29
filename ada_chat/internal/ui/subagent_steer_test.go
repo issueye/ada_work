@@ -51,8 +51,9 @@ func TestSubagentSteerChipAndPanel(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"去向:发给运行中的「前端今年工作」", "补充/纠正口吻", "改道",
-		"子代理", "前端今年工作", "运行中 · 7 步 · 18 工具",
-		"发消息", "停止", "详情 ›",
+		"子代理", "前端今年工作", "运行中", "explore · m-fast · 异步派发",
+		"7 步 · 18 工具", "还没有计划", "给子代理发消息", "发送",
+		"停止", "详情 ›",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("宽窗应显示 %q,实际: %q", want, texts)

@@ -18,6 +18,7 @@ import (
 
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/subagent"
@@ -218,6 +219,7 @@ func (b *backend) Run(ctx context.Context, req subagent.Request) (subagent.Resul
 		ToolCalls:      out.ToolCalls,
 		Usage:          out.Usage,
 		Transcript:     transcriptOf(child),
+		PlanSteps:      planStepsOf(child),
 		Started:        started,
 		Ended:          time.Now().UTC(),
 	}
@@ -504,10 +506,56 @@ func updateOf(ev session.Event, childID string) (subagent.Update, bool) {
 		if s, _ := v["summary"].(string); s != "" {
 			u.Kind, u.Text = "info", "（较早内容已压缩）\n"+s
 		}
+	case planseam.EventUpdated:
+		// 计划投影(检查器批6):只认 ada:plan 宿主盖的
+		// Source,防子会话里外部插件伪造计划事件进检查器。
+		steps, ok := planStepsOfEvent(ev)
+		if !ok {
+			return u, false
+		}
+		u.Kind, u.PlanSteps = "plan", steps
 	default:
 		return u, false
 	}
 	return u, true
+}
+
+// planStepsOfEvent 把一条子会话 plan 事件折成宿主投影;
+// Source 不对或载荷坏返回 false,不猜计划。
+func planStepsOfEvent(ev session.Event) ([]subagent.PlanStep, bool) {
+	if ev.Type != planseam.EventUpdated || ev.Source != planseam.EventSource {
+		return nil, false
+	}
+	p, err := planseam.Decode(ev.Data)
+	if err != nil || len(p.Steps) == 0 {
+		return nil, false
+	}
+	out := make([]subagent.PlanStep, 0, len(p.Steps))
+	for _, st := range p.Steps {
+		status := string(st.Status)
+		if status == "" {
+			status = string(planseam.StatusPending)
+		}
+		out = append(out, subagent.PlanStep{
+			ID: st.ID, Content: clipRunes(st.Content, 200), Status: status,
+		})
+	}
+	return out, true
+}
+
+// planStepsOf 取子会话最新一条 plan 事件的投影(结束结果
+// 用,续派旧子会话也带回既有计划);没建过计划返回 nil。
+func planStepsOf(sess session.Session) []subagent.PlanStep {
+	evs, err := sess.Events(0, 0)
+	if err != nil {
+		return nil
+	}
+	for i := len(evs) - 1; i >= 0; i-- {
+		if steps, ok := planStepsOfEvent(evs[i]); ok {
+			return steps
+		}
+	}
+	return nil
 }
 
 func clipRunes(s string, n int) string {

@@ -243,9 +243,12 @@ type subagentLive struct {
 	steps      int
 	toolCalls  int
 	transcript []subagent.TranscriptEntry
-	chars      int
-	closed     bool
-	lastEmit   time.Time
+	// planSteps 是子会话最新计划投影(检查器批6),随每次
+	// 快照透出;子代理没建计划时为空。
+	planSteps []subagent.PlanStep
+	chars     int
+	closed    bool
+	lastEmit  time.Time
 }
 
 const (
@@ -305,6 +308,8 @@ func (l *subagentLive) apply(ctx context.Context, call tools.CallInfo, reg *tool
 		l.toolLocked(u)
 	case "info":
 		l.addLocked(subagent.TranscriptEntry{Kind: "info", Text: u.Text})
+	case "plan":
+		l.planSteps = append([]subagent.PlanStep(nil), u.PlanSteps...)
 	default:
 		l.mu.Unlock()
 		return
@@ -321,7 +326,8 @@ func (l *subagentLive) apply(ctx context.Context, call tools.CallInfo, reg *tool
 		"childSessionId": snap.childID, "agent": snap.agent, "description": snap.description,
 		"model": snap.model, "status": "running", "steps": snap.steps, "toolCalls": snap.toolCalls,
 		"startedAt": snap.started, "transcript": snap.transcript,
-		"async": l.async, "handle": l.handle,
+		"planSteps": snap.planSteps,
+		"async":     l.async, "handle": l.handle,
 	}})
 	reg.ReportProgress(ctx, call, fmt.Sprintf("子代理运行中 · %d 步 / %d 次工具", snap.steps, snap.toolCalls), details)
 }
@@ -335,6 +341,7 @@ func (l *subagentLive) final(ctx context.Context, call tools.CallInfo, reg *tool
 		"childSessionId": res.ChildSessionID, "agent": l.agent, "description": l.description,
 		"model": res.Model, "status": string(res.Status), "steps": res.Steps,
 		"toolCalls": res.ToolCalls, "usage": res.Usage, "transcript": res.Transcript,
+		"planSteps":       res.PlanSteps,
 		"stageConclusion": res.StageConclusion, "limited": res.Limited,
 		"summary": res.Summary, "error": res.Error, "note": res.Note,
 		"startedAt": res.Started, "endedAt": res.Ended,
@@ -357,6 +364,7 @@ type subagentSnap struct {
 	started                            time.Time
 	steps, toolCalls                   int
 	transcript                         []subagent.TranscriptEntry
+	planSteps                          []subagent.PlanStep
 }
 
 func (l *subagentLive) snapshotLocked() subagentSnap {
@@ -364,6 +372,7 @@ func (l *subagentLive) snapshotLocked() subagentSnap {
 		childID: l.childID, model: l.model, agent: l.agent, description: l.description,
 		started: l.started, steps: l.steps, toolCalls: l.toolCalls,
 		transcript: append([]subagent.TranscriptEntry(nil), l.transcript...),
+		planSteps:  append([]subagent.PlanStep(nil), l.planSteps...),
 	}
 }
 

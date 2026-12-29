@@ -554,8 +554,9 @@ func inspectorStepIcon(tk *ui.Signal[*theme.Tokens], status string) {
 	}
 }
 
-// subTab 是子代理页签(单独 tab):计数行+子代理列表
-// (发消息/停止/详情都在行内),单滚动列,空状态明示。
+// subTab 是子代理页签(单独 tab,检查器批6):计数行+
+// 筛选段+活跃/已结束分组列表都在面板 body 内,单滚动
+// 列,空状态明示。
 func (br *inspectorBridge) subTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
 		s.Width(s.Fill)).Children(func() {
@@ -563,21 +564,7 @@ func (br *inspectorBridge) subTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 			s.Justify(s.Start),
 			s.Padding(style.Pad(spaceXL, space2XL, space2XL, space2XL)),
 		).Children(func() {
-			inspectorSectionHead(tk, "子代理", "")
-			ui.Text(func() string {
-				if v := br.Snap.Get(); v != nil {
-					return v.Run.SubCountLine
-				}
-				return ""
-			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.TextTertiary
-				}))
-			// 复用子代理列表 body(发消息/停止/详情都在行内)。
-			ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-				s.Justify(s.Start)).Children(func() {
-				u.subPanelBridge().panelRows(u, tk)
-			})
+			u.subPanelBridge().panelRows(u, tk)
 		})
 	})
 }

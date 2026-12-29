@@ -192,11 +192,17 @@ type UI struct {
 	subagentProcOpen       map[int]bool
 	subagentConclusionOpen bool
 	// 子代理列表在检查器子代理页签(旧停靠/sheet
-	// 壳已整删);subPanelSendKey 是行内续聊展开的那条投影
-	// Key,subPanelDraft 是其草稿。列表跟随当前会话。
+	// 壳已整删);subPanelSendKey 是展开的那条投影 Key
+	// (检查器批6:同一时刻只展开一行,计划/用量/steer/
+	// 停止确认都在展开区),subPanelDraft 是其草稿,
+	// subPanelFilter 是全部/活跃/已结束筛选,
+	// subPanelStopKey 是行内停止确认展开的那条。列表
+	// 跟随当前会话。
 	subPanelRetained *subPanelBridge
 	subPanelSendKey  string
 	subPanelDraft    string
+	subPanelFilter   int
+	subPanelStopKey  string
 	// inspectorOpen/inspectorTab 是检查器右侧抽屉壳:四页签
 	// 运行/子代理/产出/能力恒定存在,宽窗贴右入流、窄窗
 	// 右侧覆盖+遮罩。默认关,开合与页签只记运行期状态;

@@ -104,13 +104,14 @@ type Request struct {
 	Timeout          time.Duration // 0 = 后端默认
 	Depth            int           // 父 Depth + 1
 	// OnUpdate 是运行期的实时回调(start/step/user/assistant/assistant_delta/
-	// tool/info/done);只给宿主 UI,不进模型上下文。回调可能来自多个 goroutine。
+	// tool/plan/info/done);只给宿主 UI,不进模型上下文。回调可能来自多个 goroutine。
 	OnUpdate func(Update)
 }
 
 // Update 是子代理运行期间的实时记录,不是 Result 的一部分。
 type Update struct {
-	Kind           string // start | step | user | assistant | assistant_delta | tool | info | done
+	Kind           string // start | step | user | assistant | assistant_delta | tool | plan | info | done
+	PlanSteps      []PlanStep // Kind=plan 时:子会话最新计划全量投影(id/content/status)
 	ChildSessionID string
 	Model          string
 	Name           string
@@ -279,8 +280,8 @@ JSON 增量字段，旧 jsonl 读取不受影响；`session-jsonl`/`session-memo
    - `Status` 映射：`ok→ok`、`denied→denied`、`timeout→timeout`、`error→error`；
    - `Content`：`[完成] <agent> · <steps> 步 / <toolCalls> 次工具\n<summary>`；
    - `Usage`: 子代理用量（父 loop 会累加）；
-   - `Details`: `{"subagent":{"childSessionId":…,"agent":…,"model":…,"steps":…,"toolCalls":…,"usage":{…},"truncated":…,"transcript":[…],"startedAt":…,"endedAt":…}}`（只给 UI/审计，不进模型）。
-6. 运行中通过 `tools.Registry.ReportProgress` 上报实时快照：`status=running`、当前步数/工具数、逐步增长的 `transcript`（任务/流式发言/工具调用与结果）；`agent-control` 把它映射成 `control.Update{Kind:tool/progress}`，桌面抽屉不必等结束再打开。实时快照是滑动窗口：任务说明固定保留且不计入预算，其余按 64 条 / 48K runes 从最早的过程记录开始丢（单条正文 ≤8K、参数 ≤2K），最新一步总能进窗口；最终 `Result` 是 256 条 / 128K runes 的回放（超出同样保留最近记录）。
+   - `Details`: `{"subagent":{"childSessionId":…,"agent":…,"model":…,"steps":…,"toolCalls":…,"usage":{…},"truncated":…,"transcript":[…],"planSteps":[…],"startedAt":…,"endedAt":…}}`（只给 UI/审计，不进模型）。
+6. 运行中通过 `tools.Registry.ReportProgress` 上报实时快照：`status=running`、当前步数/工具数、逐步增长的 `transcript`（任务/流式发言/工具调用与结果）；`agent-control` 把它映射成 `control.Update{Kind:tool/progress}`，桌面抽屉不必等结束再打开。快照另带 `planSteps`(子会话最新计划投影,源自子会话 plan 事件且验 Source;没建计划为空,宿主明示无计划)。实时快照是滑动窗口：任务说明固定保留且不计入预算，其余按 64 条 / 48K runes 从最早的过程记录开始丢（单条正文 ≤8K、参数 ≤2K），最新一步总能进窗口；最终 `Result` 是 256 条 / 128K runes 的回放（超出同样保留最近记录）。
 7. 工具自身 `Timeout` 取配置上限（默认 900s，profile 只能更小）；`policy/tool-timeout` 仍可收紧。
 
 档案配置（preset patch，数据不是代码）：
@@ -341,7 +342,7 @@ tool/result {status, summary, usage, details.childSessionId}
 - 父 `tool/call` 先写，子会话随后开始；父 `tool/result` 在子 `turn/end` 之后写。
 - 子会话事件**不会**出现在父会话里；父只看得到摘要（模型）与 details（UI）。
 - 运行期：`subagent-local` 订阅子会话事件与 `agent/delta`，用 `Request.OnUpdate` 把
-  `start/step/user/assistant/assistant_delta/tool/info` 交给宿主 `ada:subagent`；
+  `start/step/user/assistant/assistant_delta/tool/plan/info` 交给宿主 `ada:subagent`；
   宿主经 `tools/progress` 持续上报 `status=running` 的快照，控制层以 `ev:"update"` 转发。这条链路只用于观察，不改变子会话事件日志。
 - 并行子代理：父一步里多个 `subagent` 调用 → 多个子 session 并行；父按调用顺序写 `tool/result`。子会话之间没有顺序约束。
 - 子代理内部再调 `subagent`：仅当档案显式允许 `subagent` 且 `Depth < maxDepth`；否则工具不可见/`StatusDenied`。

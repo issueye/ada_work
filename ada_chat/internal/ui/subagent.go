@@ -49,6 +49,10 @@ type subagentDetails struct {
 		StartedAt  time.Time            `json:"startedAt"`
 		EndedAt    time.Time            `json:"endedAt"`
 		Transcript []subagentTranscript `json:"transcript"`
+		// PlanSteps 是子会话最新计划投影(检查器批6,宿主
+		// 从子会话 plan 事件折算);Error 是失败原因原文。
+		PlanSteps []SubagentPlanStep `json:"planSteps"`
+		Error     string             `json:"error"`
 	} `json:"subagent"`
 }
 

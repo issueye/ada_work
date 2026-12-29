@@ -754,3 +754,19 @@ func TestRouteSteerFallbackQueueAndAmbiguousKeepsDraft(t *testing.T) {
 		t.Fatalf("不明失败应 toast 明示保留草稿: %+v", a2.Notices)
 	}
 }
+
+// 检查器批6:steer 本地条目追加重编码 details 时,计划投影/
+// 契约关联/起止时刻必须原样保留,不能被结构体缺字段丢掉。
+func TestAppendCardTranscriptKeepsPlanSteps(t *testing.T) {
+	a := &App{}
+	card := &ToolCall{ID: "s1", Name: "subagent", Details: `{"subagent":{"childSessionId":"c1","agent":"explore","status":"running","briefRefs":["D1"],"startedAt":"2026-12-29T10:00:00Z","planSteps":[{"id":"s1","content":"盘点","status":"in_progress"}],"transcript":[]}}`}
+	a.appendCardTranscript(card, "user", "【补充/纠正 · 已送达】\n重点看移动端")
+	for _, want := range []string{
+		`"planSteps"`, `"盘点"`, `"briefRefs"`, `"startedAt"`,
+		"重点看移动端",
+	} {
+		if !strings.Contains(card.Details, want) {
+			t.Fatalf("重编码后 details 应保留 %q: %s", want, card.Details)
+		}
+	}
+}

@@ -68,6 +68,50 @@ func (u SubagentUsage) Line() string {
 	return line
 }
 
+// InspectorLine 是检查器展开区用量一行(设计稿
+// inspector3:输入 86,420 · 输出 3,108 token · 缓存读
+// 61,204);无数据返回空,调用方明示暂无用量。
+func (u SubagentUsage) InspectorLine() string {
+	if u.InputTokens == 0 && u.OutputTokens == 0 {
+		return ""
+	}
+	line := fmt.Sprintf("输入 %s · 输出 %s token",
+		commaInt(u.InputTokens), commaInt(u.OutputTokens))
+	if u.CacheRead > 0 {
+		line += " · 缓存读 " + commaInt(u.CacheRead)
+	}
+	return line
+}
+
+// commaInt 是千分位整数。
+func commaInt(n int) string {
+	s := fmt.Sprintf("%d", n)
+	neg := strings.HasPrefix(s, "-")
+	s = strings.TrimPrefix(s, "-")
+	var out []byte
+	for i, c := range []byte(s) {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			out = append(out, ',')
+		}
+		out = append(out, c)
+	}
+	if neg {
+		return "-" + string(out)
+	}
+	return string(out)
+}
+
+// SubagentPlanStep 是子代理计划一步(检查器批6):宿主从
+// 子会话 plan 事件投影进 details.planSteps;旧卡片无此字段
+// 时从 transcript 的 plan_set/plan_update 参数回放折算,
+// 两者都是真实数据,都没有则明示无计划。Status:
+// pending/in_progress/completed/blocked。
+type SubagentPlanStep struct {
+	ID      string `json:"id,omitempty"`
+	Content string `json:"content"`
+	Status  string `json:"status,omitempty"`
+}
+
 // SubagentView 是一次子代理派发的展示投影。坐标字段
 // (SessionID/TurnID/CallID)供动作回调回查卡片,不持指针。
 type SubagentView struct {
@@ -94,9 +138,17 @@ type SubagentView struct {
 	Steps           int
 	ToolCalls       int
 	Usage           SubagentUsage
-	StartedAt       time.Time
-	EndedAt         time.Time
-	Elapsed         time.Duration
+	// PlanSteps 是子代理计划步骤(可空=没建计划);Error
+	// 是失败原因原文(已结束失败行红字明示)。
+	PlanSteps []SubagentPlanStep
+	Error     string
+	// RightLabel 是行首右侧时间(设计稿 inspector3):运行
+	// 中用时 mm:ss、排队「排队 mm:ss」、已结束相对时间,
+	// 无数据为「—」。
+	RightLabel string
+	StartedAt  time.Time
+	EndedAt    time.Time
+	Elapsed    time.Duration
 	// CanView 表示 details 有可回放内容(子会话/记录),抽屉
 	// 能打开看过程;排队中为 false 但抽屉仍可开(只看状态)。
 	CanView bool
@@ -271,6 +323,11 @@ func subagentViewOf(sessionID int, msg *app.Message, call *app.ToolCall, now tim
 	}
 	v.StartedAt = sub.StartedAt
 	v.EndedAt = sub.EndedAt
+	v.Error = strings.TrimSpace(sub.Error)
+	v.PlanSteps = sub.PlanSteps
+	if len(v.PlanSteps) == 0 {
+		v.PlanSteps = planStepsFromTranscript(sub.Transcript)
+	}
 	v.CanView = hasDetails && (sub.ChildSessionID != "" || len(sub.Transcript) > 0)
 	if v.ChildSessionID != "" {
 		v.Key = "child:" + v.ChildSessionID
@@ -298,7 +355,113 @@ func subagentViewOf(sessionID int, msg *app.Message, call *app.ToolCall, now tim
 			v.Elapsed = end.Sub(v.StartedAt).Truncate(time.Second)
 		}
 	}
+	v.RightLabel = subagentRightLabel(v, msg, now)
 	return v
+}
+
+// subagentRightLabel 折算行首右侧时间(设计稿 inspector3):
+// 运行中报用时时钟、排队报已排队时长(派发轮时刻起)、
+// 已结束报相对结束时间;无数据明示「—」不编造。
+func subagentRightLabel(v SubagentView, msg *app.Message, now time.Time) string {
+	switch v.Status {
+	case SubagentRunning:
+		if v.Elapsed > 0 {
+			return clockLabel(v.Elapsed)
+		}
+	case SubagentQueued:
+		if msg != nil && !msg.At.IsZero() && now.After(msg.At) {
+			return "排队 " + clockLabel(now.Sub(msg.At).Truncate(time.Second))
+		}
+	default:
+		if !v.EndedAt.IsZero() && now.After(v.EndedAt) {
+			age := now.Sub(v.EndedAt)
+			switch {
+			case age < time.Minute:
+				return "刚刚"
+			case age < time.Hour:
+				return fmt.Sprintf("%d 分钟前", int(age/time.Minute))
+			case age < 24*time.Hour:
+				return fmt.Sprintf("%d 小时前", int(age/time.Hour))
+			default:
+				return fmt.Sprintf("%d 天前", int(age/(24*time.Hour)))
+			}
+		}
+	}
+	return "—"
+}
+
+// clockLabel 是 mm:ss(超 1 小时 h:mm:ss)时钟式时长。
+func clockLabel(d time.Duration) string {
+	secs := int(d / time.Second)
+	if secs >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", secs/3600, secs%3600/60, secs%60)
+	}
+	return fmt.Sprintf("%02d:%02d", secs/60, secs%60)
+}
+
+// planStepsFromTranscript 从旧卡片 transcript 的
+// plan_set/plan_update 工具参数回放折算计划(新卡片走
+// details.planSteps 宿主投影,不走这里):plan_set 全量
+// 替换,plan_update 按 id/序号改状态。参数被截断或解析
+// 失败的条目跳过,不猜步骤。
+func planStepsFromTranscript(transcript []subagentTranscript) []SubagentPlanStep {
+	var steps []SubagentPlanStep
+	for _, e := range transcript {
+		if e.Kind != "tool" {
+			continue
+		}
+		switch e.Name {
+		case "plan_set":
+			var raw struct {
+				Steps []struct {
+					ID      string `json:"id"`
+					Content string `json:"content"`
+					Title   string `json:"title"`
+					Text    string `json:"text"`
+					Status  string `json:"status"`
+				} `json:"steps"`
+			}
+			if json.Unmarshal([]byte(e.Args), &raw) != nil ||
+				len(raw.Steps) == 0 {
+				continue
+			}
+			next := make([]SubagentPlanStep, 0, len(raw.Steps))
+			for _, st := range raw.Steps {
+				content := firstNonEmpty(st.Content, st.Title, st.Text)
+				if content == "" {
+					continue
+				}
+				status := st.Status
+				if status == "" {
+					status = "pending"
+				}
+				next = append(next, SubagentPlanStep{
+					ID: st.ID, Content: content, Status: status,
+				})
+			}
+			if len(next) > 0 {
+				steps = next
+			}
+		case "plan_update":
+			var raw struct {
+				ID     string `json:"id"`
+				Index  int    `json:"index"`
+				Status string `json:"status"`
+			}
+			if json.Unmarshal([]byte(e.Args), &raw) != nil ||
+				raw.Status == "" || len(steps) == 0 {
+				continue
+			}
+			for i := range steps {
+				if (raw.ID != "" && steps[i].ID == raw.ID) ||
+					(raw.ID == "" && raw.Index == i+1) {
+					steps[i].Status = raw.Status
+					break
+				}
+			}
+		}
+	}
+	return steps
 }
 
 // subagentStatusOf 判定展示状态:details.status 是后端口径

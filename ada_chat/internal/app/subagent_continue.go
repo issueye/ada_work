@@ -50,7 +50,23 @@ type subagentCardDetails struct {
 		// 优先读它;旧卡片没有时回退文本标记清洗(退役口径)。
 		StageConclusion string `json:"stageConclusion,omitempty"`
 		Limited         bool   `json:"limited,omitempty"`
-		Transcript      []struct {
+		// 以下字段本结构不消费,但 appendTranscript 等重编码
+		// 路径必须原样保留,不能因结构体缺字段把 details
+		// 里的计划投影/契约关联/起止时刻丢掉(检查器批6)。
+		BriefRefs      []string `json:"briefRefs,omitempty"`
+		ExpectedOutput string   `json:"expectedOutput,omitempty"`
+		Role           string   `json:"role,omitempty"`
+		DependsOn      []string `json:"dependsOn,omitempty"`
+		JoinCondition  string   `json:"joinCondition,omitempty"`
+		Truncated      bool     `json:"truncated,omitempty"`
+		StartedAt      string   `json:"startedAt,omitempty"`
+		EndedAt        string   `json:"endedAt,omitempty"`
+		PlanSteps      []struct {
+			ID      string `json:"id,omitempty"`
+			Content string `json:"content"`
+			Status  string `json:"status,omitempty"`
+		} `json:"planSteps,omitempty"`
+		Transcript []struct {
 			Kind   string `json:"kind"`
 			Name   string `json:"name,omitempty"`
 			Text   string `json:"text,omitempty"`

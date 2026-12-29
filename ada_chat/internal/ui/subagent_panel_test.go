@@ -101,11 +101,13 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 	}
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"子代理", "活跃 3（排队 1）· 共 4",
-		"后端今年工作", "运行中 · 9 步 · 23 工具", "正在统计提交与模块改动",
-		"前端今年工作", "18 工具", "汇总报告复核", "排队中", "排队等待执行",
+	for _, want := range []string{"子代理", "活跃 3 · 排队 1 · 共 4",
+		"全部", "活跃 3", "已结束 1",
+		"后端今年工作", "运行中", "explore · m-fast · 同步派发",
+		"正在统计提交与模块改动",
+		"前端今年工作", "汇总报告复核", "排队中", "排队等待执行",
 		"配套平台与文档", "已完成", "配套文档已齐。",
-		"发消息", "停止", "主轮结束后续聊", "详情 ›"} {
+		"发消息", "停止", "主轮运行中，结束后可续聊重派", "详情 ›"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("面板应显示 %q,实际: %q", want, texts)
 		}
@@ -182,17 +184,19 @@ func TestSubagentPanelSendMessageExpand(t *testing.T) {
 	}
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "发消息") || !strings.Contains(texts, "后端结论已齐。") {
-		t.Fatalf("面板应有发消息与结论首句: %q", texts)
+	if !strings.Contains(texts, "续聊") || !strings.Contains(texts, "后端结论已齐。") {
+		t.Fatalf("面板应有续聊与结论首句: %q", texts)
 	}
-	if err := tt.Click("发消息"); err != nil {
+	if err := tt.Click("续聊"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "给子代理发消息") || !strings.Contains(texts, "收起") {
-		t.Fatalf("发消息应行内展开续聊输入: %q", texts)
+	if !strings.Contains(texts, "给子代理发消息") ||
+		!strings.Contains(texts, "还没有计划") ||
+		!strings.Contains(texts, "9 步 · 23 工具") {
+		t.Fatalf("续聊应行内展开计划/指标/续聊输入: %q", texts)
 	}
 	// 无子代理时子代理页签明示空状态(页签恒定不藏)。
 	a.Sessions[0].Messages[1].Tools = nil

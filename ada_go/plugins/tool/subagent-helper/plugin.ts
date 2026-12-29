@@ -79,6 +79,9 @@ type SubagentResult = {
   usage?: any
   truncated?: boolean
   transcript?: TranscriptEntry[]
+  // 子会话最新计划投影(检查器批6):后端从子会话 plan
+  // 事件折算,原样透传进 details;没建计划为空数组。
+  planSteps?: Array<{ id?: string; content: string; status?: string }>
   started?: string
   ended?: string
   error?: string
@@ -411,6 +414,7 @@ export function apply(ctx: Ctx, config?: Config): void {
               usage: {},
               truncated: false,
               transcript: [],
+              planSteps: [],
               error: "",
               startedAt: res.started || "",
               endedAt: "",
@@ -473,6 +477,7 @@ export function apply(ctx: Ctx, config?: Config): void {
           usage: res.usage || {},
           truncated: clipped.truncated,
           transcript,
+          planSteps: Array.isArray(res.planSteps) ? res.planSteps : [],
           error: res.error || "",
           startedAt: res.started || "",
           endedAt: res.ended || "",

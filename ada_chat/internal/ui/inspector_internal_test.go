@@ -168,7 +168,7 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 		t.Fatalf("应切到子代理页签: tab=%d", u.inspectorTab)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"活跃 3（排队 1）· 共 4", "后端今年工作"} {
+	for _, want := range []string{"活跃 3 · 排队 1 · 共 4", "后端今年工作", "活跃 3", "已结束 1"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("子代理页签应显示 %q: %v", want, tt.Texts())
 		}
@@ -510,6 +510,11 @@ func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 		t.Fatal("有活跃子代理时检查器应排实时刷新定时链")
 	}
 	if err := tt.Click("检查器页签 子代理（3 个活跃子代理）"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	// 批6:步数/工具在展开区,先展开第一行再看指标实时刷新。
+	if err := tt.Click("展开子代理「后端今年工作」"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

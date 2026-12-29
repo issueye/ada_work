@@ -161,6 +161,7 @@ func (u *UI) openInspector(tab int) {
 func (u *UI) closeInspector() {
 	u.inspectorOpen = false
 	u.subPanelSendKey = ""
+	u.subPanelStopKey = ""
 }
 
 // toggleInspector 是头部「检查器」开关:开着点击关闭抽屉,
