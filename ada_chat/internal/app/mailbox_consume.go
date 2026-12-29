@@ -406,6 +406,7 @@ func (a *App) WakeMailboxConsumers() int {
 	// 口影响，帧上与事件 wake 都 pump 自动投递（重启恢复
 	// 与延后指令靠这里接管，不靠手动重试）。
 	a.wakeSubagentMailbox()
+	a.wakeSessionMailbox(false)
 	// 信箱未激活(restore 前)不开消费轮:claim/ack 无从
 	// 落定,开了只会每帧重复开轮且条目永不标记已汇报。
 	if a == nil || !a.mailboxLive || a.Prefs.InboxNotifyOff || a.Engine == nil || a.mailboxWaking {
@@ -450,7 +451,7 @@ func (a *App) WakeMailboxConsumers() int {
 	for _, botID := range bots {
 		main := a.MainSession(botID)
 		if main == nil || main.Archived || main.Running() ||
-			len(main.Queue) > 0 || compactRunning(main) ||
+			a.hasQueued(main) || compactRunning(main) ||
 			a.sharedTaskRunningFor(botID) {
 			continue // 忙碌合并：攒着，空闲后消费轮或轮次边界消费
 		}

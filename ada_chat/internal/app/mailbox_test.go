@@ -239,19 +239,19 @@ func TestMailboxCrashAfterEnqueueReplayProjections(t *testing.T) {
 		!strings.Contains(notes[0], "结论全文") {
 		t.Fatalf("主队列待消费 note 应保留: %v", notes)
 	}
-	if len(main.Queue) != 1 || main.Queue[0] != "排队的问题" || len(main.UserSent) != 1 {
-		t.Fatalf("排队用户消息投影应重放回队列+气泡: queue=%v sent=%+v", main.Queue, main.UserSent)
+	if len(b.queuedTexts(main)) != 1 || b.queuedTexts(main)[0] != "排队的问题" || len(main.UserSent) != 1 {
+		t.Fatalf("排队用户消息投影应重放回队列+气泡: queue=%v sent=%+v", b.queuedTexts(main), main.UserSent)
 	}
 	// 二次对账不重复重放。
 	b.reconcileMailbox(&ReconcileReport{}, nil, 100)
-	if len(b.Inbox) != 1 || len(pendingMainNoteTexts(b, main)) != 1 || len(main.Queue) != 1 {
+	if len(b.Inbox) != 1 || len(pendingMainNoteTexts(b, main)) != 1 || len(b.queuedTexts(main)) != 1 {
 		t.Fatalf("二次对账不应重复: inbox=%d notes=%v queue=%d",
-			len(b.Inbox), pendingMainNoteTexts(b, main), len(main.Queue))
+			len(b.Inbox), pendingMainNoteTexts(b, main), len(b.queuedTexts(main)))
 	}
 
 	// idle 唤醒消费轮真汇报 ack 后崩溃、投影缺失：重放为
 	// 已汇报，不重报。先清重放队列（忙碌时本就攒着）。
-	main.Queue, main.QueueSentIDs = nil, nil
+	b.clearQueued(main)
 	b.Engine = &fakeSteerEngine{}
 	if n := b.WakeMailboxConsumers(); n != 1 {
 		t.Fatalf("空闲应开一轮消费轮，实际 %d", n)
@@ -426,7 +426,7 @@ func TestMailboxUserSentLifecycle(t *testing.T) {
 	if st := a.MailboxStats(1); st.Pending != 1 {
 		t.Fatalf("排队信封应 pending: %+v", st)
 	}
-	if !a.DropQueued(main, 0) {
+	if !a.MailboxWithdraw(main.ID, main.UserSent[0].MailboxID) {
 		t.Fatal("撤回排队应成功")
 	}
 	if st := a.MailboxStats(1); st.Dead != 1 || len(main.UserSent) != 0 {
@@ -434,8 +434,7 @@ func TestMailboxUserSentLifecycle(t *testing.T) {
 	}
 
 	a.enqueueUser(main, "排队二", "", "")
-	_, _, sentID := main.dequeueAt(0)
-	a.removeUserSentAs(main, sentID, "ack", "已排空发送")
+	a.drainQueue(main, &queueEngine{})
 	if st := a.MailboxStats(1); st.Acked != 1 {
 		t.Fatalf("排空后信封 ack: %+v", st)
 	}

@@ -24,7 +24,8 @@
 | 桌面流式对话渲染 | ada_chat | 可用 | `ada_chat/internal/ui/chat.go` | Markdown/思考/工具按序渲染，过程自动折叠 |
 | Mermaid 图表 | ada_chat | 可用 | `ada_chat/internal/ui/mermaid.go` | 原生绘制，失败回退代码块 |
 | 图片输入与工具图片 | ada_chat | 可用 | `ada_chat/internal/ui/composer.go`、`images.go` | 粘贴/选图，工具图进对应卡片可预览 |
-| 输入队列/插入/停止 | ada_chat | 可用 | `ada_chat/internal/ui/composer.go` | 生成中排队、inject 插入、cancel 停止 |
+| 统一信箱 | ada_chat | 可用 | `ada_chat/internal/app/mailbox.go`、`mailbox_send.go`、`mailbox_consume.go`、`mailbox_child.go`、`mailbox_queue.go` | 五批落地：信封+日志+投影、用户发送入队先行、子代理事件+idle 消费轮、steer/continue/stop per-child 串行消费时寻址、收尾整删旧队列/BotWait 内存登记/bus inbox 直投；崩溃对账 claimed 回收不丢不重报 |
+| 输入队列/插入/停止 | ada_chat | 可用 | `ada_chat/internal/ui/composer.go`、`ada_chat/internal/app/mailbox_queue.go` | 统一信箱 Queued 信封排队（旧 Session.Queue 平行数组批 5 整删）、改道插话 claim 注入、撤回 dead、停止清队列 dead；队列条分类计数/明细 |
 | 请求失败自动重试 | ada_chat | 可用 | `ada_chat/docs/auto-retry.md` | 同会话最多 3 次 |
 | 移动富消息渲染 | ada_mobile | 可用 | `ada_mobile/chat.go`、`view_chat.go` | 思考/工具/图片/计划/用量分块，过程折叠 |
 | 移动文字输入 | ada_mobile | 部分 | `ada_mobile/view_chat.go` | 仅文字；选图/拍照/语音未接入 |
@@ -72,7 +73,7 @@
 | 机器人编排与任务指派 | ada_chat | 可用 | `ada_chat/internal/app/orchestration.go`、`bot_task*.go`、`internal/ui/orch.go`、`ada_chat/docs/orchestration.md` | 编排落 leader、成员可多 leader 引用、copy/shared 隔离；侧栏平铺机器人，协作页（名单/任务板）；批 M 单机器人看板整页（plan 四列含 blocked/工具健康/subagent/用量/行内留言纠偏）；登记簿已删；现行口径一篇 orchestration.md |
 | 思考软预算与完成核对 | ada_go | 可用 | `ada_go/plugins/policy/reasoning-budget/`、`ada_go/plugins/core/agent-loop/completion.go` | 思考 token 超软预算（默认 6 万，preset `reasoningBudgetTokens` 可改、负数关闭）后后续步逐级降档并明示，不停轮、不拒绝工具；上游不报 reasoning_tokens 时用 output 估算并明示；宿主 cli 同步思考档位作降档起点。完成核对见 agent-loop 行。监听功能（watch-policy/watch-panel/宿主慢路/leader 后台提醒）已整删，旧数据字段忽略 |
 | worktree/写租约/任务接管 | ada_chat | 未完成 | `ada_chat/internal/app/orchestration.go` | 只有常量，相关入口被拒绝（旧设计稿已删） |
-| 消息总线 | ada_chat | 可用 | `ada_chat/internal/bus/broker.go` | 发布订阅三模式、ACL、面板；任务事件 `sys/bot/<leaderId>/task` 限名单，无组聊天主题 |
+| 消息总线 | ada_chat | 可用 | `ada_chat/internal/bus/broker.go`、`ada_chat/internal/app/bus.go` | 发布订阅三模式、ACL、面板；任务事件 `sys/bot/<leaderId>/task` 限名单，无组聊天主题；inbox 投递写目标信箱 `bus.inbox` 信封（批 5 直投整删，配额/限流在入队侧） |
 | 总线 ack/请求-响应 | ada_chat | 未完成 | `ada_chat/docs/message-bus.md` | replyTo 仅透传，自动 ack 未开始 |
 | bot-task/bot/bus 工具面 | ada_go | 部分 | `ada_go/plugins/tool/bot-task-helper/` 等 | 本体在桌面宿主，无宿主明确拒绝 |
 

@@ -225,8 +225,8 @@ func TestContinuePlanSharedBlockedAndSuperseded(t *testing.T) {
 	if err := a.ExecuteContinue(10, 3); err == nil || !strings.Contains(err.Error(), "shared") {
 		t.Fatalf("shared 期间执行应明示拒绝: %v", err)
 	}
-	if len(eng.sent) != 0 || len(s.Queue) != 0 || a.Draft != "" || m.ContinueConsumed {
-		t.Fatalf("shared 拒绝不应排队/发送/污染草稿/消费入口: sent=%v queue=%v draft=%q", eng.sent, s.Queue, a.Draft)
+	if len(eng.sent) != 0 || len(a.queuedTexts(s)) != 0 || a.Draft != "" || m.ContinueConsumed {
+		t.Fatalf("shared 拒绝不应排队/发送/污染草稿/消费入口: sent=%v queue=%v draft=%q", eng.sent, a.queuedTexts(s), a.Draft)
 	}
 	// shared 结束：入口恢复原层。
 	a.Tasks[0].Status = BotTaskDone

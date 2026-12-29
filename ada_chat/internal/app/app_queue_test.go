@@ -38,8 +38,8 @@ func TestSendQueuesWhileBusy(t *testing.T) {
 	a.Draft = "排队的第一条"
 	a.Send()
 
-	if len(a.Sessions[0].Queue) != 1 || a.Sessions[0].Queue[0] != "排队的第一条" {
-		t.Fatalf("忙时发送应进队列,实际 %+v", a.Sessions[0].Queue)
+	if len(a.queuedTexts(a.Sessions[0])) != 1 || a.queuedTexts(a.Sessions[0])[0] != "排队的第一条" {
+		t.Fatalf("忙时发送应进队列,实际 %+v", a.queuedTexts(a.Sessions[0]))
 	}
 	if a.Draft != "" {
 		t.Fatalf("入队后草稿应清空")
@@ -70,8 +70,8 @@ func TestTurnDoneDrainsQueue(t *testing.T) {
 	a.BotTurnDone(1, 100, "第一轮完成")
 
 	s := a.Sessions[0]
-	if len(s.Queue) != 1 || s.Queue[0] != "排队的第二条" {
-		t.Fatalf("应只剩第二条排队,实际 %+v", s.Queue)
+	if len(a.queuedTexts(s)) != 1 || a.queuedTexts(s)[0] != "排队的第二条" {
+		t.Fatalf("应只剩第二条排队,实际 %+v", a.queuedTexts(s))
 	}
 	if got := a.Engine.(*queueEngine).sends; len(got) != 1 || got[0] != "排队的第一条" {
 		t.Fatalf("第一轮结束应发出第一条: %v", got)
@@ -94,12 +94,12 @@ func TestStopTurnClearsQueue(t *testing.T) {
 	if !a.StopTurn() {
 		t.Fatalf("应能停止当前生成")
 	}
-	if len(a.Sessions[0].Queue) != 0 {
-		t.Fatalf("停止后队列应清空,实际 %+v", a.Sessions[0].Queue)
+	if len(a.queuedTexts(a.Sessions[0])) != 0 {
+		t.Fatalf("停止后队列应清空,实际 %+v", a.queuedTexts(a.Sessions[0]))
 	}
 }
 
-// TestDropQueued 移除指定的排队消息。
+// TestDropQueued 撤回指定的排队消息（信封 dead）。
 func TestDropQueued(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
 	a := busySession(1, 1)
@@ -107,11 +107,11 @@ func TestDropQueued(t *testing.T) {
 	a.Send()
 	a.Draft = "二"
 	a.Send()
-	if !a.DropQueued(a.Sessions[0], 0) {
+	if !a.MailboxWithdraw(a.Sessions[0].ID, a.Sessions[0].UserSent[0].MailboxID) {
 		t.Fatalf("移除第一条应成功")
 	}
-	if len(a.Sessions[0].Queue) != 1 || a.Sessions[0].Queue[0] != "二" {
-		t.Fatalf("移除后应只剩第二条: %+v", a.Sessions[0].Queue)
+	if len(a.queuedTexts(a.Sessions[0])) != 1 || a.queuedTexts(a.Sessions[0])[0] != "二" {
+		t.Fatalf("移除后应只剩第二条: %+v", a.queuedTexts(a.Sessions[0]))
 	}
 }
 

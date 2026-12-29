@@ -37,7 +37,7 @@ func TestMainTurnRespondsWhileSubagentLongRunning(t *testing.T) {
 		t.Fatalf("子代理长跑时新消息响应不应被挂住: %v", elapsed)
 	}
 	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "明天的日程") {
-		t.Fatalf("新消息应立即发出新一轮: sent=%v draft=%q queue=%v", eng.sent, a.Draft, sess.Queue)
+		t.Fatalf("新消息应立即发出新一轮: sent=%v draft=%q queue=%v", eng.sent, a.Draft, a.queuedTexts(sess))
 	}
 }
 
@@ -123,7 +123,7 @@ func TestBackgroundValidationDoesNotBlockMainTurn(t *testing.T) {
 		t.Fatalf("验证长跑时新消息不应被挂住: %v", elapsed)
 	}
 	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "明天的日程") {
-		t.Fatalf("新消息应立即发出: sent=%v queue=%v", eng.sent, sess.Queue)
+		t.Fatalf("新消息应立即发出: sent=%v queue=%v", eng.sent, a.queuedTexts(sess))
 	}
 }
 
@@ -144,12 +144,12 @@ func TestSendDuringCompactQueuesNotInjects(t *testing.T) {
 	if eng.turnInjectedCount() != 0 || len(eng.injected) != 0 {
 		t.Fatalf("压缩轮不应被注入插话: turn=%v session=%v", eng.turnInjected, eng.injected)
 	}
-	if len(sess.Queue) != 1 || a.Draft != "" {
-		t.Fatalf("压缩中消息应排队: queue=%v draft=%q", sess.Queue, a.Draft)
+	if len(a.queuedTexts(sess)) != 1 || a.Draft != "" {
+		t.Fatalf("压缩中消息应排队: queue=%v draft=%q", a.queuedTexts(sess), a.Draft)
 	}
 	a.BotTurnDone(1, 2, "摘要:此前讨论了前端分析。")
 	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "压缩完帮我看这个") {
-		t.Fatalf("压缩完成后排队消息应自动发出: sent=%v queue=%v", eng.sent, sess.Queue)
+		t.Fatalf("压缩完成后排队消息应自动发出: sent=%v queue=%v", eng.sent, a.queuedTexts(sess))
 	}
 }
 

@@ -37,7 +37,7 @@ func TestBotTaskStopSessionOnlyLeaderCanStopMemberSession(t *testing.T) {
 	eng := &stopCancelEngine{}
 	a.Engine = eng
 	s, turn := runningMemberSession(t, a, member.ID, "还在输出")
-	s.Queue = []string{"下一条"}
+	seedQueued(a, s, "下一条")
 
 	if _, err := a.BotTaskStopSession(member.ID, leader.ID, 0, ""); err == nil {
 		t.Fatal("普通成员不能扮演 leader 停止别人的会话")
@@ -62,8 +62,8 @@ func TestBotTaskStopSessionOnlyLeaderCanStopMemberSession(t *testing.T) {
 	if got := s.Messages[len(s.Messages)-1].Text; !strings.Contains(got, "已停止生成") {
 		t.Fatalf("消息应标注已停止: %q", got)
 	}
-	if s.Queue != nil {
-		t.Fatalf("停止后排队消息应清空: %v", s.Queue)
+	if len(a.queuedTexts(s)) != 0 {
+		t.Fatalf("停止后排队消息应清空: %v", a.queuedTexts(s))
 	}
 	if len(eng.cancels) != 1 || eng.cancels[0] != turn {
 		t.Fatalf("应只向引擎取消这一轮: %v", eng.cancels)

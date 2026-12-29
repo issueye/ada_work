@@ -92,7 +92,7 @@ func TestAsyncCompletionDeliversInboxPendingAndBoundQueue(t *testing.T) {
 			{ID: 2, Role: RoleAssistant, Text: "已分发", Tools: []*ToolCall{card}},
 		}}
 	// 依赖结果的排队消息绑定 T1。
-	sess.enqueueBound("基于结果写汇总", 0, "T1")
+	seedQueuedBound(a, sess, "基于结果写汇总", "T1")
 	a.Sessions = []*Session{sess}
 
 	// 进度快照:父轮已结束仍落卡保持运行。
@@ -123,7 +123,7 @@ func TestAsyncCompletionDeliversInboxPendingAndBoundQueue(t *testing.T) {
 	}
 	pending := strings.Join(mainNoteTexts(a, sess), "\n")
 	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "基于结果写汇总") {
-		t.Fatalf("绑定排队消息应在完成时触发: sent=%v queue=%v", eng.sent, sess.Queue)
+		t.Fatalf("绑定排队消息应在完成时触发: sent=%v queue=%v", eng.sent, a.queuedTexts(sess))
 	}
 	if !strings.Contains(pending, "前端结论正文") {
 		t.Fatalf("结论应进主队列待消费批: pending=%q", pending)
@@ -211,8 +211,8 @@ func TestRouteFiveKindsAndOverride(t *testing.T) {
 		t.Fatal("改道后不应 steer")
 	}
 	sess := a.Sessions[0]
-	if len(sess.Queue) != 1 || len(sess.QueueTaskIDs) != 1 || sess.QueueTaskIDs[0] != "T1" {
-		t.Fatalf("改道应绑定排队: queue=%v bindings=%v", sess.Queue, sess.QueueTaskIDs)
+	if len(a.queuedTexts(sess)) != 1 || a.queuedEnvelopes(sess)[0].Payload.TaskKey != "T1" {
+		t.Fatalf("改道应绑定排队: queue=%v", a.queuedTexts(sess))
 	}
 	// 草稿变化后改道失效。
 	a.Draft = "补充一下,换个说法"
@@ -314,16 +314,16 @@ func TestSendSteerMainInjectsOrQueuesWithNotice(t *testing.T) {
 		!strings.Contains(eng.injected[0], "嗯,先这样推进") {
 		t.Fatalf("插话应注入当前轮: %v", eng.injected)
 	}
-	if a.Draft != "" || len(a.Sessions[0].Queue) != 0 || len(eng.sent) != 0 {
+	if a.Draft != "" || len(a.queuedTexts(a.Sessions[0])) != 0 || len(eng.sent) != 0 {
 		t.Fatalf("插话后应清草稿不排队不开新轮: draft=%q queue=%v sent=%v",
-			a.Draft, a.Sessions[0].Queue, eng.sent)
+			a.Draft, a.queuedTexts(a.Sessions[0]), eng.sent)
 	}
 	// 注入失败:排队兜底+通知明示。
 	eng.injectErr = errors.New("通道断开")
 	a.Draft = "嗯,再说一句"
 	a.Send()
-	if len(a.Sessions[0].Queue) != 1 || a.Draft != "" {
-		t.Fatalf("注入失败应排队兜底: queue=%v draft=%q", a.Sessions[0].Queue, a.Draft)
+	if len(a.queuedTexts(a.Sessions[0])) != 1 || a.Draft != "" {
+		t.Fatalf("注入失败应排队兜底: queue=%v draft=%q", a.queuedTexts(a.Sessions[0]), a.Draft)
 	}
 	found := false
 	for _, n := range a.Notices {
@@ -355,8 +355,8 @@ func TestSendContinueWhileBusySteersMain(t *testing.T) {
 		!strings.Contains(eng.injected[0], "追问接口部分") {
 		t.Fatalf("续聊应插话注入当前轮续派: %v", eng.injected)
 	}
-	if len(a.Sessions[0].Queue) != 0 || a.Draft != "" {
-		t.Fatalf("续聊插话不应排队: queue=%v draft=%q", a.Sessions[0].Queue, a.Draft)
+	if len(a.queuedTexts(a.Sessions[0])) != 0 || a.Draft != "" {
+		t.Fatalf("续聊插话不应排队: queue=%v draft=%q", a.queuedTexts(a.Sessions[0]), a.Draft)
 	}
 }
 
@@ -799,8 +799,8 @@ func TestRouteSteerFallbackQueueAndAmbiguousDead(t *testing.T) {
 	if eng.steerHandle != "call-2#7" {
 		t.Fatalf("steer 应认 details.handle: %q", eng.steerHandle)
 	}
-	if eng.child != "child-2" || len(a.Sessions[0].Queue) != 0 {
-		t.Fatalf("主轮忙 EINVAL 应转续聊不排队: child=%q queue=%v", eng.child, a.Sessions[0].Queue)
+	if eng.child != "child-2" || len(a.queuedTexts(a.Sessions[0])) != 0 {
+		t.Fatalf("主轮忙 EINVAL 应转续聊不排队: child=%q queue=%v", eng.child, a.queuedTexts(a.Sessions[0]))
 	}
 	// 续聊也明确失败:改道排队等主轮结束+toast 明示。
 	engF := &failContinueSteerEngine{fakeSteerEngine: fakeSteerEngine{
@@ -809,7 +809,7 @@ func TestRouteSteerFallbackQueueAndAmbiguousDead(t *testing.T) {
 	aF.Engine = engF
 	aF.Draft = "补充一下,重点看移动端适配"
 	aF.Send()
-	if q := aF.Sessions[0].Queue; len(q) != 1 || !strings.Contains(q[0], "重点看移动端") {
+	if q := aF.queuedTexts(aF.Sessions[0]); len(q) != 1 || !strings.Contains(q[0], "重点看移动端") {
 		t.Fatalf("续聊也明确失败应改道排队: queue=%v", q)
 	}
 	found := false
@@ -829,11 +829,11 @@ func TestRouteSteerFallbackQueueAndAmbiguousDead(t *testing.T) {
 	}}}
 	a2.Draft = "当前完成情况"
 	a2.Send()
-	if a2.Draft != "" || len(eng2.sent) != 0 || len(a2.Sessions[0].Queue) != 0 ||
+	if a2.Draft != "" || len(eng2.sent) != 0 || len(a2.queuedTexts(a2.Sessions[0])) != 0 ||
 		len(a2.Sessions[0].UserSent) != 1 ||
 		!strings.Contains(a2.Sessions[0].UserSent[0].Route, "未确认送达") {
 		t.Fatalf("不明失败应标 dead 气泡明示不重发: draft=%q sent=%v queue=%v sentRec=%+v",
-			a2.Draft, eng2.sent, a2.Sessions[0].Queue, a2.Sessions[0].UserSent)
+			a2.Draft, eng2.sent, a2.queuedTexts(a2.Sessions[0]), a2.Sessions[0].UserSent)
 	}
 	found = false
 	for _, n := range a2.Notices {

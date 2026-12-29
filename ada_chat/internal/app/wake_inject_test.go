@@ -48,8 +48,8 @@ func TestWakeInjectsIntoWaitingTurn(t *testing.T) {
 
 	a.wakeSession(s, "【小李 已完成】结果如下:42")
 
-	if len(s.Queue) != 0 {
-		t.Fatalf("不该进待发送(用户要手动点「插入」): %+v", s.Queue)
+	if len(a.queuedTexts(s)) != 0 {
+		t.Fatalf("不该进待发送(用户要手动点「插入」): %+v", a.queuedTexts(s))
 	}
 	if !strings.Contains(eng.text, "42") {
 		t.Fatalf("应注入到 agent,实际 %q", eng.text)
@@ -78,8 +78,8 @@ func TestWakeQueuesWhenEngineCannotInject(t *testing.T) {
 
 	a.wakeSession(s, "【小李 已完成】结果如下:42")
 
-	if len(s.Queue) != 1 {
-		t.Fatalf("无法注入时应排队(不能丢): %+v", s.Queue)
+	if len(a.queuedTexts(s)) != 1 {
+		t.Fatalf("无法注入时应排队(不能丢): %+v", a.queuedTexts(s))
 	}
 }
 
@@ -91,8 +91,8 @@ func TestWakeStartsNewTurnWhenIdle(t *testing.T) {
 
 	a.wakeSession(s, "【小李 已完成】结果如下:42")
 
-	if len(s.Queue) != 0 {
-		t.Fatalf("空闲不该排队: %+v", s.Queue)
+	if len(a.queuedTexts(s)) != 0 {
+		t.Fatalf("空闲不该排队: %+v", a.queuedTexts(s))
 	}
 	// sendText 会追加一条用户消息。
 	if len(s.Messages) < 2 {

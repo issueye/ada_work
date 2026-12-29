@@ -44,10 +44,10 @@ func TestUserSentSteerMainAndInjectFailure(t *testing.T) {
 	a.Send()
 	s := a.Sessions[0]
 	if len(s.UserSent) != 2 || s.UserSent[1].Route != "排队中" ||
-		len(s.Queue) != 1 || len(s.QueueSentIDs) != 1 ||
-		s.QueueSentIDs[0] != s.UserSent[1].ID {
-		t.Fatalf("注入失败应只落排队记录并与队列对齐: sent=%+v queue=%v ids=%v",
-			s.UserSent, s.Queue, s.QueueSentIDs)
+		len(a.queuedTexts(s)) != 1 ||
+		a.queuedEnvelopes(s)[0].ID != s.UserSent[1].MailboxID {
+		t.Fatalf("注入失败应只落排队记录并与队列信封对齐: sent=%+v queue=%v",
+			s.UserSent, a.queuedTexts(s))
 	}
 }
 
@@ -76,8 +76,8 @@ func TestUserSentSteerSuccessAndFailure(t *testing.T) {
 	a2.Send()
 	s2 := a2.Sessions[0]
 	if len(s2.UserSent) != 1 || s2.UserSent[0].Route != "排队中" ||
-		len(s2.Queue) != 1 {
-		t.Fatalf("fallback 排队应只落排队记录: sent=%+v queue=%v", s2.UserSent, s2.Queue)
+		len(a2.queuedTexts(s2)) != 1 {
+		t.Fatalf("fallback 排队应只落排队记录: sent=%+v queue=%v", s2.UserSent, a2.queuedTexts(s2))
 	}
 
 	// 不明失败标 dead:草稿清(已受理),气泡明示未确认送
@@ -89,7 +89,7 @@ func TestUserSentSteerSuccessAndFailure(t *testing.T) {
 	}}}
 	a3.Draft = "当前完成情况"
 	a3.Send()
-	if a3.Draft != "" || len(a3.Sessions[0].Queue) != 0 ||
+	if a3.Draft != "" || len(a3.queuedTexts(a3.Sessions[0])) != 0 ||
 		len(a3.Sessions[0].UserSent) != 1 ||
 		!strings.Contains(a3.Sessions[0].UserSent[0].Route, "未确认送达") {
 		t.Fatalf("不明失败应标 dead 气泡明示: draft=%q sent=%+v",
@@ -171,9 +171,9 @@ func TestUserSentContinueSuccessAndFailure(t *testing.T) {
 	a3.Send()
 	s3 := a3.Sessions[0]
 	if len(s3.UserSent) != 2 || s3.UserSent[1].Route != "排队中" ||
-		len(s3.Queue) != 1 {
+		len(a3.queuedTexts(s3)) != 1 {
 		t.Fatalf("续聊注入失败应只落排队记录: sent=%+v queue=%v",
-			s3.UserSent, s3.Queue)
+			s3.UserSent, a3.queuedTexts(s3))
 	}
 }
 
@@ -188,16 +188,17 @@ func TestUserSentQueueLifecycle(t *testing.T) {
 	// QueueWait:排队记录带等完成标记,绑定仍在。
 	a.Draft = "等它完成后基于结果写汇总"
 	a.Send()
-	if len(s.Queue) != 1 || len(s.UserSent) != 1 ||
+	if len(a.queuedTexts(s)) != 1 || len(s.UserSent) != 1 ||
 		!strings.Contains(s.UserSent[0].Route, "排队中·等「") ||
-		s.QueueSentIDs[0] != s.UserSent[0].ID || s.QueueTaskIDs[0] == "" {
-		t.Fatalf("QueueWait 应落排队记录并对齐: sent=%+v queue=%v ids=%v tasks=%v",
-			s.UserSent, s.Queue, s.QueueSentIDs, s.QueueTaskIDs)
+		a.queuedEnvelopes(s)[0].ID != s.UserSent[0].MailboxID ||
+		a.queuedEnvelopes(s)[0].Payload.TaskKey == "" {
+		t.Fatalf("QueueWait 应落排队记录并与信封对齐: sent=%+v queue=%v",
+			s.UserSent, a.queuedTexts(s))
 	}
 	// 撤回删记录。
-	if !a.DropQueued(s, 0) || len(s.Queue) != 0 || len(s.UserSent) != 0 ||
-		len(s.QueueSentIDs) != 0 {
-		t.Fatalf("撤回后队列与记录应都清: queue=%v sent=%+v", s.Queue, s.UserSent)
+	if !a.MailboxWithdraw(s.ID, s.UserSent[0].MailboxID) ||
+		len(a.queuedTexts(s)) != 0 || len(s.UserSent) != 0 {
+		t.Fatalf("撤回后队列与记录应都清: queue=%v sent=%+v", a.queuedTexts(s), s.UserSent)
 	}
 
 	// Enqueue 两条:改道插话第一条更新去向保留气泡,
@@ -206,26 +207,25 @@ func TestUserSentQueueLifecycle(t *testing.T) {
 		t.Fatal("Enqueue 应成功")
 	}
 	if len(s.UserSent) != 2 || s.UserSent[0].Route != "排队中" ||
-		s.QueueSentIDs[0] != s.UserSent[0].ID ||
-		s.QueueSentIDs[1] != s.UserSent[1].ID {
-		t.Fatalf("Enqueue 应落排队记录并对齐: sent=%+v ids=%v",
-			s.UserSent, s.QueueSentIDs)
+		a.queuedEnvelopes(s)[0].ID != s.UserSent[0].MailboxID ||
+		a.queuedEnvelopes(s)[1].ID != s.UserSent[1].MailboxID {
+		t.Fatalf("Enqueue 应落排队记录并与信封对齐: sent=%+v", s.UserSent)
 	}
-	if err := a.InjectQueued(0); err != nil {
+	if err := a.InjectQueued(s.UserSent[0].MailboxID); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Queue) != 1 || len(s.UserSent) != 2 ||
+	if len(a.queuedTexts(s)) != 1 || len(s.UserSent) != 2 ||
 		s.UserSent[0].Route != "已注入当前轮" ||
 		s.UserSent[0].AnchorTurnID != 2 {
 		t.Fatalf("改道插话应保留气泡更新去向: sent=%+v queue=%v",
-			s.UserSent, s.Queue)
+			s.UserSent, a.queuedTexts(s))
 	}
 	// 结束当前轮触发排空:第二条变真用户气泡,记录删。
 	s.Messages[1].Streaming = false
 	a.drainQueue(s, eng)
-	if len(s.Queue) != 0 || len(s.UserSent) != 1 ||
+	if len(a.queuedTexts(s)) != 0 || len(s.UserSent) != 1 ||
 		s.UserSent[0].Text != "排队第一条" {
-		t.Fatalf("排空应删排队记录防双份: sent=%+v queue=%v", s.UserSent, s.Queue)
+		t.Fatalf("排空应删排队记录防双份: sent=%+v queue=%v", s.UserSent, a.queuedTexts(s))
 	}
 	foundUser := false
 	for _, m := range s.Messages {
@@ -238,7 +238,7 @@ func TestUserSentQueueLifecycle(t *testing.T) {
 	}
 
 	// 系统排队零记录;停止清队列删排队记录、保留已注入记录。
-	s.enqueue("系统通知消息", 0)
+	seedQueued(a, s, "系统通知消息")
 	if !a.Enqueue("停止前排队") {
 		t.Fatal("Enqueue 应成功")
 	}
@@ -249,50 +249,53 @@ func TestUserSentQueueLifecycle(t *testing.T) {
 	if !a.StopTurn() {
 		t.Fatal("StopTurn 应成功")
 	}
-	if len(s.Queue) != 0 || len(s.QueueSentIDs) != 0 ||
+	if len(a.queuedTexts(s)) != 0 ||
 		len(s.UserSent) != 1 || s.UserSent[0].Route != "已注入当前轮" {
 		t.Fatalf("停止应清队列与排队记录保留其它: queue=%v sent=%+v",
-			s.Queue, s.UserSent)
+			a.queuedTexts(s), s.UserSent)
 	}
 }
 
-// 旧数据无 userSent/queueSentIds 字段兼容;落盘往返保留;
-// 恢复归一补齐对齐、丢无效记录、id 计入高水位。
+// 旧数据旧 queue 平行数组兼容读入迁信箱（批 5）；恢复
+// 归一丢无效记录、id 计入高水位；新 state 不写旧字段。
 func TestUserSentLegacyAndRestore(t *testing.T) {
 	var s Session
 	if err := json.Unmarshal([]byte(
 		`{"id":7,"botId":1,"queue":["旧排队"],"queueTaskIds":["T1"]}`), &s); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.UserSent) != 0 || len(s.QueueSentIDs) != 0 {
+	if len(s.UserSent) != 0 {
 		t.Fatalf("旧数据应无记录: %+v", s)
 	}
 	a := &App{Bots: []*Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir()}},
 		ActiveID: 7, Sessions: []*Session{&s}}
 	a.normalizeRestored()
-	if len(s.QueueSentIDs) != 1 || s.QueueSentIDs[0] != 0 {
-		t.Fatalf("恢复应补齐 QueueSentIDs 对齐: %v", s.QueueSentIDs)
+	if got := a.queuedTexts(&s); len(got) != 1 || got[0] != "旧排队" ||
+		a.queuedEnvelopes(&s)[0].Payload.TaskKey != "T1" {
+		t.Fatalf("恢复应把旧队列迁入信箱: %v", got)
 	}
 
-	s2 := &Session{ID: 8, BotID: 1, Queue: []string{"一", "二"},
-		QueueSentIDs: []int{99},
-		UserSent: []UserSentRecord{
-			{ID: 99, Text: "一", Route: "排队中"},
-			{ID: 99, Text: "重复"},
-			{ID: 0, Text: "无效"},
-			{ID: 100, Text: "  "},
-		}}
+	var s2 Session
+	if err := json.Unmarshal([]byte(`{"id":8,"botId":1,
+		"queue":["一","二"],"queueSentIds":[99,0],
+		"userSent":[{"id":99,"text":"一","route":"排队中"},
+		            {"id":99,"text":"重复"},
+		            {"id":0,"text":"无效"},
+		            {"id":100,"text":"  "}]}`), &s2); err != nil {
+		t.Fatal(err)
+	}
 	a2 := &App{Bots: []*Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir()}},
-		ActiveID: 8, Sessions: []*Session{s2}}
+		ActiveID: 8, Sessions: []*Session{&s2}}
 	a2.normalizeRestored()
 	if len(s2.UserSent) != 1 || s2.UserSent[0].ID != 99 ||
-		len(s2.QueueSentIDs) != 2 || a2.nextID < 99 {
-		t.Fatalf("恢复应丢无效记录/补齐对齐/计高水位: sent=%+v ids=%v next=%d",
-			s2.UserSent, s2.QueueSentIDs, a2.nextID)
+		len(a2.queuedTexts(&s2)) != 2 || a2.nextID < 99 {
+		t.Fatalf("恢复应丢无效记录/迁旧队列/计高水位: sent=%+v queue=%v next=%d",
+			s2.UserSent, a2.queuedTexts(&s2), a2.nextID)
 	}
-	raw, err := json.Marshal(s2)
+	raw, err := json.Marshal(&s2)
 	if err != nil || !strings.Contains(string(raw), `"userSent"`) ||
-		!strings.Contains(string(raw), `"queueSentIds"`) {
-		t.Fatalf("记录应落盘: %s %v", raw, err)
+		strings.Contains(string(raw), `"queue"`) ||
+		strings.Contains(string(raw), "queueSentIds") {
+		t.Fatalf("记录应落盘且旧队列字段不写: %s %v", raw, err)
 	}
 }

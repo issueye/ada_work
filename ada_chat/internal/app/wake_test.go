@@ -64,8 +64,8 @@ func TestBotTurnDoneWakesWaiter(t *testing.T) {
 	}
 
 	a.BotTurnDone(2, 50, "构建通过")
-	if len(a.Waiters) != 0 {
-		t.Fatalf("唤醒后应清掉登记: %+v", a.Waiters)
+	if len(a.allWaits()) != 0 {
+		t.Fatalf("唤醒后应清掉登记: %+v", a.allWaits())
 	}
 	if names := a.WaitingNames(1); len(names) != 0 {
 		t.Fatalf("唤醒后不应再显示等待: %v", names)
@@ -90,8 +90,8 @@ func TestBotTurnFailedWakesWaiter(t *testing.T) {
 		t.Fatalf("登记失败: %v", err)
 	}
 	a.BotTurnFailed(2, 50, "构建失败")
-	if len(a.Waiters) != 0 {
-		t.Fatalf("失败后也应清掉登记: %+v", a.Waiters)
+	if len(a.allWaits()) != 0 {
+		t.Fatalf("失败后也应清掉登记: %+v", a.allWaits())
 	}
 	msgs := a.SessionByID(10).Messages
 	if len(msgs) != 2 || !strings.Contains(msgs[0].Text, "没有完成") ||
@@ -128,7 +128,7 @@ func TestWakeBotActive(t *testing.T) {
 	if !res.Queued {
 		t.Fatalf("目标忙时应排队: %+v", res)
 	}
-	if q := a.SessionByID(10).Queue; len(q) != 1 || !strings.Contains(q[0], "再提醒一次") {
+	if q := a.queuedTexts(a.SessionByID(10)); len(q) != 1 || !strings.Contains(q[0], "再提醒一次") {
 		t.Fatalf("队列内容不符: %v", q)
 	}
 }
@@ -143,8 +143,8 @@ func TestAwaitWakesWhenSendFailsImmediately(t *testing.T) {
 	if _, err := a.SendBotMessage(1, 10, 2, "任务", false, true, ""); err != nil {
 		t.Fatalf("发送失败: %v", err)
 	}
-	if len(a.Waiters) != 0 {
-		t.Fatalf("发送当场失败也应清掉等待: %+v", a.Waiters)
+	if len(a.allWaits()) != 0 {
+		t.Fatalf("发送当场失败也应清掉等待: %+v", a.allWaits())
 	}
 	msgs := a.SessionByID(10).Messages
 	if len(msgs) != 2 || !strings.Contains(msgs[0].Text, "机器人进程还没有接上") {
@@ -163,28 +163,28 @@ func TestQueuedAwaitWakesAfterOwnTurn(t *testing.T) {
 	if !res.Queued || !res.Waiting {
 		t.Fatalf("目标忙时应排队并登记等待: %+v", res)
 	}
-	if len(a.Waiters) != 1 || a.Waiters[0].ToTurn != 0 {
-		t.Fatalf("等待应先保持未绑定: %+v", a.Waiters)
+	if len(a.allWaits()) != 1 || a.allWaits()[0].ToTurn != 0 {
+		t.Fatalf("等待应先保持未绑定: %+v", a.allWaits())
 	}
 
 	// 旧的这一轮结束:它与等待无关,不应唤醒发起方。
 	a.BotTurnDone(2, 50, "旧轮结果")
-	if len(a.Waiters) != 1 {
-		t.Fatalf("旧轮结束不应清掉等待: %+v", a.Waiters)
+	if len(a.allWaits()) != 1 {
+		t.Fatalf("旧轮结束不应清掉等待: %+v", a.allWaits())
 	}
 	if len(a.SessionByID(10).Messages) != 0 {
 		t.Fatalf("旧轮结束不应唤醒发起方: %+v", a.SessionByID(10).Messages)
 	}
 	// 队列排空后,等待应绑定到真正开始的那一轮。
-	bound := a.Waiters[0].ToTurn
+	bound := a.allWaits()[0].ToTurn
 	if bound == 0 || bound == 50 {
-		t.Fatalf("排队消息出队后应绑定新的轮次: %+v", a.Waiters[0])
+		t.Fatalf("排队消息出队后应绑定新的轮次: %+v", a.allWaits()[0])
 	}
 
 	// 这一轮完成才唤醒,摘要来自排队消息的结果。
 	a.BotTurnDone(2, bound, "构建通过")
-	if len(a.Waiters) != 0 {
-		t.Fatalf("完成应清掉等待: %+v", a.Waiters)
+	if len(a.allWaits()) != 0 {
+		t.Fatalf("完成应清掉等待: %+v", a.allWaits())
 	}
 	msgs := a.SessionByID(10).Messages
 	if len(msgs) != 2 || !strings.Contains(msgs[0].Text, "构建通过") {
@@ -198,10 +198,17 @@ func TestSweepWaitersTimesOut(t *testing.T) {
 	if _, err := a.AddWaiter(1, 10, 2, 11, 50, ""); err != nil {
 		t.Fatalf("登记失败: %v", err)
 	}
-	a.Waiters[0].ExpiresAt = time.Now().Add(-time.Second)
+	// 把等待信封期限改到过去（信封是真相，投影改了没用）。
+	for _, env := range a.mailboxEnvelopes(1) {
+		if env.Kind == MailboxBotWait {
+			a.mailboxMu.Lock()
+			a.mailbox[1].byID[env.ID].Payload.ExpiresAt = time.Now().Add(-time.Second)
+			a.mailboxMu.Unlock()
+		}
+	}
 	a.sweepWaiters(time.Now())
-	if len(a.Waiters) != 0 {
-		t.Fatalf("超时应清掉登记: %+v", a.Waiters)
+	if len(a.allWaits()) != 0 {
+		t.Fatalf("超时应清掉登记: %+v", a.allWaits())
 	}
 	msgs := a.SessionByID(10).Messages
 	if len(msgs) != 2 || !strings.Contains(msgs[0].Text, "等待唤醒超时") {
@@ -216,8 +223,8 @@ func TestWaitersDropWithSessions(t *testing.T) {
 		t.Fatalf("登记失败: %v", err)
 	}
 	a.DeleteSession(10)
-	if len(a.Waiters) != 0 {
-		t.Fatalf("删除发起会话后等待应清空: %+v", a.Waiters)
+	if len(a.allWaits()) != 0 {
+		t.Fatalf("删除发起会话后等待应清空: %+v", a.allWaits())
 	}
 
 	// 删除后重新开一条会话再登记,验证目标会话归档时也会作废。
@@ -229,7 +236,7 @@ func TestWaitersDropWithSessions(t *testing.T) {
 		t.Fatalf("登记失败: %v", err)
 	}
 	_ = a.ArchiveSession(11, true)
-	if len(a.Waiters) != 0 {
-		t.Fatalf("归档目标会话后等待应清空: %+v", a.Waiters)
+	if len(a.allWaits()) != 0 {
+		t.Fatalf("归档目标会话后等待应清空: %+v", a.allWaits())
 	}
 }

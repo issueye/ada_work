@@ -29,10 +29,10 @@ func guardedSessionFixture(t *testing.T) (*App, *Orchestration, *Bot, *Bot, *Bot
 }
 
 // 任务会话只读:用户输入进不去,别的机器人的消息也不能进。
-func taskSessionUntouched(t *testing.T, s *Session) {
+func taskSessionUntouched(t *testing.T, a *App, s *Session) {
 	t.Helper()
-	if len(s.Queue) != 0 {
-		t.Fatalf("消息排进了任务会话: %v", s.Queue)
+	if len(a.queuedTexts(s)) != 0 {
+		t.Fatalf("消息排进了任务会话: %v", a.queuedTexts(s))
 	}
 	for _, m := range s.Messages {
 		if m.Role == RoleUser && strings.Contains(m.Text, "顺便") {
@@ -55,7 +55,7 @@ func TestBotSendSkipsTaskSession(t *testing.T) {
 	if got == nil || got.BotID != member.ID || got.TaskID != 0 {
 		t.Fatalf("应落到成员的一条普通会话: %+v", got)
 	}
-	taskSessionUntouched(t, taskSession)
+	taskSessionUntouched(t, a, taskSession)
 	_ = task
 }
 
@@ -71,7 +71,7 @@ func TestWakeSkipsTaskSession(t *testing.T) {
 	if got := a.SessionByID(res.SessionID); got == nil || got.TaskID != 0 {
 		t.Fatalf("应落到成员的一条普通会话: %+v", got)
 	}
-	taskSessionUntouched(t, taskSession)
+	taskSessionUntouched(t, a, taskSession)
 }
 
 // 点名要唤醒任务会话:明确拒绝,而不是悄悄换一个会话。
@@ -81,7 +81,7 @@ func TestWakeToTaskSessionRejected(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "托管任务会话") {
 		t.Fatalf("点名唤醒任务会话应被拒绝: %v", err)
 	}
-	taskSessionUntouched(t, taskSession)
+	taskSessionUntouched(t, a, taskSession)
 }
 
 // bot_read 是只读的:点名任务会话可以读,用来查看任务过程。
@@ -112,7 +112,7 @@ func TestBusInboxSkipsTaskSession(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	taskSessionUntouched(t, taskSession)
+	taskSessionUntouched(t, a, taskSession)
 	found := false
 	for _, s := range a.Sessions {
 		if s.BotID != member.ID || s.TaskID != 0 {

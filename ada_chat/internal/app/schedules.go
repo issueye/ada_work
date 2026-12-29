@@ -443,12 +443,13 @@ func (a *App) fireSchedule(bot *Bot, task *ScheduleTask, now time.Time) error {
 		task.SessionID = s.ID
 	}
 	a.StartBot(bot.ID)
-	if s.Running() {
-		s.enqueue(task.Prompt, 0)
-		a.persist()
-	} else {
-		a.sendText(s, task.Prompt, nil)
-	}
+	// 入信箱（批 5）：忙/已有排队在前 Queued 信封等
+	// drain，闲消费者 claim 开新一轮 ack；定时是新一轮
+	// 输入不注入当前轮。
+	a.deliverSessionMessage(s, sessionMessage{
+		kind: MailboxSystemNotice, legacy: "schedule",
+		text: task.Prompt, source: "定时任务", queueOnly: true,
+	})
 	// sendText 在空会话里会用 prompt 当标题;定时会话统一用「定时·标题」。
 	s.Title = "定时·" + title
 	if a.ActiveID != s.ID {

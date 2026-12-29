@@ -11,6 +11,32 @@ import (
 	"ada_chat/internal/ui"
 )
 
+// seedUIQueue 给夹具会话种排队用户消息（批 5：Queued
+// 信封+气泡投影，旧 Session.Queue 直构整删）。
+func seedUIQueue(t *testing.T, a *app.App, texts ...string) {
+	t.Helper()
+	if len(a.Bots) == 0 {
+		a.Bots = []*app.Bot{{ID: 1, Name: "机器人", Workspace: t.TempDir(), State: app.BotRunning}}
+	}
+	a.Sessions[0].BotID = a.Bots[0].ID
+	for _, text := range texts {
+		if !a.Enqueue(text) {
+			t.Fatalf("种排队消息 %q 失败", text)
+		}
+	}
+}
+
+// queuedUITexts 返回队列条待发送文本投影。
+func queuedUITexts(a *app.App) []string {
+	var out []string
+	for _, e := range a.MailboxQueueViewOf(a.Sessions[0].ID).Entries {
+		if e.State == app.MailboxPending {
+			out = append(out, e.Text)
+		}
+	}
+	return out
+}
+
 // composerInput 取输入框的可见盒子:队列浮层的几何断言拿它当参照。
 func composerInput(t *testing.T, tt *hostui.Tester, label string) mygoui.Rect {
 	t.Helper()
@@ -26,7 +52,7 @@ func composerInput(t *testing.T, tt *hostui.Tester, label string) mygoui.Rect {
 func TestComposerShowsQueue(t *testing.T) {
 	a := baseApp(t)
 	a.Sessions[0].Messages = []*app.Message{{ID: 1, Role: app.RoleAssistant, Streaming: true}}
-	a.Sessions[0].Queue = []string{"下一条消息", "再下一条"}
+	seedUIQueue(t, a, "下一条消息", "再下一条")
 
 	u := ui.New(a)
 	tt := hostui.NewTester(u.Root(), 1000, 820)
@@ -66,8 +92,8 @@ func TestComposerShowsQueue(t *testing.T) {
 	}
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
-	if len(a.Sessions[0].Queue) != 1 || a.Sessions[0].Queue[0] != "再下一条" {
-		t.Fatalf("移除后队列应只剩一条: %+v", a.Sessions[0].Queue)
+	if got := queuedUITexts(a); len(got) != 1 || got[0] != "再下一条" {
+		t.Fatalf("移除后队列应只剩一条: %+v", got)
 	}
 	if !tt.HasText("待发送 1 条") {
 		t.Fatalf("移除后数量应更新")
@@ -80,7 +106,7 @@ func TestQueueDoesNotSqueezeComposer(t *testing.T) {
 	build := func(queue []string) mygoui.Rect {
 		a := baseApp(t)
 		a.Sessions[0].Messages = []*app.Message{{ID: 1, Role: app.RoleAssistant, Streaming: true}}
-		a.Sessions[0].Queue = queue
+		seedUIQueue(t, a, queue...)
 		u := ui.New(a)
 		tt := hostui.NewTester(u.Root(), 1000, 820)
 		tt.Frame()
@@ -132,7 +158,7 @@ func TestComposerSteerTypedMessageWithShortcut(t *testing.T) {
 	tt.Key(mygoui.Cmd, mygoui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	queue := a.Sessions[0].Queue
+	queue := queuedUITexts(a)
 	if len(queue) != 1 || queue[0] != "测试" {
 		t.Fatalf("Cmd/Ctrl+Enter 插话注入失败应排队兜底「测试」, 实际 %+v（草稿 %q）", queue, a.Draft)
 	}
@@ -187,7 +213,7 @@ func TestComposerSteerButtonWhileBusy(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	queue := a.Sessions[0].Queue
+	queue := queuedUITexts(a)
 	if len(queue) != 1 || queue[0] != "测试" {
 		t.Fatalf("点插话注入失败应排队兜底: %+v（草稿 %q）", queue, a.Draft)
 	}
@@ -214,7 +240,7 @@ func TestComposerQueueStripShowsSteerLog(t *testing.T) {
 	a.Sessions[0].Messages[0].Parts = []app.Part{
 		{Kind: app.PartContext, Text: "插话", Detail: "【用户插话】重点看移动端\n(用户在生成中插话)"},
 	}
-	a.Sessions[0].Queue = []string{"排队的一条"}
+	seedUIQueue(t, a, "排队的一条")
 	u := ui.New(a)
 	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()

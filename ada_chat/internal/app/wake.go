@@ -1,9 +1,18 @@
-// wake.go 是「等待唤醒 / 主动唤醒」的宿主侧登记与投递。
+// wake.go 是「等待唤醒 / 主动唤醒」的宿主侧订阅与投递。
 //
 // 场景:机器人 A 用 bot_send 把任务交给 B 并登记等待,自己的这一轮就结束了;
 // B 完成一轮(或主动调 bot_wake)时,宿主把结果作为一条唤醒消息送回 A 的会话,
-// A 因此继续一轮。登记只存在内存里:宿主重启后机器人本来就要重新启动,
-// 旧的等待没有意义,不落盘。
+// A 因此继续一轮。
+//
+// 批 5 收尾:等待改信箱订阅式等待——登记就是一封落在发起
+// 方机器人信箱的 bot.wait 信封(目标机器人/会话/轮次在
+// To,期限在 Payload.ExpiresAt),旧 BotWait 内存登记表整
+// 删,BotWait 类型只剩信封投影视图。目标轮次完成时
+// notifyWaiters 扫描各机器人信箱的 pending bot.wait 信
+// 封,claim+ack 后把结果作为系统信封送回发起方(注入/
+// 排队/开新一轮走 mailbox_queue.go 消费者);重启不失——
+// 等待信封在盘上,目标重启后完成的那一轮照样唤醒,超时
+// sweep 同样认信封期限。
 package app
 
 import (
@@ -24,21 +33,52 @@ const (
 	MaxWakeRunes = 4000
 )
 
-// BotWait 是一次「等待唤醒」登记:A 在等 B 的某个会话完成。
+// BotWait 是一次「等待唤醒」的投影视图:A 在等 B 的某个
+// 会话完成。真相是发起方信箱的 bot.wait 信封(EnvID),
+// 本结构只做界面/调用方读模型。
 //
 // ToSessionID 为 0 表示「B 的任意一轮完成都算」;!=0 时只认 bot_send 实际发到的会话。
 type BotWait struct {
-	ID            int `json:"id"`
-	FromBotID     int `json:"fromBotId"`
-	FromSessionID int `json:"fromSessionId"`
-	ToBotID       int `json:"toBotId"`
-	ToSessionID   int `json:"toSessionId,omitempty"`
+	ID            int    `json:"id"`
+	EnvID         string `json:"envId,omitempty"`
+	FromBotID     int    `json:"fromBotId"`
+	FromSessionID int    `json:"fromSessionId"`
+	ToBotID       int    `json:"toBotId"`
+	ToSessionID   int    `json:"toSessionId,omitempty"`
 	// ToTurn 是目标机器人的哪一轮完成后唤醒;0 表示还没绑定
-	// (排队消息在真正发出时由 drainQueue 绑定)。
+	// (排队消息在真正发出时由 drainQueue 绑定,bind 事件落信封)。
 	ToTurn    int       `json:"toTurn,omitempty"`
 	Note      string    `json:"note,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// botWaitOf 把 bot.wait 信封投影成 BotWait 视图。
+func botWaitOf(env MailboxEnvelope) BotWait {
+	return BotWait{
+		ID: int(env.Seq), EnvID: env.ID,
+		FromBotID: env.From.BotID, FromSessionID: env.From.SessionID,
+		ToBotID: env.To.BotID, ToSessionID: env.To.SessionID,
+		ToTurn: env.To.Turn, Note: env.Payload.Text,
+		CreatedAt: env.CreatedAt, ExpiresAt: env.Payload.ExpiresAt,
+	}
+}
+
+// allWaits 返回全部 pending bot.wait 信封投影(扫各机器
+// 人信箱;等待信封落在发起方信箱)。
+func (a *App) allWaits() []BotWait {
+	var out []BotWait
+	for _, b := range a.Bots {
+		if b == nil {
+			continue
+		}
+		for _, env := range a.mailboxEnvelopes(b.ID) {
+			if env.Kind == MailboxBotWait && env.State == MailboxPending {
+				out = append(out, botWaitOf(env))
+			}
+		}
+	}
+	return out
 }
 
 // WakeResult 是一次主动唤醒的结果。
@@ -48,8 +88,10 @@ type WakeResult struct {
 	Queued    bool       `json:"queued"`
 }
 
-// AddWaiter 登记一次等待。它只在 UI 线程调用(由 RPC 反向请求经 OnUI 投递)。
-// toTurn 为 0 时表示目标会话里还没开始这一轮(排队消息),由 drainQueue 之后再绑定。
+// AddWaiter 登记一次等待:组 bot.wait 信封入发起方信箱
+// (fsync 受理,重启不失)。它只在 UI 线程调用(由 RPC 反
+// 向请求经 OnUI 投递)。toTurn 为 0 时表示目标会话里还没
+// 开始这一轮(排队消息),由 drainQueue 之后再绑定。
 func (a *App) AddWaiter(fromBotID, fromSessionID, toBotID, toSessionID, toTurn int, note string) (BotWait, error) {
 	from, to := a.BotByID(fromBotID), a.BotByID(toBotID)
 	if from == nil || to == nil {
@@ -68,20 +110,21 @@ func (a *App) AddWaiter(fromBotID, fromSessionID, toBotID, toSessionID, toTurn i
 			return BotWait{}, fmt.Errorf("目标会话不存在或不属于该机器人")
 		}
 	}
+	waits := a.allWaits()
 	// 直接互等会死锁:两边都在等对方完成,谁也不会先动。
-	for _, w := range a.Waiters {
+	for _, w := range waits {
 		if w.FromBotID == to.ID && w.ToBotID == from.ID {
 			return BotWait{}, fmt.Errorf("%s 正在等待你,互相等待会死锁", to.Name)
 		}
 	}
 	// 同一条发起会话对同一个目标会话只登记一次,避免 B 每完成一轮就唤醒 A 一遍。
-	for _, w := range a.Waiters {
+	for _, w := range waits {
 		if w.FromSessionID == fromSessionID && w.ToBotID == to.ID && w.ToSessionID == toSessionID {
 			return BotWait{}, fmt.Errorf("已经在等待 %s 完成", to.Name)
 		}
 	}
 	fromWaits := 0
-	for _, w := range a.Waiters {
+	for _, w := range waits {
 		if w.FromBotID == from.ID {
 			fromWaits++
 		}
@@ -89,25 +132,32 @@ func (a *App) AddWaiter(fromBotID, fromSessionID, toBotID, toSessionID, toTurn i
 	if fromWaits >= MaxWaitsPerBot {
 		return BotWait{}, fmt.Errorf("等待数已达上限 %d,先处理已有的等待", MaxWaitsPerBot)
 	}
-	if len(a.Waiters) >= MaxWaitsTotal {
+	if len(waits) >= MaxWaitsTotal {
 		return BotWait{}, fmt.Errorf("工作台的等待数已达上限 %d", MaxWaitsTotal)
 	}
 	now := a.now()
-	a.nextWaitID++
-	w := BotWait{
-		ID: a.nextWaitID, FromBotID: from.ID, FromSessionID: fromSessionID,
-		ToBotID: to.ID, ToSessionID: toSessionID, ToTurn: toTurn,
-		Note: strings.TrimSpace(note), CreatedAt: now, ExpiresAt: now.Add(WaitTTL),
+	env, deduped, err := a.MailboxEnqueue(MailboxEnvelope{
+		BotID: from.ID, Kind: MailboxBotWait, Queue: MailboxQueueMain,
+		From:   MailboxParty{Kind: "main", BotID: from.ID, SessionID: fromSessionID},
+		To:     MailboxParty{Kind: "main", BotID: to.ID, SessionID: toSessionID, Turn: toTurn},
+		Coords: MailboxCoords{SessionID: fromSessionID},
+		Payload: MailboxPayload{
+			Text: strings.TrimSpace(note), Title: to.Name,
+			ExpiresAt: now.Add(WaitTTL),
+		},
+		RouteNote: "等待唤醒·等「" + to.Name + "」完成",
+	})
+	if err != nil || env == nil || deduped {
+		return BotWait{}, fmt.Errorf("等待登记入信箱失败: %v", err)
 	}
-	a.Waiters = append(a.Waiters, w)
-	return w, nil
+	return botWaitOf(*env), nil
 }
 
 // WaitersFor 返回某个机器人作为发起方的等待;界面据此显示「等待唤醒」。
 func (a *App) WaitersFor(botID int) []BotWait {
-	out := make([]BotWait, 0, len(a.Waiters))
+	var out []BotWait
 	now := a.now()
-	for _, w := range a.Waiters {
+	for _, w := range a.allWaits() {
 		if w.FromBotID == botID && !now.After(w.ExpiresAt) {
 			out = append(out, w)
 		}
@@ -132,48 +182,46 @@ func (a *App) WaitingNames(botID int) []string {
 	return out
 }
 
-// DropWaitersForBot 移除与某个机器人相关(发起或目标)的全部等待。
+// DropWaitersForBot 作废与某个机器人相关(发起或目标)的
+// 全部等待信封(dead,不唤醒)。
 func (a *App) DropWaitersForBot(botID int) {
-	kept := a.Waiters[:0]
-	for _, w := range a.Waiters {
+	for _, w := range a.allWaits() {
 		if w.FromBotID == botID || w.ToBotID == botID {
-			continue
+			a.mailboxTransition(w.FromBotID, w.EnvID, "dead", "bot-deleted:机器人已删,等待作废")
 		}
-		kept = append(kept, w)
 	}
-	a.Waiters = kept
 }
 
-// dropWaitersForSession 移除与某条会话相关(发起或目标)的全部等待。
+// dropWaitersForSession 作废与某条会话相关(发起或目标)
+// 的全部等待信封。
 func (a *App) dropWaitersForSession(sessionID int) {
-	kept := a.Waiters[:0]
-	for _, w := range a.Waiters {
+	for _, w := range a.allWaits() {
 		if w.FromSessionID == sessionID || w.ToSessionID == sessionID {
-			continue
+			a.mailboxTransition(w.FromBotID, w.EnvID, "dead", "session-deleted:会话已删/归档,等待作废")
 		}
-		kept = append(kept, w)
 	}
-	a.Waiters = kept
 }
 
-// notifyWaiters 在目标机器人某一轮完成(成功或失败)时唤醒等待方。
-// summary 是这一轮的结果摘要;失败时由调用方传入错误原因。
-// 只匹配「等待的正是这一轮」的登记:排队消息在真正开始时才绑定轮次,
-// 不会因为目标会话里别的轮次结束就提前唤醒。
+// notifyWaiters 在目标机器人某一轮完成(成功或失败)时唤
+// 醒等待方:扫描 pending bot.wait 信封,claim+ack 后把结
+// 果作为系统信封送回发起方。summary 是这一轮的结果摘
+// 要;失败时由调用方传入错误原因。只匹配「等待的正是这
+// 一轮」的登记:排队消息在真正开始时才绑定轮次,不会因
+// 为目标会话里别的轮次结束就提前唤醒。ack 在投递前落
+// 定:崩溃在 ack 后、唤醒信封入队前由唤醒信封自身缺失
+// 兜底不了——故先入队唤醒信封再 ack 等待信封,两封都
+// 在盘上不丢不重报(重复 notify 时等待信封已 ack 不再
+// 匹配)。
 func (a *App) notifyWaiters(toBotID, sessionID, turn int, summary string) {
-	if len(a.Waiters) == 0 || turn == 0 {
+	if turn == 0 {
 		return
 	}
-	kept := a.Waiters[:0]
 	var wakes []BotWait
-	for _, w := range a.Waiters {
+	for _, w := range a.allWaits() {
 		if w.ToBotID == toBotID && w.ToTurn == turn {
 			wakes = append(wakes, w)
-			continue
 		}
-		kept = append(kept, w)
 	}
-	a.Waiters = kept
 	if len(wakes) == 0 {
 		return
 	}
@@ -187,6 +235,7 @@ func (a *App) notifyWaiters(toBotID, sessionID, turn int, summary string) {
 	}
 	for _, w := range wakes {
 		a.deliverWake(w, "【"+name+" 已完成】"+body)
+		a.mailboxTransition(w.FromBotID, w.EnvID, "ack", "已送达·目标轮次已完成,已唤醒发起方")
 	}
 }
 
@@ -203,93 +252,26 @@ func (a *App) wakeIfTurnFinished(botID int, s *Session, turn int) {
 	a.notifyWaiters(botID, s.ID, turn, m.Text)
 }
 
-// bindWaitTurn 把一条等待绑定到目标真正开始的那一轮;排队消息在出队时调用。
-func (a *App) bindWaitTurn(waiterID, turn int) {
-	if waiterID == 0 || turn == 0 {
+// bindWaitTurn 把一条等待信封绑定到目标真正开始的那一
+// 轮(bind 事件 append 落信封,重启后绑定仍在);排队消
+// 息出队时调用。
+func (a *App) bindWaitTurn(waitEnvID string, turn int) {
+	if waitEnvID == "" || turn == 0 {
 		return
 	}
-	for i := range a.Waiters {
-		if a.Waiters[i].ID == waiterID {
-			a.Waiters[i].ToTurn = turn
-			return
+	for _, w := range a.allWaits() {
+		if w.EnvID != waitEnvID {
+			continue
 		}
-	}
-}
-
-// enqueue 把一条消息放进待发送队列;tag>0 时记下这条消息对应的等待 id。
-// 队列与标记必须逐项对齐:排在前面的消息先出队、先绑定。
-func (s *Session) enqueue(text string, tag int) { s.enqueueBound(text, tag, "") }
-
-// enqueueBound 同 enqueue,另带子任务绑定(批3 路由依赖结果):
-// taskKey 非空时该条等对应子代理终态才可发送。系统排队
-// 无用户发送记录(sentID=0),不产生主对话气泡。
-func (s *Session) enqueueBound(text string, tag int, taskKey string) {
-	s.enqueueBoundSent(text, tag, taskKey, 0)
-}
-
-// enqueueBoundSent 同 enqueueBound,另带用户发送记录 id
-// (用户排队入口 enqueueUser 用):四队列逐项对齐,排空/
-// 撤回/改道据 sentID 维护记录生命周期(见 user_sent.go)。
-func (s *Session) enqueueBoundSent(text string, tag int, taskKey string, sentID int) {
-	for len(s.QueueTags) < len(s.Queue) {
-		s.QueueTags = append(s.QueueTags, 0)
-	}
-	for len(s.QueueTaskIDs) < len(s.Queue) {
-		s.QueueTaskIDs = append(s.QueueTaskIDs, "")
-	}
-	for len(s.QueueSentIDs) < len(s.Queue) {
-		s.QueueSentIDs = append(s.QueueSentIDs, 0)
-	}
-	s.Queue = append(s.Queue, text)
-	s.QueueTags = append(s.QueueTags, tag)
-	s.QueueTaskIDs = append(s.QueueTaskIDs, taskKey)
-	s.QueueSentIDs = append(s.QueueSentIDs, sentID)
-}
-
-// dequeue 弹出队首与它的等待标记;标记缺失(旧状态/直接构造的测试)按 0 处理。
-func (s *Session) dequeue() (string, int) {
-	text, tag, _ := s.dequeueAt(0)
-	return text, tag
-}
-
-// dequeueAt 弹出指定下标的排队消息与等待标记,四队列逐项
-// 对齐移除;sentID 是用户发送记录 id(0=系统排队),调用方
-// 据此删/改记录,本函数不碰记录本身。
-func (s *Session) dequeueAt(index int) (string, int, int) {
-	if index < 0 || index >= len(s.Queue) {
-		return "", 0, 0
-	}
-	text := s.Queue[index]
-	s.Queue = append(s.Queue[:index], s.Queue[index+1:]...)
-	tag := 0
-	if index < len(s.QueueTags) {
-		tag = s.QueueTags[index]
-		s.QueueTags = append(s.QueueTags[:index], s.QueueTags[index+1:]...)
-	}
-	if index < len(s.QueueTaskIDs) {
-		s.QueueTaskIDs = append(s.QueueTaskIDs[:index], s.QueueTaskIDs[index+1:]...)
-	}
-	sentID := 0
-	if index < len(s.QueueSentIDs) {
-		sentID = s.QueueSentIDs[index]
-		s.QueueSentIDs = append(s.QueueSentIDs[:index], s.QueueSentIDs[index+1:]...)
-	}
-	return text, tag, sentID
-}
-
-// queueSendableIndex 返回第一条可发送的排队下标:无绑定,或
-// 绑定子任务已终态。依赖未完成的条目不阻塞其后独立消息。
-func (s *Session) queueSendableIndex() int {
-	for i := range s.Queue {
-		key := ""
-		if i < len(s.QueueTaskIDs) {
-			key = s.QueueTaskIDs[i]
+		a.mailboxMu.Lock()
+		box := a.ensureMailboxLoadedLocked(w.FromBotID)
+		if box != nil && box.byID[waitEnvID] != nil {
+			_ = a.appendMailboxEventLocked(w.FromBotID, box, mailboxEvent{
+				Type: "bind", ID: waitEnvID, Turn: turn})
 		}
-		if key == "" || s.subagentTaskDone(key) {
-			return i
-		}
+		a.mailboxMu.Unlock()
+		return
 	}
-	return -1
 }
 
 // lastTurnID 返回会话最后一条消息的 id;sendText 之后它就是这一轮的 turn id。
@@ -309,17 +291,19 @@ func (a *App) deliverWake(w BotWait, text string) {
 	a.wakeSession(s, text)
 }
 
-// wakeSession 把一条「机器人完成通知」送进会话。
-//
-// 走 deliverContext:回合还活着就注入——**这正是等待方要的语义**。
-// 发起方 bot_wake/bot_send 后通常还停在这一轮里等结果,注入让它下一步就能读到;
-// 早先只看 s.Running() 直接 enqueue,结果进了「待发送」,模型这一轮永远等不到,
-// 用户还得手动点「插入」。
+// wakeSession 把一条「机器人完成通知」送进会话:组系统信
+// 封入信箱,消费者注入优先——**这正是等待方要的语义**。
+// 发起方 bot_wake/bot_send 后通常还停在这一轮里等结果,
+// 注入让它下一步就能读到;注入不可用忙则排队、闲则开新
+// 一轮(旧 deliverContext 直投整删,全走信封 claim/ack)。
 func (a *App) wakeSession(s *Session, text string) {
 	if s == nil {
 		return
 	}
-	a.deliverContext(s, text, "机器人结果")
+	a.deliverSessionMessage(s, sessionMessage{
+		kind: MailboxSystemNotice, legacy: "context",
+		text: text, source: "机器人结果",
+	})
 	if s.ID != a.ActiveID {
 		s.Unread++
 		a.persist()
@@ -376,27 +360,22 @@ func (a *App) WakeBot(fromBotID int, ref string, targetSessionID int, text strin
 	return WakeResult{To: botOpsInfo(a, to, false), SessionID: s.ID, Queued: queued}, nil
 }
 
-// sweepWaiters 给超时的等待收尾:唤醒发起方说明超时,然后删掉登记。
-// 它由定时任务循环每 20 秒调用一次;过期判断在 UI 线程完成。
+// sweepWaiters 给超时的等待信封收尾:唤醒发起方说明超时,
+// 然后 ack 等待信封。它由定时任务循环每 20 秒调用一次;
+// 过期判断认信封 Payload.ExpiresAt,重启后同样生效。
 func (a *App) sweepWaiters(now time.Time) {
-	if len(a.Waiters) == 0 {
-		return
-	}
-	kept := a.Waiters[:0]
 	var expired []BotWait
-	for _, w := range a.Waiters {
+	for _, w := range a.allWaits() {
 		if now.After(w.ExpiresAt) {
 			expired = append(expired, w)
-			continue
 		}
-		kept = append(kept, w)
 	}
-	a.Waiters = kept
-	name := "机器人"
 	for _, w := range expired {
+		name := "机器人"
 		if b := a.BotByID(w.ToBotID); b != nil {
 			name = b.Name
 		}
 		a.deliverWake(w, "【等待唤醒超时】"+name+" 在 "+WaitTTL.String()+" 内没有完成,请决定是否重试。")
+		a.mailboxTransition(w.FromBotID, w.EnvID, "ack", "已送达·等待超时,已唤醒发起方")
 	}
 }

@@ -21,9 +21,10 @@ func TestComposerRetainedBuildsOnceAndDraftSync(t *testing.T) {
 		Sessions: []*app.Session{{
 			ID: 1, BotID: 1, Title: "输入区", Kind: app.SessionKindMain,
 			ExecMode: app.ExecModeAgent, Updated: time.Now(),
-			Queue: []string{"排队一", "排队二"},
 		}},
 	}
+	a.Enqueue("排队一")
+	a.Enqueue("排队二")
 	a.Prefs.Onboarded = true
 	a.Prefs.EnterToSend = true
 	u := New(a)

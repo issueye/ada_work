@@ -112,8 +112,8 @@ func TestMailboxQueueBarCountsWithdrawDeadRetryReroute(t *testing.T) {
 	if queuedID == "" || !a.MailboxWithdraw(10, queuedID) {
 		t.Fatalf("未消费用户消息应可撤回: %+v", view.Entries)
 	}
-	if len(main.Queue) != 0 {
-		t.Fatalf("撤回后队列应空: %v", main.Queue)
+	if len(a.queuedTexts(main)) != 0 {
+		t.Fatalf("撤回后队列应空: %v", a.queuedTexts(main))
 	}
 	if a.MailboxWithdraw(10, queuedID) {
 		t.Fatal("已撤回不可重复撤回")
@@ -214,8 +214,8 @@ func TestMailboxSendCrashInjection(t *testing.T) {
 	b := crashRestart(a, nil)
 	b.reconcileMailbox(&ReconcileReport{}, nil, 100)
 	main := b.Sessions[0]
-	if len(main.UserSent) != 1 || len(main.Queue) != 0 {
-		t.Fatalf("pending steer 应只重放气泡不进主队列: sent=%+v queue=%v", main.UserSent, main.Queue)
+	if len(main.UserSent) != 1 || len(a.queuedTexts(main)) != 0 {
+		t.Fatalf("pending steer 应只重放气泡不进主队列: sent=%+v queue=%v", main.UserSent, a.queuedTexts(main))
 	}
 	if view := b.MailboxQueueViewOf(10); view.Pending != 1 || view.User != 1 {
 		t.Fatalf("队列条应明示待消费用户 1: %+v", view)
@@ -292,15 +292,14 @@ func TestMailboxSendCrashInjection(t *testing.T) {
 		s := b.Sessions[0]
 		s.Messages = []*Message{{ID: 50, Role: RoleUser, Text: "排空的问题", At: rec.At}}
 		s.UserSent = []UserSentRecord{rec}
-		s.enqueueBoundSent("排空的问题", 0, "", rec.ID)
 	})
 	b3.reconcileMailbox(&ReconcileReport{}, nil, 100)
 	if got := b3.mailboxEnvelopeByID(1, rec.MailboxID); got.State != MailboxAcked {
 		t.Fatalf("已排空应对账 ack: %+v", got)
 	}
-	if len(b3.Sessions[0].Queue) != 0 || len(b3.Sessions[0].UserSent) != 0 {
+	if len(b3.queuedTexts(b3.Sessions[0])) != 0 || len(b3.Sessions[0].UserSent) != 0 {
 		t.Fatalf("对账应清队列与排队气泡残留: queue=%v sent=%+v",
-			b3.Sessions[0].Queue, b3.Sessions[0].UserSent)
+			b3.queuedTexts(b3.Sessions[0]), b3.Sessions[0].UserSent)
 	}
 
 	// dead 后、投影落盘前：未送达气泡重放供重试。

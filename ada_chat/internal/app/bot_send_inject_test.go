@@ -30,8 +30,8 @@ func TestBotSendInjectsIntoRunningTarget(t *testing.T) {
 	if _, err := a.SendBotMessage(1, 0, 2, "补充内容", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
-	if len(target.Queue) != 0 {
-		t.Fatalf("跨机器人回复不应排队: %+v", target.Queue)
+	if len(a.queuedTexts(target)) != 0 {
+		t.Fatalf("跨机器人回复不应排队: %+v", a.queuedTexts(target))
 	}
 	if len(target.Messages[0].Parts) != 1 || target.Messages[0].Parts[0].Kind != PartContext {
 		t.Fatalf("应插入上下文过程行: %+v", target.Messages[0].Parts)
@@ -48,8 +48,8 @@ func TestBotSendInjectsIntoRunningTarget(t *testing.T) {
 	if _, err := a.SendBotMessage(1, 0, 2, "回退", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
-	if len(target.Queue) != 1 {
-		t.Fatalf("不支持注入时应退回队列: %+v", target.Queue)
+	if len(a.queuedTexts(target)) != 1 {
+		t.Fatalf("不支持注入时应退回队列: %+v", a.queuedTexts(target))
 	}
 }
 
@@ -79,10 +79,10 @@ func TestBotSendInjectsWhenLastMessageIsNotStreaming(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.Queued {
-		t.Fatalf("不该排进待发送(用户要手动点「插入」): %+v", target.Queue)
+		t.Fatalf("不该排进待发送(用户要手动点「插入」): %+v", a.queuedTexts(target))
 	}
-	if len(target.Queue) != 0 {
-		t.Fatalf("不该排队: %+v", target.Queue)
+	if len(a.queuedTexts(target)) != 0 {
+		t.Fatalf("不该排队: %+v", a.queuedTexts(target))
 	}
 	// 不该凭空多开一条用户消息:那是「发新一轮」而不是「插入当前回合」。
 	if len(target.Messages) != 1 {

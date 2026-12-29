@@ -22,7 +22,11 @@ func retryTestApp(t *testing.T) (*App, *Session, *Message) {
 // 等待这一轮结果的其它机器人不会被提前唤醒。
 func TestBotTurnRetryingKeepsTurnAlive(t *testing.T) {
 	a, _, m := retryTestApp(t)
-	a.Waiters = []BotWait{{ID: 1, FromBotID: 9, FromSessionID: 10, ToBotID: 1, ToSessionID: 1, ToTurn: 5, ExpiresAt: time.Now().Add(time.Hour)}}
+	a.Bots = append(a.Bots, &Bot{ID: 9, Name: "等待方"})
+	a.Sessions = append(a.Sessions, &Session{ID: 10, BotID: 9, Archived: true})
+	if _, err := a.AddWaiter(9, 10, 1, 1, 5, ""); err != nil {
+		t.Fatal(err)
+	}
 
 	a.BotTurnRetrying(1, 5, 1, 3, "ETIMEOUT: waterfall 监听器超时")
 	if !m.Streaming {
@@ -31,16 +35,16 @@ func TestBotTurnRetryingKeepsTurnAlive(t *testing.T) {
 	if m.Retry == nil || m.Retry.Attempt != 1 || m.Retry.Max != 3 {
 		t.Fatalf("重试状态不正确: %+v", m.Retry)
 	}
-	if len(a.Waiters) != 1 {
-		t.Fatalf("重试不应唤醒等待方: %+v", a.Waiters)
+	if len(a.allWaits()) != 1 {
+		t.Fatalf("重试不应唤醒等待方: %+v", a.allWaits())
 	}
 
 	a.BotTurnDone(1, 5, "完成")
 	if m.Streaming || m.Retry != nil {
 		t.Fatalf("结束后应清掉重试状态: streaming=%v retry=%+v", m.Streaming, m.Retry)
 	}
-	if len(a.Waiters) != 0 {
-		t.Fatalf("结束后应唤醒等待方: %+v", a.Waiters)
+	if len(a.allWaits()) != 0 {
+		t.Fatalf("结束后应唤醒等待方: %+v", a.allWaits())
 	}
 }
 

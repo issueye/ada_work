@@ -200,7 +200,7 @@ func TestCompactFailureKeepsOriginal(t *testing.T) {
 		t.Fatalf("空摘要应失败保原文：state=%v msgs=%d", card2.Compact.State, len(s.Messages))
 	}
 	// 取消：排队消息照常发出，不随停止被丢。
-	s.Queue = []string{"排队的问题"}
+	seedQueued(a, s, "排队的问题")
 	card3, err := a.RunCompactCommand(1)
 	if err != nil {
 		t.Fatal(err)

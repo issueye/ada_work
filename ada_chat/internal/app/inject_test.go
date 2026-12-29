@@ -28,16 +28,16 @@ func TestInjectQueuedContext(t *testing.T) {
 			{ID: 1, Role: RoleUser, Text: "开始", At: time.Now()},
 			{ID: 2, Role: RoleAssistant, Text: "生成中", At: time.Now(), Streaming: true},
 		},
-		Queue: []string{"补充：先看 docs/orch.md"},
 	}
 	a := &App{ActiveID: 1, Sessions: []*Session{s}, Engine: &injectEngine{}}
 	a.Bots = []*Bot{{ID: 2, Name: "小B"}}
+	envID := seedQueued(a, s, "补充：先看 docs/orch.md")
 
-	if err := a.InjectQueued(0); err != nil {
+	if err := a.InjectQueued(envID); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Queue) != 0 {
-		t.Fatalf("插入后队列应为空: %+v", s.Queue)
+	if len(a.queuedTexts(s)) != 0 {
+		t.Fatalf("插入后队列应为空: %+v", a.queuedTexts(s))
 	}
 	if len(s.Messages) != 2 || len(s.Messages[1].Parts) != 1 ||
 		s.Messages[1].Parts[0].Kind != PartContext {
@@ -89,23 +89,23 @@ func TestInjectQueuedContext(t *testing.T) {
 
 	// 引擎明确拒绝(回合真的结束了):保留排队,返回明确错误。
 	s.Messages[1].Streaming = false
-	s.Queue = []string{"稍后"}
+	envID = seedQueued(a, s, "稍后")
 	a.Engine = &injectEngine{err: errors.New("当前没有运行中的回合")}
-	if err := a.InjectQueued(0); err == nil {
+	if err := a.InjectQueued(envID); err == nil {
 		t.Fatal("引擎拒绝时不应插入")
 	}
-	if len(s.Queue) != 1 {
-		t.Fatalf("失败时不应丢掉排队消息: %+v", s.Queue)
+	if len(a.queuedTexts(s)) != 1 {
+		t.Fatalf("失败时不应丢掉排队消息: %+v", a.queuedTexts(s))
 	}
 	a.Engine = &injectEngine{}
 
 	// agent 不支持：同样保留排队。
 	s.Messages[1].Streaming = true
 	a.Engine = &recordingBotEngine{}
-	if err := a.InjectQueued(0); err == nil {
+	if err := a.InjectQueued(envID); err == nil {
 		t.Fatal("不支持注入的引擎应报错")
 	}
-	if len(s.Queue) != 1 {
+	if len(a.queuedTexts(s)) != 1 {
 		t.Fatal("失败时队列不应变化")
 	}
 }

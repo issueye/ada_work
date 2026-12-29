@@ -182,18 +182,17 @@ func (a *App) SendBotMessage(fromID, fromSessionID, toID int, text string, newSe
 	body := "【来自 " + from.Name + "】" + text
 	res := BotSendResult{To: botOpsInfo(a, to, false), SessionID: s.ID, Waiting: await}
 
-	// 投递原语与总线 auto 共用（见 bus.go 的 deliverToBotSession）：先尝试注入，
-	// 不能注入时忙/已有用户排队则排队，否则开新一轮。这里只额外负责
-	// 「等待唤醒」的轮次绑定；排队消息的绑定由 drainQueue 按 tag 完成。
-	queued := a.deliverToBotSession(s, body, "来自 "+from.Name, wait.ID)
+	// 投递统一入目标信箱（批 5）：消费者注入/排队/开新一
+	// 轮，等待信封绑定随消费落 bind 事件（注入绑当前轮、
+	// 开新一轮绑新轮、排队出队绑出队轮），发送当场失败
+	// 时 bindWaitForEnvelope 补查已结束轮次唤醒。
+	queued, _ := a.deliverSessionMessage(s, sessionMessage{
+		kind: MailboxBusInbox, legacy: "bot", text: body,
+		source: "来自 " + from.Name, waitEnvID: wait.EnvID,
+		from: MailboxParty{Kind: "main", BotID: fromID,
+			SessionID: fromSessionID, Label: from.Name},
+	})
 	res.Queued = queued
-	if await && !queued {
-		turn := lastTurnID(s)
-		a.bindWaitTurn(wait.ID, turn)
-		// 发送当场失败(进程没起来/没有引擎)时这一轮已经结束;
-		// 此刻绑定后再唤醒一次,免得发起方等到 TTL 超时。
-		a.wakeIfTurnFinished(toID, s, turn)
-	}
 	// 用户不在目标会话上时给未读标记,让侧栏能提示收到跨机器人消息。
 	if s.ID != a.ActiveID {
 		s.Unread++

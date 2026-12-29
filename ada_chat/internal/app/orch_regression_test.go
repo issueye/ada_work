@@ -148,13 +148,13 @@ func TestSharedTaskMutualExclusionWithOwnSession(t *testing.T) {
 	// shared 跑着时,成员自身会话的输入排队,不立刻发出。
 	a.Draft = "排队的话"
 	a.Send()
-	if len(own.Queue) != 1 || own.Queue[0] != "排队的话" {
-		t.Fatalf("shared 运行中自身输入应排队: %v", own.Queue)
+	if len(a.queuedTexts(own)) != 1 || a.queuedTexts(own)[0] != "排队的话" {
+		t.Fatalf("shared 运行中自身输入应排队: %v", a.queuedTexts(own))
 	}
 	sentBefore := len(a.Engine.(*recordingBotEngine).sent)
 	finishCopyTask(t, a, task, "任务完成")
-	if len(own.Queue) != 0 {
-		t.Fatalf("任务结束后自身队列应排空: %v", own.Queue)
+	if len(a.queuedTexts(own)) != 0 {
+		t.Fatalf("任务结束后自身队列应排空: %v", a.queuedTexts(own))
 	}
 	if len(a.Engine.(*recordingBotEngine).sent) <= sentBefore {
 		t.Fatal("排空后应真的把排队消息发出去")

@@ -942,7 +942,7 @@ func (a *App) dispatchAfterTaskReleased(botID int) {
 	}
 	if !a.sharedTaskRunningFor(botID) && a.Engine != nil {
 		for _, s := range a.Sessions {
-			if s != nil && s.BotID == botID && s.TaskID == 0 && len(s.Queue) > 0 {
+			if s != nil && s.BotID == botID && s.TaskID == 0 && a.hasQueued(s) {
 				a.drainQueue(s, a.Engine)
 			}
 		}
@@ -1041,9 +1041,13 @@ func (a *App) notifyBotTask(task *BotTask) {
 		sb.WriteString("\n" + result)
 	}
 	sb.WriteString("\n\n请据此继续：汇总结果、决定是否重试/继续派发，或回答用户。")
-	// 走 deliverContext:leader 的回合若还活着就直接注入(它正等着结果),
-	// 真正的忙/闲分支与 bot_send、唤醒通知共用同一套判定,不再各自写一份。
-	a.deliverContext(s, sb.String(), fmt.Sprintf("任务 #%d 结果", task.ID))
+	// 入信箱系统信封（批 5，旧 deliverContext 直投整删）:
+	// leader 回合还活着消费者注入(它正等着结果),忙排队、
+	// 闲开新一轮,与 bot_send、唤醒通知共用同一消费者。
+	a.deliverSessionMessage(s, sessionMessage{
+		kind: MailboxSystemNotice, legacy: "context",
+		text: sb.String(), source: fmt.Sprintf("任务 #%d 结果", task.ID),
+	})
 }
 
 // BotTaskCounts 返回某个 leader 的任务状态计数，供 bot_task_info 与 UI 用。

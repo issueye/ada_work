@@ -163,21 +163,16 @@ type Session struct {
 	Pinned  bool      `json:"pinned,omitempty"`
 	// Archived 归档的对话从「今天/更早」移到「归档」;消息与 id 都保留。
 	Archived bool `json:"archived,omitempty"`
-	// Queue 是生成中排队的用户消息;当前这一轮结束时按顺序自动发出。
-	Queue []string `json:"queue,omitempty"`
-	// QueueTags 与 Queue 逐项对齐:>0 表示这条排队消息是某个「等待唤醒」的触发点
-	// (值是 BotWait.ID)。等待本身不跨重启,所以它也不落盘。
-	QueueTags []int `json:"-"`
-	// QueueTaskIDs 与 Queue 逐项对齐(批3 路由):非空表示这条
-	// 排队消息依赖该子任务(taskId 或卡片 id)完成才发送,
-	// 子代理终态时触发 drainQueue。落盘,重启后绑定仍在
-	// (子代理已中断则按终态解除,不永久卡队列)。
-	QueueTaskIDs []string `json:"queueTaskIds,omitempty"`
-	// QueueSentIDs 与 Queue 逐项对齐:非零表示这条排队消息
-	// 是用户发送、对应 UserSent 记录 id(排空/撤回删记录
-	// 防双气泡);0 是系统排队(bus/定时等),无用户气泡。
-	// 落盘,重启后排队气泡与队列仍对齐。旧数据缺失补 0。
-	QueueSentIDs []int `json:"queueSentIds,omitempty"`
+	// 待发送队列批 5 整删平行数组（旧 Queue/QueueTags/
+	// QueueTaskIDs/QueueSentIDs）：排队消息就是信箱里
+	// pending+Payload.Queued 的信封（依赖绑定 TaskKey、
+	// 等待绑定 WaitEnvID、用户气泡按 MailboxID 对齐），
+	// 见 mailbox_queue.go。legacyQueue* 只兼容读入存量
+	// state 旧字段，恢复时迁入信箱去重后清空、新 state
+	// 不再写旧字段（与批 3 PendingContext 同口径）。
+	legacyQueue        []string `json:"-"`
+	legacyQueueTaskIDs []string `json:"-"`
+	legacyQueueSentIDs []int    `json:"-"`
 	// UserSent 是用户发送记录:插话/steer/续聊/排队等不落
 	// RoleUser 消息的去向靠它在主对话区投影用户气泡+去向
 	// 标记(见 user_sent.go)。落盘,旧数据无此字段为空。
@@ -227,21 +222,28 @@ type Session struct {
 }
 
 // UnmarshalJSON 兼容读入存量 state 的旧 pendingContext/
-// pendingContextTaken(批 3 整删投影字段):旧值进瞬时
-// legacy 字段,恢复归一时迁入信箱主队列(见
-// migrateLegacyPendingContext),新 state 不再写旧字段。
+// pendingContextTaken(批 3 整删投影字段)与旧 queue 平行
+// 数组(批 5 整删):旧值进瞬时 legacy 字段,恢复归一时
+// 迁入信箱(见 migrateLegacyPendingContext/
+// migrateLegacyQueue),新 state 不再写旧字段。
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type sessionAlias Session
 	aux := struct {
 		*sessionAlias
 		LegacyPendingContext      []string `json:"pendingContext,omitempty"`
 		LegacyPendingContextTaken []string `json:"pendingContextTaken,omitempty"`
+		LegacyQueue               []string `json:"queue,omitempty"`
+		LegacyQueueTaskIDs        []string `json:"queueTaskIds,omitempty"`
+		LegacyQueueSentIDs        []int    `json:"queueSentIds,omitempty"`
 	}{sessionAlias: (*sessionAlias)(s)}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
 	s.legacyPendingContext = aux.LegacyPendingContext
 	s.legacyPendingContextTaken = aux.LegacyPendingContextTaken
+	s.legacyQueue = aux.LegacyQueue
+	s.legacyQueueTaskIDs = aux.LegacyQueueTaskIDs
+	s.legacyQueueSentIDs = aux.LegacyQueueSentIDs
 	return nil
 }
 
@@ -730,10 +732,9 @@ type App struct {
 	// 类型是接口:换成 SQLite/向量/远程实现时不动调用方。
 	memoryOnce sync.Once
 	memory     memory.Store
-	// Waiters 是「等待唤醒」登记（见 wake.go）；只在内存里，宿主重启后清空。
-	Waiters    []BotWait
-	nextWaitID int
-	// Bus 是消息总线的 broker（见 docs/message-bus.md）。它和 Waiters 一样由
+	// 「等待唤醒」批 5 改信箱 bot.wait 订阅信封（见
+	// wake.go），旧内存登记表整删、重启不失。
+	// Bus 是消息总线的 broker（见 docs/message-bus.md）。它由
 	// UI 线程独占；测试直接构造 App 时懒初始化，不需要每个夹具都建 broker。
 	Bus *bus.Broker
 	// onBusUI 是「UI 插件订阅收到消息」的实时通知；由插件宿主注册。
@@ -1571,37 +1572,6 @@ func (a *App) NoteReview(botID, turn int, in ReviewInfo) {
 	})
 }
 
-// deliverContext 把一段「当前回合正在等的」外部信息送进会话。
-//
-// 顺序:能注入就注入,否则忙则排队、闲则开新一轮。
-//
-// 为什么不能先看 s.Running():Running 只认「最后一条消息是 streaming 的
-// assistant」,而回合常常处在「刚唤醒、等模型第一步」(最后一条还是 user)
-// 或「工具执行中」——那时回合是活的、可以注入,单看消息形态却会判成 false,
-// 于是消息进了待发送区,用户还得手动点「插入」,而模型这一轮**永远等不到**
-// 它要的结果。
-//
-// 只用于「信息」:机器人完成通知、团队任务结果、跨机器人消息。
-// 定时任务与用户输入不走这里——那是**新一轮的输入**,注入进当前回合会把
-// 两件事混成一件。
-func (a *App) deliverContext(s *Session, text, source string) bool {
-	if s == nil || strings.TrimSpace(text) == "" {
-		return false
-	}
-	if err := a.InsertContext(s.ID, text, source); err == nil {
-		return true
-	}
-	if s.Running() || (s.TaskID == 0 && a.sharedTaskRunningFor(s.BotID)) {
-		// shared 任务与成员自身会话互斥:自身会话没在跑也不能开新一轮,先排队。
-		s.enqueue(text, 0)
-		s.Updated = a.now()
-		a.persist()
-		return true
-	}
-	a.sendText(s, text, nil)
-	return true
-}
-
 // InjectContextText 把用户输入的一段上下文插入当前运行中的回合。
 func (a *App) InjectContextText(text string) error {
 	s := a.Current()
@@ -1656,55 +1626,6 @@ func (a *App) injectContext(s *Session, text, label string) error {
 	return nil
 }
 
-// InjectQueued 把一条排队消息插入当前正在生成的回合，而不是等本轮结束。
-// 它通过 RPC session/inject 追加用户上下文，agent 在下一步组上下文时读取。
-func (a *App) InjectQueued(index int) error {
-	s := a.Current()
-	if s == nil || index < 0 || index >= len(s.Queue) {
-		return fmt.Errorf("排队消息不存在")
-	}
-	// 批 2 消费口径：先 claim 信封再注入，失败 release 回
-	// pending 仍可撤回/再改道，成功 ack 已送达。
-	sentID0 := 0
-	if index < len(s.QueueSentIDs) {
-		sentID0 = s.QueueSentIDs[index]
-	}
-	envID := ""
-	for _, rec := range s.UserSent {
-		if rec.ID == sentID0 {
-			envID = rec.MailboxID
-			break
-		}
-	}
-	if envID != "" {
-		a.mailboxClaimByID(s.BotID, envID)
-	}
-	if err := a.InsertContext(s.ID, s.Queue[index], "排队消息"); err != nil {
-		if envID != "" {
-			a.mailboxTransition(s.BotID, envID, "release", "已排入·改道插话失败，仍排队中")
-		}
-		return err
-	}
-	// 改道成功:气泡保留,去向从「排队中」更新为已注入
-	// 当前轮,锚点跟到当前轮;系统排队无记录空操作。
-	_, _, sentID := s.dequeueAt(index)
-	a.updateUserSentRouteAck(s, sentID, userSentAnchor(s), "已注入当前轮")
-	a.persist()
-	return nil
-}
-
-// DropQueued 移除队列里的一条(按索引),用于输入框上方的
-// 待发送列表;用户撤回排队消息时「排队中」气泡一并删。
-func (a *App) DropQueued(s *Session, index int) bool {
-	if s == nil || index < 0 || index >= len(s.Queue) {
-		return false
-	}
-	_, _, sentID := s.dequeueAt(index)
-	a.removeUserSentAs(s, sentID, "dead", "withdrawn:用户撤回排队消息")
-	a.persist()
-	return true
-}
-
 // sendText 是真正落一条用户消息并交给机器人的路径;Send 与队列排空都走这里。
 func (a *App) sendText(s *Session, text string, images []ImageAttachment) error {
 	return a.sendTextWith(s, text, images, turnStartOptions{Source: TurnSourceDesktop})
@@ -1732,48 +1653,6 @@ func (a *App) sendTextWith(s *Session, text string, images []ImageAttachment, op
 	s.Updated = a.now()
 	s.Unread = 0
 	return a.sendToBot(s, text, images, opts)
-}
-
-// drainQueue 在当前一轮结束后按顺序发出队列里的下一条;只在没有在途回答时前进。
-func (a *App) drainQueue(s *Session, engine BotEngine) {
-	if s == nil || engine == nil || s.Running() || len(s.Queue) == 0 {
-		return
-	}
-	if s.TaskID == 0 && a.sharedTaskRunningFor(s.BotID) {
-		return // shared 任务还没结束,自身会话队列继续等
-	}
-	// 批3 依赖绑定:只发第一条可发送的(无绑定或绑定子任务
-	// 已终态),依赖未完成的继续等,不阻塞其后独立消息。
-	index := s.queueSendableIndex()
-	if index < 0 {
-		return
-	}
-	text, tag, sentID := s.dequeueAt(index)
-	// 批 2 消费口径：claim 信封后开新一轮，ack 前崩溃对账
-	// 回收重投（已变真气泡的对账 ack 收尾不重发）；排空变
-	// 真 RoleUser 气泡，删「排队中」记录防双份。
-	envID := ""
-	for _, rec := range s.UserSent {
-		if rec.ID == sentID {
-			envID = rec.MailboxID
-			break
-		}
-	}
-	if envID != "" {
-		a.mailboxClaimByID(s.BotID, envID)
-	}
-	a.sendText(s, text, nil)
-	a.removeUserSentAs(s, sentID, "ack", "已送达·已排空发送")
-	if envID != "" {
-		a.mailboxTransition(s.BotID, envID, "retire", "已排空变真气泡")
-	}
-	if tag != 0 {
-		// 这条排队消息属于某个「等待唤醒」:它真正开始一轮了,把等待绑定到这一轮。
-		turn := lastTurnID(s)
-		a.bindWaitTurn(tag, turn)
-		// 出队即失败(没有引擎/进程没起来)时,绑定之后补一次唤醒。
-		a.wakeIfTurnFinished(s.BotID, s, turn)
-	}
 }
 
 // AppendExternal 向当前会话追加一条消息（插件/外部服务用，不触发机器人）。
@@ -1934,12 +1813,15 @@ func (a *App) Rename(id int, title string) {
 }
 
 // SetEngine 接上管理机器人进程的实现；nil 时机器人只停留在状态里。
-// SetEngine 接上引擎并 pump 子会话指令队列（批 4）：重启
-// 对账回收的 pending steer/continue/stop 在引擎就绪后自
-// 动投递，不靠队列条手动重试。
+// SetEngine 接上引擎并 pump 信箱消费者（批 4 子会话指
+// 令、批 5 待发送/系统信封）：重启对账回收的 pending
+// 在引擎就绪后自动投递，不靠队列条手动重试。
 func (a *App) SetEngine(e BotEngine) {
 	a.Engine = e
 	a.wakeSubagentMailbox()
+	// 待发送/系统信封重启恢复（批 5）：对账回收的 pending
+	// 系统信封重新消费，空闲会话排队信封 drain 一条。
+	a.wakeSessionMailbox(true)
 }
 
 // BotByID 返回一个机器人。

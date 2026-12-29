@@ -11,8 +11,8 @@ package app
 // ui/chat_retained.go transcriptSnapshotOf)。记录只做展示
 // 与去向明示,不进模型上下文、不参与轮次语义;排队记录在
 // 排空变真气泡/撤回/停止清队列时删除防双份,改道插话时
-// 更新去向保留气泡。系统 enqueue(bus/定时/deliverContext
-// 等 s.enqueue 直调)不产生记录,只有用户入口产生。
+// 更新去向保留气泡。系统信封(bus/定时/机器人结果等)
+// 不产生记录,只有用户入口产生。
 //
 // 批 1 起本记录是统一信箱信封的投影视图；批 2 起全部
 // 发送入口统一入队先行（mailbox_send.go submitUserSend）：
@@ -128,38 +128,10 @@ func userSentAnchor(s *Session) int {
 }
 
 // enqueueUser 是用户排队入口（批 2 统一入队）：组信封入
-// 队+投影「排队中」气泡，消费者转排队子态与队列逐项对
-// 齐(QueueSentIDs),排空/撤回时据此删记录。route 为空按
+// 队+投影「排队中」气泡，消费者转 Queued 子态（批 5
+// 平行数组整删）,排空/撤回时据 MailboxID 删记录。route 为空按
 // 「排队中」；绑定等结果的排队带明示文案与 taskKey。
 func (a *App) enqueueUser(s *Session, text, taskKey, route string) {
 	a.submitUserSend(s, text, userSendIntent{
 		kind: "queue", queueRoute: route, taskKey: taskKey})
-}
-
-// clearQueuedUserSent 是 App 版清队列:排队信封先 dead
-// (停止=不要再继续,不复活重发),再删投影清队列。
-func (a *App) clearQueuedUserSent(s *Session) {
-	if s == nil {
-		return
-	}
-	for _, id := range append([]int(nil), s.QueueSentIDs...) {
-		a.removeUserSentAs(s, id, "dead", "stopped:停止生成清队列")
-	}
-	s.clearQueuedUserSent()
-}
-
-// clearQueuedUserSent 停止生成清队列时一并删排队记录并
-// 清三队列对齐数组:队列没了,「排队中」气泡不能留着
-// 冒充还会发送。非排队记录(插话/steer/续聊)保留。
-func (s *Session) clearQueuedUserSent() {
-	if s == nil {
-		return
-	}
-	for _, id := range s.QueueSentIDs {
-		s.removeUserSent(id)
-	}
-	s.Queue = nil
-	s.QueueTags = nil
-	s.QueueTaskIDs = nil
-	s.QueueSentIDs = nil
 }

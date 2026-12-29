@@ -129,8 +129,8 @@ func (a *App) pendingChildCommands(botID int) []MailboxEnvelope {
 // FIFO 不乱序），结局写回 submission（已送达/已排入延
 // 后/dead）。信箱未激活时同寻址逻辑直投（夹具退化）。
 func (a *App) kickChildConsumer(sub *userSendSubmission, intent userSendIntent) {
-	if !a.mailboxLive || sub.envID == "" {
-		// 退化直投：合成信封走同一消费时寻址，不另开路径。
+	if sub.envID == "" {
+		// 无信封（入队失败退化）：合成信封走同一消费时寻址，不另开路径。
 		env := MailboxEnvelope{
 			BotID: sub.botID(), Queue: MailboxQueueSubagent,
 			Kind: map[string]string{
@@ -181,7 +181,7 @@ func (a *App) kickChildConsumer(sub *userSendSubmission, intent userSendIntent) 
 // 后 pump，不因引擎未就绪误 dead）。非阻塞试锁：同
 // child 已有消费者在跑时它会排空队列，不重复 claim。
 func (a *App) wakeSubagentMailbox() {
-	if a == nil || !a.mailboxLive || a.Engine == nil {
+	if a == nil || a.Engine == nil {
 		return
 	}
 	for _, b := range a.Bots {

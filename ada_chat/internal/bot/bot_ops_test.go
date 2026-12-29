@@ -274,10 +274,10 @@ func TestRPCBotSendAwaitAndWake(t *testing.T) {
 	if !res.Waiting {
 		t.Fatalf("await=true 应标记等待: %+v", res)
 	}
-	if len(a.Waiters) != 1 {
-		t.Fatalf("应登记一条等待: %+v", a.Waiters)
+	if len(a.WaitersFor(1)) != 1 {
+		t.Fatalf("应登记一条等待: %+v", a.WaitersFor(1))
 	}
-	w := a.Waiters[0]
+	w := a.WaitersFor(1)[0]
 	if w.FromBotID != 1 || w.FromSessionID != own.ID || w.ToBotID != 2 || w.ToSessionID != target.ID {
 		t.Fatalf("等待登记不符: %+v", w)
 	}
@@ -285,8 +285,8 @@ func TestRPCBotSendAwaitAndWake(t *testing.T) {
 	// 目标完成这一轮:结果自动送回发起会话,等待清空。
 	turn := a.SessionByID(target.ID).Messages[len(a.SessionByID(target.ID).Messages)-1].ID
 	a.BotTurnDone(2, turn, "测试通过")
-	if len(a.Waiters) != 0 {
-		t.Fatalf("完成后应清掉等待: %+v", a.Waiters)
+	if len(a.WaitersFor(1)) != 0 {
+		t.Fatalf("完成后应清掉等待: %+v", a.WaitersFor(1))
 	}
 	if a.SessionByID(target.ID).Running() {
 		t.Fatalf("完成后目标不应还在生成")

@@ -138,7 +138,8 @@ func (a *App) submitUserSend(s *Session, text string, intent userSendIntent) *us
 		Coords:    coords,
 		DedupeKey: dedupe,
 		Payload: MailboxPayload{Text: text, Title: intent.title, Proj: "usersent",
-			Route: route, LegacyKind: intent.kind, Origin: intent.origin},
+			Route: route, LegacyKind: intent.kind, Origin: intent.origin,
+			Queued: intent.kind == "queue", TaskKey: intent.taskKey},
 		RouteNote: route,
 	})
 	sub := &userSendSubmission{s: s, text: text, recID: recID, routeNote: route}
@@ -260,9 +261,10 @@ func (a *App) deadUserSend(sub *userSendSubmission, reason string, err error) {
 	a.persist() // dead 气泡落盘，重启队列条仍可重试
 }
 
-// queueUserSend 把已受理发送转排队子态：claim release 回
-// pending、气泡去向排队中、与会话队列逐项对齐；排空时
-// drainQueue claim+ack 变真气泡。
+// queueUserSend 把已受理发送转排队子态（批 5：信封标
+// Queued+依赖绑定、claim release 回 pending、气泡去向
+// 排队中）；排空时 drainQueue claim+ack 变真气泡。旧
+// Session.Queue 平行数组整删，队列就是 Queued 信封。
 func (a *App) queueUserSend(sub *userSendSubmission, taskKey, recRoute, routeNote string) {
 	if recRoute == "" {
 		recRoute = "排队中"
@@ -287,10 +289,10 @@ func (a *App) queueUserSend(sub *userSendSubmission, taskKey, recRoute, routeNot
 		return
 	}
 	if sub.envID != "" {
+		a.mailboxMarkQueued(sub.botID(), sub.envID, taskKey, routeNote)
 		a.mailboxTransition(sub.botID(), sub.envID, "release", routeNote)
 	}
 	a.setUserSendRoute(sub, routeNote, recRoute, 0)
-	sub.s.enqueueBoundSent(sub.text, 0, taskKey, sub.recID)
 	sub.queued = true
 }
 
@@ -333,7 +335,7 @@ func (a *App) directUserSend(sub *userSendSubmission, images []ImageAttachment) 
 // 递（批 4，mailbox_child.go），旧同步 steer/continue
 // RPC 直连路径已整删。
 func (a *App) consumeUserSend(sub *userSendSubmission, intent userSendIntent) {
-	if sub.envID != "" && a.mailboxLive && !a.mailboxClaimByID(sub.botID(), sub.envID) {
+	if sub.envID != "" && !a.mailboxClaimByID(sub.botID(), sub.envID) {
 		// 已被 claim/ack/dead（并发撤回或重复消费）：不重复
 		// 投递，气泡与信封状态为准。
 		if env := a.mailboxEnvelopeByID(sub.botID(), sub.envID); env != nil &&
@@ -539,7 +541,6 @@ type MailboxQueueEntry struct {
 	Status      string // 状态带文字（已排入/排队中/未送达/已送达/已读…）
 	RouteNote   string
 	DeadReason  string
-	QueueIndex  int // 会话队列下标，-1 不在队列
 	CanWithdraw bool
 	CanRetry    bool
 	CanInject   bool
@@ -601,16 +602,16 @@ func (a *App) mailboxSeq(botID int) int64 {
 }
 
 // MailboxQueueViewOf 折算某会话队列条：信箱 pending/claimed
-// 按分类计数（只认去向/坐标属本会话的信封），dead 用户
-// 发送与最近已送达用户消息进明细。信箱未激活时按会话队
-// 列投影合成（夹具/旧数据队列条照常）。
+// 按分类计数（只认去向/坐标属本会话的信封，bot.wait 等
+// 待订阅不占队列条），dead 用户发送与最近已送达用户消
+// 息进明细。待发送数认 Queued 信封（批 5 平行数组整删）。
 func (a *App) MailboxQueueViewOf(sessionID int) MailboxQueueView {
 	s := a.SessionByID(sessionID)
 	if s == nil {
 		return MailboxQueueView{}
 	}
 	seq := a.mailboxSeq(s.BotID)
-	queueKey := fmt.Sprintf("%d|%v|%v", len(s.Queue), s.QueueSentIDs, s.QueueTaskIDs)
+	queueKey := fmt.Sprintf("%d", len(a.queuedEnvelopes(s)))
 	turn := currentTurnID(s)
 	if cached, ok := a.mailboxViewCache[sessionID]; ok &&
 		cached.seq == seq && cached.queue == queueKey && cached.turn == turn {
@@ -627,15 +628,7 @@ func (a *App) MailboxQueueViewOf(sessionID int) MailboxQueueView {
 
 func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 	sessionID := s.ID
-	view := MailboxQueueView{Queued: len(s.Queue)}
-	queueIndexOf := func(recID int) int {
-		for i, id := range s.QueueSentIDs {
-			if id == recID && recID != 0 {
-				return i
-			}
-		}
-		return -1
-	}
+	view := MailboxQueueView{Queued: len(a.queuedEnvelopes(s))}
 	recByEnv := map[string]UserSentRecord{}
 	for _, rec := range s.UserSent {
 		if rec.MailboxID != "" {
@@ -644,24 +637,10 @@ func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 	}
 	envs := a.mailboxEnvelopes(s.BotID)
 	var dead, pending, acked []MailboxQueueEntry
-	if len(envs) == 0 {
-		// 信箱未激活/旧数据：按会话队列投影合成待消费，
-		// 已插话合成在下方统一补。
-		for i, text := range s.Queue {
-			status := "排队中 · 本轮结束后发送"
-			if i < len(s.QueueTaskIDs) && s.QueueTaskIDs[i] != "" {
-				status = "等子任务完成后发送"
-			}
-			view.Pending++
-			view.User++
-			pending = append(pending, MailboxQueueEntry{
-				Kind: MailboxUserMessage, Category: "用户", Text: text,
-				State: MailboxPending, Status: status, QueueIndex: i,
-				CanWithdraw: true, CanInject: s.Running(),
-			})
-		}
-	}
 	for _, env := range envs {
+		if env.Kind == MailboxBotWait {
+			continue // 等待订阅在机器人行明示，不占队列条
+		}
 		if env.Coords.SessionID != sessionID && env.To.SessionID != sessionID &&
 			env.From.SessionID != sessionID {
 			continue
@@ -674,10 +653,9 @@ func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 		entry := MailboxQueueEntry{
 			ID: env.ID, Kind: env.Kind, Category: cat, Text: Clip(text, 96),
 			State: env.State, RouteNote: env.RouteNote, DeadReason: env.DeadReason,
-			QueueIndex: -1, At: env.CreatedAt,
+			At: env.CreatedAt,
 		}
 		if rec, ok := recByEnv[env.ID]; ok {
-			entry.QueueIndex = queueIndexOf(rec.ID)
 			if entry.Text == "" {
 				entry.Text = Clip(rec.Text, 96)
 			}
@@ -699,9 +677,9 @@ func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 			default:
 				view.Notice++
 			}
-			entry.Status = mailboxPendingStatus(env, entry.QueueIndex, s)
+			entry.Status = mailboxPendingStatus(env, s)
 			entry.CanWithdraw = env.Payload.Proj == "usersent"
-			entry.CanInject = entry.QueueIndex >= 0 && s.Running()
+			entry.CanInject = env.Payload.Queued && env.State == MailboxPending && s.Running()
 			pending = append(pending, entry)
 		case MailboxDead:
 			// 有意移除（撤回/停止清队列/去向已删）不进队列
@@ -753,7 +731,7 @@ func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 			}
 			acked = append(acked, MailboxQueueEntry{
 				Kind: MailboxUserMessage, Category: "用户", Text: Clip(rec.Text, 96),
-				State: MailboxAcked, Status: status, QueueIndex: -1, At: rec.At,
+				State: MailboxAcked, Status: status, At: rec.At,
 			})
 			seen[Clip(rec.Text, 96)] = true
 		}
@@ -774,7 +752,6 @@ func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 				acked = append(acked, MailboxQueueEntry{
 					Kind: MailboxUserMessage, Category: "用户", Text: text,
 					State: MailboxAcked, Status: "已注入当前轮 · 下一步读到",
-					QueueIndex: -1,
 				})
 				seen[text] = true
 			}
@@ -794,9 +771,9 @@ func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 }
 
 // mailboxPendingStatus 待消费条目状态文案（带文字不靠颜色）。
-func mailboxPendingStatus(env MailboxEnvelope, queueIndex int, s *Session) string {
-	if queueIndex >= 0 {
-		if queueIndex < len(s.QueueTaskIDs) && s.QueueTaskIDs[queueIndex] != "" {
+func mailboxPendingStatus(env MailboxEnvelope, s *Session) string {
+	if env.Payload.Queued {
+		if env.Payload.TaskKey != "" {
 			return "已排入 · 等子任务完成后发送"
 		}
 		return "排队中 · 本轮结束后发送"
@@ -819,27 +796,17 @@ func mailboxPendingStatus(env MailboxEnvelope, queueIndex int, s *Session) strin
 }
 
 // MailboxWithdraw 撤回一条未消费用户消息：信封 dead
-// （withdrawn，不复活）、队列条目与气泡一并移除。已消费
+// （withdrawn，不复活）、气泡一并移除。已消费
 // （claimed/acked/dead）不可撤回返回 false。
 func (a *App) MailboxWithdraw(sessionID int, envID string) bool {
 	s := a.SessionByID(sessionID)
 	if s == nil || envID == "" {
-		// 无信封的旧队列条目走 DropQueued（UI 按 QueueIndex）。
 		return false
 	}
 	env := a.mailboxEnvelopeByID(s.BotID, envID)
 	if env == nil || env.State != MailboxPending || env.Payload.Proj != "usersent" {
 		return false
 	}
-	for i, id := range s.QueueSentIDs {
-		for _, rec := range s.UserSent {
-			if rec.MailboxID == envID && rec.ID == id {
-				s.dequeueAt(i)
-				goto dequeued
-			}
-		}
-	}
-dequeued:
 	a.mailboxTransition(s.BotID, envID, "dead", "withdrawn:用户撤回未消费消息")
 	for _, rec := range s.UserSent {
 		if rec.MailboxID == envID {

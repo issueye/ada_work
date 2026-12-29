@@ -115,5 +115,5 @@ func (u *UI) submitDraft(c *hostui.Context, text string) {
 // hasQueue 报告当前会话有没有排队消息;浮层据此决定是否留出位置。
 func (u *UI) hasQueue() bool {
 	s := u.App.Current()
-	return s != nil && len(s.Queue) > 0
+	return s != nil && u.App.HasQueued(s.ID)
 }

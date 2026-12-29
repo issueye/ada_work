@@ -516,7 +516,11 @@ func (a *App) flushBusDigests(now time.Time) {
 		if len(msgs) == 0 {
 			continue
 		}
-		a.deliverToBotSession(s, renderBusDigest(msgs), "总线摘要", 0)
+		a.deliverSessionMessage(s, sessionMessage{
+			kind: MailboxSystemNotice, legacy: "digest",
+			text: renderBusDigest(msgs), source: "总线摘要",
+			from: MailboxParty{Kind: "bus", BotID: s.BotID, SessionID: s.ID},
+		})
 		if s.ID != a.ActiveID {
 			s.Unread++
 		}
@@ -604,29 +608,13 @@ func (a *App) notifyBusUI(sub *bus.Subscription) {
 	a.onBusUI(sub.PluginID, sub.ID, sub.QueueLen())
 }
 
-// deliverToBotSession 把一段文字投进目标会话的共享原语：
-// 运行中优先注入（回合还在时模型下一步就能读到）；注入不可用时，目标忙或已有
-// 用户排队就排队；否则开新一轮。bot_send 与总线 auto 都走它，不各自写一份分支。
-//
-// queuedTag 是排队消息的等待标记（bot_send 的 await）；总线投递传 0。
-func (a *App) deliverToBotSession(s *Session, text, source string, queuedTag int) (queued bool) {
-	if s == nil {
-		return false
-	}
-	if err := a.InsertContext(s.ID, text, source); err == nil {
-		return false
-	}
-	if s.Running() || len(s.Queue) > 0 {
-		s.enqueue(text, queuedTag)
-		s.Updated = a.now()
-		a.persist()
-		return true
-	}
-	a.sendText(s, text, nil)
-	return false
-}
-
-// deliverBusAuto 把一条消息投进订阅目标会话：注入 → 排队 → 开一轮。
+// deliverBusAuto 把一条 auto 消息写进目标机器人信箱
+// （批 5：bus inbox 直投整删）：隐式 inbox 订阅落
+// kind=bus.inbox 信封，其它 pub/sub topic auto 落
+// system.notice 信封，消费者 claim 后注入/排队/开新一
+// 轮 ack。总线配额/限流口径保留在入队侧（deliverBus
+// 的 AllowAuto 开轮限额、broker Enqueue 队列配额不变），
+// pub/sub topic 匹配与 pull/digest 队列不变。
 func (a *App) deliverBusAuto(sub *bus.Subscription, env bus.Envelope) {
 	s := a.resolveBusSession(sub, env)
 	if s == nil {
@@ -634,7 +622,15 @@ func (a *App) deliverBusAuto(sub *bus.Subscription, env bus.Envelope) {
 		return
 	}
 	body, source := renderBusText(env)
-	a.deliverToBotSession(s, body, source, 0)
+	kind := MailboxSystemNotice
+	if sub.HostOwned && sub.Topic == bus.InboxTopic(sub.BotID) {
+		kind = MailboxBusInbox
+	}
+	a.deliverSessionMessage(s, sessionMessage{
+		kind: kind, legacy: "bus", text: body, source: source,
+		from:      MailboxParty{Kind: "bus", BotID: env.From.BotID, Label: fromName(env)},
+		dedupeKey: "bus:" + env.ID + ":" + sub.ID,
+	})
 	if s.ID != a.ActiveID {
 		s.Unread++
 		a.persist()

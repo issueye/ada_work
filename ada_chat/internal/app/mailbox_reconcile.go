@@ -151,6 +151,10 @@ func (a *App) reconcileMailboxBot(rep *ReconcileReport, botID int) bool {
 			// 主队列 note 本身就是待消费批(批 3 整删
 			// PendingContext 投影):pending 留待轮次边界/
 			// 消费轮 claim,claimed 已在上方回收,不重放投影。
+		case "":
+			// 系统信封（bus.inbox/机器人结果/定时等，批 5）：
+			// pending 留待 SetEngine/帧上 wakeSessionMailbox
+			// 消费，claimed 已在上方回收，不重放投影。
 		case "usersent":
 			// 批 2：pending 排队/待送达、acked 已送达气泡、
 			// dead 未送达气泡（可重试）投影缺失都重放，
@@ -280,16 +284,6 @@ func (a *App) replayUserSentProjection(rep *ReconcileReport, env MailboxEnvelope
 			// 排空已变真气泡、ack 前崩溃：ack 收尾，清队列
 			// 与排队气泡残留，不重发。
 			a.mailboxTransition(env.BotID, env.ID, "ack", "已送达·对账确认已排空发送")
-			for i, id := range s.QueueSentIDs {
-				for _, rec := range s.UserSent {
-					if rec.MailboxID == env.ID && rec.ID == id {
-						s.dequeueAt(i)
-						s.removeUserSent(rec.ID)
-						rep.repair("会话 %d 排队用户消息已排空，对账清队列残留不重发", s.ID)
-						return true
-					}
-				}
-			}
 			if recExists {
 				for _, rec := range s.UserSent {
 					if rec.MailboxID == env.ID {
@@ -307,9 +301,13 @@ func (a *App) replayUserSentProjection(rep *ReconcileReport, env MailboxEnvelope
 		if route == "" {
 			route = "排队中"
 		}
-		rec := addRec(route)
-		s.enqueueBoundSent(env.Payload.Text, 0, "", rec.ID)
-		rep.repair("会话 %d 排队用户消息投影缺失，已按信箱信封 %s 重放回队列", s.ID, env.ID)
+		addRec(route)
+		// 信封本身就是队列（批 5 Queued 子态）：投影缺失
+		// 只补气泡；旧信封未标 Queued 的补标，drain 认它。
+		if !env.Payload.Queued {
+			a.mailboxMarkQueued(env.BotID, env.ID, env.Payload.TaskKey, route)
+		}
+		rep.repair("会话 %d 排队用户消息投影缺失，已按信箱信封 %s 重放气泡", s.ID, env.ID)
 		return true
 	case MailboxAcked:
 		if trueBubble {

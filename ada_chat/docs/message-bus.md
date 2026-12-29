@@ -1,6 +1,6 @@
 # ada_chat 消息总线（订阅发布中心）设计
 
-> 状态：**P0/P1 已实现（2026-12-12）**；P2 已完成只读+发布+订阅面板（`host.bus.list`/`host.bus.publish`/
+> 状态：**P0/P1 已实现（2026-12-12）**；统一信箱批 5（2026-12-29）：inbox 投递改写目标机器人信箱 `kind=bus.inbox` 信封、旧直投整删，pub/sub topic 与配额/限流（入队侧）不变；P2 已完成只读+发布+订阅面板（`host.bus.list`/`host.bus.publish`/
 > `host.bus.subscribe`/`host.bus.poll`/`host.bus.unsubscribe` + `bus-panel` + `bus.event` 通知）、
 > `digest` 窗口 flush、`replyTo`/`correlationId` 元数据透传（手动请求-响应）、`sys/bus/drop` 聚合诊断事件
 > 与 `bus_send` 迁移入口；`bot_send` 仍保留兼容，移除窗口未定；P2 的自动 ack/重传未开始。

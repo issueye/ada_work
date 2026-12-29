@@ -554,7 +554,7 @@ func (br *composerBridge) messageQueueRetained(u *UI, tk *ui.Signal[*theme.Token
 							rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 						if e.CanInject {
 							rkit.Button(tk, "改道插话", rkit.BtnOutline, func() {
-								if err := u.App.InjectQueued(e.QueueIndex); err != nil {
+								if err := u.App.InjectQueued(e.ID); err != nil {
 									hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 										Title: "改道插话失败", Description: err.Error(),
 										Type: hostui.ToastError,
@@ -585,11 +585,7 @@ func (br *composerBridge) messageQueueRetained(u *UI, tk *ui.Signal[*theme.Token
 						}
 						if e.CanWithdraw {
 							rkit.IconButton(tk, lucide.X(), "撤回排队消息", false, func() {
-								if e.ID != "" {
-									u.App.MailboxWithdraw(snap.SessionID, e.ID)
-								} else if sess := u.App.Current(); sess != nil {
-									u.App.DropQueued(sess, e.QueueIndex)
-								}
+								u.App.MailboxWithdraw(snap.SessionID, e.ID)
 								br.inv()
 							})
 						}

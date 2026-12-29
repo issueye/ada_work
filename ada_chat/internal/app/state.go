@@ -495,20 +495,9 @@ func (a *App) normalizeRestored() {
 			msgs = append(msgs, m)
 		}
 		s.Messages = msgs
-		// 队列与等待标记必须逐项对齐;等待不落盘,恢复后标记一律补 0,
-		// 这样排队消息仍会正常发出,只是不会触发已经不存在的唤醒。
-		for len(s.QueueTags) < len(s.Queue) {
-			s.QueueTags = append(s.QueueTags, 0)
-		}
-		// 发送记录与队列对齐(旧数据无字段兼容):QueueSentIDs
-		// 补 0/截断到队列长,记录 id 计入高水位防撞号,无效
-		// 记录(id<=0/空文本/重复 id)丢弃不投影假气泡。
-		for len(s.QueueSentIDs) < len(s.Queue) {
-			s.QueueSentIDs = append(s.QueueSentIDs, 0)
-		}
-		if len(s.QueueSentIDs) > len(s.Queue) {
-			s.QueueSentIDs = s.QueueSentIDs[:len(s.Queue)]
-		}
+		// 旧 queue 平行数组批 5 整删：兼容读入的 legacyQueue
+		// 在 normalizeSessionKinds 迁入信箱（migrateLegacyQueue），
+		// 这里只做发送记录归一。
 		seenSent := map[int]bool{}
 		keptSent := s.UserSent[:0]
 		for _, rec := range s.UserSent {

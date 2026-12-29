@@ -157,7 +157,7 @@ func TestTurnFinalizerDoneFailedIdempotent(t *testing.T) {
 	if pre := a.TakePreamble(s.ID); pre == "" {
 		t.Fatal("发送路径应取走 preamble")
 	}
-	s.enqueue("下一条", 0)
+	seedQueued(a, s, "下一条")
 	a.BotTurnDone(1, turn.ID, "修好了,测试全绿。")
 	if turn.Streaming || turn.Report == nil {
 		t.Fatalf("done 应收尾并生成汇报: %+v", turn)
@@ -225,7 +225,7 @@ func TestTurnFinalizerStoppedVariants(t *testing.T) {
 	turn := s.Messages[len(s.Messages)-1]
 	turn.Tools = []*ToolCall{{ID: "t1", Name: "run_shell", State: ToolRunning}}
 	_ = a.TakePreamble(s.ID)
-	s.enqueue("排队消息", 0)
+	seedQueued(a, s, "排队消息")
 	if !a.StopTurn() {
 		t.Fatal("应停掉当前轮")
 	}
@@ -235,7 +235,7 @@ func TestTurnFinalizerStoppedVariants(t *testing.T) {
 	if turn.Tools[0].State != ToolFailed {
 		t.Fatal("停止应把运行中工具标失败")
 	}
-	if len(s.Queue) != 0 {
+	if len(a.queuedTexts(s)) != 0 {
 		t.Fatal("普通停止应清掉排队消息")
 	}
 	if len(mainNoteTexts(a, s)) != 0 {

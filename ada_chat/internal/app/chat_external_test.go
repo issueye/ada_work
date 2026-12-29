@@ -79,8 +79,8 @@ func TestSendChatMessageQueuesWhileBusy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("发送失败: %v", err)
 	}
-	if !res.Queued || len(s.Queue) != 1 || s.Queue[0] != "排队消息" {
-		t.Fatalf("忙时应进队列: res=%+v queue=%v", res, s.Queue)
+	if !res.Queued || len(a.queuedTexts(s)) != 1 || a.queuedTexts(s)[0] != "排队消息" {
+		t.Fatalf("忙时应进队列: res=%+v queue=%v", res, a.queuedTexts(s))
 	}
 	if len(eng.sends) != 0 {
 		t.Fatalf("忙时不应立刻交给引擎: %v", eng.sends)

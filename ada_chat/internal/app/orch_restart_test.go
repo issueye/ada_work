@@ -69,15 +69,14 @@ func TestRestartWaitsForLiveTurn(t *testing.T) {
 func TestPendingRestartRunsBeforeQueueDrain(t *testing.T) {
 	a, _, _, member, eng := restartFixture(t)
 	s, turn := liveTurn(a, member.ID)
-	s.Queue = []string{"下一条"}
-	s.QueueTags = []int{0}
+	seedQueued(a, s, "下一条")
 
 	a.restartWhenIdle(member.ID)
 	a.BotTurnDone(member.ID, turn, "好了")
 
 	assertCalls(t, eng.calls, []string{"stop", "start", "send"})
-	if len(s.Queue) != 0 {
-		t.Fatalf("排队消息应已发出: %v", s.Queue)
+	if len(a.queuedTexts(s)) != 0 {
+		t.Fatalf("排队消息应已发出: %v", a.queuedTexts(s))
 	}
 }
 

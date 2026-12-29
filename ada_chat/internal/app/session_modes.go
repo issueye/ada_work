@@ -184,6 +184,9 @@ func (a *App) normalizeSessionKinds() {
 		// 整删投影字段):claimed 未 ack 信封由对账回收回
 		// pending 重投,不静默丢、不重复注入。
 		a.migrateLegacyPendingContext(s)
+		// 存量旧 queue 平行数组迁入信箱 Queued 信封（批 5
+		// 整删旧字段，去重口径见 migrateLegacyQueue）。
+		a.migrateLegacyQueue(s)
 		for _, m := range s.Messages {
 			if m != nil {
 				m.ExecMode = NormalizeExecMode(m.ExecMode)

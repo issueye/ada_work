@@ -100,7 +100,7 @@ func TestSendBotMessageQueuesWhenBusy(t *testing.T) {
 	if !res.Queued {
 		t.Fatalf("运行中应排队: %+v", res)
 	}
-	if got := a.SessionByID(1).Queue; len(got) != 1 || !strings.HasPrefix(got[0], "【来自 小张】") {
+	if got := a.queuedTexts(a.SessionByID(1)); len(got) != 1 || !strings.HasPrefix(got[0], "【来自 小张】") {
 		t.Fatalf("队列内容不符: %+v", got)
 	}
 	if len(a.Engine.(*recordingBotEngine).sent) != 0 {

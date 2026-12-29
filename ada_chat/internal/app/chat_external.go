@@ -116,7 +116,7 @@ func (a *App) notifyChatResult(botID, sessionID, turnID int, status, text string
 // SendChatMessage 以用户身份向指定机器人发送一条文本消息。
 //
 // 复用机器人最近一条普通会话；没有普通会话时新建一条。机器人正在生成时
-// 消息进入该会话的待发送队列，由本轮结束后的 drainQueue 自动发出，行为与
+// 消息以 Queued 信封进入该会话待发送队列，由本轮结束后的 drainQueue 自动发出，行为与
 // 输入框发送一致。
 func (a *App) SendChatMessage(botID int, text string) (ChatSendResult, error) {
 	if a == nil {
@@ -146,14 +146,17 @@ func (a *App) SendChatMessage(botID int, text string) (ChatSendResult, error) {
 	}
 
 	out := ChatSendResult{BotID: bot.ID, BotName: bot.Name, SessionID: s.ID}
-	if s.Running() || len(s.Queue) > 0 {
-		s.enqueue(text, 0)
-		s.Updated = a.now()
-		a.persist()
-		out.Queued = true
-		return out, nil
-	}
-	a.sendText(s, text, nil)
+	// 入信箱排队/开新一轮（批 5，旧 s.enqueue 平行数组整
+	// 删）：忙/已有排队在前则 Queued 信封等 drain，闲则
+	// 消费者 claim 开新一轮 ack。
+	queued, _ := a.deliverSessionMessage(s, sessionMessage{
+		kind: MailboxUserMessage, legacy: "external", text: text,
+		source: "外部入口", queueOnly: true,
+		from: MailboxParty{Kind: "user", BotID: botID, SessionID: s.ID},
+	})
+	s.Updated = a.now()
+	a.persist()
+	out.Queued = queued
 	return out, nil
 }
 

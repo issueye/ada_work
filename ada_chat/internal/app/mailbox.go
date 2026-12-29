@@ -33,10 +33,12 @@ package app
 // 同步 subagent 显式选择、审批弹窗门禁、declare_short_task
 // 均不变；流式增量/工具流水不进队列，只进里程碑与消息。
 //
-// 激活口径：信箱随 restore() 激活（mailboxLive）。未走
-// restore 的 App（测试夹具/只读工具）没有投影所有权，不写
-// 信箱——否则会把传输真相写进不属于它的家目录、且无对账
-// 上下文。生产入口只有 New()->restore()。
+// 激活口径（批 5 收尾）：信箱是唯一队列，未走 restore 的
+// App（测试夹具/只读工具）用内存信箱（同一信封/claim/ack
+// 语义，只是不落盘、不读盘，避免把传输真相写进不属于它
+// 的家目录）；restore() 后 mailboxLive 激活落盘+对账，生产
+// 入口只有 New()->restore()。旧 Session.Queue 平行数组与
+// BotWait 内存登记表批 5 整删，排队/等待全走信封。
 
 import (
 	"bufio"
@@ -63,6 +65,11 @@ const (
 	MailboxDecisionAnswer  = "decision.answer"
 	MailboxBusInbox        = "bus.inbox"
 	MailboxSystemNotice    = "system.notice"
+	// MailboxBotWait 是 bot_send await 的等待订阅信封（批
+	// 5）：落在发起方机器人信箱，目标轮次完成/超时时消费
+	// ack 并唤醒发起方；重启不失（旧 BotWait 内存登记表
+	// 整删，BotWait 类型只剩投影视图）。
+	MailboxBotWait = "bot.wait"
 )
 
 // 信封状态。迁移只 append 事件：pending->claimed->acked，
@@ -139,6 +146,20 @@ type MailboxPayload struct {
 	// 沿用批 2 fallback 口径）。Title 在 route 来源时是
 	// 目标子任务名（改道提示文案用）。
 	Origin string `json:"origin,omitempty"`
+	// Queued 标待发送队列子态（批 5）：pending+Queued 的
+	// 信封就是会话待发送队列（旧 Session.Queue 平行数组
+	// 整删），drainQueue claim 后开新一轮 ack；TaskKey 是
+	// 等子任务终态的依赖绑定（旧 QueueTaskIDs）；Source
+	// 是注入来源标签（deliverContext/bus/bot_send 等）；
+	// WaitEnvID 把排队消息绑到 bot.wait 等待信封（旧
+	// QueueTags），出队开轮时绑定目标轮次；ExpiresAt 是
+	// bot.wait 等待期限。LegacyKind 对系统信封标投递类
+	// （context/bot/bus/schedule/external/digest）。
+	Queued    bool      `json:"queued,omitempty"`
+	TaskKey   string    `json:"taskKey,omitempty"`
+	Source    string    `json:"source,omitempty"`
+	WaitEnvID string    `json:"waitEnvId,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt,omitempty"`
 }
 
 // MailboxEnvelope 是一条信箱消息的信封。Seq 是单机器人日志
@@ -186,6 +207,10 @@ type mailboxEvent struct {
 	// 是信封 RouteNote（已排入/已送达/已读状态迁移），
 	// Route 是气泡去向标记正文，两者分开记、重放不混。
 	Route string `json:"route,omitempty"`
+	// TaskKey 是 queue 事件携带的依赖绑定；Turn 是 bind
+	// 事件携带的目标轮次（bot.wait 绑定，批 5）。
+	TaskKey string `json:"taskKey,omitempty"`
+	Turn    int    `json:"turn,omitempty"`
 }
 
 // mailboxBox 是单机器人信箱的内存重放状态。
@@ -231,7 +256,8 @@ func (a *App) MailboxPath(botID int) string {
 func mailboxLane(kind string) int {
 	switch kind {
 	case MailboxUserMessage, MailboxSteer, MailboxContinue,
-		MailboxStop, MailboxDecisionRequest, MailboxDecisionAnswer:
+		MailboxStop, MailboxDecisionRequest, MailboxDecisionAnswer,
+		MailboxBusInbox:
 		return 0
 	case MailboxSubagentDone, MailboxSubagentFailed:
 		return 1
@@ -254,7 +280,7 @@ func mailboxIsProgress(env *MailboxEnvelope) bool {
 // 调用方持 mailboxMu。信箱未激活/家目录不可用时返回 nil，
 // 调用方退化旧投影路径。
 func (a *App) ensureMailboxLoadedLocked(botID int) *mailboxBox {
-	if a == nil || !a.mailboxLive || botID <= 0 {
+	if a == nil || botID <= 0 {
 		return nil
 	}
 	if a.mailbox == nil {
@@ -269,6 +295,9 @@ func (a *App) ensureMailboxLoadedLocked(botID int) *mailboxBox {
 		return box
 	}
 	box.loaded = true
+	if !a.mailboxLive {
+		return box // 内存信箱：不读盘（批 5 激活口径）
+	}
 	path := a.MailboxPath(botID)
 	if path == "" {
 		return box
@@ -322,7 +351,7 @@ func applyMailboxEvent(box *mailboxBox, ev mailboxEvent) {
 				box.byDedupe[env.DedupeKey] = env.ID
 			}
 		}
-	case "claim", "ack", "release", "dead", "route", "retire":
+	case "claim", "ack", "release", "dead", "route", "retire", "queue", "bind":
 		env := box.byID[ev.ID]
 		if env == nil {
 			return
@@ -364,6 +393,18 @@ func applyMailboxEvent(box *mailboxBox, ev mailboxEvent) {
 			}
 		case "retire":
 			env.Retired = true
+		case "queue":
+			env.Payload.Queued = true
+			if ev.TaskKey != "" {
+				env.Payload.TaskKey = ev.TaskKey
+			}
+			if ev.Note != "" {
+				env.RouteNote = ev.Note
+			}
+		case "bind":
+			if ev.Turn != 0 {
+				env.To.Turn = ev.Turn
+			}
 		}
 	}
 }
@@ -372,6 +413,16 @@ func applyMailboxEvent(box *mailboxBox, ev mailboxEvent) {
 // 折进内存状态。入队 fsync 才算受理：写失败返回错误，内存
 // 不留假受理。调用方持 mailboxMu。
 func (a *App) appendMailboxEventLocked(botID int, box *mailboxBox, ev mailboxEvent) error {
+	if !a.mailboxLive {
+		// 内存信箱（未 restore）：只折内存状态不落盘。
+		if ev.TS.IsZero() {
+			ev.TS = a.now()
+		}
+		ev.Seq = box.seq + 1
+		box.seq = ev.Seq
+		applyMailboxEvent(box, ev)
+		return nil
+	}
 	path := a.MailboxPath(botID)
 	if path == "" {
 		return fmt.Errorf("信箱家目录不可用")
@@ -722,6 +773,13 @@ func (a *App) mailboxTransitionMany(botID int, ids []string, typ, note string) i
 	}
 	if len(evs) == 0 {
 		return 0
+	}
+	if !a.mailboxLive {
+		for _, ev := range evs {
+			box.seq = ev.Seq
+			applyMailboxEvent(box, ev)
+		}
+		return len(evs)
 	}
 	path := a.MailboxPath(botID)
 	if path == "" {
