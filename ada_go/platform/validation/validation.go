@@ -1,4 +1,12 @@
-package completionaudit
+// Package validation 是 shell 验证命令与写文件形态的共享分类器
+// (基础设施,纯函数无状态):policy/completion-audit 的完成核对与
+// 宿主汇报共用同一口径的落点(ADR 0034 共享分类器方向的第一步,
+// 宿主 validation_classify 的工作区锚点语义尚未迁入)。
+//
+// 口径故意从严(宁可漏记不误报):退出码不可掩盖、非执行参数不算
+// 验证、覆盖按作用域判定;shell 写文件只认形态明确的写入。
+
+package validation
 
 // 严格验证命令分类：口径对齐宿主 ada_chat 的 validation_classify
 // （插件层不能 import 宿主，故规则在此对齐复刻、只保留本插件原有
@@ -18,19 +26,19 @@ import (
 	"strings"
 )
 
-// validationScope 是一段验证实际覆盖的路径范围：prefix 为归一路径
-// （"." 为工作区根相对、或绝对路径），recursive 表示覆盖 prefix 下
-// 全部文件，否则只覆盖 prefix 目录直属文件或 prefix 本身。
-type validationScope struct {
-	prefix    string
-	recursive bool
+// Scope 是一段验证实际覆盖的路径范围：prefix 为归一路径
+// （"." 为工作区根相对、或绝对路径），Recursive 表示覆盖 Prefix 下
+// 全部文件，否则只覆盖 Prefix 目录直属文件或 Prefix 本身。
+type Scope struct {
+	Prefix    string
+	Recursive bool
 }
 
 const unknownDir = "\x00unknown-dir"
 
-// normalizePath 归一路径：反斜杠转斜杠、消解 ./、虚拟根 /workspace
+// NormalizePath 归一路径：反斜杠转斜杠、消解 ./、虚拟根 /workspace
 // 折成相对根 "."、Windows 盘符小写。
-func normalizePath(p string) string {
+func NormalizePath(p string) string {
 	p = strings.TrimSpace(strings.ReplaceAll(p, "\\", "/"))
 	if p == "" || p == "/workspace" {
 		return "."
@@ -52,7 +60,7 @@ func joinPath(base, target string) string {
 	if strings.ContainsAny(target, "$%`") || strings.HasPrefix(target, "~") {
 		return unknownDir
 	}
-	if target = normalizePath(target); isAbsPath(target) {
+	if target = NormalizePath(target); isAbsPath(target) {
 		return target
 	}
 	if base == unknownDir {
@@ -61,20 +69,20 @@ func joinPath(base, target string) string {
 	if base == "." {
 		return target
 	}
-	return normalizePath(base + "/" + target)
+	return NormalizePath(base + "/" + target)
 }
 
-func scopeCoversFile(s validationScope, file string) bool {
-	if s.prefix == unknownDir || file == unknownDir {
+func ScopeCoversFile(s Scope, file string) bool {
+	if s.Prefix == unknownDir || file == unknownDir {
 		return false
 	}
-	if s.recursive {
-		if s.prefix == "." {
+	if s.Recursive {
+		if s.Prefix == "." {
 			return !isAbsPath(file) && file != ".." && !strings.HasPrefix(file, "../")
 		}
-		return file == s.prefix || strings.HasPrefix(file, s.prefix+"/")
+		return file == s.Prefix || strings.HasPrefix(file, s.Prefix+"/")
 	}
-	return file == s.prefix || path.Dir(file) == s.prefix
+	return file == s.Prefix || path.Dir(file) == s.Prefix
 }
 
 // parseSegments 一遍切分：引号外 && 分段、空格分 token（引号去掉、
@@ -290,7 +298,7 @@ func positionalArgs(args []string, valueFlags map[string]bool) []string {
 	return out
 }
 
-func goScopes(dir string, args []string) ([]validationScope, bool) {
+func goScopes(dir string, args []string) ([]Scope, bool) {
 	pkgs := positionalArgs(args, goValueFlags)
 	// -args 后是测试二进制参数，positionalArgs 会误收：截断重算。
 	for i, a := range args {
@@ -300,9 +308,9 @@ func goScopes(dir string, args []string) ([]validationScope, bool) {
 		}
 	}
 	if len(pkgs) == 0 {
-		return []validationScope{{prefix: dir}}, true
+		return []Scope{{Prefix: dir}}, true
 	}
-	var scopes []validationScope
+	var scopes []Scope
 	for _, pkg := range pkgs {
 		p := strings.ReplaceAll(strings.TrimSpace(pkg), "\\", "/")
 		recursive := strings.HasSuffix(p, "/...")
@@ -314,10 +322,10 @@ func goScopes(dir string, args []string) ([]validationScope, bool) {
 		// 只认路径形态包参数；import 路径/all/std 作用域识别不出，
 		// 整条不算（漏记），不猜它覆盖了改动文件。
 		if p != "." && p != ".." && !strings.HasPrefix(p, "./") &&
-			!strings.HasPrefix(p, "../") && !isAbsPath(normalizePath(p)) {
+			!strings.HasPrefix(p, "../") && !isAbsPath(NormalizePath(p)) {
 			return nil, false
 		}
-		scopes = append(scopes, validationScope{prefix: joinPath(dir, p), recursive: recursive})
+		scopes = append(scopes, Scope{Prefix: joinPath(dir, p), Recursive: recursive})
 	}
 	return scopes, true
 }
@@ -331,7 +339,7 @@ var pytestValueFlags = map[string]bool{
 	"--log-file": true, "--basetemp": true, "--import-mode": true,
 }
 
-func pytestScopes(dir string, args []string) ([]validationScope, bool) {
+func pytestScopes(dir string, args []string) ([]Scope, bool) {
 	if nonExecutingGeneric("pytest", args) || hasFlag(args, "--ignore", "--ignore-glob") {
 		return nil, false
 	}
@@ -346,16 +354,16 @@ func pytestScopes(dir string, args []string) ([]validationScope, bool) {
 	}
 	paths := positionalArgs(args, pytestValueFlags)
 	if len(paths) == 0 {
-		return []validationScope{{prefix: dir, recursive: true}}, true
+		return []Scope{{Prefix: dir, Recursive: true}}, true
 	}
-	var scopes []validationScope
+	var scopes []Scope
 	for _, p := range paths {
 		if i := strings.Index(p, "::"); i >= 0 {
 			p = p[:i]
 		}
 		if p != "" && p != "-" {
 			// 文件路径记文件本身（recursive 覆盖自身），目录记其下全部。
-			scopes = append(scopes, validationScope{prefix: joinPath(dir, p), recursive: true})
+			scopes = append(scopes, Scope{Prefix: joinPath(dir, p), Recursive: true})
 		}
 	}
 	return scopes, len(scopes) > 0
@@ -370,9 +378,9 @@ func manifestDir(p string) string {
 
 // segmentScopes 判定一段命令：cd 段只更新目录（isValidation=false）；
 // 验证段返回覆盖范围。ok=false 表示整条命令不算严格验证。
-func segmentScopes(fields []string, dir string) ([]validationScope, string, bool, bool) {
-	bad := func() ([]validationScope, string, bool, bool) { return nil, dir, false, false }
-	val := func(scopes []validationScope, ok bool) ([]validationScope, string, bool, bool) {
+func segmentScopes(fields []string, dir string) ([]Scope, string, bool, bool) {
+	bad := func() ([]Scope, string, bool, bool) { return nil, dir, false, false }
+	val := func(scopes []Scope, ok bool) ([]Scope, string, bool, bool) {
 		return scopes, dir, true, ok
 	}
 	stripEnv := func() {
@@ -464,7 +472,7 @@ func segmentScopes(fields []string, dir string) ([]validationScope, string, bool
 				return bad()
 			}
 		}
-		return val([]validationScope{{prefix: dir, recursive: true}}, true)
+		return val([]Scope{{Prefix: dir, Recursive: true}}, true)
 	case "make", "gmake":
 		if nonExecutingGeneric("make", args) {
 			return bad()
@@ -498,7 +506,7 @@ func segmentScopes(fields []string, dir string) ([]validationScope, string, bool
 		if !foundTest {
 			return bad()
 		}
-		return val([]validationScope{{prefix: dir, recursive: true}}, true)
+		return val([]Scope{{Prefix: dir, Recursive: true}}, true)
 	case "npm":
 		var rest []string
 		for i := 0; i < len(args); i++ {
@@ -523,7 +531,7 @@ func segmentScopes(fields []string, dir string) ([]validationScope, string, bool
 		if script != "test" && script != "typecheck" && script != "lint" {
 			return bad()
 		}
-		return val([]validationScope{{prefix: dir, recursive: true}}, true)
+		return val([]Scope{{Prefix: dir, Recursive: true}}, true)
 	case "dotnet":
 		if len(args) == 0 || strings.ToLower(args[0]) != "test" ||
 			nonExecutingGeneric("dotnet", args) || hasFlag(args, "--list-tests") {
@@ -536,26 +544,26 @@ func segmentScopes(fields []string, dir string) ([]validationScope, string, bool
 			"--verbosity": true, "-v": true, "--runtime": true, "-r": true,
 		})
 		if len(targets) == 0 {
-			return val([]validationScope{{prefix: dir, recursive: true}}, true)
+			return val([]Scope{{Prefix: dir, Recursive: true}}, true)
 		}
-		var scopes []validationScope
+		var scopes []Scope
 		for _, tgt := range targets {
 			d, lower := tgt, strings.ToLower(tgt)
 			if strings.HasSuffix(lower, ".csproj") || strings.HasSuffix(lower, ".sln") ||
 				strings.HasSuffix(lower, ".fsproj") || strings.HasSuffix(lower, ".vbproj") {
 				d = path.Dir(strings.ReplaceAll(tgt, "\\", "/"))
 			}
-			scopes = append(scopes, validationScope{prefix: joinPath(dir, d), recursive: true})
+			scopes = append(scopes, Scope{Prefix: joinPath(dir, d), Recursive: true})
 		}
 		return val(scopes, true)
 	}
 	return bad()
 }
 
-// strictValidationScopes 返回命令的验证覆盖范围：每段都必须是 cd
+// StrictScopes 返回命令的验证覆盖范围：每段都必须是 cd
 // 或已知验证命令且无非执行参数、无退出码掩盖；cwd 是 shell 工具的
 // dir/cwd 参数（相对工作区），为空按根目录。
-func strictValidationScopes(cmd, cwd string) ([]validationScope, bool) {
+func StrictScopes(cmd, cwd string) ([]Scope, bool) {
 	if cmd = strings.TrimSpace(cmd); cmd == "" {
 		return nil, false
 	}
@@ -569,7 +577,7 @@ func strictValidationScopes(cmd, cwd string) ([]validationScope, bool) {
 	if !ok {
 		return nil, false
 	}
-	var scopes []validationScope
+	var scopes []Scope
 	validations := 0
 	for _, fields := range segs {
 		segScopes, newDir, isValidation, segOK := segmentScopes(fields, dir)
@@ -585,15 +593,15 @@ func strictValidationScopes(cmd, cwd string) ([]validationScope, bool) {
 	return scopes, validations > 0
 }
 
-// isStrictValidationCmd 报告命令是否是未被掩盖退出码的已知验证
-// 命令组合（不看覆盖范围，范围判定见 strictValidationScopes）。
-func isStrictValidationCmd(cmd string) bool {
-	_, ok := strictValidationScopes(cmd, "")
+// IsStrictCmd 报告命令是否是未被掩盖退出码的已知验证
+// 命令组合（不看覆盖范围，范围判定见 StrictScopes）。
+func IsStrictCmd(cmd string) bool {
+	_, ok := StrictScopes(cmd, "")
 	return ok
 }
 
-// shellDirArg 取 shell 工具参数里的工作目录（dir/cwd 等字段）。
-func shellDirArg(raw json.RawMessage) string {
+// ShellDirArg 取 shell 工具参数里的工作目录（dir/cwd 等字段）。
+func ShellDirArg(raw json.RawMessage) string {
 	var m map[string]any
 	if json.Unmarshal(raw, &m) != nil {
 		return ""
@@ -604,4 +612,175 @@ func shellDirArg(raw json.RawMessage) string {
 		}
 	}
 	return ""
+}
+
+// ShellWriteTargets 提取 shell 写文件目标(相对 dir 叠加;空串=写了
+// 但路径未记录)。只认形态明确的写入:重定向到文件、tee/cp/mv/ln/
+// install 末参、rm/mkdir/touch 参数、sed/perl -i、gofmt -w、
+// dd of=、git checkout/restore/apply/reset/clean 等。识别不出不猜
+// (漏记方向);验证命令本身不算写。粗切段/token,引号内不切段。
+func ShellWriteTargets(cmd, dir string) []string {
+	var out []string
+	base := "."
+	if strings.TrimSpace(dir) != "" {
+		base = joinPath(".", dir)
+	}
+	add := func(targets ...string) {
+		for _, t := range targets {
+			if t == "" {
+				out = append(out, "")
+			} else {
+				out = append(out, joinPath(base, t))
+			}
+		}
+	}
+	for _, seg := range splitShellSegments(cmd) {
+		fields := shellTokens(seg)
+		kept := fields[:0]
+		for i := 0; i < len(fields); i++ {
+			tok := fields[i]
+			if tok == ">" || tok == ">>" || tok == "1>" || tok == "2>" {
+				if i+1 < len(fields) {
+					if t := fields[i+1]; t != "/dev/null" && !strings.HasPrefix(t, "&") {
+						add(t)
+					}
+					i++
+				}
+			} else if strings.HasPrefix(tok, ">") {
+				if t := strings.TrimLeft(tok, ">"); t != "" && t != "/dev/null" && !strings.HasPrefix(t, "&") {
+					add(t)
+				}
+			} else {
+				kept = append(kept, tok)
+			}
+		}
+		fields = kept
+		for len(fields) > 0 && isEnvAssign(fields[0]) {
+			fields = fields[1:]
+		}
+		if len(fields) == 0 {
+			continue
+		}
+		prog, args := progName(fields[0]), fields[1:]
+		plain := positionalArgs(args, map[string]bool{})
+		switch prog {
+		case "cd", "chdir", "set-location":
+			if len(plain) > 0 {
+				base = joinPath(base, plain[len(plain)-1])
+			}
+		case "tee", "rm", "mkdir", "rmdir", "touch", "truncate":
+			add(plain...)
+		case "cp", "mv", "ln", "install":
+			if len(plain) > 0 {
+				add(plain[len(plain)-1])
+			}
+		case "sed", "perl":
+			if hasFlag(args, "-i") || combinedFlag(args, 'i') {
+				if len(plain) > 1 {
+					add(plain[1:]...)
+				} else {
+					add("")
+				}
+			}
+		case "gofmt":
+			if hasFlag(args, "-w") {
+				add(plain...)
+			}
+		case "dd":
+			for _, a := range args {
+				if strings.HasPrefix(a, "of=") {
+					add(strings.TrimPrefix(a, "of="))
+				}
+			}
+		case "git":
+			if len(args) > 0 {
+				switch strings.ToLower(args[0]) {
+				case "checkout", "restore", "apply", "reset", "clean", "stash", "pull", "merge", "rebase":
+					add("")
+				}
+			}
+		}
+	}
+	return out
+}
+
+func combinedFlag(args []string, letter rune) bool {
+	for _, a := range args {
+		if len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsRune(a[1:], letter) {
+			return true
+		}
+	}
+	return false
+}
+
+// splitShellSegments 按引号外的 &&/;/|/换行粗切段(写检测用)。
+func splitShellSegments(cmd string) []string {
+	var segs []string
+	var cur strings.Builder
+	var quote rune
+	for _, r := range cmd {
+		switch {
+		case quote != 0:
+			cur.WriteRune(r)
+			if r == quote {
+				quote = 0
+			}
+		case r == '\'' || r == '"':
+			quote = r
+			cur.WriteRune(r)
+		case r == ';' || r == '|' || r == '\n' || r == '&':
+			segs = append(segs, cur.String())
+			cur.Reset()
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	return append(segs, cur.String())
+}
+
+// shellTokens 粗切 token(引号去掉、引号内空格不切)。
+func shellTokens(seg string) []string {
+	var out []string
+	var cur strings.Builder
+	var quote rune
+	started := false
+	flush := func() {
+		if started {
+			out = append(out, cur.String())
+			cur.Reset()
+			started = false
+		}
+	}
+	for _, r := range seg {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote, started = r, true
+		case r == ' ' || r == '\t' || r == '\r':
+			flush()
+		default:
+			cur.WriteRune(r)
+			started = true
+		}
+	}
+	flush()
+	return out
+}
+
+func isEnvAssign(tok string) bool {
+	i := strings.IndexByte(tok, '=')
+	if i <= 0 {
+		return false
+	}
+	for _, r := range tok[:i] {
+		if !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
 }

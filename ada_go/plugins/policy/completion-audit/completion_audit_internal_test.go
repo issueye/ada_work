@@ -255,3 +255,111 @@ func TestVerifiedPerModuleCoverage(t *testing.T) {
 		t.Fatalf("未知路径小结应明示: %s", s)
 	}
 }
+
+// TestAuditBatch3Equivalence 回归(批3):briefRefs 折算本轮 amend、
+// 只写不动 plan 进度与剩余一致、callID 跨步复用不吞第二次 write、
+// 验证通过后再失败回滚、shell 写文件计改动、空 Source plan 不认、
+// cd 模块 && go test 形态覆盖。
+func TestAuditBatch3Equivalence(t *testing.T) {
+	ok := tools.Result{Status: tools.StatusOK}
+	call := func(id, step, name, args string) tools.CallInfo {
+		return tools.CallInfo{ID: id, StepID: step, SessionID: "s1", Name: name, Args: json.RawMessage(args)}
+	}
+
+	// briefRefs:快照 A1 现行;本轮 amend 新增 A2 取代 A1。
+	// 引用 A2 不误报悬空,引用 A1 报已取代。
+	amend, _ := json.Marshal(session.BriefAmendment{ID: "A2", Section: "acceptance", Text: "新验收", Supersedes: "A1", Reason: "口径修订"})
+	sess := &fakeSession{
+		meta: session.Meta{Brief: &session.BriefInfo{
+			Acceptance: []session.BriefItem{{ID: "A1", Text: "旧验收"}},
+		}},
+		events: []session.Event{
+			{Type: session.EventBriefAmended, Source: session.BriefAmendSource, TurnID: "turn-1", Data: amend},
+			{Type: planseam.EventUpdated, Source: planseam.EventSource,
+				Data: planseam.Encode(planseam.Plan{Steps: []planseam.Step{
+					{Content: "新口径步", Status: planseam.StatusCompleted, BriefRefs: []string{"A2"}},
+					{Content: "旧口径步", Status: planseam.StatusCompleted, BriefRefs: []string{"A1"}},
+				}})},
+		},
+	}
+	f := newTurnFacts()
+	f.toolCalls, f.planTouched = 3, true
+	s := auditSummary(sess, f, "做完了")
+	if strings.Contains(s, "条目 A2") {
+		t.Fatalf("引用本轮 amend 新增条目不应误报悬空: %s", s)
+	}
+	if !strings.Contains(s, "条目 A1") {
+		t.Fatalf("引用已被本轮 amend 取代的旧条目应报: %s", s)
+	}
+
+	// 只写不动 plan:进度 1/3 时剩余不能报无。
+	sess2 := &fakeSession{events: []session.Event{{
+		Type: planseam.EventUpdated, Source: planseam.EventSource,
+		Data: planseam.Encode(planseam.Plan{Steps: []planseam.Step{
+			{Content: "一", Status: planseam.StatusCompleted},
+			{Content: "二", Status: planseam.StatusInProgress},
+			{Content: "三", Status: planseam.StatusPending},
+		}}),
+	}}}
+	tr := newTracker()
+	tr.observe(call("w1", "turn-1/step-1", "write_file", `{"path":"a.go"}`), ok)
+	tr.observe(call("r1", "turn-1/step-2", "run_shell", `{"command":"go test ./..."}`), ok)
+	s2 := auditSummary(sess2, tr.takeSnapshot("s1", ""), "做完了")
+	if !strings.Contains(s2, "plan:1/3 步完成") || strings.Contains(s2, "剩余:无") ||
+		!strings.Contains(s2, "未完成") {
+		t.Fatalf("只写不动 plan 时进度与剩余应一致: %s", s2)
+	}
+
+	// callID 跨步复用:第二次 write(同 ID 不同 step)重置 verified。
+	tr.observe(call("w1", "turn-1/step-3", "write_file", `{"path":"a.go"}`), ok)
+	if tr.takeSnapshot("s1", "").verified() {
+		t.Fatal("跨步复用 callID 的第二次 write 不应被去重吞掉")
+	}
+	// tool_exec 内外层同 ID 同 step 只记一次。
+	tr2 := newTracker()
+	tr2.observe(call("x1", "turn-1/step-1", "write_file", `{"path":"b.go"}`), ok)
+	tr2.observe(call("x1", "turn-1/step-1", "tool_exec", `{"name":"write_file"}`), ok)
+	if got := tr2.takeSnapshot("s1", ""); got.writes != 1 || got.toolCalls != 1 {
+		t.Fatalf("内外层同键应只记一次: %+v", got)
+	}
+
+	// 验证通过后再失败:verified 回滚。
+	tr3 := newTracker()
+	tr3.observe(call("w1", "s1", "write_file", `{"path":"ada_go/a.go"}`), ok)
+	tr3.observe(call("r1", "s2", "run_shell", `{"command":"cd ada_go && go test ./..."}`), ok)
+	if !tr3.takeSnapshot("s1", "").verified() {
+		t.Fatal("cd 模块 && go test ./... 应覆盖模块内改动")
+	}
+	tr3.observe(call("r2", "s3", "run_shell", `{"command":"cd ada_go && go test ./..."}`),
+		tools.Result{Status: tools.StatusError})
+	if tr3.takeSnapshot("s1", "").verified() {
+		t.Fatal("验证通过后再失败应清掉 verified")
+	}
+	if s3 := auditSummary(&fakeSession{}, tr3.takeSnapshot("s1", ""), "做完了"); strings.Contains(s3, "剩余:无") {
+		t.Fatalf("再失败后小结不应报剩余无: %s", s3)
+	}
+
+	// shell 写文件计改动:sed -i 与重定向都进 pending,未验证明示。
+	tr4 := newTracker()
+	tr4.observe(call("r1", "s1", "run_shell", `{"command":"sed -i 's/a/b/' ada_go/a.go"}`), ok)
+	tr4.observe(call("r2", "s2", "run_shell", `{"command":"echo hi > ada_go/b.txt"}`), ok)
+	f4 := tr4.takeSnapshot("s1", "")
+	if f4.writes != 2 || f4.verified() {
+		t.Fatalf("shell 写文件应计改动且未验证: %+v", f4)
+	}
+	if s4 := auditSummary(&fakeSession{}, f4, "做完了"); strings.Contains(s4, "本轮无文件改动") ||
+		!strings.Contains(s4, "ada_go/a.go") {
+		t.Fatalf("shell 改动应进小结: %s", s4)
+	}
+
+	// 空 Source plan 事件不认(seam 契约验 Source)。
+	sess3 := &fakeSession{events: []session.Event{{
+		Type: planseam.EventUpdated, Source: "",
+		Data: planseam.Encode(planseam.Plan{Steps: []planseam.Step{
+			{Content: "伪造步", Status: planseam.StatusCompleted},
+		}}),
+	}}}
+	if p := latestPlan(sess3); p != nil {
+		t.Fatalf("空 Source plan 事件不应被接受: %+v", p)
+	}
+}

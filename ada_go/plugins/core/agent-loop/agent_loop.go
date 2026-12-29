@@ -349,6 +349,12 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			return TurnResult{}, err
 		}
 		if terminate {
+			if strings.TrimSpace(res.Text) == "" {
+				// Terminate 工具收尾同样无正文不冒充成功:与无工具
+				// 收尾同口径加【未完成】兜底,否则空正文会被完成
+				// 核对小结包装成「剩余:无」。
+				res.Text = "【未完成】本轮无正文产出(工具 terminate 收尾,无结论正文),任务未完成。" + tracker.snapshot(sess)
+			}
 			return a.finish(ctx, sess, turn, res, userText)
 		}
 	}
@@ -546,15 +552,25 @@ func enforceFinalizeAppend(orig, candidate string) (string, bool) {
 }
 
 func (a *Agent) finish(ctx context.Context, sess session.Session, turn session.TurnInfo, res TurnResult, userText string) (TurnResult, error) {
+	if strings.TrimSpace(res.Text) == "" {
+		// 安全网:任何收尾路径空正文都加【未完成】兜底(无工具/
+		// terminate 路径已带快照先行写入,这里只兜未来新路径)。
+		res.Text = "【未完成】本轮无正文产出(只有思考或流被截断),任务未完成。"
+	}
 	// 收尾小结扩展点(policy/completion-audit 等):只许在原文后追加小结,
-	// 不改回合结局。waterfall 失败只记 warn 并保留原文本,不把已完成的
-	// 轮次变成失败;只采纳 Text 字段,Usage/Steps 等记账数字始终以循环
-	// 账本为准;Text 也只采纳纯追加形态(enforceFinalizeAppend),篡改
-	// 原文(含剥【未完成】前缀)整段回退并记 warn。
+	// 不改回合结局。waterfall 失败只记 warn,不把已完成的轮次变成
+	// 失败;只采纳 Text 字段,Usage/Steps 等记账数字始终以循环账本
+	// 为准;Text 也只采纳纯追加形态(enforceFinalizeAppend),篡改
+	// 原文(含剥【未完成】前缀)整段回退并记 warn。监听者失败/超时
+	// 时若已把小结原地追加到输入对象(completion-audit 口径),仍
+	// 采纳该纯追加,不让任一监听者失败连带吞掉小结。
 	if a.bus != nil {
 		in, _ := seamResult(res, nil)
 		if v, err := a.bus.Waterfall(ctx, seamagent.EventTurnFinalize, &in); err != nil {
-			a.bus.Log().Warn("agent/turn-finalize waterfall 失败,保留原收尾文本", "err", err)
+			a.bus.Log().Warn("agent/turn-finalize waterfall 失败,保留原收尾文本与已追加小结", "err", err)
+			if text, ok := enforceFinalizeAppend(res.Text, in.Text); ok {
+				res.Text = text
+			}
 		} else if out, ok := v.(*seamagent.Result); ok && out != nil {
 			if text, ok := enforceFinalizeAppend(res.Text, out.Text); ok {
 				res.Text = text
@@ -773,6 +789,10 @@ func (a *Agent) render(sess session.Session) []llm.Message {
 				out = append(out, llm.Message{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: text}}})
 			}
 		case planseam.EventUpdated:
+			// 只认 bridge/plan 写入的计划(seam 契约验 Source)。
+			if ev.Source != planseam.EventSource {
+				continue
+			}
 			if p, derr := planseam.Decode(ev.Data); derr == nil {
 				pp := p
 				latestPlan = &pp

@@ -1,6 +1,6 @@
 # ADR 0034:completion-audit 的代码预算例外
 
-- 状态:已接受(临时例外)
+- 状态:已完成退役(2026-12-29 批3:验证分类器抽到 platform/validation 共享包,completion-audit 压回 800 行内,guard/AGENTS 例外登记已移除;本文保留作历史记录)
 - 日期:2026-12-29
 - 复议日期:2027-06-30
 - 相关:[policy-completion-audit.md](../policy-completion-audit.md)、AGENTS §5.3/§12、[ADR 0013](0013-tool-plugin-budget-exception.md)

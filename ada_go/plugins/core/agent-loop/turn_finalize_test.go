@@ -20,6 +20,7 @@ import (
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
 func TestLoopWithoutCompletionAuditKeepsRawTextAndEmptyPrefix(t *testing.T) {
@@ -158,5 +159,56 @@ func TestTurnFinalizeTamperingFallsBackToOriginal(t *testing.T) {
 	kernaltest.NoErr(t, err)
 	if r4.Text != "结论C" {
 		t.Fatalf("截断原文应回退原文: %q", r4.Text)
+	}
+}
+
+// TestTerminateEmptyTextAndFinalizeSalvage 回归(批3):Terminate 工具
+// 收尾空正文加【未完成】兜底不被小结包装成完成;turn-finalize 任一
+// 监听者失败不连带吞掉已原地追加的完成核对小结。
+func TestTerminateEmptyTextAndFinalizeSalvage(t *testing.T) {
+	ctx := context.Background()
+	emptyCall := replay.Step{Response: llm.Response{
+		Message:   llm.Message{Role: llm.RoleAssistant},
+		ToolCalls: []llm.ToolCall{{ID: "t1", Name: "stop_tool"}},
+		Finish:    llm.FinishToolCalls,
+		Usage:     llm.Usage{InputTokens: 1, OutputTokens: 1},
+	}}
+	writeCall := replay.Step{Response: llm.Response{
+		Message:   llm.Message{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "writing"}}},
+		ToolCalls: []llm.ToolCall{{ID: "w1", Name: "write_file", Args: []byte(`{"path":"a.go"}`)}},
+		Finish:    llm.FinishToolCalls,
+		Usage:     llm.Usage{InputTokens: 1, OutputTokens: 1},
+	}}
+	ag, app := mountLoop(t, nil, []replay.Step{emptyCall, writeCall, finalStep("写完了", 1, 1)})
+	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
+	for _, def := range []tools.ToolDef{
+		{Name: "stop_tool", Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {
+			return tools.Result{Status: tools.StatusOK, Terminate: true,
+				Content: []llm.Block{{Kind: llm.BlockText, Text: "stopped"}}}, nil
+		}},
+		{Name: "write_file", Tags: []string{tools.TagWrite}, Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {
+			return tools.Result{Status: tools.StatusOK, Content: []llm.Block{{Kind: llm.BlockText, Text: "ok"}}}, nil
+		}},
+	} {
+		if _, err := reg.Register(def); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sess, err := ag.Open(ctx, session.Meta{})
+	kernaltest.NoErr(t, err)
+	res, err := ag.Run(ctx, sess, "停下")
+	kernaltest.NoErr(t, err)
+	if !strings.HasPrefix(res.Text, "【未完成】本轮无正文产出") || strings.Contains(res.Text, "剩余:无") {
+		t.Fatalf("Terminate 空正文应加【未完成】兜底: %q", res.Text)
+	}
+
+	// 下游监听者失败:小结仍保留,轮次不失败。
+	app.Root().OnWaterfall(seamagent.EventTurnFinalize, func(_ context.Context, _ contract.Context, input any, next contract.Next) (any, error) {
+		return nil, errors.New("模拟下游监听者故障")
+	}, contract.WithPriority(-10))
+	res, err = ag.Run(ctx, sess, "写文件")
+	kernaltest.NoErr(t, err)
+	if !strings.HasPrefix(res.Text, "写完了") || !strings.Contains(res.Text, "【完成核对】") {
+		t.Fatalf("监听者失败不应吞掉完成核对小结: %q", res.Text)
 	}
 }

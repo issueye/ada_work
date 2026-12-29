@@ -153,11 +153,11 @@ if ($hostFail.Count -gt 0) {
 
 # 7.2 单插件预算(AGENTS §5.3;例外:session-jsonl ≤1000 ADR 0010,
 #     mcp-client ≤1000 ADR 0020,fs-local ≤1000 ADR 0032,shell-local ≤1250 ADR 0024,
-#     memory-helper ≤1100 / http-helper ≤900 ADR 0013,completion-audit ≤1100 ADR 0034)。
+#     memory-helper ≤1100 / http-helper ≤900 ADR 0013)。
 #     control-rpc 的 1150 例外已随 ADR 0026 S4 删除该插件而作废,不再列在这里。
 $pluginLimits = @{
     "session-jsonl" = 1000; "mcp-client" = 1000; "fs-local" = 1000; "shell-local" = 1250
-    "memory-helper" = 1100; "http-helper" = 900; "completion-audit" = 1100
+    "memory-helper" = 1100; "http-helper" = 900
 }
 $pluginViolations = @()
 foreach ($category in @("provider", "policy", "core", "tool")) {
@@ -177,7 +177,7 @@ foreach ($category in @("provider", "policy", "core", "tool")) {
 if ($pluginViolations.Count -gt 0) {
     Fail "单插件行数预算" $pluginViolations
 } else {
-    Pass "单插件行数预算(默认 800;session-jsonl 1000;mcp-client 1000;fs-local 1000;shell-local 1250;memory-helper 1100;http-helper 900;completion-audit 1100)"
+    Pass "单插件行数预算(默认 800;session-jsonl 1000;mcp-client 1000;fs-local 1000;shell-local 1250;memory-helper 1100;http-helper 900)"
 }
 
 # 8. 架构棘轮(反转注册第四批;Go 版同规则在 platform/guard/guard_test.go,

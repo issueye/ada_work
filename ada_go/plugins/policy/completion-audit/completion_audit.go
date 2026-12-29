@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/validation"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -57,8 +58,11 @@ type turnFacts struct {
 	pending        []string
 	pendingUnknown int
 	covered        int
-	changedFiles   []string
-	changedSeen    map[string]bool
+	// coveredFiles 是已被验证覆盖的改动:之后同范围验证失败时
+	// 回滚进 pending(通过后再失败不清 verified 是假报)。
+	coveredFiles []string
+	changedFiles []string
+	changedSeen  map[string]bool
 }
 
 // verified 报告本轮写入是否全部被写后验证覆盖。
@@ -103,19 +107,6 @@ func shellCommand(raw json.RawMessage) string {
 	return ""
 }
 
-func isEnvAssign(tok string) bool {
-	i := strings.IndexByte(tok, '=')
-	if i <= 0 {
-		return false
-	}
-	for _, r := range tok[:i] {
-		if !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return true
-}
-
 type tracker struct {
 	mu    sync.Mutex
 	turns map[turnKey]*turnFacts
@@ -151,10 +142,14 @@ func (t *tracker) observe(c tools.CallInfo, tr tools.Result) {
 	defer t.mu.Unlock()
 	f := t.stateLocked(turnKey{c.SessionID, c.TurnID})
 	if c.ID != "" {
-		if f.seenCalls[c.ID] {
+		// 去重键 callID+stepID:tool_exec 内外层同键只记一次;
+		// 后续步复用同一 callID 的真实调用(第二次 write)照常记,
+		// 不再被吞掉导致 verified 不重置。
+		key := c.ID + "\x00" + c.StepID
+		if f.seenCalls[key] {
 			return
 		}
-		f.seenCalls[c.ID] = true
+		f.seenCalls[key] = true
 	}
 	f.toolCalls++
 	if tr.Status == tools.StatusDenied {
@@ -170,50 +165,79 @@ func (t *tracker) observe(c tools.CallInfo, tr tools.Result) {
 	}
 	if isWriteCall(c) {
 		if ok {
-			f.writes++
-			if p := targetPath(c.Args); p != "" {
-				if !f.changedSeen[p] {
-					f.changedSeen[p] = true
-					f.changedFiles = append(f.changedFiles, p)
-				}
-				// 后写重新进 pending：先跑的验证不覆盖这次写入。
-				norm := normalizePath(p)
-				found := false
-				for _, q := range f.pending {
-					if q == norm {
-						found = true
-						break
-					}
-				}
-				if !found {
-					f.pending = append(f.pending, norm)
-				}
-			} else {
-				f.pendingUnknown++
-			}
+			f.recordWrite(targetPath(c.Args))
 		}
 		return
 	}
-	if (name == "run_shell" || name == "shell") && ok && len(f.pending) > 0 {
-		if scopes, strict := strictValidationScopes(shellCommand(c.Args), shellDirArg(c.Args)); strict {
-			kept := f.pending[:0]
-			for _, file := range f.pending {
-				covered := false
-				for _, s := range scopes {
-					if scopeCoversFile(s, file) {
-						covered = true
-						break
-					}
-				}
-				if covered {
-					f.covered++
-				} else {
-					kept = append(kept, file)
-				}
+	if name != "run_shell" && name != "shell" {
+		return
+	}
+	cmd, dir := shellCommand(c.Args), shellDirArg(c.Args)
+	scopes, strict := strictValidationScopes(cmd, dir)
+	if strict && ok {
+		kept := f.pending[:0]
+		for _, file := range f.pending {
+			if coveredBy(scopes, file) {
+				f.covered++
+				f.coveredFiles = append(f.coveredFiles, file)
+			} else {
+				kept = append(kept, file)
 			}
-			f.pending = kept
+		}
+		f.pending = kept
+	} else if strict && !ok {
+		// 验证通过后再失败:同范围已覆盖改动回滚待验证,不留假 verified。
+		kept := f.coveredFiles[:0]
+		for _, file := range f.coveredFiles {
+			if coveredBy(scopes, file) {
+				f.covered--
+				f.addPending(file)
+			} else {
+				kept = append(kept, file)
+			}
+		}
+		f.coveredFiles = kept
+	}
+	if ok {
+		// shell 写文件(sed -i/重定向/cp/mv/rm 等)同样是本轮改动:
+		// 不计 writes 会让小结报「无文件改动/剩余:无」。写在验证
+		// 之后记 pending(同命令内顺序保守按写后未验证)。
+		for _, target := range shellWriteTargets(cmd, dir) {
+			f.recordWrite(target)
 		}
 	}
+}
+
+func coveredBy(scopes []validationScope, file string) bool {
+	for _, s := range scopes {
+		if scopeCoversFile(s, file) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *turnFacts) addPending(norm string) {
+	for _, q := range f.pending {
+		if q == norm {
+			return
+		}
+	}
+	f.pending = append(f.pending, norm)
+}
+
+// recordWrite 记一处成功写入:path 为空表示路径未记录(永不清)。
+func (f *turnFacts) recordWrite(p string) {
+	f.writes++
+	if p == "" {
+		f.pendingUnknown++
+		return
+	}
+	if !f.changedSeen[p] {
+		f.changedSeen[p] = true
+		f.changedFiles = append(f.changedFiles, p)
+	}
+	f.addPending(normalizePath(p))
 }
 
 func (t *tracker) takeSnapshot(sessionID, turnID string) *turnFacts {
@@ -226,6 +250,7 @@ func (t *tracker) takeSnapshot(sessionID, turnID string) *turnFacts {
 	cp := *f
 	cp.changedFiles = append([]string(nil), f.changedFiles...)
 	cp.pending = append([]string(nil), f.pending...)
+	cp.coveredFiles = append([]string(nil), f.coveredFiles...)
 	return &cp
 }
 
@@ -251,8 +276,9 @@ func latestPlan(sess session.Session) *planseam.Plan {
 	}
 	var latest *planseam.Plan
 	for _, ev := range evs {
-		// 计划契约真相由 bridge/plan 写入；空 Source 兼容直接测试/旧记录。
-		if ev.Type != planseam.EventUpdated || (ev.Source != "" && ev.Source != planseam.EventSource) {
+		// 计划真相只认 bridge/plan 写入(seam 契约:消费端验 Type
+		// 同时验 Source);空 Source/伪造来源事件不进核对。
+		if ev.Type != planseam.EventUpdated || ev.Source != planseam.EventSource {
 			continue
 		}
 		if p, err := planseam.Decode(ev.Data); err == nil {
@@ -263,8 +289,11 @@ func latestPlan(sess session.Session) *planseam.Plan {
 	return latest
 }
 
-// activeBriefIDs 返回任务契约当前活动条目 id 集合（大写归一；已取代旧条目不算）。
-func activeBriefIDs(b *session.BriefInfo) map[string]bool {
+// activeBriefIDs 返回任务契约当前活动条目 id 集合(大写归一)。
+// Meta.Brief 是轮次开始快照:本轮 brief_amend 新增/取代的条目要
+// 折入本轮 plugin:brief/amended 事件(只认 bridge/brief 来源),
+// 否则引用新条目误报悬空、引用已被取代旧条目漏报。
+func activeBriefIDs(sess session.Session, b *session.BriefInfo) map[string]bool {
 	out := map[string]bool{}
 	if b == nil {
 		return out
@@ -275,6 +304,28 @@ func activeBriefIDs(b *session.BriefInfo) map[string]bool {
 				out[strings.ToUpper(strings.TrimSpace(it.ID))] = true
 			}
 		}
+	}
+	if sess == nil {
+		return out
+	}
+	evs, err := sess.Events(0, 0)
+	if err != nil {
+		return out
+	}
+	turnID := sess.Turn().ID
+	for _, ev := range evs {
+		if ev.Type != session.EventBriefAmended || ev.Source != session.BriefAmendSource ||
+			ev.TurnID != turnID {
+			continue
+		}
+		var am session.BriefAmendment
+		if json.Unmarshal(ev.Data, &am) != nil || am.ID == "" || am.Rejected != "" {
+			continue
+		}
+		if am.Supersedes != "" {
+			delete(out, strings.ToUpper(strings.TrimSpace(am.Supersedes)))
+		}
+		out[strings.ToUpper(strings.TrimSpace(am.ID))] = true
 	}
 	return out
 }
@@ -303,9 +354,12 @@ func auditSummary(sess session.Session, f *turnFacts, text string) string {
 	if f.planTouched || f.writes > 0 {
 		p = latestPlan(sess)
 	}
-	if f.planTouched && p != nil {
+	// 只写不动 plan 时同样核对 plan 未完成步/证据/briefRefs(抽离前
+	// 口径):只打印 plan 进度却不报差距会出现「plan:1/3 步完成。
+	// 剩余:无。」自相矛盾。
+	if p != nil {
 		brief := sess.Meta().Brief
-		activeIDs := activeBriefIDs(brief)
+		activeIDs := activeBriefIDs(sess, brief)
 		for i, s := range p.Steps {
 			if s.Status != planseam.StatusCompleted {
 				label := "未完成"
@@ -423,12 +477,26 @@ func Plugin() contract.Plugin {
 			if !ok || res == nil {
 				return next(input)
 			}
-			out := *res
+			summary := ""
 			if sess, ok := session.FromContext(wfCtx); ok && sess != nil {
 				f := tr.takeSnapshot(sess.ID(), res.TurnID)
-				out.Text = res.Text + auditSummary(sess, f, res.Text)
+				summary = auditSummary(sess, f, res.Text)
 			}
-			return next(&out)
+			// 先让下游监听者处理,再把小结原地追加到输入对象:
+			// 任一监听者失败/超时时 waterfall 返回 error,循环侧
+			// 仍能从输入对象采纳纯追加的小结,不连带吞掉(见
+			// agent-loop finish 的 salvage 口径)。
+			out, err := next(input)
+			base := res.Text
+			if got, ok := out.(*seamagent.Result); ok && got != nil &&
+				strings.HasPrefix(got.Text, res.Text) {
+				base = got.Text
+			}
+			res.Text = base + summary
+			if err != nil {
+				return res, err
+			}
+			return res, nil
 		})
 		return nil, nil
 	})
@@ -450,3 +518,16 @@ func toolResultOf(v any) tools.Result {
 	}
 	return tools.Result{}
 }
+
+// 验证分类器已抽到 platform/validation 共享包(ADR 0034 方向);
+// 本插件只留薄包装,口径见该包与 policy-completion-audit.md §4.2。
+type validationScope = validation.Scope
+
+var (
+	strictValidationScopes = validation.StrictScopes
+	scopeCoversFile        = validation.ScopeCoversFile
+	normalizePath          = validation.NormalizePath
+	shellDirArg            = validation.ShellDirArg
+	shellWriteTargets      = validation.ShellWriteTargets
+	isStrictValidationCmd  = validation.IsStrictCmd
+)

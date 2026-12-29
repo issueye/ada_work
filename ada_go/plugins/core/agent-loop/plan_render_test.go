@@ -89,7 +89,7 @@ func TestPlanInjectedAtTail(t *testing.T) {
 		},
 	}
 	if _, err := sess.Append(session.Event{
-		Type: planseam.EventUpdated, Data: planseam.Encode(p), Source: "test", Ignorable: true,
+		Type: planseam.EventUpdated, Data: planseam.Encode(p), Source: planseam.EventSource, Ignorable: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestPlanSurvivesCompactionBoundary(t *testing.T) {
 		Steps: []planseam.Step{{Content: "仍然记得", Status: planseam.StatusInProgress}},
 	}
 	if _, err := sess.Append(session.Event{
-		Type: planseam.EventUpdated, Data: planseam.Encode(plan), Source: "test", Ignorable: true,
+		Type: planseam.EventUpdated, Data: planseam.Encode(plan), Source: planseam.EventSource, Ignorable: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestConsecutiveRequestsPrefixByteStable(t *testing.T) {
 			{Content: "第二步", Status: planseam.StatusPending},
 		}}
 		if _, err := sess.Append(session.Event{
-			Type: planseam.EventUpdated, Data: planseam.Encode(p), Source: "test", Ignorable: true,
+			Type: planseam.EventUpdated, Data: planseam.Encode(p), Source: planseam.EventSource, Ignorable: true,
 		}); err != nil {
 			t.Fatal(err)
 		}

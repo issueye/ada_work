@@ -171,7 +171,7 @@ func latestPlan(sess session.Session) *planseam.Plan {
 	}
 	var latest *planseam.Plan
 	for _, ev := range evs {
-		if ev.Type == planseam.EventUpdated {
+		if ev.Type == planseam.EventUpdated && ev.Source == planseam.EventSource {
 			if p, derr := planseam.Decode(ev.Data); derr == nil {
 				pp := p
 				latest = &pp

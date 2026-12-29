@@ -21,10 +21,12 @@
 
 - 挂载 `seam/agent.EventTurnFinalize`（`"agent/turn-finalize"`）waterfall，载荷
   `*seamagent.Result`，通过 `session.FromContext(ctx)` 获取会话与 `Meta`。
-- `agent-loop` 在 `finish`（正常完成路径，含模型空正文被循环写入 `【未完成】…` 兜底
-  的情形）调用；`abort`（取消、上游错误、步数到限）不调用。
-- 插件只返回修改后的 `res.Text = res.Text + summary`，保留 `*res` 其余字段不动（且
-  `agent-loop` 侧也只会采纳 `Text`）。
+- `agent-loop` 在 `finish`（正常完成路径，含模型空正文与 Terminate 工具收尾空
+  正文被循环写入 `【未完成】…` 兜底的情形）调用；`abort`（取消、上游错误、
+  步数到限）不调用。
+- 插件先调 `next` 让下游监听者处理，再把小结**原地追加**到输入对象的
+  `Text`（`agent-loop` 侧也只会采纳 `Text`）：任一监听者失败/超时时
+  waterfall 返回 error，循环仍从输入对象采纳纯追加的小结，不连带吞掉。
 - 回合记账清理：监听 `agent/turn-end` 删除该 `(sessionID, turnID)` 的内存状态（在
   `finish` waterfall 之后触发，不会提前清掉收尾所需数据）；另设 1024 活跃轮容量兜底，
   无定时器。
@@ -37,9 +39,10 @@
    `verified=true`，小结写「验证:写后已跑命令验证」，而宿主 `ExecReport` 同一轮却报
    「有写入但无验证记录」。现在改为**严格已确认验证**（见 §4.2），宁漏记不误报。
 2. **plan 跨轮翻旧账**：旧实现对该轮 `latestPlan` 的全部步判未完成，即使本轮根本没动
-   plan、只是闲聊，也会在 Subagent/Result 文本上追加历史未完成步。现在**只有本轮成功
-   调用过 `plan_set`/`plan_update` 时才核对 plan 步**（`plan` 事件本身不带 `TurnID`，
-   以本轮工具记录为锚），纯问答/未动 plan 轮次不翻历史计划。
+   plan、只是闲聊，也会在 Subagent/Result 文本上追加历史未完成步。现在纯问答轮
+   不生成小结、不翻历史计划；本轮动过 plan **或有写入**时核对 plan 步（批3 恢复
+   抽离前口径：只写不动 plan 时只打印进度不报差距会出现「plan:1/3 步完成。
+   剩余:无。」自相矛盾）。
 3. **写入工具名单太窄**：旧实现只认 `write_file`/`edit_file` 硬编码名，漏掉 `apply_patch`
    等写工具与带 `write` tag 的插件写工具。现在与宿主 `exec_report.go` 同一口径：
    `Tags` 非空时看是否含 `tools.TagWrite`；`Tags` 为空时认内置写工具名单
@@ -53,21 +56,28 @@
 ### 4.1 工具计数与写入识别
 
 - 监听 `tools.EventResult`（载荷 `map[string]any{"call": tools.CallInfo, "result": tools.Result}`）：
-  - `toolCalls` 每收到一次结果加 1（按 `call.ID` 非空去重）；`StatusDenied` 计入调用数但
-    不视为成功写入/验证（沿用旧 tracker 对 denied 不计成败的思路）。
+  - `toolCalls` 每收到一次结果加 1（去重键 `call.ID+call.StepID`：`tool_exec`
+    内外层同键只记一次，后续步复用同一 `call.ID` 的真实调用照常记）；
+    `StatusDenied` 计入调用数但不视为成功写入/验证。
   - `planTouched`：工具名 `plan_set` 或 `plan_update` 且 `tr.Status == tools.StatusOK`。
   - 写入成功：工具满足 §3 写入口径且 `tr.Status == tools.StatusOK` → `writes++`、记录
     目标路径（`path`/`file`/`filePath`/`to`/`target` 首个非空字段），文件进入
     「待验证覆盖」集合（后写的文件重新待验证，先跑的验证不覆盖它）；路径未记录的
     写入单独计数，无法证明被哪次验证覆盖、永不清（明示无法确认）。
+  - shell 写文件同样计改动（批3）：`run_shell`/`shell` 成功且命令含形态明确的
+    写入（重定向到文件、`tee`、`cp`/`mv`/`ln`/`install` 末参、`rm`/`mkdir`/
+    `touch` 参数、`sed`/`perl -i`、`gofmt -w`、`dd of=`、`git checkout`/
+    `restore`/`apply`/`reset`/`clean` 等）时按目标路径记写入（路径未记录的
+    明示无法确认）；识别不出不猜。
 
 ### 4.2 严格已确认验证（按覆盖范围判定）
 
 `verified` 不是全局布尔：每次写后成功的 `run_shell`（或 `shell`）验证按其
 **覆盖范围**逐个清掉待验证文件，全部清掉才算已验证；写 A 跑 B 的验证不覆盖 A，
-小结点名未覆盖改动、不报「剩余:无」。分类口径对齐宿主 `validation_classify`
-（插件不能 import 宿主，规则在 `completion_validation.go` 对齐复刻，只保留原有
-白名单程序不扩围）：
+小结点名未覆盖改动、不报「剩余:无」。验证通过后再跑同范围验证失败，已覆盖
+改动回滚待验证（批3，不留假 `verified`）。分类器已抽到共享包
+`platform/validation`（ADR 0034 共享分类器方向；宿主 `validation_classify`
+的工作区锚点语义尚未迁入），口径对齐宿主、只保留原有白名单程序不扩围：
 
 1. `tr.Status == tools.StatusOK`（工具错误/超时/拒绝不算通过）；
 2. 命令文本 `command`（兼容 `cmd` 字段）按引号外 `&&` 分段后，**每一段**剥掉前导
@@ -105,14 +115,14 @@
   **不生成小结**（返回空 summary），与原口径一致。
 - 探索型零交付：`writes == 0 && !planTouched && toolCalls >= 8` →
   「已调用 N 次工具只探索、零写入且未建 plan,未落盘任何交付物」。
-- `planTouched` 为真时读 `latestPlan`（取 `Source` 为空或 `plan.EventSource` 的最后一条
-  `plan.EventUpdated` 事件，用 `plan.Decode`）：
+- 本轮动过 plan 或有写入时读 `latestPlan`（只取 `Source == plan.EventSource`
+  的最后一条 `plan.EventUpdated` 事件，空 Source/伪造来源不认，用 `plan.Decode`）：
   - 步 `Status != completed` → 「plan 第 i 步「…」未完成」（`blocked` 写「阻塞未完成」）；
   - 步 `Status == completed && Acceptance != "" && Evidence == ""` → 「已标完成但缺证据(验收:…)」；
   - 契约关联检查（`Brief != nil`）：步 `BriefRefs` 中任一引用不在当前契约活动条目 id 集合
-    （`Deliverables + Acceptance` 且 `SupersededBy == ""`，比较忽略大小写）内 →
-    「plan 第 i 步 briefRefs 引用悬空或已取代条目 <id>」。被取代的旧条目 id 同样在此报出，
-    提示模型把 `briefRefs` 改挂到新条目。
+    内 →「plan 第 i 步 briefRefs 引用悬空或已取代条目 <id>」。活动集以轮次开始
+    快照为底、折入本轮 `plugin:brief/amended` 事件（只认 `bridge/brief` 来源）：
+    本轮 `brief_amend` 新增条目可引用不误报、已被本轮取代的旧条目引用照常报。
 - 差距最多展示前 8 条，超出附「…等 N 项」；无差距时写「剩余:无。」。
 
 ### 4.4 小结格式
