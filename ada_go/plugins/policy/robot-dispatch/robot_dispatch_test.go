@@ -335,3 +335,69 @@ func TestCrossJumpReportsLatestOnce(t *testing.T) {
 		t.Fatalf("跨档只应上报最新一条提醒且与请求文本一致,实际 %+v", reported)
 	}
 }
+
+// TestDispatchDoesNotPolluteMemoryRecallQuery 回归：memory-helper 以
+// priority=120、post-next 语义取 lastUserText 作自动召回 query。dispatch
+// 纪律若先于它追加为最后一条 user 消息，召回 query 会变成纪律样板文。
+// 两种注册顺序下（优先级决定链序、与装配顺序无关）query 都必须是用户
+// 原话，且纪律仍是最终请求的最后一条消息、召回块排在纪律之前。
+func TestDispatchDoesNotPolluteMemoryRecallQuery(t *testing.T) {
+	for _, memoryFirst := range []bool{false, true} {
+		app := kernaltest.NewApp(t, kernaltest.Options{})
+		ctx := context.Background()
+		fc := &fakeControl{sessions: []control.SessionInfo{{ID: "s1", ExecMode: "robot", Kind: "main"}}}
+		prov := contract.Func("fake-control-provider", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+			_, err := ctx.Provide("control", control.Invoker(fc))
+			return nil, err
+		}).WithProvide("control")
+		kernaltest.MountReady(t, ctx, app, prov, nil)
+
+		var recallQuery string
+		mountMemory := func() {
+			// 复刻 memory-helper applyAutoRecall：post-next 后取最后一条
+			// user 文本作 query，再把召回块追加到尾部。
+			app.Root().OnWaterfall(llm.EventRequest, func(_ context.Context, _ contract.Context, input any, next contract.Next) (any, error) {
+				out, err := next(input)
+				if err != nil {
+					return out, err
+				}
+				req, ok := out.(*llm.Request)
+				if !ok || req == nil {
+					return out, nil
+				}
+				for i := len(req.Messages) - 1; i >= 0; i-- {
+					if req.Messages[i].Role != llm.RoleUser {
+						continue
+					}
+					if txt := strings.TrimSpace(req.Messages[i].Text()); txt != "" {
+						recallQuery = txt
+						break
+					}
+				}
+				req.Messages = append(req.Messages, llm.Message{
+					Role:    llm.RoleUser,
+					Content: []llm.Block{{Kind: llm.BlockText, Text: "【长期记忆】召回块"}},
+				})
+				return out, nil
+			}, contract.WithPriority(120))
+		}
+		if memoryFirst {
+			mountMemory()
+			kernaltest.MountReady(t, ctx, app, Plugin(), nil)
+		} else {
+			kernaltest.MountReady(t, ctx, app, Plugin(), nil)
+			mountMemory()
+		}
+
+		req := emitWaterfallRequest(t, app, "s1", "turn-1")
+		if recallQuery != "用户问题" {
+			t.Fatalf("memoryFirst=%v: 召回 query 应为用户原话,实际 %q", memoryFirst, recallQuery)
+		}
+		if tail := lastMessageText(req); !strings.Contains(tail, "【主会话快速派发纪律】") {
+			t.Fatalf("memoryFirst=%v: 纪律仍应是最后一条消息: %s", memoryFirst, tail)
+		}
+		if n := len(req.Messages); n < 2 || !strings.Contains(req.Messages[n-2].Text(), "【长期记忆】") {
+			t.Fatalf("memoryFirst=%v: 召回块应排在纪律之前: %+v", memoryFirst, req.Messages)
+		}
+	}
+}

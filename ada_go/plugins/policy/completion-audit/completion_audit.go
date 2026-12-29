@@ -8,8 +8,11 @@
 //   - 与桌面宿主 ExecReport 不抢真相：宿主仍按模块严格核对验证结局与契约条目；
 //     本插件只给模型回合返回值/子代理结果正文一个口径偏保守的小结。
 //   - 验证口径故意从严（宁可漏记不误报）：只认写后真实成功执行已知构建/测试
-//     命令且未用 ||/|/;/重定向掩盖退出码；不再沿用旧循环「跑过任意 run_shell
-//     就算验证」的宽松口径，避免小结说已验证而宿主汇报未验证的自相矛盾。
+//     命令且未用 ||/|/;/&/换行/重定向掩盖退出码、未带非执行参数
+//     （--collect-only/-list/-run '^$' 等），且验证覆盖范围须罩住改动文件
+//     （写 A 跑 B 不算 A 已验证，见 completion_validation.go）；不再沿用旧
+//     循环「跑过任意 run_shell 就算验证」的宽松口径，避免小结说已验证而
+//     宿主汇报未验证的自相矛盾。
 package completionaudit
 
 import (
@@ -43,23 +46,24 @@ var builtinWriteToolNames = map[string]bool{
 	"create_file": true, "delete_file": true, "move_file": true,
 }
 
-// validationPrefixes 已知验证命令前缀（与文档 §4.2 一致）。匹配要求整词边界，
-// 防止 `go testing` 之类冒充 `go test`。
-var validationPrefixes = []string{
-	"go test", "go vet", "go build",
-	"npm test", "npm run test", "npm run typecheck", "npm run lint",
-	"pytest", "python -m pytest", "python3 -m pytest",
-	"cargo test", "make test", "dotnet test",
+type turnFacts struct {
+	toolCalls   int
+	seenCalls   map[string]bool
+	planTouched bool
+	writes      int
+	// pending 是尚未被写后验证覆盖的改动文件（归一路径）；验证按
+	// 覆盖范围逐个清掉，后写的文件重新进 pending。pendingUnknown
+	// 是路径未记录的写入数：无法证明被哪次验证覆盖，永不清。
+	pending        []string
+	pendingUnknown int
+	covered        int
+	changedFiles   []string
+	changedSeen    map[string]bool
 }
 
-type turnFacts struct {
-	toolCalls    int
-	seenCalls    map[string]bool
-	planTouched  bool
-	writes       int
-	verified     bool
-	changedFiles []string
-	changedSeen  map[string]bool
+// verified 报告本轮写入是否全部被写后验证覆盖。
+func (f *turnFacts) verified() bool {
+	return f.writes > 0 && len(f.pending) == 0 && f.pendingUnknown == 0
 }
 
 func newTurnFacts() *turnFacts {
@@ -106,42 +110,6 @@ func isEnvAssign(tok string) bool {
 	}
 	for _, r := range tok[:i] {
 		if !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return true
-}
-
-// isStrictValidationCmd 报告命令是否是未被掩盖退出码的已知验证命令组合：
-// 不含 ||、|、;、>，按 && 拆段后每一段都以白名单前缀开头。
-func isStrictValidationCmd(cmd string) bool {
-	cmd = strings.TrimSpace(cmd)
-	if cmd == "" {
-		return false
-	}
-	for _, bad := range []string{"||", "|", ";", ">"} {
-		if strings.Contains(cmd, bad) {
-			return false
-		}
-	}
-	segs := strings.Split(cmd, "&&")
-	for _, seg := range segs {
-		fields := strings.Fields(strings.TrimSpace(seg))
-		for len(fields) > 0 && (isEnvAssign(fields[0]) || strings.HasPrefix(fields[0], "$env:") && strings.Contains(fields[0], "=")) {
-			fields = fields[1:]
-		}
-		if len(fields) == 0 {
-			return false
-		}
-		norm := strings.ToLower(strings.Join(fields, " "))
-		matched := false
-		for _, p := range validationPrefixes {
-			if norm == p || strings.HasPrefix(norm, p+" ") {
-				matched = true
-				break
-			}
-		}
-		if !matched {
 			return false
 		}
 	}
@@ -203,16 +171,48 @@ func (t *tracker) observe(c tools.CallInfo, tr tools.Result) {
 	if isWriteCall(c) {
 		if ok {
 			f.writes++
-			f.verified = false
-			if p := targetPath(c.Args); p != "" && !f.changedSeen[p] {
-				f.changedSeen[p] = true
-				f.changedFiles = append(f.changedFiles, p)
+			if p := targetPath(c.Args); p != "" {
+				if !f.changedSeen[p] {
+					f.changedSeen[p] = true
+					f.changedFiles = append(f.changedFiles, p)
+				}
+				// 后写重新进 pending：先跑的验证不覆盖这次写入。
+				norm := normalizePath(p)
+				found := false
+				for _, q := range f.pending {
+					if q == norm {
+						found = true
+						break
+					}
+				}
+				if !found {
+					f.pending = append(f.pending, norm)
+				}
+			} else {
+				f.pendingUnknown++
 			}
 		}
 		return
 	}
-	if (name == "run_shell" || name == "shell") && ok && f.writes > 0 && isStrictValidationCmd(shellCommand(c.Args)) {
-		f.verified = true
+	if (name == "run_shell" || name == "shell") && ok && len(f.pending) > 0 {
+		if scopes, strict := strictValidationScopes(shellCommand(c.Args), shellDirArg(c.Args)); strict {
+			kept := f.pending[:0]
+			for _, file := range f.pending {
+				covered := false
+				for _, s := range scopes {
+					if scopeCoversFile(s, file) {
+						covered = true
+						break
+					}
+				}
+				if covered {
+					f.covered++
+				} else {
+					kept = append(kept, file)
+				}
+			}
+			f.pending = kept
+		}
 	}
 }
 
@@ -225,6 +225,7 @@ func (t *tracker) takeSnapshot(sessionID, turnID string) *turnFacts {
 	}
 	cp := *f
 	cp.changedFiles = append([]string(nil), f.changedFiles...)
+	cp.pending = append([]string(nil), f.pending...)
 	return &cp
 }
 
@@ -331,8 +332,17 @@ func auditSummary(sess session.Session, f *turnFacts, text string) string {
 			}
 		}
 	}
-	if f.writes > 0 && !f.verified {
-		gaps = append(gaps, "本轮有写入但未确认已知验证通过(未跑已知构建/测试命令或验证未通过)")
+	if f.writes > 0 && !f.verified() {
+		if f.covered > 0 && len(f.pending) > 0 {
+			// 部分覆盖：点名未被覆盖的改动，不报「剩余:无」。
+			pending := append([]string(nil), f.pending...)
+			sort.Strings(pending)
+			gaps = append(gaps, "以下改动未被写后验证覆盖:"+strings.Join(pending, "、"))
+		} else if f.pendingUnknown > 0 && len(f.pending) == 0 {
+			gaps = append(gaps, fmt.Sprintf("有 %d 处写入路径未记录,无法确认验证覆盖", f.pendingUnknown))
+		} else {
+			gaps = append(gaps, "本轮有写入但未确认已知验证通过(未跑已知构建/测试命令、验证未通过或未覆盖改动范围)")
+		}
 	}
 
 	var sb strings.Builder
@@ -347,9 +357,12 @@ func auditSummary(sess session.Session, f *turnFacts, text string) string {
 		sb.WriteString("本轮无文件改动。")
 	}
 	if f.writes > 0 {
-		if f.verified {
+		switch {
+		case f.verified():
 			sb.WriteString("验证:写后已跑已知验证命令(宿主仍按模块复核)。")
-		} else {
+		case f.covered > 0:
+			sb.WriteString("验证:部分改动已跑已知验证命令,仍有改动未被覆盖(宿主仍按模块复核)。")
+		default:
 			sb.WriteString("验证:写后未确认已知验证通过。")
 		}
 	}

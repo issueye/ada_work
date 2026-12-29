@@ -57,29 +57,45 @@
     不视为成功写入/验证（沿用旧 tracker 对 denied 不计成败的思路）。
   - `planTouched`：工具名 `plan_set` 或 `plan_update` 且 `tr.Status == tools.StatusOK`。
   - 写入成功：工具满足 §3 写入口径且 `tr.Status == tools.StatusOK` → `writes++`、记录
-    目标路径（`path`/`file`/`filePath`/`to`/`target` 首个非空字段）并**重置 `verified=false`**
-    （后写的文件覆盖先跑的验证，与宿主「写入后未跑对应模块验证」方向一致；插件不按
-    模块细分时采用更保守的整体重置）。
+    目标路径（`path`/`file`/`filePath`/`to`/`target` 首个非空字段），文件进入
+    「待验证覆盖」集合（后写的文件重新待验证，先跑的验证不覆盖它）；路径未记录的
+    写入单独计数，无法证明被哪次验证覆盖、永不清（明示无法确认）。
 
-### 4.2 严格已确认验证（`verified`）
+### 4.2 严格已确认验证（按覆盖范围判定）
 
-仅在 `writes > 0`（本轮已有写入）后的一次 `run_shell`（或 `shell`）调用满足以下全部
-条件时置 `verified=true`：
+`verified` 不是全局布尔：每次写后成功的 `run_shell`（或 `shell`）验证按其
+**覆盖范围**逐个清掉待验证文件，全部清掉才算已验证；写 A 跑 B 的验证不覆盖 A，
+小结点名未覆盖改动、不报「剩余:无」。分类口径对齐宿主 `validation_classify`
+（插件不能 import 宿主，规则在 `completion_validation.go` 对齐复刻，只保留原有
+白名单程序不扩围）：
 
 1. `tr.Status == tools.StatusOK`（工具错误/超时/拒绝不算通过）；
-2. 命令文本 `command`（兼容 `cmd` 字段）按 `&&` 分段后，**每一段**剥掉前导环境赋值后
-   都以已知验证命令前缀开头（忽略大小写与多余空白）：
-   - `go test`、`go vet`、`go build`
-   - `npm test`、`npm run test`、`npm run typecheck`、`npm run lint`
+2. 命令文本 `command`（兼容 `cmd` 字段）按引号外 `&&` 分段后，**每一段**剥掉前导
+   环境赋值后都是 `cd` 导航或已知验证命令（整词边界，`go testing` 不冒充）：
+   - `go test`、`go vet`、`go build`（含 `go -C <dir>`）
+   - `npm test`、`npm run test`、`npm run typecheck`、`npm run lint`（含 `--prefix`）
    - `pytest`、`python -m pytest`、`python3 -m pytest`
-   - `cargo test`、`make test`、`dotnet test`
-3. 不含掩盖退出码或复合拼装的符号：`||`、单管道 `|`、`;`、`>`（重定向掩盖/改写输出文件
-   场景不作严格通过）；也不以 `echo`/`printf` 开头。
-- 插件声明 `validation` tag 的工具**不置 `verified`**（与宿主「自报 validation 未经
+   - `cargo test`（含 `--manifest-path`）、`make test`（含 `-C`）、`dotnet test`
+3. 不含掩盖退出码的复合拼装：`||`、单管道 `|`、`;`、单个 `&`（后台）、换行、
+   重定向、命令替换一律不算（`go test ./... & echo ok`、换行后 `echo` 都能让
+   失败被成功掩盖）；引号内的运算符是字面量不误伤。
+4. 非执行参数整段不算验证：`--help`/`--version`/`--collect-only`/`-list`/
+   `-run '^$'`/`-skip '.*'`/`-exec echo`/`--no-run`/`make -n`/`--list-tests`
+   等只打印/只收集/假执行（与宿主同口径，`-v` 在 go/pytest/cargo 是 verbose
+   不误伤、在 npm/make 是 version 拒绝）。
+5. 覆盖范围按路径判定：shell 工具 `dir`/`cwd` 参数与段内 `cd`/`-C`/`--prefix`
+   逐层叠加为执行目录；`go test ./...` 覆盖执行目录下全部、`./sub/...` 覆盖
+   子树、无包参数只覆盖执行目录直属文件、pytest 路径参数/`dotnet` 项目参数
+   只覆盖所指范围。**边界**：插件没有工作区锚点，相对与绝对路径互不覆盖；
+   import 路径、`cargo -p` 包名等作用域识别不出的整条不算——一律漏记方向。
+- 插件声明 `validation` tag 的工具**不算验证**（与宿主「自报 validation 未经
   宿主核对不作验证完成证据」口径一致）。
 - 文案随之改为：
-  - 通过：`验证:写后已跑已知验证命令(宿主仍按模块复核)。`
-  - 未通过：`验证:写后未确认已知验证通过。` 并记差距 `本轮有写入但未确认已知验证通过(未跑已知构建/测试命令或验证未通过)`。
+  - 全覆盖：`验证:写后已跑已知验证命令(宿主仍按模块复核)。`
+  - 部分覆盖：`验证:部分改动已跑已知验证命令,仍有改动未被覆盖(宿主仍按模块复核)。`
+    并记差距 `以下改动未被写后验证覆盖:<文件列表>`。
+  - 未覆盖：`验证:写后未确认已知验证通过。` 并记差距（路径未记录时明示
+    `有 N 处写入路径未记录,无法确认验证覆盖`）。
 
 ### 4.3 差距清单（`gaps`）
 

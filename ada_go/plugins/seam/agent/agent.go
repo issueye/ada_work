@@ -33,6 +33,9 @@ const EventTurnEnd = "agent/turn-end"
 //
 // 约束(契约见 docs/seam-api.md §1.7):
 //   - agent-loop 只采纳返回 *Result 的 Text 字段,记账字段(Usage/Steps 等)不采纳外部覆盖;
+//   - Text 只许在循环原文后纯追加(返回值必须以原文为前缀):剥【未完成】
+//     前缀、替换/截断/前置改写原文一律整段回退原文并记 warn,插件不能借
+//     本点把失败轮次改报成功或伪造完成核对;
 //   - waterfall 报错/超时或返回非 *Result 时只记 warn 日志并保留原 Text 继续 finish,
 //     监听者不得借它取消、重跑或否决已完成的轮次;
 //   - 不改写已发出的流式 delta,只影响 TurnResult.Text 与 EventTurnEnd 的 AssistantText;

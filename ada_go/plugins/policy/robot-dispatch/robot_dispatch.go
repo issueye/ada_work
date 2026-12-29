@@ -33,6 +33,16 @@ import (
 // PolicyName 是插件 id。
 const PolicyName = "robot-dispatch"
 
+// llmRequestPriority 必须高于 memory-helper(120)：memory-helper 是
+// post-next 语义（先调 next 再取 lastUserText 作自动召回 query），本插件
+// 若在它内层（priority 更低）先把纪律追加为最后一条 user 消息，召回
+// query 就变成纪律样板文而非用户原话。本插件以更高优先级包住下游、
+// 在 next 返回后才追加（post-next），纪律仍是请求最后一条消息，但下游
+// 注入者读到的 lastUserText 仍是用户原话。低于 robot-tool-face/
+// context-inject 的 200、background-helper 的 150，不干扰工具面
+// 收窄、上下文注入与后台结果注入的既有顺序。
+const llmRequestPriority = 130
+
 const (
 	defaultStepThreshold = 3
 	defaultTimeSeconds   = 20
@@ -407,14 +417,23 @@ func Plugin() contract.Plugin {
 				return next(input)
 			}
 			text := tr.prepareRequest(req.SessionID, req.TurnID)
-			if strings.TrimSpace(text) != "" {
-				req.Messages = append(req.Messages, llm.Message{
-					Role:    llm.RoleUser,
-					Content: []llm.Block{{Kind: llm.BlockText, Text: text}},
-				})
+			// post-next 追加：先让下游（memory-helper 召回等）按用户原话
+			// 处理请求，返回后再把纪律挂到尾部，见 llmRequestPriority。
+			// 下游报错时请求本就失败，不再追加。
+			out, err := next(input)
+			if err != nil || strings.TrimSpace(text) == "" {
+				return out, err
 			}
-			return next(input)
-		})
+			target := req
+			if got, ok := out.(*llm.Request); ok && got != nil {
+				target = got
+			}
+			target.Messages = append(target.Messages, llm.Message{
+				Role:    llm.RoleUser,
+				Content: []llm.Block{{Kind: llm.BlockText, Text: text}},
+			})
+			return out, nil
+		}, contract.WithPriority(llmRequestPriority))
 		return nil, nil
 	}).WithOptional("control")
 }

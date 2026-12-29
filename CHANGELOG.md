@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 机器人主轮三插件评审止血（批1）：召回污染、收尾篡改、验证骗过
+
+- **`robot-dispatch` 不再污染记忆召回**：`llm/request` waterfall 改为优先级 `130`（高于 `memory-helper` 的 `120`）+ post-next 追加纪律。原默认优先级 `0` 在 `memory-helper` 内层先把纪律追加为最后一条 user 消息，其 post-next 自动召回取 `lastUserText` 拿到的是纪律样板文而非用户原话；现在召回 query 仍是用户原话，纪律仍是请求最后一条消息。
+- **`agent/turn-finalize` 只许纯追加**：`agent-loop` 强制 waterfall 返回的 `Text` 必须以循环原文为前缀，剥 `【未完成】` 前缀、替换/截断/前置改写一律整段回退原文并记 warn。第三方插件可任意优先级注册该 waterfall，此前整段采纳可把失败子代理改报成功或伪造 `【完成核对】剩余:无`（契约见 `seam-api.md` §1.7）。
+- **`completion-audit` 验证口径对齐宿主分类器**：拒绝 `&` 后台、换行、重定向、命令替换等退出码掩盖与 `--collect-only`/`-list`/`-run '^$'`/`-exec echo`/`--no-run`/`make -n` 等非执行参数；`verified` 不再是全局布尔，按覆盖范围（shell `dir`/`cd`/`-C`/`--prefix` 逐层叠加、包/路径参数）逐个清待验证文件，写 A 跑 B 不覆盖 A、部分覆盖点名未覆盖改动、路径未记录的写入明示无法确认。插件无工作区锚点，相对/绝对互不覆盖、作用域识别不出的整条不算（漏记方向）。插件生产代码约 1058 行超单插件预算，ADR 0034 临时放宽至 1100（复议 2027-06-30，方向为抽宿主/插件共享分类器）。
+
 ### 回合完成核对小结抽离为 `policy/completion-audit` 并收紧验证口径
 
 - **新增收尾扩展点 `agent/turn-finalize`（契约先落 `seam-api.md` §1.7）**：`seam/agent` 新增 `EventTurnFinalize` waterfall，载荷 `*seamagent.Result`；`agent-loop` 在 `finish` 正常完成路径、写 `turn/end` 与广播 `agent/turn-end` 之前调用，只采纳返回值的 `Text` 字段（`Usage/Steps` 等账本字段不可被插件篡改），waterfall 报错/超时只记 warn 并保留原文本，不否决已完成轮次；`abort` 不触发。

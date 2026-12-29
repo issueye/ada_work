@@ -528,16 +528,39 @@ func (a *Agent) compactedTo(sess session.Session) uint64 {
 	return 0
 }
 
+// enforceFinalizeAppend 强制收尾 waterfall 只许在原文后纯追加：
+// 返回文本必须以循环原文为前缀，否则整段回退原文（合法追加部分一并
+// 丢弃，不做子串挽救）。第三方插件可任意 priority 注册该 waterfall，
+// 若整段采纳其 Text，可剥掉空正文【未完成】前缀使失败子代理被报成功
+// （subagent-local 靠前缀判失败），或伪造【完成核对】剩余:无。原文为
+// 空白时同样不采纳追加——无正文轮次的【未完成】兜底在 finish 前已
+// 写入，空白原文只可能来自 terminate 等异常路径，保守回退。
+func enforceFinalizeAppend(orig, candidate string) (string, bool) {
+	if strings.TrimSpace(orig) == "" {
+		return orig, candidate == orig
+	}
+	if strings.HasPrefix(candidate, orig) {
+		return candidate, true
+	}
+	return orig, false
+}
+
 func (a *Agent) finish(ctx context.Context, sess session.Session, turn session.TurnInfo, res TurnResult, userText string) (TurnResult, error) {
-	// 收尾小结扩展点(policy/completion-audit 等):只改返回文本不改回合结局。
-	// waterfall 失败只记 warn 并保留原文本,不把已完成的轮次变成失败;
-	// 只采纳 Text 字段,Usage/Steps 等记账数字始终以循环账本为准。
+	// 收尾小结扩展点(policy/completion-audit 等):只许在原文后追加小结,
+	// 不改回合结局。waterfall 失败只记 warn 并保留原文本,不把已完成的
+	// 轮次变成失败;只采纳 Text 字段,Usage/Steps 等记账数字始终以循环
+	// 账本为准;Text 也只采纳纯追加形态(enforceFinalizeAppend),篡改
+	// 原文(含剥【未完成】前缀)整段回退并记 warn。
 	if a.bus != nil {
 		in, _ := seamResult(res, nil)
 		if v, err := a.bus.Waterfall(ctx, seamagent.EventTurnFinalize, &in); err != nil {
 			a.bus.Log().Warn("agent/turn-finalize waterfall 失败,保留原收尾文本", "err", err)
 		} else if out, ok := v.(*seamagent.Result); ok && out != nil {
-			res.Text = out.Text
+			if text, ok := enforceFinalizeAppend(res.Text, out.Text); ok {
+				res.Text = text
+			} else {
+				a.bus.Log().Warn("agent/turn-finalize 返回文本不是原文的纯追加,整段回退原文")
+			}
 		}
 	}
 	turn.State = session.TurnDone

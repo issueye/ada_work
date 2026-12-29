@@ -46,7 +46,13 @@
 
 ### 3.1 模型可见文本
 
-在 `llm/request` waterfall 中向 `req.Messages` **尾部**追加 `user` 角色文本：
+在 `llm/request` waterfall 中向 `req.Messages` **尾部**追加 `user` 角色文本。
+注册优先级 `130`、**post-next 追加**（先调 `next` 让下游处理、返回后再挂尾部）：
+`memory-helper` 以优先级 `120`、post-next 语义取最后一条 user 消息作自动召回
+query，本插件若在它内层先追加纪律，召回 query 会变成纪律样板文而非用户原话；
+`130` 高于 `120` 且低于 `background-helper` 的 `150` 与 `robot-tool-face`/
+`context-inject` 的 `200`，纪律仍是
+最终请求最后一条消息，下游注入者读到的最后一条 user 仍是用户原话。
 
 - **不写 session**：不落 `session.Event`，不污染会话历史与压缩上下文，也不因主轮
   重建而丢失（每次 `llm/request` 重新计算并追加）。

@@ -132,12 +132,15 @@ func TestProvider(t *testing.T) {
 > （不是观察事件，也不是门禁）：`core/agent-loop` 在**正常完成**的一轮 `finish` 中、
 > 落盘 `turn/end` 会话事件与广播 `agent/turn-end` 之前调用，载荷为 `*seamagent.Result`
 > （`session` 可经 `session.FromContext(ctx)` 读取；`ctx` 携带取消上下文）。
-> - 用途：供 `policy/completion-audit` 等收尾审校插件向 `Text` 追加/修订「完成核对」
+> - 用途：供 `policy/completion-audit` 等收尾审校插件向 `Text` **追加**「完成核对」
 >   小结，使最终返回的 `TurnResult.Text`（含 RPC `PromptReply.Text` 与子代理结果正文）
 >   与 `agent/turn-end` 的 `AssistantText` 一致。流式 delta 在此之前已发出，本点不
 >   改写已流式发出的 token。
-> - **只采纳 `Text`**：即使插件返回替换了整个 `*Result`，`agent-loop` 也只读取其中的
->   `Text` 字段，`Usage`/`Steps`/`ToolCalls` 等记账字段始终以循环内账本为准。
+> - **只采纳 `Text` 且只许纯追加**：即使插件返回替换了整个 `*Result`，`agent-loop`
+>   也只读取其中的 `Text` 字段，`Usage`/`Steps`/`ToolCalls` 等记账字段始终以循环内
+>   账本为准；返回的 `Text` 必须以循环原文为前缀（原文后追加），剥 `【未完成】`
+>   前缀、替换/截断/前置改写原文一律**整段回退原文**并记 warn——第三方插件可任意
+>   优先级注册本 waterfall，循环侧强制保证它不能把失败轮次改报成功或伪造完成核对。
 > - **失败不否决已完成轮次**：waterfall 报错、超时或返回非 `*Result`/nil 时，`agent-loop`
 >   只记 warn 日志并保留原 `Text` 继续 `finish`。任何策略都不得借该点取消、重跑或
 >   把成功轮次改成失败（需要失败语义的工具应在自己的工具结果里返回失败状态）。
