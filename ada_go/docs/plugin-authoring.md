@@ -314,9 +314,16 @@ export function apply(ctx, config) {
   它只展开传入文本中显式出现的变量，不改变 `process.env` 白名单，但会读取宿主进程里
   普通变量的值：**只有声明 `host: ["env"]` 的插件能用**，且密钥类变量直接报错。
   不要把模型输入交给它展开。
-- 工具 `input` 是 JSON Schema；`readOnly` 参与审批与并行判定；
+- 工具 `input` 是 JSON Schema；`readOnly` 参与审批与并行判定，
+  也决定机器人主轮默认工具面归类（见下）；
   `tags: ["write"|"validation"]` 是语义声明（批 4），宿主机器人汇报
   据此判定改动/验证段，未声明不猜（内置默认名单兜底）。
+  机器人模式主轮默认工具面只含派发/计划/问答汇报/只读速查：
+  声明 `readOnly:true` 的工具进默认面；派发/计划/问答类插件工具
+  声明 `tags: ["dispatch"|"plan"|"ask"|"report"]` 进默认面；
+  声明 `write`/`validation`/`confirm`/`approval` tag 或无任何
+  只读声明的工具只在模型声明短任务（`declare_short_task`）展开
+  本轮工具面后出现——未知副作用不进默认面，展开后全给不锁死。
   `validation` 是自报口径：汇报标来源列进验证段，不单独判契约
   验证条目完成、不抑制「有写入无验证」风险（宿主核对只认自己
   观察到的验证命令）；声明非 write 但 `readOnly:false` 的工具

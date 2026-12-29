@@ -210,6 +210,9 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 	// 正常结束由模型停止调用工具、Terminate、取消/报错负责；不设调用次数/累计 Token 上限。
 	// 每轮只新建本回合记账(成败/写入/验证,供完成核对与快照),不熔断、不打回。
 	tracker := newTurnTracker()
+	// 机器人主轮工具面(C):每轮新建面状态,声明展开只活
+	// 本轮;下一轮 run() 重建即恢复默认面,不落盘不串轮。
+	face := robotFaceFor(sess)
 	for step := 1; ; step++ {
 		if opts.MaxSteps > 0 && step > opts.MaxSteps {
 			// 批 W 步数硬限:到限带阶段小结 abort,不无限探索。
@@ -252,7 +255,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 
 		req := llm.Request{
 			Model: model.ID, Messages: a.render(sess),
-			Tools: a.toolSchemas(ctx), SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID,
+			Tools: a.toolSchemas(ctx, face), SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID,
 			MaxTokens: a.conf.MaxTokens,
 		}
 		req.Messages = append([]llm.Message{{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: asm.Text}}}}, req.Messages...)
@@ -338,7 +341,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			return a.finish(ctx, sess, turn, res, userText)
 		}
 
-		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res, tracker)
+		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res, tracker, &face)
 		if err != nil {
 			return TurnResult{}, err
 		}
@@ -364,7 +367,7 @@ type toolOutcome struct {
 // runTools 先按调用顺序写 tool/call,再并发执行,最后仍按调用顺序写 tool/result。
 //
 // 事件顺序固定,模型看到的结果顺序与 tool_calls 顺序一致;并发只发生在执行阶段。
-func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult, tracker *turnTracker) (int, bool, error) {
+func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult, tracker *turnTracker, face *robotToolFace) (int, bool, error) {
 	infos := make([]tools.CallInfo, len(calls))
 	origin := originOf(sess)
 	for i, call := range calls {
@@ -373,6 +376,12 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		// 验证标来源、非只读保守记副作用;未注册工具快照为空/
 		// 未知,宿主按内置默认兜底不猜。
 		tags, readOnly, source := a.tools.SnapshotOf(call.Name)
+		if face != nil && face.narrowed && call.Name == declareShortTaskTool {
+			// 合成声明工具不在注册表:快照由宿主明示(只读、
+			// 来源 agent-loop),宿主据名字+参数投影展开状态。
+			ro := true
+			readOnly, source = &ro, "core/agent-loop"
+		}
 		infos[i] = tools.CallInfo{
 			ID: call.ID, Name: call.Name, Args: call.Args,
 			SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID, Origin: origin,
@@ -391,9 +400,24 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		limit = DefaultMaxParallelTools
 	}
 	outcomes := make([]toolOutcome, len(calls))
+	// 声明展开同步处理(不进并发池):它改的是本轮面状态,
+	// 同一步内多个声明按调用顺序幂等更新理由,下一步请求
+	// 才带展开后的全集;同一步已发出的其它调用照常执行,
+	// 宿主不拒绝、不停轮。
+	declared := make([]bool, len(calls))
+	for i := range infos {
+		if face != nil && face.narrowed && infos[i].Name == declareShortTaskTool {
+			declared[i] = true
+			outcomes[i].call = infos[i]
+			outcomes[i].result = face.declare(infos[i].Args)
+		}
+	}
 	sem := make(chan struct{}, limit)
 	var wg sync.WaitGroup
 	for i := range infos {
+		if declared[i] {
+			continue
+		}
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -618,7 +642,11 @@ func (a *Agent) model(ctx context.Context, override string) (llm.ModelInfo, erro
 	return llm.ModelInfo{}, fmt.Errorf("agent-loop: 没有任何模型")
 }
 
-func (a *Agent) toolSchemas(ctx context.Context) []llm.ToolSchema {
+// toolSchemas 组装本步请求的工具面:先 compact 裁剪
+// (暴露名单),机器人收窄面未展开时再按归类裁到默认面;
+// 展开后给 compact 口径的全集。声明工具恒在收窄面首位
+// (默认与展开后都在),位置与集合跨轮稳定保前缀缓存。
+func (a *Agent) toolSchemas(ctx context.Context, face robotToolFace) []llm.ToolSchema {
 	list, err := a.tools.List(ctx)
 	if err != nil {
 		return nil
@@ -626,7 +654,13 @@ func (a *Agent) toolSchemas(ctx context.Context) []llm.ToolSchema {
 	if a.conf.Compact {
 		list = compactTools(list, a.conf.ToolsExpose)
 	}
-	out := make([]llm.ToolSchema, 0, len(list))
+	if face.narrowed && !face.expanded {
+		list = robotDefaultTools(list)
+	}
+	out := make([]llm.ToolSchema, 0, len(list)+1)
+	if face.narrowed {
+		out = append(out, declareShortTaskSchema())
+	}
 	for _, t := range list {
 		s := llm.ToolSchema{Name: t.Name, Description: t.Summary}
 		if t.Input != nil {

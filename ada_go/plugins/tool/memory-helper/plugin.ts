@@ -180,6 +180,7 @@ export function apply(ctx: Ctx, config?: Config): void {
 
   ctx.tool({
     name: "memory_search",
+    readOnly: true,
     summary: "检索长期记忆;回答涉及既往信息时先查再引用",
     input: {
       type: "object", required: ["query"],
@@ -199,6 +200,7 @@ export function apply(ctx: Ctx, config?: Config): void {
 
   ctx.tool({
     name: "memory_list",
+    readOnly: true,
     summary: "按时间倒序列出可见范围内的记忆",
     input: {
       type: "object",
@@ -221,6 +223,7 @@ export function apply(ctx: Ctx, config?: Config): void {
 
   ctx.tool({
     name: "memory_read",
+    readOnly: true,
     summary: "按 id 读取一条记忆的完整正文",
     input: { type: "object", required: ["id"], properties: { id: { type: "string", minLength: 1 } } },
   }, (args: any) => {
@@ -271,6 +274,7 @@ export function apply(ctx: Ctx, config?: Config): void {
 
   ctx.tool({
     name: "memory_stats",
+    readOnly: true,
     summary: "查看当前可见范围内的记忆条数与占用",
     input: { type: "object", properties: {} },
   }, () => {

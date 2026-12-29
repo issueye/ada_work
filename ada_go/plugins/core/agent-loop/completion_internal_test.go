@@ -12,10 +12,13 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-type fakeSession struct{ events []session.Event }
+type fakeSession struct {
+	events []session.Event
+	meta   session.Meta
+}
 
 func (f *fakeSession) ID() string         { return "s" }
-func (f *fakeSession) Meta() session.Meta { return session.Meta{} }
+func (f *fakeSession) Meta() session.Meta { return f.meta }
 func (f *fakeSession) Append(evs ...session.Event) ([]uint64, error) {
 	f.events = append(f.events, evs...)
 	return []uint64{uint64(len(f.events))}, nil

@@ -266,3 +266,25 @@ func TestToolIndexSkips(t *testing.T) {
 		t.Fatalf("已带索引时不应重复注入,实际 %d 条", n)
 	}
 }
+
+// 机器人主轮默认面(C):declare_short_task 在面、tool_exec
+// 不在面时不注入索引——面外工具是故意收窄,索引指引借道
+// tool_exec 会绕过声明展开;展开后(tool_exec 回面)恢复注入,
+// 再回默认面时冻结版也不注入。
+func TestToolIndexSkipsRobotDefaultFace(t *testing.T) {
+	app, _ := mountToolIndexHelper(t, map[string]any{"autoInject": true})
+	// 展开面:索引正常注入并冻结。
+	got, err := app.Root().Waterfall(context.Background(), llm.EventRequest,
+		toolIndexRequestExposed([]string{"declare_short_task", "read_file", "tool_find", "tool_exec"}))
+	kernaltest.NoErr(t, err)
+	if n := len(got.(*llm.Request).Messages); n != 3 {
+		t.Fatalf("展开面应注入索引,实际 %d 条", n)
+	}
+	// 下一轮默认面:冻结版不注入。
+	got, err = app.Root().Waterfall(context.Background(), llm.EventRequest,
+		toolIndexRequestExposed([]string{"declare_short_task", "read_file", "tool_find"}))
+	kernaltest.NoErr(t, err)
+	if n := len(got.(*llm.Request).Messages); n != 2 {
+		t.Fatalf("机器人默认面不应注入索引(含冻结版),实际 %d 条", n)
+	}
+}

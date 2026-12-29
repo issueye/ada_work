@@ -74,6 +74,37 @@
 其余（`http_*`、`git_*`、`memory_*`、`plugin_list/show/guide/preset`、`schedule_*`、`background_*`、`subagent`、
 `skill_scaffold`、MCP 动态工具、computer/bot/team 等）走索引 + find/exec。
 
+## 机器人主轮工具面收窄（C）
+
+暴露裁剪之上还有一层**模式面**：机器人模式主轮（主会话与旁聊，
+按会话模式投影判定）默认工具面只含派发类（`subagent` 等）、
+计划/契约类（`plan_*`、`brief_amend`）、问答汇报类
+（`ask_user`/`confirm`/`notify_user`）与只读速查类（声明
+`readOnly:true` 的工具，如 `read_file`/`list_dir`/`search_files`/
+`search_code`/`tool_find`）。写/shell 类（`write_file`/`edit_file`/
+`run_shell`）、借道入口 `tool_exec`、声明 `write`/`validation`/
+`confirm`/`approval` tag 的工具、以及无只读声明的插件工具
+（未知副作用）不进默认面。派发/计划类插件工具声明语义 tag
+`dispatch`/`plan`/`ask`/`report` 进默认面（声明担责，与
+`readOnly` 同口径）。`background_wait` 虽声明只读，但等待占
+主轮会话，明示只进展开面。
+
+展开机制：默认面首位多一个合成工具 `declare_short_task`，
+模型声明短任务并给出理由，调用即展开**本轮**工具面（下一步
+起 compact 口径全集，含 `tool_exec`）；宿主不审批、不拒绝、
+不停轮，理由为空也展开。展开状态只活在本轮，下一轮恢复
+默认面。AGENT 模式、子代理、编排托管任务会话不收窄，面
+不变（也不多声明工具）。声明调用走正常工具事件，桌面状态条
+明示「本轮已展开直做」与理由。
+
+缓存：`tools` 是请求前缀的一部分。默认面集合与顺序跨轮稳定
+（注册表按名排序、声明工具恒首位），前缀可复用；展开那一步
+`tools` 变长，该步起前缀缓存失效一次，是声明直做的显式代价；
+下一轮恢复默认面与展开前一致。工具索引注入在机器人默认面
+（`declare_short_task` 在面、`tool_exec` 不在面）不注入，
+含冻结版——面外工具是故意收窄，索引指引借道会绕过声明展开；
+展开后恢复注入。
+
 ## 界面上能看到什么
 
 注入与上报是同一件事的两面：模型看到了索引，界面就必须能看到对应的一行。

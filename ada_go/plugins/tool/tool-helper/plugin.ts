@@ -169,6 +169,16 @@ function applyAutoInject(s: Settings, ctx: Ctx, frozen: Map<string, string>, req
     const messages = Array.isArray(base.messages) ? base.messages : null
     if (messages === null) return out
     if (hasSystemSection(messages, INDEX_MARK)) return out
+    // 机器人主轮默认面(declare_short_task 在面、tool_exec 不在面):
+    // 面外工具是故意收窄的,索引注入只会指引模型借道 tool_exec
+    // 绕过声明展开;冻结版同理不注入。展开后 tool_exec 回到面里,
+    // 索引恢复正常注入。
+    const shownNames = new Set<string>()
+    for (const tool of Array.isArray(base.tools) ? base.tools : []) {
+      const name = String((tool && tool.name) || "").trim()
+      if (name !== "") shownNames.add(name)
+    }
+    if (shownNames.has("declare_short_task") && !shownNames.has(EXEC_TOOL)) return out
     const key = typeof base.sessionId === "string" && base.sessionId !== "" ? base.sessionId : "__default"
     const hidden = hiddenTools(base)
     const current = hidden.length === 0 ? "" : toolIndexText(s, hidden)
