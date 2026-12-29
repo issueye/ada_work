@@ -45,34 +45,34 @@ func markdownBody(source *ui.Signal[string], done *ui.Signal[bool]) {
 	})
 }
 
-// markdownOptions 是正文 markdown 的统一选项。主题在 UIArc 默认主题上
-// 换成品牌墨/纸色（默认主题是中性蓝灰，与品牌头部不一致），并按移动端
-// 长报告调排版：正文 14.5/1.6、标题层次收紧但分明、段距与列表缩进
-// 适配窄屏、行内代码（工具名/路径/提交号）暖砂底色可辨认、长代码行
-// 换行不横向溢出。
+// markdownOptions 是正文 markdown 的统一选项。主题换成桌面灰阶
+// 令牌同值(UI v2 批4:正文/次级/四级文字、靛蓝链接、面板档代码
+// 底),并按移动端长报告调排版：正文 14.5/1.6、标题层次收紧但
+// 分明、段距与列表缩进适配窄屏、行内代码（工具名/路径/提交号）
+// 面板底色可辨认、长代码行换行不横向溢出。
 func markdownOptions() kit.MarkdownOptions {
 	th := kit.MarkdownTheme()
-	ink := s.LightDark(s.Hex("#211A16"), s.Hex(brandIvory))
-	secondary := s.LightDark(s.Hex("#534336"), s.Hex("#D9CDBB"))
-	muted := s.LightDark(s.Hex("#705F51"), s.Hex("#B5A591"))
+	ink := s.LightDark(s.Hex("#1B1B1E"), s.Hex("#D7D9DE"))
+	secondary := s.LightDark(s.Hex("#62626A"), s.Hex("#A7ABB3"))
+	muted := s.LightDark(s.Hex("#6E6E76"), s.Hex("#9BA0A8"))
 	th.FontSize = 14.5
 	th.LineHeight = 1.6
 	th.Text = ink
 	th.Muted = muted
 	th.Strong = ink
 	th.StrongWeight = s.Semibold
-	th.Link = s.LightDark(s.Hex("#7A4A21"), s.Hex("#E8C48F"))
+	th.Link = s.LightDark(s.Hex("#4653B8"), s.Hex("#9AA5FF"))
 	th.Code = ink
 	th.CodeBackground = surfaceMutedFill
 	th.InlineCodeSize = 0.88
 	th.CodeBlockBackground = surfaceMutedFill
-	th.CodeBlockBorder = s.LightDark(s.Hex("#DED0B9"), s.Hex("#453930"))
+	th.CodeBlockBorder = s.LightDark(s.Hex("#E4E4E7"), s.Hex("#28292E"))
 	th.BlockSpacing = 0.85
 	th.ItemSpacing = 0.35
 	th.ListIndent = 1.4
-	th.QuoteBar = s.LightDark(s.Hex("#BCA98F"), s.Hex("#6B5849"))
+	th.QuoteBar = s.LightDark(s.Hex("#DEDEE3"), s.Hex("#2E3036"))
 	th.QuoteText = secondary
-	th.Rule = s.LightDark(s.Hex("#DED0B9"), s.Hex("#453930"))
+	th.Rule = s.LightDark(s.Hex("#E4E4E7"), s.Hex("#28292E"))
 	sizes := [6]float32{1.35, 1.18, 1.06, 1.0, 0.95, 0.9}
 	for i := range th.Headings {
 		th.Headings[i].Size = sizes[i]

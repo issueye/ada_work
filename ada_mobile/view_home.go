@@ -258,7 +258,7 @@ func (a *app) clientBotSection(b control.ClientBotInfo) {
 				// 这里能看常驻记忆，触控面保持 ≥44。
 				ui.Column().Style(s.Align(s.Center), s.Gap(1)).Children(func() {
 					ui.Icon(lucide.Inbox()).Style(s.Size(16), s.TextColor(s.Palette.TextMuted))
-					ui.Text("记忆").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+					ui.Text("记忆").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				})
 			})
 			// 新建会话只显示一个图标按钮，收进机器人行末尾；点开页内

@@ -1,3 +1,6 @@
+// ada-ui-exempt: pet 圆润外观单列豁免(设计稿 v2)——外层浮卡/收缩药丸
+// 圆角 14 与轻阴影保留,内层行/气泡已收圆角 6;ada check 据此放行
+// 本文件的 rounded-[>6px]/shadow,其余纪律(字号/语义色/role)不豁免。
 import { Button, Column, Divider, For, Image, Markdown, PrimaryButton, Row, ScrollView, Show, Spacer, Text, TextInput } from "mygo/ui"
 import { onEvent, useSignal } from "mygo/go"
 import { createPetCore } from './pet-shared'
@@ -46,13 +49,13 @@ export default function PetBuddy(props: any) {
       <Show when={state.open}>
         <Column class="w-[288px] max-w-[100%] gap-2 p-3 rounded-[14px] border border-border bg-elevated" style={{ shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
         <Row class="gap-2 items-center">
-          <Row class="w-[30px] h-[30px] rounded-[10px] items-center justify-center bg-accent-bg"><Image src={state.petArt} fit="contain" class="w-[24px] h-[24px]" /></Row>
+          <Row class="w-[30px] h-[30px] rounded-md items-center justify-center bg-fill-selected"><Image src={state.petArt} fit="contain" class="w-[24px] h-[24px]" /></Row>
           <Column class="gap-px grow basis-0 min-w-0">
             <Row class="gap-1.5 items-center">
               <Text class="text-[13px] font-semibold text-fg">小宠</Text>
-              <Text class="text-[11px] text-tertiary">{state.petName}</Text>
+              <Text class="text-[12px] text-tertiary">{state.petName}</Text>
             </Row>
-            <Text class="text-[11px] truncate text-tertiary">{state.speech}</Text>
+            <Text class="text-[12px] truncate text-tertiary">{state.speech}</Text>
           </Column>
           <Button onClick={toggle}>收起</Button>
         </Row>
@@ -61,9 +64,9 @@ export default function PetBuddy(props: any) {
         <Row class="gap-[3px] items-center">
           <For each={pets} key={(p) => p.id}>
             {(p) => (
-              <Column role="button" focusable label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-0.5 items-center p-1 rounded-[8px] border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
+              <Column role="button" focusable label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-0.5 items-center p-1 rounded-md border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
             <Image src={p.art} fit="contain" class="w-[24px] h-[24px]" />
-            <Text class="text-[11px]" style={{ color: petCardText(p.id) }}>{p.name}</Text>
+            <Text class="text-[12px]" style={{ color: petCardText(p.id) }}>{p.name}</Text>
           </Column>
             )}
           </For>
@@ -77,9 +80,9 @@ export default function PetBuddy(props: any) {
           <Column class="gap-1">
             <For each={state.bots} key={(b) => b.id}>
               {(b) => (
-                <Row role="button" focusable label={botRowLabel(b)} selected={isPicked(b.id)} onClick={() => { chooseBot(b) }} class="gap-1.5 items-center py-[7px] px-2 rounded-[8px] border cursor-pointer" style={{ background: botRowBg(b.id), borderColor: botRowBorder(b.id) }}>
+                <Row role="button" focusable label={botRowLabel(b)} selected={isPicked(b.id)} onClick={() => { chooseBot(b) }} class="gap-1.5 items-center py-[7px] px-2 rounded-md border cursor-pointer" style={{ background: botRowBg(b.id), borderColor: botRowBorder(b.id) }}>
               <Text class="text-[12px] font-semibold truncate grow basis-0 min-w-0" style={{ color: botRowColor(b.id) }}>{botLabel(b)}</Text>
-              <Text class="text-[11px] text-tertiary">{stateLabel(b.state)}</Text>
+              <Text class="text-[12px] text-tertiary">{stateLabel(b.state)}</Text>
             </Row>
               )}
             </For>
@@ -93,12 +96,12 @@ export default function PetBuddy(props: any) {
             <Column class="gap-1.5">
               <For each={state.messages} key={(m) => m.id}>
                 {(m) => (
-                  <Column class="gap-0.5 py-1.5 px-2 rounded-[8px]" style={{ background: msgBg(m.role) }}>
+                  <Column class="gap-0.5 py-1.5 px-2 rounded-md" style={{ background: msgBg(m.role) }}>
                 <Row class="gap-1.5 items-center">
-                  <Text class="text-[11px] text-tertiary">{roleLabel(m)}</Text>
+                  <Text class="text-[12px] text-tertiary">{roleLabel(m)}</Text>
                   <Spacer />
                   <Show when={messageOrigin(m) !== ''}>
-                    <Text class="text-[11px] truncate max-w-[120px] text-tertiary">{messageOrigin(m)}</Text>
+                    <Text class="text-[12px] truncate max-w-[120px] text-tertiary">{messageOrigin(m)}</Text>
                   </Show>
                 </Row>
                 {/* Markdown 主题字号由宿主读 style.fontSize,类名通道未接此处,保留对象式 */}

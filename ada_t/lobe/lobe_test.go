@@ -19,7 +19,7 @@ func TestDefaultTokensMatchBuiltin(t *testing.T) {
 		"dark", "bg", "panel", "elevated", "fg", "muted", "tertiary",
 		"accent", "accentHover", "accentBg", "accentText",
 		"accentInk", "accentInkHover", "accentInkActive",
-		"solid", "solidHover", "solidActive", "solidText",
+		"solid", "solidHover", "solidActive", "solidText", "disabledBg", "disabledText",
 		"fillHover", "fillSelected", "border", "divider",
 		"controlBorder", "controlBorderHover",
 		"error", "errorText", "errorBg", "success", "successText", "successBg",

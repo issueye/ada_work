@@ -155,18 +155,26 @@ const theme = () => JSON.parse(themeRaw() || "{}")
     <Text class="text-[12px] text-muted">说明</Text>
   </Row>
   <Row class={() => state.on ? "p-3 bg-fill-selected" : "p-3 bg-elevated"} />
-  <Row style={[cx("p-2 rounded-md", state.on && "bg-accent-bg")]} />
+  <Row style={[cx("p-2 rounded-md", state.on && "bg-fill-selected")]} />
 </Column>
 ```
 
 - 间距 1 = 4px（`p-3`=12、`px-2.5`=10、`gap-2`=8）；非整档用任意值
   `p-[10px]`、`w-[260px]`、`text-[13px]`（字号用任意值精确，字号
-  不要小于 12）。圆角宿主上限 6：`rounded-md`=6，更大档位自动钳到 6，
-  `rounded-full` 除外。
+  不要小于 12）。圆角宿主上限 6：`rounded-md`=6，更大命名档位自动钳
+  到 6，`rounded-full` 除外。**`ada check` 守卫拦截**：任意值
+  `rounded-[>6px]`、任意 `shadow` 类与 style `shadow`/`borderRadius>6`
+  （零阴影，靠发丝边+底色档位分层）、容器/文本元素 `onClick` 无
+  `role`；`text-[<12px]` 与可点行缺 `focusable`/`label` 只提示。
+  确需豁免圆角/阴影（如 pet 圆润外观）在文件头注释块或违规行写
+  `ada-ui-exempt: <理由>`（文件头豁免全文件，行级只豁免该行；
+  字号与 role 不豁免）。hover/选中走中性灰 `bg-fill-hover`/
+  `bg-fill-selected`，强调色只绑小信号（开关/未读/运行点/链接字）。
 - **语义色**（随皮肤/明暗自动切换，不要硬编码语义色，也不用手读
   theme 令牌）：`bg-panel`/`bg-elevated`/`bg-fill-hover`/
-  `bg-fill-selected`/`bg-accent-bg`/`bg-solid`、`text-fg`/`text-muted`/
-  `text-tertiary`/`text-accent-ink`/`text-solid-text`/`text-error-text`/
+  `bg-fill-selected`/`bg-accent-bg`/`bg-solid`/`bg-disabled-bg`、
+  `text-fg`/`text-muted`/`text-tertiary`/`text-accent-ink`/
+  `text-solid-text`/`text-disabled-text`/`text-error-text`/
   `text-success-text`/`text-warning-text`、`border-divider`/
   `border-border`/`border-control-border`。原始色阶（`bg-pink-500` 等）
   与任意色（`bg-[#FF00AA]`、`/50` 透明度）也可用，但语义优先。
@@ -174,7 +182,7 @@ const theme = () => JSON.parse(themeRaw() || "{}")
   `group-hover:`/`enter:`/`exit:`，如 `hover:bg-fill-hover`；
   `transition duration-200 ease-out` 给状态变化加过渡。
 - 配方：`card`（圆角+边框+panel 底）、`row-hover`、`btn`/`btn-ghost`、
-  `input`。条件拼接用 `cx("p-3", cond && "bg-accent-bg", { "border": on })`
+  `input`。条件拼接用 `cx("p-3", cond && "bg-fill-selected", { "border": on })`
   （从 `mygo/ui` 导入），或响应式 `class={() => ...}`。
 - `hidden` 是占位隐藏（占布局），条件渲染仍用 `Show`；无响应式断点/
   Grid/渐变。写错类名 `ada check` 在打包期报错，运行期非法类名只报

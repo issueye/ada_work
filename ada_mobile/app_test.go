@@ -637,8 +637,8 @@ func TestMobileStopGeneration(t *testing.T) {
 	if !ok {
 		t.Fatal("生成中停止按钮缺少可访问角色")
 	}
-	if got := pixelRGB(tt.Image(), int(stopBtn.Bounds.X+7), int(stopBtn.Bounds.Y+stopBtn.Bounds.H/2)); got != "#B42318" {
-		t.Fatalf("停止按钮应为实色警示红 #B42318，实际 %s", got)
+	if got := pixelRGB(tt.Image(), int(stopBtn.Bounds.X+7), int(stopBtn.Bounds.Y+stopBtn.Bounds.H/2)); got != "#C62F3B" {
+		t.Fatalf("停止按钮应为实色警示红 #C62F3B，实际 %s", got)
 	}
 	shotUI(t, tt, "mobile-chat-stop.png")
 	if err := tt.Click("停止"); err != nil {

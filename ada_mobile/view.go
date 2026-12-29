@@ -16,23 +16,24 @@ var (
 	screenStyle = s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 	headerStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(10, 14), s.Gap(8), s.Width(s.Fill),
 		s.Shrink(0), s.Background(brandHeaderBg), s.BorderWidth(0, 0, 1, 0), s.BorderColor(brandHeaderBorder))
-	scrollStyle      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
-	contentCol       = s.Of(s.Padding(16, 16, 28, 16), s.Gap(14), s.Width(s.Fill))
-	mutedText        = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	surfaceMutedFill = s.LightDark(s.Hex("#EFE7D8"), s.Hex("#302720"))
-	borderSubtleInk  = s.LightDark(s.Hex("#EDE3D2"), s.Hex("#2E2520"))
-
-	// 语义色跟随浅色/深色主题；品牌强调底色取 LOGO 米白与墨色之间的暖砂/深褐，
-	// 不再使用紫罗兰。绿/黄/红只表达成功、警告与危险。
-	accentSubtle      = s.LightDark(s.Hex("#EADDC9"), s.Hex("#3A2F26"))
-	warningSoftBg     = s.LightDark(s.Hex("#fffaf3"), s.Hex("#2a2114"))
-	warningSoftBorder = s.LightDark(s.Hex("#f2d3ae"), s.Hex("#4a3618"))
-	infoSoftBg        = s.LightDark(s.Hex("#FBF6EC"), s.Hex("#2A2114"))
-	infoSoftBorder    = s.LightDark(s.Hex("#E5D6BD"), s.Hex("#4A3B2D"))
-	thinkingBg        = s.LightDark(s.Hex("#F1EADC"), s.Hex("#2B2520"))
+	scrollStyle = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
+	contentCol  = s.Of(s.Padding(16, 16, 28, 16), s.Gap(14), s.Width(s.Fill))
+	mutedText   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	// 以下软底/发丝线与桌面灰阶令牌同值(UI v2 批4):面板档
+	// #F0F0F2/#202226、边框次级 #E9E9ED/#1F2024;语义软底按桌面
+	// applyStatuses 的混色比例(底 8.5%/边 28%)预混。绿/黄/红
+	// 只表达成功、警告与危险,信息底走靛蓝淡底。
+	surfaceMutedFill  = s.LightDark(s.Hex("#F0F0F2"), s.Hex("#202226"))
+	borderSubtleInk   = s.LightDark(s.Hex("#E9E9ED"), s.Hex("#1F2024"))
+	accentSubtle      = s.LightDark(s.Hex("#EFF0FB"), s.Hex("#1C1F2C"))
+	warningSoftBg     = s.LightDark(s.Hex("#F6F2EA"), s.Hex("#23201A"))
+	warningSoftBorder = s.LightDark(s.Hex("#E3D3B9"), s.Hex("#4B3F28"))
+	infoSoftBg        = s.LightDark(s.Hex("#EFF0FB"), s.Hex("#1C1F2C"))
+	infoSoftBorder    = s.LightDark(s.Hex("#C6CBEF"), s.Hex("#313556"))
+	thinkingBg        = s.LightDark(s.Hex("#F0F0F2"), s.Hex("#202226"))
 )
 
-// primaryStyle 让主按钮使用从 LOGO 熊猫墨色派生的品牌主色，而不是 UIArc 默认紫罗兰。
+// primaryStyle 让主按钮使用单一靛蓝强调色(与桌面同值)，而不是 UIArc 默认紫罗兰。
 // UIArc 主按钮默认对禁用态整体半透明（深色下会变成一颗灰白圆钮）；这里改为明确的
 // SurfaceMuted 底 + TextMuted 字，保持文字对比度与「当前不可点」语义。
 func primaryStyle(extra ...s.Attr) []s.Attr {

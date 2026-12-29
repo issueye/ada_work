@@ -539,10 +539,10 @@ export default function ComputerUse(props: any) {
           <Column class="w-[240px] gap-2 p-2.5">
             <Text class="text-[12px] font-semibold text-fg">布局</Text>
             <Segmented options="右栏,底部页签" value={state.layout} onChange={(v) => { state.layout = v }} />
-            <Text class="text-[11px] text-tertiary">窄窗选「底部页签」，预览占满宽度（框架不提供窗口宽度，无法自动切换）</Text>
+            <Text class="text-[12px] text-tertiary">窄窗选「底部页签」，预览占满宽度（框架不提供窗口宽度，无法自动切换）</Text>
             <Text class="text-[12px] font-semibold text-fg">预览档位</Text>
             <Segmented options="清晰,均衡,流畅" value={state.previewTier} onChange={(v) => { state.previewTier = v }} />
-            <Text class="text-[11px] text-tertiary">清晰 5fps·2560 PNG / 均衡 2fps·1600 PNG / 流畅 1fps·1024 JPEG</Text>
+            <Text class="text-[12px] text-tertiary">清晰 5fps·2560 PNG / 均衡 2fps·1600 PNG / 流畅 1fps·1024 JPEG</Text>
             <Divider class="text-divider" />
             <Button onClick={askReset}>重置私有桌面</Button>
             <Button onClick={askClear}>清空操作记录</Button>
@@ -556,13 +556,13 @@ export default function ComputerUse(props: any) {
           <Row class="gap-1.5 items-center">
             <For each={state.windows} key={(w) => w.hwnd}>
               {(w) => (
-                <Row role="button" focusable label={windowTitle(w)} selected={isActiveWindow(w)} onClick={() => { focusWindow(w) }} class={() => "cursor-pointer py-[3px] px-[9px] rounded-md border" + ((isActiveWindow(w)) ? " border-accent" : " border-border") + ((isActiveWindow(w)) ? " bg-accent-bg" : " bg-panel") + " hover:bg-fill-hover"}><Text class={() => "text-[12px] truncate max-w-[150px]" + ((isActiveWindow(w)) ? " text-accent-ink" : " text-fg")}>{windowTitle(w)}</Text></Row>
+                <Row role="button" focusable label={windowTitle(w)} selected={isActiveWindow(w)} onClick={() => { focusWindow(w) }} class={() => "cursor-pointer py-[3px] px-[9px] rounded-md border" + ((isActiveWindow(w)) ? " border-accent" : " border-border") + ((isActiveWindow(w)) ? " bg-fill-selected" : " bg-panel") + " hover:bg-fill-hover"}><Text class={() => "text-[12px] truncate max-w-[150px]" + ((isActiveWindow(w)) ? " text-accent-ink" : " text-fg")}>{windowTitle(w)}</Text></Row>
               )}
             </For>
             <Row role="button" focusable label="启动应用" onClick={toggleLaunch} class="cursor-pointer py-[3px] px-[9px] rounded-md border border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-tertiary">+ 启动应用</Text></Row>
             <Spacer />
             <Show when={state.takeover}>
-              <Text class="text-[11px] font-semibold text-warning-text">接管中</Text>
+              <Text class="text-[12px] font-semibold text-warning-text">接管中</Text>
             </Show>
           </Row>
           <Show when={state.launchOpen}>
@@ -579,7 +579,7 @@ export default function ComputerUse(props: any) {
               <Column class="w-full h-full grow items-center justify-center gap-2 p-7">
               <Icon name="eye" class="text-[24px] text-tertiary" />
               <Text class="text-[13px] text-center leading-[1.5] text-muted">{previewPlaceholder()}</Text>
-              <Text class="text-[11px] text-center text-tertiary">画面来自私有桌面内应用窗口的合成，不会切走或截取你的真实屏幕。</Text>
+              <Text class="text-[12px] text-center text-tertiary">画面来自私有桌面内应用窗口的合成，不会切走或截取你的真实屏幕。</Text>
             </Column>
             </Show>
           </Column>
@@ -600,7 +600,7 @@ export default function ComputerUse(props: any) {
                 {state.padY}
                 )
               </Text>
-              <Text class="text-[11px] text-tertiary">步长</Text>
+              <Text class="text-[12px] text-tertiary">步长</Text>
               <Segmented options="1,10,50,200" value={state.padStep} onChange={(v) => { state.padStep = v }} />
               <Button onClick={() => { padNudge(-1, 0) }}>左</Button>
               <Button onClick={() => { padNudge(1, 0) }}>右</Button>
@@ -624,7 +624,7 @@ export default function ComputerUse(props: any) {
               <Button onClick={() => { padScroll(120) }}>滚轮上</Button>
               <Button onClick={() => { padScroll(-120) }}>滚轮下</Button>
               <Show when={state.dragging}>
-                <Text class="text-[11px] text-warning-text">已按下，移动指针后点「释放」</Text>
+                <Text class="text-[12px] text-warning-text">已按下，移动指针后点「释放」</Text>
               </Show>
             </Row>
             <Row class="gap-1.5 items-center">
@@ -646,7 +646,7 @@ export default function ComputerUse(props: any) {
               <Button onClick={() => { pressKey('pageup') }}>PageUp</Button>
               <Button onClick={() => { pressKey('pagedown') }}>PageDown</Button>
             </Row>
-            <Text class="text-[11px] text-tertiary">插件界面没有指针坐标与逐键键盘事件，预览画面不能直接点按；坐标为私有桌面物理像素。Ctrl+C 等组合键虚拟后端不支持。</Text>
+            <Text class="text-[12px] text-tertiary">插件界面没有指针坐标与逐键键盘事件，预览画面不能直接点按；坐标为私有桌面物理像素。Ctrl+C 等组合键虚拟后端不支持。</Text>
           </Column>
           </Show>
         </Column>
@@ -665,14 +665,14 @@ export default function ComputerUse(props: any) {
                     <Row class="w-[7px] h-[7px] rounded bg-success" />
                     <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{windowTitle(w)}</Text>
                     <Show when={isActiveWindow(w)}>
-                      <Text class="text-[11px] text-accent-ink">活动窗口</Text>
+                      <Text class="text-[12px] text-accent-ink">活动窗口</Text>
                     </Show>
                     <Show when={!isActiveWindow(w)}>
                       <Button onClick={() => { focusWindow(w) }}>切换</Button>
                     </Show>
                     <Button onClick={() => { closeWindow(w) }}>关闭</Button>
                   </Row>
-                  <Text class="text-[11px] text-tertiary py-0 pr-0 pl-[13px]">
+                  <Text class="text-[12px] text-tertiary py-0 pr-0 pl-[13px]">
                     {w.class}
                      · 
                     {w.width}
@@ -693,7 +693,7 @@ export default function ComputerUse(props: any) {
                       <Button onClick={() => { askStopApp(a) }}>停止</Button>
                     </Show>
                   </Row>
-                  <Text class="text-[11px] text-tertiary py-0 pr-0 pl-[13px]">
+                  <Text class="text-[12px] text-tertiary py-0 pr-0 pl-[13px]">
                     {a.running ? '运行中' : '已退出'}
                      · PID 
                     {a.pid}
@@ -711,7 +711,7 @@ export default function ComputerUse(props: any) {
                 <Row class="gap-1.5 items-center">
                   <Text class="text-[13px] font-semibold text-fg">操作记录</Text>
                   <Spacer />
-                  <Text class="text-[11px] text-tertiary">
+                  <Text class="text-[12px] text-tertiary">
                     {historyShownCount()}
                      / 
                     {state.history.length}
@@ -737,17 +737,17 @@ export default function ComputerUse(props: any) {
                       <Row class={() => "w-[7px] h-[7px] rounded" + ((h.ok) ? " bg-success" : " bg-error")} />
                       <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{historyTitle(h)}</Text>
                       <Show when={h.source === 'manual'}>
-                        <Text class="text-[11px] text-accent-ink">手动</Text>
+                        <Text class="text-[12px] text-accent-ink">手动</Text>
                       </Show>
                       <Button onClick={() => { toggleExpand(h) }}>{isExpanded(h) ? '收起' : '展开'}</Button>
                     </Row>
-                    <Text class={() => "text-[11px]" + ((h.ok) ? " text-tertiary" : " text-error-text") + " py-0 pr-0 pl-[13px]"}>
+                    <Text class={() => "text-[12px]" + ((h.ok) ? " text-tertiary" : " text-error-text") + " py-0 pr-0 pl-[13px]"}>
                       {historyMeta(h)}
                       {h.error ? ' · ' + h.error : ''}
                     </Text>
                     <Show when={isExpanded(h)}>
                       <Column class="gap-[3px] pt-1 pr-0 pb-0.5 pl-[13px]">
-                      <Text class="text-[11px] text-muted">
+                      <Text class="text-[12px] text-muted">
                         {h.method}
                         {h.input ? ' ' + h.input : ''}
                       </Text>
@@ -767,10 +767,10 @@ export default function ComputerUse(props: any) {
                 <Row role="button" focusable label="脚本（高级）" expanded={state.scriptOpen} onClick={toggleScript} class="gap-1.5 items-center cursor-pointer py-0.5 px-0">
                   <Text class="text-[13px] font-semibold text-fg">脚本（高级）</Text>
                   <Spacer />
-                  <Text class="text-[11px] text-accent-ink">{state.scriptOpen ? '收起' : '展开'}</Text>
+                  <Text class="text-[12px] text-accent-ink">{state.scriptOpen ? '收起' : '展开'}</Text>
                 </Row>
                 <Show when={!state.scriptOpen}>
-                  <Text class="text-[11px] text-tertiary">JSON 脚本与示例收进折叠区，不占主界面</Text>
+                  <Text class="text-[12px] text-tertiary">JSON 脚本与示例收进折叠区，不占主界面</Text>
                 </Show>
                 <Show when={state.scriptOpen}>
                   <Column class="gap-1.5">
@@ -781,20 +781,20 @@ export default function ComputerUse(props: any) {
                     <Button onClick={() => { fillScriptExample('shot') }}>示例：状态+截图</Button>
                   </Row>
                   <Show when={state.scriptError !== ''}>
-                    <Text class="text-[11px] text-error-text">{state.scriptError}</Text>
+                    <Text class="text-[12px] text-error-text">{state.scriptError}</Text>
                   </Show>
-                  <Text class="text-[11px] text-tertiary">method 写端点名（mouse.click），不要写 computer_ 工具名；运行前会校验 JSON 与方法名。</Text>
+                  <Text class="text-[12px] text-tertiary">method 写端点名（mouse.click），不要写 computer_ 工具名；运行前会校验 JSON 与方法名。</Text>
                   <For each={state.scripts} key={(s) => s.at + s.name}>
                     {(s) => (
                       <Column class="gap-px py-1 px-0">
                     <Row class="gap-1.5 items-center">
                       <Row class={() => "w-[7px] h-[7px] rounded" + ((s.ok) ? " bg-success" : " bg-error")} />
                       <Text class="text-[12px] text-fg">{s.name || '未命名脚本'}</Text>
-                      <Text class="text-[11px] text-tertiary">{s.at}</Text>
+                      <Text class="text-[12px] text-tertiary">{s.at}</Text>
                     </Row>
-                    <Text class="text-[11px] truncate text-tertiary py-0 pr-0 pl-[13px]">{scriptText(s)}</Text>
+                    <Text class="text-[12px] truncate text-tertiary py-0 pr-0 pl-[13px]">{scriptText(s)}</Text>
                     <Show when={!!s.error}>
-                      <Text class="text-[11px] text-error-text py-0 pr-0 pl-[13px]">{s.error}</Text>
+                      <Text class="text-[12px] text-error-text py-0 pr-0 pl-[13px]">{s.error}</Text>
                     </Show>
                   </Column>
                     )}
@@ -812,13 +812,13 @@ export default function ComputerUse(props: any) {
         <Row class="gap-1.5 items-center">
           <For each={state.windows} key={(w) => w.hwnd}>
             {(w) => (
-              <Row role="button" focusable label={windowTitle(w)} selected={isActiveWindow(w)} onClick={() => { focusWindow(w) }} class={() => "cursor-pointer py-[3px] px-[9px] rounded-md border" + ((isActiveWindow(w)) ? " border-accent" : " border-border") + ((isActiveWindow(w)) ? " bg-accent-bg" : " bg-panel") + " hover:bg-fill-hover"}><Text class={() => "text-[12px] truncate max-w-[150px]" + ((isActiveWindow(w)) ? " text-accent-ink" : " text-fg")}>{windowTitle(w)}</Text></Row>
+              <Row role="button" focusable label={windowTitle(w)} selected={isActiveWindow(w)} onClick={() => { focusWindow(w) }} class={() => "cursor-pointer py-[3px] px-[9px] rounded-md border" + ((isActiveWindow(w)) ? " border-accent" : " border-border") + ((isActiveWindow(w)) ? " bg-fill-selected" : " bg-panel") + " hover:bg-fill-hover"}><Text class={() => "text-[12px] truncate max-w-[150px]" + ((isActiveWindow(w)) ? " text-accent-ink" : " text-fg")}>{windowTitle(w)}</Text></Row>
             )}
           </For>
           <Row role="button" focusable label="启动应用" onClick={toggleLaunch} class="cursor-pointer py-[3px] px-[9px] rounded-md border border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-tertiary">+ 启动应用</Text></Row>
           <Spacer />
           <Show when={state.takeover}>
-            <Text class="text-[11px] font-semibold text-warning-text">接管中</Text>
+            <Text class="text-[12px] font-semibold text-warning-text">接管中</Text>
           </Show>
         </Row>
         <Show when={state.launchOpen}>
@@ -835,7 +835,7 @@ export default function ComputerUse(props: any) {
             <Column class="w-full h-full grow items-center justify-center gap-2 p-7">
             <Icon name="eye" class="text-[24px] text-tertiary" />
             <Text class="text-[13px] text-center leading-[1.5] text-muted">{previewPlaceholder()}</Text>
-            <Text class="text-[11px] text-center text-tertiary">画面来自私有桌面内应用窗口的合成，不会切走或截取你的真实屏幕。</Text>
+            <Text class="text-[12px] text-center text-tertiary">画面来自私有桌面内应用窗口的合成，不会切走或截取你的真实屏幕。</Text>
           </Column>
           </Show>
         </Column>
@@ -856,7 +856,7 @@ export default function ComputerUse(props: any) {
               {state.padY}
               )
             </Text>
-            <Text class="text-[11px] text-tertiary">步长</Text>
+            <Text class="text-[12px] text-tertiary">步长</Text>
             <Segmented options="1,10,50,200" value={state.padStep} onChange={(v) => { state.padStep = v }} />
             <Button onClick={() => { padNudge(-1, 0) }}>左</Button>
             <Button onClick={() => { padNudge(1, 0) }}>右</Button>
@@ -880,7 +880,7 @@ export default function ComputerUse(props: any) {
             <Button onClick={() => { padScroll(120) }}>滚轮上</Button>
             <Button onClick={() => { padScroll(-120) }}>滚轮下</Button>
             <Show when={state.dragging}>
-              <Text class="text-[11px] text-warning-text">已按下，移动指针后点「释放」</Text>
+              <Text class="text-[12px] text-warning-text">已按下，移动指针后点「释放」</Text>
             </Show>
           </Row>
           <Row class="gap-1.5 items-center">
@@ -902,7 +902,7 @@ export default function ComputerUse(props: any) {
             <Button onClick={() => { pressKey('pageup') }}>PageUp</Button>
             <Button onClick={() => { pressKey('pagedown') }}>PageDown</Button>
           </Row>
-          <Text class="text-[11px] text-tertiary">插件界面没有指针坐标与逐键键盘事件，预览画面不能直接点按；坐标为私有桌面物理像素。Ctrl+C 等组合键虚拟后端不支持。</Text>
+          <Text class="text-[12px] text-tertiary">插件界面没有指针坐标与逐键键盘事件，预览画面不能直接点按；坐标为私有桌面物理像素。Ctrl+C 等组合键虚拟后端不支持。</Text>
         </Column>
         </Show>
         <Tabs options="操作记录,应用与窗口,脚本" value={state.bottomTab} onChange={(v) => { state.bottomTab = v }} />
@@ -912,7 +912,7 @@ export default function ComputerUse(props: any) {
             <Row class="gap-1.5 items-center">
               <TextInput placeholder="搜索操作…" value={state.historyQuery} onChange={(v) => { state.historyQuery = v }} class="grow" />
               <Checkbox checked={state.onlyFailed} onChange={(v) => { state.onlyFailed = v }}>仅失败</Checkbox>
-              <Text class="text-[11px] text-tertiary">
+              <Text class="text-[12px] text-tertiary">
                 {historyShownCount()}
                  / 
                 {state.history.length}
@@ -931,17 +931,17 @@ export default function ComputerUse(props: any) {
                   <Row class={() => "w-[7px] h-[7px] rounded" + ((h.ok) ? " bg-success" : " bg-error")} />
                   <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{historyTitle(h)}</Text>
                   <Show when={h.source === 'manual'}>
-                    <Text class="text-[11px] text-accent-ink">手动</Text>
+                    <Text class="text-[12px] text-accent-ink">手动</Text>
                   </Show>
                   <Button onClick={() => { toggleExpand(h) }}>{isExpanded(h) ? '收起' : '展开'}</Button>
                 </Row>
-                <Text class={() => "text-[11px]" + ((h.ok) ? " text-tertiary" : " text-error-text") + " py-0 pr-0 pl-[13px]"}>
+                <Text class={() => "text-[12px]" + ((h.ok) ? " text-tertiary" : " text-error-text") + " py-0 pr-0 pl-[13px]"}>
                   {historyMeta(h)}
                   {h.error ? ' · ' + h.error : ''}
                 </Text>
                 <Show when={isExpanded(h)}>
                   <Column class="gap-[3px] pt-1 pr-0 pb-0.5 pl-[13px]">
-                  <Text class="text-[11px] text-muted">
+                  <Text class="text-[12px] text-muted">
                     {h.method}
                     {h.input ? ' ' + h.input : ''}
                   </Text>
@@ -972,14 +972,14 @@ export default function ComputerUse(props: any) {
                 <Row class="w-[7px] h-[7px] rounded bg-success" />
                 <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{windowTitle(w)}</Text>
                 <Show when={isActiveWindow(w)}>
-                  <Text class="text-[11px] text-accent-ink">活动窗口</Text>
+                  <Text class="text-[12px] text-accent-ink">活动窗口</Text>
                 </Show>
                 <Show when={!isActiveWindow(w)}>
                   <Button onClick={() => { focusWindow(w) }}>切换</Button>
                 </Show>
                 <Button onClick={() => { closeWindow(w) }}>关闭</Button>
               </Row>
-              <Text class="text-[11px] text-tertiary py-0 pr-0 pl-[13px]">
+              <Text class="text-[12px] text-tertiary py-0 pr-0 pl-[13px]">
                 {w.class}
                  · 
                 {w.width}
@@ -1000,7 +1000,7 @@ export default function ComputerUse(props: any) {
                   <Button onClick={() => { askStopApp(a) }}>停止</Button>
                 </Show>
               </Row>
-              <Text class="text-[11px] text-tertiary py-0 pr-0 pl-[13px]">
+              <Text class="text-[12px] text-tertiary py-0 pr-0 pl-[13px]">
                 {a.running ? '运行中' : '已退出'}
                  · PID 
                 {a.pid}
@@ -1026,20 +1026,20 @@ export default function ComputerUse(props: any) {
               <Button onClick={() => { fillScriptExample('shot') }}>示例：状态+截图</Button>
             </Row>
             <Show when={state.scriptError !== ''}>
-              <Text class="text-[11px] text-error-text">{state.scriptError}</Text>
+              <Text class="text-[12px] text-error-text">{state.scriptError}</Text>
             </Show>
-            <Text class="text-[11px] text-tertiary">method 写端点名（mouse.click），不要写 computer_ 工具名；运行前会校验 JSON 与方法名。</Text>
+            <Text class="text-[12px] text-tertiary">method 写端点名（mouse.click），不要写 computer_ 工具名；运行前会校验 JSON 与方法名。</Text>
             <For each={state.scripts} key={(s) => s.at + s.name}>
               {(s) => (
                 <Column class="gap-px py-1 px-0">
               <Row class="gap-1.5 items-center">
                 <Row class={() => "w-[7px] h-[7px] rounded" + ((s.ok) ? " bg-success" : " bg-error")} />
                 <Text class="text-[12px] text-fg">{s.name || '未命名脚本'}</Text>
-                <Text class="text-[11px] text-tertiary">{s.at}</Text>
+                <Text class="text-[12px] text-tertiary">{s.at}</Text>
               </Row>
-              <Text class="text-[11px] truncate text-tertiary py-0 pr-0 pl-[13px]">{scriptText(s)}</Text>
+              <Text class="text-[12px] truncate text-tertiary py-0 pr-0 pl-[13px]">{scriptText(s)}</Text>
               <Show when={!!s.error}>
-                <Text class="text-[11px] text-error-text py-0 pr-0 pl-[13px]">{s.error}</Text>
+                <Text class="text-[12px] text-error-text py-0 pr-0 pl-[13px]">{s.error}</Text>
               </Show>
             </Column>
               )}
@@ -1050,9 +1050,9 @@ export default function ComputerUse(props: any) {
       </Column>
       </Show>
       <Row class="gap-2 items-center pt-1.5 px-3.5 pb-2.5">
-        <Text class="text-[11px] truncate grow basis-0 min-w-0 text-tertiary">{footerText()}</Text>
+        <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{footerText()}</Text>
         <Show when={noticeText() !== ''}>
-          <Text class="text-[11px] truncate max-w-[420px] text-error-text">{noticeText()}</Text>
+          <Text class="text-[12px] truncate max-w-[420px] text-error-text">{noticeText()}</Text>
         </Show>
       </Row>
       <AlertDialog title={state.confirmTitle} message={state.confirmMessage} buttons="取消,确定" open={state.confirmOpen} onChange={(v) => { state.confirmOpen = v }} onAction={confirmAction} />

@@ -48,6 +48,8 @@ var semanticTokens = map[string]struct {
 	"solid-hover":    {"solidHover", style.Palette.Inverse},
 	"solid-active":   {"solidActive", style.Palette.Inverse},
 	"solid-text":     {"solidText", style.Palette.InverseText},
+	"disabled-bg":    {"disabledBg", style.Palette.SurfaceHover},
+	"disabled-text":  {"disabledText", style.Palette.TextMuted},
 	"error":          {"error", style.Palette.Danger},
 	"error-text":     {"errorText", style.Palette.Danger},
 	"success":        {"success", style.Palette.Success},

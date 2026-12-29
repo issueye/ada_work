@@ -44,6 +44,9 @@ type Cell = {
 
 export const VT_DEFAULT_FG = '#d8d8dc'
 export const VT_DEFAULT_BG = '#17181d'
+// 终端面恒深色(不随宿主明暗),弱字走 VT 自有令牌而非宿主 tertiary:
+// 浅色宿主的 tertiary 压在深色终端底上对比不足。
+export const VT_DIM_FG = '#9b9ba2'
 const VT_CURSOR_BG = '#d8d8dc'
 const VT_CURSOR_FG = '#17181d'
 const VT_MATCH_BG = '#4f46e5'

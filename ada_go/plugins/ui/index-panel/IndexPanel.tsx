@@ -578,13 +578,13 @@ export default function IndexPanel(props: any) {
             </Row>
             </Show>
             <Show when={state.model.dir}>
-              <Text class="text-[11px] truncate text-tertiary">
+              <Text class="text-[12px] truncate text-tertiary">
               模型目录:
               {state.model.dir}
             </Text>
             </Show>
             <Show when={state.dataDir !== ''}>
-              <Text class="text-[11px] truncate text-tertiary">
+              <Text class="text-[12px] truncate text-tertiary">
               索引数据目录:
               {state.dataDir}
             </Text>
@@ -615,7 +615,7 @@ export default function IndexPanel(props: any) {
               <Text class="text-[12px] text-tertiary">{rootStats(r)}</Text>
               <Text class="text-[12px] text-tertiary">{rootCacheLine(r)}</Text>
               <Show when={r.cacheDir}>
-                <Text class="text-[11px] truncate text-tertiary">
+                <Text class="text-[12px] truncate text-tertiary">
                 缓存目录:
                 {r.cacheDir}
               </Text>
@@ -654,7 +654,7 @@ export default function IndexPanel(props: any) {
                   <Button onClick={() => { closeRoot(r) }}>关闭索引</Button>
                   <Button onClick={() => { openCacheDir(r) }}>打开缓存目录</Button>
                 </Row>
-                <Text class="text-[11px] text-tertiary">
+                <Text class="text-[12px] text-tertiary">
 
                 关闭只是让索引进程放下这个工作区,缓存保留;下次 search_code 会重新打开。
 
@@ -696,7 +696,7 @@ export default function IndexPanel(props: any) {
                   <Icon name="circle" class="text-[12px] text-tertiary" />
                 </Show>
                 <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{c.root}</Text>
-                <Text class="text-[11px] text-tertiary">{c.tag}</Text>
+                <Text class="text-[12px] text-tertiary">{c.tag}</Text>
               </Row>
             </Column>
               )}
@@ -711,7 +711,7 @@ export default function IndexPanel(props: any) {
               <Text class="text-[12px] text-tertiary">正在搜索…</Text>
             </Show>
             <Show when={state.searchMeta !== ''}>
-              <Text class="text-[11px] text-tertiary">{state.searchMeta}</Text>
+              <Text class="text-[12px] text-tertiary">{state.searchMeta}</Text>
             </Show>
             <Show when={state.searched && !state.searching && state.hits.length === 0}>
               <Text class="text-[12px] text-tertiary">
@@ -725,12 +725,12 @@ export default function IndexPanel(props: any) {
                 <Column role="button" focusable label={hitLoc(h)} onClick={() => { copyHit(h) }} class="gap-[3px] p-2 rounded-md cursor-pointer hover:bg-fill-hover">
               <Row class="gap-2 items-center">
                 <Text class="text-[12px] font-semibold truncate grow basis-0 min-w-0 text-fg">{hitLoc(h)}</Text>
-                <Text class="text-[11px] text-tertiary">{hitMeta(h)}</Text>
+                <Text class="text-[12px] text-tertiary">{hitMeta(h)}</Text>
               </Row>
               <Show when={h.snippet}>
                 <Text class="text-[12px] text-tertiary" style={{ maxLines: 3 }}>{h.snippet}</Text>
               </Show>
-              <Text class="text-[11px] text-tertiary">点击复制路径</Text>
+              <Text class="text-[12px] text-tertiary">点击复制路径</Text>
               <Divider class="text-divider" />
             </Column>
               )}

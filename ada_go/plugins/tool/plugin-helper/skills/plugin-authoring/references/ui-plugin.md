@@ -439,7 +439,10 @@ const theme = () => JSON.parse(themeRaw() || "{}")
 
 - 不要自带一套配色;语义色用令牌,明暗切换后已挂载组件自动换色。
 - 令牌全集:颜色 `dark`(bool)/`bg`/`panel`/`elevated`/`fg`/`muted`/
-  `tertiary`/`accent`/`accentHover`/`accentBg`/`accentText`/`border`/
+  `tertiary`/`accent`/`accentHover`/`accentBg`/`accentText`/
+  `accentInk`/`solid`/`solidHover`/`solidActive`/`solidText`/
+  `disabledBg`/`disabledText`/`fillHover`/`fillSelected`/`border`/
+  `divider`/`controlBorder`/`controlBorderHover`/
   `error`/`errorText`/`errorBg`/`success`/`successText`/`successBg`/
   `warning`/`warningText`/`warningBg`/`info`/`infoText`/`infoBg`;
   间距 `spaceXS/SM/MD/LG/XL/2XL`;字号 `fontCaption/fontLabel/fontBody/

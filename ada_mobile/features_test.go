@@ -237,26 +237,32 @@ func pixelRGB(img image.Image, x, y int) string {
 	return hexRGB(img.At(x, y))
 }
 
-// TestMobileBrandPaletteDrawerWidthAndSafeArea 覆盖 LOGO 取色与抽屉修复：
-// 主色不再是紫罗兰而是图标米白/墨色；浅/深主题头部用品牌色；
+// TestMobileBrandPaletteDrawerWidthAndSafeArea 覆盖灰阶令牌与抽屉修复：
+// 内容面跟随桌面灰阶+单一靛蓝(UI v2 批4)，头部仍品牌暖纸色带；
 // 390 DIP 屏上抽屉不超过 328 DIP，标题等内容整体避开状态栏安全区。
 func TestMobileBrandPaletteDrawerWidthAndSafeArea(t *testing.T) {
 	light := brandTheme(false)
 	dark := brandTheme(true)
-	if got := styleHex(light.Background); got != brandIvory {
-		t.Fatalf("浅色背景应取 LOGO 米白 %s，实际 %s", brandIvory, got)
+	if got := styleHex(light.Background); got != "#F5F5F6" {
+		t.Fatalf("浅色背景应为桌面侧栏灰 #F5F5F6，实际 %s", got)
 	}
-	if got := styleHex(light.Accent); got != brandInkButton {
-		t.Fatalf("浅色主色应为 LOGO 墨色系 %s，实际 %s", brandInkButton, got)
+	if got := styleHex(light.Accent); got != "#5E6AD2" {
+		t.Fatalf("浅色主色应为单一靛蓝 #5E6AD2，实际 %s", got)
 	}
-	if got := styleHex(light.AccentText); got != "#FFF9EE" {
-		t.Fatalf("墨色主按钮文字应为暖纸白，实际 %s", got)
+	if got := styleHex(light.AccentText); got != "#FFFFFF" {
+		t.Fatalf("靛蓝主按钮文字应为白，实际 %s", got)
 	}
-	if got := styleHex(dark.Background); got != "#181411" {
-		t.Fatalf("深色背景应为暖墨色，实际 %s", got)
+	if got := styleHex(dark.Background); got != "#16171A" {
+		t.Fatalf("深色背景应为桌面深灰 #16171A，实际 %s", got)
 	}
-	if got := styleHex(dark.Accent); got != "#F2E6D0" {
-		t.Fatalf("深色主色应为米白强调，实际 %s", got)
+	if got := styleHex(dark.Accent); got != "#828FFF" {
+		t.Fatalf("深色主色应为靛蓝亮档 #828FFF，实际 %s", got)
+	}
+	if got := styleHex(light.Selection); got != "#E2E2E6" {
+		t.Fatalf("浅色选中应为中性灰 #E2E2E6，实际 %s", got)
+	}
+	if got := styleHex(dark.Selection); got != "#2A2C33" {
+		t.Fatalf("深色选中应为中性灰 #2A2C33，实际 %s", got)
 	}
 	if styleHex(light.Accent) == "#7747FF" || styleHex(dark.Accent) == "#A78BFF" {
 		t.Fatal("品牌主题不应残留 UIArc 紫罗兰")
@@ -277,8 +283,8 @@ func TestMobileBrandPaletteDrawerWidthAndSafeArea(t *testing.T) {
 	if got := pixelRGB(img, 4, int(top)+8); got != "#EFE4D2" {
 		t.Fatalf("浅色头部背景应为品牌暖砂 #EFE4D2，实际 %s", got)
 	}
-	if got := pixelRGB(img, 4, 4); got != brandIvory {
-		t.Fatalf("状态栏下透出的窗口底色应为 LOGO 米白 %s，实际 %s", brandIvory, got)
+	if got := pixelRGB(img, 4, 4); got != "#F5F5F6" {
+		t.Fatalf("状态栏下透出的窗口底色应为桌面侧栏灰 #F5F5F6，实际 %s", got)
 	}
 	shotUI(t, tt, "mobile-brand-home.png")
 
@@ -321,8 +327,8 @@ func TestMobileBrandPaletteDrawerWidthAndSafeArea(t *testing.T) {
 	if got := pixelRGB(img, 4, int(top)+8); got != "#2A211B" {
 		t.Fatalf("深色头部背景应为品牌深墨褐 #2A211B，实际 %s", got)
 	}
-	if got := pixelRGB(img, 30, 188); got != "#F2E6D0" {
-		t.Fatalf("深色主按钮应反转为 LOGO 米白 #F2E6D0，实际 %s", got)
+	if got := pixelRGB(img, 30, 188); got != "#828FFF" {
+		t.Fatalf("深色主按钮应为靛蓝亮档 #828FFF，实际 %s", got)
 	}
 	shotUI(t, tt, "mobile-brand-home-dark.png")
 }

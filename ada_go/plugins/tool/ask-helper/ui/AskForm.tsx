@@ -199,7 +199,7 @@ export default function AskForm(props: any) {
     }
   })
   return (
-    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[520px] p-0 rounded-[12px] bg-elevated">
+    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[520px] p-0 rounded-md bg-elevated">
       <Column class="gap-0">
         <Row class="h-[48px] py-0 px-4 justify-between items-center">
           <Row class="gap-2 items-center min-w-0">

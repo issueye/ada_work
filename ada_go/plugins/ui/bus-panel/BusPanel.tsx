@@ -154,7 +154,7 @@ export default function BusPanel(props: any) {
   reload()
   poll()
   return (
-    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[70%] h-[70%] gap-0 p-0 rounded-[12px] bg-elevated">
+    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[70%] h-[70%] gap-0 p-0 rounded-md bg-elevated">
       <Column class="w-full h-full gap-0">
         <Row class="h-[48px] py-0 px-4 justify-between items-center">
           <Text class="text-[15px] font-semibold text-fg">消息总线</Text>

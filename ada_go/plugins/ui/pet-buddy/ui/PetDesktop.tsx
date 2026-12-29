@@ -1,3 +1,6 @@
+// ada-ui-exempt: pet 圆润外观单列豁免(设计稿 v2)——外层浮卡/收缩药丸
+// 圆角 14 与轻阴影保留,内层行/气泡已收圆角 6;ada check 据此放行
+// 本文件的 rounded-[>6px]/shadow,其余纪律(字号/语义色/role)不豁免。
 import { Button, Column, Divider, For, Icon, Image, Markdown, Popover, PrimaryButton, Row, ScrollView, Show, Spacer, Text, TextInput } from "mygo/ui"
 import { host, onEvent, useSignal } from "mygo/go"
 import { createPetCore } from './pet-shared'
@@ -97,44 +100,44 @@ export default function PetDesktop(props: any) {
         <Row class="gap-3 items-end py-2 px-2.5">
         <Column class="items-center gap-1">
           <Row class="w-[88px] h-[88px] rounded-[44px] items-center justify-center border border-border bg-elevated" style={{ shadow: { y: 2, blur: 2, color: "rgba(0,0,0,0.18)" } }}><Image src={state.petArt} fit="contain" class="w-[72px] h-[72px]" /></Row>
-          <Row role="button" focusable label="点我聊天" onClick={openPanel} class="cursor-pointer py-[7px] px-2"><Text class="text-[11px] text-tertiary">点我聊天</Text></Row>
-          <Text class="text-[10px] text-tertiary">可拖动我移动位置</Text>
+          <Row role="button" focusable label="点我聊天" onClick={openPanel} class="cursor-pointer py-[7px] px-2"><Text class="text-[12px] text-tertiary">点我聊天</Text></Row>
+          <Text class="text-[12px] text-tertiary">可拖动我移动位置</Text>
         </Column>
         <Column role="button" focusable label={collapsedLabel()} onClick={openPanel} class="cursor-pointer gap-1 py-2.5 px-3 rounded-[14px] max-w-[208px] border border-border bg-elevated" style={{ shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
           <Row class="gap-1.5 items-center">
             <Text class="text-[12px] font-semibold text-fg">小宠</Text>
-            <Text class="text-[11px] text-tertiary">{state.petName}</Text>
-            <Text class="text-[11px] text-tertiary">桌面上陪你</Text>
+            <Text class="text-[12px] text-tertiary">{state.petName}</Text>
+            <Text class="text-[12px] text-tertiary">桌面上陪你</Text>
           </Row>
           <Text class="text-[12px] leading-[1.45] text-fg" style={{ maxLines: 3 }}>{state.speech}</Text>
-          <Text class="text-[11px] text-accent-ink">点我和机器人聊天</Text>
+          <Text class="text-[12px] text-accent-ink">点我和机器人聊天</Text>
         </Column>
       </Row>
       </Show>
       <Show when={state.open}>
         <Column class="w-[636px] h-[456px] gap-0 p-0 rounded-[14px] border border-border bg-elevated" style={{ shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
         <Row class="gap-2.5 items-center pt-3 px-3.5 pb-2.5">
-          <Row class="w-[30px] h-[30px] rounded-[10px] items-center justify-center bg-accent-bg"><Image src={state.petArt} fit="contain" class="w-[24px] h-[24px]" /></Row>
+          <Row class="w-[30px] h-[30px] rounded-md items-center justify-center bg-fill-selected"><Image src={state.petArt} fit="contain" class="w-[24px] h-[24px]" /></Row>
           <Column class="gap-px grow basis-0 min-w-0">
             <Row class="gap-1.5 items-center">
               <Text class="text-[13px] font-semibold text-fg">小宠</Text>
-              <Text class="text-[11px] text-tertiary">{state.petName}</Text>
+              <Text class="text-[12px] text-tertiary">{state.petName}</Text>
             </Row>
-            <Text class="text-[11px] truncate text-tertiary">{state.speech}</Text>
+            <Text class="text-[12px] truncate text-tertiary">{state.speech}</Text>
           </Column>
           <Popover open={state.petMenuOpen} placement="bottom" onChange={onPetMenu}>
-            <Row role="button" focusable label={petMenuLabel()} expanded={state.petMenuOpen} class="gap-1 items-center py-1 px-2 rounded-[8px] border cursor-pointer border-border bg-bg hover:bg-elevated">
+            <Row role="button" focusable label={petMenuLabel()} expanded={state.petMenuOpen} class="gap-1 items-center py-1 px-2 rounded-md border cursor-pointer border-border bg-bg hover:bg-elevated">
               <Image src={state.petArt} fit="contain" class="w-[18px] h-[18px]" />
-              <Text class="text-[11px] text-fg">选择形象</Text>
-              <Text class="text-[11px] text-tertiary">{state.petName}</Text>
-              <Icon name="chevron-down" class="text-[11px] text-tertiary" />
+              <Text class="text-[12px] text-fg">选择形象</Text>
+              <Text class="text-[12px] text-tertiary">{state.petName}</Text>
+              <Icon name="chevron-down" class="text-[12px] text-tertiary" />
             </Row>
             <Column class="w-[152px] gap-0.5 p-1.5">
               <For each={pets} key={(p) => p.id}>
                 {(p) => (
-                  <Row role="button" focusable label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-1.5 items-center py-1 px-1.5 rounded-[8px] border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
+                  <Row role="button" focusable label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-1.5 items-center py-1 px-1.5 rounded-md border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
                 <Image src={p.art} fit="contain" class="w-[22px] h-[22px]" />
-                <Text class="text-[11px]" style={{ color: petCardText(p.id) }}>{p.name}</Text>
+                <Text class="text-[12px]" style={{ color: petCardText(p.id) }}>{p.name}</Text>
               </Row>
                 )}
               </For>
@@ -146,21 +149,21 @@ export default function PetDesktop(props: any) {
         <Divider class="text-divider" />
         <Row class="grow basis-0 min-h-0 gap-0 items-stretch">
           <Column class="w-[194px] min-h-0 gap-2 py-2.5 px-3 bg-bg">
-            <Text class="text-[11px] font-semibold text-tertiary">选一个机器人</Text>
+            <Text class="text-[12px] font-semibold text-tertiary">选一个机器人</Text>
             <ScrollView class="grow min-h-0">
               <Column class="gap-1">
                 <For each={state.bots} key={(b) => b.id}>
                   {(b) => (
-                    <Row role="button" focusable label={botRowLabel(b)} selected={isPicked(b.id)} onClick={() => { chooseBot(b) }} class={() => "gap-1.5 items-center py-1.5 px-2 rounded-[8px] cursor-pointer border" + ((isPicked(b.id)) ? " border-accent" : " border-border")} style={{ background: botRowBg(b.id) }}>
+                    <Row role="button" focusable label={botRowLabel(b)} selected={isPicked(b.id)} onClick={() => { chooseBot(b) }} class={() => "gap-1.5 items-center py-1.5 px-2 rounded-md cursor-pointer border" + ((isPicked(b.id)) ? " border-accent" : " border-border")} style={{ background: botRowBg(b.id) }}>
                   <Column class="gap-0.5 grow basis-0 min-w-0">
                     <Text class="text-[12px] font-semibold truncate" style={{ color: botRowColor(b.id) }}>{botLabel(b)}</Text>
-                    <Text class="text-[11px] text-tertiary">{stateLabel(b.state)}</Text>
+                    <Text class="text-[12px] text-tertiary">{stateLabel(b.state)}</Text>
                   </Column>
                 </Row>
                   )}
                 </For>
                 <Show when={state.loaded && state.bots.length === 0}>
-                  <Text class="text-[11px] text-tertiary p-1">还没有机器人，先回到主窗添加。</Text>
+                  <Text class="text-[12px] text-tertiary p-1">还没有机器人，先回到主窗添加。</Text>
                 </Show>
               </Column>
             </ScrollView>
@@ -169,10 +172,10 @@ export default function PetDesktop(props: any) {
             <Row class="gap-2 items-center pt-[9px] px-3 pb-2">
               <Column class="gap-px grow basis-0 min-w-0">
                 <Text class="text-[14px] font-semibold truncate text-fg">{state.selectedName || '未选择机器人'}</Text>
-                <Text class="text-[11px] truncate text-tertiary">{selectedHint()}</Text>
+                <Text class="text-[12px] truncate text-tertiary">{selectedHint()}</Text>
               </Column>
               <Show when={state.selectedId > 0}>
-                <Text class="text-[11px] text-accent-ink">{selectedStateLabel()}</Text>
+                <Text class="text-[12px] text-accent-ink">{selectedStateLabel()}</Text>
               </Show>
             </Row>
             <Divider class="text-divider" />
@@ -180,12 +183,12 @@ export default function PetDesktop(props: any) {
               <Column class="py-2.5 px-3 gap-2">
                 <For each={state.messages} key={(m) => m.id}>
                   {(m) => (
-                    <Column class="gap-[3px] py-2 px-2.5 rounded-[10px] border border-border" style={{ background: msgBg(m.role) }}>
+                    <Column class="gap-[3px] py-2 px-2.5 rounded-md border border-border" style={{ background: msgBg(m.role) }}>
                   <Row class="gap-1.5 items-center">
-                    <Text class="text-[11px] text-tertiary">{roleLabel(m)}</Text>
+                    <Text class="text-[12px] text-tertiary">{roleLabel(m)}</Text>
                     <Spacer />
                     <Show when={messageOrigin(m) !== ''}>
-                      <Text class="text-[11px] truncate max-w-[240px] text-tertiary">{messageOrigin(m)}</Text>
+                      <Text class="text-[12px] truncate max-w-[240px] text-tertiary">{messageOrigin(m)}</Text>
                     </Show>
                   </Row>
                   {/* Markdown 主题字号由宿主读 style.fontSize,类名通道未接此处,保留对象式 */}
@@ -217,7 +220,7 @@ export default function PetDesktop(props: any) {
               <Show when={state.error !== ''}>
                 <Text class="text-[12px] text-error-text">{state.error}</Text>
               </Show>
-              <Text class="text-[11px] text-tertiary">精简对话 · 覆盖该机器人所有会话的最近消息</Text>
+              <Text class="text-[12px] text-tertiary">精简对话 · 覆盖该机器人所有会话的最近消息</Text>
             </Column>
           </Column>
         </Row>

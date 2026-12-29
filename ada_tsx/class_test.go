@@ -151,3 +151,43 @@ export default function App() {
 		t.Fatalf("layout differs: object %+v vs class %+v", a, b)
 	}
 }
+
+// TestPrimaryButtonDisabledNeutral 覆盖批4:插件 PrimaryButton
+// disabled 变中性灰(disabledBg/disabledText 令牌),不保留实心底。
+func TestPrimaryButtonDisabledNeutral(t *testing.T) {
+	src := `
+import { Column, PrimaryButton } from "mygo/ui"
+export default function App() {
+  return (
+    <Column class="w-full h-full p-4 gap-2 bg-panel">
+      <PrimaryButton label="可用" onClick={() => {}}>可用</PrimaryButton>
+      <PrimaryButton label="禁用" disabled onClick={() => {}}>禁用</PrimaryButton>
+    </Column>
+  )
+}
+`
+	theme := ui.NewSignal(`{"panel":"#FFFFFF","solid":"#1B1B1E","solidHover":"#2E2E33","solidActive":"#000000","solidText":"#FFFFFF","disabledBg":"#F0F0F2","disabledText":"#5C5C64","controlBorder":"#8A8A92"}`)
+	app := New(Options{Source: src, ThemeSignal: theme})
+	defer app.Close()
+	tt := ui.NewTester(app.ViewFunc(), 300, 200)
+	defer tt.Close()
+	img := tt.Image()
+	count := func(r, g, b uint8) int {
+		n := 0
+		for y := 0; y < img.Bounds().Dy(); y++ {
+			for x := 0; x < img.Bounds().Dx(); x++ {
+				c := img.RGBAAt(x, y)
+				if c.R == r && c.G == g && c.B == b {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if n := count(0x1B, 0x1B, 0x1E); n < 200 {
+		t.Errorf("可用主按钮应有中性实心底像素,实际 %d", n)
+	}
+	if n := count(0xF0, 0xF0, 0xF2); n < 200 {
+		t.Errorf("禁用主按钮应变 disabledBg 灰底,实际像素 %d", n)
+	}
+}

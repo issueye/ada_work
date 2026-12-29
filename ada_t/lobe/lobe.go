@@ -258,7 +258,8 @@ func (t *Theme) Tokens(dark bool) Tokens { return *t.Config().Tokens(dark) }
 //	表面:dark、bg(侧栏/凹面)、panel(主区)、elevated(浮层)、fillHover(行悬停)、
 //	      fillSelected(行选中)、border(发丝线)、divider(分隔线)、
 //	      controlBorder/controlBorderHover(输入框等控件边界,比发丝线深);
-//	实心:solid/solidHover/solidActive/solidText(中性实心主按钮组,不用强调色);
+//	实心:solid/solidHover/solidActive/solidText(中性实心主按钮组,不用强调色),
+//	      disabledBg/disabledText(禁用态中性灰底+三级字,与宿主按钮同口径);
 //	文字:fg、muted、tertiary;
 //	强调:accent/accentHover(填充)、accentBg(淡底)、accentText(accent 上的前景)、
 //	      accentInk/accentInkHover/accentInkActive(强调色作文字/链接/图标时的可读档);
@@ -295,6 +296,8 @@ func (t *Theme) FlatTokens(dark bool) map[string]any {
 		"solidHover":         hexOf(tk.BgSolidHover),
 		"solidActive":        hexOf(tk.BgSolidActive),
 		"solidText":          hexOf(solidForeground(tk.BgSolid)),
+		"disabledBg":         hexOf(tk.BgContainerDisabled),
+		"disabledText":       hexOf(tk.TextTertiary),
 		"fillHover":          hexOf(tk.FillTertiary),
 		"fillSelected":       hexOf(tk.FillSecondary),
 		"border":             hexOf(tk.Border),

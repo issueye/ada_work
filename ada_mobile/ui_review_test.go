@@ -534,7 +534,7 @@ func TestMobileComposerFocusMultilineDraftAndOffline(t *testing.T) {
 		n := 0
 		img := tt.Image()
 		for y := int(inputEmpty.Bounds.Y) - 12; y <= int(inputEmpty.Bounds.Y); y++ {
-			if pixelRGB(img, 195, y) == "#2A211B" {
+			if pixelRGB(img, 195, y) == "#5E6AD2" {
 				n++
 			}
 		}
@@ -546,7 +546,7 @@ func TestMobileComposerFocusMultilineDraftAndOffline(t *testing.T) {
 		t.Fatal("点击后消息输入应获得焦点")
 	}
 	if afterRing := ringCount(); afterRing == 0 || afterRing == beforeRing {
-		t.Fatalf("聚焦时胶囊顶部边框应出现墨色描边：未聚焦 %d 像素，聚焦后 %d 像素", beforeRing, afterRing)
+		t.Fatalf("聚焦时胶囊顶部边框应出现靛蓝描边：未聚焦 %d 像素，聚焦后 %d 像素", beforeRing, afterRing)
 	}
 
 	// 普通回车插入换行，不触发发送。
@@ -636,8 +636,8 @@ func TestMobileComposerFocusMultilineDraftAndOffline(t *testing.T) {
 	}
 	settleUI(tt)
 	stopInfo, _ := tt.AccessByRole(ui.RoleButton, "停止")
-	if got := pixelRGB(tt.Image(), int(stopInfo.Bounds.X+7), int(stopInfo.Bounds.Y+stopInfo.Bounds.H/2)); got != "#B42318" {
-		t.Fatalf("停止按钮应稳定在实色警示红 #B42318，实际 %s", got)
+	if got := pixelRGB(tt.Image(), int(stopInfo.Bounds.X+7), int(stopInfo.Bounds.Y+stopInfo.Bounds.H/2)); got != "#C62F3B" {
+		t.Fatalf("停止按钮应稳定在实色警示红 #C62F3B，实际 %s", got)
 	}
 	shotUI(t, tt, "mobile-composer-streaming-draft.png")
 }

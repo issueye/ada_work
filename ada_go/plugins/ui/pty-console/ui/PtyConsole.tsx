@@ -1,6 +1,6 @@
 import { AlertDialog, Button, Column, Divider, For, Icon, Popover, PrimaryButton, Row, ScrollView, Show, Spacer, Text, TextInput, computed, createSignal, reactive, toast } from "mygo/ui"
 import { host, onEvent, useSignal } from "mygo/go"
-import { VtTerminal, estimateSize, VT_DEFAULT_BG } from './vt'
+import { VtTerminal, estimateSize, VT_DEFAULT_BG, VT_DIM_FG } from './vt'
 
 export default function PtyConsole(props: any) {
   const [themeRaw] = useSignal("theme")
@@ -280,9 +280,9 @@ export default function PtyConsole(props: any) {
   }
 
   function statusDot(s) {
-    if (s && s.running) return theme().successText || '#1f7a4d'
-    if (s && s.error !== '') return theme().errorText || '#c62f3b'
-    return theme().tertiary || '#9b9ba2'
+    if (s && s.running) return theme().successText
+    if (s && s.error !== '') return theme().errorText
+    return theme().tertiary
   }
 
   function currentKind() {
@@ -654,8 +654,8 @@ export default function PtyConsole(props: any) {
   }
 
   function sftpMsgColor() {
-    if (state.sftpMsgKind === 'ok') return theme().successText || '#1f7a4d'
-    if (state.sftpMsgKind === 'error') return theme().errorText || '#c62f3b'
+    if (state.sftpMsgKind === 'ok') return theme().successText
+    if (state.sftpMsgKind === 'error') return theme().errorText
     return theme().tertiary
   }
 
@@ -998,7 +998,7 @@ export default function PtyConsole(props: any) {
         <Row role="button" focusable label="新建会话" onClick={() => { newSession('') }} class="py-[5px] px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Icon name="plus" class="text-[14px] text-tertiary" /></Row>
         <Spacer />
         <Show when={state.winW >= 900}>
-          <Text class="text-[11px] text-tertiary">未读输出以圆点提示 · 重命名在 ··· 菜单</Text>
+          <Text class="text-[12px] text-tertiary">未读输出以圆点提示 · 重命名在 ··· 菜单</Text>
         </Show>
       </Row>
       <Show when={state.searchOpen}>
@@ -1020,7 +1020,7 @@ export default function PtyConsole(props: any) {
           <ScrollView scrollKey={outputScrollKey()} followEnd class="grow min-h-0">
             <Column class="gap-0">
               <Show when={outputHint() !== ''}>
-                <Text class="text-[12px] text-[#9b9ba2]">{outputHint()}</Text>
+                <Text class="text-[12px]" style={{ color: VT_DIM_FG }}>{outputHint()}</Text>
               </Show>
               <For each={lines()} key={(line) => line.key}>
                 {(line) => (
@@ -1049,7 +1049,7 @@ export default function PtyConsole(props: any) {
             <Button onClick={sftpReload}>加载</Button>
           </Row>
           <Show when={state.sftpMsg !== ''}>
-            <Text class="text-[11px]" style={{ color: sftpMsgColor() }}>{state.sftpMsg}</Text>
+            <Text class="text-[12px]" style={{ color: sftpMsgColor() }}>{state.sftpMsg}</Text>
           </Show>
           <ScrollView class="max-h-[180px] min-h-0">
             <Column class="gap-0.5">
@@ -1062,7 +1062,7 @@ export default function PtyConsole(props: any) {
                 <Icon name={e.isDir ? 'folder' : 'file'} class={() => "text-[13px]" + ((e.isDir) ? " text-accent-ink" : " text-tertiary")} />
                 <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{e.name}</Text>
                 <Show when={!e.isDir}>
-                  <Text class="text-[11px] text-tertiary">{formatBytes(e.size)}</Text>
+                  <Text class="text-[12px] text-tertiary">{formatBytes(e.size)}</Text>
                 </Show>
               </Row>
                 )}
@@ -1076,7 +1076,7 @@ export default function PtyConsole(props: any) {
               <Row class="w-[7px] h-[7px] rounded bg-accent-ink" />
             </Show>
             <Show when={sftpDirty()}>
-              <Text class="text-[11px] text-tertiary">未保存</Text>
+              <Text class="text-[12px] text-tertiary">未保存</Text>
             </Show>
           </Row>
           <ScrollView class="grow min-h-0">
@@ -1084,7 +1084,7 @@ export default function PtyConsole(props: any) {
               <For each={state.sftpLines} key={(line) => line.n}>
                 {(line) => (
                   <Row class="gap-1.5 items-center">
-                <Text class="text-[11px] w-[28px] text-tertiary">{line.n}</Text>
+                <Text class="text-[12px] w-[28px] text-tertiary">{line.n}</Text>
                 <TextInput placeholder=" " value={line.text} onChange={(v) => { line.text = v }} class="grow" />
                 <Row role="button" focusable label={'删除第 ' + line.n + ' 行'} onClick={() => { sftpRemoveLine(line) }} class="py-0.5 px-1 rounded cursor-pointer hover:bg-fill-hover"><Icon name="x" class="text-[12px] text-tertiary" /></Row>
               </Row>
@@ -1132,9 +1132,9 @@ export default function PtyConsole(props: any) {
         <Row role="button" focusable label="Ctrl+D" onClick={ctrlD} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+D</Text></Row>
       </Row>
       <Row class="gap-2 items-center">
-        <Text class="text-[11px] truncate grow basis-0 min-w-0 text-tertiary">{statusBarLeft()}</Text>
+        <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{statusBarLeft()}</Text>
         <Show when={state.winW >= 900}>
-          <Text class="text-[11px] text-tertiary">搜索/复制/清空/重启/关闭收进 ··· 菜单</Text>
+          <Text class="text-[12px] text-tertiary">搜索/复制/清空/重启/关闭收进 ··· 菜单</Text>
         </Show>
       </Row>
       <AlertDialog title={closeDialogTitle()} message="将结束该会话中正在运行的程序。关闭后进程和未保存的输出都不可恢复。" buttons="取消,关闭终端" open={state.confirmClose} onChange={(v) => { state.confirmClose = v }} onAction={closeConfirmed} />

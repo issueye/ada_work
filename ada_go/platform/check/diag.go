@@ -155,6 +155,7 @@ func Diagnose(m *plugin.Manifest) (problems, warnings []string) {
 	// ui 作者面:旧语法/裸 import/组件缺失在 check 期就报错,
 	// 不等打包或装载。问题统一以 "UI " 开头(ada pack 按此过滤)。
 	problems = append(problems, ui.problems...)
+	warnings = append(warnings, ui.warnings...)
 
 	// ui.capabilities:组件经 host.dispatch("host.方法") 调的宿主
 	// 服务必须在 ui 段声明,否则桌面宿主拒绝。
@@ -201,6 +202,7 @@ type sourceScan struct {
 	usesNet       bool
 	dynamicInvoke bool
 	problems      []string // UI 作者面问题(以 "UI " 开头)
+	warnings      []string // UI 守卫提示(字号下限等,不拦截)
 }
 
 var (
@@ -322,6 +324,11 @@ func scanUISources(m *plugin.Manifest) sourceScan {
 		for _, match := range uiHostCallPattern.FindAllStringSubmatch(src, -1) {
 			scan.hostCalls[match[1]] = true
 		}
+		// 视觉/无障碍守卫:圆角/阴影拦截、onClick 无 role 拦截、
+		// 字号下限提示(见 ui_guard.go,含豁免机制)。
+		guardProblems, guardWarnings := guardUISource(rel, src)
+		scan.problems = append(scan.problems, guardProblems...)
+		scan.warnings = append(scan.warnings, guardWarnings...)
 		for _, legacy := range uiLegacyPatterns {
 			if strings.Contains(src, legacy.marker) {
 				scan.problems = append(scan.problems, fmt.Sprintf(
@@ -378,6 +385,7 @@ func scanUISources(m *plugin.Manifest) sourceScan {
 		}
 	}
 	sort.Strings(scan.problems)
+	sort.Strings(scan.warnings)
 	return scan
 }
 

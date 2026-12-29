@@ -908,19 +908,32 @@ func (s *session) mountText(props *engine.Object, propsVal, childrenVal engine.V
 // primaryButtonAttr 是插件 PrimaryButton 的宿主同口径外观:
 // 中性实心(solid/solidHover/solidActive/solidText 令牌,与宿主
 // rkit BtnPrimary 的 BgSolid 组一致),不再直通 mygo 原生
-// PrimaryButton 的强调色实心。令牌经主题信号动态解析,皮肤/
-// 明暗切换跟随;无宿主令牌时回退 Palette.Inverse 组。
+// PrimaryButton 的强调色实心;disabled 变中性灰(disabledBg 底+
+// disabledText 字+controlBorder 边,与宿主禁用按钮同口径),不靠
+// 整体降透明度。令牌经主题信号动态解析,皮肤/明暗切换跟随;
+// 无宿主令牌时回退 Palette 组。
 func (s *session) primaryButtonAttr() style.Attr {
 	return style.Dynamic(func() style.Attr {
 		solid, _ := s.app.resolveSemanticColor("solid")
 		hover, _ := s.app.resolveSemanticColor("solid-hover")
 		active, _ := s.app.resolveSemanticColor("solid-active")
 		fg, _ := s.app.resolveSemanticColor("solid-text")
+		disabledBg, _ := s.app.resolveSemanticColor("disabled-bg")
+		disabledFg, _ := s.app.resolveSemanticColor("disabled-text")
+		disabledBorder, _ := s.app.resolveSemanticColor("control-border")
 		return style.Of(
 			style.Background(solid), style.TextColor(fg),
 			style.BorderWidth(0),
 			style.Hover(style.Background(hover)),
 			style.Pressed(style.Background(active)),
+			// Opacity(2) 预补偿框架 disabled 自动半透明(与 0.5
+			// 相乘回 1;宿主关自动变暗时钳到 1,不溢出),使禁用
+			// 灰底/字色按令牌原值呈现而非再淡一层。
+			style.Disabled(
+				style.Opacity(2),
+				style.Background(disabledBg), style.TextColor(disabledFg),
+				style.BorderWidth(1), style.BorderColor(disabledBorder),
+			),
 		)
 	})
 }
