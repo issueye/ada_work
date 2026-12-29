@@ -62,7 +62,7 @@ type RobotPolicyPlugin struct {
 // 顺序。真实登记表由 RobotPolicyStatusFor 合并声明现算,
 // 本表只保证旧 preset/旧 plugins/旧 agent 下三件缺失仍明示。
 var RobotPolicyPlugins = []RobotPolicyPlugin{
-	{ID: RobotDispatchPluginID, Group: RobotModeDegradationGroup, Name: "机器人派发", Loss: "快速派发纪律注入与转后台软提醒", Order: 10},
+	{ID: RobotDispatchPluginID, Group: RobotModeDegradationGroup, Name: "机器人派发", Loss: "快速派发纪律注入、转后台软提醒与模型分工提示", Order: 10},
 	{ID: RobotToolFacePluginID, Group: RobotModeDegradationGroup, Name: "机器人工具面", Loss: "主轮工具面收窄与 declare_short_task 展开", Order: 20},
 	{ID: CompletionAuditPluginID, Group: RobotModeDegradationGroup, Name: "回合核对", Loss: "回合完成核对小结【完成核对】", Order: 30},
 }

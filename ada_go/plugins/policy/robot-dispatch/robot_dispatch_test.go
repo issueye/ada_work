@@ -540,3 +540,51 @@ func TestObserveToolStepDedupKey(t *testing.T) {
 		t.Fatalf("同键去重、跨步复用照常计应为 3 步: %s", txt)
 	}
 }
+
+// 模型分工提示(下沉批A1):env 配置时机器人主轮尾部带【模型分工】,
+// 文案与原宿主 preamble 逐字一致;未配置不注入;AGENT 轮不注入;
+// 关 injectGuidance 不连带关分工(配置事实独立于纪律开关)。
+func TestModelRolesFromEnv(t *testing.T) {
+	t.Setenv(control.BotEnvPlannerModel, "strong")
+	t.Setenv(control.BotEnvExecutorModel, "fast")
+	app, _ := mountDispatch(t, nil, []control.SessionInfo{
+		{ID: "s-robot", ExecMode: control.ExecModeRobot},
+		{ID: "s-agent", ExecMode: control.ExecModeAgent},
+	}, true)
+	tail := lastMessageText(emitWaterfallRequest(t, app, "s-robot", "t1"))
+	want := "【模型分工】规划/审查类子任务用 subagent role=\"planner\"(模型 strong);" +
+		"批量执行类子任务用 subagent agent=\"execute\" role=\"executor\"(模型 fast;executor 是 role 不是档案名)。" +
+		"主会话负责理解、规划与收敛汇报,不要把批量执行堆在主上下文;汇报会按模型汇总用量。"
+	if !strings.Contains(tail, want) {
+		t.Fatalf("机器人主轮应带模型分工提示:\n%s", tail)
+	}
+	if got := lastMessageText(emitWaterfallRequest(t, app, "s-agent", "t2")); strings.Contains(got, "【模型分工】") {
+		t.Fatalf("AGENT 轮不应带模型分工提示:%s", got)
+	}
+	// 关纪律仍带分工。
+	app2, _ := mountDispatch(t, map[string]any{"injectGuidance": false}, []control.SessionInfo{
+		{ID: "s-robot", ExecMode: control.ExecModeRobot},
+	}, true)
+	tail2 := lastMessageText(emitWaterfallRequest(t, app2, "s-robot", "t1"))
+	if strings.Contains(tail2, "快速派发纪律") || !strings.Contains(tail2, want) {
+		t.Fatalf("关 injectGuidance 应只关纪律不关分工:%s", tail2)
+	}
+}
+
+func TestModelRolesUnsetAndPartial(t *testing.T) {
+	if got := modelRolesText("", ""); got != "" {
+		t.Fatalf("未配置分工应为空:%q", got)
+	}
+	if got := modelRolesText(" strong ", ""); !strings.Contains(got, `role="planner"(模型 strong)`) ||
+		strings.Contains(got, "executor") {
+		t.Fatalf("只配规划模型应只带规划段:%q", got)
+	}
+	t.Setenv(control.BotEnvPlannerModel, "")
+	t.Setenv(control.BotEnvExecutorModel, "")
+	app, _ := mountDispatch(t, nil, []control.SessionInfo{
+		{ID: "s-robot", ExecMode: control.ExecModeRobot},
+	}, true)
+	if tail := lastMessageText(emitWaterfallRequest(t, app, "s-robot", "t1")); strings.Contains(tail, "【模型分工】") {
+		t.Fatalf("未配置分工不应注入:%s", tail)
+	}
+}

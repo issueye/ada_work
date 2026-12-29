@@ -5,14 +5,9 @@ import (
 	"testing"
 )
 
-func TestModelRolesPreambleAndReport(t *testing.T) {
-	if modelRolesPreamble(&Bot{}) != "" {
-		t.Fatal("未配置分工应为空")
-	}
-	pre := modelRolesPreamble(&Bot{PlannerModel: "strong", ExecutorModel: "fast"})
-	if !strings.Contains(pre, `role="planner"`) || !strings.Contains(pre, "fast") {
-		t.Fatalf("preamble: %s", pre)
-	}
+// 分工提示文本下沉 robot-dispatch 后宿主只守用量汇总与实例键;
+// 提示注入的等价/降级三态在插件测试与降级登记测试里守。
+func TestModelRolesReport(t *testing.T) {
 	s := &Session{Usage: &Usage{Model: "strong", InputTokens: 100, OutputTokens: 10, CacheRead: 80}}
 	m := &Message{Tools: []*ToolCall{{Name: "subagent", State: ToolDone,
 		Details: `{"subagent":{"model":"fast","role":"executor","usage":{"inputTokens":50,"outputTokens":5}}}`}}}

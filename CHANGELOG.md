@@ -7,6 +7,10 @@
 
 ## 未发布
 
+### 下沉批A：模型分工/轮内软注入/工具纪律继续下沉 agent 插件
+
+- **模型分工提示并入 `policy/robot-dispatch`（A1）**：原宿主 preamble 的【模型分工】段删除，改由插件读既有 env（`ADA_BOT_PLANNER_MODEL`/`ADA_BOT_EXECUTOR_MODEL`，零新契约）在机器人主轮请求尾注入，文案逐字不变；未配置不注入，关 `injectGuidance` 不连带关分工，消费/收尾豁免轮不注入。降级登记 loss 扩为「快速派发纪律注入、转后台软提醒与模型分工提示」（清单自声明与宿主种子同步），插件缺失时明示失去分工提示、role 选模型不受影响。preset 分档不变（`rpc-release`/`examples/rpc` 已启用 robot-dispatch）。
+
 ### 机器人主轮三插件评审等价收尾（批3）：豁免轮、declare 泄漏与完成核对折算
 
 - **消费轮/收尾轮豁免**：`robot-dispatch` 纪律与转后台软闸此前扩大到信箱消费轮（prompt 明说不要为汇报开新任务）与到限收尾轮（明说不要调 subagent），与宿主 prompt 互相矛盾；现识别两类宿主标记轮豁免纪律注入与步数计。模式判定改 Meta 优先（含子代理/任务会话否决）、control 缺席/失败判未知不缓存并逐轮 warn 重试，不再首次失败整轮静默无纪律；去重键 `callID+stepID`，未知工具猜名调用也广播 `tools/result` 计步；软闸无定时器、只在下次 `llm/request` 组装时评估已明示文档。

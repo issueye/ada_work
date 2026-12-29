@@ -123,13 +123,14 @@ type preambleSection struct {
 }
 
 // turnPreambleSections 是 preamble 的唯一注册表:编排、记忆恢复、
-// 待消费上下文,机器人模式再加契约/工作台/验证闭环/模型分工/
+// 待消费上下文,机器人模式再加契约/工作台/验证闭环/
 // 任务图,配了单轮预算再加预算段(不分模式)。桌面/重新生成/
 // 网关/续跑共用同一份,口径不可能分叉;摘要轮整表跳过
 // (SkipPreamble 显式参数)。
 //
 // 分隔与重构前逐字一致:顶层段之间空一行;机器人段内契约后
-// 工作台换一行,验证/分工/任务图/预算自带前导换行。
+// 工作台换一行,验证/任务图/预算自带前导换行。模型分工提示已
+// 下沉 policy/robot-dispatch(env 输入,请求尾注入),不在此拼。
 var turnPreambleSections = []preambleSection{
 	{Name: "orch", Sep: "\n\n", Build: func(c *TurnContext) string {
 		return c.App.orchPreamble(c.Session)
@@ -198,12 +199,6 @@ var turnPreambleSections = []preambleSection{
 			ws = c.App.EffectiveWorkspace(c.Bot)
 		}
 		return validationPreamble(ws)
-	}},
-	{Name: "modelRoles", Build: func(c *TurnContext) string {
-		if c.Brief() == nil {
-			return ""
-		}
-		return modelRolesPreamble(c.Bot)
 	}},
 	// 任务图:静态口径 + 本会话合并图现状与调度建议(批 E),
 	// 下一轮模型直接知道哪些已完成勿重派/失败待续/被阻塞。

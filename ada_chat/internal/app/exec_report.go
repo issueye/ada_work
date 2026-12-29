@@ -74,7 +74,7 @@ func robotPreambleFor(st RobotPolicyStatus) string {
 			"若工具面未收窄或没有 declare_short_task,不要调用不存在的工具,短任务直做前在正文说明为什么短、还剩几步;")
 	}
 	if st.Dispatch == RobotPolicyMissing {
-		sb.WriteString("派发纪律插件 robot-dispatch 未装载/已停用:本轮没有快速派发纪律注入与转后台软提醒," +
+		sb.WriteString("派发纪律插件 robot-dispatch 未装载/已停用:本轮没有快速派发纪律注入、转后台软提醒与模型分工提示," +
 			"靠自觉遵守上面的派发纪律、不要在主轮长跑占着会话;")
 	}
 	if st.CompletionAudit == RobotPolicyMissing {

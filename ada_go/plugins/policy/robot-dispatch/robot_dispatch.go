@@ -1,6 +1,6 @@
 // Package robotdispatch 是机器人主轮快速派发与转后台软闸 policy 插件：
 // 按会话模式投影识别机器人模式主轮（主会话/旁聊，非编排任务会话、非子代理），
-// 向模型请求尾部注入快速派发纪律；主轮自己跑的工具步数/时长超软阈值时，
+// 向模型请求尾部注入快速派发纪律与模型分工提示（env 输入）；主轮自己跑的工具步数/时长超软阈值时，
 // 注入「转后台」软提醒并经 control/update（context/injected）上报宿主展示。
 //
 // 定位约束（AGENTS 红线 3 与 policy 软预算口径）：
@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -116,6 +117,31 @@ const dispatchGuidanceFaceMissing = "主轮工具面未收窄(robot-tool-face �
 
 // dispatchGuidance 是 face 在场形态(与下沉前逐字一致)。
 const dispatchGuidance = dispatchGuidanceHead + dispatchGuidanceFacePresent
+
+// modelRolesText 是模型分工提示(下沉批A1):规划/审查与批量执行
+// 子任务各带 role 派发,宿主按 role 选模型。输入零新契约——分工
+// 模型本就经 ADA_BOT_PLANNER_MODEL/ADA_BOT_EXECUTOR_MODEL 环境
+// 变量注入 agent 进程(seam/control 词表,实例键含分工、换分工
+// 换进程),插件 apply 时读一次。文案与原宿主 modelRolesPreamble
+// 逐字一致(只去掉 preamble 段自带的前导换行);未配置返回空,
+// 单模型行为不变。独立于 injectGuidance:关派发纪律不连带关
+// 分工提示,分工是配置事实不是纪律。
+func modelRolesText(planner, executor string) string {
+	planner = strings.TrimSpace(planner)
+	executor = strings.TrimSpace(executor)
+	if planner == "" && executor == "" {
+		return ""
+	}
+	var parts []string
+	if planner != "" {
+		parts = append(parts, "规划/审查类子任务用 subagent role=\"planner\"(模型 "+planner+")")
+	}
+	if executor != "" {
+		parts = append(parts, "批量执行类子任务用 subagent agent=\"execute\" role=\"executor\"(模型 "+executor+";executor 是 role 不是档案名)")
+	}
+	return "【模型分工】" + strings.Join(parts, ";") +
+		"。主会话负责理解、规划与收敛汇报,不要把批量执行堆在主上下文;汇报会按模型汇总用量。"
+}
 
 func (c config) gateSummary() string {
 	var parts []string
@@ -364,6 +390,9 @@ type turnState struct {
 type tracker struct {
 	mu    sync.Mutex
 	conf  config
+	// modelRoles 是模型分工提示全文(apply 时按 env 现算,进程内
+	// 固定);空表示未配置分工,不注入。
+	modelRoles string
 	now   func() time.Time
 	turns map[turnKey]*turnState
 	order []turnKey
@@ -484,6 +513,9 @@ func (t *tracker) prepareRequest(sessionID, turnID string, facePresent bool) str
 	if t.conf.guidanceEnabled() {
 		parts = append(parts, t.conf.guidanceText(facePresent))
 	}
+	if t.modelRoles != "" {
+		parts = append(parts, t.modelRoles)
+	}
 	parts = append(parts, st.texts...)
 	t.mu.Unlock()
 
@@ -543,6 +575,9 @@ func Plugin() contract.Plugin {
 		}
 		conf := raw.normalize()
 		tr := newTracker(conf, nil)
+		tr.modelRoles = modelRolesText(
+			os.Getenv(control.BotEnvPlannerModel),
+			os.Getenv(control.BotEnvExecutorModel))
 		modes := &modeCache{entries: map[string]modeEntry{}}
 		tr.onRemind = func(sessionID, turnID, text string) {
 			data, err := json.Marshal(control.ContextInjected{Source: reminderSourceLabel, Text: text})

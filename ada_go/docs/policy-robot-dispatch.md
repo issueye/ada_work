@@ -77,6 +77,17 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
   组装工具面）；只停用 face 时纪律与转后台提醒明示「工具面未收窄、没有
   `declare_short_task`、不要调用不存在的工具」，短任务直做改走正文说明，
   不宣称不存在的收窄面。
+- **模型分工提示**（下沉批A1）：机器人配了规划/审查或执行分工模型时，
+  尾部文本在纪律之后带【模型分工】段（规划/审查带 `role="planner"`、
+  批量执行带 `agent="execute" role="executor"`，文案与原宿主
+  `modelRolesPreamble` 逐字一致）。输入零新契约：分工模型本就经
+  `ADA_BOT_PLANNER_MODEL`/`ADA_BOT_EXECUTOR_MODEL` env 注入 agent
+  进程（实例键含分工、换分工换进程），插件 apply 时读一次；未配置
+  不注入、单模型行为不变。独立于 `injectGuidance`（关纪律不连带关
+  分工）；豁免轮（消费/收尾）不注入，与原宿主只挂接活轮 preamble
+  同口径。宿主保留分工配置校验、role 归一、按 role 选模型与按模型
+  用量汇总；插件缺失/停用时降级明示失去模型分工提示（role 选模型
+  本身不受影响）。
 - **转后台软提醒**：本轮已触发的提醒按触发顺序随尾部文本一并带上，保证后续步仍能
   读到；提醒文本点名当前已跑非子代理工具数与已用秒数，不留「剩余只是收尾/验证就
   直接收尾」台阶，要求立即派发（`subagent async=true`）或先调 `declare_short_task`
@@ -141,7 +152,7 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
 
 ## 6. 与宿主（`ada_chat`）的分工
 
-- **移出宿主**：`robotDispatchDiscipline` 常量及其在 `sendToBot` 的拼尾、
+- **移出宿主**：`robotDispatchDiscipline` 常量及其在 `sendToBot` 的拼尾、模型分工 preamble 段（`modelRolesPreamble`，下沉批A1）、
   `robotTurnBackgroundAfter`/`robotTurnBackgroundSteps`、定时器
   `armRobotTurnBackground*`、`maybeBackgroundRobotTurn*`、`nonSubagentToolCount`、
   `robotTurnElapsed` 与 `BotTool` 内的步数软闸调用。
@@ -162,4 +173,4 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
   `agent-release` / `agent-real-release` 不含 `agent-control` 服务，不默认装载；
   其它 host 若自行通过 `agent-control` 声明 `execMode`，可在 preset 中显式启用。
 
-- **降级登记（下沉批0）**：本插件在清单 `degradation` 段自声明（`group:"robot-mode"`、`loss:"快速派发纪律注入与转后台软提醒"`、`order:10`），宿主登记表由 preset 清单声明 + Caps 声明合并现算，不再写死三件；旧 preset/旧 plugins/旧 agent 无声明时宿主种子兜底，缺失/停用/旧 preset 明示行为与批2 等价。新 policy 插件只需清单登记 + preset 分档启用即可进明示。
+- **降级登记（下沉批0）**：本插件在清单 `degradation` 段自声明（`group:"robot-mode"`、`loss:"快速派发纪律注入、转后台软提醒与模型分工提示"`、`order:10`），宿主登记表由 preset 清单声明 + Caps 声明合并现算，不再写死三件；旧 preset/旧 plugins/旧 agent 无声明时宿主种子兜底，缺失/停用/旧 preset 明示行为与批2 等价。新 policy 插件只需清单登记 + preset 分档启用即可进明示。

@@ -7,6 +7,12 @@ import (
 	"strings"
 )
 
+// 模型分工提示文本已下沉 policy/robot-dispatch(下沉批A1):分工
+// 模型经 ADA_BOT_PLANNER_MODEL/ADA_BOT_EXECUTOR_MODEL env 本就
+// 在 agent 进程内,插件在机器人主轮请求尾注入,宿主 preamble 不
+// 再拼。宿主保留:分工配置校验、role 归一与按模型用量汇总
+// (状态/展示真相)。
+
 // NormalizeSubagentRole 归一 subagent 分工角色:大小写/空白不敏感,
 // 只认 planner/executor;空表示未指定,非法返回空且 ok=false,
 // 调用方明示不静默当未指定。
@@ -18,29 +24,6 @@ func NormalizeSubagentRole(role string) (string, bool) {
 		return strings.ToLower(strings.TrimSpace(role)), true
 	}
 	return "", false
-}
-
-// modelRolesPreamble 在机器人配了分工模型时注入:规划/审查子任务
-// 带 role=planner、批量执行带 role=executor,宿主按 role 选模型;
-// 未配置返回空,单模型行为不变。
-func modelRolesPreamble(b *Bot) string {
-	if b == nil {
-		return ""
-	}
-	planner := strings.TrimSpace(b.PlannerModel)
-	executor := strings.TrimSpace(b.ExecutorModel)
-	if planner == "" && executor == "" {
-		return ""
-	}
-	var parts []string
-	if planner != "" {
-		parts = append(parts, "规划/审查类子任务用 subagent role=\"planner\"(模型 "+planner+")")
-	}
-	if executor != "" {
-		parts = append(parts, "批量执行类子任务用 subagent agent=\"execute\" role=\"executor\"(模型 "+executor+";executor 是 role 不是档案名)")
-	}
-	return "\n【模型分工】" + strings.Join(parts, ";") +
-		"。主会话负责理解、规划与收敛汇报,不要把批量执行堆在主上下文;汇报会按模型汇总用量。"
 }
 
 // validateBotModel 校验一个机器人模型字段:空=跟随,放行;当前

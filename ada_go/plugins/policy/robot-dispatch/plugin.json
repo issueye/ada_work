@@ -12,7 +12,7 @@
   "degradation": {
     "group": "robot-mode",
     "name": "机器人派发",
-    "loss": "快速派发纪律注入与转后台软提醒",
+    "loss": "快速派发纪律注入、转后台软提醒与模型分工提示",
     "order": 10
   }
 }
