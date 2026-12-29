@@ -42,6 +42,9 @@ const (
 	CompletionAuditPluginID = "completion-audit"
 	ToolDisciplinePluginID  = "tool-discipline"
 	TurnBudgetPluginID      = "turn-budget"
+	// PlanPluginID 是 core/plan(下沉批C 尾注入迁入后登记):
+	// 缺失时不只没 plan 工具,当前计划也不再注入请求。
+	PlanPluginID = "plan"
 )
 
 // RobotModeDegradationGroup 是机器人模式降级组名:清单
@@ -69,6 +72,7 @@ var RobotPolicyPlugins = []RobotPolicyPlugin{
 	{ID: CompletionAuditPluginID, Group: RobotModeDegradationGroup, Name: "回合核对", Loss: "回合完成核对小结【完成核对】、同类失败换策略提示与续跑快照", Order: 30},
 	{ID: ToolDisciplinePluginID, Group: RobotModeDegradationGroup, Name: "工具纪律", Loss: "工具纪律注入(机器人/AGENT 主轮与子代理按模式分流)", Order: 40},
 	{ID: TurnBudgetPluginID, Group: RobotModeDegradationGroup, Name: "单轮预算", Loss: "单轮预算分档软反馈与预算口径注入(80%/100%/200%)", Order: 50},
+	{ID: PlanPluginID, Group: RobotModeDegradationGroup, Name: "会话计划", Loss: "plan_set/plan_update/plan_show/brief_amend 工具与当前计划尾注入", Order: 60},
 }
 
 // IsRobotPolicySeed 报告 id 是否旧组合种子件之一(展示分类
@@ -106,7 +110,7 @@ type RobotPolicyEntry struct {
 // 来源:"caps"=运行中进程实际报告;"preset"=进程未报告,按
 // preset 文件与停用意图预测;"unknown"=无从核对。Entries 是
 // 数据驱动登记表全集(明示顺序);Dispatch/ToolFace/
-// CompletionAudit/ToolDiscipline/TurnBudget 是种子件的投影——它们各有专属 preamble
+// CompletionAudit/ToolDiscipline/TurnBudget/Plan 是种子件的投影——它们各有专属 preamble
 // 文案,单独留字段,值恒与 Entries 同步(手工构造的旧测试
 // 只填三字段时 Entries 为空,各方法回退种子表折算)。
 type RobotPolicyStatus struct {
@@ -115,6 +119,7 @@ type RobotPolicyStatus struct {
 	CompletionAudit RobotPolicyState
 	ToolDiscipline  RobotPolicyState
 	TurnBudget      RobotPolicyState
+	Plan            RobotPolicyState
 	Entries         []RobotPolicyEntry
 	Source          string
 }
@@ -143,6 +148,8 @@ func (s RobotPolicyStatus) legacyStateOf(id string) RobotPolicyState {
 		return s.ToolDiscipline
 	case TurnBudgetPluginID:
 		return s.TurnBudget
+	case PlanPluginID:
+		return s.Plan
 	}
 	return RobotPolicyUnknown
 }
@@ -328,6 +335,8 @@ func (s *RobotPolicyStatus) syncSeedFields() {
 			s.ToolDiscipline = e.State
 		case TurnBudgetPluginID:
 			s.TurnBudget = e.State
+		case PlanPluginID:
+			s.Plan = e.State
 		}
 	}
 }

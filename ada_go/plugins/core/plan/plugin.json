@@ -12,5 +12,16 @@
   "host": [
     "plan",
     "brief"
-  ]
+  ],
+  "events": {
+    "waterfall": [
+      "llm/request"
+    ]
+  },
+  "degradation": {
+    "group": "robot-mode",
+    "name": "会话计划",
+    "loss": "plan_set/plan_update/plan_show/brief_amend 工具与当前计划尾注入",
+    "order": 60
+  }
 }

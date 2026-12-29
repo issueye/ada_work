@@ -365,6 +365,8 @@ func (t *tracker) forget(sessionID, turnID string) {
 	t.mu.Unlock()
 }
 
+// latestPlan 取最新可信计划:Source 校验走 seam/plan 共享
+// helper(下沉批C 三处读取合一),伪造来源不进核对。
 func latestPlan(sess session.Session) *planseam.Plan {
 	if sess == nil {
 		return nil
@@ -373,19 +375,11 @@ func latestPlan(sess session.Session) *planseam.Plan {
 	if err != nil {
 		return nil
 	}
-	var latest *planseam.Plan
-	for _, ev := range evs {
-		// 计划真相只认 bridge/plan 写入(seam 契约:消费端验 Type
-		// 同时验 Source);空 Source/伪造来源事件不进核对。
-		if ev.Type != planseam.EventUpdated || ev.Source != planseam.EventSource {
-			continue
-		}
-		if p, err := planseam.Decode(ev.Data); err == nil {
-			pp := p
-			latest = &pp
-		}
+	p, ok := planseam.Latest(evs)
+	if !ok {
+		return nil
 	}
-	return latest
+	return &p
 }
 
 // activeBriefIDs 返回任务契约当前活动条目 id 集合(大写归一)。

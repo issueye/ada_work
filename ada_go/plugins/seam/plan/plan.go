@@ -1,7 +1,7 @@
 // Package plan 是会话级计划的契约:步骤、状态、优先级、事件名与文本渲染。
 //
 // 计划不是内存状态:每次变更写成 session 事件(EventUpdated),因此
-// fork/resume/replay 都能恢复;agent-loop 在请求里注入最新计划,宿主通过
+// fork/resume/replay 都能恢复;core/plan 插件经 llm/request 把最新计划尾注入请求(下沉批C),宿主通过
 // control.Update{Kind:EventUpdated} 更新任务面板。
 package plan
 

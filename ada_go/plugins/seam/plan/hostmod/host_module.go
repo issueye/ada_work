@@ -136,23 +136,14 @@ func planSession(ctx context.Context) (session.Session, error) {
 	return sess, nil
 }
 
-// latest 从会话历史倒序取最后一条计划事件。
+// latest 取会话最新计划:Source 校验与倒序扫描走 seam/plan
+// 共享 helper(安全闸不下放,下沉批C),本文件不自写判定。
 func latest(sess session.Session) (plan.Plan, bool) {
 	events, err := sess.Events(0, 0)
 	if err != nil {
 		return plan.Plan{}, false
 	}
-	for i := len(events) - 1; i >= 0; i-- {
-		// 只认宿主实现写的计划事件:同名伪造(Source 不是
-		// bridge/plan)不进计划真相。
-		if events[i].Type != plan.EventUpdated || events[i].Source != plan.EventSource {
-			continue
-		}
-		if p, derr := plan.Decode(events[i].Data); derr == nil {
-			return p, true
-		}
-	}
-	return plan.Plan{}, false
+	return plan.Latest(events)
 }
 
 func appendPlan(sess session.Session, p plan.Plan) error {

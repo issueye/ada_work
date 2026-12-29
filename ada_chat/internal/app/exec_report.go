@@ -85,6 +85,10 @@ func robotPreambleFor(st RobotPolicyStatus) string {
 		sb.WriteString("单轮预算插件 turn-budget 未装载/已停用:本轮没有预算口径与 80%/100%/200% 分档收敛提示注入," +
 			"靠自觉控制步数与探索范围,接近预算先落盘阶段结论;里程碑仍由宿主记录;")
 	}
+	if st.Plan == RobotPolicyMissing {
+		sb.WriteString("会话计划插件 plan 未装载/已停用:没有 plan_set/plan_update/plan_show/brief_amend 工具," +
+			"当前计划也不会注入请求,不要调用不存在的工具;靠正文列步骤与证据推进,契约修订无法落盘时在汇报明示;")
+	}
 	if st.CompletionAudit == RobotPolicyMissing {
 		sb.WriteString("完成核对插件 completion-audit 未装载/已停用:收尾不会自动附加【完成核对】小结," +
 			"汇报时自己逐项核对改动/验证/未完成,不要假设系统会补;")

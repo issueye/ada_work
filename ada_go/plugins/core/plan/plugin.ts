@@ -1,16 +1,24 @@
 // plan:会话级计划(TypeScript 主实现)。
 //
 // 计划不存内存:每次变更由 ada:plan 写成 `plugin:plan/updated` session 事件,
-// 因此 fork/resume/replay 都能恢复;agent-loop 在下一轮请求里注入最新计划,
-// 宿主把 plan/updated 事件映射成任务面板更新。
+// 因此 fork/resume/replay 都能恢复;本插件经 llm/request waterfall 把最新
+// 计划尾注入下一次请求(下沉批C,原 agent-loop render 尾段迁入,循环不再
+// 认 plan 事件),宿主把 plan/updated 事件映射成任务面板更新。
 //
-// 本脚本只负责:工具参数校验、状态/优先级补全与模型可读文本。
-// 落盘格式、Normalize 与事件写入由宿主的 ada:plan 负责(同一份 seam/plan 语义)。
+// 本脚本只负责:工具参数校验、状态/优先级补全、模型可读文本与尾注入。
+// 落盘格式、Normalize、事件写入与 Source 校验由宿主的 ada:plan 负责
+// (同一份 seam/plan 语义;安全闸不下放,本脚本不接触事件流,
+// get() 读到的恒是宿主验过来源的最新计划)。
 
 import { get, set, update } from "ada:plan"
 import { amendBrief } from "ada:brief"
 import { errText, ok, fail } from "ada:tool"
 
+// llm/request 优先级:登记表 seam/llm RequestPriorities 的 plan 条目
+// (单一登记处,值由 catalog 守卫测试对账,不要在本文件改数)。
+const LLM_REQUEST_PRIORITY = 125
+
+const PLAN_MARK = "【系统注入·当前计划】"
 const SET_TOOL = "plan_set"
 const UPDATE_TOOL = "plan_update"
 const SHOW_TOOL = "plan_show"
@@ -19,7 +27,9 @@ const AMEND_TOOL = "brief_amend"
 const STATUSES = ["pending", "in_progress", "blocked", "completed"]
 
 type Ctx = {
+  log?: (msg: string) => void
   tool: (spec: any, handler: (args: any) => any) => void
+  waterfall?: (event: string, handler: (input: any, next: (v: any) => any) => any, priorityOrOptions?: number | { priority?: number; timeoutMs?: number; mode?: "mandatory" | "best-effort" }) => void
 }
 
 type Step = {
@@ -61,7 +71,41 @@ function planText(p: Plan): string {
   return lines.join("\n")
 }
 
+// injectPlan 是 llm/request 中间件:先让下游组装,再把最新计划
+// 追加到请求末尾。位置与角色沿用原 render 尾段口径:末尾追加
+// 而不是「最后一条 user 之前」——提示词缓存是前缀缓存,计划被
+// plan_update 改写,放末尾只废掉它自己这一小块;角色用 user
+// 不用 system——不少网关把 system 合并提到头部,尾部 system
+// 段被提起后每次 plan_update 都废掉整段历史缓存(2026-12-26
+// 实测 plan 事件后下一步 97% 命中骤降到约 6k token)。
+// 计划是跨轮状态:get() 读事件流最新计划,不受 compaction
+// 边界影响,压缩后模型不会忘记当前计划。没有计划/没有会话
+// 上下文(直连 emit、回放组装)时不注入、不报错——注入是
+// 展示面,失败不能拖垮整轮请求;但 mandatory 不 best-effort:
+// worker 忙时被跳过会让计划忽有忽无。
+function injectPlan(req: any, next: (v: any) => any): any {
+  const out = next(req)
+  try {
+    const base = out !== null && typeof out === "object" ? out : req
+    if (base === null || typeof base !== "object") return out
+    const messages = Array.isArray(base.messages) ? base.messages : null
+    if (messages === null) return out
+    const p = get() as Plan | null
+    if (!p || !Array.isArray(p.steps) || p.steps.length === 0) return out
+    messages.push({
+      role: "user",
+      content: [{ kind: "text", text: PLAN_MARK + "\n" + planText(p) }],
+    })
+    return out
+  } catch (err) {
+    return out
+  }
+}
+
 export function apply(ctx: Ctx): void {
+  if (typeof ctx.waterfall !== "function") throw new Error("plan 尾注入需要宿主提供 ctx.waterfall")
+  ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => injectPlan(req, next), { priority: LLM_REQUEST_PRIORITY })
+
   ctx.tool(
     {
       name: SET_TOOL,

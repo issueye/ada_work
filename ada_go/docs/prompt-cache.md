@@ -38,7 +38,7 @@
 | 工作区上下文(`context-inject`) | 改文件才变 | 并入首条 system,**按会话冻结** | 头部 |
 | 技能清单 / `always` 技能正文 | 改技能才变 | `insertSystemSection`,**按会话冻结** | 首条 system 之后 |
 | 工具索引 | 工具集变化才变 | `insertSystemSection`,**按会话冻结** | 首条 system 之后 |
-| 计划(`plan`) | 每次 `plan_update` 才变 | `render` 末尾,**user 角色** | 历史之后 |
+| 计划(`plan`) | 每次 `plan_update` 才变 | `llm/request` waterfall 尾注入(优先级 125),**user 角色** | 历史之后、召回段之后 |
 | 记忆召回 / 后台结果 / 总线 pull / 思考预算告警 | 每轮都可能变 | `appendSystemSection`,**user 角色** | 请求最末尾 |
 | 桌面 preamble 插件段(批 3) | set 更新才变 | 随 preamble 拼用户消息,**user 角色**;顺序带 context 在内置段后、tail 最后 | 历史尾部 |
 

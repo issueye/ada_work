@@ -7,6 +7,10 @@
 
 ## 未发布
 
+### 下沉批C：plan 尾注入与验证闭环继续下沉 agent 插件
+
+- **plan 尾注入下沉 `core/plan`（C1）**：`agent-loop.render` 不再认 plan 事件、循环去掉 `seam/plan` 依赖；当前计划改由 plan 插件经 `llm/request` waterfall（优先级登记 125）post-next 尾注入，文案/位置/user 角色与原 render 尾段逐字等价，压缩边界不吞计划、前缀字节稳定。`ada:plan.get()` 在 waterfall ctx 可用已实测（会话 ctx 经 bridge 传到 JS handler）；Source 校验不随迁——`seam/plan` 新增共享 helper（`IsEvent`/`DecodeEvent`/`Latest`），`ada:plan` 宿主实现、completion-audit、subagent-local 三处最新计划读取合一走它，伪造来源事件不进注入/核对/检查器。槽位 125 高于 memory 召回（120）：迁移前计划段在 waterfall 之前、会被召回 `lastUserText` 当 query，迁移后召回取用户原话；低于 dispatch/budget/background/bus，易变提醒段仍更贴尾。降级登记自声明+宿主种子（order 60）：plan 缺失时工具与尾注入一并失去，preamble/横幅明示、未知不断言。preset 不变（plan 已在全线）。
+
 ### 下沉批B：单轮预算与回合记账继续下沉 agent 插件
 
 - **单轮预算下沉为 `policy/turn-budget`（B1）**：原宿主 `cost.go` 的预算口径 preamble 段与 80%/100%/200% 分档注入+退避重试（5s/15s/45s、封顶 4 次）迁新 policy 插件，`agent/usage` 计量、`llm/request` 尾注入（优先级登记 140）并上报「预算」过程行，文案逐字不变；预算配置投影加法字段：会话 Meta/`session.prompt` 的 `turnTokenBudget`（指针区分未声明与显式不限）+ env `ADA_BOT_TURN_TOKEN_BUDGET`（实例键含预算）+ preset 配置兜底，Meta 正数优先。宿主删约 200 行注入逻辑，只留里程碑落盘去重（明示在场将注入/缺失未注入/未知不断言三态）与汇报成本聚合；子代理会话不适用（父轮总量口径），末步跨档不再注入已结束轮、下一轮口径段明示上轮占比。preset 只进 rpc 线，降级登记自声明+宿主种子（order 50）；插件计数 86→87（Go 49→50）。

@@ -14,7 +14,6 @@ import (
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/approval"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
-	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -802,11 +801,12 @@ func (a *Agent) render(sess session.Session) []llm.Message {
 	}
 	out := make([]llm.Message, 0, len(evs))
 	boundary := a.compactedTo(sess)
-	var latestPlan *planseam.Plan
 	for _, ev := range evs {
-		// 计划是跨轮状态:即使被压缩边界覆盖,也要注入最新计划,
-		// 否则 compaction 之后模型会忘记当前计划。
-		if ev.Seq <= boundary && ev.Type != session.TypeCompactSummary && ev.Type != planseam.EventUpdated {
+		// 计划事件不在 render 认领(下沉批C):当前计划尾注入
+		// 由 core/plan 插件经 llm/request waterfall 追加,
+		// 循环不依赖 seam/plan;计划是跨轮状态,插件经
+		// ada:plan.get() 读最新计划,不受压缩边界影响。
+		if ev.Seq <= boundary && ev.Type != session.TypeCompactSummary {
 			continue
 		}
 		switch ev.Type {
@@ -846,32 +846,7 @@ func (a *Agent) render(sess session.Session) []llm.Message {
 			if text != "" {
 				out = append(out, llm.Message{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: text}}})
 			}
-		case planseam.EventUpdated:
-			// 只认 bridge/plan 写入的计划(seam 契约验 Source)。
-			if ev.Source != planseam.EventSource {
-				continue
-			}
-			if p, derr := planseam.Decode(ev.Data); derr == nil {
-				pp := p
-				latestPlan = &pp
-			}
 		}
-	}
-	if latestPlan != nil {
-		// 只注入最新计划;旧的计划事件不重复出现。
-		//
-		// 位置:追加到渲染结果的**末尾**,而不是「最后一条 user 消息之前」。
-		// 提示词缓存是前缀缓存:计划会被 plan_update 改写,而「最后一条 user」
-		// 每轮都换人——放在它前面,每轮开始都要把上一轮整段对话重算;放在末尾,
-		// 计划变化只废掉它自己这一小块,前面的 system、工具索引与整段历史继续命中
-		// (与 memory-helper 的尾部注入同一约定)。
-		// 角色用 user 不用 system:不少网关把所有 system 消息合并提到头部,
-		// 尾部 system 段被提起后每次 plan_update 都废掉整段历史缓存
-		// (2026-12-26 实测 plan 事件后下一步 97% 命中骤降到约 6k token)。
-		out = append(out, llm.Message{
-			Role:    llm.RoleUser,
-			Content: []llm.Block{{Kind: llm.BlockText, Text: "【系统注入·当前计划】\n" + planseam.Text(*latestPlan)}},
-		})
 	}
 	// 出站前修复 tool_calls/结果配对(inject 插队、中止缺结果、压缩孤儿、
 	// 空/重复 id):配对坏一条,端点整请求 400 整轮中断。见 history_repair.go。

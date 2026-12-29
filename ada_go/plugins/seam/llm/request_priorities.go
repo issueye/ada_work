@@ -40,6 +40,15 @@ const (
 	// PriorityRobotDispatch:派发纪律 post-next 追加;必须高于
 	// memory-helper,否则召回 query 变成纪律样板文。
 	PriorityRobotDispatch = 130
+	// PriorityPlan:当前计划尾注入 post-next 追加(下沉批C,
+	// 原 agent-loop render 尾段迁 core/plan)。高于 memory
+	// 召回(120):计划段是 user 角色,排在召回内层会被
+	// lastUserText 当成召回 query(迁移前 render 段在
+	// waterfall 之前确实如此污染);低于 robot-dispatch
+	// (130)/turn-budget(140)/background(150)/bus(260):
+	// 计划相对稳定,靠前让易变提醒段更贴请求尾,计划变化
+	// 只废掉它之后的小段。
+	PriorityPlan = 125
 	// PriorityMemoryHelper:自动召回 post-next 取 lastUserText
 	// 作 query,必须在纪律/后台结果注入的内层。
 	PriorityMemoryHelper = 120
@@ -70,6 +79,7 @@ var RequestPriorities = []RequestPriority{
 	{Plugin: "background-helper", Priority: PriorityBackgroundHelper, Role: "后台完成结果 post-next 追加"},
 	{Plugin: "turn-budget", Priority: PriorityTurnBudget, Role: "单轮预算口径与 80/100/200% 分档收敛提示 post-next 追加"},
 	{Plugin: "robot-dispatch", Priority: PriorityRobotDispatch, Role: "派发纪律与转后台软提醒 post-next 追加"},
+	{Plugin: "plan", Priority: PriorityPlan, Role: "当前计划尾注入 post-next 追加(user 角色)"},
 	{Plugin: "memory-helper", Priority: PriorityMemoryHelper, Role: "自动召回 post-next 取用户原话作 query"},
 	{Plugin: "skill-helper", Priority: PrioritySkillHelper, Role: "技能清单注入"},
 	{Plugin: "tool-helper", Priority: PriorityToolHelper, Role: "工具索引注入"},

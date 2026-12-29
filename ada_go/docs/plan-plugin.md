@@ -37,8 +37,10 @@ ignorable: true
 
 ## 3. 模型如何看到计划
 
-`agent-loop.render` 在还原历史时只保留**最新**一条计划事件，并把它作为一条
-system 消息**追加到渲染结果的末尾**（与 `memory-helper` 的尾部注入同一约定）：
+plan 插件经 `llm/request` waterfall（优先级登记 125，见 seam/llm
+登记表）把**最新**计划作为一条 user 消息**追加到请求末尾**
+（下沉批C：原 `agent-loop.render` 尾段迁入，循环不再认 plan 事件；
+文案/位置/角色与迁移前逐字等价）：
 
 ```text
 # 当前计划: 发布
@@ -50,8 +52,16 @@ system 消息**追加到渲染结果的末尾**（与 `memory-helper` 的尾部�
 放在末尾还保住了前缀缓存：计划会被 `plan_update` 改写，而「最后一条 user」每轮都换人——
 插在它前面等于每轮开始都把上一轮整段对话重算；放末尾后，计划变化只废掉它自己这一小块，
 前面的 system、工具索引与整段历史继续命中。
-计划事件不受 compaction 边界影响：即使计划早于 `compactedTo`，仍会注入最新计划，
-否则压缩后模型会忘记仍在执行的计划。
+计划不受 compaction 边界影响：注入经 `ada:plan.get()` 读事件流最新计划
+（waterfall ctx 带会话，已实测可用），即使计划早于压缩边界仍注入，
+否则压缩后模型会忘记仍在执行的计划。槽位 125 高于 memory 召回（120）：
+计划段是 user 角色，排在召回内层会被召回 query 当成用户原话
+（迁移前 render 段在 waterfall 之前确实如此）；低于 dispatch/budget/
+background/bus，易变提醒段仍更贴请求尾。Source 校验不随迁：
+`seam/plan` 共享 helper（`IsEvent`/`DecodeEvent`/`Latest`）是唯一判定，
+`ada:plan` 宿主实现、completion-audit、subagent-local 三处读取合一，
+伪造来源事件不进注入。plan 插件缺失/停用时工具与尾注入一并失去，
+宿主降级登记（order 60）明示，未知不断言。
 
 ## 4. 控制层映射
 
@@ -107,14 +117,14 @@ agent-loop 在 `Run` 开始时注入；作用域是一次 Run，不是跨会话�
 
 ```powershell
 go test ./platform/bridge -run "TestJSPlanTools|TestJSPlanModule" -v
-go test ./plugins/core/agent-loop -run TestPlanInjectedAtTail
+go test ./platform/bridge -run "TestPlanInjectedAtTail|TestPlanSurvivesCompactionBoundary|TestConsecutiveRequestsPrefixByteStable|TestPlanForgedSourceNotInjected|TestPlanMissingPluginDegrades"
 go test ./plugins/core/agent-control -run "TestGoControlLoadWithHistory|TestGoControlHistory"
 go test ./platform/host/cli -run TestRPCServe
 cd ../ada_chat; go test ./internal/bot -run TestRPCUpdateUsageContextPlan
 ```
 
 - `plan_set/update/show` 与事件落盘、越界/非法参数、缺失会话上下文（TS 实现在 bridge 测试里）；
-- 注入位置（system 消息在渲染结果的末尾、最后一条 user 消息之后）与只注入一次；
+- 注入位置（user 消息在请求末尾、最后一条用户消息之后）、只注入最新一份、压缩边界存活、前缀字节稳定、伪造 Source 不注入、插件缺失降级不注入；
 - `plugin:plan/updated` 经 `control.Update` 与 RPC 事件到桌面任务面板的映射；
 - `TestRPCServe` 覆盖真实 `ada rpc` 进程上的 hello / session.create / session.cancel / session.list 闭环。
 

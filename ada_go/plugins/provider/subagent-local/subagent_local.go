@@ -523,11 +523,8 @@ func updateOf(ev session.Event, childID string) (subagent.Update, bool) {
 // planStepsOfEvent 把一条子会话 plan 事件折成宿主投影;
 // Source 不对或载荷坏返回 false,不猜计划。
 func planStepsOfEvent(ev session.Event) ([]subagent.PlanStep, bool) {
-	if ev.Type != planseam.EventUpdated || ev.Source != planseam.EventSource {
-		return nil, false
-	}
-	p, err := planseam.Decode(ev.Data)
-	if err != nil || len(p.Steps) == 0 {
+	p, ok := planseam.DecodeEvent(ev)
+	if !ok || len(p.Steps) == 0 {
 		return nil, false
 	}
 	out := make([]subagent.PlanStep, 0, len(p.Steps))
