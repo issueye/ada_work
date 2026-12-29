@@ -797,7 +797,7 @@ func (br *boardBridge) detailHead(u *UI, d boardDetailHead) {
 // (抽屉覆盖看板,关闭回看板)。
 func (br *boardBridge) subagentRow(u *UI, sub SubagentView) {
 	subagentCompactRow(br.Tk, sub, func() {
-		u.openSubagentByView(sub)
+		u.openTaskModalByView(sub)
 		br.hostCtx.Invalidate()
 	})
 }

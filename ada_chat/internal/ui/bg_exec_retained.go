@@ -9,7 +9,7 @@ package ui
 // 子任务/统一继续一级纵向滚动。最近工具/运行记录已移除,
 // 任务计划与回顾改对话区浮卡,不在此重复。折叠开合真相
 // 在宿主 reportOpen,动作回调宿主(切换轮次只改 bgTurn,
-// 查看子会话开抽屉覆于检查器之上、关抽屉回详情,深度 ≤1)。
+// 查看子会话开任务弹窗覆于检查器之上、关弹窗回详情,深度 ≤1)。
 
 import (
 	"fmt"
@@ -1113,7 +1113,7 @@ func (br *bgExecBridge) processView(u *UI) {
 }
 
 // processFilterChipView 是段头一枚筛选 chip(轮次详情与
-// 子会话抽屉共用):选中靛蓝底靛蓝字,未选描边灰字;
+// 任务弹窗共用):选中靛蓝底靛蓝字,未选描边灰字;
 // aria 带段名前缀防两处同挂时同名冲突;selected 走绑定,
 // 按钮节点不随筛选/步数变化重建吞点击。
 func processFilterChipView(tk *ui.Signal[*theme.Tokens],
@@ -1196,8 +1196,7 @@ func processDotTone(ev bgProcessEvent) int {
 	return rowToneGray
 }
 
-// processEventRowView 画一枚时间线事件(轮次详情与子会话
-// 抽屉共用同一行式):左竖线 rail(点+线段,末行无线)+
+// processEventRowView 画一枚时间线事件(轮次详情与任务弹窗共用同一行式):左竖线 rail(点+线段,末行无线)+
 // 类型标签+内容。注入压一行 muted;正文 Markdown 段落;
 // 思考默认折叠一行摘要+字数+展开,展开左竖线缩进全文;
 // 工具一行名加粗+参数 muted+状态右对齐。Detail 非空的
@@ -2098,12 +2097,8 @@ func (br *bgExecBridge) rightView(u *UI, narrow bool) {
 									for _, call := range msg.Tools {
 										if call != nil &&
 											call.ID == callID {
-											d, _ := decodeSubagentDetails(
-												call.Details)
-											// 抽屉覆于检查器之上,
-											// 关抽屉回详情。
-											u.openSubagent(sess.ID,
-												msg.ID, call.ID, d)
+											// 任务弹窗覆于检查器之上,关弹窗回详情。
+											u.openTaskModal(sess.ID, msg.ID, call.ID)
 											break
 										}
 									}

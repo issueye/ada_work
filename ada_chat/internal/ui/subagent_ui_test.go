@@ -1,7 +1,7 @@
 package ui_test
 
-// 子代理抽屉:父工具卡片里点「查看子会话」,右侧滑出展示回放;
-// 底部输入框可继续发消息给该 subagent,主对话仍留在左侧可见。
+// 子代理任务弹窗:父工具卡片里点「查看子会话」,弹窗展示
+// 大步骤/结论/用量/全量过程;底部输入框可继续发消息。
 
 import (
 	"encoding/json"
@@ -61,16 +61,15 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	for _, want := range []string{"‹ 返回子代理", "查 foo", "explore · 子会话 sess-child-1", "找 foo 的定义", "read_file", "子代理结论:foo 在 a.go。"} {
+	for _, want := range []string{"查 foo", "第 1 轮 · explore · fast", "找 foo 的定义", "read_file", "子代理结论:foo 在 a.go。"} {
 		waitText(t, tt, want)
 	}
-	// 子对话展示:四格状态/用时/工具/产出+用量模型,结论置顶。
+	// 任务弹窗:用量一行状态/用时/工具/产出,结论置顶。
 	texts := strings.Join(tt.Texts(), "\n")
-	// 状态格含状态点的文字等价「状态：完成」(设计稿 v2)。
-	for _, want := range []string{"状态\n状态：完成\n已完成", "用时\n5 秒",
-		"工具\n1", "产出\n0 个文件", "模型\nfast", "全量过程\n4 步"} {
+	for _, want := range []string{"状态\n已完成", "用时\n5 秒",
+		"工具\n1", "产出\n0 个文件", "全量过程\n4 步", "大步骤"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("子会话抽屉应显示 %q: %v", want, tt.Texts())
+			t.Fatalf("任务弹窗应显示 %q: %v", want, tt.Texts())
 		}
 	}
 	if strings.Index(texts, "\n结论\n") > strings.Index(texts, "\n全量过程\n") {
@@ -85,9 +84,9 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "package main") {
 		t.Fatalf("工具行展开应露参数与结果: %v", tt.Texts())
 	}
-	// 续聊:抽屉底部应有继续发消息的输入与发送按钮。
+	// 续聊:弹窗底部应有继续发消息的输入与发送按钮。
 	if _, ok := tt.Find("发送"); !ok {
-		t.Fatal("子会话抽屉应有续聊发送按钮")
+		t.Fatal("任务弹窗应有续聊发送按钮")
 	}
 	shot(t, tt, "subagent-viewer.png")
 }
@@ -121,10 +120,10 @@ func TestSubagentViewerLive(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	waitText(t, tt, "找 bar 的定义")
-	// 批3:运行中抽屉底部 steer 输入+单独停止子代理。
+	// 运行中弹窗底部 steer 输入+单独停止子代理。
 	waitText(t, tt, "停止子代理")
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "给运行中子代理发消息") {
-		t.Fatalf("运行中抽屉应有 steer 输入: %v", tt.Texts())
+		t.Fatalf("运行中弹窗应有 steer 输入: %v", tt.Texts())
 	}
 
 	// 子代理继续跑:工具调用完成、正文落地。弹窗仍开在原地,内容应自己更新。
@@ -140,13 +139,13 @@ func TestSubagentViewerLive(t *testing.T) {
 	waitText(t, tt, "子代理结论:bar 在 b.go")
 	shot(t, tt, "subagent-live.png")
 
-	// 关闭按钮只收起抽屉,不应影响父对话与工具卡片。
-	if err := tt.Click("关闭子会话抽屉"); err != nil {
+	// 关闭按钮只关弹窗,不应影响父对话与工具卡片。
+	if err := tt.Click("关闭任务详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
-	waitNoText(t, tt, "‹ 返回子代理")
+	waitNoText(t, tt, "全量过程")
 }
 
 func liveDetails(t *testing.T, status string, steps, tools int, entries ...map[string]any) string {

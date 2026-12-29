@@ -467,7 +467,7 @@ func planStepsFromTranscript(transcript []subagentTranscript) []SubagentPlanStep
 // subagentStatusOf 判定展示状态:details.status 是后端口径
 // 优先;卡片状态兜底。运行卡但 details 还没有任何子会话/
 // 记录=排队中(已派发未启动);父轮已结束而卡片仍 running
-// 且非抽屉续聊真运行=中断残留,不冒充运行中。
+// 且非弹窗续聊真运行=中断残留,不冒充运行中。
 func subagentStatusOf(msg *app.Message, call *app.ToolCall, d subagentDetails, hasDetails bool) SubagentStatus {
 	raw := strings.ToLower(strings.TrimSpace(d.Subagent.Status))
 	switch raw {

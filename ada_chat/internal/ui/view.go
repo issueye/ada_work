@@ -175,22 +175,6 @@ type UI struct {
 	// 按会话);上下文再涨 5 万 token 才重新提示。不落盘:重启后
 	// 重新提示一次是可接受的提醒,不是骚扰。
 	contextHintDismissed map[int]int
-	// subagentUp 是子代理会话抽屉:展示过程并可继续发消息续聊。
-	// 保存来源(turn/tool id),每帧从 App 读最新 details,运行中也能持续刷新。
-	subagentUp bool
-	// subagentRetained 是子代理抽屉真保留式桥(批 E)。
-	subagentRetained  *subagentBridge
-	subagentDraft     string
-	subagentView      subagentDetails
-	subagentSessionID int
-	subagentTurn      int
-	subagentToolID    string
-	// subagentProcFilter/subagentProcOpen/subagentConclusionOpen
-	// 是子会话抽屉全量过程筛选与展开真相(宿主持有,快照
-	// 逐秒刷新不重建按钮节点);打开新子任务时重置。
-	subagentProcFilter     int
-	subagentProcOpen       map[int]bool
-	subagentConclusionOpen bool
 	// 子代理列表在检查器子代理页签(旧停靠/sheet
 	// 壳已整删);subPanelSendKey 是展开的那条投影 Key
 	// (检查器批6:同一时刻只展开一行,计划/用量/steer/
@@ -251,9 +235,6 @@ type UI struct {
 	// 只对无头 Tester 有效,真机不排帧,异步子代理在主轮
 	// 结束后进度事件之外用时与活动会冻住。
 	inspectorTickAt time.Time
-	// subTickAt 是子会话抽屉实时刷新下一次定时帧截止
-	// (同上口径,抽屉关/子代理结束清零)。
-	subTickAt time.Time
 	// inboxUp 是后台任务收件箱弹窗（批 C）：任务页「通知与
 	// 里程碑」入口打开，条目定位先关它再开任务弹窗，深度 ≤1。
 	inboxUp bool
@@ -799,7 +780,6 @@ func (u *UI) frame(c *hostui.Context) {
 	u.inboxDialog(c)
 	u.taskModalDialog(c)
 	u.subagentPanel(c)
-	u.subagentDrawer(c)
 	u.pluginDrawer(c)
 	u.pluginTray(c, tk)
 	u.imagePreview(c, tk)

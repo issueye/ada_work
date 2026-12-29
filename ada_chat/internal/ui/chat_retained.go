@@ -570,17 +570,16 @@ func (u *UI) toggleReportOpen(msgID int, section string) {
 	u.reportOpen[key] = !u.reportOpen[key]
 }
 
-func (u *UI) openSubagentFromTool(msgID int, toolID string) {
+func (u *UI) openTaskModalFromTool(msgID int, toolID string) {
 	sess, m := u.messageByID(msgID)
 	if sess == nil || m == nil {
 		return
 	}
 	for _, call := range m.Tools {
 		if call.ID == toolID {
-			// 排队中 details 还没回来也开抽屉:头部状态/身份
+			// 排队中 details 还没回来也开弹窗:头部状态/身份
 			// 读投影(参数认人),过程区明示等待启动。
-			d, _ := decodeSubagentDetails(call.Details)
-			u.openSubagent(u.App.ActiveID, m.ID, call.ID, d)
+			u.openTaskModal(u.App.ActiveID, m.ID, call.ID)
 			return
 		}
 	}

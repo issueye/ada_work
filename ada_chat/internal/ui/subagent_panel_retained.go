@@ -796,7 +796,7 @@ func (br *subPanelBridge) panelRowActions(u *UI,
 		})
 		plainTextButtonRetained(tk, "详情 ›", func() {
 			if row, ok := br.rowOf(key); ok {
-				u.openSubagentByView(row.View)
+				u.openTaskModalByView(row.View)
 			}
 			br.inv()
 		})

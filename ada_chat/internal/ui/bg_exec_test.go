@@ -14,7 +14,7 @@ import (
 // 轮次详情一级呈现(批3 下钻,抽屉三点批提到第一级):
 // 状态行直达检查器运行页签当前轮次详情,无详情弹窗/下钻
 // 层;plan 浮卡/工具流水/子任务/停止;完成后转汇报摘要;
-// 查看子会话开抽屉覆于检查器、关抽屉回详情,深度 ≤1。
+// 查看子会话开任务弹窗覆于检查器、关弹窗回详情,深度 ≤1。
 func TestBgExecDialogUI(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
@@ -126,8 +126,8 @@ func TestBgExecDialogUI(t *testing.T) {
 		}
 	}
 
-	// 查看子会话:详情内展开子任务段开抽屉,详情保留在
-	// 抽屉下,关抽屉回详情,不弹窗套面板。
+	// 查看子会话:详情内展开子任务段开任务弹窗,详情保留在
+	// 弹窗下,关弹窗回详情,不弹窗套面板。
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	openDetailViaInspector(t, tt)

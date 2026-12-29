@@ -222,3 +222,45 @@ func TestTaskModalEntriesUnified(t *testing.T) {
 			u.taskModalUp, u.taskModalCallID, inspectorCall)
 	}
 }
+
+// 任务弹窗全量过程筛选 chips 与行展开(原子会话抽屉
+// 守卫迁移):筛工具只剩工具行,筛思考无记录明示,
+// 注入/工具行可展开明细,切回全部恢复。
+func TestTaskModalProcessFilter(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	u := New(taskFixtureApp(t, now))
+	u.openTaskModal(10, 11, "c-done")
+	tt := hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "全量过程\n3 步") {
+		t.Fatalf("默认全部过程: %q", texts)
+	}
+	if err := tt.Click("任务过程筛选·工具"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "plan_set") ||
+		!strings.Contains(texts, "全量过程\n3 步") {
+		t.Fatalf("筛工具后: %q", texts)
+	}
+	if err := tt.Click("任务过程筛选·思考"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"),
+		"本任务没有思考记录。") {
+		t.Fatalf("筛思考无记录应明示: %v", tt.Texts())
+	}
+	if err := tt.Click("任务过程筛选·全部"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "plan_set") {
+		t.Fatalf("切回全部应恢复: %v", tt.Texts())
+	}
+}

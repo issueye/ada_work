@@ -84,7 +84,7 @@ func (u *UI) toolSnapOf(m *app.Message, call *app.ToolCall, readOnly bool,
 		snap.ArgsPretty = prettyToolArgs(call.Args)
 	}
 	if !readOnly && snap.Sub != nil {
-		// 排队中也能开抽屉看状态,不等 details 回来。
+		// 排队中也能开任务弹窗看状态,不等 details 回来。
 		snap.SubagentLabel = "查看子会话"
 		if snap.Sub.Status == SubagentRunning {
 			snap.SubagentLabel = "查看运行中的子会话"
@@ -357,7 +357,7 @@ func (br *transcriptBridge) toolPanelRetained(u *UI, msgID int, snap toolSnap) {
 				if snap.SubagentLabel != "" {
 					ui.Row().Children(func() {
 						rkit.Button(tk, snap.SubagentLabel, rkit.BtnOutline, func() {
-							u.openSubagentFromTool(msgID, snap.ID)
+							u.openTaskModalFromTool(msgID, snap.ID)
 							br.inv()
 						})
 					})

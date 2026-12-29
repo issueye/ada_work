@@ -135,7 +135,7 @@ func TestSubagentViewStatusMapping(t *testing.T) {
 			t.Fatalf("case %d 状态=%s want %s", i, v.Status, tc.want)
 		}
 	}
-	// 抽屉续聊真运行(LiveSubagent)父轮不在跑也算运行中。
+	// 弹窗续聊真运行(LiveSubagent)父轮不在跑也算运行中。
 	call := subCard("s", `{}`, `{"subagent":{"status":"running","childSessionId":"c"}}`, app.ToolRunning)
 	call.LiveSubagent = true
 	if v := subagentViewOf(1, done, call, now); v.Status != SubagentRunning {
@@ -188,10 +188,10 @@ func TestSubagentViewsOfMergeAndCounts(t *testing.T) {
 	}
 }
 
-// TestSubagentDrawerHeaderConclusionFooter 守抽屉批2形态:
+// TestTaskModalHeaderConclusionFooter 守任务弹窗形态:
 // 头部状态/模型/指标、结论置顶、过程在后、底部续聊;
 // 运行中底部 steer 输入与停止子代理。
-func TestSubagentDrawerHeaderConclusionFooter(t *testing.T) {
+func TestTaskModalHeaderConclusionFooter(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
 	doneDetails := `{"subagent":{"childSessionId":"c1","agent":"explore",` +
@@ -222,16 +222,16 @@ func TestSubagentDrawerHeaderConclusionFooter(t *testing.T) {
 	u := New(a)
 	tt := hostui.NewTester(u.Root(), 1440, 900)
 	tt.Frame()
-	u.openSubagentByView(SubagentView{SessionID: 1, TurnID: 2, CallID: "s1"})
+	u.openTaskModalByView(SubagentView{SessionID: 1, TurnID: 2, CallID: "s1"})
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"‹ 返回子代理", "配套平台与文档",
-		"explore · 子会话 c1", "已完成", "m-fast", "工具\n6",
+	for _, want := range []string{"大步骤", "配套平台与文档",
+		"研究员 · 第 1 轮 · explore · m-fast", "已完成", "工具\n6",
 		"2k", "未配模型单价，不估费用", "结论", "文档已齐。",
 		"全量过程", "3 步", "read_file", "发送"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("抽屉应显示 %q,实际: %q", want, texts)
+			t.Fatalf("任务弹窗应显示 %q,实际: %q", want, texts)
 		}
 	}
 	if strings.Index(texts, "\n结论\n") > strings.Index(texts, "\n全量过程\n") {
@@ -249,13 +249,13 @@ func TestSubagentDrawerHeaderConclusionFooter(t *testing.T) {
 				`"transcript":[{"kind":"tool","name":"search_files","status":"running"}]}}`,
 			app.ToolRunning)},
 	})
-	u.openSubagentByView(SubagentView{SessionID: 1, TurnID: 3, CallID: "s2"})
+	u.openTaskModalByView(SubagentView{SessionID: 1, TurnID: 3, CallID: "s2"})
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"运行中", "工具\n18", "给运行中子代理发消息", "停止子代理"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("运行中抽屉应显示 %q,实际: %q", want, texts)
+			t.Fatalf("运行中弹窗应显示 %q,实际: %q", want, texts)
 		}
 	}
 	if strings.Contains(texts, "子会话续聊") {

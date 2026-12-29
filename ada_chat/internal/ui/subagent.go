@@ -1,10 +1,9 @@
 package ui
 
-// 子代理会话抽屉:数据来自父工具卡片的 details(agent/
-// subagent-local 回放的 transcript)与统一投影 SubagentView
-// (批2:头部状态/模型/指标、结论置顶、过程时间线跟随)。
+// 子代理任务弹窗数据:来自父工具卡片的 details(agent/
+// subagent-local 回放的 transcript)与统一投影 SubagentView。
 // 工具还在运行时也能打开,每帧从 App 读最新快照;已结束可
-// 在抽屉底部续聊,运行中发消息是批3 steer。
+// 在弹窗底部续聊,运行中发消息是 steer。
 
 import (
 	"encoding/json"
@@ -77,23 +76,10 @@ func parseSubagentDetails(raw string) (subagentDetails, bool) {
 	return d, d.Subagent.ChildSessionID != "" || len(d.Subagent.Transcript) > 0
 }
 
-// openSubagent 打开任务弹窗(任务三段式批2 入口统一:
-// 工具卡/看板/检查器/收件箱/浮卡/任务列表同一弹窗;
-// 子会话抽屉批3 整删,此名随之退役)。
-func (u *UI) openSubagent(sessionID, turn int, toolID string, d subagentDetails) {
-	u.subagentView = d
-	u.openTaskModal(sessionID, turn, toolID)
-}
-
-// openSubagentByView 按投影坐标打开任务弹窗(看板/面板/收件箱
-// 共用):回查卡片拿最新 details,排队中无 details 也开。
-func (u *UI) openSubagentByView(v SubagentView) {
-	if _, _, call := u.subagentCardAt(v.SessionID, v.TurnID, v.CallID); call != nil {
-		d, _ := decodeSubagentDetails(call.Details)
-		u.openSubagent(v.SessionID, v.TurnID, v.CallID, d)
-		return
-	}
-	u.openSubagent(v.SessionID, v.TurnID, v.CallID, subagentDetails{})
+// openTaskModalByView 按投影坐标打开任务弹窗(看板/面板/
+// 收件箱共用,任务三段式入口统一)。
+func (u *UI) openTaskModalByView(v SubagentView) {
+	u.openTaskModal(v.SessionID, v.TurnID, v.CallID)
 }
 
 // subagentCardAt 按坐标回查子代理工具卡;找不到返回 nil。
@@ -114,51 +100,4 @@ func (u *UI) subagentCardAt(sessionID, turn int, toolID string) (*app.Session, *
 		}
 	}
 	return nil, nil, nil
-}
-
-// subagentNow 返回这一刻的最新 details;工具卡片已被
-// 替换/删除时回退到打开时的副本。排队中 details 为空也
-// 返回空结构,头部靠投影(参数身份)展示。
-func (u *UI) subagentNow() subagentDetails {
-	if u.subagentTurn != 0 && u.subagentToolID != "" {
-		if _, _, call := u.subagentCardAt(u.subagentSessionID,
-			u.subagentTurn, u.subagentToolID); call != nil {
-			if d, ok := decodeSubagentDetails(call.Details); ok {
-				return d
-			}
-		}
-	}
-	return u.subagentView
-}
-
-// subagentViewNow 折算抽屉当前子代理的统一投影:优先按
-// 坐标回查卡片(排队/运行/已结束同一口径),卡片已删时
-// 用打开时的 details 副本兜底。
-func (u *UI) subagentViewNow(now time.Time) SubagentView {
-	if u.subagentTurn != 0 && u.subagentToolID != "" {
-		if sess, msg, call := u.subagentCardAt(u.subagentSessionID,
-			u.subagentTurn, u.subagentToolID); call != nil {
-			sid := u.subagentSessionID
-			if sess != nil {
-				sid = sess.ID
-			}
-			v := subagentViewOf(sid, msg, call, now)
-			if sess != nil {
-				v.ParentRunning = sess.Running()
-			}
-			v.SteerNote = u.App.SubagentSteerNote(sid, v.CallID)
-			return v
-		}
-	}
-	d := u.subagentView
-	call := &app.ToolCall{ID: u.subagentToolID, Name: "subagent"}
-	if raw, err := json.Marshal(d); err == nil {
-		call.Details = string(raw)
-	}
-	if strings.EqualFold(d.Subagent.Status, "running") {
-		call.State = app.ToolRunning
-		call.LiveSubagent = true
-	}
-	return subagentViewOf(u.subagentSessionID,
-		&app.Message{ID: u.subagentTurn}, call, now)
 }

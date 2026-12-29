@@ -336,7 +336,7 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 			break
 		}
 	}
-	if u.inspectorOpen && !u.subagentUp &&
+	if u.inspectorOpen && !u.taskModalUp &&
 		c.Shortcut(0, ui.KeyEscape) {
 		if !menuOpen && time.Since(u.menuEscAt) > 500*time.Millisecond {
 			u.closeInspector()
@@ -492,7 +492,7 @@ func (u *UI) inspectorHeaderAction(sess *app.Session,
 	if u.inspectorOpen {
 		tip += "，点击关闭抽屉"
 	} else {
-		tip += "，点击打开抽屉"
+		tip += "，点击打开任务弹窗"
 	}
 	act.Tip = tip
 	return act

@@ -2,7 +2,7 @@ package ui
 
 // 任务收件箱真保留式内容(批 E,第三轮壳随 modalPush 脱旧对账),
 // 壳内控制行/条目表走快照+For;
-// 定位跳转先关弹窗再开抽屉/整页,深度 ≤1 口径不变。
+// 定位跳转先关弹窗再开任务弹窗/整页,深度 ≤1 口径不变。
 
 import (
 	"fmt"
@@ -276,7 +276,7 @@ func (br *inboxBridge) entryRow(u *UI, e inboxItem) {
 						entry := &app.InboxEntry{SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID}
 						if v, ok := u.inboxSubagentView(entry); ok {
 							u.inboxUp = false
-							u.openSubagentByView(v)
+							u.openTaskModalByView(v)
 						}
 						br.hostCtx.Invalidate()
 					})

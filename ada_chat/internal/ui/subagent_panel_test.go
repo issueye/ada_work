@@ -2,7 +2,7 @@ package ui
 
 // 批2 子代理面板守卫(批1 后列表在检查器运行页签):
 // 头部徽标汇总、停靠列/窄窗底部 sheet、行内容读统一投影、发消息分流
-// (已结束行内续聊/运行中 steer/父轮互斥)、详情开抽屉、
+// (已结束行内续聊/运行中 steer/父轮互斥)、详情开任务弹窗、
 // 状态行点击开面板。宽/窄截图经 ADA_CHAT_SHOT_DIR 落盘
 // subagent-panel-impl-*。
 
@@ -124,7 +124,7 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 		}
 	}
 	uiShot(t, tt, "subagent-panel-impl-narrow.png")
-	// 行内详情开抽屉,检查器留在抽屉下。
+	// 行内详情开任务弹窗,检查器留在抽屉下。
 	tt.Resize(1440, 900)
 	tt.Frame()
 	if err := tt.Click("详情 ›"); err != nil {
