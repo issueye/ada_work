@@ -179,8 +179,7 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
   `completion-audit`）实际装载——运行中进程以 initialize 报告的装配清单为准，
   未启动时按 preset（enable 白名单/disable/插件目录清单）与停用意图预测。
   缺失/停用时插件列表恒补行并逐项点名失去什么、列表横幅与 footer 警告、
-  preamble 按实际装载投影（未收窄明示、未知条件式），角色工具纪律为条件式
-  表述；不自动改 preset、不替用户启用、不拒绝发送。
+  preamble 按实际装载投影（未收窄明示、未知条件式），工具纪律由 `policy/tool-discipline` 按模式分流注入（下沉批A3）且与本插件纪律去重；不自动改 preset、不替用户启用、不拒绝发送。
 - **preset**：发布 `rpc-release`（`scripts/presets.ps1` 的 `$rpcAllow`）默认启用
   本插件并在 `$rpcPatch` 显式写出默认阈值——机器人模式 `execMode` 由 `ada rpc`
   控制层（`agent-control`）声明；`examples/rpc/rpc.preset.json` 同步启用。

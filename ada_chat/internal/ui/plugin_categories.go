@@ -27,6 +27,8 @@ func pluginDisplayName(id, name string) string {
 		return "机器人工具面"
 	case "completion-audit":
 		return "回合核对"
+	case "tool-discipline":
+		return "工具纪律"
 	}
 	if name != "" {
 		return name
@@ -80,6 +82,8 @@ func pluginCategoryOf(id string) pluginCategory {
 	case "robot-tool-face": // 机器人主轮工具面收窄与展开
 		return pluginCategoryDiagnostics
 	case "completion-audit": // 回合完成核对小结(经 turn-finalize 附加)
+		return pluginCategoryDiagnostics
+	case "tool-discipline": // 工具纪律按模式分流注入
 		return pluginCategoryDiagnostics
 	default:
 		return pluginCategoryOther
@@ -146,6 +150,8 @@ func pluginDescription(id, detail string) string {
 		return "机器人主轮默认工具面收窄为派发/计划/问答/只读速查,短任务经 declare_short_task 展开本轮工具面"
 	case "completion-audit":
 		return "回合收尾追加完成核对小结:核对改动/已知验证/plan 证据与契约引用,只明示不打回续跑"
+	case "tool-discipline":
+		return "工具纪律按机器人/AGENT/子代理模式分流注入 system 头部,存量旧纪律段自动以现行版为准不双份"
 	}
 	return ""
 }

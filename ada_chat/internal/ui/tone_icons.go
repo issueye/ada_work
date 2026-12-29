@@ -26,6 +26,7 @@ var pluginGlyphs = map[string]*ui.SVG{
 	"robot-dispatch":   lucide.Split(),
 	"robot-tool-face":  lucide.Layers(),
 	"completion-audit": lucide.ListChecks(),
+	"tool-discipline":  lucide.ScrollText(),
 	"rpc-link":         lucide.Smartphone(),
 	"pet-buddy":        lucide.Cat(),
 }

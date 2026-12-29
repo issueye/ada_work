@@ -287,7 +287,6 @@ func (u *UI) openBotDialog() {
 	u.botCollabPick = 0
 	u.botTemplateKey = ""
 	u.botAutoName = ""
-	u.botDisciplineConfirm = false
 	u.botSoulOrig = ""
 	u.botSoulTruncated = false
 	u.botDraft = app.Bot{
@@ -315,7 +314,6 @@ func (u *UI) openBotEdit(b *app.Bot) {
 	u.botEditID = b.ID
 	u.botTemplateKey = ""
 	u.botAutoName = ""
-	u.botDisciplineConfirm = false
 	soul, truncated, _ := u.App.ReadBotSoul(b.ID)
 	u.botSoulOrig = soul
 	u.botSoulTruncated = truncated

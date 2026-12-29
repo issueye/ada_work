@@ -19,6 +19,10 @@ const (
 	// PriorityBusHelper:总线段每轮都可能变,post-next 放请求
 	// 最末尾,对前缀缓存最友好。
 	PriorityBusHelper = 260
+	// PriorityToolDiscipline:工具纪律会话内稳定,pre-next 插
+	// system 头部进前缀缓存;高于 context-inject 先剥存量旧
+	// 纪律段再注入现行版,头部组装顺序会话内固定。
+	PriorityToolDiscipline = 210
 	// PriorityContextInject:工作区上下文并入 system,稳定段
 	// 先于一切尾部注入组装。
 	PriorityContextInject = 200
@@ -55,6 +59,7 @@ type RequestPriority struct {
 // 相对理由,再在插件里引用常量;未登记的裸数字由守卫测试拦。
 var RequestPriorities = []RequestPriority{
 	{Plugin: "bus-helper", Priority: PriorityBusHelper, Role: "消息总线段 post-next 追加到请求最末尾"},
+	{Plugin: "tool-discipline", Priority: PriorityToolDiscipline, Role: "工具纪律按模式分流注入 system 头部(会话冻结)"},
 	{Plugin: "context-inject", Priority: PriorityContextInject, Role: "工作区上下文并入 system"},
 	{Plugin: "robot-tool-face", Priority: PriorityRobotToolFace, Role: "机器人主轮工具面收窄/展开"},
 	{Plugin: "background-helper", Priority: PriorityBackgroundHelper, Role: "后台完成结果 post-next 追加"},

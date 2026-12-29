@@ -241,22 +241,21 @@ func TestCreateOrchMemberFromRoleTemplate(t *testing.T) {
 	}
 }
 
-// TestBuiltinTemplatesCarryToolDiscipline 批 L:每个内置模板出口都带工具纪律段。
-func TestBuiltinTemplatesCarryToolDiscipline(t *testing.T) {
+// TestBuiltinTemplatesNoBakedDiscipline 下沉批A3:模板出口不再
+// 烘焙工具纪律段(插件按模式注入),Instruction 只带角色职责。
+func TestBuiltinTemplatesNoBakedDiscipline(t *testing.T) {
 	for _, tpl := range BuiltinBotTemplates() {
-		for _, want := range []string{"工具纪律", "plan_set", "acceptance", "evidence", "path/old/new", "subagent", "SOUL.md", "探索前先 plan_set", "先 plan_update 同步", "startLine", "假设清单", "限 10 步", "先复现", "派发前最多 2 个只读工具摸现状", "探索本身就是子代理的活"} {
-			if !strings.Contains(tpl.Instruction, want) {
-				t.Fatalf("%s 模板缺纪律要点 %q", tpl.Name, want)
-			}
+		if strings.Contains(tpl.Instruction, "工具纪律(行为契约)") {
+			t.Fatalf("%s 模板不应再烘焙纪律段", tpl.Name)
 		}
 		byKey := (&App{}).BotTemplateByKey(tpl.Key)
-		if byKey == nil || !strings.Contains(byKey.Instruction, "工具纪律") {
-			t.Fatalf("%s 按 key 出口缺纪律段", tpl.Name)
+		if byKey == nil || strings.Contains(byKey.Instruction, "工具纪律(行为契约)") {
+			t.Fatalf("%s 按 key 出口不应带纪律段", tpl.Name)
 		}
 	}
 	for _, tpl := range (&App{}).BotTemplates() {
-		if tpl.Builtin && !strings.Contains(tpl.Instruction, "工具纪律") {
-			t.Fatalf("%s 列表出口缺纪律段", tpl.Name)
+		if tpl.Builtin && strings.Contains(tpl.Instruction, "工具纪律(行为契约)") {
+			t.Fatalf("%s 列表出口不应带纪律段", tpl.Name)
 		}
 	}
 }

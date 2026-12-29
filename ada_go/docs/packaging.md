@@ -111,7 +111,7 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 ```
 
 `rpc-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-host` / `seam-approval` / `bot-helper` / `bot-task-helper` / computer 系列 /
-`robot-dispatch` / `robot-tool-face`(机器人主轮派发纪律与工具面收窄,只进 rpc 线;
+`robot-dispatch` / `robot-tool-face` / `tool-discipline`(机器人主轮派发纪律、工具面收窄与工具纪律分流注入,只进 rpc 线;
 `completion-audit` 经 `$agentBase` 全线默认启用),
 用于 `ada rpc --preset presets/rpc-release.preset.json`（桌面模式；`ada rpc` 需要 `agent-control` 提供 control 服务，
 协议是自研 RPC，见 [rpc-control-layers.md](rpc-control-layers.md)）。
@@ -120,7 +120,7 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 
 ## 4. preset 的 allowlist
 
-`plugins/` 是唯一的插件目录,源码清单共 **85 个**(48 个 Go 内置 + 28 个 TS + 8 个 UI + 1 个 on-demand,以 `plugins/*/*/plugin.json` 扫描为准;发布 preset 实际启用的 TS helper 为 9 个)
+`plugins/` 是唯一的插件目录,源码清单共 **86 个**(49 个 Go 内置 + 28 个 TS + 8 个 UI + 1 个 on-demand,以 `plugins/*/*/plugin.json` 扫描为准;发布 preset 实际启用的 TS helper 为 9 个)
 (`text`/`shell`/`memory`/`http`/`plugin`/`skill`/`git`/`task`/`command-helper`);发布
 preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里的插件):
 

@@ -51,9 +51,10 @@ func TestExpandedDirectProjection(t *testing.T) {
 // 纪律三处同口径:默认工具面构成、声明展开方式、展开只限
 // 本轮与界面明示。
 func TestRobotDisciplineToolFace(t *testing.T) {
+	// 工具纪律文本已下沉 tool-discipline 插件且与 dispatch
+	// 去重(不再宣称工具面),此处只守 preamble 口径。
 	for name, text := range map[string]string{
-		"robotPreamble":  robotPreamble,
-		"toolDiscipline": toolDiscipline,
+		"robotPreamble": robotPreamble,
 	} {
 		for _, want := range []string{
 			"默认工具面只有派发/计划/问答汇报/只读速查",

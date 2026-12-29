@@ -397,15 +397,15 @@ func TestRobotSendLeavesDispatchDisciplineToAgent(t *testing.T) {
 	}
 }
 
-// 纪律过程上限(A):角色工具纪律段保留派发前最多 2 个只读工具口径
-// (agent 层 policy/robot-dispatch 的纪律文本要点由其自身测试守)。
+// 纪律过程上限(A):宿主 preamble 保留派发前最多 2 个只读
+// 工具口径(agent 层 robot-dispatch/tool-discipline 的纪律
+// 文本要点由插件自身测试守)。
 func TestRobotDisciplineProcessLimit(t *testing.T) {
 	for _, want := range []string{
 		"派发前最多 2 个只读工具摸现状", "超过即派发",
-		"把未知写进派发 prompt 让子代理摸", "探索本身就是子代理的活",
 	} {
-		if !strings.Contains(toolDiscipline, want) {
-			t.Fatalf("toolDiscipline 缺过程上限要点 %q", want)
+		if !strings.Contains(robotPreamble, want) {
+			t.Fatalf("robotPreamble 缺过程上限要点 %q", want)
 		}
 	}
 }

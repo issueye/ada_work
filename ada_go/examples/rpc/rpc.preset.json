@@ -14,6 +14,7 @@
     "robot-dispatch",
     "robot-tool-face",
     "completion-audit",
+    "tool-discipline",
     "llm-replay",
     "plan",
     "seam-host",

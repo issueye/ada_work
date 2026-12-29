@@ -150,13 +150,12 @@ func modelRolesText(planner, executor string) string {
 		"。主会话负责理解、规划与收敛汇报,不要把批量执行堆在主上下文;汇报会按模型汇总用量。"
 }
 
-
 // 轮内软注入三件(下沉批A2):文案与原宿主注入逐字一致,来源标签
 // 与宿主 NoteAgentContext 合并口径一致(同一轮同一来源一条折叠行)。
 const (
-	softSourceDispatched = "已派发"
+	softSourceDispatched     = "已派发"
 	softSourceDispatchFailed = "派发失败"
-	softSourceBGValidation = "验证后台"
+	softSourceBGValidation   = "验证后台"
 )
 
 // dispatchFailureGuidance 是派发失败不下场口径:与宿主跨轮完成
@@ -479,14 +478,14 @@ type turnState struct {
 }
 
 type tracker struct {
-	mu    sync.Mutex
-	conf  config
+	mu   sync.Mutex
+	conf config
 	// modelRoles 是模型分工提示全文(apply 时按 env 现算,进程内
 	// 固定);空表示未配置分工,不注入。
 	modelRoles string
-	now   func() time.Time
-	turns map[turnKey]*turnState
-	order []turnKey
+	now        func() time.Time
+	turns      map[turnKey]*turnState
+	order      []turnKey
 	// exempt 是信箱消费轮/到限收尾轮的轮次键:不注入纪律、不计步、
 	// 不发转后台提醒(见 exemptTurnPrompt)。首步 llm/request 登记,
 	// turn-end 清理;容量与 turns 同口径淘汰最旧。
@@ -553,7 +552,6 @@ func (t *tracker) observeToolStep(sessionID, turnID, callID, stepID, name string
 	}
 	st.tools++
 }
-
 
 // observeSoft 按工具结果触发轮内软注入三件(下沉批A2)。调用方
 // 已判定机器人主轮;豁免轮不触发。信号口径与原宿主回调一致:

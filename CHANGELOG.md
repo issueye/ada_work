@@ -11,6 +11,7 @@
 
 - **模型分工提示并入 `policy/robot-dispatch`（A1）**：原宿主 preamble 的【模型分工】段删除，改由插件读既有 env（`ADA_BOT_PLANNER_MODEL`/`ADA_BOT_EXECUTOR_MODEL`，零新契约）在机器人主轮请求尾注入，文案逐字不变；未配置不注入，关 `injectGuidance` 不连带关分工，消费/收尾豁免轮不注入。降级登记 loss 扩为「快速派发纪律注入、转后台软提醒与模型分工提示」（清单自声明与宿主种子同步），插件缺失时明示失去分工提示、role 选模型不受影响。preset 分档不变（`rpc-release`/`examples/rpc` 已启用 robot-dispatch）。
 - **轮内软注入三件并入 `policy/robot-dispatch`（A2）**：异步派发释放、派发失败不下场、后台验证释放改由插件按 agent 进程内 `tools/result` 触发、随下一次请求尾注入并上报展示（文案/来源标签/去重口径与原宿主注入一致：释放每轮一次、失败与验证每卡一次）；宿主删三处工具回调 `session/inject` 往返与去重表（`dispatchFailNoted`/`subagentPlanState`）。跨轮回送留宿主兜底并明示：计划/完成/异步终态失败 note（失败附同口径不下场句）、后台验证完成收件箱、汇报「验证未回」标记。后台验证判定用 `platform/validation` 严格口径，掩盖退出码形态漏注时靠宿主兜底不误报。降级 loss 扩为含「轮内软注入」。
+- **工具纪律下沉为 `policy/tool-discipline`（A3）**：原角色模板烘焙进 `Instruction` 的纪律段改由新 policy 插件按机器人主轮/AGENT 主轮（含任务会话）/可写执行子代理/只读子代理四变体分流注入，模板不再烘焙、旧机器人手动同步机制整删（编辑页同步行与宿主同步函数）；与 dispatch 纪律去重（原 4.1/4.2 派发口径整删，只在 dispatch 说）。缓存选边 system 头部：纪律会话内稳定，插首条 system 之后进前缀缓存、变体按会话冻结，尾部只留易变段；优先级登记 `tool-discipline 210`。存量旧纪律段注入前剥离、以现行版为准不双份（落盘原文不变，段外自写保留）。preset 只进 rpc 线（headless 不扩大），降级登记自声明+宿主种子（order 40），缺失时 preamble 明示且存量旧段仍以原文生效；插件计数 85→86（Go 48→49）。
 
 ### 机器人主轮三插件评审等价收尾（批3）：豁免轮、declare 泄漏与完成核对折算
 

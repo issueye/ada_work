@@ -54,9 +54,6 @@ type botDialogSnapshot struct {
 
 	Err, DirErr, EnvErr string
 	SoulTruncated       bool
-	DisciplineConfirm   bool
-	DisciplineNeeded    bool
-	DisciplinePoints    []string
 	DirPicking          bool
 	EnvRows             []botEnvRow
 
@@ -105,7 +102,7 @@ func (u *UI) botDialogSnapshotOf() *botDialogSnapshot {
 		DefaultExecMode: d.DefaultExecMode, Budget: d.TurnTokenBudget,
 		CollabPick: u.botCollabPick,
 		Err:        u.botErr, DirErr: u.botDirErr, EnvErr: u.botEnvErr,
-		SoulTruncated: u.botSoulTruncated, DisciplineConfirm: u.botDisciplineConfirm,
+		SoulTruncated:   u.botSoulTruncated,
 		DirPicking:      u.dirPicking,
 		ModelChoices:    u.App.ModelChoices(),
 		EffectiveModel:  u.App.EffectiveModel(nil),
@@ -114,11 +111,6 @@ func (u *UI) botDialogSnapshotOf() *botDialogSnapshot {
 	}
 	if len(u.botEnvRows) > 0 {
 		snap.EnvRows = append([]botEnvRow(nil), u.botEnvRows...)
-	}
-	if u.botEditID != 0 {
-		preview := app.PreviewToolDisciplineSync(d.Instruction)
-		snap.DisciplineNeeded = preview.Needed
-		snap.DisciplinePoints = preview.Points
 	}
 	// 角色模板(只新建时展示;说明随选中项变)。
 	snap.TemplateDesc = "挑一个起点快速填入名称、提示词与权限；创建后会自动安装配套技能，名称与工作目录仍可修改。"
@@ -618,12 +610,7 @@ func (br *botDialogBridge) paneView(u *UI, tab int) {
 	switch tab {
 	case 1:
 		ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-			br.paneTitle("系统提示词", "每轮对话都会放在最前面，告诉它该怎么做")
-			// 纪律同步行只在编辑已有机器人时出现。
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.EditID != 0
-			}, func() { br.disciplineRow(u) })
+			br.paneTitle("系统提示词", "每轮对话都会放在最前面，告诉它该怎么做。工具纪律由插件按模式自动注入，不用写在这里；旧版纪律段若还留着，注入时会自动以现行版为准。")
 			br.bigTextArea("系统提示词", "例如：回答前先读一遍相关代码，再给出具体改动",
 				func(v *botDialogSnapshot) string { return v.Instruction },
 				func(sv string) { u.botDraft.Instruction = sv })
@@ -659,64 +646,6 @@ func (br *botDialogBridge) paneTitle(title, desc string) {
 		rkit.Fg(br.Tk, func(t *theme.Tokens) s.Color { return t.Text }))
 	ui.Text(desc).Style(s.FontSize(fontCaption), s.LineHeight(1.44),
 		rkit.Fg(br.Tk, func(t *theme.Tokens) s.Color { return t.TextDescription }))
-}
-
-// disciplineRow 是编辑页提示词页的「同步工具纪律」行内区:
-// 行内展开差异要点+确认/取消,不叠弹窗;同步只改草稿文本域,
-// 点「保存」才落盘。已是最新时只明示状态。
-func (br *botDialogBridge) disciplineRow(u *UI) {
-	tk := br.Tk
-	ui.DynamicOn(func() string {
-		v := br.Snap.Get()
-		if v == nil {
-			return ""
-		}
-		return fmt.Sprintf("%v|%v|%s", v.DisciplineNeeded, v.DisciplineConfirm,
-			strings.Join(v.DisciplinePoints, "\x00"))
-	}, func(string) {
-		v := br.snap()
-		if v == nil {
-			return
-		}
-		if !v.DisciplineNeeded {
-			ui.Text("工具纪律:已是当前版,无需同步。").Style(
-				s.FontSize(fontCaption), s.LineHeight(1.44),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextDescription }))
-			return
-		}
-		if !v.DisciplineConfirm {
-			ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ui.Text("工具纪律:与当前模板不一致,可一键同步(只动纪律段,不改你写的内容)。").Style(
-					s.FontSize(fontCaption), s.LineHeight(1.44), s.Grow(1), s.MinWidth(0),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextDescription }))
-				rkit.Button(tk, "同步工具纪律", rkit.BtnOutline, func() {
-					u.botDisciplineConfirm = true
-					br.inv()
-				})
-			})
-			return
-		}
-		ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-			ui.Text("将同步以下差异到下方提示词,点「保存」后生效:").Style(
-				s.FontSize(fontCaption), s.FontWeight(s.Weight(500)),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-			for _, point := range v.DisciplinePoints {
-				ui.Text("· "+point).Style(s.FontSize(fontCaption), s.LineHeight(1.44),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextDescription }))
-			}
-			ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
-				rkit.Button(tk, "确认同步", rkit.BtnOutline, func() {
-					u.botDraft.Instruction = app.SyncToolDiscipline(u.botDraft.Instruction)
-					u.botDisciplineConfirm = false
-					br.inv()
-				})
-				rkit.Button(tk, "取消", rkit.BtnOutline, func() {
-					u.botDisciplineConfirm = false
-					br.inv()
-				})
-			})
-		})
-	})
 }
 
 // basicPane 是基本页:模板画廊(仅新建)+ 字段行。

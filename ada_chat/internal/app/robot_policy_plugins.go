@@ -40,6 +40,7 @@ const (
 	RobotDispatchPluginID   = "robot-dispatch"
 	RobotToolFacePluginID   = "robot-tool-face"
 	CompletionAuditPluginID = "completion-audit"
+	ToolDisciplinePluginID  = "tool-discipline"
 )
 
 // RobotModeDegradationGroup 是机器人模式降级组名:清单
@@ -65,9 +66,10 @@ var RobotPolicyPlugins = []RobotPolicyPlugin{
 	{ID: RobotDispatchPluginID, Group: RobotModeDegradationGroup, Name: "机器人派发", Loss: "快速派发纪律注入、转后台软提醒、轮内软注入与模型分工提示", Order: 10},
 	{ID: RobotToolFacePluginID, Group: RobotModeDegradationGroup, Name: "机器人工具面", Loss: "主轮工具面收窄与 declare_short_task 展开", Order: 20},
 	{ID: CompletionAuditPluginID, Group: RobotModeDegradationGroup, Name: "回合核对", Loss: "回合完成核对小结【完成核对】", Order: 30},
+	{ID: ToolDisciplinePluginID, Group: RobotModeDegradationGroup, Name: "工具纪律", Loss: "工具纪律注入(机器人/AGENT 主轮与子代理按模式分流)", Order: 40},
 }
 
-// IsRobotPolicySeed 报告 id 是否旧组合种子三件之一(展示分类
+// IsRobotPolicySeed 报告 id 是否旧组合种子件之一(展示分类
 // 等只需认已知件的宿主面用;登记表全集看 Status.Entries)。
 func IsRobotPolicySeed(id string) bool {
 	for _, p := range RobotPolicyPlugins {
@@ -102,13 +104,14 @@ type RobotPolicyEntry struct {
 // 来源:"caps"=运行中进程实际报告;"preset"=进程未报告,按
 // preset 文件与停用意图预测;"unknown"=无从核对。Entries 是
 // 数据驱动登记表全集(明示顺序);Dispatch/ToolFace/
-// CompletionAudit 是种子三件的投影——它们各有专属 preamble
+// CompletionAudit/ToolDiscipline 是种子件的投影——它们各有专属 preamble
 // 文案,单独留字段,值恒与 Entries 同步(手工构造的旧测试
 // 只填三字段时 Entries 为空,各方法回退种子表折算)。
 type RobotPolicyStatus struct {
 	Dispatch        RobotPolicyState
 	ToolFace        RobotPolicyState
 	CompletionAudit RobotPolicyState
+	ToolDiscipline  RobotPolicyState
 	Entries         []RobotPolicyEntry
 	Source          string
 }
@@ -133,6 +136,8 @@ func (s RobotPolicyStatus) legacyStateOf(id string) RobotPolicyState {
 		return s.ToolFace
 	case CompletionAuditPluginID:
 		return s.CompletionAudit
+	case ToolDisciplinePluginID:
+		return s.ToolDiscipline
 	}
 	return RobotPolicyUnknown
 }
@@ -159,7 +164,7 @@ func (s RobotPolicyStatus) Missing() []RobotPolicyPlugin {
 	return out
 }
 
-// GenericMissing 返回种子三件之外缺失的登记:它们没有专属
+// GenericMissing 返回种子件之外缺失的登记:它们没有专属
 // preamble 文案,靠通用句明示失去什么。
 func (s RobotPolicyStatus) GenericMissing() []RobotPolicyPlugin {
 	var out []RobotPolicyPlugin
@@ -304,7 +309,7 @@ func (a *App) RobotPolicyStatusFor(bot *Bot) RobotPolicyStatus {
 	return st
 }
 
-// syncSeedFields 把 Entries 里种子三件状态投影到专属字段。
+// syncSeedFields 把 Entries 里种子件状态投影到专属字段。
 func (s *RobotPolicyStatus) syncSeedFields() {
 	for _, e := range s.Entries {
 		switch e.Plugin.ID {
@@ -314,6 +319,8 @@ func (s *RobotPolicyStatus) syncSeedFields() {
 			s.ToolFace = e.State
 		case CompletionAuditPluginID:
 			s.CompletionAudit = e.State
+		case ToolDisciplinePluginID:
+			s.ToolDiscipline = e.State
 		}
 	}
 }

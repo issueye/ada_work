@@ -77,6 +77,10 @@ func robotPreambleFor(st RobotPolicyStatus) string {
 		sb.WriteString("派发纪律插件 robot-dispatch 未装载/已停用:本轮没有快速派发纪律注入、转后台软提醒、轮内软注入与模型分工提示," +
 			"靠自觉遵守上面的派发纪律、不要在主轮长跑占着会话;")
 	}
+	if st.ToolDiscipline == RobotPolicyMissing {
+		sb.WriteString("工具纪律插件 tool-discipline 未装载/已停用:本轮没有按模式注入的工具纪律," +
+			"靠自觉遵守 plan/验证/证据口径;存量 Instruction 里的旧纪律段仍在系统提示里以原文生效;")
+	}
 	if st.CompletionAudit == RobotPolicyMissing {
 		sb.WriteString("完成核对插件 completion-audit 未装载/已停用:收尾不会自动附加【完成核对】小结," +
 			"汇报时自己逐项核对改动/验证/未完成,不要假设系统会补;")

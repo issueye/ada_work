@@ -279,7 +279,10 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         # 机器人主轮快速派发纪律与转后台软闸(agent 层统一覆盖桌面/网关轮次,依赖 session.prompt 声明的 execMode)。
         "robot-dispatch",
         # 机器人主轮默认工具面收窄与 declare_short_task 展开(从 core/agent-loop 抽离的独立策略插件)。
-        "robot-tool-face"
+        "robot-tool-face",
+        # 工具纪律按模式分流注入(原角色模板烘焙 Instruction,下沉批A3);
+        # 只进 rpc 线:headless agent/workspace 线此前无此纪律,不扩大。
+        "tool-discipline"
         # completion-audit 已在 agentBase 全线启用,不在此重复。
     )
     $missingRPC = @($rpcAllow | Where-Object { $_ -notin $ids })
