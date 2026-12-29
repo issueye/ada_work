@@ -11,6 +11,13 @@ import { errText, ok, fail, clipRunes } from "ada:tool"
 
 const FIND_TOOL = "tool_find"
 const EXEC_TOOL = "tool_exec"
+// declare_short_task 只在机器人主轮收窄面里直接暴露、由模型直调展开
+// 工具面;非收窄会话(AGENT/子代理)的 schema 已被 robot-tool-face
+// 摘掉,但注册表 List 仍含它。若索引/tool_find 把它列为隐藏工具并
+// 指引 tool_exec 调用,非机器人会话调了只会得到「仅用于机器人主轮」
+// 的报错,机器人会话借道调用也绕过直调口径。故三处都不指引它:
+// 索引与 tool_find 不列,tool_exec 明示直调/不可用。
+const DECLARE_TOOL = "declare_short_task"
 
 const DEFAULT_LIMIT = 20
 const MAX_LIMIT = 100
@@ -117,7 +124,7 @@ function hiddenTools(req: any): ToolInfo[] {
     return []
   }
   const out = all
-    .filter((info) => !shown.has(String(info.name)))
+    .filter((info) => !shown.has(String(info.name)) && String(info.name) !== DECLARE_TOOL)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   return out
 }
@@ -281,7 +288,7 @@ export function apply(ctx: Ctx, config?: any): void {
         return fail("列出工具失败: " + errText(err))
       }
       const matched = all
-        .filter((info) => query === "" || matches(info, query))
+        .filter((info) => String(info.name) !== DECLARE_TOOL && (query === "" || matches(info, query)))
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
       if (matched.length === 0) {
         return ok("没有匹配的工具(查询: " + queryRaw + ")")
@@ -331,6 +338,9 @@ export function apply(ctx: Ctx, config?: any): void {
     async (args: any) => {
       const name = String((args && args.name) || "").trim()
       if (name === "") return fail("tool_exec 需要非空的 name")
+      if (name === DECLARE_TOOL) {
+        return fail("declare_short_task 不能经 tool_exec 调用:机器人主轮请直接调用它展开工具面;AGENT/子代理/任务会话没有收窄面,无需声明展开")
+      }
       if (deny.has(name)) return fail("工具 " + name + " 不允许被 tool_exec 调用")
       const inner = args && args.args !== undefined && args.args !== null ? args.args : {}
       const timeoutMs = Number(args && args.timeoutMs) > 0

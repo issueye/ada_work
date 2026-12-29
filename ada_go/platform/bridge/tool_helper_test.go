@@ -145,9 +145,10 @@ func TestJSToolHelper(t *testing.T) {
 		t.Fatalf("deny 列表应生效: %+v", res)
 	}
 
-	// 未知工具:返回内层调用的失败原因。
+	// 未知工具:注册表以 error 结果回「未知工具」(并广播
+	// tools/result 供步数闸计数),tool_exec 原样透传内层结果。
 	res = call("tool_exec", `{"name":"nope"}`)
-	if res.Status != seamtools.StatusError || !strings.Contains(text(res), "调用工具 nope 失败") {
+	if res.Status != seamtools.StatusError || !strings.Contains(text(res), "未知工具: nope") {
 		t.Fatalf("未知工具应报错: %+v", res)
 	}
 

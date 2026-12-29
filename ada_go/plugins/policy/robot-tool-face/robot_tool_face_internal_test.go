@@ -5,6 +5,7 @@ package robottoolface
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -109,4 +110,30 @@ func TestDeclareResultAndPermissiveSchema(t *testing.T) {
 	if res := declareResult([]byte(`not-json`)); res.Status != tools.StatusOK || !strings.Contains(res.Content[0].Text, "声明理由未填") {
 		t.Fatalf("坏形状应仍按空理由展开: %+v", res)
 	}
+}
+
+// TestFaceStateEvictsOldestNotAll 回归(批3):状态表满时淘汰最旧,
+// 不整表清空连带在飞展开轮被重新收窄。
+func TestFaceStateEvictsOldestNotAll(t *testing.T) {
+	st := &faceState{expanded: map[string]turnFace{}}
+	for i := 0; i < maxTrackedSessions; i++ {
+		st.mark(sessionIDOf(i), "turn-1")
+	}
+	st.mark("s-new", "turn-1")
+	if st.isExpanded(sessionIDOf(0), "turn-1") {
+		t.Fatal("最旧登记应被淘汰")
+	}
+	if !st.isExpanded(sessionIDOf(maxTrackedSessions-1), "turn-1") || !st.isExpanded("s-new", "turn-1") {
+		t.Fatal("在飞展开轮不应被整表清空连带清掉")
+	}
+	// 重复 mark 刷新顺序:刚展开的会话不因旧登记被淘汰。
+	st.mark(sessionIDOf(1), "turn-2")
+	st.mark("s-newer", "turn-1")
+	if !st.isExpanded(sessionIDOf(1), "turn-2") {
+		t.Fatal("重复声明应刷新淘汰顺序")
+	}
+}
+
+func sessionIDOf(i int) string {
+	return "s-" + strconv.Itoa(i)
 }

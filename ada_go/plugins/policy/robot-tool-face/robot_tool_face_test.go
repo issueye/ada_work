@@ -254,3 +254,43 @@ func TestDeclareShortTaskDirectInvokeByMode(t *testing.T) {
 		t.Fatalf("机器人会话直调声明工具应展开: %+v", robotRes)
 	}
 }
+
+// TestDeclareShortTaskTolerantArgsAndSource 回归(批3):参数形状不对
+// (remainingSteps=0/负数/字符串、reason 非字符串)也恒展开,不在
+// handler 前被 schema 校验否决;工具 Source 标所属插件。
+func TestDeclareShortTaskTolerantArgsAndSource(t *testing.T) {
+	ctx := context.Background()
+	h := mountFaceAgent(t, []replay.Step{
+		faceCallStep("c1", "declare_short_task", `{"reason":123,"remainingSteps":0}`),
+		finalStep("done"),
+	}, true, false)
+	sess, err := h.ag.Open(ctx, session.Meta{ExecMode: "robot", Kind: "main"})
+	kernaltest.NoErr(t, err)
+	if _, err := h.ag.Run(ctx, sess, "短任务"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.faces) != 2 || !faceHas(h.faces[1], "write_file") {
+		t.Fatalf("参数形状不对也应展开下一步工具面: %v", h.faces)
+	}
+	for i, args := range []string{
+		`{"reason":"x","remainingSteps":-2}`,
+		`{"reason":"x","remainingSteps":"2"}`,
+		`{}`,
+	} {
+		res, err := h.reg.Invoke(session.WithSession(ctx, sess), tools.CallInfo{
+			ID: "tol", Name: "declare_short_task", TurnID: "turn-tol", SessionID: sess.ID(),
+			Args: json.RawMessage(args),
+		})
+		kernaltest.NoErr(t, err)
+		if res.Status != tools.StatusOK {
+			t.Fatalf("容错参数 %d 应展开成功: %+v", i, res)
+		}
+	}
+	infos, err := h.reg.List(ctx)
+	kernaltest.NoErr(t, err)
+	for _, info := range infos {
+		if info.Name == "declare_short_task" && info.Source != "robot-tool-face" {
+			t.Fatalf("declare_short_task Source 应为 robot-tool-face,实际 %q", info.Source)
+		}
+	}
+}

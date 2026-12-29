@@ -454,3 +454,89 @@ func TestDispatchGuidanceFaceMissingProjection(t *testing.T) {
 		t.Fatal("完整面无 declare 不应判 face 在场")
 	}
 }
+
+// TestExemptConsumeAndWrapupTurns 回归(批3):信箱消费轮(不要为汇报
+// 开新任务)与到限收尾轮(不要调 subagent)不注入派发纪律、不计步、
+// 不发转后台提醒;普通机器人轮照常注入。
+func TestExemptConsumeAndWrapupTurns(t *testing.T) {
+	infos := []control.SessionInfo{{ID: "s1", ExecMode: "robot", Kind: "main"}}
+	app, _ := mountDispatch(t, nil, infos, true)
+	reports := collectReports(app)
+	prompts := map[string]string{
+		"turn-consume": "【常驻记忆】块\n\n【信箱消费轮 · 核对汇报】后台结果已到达,全部核对汇报完就结束本轮,不要为汇报再开新任务。",
+		"turn-wrapup":  "【收尾轮】上一轮已达单轮时长上限,现在强制收尾:不要调用任何探索/写入/shell/subagent 工具,只允许 plan_update 同步进度。",
+	}
+	for turnID, prompt := range prompts {
+		req := &llm.Request{
+			Model: "test-model", SessionID: "s1", TurnID: turnID,
+			Messages: []llm.Message{
+				{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: "system-head"}}},
+				{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: prompt}}},
+			},
+			Tools: []llm.ToolSchema{{Name: "declare_short_task"}, {Name: "subagent"}},
+		}
+		v, err := app.Root().Waterfall(context.Background(), llm.EventRequest, req)
+		if err != nil {
+			t.Fatalf("%s waterfall 失败: %v", turnID, err)
+		}
+		got := v.(*llm.Request)
+		if len(got.Messages) != 2 || strings.Contains(lastMessageText(got), "快速派发纪律") {
+			t.Fatalf("%s 豁免轮不应注入派发纪律: %v", turnID, got.Messages)
+		}
+		// 豁免轮跑再多工具也不触发转后台。
+		for i := 0; i < 6; i++ {
+			emitToolDone(app, "s1", turnID, string(rune('a'+i)), "read_file")
+		}
+		req2 := &llm.Request{
+			Model: "test-model", SessionID: "s1", TurnID: turnID,
+			Messages: []llm.Message{
+				{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: prompt}}},
+				{Role: llm.RoleAssistant, Content: []llm.Block{{Kind: llm.BlockText, Text: "核对中"}}},
+			},
+			Tools: []llm.ToolSchema{{Name: "declare_short_task"}, {Name: "subagent"}},
+		}
+		v, err = app.Root().Waterfall(context.Background(), llm.EventRequest, req2)
+		if err != nil {
+			t.Fatalf("%s 第二步 waterfall 失败: %v", turnID, err)
+		}
+		if tail := lastMessageText(v.(*llm.Request)); strings.Contains(tail, "转后台") || strings.Contains(tail, "快速派发纪律") {
+			t.Fatalf("%s 豁免轮后续步不应注入纪律/提醒: %s", turnID, tail)
+		}
+	}
+	if len(reports()) != 0 {
+		t.Fatalf("豁免轮不应上报转后台: %+v", reports())
+	}
+	// 普通轮不受影响。
+	if tail := lastMessageText(emitWaterfallRequest(t, app, "s1", "turn-normal")); !strings.Contains(tail, "【主会话快速派发纪律】") {
+		t.Fatalf("普通机器人轮应照常注入纪律: %s", tail)
+	}
+}
+
+// TestModeLookupUnknownRetriesNextStep 回归(批3):模式查询首次失败
+// (会话不在表内/控制服务暂不可用)不把整轮判死——未知不缓存,
+// 会话出现后下一步恢复注入。
+func TestModeLookupUnknownRetriesNextStep(t *testing.T) {
+	app, fc := mountDispatch(t, nil, nil, true)
+	if req := emitWaterfallRequest(t, app, "s-late", "turn-1"); len(req.Messages) != 2 {
+		t.Fatal("会话不在表内时不应猜模式注入")
+	}
+	fc.mu.Lock()
+	fc.sessions = append(fc.sessions, control.SessionInfo{ID: "s-late", ExecMode: "robot", Kind: "main"})
+	fc.mu.Unlock()
+	if tail := lastMessageText(emitWaterfallRequest(t, app, "s-late", "turn-1")); !strings.Contains(tail, "【主会话快速派发纪律】") {
+		t.Fatalf("未知判定不应缓存整轮,会话出现后应恢复注入: %s", tail)
+	}
+}
+
+// TestObserveToolStepDedupKey 回归(批3):去重键 callID+stepID——
+// tool_exec 内外层同键只计一步,后续步复用 callID 照常计。
+func TestObserveToolStepDedupKey(t *testing.T) {
+	tr := newTracker(config{}, nil)
+	tr.observeToolStep("s", "t", "c1", "t/step-1", "write_file")
+	tr.observeToolStep("s", "t", "c1", "t/step-1", "tool_exec") // 内外层同键
+	tr.observeToolStep("s", "t", "c1", "t/step-2", "write_file")
+	tr.observeToolStep("s", "t", "c1", "t/step-3", "write_file")
+	if txt := tr.prepareRequest("s", "t", true); !strings.Contains(txt, "已跑 3 个非子代理工具") {
+		t.Fatalf("同键去重、跨步复用照常计应为 3 步: %s", txt)
+	}
+}

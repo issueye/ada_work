@@ -27,6 +27,7 @@ import (
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
@@ -199,11 +200,39 @@ func facePresentInRequest(req *llm.Request) bool {
 	return false
 }
 
+// exemptTurnPrompt 识别宿主开的豁免轮:信箱消费轮(核对汇报,明说
+// 不要为汇报开新任务)与到限收尾轮(明说不要调 subagent)。旧宿主
+// 纪律只挂 sendToBot、这两类轮不带派发纪律;下沉后若无差别注入,
+// 纪律与转后台提醒会与轮次自身指令正面冲突(催派发 vs 禁派发),
+// 弱模型可能为汇报再开任务或在收尾轮调 subagent。识别只认末条
+// user 消息里的宿主标记(消费轮 prompt 头/收尾轮 prompt 头,preamble
+// 前置时标记仍在同一条消息内);后续步的末条 user 仍是该 prompt。
+// 用户在正文里引用标记只会豁免自己这一轮的软纪律,不构成安全面。
+func exemptTurnPrompt(req *llm.Request) bool {
+	if req == nil {
+		return false
+	}
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role != llm.RoleUser {
+			continue
+		}
+		text := req.Messages[i].Text()
+		return strings.Contains(text, "【信箱消费轮") ||
+			strings.Contains(text, "【收尾轮】上一轮已达单轮时长上限")
+	}
+	return false
+}
+
 // modeCache 按 (sessionID, agentTurnID) 缓存本轮机器人模式判定：模式投影在
 // session.prompt 开始时刷新，同一 agent 轮内固定，每轮至多查一次 session.list。
+// 查不到(控制服务缺席/调用失败/会话不在表内)是「未知」不是「非机器人」:
+// 未知不缓存,下一次请求/工具结果重试,并每轮 warn 一次明示——首次查询
+// 失败就把整轮判死会让纪律与软闸整轮静默消失且无任何痕迹。
 type modeCache struct {
 	mu      sync.Mutex
 	entries map[string]modeEntry
+	order   []string
+	warned  map[turnKey]bool
 }
 
 type modeEntry struct {
@@ -222,16 +251,37 @@ func (m *modeCache) robot(ctx context.Context, c contract.Context, sessionID, tu
 	}
 	m.mu.Unlock()
 
-	robot := lookupRobot(ctx, c, sessionID)
+	robot, known := lookupRobot(ctx, c, sessionID)
+	if !known {
+		key := turnKey{sessionID, turnID}
+		m.mu.Lock()
+		if m.warned == nil {
+			m.warned = map[turnKey]bool{}
+		}
+		first := !m.warned[key]
+		m.warned[key] = true
+		m.mu.Unlock()
+		if first && c != nil {
+			c.Log().Warn("robot-dispatch: 模式判定未知(控制服务不可用或会话不在表内),本步不注入派发纪律,下一步重试",
+				"sessionId", sessionID, "turnId", turnID)
+		}
+		return false
+	}
 	if turnID != "" {
 		m.mu.Lock()
-		if len(m.entries) >= maxTrackedTurns {
-			m.entries = map[string]modeEntry{}
-		}
 		if m.entries == nil {
 			m.entries = map[string]modeEntry{}
 		}
+		if _, ok := m.entries[sessionID]; !ok {
+			m.order = append(m.order, sessionID)
+		}
 		m.entries[sessionID] = modeEntry{turnID: turnID, robot: robot}
+		// 容量兜底淘汰最旧会话,不整表清空(在飞轮判定不被连带清掉)。
+		for len(m.order) > maxTrackedTurns {
+			oldest := m.order[0]
+			m.order = m.order[1:]
+			delete(m.entries, oldest)
+		}
 		m.mu.Unlock()
 	}
 	return robot
@@ -240,36 +290,66 @@ func (m *modeCache) robot(ctx context.Context, c contract.Context, sessionID, tu
 func (m *modeCache) forget(sessionID string) {
 	m.mu.Lock()
 	delete(m.entries, sessionID)
+	for i, id := range m.order {
+		if id == sessionID {
+			m.order = append(m.order[:i], m.order[i+1:]...)
+			break
+		}
+	}
+	for key := range m.warned {
+		if key.sessionID == sessionID {
+			delete(m.warned, key)
+		}
+	}
 	m.mu.Unlock()
 }
 
-func lookupRobot(ctx context.Context, c contract.Context, sessionID string) bool {
+// lookupRobot 判定机器人主轮,返回 (是否机器人, 是否已知)。
+// 先看会话 Meta(与 robot-tool-face narrowedMeta 同口径):子代理
+// (档案名/父会话/深度>0)、编排任务会话、显式 AGENT 模式一律否决
+// ——SessionInfo 没有子代理字段,只查 session.list 时被宿主列进表
+// 且模式继承 robot 的子代理会被误判成主轮注入纪律。Meta 明确
+// robot 且非任务会话时直接已知,不必再查表;Meta 未声明(直连/
+// 网关投影未到)才查 control session.list,查不到即未知。
+func lookupRobot(ctx context.Context, c contract.Context, sessionID string) (bool, bool) {
+	if sess, ok := session.FromContext(ctx); ok && sess != nil && sess.ID() == sessionID {
+		meta := sess.Meta()
+		if meta.Agent != "" || meta.Parent != "" || meta.Depth > 0 ||
+			control.NormalizeKind(meta.Kind) == control.SessionKindTask {
+			return false, true
+		}
+		switch control.NormalizeExecMode(meta.ExecMode) {
+		case control.ExecModeRobot:
+			return true, true
+		case control.ExecModeAgent:
+			return false, true
+		}
+	}
 	v, ok := c.TryService("control")
 	if !ok {
-		return false
+		return false, false
 	}
 	inv, ok := v.(control.Invoker)
 	if !ok || inv == nil {
-		return false
+		return false, false
 	}
 	raw, err := inv.Invoke(ctx, control.MethodSessionList, nil)
 	if err != nil || len(raw) == 0 {
-		return false
+		return false, false
 	}
 	var list []control.SessionInfo
 	if json.Unmarshal(raw, &list) != nil {
-		return false
+		return false, false
 	}
 	for _, info := range list {
 		if info.ID != sessionID {
 			continue
 		}
-		// 子代理不在 agent-control 会话表内；即便被宿主装载，仍与 robotFaceFor
-		// 同口径排除编排任务会话(task)。AGENT/未声明模式不猜、不收窄不提醒。
+		// 子代理不在 agent-control 会话表内；AGENT/未声明模式不猜。
 		return control.NormalizeExecMode(info.ExecMode) == control.ExecModeRobot &&
-			control.NormalizeKind(info.Kind) != control.SessionKindTask
+			control.NormalizeKind(info.Kind) != control.SessionKindTask, true
 	}
-	return false
+	return false, false
 }
 
 type turnKey struct {
@@ -288,12 +368,17 @@ type turnState struct {
 }
 
 type tracker struct {
-	mu       sync.Mutex
-	conf     config
-	now      func() time.Time
-	turns    map[turnKey]*turnState
-	order    []turnKey
-	onRemind func(sessionID, turnID, text string)
+	mu    sync.Mutex
+	conf  config
+	now   func() time.Time
+	turns map[turnKey]*turnState
+	order []turnKey
+	// exempt 是信箱消费轮/到限收尾轮的轮次键:不注入纪律、不计步、
+	// 不发转后台提醒(见 exemptTurnPrompt)。首步 llm/request 登记,
+	// turn-end 清理;容量与 turns 同口径淘汰最旧。
+	exempt      map[turnKey]bool
+	exemptOrder []turnKey
+	onRemind    func(sessionID, turnID, text string)
 }
 
 func newTracker(conf config, now func() time.Time) *tracker {
@@ -326,19 +411,51 @@ func (t *tracker) stateLocked(key turnKey, now time.Time) *turnState {
 }
 
 func (t *tracker) observeTool(sessionID, turnID, callID, name string) {
+	t.observeToolStep(sessionID, turnID, callID, "", name)
+}
+
+// observeToolStep 计一步工具。去重键是 callID+stepID:tool_exec 内层
+// 调用与外层共用 callID 与 stepID(前端只有外层卡片),同键只计一
+// 步;模型在后续步复用同一 callID 是真实新调用,stepID 不同照常计。
+func (t *tracker) observeToolStep(sessionID, turnID, callID, stepID, name string) {
 	if sessionID == "" || !isCountedTool(name) {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.exempt[turnKey{sessionID, turnID}] {
+		return
+	}
 	st := t.stateLocked(turnKey{sessionID, turnID}, t.now())
 	if callID != "" {
-		if st.calls[callID] {
+		key := callID + "\x00" + stepID
+		if st.calls[key] {
 			return
 		}
-		st.calls[callID] = true
+		st.calls[key] = true
 	}
 	st.tools++
+}
+
+// markExempt 登记豁免轮并清掉它已计的步数/提醒(首步请求前工具
+// 结果先到等异常顺序下也不残留提醒文本)。
+func (t *tracker) markExempt(sessionID, turnID string) {
+	key := turnKey{sessionID, turnID}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.exempt == nil {
+		t.exempt = map[turnKey]bool{}
+	}
+	if !t.exempt[key] {
+		t.exempt[key] = true
+		t.exemptOrder = append(t.exemptOrder, key)
+		for len(t.exemptOrder) > maxTrackedTurns {
+			oldest := t.exemptOrder[0]
+			t.exemptOrder = t.exemptOrder[1:]
+			delete(t.exempt, oldest)
+		}
+	}
+	delete(t.turns, key)
 }
 
 // prepareRequest 返回本次请求尾部应追加的文本（可为空）；本次新触发档位里最新
@@ -346,6 +463,10 @@ func (t *tracker) observeTool(sessionID, turnID, callID, name string) {
 func (t *tracker) prepareRequest(sessionID, turnID string, facePresent bool) string {
 	now := t.now()
 	t.mu.Lock()
+	if t.exempt[turnKey{sessionID, turnID}] {
+		t.mu.Unlock()
+		return ""
+	}
 	st := t.stateLocked(turnKey{sessionID, turnID}, now)
 	elapsed := now.Sub(st.startedAt)
 	if elapsed < 0 {
@@ -381,6 +502,13 @@ func (t *tracker) prepareRequest(sessionID, turnID string, facePresent bool) str
 func (t *tracker) forget(sessionID, turnID string) {
 	t.mu.Lock()
 	delete(t.turns, turnKey{sessionID, turnID})
+	delete(t.exempt, turnKey{sessionID, turnID})
+	for i, k := range t.exemptOrder {
+		if k.sessionID == sessionID && k.turnID == turnID {
+			t.exemptOrder = append(t.exemptOrder[:i], t.exemptOrder[i+1:]...)
+			break
+		}
+	}
 	for i, k := range t.order {
 		if k.sessionID == sessionID && k.turnID == turnID {
 			t.order = append(t.order[:i], t.order[i+1:]...)
@@ -405,6 +533,7 @@ func callFromResult(arg any) (tools.CallInfo, bool) {
 		call.Name, _ = cm["name"].(string)
 		call.SessionID, _ = cm["sessionId"].(string)
 		call.TurnID, _ = cm["turnId"].(string)
+		call.StepID, _ = cm["stepId"].(string)
 		return call, call.Name != ""
 	}
 	return tools.CallInfo{}, false
@@ -442,7 +571,7 @@ func Plugin() contract.Plugin {
 				return nil, nil
 			}
 			if modes.robot(callCtx, c, call.SessionID, call.TurnID) {
-				tr.observeTool(call.SessionID, call.TurnID, call.ID, call.Name)
+				tr.observeToolStep(call.SessionID, call.TurnID, call.ID, call.StepID, call.Name)
 			}
 			return nil, nil
 		})
@@ -459,7 +588,15 @@ func Plugin() contract.Plugin {
 
 		ctx.OnWaterfall(llm.EventRequest, func(reqCtx context.Context, c contract.Context, input any, next contract.Next) (any, error) {
 			req, ok := input.(*llm.Request)
-			if !ok || req == nil || req.SessionID == "" || !modes.robot(reqCtx, c, req.SessionID, req.TurnID) {
+			if !ok || req == nil || req.SessionID == "" {
+				return next(input)
+			}
+			if exemptTurnPrompt(req) {
+				// 消费轮/收尾轮豁免:不注入纪律与转后台提醒,也不计步。
+				tr.markExempt(req.SessionID, req.TurnID)
+				return next(input)
+			}
+			if !modes.robot(reqCtx, c, req.SessionID, req.TurnID) {
 				return next(input)
 			}
 			text := tr.prepareRequest(req.SessionID, req.TurnID, facePresentInRequest(req))

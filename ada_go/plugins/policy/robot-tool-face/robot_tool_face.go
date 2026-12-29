@@ -138,11 +138,16 @@ func declareToolSchema() llm.ToolSchema {
 	}
 }
 
-// permissiveDeclareSchema 是工具注册表的执行校验 schema：故意不设 required/minLength，
-// 保持原合成工具的「理由为空/参数缺字段也展开，宿主不拒绝，只在结果里明示未填」口径。
+// permissiveDeclareSchema 是工具注册表的执行校验 schema：故意不设
+// required/minLength/minimum、连字段类型都不约束，保持原合成工具的
+// 「声明即展开、宿主不拒绝」口径。模型把 remainingSteps 写成 0、
+// 负数、字符串或 reason 写成非字符串时,旧 schema 会在 handler 前
+// 校验失败、工具面不展开,而宿主状态条还可能假报已展开;参数形状
+// 不对只影响理由展示,不该否决展开本身。模型可见 schema
+// (declareToolSchema)仍给规范形状引导。
 func permissiveDeclareSchema() *schema.Schema {
 	s, err := schema.Parse([]byte(`{"type":"object","properties":{` +
-		`"reason":{"type":"string"},"remainingSteps":{"type":"integer","minimum":1}}}`))
+		`"reason":{},"remainingSteps":{}}}`))
 	if err != nil {
 		// 字面量常量，解析失败只可能是代码改坏；schema 非法时回退 nil（跳过参数校验），
 		// 不 panic（红线：禁止 panic 跨插件边界）。
@@ -152,11 +157,13 @@ func permissiveDeclareSchema() *schema.Schema {
 }
 
 func declareResult(in []byte) tools.Result {
-	var args struct {
-		Reason string `json:"reason"`
-	}
+	// 参数容错:reason 非字符串/参数非对象都不否决展开,理由按未填明示。
+	var args map[string]any
 	_ = json.Unmarshal(in, &args)
-	reason := strings.TrimSpace(args.Reason)
+	reason := ""
+	if v, ok := args["reason"].(string); ok {
+		reason = strings.TrimSpace(v)
+	}
 	text := "已展开本轮工具面(短任务直做):下一步起写文件/shell/tool_exec 等全部工具可用;" +
 		"展开只限本轮,下一轮恢复机器人默认面(派发/计划/问答/只读速查)。"
 	if reason != "" {
@@ -180,17 +187,31 @@ type turnFace struct {
 type faceState struct {
 	mu       sync.Mutex
 	expanded map[string]turnFace
+	order    []string
 }
 
+// mark 记录展开。容量兜底淘汰最旧登记,不整表清空:整表清空会把
+// 其它在飞展开轮一并清掉、下一请求被重新收窄(模型已按展开面
+// 规划的工具突然消失)。turn-end 正常清理后表里只剩在飞或漏发
+// turn-end 的登记,淘汰最旧对在飞轮影响最小。
 func (s *faceState) mark(sessionID, turnID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.expanded) >= maxTrackedSessions {
-		if _, ok := s.expanded[sessionID]; !ok {
-			s.expanded = map[string]turnFace{}
+	if _, ok := s.expanded[sessionID]; ok {
+		for i, id := range s.order {
+			if id == sessionID {
+				s.order = append(s.order[:i], s.order[i+1:]...)
+				break
+			}
 		}
 	}
+	s.order = append(s.order, sessionID)
 	s.expanded[sessionID] = turnFace{turnID: turnID, expanded: true}
+	for len(s.order) > maxTrackedSessions {
+		oldest := s.order[0]
+		s.order = s.order[1:]
+		delete(s.expanded, oldest)
+	}
 }
 
 func (s *faceState) isExpanded(sessionID, turnID string) bool {
@@ -205,6 +226,12 @@ func (s *faceState) forget(sessionID, turnID string) {
 	defer s.mu.Unlock()
 	if e, ok := s.expanded[sessionID]; ok && e.turnID == turnID {
 		delete(s.expanded, sessionID)
+		for i, id := range s.order {
+			if id == sessionID {
+				s.order = append(s.order[:i], s.order[i+1:]...)
+				break
+			}
+		}
 	}
 }
 
@@ -238,6 +265,8 @@ func Plugin() contract.Plugin {
 			Summary:  declareToolSchema().Description,
 			Input:    permissiveDeclareSchema(),
 			ReadOnly: true,
+			// Source 标所属插件:工具卡片来源不再显示「未声明」。
+			Source: PluginName,
 			Handler: func(callCtx context.Context, call tools.CallInfo) (tools.Result, error) {
 				sess, ok := session.FromContext(callCtx)
 				if !ok || sess == nil || !narrowedMeta(sess.Meta()) {

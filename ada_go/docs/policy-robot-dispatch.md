@@ -24,19 +24,28 @@
 
 ## 2. 生效条件（模式判定）
 
-插件在 `control` 服务在场时（`TryService("control")` 动态解析 `control.Invoker`），
-调用只读 `session.list` 获取会话的 `execMode`/`kind`（与 `agent-control` 的
-`infoLocked` 同源，取自 `session.Meta` 净化值）：
+模式判定先看会话 `Meta`（与 `policy/robot-tool-face` 的 `narrowedMeta`
+同口径），`Meta` 未声明时才在 `control` 服务在场时（`TryService("control")`
+动态解析 `control.Invoker`）调用只读 `session.list` 获取会话的
+`execMode`/`kind`（与 `agent-control` 的 `infoLocked` 同源）：
 
 - 生效：`ExecMode` 归一为 `robot`（`control.NormalizeExecMode`）且 `Kind != task`。
   覆盖机器人模式的主会话与旁聊（与 `policy/robot-tool-face` 的模式判定同口径）。
 - 不生效：
   - `AGENT` 模式（`execMode=agent` 或未声明模式）：不猜模式、不注入；
   - 编排托管任务会话（`kind=task`）：执行面，由 leader 派单驱动；
-  - 子代理会话：子会话由 `subagent-local` 直接经 `session` registry 打开，不在
-    `agent-control` 会话表内，且其 `Meta.ExecMode` 为空；双重保证不触发；
-  - `control` 服务不在场或 `session.list` 失败：不注入、不影响本轮正常执行（只记
-    debug 级行为降级，不阻断）。
+  - 子代理会话：`Meta` 带档案名/父会话/深度>0 即否决（`SessionInfo` 没有
+    子代理字段，只查 `session.list` 时被列进表且模式继承 `robot` 的子代理
+    会被误判成主轮）；子会话通常也不在 `agent-control` 会话表内，双重保证；
+  - `control` 服务不在场、`session.list` 失败或会话不在表内：判定为**未知**
+    而非非机器人——本步不注入、不影响本轮正常执行，每轮 warn 一次明示，
+    且**不缓存**未知结果，下一次请求/工具结果重试（首次查询失败不把整轮
+    纪律与软闸静默判死）。
+- **豁免轮**：宿主开的信箱消费轮（prompt 头「【信箱消费轮」，明说不要为汇报
+  开新任务）与到限收尾轮（prompt 头「【收尾轮】上一轮已达单轮时长上限」，
+  明说不要调 `subagent`）不注入纪律、不计步、不发转后台提醒——旧宿主纪律
+  只挂 `sendToBot`、这两类轮不带派发纪律，无差别注入会与轮次自身指令
+  正面冲突。识别只认末条 user 消息里的宿主标记。
 
 **缓存口径**：模式投影在 `session.prompt` 开始时按轮刷新，同一 agent `turnId` 内
 固定。插件按 `(sessionId, agentTurnId)` 缓存模式判定结果，每轮至多查询一次
@@ -96,7 +105,11 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
 - 监听 `tools/result` 事件（载荷 `map[string]any{"call": tools.CallInfo, ...}`），
   只统计本 agent `turnId` 内、名字不为 `subagent` 且不为 `declare_short_task`
   （大小写不敏感）的工具调用——派发与声明展开是主轮的期望动作，不计入步数闸。
-- 同一 `callId` 重复上报去重计数（`callId` 为空时不按 id 去重）。
+- 去重键为 `callId+stepId`：`tool_exec` 内层调用与外层共用 `callId` 与
+  `stepId`（前端只有外层卡片），同键只计一步；模型在后续步复用同一
+  `callId` 是真实新调用，`stepId` 不同照常计（`callId` 为空时不去重）。
+- 未知工具猜名调用也计步：注册表对未知工具以 error 结果广播
+  `tools/result`（与 restrict/scope 拒绝同口径），猜名探索不再不可见。
 
 ### 4.2 时长统计
 
@@ -113,7 +126,9 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
   收敛到上限）。一次请求若跨过两档（例如长工具一次跑了很久），循环补齐所有已达
   阈值档位并只发一条最新提醒的 `context/injected` 上报。
 - 轮次结束（`agent/turn-end`，含 abort）清理该轮全部内存状态；另设活跃轮状态表
-  容量兜底（超上限淘汰最旧项），不常驻后台定时器、不起轮询 goroutine。
+  容量兜底（超上限淘汰最旧项，不整表清空连带在飞轮），不常驻后台定时器、
+  不起轮询 goroutine：**软闸只在下一次 `llm/request` 组装时评估**，长工具
+  执行期间不注入（模型本来也读不到），工具返回组装下一步请求时提醒才到。
 
 ## 5. 配置（preset `patch["robot-dispatch"]`）
 

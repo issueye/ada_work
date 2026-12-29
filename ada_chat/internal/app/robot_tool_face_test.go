@@ -33,14 +33,14 @@ func TestExpandedDirectProjection(t *testing.T) {
 		t.Fatalf("展开标签应明示状态/理由/步数:%q", label)
 	}
 	// 理由未填也算展开,标签明示未填不编造。
-	bare := &Message{Tools: []*ToolCall{{Name: DeclareShortTaskTool, Args: `{}`}}}
+	bare := &Message{Tools: []*ToolCall{{Name: DeclareShortTaskTool, State: ToolDone, Args: `{}`}}}
 	label, ok = ExpandedDirectLabel(bare)
 	if !ok || !strings.Contains(label, "本轮已展开直做") ||
 		!strings.Contains(label, "理由未填") {
 		t.Fatalf("空理由展开应明示未填:%q %v", label, ok)
 	}
 	// 重复声明以后到为准。
-	m.Tools = append(m.Tools, &ToolCall{Name: DeclareShortTaskTool,
+	m.Tools = append(m.Tools, &ToolCall{Name: DeclareShortTaskTool, State: ToolDone,
 		Args: `{"reason":"补一步验证","remainingSteps":1}`})
 	reason, steps, _ = ExpandedDirectOf(m)
 	if reason != "补一步验证" || steps != 1 {
@@ -66,5 +66,30 @@ func TestRobotDisciplineToolFace(t *testing.T) {
 				t.Fatalf("%s 缺工具面要点 %q", name, want)
 			}
 		}
+	}
+}
+
+// TestExpandedDirectIgnoresFailedDeclare 回归(批3):declare 失败或
+// 还在运行的卡片不算已展开,状态条不假报;失败后成功声明仍报展开。
+func TestExpandedDirectIgnoresFailedDeclare(t *testing.T) {
+	failed := &Message{Tools: []*ToolCall{
+		{Name: DeclareShortTaskTool, State: ToolFailed, Args: `{"reason":"改一行","remainingSteps":0}`},
+	}}
+	if _, ok := ExpandedDirectLabel(failed); ok {
+		t.Fatal("declare 失败不应报已展开直做")
+	}
+	running := &Message{Tools: []*ToolCall{
+		{Name: DeclareShortTaskTool, State: ToolRunning, Args: `{"reason":"改一行"}`},
+	}}
+	if _, ok := ExpandedDirectLabel(running); ok {
+		t.Fatal("declare 运行中不应报已展开直做")
+	}
+	recovered := &Message{Tools: []*ToolCall{
+		{Name: DeclareShortTaskTool, State: ToolFailed, Args: `{"reason":"第一次"}`},
+		{Name: DeclareShortTaskTool, State: ToolDone, Args: `{"reason":"第二次","remainingSteps":"2"}`},
+	}}
+	reason, steps, ok := ExpandedDirectOf(recovered)
+	if !ok || reason != "第二次" || steps != 2 {
+		t.Fatalf("失败后成功声明应报展开且步数容错: %q %d %v", reason, steps, ok)
 	}
 }

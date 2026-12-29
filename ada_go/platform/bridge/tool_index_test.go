@@ -288,3 +288,42 @@ func TestToolIndexSkipsRobotDefaultFace(t *testing.T) {
 		t.Fatalf("机器人默认面不应注入索引(含冻结版),实际 %d 条", n)
 	}
 }
+
+// TestToolIndexDoesNotLeakDeclareShortTask 回归(批3):AGENT 等非收窄
+// 会话 schema 无 declare_short_task,但注册表 List 仍含它;索引与
+// tool_find 不得把它列为隐藏工具指引 tool_exec(调了只会报错),
+// tool_exec 明示直调口径。
+func TestToolIndexDoesNotLeakDeclareShortTask(t *testing.T) {
+	app, reg := mountToolIndexHelper(t, map[string]any{"autoInject": true})
+	if _, err := reg.Register(seamtools.ToolDef{
+		Name: "declare_short_task", Summary: "声明短任务展开工具面", ReadOnly: true,
+		Handler: func(context.Context, seamtools.CallInfo) (seamtools.Result, error) {
+			return seamtools.Result{Status: seamtools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: "仅用于机器人模式主轮"}}}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := app.Root().Waterfall(context.Background(), llm.EventRequest, toolIndexRequest())
+	kernaltest.NoErr(t, err)
+	text := got.(*llm.Request).Messages[1].Text()
+	if strings.Contains(text, "declare_short_task") {
+		t.Fatalf("非收窄会话索引不应泄漏 declare_short_task:\n%s", text)
+	}
+	if !strings.Contains(text, "以下 3 个工具没有直接加载") {
+		t.Fatalf("隐藏计数不应含 declare_short_task:\n%s", text)
+	}
+	find, err := reg.Invoke(context.Background(), seamtools.CallInfo{
+		ID: "f1", Name: "tool_find", Args: []byte(`{"query":"declare"}`),
+	})
+	kernaltest.NoErr(t, err)
+	if strings.Contains(find.Content[0].Text, "declare_short_task") {
+		t.Fatalf("tool_find 不应指引 declare_short_task: %s", find.Content[0].Text)
+	}
+	execRes, err := reg.Invoke(context.Background(), seamtools.CallInfo{
+		ID: "e1", Name: "tool_exec", Args: []byte(`{"name":"declare_short_task","args":{"reason":"x"}}`),
+	})
+	kernaltest.NoErr(t, err)
+	if execRes.Status != seamtools.StatusError || !strings.Contains(execRes.Content[0].Text, "不能经 tool_exec 调用") {
+		t.Fatalf("tool_exec(declare) 应明示直调口径: %+v", execRes)
+	}
+}

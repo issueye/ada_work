@@ -9,6 +9,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -17,9 +18,12 @@ import (
 const DeclareShortTaskTool = "declare_short_task"
 
 // ExpandedDirectOf 报告本轮是否已声明展开直做及声明理由:
-// 取最后一次 declare_short_task 调用(重复声明以后到为准)。
-// 理由为空也算已展开(宿主不拒绝声明),理由原样返回空串,
-// 展示层明示未填,不编造。
+// 取最后一次成功的 declare_short_task 调用(重复声明以后到为准)。
+// 只认 ToolDone:声明失败(参数校验/非机器人会话直调报错)或还在
+// 运行的卡片不算已展开,状态条不能假报「本轮已展开直做」——失败
+// 原因在工具卡片本身明示。理由为空也算已展开(宿主不拒绝声明),
+// 理由原样返回空串,展示层明示未填,不编造。参数形状容错与
+// agent 侧一致:remainingSteps 写成字符串/浮点也尽量读出步数。
 func ExpandedDirectOf(m *Message) (reason string, remainingSteps int, ok bool) {
 	if m == nil {
 		return "", 0, false
@@ -28,15 +32,24 @@ func ExpandedDirectOf(m *Message) (reason string, remainingSteps int, ok bool) {
 		if c == nil || !strings.EqualFold(c.Name, DeclareShortTaskTool) {
 			continue
 		}
+		if c.State != ToolDone {
+			continue
+		}
 		ok = true
 		reason, remainingSteps = "", 0
-		var in struct {
-			Reason         string `json:"reason"`
-			RemainingSteps int    `json:"remainingSteps"`
-		}
+		var in map[string]any
 		if json.Unmarshal([]byte(c.Args), &in) == nil {
-			reason = strings.TrimSpace(in.Reason)
-			remainingSteps = in.RemainingSteps
+			if v, isStr := in["reason"].(string); isStr {
+				reason = strings.TrimSpace(v)
+			}
+			switch v := in["remainingSteps"].(type) {
+			case float64:
+				remainingSteps = int(v)
+			case string:
+				if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+					remainingSteps = n
+				}
+			}
 		}
 	}
 	return reason, remainingSteps, ok

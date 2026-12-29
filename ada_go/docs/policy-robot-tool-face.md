@@ -15,7 +15,8 @@
   - 模型若凭历史猜中面外工具名直接调用，`tools.Registry.Invoke` 照常执行（仍受
     scope/guard/审批/超时/caps 约束）。收窄是减少默认 schema 噪声与引导派发的上下文
     手段，**不是权限边界**。
-  - `declare_short_task` 本身注册为一个真实工具（只读、`Tags` 为空），走标准
+  - `declare_short_task` 本身注册为一个真实工具（只读、`Tags` 为空、
+    `Source=robot-tool-face`，工具卡片来源不再显示「未声明」），走标准
     `Registry.Invoke` 管线，因此 `tool/call`、`tool/result` 会话事件与 `tools/result`
     总线事件照常产生，桌面工具卡片与 `ExpandedDirectOf` 投影照常工作。
 - **不改变模型可见 schema 形状与顺序**：插件产出的默认面、展开面、非收窄面与抽离前
@@ -61,6 +62,9 @@
   其后为 `agent-loop` 按 `compactTools` 产出的完整 `req.Tools`（去除重复
   `declare_short_task`），含写/shell/`tool_exec`。
 - **非收窄会话**：直接移除 `declare_short_task` 后的 `req.Tools`，其余不动。
+  注册表 `List` 仍含该工具，`tool-helper` 的工具索引与 `tool_find` 不得把它
+  列为隐藏工具指引 `tool_exec` 调用（非机器人会话调了只会报错），
+  `tool_exec(declare_short_task)` 明示直调口径（批3）。
 - **waterfall 优先级**：本插件以 `priority = 200` 注册 `llm/request` waterfall，先于
   `memory-helper`（120）、`skill-helper`（100）、`tool-helper`（90）执行。修改
   `req.Tools` 后调用 `next(input)`，确保下游 `tool-helper` 看到的是收窄后的工具面
@@ -74,9 +78,12 @@
   说明文案与抽离前 `declareShortTaskSchema()` 逐字一致。
 - **执行口径（不审批、不拒绝展开）**：
   - 注册在 `tools.Registry` 的 `ToolDef.Input` 使用宽松 schema（`{"type":"object"}`，
-    不设 `required`/`minLength`），使空理由 `{}`、`{"reason":""}` 都照常进入 handler
-    展开；非法非 JSON 参数由 tools 注册表按统一非法参数规则返回错误（与所有真实
-    工具一致）。
+    不设 `required`/`minLength`/`minimum`、连字段类型都不约束），使空理由 `{}`、
+    `{"reason":""}`、`remainingSteps` 为 0/负数/字符串、`reason` 非字符串都照常
+    进入 handler 展开（参数形状不对只影响理由展示，不否决展开）；非法非 JSON
+    参数由 tools 注册表按统一非法参数规则返回错误（与所有真实工具一致）。
+    宿主状态条 `ExpandedDirectOf` 只认 `ToolDone` 的声明卡片，失败/运行中
+    不假报「本轮已展开直做」。
   - 非机器人主轮会话若凭猜测调用该工具：返回 `StatusError` 明示「仅机器人模式主轮可用」，
     不改变收窄状态。
   - 机器人主轮调用后把 `(sessionID, agentTurnID)` 记为已展开并记录 `reason`，返回原文案：
@@ -84,8 +91,9 @@
     （理由为空时附「声明理由未填…」）。**同一步内模型已并发发出的其它调用照常执行**，
     展开效果从**下一步** `llm/request` 的 `Tools` 开始生效。
 - **作用域只限本轮**：展开状态键为 agent `turnId`；下一轮 `Run` 产生新 `turnId`，
-  自动回到默认面。进程内内存表按 `sessionID` 存最新轮条目（每会话仅一条，另设容量
-  兜底），并监听 `agent/turn-end` 清理已结束轮，不落盘、不跨轮串。
+  自动回到默认面。进程内内存表按 `sessionID` 存最新轮条目（每会话仅一条，容量
+  兜底淘汰最旧登记、不整表清空连带在飞展开轮被重新收窄），并监听
+  `agent/turn-end` 清理已结束轮，不落盘、不跨轮串。
 
 ## 6. 缓存与工具索引
 
