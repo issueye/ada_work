@@ -10,6 +10,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
+	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -177,5 +178,45 @@ func TestSameFailedCallNotShortCircuited(t *testing.T) {
 	res, err := ag.Run(ctx, sess, "go")
 	if err != nil || res.Text != "done" || attempt != 2 {
 		t.Fatalf("相同调用应真执行不短路: res=%+v err=%v attempt=%d", res, err, attempt)
+	}
+}
+
+// 步数到限经 agent/turn-abort 追加续跑快照（下沉批B）：正文带
+// 快照，error 只报到限事实不内嵌快照。
+func TestStepLimitAbortSnapshot(t *testing.T) {
+	steps := []replay.Step{
+		toolStep("c1", "ok_tool", 1, 1),
+		toolStep("c2", "ok_tool", 1, 1),
+		finalStep("done", 1, 1),
+	}
+	ag, app := mountLoop(t, nil, steps)
+	okTool(t, app)
+	ctx := context.Background()
+	sess, err := ag.Open(ctx, session.Meta{Title: "step-limit"})
+	kernaltest.NoErr(t, err)
+	res, err := ag.RunScoped(ctx, sess, "go", seamagent.RunOptions{MaxSteps: 1})
+	if err == nil || !strings.Contains(err.Error(), "ELIMIT") {
+		t.Fatalf("到限应回 ELIMIT: res=%+v err=%v", res, err)
+	}
+	if strings.Contains(err.Error(), "【续跑快照】") {
+		t.Fatalf("error 不应内嵌快照: %v", err)
+	}
+	if !strings.Contains(res.Text, "【续跑快照】") {
+		t.Fatalf("到限正文应带续跑快照: %s", res.Text)
+	}
+}
+
+// 空正文正常收尾：【未完成】前缀后先续跑快照再完成核对。
+func TestEmptyFinalizeSnapshotOrder(t *testing.T) {
+	steps := []replay.Step{finalStep("", 1, 1)}
+	ag, _ := mountLoop(t, nil, steps)
+	ctx := context.Background()
+	sess, err := ag.Open(ctx, session.Meta{Title: "empty"})
+	kernaltest.NoErr(t, err)
+	res, err := ag.Run(ctx, sess, "go")
+	kernaltest.NoErr(t, err)
+	snap := strings.Index(res.Text, "【续跑快照】")
+	if !strings.HasPrefix(res.Text, "【未完成】本轮无正文产出") || snap < 0 {
+		t.Fatalf("空正文应带前缀+快照: %s", res.Text)
 	}
 }

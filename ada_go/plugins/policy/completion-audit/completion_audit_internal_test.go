@@ -34,6 +34,23 @@ func (f *fakeSession) Fork(uint64) (session.Session, contract.Dispose, error) {
 func (f *fakeSession) Compact(context.Context, uint64, session.Event) error { return nil }
 func (f *fakeSession) Project(string) (any, error)                          { return nil, nil }
 
+
+// tagsForTestName 按内置工具声明给测试调用补 Tags（下沉批B
+// 记账认 Tags 不认名，测试构造与真实声明同口径）。
+func tagsForTestName(name string) []string {
+	switch name {
+	case "write_file", "edit_file", "apply_patch", "create_file", "delete_file", "move_file":
+		return []string{tools.TagWrite}
+	case "run_shell", "shell":
+		return []string{tools.TagShell}
+	case "plan_set", "plan_update":
+		return []string{tools.TagPlan}
+	case "subagent":
+		return []string{tools.TagSubagent}
+	}
+	return nil
+}
+
 func TestIsStrictValidationCmd(t *testing.T) {
 	cases := []struct {
 		cmd  string
@@ -100,6 +117,9 @@ func TestIsStrictValidationCmd(t *testing.T) {
 func TestTrackerStrictVerifyAndWrites(t *testing.T) {
 	tr := newTracker()
 	call := func(id, name, args string, tags ...string) tools.CallInfo {
+		if len(tags) == 0 {
+			tags = tagsForTestName(name)
+		}
 		return tools.CallInfo{ID: id, SessionID: "s1", Name: name, Tags: tags, Args: json.RawMessage(args)}
 	}
 	// write tag 工具与内置写工具都认。
@@ -181,7 +201,7 @@ func TestAuditSummaryPlanBriefAndPureQA(t *testing.T) {
 // 被任何验证清掉。
 func TestVerifiedPerModuleCoverage(t *testing.T) {
 	call := func(id, name, args string) tools.CallInfo {
-		return tools.CallInfo{ID: id, SessionID: "s1", Name: name, Args: json.RawMessage(args)}
+		return tools.CallInfo{ID: id, SessionID: "s1", Name: name, Tags: tagsForTestName(name), Args: json.RawMessage(args)}
 	}
 	ok := tools.Result{Status: tools.StatusOK}
 
@@ -263,7 +283,7 @@ func TestVerifiedPerModuleCoverage(t *testing.T) {
 func TestAuditBatch3Equivalence(t *testing.T) {
 	ok := tools.Result{Status: tools.StatusOK}
 	call := func(id, step, name, args string) tools.CallInfo {
-		return tools.CallInfo{ID: id, StepID: step, SessionID: "s1", Name: name, Args: json.RawMessage(args)}
+		return tools.CallInfo{ID: id, StepID: step, SessionID: "s1", Name: name, Tags: tagsForTestName(name), Args: json.RawMessage(args)}
 	}
 
 	// briefRefs:快照 A1 现行;本轮 amend 新增 A2 取代 A1。

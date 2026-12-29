@@ -191,6 +191,7 @@ export function apply(ctx: Ctx, config?: Config): void {
   ctx.tool(
     {
       name: SUBAGENT_TOOL,
+      tags: ["subagent"],
       summary: "委派一个子代理完成独立任务;子代理有独立会话与工具范围,只返回摘要",
       timeoutMs: s.toolTimeoutMs,
       input: {

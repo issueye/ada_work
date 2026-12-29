@@ -180,8 +180,9 @@ export type ExecMode = "robot" | "agent"
 export type HostReverseMethod = "bot.list" | "bot.send" | "bot.read" | "bot.search" | "bot.add" | "bot.templates" | "bot.update" | "bot.wake" | "bot.task.create" | "bot.task.info" | "bot.task.assign" | "bot.task.list" | "bot.task.progress" | "bot.task.steer" | "bot.task.result" | "bot.task.cancel" | "bot.task.resolve" | "bot.task.stopSession" | "ask.request" | "notify" | "inbox.record" | "report.section" | "preamble.register" | "preamble.set" | "bus.publish" | "bus.subscribe" | "bus.unsubscribe" | "bus.list" | "bus.drain" | "memory.search" | "memory.write" | "memory.read" | "memory.update" | "memory.forget" | "memory.list" | "memory.stats" | "skill.write" | "skill.touch" | "skill.list" | "index.search" | "index.touch" | "index.status"
 
 /**
- * 工具语义 tag(seam/tools,批 4):ctx.tool 的 tags 声明取值。
- * write=会落盘改动,validation=跑验证;宿主机器人汇报据此判定
- * 改动/验证段,未声明不猜。
+ * 工具语义 tag(seam/tools,批 4+下沉批B):ctx.tool 的 tags
+ * 声明取值。write=会落盘改动,validation=跑验证(宿主汇报判定
+ * 改动/验证段,未声明不猜);plan/shell/subagent=身份 tag
+ * (agent 层记账认 tag 不认硬编码名)。
  */
-export type ToolTag = "write" | "validation"
+export type ToolTag = "write" | "validation" | "plan" | "shell" | "subagent"

@@ -23,10 +23,17 @@ type shellWriteInfo struct {
 	Unknown bool // 确认写了文件但目标识别不全
 }
 
-// isShellTool 报告工具是不是内置 shell(与验证识别同口径:
-// 声明了 tag 的工具以声明为准,不按 shell 猜)。
+// isShellTool 报告工具是不是 shell(与验证识别同口径:认 shell
+// 身份 tag,下沉批B;未声明 tag 的旧记录按内置名兜底,声明了
+// 其它 tag 的工具以声明为准不按 shell 猜)。
 func isShellTool(c *ToolCall) bool {
-	if c == nil || len(c.Tags) > 0 {
+	if c == nil {
+		return false
+	}
+	if toolHasTag(c, toolTagShell) {
+		return true
+	}
+	if len(c.Tags) > 0 {
 		return false
 	}
 	switch strings.ToLower(c.Name) {

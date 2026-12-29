@@ -634,6 +634,8 @@ func unknownSideEffectTool(c *ToolCall) bool {
 		return true
 	}
 	return len(c.Tags) > 0 && !toolHasTag(c, toolTagWrite) &&
+		!toolHasTag(c, toolTagPlan) && !toolHasTag(c, toolTagShell) &&
+		!toolHasTag(c, toolTagSubagent) &&
 		c.ReadOnly != nil && !*c.ReadOnly
 }
 

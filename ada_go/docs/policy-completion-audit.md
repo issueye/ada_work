@@ -1,4 +1,4 @@
-# `policy/completion-audit`：回合完成核对小结与契约引用审校
+# `policy/completion-audit`：回合记账、完成核对与续跑快照
 
 > 契约性质：本文件是 `policy/completion-audit` 的行为契约。改行为先改本文，再改代码与测试。
 > 本插件由原先内建在 `core/agent-loop` 的 `completion.go`（`completionGaps`/`completionSummary`）
@@ -6,8 +6,12 @@
 
 ## 1. 定位与边界
 
-- **是什么**：在回合正常收尾时生成一段「【完成核对】改动 / 验证 / plan / 未完成与不符」
-  文本，经 `seam/agent` 的 `EventTurnFinalize` waterfall 追加到 `Result.Text`。
+- **是什么**：回合记账唯一处（下沉批B 与原 `agent-loop/turn_tracker.go` 合一，
+  双份记账消除，tracker 文件整删）：同类失败连击在 `tools/post-execute` 附
+  「【换策略】」提示随结果落盘；正常收尾生成「【完成核对】改动 / 验证 / plan /
+  未完成与不符」经 `EventTurnFinalize` 追加；空正文/abort/到限生成
+  「【续跑快照】」经 finalize/abort waterfall 追加。工具类别认语义 Tags
+  （`write`/`plan`/`shell`/`subagent`），不认硬编码工具名。
 - **不是什么**：
   - 不打回续跑、不取消回合、不修改工具执行结果、不停轮（沿用原口径：只明示差距，由
     模型与用户决定下一步）。
@@ -15,15 +19,24 @@
     验证结局、崩溃对账与 diff 仍由 `ada_chat` 宿主负责。本插件产出的是**模型回合返回值
     正文尾部的小结**，供子代理结果正文（`subagent` `Summary`）与 RPC `TurnResult.Text`
     消费者参考；它不写 session 业务状态、不参与宿主真相判定。
-  - 观察 `tools/result` 只用于记账；不阻断任何工具。
+  - 观察只用于记账与附提示；不阻断任何工具、不停轮。denied 不计失败不清
+    连击，subagent 到限/超时附收敛提示不计连击，成功清连击。
 
 ## 2. 挂接点与触发时机
 
 - 挂载 `seam/agent.EventTurnFinalize`（`"agent/turn-finalize"`）waterfall，载荷
   `*seamagent.Result`，通过 `session.FromContext(ctx)` 获取会话与 `Meta`。
 - `agent-loop` 在 `finish`（正常完成路径，含模型空正文与 Terminate 工具收尾空
-  正文被循环写入 `【未完成】…` 兜底的情形）调用；`abort`（取消、上游错误、
-  步数到限）不调用。
+  正文被循环写入 `【未完成】…` 兜底的情形）调用 finalize；空正文兜底轮先
+  追加续跑快照再完成核对（原循环内顺序）。`abort` 路径调用
+  `EventTurnAbort`：到限（`Reason=limit`）总是追加快照（非空正文也带，
+  快照位置从 error 文案移到正文），普通 abort 只在空正文时追加，不污染
+  用户停止/失败的非空展示；已含快照不重复。快照验证口径用本插件严格
+  覆盖判定（原 tracker 任意 shell 成功即已验证退役）。
+- 失败连击提示挂 `tools/post-execute`（优先级 300，高于 tool-result-cap
+  250：先截断后附提示，提示不被截断）；post 未运行（取消/post 报错）时
+  `tools/result` 兜底计数、提示丢弃。并行批量观察顺序由 Registry 顺序
+  门控保证与调用顺序等价（`Seq/BatchSize`，见 seam-api §3.3）。
 - 插件先调 `next` 让下游监听者处理，再把小结**原地追加**到输入对象的
   `Text`（`agent-loop` 侧也只会采纳 `Text`）：任一监听者失败/超时时
   waterfall 返回 error，循环仍从输入对象采纳纯追加的小结，不连带吞掉。
@@ -44,9 +57,9 @@
    抽离前口径：只写不动 plan 时只打印进度不报差距会出现「plan:1/3 步完成。
    剩余:无。」自相矛盾）。
 3. **写入工具名单太窄**：旧实现只认 `write_file`/`edit_file` 硬编码名，漏掉 `apply_patch`
-   等写工具与带 `write` tag 的插件写工具。现在与宿主 `exec_report.go` 同一口径：
-   `Tags` 非空时看是否含 `tools.TagWrite`；`Tags` 为空时认内置写工具名单
-   `write_file`/`edit_file`/`create_file`/`apply_patch`/`delete_file`/`move_file`。
+   等写工具与带 `write` tag 的插件写工具。下沉批B 起只认 `write` tag，
+   硬编码名兜底整删（内置写入工具均已声明，`Invoke` 以注册表快照覆盖
+   调用方 Tags 防伪造）；plan/shell/subagent 同理只认身份 tag。
 
 此外，**新增任务契约 `briefRefs` 悬空/已取代检查**（当 `session.Meta().Brief != nil` 时），
 在模型最终交卷前就把引用错误写进小结提醒，减少宿主汇报再兜底成风险项的来回。
@@ -59,12 +72,12 @@
   - `toolCalls` 每收到一次结果加 1（去重键 `call.ID+call.StepID`：`tool_exec`
     内外层同键只记一次，后续步复用同一 `call.ID` 的真实调用照常记）；
     `StatusDenied` 计入调用数但不视为成功写入/验证。
-  - `planTouched`：工具名 `plan_set` 或 `plan_update` 且 `tr.Status == tools.StatusOK`。
+  - `planTouched`：带 `plan` tag 且 `tr.Status == tools.StatusOK`。
   - 写入成功：工具满足 §3 写入口径且 `tr.Status == tools.StatusOK` → `writes++`、记录
     目标路径（`path`/`file`/`filePath`/`to`/`target` 首个非空字段），文件进入
     「待验证覆盖」集合（后写的文件重新待验证，先跑的验证不覆盖它）；路径未记录的
     写入单独计数，无法证明被哪次验证覆盖、永不清（明示无法确认）。
-  - shell 写文件同样计改动（批3）：`run_shell`/`shell` 成功且命令含形态明确的
+  - shell 写文件同样计改动（批3）：带 `shell` tag 成功且命令含形态明确的
     写入（重定向到文件、`tee`、`cp`/`mv`/`ln`/`install` 末参、`rm`/`mkdir`/
     `touch` 参数、`sed`/`perl -i`、`gofmt -w`、`dd of=`、`git checkout`/
     `restore`/`apply`/`reset`/`clean` 等）时按目标路径记写入（路径未记录的
@@ -72,7 +85,7 @@
 
 ### 4.2 严格已确认验证（按覆盖范围判定）
 
-`verified` 不是全局布尔：每次写后成功的 `run_shell`（或 `shell`）验证按其
+`verified` 不是全局布尔：每次写后成功的带 `shell` tag 验证按其
 **覆盖范围**逐个清掉待验证文件，全部清掉才算已验证；写 A 跑 B 的验证不覆盖 A，
 小结点名未覆盖改动、不报「剩余:无」。验证通过后再跑同范围验证失败，已覆盖
 改动回滚待验证（批3，不留假 `verified`）。分类器已抽到共享包
@@ -149,9 +162,10 @@
   子代理会话的正常完成轮次，与旧内置小结作用域一致（非 robot 会话同样保留
   原有 plan/探索差距判定，纯问答豁免）。
 - 未启用该插件的 `agent-loop`（自定义旧 preset）：正常轮次 `res.Text` 只含模型
-  输出（空正文仍带 `【未完成】` 兜底），不追加 `【完成核对】` 段；桌面宿主
+  输出（空正文仍带 `【未完成】` 兜底），不追加 `【完成核对】` 段，也失去
+  换策略提示与续跑快照；桌面宿主
   会明示降级（插件列表补行/横幅/footer，preamble 注明不会自动附加小结）。
   自定义旧 preset 若需保留小结文本，需在 `enable` 加入 `completion-audit`；
   已安装运行包需重新打包 `ada` 二进制生效。
 
-- **降级登记（下沉批0）**：本插件在清单 `degradation` 段自声明（`group:"robot-mode"`、`loss:"回合完成核对小结【完成核对】"`、`order:30`），宿主登记表数据驱动合并声明；旧组合无声明时种子兜底，缺失/停用/旧 preset 明示与批2 等价。preset 分档不变：`agentBase` 全线启用。
+- **降级登记（下沉批0）**：本插件在清单 `degradation` 段自声明（`group:"robot-mode"`、`loss:"回合完成核对小结【完成核对】、同类失败换策略提示与续跑快照"`、`order:30`），宿主登记表数据驱动合并声明；旧组合无声明时种子兜底，缺失/停用/旧 preset 明示与批2 等价。preset 分档不变：`agentBase` 全线启用。

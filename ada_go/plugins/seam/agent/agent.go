@@ -39,8 +39,36 @@ const EventTurnEnd = "agent/turn-end"
 //   - waterfall 报错/超时或返回非 *Result 时只记 warn 日志并保留原 Text 继续 finish,
 //     监听者不得借它取消、重跑或否决已完成的轮次;
 //   - 不改写已发出的流式 delta,只影响 TurnResult.Text 与 EventTurnEnd 的 AssistantText;
-//   - abort 路径不触发;空正文 【未完成】 兜底在循环内先于本点写入(供 subagent-local 判失败)。
+//   - abort 路径不触发(走 EventTurnAbort);空正文 【未完成】 兜底在循环内先于本点写入(供 subagent-local 判失败)。
 const EventTurnFinalize = "agent/turn-finalize"
+
+// EventTurnAbort 是回合 abort/到限收尾文本的 waterfall(不是
+// 门禁,下沉批B):agent-loop 在 abort 中、写 turn/end 会话事件与
+// 广播 EventTurnEnd 之前调用,载荷为 *AbortEvent(session 可经
+// session.FromContext(ctx) 获取)。供 policy/completion-audit
+// 等策略插件向 Result.Text 追加续跑快照等小结。
+//
+// 约束与 EventTurnFinalize 同口径:
+//   - 只采纳 Result.Text 的纯追加(返回值必须以原文为前缀),
+//     改写/截断/前置整段回退;记账字段不采纳;
+//   - waterfall 报错/超时时采纳监听者已原地追加的纯追加文本,
+//     其余保留原文;监听者不得借它否决 abort 结局;
+//   - ctx 已去掉取消(WithoutCancel):取消轮监听者不一出生就
+//     Done;监听者仍受 waterfall 超时约束。
+const EventTurnAbort = "agent/turn-abort"
+
+// AbortReason 区分 abort 类别:到限与其它中断的追加口径不同
+// (到限总带续跑快照,普通 abort 只在空正文时带)。
+const (
+	AbortReasonLimit = "limit" // 步数到限(ELIMIT)
+	AbortReasonAbort = "abort" // 取消/报错等其它中断
+)
+
+// AbortEvent 是 EventTurnAbort 的载荷。
+type AbortEvent struct {
+	Result *Result `json:"result"`
+	Reason string  `json:"reason"`
+}
 
 // EventCompacted 是自动压缩完成后的事件(emit,不是门禁):agent-loop
 // 在 compaction 服务推进 compact/summary 边界后广播,控制层转成

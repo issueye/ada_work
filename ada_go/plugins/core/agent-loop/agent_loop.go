@@ -208,16 +208,18 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 
 	res := TurnResult{TurnID: turn.ID, Model: model.ID, ContextWindow: model.ContextWindow}
 	// 正常结束由模型停止调用工具、Terminate、取消/报错负责；不设调用次数/累计 Token 上限。
-	// 每轮只新建本回合记账(成败/写入,供换策略提示与到限/空正文续跑快照),不熔断、不打回。
-	tracker := newTurnTracker()
+	// 回合记账(失败连击提示/写入验证/续跑快照)已下沉
+	// policy/completion-audit(下沉批B),循环不自带记账,不熔断、不打回。
 	for step := 1; ; step++ {
 		if opts.MaxSteps > 0 && step > opts.MaxSteps {
-			// 批 W 步数硬限:到限带阶段小结 abort,不无限探索。
+			// 批 W 步数硬限:到限 abort,不无限探索。续跑快照
+			// 由 completion-audit 经 abort 的 EventTurnAbort
+			// 追加到正文(下沉批B),error 只报到限事实。
 			if strings.TrimSpace(res.Text) == "" {
-				res.Text = fmt.Sprintf("【步数到限】已达步数上限 %d,阶段结论:%s", opts.MaxSteps, tracker.snapshot(sess))
+				res.Text = fmt.Sprintf("【步数到限】已达步数上限 %d,阶段结论:", opts.MaxSteps)
 			}
 			return a.abort(ctx, sess, turn, res, userText, seamerr.New(seamerr.ErrLimit, PluginName,
-				fmt.Sprintf("步数到限:已达上限 %d 步。%s", opts.MaxSteps, tracker.snapshot(sess)), false))
+				fmt.Sprintf("步数到限:已达上限 %d 步。", opts.MaxSteps), false))
 		}
 		if err := ctx.Err(); err != nil {
 			return a.abort(ctx, sess, turn, res, userText, err)
@@ -340,12 +342,12 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 				// 无正文不冒充成功:【未完成】 前缀是 subagent-local 转失败的跨模块契约
 				// 信号,保留在循环内;具体完成核对小结由 policy/completion-audit 经
 				// finish 的 EventTurnFinalize waterfall 追加。
-				res.Text = "【未完成】本轮无正文产出(只有思考或流被截断),任务未完成。" + tracker.snapshot(sess)
+				res.Text = "【未完成】本轮无正文产出(只有思考或流被截断),任务未完成。"
 			}
 			return a.finish(ctx, sess, turn, res, userText)
 		}
 
-		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res, tracker)
+		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res)
 		if err != nil {
 			return TurnResult{}, err
 		}
@@ -361,7 +363,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 				// Terminate 工具收尾同样无正文不冒充成功:与无工具
 				// 收尾同口径加【未完成】兜底,否则空正文会被完成
 				// 核对小结包装成「剩余:无」。
-				res.Text = "【未完成】本轮无正文产出(工具 terminate 收尾,无结论正文),任务未完成。" + tracker.snapshot(sess)
+				res.Text = "【未完成】本轮无正文产出(工具 terminate 收尾,无结论正文),任务未完成。"
 			}
 			return a.finish(ctx, sess, turn, res, userText)
 		}
@@ -377,7 +379,7 @@ type toolOutcome struct {
 // runTools 先按调用顺序写 tool/call,再并发执行,最后仍按调用顺序写 tool/result。
 //
 // 事件顺序固定,模型看到的结果顺序与 tool_calls 顺序一致;并发只发生在执行阶段。
-func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult, tracker *turnTracker) (int, bool, error) {
+func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult) (int, bool, error) {
 	infos := make([]tools.CallInfo, len(calls))
 	origin := originOf(sess)
 	for i, call := range calls {
@@ -390,6 +392,9 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 			ID: call.ID, Name: call.Name, Args: call.Args,
 			SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID, Origin: origin,
 			Tags: tags, ReadOnly: readOnly, Source: source,
+			// 批量序号(下沉批B):Registry 据此把 post-execute/
+			// tools/result 观察按调用顺序串行,记账顺序与串行等价。
+			Seq: i + 1, BatchSize: len(calls),
 		}
 		if _, err := sess.Append(session.Event{
 			Type: session.TypeToolCall, TurnID: turn.ID, StepID: stepID,
@@ -408,15 +413,29 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 	// 注册表并发执行;工具面收窄/展开只改后续请求的 schema 列表,不在此特判。
 	sem := make(chan struct{}, limit)
 	var wg sync.WaitGroup
+	// 按调用顺序在主协程占并行槽再启动(下沉批B):已启动集合
+	// 恒为序号前缀,顺序门控等的前序必已启动,不与并行上限
+	// 互锁(后序先占槽又在门控等未启动前序会死锁)。占槽等待
+	// 中 ctx 取消则剩余调用不占槽直调 Invoke,由其入场取消
+	// 路径推进门控并回取消错误。
 	for i := range infos {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			outcomes[i].call = infos[i]
-			outcomes[i].result, outcomes[i].err = a.tools.Invoke(ctx, infos[i])
-		}(i)
+		select {
+		case sem <- struct{}{}:
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				outcomes[i].call = infos[i]
+				outcomes[i].result, outcomes[i].err = a.tools.Invoke(ctx, infos[i])
+			}(i)
+		case <-ctx.Done():
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				outcomes[i].call = infos[i]
+				outcomes[i].result, outcomes[i].err = a.tools.Invoke(ctx, infos[i])
+			}(i)
+		}
 	}
 	wg.Wait()
 
@@ -426,10 +445,8 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		if outcomes[i].err != nil {
 			tr = tools.Result{Status: tools.StatusError, Content: []llm.Block{{Kind: llm.BlockText, Text: outcomes[i].err.Error()}}}
 		}
-		if hint := tracker.observe(outcomes[i].call, tr); hint != "" {
-			// 换策略提示附在错误结果里随结果落盘,模型可继续,不停轮。
-			tr.Content = append(tr.Content, llm.Block{Kind: llm.BlockText, Text: hint})
-		}
+		// 换策略提示已由 completion-audit 在 post-execute 附到
+		// 结果 Content(下沉批B),此处原样落盘。
 		if tr.Terminate {
 			terminate = true
 		}
@@ -553,6 +570,12 @@ func enforceFinalizeAppend(orig, candidate string) (string, bool) {
 	if strings.TrimSpace(orig) == "" {
 		return orig, candidate == orig
 	}
+	return enforceAppend(orig, candidate)
+}
+
+// enforceAppend 报告 candidate 是否 orig 的纯追加(aborts 空
+// 原文时追加续跑快照是正当形态,空前缀恒成立)。
+func enforceAppend(orig, candidate string) (string, bool) {
 	if strings.HasPrefix(candidate, orig) {
 		return candidate, true
 	}
@@ -599,6 +622,30 @@ func (a *Agent) finish(ctx context.Context, sess session.Session, turn session.T
 }
 
 func (a *Agent) abort(ctx context.Context, sess session.Session, turn session.TurnInfo, res TurnResult, userText string, cause error) (TurnResult, error) {
+	// abort/到限小结扩展点(下沉批B):只许纯追加续跑快照等
+	// 文本,不改结局;口径与 finish 的 finalize 相同,ctx 去
+	// 取消免监听者一出生就 Done。
+	if a.bus != nil {
+		reason := seamagent.AbortReasonAbort
+		if seamerr.Is(cause, seamerr.ErrLimit) {
+			reason = seamagent.AbortReasonLimit
+		}
+		in, _ := seamResult(res, nil)
+		ev := seamagent.AbortEvent{Result: &in, Reason: reason}
+		wctx := session.WithSession(context.WithoutCancel(ctx), sess)
+		if v, err := a.bus.Waterfall(wctx, seamagent.EventTurnAbort, &ev); err != nil {
+			a.bus.Log().Warn("agent/turn-abort waterfall 失败,保留原收尾文本与已追加小结", "err", err)
+			if text, ok := enforceAppend(res.Text, in.Text); ok {
+				res.Text = text
+			}
+		} else if out, ok := v.(*seamagent.AbortEvent); ok && out != nil && out.Result != nil {
+			if text, ok := enforceAppend(res.Text, out.Result.Text); ok {
+				res.Text = text
+			} else {
+				a.bus.Log().Warn("agent/turn-abort 返回文本不是原文的纯追加,整段回退原文")
+			}
+		}
+	}
 	turn.State = session.TurnAborted
 	// 终止原因随 turn/end 落盘(截断):子会话失败后只看会话
 	// 文件就能定位上游错误/取消/到限,不靠宿主内存里的 error。

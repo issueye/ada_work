@@ -88,7 +88,7 @@ func TestRobotPreambleAllMissing(t *testing.T) {
 	for _, want := range []string{
 		"机器人模式降级", "robot-dispatch（机器人派发）未装载/已停用，失去快速派发纪律注入、转后台软提醒、轮内软注入与模型分工提示",
 		"robot-tool-face（机器人工具面）未装载/已停用，失去主轮工具面收窄与 declare_short_task 展开",
-		"completion-audit（回合核对）未装载/已停用，失去回合完成核对小结【完成核对】",
+		"completion-audit（回合核对）未装载/已停用，失去回合完成核对小结【完成核对】、同类失败换策略提示与续跑快照",
 		"换新到同批",
 	} {
 		if !strings.Contains(notice, want) {
@@ -308,12 +308,12 @@ func TestDegradationRegistryDataDriven(t *testing.T) {
 	// Caps 实际报告:声明件在场则不降级;不在场判缺失(声明
 	// 从 preset 清单合并,不靠 Caps 自报)。
 	bot := &Bot{ID: 1, Caps: &Capabilities{Plugins: []string{
-		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, "robot-extra",
+		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, "robot-extra",
 	}}}
 	if st := a.RobotPolicyStatusFor(bot); st.Degraded() {
 		t.Fatalf("登记件全在场不应降级:%+v", st.Entries)
 	}
-	bot.Caps.Plugins = bot.Caps.Plugins[:4]
+	bot.Caps.Plugins = bot.Caps.Plugins[:5]
 	if st := a.RobotPolicyStatusFor(bot); st.StateOf("robot-extra") != RobotPolicyMissing {
 		t.Fatalf("Caps 无 robot-extra 应判缺失:%+v", st.Entries)
 	}

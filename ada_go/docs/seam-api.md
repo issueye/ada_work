@@ -146,12 +146,22 @@ func TestProvider(t *testing.T) {
 >   且仍是纯追加形态，循环采纳该追加（任一监听者失败不连带吞掉小结）。
 >   任何策略都不得借该点取消、重跑或把成功轮次改成失败（需要失败语义的工具
 >   应在自己的工具结果里返回失败状态）。
-> - `abort`（取消、上游错误、步数到限）路径**不触发**本 waterfall；空正文
+> - `abort`（取消、上游错误、步数到限）路径**不触发**本 waterfall（走
+>   `agent/turn-abort`，见下）；空正文
 >   （含 Terminate 工具收尾）的 `【未完成】本轮无正文产出…` 前缀兜底在调用
 >   本 waterfall **之前**由循环写入
 >   （它是 `subagent-local` 判定「无正文转失败」的跨模块契约信号，抽离小结插件不能
 >   移除该兜底）。
 
+> `agent/turn-abort`（`seam/agent` 的 `EventTurnAbort`，下沉批B）是 **abort/到限
+> 收尾文本 waterfall**：`agent-loop` 在 `abort` 中、落盘 `turn/end` 与广播
+> `agent/turn-end` 之前调用，载荷 `*AbortEvent{Result, Reason}`，`Reason` 为
+> `limit`（步数到限 ELIMIT）或 `abort`（取消/报错）；`ctx` 已去取消
+> （`WithoutCancel`）免监听者一出生就 Done。只采纳 `Result.Text` 纯追加
+> （空原文可追加），改写/截断整段回退，报错/超时采纳已原地追加的纯追加；
+> 供 `policy/completion-audit` 追加续跑快照（到限总是追加、普通 abort 只在
+> 空正文时追加），监听者不得借它否决 abort 结局。
+>
 > `agent/turn-end`（`seam/agent` 的 `EventTurnEnd`）是**观察事件**:agent-loop 在一轮结束
 > (以及中止)后广播,载荷 `TurnEndEvent` 的文本已截断;它不参与任何拒绝,
 > 回顾/记忆/统计类插件从这里起步([retrospect.md](retrospect.md))。
@@ -412,6 +422,27 @@ Invoke
 waterfall 返回的 `Execution` 会被采用（包括 TS 监听器跨 JSON 边界返回的副本）。
 
 与 DSH 的对应：`tools/pre-execute`、`tools/execute`、`tools/post-execute` 是 waterfall；`tools/progress`、`tools/result` 是观察点；「拒绝必须与顺序无关」用 `Guard`，「按产品隐藏工具」用 `Restrict`。
+
+`tools/post-execute` 载荷与顺序（下沉批B）：
+
+- `Result.Call` 加法字段只在 waterfall 期间填充调用快照（工具名/Tags/Args/坐标），
+  waterfall 后 Registry 清为 nil，不落盘、不进 `tools/result` 的 result 部分，
+  监听者改写它不生效；旧监听者忽略此字段不受影响。提示类监听者把文本附到
+  `Content` 末尾即随结果落盘进模型上下文。
+- 旁路结果（未知/restrict/非法参数/范围/guard/pre/schema/execute waterfall/
+  handler error）同样进 post-execute 附提示，但 `Status`/`Terminate` 不可被
+  监听者翻转（安全闸与校验结局不下放），post 报错保留原结果；已执行结果
+  维持旧契约（可变换含 Status，post 报错转 error）。ctx 已取消不进 post。
+- 声明快照以注册表为准：`Invoke` 用工具定义的 Tags/ReadOnly/Source 覆盖
+  调用方填的值，未知工具清掉快照，防伪造语义 tag 进记账；`tool_exec` 内层
+  调用由此拿到真实 Tags。语义 tag 词表：`write`/`validation`（汇报口径）+
+  身份 tag `plan`/`shell`/`subagent`（agent 层记账认 tag 不认硬编码名；
+  身份 tag 不改变宿主汇报口径，shell 仍按命令结构观察验证/写入）。
+- 并行批量顺序等价：`CallInfo.Seq/BatchSize`（加法字段，agent-loop 按模型
+  调用顺序填 1..N）时 Registry 把 post-execute 与 `tools/result` 广播按
+  调用顺序串行，工具本体仍并行；短工具的结果广播可能等长工具前序，总时长
+  仍由最慢工具决定。等待中 ctx 取消标记完成释放后继不挂死；重复序号直接
+  放行；同批量同序号嵌套调用绕过门控防自死锁。
 
 `tools/progress` 由 `agent-control` 翻译成 `control.Update{Kind:tool/progress}`，
 自研 RPC 以 `ev:"update"` 零映射转发给宿主（`ada_chat` 落成工具卡片的 `in_progress`

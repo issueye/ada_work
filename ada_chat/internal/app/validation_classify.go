@@ -96,10 +96,7 @@ func classifyValidationIn(c *ToolCall, workspace string) (validationCall, bool) 
 	if c == nil {
 		return validationCall{}, false
 	}
-	if len(c.Tags) > 0 {
-		if !toolHasTag(c, toolTagValidation) {
-			return validationCall{}, false
-		}
+	if toolHasTag(c, toolTagValidation) {
 		module := validationModuleIn(c, workspace)
 		return validationCall{
 			Classes:  []string{"declared:" + strings.ToLower(c.Name)},
@@ -113,10 +110,17 @@ func classifyValidationIn(c *ToolCall, workspace string) (validationCall, bool) 
 			}},
 		}, true
 	}
-	switch strings.ToLower(c.Name) {
-	case "run_shell", "shell", "exec":
-	default:
-		return validationCall{}, false
+	// 观察验证认 shell 身份 tag(下沉批B);未声明 tag 的旧记录
+	// 按内置 shell 名兜底;声明了其它 tag 的工具以声明为准。
+	if !toolHasTag(c, toolTagShell) {
+		if len(c.Tags) > 0 {
+			return validationCall{}, false
+		}
+		switch strings.ToLower(c.Name) {
+		case "run_shell", "shell", "exec":
+		default:
+			return validationCall{}, false
+		}
 	}
 	cmd := shellCommandText(c)
 	if strings.TrimSpace(cmd) == "" {

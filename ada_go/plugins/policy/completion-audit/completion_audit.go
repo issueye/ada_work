@@ -1,6 +1,10 @@
-// Package completionaudit 是回合完成核对小结策略插件：观察本轮工具结果并
+// Package completionaudit 是回合记账与完成核对策略插件（下沉批B
+// 与原 agent-loop turnTracker 记账合一，双份记账消除）：观察本轮
+// 工具结果，失败连击在 post-execute 附换策略提示随结果落盘，
 // 核对 plan 进度/证据与任务契约 briefRefs 关联，在正常收尾时通过
-// agent/turn-finalize waterfall 把「【完成核对】」段追加到 Result.Text。
+// agent/turn-finalize 把「【完成核对】」段、空正文/abort/到限时把
+// 「【续跑快照】」追加到 Result.Text。工具类别认语义 Tags
+// （write/plan/shell/subagent），不认硬编码工具名。
 //
 // 设计边界：
 //   - 只追加说明文本，不打回续跑、不取消回合、不改写循环记账字段；原内置在
@@ -19,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +31,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/validation"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
+	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
@@ -42,9 +48,40 @@ const (
 	maxTrackedTurns          = 1024
 )
 
-var builtinWriteToolNames = map[string]bool{
-	"write_file": true, "edit_file": true, "apply_patch": true,
-	"create_file": true, "delete_file": true, "move_file": true,
+// failureStreak 是同工具同类失败连击（原 turnTracker 口径）。
+type failureStreak struct {
+	category string
+	count    int
+}
+
+var errCodeRe = regexp.MustCompile(`\bE[A-Z]{3,}\b`)
+
+// errorCategory 把工具结果归到错误类别：优先错误码
+// （ESCHEMA/EINVALID…），其次状态。类别相同即同类失败。
+func errorCategory(tr tools.Result) (string, bool) {
+	if tr.Status == tools.StatusOK || tr.Status == "" {
+		return "", false
+	}
+	for _, b := range tr.Content {
+		if b.Kind == llm.BlockText {
+			if code := errCodeRe.FindString(b.Text); code != "" {
+				return code, true
+			}
+		}
+	}
+	return string(tr.Status), true
+}
+
+func strategyHint(tool, category string, count int) string {
+	base := fmt.Sprintf("【换策略】工具 %s 已连续 %d 次同类失败(%s),任务不中断,但不要原样重试。", tool, count, category)
+	switch category {
+	case "ESCHEMA":
+		return base + "这是参数问题:按错误信息里的参数表与示例改参数名/类型,不要换一种猜法重试;拿不准先用 tool_find 查该工具 schema。"
+	case "EINVALID", "ECONFLICT":
+		return base + "先 read_file 核对原文与版本再改;edit 多次未命中时改整文件 write_file,或缩小 old 片段到一行。"
+	default:
+		return base + "停下来换策略:核对环境/路径/前置条件,或改用其它工具完成同一目的。"
+	}
 }
 
 type turnFacts struct {
@@ -52,6 +89,8 @@ type turnFacts struct {
 	seenCalls   map[string]bool
 	planTouched bool
 	writes      int
+	failures    map[string]failureStreak
+	toolErrors  int
 	// pending 是尚未被写后验证覆盖的改动文件（归一路径）；验证按
 	// 覆盖范围逐个清掉，后写的文件重新进 pending。pendingUnknown
 	// 是路径未记录的写入数：无法证明被哪次验证覆盖，永不清。
@@ -71,14 +110,13 @@ func (f *turnFacts) verified() bool {
 }
 
 func newTurnFacts() *turnFacts {
-	return &turnFacts{seenCalls: map[string]bool{}, changedSeen: map[string]bool{}}
+	return &turnFacts{seenCalls: map[string]bool{}, changedSeen: map[string]bool{}, failures: map[string]failureStreak{}}
 }
 
+// isWriteCall 只认 write tag（下沉批B）：未声明的工具不按名字
+// 猜写入，第三方声明后同口径；内置写入工具均已声明。
 func isWriteCall(c tools.CallInfo) bool {
-	if len(c.Tags) > 0 {
-		return tools.HasTag(c.Tags, tools.TagWrite)
-	}
-	return builtinWriteToolNames[strings.ToLower(c.Name)]
+	return tools.HasTag(c.Tags, tools.TagWrite)
 }
 
 func targetPath(raw json.RawMessage) string {
@@ -134,9 +172,14 @@ func (t *tracker) stateLocked(key turnKey) *turnFacts {
 	return f
 }
 
-func (t *tracker) observe(c tools.CallInfo, tr tools.Result) {
+// observe 记一笔工具结果并返回要附到结果的换策略提示（空=不
+// 附）。post-execute 先观察并附提示，tools/result 后到去重跳过；
+// post 未运行（取消/post 报错）时 tools/result 仍计数、提示丢弃。
+// denied 不计失败不清连击（拒绝文案本身就是指令）；subagent
+// 到限/超时附收敛提示不计连击；成功清连击。
+func (t *tracker) observe(c tools.CallInfo, tr tools.Result) string {
 	if c.SessionID == "" {
-		return
+		return ""
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -144,34 +187,54 @@ func (t *tracker) observe(c tools.CallInfo, tr tools.Result) {
 	if c.ID != "" {
 		// 去重键 callID+stepID:tool_exec 内外层同键只记一次;
 		// 后续步复用同一 callID 的真实调用(第二次 write)照常记,
-		// 不再被吞掉导致 verified 不重置。
+		// 不再被吞掉导致 verified 不重置。内层先记时按内层工具
+		// 名/Tags 记账(下沉批B,比原 tracker 只看外层更准)。
 		key := c.ID + "\x00" + c.StepID
 		if f.seenCalls[key] {
-			return
+			return ""
 		}
 		f.seenCalls[key] = true
 	}
 	f.toolCalls++
 	if tr.Status == tools.StatusDenied {
-		return
+		return ""
 	}
-	ok := tr.Status == tools.StatusOK || tr.Status == ""
-	name := strings.ToLower(c.Name)
-	if name == "plan_set" || name == "plan_update" {
-		if ok {
+	category, failed := errorCategory(tr)
+	if failed && tools.HasTag(c.Tags, tools.TagSubagent) &&
+		(category == "ELIMIT" || tr.Status == tools.StatusTimeout) {
+		return "【换策略】子代理已达防失控上限并回阶段结论。这不是失败:请基于已收集的阶段结论收敛汇报(已确认的结论与证据、未完成部分明示),不要原样重派同一任务;确需继续时缩小范围再派。"
+	}
+	if !failed {
+		delete(f.failures, c.Name)
+		switch {
+		case tools.HasTag(c.Tags, tools.TagPlan):
 			f.planTouched = true
-		}
-		return
-	}
-	if isWriteCall(c) {
-		if ok {
+		case isWriteCall(c):
 			f.recordWrite(targetPath(c.Args))
+		case tools.HasTag(c.Tags, tools.TagShell):
+			f.observeShell(c, true)
 		}
-		return
+		return ""
 	}
-	if name != "run_shell" && name != "shell" {
-		return
+	if tools.HasTag(c.Tags, tools.TagShell) {
+		f.observeShell(c, false)
 	}
+	f.toolErrors++
+	prev := f.failures[c.Name]
+	count := 1
+	if prev.category == category {
+		count = prev.count + 1
+	}
+	f.failures[c.Name] = failureStreak{category: category, count: count}
+	if count < 2 {
+		return ""
+	}
+	return strategyHint(c.Name, category, count)
+}
+
+// observeShell 记 shell 的验证覆盖/回滚与写文件目标（严格口径
+// 见包注释）。失败只做验证回滚，不记 shell 写入。
+func (f *turnFacts) observeShell(c tools.CallInfo, ok bool) {
 	cmd, dir := shellCommand(c.Args), shellDirArg(c.Args)
 	scopes, strict := strictValidationScopes(cmd, dir)
 	if strict && ok {
@@ -206,6 +269,42 @@ func (t *tracker) observe(c tools.CallInfo, tr tools.Result) {
 			f.recordWrite(target)
 		}
 	}
+}
+
+// resumeSnapshot 生成续跑快照：plan 进度、已改文件、下一步。
+// 中断/到限/空正文后用户说「继续」时模型靠它接上。验证口径用
+// 本插件严格覆盖判定（原 tracker 任意 shell 成功即已验证的宽松
+// 口径退役，与完成核对一致）。
+func resumeSnapshot(sess session.Session, f *turnFacts) string {
+	var sb strings.Builder
+	sb.WriteString("【续跑快照】")
+	if p := latestPlan(sess); p != nil {
+		done := 0
+		for _, s := range p.Steps {
+			if s.Status == planseam.StatusCompleted {
+				done++
+			}
+		}
+		fmt.Fprintf(&sb, "plan %d/%d 步完成", done, len(p.Steps))
+		for i, s := range p.Steps {
+			if s.Status != planseam.StatusCompleted {
+				fmt.Fprintf(&sb, ";下一步:第 %d 步「%s」", i+1, s.Content)
+				break
+			}
+		}
+		sb.WriteString("。")
+	}
+	if len(f.changedFiles) > 0 {
+		files := append([]string(nil), f.changedFiles...)
+		sort.Strings(files)
+		sb.WriteString("本轮已改文件:" + strings.Join(files, "、") + "。")
+	} else {
+		sb.WriteString("本轮尚未成功写入任何文件。")
+	}
+	if f.writes > 0 && !f.verified() {
+		sb.WriteString("写入后尚未验证。")
+	}
+	return sb.String()
 }
 
 func coveredBy(scopes []validationScope, file string) bool {
@@ -449,6 +548,24 @@ func auditSummary(sess session.Session, f *turnFacts, text string) string {
 func Plugin() contract.Plugin {
 	return contract.Func(PolicyName, func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
 		tr := newTracker()
+		// post-execute 附换策略提示（下沉批B）：优先级 300 高于
+		// tool-result-cap 的 250，先让下游截断、再观察最终结果
+		// 并把提示附到 Content 末尾，提示不被截断、随结果落盘
+		// 进模型上下文。下游报错时不观察，tools/result 兜底计数。
+		ctx.OnWaterfall(tools.EventPostExecute, func(_ context.Context, _ contract.Context, input any, next contract.Next) (any, error) {
+			out, err := next(input)
+			if err != nil {
+				return out, err
+			}
+			res, ok := out.(*tools.Result)
+			if !ok || res == nil || res.Call == nil {
+				return out, nil
+			}
+			if hint := tr.observe(*res.Call, *res); hint != "" {
+				res.Content = append(res.Content, llm.Block{Kind: llm.BlockText, Text: hint})
+			}
+			return res, nil
+		}, contract.WithPriority(300))
 		ctx.On(tools.EventResult, func(_ context.Context, _ contract.Context, args []any) (any, error) {
 			if len(args) == 0 {
 				return nil, nil
@@ -461,7 +578,7 @@ func Plugin() contract.Plugin {
 			if !ok {
 				return nil, nil
 			}
-			tr.observe(call, toolResultOf(m["result"]))
+			_ = tr.observe(call, toolResultOf(m["result"]))
 			return nil, nil
 		})
 		ctx.On(seamagent.EventTurnEnd, func(_ context.Context, _ contract.Context, args []any) (any, error) {
@@ -480,7 +597,13 @@ func Plugin() contract.Plugin {
 			summary := ""
 			if sess, ok := session.FromContext(wfCtx); ok && sess != nil {
 				f := tr.takeSnapshot(sess.ID(), res.TurnID)
-				summary = auditSummary(sess, f, res.Text)
+				// 空正文兜底轮先续跑快照再完成核对（原循环内
+				// 顺序：【未完成】前缀+快照，小结随后）。
+				if strings.HasPrefix(strings.TrimSpace(res.Text), "【未完成】本轮无正文产出") &&
+					!strings.Contains(res.Text, "【续跑快照】") {
+					summary = resumeSnapshot(sess, f)
+				}
+				summary += auditSummary(sess, f, res.Text)
 			}
 			// 先让下游监听者处理,再把小结原地追加到输入对象:
 			// 任一监听者失败/超时时 waterfall 返回 error,循环侧
@@ -497,6 +620,38 @@ func Plugin() contract.Plugin {
 				return res, err
 			}
 			return res, nil
+		})
+		// abort/到限续跑快照（下沉批B）：到限总是追加（非空
+		// 正文也带阶段快照），普通 abort 只在空正文时追加，
+		// 不污染用户停止/失败的非空展示；已含快照不重复。
+		ctx.OnWaterfall(seamagent.EventTurnAbort, func(wfCtx context.Context, _ contract.Context, input any, next contract.Next) (any, error) {
+			ev, ok := input.(*seamagent.AbortEvent)
+			if !ok || ev == nil || ev.Result == nil {
+				return next(input)
+			}
+			snapshot := ""
+			if sess, ok := session.FromContext(wfCtx); ok && sess != nil &&
+				!strings.Contains(ev.Result.Text, "【续跑快照】") &&
+				(ev.Reason == seamagent.AbortReasonLimit || strings.TrimSpace(ev.Result.Text) == "") {
+				snapshot = resumeSnapshot(sess, tr.takeSnapshot(sess.ID(), ev.Result.TurnID))
+			}
+			out, err := next(input)
+			base := ev.Result.Text
+			if got, ok := out.(*seamagent.AbortEvent); ok && got != nil && got.Result != nil &&
+				strings.HasPrefix(got.Result.Text, ev.Result.Text) {
+				base = got.Result.Text
+			}
+			if snapshot != "" && !strings.Contains(base, "【续跑快照】") {
+				if strings.TrimSpace(base) != "" && !strings.HasSuffix(base, ":") && !strings.HasSuffix(base, "：") {
+					base += "\n\n"
+				}
+				base += snapshot
+			}
+			ev.Result.Text = base
+			if err != nil {
+				return ev, err
+			}
+			return ev, nil
 		})
 		return nil, nil
 	})

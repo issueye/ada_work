@@ -65,6 +65,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: SET_TOOL,
+      tags: ["plan"],
       summary: "创建或整体替换当前会话的计划;每步用 briefRefs 关联任务契约条目 id(如 A1/D1),带 briefRefs 时 acceptance 可省略(验收以契约条目为准,只有更细的步级标准才写);步 id 可省略,宿主按内容继承/补稳定 id;完成时用 plan_update 带 evidence(命令+结果)",
       input: {
         type: "object",
@@ -109,6 +110,7 @@ export function apply(ctx: Ctx): void {
   ctx.tool(
     {
       name: UPDATE_TOOL,
+      tags: ["plan"],
       summary: "更新计划中某一步的状态(按步 id 或 1 开始的序号,二选一);标 completed 时带 evidence 证明验收通过",
       input: {
         type: "object",

@@ -159,6 +159,7 @@ export function apply(ctx: Ctx, cfg?: Config): void {
   ctx.tool(
     {
       name: "run_shell",
+      tags: ["shell"],
       summary: "执行程序、构建、测试或文件工具做不到的系统命令;只读文件/目录/文本请用 read_file、list_dir、search_files,不要用 shell 代替文件浏览。必须带 timeoutSeconds 超时(宿主有默认上限并钳制过大值,实际值在结果明示),绝不无限等待;长任务用 background_run 后台执行或拆小范围,超时后不要原样重试",
       readOnly: false,
       timeoutMs: (maxTimeout + 30) * 1000,

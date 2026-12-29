@@ -115,6 +115,13 @@ func robotPreambleFor(st RobotPolicyStatus) string {
 const (
 	toolTagWrite      = "write"
 	toolTagValidation = "validation"
+	// 身份 tag(下沉批B):与 seam/tools 的 TagPlan/TagShell/
+	// TagSubagent 同值。身份 tag 不改变宿主汇报口径:shell 仍
+	// 按命令结构做观察验证/写入识别,plan/subagent 不进改动段
+	// 与未知副作用集。
+	toolTagPlan     = "plan"
+	toolTagShell    = "shell"
+	toolTagSubagent = "subagent"
 )
 
 // planEvidencePrefix 标验证段里来自 plan 步 evidence 的行:

@@ -48,9 +48,11 @@ func runScripted(t *testing.T, steps []replay.Step) string {
 	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", map[string]any{"model": "replay"})
 	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "completion-audit", nil)
 	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
-	for _, name := range []string{"write_file", "run_shell"} {
+	for name, tags := range map[string][]string{
+		"write_file": {tools.TagWrite}, "run_shell": {tools.TagShell},
+	} {
 		if _, err := reg.Register(tools.ToolDef{
-			Name: name,
+			Name: name, Tags: tags,
 			Handler: func(_ context.Context, c tools.CallInfo) (tools.Result, error) {
 				return tools.Result{Status: tools.StatusOK, Content: []llm.Block{{Kind: llm.BlockText, Text: "ok"}}}, nil
 			},

@@ -47,6 +47,16 @@ type Handler func(ctx context.Context, call CallInfo) (Result, error)
 const (
 	TagWrite      = "write"
 	TagValidation = "validation"
+	// 身份 tag(下沉批B):声明工具的类别身份,完成核对/失败连击
+	// 等 agent 层记账认 tag 不认硬编码工具名。plan=计划工具
+	// (plan_set/plan_update),shell=同步 shell 执行(命令文本在
+	// args.command,验证/写入按命令结构判定;后台启动类不声明,
+	// 启动成功不等于验证完成),subagent=子代理派发。
+	// 身份 tag 不改变宿主汇报口径:宿主对 shell 仍按命令结构做
+	// 观察验证/写入识别,plan/subagent 不进改动段与未知副作用集。
+	TagPlan     = "plan"
+	TagShell    = "shell"
+	TagSubagent = "subagent"
 )
 
 // NormalizeTags 归一 tag 声明:去空白/小写/去重,非法形状(空、含
@@ -123,6 +133,14 @@ type CallInfo struct {
 	// Source 是工具所属插件 id 快照:汇报给插件自报验证标
 	// 来源用;未声明为空,宿主明示来源未声明不伪造。
 	Source string `json:"source,omitempty"`
+	// Seq/BatchSize 是同一步并行批量调用的序号与批量大小
+	// (下沉批B,加法字段):agent-loop 并行执行同 step 工具时
+	// 按模型调用顺序填 1..N。Registry 据此把 post-execute 与
+	// tools/result 广播按调用顺序串行(工具本体仍并行),让
+	// 失败连击/写后验证等顺序敏感记账与串行观察等价。0=不在
+	// 批量内(直调/tool_exec 内层),不进顺序门控。
+	Seq       int `json:"seq,omitempty"`
+	BatchSize int `json:"batchSize,omitempty"`
 }
 
 // Result 是工具结果;Content 会回到模型,Details 只给 UI。
@@ -132,6 +150,13 @@ type Result struct {
 	Status    Status          `json:"status"`
 	Terminate bool            `json:"terminate,omitempty"`
 	Usage     *llm.Usage      `json:"usage,omitempty"`
+	// Call 是 post-execute waterfall 期间的调用快照(下沉批B
+	// 加法字段):监听者据此知道结果属于哪次调用(工具名/Tags/
+	// Args/坐标),可把提示附到 Content 随结果落盘进模型上下文。
+	// 只在 waterfall 期间填充,Registry 在 waterfall 后清为 nil:
+	// 不落盘、不进 tools/result 的 result 部分;监听者改写它
+	// 不生效。旧监听者忽略此字段不受影响。
+	Call *CallInfo `json:"call,omitempty"`
 }
 
 // Progress 是工具执行期间的进度观察:只给宿主/UI,不进入模型上下文,
@@ -248,7 +273,29 @@ type Registry struct {
 	restrict map[string]int
 	guards   []guardEntry
 	bus      contract.Context
+	// gates 是并行批量顺序门控表(下沉批B),键 session|turn|step。
+	gateMu sync.Mutex
+	gates  map[string]*batchGate
 }
+
+// batchGate 串行化同一 step 并行批量的后置观察:next 是下一个
+// 应处理序号,done 记已完成(取消/乱序完成时跳过缺口),
+// changed 广播推进。批量全部完成即删表项。
+type batchGate struct {
+	total   int
+	next    int
+	done    map[int]bool
+	changed chan struct{}
+}
+
+// gateMark 标在下游 ctx(handler/post/emit)上:同一批量同一
+// 序号的嵌套 Invoke 检测到标记绕过门控,防自死锁。
+type gateMark struct {
+	key string
+	seq int
+}
+
+type gateMarkKey struct{}
 
 type guardEntry struct {
 	id uint64
@@ -257,7 +304,7 @@ type guardEntry struct {
 
 // NewRegistry 构造注册表;bus 可为 nil(单元测试/无事件场景)。
 func NewRegistry(bus contract.Context) *Registry {
-	return &Registry{tools: map[string]ToolDef{}, restrict: map[string]int{}, bus: bus}
+	return &Registry{tools: map[string]ToolDef{}, restrict: map[string]int{}, bus: bus, gates: map[string]*batchGate{}}
 }
 
 // Register 注册工具;同名重复失败,disposer 后消失。
@@ -389,6 +436,9 @@ func (r *Registry) Guard(fn Guard) (contract.Dispose, error) {
 // Invoke 执行工具:可见性 → guard → pre → schema → handler → post → 观察。
 func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	if err := ctx.Err(); err != nil {
+		// 批量内调用入场即取消也要推进顺序门控,否则同批后继
+		// 在 finish 里等一个永不到达的序号。
+		r.markGateDone(call)
 		return Result{}, seamerr.Wrap(seamerr.ErrCanceled, "tools", "调用前已取消", err)
 	}
 	r.mu.Lock()
@@ -397,6 +447,18 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	guards := append([]guardEntry(nil), r.guards...)
 	bus := r.bus
 	r.mu.Unlock()
+	// 声明快照以注册表为准(下沉批B):Tags/ReadOnly/Source
+	// 一律用工具定义覆盖调用方填的值,防伪造语义 tag 进记账;
+	// 未知工具清掉快照。tool_exec 内层调用由此也拿到真实 tag,
+	// 不再靠硬编码工具名兜底。
+	if ok {
+		call.Tags = append([]string(nil), def.Tags...)
+		ro := def.ReadOnly
+		call.ReadOnly = &ro
+		call.Source = def.Source
+	} else {
+		call.Tags, call.ReadOnly, call.Source = nil, nil, ""
+	}
 
 	if !ok {
 		// 未知工具也走 finish 广播 tools/result:模型猜名调用是真实
@@ -404,21 +466,21 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 		// error 不发事件时猜名探索不计步、不可见。广播后仍返回
 		// error,保持 Invoke 契约(直调方以 err 判工具不存在)。
 		err := seamerr.New(seamerr.ErrInvalid, "tools", "未知工具: "+call.Name, false)
-		res, _ := r.finish(ctx, bus, call, failed(StatusError, err))
+		res, _ := r.finishNote(ctx, bus, call, "", failed(StatusError, err))
 		return res, err
 	}
 	if restricted {
-		return r.finish(ctx, bus, call, denied("工具已被 restrict: "+call.Name))
+		return r.finishNote(ctx, bus, call, "", denied("工具已被 restrict: "+call.Name))
 	}
 	// provider 侧无法还原为完整合法 JSON 的参数（含被 max_tokens 截断的参数）：
 	// 不进入审批/守卫与工具执行，直接以普通工具错误结果回给模型，让它在下一轮重发。
 	if reason, ok := llm.InvalidToolArgsReason(call.Args); ok {
-		return r.finish(ctx, bus, call, failed(StatusError, fmt.Errorf("%s", reason)))
+		return r.finishNote(ctx, bus, call, "", failed(StatusError, fmt.Errorf("%s", reason)))
 	}
 	// 范围检查在 guard/pre-execute 之前:不在本次运行可见集合里的工具
 	// 既不该触发审批,也不该被 meta 工具(tool_exec)绕进来执行。
 	if scope, ok := ScopeFrom(ctx); ok && !scope.Allows(call.Name) {
-		return r.finish(ctx, bus, call, denied("工具不在当前运行范围: "+call.Name))
+		return r.finishNote(ctx, bus, call, "", denied("工具不在当前运行范围: "+call.Name))
 	}
 	// 参数别名归一在 guard 之前:审批/策略看到的应是工具真正收到的参数。
 	normalized, aliasNotes := normalizeArgs(def.Input, call.Args)
@@ -446,6 +508,7 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 		call.ID, call.Name = identity.ID, identity.Name
 		call.SessionID, call.TurnID, call.StepID = identity.SessionID, identity.TurnID, identity.StepID
 		call.Origin, call.Tags, call.ReadOnly, call.Source = identity.Origin, identity.Tags, identity.ReadOnly, identity.Source
+		call.Seq, call.BatchSize = identity.Seq, identity.BatchSize
 	}
 
 	// pre-execute waterfall 可能改写参数,再归一一次(说明合并,不重复附)。
@@ -487,27 +550,14 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 		}
 	}
 	if !run.Done {
-		res, err := run.execute(ctx, def)
+		res, err := run.execute(r.downstreamCtx(ctx, call), def)
 		if err != nil {
 			return r.finishNote(ctx, bus, call, note, failed(StatusError, err))
 		}
 		run.Result = res
 	}
 
-	res := run.Result
-	// 调用上下文已经截止/取消时不再进入后置改写:工具超时或整轮取消的结果
-	// 必须原样带回(timeout/denied/最后的结构化结果),不能被监听器自己的
-	// "post-execute 超时" 覆盖成误导性错误。正常完成的调用照常走后置策略。
-	if bus != nil && ctx.Err() == nil {
-		v, err := bus.Waterfall(ctx, EventPostExecute, &res)
-		if err != nil {
-			return r.finishNote(ctx, bus, call, note, failed(StatusError, err))
-		}
-		if p, ok := v.(*Result); ok && p != nil {
-			res = *p
-		}
-	}
-	return r.finishNote(ctx, bus, call, note, res)
+	return r.finishExecuted(ctx, bus, call, note, run.Result)
 }
 
 // Execution 是 tools/execute waterfall 的输入:监听者可改写 Call/Timeout,
@@ -595,24 +645,155 @@ func (r *Registry) ReportProgress(ctx context.Context, call CallInfo, text strin
 	r.bus.EmitContext(ctx, EventProgress, Progress{Call: call, Text: text, Details: details})
 }
 
-// finishNote 在结果末尾附参数归一提示(有归一才附),再走 finish。
+// finishNote 是旁路结果(未真正执行:未知/restrict/非法参数/
+// 范围/guard/pre/schema/execute waterfall/handler error)的收尾:
+// 进 post-execute 让观察者附提示(如 ESCHEMA 换策略),但
+// Status/Terminate 不可被监听者翻转——安全闸与校验结局不下放,
+// 监听者只能变换 Content/Details。post 报错保留原结果,不用
+// post 错误覆盖原始拒绝/校验错误。
 func (r *Registry) finishNote(ctx context.Context, bus contract.Context, call CallInfo, note string, res Result) (Result, error) {
-	if note != "" {
-		res.Content = append(res.Content, llm.Block{Kind: llm.BlockText, Text: note})
-	}
-	return r.finish(ctx, bus, call, res)
+	return r.finish(ctx, bus, call, note, res, false)
 }
 
-// finish 补默认状态并广播结果。
-func (r *Registry) finish(ctx context.Context, bus contract.Context, call CallInfo, res Result) (Result, error) {
+// finishExecuted 是已执行结果的收尾:post-execute 可变换结果
+// (含 Status,旧契约),post 报错转 error 结果(旧契约)。
+func (r *Registry) finishExecuted(ctx context.Context, bus contract.Context, call CallInfo, note string, res Result) (Result, error) {
+	return r.finish(ctx, bus, call, note, res, true)
+}
+
+// finish 统一收尾:顺序门控内 post-execute → 附参数归一提示 →
+// 广播 tools/result → 推进门控。并行批量按调用顺序串行观察,
+// 工具本体执行仍并行;短工具的结果广播可能等长工具前序,
+// 总时长仍由最慢工具决定(agent-loop 本就等全部完成)。
+// 调用上下文已取消时不进 post(超时/取消结果原样带回,不被
+// 监听器自己的超时覆盖),但仍推进门控释放后继。
+func (r *Registry) finish(ctx context.Context, bus contract.Context, call CallInfo, note string, res Result, executed bool) (Result, error) {
 	if res.Status == "" {
 		res.Status = StatusOK
 	}
+	release := r.acquireGate(ctx, call)
+	defer release()
+	if bus != nil && ctx.Err() == nil {
+		origStatus, origTerminate := res.Status, res.Terminate
+		snapshot := call
+		res.Call = &snapshot
+		v, err := bus.Waterfall(r.downstreamCtx(ctx, call), EventPostExecute, &res)
+		switch {
+		case err != nil && executed:
+			res = failed(StatusError, err)
+		case err != nil:
+			// 旁路 post 报错:保留原结果(监听者已原地追加的
+			// Content 留下),状态在下方恢复。
+			if bus.Log() != nil {
+				bus.Log().Warn("tools post-execute 旁路监听失败,保留原结果", "tool", call.Name, "error", err.Error())
+			}
+		default:
+			if p, ok := v.(*Result); ok && p != nil {
+				res = *p
+			}
+		}
+		res.Call = nil
+		if !executed {
+			res.Status, res.Terminate = origStatus, origTerminate
+		}
+	}
+	if note != "" {
+		res.Content = append(res.Content, llm.Block{Kind: llm.BlockText, Text: note})
+	}
 	if bus != nil {
 		payload := map[string]any{"call": call, "result": res}
-		bus.EmitContext(ctx, EventResult, payload)
+		bus.EmitContext(r.downstreamCtx(ctx, call), EventResult, payload)
 	}
 	return res, nil
+}
+
+// gateKeyOf 给批量调用算门控键;不在批量内或无 step 坐标
+// 返回空(不进门控)。
+func gateKeyOf(call CallInfo) string {
+	if call.Seq <= 0 || call.BatchSize <= 0 || call.Seq > call.BatchSize || call.StepID == "" {
+		return ""
+	}
+	return call.SessionID + "|" + call.TurnID + "|" + call.StepID
+}
+
+// downstreamCtx 给 handler/post/emit 的 ctx 带门控标记。
+func (r *Registry) downstreamCtx(ctx context.Context, call CallInfo) context.Context {
+	key := gateKeyOf(call)
+	if key == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, gateMarkKey{}, gateMark{key: key, seq: call.Seq})
+}
+
+// acquireGate 等到轮到本序号处理后置观察,返回推进门控的
+// release(幂等)。已完成/重复序号直接放行;等待中 ctx 取消
+// 则标记本序号完成、释放后继并放行(取消轮不挂死)。门控表
+// 满 1024(异常泄漏兜底)时新批量不进门控、顺序降级不挂死。
+func (r *Registry) acquireGate(ctx context.Context, call CallInfo) func() {
+	key := gateKeyOf(call)
+	if key == "" {
+		return func() {}
+	}
+	if mark, ok := ctx.Value(gateMarkKey{}).(gateMark); ok && mark.key == key && mark.seq == call.Seq {
+		return func() {} // 同批量同序号嵌套调用绕过,防自死锁
+	}
+	for {
+		r.gateMu.Lock()
+		g, ok := r.gates[key]
+		if !ok {
+			if len(r.gates) >= 1024 {
+				r.gateMu.Unlock()
+				return func() {}
+			}
+			g = &batchGate{total: call.BatchSize, next: 1, done: map[int]bool{}, changed: make(chan struct{})}
+			r.gates[key] = g
+		}
+		if call.Seq < g.next || g.done[call.Seq] {
+			r.gateMu.Unlock()
+			return func() {} // 已处理/重复序号不挂死
+		}
+		if call.Seq == g.next {
+			r.gateMu.Unlock()
+			var once sync.Once
+			return func() { once.Do(func() { r.markGateDone(call) }) }
+		}
+		changed := g.changed
+		r.gateMu.Unlock()
+		select {
+		case <-ctx.Done():
+			r.markGateDone(call)
+			return func() {}
+		case <-changed:
+		}
+	}
+}
+
+// markGateDone 标记序号完成并推进 next(跳过已完成缺口),
+// 广播等待者;批量全部完成删表项。
+func (r *Registry) markGateDone(call CallInfo) {
+	key := gateKeyOf(call)
+	if key == "" {
+		return
+	}
+	r.gateMu.Lock()
+	defer r.gateMu.Unlock()
+	g, ok := r.gates[key]
+	if !ok {
+		if len(r.gates) >= 1024 {
+			return
+		}
+		g = &batchGate{total: call.BatchSize, next: 1, done: map[int]bool{}, changed: make(chan struct{})}
+		r.gates[key] = g
+	}
+	g.done[call.Seq] = true
+	for g.done[g.next] {
+		g.next++
+	}
+	close(g.changed)
+	g.changed = make(chan struct{})
+	if g.next > g.total {
+		delete(r.gates, key)
+	}
 }
 
 func denied(msg string) Result {

@@ -105,7 +105,7 @@ func loadSources() (*sources, error) {
 		botEnvNames:    control.BotEnvNames(),
 		execModes:      []string{control.ExecModeRobot, control.ExecModeAgent},
 		reverseMethods: control.ReverseMethods(),
-		toolTags:       []string{tools.TagWrite, tools.TagValidation},
+		toolTags:       []string{tools.TagWrite, tools.TagValidation, tools.TagPlan, tools.TagShell, tools.TagSubagent},
 		hostNamespaces: sortedUnique(caps.HostNamespaces()),
 		capNamespaces:  sortedUnique(caps.CapNamespaces()),
 		capForms:       sortedUnique(caps.CapForms()),
@@ -438,9 +438,10 @@ export type ExecMode = %s
 export type HostReverseMethod = %s
 
 /**
- * 工具语义 tag(seam/tools,批 4):ctx.tool 的 tags 声明取值。
- * write=会落盘改动,validation=跑验证;宿主机器人汇报据此判定
- * 改动/验证段,未声明不猜。
+ * 工具语义 tag(seam/tools,批 4+下沉批B):ctx.tool 的 tags
+ * 声明取值。write=会落盘改动,validation=跑验证(宿主汇报判定
+ * 改动/验证段,未声明不猜);plan/shell/subagent=身份 tag
+ * (agent 层记账认 tag 不认硬编码名)。
  */
 export type ToolTag = %s
 `, union(s.botEnvNames), union(s.execModes), union(s.reverseMethods), union(s.toolTags))
