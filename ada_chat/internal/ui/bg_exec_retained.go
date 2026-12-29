@@ -333,6 +333,11 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 	}
 	facts = append(facts, toolFact,
 		fmt.Sprintf("产出 %d 个文件", len(snap.Outputs)))
+	// 展开状态进检查器状态行事实串(C):本轮声明展开直做
+	// 与理由随轮次详情回看,不只在过程时间线里找工具卡。
+	if expanded, ok := app.ExpandedDirectLabel(msg); ok {
+		facts = append(facts, expanded)
+	}
 	snap.FactsLine = strings.Join(facts, " · ")
 	snap.Ack = strings.TrimSpace(msg.Ack)
 	snap.Process = processEventsOf(msg, func(idx int) bool {

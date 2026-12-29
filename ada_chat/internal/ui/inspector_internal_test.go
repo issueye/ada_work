@@ -951,3 +951,44 @@ func TestInspector2RunPageTabsFloat(t *testing.T) {
 		shotInternal(t, tt3, "inspector2-"+tab+".png")
 	}
 }
+
+// 展开状态界面可见(C):机器人主轮声明短任务展开后,状态条
+// 明示「本轮已展开直做」与声明理由;未声明不带。
+func TestStatusBarShowsExpandedDirect(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	mk := func(tools []*app.ToolCall) (*UI, *app.Session) {
+		sess := &app.Session{
+			ID: 1, BotID: 1, Title: "会话", Kind: app.SessionKindMain,
+			ExecMode: app.ExecModeRobot, Updated: now,
+			Messages: []*app.Message{{
+				ID: 2, Role: app.RoleAssistant, Streaming: true, At: now,
+				ExecMode: app.ExecModeRobot, Tools: tools,
+			}},
+		}
+		a := &app.App{
+			Bots:     []*app.Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir()}},
+			ActiveID: 1, Sessions: []*app.Session{sess},
+		}
+		a.Prefs.Onboarded = true
+		return New(a), sess
+	}
+	u, sess := mk([]*app.ToolCall{
+		{ID: "d1", Name: app.DeclareShortTaskTool, State: app.ToolDone,
+			Args: `{"reason":"改一行配置","remainingSteps":1}`},
+		{ID: "w1", Name: "write_file", State: app.ToolRunning},
+	})
+	bar := u.statusBarSnapshotOf(sess, now)
+	if bar == nil || !bar.Running ||
+		!strings.Contains(bar.Text, "本轮已展开直做") ||
+		!strings.Contains(bar.Text, "改一行配置") {
+		t.Fatalf("状态条应明示展开直做与理由: %+v", bar)
+	}
+	u, sess = mk([]*app.ToolCall{
+		{ID: "r1", Name: "read_file", State: app.ToolRunning},
+	})
+	bar = u.statusBarSnapshotOf(sess, now)
+	if bar == nil || strings.Contains(bar.Text, "已展开直做") {
+		t.Fatalf("未声明状态条不应带展开明示: %+v", bar)
+	}
+}

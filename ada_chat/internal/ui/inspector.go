@@ -534,6 +534,11 @@ func (u *UI) statusBarSnapshotOf(sess *app.Session,
 		// 任务计数归浮卡收缩条,不在此重复文案。
 		text := fmt.Sprintf("%s · 已用时 %s · 当前：%s",
 			label, formatElapsed(elapsed), robotCurrentStep(sess, m))
+		// 展开状态明示(C):声明短任务展开本轮工具面后,
+		// 状态条带「本轮已展开直做」与理由,不藏在过程里。
+		if expanded, ok := app.ExpandedDirectLabel(m); ok {
+			text += " · " + expanded
+		}
 		return &statusBarSnap{Text: text, Tone: reportToneAmber, Running: true}
 	}
 	if tone := turnAnomalyTone(m); tone > 0 {

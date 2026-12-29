@@ -1293,6 +1293,9 @@ const robotDispatchDiscipline = "【主会话快速派发纪律】机器人模�
 	"派发后不要等计划:用一两句向用户说明已派发(任务与预期产出)就结束本轮释放会话," +
 	"不编造计划;计划到达后宿主异步回送(收件箱计划更新+下一轮上下文),完成结论经收件箱/下一轮上下文回送。" +
 	"派发失败不要自己下场补位执行长任务:修正参数重试派发、换档案重派,或明示派发失败与原因后结束本轮。" +
+	"主轮默认工具面只有派发/计划/问答汇报/只读速查,写文件/shell/tool_exec 不在默认面;" +
+	"确属一两步能完的短任务要直做,先调 declare_short_task 声明展开本轮工具面(reason 写清为什么短、还剩几步)再做," +
+	"展开只限本轮、下一轮恢复默认面,界面会明示「本轮已展开直做」与理由;不要借展开在主轮长跑,发现其实是长任务就改派发。" +
 	"主轮非子代理工具达 3 步或运行时长达 20 秒,宿主会注入转派发软提醒(不硬停)。"
 
 // armRobotTurnBackground 在机器人模式一轮派出后挂转后台
@@ -1370,12 +1373,12 @@ func (a *App) maybeBackgroundRobotTurnAfter(sessionID, turn int, after time.Dura
 		"派发 prompt 须自带目标、范围、现状与验收(子代理看不到本轮未落盘上下文)," +
 		"并要求子代理先给出计划和方向再执行;派发后不要等计划,说明已派发就结束本轮释放会话," +
 		"计划异步回送不编造,不要继续在主轮探索/执行。" +
-		"只有确属一两步能完的短任务才可不派发,但必须先在正文里明示「短任务直做」并说清还剩几步," +
+		"只有确属一两步能完的短任务才可不派发,但必须先调 declare_short_task 声明「短任务直做」展开本轮工具面并说清还剩几步," +
 		"不得以收尾/验证为由继续在主轮跑工具。完成结论会经收件箱/下一轮上下文回送。"
 	if sent == 1 {
 		text = "【转后台 · 再次提醒】" + facts + ",仍未释放会话:不要再调用探索/执行工具," +
 			"立即把剩余工作 subagent async=true 异步派发(已派发勿重复)并结束本轮;" +
-			"确属短任务直做的先明示「短任务直做」与剩余步数;实在无法派发就在正文里明示阻塞原因后结束本轮," +
+			"确属短任务直做的先调 declare_short_task 声明展开并说清剩余步数;实在无法派发就在正文里明示阻塞原因后结束本轮," +
 			"不要继续占着会话长跑。"
 	}
 	key := fmt.Sprintf("background:%d:%d:%d", sessionID, turn, sent+1)
@@ -1397,7 +1400,9 @@ func nonSubagentToolCount(m *Message) int {
 		return 0
 	}
 	for _, c := range m.Tools {
-		if c != nil && !strings.EqualFold(c.Name, "subagent") {
+		// 派发与声明展开都是期望动作,不计步数闸。
+		if c != nil && !strings.EqualFold(c.Name, "subagent") &&
+			!strings.EqualFold(c.Name, DeclareShortTaskTool) {
 			n++
 		}
 	}

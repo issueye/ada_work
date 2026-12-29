@@ -12,7 +12,7 @@ import (
 // toolPrimaryKeys 是每个工具最该露在外面的那个参数:一行标题里能看懂的
 // 就是它(命令、路径、模式…),其余参数仍然只在展开后显示。
 var toolPrimaryKeys = []string{
-	"command", "cmd", "path", "file", "pattern", "query", "url", "name", "id", "preset",
+	"command", "cmd", "path", "file", "pattern", "query", "reason", "url", "name", "id", "preset",
 }
 
 // toolParamLine 把调用参数压成一行,跟在工具名后面。
