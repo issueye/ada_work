@@ -432,7 +432,9 @@ func (a *App) inboxTurnEnded(s *Session, turn int) {
 				changed = true
 				continue // 提问/审批随轮次结束过期
 			}
-			if s.TaskID == 0 {
+			if s.TaskID == 0 && !strings.HasPrefix(e.Key, "subagent-plan:") {
+				// 子代理计划是异步回送:派发轮汇报时计划还没
+				// 到、没覆盖它,留待空闲合并成计划更新汇报。
 				e.Reported = true // 本轮汇报已覆盖，不重复通知
 				// 不标已读:用户可能没在看这个会话,徽标留到真看到。
 				changed = true

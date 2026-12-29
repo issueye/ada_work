@@ -461,9 +461,10 @@ func TestRobotSendCarriesDispatchDiscipline(t *testing.T) {
 		!strings.Contains(eng.sent[0], "只做任务管理与派发") ||
 		!strings.Contains(eng.sent[0], "简单问答") ||
 		!strings.Contains(eng.sent[0], "先给出计划和方向") ||
-		!strings.Contains(eng.sent[0], "子代理计划回送") ||
-		!strings.Contains(eng.sent[0], "子代理计划未回送") ||
-		!strings.Contains(eng.sent[0], "不要编造计划") {
+		!strings.Contains(eng.sent[0], "不要等计划") ||
+		!strings.Contains(eng.sent[0], "计划到达后宿主异步回送") ||
+		!strings.Contains(eng.sent[0], "派发失败不要自己下场") ||
+		!strings.Contains(eng.sent[0], "不编造计划") {
 		t.Fatalf("机器人轮发送文本应带快速派发纪律: %v", eng.sent)
 	}
 	if strings.Contains(a.Sessions[0].Messages[0].Text, "快速派发纪律") {
@@ -530,37 +531,52 @@ func planProgress(transcript string) ToolEvent {
 		Details: `{"subagent":{"childSessionId":"child-1","agent":"explore","description":"前端分析","taskId":"T1","status":"running","async":true,"handle":"call-1","transcript":[` + transcript + `]}}`}
 }
 
-// 子代理首个计划信号回送仍在生成的主轮:注入计划全文+
-// 据此同步方向后结束本轮;同卡只回送一次。
-func TestSubagentPlanReturnsToStreamingMainTurn(t *testing.T) {
-	old := subagentPlanWaitAfter
-	subagentPlanWaitAfter = time.Hour // 等待上限别在用例中途真触发
-	defer func() { subagentPlanWaitAfter = old }()
+// 计划真异步(主轮阻塞审计):派发登记即注入释放指令让
+// 主轮先回复已派发就结束本轮,不等计划;计划到达只进
+// 收件箱+待注入,不注入派发轮、不挂主轮。同卡只回送一次,
+// 释放指令每轮只注入一次。
+func TestSubagentPlanAsyncReleaseAndInboxReturn(t *testing.T) {
 	eng := &fakeSteerEngine{}
-	a, _, _ := planWaitApp(eng)
+	a, sess, _ := planWaitApp(eng)
+	// 首个进展无计划信号:只注入释放指令,不等计划。
+	a.NoteAsyncSubagentProgress(1, 2, planProgress(
+		`{"kind":"tool","name":"read_file","status":"ok"}`))
+	if eng.turnInjectedCount() != 1 ||
+		!strings.Contains(eng.turnInjected[0], "已派发·释放主轮") ||
+		!strings.Contains(eng.turnInjected[0], "不要等它的计划") {
+		t.Fatalf("派发登记应立即注入释放指令: %v", eng.turnInjected)
+	}
+	// 计划到达:不注入主轮,进收件箱+待注入。
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"assistant","text":"计划:先看路由与状态管理,再查构建配置;方向是定位首屏慢的根因。"}`))
-	if eng.turnInjectedCount() != 1 ||
-		!strings.Contains(eng.turnInjected[0], "子代理计划回送") ||
-		!strings.Contains(eng.turnInjected[0], "先看路由与状态管理") ||
-		!strings.Contains(eng.turnInjected[0], "据此") ||
-		!strings.Contains(eng.turnInjected[0], "不要自己执行") {
-		t.Fatalf("计划应回送主轮: %v", eng.turnInjected)
+	if eng.turnInjectedCount() != 1 {
+		t.Fatalf("计划不应注入派发轮挂主轮: %v", eng.turnInjected)
 	}
-	// 后续进展不重复回送。
+	found := false
+	for _, e := range a.Inbox {
+		if e.Kind == InboxPlan && strings.Contains(e.Detail, "先看路由与状态管理") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("计划应进收件箱异步回送: %+v", a.Inbox)
+	}
+	if pending := strings.Join(sess.PendingContext, "\n"); !strings.Contains(pending, "先看路由与状态管理") ||
+		!strings.Contains(pending, "不要重复派发") {
+		t.Fatalf("计划应进待注入上下文: %q", pending)
+	}
+	// 后续进展不重复回送、不重复注入释放指令。
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"assistant","text":"计划:先看路由与状态管理,再查构建配置;方向是定位首屏慢的根因。"},{"kind":"assistant","text":"进展更新"}`))
-	if eng.turnInjectedCount() != 1 {
-		t.Fatalf("同卡计划只回送一次: %v", eng.turnInjected)
+	if eng.turnInjectedCount() != 1 || len(sess.PendingContext) != 1 {
+		t.Fatalf("同卡计划/释放只一次: injected=%v pending=%v", eng.turnInjected, sess.PendingContext)
 	}
 }
 
-// 主轮已结束时计划进待注入上下文下一轮同步,不追开新轮、
-// 不假装已回复用户;AGENT 轮不走计划回送。
+// 主轮已结束时计划进收件箱+待注入,空闲合并汇报成计划
+// 更新落主会话;AGENT 轮不走计划回送。派发轮收尾不把
+// 计划条目标已汇报(汇报时计划还没到、没覆盖它)。
 func TestSubagentPlanAfterMainTurnEndedGoesPending(t *testing.T) {
-	old := subagentPlanWaitAfter
-	subagentPlanWaitAfter = time.Hour
-	defer func() { subagentPlanWaitAfter = old }()
 	eng := &fakeSteerEngine{}
 	a, sess, m := planWaitApp(eng)
 	m.Streaming = false
@@ -574,46 +590,23 @@ func TestSubagentPlanAfterMainTurnEndedGoesPending(t *testing.T) {
 		!strings.Contains(pending, "下一轮") {
 		t.Fatalf("计划应进待注入上下文: %q", pending)
 	}
+	// 空闲合并汇报:计划更新落主会话对话。
+	digest := ""
+	for _, msg := range sess.Messages {
+		digest += msg.Text + "\n"
+	}
+	if !strings.Contains(digest, "先盘点接口") {
+		t.Fatalf("空闲时计划应合并汇报落主会话: %q", digest)
+	}
 	// AGENT 轮:主轮自己执行,不回送不待注入。
 	eng2 := &fakeSteerEngine{}
 	a2, sess2, m2 := planWaitApp(eng2)
 	m2.ExecMode = ExecModeAgent
 	a2.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"assistant","text":"计划:自己干。"}`))
-	if eng2.turnInjectedCount() != 0 || len(sess2.PendingContext) != 0 {
-		t.Fatalf("AGENT 轮不应走计划回送: injected=%v pending=%v",
-			eng2.turnInjected, sess2.PendingContext)
-	}
-}
-
-// 等待上限到仍无计划:注入超时明示(已派发、计划未回送、
-// 不编造);计划迟到仍回送主轮补同步。
-func TestSubagentPlanTimeoutExplicitAndLatePlan(t *testing.T) {
-	old := subagentPlanWaitAfter
-	subagentPlanWaitAfter = 10 * time.Millisecond
-	defer func() { subagentPlanWaitAfter = old }()
-	eng := &fakeSteerEngine{}
-	a, _, _ := planWaitApp(eng)
-	// 首个进展只有工具调用、无计划信号:挂等待上限。
-	a.NoteAsyncSubagentProgress(1, 2, planProgress(
-		`{"kind":"tool","name":"read_file","status":"ok"}`))
-	deadline := time.Now().Add(2 * time.Second)
-	for eng.turnInjectedCount() == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if eng.turnInjectedCount() != 1 ||
-		!strings.Contains(eng.turnInjected[0], "子代理计划未回送") ||
-		!strings.Contains(eng.turnInjected[0], "不要编造") ||
-		!strings.Contains(eng.turnInjected[0], "计划尚未回送") {
-		t.Fatalf("等待上限到应注入超时明示: %v", eng.turnInjected)
-	}
-	// 计划迟到:主轮还在生成就补回送,不因超时丢弃。
-	a.NoteAsyncSubagentProgress(1, 2, planProgress(
-		`{"kind":"tool","name":"read_file","status":"ok"},{"kind":"assistant","text":"计划:先复现,再定位。"}`))
-	if eng.turnInjectedCount() != 2 ||
-		!strings.Contains(eng.turnInjected[1], "子代理计划回送") ||
-		!strings.Contains(eng.turnInjected[1], "先复现") {
-		t.Fatalf("迟到计划应补回送: %v", eng.turnInjected)
+	if eng2.turnInjectedCount() != 0 || len(sess2.PendingContext) != 0 || len(a2.Inbox) != 0 {
+		t.Fatalf("AGENT 轮不应走计划回送: injected=%v pending=%v inbox=%v",
+			eng2.turnInjected, sess2.PendingContext, a2.Inbox)
 	}
 }
 

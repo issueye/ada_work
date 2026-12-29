@@ -135,7 +135,7 @@ function defaultPrompt(s: Settings): string {
     if (desc !== "") out += "(" + desc + ")"
   }
   out += ";不填 agent 用 `" + s.defaultAgent + "`。\n"
-  out += "- 异步派发(批3):机器人模式默认 async=true——立即返回句柄、子代理后台跑,你先回复用户并结束本轮释放会话,不要原地等待;完成结果经收件箱/回送汇报到主会话,下一轮 preamble 也会带已完成结论。需要当轮拿到结果才能继续(强依赖)时显式 async=false 同步等待;AGENT 模式默认同步。并行派多个时写集必须不重叠,重叠的串行派;只读探索可放心并行。\n"
+  out += "- 异步派发(批3):机器人模式默认 async=true——立即返回句柄、子代理后台跑,你先回复用户已派发并结束本轮释放会话,不要原地等计划或完成;计划与完成结果经收件箱/回送异步汇报到主会话,下一轮 preamble 也会带已完成结论,不编造计划。派发失败不要自己下场补位执行长任务:修正参数重试派发、换档案重派,或明示派发失败与原因后结束本轮。需要当轮拿到结果才能继续(强依赖)时显式 async=false 同步等待;AGENT 模式默认同步。并行派多个时写集必须不重叠,重叠的串行派;只读探索可放心并行。\n"
   out += "- 子代理只回摘要与用量;完整过程在子会话里。需要更多信息时,重新委派并把新线索放进 prompt/context。\n"
   out += "- 子代理只做交办的那一段,不会继承父会话的对话或计划;不要让它\"继续刚才的对话\"。\n"
   out += "- 续派同一子代理:结果里有子会话 id,需要追问/补充/让它基于已收集上下文继续时,传 childSessionId 续派同一子会话(上下文保留),不要新建一个从头调研。"
@@ -233,6 +233,16 @@ export function apply(ctx: Ctx, config?: Config): void {
       },
     },
     async (args: any) => {
+      // 机器人主轮判定(与异步默认同源):派发失败文案只在
+      // 机器人模式加不下场口径,AGENT 模式不变。
+      let robotMode = false
+      try {
+        const cur: any = currentSession()
+        robotMode = !!cur && String(cur.execMode || "") === "robot"
+      } catch (e) { /* 读不到模式不加口径,不假装机器人模式 */ }
+      const failRobot = (msg: string): any => robotMode
+        ? fail(msg + "。派发失败不要自己下场补位执行长任务:修正参数重试派发、换档案重派,或明示派发失败与原因后结束本轮。")
+        : fail(msg)
       let name = String((args && args.agent) || "").trim().toLowerCase() || s.defaultAgent
       // 角色名误填 agent 的别名映射:executor→execute(可写执行),
       // planner→review(规划/审查只读);目标档案不存在时落到
@@ -254,7 +264,7 @@ export function apply(ctx: Ctx, config?: Config): void {
           rerouted = "explore 查不了 module cache/依赖源码,已自动改派 investigate。"
           name = "investigate"
         } else {
-          return fail("explore 档案无 shell,查不了 module cache/依赖源码;请改派 investigate 档案(当前 preset 未配置)或缩小到工作区内范围")
+          return failRobot("explore 档案无 shell,查不了 module cache/依赖源码;请改派 investigate 档案(当前 preset 未配置)或缩小到工作区内范围")
         }
       }
       // 写意图 + 只读档案拦截:克隆/改文件/生成产物等任务派给
@@ -281,14 +291,14 @@ export function apply(ctx: Ctx, config?: Config): void {
           rerouted = (rerouted ? rerouted + " " : "") + name + " 是只读档案,干不了写任务,已自动改派 execute(可写执行)。"
           name = "execute"
         } else {
-          return fail(name + " 是只读档案,无法执行写任务(克隆/改文件/生成产物);当前 preset 没有可写 execute 档案,请先补 execute 档案再派,不要派只读档案空跑")
+          return failRobot(name + " 是只读档案,无法执行写任务(克隆/改文件/生成产物);当前 preset 没有可写 execute 档案,请先补 execute 档案再派,不要派只读档案空跑")
         }
       }
       if (aliasNote !== "") rerouted = (rerouted ? rerouted + " " : "") + aliasNote
       const prof = s.agents[name]
-      if (!prof) return fail("未知子代理档案: " + name + ";可用档案: " + s.names.map((n) => n + "(" + String((s.agents[n] && s.agents[n].description) || "") + ")").join("、") + "。executor/planner 是 role(模型分工)不是档案名")
+      if (!prof) return failRobot("未知子代理档案: " + name + ";可用档案: " + s.names.map((n) => n + "(" + String((s.agents[n] && s.agents[n].description) || "") + ")").join("、") + "。executor/planner 是 role(模型分工)不是档案名")
       const prompt = String((args && args.prompt) || "")
-      if (prompt.trim() === "") return fail("prompt 不能为空")
+      if (prompt.trim() === "") return failRobot("prompt 不能为空")
       let fullPrompt = prompt
       const extra = String((args && args.context) || "").trim()
       if (extra !== "") fullPrompt += "\n\n补充上下文:\n" + extra
@@ -314,7 +324,7 @@ export function apply(ctx: Ctx, config?: Config): void {
       // 当未指定降级到档案模型。
       const role = String((args && args.role) || "").trim().toLowerCase()
       if (role !== "" && role !== "planner" && role !== "executor") {
-        return fail("role 不合法: " + role + "(只能是 planner 或 executor;不填表示跟随档案/主模型)")
+        return failRobot("role 不合法: " + role + "(只能是 planner 或 executor;不填表示跟随档案/主模型)")
       }
       let roleModel = ""
       if (role === "planner" || role === "executor") {
@@ -356,7 +366,12 @@ export function apply(ctx: Ctx, config?: Config): void {
         }) as SubagentResult
       } catch (err) {
         const msg = errText(err)
-        return { status: statusFromError(msg), content: msg }
+        return {
+          status: statusFromError(msg),
+          content: robotMode
+            ? msg + "\n派发失败不要自己下场补位执行长任务:修正参数重试派发、换档案重派,或明示派发失败与原因后结束本轮。"
+            : msg,
+        }
       }
 
       // 异步立即返回(批3):只有句柄没有结论。明示不要等待、
@@ -365,7 +380,7 @@ export function apply(ctx: Ctx, config?: Config): void {
       // 计入本轮,完成时归子代理卡片/收件箱(成本口径)。
       if (res.async && res.status === "running") {
         let text = "已异步派发子代理「" + String((args && args.description) || name) + "」后台运行(句柄 " + String(res.handleId || "") + ")。"
-        text += "不要等待它:先向用户回复已分发并结束本轮释放会话;完成结果经收件箱汇报到主会话,下一轮也能看到已完成结论。用户补充/纠正可由宿主 steer 送达运行中的它。"
+        text += "不要等待它、也不要等它的计划:先向用户回复已分发(任务与预期产出)并结束本轮释放会话,不编造计划;计划与完成结果经收件箱异步汇报到主会话,下一轮也能看到。用户补充/纠正可由宿主 steer 送达运行中的它。"
         if (rerouted !== "") text = rerouted + "\n" + text
         if (roleNote !== "") text = roleNote + "\n" + text
         if (res.note) text += "\n" + String(res.note)
@@ -420,6 +435,9 @@ export function apply(ctx: Ctx, config?: Config): void {
       // 内容收敛汇报,不要原样重派同一任务。
       if (res.status === "timeout" || /ELIMIT/.test(String(res.error || ""))) {
         summary += "\n（子代理已达防失控上限并回阶段结论:请基于已收集内容收敛汇报,未完成部分明示;不要原样重派同一任务,确需继续时缩小范围再派。）"
+      }
+      if (robotMode && (res.status === "error" || res.status === "denied" || res.status === "failed")) {
+        summary += "\n（子任务失败:不要自己下场补位执行长任务;可缩小范围续派同一子会话、换档案重派,或明示失败与未完成项汇报。）"
       }
       const clipped = clip(summary, s.resultMaxChars)
       let text = clipped.text

@@ -1,0 +1,94 @@
+package app
+
+// 主轮阻塞审计回归:子代理长跑/派发失败时主轮仍可立即
+// 响应新消息(时序断言),派发失败不下场指令只注入一次,
+// AGENT 模式口径不变。
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// 子代理后台长跑(卡片仍 running)时主轮已释放:用户新
+// 消息立即发出新一轮,不等子代理完成、不被计划等待挂住。
+func TestMainTurnRespondsWhileSubagentLongRunning(t *testing.T) {
+	old := robotTurnBackgroundAfter
+	robotTurnBackgroundAfter = time.Hour
+	defer func() { robotTurnBackgroundAfter = old }()
+	eng := &fakeSteerEngine{}
+	a, sess, m := planWaitApp(eng)
+	a.nextID = 100
+	// 派发登记:释放指令注入;主轮随即收尾(先回复已派发)。
+	a.NoteAsyncSubagentProgress(1, 2, planProgress(
+		`{"kind":"tool","name":"read_file","status":"ok"}`))
+	a.BotTurnDone(1, 2, "已派发子代理后台分析,计划与完成会异步回送。")
+	if m.Streaming || sess.Running() {
+		t.Fatal("派发后主轮应已释放会话")
+	}
+	if m.Tools[0].State != ToolRunning {
+		t.Fatal("子代理应仍在后台运行")
+	}
+	a.Draft = "另一个问题:帮我看看明天的日程"
+	start := time.Now()
+	a.Send()
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("子代理长跑时新消息响应不应被挂住: %v", elapsed)
+	}
+	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "明天的日程") {
+		t.Fatalf("新消息应立即发出新一轮: sent=%v draft=%q queue=%v", eng.sent, a.Draft, sess.Queue)
+	}
+}
+
+// 派发失败不下场:机器人主轮 subagent 工具失败注入重试/
+// 换档案/明示失败指令(每卡一次);AGENT 轮不注入。
+func TestDispatchFailureInjectsNoTakeoverGuidance(t *testing.T) {
+	eng := &fakeSteerEngine{}
+	a, _, m := planWaitApp(eng)
+	fail := ToolEvent{ID: "call-1", Name: "subagent", Status: "error",
+		Text: "未知子代理档案: executor"}
+	a.BotTool(1, 2, fail)
+	if eng.turnInjectedCount() != 1 ||
+		!strings.Contains(eng.turnInjected[0], "派发失败·不要下场") ||
+		!strings.Contains(eng.turnInjected[0], "换档案重派") ||
+		!strings.Contains(eng.turnInjected[0], "不要自己下场补位") {
+		t.Fatalf("派发失败应注入不下场指令: %v", eng.turnInjected)
+	}
+	// 失败事件重复到达不重复注入。
+	a.BotTool(1, 2, fail)
+	if eng.turnInjectedCount() != 1 {
+		t.Fatalf("同卡失败指令只注入一次: %v", eng.turnInjected)
+	}
+	if !m.Streaming {
+		t.Fatal("不下场指令是软注入,不停轮")
+	}
+	// AGENT 轮:口径不变,不注入。
+	eng2 := &fakeSteerEngine{}
+	a2, _, m2 := planWaitApp(eng2)
+	m2.ExecMode = ExecModeAgent
+	a2.BotTool(1, 2, fail)
+	if eng2.turnInjectedCount() != 0 {
+		t.Fatalf("AGENT 轮派发失败不应注入不下场指令: %v", eng2.turnInjected)
+	}
+}
+
+// 计划在派发轮生成中到达:不注入主轮;派发轮收尾后计划
+// 条目不被本轮汇报误标已汇报,空闲合并成计划更新落对话。
+func TestPlanArrivingDuringDispatchTurnDigestsAfterRelease(t *testing.T) {
+	old := robotTurnBackgroundAfter
+	robotTurnBackgroundAfter = time.Hour
+	defer func() { robotTurnBackgroundAfter = old }()
+	eng := &fakeSteerEngine{}
+	a, sess, _ := planWaitApp(eng)
+	a.nextID = 100
+	a.NoteAsyncSubagentProgress(1, 2, planProgress(
+		`{"kind":"assistant","text":"计划:先复现,再定位根因。"}`))
+	a.BotTurnDone(1, 2, "已派发子代理后台定位,计划异步回送。")
+	digest := ""
+	for _, msg := range sess.Messages {
+		digest += msg.Text + "\n"
+	}
+	if !strings.Contains(digest, "先复现,再定位根因") {
+		t.Fatalf("派发轮收尾后计划应合并汇报落对话: %q", digest)
+	}
+}
