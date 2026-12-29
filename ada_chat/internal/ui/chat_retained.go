@@ -623,7 +623,7 @@ func (br *transcriptBridge) view(u *UI) {
 				v := br.Snap.Get()
 				return v != nil && v.HiddenEarlier > 0
 			}, func() {
-				ui.ButtonBase().Label("显示更早的消息").OnClick(func() {
+				rkit.FocusRing(ui.ButtonBase()).Label("显示更早的消息").OnClick(func() {
 					if u.chatShown < chatWindowPage {
 						u.chatShown = chatWindowPage
 					}

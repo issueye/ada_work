@@ -61,6 +61,20 @@ func parseRole(name string) (ui.AccessRole, bool) {
 		return ui.RoleMenuItem, true
 	case "checkbox":
 		return ui.RoleCheckBox, true
+	case "radio":
+		return ui.RoleRadio, true
+	case "radiogroup":
+		return ui.RoleRadioGroup, true
+	case "listbox":
+		return ui.RoleListBox, true
+	case "menu":
+		return ui.RoleMenu, true
+	case "status":
+		return ui.RoleStatus, true
+	case "separator":
+		return ui.RoleSeparator, true
+	case "slider":
+		return ui.RoleSlider, true
 	case "switch":
 		return ui.RoleSwitch, true
 	case "dialog":
@@ -285,6 +299,94 @@ func (s *session) styleFontSize(props *engine.Object, propsVal engine.Value) flo
 	return f
 }
 
+// gatedOpen 把插件期望的开合 desired 过宿主弹窗门
+// (Options.ModalGate):返回真正驱动 Dialog 的信号。期望打开
+// 时向协调器申请,轮到才置真(排队期间插件侧 open 已是
+// true、onChange 已报打开,面板稍后出现);期望关闭时排队
+// 中撤申请、已打开则关面板并释放槽位给下一个。用户
+// Esc/遮罩关闭面板时把期望写回 false,插件的 onChange 与
+// 取消逻辑照常收到。无门时原样返回 desired(旧行为)。
+func (s *session) gatedOpen(desired *ui.Signal[bool]) *ui.Signal[bool] {
+	gate, priority := s.app.modalGateOf()
+	if gate == nil {
+		return desired
+	}
+	granted := ui.NewSignal(false)
+	const (
+		gateIdle = iota
+		gateQueued
+		gateOpen
+	)
+	state := gateIdle
+	var cancel, release func()
+	suppress := false // 程序关闭面板时不把 granted 变化当用户关闭
+	request := func() {
+		if state != gateIdle {
+			return
+		}
+		state = gateQueued
+		cancel, release = gate(priority, func() {
+			if state != gateQueued {
+				return
+			}
+			state = gateOpen
+			granted.Set(true)
+		})
+	}
+	ui.Watch(desired.Get, func(v, prev bool) {
+		if v == prev {
+			return
+		}
+		if v {
+			request()
+			return
+		}
+		switch state {
+		case gateQueued:
+			state = gateIdle
+			if cancel != nil {
+				cancel()
+			}
+		case gateOpen:
+			state = gateIdle
+			suppress = true
+			granted.Set(false)
+			suppress = false
+			if release != nil {
+				release()
+			}
+		}
+	})
+	ui.Watch(granted.Get, func(v, prev bool) {
+		if v || !prev || suppress || state != gateOpen {
+			return
+		}
+		// 用户关闭(Esc/遮罩/按钮):期望写回 false 并释放。
+		state = gateIdle
+		desired.Set(false)
+		if release != nil {
+			release()
+		}
+	})
+	ui.OnCleanup(func() {
+		switch state {
+		case gateQueued:
+			if cancel != nil {
+				cancel()
+			}
+		case gateOpen:
+			if release != nil {
+				release()
+			}
+		}
+		state = gateIdle
+	})
+	if desired.Peek() {
+		request()
+	}
+	return granted
+}
+
 func (s *session) mountAlertDialog(props *engine.Object, propsVal engine.Value) error {
 	openSig := s.bindBoolSignalProp(props, propsVal, s.keys.open, false)
 	titleFn, titleDyn := s.getDynamicString(props, propsVal, s.keys.title)
@@ -333,6 +435,9 @@ func (s *session) mountAlertDialog(props *engine.Object, propsVal engine.Value) 
 	}
 	// Title/message follow their getters through Dynamic rebuilds of
 	// the alert registration; ui.AlertDialog itself takes values.
+	// The panel opens through the host modal gate (gatedOpen):
+	// openSig stays the plugin's desired state.
+	granted := s.gatedOpen(openSig)
 	if titleDyn || msgDyn {
 		ui.Dynamic(func() {
 			t, m := title, message
@@ -342,11 +447,11 @@ func (s *session) mountAlertDialog(props *engine.Object, propsVal engine.Value) 
 			if msgDyn {
 				m = msgFn()
 			}
-			ui.AlertDialog(openSig, t, m, buttons...)
+			ui.AlertDialog(granted, t, m, buttons...)
 		})
 		return nil
 	}
-	ui.AlertDialog(openSig, title, message, buttons...)
+	ui.AlertDialog(granted, title, message, buttons...)
 	return nil
 }
 
@@ -467,7 +572,11 @@ func (s *session) mountModal(props *engine.Object, propsVal, childrenVal engine.
 			}
 		})
 	}
-	ui.Dialog(openSig, func(panel ui.Element) {
+	// Panel opens through the host modal gate (gatedOpen):
+	// openSig stays the plugin's desired state, onChange reports
+	// desired changes (a queued modal reports open before it
+	// shows; user dismissal writes desired back to false).
+	ui.Dialog(s.gatedOpen(openSig), func(panel ui.Element) {
 		if props != nil {
 			s.applyClassProp(props, propsVal, func(a ...style.Attr) { panel.Style(a...) })
 			s.applyStyleProp(props, propsVal, func(a ...style.Attr) { panel.Style(a...) })

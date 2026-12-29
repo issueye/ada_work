@@ -78,9 +78,55 @@ func (br *inspectorBridge) drawerDragHandle(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	var startX, startW float32
 	dragging := false
-	ui.Box().Label("拖拽调整检查器宽度").Style(
+	// 键盘替代(UI v2 批3):手柄可聚焦(separator 语义,
+	// 无障碍名带当前记住宽),左右方向键 ±16、Shift ±64
+	// (左缘左移变宽),Home/End 到最窄/最宽;改记住宽并
+	// 落盘,与拖拽同一语义。
+	handle := rkit.FocusRing(ui.Box().Label(func() string {
+		w := inspectorDrawerWidth
+		if v := br.Snap.Get(); v != nil && v.DrawerW > 0 {
+			w = v.DrawerW
+		}
+		return "调整检查器宽度（当前 " +
+			strconv.Itoa(int(w+0.5)) +
+			"，方向键调整，Shift 加速）"
+	}).Role(ui.RoleSeparator).Focusable().
+		Tooltip("拖拽或方向键调整检查器宽度（Shift 加速）"))
+	handle.OnKey(func(ev ui.KeyEvent) bool {
+		step := float32(16)
+		if ev.Mods&ui.Shift != 0 {
+			step = 64
+		} else if ev.Mods != 0 {
+			return false
+		}
+		w := clampInspectorDrawerW(u.inspectorDrawerW)
+		switch ev.Key {
+		case ui.KeyLeft:
+			w += step
+		case ui.KeyRight:
+			w -= step
+		case ui.KeyHome:
+			w = inspectorDrawerMin
+		case ui.KeyEnd:
+			w = inspectorDrawerMax
+		default:
+			return false
+		}
+		if w < inspectorDrawerMin {
+			w = inspectorDrawerMin
+		}
+		if w > inspectorDrawerMax {
+			w = inspectorDrawerMax
+		}
+		u.inspectorDrawerW = w
+		u.persistInspectorDrawerW()
+		br.inv()
+		return true
+	})
+	handle.Style(
 		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0),
 		s.Width(12), s.ZIndex(7), s.Cursor(s.CursorResizeEW),
+		s.FocusVisible(s.Background(s.Palette.Focus.Alpha(0.35))),
 	).OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
 		case ui.PointerPress:
@@ -192,7 +238,8 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens]) {
 				br.inv()
 			})
 		})
-		ui.Row().Style(s.NoShrink(true), s.Align(s.Center),
+		ui.Row().Label("检查器页签").Role(ui.RoleTabList).
+			FocusGroup(ui.Horizontal).Style(s.NoShrink(true), s.Align(s.Center),
 			s.Gap(spaceSM),
 			s.Padding(style.Pad(0, space2XL, spaceSM, space2XL)),
 			s.Width(s.Fill)).Children(func() {
@@ -226,7 +273,9 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens]) {
 
 // tabButton 是一枚页签:选中灰底圆角 6;子代理页签带活跃
 // 计数(设计稿「子代理 2」)+活跃点,运行页签异常红/琥珀
-// 点不藏。
+// 点不藏。语义 RoleTab+AccessSelected/Checked,计数/异常
+// 进无障碍名文字等价;左右/Home/End 移焦点并同步选中
+// (行 FocusGroup 移焦点,OnKey 先选中再放行)。
 // 按钮元素只建一次:计数/选中态/异常点走绑定,不随快照
 // 变化整钮重建——重建发生在按下与抬起之间会吞点击,
 // 右侧按钮要点几次才生效即由此来。
@@ -236,10 +285,37 @@ func (br *inspectorBridge) tabButton(u *UI, tk *ui.Signal[*theme.Tokens],
 		v := br.Snap.Get()
 		return v != nil && v.Tab == tab
 	}
-	ui.ButtonBase().Label("检查器页签 "+label).OnClick(func() {
-		u.inspectorTab = tab
-		br.inv()
-	}).Style(
+	aria := func() string {
+		name := "检查器页签 " + label
+		if v := br.Snap.Get(); v != nil {
+			switch tab {
+			case inspectorTabSub:
+				if v.Run.ActiveSubs > 0 {
+					name += "（" + strconv.Itoa(v.Run.ActiveSubs) +
+						" 个活跃子代理）"
+				}
+			case inspectorTabRun:
+				if v.Run.Anomaly > 0 {
+					name += "（有异常）"
+				}
+			}
+		}
+		return name
+	}
+	el := rkit.FocusRing(ui.ButtonBase().Label(aria).Role(ui.RoleTab).
+		AccessSelected(selected).Checked(selected).
+		OnClick(func() {
+			u.inspectorTab = tab
+			br.inv()
+		}))
+	el.OnKey(func(ev ui.KeyEvent) bool {
+		rkit.TabIndexPick(ev, len(inspectorTabLabels), tab, func(to int) {
+			u.inspectorTab = to
+			br.inv()
+		})
+		return false
+	})
+	el.Style(
 		s.Grow(1), s.MinHeight(28), s.PaddingX(spaceLG),
 		s.Radius(6), s.Gap(spaceSM),
 		s.Direction(s.Horizontal), s.Align(s.Center),

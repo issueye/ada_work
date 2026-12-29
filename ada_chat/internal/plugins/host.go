@@ -469,6 +469,10 @@ type Host struct {
 	tsxPlugins  map[string]*tsxPlugin
 	tsxServices map[string]hostService
 	trust       pluginTrustPolicy
+	// modalGate 是宿主弹窗协调器的插件侧入口(SetModalGate
+	// 注入):插件 Modal/AlertDialog 与宿主弹窗同一队列单开
+	// 排队(UI v2 批3 S1-3);nil 时插件弹窗直接打开。
+	modalGate func(priority int, grant func()) (cancel, release func())
 
 	// showMain/ setPetPanel 由桌面入口注入，供桌面宠物窗口的 host.window.* 服务
 	// 还原主窗口与切换面板尺寸；测试/嵌入不注入时服务返回明确错误。

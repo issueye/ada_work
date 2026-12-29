@@ -72,6 +72,33 @@ func tokensJSON(tokens map[string]any) string {
 	return string(raw)
 }
 
+// SetModalGate 注入宿主弹窗协调器(UI v2 批3 S1-3):之后
+// 装载的插件与已装载插件的 Modal/AlertDialog 都经它与宿主
+// 弹窗同一队列单开排队,深度≤1。提问表单(ask-helper)阻塞
+// agent 等回答,优先级高一档排队插到普通弹窗之前;其余
+// 插件弹窗普通优先级。gate 为 nil 恢复直接打开。
+func (h *Host) SetModalGate(gate tsx.ModalGateFunc) {
+	h.tsxMu.Lock()
+	h.modalGate = gate
+	apps := make([]*tsxPlugin, 0, len(h.tsxPlugins))
+	for _, tp := range h.tsxPlugins {
+		apps = append(apps, tp)
+	}
+	h.tsxMu.Unlock()
+	for _, tp := range apps {
+		tp.app.SetModalGate(gate, modalPriorityOf(tp.id))
+	}
+}
+
+// modalPriorityOf 是插件弹窗的排队优先级:提问表单阻塞
+// agent 且有超时,高一档;其余普通。
+func modalPriorityOf(pluginID string) int {
+	if pluginID == askPluginID {
+		return 1
+	}
+	return 0
+}
+
 // hostService 是宿主服务注册表一项(见 Host.exposeHost)。
 type hostService struct {
 	fn any
@@ -188,11 +215,16 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 		theme:   ui.NewSignal(tokensJSON(h.currentTokens())),
 		limiter: newCallLimiter(lim.HostCallsPerSecond, lim.HostCallBurst),
 	}
+	h.tsxMu.Lock()
+	modalGate := h.modalGate
+	h.tsxMu.Unlock()
 	app := tsx.New(tsx.Options{
-		Bytecode:     bundle,
-		MemoryLimit:  lim.MemoryBytes,
-		Security:     tsxSecurityFor(trust, lim),
-		IconResolver: resolvePluginIcon,
+		Bytecode:      bundle,
+		MemoryLimit:   lim.MemoryBytes,
+		Security:      tsxSecurityFor(trust, lim),
+		IconResolver:  resolvePluginIcon,
+		ModalGate:     modalGate,
+		ModalPriority: modalPriorityOf(m.ID),
 		OnError: func(err error) {
 			log.Printf("[plugin] %s (ada_tsx): %v", m.ID, err)
 			if h.dispatch != nil {

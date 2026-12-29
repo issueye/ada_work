@@ -96,7 +96,7 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 		strings.Contains(texts, "返回运行") {
 		t.Fatalf("运行页签应一级详情无返回运行: %q", texts)
 	}
-	if err := tt.Click("检查器页签 子代理"); err != nil {
+	if err := tt.Click("检查器页签 子代理（3 个活跃子代理）"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

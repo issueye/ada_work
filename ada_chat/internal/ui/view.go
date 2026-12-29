@@ -347,6 +347,11 @@ type UI struct {
 	// modalBridges 是各弹窗保留式壳的桥(批 E 第三轮,见
 	// modal_retained.go):按弹窗 key 常驻,开合信号跨开合保留。
 	modalBridges map[string]*modalBridge
+	// modalCoordinator 是弹窗全局互斥协调器(UI v2 批3):
+	// 宿主弹窗与插件 Modal 同一队列单开排队。
+	modalCoordinator *hostui.ModalCoordinator
+	// pluginModalSeq 给插件弹窗申请编号(协调器 id 唯一)。
+	pluginModalSeq int
 	// settingsRetained 是常规设置页真保留式桥(批 E 第三轮)。
 	settingsRetained *settingsBridge
 	// envPathSink 是环境行已删除时选择器回调的兜底落点。
@@ -663,6 +668,14 @@ func (u *UI) SetPlugins(h *plugins.Host) {
 		// 插件页,返回对话后插件页又陈旧冒头。只关标记不关
 		// 插件页本身。
 		h.SetOnPageOpen(u.closeHostPageFlags)
+		// 插件 Modal/AlertDialog 进主窗弹窗协调器同一队列
+		// (UI v2 批3 S1-3):只由主窗绑定,独立设置/插件/宠物
+		// 窗共享同一插件宿主时不覆盖主窗的门——插件弹窗在
+		// 哪个窗挂载都与主窗弹窗互斥单开。
+		if !u.standaloneSettings && !u.standalonePet &&
+			u.standalonePlugin == "" {
+			h.SetModalGate(u.pluginModalGate)
+		}
 	}
 	if u.App != nil {
 		u.App.SetPluginNoticeHook(u.onPluginNotice)

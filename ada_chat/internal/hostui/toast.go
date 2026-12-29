@@ -40,6 +40,11 @@ type ToastItem struct {
 
 const toastTTL = 6 * time.Second
 
+// toastActionTTL 是带动作(撤销等)的提示存活时长:动作是
+// 用户要够得着的操作,6 秒消失等于撤销入口被藏(UI v2
+// 批3),延长到 30 秒;仍可手动关闭。
+const toastActionTTL = 30 * time.Second
+
 // ShowToast 把提示加入窗口队列,由宿主 Toasts 绘制层呈现。
 func ShowToast(c *Context, p ToastProps) {
 	if c == nil {
@@ -54,17 +59,24 @@ func ShowToast(c *Context, p ToastProps) {
 	case ToastError:
 		kind = "error"
 	}
-	c.showToast(p.Title, p.Description, kind, p.Action, p.OnAction)
+	ttl := p.Timeout
+	if ttl <= 0 {
+		ttl = toastTTL
+		if p.Action != "" && p.OnAction != nil {
+			ttl = toastActionTTL
+		}
+	}
+	c.showToast(p.Title, p.Description, kind, p.Action, p.OnAction, ttl)
 }
 
-func (c *Context) showToast(title, description, kind, action string, onAction func()) {
+func (c *Context) showToast(title, description, kind, action string, onAction func(), ttl time.Duration) {
 	c.pruneToasts()
 	c.toastSeq++
 	items := append(append([]ToastItem(nil), c.toasts.Peek()...), ToastItem{
 		ID:    c.toastSeq,
 		Title: title, Description: description, Kind: kind,
 		Action: action, OnAction: onAction,
-		expires: c.Now().Add(toastTTL),
+		expires: c.Now().Add(ttl),
 	})
 	if len(items) > 4 {
 		items = items[len(items)-4:]
@@ -72,7 +84,7 @@ func (c *Context) showToast(title, description, kind, action string, onAction fu
 	c.toasts.Set(items)
 	c.Invalidate()
 	// 到期唤醒一帧,把过期条目真移除。
-	c.After(toastTTL)
+	c.After(ttl)
 }
 
 func (c *Context) pruneToasts() {

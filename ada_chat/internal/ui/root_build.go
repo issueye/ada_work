@@ -6,6 +6,7 @@ package ui
 // 快照推桥与同步信号,不再描述元素树。
 
 import (
+	"github.com/Cyenoch/mygoicons/lucide"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -294,7 +295,14 @@ func (u *UI) toastCardMount(c *hostui.Context, tk *ui.Signal[*theme.Tokens], t h
 				}
 				return s.Background(dot)
 			}))
-		ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
+		// live region(UI v2 批3):标题+说明整段朗读
+		// (RoleStatus polite;错误 RoleAlert 立即),动作与
+		// 关闭键在 region 外照常可聚焦。
+		role := ui.RoleStatus
+		if t.Kind == "error" {
+			role = ui.RoleAlert
+		}
+		ui.Column().Role(role).Style(s.Gap(2), s.Grow(1)).Children(func() {
 			if t.Title != "" {
 				ui.Text(t.Title).Style(s.FontSize(13), s.FontWeight(600),
 					rkit.Fg(tk, func(v *theme.Tokens) s.Color { return v.Text }))
@@ -306,10 +314,10 @@ func (u *UI) toastCardMount(c *hostui.Context, tk *ui.Signal[*theme.Tokens], t h
 		})
 		if t.Action != "" && t.OnAction != nil {
 			act := t.OnAction
-			ui.ButtonBase().Label(t.Action).OnClick(func() {
+			rkit.FocusRing(ui.ButtonBase().Label(t.Action).OnClick(func() {
 				act()
 				u.dismissToast(c, t)
-			}).Style(s.Height(28), s.PaddingX(10), s.Radius(6),
+			})).Style(s.Height(28), s.PaddingX(10), s.Radius(6),
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 				s.Cursor(s.CursorPointer),
 				rkit.Fg(tk, func(v *theme.Tokens) s.Color { return v.PrimaryText }),
@@ -317,14 +325,16 @@ func (u *UI) toastCardMount(c *hostui.Context, tk *ui.Signal[*theme.Tokens], t h
 				ui.Text(t.Action).Style(s.FontSize(12))
 			})
 		}
-		ui.ButtonBase().Label("关闭提示").OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase().Label("关闭提示").
+			Tooltip("关闭提示").OnClick(func() {
 			u.dismissToast(c, t)
-		}).Style(s.Width(28), s.Height(28), s.Radius(6),
+		})).Style(s.Width(28), s.Height(28), s.Radius(6),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorPointer),
 			rkit.Fg(tk, func(v *theme.Tokens) s.Color { return v.TextTertiary }),
 		).Children(func() {
-			ui.Text("✕").Style(s.FontSize(12))
+			ui.Icon(lucide.X()).Style(s.Width(14), s.Height(14),
+				s.NoShrink(true))
 		})
 	})
 }

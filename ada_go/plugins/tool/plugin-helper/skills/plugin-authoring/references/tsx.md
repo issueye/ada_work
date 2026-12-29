@@ -128,9 +128,20 @@ const theme = () => JSON.parse(themeRaw() || "{}")
 
 通用 prop：`class`/`className`、`style`（见下）、`onClick`/`onHover`/`onPress`/`onKey`/
 `onKeyUp`/`onFocus`/`onFocusLeave`/`onScroll`、`tooltip`、`disabled`、
-`focusable`、`dragWindow`（拖动窗口）、`role`/`selected`/`expanded`
-（无障碍语义）、`ref`。完整 props 以 `ui/ada-plugin.d.ts` 为准
+`focusable`、`dragWindow`（拖动窗口）、`role`/`selected`/`checked`/`expanded`
+（无障碍语义）、`focusGroup`、`ref`。完整 props 以 `ui/ada-plugin.d.ts` 为准
 （`ada pack -types` 生成）。
+
+键盘/无障碍纪律：凡 `onClick` 的行/卡必须同时给 `role`
+（`button`/`tab`/`menuitem`/`radio`/`checkbox`/`option` 等）、
+`focusable` 与 `label`（无障碍名，纯图标钮尤其），Enter/Space
+由框架激活 `onClick`；`selected`/`checked` 只报无障碍状态，
+选中外观自己用 class 画。页签/单选/菜单/选项列表的容器给
+`role="tablist"|"radiogroup"|"menu"|"listbox"` +
+`focusGroup="horizontal"|"vertical"`：整组一个 Tab 停靠点，
+方向键/Home/End 移焦点；要自动激活（移焦即选中）在行
+`onKey` 里选中目标并返回 `false` 放行移焦。`role` 可写
+表达式（如单选/多选切换 `radio`/`checkbox`）。
 
 ## 样式与主题（class 类名优先）
 

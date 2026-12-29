@@ -204,7 +204,7 @@ func rowIconRetained(tk *ui.Signal[*theme.Tokens], icon *ui.SVG,
 func processRowRetained(tk *ui.Signal[*theme.Tokens], label string,
 	icon *ui.SVG, iconColor func(*theme.Tokens) s.Color, open bool,
 	onClick func(), children func()) {
-	ui.ButtonBase().Label(label).Group().OnClick(onClick).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label(label).Group().OnClick(onClick).Style(
 		s.Width(s.Fill), s.Padding(style.Pad(spaceXS, processPadX)),
 		s.Gap(processGap), s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Cursor(s.CursorPointer),
@@ -426,7 +426,7 @@ func codeBlockRetained(br *transcriptBridge, src string, borderless bool) {
 		})
 		ui.Row().Style(s.Justify(s.End),
 			s.Padding(style.Pad(4, spaceLG))).Children(func() {
-			ui.ButtonBase().Label("复制代码").Tooltip("复制").OnClick(func() {
+			rkit.FocusRing(ui.ButtonBase()).Label("复制代码").Tooltip("复制").OnClick(func() {
 				if br.hostCtx != nil {
 					br.hostCtx.WriteClipboard(src)
 				}

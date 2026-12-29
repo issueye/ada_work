@@ -575,7 +575,7 @@ func (u *UI) conclusionProps(c *hostui.Context, files []outputFileSnap) markdown
 // 纯文字,禁用置灰不可点。
 func textActionRetained(tk *ui.Signal[*theme.Tokens], label string,
 	disabled bool, onClick func()) {
-	el := ui.ButtonBase().Label(label).Disabled(disabled)
+	el := rkit.FocusRing(ui.ButtonBase()).Label(label).Disabled(disabled)
 	if !disabled {
 		el.OnClick(onClick)
 	}
@@ -633,7 +633,7 @@ func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceXS),
 			s.Justify(s.Start)).Children(func() {
-			nameEl := ui.ButtonBase().Label("打开 " + f.Name).
+			nameEl := rkit.FocusRing(ui.ButtonBase()).Label("打开 " + f.Name).
 				Disabled(!f.Exists)
 			if f.Exists {
 				nameEl.OnClick(func() {

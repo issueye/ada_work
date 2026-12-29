@@ -193,7 +193,7 @@ func (br *commandsBridge) view(u *UI) {
 			if it.Icon == "summary" {
 				icon = lucide.ScrollText()
 			}
-			row := ui.ButtonBase().Label(it.Label).
+			row := rkit.FocusRing(ui.ButtonBase()).Label(it.Label).
 				OnClick(func() {
 					u.cmdPanelUp = false
 					for _, cmd := range u.composerCommands() {

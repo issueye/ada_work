@@ -29,7 +29,7 @@ func Switch(tk *ui.Signal[*theme.Tokens], label string, hideLabel bool, checked 
 	ui.Row().Style(s.Align(s.Center), s.Gap(design.SpaceLG), s.NoShrink(true)).Children(func() {
 		// 原生 Switch 带轨道/旋钮外观(36×20,主题强调色);可见
 		// 标签由本件自绘,无障碍名后置覆盖。
-		ui.Switch(on, "").Label(label).OnChange(func() {
+		FocusRing(ui.Switch(on, "").Label(label)).OnChange(func() {
 			onToggle(on.Peek())
 		})
 		if !hideLabel && label != "" {
@@ -52,8 +52,8 @@ type SelectOption struct {
 // 32,当前项带勾。currentLabel/selectedValue 读快照绑定。
 func Select(tk *ui.Signal[*theme.Tokens], label, placeholder string, options []SelectOption, selectedValue func() string, onPick func(string)) {
 	open := ui.NewSignal(false)
-	trigger := ui.ButtonBase().Label(label).
-		OnClick(func() { open.Set(!open.Peek()) }).Style(
+	trigger := FocusRing(ui.ButtonBase().Label(label).
+		OnClick(func() { open.Set(!open.Peek()) })).Style(
 		s.Height(32), s.PaddingX(10), s.Radius(6), s.Gap(design.SpaceLG),
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Grow(1), s.MinWidth(0), s.Cursor(s.CursorPointer),
@@ -104,12 +104,12 @@ func Select(tk *ui.Signal[*theme.Tokens], label, placeholder string, options []S
 				ui.Column().Style(s.Gap(2)).Children(func() {
 					for _, o := range options {
 						opt := o
-						ui.ButtonBase().Label(opt.Label).Role(ui.RoleMenuItem).
+						FocusRing(ui.ButtonBase().Label(opt.Label).Role(ui.RoleMenuItem).
 							Disabled(opt.Disabled).
 							OnClick(func() {
 								open.Set(false)
 								onPick(opt.Value)
-							}).Style(
+							})).Style(
 							s.Height(32), s.PaddingX(8), s.Radius(6), s.Gap(design.SpaceLG),
 							s.Direction(s.Horizontal), s.Align(s.Center),
 							s.Width(s.Fill), s.Cursor(s.CursorPointer),

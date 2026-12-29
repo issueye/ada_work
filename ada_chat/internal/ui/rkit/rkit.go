@@ -13,6 +13,7 @@ package rkit
 
 import (
 	"reflect"
+	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
@@ -62,6 +63,22 @@ func (b *Bridge[S]) Push(snap *S, tk *theme.Tokens) bool {
 	b.Pushes++
 	b.Snap.Set(snap)
 	return true
+}
+
+// DrawerSlide 是抽屉滑入时长(UI v2 批3:220ms 超 200ms
+// 上限,收 170ms)。动画只动 transform/opacity;系统开启
+// 减少动画时 mygo Animated 直接跳到终点(Preferences.
+// ReduceMotion),宿主不另设开关也不强制全动效。
+const DrawerSlide = 170 * time.Millisecond
+
+// FocusRing 统一键盘焦点环口径(UI v2 批3):框架默认环
+// 2px、主题 Focus 色(靛蓝,focus-visible 才显示,点击不
+// 显示),但默认 offset 在元素外 2px,贴边行/抽屉内按钮
+// 会被祖先裁剪遮挡;统一收进元素内缘(-2)保证环完整
+// 可见且不跳版。rkit 全部可聚焦件与宿主自绘按钮/行/
+// 手柄都过这里,不各自发明焦点样式。
+func FocusRing(el ui.Element) ui.Element {
+	return el.FocusRingOffset(-2)
 }
 
 // Bg/Fg 是令牌颜色绑定:颜色选择函数在绑定内求值,不在视图主体
@@ -129,7 +146,7 @@ func ButtonState(tk *ui.Signal[*theme.Tokens], label string, variant BtnVariant,
 // (如「修改」键读屏念「修改Agent 路径」),disabled 时不可点
 // 且呈禁用态(独立设置窗单项编辑互斥口径)。
 func ButtonEx(tk *ui.Signal[*theme.Tokens], label, aria string, variant BtnVariant, disabled bool, onClick func()) {
-	el := ui.ButtonBase().Label(aria).Disabled(disabled)
+	el := FocusRing(ui.ButtonBase().Label(aria).Disabled(disabled))
 	if !disabled {
 		el.OnClick(onClick)
 	}
@@ -193,7 +210,7 @@ func ButtonEx(tk *ui.Signal[*theme.Tokens], label, aria string, variant BtnVaria
 // BackButton 是整页页头的「返回对话」键(中性描边键,设计稿 v2:
 // hover/按下走中性灰,不再主色淡底)。
 func BackButton(tk *ui.Signal[*theme.Tokens], label string, onClick func()) {
-	ui.ButtonBase().Label(label).OnClick(onClick).Style(
+	FocusRing(ui.ButtonBase().Label(label).OnClick(onClick)).Style(
 		s.Height(28), s.PaddingX(design.Space10), s.Gap(design.SpaceMD), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
@@ -224,7 +241,7 @@ func IconButton(tk *ui.Signal[*theme.Tokens], icon *ui.SVG, label string, danger
 
 // IconButtonEl 同 IconButton,但返回元素供 Popover 锚定(菜单触发钮)。
 func IconButtonEl(tk *ui.Signal[*theme.Tokens], icon *ui.SVG, label string, danger bool, onClick func()) ui.Element {
-	return ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
+	return FocusRing(ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick)).Style(
 		s.Width(32), s.Height(32), s.Radius(6), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),

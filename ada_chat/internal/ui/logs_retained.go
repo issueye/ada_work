@@ -174,7 +174,7 @@ func (br *logsBridge) fileList(u *UI) {
 
 func (br *logsBridge) fileRow(u *UI, f logFileItem) {
 	tk := br.Tk
-	ui.ButtonBase().Label(f.Label).OnClick(func() {
+	rkit.FocusRing(ui.ButtonBase()).Label(f.Label).OnClick(func() {
 		u.logSel = f.Path
 		u.logAt = u.logAt.Add(-logRefresh * 2) // 立即重读
 		u.logBody, u.logErr = "", ""

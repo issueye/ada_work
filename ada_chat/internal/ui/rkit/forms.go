@@ -32,7 +32,7 @@ func input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeh
 	if label == "" {
 		label = placeholder
 	}
-	ui.TextInputBase(draft).Placeholder(placeholder).Password(password).OnChange(onChange).Label(label).Style(
+	FocusRing(ui.TextInputBase(draft).Placeholder(placeholder).Password(password).OnChange(onChange).Label(label)).Style(
 		s.Height(32), s.PaddingX(10), s.Radius(6),
 		s.Grow(1), s.MinWidth(0), s.FontSize(13),
 		s.Dynamic(func() s.Attr {
@@ -62,7 +62,7 @@ func SearchInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, 
 		s.Height(32), s.Align(s.Center),
 		s.Grow(1), s.MinWidth(0), s.Position(s.Relative),
 	).Children(func() {
-		input = ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange).Label(label).Style(
+		input = FocusRing(ui.TextInputBase(draft).Placeholder(placeholder).OnChange(onChange).Label(label)).Style(
 			s.Grow(1), s.MinWidth(0), s.FontSize(13), s.Height(32),
 			s.PaddingLeft(34), s.PaddingRight(10), s.Radius(6),
 			s.Dynamic(func() s.Attr {
@@ -95,8 +95,8 @@ func TextArea(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, pla
 	if maxRows <= 0 {
 		maxRows = 8
 	}
-	ui.TextAreaBase(draft).Placeholder(placeholder).Lines(minRows, maxRows).
-		OnChange(onChange).Label(label).Style(
+	FocusRing(ui.TextAreaBase(draft).Placeholder(placeholder).Lines(minRows, maxRows).
+		OnChange(onChange).Label(label)).Style(
 		s.Padding(style.Pad(8, 10)), s.Radius(6),
 		s.Grow(1), s.MinWidth(0), s.FontSize(13), s.LineHeight(1.5),
 		s.Dynamic(func() s.Attr {

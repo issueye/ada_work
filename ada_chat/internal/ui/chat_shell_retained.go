@@ -334,7 +334,7 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 				}
 				return s.Top(top)
 			}
-			ui.ButtonBase().Label("关闭检查器遮罩").OnClick(func() {
+			rkit.FocusRing(ui.ButtonBase()).Label("关闭检查器遮罩").OnClick(func() {
 				u.closeInspector()
 				br.inv()
 			}).Style(
@@ -458,7 +458,7 @@ func (br *chatShellBridge) scrollToEndRetained(u *UI, tk *ui.Signal[*theme.Token
 		v := br.Snap.Get()
 		return v != nil && v.ScrollAway
 	}, func() {
-		ui.ButtonBase().Label("回到底部").OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label("回到底部").OnClick(func() {
 			u.transcriptBridge().scroll.ScrollTo(0, math.MaxFloat32, ui.Smooth)
 			u.scrollAway = false
 			br.inv()
@@ -586,27 +586,41 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 			// 页签行:四文件+预览文件,选中下划线单靛蓝,
 			// 有实质内容点标记,缺失置灰;预览态可关闭预览
 			// 回四文件(无工作台时这是唯一退出预览的路)。
-			ui.Row().Style(
+			// 页签语义(UI v2 批3):RoleTabList/RoleTab+
+			// AccessSelected,左右/Home/End 移焦点并同步选中
+			// (预览页签在末位,方向键落到它只移焦点不改选)。
+			pickFile := func(i int) {
+				if i < 0 || i >= len(snap.Workbench) {
+					return
+				}
+				u.workbenchFile = snap.Workbench[i].Name
+				u.workbenchPreview = ""
+				br.inv()
+			}
+			tabCount := len(snap.Workbench)
+			if snap.WorkbenchPreview != nil {
+				tabCount++
+			}
+			ui.Row().Label("工作台页签").Role(ui.RoleTabList).
+				FocusGroup(ui.Horizontal).Style(
 				s.Gap(spaceLG), s.Align(s.Center), s.NoShrink(true),
 				s.Width(s.Fill),
 			).Children(func() {
-				for _, f := range snap.Workbench {
-					name := f.Name
+				for i, f := range snap.Workbench {
+					i, name := i, f.Name
 					selected := snap.WorkbenchPreview == nil &&
 						name == snap.WorkbenchFile
 					br.workbenchTabRetained(u, tk,
 						workbenchTabLabel(name), name, f.HasContent,
-						!f.Exists, selected, func() {
-							u.workbenchFile = name
-							u.workbenchPreview = ""
-							br.inv()
-						})
+						!f.Exists, selected, i, tabCount, pickFile,
+						func() { pickFile(i) })
 				}
 				if snap.WorkbenchPreview != nil {
 					br.workbenchTabRetained(u, tk,
 						snap.WorkbenchPreview.Name,
 						snap.WorkbenchPreview.Path, false,
 						!snap.WorkbenchPreview.Exists, true,
+						len(snap.Workbench), tabCount, pickFile,
 						func() {})
 					ui.Box().Style(s.Grow(1))
 					plainTextButtonRetained(tk, "关闭预览", func() {
@@ -686,12 +700,28 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 }
 
 // workbenchTabRetained 是一枚页签:中文名+有内容点+选中
-// 下划线,文件名进 tooltip。
+// 下划线,文件名进 tooltip。语义 RoleTab+AccessSelected/
+// Checked,有内容/不存在进无障碍名文字等价;方向键经
+// TabIndexPick 同步选中(焦点移动归行 FocusGroup)。
 func (br *chatShellBridge) workbenchTabRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], label, tooltip string, dot,
-	missing, selected bool, onClick func()) {
-	tab := ui.ButtonBase().Label("工作台页签 "+label).
-		OnClick(onClick).Style(
+	missing, selected bool, index, count int,
+	pickIndex func(int), onClick func()) {
+	aria := "工作台页签 " + label
+	if dot {
+		aria += "（有内容）"
+	}
+	if missing {
+		aria += "（文件不存在）"
+	}
+	tab := rkit.FocusRing(ui.ButtonBase().Label(aria).Role(ui.RoleTab).
+		AccessSelected(selected).Checked(selected).
+		OnClick(onClick))
+	tab.OnKey(func(ev ui.KeyEvent) bool {
+		rkit.TabIndexPick(ev, count, index, pickIndex)
+		return false
+	})
+	tab.Style(
 		s.MinHeight(32), s.PaddingX(spaceSM), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Gap(spaceSM), s.Cursor(s.CursorPointer),
@@ -734,10 +764,12 @@ func (br *chatShellBridge) workbenchTabRetained(u *UI,
 	}
 }
 
-// workbenchSegRetained 是渲染/原文分段切换(默认渲染)。
+// workbenchSegRetained 是渲染/原文分段切换(默认渲染):
+// radiogroup 语义,左右/Home/End 移焦点并同步选中。
 func (br *chatShellBridge) workbenchSegRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], raw bool) {
-	ui.Row().Style(
+	ui.Row().Label("工作台视图").Role(ui.RoleRadioGroup).
+		FocusGroup(ui.Horizontal).Style(
 		s.NoShrink(true), s.Radius(6),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
@@ -747,17 +779,28 @@ func (br *chatShellBridge) workbenchSegRetained(u *UI,
 				s.BorderStyle(s.Solid))
 		}),
 	).Children(func() {
-		for _, seg := range []struct {
+		segs := []struct {
 			label string
 			raw   bool
-		}{{"渲染", false}, {"原文", true}} {
-			seg := seg
+		}{{"渲染", false}, {"原文", true}}
+		for i, seg := range segs {
+			i, seg := i, seg
 			selected := raw == seg.raw
-			ui.ButtonBase().Label("工作台"+seg.label+"视图").
+			el := rkit.FocusRing(ui.ButtonBase().
+				Label("工作台" + seg.label + "视图").Role(ui.RoleRadio).
+				Checked(selected).
 				OnClick(func() {
 					u.workbenchRaw = seg.raw
 					br.inv()
-				}).Style(
+				}))
+			el.OnKey(func(ev ui.KeyEvent) bool {
+				rkit.TabIndexPick(ev, len(segs), i, func(to int) {
+					u.workbenchRaw = segs[to].raw
+					br.inv()
+				})
+				return false
+			})
+			el.Style(
 				s.MinHeight(28), s.PaddingX(spaceLG), s.Radius(5),
 				s.NoShrink(true), s.Direction(s.Horizontal),
 				s.Align(s.Center), s.Justify(s.Center),

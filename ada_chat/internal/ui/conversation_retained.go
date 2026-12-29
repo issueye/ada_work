@@ -92,7 +92,7 @@ func plainTextButtonRetained(tk *ui.Signal[*theme.Tokens], label string, onClick
 }
 
 func plainTextButtonRetainedState(tk *ui.Signal[*theme.Tokens], label string, selected bool, onClick func()) {
-	ui.ButtonBase().Label(label).OnClick(onClick).Style(
+	rkit.FocusRing(ui.ButtonBase().Label(label).OnClick(onClick)).Style(
 		s.MinHeight(28), s.PaddingX(spaceLG), s.Radius(6), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
@@ -127,7 +127,7 @@ func headerActionButtonRetained(tk *ui.Signal[*theme.Tokens],
 	if a.Tip != "" {
 		tip = a.Tip
 	}
-	ui.ButtonBase().Label(label).Tooltip(tip).OnClick(onClick).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(tip).OnClick(onClick).Style(
 		s.MinHeight(28), s.PaddingX(spaceLG), s.Radius(6), s.NoShrink(true),
 		s.Gap(spaceSM),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
@@ -188,7 +188,7 @@ func (br *chatHeaderBridge) headerSegmentRetained(u *UI,
 			selected bool
 		}{{"对话", true}, {"看板", false}} {
 			seg := seg
-			ui.ButtonBase().Label(seg.label).OnClick(func() {
+			rkit.FocusRing(ui.ButtonBase()).Label(seg.label).OnClick(func() {
 				if !seg.selected {
 					u.chatHeaderAction("board")
 					br.inv()
@@ -267,7 +267,7 @@ func menuButtonRetained(tk *ui.Signal[*theme.Tokens], triggerLabel string,
 }
 
 func menuRowRetained(tk *ui.Signal[*theme.Tokens], it menuItemSnap, onClick func()) {
-	el := ui.ButtonBase().Label(it.Label).Role(ui.RoleMenuItem).
+	el := rkit.FocusRing(ui.ButtonBase()).Label(it.Label).Role(ui.RoleMenuItem).
 		Disabled(it.Disabled)
 	if !it.Disabled {
 		el.OnClick(onClick)

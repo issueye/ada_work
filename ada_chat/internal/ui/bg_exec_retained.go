@@ -891,7 +891,7 @@ func (br *bgExecBridge) processView(u *UI) {
 // 按钮节点不随筛选/步数变化重建吞点击。
 func processFilterChipView(tk *ui.Signal[*theme.Tokens],
 	label, aria string, selected func() bool, onClick func()) {
-	ui.ButtonBase().Label(aria).OnClick(onClick).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label(aria).OnClick(onClick).Style(
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Justify(s.Center), s.NoShrink(true), s.Radius(6),
 		s.Padding(style.Pad(spaceSM, space10)),
@@ -1072,7 +1072,7 @@ func processInjectBody(tk *ui.Signal[*theme.Tokens],
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-		ui.ButtonBase().Label(fmt.Sprintf("%s展开注入 %d",
+		rkit.FocusRing(ui.ButtonBase()).Label(fmt.Sprintf("%s展开注入 %d",
 			labelPrefix, ev.Idx+1)).OnClick(func() {
 			onToggle(ev)
 		}).Style(
@@ -1133,7 +1133,7 @@ func processToolBody(tk *ui.Signal[*theme.Tokens],
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-		ui.ButtonBase().Label(ev.Name).OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label(ev.Name).OnClick(func() {
 			onToggle(ev)
 		}).Style(
 			s.Width(s.Fill), s.Direction(s.Horizontal),
@@ -1163,7 +1163,7 @@ func processThinkBody(tk *ui.Signal[*theme.Tokens],
 		}
 	}
 	if !ev.Open {
-		ui.ButtonBase().Label(fmt.Sprintf("%s展开思考 %d",
+		rkit.FocusRing(ui.ButtonBase()).Label(fmt.Sprintf("%s展开思考 %d",
 			labelPrefix, ev.Idx+1)).
 			OnClick(toggle).Style(
 			s.Width(s.Fill), s.Direction(s.Horizontal),
@@ -1437,7 +1437,7 @@ func (br *bgExecBridge) foldView(u *UI, pick func(*bgExecSnapshot) *bgFoldSnap) 
 				label = "收起" + f.Title
 				act = "收起 ‹"
 			}
-			ui.ButtonBase().Label(label).OnClick(func() {
+			rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(func() {
 				if u.reportOpen == nil {
 					u.reportOpen = map[string]bool{}
 				}

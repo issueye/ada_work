@@ -601,13 +601,59 @@ func (br *sidebarBridge) wideView(u *UI) {
 
 // dragHandle 是侧栏右缘宽度拖拽手柄:按下记起点,拖动夹在
 // sidebarMin/Max 写回宿主宽度(原 DraggablePanel 无手柄,
-// 宽度一直是定值;这里补真拖拽)。
+// 宽度一直是定值;这里补真拖拽)。键盘替代(UI v2 批3):
+// 手柄可聚焦(separator 语义,无障碍名带当前宽),左右
+// 方向键 ±16、Shift ±64(右缘右移变宽),Home/End 到
+// 最窄/最宽,与拖拽同一钳制语义。
 func (br *sidebarBridge) dragHandle(u *UI) {
 	var startX, startW float32
 	dragging := false
-	ui.Box().Label("调整侧栏宽度").Style(
+	handle := rkit.FocusRing(ui.Box().Label(func() string {
+		w := float32(sidebarDefault)
+		if v := br.Snap.Get(); v != nil && v.Width > 0 {
+			w = v.Width
+		}
+		return "调整侧栏宽度（当前 " + strconv.Itoa(int(w+0.5)) +
+			"，方向键调整，Shift 加速）"
+	}).Role(ui.RoleSeparator).Focusable().
+		Tooltip("拖拽或方向键调整侧栏宽度（Shift 加速）"))
+	handle.OnKey(func(ev ui.KeyEvent) bool {
+		step := float32(16)
+		if ev.Mods&ui.Shift != 0 {
+			step = 64
+		} else if ev.Mods != 0 {
+			return false
+		}
+		w := u.sidebarWidth
+		if w <= 0 {
+			w = sidebarDefault
+		}
+		switch ev.Key {
+		case ui.KeyRight:
+			w += step
+		case ui.KeyLeft:
+			w -= step
+		case ui.KeyHome:
+			w = sidebarMin
+		case ui.KeyEnd:
+			w = sidebarMax
+		default:
+			return false
+		}
+		if w < sidebarMin {
+			w = sidebarMin
+		}
+		if w > sidebarMax {
+			w = sidebarMax
+		}
+		u.sidebarWidth = w
+		br.inv()
+		return true
+	})
+	handle.Style(
 		s.Position(s.Absolute), s.Right(0), s.Top(0), s.Bottom(0),
 		s.Width(6), s.Cursor(s.CursorResizeEW),
+		s.FocusVisible(s.Background(s.Palette.Focus.Alpha(0.35))),
 	).OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
 		case ui.PointerPress:
@@ -706,7 +752,7 @@ func (br *sidebarBridge) createView(u *UI) {
 				}
 				return ""
 			}, func(label string) {
-				ui.ButtonBase().Label(label).OnClick(func() {
+				rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(func() {
 					u.openBotDialog()
 					br.inv()
 				}).Style(
@@ -746,7 +792,7 @@ func (br *sidebarBridge) modeSegment(u *UI, agent bool) {
 	if agent {
 		label, icon, tip = "AGENT", lucide.Terminal(), "创建模式：AGENT 模式"
 	}
-	seg := ui.ButtonBase().Label(label).Tooltip(tip).Role(ui.RoleRadio)
+	seg := rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(tip).Role(ui.RoleRadio)
 	ui.Effect(func() { seg.Checked(br.agentMode() == agent) })
 	seg.OnClick(func() { br.setCreateMode(u, agent) })
 	seg.OnKey(func(ev ui.KeyEvent) bool {
@@ -889,7 +935,7 @@ func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
 			})
 		})
 	case "bot":
-		row := ui.ButtonBase().Label(r.Label).Tooltip(r.Tooltip).
+		row := rkit.FocusRing(ui.ButtonBase()).Label(r.Label).Tooltip(r.Tooltip).
 			OnClick(func() {
 				u.closeHostPages()
 				u.App.OpenBotChat(r.BotID)
@@ -927,10 +973,10 @@ func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
 				if r.Collapsed {
 					label, icon = "展开会话", lucide.ChevronRight()
 				}
-				ui.ButtonBase().Label(label).OnClick(func() {
+				rkit.FocusRing(ui.ButtonBase().Label(label).Tooltip(label).OnClick(func() {
 					u.toggleBotCollapsed(r.BotID)
 					br.inv()
-				}).Style(
+				})).Style(
 					s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(4),
 					s.Direction(s.Horizontal), s.Align(s.Center),
 					s.Justify(s.Center), s.Cursor(s.CursorPointer),
@@ -955,7 +1001,7 @@ func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
 			if r.ArchiveOpen {
 				icon = lucide.ChevronDown()
 			}
-			ui.ButtonBase().Label(r.Label).OnClick(func() {
+			rkit.FocusRing(ui.ButtonBase()).Label(r.Label).OnClick(func() {
 				u.archiveOpen = !u.archiveOpen
 				br.inv()
 			}).Style(
@@ -1001,7 +1047,7 @@ func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
 		})
 	case "toggle":
-		ui.ButtonBase().Label(r.Label).OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label(r.Label).OnClick(func() {
 			if u.botExpanded == nil {
 				u.botExpanded = map[int]bool{}
 			}
@@ -1052,7 +1098,7 @@ func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
 // 片段高亮;选中浅灰底+左侧 2px 靛蓝条。
 func (br *sidebarBridge) sessionRowView(u *UI, r sidebarRow, rail bool, guide func()) {
 	tk := br.Tk
-	row := ui.ButtonBase().Label(r.Title).Tooltip(r.Tooltip).
+	row := rkit.FocusRing(ui.ButtonBase()).Label(r.Title).Tooltip(r.Tooltip).
 		OnClick(func() {
 			u.SelectConversation(r.SessionID)
 			if rail {
@@ -1188,7 +1234,7 @@ func highlightSpansRetained(text, query string, base, accent, mark s.Color) []ui
 // iconButton 是侧栏小图标键(28×28,悬停/选中灰底)。
 func (br *sidebarBridge) iconButton(icon *ui.SVG, label string, active bool, onClick func()) {
 	tk := br.Tk
-	ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(label).OnClick(onClick).Style(
 		s.Width(28), s.Height(28), s.Radius(4), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
@@ -1252,7 +1298,7 @@ func (br *sidebarBridge) footerRow(icon *ui.SVG, label string,
 	ui.Row().Style(s.NoShrink(true),
 		s.Padding(style.Pad(spaceMD, spaceLG, 0, spaceLG)),
 		s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
-		ui.ButtonBase().Label(label).OnClick(onClick).Style(
+		rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(onClick).Style(
 			s.Grow(1), s.MinWidth(0), s.MinHeight(28),
 			s.Padding(style.Pad(spaceSM, spaceSM, spaceSM, spaceMD)),
 			s.Radius(6), s.Gap(spaceLG), s.Direction(s.Horizontal),
@@ -1319,7 +1365,7 @@ func (br *sidebarBridge) footerRow(icon *ui.SVG, label string,
 // 只头像;菜单内容共用)。
 func (br *sidebarBridge) userButton(u *UI, rail bool) {
 	tk := br.Tk
-	anchor := ui.ButtonBase().Label(func() string {
+	anchor := rkit.FocusRing(ui.ButtonBase()).Label(func() string {
 		if v := br.Snap.Get(); v != nil {
 			return v.UserName
 		}
@@ -1467,7 +1513,7 @@ func (br *sidebarBridge) menuRowKeep(icon *ui.SVG, title, hint string, onClick f
 
 func (br *sidebarBridge) menuRowMode(icon *ui.SVG, title, hint string, keepOpen bool, onClick func()) {
 	tk := br.Tk
-	ui.ButtonBase().Label(title).OnClick(func() {
+	rkit.FocusRing(ui.ButtonBase()).Label(title).OnClick(func() {
 		onClick()
 		if !keepOpen {
 			br.userOpen.Set(false)
@@ -1568,7 +1614,7 @@ func (br *sidebarBridge) railView(u *UI) {
 // active 在构建时定,调用方以 DynamicOn/For 重建跟随状态。
 func (br *sidebarBridge) railButton(icon *ui.SVG, label string, active bool, onClick func()) {
 	tk := br.Tk
-	ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(label).OnClick(onClick).Style(
 		s.Width(sidebarRailWidth), s.Height(38), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Justify(s.Center), s.Cursor(s.CursorPointer),
@@ -1593,7 +1639,7 @@ func (br *sidebarBridge) railButton(icon *ui.SVG, label string, active bool, onC
 // 与宽侧栏主按钮同口径,label 随模式变进无障碍名/tooltip。
 func (br *sidebarBridge) railCreateButton(u *UI, label string) {
 	tk := br.Tk
-	ui.ButtonBase().Label(label).Tooltip(label).OnClick(func() {
+	rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(label).OnClick(func() {
 		u.openBotDialog()
 		br.inv()
 	}).Style(
@@ -1627,7 +1673,7 @@ func (br *sidebarBridge) railModeButton(u *UI, agent bool) {
 	if agent {
 		label, icon = "创建模式：AGENT", lucide.Terminal()
 	}
-	btn := ui.ButtonBase().Label(label).Tooltip(label).Role(ui.RoleRadio)
+	btn := rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(label).Role(ui.RoleRadio)
 	ui.Effect(func() { btn.Checked(br.agentMode() == agent) })
 	btn.OnClick(func() { br.setCreateMode(u, agent) })
 	btn.OnKey(func(ev ui.KeyEvent) bool {
@@ -1675,7 +1721,7 @@ func (br *sidebarBridge) railModeButton(u *UI, agent bool) {
 
 func (br *sidebarBridge) railBotButton(u *UI, b railBotSnap) {
 	tk := br.Tk
-	btn := ui.ButtonBase().Label(b.Name).
+	btn := rkit.FocusRing(ui.ButtonBase()).Label(b.Name).
 		Tooltip(b.Name+" · "+botStateLabel(app.BotState(b.State))).
 		OnClick(func() {
 			u.closeHostPages()
@@ -1738,7 +1784,7 @@ func (br *sidebarBridge) railInboxButton(u *UI) {
 		if v.InboxUnread > 0 {
 			label += "（" + strconv.Itoa(v.InboxUnread) + " 条未读）"
 		}
-		ui.ButtonBase().Label("任务收件箱").Tooltip(label).
+		rkit.FocusRing(ui.ButtonBase()).Label("任务收件箱").Tooltip(label).
 			OnClick(func() {
 				u.inboxUp = true
 				u.App.MarkInboxRead()

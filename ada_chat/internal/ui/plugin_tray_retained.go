@@ -113,7 +113,7 @@ func (br *pluginTrayBridge) trayView(u *UI) {
 			return 1
 		}
 		return 0
-	}, ui.Animation{Duration: 220_000_000, Ease: ui.EaseOut})
+	}, ui.Animation{Duration: rkit.DrawerSlide, Ease: ui.EaseOut})
 	ui.Show(func() bool {
 		v := br.Snap.Get()
 		return (v != nil && v.Open) || shown.Get() > 0.01
@@ -234,7 +234,7 @@ func (br *pluginTrayBridge) trayGrid(u *UI) {
 					ui.For(func() []trayTileSnap { return g.Tiles },
 						func(tile trayTileSnap) string { return tile.ID },
 						func(tile trayTileSnap) {
-							ui.ButtonBase().Label("打开插件 "+tile.Name).
+							rkit.FocusRing(ui.ButtonBase()).Label("打开插件 "+tile.Name).
 								Tooltip(tile.Tooltip).
 								OnClick(func() {
 									for _, p := range u.trayPlugins() {
@@ -306,7 +306,7 @@ func (br *pluginTrayBridge) trayFooter(u *UI) {
 	ui.Column().Style(s.NoShrink(true),
 		s.Padding(style.Pad(spaceMD, spaceLG, spaceLG, spaceLG)),
 		s.Gap(spaceXS), s.Justify(s.Start)).Children(func() {
-		ui.ButtonBase().Label("插件列表").OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label("插件列表").OnClick(func() {
 			u.openPluginList()
 			br.inv()
 		}).Style(

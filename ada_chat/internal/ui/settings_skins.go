@@ -58,7 +58,7 @@ func (br *settingsBridge) skinControl(u *UI) {
 				if info.Note != "" {
 					tip += " · " + info.Note
 				}
-				card := ui.ButtonBase().Label(info.Name).Tooltip(tip).
+				card := rkit.FocusRing(ui.ButtonBase()).Label(info.Name).Tooltip(tip).
 					Role(ui.RoleRadio)
 				ui.Effect(func() { card.Checked(selected()) })
 				card.

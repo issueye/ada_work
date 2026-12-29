@@ -159,7 +159,7 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 		}
 	}
 	// 子代理单独页签:计数+列表。
-	if err := tt.Click("检查器页签 子代理"); err != nil {
+	if err := tt.Click("检查器页签 子代理（3 个活跃子代理）"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -357,7 +357,10 @@ func openDetailViaInspector(t *testing.T, tt *hostui.Tester) {
 		tt.Frame()
 	}
 	if err := tt.Click("检查器页签 运行"); err != nil {
-		t.Fatalf("点运行页签: %v", err)
+		// 异常徽标态标签带后缀,退按带后缀名点。
+		if err2 := tt.Click("检查器页签 运行（有异常）"); err2 != nil {
+			t.Fatalf("点运行页签: %v / %v", err, err2)
+		}
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -505,7 +508,7 @@ func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 	if u.inspectorTickAt.IsZero() {
 		t.Fatal("有活跃子代理时检查器应排实时刷新定时链")
 	}
-	if err := tt.Click("检查器页签 子代理"); err != nil {
+	if err := tt.Click("检查器页签 子代理（3 个活跃子代理）"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -549,7 +552,7 @@ func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 	if u.inspectorTab != inspectorTabOutput {
 		t.Fatalf("页签一次点击应生效 tab=%d", u.inspectorTab)
 	}
-	if err := tt.Click("检查器页签 子代理"); err != nil {
+	if err := tt.Click("检查器页签 子代理（3 个活跃子代理）"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -604,7 +607,7 @@ func TestInspectorDrawerCollapseClose(t *testing.T) {
 	}
 	// 左缘拖拽带:向左拖 100 宽 400->500 并落 Prefs;
 	// 向右拖过头钳制 320,向左拖过头钳制 720。
-	handle, ok := tt.Find("拖拽调整检查器宽度")
+	handle, ok := tt.Find("调整检查器宽度（当前 400，方向键调整，Shift 加速）")
 	if !ok {
 		t.Fatalf("应有抽屉拖拽带: %v", tt.Texts())
 	}
@@ -618,14 +621,14 @@ func TestInspectorDrawerCollapseClose(t *testing.T) {
 			u.inspectorDrawerW, a.Prefs.InspectorDrawerWidth,
 			u.chatShellRetained.snap().InspectorDrawerW)
 	}
-	handle, _ = tt.Find("拖拽调整检查器宽度")
+	handle, _ = tt.Find("调整检查器宽度（当前 500，方向键调整，Shift 加速）")
 	cx, cy = handle.X+handle.W/2, handle.Y+handle.H/2
 	tt.Drag(ui.Point{X: cx, Y: cy}, ui.Point{X: cx + 600, Y: cy})
 	tt.Frame()
 	if u.inspectorDrawerW != inspectorDrawerMin {
 		t.Fatalf("拖拽应钳制下限 320: %v", u.inspectorDrawerW)
 	}
-	handle, _ = tt.Find("拖拽调整检查器宽度")
+	handle, _ = tt.Find("调整检查器宽度（当前 320，方向键调整，Shift 加速）")
 	cx, cy = handle.X+handle.W/2, handle.Y+handle.H/2
 	tt.Drag(ui.Point{X: cx, Y: cy}, ui.Point{X: cx - 900, Y: cy})
 	tt.Frame()

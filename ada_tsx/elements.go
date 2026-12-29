@@ -288,6 +288,7 @@ type propKeys struct {
 	dragWindow         engine.PropertyKey
 	role               engine.PropertyKey
 	expanded           engine.PropertyKey
+	focusGroup         engine.PropertyKey
 }
 
 func (k *propKeys) init(r *engine.Realm) {
@@ -366,6 +367,7 @@ func (k *propKeys) init(r *engine.Realm) {
 	k.dragWindow = r.KeyFromGoString("dragWindow")
 	k.role = r.KeyFromGoString("role")
 	k.expanded = r.KeyFromGoString("expanded")
+	k.focusGroup = r.KeyFromGoString("focusGroup")
 }
 
 func uiExportNames() []string {
@@ -1710,7 +1712,16 @@ func (s *session) applyCommonProps(el ui.Element, props *engine.Object, propsVal
 	if v, ok := s.getStaticBool(props, s.keys.dragWindow); ok && v {
 		el.DragWindow()
 	}
-	if role := s.getStaticString(props, s.keys.role); role != "" {
+	// role may be dynamic (radio vs checkbox by question kind):
+	// follow its getter and re-apply on change.
+	if fn, ok := s.getDynamicString(props, propsVal, s.keys.role); ok {
+		ui.Watch(fn, func(v, _ string) {
+			if r, ok := parseRole(v); ok {
+				el.Role(r)
+				el.Repaint()
+			}
+		})
+	} else if role := s.getStaticString(props, s.keys.role); role != "" {
 		if r, ok := parseRole(role); ok {
 			el.Role(r)
 		}
@@ -1720,10 +1731,32 @@ func (s *session) applyCommonProps(el ui.Element, props *engine.Object, propsVal
 	} else if v, ok := s.getStaticBool(props, s.keys.expanded); ok {
 		el.Expanded(v)
 	}
+	// selected/checked are accessibility state only (aria-selected /
+	// aria-checked plus the checked state a focus group enters on):
+	// the plugin draws its own selected look via class, so the
+	// framework's accent-fill Selected overlay must not paint over
+	// it (UI v2: hover/selected surfaces are neutral, accent is a
+	// small signal only).
 	if fn, ok := s.getDynamicBool(props, propsVal, s.keys.selected); ok {
-		el.Selected(fn)
+		el.AccessSelected(fn).Checked(fn)
 	} else if v, ok := s.getStaticBool(props, s.keys.selected); ok {
-		el.Selected(v)
+		el.AccessSelected(v).Checked(v)
+	}
+	if fn, ok := s.getDynamicBool(props, propsVal, s.keys.checked); ok {
+		el.Checked(fn)
+	} else if v, ok := s.getStaticBool(props, s.keys.checked); ok {
+		el.Checked(v)
+	}
+	// focusGroup="horizontal"|"vertical"|"both" makes the focusable
+	// children one Tab stop with arrow/Home/End movement (tab lists,
+	// radio groups, menus, option lists).
+	switch s.getStaticString(props, s.keys.focusGroup) {
+	case "horizontal":
+		el.FocusGroup(ui.Horizontal)
+	case "vertical":
+		el.FocusGroup(ui.Vertical)
+	case "both":
+		el.FocusGroup(ui.Horizontal | ui.Vertical)
 	}
 
 	// Custom GPU drawing: onDraw={(p, rect) => ...}

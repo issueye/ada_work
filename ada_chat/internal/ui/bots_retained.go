@@ -448,7 +448,7 @@ func (br *botDialogBridge) tabsView(u *UI) {
 				return rows
 			}, func(r tabRow) string { return r.Label }, func(r tabRow) {
 				idx := r.Idx
-				ui.ButtonBase().Label(r.Label).AccessSelected(r.Selected).
+				rkit.FocusRing(ui.ButtonBase()).Label(r.Label).AccessSelected(r.Selected).
 					OnClick(func() {
 						u.botTab = idx
 						br.inv()
@@ -924,7 +924,7 @@ func (br *botDialogBridge) templateGallery(u *UI) {
 				}
 				return nil
 			}, func(it botTemplateItem) string { return it.Key }, func(it botTemplateItem) {
-				ui.ButtonBase().Label("使用角色模板 "+it.Name).
+				rkit.FocusRing(ui.ButtonBase()).Label("使用角色模板 "+it.Name).
 					AccessSelected(it.Selected).
 					OnClick(func() {
 						if t := u.App.BotTemplateByKey(it.Key); t != nil {
@@ -984,7 +984,7 @@ func (br *botDialogBridge) iconPicker(u *UI) {
 			}
 			return items
 		}, func(it glyphItem) string { return it.Key }, func(it glyphItem) {
-			ui.ButtonBase().Label(it.Label).Tooltip(it.Label).
+			rkit.FocusRing(ui.ButtonBase()).Label(it.Label).Tooltip(it.Label).
 				AccessSelected(it.Selected).
 				OnClick(func() {
 					u.botDraft.Icon = it.Key

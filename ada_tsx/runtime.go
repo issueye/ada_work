@@ -63,7 +63,28 @@ type Options struct {
 	// and re-resolve when it changes. BindSignal(app, "theme", sig)
 	// also wires this automatically.
 	ThemeSignal *ui.Signal[string]
+	// ModalGate, when set, arbitrates every Modal/AlertDialog this
+	// app mounts through the host's modal coordinator: a plugin
+	// asking to open queues behind whatever modal is already open
+	// (host or plugin), so modal depth stays at most one. Nil
+	// opens immediately, as before. SetModalGate replaces it after
+	// load (hosts wire the gate once their window exists).
+	ModalGate ModalGateFunc
+	// ModalPriority is passed to ModalGate with each request:
+	// higher queues ahead of lower (a blocking question or a
+	// destructive confirm ahead of ordinary dialogs), never
+	// preempting the modal already open.
+	ModalPriority int
 }
+
+// ModalGateFunc requests permission to show one modal. grant is
+// called (possibly synchronously, possibly later when the queue
+// reaches this request) when the modal may open. cancel withdraws
+// a still-queued request; release gives up the slot after the
+// granted modal closes. Both are idempotent from the caller's
+// side: the gate must tolerate cancel after grant and release
+// after cancel as no-ops.
+type ModalGateFunc func(priority int, grant func()) (cancel, release func())
 
 type cachedModule struct {
 	hash [32]byte
@@ -110,6 +131,30 @@ type App struct {
 	themeSig    *ui.Signal[string] // captured BindSignal("theme", ...)
 	classOnce   sync.Once
 	classEngine *tailwind.Engine
+
+	// modalGate/modalPriority mirror Options.ModalGate so the host
+	// can wire or replace the gate after load (SetModalGate);
+	// read at Modal/AlertDialog mount time.
+	modalGateMu   sync.Mutex
+	modalGate     ModalGateFunc
+	modalPriority int
+}
+
+// SetModalGate wires the host modal coordinator (see
+// Options.ModalGate) after load, replacing any gate from Options.
+// Already-open modals keep the slot they hold; new requests use
+// the new gate. A nil gate restores immediate opening.
+func (a *App) SetModalGate(gate ModalGateFunc, priority int) {
+	a.modalGateMu.Lock()
+	a.modalGate, a.modalPriority = gate, priority
+	a.modalGateMu.Unlock()
+}
+
+// modalGateOf returns the current gate and priority.
+func (a *App) modalGateOf() (ModalGateFunc, int) {
+	a.modalGateMu.Lock()
+	defer a.modalGateMu.Unlock()
+	return a.modalGate, a.modalPriority
 }
 
 const hotReloadInterval = 100 * time.Millisecond
@@ -139,11 +184,13 @@ func New(opts ...Options) *App {
 		sourcesWin = dir != ""
 	}
 	a := &App{
-		opts:       o,
-		sourcesWin: sourcesWin,
-		modCache:   make(map[string]cachedModule),
-		sessions:   make(map[*session]struct{}),
-		closed:     make(chan struct{}),
+		opts:          o,
+		sourcesWin:    sourcesWin,
+		modCache:      make(map[string]cachedModule),
+		sessions:      make(map[*session]struct{}),
+		closed:        make(chan struct{}),
+		modalGate:     o.ModalGate,
+		modalPriority: o.ModalPriority,
 	}
 	a.bound()
 	return a

@@ -937,19 +937,19 @@ export default function PtyConsole(props: any) {
         <PrimaryButton onClick={() => { newSession('') }}>+ 新建会话</PrimaryButton>
         <Button onClick={toggleSSH}>{state.sshOpen ? '取消 SSH' : 'SSH 连接'}</Button>
         <Popover open={state.menuOpen} placement="bottom" onChange={onMenuChange}>
-          <Button>…</Button>
-          <Column class="w-[210px] p-1.5 gap-0.5 rounded-md border border-border bg-elevated">
-            <Row onClick={menuNewCwd} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">在指定目录新建…</Text></Row>
-            <Row onClick={menuRename} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">重命名当前会话…</Text></Row>
-            <Row onClick={menuSearch} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">搜索输出</Text></Row>
-            <Row onClick={menuCopy} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">复制全部输出</Text></Row>
+          <Button label="更多操作" tooltip="更多操作">…</Button>
+          <Column role="menu" focusGroup="vertical" label="终端菜单" class="w-[210px] p-1.5 gap-0.5 rounded-md border border-border bg-elevated">
+            <Row role="menuitem" focusable label="在指定目录新建…" onClick={menuNewCwd} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">在指定目录新建…</Text></Row>
+            <Row role="menuitem" focusable label="重命名当前会话…" onClick={menuRename} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">重命名当前会话…</Text></Row>
+            <Row role="menuitem" focusable label="搜索输出" onClick={menuSearch} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">搜索输出</Text></Row>
+            <Row role="menuitem" focusable label="复制全部输出" onClick={menuCopy} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">复制全部输出</Text></Row>
             <Show when={currentKind() === 'ssh'}>
-              <Row onClick={menuFiles} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">SFTP 文件</Text></Row>
+              <Row role="menuitem" focusable label="SFTP 文件" onClick={menuFiles} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">SFTP 文件</Text></Row>
             </Show>
             <Divider />
-            <Row onClick={menuClear} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">清空显示</Text></Row>
-            <Row onClick={menuRestart} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">重启终端</Text></Row>
-            <Row onClick={menuClose} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-error-text">关闭终端</Text></Row>
+            <Row role="menuitem" focusable label="清空显示" onClick={menuClear} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">清空显示</Text></Row>
+            <Row role="menuitem" focusable label="重启终端" onClick={menuRestart} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">重启终端</Text></Row>
+            <Row role="menuitem" focusable label="关闭终端" onClick={menuClose} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-error-text">关闭终端</Text></Row>
           </Column>
         </Popover>
       </Row>
@@ -982,7 +982,7 @@ export default function PtyConsole(props: any) {
         <Button onClick={cancelRename}>取消</Button>
       </Row>
       </Show>
-      <Row class="gap-1 items-center">
+      <Row role="tablist" focusGroup="horizontal" label="终端会话" class="gap-1 items-center">
         <For each={state.sessions} key={(s) => s.id}>
           {(s) => (
             <Row role="tab" focusable label={sessionLabel(s)} selected={s.id === state.current} onClick={() => { select(s.id) }} class={() => "gap-1.5 items-center py-[5px] px-2 rounded-md cursor-pointer" + ((s.id === state.current) ? " bg-fill-selected" : " bg-panel") + ((s.id === state.current) ? " hover:bg-fill-selected" : " hover:bg-fill-hover")}>

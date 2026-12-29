@@ -67,3 +67,56 @@ func TestRetainedKitRendersAndClicks(t *testing.T) {
 		t.Fatalf("返回键未回调: %q", clicked)
 	}
 }
+
+// UI v2 批3 页签键盘:左右循环/Home/End 自动激活,修饰键
+// 与非方向键不误选;badge 进无障碍名文字等价;抽屉滑入
+// 时长在 160-180ms。
+func TestTabKeyPickAndBadgeLabel(t *testing.T) {
+	items := func() []TabItem {
+		return []TabItem{
+			{Value: "run", Label: "运行", Selected: true},
+			{Value: "sub", Label: "子代理", Badge: "2", BadgeLabel: "2 个活跃子代理"},
+			{Value: "out", Label: "产出"},
+		}
+	}
+	if got := items()[1].ariaLabel(); got != "子代理（2 个活跃子代理）" {
+		t.Fatalf("badge 文字等价应进无障碍名,实际 %q", got)
+	}
+	picked := ""
+	pick := func(v string) { picked = v }
+	for _, tc := range []struct {
+		key  ui.Key
+		from string
+		want string
+	}{
+		{ui.KeyRight, "run", "sub"},
+		{ui.KeyRight, "out", "run"}, // 循环
+		{ui.KeyLeft, "run", "out"},
+		{ui.KeyHome, "out", "run"},
+		{ui.KeyEnd, "run", "out"},
+	} {
+		picked = ""
+		if !TabKeyPick(ui.KeyEvent{Key: tc.key}, items, tc.from, pick) ||
+			picked != tc.want {
+			t.Fatalf("key=%v from=%s 应选 %s,实际 %q",
+				tc.key, tc.from, tc.want, picked)
+		}
+	}
+	picked = ""
+	if TabKeyPick(ui.KeyEvent{Key: ui.KeyRight, Mods: ui.Ctrl},
+		items, "run", pick) || picked != "" {
+		t.Fatal("带修饰键不应误选页签")
+	}
+	if TabKeyPick(ui.KeyEvent{Key: ui.KeyEnter}, items, "run", pick) {
+		t.Fatal("非方向键不应选中")
+	}
+	// 定序版同口径。
+	idx := -1
+	if !TabIndexPick(ui.KeyEvent{Key: ui.KeyLeft}, 4, 0,
+		func(to int) { idx = to }) || idx != 3 {
+		t.Fatalf("定序左键应循环到末位,实际 %d", idx)
+	}
+	if DrawerSlide < 160_000_000 || DrawerSlide > 180_000_000 {
+		t.Fatalf("抽屉滑入应在 160-180ms,实际 %v", DrawerSlide)
+	}
+}

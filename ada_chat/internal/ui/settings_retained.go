@@ -352,7 +352,7 @@ func (br *settingsBridge) navRows(u *UI) {
 			return
 		}
 		catID := r.CatID
-		ui.ButtonBase().Label(r.Title).Role(ui.RoleButton).
+		rkit.FocusRing(ui.ButtonBase()).Label(r.Title).Role(ui.RoleButton).
 			AccessSelected(r.Selected).
 			OnClick(func() {
 				if tab, ok := settingsTabOfCategory(catID); ok {

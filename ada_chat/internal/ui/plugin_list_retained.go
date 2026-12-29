@@ -272,7 +272,7 @@ func (br *pluginListBridge) header(u *UI) {
 
 func (br *pluginListBridge) hintButton() {
 	hint := "等级按当前机器人四层目录（全局/编排/项目/机器人）扫描判定，未命中的机器人插件按内置标；全局开关是所有机器人的默认，机器人覆盖只对当前机器人、重启进程后生效。"
-	ui.ButtonBase().Label("查看说明").Tooltip(hint).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label("查看说明").Tooltip(hint).Style(
 		s.Width(28), s.Height(28), s.Radius(6), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),

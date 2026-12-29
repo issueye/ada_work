@@ -138,7 +138,7 @@ func (br *titleBarBridge) leftActions(u *UI, snap *titleBarSnapshot) {
 				br.hostCtx.Invalidate()
 			})
 			if snap.Dirty {
-				ui.ButtonBase().Label("放弃更改").OnClick(func() {
+				rkit.FocusRing(ui.ButtonBase()).Label("放弃更改").OnClick(func() {
 					u.settingsLeaveConfirm = true
 					br.hostCtx.Invalidate()
 				}).Style(
@@ -173,7 +173,7 @@ func (br *titleBarBridge) leftActions(u *UI, snap *titleBarSnapshot) {
 func (br *titleBarBridge) windowControls(u *UI, snap *titleBarSnapshot) {
 	tk := br.Tk
 	control := func(label string, icon *ui.SVG, isClose, maximize bool, fn func()) {
-		el := ui.ButtonBase().Label(label).OnClick(fn).Style(
+		el := rkit.FocusRing(ui.ButtonBase().Label(label).Tooltip(label).OnClick(fn)).Style(
 			s.Width(36), s.Height(28), s.Radius(6),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 			s.Padding(style.Pad(0, 2)), s.Cursor(s.CursorPointer),

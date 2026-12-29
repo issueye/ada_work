@@ -422,7 +422,7 @@ func (br *bgExecBridge) stepButton(u *UI, label, glyph string,
 		}
 		return 0
 	}, func(target int) {
-		el := ui.ButtonBase().Label(label).Disabled(target == 0)
+		el := rkit.FocusRing(ui.ButtonBase()).Label(label).Disabled(target == 0)
 		if target != 0 {
 			el.OnClick(func() {
 				u.bgSelectTurn(target)
@@ -452,7 +452,7 @@ func (br *bgExecBridge) stepButton(u *UI, label, glyph string,
 func (br *bgExecBridge) turnPickButton(u *UI) {
 	tk := br.Tk
 	open := ui.NewSignal(false)
-	trigger := ui.ButtonBase().Label("选择轮次").OnClick(func() {
+	trigger := rkit.FocusRing(ui.ButtonBase()).Label("选择轮次").OnClick(func() {
 		open.Set(!open.Peek())
 	}).Style(
 		s.MinHeight(28), s.PaddingX(spaceLG), s.NoShrink(true),
@@ -532,7 +532,7 @@ func (br *bgExecBridge) turnStripView(u *UI) {
 				if t.Current {
 					w = 18
 				}
-				ui.ButtonBase().Label(t.Label).OnClick(func() {
+				rkit.FocusRing(ui.ButtonBase()).Label(t.Label).OnClick(func() {
 					u.bgSelectTurn(t.MsgID)
 					br.inv()
 				}).Style(
@@ -595,7 +595,7 @@ func (br *bgExecBridge) changeRowRetained(u *UI, cs bgChangeSnap) {
 					return t.TextTertiary
 				}))
 		}
-		nameEl := ui.ButtonBase().Label("打开 " + f.Name).
+		nameEl := rkit.FocusRing(ui.ButtonBase()).Label("打开 " + f.Name).
 			Disabled(!f.Exists)
 		if f.Exists {
 			nameEl.OnClick(func() {

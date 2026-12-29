@@ -654,7 +654,7 @@ func (br *settingsBridge) accentControl(u *UI) {
 			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
 				for _, p := range design.Presets() {
 					p := p
-					dot := ui.ButtonBase().Label(p.Label).Tooltip(p.Label).
+					dot := rkit.FocusRing(ui.ButtonBase()).Label(p.Label).Tooltip(p.Label).
 						Role(ui.RoleRadio)
 					ui.Effect(func() {
 						v := br.snap()

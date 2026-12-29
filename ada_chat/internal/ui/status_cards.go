@@ -225,7 +225,7 @@ func floatCardShell(tk *ui.Signal[*theme.Tokens], children func()) {
 func (br *statusCardsBridge) floatCardHeader(u *UI,
 	tk *ui.Signal[*theme.Tokens], label, title, right string,
 	expanded bool, icon *ui.SVG, onToggle func()) {
-	ui.ButtonBase().Label(label).OnClick(onToggle).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(onToggle).Style(
 		s.Width(s.Fill), s.MinHeight(38),
 		s.Padding(style.Pad(spaceMD, spaceXL)),
 		s.Gap(spaceMD), s.Direction(s.Horizontal),

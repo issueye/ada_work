@@ -104,8 +104,13 @@ func TestSkillAuditDialogRunAndRestore(t *testing.T) {
 	if err := tt.Click("立即自检"); err != nil {
 		t.Fatalf("点立即自检失败: %v", err)
 	}
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
+	// 自检在后台 goroutine 跑,全量套件 CPU 紧张时 300ms
+	// 虚拟时间不够它落地,有界等真实完成再断言。
+	for i := 0; i < 100 && !tt.HasText("自检完成"); i++ {
+		time.Sleep(20 * time.Millisecond)
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+	}
 	if !tt.HasText("自检完成") {
 		t.Fatalf("应提示自检完成: %v", tt.Texts())
 	}

@@ -340,7 +340,7 @@ func (br *subagentBridge) drawerView(u *UI) {
 			return 1
 		}
 		return 0
-	}, ui.Animation{Duration: 220_000_000, Ease: ui.EaseOut})
+	}, ui.Animation{Duration: rkit.DrawerSlide, Ease: ui.EaseOut})
 	ui.Show(func() bool {
 		v := br.Snap.Get()
 		return (v != nil && v.Open) || shown.Get() > 0.01

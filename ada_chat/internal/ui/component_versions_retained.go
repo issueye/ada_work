@@ -103,7 +103,7 @@ func (u *UI) appFooter(c *hostui.Context, tk *theme.Tokens) {
 
 func (br *compBridge) footerView(u *UI) {
 	tk := br.Tk
-	ui.ButtonBase().Label("版本检测详情").OnClick(func() {
+	rkit.FocusRing(ui.ButtonBase()).Label("版本检测详情").OnClick(func() {
 		u.compDialogUp = true
 		br.hostCtx.Invalidate()
 	}).Style(

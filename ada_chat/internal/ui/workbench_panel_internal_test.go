@@ -253,7 +253,7 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 		t.Fatal("切回渲染应清原文态")
 	}
 	// 页签切换到笔记(notes.md)。
-	if err := tt.Click("工作台页签 笔记"); err != nil {
+	if err := tt.Click("工作台页签 笔记（有内容）"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

@@ -444,59 +444,71 @@ func (br *boardBridge) view(u *UI) {
 }
 
 // tabRow 是看板页签行:看板/协作(批3 协作并入),选中灰底
-// 圆角 6,与检查器页签同形。
+// 圆角 6,与检查器页签同形。语义 RoleTabList/RoleTab+
+// AccessSelected/Checked,左右/Home/End 移焦点并同步选中
+// (UI v2 批3);页签元素只建一次、选中态走快照绑定,
+// 不再 DynamicOn 整钮重建(重建吞点击且丢键盘焦点)。
 func (br *boardBridge) tabRow(u *UI) {
 	tk := br.Tk
-	ui.Row().Style(s.NoShrink(true), s.Gap(spaceSM), s.Align(s.Center),
+	tabs := []struct {
+		id    int
+		label string
+	}{{boardTabBoard, "看板"}, {boardTabCollab, "协作"}}
+	pick := func(id int) {
+		u.boardTab = id
+		if id == boardTabCollab {
+			u.collabLeaderID = u.boardBotID
+			u.collabDraftLeaderID = 0
+		}
+		br.hostCtx.Invalidate()
+	}
+	ui.Row().Label("看板页签").Role(ui.RoleTabList).
+		FocusGroup(ui.Horizontal).Style(s.NoShrink(true), s.Gap(spaceSM),
+		s.Align(s.Center),
 		s.Padding(style.Pad(spaceSM, space2XL, spaceSM, space2XL)),
 		s.Width(s.Fill)).Children(func() {
-		for _, tab := range []struct {
-			id    int
-			label string
-		}{{boardTabBoard, "看板"}, {boardTabCollab, "协作"}} {
-			tab := tab
-			ui.DynamicOn(func() string {
+		for i, tab := range tabs {
+			i, tab := i, tab
+			selected := func() bool {
 				snap := br.Snap.Get()
-				if snap == nil {
-					return ""
-				}
-				return strconv.Itoa(snap.Tab)
-			}, func(string) {
-				selected := br.snapTab() == tab.id
-				ui.ButtonBase().Label("看板页签 "+tab.label).OnClick(func() {
-					u.boardTab = tab.id
-					if tab.id == boardTabCollab {
-						u.collabLeaderID = u.boardBotID
-						u.collabDraftLeaderID = 0
-					}
-					br.hostCtx.Invalidate()
-				}).Style(
-					s.MinHeight(28), s.PaddingX(space2XL), s.Radius(6),
-					s.Direction(s.Horizontal), s.Align(s.Center),
-					s.Justify(s.Center), s.Cursor(s.CursorPointer),
-					s.Dynamic(func() s.Attr {
-						t := tk.Get()
-						if selected {
-							return s.Of(
-								s.Background(design.SelectedSurface(t)),
-								s.TextColor(t.Text),
-								s.BorderWidth(style.Pad(1)),
-								s.BorderColor(t.BorderSecondary),
-								s.BorderStyle(s.Solid))
-						}
-						return s.Of(s.TextColor(t.TextSecondary),
-							s.Hover(s.Background(design.HoverSurface(t))))
-					}),
-				).Children(func() {
-					ui.Text(tab.label).Style(s.FontSize(13),
-						s.SingleLine(true),
-						s.Dynamic(func() s.Attr {
-							if selected {
-								return s.FontWeight(s.Weight(600))
-							}
-							return s.Attr{}
-						}))
+				return snap != nil && snap.Tab == tab.id
+			}
+			el := rkit.FocusRing(ui.ButtonBase().
+				Label("看板页签 " + tab.label).Role(ui.RoleTab).
+				AccessSelected(selected).Checked(selected).
+				OnClick(func() { pick(tab.id) }))
+			el.OnKey(func(ev ui.KeyEvent) bool {
+				rkit.TabIndexPick(ev, len(tabs), i, func(to int) {
+					pick(tabs[to].id)
 				})
+				return false
+			})
+			el.Style(
+				s.MinHeight(28), s.PaddingX(space2XL), s.Radius(6),
+				s.Direction(s.Horizontal), s.Align(s.Center),
+				s.Justify(s.Center), s.Cursor(s.CursorPointer),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					if selected() {
+						return s.Of(
+							s.Background(design.SelectedSurface(t)),
+							s.TextColor(t.Text),
+							s.BorderWidth(style.Pad(1)),
+							s.BorderColor(t.BorderSecondary),
+							s.BorderStyle(s.Solid))
+					}
+					return s.Of(s.TextColor(t.TextSecondary),
+						s.Hover(s.Background(design.HoverSurface(t))))
+				}),
+			).Children(func() {
+				ui.Text(tab.label).Style(s.FontSize(13),
+					s.SingleLine(true),
+					s.Dynamic(func() s.Attr {
+						if selected() {
+							return s.FontWeight(s.Weight(600))
+						}
+						return s.Attr{}
+					}))
 			})
 		}
 	})
@@ -519,7 +531,7 @@ func (br *boardBridge) chips(u *UI) {
 			}
 			return nil
 		}, func(ch boardChip) string { return ch.Key }, func(ch boardChip) {
-			ui.ButtonBase().Label(ch.Label).OnClick(func() {
+			rkit.FocusRing(ui.ButtonBase()).Label(ch.Label).OnClick(func() {
 				if ch.SessionID < 0 {
 					u.boardChipsExpanded = !u.boardChipsExpanded
 				} else {
@@ -901,7 +913,7 @@ func (br *boardBridge) stepDetail(label, text string) {
 // moreRow 是紧凑会话展开/收起行:发丝线分隔行式,不做卡片。
 func (br *boardBridge) moreRow(u *UI, label string) {
 	tk := br.Tk
-	ui.ButtonBase().Label(label).OnClick(func() {
+	rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(func() {
 		u.boardShowAll = !u.boardShowAll
 		br.hostCtx.Invalidate()
 	}).Style(
@@ -940,7 +952,7 @@ func (br *boardBridge) compactRows(u *UI, snap *boardSnapshot) {
 		if snap.ShowAll {
 			label = "收起"
 		}
-		ui.ButtonBase().Label(label).OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(func() {
 			u.boardShowAll = !u.boardShowAll
 			br.hostCtx.Invalidate()
 		}).Style(

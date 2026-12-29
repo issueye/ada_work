@@ -9,11 +9,16 @@ package ui
 // onConfirm,关不关由宿主决定(校验失败保持打开)。正文在每次
 // 打开时构建一次,开着时的数据变化经快照绑定更新。
 //
-// 仍走 kit.Modal 的弹窗:正文还是 旧描述的(机器人编辑/删除、
-// 后台执行、设置离开确认),随各自内容批次迁;旧描述不能嵌进
-// retained 面板,不做假壳。
+// 全局互斥(UI v2 批3 S1-3):宿主 *bool 是「想开」,真正
+// 打开要过 hostui.ModalCoordinator——全窗单开,后来者排队
+// 不丢(审批异步置位、插件 AskForm 都进同一队列),当前
+// 关闭后依次放行,深度≤1 由机制保证。破坏性确认(删除/
+// 移除/放弃更改)与审批是高优先级:排队插到普通弹窗之前,
+// 但不抢占已打开的弹窗。
 
 import (
+	"strconv"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -42,6 +47,29 @@ type modalBridge struct {
 	content   func()
 	onConfirm func()
 	onClose   func()
+	// granted/queued 是协调器状态:granted=已放行正在显示,
+	// queued=已申请排队中(宿主 *bool 仍为 true,不丢)。
+	granted bool
+	queued  bool
+}
+
+// modalCoord 返回本窗弹窗协调器(懒建;插件弹窗经
+// SetPlugins 的门适配器共用同一实例)。
+func (u *UI) modalCoord() *hostui.ModalCoordinator {
+	if u.modalCoordinator == nil {
+		u.modalCoordinator = &hostui.ModalCoordinator{}
+	}
+	return u.modalCoordinator
+}
+
+// syncOpen 把协调器放行结果同步进 open 信号(syncing 守卫
+// 防 Watch 把程序开合当用户关闭)。
+func (br *modalBridge) syncOpen(v bool) {
+	if br.open.Peek() != v {
+		br.syncing = true
+		br.open.Set(v)
+		br.syncing = false
+	}
 }
 
 func (u *UI) modalBridge(key string) *modalBridge {
@@ -65,6 +93,8 @@ func (u *UI) modalBridge(key string) *modalBridge {
 // return 跳过。content 是 retained 正文构建函数(打开时跑
 // 一次);onClose 在用户关闭(Esc/遮罩/取消/关闭键)时调用,
 // 负责写回 *open=false 与清理;onConfirm 为确认键回调。
+// *open=true 只是申请:协调器放行才真正打开,排队期间壳
+// 快照照常刷新,轮到时正文按最新快照构建。
 func (u *UI) modalPush(c *hostui.Context, key string, open *bool,
 	spec modalSpec, content func(), onConfirm, onClose func()) {
 	br := u.modalBridge(key)
@@ -81,11 +111,47 @@ func (u *UI) modalPush(c *hostui.Context, key string, open *bool,
 		snap.Height = winH * 0.8
 	}
 	br.Push(snap, theme.TokensOf(c.Beta()))
-	if br.open.Peek() != *open {
-		br.syncing = true
-		br.open.Set(*open)
-		br.syncing = false
+	coord := u.modalCoord()
+	if *open {
+		if !br.granted && !br.queued {
+			// 破坏性确认与审批高优先级排队;普通弹窗 FIFO
+			// 且有防饿死老化(见 hostui.ModalCoordinator)。
+			prio := hostui.ModalNormal
+			if snap.Danger || key == "approval" {
+				prio = hostui.ModalHigh
+			}
+			br.queued = true
+			coord.Request(key, prio, func() {
+				br.queued = false
+				br.granted = true
+				br.syncOpen(true)
+				u.invalidateHost()
+			})
+		}
+		return
 	}
+	// 宿主关闭:已放行则释放槽位放行队首,排队中则撤申请。
+	br.syncOpen(false)
+	if br.granted {
+		br.granted = false
+		coord.Release(key)
+	} else if br.queued {
+		br.queued = false
+		coord.Cancel(key)
+	}
+}
+
+// pluginModalGate 是插件弹窗进协调器的门适配器(ada_tsx
+// ModalGateFunc 形状):每次申请一个唯一 id,优先级由插件
+// 宿主按插件定(提问表单高一档)。cancel 撤排队申请,
+// release 关后放行队首;两者重复调用无副作用。
+func (u *UI) pluginModalGate(priority int, grant func()) (cancel, release func()) {
+	u.pluginModalSeq++
+	id := "plugin-modal-" + strconv.Itoa(u.pluginModalSeq)
+	coord := u.modalCoord()
+	coord.Request(id, hostui.ModalPriority(priority), grant)
+	return func() { coord.Cancel(id) },
+		func() { coord.Release(id) }
 }
 
 // modalMount 挂一个弹窗壳(retained 常驻,真面板走原生 layer);
@@ -94,8 +160,17 @@ func (u *UI) modalMount(key string) {
 	br := u.modalBridge(key)
 	br.Builds++
 	ui.Watch(func() bool { return br.open.Get() }, func(v, prev bool) {
-		if prev && !v && !br.syncing && br.onClose != nil {
-			br.onClose()
+		if prev && !v && !br.syncing {
+			if br.onClose != nil {
+				br.onClose()
+			}
+			// 用户关闭立即释放协调器槽位,队首弹窗随即打开
+			// (不等下一帧 modalPush;宿主 *bool 已由 onClose
+			// 写回 false,下一帧推送不会重复释放)。
+			if br.granted {
+				br.granted = false
+				u.modalCoord().Release(key)
+			}
 		}
 	})
 	rkit.Modal(br.Tk, br.open, func() *rkit.ModalSnapshot {

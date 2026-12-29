@@ -367,7 +367,7 @@ func (br *transcriptBridge) reportFoldRetained(u *UI, msgID int, f *foldSnap) {
 			label = "收起" + f.Title
 			act = "收起 ‹"
 		}
-		ui.ButtonBase().Label(label).OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(func() {
 			u.toggleReportOpen(msgID, f.Section)
 			br.inv()
 		}).Style(
@@ -550,7 +550,7 @@ func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 // 头部下状态条,不重复。
 func (br *transcriptBridge) robotStatusRowRetained(u *UI, row messageSnap) {
 	tk := br.Tk
-	ui.ButtonBase().Label("在检查器查看").OnClick(func() {
+	rkit.FocusRing(ui.ButtonBase()).Label("在检查器查看").OnClick(func() {
 		if sess := u.App.Current(); sess != nil {
 			for _, m := range sess.Messages {
 				if m != nil && m.ID == row.ID {

@@ -238,3 +238,75 @@ export default function App() {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 }
+
+// UI v2 批3 S1-3:插件 Modal 过宿主门排队——门未放行面板
+// 不出现,放行后出现,程序关闭释放槽位;排队中撤下申请
+// 后放行不再打开。
+func TestPluginModalGateQueues(t *testing.T) {
+	src := `
+import { Column, Text, Button, Modal, reactive } from "mygo/ui"
+export default function App() {
+  const state = reactive({ modal: false, result: "" })
+  return (
+    <Column style={{ gap: 4 }}>
+      <Text>{state.result}</Text>
+      <Button onClick={() => { state.modal = true }}>open-modal</Button>
+      <Button onClick={() => { state.modal = false; state.result = "withdrawn" }}>withdraw</Button>
+      <Modal open={state.modal} style={{ width: 300, padding: 12 }} onChange={(open) => { state.modal = open }}>
+        <Column><Text>modal-body</Text>
+        <Button onClick={() => { state.modal = false; state.result = "closed" }}>close-modal</Button></Column>
+      </Modal>
+    </Column>
+  )
+}
+`
+	var grants []func()
+	released, cancelled := 0, 0
+	gate := func(priority int, grant func()) (func(), func()) {
+		grants = append(grants, grant)
+		return func() { cancelled++ }, func() { released++ }
+	}
+	app := New(Options{Source: src, ModalGate: gate, ModalPriority: 1})
+	tt := ui.NewTester(app.ViewFunc(), 480, 420)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("open-modal"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(grants) != 1 {
+		t.Fatalf("打开应向门申请一次,实际 %d", len(grants))
+	}
+	if tt.HasText("modal-body") {
+		t.Fatalf("门未放行面板不应出现 %q", tt.Texts())
+	}
+	grants[0]()
+	tt.Frame()
+	if !tt.HasText("modal-body") {
+		t.Fatalf("放行后面板应出现 %q", tt.Texts())
+	}
+	if err := tt.Click("close-modal"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("closed") || released != 1 {
+		t.Fatalf("关闭应释放槽位 released=%d texts %q", released, tt.Texts())
+	}
+	// 排队中撤下:申请后程序关闭,之后放行也不打开。
+	if err := tt.Click("open-modal"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("withdraw"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if cancelled != 1 {
+		t.Fatalf("排队撤下应 cancel 一次,实际 %d", cancelled)
+	}
+	grants[1]()
+	tt.Frame()
+	if tt.HasText("modal-body") {
+		t.Fatalf("撤下后放行不应打开 %q", tt.Texts())
+	}
+}

@@ -269,17 +269,17 @@ func (br *modelEditorBridge) thinkingChip(u *UI, tag string) {
 				s.BorderStyle(s.Solid))
 		}),
 	).Children(func() {
-		ui.ButtonBase().Label(tag).OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label(tag).OnClick(func() {
 			u.modelThinking = tag
 			br.hostCtx.Invalidate()
 		}).Style(s.Cursor(s.CursorPointer), s.Padding(style.Pad(0, 2)),
 			s.Direction(s.Horizontal), s.Align(s.Center)).Children(func() {
 			ui.Text(tag).Style(s.FontSize(12), s.SingleLine(true))
 		})
-		ui.ButtonBase().Label("移除标签 "+tag).OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase().Label("移除标签 "+tag).Tooltip("移除标签 "+tag).OnClick(func() {
 			u.removeThinkingTag(tag)
 			br.hostCtx.Invalidate()
-		}).Style(s.Width(28), s.Height(28), s.Radius(4), s.NoShrink(true),
+		})).Style(s.Width(28), s.Height(28), s.Radius(4), s.NoShrink(true),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorPointer),
 			s.Dynamic(func() s.Attr {

@@ -153,7 +153,11 @@ const uiTypes = `declare module "mygo/ui" {
     readOnly?: boolean;
     dragWindow?: boolean;
     role?: string;
+    /** 无障碍选中态(tab/radio/checkbox 行;只报语义不改外观,选中面自己画)。 */
     selected?: boolean;
+    checked?: boolean;
+    /** 整组一个 Tab 停靠点,方向键/Home/End 组内移焦。 */
+    focusGroup?: "horizontal" | "vertical" | "both";
     expanded?: boolean;
     children?: Child;
   }

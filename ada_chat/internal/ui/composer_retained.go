@@ -736,7 +736,7 @@ func (br *composerBridge) attachButtonRetained(u *UI, tk *ui.Signal[*theme.Token
 		if picking {
 			label, text = "选择中…", "选择中…"
 		}
-		ui.ButtonBase().Label(label).OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(func() {
 			if !u.imgPicking {
 				u.pickAndAttach()
 				br.inv()
@@ -800,7 +800,7 @@ func (br *composerBridge) submitFromDraft(u *UI) {
 
 func (br *composerBridge) sendButtonRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], empty bool, label string) {
-	el := ui.ButtonBase().Label(label).Disabled(empty)
+	el := rkit.FocusRing(ui.ButtonBase()).Label(label).Disabled(empty)
 	if !empty {
 		el.OnClick(func() { br.submitFromDraft(u) })
 	}
@@ -833,7 +833,7 @@ func (br *composerBridge) sendButtonRetained(u *UI,
 // 不与插话合并。
 func (br *composerBridge) stopButtonRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], quiet bool) {
-	ui.ButtonBase().Label("停止生成").OnClick(func() {
+	rkit.FocusRing(ui.ButtonBase()).Label("停止生成").OnClick(func() {
 		if u.App.StopTurn() {
 			hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 				Title: "已停止生成", Type: hostui.ToastInfo,

@@ -86,6 +86,33 @@ export default function AskForm(props: any) {
     state.error = ''
   }
 
+  // optKey 选项行键盘:Enter/Space 由框架激活 onClick(选中);
+  // 上下/左右/Home/End 经容器 focusGroup 移焦点,单选同步
+  // 选中目标项(radio 自动激活),多选只移焦点不勾选。
+  // 返回 false 放行给 focusGroup 移焦点。
+  function optKey(opt, ev) {
+    if (state.multi) return false
+    const opts = state.opts
+    let at = -1
+    for (let i = 0; i < opts.length; i++) {
+      if (opts[i].id === opt.id) at = i
+    }
+    if (at < 0 || opts.length < 2) return false
+    let to = -1
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowRight') to = (at + 1) % opts.length
+    else if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') to = (at - 1 + opts.length) % opts.length
+    else if (ev.key === 'Home') to = 0
+    else if (ev.key === 'End') to = opts.length - 1
+    if (to >= 0) pick(opts[to].id)
+    return false
+  }
+
+  function optLabel(opt) {
+    let label = opt.label
+    if (opt.description) label += '，' + opt.description
+    return label
+  }
+
   function prev() {
     if (state.step === 0) return
     const prevDrafts = state.drafts.slice()
@@ -189,10 +216,10 @@ export default function AskForm(props: any) {
             <Text class="text-[12px] text-tertiary">可多选:勾选多项后提交</Text>
           </Show>
           <Show when={state.opts.length > 0}>
-            <Column class="gap-1.5">
+            <Column role={state.multi ? 'listbox' : 'radiogroup'} focusGroup="vertical" label="选项" class="gap-1.5">
             <For each={state.opts} key={(opt) => opt.id}>
               {(opt) => (
-                <Row onClick={() => { pick(opt.id) }} class={() => "gap-2.5 items-center py-2 px-2.5 rounded-md border cursor-pointer" + ((picked(opt.id)) ? " border-accent" : " border-border") + ((picked(opt.id)) ? " bg-fill-selected" : " bg-elevated") + ((picked(opt.id)) ? " hover:bg-fill-selected" : " hover:bg-fill-hover")}>
+                <Row role={state.multi ? 'checkbox' : 'radio'} focusable label={optLabel(opt)} selected={picked(opt.id)} onClick={() => { pick(opt.id) }} onKey={(ev) => optKey(opt, ev)} class={() => "gap-2.5 items-center py-2 px-2.5 rounded-md border cursor-pointer" + ((picked(opt.id)) ? " border-accent" : " border-border") + ((picked(opt.id)) ? " bg-fill-selected" : " bg-elevated") + ((picked(opt.id)) ? " hover:bg-fill-selected" : " hover:bg-fill-hover")}>
               <Icon name={iconFor(opt.id)} class={() => "text-[14px]" + ((picked(opt.id)) ? " text-accent" : " text-tertiary")} />
               <Column class="gap-0.5 grow min-w-0">
                 <Text class="text-[13px] text-fg">{opt.label}</Text>

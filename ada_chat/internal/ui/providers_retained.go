@@ -327,7 +327,7 @@ func (br *providerBridge) sidebar(u *UI, query *ui.Signal[string], queryWritten 
 func (br *providerBridge) sidebarItem(u *UI, it providerItem) {
 	br.rowBuilds++
 	tk := br.Tk
-	ui.ButtonBase().Label(it.Name).AccessSelected(it.Selected).
+	rkit.FocusRing(ui.ButtonBase()).Label(it.Name).AccessSelected(it.Selected).
 		OnClick(func() {
 			u.selectProvider(it.Index)
 			br.hostCtx.Invalidate()
@@ -556,7 +556,7 @@ func (br *providerBridge) modelRow(u *UI, m providerModelItem) {
 				s.BorderColor(t.BorderSecondary), s.BorderStyle(s.Solid))
 		}),
 	).Children(func() {
-		ui.ButtonBase().Label(m.Title).OnClick(selectModel).Style(
+		rkit.FocusRing(ui.ButtonBase()).Label(m.Title).OnClick(selectModel).Style(
 			s.Gap(spaceLG), s.Padding(style.Pad(space2XL, 0)),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Start),
 			s.Grow(1), s.MinWidth(0), s.Cursor(s.CursorPointer),
@@ -597,7 +597,7 @@ func (br *providerBridge) modelRow(u *UI, m providerModelItem) {
 
 // dangerButton 是 kit.DangerButton 的 retained 形态:危险描边钮。
 func dangerButton(tk *ui.Signal[*theme.Tokens], label string, onClick func()) {
-	ui.ButtonBase().Label(label).OnClick(onClick).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(onClick).Style(
 		s.Height(28), s.PaddingX(10), s.Radius(6), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),

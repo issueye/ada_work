@@ -225,7 +225,7 @@ func sectionHeadRow(tk *ui.Signal[*theme.Tokens], title, action string,
 // label 是无障碍名,显示 text;灰字 hover 底,圆角 6。
 func textAction(tk *ui.Signal[*theme.Tokens], label, text string,
 	onClick func()) {
-	ui.ButtonBase().Label(label).OnClick(onClick).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(onClick).Style(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.NoShrink(true),
 		s.Padding(s.Pad(spaceXS, spaceMD)), s.Radius(6),
 		s.Cursor(s.CursorPointer),
@@ -249,7 +249,7 @@ func foldRow(tk *ui.Signal[*theme.Tokens], title, summary string,
 		act = "收起 ‹"
 		label = "收起" + title
 	}
-	ui.ButtonBase().Label(label).OnClick(onToggle).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(onToggle).Style(
 		s.Width(s.Fill), s.PaddingY(spaceMD), s.Gap(spaceLG),
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Cursor(s.CursorPointer),
@@ -430,7 +430,7 @@ func briefRow(tk *ui.Signal[*theme.Tokens], row briefRowSnap) {
 func textActionBound(tk *ui.Signal[*theme.Tokens], label string,
 	text func() string, show func() bool, onClick func()) {
 	ui.Show(show, func() {
-		ui.ButtonBase().Label(label).OnClick(onClick).Style(
+		rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(onClick).Style(
 			s.Direction(s.Horizontal), s.Align(s.Center),
 			s.NoShrink(true),
 			s.Padding(s.Pad(spaceXS, spaceMD)), s.Radius(6),
@@ -454,7 +454,7 @@ func textActionBound(tk *ui.Signal[*theme.Tokens], label string,
 func foldRowBound(tk *ui.Signal[*theme.Tokens], label string,
 	title, summary func() string, open func() bool,
 	onToggle func()) {
-	ui.ButtonBase().Label("展开"+label).OnClick(onToggle).Style(
+	rkit.FocusRing(ui.ButtonBase()).Label("展开"+label).OnClick(onToggle).Style(
 		s.Width(s.Fill), s.PaddingY(spaceMD), s.Gap(spaceLG),
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Cursor(s.CursorPointer),

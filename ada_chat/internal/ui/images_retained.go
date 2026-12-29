@@ -196,10 +196,10 @@ func (u *UI) composerImagesRetained(tk *ui.Signal[*theme.Tokens], br *composerBr
 							// 移除按钮浮在右上角;紧凑 20×20 是宿主
 							// 「命中区扩到 32」的明确例外,免得盖住
 							// 缩略图中心截走「点图预览」。
-							ui.ButtonBase().Label("移除图片").OnClick(func() {
+							rkit.FocusRing(ui.ButtonBase().Label("移除图片").Tooltip("移除图片").OnClick(func() {
 								u.App.RemoveDraftImage(i)
 								br.inv()
-							}).Style(
+							})).Style(
 								s.Position(s.Absolute), s.Top(2), s.Right(2),
 								s.Width(20), s.Height(20), s.Radius(6),
 								s.Direction(s.Horizontal), s.Align(s.Center),
