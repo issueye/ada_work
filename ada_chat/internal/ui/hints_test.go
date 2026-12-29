@@ -57,20 +57,29 @@ func TestSettingsLayout(t *testing.T) {
 	if back.Bounds.Y+back.Bounds.H > heading.Bounds.Y {
 		t.Fatalf("「返回对话」应位于「设置」标题上方: back=%+v heading=%+v", back.Bounds, heading.Bounds)
 	}
-	// 按钮不再是透明裸文字：默认态必须有主色淡底的胶囊按钮面。
-	accentBg := design.Config().Tokens(false).PrimaryBg
+	// 设计稿 v2:返回键是中性描边键,不再主色淡底。断言按钮面
+	// 无靛蓝淡底像素,且控件边界描边真实绘制(不是透明裸文字)。
+	tk := design.Config().Tokens(false)
+	accentBg := tk.PrimaryBg
+	border := design.ControlBorder(tk)
 	img := tt.Image()
-	filled := 0
+	accentFilled, borderFilled := 0, 0
 	for y := int(back.Bounds.Y); y < int(back.Bounds.Y+back.Bounds.H); y++ {
 		for x := int(back.Bounds.X); x < int(back.Bounds.X+back.Bounds.W); x++ {
 			px := img.RGBAAt(x, y)
 			if px.R == accentBg.R && px.G == accentBg.G && px.B == accentBg.B && px.A == accentBg.A {
-				filled++
+				accentFilled++
+			}
+			if px.R == border.R && px.G == border.G && px.B == border.B && px.A == border.A {
+				borderFilled++
 			}
 		}
 	}
-	if filled < 800 {
-		t.Fatalf("「返回对话」应绘制主色淡底按钮面 %v，按钮范围内只命中 %d 像素: bounds=%+v", accentBg, filled, back.Bounds)
+	if accentFilled > 0 {
+		t.Fatalf("「返回对话」不应再有主色淡底,命中 %d 像素: bounds=%+v", accentFilled, back.Bounds)
+	}
+	if borderFilled < 40 {
+		t.Fatalf("「返回对话」应绘制中性控件描边 %v,只命中 %d 像素: bounds=%+v", border, borderFilled, back.Bounds)
 	}
 	if _, ok := tt.Find("你在对话里的显示名称"); !ok {
 		t.Fatalf("右栏顶部应有个人资料页的副标题: %v", tt.Texts())

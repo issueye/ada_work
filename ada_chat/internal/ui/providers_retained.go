@@ -294,7 +294,7 @@ func (br *providerBridge) sidebar(u *UI, query *ui.Signal[string], queryWritten 
 					s.Padding(style.Pad(8, 12, 8, 13)),
 					rkit.Bg(tk, func(t *theme.Tokens) s.Color { return t.BgLayout }),
 				).Children(func() {
-					ui.Text("供应商").Style(s.FontSize(11), s.FontWeight(s.Weight(600)),
+					ui.Text("供应商").Style(s.FontSize(12), s.FontWeight(s.Weight(600)),
 						s.Padding(style.Pad(0, 8)),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 					ui.For(func() []providerItem {
@@ -338,10 +338,10 @@ func (br *providerBridge) sidebarItem(u *UI, it providerItem) {
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			if it.Selected {
-				return s.Of(s.Background(t.PrimaryBg), s.TextColor(t.Text))
+				return s.Of(s.Background(t.FillSecondary), s.TextColor(t.Text))
 			}
 			return s.Of(s.TextColor(t.Text),
-				s.Hover(s.Background(t.PrimaryFillQuaternary)))
+				s.Hover(s.Background(t.FillTertiary)))
 		}),
 	).Children(func() {
 		ui.Icon(providerKindIcon(it.Kind)).Style(s.Width(16), s.Height(16), s.NoShrink(true),
@@ -563,7 +563,7 @@ func (br *providerBridge) modelRow(u *UI, m providerModelItem) {
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
 				return s.Of(s.Radius(t.BorderRadiusSM),
-					s.Hover(s.Background(t.PrimaryFillQuaternary)))
+					s.Hover(s.Background(t.FillTertiary)))
 			}),
 		).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceXS),

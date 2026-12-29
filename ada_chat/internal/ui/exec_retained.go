@@ -377,7 +377,7 @@ func (br *transcriptBridge) reportFoldRetained(u *UI, msgID int, f *foldSnap) {
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
 				return s.Hover(s.Of(
-					s.Background(t.PrimaryFillQuaternary), s.Radius(6)))
+					s.Background(t.FillTertiary), s.Radius(6)))
 			}),
 		).Children(func() {
 			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
@@ -466,7 +466,8 @@ func (br *transcriptBridge) robotAssistantRetained(u *UI, row messageSnap) {
 // (产出文件名内联链接,单击打开/右键文件菜单)+完整回复
 // 展开入口(长于结论/含清单时,页内展开完整 Markdown,可
 // 收起,不弹窗)+产出文件清单+待办一行、风险逐行(用户要
-// 行动的留在对话),其余进详情。
+// 行动的留在对话),其余进详情。左缘 2px 靛蓝脊线是设计稿
+// v2 的唯一记忆点:靛蓝只出现在模式/未读/运行点/结论脊线。
 func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 	tk := br.Tk
 	snap := row.Report
@@ -474,7 +475,15 @@ func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 		return
 	}
 	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-		s.Justify(s.Start)).Children(func() {
+		s.Justify(s.Start),
+		s.Padding(style.Pad(0, 0, 0, space10)),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.BorderWidth(style.Pad(0, 0, 0, 2)),
+				s.BorderColor(t.Primary),
+				s.BorderStyle(s.Solid))
+		})).Children(func() {
 		if snap.Conclusion != "" {
 			markdownRetained(tk, snap.Conclusion,
 				u.conclusionProps(br.hostCtx, snap.Outputs))
@@ -561,7 +570,7 @@ func (br *transcriptBridge) robotStatusRowRetained(u *UI, row messageSnap) {
 			return s.Of(s.Background(t.BgContainerSecondary),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid),
-				s.Hover(s.Background(t.PrimaryFillQuaternary)))
+				s.Hover(s.Background(t.FillTertiary)))
 		}),
 	).Children(func() {
 		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),

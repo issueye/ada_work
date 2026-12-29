@@ -180,7 +180,7 @@ func (br *commandsBridge) view(u *UI) {
 				s.BorderStyle(s.Solid))
 		}),
 	).Children(func() {
-		ui.Text("指令").Style(s.FontSize(11),
+		ui.Text("指令").Style(s.FontSize(12),
 			s.Padding(style.Pad(spaceXS, spaceMD, spaceXS, spaceMD)),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 		ui.For(func() []cmdItem {
@@ -229,7 +229,7 @@ func (br *commandsBridge) view(u *UI) {
 					s.Justify(s.Start)).Children(func() {
 					ui.Text(it.Label).Style(s.FontSize(13), s.SingleLine(true),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-					ui.Text(it.Desc).Style(s.FontSize(11), s.SingleLine(true),
+					ui.Text(it.Desc).Style(s.FontSize(12), s.SingleLine(true),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 							return t.TextTertiary
 						}))
@@ -241,7 +241,7 @@ func (br *commandsBridge) view(u *UI) {
 				}
 			}
 		})
-		ui.Text("↑↓ 选择 · Enter 执行 · Esc 关闭").Style(s.FontSize(11),
+		ui.Text("↑↓ 选择 · Enter 执行 · Esc 关闭").Style(s.FontSize(12),
 			s.Padding(style.Pad(spaceXS, spaceMD, spaceXS, spaceMD)),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
 	})

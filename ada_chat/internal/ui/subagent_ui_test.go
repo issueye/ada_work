@@ -66,7 +66,8 @@ func TestSubagentViewerReadOnly(t *testing.T) {
 	}
 	// 子对话展示:四格状态/用时/工具/产出+用量模型,结论置顶。
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"状态\n已完成", "用时\n5 秒",
+	// 状态格含状态点的文字等价「状态：完成」(设计稿 v2)。
+	for _, want := range []string{"状态\n状态：完成\n已完成", "用时\n5 秒",
 		"工具\n1", "产出\n0 个文件", "模型\nfast", "全量过程\n4 步"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("子会话抽屉应显示 %q: %v", want, tt.Texts())

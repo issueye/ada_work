@@ -168,12 +168,12 @@ func (u *UI) composerImagesRetained(tk *ui.Signal[*theme.Tokens], br *composerBr
 								br.inv()
 							}).
 							Style(
-								s.Width(64), s.Height(64), s.Radius(8),
+								s.Width(64), s.Height(64), s.Radius(6),
 								s.Overflow(s.Clip), s.Cursor(s.CursorZoomIn),
 								s.Position(s.Relative),
 								s.Dynamic(func() s.Attr {
 									t := tk.Get()
-									return s.Of(s.Background(t.PrimaryFillQuaternary),
+									return s.Of(s.Background(t.FillTertiary),
 										s.BorderWidth(style.Pad(1)),
 										s.BorderColor(t.BorderSecondary),
 										s.BorderStyle(s.Solid))

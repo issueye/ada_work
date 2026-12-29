@@ -96,7 +96,7 @@ func (br *titleBarBridge) view(u *UI) {
 					ui.Text("A哒").Style(s.FontSize(14), s.FontWeight(s.Weight(600)),
 						s.SingleLine(true),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-					ui.Text("本地").Style(s.FontSize(11), s.SingleLine(true),
+					ui.Text("本地").Style(s.FontSize(12), s.SingleLine(true),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
 				})
 				ui.Spacer()
@@ -185,8 +185,8 @@ func (br *titleBarBridge) windowControls(u *UI, snap *titleBarSnapshot) {
 						s.Pressed(s.Background(s.Hex("#C42B1C")), s.TextColor(s.Hex("#FFFFFF"))))
 				}
 				return s.Of(s.TextColor(t.Text),
-					s.Hover(s.Background(t.PrimaryFillQuaternary)),
-					s.Pressed(s.Background(t.PrimaryBg)))
+					s.Hover(s.Background(t.FillTertiary)),
+					s.Pressed(s.Background(t.FillSecondary)))
 			}),
 		)
 		if maximize {

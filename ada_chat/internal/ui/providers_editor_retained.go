@@ -257,14 +257,14 @@ func (br *modelEditorBridge) thinkingChip(u *UI, tag string) {
 	tk := br.Tk
 	ui.Row().Style(
 		s.Align(s.Center), s.Gap(2), s.Padding(style.Pad(0, 2, 0, 8)),
-		s.Height(24), s.Radius(6), s.NoShrink(true),
+		s.Height(28), s.Radius(6), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			snap := br.Snap.Get()
 			if snap != nil && snap.Thinking == tag {
 				return s.Of(s.Background(t.BgSolid), s.TextColor(t.BgContainer))
 			}
-			return s.Of(s.Background(t.PrimaryFillQuaternary), s.TextColor(t.Text),
+			return s.Of(s.Background(t.FillTertiary), s.TextColor(t.Text),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid))
 		}),
@@ -279,7 +279,7 @@ func (br *modelEditorBridge) thinkingChip(u *UI, tag string) {
 		ui.ButtonBase().Label("移除标签 "+tag).OnClick(func() {
 			u.removeThinkingTag(tag)
 			br.hostCtx.Invalidate()
-		}).Style(s.Width(18), s.Height(18), s.Radius(4), s.NoShrink(true),
+		}).Style(s.Width(28), s.Height(28), s.Radius(4), s.NoShrink(true),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorPointer),
 			s.Dynamic(func() s.Attr {

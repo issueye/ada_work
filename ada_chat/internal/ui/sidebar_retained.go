@@ -648,7 +648,7 @@ func (br *sidebarBridge) headerView(u *UI) {
 				s.SingleLine(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 			ui.Box().Style(s.Grow(1))
-			ui.Text("本地").Style(s.FontSize(11), s.SingleLine(true),
+			ui.Text("本地").Style(s.FontSize(12), s.SingleLine(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
 		})
 		ui.Box().Style(s.Height(1), s.MarginX(space10),
@@ -877,10 +877,10 @@ func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
 		ui.Row().Style(s.Width(s.Fill), s.Position(s.Relative),
 			s.Padding(style.Pad(space10, spaceLG, spaceXS, spaceLG)),
 			s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
-			ui.Text(r.Label).Style(s.FontSize(11), s.SingleLine(true),
+			ui.Text(r.Label).Style(s.FontSize(12), s.SingleLine(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			ui.Box().Style(s.Grow(1))
-			ui.Text(strconv.Itoa(r.Count)).Style(s.FontSize(11),
+			ui.Text(strconv.Itoa(r.Count)).Style(s.FontSize(12),
 				s.SingleLine(true), s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
 			br.iconButton(lucide.ListCollapse(), "全部收起", false, func() {
@@ -913,12 +913,14 @@ func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
 				s.FontWeight(s.Weight(600)), s.SingleLine(true),
 				s.Shrink(1), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
-				s.NoShrink(true),
-				s.Dynamic(func() s.Attr {
-					return s.Background(botStateColor(tk.Get(),
-						app.BotState(r.State)))
-				}))
+			ui.Box().Label("状态："+botStateLabel(app.BotState(r.State))).
+				Tooltip("状态："+botStateLabel(app.BotState(r.State))).
+				Style(s.Width(6), s.Height(6), s.Radius(3),
+					s.NoShrink(true),
+					s.Dynamic(func() s.Attr {
+						return s.Background(botStateColor(tk.Get(),
+							app.BotState(r.State)))
+					}))
 			ui.Box().Style(s.Grow(1))
 			if r.HasSessions {
 				label, icon := "收起会话", lucide.ChevronDown()
@@ -929,7 +931,7 @@ func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
 					u.toggleBotCollapsed(r.BotID)
 					br.inv()
 				}).Style(
-					s.Width(22), s.Height(22), s.NoShrink(true), s.Radius(4),
+					s.Width(28), s.Height(28), s.NoShrink(true), s.Radius(4),
 					s.Direction(s.Horizontal), s.Align(s.Center),
 					s.Justify(s.Center), s.Cursor(s.CursorPointer),
 					s.Dynamic(func() s.Attr {
@@ -990,11 +992,11 @@ func (br *sidebarBridge) rowView(u *UI, r sidebarRow, rail bool) {
 			s.Padding(style.Pad(spaceLG, spaceLG, spaceXS, 8+r.Indent)),
 			s.Gap(spaceMD), s.Align(s.Center)).Children(func() {
 			guide()
-			ui.Text(strings.ToUpper(r.Label)).Style(s.FontSize(11),
+			ui.Text(strings.ToUpper(r.Label)).Style(s.FontSize(12),
 				s.SingleLine(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			ui.Box().Style(s.Grow(1))
-			ui.Text(strconv.Itoa(r.Count)).Style(s.FontSize(11),
+			ui.Text(strconv.Itoa(r.Count)).Style(s.FontSize(12),
 				s.SingleLine(true), s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
 		})
@@ -1089,7 +1091,7 @@ func (br *sidebarBridge) sessionRowView(u *UI, r sidebarRow, rail bool, guide fu
 				ui.Spans(func() []ui.Span {
 					t := tk.Get()
 					return highlightSpansRetained(r.Title, br.query(),
-						t.Text, t.PrimaryTextActive, t.PrimaryFillTertiary)
+						t.Text, t.PrimaryTextActive, t.FillSecondary)
 				}).Style(s.FontSize(fontLabel), s.SingleLine(true),
 					s.Width(s.Fill), s.MinWidth(0))
 				if r.Snippet != "" {
@@ -1097,7 +1099,7 @@ func (br *sidebarBridge) sessionRowView(u *UI, r sidebarRow, rail bool, guide fu
 						t := tk.Get()
 						return highlightSpansRetained(r.Snippet, br.query(),
 							t.TextDescription, t.PrimaryTextActive,
-							t.PrimaryFillQuaternary)
+							t.FillSecondary)
 					}).Style(s.FontSize(fontCaption), s.LineHeight(1.45),
 						s.MaxLines(2), s.Width(s.Fill), s.MinWidth(0))
 				}
@@ -1117,19 +1119,20 @@ func (br *sidebarBridge) sessionRowView(u *UI, r sidebarRow, rail bool, guide fu
 		case r.Running:
 			ui.Spinner().Style(s.Width(14), s.Height(14), s.NoShrink(true))
 		case r.Unread > 0:
-			ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
-				s.NoShrink(true),
-				rkit.Bg(tk, func(t *theme.Tokens) s.Color { return t.Primary }))
-			ui.Text(r.TimeLabel).Style(s.FontSize(11), s.SingleLine(true),
+			ui.Box().Label("未读").Tooltip("未读").
+				Style(s.Width(6), s.Height(6), s.Radius(3),
+					s.NoShrink(true),
+					rkit.Bg(tk, func(t *theme.Tokens) s.Color { return t.Primary }))
+			ui.Text(r.TimeLabel).Style(s.FontSize(12), s.SingleLine(true),
 				s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 		default:
-			ui.Text(r.TimeLabel).Style(s.FontSize(11), s.SingleLine(true),
+			ui.Text(r.TimeLabel).Style(s.FontSize(12), s.SingleLine(true),
 				s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 		}
 		if r.AgentTag {
-			ui.Text("AGENT").Style(s.FontSize(10), s.SingleLine(true),
+			ui.Text("AGENT").Style(s.FontSize(12), s.SingleLine(true),
 				s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
 		}
@@ -1182,11 +1185,11 @@ func highlightSpansRetained(text, query string, base, accent, mark s.Color) []ui
 	return spans
 }
 
-// iconButton 是侧栏小图标键(24×24,悬停/选中灰底)。
+// iconButton 是侧栏小图标键(28×28,悬停/选中灰底)。
 func (br *sidebarBridge) iconButton(icon *ui.SVG, label string, active bool, onClick func()) {
 	tk := br.Tk
 	ui.ButtonBase().Label(label).Tooltip(label).OnClick(onClick).Style(
-		s.Width(24), s.Height(24), s.Radius(4), s.NoShrink(true),
+		s.Width(28), s.Height(28), s.Radius(4), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
@@ -1285,7 +1288,7 @@ func (br *sidebarBridge) footerRow(icon *ui.SVG, label string,
 									return trailing(v)
 								}
 								return ""
-							}).Style(s.FontSize(11), s.FontWeight(s.Weight(600)),
+							}).Style(s.FontSize(12), s.FontWeight(s.Weight(600)),
 								s.SingleLine(true),
 								s.TextColor(s.Hex("#FFFFFF")))
 						})
@@ -1405,9 +1408,7 @@ func (br *sidebarBridge) userMenuPopover(u *UI, anchor ui.Element) {
 			return s.Of(s.Width(width), s.Padding(spaceSM), s.Radius(6),
 				s.Background(t.BgElevated),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
-				s.BorderStyle(s.Solid),
-				s.Shadow(s.BoxShadow{Y: 8, Blur: 24,
-					Color: s.Hex("#000000").Alpha(0.18)}))
+				s.BorderStyle(s.Solid))
 		}))
 		panel.Children(func() {
 			ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
@@ -1705,12 +1706,14 @@ func (br *sidebarBridge) railBotButton(u *UI, b railBotSnap) {
 				s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				botAvatarRetained(tk, b.Icon, b.Color, 20)
 			})
-			ui.Box().Style(s.Position(s.Absolute), s.Right(5),
-				s.Top(4), s.Width(6), s.Height(6), s.Radius(3),
-				s.Dynamic(func() s.Attr {
-					return s.Background(botStateColor(tk.Get(),
-						app.BotState(b.State)))
-				}))
+			ui.Box().Label("状态："+botStateLabel(app.BotState(b.State))).
+				Tooltip("状态："+botStateLabel(app.BotState(b.State))).
+				Style(s.Position(s.Absolute), s.Right(5),
+					s.Top(4), s.Width(6), s.Height(6), s.Radius(3),
+					s.Dynamic(func() s.Attr {
+						return s.Background(botStateColor(tk.Get(),
+							app.BotState(b.State)))
+					}))
 		})
 	})
 	attachContextMenu(btn, b.Menu, func(key string) {
@@ -1771,7 +1774,7 @@ func (br *sidebarBridge) railInboxButton(u *UI) {
 							return t.Primary
 						})).Children(func() {
 						ui.Text(strconv.Itoa(v.InboxUnread)).Style(
-							s.FontSize(11), s.FontWeight(s.Weight(600)),
+							s.FontSize(12), s.FontWeight(s.Weight(600)),
 							s.SingleLine(true), s.TextColor(s.Hex("#FFFFFF")))
 					})
 				}
@@ -1800,9 +1803,7 @@ func (br *sidebarBridge) railSearchView(u *UI) {
 				t := tk.Get()
 				return s.Of(s.Background(t.BgElevated),
 					s.BorderWidth(style.Pad(1)),
-					s.BorderColor(t.BorderSecondary), s.BorderStyle(s.Solid),
-					s.Shadow(s.BoxShadow{Y: 8, Blur: 24,
-						Color: s.Hex("#000000").Alpha(0.18)}))
+					s.BorderColor(t.BorderSecondary), s.BorderStyle(s.Solid))
 			})).Children(func() {
 			br.searchView(u, true)
 			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),

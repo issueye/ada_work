@@ -481,7 +481,7 @@ func (br *settingsBridge) compRowControl(name string) {
 					return r.Detail
 				}
 				return ""
-			}).Style(s.FontSize(11),
+			}).Style(s.FontSize(12),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 		})
 	})
@@ -666,7 +666,7 @@ func (br *settingsBridge) accentControl(u *UI) {
 							u.settings.Values.Accent = p.Key
 							br.inv()
 						}).Style(
-						s.Width(24), s.Height(24), s.Radius(12),
+						s.Width(28), s.Height(28), s.Radius(14),
 						s.NoShrink(true), s.Cursor(s.CursorPointer),
 						s.Direction(s.Horizontal), s.Align(s.Center),
 						s.Justify(s.Center),

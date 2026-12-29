@@ -253,7 +253,7 @@ func (br *pluginTrayBridge) trayGrid(u *UI) {
 								s.Dynamic(func() s.Attr {
 									t := tk.Get()
 									return s.Hover(s.Background(
-										t.PrimaryFillQuaternary))
+										t.FillTertiary))
 								}),
 							).Children(func() {
 								tonedIconRetained(tk,
@@ -316,7 +316,7 @@ func (br *pluginTrayBridge) trayFooter(u *UI) {
 			s.Cursor(s.CursorPointer),
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
-				return s.Hover(s.Background(t.PrimaryFillQuaternary))
+				return s.Hover(s.Background(t.FillTertiary))
 			}),
 		).Children(func() {
 			ui.Icon(lucide.ListOrdered()).Style(s.Width(15), s.Height(15),

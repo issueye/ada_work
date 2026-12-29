@@ -3,7 +3,7 @@ package ui
 // 检查器 retained 视图(右侧抽屉批,抽屉三点批):四页签
 // 恒定存在,左缘整条拖拽带+中部点阵手柄调宽(320-720
 // 记住,拖动浮出宽度提示),宽窗贴右入流(对话列收窄重排
-// 不被覆盖),窄窗右侧覆盖+遮罩同样可拖。运行页签第一级
+// 不被覆盖),窄窗右侧覆盖+遮罩同样可拖(零阴影)。运行页签第一级
 // 即当前轮次详情(旧下钻层整删),其后状态卡(宠物等)+
 // 协作入口+header_action 插件槽;子代理页签:子代理列表;
 // 产出页签:产出文件清单+工作台四文件合并单滚动;能力
@@ -29,10 +29,11 @@ import (
 )
 
 // drawerView 是检查器右侧抽屉:宽窗入流贴右(对话列收窄
-// 重排),窄窗由骨架绝对定位覆盖+遮罩(overlay=true 时带
-// 阴影与左发丝线)。标题行「检查器」+收起/关闭,下接四
+// 重排),窄窗由骨架绝对定位覆盖+遮罩(overlay=true 时抬升面+
+// 左发丝线)。标题行「检查器」+收起/关闭,下接四
 // 页签与当前页签内容。宽度走快照绑定(拖拽调宽不重建
-// 节点丢捕获),左缘整条拖拽带+中部点阵手柄。
+// 节点丢捕获),左缘整条拖拽带+中部点阵手柄。入流面
+// BgContainerSecondary、覆盖面 BgElevated,零阴影。
 func (br *inspectorBridge) drawerView(u *UI, overlay bool) {
 	tk := br.Tk
 	ui.Column().Label("检查器抽屉").Style(
@@ -45,19 +46,20 @@ func (br *inspectorBridge) drawerView(u *UI, overlay bool) {
 			if v := br.Snap.Get(); v != nil && v.DrawerW > 0 {
 				w = v.DrawerW
 			}
-			attrs := []s.Attr{
+			// 面档位(设计稿 v2):入流抽屉是面板档
+			// BgContainerSecondary,窄窗覆盖抽屉才是抬升面
+			// BgElevated;零阴影,覆盖靠遮罩+发丝线分层。
+			bg := t.BgContainerSecondary
+			if overlay {
+				bg = t.BgElevated
+			}
+			return s.Of(
 				s.Width(w),
-				s.Background(t.BgElevated), s.TextColor(t.Text),
+				s.Background(bg), s.TextColor(t.Text),
 				s.BorderWidth(style.Pad(0, 0, 0, 1)),
 				s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid),
-			}
-			if overlay {
-				attrs = append(attrs,
-					s.Shadow(s.BoxShadow{X: -10, Blur: 28,
-						Color: s.Hex("#000000").Alpha(0.20)}))
-			}
-			return s.Of(attrs...)
+			)
 		}),
 	).OnClick(func() {}).Children(func() {
 		br.body(u, tk)
@@ -277,11 +279,12 @@ func (br *inspectorBridge) tabButton(u *UI, tk *ui.Signal[*theme.Tokens],
 				v := br.Snap.Get()
 				return v != nil && v.Run.ActiveSubs > 0
 			}, func() {
-				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
-					s.NoShrink(true),
-					rkit.Bg(tk, func(t *theme.Tokens) s.Color {
-						return t.Warning
-					}))
+				ui.Box().Label("有活跃子代理").Tooltip("有活跃子代理").
+					Style(s.Width(6), s.Height(6), s.Radius(3),
+						s.NoShrink(true),
+						rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+							return t.Warning
+						}))
 			})
 		}
 		if tab == inspectorTabRun {
@@ -289,16 +292,17 @@ func (br *inspectorBridge) tabButton(u *UI, tk *ui.Signal[*theme.Tokens],
 				v := br.Snap.Get()
 				return v != nil && v.Run.Anomaly > 0
 			}, func() {
-				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
-					s.NoShrink(true),
-					s.Dynamic(func() s.Attr {
-						t := tk.Get()
-						if v := br.Snap.Get(); v != nil &&
-							v.Run.AnomalyTone >= 2 {
-							return s.Background(t.Error)
-						}
-						return s.Background(t.Warning)
-					}))
+				ui.Box().Label("有异常").Tooltip("有异常").
+					Style(s.Width(6), s.Height(6), s.Radius(3),
+						s.NoShrink(true),
+						s.Dynamic(func() s.Attr {
+							t := tk.Get()
+							if v := br.Snap.Get(); v != nil &&
+								v.Run.AnomalyTone >= 2 {
+								return s.Background(t.Error)
+							}
+							return s.Background(t.Warning)
+						}))
 			})
 		}
 	})
@@ -416,11 +420,12 @@ func inspectorStepIcon(tk *ui.Signal[*theme.Tokens], status string) {
 				return t.SuccessText
 			}))
 	case "in_progress":
-		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4),
-			s.NoShrink(true),
-			rkit.Bg(tk, func(t *theme.Tokens) s.Color {
-				return t.Warning
-			}))
+		ui.Box().Label("进行中").Tooltip("进行中").
+			Style(s.Width(8), s.Height(8), s.Radius(4),
+				s.NoShrink(true),
+				rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+					return t.Warning
+				}))
 	case "blocked":
 		ui.Icon(lucide.CircleAlert()).Style(s.Width(14), s.Height(14),
 			s.NoShrink(true),
@@ -428,14 +433,15 @@ func inspectorStepIcon(tk *ui.Signal[*theme.Tokens], status string) {
 				return t.ErrorText
 			}))
 	default:
-		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4),
-			s.NoShrink(true),
-			s.Dynamic(func() s.Attr {
-				t := tk.Get()
-				return s.Of(s.BorderWidth(style.Pad(1)),
-					s.BorderColor(t.TextQuaternary),
-					s.BorderStyle(s.Solid))
-			}))
+		ui.Box().Label("待处理").Tooltip("待处理").
+			Style(s.Width(8), s.Height(8), s.Radius(4),
+				s.NoShrink(true),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					return s.Of(s.BorderWidth(style.Pad(1)),
+						s.BorderColor(t.TextQuaternary),
+						s.BorderStyle(s.Solid))
+				}))
 	}
 }
 

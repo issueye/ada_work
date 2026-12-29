@@ -89,14 +89,13 @@ func Select(tk *ui.Signal[*theme.Tokens], label, placeholder string, options []S
 	})
 	ui.PopoverBase(trigger, open, func(panel ui.Element) {
 		panel.Role(ui.RoleMenu).Style(
-			s.Radius(8), s.Padding(4), s.MaxHeight(360),
+			s.Radius(6), s.Padding(4), s.MaxHeight(360),
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
 				return s.Of(
 					s.Background(t.BgElevated),
 					s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 					s.BorderStyle(s.Solid),
-					s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.Hex("#000000").Alpha(0.18)}),
 				)
 			}),
 		)
@@ -117,7 +116,7 @@ func Select(tk *ui.Signal[*theme.Tokens], label, placeholder string, options []S
 							s.Dynamic(func() s.Attr {
 								t := tk.Get()
 								return s.Of(s.TextColor(t.Text),
-									s.Hover(s.Background(t.PrimaryFillQuaternary)))
+									s.Hover(s.Background(t.FillTertiary)))
 							}),
 						).Children(func() {
 							if opt.Icon != nil {

@@ -19,7 +19,7 @@ func WindowOptions(v *UI) mygo.WindowOptions {
 		MinWidth:        640,
 		MinHeight:       560,
 		StateKey:        "ada-chat-main",
-		BackgroundColor: "light-dark(#fcfbf9, #211f1c)",
+		BackgroundColor: "light-dark(#f5f5f6, #16171a)", // 与 BgLayout 同值,切换不闪暖色
 		Content:         hostui.View(v.Root()),
 	}
 	if runtime.GOOS == "windows" {

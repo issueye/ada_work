@@ -188,9 +188,9 @@ func (br *logsBridge) fileRow(u *UI, f logFileItem) {
 			t := tk.Get()
 			attrs := []s.Attr{s.Radius(t.BorderRadiusSM)}
 			if f.Selected {
-				attrs = append(attrs, s.Background(t.PrimaryBg))
+				attrs = append(attrs, s.Background(t.FillSecondary))
 			} else {
-				attrs = append(attrs, s.Hover(s.Background(t.PrimaryFillQuaternary)))
+				attrs = append(attrs, s.Hover(s.Background(t.FillTertiary)))
 			}
 			return s.Of(attrs...)
 		}),

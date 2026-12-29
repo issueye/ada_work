@@ -2,8 +2,8 @@ package rkit
 
 // nav.go 是 onevra Tabs(下划线/分段)与 hintTip 的 retained 对应件
 // (批 E 第二轮)。几何口径同 onevra 原件:页签高 30/横向内边距 12/
-// 圆角 6/图标 14/字号 13;悬停与分段底走 PrimaryFillQuaternary 轴
-// (背景配色守卫口径,不照抄原件的中性填充)。
+// 圆角 6/图标 14/字号 13;悬停与分段底走中性灰 FillTertiary
+// (设计稿 v2,靛蓝不做大面积淡底)。
 
 import (
 	"github.com/Cyenoch/mygoicons/lucide"
@@ -39,8 +39,8 @@ func PageTabs(tk *ui.Signal[*theme.Tokens], label string, items func() []TabItem
 // 选中容器底。用于文档查看方式、主题三选等小集合。
 func Segmented(tk *ui.Signal[*theme.Tokens], label string, items func() []TabItem, onPick func(string)) {
 	ui.Row().Label(label).Role(ui.RoleTabList).Style(
-		s.Align(s.Center), s.Gap(2), s.Radius(8), s.Padding(2), s.NoShrink(true),
-		Bg(tk, func(t *theme.Tokens) s.Color { return t.PrimaryFillQuaternary }),
+		s.Align(s.Center), s.Gap(2), s.Radius(6), s.Padding(2), s.NoShrink(true),
+		Bg(tk, func(t *theme.Tokens) s.Color { return t.FillTertiary }),
 	).Children(func() {
 		ui.For(items, func(it TabItem) string { return it.Value }, func(it TabItem) {
 			tab(tk, it, true, onPick)
@@ -63,7 +63,7 @@ func tab(tk *ui.Signal[*theme.Tokens], it TabItem, segmented bool, onPick func(s
 				return s.TextColor(t.Text)
 			default:
 				return s.Of(s.TextColor(t.TextSecondary),
-					s.Hover(s.Background(t.PrimaryFillQuaternary), s.TextColor(t.Text)))
+					s.Hover(s.Background(t.FillTertiary), s.TextColor(t.Text)))
 			}
 		}),
 	).Children(func() {
@@ -81,13 +81,13 @@ func HintTip(tk *ui.Signal[*theme.Tokens], text string) {
 		return
 	}
 	ui.ButtonBase().Label("查看说明").Tooltip(text).Style(
-		s.Width(18), s.Height(18), s.Radius(9), s.NoShrink(true),
+		s.Width(28), s.Height(28), s.Radius(6), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			return s.Of(s.TextColor(t.TextTertiary),
-				s.Hover(s.Background(t.PrimaryFillQuaternary), s.TextColor(t.Text)))
+				s.Hover(s.Background(t.FillTertiary), s.TextColor(t.Text)))
 		}),
 	).Children(func() {
 		ui.Icon(lucide.CircleAlert()).Style(s.Width(14), s.Height(14), s.NoShrink(true))

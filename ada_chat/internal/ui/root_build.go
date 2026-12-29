@@ -272,7 +272,7 @@ func (u *UI) toastsMount(c *hostui.Context) {
 
 func (u *UI) toastCardMount(c *hostui.Context, tk *ui.Signal[*theme.Tokens], t hostui.ToastItem) {
 	ui.Row().Style(
-		s.Align(s.Center), s.Gap(10), s.Radius(8),
+		s.Align(s.Center), s.Gap(10), s.Radius(6),
 		s.PaddingX(14), s.PaddingY(10), s.MaxWidth(520),
 		s.Dynamic(func() s.Attr {
 			v := tk.Get()
@@ -309,7 +309,7 @@ func (u *UI) toastCardMount(c *hostui.Context, tk *ui.Signal[*theme.Tokens], t h
 			ui.ButtonBase().Label(t.Action).OnClick(func() {
 				act()
 				u.dismissToast(c, t)
-			}).Style(s.Height(26), s.PaddingX(10), s.Radius(6),
+			}).Style(s.Height(28), s.PaddingX(10), s.Radius(6),
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 				s.Cursor(s.CursorPointer),
 				rkit.Fg(tk, func(v *theme.Tokens) s.Color { return v.PrimaryText }),
@@ -319,12 +319,12 @@ func (u *UI) toastCardMount(c *hostui.Context, tk *ui.Signal[*theme.Tokens], t h
 		}
 		ui.ButtonBase().Label("关闭提示").OnClick(func() {
 			u.dismissToast(c, t)
-		}).Style(s.Width(24), s.Height(24), s.Radius(6),
+		}).Style(s.Width(28), s.Height(28), s.Radius(6),
 			s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorPointer),
 			rkit.Fg(tk, func(v *theme.Tokens) s.Color { return v.TextTertiary }),
 		).Children(func() {
-			ui.Text("✕").Style(s.FontSize(11))
+			ui.Text("✕").Style(s.FontSize(12))
 		})
 	})
 }

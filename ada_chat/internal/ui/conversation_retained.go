@@ -91,7 +91,7 @@ func plainTextButtonRetained(tk *ui.Signal[*theme.Tokens], label string, onClick
 
 func plainTextButtonRetainedState(tk *ui.Signal[*theme.Tokens], label string, selected bool, onClick func()) {
 	ui.ButtonBase().Label(label).OnClick(onClick).Style(
-		s.MinHeight(26), s.PaddingX(spaceLG), s.Radius(6), s.NoShrink(true),
+		s.MinHeight(28), s.PaddingX(spaceLG), s.Radius(6), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
@@ -126,7 +126,7 @@ func headerActionButtonRetained(tk *ui.Signal[*theme.Tokens],
 		tip = a.Tip
 	}
 	ui.ButtonBase().Label(label).Tooltip(tip).OnClick(onClick).Style(
-		s.MinHeight(26), s.PaddingX(spaceLG), s.Radius(6), s.NoShrink(true),
+		s.MinHeight(28), s.PaddingX(spaceLG), s.Radius(6), s.NoShrink(true),
 		s.Gap(spaceSM),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
@@ -160,7 +160,7 @@ func headerActionButtonRetained(tk *ui.Signal[*theme.Tokens],
 					}
 					return s.Of(s.Background(bg), s.TextColor(fg))
 				})).Children(func() {
-				ui.Text(a.Badge).Style(s.FontSize(11),
+				ui.Text(a.Badge).Style(s.FontSize(12),
 					s.FontWeight(s.Weight(600)), s.SingleLine(true))
 			})
 		}
@@ -192,7 +192,7 @@ func (br *chatHeaderBridge) headerSegmentRetained(u *UI,
 					br.inv()
 				}
 			}).Style(
-				s.MinHeight(24), s.PaddingX(spaceLG), s.Radius(5),
+				s.MinHeight(28), s.PaddingX(spaceLG), s.Radius(5),
 				s.NoShrink(true), s.Direction(s.Horizontal),
 				s.Align(s.Center), s.Justify(s.Center),
 				s.Cursor(s.CursorPointer),
@@ -230,14 +230,12 @@ func menuButtonRetained(tk *ui.Signal[*theme.Tokens], triggerLabel string,
 	})
 	ui.PopoverBase(trigger, open, func(panel ui.Element) {
 		panel.Role(ui.RoleMenu).Style(
-			s.Radius(8), s.Padding(spaceSM), s.MinWidth(200),
+			s.Radius(6), s.Padding(spaceSM), s.MinWidth(200),
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
 				return s.Of(s.Background(t.BgElevated),
 					s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
-					s.BorderStyle(s.Solid),
-					s.Shadow(s.BoxShadow{Y: 8, Blur: 24,
-						Color: s.Hex("#000000").Alpha(0.18)}))
+					s.BorderStyle(s.Solid))
 			}),
 		)
 		panel.Children(func() {
@@ -286,7 +284,7 @@ func menuRowRetained(tk *ui.Signal[*theme.Tokens], it menuItemSnap, onClick func
 				fg = t.TextTertiary
 			}
 			return s.Of(s.TextColor(fg),
-				s.Hover(s.Background(t.PrimaryFillQuaternary)))
+				s.Hover(s.Background(t.FillTertiary)))
 		}),
 	).Children(func() {
 		if icon := menuIconSVG(it.Icon); icon != nil {
@@ -354,7 +352,7 @@ func (br *chatHeaderBridge) headerTitleRetained(tk *ui.Signal[*theme.Tokens]) {
 					return v.Title
 				}
 				return ""
-			}).Style(s.FontSize(15), s.FontWeight(s.Weight(600)),
+			}).Style(s.FontSize(16), s.FontWeight(s.Weight(600)),
 				s.SingleLine(true), s.MaxWidth(560), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 			ui.Show(func() bool {
@@ -405,7 +403,7 @@ func (br *chatHeaderBridge) headerTitleRetained(tk *ui.Signal[*theme.Tokens]) {
 					return v.MetaLine
 				}
 				return ""
-			}).Style(s.FontSize(10.5), s.SingleLine(true), s.MinWidth(0),
+			}).Style(s.FontSize(12), s.SingleLine(true), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.TextTertiary
 				}))
@@ -458,11 +456,11 @@ func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 // warning 色调,同 kit.Tag gold 口径)。
 func headerChipRetained(tk *ui.Signal[*theme.Tokens], ch headerChipSnap) {
 	el := ui.Row().Style(
-		s.Align(s.Center), s.Gap(4), s.PaddingX(6), s.Height(20),
+		s.Align(s.Center), s.Gap(4), s.PaddingX(6), s.Height(22),
 		s.Radius(4), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
-			fg, bg := t.TextSecondary, t.PrimaryFillQuaternary
+			fg, bg := t.TextSecondary, t.FillTertiary
 			if ch.Gold {
 				fg, bg = t.WarningText, t.WarningBg
 			}
@@ -476,6 +474,6 @@ func headerChipRetained(tk *ui.Signal[*theme.Tokens], ch headerChipSnap) {
 		if icon := menuIconSVG(ch.Icon); icon != nil {
 			ui.Icon(icon).Style(s.Width(11), s.Height(11), s.NoShrink(true))
 		}
-		ui.Text(ch.Label).Style(s.FontSize(11), s.SingleLine(true))
+		ui.Text(ch.Label).Style(s.FontSize(12), s.SingleLine(true))
 	})
 }

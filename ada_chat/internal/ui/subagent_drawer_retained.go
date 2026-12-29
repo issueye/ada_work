@@ -361,8 +361,6 @@ func (br *subagentBridge) drawerView(u *UI) {
 						s.BorderWidth(style.Pad(0, 0, 0, 1)),
 						s.BorderColor(t.BorderSecondary),
 						s.BorderStyle(s.Solid),
-						s.Shadow(s.BoxShadow{X: -10, Blur: 28,
-							Color: s.Hex("#000000").Alpha(0.20)}),
 						s.TranslatePercent(100*(1-shown.Get()), 0))
 				})).OnClick(func() {}).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill),
@@ -398,7 +396,7 @@ func (br *subagentBridge) drawerHeader(u *UI) {
 				return v.View.Title()
 			}
 			return "子任务"
-		}).Style(s.FontSize(15), s.FontWeight(s.Weight(600)),
+		}).Style(s.FontSize(16), s.FontWeight(s.Weight(600)),
 			s.SingleLine(true), s.MinWidth(0),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 		ui.Text(func() string {

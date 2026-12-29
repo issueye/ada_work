@@ -577,7 +577,7 @@ func (br *capsBridge) detailBody(u *UI, d *capsDetailSnap) {
 					s.Dynamic(func() s.Attr {
 						t := tk.Get()
 						return s.Of(s.Radius(t.BorderRadiusSM),
-							s.Background(t.PrimaryFillQuaternary))
+							s.Background(t.FillTertiary))
 					}),
 				).Children(func() {
 					ui.Text(p.Label).Style(s.FontSize(12), s.FontWeight(s.Weight(500)),

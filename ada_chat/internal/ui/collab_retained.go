@@ -691,7 +691,7 @@ func (br *collabBridge) taskCard(u *UI, task collabTaskItem) {
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			return s.Of(s.Radius(t.BorderRadius),
-				s.Background(t.PrimaryFillQuaternary),
+				s.Background(t.FillTertiary),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid))
 		}),

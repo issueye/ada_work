@@ -899,7 +899,7 @@ func processFilterChipView(tk *ui.Signal[*theme.Tokens],
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			if selected() {
-				return s.Of(s.Background(t.PrimaryFillQuaternary),
+				return s.Of(s.Background(t.FillTertiary),
 					s.TextColor(t.PrimaryText))
 			}
 			return s.Of(
@@ -907,7 +907,7 @@ func processFilterChipView(tk *ui.Signal[*theme.Tokens],
 				s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid),
 				s.TextColor(t.TextSecondary),
-				s.Hover(s.Background(t.PrimaryFillQuaternary)))
+				s.Hover(s.Background(t.FillTertiary)))
 		}),
 	).Children(func() {
 		ui.Text(label).Style(s.FontSize(fontCaption),
@@ -925,13 +925,13 @@ func processTagView(tk *ui.Signal[*theme.Tokens], kind int) {
 			bg := t.FillTertiary
 			switch kind {
 			case procKindText:
-				bg = t.PrimaryFillQuaternary
+				bg = t.FillTertiary
 			case procKindThink:
 				bg = t.WarningBg
 			}
 			return s.Background(bg)
 		})).Children(func() {
-		ui.Text(procFilterLabels[kind]).Style(s.FontSize(11),
+		ui.Text(procFilterLabels[kind]).Style(s.FontSize(12),
 			s.SingleLine(true), s.NoShrink(true),
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
@@ -1050,7 +1050,7 @@ func processDetailBlock(tk *ui.Signal[*theme.Tokens], text string) {
 				s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid))
 		})).Children(func() {
-		ui.Text(text).Style(s.FontSize(11),
+		ui.Text(text).Style(s.FontSize(12),
 			s.LineHeight(1.5),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.TextSecondary
@@ -1082,7 +1082,7 @@ func processInjectBody(tk *ui.Signal[*theme.Tokens],
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
 				return s.Hover(s.Of(
-					s.Background(t.PrimaryFillQuaternary),
+					s.Background(t.FillTertiary),
 					s.Radius(6)))
 			}),
 		).Children(func() {
@@ -1142,7 +1142,7 @@ func processToolBody(tk *ui.Signal[*theme.Tokens],
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
 				return s.Hover(s.Of(
-					s.Background(t.PrimaryFillQuaternary),
+					s.Background(t.FillTertiary),
 					s.Radius(6)))
 			}),
 		).Children(row)
@@ -1172,7 +1172,7 @@ func processThinkBody(tk *ui.Signal[*theme.Tokens],
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
 				return s.Hover(s.Of(
-					s.Background(t.PrimaryFillQuaternary),
+					s.Background(t.FillTertiary),
 					s.Radius(6)))
 			}),
 		).Children(func() {
@@ -1451,7 +1451,7 @@ func (br *bgExecBridge) foldView(u *UI, pick func(*bgExecSnapshot) *bgFoldSnap) 
 				s.Dynamic(func() s.Attr {
 					t := tk.Get()
 					return s.Hover(s.Of(
-						s.Background(t.PrimaryFillQuaternary), s.Radius(6)))
+						s.Background(t.FillTertiary), s.Radius(6)))
 				}),
 			).Children(func() {
 				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),

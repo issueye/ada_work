@@ -111,7 +111,7 @@ func (br *compBridge) footerView(u *UI) {
 		s.Padding(style.Pad(spaceSM, space2XL)), s.Gap(spaceLG), s.Align(s.Center),
 		s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
-			return s.Hover(s.Background(tk.Get().PrimaryFillQuaternary))
+			return s.Hover(s.Background(tk.Get().FillTertiary))
 		}),
 	).Children(func() {
 		ui.Text(func() string {
@@ -119,16 +119,16 @@ func (br *compBridge) footerView(u *UI) {
 				return snap.FooterLeft
 			}
 			return ""
-		}).Style(s.FontSize(11), s.SingleLine(true),
+		}).Style(s.FontSize(12), s.SingleLine(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-		ui.Text("·").Style(s.FontSize(11), s.SingleLine(true),
+		ui.Text("·").Style(s.FontSize(12), s.SingleLine(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 		ui.Text(func() string {
 			if snap := br.Snap.Get(); snap != nil {
 				return snap.Runtime
 			}
 			return ""
-		}).Style(s.FontSize(11), s.SingleLine(true),
+		}).Style(s.FontSize(12), s.SingleLine(true),
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
 				if snap := br.Snap.Get(); snap != nil && snap.Warn != "" {
@@ -145,7 +145,7 @@ func (br *compBridge) footerView(u *UI) {
 				ui.Icon(lucide.TriangleAlert()).Style(s.Width(12), s.Height(12),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Error }))
 				ui.Text(func() string { return br.Snap.Get().Warn }).
-					Style(s.FontSize(11), s.SingleLine(true),
+					Style(s.FontSize(12), s.SingleLine(true),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Error }))
 			})
 		})
@@ -156,7 +156,7 @@ func (br *compBridge) footerView(u *UI) {
 			ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
 				ui.Icon(lucide.Check()).Style(s.Width(12), s.Height(12),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Success }))
-				ui.Text("五件同批").Style(s.FontSize(11), s.SingleLine(true),
+				ui.Text("五件同批").Style(s.FontSize(12), s.SingleLine(true),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			})
 		})
@@ -215,7 +215,7 @@ func (br *compBridge) dialogView(u *UI) {
 						}))
 				})
 				if r.Detail != "" {
-					ui.Text(r.Detail).Style(s.FontSize(11),
+					ui.Text(r.Detail).Style(s.FontSize(12),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 				}
 			})

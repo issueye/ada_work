@@ -426,7 +426,7 @@ var botTabItems = []struct {
 	{"环境变量", lucide.Terminal},
 }
 
-// tabsView 是左栏四项导航(设置页 navRows 同口径:选中主色淡底)。
+// tabsView 是左栏四项导航(设置页 navRows 同口径:选中中性灰底)。
 func (br *botDialogBridge) tabsView(u *UI) {
 	tk := br.Tk
 	type tabRow struct {
@@ -460,11 +460,11 @@ func (br *botDialogBridge) tabsView(u *UI) {
 					s.Dynamic(func() s.Attr {
 						t := tk.Get()
 						if r.Selected {
-							return s.Of(s.Background(t.PrimaryBg),
+							return s.Of(s.Background(t.FillSecondary),
 								s.TextColor(t.Text))
 						}
 						return s.Of(s.TextColor(t.TextSecondary),
-							s.Hover(s.Background(t.PrimaryFillQuaternary)))
+							s.Hover(s.Background(t.FillTertiary)))
 					}),
 				).Children(func() {
 					ui.Icon(botTabItems[idx].icon()).Style(
@@ -941,12 +941,12 @@ func (br *botDialogBridge) templateGallery(u *UI) {
 						edge := t.BorderSecondary
 						attrs := []s.Attr{
 							s.BorderWidth(style.Pad(1)), s.BorderStyle(s.Solid),
-							s.Hover(s.Background(t.PrimaryFillQuaternary)),
+							s.Hover(s.Background(t.FillTertiary)),
 						}
 						if it.Selected {
 							edge = t.PrimaryText
-							attrs = append(attrs, s.Background(t.PrimaryBg),
-								s.Hover(s.Background(t.PrimaryBg)))
+							attrs = append(attrs, s.Background(t.FillSecondary),
+								s.Hover(s.Background(t.FillSecondary)))
 						}
 						attrs = append(attrs, s.BorderColor(edge))
 						return s.Of(attrs...)
@@ -962,7 +962,7 @@ func (br *botDialogBridge) templateGallery(u *UI) {
 	})
 }
 
-// iconPicker 是图标单选行:未选主色淡底,选中加深+身份色。
+// iconPicker 是图标单选行:未选 hover 灰底,选中选中灰+身份色。
 func (br *botDialogBridge) iconPicker(u *UI) {
 	tk := br.Tk
 	type glyphItem struct {
@@ -991,19 +991,19 @@ func (br *botDialogBridge) iconPicker(u *UI) {
 					u.botDraft.Color = botGlyphColor(it.Key)
 					br.inv()
 				}).Style(
-				s.Width(32), s.Height(32), s.Radius(8), s.NoShrink(true),
+				s.Width(32), s.Height(32), s.Radius(6), s.NoShrink(true),
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 				s.Cursor(s.CursorPointer),
 				s.Dynamic(func() s.Attr {
 					t := tk.Get()
 					if it.Selected {
-						return s.Of(s.Background(t.PrimaryBg),
+						return s.Of(s.Background(t.FillSecondary),
 							s.TextColor(botAccentColor(t, it.Color)),
-							s.Hover(s.Background(t.PrimaryBgHover)))
+							s.Hover(s.Background(t.FillSecondary)))
 					}
-					return s.Of(s.Background(t.PrimaryFillQuaternary),
+					return s.Of(s.Background(t.FillTertiary),
 						s.TextColor(t.TextSecondary),
-						s.Hover(s.Background(t.PrimaryBg)))
+						s.Hover(s.Background(t.FillSecondary)))
 				}),
 			).Children(func() {
 				ui.Icon(botGlyphSVG(it.Key)).Style(

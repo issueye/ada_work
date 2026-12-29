@@ -2,9 +2,11 @@
 //
 // 去 AI 味基线(设计稿 design-plain-*):
 //   - 中性灰阶五档(side/main/border/text/sec/ter),不再整屏暖砂/赤陶;
-//   - 单一强调色(默认靛蓝 #5E6AD2 / 暗色 #828FFF)只绑模式标识、未读与
-//     运行状态等小信号;主操作按钮用中性实心(BgSolid),不靠色块分层;
-//   - 去卡片化:分隔线与留白分层,圆角上限 6px(输入框 8px),阴影令牌为透明;
+//   - 单一强调色(默认靛蓝 #5E6AD2 / 暗色 #828FFF)只绑模式标识、未读、
+//     运行点与结论脊线等小信号;hover/选中走中性灰(FillTertiary/
+//     FillSecondary),主操作按钮用中性实心(BgSolid),不靠色块分层;
+//   - 去卡片化:分隔线与留白分层,圆角上限 6px,零阴影(覆盖抽屉靠
+//     遮罩与发丝线分层;pet 插件的圆润外观单列豁免,见插件守卫批);
 //   - 保留主色调个性化预设(含旧赤陶,已保存偏好不迁移);皮肤包保留作者
 //     palette/accent/圆角,只有默认原生外观走这套灰阶。
 package design
@@ -238,7 +240,8 @@ func baseTokens() (light, dark lobetheme.Tokens) {
 }
 
 // applyLightStructure 设置浅色灰阶:侧栏 #F5F5F6、主区纯白、边框 #E4E4E7、
-// 正文 #1B1B1E、次级 #62626A、弱化 #9B9BA2(设计稿五档)。
+// 正文 #1B1B1E、次级 #62626A、四级 #6E6E76(设计稿 v2;旧 #9B9BA2
+// 在真实小字上只有 2.76:1,压深后对主区/侧栏 ≥4.5:1)。
 func applyLightStructure(tk *lobetheme.Tokens) {
 	side, main := style.Hex("#F5F5F6"), style.Hex("#FFFFFF")
 	tk.BgLayout = side
@@ -254,8 +257,8 @@ func applyLightStructure(tk *lobetheme.Tokens) {
 	tk.BgMask = style.RGBA(27, 27, 30, 0.36)
 
 	tk.FillQuaternary = style.Hex("#F7F7F8")
-	tk.FillTertiary = style.Hex("#F0F0F2")
-	tk.FillSecondary = style.Hex("#E9E9ED")
+	tk.FillTertiary = style.Hex("#ECECEE")  // hover 中性灰(设计稿 v2)
+	tk.FillSecondary = style.Hex("#E2E2E6") // 选中中性灰(设计稿 v2)
 	tk.Fill = style.Hex("#DEDEE3")
 	tk.FillAlter = style.Hex("#FAFAFB")
 	tk.FillContent = style.Hex("#E4E4E7")
@@ -278,7 +281,7 @@ func applyLightStructure(tk *lobetheme.Tokens) {
 	tk.TextDescription = style.Hex("#5C5C64")
 	tk.TextTertiary = style.Hex("#5C5C64")
 	tk.TextPlaceholder = style.Hex("#62626A")
-	tk.TextQuaternary = style.Hex("#9B9BA2")
+	tk.TextQuaternary = style.Hex("#6E6E76")
 	tk.TextDisabled = style.Hex("#B8B8BE")
 	tk.TextLightSolid = uiRGB(255, 255, 255)
 	tk.Icon = style.Hex("#62626A")
@@ -291,7 +294,8 @@ func applyLightStructure(tk *lobetheme.Tokens) {
 // 背景三档侧栏 #16171A / 主区 #111214 / 面板 #202226,抬升面
 // (用户气泡/行内代码 chip/弹窗)#26282E;正文近白灰 #D7D9DE,
 // 标题再亮一档,次要两档 #A7ABB3(说明/折叠摘要)与
-// #7D828C(最弱元信息),强调 #828FFF(applyAccent 写入)。
+// #9BA0A8(四级元信息,设计稿 v2;旧 #7D828C 对面板档
+// 不足 4.5:1),强调 #828FFF(applyAccent 写入)。
 // 正文不用次要色:汇报结论/段落行走 tk.Text,次要色只给
 // 元信息与折叠摘要,层级靠明度差而不是整段压暗。
 func applyDarkStructure(tk *lobetheme.Tokens) {
@@ -310,8 +314,8 @@ func applyDarkStructure(tk *lobetheme.Tokens) {
 	tk.BgMask = style.RGBA(0, 0, 0, 0.5)
 
 	tk.FillQuaternary = style.Hex("#1A1B1F")
-	tk.FillTertiary = style.Hex("#202226")
-	tk.FillSecondary = style.Hex("#26282E")
+	tk.FillTertiary = style.Hex("#22242A")  // hover 中性灰(设计稿 v2)
+	tk.FillSecondary = style.Hex("#2A2C33") // 选中中性灰(设计稿 v2)
 	tk.Fill = style.Hex("#2E3036")
 	tk.FillAlter = style.Hex("#17181C")
 	tk.FillContent = lobetheme.Mix(main, uiRGB(255, 255, 255), 0.12)
@@ -333,7 +337,7 @@ func applyDarkStructure(tk *lobetheme.Tokens) {
 	tk.TextDescription = style.Hex("#A7ABB3")
 	tk.TextTertiary = style.Hex("#A7ABB3")
 	tk.TextPlaceholder = style.Hex("#A7ABB3")
-	tk.TextQuaternary = style.Hex("#7D828C")
+	tk.TextQuaternary = style.Hex("#9BA0A8")
 	tk.TextDisabled = style.Hex("#55585F")
 	tk.TextLightSolid = uiRGB(255, 255, 255)
 	tk.Icon = style.Hex("#A7ABB3")
@@ -342,8 +346,8 @@ func applyDarkStructure(tk *lobetheme.Tokens) {
 	applyGeometry(tk)
 }
 
-// applyGeometry 是去 AI 味几何基线:圆角上限 6px(输入框由调用方显式 8px),
-// 控件高度收紧一档,信息密度上来。
+// applyGeometry 是去 AI 味几何基线:圆角上限 6px,控件高度收紧一档,
+// 信息密度上来。
 func applyGeometry(tk *lobetheme.Tokens) {
 	tk.BorderRadiusXS = 4
 	tk.BorderRadiusSM = 6
@@ -475,9 +479,10 @@ func configForSpec(spec accentSpec) *lobetheme.Config {
 	return lobetheme.NewConfig(light, dark)
 }
 
-// applyAccent 把强调色四态写进一套令牌。去 AI 味口径:强调色只绑模式
-// 标识/未读/运行状态与焦点/链接,选中与悬停底走中性灰(Fill 系列),
-// PrimaryBg 只保留极淡一档给开关等小信号,不再整行染色。
+// applyAccent 把强调色四态写进一套令牌。设计稿 v2 口径:强调色只绑
+// 模式标识/未读/运行点/结论脊线与焦点/链接,选中与悬停底走中性灰
+// (FillTertiary/FillSecondary);PrimaryBg/PrimaryFill* 只保留给开关、
+// 计数徽标等小信号与插件令牌,不再整行染色(宿主守卫测试拦截)。
 func applyAccent(tk *lobetheme.Tokens, c [4]string) {
 	tk.Primary = style.Hex(c[0])
 	tk.PrimaryHover = style.Hex(c[1])
@@ -556,11 +561,12 @@ func CodeChipSurface(tk *lobetheme.Tokens) (bg, fg style.Color) {
 	return tk.FillTertiary, tk.PrimaryTextActive
 }
 
-// SelectedSurface 是侧栏选中行的一档灰底(浅色 #E9E9ED / 深色 #26282E),
-// 不再白底 pill + 主色竖条。
+// SelectedSurface 是选中行的一档中性灰底(浅色 #E2E2E6 / 深色
+// #2A2C33,设计稿 v2),不再白底 pill + 主色竖条。
 func SelectedSurface(tk *lobetheme.Tokens) style.Color { return tk.FillSecondary }
 
-// HoverSurface 是侧栏/列表悬停的一档灰底,比选中浅一档。
+// HoverSurface 是悬停的一档中性灰底(浅色 #ECECEE / 深色 #22242A,
+// 设计稿 v2),比选中浅一档。
 func HoverSurface(tk *lobetheme.Tokens) style.Color { return tk.FillTertiary }
 
 // 间距基线:2px 步进为主,常用 8/12/16;沿用 Onevra 的 4 DIP 基准节奏。
@@ -588,7 +594,8 @@ const (
 	FontPageTitle float32 = 22
 )
 
-// 圆角基线:去 AI 味上限 6px;输入框显式 8px 是唯一例外(调用方写死)。
+// 圆角基线:去 AI 味上限 6px;圆形件(状态点/徽标/色点)半径取
+// 直径一半不算越界,pet 插件外观单列豁免。
 const (
 	RadiusSmall   float32 = 4
 	RadiusControl float32 = 6

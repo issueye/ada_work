@@ -252,7 +252,7 @@ func (br *skillAuditBridge) report(u *UI) {
 		s.Padding(style.Pad(spaceLG, space10)),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
-			return s.Of(s.Radius(t.BorderRadiusSM), s.Background(t.PrimaryFillQuaternary))
+			return s.Of(s.Radius(t.BorderRadiusSM), s.Background(t.FillTertiary))
 		}),
 	).Children(func() {
 		ui.Show(func() bool {

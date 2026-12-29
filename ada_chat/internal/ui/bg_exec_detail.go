@@ -252,7 +252,7 @@ func statGridRetained(tk *ui.Signal[*theme.Tokens],
 						s.Padding(style.Pad(spaceLG, spaceXL)),
 					).Children(func() {
 						ui.Text(cell.Label).Style(
-							s.FontSize(11), s.SingleLine(true),
+							s.FontSize(12), s.SingleLine(true),
 							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 								return t.TextTertiary
 							}))
@@ -263,6 +263,9 @@ func statGridRetained(tk *ui.Signal[*theme.Tokens],
 								rowDot(tk, cell.Dot)
 							}
 							valueStyle := []s.Attr{
+								// 数字等宽:逐秒刷新不跳动
+								// (mygo 无 tabular-nums,monospace 代)。
+								s.Font("monospace"),
 								s.FontSize(13),
 								s.FontWeight(s.Weight(600)),
 								s.MinWidth(0),
@@ -278,6 +281,7 @@ func statGridRetained(tk *ui.Signal[*theme.Tokens],
 							ui.Text(cell.Value).Style(valueStyle...)
 							if cell.Sub != "" {
 								ui.Text(cell.Sub).Style(
+									s.Font("monospace"),
 									s.FontSize(fontCaption),
 									s.SingleLine(true), s.NoShrink(true),
 									rkit.Fg(tk, func(t *theme.Tokens) s.Color {
@@ -399,8 +403,8 @@ func (br *bgExecBridge) activityBarView() {
 					return v.ActivityElapsed
 				}
 				return ""
-			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
-				s.NoShrink(true),
+			}).Style(s.Font("monospace"), s.FontSize(fontCaption),
+				s.SingleLine(true), s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.TextTertiary
 				}))
@@ -435,7 +439,7 @@ func (br *bgExecBridge) stepButton(u *UI, label, glyph string,
 					return s.TextColor(t.TextQuaternary)
 				}
 				return s.Of(s.TextColor(t.TextSecondary),
-					s.Hover(s.Background(t.PrimaryFillQuaternary)))
+					s.Hover(s.Background(t.FillTertiary)))
 			}),
 		).Children(func() {
 			ui.Text(glyph).Style(s.FontSize(13), s.SingleLine(true))
@@ -478,9 +482,7 @@ func (br *bgExecBridge) turnPickButton(u *UI) {
 				return s.Of(s.Background(t.BgElevated),
 					s.BorderWidth(style.Pad(1)),
 					s.BorderColor(t.BorderSecondary),
-					s.BorderStyle(s.Solid),
-					s.Shadow(s.BoxShadow{Y: 8, Blur: 24,
-						Color: s.Hex("#000000").Alpha(0.18)}))
+					s.BorderStyle(s.Solid))
 			}),
 		)
 		panel.Children(func() {

@@ -206,7 +206,7 @@ func (br *composerBridge) taskLockedRetained(u *UI) {
 		s.Padding(style.Pad(space10, spaceXL)),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
-			return s.Of(s.Radius(t.BorderRadius), s.Background(t.PrimaryBg))
+			return s.Of(s.Radius(t.BorderRadius), s.Background(t.FillTertiary))
 		}),
 	).Children(func() {
 		ui.Icon(lucide.ListChecks()).Style(
@@ -287,7 +287,7 @@ func (br *composerBridge) contextHintRetained(u *UI) {
 			s.Align(s.Center), s.Radius(design.RadiusDialog),
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
-				return s.Of(s.Background(t.PrimaryFillQuaternary),
+				return s.Of(s.Background(t.FillTertiary),
 					s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 					s.BorderStyle(s.Solid))
 			}),
@@ -348,7 +348,7 @@ func (br *composerBridge) routeChipRetained(u *UI, tk *ui.Signal[*theme.Tokens])
 			s.Radius(design.RadiusDialog),
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
-				return s.Of(s.Background(t.PrimaryFillQuaternary),
+				return s.Of(s.Background(t.FillTertiary),
 					s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 					s.BorderStyle(s.Solid))
 			})).Children(func() {
@@ -687,7 +687,7 @@ func (br *composerBridge) composerCardRetained(u *UI,
 				}).
 				Label(func() string { return "给 " + br.snap().Assistant + " 发消息" }).
 				Style(
-					s.Padding(style.Pad(0)), s.FontSize(15), s.LineHeight(1.55),
+					s.Padding(style.Pad(0)), s.FontSize(14), s.LineHeight(1.55),
 					s.Grow(1), s.MinWidth(0),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }),
 				)
@@ -716,7 +716,7 @@ func (br *composerBridge) composerCardRetained(u *UI,
 			ui.Row().Style(s.Gap(space10), s.Align(s.Center)).Children(func() {
 				// 上下文唯一展示处:框内右下与发送提示同一行小字。
 				ui.Text(func() string { return br.snap().Hint }).Style(
-					s.FontSize(11), s.SingleLine(true),
+					s.FontSize(12), s.SingleLine(true),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextQuaternary }))
 				br.sendAreaRetained(u, tk)
 			})
@@ -742,7 +742,7 @@ func (br *composerBridge) attachButtonRetained(u *UI, tk *ui.Signal[*theme.Token
 				br.inv()
 			}
 		}).Style(
-			s.MinHeight(26), s.PaddingX(spaceLG), s.Radius(6),
+			s.MinHeight(28), s.PaddingX(spaceLG), s.Radius(6),
 			s.NoShrink(true), s.Direction(s.Horizontal),
 			s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorPointer),

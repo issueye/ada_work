@@ -193,11 +193,11 @@ func (br *statusCardsBridge) floatView(u *UI) {
 	})
 }
 
-// floatCardShell 是宿主兜底浮卡外壳:白底发丝边框+浮窗
-// 阴影,圆角 8(浮窗同此前口径略大于 6)。
+// floatCardShell 是宿主兜底浮卡外壳:抬升面+发丝边框,
+// 圆角 6、零阴影(设计稿 v2)。
 func floatCardShell(tk *ui.Signal[*theme.Tokens], children func()) {
 	ui.Column().Style(
-		s.Width(s.Fill), s.Justify(s.Start), s.Radius(8),
+		s.Width(s.Fill), s.Justify(s.Start), s.Radius(6),
 		s.Overflow(s.Clip),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
@@ -205,9 +205,7 @@ func floatCardShell(tk *ui.Signal[*theme.Tokens], children func()) {
 				s.Background(t.BgElevated), s.TextColor(t.Text),
 				s.BorderWidth(style.Pad(1)),
 				s.BorderColor(t.BorderSecondary),
-				s.BorderStyle(s.Solid),
-				s.Shadow(s.BoxShadow{Y: 6, Blur: 20,
-					Color: s.Hex("#000000").Alpha(0.14)}))
+				s.BorderStyle(s.Solid))
 		}),
 	).Children(children)
 }

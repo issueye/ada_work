@@ -947,7 +947,7 @@ func (br *transcriptBridge) reasoningCardRetained(u *UI, row messageSnap, part p
 				s.Padding(style.Pad(spaceLG, space10, space10, space10)),
 				s.Opacity(0.85), s.Radius(6),
 				s.Dynamic(func() s.Attr {
-					return s.Background(tk.Get().PrimaryFillQuaternary)
+					return s.Background(tk.Get().FillTertiary)
 				}),
 				s.Justify(s.Start)).Children(func() {
 				if part.StreamTail {
@@ -997,7 +997,7 @@ func (br *transcriptBridge) contextInjectionRetained(u *UI, row messageSnap, par
 		if part.Open {
 			ui.Column().Style(s.Width(s.Fill), s.Radius(6),
 				s.Dynamic(func() s.Attr {
-					return s.Background(tk.Get().PrimaryFillQuaternary)
+					return s.Background(tk.Get().FillTertiary)
 				}),
 				s.Justify(s.Start)).Children(func() {
 				ui.ScrollView().Style(s.MaxHeight(320), s.Width(s.Fill),

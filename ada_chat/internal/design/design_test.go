@@ -36,6 +36,21 @@ func TestAccessibleTokenContrast(t *testing.T) {
 		want float64
 	}{
 		{"light tertiary/page", light, light.TextTertiary, light.BgLayout, 4.5},
+		// 四级文字(设计稿 v2 #6E6E76/#9BA0A8)落在真实小字上,
+		// 对主区与侧栏底都必须 ≥4.5:1(旧 #9B9BA2 只有 2.76:1)。
+		{"light quaternary/panel", light, light.TextQuaternary, light.BgContainer, 4.5},
+		{"light quaternary/page", light, light.TextQuaternary, light.BgLayout, 4.5},
+		{"dark quaternary/panel", dark, dark.TextQuaternary, dark.BgContainer, 4.5},
+		{"dark quaternary/page", dark, dark.TextQuaternary, dark.BgLayout, 4.5},
+		{"dark quaternary/secondary", dark, dark.TextQuaternary, dark.BgContainerSecondary, 4.5},
+		{"dark quaternary/elevated", dark, dark.TextQuaternary, dark.BgElevated, 4.5},
+		// hover/选中中性灰上的次级/三级文字仍 ≥4.5:1。
+		{"light tertiary/hover", light, light.TextTertiary, light.FillTertiary, 4.5},
+		{"light tertiary/selected", light, light.TextTertiary, light.FillSecondary, 4.5},
+		{"light text/selected", light, light.Text, light.FillSecondary, 4.5},
+		{"dark tertiary/hover", dark, dark.TextTertiary, dark.FillTertiary, 4.5},
+		{"dark tertiary/selected", dark, dark.TextTertiary, dark.FillSecondary, 4.5},
+		{"dark quaternary/selected", dark, dark.TextQuaternary, dark.FillSecondary, 4.5},
 		{"light tertiary/panel", light, light.TextTertiary, light.BgContainer, 4.5},
 		{"light placeholder/panel", light, light.TextPlaceholder, light.BgContainer, 4.5},
 		{"light error/panel", light, light.Error, light.BgContainer, 4.5},
@@ -175,9 +190,11 @@ func TestPlainGrayIsTheDefaultAppearance(t *testing.T) {
 	}
 	want := map[bool]map[string]string{
 		false: {"side": "#f5f5f6", "main": "#ffffff", "border": "#e4e4e7",
-			"text": "#1b1b1e", "sec": "#62626a", "ter": "#9b9ba2", "accent": "#5e6ad2"},
+			"hover": "#ececee", "selected": "#e2e2e6",
+			"text": "#1b1b1e", "sec": "#62626a", "ter": "#6e6e76", "accent": "#5e6ad2"},
 		true: {"side": "#16171a", "main": "#111214", "border": "#28292e",
-			"text": "#d7d9de", "sec": "#a7abb3", "ter": "#7d828c", "accent": "#828fff"},
+			"hover": "#22242a", "selected": "#2a2c33",
+			"text": "#d7d9de", "sec": "#a7abb3", "ter": "#9ba0a8", "accent": "#828fff"},
 	}
 	for _, dark := range []bool{false, true} {
 		tk := Config().Tokens(dark)
@@ -185,6 +202,7 @@ func TestPlainGrayIsTheDefaultAppearance(t *testing.T) {
 			"side": hexOf(tk.BgLayout), "main": hexOf(tk.BgContainer),
 			"border": hexOf(tk.Border), "text": hexOf(tk.Text),
 			"sec": hexOf(tk.TextSecondary), "ter": hexOf(tk.TextQuaternary),
+			"hover": hexOf(HoverSurface(tk)), "selected": hexOf(SelectedSurface(tk)),
 			"accent": hexOf(tk.Primary),
 		}
 		for k, v := range want[dark] {

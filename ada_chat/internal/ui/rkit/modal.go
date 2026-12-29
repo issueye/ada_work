@@ -70,7 +70,7 @@ func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
 			}
 			attrs := []s.Attr{
 				s.Width(width), s.MaxWidth(s.Percent(100)),
-				s.Padding(20), s.Gap(14), s.Radius(12),
+				s.Padding(20), s.Gap(14), s.Radius(6),
 				s.Background(t.BgLayout), s.TextColor(t.Text),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid),

@@ -580,7 +580,7 @@ func textActionRetained(tk *ui.Signal[*theme.Tokens], label string,
 		el.OnClick(onClick)
 	}
 	el.Style(
-		s.MinHeight(24), s.PaddingX(spaceMD), s.Radius(6),
+		s.MinHeight(28), s.PaddingX(spaceMD), s.Radius(6),
 		s.NoShrink(true), s.Direction(s.Horizontal),
 		s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
@@ -590,7 +590,7 @@ func textActionRetained(tk *ui.Signal[*theme.Tokens], label string,
 				return s.TextColor(t.TextQuaternary)
 			}
 			return s.Of(s.TextColor(t.TextSecondary),
-				s.Hover(s.Background(t.PrimaryFillQuaternary)))
+				s.Hover(s.Background(t.FillTertiary)))
 		}),
 	).Children(func() {
 		ui.Text(label).Style(s.FontSize(fontCaption), s.SingleLine(true))
@@ -617,7 +617,7 @@ func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
 			badge = string([]rune(badge)[:4])
 		}
 		ui.Box().Style(
-			s.Width(30), s.Height(30), s.Radius(6), s.NoShrink(true),
+			s.MinWidth(30), s.Height(30), s.PaddingX(4), s.Radius(6), s.NoShrink(true),
 			s.Direction(s.Horizontal), s.Align(s.Center),
 			s.Justify(s.Center),
 			s.Dynamic(func() s.Attr {
@@ -629,7 +629,7 @@ func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
 					s.TextColor(t.TextTertiary))
 			}),
 		).Children(func() {
-			ui.Text(badge).Style(s.FontSize(9), s.SingleLine(true))
+			ui.Text(badge).Style(s.FontSize(12), s.SingleLine(true))
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceXS),
 			s.Justify(s.Start)).Children(func() {

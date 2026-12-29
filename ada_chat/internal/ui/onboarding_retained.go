@@ -119,7 +119,7 @@ func (br *onboardBridge) stepper() {
 		s.Radius(design.RadiusCard),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
-			return s.Of(s.Background(t.PrimaryFillQuaternary),
+			return s.Of(s.Background(t.FillTertiary),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid))
 		}),

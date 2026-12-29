@@ -903,13 +903,32 @@ func (s *session) mountText(props *engine.Object, propsVal, childrenVal engine.V
 	return s.wrapElement(el), nil
 }
 
+// primaryButtonAttr 是插件 PrimaryButton 的宿主同口径外观:
+// 中性实心(solid/solidHover/solidActive/solidText 令牌,与宿主
+// rkit BtnPrimary 的 BgSolid 组一致),不再直通 mygo 原生
+// PrimaryButton 的强调色实心。令牌经主题信号动态解析,皮肤/
+// 明暗切换跟随;无宿主令牌时回退 Palette.Inverse 组。
+func (s *session) primaryButtonAttr() style.Attr {
+	return style.Dynamic(func() style.Attr {
+		solid, _ := s.app.resolveSemanticColor("solid")
+		hover, _ := s.app.resolveSemanticColor("solid-hover")
+		active, _ := s.app.resolveSemanticColor("solid-active")
+		fg, _ := s.app.resolveSemanticColor("solid-text")
+		return style.Of(
+			style.Background(solid), style.TextColor(fg),
+			style.BorderWidth(0),
+			style.Hover(style.Background(hover)),
+			style.Pressed(style.Background(active)),
+		)
+	})
+}
+
 func (s *session) mountButton(primary bool, props *engine.Object, propsVal, childrenVal engine.Value) (engine.Value, error) {
+	// PrimaryButton 与普通 Button 同走原生 Button 骨架,主操作
+	// 外观由 primaryButtonAttr 覆盖(见上);插件自己的 class/
+	// style 在 applyCommonProps 里后应用,仍可覆盖。
 	makeBtnStatic := ui.Button[string]
 	makeBtnDyn := ui.Button[func() string]
-	if primary {
-		makeBtnStatic = ui.PrimaryButton[string]
-		makeBtnDyn = ui.PrimaryButton[func() string]
-	}
 
 	var el ui.Element
 	// Check if children are rich elements (a mount callback that produces elements)
@@ -936,6 +955,9 @@ func (s *session) mountButton(primary bool, props *engine.Object, propsVal, chil
 		el = makeBtnStatic(valueToString(s.r, childrenVal))
 	}
 
+	if primary {
+		el.Style(s.primaryButtonAttr())
+	}
 	s.applyCommonProps(el, props, propsVal)
 	return s.wrapElement(el), nil
 }

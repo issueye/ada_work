@@ -211,7 +211,7 @@ func processRowRetained(tk *ui.Signal[*theme.Tokens], label string,
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			return s.Hover(s.Of(
-				s.Background(t.PrimaryFillQuaternary),
+				s.Background(t.FillTertiary),
 				s.Radius(t.BorderRadiusSM)))
 		}),
 	).Children(func() {
@@ -338,7 +338,7 @@ func (br *transcriptBridge) toolPanelRetained(u *UI, msgID int, snap toolSnap) {
 	tk := br.Tk
 	ui.Column().Style(s.Width(s.Fill),
 		s.Dynamic(func() s.Attr {
-			return s.Of(s.Background(tk.Get().PrimaryFillQuaternary),
+			return s.Of(s.Background(tk.Get().FillTertiary),
 				s.Radius(6))
 		})).Children(func() {
 		// 内容限高并在内部滚动:工具结果可能是整页 HTML,
@@ -409,13 +409,13 @@ func sectionLabelRetained(tk *ui.Signal[*theme.Tokens], label string) {
 // 无边框/填充两档,右下复制钮,文本可选择折行。
 func codeBlockRetained(br *transcriptBridge, src string, borderless bool) {
 	tk := br.Tk
-	ui.Column().Style(s.Radius(8), s.Overflow(s.Clip), s.Width(s.Fill),
+	ui.Column().Style(s.Radius(6), s.Overflow(s.Clip), s.Width(s.Fill),
 		s.Dynamic(func() s.Attr {
 			if borderless {
 				return s.Of()
 			}
 			t := tk.Get()
-			return s.Of(s.Background(t.PrimaryFillQuaternary),
+			return s.Of(s.Background(t.FillTertiary),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid))
 		})).Children(func() {
@@ -430,13 +430,13 @@ func codeBlockRetained(br *transcriptBridge, src string, borderless bool) {
 				if br.hostCtx != nil {
 					br.hostCtx.WriteClipboard(src)
 				}
-			}).Style(s.Height(24), s.PaddingX(spaceLG), s.Radius(4),
+			}).Style(s.Height(28), s.PaddingX(spaceLG), s.Radius(4),
 				s.Direction(s.Horizontal), s.Align(s.Center),
 				s.Justify(s.Center), s.Cursor(s.CursorPointer),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.TextSecondary
 				})).Children(func() {
-				ui.Text("复制").Style(s.FontSize(11))
+				ui.Text("复制").Style(s.FontSize(12))
 			})
 		})
 	})

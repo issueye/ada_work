@@ -346,7 +346,7 @@ func (br *settingsBridge) navRows(u *UI) {
 		return rows
 	}, func(r navRow) string { return r.Key }, func(r navRow) {
 		if r.Section != "" {
-			ui.Text(r.Section).Style(s.FontSize(11),
+			ui.Text(r.Section).Style(s.FontSize(12),
 				s.FontWeight(s.Weight(600)), s.PaddingX(8), s.PaddingY(4),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			return
@@ -368,11 +368,11 @@ func (br *settingsBridge) navRows(u *UI) {
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
 				if r.Selected {
-					return s.Of(s.Background(t.PrimaryBg),
+					return s.Of(s.Background(t.FillSecondary),
 						s.TextColor(t.Text))
 				}
 				return s.Of(s.TextColor(t.TextSecondary),
-					s.Hover(s.Background(t.PrimaryFillQuaternary)))
+					s.Hover(s.Background(t.FillTertiary)))
 			}),
 		).Children(func() {
 			ui.Icon(settingsCatIcon(r.Icon)).Style(

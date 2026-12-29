@@ -40,12 +40,28 @@ func rowToneColor(t *theme.Tokens, tone int) s.Color {
 	return t.TextTertiary
 }
 
-// rowDot 是行首状态点(6px 圆)。
+// rowToneLabel 是状态点色调的文字等价:状态不只靠颜色传达。
+func rowToneLabel(tone int) string {
+	switch tone {
+	case rowTonePrimary:
+		return "状态：进行中"
+	case rowToneError:
+		return "状态：异常"
+	case rowToneAmber:
+		return "状态：等待"
+	case rowToneSuccess:
+		return "状态：完成"
+	}
+	return "状态：空闲"
+}
+
+// rowDot 是行首状态点(6px 圆),带文字等价(tooltip/无障碍名)。
 func rowDot(tk *ui.Signal[*theme.Tokens], tone int) {
-	ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true),
-		s.Dynamic(func() s.Attr {
-			return s.Background(rowToneColor(tk.Get(), tone))
-		}))
+	ui.Box().Label(rowToneLabel(tone)).Tooltip(rowToneLabel(tone)).
+		Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true),
+			s.Dynamic(func() s.Attr {
+				return s.Background(rowToneColor(tk.Get(), tone))
+			}))
 }
 
 // taskNodeSnap 是任务图节点一行:点+id+名称,右 meta 状态·
@@ -216,7 +232,7 @@ func textAction(tk *ui.Signal[*theme.Tokens], label, text string,
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			return s.Of(s.TextColor(t.TextTertiary),
-				s.Hover(s.Background(t.PrimaryFillQuaternary)))
+				s.Hover(s.Background(t.FillTertiary)))
 		}),
 	).Children(func() {
 		ui.Text(text).Style(s.FontSize(fontCaption), s.SingleLine(true))
@@ -240,7 +256,7 @@ func foldRow(tk *ui.Signal[*theme.Tokens], title, summary string,
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			return s.Hover(s.Of(
-				s.Background(t.PrimaryFillQuaternary), s.Radius(6)))
+				s.Background(t.FillTertiary), s.Radius(6)))
 		}),
 	).Children(func() {
 		ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
@@ -422,7 +438,7 @@ func textActionBound(tk *ui.Signal[*theme.Tokens], label string,
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
 				return s.Of(s.TextColor(t.TextTertiary),
-					s.Hover(s.Background(t.PrimaryFillQuaternary)))
+					s.Hover(s.Background(t.FillTertiary)))
 			}),
 		).Children(func() {
 			ui.Text(text).Style(s.FontSize(fontCaption),
@@ -445,7 +461,7 @@ func foldRowBound(tk *ui.Signal[*theme.Tokens], label string,
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			return s.Hover(s.Of(
-				s.Background(t.PrimaryFillQuaternary), s.Radius(6)))
+				s.Background(t.FillTertiary), s.Radius(6)))
 		}),
 	).Children(func() {
 		ui.Text(title).Style(s.FontSize(13),

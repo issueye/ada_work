@@ -461,7 +461,7 @@ func (br *chatShellBridge) scrollToEndRetained(u *UI, tk *ui.Signal[*theme.Token
 				return s.Of(s.Background(t.BgElevated),
 					s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 					s.BorderStyle(s.Solid), s.TextColor(t.TextSecondary),
-					s.Hover(s.Background(t.PrimaryBg)))
+					s.Hover(s.Background(t.FillTertiary)))
 			}),
 		).Children(func() {
 			ui.Icon(lucide.ChevronDown()).Style(
@@ -746,7 +746,7 @@ func (br *chatShellBridge) workbenchSegRetained(u *UI,
 					u.workbenchRaw = seg.raw
 					br.inv()
 				}).Style(
-				s.MinHeight(24), s.PaddingX(spaceLG), s.Radius(5),
+				s.MinHeight(28), s.PaddingX(spaceLG), s.Radius(5),
 				s.NoShrink(true), s.Direction(s.Horizontal),
 				s.Align(s.Center), s.Justify(s.Center),
 				s.Cursor(s.CursorPointer),
@@ -817,6 +817,6 @@ func (br *chatShellBridge) workbenchContentRetained(u *UI,
 		return
 	}
 	ui.Text(cur.Content).Style(
-		s.FontSize(12.5), s.LineHeight(1.55),
+		s.FontSize(13), s.LineHeight(1.55),
 		rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 }

@@ -27,7 +27,7 @@ type botGlyph struct {
 }
 
 var botGlyphs = []botGlyph{
-	{"bot", "机器人", "#7858f9", lucide.Bot},
+	{"bot", "机器人", "#5e6ad2", lucide.Bot}, // 默认身份色=靛蓝(设计稿 v2)
 	{"sparkles", "灵感", "#eb2f96", lucide.Sparkles},
 	{"brain", "思考", "#1677ff", lucide.Brain},
 	{"code", "代码", "#13c2c2", lucide.Code},
@@ -43,7 +43,8 @@ var botGlyphs = []botGlyph{
 // 近黑灰在暗色下只有 1.7:1。旧值作为持久化数据继续保留,渲染时按当前主题取变体。
 var botAccentThemes = func() map[string][2]string {
 	pairs := []struct{ base, light, dark string }{
-		{"#7858f9", "#6941C6", "#A48AFB"}, // 紫
+		{"#5e6ad2", "#4653B8", "#9AA5FF"}, // 靛蓝(默认机器人)
+		{"#7858f9", "#6941C6", "#A48AFB"}, // 紫(存量机器人自定义色,不迁移)
 		{"#eb2f96", "#C11574", "#F670C7"}, // 粉
 		{"#1677ff", "#175CD3", "#53B1FD"}, // 蓝
 		{"#13c2c2", "#0E7090", "#67E3F9"}, // 青
@@ -222,6 +223,8 @@ func botTooltip(a *app.App, b *app.Bot, waiting []string, thinking string) strin
 	return b.Name + "\n" + b.Workspace + "\n" + state
 }
 
+// botStateLabel 是机器人状态的文字等价(状态点 tooltip/无障碍名
+// 与机器人 tooltip 共用):状态不能只靠颜色传达。
 func botStateLabel(s app.BotState) string {
 	switch s {
 	case app.BotStarting:

@@ -248,7 +248,7 @@ func (br *pluginListBridge) header(u *UI) {
 		ui.Icon(lucide.Puzzle()).Style(s.Width(16), s.Height(16),
 			br.fg(func(tk *theme.Tokens) s.Color { return tk.TextSecondary }))
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
-			ui.Text("插件列表").Style(s.FontSize(15), s.FontWeight(s.Weight(600)),
+			ui.Text("插件列表").Style(s.FontSize(16), s.FontWeight(s.Weight(600)),
 				s.SingleLine(true), br.fg(func(tk *theme.Tokens) s.Color { return tk.Text }))
 			ui.Text(func() string {
 				if snap := br.Snap.Get(); snap != nil {
@@ -274,11 +274,11 @@ func (br *pluginListBridge) header(u *UI) {
 func (br *pluginListBridge) hintButton() {
 	hint := "等级按当前机器人四层目录（全局/编排/项目/机器人）扫描判定，未命中的机器人插件按内置标；全局开关是所有机器人的默认，机器人覆盖只对当前机器人、重启进程后生效。"
 	ui.ButtonBase().Label("查看说明").Tooltip(hint).Style(
-		s.Width(18), s.Height(18), s.Radius(9), s.NoShrink(true),
+		s.Width(28), s.Height(28), s.Radius(6), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
-			return s.Hover(s.Background(br.Tk.Get().PrimaryFillQuaternary))
+			return s.Hover(s.Background(br.Tk.Get().FillTertiary))
 		}),
 	).Children(func() {
 		ui.Icon(lucide.CircleAlert()).Style(s.Width(14), s.Height(14),
@@ -584,7 +584,7 @@ func (br *pluginListBridge) table(u *UI) {
 	})
 }
 
-// row 是一张插件卡片:从插件面板进入的行用强调淡底+描边标出。
+// row 是一张插件卡片:从插件面板进入的行用中性灰底+主色描边标出。
 func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 	br.rowBuilds++
 	r := *item.Row
@@ -595,7 +595,7 @@ func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 			tk := br.Tk.Get()
 			bg, border := tk.BgContainer, tk.BorderSecondary
 			if item.Focused {
-				bg, border = tk.PrimaryBg, tk.PrimaryText
+				bg, border = tk.FillTertiary, tk.PrimaryText
 			}
 			return s.Of(s.Background(bg),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(border), s.BorderStyle(s.Solid))

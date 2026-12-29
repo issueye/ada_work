@@ -4,7 +4,7 @@
 // 对应件、每页自绘按钮/标签。本包把按钮、标签、返回键、图标键、
 // 输入框、胶囊筛选、卡片与桥(快照+令牌信号)收成共享件,逐页重写
 // 只写页面结构与快照折算。几何/颜色口径与 kit/onevra 原件一致
-// (按钮高 28/圆角 6、标签高 20/字号 11、输入高 32),悬停/按下走
+// (按钮高 28/圆角 6、标签高 22/字号 12、输入高 32),悬停/按下走
 // s.Hover/s.Pressed 状态属性,不轮询。
 //
 // 主题:所有件收令牌信号,样式经 s.Dynamic 读它;换肤/明暗只重跑
@@ -75,7 +75,7 @@ func Fg(tk *ui.Signal[*theme.Tokens], pick func(*theme.Tokens) s.Color) s.Attr {
 }
 
 // Card 是整页列表的统一卡片面:容器底+发丝边+圆角 6,无阴影。
-// focused 时强调淡底+主色描边(从别处定位进入的行)。
+// focused 时中性灰底+主色描边(从别处定位进入的行,描边是小信号)。
 func Card(tk *ui.Signal[*theme.Tokens], focused bool, gap float32, children func()) {
 	ui.Column().Style(
 		s.Gap(gap), s.Padding(style.Pad(design.SpaceXL, design.Space2XL)),
@@ -84,7 +84,7 @@ func Card(tk *ui.Signal[*theme.Tokens], focused bool, gap float32, children func
 			t := tk.Get()
 			bg, border := t.BgContainer, t.BorderSecondary
 			if focused {
-				bg, border = t.PrimaryBg, t.PrimaryText
+				bg, border = t.FillTertiary, t.PrimaryText
 			}
 			return s.Of(s.Background(bg),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(border), s.BorderStyle(s.Solid))
@@ -174,14 +174,14 @@ func ButtonEx(tk *ui.Signal[*theme.Tokens], label, aria string, variant BtnVaria
 			case BtnGhost:
 				return s.Of(
 					s.TextColor(t.TextSecondary),
-					s.Hover(s.Background(t.PrimaryFillQuaternary), s.TextColor(t.Text)),
+					s.Hover(s.Background(t.FillTertiary), s.TextColor(t.Text)),
 				)
 			default:
 				return s.Of(
 					s.Background(t.BgLayout), s.TextColor(t.Text),
 					s.BorderWidth(style.Pad(1)), s.BorderColor(design.ControlBorder(t)),
 					s.BorderStyle(s.Solid),
-					s.Hover(s.Background(t.PrimaryFillQuaternary)),
+					s.Hover(s.Background(t.FillTertiary)),
 				)
 			}
 		}),
@@ -190,8 +190,8 @@ func ButtonEx(tk *ui.Signal[*theme.Tokens], label, aria string, variant BtnVaria
 	})
 }
 
-// BackButton 是整页页头的「返回对话」键(主色淡底+描边,口径同
-// kit.BackButton)。
+// BackButton 是整页页头的「返回对话」键(中性描边键,设计稿 v2:
+// hover/按下走中性灰,不再主色淡底)。
 func BackButton(tk *ui.Signal[*theme.Tokens], label string, onClick func()) {
 	ui.ButtonBase().Label(label).OnClick(onClick).Style(
 		s.Height(28), s.PaddingX(design.Space10), s.Gap(design.SpaceMD), s.NoShrink(true),
@@ -201,16 +201,16 @@ func BackButton(tk *ui.Signal[*theme.Tokens], label string, onClick func()) {
 			t := tk.Get()
 			return s.Of(
 				s.Radius(t.BorderRadius),
-				s.Background(t.PrimaryBg),
-				s.BorderWidth(style.Pad(1)), s.BorderColor(t.PrimaryBorder),
+				s.Background(t.BgLayout),
+				s.BorderWidth(style.Pad(1)), s.BorderColor(design.ControlBorder(t)),
 				s.BorderStyle(s.Solid),
-				s.Hover(s.Background(t.PrimaryBgHover), s.BorderColor(t.PrimaryBorderHover)),
-				s.Pressed(s.Background(t.PrimaryBgHover), s.BorderColor(t.PrimaryBorderHover)),
+				s.Hover(s.Background(t.FillTertiary), s.BorderColor(design.ControlBorderHover(t))),
+				s.Pressed(s.Background(t.FillSecondary)),
 			)
 		}),
 	).Children(func() {
 		ui.Icon(lucide.ArrowLeft()).Style(s.Width(14), s.Height(14), s.NoShrink(true),
-			Fg(tk, func(t *theme.Tokens) s.Color { return t.PrimaryText }))
+			Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 		ui.Text(label).Style(s.FontSize(design.FontLabel), s.FontWeight(s.Weight(600)),
 			s.SingleLine(true), Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 	})
@@ -235,7 +235,7 @@ func IconButtonEl(tk *ui.Signal[*theme.Tokens], icon *ui.SVG, label string, dang
 					s.Hover(s.Background(t.ErrorBg), s.TextColor(t.Error)))
 			}
 			return s.Of(s.TextColor(t.TextSecondary),
-				s.Hover(s.Background(t.PrimaryFillQuaternary), s.TextColor(t.Text)))
+				s.Hover(s.Background(t.FillTertiary), s.TextColor(t.Text)))
 		}),
 	).Children(func() {
 		ui.Icon(icon).Style(s.Width(15), s.Height(15), s.NoShrink(true))
@@ -254,15 +254,15 @@ const (
 )
 
 // Tag 是 kit.Tag 的 retained 对应件(onevra Badge 几何/色口径)。
-// 悬停/标签底走 PrimaryFillQuaternary/PrimaryBg 轴,不用中性填充族
-// (背景配色守卫口径)。
+// 中性标签底走 hover 灰 FillTertiary(设计稿 v2),语义色调走
+// 各自淡底。
 func Tag(tk *ui.Signal[*theme.Tokens], label string, tone TagTone) {
 	ui.Row().Style(
-		s.Align(s.Center), s.Gap(4), s.PaddingX(6), s.Height(20), s.Radius(4),
+		s.Align(s.Center), s.Gap(4), s.PaddingX(6), s.Height(22), s.Radius(4),
 		s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
-			fg, bg := t.TextSecondary, t.PrimaryFillQuaternary
+			fg, bg := t.TextSecondary, t.FillTertiary
 			switch tone {
 			case TagDanger:
 				fg, bg = t.ErrorText, t.ErrorBg
@@ -276,7 +276,7 @@ func Tag(tk *ui.Signal[*theme.Tokens], label string, tone TagTone) {
 			return s.Of(s.Background(bg), s.TextColor(fg))
 		}),
 	).Children(func() {
-		ui.Text(label).Style(s.FontSize(11), s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(12), s.SingleLine(true))
 	})
 }
 

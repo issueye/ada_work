@@ -80,7 +80,7 @@ func (br *settingsBridge) skinControl(u *UI) {
 							s.BorderWidth(style.Pad(width)),
 							s.BorderColor(edge), s.BorderStyle(s.Solid),
 							s.Hover(s.BorderColor(t.PrimaryText),
-								s.Background(t.PrimaryFillQuaternary)))
+								s.Background(t.FillTertiary)))
 					}),
 				).Children(func() {
 					// 顶部色纸:真实的包背景、卡片小样、墨色竖线与强调色。

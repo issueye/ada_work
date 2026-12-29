@@ -34,7 +34,7 @@ func PluginWindowOptions(v *UI, title, owner string) mygo.WindowOptions {
 		MinWidth:        720,
 		MinHeight:       480,
 		StateKey:        "ada-chat-plugin-window-" + owner,
-		BackgroundColor: "light-dark(#fcfbf9, #211f1c)",
+		BackgroundColor: "light-dark(#f5f5f6, #16171a)", // 与 BgLayout 同值,切换不闪暖色
 		Content:         hostui.View(v.Root()),
 	}
 }

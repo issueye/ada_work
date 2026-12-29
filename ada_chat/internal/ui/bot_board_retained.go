@@ -336,7 +336,7 @@ func (br *boardBridge) view(u *UI) {
 						return "看板 · " + snap.BotName
 					}
 					return "看板"
-				}).Style(s.FontSize(15), s.FontWeight(s.Weight(600)), s.SingleLine(true),
+				}).Style(s.FontSize(16), s.FontWeight(s.Weight(600)), s.SingleLine(true),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 				ui.Text(func() string {
 					if snap := br.Snap.Get(); snap != nil {
@@ -494,7 +494,7 @@ func (br *boardBridge) chips(u *UI) {
 					return s.Of(s.Background(t.BgContainer),
 						s.BorderWidth(style.Pad(1)), s.BorderColor(border),
 						s.BorderStyle(s.Solid),
-						s.Hover(s.Background(t.PrimaryFillQuaternary)))
+						s.Hover(s.Background(t.FillTertiary)))
 				}),
 			).Children(func() {
 				br.dot(ch.Dot, 6)
@@ -771,7 +771,7 @@ func (br *boardBridge) compactRows(u *UI, snap *boardSnapshot) {
 				return s.Of(s.Background(t.BgContainer),
 					s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 					s.BorderStyle(s.Solid),
-					s.Hover(s.Background(t.PrimaryFillQuaternary)))
+					s.Hover(s.Background(t.FillTertiary)))
 			}),
 		).Children(func() {
 			ui.Text(label).Style(s.FontSize(fontLabel), s.SingleLine(true),
