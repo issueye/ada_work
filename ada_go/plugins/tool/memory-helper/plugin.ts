@@ -14,6 +14,9 @@ import { invoke } from "ada:host"
 import { current } from "ada:session"
 import { appendSystemSection, hasSystemSection } from "ada:prompt"
 import { errText, ok, fail, clipRunes } from "ada:tool"
+// llm/request 优先级:登记表 seam/llm RequestPriorities 的 memory-helper 条目
+// (单一登记处,值由 catalog 守卫测试对账,不要在本文件改数)。
+const LLM_REQUEST_PRIORITY = 120
 
 const MARK = "【长期记忆】"
 const EVENT_UPDATE = "control/update"
@@ -144,7 +147,7 @@ export function apply(ctx: Ctx, config?: Config): void {
       recallWarned = true
       ctx.log(msg)
     }
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoRecall(s, ctx, req, next, warnOnce), { priority: 120, mode: "best-effort" })
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoRecall(s, ctx, req, next, warnOnce), { priority: LLM_REQUEST_PRIORITY, mode: "best-effort" })
   }
 
   ctx.tool({

@@ -9,6 +9,9 @@
 import { caps, invoke } from "ada:host"
 import { appendSystemSection } from "ada:prompt"
 import { errText, ok, denied, fail as failed, clip } from "ada:tool"
+// llm/request 优先级:登记表 seam/llm RequestPriorities 的 bus-helper 条目
+// (单一登记处,值由 catalog 守卫测试对账,不要在本文件改数)。
+const LLM_REQUEST_PRIORITY = 260
 
 const EXTENSION = "bus"
 const EVENT_REQUEST = "llm/request"
@@ -254,7 +257,7 @@ export function apply(ctx: Ctx): void {
   ctx.log("bus-helper 装配完成(host extension=" + EXTENSION + ")")
 
   // 拉取:先让内层改写(next),再取队列并追加到请求末尾。
-  // 优先级 260 大于记忆召回(120)等内层注入:数值越大越先执行且本处理器在 next 之后注入,
+  // 优先级(登记表 bus-helper 条目)大于记忆召回等内层注入:数值越大越先执行且本处理器在 next 之后注入,
   // 所以总线段是整条请求的**最后一块**;它每轮都可能变,放最后才对前缀缓存友好。
   //
   // 这里**不在 apply 时判断扩展**:真实的控制连接可能比插件装配更晚建立;
@@ -291,7 +294,7 @@ export function apply(ctx: Ctx): void {
         // 上报是展示层能力,失败不影响注入。
       }
       return out
-    }, { priority: 260, mode: "best-effort" })
+    }, { priority: LLM_REQUEST_PRIORITY, mode: "best-effort" })
   }
 
   ctx.tool(

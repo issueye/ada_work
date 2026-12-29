@@ -28,12 +28,14 @@
 // 它是改写型策略,不是门禁:注入失败(文件不存在、被 fs 策略拒绝)只是跳过,
 // 不能让整轮对话失败;安全边界仍由 fs-sandbox / caps 等装饰器负责。
 //
-// 注入走 llm/request waterfall(优先级 200),不往 session 里写东西:
+// 注入走 llm/request waterfall(优先级见 seam/llm 登记表),不往 session 里写东西:
 // 上下文是派生数据,随文件变化而变化,不该成为会话事实。
 
 import { appendSystemSection } from "ada:prompt"
 
-const PRIORITY = 200
+// llm/request 优先级:登记表 seam/llm RequestPriorities 的 context-inject 条目
+// (单一登记处,值由 catalog 守卫测试对账,不要在本文件改数)。
+const LLM_REQUEST_PRIORITY = 200
 const CHANGED_MARK = "【工作区上下文已变更】"
 const MAX_FROZEN_SESSIONS = 128
 const DEFAULT_TITLE = "工作区上下文"
@@ -513,6 +515,6 @@ export function apply(ctx: Ctx, config?: any): void {
       }
       return next(req)
     },
-    PRIORITY,
+    LLM_REQUEST_PRIORITY,
   )
 }

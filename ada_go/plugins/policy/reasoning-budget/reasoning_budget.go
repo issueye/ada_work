@@ -216,7 +216,7 @@ func Plugin() contract.Plugin {
 				}
 			}
 			return next(input)
-		})
+		}, contract.WithPriority(llm.PriorityReasoningBudget))
 		return nil, nil
 	})
 }

@@ -9,6 +9,9 @@ import { appendSystemSection } from "ada:prompt"
 import { run, get, list, wait, cancel, takeCompleted } from "ada:jobs"
 import { current as currentSession } from "ada:session"
 import { errText, ok, fail, clip } from "ada:tool"
+// llm/request 优先级:登记表 seam/llm RequestPriorities 的 background-helper 条目
+// (单一登记处,值由 catalog 守卫测试对账,不要在本文件改数)。
+const LLM_REQUEST_PRIORITY = 150
 
 const RUN_TOOL = "background_run"
 const STATUS_TOOL = "background_status"
@@ -182,8 +185,8 @@ function renderCompleted(jobs: Job[], maxBytes: number): string {
 export function apply(ctx: Ctx, config?: Config): void {
   const s = normalizeConfig(config)
 
-  // 完成结果注入:优先级 150 包住下游、post-next 追加,每个任务只投递一次。
-  // 必须 post-next:memory-helper(120)同样 post-next 取 lastUserText 作
+  // 完成结果注入:优先级(登记表 background-helper 条目)包住下游、post-next 追加,每个任务只投递一次。
+  // 必须 post-next:memory-helper 同样 post-next 取 lastUserText 作
   // 自动召回 query,本插件若在 next 前先把完成结果追加为最后一条 user
   // 消息,召回 query 就变成后台结果文本而非用户原话(与 robot-dispatch
   // 批1 同口径)。post-next 后完成结果仍是请求最后一条消息;下游报错时
@@ -209,7 +212,7 @@ export function apply(ctx: Ctx, config?: Config): void {
         }
         return out
       },
-      { priority: 150, mode: "best-effort" },
+      { priority: LLM_REQUEST_PRIORITY, mode: "best-effort" },
     )
   }
 

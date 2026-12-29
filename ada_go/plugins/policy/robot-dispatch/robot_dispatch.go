@@ -34,15 +34,9 @@ import (
 // PolicyName 是插件 id。
 const PolicyName = "robot-dispatch"
 
-// llmRequestPriority 必须高于 memory-helper(120)：memory-helper 是
-// post-next 语义（先调 next 再取 lastUserText 作自动召回 query），本插件
-// 若在它内层（priority 更低）先把纪律追加为最后一条 user 消息，召回
-// query 就变成纪律样板文而非用户原话。本插件以更高优先级包住下游、
-// 在 next 返回后才追加（post-next），纪律仍是请求最后一条消息，但下游
-// 注入者读到的 lastUserText 仍是用户原话。低于 robot-tool-face/
-// context-inject 的 200、background-helper 的 150，不干扰工具面
-// 收窄、上下文注入与后台结果注入的既有顺序。
-const llmRequestPriority = 130
+// llm/request 优先级见 seam/llm 登记表 PriorityRobotDispatch:
+// post-next 追加纪律,必须包住 memory-helper,否则召回 query
+// 被纪律样板文污染(理由全文在登记表)。
 
 const (
 	defaultStepThreshold = 3
@@ -185,7 +179,7 @@ func shortTaskClauseTier2(facePresent bool) string {
 }
 
 // facePresentInRequest 按请求工具面判定 robot-tool-face 是否在场:
-// face 以 priority=200 在本插件(130)外层组装 Tools,机器人主轮
+// face 以登记表更高优先级在本插件外层组装 Tools,机器人主轮
 // 默认面/展开面恒含 declare_short_task;未装载时该工具不在注册表,
 // 请求里不会出现。只认工具名线形状,不依赖插件间服务。
 func facePresentInRequest(req *llm.Request) bool {
@@ -616,7 +610,7 @@ func Plugin() contract.Plugin {
 				Content: []llm.Block{{Kind: llm.BlockText, Text: text}},
 			})
 			return out, nil
-		}, contract.WithPriority(llmRequestPriority))
+		}, contract.WithPriority(llm.PriorityRobotDispatch))
 		return nil, nil
 	}).WithOptional("control")
 }

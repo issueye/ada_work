@@ -99,7 +99,7 @@
 
 - `Tools` 数组顺序在默认面跨轮稳定（首位 `declare_short_task` + 已排序默认项），
   前缀缓存特性与抽离前完全一致；声明展开那一步 `Tools` 变长是显式代价。
-- 本插件在请求组装早期裁剪 `Tools`（priority 200），因此 `tool-helper` 无需感知模式，
+- 本插件在请求组装早期裁剪 `Tools`（优先级见 `seam/llm` 登记表 `PriorityRobotToolFace`），因此 `tool-helper` 无需感知模式，
   原有「`declare_short_task` 在面且 `tool_exec` 不在面 → 不注入索引」规则原样生效。
 
 ## 7. 配置与 preset

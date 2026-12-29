@@ -73,7 +73,7 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
   派发后说明已派发即结束本轮不等计划、派发失败不下场补位、默认工具面说明与
   `declare_short_task` 展开方式，并明示当前配置的步数/时长软闸阈值（关闭对应闸时
   不写对应阈值）。工具面尾段按 `robot-tool-face` 是否在场投影（批2）：以请求
-  `Tools` 是否含 `declare_short_task` 判定（face 以 priority 200 在本插件外层
+  `Tools` 是否含 `declare_short_task` 判定（face 以登记表更高优先级在本插件外层
   组装工具面）；只停用 face 时纪律与转后台提醒明示「工具面未收窄、没有
   `declare_short_task`、不要调用不存在的工具」，短任务直做改走正文说明，
   不宣称不存在的收窄面。

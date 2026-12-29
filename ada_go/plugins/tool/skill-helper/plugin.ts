@@ -7,6 +7,9 @@
 import { list, read, write } from "ada:fs"
 import { insertSystemSection, hasSystemSection, appendSystemSection } from "ada:prompt"
 import { clipRunes } from "ada:tool"
+// llm/request 优先级:登记表 seam/llm RequestPriorities 的 skill-helper 条目
+// (单一登记处,值由 catalog 守卫测试对账,不要在本文件改数)。
+const LLM_REQUEST_PRIORITY = 100
 
 type ToolSpec = {
   name: string
@@ -528,7 +531,7 @@ export function apply(ctx: Ctx, config?: any): void {
     // 100 排在记忆(120)之后:技能清单是通用方法,记忆是本次请求的具体事实。
     // 头部注入不能 best-effort:worker 忙时被跳过会让头部忽有忽无,整段缓存全废。
     const frozen = new Map<string, string>()
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(s, ctx, frozen, req, next), { priority: 100 })
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(s, ctx, frozen, req, next), { priority: LLM_REQUEST_PRIORITY })
   }
 
   ctx.tool(

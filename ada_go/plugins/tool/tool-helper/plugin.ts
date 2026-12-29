@@ -8,6 +8,9 @@
 import { list as listTools, invoke } from "ada:tools"
 import { insertSystemSection, hasSystemSection, appendSystemSection } from "ada:prompt"
 import { errText, ok, fail, clipRunes } from "ada:tool"
+// llm/request 优先级:登记表 seam/llm RequestPriorities 的 tool-helper 条目
+// (单一登记处,值由 catalog 守卫测试对账,不要在本文件改数)。
+const LLM_REQUEST_PRIORITY = 90
 
 const FIND_TOOL = "tool_find"
 const EXEC_TOOL = "tool_exec"
@@ -251,7 +254,7 @@ export function apply(ctx: Ctx, config?: any): void {
     }
     // 头部注入不能 best-effort:worker 忙时被跳过会让头部忽有忽无,整段缓存全废。
     const frozen = new Map<string, string>()
-    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(settings, ctx, frozen, req, next), { priority: 90 })
+    ctx.waterfall("llm/request", (req: any, next: (v: any) => any) => applyAutoInject(settings, ctx, frozen, req, next), { priority: LLM_REQUEST_PRIORITY })
   }
 
   ctx.tool(

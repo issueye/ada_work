@@ -35,9 +35,7 @@ const PluginName = "robot-tool-face"
 // 展开后都在）。作为真实工具常驻注册表，非收窄会话的 schema 由本插件过滤掉。
 const DeclareToolName = "declare_short_task"
 
-// llmRequestPriority 高于 memory-helper(120)/skill-helper(100)/tool-helper(90)，
-// 确保下游插件读到的是已经收窄/展开后的 req.Tools。
-const llmRequestPriority = 200
+// llm/request 优先级见 seam/llm 登记表 PriorityRobotToolFace。
 
 const maxTrackedSessions = 1024
 
@@ -350,7 +348,7 @@ func Plugin() contract.Plugin {
 			}
 			req.Tools = out
 			return next(input)
-		}, contract.WithPriority(llmRequestPriority))
+		}, contract.WithPriority(llm.PriorityRobotToolFace))
 		return nil, nil
 	}).WithInject("tools")
 }
