@@ -847,6 +847,13 @@ type App struct {
 	// mailboxViewCache 是队列条读模型缓存（批 2）：按信箱
 	// seq+队列指纹失效，避免每帧全量折算信封历史。
 	mailboxViewCache map[int]mailboxViewCacheEntry
+	// mailboxChildLocks 是 per-child 串行消费者锁（批 4）：
+	// 同一子会话的 steer/continue/stop 指令串行 claim
+	// 消费（FIFO，stop 优先），不同 child 并行；
+	// mailboxChildMu 只护锁表本身。只在内存，重启靠信箱
+	// pending 对账后重新 pump。
+	mailboxChildMu    sync.Mutex
+	mailboxChildLocks map[string]*sync.Mutex
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。
@@ -1927,7 +1934,13 @@ func (a *App) Rename(id int, title string) {
 }
 
 // SetEngine 接上管理机器人进程的实现；nil 时机器人只停留在状态里。
-func (a *App) SetEngine(e BotEngine) { a.Engine = e }
+// SetEngine 接上引擎并 pump 子会话指令队列（批 4）：重启
+// 对账回收的 pending steer/continue/stop 在引擎就绪后自
+// 动投递，不靠队列条手动重试。
+func (a *App) SetEngine(e BotEngine) {
+	a.Engine = e
+	a.wakeSubagentMailbox()
+}
 
 // BotByID 返回一个机器人。
 func (a *App) BotByID(id int) *Bot {

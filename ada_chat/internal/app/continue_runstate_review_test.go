@@ -209,7 +209,7 @@ func TestDrawerSyncErrorRollsBackCard(t *testing.T) {
 // 3b:无回调超时收尾——卡片转 failed 可再发,不永久 running。
 func TestDrawerNoCallbackTimeoutFinalizes(t *testing.T) {
 	old := subagentContinueTimeout
-	subagentContinueTimeout = 20 * time.Millisecond
+	subagentContinueTimeout = 200 * time.Millisecond
 	defer func() { subagentContinueTimeout = old }()
 	a, _, _, card := drawerCardApp(&silentSubagentEngine{})
 	if err := a.ContinueSubagent(7, 3, "tool-1", "继续查"); err != nil {
@@ -251,8 +251,10 @@ func TestDrawerStaleRunningAndGraphLive(t *testing.T) {
 		t.Fatalf("真运行建议应勿重复派: %s", advice)
 	}
 	m.Report.Unfinished = []string{"子任务未完成"}
-	if plan := a.ContinuePlanFor(s, m); plan.Kind != ContinueBlocked {
-		t.Fatalf("真运行应挡主轮继续: %+v", plan)
+	// 批 4 互斥整删：续聊真运行不挡主轮继续入口，并发靠
+	// per-child 串行队列+消费时寻址。
+	if plan := a.ContinuePlanFor(s, m); plan.Kind == ContinueBlocked || plan.Label == "" {
+		t.Fatalf("真运行不应挡主轮继续: %+v", plan)
 	}
 }
 

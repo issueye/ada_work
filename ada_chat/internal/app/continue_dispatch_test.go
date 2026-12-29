@@ -135,7 +135,10 @@ func TestRecoverRunSharedAndDispatchFailureKeepsCheckpoint(t *testing.T) {
 	}
 }
 
-func TestDrawerContinueMutexWithMainTurn(t *testing.T) {
+// 批 4：任务弹窗续聊互斥整删——续聊真运行不阻塞主轮继
+// 续入口，主轮运行中弹窗续聊受理入队消费，同子会话另一
+// 处运行时续聊转 steer/延后串行，不再拒绝。
+func TestDrawerContinueNoMutexWithMainTurn(t *testing.T) {
 	eng := &fakeSubagentEngine{}
 	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "程序员"}}}
 	card := &ToolCall{ID: "tool-1", Name: "subagent", State: ToolFailed,
@@ -151,32 +154,41 @@ func TestDrawerContinueMutexWithMainTurn(t *testing.T) {
 	if plan := a.ContinuePlanFor(s, m); plan.Kind == ContinueBlocked {
 		t.Fatalf("永久 running 残留不应阻塞继续: %+v", plan)
 	}
-	// 弹窗续聊真运行（LiveSubagent）：主轮继续明示阻塞。
+	// 弹窗续聊真运行（LiveSubagent）：主轮继续入口不阻塞。
 	card.LiveSubagent = true
-	plan := a.ContinuePlanFor(s, m)
-	if plan.Kind != ContinueBlocked || !strings.Contains(plan.Detail, "弹窗续聊") {
-		t.Fatalf("弹窗续聊中主轮继续应阻塞明示: %+v", plan)
+	if plan := a.ContinuePlanFor(s, m); plan.Kind == ContinueBlocked || plan.Label == "" {
+		t.Fatalf("弹窗续聊中主轮继续不应阻塞: %+v", plan)
 	}
 	card.LiveSubagent = false
-	// 主轮正在生成：弹窗续聊拒绝（可能正续派同一子会话）。
+	// 主轮正在生成：弹窗续聊受理入队并消费续派，不拒绝。
 	card.State = ToolFailed
 	s.Messages = append(s.Messages,
 		&Message{ID: 4, Role: RoleUser, Text: "继续"},
 		&Message{ID: 5, Role: RoleAssistant, Streaming: true})
-	if err := a.ContinueSubagent(7, 3, "tool-1", "继续查"); err == nil ||
-		!strings.Contains(err.Error(), "主轮正在执行") {
-		t.Fatalf("主轮运行中弹窗续聊应拒绝: %v", err)
+	if err := a.ContinueSubagent(7, 3, "tool-1", "继续查"); err != nil {
+		t.Fatalf("主轮运行中弹窗续聊应受理: %v", err)
 	}
-	// 同一子会话已在新一轮卡片运行：弹窗续聊拒绝。
+	if eng.child != "child-9" || eng.text != "继续查" {
+		t.Fatalf("续聊应消费投递同一子会话: %+v", eng)
+	}
+	// 同一子会话已在新一轮卡片运行：续聊不拒绝，消费时寻
+	// 址运行中转 steer；本引擎无 steer 通道则延后排队明示，
+	// 不并发直写、不 dead 丢消息。
 	s.Messages[2].Streaming = false
 	s.Messages[2].Tools = []*ToolCall{{ID: "tool-2", Name: "subagent", State: ToolRunning, LiveSubagent: true,
 		Details: `{"subagent":{"childSessionId":"child-9","status":"running"}}`}}
-	if err := a.ContinueSubagent(7, 3, "tool-1", "继续查"); err == nil ||
-		!strings.Contains(err.Error(), "同一子会话已在另一处运行") {
-		t.Fatalf("同子会话运行中弹窗续聊应拒绝: %v", err)
+	card.State, card.LiveSubagent = ToolRunning, true
+	if err := a.ContinueSubagent(7, 3, "tool-1", "再继续查"); err != nil {
+		t.Fatalf("同子会话运行中弹窗续聊应受理排队: %v", err)
 	}
-	if eng.child != "" {
-		t.Fatalf("拒绝时不应发出续聊: %+v", eng)
+	found := false
+	for _, rec := range s.UserSent {
+		if rec.Text == "再继续查" && strings.Contains(rec.Route, "已排入") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("延后续聊气泡应明示已排入: %+v", s.UserSent)
 	}
 }
 

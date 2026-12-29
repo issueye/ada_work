@@ -78,9 +78,11 @@ type subagentCardDetails struct {
 }
 
 // ContinueSubagent 从任务弹窗继续发消息给该 subagent（批
-// 2 入队先行）：先组 continue 信封入队+投影气泡，消费者
-// deliverContinueSubagent 投递；失败信封 dead、气泡明示
-// 未送达可重试/改道，错误带 ErrUserSendDead。
+// 4 指令入队）：只组 continue 信封入子会话队列+投影气泡
+// （已排入），per-child 串行消费者消费时寻址投递（运行
+// 中转 steer 注入、已结束续派、目标不存在 dead 明示可重
+// 试/改道，错误带 ErrUserSendDead）；并发续聊靠队列串
+// 行，弹窗互斥已整删，主轮运行中也可受理排队。
 func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -98,12 +100,16 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 	return sub.err
 }
 
-// deliverContinueSubagent 是续聊消费者投递:子会话上下文
-// 保留、档案范围由 agent 进程按落盘记录续跑。发送与完成
-// 都回写父消息的工具卡片(details transcript+状态),弹窗
-// 实时可见；成功后重建父轮次汇报（批 D），失败保留原汇
-// 报口径。onRead 在续聊回复到达时回调（routeNote 已读）。
-// 气泡/信封由消费者收尾，本函数不落发送记录。
+// deliverContinueSubagent 是 per-child 消费者内部续派投
+// 递（批 4，发送点不再直连）:子会话上下文保留、档案范
+// 围由 agent 进程按落盘记录续跑。发送与完成都回写父消
+// 息的工具卡片(details transcript+状态),弹窗实时可见；
+// 成功后重建父轮次汇报（批 D），失败保留原汇报口径。
+// onRead 在续聊回复到达时回调（routeNote 已读）。气泡/
+// 信封由消费者收尾，本函数不落发送记录。弹窗续聊互斥
+// （主轮运行/同 child 另一处运行拒绝）已整删：并发靠
+// per-child 串行队列+消费时寻址（运行中转 steer/延后），
+// 本函数只保留真运行防并发直写的终态守卫供消费者再解析。
 func (a *App) deliverContinueSubagent(sessionID, turn int, toolID, text string, onRead func()) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -158,39 +164,22 @@ func (a *App) deliverContinueSubagent(sessionID, turn int, toolID, text string, 
 			card.Result = "子代理上一轮续聊未收尾（进程重启或引擎报错），已按中断处理，可继续发"
 		}
 	}
-	// 与主轮续派互斥（评审中 7）：主轮正在生成时可能正续派
-	// 同一子会话（统一继续文本带 childSessionId），抽屉再直发
-	// 会并发写同一子会话；同 child 的其它卡片正在运行
-	// （新一轮已续派/另一弹窗续聊）同样拒绝。等主轮结束再续聊。
-	if sess != nil && sess.Running() {
-		return errors.New("主轮正在执行,可能正在续派同一子会话;等主轮结束再从弹窗续聊,避免并发")
-	}
-	if sess != nil {
-		for _, m := range sess.Messages {
-			if m == nil {
-				continue
-			}
-			for _, c := range m.Tools {
-				if c == nil || c == card || c.State != ToolRunning {
-					continue
-				}
-				if strings.ToLower(c.Name) != "subagent" || subagentChildID(c) != child {
-					continue
-				}
-				// 真运行才互斥:弹窗续聊认 LiveSubagent,主轮
-				// 续派认所在轮仍在生成;永久 running 残留不挡。
-				if c.LiveSubagent || m.Streaming {
-					return errors.New("同一子会话已在另一处运行(主轮续派或弹窗续聊),等它结束再继续发")
-				}
-			}
-		}
-	}
+	// 弹窗续聊互斥整删（批 4）：主轮运行/同 child 另一处
+	// 运行不再拒绝——per-child 串行队列串行消费、消费时
+	// 寻址运行中转 steer 注入或延后，消费者已按终态解析
+	// 后才调用本函数；上方真运行守卫只防寻址与投递之间
+	// 目标被拉起的竞态，消费者据「正在运行」延后重投。
 	appendTranscript := func(kind, body, status string) {
 		var cur subagentCardDetails
 		if json.Unmarshal([]byte(card.Details), &cur) != nil {
 			cur = d
 		}
 		cur.Subagent.Status = status
+		// 续聊运行标 final（批 4）：原异步派发已终态，当前
+		// 运行是续聊轮——per-child 消费者据此区分「异步派发
+		// 注册表已无运行转续聊」与「续聊运行注入不可达延
+		// 后」，不并发直写同一子会话。
+		cur.Subagent.Final = true
 		if body != "" {
 			cur.Subagent.Transcript = append(cur.Subagent.Transcript, struct {
 				Kind   string `json:"kind"`
@@ -249,8 +238,8 @@ func (a *App) deliverContinueSubagent(sessionID, turn int, toolID, text string, 
 						kind, verb, detail = InboxFailed, "续聊失败", Clip(err.Error(), 280)
 					}
 					a.recordInbox(InboxEntry{
-						Key:       entryKey,
-						Kind:      kind, BotID: a.inboxOwnerBot(sess),
+						Key:  entryKey,
+						Kind: kind, BotID: a.inboxOwnerBot(sess),
 						SessionID: sess.ID, Turn: turn, ToolID: toolID,
 						ChildSessionID: child,
 						Title:          "子任务「" + label + "」" + verb,

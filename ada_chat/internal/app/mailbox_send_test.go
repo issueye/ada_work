@@ -85,7 +85,7 @@ func TestMailboxSendEnqueueFirstBubbleAndRouteNote(t *testing.T) {
 func TestMailboxQueueBarCountsWithdrawDeadRetryReroute(t *testing.T) {
 	a, _ := mailboxTestApp(t)
 	a.Bots[0].State = BotRunning
-	eng := &fakeSteerEngine{steerErr: errors.New("subagent: 该子代理不在运行中，消息未送达")}
+	eng := &fakeSteerEngine{steerErr: errors.New("RPC 请求失败: context deadline exceeded")}
 	a.Engine = eng
 	main := a.Sessions[0]
 	main.Messages = []*Message{
@@ -119,7 +119,8 @@ func TestMailboxQueueBarCountsWithdrawDeadRetryReroute(t *testing.T) {
 		t.Fatal("已撤回不可重复撤回")
 	}
 
-	// steer 失败 dead：气泡明示、队列条可重试；修好引擎重试
+	// steer 送达不明 dead（批 4 明确未送达转续聊，不明才 dead）：
+	// 气泡明示、队列条可重试；修好引擎重试
 	// 新信封送达，旧 dead 不复活，气泡不双份。
 	if _, err := a.SteerSubagent(10, 2, "t1", "纠正一下"); !errors.Is(err, ErrUserSendDead) {
 		t.Fatalf("steer 失败应带 ErrUserSendDead: %v", err)
@@ -158,7 +159,7 @@ func TestMailboxQueueBarCountsWithdrawDeadRetryReroute(t *testing.T) {
 	}
 
 	// dead 改道主会话：空闲开新一轮真气泡，投影记录移除。
-	eng.steerErr = errors.New("subagent: 该子代理不在运行中，消息未送达")
+	eng.steerErr = errors.New("RPC 请求失败: context deadline exceeded")
 	if _, err := a.SteerSubagent(10, 2, "t1", "改道这条"); err == nil {
 		t.Fatal("steer 应失败标 dead")
 	}
@@ -169,6 +170,9 @@ func TestMailboxQueueBarCountsWithdrawDeadRetryReroute(t *testing.T) {
 			deadID = e.ID
 		}
 	}
+	// 目标已终态后改道主会话不再被路由定回子代理。
+	main.Messages[0].Tools[0].State = ToolDone
+	main.Messages[0].Tools[0].LiveSubagent = false
 	if err := a.MailboxRerouteDead(10, deadID, "main"); err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +305,7 @@ func TestMailboxSendCrashInjection(t *testing.T) {
 
 	// dead 后、投影落盘前：未送达气泡重放供重试。
 	a5, _ := mailboxTestApp(t)
-	a5.Engine = &fakeSteerEngine{steerErr: errors.New("subagent: 该子代理不在运行中，消息未送达")}
+	a5.Engine = &fakeSteerEngine{steerErr: errors.New("RPC 请求失败: context deadline exceeded")}
 	a5.Sessions[0].Messages = []*Message{{ID: 2, Role: RoleAssistant,
 		Tools: []*ToolCall{asyncCard("t1", "前端分析")}}}
 	if _, err := a5.SteerSubagent(10, 2, "t1", "未送达的纠正"); err == nil {

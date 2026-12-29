@@ -67,9 +67,11 @@ func TestUserSentSteerSuccessAndFailure(t *testing.T) {
 	requireOneSent(t, a.Sessions[0], "重点看移动端",
 		"发给子代理「前端分析」·已排入", 2)
 
-	// 明确未送达 fallback 排队:只有排队记录,无假 steer 记录。
-	eng2 := &fakeSteerEngine{steerErr: errors.New("subagent: 该子代理不在运行中,消息未送达")}
-	a2 := busyRouteApp(eng2)
+	// steer 转续聊也明确未送达 fallback 排队:只有排队记录。
+	eng2 := &failContinueSteerEngine{fakeSteerEngine: fakeSteerEngine{
+		steerErr: errors.New("subagent: 该子代理不在运行中,消息未送达")}}
+	a2 := busyRouteApp(&eng2.fakeSteerEngine)
+	a2.Engine = eng2
 	a2.Draft = "补充一下,重点看移动端适配"
 	a2.Send()
 	s2 := a2.Sessions[0]
@@ -94,8 +96,9 @@ func TestUserSentSteerSuccessAndFailure(t *testing.T) {
 			a3.Draft, a3.Sessions[0].UserSent)
 	}
 
-	// 明确未送达 fallback 新一轮:真气泡在 Messages,零记录防双份。
-	eng4 := &fakeSteerEngine{steerErr: errors.New("subagent: 该子代理不在运行中,消息未送达")}
+	// 转续聊也明确未送达 fallback 新一轮:真气泡零记录防双份。
+	eng4 := &failContinueSteerEngine{fakeSteerEngine: fakeSteerEngine{
+		steerErr: errors.New("subagent: 该子代理不在运行中,消息未送达")}}
 	a4 := &App{Engine: eng4, Bots: []*Bot{{ID: 1, Name: "程序员"}}, ActiveID: 7, nextID: 50}
 	a4.Sessions = []*Session{{ID: 7, BotID: 1, Kind: SessionKindMain, Messages: []*Message{
 		{ID: 2, Role: RoleAssistant, Tools: []*ToolCall{asyncCard("call-1", "前端分析")}},

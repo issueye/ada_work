@@ -1145,8 +1145,9 @@ func (br *taskModalBridge) processSection(u *UI) {
 }
 
 // footer 按状态分流(原子对话抽屉口径):运行中 steer+
-// 停止,已结束续聊,互斥/不可续聊明示;左侧打开来源
-// 会话,待拍板只给打开会话。
+// 停止,已结束续聊,不可续聊明示;左侧打开来源会话,待
+// 拍板只给打开会话。批 4 弹窗互斥整删:主轮运行中也可
+// 续聊/steer,指令入信箱 per-child 串行消费,不再挡发送。
 func (br *taskModalBridge) footer(u *UI) {
 	tk := br.Tk
 	field := newDraftField(u.taskModalDraft, func() string {
@@ -1164,9 +1165,6 @@ func (br *taskModalBridge) footer(u *UI) {
 		if v.View.Active() {
 			return "active"
 		}
-		if v.View.ParentRunning {
-			return "parent-running"
-		}
 		if !v.View.CanSend {
 			return "no-send"
 		}
@@ -1180,11 +1178,9 @@ func (br *taskModalBridge) footer(u *UI) {
 			br.inv()
 		}
 		switch key {
-		case "decision", "parent-running", "no-send":
+		case "decision", "no-send":
 			note := "在来源会话里查看并拍板。"
-			if key == "parent-running" {
-				note = "主轮正在执行，续聊需等主轮结束（防与主轮续派同一子会话并发）。"
-			} else if key == "no-send" {
+			if key == "no-send" {
 				note = "这个子任务没有子会话 id，不能续聊；可在主对话里重新派发。"
 			}
 			ui.Row().Style(s.NoShrink(true), s.Width(s.Fill),
@@ -1225,11 +1221,11 @@ func (br *taskModalBridge) footer(u *UI) {
 							u.taskModalSessionID, u.taskModalTurn,
 							u.taskModalCallID, text)
 						if err != nil {
-							// 批 2：已入信箱标 dead（气泡+队列条
-							// 可重试/改道），清草稿不双份。
+							// 批 4：指令已入信箱标 dead（气泡+队列
+							// 条可重试/改道，通知已明示），清草稿
+							// 不双份，不再叠一层 toast。
 							if errors.Is(err, app.ErrUserSendDead) {
 								u.taskModalDraft = ""
-								br.toastError("未送达，已入信箱", "消息已在对话区明示，可在输入框上方队列条重试或改道。")
 							} else {
 								br.toastError("发送失败，未送达", err.Error())
 							}
@@ -1240,7 +1236,9 @@ func (br *taskModalBridge) footer(u *UI) {
 						if br.hostCtx != nil {
 							title := "已送达子会话，下一步读到"
 							if delivery == "queued" {
-								title = "已排入，子代理启动后送达"
+								title = "已排入信箱，串行送达子代理"
+							} else if delivery == "continued" {
+								title = "子代理已结束，已自动转续聊"
 							}
 							hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 								Title: title, Type: hostui.ToastSuccess,
@@ -1276,7 +1274,14 @@ func (br *taskModalBridge) footer(u *UI) {
 					if err := u.App.ContinueSubagent(
 						u.taskModalSessionID, u.taskModalTurn,
 						u.taskModalCallID, text); err != nil {
-						br.toastError("续聊发送失败", err.Error())
+						// dead 已入信箱明示（气泡+队列条+通知），
+						// 清草稿不双份；其它错误才 toast。
+						if errors.Is(err, app.ErrUserSendDead) {
+							u.taskModalDraft = ""
+						} else {
+							br.toastError("续聊发送失败", err.Error())
+						}
+						br.inv()
 						return
 					}
 					u.taskModalDraft = ""

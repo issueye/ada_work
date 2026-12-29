@@ -1,7 +1,8 @@
 # 状态所有权定版与崩溃对账（重构 2）
 
 桌面宿主有五类持久状态。重构 2 把「谁是真相、谁可重建」定版，
-统一信箱批 1 再补传输真相一类、批 2 用户发送入队先行、批 3 子代理事件入队与 idle 消费轮，
+统一信箱批 1 再补传输真相一类、批 2 用户发送入队先行、批 3 子代理事件入队与 idle 消费轮、
+批 4 steer/continue/stop 指令入队与 per-child 串行消费时寻址，
 并在启动时跨存储对账：崩溃在任一写入点，重启后不静默丢数据、
 不复活已删数据、修复明示。实现在 `internal/app/state_reconcile.go`
 （对账）、`run_log.go`（控制面日志）、`state.go`（投影）、
@@ -93,7 +94,7 @@
   用户/完成/失败/计划/需拍板/通知）点开明细，未消费可撤
   回、dead 可重试（新信封旧 dead retire）/改道主会话。旧
   发送后落记录路径（recordUserSent）与 fallbackRouteSend
-  已整删。批 4 再换 per-queue 串行消费者与消费时寻址。
+  已整删。批 4 指令侧见文末「指令入队与消费时寻址」。
 - **信箱对账**（批 1，`mailbox_reconcile.go`，随
   reconcileState 在 run 对账后跑）：claimed 未 ack 回收回
   pending 重投（上一 boot 立即回收、同 boot 超时回收，
@@ -142,6 +143,10 @@ state.json 回滚到崩溃前版本）后重启断言：
 间气泡可见、routeNote 已排入→已送达→已读、队列条分类/
 撤回/dead 重试改道、入队后投影前/claim 后已投递/排队已
 排空 ack 前/ack 后投影前/dead 后投影前崩溃不丢不重报。
+批 4 指令侧在 `internal/app/mailbox_child_test.go`：寻址
+处置表、per-child 串行/跨 child 并行、并发续聊串行与延
+后 wake、stop 优先清队与 stop 后新发、pending/claimed
+重启自动投递不丢不重报。
 
 ## 边界（明示）
 
@@ -181,3 +186,24 @@ state.json 回滚到崩溃前版本）后重启断言：
   存量 state 旧字段兼容读入后迁入信箱（与已有信封按文本
   多重集去重），新 state 不再写旧字段；徽标/已读投影保持
   （已汇报不等于已读）。
+
+- **指令入队与消费时寻址**（批 4，`mailbox_child.go`）：
+  steer/continue/stop 指令信封入子会话队列，发送点只入队
+  受理+气泡投影（已排入），不再同步 RPC 直连寻址，句柄
+  撞号/刚结束/进程重启不再让发送当场失败（EINVAL 从根
+  上消除；旧同步 steer/continue 直连路径与入队即 ack 的
+  stop 记录整删，注册表投递接口保留为消费者内部实现）。
+  per-child 串行消费者按 child 串行 claim（同 child FIFO、
+  不同 child 并行），消费时按目标终态解析：运行中 steer
+  注入、已结束自动转 continue 续派（气泡明示）、目标不
+  存在/无子会话 id dead+气泡队列条明示可重试改道、会话
+  已删 dead、stop 已结束 ack 无需停止、送达不明 dead 未
+  确认不自动重发；通用路由转入明确未送达自动改道主会话
+  排队/新一轮+人话提示。任务弹窗续聊互斥整删（继续入口
+  阻塞、弹窗 parent-running、续聊主轮/同 child 拒绝），
+  并发续聊靠队列串行+运行中转注入/延后。stop 优先跳队，
+  此前排队指令 dead 明示被停止取代，stop 后新发按序消费。
+  routeNote 已排入→已送达→已读随消费迁移；pending 指令
+  重启对账后消费者自动投递，claimed 未 ack 回收重投、已
+  投递标记 ack 幂等。同步 subagent、审批门禁、
+  declare_short_task 不变，不硬闸不停轮。

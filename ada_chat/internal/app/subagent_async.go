@@ -183,11 +183,13 @@ func (a *App) steerUnreachable(sessionID, turn int, toolID string) bool {
 	return a != nil && a.subagentSteerUnreachable[fmt.Sprintf("%d/%d/%s", sessionID, turn, toolID)]
 }
 
-// SteerSubagent 给运行中/排队子代理发消息（任务弹窗入
-// 口），返回送达状态(delivered/queued)。批 2 入队先行：
-// 先组 steer 信封入队+投影气泡，消费者 deliverSteerSubagent
-// 投递；失败信封 dead、气泡明示未送达可重试/改道，错误
-// 带 ErrUserSendDead，调用方清草稿不双份。
+// SteerSubagent 给子代理发消息（任务弹窗入口），返回受
+// 理后送达状态(delivered/queued/continued)。批 4 指令入
+// 队：只组 steer 信封入子会话队列+投影气泡（已排入），
+// per-child 串行消费者消费时寻址投递（运行中注入、已结
+// 束自动转续聊 continued、目标不存在 dead 明示可重试/
+// 改道，错误带 ErrUserSendDead 调用方清草稿不双份）；
+// 发送时不查 handle 存活，不再当场 EINVAL。
 func (a *App) SteerSubagent(sessionID, turn int, toolID, text string) (string, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -206,8 +208,9 @@ func (a *App) SteerSubagent(sessionID, turn int, toolID, text string) (string, e
 	return sub.delivery, sub.err
 }
 
-// deliverSteerSubagent 是 steer 消费者投递：已结束/找不
-// 到/引擎不支持明示报错；成功时把消息记进卡片 transcript
+// deliverSteerSubagent 是 per-child 消费者内部投递（批
+// 4，发送点不再直连）：已结束/找不到/引擎不支持明示报
+// 错由消费者再解析终态；成功时把消息记进卡片 transcript
 // (进度快照随后以子会话真实记录覆盖)并留送达状态供面板
 // 展示，返回送达态与气泡去向文案。气泡/信封由消费者收尾。
 func (a *App) deliverSteerSubagent(sessionID, turn int, toolID, text string) (string, string, error) {
@@ -261,38 +264,31 @@ func (a *App) deliverSteerSubagent(sessionID, turn int, toolID, text string) (st
 	return delivery, route, nil
 }
 
-// StopSubagent 单独停止一条运行中子代理,不连带父轮。
-// 返回是否真找到并发出取消;最终状态由完成回送/工具结果
-// 收尾(stopped),这里只明示已请求。
+// StopSubagent 单独停止一条子代理,不连带父轮。批 4 指
+// 令入队：只组 stop 信封入子会话队列+投影气泡，per-child
+// 消费者优先消费（跳过待消费 steer/continue 并将其标
+// dead 明示被停止取代）；运行中发出停止请求、已结束 ack
+// 无需停止、目标不存在 dead 明示可重试/改道。返回是否已
+// 受理发出/排队停止（目标已结束返回 false 无错误）；最
+// 终状态由完成回送/工具结果收尾(stopped)。
 func (a *App) StopSubagent(sessionID, turn int, toolID string) (bool, error) {
-	eng, ok := a.Engine.(BotSteerEngine)
-	if !ok || eng == nil {
-		return false, errors.New("当前引擎不支持单独停止子代理")
-	}
-	sess, _, card := a.findSubagentCard(sessionID, turn, toolID)
-	if sess == nil || card == nil {
+	sess := a.SessionByID(sessionID)
+	if sess == nil {
 		return false, errors.New("找不到该子代理卡片")
 	}
-	if card.State != ToolRunning {
-		return false, errors.New("该子代理已结束,无需停止")
+	_, _, card := a.findSubagentCard(sessionID, turn, toolID)
+	coords := MailboxCoords{Turn: turn, ToolID: toolID}
+	label := "子代理"
+	if card != nil {
+		coords.ChildSessionID = subagentChildID(card)
+		label = subagentLabel(card)
 	}
-	bot := a.BotByID(sess.BotID)
-	if bot == nil {
-		return false, errors.New("找不到该子代理所属机器人")
+	sub := a.submitUserSend(sess, "停止子代理「"+label+"」",
+		userSendIntent{kind: "stop", coords: coords})
+	if sub.err != nil {
+		return false, sub.err
 	}
-	stopped, err := eng.StopSubagent(bot, subagentHandleOf(card), subagentChildID(card))
-	if err != nil {
-		a.setSteerNote(sessionID, toolID, "停止失败:"+steerFailureReason(err))
-		return false, err
-	}
-	if stopped {
-		a.mailboxStop(sess, turn, toolID, subagentChildID(card), subagentLabel(card))
-		a.setSteerNote(sessionID, toolID, "已请求停止,等待收尾")
-	} else {
-		a.markSteerUnreachable(sessionID, turn, toolID)
-		a.setSteerNote(sessionID, toolID, "未找到运行中的该子代理(可能刚结束)")
-	}
-	return stopped, nil
+	return sub.delivery != "already-ended", nil
 }
 
 // appendCardTranscript 往卡片 details transcript 追加一条

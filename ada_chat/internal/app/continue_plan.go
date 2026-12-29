@@ -188,31 +188,22 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 		return ContinuePlan{}
 	}
 	plan := a.continuePlanLayers(s, m)
-	// 弹窗续聊进行中（评审中 7）：本轮有子会话卡片正在续聊，
-	// 主轮继续会让模型续派同一子会话并发。明示阻塞，续聊
-	// 结束后解析器按重建汇报重新选层。只认 LiveSubagent 真
-	// 运行（批3）：落盘残留的永久 running（同步报错/重启）
-	// 不是真运行，不挡继续。
+	// 任务弹窗续聊互斥整删（批 4）：续聊运行中不再阻塞主
+	// 轮继续入口——并发续聊/续派靠 per-child 串行队列+
+	// 消费时寻址串行（运行中转 steer/延后），不靠入口互
+	// 斥。异步派发运行中仍不挂继续入口：工作在后台推进，
+	// 状态只在任务列表/弹窗报一处，主对话不挂第二处状态；
+	// 完成后汇报收敛再按真实未完成选层。只认 LiveSubagent
+	// 真运行，永久 running 残留不挡。
 	if plan.Label != "" {
 		for _, c := range m.Tools {
 			if c == nil || strings.ToLower(c.Name) != "subagent" ||
 				c.State != ToolRunning || !c.LiveSubagent {
 				continue
 			}
-			// 异步派发运行中:工作在后台推进,状态只在任务
-			// 列表/弹窗报一处,主对话不挂继续入口也不挂
-			// 「暂时不能继续」第二处状态;完成后汇报收敛
-			// 再按真实未完成选层。弹窗续聊(已终态卡片被
-			// 续聊拉起,details final 或非异步)仍明示阻塞。
 			if d, ok := subagentDetailsOf(c); ok &&
 				d.Subagent.Async && !d.Subagent.Final {
 				return ContinuePlan{}
-			}
-			reason := "任务弹窗续聊正在进行，等它结束后再继续，避免同一子会话并发续派"
-			return ContinuePlan{
-				Kind: ContinueBlocked, Reason: reason,
-				Detail:          "暂时不能继续：" + reason,
-				FailedSubagents: plan.FailedSubagents,
 			}
 		}
 	}

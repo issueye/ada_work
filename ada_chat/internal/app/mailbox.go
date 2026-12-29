@@ -132,6 +132,13 @@ type MailboxPayload struct {
 	Proj       string   `json:"proj,omitempty"`
 	LegacyKind string   `json:"legacyKind,omitempty"`
 	Route      string   `json:"route,omitempty"`
+	// Origin 标指令来源（批 4）：空=显式目标（任务弹窗
+	// steer/续聊/停止，失败 dead 明示可重试改道），
+	// route=主输入路由判定转入的子会话指令（明确未送达
+	// 时消费者自动改道主会话排队/新一轮+人话提示，
+	// 沿用批 2 fallback 口径）。Title 在 route 来源时是
+	// 目标子任务名（改道提示文案用）。
+	Origin string `json:"origin,omitempty"`
 }
 
 // MailboxEnvelope 是一条信箱消息的信封。Seq 是单机器人日志

@@ -3,15 +3,16 @@ package app
 // 统一信箱批 2：用户发送入队先行。
 //
 // 所有用户发送入口（主输入 Send、排队 Enqueue、任务弹窗
-// steer/续聊）统一走 submitUserSend：组信封 → 入队 fsync
-// 受理 → 投影用户气泡（UserSent 记录，routeNote「已排入」）
-// → 返回受理；随后同步消费者 consumeUserSend claim 该信封，
-// 按消费时当前状态决定注入当前轮/开新一轮/排队/steer 子
-// 代理/续聊子会话（路由判定从发送点移到消费者，发送点不
-// 再先判去向再分别落记录）。消费侧保持既有投递语义
-// （InsertContext/SteerSubagent 引擎通道/ContinueSubagent/
-// drainQueue），批 3/4 再把消费者换成 per-queue 串行消费
-// 与消费时寻址；本批不整删弹窗互斥。
+// steer/续聊/停止）统一走 submitUserSend：组信封 → 入队
+// fsync 受理 → 投影用户气泡（UserSent 记录，routeNote
+// 「已排入」）→ 返回受理。通用发送由同步消费者
+// consumeUserSend 按消费时当前状态决定注入当前轮/开新一
+// 轮/排队（路由判定从发送点移到消费者，发送点不再先判
+// 去向再分别落记录）；steer/continue/stop 指令（显式目
+// 标与通用路由转入的）进子会话队列，由 per-child 串行
+// 消费者消费时寻址投递（批 4，mailbox_child.go），发送
+// 点不再同步 RPC 直连寻址，句柄撞号/刚结束/进程重启不
+// 再让发送当场失败（EINVAL 从根上消除）。
 //
 // 状态迁移：已排入（pending）→ 已送达（ack）→ 已读
 // （route 事件，气泡去向标记同步：插话/steer 锚轮收尾、
@@ -42,8 +43,9 @@ import (
 var ErrUserSendDead = errors.New("发送已入信箱但未送达")
 
 // userSendIntent 是发送意图：kind 空=主输入通用发送（去
-// 向由消费者按当前状态判定），steer/continue=显式子代理
-// 目标（任务弹窗），queue=显式排队（排队按钮/enqueueUser）。
+// 向由消费者按当前状态判定），steer/continue/stop=显式
+// 子代理目标指令（任务弹窗，批 4 入子会话队列 per-child
+// 串行消费），queue=显式排队（排队按钮/enqueueUser）。
 type userSendIntent struct {
 	kind       string
 	coords     MailboxCoords
@@ -51,6 +53,11 @@ type userSendIntent struct {
 	taskKey    string // queue 意图绑定子任务（等结果排队）
 	images     []ImageAttachment
 	reuseRecID int // dead 重试复用气泡记录 id（0=新建）
+	// origin/title 是子会话指令来源（批 4）：route=通用
+	// 路由转入（明确未送达自动改道主会话），空=显式目标
+	// （失败 dead 明示）；title 是目标子任务名。
+	origin string
+	title  string
 }
 
 // userSendSubmission 是一次已受理发送的消费者句柄：信封+
@@ -98,6 +105,9 @@ func (a *App) submitUserSend(s *Session, text string, intent userSendIntent) *us
 	case "continue":
 		kind, queue, anchor, route = MailboxContinue, MailboxQueueSubagent,
 			intent.coords.Turn, "已排入·待续聊子代理"
+	case "stop":
+		kind, queue, anchor, route = MailboxStop, MailboxQueueSubagent,
+			intent.coords.Turn, "已排入·待停止子代理"
 	case "queue":
 		route = intent.queueRoute
 		if route == "" {
@@ -127,8 +137,8 @@ func (a *App) submitUserSend(s *Session, text string, intent userSendIntent) *us
 			Turn: coords.Turn, ToolID: coords.ToolID, ChildSessionID: coords.ChildSessionID},
 		Coords:    coords,
 		DedupeKey: dedupe,
-		Payload: MailboxPayload{Text: text, Proj: "usersent",
-			Route: route, LegacyKind: intent.kind},
+		Payload: MailboxPayload{Text: text, Title: intent.title, Proj: "usersent",
+			Route: route, LegacyKind: intent.kind, Origin: intent.origin},
 		RouteNote: route,
 	})
 	sub := &userSendSubmission{s: s, text: text, recID: recID, routeNote: route}
@@ -159,7 +169,15 @@ func (a *App) submitUserSend(s *Session, text string, intent userSendIntent) *us
 	// 不在此 persist：信封 fsync 已是受理真相，气泡投影崩
 	// 溃后按信封重放；消费/调用方按既有口径落盘，避免发送
 	// 路径多两次整份 state fsync 拖慢续聊看门狗等时序。
-	a.consumeUserSend(sub, intent)
+	if isChildCommandKind(kind) {
+		// 批 4：指令只入队受理+气泡投影，投递归 per-child
+		// 串行消费者（kick 同步排空该 child 队列，消费者
+		// 消费时寻址；排队/延后时受理即返回，气泡与队列
+		// 条明示已排入，结局随消费迁移）。
+		a.kickChildConsumer(sub, intent)
+	} else {
+		a.consumeUserSend(sub, intent)
+	}
 	// 气泡仍在时预览认用户原话（续聊同步回复的消费轮汇报
 	// 可能在消费中改过预览，受理口径以发送为准）。
 	for _, rec := range s.UserSent {
@@ -252,6 +270,22 @@ func (a *App) queueUserSend(sub *userSendSubmission, taskKey, recRoute, routeNot
 	if routeNote == "" {
 		routeNote = "已排入·" + recRoute
 	}
+	// 子会话指令改道排队（批 4）：指令信封 ack+retire 不
+	// 回子队列重泵，同一气泡转新排队信封（user.message
+	// pending 等 drainQueue）。
+	if env := a.mailboxEnvelopeByID(sub.botID(), sub.envID); env != nil &&
+		isChildCommandKind(env.Kind) {
+		a.mailboxTransition(sub.botID(), sub.envID, "ack", routeNote)
+		a.mailboxTransition(sub.botID(), sub.envID, "retire", routeNote)
+		next := a.submitUserSend(sub.s, sub.text, userSendIntent{
+			kind: "queue", queueRoute: recRoute, taskKey: taskKey,
+			reuseRecID: sub.recID,
+		})
+		sub.envID, sub.queued, sub.routeNote = next.envID, true, routeNote
+		// 新排队信封 routeNote 与改道原因对齐（队列条明示）。
+		a.setUserSendRoute(sub, routeNote, recRoute, 0)
+		return
+	}
 	if sub.envID != "" {
 		a.mailboxTransition(sub.botID(), sub.envID, "release", routeNote)
 	}
@@ -292,11 +326,13 @@ func (a *App) directUserSend(sub *userSendSubmission, images []ImageAttachment) 
 	a.persist() // 投影记录移除落盘，防重启双气泡
 }
 
-// consumeUserSend 是发送消费者（批 2 同步版）：claim 信封
-// 后按当前状态投递。显式 steer/continue 认意图坐标，通
-// 用发送在此判定去向（routeForText），发送点不再预判。
+// consumeUserSend 是通用/排队发送消费者：claim 信封后按
+// 当前状态投递，通用发送在此判定去向（routeForText），
+// 发送点不再预判。steer/continue/stop 指令不走这里——
+// submitUserSend 直接入子会话队列由 per-child 消费者投
+// 递（批 4，mailbox_child.go），旧同步 steer/continue
+// RPC 直连路径已整删。
 func (a *App) consumeUserSend(sub *userSendSubmission, intent userSendIntent) {
-	s := sub.s
 	if sub.envID != "" && a.mailboxLive && !a.mailboxClaimByID(sub.botID(), sub.envID) {
 		// 已被 claim/ack/dead（并发撤回或重复消费）：不重复
 		// 投递，气泡与信封状态为准。
@@ -305,33 +341,32 @@ func (a *App) consumeUserSend(sub *userSendSubmission, intent userSendIntent) {
 			return
 		}
 	}
-	switch intent.kind {
-	case "steer":
-		delivery, route, err := a.deliverSteerSubagent(s.ID, intent.coords.Turn,
-			intent.coords.ToolID, sub.text)
-		if err != nil {
-			a.deadUserSend(sub, steerFailureReason(err), err)
-			return
-		}
-		sub.delivery = delivery
-		a.ackUserSend(sub, "已送达·"+route, route, intent.coords.Turn)
-	case "continue":
-		err := a.deliverContinueSubagent(s.ID, intent.coords.Turn,
-			intent.coords.ToolID, sub.text, func() { a.markSubmissionRead(sub) })
-		if err != nil {
-			a.deadUserSend(sub, steerFailureReason(err), err)
-			return
-		}
-		route := "续聊子代理·已发送"
-		if card := a.subagentCardOf(s.ID, intent.coords.Turn, intent.coords.ToolID); card != nil {
-			route = "续聊子代理「" + subagentLabel(card) + "」·已发送"
-		}
-		a.ackUserSend(sub, "已送达·"+route, route, intent.coords.Turn)
-	case "queue":
+	if intent.kind == "queue" {
 		a.queueUserSend(sub, intent.taskKey, intent.queueRoute, "")
-	default:
-		a.consumeGenericUserSend(sub, intent)
+		return
 	}
+	a.consumeGenericUserSend(sub, intent)
+}
+
+// forwardToChildQueue 把通用发送转入子会话指令队列（批
+// 4）：原 user.message 信封 ack+retire（已转子会话队列，
+// 不双份占队列条），同一气泡复用、去向改已排入，指令
+// 信封带 origin=route——消费时寻址明确未送达时消费者自
+// 动改道主会话排队/新一轮+人话提示（fallbackUndelivered
+// 口径保留），送达不明标 dead 可重试/改道。
+func (a *App) forwardToChildQueue(sub *userSendSubmission, kind string, route RouteDecision) {
+	if sub.envID != "" {
+		a.mailboxTransition(sub.botID(), sub.envID, "ack", "已转子会话队列")
+		a.mailboxTransition(sub.botID(), sub.envID, "retire", "已转子会话队列")
+	}
+	next := a.submitUserSend(sub.s, sub.text, userSendIntent{
+		kind: kind, origin: "route", title: route.Title,
+		coords: MailboxCoords{Turn: route.Turn, ToolID: route.ToolID,
+			ChildSessionID: route.ChildSessionID},
+		reuseRecID: sub.recID,
+	})
+	sub.envID, sub.delivery, sub.queued, sub.err, sub.routeNote =
+		next.envID, next.delivery, next.queued, next.err, next.routeNote
 }
 
 // consumeGenericUserSend 通用发送消费：按消费时状态决定
@@ -365,25 +400,14 @@ func (a *App) consumeGenericUserSend(sub *userSendSubmission, intent userSendInt
 			a.ackUserSend(sub, "已送达·已插话当前轮", "已插话当前轮", anchor)
 			return
 		case RouteSteer:
-			delivery, recRoute, err := a.deliverSteerSubagent(s.ID, route.Turn, route.ToolID, text)
-			if err != nil {
-				a.fallbackUndelivered(sub, route, err, "子代理发送")
-				return
-			}
-			sub.delivery = delivery
-			a.ackUserSend(sub, "已送达·"+recRoute, recRoute, route.Turn)
+			// 转子会话指令队列，per-child 消费者消费时寻址：
+			// 运行中 steer 注入、已结束自动转续聊、明确未送
+			// 达自动改道主会话（origin=route）。
+			a.forwardToChildQueue(sub, "steer", route)
 			return
 		case RouteContinue:
 			if !busy {
-				err := a.deliverContinueSubagent(s.ID, route.Turn, route.ToolID, text,
-					func() { a.markSubmissionRead(sub) })
-				if err != nil {
-					a.setSteerNote(s.ID, route.ToolID, "续聊发送失败:"+steerFailureReason(err))
-					a.fallbackUndelivered(sub, route, err, "续聊发送")
-					return
-				}
-				recRoute := "续聊子代理「" + route.Title + "」·已发送"
-				a.ackUserSend(sub, "已送达·"+recRoute, recRoute, route.Turn)
+				a.forwardToChildQueue(sub, "continue", route)
 				return
 			}
 			// 主轮运行中不能直发子会话（并发写互斥）：插话
@@ -860,7 +884,8 @@ func (a *App) mailboxResendDead(sessionID int, envID, target string) error {
 			break
 		}
 	}
-	intent := userSendIntent{coords: env.Coords, reuseRecID: recID}
+	intent := userSendIntent{coords: env.Coords, reuseRecID: recID,
+		origin: env.Payload.Origin, title: env.Payload.Title}
 	switch target {
 	case "main":
 		intent.kind = ""
@@ -874,6 +899,8 @@ func (a *App) mailboxResendDead(sessionID int, envID, target string) error {
 				intent.kind = "steer"
 			case MailboxContinue:
 				intent.kind = "continue"
+			case MailboxStop:
+				intent.kind = "stop"
 			}
 		}
 		if intent.kind == "queue" {

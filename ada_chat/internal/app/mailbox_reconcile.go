@@ -209,11 +209,13 @@ func (a *App) replayInboxProjection(rep *ReconcileReport, env MailboxEnvelope) b
 //   - pending user.message：补回队列+气泡；已变真气泡
 //     （RoleUser 同文且时刻不早于信封）ack 收尾不重发，
 //     队列残留条目一并清；
-//   - pending steer/continue：只补气泡（已排入·待送达，
-//     队列条可撤回，批 4 per-child 消费者接管投递）；送
-//     达标记已在（卡片 transcript/待消费 steer 记录含原
+//   - pending steer/continue/stop：只补气泡（已排入·待
+//     送达，队列条可撤回），per-child 消费者在引擎就绪/
+//     wake 时自动投递（批 4 接管，不靠手动重试）；送达
+//     标记已在（卡片 transcript/待消费 steer 记录含原
 //     文）说明 claim 后已投递、ack 前崩溃，ack 收尾不重
-//     投递；
+//     投递（stop 无标记重投幂等：目标已结束 ack 无需停
+//     止）；
 //   - acked：补已送达气泡（直发已变真气泡的不补防双份）；
 //   - dead：补未送达气泡供队列条重试/改道；撤回/停止清
 //     队列/会话机器人已删的 dead 不复活气泡。
@@ -252,7 +254,7 @@ func (a *App) replayUserSentProjection(rep *ReconcileReport, env MailboxEnvelope
 	}
 	switch env.State {
 	case MailboxPending:
-		if env.Kind == MailboxSteer || env.Kind == MailboxContinue {
+		if isChildCommandKind(env.Kind) {
 			if a.userSendDeliveredMarker(s, env) {
 				a.mailboxTransition(env.BotID, env.ID, "ack", "已送达·对账确认已投递")
 				if !recExists {

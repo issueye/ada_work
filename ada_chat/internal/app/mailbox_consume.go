@@ -401,6 +401,11 @@ func (a *App) consumeAttemptAllowed(botID int, now time.Time) bool {
 // 返回本次开出的消费轮数。引擎未接上时不唤醒（条目与
 // note 留待轮次边界消费，不拼假汇报）。
 func (a *App) WakeMailboxConsumers() int {
+	// 子会话指令消费者先行（批 4）：pending steer/continue/
+	// stop 是用户显式指令，不受收件箱通知关闭/静默/合并窗
+	// 口影响，帧上与事件 wake 都 pump 自动投递（重启恢复
+	// 与延后指令靠这里接管，不靠手动重试）。
+	a.wakeSubagentMailbox()
 	// 信箱未激活(restore 前)不开消费轮:claim/ack 无从
 	// 落定,开了只会每帧重复开轮且条目永不标记已汇报。
 	if a == nil || !a.mailboxLive || a.Prefs.InboxNotifyOff || a.Engine == nil || a.mailboxWaking {

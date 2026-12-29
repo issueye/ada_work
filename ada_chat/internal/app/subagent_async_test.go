@@ -147,13 +147,14 @@ func TestSteerSubagentDeliveryAndFailure(t *testing.T) {
 	if !strings.Contains(card.Details, "重点看移动端") {
 		t.Fatalf("卡片应记 steer 明示: %s", card.Details)
 	}
-	// 已结束不能 steer,明示续聊。
-	card.State = ToolDone
-	if _, err := a.SteerSubagent(7, 2, "call-1", "迟到"); err == nil {
-		t.Fatal("已结束 steer 应报错")
+	// 已结束 steer 不再报错：消费时寻址自动转续聊同一子会话。
+	card.State, card.LiveSubagent = ToolDone, false
+	delivery, err = a.SteerSubagent(7, 2, "call-1", "迟到")
+	if err != nil || delivery != "continued" || eng.text != "迟到" {
+		t.Fatalf("已结束 steer 应自动转续聊: delivery=%q err=%v eng=%+v", delivery, err, eng)
 	}
 	// 单独停止。
-	card.State = ToolRunning
+	card.State, card.LiveSubagent = ToolRunning, true
 	stopped, err := a.StopSubagent(7, 2, "call-1")
 	if err != nil || !stopped || !eng.stopped {
 		t.Fatalf("stop = %v %v", stopped, err)
@@ -722,10 +723,11 @@ func TestTakeoverCancelsSameTurnSubagent(t *testing.T) {
 
 // 真机 bug 回归(截图):路由条把「当前完成情况」定给运行中
 // T3,steer 报 EINVAL「该子代理不在运行中」后点发送像没
-// 反应——只有卡片一行截断报错。明确未送达必须自动回退
-// 新一轮(空闲)/排队(忙)+toast 明示,消息真发出;路由条
-// 此后不再定给该卡片。不明失败(超时)标 dead 可重试。
-func TestRouteSteerEINVALFallsBackWithNotice(t *testing.T) {
+// 反应。批 4 消费时寻址:注册表已无运行=目标已结束,自动
+// 转 continue 续派同一子会话,EINVAL 不抛回发送点;续聊
+// 也明确失败时才自动改道新一轮+人话提示。不明失败标
+// dead 可重试。
+func TestRouteSteerEINVALTurnsContinue(t *testing.T) {
 	einval := errors.New("EINVAL: control-rpc: EINVAL: control: EINVAL: subagent: 该子代理不在运行中(已结束或未登记),消息未送达;已结束可续派/续聊")
 	eng := &fakeSteerEngine{steerErr: einval}
 	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "程序员"}}, ActiveID: 7}
@@ -738,34 +740,52 @@ func TestRouteSteerEINVALFallsBackWithNotice(t *testing.T) {
 		t.Fatalf("前置路由应定给运行中子代理: %+v show=%v", d, show)
 	}
 	a.Send()
-	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "当前完成情况") {
-		t.Fatalf("明确未送达应回退新一轮真发出: sent=%v draft=%q", eng.sent, a.Draft)
+	if eng.child != "child-1" || eng.text != "当前完成情况" || len(eng.sent) != 0 {
+		t.Fatalf("EINVAL 应自动转续聊同一子会话: child=%q text=%q sent=%v", eng.child, eng.text, eng.sent)
 	}
 	if a.Draft != "" {
-		t.Fatalf("回退发出后草稿应清(消息已在新一轮): %q", a.Draft)
+		t.Fatalf("受理后草稿应清: %q", a.Draft)
 	}
-	found := false
+	if len(a.Sessions[0].UserSent) != 1 ||
+		!strings.Contains(a.Sessions[0].UserSent[0].Route, "自动转续聊") ||
+		strings.Contains(a.Sessions[0].UserSent[0].Route, "EINVAL") {
+		t.Fatalf("气泡应明示自动转续聊且无人话错误码: %+v", a.Sessions[0].UserSent)
+	}
 	for _, n := range a.Notices {
-		if strings.Contains(n.Title, "已改新一轮") && strings.Contains(n.Text, "不在运行中") &&
-			!strings.Contains(n.Text, "EINVAL") {
-			found = true
+		if strings.Contains(n.Text, "EINVAL") {
+			t.Fatalf("通知不应带错误码链: %+v", n)
 		}
-	}
-	if !found {
-		t.Fatalf("应 toast 明示原因与新去向(人话非错误码链): %+v", a.Notices)
-	}
-	if note := a.SubagentSteerNote(7, "call-1"); !strings.Contains(note, "不在运行中") ||
-		strings.Contains(note, "EINVAL") {
-		t.Fatalf("卡片失败明示应是人话: %q", note)
 	}
 	// 路由条与真实可达性一致:同一卡片不再被定为 steer 去向。
 	a.Draft = "再问一句"
 	if d, show := a.RouteFor(); show && d.Kind == RouteSteer && d.ToolID == "call-1" {
 		t.Fatalf("不可达卡片不应再定去向: %+v", d)
 	}
+
+	// 续聊也明确失败:自动改道新一轮真发出+人话提示保留。
+	engF := &failContinueSteerEngine{fakeSteerEngine: fakeSteerEngine{steerErr: einval}}
+	aF := &App{Engine: engF, Bots: []*Bot{{ID: 1, Name: "程序员"}}, ActiveID: 7, nextID: 50}
+	aF.Sessions = []*Session{{ID: 7, BotID: 1, Kind: SessionKindMain, Messages: []*Message{
+		{ID: 2, Role: RoleAssistant, Text: "已分发", Tools: []*ToolCall{asyncCard("call-1", "T3 汇总")}},
+	}}}
+	aF.Draft = "当前完成情况"
+	aF.Send()
+	if len(engF.sent) != 1 || !strings.Contains(engF.sent[0], "当前完成情况") {
+		t.Fatalf("续聊也明确失败应改道新一轮真发出: sent=%v", engF.sent)
+	}
+	found := false
+	for _, n := range aF.Notices {
+		if strings.Contains(n.Title, "已改新一轮") && !strings.Contains(n.Text, "EINVAL") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("改道应 toast 明示人话原因与新去向: %+v", aF.Notices)
+	}
 }
 
-// 主轮忙时 steer 明确未送达回退排队;超时类不明失败标
+// 主轮忙时 steer EINVAL 消费时转续聊(不排队等主轮);
+// 续聊也明确失败才改道排队+人话提示;超时类不明失败标
 // dead+通知可重试,不自动重发防双份。steer 寻址认 handle
 // 不认卡片 id(句柄唯一化后两者不同)。
 func TestRouteSteerFallbackQueueAndAmbiguousDead(t *testing.T) {
@@ -779,17 +799,27 @@ func TestRouteSteerFallbackQueueAndAmbiguousDead(t *testing.T) {
 	if eng.steerHandle != "call-2#7" {
 		t.Fatalf("steer 应认 details.handle: %q", eng.steerHandle)
 	}
-	if q := a.Sessions[0].Queue; len(q) != 1 || !strings.Contains(q[0], "重点看移动端") {
-		t.Fatalf("主轮忙明确未送达应回退排队: queue=%v draft=%q", q, a.Draft)
+	if eng.child != "child-2" || len(a.Sessions[0].Queue) != 0 {
+		t.Fatalf("主轮忙 EINVAL 应转续聊不排队: child=%q queue=%v", eng.child, a.Sessions[0].Queue)
+	}
+	// 续聊也明确失败:改道排队等主轮结束+toast 明示。
+	engF := &failContinueSteerEngine{fakeSteerEngine: fakeSteerEngine{
+		steerErr: errors.New("EINVAL: subagent: 该子代理不在运行中(已结束或未登记),消息未送达")}}
+	aF := busyRouteApp(&engF.fakeSteerEngine)
+	aF.Engine = engF
+	aF.Draft = "补充一下,重点看移动端适配"
+	aF.Send()
+	if q := aF.Sessions[0].Queue; len(q) != 1 || !strings.Contains(q[0], "重点看移动端") {
+		t.Fatalf("续聊也明确失败应改道排队: queue=%v", q)
 	}
 	found := false
-	for _, n := range a.Notices {
+	for _, n := range aF.Notices {
 		if strings.Contains(n.Title, "已改排队") {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("回退排队应 toast 明示: %+v", a.Notices)
+		t.Fatalf("改道排队应 toast 明示: %+v", aF.Notices)
 	}
 	// 不明失败:标 dead 气泡明示,不排队不开新轮不自动重发。
 	eng2 := &fakeSteerEngine{steerErr: errors.New("RPC 请求失败: context deadline exceeded")}

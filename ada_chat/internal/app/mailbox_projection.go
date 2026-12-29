@@ -176,21 +176,6 @@ func (a *App) mailboxDecisionAnswer(botID, turn int, decisionKey, verdict string
 	}
 }
 
-// mailboxStop 记录停止子代理信封（stop，入队即 ack：停止
-// 请求已发出，最终状态由完成回送收尾）。
-func (a *App) mailboxStop(s *Session, turn int, toolID, child, label string) {
-	if s == nil {
-		return
-	}
-	env, _ := a.mailboxEnqueueQuiet(MailboxEnvelope{
-		BotID: s.BotID, Kind: MailboxStop, Queue: MailboxQueueSubagent,
-		From:      MailboxParty{Kind: "user", BotID: s.BotID, SessionID: s.ID, Turn: turn, ToolID: toolID},
-		To:        MailboxParty{Kind: "subagent", BotID: s.BotID, SessionID: s.ID, Turn: turn, ToolID: toolID, ChildSessionID: child, Label: label},
-		Coords:    MailboxCoords{SessionID: s.ID, Turn: turn, ToolID: toolID, ChildSessionID: child},
-		Payload:   MailboxPayload{Text: "停止子代理「" + label + "」", ReportRef: child},
-		RouteNote: "已请求停止,等待收尾",
-	})
-	if env != nil {
-		a.mailboxTransition(s.BotID, env.ID, "ack", "已请求停止,等待收尾")
-	}
-}
+// stop 指令信封批 4 起走 submitUserSend 入子会话队列由
+// per-child 消费者投递（mailbox_child.go），旧入队即 ack
+// 的 mailboxStop 记录路径已整删。
