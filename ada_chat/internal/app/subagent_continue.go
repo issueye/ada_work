@@ -236,6 +236,14 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 		}
 		return err
 	}
+	// 受理成功才落主对话发送记录:续聊只进子会话
+	// transcript 时主对话区无气泡像被吞;发送路由/任务
+	// 弹窗/检查器面板统一在此记录。引擎同步报错回滚
+	// (上方 return)不落假成功气泡,失败保留草稿/fallback
+	// 口径不变。
+	a.recordUserSent(sess, text, turn,
+		"续聊子代理「"+subagentLabel(card)+"」·已发送")
+	a.persist()
 	// 无回调看门狗:超时按失败收尾,卡片转 failed 可再续聊,
 	// 不永久 running。正常回调先到时 finishOnce 让它空操作。
 	time.AfterFunc(subagentContinueTimeout, func() {

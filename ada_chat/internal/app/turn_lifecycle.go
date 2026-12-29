@@ -600,8 +600,9 @@ func (a *App) TurnFinalizer(s *Session, m *Message, opts turnFinalizeOptions) bo
 	a.removeApprovals(botID, turn)
 	a.removeQuestions(botID, turn)
 	if opts.Outcome == TurnStopped && !compact {
-		s.Queue = nil
-		s.QueueTags = nil
+		// 队列连同「排队中」发送记录一并清:不留假气泡
+		// 冒充还会发送(见 user_sent.go clearQueuedUserSent)。
+		s.clearQueuedUserSent()
 	}
 
 	// 9. 落盘后发 turn-end、唤醒等待者(与 beginTurn 的

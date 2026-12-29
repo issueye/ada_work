@@ -496,6 +496,28 @@ func (a *App) normalizeRestored() {
 		for len(s.QueueTags) < len(s.Queue) {
 			s.QueueTags = append(s.QueueTags, 0)
 		}
+		// 发送记录与队列对齐(旧数据无字段兼容):QueueSentIDs
+		// 补 0/截断到队列长,记录 id 计入高水位防撞号,无效
+		// 记录(id<=0/空文本/重复 id)丢弃不投影假气泡。
+		for len(s.QueueSentIDs) < len(s.Queue) {
+			s.QueueSentIDs = append(s.QueueSentIDs, 0)
+		}
+		if len(s.QueueSentIDs) > len(s.Queue) {
+			s.QueueSentIDs = s.QueueSentIDs[:len(s.Queue)]
+		}
+		seenSent := map[int]bool{}
+		keptSent := s.UserSent[:0]
+		for _, rec := range s.UserSent {
+			if rec.ID <= 0 || strings.TrimSpace(rec.Text) == "" || seenSent[rec.ID] {
+				continue
+			}
+			seenSent[rec.ID] = true
+			if rec.ID > maxID {
+				maxID = rec.ID
+			}
+			keptSent = append(keptSent, rec)
+		}
+		s.UserSent = keptSent
 		if s.Todo != nil {
 			normalizeTodo(s.Todo)
 			assignTodoStepIDs(nil, s.Todo) // 旧数据无步 id:按位置补号,之后稳定

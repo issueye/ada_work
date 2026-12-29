@@ -221,26 +221,43 @@ func (a *App) bindWaitTurn(waiterID, turn int) {
 func (s *Session) enqueue(text string, tag int) { s.enqueueBound(text, tag, "") }
 
 // enqueueBound 同 enqueue,另带子任务绑定(批3 路由依赖结果):
-// taskKey 非空时该条等对应子代理终态才可发送。
+// taskKey 非空时该条等对应子代理终态才可发送。系统排队
+// 无用户发送记录(sentID=0),不产生主对话气泡。
 func (s *Session) enqueueBound(text string, tag int, taskKey string) {
+	s.enqueueBoundSent(text, tag, taskKey, 0)
+}
+
+// enqueueBoundSent 同 enqueueBound,另带用户发送记录 id
+// (用户排队入口 enqueueUser 用):四队列逐项对齐,排空/
+// 撤回/改道据 sentID 维护记录生命周期(见 user_sent.go)。
+func (s *Session) enqueueBoundSent(text string, tag int, taskKey string, sentID int) {
 	for len(s.QueueTags) < len(s.Queue) {
 		s.QueueTags = append(s.QueueTags, 0)
 	}
 	for len(s.QueueTaskIDs) < len(s.Queue) {
 		s.QueueTaskIDs = append(s.QueueTaskIDs, "")
 	}
+	for len(s.QueueSentIDs) < len(s.Queue) {
+		s.QueueSentIDs = append(s.QueueSentIDs, 0)
+	}
 	s.Queue = append(s.Queue, text)
 	s.QueueTags = append(s.QueueTags, tag)
 	s.QueueTaskIDs = append(s.QueueTaskIDs, taskKey)
+	s.QueueSentIDs = append(s.QueueSentIDs, sentID)
 }
 
 // dequeue 弹出队首与它的等待标记;标记缺失(旧状态/直接构造的测试)按 0 处理。
-func (s *Session) dequeue() (string, int) { return s.dequeueAt(0) }
+func (s *Session) dequeue() (string, int) {
+	text, tag, _ := s.dequeueAt(0)
+	return text, tag
+}
 
-// dequeueAt 弹出指定下标的排队消息与等待标记,三队列逐项对齐移除。
-func (s *Session) dequeueAt(index int) (string, int) {
+// dequeueAt 弹出指定下标的排队消息与等待标记,四队列逐项
+// 对齐移除;sentID 是用户发送记录 id(0=系统排队),调用方
+// 据此删/改记录,本函数不碰记录本身。
+func (s *Session) dequeueAt(index int) (string, int, int) {
 	if index < 0 || index >= len(s.Queue) {
-		return "", 0
+		return "", 0, 0
 	}
 	text := s.Queue[index]
 	s.Queue = append(s.Queue[:index], s.Queue[index+1:]...)
@@ -252,7 +269,12 @@ func (s *Session) dequeueAt(index int) (string, int) {
 	if index < len(s.QueueTaskIDs) {
 		s.QueueTaskIDs = append(s.QueueTaskIDs[:index], s.QueueTaskIDs[index+1:]...)
 	}
-	return text, tag
+	sentID := 0
+	if index < len(s.QueueSentIDs) {
+		sentID = s.QueueSentIDs[index]
+		s.QueueSentIDs = append(s.QueueSentIDs[:index], s.QueueSentIDs[index+1:]...)
+	}
+	return text, tag, sentID
 }
 
 // queueSendableIndex 返回第一条可发送的排队下标:无绑定,或

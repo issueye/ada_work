@@ -217,6 +217,14 @@ func (a *App) SteerSubagent(sessionID, turn int, toolID, text string) (string, e
 		note = "已排入,子代理启动后送达"
 	}
 	a.setSteerNote(sessionID, toolID, note)
+	// 主对话气泡:steer 只进卡片 transcript 时主对话区无
+	// 气泡像被吞;发送路由/任务弹窗/检查器面板统一在此
+	// 成功处落记录,失败不落假成功气泡。
+	route := "发给子代理「" + subagentLabel(card) + "」·已送达"
+	if delivery == "queued" {
+		route = "发给子代理「" + subagentLabel(card) + "」·已排入"
+	}
+	a.recordUserSent(sess, text, turn, route)
 	a.appendCardTranscript(card, "user", "【补充/纠正 · "+note+"】\n"+text)
 	// 编排者下一轮也要知道用户纠偏过:进待注入上下文,
 	// 与完成结论同一通道,不另开一轮。

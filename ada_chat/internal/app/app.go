@@ -169,7 +169,16 @@ type Session struct {
 	// 子代理终态时触发 drainQueue。落盘,重启后绑定仍在
 	// (子代理已中断则按终态解除,不永久卡队列)。
 	QueueTaskIDs []string `json:"queueTaskIds,omitempty"`
-	BotID        int      `json:"botId"`
+	// QueueSentIDs 与 Queue 逐项对齐:非零表示这条排队消息
+	// 是用户发送、对应 UserSent 记录 id(排空/撤回删记录
+	// 防双气泡);0 是系统排队(bus/定时等),无用户气泡。
+	// 落盘,重启后排队气泡与队列仍对齐。旧数据缺失补 0。
+	QueueSentIDs []int `json:"queueSentIds,omitempty"`
+	// UserSent 是用户发送记录:插话/steer/续聊/排队等不落
+	// RoleUser 消息的去向靠它在主对话区投影用户气泡+去向
+	// 标记(见 user_sent.go)。落盘,旧数据无此字段为空。
+	UserSent []UserSentRecord `json:"userSent,omitempty"`
+	BotID    int              `json:"botId"`
 	// Kind 是会话类型:main 主会话(每机器人一条,主线/plan/记忆)/
 	// side 旁聊(支线,不污染主上下文);空是旧数据或任务会话,
 	// 恢复时归一(见 session_modes.go)。
@@ -1172,6 +1181,13 @@ func (a *App) Send() {
 					}
 					return
 				}
+				// 插话只进 PartContext 过程行,极简对话区不展示:
+				// 落发送记录投影用户气泡+去向标记,不静默吞。
+				anchor := route.Turn
+				if anchor == 0 {
+					anchor = userSentAnchor(s)
+				}
+				a.recordUserSent(s, text, anchor, "已插话当前轮")
 				a.Draft = ""
 				a.ClearRouteOverride()
 				a.persist()
@@ -1213,13 +1229,19 @@ func (a *App) Send() {
 						"【用户想续聊已结束子代理「"+route.Title+"」(子会话 "+route.ChildSessionID+"),主轮运行中已排队】下一轮请续派同一子会话处理排队消息。")
 					a.Enqueue(text)
 				} else {
+					a.recordUserSent(s, text, userSentAnchor(s),
+						"已插话当前轮·续聊子代理「"+route.Title+"」")
 					a.Draft = ""
 					a.persist()
 				}
 				a.ClearRouteOverride()
 				return
 			case RouteQueueWait:
-				s.enqueueBound(text, 0, route.TaskKey)
+				note := "排队中"
+				if route.Title != "" {
+					note = "排队中·等「" + route.Title + "」完成后发送"
+				}
+				a.enqueueUser(s, text, route.TaskKey, note)
 				a.Draft = ""
 				a.ClearRouteOverride()
 				a.persist()
@@ -1446,7 +1468,11 @@ func (a *App) maybeBackgroundRobotTurnBySteps(s *Session, m *Message) bool {
 	return a.maybeBackgroundRobotTurn(s.ID, m.ID)
 }
 
-// Enqueue 把一条消息排进当前会话的待发送队列(不立刻交给机器人)。
+// Enqueue 把一条用户消息排进当前会话的待发送队列(不立刻
+// 交给机器人),并落「排队中」发送记录:主对话区立即有
+// 气泡,不只输入框上方队列条。系统排队不走这里(s.enqueue
+// 直调,无气泡)。发送失败回退排队也走这里,气泡带排队
+// 标记,不冒充已送达原目标。
 func (a *App) Enqueue(text string) bool {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -1456,7 +1482,7 @@ func (a *App) Enqueue(text string) bool {
 	if s == nil || s.BotID == 0 || s.TaskID != 0 {
 		return false
 	}
-	s.enqueue(text, 0)
+	a.enqueueUser(s, text, "", "")
 	a.Draft = ""
 	a.persist()
 	return true
@@ -1690,17 +1716,22 @@ func (a *App) InjectQueued(index int) error {
 	if err := a.InsertContext(s.ID, s.Queue[index], "排队消息"); err != nil {
 		return err
 	}
-	s.dequeueAt(index)
+	// 改道成功:气泡保留,去向从「排队中」更新为已注入
+	// 当前轮,锚点跟到当前轮;系统排队无记录空操作。
+	_, _, sentID := s.dequeueAt(index)
+	s.updateUserSentRoute(sentID, userSentAnchor(s), "已注入当前轮")
 	a.persist()
 	return nil
 }
 
-// DropQueued 移除队列里的一条(按索引),用于输入框上方的待发送列表。
+// DropQueued 移除队列里的一条(按索引),用于输入框上方的
+// 待发送列表;用户撤回排队消息时「排队中」气泡一并删。
 func (a *App) DropQueued(s *Session, index int) bool {
 	if s == nil || index < 0 || index >= len(s.Queue) {
 		return false
 	}
-	s.dequeueAt(index)
+	_, _, sentID := s.dequeueAt(index)
+	s.removeUserSent(sentID)
 	a.persist()
 	return true
 }
@@ -1748,7 +1779,9 @@ func (a *App) drainQueue(s *Session, engine BotEngine) {
 	if index < 0 {
 		return
 	}
-	text, tag := s.dequeueAt(index)
+	text, tag, sentID := s.dequeueAt(index)
+	// 排空变真 RoleUser 气泡:删「排队中」记录防双份。
+	s.removeUserSent(sentID)
 	a.sendText(s, text, nil)
 	if tag != 0 {
 		// 这条排队消息属于某个「等待唤醒」:它真正开始一轮了,把等待绑定到这一轮。
