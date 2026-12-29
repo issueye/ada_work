@@ -320,7 +320,7 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 					BotID: botID, Turn: turn, ToolID: ev.ID,
 					ChildSessionID: d.Subagent.ChildSessionID,
 					Title:          "子任务「" + Clip(title, 80) + "」" + inboxVerbOfStatus(d.Subagent.Status) + "(原会话已删)",
-					Detail:         Clip(firstNonEmptyStr(d.Subagent.StageConclusion, d.Subagent.Error, d.Subagent.Summary), 300),
+					Detail:         conclusionHead(firstNonEmptyStr(d.Subagent.StageConclusion, d.Subagent.Error, d.Subagent.Summary), 280),
 				})
 				a.FlushInbox()
 			}
@@ -368,6 +368,11 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 			card.Result = "[" + d.Subagent.Status + "] " + d.Subagent.Error
 		}
 		a.setSteerNote(s.ID, card.ID, "")
+		// 派发卡状态随完成收敛父轮汇报:委派 plan 步标完成
+		// (结论作 evidence)、重建汇报清待办/继续入口、结论
+		// 更新为完成结论,不留「异步运行中+继续未完成」过期
+		// 状态与合并汇报重复报(真机截图 T8)。
+		a.convergeAsyncFinalReport(s, m, card, summary)
 		a.recordSubagentInbox(s, m, card)
 		// 结论回送父会话:下一轮 preamble 带给模型(发送确认/
 		// 回滚走 PendingContext 既有机制),用户侧合并汇报走
@@ -400,6 +405,134 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 			a.drainQueue(s, eng)
 		}
 	})
+}
+
+// convergeAsyncFinalReport 在异步子代理终态回送时收敛父轮
+// 汇报与 plan:派发轮汇报是在子代理运行中拼的(结论「已
+// 派出…异步运行中」、待办挂委派步、继续入口挂未完成),
+// 完成后不收敛就会与合并汇报/任务弹窗的已完成状态打架,
+// 状态报两处且过期一处不清。成功时:认领委派 plan 步
+// (步内容含子任务名/taskId,或 briefRefs 与卡片关联)
+// 标 completed+结论 evidence,重建汇报后清掉正文抽取的
+// 同源待办,结论换成完成结论首段;失败只重建(未完成/
+// 继续续派保留)并把运行中结论换成失败明示。
+func (a *App) convergeAsyncFinalReport(s *Session, m *Message, card *ToolCall, summary string) {
+	if s == nil || m == nil || card == nil {
+		return
+	}
+	label := subagentLabel(card)
+	head := conclusionHead(summary, 280)
+	d, _ := subagentDetailsOf(card)
+	taskID := d.Subagent.TaskID
+	if taskID == "" {
+		var args struct {
+			TaskID string `json:"taskId"`
+		}
+		_ = json.Unmarshal([]byte(card.Args), &args)
+		taskID = strings.TrimSpace(args.TaskID)
+	}
+	refs := map[string]bool{}
+	for _, ref := range d.Subagent.BriefRefs {
+		refs[strings.ToUpper(strings.TrimSpace(ref))] = true
+	}
+	matchesStep := func(step TodoStep) bool {
+		for _, ref := range step.BriefRefs {
+			if refs[strings.ToUpper(strings.TrimSpace(ref))] {
+				return true
+			}
+		}
+		if label != "" && label != "子任务" &&
+			strings.Contains(step.Content, label) {
+			return true
+		}
+		return taskID != "" && strings.Contains(step.Content, taskID)
+	}
+	var marked []string
+	if card.State == ToolDone {
+		mark := func(steps []TodoStep) {
+			for i := range steps {
+				if steps[i].Status == "completed" || !matchesStep(steps[i]) {
+					continue
+				}
+				steps[i].Status = "completed"
+				if strings.TrimSpace(steps[i].Evidence) == "" {
+					steps[i].Evidence = head
+				}
+				marked = append(marked, steps[i].Content)
+			}
+		}
+		mark(m.PlanSteps)
+		if s.Todo != nil {
+			mark(s.Todo.Steps)
+		}
+	}
+	a.rebuildExecReport(s, m)
+	r := m.Report
+	if r == nil {
+		return
+	}
+	verb := "完成"
+	if card.State != ToolDone {
+		verb = "失败"
+	}
+	if head != "" {
+		line := "子任务「" + label + "」" + verb + "：" + head
+		switch {
+		case r.Conclusion == "" ||
+			strings.Contains(r.Conclusion, "运行中") ||
+			strings.Contains(r.Conclusion, "已派出") ||
+			strings.Contains(r.Conclusion, "异步"):
+			r.Conclusion = line
+		case !strings.Contains(r.Conclusion, head):
+			r.Conclusion += "\n" + line
+		}
+	}
+	if card.State != ToolDone {
+		return
+	}
+	// 清同源待办/未完成:正文抽取的待办(派发文本里的
+	// 「待办 s7 …」)重建后仍在,认领步/子任务名/taskId
+	// 命中的一并清;契约未完成只清卡片 briefRefs 关联的,
+	// 核对降未核对明示,不冒充契约已核对完成。
+	drop := func(items []string) []string {
+		var kept []string
+		for _, it := range items {
+			hit := false
+			for _, content := range marked {
+				if strings.Contains(it, content) ||
+					strings.Contains(content, strings.TrimSpace(it)) && it != "" {
+					hit = true
+				}
+			}
+			if label != "" && label != "子任务" && strings.Contains(it, label) {
+				hit = true
+			}
+			if taskID != "" && strings.Contains(it, taskID) &&
+				!strings.HasPrefix(it, "契约未完成 ") {
+				hit = true
+			}
+			if strings.HasPrefix(it, "契约未完成 ") {
+				for ref := range refs {
+					if strings.HasPrefix(it, "契约未完成 "+ref+"：") {
+						hit = true
+					}
+				}
+			}
+			if !hit {
+				kept = append(kept, it)
+			}
+		}
+		return kept
+	}
+	r.Unfinished = drop(r.Unfinished)
+	r.Todos = drop(r.Todos)
+	for i := range r.Checks {
+		if r.Checks[i].State == "unfinished" && refs[strings.ToUpper(r.Checks[i].ID)] {
+			r.Checks[i].State = "unverified"
+			r.Checks[i].Evidence = "子任务「" + label +
+				"」已完成,结论见任务弹窗;契约条目未经宿主核对"
+		}
+	}
 }
 
 // mergeSteerTranscript 把旧 details 里本地 steer 明示条目

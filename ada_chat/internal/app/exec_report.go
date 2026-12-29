@@ -1255,6 +1255,73 @@ func subagentStageConclusion(c *ToolCall) string {
 	return cleanGathered(c.Result)
 }
 
+// subagentConclusionText 取子任务完整结论原文(完成汇报
+// 展示用):成功认 Summary/阶段结论,失败认阶段结论/真实
+// 原因;都没有时退回 Result 剥掉首行机器标记([ok] 标签
+// 行)。不截断,截断口径由展示方定。
+func subagentConclusionText(c *ToolCall) string {
+	if c == nil {
+		return ""
+	}
+	var d subagentCardDetails
+	if json.Unmarshal([]byte(c.Details), &d) == nil {
+		if c.State == ToolFailed {
+			if t := firstNonEmptyStr(d.Subagent.StageConclusion,
+				d.Subagent.Error, d.Subagent.Summary); t != "" {
+				return strings.TrimSpace(t)
+			}
+		} else if t := firstNonEmptyStr(d.Subagent.Summary,
+			d.Subagent.StageConclusion); t != "" {
+			return strings.TrimSpace(t)
+		}
+	}
+	text := strings.TrimSpace(c.Result)
+	if strings.HasPrefix(text, "[") {
+		if idx := strings.Index(text, "\n"); idx >= 0 {
+			text = strings.TrimSpace(text[idx+1:])
+		} else {
+			return ""
+		}
+	}
+	return text
+}
+
+// conclusionHead 取结论首句+关键结果一行:剥标题/段名行,
+// 前几行非空内容单行拼接到 limit;全文在任务弹窗看。
+func conclusionHead(text string, limit int) string {
+	var kept []string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(strings.TrimLeft(
+			strings.TrimSpace(line), "#>*-•· \t"))
+		line = strings.TrimSpace(strings.Trim(line, "*"))
+		if line == "" {
+			// 首段为止,不把后文清单全塞进一行;但首段只是
+			// 短标题(如「T8 完成汇报」)时继续取下一段结论。
+			joined := strings.Join(kept, " ")
+			if len(kept) > 0 && (len([]rune(joined)) > 40 ||
+				strings.ContainsAny(joined, "。！？")) {
+				break
+			}
+			continue
+		}
+		if body, label := stripReportLabel(line); label != "" {
+			if body == "" {
+				continue
+			}
+			if label == "结论" && len(kept) > 0 &&
+				len([]rune(strings.Join(kept, " "))) <= 40 {
+				kept = nil // 标题行让位给结论段
+			}
+			line = body
+		}
+		kept = append(kept, line)
+		if len([]rune(strings.Join(kept, " "))) >= limit {
+			break
+		}
+	}
+	return Clip(strings.Join(kept, " "), limit)
+}
+
 // cleanGathered 清掉子任务结果里的机器标记([error] 行、阶段结论标签、
 // ELIMIT 括号),只留阶段结论本身进汇报。旧记录兜底,见
 // subagentStageConclusion 的退役口径。

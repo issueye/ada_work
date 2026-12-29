@@ -463,15 +463,15 @@ func (a *App) recordSubagentInbox(s *Session, m *Message, call *ToolCall) {
 		kind = InboxFailed
 		verb = "失败"
 	}
-	detail := ""
-	if id := subagentChildID(call); id != "" {
-		detail = "子会话 " + id
-	}
-	if call.State == ToolFailed && strings.TrimSpace(call.Result) != "" {
-		if detail != "" {
-			detail += "；"
+	// 完成汇报必须带结论首句+关键结果:只写子会话 id 时
+	// 主对话合并汇报一行无结论,用户还得点开任务弹窗才
+	// 知道做成了什么(真机截图 T8)。全文在任务弹窗看,
+	// 子会话 id 在条目定位字段里,不占正文。
+	detail := conclusionHead(subagentConclusionText(call), 280)
+	if detail == "" {
+		if id := subagentChildID(call); id != "" {
+			detail = "子会话 " + id
 		}
-		detail += Clip(call.Result, 160)
 	}
 	a.recordInbox(InboxEntry{
 		Key:            fmt.Sprintf("subagent:%d:%d:%s", s.ID, m.ID, call.ID),
