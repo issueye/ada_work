@@ -28,6 +28,7 @@ import (
 	shellobserve "github.com/issueye/ada_go_v2/plugins/policy/shell-observe"
 	shellredact "github.com/issueye/ada_go_v2/plugins/policy/shell-redact"
 	tooldiscipline "github.com/issueye/ada_go_v2/plugins/policy/tool-discipline"
+	toolexposure "github.com/issueye/ada_go_v2/plugins/policy/tool-exposure"
 	turnbudget "github.com/issueye/ada_go_v2/plugins/policy/turn-budget"
 	validationguide "github.com/issueye/ada_go_v2/plugins/policy/validation-guide"
 	workspaceguard "github.com/issueye/ada_go_v2/plugins/policy/workspace-guard"
@@ -115,6 +116,7 @@ func Plugins() map[string]func() contract.Plugin {
 		"tool-discipline":  tooldiscipline.Plugin,
 		"turn-budget":      turnbudget.Plugin,
 		"validation-guide": validationguide.Plugin,
+		"tool-exposure":    toolexposure.Plugin,
 	}
 }
 

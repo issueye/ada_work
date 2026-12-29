@@ -1,5 +1,5 @@
 // 命令 tool-expose-gen 把工具暴露清单的单一事实源 scripts/tool-expose.json
-// 同步进示例 preset 的 agent-loop.toolsExpose。用法(在 ada_go 根):
+// 同步进示例 preset 的 tool-exposure.toolsExpose(下沉批D 前为 agent-loop)。用法(在 ada_go 根):
 //
 //	go run ./scripts/tools/tool-expose-gen          # 重写示例 preset
 //	go run ./scripts/tools/tool-expose-gen -check   # 只校验,漂移即非零退出

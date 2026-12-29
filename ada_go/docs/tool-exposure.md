@@ -14,8 +14,9 @@
 两层：暴露面是**数据**（preset 配置），隐藏集是**运行时派生**，不是代码分支：
 
 1. **直接暴露**（写进 `llm.Request.Tools`）
-   `agent-loop` 的 `toolsCompact: true` + `toolsExpose: [...]`：只有名单里的工具生成 schema；
-   名单之外的完全不出现。
+   `policy/tool-exposure` 的 `toolsCompact: true` + `toolsExpose: [...]`（下沉批 D
+   自 `agent-loop` 配置迁入，契约见 [policy-tool-exposure.md](policy-tool-exposure.md)）：
+   只有名单里的工具生成 schema；名单之外的完全不出现。插件缺失=全暴露降级明示。
 2. **索引注入**（写进 system 消息，每次请求一条）
    `tool-helper` 的 `autoInject: true`：隐藏集 = 注册表 − 本次请求 `tools` 里已带
    schema 的名字，运行时派生，不再单独配一份 `expose` 名单（旧配置已整删）。
@@ -36,8 +37,8 @@
 
 暴露名单只有一个手写出处：**`scripts/tool-expose.json`**。三个消费者都不再手写副本：
 
-- 发布打包：`scripts/package.ps1` 运行时读它，写进各 release preset 的
-  `agent-loop.toolsExpose`；
+- 发布打包：`scripts/presets.ps1` 运行时读它，写进各 release preset 的
+  `tool-exposure.toolsExpose`（旧 preset 的 `agent-loop` 旧键展开时自动迁移）；
 - 示例 preset：`examples/agent/agent.preset.json` 与 `examples/rpc/rpc.preset.json`
   的 `toolsExpose` 由 `go run ./scripts/tools/tool-expose-gen` 生成；
 - `tool-helper`：隐藏集从请求派生（见上），没有自己的名单。
@@ -53,8 +54,8 @@
 找到注册点（工具改名/插件删除而清单没跟上即失败——task-helper 删除后
 `task_*` 幽灵名曾在三份手写清单里多活很久，就是这类漂移）。
 
-`tool_find` / `tool_exec` 是**唯一入口**：`agent-loop` 在注册表里发现这两个名字
-就自动补进暴露集合；`tool-helper` 在入口不在请求 `tools` 里时不注入索引
+`tool_find` / `tool_exec` 是**唯一入口**：`tool-exposure` 在注册表里发现这两个名字
+就自动补进暴露集合（上游删掉也补回，逃生口不变量）；`tool-helper` 在入口不在请求 `tools` 里时不注入索引
 （子代理 scope 收窄时入口不可达，注入只会指引模型去调不存在的入口）。
 
 ## 默认名单（发布 preset）
@@ -94,7 +95,7 @@
 
 展开机制：默认面首位多一个 `declare_short_task` 工具（注册在工具表、
 schema 由插件统一置入），模型声明短任务并给出理由，调用即展开**本轮**工具面（下一步
-起 compact 口径全集，含 `tool_exec`）；宿主不审批、不拒绝、
+起 tool-exposure 裁剪口径全集，含 `tool_exec`；tool-exposure 缺失时为全量面）；宿主不审批、不拒绝、
 不停轮，理由为空也展开。展开状态只活在本轮，下一轮恢复
 默认面。AGENT 模式、子代理、编排托管任务会话不收窄，面
 不变（也不多声明工具）。声明调用走正常工具事件，桌面状态条
@@ -141,7 +142,8 @@ schema 由插件统一置入），模型声明短任务并给出理由，调用�
 - 索引只给名字与一行说明，不给参数 schema：模型要么 `tool_find(verbose=true)`，要么按常识传参
   再依据错误信息修正。后者会多一次失败往返，这是省上下文的代价。
 - `toolsExpose` 里写了不存在的工具会被安静忽略（拼错、插件被禁用），不会回退成"全暴露"。
-- 子代理的工具范围（`tools.Scope`）先于裁剪生效：裁剪只会"少给"，不会把范围外的工具加回来。
+- 子代理的工具范围（`tools.Scope`）先于裁剪生效：裁剪只会"少给"，不会把范围外的工具加回来（逃生口同理）。
+- `tool-exposure` 未装载/停用时全暴露：上下文成本回升但工具不锁死，宿主降级登记明示。
 - 索引按请求注入、不写入 session，所以每轮都是最新的；同一请求里已有 `【工具索引】` 标记时
   不重复插入。
 
@@ -149,7 +151,7 @@ schema 由插件统一置入），模型声明短任务并给出理由，调用�
 
 | 测试 | 覆盖 |
 |---|---|
-| `plugins/core/agent-loop/tools_compact_internal_test.go` | 名单保留 / 名单外裁剪 / find+exec 自动补 / 拼错忽略 / 不越权加工具 |
+| `plugins/policy/tool-exposure/tool_exposure_internal_test.go` + `tool_exposure_test.go` | 名单保留 / 名单外裁剪 / find+exec 自动补与上游删除补回 / 拼错忽略 / 不越权加工具 / 三态与 robot-tool-face 组合 |
 | `platform/bridge/tool_index_test.go` | 索引内容（列隐藏、不列已暴露、带 find/exec 用法）、条数与描述预算、全暴露/入口不可达/未开注入/重复标记四种跳过 |
 | `scripts/tools/tool-expose-gen/main_test.go` | 单源一致性门禁：示例 preset 与事实源一致、package.ps1 不内嵌手写清单、暴露名都有注册点 |
 | `scripts/package.ps1` + 打包后 `ada check` | 生成的 preset 的 `toolsExpose` 来自 `scripts/tool-expose.json` |

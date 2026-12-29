@@ -33,6 +33,8 @@ func pluginDisplayName(id, name string) string {
 		return "单轮预算"
 	case "validation-guide":
 		return "验证闭环"
+	case "tool-exposure":
+		return "工具暴露"
 	}
 	if name != "" {
 		return name
@@ -92,6 +94,8 @@ func pluginCategoryOf(id string) pluginCategory {
 	case "turn-budget": // 单轮预算分档软反馈
 		return pluginCategoryDiagnostics
 	case "validation-guide": // 验证命令发现与闭环说明注入
+		return pluginCategoryDiagnostics
+	case "tool-exposure": // 工具暴露裁剪与逃生口补齐
 		return pluginCategoryDiagnostics
 	default:
 		return pluginCategoryOther
@@ -164,6 +168,8 @@ func pluginDescription(id, detail string) string {
 		return "单轮 token 预算软反馈:用量达 80%/100%/200% 分档注入收敛提示,不停轮、不拒绝工具"
 	case "validation-guide":
 		return "按工作区标记文件发现验证命令,机器人主轮注入【验证闭环】说明;只发现与说明,验证判定仍在宿主"
+	case "tool-exposure":
+		return "工具暴露裁剪:常用工具直接进 schema、其余走工具索引,tool_find/tool_exec 逃生口恒补齐;缺失时全暴露并明示降级"
 	}
 	return ""
 }

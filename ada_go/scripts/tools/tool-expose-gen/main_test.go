@@ -59,9 +59,9 @@ func TestExposeSourceAndPresets(t *testing.T) {
 		if err := json.Unmarshal(data, &preset); err != nil {
 			t.Fatalf("%s 解析失败: %v", rel, err)
 		}
-		raw, ok := preset.Patch["agent-loop"]["toolsExpose"].([]any)
+		raw, ok := preset.Patch["tool-exposure"]["toolsExpose"].([]any)
 		if !ok {
-			t.Fatalf("%s 缺少 patch.agent-loop.toolsExpose", rel)
+			t.Fatalf("%s 缺少 patch.tool-exposure.toolsExpose", rel)
 		}
 		if len(raw) != len(expose) {
 			t.Fatalf("%s 的 toolsExpose 有 %d 项,事实源有 %d 项,请跑 go run ./scripts/tools/tool-expose-gen",
@@ -71,6 +71,12 @@ func TestExposeSourceAndPresets(t *testing.T) {
 			if raw[i] != name {
 				t.Fatalf("%s 的 toolsExpose[%d]=%v,事实源是 %q,请跑 go run ./scripts/tools/tool-expose-gen",
 					rel, i, raw[i], name)
+			}
+		}
+		// 下沉批D:暴露配置归 tool-exposure,agent-loop patch 不应残留旧键。
+		for _, key := range []string{"toolsCompact", "toolsExpose"} {
+			if _, ok := preset.Patch["agent-loop"][key]; ok {
+				t.Fatalf("%s 的 agent-loop patch 不应再有 %q(已迁 tool-exposure)", rel, key)
 			}
 		}
 		// tool-helper 的隐藏集运行时从请求派生,preset 里再写 expose/exposeAll

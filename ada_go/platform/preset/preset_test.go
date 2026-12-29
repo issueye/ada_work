@@ -208,3 +208,68 @@ func TestRemovedComputerPluginsHint(t *testing.T) {
 		}
 	}
 }
+
+// 下沉批D:旧 preset 的 patch.agent-loop toolsCompact/toolsExpose
+// 迁移到 tool-exposure(键名不变换归属),旧 release preset
+// (disable 名单制、新插件默认启用无 patch)不静默全暴露;
+// tool-exposure 不在装配集时不迁移不报错(降级明示承担)。
+func TestExpandMigratesLegacyToolExposurePatch(t *testing.T) {
+	root := t.TempDir()
+	plugins := filepath.Join(root, "plugins")
+	writePlugin(t, plugins, "agent-loop", "")
+	writePlugin(t, plugins, "tool-exposure", "")
+	presetPath := filepath.Join(root, "legacy.preset.json")
+	writePreset(t, presetPath, `{
+	  "name": "legacy",
+	  "plugins": ["./plugins"],
+	  "patch": {"agent-loop": {"model": "replay", "toolsCompact": true, "toolsExpose": ["read_file"]}}
+	}`)
+	p, err := preset.Load(presetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := p.Expand()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]*plugin.Manifest{}
+	for _, m := range ms {
+		byID[m.ID] = m
+	}
+	exp := byID["tool-exposure"]
+	if exp == nil || exp.Config["toolsCompact"] != true {
+		t.Fatalf("旧键应迁移到 tool-exposure: %+v", exp)
+	}
+	if list, _ := exp.Config["toolsExpose"].([]any); len(list) != 1 || list[0] != "read_file" {
+		t.Fatalf("toolsExpose 应迁移: %v", exp.Config)
+	}
+	if _, ok := byID["agent-loop"].Config["toolsCompact"]; ok {
+		t.Fatalf("agent-loop 不应残留旧键: %v", byID["agent-loop"].Config)
+	}
+	if byID["agent-loop"].Config["model"] != "replay" {
+		t.Fatalf("agent-loop 其它配置不应丢失: %v", byID["agent-loop"].Config)
+	}
+	// 幂等:二次 Expand 不重复迁移不报错。
+	if _, err := p.Expand(); err != nil {
+		t.Fatalf("二次 Expand 应幂等: %v", err)
+	}
+}
+
+func TestExpandLegacyToolExposureWithoutPlugin(t *testing.T) {
+	root := t.TempDir()
+	plugins := filepath.Join(root, "plugins")
+	writePlugin(t, plugins, "agent-loop", "")
+	presetPath := filepath.Join(root, "legacy.preset.json")
+	writePreset(t, presetPath, `{
+	  "name": "legacy",
+	  "plugins": ["./plugins"],
+	  "patch": {"agent-loop": {"toolsCompact": true, "toolsExpose": ["read_file"]}}
+	}`)
+	p, err := preset.Load(presetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Expand(); err != nil {
+		t.Fatalf("tool-exposure 缺失时不应报错(降级明示承担): %v", err)
+	}
+}

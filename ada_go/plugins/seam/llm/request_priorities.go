@@ -23,6 +23,12 @@ const (
 	// system 头部进前缀缓存;高于 context-inject 先剥存量旧
 	// 纪律段再注入现行版,头部组装顺序会话内固定。
 	PriorityToolDiscipline = 210
+	// PriorityToolExposure:工具暴露裁剪(下沉批D,原 agent-loop
+	// compactTools)。必须高于 robot-tool-face(200):先裁到
+	// 暴露名单+逃生口,机器人面再在其上收窄/展开,与下沉前
+	// 「循环先 compact、waterfall 再收窄」等价;低于
+	// tool-discipline(210,只改 Messages 不碰工具面)。
+	PriorityToolExposure = 205
 	// PriorityContextInject:工作区上下文并入 system,稳定段
 	// 先于一切尾部注入组装。
 	PriorityContextInject = 200
@@ -81,6 +87,7 @@ type RequestPriority struct {
 var RequestPriorities = []RequestPriority{
 	{Plugin: "bus-helper", Priority: PriorityBusHelper, Role: "消息总线段 post-next 追加到请求最末尾"},
 	{Plugin: "tool-discipline", Priority: PriorityToolDiscipline, Role: "工具纪律按模式分流注入 system 头部(会话冻结)"},
+	{Plugin: "tool-exposure", Priority: PriorityToolExposure, Role: "工具暴露裁剪(暴露名单+tool_find/tool_exec 逃生口补齐)"},
 	{Plugin: "context-inject", Priority: PriorityContextInject, Role: "工作区上下文并入 system"},
 	{Plugin: "robot-tool-face", Priority: PriorityRobotToolFace, Role: "机器人主轮工具面收窄/展开"},
 	{Plugin: "background-helper", Priority: PriorityBackgroundHelper, Role: "后台完成结果 post-next 追加"},

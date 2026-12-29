@@ -38,14 +38,10 @@ type config struct {
 	// CompactThreshold 是自动压缩阈值(占模型窗口的百分比);0 用默认 80。
 	// ContextBudget 是绝对 Token 阈值覆盖(测试/嵌入用);两者都不限制总调用次数或累计用量。
 	CompactThreshold int `json:"compactThreshold,omitempty"`
-	// Compact 为 true 时只把 ToolsExpose 里的工具直接写进请求的 tools 列表;其余工具不进 schema,
-	// 模型按「工具索引」用 tool_find / tool_exec 访问。这是 preset 决定的策略,走 tool_exec 时各层门禁照常生效。
-	Compact bool `json:"toolsCompact,omitempty"`
-	// ToolsExpose 是 Compact 时直接暴露的工具名。tool_find / tool_exec 会被自动补上(注册表里有才补):
-	// 它们是访问隐藏工具的唯一入口,漏配等于把工具全部锁死,这一条不能交给数据层「记得写对」。
-	// 发布/示例 preset 的这份名单来自单一事实源 scripts/tool-expose.json
-	// (打包时读取、示例由 tool-expose-gen 生成),不要在 preset 里手写维护。
-	ToolsExpose []string `json:"toolsExpose,omitempty"`
+	// 工具暴露裁剪(toolsCompact/toolsExpose)已下沉 policy/tool-exposure
+	// (下沉批D):循环只组全量工具面,裁剪与逃生口补齐由策略插件在
+	// llm/request waterfall 里做;旧 preset 的 patch.agent-loop 两键
+	// 由 preset 层迁移到 tool-exposure。
 }
 
 // Agent 是对外服务值:创建会话并跑一轮。
@@ -726,16 +722,15 @@ func (a *Agent) model(ctx context.Context, override string) (llm.ModelInfo, erro
 	return llm.ModelInfo{}, fmt.Errorf("agent-loop: 没有任何模型")
 }
 
-// toolSchemas 组装本步基础请求工具面(注册表 List + compact 暴露名单裁剪)。
-// 机器人模式等模式面收窄由 policy/robot-tool-face 在 llm/request waterfall
-// 里改写 req.Tools,循环本身不内置模式业务。
+// toolSchemas 组装本步基础请求工具面:注册表 List(scope 内全量)。
+// 暴露裁剪由 policy/tool-exposure、机器人模式收窄由
+// policy/robot-tool-face 在 llm/request waterfall 里改写
+// req.Tools,循环本身不内置暴露/模式策略;两插件都缺失时即
+// 全暴露(降级,宿主降级登记明示)。
 func (a *Agent) toolSchemas(ctx context.Context) []llm.ToolSchema {
 	list, err := a.tools.List(ctx)
 	if err != nil {
 		return nil
-	}
-	if a.conf.Compact {
-		list = compactTools(list, a.conf.ToolsExpose)
 	}
 	out := make([]llm.ToolSchema, 0, len(list))
 	for _, t := range list {
@@ -744,40 +739,6 @@ func (a *Agent) toolSchemas(ctx context.Context) []llm.ToolSchema {
 			s.Input = mustJSON(t.Input.Raw())
 		}
 		out = append(out, s)
-	}
-	return out
-}
-
-// escapeTools 是「访问隐藏工具」的两个入口,Compact 时必须始终暴露。
-const (
-	findToolName = "tool_find"
-	execToolName = "tool_exec"
-)
-
-// compactTools 按名单裁剪直接暴露的工具。名单外名称(拼错、插件禁用)直接忽略:
-// 自动补 find/exec 不能替数据层兜底到「全都暴露」,否则上下文预算会悄悄退回旧状态。
-func compactTools(list []tools.ToolInfo, expose []string) []tools.ToolInfo {
-	allow := make(map[string]bool, len(expose)+2)
-	for _, name := range expose {
-		if strings.TrimSpace(name) != "" {
-			allow[strings.TrimSpace(name)] = true
-		}
-	}
-	// find / exec 是唯一入口:名单里没写、但企业里确实注册了,就补上。
-	registered := make(map[string]bool, len(list))
-	for _, t := range list {
-		registered[t.Name] = true
-	}
-	for _, name := range []string{findToolName, execToolName} {
-		if registered[name] {
-			allow[name] = true
-		}
-	}
-	out := make([]tools.ToolInfo, 0, len(allow))
-	for _, t := range list {
-		if allow[t.Name] {
-			out = append(out, t)
-		}
 	}
 	return out
 }

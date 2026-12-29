@@ -192,6 +192,8 @@ func (p *Preset) Expand() ([]*plugin.Manifest, error) {
 		m.Disabled = true
 	}
 
+	p.migrateLegacyToolExposure(byID)
+
 	ids := make([]string, 0, len(p.Patch))
 	for id := range p.Patch {
 		ids = append(ids, id)
@@ -226,4 +228,41 @@ func mergeConfig(dst, src map[string]any) map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+// migrateLegacyToolExposure 把旧 preset 的 patch.agent-loop
+// toolsCompact/toolsExpose 迁移到 patch.tool-exposure(下沉批D:
+// 暴露裁剪从 agent-loop 配置迁 policy/tool-exposure 插件,键名
+// 不变只换归属)。旧 release preset 是 disable 名单制,新插件
+// 默认启用但没有 patch,不迁移就会静默全暴露;迁移后旧 preset
+// 与新生成 preset 等价。tool-exposure 不在装配集(enable 白名单
+// 没有它/旧 plugins 无清单)时不迁移也不报错:插件缺失走宿主
+// 降级明示,agent-loop 残留两键被其配置解析忽略。两处都有时
+// tool-exposure 现行配置优先,旧键删除不留双份真相。
+func (p *Preset) migrateLegacyToolExposure(byID map[string]*plugin.Manifest) {
+	legacy := p.Patch["agent-loop"]
+	if len(legacy) == 0 {
+		return
+	}
+	if _, ok := byID["tool-exposure"]; !ok {
+		return
+	}
+	moved := false
+	for _, key := range []string{"toolsCompact", "toolsExpose"} {
+		v, ok := legacy[key]
+		if !ok {
+			continue
+		}
+		if p.Patch["tool-exposure"] == nil {
+			p.Patch["tool-exposure"] = map[string]any{}
+		}
+		if _, exists := p.Patch["tool-exposure"][key]; !exists {
+			p.Patch["tool-exposure"][key] = v
+		}
+		delete(legacy, key)
+		moved = true
+	}
+	if moved && len(legacy) == 0 {
+		delete(p.Patch, "agent-loop")
+	}
 }

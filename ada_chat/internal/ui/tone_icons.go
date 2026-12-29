@@ -29,6 +29,7 @@ var pluginGlyphs = map[string]*ui.SVG{
 	"tool-discipline":  lucide.ScrollText(),
 	"turn-budget":      lucide.Gauge(),
 	"validation-guide": lucide.FlaskConical(),
+	"tool-exposure":    lucide.ListFilter(),
 	"rpc-link":         lucide.Smartphone(),
 	"pet-buddy":        lucide.Cat(),
 }

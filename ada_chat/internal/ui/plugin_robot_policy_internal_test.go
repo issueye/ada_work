@@ -52,7 +52,7 @@ func TestPluginRowsRobotPolicyAllMissing(t *testing.T) {
 		}
 	}
 	snap := u.pluginListSnapshotOf(rows, bot)
-	for _, want := range []string{"机器人模式降级", "robot-dispatch", "robot-tool-face", "completion-audit", "tool-discipline", "turn-budget", "plan", "validation-guide"} {
+	for _, want := range []string{"机器人模式降级", "robot-dispatch", "robot-tool-face", "completion-audit", "tool-discipline", "turn-budget", "plan", "validation-guide", "tool-exposure"} {
 		if !strings.Contains(snap.RobotPolicyNotice, want) {
 			t.Fatalf("降级横幅缺 %q:%s", want, snap.RobotPolicyNotice)
 		}
@@ -68,7 +68,7 @@ func TestPluginRowsRobotPolicyAllMissing(t *testing.T) {
 
 // 只停用 face:只标 face 降级,其余两行正常、覆盖入口照常。
 func TestPluginRowsRobotPolicyOnlyFaceMissing(t *testing.T) {
-	u := robotPolicyUI([]string{"agent-loop", app.RobotDispatchPluginID, app.CompletionAuditPluginID, app.ToolDisciplinePluginID, app.TurnBudgetPluginID, app.PlanPluginID, app.ValidationGuidePluginID})
+	u := robotPolicyUI([]string{"agent-loop", app.RobotDispatchPluginID, app.CompletionAuditPluginID, app.ToolDisciplinePluginID, app.TurnBudgetPluginID, app.PlanPluginID, app.ValidationGuidePluginID, app.ToolExposurePluginID})
 	rows, bot, _ := u.pluginRows()
 	face := robotPolicyRow(t, rows, app.RobotToolFacePluginID)
 	if !face.RobotPolicyMissing {
@@ -93,7 +93,7 @@ func TestPluginRowsRobotPolicyOnlyFaceMissing(t *testing.T) {
 // 全装载:三行正常、无横幅、footer 不误报。
 func TestPluginRowsRobotPolicyAllPresent(t *testing.T) {
 	u := robotPolicyUI([]string{
-		app.RobotDispatchPluginID, app.RobotToolFacePluginID, app.CompletionAuditPluginID, app.ToolDisciplinePluginID, app.TurnBudgetPluginID, app.PlanPluginID, app.ValidationGuidePluginID,
+		app.RobotDispatchPluginID, app.RobotToolFacePluginID, app.CompletionAuditPluginID, app.ToolDisciplinePluginID, app.TurnBudgetPluginID, app.PlanPluginID, app.ValidationGuidePluginID, app.ToolExposurePluginID,
 	})
 	rows, bot, _ := u.pluginRows()
 	for _, p := range app.RobotPolicyPlugins {

@@ -7,6 +7,10 @@
 
 ## 未发布
 
+### 下沉批D：工具暴露裁剪下沉、prompts Engine 搬家
+
+- **工具暴露裁剪下沉为 `policy/tool-exposure`（D1）**：原 `agent-loop` 的 `toolsCompact`/`toolsExpose` 配置裁剪（`compactTools`）与 `tool_find`/`tool_exec` 逃生口补齐迁新 policy 插件，循环只组全量工具面。`llm/request` 优先级登记 205（高于 `robot-tool-face` 200 先裁剪再收窄/展开、低于 `tool-discipline` 210），与下沉前顺序/面内容逐字等价；逃生口不变量：名单漏写自动补、上游插件删掉也按注册表补回原位，scope 外不补。旧 preset 的 `patch.agent-loop` 两键在 preset 展开时自动迁移到 `patch.tool-exposure`（旧 release preset 不静默全暴露）；插件进 `$agentBase` 全线与示例 agent/rpc（裁剪此前全线生效）。缺失/停用=全暴露降级，降级登记自声明+宿主种子（order 80）preamble/横幅明示；显式 `toolsCompact=false` 全暴露不算降级。插件计数 88→89（Go 51→52）。
+
 ### 下沉批C：plan 尾注入与验证闭环继续下沉 agent 插件
 
 - **plan 尾注入下沉 `core/plan`（C1）**：`agent-loop.render` 不再认 plan 事件、循环去掉 `seam/plan` 依赖；当前计划改由 plan 插件经 `llm/request` waterfall（优先级登记 125）post-next 尾注入，文案/位置/user 角色与原 render 尾段逐字等价，压缩边界不吞计划、前缀字节稳定。`ada:plan.get()` 在 waterfall ctx 可用已实测（会话 ctx 经 bridge 传到 JS handler）；Source 校验不随迁——`seam/plan` 新增共享 helper（`IsEvent`/`DecodeEvent`/`Latest`），`ada:plan` 宿主实现、completion-audit、subagent-local 三处最新计划读取合一走它，伪造来源事件不进注入/核对/检查器。槽位 125 高于 memory 召回（120）：迁移前计划段在 waterfall 之前、会被召回 `lastUserText` 当 query，迁移后召回取用户原话；低于 dispatch/budget/background/bus，易变提醒段仍更贴尾。降级登记自声明+宿主种子（order 60）：plan 缺失时工具与尾注入一并失去，preamble/横幅明示、未知不断言。preset 不变（plan 已在全线）。

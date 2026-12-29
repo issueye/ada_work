@@ -6,6 +6,7 @@
   "enable": [
     "host-modules",
     "agent-loop",
+    "tool-exposure",
     "completion-audit",
     "reasoning-budget",
     "approval-gate",
@@ -40,7 +41,9 @@
   ],
   "patch": {
     "agent-loop": {
-      "model": "replay",
+      "model": "replay"
+    },
+    "tool-exposure": {
       "toolsCompact": true,
       "toolsExpose": [
         "read_file", "write_file", "edit_file", "list_dir", "search_files", "search_code",

@@ -274,7 +274,7 @@ type Usage struct {
 
 | 事件 | 模式 | 用途 |
 |---|---|---|
-| `llm/request` | Waterfall（`*Request`） | 改写请求：截断、注入系统消息、切模型。内置监听优先级单一登记在 `seam/llm` 的 `RequestPriorities`（数值越大越先进入、post-next 追加越靠后）：bus-helper 260、tool-discipline 210、context-inject/robot-tool-face 200、background-helper 150、turn-budget 140、robot-dispatch 130、memory-helper 120、skill-helper 100、tool-helper 90、reasoning-budget 0；新插件先登记再引用常量，不写裸魔法数（catalog 守卫对账 TS 常量）。身份字段 SessionID/TurnID/StepID/Metadata 在 waterfall 后由 agent-loop 恢复，插件改写不生效 |
+| `llm/request` | Waterfall（`*Request`） | 改写请求：截断、注入系统消息、切模型。内置监听优先级单一登记在 `seam/llm` 的 `RequestPriorities`（数值越大越先进入、post-next 追加越靠后）：bus-helper 260、tool-discipline 210、tool-exposure 205、context-inject/robot-tool-face 200、background-helper 150、turn-budget 140、robot-dispatch 130、memory-helper 120、skill-helper 100、tool-helper 90、reasoning-budget 0；新插件先登记再引用常量，不写裸魔法数（catalog 守卫对账 TS 常量）。身份字段 SessionID/TurnID/StepID/Metadata 在 waterfall 后由 agent-loop 恢复，插件改写不生效 |
 
 `tools/pre-execute` 同理只许改写 `Args`：`ID/Name/SessionID/TurnID/StepID/Origin/Tags/ReadOnly/Source` 在 waterfall 后恢复真值，`tools/execute` 换 `Call` 也恢复身份（下沉批0 守卫）；未知模型 `ContextWindow=0` 表示未知，不伪造 8192。
 | `llm/stream` | Waterfall（`*Delta`） | 过滤/改写增量（脱敏、翻译、限速） |

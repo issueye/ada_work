@@ -42,7 +42,7 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         # host-modules 是 TS 插件的机制依赖(提供 host.modules 服务);
         # 第四批起 bridge 不再兜底,漏装会让所有 TS 插件运行时装配失败。
         "host-modules",
-        "agent-loop", "plan", "compaction-basic", "fs-local", "llm-replay",
+        "agent-loop", "tool-exposure", "plan", "compaction-basic", "fs-local", "llm-replay",
         "seam-fs", "seam-llm", "seam-prompts", "seam-session", "seam-tools",
         "session-jsonl", "session-memory", "session-stats", "system-prompt",
         "text-helper", "tool-helper", "schedule-helper", "img-helper",
@@ -135,7 +135,9 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
     $agentPatch = [ordered]@{
         # 不设调用次数/累计 Token 上限；上下文占用达到模型窗口的 80% 自动压缩，
         # 同工具连续 3 次同类失败仅在本轮熔断（下一条用户消息清零）。桌面宿主可按模型设置覆盖阈值。
-        "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; compactThreshold = 80; maxRepeatedFailures = 3 }
+        "agent-loop" = @{ model = "replay"; compactThreshold = 80; maxRepeatedFailures = 3 }
+        # 工具暴露裁剪(下沉批D policy/tool-exposure,原 agent-loop 配置):全线启用保等价。
+        "tool-exposure" = @{ toolsCompact = $true; toolsExpose = $exposeTools }
         # tool-helper:隐藏工具做成索引随请求注入(隐藏集运行时从请求 tools 派生,无需再配清单)。
         "tool-helper" = @{ autoInject = $true }
         "llm-replay" = [ordered]@{
@@ -222,7 +224,8 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         plugins = @("../plugins")
         disable = $disableWorkspace
         patch = [ordered]@{
-            "agent-loop" = @{ model = "replay"; toolsCompact = $true; toolsExpose = $exposeTools; compactThreshold = 80; maxRepeatedFailures = 3 }
+            "agent-loop" = @{ model = "replay"; compactThreshold = 80; maxRepeatedFailures = 3 }
+            "tool-exposure" = @{ toolsCompact = $true; toolsExpose = $exposeTools }
             "tool-helper" = @{ autoInject = $true }
             "llm-replay" = [ordered]@{
                 path = "data/workspace-replay.jsonl"; models = $replayModels; defaultModel = "replay"
@@ -330,7 +333,7 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         $realPatch = [ordered]@{}
         foreach ($key in $agentPatch.Keys) { $realPatch[$key] = $agentPatch[$key] }
         $realPatch.Remove("llm-replay")
-        $realPatch["agent-loop"] = @{ model = $LLMModel; toolsCompact = $true; toolsExpose = $exposeTools; compactThreshold = 80; maxRepeatedFailures = 3 }
+        $realPatch["agent-loop"] = @{ model = $LLMModel; compactThreshold = 80; maxRepeatedFailures = 3 }
         $realPatch["llm-openai"] = @{ endpoint = $LLMEndpoint; model = $LLMModel; apiKeyEnv = "ADA_LLM_API_KEY"; maxTokens = 512 }
         # 会话回顾只在真实模型上默认开启:回放 preset 的演示脚本是定长响应,
         # 回顾多出来的那次模型调用会把演示打乱;默认值留在插件里,这里是显式选择。

@@ -162,6 +162,18 @@ func TestToolDisciplineMissingProjection(t *testing.T) {
 	if !strings.Contains(planNotice, "plan（会话计划）未装载/已停用，失去plan_set") {
 		t.Fatalf("plan 缺失明示不对:%s", planNotice)
 	}
+	expPre := robotPreambleFor(RobotPolicyStatus{ToolExposure: RobotPolicyMissing, Source: "caps"})
+	if !strings.Contains(expPre, "tool-exposure 未装载/已停用") ||
+		!strings.Contains(expPre, "全部工具 schema 直接暴露") {
+		t.Fatalf("tool-exposure 缺失投影不对:%s", expPre)
+	}
+	if strings.Contains(unknown, "tool-exposure 未装载") {
+		t.Fatalf("未知不应断言 tool-exposure 降级:%s", unknown)
+	}
+	expNotice := RobotPolicyStatus{ToolExposure: RobotPolicyMissing, Source: "caps"}.NoticeText()
+	if !strings.Contains(expNotice, "tool-exposure（工具暴露）未装载/已停用，失去工具暴露裁剪") {
+		t.Fatalf("tool-exposure 缺失明示不对:%s", expNotice)
+	}
 	notice := RobotPolicyStatus{ToolDiscipline: RobotPolicyMissing, Source: "caps"}.NoticeText()
 	if !strings.Contains(notice, "tool-discipline（工具纪律）未装载/已停用，失去工具纪律注入") {
 		t.Fatalf("纪律缺失明示不对:%s", notice)
@@ -182,12 +194,12 @@ func TestRobotPolicyStatusFromCaps(t *testing.T) {
 	// 旧运行时不报告登记件:全缺失,不静默当在场。
 	bot.Caps = &Capabilities{Plugins: []string{"agent-loop"}}
 	st = a.RobotPolicyStatusFor(bot)
-	if len(st.Missing()) != 7 {
+	if len(st.Missing()) != 8 {
 		t.Fatalf("Caps 无登记件应全缺失:%+v", st)
 	}
 	// 全装载。
 	bot.Caps = &Capabilities{Plugins: []string{
-		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID,
+		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID, ToolExposurePluginID,
 	}}
 	if a.RobotPolicyStatusFor(bot).Degraded() {
 		t.Fatal("Caps 全装载不应降级")
@@ -200,7 +212,7 @@ func TestRobotPolicyStatusFromCaps(t *testing.T) {
 func TestRobotPolicyStatusFromPreset(t *testing.T) {
 	dir := t.TempDir()
 	pluginsDir := filepath.Join(dir, "plugins")
-	for _, id := range []string{RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID} {
+	for _, id := range []string{RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID, ToolExposurePluginID} {
 		if err := os.MkdirAll(filepath.Join(pluginsDir, id), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -223,7 +235,7 @@ func TestRobotPolicyStatusFromPreset(t *testing.T) {
 	a.Prefs.AgentPreset = writePreset("old.preset.json",
 		`{"name":"old","plugins":["plugins"],"enable":["agent-loop","plan"]}`)
 	st := a.RobotPolicyStatusFor(&Bot{ID: 1})
-	if st.Source != "preset" || len(st.Missing()) != 6 {
+	if st.Source != "preset" || len(st.Missing()) != 7 {
 		t.Fatalf("旧白名单 preset 应预计除 plan 外全缺失:%+v", st)
 	}
 	if !strings.Contains(st.NoticeText(), "预计降级") {
@@ -296,7 +308,7 @@ func TestDegradationRegistryDataDriven(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, id := range []string{RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID} {
+	for _, id := range []string{RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID, ToolExposurePluginID} {
 		writeManifest(id, `{"id":"`+id+`","kind":"go"}`)
 	}
 	writeManifest("robot-extra", `{"id":"robot-extra","kind":"go","degradation":{"group":"robot-mode","name":"额外策略","loss":"额外纪律注入","order":45}}`)

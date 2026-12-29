@@ -112,7 +112,7 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 
 `rpc-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-host` / `seam-approval` / `bot-helper` / `bot-task-helper` / computer 系列 /
 `robot-dispatch` / `robot-tool-face` / `tool-discipline` / `turn-budget` / `validation-guide`(机器人主轮派发纪律、工具面收窄、工具纪律分流、单轮预算分档软反馈与验证闭环发现说明,只进 rpc 线;
-`completion-audit` 经 `$agentBase` 全线默认启用),
+`completion-audit` 与 `tool-exposure`(工具暴露裁剪,下沉批 D)经 `$agentBase` 全线默认启用),
 用于 `ada rpc --preset presets/rpc-release.preset.json`（桌面模式；`ada rpc` 需要 `agent-control` 提供 control 服务，
 协议是自研 RPC，见 [rpc-control-layers.md](rpc-control-layers.md)）。
 `host-helper`(host_read_file / host_write_file)已删除:它只暴露宿主替模型读写文件的能力,
@@ -120,7 +120,7 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 
 ## 4. preset 的 allowlist
 
-`plugins/` 是唯一的插件目录,源码清单共 **88 个**(51 个 Go 内置 + 28 个 TS + 8 个 UI + 1 个 on-demand,以 `plugins/*/*/plugin.json` 扫描为准;发布 preset 实际启用的 TS helper 为 9 个)
+`plugins/` 是唯一的插件目录,源码清单共 **89 个**(52 个 Go 内置 + 28 个 TS + 8 个 UI + 1 个 on-demand,以 `plugins/*/*/plugin.json` 扫描为准;发布 preset 实际启用的 TS helper 为 9 个)
 (`text`/`shell`/`memory`/`http`/`plugin`/`skill`/`git`/`task`/`command-helper`);发布
 preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里的插件):
 
@@ -142,7 +142,7 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
 - `agent-real-release`(可选): 用 `llm-openai` 替换 `llm-replay`,同样带 shell 栈。
 
 四个 preset 都写入**工具暴露策略**(打包时读单一事实源 `scripts/tool-expose.json`,
-写进 `agent-loop.toolsExpose`;`tool-helper` 的隐藏集运行时从请求派生):常用工具直接进模型 schema,其余工具只在每轮注入的
+写进 `tool-exposure.toolsExpose`(下沉批 D,原 agent-loop 配置;旧 preset 旧键展开时自动迁移);`tool-helper` 的隐藏集运行时从请求派生):常用工具直接进模型 schema,其余工具只在每轮注入的
 「工具索引」里出现,模型用 `tool_find` / `tool_exec` 访问。详见 [tool-exposure.md](tool-exposure.md)。
 
 未启用的插件仍以清单形式随包发布,方便后续在 preset 中启用;启用时必须补上它自己的配置。

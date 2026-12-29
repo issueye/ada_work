@@ -49,6 +49,10 @@ const (
 	// (下沉批C 验证发现+说明迁入):缺失时机器人主轮没有
 	// 【验证闭环】注入,判定仍在宿主不降级。
 	ValidationGuidePluginID = "validation-guide"
+	// ToolExposurePluginID 是 policy/tool-exposure(下沉批D
+	// 暴露裁剪迁入):缺失时全部工具 schema 直接暴露(全暴露
+	// 降级),工具索引随之无隐藏集可注入。
+	ToolExposurePluginID = "tool-exposure"
 )
 
 // RobotModeDegradationGroup 是机器人模式降级组名:清单
@@ -78,6 +82,7 @@ var RobotPolicyPlugins = []RobotPolicyPlugin{
 	{ID: TurnBudgetPluginID, Group: RobotModeDegradationGroup, Name: "单轮预算", Loss: "单轮预算分档软反馈与预算口径注入(80%/100%/200%)", Order: 50},
 	{ID: PlanPluginID, Group: RobotModeDegradationGroup, Name: "会话计划", Loss: "plan_set/plan_update/plan_show/brief_amend 工具与当前计划尾注入", Order: 60},
 	{ID: ValidationGuidePluginID, Group: RobotModeDegradationGroup, Name: "验证闭环", Loss: "验证命令发现与【验证闭环】说明注入", Order: 70},
+	{ID: ToolExposurePluginID, Group: RobotModeDegradationGroup, Name: "工具暴露", Loss: "工具暴露裁剪(常用工具直暴露、其余走工具索引),缺失时全部工具 schema 直接暴露", Order: 80},
 }
 
 // IsRobotPolicySeed 报告 id 是否旧组合种子件之一(展示分类
@@ -126,6 +131,7 @@ type RobotPolicyStatus struct {
 	TurnBudget      RobotPolicyState
 	Plan            RobotPolicyState
 	ValidationGuide RobotPolicyState
+	ToolExposure    RobotPolicyState
 	Entries         []RobotPolicyEntry
 	Source          string
 }
@@ -158,6 +164,8 @@ func (s RobotPolicyStatus) legacyStateOf(id string) RobotPolicyState {
 		return s.Plan
 	case ValidationGuidePluginID:
 		return s.ValidationGuide
+	case ToolExposurePluginID:
+		return s.ToolExposure
 	}
 	return RobotPolicyUnknown
 }
@@ -347,6 +355,8 @@ func (s *RobotPolicyStatus) syncSeedFields() {
 			s.Plan = e.State
 		case ValidationGuidePluginID:
 			s.ValidationGuide = e.State
+		case ToolExposurePluginID:
+			s.ToolExposure = e.State
 		}
 	}
 }

@@ -10,6 +10,7 @@
     "bot-task-helper",
     "agent-control",
     "agent-loop",
+    "tool-exposure",
     "reasoning-budget",
     "robot-dispatch",
     "robot-tool-face",
@@ -32,7 +33,9 @@
   ],
   "patch": {
     "agent-loop": {
-      "model": "replay",
+      "model": "replay"
+    },
+    "tool-exposure": {
       "toolsCompact": true,
       "toolsExpose": [
         "read_file", "write_file", "edit_file", "list_dir", "search_files", "search_code",

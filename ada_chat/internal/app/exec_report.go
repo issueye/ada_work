@@ -93,6 +93,10 @@ func robotPreambleFor(st RobotPolicyStatus) string {
 		sb.WriteString("验证闭环插件 validation-guide 未装载/已停用:本轮没有按标记文件发现的验证命令与【验证闭环】注入," +
 			"有写入时自己找项目既有验证方式跑一遍,汇报验证段引用真实命令与结果,确实没有可跑的验证明示「无验证记录」;")
 	}
+	if st.ToolExposure == RobotPolicyMissing {
+		sb.WriteString("工具暴露插件 tool-exposure 未装载/已停用:本轮全部工具 schema 直接暴露(全暴露降级,界面已明示)," +
+			"没有工具索引分层;工具照常可用,不要假设常用/隐藏分工;")
+	}
 	if st.CompletionAudit == RobotPolicyMissing {
 		sb.WriteString("完成核对插件 completion-audit 未装载/已停用:收尾不会自动附加【完成核对】小结," +
 			"汇报时自己逐项核对改动/验证/未完成,不要假设系统会补;")
