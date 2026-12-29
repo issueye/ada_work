@@ -54,8 +54,9 @@ func openInspectorRunTab(t *testing.T, tt *hostui.Tester) {
 func TestTodoCardHiddenWithoutPlan(t *testing.T) {
 	tt := todoCardApp(t, nil)
 	settleOverlay(tt)
-	// 无计划:任务浮卡整卡自隐,不占浮窗、不明示空状态卡。
-	if n := countText(tt, "任务"); n != 0 {
+	// 无计划:任务浮卡整卡自隐,不占浮窗、不明示空状态卡
+	// (「任务」只剩侧栏入口一处)。
+	if n := countText(tt, "任务"); n != 1 {
 		t.Fatalf("无计划时不应出现任务浮卡: %v", tt.Texts())
 	}
 	if tt.HasText("本会话还没有计划任务") {
@@ -77,7 +78,7 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 	if n := countText(tt, "读代码"); n != 0 {
 		t.Fatalf("默认收缩时步骤应隐藏,实际 %d: %v", n, tt.Texts())
 	}
-	rect, ok := tt.Find("任务")
+	rect, ok := tt.Find("展开任务卡")
 	if !ok || rect.X < 600 {
 		t.Fatalf("任务浮卡应在对话区右上: rect=%+v ok=%v", rect, ok)
 	}

@@ -119,7 +119,8 @@ func TestHostRadiusAndShadowCeiling(t *testing.T) {
 		"conversation_retained.go":      {"8": true},  // 计数徽标 pill(高 16)
 		"chat_shell_retained.go":        {"16": true}, // 回到底部圆钮(32×32)
 		"settings_controls_retained.go": {"14": true}, // 主色调色点(28×28)
-		"sidebar_retained.go":           {"9": true},  // 未读计数 pill(高 18)
+		"sidebar_retained.go":           {"9": true},  // 运行中计数 pill(高 18)
+		"task_modal.go":                 {"8": true},  // 左栏步骤状态圆(16×16)
 	}
 	scanHostSources(t, func(fset *token.FileSet, path string, file *ast.File) {
 		ast.Inspect(file, func(n ast.Node) bool {

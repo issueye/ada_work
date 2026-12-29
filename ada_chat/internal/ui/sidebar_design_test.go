@@ -64,7 +64,7 @@ func designApp(t *testing.T) *app.App {
 }
 
 // TestSidebarHierarchyDesign 守住宽侧栏层级:主会话/旁聊分组、
-// 机器人模式不打标而 AGENT 带小标、收件箱未读徽标、长标题不挤时间。
+// 机器人模式不打标而 AGENT 带小标、任务运行中计数徽标、长标题不挤时间。
 func TestSidebarHierarchyDesign(t *testing.T) {
 	a := designApp(t)
 	u := ui.New(a)
@@ -88,9 +88,10 @@ func TestSidebarHierarchyDesign(t *testing.T) {
 	if got := countText(tt, "AGENT"); got != 3 {
 		t.Fatalf("AGENT 应为分段一处+小标 2 个,实际 %d: %v", got, tt.Texts())
 	}
-	// 收件箱未读徽标为 2。
-	if got := countText(tt, "2"); got != 1 {
-		t.Fatalf("收件箱未读徽标 2 应出现一次,实际 %d: %v", got, tt.Texts())
+	// 任务徽标报运行中计数:本夹具无运行中子代理,不显徽标
+	// (未读计数在任务页「通知与里程碑」入口)。
+	if got := countText(tt, "2"); got != 0 {
+		t.Fatalf("无运行中任务不应显计数徽标,实际 %d: %v", got, tt.Texts())
 	}
 	// 会话行缩进在机器人行内侧,分组头在机器人行与会话之间。
 	bot, ok := tt.Access("程序员")
@@ -161,7 +162,7 @@ func TestComposerContextDedup(t *testing.T) {
 }
 
 // TestSidebarRailNarrow 守住窄窗图标轨:760 宽时侧栏收成约 56px,
-// 图标入口齐全(新建/机器人/搜索/收件箱/插件/用户),完整侧栏
+// 图标入口齐全(新建/机器人/搜索/任务/插件/用户),完整侧栏
 // 文字不出现,主区不被挤叠;搜索浮层可开。
 func TestSidebarRailNarrow(t *testing.T) {
 	a := designApp(t)
@@ -184,9 +185,9 @@ func TestSidebarRailNarrow(t *testing.T) {
 			t.Fatalf("窄窗不应出现完整侧栏文字 %q: %v", gone, tt.Texts())
 		}
 	}
-	// 未读徽标在轨上仍可见。
-	if got := countText(tt, "2"); got != 1 {
-		t.Fatalf("图标轨收件箱未读徽标 2 应出现一次,实际 %d: %v", got, tt.Texts())
+	// 运行中计数徽标口径同宽栏:无运行中不显。
+	if got := countText(tt, "2"); got != 0 {
+		t.Fatalf("图标轨无运行中不应显计数徽标,实际 %d: %v", got, tt.Texts())
 	}
 	// 主区输入框在轨右侧,不挤叠。
 	if _, ok := tt.Access("给 程序员 发消息"); !ok {
