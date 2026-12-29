@@ -46,7 +46,10 @@ func disciplineBlockSpan(instruction string) (int, int) {
 	return idx, end
 }
 
-var disciplineItemRe = regexp.MustCompile(`(?m)^(\d+)\.\s*([^:：\n]+)[:：]`)
+// disciplineItemRe 认编号条目行:「1. 标题:」与子编号
+// 「4.1 标题:」都认,序号保留 4.1/4.2 不与第 4 条互相覆盖
+// ——否则只改 4.1 时预览差异要点点不出是哪条变了。
+var disciplineItemRe = regexp.MustCompile(`(?m)^(\d+(?:\.\d+)?)(?:\.\s*|\s+)([^:：\n]+)[:：]`)
 
 // disciplineItems 解析纪律段编号条目:序号 -> 「标题:全文」。
 func disciplineItems(block string) map[string]string {
@@ -112,9 +115,9 @@ func PreviewToolDisciplineSync(instruction string) DisciplineSyncPreview {
 
 func sortDisciplinePoints(points []string) {
 	// 按条目序号排序(要点形如「新增第 4 条:…」),无序号的排最前。
-	num := func(s string) int {
-		var n int
-		if _, err := fmt.Sscanf(s[strings.Index(s, "第")+len("第"):], "%d", &n); err == nil {
+	num := func(s string) float64 {
+		var n float64
+		if _, err := fmt.Sscanf(s[strings.Index(s, "第")+len("第"):], "%g", &n); err == nil {
 			return n
 		}
 		return 0

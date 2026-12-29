@@ -514,6 +514,30 @@ func TestRobotSendCarriesDispatchDiscipline(t *testing.T) {
 	}
 }
 
+// 纪律过程上限(A):派发纪律、机器人 preamble、工具纪律段
+// 三处同口径明示派发前最多 2 个只读工具、超过即派发、未知
+// 写进派发 prompt、探索本身就是子代理的活。
+func TestRobotDisciplineProcessLimit(t *testing.T) {
+	for name, text := range map[string]string{
+		"robotDispatchDiscipline": robotDispatchDiscipline,
+		"robotPreamble":           robotPreamble,
+		"toolDiscipline":          toolDiscipline,
+	} {
+		for _, want := range []string{
+			"派发前最多 2 个只读工具摸现状", "超过即派发",
+			"把未知写进派发 prompt 让子代理摸", "探索本身就是子代理的活",
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("%s 缺过程上限要点 %q", name, want)
+			}
+		}
+	}
+	if !strings.Contains(robotDispatchDiscipline, "3 步") ||
+		!strings.Contains(robotDispatchDiscipline, "20 秒") {
+		t.Fatal("派发纪律应明示 3 步/20 秒软提醒阈值")
+	}
+}
+
 // 步数软闸(B 纠正提前):机器人主轮非子代理工具达 3 步
 // 注入转派发提醒,2 步不注入,子代理派发不计数;只提醒
 // 不硬停、不拒绝工具。文案点名已跑 3 个且无收尾台阶。

@@ -69,3 +69,35 @@ func TestSyncToolDisciplineReplacesOldBlock(t *testing.T) {
 		t.Fatalf("空设定应同步为纪律段: %q", got)
 	}
 }
+
+// 存量机器人同步过程上限(A):旧纪律段只差 4.1 的过程上限
+// 句时,预览应判需同步并点名更新第 4.1 条(子编号不与第 4
+// 条互相覆盖),同步后含上限、段外自写保留、重复同步幂等。
+func TestSyncToolDisciplineProcessLimitToExistingBot(t *testing.T) {
+	limit := "派发前最多 2 个只读工具摸现状,超过即派发;摸不清就把未知写进派发 prompt 让子代理摸,探索本身就是子代理的活,不要在主轮把现状摸透了才派发。"
+	oldBlock := strings.Replace(strings.TrimSpace(toolDiscipline), limit, "", 1)
+	if oldBlock == strings.TrimSpace(toolDiscipline) {
+		t.Fatal("当前纪律段应含过程上限句")
+	}
+	old := "你是存量机器人。\n\n" + oldBlock + "\n\n段后自写:不要动这段。"
+	preview := PreviewToolDisciplineSync(old)
+	if !preview.Needed {
+		t.Fatalf("缺过程上限的旧纪律段应需同步: %+v", preview)
+	}
+	if joined := strings.Join(preview.Points, ";"); !strings.Contains(joined, "更新第 4.1 条") {
+		t.Fatalf("差异要点应点名更新第 4.1 条: %s", joined)
+	}
+	synced := SyncToolDiscipline(old)
+	if !strings.Contains(synced, limit) {
+		t.Fatal("同步后应含派发前过程上限")
+	}
+	if !strings.Contains(synced, "你是存量机器人。") || !strings.Contains(synced, "段后自写:不要动这段。") {
+		t.Fatal("段外自写内容应保留")
+	}
+	if SyncToolDiscipline(synced) != synced {
+		t.Fatal("同步后应幂等")
+	}
+	if p := PreviewToolDisciplineSync(synced); p.Needed {
+		t.Fatalf("已同步不应再需同步: %+v", p)
+	}
+}
