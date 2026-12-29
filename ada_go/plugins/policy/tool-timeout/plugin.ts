@@ -55,8 +55,10 @@ export function apply(ctx: Ctx, config?: any): void {
       const name = typeof input.Call.name === "string" ? input.Call.name : ""
       let ms = 0
       if (Object.prototype.hasOwnProperty.call(s.tools, name)) ms = s.tools[name]
-      // 每个工具配置 <=0 与缺省一样回落到 defaultMs;都 <=0 时不改原 Timeout。
-      if (!(ms > 0)) ms = s.defaultMs
+      // 按工具名显式覆盖可收紧/放宽;全局 defaultMs 只兜底未声明
+      // 预算的工具,不压过 run_shell/subagent 等自报长预算——
+      // 无差别收紧会把长命令中途截断且误标工具超时阻断后续。
+      if (!(ms > 0) && !(Number(input.DeclaredTimeout) > 0)) ms = s.defaultMs
       if (ms > 0) input.Timeout = ms * NS_PER_MS
       return next(input)
     },

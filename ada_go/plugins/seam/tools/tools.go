@@ -447,7 +447,7 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 		}
 	}
 
-	run := Execution{Call: &call}
+	run := Execution{Call: &call, DeclaredTimeout: def.Timeout}
 	if bus != nil {
 		v, werr := bus.Waterfall(ctx, EventExecute, &run)
 		if werr != nil {
@@ -491,6 +491,11 @@ type Execution struct {
 	Result  Result
 	Done    bool
 	Timeout time.Duration // >0 时覆盖 ToolDef.Timeout(policy 可收紧/放宽)
+	// DeclaredTimeout 是工具自报预算(run_shell/subagent 等长工具
+	// 按参数/上限声明),供 policy 区分:全局 default 只兜底未声明
+	// 工具,不无差别压过自报预算把长命令中途截断;按工具名显式
+	// 覆盖仍可收紧。监听者改它不影响执行,执行只认 Timeout/ToolDef。
+	DeclaredTimeout time.Duration
 }
 
 // execute 执行实际工具,并强制 Timeout(默认 30s)与 panic 隔离。

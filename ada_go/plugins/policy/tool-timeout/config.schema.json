@@ -7,12 +7,12 @@
     "defaultMs": {
       "type": "integer",
       "default": 0,
-      "description": "未按工具配置时的超时毫秒数;<=0 表示不修改原 Timeout。"
+      "description": "未按工具配置且工具未自报 timeoutMs 时的兜底超时毫秒数;不压过 run_shell/subagent 等自报长预算;<=0 表示不修改原 Timeout。"
     },
     "tools": {
       "type": "object",
       "default": {},
-      "description": "按工具名覆盖: 值为整数毫秒;<=0 回落到 defaultMs。键值声明见插件侧校验。"
+      "description": "按工具名显式覆盖(可收紧自报预算): 值为整数毫秒;<=0 回落到 defaultMs 口径。键值声明见插件侧校验。"
     }
   },
   "additionalProperties": false

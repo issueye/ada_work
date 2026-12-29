@@ -39,7 +39,7 @@ func (f *hangShell) Open(context.Context, seamshell.Command) (seamshell.Session,
 }
 func (f *hangShell) Env() seamshell.Env { return fakeEnv{} }
 
-// run_shell 超时后不阻断后续:policy 收紧的通用工具超时先返回,
+// run_shell 超时后不阻断后续:policy 按工具名收紧的通用工具超时先返回,
 // 下一次 run_shell 立即执行成功,不被僵尸 handler/单 worker 排队挡住;
 // 并行 run_shell 也不串行排队(shell-helper pool 8,长命令不堵其它会话)。
 func TestShellTimeoutThenNextAndParallel(t *testing.T) {
@@ -63,7 +63,7 @@ func TestShellTimeoutThenNextAndParallel(t *testing.T) {
 		t.Fatal(err)
 	}
 	mountReadyOK(t, app, p, nil)
-	mountInto(t, app, "../../plugins/policy/tool-timeout", map[string]any{"defaultMs": 200})
+	mountInto(t, app, "../../plugins/policy/tool-timeout", map[string]any{"tools": map[string]any{"run_shell": 200}})
 	reg := kernaltest.Service[*tools.Registry](t, app, "tools")
 	start := time.Now()
 	res, err := reg.Invoke(context.Background(), tools.CallInfo{Name: "run_shell",

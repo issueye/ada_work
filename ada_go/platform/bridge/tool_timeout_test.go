@@ -92,3 +92,31 @@ func TestToolTimeoutUnsetLeavesToolTimeout(t *testing.T) {
 		t.Fatalf("未配置 defaultMs 时不应改原 Timeout: %+v", res)
 	}
 }
+
+// 全局 defaultMs 不压过工具自报预算:run_shell/subagent 声明了
+// 长 timeoutMs,defaultMs 无差别收紧会中途截断长命令并误标
+// 工具超时阻断后续;按工具名显式覆盖仍可收紧。
+func TestToolTimeoutDefaultDoesNotOverrideDeclared(t *testing.T) {
+	reg := mountToolTimeout(t, map[string]any{
+		"defaultMs": 20,
+		"tools":     map[string]any{"declared_tight": 20},
+	})
+	for _, name := range []string{"declared", "declared_tight"} {
+		if _, err := reg.Register(tools.ToolDef{
+			Name:    name,
+			Timeout: 500 * time.Millisecond,
+			Handler: func(context.Context, tools.CallInfo) (tools.Result, error) {
+				time.Sleep(80 * time.Millisecond)
+				return tools.Result{Status: tools.StatusOK}, nil
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if res := invokeTool(t, reg, "declared"); res.Status != tools.StatusOK {
+		t.Fatalf("defaultMs 不应压过自报预算: %+v", res)
+	}
+	if res := invokeTool(t, reg, "declared_tight"); res.Status != tools.StatusTimeout {
+		t.Fatalf("按工具名显式覆盖应可收紧: %+v", res)
+	}
+}
