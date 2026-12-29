@@ -134,7 +134,10 @@ func (a *App) reconcileMailboxBot(rep *ReconcileReport, botID int) bool {
 			changed = true
 			continue
 		}
-		if env.Retired || env.State == MailboxDead {
+		if env.Retired {
+			continue
+		}
+		if env.State == MailboxDead && env.Payload.Proj != "usersent" {
 			continue
 		}
 		// 投影重放：按 Proj 种类补缺失旧件。
@@ -149,7 +152,10 @@ func (a *App) reconcileMailboxBot(rep *ReconcileReport, botID int) bool {
 				changed = true
 			}
 		case "usersent":
-			if env.State == MailboxPending && a.replayUserSentProjection(rep, env) {
+			// 批 2：pending 排队/待送达、acked 已送达气泡、
+			// dead 未送达气泡（可重试）投影缺失都重放，
+			// 入队后/claim 后/ack 前崩溃不丢不重报。
+			if a.replayUserSentProjection(rep, env) {
 				changed = true
 			}
 		}
@@ -216,39 +222,186 @@ func (a *App) replayPendingProjection(rep *ReconcileReport, env MailboxEnvelope)
 	return true
 }
 
-// replayUserSentProjection 排队用户消息信封在而队列/气泡
-// 缺失时补回队列+发送记录；已变真气泡（RoleUser 同文且
-// 时刻不早于信封）时 ack 收尾不重发。
+// replayUserSentProjection 用户发送信封在而气泡/队列投影
+// 缺失时重放（批 2 发送侧崩溃注入）：
+//   - pending user.message：补回队列+气泡；已变真气泡
+//     （RoleUser 同文且时刻不早于信封）ack 收尾不重发，
+//     队列残留条目一并清；
+//   - pending steer/continue：只补气泡（已排入·待送达，
+//     队列条可撤回，批 4 per-child 消费者接管投递）；送
+//     达标记已在（卡片 transcript/待注入 steer 记录含原
+//     文）说明 claim 后已投递、ack 前崩溃，ack 收尾不重
+//     投递；
+//   - acked：补已送达气泡（直发已变真气泡的不补防双份）；
+//   - dead：补未送达气泡供队列条重试/改道；撤回/停止清
+//     队列/会话机器人已删的 dead 不复活气泡。
 func (a *App) replayUserSentProjection(rep *ReconcileReport, env MailboxEnvelope) bool {
 	s := a.SessionByID(env.To.SessionID)
 	if s == nil || env.Payload.Text == "" {
 		return false
 	}
+	recExists := false
 	for _, rec := range s.UserSent {
 		if rec.MailboxID == env.ID {
-			return false // 投影在，队列对齐由既有归一化负责
-		}
-	}
-	for _, m := range s.Messages {
-		if m != nil && m.Role == RoleUser && m.Text == env.Payload.Text &&
-			!m.At.Before(env.CreatedAt.Add(-2*time.Second)) {
-			a.mailboxTransition(env.BotID, env.ID, "ack", "对账确认已排空发送")
-			return true
+			recExists = true
+			break
 		}
 	}
 	route := env.Payload.Route
 	if route == "" {
-		route = "排队中"
+		route = env.RouteNote
 	}
-	rec := UserSentRecord{
-		ID: a.id(), Text: env.Payload.Text, At: env.CreatedAt,
-		AnchorTurnID: env.Coords.AnchorTurnID, Route: route,
-		MailboxID: env.ID, BotID: env.BotID,
+	addRec := func(route string) UserSentRecord {
+		rec := UserSentRecord{
+			ID: a.id(), Text: env.Payload.Text, At: env.CreatedAt,
+			AnchorTurnID: env.Coords.AnchorTurnID, Route: route,
+			MailboxID: env.ID, BotID: env.BotID,
+		}
+		s.UserSent = append(s.UserSent, rec)
+		return rec
 	}
-	s.UserSent = append(s.UserSent, rec)
-	s.enqueueBoundSent(env.Payload.Text, 0, "", rec.ID)
-	rep.repair("会话 %d 排队用户消息投影缺失，已按信箱信封 %s 重放回队列", s.ID, env.ID)
-	return true
+	trueBubble := false
+	for _, m := range s.Messages {
+		if m != nil && m.Role == RoleUser && m.Text == env.Payload.Text &&
+			!m.At.Before(env.CreatedAt.Add(-2*time.Second)) {
+			trueBubble = true
+			break
+		}
+	}
+	switch env.State {
+	case MailboxPending:
+		if env.Kind == MailboxSteer || env.Kind == MailboxContinue {
+			if a.userSendDeliveredMarker(s, env) {
+				a.mailboxTransition(env.BotID, env.ID, "ack", "已送达·对账确认已投递")
+				if !recExists {
+					if route == "" || strings.Contains(route, "已排入") {
+						route = "已送达·对账确认"
+					}
+					addRec(route)
+				}
+				rep.repair("会话 %d 用户发送信封 %s claim 后已投递，对账 ack 不重投递", s.ID, env.ID)
+				return true
+			}
+			if recExists {
+				return false
+			}
+			if route == "" {
+				route = "已排入·待送达"
+			}
+			addRec(route)
+			rep.repair("会话 %d 待送达用户发送投影缺失，已按信箱信封 %s 重放气泡", s.ID, env.ID)
+			return true
+		}
+		if trueBubble {
+			// 排空已变真气泡、ack 前崩溃：ack 收尾，清队列
+			// 与排队气泡残留，不重发。
+			a.mailboxTransition(env.BotID, env.ID, "ack", "已送达·对账确认已排空发送")
+			for i, id := range s.QueueSentIDs {
+				for _, rec := range s.UserSent {
+					if rec.MailboxID == env.ID && rec.ID == id {
+						s.dequeueAt(i)
+						s.removeUserSent(rec.ID)
+						rep.repair("会话 %d 排队用户消息已排空，对账清队列残留不重发", s.ID)
+						return true
+					}
+				}
+			}
+			if recExists {
+				for _, rec := range s.UserSent {
+					if rec.MailboxID == env.ID {
+						s.removeUserSent(rec.ID)
+						break
+					}
+				}
+				return true
+			}
+			return true
+		}
+		if recExists {
+			return false // 投影在，队列对齐由既有归一化负责
+		}
+		if route == "" {
+			route = "排队中"
+		}
+		rec := addRec(route)
+		s.enqueueBoundSent(env.Payload.Text, 0, "", rec.ID)
+		rep.repair("会话 %d 排队用户消息投影缺失，已按信箱信封 %s 重放回队列", s.ID, env.ID)
+		return true
+	case MailboxAcked:
+		if trueBubble {
+			return false
+		}
+		if recExists {
+			// 投影在但去向停在已排入（ack 后落盘前崩溃）：
+			// 按信封刷新气泡去向。
+			for i := range s.UserSent {
+				if s.UserSent[i].MailboxID == env.ID &&
+					strings.Contains(s.UserSent[i].Route, "已排入") && route != "" {
+					s.UserSent[i].Route = route
+					return true
+				}
+			}
+			return false
+		}
+		if route == "" {
+			route = "已送达"
+		}
+		addRec(route)
+		rep.repair("会话 %d 已送达用户发送气泡缺失，已按信箱信封 %s 重放", s.ID, env.ID)
+		return true
+	case MailboxDead:
+		if recExists {
+			for i := range s.UserSent {
+				if s.UserSent[i].MailboxID == env.ID &&
+					strings.Contains(s.UserSent[i].Route, "已排入") {
+					s.UserSent[i].Route = "未送达·可在队列条重试/改道"
+					return true
+				}
+			}
+			return false
+		}
+		for _, prefix := range []string{"withdrawn", "stopped", "session-deleted",
+			"bot-deleted", "coalesced", "backpressure"} {
+			if strings.HasPrefix(env.DeadReason, prefix) {
+				return false // 有意移除，不复活气泡
+			}
+		}
+		addRec("未送达·可在队列条重试/改道")
+		rep.repair("会话 %d 未送达用户发送气泡缺失，已按信箱信封 %s 重放供重试/改道", s.ID, env.ID)
+		return true
+	}
+	return false
+}
+
+// userSendDeliveredMarker 查 steer/continue 是否已投递的
+// 本地标记：卡片 transcript 含原文（steer/续聊投递后落
+// 卡），或待注入上下文含 steer/续聊记录。claim 后崩溃对
+// 账据此 ack 不重投递（at-least-once 幂等）。
+func (a *App) userSendDeliveredMarker(s *Session, env MailboxEnvelope) bool {
+	text := strings.TrimSpace(env.Payload.Text)
+	if text == "" {
+		return false
+	}
+	for _, m := range s.Messages {
+		if m == nil {
+			continue
+		}
+		for _, c := range m.Tools {
+			if c != nil && c.ID == env.Coords.ToolID &&
+				strings.Contains(c.Details, text) {
+				return true
+			}
+		}
+	}
+	for _, note := range append(append([]string{}, s.PendingContext...),
+		s.PendingContextTaken...) {
+		if (strings.Contains(note, "已 steer 子代理") ||
+			strings.Contains(note, "已续聊子代理")) &&
+			strings.Contains(note, Clip(text, 500)) {
+			return true
+		}
+	}
+	return false
 }
 
 // synthesizeMissingSubagentDone 合成补发：run 日志有子代理

@@ -806,6 +806,12 @@ type App struct {
 	mailboxBoot  string
 	mailbox      map[int]*mailboxBox
 	mailboxTaken map[int][]string
+	// mailboxDirectRead 记直发轮 turn→信封 id（批 2）：轮
+	// 次收尾标 routeNote 已读，只在内存，崩溃只丢已读标记。
+	mailboxDirectRead map[int]string
+	// mailboxViewCache 是队列条读模型缓存（批 2）：按信箱
+	// seq+队列指纹失效，避免每帧全量折算信封历史。
+	mailboxViewCache map[int]mailboxViewCacheEntry
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。
@@ -1142,10 +1148,13 @@ func (a *App) ArchiveSession(id int, archived bool) bool {
 	return false
 }
 
-// Send 把草稿送进对话，并交给它绑定的机器人。上一轮还在生成时不再接受新消息。
-// Send 把草稿送进对话,并交给它绑定的机器人。
-// 上一轮还在生成时改为排队:草稿进会话的 Queue,等这一轮结束自动发出,
-// 这样用户可以在等待时继续输入,而不是被输入框挡住。
+// Send 把草稿送进对话，并交给它绑定的机器人。
+//
+// 批 2 入队先行：发送点只组信封入队（fsync 受理）+投影
+// 用户气泡，去向判定移消费者（consumeGenericUserSend 按
+// 消费时状态决定插话注入/steer 子代理/续聊/等结果排队/
+// 直答/新一轮/排队）。生成中带图不进文本队列，保留草稿
+// 由界面提示等本轮结束再发（既有口径）。
 func (a *App) Send() {
 	text := strings.TrimSpace(a.Draft)
 	images := append([]ImageAttachment(nil), a.DraftImages...)
@@ -1160,126 +1169,14 @@ func (a *App) Send() {
 		// 托管任务会话由宿主写入；用户输入必须先「接管」，当前版本不支持。
 		return
 	}
-	// 压缩轮不插话:摘要生成中再发只排队(压缩完成自动
-	// 发出),注入摘要轮会污染摘要且仍要等它结束;chip
-	// 同口径明示排队(见 RouteFor)。
-	if len(images) == 0 && compactRunning(s) {
-		a.Enqueue(text)
-		a.ClearRouteOverride()
-		return
+	if len(images) > 0 && (a.Busy() || a.sharedTaskRunningFor(s.BotID)) {
+		return // 图片不进文本队列，保留草稿等本轮结束
 	}
-	// 批3 路由:生成中/后台子代理运行时按 chip 判定去向。
-	// 去阻塞默认 steer:插话注入当前轮/发给运行中子代理,
-	// 不确定也 steer(chip 明示可改道);只有明说等结果或
-	// 改道选排队才排队。子代理 steer/续聊明确未送达时
-	// 自动回退排队/新一轮+toast 明示,不明失败保留草稿;
-	// 插话注入失败明示通知后排队兜底,不丢消息、
-	// 不冒充已送达当前轮。
-	if len(images) == 0 {
-		if route, show := a.RouteFor(); show {
-			switch route.Kind {
-			case RouteSteerMain:
-				if err := a.InsertContext(s.ID, steerMainText(text), "插话"); err != nil {
-					a.BotNotice(s.BotID, "插话未送达当前轮",
-						"注入失败("+err.Error()+"),已改为排队,本轮结束后发送。", "warning")
-					a.Enqueue(text)
-					a.ClearRouteOverride()
-					if !s.Running() && a.Engine != nil {
-						a.drainQueue(s, a.Engine) // 本轮刚结束的竞态立即发
-					}
-					return
-				}
-				// 插话只进 PartContext 过程行,极简对话区不展示:
-				// 落发送记录投影用户气泡+去向标记,不静默吞。
-				anchor := route.Turn
-				if anchor == 0 {
-					anchor = userSentAnchor(s)
-				}
-				a.recordUserSent(s, text, anchor, "已插话当前轮")
-				a.Draft = ""
-				a.ClearRouteOverride()
-				a.persist()
-				return
-			case RouteSteer:
-				if _, err := a.SteerSubagent(s.ID, route.Turn, route.ToolID, text); err != nil {
-					// 明确未送达自动回退排队/新一轮+toast 明示,
-					// 不明失败保留草稿;绝不静默吞消息。
-					a.fallbackRouteSend(s, route, text, err, "子代理发送")
-					return
-				}
-				a.Draft = ""
-				a.ClearRouteOverride()
-				a.persist()
-				return
-			case RouteContinue:
-				if !a.Busy() {
-					if err := a.ContinueSubagent(s.ID, route.Turn, route.ToolID, text); err != nil {
-						a.setSteerNote(s.ID, route.ToolID, "续聊发送失败:"+steerFailureReason(err))
-						a.fallbackRouteSend(s, route, text, err, "续聊发送")
-						return
-					}
-					a.Draft = ""
-					a.ClearRouteOverride()
-					a.persist()
-					return
-				}
-				// 主轮运行中不能直发子会话(可能正续派同一
-				// 子会话,并发写互斥):插话注入当前轮请其续派
-				// 同一子会话,不排队等主轮结束;注入失败才明示
-				// 降级排队+待注入说明,不静默丢。
-				steer := "【用户插话 · 续聊子代理】用户想续聊已结束子代理「" + route.Title +
-					"」(子会话 " + route.ChildSessionID + "):" + text +
-					"\n请续派同一子会话处理(优先 async=true 异步派发后释放本轮),不要并发直写子会话,也不要等本轮结束才处理。"
-				if err := a.InsertContext(s.ID, steer, "插话"); err != nil {
-					a.BotNotice(s.BotID, "插话未送达当前轮",
-						"注入失败("+err.Error()+"),续聊消息已改为排队。", "warning")
-					a.appendPendingContext(s, MailboxEnvelope{
-						Kind:   MailboxContinue,
-						Coords: MailboxCoords{Turn: route.Turn, ToolID: route.ToolID, ChildSessionID: route.ChildSessionID},
-					}, "【用户想续聊已结束子代理「"+route.Title+"」(子会话 "+route.ChildSessionID+"),主轮运行中已排队】下一轮请续派同一子会话处理排队消息。")
-					a.Enqueue(text)
-				} else {
-					a.recordUserSent(s, text, userSentAnchor(s),
-						"已插话当前轮·续聊子代理「"+route.Title+"」")
-					a.Draft = ""
-					a.persist()
-				}
-				a.ClearRouteOverride()
-				return
-			case RouteQueueWait:
-				note := "排队中"
-				if route.Title != "" {
-					note = "排队中·等「" + route.Title + "」完成后发送"
-				}
-				a.enqueueUser(s, text, route.TaskKey, note)
-				a.Draft = ""
-				a.ClearRouteOverride()
-				a.persist()
-				if !a.Busy() && a.Engine != nil {
-					a.drainQueue(s, a.Engine) // 绑定已终态的竞态立即发
-				}
-				return
-			case RouteDirect:
-				a.appendPendingContext(s, MailboxEnvelope{Kind: MailboxSystemNotice},
-					"【路由:简单问答】用户下一条是简单问答,直接回答,不要派子代理。")
-			}
-		}
-	}
-	a.ClearRouteOverride()
-	if a.Busy() || a.sharedTaskRunningFor(s.BotID) {
-		// shared 任务与成员自身会话互斥:任务跑着时自身会话的输入先排队,
-		// 任务结束时由 dispatchAfterTaskReleased 排空。
-		// 图片不进文本队列:排队的是纯文字。生成中带图发送时保留草稿,
-		// 由界面提示「等这一轮结束再发」。
-		if len(images) > 0 {
-			return
-		}
-		a.Enqueue(text)
-		return
-	}
+	a.submitUserSend(s, text, userSendIntent{images: images})
 	a.Draft = ""
 	a.DraftImages = nil
-	a.sendText(s, text, images)
+	a.ClearRouteOverride()
+	a.persist()
 }
 
 // steerMainText 是插话注入当前轮的文案:明示这是用户生成中
@@ -1492,8 +1389,9 @@ func (a *App) Enqueue(text string) bool {
 	if s == nil || s.BotID == 0 || s.TaskID != 0 {
 		return false
 	}
-	a.enqueueUser(s, text, "", "")
+	a.submitUserSend(s, text, userSendIntent{kind: "queue"})
 	a.Draft = ""
+	a.ClearRouteOverride()
 	a.persist()
 	return true
 }
@@ -1723,7 +1621,26 @@ func (a *App) InjectQueued(index int) error {
 	if s == nil || index < 0 || index >= len(s.Queue) {
 		return fmt.Errorf("排队消息不存在")
 	}
+	// 批 2 消费口径：先 claim 信封再注入，失败 release 回
+	// pending 仍可撤回/再改道，成功 ack 已送达。
+	sentID0 := 0
+	if index < len(s.QueueSentIDs) {
+		sentID0 = s.QueueSentIDs[index]
+	}
+	envID := ""
+	for _, rec := range s.UserSent {
+		if rec.ID == sentID0 {
+			envID = rec.MailboxID
+			break
+		}
+	}
+	if envID != "" {
+		a.mailboxClaimByID(s.BotID, envID)
+	}
 	if err := a.InsertContext(s.ID, s.Queue[index], "排队消息"); err != nil {
+		if envID != "" {
+			a.mailboxTransition(s.BotID, envID, "release", "已排入·改道插话失败，仍排队中")
+		}
 		return err
 	}
 	// 改道成功:气泡保留,去向从「排队中」更新为已注入
@@ -1790,9 +1707,24 @@ func (a *App) drainQueue(s *Session, engine BotEngine) {
 		return
 	}
 	text, tag, sentID := s.dequeueAt(index)
-	// 排空变真 RoleUser 气泡:删「排队中」记录防双份,信封 ack。
-	a.removeUserSentAs(s, sentID, "ack", "已排空发送")
+	// 批 2 消费口径：claim 信封后开新一轮，ack 前崩溃对账
+	// 回收重投（已变真气泡的对账 ack 收尾不重发）；排空变
+	// 真 RoleUser 气泡，删「排队中」记录防双份。
+	envID := ""
+	for _, rec := range s.UserSent {
+		if rec.ID == sentID {
+			envID = rec.MailboxID
+			break
+		}
+	}
+	if envID != "" {
+		a.mailboxClaimByID(s.BotID, envID)
+	}
 	a.sendText(s, text, nil)
+	a.removeUserSentAs(s, sentID, "ack", "已送达·已排空发送")
+	if envID != "" {
+		a.mailboxTransition(s.BotID, envID, "retire", "已排空变真气泡")
+	}
 	if tag != 0 {
 		// 这条排队消息属于某个「等待唤醒」:它真正开始一轮了,把等待绑定到这一轮。
 		turn := lastTurnID(s)

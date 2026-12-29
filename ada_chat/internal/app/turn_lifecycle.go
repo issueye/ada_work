@@ -541,6 +541,9 @@ func (a *App) TurnFinalizer(s *Session, m *Message, opts turnFinalizeOptions) bo
 			a.rollbackInjection(s)
 		} else {
 			a.confirmInjection(s)
+			// 批 2：锚本轮的已送达用户发送（插话/steer/直
+			// 发）随本轮收尾标已读，气泡去向同步。
+			a.markUserSentReadForTurn(s, turn)
 		}
 	}
 

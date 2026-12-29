@@ -366,7 +366,7 @@ func TestMailboxDeletedSessionDeadOrphanKept(t *testing.T) {
 }
 
 // UserSent 投影生命周期：排队 pending、撤回 dead、排空
-// ack、steer 已送达入队即 ack。
+// ack、steer 入队先行消费者投递后 ack。
 func TestMailboxUserSentLifecycle(t *testing.T) {
 	a, _ := mailboxTestApp(t)
 	main := a.Sessions[0]
@@ -391,14 +391,18 @@ func TestMailboxUserSentLifecycle(t *testing.T) {
 		t.Fatalf("排空后信封 ack: %+v", st)
 	}
 
-	a.recordUserSentKind(main, "纠正一下", 31, "发给子代理「x」·已送达",
-		MailboxSteer, MailboxQueueSubagent, true, MailboxCoords{Turn: 31, ToolID: "t1"})
+	a.Engine = &fakeSteerEngine{}
+	main.Messages = []*Message{{ID: 31, Role: RoleAssistant,
+		Tools: []*ToolCall{asyncCard("t1", "x")}}}
+	if _, err := a.SteerSubagent(10, 31, "t1", "纠正一下"); err != nil {
+		t.Fatal(err)
+	}
 	pending := a.MailboxPending(1, MailboxQueueSubagent)
 	if len(pending) != 0 {
 		t.Fatalf("steer 已送达不应 pending: %+v", pending)
 	}
 	if st := a.MailboxStats(1); st.Acked != 2 {
-		t.Fatalf("steer 信封应入队即 ack: %+v", st)
+		t.Fatalf("steer 信封应消费送达 ack: %+v", st)
 	}
 }
 

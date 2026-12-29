@@ -33,7 +33,7 @@ func TestComposerRetainedBuildsOnceAndDraftSync(t *testing.T) {
 	if br == nil {
 		t.Fatal("输入区桥未创建")
 	}
-	for _, want := range []string{"附件", "待发送 2 条", "排队一", "Enter 发送 · Shift+Enter 换行"} {
+	for _, want := range []string{"附件", "待发送 2 条", "待消费 2 条：用户 2", "Enter 发送 · Shift+Enter 换行"} {
 		if !tt.HasText(want) {
 			t.Fatalf("输入区应显示 %q: %v", want, tt.Texts())
 		}

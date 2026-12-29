@@ -14,17 +14,16 @@ package app
 // 更新去向保留气泡。系统 enqueue(bus/定时/deliverContext
 // 等 s.enqueue 直调)不产生记录,只有用户入口产生。
 //
-// 批 1 起本记录是统一信箱信封的投影视图:发送先入信箱
-// (fsync 受理,user.message/steer/continue)再投影记录;
-// 排队中=信封 pending,排空/改道注入=ack,撤回/停止清
-// 队列=dead,已送达去向入队即 ack。信箱未激活时退化旧
-// 记录路径,气泡与去向行为不变。
+// 批 1 起本记录是统一信箱信封的投影视图；批 2 起全部
+// 发送入口统一入队先行（mailbox_send.go submitUserSend）：
+// 入队 fsync→投影本记录（已排入气泡）→消费者 claim 投递，
+// routeNote 已排入→已送达→已读与本记录 Route 同步；排队
+// 中=信封 pending,排空/改道注入=ack,撤回/停止清队列=
+// dead,投递失败=dead 气泡保留可重试/改道。信箱未激活时
+// 退化投影+直投,气泡与去向行为不变。旧 recordUserSent
+// 发送后落记录路径已整删（无调用）。
 
-import (
-	"fmt"
-	"strings"
-	"time"
-)
+import "time"
 
 // UserSentRecord 是用户一条已受理发送的展示记录。Route 是
 // 去向标记文案(已插话当前轮/发给子代理「x」·已送达/
@@ -42,59 +41,6 @@ type UserSentRecord struct {
 	// 仍能定位信箱），旧数据为 0 时用会话 BotID。
 	MailboxID string `json:"mailboxId,omitempty"`
 	BotID     int    `json:"botId,omitempty"`
-}
-
-// recordUserSent 落一条发送记录并更新会话预览/更新时间,
-// 返回记录 id(排队对齐用)。调用方负责 persist;失败路径
-// 不得调用——假成功气泡比没气泡更误导。默认口径:已送达
-// 主会话(user.message 入队即 ack);排队/steer/续聊走
-// recordUserSentKind 显式 kind/队列/送达态。
-func (a *App) recordUserSent(s *Session, text string, anchorTurnID int, route string) int {
-	return a.recordUserSentKind(s, text, anchorTurnID, route,
-		MailboxUserMessage, MailboxQueueMain, true, MailboxCoords{})
-}
-
-// recordUserSentKind 是 recordUserSent 的信封显式版:先入
-// 信箱再投影记录。delivered=true 表示已送达目标(信封入
-// 队即 ack),false 表示排队等待(pending,排空才 ack)。
-func (a *App) recordUserSentKind(s *Session, text string, anchorTurnID int,
-	route, kind, queue string, delivered bool, coords MailboxCoords) int {
-	text = strings.TrimSpace(text)
-	if s == nil || text == "" {
-		return 0
-	}
-	rec := UserSentRecord{
-		ID: a.id(), Text: text, At: a.now(),
-		AnchorTurnID: anchorTurnID, Route: route, BotID: s.BotID,
-	}
-	if coords.SessionID == 0 {
-		coords.SessionID = s.ID
-	}
-	coords.AnchorTurnID = anchorTurnID
-	toKind := "main"
-	if queue == MailboxQueueSubagent {
-		toKind = "subagent"
-	}
-	env, _ := a.mailboxEnqueueQuiet(MailboxEnvelope{
-		BotID: s.BotID, Kind: kind, Queue: queue,
-		From: MailboxParty{Kind: "user", BotID: s.BotID, SessionID: s.ID},
-		To: MailboxParty{Kind: toKind, BotID: s.BotID, SessionID: s.ID,
-			Turn: coords.Turn, ToolID: coords.ToolID, ChildSessionID: coords.ChildSessionID},
-		Coords:    coords,
-		DedupeKey: fmt.Sprintf("user-sent:%d:%d", s.ID, rec.ID),
-		Payload:   MailboxPayload{Text: text, Proj: "usersent", Route: route},
-		RouteNote: route,
-	})
-	if env != nil {
-		rec.MailboxID = env.ID
-		if delivered {
-			a.mailboxTransition(s.BotID, env.ID, "ack", route)
-		}
-	}
-	s.UserSent = append(s.UserSent, rec)
-	s.Preview = Clip(text, 88)
-	s.Updated = a.now()
-	return rec.ID
 }
 
 // removeUserSent 删除一条发送记录(排空变真气泡/撤回/停止
@@ -161,8 +107,8 @@ func (a *App) updateUserSentRouteAck(s *Session, id, anchorTurnID int, route str
 			if botID == 0 {
 				botID = s.BotID
 			}
-			a.mailboxTransition(botID, rec.MailboxID, "route", route)
-			a.mailboxTransition(botID, rec.MailboxID, "ack", route)
+			a.mailboxSetRoute(botID, rec.MailboxID, "已送达·"+route, route)
+			a.mailboxTransition(botID, rec.MailboxID, "ack", "已送达·"+route)
 			break
 		}
 	}
@@ -181,17 +127,13 @@ func userSentAnchor(s *Session) int {
 	return lastTurnID(s)
 }
 
-// enqueueUser 是用户排队入口:落「排队中」发送记录并与
-// 队列逐项对齐(QueueSentIDs),排空/撤回时据此删记录。
-// route 为空按「排队中」;绑定等结果的排队带明示文案。
+// enqueueUser 是用户排队入口（批 2 统一入队）：组信封入
+// 队+投影「排队中」气泡，消费者转排队子态与队列逐项对
+// 齐(QueueSentIDs),排空/撤回时据此删记录。route 为空按
+// 「排队中」；绑定等结果的排队带明示文案与 taskKey。
 func (a *App) enqueueUser(s *Session, text, taskKey, route string) {
-	if route == "" {
-		route = "排队中"
-	}
-	// 排队信封 pending:崩溃后对账凭它重放队列,不丢用户消息。
-	id := a.recordUserSentKind(s, text, userSentAnchor(s), route,
-		MailboxUserMessage, MailboxQueueMain, false, MailboxCoords{})
-	s.enqueueBoundSent(text, 0, taskKey, id)
+	a.submitUserSend(s, text, userSendIntent{
+		kind: "queue", queueRoute: route, taskKey: taskKey})
 }
 
 // clearQueuedUserSent 是 App 版清队列:排队信封先 dead

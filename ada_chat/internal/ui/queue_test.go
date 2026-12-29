@@ -21,7 +21,8 @@ func composerInput(t *testing.T, tt *hostui.Tester, label string) mygoui.Rect {
 	return area.Bounds
 }
 
-// TestComposerShowsQueue 守住输入框上方浮动的「待发送」面板与单条移除。
+// TestComposerShowsQueue 守住输入框上方信箱队列条：摘要
+// 待消费分类计数+待发送数，点明细展开单条状态与撤回。
 func TestComposerShowsQueue(t *testing.T) {
 	a := baseApp(t)
 	a.Sessions[0].Messages = []*app.Message{{ID: 1, Role: app.RoleAssistant, Streaming: true}}
@@ -32,9 +33,16 @@ func TestComposerShowsQueue(t *testing.T) {
 	tt.Frame()
 	tt.Frame() // 浮层位置取卡片上一帧高度,第二帧才是稳的
 
-	if _, ok := tt.Find("待发送 2 条"); !ok {
-		t.Fatalf("输入框上方应显示待发送数量")
+	if !tt.HasText("待发送 2 条") {
+		t.Fatalf("输入框上方应显示待发送数量: %v", tt.Texts())
 	}
+	if !tt.HasText("待消费 2 条：用户 2") {
+		t.Fatalf("队列条应显示待消费分类计数: %v", tt.Texts())
+	}
+	if err := tt.Click("明细"); err != nil {
+		t.Fatalf("点开队列明细失败: %v", err)
+	}
+	tt.Frame()
 	if _, ok := tt.Find("下一条消息"); !ok {
 		t.Fatalf("应显示排队消息内容")
 	}
@@ -47,7 +55,7 @@ func TestComposerShowsQueue(t *testing.T) {
 	shot(t, tt, "composer-queue.png")
 
 	// 队列面板整块在输入框上方:它的底边不能压到输入框的上沿。
-	queue, _ := tt.Find("待发送 2 条")
+	queue, _ := tt.Find("待消费 2 条：用户 2 · 待发送 2 条")
 	input := composerInput(t, tt, "给 机器人 发消息")
 	if queue.Y+queue.H > input.Y {
 		t.Fatalf("待发送面板应在输入框上方:面板底 %.1f,输入框顶 %.1f", queue.Y+queue.H, input.Y)
@@ -61,7 +69,7 @@ func TestComposerShowsQueue(t *testing.T) {
 	if len(a.Sessions[0].Queue) != 1 || a.Sessions[0].Queue[0] != "再下一条" {
 		t.Fatalf("移除后队列应只剩一条: %+v", a.Sessions[0].Queue)
 	}
-	if _, ok := tt.Find("待发送 1 条"); !ok {
+	if !tt.HasText("待发送 1 条") {
 		t.Fatalf("移除后数量应更新")
 	}
 }
@@ -210,6 +218,10 @@ func TestComposerQueueStripShowsSteerLog(t *testing.T) {
 	u := ui.New(a)
 	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("明细"); err != nil {
+		t.Fatalf("点开队列明细失败: %v", err)
+	}
 	tt.Frame()
 	for _, want := range []string{"待发送 1 条 · 已插话 1 条", "重点看移动端",
 		"已注入当前轮 · 下一步读到", "排队的一条", "排队中 · 本轮结束后发送"} {

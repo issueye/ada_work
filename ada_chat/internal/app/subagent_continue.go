@@ -77,11 +77,34 @@ type subagentCardDetails struct {
 	} `json:"subagent"`
 }
 
-// ContinueSubagent 从任务弹窗继续发消息给该 subagent:子会话
-// 上下文保留、档案范围由 agent 进程按落盘记录续跑。发送与完成
-// 都回写父消息的工具卡片(details transcript+状态),抽屉实时可见；
-// 成功后重建父轮次汇报（批 D），失败保留原汇报口径。
+// ContinueSubagent 从任务弹窗继续发消息给该 subagent（批
+// 2 入队先行）：先组 continue 信封入队+投影气泡，消费者
+// deliverContinueSubagent 投递；失败信封 dead、气泡明示
+// 未送达可重试/改道，错误带 ErrUserSendDead。
 func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return errors.New("消息不能为空")
+	}
+	sess := a.SessionByID(sessionID)
+	if sess == nil {
+		return errors.New("找不到该子会话的工具卡片")
+	}
+	coords := MailboxCoords{Turn: turn, ToolID: toolID}
+	if _, _, card := a.findSubagentCard(sessionID, turn, toolID); card != nil {
+		coords.ChildSessionID = subagentChildID(card)
+	}
+	sub := a.submitUserSend(sess, text, userSendIntent{kind: "continue", coords: coords})
+	return sub.err
+}
+
+// deliverContinueSubagent 是续聊消费者投递:子会话上下文
+// 保留、档案范围由 agent 进程按落盘记录续跑。发送与完成
+// 都回写父消息的工具卡片(details transcript+状态),弹窗
+// 实时可见；成功后重建父轮次汇报（批 D），失败保留原汇
+// 报口径。onRead 在续聊回复到达时回调（routeNote 已读）。
+// 气泡/信封由消费者收尾，本函数不落发送记录。
+func (a *App) deliverContinueSubagent(sessionID, turn int, toolID, text string, onRead func()) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return errors.New("消息不能为空")
@@ -257,6 +280,9 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 					// 不留过期「子任务未完成」与继续入口。
 					a.rebuildExecReport(sess, msg)
 				}
+				if err == nil && onRead != nil {
+					onRead()
+				}
 				a.persist()
 			})
 		})
@@ -274,15 +300,6 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 		}
 		return err
 	}
-	// 受理成功才落主对话发送记录:续聊只进子会话
-	// transcript 时主对话区无气泡像被吞;发送路由/任务
-	// 弹窗统一在此记录。引擎同步报错回滚
-	// (上方 return)不落假成功气泡,失败保留草稿/fallback
-	// 口径不变。
-	a.recordUserSentKind(sess, text, turn,
-		"续聊子代理「"+subagentLabel(card)+"」·已发送",
-		MailboxContinue, MailboxQueueSubagent, true,
-		MailboxCoords{Turn: turn, ToolID: toolID, ChildSessionID: child})
 	// 主轮感知同步:用户续聊内容进待注入,与 steer 同口径,
 	// 下一轮主轮知道用户已直接纠偏/补充过该子代理。
 	if sess != nil {

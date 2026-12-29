@@ -155,12 +155,23 @@ var (
 	}
 )
 
-// RouteFor 判定当前草稿的去向。show=false 表示不介入
-// (空闲且无活跃子代理,或草稿为空/带图),普通发送。
+// RouteFor 判定当前草稿的去向（输入区 chip 预览）。
+// show=false 表示不介入(空闲且无活跃子代理,或草稿为空/
+// 带图),普通发送。批 2 起真正去向由发送消费者在消费时
+// 用 routeForText 重判，chip 只是发送前预览同一判定。
 func (a *App) RouteFor() (RouteDecision, bool) {
-	s := a.Current()
-	text := strings.TrimSpace(a.Draft)
-	if s == nil || s.BotID == 0 || s.TaskID != 0 || text == "" || len(a.DraftImages) > 0 {
+	if len(a.DraftImages) > 0 {
+		return RouteDecision{}, false
+	}
+	return a.routeForText(a.Current(), a.Draft)
+}
+
+// routeForText 是路由判定本体：给定会话与文本按当前状态
+// 判定去向（改道选择绑定草稿文本，消费者传已受理文本
+// 同样命中）。
+func (a *App) routeForText(s *Session, draft string) (RouteDecision, bool) {
+	text := strings.TrimSpace(draft)
+	if s == nil || s.BotID == 0 || s.TaskID != 0 || text == "" {
 		return RouteDecision{}, false
 	}
 	if compactRunning(s) {
@@ -394,41 +405,3 @@ func (a *App) SetRouteOverride(d RouteDecision) {
 
 // ClearRouteOverride 清除改道(发送后/切会话)。
 func (a *App) ClearRouteOverride() { a.routeOverride = nil }
-
-// fallbackRouteSend 是 steer/续聊发送失败的兜底(真机 bug:
-// 路由条定给运行中子代理却 EINVAL 不在运行中,点发送只在
-// 卡片留一行截断报错,像没反应):明确未送达时自动回退——
-// 主轮忙改排队、空闲改新一轮,消息真发出不静默吞,toast
-// 明示原因与新去向,待注入上下文让主轮知道没送达子代理、
-// 直接处理并同步该子任务状态;送达不明的失败(超时/连接)
-// 不自动重发防双份,保留草稿+通知明示可改道重发。
-func (a *App) fallbackRouteSend(s *Session, route RouteDecision, text string, err error, what string) {
-	reason := steerFailureReason(err)
-	if !steerDefinitivelyUndelivered(err) {
-		a.BotNotice(s.BotID, what+"未确认送达",
-			reason+"。草稿已保留,可点路由条改道后重发。", "warning")
-		return
-	}
-	a.markSteerUnreachable(s.ID, route.Turn, route.ToolID)
-	target := route.Title
-	if target == "" {
-		target = "子代理"
-	}
-	a.appendPendingContext(s, MailboxEnvelope{
-		Kind:   MailboxSystemNotice,
-		Coords: MailboxCoords{Turn: route.Turn, ToolID: route.ToolID, ChildSessionID: route.ChildSessionID},
-	}, "【路由回退】用户原本要把下一条发给子代理「"+target+"」,但未送达("+reason+
-		"),已自动改走主会话。请直接处理用户这条消息并同步该子任务当前状态,不要假装已送达子代理,也不要并发直写其子会话。")
-	if a.Busy() || a.sharedTaskRunningFor(s.BotID) {
-		a.Enqueue(text) // 清草稿,本轮结束后发出
-		a.BotNotice(s.BotID, what+"未送达,已改排队",
-			"「"+target+"」"+reason+"。消息已排队,本轮结束后发送。", "warning")
-	} else {
-		a.Draft = ""
-		a.sendText(s, text, nil)
-		a.BotNotice(s.BotID, what+"未送达,已改新一轮",
-			"「"+target+"」"+reason+"。消息已改走主会话新一轮发送。", "warning")
-	}
-	a.ClearRouteOverride()
-	a.persist()
-}

@@ -15,6 +15,7 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -1224,7 +1225,14 @@ func (br *taskModalBridge) footer(u *UI) {
 							u.taskModalSessionID, u.taskModalTurn,
 							u.taskModalCallID, text)
 						if err != nil {
-							br.toastError("发送失败，未送达", err.Error())
+							// 批 2：已入信箱标 dead（气泡+队列条
+							// 可重试/改道），清草稿不双份。
+							if errors.Is(err, app.ErrUserSendDead) {
+								u.taskModalDraft = ""
+								br.toastError("未送达，已入信箱", "消息已在对话区明示，可在输入框上方队列条重试或改道。")
+							} else {
+								br.toastError("发送失败，未送达", err.Error())
+							}
 							br.inv()
 							return
 						}

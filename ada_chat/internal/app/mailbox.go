@@ -174,6 +174,10 @@ type mailboxEvent struct {
 	Env   *MailboxEnvelope `json:"env,omitempty"`
 	Note  string           `json:"note,omitempty"`
 	Owner string           `json:"owner,omitempty"`
+	// Route 是 route 事件携带的投影去向文案（批 2）：Note
+	// 是信封 RouteNote（已排入/已送达/已读状态迁移），
+	// Route 是气泡去向标记正文，两者分开记、重放不混。
+	Route string `json:"route,omitempty"`
 }
 
 // mailboxBox 是单机器人信箱的内存重放状态。
@@ -343,7 +347,11 @@ func applyMailboxEvent(box *mailboxBox, ev mailboxEvent) {
 			env.ClaimOwner = ""
 		case "route":
 			env.RouteNote = ev.Note
-			if env.Payload.Route != "" || ev.Note != "" {
+			if ev.Route != "" {
+				env.Payload.Route = ev.Route
+			} else if env.Payload.Route != "" || ev.Note != "" {
+				// 批 1 旧日志 route 事件只带 Note：旧口径
+				// Note 即气泡去向，继续同步投影文案。
 				env.Payload.Route = ev.Note
 			}
 		case "retire":
@@ -745,4 +753,89 @@ func (a *App) mailboxTransitionMany(botID int, ids []string, typ, note string) i
 		applyMailboxEvent(box, ev)
 	}
 	return len(evs)
+}
+
+// mailboxClaimByID claim 指定信封（批 2 发送消费者：信封
+// 已由发送点入队，消费者认领这一条而非队列下一条——批 3
+// 串行消费者改走 MailboxClaimNext 时口径一致）。pending
+// 才 claim 成功，attempts+1；已被 claim/dead/ack 返回
+// false，消费者不得重复投递。
+func (a *App) mailboxClaimByID(botID int, id string) bool {
+	if botID <= 0 || id == "" {
+		return false
+	}
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(botID)
+	if box == nil {
+		return false
+	}
+	env := box.byID[id]
+	if env == nil || env.State != MailboxPending {
+		return false
+	}
+	if err := a.appendMailboxEventLocked(botID, box, mailboxEvent{
+		Type: "claim", ID: id, Owner: a.mailboxBootID(),
+		Note: "已排入·消费者已认领"}); err != nil {
+		log.Printf("信箱 claim 写入失败（不影响执行）: %v", err)
+		return false
+	}
+	return true
+}
+
+// mailboxSetRoute 更新信封 RouteNote 与投影气泡去向（批 2
+// 状态迁移：已排入→已送达→已读随 route 事件 append，
+// 气泡标记同步）。recRoute 为空时只更新 RouteNote。
+func (a *App) mailboxSetRoute(botID int, id, routeNote, recRoute string) bool {
+	if botID <= 0 || id == "" {
+		return false
+	}
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(botID)
+	if box == nil || box.byID[id] == nil {
+		return false
+	}
+	if err := a.appendMailboxEventLocked(botID, box, mailboxEvent{
+		Type: "route", ID: id, Note: routeNote, Route: recRoute}); err != nil {
+		log.Printf("信箱去向更新写入失败（不影响执行）: %v", err)
+		return false
+	}
+	return true
+}
+
+// mailboxEnvelopeByID 按 id 查信封副本（队列条重试/撤回定位）。
+func (a *App) mailboxEnvelopeByID(botID int, id string) *MailboxEnvelope {
+	if botID <= 0 || id == "" {
+		return nil
+	}
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(botID)
+	if box == nil {
+		return nil
+	}
+	if env := box.byID[id]; env != nil {
+		cp := *env
+		return &cp
+	}
+	return nil
+}
+
+// mailboxEnvelopes 返回某机器人全部信封副本（日志序，队列
+// 条分类计数/明细用；只读快照不改状态）。
+func (a *App) mailboxEnvelopes(botID int) []MailboxEnvelope {
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(botID)
+	if box == nil {
+		return nil
+	}
+	out := make([]MailboxEnvelope, 0, len(box.order))
+	for _, id := range box.order {
+		if env := box.byID[id]; env != nil {
+			out = append(out, *env)
+		}
+	}
+	return out
 }

@@ -730,7 +730,7 @@ func TestTakeoverCancelsSameTurnSubagent(t *testing.T) {
 // T3,steer 报 EINVAL「该子代理不在运行中」后点发送像没
 // 反应——只有卡片一行截断报错。明确未送达必须自动回退
 // 新一轮(空闲)/排队(忙)+toast 明示,消息真发出;路由条
-// 此后不再定给该卡片。不明失败(超时)保留草稿不重发。
+// 此后不再定给该卡片。不明失败(超时)标 dead 可重试。
 func TestRouteSteerEINVALFallsBackWithNotice(t *testing.T) {
 	einval := errors.New("EINVAL: control-rpc: EINVAL: control: EINVAL: subagent: 该子代理不在运行中(已结束或未登记),消息未送达;已结束可续派/续聊")
 	eng := &fakeSteerEngine{steerErr: einval}
@@ -771,10 +771,10 @@ func TestRouteSteerEINVALFallsBackWithNotice(t *testing.T) {
 	}
 }
 
-// 主轮忙时 steer 明确未送达回退排队;超时类不明失败保留
-// 草稿+通知,不自动重发防双份。steer 寻址认 details.handle
+// 主轮忙时 steer 明确未送达回退排队;超时类不明失败标
+// dead+通知可重试,不自动重发防双份。steer 寻址认 handle
 // 不认卡片 id(句柄唯一化后两者不同)。
-func TestRouteSteerFallbackQueueAndAmbiguousKeepsDraft(t *testing.T) {
+func TestRouteSteerFallbackQueueAndAmbiguousDead(t *testing.T) {
 	eng := &fakeSteerEngine{steerErr: errors.New("EINVAL: subagent: 该子代理不在运行中(已结束或未登记),消息未送达")}
 	a := busyRouteApp(eng)
 	// 卡片 handle 与 id 不同:寻址必须用 handle。
@@ -797,7 +797,7 @@ func TestRouteSteerFallbackQueueAndAmbiguousKeepsDraft(t *testing.T) {
 	if !found {
 		t.Fatalf("回退排队应 toast 明示: %+v", a.Notices)
 	}
-	// 不明失败:保留草稿,不排队不开新轮。
+	// 不明失败:标 dead 气泡明示,不排队不开新轮不自动重发。
 	eng2 := &fakeSteerEngine{steerErr: errors.New("RPC 请求失败: context deadline exceeded")}
 	a2 := &App{Engine: eng2, Bots: []*Bot{{ID: 1, Name: "程序员"}}, ActiveID: 7}
 	a2.Sessions = []*Session{{ID: 7, BotID: 1, Kind: SessionKindMain, Messages: []*Message{
@@ -805,18 +805,20 @@ func TestRouteSteerFallbackQueueAndAmbiguousKeepsDraft(t *testing.T) {
 	}}}
 	a2.Draft = "当前完成情况"
 	a2.Send()
-	if a2.Draft != "当前完成情况" || len(eng2.sent) != 0 || len(a2.Sessions[0].Queue) != 0 {
-		t.Fatalf("不明失败应保留草稿不重发: draft=%q sent=%v queue=%v",
-			a2.Draft, eng2.sent, a2.Sessions[0].Queue)
+	if a2.Draft != "" || len(eng2.sent) != 0 || len(a2.Sessions[0].Queue) != 0 ||
+		len(a2.Sessions[0].UserSent) != 1 ||
+		!strings.Contains(a2.Sessions[0].UserSent[0].Route, "未确认送达") {
+		t.Fatalf("不明失败应标 dead 气泡明示不重发: draft=%q sent=%v queue=%v sentRec=%+v",
+			a2.Draft, eng2.sent, a2.Sessions[0].Queue, a2.Sessions[0].UserSent)
 	}
 	found = false
 	for _, n := range a2.Notices {
-		if strings.Contains(n.Title, "未确认送达") && strings.Contains(n.Text, "草稿已保留") {
+		if strings.Contains(n.Title, "未确认送达") && strings.Contains(n.Text, "队列条重试") {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("不明失败应 toast 明示保留草稿: %+v", a2.Notices)
+		t.Fatalf("不明失败应 toast 明示队列条重试: %+v", a2.Notices)
 	}
 }
 

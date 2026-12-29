@@ -146,7 +146,7 @@ func steerFailureReason(err error) string {
 // steerDefinitivelyUndelivered 判定失败是否明确未送达(可安全
 // 自动回退排队/新一轮,不怕重复):注册表无此运行/已结束/
 // 引擎不支持/进程未运行都是定论;超时/连接类错误送达与否
-// 不明,只保留草稿明示,不自动重发防双份。
+// 不明,标 dead 明示可重试,不自动重发防双份。
 func steerDefinitivelyUndelivered(err error) bool {
 	if err == nil {
 		return false
@@ -157,7 +157,8 @@ func steerDefinitivelyUndelivered(err error) bool {
 		"不支持运行中发消息", "不支持单独停止", "机器人进程未运行",
 		"没有 subagent 服务", "不能 steer", "消息未送达",
 		"找不到该子会话", "没有子会话", "不支持子会话续聊",
-		"正在运行", "已在另一处运行",
+		"正在运行", "已在另一处运行", "进程还没有运行",
+		"主轮正在执行", "消息不能为空", "找不到该子代理所属机器人",
 	} {
 		if strings.Contains(msg, mark) {
 			return true
@@ -179,29 +180,52 @@ func (a *App) steerUnreachable(sessionID, turn int, toolID string) bool {
 	return a != nil && a.subagentSteerUnreachable[fmt.Sprintf("%d/%d/%s", sessionID, turn, toolID)]
 }
 
-// SteerSubagent 给运行中/排队子代理发消息,返回送达状态
-// (delivered/queued)。已结束/找不到/引擎不支持明示报错;
-// 成功时把消息记进卡片 transcript(进度快照随后以子会话
-// 真实记录覆盖)并留送达状态供面板/抽屉展示。
+// SteerSubagent 给运行中/排队子代理发消息（任务弹窗入
+// 口），返回送达状态(delivered/queued)。批 2 入队先行：
+// 先组 steer 信封入队+投影气泡，消费者 deliverSteerSubagent
+// 投递；失败信封 dead、气泡明示未送达可重试/改道，错误
+// 带 ErrUserSendDead，调用方清草稿不双份。
 func (a *App) SteerSubagent(sessionID, turn int, toolID, text string) (string, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return "", errors.New("消息不能为空")
 	}
+	sess := a.SessionByID(sessionID)
+	if sess == nil {
+		return "", errors.New("找不到该子代理卡片")
+	}
+	_, _, card := a.findSubagentCard(sessionID, turn, toolID)
+	coords := MailboxCoords{Turn: turn, ToolID: toolID}
+	if card != nil {
+		coords.ChildSessionID = subagentChildID(card)
+	}
+	sub := a.submitUserSend(sess, text, userSendIntent{kind: "steer", coords: coords})
+	return sub.delivery, sub.err
+}
+
+// deliverSteerSubagent 是 steer 消费者投递：已结束/找不
+// 到/引擎不支持明示报错；成功时把消息记进卡片 transcript
+// (进度快照随后以子会话真实记录覆盖)并留送达状态供面板
+// 展示，返回送达态与气泡去向文案。气泡/信封由消费者收尾。
+func (a *App) deliverSteerSubagent(sessionID, turn int, toolID, text string) (string, string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", "", errors.New("消息不能为空")
+	}
 	eng, ok := a.Engine.(BotSteerEngine)
 	if !ok || eng == nil {
-		return "", errors.New("当前引擎不支持运行中发消息(steer)")
+		return "", "", errors.New("当前引擎不支持运行中发消息(steer)")
 	}
 	sess, _, card := a.findSubagentCard(sessionID, turn, toolID)
 	if sess == nil || card == nil {
-		return "", errors.New("找不到该子代理卡片")
+		return "", "", errors.New("找不到该子代理卡片")
 	}
 	if card.State != ToolRunning {
-		return "", errors.New("该子代理已结束,不能 steer;可续聊/续派同一子会话")
+		return "", "", errors.New("该子代理已结束,不能 steer;可续聊/续派同一子会话")
 	}
 	bot := a.BotByID(sess.BotID)
 	if bot == nil {
-		return "", errors.New("找不到该子代理所属机器人")
+		return "", "", errors.New("找不到该子代理所属机器人")
 	}
 	child := subagentChildID(card)
 	delivery, err := eng.SteerSubagent(bot, subagentHandleOf(card), child, text)
@@ -210,23 +234,17 @@ func (a *App) SteerSubagent(sessionID, turn int, toolID, text string) (string, e
 			a.markSteerUnreachable(sessionID, turn, toolID)
 		}
 		a.setSteerNote(sessionID, toolID, "发送失败:"+steerFailureReason(err))
-		return "", err
+		return "", "", err
 	}
 	note := "已送达子会话,下一步读到"
 	if delivery == "queued" {
 		note = "已排入,子代理启动后送达"
 	}
 	a.setSteerNote(sessionID, toolID, note)
-	// 主对话气泡:steer 只进卡片 transcript 时主对话区无
-	// 气泡像被吞;发送路由/任务弹窗统一在此
-	// 成功处落记录,失败不落假成功气泡。
 	route := "发给子代理「" + subagentLabel(card) + "」·已送达"
 	if delivery == "queued" {
 		route = "发给子代理「" + subagentLabel(card) + "」·已排入"
 	}
-	a.recordUserSentKind(sess, text, turn, route,
-		MailboxSteer, MailboxQueueSubagent, true,
-		MailboxCoords{Turn: turn, ToolID: toolID, ChildSessionID: child})
 	a.appendCardTranscript(card, "user", "【补充/纠正 · "+note+"】\n"+text)
 	// 编排者下一轮也要知道用户纠偏过:进待注入上下文,
 	// 与完成结论同一通道,不另开一轮。
@@ -237,7 +255,7 @@ func (a *App) SteerSubagent(sessionID, turn int, toolID, text string) (string, e
 		Coords: MailboxCoords{Turn: turn, ToolID: toolID, ChildSessionID: child},
 	}, "【用户已 steer 子代理「"+subagentLabel(card)+"」("+note+")】"+Clip(text, 500))
 	a.persist()
-	return delivery, nil
+	return delivery, route, nil
 }
 
 // StopSubagent 单独停止一条运行中子代理,不连带父轮。

@@ -1,7 +1,7 @@
 # 状态所有权定版与崩溃对账（重构 2）
 
 桌面宿主有五类持久状态。重构 2 把「谁是真相、谁可重建」定版，
-统一信箱批 1 再补传输真相一类，
+统一信箱批 1 再补传输真相一类、批 2 用户发送入队先行，
 并在启动时跨存储对账：崩溃在任一写入点，重启后不静默丢数据、
 不复活已删数据、修复明示。实现在 `internal/app/state_reconcile.go`
 （对账）、`run_log.go`（控制面日志）、`state.go`（投影）、
@@ -82,6 +82,18 @@
   笔记已丢。
 - **记忆块核对**：只读；块文件读不出明示且文件保留未动；
   task 指针失效清指针条目并明示一次。
+- **用户发送入队先行**（批 2，`mailbox_send.go`）：主输入
+  `Send`/排队 `Enqueue`/任务弹窗 steer·续聊统一组信封入队
+  fsync 受理→投影用户气泡（routeNote 已排入）→同步消费者
+  claim 后按消费时状态决定插话注入/steer/续聊/等结果排队/
+  直答/新一轮/排队（路由判定移消费者，chip 只预览）；送达
+  ack 已送达、锚轮收尾/续聊回复标已读，气泡去向同步；明
+  确未送达同一信封同一气泡自动改道，送达不明/显式目标失
+  败标 dead 气泡明示，输入框上方队列条分类计数（待消费
+  用户/完成/失败/计划/需拍板/通知）点开明细，未消费可撤
+  回、dead 可重试（新信封旧 dead retire）/改道主会话。旧
+  发送后落记录路径（recordUserSent）与 fallbackRouteSend
+  已整删。批 3/4 再换 per-queue 串行消费者与消费时寻址。
 - **信箱对账**（批 1，`mailbox_reconcile.go`，随
   reconcileState 在 run 对账后跑）：claimed 未 ack 回收回
   pending 重投（上一 boot 立即回收、同 boot 超时回收，
@@ -125,6 +137,10 @@ state.json 回滚到崩溃前版本）后重启断言：
 `internal/app/mailbox_test.go`：入队后/claim 后/ack 前崩溃
 重启三投影重放不丢不重报、run 日志终态合成补发只补一次、
 已删会话 dead 与孤儿保留、去重/coalesce/优先级/背压。
+批 2 发送侧在 `internal/app/mailbox_send_test.go`：入队瞬
+间气泡可见、routeNote 已排入→已送达→已读、队列条分类/
+撤回/dead 重试改道、入队后投影前/claim 后已投递/排队已
+排空 ack 前/ack 后投影前/dead 后投影前崩溃不丢不重报。
 
 ## 边界（明示）
 

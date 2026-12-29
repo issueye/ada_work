@@ -3,7 +3,7 @@ package app
 // 紧急 bug 回归:用户后续发送的消息在主对话区不显示。
 // 插话/steer/续聊/排队成功必须落发送记录(主对话气泡+
 // 去向标记的数据源),失败不得落假成功记录、不得与
-// fallback 排队/新一轮双气泡;排队记录随排空/撤回/停止
+// fallback 排队/新一轮双气泡;失败 dead 气泡明示;排队记录随排空/撤回/停止
 // 删除、改道插话更新去向;系统排队不产生用户气泡。
 
 import (
@@ -51,9 +51,9 @@ func TestUserSentSteerMainAndInjectFailure(t *testing.T) {
 	}
 }
 
-// steer 成功(发送路由与弹窗/检查器直调同一落点)落记录
-// 带子代理名与送达/排入标记;失败不落,fallback 排队只
-// 落排队记录,不明失败保留草稿零记录。
+// steer 成功(发送路由与弹窗直调同一入队落点)落记录带
+// 子代理名与送达/排入标记;明确未送达 fallback 只落排队
+// 记录,不明失败标 dead 气泡明示可重试(批2,不吞消息)。
 func TestUserSentSteerSuccessAndFailure(t *testing.T) {
 	eng := &fakeSteerEngine{delivery: "queued"}
 	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员"}}, ActiveID: 7, nextID: 50}
@@ -78,7 +78,8 @@ func TestUserSentSteerSuccessAndFailure(t *testing.T) {
 		t.Fatalf("fallback 排队应只落排队记录: sent=%+v queue=%v", s2.UserSent, s2.Queue)
 	}
 
-	// 不明失败保留草稿:零记录、零队列。
+	// 不明失败标 dead:草稿清(已受理),气泡明示未确认送
+	// 达可重试,不排队不自动重发防双份。
 	eng3 := &fakeSteerEngine{steerErr: errors.New("RPC 请求失败: context deadline exceeded")}
 	a3 := &App{Engine: eng3, Bots: []*Bot{{ID: 1, Name: "程序员"}}, ActiveID: 7}
 	a3.Sessions = []*Session{{ID: 7, BotID: 1, Kind: SessionKindMain, Messages: []*Message{
@@ -86,9 +87,10 @@ func TestUserSentSteerSuccessAndFailure(t *testing.T) {
 	}}}
 	a3.Draft = "当前完成情况"
 	a3.Send()
-	if a3.Draft != "当前完成情况" || len(a3.Sessions[0].UserSent) != 0 ||
-		len(a3.Sessions[0].Queue) != 0 {
-		t.Fatalf("不明失败应保留草稿零记录: draft=%q sent=%+v",
+	if a3.Draft != "" || len(a3.Sessions[0].Queue) != 0 ||
+		len(a3.Sessions[0].UserSent) != 1 ||
+		!strings.Contains(a3.Sessions[0].UserSent[0].Route, "未确认送达") {
+		t.Fatalf("不明失败应标 dead 气泡明示: draft=%q sent=%+v",
 			a3.Draft, a3.Sessions[0].UserSent)
 	}
 
@@ -113,8 +115,8 @@ func TestUserSentSteerSuccessAndFailure(t *testing.T) {
 	}
 }
 
-// 续聊受理成功落记录(直调=弹窗/检查器,Send 路由同
-// 落点);引擎同步报错回滚不落;主轮忙插话续派成功落
+// 续聊受理成功落记录(直调=弹窗,Send 路由同入队落点);
+// 引擎同步报错回滚卡片且信封 dead 气泡明示;主轮忙插话续派成功落
 // 「已插话当前轮·续聊子代理」记录,注入失败只落排队。
 func TestUserSentContinueSuccessAndFailure(t *testing.T) {
 	doneCard := func() *ToolCall {
@@ -133,7 +135,7 @@ func TestUserSentContinueSuccessAndFailure(t *testing.T) {
 	requireOneSent(t, a.Sessions[0], "继续查接口",
 		"续聊子代理「后端分析」·已发送", 2)
 
-	// 同步报错回滚:零记录。
+	// 同步报错回滚卡片:dead 气泡明示未送达可重试。
 	a2 := &App{Engine: &syncFailSubagentEngine{},
 		Bots: []*Bot{{ID: 1, Name: "研究员"}}, ActiveID: 7, nextID: 50}
 	a2.Sessions = []*Session{{ID: 7, BotID: 1, Kind: SessionKindMain, Messages: []*Message{
@@ -142,8 +144,9 @@ func TestUserSentContinueSuccessAndFailure(t *testing.T) {
 	if err := a2.ContinueSubagent(7, 2, "call-0", "继续查"); err == nil {
 		t.Fatal("同步报错应返回错误")
 	}
-	if len(a2.Sessions[0].UserSent) != 0 {
-		t.Fatalf("同步报错回滚不应落假气泡: %+v", a2.Sessions[0].UserSent)
+	if len(a2.Sessions[0].UserSent) != 1 ||
+		!strings.Contains(a2.Sessions[0].UserSent[0].Route, "未送达") {
+		t.Fatalf("同步报错应 dead 气泡明示未送达: %+v", a2.Sessions[0].UserSent)
 	}
 
 	// 主轮忙:插话注入请当前轮续派,记录带续聊去向锚当前轮。
