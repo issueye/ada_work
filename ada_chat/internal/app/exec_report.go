@@ -81,6 +81,13 @@ func robotPreambleFor(st RobotPolicyStatus) string {
 		sb.WriteString("完成核对插件 completion-audit 未装载/已停用:收尾不会自动附加【完成核对】小结," +
 			"汇报时自己逐项核对改动/验证/未完成,不要假设系统会补;")
 	}
+	// 种子三件之外的登记件(下沉批0 自声明):通用句明示失去
+	// 什么,不假设该能力存在;全在场/未知时不加,preamble 与
+	// 旧版逐字等价。
+	for _, pl := range st.GenericMissing() {
+		sb.WriteString("插件 " + pl.ID + " 未装载/已停用(机器人模式降级,界面已明示):失去" +
+			pl.Loss + ",不要假设该能力存在;")
+	}
 	sb.WriteString(robotPreambleTail)
 	return sb.String()
 }

@@ -95,6 +95,7 @@ plugins/<id>/
 | `host` | TS 插件的宿主命名空间白名单：`fs` / `shell` / `secrets` / `plan` / `session` / `llm` / `prompt` / `tools` / `workspace` / `sched` / `subagent` / `jobs` / `host` / `ask` / `net` / `env`(词表由贡献者 `vocab.json` 声明、生成聚合到 `platform/caps`,未知/拼错命名空间清单校验期报错)。缺省（未声明）= **零命名空间**；显式给出（含 `[]`）= 只开放列出的命名空间；`"*"` = 全部开放。见 §4.0.2 |
 | `runtime.pool` + `stateless` | TS 插件 worker 槽位数（`{"runtime":{"pool":2}}`）。`pool>1` 必须同时 `"stateless": true`，上限 8。见 §4.0.3 |
 | `assets` | 大文件资产声明数组：每项 `{name,url,sha256,size,path}`，本体不进插件包、安装后按声明下载到插件目录内 `path`。`url` 仅 https，`sha256` 64 位小写 hex，`size` 1..2GiB，`path` 规范相对路径且不与包内文件/保留名重名。声明进组合摘要与安装同意（名称/大小/来源域名逐项展示）。见 [install.md](install.md) §2 |
+| `degradation` | 降级自声明 `{group,name,loss,order}`：本插件缺失/停用时宿主明示失去什么（如机器人模式组 `group:"robot-mode"`）。只影响明示（插件列表补行、横幅、模型 preamble 通用句），不授予权限、不改变装配；未声明 = 缺失不进降级明示。`loss` 必填一句话（≤200 字），`order` 是组内明示顺序。状态真相仍由宿主按实际装配核对，声明不能伪造在场 |
 | `trust` | 由安装来源决定；磁盘上的 TS 插件一律 third-party |
 | `config` | **不要写**：参数属于 preset 的 `patch` |
 

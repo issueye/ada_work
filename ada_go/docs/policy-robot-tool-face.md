@@ -114,3 +114,5 @@
   插件列表补行+横幅、footer 警告逐项明示失去收窄与 `declare_short_task`；
   宿主 preamble、角色纪律与 `robot-dispatch` 纪律/提醒均按实际装载投影，
   不向模型宣称不存在的收窄面（未知时条件式表述）。
+
+- **降级登记（下沉批0）**：本插件在清单 `degradation` 段自声明（`group:"robot-mode"`、`loss:"主轮工具面收窄与 declare_short_task 展开"`、`order:20`），宿主登记表数据驱动合并声明；旧组合无声明时种子兜底，缺失/停用/旧 preset 明示与批2 等价。

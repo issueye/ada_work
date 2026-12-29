@@ -161,3 +161,5 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
   控制层（`agent-control`）声明；`examples/rpc/rpc.preset.json` 同步启用。
   `agent-release` / `agent-real-release` 不含 `agent-control` 服务，不默认装载；
   其它 host 若自行通过 `agent-control` 声明 `execMode`，可在 preset 中显式启用。
+
+- **降级登记（下沉批0）**：本插件在清单 `degradation` 段自声明（`group:"robot-mode"`、`loss:"快速派发纪律注入与转后台软提醒"`、`order:10`），宿主登记表由 preset 清单声明 + Caps 声明合并现算，不再写死三件；旧 preset/旧 plugins/旧 agent 无声明时宿主种子兜底，缺失/停用/旧 preset 明示行为与批2 等价。新 policy 插件只需清单登记 + preset 分档启用即可进明示。

@@ -1050,6 +1050,12 @@ func appCapabilities(c *client.Capabilities) *app.Capabilities {
 				Requires: append([]string(nil), p.Requires...), Optional: append([]string(nil), p.Optional...),
 				Tools: append([]string(nil), p.Tools...), Readme: p.Readme,
 			}
+			if p.Degradation != nil {
+				d.Degradation = &app.CapPluginDegradation{
+					Group: p.Degradation.Group, Name: p.Degradation.Name,
+					Loss: p.Degradation.Loss, Order: p.Degradation.Order,
+				}
+			}
 			for _, s := range p.Skills {
 				d.Skills = append(d.Skills, app.CapPluginSkill{Name: s.Name, Description: s.Description})
 			}

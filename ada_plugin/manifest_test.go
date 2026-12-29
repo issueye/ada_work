@@ -204,3 +204,27 @@ func TestHostMethodsValidateAndMatch(t *testing.T) {
 		t.Fatal("未声明 hostMethods 应为零反向方法")
 	}
 }
+
+// degradation 自声明形状:合法通过,group/loss/order 坏形状拒绝;
+// 未声明旧清单不受影响。
+func TestDegradationValidation(t *testing.T) {
+	base := func(d *Degradation) *PluginManifest {
+		return &PluginManifest{ID: "extra-policy", Version: "0.1.0", Kind: "ts",
+			Entry: "plugin.ts", Degradation: d}
+	}
+	if err := base(nil).ValidateAgent(); err != nil {
+		t.Fatalf("未声明 degradation 应通过: %v", err)
+	}
+	if err := base(&Degradation{Group: "robot-mode", Name: "额外", Loss: "额外纪律", Order: 40}).ValidateAgent(); err != nil {
+		t.Fatalf("合法 degradation 应通过: %v", err)
+	}
+	for _, d := range []*Degradation{
+		{Group: "Robot Mode", Loss: "x"},
+		{Group: "robot-mode", Loss: "  "},
+		{Group: "robot-mode", Loss: "x", Order: -1},
+	} {
+		if err := base(d).ValidateAgent(); err == nil {
+			t.Fatalf("坏 degradation 应拒绝: %+v", d)
+		}
+	}
+}

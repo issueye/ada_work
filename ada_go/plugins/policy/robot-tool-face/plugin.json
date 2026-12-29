@@ -8,5 +8,11 @@
     "required": [
       "tools"
     ]
+  },
+  "degradation": {
+    "group": "robot-mode",
+    "name": "机器人工具面",
+    "loss": "主轮工具面收窄与 declare_short_task 展开",
+    "order": 20
   }
 }

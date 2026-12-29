@@ -12,14 +12,23 @@ package app
 // 列表里连行都看不到、无从发现。
 //
 // 本文件是宿主侧单一核对点:按实际装载(Caps 报告)> preset 与
-// 停用意图预测的顺序折算三插件状态,供 preamble 投影、插件列表
-// 补行与 footer/列表降级明示共用同一口径。核对只明示,不自动改
-// preset、不替用户启用插件、不拒绝发送(不硬闸)。
+// 停用意图预测的顺序折算降级登记表状态,供 preamble 投影、插件
+// 列表补行与 footer/列表降级明示共用同一口径。核对只明示,不
+// 自动改 preset、不替用户启用插件、不拒绝发送(不硬闸)。
+//
+// 登记表数据驱动(下沉批0):插件在清单 degradation 段自声明
+// group/name/loss/order,宿主从 preset 插件目录清单与 Caps
+// PluginDetails 两处收集声明合并成登记表——新 policy 插件只需
+// 在清单登记并进 preset 分档,宿主不再写死 id。下方三件种子
+// 只作旧 preset/旧 plugins/旧 agent(清单与 Caps 都没有声明)
+// 的兜底:没有它们,旧组合升级后三件缺失会重新静默,与批2
+// 之前的行为不等价;声明在场时以声明为准覆盖种子同 id 条目。
 
 import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -33,21 +42,40 @@ const (
 	CompletionAuditPluginID = "completion-audit"
 )
 
-// RobotPolicyPlugin 是三插件之一的登记:展示名与缺失时失去什么。
+// RobotModeDegradationGroup 是机器人模式降级组名:清单
+// degradation.group 与它相等才进本登记表,其它组由各自宿主
+// 面消费,不混进机器人模式明示。
+const RobotModeDegradationGroup = "robot-mode"
+
+// RobotPolicyPlugin 是一条降级登记:展示名与缺失时失去什么。
 type RobotPolicyPlugin struct {
-	ID   string
-	Name string
+	ID    string
+	Group string
+	Name  string
 	// Loss 是缺失/停用时机器人模式失去的能力(一句话,界面与
 	// preamble 明示共用)。
-	Loss string
+	Loss  string
+	Order int
 }
 
-// RobotPolicyPlugins 是三插件登记表,顺序即明示顺序
-// (派发纪律、工具面、完成核对)。
+// RobotPolicyPlugins 是旧组合兜底种子(见文件头):顺序即明示
+// 顺序。真实登记表由 RobotPolicyStatusFor 合并声明现算,
+// 本表只保证旧 preset/旧 plugins/旧 agent 下三件缺失仍明示。
 var RobotPolicyPlugins = []RobotPolicyPlugin{
-	{ID: RobotDispatchPluginID, Name: "机器人派发", Loss: "快速派发纪律注入与转后台软提醒"},
-	{ID: RobotToolFacePluginID, Name: "机器人工具面", Loss: "主轮工具面收窄与 declare_short_task 展开"},
-	{ID: CompletionAuditPluginID, Name: "回合核对", Loss: "回合完成核对小结【完成核对】"},
+	{ID: RobotDispatchPluginID, Group: RobotModeDegradationGroup, Name: "机器人派发", Loss: "快速派发纪律注入与转后台软提醒", Order: 10},
+	{ID: RobotToolFacePluginID, Group: RobotModeDegradationGroup, Name: "机器人工具面", Loss: "主轮工具面收窄与 declare_short_task 展开", Order: 20},
+	{ID: CompletionAuditPluginID, Group: RobotModeDegradationGroup, Name: "回合核对", Loss: "回合完成核对小结【完成核对】", Order: 30},
+}
+
+// IsRobotPolicySeed 报告 id 是否旧组合种子三件之一(展示分类
+// 等只需认已知件的宿主面用;登记表全集看 Status.Entries)。
+func IsRobotPolicySeed(id string) bool {
+	for _, p := range RobotPolicyPlugins {
+		if p.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // RobotPolicyState 是单个插件的装载判定。
@@ -64,18 +92,40 @@ const (
 	RobotPolicyMissing
 )
 
-// RobotPolicyStatus 是三插件装载状态快照。Source 标判定来源:
-// "caps"=运行中进程实际报告;"preset"=进程未报告,按 preset 文件
-// 与停用意图预测;"unknown"=无从核对。
+// RobotPolicyEntry 是登记表一条与其装载判定。
+type RobotPolicyEntry struct {
+	Plugin RobotPolicyPlugin
+	State  RobotPolicyState
+}
+
+// RobotPolicyStatus 是降级登记表装载状态快照。Source 标判定
+// 来源:"caps"=运行中进程实际报告;"preset"=进程未报告,按
+// preset 文件与停用意图预测;"unknown"=无从核对。Entries 是
+// 数据驱动登记表全集(明示顺序);Dispatch/ToolFace/
+// CompletionAudit 是种子三件的投影——它们各有专属 preamble
+// 文案,单独留字段,值恒与 Entries 同步(手工构造的旧测试
+// 只填三字段时 Entries 为空,各方法回退种子表折算)。
 type RobotPolicyStatus struct {
 	Dispatch        RobotPolicyState
 	ToolFace        RobotPolicyState
 	CompletionAudit RobotPolicyState
+	Entries         []RobotPolicyEntry
 	Source          string
 }
 
-// StateOf 按插件 id 取状态;非三插件返回 Unknown。
-func (s RobotPolicyStatus) StateOf(id string) RobotPolicyState {
+// entries 返回生效登记表:现算 Entries 优先,手工构造回退种子。
+func (s RobotPolicyStatus) entries() []RobotPolicyEntry {
+	if len(s.Entries) > 0 {
+		return s.Entries
+	}
+	out := make([]RobotPolicyEntry, 0, len(RobotPolicyPlugins))
+	for _, p := range RobotPolicyPlugins {
+		out = append(out, RobotPolicyEntry{Plugin: p, State: s.legacyStateOf(p.ID)})
+	}
+	return out
+}
+
+func (s RobotPolicyStatus) legacyStateOf(id string) RobotPolicyState {
 	switch id {
 	case RobotDispatchPluginID:
 		return s.Dispatch
@@ -87,12 +137,34 @@ func (s RobotPolicyStatus) StateOf(id string) RobotPolicyState {
 	return RobotPolicyUnknown
 }
 
+// StateOf 按插件 id 取状态;不在登记表返回 Unknown。
+func (s RobotPolicyStatus) StateOf(id string) RobotPolicyState {
+	for _, e := range s.entries() {
+		if e.Plugin.ID == id {
+			return e.State
+		}
+	}
+	return RobotPolicyUnknown
+}
+
 // Missing 返回缺失/停用的插件登记(明示顺序);全在场或仅未知
 // 时为空——未知不断言降级,只走条件式投影。
 func (s RobotPolicyStatus) Missing() []RobotPolicyPlugin {
 	var out []RobotPolicyPlugin
-	for _, p := range RobotPolicyPlugins {
-		if s.StateOf(p.ID) == RobotPolicyMissing {
+	for _, e := range s.entries() {
+		if e.State == RobotPolicyMissing {
+			out = append(out, e.Plugin)
+		}
+	}
+	return out
+}
+
+// GenericMissing 返回种子三件之外缺失的登记:它们没有专属
+// preamble 文案,靠通用句明示失去什么。
+func (s RobotPolicyStatus) GenericMissing() []RobotPolicyPlugin {
+	var out []RobotPolicyPlugin
+	for _, p := range s.Missing() {
+		if !IsRobotPolicySeed(p.ID) {
 			out = append(out, p)
 		}
 	}
@@ -122,17 +194,77 @@ func (s RobotPolicyStatus) NoticeText() string {
 		"降级期间主轮按未收窄工具面运行、汇报自行逐项核对，界面与模型提示均已按实际装载投影。"
 }
 
-// RobotPolicyStatusFor 核对某机器人的三插件装载状态。
+// degradationRegistry 合并登记表:种子兜底 < preset 清单声明
+// < Caps 声明(运行中进程报告的声明最新)。只收 robot-mode
+// 组;声明缺 loss/group 不合形状的忽略(清单校验在 agent 侧
+// 已拦,宿主扫描只读不报错,不能让坏清单拖垮明示)。同 id
+// 声明覆盖种子:name 缺省回退种子名/清单名/id。
+func degradationRegistry(preset presetPlugins, bot *Bot) []RobotPolicyPlugin {
+	byID := map[string]RobotPolicyPlugin{}
+	var order []string
+	put := func(pl RobotPolicyPlugin) {
+		if pl.ID == "" || pl.Group != RobotModeDegradationGroup || strings.TrimSpace(pl.Loss) == "" {
+			return
+		}
+		if _, ok := byID[pl.ID]; !ok {
+			order = append(order, pl.ID)
+		}
+		if pl.Name == "" {
+			if old, ok := byID[pl.ID]; ok {
+				pl.Name = old.Name
+			}
+		}
+		if pl.Name == "" {
+			pl.Name = pl.ID
+		}
+		byID[pl.ID] = pl
+	}
+	for _, seed := range RobotPolicyPlugins {
+		put(seed)
+	}
+	for id, mf := range preset.manifests {
+		if mf.degradation != nil {
+			put(RobotPolicyPlugin{ID: id, Group: mf.degradation.Group,
+				Name: mf.degradation.Name, Loss: mf.degradation.Loss, Order: mf.degradation.Order})
+		}
+	}
+	if bot != nil && bot.Caps != nil {
+		for _, d := range bot.Caps.PluginDetails {
+			if d.Degradation != nil {
+				put(RobotPolicyPlugin{ID: strings.TrimSpace(d.ID), Group: d.Degradation.Group,
+					Name: d.Degradation.Name, Loss: d.Degradation.Loss, Order: d.Degradation.Order})
+			}
+		}
+	}
+	out := make([]RobotPolicyPlugin, 0, len(order))
+	for _, id := range order {
+		out = append(out, byID[id])
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Order != out[j].Order {
+			return out[i].Order < out[j].Order
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// RobotPolicyStatusFor 核对某机器人的降级登记表装载状态。
 //
 // 判定顺序:
 //  1. bot.Caps 非空(运行中进程 initialize 报告):以实际装配清单
 //     为准。用户刚改停用意图但进程未重启时,实际装载仍是旧装配,
 //     按它投影才与模型本轮看到的一致;重启后 Caps 刷新自会改判。
+//     登记表仍合并 preset 声明:缺失件不在 Caps 里,它的声明
+//     只能从 preset 清单读;旧 plugins 无声明时种子兜底。
 //  2. Caps 为空:按 preset 文件(enable 白名单/disable/插件目录
 //     清单)与该机器人有效停用意图预测下次启动的装载。停用意图
 //     单独成立时即使 preset 不可读也判缺失(重启后必然不装)。
 //  3. preset 不可读且无停用意图:Unknown,不猜。
 func (a *App) RobotPolicyStatusFor(bot *Bot) RobotPolicyStatus {
+	preset := a.cachedPresetPlugins()
+	registry := degradationRegistry(preset, bot)
+	st := RobotPolicyStatus{Source: "unknown"}
 	if bot != nil && bot.Caps != nil {
 		loaded := map[string]bool{}
 		for _, id := range bot.Caps.Plugins {
@@ -141,21 +273,22 @@ func (a *App) RobotPolicyStatusFor(bot *Bot) RobotPolicyStatus {
 		for _, d := range bot.Caps.PluginDetails {
 			loaded[strings.TrimSpace(d.ID)] = true
 		}
-		st := RobotPolicyStatus{Source: "caps"}
-		st.Dispatch = presentOrMissing(loaded[RobotDispatchPluginID])
-		st.ToolFace = presentOrMissing(loaded[RobotToolFacePluginID])
-		st.CompletionAudit = presentOrMissing(loaded[CompletionAuditPluginID])
+		st.Source = "caps"
+		for _, pl := range registry {
+			st.Entries = append(st.Entries, RobotPolicyEntry{
+				Plugin: pl, State: presentOrMissing(loaded[pl.ID]),
+			})
+		}
+		st.syncSeedFields()
 		return st
 	}
-	preset := a.cachedPresetPlugins()
-	st := RobotPolicyStatus{Source: "unknown"}
 	if preset.readable {
 		st.Source = "preset"
 	}
-	for _, p := range RobotPolicyPlugins {
+	for _, pl := range registry {
 		state := RobotPolicyUnknown
 		switch {
-		case a != nil && !a.EffectivePluginEnabled(bot, p.ID):
+		case a != nil && !a.EffectivePluginEnabled(bot, pl.ID):
 			// 全局停用或该机器人显式关:下次启动注入停用集,
 			// 必然不装载,与 preset 内容无关。
 			state = RobotPolicyMissing
@@ -163,18 +296,26 @@ func (a *App) RobotPolicyStatusFor(bot *Bot) RobotPolicyStatus {
 				st.Source = "preset"
 			}
 		case preset.readable:
-			state = presentOrMissing(preset.includes(p.ID))
+			state = presentOrMissing(preset.includes(pl.ID))
 		}
-		switch p.ID {
+		st.Entries = append(st.Entries, RobotPolicyEntry{Plugin: pl, State: state})
+	}
+	st.syncSeedFields()
+	return st
+}
+
+// syncSeedFields 把 Entries 里种子三件状态投影到专属字段。
+func (s *RobotPolicyStatus) syncSeedFields() {
+	for _, e := range s.Entries {
+		switch e.Plugin.ID {
 		case RobotDispatchPluginID:
-			st.Dispatch = state
+			s.Dispatch = e.State
 		case RobotToolFacePluginID:
-			st.ToolFace = state
+			s.ToolFace = e.State
 		case CompletionAuditPluginID:
-			st.CompletionAudit = state
+			s.CompletionAudit = e.State
 		}
 	}
-	return st
 }
 
 func presentOrMissing(ok bool) RobotPolicyState {
@@ -192,11 +333,18 @@ type presetPlugins struct {
 	readable bool
 	enable   map[string]bool // nil 表示无白名单
 	disable  map[string]bool
-	// manifests 是 plugins 目录扫到的清单 id -> kind(go/ts/ui/
-	// on-demand,读不到为空);scanned 为 false 表示目录不可扫
+	// manifests 是 plugins 目录扫到的清单 id -> 摘要(kind 与
+	// degradation 自声明);scanned 为 false 表示目录不可扫
 	// (路径不存在等),此时不凭清单判缺失。
-	manifests map[string]string
+	manifests map[string]presetManifest
 	scanned   bool
+}
+
+// presetManifest 是扫描清单时保留的摘要:kind 定来源/等级,
+// degradation 进降级登记表。只读这两段,其余字段不关心。
+type presetManifest struct {
+	kind        string
+	degradation *CapPluginDegradation
 }
 
 func (p presetPlugins) includes(id string) bool {
@@ -285,7 +433,7 @@ func readPresetPlugins(path string) presetPlugins {
 	// 扫 plugins 目录的清单 id:发布包平铺一层、源码仓
 	// plugins/policy/<id> 两层,限深 3 层足够;任一目录可读
 	// 即算扫过,全不可读则不凭清单判缺失(scanned=false)。
-	out.manifests = map[string]string{}
+	out.manifests = map[string]presetManifest{}
 	base := filepath.Dir(path)
 	for _, dir := range raw.Plugins {
 		dir = strings.TrimSpace(dir)
@@ -311,14 +459,14 @@ func (a *App) PresetPluginKind(id string) (string, bool) {
 	if !preset.scanned {
 		return "", false
 	}
-	kind, ok := preset.manifests[strings.TrimSpace(id)]
-	return kind, ok
+	mf, ok := preset.manifests[strings.TrimSpace(id)]
+	return mf.kind, ok
 }
 
 // scanPluginManifestIDs 把 dir 下含 plugin.json 的目录名与清单
 // kind 收进 into(插件 id 即目录名,与 loader 口径一致);返回
 // dir 是否可读。限深与限量防病态目录拖慢核对。
-func scanPluginManifestIDs(dir string, depth int, into map[string]string) bool {
+func scanPluginManifestIDs(dir string, depth int, into map[string]presetManifest) bool {
 	if depth > 3 || len(into) > 4096 {
 		return false
 	}
@@ -333,10 +481,11 @@ func scanPluginManifestIDs(dir string, depth int, into map[string]string) bool {
 		sub := filepath.Join(dir, e.Name())
 		if data, err := os.ReadFile(filepath.Join(sub, "plugin.json")); err == nil {
 			var mf struct {
-				Kind string `json:"kind"`
+				Kind        string                `json:"kind"`
+				Degradation *CapPluginDegradation `json:"degradation"`
 			}
 			_ = json.Unmarshal(data, &mf)
-			into[e.Name()] = strings.TrimSpace(mf.Kind)
+			into[e.Name()] = presetManifest{kind: strings.TrimSpace(mf.Kind), degradation: mf.Degradation}
 			continue
 		}
 		scanPluginManifestIDs(sub, depth+1, into)

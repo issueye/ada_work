@@ -183,6 +183,14 @@ type PluginManifest struct {
 	// Skills 是插件自带的技能;技能文件放插件包 skills/ 下,由宿主装载成
 	// 模型可见的技能(与工作区里的技能同一套清单)。
 	Skills []Skill `json:"skills,omitempty"`
+	// Degradation 是插件自声明的降级登记(下沉批0):本插件缺失/
+	// 停用时宿主应明示失去什么。Group 是降级组(如 robot-mode),
+	// Loss 是一句话损失,Name 是展示名(缺省用清单 name/id),
+	// Order 是组内明示顺序(缺省 0,同序按 id)。未声明 = 缺失
+	// 不进降级明示(普通插件缺失本就不该报机器人模式降级);
+	// 声明只影响明示,不授予任何权限、不改变装配——状态真相
+	// 仍由宿主按实际装配核对,插件不能靠声明伪造在场。
+	Degradation *Degradation `json:"degradation,omitempty"`
 	// Assets 是大文件资产声明:本体不进插件包,安装后按声明从 https
 	// 下载到插件目录内 Path(哈希/大小在声明里,进组合摘要与安装同意)。
 	// 形状校验见 assets.go;下载与落盘在安装侧。
@@ -203,6 +211,16 @@ type PluginManifest struct {
 	Raw        []byte `json:"-"` // 清单原文,验签用
 	Legacy     bool   `json:"-"` // 旧清单(kind 缺省)
 	normalized bool   `json:"-"` // Normalize 只做一次
+}
+
+// Degradation 是 degradation 段:插件自声明「我不在时失去什么」。
+// 它是展示/明示数据,不是权限面:不进 consent 比较(声明本身
+// 不扩大权力;真正改写请求的能力由 events 声明另行同意)。
+type Degradation struct {
+	Group string `json:"group"`
+	Name  string `json:"name,omitempty"`
+	Loss  string `json:"loss"`
+	Order int    `json:"order,omitempty"`
 }
 
 var (
@@ -391,6 +409,9 @@ func (m *PluginManifest) ValidateAgent() error {
 	if err := m.validateAssets(); err != nil {
 		return err
 	}
+	if err := m.validateDegradation(); err != nil {
+		return err
+	}
 	if m.Runtime != nil {
 		if m.Runtime.Pool < 0 {
 			return fmt.Errorf("plugin %s: runtime.pool 不能为负,得到 %d", m.ID, m.Runtime.Pool)
@@ -496,6 +517,9 @@ func (m *PluginManifest) ValidateUI() error {
 		return err
 	}
 	if err := m.validateAssets(); err != nil {
+		return err
+	}
+	if err := m.validateDegradation(); err != nil {
 		return err
 	}
 	seenDeps := map[string]bool{}
@@ -720,4 +744,31 @@ func unknownPlaceholder(p string) string {
 		}
 		rest = rest[end+1:]
 	}
+}
+
+// validateDegradation 是 degradation 段的形状校验(两侧共用):
+// group 必须是 kebab-case 组名,loss 必填且限长——明示文案
+// 进界面横幅与模型 preamble,无界长文会挤占两者;order 只
+// 决定组内明示顺序,不许负数制造「排最前」的隐含优先级。
+func (m *PluginManifest) validateDegradation() error {
+	if m.Degradation == nil {
+		return nil
+	}
+	d := m.Degradation
+	if !idPattern.MatchString(strings.TrimSpace(d.Group)) {
+		return fmt.Errorf("plugin %s: degradation.group 必须是 kebab-case 组名,得到 %q", m.ID, d.Group)
+	}
+	if strings.TrimSpace(d.Loss) == "" {
+		return fmt.Errorf("plugin %s: degradation.loss 不能为空(声明降级必须写清失去什么)", m.ID)
+	}
+	if len([]rune(d.Loss)) > 200 {
+		return fmt.Errorf("plugin %s: degradation.loss 超过 200 字,明示文案应一句话写清", m.ID)
+	}
+	if len([]rune(d.Name)) > 64 {
+		return fmt.Errorf("plugin %s: degradation.name 超过 64 字", m.ID)
+	}
+	if d.Order < 0 || d.Order > 10000 {
+		return fmt.Errorf("plugin %s: degradation.order 必须在 0..10000,得到 %d", m.ID, d.Order)
+	}
+	return nil
 }

@@ -87,6 +87,12 @@ func Collect(ctx context.Context, app *kernel.App, manifests ...*plugin.Manifest
 					Name: s.Name, Description: s.Description,
 				})
 			}
+			if m.Degradation != nil {
+				detail.Degradation = &seamcontrol.CapPluginDegradation{
+					Group: m.Degradation.Group, Name: m.Degradation.Name,
+					Loss: m.Degradation.Loss, Order: m.Degradation.Order,
+				}
+			}
 			detail.Readme = readPluginReadme(m.Dir)
 		}
 		out.PluginDetails = append(out.PluginDetails, detail)

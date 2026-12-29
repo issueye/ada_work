@@ -161,6 +161,19 @@ type CapPlugin struct {
 	Skills []CapPluginSkill `json:"skills,omitempty"`
 	// Readme 是插件目录 README.md 的正文；没有该文件时为空。
 	Readme string `json:"readme,omitempty"`
+	// Degradation 是清单 degradation 自声明的透传(下沉批0):
+	// 插件缺失时宿主据此明示失去什么;旧 agent 不报,宿主按
+	// 内置种子登记兜底三件已知 policy,行为与旧版等价。
+	Degradation *CapPluginDegradation `json:"degradation,omitempty"`
+}
+
+// CapPluginDegradation 是 degradation 声明的线形状(与清单
+// ada_plugin.Degradation 同字段,宿主只认线形状不 import 清单包)。
+type CapPluginDegradation struct {
+	Group string `json:"group"`
+	Name  string `json:"name,omitempty"`
+	Loss  string `json:"loss"`
+	Order int    `json:"order,omitempty"`
 }
 
 // CapPluginSkill 是插件自带技能的展示说明（不暴露宿主文件路径）。

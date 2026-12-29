@@ -4,5 +4,11 @@
   "name": "completion-audit",
   "version": "0.1.0",
   "kind": "go",
-  "inject": {}
+  "inject": {},
+  "degradation": {
+    "group": "robot-mode",
+    "name": "回合核对",
+    "loss": "回合完成核对小结【完成核对】",
+    "order": 30
+  }
 }

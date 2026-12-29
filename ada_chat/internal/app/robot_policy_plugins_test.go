@@ -245,3 +245,76 @@ func TestRobotPolicyStatusFromPreset(t *testing.T) {
 		t.Fatalf("停用意图明确应判缺失:%+v", st)
 	}
 }
+
+// 下沉批0 登记表数据驱动:新 policy 插件只在清单 degradation
+// 自声明(group=robot-mode)即进登记表——preset 预测缺失、
+// Caps 缺失、停用三态都逐项明示;全在场不报降级;其它组
+// 声明不混进机器人模式。种子三件在新声明并存时口径不变。
+func TestDegradationRegistryDataDriven(t *testing.T) {
+	dir := t.TempDir()
+	pluginsDir := filepath.Join(dir, "plugins")
+	writeManifest := func(id, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(pluginsDir, id), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pluginsDir, id, "plugin.json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID} {
+		writeManifest(id, `{"id":"`+id+`","kind":"go"}`)
+	}
+	writeManifest("robot-extra", `{"id":"robot-extra","kind":"go","degradation":{"group":"robot-mode","name":"额外策略","loss":"额外纪律注入","order":40}}`)
+	writeManifest("other-group", `{"id":"other-group","kind":"go","degradation":{"group":"agent-mode","name":"别组","loss":"别组能力","order":5}}`)
+	presetPath := filepath.Join(dir, "p.preset.json")
+	if err := os.WriteFile(presetPath,
+		[]byte(`{"name":"p","plugins":["plugins"],"disable":["robot-extra"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{}
+	a.Prefs.AgentPreset = presetPath
+
+	// preset 预测:robot-extra 在 disable 里判缺失并明示,种子
+	// 三件在场,别组不进表。
+	st := a.RobotPolicyStatusFor(&Bot{ID: 1})
+	if st.StateOf("robot-extra") != RobotPolicyMissing ||
+		st.StateOf("other-group") != RobotPolicyUnknown ||
+		st.Dispatch != RobotPolicyPresent || len(st.Missing()) != 1 {
+		t.Fatalf("preset 登记表折算不对:%+v", st.Entries)
+	}
+	if !strings.Contains(st.NoticeText(), "robot-extra（额外策略）未装载/已停用，失去额外纪律注入") {
+		t.Fatalf("通用登记件应进明示:%s", st.NoticeText())
+	}
+	if pre := robotPreambleFor(st); !strings.Contains(pre, "插件 robot-extra 未装载/已停用") ||
+		!strings.Contains(pre, "失去额外纪律注入") {
+		t.Fatalf("通用登记件缺失应进 preamble:%s", pre)
+	}
+
+	// Caps 实际报告:声明件在场则不降级;不在场判缺失(声明
+	// 从 preset 清单合并,不靠 Caps 自报)。
+	bot := &Bot{ID: 1, Caps: &Capabilities{Plugins: []string{
+		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, "robot-extra",
+	}}}
+	if st := a.RobotPolicyStatusFor(bot); st.Degraded() {
+		t.Fatalf("登记件全在场不应降级:%+v", st.Entries)
+	}
+	bot.Caps.Plugins = bot.Caps.Plugins[:3]
+	if st := a.RobotPolicyStatusFor(bot); st.StateOf("robot-extra") != RobotPolicyMissing {
+		t.Fatalf("Caps 无 robot-extra 应判缺失:%+v", st.Entries)
+	}
+
+	// Caps 自带声明(preset 无此清单时):在场登记进表。
+	a.Prefs.AgentPreset = filepath.Join(dir, "不存在.preset.json")
+	bot.Caps = &Capabilities{PluginDetails: []CapPlugin{{
+		ID: "caps-only",
+		Degradation: &CapPluginDegradation{
+			Group: "robot-mode", Name: "Caps 策略", Loss: "Caps 纪律", Order: 50,
+		},
+	}}}
+	st = a.RobotPolicyStatusFor(bot)
+	if st.StateOf("caps-only") != RobotPolicyPresent ||
+		st.StateOf(RobotDispatchPluginID) != RobotPolicyMissing {
+		t.Fatalf("Caps 声明应进登记表、种子仍兜底:%+v", st.Entries)
+	}
+}

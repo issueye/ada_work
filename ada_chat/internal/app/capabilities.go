@@ -56,6 +56,16 @@ type CapPlugin struct {
 	Skills []CapPluginSkill `json:"skills,omitempty"`
 	// Readme 是插件目录 README.md 的正文。
 	Readme string `json:"readme,omitempty"`
+	// Degradation 是清单 degradation 自声明透传;旧 agent 不报。
+	Degradation *CapPluginDegradation `json:"degradation,omitempty"`
+}
+
+// CapPluginDegradation 是 degradation 声明线形状。
+type CapPluginDegradation struct {
+	Group string `json:"group"`
+	Name  string `json:"name,omitempty"`
+	Loss  string `json:"loss"`
+	Order int    `json:"order,omitempty"`
 }
 
 // CapPluginSkill 是插件自带技能的展示说明。

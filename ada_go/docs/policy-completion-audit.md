@@ -153,3 +153,5 @@
   会明示降级（插件列表补行/横幅/footer，preamble 注明不会自动附加小结）。
   自定义旧 preset 若需保留小结文本，需在 `enable` 加入 `completion-audit`；
   已安装运行包需重新打包 `ada` 二进制生效。
+
+- **降级登记（下沉批0）**：本插件在清单 `degradation` 段自声明（`group:"robot-mode"`、`loss:"回合完成核对小结【完成核对】"`、`order:30`），宿主登记表数据驱动合并声明；旧组合无声明时种子兜底，缺失/停用/旧 preset 明示与批2 等价。preset 分档不变：`agentBase` 全线启用。

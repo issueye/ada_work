@@ -61,6 +61,7 @@
 | `stateless` | bool | 否 | `true` | 作者承诺无模块级可变状态、不写 ctx.store/jobs;只有它为 true 才能 pool>1 |
 | `ui` | object | kind=ui ✅ | 见 §4 | 界面段;ts/go 可带(全栈) |
 | `skills` | object[] | 否 | 见 §7 | 自带技能声明 |
+| `degradation` | object | 否 | `{"group":"robot-mode","name":"额外策略","loss":"额外纪律注入","order":40}` | 降级自声明:本插件缺失/停用时宿主明示失去什么(列表补行/横幅/preamble);只影响明示不授予权限,未声明=缺失不进降级明示;`loss` 必填一句话 ≤200 字 |
 | `assets` | object[] | 否 | 见下 | 大文件资产声明 |
 | `deps`/`capabilities`/`slots`/`sha256`/`signature` | — | **禁止** | — | legacy 旧清单字段,agent 侧出现即拒绝;新清单用 ui 段 |
 
