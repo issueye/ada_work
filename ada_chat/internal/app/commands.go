@@ -62,6 +62,17 @@ const summaryTranscriptChars = 48 << 10
 // 上下文；模型写超了截断并明示。
 const compactSummaryMaxRunes = 16 << 10
 
+// compactRunning 报告会话当前是否在跑摘要压缩轮(最后
+// 一条 assistant 是生成中的摘要卡)。
+func compactRunning(s *Session) bool {
+	if s == nil || len(s.Messages) == 0 {
+		return false
+	}
+	last := s.Messages[len(s.Messages)-1]
+	return last != nil && last.Streaming && last.Compact != nil &&
+		last.Compact.State == CompactRunning
+}
+
 // RunCompactCommand 在 sessionID 的当前会话里启动摘要压缩：
 // 追加一张「生成中」的摘要卡并把摘要请求交给该会话的机器人，
 // 返回摘要消息。原文在生成成功前不动（见 applyCompact)。

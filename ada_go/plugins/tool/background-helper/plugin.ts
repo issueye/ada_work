@@ -7,6 +7,7 @@
 
 import { appendSystemSection } from "ada:prompt"
 import { run, get, list, wait, cancel, takeCompleted } from "ada:jobs"
+import { current as currentSession } from "ada:session"
 import { errText, ok, fail, clip } from "ada:tool"
 
 const RUN_TOOL = "background_run"
@@ -20,6 +21,19 @@ const DEFAULT_TIMEOUT_SECONDS = 600
 const DEFAULT_MAX_TIMEOUT_SECONDS = 1800
 const DEFAULT_MAX_INJECT_BYTES = 16 << 10
 const WAIT_LIMIT_SECONDS = 300
+// 机器人主轮等待封顶(主轮阻塞审计):主轮只管派发/汇报,
+// background_wait 一等 5 分钟就把会话占死、新消息只能
+// steer/排队。机器人主轮单次最多等 20 秒,未完返回仍在
+// 运行+结束本轮口径,完成结果自动回送补报;子代理/AGENT
+// 会话 execMode 不是 robot,等待口径不变。
+const ROBOT_MAIN_WAIT_LIMIT_SECONDS = 20
+
+function robotMain(): boolean {
+  try {
+    const cur: any = currentSession()
+    return !!cur && String(cur.execMode || "") === "robot"
+  } catch (e) { return false }
+}
 const COMPLETED_MARKER = "【后台任务完成】"
 
 type Ctx = {
@@ -216,12 +230,15 @@ export function apply(ctx: Ctx, config?: Config): void {
       } catch (err) {
         return fail(errText(err))
       }
-      return ok(
-        "已启动后台任务 " + job.id + "\n命令: " + command +
+      let text = "已启动后台任务 " + job.id + "\n命令: " + command +
         "\n超时: " + humanDuration(timeoutMs) +
         "\n它不会阻塞本轮;用 " + STATUS_TOOL + " id=" + job.id + " 查询,完成后结果会自动进入下一轮上下文。" +
-        "\n若这是验证命令:结果未回前契约验证只能标未完成,不要以「进行中」收尾汇报;等结果回送后 plan_update 回写 evidence 并补报。",
-      )
+        "\n若这是验证命令:结果未回前契约验证只能标未完成,不要以「进行中」收尾汇报;等结果回送后 plan_update 回写 evidence 并补报。"
+      if (robotMain()) {
+        text += "\n机器人主轮不要用 " + WAIT_TOOL + " 在主轮等它(单次封顶 " + ROBOT_MAIN_WAIT_LIMIT_SECONDS +
+          " 秒):先汇报结论并明示验证未完成、结束本轮释放会话,完成结果回送后补报。"
+      }
+      return ok(text)
     },
   )
 
@@ -298,6 +315,8 @@ export function apply(ctx: Ctx, config?: Config): void {
       if (id === "") return fail("id 不能为空")
       let waitSeconds = WAIT_LIMIT_SECONDS
       if (Number(args && args.timeoutSeconds) > 0) waitSeconds = Math.floor(Number(args.timeoutSeconds))
+      const robot = robotMain()
+      if (robot && waitSeconds > ROBOT_MAIN_WAIT_LIMIT_SECONDS) waitSeconds = ROBOT_MAIN_WAIT_LIMIT_SECONDS
       let job: Job
       try {
         job = await wait(id, waitSeconds * 1000) as Job
@@ -305,7 +324,11 @@ export function apply(ctx: Ctx, config?: Config): void {
         return fail("等待被取消: " + errText(err))
       }
       if (!job || job.status === "running") {
-        return ok("后台任务 " + id + " 仍在运行(已等待 " + humanDuration(waitSeconds * 1000) + ");可稍后 status/list 或继续当前工作。")
+        let text = "后台任务 " + id + " 仍在运行(已等待 " + humanDuration(waitSeconds * 1000) + ");可稍后 status/list 或继续当前工作。"
+        if (robot) {
+          text += "机器人主轮不要继续在主轮等:先汇报结论并明示验证/任务未完成、结束本轮释放会话,完成结果会自动回送下一轮上下文补报。"
+        }
+        return ok(text)
       }
       return ok(render(job))
     },

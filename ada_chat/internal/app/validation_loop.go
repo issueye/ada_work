@@ -380,7 +380,10 @@ func validationPreamble(dir string) string {
 			multiModule = true
 		}
 	}
-	b.WriteString("。只要本轮有文件写入,收尾前必须跑与改动范围相关的验证(可收窄到受影响包/目录,全量太慢时后台跑并等结果);")
+	b.WriteString("。只要本轮有文件写入,收尾前必须跑与改动范围相关的验证(可收窄到受影响包/目录);" +
+		"已派发子代理的验证由子代理跑,主轮不要自己跑长验证占会话;主轮短任务直做且验证预期较长时" +
+		"background_run 后台跑、不要 background_wait 在主轮等,先汇报结论并明示验证未完成结束本轮," +
+		"完成结果回送后补报并回写 plan/契约;")
 	if multiModule {
 		b.WriteString("多模块只跑改动涉及的模块,各模块结局分别汇报,某模块失败不要被其它模块通过掩盖,修复后重跑该模块;")
 	}

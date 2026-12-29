@@ -1,6 +1,9 @@
 package app
 
-// 派发修复批5:后台验证闭环。
+// 派发修复批5:后台验证闭环;主轮阻塞审计补:机器人主轮
+// 启动后台验证后注入释放指令,不在主轮 background_wait
+// 等长验证(工具侧单次封顶 20 秒),先汇报结论+验证未
+// 完成结束本轮,完成经下一轮上下文/收件箱补报。
 //
 // 验证命令丢 background_run 后结果未回就出汇报,契约核对
 // 只剩 plan 自报、验证条目标「进行中」收尾——完成没有回写
@@ -61,4 +64,36 @@ func pendingBackgroundValidations(m *Message) []string {
 		out = append(out, label)
 	}
 	return out
+}
+
+// noteBackgroundValidationRelease 在机器人主轮启动后台
+// 验证(background_run 验证类命令已拿到 job id)时注入
+// 释放指令,每卡一次(复用 dispatchFailNoted 去重表,
+// 键带 bg-validation 前缀不与派发失败撞)。非机器人主轮/
+// 非验证命令/注入失败都不动作:工具结果文案同口径兜底。
+func (a *App) noteBackgroundValidationRelease(s *Session, m *Message, call *ToolCall) {
+	if a == nil || call == nil || !robotMainTurn(s, m) || !m.Streaming ||
+		call.State != ToolDone {
+		return
+	}
+	probe := &ToolCall{Name: "run_shell", Args: call.Args, State: call.State}
+	if _, ok := classifyValidation(probe); !ok {
+		return
+	}
+	jobID := backgroundJobIDRe.FindString(call.Result)
+	if jobID == "" {
+		return
+	}
+	if a.dispatchFailNoted == nil {
+		a.dispatchFailNoted = map[string]bool{}
+	}
+	key := "bg-validation:" + subagentPlanKey(s.ID, m.ID, call.ID)
+	if a.dispatchFailNoted[key] {
+		return
+	}
+	a.dispatchFailNoted[key] = true
+	text := "【验证已后台·释放主轮】后台验证 " + jobID +
+		" 已启动。不要用 background_wait 在主轮等它:先汇报结论并明示验证未完成," +
+		"结束本轮释放会话;完成结果会自动回送下一轮上下文,届时 plan_update 回写 evidence 并补报。"
+	_ = a.InsertContextForTurn(s.ID, m.ID, text, "验证后台", "bg-validation:"+call.ID)
 }

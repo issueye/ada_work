@@ -163,6 +163,10 @@ func (a *App) RouteFor() (RouteDecision, bool) {
 	if s == nil || s.BotID == 0 || s.TaskID != 0 || text == "" || len(a.DraftImages) > 0 {
 		return RouteDecision{}, false
 	}
+	if compactRunning(s) {
+		return RouteDecision{Kind: RouteQueue, SessionID: s.ID, Draft: text,
+			Reason: "摘要压缩中,排队等压缩完成后自动发送,不注入摘要轮"}, true
+	}
 	if a.routeOverride != nil && a.routeOverride.SessionID == s.ID &&
 		a.routeOverride.Draft == text &&
 		// 改道选的 steer 目标已明确不可达时改道失效,按

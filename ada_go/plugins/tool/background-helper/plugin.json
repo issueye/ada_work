@@ -10,5 +10,9 @@
       "shell"
     ]
   },
-  "host": ["jobs", "prompt"]
+  "host": [
+    "jobs",
+    "prompt",
+    "session"
+  ]
 }

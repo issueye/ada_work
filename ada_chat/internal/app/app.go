@@ -1126,6 +1126,14 @@ func (a *App) Send() {
 		// 托管任务会话由宿主写入；用户输入必须先「接管」，当前版本不支持。
 		return
 	}
+	// 压缩轮不插话:摘要生成中再发只排队(压缩完成自动
+	// 发出),注入摘要轮会污染摘要且仍要等它结束;chip
+	// 同口径明示排队(见 RouteFor)。
+	if len(images) == 0 && compactRunning(s) {
+		a.Enqueue(text)
+		a.ClearRouteOverride()
+		return
+	}
 	// 批3 路由:生成中/后台子代理运行时按 chip 判定去向。
 	// 去阻塞默认 steer:插话注入当前轮/发给运行中子代理,
 	// 不确定也 steer(chip 明示可改道);只有明说等结果或
@@ -2749,6 +2757,11 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		// 注入重试/换档案/明示失败指令,不让主轮自己补位。
 		if strings.EqualFold(call.Name, "subagent") && call.State == ToolFailed {
 			a.noteSubagentDispatchFailure(s, m, call)
+		}
+		// 后台验证启动释放主轮(阻塞审计):机器人主轮不
+		// 在主轮等长验证,注入释放指令先汇报后补报。
+		if strings.EqualFold(call.Name, "background_run") {
+			a.noteBackgroundValidationRelease(s, m, call)
 		}
 		// 后台验证完成回写(批5):wait/status 拿到终态记收件箱
 		// 补报,不让验证结果只躺在工具卡里;key 去重防重复记。

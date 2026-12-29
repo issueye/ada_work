@@ -92,3 +92,63 @@ func TestPlanArrivingDuringDispatchTurnDigestsAfterRelease(t *testing.T) {
 		t.Fatalf("派发轮收尾后计划应合并汇报落对话: %q", digest)
 	}
 }
+
+// 验证长跑不挂主轮:机器人主轮启动后台验证即注入释放
+// 指令;本轮先汇报(验证未回标未完成)结束,新消息立即
+// 发出,不等验证完成。
+func TestBackgroundValidationDoesNotBlockMainTurn(t *testing.T) {
+	old := robotTurnBackgroundAfter
+	robotTurnBackgroundAfter = time.Hour
+	defer func() { robotTurnBackgroundAfter = old }()
+	eng := &fakeSteerEngine{}
+	a, sess, m := planWaitApp(eng)
+	a.nextID = 100
+	m.Brief = newTaskBrief("修一个 bug 并验证")
+	a.BotTool(1, 2, ToolEvent{ID: "bg-1", Name: "background_run", Status: "ok",
+		Args: `{"command":"go vet ./... && go test ./..."}`,
+		Text: "已启动后台任务 job-1\n命令: go vet ./... && go test ./..."})
+	if eng.turnInjectedCount() != 1 ||
+		!strings.Contains(eng.turnInjected[0], "验证已后台·释放主轮") ||
+		!strings.Contains(eng.turnInjected[0], "不要用 background_wait") {
+		t.Fatalf("后台验证启动应注入释放指令: %v", eng.turnInjected)
+	}
+	a.BotTurnDone(1, 2, "已修复,验证在后台跑,结果回送后补报。")
+	if m.Report == nil || !strings.Contains(strings.Join(m.Report.Unfinished, "\n"), "验证未回") {
+		t.Fatalf("汇报应标验证未回未完成: %+v", m.Report)
+	}
+	a.Draft = "另一个问题:帮我看看明天的日程"
+	start := time.Now()
+	a.Send()
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("验证长跑时新消息不应被挂住: %v", elapsed)
+	}
+	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "明天的日程") {
+		t.Fatalf("新消息应立即发出: sent=%v queue=%v", eng.sent, sess.Queue)
+	}
+}
+
+// 压缩轮不插话:摘要生成中再发只排队不注入摘要轮,chip
+// 明示排队;压缩完成后排队消息自动发出。
+func TestSendDuringCompactQueuesNotInjects(t *testing.T) {
+	eng := &fakeSteerEngine{}
+	a, sess, m := planWaitApp(eng)
+	a.nextID = 100
+	m.ExecMode = ExecModeAgent
+	m.Compact = &CompactInfo{State: CompactRunning}
+	a.Draft = "压缩完帮我看这个"
+	if d, show := a.RouteFor(); !show || d.Kind != RouteQueue ||
+		!strings.Contains(d.Reason, "压缩") {
+		t.Fatalf("压缩中路由应明示排队: %+v show=%v", d, show)
+	}
+	a.Send()
+	if eng.turnInjectedCount() != 0 || len(eng.injected) != 0 {
+		t.Fatalf("压缩轮不应被注入插话: turn=%v session=%v", eng.turnInjected, eng.injected)
+	}
+	if len(sess.Queue) != 1 || a.Draft != "" {
+		t.Fatalf("压缩中消息应排队: queue=%v draft=%q", sess.Queue, a.Draft)
+	}
+	a.BotTurnDone(1, 2, "摘要:此前讨论了前端分析。")
+	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "压缩完帮我看这个") {
+		t.Fatalf("压缩完成后排队消息应自动发出: sent=%v queue=%v", eng.sent, sess.Queue)
+	}
+}
