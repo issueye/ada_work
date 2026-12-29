@@ -324,3 +324,36 @@ func TestMailboxSendCrashInjection(t *testing.T) {
 		t.Fatalf("重放 dead 应可重试送达: %v", err)
 	}
 }
+
+// 同一子代理计划双写（收件箱用户队列信封+主队列 note）
+// 队列条只报一条：待消费 1·计划 1，标题不摊计划全文，
+// 带任务坐标供点开跳任务弹窗。
+func TestMailboxQueueBarPlanDoubleWriteDeduped(t *testing.T) {
+	a, _ := mailboxTestApp(t)
+	s := a.Sessions[0]
+	a.recordInbox(InboxEntry{
+		Key: "subagent-plan:10:31:t13", Kind: InboxPlan, BotID: 1,
+		SessionID: 10, Turn: 31, ToolID: "t13", ChildSessionID: "child-13",
+		Title:  "子代理「T13 前端导入」计划/方向已回送",
+		Detail: "1.阅读 web-v3 现状\n2.加导入入口", NoMainNote: true,
+	})
+	a.enqueueMainNote(s, MailboxEnvelope{
+		Kind: MailboxSubagentPlan,
+		From: MailboxParty{Kind: "subagent", BotID: 1, SessionID: 10,
+			Turn: 31, ToolID: "t13", ChildSessionID: "child-13", Label: "T13 前端导入"},
+		Coords:      MailboxCoords{Turn: 31, ToolID: "t13", ChildSessionID: "child-13"},
+		DedupeKey:   "main-note:subagent-plan:10:31:t13:aaa",
+		CoalesceKey: "plan:10:t13:main",
+	}, "【子代理「T13 前端导入」计划/方向】\n1.阅读 web-v3 现状\n2.加导入入口")
+	view := a.MailboxQueueViewOf(10)
+	if view.Pending != 1 || view.Plan != 1 || len(view.Entries) != 1 {
+		t.Fatalf("计划双写队列条应只报一条: %+v", view)
+	}
+	e := view.Entries[0]
+	if strings.Contains(e.Text, "阅读 web-v3") || !strings.Contains(e.Text, "T13") {
+		t.Fatalf("计划条目只报标题不摊全文: %q", e.Text)
+	}
+	if e.TaskSessionID != 10 || e.TaskTurnID != 31 || e.TaskToolID != "t13" {
+		t.Fatalf("计划条目应带任务坐标: %+v", e)
+	}
+}

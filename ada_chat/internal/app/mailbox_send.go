@@ -545,6 +545,12 @@ type MailboxQueueEntry struct {
 	CanRetry    bool
 	CanInject   bool
 	At          time.Time
+	// 任务坐标（子代理计划/完成/失败）：队列条点开跳任务
+	// 弹窗对应任务，不在队列条里摊全文。
+	TaskSessionID  int
+	TaskTurnID     int
+	TaskToolID     string
+	ChildSessionID string
 }
 
 // MailboxQueueView 是输入框上方队列条读模型：待消费总数
@@ -626,6 +632,97 @@ func (a *App) MailboxQueueViewOf(sessionID int) MailboxQueueView {
 	return view
 }
 
+func firstNonZeroInt(vals ...int) int {
+	for _, v := range vals {
+		if v != 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+// mailboxQueueSuppressed 折算队列条不重复报的 pending/
+// claimed 信封 id：同一子代理事件（kind+会话+轮次+工具/
+// 子会话相同）的收件箱投影与主队列 note 只留主队列一条；
+// 同 coalesce 组（:main/:user 后缀归一）只留最新一条。
+func mailboxQueueSuppressed(envs []MailboxEnvelope, sessionID int) map[string]bool {
+	type cand struct {
+		env  MailboxEnvelope
+		rank int // 主队列 0 优先于收件箱投影 1
+	}
+	best := map[string]cand{}
+	for _, env := range envs {
+		if env.State != MailboxPending && env.State != MailboxClaimed {
+			continue
+		}
+		if env.Coords.SessionID != sessionID && env.To.SessionID != sessionID &&
+			env.From.SessionID != sessionID {
+			continue
+		}
+		var key string
+		switch env.Kind {
+		case MailboxSubagentPlan, MailboxSubagentDone, MailboxSubagentFailed:
+			tool := firstNonEmptyStr(env.Coords.ToolID, env.From.ToolID)
+			child := firstNonEmptyStr(env.Coords.ChildSessionID, env.From.ChildSessionID)
+			if tool == "" && child == "" {
+				continue
+			}
+			key = fmt.Sprintf("%s|%d|%d|%s|%s", env.Kind,
+				firstNonZeroInt(env.Coords.SessionID, env.From.SessionID, sessionID),
+				firstNonZeroInt(env.Coords.Turn, env.From.Turn), tool, child)
+		default:
+			continue
+		}
+		rank := 1
+		if env.Payload.Proj == "main" || env.Payload.Proj == "pending" ||
+			env.Queue == MailboxQueueMain {
+			rank = 0
+		}
+		cur, ok := best[key]
+		if !ok || rank < cur.rank || (rank == cur.rank && env.Seq > cur.env.Seq) {
+			best[key] = cand{env: env, rank: rank}
+		}
+	}
+	keep := map[string]bool{}
+	for _, c := range best {
+		keep[c.env.ID] = true
+	}
+	suppressed := map[string]bool{}
+	for _, env := range envs {
+		if env.State != MailboxPending && env.State != MailboxClaimed {
+			continue
+		}
+		switch env.Kind {
+		case MailboxSubagentPlan, MailboxSubagentDone, MailboxSubagentFailed:
+		default:
+			continue
+		}
+		tool := firstNonEmptyStr(env.Coords.ToolID, env.From.ToolID)
+		child := firstNonEmptyStr(env.Coords.ChildSessionID, env.From.ChildSessionID)
+		if tool == "" && child == "" {
+			continue
+		}
+		if !keep[env.ID] {
+			suppressed[env.ID] = true
+		}
+	}
+	return suppressed
+}
+
+// mailboxPlanQueueTitle 计划条目队列条标题：只报子代理与
+// 计划/方向，计划全文去任务弹窗看。
+func mailboxPlanQueueTitle(env MailboxEnvelope, text string) string {
+	if label := strings.TrimSpace(env.From.Label); label != "" {
+		return "子代理「" + label + "」计划/方向"
+	}
+	line := strings.TrimSpace(strings.SplitN(text, "\n", 2)[0])
+	line = strings.Trim(line, "【】")
+	if line == "" {
+		return "子代理计划/方向"
+	}
+	return Clip(line, 64)
+}
+
 func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 	sessionID := s.ID
 	view := MailboxQueueView{Queued: len(a.queuedEnvelopes(s))}
@@ -636,8 +733,17 @@ func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 		}
 	}
 	envs := a.mailboxEnvelopes(s.BotID)
+	// 同一子代理事件双写去重：计划/完成/失败同时有收件箱
+	// 用户队列信封（Proj=inbox，待汇报）与主队列 note
+	// （Proj=main，待消费），是同一事实的两个消费者投影，
+	// 队列条只报一条（主队列优先）；同 coalesce 组存量
+	// 重复也只留最新。信封本身不删，各消费者 ack 不变。
+	suppressed := mailboxQueueSuppressed(envs, sessionID)
 	var dead, pending, acked []MailboxQueueEntry
 	for _, env := range envs {
+		if suppressed[env.ID] {
+			continue
+		}
 		if env.Kind == MailboxBotWait {
 			continue // 等待订阅在机器人行明示，不占队列条
 		}
@@ -650,10 +756,18 @@ func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 		if text == "" {
 			text = env.Payload.Title
 		}
+		if env.Kind == MailboxSubagentPlan {
+			// 计划条目只报标题行，全文在任务弹窗看。
+			text = mailboxPlanQueueTitle(env, text)
+		}
 		entry := MailboxQueueEntry{
 			ID: env.ID, Kind: env.Kind, Category: cat, Text: Clip(text, 96),
 			State: env.State, RouteNote: env.RouteNote, DeadReason: env.DeadReason,
-			At: env.CreatedAt,
+			At:             env.CreatedAt,
+			TaskSessionID:  firstNonZeroInt(env.Coords.SessionID, env.From.SessionID, sessionID),
+			TaskTurnID:     firstNonZeroInt(env.Coords.Turn, env.From.Turn),
+			TaskToolID:     firstNonEmptyStr(env.Coords.ToolID, env.From.ToolID),
+			ChildSessionID: firstNonEmptyStr(env.Coords.ChildSessionID, env.From.ChildSessionID),
 		}
 		if rec, ok := recByEnv[env.ID]; ok {
 			if entry.Text == "" {
