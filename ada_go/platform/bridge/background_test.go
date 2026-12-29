@@ -51,7 +51,8 @@ func newBackgroundPlugin(t *testing.T) *kernaltest.App {
   "name": "background helper (script)",
   "version": "0.1.0",
   "kind": "ts",
-  "entry": "plugin.ts"
+  "entry": "plugin.ts",
+  "events": {"emit": ["test/bg-done", "test/bg-slow-done"]}
 }`)
 	writeFile(t, filepath.Join(dir, "plugin.ts"), backgroundPluginSource)
 
