@@ -223,7 +223,7 @@ func TestTaskModalEntriesUnified(t *testing.T) {
 	}
 }
 
-// 任务弹窗全量过程筛选 chips 与行展开(原子会话抽屉
+// 任务弹窗全量过程筛选 chips 与行展开(原任务弹窗
 // 守卫迁移):筛工具只剩工具行,筛思考无记录明示,
 // 注入/工具行可展开明细,切回全部恢复。
 func TestTaskModalProcessFilter(t *testing.T) {

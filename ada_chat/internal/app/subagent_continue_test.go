@@ -26,7 +26,7 @@ func (f *fakeSubagentEngine) ContinueSubagent(_ *Bot, child, text string, done f
 	return nil
 }
 
-// 抽屉续聊:直发同一子会话,发送与回复回写工具卡片 transcript。
+// 弹窗续聊:直发同一子会话,发送与回复回写工具卡片 transcript。
 func TestContinueSubagentWritesBackCard(t *testing.T) {
 	eng := &fakeSubagentEngine{}
 	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "程序员"}}}

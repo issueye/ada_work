@@ -2,7 +2,7 @@ package app
 
 // 批 D 统一继续：解析器自动选层（断点恢复 > 继续未完成 >
 // 失败子会话续派 > 不可恢复降级明示），执行分发与草稿保护，
-// 抽屉续聊成功后重建汇报。
+// 弹窗续聊成功后重建汇报。
 
 import (
 	"strings"
@@ -143,7 +143,7 @@ func TestExecuteContinueDegradedAndDraftGuard(t *testing.T) {
 	}
 }
 
-// 抽屉续聊成功后重建汇报：子任务未完成消失、已收集结论更新、
+// 弹窗续聊成功后重建汇报：子任务未完成消失、已收集结论更新、
 // 插件段与成本冻结值保留；全部收敛后统一继续入口消失。
 func TestContinueSubagentRebuildsReport(t *testing.T) {
 	eng := &fakeSubagentEngine{}

@@ -185,7 +185,7 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 		return ContinuePlan{}
 	}
 	plan := a.continuePlanLayers(s, m)
-	// 抽屉续聊进行中（评审中 7）：本轮有子会话卡片正在续聊，
+	// 弹窗续聊进行中（评审中 7）：本轮有子会话卡片正在续聊，
 	// 主轮继续会让模型续派同一子会话并发。明示阻塞，续聊
 	// 结束后解析器按重建汇报重新选层。只认 LiveSubagent 真
 	// 运行（批3）：落盘残留的永久 running（同步报错/重启）
@@ -193,7 +193,7 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 	if plan.Label != "" {
 		for _, c := range m.Tools {
 			if c != nil && strings.ToLower(c.Name) == "subagent" && c.State == ToolRunning && c.LiveSubagent {
-				reason := "子会话抽屉续聊正在进行，等它结束后再继续，避免同一子会话并发续派"
+				reason := "任务弹窗续聊正在进行，等它结束后再继续，避免同一子会话并发续派"
 				return ContinuePlan{
 					Kind: ContinueBlocked, Reason: reason,
 					Detail:          "暂时不能继续：" + reason,

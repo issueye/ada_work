@@ -36,7 +36,7 @@ type ToolCall struct {
 	ReadOnly *bool `json:"readOnly,omitempty"`
 	// Source 是工具所属插件 id 快照:自报验证标来源;空=未声明。
 	Source string `json:"source,omitempty"`
-	// LiveSubagent 标记这张 subagent 卡正由抽屉续聊真运行
+	// LiveSubagent 标记这张 subagent 卡正由弹窗续聊真运行
 	// (赵云复核残余批3):瞬时状态不落盘——重启后落盘的
 	// running 卡没有它,即永久 running 残留,按中断处理,
 	// 不挡继续、不误判真运行。真运行期间为 true,收尾清掉。

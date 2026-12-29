@@ -110,7 +110,7 @@ func parseTaskNodes(m *Message) []TaskNode {
 			// 所在轮次已结束(不再 Streaming)而工具卡仍是
 			// running:子任务不会自己回来收尾,按中断待续派
 			// 处理,不永久显示运行中、也不建议「勿重复派」。
-			// 例外是抽屉续聊真运行(LiveSubagent,批3):父轮
+			// 例外是弹窗续聊真运行(LiveSubagent,批3):父轮
 			// 已结束但子会话正在跑,误判 interrupted 会建议
 			// 续派致同一子会话并发,必须认 running 勿重复派。
 			if m.Streaming || c.LiveSubagent {

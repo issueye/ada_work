@@ -9,7 +9,7 @@ package ui
 // processEventRowView/processFilterChipView)。入口统一:
 // 任务列表行、检查器子代理行、对话区任务浮卡、工具卡、
 // 看板、收件箱全部 openTaskModal 同一弹窗。底部保留
-// steer/续聊/停止(原子会话抽屉功能不丢,批3 抽屉整删)。
+// steer/续聊/停止(原子对话抽屉功能不丢,批3 抽屉整删)。
 // 去 AI 味:中性灰阶、单一靛蓝、圆角≤6、零阴影、
 // 字号≥12、tabular 数字、状态带文字、键盘可达。
 
@@ -1138,7 +1138,7 @@ func (br *taskModalBridge) processSection(u *UI) {
 	})
 }
 
-// footer 按状态分流(原子会话抽屉口径):运行中 steer+
+// footer 按状态分流(原子对话抽屉口径):运行中 steer+
 // 停止,已结束续聊,互斥/不可续聊明示;左侧打开来源
 // 会话,待拍板只给打开会话。
 func (br *taskModalBridge) footer(u *UI) {

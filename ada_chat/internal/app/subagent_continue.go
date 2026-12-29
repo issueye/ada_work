@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// subagentContinueTimeout 是抽屉续聊无回调的收尾上限(批3):
+// subagentContinueTimeout 是弹窗续聊无回调的收尾上限(批3):
 // 引擎同步报错已即时回滚,但异步回调永不回来(进程假死等)
 // 不能让卡片永久 running 挡继续。略大于 Supervisor 的
 // 31 分钟续聊超时,正常超时先由引擎回调收尾。变量供测试缩短。
@@ -76,7 +76,7 @@ type subagentCardDetails struct {
 	} `json:"subagent"`
 }
 
-// ContinueSubagent 从子会话抽屉继续发消息给该 subagent:子会话
+// ContinueSubagent 从任务弹窗继续发消息给该 subagent:子会话
 // 上下文保留、档案范围由 agent 进程按落盘记录续跑。发送与完成
 // 都回写父消息的工具卡片(details transcript+状态),抽屉实时可见；
 // 成功后重建父轮次汇报（批 D），失败保留原汇报口径。
@@ -137,9 +137,9 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 	// 与主轮续派互斥（评审中 7）：主轮正在生成时可能正续派
 	// 同一子会话（统一继续文本带 childSessionId），抽屉再直发
 	// 会并发写同一子会话；同 child 的其它卡片正在运行
-	// （新一轮已续派/另一抽屉续聊）同样拒绝。等主轮结束再续聊。
+	// （新一轮已续派/另一弹窗续聊）同样拒绝。等主轮结束再续聊。
 	if sess != nil && sess.Running() {
-		return errors.New("主轮正在执行,可能正在续派同一子会话;等主轮结束再从抽屉续聊,避免并发")
+		return errors.New("主轮正在执行,可能正在续派同一子会话;等主轮结束再从弹窗续聊,避免并发")
 	}
 	if sess != nil {
 		for _, m := range sess.Messages {
@@ -153,10 +153,10 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 				if strings.ToLower(c.Name) != "subagent" || subagentChildID(c) != child {
 					continue
 				}
-				// 真运行才互斥:抽屉续聊认 LiveSubagent,主轮
+				// 真运行才互斥:弹窗续聊认 LiveSubagent,主轮
 				// 续派认所在轮仍在生成;永久 running 残留不挡。
 				if c.LiveSubagent || m.Streaming {
-					return errors.New("同一子会话已在另一处运行(主轮续派或抽屉续聊),等它结束再继续发")
+					return errors.New("同一子会话已在另一处运行(主轮续派或弹窗续聊),等它结束再继续发")
 				}
 			}
 		}

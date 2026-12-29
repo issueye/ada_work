@@ -1396,7 +1396,7 @@ func failReasonForReport(old *ExecReport) string {
 	return ""
 }
 
-// rebuildExecReport 在工具卡片状态变化后（如抽屉续聊成功，
+// rebuildExecReport 在工具卡片状态变化后（如弹窗续聊成功，
 // 失败子任务转完成）按当前记录重建本轮汇报：未完成/契约核对/
 // 验证/结论已收集都现算，不再留「子任务未完成」的过期口径，
 // 统一继续解析器据此自动降层或消失。插件 Extra 与成本冻结值

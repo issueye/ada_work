@@ -2,7 +2,7 @@ package app
 
 // 评审中 7 回归：继续文本层核对真发出（无机器人/待发图片/
 // 派发失败不报成功不摘提示不污染草稿）、断点恢复守 shared
-// 且启动失败保留 checkpoint 入口、抽屉续聊与主轮续派互斥、
+// 且启动失败保留 checkpoint 入口、弹窗续聊与主轮续派互斥、
 // AGENT 轻核对 plan 判定带时间上界。
 
 import (
@@ -147,29 +147,29 @@ func TestDrawerContinueMutexWithMainTurn(t *testing.T) {
 	if plan := a.ContinuePlanFor(s, m); plan.Kind == ContinueBlocked {
 		t.Fatalf("永久 running 残留不应阻塞继续: %+v", plan)
 	}
-	// 抽屉续聊真运行（LiveSubagent）：主轮继续明示阻塞。
+	// 弹窗续聊真运行（LiveSubagent）：主轮继续明示阻塞。
 	card.LiveSubagent = true
 	plan := a.ContinuePlanFor(s, m)
-	if plan.Kind != ContinueBlocked || !strings.Contains(plan.Detail, "抽屉续聊") {
-		t.Fatalf("抽屉续聊中主轮继续应阻塞明示: %+v", plan)
+	if plan.Kind != ContinueBlocked || !strings.Contains(plan.Detail, "弹窗续聊") {
+		t.Fatalf("弹窗续聊中主轮继续应阻塞明示: %+v", plan)
 	}
 	card.LiveSubagent = false
-	// 主轮正在生成：抽屉续聊拒绝（可能正续派同一子会话）。
+	// 主轮正在生成：弹窗续聊拒绝（可能正续派同一子会话）。
 	card.State = ToolFailed
 	s.Messages = append(s.Messages,
 		&Message{ID: 4, Role: RoleUser, Text: "继续"},
 		&Message{ID: 5, Role: RoleAssistant, Streaming: true})
 	if err := a.ContinueSubagent(7, 3, "tool-1", "继续查"); err == nil ||
 		!strings.Contains(err.Error(), "主轮正在执行") {
-		t.Fatalf("主轮运行中抽屉续聊应拒绝: %v", err)
+		t.Fatalf("主轮运行中弹窗续聊应拒绝: %v", err)
 	}
-	// 同一子会话已在新一轮卡片运行：抽屉续聊拒绝。
+	// 同一子会话已在新一轮卡片运行：弹窗续聊拒绝。
 	s.Messages[2].Streaming = false
 	s.Messages[2].Tools = []*ToolCall{{ID: "tool-2", Name: "subagent", State: ToolRunning, LiveSubagent: true,
 		Details: `{"subagent":{"childSessionId":"child-9","status":"running"}}`}}
 	if err := a.ContinueSubagent(7, 3, "tool-1", "继续查"); err == nil ||
 		!strings.Contains(err.Error(), "同一子会话已在另一处运行") {
-		t.Fatalf("同子会话运行中抽屉续聊应拒绝: %v", err)
+		t.Fatalf("同子会话运行中弹窗续聊应拒绝: %v", err)
 	}
 	if eng.child != "" {
 		t.Fatalf("拒绝时不应发出续聊: %+v", eng)

@@ -72,7 +72,7 @@ func (a *App) estimatePartsUSD(u *Usage, parts []usagePart) (float64, bool) {
 
 // EstimateUsageUSD 按模型配置单价估一段用量的费用(USD);
 // 未配单价或模型不在供应商清单返回 ok=false,调用方明示
-// 未配不估费用,不编造金额。子会话抽屉用量段与轮次成本
+// 未配不估费用,不编造金额。任务弹窗用量段与轮次成本
 // 同一口径,共用 estimateCostUSD。
 func (a *App) EstimateUsageUSD(model string, in, out, cache int) (float64, bool) {
 	return a.estimateCostUSD(model, in, out, cache)
