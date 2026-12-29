@@ -60,17 +60,23 @@ powershell.exe -NoLogo -NoProfile -NonInteractive -Command echo probe-ok
 | `command` | 是 | 要执行的命令,经本机 shell 解析,支持管道与重定向 |
 | `title` | 是 | 给这次命令起的简短卡片标题;只用于工具卡片展示,不参与执行。必须非空，缺失或空白时工具在启动命令前报错 |
 | `dir` | 否 | 相对工作区的目录;留空表示工作区根目录 |
-| `timeoutSeconds` | 否 | 最长运行秒数,默认 60 |
+| `timeoutSeconds` | 是 | 最长运行秒数,必须显式带超时;不给走宿主默认 60 并在结果明示,给过大钳制到 `maxTimeoutSeconds` 并明示原值→实际值,绝不无限等待。长任务用 `background_run`(同口径必填超时)或拆分 |
 
-`input.required` 为 `["command", "title"]`；处理函数还会拒绝 `title` 只有空白的调用，避免
-参数校验被绕过时直接执行命令。标题只进卡片，真正的 shell 参数不变。
+`input.required` 为 `["command", "title", "timeoutSeconds"]`；处理函数还会拒绝 `title` 只有空白的调用，避免
+参数校验被绕过时直接执行命令。标题只进卡片，真正的 shell 参数不变。工具描述与纪律口径同步写明
+必须带超时、长任务用 background 或拆分、超时后不要原样重试。
 
 ## 结果与事件
 
 工具结果包含 stdout、stderr、退出码与截断提示;`Details` 字段带 program、dir、exitCode、
-耗时、`enforced`(是否 OS 级隔离)与 sandbox mode。退出码为 0 返回 `StatusOK`;非零退出码
+耗时、实际超时值 `timeoutSeconds`(含 `timeoutClamped`/`timeoutDefaulted` 标记)、
+`enforced`(是否 OS 级隔离)与 sandbox mode。退出码为 0 返回 `StatusOK`;非零退出码
 返回 `StatusError`(正文仍保留 stdout/stderr/`[exit N]`,让模型与界面都能识别失败,而不是把
-起不来的 shell 绿勾成「已完成」)。真正的执行错误(拒绝/找不到目录/超时)也返回 `StatusError`。
+起不来的 shell 绿勾成「已完成」)。超时/取消返回结构化 `StatusTimeout` 结果:已运行多久、
+超时上限、命令摘要、最后输出尾段齐全,进程树已杀(Windows Job Object/Unix 进程组,不留孤儿),
+文案明示不要原样重试、拆小范围或用 `background_run`;不再只剩 `context canceled`。
+`ada:shell.exec` 同步/异步与 `ada:jobs` background 同口径(默认上限+钳制+实际值明示+结构化超时);
+PTY/交互长驻会话(`Open`+`NoIdleTimeout`)除外明示,只有空闲上限、总时长归调用方。
 
 桌面宿主经自研 RPC 收到工具过程（`control.Update` 的 `tool/call` / `tool/result`）；
 `ada rpc` 把 `tools/pre-execute` / `tools/result` 作为控制层事件转发：

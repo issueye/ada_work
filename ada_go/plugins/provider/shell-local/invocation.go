@@ -35,12 +35,19 @@ func (s *Shell) prepare(ctx context.Context, cmd seamshell.Command) (invocation,
 	if err := validateProgram(cmd.Program); err != nil {
 		return invocation{}, err
 	}
+	// 超时强制:不给走宿主默认上限,给过大钳制到上限(实际
+	// 值进 Result.Timeout 明示),不无限等待也不因过大报错
+	// 让模型猜。负数仍非法(Open 的 NoIdleTimeout 在会话层
+	// 先行处理,不进这里)。
 	timeout := cmd.Timeout
 	if timeout == 0 {
 		timeout = seamshell.DefaultTimeout
 	}
-	if timeout < 0 || timeout > seamshell.MaxTimeout {
+	if timeout < 0 {
 		return invocation{}, seamshell.Invalid(fmt.Sprintf("shell-local: Timeout 非法(%s)", timeout))
+	}
+	if timeout > seamshell.MaxTimeout {
+		timeout = seamshell.MaxTimeout
 	}
 	dir, err := s.resolveDir(ctx, cmd.Dir)
 	if err != nil {

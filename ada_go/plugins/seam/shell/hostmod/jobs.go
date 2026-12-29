@@ -55,7 +55,12 @@ type bgJob struct {
 	stderr   []byte
 	errText  string
 	duration time.Duration
-	notified bool
+	// timeout 是实际生效超时上限(默认/钳制后),clamped/defaulted
+	// 标记宿主替调用方定的值,随 job JSON 明示。
+	timeout   time.Duration
+	clamped   bool
+	defaulted bool
+	notified  bool
 }
 
 // jobJSON 是给脚本的稳定形状;输出按 jobsMaxJSONOutputSize 截断。
@@ -71,7 +76,12 @@ type jobJSON struct {
 	Error      string `json:"error,omitempty"`
 	Started    string `json:"started,omitempty"`
 	DurationMs int64  `json:"durationMs,omitempty"`
-	Notified   bool   `json:"notified,omitempty"`
+	// TimeoutMs 实际生效超时上限;TimeoutClamped/Defaulted 明示
+	// 宿主钳制/默认,background 与 run_shell 同口径。
+	TimeoutMs        int64 `json:"timeoutMs,omitempty"`
+	TimeoutClamped   bool  `json:"timeoutClamped,omitempty"`
+	TimeoutDefaulted bool  `json:"timeoutDefaulted,omitempty"`
+	Notified         bool  `json:"notified,omitempty"`
 }
 
 type jobManager struct {
@@ -115,12 +125,15 @@ func (m *jobManager) run(ctx context.Context, chain *shell.Chain, specJSON, sess
 	if program == "" {
 		program, args = defaultBackgroundShell()
 	}
+	// 超时强制同 run_shell:不给走宿主默认上限,给过大钳制,
+	// 实际值随 job 明示,不无限等待。
 	timeout := time.Duration(spec.TimeoutMs) * time.Millisecond
+	clamped, defaulted := false, false
 	if timeout <= 0 {
-		timeout = jobsDefaultTimeout
+		timeout, defaulted = jobsDefaultTimeout, true
 	}
 	if timeout > jobsMaxTimeout {
-		timeout = jobsMaxTimeout
+		timeout, clamped = jobsMaxTimeout, true
 	}
 	limit := spec.MaxConcurrent
 	if limit <= 0 {
@@ -151,6 +164,7 @@ func (m *jobManager) run(ctx context.Context, chain *shell.Chain, specJSON, sess
 		id: fmt.Sprintf("job-%d", m.seq.Add(1)), session: sessionID,
 		label: strings.TrimSpace(spec.Label), command: command,
 		started: time.Now(), done: make(chan struct{}), cancel: cancel, status: "running",
+		timeout: timeout, clamped: clamped, defaulted: defaulted,
 	}
 	m.jobs[j.id] = j
 	m.mu.Unlock()
@@ -175,8 +189,13 @@ func (m *jobManager) execute(ctx context.Context, chain *shell.Chain, j *bgJob, 
 	case err == nil:
 		j.status = "completed"
 	case seamerr.Is(err, shell.CodeTimeout):
+		// 结构化超时:上限+已运行+命令摘要+输出尾段,明示换路。
 		j.status = "timeout"
-		j.errText = err.Error()
+		j.errText = fmt.Sprintf(
+			"后台命令超时被终止(超时上限 %s,已运行 %s,进程树已杀);命令: %s;最后输出尾段: %s;不要原样重试,拆小范围或缩短单次工作量",
+			j.timeout.Round(time.Millisecond), j.duration.Round(time.Millisecond),
+			outputTail([]byte(j.command), 200),
+			outputTail(append(append([]byte{}, j.stdout...), j.stderr...), 2000))
 	case ctx.Err() != nil:
 		j.status = "canceled"
 		j.errText = err.Error()
@@ -236,9 +255,13 @@ func (m *jobManager) wait(ctx context.Context, id, sessionID string, timeoutMs i
 	if j == nil {
 		return "", fmt.Errorf("找不到后台任务 %s", id)
 	}
+	// wait 同样不无限等:不给走上限,给过大钳制到上限。
 	wait := jobsWaitLimit
 	if timeoutMs > 0 {
 		wait = time.Duration(timeoutMs) * time.Millisecond
+		if wait > jobsWaitLimit {
+			wait = jobsWaitLimit
+		}
 	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -317,6 +340,8 @@ func jobView(j *bgJob) jobJSON {
 		Status: j.status, ExitCode: j.exitCode,
 		Stdout: clipJobOutput(string(j.stdout)), Stderr: clipJobOutput(string(j.stderr)),
 		Error: j.errText, DurationMs: j.duration.Milliseconds(), Notified: j.notified,
+		TimeoutMs: j.timeout.Milliseconds(), TimeoutClamped: j.clamped,
+		TimeoutDefaulted: j.defaulted,
 	}
 	if !j.started.IsZero() {
 		out.Started = j.started.UTC().Format(time.RFC3339)

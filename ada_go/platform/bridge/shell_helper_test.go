@@ -63,7 +63,7 @@ func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
 	if title, ok := props["title"].(map[string]any); !ok || title["type"] != "string" {
 		t.Fatalf("run_shell 输入应声明 title:string: %#v", props["title"])
 	}
-	requiredTitle, commandRequired := false, false
+	requiredTitle, commandRequired, timeoutRequired := false, false, false
 	if req, ok := def.Input.Raw()["required"].([]any); ok {
 		for _, v := range req {
 			if v == "title" {
@@ -72,14 +72,17 @@ func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
 			if v == "command" {
 				commandRequired = true
 			}
+			if v == "timeoutSeconds" {
+				timeoutRequired = true
+			}
 		}
 	}
-	if !requiredTitle || !commandRequired {
-		t.Fatalf("run_shell 的 required 必须同时包含 command 与 title: %#v", def.Input.Raw()["required"])
+	if !requiredTitle || !commandRequired || !timeoutRequired {
+		t.Fatalf("run_shell 的 required 必须同时包含 command、title 与 timeoutSeconds: %#v", def.Input.Raw()["required"])
 	}
 
 	res, err := reg.Invoke(context.Background(), tools.CallInfo{
-		Name: "run_shell", Args: json.RawMessage(`{"command":"echo hi","title":"跑冒烟"}`),
+		Name: "run_shell", Args: json.RawMessage(`{"command":"echo hi","title":"跑冒烟","timeoutSeconds":30}`),
 	})
 	if err != nil || res.Status != tools.StatusOK {
 		t.Fatalf("带 title 的 run_shell 应正常执行: %+v %v", res, err)
@@ -99,7 +102,7 @@ func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
 	// 非零退出必须是失败状态:正文保留 stdout/stderr/[exit N],界面不再显示绿勾。
 	fake.success = false
 	bad, err := reg.Invoke(context.Background(), tools.CallInfo{
-		Name: "run_shell", Args: json.RawMessage(`{"command":"exit 3","title":"模拟失败"}`),
+		Name: "run_shell", Args: json.RawMessage(`{"command":"exit 3","title":"模拟失败","timeoutSeconds":30}`),
 	})
 	if err != nil || bad.Status != tools.StatusError || len(bad.Content) != 1 || !strings.Contains(bad.Content[0].Text, "[exit 3]") {
 		t.Fatalf("非零退出应返回 StatusError 且保留退出码: %+v err=%v", bad, err)
@@ -125,5 +128,51 @@ func TestJSShellHelperTitleAndDefaultShell(t *testing.T) {
 		if fake.cmd.Program != before.Program || fake.cmd.Args[len(fake.cmd.Args)-1] != before.Args[len(before.Args)-1] {
 			t.Fatalf("缺 title 的 run_shell 不应执行命令: %+v", fake.cmd)
 		}
+	}
+
+	// 超时强制:schema 必填,不给在校验层明示缺 timeoutSeconds
+	// 不启动命令(handler 内宿主默认 60 是绕过校验时的兜底);
+	// 给过大钳制到宿主上限(默认 120)并明示,details 带实际值。
+	defRes, err := reg.Invoke(context.Background(), tools.CallInfo{
+		Name: "run_shell", Args: json.RawMessage(`{"command":"echo hi","title":"缺超时"}`),
+	})
+	if err != nil || defRes.Status != tools.StatusError ||
+		!strings.Contains(defRes.Content[0].Text, "timeoutSeconds") {
+		t.Fatalf("不给 timeoutSeconds 应明示必填: %+v err=%v", defRes, err)
+	}
+	clampRes, err := reg.Invoke(context.Background(), tools.CallInfo{
+		Name: "run_shell", Args: json.RawMessage(`{"command":"echo hi","title":"钳制超时","timeoutSeconds":99999}`),
+	})
+	if err != nil || clampRes.Status != tools.StatusOK ||
+		!strings.Contains(clampRes.Content[0].Text, "已钳制为 120s") {
+		t.Fatalf("过大 timeoutSeconds 应钳制并明示: %+v err=%v", clampRes, err)
+	}
+	var clampDetails struct {
+		TimeoutSeconds int  `json:"timeoutSeconds"`
+		TimeoutClamped bool `json:"timeoutClamped"`
+	}
+	if json.Unmarshal(clampRes.Details, &clampDetails) != nil ||
+		clampDetails.TimeoutSeconds != 120 || !clampDetails.TimeoutClamped {
+		t.Fatalf("details 应带实际超时值与钳制标记: %s", clampRes.Details)
+	}
+
+	// 挂死超时:结构化 timeout 结果(已运行/上限/命令/尾段/
+	// 换路提示),不只剩 context canceled。
+	fake.hang = true
+	hangRes, err := reg.Invoke(context.Background(), tools.CallInfo{
+		Name: "run_shell", Args: json.RawMessage(`{"command":"sleep 999","title":"挂死","timeoutSeconds":5}`),
+	})
+	fake.hang = false
+	if err != nil || hangRes.Status != tools.StatusTimeout {
+		t.Fatalf("挂死应返回 timeout 状态: %+v err=%v", hangRes, err)
+	}
+	hangText := hangRes.Content[0].Text
+	for _, want := range []string{"命令超时被终止", "已运行", "超时上限: 5s", "sleep 999", "before-hang", "不要原样重试", "background_run"} {
+		if !strings.Contains(hangText, want) {
+			t.Fatalf("结构化超时结果应含 %q: %s", want, hangText)
+		}
+	}
+	if strings.Contains(hangText, "context canceled") {
+		t.Fatalf("超时结果不应带 context canceled: %s", hangText)
 	}
 }

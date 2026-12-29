@@ -71,7 +71,7 @@ func TestJSBackgroundHelper(t *testing.T) {
 	}
 
 	// 启动、等待、查询一个短命令。
-	res := call("background_run", argJSON(map[string]any{"command": "echo hello", "label": "冒烟"}))
+	res := call("background_run", argJSON(map[string]any{"command": "echo hello", "label": "冒烟", "timeoutSeconds": 60}))
 	if res.Status != seamtools.StatusOK || !strings.Contains(text(res), "已启动后台任务 job-1") {
 		t.Fatalf("background_run 结果不对: %+v", res)
 	}
@@ -96,7 +96,7 @@ func TestJSBackgroundHelper(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		longCmd = "ping -n 20 127.0.0.1 >nul"
 	}
-	res = call("background_run", argJSON(map[string]any{"command": longCmd}))
+	res = call("background_run", argJSON(map[string]any{"command": longCmd, "timeoutSeconds": 60}))
 	if res.Status != seamtools.StatusOK || !strings.Contains(text(res), "job-2") {
 		t.Fatalf("长任务启动失败: %+v", res)
 	}
@@ -118,7 +118,7 @@ func TestJSBackgroundHelper(t *testing.T) {
 
 	// 完成结果注入:不经过 status/wait 的任务应在下一次 llm/request 进入 system 消息。
 	nonce := "inject-" + time.Now().Format("150405.000")
-	res = call("background_run", argJSON(map[string]any{"command": "echo " + nonce}))
+	res = call("background_run", argJSON(map[string]any{"command": "echo " + nonce, "timeoutSeconds": 60}))
 	if !strings.Contains(text(res), "job-3") {
 		t.Fatalf("注入任务启动失败: %+v", res)
 	}

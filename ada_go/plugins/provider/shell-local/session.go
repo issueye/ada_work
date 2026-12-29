@@ -290,6 +290,10 @@ func (s *session) settle() {
 	res := seamshell.Result{
 		Stderr:   s.stderr.bytes(),
 		Duration: time.Since(s.start),
+		// 交互/PTY 长驻会话除外口径:Timeout 是空闲上限,
+		// NoIdleTimeout 时为 0 明示不设空闲上限(总时长归调用方)。
+		Timeout:  s.idle,
+		TimedOut: s.timedOut.Load(),
 		Facts:    s.facts,
 	}
 	if ps := s.cmd.ProcessState; ps != nil {
@@ -310,7 +314,9 @@ func (s *session) settle() {
 // 非零退出码不是错误:退出码就是结果(与 Run 一致);只有空闲超时才算 ETIMEOUT。
 func (s *session) mapWaitErr(waitErr error) error {
 	if s.timedOut.Load() {
-		return seamshell.Timeout(fmt.Sprintf("会话空闲超时(%s)", s.idle), waitErr)
+		return seamshell.Timeout(fmt.Sprintf(
+			"会话空闲超时被终止(空闲上限 %s,进程树已杀;交互长驻会话传 NoIdleTimeout 明示除外)",
+			s.idle.Round(time.Millisecond)), nil)
 	}
 	if waitErr == nil {
 		return nil

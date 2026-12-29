@@ -22,7 +22,8 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
 | `Command.Args` | 直接 exec 参数,不经 shell 解析 |
 | `Command.Dir` | 虚拟路径(`/workspace`、`/tmp`);`/host/<宿主绝对路径>` 默认关闭,仅完全权限打开;越界拒绝;缺省为 workspace 根 |
 | `Command.Env` | 宿主变量快照只含受管变量(白名单 ∩ 宿主 + `ADA_*`);调用方显式传入的键值只作用于本次命令,但 `shell-guard` 会拒绝加载器/解释器/启动钩子类变量(`LD_PRELOAD`、`NODE_OPTIONS`、`GIT_SSH_COMMAND`、`PATH` 等);TEMP/TMP/TMPDIR 固定回工作区 `.ada_tmp` |
-| `Command.Timeout` | 缺省 120s;上限 30m(更长请走 jobs);`Open` 可传 `NoIdleTimeout(-1)` 表示不设空闲上限 |
+| `Command.Timeout` | 超时强制:缺省 120s 宿主默认上限;上限 30m,给过大钳制到上限(不报错、不无限等待),实际值进 `Result.Timeout` 明示(更长请走 jobs);`Open` 可传 `NoIdleTimeout(-1)` 表示不设空闲上限——PTY/交互长驻会话除外口径,总时长归调用方 ctx |
+| `Result.Timeout` / `Result.TimedOut` | 实际生效超时上限(默认/钳制后)与是否因超时终止;超时结果仍带 `Duration`(已运行)与输出尾段,`ETIMEOUT` 文案明示上限/已运行/进程树已杀/不要原样重试,不带 `context canceled` 错误链 |
 | `Command.Shell` | 默认 false;true 需要 `allowShell` 授权,否则 `EDENIED` |
 | `Result.Facts` | 本次实际约束;未接沙箱时 `Enforced=false`,结果如实反映 |
 | `Result.Truncated` | 输出超限(默认 4 MiB,可配)时置 true,命令被终止 |
@@ -36,7 +37,7 @@ plugins/policy/shell-guard/     策略:只读白名单、shell 模式默认拒�
   Windows 上大小写不敏感;`PATH`/`PATHEXT` 缺失时补系统默认值(不覆盖显式值)。
 - **命令级 env 拒绝表**:`shell-guard` 默认拒绝加载器/解释器/启动钩子类环境变量
   (`defaultDenyEnv`),`denyEnv` 可追加/显式空数组关闭;加载器注入不再是一条绕过白名单的执行路径。
-- **超时终止**:`context.WithTimeout` + 显式 `terminate`;POSIX 用进程组杀整棵树。
+- **超时终止**:`context.WithTimeout` + 显式 `terminate`;POSIX 用进程组杀整棵树,Windows 用 Job Object 整棵终止,不留孤儿。同步/异步/background 各形态同口径(默认上限+钳制+结构化超时结果),PTY/交互长驻会话(`Open`+`NoIdleTimeout`)除外明示。
 - **输出上限**:收集器截断并取消命令;超限返回 `Truncated=true`(不是静默截断)。
 - **工作目录**:虚拟路径解析,`..`/反斜杠/NUL/未知根拒绝。`Dir` 走 `/host/...` 时:
   工作区内的路径交回 `/workspace` 解析(保留符号链接检查);根外目录只在 `allowHost`

@@ -74,6 +74,9 @@ type Job = {
   error?: string
   started?: string
   durationMs?: number
+  timeoutMs?: number
+  timeoutClamped?: boolean
+  timeoutDefaulted?: boolean
   notified?: boolean
 }
 
@@ -144,8 +147,22 @@ function renderLine(j: Job): string {
 
 function render(j: Job): string {
   let text = renderLine(j)
+  if (j.timeoutMs) {
+    text += "\n超时上限: " + humanDuration(Number(j.timeoutMs) || 0)
+    if (j.timeoutClamped) text += "(宿主钳制)"
+    if (j.timeoutDefaulted) text += "(宿主默认)"
+  }
+  if (j.status === "timeout") {
+    // 结构化超时与 run_shell 同口径:已运行/上限/命令/尾段
+    // 在错误与输出里齐全,明示换路不原样重试。
+    text += "\n已运行: " + humanDuration(Number(j.durationMs) || 0) +
+      ";命令: " + clip(String(j.command || ""), 200)
+  }
   if (j.error) text += "\n错误: " + j.error
   text += "\n输出:\n" + clip(output(j), 4000)
+  if (j.status === "timeout") {
+    text += "\n提示:不要原样重试。拆小范围/缩短单次工作量,或确需更久再调大 timeoutSeconds(宿主上限内)。"
+  }
   return text
 }
 
@@ -192,11 +209,11 @@ export function apply(ctx: Ctx, config?: Config): void {
   ctx.tool(
     {
       name: RUN_TOOL,
-      summary: "把命令/脚本放到后台执行,立即返回 job id;完成后结果自动进入会话上下文",
+      summary: "把命令/脚本放到后台执行,立即返回 job id;完成后结果自动进入会话上下文。必须带 timeoutSeconds 超时(宿主有默认上限并钳制过大值,实际值明示),长任务走这里而不是 run_shell 无限等待;超时后不要原样重试",
       timeoutMs: 30_000,
       input: {
         type: "object",
-        required: ["command"],
+        required: ["command", "timeoutSeconds"],
         properties: {
           command: { type: "string", description: "要执行的命令/脚本(Windows 默认交给 PowerShell,其他平台交给 sh -c)" },
           label: { type: "string", description: "给人看的一句话说明" },
@@ -205,7 +222,7 @@ export function apply(ctx: Ctx, config?: Config): void {
             type: "integer",
             minimum: 1,
             maximum: Math.floor(s.maxTimeoutMs / 1000),
-            description: "超时秒数,默认 " + String(Math.floor(s.timeoutMs / 1000)) + ",最长 " + String(Math.floor(s.maxTimeoutMs / 1000)),
+            description: "必填：超时秒数,按预期时长给足但不要贪大(不给走宿主默认 " + String(Math.floor(s.timeoutMs / 1000)) + " 并明示,超过最长 " + String(Math.floor(s.maxTimeoutMs / 1000)) + " 自动钳制并明示实际值)",
           },
         },
       },
@@ -213,9 +230,18 @@ export function apply(ctx: Ctx, config?: Config): void {
     (args: any) => {
       const command = String((args && args.command) || "").trim()
       if (command === "") return fail("command 不能为空")
+      const requestedSeconds = Number(args && args.timeoutSeconds)
       let timeoutMs = s.timeoutMs
-      if (Number(args && args.timeoutSeconds) > 0) timeoutMs = Math.floor(Number(args.timeoutSeconds)) * 1000
-      if (timeoutMs > s.maxTimeoutMs) timeoutMs = s.maxTimeoutMs
+      let timeoutNote = ""
+      if (requestedSeconds > 0) {
+        timeoutMs = Math.floor(requestedSeconds) * 1000
+        if (timeoutMs > s.maxTimeoutMs) {
+          timeoutNote = "(请求 " + Math.floor(requestedSeconds) + "s 超过宿主上限,已钳制)"
+          timeoutMs = s.maxTimeoutMs
+        }
+      } else {
+        timeoutNote = "(未给 timeoutSeconds,宿主默认;下次必须显式带超时)"
+      }
       let job: Job
       try {
         job = run({
@@ -231,7 +257,7 @@ export function apply(ctx: Ctx, config?: Config): void {
         return fail(errText(err))
       }
       let text = "已启动后台任务 " + job.id + "\n命令: " + command +
-        "\n超时: " + humanDuration(timeoutMs) +
+        "\n超时: " + humanDuration(job.timeoutMs ? Number(job.timeoutMs) : timeoutMs) + timeoutNote +
         "\n它不会阻塞本轮;用 " + STATUS_TOOL + " id=" + job.id + " 查询,完成后结果会自动进入下一轮上下文。" +
         "\n若这是验证命令:结果未回前契约验证只能标未完成,不要以「进行中」收尾汇报;等结果回送后 plan_update 回写 evidence 并补报。"
       if (robotMain()) {

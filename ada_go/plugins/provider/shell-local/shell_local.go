@@ -194,7 +194,11 @@ func (s *Shell) exec(ctx context.Context, cmd seamshell.Command, onChunk func(se
 		Stderr:    append([]byte(nil), decodeText(errCap.bytes())...),
 		Truncated: outCap.overLimit() || errCap.overLimit(),
 		Duration:  duration,
-		Facts:     seamshell.Facts{Enforced: false, Backend: "none"},
+		// 实际生效超时上限明示(默认/钳制后),超时结果带
+		// 已运行与输出尾段供模型换路。
+		Timeout:  inv.idle,
+		TimedOut: runCtx.Err() == context.DeadlineExceeded,
+		Facts:    seamshell.Facts{Enforced: false, Backend: "none"},
 	}
 	if ps := command.ProcessState; ps != nil {
 		result.ExitCode = ps.ExitCode()
@@ -211,10 +215,17 @@ func (s *Shell) exec(ctx context.Context, cmd seamshell.Command, onChunk func(se
 	}
 	if waitErr != nil {
 		if runCtx.Err() == context.DeadlineExceeded {
-			return result, seamshell.Timeout(fmt.Sprintf("命令超时(%s)", inv.idle), waitErr)
+			// 结构化超时:上限+已运行明示,不带 context canceled
+			// 错误链让模型误判;进程树已由 terminate 整棵终止
+			// (Windows Job Object/Unix 进程组)。
+			return result, seamshell.Timeout(fmt.Sprintf(
+				"命令超时被终止(超时上限 %s,已运行 %s,进程树已杀;不要原样重试,拆小范围或用 background_run 后台执行)",
+				inv.idle.Round(time.Millisecond), duration.Round(time.Millisecond)), nil)
 		}
 		if runCtx.Err() == context.Canceled {
-			return result, seamerr.Wrap(seamerr.ErrCanceled, ProviderName, "命令被取消", waitErr)
+			return result, seamerr.Wrap(seamerr.ErrCanceled, ProviderName, fmt.Sprintf(
+				"命令被取消(已运行 %s,超时上限 %s,进程树已杀)",
+				duration.Round(time.Millisecond), inv.idle.Round(time.Millisecond)), nil)
 		}
 		if exitErr, ok := waitErr.(*exec.ExitError); ok {
 			result.ExitCode = exitErr.ExitCode()

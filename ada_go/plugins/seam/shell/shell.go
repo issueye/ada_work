@@ -51,18 +51,23 @@ type Command struct {
 	Dir       Path
 	Stdin     []byte
 	Env       map[string]string
-	Timeout   time.Duration // 0 = DefaultTimeout;Open 可传 NoIdleTimeout 取消空闲上限
+	Timeout   time.Duration // 0 = DefaultTimeout;>MaxTimeout 宿主钳制为 MaxTimeout 并在 Result.Timeout 明示实际值;Open 可传 NoIdleTimeout 取消空闲上限(PTY/交互长驻除外口径)
 	Shell     bool          // 默认 false;true 需要 policy 显式允许
 	ShellArgs []string
 }
 
 // Result 是一次执行的结果;输出截断到 MaxOutputBytes。
+// Timeout 是宿主实际生效的超时上限(默认/钳制后),TimedOut
+// 表示已因超时终止进程树——超时结果仍带已运行 Duration 与
+// 输出尾段,调用方据此换路,不原样重试。
 type Result struct {
 	ExitCode  int
 	Stdout    []byte
 	Stderr    []byte
 	Truncated bool
 	Duration  time.Duration
+	Timeout   time.Duration
+	TimedOut  bool
 	Facts     Facts
 }
 

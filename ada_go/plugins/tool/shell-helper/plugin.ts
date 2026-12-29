@@ -44,6 +44,12 @@ type ShellResult = {
   exitCode: number
   truncated: boolean
   durationMs: number
+  timeoutMs?: number
+  timeoutClamped?: boolean
+  timeoutDefaulted?: boolean
+  timedOut?: boolean
+  canceled?: boolean
+  error?: string
   enforced: boolean
   backend?: string
   mode?: string
@@ -118,6 +124,13 @@ function toolError(text: string): ToolResult {
   return { status: "error", content: text }
 }
 
+// tailText 取最后输出尾段:超时/取消时模型要看命令卡在哪。
+function tailText(s: string, max: number): string {
+  const t = s.trim()
+  if (t.length <= max) return t
+  return "…" + t.slice(t.length - max)
+}
+
 function errorText(err: unknown): string {
   if (err instanceof Error) return err.message
   return String(err)
@@ -146,7 +159,7 @@ export function apply(ctx: Ctx, cfg?: Config): void {
   ctx.tool(
     {
       name: "run_shell",
-      summary: "执行程序、构建、测试或文件工具做不到的系统命令;只读文件/目录/文本请用 read_file、list_dir、search_files,不要用 shell 代替文件浏览",
+      summary: "执行程序、构建、测试或文件工具做不到的系统命令;只读文件/目录/文本请用 read_file、list_dir、search_files,不要用 shell 代替文件浏览。必须带 timeoutSeconds 超时(宿主有默认上限并钳制过大值,实际值在结果明示),绝不无限等待;长任务用 background_run 后台执行或拆小范围,超时后不要原样重试",
       readOnly: false,
       timeoutMs: (maxTimeout + 30) * 1000,
       input: {
@@ -166,10 +179,10 @@ export function apply(ctx: Ctx, cfg?: Config): void {
           },
           timeoutSeconds: {
             type: "integer",
-            description: "最长运行秒数,默认 60",
+            description: "必填：最长运行秒数,按命令预期时长给足但不要贪大(宿主上限内,过大自动钳制并在结果明示实际值;不给走宿主默认 60 并明示)。预计超过上限的长任务改用 background_run 或拆分,不要指望无限等待",
           },
         },
-        required: ["command", "title"],
+        required: ["command", "title", "timeoutSeconds"],
       },
     },
     async (raw: RunArgs): Promise<ToolResult> => {
@@ -178,28 +191,66 @@ export function apply(ctx: Ctx, cfg?: Config): void {
       const title = typeof raw?.title === "string" ? raw.title.trim() : ""
       if (title === "") return toolError("title 不能为空：请用一句话说明这次命令要做什么")
 
-      let timeout = Number(raw?.timeoutSeconds)
-      if (!Number.isFinite(timeout) || timeout <= 0) timeout = 60
-      if (timeout > maxTimeout) timeout = maxTimeout
+      // 超时强制:schema 必填;旧调用不给走宿主默认 60 并明示,
+      // 给过大钳制到宿主上限并明示原值→实际值,不无限等待。
+      const requested = Number(raw?.timeoutSeconds)
+      let timeout = requested
+      let timeoutNote = ""
+      if (!Number.isFinite(timeout) || timeout <= 0) {
+        timeout = 60
+        timeoutNote = "[超时:未给 timeoutSeconds,宿主默认上限 60s;下次必须显式带超时]"
+      } else if (timeout > maxTimeout) {
+        timeoutNote = "[超时:请求 " + Math.floor(timeout) + "s 超过宿主上限,已钳制为 " + maxTimeout + "s;更长任务用 background_run 或拆分]"
+        timeout = maxTimeout
+      }
       timeout = Math.floor(timeout)
+      if (timeout <= 0) timeout = 1
 
       const dir = virtualDir(raw?.dir)
       try {
         const res = await exec(program, args.concat(command), dir, { timeoutMs: timeout * 1000 })
+        const actualSeconds = res.timeoutMs ? Math.round(res.timeoutMs / 1000) : timeout
+        const details = {
+          program,
+          dir,
+          exitCode: res.exitCode,
+          durationMs: res.durationMs,
+          timeoutSeconds: actualSeconds,
+          timeoutRequestedSeconds: Number.isFinite(requested) && requested > 0 ? Math.floor(requested) : 0,
+          timeoutClamped: timeoutNote.indexOf("钳制") >= 0 || !!res.timeoutClamped,
+          timeoutDefaulted: timeoutNote.indexOf("默认") >= 0 || !!res.timeoutDefaulted,
+          timedOut: !!res.timedOut,
+          canceled: !!res.canceled,
+          truncated: res.truncated,
+          enforced: res.enforced,
+          mode: res.mode ?? "",
+        }
+        if (res.timedOut || res.canceled) {
+          // 结构化超时/取消:已运行、超时上限、命令摘要、最后
+          // 输出尾段齐全,明示换路不原样重试(进程树已杀)。
+          const tail = tailText([res.stdout, res.stderr].filter((s) => s && s.trim() !== "").join("\n"), 4000)
+          const head = res.timedOut
+            ? "命令超时被终止(进程树已杀,不留孤儿)"
+            : "命令被取消(进程树已杀,不留孤儿)"
+          return {
+            status: "timeout",
+            content: [
+              head,
+              "已运行: " + (res.durationMs / 1000).toFixed(1) + "s;超时上限: " + actualSeconds + "s",
+              "命令: " + tailText(command, 200),
+              "最后输出尾段:\n" + (tail === "" ? "(无输出)" : tail),
+              timeoutNote,
+              "提示:不要原样重试。先看尾段卡在哪:拆小范围/先目标包再全量,或用 background_run 后台执行后 background_wait 等结果;确需更久再调大 timeoutSeconds(宿主上限内)。",
+            ].filter((s) => s !== "").join("\n"),
+            details,
+          }
+        }
         return {
           // 非零退出是失败而不是绿勾「已完成」:模型/界面都要能识别
           // 起不来的 shell。stdout/stderr 与 [exit N] 仍原样在正文里,不丢诊断信息。
           status: res.exitCode === 0 ? "ok" : "error",
-          content: outputText(res),
-          details: {
-            program,
-            dir,
-            exitCode: res.exitCode,
-            durationMs: res.durationMs,
-            truncated: res.truncated,
-            enforced: res.enforced,
-            mode: res.mode ?? "",
-          },
+          content: timeoutNote === "" ? outputText(res) : outputText(res) + "\n" + timeoutNote,
+          details,
         }
       } catch (err) {
         const msg = errorText(err)

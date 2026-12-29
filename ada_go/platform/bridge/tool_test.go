@@ -24,10 +24,18 @@ func (fakeEnv) Snapshot() map[string]string { return nil }
 type fakeShell struct {
 	cmd     seamshell.Command
 	success bool // true 时退出码为 0;默认模拟非零退出(供结构化结果/失败状态用例)
+	hang    bool // true 时模拟挂死超时:带输出尾段的 ETIMEOUT 结构化结果
 }
 
 func (f *fakeShell) Run(_ context.Context, cmd seamshell.Command) (seamshell.Result, error) {
 	f.cmd = cmd
+	if f.hang {
+		return seamshell.Result{
+			Stdout: []byte("before-hang"), ExitCode: -1,
+			Duration: cmd.Timeout, Timeout: cmd.Timeout, TimedOut: true,
+			Facts: seamshell.Facts{Enforced: true, Backend: "fake", Mode: "workspace-write"},
+		}, seamshell.Timeout("命令超时被终止(进程树已杀)", nil)
+	}
 	exit := 3
 	if f.success {
 		exit = 0

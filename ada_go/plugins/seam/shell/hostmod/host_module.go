@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/hostmod"
+	"github.com/issueye/ada_go_v2/plugins/seam/seamerr"
 	"github.com/issueye/ada_go_v2/plugins/seam/shell"
 	"github.com/issueye/ada_jsrt/pluginhost"
 )
@@ -169,8 +170,18 @@ func (in *shellInstance) Dispose(context.Context) error {
 	return nil
 }
 
+// outputTail 取输出尾段(超时/取消结果给模型看最后发生了什么)。
+func outputTail(b []byte, max int) string {
+	s := strings.TrimSpace(string(b))
+	if len(s) > max {
+		s = "…" + s[len(s)-max:]
+	}
+	return s
+}
+
 // runText 是 ada:shell.run 的旧契约:stdout+stderr 合并成文本,
-// 非零退出抛错。
+// 非零退出抛错。固定 30s 超时上限,超时错误带已运行与输出尾段,
+// 不只剩 context canceled。
 func runText(ctx context.Context, ch *shell.Chain, program string, args []string, dir string) (string, error) {
 	if ch == nil {
 		return "", fmt.Errorf("shell 服务不可用")
@@ -181,6 +192,10 @@ func runText(ctx context.Context, ch *shell.Chain, program string, args []string
 	}
 	res, err := sh.Run(ctx, shell.Command{Program: program, Args: args, Dir: shell.Path(dir), Timeout: 30 * time.Second})
 	if err != nil {
+		if seamerr.Is(err, shell.CodeTimeout) || seamerr.Is(err, seamerr.ErrCanceled) {
+			return "", fmt.Errorf("%s;命令 %s;最后输出尾段: %s",
+				err.Error(), program, outputTail(append(res.Stdout, res.Stderr...), 2000))
+		}
 		return "", err
 	}
 	text := strings.TrimSpace(string(res.Stdout))
@@ -209,9 +224,17 @@ type shellExecResult struct {
 	ExitCode   int    `json:"exitCode"`
 	Truncated  bool   `json:"truncated"`
 	DurationMs int64  `json:"durationMs"`
-	Enforced   bool   `json:"enforced"`
-	Backend    string `json:"backend,omitempty"`
-	Mode       string `json:"mode,omitempty"`
+	// TimeoutMs 是实际生效超时上限(默认/钳制后明示);
+	// TimeoutClamped/TimeoutDefaulted 标记宿主替调用方定的值。
+	TimeoutMs        int64  `json:"timeoutMs"`
+	TimeoutClamped   bool   `json:"timeoutClamped,omitempty"`
+	TimeoutDefaulted bool   `json:"timeoutDefaulted,omitempty"`
+	TimedOut         bool   `json:"timedOut,omitempty"`
+	Canceled         bool   `json:"canceled,omitempty"`
+	Error            string `json:"error,omitempty"`
+	Enforced         bool   `json:"enforced"`
+	Backend          string `json:"backend,omitempty"`
+	Mode             string `json:"mode,omitempty"`
 }
 
 // execJSON 是 ada:shell.exec:结构化结果 JSON。node:child_process
@@ -232,29 +255,68 @@ func execJSON(ctx context.Context, ch *shell.Chain, program string, args []strin
 	if err != nil {
 		return "", err
 	}
+	// 超时强制:不给走宿主默认上限,给过大钳制到上限,实际
+	// 值随结果明示;绝不无限等待。
+	timeout := time.Duration(opts.TimeoutMs) * time.Millisecond
+	clamped, defaulted := false, false
+	if timeout <= 0 {
+		timeout, defaulted = shell.DefaultTimeout, true
+	}
+	if timeout > shell.MaxTimeout {
+		timeout, clamped = shell.MaxTimeout, true
+	}
 	res, err := sh.Run(ctx, shell.Command{
 		Program: program, Args: args, Dir: shell.Path(dir),
-		Timeout: time.Duration(opts.TimeoutMs) * time.Millisecond,
+		Timeout: timeout,
 	})
-	if err != nil {
+	timedOut := seamerr.Is(err, shell.CodeTimeout)
+	canceled := seamerr.Is(err, seamerr.ErrCanceled)
+	if err != nil && !timedOut && !canceled {
 		return "", err
 	}
+	// 超时/取消不丢结果:已运行、输出尾段、实际超时上限随
+	// 结构化结果返回,模型据此换路而不是只看到 context canceled。
 	// 跨 JSON 边界前再收一刀:shell-local 可能返回 4 MiB,
-	// 但 AGENTS §5.6 不允许把大对象塞进 JSON。
+	// 但 AGENTS §5.6 不允许把大对象塞进 JSON。超时/取消时
+	// 保留尾段(最后输出),正常完成保留头部。
 	stdout, stderr := res.Stdout, res.Stderr
 	truncated := res.Truncated
 	half := maxShellExecBytes / 2
 	if len(stdout) > half {
-		stdout, truncated = stdout[:half], true
+		if timedOut || canceled {
+			stdout = stdout[len(stdout)-half:]
+		} else {
+			stdout = stdout[:half]
+		}
+		truncated = true
 	}
 	if len(stderr) > half {
-		stderr, truncated = stderr[:half], true
+		if timedOut || canceled {
+			stderr = stderr[len(stderr)-half:]
+		} else {
+			stderr = stderr[:half]
+		}
+		truncated = true
+	}
+	actual := res.Timeout
+	if actual <= 0 {
+		actual = timeout
+	}
+	errText := ""
+	if err != nil {
+		errText = err.Error()
 	}
 	payload, err := json.Marshal(shellExecResult{
 		Stdout: string(stdout), Stderr: string(stderr),
 		ExitCode: res.ExitCode, Truncated: truncated,
-		DurationMs: res.Duration.Milliseconds(),
-		Enforced:   res.Facts.Enforced, Backend: res.Facts.Backend, Mode: string(res.Facts.Mode),
+		DurationMs:       res.Duration.Milliseconds(),
+		TimeoutMs:        actual.Milliseconds(),
+		TimeoutClamped:   clamped,
+		TimeoutDefaulted: defaulted,
+		TimedOut:         timedOut || res.TimedOut,
+		Canceled:         canceled,
+		Error:            errText,
+		Enforced:         res.Facts.Enforced, Backend: res.Facts.Backend, Mode: string(res.Facts.Mode),
 	})
 	if err != nil {
 		return "", err
