@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -194,6 +195,37 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 			a.apply(func() {
 				card.LiveSubagent = false
 				card.Took += time.Since(started)
+				// 续聊结论同步主轮(对接审计批):此前续聊只回写
+				// 卡片 transcript/重建汇报,主轮上下文不知道用户
+				// 续聊了什么、子代理回了什么,下一轮对接断裂。
+				// 结论进待注入+收件箱里程碑(唯一 key,不与原
+				// 完成条目去重碰撞),失败同样明示不假成功。
+				if sess != nil {
+					label := subagentLabel(card)
+					if err != nil {
+						sess.PendingContext = append(sess.PendingContext,
+							"【用户续聊子代理「"+label+"」失败】"+Clip(err.Error(), 500)+
+								"\n(向用户明示失败与未完成项,不要报成已续聊完成。)")
+					} else {
+						sess.PendingContext = append(sess.PendingContext,
+							"【用户续聊子代理「"+label+"」结论】\n"+Clip(reply, 2000)+
+								"\n(汇报前对照契约条目/预期产出核对,不要只报已完成。)")
+					}
+					kind, verb, detail := InboxDone, "续聊完成", conclusionHead(reply, 280)
+					if err != nil {
+						kind, verb, detail = InboxFailed, "续聊失败", Clip(err.Error(), 280)
+					}
+					a.recordInbox(InboxEntry{
+						Key: fmt.Sprintf("subagent-continue:%d:%d:%s:%d",
+							sess.ID, turn, toolID, a.now().UnixNano()),
+						Kind: kind, BotID: a.inboxOwnerBot(sess),
+						SessionID: sess.ID, Turn: turn, ToolID: toolID,
+						ChildSessionID: child,
+						Title:          "子任务「" + label + "」" + verb,
+						Detail:         detail,
+					})
+					a.FlushInbox()
+				}
 				if err != nil {
 					card.State = ToolFailed
 					appendTranscript("assistant", "续聊失败："+err.Error(), "error")
@@ -243,6 +275,12 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 	// 口径不变。
 	a.recordUserSent(sess, text, turn,
 		"续聊子代理「"+subagentLabel(card)+"」·已发送")
+	// 主轮感知同步:用户续聊内容进待注入,与 steer 同口径,
+	// 下一轮主轮知道用户已直接纠偏/补充过该子代理。
+	if sess != nil {
+		sess.PendingContext = append(sess.PendingContext,
+			"【用户已续聊子代理「"+subagentLabel(card)+"」】"+Clip(text, 500))
+	}
 	a.persist()
 	// 无回调看门狗:超时按失败收尾,卡片转 failed 可再续聊,
 	// 不永久 running。正常回调先到时 finishOnce 让它空操作。

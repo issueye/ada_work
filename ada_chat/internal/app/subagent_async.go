@@ -329,8 +329,17 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 		if ev.Details != "" {
 			// 保留本地 steer 明示条目:进度快照 transcript 以
 			// 子会话为准,但本地「已排入」条目在 flush 前可能
-			// 还不在子会话记录里,合并去重保留。
+			// 还不在子会话记录里,合并去重保留。派发对接字段
+			// 同样保真(mergeSteerTranscript),合并后重解析 d,
+			// 完成回送/计划回送读的是保真后的全字段,不读
+			// 可能缺字段的原始事件。
 			card.Details = mergeSteerTranscript(card.Details, ev.Details)
+			var merged subagentCardDetails
+			if json.Unmarshal([]byte(card.Details), &merged) == nil {
+				merged.Subagent.Final = d.Subagent.Final
+				merged.Subagent.Async = d.Subagent.Async
+				d = merged
+			}
 		}
 		if !d.Subagent.Final {
 			card.State = ToolRunning
@@ -377,13 +386,7 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 		// 结论回送父会话:下一轮 preamble 带给模型(发送确认/
 		// 回滚走 PendingContext 既有机制),用户侧合并汇报走
 		// 收件箱。失败也回送,明示状态不假成功。
-		note := "【后台子代理「" + subagentLabel(card) + "」" +
-			inboxVerbOfStatus(d.Subagent.Status) + "】"
-		if summary != "" {
-			note += "\n" + Clip(summary, 2000)
-		} else if d.Subagent.Error != "" {
-			note += "\n" + Clip(d.Subagent.Error, 500)
-		}
+		note := subagentCompletionNote(m, card, d, summary)
 		if card.State == ToolFailed && robotMainTurn(s, m) {
 			// 派发/子任务失败不下场:下一轮先重试/换档案/
 			// 明示失败汇报,不许主轮自己跑工具补位长任务。
@@ -405,6 +408,95 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 			a.drainQueue(s, eng)
 		}
 	})
+}
+
+// subagentCompletionNote 拼完成汇报的结构化回送(对接审计
+// 批):结论全文+契约条目原文(按 briefRefs 从派发轮契约
+// 取,下一轮是新契约、不带原文主轮无从核对)+预期产出+
+// 子代理计划完成情况+子会话坐标+核对指令。只回摘要时
+// 主轮拿到的是无上下文的一段话,容易只报「已完成」不核对
+// 契约/不衔接下一步(真机 T9:任务弹窗有完整核对,主代理
+// 侧断裂)。失败同样结构化,明示未完成与续派口径。
+func subagentCompletionNote(m *Message, card *ToolCall,
+	d subagentCardDetails, summary string) string {
+	var b strings.Builder
+	b.WriteString("【后台子代理「" + subagentLabel(card) + "」" +
+		inboxVerbOfStatus(d.Subagent.Status) + "·完成汇报】")
+	if d.Subagent.TaskID != "" {
+		b.WriteString("\n任务图节点: " + d.Subagent.TaskID)
+	}
+	if child := subagentChildID(card); child != "" {
+		b.WriteString("\n子会话: " + child +
+			"(需追问/补充时传 childSessionId 续派同一子会话,不要新建重调研)")
+	}
+	if len(d.Subagent.BriefRefs) > 0 {
+		b.WriteString("\n契约条目(本子任务关联,逐项核对):")
+		for _, ref := range d.Subagent.BriefRefs {
+			line := "\n- " + ref
+			if text := briefItemText(m, ref); text != "" {
+				line += "：" + text
+			} else {
+				line += "：(派发轮契约里找不到原文,核对时明示无从对照)"
+			}
+			b.WriteString(line)
+		}
+	}
+	if eo := strings.TrimSpace(d.Subagent.ExpectedOutput); eo != "" {
+		b.WriteString("\n预期产出: " + Clip(eo, 500))
+	}
+	if len(d.Subagent.PlanSteps) > 0 {
+		done := 0
+		for _, st := range d.Subagent.PlanSteps {
+			if st.Status == "completed" {
+				done++
+			}
+		}
+		b.WriteString(fmt.Sprintf("\n子代理计划: %d/%d 步完成", done,
+			len(d.Subagent.PlanSteps)))
+		for _, st := range d.Subagent.PlanSteps {
+			if st.Status != "completed" {
+				b.WriteString("\n- 未完成步: " + Clip(st.Content, 120) +
+					"(" + firstNonEmptyStr(st.Status, "pending") + ")")
+			}
+		}
+	}
+	b.WriteString("\n结论:\n")
+	if summary != "" {
+		b.WriteString(Clip(summary, 4000))
+	} else if d.Subagent.Error != "" {
+		b.WriteString(Clip(d.Subagent.Error, 1000))
+	} else {
+		b.WriteString("(子代理没有产出文本结论,核对时明示无结论可核)")
+	}
+	if card.State == ToolFailed {
+		b.WriteString("\n核对要求: 这是失败/未完成汇报,不要报成完成;" +
+			"向用户明示失败原因与未完成项,决定缩小范围续派同一子会话、" +
+			"换档案重派或等用户拍板。")
+	} else {
+		b.WriteString("\n核对要求: 向用户汇报前先对照上面契约条目与预期产出" +
+			"逐项核对结论(完成/未完成/无证据),结论没覆盖的条目明示未覆盖," +
+			"不要只报「已完成」;还有依赖本结果的下一步就接着派发/续派," +
+			"全部核对完再收尾汇报。")
+	}
+	return b.String()
+}
+
+// briefItemText 从派发轮契约按 id 取条目原文(交付/验收)。
+func briefItemText(m *Message, ref string) string {
+	if m == nil || m.Brief == nil {
+		return ""
+	}
+	for _, it := range m.Brief.Deliverables {
+		if it.ID == ref {
+			return it.Text
+		}
+	}
+	for _, it := range m.Brief.Acceptance {
+		if it.ID == ref {
+			return it.Text
+		}
+	}
+	return ""
 }
 
 // convergeAsyncFinalReport 在异步子代理终态回送时收敛父轮
@@ -571,6 +663,28 @@ func mergeSteerTranscript(oldRaw, newRaw string) string {
 	if json.Unmarshal(m["subagent"], &sub) != nil {
 		return newRaw
 	}
+	// 派发对接字段保真:旧快照(工具结果 details)带
+	// briefRefs/expectedOutput/taskId 等,新快照缺失/为空时
+	// 从旧的补回——旧版 hostmod 进度快照不带这些字段,首个
+	// 快照就会冲掉契约关联(对接审计批,新版已每次透出,
+	// 这里兜存量卡片与混版本)。
+	for _, f := range []string{"briefRefs", "expectedOutput",
+		"taskId", "role", "dependsOn", "joinCondition"} {
+		var oldSub map[string]json.RawMessage
+		if json.Unmarshal([]byte(oldRaw), &struct {
+			Subagent *map[string]json.RawMessage `json:"subagent"`
+		}{Subagent: &oldSub}) == nil && oldSub != nil {
+			if v, ok := oldSub[f]; ok && len(v) > 0 &&
+				string(v) != "null" && string(v) != `""` &&
+				string(v) != "[]" {
+				if cur, ok := sub[f]; !ok || len(cur) == 0 ||
+					string(cur) == "null" || string(cur) == `""` ||
+					string(cur) == "[]" {
+					sub[f] = v
+				}
+			}
+		}
+	}
 	raw, err := json.Marshal(newD.Subagent.Transcript)
 	if err != nil {
 		return newRaw
@@ -693,6 +807,14 @@ func (a *App) asyncSubagentPreamble(s *Session) string {
 			line := "- 「" + subagentLabel(c) + "」后台运行中"
 			if child := subagentChildID(c); child != "" {
 				line += "(子会话 " + child + ")"
+			}
+			if d, ok := subagentDetailsOf(c); ok {
+				if len(d.Subagent.BriefRefs) > 0 {
+					line += " 契约 " + strings.Join(d.Subagent.BriefRefs, "、")
+				}
+				if eo := strings.TrimSpace(d.Subagent.ExpectedOutput); eo != "" {
+					line += " 预期产出: " + Clip(eo, 120)
+				}
 			}
 			lines = append(lines, line)
 		}
@@ -819,6 +941,20 @@ func (a *App) noteSubagentDispatchFailure(s *Session, m *Message, card *ToolCall
 // 第一步先给计划和方向)或 plan_set 步骤,先到者为准。
 // 无计划信号返回 false,不拿进展/结论冒充计划。
 func subagentPlanOf(d subagentCardDetails) (string, bool) {
+	// 计划投影优先:子会话 plan 事件的最新计划全量在
+	// details.planSteps,比 transcript 里猜 plan_set 参数
+	// 可靠(plan_set 工具名/参数形态变了也不断)。
+	if len(d.Subagent.PlanSteps) > 0 {
+		var lines []string
+		for i, st := range d.Subagent.PlanSteps {
+			if text := strings.TrimSpace(st.Content); text != "" {
+				lines = append(lines, fmt.Sprintf("%d. %s", i+1, text))
+			}
+		}
+		if len(lines) > 0 {
+			return Clip(strings.Join(lines, "\n"), 800), true
+		}
+	}
 	for _, e := range d.Subagent.Transcript {
 		switch {
 		case e.Kind == "assistant" && strings.TrimSpace(e.Text) != "":
@@ -876,6 +1012,19 @@ func (a *App) maybeReturnSubagentPlan(s *Session, m *Message,
 	if a.subagentPlanState[key] == subagentPlanReturned {
 		return
 	}
+	// 落盘去重:计划回送状态只在内存,重启后同一计划会再
+	// 回送一遍进 PendingContext;收件箱条目已落盘,据它判
+	// 已回送,不重复注入。
+	inboxKey := fmt.Sprintf("subagent-plan:%d:%d:%s", s.ID, m.ID, card.ID)
+	for _, e := range a.Inbox {
+		if e != nil && e.Key == inboxKey {
+			if a.subagentPlanState == nil {
+				a.subagentPlanState = map[string]int{}
+			}
+			a.subagentPlanState[key] = subagentPlanReturned
+			return
+		}
+	}
 	plan, ok := subagentPlanOf(d)
 	if !ok {
 		return
@@ -886,7 +1035,7 @@ func (a *App) maybeReturnSubagentPlan(s *Session, m *Message,
 	a.subagentPlanState[key] = subagentPlanReturned
 	label := subagentLabel(card)
 	a.recordInbox(InboxEntry{
-		Key:   fmt.Sprintf("subagent-plan:%d:%d:%s", s.ID, m.ID, card.ID),
+		Key:   inboxKey,
 		Kind:  InboxPlan,
 		BotID: a.inboxOwnerBot(s), SessionID: s.ID, Turn: m.ID,
 		ToolID: card.ID, ChildSessionID: subagentChildID(card),
