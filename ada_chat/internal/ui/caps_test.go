@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,17 +114,21 @@ func expandCaps(t *testing.T, tt *hostui.Tester) {
 	clickCapsTab(t, tt, "工具")
 }
 
-// clickCapsTab 点能力抽屉里的一个标签页。按页角色找而不是按文本找，避免和侧栏里的
-// 同名文字（比如「插件」「技能自检」）撞车。
+// clickCapsTab 点能力抽屉里的一个标签页。按页角色+名前缀
+// 找(批8 页签无障碍名带计数,如「工具（85 个工具）」),
+// 避免和侧栏里的同名文字(比如「插件」「技能自检」)撞车。
 func clickCapsTab(t *testing.T, tt *hostui.Tester, label string) {
 	t.Helper()
-	info, ok := tt.AccessByRole(mygoui.RoleTab, label)
-	if !ok {
-		t.Fatalf("找不到能力标签页 %q\n文本: %v", label, tt.Texts())
+	for _, info := range tt.AccessAll() {
+		if info.Role == mygoui.RoleTab &&
+			(info.Name == label || strings.HasPrefix(info.Name, label+"（")) {
+			b := info.Bounds
+			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.Frame()
+			return
+		}
 	}
-	b := info.Bounds
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
-	tt.Frame()
+	t.Fatalf("找不到能力标签页 %q\n文本: %v", label, tt.Texts())
 }
 
 // TestCapsSidebarListsAndCollapses 守住右侧能力栏:工具/插件来自 agent 报告的能力

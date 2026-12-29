@@ -503,6 +503,10 @@ type UI struct {
 	// capsDocSource 记录能力明细里的 README.md / SKILL.md 是否选择「源码查看」；
 	// 没有记录的文档默认用 Markdown 渲染的视图查看。
 	capsDocSource map[string]bool
+	// capsConsentOpen 记录能力页 consent 横幅哪些申请展开了
+	// 明细(键 pluginId+dir,批8);决定本身走
+	// decidePluginConsent,与插件管理页同一真相源。
+	capsConsentOpen map[string]bool
 
 	// pluginTrayUp 是左侧插件抽屉的开合;pluginTrayFocus 是「从抽屉进入插件」时
 	// 在插件列表页高亮的那一行(空串表示不高亮)。

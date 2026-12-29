@@ -100,7 +100,7 @@ func TestCapsDrawerFiltersByHumanPurposeOrIdentifier(t *testing.T) {
 	clickCapsTab(t, tt, "技能")
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("没有匹配的能力") {
+	if !tt.HasText("没有匹配") || !tt.HasText("0 / 2 个技能") {
 		t.Fatalf("当前类目无匹配时应显示空态说明: %v", tt.Texts())
 	}
 	if tt.HasText("GitHub Trending") || tt.HasText("天气查询") {

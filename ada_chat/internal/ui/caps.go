@@ -1,9 +1,15 @@
 package ui
 
-// 检查器能力页签内容(信息架构批2):当前机器人的技能、工具、
-// 该机器人插件与记忆块入口,点任意条目看说明、参数/元数据与
-// 技能正文;panel.right 插件槽同在能力页签。旧能力栏 440
-// 停靠列/覆盖抽屉壳已整删,能力内容只在检查器内出现。
+// 检查器能力页签内容(信息架构批2+检查器深化批8
+// inspector3 能力页):当前机器人可用能力汇总行、consent
+// 待确认横幅、搜索、三分类(技能/工具/插件)计数页签与
+// 计数行、带标签的行清单,点任意条目看说明、参数/元数据
+// 与技能正文;panel.right 插件槽同在能力页签。插件行开关
+// 只改当前机器人三态覆盖、consent 决定与插件管理页共用
+// 同一真相源(pluginRows/setPluginOverride/
+// decidePluginConsent),不另造一套。技能/工具无禁用机制,
+// 不假造开关。旧能力栏 440 停靠列/覆盖抽屉壳已整删,
+// 能力内容只在检查器内出现。
 
 import (
 	"strconv"
@@ -34,8 +40,12 @@ type capsTabSpec struct {
 	count int
 	unit  string
 	items []capItem
-	hint  string
-	empty string
+	// hint 是计数行右文案;empty/emptySub 是空状态标题与
+	// 下一步;footnote 是清单下说明行。
+	hint     string
+	empty    string
+	emptySub string
+	footnote string
 }
 
 // capsCountText 把能力数量翻成标签上的短文本；还没报告时保留「—」。
@@ -55,7 +65,11 @@ func filterCapItems(items []capItem, query string) []capItem {
 	}
 	out := make([]capItem, 0, len(items))
 	for _, it := range items {
-		haystack := strings.ToLower(strings.Join([]string{it.Name, it.Desc, it.DetailKey, it.SkillID, it.SkillScope}, " "))
+		words := []string{it.Name, it.Desc, it.DetailKey, it.SkillID, it.SkillScope, it.PluginID}
+		for _, tag := range it.Tags {
+			words = append(words, tag.Label)
+		}
+		haystack := strings.ToLower(strings.Join(words, " "))
 		matched := true
 		for _, term := range terms {
 			if !strings.Contains(haystack, term) {
@@ -70,10 +84,18 @@ func filterCapItems(items []capItem, query string) []capItem {
 	return out
 }
 
+// capTag 是行内标签(作用域/等级/需确认等);Warn 走琥珀
+// 语义色(需确认),其余中性。
+type capTag struct {
+	Label string
+	Warn  bool
+}
+
 // capItem 是一条能力列表项:点击右侧箭头可查看明细。
 type capItem struct {
 	Name string
 	Desc string
+	Tags []capTag
 	// DetailKey 形如 tool:<name> / skill:<scope>/<id> / plugin:<id>。
 	DetailKey string
 	// 技能条目额外带上 id/作用域与锁定状态,明细行才能提供「锁定」动作。
@@ -81,6 +103,15 @@ type capItem struct {
 	SkillScope string
 	HasMeta    bool
 	Locked     bool
+	// 插件条目:开关只改当前机器人三态覆盖,SwitchOn 是
+	// 折算后的有效启停(overrideState 口径);ConsentPending
+	// 时 Note 明示开启后仍需同意+去确认入口。技能/工具
+	// HasSwitch 恒假,不假造禁用开关。
+	PluginID       string
+	HasSwitch      bool
+	SwitchOn       bool
+	ConsentPending bool
+	Note           string
 }
 
 func (u *UI) findToolCap(bot *app.Bot, name string) (app.CapTool, bool) {
@@ -116,58 +147,196 @@ func nameItems(names []string) []capItem {
 	return out
 }
 
-// toolCapItems 把工具名字与 hello 里附带的说明拼成列表项。
+// toolCapTags 把工具声明标签折成行内标签:只认声明,不按
+// 工具名猜——需确认(confirm/approval/需确认)琥珀标,
+// 工作台(workbench/工作台)中性标;其余标签只在明细里列。
+func toolCapTags(tags []string) []capTag {
+	var out []capTag
+	seen := map[string]bool{}
+	for _, t := range tags {
+		var tag capTag
+		switch strings.ToLower(strings.TrimSpace(t)) {
+		case "confirm", "approval", "需确认":
+			tag = capTag{Label: "需确认", Warn: true}
+		case "workbench", "工作台":
+			tag = capTag{Label: "工作台"}
+		default:
+			continue
+		}
+		if !seen[tag.Label] {
+			seen[tag.Label] = true
+			out = append(out, tag)
+		}
+	}
+	return out
+}
+
+// toolCapDesc 是工具行说明:描述 · 只读/非只读 · 超时 ·
+// 来源。旧 agent 只报名字时不编造任何一段(明细里明示)。
+func toolCapDesc(d app.CapTool, found bool) string {
+	if !found {
+		return ""
+	}
+	parts := make([]string, 0, 4)
+	if d.Summary != "" {
+		parts = append(parts, d.Summary)
+	}
+	if d.ReadOnly {
+		parts = append(parts, "只读")
+	} else {
+		parts = append(parts, "非只读")
+	}
+	if d.TimeoutMs > 0 {
+		parts = append(parts, "超时 "+capTimeoutLabel(d.TimeoutMs))
+	}
+	if d.Source != "" {
+		parts = append(parts, "来源 "+d.Source)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// capTimeoutLabel 把毫秒超时翻成人话(120 秒/2 分钟口径:
+// 整分钟报分钟,其余报秒,不足 1 秒报毫秒)。
+func capTimeoutLabel(ms int64) string {
+	switch {
+	case ms >= 60000 && ms%60000 == 0:
+		return strconv.FormatInt(ms/60000, 10) + " 分钟"
+	case ms >= 1000:
+		return strconv.FormatInt((ms+999)/1000, 10) + " 秒"
+	default:
+		return strconv.FormatInt(ms, 10) + " ms"
+	}
+}
+
+// toolCapItems 把工具名字与 hello 里附带的明细拼成列表项。
 func toolCapItems(bot *app.Bot) []capItem {
 	if bot == nil || bot.Caps == nil {
 		return nil
 	}
+	details := map[string]app.CapTool{}
+	for _, d := range bot.Caps.ToolDetails {
+		details[d.Name] = d
+	}
 	out := make([]capItem, 0, len(bot.Caps.Tools))
 	for _, name := range bot.Caps.Tools {
-		desc := ""
-		for _, d := range bot.Caps.ToolDetails {
-			if d.Name == name {
-				desc = d.Summary
-				break
-			}
-		}
-		out = append(out, capItem{Name: name, Desc: desc, DetailKey: "tool:" + name})
+		d, found := details[name]
+		out = append(out, capItem{
+			Name: name, Desc: toolCapDesc(d, found),
+			Tags: toolCapTags(d.Tags), DetailKey: "tool:" + name,
+		})
 	}
 	return out
 }
 
-// pluginCapItems 把插件名字与 hello 里附带的说明拼成列表项。
-func pluginCapItems(bot *app.Bot) []capItem {
-	if bot == nil || bot.Caps == nil {
+// capsTrustLabel 把插件信任等级翻成人话;未知原样展示不吞。
+func capsTrustLabel(trust string) string {
+	switch trust {
+	case "builtin":
+		return "内置"
+	case "official":
+		return "官方"
+	case "verified":
+		return "已验证"
+	case "third-party":
+		return "第三方"
+	}
+	return trust
+}
+
+// pluginSwitchOverride 是能力页开关拨动后写回的三态覆盖:
+// 开关只表达有效启停,写回时尽量回到跟随全局——全局已开
+// 时拨开=跟随全局,全局已关时拨关=跟随全局,反之才写
+// 仅此机器人开/关。三态本身与插件管理页同一真相源
+// (setPluginOverride),管理页三胶囊可随时改回任意一态。
+func pluginSwitchOverride(globalEnabled, wantOn bool) app.PluginOverride {
+	if wantOn == globalEnabled {
+		return app.OverrideFollow
+	}
+	if wantOn {
+		return app.OverrideOn
+	}
+	return app.OverrideOff
+}
+
+// pluginCapItems 是能力页插件清单:与插件管理页同一份
+// pluginRows 合并表,只留与当前机器人有关的(机器人侧
+// 装配/设了覆盖/有待同意申请),桌面纯 UI 插件不进能力
+// 页。覆盖关掉或待同意未挂载的插件不在 caps 里,也要
+// 列出来才能拨回/去确认。开关有效态认 overrideState。
+func (u *UI) pluginCapItems(bot *app.Bot) []capItem {
+	if bot == nil {
 		return nil
 	}
-	out := make([]capItem, 0, len(bot.Caps.Plugins))
-	for _, id := range bot.Caps.Plugins {
-		name, desc := id, ""
+	rows, rowBot, _ := u.pluginRows()
+	if rowBot == nil || rowBot.ID != bot.ID {
+		return nil
+	}
+	details := map[string]app.CapPlugin{}
+	if bot.Caps != nil {
 		for _, d := range bot.Caps.PluginDetails {
-			if d.ID == id {
-				if d.Name != "" {
-					name = d.Name
-				}
-				desc = d.Description
-				break
-			}
+			details[d.ID] = d
 		}
-		out = append(out, capItem{Name: name, Desc: desc, DetailKey: "plugin:" + id})
+	}
+	var out []capItem
+	for _, r := range rows {
+		if !r.Source.Has(SourceBot) && r.Override == app.OverrideFollow &&
+			r.Consent == nil {
+			continue
+		}
+		d := details[r.ID]
+		it := capItem{
+			Name: r.Name, DetailKey: "plugin:" + r.ID, PluginID: r.ID,
+			HasSwitch:      overrideApplicable(r),
+			SwitchOn:       overrideState(r.Enabled, r.Override).EffectiveEnabled,
+			ConsentPending: r.Consent != nil,
+		}
+		if r.Consent != nil {
+			it.Tags = append(it.Tags, capTag{Label: "需确认", Warn: true})
+		} else {
+			it.Tags = append(it.Tags, capTag{Label: r.Level.Label()})
+		}
+		if d.Trust != "" {
+			it.Tags = append(it.Tags,
+				capTag{Label: "信任：" + capsTrustLabel(d.Trust)})
+		}
+		switch r.Override {
+		case app.OverrideOn:
+			it.Tags = append(it.Tags, capTag{Label: "本机器人覆盖：开"})
+		case app.OverrideOff:
+			it.Tags = append(it.Tags, capTag{Label: "本机器人覆盖：关"})
+		}
+		if !r.Enabled && r.Override == app.OverrideFollow {
+			it.Tags = append(it.Tags, capTag{Label: "全局已停用"})
+		}
+		parts := make([]string, 0, 4)
+		if r.Description != "" {
+			parts = append(parts, r.Description)
+		}
+		if r.Version != "" {
+			parts = append(parts, "v"+strings.TrimPrefix(r.Version, "v"))
+		}
+		if len(d.Tools) > 0 {
+			parts = append(parts, "提供 "+strings.Join(d.Tools, "、")+" 工具")
+		}
+		if r.Consent != nil {
+			parts = append(parts, "权限申请待确认，同意前不挂载")
+			it.Note = "开启后仍需先同意权限申请。"
+		}
+		it.Desc = strings.Join(parts, " · ")
+		out = append(out, it)
 	}
 	return out
 }
 
-// skillItems 把技能包成条目,并把作用域放在说明最前面:
-// 私有技能只在这个机器人身上生效,组技能全组共享,这一点比描述更该先看到。
+// skillItems 把技能包成条目:作用域走标签(机器人私有/
+// 项目工作区/编排共享),说明行是描述 · 来源 · 用过次数
+// (锁定再加已锁定)。技能无启用开关,不带开关。
 func skillItems(skills []app.SkillInfo) []capItem {
 	out := make([]capItem, 0, len(skills))
 	for _, s := range skills {
 		parts := make([]string, 0, 4)
-		switch s.Scope {
-		case app.SkillScopeBot:
-			parts = append(parts, "私有")
-		case app.SkillScopeLeader:
-			parts = append(parts, "编排共享")
+		if s.Description != "" {
+			parts = append(parts, app.Clip(s.Description, 64))
 		}
 		if label := skillOriginLabel(s.Origin); label != "" {
 			parts = append(parts, label)
@@ -175,11 +344,12 @@ func skillItems(skills []app.SkillInfo) []capItem {
 		if s.UsageCount > 0 {
 			parts = append(parts, "用过 "+strconv.Itoa(s.UsageCount)+" 次")
 		}
-		if s.Description != "" {
-			parts = append(parts, app.Clip(s.Description, 48))
+		if s.Locked {
+			parts = append(parts, "已锁定")
 		}
 		out = append(out, capItem{
 			Name: s.Name, Desc: strings.Join(parts, " · "),
+			Tags:      []capTag{{Label: skillScopeLabel(s.Scope)}},
 			DetailKey: "skill:" + s.Scope + "/" + s.ID,
 			SkillID:   s.ID, SkillScope: s.Scope, HasMeta: s.HasMeta, Locked: s.Locked,
 		})
