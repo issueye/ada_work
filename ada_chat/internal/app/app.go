@@ -783,12 +783,6 @@ type App struct {
 	memInjectMu sync.Mutex
 	memInjected map[int]string
 	memStaged   map[int]string
-	// budgetInjectAttempts 记预算分档提示注入尝试(批 E,
-	// key=会话:轮:档:预算):注入失败不永久放弃该档,后续用量
-	// 更新时按退避重试(赵云复核残余批3:无退避时频繁用量
-	// 更新会在通道恢复前烧完封顶次数),次数封顶防通道已死
-	// 时每步都撞一次注入。注入成功认过程行标记落盘。只在内存。
-	budgetInjectAttempts map[string]*budgetInjectAttempt
 	// pendingContinue 记统一继续/断点恢复已派发、等真进展确认
 	// 的入口(赵云复核残余批3,key=新轮 turn):派发返回成功只
 	// 代表 goroutine 已启动,BotStarting 异步初始化仍可能失败
@@ -1678,7 +1672,8 @@ func InstanceKey(b *Bot) string {
 	thinking := strings.TrimSpace(b.Thinking)
 	perm := EffectivePermission(b.Permission)
 	if len(b.Env) == 0 && model == "" && thinking == "" && perm == PermissionWorkspace &&
-		strings.TrimSpace(b.PlannerModel) == "" && strings.TrimSpace(b.ExecutorModel) == "" {
+		strings.TrimSpace(b.PlannerModel) == "" && strings.TrimSpace(b.ExecutorModel) == "" &&
+		b.TurnTokenBudget <= 0 {
 		return base + taskPart
 	}
 	names := make([]string, 0, len(b.Env))
@@ -1695,6 +1690,9 @@ func InstanceKey(b *Bot) string {
 	sb.WriteString("\x00")
 	sb.WriteString("executor=")
 	sb.WriteString(strings.TrimSpace(b.ExecutorModel))
+	sb.WriteString("\x00")
+	sb.WriteString("turnTokenBudget=")
+	sb.WriteString(strconv.Itoa(b.TurnTokenBudget))
 	sb.WriteString("\x00")
 	sb.WriteString("thinking=")
 	sb.WriteString(thinking)

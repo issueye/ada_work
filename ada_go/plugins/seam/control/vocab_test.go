@@ -15,8 +15,8 @@ func TestVocabWellFormed(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	if len(seen) != 7 {
-		t.Fatalf("身份环境变量应为 7 个,得到 %d", len(seen))
+	if len(seen) != 8 {
+		t.Fatalf("身份环境变量应为 8 个(下沉批B 加单轮预算),得到 %d", len(seen))
 	}
 	seen = map[string]bool{}
 	for _, m := range ReverseMethods() {

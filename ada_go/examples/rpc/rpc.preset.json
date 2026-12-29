@@ -15,6 +15,7 @@
     "robot-tool-face",
     "completion-audit",
     "tool-discipline",
+    "turn-budget",
     "llm-replay",
     "plan",
     "seam-host",

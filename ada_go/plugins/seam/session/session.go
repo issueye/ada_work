@@ -127,6 +127,11 @@ type Meta struct {
 	ExecMode string     `json:"execMode,omitempty"`
 	Kind     string     `json:"kind,omitempty"`
 	Brief    *BriefInfo `json:"brief,omitempty"`
+	// TurnTokenBudget 是单轮 token 预算只读投影(下沉批B):宿主
+	// 声明的机器人单轮预算,policy/turn-budget 据此分档软反馈;
+	// 0=不限或未声明(插件再看 env/preset 配置默认)。真相在
+	// 宿主配置,这里只承载投影,不进 kernel contract v1。
+	TurnTokenBudget int `json:"turnTokenBudget,omitempty"`
 }
 
 // BriefInfo 是任务契约的只读投影(批 1):目标/分类/交付/验收/边界/

@@ -124,6 +124,10 @@ type ModeProjection struct {
 	Kind     string
 	// Brief 为契约投影；无契约时 nil。
 	Brief *BriefInfo
+	// TurnTokenBudget 是机器人单轮 token 预算投影(下沉批B):
+	// 0=不限。两种模式都带(预算不分模式),逐轮刷新 agent
+	// Meta 供 policy/turn-budget 分档;真相在 Bot 配置。
+	TurnTokenBudget int
 }
 
 // SessionModeProjection 折算会话级投影：有效模式、类型、最近一轮
@@ -135,6 +139,9 @@ func (a *App) SessionModeProjection(s *Session) ModeProjection {
 		return ModeProjection{}
 	}
 	p := ModeProjection{ExecMode: a.EffectiveExecMode(s), Kind: SessionKindOf(s)}
+	if bot := a.BotByID(s.BotID); bot != nil && bot.TurnTokenBudget > 0 {
+		p.TurnTokenBudget = bot.TurnTokenBudget
+	}
 	if p.ExecMode != ExecModeRobot {
 		// 契约只在机器人模式生成;AGENT 会话不扫消息找 brief
 		// (Publish 每帧折算,长会话全扫是白费)。
@@ -173,9 +180,13 @@ func (a *App) TurnModeProjection(sessionID, turnID int) ModeProjection {
 			if mode == "" {
 				mode = a.EffectiveExecMode(s)
 			}
-			return ModeProjection{
+			p := ModeProjection{
 				ExecMode: mode, Kind: SessionKindOf(s), Brief: BriefInfoOf(m.Brief),
 			}
+			if bot := a.BotByID(s.BotID); bot != nil && bot.TurnTokenBudget > 0 {
+				p.TurnTokenBudget = bot.TurnTokenBudget
+			}
+			return p
 		}
 	}
 	p := a.SessionModeProjection(s)

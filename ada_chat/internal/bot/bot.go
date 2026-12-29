@@ -20,4 +20,8 @@ const (
 	// 执行子任务的模型,空表示跟随 EnvModel。
 	EnvPlannerModel  = control.BotEnvPlannerModel
 	EnvExecutorModel = control.BotEnvExecutorModel
+	// EnvTurnTokenBudget 是单轮 token 预算(下沉批B):十进制
+	// 整数,0=不限;policy/turn-budget 的进程级默认,逐轮
+	// Meta 投影正数时优先。
+	EnvTurnTokenBudget = control.BotEnvTurnTokenBudget
 )

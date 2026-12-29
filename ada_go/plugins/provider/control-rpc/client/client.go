@@ -295,17 +295,17 @@ func (c *Client) Overview(ctx context.Context, botID int) (control.OverviewReply
 // Prompt 发送一轮用户输入(文字 + 可选图片),返回停止原因与用量;
 // 流式内容经 update 事件回调到达。
 func (c *Client) Prompt(ctx context.Context, sessionID, text string, images ...Image) (TurnResult, error) {
-	return c.PromptMode(ctx, sessionID, text, "", "", nil, images...)
+	return c.PromptMode(ctx, sessionID, text, "", "", nil, nil, images...)
 }
 
 // PromptMode 发送一轮并声明本轮模式感知只读投影(批 1):execMode/
-// kind/brief 逐轮刷新 agent 侧会话 Meta,ada:session.current() 在
+// kind/brief/turnTokenBudget 逐轮刷新 agent 侧会话 Meta,ada:session.current() 在
 // 工具调用里读到本轮模式与契约;三者全空=未声明,保留已有投影。
-func (c *Client) PromptMode(ctx context.Context, sessionID, text, execMode, kind string, brief *control.BriefInfo, images ...Image) (TurnResult, error) {
+func (c *Client) PromptMode(ctx context.Context, sessionID, text, execMode, kind string, brief *control.BriefInfo, turnTokenBudget *int, images ...Image) (TurnResult, error) {
 	var res TurnResult
 	if err := c.call(ctx, control.MethodSessionPrompt, control.PromptRequest{
 		SessionID: sessionID, Text: text, Images: images,
-		ExecMode: execMode, Kind: kind, Brief: brief,
+		ExecMode: execMode, Kind: kind, Brief: brief, TurnTokenBudget: turnTokenBudget,
 	}, &res); err != nil {
 		return TurnResult{}, err
 	}
@@ -314,11 +314,11 @@ func (c *Client) PromptMode(ctx context.Context, sessionID, text, execMode, kind
 
 // PromptModeTurn 同 PromptMode,另带宿主轮标识 turnID(批3):
 // agent 侧记为当前轮身份,带 turn 的 Inject 据此核对不串轮。
-func (c *Client) PromptModeTurn(ctx context.Context, sessionID, text, execMode, kind string, brief *control.BriefInfo, turnID string, images ...Image) (TurnResult, error) {
+func (c *Client) PromptModeTurn(ctx context.Context, sessionID, text, execMode, kind string, brief *control.BriefInfo, turnTokenBudget *int, turnID string, images ...Image) (TurnResult, error) {
 	var res TurnResult
 	if err := c.call(ctx, control.MethodSessionPrompt, control.PromptRequest{
 		SessionID: sessionID, Text: text, Images: images,
-		ExecMode: execMode, Kind: kind, Brief: brief, TurnID: turnID,
+		ExecMode: execMode, Kind: kind, Brief: brief, TurnTokenBudget: turnTokenBudget, TurnID: turnID,
 	}, &res); err != nil {
 		return TurnResult{}, err
 	}

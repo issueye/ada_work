@@ -27,6 +27,11 @@ const (
 	BotEnvPermission    = "ADA_BOT_PERMISSION"
 	BotEnvPlannerModel  = "ADA_BOT_PLANNER_MODEL"
 	BotEnvExecutorModel = "ADA_BOT_EXECUTOR_MODEL"
+	// BotEnvTurnTokenBudget 是单轮 token 预算(下沉批B):宿主按
+	// 机器人 TurnTokenBudget 注入十进制整数,0/空=不限。
+	// policy/turn-budget apply 时读一次作进程级默认,会话 Meta
+	// 投影(TurnTokenBudget)正数时优先于它。
+	BotEnvTurnTokenBudget = "ADA_BOT_TURN_TOKEN_BUDGET"
 )
 
 // BotEnvNames 返回身份环境变量全集(稳定顺序,副本)。
@@ -34,6 +39,7 @@ func BotEnvNames() []string {
 	return []string{
 		BotEnvName, BotEnvModel, BotEnvInstruction, BotEnvWorkspace,
 		BotEnvPermission, BotEnvPlannerModel, BotEnvExecutorModel,
+		BotEnvTurnTokenBudget,
 	}
 }
 

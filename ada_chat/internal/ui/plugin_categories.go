@@ -29,6 +29,8 @@ func pluginDisplayName(id, name string) string {
 		return "回合核对"
 	case "tool-discipline":
 		return "工具纪律"
+	case "turn-budget":
+		return "单轮预算"
 	}
 	if name != "" {
 		return name
@@ -84,6 +86,8 @@ func pluginCategoryOf(id string) pluginCategory {
 	case "completion-audit": // 回合完成核对小结(经 turn-finalize 附加)
 		return pluginCategoryDiagnostics
 	case "tool-discipline": // 工具纪律按模式分流注入
+		return pluginCategoryDiagnostics
+	case "turn-budget": // 单轮预算分档软反馈
 		return pluginCategoryDiagnostics
 	default:
 		return pluginCategoryOther
@@ -152,6 +156,8 @@ func pluginDescription(id, detail string) string {
 		return "回合收尾追加完成核对小结:核对改动/已知验证/plan 证据与契约引用,只明示不打回续跑"
 	case "tool-discipline":
 		return "工具纪律按机器人/AGENT/子代理模式分流注入 system 头部,存量旧纪律段自动以现行版为准不双份"
+	case "turn-budget":
+		return "单轮 token 预算软反馈:用量达 80%/100%/200% 分档注入收敛提示,不停轮、不拒绝工具"
 	}
 	return ""
 }

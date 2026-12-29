@@ -162,7 +162,7 @@ export interface ServiceSpec {
  * bridge 白名单只放行这一组给 TS 插件读(process.env),密钥与
  * 路径不可见。写错名字读到 undefined,类型层先拦。
  */
-export type BotEnvName = "ADA_BOT_NAME" | "ADA_BOT_MODEL" | "ADA_BOT_INSTRUCTION" | "ADA_BOT_WORKSPACE" | "ADA_BOT_PERMISSION" | "ADA_BOT_PLANNER_MODEL" | "ADA_BOT_EXECUTOR_MODEL"
+export type BotEnvName = "ADA_BOT_NAME" | "ADA_BOT_MODEL" | "ADA_BOT_INSTRUCTION" | "ADA_BOT_WORKSPACE" | "ADA_BOT_PERMISSION" | "ADA_BOT_PLANNER_MODEL" | "ADA_BOT_EXECUTOR_MODEL" | "ADA_BOT_TURN_TOKEN_BUDGET"
 
 /**
  * 对话模式(seam/control 词表,批 4):robot 机器人/agent AGENT,

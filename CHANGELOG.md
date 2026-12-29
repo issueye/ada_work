@@ -7,6 +7,10 @@
 
 ## 未发布
 
+### 下沉批B：单轮预算与回合记账继续下沉 agent 插件
+
+- **单轮预算下沉为 `policy/turn-budget`（B1）**：原宿主 `cost.go` 的预算口径 preamble 段与 80%/100%/200% 分档注入+退避重试（5s/15s/45s、封顶 4 次）迁新 policy 插件，`agent/usage` 计量、`llm/request` 尾注入（优先级登记 140）并上报「预算」过程行，文案逐字不变；预算配置投影加法字段：会话 Meta/`session.prompt` 的 `turnTokenBudget`（指针区分未声明与显式不限）+ env `ADA_BOT_TURN_TOKEN_BUDGET`（实例键含预算）+ preset 配置兜底，Meta 正数优先。宿主删约 200 行注入逻辑，只留里程碑落盘去重（明示在场将注入/缺失未注入/未知不断言三态）与汇报成本聚合；子代理会话不适用（父轮总量口径），末步跨档不再注入已结束轮、下一轮口径段明示上轮占比。preset 只进 rpc 线，降级登记自声明+宿主种子（order 50）；插件计数 86→87（Go 49→50）。
+
 ### 下沉批A：模型分工/轮内软注入/工具纪律继续下沉 agent 插件
 
 - **模型分工提示并入 `policy/robot-dispatch`（A1）**：原宿主 preamble 的【模型分工】段删除，改由插件读既有 env（`ADA_BOT_PLANNER_MODEL`/`ADA_BOT_EXECUTOR_MODEL`，零新契约）在机器人主轮请求尾注入，文案逐字不变；未配置不注入，关 `injectGuidance` 不连带关分工，消费/收尾豁免轮不注入。降级登记 loss 扩为「快速派发纪律注入、转后台软提醒与模型分工提示」（清单自声明与宿主种子同步），插件缺失时明示失去分工提示、role 选模型不受影响。preset 分档不变（`rpc-release`/`examples/rpc` 已启用 robot-dispatch）。

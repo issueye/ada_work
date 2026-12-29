@@ -99,7 +99,8 @@ func (e *rpcEngine) PromptWithImages(ctx context.Context, sessionID, text string
 	if turn != 0 {
 		turnID = strconv.Itoa(turn)
 	}
-	return e.cli.PromptModeTurn(ctx, sessionID, text, proj.ExecMode, proj.Kind, controlBriefInfo(proj.Brief), turnID, images...)
+	budget := proj.TurnTokenBudget
+	return e.cli.PromptModeTurn(ctx, sessionID, text, proj.ExecMode, proj.Kind, controlBriefInfo(proj.Brief), &budget, turnID, images...)
 }
 
 // controlBriefInfo 把 app 契约投影折成 control 层形状;nil 返回 nil。

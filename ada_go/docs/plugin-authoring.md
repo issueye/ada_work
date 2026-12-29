@@ -309,7 +309,8 @@ export function apply(ctx, config) {
   `AbortSignal`。
 - 环境变量：`process.env` 只暴露 bridge 白名单里的机器人身份变量
   （`ADA_BOT_NAME` / `ADA_BOT_MODEL` / `ADA_BOT_INSTRUCTION` / `ADA_BOT_WORKSPACE` /
-  `ADA_BOT_PERMISSION` / `ADA_BOT_PLANNER_MODEL` / `ADA_BOT_EXECUTOR_MODEL`，
+  `ADA_BOT_PERMISSION` / `ADA_BOT_PLANNER_MODEL` / `ADA_BOT_EXECUTOR_MODEL` /
+  `ADA_BOT_TURN_TOKEN_BUDGET`，
   单源在 `seam/control` 词表，批 4）；`ADA_LLM_API_KEY`、RPC/插件路径等一律不可见，且不可写。
   机器人自定义提示词由 `core/system-prompt`（TS）读取 `ADA_BOT_INSTRUCTION` 注入系统提示。
   需要引用配置里的 `${VAR}` 时用 `ada:env.expand(text)`（如 mcp-client 的 headers/args/env）；

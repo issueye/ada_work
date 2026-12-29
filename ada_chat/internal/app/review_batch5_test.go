@@ -1,6 +1,6 @@
 package app
 
-// 赵云复核残余批5 低残余收尾:预算键子串误认、对账全字段
+// 赵云复核残余批5 低残余收尾:对账全字段
 // 比对、A01 残处、InvalidRefs 总量上限、验证静默漏扫与标记
 // TOCTOU、plan id 重建复用、supersede 自愈、Unicode 视觉伪装
 // 目录名、plan evidence 混入验证折叠。
@@ -11,19 +11,6 @@ import (
 	"strings"
 	"testing"
 )
-
-func TestBudgetHintInjectedNoSubstringFalsePositive(t *testing.T) {
-	s := &Session{Messages: []*Message{{ID: 3, Parts: []Part{
-		{Kind: PartContext, Text: "预算",
-			Detail: budgetInjectText(80, 850, 1000)},
-	}}}}
-	if !budgetHintInjected(s, 3, 80, 1000) {
-		t.Fatal("同预算应认已注入")
-	}
-	if budgetHintInjected(s, 3, 80, 100) {
-		t.Fatal("预算 1000 旧行含「单轮预算 100」子串,改小到 100 不应误认已注入")
-	}
-}
 
 func TestBriefAmendmentsEqualFullContent(t *testing.T) {
 	base := func() *TaskBrief {

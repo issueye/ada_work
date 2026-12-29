@@ -41,6 +41,7 @@ const (
 	RobotToolFacePluginID   = "robot-tool-face"
 	CompletionAuditPluginID = "completion-audit"
 	ToolDisciplinePluginID  = "tool-discipline"
+	TurnBudgetPluginID      = "turn-budget"
 )
 
 // RobotModeDegradationGroup 是机器人模式降级组名:清单
@@ -67,6 +68,7 @@ var RobotPolicyPlugins = []RobotPolicyPlugin{
 	{ID: RobotToolFacePluginID, Group: RobotModeDegradationGroup, Name: "机器人工具面", Loss: "主轮工具面收窄与 declare_short_task 展开", Order: 20},
 	{ID: CompletionAuditPluginID, Group: RobotModeDegradationGroup, Name: "回合核对", Loss: "回合完成核对小结【完成核对】", Order: 30},
 	{ID: ToolDisciplinePluginID, Group: RobotModeDegradationGroup, Name: "工具纪律", Loss: "工具纪律注入(机器人/AGENT 主轮与子代理按模式分流)", Order: 40},
+	{ID: TurnBudgetPluginID, Group: RobotModeDegradationGroup, Name: "单轮预算", Loss: "单轮预算分档软反馈与预算口径注入(80%/100%/200%)", Order: 50},
 }
 
 // IsRobotPolicySeed 报告 id 是否旧组合种子件之一(展示分类
@@ -104,7 +106,7 @@ type RobotPolicyEntry struct {
 // 来源:"caps"=运行中进程实际报告;"preset"=进程未报告,按
 // preset 文件与停用意图预测;"unknown"=无从核对。Entries 是
 // 数据驱动登记表全集(明示顺序);Dispatch/ToolFace/
-// CompletionAudit/ToolDiscipline 是种子件的投影——它们各有专属 preamble
+// CompletionAudit/ToolDiscipline/TurnBudget 是种子件的投影——它们各有专属 preamble
 // 文案,单独留字段,值恒与 Entries 同步(手工构造的旧测试
 // 只填三字段时 Entries 为空,各方法回退种子表折算)。
 type RobotPolicyStatus struct {
@@ -112,6 +114,7 @@ type RobotPolicyStatus struct {
 	ToolFace        RobotPolicyState
 	CompletionAudit RobotPolicyState
 	ToolDiscipline  RobotPolicyState
+	TurnBudget      RobotPolicyState
 	Entries         []RobotPolicyEntry
 	Source          string
 }
@@ -138,6 +141,8 @@ func (s RobotPolicyStatus) legacyStateOf(id string) RobotPolicyState {
 		return s.CompletionAudit
 	case ToolDisciplinePluginID:
 		return s.ToolDiscipline
+	case TurnBudgetPluginID:
+		return s.TurnBudget
 	}
 	return RobotPolicyUnknown
 }
@@ -321,6 +326,8 @@ func (s *RobotPolicyStatus) syncSeedFields() {
 			s.CompletionAudit = e.State
 		case ToolDisciplinePluginID:
 			s.ToolDiscipline = e.State
+		case TurnBudgetPluginID:
+			s.TurnBudget = e.State
 		}
 	}
 }

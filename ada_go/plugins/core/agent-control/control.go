@@ -203,7 +203,10 @@ func (s *Service) create(ctx context.Context, raw json.RawMessage) (json.RawMess
 	}
 	// 模式投影(批 1)随创建落 Meta:ada:session.current() 只读透出,
 	// 宿主未声明时为空不伪造;声明值已枚举校验归一。
-	meta := session.Meta{Title: req.Title, ExecMode: mode, Kind: kind}
+	if req.TurnTokenBudget < 0 {
+		return nil, control.Invalid("turnTokenBudget 不能为负数")
+	}
+	meta := session.Meta{Title: req.Title, ExecMode: mode, Kind: kind, TurnTokenBudget: req.TurnTokenBudget}
 	if req.Cwd != "" {
 		id, err := s.bindWorkspace(ctx, req.Cwd)
 		if err != nil {
@@ -274,6 +277,12 @@ func withModeProjection(sess session.Session, req control.PromptRequest) session
 	meta.ExecMode = req.ExecMode
 	meta.Kind = req.Kind
 	meta.Brief = briefInfoOf(req.Brief).Clipped()
+	// 预算投影指针语义:未声明(nil)保留已有 Meta 值(旧宿主
+	// 只声明模式时不把创建期预算清掉),显式声明(含 0=不限)
+	// 整份以本轮为准不串轮。
+	if req.TurnTokenBudget != nil {
+		meta.TurnTokenBudget = *req.TurnTokenBudget
+	}
 	// 逐轮刷新不能逐轮叠一层包装:已有 metaSession 时直接换它的
 	// meta(Workspace 等既有覆盖已在上面复制的 meta 里)。
 	if wrapped, ok := sess.(*metaSession); ok {
@@ -547,6 +556,9 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	if verr != nil {
 		return nil, verr
 	}
+	if req.TurnTokenBudget != nil && *req.TurnTokenBudget < 0 {
+		return nil, control.Invalid("turnTokenBudget 不能为负数")
+	}
 	req.ExecMode, req.Kind = mode, kind
 	m := s.getOrResume(ctx, req.SessionID)
 	if m == nil {
@@ -579,7 +591,7 @@ func (s *Service) prompt(ctx context.Context, raw json.RawMessage) (json.RawMess
 	// 全缺省(旧宿主/直连客户端)保留已有投影。赋值必须在锁内:
 	// list/load/info/inject/updates 并发读 m.sess,锁外赋值竞态。
 	// 本轮后续一律用锁内快照 sess,不再回读 m.sess。
-	if req.ExecMode != "" || req.Kind != "" || req.Brief != nil {
+	if req.ExecMode != "" || req.Kind != "" || req.Brief != nil || req.TurnTokenBudget != nil {
 		m.sess = withModeProjection(m.sess, req)
 	}
 	sess := m.sess

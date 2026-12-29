@@ -12,7 +12,7 @@ package app
 //     直接拒绝，渲染恒标「· 插件 <id>」，冒充不了宿主段。
 //   - preamble 段：插件先注册声明（段名/顺序带/适用模式），再预先
 //     提交文本（host.preamble.set / preamble.set），宿主在 beginTurn
-//     拼 preamble 时以只读 Turn 摘要取文本，拼在内置 10 段之后。
+//     拼 preamble 时以只读 Turn 摘要取文本，拼在内置 9 段之后。
 //     为什么不是轮次开始同步回调插件：UI 插件的 host.* 服务在
 //     JS loop 上执行且要经 onUI 等 UI 线程，beginTurn 正在 UI 线程
 //     同步回调必然死锁到超时；agent 侧反向通道只有插件→宿主，
@@ -22,7 +22,7 @@ package app
 //
 // 顺序带约束：插件段只能落在内置段全部之后（context 带在前、
 // tail 带最后），插不到契约/验证等判定段之前冒充宿主说明；
-// 内置 10 段顺序不变（turnPreambleSections 注册表不动）。
+// 内置 9 段顺序不变（turnPreambleSections 注册表不动）。
 // 缓存口径（ada_go/docs/prompt-cache.md）：preamble 随本轮用户
 // 消息以 user 角色拼在历史尾部，插件段同口径，永不进 system
 // 头部；易变内容用 tail 带放最后，文本不变时逐字稳定。注入

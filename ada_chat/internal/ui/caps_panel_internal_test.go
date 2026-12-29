@@ -139,13 +139,13 @@ func TestCapsPanelPage(t *testing.T) {
 	// 技能分类(默认):汇总行/横幅/三分类计数/计数行/
 	// 作用域标签/锁定/描述·来源·用过次数/无开关说明行。
 	texts := capsTexts(t, tt,
-		"研究员可用能力 · 技能3 · 工具3 · 插件7",
+		"研究员可用能力 · 技能3 · 工具3 · 插件8",
 		"记忆块 ›", "重新扫描技能", "技能自检",
 		"● 1 项权限申请待确认",
 		"插件 computer_use 申请扩大权限面：能力 exec、界面能力 desktop.takeover。同意前不挂载面板，同一权限面不会重复申请。",
 		"同意并记录", "拒绝", "看申请明细 ›",
 		"同意后需在对话里让机器人再次激活，面板才会挂载。",
-		"技能（3 个技能）", "工具（3 个工具）", "插件（7 个插件）",
+		"技能（3 个技能）", "工具（3 个工具）", "插件（8 个插件）",
 		"3 个技能", "扫描 skills/ 与机器人家目录",
 		"luobo-ppt", "机器人私有",
 		"PPT 生成与美化，scripts 不执行写操作 · 导入 · 用过 3 次",
@@ -218,7 +218,7 @@ func TestCapsPanelPage(t *testing.T) {
 	u.capsTab = 2
 	tt.Frame()
 	texts = capsTexts(t, tt,
-		"7 个插件", "开关只改当前机器人", "机器人模式降级",
+		"8 个插件", "开关只改当前机器人", "机器人模式降级",
 		"ada_index", "全局", "信任：内置",
 		"代码索引与 search_code · v0.4.0 · 提供 search_code 工具",
 		"computer_use", "需确认", "本机器人覆盖：关",
@@ -323,7 +323,7 @@ func TestCapsPanelPage(t *testing.T) {
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	capsTexts(t, tt, "7 个插件", "ada_index", "computer_use",
+	capsTexts(t, tt, "8 个插件", "ada_index", "computer_use",
 		"开关只改当前机器人")
 	shotInternal(t, tt, "caps-panel-320.png")
 

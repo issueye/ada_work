@@ -52,7 +52,7 @@ func TestPluginRowsRobotPolicyAllMissing(t *testing.T) {
 		}
 	}
 	snap := u.pluginListSnapshotOf(rows, bot)
-	for _, want := range []string{"机器人模式降级", "robot-dispatch", "robot-tool-face", "completion-audit", "tool-discipline"} {
+	for _, want := range []string{"机器人模式降级", "robot-dispatch", "robot-tool-face", "completion-audit", "tool-discipline", "turn-budget"} {
 		if !strings.Contains(snap.RobotPolicyNotice, want) {
 			t.Fatalf("降级横幅缺 %q:%s", want, snap.RobotPolicyNotice)
 		}

@@ -1185,7 +1185,8 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 	// 发起的机器人轮次,工具插件同样能经 ada:session.current() 分流。
 	var proj app.ModeProjection
 	_ = g.s.app.OnUI(func() { proj = g.s.app.TurnModeProjection(d.ID, turn) })
-	rep, err := b.cli.PromptMode(ctx, rpcID, promptText, proj.ExecMode, proj.Kind, controlBriefInfo(proj.Brief), req.Images...)
+	budget := proj.TurnTokenBudget
+	rep, err := b.cli.PromptMode(ctx, rpcID, promptText, proj.ExecMode, proj.Kind, controlBriefInfo(proj.Brief), &budget, req.Images...)
 	// 本轮已写进会话落盘历史;桌面 Supervisor 子进程里的同会话快照随之过期,
 	// 失效它的缓存,桌面下次发送时按落盘历史重新恢复,不会丢移动端这一轮,
 	// 也不会两个进程各写一份 seq。

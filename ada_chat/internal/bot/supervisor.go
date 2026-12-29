@@ -436,6 +436,7 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 		EnvPermission+"="+app.EffectivePermission(b.Permission),
 		EnvPlannerModel+"="+strings.TrimSpace(b.PlannerModel),
 		EnvExecutorModel+"="+strings.TrimSpace(b.ExecutorModel),
+		EnvTurnTokenBudget+"="+strconv.Itoa(max(b.TurnTokenBudget, 0)),
 	)
 	if preset := strings.TrimSpace(s.app.Prefs.AgentPreset); preset != "" {
 		env = setEnv(env, "ADA_GO_AGENT_PRESET", preset)

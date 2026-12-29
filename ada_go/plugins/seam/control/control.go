@@ -225,6 +225,11 @@ type CreateRequest struct {
 	// 忽略未知字段,旧宿主不带时投影为空。
 	ExecMode string `json:"execMode,omitempty"`
 	Kind     string `json:"kind,omitempty"`
+	// TurnTokenBudget 是单轮 token 预算投影(下沉批B):正数落
+	// 会话 Meta 供 policy/turn-budget 分档软反馈,0/缺省=不限
+	// (或由 env ADA_BOT_TURN_TOKEN_BUDGET 给进程级默认)。
+	// 旧 agent 忽略未知字段,旧宿主不带时为 0 不伪造。
+	TurnTokenBudget int `json:"turnTokenBudget,omitempty"`
 }
 
 // BriefInfo 是任务契约的只读投影(批 1):形状与限长口径与
@@ -301,6 +306,10 @@ type PromptRequest struct {
 	ExecMode string     `json:"execMode,omitempty"`
 	Kind     string     `json:"kind,omitempty"`
 	Brief    *BriefInfo `json:"brief,omitempty"`
+	// TurnTokenBudget 是本轮单轮 token 预算投影(下沉批B):指针
+	// 区分未声明(nil,保留会话已有 Meta 值)与显式不限(指向
+	// 0,清掉旧预算不串轮);正数逐轮刷新 Meta。负数明示拒绝。
+	TurnTokenBudget *int `json:"turnTokenBudget,omitempty"`
 	// TurnID 是宿主侧本轮标识（赵云复核残余批3）：agent 侧记
 	// 为当前轮身份，带 TurnID 的 session.inject 必须与它相等
 	// 才落盘——注入核对与落盘之间本轮结束、下一轮开始时，

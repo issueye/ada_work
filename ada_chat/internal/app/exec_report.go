@@ -81,6 +81,10 @@ func robotPreambleFor(st RobotPolicyStatus) string {
 		sb.WriteString("工具纪律插件 tool-discipline 未装载/已停用:本轮没有按模式注入的工具纪律," +
 			"靠自觉遵守 plan/验证/证据口径;存量 Instruction 里的旧纪律段仍在系统提示里以原文生效;")
 	}
+	if st.TurnBudget == RobotPolicyMissing {
+		sb.WriteString("单轮预算插件 turn-budget 未装载/已停用:本轮没有预算口径与 80%/100%/200% 分档收敛提示注入," +
+			"靠自觉控制步数与探索范围,接近预算先落盘阶段结论;里程碑仍由宿主记录;")
+	}
 	if st.CompletionAudit == RobotPolicyMissing {
 		sb.WriteString("完成核对插件 completion-audit 未装载/已停用:收尾不会自动附加【完成核对】小结," +
 			"汇报时自己逐项核对改动/验证/未完成,不要假设系统会补;")

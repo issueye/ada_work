@@ -282,7 +282,11 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         "robot-tool-face",
         # 工具纪律按模式分流注入(原角色模板烘焙 Instruction,下沉批A3);
         # 只进 rpc 线:headless agent/workspace 线此前无此纪律,不扩大。
-        "tool-discipline"
+        "tool-discipline",
+        # 单轮预算分档软反馈(原宿主 cost.go,下沉批B);只进 rpc 线:
+        # 预算配置来自桌面机器人 Meta/env,headless 此前无此口径不扩大
+        # (手动 enable + preset turnTokenBudget 配置仍可启用)。
+        "turn-budget"
         # completion-audit 已在 agentBase 全线启用,不在此重复。
     )
     $missingRPC = @($rpcAllow | Where-Object { $_ -notin $ids })
