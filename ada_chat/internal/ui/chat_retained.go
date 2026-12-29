@@ -78,9 +78,13 @@ type messageSnap struct {
 
 	Text       string
 	StreamTail bool
-	Images     []imageSnap
-	Parts      []partSnap
-	Tools      []toolSnap
+	// RouteNote 是用户发送记录投影行的去向标记(已插话
+	// 当前轮/发给子代理「x」·已送达/排队中…),气泡时间
+	// 行旁展示;真 RoleUser 消息为空。
+	RouteNote string
+	Images    []imageSnap
+	Parts     []partSnap
+	Tools     []toolSnap
 
 	ProcessLabel string
 	ProcessTone  int // 0 灰/1 琥珀/2 红
@@ -202,13 +206,29 @@ func (u *UI) prepareTranscript(c *hostui.Context, tk *theme.Tokens) {
 
 // transcriptSnapshotOf 折算消息流快照:只折分页窗口内的行,
 // 流式尾段正文单独返回(走信号,不进快照)。
+//
+// 用户发送记录(sess.UserSent,插话/steer/续聊/排队等不落
+// RoleUser 消息的去向)按 AnchorTurnID 投影成带去向标记
+// 的用户行,排在锚点消息行之后、记录原序;行 ID 用负数
+// (-记录 id)与真消息避碰撞。分页窗口外锚点不投影(展开
+// 更早才出现,不串位到窗口首行);锚点为 0 或锚点消息已
+// 不在会话里(压缩/重新生成/删消息)附尾部,气泡不丢。
 func (u *UI) transcriptSnapshotOf(c *hostui.Context, sess *app.Session) (
 	*transcriptSnapshot, string, bool) {
 	msgs := sess.Messages
 	snap := &transcriptSnapshot{SessionID: sess.ID}
+	view := messageView{UserName: u.App.UserName(), AssistantName: u.assistantName()}
 	if len(msgs) == 0 {
-		snap.Empty = true
-		snap.EmptyTitle, snap.EmptyDesc = u.emptyChatText(sess)
+		if len(sess.UserSent) == 0 {
+			snap.Empty = true
+			snap.EmptyTitle, snap.EmptyDesc = u.emptyChatText(sess)
+			return snap, "", false
+		}
+		for _, rec := range sess.UserSent {
+			if rec.ID > 0 {
+				snap.Rows = append(snap.Rows, u.userSentRowOf(c, view, rec))
+			}
+		}
 		return snap, "", false
 	}
 	window := chatWindowPage
@@ -220,7 +240,18 @@ func (u *UI) transcriptSnapshotOf(c *hostui.Context, sess *app.Session) (
 		start = len(msgs) - window
 	}
 	snap.HiddenEarlier = start
-	view := messageView{UserName: u.App.UserName(), AssistantName: u.assistantName()}
+	allIDs := make(map[int]bool, len(msgs))
+	for _, m := range msgs {
+		if m != nil {
+			allIDs[m.ID] = true
+		}
+	}
+	// tail 记录(锚点 0/孤儿)与锚最新消息的记录同在尾部,
+	// 按记录原序合并,不按分组乱序。
+	lastID := msgs[len(msgs)-1].ID
+	isTail := func(rec app.UserSentRecord) bool {
+		return rec.AnchorTurnID == 0 || !allIDs[rec.AnchorTurnID]
+	}
 	streamText := ""
 	streaming := false
 	for _, m := range msgs[start:] {
@@ -230,8 +261,31 @@ func (u *UI) transcriptSnapshotOf(c *hostui.Context, sess *app.Session) (
 			streamText = tail
 		}
 		snap.Rows = append(snap.Rows, row)
+		for _, rec := range sess.UserSent {
+			if rec.ID > 0 && (rec.AnchorTurnID == m.ID ||
+				(m.ID == lastID && isTail(rec))) {
+				snap.Rows = append(snap.Rows, u.userSentRowOf(c, view, rec))
+			}
+		}
 	}
 	return snap, streamText, streaming
+}
+
+// userSentRowOf 把一条发送记录折成用户气泡行:正文原样、
+// 去向标记进 RouteNote,复制按钮认 Text(同真用户行)。
+func (u *UI) userSentRowOf(c *hostui.Context, view messageView,
+	rec app.UserSentRecord) messageSnap {
+	row := messageSnap{
+		ID: -rec.ID, Mode: "user", Text: rec.Text,
+		RouteNote: rec.Route,
+		UserName:  view.userName(u), AssistantName: view.assistantName(u),
+		TimeLabel: app.RelativeTime(c.Now(), rec.At),
+	}
+	row.Label = row.UserName + ": " + app.Clip(rec.Text, 80)
+	if rec.Route != "" {
+		row.Label += "（" + rec.Route + "）"
+	}
+	return row
 }
 
 func (u *UI) emptyChatText(sess *app.Session) (string, string) {
@@ -706,6 +760,15 @@ func (br *transcriptBridge) userMessageRetained(u *UI, row messageSnap) {
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 						return t.TextSecondary
 					}))
+				// 发送记录投影行去向标记:插话/steer/续聊/
+				// 排队气泡在时间行旁明示去向,不与真消息混淆。
+				if row.RouteNote != "" {
+					ui.Text("· "+row.RouteNote).Style(
+						s.FontSize(fontCaption),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextSecondary
+						}))
+				}
 				if strings.TrimSpace(row.Text) != "" {
 					rkit.IconButton(tk, lucide.Copy(), "复制消息", false, func() {
 						if br.hostCtx != nil {
