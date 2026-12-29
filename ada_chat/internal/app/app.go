@@ -1237,189 +1237,11 @@ func steerMainText(text string) string {
 		"不要让它排队等本轮结束,也不要自己执行长任务。已处理/已派发在正文里一句话明示。)"
 }
 
-// robotTurnBackgroundAfter 是机器人模式主轮自动转后台阈值:
-// 主轮自己跑超过它还没释放会话,就注入转后台指令(见
-// maybeBackgroundRobotTurn)。20 秒即纠正:主轮每轮先探索
-// 6-13 个工具才派发时,60 秒提醒到得太晚。变量供测试缩短。
-var robotTurnBackgroundAfter = 20 * time.Second
-
-// robotTurnBackgroundSteps 是步数软闸:机器人主轮非子代理工具
-// 调用达此数还没释放会话,注入转派发提醒(与时长闸共用两次
-// 上限)。3 步即纠正,与派发前最多 2 个只读工具的过程上限
-// 对齐(第 3 个非子代理工具就是越界信号)。软闸只注入提醒,
-// 不硬停轮、不拒绝工具。变量供测试调。
-var robotTurnBackgroundSteps = 3
-
-// robotDispatchDiscipline 是机器人模式每轮随发送文本带给
-// 模型的快速派发纪律(Jessica 口径:主轮只管任务管理与派
-// 发,不自己执行长任务;派发后子代理先给出计划和方向,主
-// 轮据此回复用户)。挂在 sendToBot:桌面/排队排空/重新
-// 生成同口径,不进 preamble 注册表(三路径 preamble 逐字
-// 一致口径不动),也不占待消费批的确认/回滚语义;
-// 网关(移动端)轮次不经 sendToBot,是已知边界。计划异步
-// 回送机制(释放指令/收件箱计划更新)见 subagent_async.go。
-const robotDispatchDiscipline = "【主会话快速派发纪律】机器人模式主轮只做任务管理与派发,不自己执行长任务:" +
-	"先一两句回复确认;只有简单问答、或一两步能完的短任务才在主轮直接答/做;" +
-	"长任务/多步执行一律用 subagent async=true 派发,不要在主轮长跑探索/执行占着会话。" +
-	"派发前最多 2 个只读工具摸现状,超过即派发;摸不清就把未知写进派发 prompt 让子代理摸," +
-	"探索本身就是子代理的活,不要在主轮把现状摸透了才派发。" +
-	"派发 prompt 自带目标、范围、现状与验收,并要求子代理第一步先给出计划和方向" +
-	"(目标理解、步骤、方向与风险;多步任务先 plan_set)再执行。" +
-	"派发后不要等计划:用一两句向用户说明已派发(任务与预期产出)就结束本轮释放会话," +
-	"不编造计划;计划到达后宿主异步回送(收件箱计划更新+下一轮上下文),完成结论经收件箱/下一轮上下文回送。" +
-	"派发失败不要自己下场补位执行长任务:修正参数重试派发、换档案重派,或明示派发失败与原因后结束本轮。" +
-	"主轮默认工具面只有派发/计划/问答汇报/只读速查,写文件/shell/tool_exec 不在默认面;" +
-	"确属一两步能完的短任务要直做,先调 declare_short_task 声明展开本轮工具面(reason 写清为什么短、还剩几步)再做," +
-	"展开只限本轮、下一轮恢复默认面,界面会明示「本轮已展开直做」与理由;不要借展开在主轮长跑,发现其实是长任务就改派发。" +
-	"主轮非子代理工具达 3 步或运行时长达 20 秒,宿主会注入转派发软提醒(不硬停)。"
-
-// armRobotTurnBackground 在机器人模式一轮派出后挂转后台
-// 定时器:到时该轮仍在生成则注入转后台指令;已结束空操作。
-// 定时器只挂一次/轮(注入成功后由 maybeBackgroundRobotTurn
-// 按上限再挂一次强提醒),不常驻轮询。
-func (a *App) armRobotTurnBackground(s *Session, m *Message) {
-	a.armRobotTurnBackgroundAfter(s, m, robotTurnBackgroundAfter)
-}
-
-// armRobotTurnBackgroundAfter 阈值在挂定时器时捕获:定时器
-// goroutine 与再挂都不再读包级变量(测试改阈值无竞态)。
-func (a *App) armRobotTurnBackgroundAfter(s *Session, m *Message, after time.Duration) {
-	if s == nil || m == nil || s.TaskID != 0 ||
-		NormalizeExecMode(m.ExecMode) != ExecModeRobot {
-		return
-	}
-	if _, ok := a.Engine.(BotTurnContextEngine); !ok {
-		return // 引擎不支持带轮注入时挂了也送不到,不假装会转后台
-	}
-	sessionID, turn := s.ID, m.ID
-	time.AfterFunc(after, func() {
-		a.apply(func() { a.maybeBackgroundRobotTurnAfter(sessionID, turn, after) })
-	})
-}
-
-// maybeBackgroundRobotTurn 是主轮超阈值自动转后台的落点。
-//
-// 机制边界(明示,不假成功):宿主没有把运行中的主轮整体迁
-// 到后台的引擎 API——主轮就是 agent 会话的一轮,Cancel 只会
-// 掐死它,异步子代理派发也只有模型调 subagent async=true
-// 一条路,宿主不能代派新子代理。最接近的真实现是超阈值后
-// 向当前轮注入转后台指令:剩余工作异步派发、简短说明后结
-// 束本轮释放会话,完成结论经信箱主队列/消费轮回
-// 送。释放取决于模型下一步照做;正在跑的单个长工具调用要
-// 等它返回、下一步组上下文时才读到注入。注入失败(引擎不
-// 支持带轮注入等)发通知明示本轮仍在前台,不冒充已转后台。
-// 同一轮最多注入两次(第二次强提醒),过程行「转后台」计数
-// 即去重标记,落盘可回看。
-func (a *App) maybeBackgroundRobotTurn(sessionID, turn int) bool {
-	return a.maybeBackgroundRobotTurnAfter(sessionID, turn, robotTurnBackgroundAfter)
-}
-
-func (a *App) maybeBackgroundRobotTurnAfter(sessionID, turn int, after time.Duration) bool {
-	s := a.SessionByID(sessionID)
-	if s == nil || s.TaskID != 0 || currentTurnID(s) != turn {
-		return false
-	}
-	var m *Message
-	for _, msg := range s.Messages {
-		if msg != nil && msg.ID == turn {
-			m = msg
-		}
-	}
-	if m == nil || NormalizeExecMode(m.ExecMode) != ExecModeRobot {
-		return false
-	}
-	sent := 0
-	for _, part := range m.Parts {
-		if part.Kind == PartContext && part.Text == "转后台" {
-			sent++
-		}
-	}
-	if sent >= 2 {
-		return false
-	}
-	// 点名已跑工具数与已用时长,不给「剩余只是收尾/验证就
-	// 直接收尾」的台阶:要么立即派发,要么明示这是短任务
-	// 直做并说清还剩几步。软注入提醒,不拒绝工具、不停轮。
-	facts := fmt.Sprintf("本轮已跑 %d 个非子代理工具、已用时约 %d 秒",
-		nonSubagentToolCount(m), int(robotTurnElapsed(a, m, after).Round(time.Second)/time.Second))
-	text := "【转后台】" + facts + ",仍未释放会话" +
-		"(步数闸 3 步/时长闸 20 秒):主轮只管任务管理与派发、不自己执行长任务," +
-		"下一步立即把剩余工作用 subagent async=true 异步派发(已派发的不要重复派发)," +
-		"派发 prompt 须自带目标、范围、现状与验收(子代理看不到本轮未落盘上下文)," +
-		"并要求子代理先给出计划和方向再执行;派发后不要等计划,说明已派发就结束本轮释放会话," +
-		"计划异步回送不编造,不要继续在主轮探索/执行。" +
-		"只有确属一两步能完的短任务才可不派发,但必须先调 declare_short_task 声明「短任务直做」展开本轮工具面并说清还剩几步," +
-		"不得以收尾/验证为由继续在主轮跑工具。完成结论会经收件箱/下一轮上下文回送。"
-	if sent == 1 {
-		text = "【转后台 · 再次提醒】" + facts + ",仍未释放会话:不要再调用探索/执行工具," +
-			"立即把剩余工作 subagent async=true 异步派发(已派发勿重复)并结束本轮;" +
-			"确属短任务直做的先调 declare_short_task 声明展开并说清剩余步数;实在无法派发就在正文里明示阻塞原因后结束本轮," +
-			"不要继续占着会话长跑。"
-	}
-	key := fmt.Sprintf("background:%d:%d:%d", sessionID, turn, sent+1)
-	if err := a.InsertContextForTurn(sessionID, turn, text, "转后台", key); err != nil {
-		a.BotNotice(s.BotID, "自动转后台未送达",
-			"本轮超阈值但注入失败("+err.Error()+"),仍在前台运行;可插话调整或停止本轮。", "warning")
-		return false
-	}
-	// 模型没照做仍占会话时再提醒一次(上限两次,见上)。
-	a.armRobotTurnBackgroundAfter(s, m, after)
-	return true
-}
-
-// nonSubagentToolCount 数本轮非子代理工具调用:派发本身是
-// 期望动作不计数,步数闸与转后台提醒点名共用同一口径。
-func nonSubagentToolCount(m *Message) int {
-	n := 0
-	if m == nil {
-		return 0
-	}
-	for _, c := range m.Tools {
-		// 派发与声明展开都是期望动作,不计步数闸。
-		if c != nil && !strings.EqualFold(c.Name, "subagent") &&
-			!strings.EqualFold(c.Name, DeclareShortTaskTool) {
-			n++
-		}
-	}
-	return n
-}
-
-// robotTurnElapsed 是本轮已用时长:按消息起始时刻现算;旧
-// 记录/夹具没有起始时刻时退回阈值 after(至少已跑满阈值),
-// 不编造更精确的数字。
-func robotTurnElapsed(a *App, m *Message, after time.Duration) time.Duration {
-	if m != nil && !m.At.IsZero() {
-		if d := a.now().Sub(m.At); d > 0 {
-			return d
-		}
-		return 0
-	}
-	return after
-}
-
-// maybeBackgroundRobotTurnBySteps 是步数软闸落点:机器人主轮
-// 非子代理工具调用数达阈值(第二次提醒达两倍)仍未释放会话,
-// 注入转派发提醒。子代理派发本身不计数——派发正是期望动作。
-// 只提醒不硬停:不取消轮次、不拒绝后续工具。
-func (a *App) maybeBackgroundRobotTurnBySteps(s *Session, m *Message) bool {
-	if s == nil || m == nil || !m.Streaming ||
-		NormalizeExecMode(m.ExecMode) != ExecModeRobot {
-		return false
-	}
-	if _, ok := a.Engine.(BotTurnContextEngine); !ok {
-		return false
-	}
-	steps, sent := nonSubagentToolCount(m), 0
-	for _, part := range m.Parts {
-		if part.Kind == PartContext && part.Text == "转后台" {
-			sent++
-		}
-	}
-	if steps < robotTurnBackgroundSteps*(sent+1) {
-		return false
-	}
-	return a.maybeBackgroundRobotTurn(s.ID, m.ID)
-}
+// 机器人模式主轮快速派发纪律与「步数/时长」转后台软闸已下沉到 agent 层策略
+// 插件 policy/robot-dispatch(见 ada_go/docs/policy-robot-dispatch.md):
+// 桌面/移动端网关/直连 RPC 轮次在 llm/request 统一注入,不再由宿主 sendToBot
+// 拼发送文本、挂定时器或在工具回调里 session/inject。软提醒经 context/injected
+// 上报后由 NoteAgentContext 落成「上下文注入 · 转后台」过程行。
 
 // Enqueue 把一条用户消息排进当前会话的待发送队列(不立刻
 // 交给机器人),并落「排队中」发送记录:主对话区立即有
@@ -1748,19 +1570,10 @@ func (a *App) stopTurnWith(s *Session, cancelEngine, release bool) bool {
 // 启动与发送都走 turn_lifecycle.go 的统一生命周期,路径差异只在
 // opts(桌面/重新生成/续跑恢复)。
 func (a *App) sendToBot(s *Session, text string, images []ImageAttachment, opts turnStartOptions) error {
+	// 派发纪律由 agent 层 policy/robot-dispatch 按本轮模式投影注入,这里
+	// 原样发送用户文本;模式契约/先回复/preamble 仍走统一 beginTurn。
 	ctx := a.beginTurn(s, text, opts)
-	if NormalizeExecMode(ctx.Message.ExecMode) == ExecModeRobot {
-		// 快速派发纪律只进模型看到的发送文本,不改用户消息
-		// 记录与契约目标(beginTurn 已按原话建契约)。
-		ctx.Text = text + "\n\n" + robotDispatchDiscipline
-	}
-	if err := a.dispatchTurn(ctx, images); err != nil {
-		return err
-	}
-	// 机器人模式主轮超阈值自动转后台(注入派发指令释放会话,
-	// 边界见 maybeBackgroundRobotTurn);派出成功才挂定时器。
-	a.armRobotTurnBackground(s, ctx.Message)
-	return nil
+	return a.dispatchTurn(ctx, images)
 }
 
 // Regenerate 丢掉最后一条回复，按同一个问题再问一次机器人。
@@ -2750,9 +2563,8 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 			}
 		}
 		a.WakeMailboxConsumers()
-		// 步数软闸:机器人主轮自己跑太多步还没派发/释放,
-		// 注入转派发提醒(不硬停,见 maybeBackgroundRobotTurn)。
-		a.maybeBackgroundRobotTurnBySteps(s, m)
+		// 转后台步数软闸由 agent 层 policy/robot-dispatch 统一观察工具结果执行,
+		// 宿主此处不再重复 session/inject。
 		// 接管清理:主轮派发后又自己跑写工具,取消同轮子代理。
 		a.maybeCancelTakenOverSubagents(s, m, call)
 	})

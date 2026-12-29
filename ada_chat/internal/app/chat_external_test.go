@@ -37,9 +37,9 @@ func TestSendChatMessageCreatesSessionAndReadsReply(t *testing.T) {
 	if res.SessionID == 0 || res.BotName != "小橘" || res.Queued {
 		t.Fatalf("发送结果不符: %+v", res)
 	}
-	// 机器人主会话发送文本 = 去首尾空白的原话 + 快速派发纪律。
-	if len(eng.sends) != 1 || !strings.HasPrefix(eng.sends[0], "你好呀\n\n【主会话快速派发纪律】") {
-		t.Fatalf("应把去掉首尾空白的文本(带派发纪律)交给引擎: %v", eng.sends)
+	// 机器人主会话发送文本 = 去首尾空白的原话(快速派发纪律由 agent 插件注入,不再拼尾)。
+	if len(eng.sends) != 1 || eng.sends[0] != "你好呀" {
+		t.Fatalf("应把去掉首尾空白的原话交给引擎(不拼纪律): %v", eng.sends)
 	}
 	s := a.SessionByID(res.SessionID)
 	if s == nil || s.BotID != 7 || len(s.Messages) != 2 {

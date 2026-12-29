@@ -76,7 +76,10 @@
 
 ## 机器人主轮工具面收窄（C）
 
-暴露裁剪之上还有一层**模式面**：机器人模式主轮（主会话与旁聊，
+模式面由独立策略插件 `policy/robot-tool-face` 实现（契约见
+[policy-robot-tool-face.md](policy-robot-tool-face.md)，原先硬编码在
+`core/agent-loop` 内的逻辑已抽离）：启用该插件且宿主声明了机器人模式时，
+机器人模式主轮（主会话与旁聊，
 按会话模式投影判定）默认工具面只含派发类（`subagent` 等）、
 计划/契约类（`plan_*`、`brief_amend`）、问答汇报类
 （`ask_user`/`confirm`/`notify_user`）与只读速查类（声明
@@ -89,8 +92,8 @@
 `readOnly` 同口径）。`background_wait` 虽声明只读，但等待占
 主轮会话，明示只进展开面。
 
-展开机制：默认面首位多一个合成工具 `declare_short_task`，
-模型声明短任务并给出理由，调用即展开**本轮**工具面（下一步
+展开机制：默认面首位多一个 `declare_short_task` 工具（注册在工具表、
+schema 由插件统一置入），模型声明短任务并给出理由，调用即展开**本轮**工具面（下一步
 起 compact 口径全集，含 `tool_exec`）；宿主不审批、不拒绝、
 不停轮，理由为空也展开。展开状态只活在本轮，下一轮恢复
 默认面。AGENT 模式、子代理、编排托管任务会话不收窄，面
@@ -104,6 +107,16 @@
 （`declare_short_task` 在面、`tool_exec` 不在面）不注入，
 含冻结版——面外工具是故意收窄，索引指引借道会绕过声明展开；
 展开后恢复注入。
+
+## 机器人主轮快速派发与转后台软闸
+
+主轮的快速派发纪律（先回复、长任务 `subagent async=true`、派发前最多 2 个只读工具、
+不等计划先释放会话、短任务先 `declare_short_task` 展开）与「3 步 / 20 秒」转后台
+软提醒由独立策略插件 `policy/robot-dispatch` 在 agent 层统一执行，契约见
+[policy-robot-dispatch.md](policy-robot-dispatch.md)。宿主不再把纪律拼进发送文本，
+也不再挂桌面定时器——桌面、移动端网关与直连 RPC 路径同一口径。软闸只向请求尾部
+注入提醒并经 `control/update`（`context/injected`，来源 `转后台`）上报界面，不停轮、
+不拒绝工具，也不改变本节工具面收窄与展开规则。
 
 ## 界面上能看到什么
 

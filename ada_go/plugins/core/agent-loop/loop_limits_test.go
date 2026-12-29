@@ -37,6 +37,8 @@ func mountLoop(t *testing.T, loopCfg map[string]any, steps []replay.Step) (*agen
 		loopCfg["model"] = "replay"
 	}
 	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "agent-loop", loopCfg)
+	// 完成核对小结抽离为 policy/completion-audit 后，原循环测试经显式挂载插件保持同口径。
+	kernaltest.MountByIDReady(t, ctx, app, builtins.Plugins(), "completion-audit", nil)
 	return kernaltest.Service[*agentloop.Agent](t, app, "agent"), app
 }
 

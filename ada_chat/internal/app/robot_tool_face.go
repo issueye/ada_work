@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// DeclareShortTaskTool 是声明展开工具名,与 agent-loop 的
-// 合成工具同名(宿主不 import agent 实现,只认线形状)。
+// DeclareShortTaskTool 是声明展开工具名,与 agent 插件
+// policy/robot-tool-face 注册的展开工具同名(宿主只认线形状)。
 const DeclareShortTaskTool = "declare_short_task"
 
 // ExpandedDirectOf 报告本轮是否已声明展开直做及声明理由:

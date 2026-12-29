@@ -1,10 +1,10 @@
-package agentloop
+package robottoolface
 
-// 机器人主轮工具面收窄(C)归类守卫:默认面含派发/计划/
-// 问答/只读速查,不含写/shell/tool_exec;插件工具按语义
-// 声明归类,无只读声明默认只进展开面。
+// 归类与声明口径单元守卫：从原 agent-loop/robot_tool_face_internal_test.go 迁移，
+// 额外守注册用宽松 schema 不因空理由拒绝执行。
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -21,7 +21,6 @@ func TestRobotToolClassDefaultFace(t *testing.T) {
 		tool tools.ToolInfo
 		want bool
 	}{
-		// 派发/计划/问答:非只读也进默认面(主轮本职)。
 		{faceTool("subagent", false), true},
 		{faceTool("bot_task_assign", false), true},
 		{faceTool("plan_set", false), true},
@@ -30,7 +29,6 @@ func TestRobotToolClassDefaultFace(t *testing.T) {
 		{faceTool("ask_user", false), true},
 		{faceTool("confirm", false), true},
 		{faceTool("notify_user", false), true},
-		// 只读速查:声明只读进默认面。
 		{faceTool("read_file", true), true},
 		{faceTool("list_dir", true), true},
 		{faceTool("search_files", true), true},
@@ -38,15 +36,12 @@ func TestRobotToolClassDefaultFace(t *testing.T) {
 		{faceTool("tool_find", true), true},
 		{faceTool("memory_search", true), true},
 		{faceTool("plugin_readonly_lookup", true), true},
-		// 写/shell/借道入口:不进默认面。
 		{faceTool("write_file", false, tools.TagWrite), false},
 		{faceTool("edit_file", false, tools.TagWrite), false},
 		{faceTool("run_shell", false), false},
 		{faceTool("tool_exec", false), false},
 		{faceTool("background_run", false), false},
 		{faceTool("background_wait", true), false},
-		// 插件工具按声明归类:语义类 tag 进面,副作用 tag
-		// 与无声明不进面;矛盾声明保守不进面。
 		{faceTool("plugin_dispatch", false, "dispatch"), true},
 		{faceTool("plugin_plan", false, "plan"), true},
 		{faceTool("plugin_writer", true, tools.TagWrite), false},
@@ -62,7 +57,7 @@ func TestRobotToolClassDefaultFace(t *testing.T) {
 	}
 }
 
-func TestRobotFaceForModes(t *testing.T) {
+func TestNarrowedMetaModes(t *testing.T) {
 	cases := []struct {
 		meta session.Meta
 		want bool
@@ -80,25 +75,38 @@ func TestRobotFaceForModes(t *testing.T) {
 		{session.Meta{}, false},
 	}
 	for _, c := range cases {
-		if got := robotFaceFor(&fakeSession{meta: c.meta}).narrowed; got != c.want {
+		if got := narrowedMeta(c.meta); got != c.want {
 			t.Errorf("meta %+v 收窄=%v,期望 %v", c.meta, got, c.want)
 		}
 	}
 }
 
-func TestDeclareShortTaskAlwaysExpands(t *testing.T) {
-	face := robotToolFace{narrowed: true}
-	res := face.declare([]byte(`{"reason":"改一行配置,还剩 2 步","remainingSteps":2}`))
-	if !face.expanded || face.reason != "改一行配置,还剩 2 步" {
-		t.Fatalf("声明后应展开并记理由:%+v", face)
+func TestDeclareResultAndPermissiveSchema(t *testing.T) {
+	sch := permissiveDeclareSchema()
+	if sch == nil {
+		t.Fatal("宽松执行 schema 解析失败")
 	}
-	if res.Status != tools.StatusOK || !strings.Contains(res.Content[0].Text, "已展开本轮工具面") {
-		t.Fatalf("声明结果应明示展开:%+v", res)
+	for _, raw := range []string{`{"reason":"改一行配置,还剩 2 步","remainingSteps":2}`, `{}`, `{"reason":""}`} {
+		var v any
+		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+			t.Fatal(err)
+		}
+		if err := sch.Validate(v); err != nil {
+			t.Fatalf("宽松 schema 不应拒绝参数 %s: %v", raw, err)
+		}
+		res := declareResult([]byte(raw))
+		if res.Status != tools.StatusOK || !strings.Contains(res.Content[0].Text, "已展开本轮工具面") {
+			t.Fatalf("声明应返回展开结果: %+v", res)
+		}
+		if strings.Contains(raw, "改一行配置") && !strings.Contains(res.Content[0].Text, "声明理由:改一行配置,还剩 2 步。") {
+			t.Fatalf("应带声明理由: %s", res.Content[0].Text)
+		}
+		if !strings.Contains(raw, "改一行配置") && !strings.Contains(res.Content[0].Text, "声明理由未填") {
+			t.Fatalf("空理由应明示未填: %s", res.Content[0].Text)
+		}
 	}
-	// 理由为空/参数坏形状也展开(宿主不拒绝),只明示未填。
-	face2 := robotToolFace{narrowed: true}
-	res2 := face2.declare([]byte(`not-json`))
-	if !face2.expanded || !strings.Contains(res2.Content[0].Text, "理由未填") {
-		t.Fatalf("空理由也应展开并明示:%+v %+v", face2, res2)
+	// 非 JSON 文本也兜底按空理由返回结果(纯函数不崩)。
+	if res := declareResult([]byte(`not-json`)); res.Status != tools.StatusOK || !strings.Contains(res.Content[0].Text, "声明理由未填") {
+		t.Fatalf("坏形状应仍按空理由展开: %+v", res)
 	}
 }

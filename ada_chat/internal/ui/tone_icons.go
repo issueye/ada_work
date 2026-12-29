@@ -23,6 +23,9 @@ var pluginGlyphs = map[string]*ui.SVG{
 	"process-manager":  lucide.CPU(),
 	"index-panel":      lucide.FolderSearch(),
 	"reasoning-budget": lucide.Eye(),
+	"robot-dispatch":   lucide.Split(),
+	"robot-tool-face":  lucide.Layers(),
+	"completion-audit": lucide.ListChecks(),
 	"rpc-link":         lucide.Smartphone(),
 	"pet-buddy":        lucide.Cat(),
 }

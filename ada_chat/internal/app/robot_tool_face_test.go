@@ -1,8 +1,9 @@
 package app
 
 // 机器人主轮工具面收窄(C)宿主守卫:展开状态投影可见
-// (理由/剩余步数/未填明示/重复声明以后到为准)、纪律
-// 三处同步新工具面与声明展开方式、步数闸不数声明工具。
+// (理由/剩余步数/未填明示/重复声明以后到为准)、契约 preamble
+// 与工具纪律同步新工具面与声明展开方式(发送文本纪律与步数闸
+// 已下沉 agent 插件 policy/robot-dispatch)。
 
 import (
 	"strings"
@@ -51,9 +52,8 @@ func TestExpandedDirectProjection(t *testing.T) {
 // 本轮与界面明示。
 func TestRobotDisciplineToolFace(t *testing.T) {
 	for name, text := range map[string]string{
-		"robotDispatchDiscipline": robotDispatchDiscipline,
-		"robotPreamble":           robotPreamble,
-		"toolDiscipline":          toolDiscipline,
+		"robotPreamble":  robotPreamble,
+		"toolDiscipline": toolDiscipline,
 	} {
 		for _, want := range []string{
 			"默认工具面只有派发/计划/问答汇报/只读速查",
@@ -66,16 +66,5 @@ func TestRobotDisciplineToolFace(t *testing.T) {
 				t.Fatalf("%s 缺工具面要点 %q", name, want)
 			}
 		}
-	}
-}
-
-// 步数软闸不数声明展开(期望动作与派发同口径)。
-func TestStepGateIgnoresDeclareShortTask(t *testing.T) {
-	m := &Message{Tools: []*ToolCall{
-		{Name: "read_file"}, {Name: "read_file"},
-		{Name: DeclareShortTaskTool}, {Name: "subagent"},
-	}}
-	if got := nonSubagentToolCount(m); got != 2 {
-		t.Fatalf("声明与派发不计步数闸,期望 2 实际 %d", got)
 	}
 }

@@ -208,11 +208,8 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 
 	res := TurnResult{TurnID: turn.ID, Model: model.ID, ContextWindow: model.ContextWindow}
 	// 正常结束由模型停止调用工具、Terminate、取消/报错负责；不设调用次数/累计 Token 上限。
-	// 每轮只新建本回合记账(成败/写入/验证,供完成核对与快照),不熔断、不打回。
+	// 每轮只新建本回合记账(成败/写入,供换策略提示与到限/空正文续跑快照),不熔断、不打回。
 	tracker := newTurnTracker()
-	// 机器人主轮工具面(C):每轮新建面状态,声明展开只活
-	// 本轮;下一轮 run() 重建即恢复默认面,不落盘不串轮。
-	face := robotFaceFor(sess)
 	for step := 1; ; step++ {
 		if opts.MaxSteps > 0 && step > opts.MaxSteps {
 			// 批 W 步数硬限:到限带阶段小结 abort,不无限探索。
@@ -255,7 +252,7 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 
 		req := llm.Request{
 			Model: model.ID, Messages: a.render(sess),
-			Tools: a.toolSchemas(ctx, face), SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID,
+			Tools: a.toolSchemas(ctx), SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID,
 			MaxTokens: a.conf.MaxTokens,
 		}
 		req.Messages = append([]llm.Message{{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: asm.Text}}}}, req.Messages...)
@@ -331,17 +328,16 @@ func (a *Agent) run(ctx context.Context, sess session.Session, userText string, 
 			}); err != nil {
 				return TurnResult{}, err
 			}
-			// 完成核对只明示不打回:差距写进小结,未完成由用户决定继续与否。
-			gaps := completionGaps(sess, tracker, res.Text)
 			if strings.TrimSpace(res.Text) == "" {
-				// 无正文不冒充完成:明示未完成并带续跑快照收尾。
+				// 无正文不冒充成功:【未完成】 前缀是 subagent-local 转失败的跨模块契约
+				// 信号,保留在循环内;具体完成核对小结由 policy/completion-audit 经
+				// finish 的 EventTurnFinalize waterfall 追加。
 				res.Text = "【未完成】本轮无正文产出(只有思考或流被截断),任务未完成。" + tracker.snapshot(sess)
 			}
-			res.Text += completionSummary(sess, tracker, gaps)
 			return a.finish(ctx, sess, turn, res, userText)
 		}
 
-		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res, tracker, &face)
+		count, terminated, err := a.runTools(ctx, sess, turn, stepID, resp.ToolCalls, &res, tracker)
 		if err != nil {
 			return TurnResult{}, err
 		}
@@ -367,7 +363,7 @@ type toolOutcome struct {
 // runTools 先按调用顺序写 tool/call,再并发执行,最后仍按调用顺序写 tool/result。
 //
 // 事件顺序固定,模型看到的结果顺序与 tool_calls 顺序一致;并发只发生在执行阶段。
-func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult, tracker *turnTracker, face *robotToolFace) (int, bool, error) {
+func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session.TurnInfo, stepID string, calls []llm.ToolCall, res *TurnResult, tracker *turnTracker) (int, bool, error) {
 	infos := make([]tools.CallInfo, len(calls))
 	origin := originOf(sess)
 	for i, call := range calls {
@@ -376,12 +372,6 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		// 验证标来源、非只读保守记副作用;未注册工具快照为空/
 		// 未知,宿主按内置默认兜底不猜。
 		tags, readOnly, source := a.tools.SnapshotOf(call.Name)
-		if face != nil && face.narrowed && call.Name == declareShortTaskTool {
-			// 合成声明工具不在注册表:快照由宿主明示(只读、
-			// 来源 agent-loop),宿主据名字+参数投影展开状态。
-			ro := true
-			readOnly, source = &ro, "core/agent-loop"
-		}
 		infos[i] = tools.CallInfo{
 			ID: call.ID, Name: call.Name, Args: call.Args,
 			SessionID: sess.ID(), TurnID: turn.ID, StepID: stepID, Origin: origin,
@@ -400,24 +390,11 @@ func (a *Agent) runTools(ctx context.Context, sess session.Session, turn session
 		limit = DefaultMaxParallelTools
 	}
 	outcomes := make([]toolOutcome, len(calls))
-	// 声明展开同步处理(不进并发池):它改的是本轮面状态,
-	// 同一步内多个声明按调用顺序幂等更新理由,下一步请求
-	// 才带展开后的全集;同一步已发出的其它调用照常执行,
-	// 宿主不拒绝、不停轮。
-	declared := make([]bool, len(calls))
-	for i := range infos {
-		if face != nil && face.narrowed && infos[i].Name == declareShortTaskTool {
-			declared[i] = true
-			outcomes[i].call = infos[i]
-			outcomes[i].result = face.declare(infos[i].Args)
-		}
-	}
+	// 所有工具(含 policy/robot-tool-face 注册的 declare_short_task)统一经
+	// 注册表并发执行;工具面收窄/展开只改后续请求的 schema 列表,不在此特判。
 	sem := make(chan struct{}, limit)
 	var wg sync.WaitGroup
 	for i := range infos {
-		if declared[i] {
-			continue
-		}
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -552,6 +529,17 @@ func (a *Agent) compactedTo(sess session.Session) uint64 {
 }
 
 func (a *Agent) finish(ctx context.Context, sess session.Session, turn session.TurnInfo, res TurnResult, userText string) (TurnResult, error) {
+	// 收尾小结扩展点(policy/completion-audit 等):只改返回文本不改回合结局。
+	// waterfall 失败只记 warn 并保留原文本,不把已完成的轮次变成失败;
+	// 只采纳 Text 字段,Usage/Steps 等记账数字始终以循环账本为准。
+	if a.bus != nil {
+		in, _ := seamResult(res, nil)
+		if v, err := a.bus.Waterfall(ctx, seamagent.EventTurnFinalize, &in); err != nil {
+			a.bus.Log().Warn("agent/turn-finalize waterfall 失败,保留原收尾文本", "err", err)
+		} else if out, ok := v.(*seamagent.Result); ok && out != nil {
+			res.Text = out.Text
+		}
+	}
 	turn.State = session.TurnDone
 	if _, err := sess.Append(session.Event{
 		Type: session.TypeTurnEnd, TurnID: turn.ID,
@@ -642,11 +630,10 @@ func (a *Agent) model(ctx context.Context, override string) (llm.ModelInfo, erro
 	return llm.ModelInfo{}, fmt.Errorf("agent-loop: 没有任何模型")
 }
 
-// toolSchemas 组装本步请求的工具面:先 compact 裁剪
-// (暴露名单),机器人收窄面未展开时再按归类裁到默认面;
-// 展开后给 compact 口径的全集。声明工具恒在收窄面首位
-// (默认与展开后都在),位置与集合跨轮稳定保前缀缓存。
-func (a *Agent) toolSchemas(ctx context.Context, face robotToolFace) []llm.ToolSchema {
+// toolSchemas 组装本步基础请求工具面(注册表 List + compact 暴露名单裁剪)。
+// 机器人模式等模式面收窄由 policy/robot-tool-face 在 llm/request waterfall
+// 里改写 req.Tools,循环本身不内置模式业务。
+func (a *Agent) toolSchemas(ctx context.Context) []llm.ToolSchema {
 	list, err := a.tools.List(ctx)
 	if err != nil {
 		return nil
@@ -654,13 +641,7 @@ func (a *Agent) toolSchemas(ctx context.Context, face robotToolFace) []llm.ToolS
 	if a.conf.Compact {
 		list = compactTools(list, a.conf.ToolsExpose)
 	}
-	if face.narrowed && !face.expanded {
-		list = robotDefaultTools(list)
-	}
-	out := make([]llm.ToolSchema, 0, len(list)+1)
-	if face.narrowed {
-		out = append(out, declareShortTaskSchema())
-	}
+	out := make([]llm.ToolSchema, 0, len(list))
 	for _, t := range list {
 		s := llm.ToolSchema{Name: t.Name, Description: t.Summary}
 		if t.Input != nil {

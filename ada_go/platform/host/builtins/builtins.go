@@ -14,12 +14,15 @@ import (
 	approvalgate "github.com/issueye/ada_go_v2/plugins/policy/approval-gate"
 	auditlog "github.com/issueye/ada_go_v2/plugins/policy/audit-log"
 	capsgate "github.com/issueye/ada_go_v2/plugins/policy/caps-gate"
+	completionaudit "github.com/issueye/ada_go_v2/plugins/policy/completion-audit"
 	fsindextouch "github.com/issueye/ada_go_v2/plugins/policy/fs-index-touch"
 	fsobserve "github.com/issueye/ada_go_v2/plugins/policy/fs-observe"
 	fsredact "github.com/issueye/ada_go_v2/plugins/policy/fs-redact"
 	fssandbox "github.com/issueye/ada_go_v2/plugins/policy/fs-sandbox"
 	llmretry "github.com/issueye/ada_go_v2/plugins/policy/llm-retry"
 	reasoningbudget "github.com/issueye/ada_go_v2/plugins/policy/reasoning-budget"
+	robotdispatch "github.com/issueye/ada_go_v2/plugins/policy/robot-dispatch"
+	robottoolface "github.com/issueye/ada_go_v2/plugins/policy/robot-tool-face"
 	secretsguard "github.com/issueye/ada_go_v2/plugins/policy/secrets-guard"
 	shellguard "github.com/issueye/ada_go_v2/plugins/policy/shell-guard"
 	shellobserve "github.com/issueye/ada_go_v2/plugins/policy/shell-observe"
@@ -103,6 +106,9 @@ func Plugins() map[string]func() contract.Plugin {
 		"shell-observe":    shellobserve.Plugin,
 		"img-helper":       imghelper.Plugin,
 		"reasoning-budget": reasoningbudget.Plugin,
+		"completion-audit": completionaudit.Plugin,
+		"robot-dispatch":   robotdispatch.Plugin,
+		"robot-tool-face":  robottoolface.Plugin,
 	}
 }
 

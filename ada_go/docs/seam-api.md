@@ -120,13 +120,31 @@ func TestProvider(t *testing.T) {
 
 | 命名空间 | 例子 | 谁定义 |
 |---|---|---|
-| **总线事件**（`ctx.Emit/On/Waterfall`） | `llm/request`、`tools/pre-execute`、`fs/observe`、`turn/before`、`agent/turn-end`、`agent/usage` | 各 seam / core 契约 |
+| **总线事件**（`ctx.Emit/On/Waterfall`） | `llm/request`、`tools/pre-execute`、`fs/observe`、`turn/before`、`agent/turn-finalize`、`agent/turn-end`、`agent/usage` | 各 seam / core 契约 |
 | **会话事件类型**（写入 session 的 `Event.Type`） | `user/message`、`assistant/message`、`tool/result`、`turn/end` | `seam/session` §4.3 |
 
 规则：
 
 - 总线事件用**服务复数**作域（`tools/*`、`sources/*`），会话事件类型用**单数**（`tool/result`），避免同名。
 - 新增任何事件名必须先写进契约文档（AGENTS.md §7），命名不可复用。
+
+> `agent/turn-finalize`（`seam/agent` 的 `EventTurnFinalize`）是**收尾文本 waterfall**
+> （不是观察事件，也不是门禁）：`core/agent-loop` 在**正常完成**的一轮 `finish` 中、
+> 落盘 `turn/end` 会话事件与广播 `agent/turn-end` 之前调用，载荷为 `*seamagent.Result`
+> （`session` 可经 `session.FromContext(ctx)` 读取；`ctx` 携带取消上下文）。
+> - 用途：供 `policy/completion-audit` 等收尾审校插件向 `Text` 追加/修订「完成核对」
+>   小结，使最终返回的 `TurnResult.Text`（含 RPC `PromptReply.Text` 与子代理结果正文）
+>   与 `agent/turn-end` 的 `AssistantText` 一致。流式 delta 在此之前已发出，本点不
+>   改写已流式发出的 token。
+> - **只采纳 `Text`**：即使插件返回替换了整个 `*Result`，`agent-loop` 也只读取其中的
+>   `Text` 字段，`Usage`/`Steps`/`ToolCalls` 等记账字段始终以循环内账本为准。
+> - **失败不否决已完成轮次**：waterfall 报错、超时或返回非 `*Result`/nil 时，`agent-loop`
+>   只记 warn 日志并保留原 `Text` 继续 `finish`。任何策略都不得借该点取消、重跑或
+>   把成功轮次改成失败（需要失败语义的工具应在自己的工具结果里返回失败状态）。
+> - `abort`（取消、上游错误、步数到限）路径**不触发**本 waterfall；空正文的
+>   `【未完成】本轮无正文产出…` 前缀兜底在调用本 waterfall **之前**由循环写入
+>   （它是 `subagent-local` 判定「无正文转失败」的跨模块契约信号，抽离小结插件不能
+>   移除该兜底）。
 
 > `agent/turn-end`（`seam/agent` 的 `EventTurnEnd`）是**观察事件**:agent-loop 在一轮结束
 > (以及中止)后广播,载荷 `TurnEndEvent` 的文本已截断;它不参与任何拒绝,

@@ -21,6 +21,12 @@ func pluginDisplayName(id, name string) string {
 		return "会话统计"
 	case "reasoning-budget":
 		return "思考预算"
+	case "robot-dispatch":
+		return "机器人派发"
+	case "robot-tool-face":
+		return "机器人工具面"
+	case "completion-audit":
+		return "回合核对"
 	}
 	if name != "" {
 		return name
@@ -68,6 +74,12 @@ func pluginCategoryOf(id string) pluginCategory {
 		"process-manager",  // 受管进程管理
 		"index-panel",      // 项目索引进程/模型/工作区状态
 		"reasoning-budget": // 思考软预算降档
+		return pluginCategoryDiagnostics
+	case "robot-dispatch": // 机器人主轮派发纪律与转后台软闸
+		return pluginCategoryDiagnostics
+	case "robot-tool-face": // 机器人主轮工具面收窄与展开
+		return pluginCategoryDiagnostics
+	case "completion-audit": // 回合完成核对小结(经 turn-finalize 附加)
 		return pluginCategoryDiagnostics
 	default:
 		return pluginCategoryOther
@@ -128,6 +140,12 @@ func pluginDescription(id, detail string) string {
 	switch id {
 	case "reasoning-budget":
 		return "思考软预算:本轮思考超预算后后续步逐级降档并明示,不停轮、不拒绝工具"
+	case "robot-dispatch":
+		return "机器人主轮快速派发纪律与转后台软提醒:超步数/时长阈值提醒异步派发,不停轮、不拒绝工具"
+	case "robot-tool-face":
+		return "机器人主轮默认工具面收窄为派发/计划/问答/只读速查,短任务经 declare_short_task 展开本轮工具面"
+	case "completion-audit":
+		return "回合收尾追加完成核对小结:核对改动/已知验证/plan 证据与契约引用,只明示不打回续跑"
 	}
 	return ""
 }

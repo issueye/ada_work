@@ -318,6 +318,7 @@ export function apply(ctx, config) {
   也决定机器人主轮默认工具面归类（见下）；
   `tags: ["write"|"validation"]` 是语义声明（批 4），宿主机器人汇报
   据此判定改动/验证段，未声明不猜（内置默认名单兜底）。
+  启用 `policy/robot-tool-face` 插件时（见 [policy-robot-tool-face.md](policy-robot-tool-face.md)），
   机器人模式主轮默认工具面只含派发/计划/问答汇报/只读速查：
   声明 `readOnly:true` 的工具进默认面；派发/计划/问答类插件工具
   声明 `tags: ["dispatch"|"plan"|"ask"|"report"]` 进默认面；

@@ -269,7 +269,13 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         # 工具只会明确失败,故不进 agent/workspace 名单。
         "index-helper", "fs-index-touch",
         # computer_use 独立进程：screenshot/鼠标/键盘/UIA/后台窗口/脚本。
-        "computer-use"
+        "computer-use",
+        # 机器人主轮快速派发纪律与转后台软闸(agent 层统一覆盖桌面/网关轮次,依赖 session.prompt 声明的 execMode)。
+        "robot-dispatch",
+        # 机器人主轮默认工具面收窄与 declare_short_task 展开(从 core/agent-loop 抽离的独立策略插件)。
+        "robot-tool-face",
+        # 回合完成核对小结(从 core/agent-loop 抽离,经 agent/turn-finalize 附加严格验证/plan/契约核对小结)。
+        "completion-audit"
     )
     $missingRPC = @($rpcAllow | Where-Object { $_ -notin $ids })
     if ($missingRPC.Count -gt 0) {
@@ -289,6 +295,8 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
     # 记忆是宿主能力:只在有桌面宿主的 rpc preset 里打开自动召回。
     $rpcPatch["memory-helper"] = @{ autoRecall = $true }
     # 截屏授权走宿主审批链(host.computer.* 调用点),不再有 computer-guard 插件配置。
+    # 机器人主轮快速派发纪律与转后台软闸:显式写出默认值供 preset 读者核对。
+    $rpcPatch["robot-dispatch"] = @{ stepThreshold = 3; timeThresholdSeconds = 20; maxReminders = 2; injectGuidance = $true }
     $rpcPreset = [ordered]@{
         name = "rpc-release"
         plugins = @("../plugins")

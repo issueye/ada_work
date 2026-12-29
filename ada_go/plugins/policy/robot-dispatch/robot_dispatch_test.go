@@ -1,0 +1,337 @@
+package robotdispatch
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
+	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
+	"github.com/issueye/ada_go_v2/plugins/seam/control"
+	"github.com/issueye/ada_go_v2/plugins/seam/llm"
+	"github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+// fakeControl 模拟 agent-control 的 session.list 只读查询。
+type fakeControl struct {
+	mu       sync.Mutex
+	sessions []control.SessionInfo
+	calls    int
+}
+
+func (f *fakeControl) Invoke(_ context.Context, method string, _ json.RawMessage) (json.RawMessage, error) {
+	if method != control.MethodSessionList {
+		return nil, control.Unimplemented("fakeControl 不支持 " + method)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return json.Marshal(f.sessions)
+}
+
+func (f *fakeControl) setMode(sessionID, execMode, kind string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.sessions {
+		if f.sessions[i].ID == sessionID {
+			f.sessions[i].ExecMode = execMode
+			f.sessions[i].Kind = kind
+		}
+	}
+}
+
+func mountDispatch(t *testing.T, cfg map[string]any, infos []control.SessionInfo, withControl bool) (*kernaltest.App, *fakeControl) {
+	t.Helper()
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	ctx := context.Background()
+	fc := &fakeControl{sessions: infos}
+	if withControl {
+		prov := contract.Func("fake-control-provider", func(ctx contract.Context, _ contract.Config) (contract.Dispose, error) {
+			_, err := ctx.Provide("control", control.Invoker(fc))
+			return nil, err
+		}).WithProvide("control")
+		kernaltest.MountReady(t, ctx, app, prov, nil)
+	}
+	kernaltest.MountReady(t, ctx, app, Plugin(), cfg)
+	return app, fc
+}
+
+func emitWaterfallRequest(t *testing.T, app *kernaltest.App, sessionID, turnID string) *llm.Request {
+	t.Helper()
+	msgs := []llm.Message{
+		{Role: llm.RoleSystem, Content: []llm.Block{{Kind: llm.BlockText, Text: "system-head"}}},
+		{Role: llm.RoleUser, Content: []llm.Block{{Kind: llm.BlockText, Text: "用户问题"}}},
+	}
+	req := &llm.Request{
+		Model: "test-model", SessionID: sessionID, TurnID: turnID, StepID: turnID + "/step-1",
+		Messages: msgs, Tools: []llm.ToolSchema{{Name: "subagent"}, {Name: "read_file"}},
+	}
+	v, err := app.Root().Waterfall(context.Background(), llm.EventRequest, req)
+	if err != nil {
+		t.Fatalf("llm/request waterfall 失败: %v", err)
+	}
+	got, ok := v.(*llm.Request)
+	if !ok || got == nil {
+		t.Fatalf("waterfall 返回类型异常: %T", v)
+	}
+	return got
+}
+
+func lastMessageText(req *llm.Request) string {
+	if req == nil || len(req.Messages) == 0 {
+		return ""
+	}
+	m := req.Messages[len(req.Messages)-1]
+	var b strings.Builder
+	for _, blk := range m.Content {
+		b.WriteString(blk.Text)
+	}
+	return b.String()
+}
+
+func emitToolDone(app *kernaltest.App, sessionID, turnID, callID, name string) {
+	app.Root().EmitContext(context.Background(), tools.EventResult, map[string]any{
+		"call":   tools.CallInfo{ID: callID, Name: name, SessionID: sessionID, TurnID: turnID},
+		"result": tools.Result{Status: tools.StatusOK},
+	})
+}
+
+func collectReports(app *kernaltest.App) func() []control.Update {
+	var mu sync.Mutex
+	list := []control.Update{}
+	app.Root().On(control.EventUpdate, func(_ context.Context, _ contract.Context, args []any) (any, error) {
+		if len(args) > 0 {
+			if u, ok := args[0].(control.Update); ok {
+				mu.Lock()
+				list = append(list, u)
+				mu.Unlock()
+			}
+		}
+		return nil, nil
+	})
+	return func() []control.Update {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]control.Update(nil), list...)
+	}
+}
+
+func TestGuidanceInjectedOnlyForRobotMainAndSide(t *testing.T) {
+	infos := []control.SessionInfo{
+		{ID: "s-main", ExecMode: "robot", Kind: "main"},
+		{ID: "s-side", ExecMode: "robot", Kind: "side"},
+		{ID: "s-agent", ExecMode: "agent", Kind: "main"},
+		{ID: "s-task", ExecMode: "robot", Kind: "task"},
+		{ID: "s-sub", ExecMode: "", Kind: ""},
+	}
+	app, _ := mountDispatch(t, nil, infos, true)
+	for _, sid := range []string{"s-main", "s-side"} {
+		req := emitWaterfallRequest(t, app, sid, "turn-1")
+		tail := lastMessageText(req)
+		for _, want := range []string{
+			"【主会话快速派发纪律】", "只做任务管理与派发", "简单问答", "async=true",
+			"先给出计划和方向", "不要等计划", "派发失败不要自己下场", "不编造计划",
+			"派发前最多 2 个只读工具摸现状", "超过即派发", "把未知写进派发 prompt 让子代理摸", "探索本身就是子代理的活",
+			"默认工具面只有派发/计划/问答汇报/只读速查", "写文件/shell/tool_exec 不在默认面",
+			"declare_short_task", "展开只限本轮", "本轮已展开直做", "3 步", "20 秒",
+		} {
+			if !strings.Contains(tail, want) {
+				t.Fatalf("会话 %s 派发纪律缺要点 %q:\n%s", sid, want, tail)
+			}
+		}
+		// 前缀与 system/tools 不动。
+		if req.Messages[0].Content[0].Text != "system-head" || req.Messages[1].Content[0].Text != "用户问题" || len(req.Tools) != 2 {
+			t.Fatalf("会话 %s 原消息前缀或 tools 被改写: %+v", sid, req.Messages)
+		}
+	}
+	for _, sid := range []string{"s-agent", "s-task", "s-sub"} {
+		req := emitWaterfallRequest(t, app, sid, "turn-1")
+		if len(req.Messages) != 2 {
+			t.Fatalf("非机器人主轮会话 %s 不应注入纪律,消息数=%d", sid, len(req.Messages))
+		}
+	}
+	// injectGuidance 关闭时不注入常驻纪律。
+	app2, _ := mountDispatch(t, map[string]any{"injectGuidance": false}, infos, true)
+	if req := emitWaterfallRequest(t, app2, "s-main", "turn-1"); len(req.Messages) != 2 {
+		t.Fatal("injectGuidance=false 不应注入纪律文本")
+	}
+}
+
+func TestSoftGateStepThresholdCountingAndCap(t *testing.T) {
+	infos := []control.SessionInfo{{ID: "s1", ExecMode: "robot", Kind: "main"}}
+	app, _ := mountDispatch(t, nil, infos, true)
+	reports := collectReports(app)
+
+	// 2 个普通工具 + 派发 + 声明展开 + 重复 callId:非子代理工具仍只有 2 个。
+	emitToolDone(app, "s1", "turn-1", "c1", "read_file")
+	emitToolDone(app, "s1", "turn-1", "c1", "read_file") // 重复 id 去重
+	emitToolDone(app, "s1", "turn-1", "c2", "grep")
+	emitToolDone(app, "s1", "turn-1", "sub1", "subagent")
+	emitToolDone(app, "s1", "turn-1", "decl1", "declare_short_task")
+	r1 := emitWaterfallRequest(t, app, "s1", "turn-1")
+	if strings.Contains(lastMessageText(r1), "【转后台】") || len(reports()) != 0 {
+		t.Fatalf("未达 3 步不应触发转后台: reports=%d tail=%s", len(reports()), lastMessageText(r1))
+	}
+
+	// 第 3 个非子代理工具触发第 1 档。
+	emitToolDone(app, "s1", "turn-1", "c3", "read_file")
+	r2 := emitWaterfallRequest(t, app, "s1", "turn-1")
+	tail := lastMessageText(r2)
+	for _, want := range []string{"【转后台】", "已跑 3 个非子代理工具", "async=true", "短任务直做", "declare_short_task"} {
+		if !strings.Contains(tail, want) {
+			t.Fatalf("第 1 档提醒缺 %q: %s", want, tail)
+		}
+	}
+	for _, banned := range []string{"剩余只是收尾", "就直接收尾"} {
+		if strings.Contains(tail, banned) {
+			t.Fatalf("提醒不应留收尾台阶 %q: %s", banned, tail)
+		}
+	}
+	rep := reports()
+	if len(rep) != 1 || rep[0].Kind != control.UpdateContext || rep[0].SessionID != "s1" {
+		t.Fatalf("应上报一次 context/injected: %+v", rep)
+	}
+	var in control.ContextInjected
+	if err := json.Unmarshal(rep[0].Data, &in); err != nil || in.Source != "转后台" || !strings.Contains(in.Text, "已跑 3 个非子代理工具") {
+		t.Fatalf("上报载荷不符: %+v err=%v", in, err)
+	}
+
+	// 下一步没有新增工具:提醒仍在请求里,但不重复上报界面。
+	r3 := emitWaterfallRequest(t, app, "s1", "turn-1")
+	if !strings.Contains(lastMessageText(r3), "【转后台】") || len(reports()) != 1 {
+		t.Fatalf("后续步应继续带提醒但不重复上报: reports=%d", len(reports()))
+	}
+
+	// 达 6 步触发第 2 档强提醒;继续堆步数也不超过 2 档上限。
+	for i := 4; i <= 6; i++ {
+		emitToolDone(app, "s1", "turn-1", string(rune('a'+i)), "read_file")
+	}
+	r4 := emitWaterfallRequest(t, app, "s1", "turn-1")
+	if tail := lastMessageText(r4); !strings.Contains(tail, "【转后台 · 再次提醒】") {
+		t.Fatalf("6 步应触发再次提醒: %s", tail)
+	}
+	for i := 7; i <= 12; i++ {
+		emitToolDone(app, "s1", "turn-1", string(rune('a'+i)), "read_file")
+	}
+	emitWaterfallRequest(t, app, "s1", "turn-1")
+	if got := len(reports()); got != 2 {
+		t.Fatalf("同一轮软提醒最多 2 次上报,实际 %d", got)
+	}
+
+	// 任务会话即便工具多也不触发软闸(它的 Meta.ExecMode 被钉 agent,即便 robot 也排除)。
+	infos = append(infos, control.SessionInfo{ID: "s-task", ExecMode: "robot", Kind: "task"})
+	app2, _ := mountDispatch(t, nil, infos, true)
+	reports2 := collectReports(app2)
+	for i := 0; i < 10; i++ {
+		emitToolDone(app2, "s-task", "turn-9", string(rune('a'+i)), "run_shell")
+	}
+	if req := emitWaterfallRequest(t, app2, "s-task", "turn-9"); strings.Contains(lastMessageText(req), "转后台") || len(reports2()) != 0 {
+		t.Fatal("任务会话不应注入转后台提醒")
+	}
+
+	// turn-end 后新一轮状态重置:同会话新 turnId 不继承上轮步数与提醒。
+	app.Root().EmitContext(context.Background(), seamagent.EventTurnEnd, seamagent.TurnEndEvent{SessionID: "s1", TurnID: "turn-1", State: "done"})
+	rNew := emitWaterfallRequest(t, app, "s1", "turn-2")
+	if strings.Contains(lastMessageText(rNew), "【转后台】") {
+		t.Fatalf("新轮不应继承上一轮提醒: %s", lastMessageText(rNew))
+	}
+}
+
+func TestTimeGateTiersAndDisabledGates(t *testing.T) {
+	clock := time.Unix(1000, 0)
+	now := func() time.Time { return clock }
+	tr := newTracker(config{StepThreshold: -1, TimeThresholdSeconds: 20}, now)
+	var reported []string
+	tr.onRemind = func(_, _, text string) { reported = append(reported, text) }
+
+	// 首步请求在轮次开始即刻到达，建立本轮计时起点。
+	tr.prepareRequest("s", "t1")
+	clock = clock.Add(19 * time.Second)
+	if txt := tr.prepareRequest("s", "t1"); strings.Contains(txt, "【转后台】") {
+		t.Fatalf("19 秒未达 20 秒闸: %s", txt)
+	}
+	clock = clock.Add(1 * time.Second) // 20 秒
+	if txt := tr.prepareRequest("s", "t1"); !strings.Contains(txt, "本轮已跑 0 个非子代理工具、已用时约 20 秒") {
+		t.Fatalf("20 秒应触发第 1 档并点名时长: %s", txt)
+	}
+	clock = clock.Add(20 * time.Second) // 40 秒
+	if txt := tr.prepareRequest("s", "t1"); !strings.Contains(txt, "【转后台 · 再次提醒】") {
+		t.Fatalf("40 秒应触发第 2 档: %s", txt)
+	}
+	clock = clock.Add(120 * time.Second)
+	tr.prepareRequest("s", "t1")
+	if len(reported) != 2 {
+		t.Fatalf("纯时长闸同样最多 2 次提醒,实际 %d", len(reported))
+	}
+
+	// 软提醒整体关闭(maxReminders<0)或两闸皆关:只给纪律文本。
+	clock = time.Unix(2000, 0)
+	tr2 := newTracker(config{StepThreshold: 1, TimeThresholdSeconds: 1, MaxReminders: -1}, now)
+	for i := 0; i < 5; i++ {
+		tr2.observeTool("s", "t", string(rune('a'+i)), "run_shell")
+	}
+	clock = clock.Add(time.Minute)
+	if txt := tr2.prepareRequest("s", "t"); strings.Contains(txt, "【转后台】") || !strings.Contains(txt, "【主会话快速派发纪律】") {
+		t.Fatalf("maxReminders<0 应只给纪律不给软提醒: %s", txt)
+	}
+	tr3 := newTracker(config{StepThreshold: -1, TimeThresholdSeconds: -1}, now)
+	for i := 0; i < 20; i++ {
+		tr3.observeTool("s", "t", string(rune('a'+i%26)), "run_shell")
+	}
+	if txt := tr3.prepareRequest("s", "t"); strings.Contains(txt, "【转后台】") {
+		t.Fatalf("两闸皆负应关闭软提醒: %s", txt)
+	}
+}
+
+func TestModeCachePerTurnAndNoControlFallback(t *testing.T) {
+	infos := []control.SessionInfo{{ID: "s1", ExecMode: "robot", Kind: "main"}}
+	app, fc := mountDispatch(t, nil, infos, true)
+	emitWaterfallRequest(t, app, "s1", "turn-1")
+	emitToolDone(app, "s1", "turn-1", "c1", "read_file")
+	emitWaterfallRequest(t, app, "s1", "turn-1")
+	fc.mu.Lock()
+	callsAfterOneTurn := fc.calls
+	fc.mu.Unlock()
+	if callsAfterOneTurn != 1 {
+		t.Fatalf("同一 agent 轮内只应查一次 session.list,实际 %d", callsAfterOneTurn)
+	}
+	// 下一轮模式改为 agent:重新查表生效,不再注入。
+	fc.setMode("s1", "agent", "main")
+	if req := emitWaterfallRequest(t, app, "s1", "turn-2"); len(req.Messages) != 2 {
+		t.Fatal("模式缓存应按轮失效,AGENT 新轮不应注入")
+	}
+	fc.mu.Lock()
+	callsAfterSecond := fc.calls
+	fc.mu.Unlock()
+	if callsAfterSecond != 2 {
+		t.Fatalf("新一轮应重查 session.list,累计 %d", callsAfterSecond)
+	}
+
+	// 无 control 服务:安静不注入,不报错不影响轮次。
+	appNoCtl, _ := mountDispatch(t, nil, infos, false)
+	if req := emitWaterfallRequest(t, appNoCtl, "s1", "turn-1"); len(req.Messages) != 2 {
+		t.Fatal("无 control 服务时不应猜模式注入")
+	}
+}
+
+func TestCrossJumpReportsLatestOnce(t *testing.T) {
+	conf := config{StepThreshold: 1, TimeThresholdSeconds: 1, MaxReminders: 5}.normalize()
+	now := time.Unix(100, 0)
+	tr := newTracker(conf, func() time.Time { return now })
+	var reported []string
+	tr.onRemind = func(_, _, text string) { reported = append(reported, text) }
+	// 首步请求建立计时起点后，一个长工具把时间一下推到 3 倍阈值:补齐第 1、2、3 档文本,但只上报最新一条。
+	tr.prepareRequest("s", "t")
+	now = now.Add(3 * time.Second)
+	txt := tr.prepareRequest("s", "t")
+	if !strings.Contains(txt, "【转后台】") || !strings.Contains(txt, "【转后台 · 再次提醒】") {
+		t.Fatalf("跨档应带齐已达档位文本: %s", txt)
+	}
+	if len(reported) != 1 || reported[0] == "" || !strings.Contains(txt, reported[0]) {
+		t.Fatalf("跨档只应上报最新一条提醒且与请求文本一致,实际 %+v", reported)
+	}
+}

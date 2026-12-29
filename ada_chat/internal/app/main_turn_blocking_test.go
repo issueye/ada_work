@@ -14,9 +14,6 @@ import (
 // 子代理后台长跑(卡片仍 running)时主轮已释放:用户新
 // 消息立即发出新一轮,不等子代理完成、不被计划等待挂住。
 func TestMainTurnRespondsWhileSubagentLongRunning(t *testing.T) {
-	old := robotTurnBackgroundAfter
-	robotTurnBackgroundAfter = time.Hour
-	defer func() { robotTurnBackgroundAfter = old }()
 	eng := &fakeSteerEngine{}
 	a, sess, m := planWaitApp(t, eng)
 	a.nextID = 100
@@ -76,9 +73,6 @@ func TestDispatchFailureInjectsNoTakeoverGuidance(t *testing.T) {
 // 计划在派发轮生成中到达:步边界注入下一步并 ack;派发轮
 // 收尾后不拼假汇报、不单独开消费轮。
 func TestPlanArrivingDuringDispatchTurnDigestsAfterRelease(t *testing.T) {
-	old := robotTurnBackgroundAfter
-	robotTurnBackgroundAfter = time.Hour
-	defer func() { robotTurnBackgroundAfter = old }()
 	eng := &fakeSteerEngine{}
 	a, sess, _ := planWaitApp(t, eng)
 	a.nextID = 100
@@ -97,9 +91,6 @@ func TestPlanArrivingDuringDispatchTurnDigestsAfterRelease(t *testing.T) {
 // 指令;本轮先汇报(验证未回标未完成)结束,新消息立即
 // 发出,不等验证完成。
 func TestBackgroundValidationDoesNotBlockMainTurn(t *testing.T) {
-	old := robotTurnBackgroundAfter
-	robotTurnBackgroundAfter = time.Hour
-	defer func() { robotTurnBackgroundAfter = old }()
 	eng := &fakeSteerEngine{}
 	a, sess, m := planWaitApp(t, eng)
 	a.nextID = 100

@@ -26,6 +26,19 @@ const EventDelta = "agent/delta"
 // 不能把整段会话抄进去;需要全文的插件用 ada:session.history 自己分页读。
 const EventTurnEnd = "agent/turn-end"
 
+// EventTurnFinalize 是回合正常收尾文本的 waterfall(不是门禁):
+// agent-loop 在 finish 中、写 turn/end 会话事件与广播 EventTurnEnd 之前调用,
+// 载荷为 *Result(session 可经 session.FromContext(ctx) 获取)。
+// 供 policy/completion-audit 等策略插件向 Text 追加完成核对小结。
+//
+// 约束(契约见 docs/seam-api.md §1.7):
+//   - agent-loop 只采纳返回 *Result 的 Text 字段,记账字段(Usage/Steps 等)不采纳外部覆盖;
+//   - waterfall 报错/超时或返回非 *Result 时只记 warn 日志并保留原 Text 继续 finish,
+//     监听者不得借它取消、重跑或否决已完成的轮次;
+//   - 不改写已发出的流式 delta,只影响 TurnResult.Text 与 EventTurnEnd 的 AssistantText;
+//   - abort 路径不触发;空正文 【未完成】 兜底在循环内先于本点写入(供 subagent-local 判失败)。
+const EventTurnFinalize = "agent/turn-finalize"
+
 // EventCompacted 是自动压缩完成后的事件(emit,不是门禁):agent-loop
 // 在 compaction 服务推进 compact/summary 边界后广播,控制层转成
 // control/update 的 compaction/done 上报宿主。宿主据此清记忆注入

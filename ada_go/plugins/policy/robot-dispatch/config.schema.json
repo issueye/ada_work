@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "robot-dispatch 配置",
+  "type": "object",
+  "additionalProperties": false,
+  "description": "机器人主轮快速派发纪律与转后台软闸:按会话模式投影在请求尾部注入派发指导,超步数/时长阈值注入软提醒并上报 context/injected;只软提醒,不停轮、不拒绝工具。",
+  "properties": {
+    "stepThreshold": {
+      "type": "integer",
+      "default": 3,
+      "description": "步数软闸基础步数(第 n 档阈值为 stepThreshold*n);0 取默认 3,负数关闭步数闸。"
+    },
+    "timeThresholdSeconds": {
+      "type": "integer",
+      "default": 20,
+      "description": "时长软闸基础秒数(第 n 档阈值为 timeThresholdSeconds*n);0 取默认 20,负数关闭时长闸。"
+    },
+    "maxReminders": {
+      "type": "integer",
+      "default": 2,
+      "maximum": 5,
+      "description": "每轮最多软提醒档数;0 取默认 2,负数完全关闭软提醒,硬上限 5。"
+    },
+    "injectGuidance": {
+      "type": "boolean",
+      "default": true,
+      "description": "是否每轮在请求尾部注入快速派发纪律文本;关闭不影响转后台软闸。"
+    }
+  }
+}

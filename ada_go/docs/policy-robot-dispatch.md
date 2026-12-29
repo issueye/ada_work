@@ -1,0 +1,131 @@
+# `policy/robot-dispatch`：机器人主轮快速派发纪律与转后台软闸
+
+> 契约性质：本文件是 `policy/robot-dispatch` 的行为契约。改行为先改本文，再改代码与测试。
+
+## 1. 定位与边界
+
+`robot-dispatch` 是 `ada_go` 的 Go `policy/*` **软策略**插件，负责「机器人模式主轮只
+管任务管理与派发、长任务异步派子代理并释放会话」这一执行纪律在 agent 回合内的落地：
+
+- **是什么**：按会话模式投影识别机器人模式主轮，向模型请求尾部注入快速派发纪律；
+  主轮非子代理工具调用过多或运行过久仍未释放会话时，注入「转后台」软提醒并上报
+  `control/update`（`context/injected`）供宿主展示。
+- **不是什么**：
+  - 不是门禁，不拒绝任何工具、不硬停轮次、不取消回合（遵守 `AGENTS.md` 红线 3）；
+  - 不做权限/审批/沙箱边界（安全边界仍在 `policy/*` 装饰器与 guard）；
+  - 不承担契约（`TaskBrief`）生成、汇报拼装、记忆块、收件箱、断点恢复与崩溃对账
+    ——这些依赖宿主持久化与跨会话协调，继续留在桌面宿主；
+  - 不把运行中的主轮整体迁移到引擎后台（引擎没有该 API），效果取决于模型读到
+    软提醒后是否照做。
+
+下沉到 agent 层的收益：桌面发送、移动端经聚合网关 `session.prompt`、CLI/RPC 直连
+等所有经 `agent-loop` 的机器人主轮路径自动获得同一份派发纪律与软闸，不再因桌面
+`sendToBot` 独有的拼尾与定时器导致网关轮次分叉。
+
+## 2. 生效条件（模式判定）
+
+插件在 `control` 服务在场时（`TryService("control")` 动态解析 `control.Invoker`），
+调用只读 `session.list` 获取会话的 `execMode`/`kind`（与 `agent-control` 的
+`infoLocked` 同源，取自 `session.Meta` 净化值）：
+
+- 生效：`ExecMode` 归一为 `robot`（`control.NormalizeExecMode`）且 `Kind != task`。
+  覆盖机器人模式的主会话与旁聊（与 `policy/robot-tool-face` 的模式判定同口径）。
+- 不生效：
+  - `AGENT` 模式（`execMode=agent` 或未声明模式）：不猜模式、不注入；
+  - 编排托管任务会话（`kind=task`）：执行面，由 leader 派单驱动；
+  - 子代理会话：子会话由 `subagent-local` 直接经 `session` registry 打开，不在
+    `agent-control` 会话表内，且其 `Meta.ExecMode` 为空；双重保证不触发；
+  - `control` 服务不在场或 `session.list` 失败：不注入、不影响本轮正常执行（只记
+    debug 级行为降级，不阻断）。
+
+**缓存口径**：模式投影在 `session.prompt` 开始时按轮刷新，同一 agent `turnId` 内
+固定。插件按 `(sessionId, agentTurnId)` 缓存模式判定结果，每轮至多查询一次
+`session.list`，避免每步请求都全量列会话；轮次结束（`agent/turn-end`）清理缓存。
+
+## 3. 注入位置与可见性
+
+### 3.1 模型可见文本
+
+在 `llm/request` waterfall 中向 `req.Messages` **尾部**追加 `user` 角色文本：
+
+- **不写 session**：不落 `session.Event`，不污染会话历史与压缩上下文，也不因主轮
+  重建而丢失（每次 `llm/request` 重新计算并追加）。
+- **前缀缓存友好**：只追加在消息尾部、不动 `system` 头部与 `tools` 列表；后续步骤
+  新产生的工具消息仍在已注入文本之前，不会引起整段前缀失效。
+- **快速派发纪律**（默认开启，`injectGuidance` 可关）：内容口径与原桌面
+  `robotDispatchDiscipline` 一致——先一两句回复确认、简单问答/短任务直做、长任务
+  `subagent async=true` 派发、派发前最多 2 个只读工具、要求子代理先给计划和方向、
+  派发后说明已派发即结束本轮不等计划、派发失败不下场补位、默认工具面说明与
+  `declare_short_task` 展开方式，并明示当前配置的步数/时长软闸阈值（关闭对应闸时
+  不写对应阈值）。
+- **转后台软提醒**：本轮已触发的提醒按触发顺序随尾部文本一并带上，保证后续步仍能
+  读到；提醒文本点名当前已跑非子代理工具数与已用秒数，不留「剩余只是收尾/验证就
+  直接收尾」台阶，要求立即派发（`subagent async=true`）或先调 `declare_short_task`
+  声明短任务直做。
+
+### 3.2 界面上报（`context/injected`）
+
+- 仅在**新触发一档**软提醒时发出 `control/update`：
+
+  ```text
+  kind = "context/injected"
+  data = {"source":"转后台","text":<该档提醒正文>}
+  ```
+
+- `source` 恒为 `"转后台"`：宿主 `NoteAgentContext` 按「同一轮同一来源」合并，因此
+  桌面只显示一条折叠的「上下文注入 · 转后台」行，内容更新为最新一档提醒；网关轮次
+  经同一 `applyControlUpdateToApp` 映射同样展示。
+- 快速派发纪律本身不上报 `context/injected`（与旧桌面一致：它不是过程里的额外
+  注入行），只让模型看到。
+- 上报失败或宿主不订阅 `control/update` 不影响模型注入与本轮执行。
+
+## 4. 计量与触发规则
+
+### 4.1 步数统计
+
+- 监听 `tools/result` 事件（载荷 `map[string]any{"call": tools.CallInfo, ...}`），
+  只统计本 agent `turnId` 内、名字不为 `subagent` 且不为 `declare_short_task`
+  （大小写不敏感）的工具调用——派发与声明展开是主轮的期望动作，不计入步数闸。
+- 同一 `callId` 重复上报去重计数（`callId` 为空时不按 id 去重）。
+
+### 4.2 时长统计
+
+- 计时起点为本插件首次观察到该 `(sessionId, agentTurnId)` 的时刻（通常为首步
+  `llm/request`，距 `agent-loop` 写 `turn/start` 仅毫秒级）。不依赖跨进程时钟或
+  宿主消息时间戳。
+
+### 4.3 触发档位与上限
+
+- 在每次 `llm/request` 前评估第 `n = 已提醒次数 + 1` 档是否触发：
+  - 步数闸开启且 `非子代理工具数 >= stepThreshold * n`；或
+  - 时长闸开启且 `已用时长 >= timeThreshold * n`。
+- 每次请求最多触发至 `maxReminders` 档上限（默认 2 档，硬上限 5 档，超过拒绝配置或
+  收敛到上限）。一次请求若跨过两档（例如长工具一次跑了很久），循环补齐所有已达
+  阈值档位并只发一条最新提醒的 `context/injected` 上报。
+- 轮次结束（`agent/turn-end`，含 abort）清理该轮全部内存状态；另设活跃轮状态表
+  容量兜底（超上限淘汰最旧项），不常驻后台定时器、不起轮询 goroutine。
+
+## 5. 配置（preset `patch["robot-dispatch"]`）
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `stepThreshold` | int | `3` | 步数软闸基础步数；`0` 取默认，`负数`关闭步数闸 |
+| `timeThresholdSeconds` | int | `20` | 时长软闸基础秒数；`0` 取默认，`负数`关闭时长闸 |
+| `maxReminders` | int | `2` | 每轮最多软提醒档数；`0` 取默认，`负数`完全关闭软提醒，硬上限 `5` |
+| `injectGuidance` | bool | `true` | 是否每轮注入快速派发纪律文本；软闸独立于该开关工作 |
+
+## 6. 与宿主（`ada_chat`）的分工
+
+- **移出宿主**：`robotDispatchDiscipline` 常量及其在 `sendToBot` 的拼尾、
+  `robotTurnBackgroundAfter`/`robotTurnBackgroundSteps`、定时器
+  `armRobotTurnBackground*`、`maybeBackgroundRobotTurn*`、`nonSubagentToolCount`、
+  `robotTurnElapsed` 与 `BotTool` 内的步数软闸调用。
+- **留在宿主**：`robotPreamble` 与 `briefPreamble`（契约形态与汇报组织要求，经
+  注册式 preamble 通道在发送时拼入，桌面与网关已共用）；`TurnBrief`/`ExecReport`
+  生成与核对；run 日志与恢复；`ExpandedDirectOf` 对 `declare_short_task` 工具卡片
+  的展示投影。
+- **preset**：发布 `rpc-release`（`scripts/presets.ps1` 的 `$rpcAllow`）默认启用
+  本插件并在 `$rpcPatch` 显式写出默认阈值——机器人模式 `execMode` 由 `ada rpc`
+  控制层（`agent-control`）声明；`examples/rpc/rpc.preset.json` 同步启用。
+  `agent-release` / `agent-real-release` 不含 `agent-control` 服务，不默认装载；
+  其它 host 若自行通过 `agent-control` 声明 `execMode`，可在 preset 中显式启用。

@@ -7,6 +7,29 @@
 
 ## 未发布
 
+### 回合完成核对小结抽离为 `policy/completion-audit` 并收紧验证口径
+
+- **新增收尾扩展点 `agent/turn-finalize`（契约先落 `seam-api.md` §1.7）**：`seam/agent` 新增 `EventTurnFinalize` waterfall，载荷 `*seamagent.Result`；`agent-loop` 在 `finish` 正常完成路径、写 `turn/end` 与广播 `agent/turn-end` 之前调用，只采纳返回值的 `Text` 字段（`Usage/Steps` 等账本字段不可被插件篡改），waterfall 报错/超时只记 warn 并保留原文本，不否决已完成轮次；`abort` 不触发。
+- **循环移除内置完成核对文案**：删除 `agent-loop/completion.go`（`completionGaps`/`completionSummary`）及循环内 `turnTracker` 对它的调用，`agent-loop` 不再追加 `【完成核对】` 段。循环仍保留空正文 `【未完成】本轮无正文产出…` 前缀兜底——这是 `subagent-local` 判定「无正文转失败」的跨模块契约信号，不受插件装卸影响。
+- **新增 `policy/completion-audit`（契约见 `ada_go/docs/policy-completion-audit.md`）**：经 `agent/turn-finalize` 附加「【完成核对】改动/验证/plan/未完成与不符」小结，只明示不打回。修正旧内置小结三处偏差：①验证判定由「写完跑任意 `run_shell`（如 `ls`）就算已验证」收紧为「写后真实成功跑已知构建/测试白名单命令且不含 `||`/`|`/`;`/`>` 掩盖退出码、不认 `validation` tag 自报、再写即重置」，文案注明宿主仍按模块复核，消除与桌面汇报「有写入但无验证」的互相矛盾；②plan 核对只在本轮成功改过 plan 时进行，不在闲聊轮翻历史未完成步；③写工具识别改为 `write` tag 优先 + 内置写名单（含 `apply_patch` 等），与宿主 `exec_report` 同口径。另新增 `Brief` 非空时的 `plan.briefRefs` 悬空/已取代条目检查。
+- **preset 与升级边界**：`rpc-release`（`presets.ps1` 的 `$rpcAllow`）与 `examples/rpc/rpc.preset.json` 默认启用，覆盖主会话、旁聊与子代理正常完成轮次（与旧小结作用域一致）。自定义旧 preset 未启用 `completion-audit` 时不再在 `TurnResult.Text` 追加小结（空正文 `【未完成】` 信号不变）；已安装运行包需重新打包 `ada` 二进制生效。
+- **测试**：验证命令白名单/掩盖拒绝/写后重置/自报不认单测、`Brief` 悬空与已取代引用与纯问答豁免单测、真实 `agent-loop` 下「写后只跑 `ls` 不谎称已验证」「`go test` 通过记验证」集成测试、`agent/turn-finalize` 只采纳 `Text` 且报错不否决与空正文前缀守卫均通过 `go test -race`；子代理、`bridge`、真实 `examples/rpc/rpc.preset.json` 的 RPC 启动与测试、Go 清单一致性、`guard`/`loader`/`builtins` 测试全绿（全部显式加 Go `-timeout` 限时执行）。真实窗口实测未做。
+
+### 机器人主轮工具面收窄抽离为独立插件（policy/robot-tool-face）
+
+- **`core/agent-loop` 退回通用循环**：删除循环内置的 `robotFaceFor`/`robotDefaultTools` 与 `declare_short_task` 合成工具特例（净减约 246 行非测试代码），循环只按注册表 `List` + `compactTools` 组 `Tools`，所有工具统一经 `tools.Invoke` 并发执行；模式收窄不再内建于循环。
+- **新增 `policy/robot-tool-face`**（契约见 `ada_go/docs/policy-robot-tool-face.md`）：默认面归类口径不变（派发/计划/问答/只读速查，`write`/`validation`/`confirm`/`approval` tag、`tool_exec`、`background_wait` 与未知副作用工具只进展开面）。以 `priority=200` 在 `llm/request` waterfall 组装 `Tools`（先于 `memory-helper` 120、`skill-helper` 100、`tool-helper` 90，保证工具索引读到收窄面而不注入借道索引），默认面/展开面/非收窄面的列表内容与顺序与抽离前逐字一致（含 `declare_short_task` 恒首位、非收窄会话不含该工具），前缀缓存特性不变。
+- **`declare_short_task` 改为注册真工具**：只读、无 `write` tag，走标准 `Registry.Invoke` 与 `tool/call`/`tool/result` 事件，桌面 `ExpandedDirectOf` 投影照常。执行 schema 宽松不设 `required`/`minLength`，保持「理由为空也展开不拒绝」与返回文案；非机器人会话猜名直调返回 `StatusError` 明示不展开。展开状态按 `(sessionID, agentTurnID)` 存内存、只活本轮，随 `turn-end` 清理。收窄仍只发生在 schema 面，不拦执行、不是权限边界。
+- **preset 与升级边界**：`rpc-release` 发布 preset（`presets.ps1` 的 `$rpcAllow`）与 `examples/rpc/rpc.preset.json` 默认启用；自定义旧 preset 未启用该插件时，升级后 `agent-loop` 不再自动收窄机器人主轮工具面，需在 preset `enable` 中开启 `robot-tool-face`（完整机器人主轮行为建议同时启用 `robot-dispatch`）。已安装运行包需重新打包 `ada` 二进制后生效。
+- **测试**：插件归类/模式/声明单测、挂载真实 `agent-loop` 的默认/展开/跨轮恢复/AGENT 不变/优先级顺序/直调拒绝集成测试、`agent-loop` 未挂插件不收窄守卫均通过 `go test -race`；`platform/bridge` 工具索引相关测试、`catalog` Go 清单一致性、`platform/guard`、`loader` 测试与 `go vet` 全绿。真实发布包窗口实测未做。
+
+### 机器人主轮派发纪律与转后台软闸下沉 agent 插件（policy/robot-dispatch）
+
+- **新增 `policy/robot-dispatch`**：Go 软策略插件（契约见 `ada_go/docs/policy-robot-dispatch.md`），按会话模式投影（`session.list` 读 `execMode=robot` 且 `kind!=task`）识别机器人主轮（含 robot 旁聊，排除编排任务、子代理与未声明模式），在 `llm/request` waterfall 请求尾部注入快速派发纪律（不写 session、不动 system 头部与 tools 前缀）；非子代理工具达 3 步或运行超 20 秒（第 2 档 6 步/40 秒，每轮最多 2 档）注入「转后台」软提醒，并经 `control/update`（`context/injected`，来源「转后台」）上报界面折叠行。只软提醒、不停轮、不拒绝工具；`control` 为可选依赖，缺席时不猜模式、不影响轮次。
+- **宿主去重与网关对齐**：`ada_chat` 删除发送文本拼尾 `robotDispatchDiscipline`、20 秒转后台定时器与工具完成回调里的步数注入；此前只有桌面 `sendToBot` 才有的纪律与软闸现在对桌面、移动端网关 `session.prompt` 与直连 RPC 轮次同一口径（网关轮次的软提醒经 `applyControlUpdateToApp` 落桌面过程行并转发已鉴权移动端）。契约形态说明 `robotPreamble` 仍随宿主 preamble 发送。
+- **配置与 preset**：支持 `stepThreshold`/`timeThresholdSeconds`（`0` 默认、负数关闭对应闸）、`maxReminders`（默认 2、硬上限 5、负数关软提醒）、`injectGuidance`（默认 `true`）。`rpc-release` 发布 preset 与 `examples/rpc/rpc.preset.json` 默认启用；`agent-release` 无 `agent-control` 服务不默认装载。自定义旧 preset 若未启用该插件，升级后宿主不再自带自动转后台与发送拼尾，需在 preset `enable` 显式启用；已安装运行包需重新打包升级 `ada` 二进制后才包含该 Go 插件。
+- **测试与边界**：插件单测 + 真实 `agent-control`/`agent-loop` 工具循环集成测试（`go test -race`）全绿，`ada_chat` `go vet ./...` 绿、机器人模式定向测试全绿，全量 `internal/app|bot|ui` 与 HEAD worktree 逐名对比无新增失败。软闸仍是请求级软注入，不迁移前台主轮；不写 session 故历史回放不重建软提醒行（与工具索引/记忆召回 `context/injected` 同口径）。真实窗口/真机手感未验。
+
 ### 子代理异步派发 + steer + 路由 chip（批3）
 
 - **异步派发**：`subagent` 工具新增 `async` 参数，机器人模式默认异步（立即返回句柄、后台运行、编排者先回复结束本轮释放会话），AGENT 保守同步，显式 `async=false` 强依赖等待；完成经进度事件回送（父轮已结束也送），桌面落卡片终态 + 收件箱合并汇报 + 结论进父会话下一轮上下文。异步用量归子代理卡片/收件箱，不计派发轮。并行写同一工作区无锁，派发时明示写冲突提醒、写集不重叠才并行。
