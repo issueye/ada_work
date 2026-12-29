@@ -507,6 +507,7 @@ func (e *Execution) execute(ctx context.Context, def ToolDef) (Result, error) {
 	}
 	actx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	start := time.Now()
 	done := make(chan struct {
 		res Result
 		err error
@@ -530,7 +531,25 @@ func (e *Execution) execute(ctx context.Context, def ToolDef) (Result, error) {
 	case r := <-done:
 		return r.res, r.err
 	case <-actx.Done():
-		return Result{Status: StatusTimeout, Content: []llm.Block{{Kind: llm.BlockText, Text: "工具超时: " + def.Name}}}, nil
+		// 单工具超时只终止该工具:结构化结果回模型,轮次继续
+		// 下一步换路,不阻断后续。父 ctx 已取消是整轮取消
+		// (用户停止),文案与工具自身超时分开,模型/宿主不误判。
+		elapsed := time.Since(start).Round(time.Millisecond)
+		if ctx.Err() != nil {
+			return Result{Status: StatusTimeout, Content: []llm.Block{{Kind: llm.BlockText,
+				Text: fmt.Sprintf("工具超时: %s(整轮已取消,已运行 %s;超时上限 %s)", def.Name, elapsed, timeout)}}}, nil
+		}
+		details, _ := json.Marshal(map[string]any{
+			"timedOut": true, "tool": def.Name,
+			"timeoutMs": timeout.Milliseconds(), "durationMs": elapsed.Milliseconds(),
+		})
+		return Result{
+			Status:  StatusTimeout,
+			Details: details,
+			Content: []llm.Block{{Kind: llm.BlockText, Text: fmt.Sprintf(
+				"工具超时: %s(已运行 %s;超时上限 %s)。该工具已终止,本轮不中断:不要原样重试,换策略继续下一步(拆小范围/改用其它工具/长任务用 background_run 后台执行)。",
+				def.Name, elapsed, timeout)}},
+		}, nil
 	}
 }
 
