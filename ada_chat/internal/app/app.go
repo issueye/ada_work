@@ -693,6 +693,9 @@ type App struct {
 	// subagentSteerNotes 是 steer/stop 送达状态明示(批3,
 	// 瞬时不落盘):键 会话id/卡片id,面板/抽屉据此展示
 	// 已送达/已排入/失败,不假成功。
+	// steerNoteMu 守 steerNotes/unreachable 两表:per-child
+	// 消费者并行投递、stop 直投绕串行锁,都会并发写表。
+	steerNoteMu        sync.Mutex
 	subagentSteerNotes map[string]string
 	// subagentSteerUnreachable 记 steer 已明确未送达的卡片
 	// (键 会话id/轮次/卡片id,瞬时):注册表里找不到该运行

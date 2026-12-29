@@ -74,6 +74,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // isChildCommandKind 判定信封种类是子会话指令。
@@ -146,7 +147,32 @@ func (a *App) kickChildConsumer(sub *userSendSubmission, intent userSendIntent) 
 	coords := intent.coords
 	coords.SessionID = sub.s.ID
 	key := childCommandKey(sub.botID(), coords)
-	a.pumpChildCommands(sub.botID(), key, true)
+	if intent.kind == "stop" && a.Engine != nil {
+		// stop 是中断不是排队指令:不进 per-child 串行锁等
+		// 前序 steer/continue 投递结束(前序 RPC 阻塞时点停
+		// 止像无效,工具照跑到超时)。原子 claim 本条信封后
+		// 立即直投取消;claim 失败(已被消费者认领)才回退
+		// 串行泵。直投成功后此前排队指令按 stop 顺序语义
+		// dead 明示被取代,与泵内口径一致。
+		if env := a.mailboxEnvelopeByID(sub.botID(), sub.envID); env != nil &&
+			a.mailboxClaimByID(sub.botID(), sub.envID) {
+			outcome := a.deliverChildCommand(sub, *env)
+			if outcome == childCmdAcked {
+				for _, prior := range a.pendingChildCommands(sub.botID()) {
+					if prior.Seq < env.Seq && prior.Kind != MailboxStop &&
+						childCommandKey(sub.botID(), prior.Coords) == key {
+						a.deadChildCommand(a.submissionForEnv(prior), prior,
+							"已被停止指令取代，未送达，可在队列条重试/改道",
+							errors.New("已被停止指令取代，消息未送达"))
+					}
+				}
+			}
+		} else {
+			a.pumpChildCommands(sub.botID(), key, true)
+		}
+	} else {
+		a.pumpChildCommands(sub.botID(), key, true)
+	}
 	// 结局以信封状态为准写回受理方（送达态/排队/dead）。
 	env := a.mailboxEnvelopeByID(sub.botID(), sub.envID)
 	if env == nil {
@@ -477,8 +503,18 @@ func (a *App) deliverChildContinue(sub *userSendSubmission, env MailboxEnvelope,
 // deliverChildStop 停止投递：运行中发出停止请求 ack，已
 // 结束 ack 无需停止（意图达成），明确未送达再解析终态，
 // 送达不明 dead 明示可重试。
+// subagentStopWatchdog 是停止请求发出后等终态回送的上限:
+// 超时仍运行中说明取消没落到工具/回送丢失,卡片按中断
+// 终态明示,不永久停在运行中让人以为停止无效。变量供测试缩短。
+var subagentStopWatchdog = 45 * time.Second
+
 func (a *App) deliverChildStop(sub *userSendSubmission, env MailboxEnvelope, t childTarget, label string) childCmdOutcome {
-	if !t.running {
+	// 只认卡片终态免发 RPC:LiveSubagent/父轮 Streaming 是
+	// 桌面侧投影,丢标记时 t.running 为假但 agent 侧可能真
+	// 在跑——以投影门控 stop 会误判已结束、根本不发取消,
+	// 工具照跑到超时(点停止无效)。卡片仍 running 就发
+	// RPC,以 agent 侧注册表/子会话轮次为真相。
+	if t.card.State != ToolRunning {
 		note := "已送达·子代理「" + label + "」已结束，无需停止"
 		a.setSteerNote(t.sess.ID, t.card.ID, "该子代理已结束,无需停止")
 		a.ackUserSend(sub, note, note, env.Coords.Turn)
@@ -499,8 +535,15 @@ func (a *App) deliverChildStop(sub *userSendSubmission, env MailboxEnvelope, t c
 	stopped, err := eng.StopSubagent(bot, subagentHandleOf(t.card), t.child)
 	if err != nil {
 		if steerDefinitivelyUndelivered(err) {
-			// 注册表无此运行：目标已结束，停止意图达成。
+			// 注册表无此运行：目标已结束，停止意图达成；
+			// 卡片若仍 running 是残留投影,终态明示不留假运行。
 			t.card.LiveSubagent = false
+			if t.card.State == ToolRunning {
+				t.card.State = ToolFailed
+				if t.card.Result == "" {
+					t.card.Result = "子代理已结束（停止时确认不在运行中），已按中断处理"
+				}
+			}
 			note := "已送达·子代理「" + label + "」已结束，无需停止"
 			a.setSteerNote(t.sess.ID, t.card.ID, "未找到运行中的该子代理(可能刚结束),无需停止")
 			a.ackUserSend(sub, note, note, env.Coords.Turn)
@@ -512,6 +555,15 @@ func (a *App) deliverChildStop(sub *userSendSubmission, env MailboxEnvelope, t c
 		return a.deadChildCommand(sub, env, steerFailureReason(err), err)
 	}
 	if !stopped {
+		// agent 侧确认无此运行:卡片残留 running 终态明示,
+		// 不再只回一句无需停止却让界面继续显示运行中。
+		if t.card.State == ToolRunning {
+			t.card.State = ToolFailed
+			t.card.LiveSubagent = false
+			if t.card.Result == "" {
+				t.card.Result = "子代理已结束（停止时确认不在运行中），已按中断处理"
+			}
+		}
 		note := "已送达·子代理「" + label + "」已结束，无需停止"
 		a.markSteerUnreachable(t.sess.ID, t.turn, t.card.ID)
 		a.setSteerNote(t.sess.ID, t.card.ID, "未找到运行中的该子代理(可能刚结束),无需停止")
@@ -525,5 +577,23 @@ func (a *App) deliverChildStop(sub *userSendSubmission, env MailboxEnvelope, t c
 	a.ackUserSend(sub, note, note, env.Coords.Turn)
 	sub.delivery = "delivered"
 	a.persist()
+	// 看门狗:终态回送没在上限内落卡,按中断终态明示,
+	// 不永久运行中。回送先到时卡片已终态,看门狗空操作。
+	card, sessID := t.card, t.sess.ID
+	time.AfterFunc(subagentStopWatchdog, func() {
+		a.apply(func() {
+			if card.State != ToolRunning {
+				return
+			}
+			card.State = ToolFailed
+			card.LiveSubagent = false
+			if card.Result == "" {
+				card.Result = "已请求停止但未收到收尾回送，已按中断处理，可继续发消息续聊"
+			}
+			a.setSteerNote(sessID, card.ID, "已停止(未收到收尾回送,已按中断处理)")
+			a.persist()
+			a.WakeMailboxConsumers()
+		})
+	})
 	return childCmdAcked
 }

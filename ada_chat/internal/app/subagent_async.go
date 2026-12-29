@@ -94,13 +94,17 @@ func steerNoteKey(sessionID int, toolID string) string {
 // SubagentSteerNote 返回该卡片最近一次 steer/stop 的送达
 // 状态明示(瞬时,不落盘);无记录为空。
 func (a *App) SubagentSteerNote(sessionID int, toolID string) string {
-	if a == nil || a.subagentSteerNotes == nil {
+	if a == nil {
 		return ""
 	}
+	a.steerNoteMu.Lock()
+	defer a.steerNoteMu.Unlock()
 	return a.subagentSteerNotes[steerNoteKey(sessionID, toolID)]
 }
 
 func (a *App) setSteerNote(sessionID int, toolID, note string) {
+	a.steerNoteMu.Lock()
+	defer a.steerNoteMu.Unlock()
 	if a.subagentSteerNotes == nil {
 		a.subagentSteerNotes = map[string]string{}
 	}
@@ -173,6 +177,8 @@ func steerDefinitivelyUndelivered(err error) bool {
 // markSteerUnreachable 记该卡片 steer 明确不可达:路由判定
 // 据此不再把去向定给它(见 subagent_route.go)。
 func (a *App) markSteerUnreachable(sessionID, turn int, toolID string) {
+	a.steerNoteMu.Lock()
+	defer a.steerNoteMu.Unlock()
 	if a.subagentSteerUnreachable == nil {
 		a.subagentSteerUnreachable = map[string]bool{}
 	}
@@ -180,7 +186,12 @@ func (a *App) markSteerUnreachable(sessionID, turn int, toolID string) {
 }
 
 func (a *App) steerUnreachable(sessionID, turn int, toolID string) bool {
-	return a != nil && a.subagentSteerUnreachable[fmt.Sprintf("%d/%d/%s", sessionID, turn, toolID)]
+	if a == nil {
+		return false
+	}
+	a.steerNoteMu.Lock()
+	defer a.steerNoteMu.Unlock()
+	return a.subagentSteerUnreachable[fmt.Sprintf("%d/%d/%s", sessionID, turn, toolID)]
 }
 
 // SteerSubagent 给子代理发消息（任务弹窗入口），返回受

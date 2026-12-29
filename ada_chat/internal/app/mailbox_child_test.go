@@ -402,3 +402,101 @@ func TestChildRestartRecoveryAutoDeliver(t *testing.T) {
 		t.Fatalf("stop 气泡应迁移已送达: %+v", b3.Sessions[0].UserSent)
 	}
 }
+
+// notRunningStopEngine 停止 RPC 确认无此运行。
+type notRunningStopEngine struct{ fakeSteerEngine }
+
+func (e *notRunningStopEngine) StopSubagent(_ *Bot, _, _ string) (bool, error) {
+	e.stopped = true
+	return false, nil
+}
+
+// 停止不被投影门控:卡片 running 但 LiveSubagent 标记丢失
+// 时仍发取消 RPC(以 agent 侧为真相);RPC 确认无运行则
+// 卡片终态明示,不留假运行中。回归:点停止无效。
+func TestChildStopNotGatedByLiveProjection(t *testing.T) {
+	card := asyncCard("t1", "前端分析")
+	card.LiveSubagent = false // 投影标记丢失,卡片仍 running
+	eng := &fakeSteerEngine{}
+	a, _ := childTestApp(t, eng, card)
+	stopped, err := a.StopSubagent(10, 2, "t1")
+	if err != nil || !stopped || !eng.stopped {
+		t.Fatalf("标记丢失仍应发取消 RPC: stopped=%v err=%v rpc=%v", stopped, err, eng.stopped)
+	}
+
+	card2 := asyncCard("t1", "前端分析")
+	card2.LiveSubagent = false
+	eng2 := &notRunningStopEngine{}
+	a2, _ := childTestApp(t, eng2, card2)
+	stopped, err = a2.StopSubagent(10, 2, "t1")
+	if err != nil || stopped || !eng2.stopped {
+		t.Fatalf("无运行应 ack 无需停止: stopped=%v err=%v", stopped, err)
+	}
+	if card2.State == ToolRunning || card2.LiveSubagent || card2.Result == "" {
+		t.Fatalf("残留 running 卡应终态明示: state=%v live=%v result=%q",
+			card2.State, card2.LiveSubagent, card2.Result)
+	}
+}
+
+// stop 绕 per-child 串行锁:前序 steer 投递阻塞时点停止
+// 立即发出取消,不等前序投递结束。回归:注入后点停止
+// 无效、工具跑满超时。
+func TestChildStopBypassesSerialQueue(t *testing.T) {
+	eng := &blockingSteerEngine{release: make(chan struct{})}
+	a, _ := childTestApp(t, eng, asyncCard("t1", "前端分析"))
+	steerDone := make(chan struct{})
+	go func() { _, _ = a.SteerSubagent(10, 2, "t1", "补充纠正"); close(steerDone) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for eng.enteredCount() < 1 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if eng.enteredCount() != 1 {
+		t.Fatal("前序 steer 应已进入投递阻塞")
+	}
+	stopDone := make(chan bool, 1)
+	go func() {
+		stopped, err := a.StopSubagent(10, 2, "t1")
+		stopDone <- err == nil && stopped
+	}()
+	select {
+	case ok := <-stopDone:
+		if !ok {
+			t.Fatal("stop 应立即发出取消")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("stop 被 per-child 串行锁挡住,点停止无效")
+	}
+	close(eng.release)
+	select {
+	case <-steerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("放行后 steer 应收尾")
+	}
+}
+
+// 停止看门狗:取消已发出但终态回送迟迟不落卡,卡片按
+// 中断终态明示,不永久运行中。
+func TestChildStopWatchdogTerminal(t *testing.T) {
+	old := subagentStopWatchdog
+	subagentStopWatchdog = 50 * time.Millisecond
+	defer func() { subagentStopWatchdog = old }()
+	card := asyncCard("t1", "前端分析")
+	a, _ := childTestApp(t, &fakeSteerEngine{}, card)
+	// 看门狗经 apply 回 UI 线程:测试用队列模拟串行执行。
+	queue := make(chan func(), 4)
+	a.SetDispatch(func(fn func()) { queue <- fn })
+	if stopped, err := a.StopSubagent(10, 2, "t1"); err != nil || !stopped {
+		t.Fatalf("stop 应发出: stopped=%v err=%v", stopped, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for card.State == ToolRunning && time.Now().Before(deadline) {
+		select {
+		case fn := <-queue:
+			fn()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if card.State == ToolRunning || card.LiveSubagent || !strings.Contains(card.Result, "中断") {
+		t.Fatalf("看门狗应终态明示: state=%v live=%v result=%q", card.State, card.LiveSubagent, card.Result)
+	}
+}
