@@ -20,10 +20,10 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
+	promptsprovider "github.com/issueye/ada_go_v2/plugins/provider/prompts"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	planseam "github.com/issueye/ada_go_v2/plugins/seam/plan"
-	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -77,7 +77,7 @@ func mountPlanLoopApp(t *testing.T, withPlan bool) (*agentloop.Agent, *planRecor
 	app := kernaltest.NewApp(t, kernaltest.Options{})
 	mountOK(t, app, session.Plugin(), nil)
 	mountOK(t, app, memory.Plugin(), nil)
-	mountOK(t, app, prompts.Plugin(), nil)
+	mountOK(t, app, promptsprovider.Plugin(), nil)
 	mountOK(t, app, llm.Plugin(), nil)
 	mountOK(t, app, tools.Plugin(), nil)
 	mountOK(t, app, agentloop.Plugin(), nil)

@@ -1,0 +1,1 @@
+{"$schema": "https://json-schema.org/draft/2020-12/schema", "additionalProperties": false, "description": "系统提示组装引擎(provider/prompts,插件 id seam-prompts):section 注册/排序/Scope 门控/预算裁剪。", "properties": {"budget": {"default": 4096, "description": "提示预算 tokens(估算口径);超预算从尾部裁剪 section 并记录 Dropped。<=0 取 4096。", "type": "integer"}}, "title": "seam-prompts 配置", "type": "object"}

@@ -1,15 +1,16 @@
-package prompts_test
+package promptsprovider_test
 
 import (
 	"context"
 	"strings"
 	"testing"
 
+	promptsprovider "github.com/issueye/ada_go_v2/plugins/provider/prompts"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 )
 
 func TestOrderStable(t *testing.T) {
-	e := prompts.NewEngine(100)
+	e := promptsprovider.NewEngine(100)
 	if _, err := e.Section(prompts.Section{Key: "b", Title: "B", Body: "bbbbbb", Order: 2}); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +27,7 @@ func TestOrderStable(t *testing.T) {
 }
 
 func TestBudgetTrim(t *testing.T) {
-	e := prompts.NewEngine(6)
+	e := promptsprovider.NewEngine(6)
 	if _, err := e.Section(prompts.Section{Key: "b", Title: "B", Body: "bbbbbb", Order: 2}); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +47,7 @@ func TestBudgetTrim(t *testing.T) {
 }
 
 func TestDuplicateKey(t *testing.T) {
-	e := prompts.NewEngine(100)
+	e := promptsprovider.NewEngine(100)
 	s := prompts.Section{Key: "identity", Body: "x"}
 	if _, err := e.Section(s); err != nil {
 		t.Fatal(err)
@@ -58,7 +59,7 @@ func TestDuplicateKey(t *testing.T) {
 
 // Extra 只作用于本次组装,不注册到引擎;交给预算裁剪。
 func TestExtraSection(t *testing.T) {
-	e := prompts.NewEngine(6)
+	e := promptsprovider.NewEngine(6)
 	if _, err := e.Section(prompts.Section{Key: "identity", Title: "Identity", Body: "root", Order: 0}); err != nil {
 		t.Fatal(err)
 	}
@@ -86,5 +87,57 @@ func TestExtraSection(t *testing.T) {
 	}
 	if strings.Contains(asm.Text, "Subagent") {
 		t.Fatalf("Extra 不应注册到全局: %q", asm.Text)
+	}
+}
+
+// Scope 真生效(下沉批D):注册的 turn/step 段只在带对应坐标
+// 的组装出现,session 段恒出现;Extra 显式传入恒参与。
+func TestScopeGating(t *testing.T) {
+	e := promptsprovider.NewEngine(1000)
+	for _, sec := range []prompts.Section{
+		{Key: "stable", Body: "stable-body", Order: 1, Scope: prompts.ScopeSession},
+		{Key: "per-turn", Body: "turn-body", Order: 2, Scope: prompts.ScopeTurn},
+		{Key: "per-step", Body: "step-body", Order: 3, Scope: prompts.ScopeStep},
+	} {
+		if _, err := e.Section(sec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		name string
+		in   prompts.AssembleInput
+		want []string
+	}{
+		{"无坐标预览只带 session", prompts.AssembleInput{}, []string{"stable-body"}},
+		{"带 TurnID 带 turn 不带 step", prompts.AssembleInput{SessionID: "s", TurnID: "t"}, []string{"stable-body", "turn-body"}},
+		{"带 StepID 全带", prompts.AssembleInput{SessionID: "s", TurnID: "t", StepID: "t/step-1"}, []string{"stable-body", "turn-body", "step-body"}},
+	}
+	for _, tc := range cases {
+		asm, err := e.Assemble(context.Background(), tc.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(asm.Sections) != len(tc.want) {
+			t.Fatalf("%s: 应 %d 段,实际 %v", tc.name, len(tc.want), asm.Sections)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(asm.Text, want) {
+				t.Fatalf("%s: 缺 %q:%q", tc.name, want, asm.Text)
+			}
+		}
+	}
+	// Extra 缺省 turn 作用域但显式传入:无坐标也参与。
+	asm, err := e.Assemble(context.Background(), prompts.AssembleInput{
+		Extra: []prompts.Section{{Key: "run.extra", Body: "extra-body", Order: 1000}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(asm.Text, "extra-body") || strings.Contains(asm.Text, "turn-body") {
+		t.Fatalf("Extra 恒参与、注册 turn 段仍门控:%q", asm.Text)
+	}
+	// 未知 scope 注册即拒(搬家前口径不变)。
+	if _, err := e.Section(prompts.Section{Key: "bad", Body: "x", Scope: "forever"}); err == nil {
+		t.Fatal("未知 scope 应拒绝")
 	}
 }

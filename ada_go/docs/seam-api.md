@@ -611,6 +611,12 @@ type Projection interface {
 
 ## 5. `seam/prompts`
 
+契约包只放类型/接口/事件名；组装引擎（排序/Scope 门控/预算裁剪）是
+策略实现，住 `provider/prompts`（下沉批 D 自 seam 搬家，插件 id 仍
+`seam-prompts`、服务名仍 `prompts`、配置 `budget` 不变，preset 零改动）。
+消费方（agent-loop、`ada:prompt` hostmod）经 `Prompts` 接口注入，不认
+具体引擎类型。
+
 ### 5.1 Go 接口
 
 ```go
@@ -655,7 +661,7 @@ type Assembly struct {
 
 ### 5.2 组装规则
 
-1. 收集所有 `Scope` 匹配的 section，按 `Order, Key` 稳定排序。
+1. 收集所有 `Scope` 匹配的 section（下沉批 D 真生效：`session` 恒出现；`turn` 只在带 `TurnID` 的组装出现；`step` 只在带 `StepID` 的组装出现；`Extra` 显式传入恒参与），按 `Order, Key` 稳定排序。
 2. `AssembleInput.Extra` 的 section 与注册 section 一起排序；它只作用于本次运行，**不注册**进引擎，也不跨轮残留。
 3. 走 `prompts/assemble` 的 **waterfall**：监听者可整体替换 `Assembly`（如按模型重写），但**默认必须调 `next()`**。
 4. 超预算：按 `Order` 从后往前裁，`Dropped` 记录被裁的 key（UI 显示「因预算省略」）。

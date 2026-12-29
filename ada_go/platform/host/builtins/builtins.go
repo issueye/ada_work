@@ -39,6 +39,7 @@ import (
 	fslocal "github.com/issueye/ada_go_v2/plugins/provider/fs-local"
 	openai "github.com/issueye/ada_go_v2/plugins/provider/llm-openai"
 	replay "github.com/issueye/ada_go_v2/plugins/provider/llm-replay"
+	promptsprovider "github.com/issueye/ada_go_v2/plugins/provider/prompts"
 	sandboxnone "github.com/issueye/ada_go_v2/plugins/provider/sandbox-none"
 	secretsenv "github.com/issueye/ada_go_v2/plugins/provider/secrets-env"
 	sessionjsonl "github.com/issueye/ada_go_v2/plugins/provider/session-jsonl"
@@ -51,7 +52,6 @@ import (
 	seamfs "github.com/issueye/ada_go_v2/plugins/seam/fs"
 	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	seamllm "github.com/issueye/ada_go_v2/plugins/seam/llm"
-	seamprompts "github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	seamsandbox "github.com/issueye/ada_go_v2/plugins/seam/sandbox"
 	seamsecrets "github.com/issueye/ada_go_v2/plugins/seam/secrets"
 	seamsession "github.com/issueye/ada_go_v2/plugins/seam/session"
@@ -69,7 +69,7 @@ func Plugins() map[string]func() contract.Plugin {
 		"seam-llm":         seamllm.Plugin,
 		"llm-replay":       replay.Plugin,
 		"llm-openai":       openai.Plugin,
-		"seam-prompts":     seamprompts.Plugin,
+		"seam-prompts":     promptsprovider.Plugin,
 		"seam-tools":       seamtools.Plugin,
 		"agent-loop":       agentloop.Plugin,
 		"agent-control":    controlgo.Plugin,

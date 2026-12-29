@@ -48,7 +48,7 @@ type config struct {
 type Agent struct {
 	bus      contract.Context
 	sessions *session.Registry
-	prompts  *prompts.Engine
+	prompts  prompts.Prompts
 	llms     *llm.Registry
 	tools    *tools.Registry
 	conf     config
@@ -837,7 +837,7 @@ func Plugin() contract.Plugin {
 		if err != nil {
 			return nil, err
 		}
-		pr, err := contract.Service[*prompts.Engine](ctx, "prompts")
+		pr, err := contract.Service[prompts.Prompts](ctx, "prompts")
 		if err != nil {
 			return nil, err
 		}

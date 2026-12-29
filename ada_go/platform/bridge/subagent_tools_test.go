@@ -18,6 +18,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/kernel/schema"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
+	promptsprovider "github.com/issueye/ada_go_v2/plugins/provider/prompts"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
 	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
@@ -75,7 +76,7 @@ func mountSubagentHelperWith(t *testing.T, cfg map[string]any, backend subagent.
 	mountOK(t, app, session.Plugin(), nil)
 	mountOK(t, app, memory.Plugin(), nil)
 	mountOK(t, app, seamtools.Plugin(), nil)
-	mountOK(t, app, prompts.Plugin(), nil)
+	mountOK(t, app, promptsprovider.Plugin(), nil)
 	mountOK(t, app, subagent.Plugin(), nil)
 
 	subs := kernaltest.Service[*subagent.Registry](t, app, subagent.ServiceName)
@@ -127,7 +128,7 @@ func subagentConfig() map[string]any {
 func TestSubagentHelperPromptSection(t *testing.T) {
 	app, _, _, _ := mountSubagentHelper(t, subagentConfig(), &fakeSubagent{})
 
-	engine := kernaltest.Service[*prompts.Engine](t, app, "prompts")
+	engine := kernaltest.Service[prompts.Prompts](t, app, "prompts")
 	asm, err := engine.Assemble(context.Background(), prompts.AssembleInput{})
 	if err != nil {
 		t.Fatalf("组装提示失败: %v", err)

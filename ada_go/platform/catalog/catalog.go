@@ -109,8 +109,17 @@ func BuiltinManifestAt(id, sourceRoot string) (plugin.Manifest, error) {
 // 目录名就是 id,唯一例外是 seam:seam 插件 id 带 `seam-` 前缀、目录去掉前缀
 // (plugins/seam/host → seam-host)。seam 目录下只放契约,不参与无前缀 id 的查找——
 // plugins/seam/plan 是 plan 的契约包,plugins/core/plan 才是插件实现。
+// 实现已搬出 seam 的 seam-* 插件(下沉批D prompts:契约在 seam/prompts、
+// 实现在 provider/prompts、id 仍 seam-prompts)按带 plugin.json 的目录认领:
+// 先 seam/<name>,再 provider/core/policy/tool 下同名目录。
 func PluginSourceDir(root, id string) (string, bool) {
 	if name, ok := strings.CutPrefix(id, "seam-"); ok {
+		for _, cat := range CatalogCategories {
+			dir := filepath.Join(root, cat, name)
+			if _, err := os.Stat(filepath.Join(dir, "plugin.json")); err == nil {
+				return existingDir(dir)
+			}
+		}
 		return existingDir(filepath.Join(root, "seam", name))
 	}
 	for _, cat := range CatalogCategories {

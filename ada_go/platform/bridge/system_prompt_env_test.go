@@ -16,12 +16,12 @@ import (
 	"github.com/issueye/ada_jsrt/jsrt"
 )
 
-func mountSystemPromptTS(t *testing.T, cfg map[string]any) *prompts.Engine {
+func mountSystemPromptTS(t *testing.T, cfg map[string]any) prompts.Prompts {
 	t.Helper()
 	app := kernaltest.NewApp(t, kernaltest.Options{})
 	mountBuiltinReadyOK(t, app, "seam-prompts", nil)
 	mountInto(t, app, "../../plugins/core/system-prompt", cfg)
-	engine := kernaltest.Service[*prompts.Engine](t, app, "prompts")
+	engine := kernaltest.Service[prompts.Prompts](t, app, "prompts")
 	return engine
 }
 

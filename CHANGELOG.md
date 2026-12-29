@@ -10,6 +10,7 @@
 ### 下沉批D：工具暴露裁剪下沉、prompts Engine 搬家
 
 - **工具暴露裁剪下沉为 `policy/tool-exposure`（D1）**：原 `agent-loop` 的 `toolsCompact`/`toolsExpose` 配置裁剪（`compactTools`）与 `tool_find`/`tool_exec` 逃生口补齐迁新 policy 插件，循环只组全量工具面。`llm/request` 优先级登记 205（高于 `robot-tool-face` 200 先裁剪再收窄/展开、低于 `tool-discipline` 210），与下沉前顺序/面内容逐字等价；逃生口不变量：名单漏写自动补、上游插件删掉也按注册表补回原位，scope 外不补。旧 preset 的 `patch.agent-loop` 两键在 preset 展开时自动迁移到 `patch.tool-exposure`（旧 release preset 不静默全暴露）；插件进 `$agentBase` 全线与示例 agent/rpc（裁剪此前全线生效）。缺失/停用=全暴露降级，降级登记自声明+宿主种子（order 80）preamble/横幅明示；显式 `toolsCompact=false` 全暴露不算降级。插件计数 88→89（Go 51→52）。
+- **prompts Engine 搬家 `provider/prompts`（D2）**：裁剪/预算策略误放 seam 契约包，组装引擎（注册/排序/Scope 门控/预算裁剪/waterfall）迁 provider 实现，seam 只留类型/`Prompts` 接口/事件名；插件 id 仍 `seam-prompts`、服务名与 `budget` 配置不变，preset 零改动（搬家不是下沉，行为等价）。agent-loop 与 `ada:prompt` hostmod 改接口注入不认具体引擎。`Scope` 真生效：注册的 `turn`/`step` 段只在带对应坐标的组装出现（生产路径每步带三坐标、既有注册段全 session，等价），`Extra` 显式传入恒参与；catalog 清单查找认搬家后的 provider 目录。
 
 ### 下沉批C：plan 尾注入与验证闭环继续下沉 agent 插件
 

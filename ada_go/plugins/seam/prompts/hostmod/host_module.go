@@ -133,7 +133,7 @@ func (in *instance) Call(_ context.Context, info pluginhost.CallInfo, method str
 	if req.Body == "" {
 		return nil, fmt.Errorf("prompt.section 的 body 必须是非空字符串")
 	}
-	engine, _ := hostmod.Service[*prompts.Engine](info, "prompts")
+	engine, _ := hostmod.Service[prompts.Prompts](info, "prompts")
 	if engine == nil {
 		return nil, fmt.Errorf("prompts 服务不可用:请挂载 seam-prompts")
 	}

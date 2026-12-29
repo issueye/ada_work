@@ -19,10 +19,10 @@ import (
 	controlgo "github.com/issueye/ada_go_v2/plugins/core/agent-control"
 	agentloop "github.com/issueye/ada_go_v2/plugins/core/agent-loop"
 	robotdispatch "github.com/issueye/ada_go_v2/plugins/policy/robot-dispatch"
+	promptsprovider "github.com/issueye/ada_go_v2/plugins/provider/prompts"
 	memory "github.com/issueye/ada_go_v2/plugins/provider/session-memory"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
-	"github.com/issueye/ada_go_v2/plugins/seam/prompts"
 	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
@@ -95,7 +95,7 @@ func TestEndToEndAgentControlRobotTurnDispatch(t *testing.T) {
 	app := kernaltest.NewApp(t, kernaltest.Options{})
 	kernaltest.MountReady(t, ctx, app, session.Plugin(), nil)
 	kernaltest.MountReady(t, ctx, app, memory.Plugin(), nil)
-	kernaltest.MountReady(t, ctx, app, prompts.Plugin(), nil)
+	kernaltest.MountReady(t, ctx, app, promptsprovider.Plugin(), nil)
 	kernaltest.MountReady(t, ctx, app, llm.Plugin(), nil)
 	kernaltest.MountReady(t, ctx, app, tools.Plugin(), nil)
 	kernaltest.MountReady(t, ctx, app, agentloop.Plugin(), map[string]any{"model": "script"})
