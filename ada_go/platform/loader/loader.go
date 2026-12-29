@@ -96,7 +96,12 @@ func Lookup(opts Options) func(m *plugin.Manifest) (contract.Plugin, error) {
 				}
 				optional = append(optional, ns)
 			}
-			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf,
+			events := &bridge.EventAllow{}
+			if m.Events != nil {
+				events.Waterfall = append([]string(nil), m.Events.Waterfall...)
+				events.Emit = append([]string(nil), m.Events.Emit...)
+			}
+			return bridge.New(bridge.Options{Name: m.ID, Artifact: artifact, Logf: opts.Logf, Events: events,
 				Inject:       contract.Inject{Names: m.Inject.Required, Optional: optional, MinVersion: injectMinVersions(m), MaxVersion: injectMaxVersions(m)},
 				ConfigSchema: cfgSchema, HostAllow: m.Host, HostMethods: m.HostMethods, Pool: pool, CPUBudget: opts.CPUBudget,
 				ProvideVersions: provideMajors(m)})

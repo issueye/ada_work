@@ -272,9 +272,14 @@ func (s *ConsentStore) ApprovedSurface(id, dir string) (Surface, bool, error) {
 	return *rec.ApprovedSurface, true, nil
 }
 
-// surfaceDeclaresBrief 报告权限面是否声明了契约修订写能力
-// (host brief,或覆盖全部命名空间的 host *)。
-func surfaceDeclaresBrief(surface Surface) bool {
+// surfaceNoGrandfather 报告权限面是否含永不 grandfather 的
+// 敏感维度:契约修订写能力(host brief 或 host *)与事件改写/
+// 广播(waterfall/emit,下沉批0)。这些维度是后加的:存量插件
+// 无记录时新声明它们,必须经用户同意,不能靠首见面捕获绕过。
+func surfaceNoGrandfather(surface Surface) bool {
+	if len(surface.Waterfalls) > 0 || len(surface.Emits) > 0 {
+		return true
+	}
 	for _, h := range surface.Host {
 		if h == "brief" || h == "*" {
 			return true
@@ -291,10 +296,16 @@ func surfaceDeclaresBrief(surface Surface) bool {
 //     基线落盘(decidedBy=startup-baseline),本次照常装配,
 //     此后任何权限面扩大都走上面的 pending 路径——手动放置
 //     即信任只认首见面,不再是永久免检;
-//   - 例外:无记录且声明 host brief(契约修订写能力)的插件
-//     永不 grandfather——建 pending 记录并禁用。brief 是后加
-//     的敏感写命名空间,存量插件新声明它必须经用户同意,
-//     不能靠「无记录 gate 跳过」重启生效(赵云复核残余批 1)。
+//   - 例外:无记录且声明敏感维度(host brief 契约修订写、
+//     waterfall 改写、emit 广播)的插件永不 grandfather——
+//     建 pending 记录并禁用。它们是后加维度,存量插件新声明
+//     必须经用户同意,不能靠「无记录 gate 跳过」重启生效
+//     (赵云复核残余批 1;waterfall/emit 下沉批0 同口径)。
+//   - 内置可信件豁免口径:builtin/preset 来源(无等级来源或
+//     ScopeBuiltin)不走本 gate——它们随宿主发布、由 preset
+//     分档决定装载,同意在发布/装配选择时已完成;外部等级
+//     (private/global/shared/workspace)一律走本 gate 与动态
+//     激活 consent,新增 waterfall/emit 触发重新同意。
 //     记录无处落盘(path 为空)时同样禁用并告警,不拖垮其它
 //     插件;桌面同意后重启或 plugin_activate 续跑。
 //
@@ -324,7 +335,7 @@ func (s *ConsentStore) ApplyStartupGate(manifests []*plugin.Manifest, logf func(
 		surface := SurfaceOf(m)
 		rec := findRecord(&f, m.ID, m.Dir)
 		if rec == nil {
-			if surfaceDeclaresBrief(surface) {
+			if surfaceNoGrandfather(surface) {
 				m.Disabled = true
 				disabled = append(disabled, m.ID)
 				expansion := surface.Expansion(Surface{})
@@ -340,8 +351,8 @@ func (s *ConsentStore) ApplyStartupGate(manifests []*plugin.Manifest, logf func(
 					mustPersist = true
 				}
 				if logf != nil {
-					logf("插件 %s 声明了契约修订写能力(host:brief)但没有已同意记录,启动装配已禁用;请在桌面插件列表同意(记录 %s)后调 plugin_activate 或重启",
-						m.ID, s.path)
+					logf("插件 %s 声明了敏感权限(%s)但没有已同意记录,启动装配已禁用;请在桌面插件列表同意(记录 %s)后调 plugin_activate 或重启",
+						m.ID, strings.Join(expansion, "、"), s.path)
 				}
 				continue
 			}

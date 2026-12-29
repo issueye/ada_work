@@ -18,6 +18,24 @@
       "path": "${PLUGIN_PATH}/skills/bus-guide/SKILL.md"
     }
   ],
-  "host": ["host", "prompt"],
-  "hostMethods": ["bot.send", "bus.drain", "bus.list", "bus.publish", "bus.subscribe", "bus.unsubscribe"]
+  "host": [
+    "host",
+    "prompt"
+  ],
+  "hostMethods": [
+    "bot.send",
+    "bus.drain",
+    "bus.list",
+    "bus.publish",
+    "bus.subscribe",
+    "bus.unsubscribe"
+  ],
+  "events": {
+    "waterfall": [
+      "llm/request"
+    ],
+    "emit": [
+      "control/update"
+    ]
+  }
 }

@@ -13,5 +13,10 @@
       "tools"
     ]
   },
-  "host": []
+  "host": [],
+  "events": {
+    "waterfall": [
+      "tools/post-execute"
+    ]
+  }
 }

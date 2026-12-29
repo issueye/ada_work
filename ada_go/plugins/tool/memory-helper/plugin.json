@@ -5,7 +5,26 @@
   "kind": "ts",
   "activation": "on-demand",
   "entry": "plugin.ts",
-  "inject": {"required": ["tools", "host"]},
-  "host": ["host", "prompt", "session"],
-  "hostMethods": ["memory.*"]
+  "inject": {
+    "required": [
+      "tools",
+      "host"
+    ]
+  },
+  "host": [
+    "host",
+    "prompt",
+    "session"
+  ],
+  "hostMethods": [
+    "memory.*"
+  ],
+  "events": {
+    "waterfall": [
+      "llm/request"
+    ],
+    "emit": [
+      "control/update"
+    ]
+  }
 }

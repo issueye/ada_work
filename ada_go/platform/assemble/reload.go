@@ -444,7 +444,7 @@ func checkReloadGate(old, new *plugin.Manifest, gate Gate) error {
 	return nil
 }
 
-// permissionExpansion 列出新版相对旧版新增的权限面(caps/host/hostMethods/ui.capabilities/command 指令贡献)。
+// permissionExpansion 列出新版相对旧版新增的权限面(caps/host/hostMethods/ui.capabilities/command/waterfall/emit)。
 // 比较是保守的字符串集合差:caps 带目标收窄(如 fs.read:/a → fs.read:/b)
 // 也算扩大——宁可多问一次 consent,不能静默放宽。host 的 "*" 覆盖全部命名空间。
 func permissionExpansion(old, new *plugin.Manifest) []string {
@@ -468,6 +468,8 @@ func permissionExpansion(old, new *plugin.Manifest) []string {
 	add("hostMethods", old.HostMethods, new.HostMethods)
 	add("ui", old.UICapabilities(), new.UICapabilities())
 	add("command", SurfaceOf(old).Commands, SurfaceOf(new).Commands)
+	add("waterfall", SurfaceOf(old).Waterfalls, SurfaceOf(new).Waterfalls)
+	add("emit", SurfaceOf(old).Emits, SurfaceOf(new).Emits)
 	// UI 运行时标识变化(含旧版无 ui 段→新版带 ui 段)同 Surface
 	// 口径算扩大:同名能力在新运行时下权力不同,须重新 consent。
 	if rt := SurfaceOf(new).UIRuntime; rt != "" && rt != SurfaceOf(old).UIRuntime {

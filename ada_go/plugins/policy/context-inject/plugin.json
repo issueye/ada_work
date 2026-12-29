@@ -9,5 +9,16 @@
       "fs"
     ]
   },
-  "host": ["fs", "prompt"]
+  "host": [
+    "fs",
+    "prompt"
+  ],
+  "events": {
+    "waterfall": [
+      "llm/request"
+    ],
+    "emit": [
+      "control/update"
+    ]
+  }
 }

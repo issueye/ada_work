@@ -191,6 +191,15 @@ type PluginManifest struct {
 	// 声明只影响明示,不授予任何权限、不改变装配——状态真相
 	// 仍由宿主按实际装配核对,插件不能靠声明伪造在场。
 	Degradation *Degradation `json:"degradation,omitempty"`
+	// Events 是 TS 插件的事件改写/广播声明(下沉批0):waterfall
+	// 是可改写/短路的中间件注册,emit 是广播派发。两者都能
+	// 影响其它插件与宿主看到的事实(waterfall 改请求/工具调用,
+	// emit 可伪造 control/update 等观察事件),属权限面:
+	// 第三方插件注册未声明事件在 bridge 装配期被拒,声明新增
+	// 触发 consent 重新同意。未声明 = 零 waterfall/emit。
+	// ctx.on 只观察不改写,不进本声明。仅 kind=ts:Go 插件
+	// 编译进宿主属可信代码,声明了也无从校验,写了报错。
+	Events *EventDecl `json:"events,omitempty"`
 	// Assets 是大文件资产声明:本体不进插件包,安装后按声明从 https
 	// 下载到插件目录内 Path(哈希/大小在声明里,进组合摘要与安装同意)。
 	// 形状校验见 assets.go;下载与落盘在安装侧。
@@ -223,6 +232,13 @@ type Degradation struct {
 	Order int    `json:"order,omitempty"`
 }
 
+// EventDecl 是 events 段:waterfall/emit 事件名逐项声明,
+// 不许通配——同意的对象是具体事件,通配等于全开放。
+type EventDecl struct {
+	Waterfall []string `json:"waterfall,omitempty"`
+	Emit      []string `json:"emit,omitempty"`
+}
+
 var (
 	idPattern      = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 	versionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$`)
@@ -232,6 +248,7 @@ var (
 	// hostMethodPattern 约束 hostMethods 条目:点分方法名(段为字母开头、
 	// 字母数字续,如 bot.task.stopSession),通配只允许尾部 ".*";
 	// 裸 "*"、中段通配、空段一律非法——全开放不是一种声明。
+	eventNamePattern  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._/-]*$`)
 	hostMethodPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*(\.\*)?$`)
 )
 
@@ -412,6 +429,9 @@ func (m *PluginManifest) ValidateAgent() error {
 	if err := m.validateDegradation(); err != nil {
 		return err
 	}
+	if err := m.validateEvents(); err != nil {
+		return err
+	}
 	if m.Runtime != nil {
 		if m.Runtime.Pool < 0 {
 			return fmt.Errorf("plugin %s: runtime.pool 不能为负,得到 %d", m.ID, m.Runtime.Pool)
@@ -520,6 +540,9 @@ func (m *PluginManifest) ValidateUI() error {
 		return err
 	}
 	if err := m.validateDegradation(); err != nil {
+		return err
+	}
+	if err := m.validateEvents(); err != nil {
 		return err
 	}
 	seenDeps := map[string]bool{}
@@ -769,6 +792,34 @@ func (m *PluginManifest) validateDegradation() error {
 	}
 	if d.Order < 0 || d.Order > 10000 {
 		return fmt.Errorf("plugin %s: degradation.order 必须在 0..10000,得到 %d", m.ID, d.Order)
+	}
+	return nil
+}
+
+// validateEvents 是 events 段形状校验(两侧共用):仅 TS 插件,
+// 事件名逐项合法不重复不通配。运行期注册校验在 bridge:
+// 注册未声明事件直接报错,不静默放行也不静默丢弃。
+func (m *PluginManifest) validateEvents() error {
+	if m.Events == nil {
+		return nil
+	}
+	if m.Kind != "ts" {
+		return fmt.Errorf("plugin %s: 只有 kind=ts 能声明 events(waterfall/emit 经 bridge 注册校验),得到 kind=%q", m.ID, m.Kind)
+	}
+	for _, group := range []struct {
+		name  string
+		items []string
+	}{{"waterfall", m.Events.Waterfall}, {"emit", m.Events.Emit}} {
+		seen := map[string]bool{}
+		for _, ev := range group.items {
+			if !eventNamePattern.MatchString(ev) || len(ev) > 128 {
+				return fmt.Errorf("plugin %s: events.%s 条目 %q 非法(事件名如 llm/request,不许通配)", m.ID, group.name, ev)
+			}
+			if seen[ev] {
+				return fmt.Errorf("plugin %s: events.%s 重复声明了 %q", m.ID, group.name, ev)
+			}
+			seen[ev] = true
+		}
 	}
 	return nil
 }

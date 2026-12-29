@@ -358,3 +358,46 @@ func TestSurfaceUIRuntimeConsentExpansion(t *testing.T) {
 		t.Fatal("带 ui 段的权限面不应为空")
 	}
 }
+
+// waterfall/emit 是 consent 维度(下沉批0):第三方新增任一
+// 事件相对已同意基线算扩大、重新同意;不变/缩小不扩大;
+// 只声明 events 的权限面非空(不能免同意装配)。
+func TestSurfaceEventsConsentExpansion(t *testing.T) {
+	base := &plugin.Manifest{ID: "demo", Version: "0.1.0", Kind: "ts", Entry: "plugin.ts"}
+	withEvents := &plugin.Manifest{ID: "demo", Version: "0.2.0", Kind: "ts", Entry: "plugin.ts",
+		Events: &ada_plugin.EventDecl{
+			Waterfall: []string{"llm/request"},
+			Emit:      []string{"control/update"},
+		}}
+	exp := assemble.SurfaceOf(withEvents).Expansion(assemble.SurfaceOf(base))
+	for _, want := range []string{"waterfall:llm/request", "emit:control/update"} {
+		found := false
+		for _, e := range exp {
+			if e == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("扩大清单应含 %q,实际 %v", want, exp)
+		}
+	}
+	if assemble.SurfaceOf(withEvents).Empty() {
+		t.Error("只声明 events 的权限面不应为空")
+	}
+	if exp := assemble.SurfaceOf(withEvents).Expansion(assemble.SurfaceOf(withEvents)); len(exp) != 0 {
+		t.Errorf("不变不应扩大: %v", exp)
+	}
+	if exp := assemble.SurfaceOf(base).Expansion(assemble.SurfaceOf(withEvents)); len(exp) != 0 {
+		t.Errorf("缩小不应扩大: %v", exp)
+	}
+	// 再新增一个 waterfall 事件:只报新增那件。
+	more := *withEvents
+	more.Events = &ada_plugin.EventDecl{
+		Waterfall: []string{"llm/request", "tools/pre-execute"},
+		Emit:      []string{"control/update"},
+	}
+	if exp := assemble.SurfaceOf(&more).Expansion(assemble.SurfaceOf(withEvents)); len(exp) != 1 ||
+		exp[0] != "waterfall:tools/pre-execute" {
+		t.Errorf("新增 waterfall 应只报新增件: %v", exp)
+	}
+}

@@ -14,5 +14,10 @@
     "jobs",
     "prompt",
     "session"
-  ]
+  ],
+  "events": {
+    "waterfall": [
+      "llm/request"
+    ]
+  }
 }

@@ -80,6 +80,35 @@ type Options struct {
 	// JS ctx.provide 提交时按它 WithVersion 注册,使实际注册版本与清单声明
 	// 一致(装配层还会核对);未声明的服务按内核默认主版本 1。
 	ProvideVersions map[string]int
+	// Events 是清单 events 声明(waterfall/emit 白名单,下沉批0)。
+	// 非 nil 时注册/派发未声明事件直接报错:第三方改写与广播
+	// 必须先声明并经 consent 同意,声明外注册不能静默生效。
+	// nil 表示宿主未接线声明面(仅测试/演示直构 bridge);
+	// loader 恒传显式名单(未声明即空名单,零 waterfall/emit)。
+	Events *EventAllow
+}
+
+// EventAllow 是 events 声明的 bridge 投影。
+type EventAllow struct {
+	Waterfall []string
+	Emit      []string
+}
+
+func (a *EventAllow) allowsWaterfall(event string) bool {
+	return a == nil || containsString(a.Waterfall, event)
+}
+
+func (a *EventAllow) allowsEmit(event string) bool {
+	return a == nil || containsString(a.Emit, event)
+}
+
+func containsString(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
 }
 
 // DefaultCPUBudget 是 TS 插件单次调用的默认 CPU 忙碌预算。
@@ -150,6 +179,8 @@ func spreadWaterfall(peers []wfInvoke) wfInvoke {
 // 为什么必须暂存而不是「加锁直接写」:加锁只能消除数据竞争,消除不了语义竞争——
 // 内核的 recompute 依赖「单协程推进」,第二个协程插进来会造成半新半旧的依赖图。
 type stager struct {
+	plugin      string
+	events      *EventAllow
 	mu          sync.Mutex
 	closed      bool
 	ons         []onReq
@@ -196,6 +227,9 @@ func (s *stager) waterfall(event string, invoke func(ctx context.Context, input 
 // waterfallPriority 是 ctx.waterfall(event, handler, priority) 的落点:
 // 优先级数值越大越先执行,同级按注册顺序;0 与不传一致。
 func (s *stager) waterfallPriority(event string, priority int, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error {
+	if !s.events.allowsWaterfall(event) {
+		return fmt.Errorf("ctx.waterfall: 插件 %s 未在清单 events.waterfall 声明 %q:改写类注册须先声明并经用户同意(consent),未声明不生效", s.plugin, event)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -207,6 +241,9 @@ func (s *stager) waterfallPriority(event string, priority int, invoke func(ctx c
 
 // waterfallWithOptions 是 ctx.waterfall(event, handler, options) 的落点。
 func (s *stager) waterfallWithOptions(event string, opts jsrt.WaterfallOptions, invoke func(ctx context.Context, input any, next func(any) (any, error)) (any, error)) error {
+	if !s.events.allowsWaterfall(event) {
+		return fmt.Errorf("ctx.waterfall: 插件 %s 未在清单 events.waterfall 声明 %q:改写类注册须先声明并经用户同意(consent),未声明不生效", s.plugin, event)
+	}
 	if opts.Timeout < 0 {
 		return fmt.Errorf("ctx.waterfall 的 timeoutMs 不能为负")
 	}
@@ -259,6 +296,9 @@ func (s *stager) tool(def tools.ToolDef) error {
 }
 
 func (s *stager) emit(event string, payload any) error {
+	if !s.events.allowsEmit(event) {
+		return fmt.Errorf("ctx.emit: 插件 %s 未在清单 events.emit 声明 %q:广播派发须先声明并经用户同意(consent),未声明不派发", s.plugin, event)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -747,7 +787,7 @@ func (p *Plugin) Apply(ctx contract.Context, cfg contract.Config) (contract.Disp
 	if slots < 1 {
 		slots = 1
 	}
-	rt, primary, err := startSlot(&stager{}, &callStack{})
+	rt, primary, err := startSlot(&stager{plugin: p.opts.Name, events: p.opts.Events}, &callStack{})
 	if err != nil {
 		return nil, err
 	}
@@ -759,7 +799,7 @@ func (p *Plugin) Apply(ctx contract.Context, cfg contract.Config) (contract.Disp
 	var extraRuntimes []*jsrt.Runtime
 	var extraRegs []slotRegs
 	for i := 1; i < slots; i++ {
-		exRT, exRegs, exErr := startSlot(&stager{}, &callStack{})
+		exRT, exRegs, exErr := startSlot(&stager{plugin: p.opts.Name, events: p.opts.Events}, &callStack{})
 		if exErr != nil {
 			for _, r := range extraRuntimes {
 				_ = r.Close(context.Background())
@@ -1116,6 +1156,11 @@ func (p *Plugin) scheduleReload(err error) {
 // 为什么运行期可以直接派发:事件是广播,总线自带锁、每个监听器有独立超时;
 // 而 provide/on/effect/waterfall 会改服务表与监听器表,仍只允许在 apply 期间提交。
 func (p *Plugin) emitTo(stage *stager, event string, payload any) error {
+	// 运行期 emit 同样查声明:apply 期暂存与运行期直派是同一
+	// 权力,不能靠等 apply 结束绕过声明校验。
+	if !p.opts.Events.allowsEmit(event) {
+		return fmt.Errorf("ctx.emit: 插件 %s 未在清单 events.emit 声明 %q:广播派发须先声明并经用户同意(consent),未声明不派发", p.opts.Name, event)
+	}
 	if err := stage.emit(event, payload); err == nil {
 		return nil
 	}

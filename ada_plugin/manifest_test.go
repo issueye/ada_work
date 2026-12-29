@@ -228,3 +228,31 @@ func TestDegradationValidation(t *testing.T) {
 		}
 	}
 }
+
+// events 声明形状:仅 ts、逐项合法不通配不重复;未声明旧
+// 清单不受影响。
+func TestEventsValidation(t *testing.T) {
+	base := func(kind string, ev *EventDecl) *PluginManifest {
+		return &PluginManifest{ID: "extra-policy", Version: "0.1.0", Kind: kind,
+			Entry: "plugin.ts", Events: ev}
+	}
+	if err := base("ts", nil).ValidateAgent(); err != nil {
+		t.Fatalf("未声明 events 应通过: %v", err)
+	}
+	if err := base("ts", &EventDecl{Waterfall: []string{"llm/request"}, Emit: []string{"control/update"}}).ValidateAgent(); err != nil {
+		t.Fatalf("合法 events 应通过: %v", err)
+	}
+	for _, tc := range []struct {
+		kind string
+		ev   *EventDecl
+	}{
+		{"go", &EventDecl{Waterfall: []string{"llm/request"}}},
+		{"ts", &EventDecl{Waterfall: []string{"llm/*"}}},
+		{"ts", &EventDecl{Emit: []string{"control/update", "control/update"}}},
+		{"ts", &EventDecl{Emit: []string{""}}},
+	} {
+		if err := base(tc.kind, tc.ev).ValidateAgent(); err == nil {
+			t.Fatalf("坏 events 应拒绝: kind=%s %+v", tc.kind, tc.ev)
+		}
+	}
+}

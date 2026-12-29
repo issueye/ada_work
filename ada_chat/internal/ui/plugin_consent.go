@@ -198,6 +198,12 @@ func consentExpansionLabel(item string) string {
 		return "界面能力 " + value
 	case "assets":
 		return "资产下载 " + value
+	case "waterfall":
+		return "事件改写 " + value
+	case "emit":
+		return "事件广播 " + value
+	case "command":
+		return "输入区指令 " + value
 	}
 	return item
 }

@@ -95,6 +95,7 @@ plugins/<id>/
 | `host` | TS 插件的宿主命名空间白名单：`fs` / `shell` / `secrets` / `plan` / `session` / `llm` / `prompt` / `tools` / `workspace` / `sched` / `subagent` / `jobs` / `host` / `ask` / `net` / `env`(词表由贡献者 `vocab.json` 声明、生成聚合到 `platform/caps`,未知/拼错命名空间清单校验期报错)。缺省（未声明）= **零命名空间**；显式给出（含 `[]`）= 只开放列出的命名空间；`"*"` = 全部开放。见 §4.0.2 |
 | `runtime.pool` + `stateless` | TS 插件 worker 槽位数（`{"runtime":{"pool":2}}`）。`pool>1` 必须同时 `"stateless": true`，上限 8。见 §4.0.3 |
 | `assets` | 大文件资产声明数组：每项 `{name,url,sha256,size,path}`，本体不进插件包、安装后按声明下载到插件目录内 `path`。`url` 仅 https，`sha256` 64 位小写 hex，`size` 1..2GiB，`path` 规范相对路径且不与包内文件/保留名重名。声明进组合摘要与安装同意（名称/大小/来源域名逐项展示）。见 [install.md](install.md) §2 |
+| `events` | TS 事件改写/广播声明 `{waterfall:[...],emit:[...]}`：注册 `ctx.waterfall`/`ctx.emit` 的事件必须逐项声明（不许通配），未声明在装配期被拒；属 consent 权限面，第三方新增事件触发重新同意，安装需 `-yes` 覆盖。`ctx.on` 只观察不声明。仅 kind=ts |
 | `degradation` | 降级自声明 `{group,name,loss,order}`：本插件缺失/停用时宿主明示失去什么（如机器人模式组 `group:"robot-mode"`）。只影响明示（插件列表补行、横幅、模型 preamble 通用句），不授予权限、不改变装配；未声明 = 缺失不进降级明示。`loss` 必填一句话（≤200 字），`order` 是组内明示顺序。状态真相仍由宿主按实际装配核对，声明不能伪造在场 |
 | `trust` | 由安装来源决定；磁盘上的 TS 插件一律 third-party |
 | `config` | **不要写**：参数属于 preset 的 `patch` |
@@ -293,7 +294,7 @@ export function apply(ctx, config) {
   第三参也可传 `{ priority, timeoutMs, mode }`：`timeoutMs` 覆盖默认 2s 监听上限（最大 10000）；
   `mode` 缺省 `mandatory`（worker 正忙时排队/超时失败，绝不跳过），只有提示词增强类改写才用
   `mode: "best-effort"` 允许忙时 `next(input)`。策略/门禁类监听器必须保持 mandatory。
-  需要确定顺序的请求改写类插件应显式给 priority，例如 `context-inject` 200、后台结果 150、记忆 120、技能 100。
+  需要确定顺序的请求改写类插件应显式给 priority，内置顺序单一登记在 `seam/llm` 的 `RequestPriorities`，新插件先登记再引用。注册事件须在清单 `events.waterfall` 声明（见字段表），未声明装配期报错。
 - 第三方依赖：纯 JS/TS 包可以走构建期打包（§4.0.4）；运行时没有 `node_modules`，
   未声明的裸说明符与 `.node` 一律拒绝。
 - 可用模块：`ada:fs`（read/write/edit/search/list）、`ada:shell`（run/exec/open：`open(program, args, options)` 走 shell seam 返回交互式 `ShellSession`，带 `write/read/stderr/kill/close/wait`）、`ada:env`（expand：展开 `${VAR}`/`$VAR`，用于可信配置占位符；拒绝 `ADA_LLM_API_KEY`/`ADA_SECRET_*` 等密钥类变量）、
@@ -655,7 +656,7 @@ Go 插件可实现可选接口 `assemble.StateExporter/StateImporter` 保留内�
 
 **门禁不绕过**：重载走与安装/装配相同的校验——清单形状与 `host` 命名空间
 词表、`caps` 与 `trust` 相容性，consent 不能覆盖校验失败。权限面
-（`caps`/`host`/`hostMethods`/`ui.capabilities`）相对旧版扩大或 `trust` 变化时需要重新
+（`caps`/`host`/`hostMethods`/`ui.capabilities`/`command`/`waterfall`/`emit`）相对旧版扩大或 `trust` 变化时需要重新
 consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-closed），
 与安装期「声明权限需 `-yes`」同口径；权限不变/缩小免重新同意。
 新版 `host` 白名单在重装配时由 loader/bridge 重新裁剪，旧白名单不残留。
@@ -719,8 +720,15 @@ expansion/consentPath/sessionId），attrs 带 `plugin`、`status`。
 
 ## 5.3 consent 记录与桌面契约（批 G2/G3）
 
-安全红线：agent 不能自己批准自己的新插件权限。权限面共五类 =
-`caps` / `host` / `hostMethods` / `ui.capabilities` / `assets`
+安全红线：agent 不能自己批准自己的新插件权限。权限面 =
+`caps` / `host` / `hostMethods` / `ui.capabilities` / `assets` /
+`command` / `waterfall` / `emit`（事件改写与广播，下沉批0：
+waterfall 能改请求/工具调用、emit 能伪造观察事件，第三方新增
+任一事件触发重新同意；无记录存量插件新声明不 grandfather，
+启动 gate 建 pending 禁用。内置可信件豁免口径：builtin/preset
+来源随宿主发布、由 preset 分档决定装载，不走启动 gate 与动态
+激活 consent；但 bridge 注册校验对一切 TS 插件生效，内置件
+同样须在清单声明。Go 插件编译进宿主属可信代码，不声明 events）
 （与 install consent 的 `-yes`、Reloader Gate 同一口径，三处不许漂移：
 只看 caps 会让 `host:["shell"]` 或 assets 下载绕过同意）。
 **扩大**指相对已同意基线（`approvedSurface`）任一类新增条目，

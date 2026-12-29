@@ -20,5 +20,16 @@
       "path": "${PLUGIN_PATH}/skills/tool-guide/SKILL.md"
     }
   ],
-  "host": ["prompt", "tools"]
+  "host": [
+    "prompt",
+    "tools"
+  ],
+  "events": {
+    "waterfall": [
+      "llm/request"
+    ],
+    "emit": [
+      "control/update"
+    ]
+  }
 }

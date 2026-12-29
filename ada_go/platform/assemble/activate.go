@@ -81,6 +81,14 @@ type Surface struct {
 	// 权力不同,运行时标识变化(或旧记录缺失)算权限面扩大,
 	// 触发重新 consent——不能拿旧运行时的同意覆盖新运行时。
 	UIRuntime string `json:"uiRuntime,omitempty"`
+	// Waterfalls/Emits 是 events 声明维度(下沉批0):waterfall
+	// 改写/短路、emit 广播伪造都影响他人看到的事实,第三方
+	// 新增任一事件都要重新 consent。内置可信件(preset/builtin
+	// 来源)不走启动 gate 与动态激活 consent,口径见 consent.go
+	// ApplyStartupGate——豁免的是同意流程,不是注册校验:
+	// bridge 对一切 TS 插件校验注册事件在声明内。
+	Waterfalls []string `json:"waterfalls,omitempty"`
+	Emits      []string `json:"emits,omitempty"`
 }
 
 // SurfaceOf 从清单提取权限面(排序去重,比较与落盘都确定)。
@@ -114,13 +122,17 @@ func SurfaceOf(m *plugin.Manifest) Surface {
 	if m.UI != nil {
 		s.UIRuntime = ada_plugin.UIRuntimeSurface
 	}
+	if m.Events != nil {
+		s.Waterfalls = sortedUnique(m.Events.Waterfall)
+		s.Emits = sortedUnique(m.Events.Emit)
+	}
 	return s
 }
 
 // Empty 报告权限面为空:没有声明任何权限,按 install/Reloader
 // 口径不需要 consent(纯工具骨架即此形态)。
 func (s Surface) Empty() bool {
-	return len(s.Caps)+len(s.Host)+len(s.HostMethods)+len(s.UICapabilities)+len(s.Assets)+len(s.Commands) == 0 && s.UIRuntime == ""
+	return len(s.Caps)+len(s.Host)+len(s.HostMethods)+len(s.UICapabilities)+len(s.Assets)+len(s.Commands)+len(s.Waterfalls)+len(s.Emits) == 0 && s.UIRuntime == ""
 }
 
 // Expansion 列出 current 相对 baseline 新增的权限面条目
@@ -152,6 +164,8 @@ func (s Surface) Expansion(baseline Surface) []string {
 	add("hostMethods", baseline.HostMethods, s.HostMethods)
 	add("ui", baseline.UICapabilities, s.UICapabilities)
 	add("command", baseline.Commands, s.Commands)
+	add("waterfall", baseline.Waterfalls, s.Waterfalls)
+	add("emit", baseline.Emits, s.Emits)
 	if s.UIRuntime != "" && s.UIRuntime != baseline.UIRuntime {
 		out = append(out, "ui-runtime:"+s.UIRuntime)
 	}
@@ -179,6 +193,8 @@ func (s Surface) Union(o Surface) Surface {
 		HostMethods:    sortedUnique(append(append([]string(nil), s.HostMethods...), o.HostMethods...)),
 		UICapabilities: sortedUnique(append(append([]string(nil), s.UICapabilities...), o.UICapabilities...)),
 		Commands:       sortedUnique(append(append([]string(nil), s.Commands...), o.Commands...)),
+		Waterfalls:     sortedUnique(append(append([]string(nil), s.Waterfalls...), o.Waterfalls...)),
+		Emits:          sortedUnique(append(append([]string(nil), s.Emits...), o.Emits...)),
 		// 运行时标识不取并集:已同意面(o)的标识优先;只有基线
 		// (s,当前装配旧版)有标识时用它。新版标识与两者都不同
 		// 时 Expansion 仍报扩大,不会被并集静默覆盖。

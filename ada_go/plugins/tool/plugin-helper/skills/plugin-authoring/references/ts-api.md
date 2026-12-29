@@ -41,9 +41,9 @@ export function apply(ctx, config) {
 | `ctx.log(msg, ...args)` | `(message, ...args) => void` | 写宿主日志(没有 `console`) |
 | `ctx.tool(spec, handler)` | 见 §3 | 注册一个给模型用的工具;只在 apply 期间 |
 | `ctx.provide(name, value)` | `(name, value) => void` | 提供服务;有 Go 适配的只有 `control`/`compaction`/`session.projection`,其余服务名只进服务表(原理见仓库 `ada_go/docs/plugin-authoring.md` §4) |
-| `ctx.emit(event, payload?)` | — | 广播事件(观察点);运行期也可调用 |
+| `ctx.emit(event, payload?)` | — | 广播事件(观察点);运行期也可调用。事件须在清单 `events.emit` 声明,未声明被拒(consent 维度) |
 | `ctx.on(event, handler, opts?)` | `opts={background?, timeoutMs?}` | 监听事件;`background:true` 走后台队列(预算默认 30s、上限 120s),适合回顾/索引类长活 |
-| `ctx.waterfall(event, handler, priorityOrOptions?)` | `(input, next) => result` | 请求改写类;priority 越大越先执行(0 与省略等价);选项 `{priority, timeoutMs(≤10000), mode:"mandatory"\|"best-effort"}` |
+| `ctx.waterfall(event, handler, priorityOrOptions?)` | `(input, next) => result` | 请求改写类;priority 越大越先执行(0 与省略等价);选项 `{priority, timeoutMs(≤10000), mode:"mandatory"\|"best-effort"}`。事件须在清单 `events.waterfall` 声明,未声明被拒(consent 维度);`llm/request` 优先级先查 `seam/llm` 登记表 |
 | `ctx.effect(label, cleanup)` | `(label: string, cleanup: () => void\|Promise<void>)` | 登记卸载清理,卸载时逆序调用;**第一参是标签字符串**,不是 `effect(fn)` |
 | `ctx.store` | `get/set/delete/list(prefix?)` | 插件私有 KV,见下表 |
 | `ctx.sessionStore` | 同上 | 会话级 KV,见下表 |

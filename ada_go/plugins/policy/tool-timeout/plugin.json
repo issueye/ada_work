@@ -9,5 +9,10 @@
       "tools"
     ]
   },
-  "host": []
+  "host": [],
+  "events": {
+    "waterfall": [
+      "tools/execute"
+    ]
+  }
 }

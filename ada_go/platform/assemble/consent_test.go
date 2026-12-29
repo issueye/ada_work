@@ -355,3 +355,50 @@ func TestConsentStartupGateBriefAndBaseline(t *testing.T) {
 		t.Fatalf("扩大 pending 应带 host:brief 明细: %s", raw)
 	}
 }
+
+// waterfall/emit 启动 gate(下沉批0):外部插件无记录新声明
+// 事件改写/广播永不 grandfather——pending 禁用,同意后放行;
+// 内置来源(preset/builtin)豁免本 gate。
+func TestConsentStartupGateEvents(t *testing.T) {
+	layer := filepath.Join(t.TempDir(), "plugins")
+	consentPath := filepath.Join(t.TempDir(), "plugin-consent.json")
+	store := assemble.NewConsentStore(consentPath)
+	mk := func(scope plugin.Scope) *plugin.Manifest {
+		dir := writeManifest(t, filepath.Join(layer, "rewriter"), map[string]any{
+			"id": "rewriter", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
+			"events": map[string]any{
+				"waterfall": []string{"llm/request"},
+				"emit":      []string{"control/update"},
+			},
+		})
+		m, err := plugin.Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plugin.ApplySourceTrust(m)
+		plugin.RegisterSource(m, scope)
+		return m
+	}
+	m := mk(plugin.ScopePrivate)
+	disabled, err := store.ApplyStartupGate([]*plugin.Manifest{m}, nil)
+	if err != nil || len(disabled) != 1 || !m.Disabled {
+		t.Fatalf("无记录声明 waterfall/emit 应禁用待同意: disabled=%v err=%v", disabled, err)
+	}
+	raw, _ := os.ReadFile(consentPath)
+	if !strings.Contains(string(raw), "waterfall:llm/request") ||
+		!strings.Contains(string(raw), "emit:control/update") {
+		t.Fatalf("pending 记录应带 waterfall/emit 明细: %s", raw)
+	}
+	desktopDecide(t, consentPath, "rewriter", assemble.ConsentStatusApproved)
+	m = mk(plugin.ScopePrivate)
+	if disabled, err = store.ApplyStartupGate([]*plugin.Manifest{m}, nil); err != nil ||
+		len(disabled) != 0 || m.Disabled {
+		t.Fatalf("同意后应放行: disabled=%v err=%v", disabled, err)
+	}
+	// 内置来源豁免:不走 gate、不禁用(随宿主发布,preset 分档决定)。
+	m = mk(plugin.ScopeBuiltin)
+	if disabled, err = store.ApplyStartupGate([]*plugin.Manifest{m}, nil); err != nil ||
+		len(disabled) != 0 || m.Disabled {
+		t.Fatalf("内置来源应豁免启动 gate: disabled=%v err=%v", disabled, err)
+	}
+}
