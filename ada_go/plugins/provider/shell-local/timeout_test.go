@@ -201,3 +201,38 @@ func TestTimeoutNotExtendedByConcurrentActivity(t *testing.T) {
 		t.Fatalf("超时应跑满上限附近: %s", res.Duration)
 	}
 }
+
+// 孙进程占管道不阻断后续:父进程正常退出、后台孙进程仍持有
+// stdout 时,exec 及时返回已捕获输出,不等孙进程结束、不误报失败;
+// 超时杀进程树同理及时返回结构化超时。
+func TestGrandchildHoldingPipeDoesNotBlock(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix 进程组形态")
+	}
+	s := newShell(t, shelllocal.Options{})
+	start := time.Now()
+	res, err := s.Run(context.Background(), seamshell.Command{
+		Program: "sh", Args: []string{"-c", "sleep 20 & echo hi; exit 0"},
+		Timeout: 3 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("父进程已退出不应误报失败: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("孙进程占管道阻断后续: %s", elapsed)
+	}
+	if !strings.Contains(string(res.Stdout), "hi") {
+		t.Fatalf("应保留已捕获输出: %q", res.Stdout)
+	}
+	start = time.Now()
+	res, err = s.Run(context.Background(), seamshell.Command{
+		Program: "sh", Args: []string{"-c", "sleep 20 & echo started; wait"},
+		Timeout: 500 * time.Millisecond,
+	})
+	if err == nil || errCode(err) != seamshell.CodeTimeout || !res.TimedOut {
+		t.Fatalf("应结构化超时: res=%+v err=%v", res, err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("超时杀进程树后管道读者阻断后续: %s", elapsed)
+	}
+}

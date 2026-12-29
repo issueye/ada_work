@@ -8,6 +8,7 @@ package shelllocal
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"io"
@@ -155,7 +156,10 @@ func (s *Shell) exec(ctx context.Context, cmd seamshell.Command, onChunk func(se
 		return seamshell.Result{}, err
 	}
 	if err := afterStart(command); err != nil {
+		// 启动后装配失败也要回收进程,不留僵尸占管道/句柄。
 		terminate(command)
+		_ = command.Wait()
+		cleanup(command)
 		return seamshell.Result{}, err
 	}
 
@@ -178,8 +182,17 @@ func (s *Shell) exec(ctx context.Context, cmd seamshell.Command, onChunk func(se
 
 	waitErr := command.Wait()
 	close(done)
-	wg.Wait()
+	// cleanup(Windows 关 Job 句柄 KILL_ON_JOB_CLOSE)先于等管道
+	// 读者:孙进程占管道时先杀整棵树,读者才收得到 EOF。
 	cleanup(command)
+	// 管道读者兜底上限:WaitDelay 已关 parent 管道,正常随即返回;
+	// 极端下读者仍卡住也不无限阻断后续,capture 快照线程安全。
+	readersDone := make(chan struct{})
+	go func() { wg.Wait(); close(readersDone) }()
+	select {
+	case <-readersDone:
+	case <-time.After(3 * time.Second):
+	}
 	duration := time.Since(start)
 
 	chunkErr := outCap.chunkError()
@@ -226,6 +239,12 @@ func (s *Shell) exec(ctx context.Context, cmd seamshell.Command, onChunk func(se
 			return result, seamerr.Wrap(seamerr.ErrCanceled, ProviderName, fmt.Sprintf(
 				"命令被取消(已运行 %s,超时上限 %s,进程树已杀)",
 				duration.Round(time.Millisecond), inv.idle.Round(time.Millisecond)), nil)
+		}
+		if errors.Is(waitErr, exec.ErrWaitDelay) {
+			// 进程已退出、孙进程占管道拖过 WaitDelay:命令本身
+			// 已完成,按截断结果返回,不误报失败阻断后续。
+			result.Truncated = true
+			return result, nil
 		}
 		if exitErr, ok := waitErr.(*exec.ExitError); ok {
 			result.ExitCode = exitErr.ExitCode()
@@ -633,7 +652,7 @@ func (c *capture) Write(p []byte) (int, error) {
 func (c *capture) bytes() []byte {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.buf
+	return append([]byte(nil), c.buf...)
 }
 
 func (c *capture) overLimit() bool {
