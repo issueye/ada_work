@@ -68,21 +68,6 @@ func (u SubagentUsage) Line() string {
 	return line
 }
 
-// InspectorLine 是检查器展开区用量一行(设计稿
-// inspector3:输入 86,420 · 输出 3,108 token · 缓存读
-// 61,204);无数据返回空,调用方明示暂无用量。
-func (u SubagentUsage) InspectorLine() string {
-	if u.InputTokens == 0 && u.OutputTokens == 0 {
-		return ""
-	}
-	line := fmt.Sprintf("输入 %s · 输出 %s token",
-		commaInt(u.InputTokens), commaInt(u.OutputTokens))
-	if u.CacheRead > 0 {
-		line += " · 缓存读 " + commaInt(u.CacheRead)
-	}
-	return line
-}
-
 // commaInt 是千分位整数。
 func commaInt(n int) string {
 	s := fmt.Sprintf("%d", n)
@@ -101,7 +86,7 @@ func commaInt(n int) string {
 	return string(out)
 }
 
-// SubagentPlanStep 是子代理计划一步(检查器批6):宿主从
+// SubagentPlanStep 是子代理计划一步:宿主从
 // 子会话 plan 事件投影进 details.planSteps;旧卡片无此字段
 // 时从 transcript 的 plan_set/plan_update 参数回放折算,
 // 两者都是真实数据,都没有则明示无计划。Status:
@@ -142,7 +127,7 @@ type SubagentView struct {
 	// 是失败原因原文(已结束失败行红字明示)。
 	PlanSteps []SubagentPlanStep
 	Error     string
-	// RightLabel 是行首右侧时间(设计稿 inspector3):运行
+	// RightLabel 是行首右侧时间:运行
 	// 中用时 mm:ss、排队「排队 mm:ss」、已结束相对时间,
 	// 无数据为「—」。
 	RightLabel string
@@ -359,7 +344,7 @@ func subagentViewOf(sessionID int, msg *app.Message, call *app.ToolCall, now tim
 	return v
 }
 
-// subagentRightLabel 折算行首右侧时间(设计稿 inspector3):
+// subagentRightLabel 折算行首右侧时间:
 // 运行中报用时时钟、排队报已排队时长(派发轮时刻起)、
 // 已结束报相对结束时间;无数据明示「—」不编造。
 func subagentRightLabel(v SubagentView, msg *app.Message, now time.Time) string {

@@ -52,7 +52,7 @@ type subagentCardDetails struct {
 		Limited         bool   `json:"limited,omitempty"`
 		// 以下字段本结构不消费,但 appendTranscript 等重编码
 		// 路径必须原样保留,不能因结构体缺字段把 details
-		// 里的计划投影/契约关联/起止时刻丢掉(检查器批6)。
+		// 里的计划投影/契约关联/起止时刻丢掉。
 		BriefRefs      []string `json:"briefRefs,omitempty"`
 		ExpectedOutput string   `json:"expectedOutput,omitempty"`
 		Role           string   `json:"role,omitempty"`
@@ -238,7 +238,7 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 	}
 	// 受理成功才落主对话发送记录:续聊只进子会话
 	// transcript 时主对话区无气泡像被吞;发送路由/任务
-	// 弹窗/检查器面板统一在此记录。引擎同步报错回滚
+	// 弹窗统一在此记录。引擎同步报错回滚
 	// (上方 return)不落假成功气泡,失败保留草稿/fallback
 	// 口径不变。
 	a.recordUserSent(sess, text, turn,

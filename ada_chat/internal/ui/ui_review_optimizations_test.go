@@ -239,119 +239,71 @@ func TestLogClearRequiresDangerConfirmation(t *testing.T) {
 	}
 }
 
-// TestShortcutsFireWithInspectorDock 守住检查器非模态语义：
-// 能力页签在抽屉内展开时对话未被遮罩，Ctrl/⌘+K 仍可
-// 把焦点送到侧栏搜索框(旧覆盖抽屉的模态语义已随入口迁移)。
-func TestShortcutsFireWithInspectorDock(t *testing.T) {
+// TestShortcutsAfterCapsModalClose 守住能力弹窗模态语义：
+// 弹窗开着时不抢侧栏焦点,关闭后 Ctrl/⌘+K 恢复聚焦搜索。
+func TestShortcutsAfterCapsModalClose(t *testing.T) {
 	_, tt := capsApp(t)
 	expandCaps(t, tt)
+	if err := tt.Click("关闭能力"); err != nil {
+		t.Fatalf("关闭能力弹窗失败: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
 	mods, key := hotkey(t, "mod+k")
 	tt.Key(mods, key)
 	tt.Frame()
 	if !tt.Focused("搜索对话") {
-		t.Fatal("检查器抽屉非模态，Ctrl/⌘+K 应可聚焦侧栏搜索")
-	}
-	if err := tt.Click("关闭检查器"); err != nil {
-		t.Fatalf("关闭检查器失败: %v", err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	tt.Key(mods, key)
-	tt.Frame()
-	if !tt.Focused("搜索对话") {
-		t.Fatal("遮罩关闭后 Ctrl/⌘+K 应恢复正常聚焦搜索")
+		t.Fatal("关闭弹窗后 Ctrl/⌘+K 应聚焦侧栏搜索")
 	}
 }
 
-// TestCapsDockAlongsideChatOnWideWindow 守住检查器抽屉承载：
-// 能力页签在右侧 400px 抽屉内入流(对话列收窄重排不被
-// 覆盖)，发送区仍可达。
-func TestCapsDockAlongsideChatOnWideWindow(t *testing.T) {
+// TestCapsModalOnWideWindow 守住能力弹窗承载：宽窗居中
+// 880 弹窗列出能力,关闭后对话输入仍可用;普通宽度同理。
+func TestCapsModalOnWideWindow(t *testing.T) {
 	_, tt := capsAppAt(t, 1600, 900)
 	expandCaps(t, tt)
 	search, ok := tt.Access("搜索能力")
 	if !ok {
-		t.Fatalf("宽屏抽屉能力页签缺少搜索框: %v", tt.AccessAll())
+		t.Fatalf("能力弹窗缺少搜索框: %v", tt.AccessAll())
 	}
-	// 抽屉贴右入流宽 400:左缘约 1600-400=1200。
-	dockLeft := search.Bounds.X - 16 // 内容左右各 16 DIP 内边距
-	if dockLeft < 1190 || dockLeft > 1210 {
-		t.Fatalf("1600 宽时检查器应为右侧 400px 抽屉（左缘≈1200），得到 %.2f", dockLeft)
+	// 弹窗宽 880 居中:内容左缘约 (1600-880)/2=360 起。
+	if search.Bounds.X < 300 || search.Bounds.X > 500 {
+		t.Fatalf("1600 宽时能力弹窗应居中,搜索框 x=%.2f", search.Bounds.X)
 	}
-	if search.Bounds.W < 300 {
-		t.Fatalf("抽屉内搜索框应占满约 368px 可读宽度，得到 %.2f", search.Bounds.W)
-	}
-	send, ok := tt.AccessByRole(mygoui.RoleButton, "发送")
-	if !ok {
-		t.Fatal("抽屉入流时对话应保持可见，发送按钮缺失")
-	}
-	if send.Bounds.Y < search.Bounds.Y {
-		t.Fatalf("对话发送区应可达: send=%+v", send.Bounds)
+	if search.Bounds.W < 600 {
+		t.Fatalf("弹窗内搜索框应占满可读宽度,得到 %.2f", search.Bounds.W)
 	}
 	if !tt.HasText("read_file") || !tt.HasText("shell_exec") {
-		t.Fatalf("抽屉应正常列出能力: %v", tt.Texts())
+		t.Fatalf("弹窗应正常列出能力: %v", tt.Texts())
 	}
-	// 关闭收敛到检查器页签行(旧能力栏页头已删)。
-	if _, ok := tt.AccessByRole(mygoui.RoleButton, "关闭检查器"); !ok {
-		t.Fatal("展开态应提供关闭检查器入口")
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "关闭能力"); !ok {
+		t.Fatal("能力弹窗应提供关闭入口")
 	}
-	if _, ok := tt.AccessByRole(mygoui.RoleButton, "收起能力栏"); ok {
-		t.Fatal("旧能力栏页头关闭按钮应已删除")
-	}
-	shot(t, tt, "caps-float-wide.png")
-
-	// 从宽屏浮卡态进入设置：检查器属于对话工作区，应在整页设置上暂时退出，
-	// 不能突然变成一层遮罩压在设置上；返回对话后原浮卡态自动恢复。
-	if err := tt.Click("设置 (Ctrl+,)"); err != nil {
-		t.Fatalf("从浮卡态打开设置失败: %v", err)
-	}
-	tt.Frame()
-	if !tt.HasText("搜索设置") || !tt.HasText("个人资料") {
-		t.Fatalf("应打开常规设置整页: %v", tt.Texts())
-	}
-	if _, ok := tt.Access("搜索能力"); ok {
-		t.Fatalf("设置整页显示时不应叠出能力搜索框: %v", tt.AccessAll())
-	}
-	if err := tt.Click("返回对话"); err != nil {
-		t.Fatalf("从设置干净返回失败: %v", err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	restored, ok := tt.Access("搜索能力")
-	if !ok {
-		t.Fatalf("返回对话后检查器应恢复浮卡: %v", tt.AccessAll())
-	}
-	if restored.Bounds.X < dockLeft-1 || restored.Bounds.X > dockLeft+32 {
-		t.Fatalf("恢复后应回到原浮卡位置: got X=%.2f want≈%.2f", restored.Bounds.X, dockLeft+16)
-	}
-
-	if err := tt.Click("关闭检查器"); err != nil {
-		t.Fatalf("关闭检查器失败: %v", err)
+	shot(t, tt, "caps-modal-wide.png")
+	if err := tt.Click("关闭能力"); err != nil {
+		t.Fatalf("关闭能力弹窗失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if _, ok := tt.Access("搜索能力"); ok {
-		t.Fatalf("收起后不应残留能力搜索框: %v", tt.AccessAll())
+		t.Fatalf("关闭后不应残留能力搜索框: %v", tt.AccessAll())
 	}
 	if !hasSendButton(tt) {
-		t.Fatal("收起后对话输入应仍可用")
+		t.Fatal("关闭后对话输入应仍可用")
 	}
 
-	// 普通 1180 宽同为 400 抽屉入流:左缘约 1180-400=780,
-	// 发送区可达。
+	// 普通 1180 宽同为弹窗:能力可达,关闭后发送可用。
 	_, sheet := capsAppAt(t, 1180, 820)
 	expandCaps(t, sheet)
-	sheetSearch, ok := sheet.Access("搜索能力")
-	if !ok {
-		t.Fatalf("普通宽度能力页签缺少搜索框: %v", sheet.AccessAll())
+	if _, ok := sheet.Access("搜索能力"); !ok {
+		t.Fatalf("普通宽度能力弹窗缺少搜索框: %v", sheet.AccessAll())
 	}
-	sheetSend, ok := sheet.AccessByRole(mygoui.RoleButton, "发送")
-	if !ok {
-		t.Fatal("普通宽度发送按钮缺失")
+	if err := sheet.Click("关闭能力"); err != nil {
+		t.Fatal(err)
 	}
-	if sheetDockLeft := sheetSearch.Bounds.X - 16; sheetDockLeft < 770 ||
-		sheetDockLeft > 790 || sheetSend.Bounds.Y < sheetSearch.Bounds.Y {
-		t.Fatalf("1180 宽应为 400 抽屉且发送区可达: dockLeft=%.2f send=%+v",
-			sheetDockLeft, sheetSend.Bounds)
+	sheet.Advance(250 * time.Millisecond)
+	sheet.Frame()
+	if !hasSendButton(sheet) {
+		t.Fatal("普通宽度关闭后发送按钮缺失")
 	}
 }

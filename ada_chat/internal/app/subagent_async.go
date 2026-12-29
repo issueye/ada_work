@@ -218,7 +218,7 @@ func (a *App) SteerSubagent(sessionID, turn int, toolID, text string) (string, e
 	}
 	a.setSteerNote(sessionID, toolID, note)
 	// 主对话气泡:steer 只进卡片 transcript 时主对话区无
-	// 气泡像被吞;发送路由/任务弹窗/检查器面板统一在此
+	// 气泡像被吞;发送路由/任务弹窗统一在此
 	// 成功处落记录,失败不落假成功气泡。
 	route := "发给子代理「" + subagentLabel(card) + "」·已送达"
 	if delivery == "queued" {
@@ -949,7 +949,7 @@ func (a *App) maybeCancelTakenOverSubagents(s *Session, m *Message, call *ToolCa
 			a.setSteerNote(s.ID, c.ID, "主轮接管,自动取消失败:"+err.Error())
 			a.BotNotice(s.BotID, "子代理接管清理失败",
 				"主轮已自己执行写工具,但取消子代理「"+label+"」失败("+err.Error()+
-					"),可能重复工作,请在检查器手动停止。", "warning")
+					"),可能重复工作,请在任务弹窗手动停止。", "warning")
 		case stopped:
 			a.setSteerNote(s.ID, c.ID, "主轮接管执行,已自动取消该子代理避免重复工作")
 			s.PendingContext = append(s.PendingContext,

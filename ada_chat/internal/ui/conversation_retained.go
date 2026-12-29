@@ -1,14 +1,13 @@
 package ui
 
-// 对话标题栏真保留式(批 E 第五轮,抽屉三点批收敛):
-// 标题+模式标识+置顶标签+灰字副标题+元信息一行+对话|
-// 看板分段+检查器开关(徽标)+对话菜单,header 不再有
-// 任务/回顾(改对话区浮卡,见 status_cards.go;
-// header_action 插件槽在检查器运行页签)。宿主帧只折算
-// 快照推送;动作回调宿主原有方法,菜单单层 Popover
-// (深度 1),不弹窗套弹窗。窄窗 header 单行:标题+检查器
-// +溢出菜单(看板与对话操作收进 ···,UI v2 批2),元信息
-// 与副标题窄窗隐藏不挤标题。
+// 对话标题栏真保留式:标题+模式标识+置顶标签+灰字副
+// 标题+元信息一行+对话|看板分段+任务入口(活跃徽标)+
+// 对话菜单(轮次详情/产出/能力/协作入口在此),任务/回顾
+// 是对话区浮卡(见 status_cards.go;header_action 插件槽
+// 在轮次详情弹窗)。宿主帧只折算快照推送;动作回调宿主
+// 原有方法,菜单单层 Popover(深度 1),不弹窗套弹窗。
+// 窄窗 header 单行:标题+任务+溢出菜单(看板与对话操作
+// 收进 ···),元信息与副标题窄窗隐藏不挤标题。
 
 import (
 	"strconv"
@@ -33,10 +32,10 @@ type headerChipSnap struct {
 	Gold  bool
 }
 
-// headerActionSnap 是顶栏一枚纯文字动作(收敛后只剩检查器
-// 开关)。Badge 非空时在文字后画计数徽标(BadgeTone 同汇报
-// 色调:0 靛蓝活跃/1 琥珀待核对/2 红验证失败),警告不藏
-// 进检查器。Tip 是口径说明,Selected 是检查器开着的选中态。
+// headerActionSnap 是顶栏一枚纯文字动作(任务入口)。
+// Badge 非空时在文字后画计数徽标(BadgeTone 同汇报色调:
+// 0 靛蓝活跃/1 琥珀/2 红)。Tip 是口径说明,Selected 是
+// 选中态。
 type headerActionSnap struct {
 	Key       string
 	Label     string
@@ -54,11 +53,11 @@ type chatHeaderSnapshot struct {
 	ShowSubtitle bool
 	ModeLabel    string
 	// ShowBoard:「对话|看板」分段切换(无机器人会话不展示);
-	// Inspector 是检查器开关(徽标汇总活跃/异常)。Narrow 时
-	// header 单行,分段收进溢出菜单只留检查器+···。
+	// Tasks 是任务入口(活跃子代理徽标)。Narrow 时 header
+	// 单行,分段收进溢出菜单只留任务+···。
 	ShowBoard bool
 	Narrow    bool
-	Inspector headerActionSnap
+	Tasks     headerActionSnap
 	Chips     []headerChipSnap
 	MetaLine  string
 	Menu      []menuItemSnap
@@ -441,10 +440,9 @@ func (br *chatHeaderBridge) headerTitleRetained(tk *ui.Signal[*theme.Tokens], na
 }
 
 // headerActionsRetained 是 header 动作行:宽窗对话|看板
-// 分段+检查器开关(徽标)+··· 菜单;窄窗次要入口收拢——
-// 分段不占行,「看板」并入 ··· 溢出菜单首项,只留检查器
-// 开关+···(UI v2 批2 截图偏差项)。菜单仍单层自绘
-// Popover,右键自绘口径不变。
+// 分段+任务入口(徽标)+··· 菜单;窄窗次要入口收拢——
+// 分段不占行,「看板」并入 ··· 溢出菜单首项,只留任务
+// 入口+···。菜单仍单层自绘 Popover,右键自绘口径不变。
 func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], narrow bool) {
 	ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center),
@@ -457,7 +455,7 @@ func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 		})
 		ui.DynamicOn(func() string {
 			if v := br.Snap.Get(); v != nil {
-				a := v.Inspector
+				a := v.Tasks
 				return a.Label + "|" + a.Badge + "|" +
 					strconv.Itoa(a.BadgeTone) + "|" + a.Tip +
 					"|" + strconv.FormatBool(a.Selected)
@@ -465,8 +463,8 @@ func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 			return ""
 		}, func(string) {
 			if v := br.snap(); v != nil {
-				headerActionButtonRetained(tk, v.Inspector, func() {
-					u.chatHeaderAction("inspector")
+				headerActionButtonRetained(tk, v.Tasks, func() {
+					u.chatHeaderAction("tasks")
 					br.inv()
 				})
 			}

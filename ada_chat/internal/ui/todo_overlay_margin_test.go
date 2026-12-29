@@ -6,11 +6,10 @@ import (
 	"ada_chat/internal/app"
 )
 
-// TestTodoCardInInspectorColumn 守住任务浮卡几何(抽屉
-// 三点批对话区右上浮窗):
+// TestTodoCardFloatColumn 守住任务浮卡几何(对话区右上浮窗):
 //   - 卡片宽约 300 贴右上;
 //   - 右缘不溢出窗口右缘。
-func TestTodoCardInInspectorColumn(t *testing.T) {
+func TestTodoCardFloatColumn(t *testing.T) {
 	tt := todoCardApp(t, []app.TodoStep{
 		{Content: "读代码", Status: "completed"},
 		{Content: "改实现", Status: "in_progress"},

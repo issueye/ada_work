@@ -107,7 +107,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 	// 不露幂等键原文。
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
-	openDetailViaInspector(t, tt)
+	openTurnDetailPanel(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
@@ -123,7 +123,7 @@ func TestRunRecoveryBannerAndPopup(t *testing.T) {
 		t.Fatalf("一级详情不应露幂等键原文: %q", texts)
 	}
 	uiShot(t, tt, "bg-run-recovery.png")
-	if err := tt.Click("关闭检查器"); err != nil {
+	if err := tt.Click("关闭轮次详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

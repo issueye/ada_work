@@ -100,7 +100,7 @@ type messageSnap struct {
 	StatusLabel string
 	Report      *reportSnap
 	// NoticeLabel 是机器人轮次失败/无产出的极简一行(详情在
-	// 检查器运行页签的轮次详情);正常完成为空。
+	// 轮次详情弹窗);正常完成为空。
 	NoticeLabel string
 
 	Compact    *compactSnap
@@ -345,7 +345,7 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 	case u.robotTurn(sess, m):
 		// 批1 极简:对话区只先回复(执行中)/状态一行/结论+
 		// 待办+风险;过程/核对/验证/用量不折进对话快照,
-		// 全量在检查器运行页签一级轮次详情按轮次查看。
+		// 全量在轮次详情弹窗按轮次查看。
 		row.Mode = "robot"
 		row.Ack = strings.TrimSpace(m.Ack)
 		row.BubbleLines = u.robotBubbleLines(m)
@@ -359,9 +359,9 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 		if !m.Streaming {
 			switch {
 			case m.Failed:
-				row.NoticeLabel = "本轮失败 · 过程与原因见检查器「运行」页签的轮次详情"
+				row.NoticeLabel = "本轮失败 · 过程与原因见对话菜单「轮次详情」"
 			case m.Report == nil && !row.HasFinal && len(m.Tools) > 0:
-				row.NoticeLabel = "本轮无产出 · 过程见检查器「运行」页签的轮次详情"
+				row.NoticeLabel = "本轮无产出 · 过程见对话菜单「轮次详情」"
 			}
 		}
 	case len(m.Parts) > 0 || len(m.Tools) > 0:

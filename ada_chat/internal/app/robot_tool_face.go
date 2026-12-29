@@ -42,7 +42,7 @@ func ExpandedDirectOf(m *Message) (reason string, remainingSteps int, ok bool) {
 	return reason, remainingSteps, ok
 }
 
-// ExpandedDirectLabel 是展开状态的一行明示(状态条/检查器
+// ExpandedDirectLabel 是展开状态的一行明示(状态条/轮次详情
 // 共用同一口径):「本轮已展开直做」+ 理由 + 剩余步数;
 // 理由未填明示未填,不省略成看不出展开过。
 func ExpandedDirectLabel(m *Message) (string, bool) {

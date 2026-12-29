@@ -2,7 +2,7 @@ package ui
 
 // 批1 对话极简化守卫:机器人对话区只用户气泡/先回复/结论+
 // 待办/状态一行;契约核对/验证/用量/过程/回顾进头部「详情」
-// 弹窗(检查器徽标汇总异常、轮次选择器);右轨已删;AGENT 不被误伤。
+// 弹窗(任务徽标、轮次选择器);右轨已删;AGENT 不被误伤。
 // 宽/窄截图经 ADA_CHAT_SHOT_DIR 落盘 chat-minimal-impl-*。
 
 import (
@@ -82,8 +82,8 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	// 对话区极简:用户气泡/结论+待办/先回复/状态一行/头部入口。
 	for _, want := range []string{"先分析后端", "后端今年以接口收敛为主",
 		"待办", "等前端汇总后合稿", "已分发子代理并行分析前端",
-		"子代理 2 活跃", "1/2", "在检查器查看 ›",
-		"对话", "看板", "检查器"} {
+		"子代理 2 活跃", "1/2", "查看轮次详情 ›",
+		"对话", "看板", "任务"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("极简对话应显示 %q,实际: %q", want, texts)
 		}
@@ -96,13 +96,13 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 		}
 	}
 	uiShot(t, tt, "chat-minimal-impl-wide.png")
-	// 窄窗同口径:结论/状态行/检查器入口在,不挤叠。
+	// 窄窗同口径:结论/状态行/任务入口在,不挤叠。
 	tt.Resize(700, 900)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "检查器") || !strings.Contains(texts, "子代理 2 活跃") ||
+	if !strings.Contains(texts, "任务") || !strings.Contains(texts, "子代理 2 活跃") ||
 		strings.Contains(texts, "后台运行中") ||
 		strings.Contains(texts, "契约核对") {
 		t.Fatalf("窄窗极简对话不符: %q", texts)
@@ -111,9 +111,9 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	tt.Resize(1440, 900)
 	tt.Frame()
 
-	// 检查器徽标带异常(第 1 轮验证失败),详情默认开最新轮,
+	// 详情默认开最新轮,
 	// 步进器切回第 1 轮看全量。
-	openDetailViaInspector(t, tt)
+	openTurnDetailPanel(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
@@ -130,8 +130,11 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	if u.bgTurn != 2 {
 		t.Fatalf("轮次选择应切到第 1 轮(msg 2),实际 bgTurn=%d", u.bgTurn)
 	}
-	if err := tt.Click("展开过程"); err != nil {
-		t.Fatal(err)
+	// 弹窗宽档过程默认展开;窄档折叠时点开。
+	if tt.HasText("展开过程") {
+		if err := tt.Click("展开过程"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
@@ -144,7 +147,12 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 			t.Fatalf("详情第 1 轮应显示 %q,实际: %q", want, texts)
 		}
 	}
-	// 回顾浮卡:收缩条摘要+展开看最近回顾结果。
+	// 回顾浮卡:先关轮次详情弹窗(模态),再展开看最近回顾。
+	if err := tt.Click("关闭轮次详情"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
 	if err := tt.Click("展开回顾卡"); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +166,7 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 }
 
 // AGENT 模式不被机器人极简化误伤:过程折叠行/最终正文保持,
-// 经检查器详情同样可用(过程/回顾明示)。
+// 经轮次详情同样可用(过程/回顾明示)。
 func TestChatMinimalAgentNotAffected(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
@@ -189,16 +197,19 @@ func TestChatMinimalAgentNotAffected(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"AGENT 模式", "已完成", "用时 1 分钟",
-		"1 个工具", "登录已修复", "检查器"} {
+		"1 个工具", "登录已修复", "任务"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("AGENT 对话应保持 %q,实际: %q", want, texts)
 		}
 	}
-	openDetailViaInspector(t, tt)
+	openTurnDetailPanel(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if err := tt.Click("展开过程"); err != nil {
-		t.Fatal(err)
+	// 弹窗宽档过程默认展开;窄档折叠时点开。
+	if tt.HasText("展开过程") {
+		if err := tt.Click("展开过程"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
@@ -207,6 +218,11 @@ func TestChatMinimalAgentNotAffected(t *testing.T) {
 			t.Fatalf("AGENT 详情应显示 %q,实际: %q", want, texts)
 		}
 	}
+	if err := tt.Click("关闭轮次详情"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
 	if err := tt.Click("展开回顾卡"); err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +359,7 @@ func TestChatMinimalFullReplyExpand(t *testing.T) {
 }
 
 // 极简不藏关键信息:结论默认首段多句,修复方向三选一/待办
-// 关键段默认进对话区,不用进检查器详情或展开完整回复才看得到。
+// 关键段默认进对话区,不用进轮次详情或展开完整回复才看得到。
 func TestChatMinimalKeyExcerptDefault(t *testing.T) {
 	// 单元口径:首段多句升级、关键段摘录、核对段不摘。
 	full := "根因是派发给了只读档案。主轮被迫自己接管，验证也没闭环。\n\n" +

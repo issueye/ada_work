@@ -89,7 +89,7 @@ func TestDarkDesignReportScene(t *testing.T) {
 	}
 	uiShot(t, tt, "dark-impl-wide.png")
 	// 检查器一级详情(带 1 项异常徽标):核对/验证/改动都在。
-	openDetailViaInspector(t, tt)
+	openTurnDetailPanel(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if err := tt.Click("展开改动"); err != nil {
@@ -107,7 +107,7 @@ func TestDarkDesignReportScene(t *testing.T) {
 	if strings.Contains(texts, "$env:PATH") {
 		t.Fatalf("验证折叠行不应带原始命令前缀: %q", texts)
 	}
-	if err := tt.Click("关闭检查器"); err != nil {
+	if err := tt.Click("关闭轮次详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

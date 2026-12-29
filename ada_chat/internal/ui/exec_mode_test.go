@@ -108,7 +108,7 @@ func TestRobotExecModeUI(t *testing.T) {
 	uiShot(t, tt, "robot-report-wide.png")
 	uiShot(t, tt, "report-extra-wide.png")
 	// 头部详情带异常徽标(1 项未核对),点开弹窗看全量。
-	openDetailViaInspector(t, tt)
+	openTurnDetailPanel(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if err := tt.Click("展开改动"); err != nil {

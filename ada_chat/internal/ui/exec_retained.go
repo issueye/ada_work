@@ -6,7 +6,7 @@ package ui
 // 完整回复里的待办/选项/修复方向/清单等关键段默认摘录进
 // 对话区,完整回复长于结论时另留「展开完整回复」页内展开,
 // 不弹窗。契约核对/验证/改动/产物/用量/过程/回顾全部进
-// 检查器一级轮次详情(bg_exec_retained),对话区不再渲染。
+// 轮次详情弹窗(bg_exec_retained),对话区不再渲染。
 // AGENT 轮次不走这里,过程折叠/核对行保持原样不被误伤。
 
 import (
@@ -154,7 +154,7 @@ func displayConclusionText(full, conclusion string) string {
 }
 
 // keyReplyMarkers 是关键段标记:用户要行动/拍板的内容默认
-// 进对话区,不藏进检查器详情。
+// 进对话区,不藏进轮次详情。
 var keyReplyMarkers = []string{
 	"修复方向", "选项", "三选一", "二选一", "请选择", "请确认",
 	"需要你决定", "需要你确认", "待你确认", "下一步", "建议",
@@ -419,7 +419,7 @@ func (br *transcriptBridge) reportFoldRetained(u *UI, msgID int, f *foldSnap) {
 
 // robotAssistantRetained 画机器人模式轮次(批1 极简):执行中
 // 先回复+冒泡+状态一行;完成后只结论+待办+风险(+失败一行)。
-// 先回复折叠行/汇报卡头/查看过程已整删,全量在检查器一级详情。
+// 先回复折叠行/汇报卡头/查看过程已整删,全量在轮次详情弹窗。
 // 子代理/后台状态行即 robotStatusRowRetained,数据在
 // messageSnap.StatusLabel,点击直达本轮一级详情。
 func (br *transcriptBridge) robotAssistantRetained(u *UI, row messageSnap) {
@@ -545,12 +545,12 @@ func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 }
 
 // robotStatusRowRetained 是执行中状态行(批3 收敛为一行
-// 入口):状态点+后台规模一行+「在检查器查看 ›」,整行可点
-// 直达检查器运行页签本轮一级详情;活动/已用时/停止在
+// 入口):状态点+后台规模一行+「查看轮次详情 ›」,整行可点
+// 直达本轮轮次详情弹窗;活动/已用时/停止在
 // 头部下状态条,不重复。
 func (br *transcriptBridge) robotStatusRowRetained(u *UI, row messageSnap) {
 	tk := br.Tk
-	rkit.FocusRing(ui.ButtonBase()).Label("在检查器查看").OnClick(func() {
+	rkit.FocusRing(ui.ButtonBase()).Label("查看轮次详情").OnClick(func() {
 		if sess := u.App.Current(); sess != nil {
 			for _, m := range sess.Messages {
 				if m != nil && m.ID == row.ID {
@@ -581,7 +581,7 @@ func (br *transcriptBridge) robotStatusRowRetained(u *UI, row messageSnap) {
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.TextSecondary
 			}))
-		ui.Text("在检查器查看 ›").Style(s.FontSize(fontCaption), s.NoShrink(true),
+		ui.Text("查看轮次详情 ›").Style(s.FontSize(fontCaption), s.NoShrink(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.PrimaryText
 			}))

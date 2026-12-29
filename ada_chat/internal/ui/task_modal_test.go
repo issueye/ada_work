@@ -151,7 +151,7 @@ func TestTaskModalDepthOne(t *testing.T) {
 	}
 }
 
-// 三入口同弹窗:检查器子代理行详情、对话区任务浮卡、
+// 三入口同弹窗:任务列表行、对话区任务浮卡、
 // 任务列表行都开同一任务弹窗(同坐标)。
 func TestTaskModalEntriesUnified(t *testing.T) {
 	isolateStatePath(t)
@@ -164,26 +164,29 @@ func TestTaskModalEntriesUnified(t *testing.T) {
 	}}
 	u := New(a)
 
-	// 入口一:检查器子代理行「详情 ›」。
-	u.inspectorOpen = true
-	u.inspectorTab = inspectorTabSub
+	// 入口一:header「任务」进任务列表点行。
 	tt := hostui.NewTester(u.Root(), 1440, 900)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if err := tt.Click("详情 ›"); err != nil {
-		t.Fatalf("点检查器子代理详情: %v (%q)", err, tt.Texts())
+	if err := tt.Click("任务"); err != nil {
+		t.Fatalf("点 header 任务入口: %v (%q)", err, tt.Texts())
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("任务·T8 检查其余单元旧命名残留·运行中"); err != nil {
+		t.Fatalf("点任务列表行: %v (%q)", err, tt.Texts())
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	if !u.taskModalUp {
-		t.Fatal("检查器详情应开任务弹窗")
+		t.Fatal("任务列表行应开任务弹窗")
 	}
-	inspectorCall := u.taskModalCallID
+	firstCall := u.taskModalCallID
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	u.inspectorOpen = false
+	u.taskPage = false
 
 	// 入口二:对话区任务浮卡「查看任务详情 ›」。
 	tt = hostui.NewTester(u.Root(), 1440, 900)
@@ -200,10 +203,10 @@ func TestTaskModalEntriesUnified(t *testing.T) {
 	if !u.taskModalUp {
 		t.Fatal("浮卡应开任务弹窗")
 	}
-	// 浮卡认活跃优先(c-run),检查器首行同为活跃优先。
-	if u.taskModalCallID != inspectorCall {
+	// 浮卡认活跃优先(c-run),列表行同为活跃优先。
+	if u.taskModalCallID != firstCall {
 		t.Fatalf("三入口应同弹窗同任务: inspector=%s float=%s",
-			inspectorCall, u.taskModalCallID)
+			firstCall, u.taskModalCallID)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
@@ -217,9 +220,9 @@ func TestTaskModalEntriesUnified(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.taskModalUp || u.taskModalCallID != inspectorCall {
+	if !u.taskModalUp || u.taskModalCallID != firstCall {
 		t.Fatalf("列表行应开同一弹窗: up=%v call=%s want=%s",
-			u.taskModalUp, u.taskModalCallID, inspectorCall)
+			u.taskModalUp, u.taskModalCallID, firstCall)
 	}
 }
 

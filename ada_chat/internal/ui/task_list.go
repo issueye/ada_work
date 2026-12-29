@@ -323,8 +323,7 @@ func (br *taskPageBridge) inv() {
 }
 
 // taskPageView 是任务整页帧入口:折算快照推桥;有运行中
-// 任务时排 1 秒定时帧拾取用时/活动(真机实时口径同
-// 检查器)。
+// 任务时排 1 秒定时帧拾取用时/活动。
 func (u *UI) taskPageView(c *hostui.Context, tk *theme.Tokens) {
 	br := u.taskPageBridge()
 	br.hostCtx = c

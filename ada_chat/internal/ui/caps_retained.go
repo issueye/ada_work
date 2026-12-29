@@ -1,11 +1,10 @@
 package ui
 
-// 检查器能力页签真保留式内容(信息架构批2+检查器深化
-// 批8 inspector3 能力页):可用能力汇总行+记忆块/刷新/
+// 能力弹窗真保留式内容:可用能力汇总行+记忆块/刷新/
 // 自检、consent 待确认横幅(无申请不占行)、搜索框、
 // 技能/工具/插件三分类计数页签、计数行、带标签行清单
 // (技能锁定钮/插件三态开关/明细箭头),旧能力栏页头
-// (标题/关闭)已去,关闭收敛到检查器页签行。插件
+// (标题/关闭)在弹窗标题行。插件
 // panel.right 槽位经 DrawRetained 直接挂进滚动区,槽位
 // 成员变化以 SlotViewIDs 为 DynamicOn 键重建槽区。
 
@@ -105,7 +104,7 @@ func (u *UI) capsBridge() *capsBridge {
 	return u.capsRetained
 }
 
-// capsContentView 在检查器能力页签打开时每帧调用:折算快照
+// capsContentView 在能力弹窗打开时每帧调用:折算快照
 // 推桥(插件 toast 经 ada_tsx 原生 toast 直达)。
 func (u *UI) capsContentView(c *hostui.Context, tk *theme.Tokens) {
 	br := u.capsBridge()
@@ -186,8 +185,8 @@ func (u *UI) capsSnapshotOf() *capsSnapshot {
 	snap.TabCounts = [3]int{len(skills), tools, plugins}
 	snap.Summary = bot.Name + "可用能力 · 技能" + capsCountText(len(skills)) +
 		" · 工具" + capsCountText(tools) + " · 插件" + capsCountText(plugins)
-	if clampInspectorDrawerW(u.inspectorDrawerW) <= 340 {
-		// 320 窄档汇总只留名,三计数在分类页签上恒显,不挤截断。
+	if u.winWidth > 0 && u.winWidth <= 760 {
+		// 窄窗汇总只留名,三计数在分类页签上恒显,不挤截断。
 		snap.Summary = bot.Name + "可用能力"
 	}
 	pluginUnit := "个运行插件"
@@ -472,7 +471,7 @@ func (br *capsBridge) view(u *UI) {
 
 // summaryRow 是能力页汇总行(批8 设计稿):左「研究员可用
 // 能力 · 技能 N · 工具 N · 插件 N」,右记忆块入口+重新
-// 扫描/技能自检图标。标题与关闭收敛到检查器页签行,不
+// 扫描/技能自检图标。标题与关闭在弹窗标题行,不
 // 再重复。桌面不提供手动新建技能:技能只由机器人/AGENT
 // 经工具创建。320 窄档汇总单行省略,不挤右侧动作。
 func (br *capsBridge) summaryRow(u *UI) {
@@ -645,7 +644,7 @@ func (br *capsBridge) decideConsent(u *UI, c capsConsentSnap, approve bool) {
 
 // categoryTabs 是三分类等宽分段(批8 设计稿:技能 12 /
 // 工具 85 / 插件 8,未报告显「—」):选中抬升面+发丝边,
-// RoleTab 语义与方向键同检查器页签口径,计数进无障碍名。
+// RoleTab 语义与方向键同弹窗页签口径,计数进无障碍名。
 func (br *capsBridge) categoryTabs(u *UI) {
 	tk := br.Tk
 	labels := []string{"技能", "工具", "插件"}

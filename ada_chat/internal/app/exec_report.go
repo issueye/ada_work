@@ -1000,7 +1000,7 @@ func argString(args map[string]any, keys ...string) string {
 	return ""
 }
 
-// TurnWriteRecord 折算一轮的真实写入记录(检查器产出页签
+// TurnWriteRecord 折算一轮的真实写入记录(产出弹窗
 // 轮次坐标,批7):写入工具已完成的目标文件 + shell 写入可
 // 识别目标,去重保序,与 buildExecReport 改动段同一口径;
 // unknown 表示有 shell 写入但目标未逐个识别。汇报还没拼

@@ -1,10 +1,10 @@
 package ui
 
-// 产出文件可点开(设计稿批1,检查器深化批7产出页):机器人
+// 产出文件可点开(产出弹窗):机器人
 // 结论里文件名内联链接、
 // 结论下方「产出文件」清单行常显 打开/定位/复制路径,任意
 // 文件引用(结论链接/清单行/改动段/运行记录)右键出窗口内
-// 自绘菜单(打开文件/在文件夹中显示/复制路径/在产出页签
+// 自绘菜单(打开文件/在文件夹中显示/复制路径/在产出弹窗
 // 预览)。数据来源只认汇报已有记录:Artifacts(宿主判定产物)
 // + Changes 里的交付类文件(文档/表格/压缩包/可执行/图片等,
 // 普通源码只进详情改动段不冒充产出);不额外调模型、不编造。
@@ -48,7 +48,7 @@ type outputFileSnap struct {
 	Size    int64
 	ModTime time.Time
 	Ext     string // 小写扩展名(无点),徽标用
-	// Turn 是产出归属轮次坐标(检查器产出页,批7):detailTurns
+	// Turn 是产出归属轮次坐标(产出弹窗):detailTurns
 	// 口径 1 起,来自该轮汇报 Artifacts/Changes 或写入工具/
 	// shell 写入事件(app.TurnWriteRecord);0=轮次未记录(旧
 	// 数据/压缩残存汇报不在轮次表里),只归本会话,不明示假轮次。
@@ -268,8 +268,7 @@ func outputKeyOf(f outputFileSnap) string {
 	return "raw:" + f.Raw
 }
 
-// sessionOutputs 是一次折算的本会话+本轮产出(检查器产出
-// 页,批7):All 全部轮次聚合去重(新轮次在前,同文件以最
+// sessionOutputs 是一次折算的本会话+本轮产出(产出弹窗):All 全部轮次聚合去重(新轮次在前,同文件以最
 // 新一轮快照与坐标为准;最新记录无坐标而旧记录有时保留旧
 // 坐标,不丢真实归属),TurnFiles 是选中轮次自己的产出
 // (不因后续轮次再改同文件而消失),Turn 是选中轮次号
@@ -340,7 +339,7 @@ func outputTurnEmptyText(m *app.Message, turn int) (body, next string) {
 	switch {
 	case m.Streaming:
 		return head + "执行中，尚未交付文件。写入后会出现在这里，可打开或定位。",
-			"下一步：等本轮完成，或在运行页签看当前进度。"
+			"下一步：等本轮完成，或在轮次详情看当前进度。"
 	case m.Failed:
 		return head + "已中断，未写入产出文件。",
 			"下一步：回对话继续或重试，交付文件后会出现在这里。"
@@ -432,7 +431,7 @@ func fileModLabel(t, now time.Time) string {
 }
 
 // fileMenuItems 是文件引用菜单项(批7):右键与行内 ···
-// 同一份同口径(打开文件 Enter/在文件夹中显示/在产出页签
+// 同一份同口径(打开文件 Enter/在文件夹中显示/在产出弹窗
 // 预览/分隔/复制路径),窗口内自绘、键盘可达;已不存在时
 // 打开/定位/预览禁用,复制路径保留(记录仍可核对);非文
 // 本类预览禁用。
@@ -441,7 +440,7 @@ func fileMenuItems(f outputFileSnap) []menuItemSnap {
 		{Key: "open", Label: "打开文件", Hint: "Enter",
 			Disabled: !f.Exists},
 		{Key: "reveal", Label: "在文件夹中显示", Disabled: !f.Exists},
-		{Key: "preview", Label: "在产出页签预览",
+		{Key: "preview", Label: "在产出弹窗预览",
 			Disabled: !f.Exists || f.IsDir || !previewExts[f.Ext]},
 		{Key: "divider", Divider: true},
 		{Key: "copy", Label: "复制路径"},
@@ -501,14 +500,13 @@ func (u *UI) openOutputFile(c *hostui.Context, f outputFileSnap, reveal bool) {
 	}
 }
 
-// previewOutputFile 在检查器产出页签只读预览该文件(复用
-// 工作台 body):工作台四文件选对应页签,其余文件走预览
-// 覆盖态。信息架构批1 起入口改道检查器,不再另起停靠列。
+// previewOutputFile 在产出弹窗只读预览该文件(复用工作台
+// body):工作台四文件选对应页签,其余文件走预览覆盖态。
 func (u *UI) previewOutputFile(f outputFileSnap) {
 	if !f.Exists || f.Path == "" {
 		return
 	}
-	u.openInspector(inspectorTabOutput)
+	u.openOutputs()
 	if sess := u.App.Current(); sess != nil {
 		dir := u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
 		if dir != "" && filepath.Dir(f.Path) == dir {
@@ -789,12 +787,12 @@ func outputFactsLine(f outputFileSnap, now time.Time) string {
 // outputFileRowRetained 画一枚产出文件行(批7):类型徽标
 // (MD/PPTX/LOG)+标题(单击打开,已不存在红标)+路径行+
 // 说明·大小·相对时间,右侧打开/定位/···(··· 与右键同
-// 菜单同口径,键盘可达);inspector=false 是结论下清单形
+// 菜单同口径,键盘可达);panel=false 是结论下清单形
 // (复制路径常显,不带轮次说明),narrow 时只留 ···
 // (320 档,打开/定位进菜单不丢)。已不存在:打开/定位/
 // 预览禁用明示,复制路径仍可用,stat 判定不假装存在。
 func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
-	hostCtx *hostui.Context, f outputFileSnap, inspector, narrow bool) {
+	hostCtx *hostui.Context, f outputFileSnap, panel, narrow bool) {
 	row := ui.Row().Style(
 		s.Gap(spaceLG), s.Align(s.Center), s.Width(s.Fill),
 		s.Padding(style.Pad(spaceSM, spaceSM)),
@@ -830,7 +828,7 @@ func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceXS),
 			s.Justify(s.Start)).Children(func() {
 			title := f.Name
-			if inspector {
+			if panel {
 				title = outputRowTitle(f)
 			}
 			nameEl := rkit.FocusRing(ui.ButtonBase()).
@@ -852,8 +850,8 @@ func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
 					if !f.Exists {
 						return s.TextColor(t.TextTertiary)
 					}
-					if inspector {
-						// 检查器行标题中性黑粗(设计稿),结论下
+					if panel {
+						// 产出弹窗行标题中性黑粗,结论下
 						// 清单保留靛蓝链接色。
 						return s.TextColor(t.Text)
 					}
@@ -885,7 +883,7 @@ func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
 					})
 				}
 			})
-			if inspector {
+			if panel {
 				if f.Exists {
 					pathEl := ui.Text(outputRowPathLine(f)).Style(
 						s.FontSize(fontCaption), s.SingleLine(true),
@@ -945,7 +943,7 @@ func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
 					}))
 			}
 		})
-		if inspector {
+		if panel {
 			if !narrow {
 				textActionRetained(tk, "打开", !f.Exists, func() {
 					u.openOutputFile(hostCtx, f, false)

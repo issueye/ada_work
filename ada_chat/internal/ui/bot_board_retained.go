@@ -444,7 +444,7 @@ func (br *boardBridge) view(u *UI) {
 }
 
 // tabRow 是看板页签行:看板/协作(批3 协作并入),选中灰底
-// 圆角 6,与检查器页签同形。语义 RoleTabList/RoleTab+
+// 圆角 6,与弹窗页签同形。语义 RoleTabList/RoleTab+
 // AccessSelected/Checked,左右/Home/End 移焦点并同步选中
 // (UI v2 批3);页签元素只建一次、选中态走快照绑定,
 // 不再 DynamicOn 整钮重建(重建吞点击且丢键盘焦点)。

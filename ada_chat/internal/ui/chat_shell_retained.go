@@ -1,14 +1,12 @@
 package ui
 
-// 对话骨架真保留式(批 E 第五轮,抽屉三点批):欢迎空态、
-// 标题栏下发丝线、状态条、消息区+输入区布局、任务/回顾
-// 浮卡、检查器右侧抽屉、回到底部浮钮。标题栏/消息流/
-// 输入区各自的 retained 视图直接挂进本骨架;宿主帧只折算
-// 各桥快照并挂本骨架一处。检查器是右侧抽屉:左缘可拖拽
-// 调宽,>=1240 贴右入流对话列收窄重排,<1240 右侧覆盖+
-// 遮罩同样可拖,显示宽钳制保对话列 360(UI v2 批2);
-// 内容只在检查器四页签内,任务/回顾是对话区右上(窄窗
-// 左上)浮卡默认收缩条,覆盖抽屉打开时隐藏不盖抽屉。
+// 对话骨架真保留式:欢迎空态、标题栏下发丝线、状态条、
+// 消息区+输入区布局、任务/回顾浮卡、回到底部浮钮。标题
+// 栏/消息流/输入区各自的 retained 视图直接挂进本骨架;
+// 宿主帧只折算各桥快照并挂本骨架一处。原检查器抽屉整删:
+// 子代理归任务列表/弹窗,轮次详情/产出/能力归单层弹窗
+// (见 session_panels.go);任务/回顾是对话区右上(窄窗
+// 左上)浮卡默认收缩条。
 
 import (
 	"math"
@@ -47,7 +45,7 @@ type chatShellSnapshot struct {
 	SidebarOpen bool
 	CreateLabel string
 	ScrollAway  bool
-	// Workbench* 是检查器产出页签工作台段快照(四文件/预览)。
+	// Workbench* 是产出弹窗工作台段快照(四文件/预览)。
 	WorkbenchOpen bool
 	WorkbenchDir  string
 	WorkbenchFile string
@@ -58,12 +56,8 @@ type chatShellSnapshot struct {
 	WorkbenchStepOpen map[string]bool
 	// WorkbenchPreview 是「在工作台中预览」的非四文件覆盖态。
 	WorkbenchPreview *workbenchFileSnap
-	// InspectorOpen/InspectorOverlay/InspectorDrawerW 是检查器
-	// 右侧抽屉挂载口径:>=1240 入流贴右,<1240 右侧覆盖+
-	// 遮罩,抽屉显示宽按 min(记住宽,窗宽-侧栏-360) 钳制。
-	InspectorOpen    bool
-	InspectorOverlay bool
-	InspectorDrawerW float32
+	// Narrow 是窄窗(≤760)口径,工作台工具行收短据此。
+	Narrow bool
 	// StatusBar 是头部下状态条(执行中/最新轮异常),空闲 nil。
 	StatusBar *statusBarSnap
 }
@@ -119,16 +113,11 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	br.hostCtx = c
 	winW, _ := c.Size()
 	u.winWidth = winW
-	// 抽屉显示宽:记住宽 320-720,再按窗宽-侧栏-360 钳制
-	// 保对话列;钳制不覆盖记住值。
-	drawerW := u.inspectorDrawerEffectiveW(winW)
 	snap := &chatShellSnapshot{
-		SidebarOpen:      u.sidebarOpen,
-		CreateLabel:      u.createButtonLabel(),
-		ScrollAway:       u.scrollAway,
-		InspectorOpen:    u.inspectorOpen,
-		InspectorOverlay: inspectorOverlay(winW),
-		InspectorDrawerW: drawerW,
+		SidebarOpen: u.sidebarOpen,
+		CreateLabel: u.createButtonLabel(),
+		ScrollAway:  u.scrollAway,
+		Narrow:      winW > 0 && winW <= 760,
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasSession = true
@@ -147,9 +136,9 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 			u.statusTickAt = time.Time{}
 		}
 		hasWB := u.App.HasTaskWorkbench(sess.BotID, sess.ID)
-		// 工作台快照:检查器产出页签打开时折算(工作台段
-		// 与产出文件清单同页签,批2)。
-		if u.inspectorOutputOpen() &&
+		// 工作台快照:产出弹窗打开时折算(工作台段与产出
+		// 文件清单同弹窗)。
+		if u.outputsUp &&
 			(hasWB || u.workbenchPreview != "") {
 			dir := u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
 			snap.WorkbenchOpen = true
@@ -272,9 +261,6 @@ func (br *chatShellBridge) welcomeRetained(u *UI, tk *ui.Signal[*theme.Tokens]) 
 }
 
 func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	// >=1240:对话列+右侧抽屉入流并排(抽屉开时对话收窄
-	// 重排,不被覆盖);<1240:抽屉绝对定位右侧覆盖+遮罩,
-	// header/状态条在遮罩外仍可达,左侧留 360 对话列。
 	ui.Row().Style(
 		s.Grow(1), s.MinHeight(0), s.MinWidth(0),
 		s.Position(s.Relative), s.Justify(s.Start),
@@ -307,60 +293,8 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 				u.composerBridge().view(u)
 			})
 			// 任务/回顾浮卡:对话区右上(窄窗左上)默认收缩
-			// 条,不占 header;覆盖抽屉打开时隐藏(见
-			// status_cards.go),不盖抽屉标题/页签。
+			// 条,不占 header(见 status_cards.go)。
 			u.statusCardsBridge().floatView(u)
-		})
-		// >=1240 抽屉入流贴右(宽度绑定,拖拽调宽对话重排)。
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.InspectorOpen && !v.InspectorOverlay
-		}, func() {
-			u.inspectorBridge().drawerView(u, false)
-		})
-		// <1240 抽屉覆盖+遮罩:遮罩在 header/状态条之下,
-		// 点击关闭;抽屉贴右,宽度随快照钳制,零阴影靠
-		// 遮罩+发丝线分层。顶偏移随状态条有无走绑定,
-		// 停止本轮在遮罩外仍可达。
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.InspectorOpen && v.InspectorOverlay
-		}, func() {
-			overlayTop := func() s.Attr {
-				top := float32(chatHeaderHeight)
-				if v := br.Snap.Get(); v != nil &&
-					v.StatusBar != nil {
-					top += statusBarHeight
-				}
-				return s.Top(top)
-			}
-			rkit.FocusRing(ui.ButtonBase()).Label("关闭检查器遮罩").OnClick(func() {
-				u.closeInspector()
-				br.inv()
-			}).Style(
-				s.Position(s.Absolute), s.Left(0), s.Right(0),
-				s.Bottom(0), s.ZIndex(4),
-				s.Cursor(s.CursorPointer),
-				s.Dynamic(func() s.Attr {
-					return s.Of(overlayTop(),
-						s.Background(s.Hex("#000000").Alpha(0.28)))
-				}),
-			)
-			ui.Box().Style(
-				s.Position(s.Absolute), s.Right(0),
-				s.Bottom(0), s.ZIndex(5),
-				s.Dynamic(func() s.Attr {
-					w := inspectorDrawerWidth
-					if v := br.Snap.Get(); v != nil &&
-						v.InspectorDrawerW > 0 {
-						w = v.InspectorDrawerW
-					}
-					return s.Of(s.Width(w), overlayTop())
-				}),
-			).Children(func() {
-				// 宽度走绑定不重建抽屉节点,拖拽手柄不丢捕获。
-				u.inspectorBridge().drawerView(u, true)
-			})
 		})
 	})
 }
@@ -369,7 +303,7 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 // 或最新轮异常时 32px 一行(状态点+活动/异常+停止本轮或
 // 查看异常),空闲不占位。活动/已用时/停止只在此承载;
 // 对话内状态行批3 收为一行详情入口,不重复抢位。查看
-// 异常直达检查器运行页签异常轮一级详情。
+// 异常直达轮次详情弹窗异常轮。
 func (br *chatShellBridge) statusBarRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	// 文本/色调/按钮走绑定不整条重建:DynamicOn key 若用
@@ -508,13 +442,12 @@ func workbenchTabLabel(name string) string {
 	return strings.TrimSuffix(name, ".md")
 }
 
-// workbenchBodyRetained 是产出页签工作台段本体(批2):旧
-// 面板页头(标题/关闭)已去——标题在检查器段头、关闭收敛到
-// 检查器页签行;打开目录保留在路径行。路径行、四文件页签
+// workbenchBodyRetained 是产出弹窗工作台段本体:打开目录
+// 保留在路径行。路径行、四文件页签
 // (有内容点标记)+预览页签、渲染/原文切换+复制/打开文件/定位、
 // 正文(Markdown 渲染复用 markdownRetained,deliverable 默认
 // 渲染)、底部文件元信息。不自带滚动:与产出文件清单共用
-// 产出页签单滚动列。只读不编辑,弹窗深度 0。
+// 产出弹窗单滚动列。只读不编辑。
 func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
 		v := br.Snap.Get()
@@ -525,7 +458,7 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 		b.WriteString(v.WorkbenchDir + "\x00" + v.WorkbenchFile +
 			"\x00" + strconv.FormatBool(v.WorkbenchRaw) +
 			"\x00" + strconv.FormatBool(
-			v.InspectorDrawerW > 0 && v.InspectorDrawerW <= 360))
+			v.Narrow))
 		for _, f := range v.Workbench {
 			b.WriteString("\x00" + f.Name + "\x00" +
 				strconv.FormatBool(f.Exists) + "\x00" +
@@ -633,10 +566,9 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 			})
 			rkit.Divider(tk)
 			// 工具行:渲染/原文切换 + 复制/打开文件/定位
-			// (批7);320 窄档打开文件收短为打开,三动作不丢。
+			// 窄窗打开文件收短为打开,三动作不丢。
 			// 文件不存在时三者禁用(复制无内容可复制),不假装。
-			narrowWB := snap.InspectorDrawerW > 0 &&
-				snap.InspectorDrawerW <= 360
+			narrowWB := snap.Narrow
 			openLabel := "打开文件"
 			if narrowWB {
 				openLabel = "打开"
@@ -672,7 +604,7 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 						}
 					})
 			})
-			// 正文:随产出页签整列滚动,不嵌套滚动区。
+			// 正文:随产出弹窗整列滚动,不嵌套滚动区。
 			ui.Column().Style(
 				s.Width(s.Fill), s.Justify(s.Start),
 			).Children(func() {

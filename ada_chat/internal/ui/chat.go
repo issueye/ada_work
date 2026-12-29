@@ -33,7 +33,7 @@ func (u *UI) chatPanel(c *hostui.Context) {
 		u.prepareComposer(c, tk)
 	}
 	u.prepareStatusCards(c, tk)
-	u.prepareInspector(c, tk)
+	u.prepareSessionPanels(c, tk)
 	u.prepareChatShell(c, tk)
 }
 
@@ -89,24 +89,24 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 	meta = append(meta, messageCount(len(s.Messages)))
 	snap.MetaLine = strings.Join(meta, " · ")
 	if width < 900 {
-		// 窄窗元信息只留条数,不把分段/检查器挤出画面。
+		// 窄窗元信息只留条数,不把分段/任务入口挤出画面。
 		snap.MetaLine = messageCount(len(s.Messages))
 	}
-	// 头部(抽屉三点批):只剩「对话|看板」分段切换+
-	// 「检查器」开关(活跃子代理/异常徽标汇总)+ ··· 菜单。
-	// 任务/回顾改对话区浮卡,子代理/工作台/技能/详情/协作
-	// 入口在检查器四页签。
+	// 头部(检查器移除批):「对话|看板」分段切换+「任务」
+	// 入口(活跃子代理徽标)+ ··· 菜单。子代理归任务列表/
+	// 弹窗;轮次详情/产出/能力/协作入口在 ··· 菜单;任务/
+	// 回顾是对话区浮卡。
 	snap.ShowBoard = bot != nil
 	snap.Narrow = width > 0 && width < sidebarRailBreakpoint
-	snap.Inspector = u.inspectorHeaderAction(s, time.Now())
-	// chat.header_action 插件槽批2 迁入检查器运行页签插件
-	// 动作段,头部不再摆放插件动作(槽常量/兼容不动)。
+	snap.Tasks = u.taskHeaderAction(s, time.Now())
+	// chat.header_action 插件槽在轮次详情弹窗插件动作段,
+	// 头部不摆放插件动作(槽常量/兼容不动)。
 	snap.Menu = u.conversationMenuItems(s)
 	return snap
 }
 
 // chatHeaderAction 执行头部动作(点击时按当前会话回查,
-// 不拿快照里的旧 id 冒充现状):看板分段与检查器开关。
+// 不拿快照里的旧 id 冒充现状):看板分段与任务入口。
 func (u *UI) chatHeaderAction(key string) {
 	s := u.App.Current()
 	if s == nil {
@@ -117,8 +117,8 @@ func (u *UI) chatHeaderAction(key string) {
 		if bot := u.botForSession(s); bot != nil {
 			u.openBotBoard(bot.ID)
 		}
-	case "inspector":
-		u.toggleInspector()
+	case "tasks":
+		u.openTaskPage()
 	}
 }
 
@@ -141,6 +141,20 @@ func (u *UI) conversationMenuItems(s *app.Session) []menuItemSnap {
 			Icon: sideMenuIconName(it.Key),
 		})
 	}
+	// 会话面板入口(检查器移除批):轮次详情/产出/能力单层
+	// 弹窗,协作有编排时留名单/任务板直达看板。
+	items = append(items,
+		menuItemSnap{Key: "turn-detail", Label: "轮次详情", Icon: "activity"},
+		menuItemSnap{Key: "outputs", Label: "产出文件", Icon: "folder"},
+		menuItemSnap{Key: "caps", Label: "能力", Icon: "puzzle"},
+	)
+	if leaderID := u.sessionLeaderID(s); leaderID != 0 {
+		items = append(items,
+			menuItemSnap{Key: "collab-roster", Label: "协作名单", Icon: "users"},
+			menuItemSnap{Key: "collab-board", Label: "协作任务板", Icon: "checks"},
+		)
+	}
+	items = append(items, menuItemSnap{Key: "div-panels", Divider: true})
 	items = append(items,
 		menuItemSnap{Key: "pin", Label: pinLabel, Icon: pinIcon},
 		menuItemSnap{Key: "rename", Label: "重命名", Icon: "pencil"},
@@ -176,6 +190,20 @@ func (u *UI) conversationMenuAction(c *hostui.Context, chosen string) {
 		return
 	}
 	switch chosen {
+	case "turn-detail":
+		u.openLatestTurnDetail(s)
+	case "outputs":
+		u.openOutputs()
+	case "caps":
+		u.openCaps()
+	case "collab-roster":
+		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
+			u.openBoardCollab(leaderID, collabTabRoster)
+		}
+	case "collab-board":
+		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
+			u.openBoardCollab(leaderID, collabTabBoard)
+		}
 	case "stop":
 		if u.App.StopTurn() {
 			hostui.ShowToast(c, hostui.ToastProps{Title: "已停止生成", Type: hostui.ToastInfo})
@@ -332,7 +360,7 @@ func noTurnOutput(m *app.Message) bool {
 }
 
 // processSummaryLabel 只供 AGENT 轮次折叠行;机器人轮次
-// 批1 后对话区无过程行,全量过程在检查器一级详情。
+// 对话区无过程行,全量过程在轮次详情弹窗。
 func processSummaryLabel(m *app.Message) string {
 	label := "已完成"
 	if m.Failed {

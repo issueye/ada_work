@@ -8,6 +8,7 @@ package ui_test
 
 import (
 	"testing"
+	"time"
 
 	"ada_chat/internal/hostui"
 
@@ -35,14 +36,19 @@ func todoCardApp(t *testing.T, steps []app.TodoStep) *hostui.Tester {
 	return tt
 }
 
-// openInspectorRunTab 打开检查器(默认运行页签)并等插件
-// 槽卡渲染(宠物等状态卡在运行页签;任务/回顾卡是对话区
-// 浮卡,不在抽屉内重复)。
-func openInspectorRunTab(t *testing.T, tt *hostui.Tester) {
+// openTurnDetailPanel 经对话菜单打开轮次详情弹窗并等插件
+// 槽卡渲染(宠物等状态卡在轮次详情;任务/回顾卡是对话区
+// 浮卡,不在弹窗内重复)。
+func openTurnDetailPanel(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
-	if err := tt.Click("检查器"); err != nil {
-		t.Fatalf("点检查器开关失败: %v", err)
+	if err := tt.Click("对话操作"); err != nil {
+		t.Fatalf("打开对话菜单失败: %v", err)
 	}
+	tt.Frame()
+	if err := tt.Click("轮次详情"); err != nil {
+		t.Fatalf("点轮次详情失败: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	settleOverlay(tt)
 }
@@ -55,8 +61,8 @@ func TestTodoCardHiddenWithoutPlan(t *testing.T) {
 	tt := todoCardApp(t, nil)
 	settleOverlay(tt)
 	// 无计划:任务浮卡整卡自隐,不占浮窗、不明示空状态卡
-	// (「任务」只剩侧栏入口一处)。
-	if n := countText(tt, "任务"); n != 1 {
+	// (「任务」只剩侧栏+header 入口两处)。
+	if n := countText(tt, "任务"); n != 2 {
 		t.Fatalf("无计划时不应出现任务浮卡: %v", tt.Texts())
 	}
 	if tt.HasText("本会话还没有计划任务") {
@@ -112,7 +118,7 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 	tt.Frame()
 	settleOverlay(tt)
 	// 打开抽屉:步骤仍只浮卡一份,抽屉内不重复。
-	openInspectorRunTab(t, tt)
+	openTurnDetailPanel(t, tt)
 	if n := countText(tt, "读代码"); n != 1 {
 		t.Fatalf("打开抽屉后步骤仍应只一份,实际 %d: %v", n, tt.Texts())
 	}

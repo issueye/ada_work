@@ -9,7 +9,7 @@ package ui
 // 子任务/统一继续一级纵向滚动。最近工具/运行记录已移除,
 // 任务计划与回顾改对话区浮卡,不在此重复。折叠开合真相
 // 在宿主 reportOpen,动作回调宿主(切换轮次只改 bgTurn,
-// 查看子会话开任务弹窗覆于检查器之上、关弹窗回详情,深度 ≤1)。
+// 查看子会话开任务弹窗,协调器单开排队,深度 ≤1)。
 
 import (
 	"fmt"
@@ -71,14 +71,14 @@ type bgExecSnapshot struct {
 	MetaTone int // 0 灰 1 主色 2 错误
 	// 状态行(设计稿 inspector2):状态点+状态/时长·工具·产出
 	// 一行,步进器右对齐;WarnLine 是契约核对警告条(未核对/
-	// 未跑验证时才出)。DrawerW 是抽屉显示宽,决定状态行
+	// 未跑验证时才出)。PanelW 是弹窗宽,决定状态行
 	// 单行/步进器下行与过程默认展开(>=560)。
 	StatusLabel string
 	StatusTone  int
 	FactsLine   string
 	WarnLine    string
 	WarnTone    int
-	DrawerW     float32
+	PanelW      float32
 	// FullReply 是结论下「展开完整回复」全文(与对话区同源
 	// fullReplyTextOf,长于结论才给入口),FullOpen 展开态。
 	FullReply string
@@ -176,15 +176,14 @@ func (br *bgExecBridge) inv() {
 // 打开那一刻。流式事件本身仍即时触发帧,定时只兜底。
 const bgLiveInterval = time.Second
 
-// prepareTurnDetail 是一级详情宿主帧(prepareInspector
-// 调用):检查器开且在运行页签时折算快照推送;选中轮次
-// 缺失/会话切换时自动定位当前会话最新一轮(打开运行页签
-// 即当前轮次详情),无轮次推空快照明示。关检查器/不在
-// 运行页签不折算、不排定时帧(选中保留,重开回原轮次)。
+// prepareTurnDetail 是轮次详情宿主帧(prepareSessionPanels
+// 调用):弹窗开着时折算快照推送;选中轮次缺失/会话切换
+// 时自动定位当前会话最新一轮,无轮次推空快照明示。弹窗
+// 关着不折算、不排定时帧(选中保留,重开回原轮次)。
 func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 	br := u.bgExecBridge()
 	br.hostCtx = c
-	if !u.inspectorExpanded() || u.inspectorTab != inspectorTabRun {
+	if !u.turnDetailUp {
 		u.bgTickAt = time.Time{}
 		return
 	}
@@ -241,12 +240,12 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 	} else {
 		u.bgTickAt = time.Time{}
 	}
-	// 详情在检查器抽屉单栏:恒单栏折叠形态。抽屉显示宽
-	// 决定状态行排布与过程默认展开(320/560 两档观感)。
+	// 详情在弹窗单栏:恒单栏折叠形态。弹窗宽决定状态行
+	// 排布与过程默认展开(窄窗全屏/宽窗 880 两档观感)。
 	snap := u.bgExecSnapshotOf(sess, msg, false)
-	winW, _ := c.Size()
-	snap.DrawerW = u.inspectorDrawerEffectiveW(winW)
-	snap.ProcessOpen = u.bgProcessOpen(msg, snap.DrawerW)
+	winW, winH := c.Size()
+	snap.PanelW, _, _ = panelGeometry(winW, winH)
+	snap.ProcessOpen = u.bgProcessOpen(msg, snap.PanelW)
 	snap.HasTurn = true
 	snap.IsLatest = turns[len(turns)-1].ID == msg.ID
 	br.Push(snap, tk)
@@ -333,7 +332,7 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 	}
 	facts = append(facts, toolFact,
 		fmt.Sprintf("产出 %d 个文件", len(snap.Outputs)))
-	// 展开状态进检查器状态行事实串(C):本轮声明展开直做
+	// 展开状态进轮次详情状态行事实串(C):本轮声明展开直做
 	// 与理由随轮次详情回看,不只在过程时间线里找工具卡。
 	if expanded, ok := app.ExpandedDirectLabel(msg); ok {
 		facts = append(facts, expanded)
@@ -540,21 +539,21 @@ func (u *UI) bgToggle(section string) {
 	u.reportOpen[k] = !u.reportOpen[k]
 }
 
-// inspectorWideDrawer 是过程默认展开的抽屉宽档(设计稿
-// 560 宽过程展开先回复/工具/结论三段,320 只留折叠行)。
-const inspectorWideDrawer float32 = 560
+// panelWideWidth 是过程默认展开的弹窗宽档(>=560 过程
+// 展开先回复/工具/结论三段,窄窗只留折叠行)。
+const panelWideWidth float32 = 560
 
 // bgProcessOpen 折算过程折叠态:用户切换过认用户
 // (process-open/process-closed 二选一),没切换过认宽度
 // 默认(>=560 展开)。bgToggleProcess 供折叠行回调。
-func (u *UI) bgProcessOpen(msg *app.Message, drawerW float32) bool {
+func (u *UI) bgProcessOpen(msg *app.Message, panelW float32) bool {
 	if u.bgOpen(msg, "process-open") {
 		return true
 	}
 	if u.bgOpen(msg, "process-closed") {
 		return false
 	}
-	return drawerW >= inspectorWideDrawer
+	return panelW >= panelWideWidth
 }
 
 func (u *UI) bgToggleProcess(open bool) {
@@ -762,7 +761,7 @@ func reviewLinesOf(msg *app.Message) []string {
 	return lines
 }
 
-// runDetailView 是运行页签一级轮次详情(设计稿 inspector2
+// runDetailView 是轮次详情弹窗一级呈现(设计稿 inspector2
 // 重排):状态行(状态点+已完成·时长·工具·产出+轮次步进
 // 器)+契约核对警告条+活动条(执行中)+结论脊线(展开
 // 完整回复)+核对与风险/契约与改动折叠行+用量+过程折叠
@@ -778,7 +777,7 @@ func (br *bgExecBridge) runDetailView(u *UI) {
 			v := br.Snap.Get()
 			return v == nil || !v.HasTurn
 		}, func() {
-			inspectorEmptyText(tk,
+			panelEmptyText(tk,
 				"还没有对话轮次。契约、验证、用量与全量过程会在轮次产生后出现在这里。")
 		})
 		ui.Show(func() bool {
@@ -858,7 +857,7 @@ func (br *bgExecBridge) statusRowView(u *UI) {
 	}
 	ui.DynamicOn(func() bool {
 		v := br.Snap.Get()
-		return v != nil && v.DrawerW > 0 && v.DrawerW < 400
+		return v != nil && v.PanelW > 0 && v.PanelW < 400
 	}, func(narrow bool) {
 		if narrow {
 			ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
@@ -1545,10 +1544,10 @@ func (br *bgExecBridge) reportView(u *UI) {
 					if v.FullOpen {
 						label = "收起完整回复"
 					}
-					// 无障碍名带检查器前缀,与对话区同名入口
+					// 无障碍名带轮次详情前缀,与对话区同名入口
 					// 区分(两处同挂时点击不串)。
 					rkit.FocusRing(ui.ButtonBase()).
-						Label("检查器"+label).OnClick(func() {
+						Label("轮次详情"+label).OnClick(func() {
 						u.bgToggle("full-reply")
 						br.inv()
 					}).Style(
@@ -1614,7 +1613,7 @@ func (br *bgExecBridge) checksSectionView(u *UI) {
 		ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
 			s.Justify(s.Start),
 			s.Margin(style.Pad(spaceLG, 0, 0, 0))).Children(func() {
-			inspectorSectionHead(tk, "核对与风险", "")
+			panelSectionHead(tk, "核对与风险", "")
 			br.foldView(u, func(cur *bgExecSnapshot) *bgFoldSnap {
 				return cur.ChecksFold
 			})
@@ -1657,7 +1656,7 @@ func (br *bgExecBridge) contractSectionView(u *UI) {
 		ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
 			s.Justify(s.Start),
 			s.Margin(style.Pad(spaceLG, 0, 0, 0))).Children(func() {
-			inspectorSectionHead(tk, "契约与改动", "")
+			panelSectionHead(tk, "契约与改动", "")
 			ui.DynamicOn(func() string {
 				v := br.Snap.Get()
 				if v == nil {
@@ -1712,7 +1711,7 @@ func (br *bgExecBridge) contractSectionView(u *UI) {
 						if len(v.Changes) == 0 &&
 							len(v.ArtifactFiles) == 0 &&
 							!v.ShellWrites {
-							inspectorEmptyText(tk, "无文件改动记录。")
+							panelEmptyText(tk, "无文件改动记录。")
 						}
 					})
 			})
@@ -1750,7 +1749,7 @@ func (br *bgExecBridge) usageView(u *UI) {
 		ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
 			s.Justify(s.Start),
 			s.Margin(style.Pad(spaceLG, 0, 0, 0))).Children(func() {
-			inspectorSectionHead(tk, "用量", "")
+			panelSectionHead(tk, "用量", "")
 			ui.DynamicOn(func() string {
 				v := br.Snap.Get()
 				if v == nil {
@@ -1853,7 +1852,7 @@ func (br *bgExecBridge) processSectionView(u *UI) {
 	ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
 		s.Justify(s.Start),
 		s.Margin(style.Pad(spaceLG, 0, 0, 0))).Children(func() {
-		inspectorSectionHead(tk, "过程", "")
+		panelSectionHead(tk, "过程", "")
 		ui.DynamicOn(func() string {
 			v := br.Snap.Get()
 			if v == nil {
@@ -2097,7 +2096,7 @@ func (br *bgExecBridge) rightView(u *UI, narrow bool) {
 									for _, call := range msg.Tools {
 										if call != nil &&
 											call.ID == callID {
-											// 任务弹窗覆于检查器之上,关弹窗回详情。
+											// 任务弹窗经协调器单开排队,深度 ≤1。
 											u.openTaskModal(sess.ID, msg.ID, call.ID)
 											break
 										}

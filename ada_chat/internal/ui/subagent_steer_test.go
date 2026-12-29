@@ -1,8 +1,8 @@
 package ui
 
-// 批3 steer+路由 chip 守卫:后台异步子代理运行时输入区
-// chip 明示去向可改道,面板行内 steer 输入+停止。宽/窄
-// 截图经 ADA_CHAT_SHOT_DIR 落盘 subagent-steer-impl-*。
+// steer+路由 chip 守卫:后台异步子代理运行时输入区 chip
+// 明示去向可改道;子代理详情/steer/停止归任务列表+任务
+// 弹窗。宽/窄截图经 ADA_CHAT_SHOT_DIR 落盘。
 
 import (
 	"strings"
@@ -14,7 +14,7 @@ import (
 	"ada_chat/internal/app"
 )
 
-func TestSubagentSteerChipAndPanel(t *testing.T) {
+func TestSubagentSteerChipAndTaskModal(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
 	a := &app.App{
@@ -42,8 +42,6 @@ func TestSubagentSteerChipAndPanel(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	u.openInspector(inspectorTabSub)
-	u.subPanelSendKey = "child:c1"
 	tt := hostui.NewTester(u.Root(), 1440, 900)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -51,15 +49,40 @@ func TestSubagentSteerChipAndPanel(t *testing.T) {
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"去向:发给运行中的「前端今年工作」", "补充/纠正口吻", "改道",
-		"子代理", "前端今年工作", "运行中", "explore · m-fast · 异步派发",
-		"7 步 · 18 工具", "还没有计划", "给子代理发消息", "发送",
-		"停止", "详情 ›",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("宽窗应显示 %q,实际: %q", want, texts)
 		}
 	}
 	uiShot(t, tt, "subagent-steer-impl-wide.png")
+	// 子代理承接面:header 任务入口进列表,行开任务弹窗,
+	// 弹窗含活动与底部 steer/停止。
+	if err := tt.Click("任务（1 个活跃）"); err != nil {
+		t.Fatalf("点任务入口: %v (%q)", err, tt.Texts())
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("任务·前端今年工作·运行中"); err != nil {
+		t.Fatalf("点任务列表行: %v (%q)", err, tt.Texts())
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !u.taskModalUp {
+		t.Fatal("任务行应开任务弹窗")
+	}
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"前端今年工作", "正在核查移动端适配", "停止"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("任务弹窗应显示 %q,实际: %q", want, texts)
+		}
+	}
+	if err := tt.Click("关闭任务详情"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	u.taskPage = false
+	tt.Frame()
 	// 改道展开:全部去向内联可选。
 	if err := tt.Click("改道"); err != nil {
 		t.Fatal(err)
@@ -80,8 +103,7 @@ func TestSubagentSteerChipAndPanel(t *testing.T) {
 	if texts = strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "已改道") {
 		t.Fatalf("改道后 chip 应明示已改道: %q", texts)
 	}
-	// 窄窗:关检查器后 chip 在输入区上方不挤叠。
-	u.inspectorOpen = false
+	// 窄窗:chip 在输入区上方不挤叠。
 	tt.Resize(700, 900)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()

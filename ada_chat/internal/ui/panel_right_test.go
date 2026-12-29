@@ -1,7 +1,7 @@
 package ui_test
 
-// panel.right:插件在检查器能力页签里放一张自己的卡(批2:
-// 旧能力栏停靠/抽屉壳已整删,槽留在能力页签)。
+// panel.right:插件在能力弹窗里放一张自己的卡(检查器
+// 移除后槽留在能力弹窗)。
 //
 // 关键不变量是「没有机器人、也没有能力清单时,插件卡仍然要显示」——
 // 能力页签有没有内容的判据是「有机器人,或者有 panel.right
@@ -78,13 +78,12 @@ func panelApp(t *testing.T) (*ui.UI, *hostui.Tester) {
 // TestPanelRightShowsWithoutTodoOrCaps 守住「插件卡自己就能撑起整栏」。
 func TestPanelRightShowsWithoutTodoOrCaps(t *testing.T) {
 	_, tt := panelApp(t)
-	if err := tt.Click("检查器"); err != nil {
-		t.Fatalf("点头部检查器失败: %v", err)
+	if err := tt.Click("对话操作"); err != nil {
+		t.Fatalf("打开对话菜单失败: %v", err)
 	}
-	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if err := tt.Click("检查器页签 能力"); err != nil {
-		t.Fatalf("点检查器能力页签失败: %v", err)
+	if err := tt.Click("能力"); err != nil {
+		t.Fatalf("点能力菜单项失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
@@ -106,7 +105,7 @@ func TestPanelRightHiddenWithoutPlugin(t *testing.T) {
 }
 
 // headerActionPluginJSON/TSX 是 chat.header_action 槽的探针
-// 插件(批2:槽从头部迁入检查器运行页签插件动作段)。
+// 插件(槽在轮次详情弹窗插件动作段)。
 const headerActionPluginJSON = `{
   "id": "header-demo",
   "version": "0.1.0",
@@ -127,10 +126,10 @@ export default function HeaderDemo() {
 }
 `
 
-// TestHeaderActionSlotInInspectorRunTab 守住 chat.header_action
-// 只在检查器运行页签插件动作段出现:头部不再摆放,检查器
-// 关时不出现(槽常量与插件兼容不动,只改宿主摆放)。
-func TestHeaderActionSlotInInspectorRunTab(t *testing.T) {
+// TestHeaderActionSlotInTurnDetail 守住 chat.header_action
+// 只在轮次详情弹窗插件动作段出现:头部不摆放,弹窗关时
+// 不出现(槽常量与插件兼容不动,只改宿主摆放)。
+func TestHeaderActionSlotInTurnDetail(t *testing.T) {
 	a := baseApp(t)
 	a.Bots = []*app.Bot{{ID: 1, Name: "小张", Workspace: t.TempDir()}}
 	a.Sessions[0].BotID = 1
@@ -158,21 +157,21 @@ func TestHeaderActionSlotInInspectorRunTab(t *testing.T) {
 	tt.Frame()
 	settleOverlay(tt)
 	if tt.HasText("头部动作卡片") {
-		t.Fatalf("检查器关时头部不应摆放 header_action 卡: %v", tt.Texts())
+		t.Fatalf("弹窗关时头部不应摆放 header_action 卡: %v", tt.Texts())
 	}
-	openInspectorRunTab(t, tt)
+	openTurnDetailPanel(t, tt)
 	waitText(t, tt, "插件动作")
 	waitText(t, tt, "头部动作卡片")
 	rect, ok := tt.Find("头部动作卡片")
-	if !ok || rect.X < 768 {
-		t.Fatalf("header_action 卡应在检查器浮卡内: rect=%+v ok=%v",
+	if !ok {
+		t.Fatalf("header_action 卡应在轮次详情弹窗内: rect=%+v ok=%v",
 			rect, ok)
 	}
-	if err := tt.Click("关闭检查器"); err != nil {
+	if err := tt.Click("关闭轮次详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if tt.HasText("头部动作卡片") {
-		t.Fatalf("关检查器后 header_action 卡不应残留: %v", tt.Texts())
+		t.Fatalf("关弹窗后 header_action 卡不应残留: %v", tt.Texts())
 	}
 }

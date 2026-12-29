@@ -64,7 +64,7 @@ var modalKeys = []string{
 	"component-versions", "rename", "delete-session", "bot",
 	"collab-remove", "collab-delete", "context", "bot-delete",
 	"skill-audit", "settings-leave", "logs", "approval",
-	"bg-exec", "inbox", "task-detail", "provider-editor", "model-editor",
+	"bg-exec", "session-outputs", "session-caps", "inbox", "task-detail", "provider-editor", "model-editor",
 	"provider-delete", "model-delete",
 }
 
@@ -77,7 +77,7 @@ func (u *UI) build(c *hostui.Context) {
 			u.modalMount(key)
 		}
 		// 插件抽屉与左侧插件托盘常驻(滑入动画靠
-		// Animated);子代理列表在检查器运行页签,无旧面板壳。
+		// Animated);子代理归任务列表/弹窗,无旧面板壳。
 		absoluteMount(func() { u.pluginTrayBridge().drawerView(u) })
 		absoluteMount(func() {
 			br := u.pluginTrayBridge()
@@ -139,7 +139,7 @@ func (u *UI) routeMount(c *hostui.Context, route string) {
 		u.footerMount()
 		return
 	}
-	// 主工作区:侧栏 + 主区(检查器右侧抽屉在对话骨架内)。
+	// 主工作区:侧栏 + 主区。
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		u.sidebarMount(c)
 		switch {

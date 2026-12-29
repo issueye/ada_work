@@ -1,7 +1,6 @@
 package ui
 
-// 检查器能力页签内容(信息架构批2+检查器深化批8
-// inspector3 能力页):当前机器人可用能力汇总行、consent
+// 能力弹窗内容:当前机器人可用能力汇总行、consent
 // 待确认横幅、搜索、三分类(技能/工具/插件)计数页签与
 // 计数行、带标签的行清单,点任意条目看说明、参数/元数据
 // 与技能正文;panel.right 插件槽同在能力页签。插件行开关
@@ -9,7 +8,7 @@ package ui
 // 同一真相源(pluginRows/setPluginOverride/
 // decidePluginConsent),不另造一套。技能/工具无禁用机制,
 // 不假造开关。旧能力栏 440 停靠列/覆盖抽屉壳已整删,
-// 能力内容只在检查器内出现。
+// 能力内容只在能力弹窗内出现(对话菜单进入)。
 
 import (
 	"strconv"
@@ -22,14 +21,14 @@ import (
 	"ada_chat/internal/theme"
 )
 
-// capsAvailable 报告能力页签是否有内容:有机器人就有能力清单,
+// capsAvailable 报告能力弹窗是否有内容:有机器人就有能力清单,
 // 插件卡也可能自带内容(没有机器人时也要能显示,见
 // panel.right 的用例)。
 func (u *UI) capsAvailable() bool {
 	return u.botForSession(u.App.Current()) != nil || u.hasPluginSlot(plugin.SlotPanelRight)
 }
 
-// capsPush 帧内折算能力页签快照推送(检查器能力页签打开时)。
+// capsPush 帧内折算能力快照推送(能力弹窗打开时)。
 func (u *UI) capsPush(c *hostui.Context, tk *theme.Tokens) {
 	u.capsContentView(c, tk)
 }

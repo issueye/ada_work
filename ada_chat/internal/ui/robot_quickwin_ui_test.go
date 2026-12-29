@@ -58,18 +58,21 @@ func TestRobotQuickWinEntries(t *testing.T) {
 			t.Fatalf("对话区不应再有 %q: %q", gone, texts)
 		}
 	}
-	openDetailViaInspector(t, tt)
+	openTurnDetailPanel(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if err := tt.Click("展开过程"); err != nil {
-		t.Fatal(err)
+	// 弹窗宽档过程默认展开;窄档折叠时点开。
+	if tt.HasText("展开过程") {
+		if err := tt.Click("展开过程"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tt.Frame()
 	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "先回复") ||
 		!strings.Contains(texts, "后台推进") || !strings.Contains(texts, "全量过程") {
 		t.Fatalf("一级详情应含先回复与全量过程: %q", texts)
 	}
-	if err := tt.Click("关闭检查器"); err != nil {
+	if err := tt.Click("关闭轮次详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

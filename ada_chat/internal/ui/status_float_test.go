@@ -134,7 +134,7 @@ func TestReviewPanelHiddenWithoutBot(t *testing.T) {
 	if n := countText(tt, "回顾"); n != 0 {
 		t.Fatalf("普通会话没有机器人时不应出现回顾浮卡: 找到 %d 个「回顾」 %v", n, tt.Texts())
 	}
-	openInspectorRunTab(t, tt)
+	openTurnDetailPanel(t, tt)
 	if n := countText(tt, "回顾"); n != 0 {
 		t.Fatalf("抽屉内不应出现回顾卡: 找到 %d 个「回顾」 %v", n, tt.Texts())
 	}
@@ -209,7 +209,7 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	tt.Resize(1440, 900)
 	tt.Frame()
 	settleOverlay(tt)
-	openInspectorRunTab(t, tt)
+	openTurnDetailPanel(t, tt)
 	if n := countText(tt, "写代码"); n != 1 {
 		t.Fatalf("打开抽屉后步骤仍应只一份,实际 %d: %v", n, tt.Texts())
 	}

@@ -9,7 +9,7 @@ package ui
 // 插件等级/覆盖标签+switch 只改当前机器人三态(与插件
 // 管理页同一真相源)+开启后仍需 consent 明示去确认+
 // 明细(版本/提供工具/信任/等级/覆盖)、320 窄、深色、
-// 空状态。截图 inspector3-cap-*。
+// 空状态。截图 caps-panel-*。
 
 import (
 	"os"
@@ -24,12 +24,12 @@ import (
 	"ada_chat/internal/hostui"
 )
 
-// inspector3CapFixture 造设计稿同构态:研究员技能 3
+// capsPanelFixture 造设计稿同构态:研究员技能 3
 // (私有导入用过 3 次/项目锁定/项目)、工具 3(shell 需
 // 确认/write_file 工作台/read_file 只读)、插件 3
 // (ada_index 全局信任内置/computer_use 待同意+覆盖关/
 // ada_pty),consent 申请一条待确认。
-func inspector3CapFixture(t *testing.T) *app.App {
+func capsPanelFixture(t *testing.T) *app.App {
 	t.Helper()
 	dir := t.TempDir()
 	t.Cleanup(app.SetStatePath(filepath.Join(dir, "state.json")))
@@ -127,11 +127,10 @@ func capsTexts(t *testing.T, tt *hostui.Tester, wants ...string) string {
 	return texts
 }
 
-func TestInspector3CapPage(t *testing.T) {
-	a := inspector3CapFixture(t)
+func TestCapsPanelPage(t *testing.T) {
+	a := capsPanelFixture(t)
 	u := New(a)
-	u.inspectorDrawerW = 400
-	u.openInspector(inspectorTabCaps)
+	u.openCaps()
 	tt := hostui.NewTester(u.Root(), 1600, 900)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -158,7 +157,7 @@ func TestInspector3CapPage(t *testing.T) {
 	if strings.Contains(texts, "只改当前机器人") {
 		t.Fatalf("技能行不应有开关:\n%s", texts)
 	}
-	shotInternal(t, tt, "inspector3-cap.png")
+	shotInternal(t, tt, "caps-panel.png")
 
 	// 看申请明细行内展开落点与条目。
 	if err := tt.Click("看申请明细 ›"); err != nil {
@@ -202,7 +201,7 @@ func TestInspector3CapPage(t *testing.T) {
 	if strings.Contains(texts, "write_file") {
 		t.Fatalf("搜索应过滤掉 write_file:\n%s", texts)
 	}
-	shotInternal(t, tt, "inspector3-cap-search.png")
+	shotInternal(t, tt, "caps-panel-search.png")
 	// 无匹配空态。
 	tt.Type("zzz不存在")
 	tt.Frame()
@@ -228,7 +227,7 @@ func TestInspector3CapPage(t *testing.T) {
 		"ada_pty", "真终端与 SFTP · v0.4.0",
 		"开关写当前机器人三态覆盖，不改全局默认",
 	)
-	shotInternal(t, tt, "inspector3-cap-plugin.png")
+	shotInternal(t, tt, "caps-panel-plugin.png")
 
 	// switch 只改当前机器人:拨开 computer_use 写覆盖开
 	// (全局默认开→跟随全局折算前先验三态函数),管理页
@@ -321,32 +320,30 @@ func TestInspector3CapPage(t *testing.T) {
 	}
 
 	// 320 窄档:插件页标签/开关/计数不挤叠。
-	u.inspectorDrawerW = 320
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	capsTexts(t, tt, "3 个插件", "ada_index", "computer_use",
 		"开关只改当前机器人")
-	shotInternal(t, tt, "inspector3-cap-320.png")
+	shotInternal(t, tt, "caps-panel-320.png")
 
 	// 深色同口径。
 	a.Prefs.Theme = "dark"
 	u2 := New(a)
-	u2.inspectorDrawerW = 400
-	u2.openInspector(inspectorTabCaps)
+	u2.openCaps()
 	u2.capsTab = 2
 	tt2 := hostui.NewTester(u2.Root(), 1600, 900)
 	tt2.Frame()
 	tt2.Advance(300 * time.Millisecond)
 	tt2.Frame()
 	capsTexts(t, tt2, "ada_index", "全局", "computer_use", "本机器人覆盖：关")
-	shotInternal(t, tt2, "inspector3-cap-dark.png")
+	shotInternal(t, tt2, "caps-panel-dark.png")
 }
 
-// TestInspector3CapUnknownAndEmpty 守住机器人没启动时
+// TestCapsPanelUnknownAndEmpty 守住机器人没启动时
 // 工具/插件计数「—」不假装 0、空技能空状态+下一步、
 // consent 拒绝后横幅消失。
-func TestInspector3CapUnknownAndEmpty(t *testing.T) {
+func TestCapsPanelUnknownAndEmpty(t *testing.T) {
 	dir := t.TempDir()
 	t.Cleanup(app.SetStatePath(filepath.Join(dir, "state.json")))
 	t.Cleanup(app.SetConfigPath(filepath.Join(dir, "config.json")))
@@ -366,8 +363,7 @@ func TestInspector3CapUnknownAndEmpty(t *testing.T) {
 	a.Prefs.HomeRoot = t.TempDir()
 	writeConsentDoc(t, a, pendingRecordJSON(t, a, "dyn-card", "private"))
 	u := New(a)
-	u.inspectorDrawerW = 400
-	u.openInspector(inspectorTabCaps)
+	u.openCaps()
 	tt := hostui.NewTester(u.Root(), 1600, 900)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -379,7 +375,7 @@ func TestInspector3CapUnknownAndEmpty(t *testing.T) {
 		"0 个技能", "还没有技能",
 		"让机器人在对话里创建或安装技能后会出现在这里",
 	)
-	shotInternal(t, tt, "inspector3-cap-empty.png")
+	shotInternal(t, tt, "caps-panel-empty.png")
 	// 工具未报告:计数「—」+原因,不假装 0。
 	u.capsTab = 1
 	tt.Frame()

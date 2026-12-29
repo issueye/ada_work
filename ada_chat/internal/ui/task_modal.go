@@ -7,7 +7,7 @@ package ui
 // 点选定位右栏过程(高亮+滚动揭示);右栏结论置顶+
 // 用量一行+全量过程筛选(复用子对话过程组件
 // processEventRowView/processFilterChipView)。入口统一:
-// 任务列表行、检查器子代理行、对话区任务浮卡、工具卡、
+// 任务列表行、对话区任务浮卡、工具卡、
 // 看板、收件箱全部 openTaskModal 同一弹窗。底部保留
 // steer/续聊/停止(原子对话抽屉功能不丢,批3 抽屉整删)。
 // 去 AI 味:中性灰阶、单一靛蓝、圆角≤6、零阴影、
@@ -57,6 +57,10 @@ func taskModalGeometry(winW, winH float32) (w, h float32, narrow bool) {
 // openTaskModal 打开任务弹窗(全部入口统一):记住坐标,
 // 每帧从 App 读最新卡片,运行中实时刷新。
 func (u *UI) openTaskModal(sessionID, turnID int, callID string) {
+	// 弹窗深度 ≤1:任务弹窗与会话三弹窗互斥,先关面板弹窗
+	// 免得任务弹窗在协调器里排队不可见(轮次详情内查看子
+	// 会话即此路)。
+	u.turnDetailUp, u.outputsUp, u.capsUp = false, false, false
 	u.taskModalSessionID = sessionID
 	u.taskModalTurn = turnID
 	u.taskModalCallID = callID
@@ -75,6 +79,7 @@ func (u *UI) openTaskModal(sessionID, turnID int, callID string) {
 // openTaskDecision 打开待拍板条目的同一弹窗(无子代理
 // 坐标时左栏明示无大步骤,右栏报详情与来源会话入口)。
 func (u *UI) openTaskDecision(entryID int) {
+	u.turnDetailUp, u.outputsUp, u.capsUp = false, false, false
 	u.taskModalEntryID = entryID
 	u.taskModalSessionID, u.taskModalTurn, u.taskModalCallID = 0, 0, ""
 	u.taskModalUp = true

@@ -175,49 +175,32 @@ type UI struct {
 	// 按会话);上下文再涨 5 万 token 才重新提示。不落盘:重启后
 	// 重新提示一次是可接受的提醒,不是骚扰。
 	contextHintDismissed map[int]int
-	// 子代理列表在检查器子代理页签(旧停靠/sheet
-	// 壳已整删);subPanelSendKey 是展开的那条投影 Key
-	// (检查器批6:同一时刻只展开一行,计划/用量/steer/
-	// 停止确认都在展开区),subPanelDraft 是其草稿,
-	// subPanelFilter 是全部/活跃/已结束筛选,
-	// subPanelStopKey 是行内停止确认展开的那条。列表
-	// 跟随当前会话。
-	subPanelRetained *subPanelBridge
-	subPanelSendKey  string
-	subPanelDraft    string
-	subPanelFilter   int
-	subPanelStopKey  string
-	// inspectorOpen/inspectorTab 是检查器右侧抽屉壳:四页签
-	// 运行/子代理/产出/能力恒定存在,宽窗贴右入流、窄窗
-	// 右侧覆盖+遮罩。默认关,开合与页签只记运行期状态;
-	// 异常/新产出只亮头部徽标,不自动弹开。
-	inspectorOpen bool
+	// turnDetailUp/outputsUp/capsUp 是会话三弹窗开合(检查器
+	// 移除批):轮次详情/产出/能力单层弹窗承接原页签,子代理
+	// 归任务列表/任务弹窗。默认关,只记运行期状态;异常/新
+	// 产出不自动弹开。sessionPanelRetained 是三弹窗共用桥。
+	turnDetailUp         bool
+	outputsUp            bool
+	capsUp               bool
+	sessionPanelRetained *sessionPanelBridge
 	// menuSignals 是自绘 ··· 菜单的开合信号登记(批7 Esc
-	// 分层):菜单开着时 Esc 只关菜单不关抽屉。行重建产生
+	// 分层):菜单开着时 Esc 只关菜单。行重建产生
 	// 的旧信号恒关,登记超限时 prune 只留开着的。
 	menuSignals []*ui.Signal[bool]
 	// menuEscAt 是自绘菜单最近一次 Esc 关菜单的时刻:同一
-	// 次 Esc 的宿主 Shortcut 查询可能在菜单已关之后才跑,
-	// 靠它分层不连抽屉一起关。
+	// 次 Esc 的宿主 Shortcut 查询可能在菜单已关之后才跑。
 	menuEscAt time.Time
-	// inspectorDrawerW 是抽屉左缘拖拽调宽的当前宽度(钳制
-	// 320-720,松手落 Prefs);inspectorDragging 拖动中浮出
-	// 宽度提示。winWidth 是最近一帧窗口宽,窄窗拖拽钳制用。
-	inspectorDrawerW  float32
-	inspectorDragging bool
-	winWidth          float32
-	inspectorTab      int
-	inspectorRetained *inspectorBridge
+	// winWidth 是最近一帧窗口宽(窄窗排布口径用)。
+	winWidth float32
 	// statusCardsRetained 是任务/回顾浮卡桥(对话区右上,
 	// 窄窗左上;收缩状态插件按会话/宿主兜底落 Prefs)。
 	statusCardsRetained *statusCardsBridge
 	// routeOptionsOpen 是输入区路由 chip 的改道展开行(批3,
 	// 内联展开不弹窗);草稿/会话变化时由快照口径自然收起。
 	routeOptionsOpen bool
-	// bgSessionID/bgTurn 是检查器运行页签一级轮次详情选中
-	// 的轮次(旧下钻层整删,打开运行页签即当前轮次详情,
-	// 步进器切历史轮次):只记来源每帧读最新快照,执行中
-	// 实时刷新,深度 ≤1。
+	// bgSessionID/bgTurn 是轮次详情弹窗选中轮次(步进器切
+	// 历史轮次):只记来源每帧读最新快照,执行中实时刷新,
+	// 深度 ≤1。
 	bgSessionID int
 	bgTurn      int
 	// bgFollow:详情停在最新一轮时跟随新轮次;手动切到旧轮
@@ -229,12 +212,11 @@ type UI struct {
 	// (防重复链,非执行中清零):完成事件不保证有宿主帧,
 	// 无兜底状态条会冻在「执行中」残留。
 	statusTickAt time.Time
-	// inspectorTickAt 是检查器实时刷新下一次定时帧截止
-	// (防重复链,关检查器/无活跃清零):子代理页签列表
-	// 与当前轮次行靠它拾取步数/工具/用时——MarkSpinnerActive
-	// 只对无头 Tester 有效,真机不排帧,异步子代理在主轮
-	// 结束后进度事件之外用时与活动会冻住。
-	inspectorTickAt time.Time
+	// panelTickAt 是会话弹窗实时刷新下一次定时帧截止(防
+	// 重复链,弹窗全关/无活跃清零):弹窗内步数/工具/用时
+	// 靠它拾取——MarkSpinnerActive 只对无头 Tester 有效,
+	// 真机不排帧,异步子代理在主轮结束后会冻住。
+	panelTickAt time.Time
 	// inboxUp 是后台任务收件箱弹窗（批 C）：任务页「通知与
 	// 里程碑」入口打开，条目定位先关它再开任务弹窗，深度 ≤1。
 	inboxUp bool
@@ -483,10 +465,7 @@ type UI struct {
 	scrollAway bool
 	// archiveOpen 是侧栏「归档」分组是否展开;默认收缩。
 	archiveOpen bool
-	// 能力/产出/任务插件卡都在检查器页签内(信息架构批2,
-	// 旧能力栏/工作台/右上浮层壳与各自开合 flag 已整删,
-	// 开合只认 inspectorOpen/inspectorTab)。
-	// workbenchFile 是产出页签工作台当前查看的文件。
+	// workbenchFile 是产出弹窗工作台当前查看的文件。
 	workbenchFile string
 	// workbenchPreview 是「在工作台中预览」的非四文件覆盖态:
 	// 绝对路径,面板只读渲染该文件;选四文件页签即清空。
@@ -495,16 +474,16 @@ type UI struct {
 	workbenchRaw     bool
 	// workbenchStepOpen 记 plan 页签步骤证据展开(键 目录+步)。
 	workbenchStepOpen map[string]bool
-	// capsTab 是能力页签选中的分类：0 技能、1 工具、2 插件(批2 重组)。
+	// capsTab 是能力弹窗选中的分类：0 技能、1 工具、2 插件(批2 重组)。
 	capsTab int
-	// capsQuery 是能力页签的即时筛选词；不改变条目本身，只收窄当前视图。
+	// capsQuery 是能力弹窗的即时筛选词；不改变条目本身，只收窄当前视图。
 	capsQuery string
-	// capsDetail 是能力页签当前打开的技能/工具/插件明细键；空串表示显示能力列表。
+	// capsDetail 是能力弹窗当前打开的技能/工具/插件明细键；空串表示显示能力列表。
 	capsDetail string
 	// capsDocSource 记录能力明细里的 README.md / SKILL.md 是否选择「源码查看」；
 	// 没有记录的文档默认用 Markdown 渲染的视图查看。
 	capsDocSource map[string]bool
-	// capsConsentOpen 记录能力页 consent 横幅哪些申请展开了
+	// capsConsentOpen 记录能力弹窗 consent 横幅哪些申请展开了
 	// 明细(键 pluginId+dir,批8);决定本身走
 	// decidePluginConsent,与插件管理页同一真相源。
 	capsConsentOpen map[string]bool
@@ -613,10 +592,7 @@ func New(a *app.App) *UI {
 		activeID:     a.ActiveID,
 		imageCache:   map[string]*ui.Bitmap{},
 		// 分段记住上次待创建模式,重启恢复,不每次回落机器人。
-		createMode: app.NormalizeExecMode(a.Prefs.CreateExecMode),
-		// 抽屉宽度恢复上次拖拽结果,钳制 320-720。
-		inspectorDrawerW: clampInspectorDrawerW(
-			float32(a.Prefs.InspectorDrawerWidth)),
+		createMode:   app.NormalizeExecMode(a.Prefs.CreateExecMode),
 		botExpanded:  map[int]bool{},
 		botCollapsed: map[int]bool{},
 		processOpen:  map[int]bool{},
@@ -758,8 +734,8 @@ func (u *UI) frame(c *hostui.Context) {
 	u.titleBar(c)
 	route := u.mainRoutePush(c, tk)
 	u.setRoute(route)
-	if u.inspectorCapsOpen() && u.capsAvailable() {
-		// 检查器能力页签是能力内容唯一落点,快照在此推送。
+	if u.capsUp && u.capsAvailable() {
+		// 能力弹窗是能力内容落点,快照在此推送。
 		u.capsPush(c, tk)
 	}
 	u.appFooter(c, tk)
@@ -779,7 +755,9 @@ func (u *UI) frame(c *hostui.Context) {
 	u.flushNotices(c)
 	u.inboxDialog(c)
 	u.taskModalDialog(c)
-	u.subagentPanel(c)
+	u.turnDetailDialog(c)
+	u.outputsDialog(c)
+	u.capsDialog(c)
 	u.pluginDrawer(c)
 	u.pluginTray(c, tk)
 	u.imagePreview(c, tk)

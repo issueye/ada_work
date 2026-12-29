@@ -1,6 +1,6 @@
 package ui
 
-// 检查器产出页签工作台段守卫(信息架构批2):产出文件清单
+// 检查器产出弹窗工作台段守卫(信息架构批2):产出文件清单
 // 与工作台四文件同页签合并、旧面板页头(标题/关闭)已去、
 // 打开目录保留在路径行、四页签中文名+点标记、交付物默认
 // Markdown 渲染(剥 HTML 注释)与原文切换、复制/打开文件、
@@ -155,7 +155,7 @@ func TestParseWorkbenchPlan(t *testing.T) {
 	}
 }
 
-func TestWorkbenchInInspectorOutputTab(t *testing.T) {
+func TestWorkbenchInOutputsPanel(t *testing.T) {
 	a, dir := workbenchPanelApp(t)
 	// 本会话产出:两轮汇报各一份,同文件重复只留一条。
 	ws := a.Bots[0].Workspace
@@ -173,18 +173,17 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 			Report: &app.ExecReport{Conclusion: "更新。",
 				Artifacts: []string{"交付报告.md"}}})
 	u := New(a)
-	u.openInspector(inspectorTabOutput)
+	u.openOutputs()
 	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	snap := u.chatShellRetained.snap()
-	if !snap.InspectorOpen || !u.inspectorExpanded() {
-		t.Fatalf("宽窗检查器应打开抽屉: open=%v expanded=%v",
-			snap.InspectorOpen, u.inspectorExpanded())
+	if !u.outputsUp {
+		t.Fatal("产出弹窗应打开")
 	}
 	// 产出清单与工作台同页签:清单聚合去重(2 个),行内
 	// 批7:计数行+本轮/本会话分组,行内打开/定位/···,
 	// 轮次坐标进说明行(交付报告第 2 轮、数据表第 1 轮)。
-	if outs := u.inspectorRetained.snap().Outputs; len(outs) != 2 {
+	if outs := u.sessionPanelRetained.snap().Outputs; len(outs) != 2 {
 		t.Fatalf("产出清单应聚合去重为 2 个: %+v", outs)
 	}
 	for _, want := range []string{
@@ -194,18 +193,18 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 		"打开", "定位", "数据表.csv 更多操作",
 	} {
 		if !tt.HasText(want) {
-			t.Fatalf("产出页签应显示 %q: %v", want, tt.Texts())
+			t.Fatalf("产出弹窗应显示 %q: %v", want, tt.Texts())
 		}
 	}
 	// ··· 菜单与右键同口径:打开文件 Enter/在文件夹中
-	// 显示/在产出页签预览/复制路径。
+	// 显示/在产出弹窗预览/复制路径。
 	if err := tt.Click("数据表.csv 更多操作"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	for _, want := range []string{
 		"打开文件", "Enter", "在文件夹中显示",
-		"在产出页签预览", "复制路径",
+		"在产出弹窗预览", "复制路径",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("··· 菜单应显示 %q: %v", want, tt.Texts())
@@ -234,10 +233,10 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 		"deliverable.md", "只读", "更新于",
 	} {
 		if !tt.HasText(want) {
-			t.Fatalf("产出页签工作台段应显示 %q: %v", want, tt.Texts())
+			t.Fatalf("产出弹窗工作台段应显示 %q: %v", want, tt.Texts())
 		}
 	}
-	// 旧面板页头已去:无独立「关闭」按钮,关闭收敛到检查器。
+	// 旧面板页头已去:无独立「关闭」按钮,关闭在弹窗标题行。
 	if tt.HasExactText("关闭") {
 		t.Fatalf("工作台旧页头关闭按钮应已删除: %v", tt.Texts())
 	}
@@ -257,7 +256,7 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 	if tt.HasText("# 工作会话摘要") {
 		t.Fatal("默认应 Markdown 渲染,不应显示源码 #")
 	}
-	shotInternal(t, tt, "inspector-output-wide.png")
+	shotInternal(t, tt, "outputs-panel-wide.png")
 	if err := tt.Click("工作台原文视图"); err != nil {
 		t.Fatal(err)
 	}
@@ -282,25 +281,25 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 		!tt.HasText("已定位根因，待确认口径。") {
 		t.Fatalf("页签切换失败: file=%q", u.workbenchFile)
 	}
-	// 窄窗抽屉右侧覆盖+遮罩,同显产出清单与工作台段。
+	// 窄窗弹窗全屏化,同显产出清单与工作台段。
 	tt.Resize(700, 900)
+	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	snap = u.chatShellRetained.snap()
-	if !snap.InspectorOpen || !snap.InspectorOverlay ||
-		snap.InspectorDrawerW <= 0 || snap.InspectorDrawerW >= 700 {
-		t.Fatalf("窄窗检查器应覆盖抽屉: %+v", snap)
+	if !snap.Narrow {
+		t.Fatalf("窄窗骨架应报 Narrow: %+v", snap)
 	}
-	if !tt.HasText("任务工作台") || !tt.HasText("产出文件") {
-		t.Fatal("窄窗抽屉应同显产出清单与工作台段")
+	if !tt.HasText("任务工作台") {
+		t.Fatal("窄窗弹窗应同显工作台段")
 	}
-	shotInternal(t, tt, "inspector-output-narrow.png")
-	// 关闭收敛到检查器页签行。
-	if err := tt.Click("关闭检查器"); err != nil {
+	shotInternal(t, tt, "outputs-panel-narrow.png")
+	if err := tt.Click("关闭产出"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if u.inspectorOpen {
-		t.Fatal("关闭检查器应收起产出页签")
+	if u.outputsUp {
+		t.Fatal("关闭应收起产出弹窗")
 	}
 }
 
@@ -316,10 +315,9 @@ func TestWorkbenchPreviewFile(t *testing.T) {
 	u.previewOutputFile(outputFileSnap{
 		Name: "工作会话摘要.md", Path: preview, Exists: true,
 	})
-	if !u.inspectorOpen || u.inspectorTab != inspectorTabOutput ||
-		u.workbenchPreview != preview {
-		t.Fatalf("预览应开检查器产出页签覆盖态: open=%v tab=%d preview=%q",
-			u.inspectorOpen, u.inspectorTab, u.workbenchPreview)
+	if !u.outputsUp || u.workbenchPreview != preview {
+		t.Fatalf("预览应开产出弹窗覆盖态: open=%v preview=%q",
+			u.outputsUp, u.workbenchPreview)
 	}
 	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
@@ -328,7 +326,7 @@ func TestWorkbenchPreviewFile(t *testing.T) {
 			t.Fatalf("预览面板应显示 %q: %v", want, tt.Texts())
 		}
 	}
-	// 关闭预览回四文件(批2:旧面板关闭按钮已去,预览态
+	// 关闭预览回四文件(预览态
 	// 自带退出)。
 	if err := tt.Click("关闭预览"); err != nil {
 		t.Fatal(err)
@@ -359,7 +357,7 @@ func TestWorkbenchPreviewFile(t *testing.T) {
 func TestWorkbenchPlanStructured(t *testing.T) {
 	a, _ := workbenchPanelApp(t)
 	u := New(a)
-	u.openInspector(inspectorTabOutput)
+	u.openOutputs()
 	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	if err := tt.Click("工作台页签 计划"); err != nil {

@@ -90,31 +90,29 @@ func capsAppAt(t *testing.T, width, height int) (*app.App, *hostui.Tester) {
 	return a, tt
 }
 
-// expandCaps 点开默认收起的检查器能力页签；涉及清单的
-// 用例先调用它。批2 重组:分类默认技能(先断言技能清单),
-// 再切工具分类保持旧用例口径。
+// expandCaps 经对话菜单打开能力弹窗；涉及清单的用例先
+// 调用它。分类默认技能(先断言技能清单),再切工具分类。
 func expandCaps(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
-	if err := tt.Click("检查器"); err != nil {
-		t.Fatalf("点头部检查器失败: %v", err)
+	if err := tt.Click("对话操作"); err != nil {
+		t.Fatalf("打开对话菜单失败: %v", err)
 	}
-	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if err := tt.Click("检查器页签 能力"); err != nil {
-		t.Fatalf("点检查器能力页签失败: %v", err)
+	if err := tt.Click("能力"); err != nil {
+		t.Fatalf("点能力菜单项失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if !tt.HasText("个技能") {
-		t.Fatalf("能力页签默认应是技能分类: %v", tt.Texts())
+		t.Fatalf("能力弹窗默认应是技能分类: %v", tt.Texts())
 	}
 	if !tt.HasText("记忆块 ›") {
-		t.Fatalf("能力页签应有记忆块入口: %v", tt.Texts())
+		t.Fatalf("能力弹窗应有记忆块入口: %v", tt.Texts())
 	}
 	clickCapsTab(t, tt, "工具")
 }
 
-// clickCapsTab 点能力抽屉里的一个标签页。按页角色+名前缀
+// clickCapsTab 点能力弹窗里的一个标签页。按页角色+名前缀
 // 找(批8 页签无障碍名带计数,如「工具（85 个工具）」),
 // 避免和侧栏里的同名文字(比如「插件」「技能自检」)撞车。
 func clickCapsTab(t *testing.T, tt *hostui.Tester, label string) {
@@ -140,12 +138,12 @@ func clickCapsTab(t *testing.T, tt *hostui.Tester, label string) {
 func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	_, tt := capsApp(t)
 
-	// 默认收起：只留头部「检查器」开关，不占对话宽度、也不显示明细。
+	// 默认关闭：不占对话宽度、不显示明细,header 有任务入口。
 	if _, ok := tt.Find("能力"); ok {
 		t.Fatal("能力栏默认应处于收起状态")
 	}
-	if _, ok := tt.Find("检查器"); !ok {
-		t.Fatalf("收起时头部应有检查器开关\n文本: %v", tt.Texts())
+	if _, ok := tt.Find("任务"); !ok {
+		t.Fatalf("头部应有任务入口\n文本: %v", tt.Texts())
 	}
 	if _, ok := tt.Find("技能"); ok {
 		t.Fatal("头部旧技能入口应已移除")
@@ -156,7 +154,7 @@ func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	expandCaps(t, tt)
 	for _, want := range []string{"能力", "工具", "技能", "插件"} {
 		if _, ok := tt.Find(want); !ok {
-			t.Fatalf("能力栏缺少 %q\n文本: %v", want, tt.Texts())
+			t.Fatalf("能力弹窗缺少 %q\n文本: %v", want, tt.Texts())
 		}
 	}
 	// 默认是工具标签页：只列出工具，不混入其他两类。
@@ -184,47 +182,39 @@ func TestCapsSidebarListsAndCollapses(t *testing.T) {
 		}
 	}
 	clickCapsTab(t, tt, "工具")
-	// 关闭收敛到检查器页签行右侧(旧能力栏页头已删)。
+	// 关闭在能力弹窗标题行右侧。
 	title, _ := tt.Find("能力")
-	toggle, ok := tt.Find("关闭检查器")
+	toggle, ok := tt.Find("关闭能力")
 	if !ok {
-		t.Fatalf("检查器页签行应有关闭开关\n文本: %v", tt.Texts())
+		t.Fatalf("能力弹窗应有关闭开关\n文本: %v", tt.Texts())
 	}
 	if _, ok := tt.Find("收起能力栏"); ok {
 		t.Fatal("旧能力栏页头关闭按钮应已删除")
 	}
-	if title.X < 600 {
-		t.Fatalf("检查器应在对话区右侧,实际 x=%v", title.X)
-	}
 	if toggle.X < title.X {
-		t.Fatalf("关闭应在页签行右侧(x=%v),实际 x=%v", title.X, toggle.X)
+		t.Fatalf("关闭应在标题行右侧(x=%v),实际 x=%v", title.X, toggle.X)
 	}
 	shot(t, tt, "caps-sidebar.png")
 
-	// 收起:检查器消失,名字与页签都不见了,头部开关还在。
-	if err := tt.Click("关闭检查器"); err != nil {
+	// 关闭:能力弹窗消失,明细不见了,header 任务入口还在。
+	if err := tt.Click("关闭能力"); err != nil {
 		t.Fatalf("点收起失败: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if _, ok := tt.Find("能力"); ok {
-		t.Fatal("收起后不该再显示「能力」页签")
+		t.Fatal("关闭后不该再显示「能力」标题")
 	}
 	if tt.HasText("read_file") || tt.HasText("GitHub Trending") {
 		t.Fatal("收起后不该再有明细")
 	}
-	if _, ok := tt.Find("检查器"); !ok {
-		t.Fatal("收起后头部检查器开关应在")
+	if _, ok := tt.Find("任务"); !ok {
+		t.Fatal("关闭后头部任务入口应在")
 	}
 	shot(t, tt, "caps-sidebar-collapsed.png")
 
-	// 再点开:明细回来(检查器记住能力页签,切回工具看 read_file)。
-	if err := tt.Click("检查器"); err != nil {
-		t.Fatalf("点展开失败: %v", err)
-	}
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	clickCapsTab(t, tt, "工具")
+	// 再打开:明细回来(切回工具看 read_file)。
+	expandCaps(t, tt)
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if _, ok := tt.Find("read_file"); !ok {

@@ -1,7 +1,7 @@
 package ui
 
-// UI v2 批2(布局/信息架构)守卫:抽屉钳制保对话列 360 且
-// <1240 覆盖、钳制不覆盖记住宽;浮卡默认收缩条;看板
+// UI v2 批2(布局/信息架构)守卫:会话弹窗几何;浮卡默认
+// 收缩条;看板
 // chips 更多/行级项目键/运行标记;设置断点非死代码;
 // 窄窗 header 次要入口收进溢出菜单。
 
@@ -15,50 +15,16 @@ import (
 	"ada_chat/internal/hostui"
 )
 
-func TestInspectorDrawerClampKeepsConversation(t *testing.T) {
-	u := &UI{sidebarOpen: true, sidebarWidth: 240,
-		inspectorDrawerW: 720}
-	for _, tc := range []struct {
-		winW, want float32
-		overlay    bool
-	}{
-		{1440, 720, false}, // 宽窗记住宽全显
-		{1240, 640, false}, // 入流下限:1240-240-360
-		{1239, 639, true},  // <1240 覆盖
-		{1100, 500, true},
-		{1000, 400, true},
-		{900, 300, true}, // 900 恰宽侧栏 240:900-240-360
-		{899, 483, true}, // <900 图标轨 56:899-56-360
-		{700, 284, true},
-		{640, 224, true}, // 最小窗保底优先
-	} {
-		if got := u.inspectorDrawerEffectiveW(tc.winW); got != tc.want {
-			t.Fatalf("winW=%v 显示宽应 %v,实际 %v", tc.winW, tc.want, got)
-		}
-		if got := inspectorOverlay(tc.winW); got != tc.overlay {
-			t.Fatalf("winW=%v overlay 应 %v,实际 %v", tc.winW, tc.overlay, got)
-		}
-		// 对话列保底:侧栏+抽屉+360 不超窗宽(最小窗公式
-		// 恰好相等)。
-		if u.sidebarEffectiveW(tc.winW)+tc.want+conversationMinWidth > tc.winW {
-			t.Fatalf("winW=%v 对话列未保底 360", tc.winW)
-		}
+func TestPanelGeometryModal(t *testing.T) {
+	// 会话弹窗几何:宽窗 880×760 定宽,窄窗 ≤760 全屏化。
+	if w, h, narrow := panelGeometry(1600, 900); w != 880 || h != 760 || narrow {
+		t.Fatalf("宽窗弹窗应 880x760: %v %v %v", w, h, narrow)
 	}
-	// 钳制只影响显示:记住宽不被写回,窗口变宽恢复。
-	if u.inspectorDrawerW != 720 {
-		t.Fatalf("记住宽被钳制覆盖: %v", u.inspectorDrawerW)
+	if w, h, narrow := panelGeometry(700, 900); w != 700 || h != 900 || !narrow {
+		t.Fatalf("窄窗弹窗应全屏: %v %v %v", w, h, narrow)
 	}
-	if got := u.inspectorDrawerEffectiveW(1440); got != 720 {
-		t.Fatalf("变宽应恢复记住宽 720,实际 %v", got)
-	}
-	// 侧栏关/宽侧栏都按实际占宽钳制。
-	u.sidebarOpen = false
-	if got := u.inspectorDrawerEffectiveW(1000); got != 640 {
-		t.Fatalf("侧栏关时 1000 窗应 640,实际 %v", got)
-	}
-	u.sidebarOpen, u.sidebarWidth = true, 360
-	if got := u.inspectorDrawerEffectiveW(1240); got != 520 {
-		t.Fatalf("侧栏 360 时 1240 窗应 520,实际 %v", got)
+	if w, _, _ := panelGeometry(900, 900); w != 844 {
+		t.Fatalf("中窗弹窗应留边距 844,实际 %v", w)
 	}
 }
 
@@ -192,12 +158,12 @@ func TestHeaderNarrowOverflowMenu(t *testing.T) {
 	if head := u.chatHeaderRetained.snap(); head == nil || !head.Narrow {
 		t.Fatalf("700 窗 header 应窄窗形态: %+v", head)
 	}
-	// 分段不占行:看板入口不在 header 行上,检查器仍在。
+	// 分段不占行:看板入口不在 header 行上,任务入口仍在。
 	if _, ok := tt.Find("看板"); ok {
 		t.Fatalf("窄窗看板应收进溢出菜单: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("检查器"); !ok {
-		t.Fatalf("窄窗检查器开关应保留: %v", tt.Texts())
+	if _, ok := tt.Find("任务"); !ok {
+		t.Fatalf("窄窗任务入口应保留: %v", tt.Texts())
 	}
 	if err := tt.Click("对话操作"); err != nil {
 		t.Fatal(err)

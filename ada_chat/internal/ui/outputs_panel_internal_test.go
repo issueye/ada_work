@@ -3,11 +3,11 @@ package ui
 // 检查器深化批7守卫(inspector3 产出页):计数行本轮/本会
 // 话、本轮空态原因+下一步、本会话文件行(徽标/路径/说明·
 // 大小·相对时间/打开/定位/···)、右键与 ··· 同菜单(打开
-// 文件 Enter/在文件夹中显示/在产出页签预览/复制路径,键
+// 文件 Enter/在文件夹中显示/在产出弹窗预览/复制路径,键
 // 盘可达)、已不存在禁用明示复制仍可用、工作台路径/打开
 // 目录/四页签/渲染原文/复制打开定位、无工作台空态、320
 // 窄、深色。轮次坐标单测:汇报/写入事件带轮次,旧记录无
-// 坐标归本会话不明示假轮次。截图 inspector3-out-*。
+// 坐标归本会话不明示假轮次。截图 outputs-panel-*。
 
 import (
 	"os"
@@ -22,10 +22,10 @@ import (
 	"ada_chat/internal/hostui"
 )
 
-// inspector3OutFixture 造设计稿同构态:第 1 轮产出 3 文件
+// outputsPanelFixture 造设计稿同构态:第 1 轮产出 3 文件
 // (MD/PPTX 存在、LOG 已不存在),第 2 轮直接答复无产出,
 // 工作台四文件在。
-func inspector3OutFixture(t *testing.T) *app.App {
+func outputsPanelFixture(t *testing.T) *app.App {
 	t.Helper()
 	ws := t.TempDir()
 	now := time.Now()
@@ -89,12 +89,11 @@ func inspector3OutFixture(t *testing.T) *app.App {
 	return a
 }
 
-func TestInspector3OutPage(t *testing.T) {
+func TestOutputsPanelPage(t *testing.T) {
 	isolateStatePath(t)
-	a := inspector3OutFixture(t)
+	a := outputsPanelFixture(t)
 	u := New(a)
-	u.inspectorDrawerW = 400
-	u.openInspector(inspectorTabOutput)
+	u.openOutputs()
 	tt := hostui.NewTester(u.Root(), 1600, 900)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -125,7 +124,7 @@ func TestInspector3OutPage(t *testing.T) {
 	if strings.Contains(texts, "main.go") {
 		t.Fatalf("源码不应进产出清单: %q", texts)
 	}
-	shotInternal(t, tt, "inspector3-out.png")
+	shotInternal(t, tt, "outputs-panel.png")
 
 	// ··· 菜单(已不存在行):四项同口径,打开/定位/预览
 	// 禁用,复制路径可用且真复制。
@@ -136,13 +135,13 @@ func TestInspector3OutPage(t *testing.T) {
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"打开文件", "Enter", "在文件夹中显示",
-		"在产出页签预览", "复制路径",
+		"在产出弹窗预览", "复制路径",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("··· 菜单应显示 %q: %q", want, texts)
 		}
 	}
-	for _, name := range []string{"打开文件", "在文件夹中显示", "在产出页签预览"} {
+	for _, name := range []string{"打开文件", "在文件夹中显示", "在产出弹窗预览"} {
 		info, ok := tt.Access(name)
 		if !ok || !info.Disabled {
 			t.Fatalf("已不存在菜单项 %q 应禁用: ok=%v %+v", name, ok, info)
@@ -152,7 +151,7 @@ func TestInspector3OutPage(t *testing.T) {
 		info.Disabled {
 		t.Fatalf("复制路径应可用: ok=%v %+v", ok, info)
 	}
-	shotInternal(t, tt, "inspector3-out-menu.png")
+	shotInternal(t, tt, "outputs-panel-menu.png")
 	if err := tt.Click("复制路径"); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +167,7 @@ func TestInspector3OutPage(t *testing.T) {
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"打开文件", "在文件夹中显示", "在产出页签预览", "复制路径",
+		"打开文件", "在文件夹中显示", "在产出弹窗预览", "复制路径",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("右键菜单应显示 %q: %q", want, texts)
@@ -176,7 +175,7 @@ func TestInspector3OutPage(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !u.inspectorOpen {
+	if !u.outputsUp {
 		t.Fatal("右键菜单 Esc 不应关抽屉")
 	}
 
@@ -187,16 +186,16 @@ func TestInspector3OutPage(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if texts = strings.Join(tt.Texts(), "\n"); !strings.Contains(
-		texts, "在产出页签预览") {
+		texts, "在产出弹窗预览") {
 		t.Fatalf("键盘 Enter 应打开 ··· 菜单: %q", texts)
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !u.inspectorOpen {
+	if !u.outputsUp {
 		t.Fatal("··· 菜单 Esc 不应关抽屉")
 	}
 
-	// 预览:菜单选在产出页签预览,工作台段切到预览文件。
+	// 预览:菜单选在产出弹窗预览,工作台段切到预览文件。
 	if err := tt.Click("luobo-ppt/SKILL.md 更多操作"); err != nil {
 		// 触发钮无障碍名认文件名,不认相对路径标题。
 		if err2 := tt.Click("SKILL.md 更多操作"); err2 != nil {
@@ -204,7 +203,7 @@ func TestInspector3OutPage(t *testing.T) {
 		}
 	}
 	tt.Frame()
-	if err := tt.Click("在产出页签预览"); err != nil {
+	if err := tt.Click("在产出弹窗预览"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -220,7 +219,7 @@ func TestInspector3OutPage(t *testing.T) {
 	}
 	tt.Frame()
 
-	// 320 窄档:产出行只留 ···(打开/定位进菜单),计数/
+	// 窄窗全屏档:产出行只留 ···(打开/定位进菜单),计数/
 	// 分组/已不存在/工作台都在,不挤叠。
 	countExact := func(s string) int {
 		n := 0
@@ -232,7 +231,7 @@ func TestInspector3OutPage(t *testing.T) {
 		return n
 	}
 	wideOpen := countExact("打开")
-	u.inspectorDrawerW = 320
+	tt.Resize(700, 900)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
@@ -243,20 +242,19 @@ func TestInspector3OutPage(t *testing.T) {
 		"计划", "渲染", "原文",
 	} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("320 产出页应显示 %q: %q", want, texts)
+			t.Fatalf("窄窗产出弹窗应显示 %q: %q", want, texts)
 		}
 	}
 	if got := countExact("打开"); got >= wideOpen {
-		t.Fatalf("320 产出行打开钮应收进菜单: wide=%d narrow=%d",
+		t.Fatalf("窄窗产出行打开钮应收进菜单: wide=%d narrow=%d",
 			wideOpen, got)
 	}
-	shotInternal(t, tt, "inspector3-out-320.png")
+	shotInternal(t, tt, "outputs-panel-narrow.png")
 
 	// 深色同口径。
 	a.Prefs.Theme = "dark"
 	u2 := New(a)
-	u2.inspectorDrawerW = 400
-	u2.openInspector(inspectorTabOutput)
+	u2.openOutputs()
 	tt2 := hostui.NewTester(u2.Root(), 1600, 900)
 	tt2.Frame()
 	tt2.Advance(300 * time.Millisecond)
@@ -265,7 +263,7 @@ func TestInspector3OutPage(t *testing.T) {
 		texts, "本会话 3 个文件") || !strings.Contains(texts, "已不存在") {
 		t.Fatalf("深色产出页应同口径: %q", texts)
 	}
-	shotInternal(t, tt2, "inspector3-out-dark.png")
+	shotInternal(t, tt2, "outputs-panel-dark.png")
 
 	// 空状态:无产出+无工作台,计数 0/0,下一步点名机器人。
 	a.Prefs.Theme = ""
@@ -274,8 +272,7 @@ func TestInspector3OutPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	u3 := New(a)
-	u3.inspectorDrawerW = 400
-	u3.openInspector(inspectorTabOutput)
+	u3.openOutputs()
 	tt3 := hostui.NewTester(u3.Root(), 1600, 900)
 	tt3.Frame()
 	tt3.Advance(300 * time.Millisecond)
@@ -296,7 +293,7 @@ func TestInspector3OutPage(t *testing.T) {
 	if strings.Contains(texts, "本轮产出") {
 		t.Fatalf("全空不应有本轮分组头: %q", texts)
 	}
-	shotInternal(t, tt3, "inspector3-out-empty.png")
+	shotInternal(t, tt3, "outputs-panel-empty.png")
 }
 
 // 轮次坐标:汇报与写入事件都带轮次(执行中/AGENT 无汇报
@@ -450,7 +447,7 @@ func TestOutputFileModLabelAndMenu(t *testing.T) {
 		}
 		labels = append(labels, it.Label)
 	}
-	want := "打开文件,在文件夹中显示,在产出页签预览,—,复制路径"
+	want := "打开文件,在文件夹中显示,在产出弹窗预览,—,复制路径"
 	if strings.Join(labels, ",") != want {
 		t.Fatalf("菜单顺序不对: %v", labels)
 	}

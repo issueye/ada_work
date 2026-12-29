@@ -6,8 +6,8 @@ package ui
 // 点击展开详情;各自独立收缩/展开并记住状态(插件卡在
 // 槽时由插件按会话记住,宿主兜底落 Prefs),有新内容只
 // 更新计数不自动弹开、不重复报状态(状态条主报)。
-// <1240 覆盖抽屉打开时整列隐藏,不盖抽屉标题/页签。
-// header 只剩对话|看板·检查器· ···(窄窗收进溢出菜单)。
+
+// header 只剩对话|看板·任务· ···(窄窗收进溢出菜单)。
 
 import (
 	"fmt"
@@ -28,12 +28,10 @@ import (
 
 type statusCardsSnapshot struct {
 	// Narrow/FloatW/StatusBarOn 决定浮卡位置:宽窗右上,
-	// 窄窗左上,状态条在时下移。Hidden 是覆盖抽屉
-	// (<1240)打开时整列隐藏,不盖抽屉。
+	// 窄窗左上,状态条在时下移。
 	Narrow      bool
 	FloatW      float32
 	StatusBarOn bool
-	Hidden      bool
 	// ShowTask 只在有计划时出任务卡(无计划不占浮窗);
 	// TodoCard 表示插件任务卡在槽,只由卡呈现。
 	ShowTask bool
@@ -46,7 +44,7 @@ type statusCardsSnapshot struct {
 	PlanTitle     string
 	PlanDone      int
 	PlanTotal     int
-	PlanSteps     []inspectorStepSnap
+	PlanSteps     []panelStepSnap
 	TodoCard      bool
 	TaskCollapsed bool
 	// ShowReview 绑定机器人时出回顾卡;ReviewCard 表示插件
@@ -94,7 +92,6 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 	snap := &statusCardsSnapshot{
 		Narrow:         winW > 0 && winW < sidebarRailBreakpoint,
 		FloatW:         360,
-		Hidden:         u.inspectorOpen && inspectorOverlay(winW),
 		TaskCollapsed:  taskCardCollapsed(u.App.Prefs.TaskCardCollapsed),
 		ReviewExpanded: u.App.Prefs.ReviewCardExpanded,
 	}
@@ -120,7 +117,7 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 				snap.PlanDone, snap.PlanTotal = done, total
 				for _, step := range sess.Todo.Steps {
 					snap.PlanSteps = append(snap.PlanSteps,
-						inspectorStepSnap{Content: step.Content,
+						panelStepSnap{Content: step.Content,
 							Status: step.Status})
 				}
 			}
@@ -167,13 +164,13 @@ func taskCardCollapsed(pref *bool) bool {
 
 // floatView 是浮卡列:绝对定位对话区右上(窄窗左上),两卡
 // 默认收缩条独立展开,新内容只更新计数不自动弹开;
-// 覆盖抽屉打开时隐藏(Hidden),不盖抽屉标题/页签。
+
 func (br *statusCardsBridge) floatView(u *UI) {
 	br.Builds++
 	tk := br.Tk
 	ui.Show(func() bool {
 		v := br.Snap.Get()
-		return v != nil && !v.Hidden && (v.ShowTask || v.ShowReview)
+		return v != nil && (v.ShowTask || v.ShowReview)
 	}, func() {
 		ui.Column().Label("任务回顾浮卡").Style(
 			s.Position(s.Absolute), s.ZIndex(6), s.Gap(spaceMD),
@@ -336,7 +333,7 @@ func (br *statusCardsBridge) taskCardView(u *UI,
 					step := step
 					ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
 						s.Width(s.Fill)).Children(func() {
-						inspectorStepIcon(tk, step.Status)
+						panelStepIcon(tk, step.Status)
 						ui.Text(step.Content).Style(s.FontSize(13),
 							s.LineHeight(1.45), s.Grow(1), s.MinWidth(0),
 							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
@@ -345,7 +342,7 @@ func (br *statusCardsBridge) taskCardView(u *UI,
 								}
 								return t.Text
 							}))
-						ui.Text(inspectorStepStatusLabel(step.Status)).
+						ui.Text(panelStepStatusLabel(step.Status)).
 							Style(s.FontSize(fontCaption),
 								s.SingleLine(true), s.NoShrink(true),
 								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
@@ -423,7 +420,7 @@ func (br *statusCardsBridge) reviewCardView(u *UI,
 				s.Padding(style.Pad(spaceLG, spaceXL, spaceXL, spaceXL)),
 			).Children(func() {
 				if len(v.ReviewLines) == 0 {
-					inspectorEmptyText(tk,
+					panelEmptyText(tk,
 						"本轮没有回顾记录（未触发或尚未返回）。")
 					return
 				}

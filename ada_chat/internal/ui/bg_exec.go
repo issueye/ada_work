@@ -1,11 +1,10 @@
 package ui
 
-// 轮次详情一级呈现(信息架构批3 下钻,抽屉三点批提到
-// 第一级):契约/核对/验证/用量/全量过程在检查器运行
-// 页签打开即见,对话区只留结论,旧详情弹窗与旧下钻层
-// 整删不留双路。只记来源(session/turn),每帧从 App 读
-// 最新快照,执行中实时刷新;步进器切换历史轮次。子代理
-// 抽屉从详情内打开、关抽屉回详情,不弹窗套面板,深度 ≤1。
+// 轮次详情一级呈现(检查器移除批归单层弹窗):契约/核对/
+// 验证/用量/全量过程在轮次详情弹窗打开即见,对话区只留
+// 结论。只记来源(session/turn),每帧从 App 读最新快照,
+// 执行中实时刷新;步进器切换历史轮次。子代理归任务弹窗,
+// 不弹窗套弹窗,深度 ≤1。
 
 import (
 	"time"
@@ -13,13 +12,14 @@ import (
 	"ada_chat/internal/app"
 )
 
-// openTurnDetail 打开检查器运行页签并定位到指定轮次
-// (状态行/异常行共用;运行页签本身即一级轮次详情)。
+// openTurnDetail 打开轮次详情弹窗并定位到指定轮次
+// (状态行/异常行/对话菜单共用)。
 func (u *UI) openTurnDetail(s *app.Session, m *app.Message) {
 	if s == nil || m == nil {
 		return
 	}
-	u.openInspector(inspectorTabRun)
+	u.taskModalUp = false
+	u.turnDetailUp = true
 	u.bgSessionID, u.bgTurn = s.ID, m.ID
 	u.bgTickAt = time.Time{}
 	// 打开时停在最新一轮才跟随新轮次;从状态行点开旧轮
@@ -125,17 +125,21 @@ func detailAnomaly(s *app.Session) (int, int) {
 	return n, worst
 }
 
-// openLatestTurnDetail 打开运行页签定位最新一轮(执行中
+// openLatestTurnDetail 打开轮次详情定位最新一轮(执行中
 // 的那轮优先,即最后一轮)。
 func (u *UI) openLatestTurnDetail(s *app.Session) {
 	turns := detailTurns(s)
 	if len(turns) == 0 {
+		// 无轮次也打开弹窗明示空状态(状态卡/插件动作段
+		// 同在),不静默无反应。
+		u.taskModalUp = false
+		u.turnDetailUp = true
 		return
 	}
 	u.openTurnDetail(s, turns[len(turns)-1])
 }
 
-// openAnomalyDetail 从状态条异常行打开运行页签:定位最新一轮
+// openAnomalyDetail 从状态条异常行打开轮次详情:定位最新一轮
 // 异常(状态条口径即最新轮异常);无异常退最新轮。
 func (u *UI) openAnomalyDetail(s *app.Session) {
 	turns := detailTurns(s)
