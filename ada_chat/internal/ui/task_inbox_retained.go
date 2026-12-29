@@ -276,7 +276,6 @@ func (br *inboxBridge) entryRow(u *UI, e inboxItem) {
 						entry := &app.InboxEntry{SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID}
 						if v, ok := u.inboxSubagentView(entry); ok {
 							u.inboxUp = false
-							u.SelectConversation(e.SessionID)
 							u.openSubagentByView(v)
 						}
 						br.hostCtx.Invalidate()

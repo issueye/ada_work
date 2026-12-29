@@ -254,9 +254,27 @@ type UI struct {
 	// subTickAt 是子会话抽屉实时刷新下一次定时帧截止
 	// (同上口径,抽屉关/子代理结束清零)。
 	subTickAt time.Time
-	// inboxUp 是后台任务收件箱弹窗（批 C）：侧栏底部入口打开，
-	// 条目定位跳转先关它再开抽屉/整页，深度 ≤1。
+	// inboxUp 是后台任务收件箱弹窗（批 C）：任务页「通知与
+	// 里程碑」入口打开，条目定位先关它再开任务弹窗，深度 ≤1。
 	inboxUp bool
+	// taskModal* 是任务弹窗(任务三段式批2):坐标/待拍板
+	// 条目/过程筛选展开/左栏选中步与定位行/续聊草稿;
+	// pending 是点选步骤后待揭示的过程行(等一帧布局)。
+	taskModalUp             bool
+	taskModalRetained       *taskModalBridge
+	taskModalSessionID      int
+	taskModalTurn           int
+	taskModalCallID         string
+	taskModalEntryID        int
+	taskModalDraft          string
+	taskModalProcFilter     int
+	taskModalProcOpen       map[int]bool
+	taskModalConclusionOpen bool
+	taskModalSelStep        string
+	taskModalSelProc        int
+	taskModalPendingProc    int
+	taskModalPendingFrames  int
+	taskModalTickAt         time.Time
 
 	// 看板协作页签(批3 协作整页并入看板):名单/任务板在
 	// 看板页内,不是弹窗,侧栏保持可用。collabLeaderID 是
@@ -779,6 +797,7 @@ func (u *UI) frame(c *hostui.Context) {
 	u.flushDeferredDialog(c)
 	u.flushNotices(c)
 	u.inboxDialog(c)
+	u.taskModalDialog(c)
 	u.subagentPanel(c)
 	u.subagentDrawer(c)
 	u.pluginDrawer(c)

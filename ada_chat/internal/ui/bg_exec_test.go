@@ -145,16 +145,16 @@ func TestBgExecDialogUI(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.subagentUp || !u.inspectorOpen {
-		t.Fatalf("查看子会话应开抽屉且保留详情,subagentUp=%v inspector=%v", u.subagentUp, u.inspectorOpen)
+	if !u.taskModalUp || !u.inspectorOpen {
+		t.Fatalf("查看子会话应开任务弹窗且保留详情,taskModalUp=%v inspector=%v", u.taskModalUp, u.inspectorOpen)
 	}
-	if err := tt.Click("关闭子会话抽屉"); err != nil {
+	if err := tt.Click("关闭任务详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if u.subagentUp || !u.inspectorOpen {
-		t.Fatalf("关抽屉应回详情,subagentUp=%v inspector=%v", u.subagentUp, u.inspectorOpen)
+	if u.taskModalUp || !u.inspectorOpen {
+		t.Fatalf("关弹窗应回详情,taskModalUp=%v inspector=%v", u.taskModalUp, u.inspectorOpen)
 	}
 	if err := tt.Click("关闭检查器"); err != nil {
 		t.Fatal(err)

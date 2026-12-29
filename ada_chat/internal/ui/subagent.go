@@ -77,21 +77,15 @@ func parseSubagentDetails(raw string) (subagentDetails, bool) {
 	return d, d.Subagent.ChildSessionID != "" || len(d.Subagent.Transcript) > 0
 }
 
-// openSubagent 记住来源而不是拷一份快照:运行中的工具会不断更新 details。
-// 抽屉从右侧进入,主对话仍保留在左侧可见。
+// openSubagent 打开任务弹窗(任务三段式批2 入口统一:
+// 工具卡/看板/检查器/收件箱/浮卡/任务列表同一弹窗;
+// 子会话抽屉批3 整删,此名随之退役)。
 func (u *UI) openSubagent(sessionID, turn int, toolID string, d subagentDetails) {
 	u.subagentView = d
-	u.subagentSessionID = sessionID
-	u.subagentTurn = turn
-	u.subagentToolID = toolID
-	u.subagentUp = true
-	u.userMenu = false
-	u.subagentProcFilter = procFilterAll
-	u.subagentProcOpen = nil
-	u.subagentConclusionOpen = false
+	u.openTaskModal(sessionID, turn, toolID)
 }
 
-// openSubagentByView 按投影坐标打开抽屉(看板/面板/收件箱
+// openSubagentByView 按投影坐标打开任务弹窗(看板/面板/收件箱
 // 共用):回查卡片拿最新 details,排队中无 details 也开。
 func (u *UI) openSubagentByView(v SubagentView) {
 	if _, _, call := u.subagentCardAt(v.SessionID, v.TurnID, v.CallID); call != nil {

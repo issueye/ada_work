@@ -174,7 +174,7 @@ func TestTaskPageUI(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.subagentUp {
-		t.Fatal("点任务行应开任务详情")
+	if !u.taskModalUp {
+		t.Fatal("点任务行应开任务弹窗")
 	}
 }

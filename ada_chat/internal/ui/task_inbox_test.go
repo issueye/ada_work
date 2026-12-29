@@ -115,17 +115,17 @@ func TestTaskInboxUI(t *testing.T) {
 		t.Fatalf("打开通知后应收敛汇报: found=%v pending=%d", found, a.InboxPending())
 	}
 
-	// 定位子会话:先关收件箱再开抽屉,并切到来源会话。
+	// 定位子会话:先关收件箱再开任务弹窗(深度 1,不切会话)。
 	if err := tt.Click("查看子会话"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if u.inboxUp || !u.subagentUp || a.ActiveID != 30 {
-		t.Fatalf("查看子会话应关弹窗开抽屉并定位来源会话: inboxUp=%v subagentUp=%v active=%d",
-			u.inboxUp, u.subagentUp, a.ActiveID)
+	if u.inboxUp || !u.taskModalUp {
+		t.Fatalf("查看子会话应关收件箱开任务弹窗: inboxUp=%v taskModalUp=%v",
+			u.inboxUp, u.taskModalUp)
 	}
-	u.subagentUp = false
+	u.taskModalUp = false
 
 	// 定位任务:先关收件箱再开协作任务板。
 	tt = hostui.NewTester(u.Root(), 1280, 860)

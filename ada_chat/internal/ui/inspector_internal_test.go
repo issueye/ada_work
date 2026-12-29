@@ -569,15 +569,15 @@ func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.subagentUp {
-		t.Fatal("子代理行详情一次点击应开抽屉")
+	if !u.taskModalUp {
+		t.Fatal("子代理行详情一次点击应开任务弹窗")
 	}
 	// 子代理全部结束:定时链停。
 	for _, c := range sess.Messages[3].Tools {
 		c.LiveSubagent = false
 		c.State = app.ToolDone
 	}
-	if err := tt.Click("关闭子会话抽屉"); err != nil {
+	if err := tt.Click("关闭任务详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(2 * time.Second)

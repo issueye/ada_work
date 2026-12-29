@@ -1,0 +1,224 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/hostui"
+)
+
+// 弹窗几何:宽窗 1120×760(留边距钳制),窄窗全屏化。
+func TestTaskModalGeometry(t *testing.T) {
+	if w, h, narrow := taskModalGeometry(1440, 900); w != 1120 || h != 760 || narrow {
+		t.Fatalf("宽窗应 1120×760,实际 %v×%v narrow=%v", w, h, narrow)
+	}
+	if w, h, narrow := taskModalGeometry(700, 900); w != 700 || h != 900 || !narrow {
+		t.Fatalf("窄窗应全屏,实际 %v×%v narrow=%v", w, h, narrow)
+	}
+	if w, h, _ := taskModalGeometry(1000, 700); w != 944 || h != 644 {
+		t.Fatalf("中窗应留 28 边距钳制,实际 %v×%v", w, h)
+	}
+}
+
+// 任务弹窗:左栏大步骤+子代理分组、右栏结论置顶+用量
+// 一行+全量过程筛选,左栏点选定位过程行,Esc 关闭回焦。
+func TestTaskModalUI(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	u := New(taskFixtureApp(t, now))
+	u.openTaskPage()
+	tt := hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	rowLabel := "任务·T7 单元/类名去旧业务命名并验证·已完成"
+	if err := tt.Focus(rowLabel); err != nil {
+		t.Fatalf("聚焦任务行: %v", err)
+	}
+	if err := tt.Click(rowLabel); err != nil {
+		t.Fatalf("点任务行: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !u.taskModalUp || u.taskModalCallID != "c-done" {
+		t.Fatalf("应开任务弹窗(c-done): up=%v call=%s",
+			u.taskModalUp, u.taskModalCallID)
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"已完成", "T7 单元/类名去旧业务命名并验证",
+		"程序员", "第 1 轮", "execute", "m1",
+		"大步骤 契约 2/2", "复核旧名清单", "改启动类和引用",
+		"子代理 01", "子代理 02",
+		"结论", "结论：改名完成，compile 与 test 通过。",
+		"状态", "用时", "工具", "产出", "输入", "输出", "缓存命中",
+		"全量过程", "全部", "正文", "思考", "工具", "注入",
+		"打开会话",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("任务弹窗应显示 %q,实际: %q", want, texts)
+		}
+	}
+	uiShot(t, tt, "task-modal-wide.png")
+	// 左栏点选大步骤定位右栏过程行。
+	if err := tt.Click("步骤·改启动类和引用"); err != nil {
+		t.Fatalf("点大步骤: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if u.taskModalSelStep != "big:1" || u.taskModalSelProc < 0 {
+		t.Fatalf("点选应选中步并定位过程行: step=%s proc=%d",
+			u.taskModalSelStep, u.taskModalSelProc)
+	}
+	// 过程筛选:思考无记录明示。
+	if err := tt.Click("任务过程筛选·思考"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "本任务没有思考记录") {
+		t.Fatalf("思考筛选无记录应明示: %q", tt.Texts())
+	}
+	if err := tt.Click("任务过程筛选·全部"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	// Esc 关闭并回焦到任务行。
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if u.taskModalUp {
+		t.Fatal("Esc 应关闭任务弹窗")
+	}
+	if !tt.Focused(rowLabel) {
+		t.Fatalf("Esc 关闭后焦点应回任务行,实际焦点不在 %q", rowLabel)
+	}
+	// 窄窗全屏化:同内容上下排布不挤叠。
+	tt.Resize(700, 900)
+	u.openTaskModal(10, 11, "c-done")
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"大步骤 契约 2/2", "结论", "全量过程"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("窄窗弹窗应显示 %q: %q", want, texts)
+		}
+	}
+	uiShot(t, tt, "task-modal-narrow.png")
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if u.taskModalUp {
+		t.Fatal("窄窗 Esc 应关闭任务弹窗")
+	}
+}
+
+// 弹窗深度 1:收件箱与任务弹窗同开只显一个,排队不丢。
+func TestTaskModalDepthOne(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	u := New(taskFixtureApp(t, now))
+	u.inboxUp = true
+	u.openTaskModal(10, 11, "c-done")
+	tt := hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	inboxShown := strings.Contains(texts, "不报普通工具流水")
+	modalShown := strings.Contains(texts, "大步骤 契约")
+	if inboxShown == modalShown {
+		t.Fatalf("深度 1 应只显一个弹窗: inbox=%v modal=%v %q",
+			inboxShown, modalShown, texts)
+	}
+	// 关当前显示的,排队的随后打开不丢。
+	if inboxShown {
+		u.inboxUp = false
+	} else {
+		u.taskModalUp = false
+	}
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	if inboxShown && !strings.Contains(texts, "大步骤 契约") {
+		t.Fatalf("排队的任务弹窗应随后打开: %q", texts)
+	}
+	if modalShown && !strings.Contains(texts, "不报普通工具流水") {
+		t.Fatalf("排队的收件箱应随后打开: %q", texts)
+	}
+}
+
+// 三入口同弹窗:检查器子代理行详情、对话区任务浮卡、
+// 任务列表行都开同一任务弹窗(同坐标)。
+func TestTaskModalEntriesUnified(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	a := taskFixtureApp(t, now)
+	// 浮卡需要计划才显示。
+	a.Sessions[0].Todo = &app.Todo{Title: "T7", Steps: []app.TodoStep{
+		{Content: "复核旧名清单", Status: "completed"},
+		{Content: "改启动类和引用", Status: "in_progress"},
+	}}
+	u := New(a)
+
+	// 入口一:检查器子代理行「详情 ›」。
+	u.inspectorOpen = true
+	u.inspectorTab = inspectorTabSub
+	tt := hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("详情 ›"); err != nil {
+		t.Fatalf("点检查器子代理详情: %v (%q)", err, tt.Texts())
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !u.taskModalUp {
+		t.Fatal("检查器详情应开任务弹窗")
+	}
+	inspectorCall := u.taskModalCallID
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	u.inspectorOpen = false
+
+	// 入口二:对话区任务浮卡「查看任务详情 ›」。
+	tt = hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatalf("展开任务浮卡: %v (%q)", err, tt.Texts())
+	}
+	tt.Frame()
+	if err := tt.Click("查看任务详情 ›"); err != nil {
+		t.Fatalf("点浮卡查看任务详情: %v (%q)", err, tt.Texts())
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !u.taskModalUp {
+		t.Fatal("浮卡应开任务弹窗")
+	}
+	// 浮卡认活跃优先(c-run),检查器首行同为活跃优先。
+	if u.taskModalCallID != inspectorCall {
+		t.Fatalf("三入口应同弹窗同任务: inspector=%s float=%s",
+			inspectorCall, u.taskModalCallID)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	// 入口三:任务列表行。
+	u.openTaskPage()
+	tt.Frame()
+	if err := tt.Click("任务·T8 检查其余单元旧命名残留·运行中"); err != nil {
+		t.Fatalf("点任务列表行: %v (%q)", err, tt.Texts())
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !u.taskModalUp || u.taskModalCallID != inspectorCall {
+		t.Fatalf("列表行应开同一弹窗: up=%v call=%s want=%s",
+			u.taskModalUp, u.taskModalCallID, inspectorCall)
+	}
+}

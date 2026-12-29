@@ -294,24 +294,6 @@ func (u *UI) openTaskRow(row taskRow) {
 	u.openTaskModal(row.SessionID, row.TurnID, row.CallID)
 }
 
-// openTaskModal 批1 暂走子会话抽屉,批2 换任务弹窗后
-// 全部入口统一到弹窗,抽屉整删。
-func (u *UI) openTaskModal(sessionID, turnID int, callID string) {
-	u.openSubagentByView(SubagentView{
-		SessionID: sessionID, TurnID: turnID, CallID: callID})
-}
-
-// openTaskDecision 批1 暂定位来源会话,批2 进任务弹窗。
-func (u *UI) openTaskDecision(entryID int) {
-	for _, e := range u.App.Inbox {
-		if e != nil && e.ID == entryID && e.SessionID != 0 {
-			u.SelectConversation(e.SessionID)
-			return
-		}
-	}
-	u.inboxUp = true
-}
-
 // —— 整页 retained ——
 
 type taskPageSnapshot struct {

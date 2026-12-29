@@ -30,6 +30,8 @@ type ModalSnapshot struct {
 	Width      float32
 	Height     float32 // Tall 时为窗体高 80%;0 表示按内容高
 	NoFooter   bool
+	Bare       bool // 无壳标题行/内边距,正文自带头(任务弹窗)
+	Fullscreen bool // 窄窗全屏化:圆角 0
 	OkText     string
 	CancelText string
 	Danger     bool
@@ -54,7 +56,19 @@ func DestructiveLabel(label string) bool {
 // NoFooter 时不用)。
 func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
 	snap func() *ModalSnapshot, content func(), onConfirm func()) {
-	ui.Dialog(open, func(panel ui.Element) {
+	// DialogBase 自绘 backdrop:口径同原生 Dialog(居中+
+	// 24 边距+0.4 遮罩),Fullscreen 时边距 0 全屏贴边;
+	// 面板零阴影(去 AI 味),不吃原生 dialogStyle 阴影。
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Dynamic(func() s.Attr {
+			pad := float32(24)
+			if v := snap(); v != nil && v.Fullscreen {
+				pad = 0
+			}
+			return s.Of(s.Align(s.Center), s.Justify(s.Center),
+				s.Padding(pad),
+				s.Background(s.RGBA(0, 0, 0, 0.4)))
+		}))
 		panel.Label(func() string {
 			if v := snap(); v != nil && v.Title != "" {
 				return v.Title
@@ -68,9 +82,16 @@ func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
 			if v != nil && v.Width > 0 {
 				width = v.Width
 			}
+			padding, gap, radius := float32(20), float32(14), float32(6)
+			if v != nil && v.Bare {
+				padding, gap = 0, 0
+				if v.Fullscreen {
+					radius = 0
+				}
+			}
 			attrs := []s.Attr{
 				s.Width(width), s.MaxWidth(s.Percent(100)),
-				s.Padding(20), s.Gap(14), s.Radius(6),
+				s.Padding(padding), s.Gap(gap), s.Radius(radius),
 				s.Background(t.BgLayout), s.TextColor(t.Text),
 				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid),
@@ -80,18 +101,24 @@ func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
 			}
 			return s.Of(attrs...)
 		}))
-		// 标题行:左侧标题,右侧关闭键(口径同 kit.Modal)。
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center),
-			s.Gap(design.Space2XL), s.NoShrink(true)).Children(func() {
-			ui.Text(func() string {
-				if v := snap(); v != nil {
-					return v.Title
-				}
-				return ""
-			}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
-				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
-				Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-			IconButton(tk, lucide.X(), "关闭", false, func() { open.Set(false) })
+		// 标题行:左侧标题,右侧关闭键(口径同 kit.Modal);
+		// Bare 弹窗正文自带头,不画壳标题行。
+		ui.Show(func() bool {
+			v := snap()
+			return v == nil || !v.Bare
+		}, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center),
+				s.Gap(design.Space2XL), s.NoShrink(true)).Children(func() {
+				ui.Text(func() string {
+					if v := snap(); v != nil {
+						return v.Title
+					}
+					return ""
+				}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
+					s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+					Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+				IconButton(tk, lucide.X(), "关闭", false, func() { open.Set(false) })
+			})
 		})
 		// 正文:Tall 占满剩余高度(内部滚动归调用方),普通弹窗
 		// 较长内容在面板内滚动,标题与底部操作始终可见。

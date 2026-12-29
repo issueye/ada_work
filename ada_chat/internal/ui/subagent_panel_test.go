@@ -132,13 +132,13 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !u.subagentUp || !u.inspectorOpen {
-		t.Fatalf("详情应开抽屉且检查器保留: drawer=%v inspector=%v", u.subagentUp, u.inspectorOpen)
+	if !u.taskModalUp || !u.inspectorOpen {
+		t.Fatalf("详情应开任务弹窗且检查器保留: modal=%v inspector=%v", u.taskModalUp, u.inspectorOpen)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "‹ 返回子代理") ||
-		!strings.Contains(texts, "explore · 子会话 c1") {
-		t.Fatalf("抽屉应打开: %q", texts)
+	if !strings.Contains(texts, "大步骤") ||
+		!strings.Contains(texts, "全量过程") {
+		t.Fatalf("任务弹窗应打开: %q", texts)
 	}
 }
 

@@ -36,7 +36,13 @@ type statusCardsSnapshot struct {
 	Hidden      bool
 	// ShowTask 只在有计划时出任务卡(无计划不占浮窗);
 	// TodoCard 表示插件任务卡在槽,只由卡呈现。
-	ShowTask      bool
+	ShowTask bool
+	// TaskTarget 是浮卡「查看任务详情」打开的任务弹窗
+	// 坐标(当前会话活跃优先、否则最新子代理);无子代理
+	// 时 CallID 空,入口退回任务整页。
+	TaskSessionID int
+	TaskTurnID    int
+	TaskCallID    string
 	PlanTitle     string
 	PlanDone      int
 	PlanTotal     int
@@ -100,6 +106,11 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 	}
 	sess := u.App.Current()
 	if sess != nil {
+		if views := subagentViewsOf(sess, c.Now()); len(views) > 0 {
+			v := views[0]
+			snap.TaskSessionID, snap.TaskTurnID, snap.TaskCallID =
+				v.SessionID, v.TurnID, v.CallID
+		}
 		snap.StatusBarOn = u.statusBarSnapshotOf(sess, c.Now()) != nil
 		bot := u.botForSession(sess)
 		if sess.Todo != nil {
@@ -350,6 +361,16 @@ func (br *statusCardsBridge) taskCardView(u *UI,
 								}))
 					})
 				}
+				plainTextButtonRetained(tk, "查看任务详情 ›", func() {
+					v := br.snap()
+					if v.TaskCallID != "" {
+						u.openTaskModal(v.TaskSessionID,
+							v.TaskTurnID, v.TaskCallID)
+					} else {
+						u.openTaskPage()
+					}
+					br.inv()
+				})
 			})
 		})
 	})

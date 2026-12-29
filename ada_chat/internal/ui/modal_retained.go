@@ -31,7 +31,10 @@ import (
 type modalSpec struct {
 	Title      string
 	Width      float32
-	Tall       bool // 高度固定窗体 80%(原 ModalTall 口径)
+	Tall       bool    // 高度固定窗体 80%(原 ModalTall 口径)
+	Height     float32 // 显式高度(任务弹窗 760/窄窗全屏);Tall 时忽略
+	Bare       bool    // 无壳标题行/内边距,正文自带头(任务弹窗)
+	Fullscreen bool    // 窄窗全屏化:圆角 0 贴边(任务弹窗)
 	NoFooter   bool
 	OkText     string
 	CancelText string
@@ -103,6 +106,7 @@ func (u *UI) modalPush(c *hostui.Context, key string, open *bool,
 	_, winH := c.Size()
 	snap := &rkit.ModalSnapshot{
 		Title: spec.Title, Width: spec.Width, NoFooter: spec.NoFooter,
+		Height: spec.Height, Bare: spec.Bare, Fullscreen: spec.Fullscreen,
 		OkText: spec.OkText, CancelText: spec.CancelText,
 		Danger: rkit.DestructiveLabel(spec.OkText),
 		Body:   spec.Body, Detail: spec.Detail, Hint: spec.Hint, Err: spec.Err,
