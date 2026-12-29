@@ -1264,13 +1264,16 @@ func steerMainText(text string) string {
 
 // robotTurnBackgroundAfter 是机器人模式主轮自动转后台阈值:
 // 主轮自己跑超过它还没释放会话,就注入转后台指令(见
-// maybeBackgroundRobotTurn)。变量供测试缩短。
-var robotTurnBackgroundAfter = 60 * time.Second
+// maybeBackgroundRobotTurn)。20 秒即纠正:主轮每轮先探索
+// 6-13 个工具才派发时,60 秒提醒到得太晚。变量供测试缩短。
+var robotTurnBackgroundAfter = 20 * time.Second
 
 // robotTurnBackgroundSteps 是步数软闸:机器人主轮非子代理工具
 // 调用达此数还没释放会话,注入转派发提醒(与时长闸共用两次
-// 上限)。软闸只注入提醒,不硬停轮、不拒绝工具。变量供测试调。
-var robotTurnBackgroundSteps = 10
+// 上限)。3 步即纠正,与派发前最多 2 个只读工具的过程上限
+// 对齐(第 3 个非子代理工具就是越界信号)。软闸只注入提醒,
+// 不硬停轮、不拒绝工具。变量供测试调。
+var robotTurnBackgroundSteps = 3
 
 // robotDispatchDiscipline 是机器人模式每轮随发送文本带给
 // 模型的快速派发纪律(Jessica 口径:主轮只管任务管理与派
@@ -1354,16 +1357,24 @@ func (a *App) maybeBackgroundRobotTurnAfter(sessionID, turn int, after time.Dura
 	if sent >= 2 {
 		return false
 	}
-	text := "【转后台】本轮已在主会话运行超过 " + after.String() +
-		",主轮只管任务管理与派发、不自己执行长任务:立即把剩余工作用 subagent async=true 异步派发" +
-		"(已派发的不要重复派发;剩余只是收尾/验证就直接收尾),派发 prompt 须自带目标、范围、现状与验收" +
-		"(子代理看不到本轮未落盘上下文),并要求子代理先给出计划和方向再执行;" +
-		"派发后不要等计划,说明已派发就结束本轮释放会话,计划异步回送不编造," +
-		"不要继续在主轮长跑探索/执行。完成结论会经收件箱/下一轮上下文回送。"
+	// 点名已跑工具数与已用时长,不给「剩余只是收尾/验证就
+	// 直接收尾」的台阶:要么立即派发,要么明示这是短任务
+	// 直做并说清还剩几步。软注入提醒,不拒绝工具、不停轮。
+	facts := fmt.Sprintf("本轮已跑 %d 个非子代理工具、已用时约 %d 秒",
+		nonSubagentToolCount(m), int(robotTurnElapsed(a, m, after).Round(time.Second)/time.Second))
+	text := "【转后台】" + facts + ",仍未释放会话" +
+		"(步数闸 3 步/时长闸 20 秒):主轮只管任务管理与派发、不自己执行长任务," +
+		"下一步立即把剩余工作用 subagent async=true 异步派发(已派发的不要重复派发)," +
+		"派发 prompt 须自带目标、范围、现状与验收(子代理看不到本轮未落盘上下文)," +
+		"并要求子代理先给出计划和方向再执行;派发后不要等计划,说明已派发就结束本轮释放会话," +
+		"计划异步回送不编造,不要继续在主轮探索/执行。" +
+		"只有确属一两步能完的短任务才可不派发,但必须先在正文里明示「短任务直做」并说清还剩几步," +
+		"不得以收尾/验证为由继续在主轮跑工具。完成结论会经收件箱/下一轮上下文回送。"
 	if sent == 1 {
-		text = "【转后台 · 再次提醒】本轮仍未释放会话:不要再调用探索/执行工具," +
+		text = "【转后台 · 再次提醒】" + facts + ",仍未释放会话:不要再调用探索/执行工具," +
 			"立即把剩余工作 subagent async=true 异步派发(已派发勿重复)并结束本轮;" +
-			"实在无法派发就在正文里明示阻塞原因后结束本轮,不要继续占着会话长跑。"
+			"确属短任务直做的先明示「短任务直做」与剩余步数;实在无法派发就在正文里明示阻塞原因后结束本轮," +
+			"不要继续占着会话长跑。"
 	}
 	key := fmt.Sprintf("background:%d:%d:%d", sessionID, turn, sent+1)
 	if err := a.InsertContextForTurn(sessionID, turn, text, "转后台", key); err != nil {
@@ -1374,6 +1385,34 @@ func (a *App) maybeBackgroundRobotTurnAfter(sessionID, turn int, after time.Dura
 	// 模型没照做仍占会话时再提醒一次(上限两次,见上)。
 	a.armRobotTurnBackgroundAfter(s, m, after)
 	return true
+}
+
+// nonSubagentToolCount 数本轮非子代理工具调用:派发本身是
+// 期望动作不计数,步数闸与转后台提醒点名共用同一口径。
+func nonSubagentToolCount(m *Message) int {
+	n := 0
+	if m == nil {
+		return 0
+	}
+	for _, c := range m.Tools {
+		if c != nil && !strings.EqualFold(c.Name, "subagent") {
+			n++
+		}
+	}
+	return n
+}
+
+// robotTurnElapsed 是本轮已用时长:按消息起始时刻现算;旧
+// 记录/夹具没有起始时刻时退回阈值 after(至少已跑满阈值),
+// 不编造更精确的数字。
+func robotTurnElapsed(a *App, m *Message, after time.Duration) time.Duration {
+	if m != nil && !m.At.IsZero() {
+		if d := a.now().Sub(m.At); d > 0 {
+			return d
+		}
+		return 0
+	}
+	return after
 }
 
 // maybeBackgroundRobotTurnBySteps 是步数软闸落点:机器人主轮
@@ -1388,12 +1427,7 @@ func (a *App) maybeBackgroundRobotTurnBySteps(s *Session, m *Message) bool {
 	if _, ok := a.Engine.(BotTurnContextEngine); !ok {
 		return false
 	}
-	steps, sent := 0, 0
-	for _, c := range m.Tools {
-		if c != nil && !strings.EqualFold(c.Name, "subagent") {
-			steps++
-		}
-	}
+	steps, sent := nonSubagentToolCount(m), 0
 	for _, part := range m.Parts {
 		if part.Kind == PartContext && part.Text == "转后台" {
 			sent++

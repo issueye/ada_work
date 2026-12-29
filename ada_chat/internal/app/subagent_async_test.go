@@ -362,21 +362,54 @@ func TestSendContinueWhileBusySteersMain(t *testing.T) {
 	}
 }
 
+// 纠正提前(B):步数闸 3 步、时长闸 20 秒是默认值,不是
+// 旧的 10 步/60 秒——主轮先探索 6-13 个工具才派发时提醒
+// 必须在越界当下就到。
+func TestRobotTurnGateDefaults(t *testing.T) {
+	if robotTurnBackgroundSteps != 3 {
+		t.Fatalf("步数闸应为 3 步: %d", robotTurnBackgroundSteps)
+	}
+	if robotTurnBackgroundAfter != 20*time.Second {
+		t.Fatalf("时长闸应为 20 秒: %v", robotTurnBackgroundAfter)
+	}
+}
+
 // 主轮超阈值转后台:注入 async 派发指令(上限两次强提醒),
-// 非机器人轮不注入,注入失败通知明示不假成功。
+// 非机器人轮不注入,注入失败通知明示不假成功。文案点名已
+// 跑工具数与已用时长,不给收尾/验证台阶:立即派发,或明示
+// 短任务直做。
 func TestMaybeBackgroundRobotTurn(t *testing.T) {
 	old := robotTurnBackgroundAfter
 	robotTurnBackgroundAfter = time.Hour // 再挂的定时器别在套件中途真触发
 	defer func() { robotTurnBackgroundAfter = old }()
 	eng := &fakeSteerEngine{}
 	a := busyRouteApp(eng)
+	m := a.Sessions[0].Messages[1]
+	m.At = a.now().Add(-21 * time.Second)
+	m.Tools = []*ToolCall{
+		{ID: "t1", Name: "read_file", State: ToolDone},
+		{ID: "t2", Name: "grep", State: ToolDone},
+		{ID: "t3", Name: "read_file", State: ToolDone},
+		{ID: "sub", Name: "subagent", State: ToolDone},
+	}
 	if !a.maybeBackgroundRobotTurn(7, 2) {
 		t.Fatal("机器人主轮超阈值应注入转后台")
 	}
 	if eng.turnInjectedCount() != 1 ||
 		!strings.Contains(eng.turnInjected[0], "async=true") ||
-		!strings.Contains(eng.turnInjected[0], "释放会话") {
-		t.Fatalf("转后台文案应要求异步派发释放会话: %v", eng.turnInjected)
+		!strings.Contains(eng.turnInjected[0], "释放会话") ||
+		!strings.Contains(eng.turnInjected[0], "已跑 3 个非子代理工具") ||
+		!strings.Contains(eng.turnInjected[0], "已用时约 21 秒") ||
+		!strings.Contains(eng.turnInjected[0], "立即") ||
+		!strings.Contains(eng.turnInjected[0], "短任务直做") {
+		t.Fatalf("转后台文案应点名工具数/时长并要求立即派发或声明短任务直做: %v", eng.turnInjected)
+	}
+	if strings.Contains(eng.turnInjected[0], "剩余只是收尾") ||
+		strings.Contains(eng.turnInjected[0], "就直接收尾") {
+		t.Fatalf("转后台文案不应留收尾台阶: %v", eng.turnInjected)
+	}
+	if !m.Streaming {
+		t.Fatal("软提醒不硬停轮次")
 	}
 	if !a.maybeBackgroundRobotTurn(7, 2) || eng.turnInjectedCount() != 2 {
 		t.Fatal("仍占会话应有第二次强提醒")
@@ -481,8 +514,9 @@ func TestRobotSendCarriesDispatchDiscipline(t *testing.T) {
 	}
 }
 
-// 步数软闸:机器人主轮非子代理工具达阈值注入转派发提醒,
-// 子代理派发不计数,未达阈值不注入;只提醒不硬停。
+// 步数软闸(B 纠正提前):机器人主轮非子代理工具达 3 步
+// 注入转派发提醒,2 步不注入,子代理派发不计数;只提醒
+// 不硬停、不拒绝工具。文案点名已跑 3 个且无收尾台阶。
 func TestRobotTurnStepGate(t *testing.T) {
 	old := robotTurnBackgroundAfter
 	robotTurnBackgroundAfter = time.Hour
@@ -490,17 +524,24 @@ func TestRobotTurnStepGate(t *testing.T) {
 	eng := &fakeSteerEngine{}
 	a := busyRouteApp(eng)
 	sess, m := a.Sessions[0], a.Sessions[0].Messages[1]
-	for i := 0; i < robotTurnBackgroundSteps-1; i++ {
+	m.At = a.now().Add(-5 * time.Second)
+	for i := 0; i < 2; i++ {
 		m.Tools = append(m.Tools, &ToolCall{ID: "t", Name: "read_file", State: ToolDone})
 	}
-	// 子代理派发不计数:再加派发卡仍未达阈值。
+	// 子代理派发不计数:2 步+派发卡仍未达 3 步阈值。
 	m.Tools = append(m.Tools, &ToolCall{ID: "sub", Name: "subagent", State: ToolDone})
 	if a.maybeBackgroundRobotTurnBySteps(sess, m) || eng.turnInjectedCount() != 0 {
-		t.Fatal("未达步数阈值不应注入转派发")
+		t.Fatal("2 步未达步数阈值不应注入转派发")
 	}
 	m.Tools = append(m.Tools, &ToolCall{ID: "t2", Name: "grep", State: ToolDone})
 	if !a.maybeBackgroundRobotTurnBySteps(sess, m) || eng.turnInjectedCount() != 1 {
-		t.Fatal("达步数阈值应注入转派发软提醒")
+		t.Fatal("3 步应注入转派发软提醒")
+	}
+	if !strings.Contains(eng.turnInjected[0], "已跑 3 个非子代理工具") ||
+		!strings.Contains(eng.turnInjected[0], "已用时约 5 秒") ||
+		strings.Contains(eng.turnInjected[0], "剩余只是收尾") ||
+		strings.Contains(eng.turnInjected[0], "就直接收尾") {
+		t.Fatalf("步数闸文案应点名工具数/时长且无收尾台阶: %v", eng.turnInjected)
 	}
 	if !m.Streaming {
 		t.Fatal("步数软闸不硬停轮次")
