@@ -36,6 +36,9 @@ import (
 // 时查表;插件贡献项 key 为 plugin:N,动作时按序回查)。
 type menuItemSnap struct {
 	Key, Label, Icon string
+	// Hint 是菜单项右侧快捷键提示(如 Enter):右键菜单走
+	// Trailing,··· Popover 菜单行右置灰字,两路同口径。
+	Hint             string
 	Danger, Disabled bool
 	Divider          bool
 }
@@ -78,6 +81,9 @@ func attachContextMenu(el ui.Element, items []menuItemSnap, onPick func(string))
 				continue
 			}
 			item := m.Item(it.Label).Disabled(it.Disabled)
+			if it.Hint != "" {
+				item.Trailing(it.Hint)
+			}
 			if it.Danger {
 				item.Danger()
 			}

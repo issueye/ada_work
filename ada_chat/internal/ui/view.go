@@ -208,6 +208,14 @@ type UI struct {
 	// 右侧覆盖+遮罩。默认关,开合与页签只记运行期状态;
 	// 异常/新产出只亮头部徽标,不自动弹开。
 	inspectorOpen bool
+	// menuSignals 是自绘 ··· 菜单的开合信号登记(批7 Esc
+	// 分层):菜单开着时 Esc 只关菜单不关抽屉。行重建产生
+	// 的旧信号恒关,登记超限时 prune 只留开着的。
+	menuSignals []*ui.Signal[bool]
+	// menuEscAt 是自绘菜单最近一次 Esc 关菜单的时刻:同一
+	// 次 Esc 的宿主 Shortcut 查询可能在菜单已关之后才跑,
+	// 靠它分层不连抽屉一起关。
+	menuEscAt time.Time
 	// inspectorDrawerW 是抽屉左缘拖拽调宽的当前宽度(钳制
 	// 320-720,松手落 Prefs);inspectorDragging 拖动中浮出
 	// 宽度提示。winWidth 是最近一帧窗口宽,窄窗拖拽钳制用。

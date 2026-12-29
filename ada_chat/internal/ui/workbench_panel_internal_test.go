@@ -182,18 +182,39 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 			snap.InspectorOpen, u.inspectorExpanded())
 	}
 	// 产出清单与工作台同页签:清单聚合去重(2 个),行内
-	// 打开/定位/复制路径与结论下清单同口径。
+	// 批7:计数行+本轮/本会话分组,行内打开/定位/···,
+	// 轮次坐标进说明行(交付报告第 2 轮、数据表第 1 轮)。
 	if outs := u.inspectorRetained.snap().Outputs; len(outs) != 2 {
 		t.Fatalf("产出清单应聚合去重为 2 个: %+v", outs)
 	}
 	for _, want := range []string{
-		"产出文件", "2 个", "交付报告.md", "数据表.csv",
-		"打开", "定位", "复制路径",
+		"本轮 1", "本会话 2 个文件", "本轮产出", "本会话产出",
+		"交付报告.md", "数据表.csv",
+		"第 2 轮产出", "第 1 轮产出",
+		"打开", "定位", "数据表.csv 更多操作",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("产出页签应显示 %q: %v", want, tt.Texts())
 		}
 	}
+	// ··· 菜单与右键同口径:打开文件 Enter/在文件夹中
+	// 显示/在产出页签预览/复制路径。
+	if err := tt.Click("数据表.csv 更多操作"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{
+		"打开文件", "Enter", "在文件夹中显示",
+		"在产出页签预览", "复制路径",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("··· 菜单应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("数据表.csv 更多操作"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if snap.WorkbenchFile != "deliverable.md" {
 		t.Fatalf("默认页签应 deliverable: %q", snap.WorkbenchFile)
 	}
@@ -208,7 +229,7 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 	for _, want := range []string{
 		"任务工作台", "打开目录 ↗",
 		"计划", "笔记", "错误", "交付物",
-		"渲染", "原文", "复制", "打开文件 ↗",
+		"渲染", "原文", "复制", "打开文件", "定位",
 		"工作会话摘要", "本轮结论与遗留事项汇总。",
 		"deliverable.md", "只读", "更新于",
 	} {

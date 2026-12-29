@@ -196,8 +196,10 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 		t.Fatalf("应切到产出页签: tab=%d", u.inspectorTab)
 	}
 	for _, want := range []string{
-		"产出文件", "本会话还没有产出文件",
-		"任务工作台", "本会话还没有任务工作台",
+		"本轮 0", "本会话 0 个文件", "本会话还没有产出文件",
+		"下一步：让研究员把结论落盘成文件，或建立任务工作台。",
+		"任务工作台", "还没有任务工作台",
+		"下一步：在对话里派发一个长任务，机器人会建立工作台记录计划与交付物。",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("产出页签应明示 %q: %v", want, tt.Texts())

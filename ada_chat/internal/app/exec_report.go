@@ -996,6 +996,46 @@ func argString(args map[string]any, keys ...string) string {
 	return ""
 }
 
+// TurnWriteRecord 折算一轮的真实写入记录(检查器产出页签
+// 轮次坐标,批7):写入工具已完成的目标文件 + shell 写入可
+// 识别目标,去重保序,与 buildExecReport 改动段同一口径;
+// unknown 表示有 shell 写入但目标未逐个识别。汇报还没拼
+// (执行中/AGENT 轮/旧记录无汇报)时界面靠它把产出文件归
+// 到这一轮,不等汇报、不猜轮次。
+func TurnWriteRecord(m *Message) (files []string, unknown bool) {
+	if m == nil {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	add := func(f string) {
+		f = strings.TrimSpace(f)
+		if f == "" || seen[f] {
+			return
+		}
+		seen[f] = true
+		files = append(files, f)
+	}
+	for _, c := range m.Tools {
+		if c == nil {
+			continue
+		}
+		if isWriteTool(c) && c.State == ToolDone {
+			for _, f := range toolChangedFiles(c) {
+				add(f)
+			}
+		}
+		if sw := shellWritesOf(c); len(sw.Files) > 0 || sw.Unknown {
+			for _, f := range sw.Files {
+				add(f)
+			}
+			if sw.Unknown {
+				unknown = true
+			}
+		}
+	}
+	return files, unknown
+}
+
 // toolChangedFiles 从写入工具真实参数取改动文件;参数不是 JSON 时
 // 短参数按路径处理(旧记录),长参数不猜。
 func toolChangedFiles(c *ToolCall) []string {

@@ -238,9 +238,18 @@ type inspectorSnapshot struct {
 	// Outputs 是本会话产出文件清单(全部轮次汇报聚合去重,
 	// 新的在前);HasWorkbench/HasPreview 决定产出页签工作
 	// 台段装四文件/预览还是明示空状态。两者同页签合并。
-	Outputs      []outputFileSnap
-	HasWorkbench bool
-	HasPreview   bool
+	Outputs []outputFileSnap
+	// TurnOutputs/OutputTurn 是选中轮次(抽屉头第 N 轮)的
+	// 产出与轮次号;OutputEmptyBody/Next 是本轮无产出时按
+	// 真实记录折算的原因与下一步;OutputBotName 供空状态
+	// 下一步文案点名机器人。计数行本轮/本会话据此。
+	TurnOutputs     []outputFileSnap
+	OutputTurn      int
+	OutputEmptyBody string
+	OutputEmptyNext string
+	OutputBotName   string
+	HasWorkbench    bool
+	HasPreview      bool
 	// CapsAvailable 决定能力页签装能力内容还是空状态。
 	CapsAvailable bool
 }
@@ -282,6 +291,33 @@ func (br *inspectorBridge) snapTracked() *inspectorSnapshot {
 	return &inspectorSnapshot{}
 }
 
+// selectedTurnOf 折算检查器选中轮次(抽屉头第 N 轮/本轮
+// 产出口径,批7):与运行页签 prepareTurnDetail 同一选中
+// 状态——选中失效定位最新一轮并跟随,跟随中新轮次自动跟
+// 过去,手动切旧轮不打断。产出页签直接打开时也走这里,
+// 本轮不拿旧 bgTurn 猜。
+func (u *UI) selectedTurnOf(sess *app.Session) (*app.Message, int) {
+	turns := detailTurns(sess)
+	if len(turns) == 0 {
+		return nil, 0
+	}
+	latest := turns[len(turns)-1]
+	if u.bgSessionID == sess.ID {
+		for i, m := range turns {
+			if m.ID != u.bgTurn {
+				continue
+			}
+			if u.bgFollow && latest.ID != m.ID {
+				u.bgTurn = latest.ID
+				return latest, len(turns)
+			}
+			return m, i + 1
+		}
+	}
+	u.bgSessionID, u.bgTurn, u.bgFollow = sess.ID, latest.ID, true
+	return latest, len(turns)
+}
+
 // prepareInspector 折算检查器快照推送;Esc 分层:子会话
 // 抽屉开着先归它(其 Esc 在子抽屉侧处理),否则关检查器
 // (运行页签已是一级详情,无下钻层要先退)。
@@ -290,10 +326,22 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 	br.hostCtx = c
 	winW, _ := c.Size()
 	u.winWidth = winW
+	// Esc 分层(批7):自绘 ··· 菜单开着时 Esc 只关菜单
+	// (PopoverBase 自行收起),不连抽屉一起关;菜单已关
+	// 的下一次 Esc 才关抽屉。
+	menuOpen := false
+	for _, sig := range u.menuSignals {
+		if sig.Peek() {
+			menuOpen = true
+			break
+		}
+	}
 	if u.inspectorOpen && !u.subagentUp &&
 		c.Shortcut(0, ui.KeyEscape) {
-		u.closeInspector()
-		c.Invalidate()
+		if !menuOpen && time.Since(u.menuEscAt) > 500*time.Millisecond {
+			u.closeInspector()
+			c.Invalidate()
+		}
 	}
 	u.prepareTurnDetail(c, tk)
 	snap := &inspectorSnapshot{
@@ -325,24 +373,23 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 		if u.inspectorOpen {
 			// 页签计数徽标恒显示(设计稿 inspector2):产出清单
 			// 全页签折算供计数,产出页签直接复用同一份。
-			snap.Outputs = u.sessionOutputsOf(sess)
+			outs := u.sessionOutputsOf(sess)
+			snap.Outputs = outs.All
+			snap.TurnOutputs = outs.TurnFiles
+			snap.OutputTurn = outs.Turn
+			snap.OutputEmptyBody, snap.OutputEmptyNext =
+				outputTurnEmptyText(outs.TurnMsg, outs.Turn)
 			run.OutputCount = len(snap.Outputs)
 			if bot := u.botForSession(sess); bot != nil {
 				run.CapsCount = len(u.App.SkillsForBot(bot))
 				run.CtxLine = bot.Name
+				snap.OutputBotName = bot.Name
 			}
-			if turns := detailTurns(sess); len(turns) > 0 {
-				idx := len(turns)
-				for i, m := range turns {
-					if m.ID == u.bgTurn {
-						idx = i + 1
-						break
-					}
-				}
+			if outs.Turn > 0 {
 				if run.CtxLine != "" {
 					run.CtxLine += " · "
 				}
-				run.CtxLine += fmt.Sprintf("第 %d 轮", idx)
+				run.CtxLine += fmt.Sprintf("第 %d 轮", outs.Turn)
 			}
 		}
 		snap.Run = run

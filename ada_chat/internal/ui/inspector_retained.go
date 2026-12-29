@@ -600,11 +600,11 @@ func (br *inspectorBridge) runDetailSection(u *UI,
 	})
 }
 
-// outputTab 是产出页签(批2):产出文件清单(本会话全部轮次
-// 聚合,打开/定位/复制/右键菜单与结论下清单同行)+工作台
-// 四文件(计划/笔记/错误/交付物)合并单滚动列;无产出/无
-// 工作台各自明示空状态,页签恒定不藏。工作台旧页头已去,
-// 标题在此段头、关闭收敛到检查器页签行,打开目录在路径行。
+// outputTab 是产出页签(批2合并,批7深化):计数行(本轮
+// N·本会话 N 个文件)+本轮产出组(空态明示原因+下一步)+
+// 本会话产出组(类型徽标/路径/说明·大小·相对时间/打开/
+// 定位/···,已不存在明示禁用)+任务工作台段,单滚动列;
+// 无产出/无工作台各自明示空状态+下一步,页签恒定不藏。
 func (br *inspectorBridge) outputTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
 		s.Width(s.Fill)).Children(func() {
@@ -619,30 +619,72 @@ func (br *inspectorBridge) outputTab(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	})
 }
 
+// outputEmptyBlock 是产出页空状态块:粗标题+原因+下一步,
+// 与子代理页空状态同形。
+func outputEmptyBlock(tk *ui.Signal[*theme.Tokens], title, body, next string) {
+	ui.Column().Style(s.Gap(spaceSM), s.Width(s.Fill),
+		s.Justify(s.Start)).Children(func() {
+		ui.Text(title).Style(s.FontSize(13),
+			s.FontWeight(s.Weight(600)),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.Text
+			}))
+		inspectorEmptyText(tk, body)
+		if next != "" {
+			inspectorEmptyText(tk, next)
+		}
+	})
+}
+
 func (br *inspectorBridge) outputFilesSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
 		v := br.snapTracked()
-		key := ""
+		key := fmt.Sprintf("%d|%d|%s|%s|%s|%v|",
+			v.OutputTurn, len(v.TurnOutputs),
+			v.OutputEmptyBody, v.OutputEmptyNext, v.OutputBotName,
+			v.DrawerW <= 360)
 		for _, f := range v.Outputs {
 			key += f.Path + "\x00" + f.Raw + "\x00" +
+				strconv.FormatBool(f.Exists) + "\x00" +
+				strconv.Itoa(f.Turn) + "\x00"
+		}
+		for _, f := range v.TurnOutputs {
+			key += "t:" + f.Path + "\x00" + f.Raw + "\x00" +
 				strconv.FormatBool(f.Exists) + "\x00"
 		}
 		return key
 	}, func(string) {
-		files := br.snap().Outputs
+		v := br.snap()
+		files, turnFiles := v.Outputs, v.TurnOutputs
+		narrow := v.DrawerW > 0 && v.DrawerW <= 360
 		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
 			s.Justify(s.Start)).Children(func() {
-			right := ""
-			if len(files) > 0 {
-				right = strconv.Itoa(len(files)) + " 个"
-			}
-			inspectorSectionHead(tk, "产出文件", right)
+			// 计数行(设计稿 inspector3):本轮 N 粗字+本会话
+			// N 个文件,含 0 恒显示。
+			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+				s.Width(s.Fill)).Children(func() {
+				ui.Text(fmt.Sprintf("本轮 %d", len(turnFiles))).Style(
+					s.FontSize(13), s.FontWeight(s.Weight(600)),
+					s.SingleLine(true), s.NoShrink(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.Text
+					}))
+				ui.Text(fmt.Sprintf("· 本会话 %d 个文件", len(files))).Style(
+					s.FontSize(fontCaption), s.SingleLine(true),
+					s.MinWidth(0),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			})
 			if len(files) == 0 {
-				inspectorEmptyText(tk,
-					"本会话还没有产出文件。机器人交付文件后会出现在这里，单击打开、右键可定位/复制路径/预览。")
-				// 空状态给下一步动作(UI v2 批2):回对话派发,
-				// 或先看运行页签当前轮次在做什么。
+				bot := v.OutputBotName
+				if bot == "" {
+					bot = "机器人"
+				}
+				outputEmptyBlock(tk, "本会话还没有产出文件",
+					"机器人交付文件后会出现在这里，单击打开、右键可定位 / 复制路径 / 预览。",
+					"下一步：让"+bot+"把结论落盘成文件，或建立任务工作台。")
 				ui.Row().Style(s.Gap(spaceMD)).Children(func() {
 					rkit.Button(tk, "去对话派发", rkit.BtnOutline, func() {
 						u.closeInspector()
@@ -655,9 +697,24 @@ func (br *inspectorBridge) outputFilesSection(u *UI,
 				})
 				return
 			}
-			for _, f := range files {
-				outputFileRowRetained(u, tk, br.hostCtx, f)
+			// 本轮产出组:有文件逐行,无文件明示原因+下一步。
+			inspectorSectionHead(tk, "本轮产出", "")
+			if len(turnFiles) == 0 {
+				outputEmptyBlock(tk, "本轮没有产出文件",
+					v.OutputEmptyBody, v.OutputEmptyNext)
 			}
+			for _, f := range turnFiles {
+				outputFileRowRetained(u, tk, br.hostCtx, f, true, narrow)
+			}
+			// 本会话产出组:全部轮次聚合,说明行带轮次坐标,
+			// 轮次未记录明示不冒充。
+			inspectorSectionHead(tk, "本会话产出",
+				strconv.Itoa(len(files)))
+			for _, f := range files {
+				outputFileRowRetained(u, tk, br.hostCtx, f, true, narrow)
+			}
+			inspectorEmptyText(tk,
+				"单击文件名或「打开」用系统默认应用打开；右键与 ··· 菜单同口径，键盘可达。")
 		})
 	})
 }
@@ -676,8 +733,15 @@ func (br *inspectorBridge) outputWorkbenchSection(u *UI,
 				u.chatShellBridge().workbenchBodyRetained(u, tk)
 				return
 			}
-			inspectorEmptyText(tk,
-				"本会话还没有任务工作台。机器人建立工作台后，计划、笔记、错误与交付物会出现在这里；先在对话里派发一个任务即可开始。")
+			outputEmptyBlock(tk, "还没有任务工作台",
+				"机器人建立工作台后，计划、笔记、错误与交付物会出现在这里。",
+				"下一步：在对话里派发一个长任务，机器人会建立工作台记录计划与交付物。")
+			ui.Row().Style(s.Gap(spaceMD)).Children(func() {
+				rkit.Button(tk, "去对话派发", rkit.BtnOutline, func() {
+					u.closeInspector()
+					br.inv()
+				})
+			})
 		})
 	})
 }

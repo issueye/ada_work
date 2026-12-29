@@ -511,7 +511,7 @@ func workbenchTabLabel(name string) string {
 // workbenchBodyRetained 是产出页签工作台段本体(批2):旧
 // 面板页头(标题/关闭)已去——标题在检查器段头、关闭收敛到
 // 检查器页签行;打开目录保留在路径行。路径行、四文件页签
-// (有内容点标记)+预览页签、渲染/原文切换+复制/打开文件、
+// (有内容点标记)+预览页签、渲染/原文切换+复制/打开文件/定位、
 // 正文(Markdown 渲染复用 markdownRetained,deliverable 默认
 // 渲染)、底部文件元信息。不自带滚动:与产出文件清单共用
 // 产出页签单滚动列。只读不编辑,弹窗深度 0。
@@ -523,7 +523,9 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 		}
 		var b strings.Builder
 		b.WriteString(v.WorkbenchDir + "\x00" + v.WorkbenchFile +
-			"\x00" + strconv.FormatBool(v.WorkbenchRaw))
+			"\x00" + strconv.FormatBool(v.WorkbenchRaw) +
+			"\x00" + strconv.FormatBool(
+			v.InspectorDrawerW > 0 && v.InspectorDrawerW <= 360))
 		for _, f := range v.Workbench {
 			b.WriteString("\x00" + f.Name + "\x00" +
 				strconv.FormatBool(f.Exists) + "\x00" +
@@ -630,7 +632,15 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 				}
 			})
 			rkit.Divider(tk)
-			// 工具行:渲染/原文切换 + 复制/打开文件
+			// 工具行:渲染/原文切换 + 复制/打开文件/定位
+			// (批7);320 窄档打开文件收短为打开,三动作不丢。
+			// 文件不存在时三者禁用(复制无内容可复制),不假装。
+			narrowWB := snap.InspectorDrawerW > 0 &&
+				snap.InspectorDrawerW <= 360
+			openLabel := "打开文件"
+			if narrowWB {
+				openLabel = "打开"
+			}
 			ui.Row().Style(
 				s.Align(s.Center), s.Gap(spaceMD), s.NoShrink(true),
 				s.Width(s.Fill),
@@ -643,13 +653,22 @@ func (br *chatShellBridge) workbenchBodyRetained(u *UI, tk *ui.Signal[*theme.Tok
 							br.hostCtx.WriteClipboard(cur.Content)
 						}
 					})
-				rkit.ButtonEx(tk, "打开文件 ↗", "用系统默认应用打开文件",
+				rkit.ButtonEx(tk, openLabel, "用系统默认应用打开文件",
 					rkit.BtnOutline, cur == nil || !cur.Exists, func() {
 						if cur != nil {
 							u.openOutputFile(br.hostCtx, outputFileSnap{
 								Name: cur.Name, Path: cur.Path,
 								Exists: cur.Exists,
 							}, false)
+						}
+					})
+				rkit.ButtonEx(tk, "定位", "在文件夹中显示文件",
+					rkit.BtnOutline, cur == nil || !cur.Exists, func() {
+						if cur != nil {
+							u.openOutputFile(br.hostCtx, outputFileSnap{
+								Name: cur.Name, Path: cur.Path,
+								Exists: cur.Exists,
+							}, true)
 						}
 					})
 			})

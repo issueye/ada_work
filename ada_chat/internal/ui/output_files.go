@@ -1,6 +1,7 @@
 package ui
 
-// 产出文件可点开(设计稿批1):机器人结论里文件名内联链接、
+// 产出文件可点开(设计稿批1,检查器深化批7产出页):机器人
+// 结论里文件名内联链接、
 // 结论下方「产出文件」清单行常显 打开/定位/复制路径,任意
 // 文件引用(结论链接/清单行/改动段/运行记录)右键出窗口内
 // 自绘菜单(打开文件/在文件夹中显示/复制路径/在产出页签
@@ -23,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -46,6 +48,11 @@ type outputFileSnap struct {
 	Size    int64
 	ModTime time.Time
 	Ext     string // 小写扩展名(无点),徽标用
+	// Turn 是产出归属轮次坐标(检查器产出页,批7):detailTurns
+	// 口径 1 起,来自该轮汇报 Artifacts/Changes 或写入工具/
+	// shell 写入事件(app.TurnWriteRecord);0=轮次未记录(旧
+	// 数据/压缩残存汇报不在轮次表里),只归本会话,不明示假轮次。
+	Turn int
 }
 
 // outputExts 是交付类扩展名:Changes 里只有这些进产出清单
@@ -59,7 +66,7 @@ var outputExts = map[string]bool{
 	"dmg": true, "msi": true, "apk": true, "png": true,
 	"jpg": true, "jpeg": true, "gif": true, "svg": true,
 	"webp": true, "mp3": true, "wav": true, "mp4": true,
-	"mov": true,
+	"mov": true, "log": true,
 }
 
 // previewExts 是可在工作台只读预览的文本类扩展名。
@@ -218,39 +225,139 @@ func outputFilesOf(r *app.ExecReport, workspace, workbench string) []outputFileS
 	return out
 }
 
-// sessionOutputsOf 折算本会话产出文件清单(检查器产出页签,
-// 批2):全部轮次汇报的产出聚合,按解析路径/原引用去重,
-// 新轮次在前(同文件以最新一轮的快照为准)。口径与结论下
-// 清单同源(outputFilesOf),不额外调模型、不编造。
-func (u *UI) sessionOutputsOf(sess *app.Session) []outputFileSnap {
-	if sess == nil {
+// turnOutputFilesOf 折算一轮的产出文件并打轮次坐标:汇报
+// Artifacts/Changes(宿主判定)与写入事件(app.TurnWriteRecord,
+// 执行中/AGENT/无汇报轮靠它)并集,交付类过滤与结论下清单
+// 同口径(outputFilesOf/isOutputLike),按解析路径去重。
+func turnOutputFilesOf(m *app.Message, turn int,
+	workspace, workbench string) []outputFileSnap {
+	if m == nil {
 		return nil
+	}
+	out := outputFilesOf(m.Report, workspace, workbench)
+	seen := map[string]bool{}
+	for _, f := range out {
+		seen[outputKeyOf(f)] = true
+	}
+	written, _ := app.TurnWriteRecord(m)
+	for _, raw := range written {
+		if !isOutputLike(raw) {
+			continue
+		}
+		ref := cleanFileRef(raw)
+		if ref == "" || isURLRef(ref) {
+			continue
+		}
+		f := resolveOutputFile(ref, workspace, workbench)
+		if seen[outputKeyOf(f)] {
+			continue
+		}
+		seen[outputKeyOf(f)] = true
+		out = append(out, f)
+	}
+	for i := range out {
+		out[i].Turn = turn
+	}
+	return out
+}
+
+func outputKeyOf(f outputFileSnap) string {
+	if f.Path != "" {
+		return f.Path
+	}
+	return "raw:" + f.Raw
+}
+
+// sessionOutputs 是一次折算的本会话+本轮产出(检查器产出
+// 页,批7):All 全部轮次聚合去重(新轮次在前,同文件以最
+// 新一轮快照与坐标为准;最新记录无坐标而旧记录有时保留旧
+// 坐标,不丢真实归属),TurnFiles 是选中轮次自己的产出
+// (不因后续轮次再改同文件而消失),Turn 是选中轮次号
+// (无轮次 0),TurnMsg 是选中轮次消息(空态原因折算用)。
+type sessionOutputs struct {
+	All       []outputFileSnap
+	TurnFiles []outputFileSnap
+	Turn      int
+	TurnMsg   *app.Message
+}
+
+// sessionOutputsOf 折算本会话产出:每条消息按其在
+// detailTurns 的序号打坐标;不在轮次表里的旧汇报/写入
+// (压缩残存等)坐标 0,只进本会话不进本轮组。口径与结论
+// 下清单同源,不额外调模型、不编造。
+func (u *UI) sessionOutputsOf(sess *app.Session) sessionOutputs {
+	var res sessionOutputs
+	if sess == nil {
+		return res
 	}
 	workspace, workbench := "", ""
 	if bot := u.botForSession(sess); bot != nil {
 		workspace = u.App.EffectiveWorkspace(bot)
 	}
 	workbench = u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
-	var out []outputFileSnap
-	seen := map[string]bool{}
+	turnOf := map[int]int{}
+	turns := detailTurns(sess)
+	for i, m := range turns {
+		turnOf[m.ID] = i + 1
+	}
+	if msg, idx := u.selectedTurnOf(sess); msg != nil {
+		res.Turn, res.TurnMsg = idx, msg
+		res.TurnFiles = turnOutputFilesOf(msg, idx, workspace, workbench)
+	}
+	seen := map[string]int{} // key -> All 下标
 	for i := len(sess.Messages) - 1; i >= 0; i-- {
 		m := sess.Messages[i]
-		if m == nil || m.Report == nil {
+		if m == nil || m.Role != app.RoleAssistant {
 			continue
 		}
-		for _, f := range outputFilesOf(m.Report, workspace, workbench) {
-			key := f.Path
-			if key == "" {
-				key = "raw:" + f.Raw
-			}
-			if seen[key] {
+		for _, f := range turnOutputFilesOf(m, turnOf[m.ID],
+			workspace, workbench) {
+			key := outputKeyOf(f)
+			if at, ok := seen[key]; ok {
+				// 同文件旧记录:只补坐标,不覆盖新快照。
+				if res.All[at].Turn == 0 && f.Turn > 0 {
+					res.All[at].Turn = f.Turn
+				}
 				continue
 			}
-			seen[key] = true
-			out = append(out, f)
+			seen[key] = len(res.All)
+			res.All = append(res.All, f)
 		}
 	}
-	return out
+	return res
+}
+
+// outputTurnEmptyText 折算本轮无产出的原因与下一步(批7):
+// 只认真实记录——执行中/已中断/shell 写入未识别/改动全是
+// 非交付类/只读核查/直接答复,逐态明示,不编造。
+func outputTurnEmptyText(m *app.Message, turn int) (body, next string) {
+	if m == nil || turn <= 0 {
+		return "机器人交付文件后会出现在这里，可打开或定位。",
+			"下一步：让机器人把结论落盘成文件，或建立任务工作台。"
+	}
+	head := fmt.Sprintf("第 %d 轮", turn)
+	_, shellUnknown := app.TurnWriteRecord(m)
+	switch {
+	case m.Streaming:
+		return head + "执行中，尚未交付文件。写入后会出现在这里，可打开或定位。",
+			"下一步：等本轮完成，或在运行页签看当前进度。"
+	case m.Failed:
+		return head + "已中断，未写入产出文件。",
+			"下一步：回对话继续或重试，交付文件后会出现在这里。"
+	case shellUnknown || (m.Report != nil && m.Report.ShellWrites):
+		return head + "经 shell 写入了文件，但目标未逐个识别，无法逐个列出。",
+			"下一步：在运行页签改动段核对，或让机器人把产物路径写进结论。"
+	case m.Report != nil && len(m.Report.Changes) > 0:
+		return fmt.Sprintf("%s改动了 %d 个文件，但没有交付类产出（源码等不进产出清单）。",
+				head, len(m.Report.Changes)),
+			"下一步：在运行页签改动段查看全部改动文件。"
+	case len(m.Tools) > 0:
+		return head + "未写入文件（只读核查或直接答复）。机器人交付文件后会出现在这里，可打开或定位。",
+			"下一步：让机器人把结论落盘成文件。"
+	default:
+		return head + "是直接答复，未写入文件。机器人交付文件后会出现在这里，可打开或定位。",
+			"下一步：让机器人把结论落盘成文件。"
+	}
 }
 
 // changeFilesOf 折算改动段全部文件行(详情弹窗用,批3)。
@@ -298,7 +405,9 @@ func fileSizeNum(v float64) string {
 	return strings.TrimSuffix(s, ".0")
 }
 
-// fileModLabel 修改时间短标:刚刚/N 分钟前/HH:MM/日期。
+// fileModLabel 修改时间相对标(批7):刚刚/N 分钟前/N 小时
+// 前/昨天 HH:MM/MM-DD HH:MM/跨年带年份;未来时间(时钟
+// 偏差)按刚刚,不报负数。
 func fileModLabel(t, now time.Time) string {
 	if t.IsZero() {
 		return ""
@@ -309,24 +418,33 @@ func fileModLabel(t, now time.Time) string {
 		return "刚刚"
 	case d < time.Hour:
 		return fmt.Sprintf("%d 分钟前", int(d.Minutes()))
-	case t.Year() == now.Year() && t.YearDay() == now.YearDay():
-		return t.Format("15:04")
-	default:
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d 小时前", int(d.Hours()))
+	}
+	yesterday := now.AddDate(0, 0, -1)
+	if t.Year() == yesterday.Year() && t.YearDay() == yesterday.YearDay() {
+		return "昨天 " + t.Format("15:04")
+	}
+	if t.Year() == now.Year() {
 		return t.Format("01-02 15:04")
 	}
+	return t.Format("2006-01-02 15:04")
 }
 
-// fileMenuItems 是文件引用右键菜单项(窗口内自绘,同侧栏
-// attachContextMenu 口径):已不存在时打开/定位/预览禁用,
-// 复制路径保留(记录仍可核对);非文本类预览禁用。
+// fileMenuItems 是文件引用菜单项(批7):右键与行内 ···
+// 同一份同口径(打开文件 Enter/在文件夹中显示/在产出页签
+// 预览/分隔/复制路径),窗口内自绘、键盘可达;已不存在时
+// 打开/定位/预览禁用,复制路径保留(记录仍可核对);非文
+// 本类预览禁用。
 func fileMenuItems(f outputFileSnap) []menuItemSnap {
 	return []menuItemSnap{
-		{Key: "open", Label: "打开文件", Disabled: !f.Exists},
+		{Key: "open", Label: "打开文件", Hint: "Enter",
+			Disabled: !f.Exists},
 		{Key: "reveal", Label: "在文件夹中显示", Disabled: !f.Exists},
-		{Key: "copy", Label: "复制路径"},
-		{Key: "divider", Divider: true},
 		{Key: "preview", Label: "在产出页签预览",
 			Disabled: !f.Exists || f.IsDir || !previewExts[f.Ext]},
+		{Key: "divider", Divider: true},
+		{Key: "copy", Label: "复制路径"},
 	}
 }
 
@@ -561,6 +679,9 @@ func (u *UI) conclusionProps(c *hostui.Context, files []outputFileSnap) markdown
 					continue
 				}
 				item := m.Item(it.Label).Disabled(it.Disabled)
+				if it.Hint != "" {
+					item.Trailing(it.Hint)
+				}
 				key := it.Key
 				item.OnClick(func() {
 					u.fileMenuAction(c, f, key)
@@ -597,15 +718,90 @@ func textActionRetained(tk *ui.Signal[*theme.Tokens], label string,
 	})
 }
 
-// outputFileRowRetained 画一枚产出文件清单行:扩展名徽标+
-// 文件名(单击打开)+路径/大小/时间或已不存在说明+常显动作
-// (打开/定位/复制路径);整行右键出文件菜单。结论下清单与
-// 检查器产出页签共用同一行。
+// outputRowTitle 是产出行标题:相对路径带目录时整段作标题
+// (luobo-ppt/SKILL.md),否则文件名;绝对路径不作标题。
+func outputRowTitle(f outputFileSnap) string {
+	d := strings.ReplaceAll(f.Display, "\\", "/")
+	if strings.Contains(d, "/") && !strings.HasPrefix(d, "/") &&
+		!filepath.IsAbs(f.Display) {
+		return d
+	}
+	return f.Name
+}
+
+// outputRowPathLine 是产出行路径行:真实路径中段省略保头尾
+// (全路径进 tooltip);无路径退回原始引用。
+func outputRowPathLine(f outputFileSnap) string {
+	p := f.Path
+	if p == "" {
+		p = f.Raw
+	}
+	return middleTruncatePath(p, 46)
+}
+
+// middleTruncatePath 把长路径中段省略:保盘符/首段与末两段,
+// 超限才截,短路径原样。
+func middleTruncatePath(p string, maxRunes int) string {
+	r := []rune(p)
+	if len(r) <= maxRunes {
+		return p
+	}
+	sep := "/"
+	if strings.Contains(p, "\\") {
+		sep = "\\"
+	}
+	parts := strings.Split(p, sep)
+	if len(parts) >= 4 {
+		head := parts[0]
+		if head == "" {
+			head = sep + parts[1]
+		}
+		tail := strings.Join(parts[len(parts)-2:], sep)
+		out := head + sep + "…" + sep + tail
+		if len([]rune(out)) <= maxRunes+8 {
+			return out
+		}
+	}
+	keep := (maxRunes - 1) / 2
+	return string(r[:keep]) + "…" + string(r[len(r)-keep:])
+}
+
+// outputFactsLine 是产出行说明行:说明(轮次坐标/轮次未记
+// 录)·大小·相对时间;目录不报 stat 大小(不是内容大小),
+// 明示目录。已不存在不在此拼(行内另有禁用说明)。
+func outputFactsLine(f outputFileSnap, now time.Time) string {
+	note := "轮次未记录"
+	if f.Turn > 0 {
+		note = fmt.Sprintf("第 %d 轮产出", f.Turn)
+	}
+	parts := []string{note}
+	if f.IsDir {
+		parts = append(parts, "目录")
+	} else {
+		parts = append(parts, fileSizeLabel(f.Size))
+	}
+	if label := fileModLabel(f.ModTime, now); label != "" {
+		parts = append(parts, label)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// outputFileRowRetained 画一枚产出文件行(批7):类型徽标
+// (MD/PPTX/LOG)+标题(单击打开,已不存在红标)+路径行+
+// 说明·大小·相对时间,右侧打开/定位/···(··· 与右键同
+// 菜单同口径,键盘可达);inspector=false 是结论下清单形
+// (复制路径常显,不带轮次说明),narrow 时只留 ···
+// (320 档,打开/定位进菜单不丢)。已不存在:打开/定位/
+// 预览禁用明示,复制路径仍可用,stat 判定不假装存在。
 func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
-	hostCtx *hostui.Context, f outputFileSnap) {
+	hostCtx *hostui.Context, f outputFileSnap, inspector, narrow bool) {
 	row := ui.Row().Style(
 		s.Gap(spaceLG), s.Align(s.Center), s.Width(s.Fill),
-		s.Padding(style.Pad(spaceSM, 0)),
+		s.Padding(style.Pad(spaceSM, spaceSM)),
+		s.Radius(6),
+		s.Dynamic(func() s.Attr {
+			return s.Hover(s.Background(tk.Get().FillTertiary))
+		}),
 	)
 	u.attachFileMenu(row, hostCtx, f)
 	row.Children(func() {
@@ -617,7 +813,7 @@ func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
 			badge = string([]rune(badge)[:4])
 		}
 		ui.Box().Style(
-			s.MinWidth(30), s.Height(30), s.PaddingX(4), s.Radius(6), s.NoShrink(true),
+			s.MinWidth(34), s.Height(30), s.PaddingX(4), s.Radius(6), s.NoShrink(true),
 			s.Direction(s.Horizontal), s.Align(s.Center),
 			s.Justify(s.Center),
 			s.Dynamic(func() s.Attr {
@@ -633,12 +829,19 @@ func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceXS),
 			s.Justify(s.Start)).Children(func() {
-			nameEl := rkit.FocusRing(ui.ButtonBase()).Label("打开 " + f.Name).
-				Disabled(!f.Exists)
+			title := f.Name
+			if inspector {
+				title = outputRowTitle(f)
+			}
+			nameEl := rkit.FocusRing(ui.ButtonBase()).
+				Label("打开 " + f.Name).Disabled(!f.Exists)
 			if f.Exists {
 				nameEl.OnClick(func() {
 					u.openOutputFile(hostCtx, f, false)
 				})
+			}
+			if f.Path != "" {
+				nameEl.Tooltip(f.Path)
 			}
 			nameEl.Style(
 				s.Direction(s.Horizontal), s.Align(s.Center),
@@ -646,41 +849,122 @@ func outputFileRowRetained(u *UI, tk *ui.Signal[*theme.Tokens],
 				s.Gap(spaceMD), s.Cursor(s.CursorPointer),
 				s.Dynamic(func() s.Attr {
 					t := tk.Get()
-					if f.Exists {
-						return s.TextColor(t.PrimaryText)
+					if !f.Exists {
+						return s.TextColor(t.TextTertiary)
 					}
-					return s.TextColor(t.TextTertiary)
+					if inspector {
+						// 检查器行标题中性黑粗(设计稿),结论下
+						// 清单保留靛蓝链接色。
+						return s.TextColor(t.Text)
+					}
+					return s.TextColor(t.PrimaryText)
 				}),
 			).Children(func() {
-				ui.Text(f.Name).Style(s.FontSize(13),
+				ui.Text(title).Style(s.FontSize(13),
+					s.FontWeight(s.Weight(600)),
 					s.SingleLine(true), s.MinWidth(0))
 				if !f.Exists {
-					ui.Text("已不存在").Style(s.FontSize(fontCaption),
-						s.SingleLine(true), s.NoShrink(true),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.TextQuaternary
-						}))
+					// 已不存在红标(设计稿 inspector3):stat 判定,
+					// 不假装存在。
+					ui.Box().Style(
+						s.Padding(style.Pad(0, spaceSM)), s.Radius(4),
+						s.NoShrink(true),
+						s.Direction(s.Horizontal), s.Align(s.Center),
+						s.Dynamic(func() s.Attr {
+							t := tk.Get()
+							return s.Of(
+								s.BorderWidth(style.Pad(1)),
+								s.BorderColor(t.Error),
+								s.BorderStyle(s.Solid),
+								s.TextColor(t.ErrorText))
+						}),
+					).Children(func() {
+						ui.Text("已不存在").Style(
+							s.FontSize(fontCaption),
+							s.SingleLine(true))
+					})
 				}
 			})
-			sub := f.Display
-			if f.Exists {
-				parts := []string{f.Display}
-				if !f.IsDir {
-					parts = append(parts, fileSizeLabel(f.Size))
+			if inspector {
+				if f.Exists {
+					pathEl := ui.Text(outputRowPathLine(f)).Style(
+						s.FontSize(fontCaption), s.SingleLine(true),
+						s.MinWidth(0),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+					if f.Path != "" {
+						pathEl.Tooltip(f.Path)
+					}
+					ui.Text(outputFactsLine(f, time.Now())).Style(
+						s.FontSize(fontCaption), s.SingleLine(true),
+						s.MinWidth(0),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+				} else {
+					ui.Text("文件已被移动或删除 · 仅保留记录").Style(
+						s.FontSize(fontCaption), s.SingleLine(true),
+						s.MinWidth(0),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
+					// 禁用说明两行:400/320 档行内动作占宽,
+					// 单行会被截断藏尾。
+					ui.Text("打开 / 定位 / 预览已禁用").Style(
+						s.FontSize(fontCaption), s.SingleLine(true),
+						s.MinWidth(0),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.ErrorText
+						}))
+					ui.Text("复制路径仍可用").Style(
+						s.FontSize(fontCaption), s.SingleLine(true),
+						s.MinWidth(0),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextTertiary
+						}))
 				}
-				if label := fileModLabel(f.ModTime, time.Now()); label != "" {
-					parts = append(parts, label)
-				}
-				sub = strings.Join(parts, " · ")
 			} else {
-				sub = "文件已被移动或删除 · 仅保留记录"
+				sub := f.Display
+				if f.Exists {
+					parts := []string{f.Display}
+					if !f.IsDir {
+						parts = append(parts, fileSizeLabel(f.Size))
+					}
+					if label := fileModLabel(f.ModTime, time.Now()); label != "" {
+						parts = append(parts, label)
+					}
+					sub = strings.Join(parts, " · ")
+				} else {
+					sub = "文件已被移动或删除 · 仅保留记录"
+				}
+				ui.Text(sub).Style(s.FontSize(fontCaption),
+					s.SingleLine(true), s.MinWidth(0),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
 			}
-			ui.Text(sub).Style(s.FontSize(fontCaption),
-				s.SingleLine(true), s.MinWidth(0),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.TextTertiary
-				}))
 		})
+		if inspector {
+			if !narrow {
+				textActionRetained(tk, "打开", !f.Exists, func() {
+					u.openOutputFile(hostCtx, f, false)
+				})
+				textActionRetained(tk, "定位", !f.Exists, func() {
+					u.openOutputFile(hostCtx, f, true)
+				})
+			}
+			// ··· 菜单与右键同一份 fileMenuItems:自绘
+			// Popover,触发钮与菜单项都可聚焦,方向键移焦点。
+			menuButtonRetained(u, tk, f.Name+" 更多操作",
+				lucide.Ellipsis(),
+				func() []menuItemSnap { return fileMenuItems(f) },
+				func(key string) {
+					u.fileMenuAction(hostCtx, f, key)
+					u.chatInv()
+				})
+			return
+		}
 		textActionRetained(tk, "打开", !f.Exists, func() {
 			u.openOutputFile(hostCtx, f, false)
 		})
@@ -714,7 +998,7 @@ func (br *transcriptBridge) outputListRetained(u *UI, msgID int, files []outputF
 				return t.TextTertiary
 			}))
 		for _, f := range shown {
-			outputFileRowRetained(u, tk, br.hostCtx, f)
+			outputFileRowRetained(u, tk, br.hostCtx, f, false, false)
 		}
 		if len(files) > 6 {
 			label := fmt.Sprintf("展开其余 %d 个", len(files)-6)

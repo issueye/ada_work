@@ -12,6 +12,7 @@ package ui
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
@@ -224,12 +225,38 @@ func (br *chatHeaderBridge) headerSegmentRetained(u *UI,
 	})
 }
 
-func menuButtonRetained(tk *ui.Signal[*theme.Tokens], triggerLabel string,
-	triggerIcon *ui.SVG, items func() []menuItemSnap, onPick func(string)) {
+func menuButtonRetained(u *UI, tk *ui.Signal[*theme.Tokens],
+	triggerLabel string, triggerIcon *ui.SVG,
+	items func() []menuItemSnap, onPick func(string)) {
 	open := ui.NewSignal(false)
+	if u != nil {
+		if len(u.menuSignals) > 64 {
+			kept := u.menuSignals[:0]
+			for _, sig := range u.menuSignals {
+				if sig.Peek() {
+					kept = append(kept, sig)
+				}
+			}
+			u.menuSignals = kept
+		}
+		u.menuSignals = append(u.menuSignals, open)
+	}
 	trigger := rkit.IconButtonEl(tk, triggerIcon, triggerLabel, false, func() {
 		open.Set(!open.Peek())
 	})
+	// Esc 分层(批7):菜单开着时 Esc 只关菜单并记时刻,
+	// 宿主抽屉 Esc 查询据此不连关抽屉。
+	escClose := func(ev ui.KeyEvent) bool {
+		if ev.Key == ui.KeyEscape && ev.Mods == 0 && open.Peek() {
+			open.Set(false)
+			if u != nil {
+				u.menuEscAt = time.Now()
+			}
+			return true
+		}
+		return false
+	}
+	trigger.OnKey(escClose)
 	ui.PopoverBase(trigger, open, func(panel ui.Element) {
 		panel.Role(ui.RoleMenu).Style(
 			s.Radius(6), s.Padding(spaceSM), s.MinWidth(200),
@@ -241,8 +268,11 @@ func menuButtonRetained(tk *ui.Signal[*theme.Tokens], triggerLabel string,
 			}),
 		)
 		panel.Children(func() {
-			ui.Column().Style(s.Gap(2), s.Width(s.Fill),
-				s.Justify(s.Start)).Children(func() {
+			// 键盘可达(批7):菜单列 FocusGroup 上下方向键移
+			// 焦点,Enter 触发聚焦项,Esc/点外关(PopoverBase)。
+			ui.Column().FocusGroup(ui.Vertical).OnKey(escClose).
+				Style(s.Gap(2), s.Width(s.Fill),
+					s.Justify(s.Start)).Children(func() {
 				ui.For(items, func(it menuItemSnap) string {
 					if it.Divider {
 						return "divider:" + it.Key
@@ -300,6 +330,13 @@ func menuRowRetained(tk *ui.Signal[*theme.Tokens], it menuItemSnap, onClick func
 		}
 		ui.Text(it.Label).Style(s.FontSize(13), s.SingleLine(true),
 			s.Grow(1), s.MinWidth(0))
+		if it.Hint != "" {
+			ui.Text(it.Hint).Style(s.FontSize(fontCaption),
+				s.SingleLine(true), s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextQuaternary
+				}))
+		}
 	})
 }
 
@@ -434,7 +471,7 @@ func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 				})
 			}
 		})
-		menuButtonRetained(tk, "对话操作", lucide.Ellipsis(),
+		menuButtonRetained(u, tk, "对话操作", lucide.Ellipsis(),
 			func() []menuItemSnap {
 				v := br.Snap.Get()
 				if v == nil {

@@ -1249,7 +1249,7 @@ func (br *transcriptBridge) messageActionsRetained(u *UI, row messageSnap) {
 			}
 			br.inv()
 		})
-		menuButtonRetained(tk, "更多操作", lucide.Ellipsis(),
+		menuButtonRetained(u, tk, "更多操作", lucide.Ellipsis(),
 			func() []menuItemSnap {
 				return []menuItemSnap{{Key: "delete", Label: "删除消息"}}
 			}, func(key string) {
