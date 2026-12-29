@@ -83,3 +83,36 @@ func TestPromptChildSessionScopedContinue(t *testing.T) {
 		t.Fatalf("范围/步数应按记录+默认兜底: %+v", runner.opts)
 	}
 }
+
+// 续聊轮 stop 兜底:续聊轮不经派发登记,注册表无此运行,
+// stop 必须按 childSessionId 取消子会话当前轮;主会话轮次
+// 不许借 subagent.stop 取消。
+func TestSubagentStopCancelsContinueTurn(t *testing.T) {
+	svc := New(&scopedFakeRunner{}, nil)
+	svc.subs = subagent.NewRegistry()
+	child := &childFakeSession{meta: session.Meta{Parent: "parent-1", Agent: "explore", Depth: 1}}
+	_, cancel := context.WithCancel(context.Background())
+	cancelled := false
+	svc.sessions["child-1"] = &managed{sess: child, cancel: func() { cancelled = true; cancel() }}
+	raw, _ := json.Marshal(control.SubagentStopRequest{HandleID: "call-1", ChildSessionID: "child-1"})
+	out, err := svc.subagentStop(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply control.SubagentStopReply
+	if json.Unmarshal(out, &reply) != nil || !reply.Stopped || !cancelled {
+		t.Fatalf("续聊轮应被取消: out=%s cancelled=%v", out, cancelled)
+	}
+	// 主会话(无父/深度 0)不借 stop 取消。
+	main := &childFakeSession{meta: session.Meta{}}
+	mainCancelled := false
+	svc.sessions["main-1"] = &managed{sess: main, cancel: func() { mainCancelled = true }}
+	raw, _ = json.Marshal(control.SubagentStopRequest{ChildSessionID: "main-1"})
+	out, err = svc.subagentStop(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if json.Unmarshal(out, &reply) != nil || reply.Stopped || mainCancelled {
+		t.Fatalf("主会话不应被 subagent.stop 取消: out=%s cancelled=%v", out, mainCancelled)
+	}
+}

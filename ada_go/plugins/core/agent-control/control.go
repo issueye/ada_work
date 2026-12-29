@@ -997,18 +997,37 @@ func (s *Service) subagentSteer(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 // subagentStop 单独停止一条运行中子代理(批3)。
+//
+// 注册表只登记派发轮(同步/异步):弹窗续聊轮是宿主直发
+// 子会话的 prompt,不经派发登记,注册表里没有它——只查
+// 注册表会让续聊轮点停止无效(工具照跑到超时)。注册表
+// 未命中时按 childSessionId 兜底取消该子会话当前轮:
+// 只认子会话(有父/深度>0),不许借 stop 停主会话轮次;
+// 取消经轮次 ctx 传播到工具,挂死工具随之杀进程树。
 func (s *Service) subagentStop(raw json.RawMessage) (json.RawMessage, error) {
 	var req control.SubagentStopRequest
 	if err := json.Unmarshal(raw, &req); err != nil ||
 		(req.HandleID == "" && req.ChildSessionID == "") {
 		return nil, control.Invalid("subagent.stop 需要 handleId/childSessionId")
 	}
-	if s.subs == nil {
+	stopped := false
+	if s.subs != nil {
+		stopped = s.subs.Stop(req.HandleID, req.ChildSessionID)
+	}
+	if !stopped && req.ChildSessionID != "" {
+		s.mu.Lock()
+		if m := s.sessions[req.ChildSessionID]; m != nil && m.cancel != nil && m.sess != nil {
+			if meta := m.sess.Meta(); meta.Parent != "" || meta.Depth > 0 {
+				m.cancel()
+				stopped = true
+			}
+		}
+		s.mu.Unlock()
+	}
+	if s.subs == nil && !stopped {
 		return nil, control.Unimplemented("没有 subagent 服务,不能停子代理")
 	}
-	return json.Marshal(control.SubagentStopReply{
-		Stopped: s.subs.Stop(req.HandleID, req.ChildSessionID),
-	})
+	return json.Marshal(control.SubagentStopReply{Stopped: stopped})
 }
 
 // subagentList 列活跃子代理注册表(批3)。
