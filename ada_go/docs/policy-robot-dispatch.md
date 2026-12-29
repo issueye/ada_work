@@ -88,6 +88,20 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
   同口径。宿主保留分工配置校验、role 归一、按 role 选模型与按模型
   用量汇总；插件缺失/停用时降级明示失去模型分工提示（role 选模型
   本身不受影响）。
+- **轮内软注入三件**（下沉批A2）：触发信号是本进程 `tools/result`，
+  文本随下一次 `llm/request` 尾部带上（后续步仍读到）、首次实际注入
+  时经 `context/injected` 上报宿主展示，文案与来源标签与原宿主注入
+  逐字一致：①异步派发登记（`subagent` 成功且 `details.async` 非终态
+  `running`）→【已派发·释放主轮】（来源「已派发」，每轮一次，并行
+  派发不刷屏）；②派发失败（`subagent` 结果非 `ok`）→【派发失败·
+  不要下场】（来源「派发失败」，每卡 `callId+stepId` 去重一次）；
+  ③后台验证启动（`background_run` 成功、命令是 `platform/validation`
+  严格口径已知验证命令、结果带 job id）→【验证已后台·释放主轮】
+  （来源「验证后台」，每卡一次；掩盖退出码形态严格口径漏注时宿主
+  汇报「验证未回」标记与完成收件箱兜底）。豁免轮不触发。跨轮回送
+  仍留宿主兜底：计划/完成/异步终态失败 note（失败 note 附同口径
+  不下场句）、后台验证完成收件箱、汇报未回标记——依赖宿主持久化
+  与信箱，不下沉。
 - **转后台软提醒**：本轮已触发的提醒按触发顺序随尾部文本一并带上，保证后续步仍能
   读到；提醒文本点名当前已跑非子代理工具数与已用秒数，不留「剩余只是收尾/验证就
   直接收尾」台阶，要求立即派发（`subagent async=true`）或先调 `declare_short_task`
@@ -95,7 +109,7 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
 
 ### 3.2 界面上报（`context/injected`）
 
-- 仅在**新触发一档**软提醒时发出 `control/update`：
+- 新触发一档软提醒、或轮内软注入首次实际进请求时发出 `control/update`（软注入 `source` 为「已派发」/「派发失败」/「验证后台」，与原宿主注入同标签同合并口径）：
 
   ```text
   kind = "context/injected"
@@ -152,7 +166,7 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
 
 ## 6. 与宿主（`ada_chat`）的分工
 
-- **移出宿主**：`robotDispatchDiscipline` 常量及其在 `sendToBot` 的拼尾、模型分工 preamble 段（`modelRolesPreamble`，下沉批A1）、
+- **移出宿主**：`robotDispatchDiscipline` 常量及其在 `sendToBot` 的拼尾、模型分工 preamble 段（`modelRolesPreamble`，下沉批A1）、轮内软注入三件的工具回调注入与去重表（`noteAsyncDispatchRelease`/`noteSubagentDispatchFailure`/`noteBackgroundValidationRelease`、`dispatchFailNoted`、`subagentPlanState`，下沉批A2；宿主工具回调只落卡片状态真相）、
   `robotTurnBackgroundAfter`/`robotTurnBackgroundSteps`、定时器
   `armRobotTurnBackground*`、`maybeBackgroundRobotTurn*`、`nonSubagentToolCount`、
   `robotTurnElapsed` 与 `BotTool` 内的步数软闸调用。
@@ -173,4 +187,4 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
   `agent-release` / `agent-real-release` 不含 `agent-control` 服务，不默认装载；
   其它 host 若自行通过 `agent-control` 声明 `execMode`，可在 preset 中显式启用。
 
-- **降级登记（下沉批0）**：本插件在清单 `degradation` 段自声明（`group:"robot-mode"`、`loss:"快速派发纪律注入、转后台软提醒与模型分工提示"`、`order:10`），宿主登记表由 preset 清单声明 + Caps 声明合并现算，不再写死三件；旧 preset/旧 plugins/旧 agent 无声明时宿主种子兜底，缺失/停用/旧 preset 明示行为与批2 等价。新 policy 插件只需清单登记 + preset 分档启用即可进明示。
+- **降级登记（下沉批0）**：本插件在清单 `degradation` 段自声明（`group:"robot-mode"`、`loss:"快速派发纪律注入、转后台软提醒、轮内软注入与模型分工提示"`、`order:10`），宿主登记表由 preset 清单声明 + Caps 声明合并现算，不再写死三件；旧 preset/旧 plugins/旧 agent 无声明时宿主种子兜底，缺失/停用/旧 preset 明示行为与批2 等价。新 policy 插件只需清单登记 + preset 分档启用即可进明示。

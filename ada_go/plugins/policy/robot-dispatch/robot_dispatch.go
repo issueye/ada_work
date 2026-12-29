@@ -2,6 +2,11 @@
 // 按会话模式投影识别机器人模式主轮（主会话/旁聊，非编排任务会话、非子代理），
 // 向模型请求尾部注入快速派发纪律与模型分工提示（env 输入）；主轮自己跑的工具步数/时长超软阈值时，
 // 注入「转后台」软提醒并经 control/update（context/injected）上报宿主展示。
+// 轮内软注入三件（下沉批A2）同在此落地：异步派发登记释放、派发失败不下场、
+// 后台验证启动释放——触发信号是本进程 tools/result，文本随下一次
+// llm/request 尾部注入并上报展示，不再经宿主工具回调往返 session/inject。
+// 跨轮回送（计划/完成/失败终态 note、后台验证完成收件箱、汇报未回标记）
+// 依赖宿主持久化与信箱，仍留宿主兜底。
 //
 // 定位约束（AGENTS 红线 3 与 policy 软预算口径）：
 //   - 只软提醒，不停轮、不拒绝工具、不取消回合；权限与审批边界仍由装饰器/guard 承担；
@@ -20,11 +25,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
+	"github.com/issueye/ada_go_v2/platform/validation"
 	seamagent "github.com/issueye/ada_go_v2/plugins/seam/agent"
 	"github.com/issueye/ada_go_v2/plugins/seam/control"
 	"github.com/issueye/ada_go_v2/plugins/seam/llm"
@@ -141,6 +148,84 @@ func modelRolesText(planner, executor string) string {
 	}
 	return "【模型分工】" + strings.Join(parts, ";") +
 		"。主会话负责理解、规划与收敛汇报,不要把批量执行堆在主上下文;汇报会按模型汇总用量。"
+}
+
+
+// 轮内软注入三件(下沉批A2):文案与原宿主注入逐字一致,来源标签
+// 与宿主 NoteAgentContext 合并口径一致(同一轮同一来源一条折叠行)。
+const (
+	softSourceDispatched = "已派发"
+	softSourceDispatchFailed = "派发失败"
+	softSourceBGValidation = "验证后台"
+)
+
+// dispatchFailureGuidance 是派发失败不下场口径:与宿主跨轮完成
+// note 的同名文案同源(异步终态失败经信箱回送时宿主仍附此句兜底)。
+const dispatchFailureGuidance = "派发失败不要自己下场补位执行长任务:先按失败原因修正参数重试派发,或换档案重派;" +
+	"仍派不出去就向用户明示派发失败与原因、结束本轮等用户决定,不要在主轮长跑探索/执行占着会话。"
+
+// softNote 是一条待注入/已注入的轮内软指令:随本轮后续每次
+// llm/request 尾部带上(与转后台提醒同口径,后续步仍读到),
+// 首次实际注入时经 context/injected 上报宿主展示一次。
+type softNote struct {
+	source   string
+	text     string
+	reported bool
+}
+
+func dispatchReleaseText(label string) string {
+	return "【已派发·释放主轮】子代理「" + label +
+		"」已异步派发后台运行。不要等它的计划和方向:若还要并行派发其它子任务先派完," +
+		"然后用一两句向用户说明已派发(任务与预期产出)就结束本轮释放会话,不编造计划;" +
+		"计划到达后宿主异步回送(运行中注入下一步/下一轮上下文),完成结论经信箱消费轮/下一轮上下文回送。" +
+		"不要自己执行该任务,也不要等它完成。"
+}
+
+func dispatchFailureText(label string) string {
+	return "【派发失败·不要下场】子代理「" + label + "」派发失败。" + dispatchFailureGuidance
+}
+
+func bgValidationReleaseText(jobID string) string {
+	return "【验证已后台·释放主轮】后台验证 " + jobID +
+		" 已启动。不要用 background_wait 在主轮等它:先汇报结论并明示验证未完成," +
+		"结束本轮释放会话;完成结果会自动回送下一轮上下文,届时 plan_update 回写 evidence 并补报。"
+}
+
+// subagentLabelOf 从 subagent 工具参数取展示标签(与宿主
+// subagentLabel 同口径:description 优先截 80 字,其次档案名)。
+func subagentLabelOf(args json.RawMessage) string {
+	var a struct {
+		Agent       string `json:"agent"`
+		Description string `json:"description"`
+	}
+	_ = json.Unmarshal(args, &a)
+	if d := strings.TrimSpace(a.Description); d != "" {
+		if r := []rune(d); len(r) > 80 {
+			return string(r[:80])
+		}
+		return d
+	}
+	if ag := strings.TrimSpace(a.Agent); ag != "" {
+		return ag + " 子任务"
+	}
+	return "子任务"
+}
+
+var backgroundJobIDRe = regexp.MustCompile(`job-[A-Za-z0-9_-]+`)
+
+// shellCommandOf 取 shell 类工具参数的命令文本(只认
+// command/cmd/script 字段,与宿主 shellCommandText 同口径)。
+func shellCommandOf(args json.RawMessage) string {
+	var m map[string]any
+	if json.Unmarshal(args, &m) != nil {
+		return ""
+	}
+	for _, k := range []string{"command", "cmd", "script"} {
+		if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 func (c config) gateSummary() string {
@@ -383,6 +468,12 @@ type turnState struct {
 	tools     int
 	reminders int
 	texts     []string
+	// soft 是轮内软注入队列(下沉批A2);released 记释放指令已
+	// 入队(每轮一次,并行派发不刷屏);softNoted 按 callID+stepID
+	// 去重派发失败/后台验证(每卡一次,失败事件重复到达不重复注)。
+	soft      []softNote
+	released  bool
+	softNoted map[string]bool
 	// lastSeen 供容量兜底淘汰最旧活跃轮。
 	lastSeen time.Time
 }
@@ -402,6 +493,9 @@ type tracker struct {
 	exempt      map[turnKey]bool
 	exemptOrder []turnKey
 	onRemind    func(sessionID, turnID, text string)
+	// onSoft 在软注入首次实际进请求时上报宿主展示(来源标签+
+	// 正文);与 onRemind 同走 context/injected。
+	onSoft func(sessionID, turnID, source, text string)
 }
 
 func newTracker(conf config, now func() time.Time) *tracker {
@@ -458,6 +552,93 @@ func (t *tracker) observeToolStep(sessionID, turnID, callID, stepID, name string
 		st.calls[key] = true
 	}
 	st.tools++
+}
+
+
+// observeSoft 按工具结果触发轮内软注入三件(下沉批A2)。调用方
+// 已判定机器人主轮;豁免轮不触发。信号口径与原宿主回调一致:
+//   - subagent 成功且 details.async 非终态 running:异步派发登记,
+//     释放指令每轮一次;
+//   - subagent 结果非 ok(error/denied/timeout):派发失败不下场,
+//     每卡一次。同步子任务终态失败也走此路(与原宿主工具卡失败
+//     同口径);异步终态失败不经工具结果,跨轮由宿主完成 note 附
+//     同文案兜底;
+//   - background_run 成功、命令是已知验证命令且结果带 job id:
+//     后台验证释放,每卡一次。验证判定用 platform/validation
+//     严格口径(退出码掩盖/非执行参数不算),比原宿主分类更严:
+//     掩盖形态漏注释放指令时,宿主汇报「验证未回」标记与完成
+//     收件箱仍兜底,不误报。
+func (t *tracker) observeSoft(sessionID, turnID string, call tools.CallInfo, res tools.Result) {
+	if sessionID == "" {
+		return
+	}
+	name := strings.ToLower(call.Name)
+	if name != "subagent" && name != "background_run" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.exempt[turnKey{sessionID, turnID}] {
+		return
+	}
+	st := t.stateLocked(turnKey{sessionID, turnID}, t.now())
+	dedupe := name + "\x00" + call.ID + "\x00" + call.StepID
+	noteOnce := func(source, text string) {
+		if call.ID != "" {
+			if st.softNoted == nil {
+				st.softNoted = map[string]bool{}
+			}
+			if st.softNoted[dedupe] {
+				return
+			}
+			st.softNoted[dedupe] = true
+		}
+		st.soft = append(st.soft, softNote{source: source, text: text})
+	}
+	switch name {
+	case "subagent":
+		if res.Status != tools.StatusOK {
+			noteOnce(softSourceDispatchFailed, dispatchFailureText(subagentLabelOf(call.Args)))
+			return
+		}
+		var d struct {
+			Subagent struct {
+				Async  bool   `json:"async"`
+				Final  bool   `json:"final"`
+				Status string `json:"status"`
+			} `json:"subagent"`
+		}
+		if json.Unmarshal(res.Details, &d) != nil ||
+			!d.Subagent.Async || d.Subagent.Final || d.Subagent.Status != "running" {
+			return
+		}
+		if st.released {
+			return
+		}
+		st.released = true
+		st.soft = append(st.soft, softNote{
+			source: softSourceDispatched,
+			text:   dispatchReleaseText(subagentLabelOf(call.Args)),
+		})
+	case "background_run":
+		if res.Status != tools.StatusOK {
+			return
+		}
+		if !validation.IsStrictCmd(shellCommandOf(call.Args)) {
+			return
+		}
+		jobID := ""
+		for _, b := range res.Content {
+			if id := backgroundJobIDRe.FindString(b.Text); id != "" {
+				jobID = id
+				break
+			}
+		}
+		if jobID == "" {
+			return
+		}
+		noteOnce(softSourceBGValidation, bgValidationReleaseText(jobID))
+	}
 }
 
 // markExempt 登记豁免轮并清掉它已计的步数/提醒(首步请求前工具
@@ -517,10 +698,23 @@ func (t *tracker) prepareRequest(sessionID, turnID string, facePresent bool) str
 		parts = append(parts, t.modelRoles)
 	}
 	parts = append(parts, st.texts...)
+	var freshSoft []softNote
+	for i := range st.soft {
+		parts = append(parts, st.soft[i].text)
+		if !st.soft[i].reported {
+			st.soft[i].reported = true
+			freshSoft = append(freshSoft, st.soft[i])
+		}
+	}
 	t.mu.Unlock()
 
 	if latest != "" && t.onRemind != nil {
 		t.onRemind(sessionID, turnID, latest)
+	}
+	if t.onSoft != nil {
+		for _, n := range freshSoft {
+			t.onSoft(sessionID, turnID, n.source, n.text)
+		}
 	}
 	return strings.Join(parts, "\n\n")
 }
@@ -560,9 +754,50 @@ func callFromResult(arg any) (tools.CallInfo, bool) {
 		call.SessionID, _ = cm["sessionId"].(string)
 		call.TurnID, _ = cm["turnId"].(string)
 		call.StepID, _ = cm["stepId"].(string)
+		if args, ok := cm["args"]; ok && args != nil {
+			if raw, err := json.Marshal(args); err == nil {
+				call.Args = raw
+			}
+		}
 		return call, call.Name != ""
 	}
 	return tools.CallInfo{}, false
+}
+
+// resultFromResult 解析 tools/result 载荷里的结果(进程内为
+// tools.Result;跨桥形态为 map,按线形状兜底解析 status/details/
+// content 文本)。
+func resultFromResult(arg any) (tools.Result, bool) {
+	m, ok := arg.(map[string]any)
+	if !ok || m == nil {
+		return tools.Result{}, false
+	}
+	if res, ok := m["result"].(tools.Result); ok {
+		return res, true
+	}
+	rm, ok := m["result"].(map[string]any)
+	if !ok {
+		return tools.Result{}, false
+	}
+	var res tools.Result
+	if s, ok := rm["status"].(string); ok {
+		res.Status = tools.Status(s)
+	}
+	if d, ok := rm["details"]; ok && d != nil {
+		if raw, err := json.Marshal(d); err == nil {
+			res.Details = raw
+		}
+	}
+	if blocks, ok := rm["content"].([]any); ok {
+		for _, b := range blocks {
+			if bm, ok := b.(map[string]any); ok {
+				if text, ok := bm["text"].(string); ok {
+					res.Content = append(res.Content, llm.Block{Kind: llm.BlockText, Text: text})
+				}
+			}
+		}
+	}
+	return res, res.Status != ""
 }
 
 // Plugin 返回 robot-dispatch 插件:只观察工具结果与改写当次模型请求尾部，
@@ -591,16 +826,32 @@ func Plugin() contract.Plugin {
 			})
 		}
 
+		tr.onSoft = func(sessionID, turnID, source, text string) {
+			data, err := json.Marshal(control.ContextInjected{Source: source, Text: text})
+			if err != nil {
+				return
+			}
+			ctx.EmitContext(context.Background(), control.EventUpdate, control.Update{
+				SessionID: sessionID, TurnID: turnID, Kind: control.UpdateContext, Data: data,
+			})
+		}
+
 		ctx.On(tools.EventResult, func(callCtx context.Context, c contract.Context, args []any) (any, error) {
 			if len(args) == 0 {
 				return nil, nil
 			}
 			call, ok := callFromResult(args[0])
-			if !ok || call.SessionID == "" || !isCountedTool(call.Name) {
+			if !ok || call.SessionID == "" {
 				return nil, nil
 			}
-			if modes.robot(callCtx, c, call.SessionID, call.TurnID) {
+			if !modes.robot(callCtx, c, call.SessionID, call.TurnID) {
+				return nil, nil
+			}
+			if isCountedTool(call.Name) {
 				tr.observeToolStep(call.SessionID, call.TurnID, call.ID, call.StepID, call.Name)
+			}
+			if res, ok := resultFromResult(args[0]); ok {
+				tr.observeSoft(call.SessionID, call.TurnID, call, res)
 			}
 			return nil, nil
 		})

@@ -431,25 +431,23 @@ func planProgress(transcript string) ToolEvent {
 		Details: `{"subagent":{"childSessionId":"child-1","agent":"explore","description":"前端分析","taskId":"T1","status":"running","async":true,"handle":"call-1","transcript":[` + transcript + `]}}`}
 }
 
-// 计划真异步+步边界注入:派发登记即注入释放指令让主轮
-// 先回复已派发,不等计划;计划在主轮运行中到达经
-// InsertContext 注入下一步并 ack,不挂主轮。同计划不重复
-// 注入,释放指令每轮只注入一次。
+// 计划真异步+步边界注入:派发登记释放指令由 robot-dispatch
+// 轮内注入(下沉批A2,插件测试守),宿主不再注入;计划在
+// 主轮运行中到达经 InsertContext 注入下一步并 ack,不挂
+// 主轮。同计划不重复注入。
 func TestSubagentPlanAsyncReleaseAndInboxReturn(t *testing.T) {
 	eng := &fakeSteerEngine{}
 	a, sess, _ := planWaitApp(t, eng)
-	// 首个进展无计划信号:只注入释放指令,不等计划。
+	// 首个进展无计划信号:宿主不注入释放指令(已下沉插件)。
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"tool","name":"read_file","status":"ok"}`))
-	if eng.turnInjectedCount() != 1 ||
-		!strings.Contains(eng.turnInjected[0], "已派发·释放主轮") ||
-		!strings.Contains(eng.turnInjected[0], "不要等它的计划") {
-		t.Fatalf("派发登记应立即注入释放指令: %v", eng.turnInjected)
+	if eng.turnInjectedCount() != 0 {
+		t.Fatalf("宿主不应再注入释放指令(已下沉插件): %v", eng.turnInjected)
 	}
 	// 计划到达:步边界注入下一步,ack 后条目已汇报。
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"assistant","text":"计划:先看路由与状态管理,再查构建配置;方向是定位首屏慢的根因。"}`))
-	if eng.turnInjectedCount() != 1 || len(eng.injected) != 1 ||
+	if eng.turnInjectedCount() != 0 || len(eng.injected) != 1 ||
 		!strings.Contains(eng.injected[0], "先看路由与状态管理") ||
 		!strings.Contains(eng.injected[0], "不要重复派发") {
 		t.Fatalf("计划应步边界注入: turn=%v injected=%v", eng.turnInjected, eng.injected)
@@ -466,11 +464,11 @@ func TestSubagentPlanAsyncReleaseAndInboxReturn(t *testing.T) {
 	if len(mainNoteTexts(a, sess)) != 0 {
 		t.Fatalf("计划注入 ack 后不应留待消费 note: %v", mainNoteTexts(a, sess))
 	}
-	// 后续同计划不重复注入、不重复释放。
+	// 后续同计划不重复注入。
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"assistant","text":"计划:先看路由与状态管理,再查构建配置;方向是定位首屏慢的根因。"},{"kind":"assistant","text":"进展更新"}`))
-	if eng.turnInjectedCount() != 1 || len(eng.injected) != 1 {
-		t.Fatalf("同卡计划/释放只一次: turn=%v injected=%v", eng.turnInjected, eng.injected)
+	if eng.turnInjectedCount() != 0 || len(eng.injected) != 1 {
+		t.Fatalf("同卡计划只注入一次: turn=%v injected=%v", eng.turnInjected, eng.injected)
 	}
 }
 

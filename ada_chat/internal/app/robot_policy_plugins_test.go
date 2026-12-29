@@ -74,7 +74,7 @@ func TestRobotPreambleAllMissing(t *testing.T) {
 	pre := robotPreambleFor(st)
 	for _, want := range []string{
 		"工具面未收窄", "没有 declare_short_task",
-		"robot-dispatch 未装载/已停用", "没有快速派发纪律注入、转后台软提醒与模型分工提示",
+		"robot-dispatch 未装载/已停用", "没有快速派发纪律注入、转后台软提醒、轮内软注入与模型分工提示",
 		"completion-audit 未装载/已停用", "不会自动附加【完成核对】小结",
 	} {
 		if !strings.Contains(pre, want) {
@@ -86,7 +86,7 @@ func TestRobotPreambleAllMissing(t *testing.T) {
 	}
 	notice := st.NoticeText()
 	for _, want := range []string{
-		"机器人模式降级", "robot-dispatch（机器人派发）未装载/已停用，失去快速派发纪律注入、转后台软提醒与模型分工提示",
+		"机器人模式降级", "robot-dispatch（机器人派发）未装载/已停用，失去快速派发纪律注入、转后台软提醒、轮内软注入与模型分工提示",
 		"robot-tool-face（机器人工具面）未装载/已停用，失去主轮工具面收窄与 declare_short_task 展开",
 		"completion-audit（回合核对）未装载/已停用，失去回合完成核对小结【完成核对】",
 		"换新到同批",

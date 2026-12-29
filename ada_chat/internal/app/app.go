@@ -702,16 +702,6 @@ type App struct {
 	// (已结束/句柄撞号旧账/进程重启)时路由条不再把去向定
 	// 给它,自动改道其它活跃子代理或新一轮,不反复撞 EINVAL。
 	subagentSteerUnreachable map[string]bool
-	// subagentPlanState 是子代理计划回送状态(瞬时不落盘):
-	// 键 会话id/轮次/卡片id(释放指令键卡片段为空,每轮
-	// 一次),值 1 已注入释放指令/2 计划已异步回送。进程
-	// 重启后旧卡不冒充运行中,计划回送不重放(见
-	// subagent_async.go 计划回送)。
-	subagentPlanState map[string]int
-	// dispatchFailNoted 记派发失败不下场指令已注入的卡片
-	// (键 会话id/轮次/卡片id,瞬时):失败事件重复到达
-	// 不重复注入。
-	dispatchFailNoted map[string]bool
 	// routeOverride 是用户在路由 chip 上改道的选择(批3,
 	// 瞬时):只对当前会话+当前草稿有效,发送/改草稿后失效。
 	routeOverride *RouteDecision
@@ -2506,9 +2496,9 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 				call.State != ToolFailed {
 				call.State = ToolRunning
 				call.LiveSubagent = true
-				// 派发登记即注入释放指令:主轮先回复已派发
-				// 就结束本轮,计划异步回送不挂主轮。
-				a.noteAsyncDispatchRelease(s, m, call)
+				// 派发登记释放指令由 agent 层 robot-dispatch
+				// 按 tools/result 在轮内注入(下沉批A2),宿主
+				// 只落卡片状态真相,不再回调注入。
 			}
 		}
 		if ev.Text != "" {
@@ -2532,16 +2522,12 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 		// 子任务终态进收件箱（批 C）；普通工具不进。主会话空闲时
 		// 立即收敛汇报，忙碌时攒着合并。
 		a.recordSubagentInbox(s, m, call)
-		// 派发失败不下场:机器人主轮 subagent 工具失败时
-		// 注入重试/换档案/明示失败指令,不让主轮自己补位。
-		if strings.EqualFold(call.Name, "subagent") && call.State == ToolFailed {
-			a.noteSubagentDispatchFailure(s, m, call)
-		}
-		// 后台验证启动释放主轮(阻塞审计):机器人主轮不
-		// 在主轮等长验证,注入释放指令先汇报后补报。
-		if strings.EqualFold(call.Name, "background_run") {
-			a.noteBackgroundValidationRelease(s, m, call)
-		}
+		// 轮内软注入三件(派发释放/派发失败不下场/后台验证
+		// 释放)已下沉 agent 层 robot-dispatch(下沉批A2):
+		// 触发信号是 agent 进程内 tools/result,宿主工具回调
+		// 不再 session/inject 往返。跨轮兜底保留:异步终态
+		// 失败完成 note 附不下场口径、后台验证完成收件箱
+		// (下)、汇报验证未回标记。
 		// 后台验证完成回写(批5):wait/status 拿到终态记收件箱
 		// 补报,不让验证结果只躺在工具卡里;key 去重防重复记。
 		if (strings.EqualFold(call.Name, "background_wait") ||

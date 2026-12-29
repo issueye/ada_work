@@ -13,8 +13,9 @@ package app
 // 不计派发轮。
 //
 // 计划回送(Jessica 口径:主轮只管任务管理与派发,不挂在
-// 计划等待上):派发登记即注入释放指令——主轮先回复已派发
-// 就结束本轮,不等计划、不编造计划。子代理计划信号(首段
+// 计划等待上):派发登记释放指令由 agent 层 robot-dispatch
+// 轮内注入(下沉批A2)——主轮先回复已派发就结束本轮,不等
+// 计划、不编造计划。子代理计划信号(首段
 // 发言或 plan_set)到达/变化时异步回送:收件箱计划条目+
 // 主队列计划 note(coalesce 只留最新);主会话运行中步边界
 // 注入下一步同步方向,空闲时轮次边界消费,计划不单独唤醒
@@ -22,10 +23,10 @@ package app
 // 迟到,主轮与新消息都不被它挂住。只认机器人模式主会话
 // 轮次;AGENT 轮主轮自己执行,不走此机制。
 //
-// 派发失败不下场(同口径):机器人主轮派发失败(工具结果
-// 失败/异步终态失败)时宿主注入/待消费明示——修正参数
-// 重试、换档案重派或明示失败汇报,不许主轮自己跑工具
-// 补位执行长任务;AGENT 模式口径不变。
+// 派发失败不下场(同口径):工具结果失败的轮内注入已下沉
+// robot-dispatch;异步终态失败跨轮由宿主完成 note 附同口径
+// 兜底——修正参数重试、换档案重派或明示失败汇报,不许主轮
+// 自己跑工具补位执行长任务;AGENT 模式口径不变。
 //
 // steer/stop:运行中/排队子代理可发消息,送达状态明示
 // (delivered 已写入子会话下一步读到/queued 已排入待子会话
@@ -379,9 +380,8 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 		if !d.Subagent.Final {
 			card.State = ToolRunning
 			card.LiveSubagent = true
-			// 派发登记即释放主轮(派发事件漏发时在此补注入);
-			// 首个计划信号到达异步回送,不挂主轮。
-			a.noteAsyncDispatchRelease(s, m, card)
+			// 释放指令由 robot-dispatch 轮内注入(下沉批A2);
+			// 首个计划信号到达异步回送,不挂主轮(宿主兜底)。
 			a.maybeReturnSubagentPlan(s, m, card, d)
 			a.persist()
 			return
@@ -916,15 +916,12 @@ func (s *Session) subagentTaskDone(key string) bool {
 	return true
 }
 
-// dispatchFailureGuidance 是派发失败不下场的统一口径:
-// 注入/待消费/工具结果文案同源,机器人模式专用。
+// dispatchFailureGuidance 是派发失败不下场的统一口径。轮内
+// 工具失败的注入已下沉 robot-dispatch(下沉批A2,同文案);宿主
+// 保留此常量给跨轮兜底:异步子任务终态失败的完成 note 附此句,
+// 下一轮先重试/换档案/明示失败,不许主轮自己补位长任务。
 const dispatchFailureGuidance = "派发失败不要自己下场补位执行长任务:先按失败原因修正参数重试派发,或换档案重派;" +
 	"仍派不出去就向用户明示派发失败与原因、结束本轮等用户决定,不要在主轮长跑探索/执行占着会话。"
-
-// 计划回送状态(见 App.subagentPlanState)。
-const (
-	subagentPlanReleased = iota + 1 // 已注入释放指令(每轮一次)
-)
 
 func subagentPlanKey(sessionID, turn int, toolID string) string {
 	return fmt.Sprintf("%d/%d/%s", sessionID, turn, toolID)
@@ -935,64 +932,6 @@ func subagentPlanKey(sessionID, turn int, toolID string) string {
 func robotMainTurn(s *Session, m *Message) bool {
 	return s != nil && m != nil && s.TaskID == 0 &&
 		NormalizeExecMode(m.ExecMode) == ExecModeRobot
-}
-
-// noteAsyncDispatchRelease 在异步派发登记时立即注入释放
-// 指令(每轮只注入一次,并行派发不刷屏):主轮先回复已
-// 派发就结束本轮,计划异步回送,不许原地等计划——旧口径
-// 等 45s 计划回送才收尾,期间新消息只能 steer/排队,主轮
-// 被计划等待挂住。注入失败(引擎不支持带轮注入/主轮刚
-// 结束)不重试不待消费:派发纪律与工具结果文案同口径
-// 兜底,迟到的释放指令进下一轮反而误导。
-func (a *App) noteAsyncDispatchRelease(s *Session, m *Message, card *ToolCall) {
-	if a == nil || card == nil || !robotMainTurn(s, m) || !m.Streaming {
-		return
-	}
-	if a.subagentPlanState == nil {
-		a.subagentPlanState = map[string]int{}
-	}
-	key := subagentPlanKey(s.ID, m.ID, "")
-	if a.subagentPlanState[key] == subagentPlanReleased {
-		return
-	}
-	a.subagentPlanState[key] = subagentPlanReleased
-	text := "【已派发·释放主轮】子代理「" + subagentLabel(card) +
-		"」已异步派发后台运行。不要等它的计划和方向:若还要并行派发其它子任务先派完," +
-		"然后用一两句向用户说明已派发(任务与预期产出)就结束本轮释放会话,不编造计划;" +
-		"计划到达后宿主异步回送(运行中注入下一步/下一轮上下文),完成结论经信箱消费轮/下一轮上下文回送。" +
-		"不要自己执行该任务,也不要等它完成。"
-	_ = a.InsertContextForTurn(s.ID, m.ID, text, "已派发", "dispatch-release:"+card.ID)
-}
-
-// noteSubagentDispatchFailure 在机器人主轮派发失败时注入
-// 不下场指令(每卡一次):工具结果失败只报原因,模型容易
-// 顺手自己跑工具补位把主轮占成长任务;宿主明示重试/换
-// 档案/明示失败三条路。注入失败入队主队列下一轮,不静默。
-func (a *App) noteSubagentDispatchFailure(s *Session, m *Message, card *ToolCall) {
-	if a == nil || card == nil || !robotMainTurn(s, m) {
-		return
-	}
-	if a.dispatchFailNoted == nil {
-		a.dispatchFailNoted = map[string]bool{}
-	}
-	key := subagentPlanKey(s.ID, m.ID, card.ID)
-	if a.dispatchFailNoted[key] {
-		return
-	}
-	a.dispatchFailNoted[key] = true
-	text := "【派发失败·不要下场】子代理「" + subagentLabel(card) + "」派发失败。" +
-		dispatchFailureGuidance
-	if m.Streaming {
-		if err := a.InsertContextForTurn(s.ID, m.ID, text,
-			"派发失败", "dispatch-failed:"+card.ID); err == nil {
-			return
-		}
-	}
-	a.enqueueMainNote(s, MailboxEnvelope{
-		Kind:      MailboxSystemNotice,
-		Coords:    MailboxCoords{Turn: m.ID, ToolID: card.ID},
-		DedupeKey: fmt.Sprintf("dispatch-fail-note:%d:%d:%s", s.ID, m.ID, card.ID),
-	}, text)
 }
 
 // subagentPlanOf 从进度 details 提取子代理首个计划信号:

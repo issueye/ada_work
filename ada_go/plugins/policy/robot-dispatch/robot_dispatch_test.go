@@ -588,3 +588,109 @@ func TestModelRolesUnsetAndPartial(t *testing.T) {
 		t.Fatalf("未配置分工不应注入:%s", tail)
 	}
 }
+
+// 轮内软注入三件(下沉批A2):异步派发释放每轮一次、派发失败
+// 不下场每卡一次、后台验证释放每卡一次;文本随下一次请求尾部
+// 带上并经 context/injected 上报来源标签;AGENT 轮不触发。
+func TestSoftInjections(t *testing.T) {
+	app, _ := mountDispatch(t, nil, []control.SessionInfo{
+		{ID: "s-robot", ExecMode: control.ExecModeRobot},
+		{ID: "s-agent", ExecMode: control.ExecModeAgent},
+	}, true)
+	reports := collectReports(app)
+	emit := func(sessionID, turnID string, call tools.CallInfo, res tools.Result) {
+		call.SessionID, call.TurnID = sessionID, turnID
+		app.Root().EmitContext(context.Background(), tools.EventResult, map[string]any{
+			"call": call, "result": res,
+		})
+	}
+	asyncOK := tools.Result{Status: tools.StatusOK,
+		Details: []byte(`{"subagent":{"async":true,"status":"running","description":"前端分析"}}`)}
+	emit("s-robot", "t1", tools.CallInfo{ID: "c1", Name: "subagent",
+		Args: []byte(`{"agent":"explore","description":"前端分析"}`)}, asyncOK)
+	// 并行第二派:释放指令每轮只一次。
+	emit("s-robot", "t1", tools.CallInfo{ID: "c2", Name: "subagent",
+		Args: []byte(`{"agent":"execute","description":"后端修复"}`)}, asyncOK)
+	// 派发失败:每卡一次,重复事件不重复。
+	fail := tools.Result{Status: tools.StatusError}
+	emit("s-robot", "t1", tools.CallInfo{ID: "c3", Name: "subagent",
+		Args: []byte(`{"agent":"executor"}`)}, fail)
+	emit("s-robot", "t1", tools.CallInfo{ID: "c3", Name: "subagent",
+		Args: []byte(`{"agent":"executor"}`)}, fail)
+	// 后台验证:已知验证命令+job id 才触发;非验证不触发。
+	emit("s-robot", "t1", tools.CallInfo{ID: "bg1", Name: "background_run",
+		Args: []byte(`{"command":"go vet ./... && go test ./..."}`)},
+		tools.Result{Status: tools.StatusOK, Content: []llm.Block{
+			{Kind: llm.BlockText, Text: "已启动后台任务 job-1\n命令: go vet ./... && go test ./..."}}})
+	emit("s-robot", "t1", tools.CallInfo{ID: "bg2", Name: "background_run",
+		Args: []byte(`{"command":"sleep 600"}`)},
+		tools.Result{Status: tools.StatusOK, Content: []llm.Block{
+			{Kind: llm.BlockText, Text: "已启动后台任务 job-2"}}})
+	// AGENT 轮同信号不触发。
+	emit("s-agent", "t9", tools.CallInfo{ID: "c9", Name: "subagent",
+		Args: []byte(`{"description":"x"}`)}, asyncOK)
+
+	tail := lastMessageText(emitWaterfallRequest(t, app, "s-robot", "t1"))
+	for _, want := range []string{
+		"【已派发·释放主轮】子代理「前端分析」已异步派发后台运行。不要等它的计划和方向",
+		"【派发失败·不要下场】子代理「executor 子任务」派发失败。派发失败不要自己下场补位执行长任务",
+		"换档案重派",
+		"【验证已后台·释放主轮】后台验证 job-1 已启动。不要用 background_wait",
+	} {
+		if !strings.Contains(tail, want) {
+			t.Fatalf("尾部缺软注入 %q:\n%s", want, tail)
+		}
+	}
+	if strings.Count(tail, "【已派发·释放主轮】") != 1 ||
+		strings.Count(tail, "【派发失败·不要下场】") != 1 ||
+		strings.Count(tail, "【验证已后台·释放主轮】") != 1 {
+		t.Fatalf("软注入应各一次:\n%s", tail)
+	}
+	// 上报:三条来源标签各一;再次请求不重复上报但文本仍带。
+	sources := map[string]int{}
+	for _, u := range reports() {
+		var d control.ContextInjected
+		if json.Unmarshal(u.Data, &d) == nil {
+			sources[d.Source]++
+		}
+	}
+	if sources["已派发"] != 1 || sources["派发失败"] != 1 || sources["验证后台"] != 1 {
+		t.Fatalf("软注入上报来源应各一:%v", sources)
+	}
+	tail2 := lastMessageText(emitWaterfallRequest(t, app, "s-robot", "t1"))
+	if !strings.Contains(tail2, "【已派发·释放主轮】") {
+		t.Fatalf("后续步仍应带软注入文本:\n%s", tail2)
+	}
+	if got := len(reports()); got != 3 {
+		t.Fatalf("再次请求不应重复上报:%d", got)
+	}
+	agentTail := lastMessageText(emitWaterfallRequest(t, app, "s-agent", "t9"))
+	if strings.Contains(agentTail, "释放主轮") || strings.Contains(agentTail, "不要下场") {
+		t.Fatalf("AGENT 轮不应带软注入:%s", agentTail)
+	}
+}
+
+// 同步子任务成功/终态 details 不触发释放;掩盖退出码的后台
+// 命令严格口径不触发验证释放(宿主汇报未回标记兜底)。
+func TestSoftInjectionNonTriggers(t *testing.T) {
+	app, _ := mountDispatch(t, nil, []control.SessionInfo{
+		{ID: "s-robot", ExecMode: control.ExecModeRobot},
+	}, true)
+	emit := func(call tools.CallInfo, res tools.Result) {
+		call.SessionID, call.TurnID = "s-robot", "t1"
+		app.Root().EmitContext(context.Background(), tools.EventResult, map[string]any{
+			"call": call, "result": res,
+		})
+	}
+	emit(tools.CallInfo{ID: "c1", Name: "subagent", Args: []byte(`{"description":"同步"}`)},
+		tools.Result{Status: tools.StatusOK,
+			Details: []byte(`{"subagent":{"status":"ok","summary":"done"}}`)})
+	emit(tools.CallInfo{ID: "bg1", Name: "background_run",
+		Args: []byte(`{"command":"go test ./... | Select-Object -Last 5"}`)},
+		tools.Result{Status: tools.StatusOK, Content: []llm.Block{
+			{Kind: llm.BlockText, Text: "已启动后台任务 job-9"}}})
+	tail := lastMessageText(emitWaterfallRequest(t, app, "s-robot", "t1"))
+	if strings.Contains(tail, "释放主轮") {
+		t.Fatalf("同步完成/掩盖命令不应触发释放:\n%s", tail)
+	}
+}

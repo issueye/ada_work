@@ -38,35 +38,24 @@ func TestMainTurnRespondsWhileSubagentLongRunning(t *testing.T) {
 	}
 }
 
-// 派发失败不下场:机器人主轮 subagent 工具失败注入重试/
-// 换档案/明示失败指令(每卡一次);AGENT 轮不注入。
-func TestDispatchFailureInjectsNoTakeoverGuidance(t *testing.T) {
+// 派发失败不下场轮内注入已下沉 robot-dispatch(下沉批A2,
+// 插件测试守注入/去重/AGENT 不注):宿主工具回调不再
+// session/inject 往返,卡片失败状态照常落。
+func TestDispatchFailureHostNoLongerInjects(t *testing.T) {
 	eng := &fakeSteerEngine{}
 	a, _, m := planWaitApp(t, eng)
 	fail := ToolEvent{ID: "call-1", Name: "subagent", Status: "error",
 		Text: "未知子代理档案: executor"}
 	a.BotTool(1, 2, fail)
-	if eng.turnInjectedCount() != 1 ||
-		!strings.Contains(eng.turnInjected[0], "派发失败·不要下场") ||
-		!strings.Contains(eng.turnInjected[0], "换档案重派") ||
-		!strings.Contains(eng.turnInjected[0], "不要自己下场补位") {
-		t.Fatalf("派发失败应注入不下场指令: %v", eng.turnInjected)
-	}
-	// 失败事件重复到达不重复注入。
 	a.BotTool(1, 2, fail)
-	if eng.turnInjectedCount() != 1 {
-		t.Fatalf("同卡失败指令只注入一次: %v", eng.turnInjected)
+	if eng.turnInjectedCount() != 0 {
+		t.Fatalf("宿主不应再注入不下场指令(已下沉插件): %v", eng.turnInjected)
 	}
 	if !m.Streaming {
-		t.Fatal("不下场指令是软注入,不停轮")
+		t.Fatal("派发失败不停轮")
 	}
-	// AGENT 轮:口径不变,不注入。
-	eng2 := &fakeSteerEngine{}
-	a2, _, m2 := planWaitApp(t, eng2)
-	m2.ExecMode = ExecModeAgent
-	a2.BotTool(1, 2, fail)
-	if eng2.turnInjectedCount() != 0 {
-		t.Fatalf("AGENT 轮派发失败不应注入不下场指令: %v", eng2.turnInjected)
+	if m.Tools[0].State != ToolFailed {
+		t.Fatalf("失败卡片状态应照常落:%v", m.Tools[0].State)
 	}
 }
 
@@ -87,9 +76,9 @@ func TestPlanArrivingDuringDispatchTurnDigestsAfterRelease(t *testing.T) {
 	}
 }
 
-// 验证长跑不挂主轮:机器人主轮启动后台验证即注入释放
-// 指令;本轮先汇报(验证未回标未完成)结束,新消息立即
-// 发出,不等验证完成。
+// 验证长跑不挂主轮:轮内释放指令已下沉 robot-dispatch
+// (插件测试守);宿主保留跨轮兜底——本轮先汇报(验证未回
+// 标未完成)结束,新消息立即发出,不等验证完成。
 func TestBackgroundValidationDoesNotBlockMainTurn(t *testing.T) {
 	eng := &fakeSteerEngine{}
 	a, sess, m := planWaitApp(t, eng)
@@ -98,10 +87,8 @@ func TestBackgroundValidationDoesNotBlockMainTurn(t *testing.T) {
 	a.BotTool(1, 2, ToolEvent{ID: "bg-1", Name: "background_run", Status: "ok",
 		Args: `{"command":"go vet ./... && go test ./..."}`,
 		Text: "已启动后台任务 job-1\n命令: go vet ./... && go test ./..."})
-	if eng.turnInjectedCount() != 1 ||
-		!strings.Contains(eng.turnInjected[0], "验证已后台·释放主轮") ||
-		!strings.Contains(eng.turnInjected[0], "不要用 background_wait") {
-		t.Fatalf("后台验证启动应注入释放指令: %v", eng.turnInjected)
+	if eng.turnInjectedCount() != 0 {
+		t.Fatalf("宿主不应再注入验证释放指令(已下沉插件): %v", eng.turnInjected)
 	}
 	a.BotTurnDone(1, 2, "已修复,验证在后台跑,结果回送后补报。")
 	if m.Report == nil || !strings.Contains(strings.Join(m.Report.Unfinished, "\n"), "验证未回") {
