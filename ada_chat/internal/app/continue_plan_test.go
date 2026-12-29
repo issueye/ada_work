@@ -5,6 +5,7 @@ package app
 // 弹窗续聊成功后重建汇报。
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -146,8 +147,14 @@ func TestExecuteContinueDegradedAndDraftGuard(t *testing.T) {
 // 弹窗续聊成功后重建汇报：子任务未完成消失、已收集结论更新、
 // 插件段与成本冻结值保留；全部收敛后统一继续入口消失。
 func TestContinueSubagentRebuildsReport(t *testing.T) {
+	// 隔离状态文件:续聊完成条目待消费时 persist 不能写进
+	// 全进程共享沙箱,否则下一个 New() 恢复出未汇报条目
+	// 并 idle 开消费轮污染其会话(批 3 消费轮真开轮)。
+	restore := SetStatePath(filepath.Join(t.TempDir(), "state.json"))
+	t.Cleanup(restore)
 	eng := &fakeSubagentEngine{}
 	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "程序员"}}}
+	a.Prefs.HomeRoot = t.TempDir()
 	card := &ToolCall{ID: "tool-1", Name: "subagent", State: ToolFailed,
 		Args:    `{"agent":"explore","description":"安全护栏"}`,
 		Result:  "[error] explore\n【阶段结论】/healthz 未鉴权",

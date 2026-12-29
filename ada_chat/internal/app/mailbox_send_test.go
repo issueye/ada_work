@@ -91,11 +91,11 @@ func TestMailboxQueueBarCountsWithdrawDeadRetryReroute(t *testing.T) {
 	main.Messages = []*Message{
 		{ID: 2, Role: RoleAssistant, Tools: []*ToolCall{asyncCard("t1", "前端分析")}},
 	}
-	// 分类计数：排队用户 1 + 完成待汇报 1 + 完成待注入 1。
+	// 分类计数：排队用户 1 + 完成待汇报 1 + 完成待消费 1。
 	a.enqueueUser(main, "排队的问题", "", "")
 	a.recordInbox(InboxEntry{Key: "subagent:10:2:t1", Kind: InboxDone, BotID: 1,
-		SessionID: 10, Turn: 2, ToolID: "t1", Title: "子任务「前端分析」完成"})
-	a.appendPendingContext(main, MailboxEnvelope{
+		SessionID: 10, Turn: 2, ToolID: "t1", Title: "子任务「前端分析」完成", NoMainNote: true})
+	a.enqueueMainNote(main, MailboxEnvelope{
 		Kind: MailboxSubagentDone, DedupeKey: "subagent-note:10:2:t1",
 	}, "【完成汇报】note")
 	view := a.MailboxQueueViewOf(10)
@@ -275,7 +275,6 @@ func TestMailboxSendCrashInjection(t *testing.T) {
 	if again != count {
 		t.Fatalf("二次对账不应重复重放 acked 气泡: %d -> %d", count, again)
 	}
-
 
 	// 排队 claim 后已排空变真气泡、ack 前崩溃：对账 ack
 	// 清队列残留，不重发。

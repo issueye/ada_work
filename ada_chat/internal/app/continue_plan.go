@@ -151,8 +151,11 @@ func continueSuperseded(s *Session, m *Message) bool {
 					continue
 				}
 				// 只认真推进：用户新消息或带模式快照的助手轮次
-				// （含摘要轮）。收件箱合并汇报等无模式助手消息
-				// 不是新一轮，不取代继续入口。
+				// （含摘要轮）。存量收件箱无模式汇报与信箱消费轮
+				// 不是用户推进，不取代继续入口（失败续派保留）。
+				if later.ConsumeTurn {
+					continue
+				}
 				if later.Role == RoleUser || later.ExecMode != "" ||
 					later.Streaming || later.Compact != nil {
 					return true
@@ -330,7 +333,7 @@ func (a *App) rollbackFailedContinueSend(s *Session, snapshot int) {
 	}
 	a.recordRunTombstone(s.BotID, s.ID, failed.ID, "continue-dispatch-failed")
 	// 只摘本次追加的用户+失败助手两条；收尾期间追加的收件箱
-	// 合并汇报等保留（它不 supersede 入口，见 continueSuperseded）。
+	// 存量无模式汇报等保留（它不 supersede 入口，见 continueSuperseded）。
 	s.Messages = append(s.Messages[:snapshot], s.Messages[snapshot+2:]...)
 	if n := len(s.Messages); n > 0 && s.Messages[n-1] != nil {
 		s.Preview = Clip(s.Messages[n-1].Text, 88)
@@ -510,7 +513,7 @@ func (a *App) confirmPendingContinue(newTurn int) {
 // 时恢复旧入口（批3）：回滚本次追加的用户+失败助手消息
 // （不 supersede 旧入口）、旧轮恢复提示/警告/未消费状态
 // 原样放回，checkpoint 入口保留可修复后重试。收尾的收件箱
-// 合并汇报等其它消息保留。幂等：无登记空操作。
+// 存量无模式汇报等其它消息保留。幂等：无登记空操作。
 func (a *App) restorePendingContinue(s *Session, failed *Message) {
 	if s == nil || failed == nil {
 		return
@@ -527,7 +530,7 @@ func (a *App) restorePendingContinue(s *Session, failed *Message) {
 			continue
 		}
 		// 本次追加的用户消息紧挨失败助手之前，一并回滚；
-		// 其余消息（含收尾期间的合并汇报/排队新轮）保留。
+		// 其余消息（含收尾期间的存量无模式汇报/排队新轮）保留。
 		if i+1 < len(s.Messages) && s.Messages[i+1] == failed && msg != nil && msg.Role == RoleUser {
 			continue
 		}

@@ -32,6 +32,10 @@ func continueTestApp(t *testing.T) (*App, *Session, *Message) {
 	a.Sessions = []*Session{s}
 	a.ActiveID = s.ID
 	a.nextID = 100
+	// New() 会恢复共享沙箱里先前夹具落盘的收件箱;本夹具
+	// 自带机器人/会话,继承的未汇报条目会在收尾时 idle
+	// 开消费轮污染消息数,隔离掉。
+	a.Inbox = nil
 	return a, s, m
 }
 

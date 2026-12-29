@@ -9,7 +9,7 @@ import (
 	"ada_chat/internal/bus"
 )
 
-// lifecycleApp 是机器人模式主会话夹具:带待注入上下文,三条发送
+// lifecycleApp 是机器人模式主会话夹具:带主队列待消费 note,三条发送
 // 路径(桌面/重新生成/网关)在同等条件下 preamble 应逐字一致。
 func lifecycleApp(t *testing.T) (*App, *Session) {
 	t.Helper()
@@ -20,10 +20,11 @@ func lifecycleApp(t *testing.T) (*App, *Session) {
 	s := &Session{
 		ID: 20, BotID: 1, Title: "主会话", Kind: SessionKindMain,
 		ExecMode: ExecModeRobot, Updated: time.Now(),
-		PendingContext: []string{"【旁聊结论带回】用方案 B"},
 	}
 	a.Sessions = []*Session{s}
 	a.ActiveID = s.ID
+	activateMailbox(t, a)
+	a.enqueueMainNote(s, MailboxEnvelope{Kind: MailboxSystemNotice}, "【旁聊结论带回】用方案 B")
 	return a, s
 }
 
@@ -39,7 +40,7 @@ func TestPreambleRegistryOrder(t *testing.T) {
 
 // 桌面发送/重新生成/网关三条路径同题 preamble 逐字一致(续跑经
 // sendTextWith 同一入口,FromRun 标注由 run_log 测试守),段顺序
-// 为待注入 → 契约 → 验证 → 任务图。
+// 为待消费批 → 契约 → 验证 → 任务图。
 func TestPreambleParityAcrossSendPaths(t *testing.T) {
 	const text = "修托盘退出残留"
 
@@ -62,15 +63,17 @@ func TestPreambleParityAcrossSendPaths(t *testing.T) {
 	gateway := sGateway.PendingPreamble
 
 	// 记忆段随工作台落盘状态变化(首轮建目录后文案不同),不是路径
-	// 分叉;从待注入段起逐字对比三条路径。
-	suffix := func(pre string) string {
+	// 分叉;从待消费段起逐字对比三条路径。
+	suffix := func(a *App, pre string) string {
 		i := strings.Index(pre, "【旁聊结论带回】")
 		if i < 0 {
 			return pre
 		}
-		return pre[i:]
+		// 工作台路径含各夹具隔离家目录，不是路径分叉。
+		return strings.ReplaceAll(pre[i:], a.HomeRoot(), "<home>")
 	}
-	if desktop == "" || suffix(desktop) != suffix(regen) || suffix(desktop) != suffix(gateway) {
+	if desktop == "" || suffix(aDesktop, desktop) != suffix(aRegen, regen) ||
+		suffix(aDesktop, desktop) != suffix(aGateway, gateway) {
 		t.Fatalf("三条路径 preamble 应逐字一致:\n桌面:%q\n重新生成:%q\n网关:%q", desktop, regen, gateway)
 	}
 	order := []string{"方案 B", "机器人模式", "任务契约", "验证闭环", "子任务任务图"}
@@ -117,7 +120,7 @@ func TestGatewayTurnPublishesTurnStart(t *testing.T) {
 }
 
 // 摘要轮走统一生命周期但显式 SkipPreamble/钉 AGENT:不带契约、
-// 待注入上下文原样留给下一轮真消息,收尾不吞它。
+// 待消费批原样留给下一轮真消息,收尾不吞它。
 func TestCompactTurnExplicitSkipPreamble(t *testing.T) {
 	a, s, eng := compactFixture(t)
 	m, err := a.RunCompactCommand(s.ID)
@@ -137,8 +140,8 @@ func TestCompactTurnExplicitSkipPreamble(t *testing.T) {
 	if m.Compact.State != CompactDone {
 		t.Fatalf("摘要应完成: %+v", m.Compact)
 	}
-	if len(s.PendingContext) != 1 || !strings.Contains(s.PendingContext[0], "方案 B") {
-		t.Fatalf("待注入上下文应留给下一轮: %+v", s.PendingContext)
+	if notes := pendingMainNoteTexts(a, s); len(notes) != 1 || !strings.Contains(notes[0], "方案 B") {
+		t.Fatalf("待消费批应留给下一轮: %v", notes)
 	}
 }
 
@@ -159,8 +162,8 @@ func TestTurnFinalizerDoneFailedIdempotent(t *testing.T) {
 	if turn.Streaming || turn.Report == nil {
 		t.Fatalf("done 应收尾并生成汇报: %+v", turn)
 	}
-	if len(s.PendingContextTaken) != 0 || len(s.PendingContext) != 0 {
-		t.Fatal("done 应确认注入,待注入丢弃")
+	if len(mainNoteTexts(a, s)) != 0 {
+		t.Fatal("done 应确认注入并 ack 待消费批")
 	}
 	if len(eng.sent) != 2 {
 		t.Fatalf("done 应排空队列发出下一条: %v", eng.sent)
@@ -182,8 +185,8 @@ func TestTurnFinalizerDoneFailedIdempotent(t *testing.T) {
 	if !turn2.Failed || turn2.Report == nil || !strings.Contains(turn2.Text, "上游超时") {
 		t.Fatalf("failed 应标失败+汇报+注记: %+v", turn2)
 	}
-	if len(s2.PendingContext) != 1 {
-		t.Fatalf("failed 应回滚待注入下一轮重注入: %+v", s2.PendingContext)
+	if len(pendingMainNoteTexts(a2, s2)) != 1 {
+		t.Fatalf("failed 应 release 待消费批下一轮重注入: %v", pendingMainNoteTexts(a2, s2))
 	}
 }
 
@@ -235,8 +238,8 @@ func TestTurnFinalizerStoppedVariants(t *testing.T) {
 	if len(s.Queue) != 0 {
 		t.Fatal("普通停止应清掉排队消息")
 	}
-	if len(s.PendingContextTaken) != 0 {
-		t.Fatal("停止时已取走的注入应确认")
+	if len(mainNoteTexts(a, s)) != 0 {
+		t.Fatal("停止时已取走的注入应确认并 ack")
 	}
 	if turn.Report == nil {
 		t.Fatal("停止也应生成汇报,不零回答")

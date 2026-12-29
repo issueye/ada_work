@@ -1,23 +1,25 @@
 package app
 
-// 信箱投影映射（批 1）：InboxEntry / PendingContext /
-// UserSent 三旧件是信封的投影视图，新写入先入信箱（fsync
-// 受理）再写投影，旧字段与用户可见行为不变。
+// 信箱投影映射（批 1，批 3 收口）：InboxEntry / UserSent
+// 是信封的投影视图，新写入先入信箱（fsync 受理）再写
+// 投影；PendingContext 投影批 3 整删，主队列信封本身
+// 就是待消费批（见 mailbox_consume.go）。
 //
 // 映射口径：
 //   - InboxEntry -> 用户队列信封：kind 按里程碑映射
 //     （done/failed/plan/decision 直达对应信封 kind，
 //     output/blocked/budget/plugin:* 归 system.notice 并在
 //     Payload.LegacyKind 保留旧 kind）；dedupeKey =
-//     "inbox:"+Key；合并汇报/被本轮汇报覆盖 = ack，已解决
+//     "inbox:"+Key；消费轮/轮次边界汇报或被本轮汇报覆盖
+//     = ack，已解决
 //     （回答/审批）= ack+retire，过期需拍板 = dead，trim
 //     丢弃 = retire（已汇报）/dead（待汇报背压）。已读
 //     （Read）只是投影展示态，不 ack——汇报送达才 ack。
-//   - PendingContext -> 主会话队列信封：Payload.Text 是待
-//     注入 note 本体，结论全文正本在子会话卡片/result
-//     （ReportRef/Coords 指回），Conclusion 只留首句。
-//     TakePreamble 取走 = claim，发送成功 confirm = ack，
-//     失败 rollback/重启放回 = release 回 pending 重注入。
+//   - 主会话队列 note（Proj=main，存量 Proj=pending 同
+//     口径）：Payload.Text 是待消费 note 本体，结论全文
+//     正本在子会话卡片/result（ReportRef/Coords 指回），
+//     Conclusion 只留首句。轮次边界 claim 拼 preamble，
+//     发送成功 confirm = ack，失败 rollback = release。
 //   - UserSent -> 用户发送信封：排队中 = pending（排空变
 //     真气泡/改道注入 = ack，撤回/停止清队列 = dead），
 //     插话/steer/续聊已送达 = 入队即 ack。投影记录带
@@ -83,6 +85,36 @@ func (a *App) mailboxForInboxEntry(e *InboxEntry) string {
 	return env.ID
 }
 
+// mailboxForInboxEntryUpdate 为计划条目更新入队新用户队列
+// 信封（批 3 plan coalesce 只留最新）：dedupe 带计划哈希，
+// coalesce 把同卡旧 pending 计划信封标 dead，条目
+// MailboxID 指到最新一封。
+func (a *App) mailboxForInboxEntryUpdate(e *InboxEntry, hash string) string {
+	if e == nil || e.BotID <= 0 {
+		return ""
+	}
+	env, _ := a.mailboxEnqueueQuiet(MailboxEnvelope{
+		BotID: e.BotID, Kind: inboxMailboxKind(e.Kind), Queue: MailboxQueueUser,
+		From: MailboxParty{Kind: "subagent", BotID: e.BotID,
+			SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID,
+			ChildSessionID: e.ChildSessionID},
+		To: MailboxParty{Kind: "user", BotID: e.BotID},
+		Coords: MailboxCoords{SessionID: e.SessionID, Turn: e.Turn,
+			TaskID: e.TaskID, ToolID: e.ToolID, ChildSessionID: e.ChildSessionID},
+		DedupeKey:   "inbox:" + e.Key + ":" + hash,
+		CoalesceKey: fmt.Sprintf("plan:%d:%s:user", e.SessionID, e.ToolID),
+		Payload: MailboxPayload{
+			Title: e.Title, Text: e.Title, Conclusion: e.Detail,
+			ReportRef: e.ChildSessionID, Proj: "inbox", LegacyKind: e.Kind,
+		},
+		RouteNote: "待汇报",
+	})
+	if env == nil {
+		return ""
+	}
+	return env.ID
+}
+
 // mailboxAckInbox 条目已汇报/被覆盖时 ack 信封。
 func (a *App) mailboxAckInbox(e *InboxEntry, note string) {
 	if e == nil {
@@ -116,163 +148,6 @@ func (a *App) mailboxDropInbox(e *InboxEntry, typ, note string) {
 		return
 	}
 	a.mailboxTransition(e.BotID, id, typ, note)
-}
-
-// appendPendingContext 是 PendingContext 的统一写入：先入
-// 信箱（主会话队列，fsync 受理）再投影到 s.PendingContext。
-// dedupeKey 语义明确时传（完成/计划等同一事件只注入一
-// 次：信封已 acked/claimed 或 note 已在待注入里时不重复
-// 投影）；无语义键时内部生成唯一键不去重。信箱未激活时
-// 退化旧 append，行为不变。
-func (a *App) appendPendingContext(s *Session, env MailboxEnvelope, text string) {
-	if s == nil || strings.TrimSpace(text) == "" {
-		return
-	}
-	if env.BotID <= 0 {
-		env.BotID = s.BotID
-	}
-	if env.Kind == "" {
-		env.Kind = MailboxSystemNotice
-	}
-	env.Queue = MailboxQueueMain
-	if env.To.Kind == "" {
-		env.To = MailboxParty{Kind: "main", BotID: s.BotID, SessionID: s.ID}
-	}
-	if env.From.Kind == "" {
-		env.From = MailboxParty{Kind: "system", BotID: s.BotID, SessionID: s.ID}
-	}
-	if env.Coords.SessionID == 0 {
-		env.Coords.SessionID = s.ID
-	}
-	env.Payload.Text = text
-	env.Payload.Proj = "pending"
-	if env.DedupeKey == "" {
-		env.DedupeKey = fmt.Sprintf("pending:%d:%d", s.ID, a.id())
-	}
-	got, deduped := a.mailboxEnqueueQuiet(env)
-	if deduped && got != nil {
-		// 同一事件重复回送：已注入（acked）/已 claim/已在
-		// 待注入投影里都不重复 append（不重报）；信封在而
-		// 投影缺失（崩溃窗口）则补投影。
-		if got.State == MailboxAcked || got.State == MailboxDead {
-			return
-		}
-		for _, x := range append(append([]string{}, s.PendingContext...),
-			s.PendingContextTaken...) {
-			if x == text {
-				return
-			}
-		}
-	}
-	s.PendingContext = append(s.PendingContext, text)
-}
-
-// mailboxClaimPendingForTake 在 TakePreamble 取走待注入时
-// claim 对应信封（按 Payload.Text 多重集匹配 pending 主
-// 队列信封），记下 id 等发送结局 ack/release。旧数据
-// note 无信封时空操作。
-func (a *App) mailboxClaimPendingForTake(s *Session, taken []string) {
-	if s == nil || len(taken) == 0 || !a.mailboxLive {
-		return
-	}
-	want := map[string]int{}
-	for _, text := range taken {
-		want[text]++
-	}
-	var ids []string
-	for _, env := range a.MailboxPending(s.BotID, MailboxQueueMain) {
-		if env.Payload.Proj != "pending" || env.To.SessionID != s.ID {
-			continue
-		}
-		if want[env.Payload.Text] <= 0 {
-			continue
-		}
-		want[env.Payload.Text]--
-		a.mailboxMu.Lock()
-		box := a.ensureMailboxLoadedLocked(s.BotID)
-		if box != nil {
-			if cur := box.byID[env.ID]; cur != nil && cur.State == MailboxPending {
-				if err := a.appendMailboxEventLocked(s.BotID, box, mailboxEvent{
-					Type: "claim", ID: env.ID, Owner: a.mailboxBootID(),
-					Note: "preamble 已取走，等发送结局"}); err == nil {
-					ids = append(ids, env.ID)
-				}
-			}
-		}
-		a.mailboxMu.Unlock()
-	}
-	if len(ids) > 0 {
-		if a.mailboxTaken == nil {
-			a.mailboxTaken = map[int][]string{}
-		}
-		a.mailboxTaken[s.ID] = append(a.mailboxTaken[s.ID], ids...)
-	}
-}
-
-// mailboxSettleTaken 发送结局落定 claim 信封：成功 ack
-// （已注入），失败 release 回 pending（下一轮重注入）。
-// 没有 claim 记录时按 Taken 文本匹配 claimed/pending 信封
-// 兜底（旧路径/测试直接构造 Taken）。
-func (a *App) mailboxSettleTaken(s *Session, ack bool, note string) {
-	if s == nil || !a.mailboxLive {
-		return
-	}
-	ids := a.mailboxTaken[s.ID]
-	delete(a.mailboxTaken, s.ID)
-	if len(ids) == 0 && len(s.PendingContextTaken) > 0 {
-		want := map[string]int{}
-		for _, text := range s.PendingContextTaken {
-			want[text]++
-		}
-		a.mailboxMu.Lock()
-		box := a.ensureMailboxLoadedLocked(s.BotID)
-		if box != nil {
-			for _, id := range box.order {
-				env := box.byID[id]
-				if env == nil || env.Payload.Proj != "pending" ||
-					env.To.SessionID != s.ID || want[env.Payload.Text] <= 0 {
-					continue
-				}
-				if env.State == MailboxClaimed || (ack && env.State == MailboxPending) {
-					want[env.Payload.Text]--
-					ids = append(ids, env.ID)
-				}
-			}
-		}
-		a.mailboxMu.Unlock()
-	}
-	typ := "release"
-	if ack {
-		typ = "ack"
-	}
-	for _, id := range ids {
-		a.mailboxTransition(s.BotID, id, typ, note)
-	}
-}
-
-// mailboxReleaseTakenOnRestore 重启放回 Taken 时 release
-// claimed 信封（上一进程 claim 已随进程消失，对账也会回
-// 收，这里先行保持投影与信封一致）。
-func (a *App) mailboxReleaseTakenOnRestore(s *Session) {
-	if s == nil || !a.mailboxLive {
-		return
-	}
-	a.mailboxMu.Lock()
-	box := a.ensureMailboxLoadedLocked(s.BotID)
-	var ids []string
-	if box != nil {
-		for _, id := range box.order {
-			env := box.byID[id]
-			if env != nil && env.Payload.Proj == "pending" &&
-				env.To.SessionID == s.ID && env.State == MailboxClaimed {
-				ids = append(ids, env.ID)
-			}
-		}
-	}
-	a.mailboxMu.Unlock()
-	for _, id := range ids {
-		a.mailboxTransition(s.BotID, id, "release", "重启放回待注入")
-	}
 }
 
 // mailboxDecisionAnswer 记录用户拍板答复信封（decision.answer，

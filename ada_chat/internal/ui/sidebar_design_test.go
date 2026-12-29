@@ -54,7 +54,7 @@ func designApp(t *testing.T) *app.App {
 	}
 	a.ActiveID = 2
 	// 待汇报条目挂未读徽标(批 A:已汇报条目清徽标);关主动通知
-	// 免得每帧 FlushInbox 把它们汇报掉、徽标随之清零。
+	// 免得每帧 WakeMailboxConsumers 把它们汇报掉、徽标随之清零。
 	a.Prefs.InboxNotifyOff = true
 	a.Inbox = []*app.InboxEntry{
 		{ID: 1, Kind: app.InboxDone, BotID: 1, Title: "子任务完成", At: now},

@@ -22,7 +22,7 @@ func reportToneName(tone int) string {
 }
 
 // turnOrdinal 是消息在会话内的轮次序号：只数带模式快照的轮次
-// 助手消息（beginTurn 落 ExecMode），收件箱合并汇报/旁聊带回
+// 助手消息（beginTurn 落 ExecMode），存量收件箱无模式汇报/旁聊带回
 // 等非轮次助手消息不计数，摘要轮不计数。移动端历史里每轮一条
 // 助手消息，同口径对位；对不上时移动端兜底挂最近一条。
 func turnOrdinal(s *Session, target *Message) int {

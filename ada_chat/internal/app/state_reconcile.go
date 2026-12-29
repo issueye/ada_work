@@ -627,7 +627,7 @@ func (a *App) repairMessageFromRun(rep *ReconcileReport, s *Session, m *Message,
 func (a *App) repairTerminalMessage(rep *ReconcileReport, s *Session, m *Message, st *RunState, status string, stale bool, changed *bool, touched map[int]bool) {
 	m.Streaming = false
 	// 本轮里程碑已被汇报覆盖/需拍板已过期：崩溃在收件箱收尾前时
-	// 条目还挂着待汇报，对账标掉免得重启后重复合并汇报。
+	// 条目还挂着待汇报，对账标掉免得重启后重复消费轮汇报。
 	if a.markInboxTurnCovered(s, m.ID) {
 		*changed = true
 	}
@@ -801,7 +801,7 @@ func (a *App) repairTaskFromRun(rep *ReconcileReport, s *Session, m *Message, st
 }
 
 // markInboxTurnCovered 是 inboxTurnEnded 的对账版：只改条目状态，
-// 不 Flush、不落盘（对账末尾统一落盘，启动期不发合并汇报）。
+// 不唤醒消费轮、不落盘（对账末尾统一落盘，启动期不发消费轮汇报）。
 func (a *App) markInboxTurnCovered(s *Session, turn int) bool {
 	changed := false
 	kept := a.Inbox[:0]

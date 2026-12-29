@@ -221,8 +221,9 @@ func (a *App) deliverContinueSubagent(sessionID, turn int, toolID, text string, 
 				// 续聊结论同步主轮(对接审计批):此前续聊只回写
 				// 卡片 transcript/重建汇报,主轮上下文不知道用户
 				// 续聊了什么、子代理回了什么,下一轮对接断裂。
-				// 结论进待注入+收件箱里程碑(唯一 key,不与原
-				// 完成条目去重碰撞),失败同样明示不假成功。
+				// 结论入队主队列 note+收件箱里程碑(唯一 key,
+				// 不与原完成条目去重碰撞,note dedupe 关联条目
+				// ack 标记已汇报),失败同样明示不假成功。
 				if sess != nil {
 					label := subagentLabel(card)
 					noteKind, noteText := MailboxSubagentDone,
@@ -233,27 +234,29 @@ func (a *App) deliverContinueSubagent(sessionID, turn int, toolID, text string, 
 						noteText = "【用户续聊子代理「" + label + "」失败】" + Clip(err.Error(), 500) +
 							"\n(向用户明示失败与未完成项,不要报成已续聊完成。)"
 					}
-					a.appendPendingContext(sess, MailboxEnvelope{
+					entryKey := fmt.Sprintf("subagent-continue:%d:%d:%s:%d",
+						sess.ID, turn, toolID, a.now().UnixNano())
+					a.enqueueMainNote(sess, MailboxEnvelope{
 						Kind: noteKind,
 						From: MailboxParty{Kind: "subagent", BotID: sess.BotID, SessionID: sess.ID,
 							Turn: turn, ToolID: toolID, ChildSessionID: child, Label: label},
-						Coords:  MailboxCoords{Turn: turn, ToolID: toolID, ChildSessionID: child},
-						Payload: MailboxPayload{Conclusion: conclusionHead(reply, 280), ReportRef: child},
+						Coords:    MailboxCoords{Turn: turn, ToolID: toolID, ChildSessionID: child},
+						DedupeKey: "main-note:" + entryKey,
+						Payload:   MailboxPayload{Conclusion: conclusionHead(reply, 280), ReportRef: child},
 					}, noteText)
 					kind, verb, detail := InboxDone, "续聊完成", conclusionHead(reply, 280)
 					if err != nil {
 						kind, verb, detail = InboxFailed, "续聊失败", Clip(err.Error(), 280)
 					}
 					a.recordInbox(InboxEntry{
-						Key: fmt.Sprintf("subagent-continue:%d:%d:%s:%d",
-							sess.ID, turn, toolID, a.now().UnixNano()),
-						Kind: kind, BotID: a.inboxOwnerBot(sess),
+						Key:       entryKey,
+						Kind:      kind, BotID: a.inboxOwnerBot(sess),
 						SessionID: sess.ID, Turn: turn, ToolID: toolID,
 						ChildSessionID: child,
 						Title:          "子任务「" + label + "」" + verb,
 						Detail:         detail,
+						NoMainNote:     true,
 					})
-					a.FlushInbox()
 				}
 				if err != nil {
 					card.State = ToolFailed
@@ -284,6 +287,9 @@ func (a *App) deliverContinueSubagent(sessionID, turn int, toolID, text string, 
 					onRead()
 				}
 				a.persist()
+				// 卡片终态落定后再 idle 唤醒消费轮,preamble
+				// 后台清单不把已续聊完成误报运行中。
+				a.WakeMailboxConsumers()
 			})
 		})
 	}
@@ -300,10 +306,10 @@ func (a *App) deliverContinueSubagent(sessionID, turn int, toolID, text string, 
 		}
 		return err
 	}
-	// 主轮感知同步:用户续聊内容进待注入,与 steer 同口径,
+	// 主轮感知同步:用户续聊内容入队主队列 note,与 steer 同口径,
 	// 下一轮主轮知道用户已直接纠偏/补充过该子代理。
 	if sess != nil {
-		a.appendPendingContext(sess, MailboxEnvelope{
+		a.enqueueMainNote(sess, MailboxEnvelope{
 			Kind: MailboxContinue,
 			From: MailboxParty{Kind: "user", BotID: sess.BotID, SessionID: sess.ID,
 				Turn: turn, ToolID: toolID, ChildSessionID: child},

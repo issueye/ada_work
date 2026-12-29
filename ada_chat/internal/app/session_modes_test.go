@@ -47,6 +47,7 @@ func TestNormalizeSessionKindsLegacy(t *testing.T) {
 
 func TestSideSessionLifecycle(t *testing.T) {
 	a := modesApp()
+	activateMailbox(t, a)
 	a.normalizeSessionKinds()
 	side, err := a.NewSideSession(1)
 	if err != nil || !side.IsSideSession() || a.ActiveID != side.ID {
@@ -60,8 +61,8 @@ func TestSideSessionLifecycle(t *testing.T) {
 	if err != nil || main.ID != 20 {
 		t.Fatalf("带回主会话失败: %v", err)
 	}
-	if len(main.PendingContext) != 1 || !strings.Contains(main.PendingContext[0], "结论是这样") {
-		t.Fatalf("主会话待注入上下文缺结论: %v", main.PendingContext)
+	if notes := pendingMainNoteTexts(a, main); len(notes) != 1 || !strings.Contains(notes[0], "结论是这样") {
+		t.Fatalf("主会话待消费 note 缺结论: %v", notes)
 	}
 	if err := a.PromoteSideSession(side.ID); err != nil {
 		t.Fatalf("转正失败: %v", err)

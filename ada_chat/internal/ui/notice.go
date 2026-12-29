@@ -12,9 +12,10 @@ import (
 // flushNotices 把待展示的通知变成 toast;每条只弹一次。
 // 家目录迁移提示也在这里消费:它同样只该打扰用户一次。
 func (u *UI) flushNotices(c *hostui.Context) {
-	// 后台任务收件箱（批 C）：每帧尝试合并汇报。无待汇报条目时
-	// 直接返回不通知；忙碌/静默/合并窗口内只攒不弹。
-	u.App.FlushInbox()
+	// 后台任务收件箱（批 3）：每帧尝试 idle 唤醒消费轮。
+	// 无唤醒类待消费时直接返回不通知；忙碌/静默/合并
+	// 窗口/超频率上限只攒不弹。
+	u.App.WakeMailboxConsumers()
 	if msg := u.App.TakeHomeNotice(); msg != "" {
 		hostui.ShowToast(c, hostui.ToastProps{Title: "数据已搬进家目录", Description: msg, Type: hostui.ToastInfo})
 	}

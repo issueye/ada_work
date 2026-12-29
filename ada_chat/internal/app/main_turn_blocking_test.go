@@ -18,7 +18,7 @@ func TestMainTurnRespondsWhileSubagentLongRunning(t *testing.T) {
 	robotTurnBackgroundAfter = time.Hour
 	defer func() { robotTurnBackgroundAfter = old }()
 	eng := &fakeSteerEngine{}
-	a, sess, m := planWaitApp(eng)
+	a, sess, m := planWaitApp(t, eng)
 	a.nextID = 100
 	// 派发登记:释放指令注入;主轮随即收尾(先回复已派发)。
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
@@ -45,7 +45,7 @@ func TestMainTurnRespondsWhileSubagentLongRunning(t *testing.T) {
 // 换档案/明示失败指令(每卡一次);AGENT 轮不注入。
 func TestDispatchFailureInjectsNoTakeoverGuidance(t *testing.T) {
 	eng := &fakeSteerEngine{}
-	a, _, m := planWaitApp(eng)
+	a, _, m := planWaitApp(t, eng)
 	fail := ToolEvent{ID: "call-1", Name: "subagent", Status: "error",
 		Text: "未知子代理档案: executor"}
 	a.BotTool(1, 2, fail)
@@ -65,7 +65,7 @@ func TestDispatchFailureInjectsNoTakeoverGuidance(t *testing.T) {
 	}
 	// AGENT 轮:口径不变,不注入。
 	eng2 := &fakeSteerEngine{}
-	a2, _, m2 := planWaitApp(eng2)
+	a2, _, m2 := planWaitApp(t, eng2)
 	m2.ExecMode = ExecModeAgent
 	a2.BotTool(1, 2, fail)
 	if eng2.turnInjectedCount() != 0 {
@@ -73,24 +73,23 @@ func TestDispatchFailureInjectsNoTakeoverGuidance(t *testing.T) {
 	}
 }
 
-// 计划在派发轮生成中到达:不注入主轮;派发轮收尾后计划
-// 条目不被本轮汇报误标已汇报,空闲合并成计划更新落对话。
+// 计划在派发轮生成中到达:步边界注入下一步并 ack;派发轮
+// 收尾后不拼假汇报、不单独开消费轮。
 func TestPlanArrivingDuringDispatchTurnDigestsAfterRelease(t *testing.T) {
 	old := robotTurnBackgroundAfter
 	robotTurnBackgroundAfter = time.Hour
 	defer func() { robotTurnBackgroundAfter = old }()
 	eng := &fakeSteerEngine{}
-	a, sess, _ := planWaitApp(eng)
+	a, sess, _ := planWaitApp(t, eng)
 	a.nextID = 100
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"assistant","text":"计划:先复现,再定位根因。"}`))
-	a.BotTurnDone(1, 2, "已派发子代理后台定位,计划异步回送。")
-	digest := ""
-	for _, msg := range sess.Messages {
-		digest += msg.Text + "\n"
+	if len(eng.injected) != 1 || !strings.Contains(eng.injected[0], "先复现,再定位根因") {
+		t.Fatalf("计划应步边界注入派发轮下一步: %v", eng.injected)
 	}
-	if !strings.Contains(digest, "先复现,再定位根因") {
-		t.Fatalf("派发轮收尾后计划应合并汇报落对话: %q", digest)
+	a.BotTurnDone(1, 2, "已派发子代理后台定位,计划已同步。")
+	if len(consumeMessages(sess)) != 0 {
+		t.Fatal("计划已注入消费,不应再开消费轮或拼假汇报")
 	}
 }
 
@@ -102,7 +101,7 @@ func TestBackgroundValidationDoesNotBlockMainTurn(t *testing.T) {
 	robotTurnBackgroundAfter = time.Hour
 	defer func() { robotTurnBackgroundAfter = old }()
 	eng := &fakeSteerEngine{}
-	a, sess, m := planWaitApp(eng)
+	a, sess, m := planWaitApp(t, eng)
 	a.nextID = 100
 	m.Brief = newTaskBrief("修一个 bug 并验证")
 	a.BotTool(1, 2, ToolEvent{ID: "bg-1", Name: "background_run", Status: "ok",
@@ -132,7 +131,7 @@ func TestBackgroundValidationDoesNotBlockMainTurn(t *testing.T) {
 // 明示排队;压缩完成后排队消息自动发出。
 func TestSendDuringCompactQueuesNotInjects(t *testing.T) {
 	eng := &fakeSteerEngine{}
-	a, sess, m := planWaitApp(eng)
+	a, sess, m := planWaitApp(t, eng)
 	a.nextID = 100
 	m.ExecMode = ExecModeAgent
 	m.Compact = &CompactInfo{State: CompactRunning}

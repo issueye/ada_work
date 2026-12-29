@@ -2,7 +2,7 @@ package app
 
 // 批 F 汇报投影：机器人轮次定性/待办/核对/验证/用量折叠行与
 // 桌面同源；AGENT 异常才一条核对行、正常静默；轮次序号跳过
-// 非轮次助手消息（收件箱合并汇报不计数）。
+// 非轮次助手消息（存量收件箱无模式汇报不计数）。
 
 import (
 	"strings"
@@ -15,7 +15,7 @@ import (
 func TestTurnReportProjectionRobot(t *testing.T) {
 	a := &App{Bots: []*Bot{{ID: 1, Name: "程序员"}}}
 	s := &Session{ID: 1, BotID: 1, Kind: SessionKindMain, ExecMode: ExecModeRobot}
-	digest := &Message{ID: 5, Role: RoleAssistant, Text: "合并汇报"}
+	digest := &Message{ID: 5, Role: RoleAssistant, Text: "存量无模式汇报"}
 	m := &Message{
 		ID: 9, Role: RoleAssistant, ExecMode: ExecModeRobot, Elapsed: 65 * time.Second,
 		Report: &ExecReport{
@@ -43,7 +43,7 @@ func TestTurnReportProjectionRobot(t *testing.T) {
 		t.Fatal("机器人轮次应有投影")
 	}
 	if p.Turn != 1 {
-		t.Fatalf("轮次序号应跳过合并汇报消息: %d", p.Turn)
+		t.Fatalf("轮次序号应跳过存量无模式汇报消息: %d", p.Turn)
 	}
 	if p.Qualifier != "改动 2 个文件" || p.ElapsedMs != 65000 ||
 		len(p.Todos) != 1 || p.Todos[0] != "真机复测" {

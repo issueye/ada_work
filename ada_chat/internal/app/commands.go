@@ -117,7 +117,7 @@ func (a *App) RunCompactCommand(sessionID int) (*Message, error) {
 	}
 	s.Messages = msgs
 	// 摘要轮走统一 Turn 生命周期,差异只剩显式参数:不带 preamble
-	// (编排/记忆/待注入留给下一轮真消息,plan/契约状态以快照文本
+	// (编排/记忆/待消费留给下一轮真消息,plan/契约状态以快照文本
 	// 进摘要请求)、清历史、钉 AGENT(不走契约/先回复/汇报)、
 	// run/start 记指令名不抄请求全文。启动/发送/收尾与桌面发送
 	// 同一口径,不再自写一份。
@@ -242,7 +242,7 @@ func compactStateSnapshot(s *Session) string {
 }
 
 // applyCompact 在摘要生成成功后把较早消息替换为摘要消息：
-// [摘要， 最近原文..., 生成期间多出的消息...]。Todo/队列/待注入
+// [摘要， 最近原文..., 生成期间多出的消息...]。Todo/队列/待消费
 // 上下文一概不动；agent 侧旧会话作废，下一轮重建并经
 // HistoryPrompt 喂「摘要+最近消息」,plan 靠 PreserveTodoOnRebuild
 // 在重建时保住。摘要为空返回 false,调用方按失败处理、原文不动。

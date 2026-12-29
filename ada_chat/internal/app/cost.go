@@ -273,7 +273,7 @@ func (a *App) injectBudgetHint(s *Session, turn, tier, total, budget int) bool {
 
 // checkTurnBudget 在用量更新时检查机器人单轮 token 预算分档:
 // 跨新档时向模型注入软提示(见 injectBudgetHint)并记一条
-// 「成本」里程碑进收件箱合并汇报;一跳跨多档只报最高档。
+// 「成本」里程碑进收件箱搭车消费;一跳跨多档只报最高档。
 // 已记录档位若当时注入失败,后续用量更新重试注入(里程碑
 // 不重复记,重试成功后把里程碑的「未注入」改成已注入,不留
 // 过期口径)。不硬停轮、不拒绝工具。预算 0=不限。

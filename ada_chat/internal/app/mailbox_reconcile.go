@@ -9,13 +9,14 @@ package app
 //     mailboxClaimTimeout 的回收；重投靠 dedupeKey 幂等，
 //     不丢不重报；
 //   - acked 而投影缺失重放投影：收件箱条目按信封重建为已
-//     汇报（不重复合并汇报，徽标留未读让用户真看到）；
+//     汇报（不重复消费轮汇报，徽标留未读让用户真看到）；
 //     pending/claimed 而投影缺失（入队 fsync 后、投影落盘
-//     前崩溃）同样重放：收件箱条目、待注入 note、排队用户
-//     消息+气泡逐件补回；
+//     前崩溃）同样重放：收件箱条目、排队用户消息+气泡逐件
+//     补回；主队列 note 本身就是待消费批不重放投影（批 3
+//     整删 PendingContext），claimed 回收回 pending 重投；
 //   - run 日志有 subagent done 而信箱无对应 done 消息合成
 //     补发：卡片不在投影/仍 running（完成回送丢失）时合成
-//     收件箱条目+待注入 note，dedupe 防重复合成；历史已
+//     收件箱条目+主队列完成 note，dedupe 防重复合成；历史已
 //     收尾卡片不补（升级前旧日志不刷屏），用户已删轮次
 //     （墓碑）不复活；
 //   - 已删会话消息标 dead 不复活：去向会话不在投影的主/
@@ -146,11 +147,10 @@ func (a *App) reconcileMailboxBot(rep *ReconcileReport, botID int) bool {
 			if a.replayInboxProjection(rep, env) {
 				changed = true
 			}
-		case "pending":
-			if (env.State == MailboxPending || env.State == MailboxClaimed) &&
-				a.replayPendingProjection(rep, env) {
-				changed = true
-			}
+		case "pending", "main":
+			// 主队列 note 本身就是待消费批(批 3 整删
+			// PendingContext 投影):pending 留待轮次边界/
+			// 消费轮 claim,claimed 已在上方回收,不重放投影。
 		case "usersent":
 			// 批 2：pending 排队/待送达、acked 已送达气泡、
 			// dead 未送达气泡（可重试）投影缺失都重放，
@@ -164,7 +164,7 @@ func (a *App) reconcileMailboxBot(rep *ReconcileReport, botID int) bool {
 }
 
 // replayInboxProjection 信封在而收件箱条目缺失时重建条目：
-// pending 重建待汇报（空闲合并汇报），acked 重建已汇报
+// pending 重建待汇报（空闲消费轮汇报），acked 重建已汇报
 // （不重复汇报，徽标留未读）。条目已在时空操作。
 func (a *App) replayInboxProjection(rep *ReconcileReport, env MailboxEnvelope) bool {
 	key := strings.TrimPrefix(env.DedupeKey, "inbox:")
@@ -204,24 +204,6 @@ func (a *App) replayInboxProjection(rep *ReconcileReport, env MailboxEnvelope) b
 	return true
 }
 
-// replayPendingProjection 待注入信封在而 note 不在会话待
-// 注入/已取走里时补回（入队后投影落盘前崩溃不丢结论）。
-func (a *App) replayPendingProjection(rep *ReconcileReport, env MailboxEnvelope) bool {
-	s := a.SessionByID(env.To.SessionID)
-	if s == nil || env.Payload.Text == "" {
-		return false
-	}
-	for _, x := range append(append([]string{}, s.PendingContext...),
-		s.PendingContextTaken...) {
-		if x == env.Payload.Text {
-			return false
-		}
-	}
-	s.PendingContext = append(s.PendingContext, env.Payload.Text)
-	rep.repair("会话 %d 待注入上下文投影缺失，已按信箱信封 %s 重放", s.ID, env.ID)
-	return true
-}
-
 // replayUserSentProjection 用户发送信封在而气泡/队列投影
 // 缺失时重放（批 2 发送侧崩溃注入）：
 //   - pending user.message：补回队列+气泡；已变真气泡
@@ -229,7 +211,7 @@ func (a *App) replayPendingProjection(rep *ReconcileReport, env MailboxEnvelope)
 //     队列残留条目一并清；
 //   - pending steer/continue：只补气泡（已排入·待送达，
 //     队列条可撤回，批 4 per-child 消费者接管投递）；送
-//     达标记已在（卡片 transcript/待注入 steer 记录含原
+//     达标记已在（卡片 transcript/待消费 steer 记录含原
 //     文）说明 claim 后已投递、ack 前崩溃，ack 收尾不重
 //     投递；
 //   - acked：补已送达气泡（直发已变真气泡的不补防双份）；
@@ -375,7 +357,7 @@ func (a *App) replayUserSentProjection(rep *ReconcileReport, env MailboxEnvelope
 
 // userSendDeliveredMarker 查 steer/continue 是否已投递的
 // 本地标记：卡片 transcript 含原文（steer/续聊投递后落
-// 卡），或待注入上下文含 steer/续聊记录。claim 后崩溃对
+// 卡），或主队列 note 含 steer/续聊记录。claim 后崩溃对
 // 账据此 ack 不重投递（at-least-once 幂等）。
 func (a *App) userSendDeliveredMarker(s *Session, env MailboxEnvelope) bool {
 	text := strings.TrimSpace(env.Payload.Text)
@@ -393,11 +375,15 @@ func (a *App) userSendDeliveredMarker(s *Session, env MailboxEnvelope) bool {
 			}
 		}
 	}
-	for _, note := range append(append([]string{}, s.PendingContext...),
-		s.PendingContextTaken...) {
-		if (strings.Contains(note, "已 steer 子代理") ||
-			strings.Contains(note, "已续聊子代理")) &&
-			strings.Contains(note, Clip(text, 500)) {
+	// 主轮感知 note 在主队列信封里(批 3 无 PendingContext
+	// 投影):steer/续聊 note 含原文即已投递标记。
+	for _, note := range a.mailboxEnvelopes(env.BotID) {
+		if !isMainNoteEnv(note) || note.To.SessionID != s.ID {
+			continue
+		}
+		if (strings.Contains(note.Payload.Text, "已 steer 子代理") ||
+			strings.Contains(note.Payload.Text, "已续聊子代理")) &&
+			strings.Contains(note.Payload.Text, Clip(text, 500)) {
 			return true
 		}
 	}
@@ -406,7 +392,7 @@ func (a *App) userSendDeliveredMarker(s *Session, env MailboxEnvelope) bool {
 
 // synthesizeMissingSubagentDone 合成补发：run 日志有子代理
 // 终态、信箱无对应收件箱信封、且投影卡片不在/仍 running
-// （完成回送在崩溃中丢失）时，合成收件箱条目+待注入
+// （完成回送在崩溃中丢失）时，合成收件箱条目+待消费
 // note。卡片已终态的历史轮次不补（条目可能已汇报/trim，
 // 升级前旧日志不刷屏）；墓碑轮次不复活；会话已删只在
 // 崩溃孤儿（runID 高于投影高水位）时合成孤儿条目。
@@ -508,10 +494,14 @@ func (a *App) synthesizeOneSubagentDone(rep *ReconcileReport, f runLogFile,
 		SessionID: sessionID, Turn: st.RunID, TaskID: taskID,
 		ToolID: toolID, ChildSessionID: child,
 		Title: title, Detail: detail,
+		// 会话在时完成 note 下方单独合成;会话已删时只留
+		// 孤儿条目明示,不往主会话编造 note。
+		NoMainNote: true,
 	})
 	rep.repair("run 日志子代理终态（会话 %d 轮次 %d 工具 %s）信箱无对应消息，已合成补发收件箱条目",
 		f.SessionID, st.RunID, toolID)
-	// 待注入 note 同步合成（主轮下一轮知道结论已到）：卡片
+	// 主队列完成 note 同步合成（主轮下一轮/消费轮知道结论
+	// 已到）：卡片
 	// 结论在则带首句，不在则明示去向，不编造结论。
 	if s != nil {
 		noteKind := MailboxSubagentDone
@@ -526,7 +516,7 @@ func (a *App) synthesizeOneSubagentDone(rep *ReconcileReport, f runLogFile,
 			note += "\n子会话: " + child + "(需追问/补充时传 childSessionId 续派同一子会话)"
 		}
 		note += "\n(完成回送在崩溃中丢失,已按 run 日志对账补发;汇报前对照契约条目核对,不要只报已完成。)"
-		a.appendPendingContext(s, MailboxEnvelope{
+		a.enqueueMainNote(s, MailboxEnvelope{
 			Kind: noteKind,
 			From: MailboxParty{Kind: "subagent", BotID: s.BotID, SessionID: s.ID,
 				Turn: st.RunID, ToolID: toolID, ChildSessionID: child, Label: label},

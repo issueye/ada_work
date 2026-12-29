@@ -43,6 +43,9 @@ const (
 	TurnSourceRecover TurnSource = "recover"
 	// TurnSourceCompact 是摘要压缩轮:不带 preamble、钉 AGENT 模式。
 	TurnSourceCompact TurnSource = "compact"
+	// TurnSourceConsume 是信箱消费轮(批 3 idle 唤醒):宿主因
+	// 后台结果到达开轮核对汇报,不落假 user 气泡、不建新契约。
+	TurnSourceConsume TurnSource = "consume"
 )
 
 // turnHistoryMode 决定 beginTurn 怎么处理 PendingHistory(新 agent
@@ -67,7 +70,7 @@ type turnStartOptions struct {
 	// (全局字段在嵌套/并发发送时会串轮)。
 	RecoverFrom int
 	// SkipPreamble 为 true 时本轮不拼 preamble(摘要轮:编排/记忆/
-	// 待注入留给下一轮真消息)。其余路径一律拼,不得静默降级成
+	// 待消费留给下一轮真消息)。其余路径一律拼,不得静默降级成
 	// 裸发送。
 	SkipPreamble bool
 	History      turnHistoryMode
@@ -79,6 +82,12 @@ type turnStartOptions struct {
 	// RunLabel 非空时用作 run/start 的用户原话(摘要轮记指令名,
 	// 不把整段摘要请求抄进日志);空表示用本轮文本。
 	RunLabel string
+	// NoBrief 为 true 时机器人模式也不建新任务契约(消费轮:
+	// 不是接活轮,原契约条目随完成 note 带原文核对)。
+	NoBrief bool
+	// Ack 非空时用作先回复兜底文案(NoBrief 轮次没有契约
+	// 确认文案,AI 首段到达即替换,同 AckFallback 口径)。
+	Ack string
 }
 
 // TurnContext 是一轮发送的全部上下文:preamble 注册段与收尾都只
@@ -114,7 +123,7 @@ type preambleSection struct {
 }
 
 // turnPreambleSections 是 preamble 的唯一注册表:编排、记忆恢复、
-// 待注入上下文,机器人模式再加契约/工作台/验证闭环/模型分工/
+// 待消费上下文,机器人模式再加契约/工作台/验证闭环/模型分工/
 // 任务图,配了单轮预算再加预算段(不分模式)。桌面/重新生成/
 // 网关/续跑共用同一份,口径不可能分叉;摘要轮整表跳过
 // (SkipPreamble 显式参数)。
@@ -131,11 +140,13 @@ var turnPreambleSections = []preambleSection{
 	{Name: "memory", Sep: "\n\n", Build: func(c *TurnContext) string {
 		return c.App.memoryRecoveryPreamble(c.Session)
 	}},
+	// ①轮次边界获取(批 3):claim 主队列待消费批拼 preamble,
+	// 发送成功且被取走才 ack,失败 release(见 mailbox_consume.go)。
 	{Name: "pending", Sep: "\n\n", Build: func(c *TurnContext) string {
-		return c.Session.pendingContextText()
+		return c.App.claimMainBatchText(c.Session)
 	}},
 	// 后台子代理现状(批3):运行中清单防重复派发/误报完成;
-	// 已完成结论经 pending 段回送,不在此重复。
+	// 已完成结论经 pending 段(信箱待消费批)回送,不在此重复。
 	{Name: "asyncSubagents", Sep: "\n\n", Build: func(c *TurnContext) string {
 		return c.App.asyncSubagentPreamble(c.Session)
 	}},
@@ -277,8 +288,9 @@ func (a *App) beginTurn(s *Session, text string, opts turnStartOptions) *TurnCon
 	m := &Message{
 		ID: a.id(), Role: RoleAssistant, At: a.now(), Streaming: true,
 		ExecMode: mode, Compact: opts.Compact,
+		ConsumeTurn: opts.Source == TurnSourceConsume,
 	}
-	if mode == ExecModeRobot {
+	if mode == ExecModeRobot && !opts.NoBrief {
 		// 接活生成任务契约(继续未完成复用上一轮):先回复按契约确认、
 		// preamble 带契约全文,plan/子任务/汇报引用同一组条目 id。
 		// AGENT 模式不强制契约。先回复优先 AI 首段文本,发送当刻落
@@ -288,6 +300,10 @@ func (a *App) beginTurn(s *Session, text string, opts turnStartOptions) *TurnCon
 			m.Brief = newTaskBrief(text)
 		}
 		m.Ack = briefAck(m.Brief)
+		m.AckFallback = true
+	}
+	if opts.Ack != "" {
+		m.Ack = opts.Ack
 		m.AckFallback = true
 	}
 	ctx := &TurnContext{App: a, Session: s, Bot: bot, Message: m, Source: opts.Source, Text: text}
@@ -375,30 +391,27 @@ func (a *App) dispatchTurn(ctx *TurnContext, images []ImageAttachment) error {
 var errNoImageInput = errors.New("当前 agent 不支持图片输入")
 
 // TakePreamble 取走本轮预计算的 preamble;只应在发送时调用一次。
-// 取走不等于送达:待注入上下文移到 PendingContextTaken 等发送
-// 结局,成功才丢弃(confirmInjection),失败放回队列
-// (rollbackInjection)。
+// 取走不等于送达:待消费批已在拼 preamble 时 claim(批 3
+// ①轮次边界),等发送结局——成功 ack(confirmInjection),
+// 失败/未取走 release 回 pending(rollbackInjection)。
 func (a *App) TakePreamble(sessionID int) string {
 	s := a.SessionByID(sessionID)
-	if s == nil || s.PendingPreamble == "" {
+	if s == nil {
 		return ""
 	}
+	// preamble 为空也算发送路径已取走：消费轮可能只有
+	// prompt 清单、无主队列 note，ack 时机不能因空串
+	// 误判未取走而 release 后反复开轮。
 	out := s.PendingPreamble
 	s.PendingPreamble = ""
 	s.preambleTaken = true
-	if len(s.PendingContext) > 0 {
-		// 信封 claim（批 1）：取走不等于送达，发送成功 ack、
-		// 失败 release，崩溃未 ack 对账回收重投。
-		a.mailboxClaimPendingForTake(s, s.PendingContext)
-		s.PendingContextTaken = append(s.PendingContextTaken, s.PendingContext...)
-		s.PendingContext = nil
-	}
 	return out
 }
 
 // confirmInjection 在本轮发送成功收尾时落注入标记:记忆哈希记为
-// 已注入、待注入上下文丢弃。preamble 还没被取走就收尾(停止太快/
-// 发送路径没跑到)时不算注入,清暂存让下一轮重注入。
+// 已注入、待消费批 ack。preamble 还没被取走就收尾(停止太快/
+// 发送路径没跑到)时不算注入,清暂存并 release 待消费批让
+// 下一轮重注入。
 func (a *App) confirmInjection(s *Session) {
 	if s == nil {
 		return
@@ -415,14 +428,15 @@ func (a *App) confirmInjection(s *Session) {
 	}
 	a.memInjectMu.Unlock()
 	if s.preambleTaken {
-		a.mailboxSettleTaken(s, true, "已注入本轮 preamble")
-		s.PendingContextTaken = nil
+		a.settleMailboxTaken(s, true, "已注入本轮 preamble 并汇报")
+	} else {
+		a.settleMailboxTaken(s, false, "preamble 未取走,放回待消费")
 	}
 	s.preambleTaken = false
 }
 
 // rollbackInjection 在本轮发送失败时撤销注入标记:记忆暂存清掉、
-// 已取走的待注入上下文放回队列,下一轮重新注入,不静默丢。模型
+// 已 claim 的待消费批 release 回 pending,下一轮重新注入,不静默丢。模型
 // 中途失败时它可能已看过这段上下文,重注入一份重复但无害,好过
 // 旁聊结论/记忆恢复无声消失。
 func (a *App) rollbackInjection(s *Session) {
@@ -432,11 +446,7 @@ func (a *App) rollbackInjection(s *Session) {
 	a.memInjectMu.Lock()
 	delete(a.memStaged, s.ID)
 	a.memInjectMu.Unlock()
-	if len(s.PendingContextTaken) > 0 {
-		a.mailboxSettleTaken(s, false, "发送失败放回待注入")
-		s.PendingContext = append(s.PendingContextTaken, s.PendingContext...)
-		s.PendingContextTaken = nil
-	}
+	a.settleMailboxTaken(s, false, "发送失败放回待消费")
 	s.preambleTaken = false
 }
 
@@ -534,7 +544,7 @@ func (a *App) TurnFinalizer(s *Session, m *Message, opts turnFinalizeOptions) bo
 	m.Elapsed = a.elapsedSince(m.At)
 
 	// 3. 注入标记:done/stopped 且 preamble 已取走算已注入;failed
-	// 回滚下一轮重注入。摘要轮不带 preamble,不动标记(待注入
+	// 回滚下一轮重注入。摘要轮不带 preamble,不动标记(待消费
 	// 上下文留给下一轮真消息)。
 	if !compact {
 		if opts.Outcome == TurnFailed {
@@ -644,12 +654,12 @@ func (a *App) TurnFinalizer(s *Session, m *Message, opts turnFinalizeOptions) bo
 			a.dispatchNextBotTask(botID)
 		}
 	}
-	// 12. 收件箱收尾(需拍板过期/本轮里程碑已汇报/合并汇报)。
+	// 12. 收件箱收尾(需拍板过期/本轮里程碑已汇报/消费轮汇报)。
 	// 顺序与重构前逐结局一致,互斥判定依赖它:
 	//   - done/failed:先释放(换进程/派 shared)再排空队列——
 	//     shared 任务先跑起来,drainQueue 才会把自身队列留着等;
 	//     反过来排队消息先占住自身会话,shared 就派不出去。
-	//   - stopped:先收件箱合并汇报再释放——汇报轮先占住自身
+	//   - stopped:先收件箱消费轮汇报再释放——汇报轮先占住自身
 	//     会话,shared 互斥才不会被绕过(先派任务再发汇报会让
 	//     两者在同一工作区并发)。摘要停止的排空在收件箱之前。
 	if opts.Outcome == TurnStopped {

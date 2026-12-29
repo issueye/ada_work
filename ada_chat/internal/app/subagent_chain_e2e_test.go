@@ -3,11 +3,11 @@ package app
 // 子代理↔主代理对接全链端到端回归(对接审计批,真机
 // T9:任务弹窗有完整汇报含契约核对,主代理侧断裂):
 // 派发(契约关联/预期产出落卡)→进度快照(旧版不带派发
-// 字段也不冲掉)→计划回送(计划投影→收件箱+待注入)→
+// 字段也不冲掉)→计划回送(计划投影→收件箱+主队列待消费)→
 // 用户 steer(子代理送达+主轮感知+主对话气泡)→完成
 // 回送(结构化:结论+契约条目原文+预期产出+计划完成
-// 情况+核对指令进主轮待注入,合并汇报带结论,派发轮
-// 汇报收敛)→下一轮 preamble 真读到。
+// 情况+核对指令进主队列待消费,idle 消费轮 preamble
+// 真读真核对,派发轮汇报收敛)。
 
 import (
 	"strings"
@@ -16,8 +16,8 @@ import (
 
 func TestSubagentChainDispatchPlanSteerComplete(t *testing.T) {
 	eng := &fakeSteerEngine{delivery: "delivered"}
-	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "程序员"}},
-		ActiveID: 7, nextID: 100}
+	a := activateMailbox(t, &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "程序员", State: BotRunning}},
+		ActiveID: 7, nextID: 100})
 	card := &ToolCall{ID: "call-t9", Name: "subagent", State: ToolRunning,
 		LiveSubagent: true,
 		Args:         `{"description":"T9 评审对接","taskId":"T9","briefRefs":["D1","A1"]}`,
@@ -54,17 +54,17 @@ func TestSubagentChainDispatchPlanSteerComplete(t *testing.T) {
 		d.Subagent.TaskID != "T9" {
 		t.Fatalf("进度快照不应冲掉派发字段: %+v", d.Subagent)
 	}
-	pending := strings.Join(sess.PendingContext, "\n")
+	pending := strings.Join(mainNoteTexts(a, sess), "\n")
 	if !strings.Contains(pending, "计划/方向") ||
 		!strings.Contains(pending, "盘点链路") {
-		t.Fatalf("计划应回送主轮待注入: %q", pending)
+		t.Fatalf("计划应回送主队列待消费: %q", pending)
 	}
 
 	// 用户 steer:送达子代理+主轮感知+主对话气泡。
 	if _, err := a.SteerSubagent(7, 2, "call-t9", "先看完成回送那环"); err != nil {
 		t.Fatalf("steer 应成功: %v", err)
 	}
-	pending = strings.Join(sess.PendingContext, "\n")
+	pending = strings.Join(mainNoteTexts(a, sess), "\n")
 	if !strings.Contains(pending, "用户已 steer") ||
 		!strings.Contains(pending, "先看完成回送那环") {
 		t.Fatalf("steer 应同步主轮感知: %q", pending)
@@ -85,7 +85,7 @@ func TestSubagentChainDispatchPlanSteerComplete(t *testing.T) {
 	if card.State != ToolDone {
 		t.Fatalf("卡片应终态: %v", card.State)
 	}
-	pending = strings.Join(sess.PendingContext, "\n")
+	pending = strings.Join(mainNoteTexts(a, sess), "\n")
 	for _, want := range []string{
 		"完成汇报", "断点在完成回送", "D1：交付断点清单",
 		"A1：逐项核对有证据", "预期产出: 结论+逐项核对+风险",
@@ -93,22 +93,24 @@ func TestSubagentChainDispatchPlanSteerComplete(t *testing.T) {
 		"子会话: sess-9",
 	} {
 		if !strings.Contains(pending, want) {
-			t.Fatalf("完成回送应结构化进主轮待注入,缺 %q: %q", want, pending)
+			t.Fatalf("完成回送应结构化进主队列待消费,缺 %q: %q", want, pending)
 		}
 	}
-	// 下一轮 preamble 真读到(pending 段)。
-	if pre := sess.pendingContextText(); !strings.Contains(pre, "核对要求") {
-		t.Fatalf("下一轮 preamble 应带完成核对: %q", pre)
+	// idle 消费轮 preamble 真读到待消费批,不拼假汇报。
+	if len(consumeMessages(sess)) != 1 {
+		t.Fatalf("完成回送后 idle 应开一轮消费轮: messages=%v", sess.Messages)
 	}
-	// 主界面合并汇报带结论,派发轮汇报收敛。
-	var digest string
 	for _, msg := range sess.Messages {
-		if strings.Contains(msg.Text, "后台任务汇报") {
-			digest = msg.Text
+		if strings.Contains(msg.Text, "【后台任务汇报】") {
+			t.Fatalf("不应再拼假 assistant 汇报: %q", msg.Text)
 		}
 	}
-	if !strings.Contains(digest, "断点在完成回送") {
-		t.Fatalf("合并汇报应带结论: %q", digest)
+	if pre := finishConsumeTurn(t, a, sess, "已核对：断点在完成回送。"); !strings.Contains(pre, "核对要求") ||
+		!strings.Contains(pre, "断点在完成回送") {
+		t.Fatalf("消费轮 preamble 应带完成核对与结论: %q", pre)
+	}
+	if len(mainNoteTexts(a, sess)) != 0 || a.InboxPending() != 0 {
+		t.Fatalf("消费轮收尾应 ack 待消费批并标记已汇报: notes=%v pending=%d", mainNoteTexts(a, sess), a.InboxPending())
 	}
 	if strings.Contains(m.Report.Conclusion, "异步运行中") ||
 		!strings.Contains(m.Report.Conclusion, "断点在完成回送") {
@@ -119,12 +121,12 @@ func TestSubagentChainDispatchPlanSteerComplete(t *testing.T) {
 	}
 }
 
-// 弹窗续聊对接:受理进主轮感知,结论进待注入+收件箱,
+// 弹窗续聊对接:受理进主轮感知,结论进主队列待消费+收件箱,
 // 不只回写卡片 transcript。
 func TestContinueSubagentSyncsMainContext(t *testing.T) {
 	eng := &fakeSubagentEngine{}
-	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "程序员"}},
-		ActiveID: 7, nextID: 100}
+	a := activateMailbox(t, &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "程序员", State: BotRunning}},
+		ActiveID: 7, nextID: 100})
 	card := &ToolCall{ID: "call-t9", Name: "subagent", State: ToolDone,
 		Details: `{"subagent":{"childSessionId":"sess-9","agent":"execute",` +
 			`"description":"T9 评审对接","status":"ok","transcript":[]}}`,
@@ -139,7 +141,7 @@ func TestContinueSubagentSyncsMainContext(t *testing.T) {
 	if err := a.ContinueSubagent(7, 2, "call-t9", "风险那条再确认"); err != nil {
 		t.Fatalf("续聊应受理: %v", err)
 	}
-	pending := strings.Join(sess.PendingContext, "\n")
+	pending := strings.Join(mainNoteTexts(a, sess), "\n")
 	if !strings.Contains(pending, "用户已续聊子代理") ||
 		!strings.Contains(pending, "风险那条再确认") ||
 		!strings.Contains(pending, "续聊结论:已确认") {
@@ -154,5 +156,12 @@ func TestContinueSubagentSyncsMainContext(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("续聊完成应进收件箱带结论: %+v", a.Inbox)
+	}
+	if len(consumeMessages(sess)) != 1 {
+		t.Fatalf("续聊完成 idle 应开消费轮: messages=%v", sess.Messages)
+	}
+	finishConsumeTurn(t, a, sess, "续聊结论已核对汇报")
+	if a.InboxPending() != 0 {
+		t.Fatalf("消费轮收尾后续聊条目应已汇报: %+v", a.Inbox)
 	}
 }

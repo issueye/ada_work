@@ -160,7 +160,7 @@ func (a *App) submitUserSend(s *Session, text string, intent userSendIntent) *us
 	// 溃后按信封重放；消费/调用方按既有口径落盘，避免发送
 	// 路径多两次整份 state fsync 拖慢续聊看门狗等时序。
 	a.consumeUserSend(sub, intent)
-	// 气泡仍在时预览认用户原话（续聊同步回复的合并汇报
+	// 气泡仍在时预览认用户原话（续聊同步回复的消费轮汇报
 	// 可能在消费中改过预览，受理口径以发送为准）。
 	for _, rec := range s.UserSent {
 		if rec.ID == recID {
@@ -388,14 +388,14 @@ func (a *App) consumeGenericUserSend(sub *userSendSubmission, intent userSendInt
 			}
 			// 主轮运行中不能直发子会话（并发写互斥）：插话
 			// 注入当前轮请其续派同一子会话；注入失败明示
-			// 降级排队+待注入说明，不静默丢。
+			// 降级排队+主队列 note 说明，不静默丢。
 			steer := "【用户插话 · 续聊子代理】用户想续聊已结束子代理「" + route.Title +
 				"」(子会话 " + route.ChildSessionID + "):" + text +
 				"\n请续派同一子会话处理(优先 async=true 异步派发后释放本轮)，不要并发直写子会话，也不要等本轮结束才处理。"
 			if err := a.InsertContext(s.ID, steer, "插话"); err != nil {
 				a.BotNotice(s.BotID, "插话未送达当前轮",
 					"注入失败("+err.Error()+")，续聊消息已改为排队。", "warning")
-				a.appendPendingContext(s, MailboxEnvelope{
+				a.enqueueMainNote(s, MailboxEnvelope{
 					Kind:   MailboxContinue,
 					Coords: MailboxCoords{Turn: route.Turn, ToolID: route.ToolID, ChildSessionID: route.ChildSessionID},
 				}, "【用户想续聊已结束子代理「"+route.Title+"」(子会话 "+route.ChildSessionID+")，主轮运行中已排队】下一轮请续派同一子会话处理排队消息。")
@@ -416,7 +416,7 @@ func (a *App) consumeGenericUserSend(sub *userSendSubmission, intent userSendInt
 			}
 			return
 		case RouteDirect:
-			a.appendPendingContext(s, MailboxEnvelope{Kind: MailboxSystemNotice},
+			a.enqueueMainNote(s, MailboxEnvelope{Kind: MailboxSystemNotice},
 				"【路由:简单问答】用户下一条是简单问答，直接回答，不要派子代理。")
 		}
 	}
@@ -446,7 +446,7 @@ func (a *App) fallbackUndelivered(sub *userSendSubmission, route RouteDecision, 
 	if target == "" {
 		target = "子代理"
 	}
-	a.appendPendingContext(s, MailboxEnvelope{
+	a.enqueueMainNote(s, MailboxEnvelope{
 		Kind:   MailboxSystemNotice,
 		Coords: MailboxCoords{Turn: route.Turn, ToolID: route.ToolID, ChildSessionID: route.ChildSessionID},
 	}, "【路由回退】用户原本要把下一条发给子代理「"+target+"」，但未送达("+reason+
@@ -785,8 +785,8 @@ func mailboxPendingStatus(env MailboxEnvelope, queueIndex int, s *Session) strin
 		return "已排入 · 待送达"
 	case "inbox":
 		return "待汇报"
-	case "pending":
-		return "待注入下一轮"
+	case "pending", "main":
+		return "待消费·下一轮核对"
 	}
 	if env.RouteNote != "" {
 		return env.RouteNote

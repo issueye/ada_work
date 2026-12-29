@@ -51,6 +51,41 @@ func crashRestart(a *App, mutate func(*App)) *App {
 	return b
 }
 
+// activateMailbox 给夹具 App 激活信箱并隔离家目录（批 3
+// PendingContext 整删后，待消费 note 只在信箱里，断言走
+// mainNoteTexts）。HomeRoot 按 App 隔离，多 App 并存不串。
+func activateMailbox(t *testing.T, a *App) *App {
+	t.Helper()
+	a.Prefs.HomeRoot = t.TempDir()
+	a.mailboxLive = true
+	if a.mailboxBoot == "" {
+		a.mailboxBoot = "boot-test"
+	}
+	return a
+}
+
+// mainNoteTexts 返回去向某会话的待消费主队列 note 文本
+// （pending+claimed，未 ack/dead），按入队序。
+func mainNoteTexts(a *App, s *Session) []string {
+	var out []string
+	for _, env := range a.mailboxEnvelopes(s.BotID) {
+		if isMainNoteEnv(env) && env.To.SessionID == s.ID &&
+			(env.State == MailboxPending || env.State == MailboxClaimed) {
+			out = append(out, env.Payload.Text)
+		}
+	}
+	return out
+}
+
+// pendingMainNoteTexts 只返回 pending（未 claim）note 文本。
+func pendingMainNoteTexts(a *App, s *Session) []string {
+	var out []string
+	for _, env := range a.pendingMainNotes(s) {
+		out = append(out, env.Payload.Text)
+	}
+	return out
+}
+
 func TestMailboxEnqueueDedupeCoalescePriority(t *testing.T) {
 	a, _ := mailboxTestApp(t)
 	enq := func(kind, dedupe, coalesce string) *MailboxEnvelope {
@@ -175,16 +210,17 @@ func TestMailboxBackpressureNeverDropsImportant(t *testing.T) {
 	}
 }
 
-// 崩溃注入 1：入队后、投影落盘前崩溃——三旧件投影缺失，
-// 重启对账按信箱重放，不丢；二次对账不重复。
+// 崩溃注入 1：入队后、投影落盘前崩溃——投影缺失重启对账
+// 按信箱重放，主队列 note 本身就是待消费批不丢；二次对账
+// 不重复。消费轮 ack 后崩溃重放已汇报不重报。
 func TestMailboxCrashAfterEnqueueReplayProjections(t *testing.T) {
 	a, _ := mailboxTestApp(t)
 	a.recordInbox(InboxEntry{
 		Key: "subagent:10:31:t1", Kind: InboxDone, BotID: 1,
 		SessionID: 10, Turn: 31, ToolID: "t1", ChildSessionID: "child-1",
-		Title: "子任务「查仓库」完成", Detail: "结论首句",
+		Title: "子任务「查仓库」完成", Detail: "结论首句", NoMainNote: true,
 	})
-	a.appendPendingContext(a.Sessions[0], MailboxEnvelope{
+	a.enqueueMainNote(a.Sessions[0], MailboxEnvelope{
 		Kind:      MailboxSubagentDone,
 		DedupeKey: "subagent-note:10:31:t1",
 		Payload:   MailboxPayload{Conclusion: "结论首句", ReportRef: "child-1"},
@@ -199,32 +235,47 @@ func TestMailboxCrashAfterEnqueueReplayProjections(t *testing.T) {
 		t.Fatalf("收件箱投影应重放为待汇报一条: %+v", b.Inbox)
 	}
 	main := b.Sessions[0]
-	if len(main.PendingContext) != 1 || !strings.Contains(main.PendingContext[0], "结论全文") {
-		t.Fatalf("待注入投影应重放: %v", main.PendingContext)
+	if notes := pendingMainNoteTexts(b, main); len(notes) != 1 ||
+		!strings.Contains(notes[0], "结论全文") {
+		t.Fatalf("主队列待消费 note 应保留: %v", notes)
 	}
 	if len(main.Queue) != 1 || main.Queue[0] != "排队的问题" || len(main.UserSent) != 1 {
 		t.Fatalf("排队用户消息投影应重放回队列+气泡: queue=%v sent=%+v", main.Queue, main.UserSent)
 	}
 	// 二次对账不重复重放。
 	b.reconcileMailbox(&ReconcileReport{}, nil, 100)
-	if len(b.Inbox) != 1 || len(main.PendingContext) != 1 || len(main.Queue) != 1 {
-		t.Fatalf("二次对账不应重复: inbox=%d pending=%d queue=%d",
-			len(b.Inbox), len(main.PendingContext), len(main.Queue))
+	if len(b.Inbox) != 1 || len(pendingMainNoteTexts(b, main)) != 1 || len(main.Queue) != 1 {
+		t.Fatalf("二次对账不应重复: inbox=%d notes=%v queue=%d",
+			len(b.Inbox), pendingMainNoteTexts(b, main), len(main.Queue))
 	}
 
-	// 合并汇报 ack 后崩溃、投影缺失：重放为已汇报，不重报。
-	// 先排空重放的队列（主会话忙碌时合并汇报本就攒着）。
+	// idle 唤醒消费轮真汇报 ack 后崩溃、投影缺失：重放为
+	// 已汇报，不重报。先清重放队列（忙碌时本就攒着）。
 	main.Queue, main.QueueSentIDs = nil, nil
-	if n := b.FlushInbox(); n != 1 {
-		t.Fatalf("空闲应合并汇报一条，实际 %d", n)
+	b.Engine = &fakeSteerEngine{}
+	if n := b.WakeMailboxConsumers(); n != 1 {
+		t.Fatalf("空闲应开一轮消费轮，实际 %d", n)
+	}
+	if b.Inbox[0].Reported {
+		t.Fatal("消费轮未收尾前不应标记已汇报（ack 时机）")
+	}
+	turn := main.Messages[len(main.Messages)-1]
+	if pre := b.TakePreamble(main.ID); !strings.Contains(pre, "结论全文") {
+		t.Fatalf("消费轮 preamble 应 claim 待消费批: %q", pre)
+	}
+	b.BotTurnDone(1, turn.ID, "已核对汇报：查仓库完成。")
+	if !b.Inbox[0].Reported || len(mainNoteTexts(b, main)) != 0 {
+		t.Fatalf("消费轮收尾应 ack 并标记已汇报: %+v notes=%v",
+			b.Inbox[0], mainNoteTexts(b, main))
 	}
 	c := crashRestart(b, nil)
+	c.Engine = &fakeSteerEngine{}
 	c.reconcileMailbox(&ReconcileReport{}, nil, 100)
 	if len(c.Inbox) != 1 || !c.Inbox[0].Reported {
 		t.Fatalf("acked 投影缺失应重放为已汇报: %+v", c.Inbox)
 	}
-	if n := c.FlushInbox(); n != 0 {
-		t.Fatalf("已 ack 不应重复合并汇报，实际 %d 条", n)
+	if n := c.WakeMailboxConsumers(); n != 0 {
+		t.Fatalf("已 ack 不应重复开消费轮，实际 %d 轮", n)
 	}
 }
 
@@ -233,42 +284,38 @@ func TestMailboxCrashAfterEnqueueReplayProjections(t *testing.T) {
 func TestMailboxCrashAfterClaimRecovers(t *testing.T) {
 	a, now := mailboxTestApp(t)
 	main := a.Sessions[0]
-	a.appendPendingContext(main, MailboxEnvelope{
+	a.enqueueMainNote(main, MailboxEnvelope{
 		Kind: MailboxSubagentDone, DedupeKey: "subagent-note:10:31:t1",
 	}, "【完成汇报】note")
-	main.PendingPreamble = "preamble"
-	if pre := a.TakePreamble(10); pre == "" {
-		t.Fatal("TakePreamble 应取走")
+	// ①轮次边界 claim 待消费批拼 preamble。
+	if pre := a.claimMainBatchText(main); !strings.Contains(pre, "完成汇报") {
+		t.Fatalf("轮次边界应 claim 待消费批: %q", pre)
 	}
 	if st := a.MailboxStats(1); st.Claimed != 1 {
-		t.Fatalf("取走待注入应 claim 信封: %+v", st)
+		t.Fatalf("claim 待消费批应 claimed: %+v", st)
 	}
 
-	// 崩溃：投影只剩 Taken，发送结局未知。
-	b := crashRestart(a, func(b *App) {
-		b.Sessions[0].PendingContextTaken = []string{"【完成汇报】note"}
-	})
+	// 崩溃：claim 后 ack 前，发送结局未知。
+	b := crashRestart(a, nil)
 	b.reconcileMailbox(&ReconcileReport{}, nil, 100)
 	if st := b.MailboxStats(1); st.Pending != 1 || st.Claimed != 0 {
 		t.Fatalf("上一 boot claimed 应回收回 pending: %+v", st)
 	}
-	if len(b.Sessions[0].PendingContext) != 0 {
-		t.Fatalf("Taken 里已有 note，不应重复重放进待注入: %v", b.Sessions[0].PendingContext)
+	if notes := pendingMainNoteTexts(b, b.Sessions[0]); len(notes) != 1 {
+		t.Fatalf("回收后 note 应回 pending 重投不丢不重: %v", notes)
 	}
-	// 重启放回待注入后真注入并确认：ack 落定。
-	b.Sessions[0].PendingContext = b.Sessions[0].PendingContextTaken
-	b.Sessions[0].PendingContextTaken = nil
-	b.Sessions[0].PendingPreamble = "preamble"
+	// 重启后真消费并确认：ack 落定。
+	b.Sessions[0].PendingPreamble = b.claimMainBatchText(b.Sessions[0])
 	b.TakePreamble(10)
 	b.confirmInjection(b.Sessions[0])
 	if st := b.MailboxStats(1); st.Acked != 1 {
 		t.Fatalf("确认注入应 ack: %+v", st)
 	}
-	// 再崩溃重启：acked 不重注入。
+	// 再崩溃重启：acked 不重消费。
 	c := crashRestart(b, nil)
 	c.reconcileMailbox(&ReconcileReport{}, nil, 100)
-	if len(c.Sessions[0].PendingContext) != 0 {
-		t.Fatalf("acked 待注入不应重放: %v", c.Sessions[0].PendingContext)
+	if notes := mainNoteTexts(c, c.Sessions[0]); len(notes) != 0 {
+		t.Fatalf("acked note 不应重投: %v", notes)
 	}
 
 	// 同 boot claim 超时回收。
@@ -294,7 +341,7 @@ func TestMailboxCrashAfterClaimRecovers(t *testing.T) {
 }
 
 // 崩溃注入 3：run 日志有 subagent done、信箱无对应消息
-// （完成回送丢失）——合成补发收件箱+待注入，只补一次；
+// （完成回送丢失）——合成补发收件箱+主队列 note，只补一次；
 // 卡片已终态的历史轮次不补。
 func TestMailboxRunLogDoneSynthesize(t *testing.T) {
 	a, _ := mailboxTestApp(t)
@@ -319,22 +366,22 @@ func TestMailboxRunLogDoneSynthesize(t *testing.T) {
 	if len(b.Inbox) != 1 || b.Inbox[0].Key != "subagent:10:31:t1" {
 		t.Fatalf("应只合成补发丢失的 t1（t2 卡片已终态不补）: %+v", b.Inbox)
 	}
-	if len(b.Sessions[0].PendingContext) != 1 ||
-		!strings.Contains(b.Sessions[0].PendingContext[0], "对账补发") {
-		t.Fatalf("待注入应合成补发 note: %v", b.Sessions[0].PendingContext)
+	if notes := pendingMainNoteTexts(b, b.Sessions[0]); len(notes) != 1 ||
+		!strings.Contains(notes[0], "对账补发") {
+		t.Fatalf("应合成补发主队列 note: %v", notes)
 	}
 	// 二次对账 dedupe，不重复合成。
 	b.reconcileMailbox(&ReconcileReport{}, b.scanRunLogs(), 100)
-	if len(b.Inbox) != 1 || len(b.Sessions[0].PendingContext) != 1 {
-		t.Fatalf("合成补发不应重复: inbox=%d pending=%d",
-			len(b.Inbox), len(b.Sessions[0].PendingContext))
+	if len(b.Inbox) != 1 || len(pendingMainNoteTexts(b, b.Sessions[0])) != 1 {
+		t.Fatalf("合成补发不应重复: inbox=%d notes=%v",
+			len(b.Inbox), pendingMainNoteTexts(b, b.Sessions[0]))
 	}
 }
 
 // 已删会话：主队列信封标 dead 不复活，用户队列孤儿通知保留。
 func TestMailboxDeletedSessionDeadOrphanKept(t *testing.T) {
 	a, _ := mailboxTestApp(t)
-	a.appendPendingContext(a.Sessions[0], MailboxEnvelope{
+	a.enqueueMainNote(a.Sessions[0], MailboxEnvelope{
 		Kind: MailboxSubagentDone, DedupeKey: "subagent-note:10:31:t1",
 	}, "【完成汇报】note")
 	a.recordInbox(InboxEntry{
@@ -354,14 +401,16 @@ func TestMailboxDeletedSessionDeadOrphanKept(t *testing.T) {
 	if got := b.mailboxByDedupe(1, "inbox:subagent-orphan:1:31:t1"); got == nil || got.State == MailboxDead {
 		t.Fatalf("孤儿通知信封不应 dead: %+v", got)
 	}
-	// dead 不复活：同 dedupe 再回送不重复投影。
+	// dead 不复活：同 dedupe 再回送去重命中 dead，不重投。
 	s := &Session{ID: 10, BotID: 1}
 	b.Sessions = []*Session{s}
-	b.appendPendingContext(s, MailboxEnvelope{
+	env, deduped := b.enqueueMainNote(s, MailboxEnvelope{
 		Kind: MailboxSubagentDone, DedupeKey: "subagent-note:10:31:t1",
 	}, "【完成汇报】note")
-	if len(s.PendingContext) != 0 {
-		t.Fatalf("dead 信封不应复活重投: %v", s.PendingContext)
+	if !deduped || env == nil || env.State != MailboxDead ||
+		len(mainNoteTexts(b, s)) != 0 {
+		t.Fatalf("dead 信封不应复活重投: env=%+v deduped=%v notes=%v",
+			env, deduped, mainNoteTexts(b, s))
 	}
 }
 
@@ -406,7 +455,7 @@ func TestMailboxUserSentLifecycle(t *testing.T) {
 	}
 }
 
-// 信箱未激活（未 restore 的夹具）不写信箱，旧投影照常。
+// 信箱未激活（未 restore 的夹具）不写信箱，收件箱投影照常。
 func TestMailboxInactiveFixtureDoesNotWrite(t *testing.T) {
 	t.Cleanup(SetStatePath(filepath.Join(t.TempDir(), "state.json")))
 	a := &App{nextID: 10}

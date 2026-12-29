@@ -73,8 +73,7 @@ func TestAsyncCompletionMainProjection(t *testing.T) {
 	// 真渲染同样可见结论、无继续未完成按钮。
 	tt := hostui.NewTester(u.Root(), 1000, 900)
 	tt.Frame()
-	if !tt.HasText("已把 web-v3 拷贝到 /workspace/web-v3（229 文件），清单完全一致。") &&
-		!tt.HasText("后台任务汇报") {
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "已把 web-v3 拷贝到 /workspace/web-v3") {
 		t.Fatalf("渲染应含完成结论: %v", tt.Texts())
 	}
 	if tt.HasText("继续未完成") {

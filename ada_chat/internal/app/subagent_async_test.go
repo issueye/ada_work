@@ -1,7 +1,7 @@
 package app
 
 // 批3 桌面侧:异步派发释放会话后完成回送(卡片/收件箱/
-// 待注入/绑定排队触发)、steer 送达明示、路由五类判定与
+// 待消费/绑定排队触发)、steer 送达明示、路由五类判定与
 // 改道、孤儿完成记收件箱。
 
 import (
@@ -84,7 +84,7 @@ func asyncCard(id, desc string) *ToolCall {
 
 func TestAsyncCompletionDeliversInboxPendingAndBoundQueue(t *testing.T) {
 	eng := &fakeSteerEngine{}
-	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员"}}, ActiveID: 7}
+	a := activateMailbox(t, &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员", State: BotRunning}}, ActiveID: 7, nextID: 100})
 	card := asyncCard("call-1", "前端分析")
 	sess := &Session{ID: 7, BotID: 1, Kind: SessionKindMain,
 		Messages: []*Message{
@@ -105,7 +105,7 @@ func TestAsyncCompletionDeliversInboxPendingAndBoundQueue(t *testing.T) {
 		t.Fatal("绑定排队消息不应在完成前发送")
 	}
 
-	// 完成回送:卡片终态+收件箱+待注入结论+绑定触发。
+	// 完成回送:卡片终态+收件箱+待消费结论+绑定触发。
 	a.NoteAsyncSubagentProgress(1, 2, ToolEvent{ID: "call-1", Status: "running",
 		Details: `{"subagent":{"childSessionId":"child-1","agent":"explore","description":"前端分析","taskId":"T1","status":"ok","async":true,"final":true,"handle":"call-1","summary":"前端结论正文","steps":5,"toolCalls":4,"usage":{"inputTokens":100,"outputTokens":50},"transcript":[{"kind":"assistant","text":"前端结论正文"}]}}`})
 	if card.State != ToolDone || card.LiveSubagent ||
@@ -121,15 +121,12 @@ func TestAsyncCompletionDeliversInboxPendingAndBoundQueue(t *testing.T) {
 	if !foundInbox {
 		t.Fatalf("完成应记收件箱: %+v", a.Inbox)
 	}
-	pending := strings.Join(sess.PendingContext, "\n")
-	// 绑定消息已触发发送,待注入被本轮取走或仍在队列,二者
-	// 之一必须带结论;发送文本经引擎记录核对触发本身。
+	pending := strings.Join(mainNoteTexts(a, sess), "\n")
 	if len(eng.sent) != 1 || !strings.Contains(eng.sent[0], "基于结果写汇总") {
 		t.Fatalf("绑定排队消息应在完成时触发: sent=%v queue=%v", eng.sent, sess.Queue)
 	}
-	if !strings.Contains(pending, "前端结论正文") &&
-		!strings.Contains(strings.Join(sess.PendingContextTaken, "\n"), "前端结论正文") {
-		t.Fatalf("结论应进待注入上下文: pending=%q taken=%v", pending, sess.PendingContextTaken)
+	if !strings.Contains(pending, "前端结论正文") {
+		t.Fatalf("结论应进主队列待消费批: pending=%q", pending)
 	}
 }
 
@@ -578,7 +575,7 @@ func TestRobotTurnStepGate(t *testing.T) {
 
 // planWaitApp 造机器人主轮生成中+异步派发卡的夹具(计划
 // 回送三例共用):主轮消息 id=2 正在生成,卡片在其上。
-func planWaitApp(eng *fakeSteerEngine) (*App, *Session, *Message) {
+func planWaitApp(t *testing.T, eng *fakeSteerEngine) (*App, *Session, *Message) {
 	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员",
 		State: BotRunning}}, ActiveID: 7}
 	m := &Message{ID: 2, Role: RoleAssistant, Streaming: true,
@@ -588,7 +585,8 @@ func planWaitApp(eng *fakeSteerEngine) (*App, *Session, *Message) {
 			{ID: 1, Role: RoleUser, Text: "分析前端"}, m,
 		}}
 	a.Sessions = []*Session{sess}
-	return a, sess, m
+	a.nextID = 100
+	return activateMailbox(t, a), sess, m
 }
 
 func planProgress(transcript string) ToolEvent {
@@ -596,13 +594,13 @@ func planProgress(transcript string) ToolEvent {
 		Details: `{"subagent":{"childSessionId":"child-1","agent":"explore","description":"前端分析","taskId":"T1","status":"running","async":true,"handle":"call-1","transcript":[` + transcript + `]}}`}
 }
 
-// 计划真异步(主轮阻塞审计):派发登记即注入释放指令让
-// 主轮先回复已派发就结束本轮,不等计划;计划到达只进
-// 收件箱+待注入,不注入派发轮、不挂主轮。同卡只回送一次,
-// 释放指令每轮只注入一次。
+// 计划真异步+步边界注入:派发登记即注入释放指令让主轮
+// 先回复已派发,不等计划;计划在主轮运行中到达经
+// InsertContext 注入下一步并 ack,不挂主轮。同计划不重复
+// 注入,释放指令每轮只注入一次。
 func TestSubagentPlanAsyncReleaseAndInboxReturn(t *testing.T) {
 	eng := &fakeSteerEngine{}
-	a, sess, _ := planWaitApp(eng)
+	a, sess, _ := planWaitApp(t, eng)
 	// 首个进展无计划信号:只注入释放指令,不等计划。
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"tool","name":"read_file","status":"ok"}`))
@@ -611,67 +609,62 @@ func TestSubagentPlanAsyncReleaseAndInboxReturn(t *testing.T) {
 		!strings.Contains(eng.turnInjected[0], "不要等它的计划") {
 		t.Fatalf("派发登记应立即注入释放指令: %v", eng.turnInjected)
 	}
-	// 计划到达:不注入主轮,进收件箱+待注入。
+	// 计划到达:步边界注入下一步,ack 后条目已汇报。
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"assistant","text":"计划:先看路由与状态管理,再查构建配置;方向是定位首屏慢的根因。"}`))
-	if eng.turnInjectedCount() != 1 {
-		t.Fatalf("计划不应注入派发轮挂主轮: %v", eng.turnInjected)
+	if eng.turnInjectedCount() != 1 || len(eng.injected) != 1 ||
+		!strings.Contains(eng.injected[0], "先看路由与状态管理") ||
+		!strings.Contains(eng.injected[0], "不要重复派发") {
+		t.Fatalf("计划应步边界注入: turn=%v injected=%v", eng.turnInjected, eng.injected)
 	}
 	found := false
 	for _, e := range a.Inbox {
-		if e.Kind == InboxPlan && strings.Contains(e.Detail, "先看路由与状态管理") {
+		if e.Kind == InboxPlan && strings.Contains(e.Detail, "先看路由与状态管理") && e.Reported {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("计划应进收件箱异步回送: %+v", a.Inbox)
+		t.Fatalf("计划应进收件箱并随注入已汇报: %+v", a.Inbox)
 	}
-	if pending := strings.Join(sess.PendingContext, "\n"); !strings.Contains(pending, "先看路由与状态管理") ||
-		!strings.Contains(pending, "不要重复派发") {
-		t.Fatalf("计划应进待注入上下文: %q", pending)
+	if len(mainNoteTexts(a, sess)) != 0 {
+		t.Fatalf("计划注入 ack 后不应留待消费 note: %v", mainNoteTexts(a, sess))
 	}
-	// 后续进展不重复回送、不重复注入释放指令。
+	// 后续同计划不重复注入、不重复释放。
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"assistant","text":"计划:先看路由与状态管理,再查构建配置;方向是定位首屏慢的根因。"},{"kind":"assistant","text":"进展更新"}`))
-	if eng.turnInjectedCount() != 1 || len(sess.PendingContext) != 1 {
-		t.Fatalf("同卡计划/释放只一次: injected=%v pending=%v", eng.turnInjected, sess.PendingContext)
+	if eng.turnInjectedCount() != 1 || len(eng.injected) != 1 {
+		t.Fatalf("同卡计划/释放只一次: turn=%v injected=%v", eng.turnInjected, eng.injected)
 	}
 }
 
-// 主轮已结束时计划进收件箱+待注入,空闲合并汇报成计划
-// 更新落主会话;AGENT 轮不走计划回送。派发轮收尾不把
-// 计划条目标已汇报(汇报时计划还没到、没覆盖它)。
+// 主轮已结束时计划进收件箱+主队列待消费,计划 alone 不
+// 单独开消费轮;AGENT 轮不走计划回送。
 func TestSubagentPlanAfterMainTurnEndedGoesPending(t *testing.T) {
 	eng := &fakeSteerEngine{}
-	a, sess, m := planWaitApp(eng)
+	a, sess, m := planWaitApp(t, eng)
 	m.Streaming = false
 	a.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"assistant","text":"计划:先盘点接口,再逐个核对。"}`))
 	if eng.turnInjectedCount() != 0 {
 		t.Fatalf("主轮已结束不应注入: %v", eng.turnInjected)
 	}
-	pending := strings.Join(sess.PendingContext, "\n")
+	pending := strings.Join(pendingMainNoteTexts(a, sess), "\n")
 	if !strings.Contains(pending, "先盘点接口") ||
-		!strings.Contains(pending, "下一轮") {
-		t.Fatalf("计划应进待注入上下文: %q", pending)
+		!strings.Contains(pending, "不要重复派发") {
+		t.Fatalf("计划应进主队列待消费: %q", pending)
 	}
-	// 空闲合并汇报:计划更新落主会话对话。
-	digest := ""
-	for _, msg := range sess.Messages {
-		digest += msg.Text + "\n"
+	if len(consumeMessages(sess)) != 0 {
+		t.Fatal("计划 alone 不应单独开消费轮")
 	}
-	if !strings.Contains(digest, "先盘点接口") {
-		t.Fatalf("空闲时计划应合并汇报落主会话: %q", digest)
-	}
-	// AGENT 轮:主轮自己执行,不回送不待注入。
+	// AGENT 轮:主轮自己执行,不回送不待消费。
 	eng2 := &fakeSteerEngine{}
-	a2, sess2, m2 := planWaitApp(eng2)
+	a2, sess2, m2 := planWaitApp(t, eng2)
 	m2.ExecMode = ExecModeAgent
 	a2.NoteAsyncSubagentProgress(1, 2, planProgress(
 		`{"kind":"assistant","text":"计划:自己干。"}`))
-	if eng2.turnInjectedCount() != 0 || len(sess2.PendingContext) != 0 || len(a2.Inbox) != 0 {
+	if eng2.turnInjectedCount() != 0 || len(mainNoteTexts(a2, sess2)) != 0 || len(a2.Inbox) != 0 {
 		t.Fatalf("AGENT 轮不应走计划回送: injected=%v pending=%v inbox=%v",
-			eng2.turnInjected, sess2.PendingContext, a2.Inbox)
+			eng2.turnInjected, mainNoteTexts(a2, sess2), a2.Inbox)
 	}
 }
 
@@ -705,9 +698,10 @@ func TestSubagentPlanOfSignals(t *testing.T) {
 // 代理并明示;只读工具不触发。
 func TestTakeoverCancelsSameTurnSubagent(t *testing.T) {
 	eng := &fakeSteerEngine{}
-	a := &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员"}}}
+	a := activateMailbox(t, &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员", State: BotRunning}}, nextID: 100})
 	card := asyncCard("call-1", "克隆 go_dao")
 	sess := &Session{ID: 7, BotID: 1, Kind: SessionKindMain}
+	a.Sessions = []*Session{sess}
 	m := &Message{ID: 2, Role: RoleAssistant, ExecMode: ExecModeRobot, Streaming: true,
 		Tools: []*ToolCall{card}}
 	a.maybeCancelTakenOverSubagents(sess, m, &ToolCall{Name: "read_file"})
@@ -721,8 +715,8 @@ func TestTakeoverCancelsSameTurnSubagent(t *testing.T) {
 	if note := a.SubagentSteerNote(7, "call-1"); !strings.Contains(note, "接管") {
 		t.Fatalf("取消应明示: %q", note)
 	}
-	if pending := strings.Join(sess.PendingContext, "\n"); !strings.Contains(pending, "接管清理") {
-		t.Fatalf("应进待注入上下文: %q", pending)
+	if pending := strings.Join(mainNoteTexts(a, sess), "\n"); !strings.Contains(pending, "接管清理") {
+		t.Fatalf("应进主队列待消费: %q", pending)
 	}
 }
 

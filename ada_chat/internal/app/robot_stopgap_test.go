@@ -6,14 +6,15 @@ import (
 	"time"
 )
 
-// 网关(移动端)轮次 preamble 与桌面同口径:契约/验证/待注入都在,
-// 发送失败回滚注入标记,待注入上下文放回下一轮。
+// 网关(移动端)轮次 preamble 与桌面同口径:契约/验证/待消费批都在,
+// 发送失败回滚注入标记,主队列 note release 回下一轮。
 func TestGatewayTurnPreambleAlignedAndRollback(t *testing.T) {
 	a := modesApp()
+	activateMailbox(t, a)
 	a.normalizeSessionKinds()
 	main := a.MainSession(1)
 	main.ExecMode = ExecModeRobot
-	main.PendingContext = []string{"【旁聊结论带回】用方案 B"}
+	a.enqueueMainNote(main, MailboxEnvelope{Kind: MailboxSystemNotice}, "【旁聊结论带回】用方案 B")
 	turn := a.BeginGatewayTurn(main.ID, "修托盘退出残留")
 	if turn <= 0 {
 		t.Fatal("网关轮次应建好")
@@ -23,45 +24,52 @@ func TestGatewayTurnPreambleAlignedAndRollback(t *testing.T) {
 			t.Fatalf("网关 preamble 缺 %q: %s", want, main.PendingPreamble)
 		}
 	}
-	if pre := a.TakePreamble(main.ID); pre == "" || len(main.PendingContext) != 0 {
-		t.Fatal("TakePreamble 应取走 preamble 并暂存待注入")
+	if pre := a.TakePreamble(main.ID); pre == "" || len(pendingMainNoteTexts(a, main)) != 0 {
+		t.Fatal("TakePreamble 应取走 preamble，待消费批应已 claim")
 	}
 	a.BotTurnFailed(1, turn, "移动端请求失败: 连接断")
-	if len(main.PendingContext) != 1 || !strings.Contains(main.PendingContext[0], "方案 B") {
-		t.Fatalf("发送失败待注入应放回: %+v", main.PendingContext)
+	if notes := pendingMainNoteTexts(a, main); len(notes) != 1 || !strings.Contains(notes[0], "方案 B") {
+		t.Fatalf("发送失败主队列 note 应 release 放回: %v", notes)
 	}
 }
 
-// 注入标记只在发送成功后落:暂存哈希确认前不算已注入,失败清暂存。
+// 注入标记与主队列 ack 只在发送成功后落:preamble 未取走
+// 不 ack，取走且正常收尾 ack，失败 release 回 pending。
 func TestInjectionMarkOnlyAfterSendSuccess(t *testing.T) {
-	a := &App{memStaged: map[int]string{7: "hash1"}}
-	s := &Session{ID: 7, PendingPreamble: "pre", PendingContext: []string{"结论"}}
-	// 没取走就确认(停止太快):不落标记,待注入保留。
+	a := &App{Bots: []*Bot{{ID: 1, Name: "机器人"}}, memStaged: map[int]string{7: "hash1"}}
+	activateMailbox(t, a)
+	s := &Session{ID: 7, BotID: 1, Kind: SessionKindMain, PendingPreamble: "pre"}
+	a.Sessions = []*Session{s}
+	a.enqueueMainNote(s, MailboxEnvelope{Kind: MailboxSystemNotice}, "结论")
+	// 没取走就确认(停止太快):不落标记，claim 批 release 保留。
+	if pre := a.claimMainBatchText(s); !strings.Contains(pre, "结论") {
+		t.Fatalf("轮次边界应 claim 待消费批: %q", pre)
+	}
 	a.confirmInjection(s)
 	if _, ok := a.memInjected[7]; ok {
 		t.Fatal("preamble 未取走不应落记忆注入标记")
 	}
-	if len(s.PendingContext) != 1 {
-		t.Fatal("未取走的待注入应保留")
+	if notes := pendingMainNoteTexts(a, s); len(notes) != 1 {
+		t.Fatalf("未取走的待消费批应 release 保留: %v", notes)
 	}
-	// 取走后成功:落标记,待注入丢弃。
+	// 取走后成功:落标记并 ack，不再待消费。
 	a.memStaged[7] = "hash1"
-	a.TakePreamble(7)
-	// TakePreamble 按 SessionByID 找会话,这里直接模拟取走状态。
-	s.preambleTaken = true
-	s.PendingContextTaken = s.PendingContext
-	s.PendingContext = nil
-	a.confirmInjection(s)
-	if a.memInjected[7] != "hash1" || len(s.PendingContextTaken) != 0 {
-		t.Fatalf("发送成功应落标记并丢弃待注入: injected=%v taken=%v", a.memInjected, s.PendingContextTaken)
+	s.PendingPreamble = a.claimMainBatchText(s)
+	if pre := a.TakePreamble(7); pre == "" {
+		t.Fatal("TakePreamble 应取走")
 	}
-	// 取走后失败:清暂存,待注入放回。
+	a.confirmInjection(s)
+	if a.memInjected[7] != "hash1" || len(mainNoteTexts(a, s)) != 0 {
+		t.Fatalf("发送成功应落标记并 ack 待消费批: injected=%v notes=%v", a.memInjected, mainNoteTexts(a, s))
+	}
+	// 取走后失败:清暂存并 release 回 pending。
 	a.memStaged[7] = "hash2"
-	s.preambleTaken = true
-	s.PendingContextTaken = []string{"结论2"}
+	a.enqueueMainNote(s, MailboxEnvelope{Kind: MailboxSystemNotice}, "结论2")
+	s.PendingPreamble = a.claimMainBatchText(s)
+	_ = a.TakePreamble(7)
 	a.rollbackInjection(s)
-	if _, ok := a.memStaged[7]; ok || len(s.PendingContext) != 1 {
-		t.Fatalf("发送失败应清暂存并放回待注入: staged=%v pending=%v", a.memStaged, s.PendingContext)
+	if _, ok := a.memStaged[7]; ok || len(pendingMainNoteTexts(a, s)) != 1 {
+		t.Fatalf("发送失败应清暂存并 release: staged=%v notes=%v", a.memStaged, pendingMainNoteTexts(a, s))
 	}
 }
 

@@ -750,8 +750,11 @@ func (a *App) finishBotTask(botID, sessionID, turn int, text string, failed bool
 		a.recordBotTaskInbox(task)
 		a.persist()
 		a.publishBotTask(task.LeaderID, task.ID, task.BotID, task.Status, task.Title)
-		a.FlushInbox()
+		// origin 显式结果回送优先于 idle 消费轮：leader 空闲时
+		// 结果轮 preamble 轮次边界消费条目 note，忙时注入/排队；
+		// 无 origin 或未送达时再由消费轮真汇报，不双开两轮。
 		a.notifyBotTask(task)
+		a.WakeMailboxConsumers()
 		a.dispatchAfterTaskReleased(botID)
 		return
 	}
@@ -917,8 +920,8 @@ func (a *App) cancelBotTask(actorID, taskID int, reason string, dispatch bool) (
 	a.recordBotTaskInbox(task)
 	a.persist()
 	a.publishBotTask(task.LeaderID, task.ID, task.BotID, task.Status, task.Title)
-	a.FlushInbox()
 	a.notifyBotTask(task)
+	a.WakeMailboxConsumers()
 	if dispatch {
 		a.dispatchAfterTaskReleased(task.BotID)
 	}
@@ -976,7 +979,7 @@ func (a *App) sweepBotTaskTimeouts(now time.Time) {
 		return
 	}
 	a.persist()
-	a.FlushInbox()
+	a.WakeMailboxConsumers()
 	for botID := range bots {
 		a.dispatchAfterTaskReleased(botID)
 	}

@@ -1167,7 +1167,7 @@ func (g *rpcLinkGateway) promptSession(ctx context.Context, params json.RawMessa
 		return nil, rpcLinkInvalid("消息不能为空或会话不存在")
 	}
 	g.setSessionTurn(d.BotID, rpcID, turn)
-	// preamble 与桌面发送同口径:编排/记忆/待注入/机器人契约由
+	// preamble 与桌面发送同口径:编排/记忆/待消费/机器人契约由
 	// BeginGatewayTurn 拼好,这里取走拼到 prompt 前。发送失败时
 	// BotTurnFailed 会回滚注入标记,下一轮重注入。
 	promptText := req.Text

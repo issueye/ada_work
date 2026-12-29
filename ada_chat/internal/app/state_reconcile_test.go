@@ -516,6 +516,7 @@ func TestCrashMatrixCompact(t *testing.T) {
 		path := filepath.Join(dir, "state.json")
 		withStatePath(t, path)
 		a, s, _ := compactFixture(t)
+		a.Prefs.HomeRoot = filepath.Join(dir, HomeDirName)
 		a.persist()
 		card, err := a.RunCompactCommand(1)
 		if err != nil {

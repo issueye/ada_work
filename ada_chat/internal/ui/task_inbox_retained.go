@@ -128,7 +128,7 @@ func (br *inboxBridge) view(u *UI) {
 		s.Width(s.Fill), s.Height(s.Fill),
 	).Children(func() {
 		ui.Text("只报计划确认、关键产出、阻塞、需拍板、完成与失败，不报普通工具流水。"+
-			"主会话忙碌时攒着合并，空闲时一条合并汇报落主会话；没有新结果不通知。").
+			"主会话忙碌时攒着，空闲时开一轮消费轮真核对真汇报；没有新结果不通知。").
 			Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 		br.controls(u)

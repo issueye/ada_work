@@ -1,7 +1,7 @@
 # 状态所有权定版与崩溃对账（重构 2）
 
 桌面宿主有五类持久状态。重构 2 把「谁是真相、谁可重建」定版，
-统一信箱批 1 再补传输真相一类、批 2 用户发送入队先行，
+统一信箱批 1 再补传输真相一类、批 2 用户发送入队先行、批 3 子代理事件入队与 idle 消费轮，
 并在启动时跨存储对账：崩溃在任一写入点，重启后不静默丢数据、
 不复活已删数据、修复明示。实现在 `internal/app/state_reconcile.go`
 （对账）、`run_log.go`（控制面日志）、`state.go`（投影）、
@@ -11,7 +11,7 @@
 
 | 状态 | 位置 | 所有权 | 崩溃后 |
 |---|---|---|---|
-| **统一信箱** | 家目录 `bots/<id>/mailbox.jsonl` | **传输真相**：一条消息（用户发送/子代理计划·完成·失败/steer/续聊/停止/需拍板与答复/系统通知）受理了没有、送达了没有，以信箱为准；逻辑按去向分主会话/子会话/用户三队列，物理一条 append-only 日志。结论全文不进信封（只留首句+`reportRef` 指回子会话卡片） | 入队 fsync 才受理、状态迁移 append 事件不改写旧行、半行容忍；`InboxEntry`/`PendingContext`/`UserSent` 是信封投影，崩溃后按信箱重放（见下） |
+| **统一信箱** | 家目录 `bots/<id>/mailbox.jsonl` | **传输真相**：一条消息（用户发送/子代理计划·完成·失败/steer/续聊/停止/需拍板与答复/系统通知）受理了没有、送达了没有，以信箱为准；逻辑按去向分主会话/子会话/用户三队列，物理一条 append-only 日志。结论全文不进信封（只留首句+`reportRef` 指回子会话卡片） | 入队 fsync 才受理、状态迁移 append 事件不改写旧行、半行容忍；`InboxEntry`/`UserSent` 是信封投影，主队列信封本身是待消费批（`PendingContext` 投影批 3 整删），崩溃后按信箱重放/回收（见下） |
 | **run 日志** | 家目录 `bots/<id>/runs/session-<会话 id>.jsonl` | **控制面真相**：一轮的开始/模式/契约、契约修订（`brief/amended`，批 G）、checkpoint、工具副作用完成（幂等键）、审批/提问决定、产物、汇报快照、结局 | append-only、每条 fsync、半行容忍；对账以它为准修复投影 |
 | **state.json** | 配置目录 `ada_chat/state.json`（+`.bak`） | **投影**：机器人/会话/消息/汇报/任务/收件箱的展示快照，整份原子写（tmp+fsync+rename+目录 fsync） | 可按 run 日志修复；主文件损坏回退 `.bak` 再对账补齐备份之后轮次；`nextId` 是 id 高水位永不回退 |
 | **workbench** | 家目录 `data/tasks/session-<id>/{plan,notes,errors,deliverable}.md` | **可丢弃重建**的工作记忆：plan 快照与 deliverable 宿主核对段可按契约+plan+汇报重建；notes/errors 是模型过程笔记，真相只在文件本身 | 整目录被删可重建宿主段；notes/errors 只能重建空壳并明示笔记已丢；已有模型内容永不覆盖 |
@@ -93,23 +93,24 @@
   用户/完成/失败/计划/需拍板/通知）点开明细，未消费可撤
   回、dead 可重试（新信封旧 dead retire）/改道主会话。旧
   发送后落记录路径（recordUserSent）与 fallbackRouteSend
-  已整删。批 3/4 再换 per-queue 串行消费者与消费时寻址。
+  已整删。批 4 再换 per-queue 串行消费者与消费时寻址。
 - **信箱对账**（批 1，`mailbox_reconcile.go`，随
   reconcileState 在 run 对账后跑）：claimed 未 ack 回收回
   pending 重投（上一 boot 立即回收、同 boot 超时回收，
   dedupeKey 幂等不重报）；信封在而投影缺失逐件重放
-  （收件箱条目 acked 重放为已汇报不重复合并汇报、待注入
-  note 补回、排队用户消息补回队列+气泡，已变真气泡的 ack
-  收尾不重发）；run 日志有 subagent 终态而信箱无对应消息
-  且卡片不在/仍 running（完成回送丢失）合成补发收件箱+
-  待注入，卡片已终态的历史轮次不补、墓碑不复活；已删
+  （收件箱条目 acked 重放为已汇报不重复开消费轮、主队列
+  待消费 note 本身保留不重放投影、排队用户消息补回队列+
+  气泡，已变真气泡的 ack 收尾不重发）；run 日志有
+  subagent 终态而信箱无对应消息且卡片不在/仍 running
+  （完成回送丢失）合成补发收件箱+主队列 note，卡片已
+  终态的历史轮次不补、墓碑不复活；已删
   会话的主/子队列信封标 dead，用户队列孤儿通知保留，
   机器人已删其信箱全部标 dead。消费语义 at-least-once +
   dedupeKey 入队去重；优先级道用户/需拍板 > 完成/失败 >
   计划/进度，道内 FIFO，进度 coalesce 只留最新、超限丢
   最旧计数（`MailboxStats`），用户/完成/需拍板永不丢；
   插件沿用收件箱既有配额。信箱随 restore 激活，未恢复
-  的 App 不写信箱；写失败退化旧投影不阻断（不硬闸不停轮）。
+  的 App 不写信箱；写失败不阻断（不硬闸不停轮）。
 - **id 高水位**：越过全部日志 id（孤儿/已删都算），id 永不
   复用、不与旧轮次撞号。
 
@@ -159,3 +160,24 @@ state.json 回滚到崩溃前版本）后重启断言：
   markRunInterrupted 立即挂恢复，不等重启。
 - 真实 Windows 断电/强杀、真实窗口 toast 与恢复横幅手感
   未在本批验证（无头测试模拟的是文件层崩溃点）。
+
+- **子代理事件与三档获取**（批 3，`mailbox_consume.go`）：
+  subagent plan/done/failed 写信箱，plan coalesce 只留最新，
+  done/failed 永不丢且 dedupeKey 入队去重，载荷带结论首句+
+  核对摘要+`reportRef` 指回全文。主代理①轮次边界 claim
+  主队列待消费批拼 preamble，preamble 被取走且发送成功收尾
+  才 ack，失败/未取走 release；②运行中用户插话与子代理
+  计划经 `InsertContext` 步边界注入，注入成功 ack、失败
+  release；③主会话 idle 且有完成/失败/需拍板/阻塞类消息时
+  宿主开消费轮真读真核对真汇报，取代旧 `FlushInbox` 拼假
+  assistant 消息（旧口径「完成不自动开新轮」被 idle 消费轮
+  取代，这是批 3 设计意图）。计划/产出/成本/插件里程碑不
+  单独唤醒，只搭车消费轮或轮次边界；无新结果不唤醒。合并
+  窗口/静默时段/通知关闭沿用收件箱 Prefs，频率上限沿用
+  总线 auto 开轮限额（每机器人/宿主每分钟），超限只攒不丢。
+  消费轮纪律：核对/汇报/下一步，不重做、不重复派发、需拍板
+  不代替用户决定；弱模型靠纪律+合并窗口，不硬闸不停轮。
+  `PendingContext`/`PendingContextTaken` 字段与平行逻辑整删，
+  存量 state 旧字段兼容读入后迁入信箱（与已有信封按文本
+  多重集去重），新 state 不再写旧字段；徽标/已读投影保持
+  （已汇报不等于已读）。

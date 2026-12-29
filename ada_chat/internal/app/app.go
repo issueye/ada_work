@@ -108,6 +108,10 @@ type Message struct {
 	// Compact 非空表示这是「摘要（压缩当前会话）」的摘要消息：
 	// 生成中/已压缩/失败状态与撤销原文快照都在里面（见 commands.go）。
 	Compact *CompactInfo `json:"compact,omitempty"`
+	// ConsumeTurn 标记信箱消费轮（批 3 idle 唤醒真汇报）：
+	// 它是宿主开的核对汇报轮，不是用户推进的新一轮，不
+	// supersede 派发轮统一继续入口（失败续派入口保留）。
+	ConsumeTurn bool `json:"consumeTurn,omitempty"`
 	// Usage 是本轮用量快照（agent-loop 本轮累计，含子任务用量）：
 	// 汇报成本/按模型汇总/后台弹窗只认它，不读会话最近一轮用量，
 	// 旧轮次回看不会串上下一轮的数字。旧消息为空，成本段不编造。
@@ -186,15 +190,12 @@ type Session struct {
 	// ExecMode 是本会话的对话模式:robot 机器人 / agent AGENT;空表示
 	// 继承机器人默认(DefaultExecMode),再空按会话类型默认。
 	ExecMode string `json:"execMode,omitempty"`
-	// PendingContext 是待注入的上下文(旁聊结论带回等):下一轮发送前
-	// 拼进模型上下文,发送成功才算注入(见 confirmInjection);落盘,
-	// 重启不丢。
-	PendingContext []string `json:"pendingContext,omitempty"`
-	// PendingContextTaken 是已随本轮 preamble 取走、等发送结局的
-	// 待注入上下文:本轮成功才丢弃,失败放回 PendingContext 下一轮
-	// 重注入,不静默丢。落盘,重启恢复时放回队列(见
-	// normalizeSessionKinds)。
-	PendingContextTaken []string `json:"pendingContextTaken,omitempty"`
+	// 待注入上下文批 3 整删 PendingContext 投影字段:主队列
+	// 信封本身就是待消费批(见 mailbox_consume.go),不再有
+	// 平行落盘字段。legacyPendingContext/Taken 只兼容读入
+	// 存量 state 的旧字段,恢复时迁入信箱后清空,不再写出。
+	legacyPendingContext      []string `json:"-"`
+	legacyPendingContextTaken []string `json:"-"`
 	// preambleTaken 记本轮 preamble 是否已被发送路径取走:取走前
 	// 失败/停止不算注入,记忆哈希不落标记。瞬时状态不落盘。
 	preambleTaken bool `json:"-"`
@@ -223,6 +224,25 @@ type Session struct {
 	// 上下文替换（摘要压缩/撤销压缩），不是进程丢失：ClearAgentDerived
 	// 据此保住 plan，只清用量。落盘，重启后首轮重建仍生效。
 	PreserveTodoOnRebuild bool `json:"preserveTodoOnRebuild,omitempty"`
+}
+
+// UnmarshalJSON 兼容读入存量 state 的旧 pendingContext/
+// pendingContextTaken(批 3 整删投影字段):旧值进瞬时
+// legacy 字段,恢复归一时迁入信箱主队列(见
+// migrateLegacyPendingContext),新 state 不再写旧字段。
+func (s *Session) UnmarshalJSON(data []byte) error {
+	type sessionAlias Session
+	aux := struct {
+		*sessionAlias
+		LegacyPendingContext      []string `json:"pendingContext,omitempty"`
+		LegacyPendingContextTaken []string `json:"pendingContextTaken,omitempty"`
+	}{sessionAlias: (*sessionAlias)(s)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	s.legacyPendingContext = aux.LegacyPendingContext
+	s.legacyPendingContextTaken = aux.LegacyPendingContextTaken
+	return nil
 }
 
 // Prefs 是用户在设置里保存的偏好。它同时写进本机配置文件。
@@ -307,11 +327,11 @@ type Prefs struct {
 	// 默认 150000,负数关闭。只提示不阻断发送。
 	ContextHintTokens int `json:"contextHintTokens,omitempty"`
 	// InboxNotifyOff 关闭后台任务收件箱的主动通知（批 C）：关闭后
-	// 里程碑仍记录进收件箱，只是不自动合并汇报、不弹 toast。
+	// 里程碑仍记录进收件箱，只是不自动开消费轮汇报、不弹 toast。
 	InboxNotifyOff bool `json:"inboxNotifyOff,omitempty"`
-	// InboxMergeMinutes 是两次合并汇报的最小间隔（分钟）；窗口内的
-	// 新结果攒到窗口结束再合并成一条。0 表示不额外延迟，只靠主
-	// 会话忙碌合并。
+	// InboxMergeMinutes 是两次消费轮汇报的最小间隔（分钟，批 3
+	// 合并窗口）；窗口内的新结果攒到窗口结束再开消费轮合并
+	// 汇报。0 表示不额外延迟，只靠主会话忙碌合并与频率上限。
 	InboxMergeMinutes int `json:"inboxMergeMinutes,omitempty"`
 	// InboxQuiet 是静默时段，形如 "22-8"（22:00 到次日 08:00）；
 	// 时段内不自动汇报，条目攒着结束后合并成一条。空表示未设置。
@@ -666,7 +686,7 @@ type App struct {
 	// Notices 是待展示的单向通知（toast）；展示后由界面丢弃。
 	Notices []Notice
 	// Inbox 是后台任务收件箱（批 C，见 task_inbox.go）：里程碑条目
-	// 持久化进 state.json，按 Key 去重，空闲时合并汇报到主会话。
+	// 持久化进 state.json，按 Key 去重，空闲时消费轮真汇报。
 	Inbox []*InboxEntry
 	// subagentSteerNotes 是 steer/stop 送达状态明示(批3,
 	// 瞬时不落盘):键 会话id/卡片id,面板/抽屉据此展示
@@ -806,6 +826,21 @@ type App struct {
 	mailboxBoot  string
 	mailbox      map[int]*mailboxBox
 	mailboxTaken map[int][]string
+	// mailboxConsumeKeys 记每会话消费轮 claim 的待汇报条目
+	// Key（批 3）：轮次正常收尾标记已汇报，失败保持待汇报。
+	// mailboxConsumeAttempts/Host/Last 是消费轮频率上限与
+	// 合并窗口锚点（总线 auto 限额口径），mailboxWaking 防
+	// 消费轮收尾嵌套唤醒自激。只在内存，重启清零。
+	mailboxConsumeKeys     map[int][]string
+	mailboxConsumeAttempts map[int][]time.Time
+	mailboxConsumeHost     []time.Time
+	mailboxConsumeLast     map[int]time.Time
+	mailboxWaking          bool
+	// subagentPlanHash 记每卡最近一次回送的计划哈希（批 3
+	// plan coalesce 只留最新）：同计划进度快照不重复入队/
+	// 注入，计划真变化才新一封 coalesce 旧 pending。只在
+	// 内存，重启后靠信箱 dedupeKey 去重。
+	subagentPlanHash map[string]string
 	// mailboxDirectRead 记直发轮 turn→信封 id（批 2）：轮
 	// 次收尾标 routeNote 已读，只在内存，崩溃只丢已读标记。
 	mailboxDirectRead map[int]string
@@ -1045,7 +1080,7 @@ func (a *App) SelectSession(id int) {
 		if s.ID == id {
 			s.Unread = 0
 			if s.IsMainSession() {
-				// 合并汇报就在眼前：已汇报条目清未读;待汇报的
+				// 消费轮汇报就在眼前：已汇报条目清未读;待汇报的
 				// 还没收敛进主会话,徽标保留到汇报真出现。
 				for _, e := range a.Inbox {
 					if e != nil && e.BotID == s.BotID && e.Reported {
@@ -1209,7 +1244,7 @@ var robotTurnBackgroundSteps = 3
 // 发,不自己执行长任务;派发后子代理先给出计划和方向,主
 // 轮据此回复用户)。挂在 sendToBot:桌面/排队排空/重新
 // 生成同口径,不进 preamble 注册表(三路径 preamble 逐字
-// 一致口径不动),也不占待注入上下文的确认/回滚语义;
+// 一致口径不动),也不占待消费批的确认/回滚语义;
 // 网关(移动端)轮次不经 sendToBot,是已知边界。计划异步
 // 回送机制(释放指令/收件箱计划更新)见 subagent_async.go。
 const robotDispatchDiscipline = "【主会话快速派发纪律】机器人模式主轮只做任务管理与派发,不自己执行长任务:" +
@@ -1258,7 +1293,7 @@ func (a *App) armRobotTurnBackgroundAfter(s *Session, m *Message, after time.Dur
 // 掐死它,异步子代理派发也只有模型调 subagent async=true
 // 一条路,宿主不能代派新子代理。最接近的真实现是超阈值后
 // 向当前轮注入转后台指令:剩余工作异步派发、简短说明后结
-// 束本轮释放会话,完成结论经既有收件箱/PendingContext 回
+// 束本轮释放会话,完成结论经信箱主队列/消费轮回
 // 送。释放取决于模型下一步照做;正在跑的单个长工具调用要
 // 等它返回、下一步组上下文时才读到注入。注入失败(引擎不
 // 支持带轮注入等)发通知明示本轮仍在前台,不冒充已转后台。
@@ -2816,7 +2851,7 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 				})
 			}
 		}
-		a.FlushInbox()
+		a.WakeMailboxConsumers()
 		// 步数软闸:机器人主轮自己跑太多步还没派发/释放,
 		// 注入转派发提醒(不硬停,见 maybeBackgroundRobotTurn)。
 		a.maybeBackgroundRobotTurnBySteps(s, m)
@@ -2862,7 +2897,7 @@ func (a *App) BotApproval(botID, turn int, ap Approval) {
 		a.recordRunDecision(botID, turn, "等待审批："+strings.TrimSpace(ap.Op+" "+ap.Target))
 		a.recordDecisionInbox(botID, turn, "decision:approval:"+ap.ID,
 			"需拍板：等待审批", strings.TrimSpace(ap.Op+" "+ap.Target))
-		a.FlushInbox()
+		a.WakeMailboxConsumers()
 	})
 }
 

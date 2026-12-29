@@ -180,14 +180,10 @@ func (a *App) normalizeSessionKinds() {
 			// 机器人默认带成 robot 的一并归一,之后固定。
 			s.ExecMode = ExecModeAgent
 		}
-		if len(s.PendingContextTaken) > 0 {
-			// 上一进程取走了待注入上下文却没等到发送结局就退出:
-			// 放回队列下一轮重注入,不静默丢;claimed 信封一并
-			// release 回 pending（批 1）。
-			a.mailboxReleaseTakenOnRestore(s)
-			s.PendingContext = append(s.PendingContextTaken, s.PendingContext...)
-			s.PendingContextTaken = nil
-		}
+		// 存量旧 pendingContext/Taken 迁入信箱主队列(批 3
+		// 整删投影字段):claimed 未 ack 信封由对账回收回
+		// pending 重投,不静默丢、不重复注入。
+		a.migrateLegacyPendingContext(s)
 		for _, m := range s.Messages {
 			if m != nil {
 				m.ExecMode = NormalizeExecMode(m.ExecMode)
@@ -446,8 +442,8 @@ func sideConclusion(s *Session) string {
 }
 
 // BringSideConclusionToMain 把旁聊结论带回主会话：主会话正在生成时注入
-// 当前回合；空闲时记为待注入上下文，下一轮发送前拼进模型上下文，
-// 同时在主会话留一条可见记录。返回主会话。
+// 当前回合；空闲时入队主队列 note，下一轮轮次边界 claim 拼进
+// 模型上下文，同时在主会话留一条可见记录。返回主会话。
 func (a *App) BringSideConclusionToMain(sideID int) (*Session, error) {
 	side := a.SessionByID(sideID)
 	if side == nil {
@@ -468,7 +464,7 @@ func (a *App) BringSideConclusionToMain(sideID int) (*Session, error) {
 		a.persist()
 		return main, nil
 	}
-	a.appendPendingContext(main, MailboxEnvelope{
+	a.enqueueMainNote(main, MailboxEnvelope{
 		Kind: MailboxSystemNotice,
 		From: MailboxParty{Kind: "main", BotID: side.BotID, SessionID: side.ID, Label: side.Title},
 	}, summary)
@@ -483,12 +479,4 @@ func (a *App) BringSideConclusionToMain(sideID int) (*Session, error) {
 	}
 	a.persist()
 	return main, nil
-}
-
-// pendingContextText 把待注入上下文拼成发送前 preamble 的一段。
-func (s *Session) pendingContextText() string {
-	if s == nil || len(s.PendingContext) == 0 {
-		return ""
-	}
-	return strings.Join(s.PendingContext, "\n\n")
 }

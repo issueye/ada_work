@@ -37,8 +37,7 @@ func compactFixture(t *testing.T) (*App, *Session, *compactEngine) {
 	s := &Session{
 		ID: 1, BotID: 1, Title: "分析 ada_kaki", Kind: SessionKindMain,
 		ExecMode: ExecModeRobot, Updated: now, RPCSessionID: "rpc-old",
-		Usage:          &Usage{InputTokens: 900000},
-		PendingContext: []string{"旁聊带回：用方案 B"},
+		Usage: &Usage{InputTokens: 900000},
 		Todo: &Todo{Steps: []TodoStep{
 			{Content: "迁移 mygo", Status: "completed", Evidence: "go test 全绿", BriefRefs: []string{"A1"}},
 			{Content: "真机验证", Status: "in_progress", Acceptance: "Windows 实测通过", BriefRefs: []string{"A2"}},
@@ -63,11 +62,14 @@ func compactFixture(t *testing.T) (*App, *Session, *compactEngine) {
 		ActiveID: 1,
 		Sessions: []*Session{s},
 	}
+	activateMailbox(t, a)
+	a.enqueueMainNote(s, MailboxEnvelope{Kind: MailboxSystemNotice},
+		"旁聊带回：用方案 B")
 	return a, s, eng
 }
 
 // 摘要是当前会话压缩：不新开旁聊，生成成功前原文不动，成功后
-// 摘要+最近消息，plan/契约状态/待注入不丢，agent 会话作废重建。
+// 摘要+最近消息，plan/契约状态/待消费批不丢，agent 会话作废重建。
 func TestRunCompactCommandCurrentSession(t *testing.T) {
 	a, s, eng := compactFixture(t)
 	card, err := a.RunCompactCommand(1)
@@ -96,8 +98,8 @@ func TestRunCompactCommandCurrentSession(t *testing.T) {
 	if strings.Contains(eng.sent[0], "最近问题甲") {
 		t.Fatalf("最近保留段不应进摘要请求：%q", eng.sent[0])
 	}
-	if len(s.PendingContext) != 1 {
-		t.Fatalf("待注入上下文不应被摘要轮吃掉：%v", s.PendingContext)
+	if notes := pendingMainNoteTexts(a, s); len(notes) != 1 {
+		t.Fatalf("待消费批不应被摘要轮 claim 吃掉：%v", notes)
 	}
 
 	a.BotTurnDone(1, card.ID, "目标：升级 mygo。进展：迁移完成、缓存已修。未完成：真机验。")
@@ -110,8 +112,8 @@ func TestRunCompactCommandCurrentSession(t *testing.T) {
 	if len(card.Compact.Original) != 4 || card.Compact.Original[0].Text != "升级 mygo 到 beta.16" {
 		t.Fatalf("原文快照应可查看/撤销：%+v", card.Compact.Original)
 	}
-	if s.Todo == nil || len(s.Todo.Steps) != 2 || len(s.PendingContext) != 1 {
-		t.Fatalf("plan/待注入不应丢：todo=%+v pending=%v", s.Todo, s.PendingContext)
+	if s.Todo == nil || len(s.Todo.Steps) != 2 || len(pendingMainNoteTexts(a, s)) != 1 {
+		t.Fatalf("plan/待消费批不应丢：todo=%+v notes=%v", s.Todo, pendingMainNoteTexts(a, s))
 	}
 	if s.RPCSessionID != "" || s.Usage != nil || !s.PreserveTodoOnRebuild {
 		t.Fatalf("agent 会话应作废且保 plan 重建：rpc=%q usage=%v preserve=%v",

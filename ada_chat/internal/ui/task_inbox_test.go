@@ -15,32 +15,35 @@ import (
 func TestTaskInboxUI(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
-	a := &app.App{
-		Bots: []*app.Bot{
-			{ID: 1, Name: "leader", Workspace: t.TempDir(), Icon: "bot", Color: "#5e6ad2"},
-			{ID: 2, Name: "成员", Workspace: t.TempDir(), Icon: "bot", Color: "#62626a"},
-		},
-		ActiveID: 10,
-		Sessions: []*app.Session{
-			{ID: 10, BotID: 1, Title: "主会话", Kind: app.SessionKindMain,
-				ExecMode: app.ExecModeRobot, Updated: now},
-			{ID: 30, BotID: 2, Title: "任务会话", TaskID: 99, Updated: now,
-				Messages: []*app.Message{{ID: 31, Role: app.RoleAssistant, At: now,
-					Tools: []*app.ToolCall{{ID: "t1", Name: "subagent", State: app.ToolDone,
-						Details: `{"subagent":{"childSessionId":"child-1","agent":"explore","description":"仓库结构","status":"ok","transcript":[{"kind":"text","text":"结构结论"}]}}`}}}}},
-		},
-		Tasks: []*app.BotTask{{ID: 99, LeaderID: 1, BotID: 2, SessionID: 30,
-			Title: "查仓库", Status: app.BotTaskDone}},
-		Inbox: []*app.InboxEntry{
-			{ID: 1, Key: "subagent:30:31:t1", Kind: app.InboxDone, BotID: 1,
-				SessionID: 30, Turn: 31, TaskID: 99, LeaderID: 1, ToolID: "t1",
-				ChildSessionID: "child-1", Title: "子任务「仓库结构」完成",
-				Detail: "子会话 child-1", At: now},
-			{ID: 2, Key: "decision:ask:q1", Kind: app.InboxDecision, BotID: 1,
-				Title: "需拍板：等待回答", Detail: "用哪个方案?", At: now, Reported: true},
-		},
+	// New() 走 restore 激活信箱(批 3 消费轮 claim/ack 前提),
+	// 再覆写夹具字段;字面量 App 信箱未激活不会开消费轮。
+	a := app.New()
+	a.Prefs.HomeRoot = t.TempDir()
+	a.Engine = &contextEngine{}
+	a.Bots = []*app.Bot{
+		{ID: 1, Name: "leader", Workspace: t.TempDir(), Icon: "bot", Color: "#5e6ad2", State: app.BotRunning},
+		{ID: 2, Name: "成员", Workspace: t.TempDir(), Icon: "bot", Color: "#62626a", State: app.BotRunning},
 	}
-	// 通知先关着:条目待汇报状态才看得见,打开后应立即收敛。
+	a.ActiveID = 10
+	a.Sessions = []*app.Session{
+		{ID: 10, BotID: 1, Title: "主会话", Kind: app.SessionKindMain,
+			ExecMode: app.ExecModeRobot, Updated: now},
+		{ID: 30, BotID: 2, Title: "任务会话", TaskID: 99, Updated: now,
+			Messages: []*app.Message{{ID: 31, Role: app.RoleAssistant, At: now,
+				Tools: []*app.ToolCall{{ID: "t1", Name: "subagent", State: app.ToolDone,
+					Details: `{"subagent":{"childSessionId":"child-1","agent":"explore","description":"仓库结构","status":"ok","transcript":[{"kind":"text","text":"结构结论"}]}}`}}}}},
+	}
+	a.Tasks = []*app.BotTask{{ID: 99, LeaderID: 1, BotID: 2, SessionID: 30,
+		Title: "查仓库", Status: app.BotTaskDone}}
+	a.Inbox = []*app.InboxEntry{
+		{ID: 1, Key: "subagent:30:31:t1", Kind: app.InboxDone, BotID: 1,
+			SessionID: 30, Turn: 31, TaskID: 99, LeaderID: 1, ToolID: "t1",
+			ChildSessionID: "child-1", Title: "子任务「仓库结构」完成",
+			Detail: "子会话 child-1", At: now},
+		{ID: 2, Key: "decision:ask:q1", Kind: app.InboxDecision, BotID: 1,
+			Title: "需拍板：等待回答", Detail: "用哪个方案?", At: now, Reported: true},
+	}
+	// 通知先关着:条目待汇报状态才看得见,打开后应立即开消费轮。
 	a.Prefs.InboxNotifyOff = true
 	u := New(a)
 
@@ -85,7 +88,7 @@ func TestTaskInboxUI(t *testing.T) {
 		t.Fatalf("打开收件箱后未读应清零,实际 %d", a.InboxUnread())
 	}
 
-	// 通知开关:关→开后攒着的条目立即收敛一条合并汇报到主会话。
+	// 通知开关:关→开后攒着的条目立即开消费轮真汇报。
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	if err := tt.Click("任务"); err != nil {
@@ -107,12 +110,15 @@ func TestTaskInboxUI(t *testing.T) {
 	main := a.MainSession(1)
 	found := false
 	for _, m := range main.Messages {
-		if strings.Contains(m.Text, "【后台任务汇报】") {
+		if m.Ack == "后台结果已到，正在核对汇报。" && m.Streaming {
 			found = true
 		}
+		if strings.Contains(m.Text, "【后台任务汇报】") {
+			t.Fatalf("打开通知不应拼假 assistant 汇报: %q", m.Text)
+		}
 	}
-	if !found || a.InboxPending() != 0 {
-		t.Fatalf("打开通知后应收敛汇报: found=%v pending=%d", found, a.InboxPending())
+	if !found || a.InboxPending() != 1 {
+		t.Fatalf("打开通知后应开消费轮且收尾前仍待汇报: found=%v pending=%d", found, a.InboxPending())
 	}
 
 	// 定位子会话:先关收件箱再开任务弹窗(深度 1,不切会话)。

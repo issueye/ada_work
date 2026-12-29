@@ -95,7 +95,7 @@ func (a *App) BotQuestion(botID, turn int, q Question) {
 			a.recordRunDecision(botID, turn, "等待回答："+q.Items[0].Question)
 			a.recordDecisionInbox(botID, turn, "decision:ask:"+q.ID,
 				"需拍板：等待回答", q.Items[0].Question)
-			a.FlushInbox()
+			a.WakeMailboxConsumers()
 		}
 	})
 }

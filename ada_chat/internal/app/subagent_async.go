@@ -6,22 +6,24 @@ package app
 // 运行,卡片 LiveSubagent=true 在父轮结束后继续跟踪;进度与
 // 完成回送(final details)经 NoteAsyncSubagentProgress 落卡,
 // 不复活已收尾轮次的其它更新。完成时:卡片终态+收件箱里程碑
-// (合并汇报到主会话)+父会话 PendingContext 结论(下一轮
-// preamble 带给模型,发送确认/回滚走既有注入机制)+绑定的
-// 排队消息触发。成本口径:异步用量归卡片/收件箱,不计派发轮。
+// +父会话主队列完成 note(结论首句+核对摘要+reportRef 引
+// 全文,dedupe 入队去重永不丢;轮次边界 claim 拼 preamble
+// 或 idle 消费轮真汇报,ack/release 见 mailbox_consume.go)
+// +绑定的排队消息触发。成本口径:异步用量归卡片/收件箱,
+// 不计派发轮。
 //
 // 计划回送(Jessica 口径:主轮只管任务管理与派发,不挂在
 // 计划等待上):派发登记即注入释放指令——主轮先回复已派发
-// 就结束本轮,不等计划、不编造计划。子代理首个计划信号
-// (首段发言或 plan_set)到达时异步回送:收件箱计划条目
-// (主会话空闲时合并汇报成一条计划更新落对话,忙时攒着)
-// + 待注入上下文(下一轮模型据此同步方向,不重复派发)。
-// 不再有 45s 同步等待/超时明示注入:计划迟到只是迟到,
-// 主轮与新消息都不被它挂住。只认机器人模式主会话轮次;
-// AGENT 轮主轮自己执行,不走此机制。
+// 就结束本轮,不等计划、不编造计划。子代理计划信号(首段
+// 发言或 plan_set)到达/变化时异步回送:收件箱计划条目+
+// 主队列计划 note(coalesce 只留最新);主会话运行中步边界
+// 注入下一步同步方向,空闲时轮次边界消费,计划不单独唤醒
+// 开轮。不再有 45s 同步等待/超时明示注入:计划迟到只是
+// 迟到,主轮与新消息都不被它挂住。只认机器人模式主会话
+// 轮次;AGENT 轮主轮自己执行,不走此机制。
 //
 // 派发失败不下场(同口径):机器人主轮派发失败(工具结果
-// 失败/异步终态失败)时宿主注入/待注入明示——修正参数
+// 失败/异步终态失败)时宿主注入/待消费明示——修正参数
 // 重试、换档案重派或明示失败汇报,不许主轮自己跑工具
 // 补位执行长任务;AGENT 模式口径不变。
 //
@@ -36,6 +38,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // BotSteerEngine 是 steer/stop 的可选引擎扩展:按句柄(派发
@@ -246,9 +249,9 @@ func (a *App) deliverSteerSubagent(sessionID, turn int, toolID, text string) (st
 		route = "发给子代理「" + subagentLabel(card) + "」·已排入"
 	}
 	a.appendCardTranscript(card, "user", "【补充/纠正 · "+note+"】\n"+text)
-	// 编排者下一轮也要知道用户纠偏过:进待注入上下文,
+	// 编排者下一轮也要知道用户纠偏过:入队主队列 note,
 	// 与完成结论同一通道,不另开一轮。
-	a.appendPendingContext(sess, MailboxEnvelope{
+	a.enqueueMainNote(sess, MailboxEnvelope{
 		Kind: MailboxSteer,
 		From: MailboxParty{Kind: "user", BotID: sess.BotID, SessionID: sess.ID,
 			Turn: turn, ToolID: toolID, ChildSessionID: child},
@@ -314,7 +317,7 @@ func (a *App) appendCardTranscript(card *ToolCall, kind, body string) {
 // NoteAsyncSubagentProgress 落一条异步子代理进度/完成回送。
 // 只认已有 async 卡片:父会话已删/卡片不存在时完成仍记收件箱
 // (孤儿不静默丢),不复活会话。final 时收尾卡片、记收件箱、
-// 结论进父会话待注入、触发绑定排队消息。
+// 结论入队父会话主队列 note、触发绑定排队消息/idle 消费轮。
 func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 	a.apply(func() {
 		m, s := a.botTurn(botID, turn)
@@ -347,7 +350,7 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 					Title:          "子任务「" + Clip(title, 80) + "」" + inboxVerbOfStatus(d.Subagent.Status) + "(原会话已删)",
 					Detail:         conclusionHead(firstNonEmptyStr(d.Subagent.StageConclusion, d.Subagent.Error, d.Subagent.Summary), 280),
 				})
-				a.FlushInbox()
+				a.WakeMailboxConsumers()
 			}
 			return
 		}
@@ -405,12 +408,13 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 		// 派发卡状态随完成收敛父轮汇报:委派 plan 步标完成
 		// (结论作 evidence)、重建汇报清待办/继续入口、结论
 		// 更新为完成结论,不留「异步运行中+继续未完成」过期
-		// 状态与合并汇报重复报(真机截图 T8)。
+		// 状态与消费轮汇报重复报(真机截图 T8)。
 		a.convergeAsyncFinalReport(s, m, card, summary)
 		a.recordSubagentInbox(s, m, card)
-		// 结论回送父会话:下一轮 preamble 带给模型(发送确认/
-		// 回滚走 PendingContext 既有机制),用户侧合并汇报走
-		// 收件箱。失败也回送,明示状态不假成功。
+		// 结论回送父会话主队列:轮次边界 preamble 或 idle
+		// 消费轮带给模型核对汇报(ack/release 见批 3 三档
+		// 获取),用户侧条目走收件箱。失败也回送,明示状态
+		// 不假成功。
 		note := subagentCompletionNote(m, card, d, summary)
 		if card.State == ToolFailed && robotMainTurn(s, m) {
 			// 派发/子任务失败不下场:下一轮先重试/换档案/
@@ -421,15 +425,15 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 			note += fmt.Sprintf("\n(用量 输入 %d · 输出 %d token,归子代理不计派发轮)",
 				u.InputTokens, u.OutputTokens)
 		}
-		// 完成回送先入信箱再投影待注入（批 1）：dedupe 认
-		// 会话/轮次/卡片，重复终态不重复注入；结论全文正本
-		// 在子会话卡片，信封 Conclusion 只留首句、ReportRef
-		// 指回子会话。
+		// 完成回送入队主队列（批 3）：dedupe 认会话/轮次/
+		// 卡片，重复终态不重复消费，done/failed 永不丢；
+		// 载荷结论首句+核对摘要，结论全文在 note 本体与
+		// 子会话卡片，ReportRef 指回子会话不截断丢信息。
 		noteKind := MailboxSubagentDone
 		if card.State == ToolFailed {
 			noteKind = MailboxSubagentFailed
 		}
-		a.appendPendingContext(s, MailboxEnvelope{
+		a.enqueueMainNote(s, MailboxEnvelope{
 			Kind: noteKind,
 			From: MailboxParty{Kind: "subagent", BotID: s.BotID, SessionID: s.ID,
 				Turn: m.ID, ToolID: card.ID, ChildSessionID: subagentChildID(card),
@@ -445,11 +449,13 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 			s.Unread++
 		}
 		a.persist()
-		a.FlushInbox()
-		// 依赖结果的排队消息:绑定目标已终态,触发发送。
+		// 依赖结果的排队消息优先:绑定目标已终态触发发送,
+		// 该轮 preamble 轮次边界消费完成 note;没有绑定发送
+		// 时 idle 唤醒消费轮真汇报。两者不并发开两轮。
 		if eng := a.Engine; eng != nil && !s.Running() {
 			a.drainQueue(s, eng)
 		}
+		a.WakeMailboxConsumers()
 	})
 }
 
@@ -545,7 +551,7 @@ func briefItemText(m *Message, ref string) string {
 // convergeAsyncFinalReport 在异步子代理终态回送时收敛父轮
 // 汇报与 plan:派发轮汇报是在子代理运行中拼的(结论「已
 // 派出…异步运行中」、待办挂委派步、继续入口挂未完成),
-// 完成后不收敛就会与合并汇报/任务弹窗的已完成状态打架,
+// 完成后不收敛就会与消费轮汇报/任务弹窗的已完成状态打架,
 // 状态报两处且过期一处不清。成功时:认领委派 plan 步
 // (步内容含子任务名/taskId,或 briefRefs 与卡片关联)
 // 标 completed+结论 evidence,重建汇报后清掉正文抽取的
@@ -833,7 +839,7 @@ func (a *App) SubagentParentOf(childSessionID string) (botID, turn, sessionID in
 
 // asyncSubagentPreamble 是 preamble 段:本会话后台子代理
 // 现状(运行中清单),防模型重复派发/误以为已完成。已完成
-// 结论走 PendingContext 回送,不在此重复。
+// 结论走主队列 note 回送,不在此重复。
 func (a *App) asyncSubagentPreamble(s *Session) string {
 	if s == nil {
 		return ""
@@ -865,7 +871,7 @@ func (a *App) asyncSubagentPreamble(s *Session) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return "【后台子代理】以下子任务已异步派发、尚未完成,不要重复派发同一任务,也不要宣称其已完成;完成结论会经收件箱/下一轮上下文回送:\n" +
+	return "【后台子代理】以下子任务已异步派发、尚未完成,不要重复派发同一任务,也不要宣称其已完成;完成结论会经信箱消费轮/下一轮上下文回送:\n" +
 		strings.Join(lines, "\n")
 }
 
@@ -904,14 +910,13 @@ func (s *Session) subagentTaskDone(key string) bool {
 }
 
 // dispatchFailureGuidance 是派发失败不下场的统一口径:
-// 注入/待注入/工具结果文案同源,机器人模式专用。
+// 注入/待消费/工具结果文案同源,机器人模式专用。
 const dispatchFailureGuidance = "派发失败不要自己下场补位执行长任务:先按失败原因修正参数重试派发,或换档案重派;" +
 	"仍派不出去就向用户明示派发失败与原因、结束本轮等用户决定,不要在主轮长跑探索/执行占着会话。"
 
 // 计划回送状态(见 App.subagentPlanState)。
 const (
 	subagentPlanReleased = iota + 1 // 已注入释放指令(每轮一次)
-	subagentPlanReturned            // 计划已异步回送(每卡一次)
 )
 
 func subagentPlanKey(sessionID, turn int, toolID string) string {
@@ -930,7 +935,7 @@ func robotMainTurn(s *Session, m *Message) bool {
 // 派发就结束本轮,计划异步回送,不许原地等计划——旧口径
 // 等 45s 计划回送才收尾,期间新消息只能 steer/排队,主轮
 // 被计划等待挂住。注入失败(引擎不支持带轮注入/主轮刚
-// 结束)不重试不待注入:派发纪律与工具结果文案同口径
+// 结束)不重试不待消费:派发纪律与工具结果文案同口径
 // 兜底,迟到的释放指令进下一轮反而误导。
 func (a *App) noteAsyncDispatchRelease(s *Session, m *Message, card *ToolCall) {
 	if a == nil || card == nil || !robotMainTurn(s, m) || !m.Streaming {
@@ -947,7 +952,7 @@ func (a *App) noteAsyncDispatchRelease(s *Session, m *Message, card *ToolCall) {
 	text := "【已派发·释放主轮】子代理「" + subagentLabel(card) +
 		"」已异步派发后台运行。不要等它的计划和方向:若还要并行派发其它子任务先派完," +
 		"然后用一两句向用户说明已派发(任务与预期产出)就结束本轮释放会话,不编造计划;" +
-		"计划到达后宿主异步回送(收件箱计划更新+下一轮上下文),完成结论经收件箱/下一轮上下文回送。" +
+		"计划到达后宿主异步回送(运行中注入下一步/下一轮上下文),完成结论经信箱消费轮/下一轮上下文回送。" +
 		"不要自己执行该任务,也不要等它完成。"
 	_ = a.InsertContextForTurn(s.ID, m.ID, text, "已派发", "dispatch-release:"+card.ID)
 }
@@ -955,7 +960,7 @@ func (a *App) noteAsyncDispatchRelease(s *Session, m *Message, card *ToolCall) {
 // noteSubagentDispatchFailure 在机器人主轮派发失败时注入
 // 不下场指令(每卡一次):工具结果失败只报原因,模型容易
 // 顺手自己跑工具补位把主轮占成长任务;宿主明示重试/换
-// 档案/明示失败三条路。注入失败落待注入下一轮,不静默。
+// 档案/明示失败三条路。注入失败入队主队列下一轮,不静默。
 func (a *App) noteSubagentDispatchFailure(s *Session, m *Message, card *ToolCall) {
 	if a == nil || card == nil || !robotMainTurn(s, m) {
 		return
@@ -976,7 +981,7 @@ func (a *App) noteSubagentDispatchFailure(s *Session, m *Message, card *ToolCall
 			return
 		}
 	}
-	a.appendPendingContext(s, MailboxEnvelope{
+	a.enqueueMainNote(s, MailboxEnvelope{
 		Kind:      MailboxSystemNotice,
 		Coords:    MailboxCoords{Turn: m.ID, ToolID: card.ID},
 		DedupeKey: fmt.Sprintf("dispatch-fail-note:%d:%d:%s", s.ID, m.ID, card.ID),
@@ -1045,62 +1050,98 @@ func planStepsText(args string) string {
 	return strings.Join(lines, "\n")
 }
 
-// maybeReturnSubagentPlan 在子代理首个计划信号到达时异步
-// 回送(每卡一次):收件箱计划条目让用户在主会话空闲时
-// 看到计划更新(忙时合并攒着,不打断当前轮),待注入上下
-// 文让下一轮模型据此同步方向。不注入派发轮——主轮已先
-// 回复已派发并释放,计划不挂主轮、不追开新轮。
+// maybeReturnSubagentPlan 在子代理计划信号到达/变化时异步
+// 回送(批 3 plan coalesce 只留最新):同计划进度快照按哈希
+// 去重不重复入队,计划真变化才新一封 note 并 coalesce 旧
+// pending、收件箱条目就地更新为最新计划。获取分档:主会话
+// 运行中经②步边界注入下一步(ack 随注入确认,不挂主轮等
+// 计划,主轮该释放仍释放);空闲时 note 留主队列待①轮次
+// 边界消费,计划本身不触发③idle 唤醒开轮。
 func (a *App) maybeReturnSubagentPlan(s *Session, m *Message,
 	card *ToolCall, d subagentCardDetails) {
 	if a == nil || card == nil || !robotMainTurn(s, m) {
 		return
 	}
-	key := subagentPlanKey(s.ID, m.ID, card.ID)
-	if a.subagentPlanState[key] == subagentPlanReturned {
-		return
-	}
-	// 落盘去重:计划回送状态只在内存,重启后同一计划会再
-	// 回送一遍进 PendingContext;收件箱条目已落盘,据它判
-	// 已回送,不重复注入。
-	inboxKey := fmt.Sprintf("subagent-plan:%d:%d:%s", s.ID, m.ID, card.ID)
-	for _, e := range a.Inbox {
-		if e != nil && e.Key == inboxKey {
-			if a.subagentPlanState == nil {
-				a.subagentPlanState = map[string]int{}
-			}
-			a.subagentPlanState[key] = subagentPlanReturned
-			return
-		}
-	}
 	plan, ok := subagentPlanOf(d)
 	if !ok {
 		return
 	}
-	if a.subagentPlanState == nil {
-		a.subagentPlanState = map[string]int{}
+	key := subagentPlanKey(s.ID, m.ID, card.ID)
+	hash := inboxKeyHash(plan)
+	if a.subagentPlanHash[key] == hash {
+		return // 同计划快照不重复回送
 	}
-	a.subagentPlanState[key] = subagentPlanReturned
+	inboxKey := fmt.Sprintf("subagent-plan:%d:%d:%s", s.ID, m.ID, card.ID)
+	noteDedupe := "main-note:" + inboxKey + ":" + hash
+	// 落盘去重:重启后同一计划 note 已在信箱(pending/claimed/
+	// acked/dead)即已回送,不重复注入/汇报。
+	if a.mailboxByDedupe(s.BotID, noteDedupe) != nil {
+		if a.subagentPlanHash == nil {
+			a.subagentPlanHash = map[string]string{}
+		}
+		a.subagentPlanHash[key] = hash
+		return
+	}
+	if a.subagentPlanHash == nil {
+		a.subagentPlanHash = map[string]string{}
+	}
+	a.subagentPlanHash[key] = hash
 	label := subagentLabel(card)
-	a.recordInbox(InboxEntry{
-		Key:   inboxKey,
-		Kind:  InboxPlan,
-		BotID: a.inboxOwnerBot(s), SessionID: s.ID, Turn: m.ID,
-		ToolID: card.ID, ChildSessionID: subagentChildID(card),
-		Title:  "子代理「" + label + "」计划/方向已回送",
-		Detail: plan,
-	})
-	a.appendPendingContext(s, MailboxEnvelope{
+	// 收件箱条目:首个计划新建,后续变化就地更新最新计划
+	// (已汇报的重新待汇报,新方向用户还没看到),用户队列
+	// 信封 coalesce 只留最新。
+	var entry *InboxEntry
+	for _, e := range a.Inbox {
+		if e != nil && e.Key == inboxKey {
+			entry = e
+			break
+		}
+	}
+	if entry == nil {
+		a.recordInbox(InboxEntry{
+			Key:   inboxKey,
+			Kind:  InboxPlan,
+			BotID: a.inboxOwnerBot(s), SessionID: s.ID, Turn: m.ID,
+			ToolID: card.ID, ChildSessionID: subagentChildID(card),
+			Title:      "子代理「" + label + "」计划/方向已回送",
+			Detail:     plan,
+			NoMainNote: true,
+		})
+		for _, e := range a.Inbox {
+			if e != nil && e.Key == inboxKey {
+				entry = e
+				break
+			}
+		}
+	} else {
+		entry.Title = "子代理「" + label + "」计划/方向已更新"
+		entry.Detail = Clip(plan, 300)
+		entry.At = a.now()
+		entry.Reported = false
+		entry.ReportedAt = time.Time{}
+		entry.Read = false
+		if id := a.mailboxForInboxEntryUpdate(entry, hash); id != "" {
+			entry.MailboxID = id
+		}
+		a.persist()
+	}
+	text := "【子代理「" + label + "」计划/方向】\n" + plan +
+		"\n(计划已异步回送并记收件箱;据此向用户同步方向,不要重复派发同一任务,也不要自己执行。)"
+	env, _ := a.enqueueMainNote(s, MailboxEnvelope{
 		Kind: MailboxSubagentPlan,
 		From: MailboxParty{Kind: "subagent", BotID: s.BotID, SessionID: s.ID,
 			Turn: m.ID, ToolID: card.ID, ChildSessionID: subagentChildID(card), Label: label},
 		Coords: MailboxCoords{Turn: m.ID, ToolID: card.ID,
 			ChildSessionID: subagentChildID(card), BriefRefs: d.Subagent.BriefRefs},
-		DedupeKey:   fmt.Sprintf("subagent-plan-note:%d:%d:%s", s.ID, m.ID, card.ID),
+		DedupeKey:   noteDedupe,
 		CoalesceKey: fmt.Sprintf("plan:%d:%s:main", s.ID, card.ID),
 		Payload:     MailboxPayload{Conclusion: Clip(plan, 280), ReportRef: subagentChildID(card)},
-	}, "【子代理「"+label+"」计划/方向】\n"+plan+
-		"\n(计划已异步回送并记收件箱;下一轮据此向用户同步方向,不要重复派发同一任务,也不要自己执行。)")
-	a.FlushInbox()
+	}, text)
+	// ②步边界注入:运行中注入下一步;空闲/注入失败留待
+	// ①轮次边界消费,计划不单独唤醒开轮。
+	if !a.injectPlanNoteStep(s, env, text) {
+		a.WakeMailboxConsumers()
+	}
 }
 
 // maybeCancelTakenOverSubagents 接管清理(派发修复批3):机器人
@@ -1156,7 +1197,7 @@ func (a *App) maybeCancelTakenOverSubagents(s *Session, m *Message, call *ToolCa
 					"),可能重复工作,请在任务弹窗手动停止。", "warning")
 		case stopped:
 			a.setSteerNote(s.ID, c.ID, "主轮接管执行,已自动取消该子代理避免重复工作")
-			a.appendPendingContext(s, MailboxEnvelope{
+			a.enqueueMainNote(s, MailboxEnvelope{
 				Kind:      MailboxStop,
 				Coords:    MailboxCoords{Turn: m.ID, ToolID: c.ID, ChildSessionID: subagentChildID(c)},
 				DedupeKey: fmt.Sprintf("takeover-stop:%d:%d:%s", s.ID, m.ID, c.ID),

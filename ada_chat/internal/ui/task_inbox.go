@@ -35,7 +35,7 @@ func (u *UI) inboxDialog(c *hostui.Context) {
 
 func (u *UI) saveInboxPrefs(c *hostui.Context) {
 	_ = u.App.SavePrefs()
-	u.App.FlushInbox() // 重新打开/结束静默后，攒着的立即收敛
+	u.App.WakeMailboxConsumers() // 重新打开/结束静默后，攒着的立即开消费轮
 	c.Invalidate()
 }
 

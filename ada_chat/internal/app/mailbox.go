@@ -15,9 +15,10 @@ package app
 //     事件、不改写旧行；
 //   - run 日志 = 执行真相：一轮跑到哪、子代理终态没有，以
 //     runs/ 日志为准；
-//   - state.json = 投影：InboxEntry / PendingContext /
-//     UserSent 三旧件都是信封的投影视图，崩溃后可按信箱
-//     重放（见 mailbox_reconcile.go），用户可见行为不变。
+//   - state.json = 投影：InboxEntry / UserSent 是信封的
+//     投影视图，崩溃后可按信箱重放（见 mailbox_reconcile.go）；
+//     PendingContext 投影批 3 整删，主队列信封本身就是
+//     待消费批（见 mailbox_consume.go 三档获取）。
 //
 // 消费语义：at-least-once + 幂等去重（dedupeKey 入队去重，
 // 同键只受理一次）；优先级道：用户/需拍板 > 完成/失败 >
@@ -75,7 +76,7 @@ const (
 
 // 逻辑队列（按去向分，物理同日志）。
 const (
-	MailboxQueueMain     = "main"     // 去主会话（待注入上下文等）
+	MailboxQueueMain     = "main"     // 去主会话（待消费 note 等）
 	MailboxQueueSubagent = "subagent" // 去子会话（steer/续聊）
 	MailboxQueueUser     = "user"     // 去用户（收件箱里程碑）
 )
@@ -116,7 +117,7 @@ type MailboxCoords struct {
 
 // MailboxPayload 是信封载荷。结论全文不进信封：Conclusion
 // 只留首句/摘要，ReportRef 指向正本（子会话 id/任务/卡片
-// 坐标，见 Coords）；Text 是消息本体（用户原话/待注入
+// 坐标，见 Coords）；Text 是消息本体（用户原话/待消费
 // note/里程碑标题），投影重放靠它。Proj 标投影种类
 // （inbox|pending|usersent，空=无投影的纯传输记录），对账
 // 据此重放对应旧件。LegacyKind/Route 是投影视图的旧字段
@@ -676,7 +677,7 @@ func (a *App) mailboxEnqueueQuiet(env MailboxEnvelope) (*MailboxEnvelope, bool) 
 }
 
 // mailboxTransitionMany 批量状态迁移：多条事件一次 write+
-// fsync（合并汇报 ack 一批条目时不逐条 fsync 卡 UI 线程）。
+// fsync（消费轮 ack 一批条目时不逐条 fsync 卡 UI 线程）。
 // 幂等口径同 mailboxTransition，返回实际迁移条数。
 func (a *App) mailboxTransitionMany(botID int, ids []string, typ, note string) int {
 	if botID <= 0 || len(ids) == 0 {
