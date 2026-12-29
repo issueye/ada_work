@@ -194,15 +194,19 @@ func (u *UI) prepareSessionPanels(c *hostui.Context, tk *theme.Tokens) {
 			snap.Run.LeaderID = leaderID
 			snap.Run.CollabTasks = len(u.App.BotTaskList(leaderID, "", 0))
 		}
-		if u.outputsUp {
+		if u.outputsUp || u.turnDetailUp {
+			// 轮次详情标题上下文(机器人 · 第 N 轮)与产出
+			// 弹窗同源折算,不另算一份轮次号。
 			outs := u.sessionOutputsOf(sess)
-			snap.Outputs = outs.All
-			snap.TurnOutputs = outs.TurnFiles
 			snap.OutputTurn = outs.Turn
-			snap.OutputEmptyBody, snap.OutputEmptyNext =
-				outputTurnEmptyText(outs.TurnMsg, outs.Turn)
 			if bot := u.botForSession(sess); bot != nil {
 				snap.OutputBotName = bot.Name
+			}
+			if u.outputsUp {
+				snap.Outputs = outs.All
+				snap.TurnOutputs = outs.TurnFiles
+				snap.OutputEmptyBody, snap.OutputEmptyNext =
+					outputTurnEmptyText(outs.TurnMsg, outs.Turn)
 			}
 		}
 	}

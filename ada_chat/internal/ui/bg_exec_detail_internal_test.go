@@ -346,8 +346,11 @@ func TestBgExecProcessTimeline(t *testing.T) {
 	tt.Frame()
 	dialogFrame(tt)
 	// 过程折叠行(400 宽默认收起)展开见三段+全量时间线。
-	if err := tt.Click("展开过程"); err != nil {
-		t.Fatal(err)
+	// 轮次详情弹窗宽档过程默认展开;窄档才有「展开过程」。
+	if _, ok := tt.Find("展开过程"); ok {
+		if err := tt.Click("展开过程"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
@@ -408,8 +411,11 @@ func TestBgExecProcessTimeline(t *testing.T) {
 	u.openTurnDetail(a.Sessions[0], plain)
 	tt.Frame()
 	dialogFrame(tt)
-	if err := tt.Click("展开过程"); err != nil {
-		t.Fatal(err)
+	// 轮次详情弹窗宽档过程默认展开;窄档才有「展开过程」。
+	if _, ok := tt.Find("展开过程"); ok {
+		if err := tt.Click("展开过程"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tt.Frame()
 	if err := tt.Click("全量过程筛选·思考"); err != nil {

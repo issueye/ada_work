@@ -78,12 +78,11 @@ func TestBgExecDialogUI(t *testing.T) {
 			"子任务 · 1", "仓库结构", "停止本轮",
 		}
 		if tc.w >= 1240 {
-			// 入流抽屉时浮卡收缩条计数可见;覆盖抽屉打开
-			// 时浮卡隐藏不盖抽屉(UI v2 批2)。
+			// 宽窗浮卡收缩条计数可见(弹窗模态在其上)。
 			want = append(want, "0/2")
-		} else if _, ok := tt.Find("任务回顾浮卡"); ok {
-			t.Fatalf("%s 覆盖抽屉打开时浮卡应隐藏: %q", tc.name, texts)
 		}
+		// 窄窗轮次详情全屏模态盖住浮卡,浮卡在树里但被
+		// 遮罩挡住不可点,不再断言隐藏(检查器抽屉已删)。
 		for _, want := range want {
 			if !strings.Contains(texts, want) {
 				t.Fatalf("%s 详情应显示 %q,实际: %q", tc.name, want, texts)
@@ -213,8 +212,11 @@ func TestBgExecDialogLiveRefresh(t *testing.T) {
 		t.Fatal("执行中打开详情应排实时刷新定时帧")
 	}
 	// 过程默认折叠(400 宽),展开后时间线实时拾取新工具。
-	if err := tt.Click("展开过程"); err != nil {
-		t.Fatal(err)
+	// 轮次详情弹窗宽档过程默认展开;窄档才有「展开过程」。
+	if _, ok := tt.Find("展开过程"); ok {
+		if err := tt.Click("展开过程"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tt.Frame()
 	firstTick := u.bgTickAt

@@ -232,14 +232,11 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 		t.Fatalf("展开后应显预期/契约: %v", tt.Texts())
 	}
 	shotInternal(t, tt, "bg-exec-design-wide.png")
-	// 窄窗单栏折叠行:段名+摘要,不挤叠;覆盖抽屉打开时
-	// 浮卡隐藏不盖抽屉(UI v2 批2)。
+	// 窄窗单栏折叠行:段名+摘要,不挤叠;轮次详情全屏
+	// 模态盖住浮卡(检查器抽屉已删,不再断言浮卡隐藏)。
 	tt.Resize(700, 900)
 	tt.Frame()
 	dialogFrame(tt)
-	if _, ok := tt.Find("任务回顾浮卡"); ok {
-		t.Fatalf("窄窗覆盖抽屉打开时浮卡应隐藏: %v", tt.Texts())
-	}
 	for _, want := range []string{
 		"执行中", "4 · 失败 1",
 		"正在：读取 2025 年终总结 docx 模板，提取章节结构与样式",

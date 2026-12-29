@@ -23,6 +23,9 @@ import (
 
 func (u *UI) openSkillAuditDialog() {
 	u.skillAuditConfirm = ""
+	// 能力弹窗内打开自检:先关能力弹窗,单开不排队不可见
+	// (弹窗深度 ≤1,检查器移除批后能力是模态弹窗)。
+	u.capsUp = false
 	u.skillAuditUp = true
 }
 

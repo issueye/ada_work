@@ -133,8 +133,8 @@ func TestTodoPanelCollapses(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	// 「任务」两处:侧栏入口+浮卡收缩标题条。
-	if n := countText(tt, "任务"); n != 2 {
+	// 「任务」三处:侧栏入口+header 任务入口+浮卡收缩标题条。
+	if n := countText(tt, "任务"); n != 3 {
 		t.Fatalf("收缩后应剩标题条: %v", tt.Texts())
 	}
 	if n := countText(tt, "跑测试"); n != 0 {

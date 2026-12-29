@@ -114,8 +114,11 @@ func TestRobotExecModeUI(t *testing.T) {
 	if err := tt.Click("展开改动"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("展开过程"); err != nil {
-		t.Fatal(err)
+	// 轮次详情弹窗宽档过程默认展开;窄档才有「展开过程」。
+	if _, ok := tt.Find("展开过程"); ok {
+		if err := tt.Click("展开过程"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
@@ -127,6 +130,11 @@ func TestRobotExecModeUI(t *testing.T) {
 			t.Fatalf("详情弹窗应显示 %q,实际: %q", want, texts)
 		}
 	}
+	// 回顾浮卡在对话区:先关轮次详情模态再点(深度 ≤1)。
+	if err := tt.Click("关闭轮次详情"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("展开回顾卡"); err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +151,10 @@ func TestRobotExecModeUI(t *testing.T) {
 			t.Fatalf("一级详情不应显示 %q,实际: %q", notWant, texts)
 		}
 	}
-	// 点展开契约核对:详情内展开逐项证据,不弹窗。抽屉较矮,
-	// 折叠行在卡外时先滚入。
+	// 点展开契约核对:重开轮次详情,详情内展开逐项证据。
+	openTurnDetailPanel(t, tt)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
 	if r, ok := tt.Find("展开契约核对"); ok && r.Y > 520 {
 		tt.Scroll(r.X+r.W/2, 400, 0, r.Y-420)
 		tt.Frame()
@@ -158,7 +168,7 @@ func TestRobotExecModeUI(t *testing.T) {
 		!strings.Contains(texts, "未核对 A1") {
 		t.Fatalf("展开后应显示逐项核对: %q", texts)
 	}
-	if err := tt.Click("关闭检查器"); err != nil {
+	if err := tt.Click("关闭轮次详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

@@ -39,7 +39,7 @@ func (br *sessionPanelBridge) panelHeadCtx(u *UI,
 		s.Gap(spaceMD), s.MinHeight(44),
 		s.Padding(style.Pad(spaceSM, spaceLG, spaceSM, space2XL)),
 		s.Width(s.Fill)).Children(func() {
-		ui.Text(title).Style(s.FontSize(15),
+		ui.Text(title).Style(s.FontSize(fontTitle),
 			s.FontWeight(s.Weight(600)), s.SingleLine(true),
 			s.NoShrink(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
@@ -218,7 +218,17 @@ func (br *sessionPanelBridge) turnDetailView(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
 		s.Justify(s.Start)).Children(func() {
-		br.panelHead(u, tk, "轮次详情", func() { u.turnDetailUp = false })
+		br.panelHeadCtx(u, tk, "轮次详情", func() string {
+			v := br.snapTracked()
+			ctx := v.OutputBotName
+			if v.OutputTurn > 0 {
+				if ctx != "" {
+					ctx += " · "
+				}
+				ctx += fmt.Sprintf("第 %d 轮", v.OutputTurn)
+			}
+			return ctx
+		}, func() { u.turnDetailUp = false })
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
 			s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(space2XL), s.Width(s.Fill),
