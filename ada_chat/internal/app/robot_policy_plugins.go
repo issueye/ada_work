@@ -192,9 +192,10 @@ type presetPlugins struct {
 	readable bool
 	enable   map[string]bool // nil 表示无白名单
 	disable  map[string]bool
-	// manifests 是 plugins 目录扫到的清单 id;scanned 为 false
-	// 表示目录不可扫(路径不存在等),此时不凭清单判缺失。
-	manifests map[string]bool
+	// manifests 是 plugins 目录扫到的清单 id -> kind(go/ts/ui/
+	// on-demand,读不到为空);scanned 为 false 表示目录不可扫
+	// (路径不存在等),此时不凭清单判缺失。
+	manifests map[string]string
 	scanned   bool
 }
 
@@ -205,8 +206,10 @@ func (p presetPlugins) includes(id string) bool {
 	if p.enable != nil && !p.enable[id] {
 		return false
 	}
-	if p.scanned && !p.manifests[id] {
-		return false
+	if p.scanned {
+		if _, ok := p.manifests[id]; !ok {
+			return false
+		}
 	}
 	return true
 }
@@ -282,7 +285,7 @@ func readPresetPlugins(path string) presetPlugins {
 	// 扫 plugins 目录的清单 id:发布包平铺一层、源码仓
 	// plugins/policy/<id> 两层,限深 3 层足够;任一目录可读
 	// 即算扫过,全不可读则不凭清单判缺失(scanned=false)。
-	out.manifests = map[string]bool{}
+	out.manifests = map[string]string{}
 	base := filepath.Dir(path)
 	for _, dir := range raw.Plugins {
 		dir = strings.TrimSpace(dir)
@@ -299,10 +302,23 @@ func readPresetPlugins(path string) presetPlugins {
 	return out
 }
 
-// scanPluginManifestIDs 把 dir 下含 plugin.json 的目录名收进
-// into(插件 id 即目录名,与 loader 口径一致);返回 dir 是否
-// 可读。限深与限量防病态目录拖慢核对。
-func scanPluginManifestIDs(dir string, depth int, into map[string]bool) bool {
+// PresetPluginKind 返回 preset plugins 目录清单里某插件的 kind
+// 与是否扫到:插件列表给停用未装载行定来源/等级用(停用后重启
+// 不在 caps 里,不能把机器人插件误标桌面)。preset 不可读或
+// 目录不可扫时 ok=false,不猜。
+func (a *App) PresetPluginKind(id string) (string, bool) {
+	preset := a.cachedPresetPlugins()
+	if !preset.scanned {
+		return "", false
+	}
+	kind, ok := preset.manifests[strings.TrimSpace(id)]
+	return kind, ok
+}
+
+// scanPluginManifestIDs 把 dir 下含 plugin.json 的目录名与清单
+// kind 收进 into(插件 id 即目录名,与 loader 口径一致);返回
+// dir 是否可读。限深与限量防病态目录拖慢核对。
+func scanPluginManifestIDs(dir string, depth int, into map[string]string) bool {
 	if depth > 3 || len(into) > 4096 {
 		return false
 	}
@@ -315,8 +331,12 @@ func scanPluginManifestIDs(dir string, depth int, into map[string]bool) bool {
 			continue
 		}
 		sub := filepath.Join(dir, e.Name())
-		if _, err := os.Stat(filepath.Join(sub, "plugin.json")); err == nil {
-			into[e.Name()] = true
+		if data, err := os.ReadFile(filepath.Join(sub, "plugin.json")); err == nil {
+			var mf struct {
+				Kind string `json:"kind"`
+			}
+			_ = json.Unmarshal(data, &mf)
+			into[e.Name()] = strings.TrimSpace(mf.Kind)
 			continue
 		}
 		scanPluginManifestIDs(sub, depth+1, into)

@@ -44,3 +44,12 @@ func pluginGlyph(id, name string) *ui.SVG {
 	}
 	return lucide.Puzzle()
 }
+
+// rowPluginGlyph 返回列表行图标:有登记图标的插件(含机器人侧
+// 三插件,此前登记了却无行使用)用登记图标,其余回退来源图标。
+func rowPluginGlyph(r pluginRow) *ui.SVG {
+	if g, ok := pluginGlyphs[strings.ToLower(strings.TrimSpace(r.ID))]; ok {
+		return g
+	}
+	return sourceIcon(r.Source)
+}

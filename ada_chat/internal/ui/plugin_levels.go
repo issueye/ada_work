@@ -411,10 +411,11 @@ func overrideApplicable(r pluginRow) bool {
 	if r.ID == "index-panel" {
 		return false
 	}
-	// 三插件确认缺失且当前无覆盖时不给设覆盖:把不存在的 id 写进
-	// 停用集会让 agent 启动报「引用了不存在的插件」。已有覆盖
-	// (关是缺失原因)时保留入口,改回跟随/开是恢复路径。
-	if r.RobotPolicyMissing && r.Override == app.OverrideFollow {
+	// 三插件确认缺失、当前无覆盖且全局是开的时不给设覆盖:缺失
+	// 原因在 preset/清单,把不存在的 id 写进停用集会让 agent 启动
+	// 报「引用了不存在的插件」。全局已停用时缺失原因就是停用
+	// 意图,id 真实存在,保留入口供单机器人重开;已有覆盖同理。
+	if r.RobotPolicyMissing && r.Override == app.OverrideFollow && r.Enabled {
 		return false
 	}
 	return r.Source.Has(SourceBot) || r.Level.external() || r.Override != app.OverrideFollow

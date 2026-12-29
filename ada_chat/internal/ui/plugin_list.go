@@ -22,6 +22,7 @@ import (
 	"github.com/Cyenoch/mygoicons/lucide"
 
 	"ada_chat/internal/app"
+	"ada_chat/internal/plugins"
 	"github.com/issueye/ada_t/plugin"
 )
 
@@ -182,22 +183,23 @@ func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 	}
 
 	// 用户停用了但当前没装载的插件也要列出来:否则关掉之后它从列表里消失,
-	// 用户再也没法打开它。
+	// 用户再也没法打开它。来源不在这里猜:停用后重启不在 caps 里,
+	// 默认标桌面会把机器人插件标错来源/等级且给不出单机器人重开
+	// 入口;统一在下方按已知登记解析(resolveRowSource)。
 	if u.App != nil {
 		for _, id := range u.App.DisabledPluginIDs() {
-			r := get(id)
-			if r.Source == 0 {
-				// 停用的桌面插件不装载,所以拿不到槽位/能力;只知道它存在。
-				r.Source = SourceDesktop
-			}
-			r.Enabled = false
+			get(id).Enabled = false
 		}
 	}
 	// 当前机器人设了覆盖但没装载的插件同样要列出来:覆盖关掉的插件
 	// 不在 caps 里、也不在全局停用表里,不列出来就没法改回跟随。
 	if bot != nil {
 		for id := range bot.PluginOverrides {
-			get(id)
+			r := get(id)
+			if r.Source == 0 && id != "index-panel" {
+				// 设了机器人覆盖的必是机器人侧插件。
+				r.Source = SourceBot
+			}
 		}
 	}
 
@@ -253,6 +255,7 @@ func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 	scanned := u.cachedPluginLevels(bot)
 	for _, id := range order {
 		r := byID[id]
+		u.resolveRowSource(r, scanned)
 		if r.Name == "" {
 			r.Name = r.ID
 		}
@@ -282,6 +285,44 @@ func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 		})
 	}
 	return rows, bot, botKnown
+}
+
+// resolveRowSource 给停用/未装载行定来源:已装载行来源已由桌面/
+// caps 确定,只补未定或停用未装载的行。判定只认已知登记——桌面:
+// 内置 UI、index-panel、桌面宿主记下的磁盘插件目录;机器人:四层
+// 外部目录扫描命中、登记的 index-helper、三插件、preset plugins
+// 清单里 kind 非 ui 的插件。都认不出时保持未知(来源列「—」),
+// 不猜桌面。来源定对后等级(内置/外部)与单机器人覆盖入口
+// (overrideApplicable)随之正确,全局停用的机器人插件重启后仍可
+// 「仅此机器人开」。
+func (u *UI) resolveRowSource(r *pluginRow, scanned map[string]pluginLevel) {
+	if r.Source.Has(SourceDesktop) && r.Source.Has(SourceBot) {
+		return
+	}
+	if plugins.IsBuiltinUI(r.ID) || r.ID == "index-panel" {
+		r.Source |= SourceDesktop
+	}
+	if u.Plugins != nil {
+		if _, fromDisk := u.Plugins.PluginDir(r.ID); fromDisk {
+			r.Source |= SourceDesktop
+		}
+	}
+	if _, external := scanned[r.ID]; external {
+		r.Source |= SourceBot
+	}
+	if r.ID == app.IndexHelperPluginID {
+		r.Source |= SourceBot
+	}
+	for _, p := range app.RobotPolicyPlugins {
+		if r.ID == p.ID {
+			r.Source |= SourceBot
+		}
+	}
+	if u.App != nil {
+		if kind, ok := u.App.PresetPluginKind(r.ID); ok && kind != "ui" {
+			r.Source |= SourceBot
+		}
+	}
 }
 
 // cachedPluginLevels 返回四层目录扫描结果;机器人或目录变化才重扫,

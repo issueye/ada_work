@@ -401,10 +401,11 @@ func (r *Registry) Invoke(ctx context.Context, call CallInfo) (Result, error) {
 	if !ok {
 		// 未知工具也走 finish 广播 tools/result:模型猜名调用是真实
 		// 发生的一步,步数软闸/完成核对等观察者要能数到它;只回
-		// error 不发事件时猜名探索不计步、不可见。与 restrict/
-		// scope 拒绝/参数非法同口径,结果状态 error 回给模型纠正。
-		return r.finish(ctx, bus, call, failed(StatusError,
-			seamerr.New(seamerr.ErrInvalid, "tools", "未知工具: "+call.Name, false)))
+		// error 不发事件时猜名探索不计步、不可见。广播后仍返回
+		// error,保持 Invoke 契约(直调方以 err 判工具不存在)。
+		err := seamerr.New(seamerr.ErrInvalid, "tools", "未知工具: "+call.Name, false)
+		res, _ := r.finish(ctx, bus, call, failed(StatusError, err))
+		return res, err
 	}
 	if restricted {
 		return r.finish(ctx, bus, call, denied("工具已被 restrict: "+call.Name))

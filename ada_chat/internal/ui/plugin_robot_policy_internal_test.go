@@ -118,3 +118,29 @@ func containsString(list []string, want string) bool {
 	}
 	return false
 }
+
+// TestPluginRowsDisabledBotPluginSource 回归(批3):全局停用的机器人
+// 插件停用后重启不在 caps 里,行来源/等级不能误标桌面/未知,且可
+// 单机器人重开;认不出的停用 id 来源保持未知不猜桌面。
+func TestPluginRowsDisabledBotPluginSource(t *testing.T) {
+	u := robotPolicyUI([]string{"agent-loop", app.RobotToolFacePluginID, app.CompletionAuditPluginID})
+	u.App.Prefs.DisabledPlugins = []string{
+		app.RobotDispatchPluginID, app.IndexHelperPluginID, "unknown-xyz",
+	}
+	rows, _, _ := u.pluginRows()
+	dispatch := robotPolicyRow(t, rows, app.RobotDispatchPluginID)
+	if dispatch.Source != SourceBot || dispatch.Level != levelBuiltin || dispatch.Enabled {
+		t.Fatalf("停用的 dispatch 应标机器人/内置/全局关:%+v", dispatch)
+	}
+	if !overrideApplicable(dispatch) {
+		t.Fatal("全局停用的 dispatch 应可单机器人重开")
+	}
+	index := robotPolicyRow(t, rows, app.IndexHelperPluginID)
+	if index.Source != SourceBot || index.Level != levelGlobal || !overrideApplicable(index) {
+		t.Fatalf("停用的 index-helper 应标机器人/全局且可覆盖:%+v", index)
+	}
+	unknown := robotPolicyRow(t, rows, "unknown-xyz")
+	if unknown.Source != 0 || unknown.Level != levelUnknown {
+		t.Fatalf("认不出的停用 id 来源/等级应保持未知:%+v", unknown)
+	}
+}

@@ -7,6 +7,13 @@
 
 ## 未发布
 
+### 机器人主轮三插件评审等价收尾（批3）：豁免轮、declare 泄漏与完成核对折算
+
+- **消费轮/收尾轮豁免**：`robot-dispatch` 纪律与转后台软闸此前扩大到信箱消费轮（prompt 明说不要为汇报开新任务）与到限收尾轮（明说不要调 subagent），与宿主 prompt 互相矛盾；现识别两类宿主标记轮豁免纪律注入与步数计。模式判定改 Meta 优先（含子代理/任务会话否决）、control 缺席/失败判未知不缓存并逐轮 warn 重试，不再首次失败整轮静默无纪律；去重键 `callID+stepID`，未知工具猜名调用也广播 `tools/result` 计步；软闸无定时器、只在下次 `llm/request` 组装时评估已明示文档。
+- **declare 索引泄漏与状态条假报**：`declare_short_task` 设 `Source=robot-tool-face`；非收窄会话（AGENT/子代理/任务）的工具索引与 `tool_find` 不再列它、`tool_exec` 借道明示直调；执行参数全容错恒展开（`remainingSteps=0`/负数/字符串、非字符串 reason 都展开）；桌面状态条只认 `ToolDone` 的 declare 卡片，失败/运行中不再假报「本轮已展开直做」；face 状态表满 1024 改淘汰最旧保在飞展开轮。
+- **完成核对等价收尾**：briefRefs 活动集折入本轮 `brief_amend`（新条目不误报悬空、已取代旧条目不漏报）；只写不动 plan 同样核对 plan 差距，进度与剩余一致；去重键修正第二次 write 不再被吞；验证通过后再失败回滚已覆盖改动；shell 写文件（`sed -i`/重定向/`cp`/`mv`/`rm`/`git checkout` 等）计改动；plan 事件只认 `bridge/plan` 来源；Terminate 收尾空正文加 `【未完成】` 兜底；任一 turn-finalize 监听者失败/超时不连带吞小结（原地纯追加 + 循环 salvage）；`cd 模块 && go test` 覆盖形态回归确认。验证分类器抽到 `platform/validation` 共享包，`completion-audit` 压回 800 行内，ADR 0034 预算例外退役。
+- **插件列表与文档**：全局停用的机器人插件停用后重启行来源/等级按已知登记解析（preset 清单 kind/登记表/磁盘目录），不再误标桌面/未知，可单机器人重开；列表行图标接线登记图标；`packaging.md` rpc 清单补三插件、插件计数修正为实际 85（Go 48）。
+
 ### 机器人主轮三插件评审修复（批2）：降级明示、完成核对全线恢复、后台注入不污染召回
 
 - **三插件缺失/停用不再静默降级**：旧 preset（enable 白名单没有三者）、旧 presets/plugins 配新二进制、只停用其一时，此前机器人模式静默失去收窄面/派发纪律/完成核对，宿主 preamble、角色模板与派发纪律仍无条件宣称收窄面与 `declare_short_task`，插件列表连行都没有。现宿主核对三插件实际装载（运行中进程以 initialize 报告的装配清单为准，未启动时按 preset 的 enable/disable/插件目录清单与停用意图预测）：插件列表恒补行并逐项点名失去什么、列表横幅与 footer 警告；preamble 工具面段按实际装载投影（未收窄明示没有 `declare_short_task`、未知条件式、全装载逐字不变），角色工具纪律改条件式，`robot-dispatch` 纪律与转后台提醒按请求工具面是否含 `declare_short_task` 投影。缺失行不给设覆盖/全局停用入口，避免把不存在的 id 写进停用集让 agent 拒启。不自动改 preset、不替用户启用、不拒绝发送。

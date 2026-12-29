@@ -627,7 +627,7 @@ func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 		}),
 	).Children(func() {
 		ui.Row().Style(s.Gap(spaceLG), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			ui.Icon(sourceIcon(r.Source)).Style(s.Width(14), s.Height(14),
+			ui.Icon(rowPluginGlyph(r)).Style(s.Width(14), s.Height(14),
 				s.Dynamic(func() s.Attr {
 					return s.TextColor(healthIconColor(br.Tk.Get(), r))
 				}))
