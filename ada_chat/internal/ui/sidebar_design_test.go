@@ -75,7 +75,7 @@ func TestSidebarHierarchyDesign(t *testing.T) {
 	}
 	tt.Frame()
 
-	for _, want := range []string{"机器人", "程序员", "主会话", "旁聊", "任务收件箱", "插件", "老板"} {
+	for _, want := range []string{"机器人", "程序员", "主会话", "旁聊", "任务", "插件", "老板"} {
 		if !tt.HasText(want) {
 			t.Fatalf("宽侧栏缺少 %q: %v", want, tt.Texts())
 		}
@@ -169,7 +169,7 @@ func TestSidebarRailNarrow(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 760, 900)
 	tt.Frame()
 
-	for _, label := range []string{"新建机器人", "程序员", "搜索对话", "任务收件箱", "插件", "老板"} {
+	for _, label := range []string{"新建机器人", "程序员", "搜索对话", "任务", "插件", "老板"} {
 		info, ok := tt.Access(label)
 		if !ok {
 			t.Fatalf("图标轨缺少入口 %q", label)

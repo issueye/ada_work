@@ -1,0 +1,694 @@
+package ui
+
+// 任务列表(任务三段式批1,设计稿 design-taskmodal):
+// 侧栏「任务收件箱」升级为「任务」整页——跨机器人任务
+// (子代理派发,同一子会话跨轮合并)与待拍板条目按
+// 运行中/今天/昨天/更早分组,筛选 chips 全部/运行中/
+// 已完成/失败/待拍板;侧栏徽标报运行中计数。里程碑与
+// 通知控制仍在原收件箱弹窗,页头入口进入,不丢功能。
+// 点击任务行开任务弹窗(批2,openTaskRow 单一入口)。
+// 去 AI 味:中性灰阶、单一靛蓝、圆角≤6、零阴影、
+// 字号≥12、状态带文字、键盘可达。
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/design"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
+	"ada_chat/internal/ui/rkit"
+)
+
+// 任务筛选口径(chips 顺序与设计稿一致)。
+const (
+	taskFilterAll = iota
+	taskFilterRunning
+	taskFilterDone
+	taskFilterFailed
+	taskFilterDecision
+)
+
+var taskFilterLabels = []string{"全部", "运行中", "已完成", "失败", "待拍板"}
+
+// taskRow 是一条跨机器人任务的列表投影:子代理派发或
+// 待拍板条目。坐标供点击回调回查,不持指针。
+type taskRow struct {
+	Key         string
+	Decision    bool // 待拍板条目(收件箱 decision)
+	Filter      int  // 归属筛选(全部之外)
+	StatusLabel string
+	Tone        int // 0 灰/1 靛蓝运行/2 红失败/3 琥珀待拍板排队
+	Title       string
+	Sub         string
+	TimeLabel   string
+	At          time.Time
+	Active      bool
+	BotName     string
+	SessionID   int
+	TurnID      int
+	CallID      string
+	EntryID     int // 待拍板条目 id
+}
+
+// taskGroup 是列表一节(运行中/今天/昨天/更早)。
+type taskGroup struct {
+	Title string
+	Rows  []taskRow
+}
+
+// collectTaskRows 折算全部机器人任务:遍历全部会话的
+// subagent 工具卡(同一子会话跨轮/跨会话合并,最新卡
+// 为准),再并入收件箱待拍板条目。now 折算用时与日期
+// 分组。排序:运行中在前(最近派发在前),其余按时刻
+// 倒序。
+func (u *UI) collectTaskRows(now time.Time) []taskRow {
+	type merged struct {
+		view  SubagentView
+		msgAt time.Time
+		botID int
+	}
+	byKey := map[string]*merged{}
+	var order []string
+	for _, sess := range u.App.Sessions {
+		if sess == nil {
+			continue
+		}
+		for _, msg := range sess.Messages {
+			for _, v := range subagentViewsOfMessage(sess.ID, msg, now) {
+				m, seen := byKey[v.Key]
+				if !seen {
+					m = &merged{}
+					byKey[v.Key] = m
+					order = append(order, v.Key)
+				}
+				m.view = v
+				m.msgAt = msg.At
+				m.botID = sess.BotID
+				m.view.ParentRunning = sess.Running()
+			}
+		}
+	}
+	var rows []taskRow
+	for _, key := range order {
+		m := byKey[key]
+		v := m.view
+		at := v.EndedAt
+		if v.Active() || at.IsZero() {
+			at = v.StartedAt
+		}
+		if at.IsZero() {
+			at = m.msgAt
+		}
+		row := taskRow{
+			Key: "sub:" + v.Key, StatusLabel: v.StatusLabel(),
+			Tone: v.Tone(), Title: v.Title(), At: at,
+			Active: v.Active(), SessionID: v.SessionID,
+			TurnID: v.TurnID, CallID: v.CallID,
+		}
+		switch v.Status {
+		case SubagentQueued, SubagentRunning:
+			row.Filter = taskFilterRunning
+		case SubagentDone:
+			row.Filter = taskFilterDone
+		default:
+			row.Filter = taskFilterFailed
+		}
+		if bot := u.App.BotByID(m.botID); bot != nil {
+			row.BotName = bot.Name
+		}
+		row.Sub = taskRowSub(v, row.BotName)
+		row.TimeLabel = taskTimeLabel(at, now)
+		rows = append(rows, row)
+	}
+	for _, e := range u.App.Inbox {
+		if e == nil || e.Kind != app.InboxDecision {
+			continue
+		}
+		row := taskRow{
+			Key: fmt.Sprintf("decision:%d", e.ID), Decision: true,
+			Filter: taskFilterDecision, StatusLabel: "待拍板",
+			Tone: 3, Title: strings.TrimSpace(e.Title),
+			At: e.At, SessionID: e.SessionID, TurnID: e.Turn,
+			CallID: e.ToolID, EntryID: e.ID,
+		}
+		if row.Title == "" {
+			row.Title = "待拍板事项"
+		}
+		if bot := u.App.BotByID(e.BotID); bot != nil {
+			row.BotName = bot.Name
+		}
+		parts := []string{}
+		if row.BotName != "" {
+			parts = append(parts, row.BotName)
+		}
+		if d := strings.TrimSpace(e.Detail); d != "" {
+			parts = append(parts, app.Clip(firstLineOf(d), 60))
+		}
+		row.Sub = strings.Join(parts, " · ")
+		row.TimeLabel = taskTimeLabel(e.At, now)
+		rows = append(rows, row)
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Active != rows[j].Active {
+			return rows[i].Active
+		}
+		return rows[i].At.After(rows[j].At)
+	})
+	return rows
+}
+
+// taskRowSub 折算行第二行:运行中报机器人·已用时·当前
+// 活动,已结束报工具/失败/产出/用时(有数据才报,不编造)。
+func taskRowSub(v SubagentView, botName string) string {
+	var parts []string
+	if v.Active() {
+		if botName != "" {
+			parts = append(parts, botName)
+		}
+		if v.Elapsed > 0 {
+			parts = append(parts, "已用时 "+formatElapsed(v.Elapsed))
+		}
+		if v.Activity != "" {
+			parts = append(parts, v.Activity)
+		}
+		return strings.Join(parts, " · ")
+	}
+	if m := v.MetricsShort(); m != "" {
+		parts = append(parts, m)
+	}
+	if v.Error != "" {
+		parts = append(parts, app.Clip(firstLineOf(v.Error), 60))
+	} else if v.ConclusionFirst != "" {
+		parts = append(parts, app.Clip(v.ConclusionFirst, 60))
+	}
+	if botName != "" {
+		parts = append(parts, botName)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// taskTimeLabel 折算行右时刻:今天 HH:MM、昨天 HH:MM、
+// 更早 MM-DD HH:MM;无时刻明示 —。
+func taskTimeLabel(at, now time.Time) string {
+	if at.IsZero() {
+		return "—"
+	}
+	loc := now.Local().Location()
+	local, today := at.In(loc), now.In(loc)
+	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	nowDay := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, loc)
+	switch {
+	case day.Equal(nowDay):
+		if now.Sub(at) < time.Minute && !at.After(now) {
+			return "刚刚"
+		}
+		return local.Format("15:04")
+	case day.Equal(nowDay.AddDate(0, 0, -1)):
+		return "昨天 " + local.Format("15:04")
+	default:
+		return local.Format("01-02 15:04")
+	}
+}
+
+// groupTaskRows 按筛选与日期分组:运行中恒在首节(不按
+// 日期拆),其余今天/昨天/更早;空节不出。
+func groupTaskRows(rows []taskRow, filter int, now time.Time) []taskGroup {
+	buckets := map[string][]taskRow{}
+	var order []string
+	add := func(title string, row taskRow) {
+		if _, seen := buckets[title]; !seen {
+			order = append(order, title)
+		}
+		buckets[title] = append(buckets[title], row)
+	}
+	loc := now.Local().Location()
+	today := now.In(loc)
+	nowDay := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, loc)
+	for _, row := range rows {
+		if filter != taskFilterAll && row.Filter != filter {
+			continue
+		}
+		if row.Active {
+			add("运行中", row)
+			continue
+		}
+		local := row.At.In(loc)
+		day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+		switch {
+		case !day.Before(nowDay):
+			add("今天", row)
+		case day.Equal(nowDay.AddDate(0, 0, -1)):
+			add("昨天", row)
+		default:
+			add("更早", row)
+		}
+	}
+	// 节序固定:运行中/今天/昨天/更早(不按首次出现)。
+	var groups []taskGroup
+	for _, title := range []string{"运行中", "今天", "昨天", "更早"} {
+		if rs := buckets[title]; len(rs) > 0 {
+			groups = append(groups, taskGroup{Title: title, Rows: rs})
+		}
+	}
+	return groups
+}
+
+// taskRunningCount 是侧栏「任务」徽标口径:排队+运行中
+// 的子代理任务数(跨机器人)。
+func (u *UI) taskRunningCount(now time.Time) int {
+	n := 0
+	for _, row := range u.collectTaskRows(now) {
+		if row.Active {
+			n++
+		}
+	}
+	return n
+}
+
+// openTaskPage 打开任务整页(侧栏入口):清其它整页,
+// 打开即标记收件箱已读(原收件箱入口口径)。
+func (u *UI) openTaskPage() {
+	u.closeHostPages()
+	u.taskPage = true
+	u.userMenu = false
+	u.App.MarkInboxRead()
+}
+
+// openTaskRow 是任务行点击的单一入口(批2 起开任务
+// 弹窗;待拍板无子代理坐标时开同一弹窗的待拍板形态)。
+func (u *UI) openTaskRow(row taskRow) {
+	if row.Decision && row.CallID == "" {
+		u.openTaskDecision(row.EntryID)
+		return
+	}
+	u.openTaskModal(row.SessionID, row.TurnID, row.CallID)
+}
+
+// openTaskModal 批1 暂走子会话抽屉,批2 换任务弹窗后
+// 全部入口统一到弹窗,抽屉整删。
+func (u *UI) openTaskModal(sessionID, turnID int, callID string) {
+	u.openSubagentByView(SubagentView{
+		SessionID: sessionID, TurnID: turnID, CallID: callID})
+}
+
+// openTaskDecision 批1 暂定位来源会话,批2 进任务弹窗。
+func (u *UI) openTaskDecision(entryID int) {
+	for _, e := range u.App.Inbox {
+		if e != nil && e.ID == entryID && e.SessionID != 0 {
+			u.SelectConversation(e.SessionID)
+			return
+		}
+	}
+	u.inboxUp = true
+}
+
+// —— 整页 retained ——
+
+type taskPageSnapshot struct {
+	Filter  int
+	Groups  []taskGroup
+	Counts  []int // 各筛选计数(下标同 taskFilterLabels)
+	Unread  int
+	Running int
+}
+
+type taskPageBridge struct {
+	*rkit.Bridge[taskPageSnapshot]
+	hostCtx *hostui.Context
+}
+
+func (u *UI) taskPageBridge() *taskPageBridge {
+	if u.taskPageRetained == nil {
+		u.taskPageRetained = &taskPageBridge{Bridge: rkit.NewBridge[taskPageSnapshot]()}
+	}
+	return u.taskPageRetained
+}
+
+func (br *taskPageBridge) inv() {
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
+	}
+}
+
+// taskPageView 是任务整页帧入口:折算快照推桥;有运行中
+// 任务时排 1 秒定时帧拾取用时/活动(真机实时口径同
+// 检查器)。
+func (u *UI) taskPageView(c *hostui.Context, tk *theme.Tokens) {
+	br := u.taskPageBridge()
+	br.hostCtx = c
+	now := c.Now()
+	rows := u.collectTaskRows(now)
+	snap := &taskPageSnapshot{
+		Filter: u.taskFilter, Unread: u.App.InboxUnread(),
+		Groups: groupTaskRows(rows, u.taskFilter, now),
+		Counts: make([]int, len(taskFilterLabels)),
+	}
+	for _, row := range rows {
+		snap.Counts[taskFilterAll]++
+		snap.Counts[row.Filter]++
+		if row.Active {
+			snap.Running++
+		}
+	}
+	if snap.Running > 0 {
+		c.MarkSpinnerActive()
+		if u.taskTickAt.IsZero() || !now.Before(u.taskTickAt) {
+			u.taskTickAt = now.Add(bgLiveInterval)
+			c.After(bgLiveInterval)
+		}
+	} else {
+		u.taskTickAt = time.Time{}
+	}
+	br.Push(snap, tk)
+}
+
+func (br *taskPageBridge) view(u *UI) {
+	tk := br.Tk
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0),
+		s.Width(s.Fill), s.Height(s.Fill),
+		s.Dynamic(func() s.Attr {
+			return s.Background(tk.Get().BgContainer)
+		})).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
+			s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(
+				s.Padding(style.Pad(space2XL, space3XL, space3XL, space3XL)),
+				s.Gap(spaceLG), s.Width(s.Fill), s.Justify(s.Start),
+			).Children(func() {
+				br.header(u)
+				br.filters(u)
+				br.groups(u)
+			})
+		})
+	})
+}
+
+func (br *taskPageBridge) header(u *UI) {
+	tk := br.Tk
+	ui.Row().Style(s.Gap(spaceLG), s.Align(s.Start),
+		s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0),
+			s.Justify(s.Start)).Children(func() {
+			ui.Text("任务").Style(s.FontSize(17),
+				s.FontWeight(s.Weight(600)), s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			ui.Text("全部机器人的任务与子代理执行记录，点击查看大步骤与全量过程").
+				Style(s.FontSize(13), s.LineHeight(1.5),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
+		})
+		// 里程碑/通知控制入口(原任务收件箱弹窗):未读
+		// 计数在此明示,不因徽标改运行中计数而丢提示。
+		ui.DynamicOn(func() string {
+			v := br.Snap.Get()
+			if v == nil {
+				return ""
+			}
+			return strconv.Itoa(v.Unread)
+		}, func(string) {
+			label := "通知与里程碑"
+			if v := br.Snap.Peek(); v != nil && v.Unread > 0 {
+				label += "（未读 " + strconv.Itoa(v.Unread) + "）"
+			}
+			rkit.Button(tk, label, rkit.BtnOutline, func() {
+				u.inboxUp = true
+				u.App.MarkInboxRead()
+				br.inv()
+			})
+		})
+	})
+}
+
+// filters 是筛选 chips:选中实心、计数恒显(含 0)。
+func (br *taskPageBridge) filters(u *UI) {
+	tk := br.Tk
+	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+		s.Wrap(true), s.Width(s.Fill)).Children(func() {
+		for filter, label := range taskFilterLabels {
+			filter := filter
+			rkit.FocusRing(ui.ButtonBase().
+				Label("任务筛选·"+label).
+				OnClick(func() {
+					u.taskFilter = filter
+					br.inv()
+				})).Style(
+				s.MinHeight(28), s.PaddingX(spaceXL), s.Radius(6),
+				s.Direction(s.Horizontal), s.Align(s.Center),
+				s.Justify(s.Center), s.Gap(spaceSM),
+				s.Cursor(s.CursorPointer),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					v := br.Snap.Get()
+					if v != nil && v.Filter == filter {
+						return s.Of(s.Background(t.Text),
+							s.TextColor(t.BgContainer),
+							s.BorderWidth(style.Pad(1)),
+							s.BorderColor(t.Text), s.BorderStyle(s.Solid))
+					}
+					return s.Of(s.TextColor(t.TextSecondary),
+						s.BorderWidth(style.Pad(1)),
+						s.BorderColor(t.BorderSecondary),
+						s.BorderStyle(s.Solid),
+						s.Hover(s.Background(design.HoverSurface(t))))
+				})).Children(func() {
+				ui.Text(label).Style(s.FontSize(13), s.SingleLine(true))
+				ui.Text(func() string {
+					if v := br.Snap.Get(); v != nil &&
+						filter < len(v.Counts) {
+						return strconv.Itoa(v.Counts[filter])
+					}
+					return "0"
+				}).Style(s.FontSize(fontCaption), s.SingleLine(true))
+			})
+		}
+	})
+}
+
+func (br *taskPageBridge) groups(u *UI) {
+	tk := br.Tk
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && len(v.Groups) == 0
+	}, func() {
+		ui.Text(func() string {
+			v := br.Snap.Get()
+			if v != nil && v.Filter != taskFilterAll {
+				return "没有" + taskFilterLabels[v.Filter] +
+					"的任务。切换筛选或在对话里派发新任务。"
+			}
+			return "暂无任务。在对话里派发子代理后，执行记录会出现在这里。"
+		}).Style(s.FontSize(13), s.LineHeight(1.5),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextSecondary
+			}))
+	})
+	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+		ui.For(func() []taskGroup {
+			if v := br.Snap.Get(); v != nil {
+				return v.Groups
+			}
+			return nil
+		}, func(g taskGroup) string { return g.Title },
+			func(g taskGroup) {
+				br.groupSection(u, g)
+			})
+	})
+}
+
+func (br *taskPageBridge) groupSection(u *UI, g taskGroup) {
+	tk := br.Tk
+	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Width(s.Fill),
+			s.Padding(style.Pad(spaceXL, spaceSM, spaceMD, spaceSM)),
+		).Children(func() {
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					for _, gg := range v.Groups {
+						if gg.Title == g.Title {
+							return gg.Title
+						}
+					}
+				}
+				return g.Title
+			}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
+				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					for _, gg := range v.Groups {
+						if gg.Title == g.Title {
+							return strconv.Itoa(len(gg.Rows))
+						}
+					}
+				}
+				return "0"
+			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+		})
+		rkit.Divider(tk)
+		ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+			ui.For(func() []taskRow {
+				if v := br.Snap.Get(); v != nil {
+					for _, gg := range v.Groups {
+						if gg.Title == g.Title {
+							return gg.Rows
+						}
+					}
+				}
+				return nil
+			}, func(r taskRow) string { return r.Key },
+				func(r taskRow) { br.rowView(u, r) })
+		})
+	})
+}
+
+// rowView 是一条任务行:状态图标框+标题/副行+右侧状态
+// 文字与时刻,整行可点开任务弹窗。
+func (br *taskPageBridge) rowView(u *UI, r taskRow) {
+	tk := br.Tk
+	key := r.Key
+	rowOf := func() (taskRow, bool) {
+		if v := br.Snap.Get(); v != nil {
+			for _, g := range v.Groups {
+				for _, row := range g.Rows {
+					if row.Key == key {
+						return row, true
+					}
+				}
+			}
+		}
+		return taskRow{}, false
+	}
+	rkit.FocusRing(ui.ButtonBase().
+		Label(func() string {
+			if row, ok := rowOf(); ok {
+				return "任务·" + row.Title + "·" + row.StatusLabel
+			}
+			return "任务"
+		}).
+		OnClick(func() {
+			if row, ok := rowOf(); ok {
+				u.openTaskRow(row)
+			}
+			br.inv()
+		})).Style(
+		s.Width(s.Fill), s.MinHeight(52),
+		s.Padding(style.Pad(spaceLG, spaceMD)),
+		s.Gap(spaceXL), s.Direction(s.Horizontal),
+		s.Align(s.Start), s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.BorderWidth(style.Pad(0, 0, 1, 0)),
+				s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid),
+				s.Hover(s.Background(design.HoverSurface(t))))
+		})).Children(func() {
+		ui.Box().Style(s.Width(28), s.Height(28), s.Radius(6),
+			s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Of(s.Background(t.BgContainerSecondary),
+					s.BorderWidth(style.Pad(1)),
+					s.BorderColor(t.BorderSecondary),
+					s.BorderStyle(s.Solid),
+					s.TextColor(taskToneColor(t, r.Tone)))
+			})).Children(func() {
+			ui.DynamicOn(func() string {
+				if row, ok := rowOf(); ok {
+					return row.StatusLabel
+				}
+				return ""
+			}, func(string) {
+				row, _ := rowOf()
+				icon := lucide.Check()
+				switch {
+				case row.Decision:
+					icon = lucide.CircleHelp()
+				case row.Active:
+					icon = lucide.LoaderCircle()
+				case row.Filter == taskFilterFailed:
+					icon = lucide.TriangleAlert()
+				}
+				ui.Icon(icon).Style(s.Width(14), s.Height(14),
+					s.NoShrink(true))
+			})
+		})
+		ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0),
+			s.Justify(s.Start)).Children(func() {
+			ui.Text(func() string {
+				if row, ok := rowOf(); ok {
+					return row.Title
+				}
+				return ""
+			}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
+				s.SingleLine(true), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			ui.Text(func() string {
+				if row, ok := rowOf(); ok {
+					return row.Sub
+				}
+				return ""
+			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+				s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+		})
+		ui.Column().Style(s.Gap(spaceXS), s.NoShrink(true),
+			s.Align(s.End), s.Justify(s.Start)).Children(func() {
+			ui.Text(func() string {
+				if row, ok := rowOf(); ok {
+					return row.StatusLabel
+				}
+				return ""
+			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+				s.Dynamic(func() s.Attr {
+					tone := r.Tone
+					if row, ok := rowOf(); ok {
+						tone = row.Tone
+					}
+					return s.TextColor(taskToneColor(tk.Get(), tone))
+				}))
+			ui.Text(func() string {
+				if row, ok := rowOf(); ok {
+					return row.TimeLabel
+				}
+				return ""
+			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+		})
+	})
+}
+
+// taskToneColor 是任务状态文字色:运行靛蓝、失败红、
+// 待拍板/排队琥珀、完成绿(状态恒带文字,不只靠色)。
+func taskToneColor(t *theme.Tokens, tone int) s.Color {
+	switch tone {
+	case 1:
+		return t.PrimaryText
+	case 2:
+		return t.ErrorText
+	case 3:
+		return t.WarningText
+	}
+	return t.SuccessText
+}

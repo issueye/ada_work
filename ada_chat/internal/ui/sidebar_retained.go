@@ -150,8 +150,8 @@ type sidebarSnapshot struct {
 	MenuWidth    float32
 	Dark         bool
 	SkinFixed    bool
-	InboxUnread  int
-	InboxUp      bool
+	TaskRunning  int
+	TaskPage     bool
 	MemoryPage   bool
 	PluginTrayUp bool
 	PluginCount  int
@@ -228,7 +228,7 @@ func (u *UI) sidebarSnapshotOf(c *hostui.Context, narrow bool) *sidebarSnapshot 
 		RailSearch: u.railSearch,
 		UserName:   u.App.UserName(), UserMenu: u.userMenu,
 		Dark: tk.Dark, SkinFixed: design.SkinFixedMode(u.App.Prefs.Skin) != "",
-		InboxUnread: u.App.InboxUnread(), InboxUp: u.inboxUp,
+		TaskRunning: u.taskRunningCount(c.Now()), TaskPage: u.taskPage,
 		MemoryPage: u.memoryPage, PluginTrayUp: u.pluginTrayUp,
 		SidebarOpen: u.sidebarOpen, Narrow: narrow,
 	}
@@ -1258,22 +1258,21 @@ func (br *sidebarBridge) iconButton(icon *ui.SVG, label string, active bool, onC
 	})
 }
 
-// footerView 是侧栏底部:收件箱/记忆/插件入口+用户区(点开
+// footerView 是侧栏底部:任务(运行中计数徽标)/记忆/插件入口+用户区(点开
 // 用户菜单浮层)。
 func (br *sidebarBridge) footerView(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(s.NoShrink(true), s.Justify(s.Start)).Children(func() {
 		rkit.Divider(tk)
-		br.footerRow(lucide.Inbox(), "任务收件箱",
-			func(v *sidebarSnapshot) bool { return v.InboxUp },
+		br.footerRow(lucide.ListTodo(), "任务",
+			func(v *sidebarSnapshot) bool { return v.TaskPage },
 			func(v *sidebarSnapshot) string {
-				if v.InboxUnread > 0 {
-					return strconv.Itoa(v.InboxUnread)
+				if v.TaskRunning > 0 {
+					return strconv.Itoa(v.TaskRunning)
 				}
 				return ""
 			}, true, func() {
-				u.inboxUp = true
-				u.App.MarkInboxRead()
+				u.openTaskPage()
 				br.inv()
 			})
 		br.footerRow(lucide.Database(), "记忆",
@@ -1601,7 +1600,7 @@ func (br *sidebarBridge) railView(u *UI) {
 					})
 			})
 		})
-		br.railInboxButton(u)
+		br.railTaskButton(u)
 		br.railButton(lucide.Database(), "记忆",
 			br.snap() != nil && br.snap().MemoryPage, func() {
 				u.openMemoryPage()
@@ -1773,27 +1772,26 @@ func (br *sidebarBridge) railBotButton(u *UI, b railBotSnap) {
 	})
 }
 
-func (br *sidebarBridge) railInboxButton(u *UI) {
+func (br *sidebarBridge) railTaskButton(u *UI) {
 	tk := br.Tk
 	ui.DynamicOn(func() string {
 		v := br.Snap.Get()
 		if v == nil {
 			return ""
 		}
-		return fmt.Sprintf("%v|%d", v.InboxUp, v.InboxUnread)
+		return fmt.Sprintf("%v|%d", v.TaskPage, v.TaskRunning)
 	}, func(string) {
 		v := br.snap()
 		if v == nil {
 			return
 		}
-		label := "任务收件箱"
-		if v.InboxUnread > 0 {
-			label += "（" + strconv.Itoa(v.InboxUnread) + " 条未读）"
+		label := "任务"
+		if v.TaskRunning > 0 {
+			label += "（" + strconv.Itoa(v.TaskRunning) + " 个运行中）"
 		}
-		rkit.FocusRing(ui.ButtonBase()).Label("任务收件箱").Tooltip(label).
+		rkit.FocusRing(ui.ButtonBase()).Label("任务").Tooltip(label).
 			OnClick(func() {
-				u.inboxUp = true
-				u.App.MarkInboxRead()
+				u.openTaskPage()
 				br.inv()
 			}).Style(
 			s.Width(sidebarRailWidth), s.Height(38), s.NoShrink(true),
@@ -1804,20 +1802,20 @@ func (br *sidebarBridge) railInboxButton(u *UI) {
 				s.Position(s.Relative),
 				s.Dynamic(func() s.Attr {
 					t := tk.Get()
-					if v.InboxUp {
+					if v.TaskPage {
 						return s.Background(design.SelectedSurface(t))
 					}
 					return s.Hover(s.Background(design.HoverSurface(t)))
 				})).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill),
 					s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Icon(lucide.Inbox()).Style(s.Width(17), s.Height(17),
+					ui.Icon(lucide.ListTodo()).Style(s.Width(17), s.Height(17),
 						s.NoShrink(true),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 							return t.TextSecondary
 						}))
 				})
-				if v.InboxUnread > 0 {
+				if v.TaskRunning > 0 {
 					ui.Row().Style(s.Position(s.Absolute), s.Right(0),
 						s.Top(-4), s.MinWidth(18), s.Height(18),
 						s.PaddingX(5), s.Radius(9), s.NoShrink(true),
@@ -1825,7 +1823,7 @@ func (br *sidebarBridge) railInboxButton(u *UI) {
 						rkit.Bg(tk, func(t *theme.Tokens) s.Color {
 							return t.Primary
 						})).Children(func() {
-						ui.Text(strconv.Itoa(v.InboxUnread)).Style(
+						ui.Text(strconv.Itoa(v.TaskRunning)).Style(
 							s.FontSize(12), s.FontWeight(s.Weight(600)),
 							s.SingleLine(true), s.TextColor(s.Hex("#FFFFFF")))
 					})

@@ -339,6 +339,8 @@ type UI struct {
 	logsRetained *logsBridge
 	// inboxRetained 是任务收件箱真保留式桥(批 E)。
 	inboxRetained *inboxBridge
+	// taskPageRetained 是任务整页真保留式桥(任务三段式)。
+	taskPageRetained *taskPageBridge
 	// boardRetained 是单机器人看板真保留式桥(批 E)。
 	boardRetained *boardBridge
 	// compRetained 是 footer/版本检测真保留式桥(批 E)。
@@ -562,6 +564,12 @@ type UI struct {
 	// detectEnvPaths 可在测试里注入，避免依赖运行测试的机器上装了哪些命令。
 	detectEnvPaths func() []app.EnvPath
 
+	// taskPage 是宿主「任务」整页(任务三段式:跨机器人
+	// 任务列表,原任务收件箱入口升级);taskFilter 是筛选
+	// chips 选中项,taskTickAt 是运行中 1 秒定时帧截止。
+	taskPage   bool
+	taskFilter int
+	taskTickAt time.Time
 	// memoryPage 是宿主「记忆」整页(查看/搜索/删除统一记忆)。
 	memoryPage  bool
 	memQuery    string
@@ -649,6 +657,7 @@ func (u *UI) closeHostPageFlags() {
 	u.pluginListPage = false
 	u.memoryPage = false
 	u.boardPage = false
+	u.taskPage = false
 }
 
 // closeHostPages 关全部整页(含插件 page.main),回到对话。
@@ -811,6 +820,10 @@ func (u *UI) mainRoutePush(c *hostui.Context, tk *theme.Tokens) string {
 	if u.memoryPage {
 		u.memoryPageView(c, tk)
 		return "memory"
+	}
+	if u.taskPage {
+		u.taskPageView(c, tk)
+		return "tasks"
 	}
 	if u.boardPage {
 		if u.App.BotByID(u.boardBotID) == nil {

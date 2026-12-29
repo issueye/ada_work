@@ -148,6 +148,12 @@ func (u *UI) routeMount(c *hostui.Context, route string) {
 			u.providerPageMount()
 		case route == "pluginlist":
 			growMount(func() { u.pluginListBridge().view(u) })
+		case route == "tasks":
+			growMount(func() {
+				br := u.taskPageBridge()
+				br.Builds++
+				br.view(u)
+			})
 		case route == "memory":
 			growMount(func() {
 				br := u.memoryBridge()

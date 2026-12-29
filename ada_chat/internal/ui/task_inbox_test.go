@@ -10,7 +10,7 @@ import (
 	"ada_chat/internal/app"
 )
 
-// 任务收件箱:侧栏入口+未读、单层弹窗列里程碑与频率/静默控制、
+// 任务收件箱:任务页「通知与里程碑」入口、单层弹窗列里程碑与频率/静默控制、
 // 定位到子会话/任务先关弹窗再跳转(深度 ≤1);宽窄截图。
 func TestTaskInboxUI(t *testing.T) {
 	isolateStatePath(t)
@@ -50,8 +50,12 @@ func TestTaskInboxUI(t *testing.T) {
 	}{{"task-inbox-wide.png", 1280, 860}, {"task-inbox-narrow.png", 700, 860}} {
 		tt := hostui.NewTester(u.Root(), tc.w, tc.h)
 		tt.Frame()
-		if err := tt.Click("任务收件箱"); err != nil {
-			t.Fatalf("%s 点侧栏收件箱入口: %v", tc.name, err)
+		if err := tt.Click("任务"); err != nil {
+			t.Fatalf("%s 点侧栏任务入口: %v", tc.name, err)
+		}
+		tt.Frame()
+		if err := tt.Click("通知与里程碑"); err != nil {
+			t.Fatalf("%s 点通知与里程碑入口: %v", tc.name, err)
 		}
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
@@ -84,7 +88,11 @@ func TestTaskInboxUI(t *testing.T) {
 	// 通知开关:关→开后攒着的条目立即收敛一条合并汇报到主会话。
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
-	if err := tt.Click("任务收件箱"); err != nil {
+	if err := tt.Click("任务"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("通知与里程碑"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
@@ -122,7 +130,11 @@ func TestTaskInboxUI(t *testing.T) {
 	// 定位任务:先关收件箱再开协作任务板。
 	tt = hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
-	if err := tt.Click("任务收件箱"); err != nil {
+	if err := tt.Click("任务"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("通知与里程碑"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

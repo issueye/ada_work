@@ -44,7 +44,7 @@ func TestRobotQuickWinEntries(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	// 顶栏看板 + 侧栏记忆行都在。
-	for _, want := range []string{"看板", "记忆", "任务收件箱"} {
+	for _, want := range []string{"看板", "记忆", "任务"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("应显示入口 %q,实际: %q", want, texts)
 		}
