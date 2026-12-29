@@ -1,9 +1,10 @@
 package ui
 
-// 检查器 retained 视图(右侧抽屉批,抽屉三点批):四页签
-// 恒定存在,左缘整条拖拽带+中部点阵手柄调宽(320-720
-// 记住,拖动浮出宽度提示),宽窗贴右入流(对话列收窄重排
-// 不被覆盖),窄窗右侧覆盖+遮罩同样可拖(零阴影)。运行页签第一级
+// 检查器 retained 视图(右侧抽屉批,抽屉三点批,UI v2
+// 批2):四页签恒定存在,左缘整条拖拽带+中部点阵手柄
+// 调宽(320-720 记住,拖动浮出宽度提示),>=1240 贴右入流
+// (对话列收窄重排不被覆盖),<1240 右侧覆盖+遮罩同样可
+// 拖(零阴影),显示宽钳制保对话列 360 不覆盖记住值。运行页签第一级
 // 即当前轮次详情(旧下钻层整删),其后状态卡(宠物等)+
 // 协作入口+header_action 插件槽;子代理页签:子代理列表;
 // 产出页签:产出文件清单+工作台四文件合并单滚动;能力
@@ -28,16 +29,16 @@ import (
 	"ada_chat/internal/ui/rkit"
 )
 
-// drawerView 是检查器右侧抽屉:宽窗入流贴右(对话列收窄
-// 重排),窄窗由骨架绝对定位覆盖+遮罩(overlay=true 时抬升面+
-// 左发丝线)。标题行「检查器」+收起/关闭,下接四
+// drawerView 是检查器右侧抽屉:>=1240 入流贴右(对话列
+// 收窄重排),<1240 由骨架绝对定位覆盖+遮罩(overlay=true
+// 时抬升面+左发丝线)。标题行「检查器」+收起/关闭,下接四
 // 页签与当前页签内容。宽度走快照绑定(拖拽调宽不重建
 // 节点丢捕获),左缘整条拖拽带+中部点阵手柄。入流面
 // BgContainerSecondary、覆盖面 BgElevated,零阴影。
 func (br *inspectorBridge) drawerView(u *UI, overlay bool) {
 	tk := br.Tk
 	ui.Column().Label("检查器抽屉").Style(
-		s.NoShrink(true), s.MinHeight(0),
+		s.NoShrink(true), s.MinHeight(0), s.Height(s.Fill),
 		s.Position(s.Relative),
 		s.Justify(s.Start), s.Overflow(s.Clip),
 		s.Dynamic(func() s.Attr {
@@ -47,7 +48,7 @@ func (br *inspectorBridge) drawerView(u *UI, overlay bool) {
 				w = v.DrawerW
 			}
 			// 面档位(设计稿 v2):入流抽屉是面板档
-			// BgContainerSecondary,窄窗覆盖抽屉才是抬升面
+			// BgContainerSecondary,覆盖抽屉才是抬升面
 			// BgElevated;零阴影,覆盖靠遮罩+发丝线分层。
 			bg := t.BgContainerSecondary
 			if overlay {
@@ -68,9 +69,11 @@ func (br *inspectorBridge) drawerView(u *UI, overlay bool) {
 }
 
 // drawerDragHandle 是抽屉左缘拖拽带:整条可拖,中部点阵
-// 手柄(靛蓝点+发丝边框胶囊),拖动浮出宽度提示;宽度
-// 钳制 320-720,窄窗再钳到不盖满输入区,松手落 Prefs。
-// 手柄节点只建一次,宽度走绑定,逐帧拖动不重建丢捕获。
+// 手柄(靛蓝点+发丝边框胶囊),拖动浮出宽度提示;拖拽
+// 改的是记住宽(钳制 320-720,松手落 Prefs),显示宽再按
+// 窗宽-侧栏-360 钳制——钳制中拖拽不把显示宽写回记住值,
+// 窗口变宽恢复。手柄节点只建一次,宽度走绑定,逐帧拖动
+// 不重建丢捕获。
 func (br *inspectorBridge) drawerDragHandle(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	var startX, startW float32
@@ -85,24 +88,21 @@ func (br *inspectorBridge) drawerDragHandle(u *UI,
 				dragging = true
 				u.inspectorDragging = true
 				startX = ev.Window.X
-				startW = u.inspectorDrawerEffectiveW(u.winWidth)
+				// 起点用记住宽而非显示宽:显示被钳制时拖拽
+				// 增量仍作用在记住值上。
+				startW = clampInspectorDrawerW(u.inspectorDrawerW)
 				br.inv()
 			}
 		case ui.PointerMove:
 			if dragging {
-				maxW := inspectorDrawerMax
-				if u.winWidth > 0 &&
-					u.winWidth < sidebarRailBreakpoint {
-					if cap := u.winWidth - 160; cap < maxW {
-						maxW = cap
-					}
-				}
+				// 显式钳制不用 clampInspectorDrawerW:它把
+				// <=0 当未设置回默认 400,拖过头会跳宽。
 				w := startW + startX - ev.Window.X
 				if w < inspectorDrawerMin {
 					w = inspectorDrawerMin
 				}
-				if w > maxW {
-					w = maxW
+				if w > inspectorDrawerMax {
+					w = inspectorDrawerMax
 				}
 				u.inspectorDrawerW = w
 				br.inv()
@@ -545,6 +545,18 @@ func (br *inspectorBridge) outputFilesSection(u *UI,
 			if len(files) == 0 {
 				inspectorEmptyText(tk,
 					"本会话还没有产出文件。机器人交付文件后会出现在这里，单击打开、右键可定位/复制路径/预览。")
+				// 空状态给下一步动作(UI v2 批2):回对话派发,
+				// 或先看运行页签当前轮次在做什么。
+				ui.Row().Style(s.Gap(spaceMD)).Children(func() {
+					rkit.Button(tk, "去对话派发", rkit.BtnOutline, func() {
+						u.closeInspector()
+						br.inv()
+					})
+					plainTextButtonRetained(tk, "查看运行 ›", func() {
+						u.openInspector(inspectorTabRun)
+						br.inv()
+					})
+				})
 				return
 			}
 			for _, f := range files {
@@ -569,7 +581,7 @@ func (br *inspectorBridge) outputWorkbenchSection(u *UI,
 				return
 			}
 			inspectorEmptyText(tk,
-				"本会话还没有任务工作台。机器人建立工作台后，计划、笔记、错误与交付物会出现在这里。")
+				"本会话还没有任务工作台。机器人建立工作台后，计划、笔记、错误与交付物会出现在这里；先在对话里派发一个任务即可开始。")
 		})
 	})
 }

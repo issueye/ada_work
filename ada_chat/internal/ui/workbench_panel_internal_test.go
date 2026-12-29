@@ -265,7 +265,7 @@ func TestWorkbenchInInspectorOutputTab(t *testing.T) {
 	tt.Resize(700, 900)
 	tt.Frame()
 	snap = u.chatShellRetained.snap()
-	if !snap.InspectorOpen || !snap.InspectorNarrow ||
+	if !snap.InspectorOpen || !snap.InspectorOverlay ||
 		snap.InspectorDrawerW <= 0 || snap.InspectorDrawerW >= 700 {
 		t.Fatalf("窄窗检查器应覆盖抽屉: %+v", snap)
 	}

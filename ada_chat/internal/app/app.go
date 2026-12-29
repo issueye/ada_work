@@ -320,9 +320,13 @@ type Prefs struct {
 	InspectorDrawerWidth int `json:"inspectorDrawerWidth,omitempty"`
 	// TaskCardCollapsed/ReviewCardExpanded 是对话区任务/回顾
 	// 浮卡宿主兜底形态的收缩状态(插件卡在槽时由插件按会话
-	// 记住):任务默认展开、回顾默认收缩为一行摘要。
-	TaskCardCollapsed  bool `json:"taskCardCollapsed,omitempty"`
-	ReviewCardExpanded bool `json:"reviewCardExpanded,omitempty"`
+	// 记住):两者默认都收缩为一条(UI v2 批2 设计稿
+	// floatstrip),展开选择记住。TaskCardCollapsed 用指针
+	// 区分未设置(nil=默认收缩)与显式展开(false);旧存档
+	// 的显式收缩(true)保持,旧默认展开无标记故升级后先
+	// 收缩一次,之后按用户选择。
+	TaskCardCollapsed  *bool `json:"taskCardCollapsed,omitempty"`
+	ReviewCardExpanded bool  `json:"reviewCardExpanded,omitempty"`
 }
 
 // ModelSpec 是供应商下的一个模型及其运行参数。

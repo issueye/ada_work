@@ -69,16 +69,25 @@ func TestBgExecDialogUI(t *testing.T) {
 		// 设计稿行式:四格短值/活动条/契约行/分段段头;
 		// 一级详情单栏子任务段折叠行,子会话入口在展开后。
 		// 计划在对话区任务浮卡,最近工具/运行记录已移除。
-		// 状态行收敛:只报后台规模,不重复已用时/当前活动。
-		if !strings.Contains(texts, "后台运行中") {
-			t.Fatalf("%s 状态行应收为一行入口: %q", tc.name, texts)
+		// 状态只报一处(UI v2 批2):执行条降为入口+计数,
+		// 不重复「后台运行中」/已用时/当前活动(状态条主报)。
+		if strings.Contains(texts, "后台运行中") ||
+			!strings.Contains(texts, "在检查器查看 ›") {
+			t.Fatalf("%s 执行条应收为入口: %q", tc.name, texts)
 		}
 		want := []string{
 			"当前轮次详情", "执行中", "思考 33%",
 			"正在：抓取并分析 README",
-			"任务契约", "分析并生成技能", "0/2", "抓取并分析 README",
+			"任务契约", "分析并生成技能", "抓取并分析 README",
 			"子任务任务图 · 1",
 			"子任务 · 1", "仓库结构", "停止本轮",
+		}
+		if tc.w >= 1240 {
+			// 入流抽屉时浮卡收缩条计数可见;覆盖抽屉打开
+			// 时浮卡隐藏不盖抽屉(UI v2 批2)。
+			want = append(want, "0/2")
+		} else if _, ok := tt.Find("任务回顾浮卡"); ok {
+			t.Fatalf("%s 覆盖抽屉打开时浮卡应隐藏: %q", tc.name, texts)
 		}
 		for _, want := range want {
 			if !strings.Contains(texts, want) {

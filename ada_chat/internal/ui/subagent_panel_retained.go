@@ -102,11 +102,26 @@ func (br *subPanelBridge) panelRows(u *UI, tk *ui.Signal[*theme.Tokens]) {
 		v := br.Snap.Get()
 		return v == nil || len(v.Rows) == 0
 	}, func() {
-		ui.Text("本会话还没有子代理。机器人派发子任务后会出现在这里。").
-			Style(s.FontSize(12), s.LineHeight(1.5),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.TextTertiary
-				}))
+		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			ui.Text("本会话还没有子代理。机器人派发子任务后会出现在这里。").
+				Style(s.FontSize(12), s.LineHeight(1.5),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextTertiary
+					}))
+			// 空状态给下一步动作(UI v2 批2):回对话派发,
+			// 或看运行页签当前轮次。
+			ui.Row().Style(s.Gap(spaceMD)).Children(func() {
+				rkit.Button(tk, "去对话派发", rkit.BtnOutline, func() {
+					u.closeInspector()
+					br.inv()
+				})
+				plainTextButtonRetained(tk, "查看运行 ›", func() {
+					u.openInspector(inspectorTabRun)
+					br.inv()
+				})
+			})
+		})
 	})
 	ui.Show(func() bool {
 		v := br.Snap.Get()

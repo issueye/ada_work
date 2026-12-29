@@ -5,9 +5,10 @@ package ui
 // 浮卡、检查器右侧抽屉、回到底部浮钮。标题栏/消息流/
 // 输入区各自的 retained 视图直接挂进本骨架;宿主帧只折算
 // 各桥快照并挂本骨架一处。检查器是右侧抽屉:左缘可拖拽
-// 调宽,宽窗贴右入流对话列收窄重排,窄窗右侧覆盖+遮罩
-// 同样可拖;内容只在检查器四页签内,任务/回顾是对话区
-// 右上(窄窗左上)浮窗可收缩卡片。
+// 调宽,>=1240 贴右入流对话列收窄重排,<1240 右侧覆盖+
+// 遮罩同样可拖,显示宽钳制保对话列 360(UI v2 批2);
+// 内容只在检查器四页签内,任务/回顾是对话区右上(窄窗
+// 左上)浮卡默认收缩条,覆盖抽屉打开时隐藏不盖抽屉。
 
 import (
 	"math"
@@ -57,11 +58,11 @@ type chatShellSnapshot struct {
 	WorkbenchStepOpen map[string]bool
 	// WorkbenchPreview 是「在工作台中预览」的非四文件覆盖态。
 	WorkbenchPreview *workbenchFileSnap
-	// InspectorOpen/InspectorNarrow/InspectorDrawerW 是检查器
-	// 右侧抽屉挂载口径:宽窗入流贴右,窄窗(<900)右侧覆盖+
-	// 遮罩,抽屉宽按窗口钳制。
+	// InspectorOpen/InspectorOverlay/InspectorDrawerW 是检查器
+	// 右侧抽屉挂载口径:>=1240 入流贴右,<1240 右侧覆盖+
+	// 遮罩,抽屉显示宽按 min(记住宽,窗宽-侧栏-360) 钳制。
 	InspectorOpen    bool
-	InspectorNarrow  bool
+	InspectorOverlay bool
 	InspectorDrawerW float32
 	// StatusBar 是头部下状态条(执行中/最新轮异常),空闲 nil。
 	StatusBar *statusBarSnap
@@ -118,15 +119,15 @@ func (u *UI) prepareChatShell(c *hostui.Context, tk *theme.Tokens) {
 	br.hostCtx = c
 	winW, _ := c.Size()
 	u.winWidth = winW
-	// 抽屉有效宽:记住的拖拽宽钳制 320-720,窄窗再钳到
-	// 窗口宽-160 留遮罩与输入区,不盖满。
+	// 抽屉显示宽:记住宽 320-720,再按窗宽-侧栏-360 钳制
+	// 保对话列;钳制不覆盖记住值。
 	drawerW := u.inspectorDrawerEffectiveW(winW)
 	snap := &chatShellSnapshot{
 		SidebarOpen:      u.sidebarOpen,
 		CreateLabel:      u.createButtonLabel(),
 		ScrollAway:       u.scrollAway,
 		InspectorOpen:    u.inspectorOpen,
-		InspectorNarrow:  winW > 0 && winW < sidebarRailBreakpoint,
+		InspectorOverlay: inspectorOverlay(winW),
 		InspectorDrawerW: drawerW,
 	}
 	if sess := u.App.Current(); sess != nil {
@@ -271,9 +272,9 @@ func (br *chatShellBridge) welcomeRetained(u *UI, tk *ui.Signal[*theme.Tokens]) 
 }
 
 func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	// 宽窗:对话列+右侧抽屉入流并排(抽屉开时对话收窄重排,
-	// 不被覆盖);窄窗:抽屉绝对定位右侧覆盖+遮罩,header 与
-	// 输入区在遮罩外仍可达。
+	// >=1240:对话列+右侧抽屉入流并排(抽屉开时对话收窄
+	// 重排,不被覆盖);<1240:抽屉绝对定位右侧覆盖+遮罩,
+	// header/状态条在遮罩外仍可达,左侧留 360 对话列。
 	ui.Row().Style(
 		s.Grow(1), s.MinHeight(0), s.MinWidth(0),
 		s.Position(s.Relative), s.Justify(s.Start),
@@ -305,45 +306,56 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 				})
 				u.composerBridge().view(u)
 			})
-			// 任务/回顾浮卡:对话区右上(窄窗左上),在抽屉
-			// 遮罩之上仍可见,不占 header。
+			// 任务/回顾浮卡:对话区右上(窄窗左上)默认收缩
+			// 条,不占 header;覆盖抽屉打开时隐藏(见
+			// status_cards.go),不盖抽屉标题/页签。
 			u.statusCardsBridge().floatView(u)
 		})
-		// 宽窗抽屉入流贴右(宽度绑定,拖拽调宽对话重排)。
+		// >=1240 抽屉入流贴右(宽度绑定,拖拽调宽对话重排)。
 		ui.Show(func() bool {
 			v := br.Snap.Get()
-			return v != nil && v.InspectorOpen && !v.InspectorNarrow
+			return v != nil && v.InspectorOpen && !v.InspectorOverlay
 		}, func() {
 			u.inspectorBridge().drawerView(u, false)
 		})
-		// 窄窗抽屉覆盖+遮罩:遮罩在 header 之下,点击关闭;
-		// 抽屉贴右,宽度随快照钳制。
+		// <1240 抽屉覆盖+遮罩:遮罩在 header/状态条之下,
+		// 点击关闭;抽屉贴右,宽度随快照钳制,零阴影靠
+		// 遮罩+发丝线分层。顶偏移随状态条有无走绑定,
+		// 停止本轮在遮罩外仍可达。
 		ui.Show(func() bool {
 			v := br.Snap.Get()
-			return v != nil && v.InspectorOpen && v.InspectorNarrow
+			return v != nil && v.InspectorOpen && v.InspectorOverlay
 		}, func() {
+			overlayTop := func() s.Attr {
+				top := float32(chatHeaderHeight)
+				if v := br.Snap.Get(); v != nil &&
+					v.StatusBar != nil {
+					top += statusBarHeight
+				}
+				return s.Top(top)
+			}
 			ui.ButtonBase().Label("关闭检查器遮罩").OnClick(func() {
 				u.closeInspector()
 				br.inv()
 			}).Style(
 				s.Position(s.Absolute), s.Left(0), s.Right(0),
-				s.Top(chatHeaderHeight+39), s.Bottom(0), s.ZIndex(4),
+				s.Bottom(0), s.ZIndex(4),
 				s.Cursor(s.CursorPointer),
 				s.Dynamic(func() s.Attr {
-					return s.Background(
-						s.Hex("#000000").Alpha(0.28))
+					return s.Of(overlayTop(),
+						s.Background(s.Hex("#000000").Alpha(0.28)))
 				}),
 			)
 			ui.Box().Style(
 				s.Position(s.Absolute), s.Right(0),
-				s.Top(chatHeaderHeight+39), s.Bottom(0), s.ZIndex(5),
+				s.Bottom(0), s.ZIndex(5),
 				s.Dynamic(func() s.Attr {
 					w := inspectorDrawerWidth
 					if v := br.Snap.Get(); v != nil &&
 						v.InspectorDrawerW > 0 {
 						w = v.InspectorDrawerW
 					}
-					return s.Width(w)
+					return s.Of(s.Width(w), overlayTop())
 				}),
 			).Children(func() {
 				// 宽度走绑定不重建抽屉节点,拖拽手柄不丢捕获。

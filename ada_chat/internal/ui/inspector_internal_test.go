@@ -70,11 +70,15 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 	if _, ok := tt.Find("任务回顾浮卡"); !ok {
 		t.Fatalf("应有任务/回顾浮卡: %v", tt.Texts())
 	}
-	for _, want := range []string{"任务", "1/3", "读取数据",
-		"生成图表", "回读校验", "回顾"} {
+	// 浮卡默认收缩条(UI v2 批2):只见任务计数+回顾入口,
+	// 步骤不展开。
+	for _, want := range []string{"任务", "1/3", "回顾"} {
 		if !strings.Contains(texts, want) {
-			t.Fatalf("浮卡应显示 %q: %v", want, tt.Texts())
+			t.Fatalf("浮卡收缩条应显示 %q: %v", want, tt.Texts())
 		}
+	}
+	if strings.Contains(texts, "读取数据") {
+		t.Fatalf("任务卡默认应收缩,步骤不应展开: %v", tt.Texts())
 	}
 	// 默认关:四页签不在画面,异常/活跃不自动弹开。
 	if u.inspectorOpen {
@@ -83,8 +87,18 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 	if tt.HasText("检查器页签 运行") {
 		t.Fatalf("检查器关时不应渲染页签: %v", tt.Texts())
 	}
-	// 任务浮卡独立收缩/展开,不打开抽屉;收缩后步骤隐藏
+	// 任务浮卡独立展开/收缩,不打开抽屉;展开见步骤,收缩
 	// 只剩标题+计数,新内容不自动弹开(计数更新见实时用例)。
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatalf("展开任务卡: %v", err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "读取数据") {
+		t.Fatalf("任务卡展开应见步骤: %v", tt.Texts())
+	}
+	if u.inspectorOpen {
+		t.Fatal("浮卡展开不应打开检查器抽屉")
+	}
 	if err := tt.Click("收缩任务卡"); err != nil {
 		t.Fatalf("收缩任务卡: %v", err)
 	}
@@ -94,23 +108,14 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 		!strings.Contains(texts, "1/3") {
 		t.Fatalf("任务卡收缩应只剩标题计数: %v", tt.Texts())
 	}
-	if u.inspectorOpen {
-		t.Fatal("浮卡收缩不应打开检查器抽屉")
-	}
-	if err := tt.Click("展开任务卡"); err != nil {
-		t.Fatalf("展开任务卡: %v", err)
-	}
-	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "读取数据") {
-		t.Fatalf("任务卡展开应见步骤: %v", tt.Texts())
-	}
-	// 状态条:执行中一行(活动+已用时+停止)。
+	// 状态条主报:执行中一行(活动+已用时+停止),子代理
+	// 计数不重复(归执行条入口/检查器徽标,UI v2 批2)。
 	bar := u.chatShellRetained.snap().StatusBar
 	if bar == nil || !bar.Running ||
 		!strings.Contains(bar.Text, "执行中") ||
 		!strings.Contains(bar.Text, "已用时") ||
-		!strings.Contains(bar.Text, "子代理 3 活跃") {
-		t.Fatalf("状态条应报执行中: %+v", bar)
+		strings.Contains(bar.Text, "子代理") {
+		t.Fatalf("状态条应主报执行中且不重复计数: %+v", bar)
 	}
 	if !tt.HasText("停止本轮") {
 		t.Fatalf("状态条应有停止本轮: %v", tt.Texts())
@@ -128,7 +133,7 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 			u.inspectorOpen, u.inspectorTab)
 	}
 	shell := u.chatShellRetained.snap()
-	if !shell.InspectorOpen || shell.InspectorNarrow ||
+	if !shell.InspectorOpen || shell.InspectorOverlay ||
 		shell.InspectorDrawerW != inspectorDrawerWidth {
 		t.Fatalf("宽窗应抽屉入流: %+v", shell)
 	}
@@ -236,22 +241,25 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 			u.inspectorOpen, u.inspectorTab)
 	}
 
-	// 窄窗:抽屉右侧覆盖+遮罩,浮卡左上在遮罩之上仍可见,
-	// 输入区在遮罩外可达。
+	// 窄窗:抽屉右侧覆盖+遮罩,浮卡隐藏不盖抽屉(UI v2
+	// 批2),输入区在遮罩外可达。
 	tt.Resize(700, 900)
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	shell = u.chatShellRetained.snap()
-	if !shell.InspectorOpen || !shell.InspectorNarrow ||
+	if !shell.InspectorOpen || !shell.InspectorOverlay ||
 		shell.InspectorDrawerW <= 0 || shell.InspectorDrawerW >= 700 {
 		t.Fatalf("窄窗应抽屉覆盖: %+v", shell)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"运行", "子代理 3", "产出", "能力",
-		"1/3", "回顾", "发消息"} {
+		"发消息"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("窄窗应有 %q: %v", want, tt.Texts())
 		}
+	}
+	if _, ok := tt.Find("任务回顾浮卡"); ok {
+		t.Fatalf("覆盖抽屉打开时浮卡应隐藏: %v", tt.Texts())
 	}
 	shotInternal(t, tt, "inspector-drawer-narrow.png")
 	// 点遮罩关闭抽屉。
@@ -382,10 +390,11 @@ func TestInspectorDetailAnomalyAndEsc(t *testing.T) {
 	}
 	a.Prefs.Onboarded = true
 	u := New(a)
-	// 状态行口径:后台规模一行,无已用时/工具数/当前活动。
+	// 执行条口径(UI v2 批2):入口+子代理计数,无子代理时
+	// 只剩入口名;任务计数归浮卡,不在此重复。
 	label := robotStatusLabel(sess, sess.Messages[1])
-	if label != "后台运行中 · 任务 1/2" {
-		t.Fatalf("状态行口径应收敛: %q", label)
+	if label != "运行详情" {
+		t.Fatalf("执行条口径应收敛为入口: %q", label)
 	}
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
@@ -519,11 +528,18 @@ func TestInspectorLiveSubagentRefreshAndClicks(t *testing.T) {
 	if !strings.Contains(texts, "20 步 · 39 工具") {
 		t.Fatalf("子任务步数/工具应实时刷新: %q", texts)
 	}
-	// 任务浮卡计划随快照更新不冻结(展开态见新步骤与计数)。
+	// 任务浮卡默认收缩条计数随快照更新不冻结;展开见新步骤。
 	texts = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(texts, "生成图表") ||
-		!strings.Contains(texts, "1/2") {
-		t.Fatalf("任务浮卡计划应随快照更新: %q", texts)
+	if !strings.Contains(texts, "1/2") {
+		t.Fatalf("任务浮卡计数应随快照更新: %q", texts)
+	}
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if texts = strings.Join(tt.Texts(), "\n"); !strings.Contains(
+		texts, "生成图表") {
+		t.Fatalf("任务浮卡展开应见新步骤: %q", texts)
 	}
 	// 指标刚变化后按钮一次点击生效(不被整行重建吞)。
 	if err := tt.Click("检查器页签 产出"); err != nil {
@@ -663,7 +679,7 @@ func TestInspectorDrawerCollapseClose(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	shell := u.chatShellRetained.snap()
-	if !shell.InspectorNarrow || !u.inspectorOpen {
+	if !shell.InspectorOverlay || !u.inspectorOpen {
 		t.Fatalf("窄窗应覆盖抽屉: %+v open=%v", shell, u.inspectorOpen)
 	}
 	if err := tt.Click("关闭检查器遮罩"); err != nil {
@@ -675,9 +691,9 @@ func TestInspectorDrawerCollapseClose(t *testing.T) {
 	}
 }
 
-// 抽屉三点设计稿截图:宽窗浮卡右上+抽屉入流一级详情+
-// 左缘点阵手柄,窄窗浮卡左上在遮罩之上+抽屉覆盖一级
-// 详情;header 只剩分段/检查器/菜单。
+// 抽屉设计稿截图:宽窗浮卡收缩条右上+抽屉入流一级详情+
+// 左缘点阵手柄,窄窗抽屉覆盖一级详情且浮卡隐藏不盖抽屉;
+// header 只剩分段/检查器/菜单。
 func TestInspectorDrawer2Shots(t *testing.T) {
 	isolateStatePath(t)
 	a, _ := panelFixture(t)
@@ -706,7 +722,7 @@ func TestInspectorDrawer2Shots(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"任务", "2/2", "回顾",
-		"记住 2 条 · 生成 1 个技能", "当前轮次详情", "执行中",
+		"当前轮次详情", "执行中",
 		"任务契约", "先回复"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("宽窗设计稿应有 %q: %v", want, tt.Texts())
@@ -716,11 +732,11 @@ func TestInspectorDrawer2Shots(t *testing.T) {
 	tt.Resize(700, 900)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if shell := u.chatShellRetained.snap(); !shell.InspectorNarrow {
+	if shell := u.chatShellRetained.snap(); !shell.InspectorOverlay {
 		t.Fatalf("窄窗应覆盖抽屉: %+v", shell)
 	}
-	if _, ok := tt.Find("任务回顾浮卡"); !ok {
-		t.Fatalf("窄窗浮卡应在遮罩之上可见: %v", tt.Texts())
+	if _, ok := tt.Find("任务回顾浮卡"); ok {
+		t.Fatalf("窄窗覆盖抽屉打开时浮卡应隐藏: %v", tt.Texts())
 	}
 	shotInternal(t, tt, "inspector-drawer2-narrow.png")
 }

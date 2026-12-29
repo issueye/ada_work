@@ -261,7 +261,11 @@ type UI struct {
 	// boardShowAll 展开紧凑行折叠;boardStepOpen 记步骤证据展开(键 会话/步)。
 	boardSelSession int
 	boardShowAll    bool
-	boardStepOpen   map[string]bool
+	// boardChipsExpanded 是会话 chips 超 4 时「更多」展开态;
+	// boardTickAt 是看板运行中 1 秒定时帧防重复链截止。
+	boardChipsExpanded bool
+	boardTickAt        time.Time
+	boardStepOpen      map[string]bool
 	// boardGraphOpen 是看板任务图预期/证据展开(设计稿段头动作)。
 	boardGraphOpen bool
 	// pendingDialog/pendingDialogAt 是「等当前弹窗退场动画播完再打开下一个」的排队动作：

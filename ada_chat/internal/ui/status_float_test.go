@@ -51,10 +51,13 @@ func TestReviewPanelShowsEnabledAndLatestResult(t *testing.T) {
 		&app.Capabilities{Plugins: []string{"fs-local", "retrospect"}},
 		&app.ReviewInfo{Action: "remember", Written: 2, SkillsWritten: 1,
 			Reason: "有可复用步骤", Kinds: []string{"反思"}})
-	// 收缩条:标题+摘要+展开箭头,详情不常驻。
+	// 收缩条(UI v2 批2):只作入口不带摘要(消息下回顾行
+	// 已报),详情不常驻。
 	settleOverlay(tt)
 	waitText(t, tt, "回顾")
-	waitText(t, tt, "记住 2 条 · 生成 1 个技能 · 反思")
+	if n := countText(tt, "记住 2 条 · 生成 1 个技能 · 反思"); n != 0 {
+		t.Fatalf("收缩条不应重复回顾摘要: %v", tt.Texts())
+	}
 	if tt.HasText("最近一次回顾：记住 2 条 · 生成 1 个技能 · 反思") {
 		t.Fatalf("回顾卡收缩时不应显示详情: %v", tt.Texts())
 	}
@@ -76,7 +79,7 @@ func TestReviewPanelShowsEnabledAndLatestResult(t *testing.T) {
 	waitText(t, tt, "记住 4 条 · 生成 1 个技能 · 反思")
 	shot(t, tt, "review-panel-open.png")
 
-	// 收缩后新内容只更新摘要不自动弹开。
+	// 收缩后新内容不自动弹开,收缩条也不重复新摘要。
 	if err := tt.Click("收缩回顾卡"); err != nil {
 		t.Fatalf("收缩回顾卡失败: %v", err)
 	}
@@ -84,7 +87,11 @@ func TestReviewPanelShowsEnabledAndLatestResult(t *testing.T) {
 	settleOverlay(tt)
 	a.Sessions[0].Messages[0].Review.Written = 5
 	h.Publish(a)
-	waitText(t, tt, "记住 5 条 · 生成 1 个技能 · 反思")
+	settleOverlay(tt)
+	waitText(t, tt, "回顾")
+	if n := countText(tt, "记住 5 条 · 生成 1 个技能 · 反思"); n != 0 {
+		t.Fatalf("收缩条不应重复新回顾摘要: %v", tt.Texts())
+	}
 	if tt.HasText("最近一次回顾：记住 5 条 · 生成 1 个技能 · 反思") {
 		t.Fatalf("新回顾不应自动弹开收缩卡: %v", tt.Texts())
 	}
@@ -103,7 +110,7 @@ func TestReviewPanelShowsDisabledAndUnknown(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, tt := reviewPanelApp(t, tc.caps, nil)
 			settleOverlay(tt)
-			// 收缩条摘要直接报状态,不把等待连接误报未启用。
+			// 无结果时收缩条保留状态,不把等待连接误报未启用。
 			waitText(t, tt, tc.want)
 			if err := tt.Click("展开回顾卡"); err != nil {
 				t.Fatalf("展开回顾卡失败: %v", err)
@@ -162,10 +169,17 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 1180, 820)
 	tt.Frame()
 	settleOverlay(tt)
-	// 两卡同框:任务展开见步骤只一份,回顾收缩见摘要。
+	// 两卡同框默认收缩条:只见任务计数+回顾入口,不带摘要。
 	waitText(t, tt, "任务")
 	waitText(t, tt, "回顾")
-	waitText(t, tt, "记住 1 条")
+	if tt.HasText("写代码") {
+		t.Fatalf("任务卡默认应收缩: %v", tt.Texts())
+	}
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	settleOverlay(tt)
 	if n := countText(tt, "写代码"); n != 1 {
 		t.Fatalf("计划步骤只应由任务卡呈现一份,实际 %d: %v", n, tt.Texts())
 	}
@@ -190,7 +204,11 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 	tt.Frame()
 	settleOverlay(tt)
 	waitText(t, tt, "写代码")
-	// 打开抽屉运行页签:两卡仍只浮窗一份,不进抽屉重复。
+	// 宽窗打开抽屉运行页签(入流):两卡仍只浮窗一份,
+	// 不进抽屉重复;<1240 覆盖时浮卡隐藏另有守卫。
+	tt.Resize(1440, 900)
+	tt.Frame()
+	settleOverlay(tt)
 	openInspectorRunTab(t, tt)
 	if n := countText(tt, "写代码"); n != 1 {
 		t.Fatalf("打开抽屉后步骤仍应只一份,实际 %d: %v", n, tt.Texts())

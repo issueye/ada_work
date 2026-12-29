@@ -174,7 +174,7 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 		"第 16 轮/共 16 轮", "…共 16 轮",
 		"状态", "执行中", "工具", "4 · 失败 1", "产出", "0 个文件",
 		"正在：读取 2025 年终总结 docx 模板，提取章节结构与样式",
-		"本轮成本", "子任务任务图 · 3", "任务 0/3",
+		"本轮成本", "子任务任务图 · 3", "0/3",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("详情应显示 %q: %v", want, tt.Texts())
@@ -232,14 +232,17 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 		t.Fatalf("展开后应显预期/契约: %v", tt.Texts())
 	}
 	shotInternal(t, tt, "bg-exec-design-wide.png")
-	// 窄窗单栏折叠行:段名+摘要,不挤叠;header 两行任务/回顾在。
+	// 窄窗单栏折叠行:段名+摘要,不挤叠;覆盖抽屉打开时
+	// 浮卡隐藏不盖抽屉(UI v2 批2)。
 	tt.Resize(700, 900)
 	tt.Frame()
 	dialogFrame(tt)
+	if _, ok := tt.Find("任务回顾浮卡"); ok {
+		t.Fatalf("窄窗覆盖抽屉打开时浮卡应隐藏: %v", tt.Texts())
+	}
 	for _, want := range []string{
 		"执行中", "4 · 失败 1",
 		"正在：读取 2025 年终总结 docx 模板，提取章节结构与样式",
-		"任务 0/3", "回顾",
 		"输入 660k · 输出 1.1k · 缓存 66%", "T1–T3 已完成",
 	} {
 		if !tt.HasText(want) {

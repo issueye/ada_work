@@ -11,7 +11,7 @@ export default function TodoCard(props: any) {
     done: 0,
     total: 0,
     progress: '',
-    open: true,
+    open: false,
     openBySession: {},
   })
 
@@ -32,7 +32,7 @@ export default function TodoCard(props: any) {
     state.total = todo.total || 0
     state.progress = String(state.done) + '/' + String(state.total)
     const saved = state.openBySession[state.sessionId]
-    state.open = typeof saved === 'boolean' ? saved : true
+    state.open = typeof saved === 'boolean' ? saved : false
   }
 
   host.dispatch("host.todo.get").then(apply)
@@ -74,15 +74,16 @@ export default function TodoCard(props: any) {
     宿主不再替它判断「当前会话有没有计划」——那条判断本来就该归组件自己:
     否则一个没有计划的会话会永远挂着一个「任务 0/0」的空卡。
     条件必须写在内层:编译器不允许根元素带 a-if(a-if 会替换掉整个根)。 */
-    /* 展开:标题+done/total+步骤清单;收缩:整宽一条标题+done/total+展开箭头。
-    收缩状态按会话记住,有新步骤只更新计数不自动弹开。 */
+    /* 默认收缩为一条计数入口(设计稿 floatstrip:任务 done/total);
+    展开:标题+done/total+步骤清单。收缩状态按会话记住,
+    有新步骤只更新计数不自动弹开。 */
     <Column class="gap-0 w-[100%]">
       <Show when={state.total > 0}>
         <Column class="w-[100%] gap-0 rounded-lg overflow-clip border border-border bg-elevated" style={{ shadow: { y: 6, blur: 20, color: "rgba(0,0,0,0.14)" } }}>
           <Row role="button" focusable label={state.open ? '收缩任务卡' : '展开任务卡'} onClick={toggle} class="py-2.5 px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">
             <Icon name="list-todo" class="text-[14px] text-muted" />
             <Text class="text-[13px] font-semibold text-fg">任务</Text>
-            <Text class="text-[12px] grow truncate min-w-0 text-tertiary">{state.title}</Text>
+            <Text class="text-[12px] grow truncate min-w-0 text-tertiary">{state.open ? state.title : ''}</Text>
             <Text class="text-[12px]" style={{ color: progressColor() }}>{state.progress}</Text>
             <Icon name={state.open ? 'chevron-down' : 'chevron-right'} class="text-[14px] text-tertiary" />
           </Row>

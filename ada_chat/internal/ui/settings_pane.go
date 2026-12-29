@@ -40,8 +40,12 @@ const (
 const settingsNavWidth float32 = 176
 
 // settingsWideWidth 是设置整页切到窄屏分类选择器的断点。设置页打开时对话侧栏
-// 隐藏，Narrow 直接按整窗宽度判断。
-const settingsWideWidth float32 = 620
+// 隐藏，Narrow 直接按整窗宽度判断。断点取窄窗设计宽 760(UI v2 批2):
+// 旧值 620 小于窗口最小宽 640,分类选择器是死代码;提至 760 后
+// 640-760 区间选择器可达,>=760 左栏导航+内容仍放得下。
+// 不降 MinWidth 到 560:主窗 640 下限与侧栏图标轨/对话保底口径已定,
+// 为设置页单降会让主窗进入未验证的极窄布局。
+const settingsWideWidth float32 = 760
 
 // settingsContentMax 是宽屏下原生 Settings 面板的最大宽度。窄于它时仍铺满
 // 整页；更宽的窗口只把面板居中并限制宽度，背景继续由 root 的 Surface 铺满，

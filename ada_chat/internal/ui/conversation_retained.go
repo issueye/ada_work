@@ -6,7 +6,9 @@ package ui
 // 任务/回顾(改对话区浮卡,见 status_cards.go;
 // header_action 插件槽在检查器运行页签)。宿主帧只折算
 // 快照推送;动作回调宿主原有方法,菜单单层 Popover
-// (深度 1),不弹窗套弹窗。窄窗 header 两行:标题行+动作行。
+// (深度 1),不弹窗套弹窗。窄窗 header 单行:标题+检查器
+// +溢出菜单(看板与对话操作收进 ···,UI v2 批2),元信息
+// 与副标题窄窗隐藏不挤标题。
 
 import (
 	"strconv"
@@ -52,7 +54,7 @@ type chatHeaderSnapshot struct {
 	ModeLabel    string
 	// ShowBoard:「对话|看板」分段切换(无机器人会话不展示);
 	// Inspector 是检查器开关(徽标汇总活跃/异常)。Narrow 时
-	// header 两行(标题行+动作行)。
+	// header 单行,分段收进溢出菜单只留检查器+···。
 	ShowBoard bool
 	Narrow    bool
 	Inspector headerActionSnap
@@ -313,37 +315,26 @@ func menuIconSVG(name string) *ui.SVG {
 func (br *chatHeaderBridge) view(u *UI) {
 	br.Builds++
 	tk := br.Tk
-	// 窄窗 header 两行(标题行+动作行),宽窗一行;结构只随
-	// Narrow 切换重建,动作按钮本身走绑定不逐帧重建。
+	// header 恒单行;结构只随 Narrow 切换重建(窄窗标题
+	// 精简+动作收拢),动作按钮本身走绑定不逐帧重建。
 	ui.DynamicOn(func() bool {
 		v := br.Snap.Get()
 		return v != nil && v.Narrow
 	}, func(narrow bool) {
-		if narrow {
-			ui.Column().Style(
-				s.NoShrink(true), s.Width(s.Fill),
-				s.Padding(style.Pad(spaceLG, space2XL, spaceSM, space2XL)),
-				s.Gap(spaceSM), s.Justify(s.Start),
-			).Children(func() {
-				br.headerTitleRetained(tk)
-				br.headerActionsRetained(u, tk)
-			})
-			return
-		}
 		ui.Row().Style(
 			s.Height(chatHeaderHeight), s.NoShrink(true), s.Width(s.Fill),
 			s.Padding(style.Pad(spaceLG, space2XL)), s.Gap(spaceLG),
 			s.Align(s.Center), s.Justify(s.SpaceBetween),
 		).Children(func() {
-			br.headerTitleRetained(tk)
-			br.headerActionsRetained(u, tk)
+			br.headerTitleRetained(tk, narrow)
+			br.headerActionsRetained(u, tk, narrow)
 		})
 	})
 }
 
 // headerTitleRetained 是标题列:标题+模式+标签+副标题一行,
 // 元信息弱化一行。
-func (br *chatHeaderBridge) headerTitleRetained(tk *ui.Signal[*theme.Tokens]) {
+func (br *chatHeaderBridge) headerTitleRetained(tk *ui.Signal[*theme.Tokens], narrow bool) {
 	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceXS),
 		s.Justify(s.Start)).Children(func() {
 		ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
@@ -381,7 +372,8 @@ func (br *chatHeaderBridge) headerTitleRetained(tk *ui.Signal[*theme.Tokens]) {
 				})
 			ui.Show(func() bool {
 				v := br.Snap.Get()
-				return v != nil && v.ShowSubtitle && v.Subtitle != ""
+				return !narrow && v != nil && v.ShowSubtitle &&
+					v.Subtitle != ""
 			}, func() {
 				ui.Text(func() string {
 					if v := br.Snap.Get(); v != nil {
@@ -396,7 +388,7 @@ func (br *chatHeaderBridge) headerTitleRetained(tk *ui.Signal[*theme.Tokens]) {
 		})
 		ui.Show(func() bool {
 			v := br.Snap.Get()
-			return v != nil && v.MetaLine != ""
+			return !narrow && v != nil && v.MetaLine != ""
 		}, func() {
 			ui.Text(func() string {
 				if v := br.Snap.Get(); v != nil {
@@ -411,15 +403,18 @@ func (br *chatHeaderBridge) headerTitleRetained(tk *ui.Signal[*theme.Tokens]) {
 	})
 }
 
-// headerActionsRetained 是 header 动作行:对话|看板分段+
-// 检查器开关(徽标)+··· 菜单。
+// headerActionsRetained 是 header 动作行:宽窗对话|看板
+// 分段+检查器开关(徽标)+··· 菜单;窄窗次要入口收拢——
+// 分段不占行,「看板」并入 ··· 溢出菜单首项,只留检查器
+// 开关+···(UI v2 批2 截图偏差项)。菜单仍单层自绘
+// Popover,右键自绘口径不变。
 func (br *chatHeaderBridge) headerActionsRetained(u *UI,
-	tk *ui.Signal[*theme.Tokens]) {
+	tk *ui.Signal[*theme.Tokens], narrow bool) {
 	ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center),
 		s.NoShrink(true)).Children(func() {
 		ui.Show(func() bool {
 			v := br.Snap.Get()
-			return v != nil && v.ShowBoard
+			return !narrow && v != nil && v.ShowBoard
 		}, func() {
 			br.headerSegmentRetained(u, tk)
 		})
@@ -441,12 +436,25 @@ func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 		})
 		menuButtonRetained(tk, "对话操作", lucide.Ellipsis(),
 			func() []menuItemSnap {
-				if v := br.Snap.Get(); v != nil {
+				v := br.Snap.Get()
+				if v == nil {
+					return nil
+				}
+				if !narrow || !v.ShowBoard {
 					return v.Menu
 				}
-				return nil
+				// 窄窗溢出菜单:看板入口首项+分隔线+对话操作。
+				items := []menuItemSnap{
+					{Key: "board", Label: "看板", Icon: "board"},
+					{Key: "board-divider", Divider: true},
+				}
+				return append(items, v.Menu...)
 			}, func(key string) {
-				u.conversationMenuAction(br.hostCtx, key)
+				if key == "board" {
+					u.chatHeaderAction("board")
+				} else {
+					u.conversationMenuAction(br.hostCtx, key)
+				}
 				br.inv()
 			})
 	})

@@ -1,9 +1,12 @@
 package ui
 
-// 单机器人看板真保留式实现(批 E)。快照折算在 宿主帧完成
-// (BotBoard/plan/任务图/子代理全折成字符串与行项目),retained
-// 子树只读快照;动作回调宿主字段/方法。相对时间在折算时取,
-// 每帧折算但快照等值跳过——分钟级变化自然推入。
+// 单机器人看板真保留式实现(批 E,UI v2 批2)。快照折算在
+// 宿主帧完成(BotBoard/plan/任务图/子代理全折成字符串与行
+// 项目),retained 子树只读快照;动作回调宿主字段/方法。相对
+// 时间在折算时取,每帧折算但快照等值跳过——分钟级变化自然
+// 推入;有会话运行中时另排 1 秒定时帧拾取步数/活动。详情+
+// 其他会话是扁平行表 ui.For 行级复用,不整区快照重建吞点击;
+// 行式发丝线分隔去卡片。
 
 import (
 	"fmt"
@@ -60,6 +63,9 @@ type boardSnapshot struct {
 	Detail  *boardDetail
 	Others  []boardCompact
 	ShowAll bool
+	// Running 表示有会话运行中或子代理活跃,宿主据此排
+	// 1 秒定时帧。
+	Running bool
 }
 
 type boardChip struct {
@@ -67,7 +73,7 @@ type boardChip struct {
 	Label     string
 	Dot       boardDotTone
 	Selected  bool
-	SessionID int // 0=全部
+	SessionID int // 0=全部,-1=更多/收起展开钮
 }
 
 type boardCompact struct {
@@ -137,7 +143,20 @@ func (u *UI) botBoardPageView(c *hostui.Context, tk *theme.Tokens) {
 	br := u.boardBridge()
 	br.hostCtx = c
 	winW, _ := c.Size()
-	br.Push(u.boardSnapshotOf(c.Now(), bot, winW < 900), tk)
+	snap := u.boardSnapshotOf(c.Now(), bot, winW < 900)
+	// 运行中 1 秒定时刷新(UI v2 批2):步数/活动/相对时间
+	// 不保证有事件帧,无兜底看板冻在打开那一刻;
+	// boardTickAt 防重复链,无运行清零停链。
+	if snap.Running {
+		now := c.Now()
+		if u.boardTickAt.IsZero() || !now.Before(u.boardTickAt) {
+			u.boardTickAt = now.Add(bgLiveInterval)
+			c.After(bgLiveInterval)
+		}
+	} else {
+		u.boardTickAt = time.Time{}
+	}
+	br.Push(snap, tk)
 	if u.boardTab == boardTabCollab {
 		u.prepareBoardCollab(c, tk)
 	}
@@ -170,9 +189,15 @@ func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot, narrow bool) *boardSna
 		Key: "all", Label: fmt.Sprintf("全部 %d", len(board)),
 		Dot: boardDotGray, Selected: sel < 0,
 	})
+	// 会话 chips 超 4 加「更多 N 个」展开(UI v2 批2),不
+	// 再静默截断;选中会话在 4 名外时自动展开保证选中可见。
+	chipsExpanded := u.boardChipsExpanded || sel >= 4
 	for i, bs := range board {
-		if i >= 4 {
-			break
+		if bs.Running {
+			snap.Running = true
+		}
+		if i >= 4 && !chipsExpanded {
+			continue
 		}
 		snap.Chips = append(snap.Chips, boardChip{
 			Key:       "s" + strconv.Itoa(bs.Session.ID),
@@ -180,6 +205,16 @@ func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot, narrow bool) *boardSna
 			Dot:       boardDotToneOf(bs),
 			Selected:  i == sel,
 			SessionID: bs.Session.ID,
+		})
+	}
+	if len(board) > 4 {
+		label := fmt.Sprintf("更多 %d 个", len(board)-4)
+		if chipsExpanded {
+			label = "收起"
+		}
+		snap.Chips = append(snap.Chips, boardChip{
+			Key: "more", Label: label, Dot: boardDotGray,
+			SessionID: -1,
 		})
 	}
 	compact := func(bs app.BotBoardSession) boardCompact {
@@ -197,6 +232,11 @@ func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot, narrow bool) *boardSna
 	}
 	if sel >= 0 {
 		snap.Detail = u.boardDetailOf(now, board[sel])
+		for _, sub := range snap.Detail.Subagents {
+			if sub.Active() {
+				snap.Running = true
+			}
+		}
 		for i, bs := range board {
 			if i != sel {
 				snap.Others = append(snap.Others, compact(bs))
@@ -380,6 +420,10 @@ func (br *boardBridge) view(u *UI) {
 				ui.Text("和这个机器人开始对话后,计划与工具健康会出现在这里。").
 					Style(s.FontSize(fontLabel), s.LineHeight(1.6),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+				rkit.Button(tk, "去对话", rkit.BtnPrimary, func() {
+					u.boardPage = false
+					br.hostCtx.Invalidate()
+				})
 			})
 		})
 		ui.Show(func() bool {
@@ -476,9 +520,13 @@ func (br *boardBridge) chips(u *UI) {
 			return nil
 		}, func(ch boardChip) string { return ch.Key }, func(ch boardChip) {
 			ui.ButtonBase().Label(ch.Label).OnClick(func() {
-				u.boardSelSession = ch.SessionID
-				if ch.SessionID == 0 {
-					u.boardShowAll = false
+				if ch.SessionID < 0 {
+					u.boardChipsExpanded = !u.boardChipsExpanded
+				} else {
+					u.boardSelSession = ch.SessionID
+					if ch.SessionID == 0 {
+						u.boardShowAll = false
+					}
 				}
 				br.hostCtx.Invalidate()
 			}).Style(
@@ -510,36 +558,195 @@ func (br *boardBridge) chips(u *UI) {
 	})
 }
 
-// body 是详情+其他会话:整区 DynamicOn 按快照摘要键重建(详情结构
-// 随选中会话变;行级复用在紧凑行/步骤行内部靠结构稳定,区重建
-// 成本是详情一屏,等值帧零重跑由桥保证)。
-func (br *boardBridge) body(u *UI) {
-	ui.DynamicOn(func() string {
-		snap := br.Snap.Get()
-		if snap == nil {
-			return ""
+// boardDetailHead 是详情头行项目(只含头行字段,不带步骤/
+// 子代理切片:那些变化不重建头行,留言输入不丢焦点)。
+type boardDetailHead struct {
+	SessionID int
+	Title     string
+	Mode      string
+	Meta      string
+	Running   bool
+	SteerOpen bool
+}
+
+// boardBodyItem 是看板正文扁平行项目:详情头/段头/步骤/
+// 任务图节点/子代理/紧凑会话/展开行同列进 ui.For,键稳定
+// 未变行复用——旧整区 DynamicOn 按快照 %#v 重建,运行中
+// 逐秒变化会吞「打开/证据」点击(UI v2 批2)。
+type boardBodyItem struct {
+	Key       string
+	Kind      string
+	Head      string
+	Action    string
+	Detail    boardDetailHead
+	Step      boardStep
+	Node      taskNodeSnap
+	NodeMeta  string
+	GraphOpen bool
+	Sub       SubagentView
+	Compact   boardCompact
+	MoreLabel string
+	Narrow    bool
+}
+
+// boardBodyItems 把快照扁平化为行项目(纯函数,便于守卫
+// 行键稳定与展开折叠口径)。
+func boardBodyItems(snap *boardSnapshot) []boardBodyItem {
+	if snap == nil {
+		return nil
+	}
+	var items []boardBodyItem
+	if d := snap.Detail; d != nil {
+		head := boardDetailHead{
+			SessionID: d.SessionID, Title: d.Title, Mode: d.Mode,
+			Meta: d.Meta, Running: d.Running, SteerOpen: d.SteerOpen,
 		}
-		return fmt.Sprintf("%#v", snap)
-	}, func(string) {
-		snap := br.Snap.Peek()
-		if snap == nil {
-			return
+		items = append(items, boardBodyItem{
+			Key:  "detail:" + strconv.Itoa(d.SessionID),
+			Kind: "detail-head", Detail: head,
+		})
+		if d.SteerOpen {
+			items = append(items, boardBodyItem{
+				Key:  "steer:" + strconv.Itoa(d.SessionID),
+				Kind: "steer", Detail: head,
+			})
 		}
-		ui.Column().Style(s.Gap(spaceXL), s.Width(s.Fill)).Children(func() {
-			if snap.Detail != nil {
-				br.detail(u, snap.Detail, snap.Narrow)
-				if len(snap.Others) > 0 {
-					br.sectionHead("其他会话")
+		for _, sec := range d.Sections {
+			items = append(items, boardBodyItem{
+				Key: "head:" + sec.Head, Kind: "head", Head: sec.Head,
+			})
+			for _, step := range sec.Steps {
+				items = append(items, boardBodyItem{
+					Key: "step:" + step.Key, Kind: "step",
+					Step: step, Narrow: snap.Narrow,
+				})
+			}
+		}
+		if len(d.Graph) > 0 {
+			action := ""
+			for _, n := range d.Graph {
+				if len(n.Detail) > 0 {
+					action = "预期/证据展开 ›"
+					if d.GraphOpen {
+						action = "收起 ‹"
+					}
 				}
 			}
-			br.compactRows(u, snap)
+			items = append(items, boardBodyItem{
+				Key: "head:graph", Kind: "head",
+				Head:   fmt.Sprintf("子任务任务图 · %d", len(d.Graph)),
+				Action: action,
+			})
+			for _, n := range d.Graph {
+				meta := n.Meta
+				if n.Refs != "" {
+					meta += " · " + n.Refs
+				}
+				items = append(items, boardBodyItem{
+					Key: "node:" + n.ID, Kind: "node",
+					Node: n, NodeMeta: meta, GraphOpen: d.GraphOpen,
+				})
+			}
+		}
+		if len(d.Subagents) > 0 {
+			items = append(items, boardBodyItem{
+				Key: "head:sub", Kind: "head",
+				Head: fmt.Sprintf("子代理 · %d", len(d.Subagents)),
+			})
+			for _, sub := range d.Subagents {
+				items = append(items, boardBodyItem{
+					Key: "sub:" + sub.Key, Kind: "sub", Sub: sub,
+				})
+			}
+		}
+		if len(snap.Others) > 0 {
+			items = append(items, boardBodyItem{
+				Key: "head:others", Kind: "head", Head: "其他会话",
+			})
+		}
+	}
+	rows := snap.Others
+	shown := rows
+	if !snap.ShowAll && len(rows) > 4 {
+		shown = rows[:4]
+	}
+	for _, row := range shown {
+		items = append(items, boardBodyItem{
+			Key:  "compact:" + strconv.Itoa(row.SessionID),
+			Kind: "compact", Compact: row,
 		})
+	}
+	if len(rows) > 4 {
+		label := fmt.Sprintf("展开其余 %d 个会话", len(rows)-4)
+		if snap.ShowAll {
+			label = "收起"
+		}
+		items = append(items, boardBodyItem{
+			Key: "more", Kind: "more", MoreLabel: label,
+		})
+	}
+	return items
+}
+
+// body 是详情+其他会话扁平行表:ui.For 行级复用,未变行
+// 元素保留,逐秒刷新只重建变化行,不吞点击。
+func (br *boardBridge) body(u *UI) {
+	tk := br.Tk
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		ui.For(func() []boardBodyItem {
+			return boardBodyItems(br.Snap.Get())
+		}, func(item boardBodyItem) string { return item.Key },
+			func(item boardBodyItem) {
+				br.rowBuilds++
+				switch item.Kind {
+				case "detail-head":
+					br.detailHead(u, item.Detail)
+				case "steer":
+					br.steerRow(u, item.Detail)
+				case "head":
+					ui.Column().Style(s.Width(s.Fill),
+						s.Padding(style.Pad(spaceXL, 0, spaceMD, 0)),
+					).Children(func() {
+						if item.Action != "" {
+							br.sectionHeadAction(item.Head, item.Action,
+								func() {
+									u.boardGraphOpen = !u.boardGraphOpen
+									br.hostCtx.Invalidate()
+								})
+						} else {
+							br.sectionHead(item.Head)
+						}
+					})
+				case "step":
+					br.stepRow(u, item.Step, item.Narrow)
+				case "node":
+					ui.Column().Style(s.Width(s.Fill)).Children(func() {
+						taskNodeRow(tk, item.Node, item.NodeMeta)
+						if item.GraphOpen {
+							taskNodeDetailRows(tk, item.Node)
+						}
+						rkit.Divider(tk)
+					})
+				case "sub":
+					ui.Column().Style(s.Width(s.Fill)).Children(func() {
+						br.subagentRow(u, item.Sub)
+						rkit.Divider(tk)
+					})
+				case "compact":
+					br.compactRow(u, item.Compact)
+				case "more":
+					br.moreRow(u, item.MoreLabel)
+				}
+			})
 	})
 }
 
-func (br *boardBridge) detail(u *UI, d *boardDetail, narrow bool) {
+// detailHead 是选中会话头行:标题+模式+留言纠偏/打开会话,
+// 下一行 meta 合并单行省略。
+func (br *boardBridge) detailHead(u *UI, d boardDetailHead) {
 	tk := br.Tk
-	ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill)).Children(func() {
+	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+		s.Padding(style.Pad(0, 0, spaceMD, 0))).Children(func() {
 		ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Text(d.Title).Style(s.FontSize(fontTitle), s.FontWeight(s.Weight(600)),
 				s.SingleLine(true), s.MinWidth(0),
@@ -568,67 +775,8 @@ func (br *boardBridge) detail(u *UI, d *boardDetail, narrow bool) {
 				br.hostCtx.Invalidate()
 			})
 		})
-		// 会话 meta 合并一行单行省略,不换行挤叠。
 		ui.Text(d.Meta).Style(s.FontSize(fontCaption), s.SingleLine(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-		if d.SteerOpen {
-			br.steerRow(u, d)
-		}
-		for _, sec := range d.Sections {
-			br.sectionHead(sec.Head)
-			ui.Column().Style(s.Width(s.Fill)).Children(func() {
-				for i, step := range sec.Steps {
-					if i > 0 {
-						rkit.Divider(tk)
-					}
-					br.stepRow(u, step, narrow)
-				}
-			})
-		}
-		if len(d.Graph) > 0 {
-			action, act := "", func() {}
-			hasDetail := false
-			for _, n := range d.Graph {
-				if len(n.Detail) > 0 {
-					hasDetail = true
-				}
-			}
-			if hasDetail {
-				action = "预期/证据展开 ›"
-				if d.GraphOpen {
-					action = "收起 ‹"
-				}
-				act = func() {
-					u.boardGraphOpen = !u.boardGraphOpen
-					br.hostCtx.Invalidate()
-				}
-			}
-			br.sectionHeadAction(
-				fmt.Sprintf("子任务任务图 · %d", len(d.Graph)), action, act)
-			ui.Column().Style(s.Width(s.Fill)).Children(func() {
-				for _, n := range d.Graph {
-					meta := n.Meta
-					if n.Refs != "" {
-						meta += " · " + n.Refs
-					}
-					taskNodeRow(tk, n, meta)
-					if d.GraphOpen {
-						taskNodeDetailRows(tk, n)
-					}
-				}
-			})
-		}
-		if len(d.Subagents) > 0 {
-			br.sectionHead(fmt.Sprintf("子代理 · %d", len(d.Subagents)))
-			ui.Column().Style(s.Width(s.Fill)).Children(func() {
-				for i, sub := range d.Subagents {
-					if i > 0 {
-						rkit.Divider(tk)
-					}
-					br.subagentRow(u, sub)
-				}
-			})
-		}
 	})
 }
 
@@ -642,7 +790,7 @@ func (br *boardBridge) subagentRow(u *UI, sub SubagentView) {
 	})
 }
 
-func (br *boardBridge) steerRow(u *UI, d *boardDetail) {
+func (br *boardBridge) steerRow(u *UI, d boardDetailHead) {
 	tk := br.Tk
 	draft := ui.NewSignal(u.boardSteerText)
 	ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
@@ -672,9 +820,15 @@ func (br *boardBridge) steerRow(u *UI, d *boardDetail) {
 // ✓/状态点+id+标题省略+契约引用(窄窗隐藏)+证据 ›;
 // 验收/证据页内展开,不弹窗。
 func (br *boardBridge) stepRow(u *UI, step boardStep, narrow bool) {
-	br.rowBuilds++
 	tk := br.Tk
-	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.BorderWidth(style.Pad(0, 0, 1, 0)),
+				s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid))
+		})).Children(func() {
 		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
 			s.Width(s.Fill), s.PaddingY(spaceMD)).Children(func() {
 			switch step.Status {
@@ -744,6 +898,33 @@ func (br *boardBridge) stepDetail(label, text string) {
 	})
 }
 
+// moreRow 是紧凑会话展开/收起行:发丝线分隔行式,不做卡片。
+func (br *boardBridge) moreRow(u *UI, label string) {
+	tk := br.Tk
+	ui.ButtonBase().Label(label).OnClick(func() {
+		u.boardShowAll = !u.boardShowAll
+		br.hostCtx.Invalidate()
+	}).Style(
+		s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Center),
+		s.Padding(style.Pad(spaceLG, spaceXS)),
+		s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			t := tk.Get()
+			return s.Of(
+				s.BorderWidth(style.Pad(0, 0, 1, 0)),
+				s.BorderColor(t.BorderSecondary),
+				s.BorderStyle(s.Solid),
+				s.Hover(s.Background(design.HoverSurface(t))))
+		}),
+	).Children(func() {
+		ui.Text(label).Style(s.FontSize(fontLabel), s.SingleLine(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+		ui.Spacer()
+		ui.Icon(lucide.ChevronRight()).Style(s.Width(14), s.Height(14),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+	})
+}
+
 func (br *boardBridge) compactRows(u *UI, snap *boardSnapshot) {
 	tk := br.Tk
 	rows := snap.Others
@@ -783,16 +964,18 @@ func (br *boardBridge) compactRows(u *UI, snap *boardSnapshot) {
 	}
 }
 
+// compactRow 是其他会话紧凑行:发丝线分隔行式去卡片
+// (UI v2 批2),点+标题/摘要+meta+打开。
 func (br *boardBridge) compactRow(u *UI, row boardCompact) {
-	br.rowBuilds++
 	tk := br.Tk
 	ui.Row().Style(
 		s.Gap(spaceXL), s.Align(s.Center), s.Width(s.Fill),
-		s.Padding(style.Pad(spaceLG, spaceXL)), s.Radius(radiusCard),
+		s.Padding(style.Pad(spaceLG, spaceXS)),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
-			return s.Of(s.Background(t.BgContainer),
-				s.BorderWidth(style.Pad(1)), s.BorderColor(t.BorderSecondary),
+			return s.Of(
+				s.BorderWidth(style.Pad(0, 0, 1, 0)),
+				s.BorderColor(t.BorderSecondary),
 				s.BorderStyle(s.Solid))
 		}),
 	).Children(func() {

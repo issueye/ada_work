@@ -1,11 +1,13 @@
 package ui
 
-// 任务/回顾浮卡(抽屉三点批):移出 header 下拉,改回对话
-// 区右上浮窗可收缩卡片(窄窗左上、抽屉遮罩之上仍可见)。
-// 任务卡标题+done/total+步骤清单+收缩,回顾卡标题+摘要+
-// 展开;各自独立收缩/展开并记住状态(插件卡在槽时由插件
-// 按会话记住,宿主兜底落 Prefs),有新内容只更新计数/摘要
-// 不自动弹开。header 只剩对话|看板·检查器· ···。
+// 任务/回顾浮卡(抽屉三点批,UI v2 批2):移出 header
+// 下拉,改回对话区右上浮窗(窄窗左上),默认收缩为一条
+// 计数入口(设计稿 floatstrip:任务 done/total、回顾),
+// 点击展开详情;各自独立收缩/展开并记住状态(插件卡在
+// 槽时由插件按会话记住,宿主兜底落 Prefs),有新内容只
+// 更新计数不自动弹开、不重复报状态(状态条主报)。
+// <1240 覆盖抽屉打开时整列隐藏,不盖抽屉标题/页签。
+// header 只剩对话|看板·检查器· ···(窄窗收进溢出菜单)。
 
 import (
 	"fmt"
@@ -26,10 +28,12 @@ import (
 
 type statusCardsSnapshot struct {
 	// Narrow/FloatW/StatusBarOn 决定浮卡位置:宽窗右上,
-	// 窄窗左上(抽屉覆盖右侧时仍可见),状态条在时下移。
+	// 窄窗左上,状态条在时下移。Hidden 是覆盖抽屉
+	// (<1240)打开时整列隐藏,不盖抽屉。
 	Narrow      bool
 	FloatW      float32
 	StatusBarOn bool
+	Hidden      bool
 	// ShowTask 只在有计划时出任务卡(无计划不占浮窗);
 	// TodoCard 表示插件任务卡在槽,只由卡呈现。
 	ShowTask      bool
@@ -84,7 +88,8 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 	snap := &statusCardsSnapshot{
 		Narrow:         winW > 0 && winW < sidebarRailBreakpoint,
 		FloatW:         300,
-		TaskCollapsed:  u.App.Prefs.TaskCardCollapsed,
+		Hidden:         u.inspectorOpen && inspectorOverlay(winW),
+		TaskCollapsed:  taskCardCollapsed(u.App.Prefs.TaskCardCollapsed),
 		ReviewExpanded: u.App.Prefs.ReviewCardExpanded,
 	}
 	if snap.Narrow && winW-32 < snap.FloatW {
@@ -143,15 +148,21 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 	br.Push(snap, tk)
 }
 
-// floatView 是浮卡列:绝对定位对话区右上(窄窗左上),在
-// 抽屉遮罩之上(z 6 > 遮罩 4/抽屉 5)仍可见可点;两卡
-// 独立收缩,新内容只更新计数不自动弹开。
+// taskCardCollapsed 折算任务浮卡收缩态:未设置(nil)默认
+// 收缩为一条,显式值按用户记住的选择。
+func taskCardCollapsed(pref *bool) bool {
+	return pref == nil || *pref
+}
+
+// floatView 是浮卡列:绝对定位对话区右上(窄窗左上),两卡
+// 默认收缩条独立展开,新内容只更新计数不自动弹开;
+// 覆盖抽屉打开时隐藏(Hidden),不盖抽屉标题/页签。
 func (br *statusCardsBridge) floatView(u *UI) {
 	br.Builds++
 	tk := br.Tk
 	ui.Show(func() bool {
 		v := br.Snap.Get()
-		return v != nil && (v.ShowTask || v.ShowReview)
+		return v != nil && !v.Hidden && (v.ShowTask || v.ShowReview)
 	}, func() {
 		ui.Column().Label("任务回顾浮卡").Style(
 			s.Position(s.Absolute), s.ZIndex(6), s.Gap(spaceMD),
@@ -166,7 +177,6 @@ func (br *statusCardsBridge) floatView(u *UI) {
 						w = v.FloatW
 					}
 					if v.Narrow {
-						top = chatHeaderHeight + 39 + 12
 						attrs = append(attrs, s.Left(16))
 					} else {
 						attrs = append(attrs, s.Right(16))
@@ -284,8 +294,8 @@ func (br *statusCardsBridge) taskCardView(u *UI,
 			br.floatCardHeader(u, tk, label, "任务",
 				fmt.Sprintf("%d/%d", v.PlanDone, v.PlanTotal),
 				expanded, lucide.ListTodo(), func() {
-					u.App.Prefs.TaskCardCollapsed =
-						!u.App.Prefs.TaskCardCollapsed
+					collapsed := expanded
+					u.App.Prefs.TaskCardCollapsed = &collapsed
 					_ = u.App.SavePrefs()
 					br.inv()
 				})
@@ -366,8 +376,10 @@ func (br *statusCardsBridge) reviewCardView(u *UI,
 			label = "收缩回顾卡"
 		}
 		floatCardShell(tk, func() {
+			// 收缩条只作入口不带摘要:回顾内容展开后看,
+			// 状态不在浮卡重复报(UI v2 批2)。
 			br.floatCardHeader(u, tk, label, "回顾",
-				v.ReviewSummary, expanded, lucide.Sparkles(),
+				"", expanded, lucide.Sparkles(),
 				func() {
 					u.App.Prefs.ReviewCardExpanded =
 						!u.App.Prefs.ReviewCardExpanded

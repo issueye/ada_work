@@ -87,15 +87,17 @@ export default function ReviewCard(props: any) {
     它和消息下方的回顾行互补:行记录某一轮的结果,这张卡回答「这个机器人到底
     有没有在回顾、最近一次是什么」。没有数据时也要能看出「未启用/等待连接」,
     所以不按 hasLatest 隐藏整张卡。 */
-    /* 收缩:整宽一条标题+摘要+展开箭头;展开:状态说明+最近一次详情。
-    收缩状态按会话记住,有新回顾只更新摘要不自动弹开。 */
+    /* 默认收缩为一条入口(设计稿 floatstrip:回顾);有结果时
+    不带摘要(消息下回顾行已报,不重复),无结果时保留
+    等待连接/未启用状态不藏。展开:状态说明+最近一次详情。
+    收缩状态按会话记住,有新回顾不自动弹开。 */
     <Column class="gap-0 w-[100%]">
       <Show when={state.botId > 0}>
         <Column class="w-[100%] gap-0 rounded-lg overflow-clip border border-border bg-elevated" style={{ shadow: { y: 6, blur: 20, color: "rgba(0,0,0,0.14)" } }}>
           <Row role="button" focusable label={state.open ? '收缩回顾卡' : '展开回顾卡'} onClick={toggle} class="py-2.5 px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">
             <Icon name="sparkles" class="text-[14px] text-tertiary" />
             <Text class="text-[13px] font-semibold text-fg">回顾</Text>
-            <Text class="text-[12px] grow truncate basis-0 min-w-0 text-tertiary">{headline()}</Text>
+            <Text class="text-[12px] grow truncate basis-0 min-w-0 text-tertiary">{state.open || !state.hasLatest ? headline() : ''}</Text>
             <Icon name={state.open ? 'chevron-down' : 'chevron-right'} class="text-[14px] text-tertiary" />
           </Row>
           <Show when={state.open}>

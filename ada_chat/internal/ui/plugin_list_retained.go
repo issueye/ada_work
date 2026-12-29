@@ -29,7 +29,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
-	"ada_chat/internal/design"
 	"ada_chat/internal/hostui"
 	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
@@ -331,13 +330,15 @@ func (br *pluginListBridge) healthSection(u *UI) {
 		if snap == nil {
 			return
 		}
+		// 行式去卡片(UI v2 批2):段与段靠发丝线分隔,不套
+		// 边框盒子。插件内界面同口径归批4。
 		ui.Column().Style(
-			s.Gap(spaceSM), s.Padding(style.Pad(spaceXL, space2XL)),
-			s.Radius(design.RadiusCard),
+			s.Gap(spaceSM), s.Padding(style.Pad(spaceLG, spaceXS, spaceXL, spaceXS)),
 			s.Dynamic(func() s.Attr {
 				tk := br.Tk.Get()
-				return s.Of(s.Background(tk.BgContainer),
-					s.BorderWidth(style.Pad(1)), s.BorderColor(tk.BorderSecondary),
+				return s.Of(
+					s.BorderWidth(style.Pad(0, 0, 1, 0)),
+					s.BorderColor(tk.BorderSecondary),
 					s.BorderStyle(s.Solid))
 			}),
 		).Children(func() {
@@ -424,12 +425,12 @@ func (br *pluginListBridge) misplacedSection() {
 		return snap != nil && len(snap.Misplaced) > 0
 	}, func() {
 		ui.Column().Style(
-			s.Gap(spaceSM), s.Padding(style.Pad(spaceXL, space2XL)),
-			s.Radius(design.RadiusCard),
+			s.Gap(spaceSM), s.Padding(style.Pad(spaceLG, spaceXL, spaceXL, spaceXL)),
 			s.Dynamic(func() s.Attr {
 				tk := br.Tk.Get()
-				return s.Of(s.Background(tk.BgContainer),
-					s.BorderWidth(style.Pad(1)), s.BorderColor(tk.Warning),
+				return s.Of(
+					s.BorderWidth(style.Pad(0, 0, 1, 2)),
+					s.BorderColor(tk.Warning),
 					s.BorderStyle(s.Solid))
 			}),
 		).Children(func() {
@@ -513,7 +514,8 @@ type pluginSlotItem struct {
 
 // table 是插件表:分组头与行同列扁平进 For。
 func (br *pluginListBridge) table(u *UI) {
-	ui.Column().Style(s.Gap(space2XL)).Children(func() {
+	// 行表发丝线分隔,行间不留卡片间距。
+	ui.Column().Children(func() {
 		ui.For(func() []pluginTableItem {
 			snap := br.Snap.Get()
 			if snap == nil {
@@ -584,21 +586,23 @@ func (br *pluginListBridge) table(u *UI) {
 	})
 }
 
-// row 是一张插件卡片:从插件面板进入的行用中性灰底+主色描边标出。
+// row 是一行插件:发丝线分隔行式去卡片(UI v2 批2 设计稿
+// plugins 行式);从插件面板进入的行用中性灰底+左主色线标出。
 func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 	br.rowBuilds++
 	r := *item.Row
 	ui.Column().Style(
-		s.Gap(spaceMD), s.Padding(style.Pad(spaceXL, space2XL)),
-		s.Radius(design.RadiusCard),
+		s.Gap(spaceMD), s.Padding(style.Pad(spaceLG, spaceXS, spaceXL, spaceXS)),
 		s.Dynamic(func() s.Attr {
 			tk := br.Tk.Get()
-			bg, border := tk.BgContainer, tk.BorderSecondary
 			if item.Focused {
-				bg, border = tk.FillTertiary, tk.PrimaryText
+				return s.Of(s.Background(tk.FillTertiary),
+					s.BorderWidth(style.Pad(0, 0, 1, 2)),
+					s.BorderColor(tk.PrimaryText), s.BorderStyle(s.Solid))
 			}
-			return s.Of(s.Background(bg),
-				s.BorderWidth(style.Pad(1)), s.BorderColor(border), s.BorderStyle(s.Solid))
+			return s.Of(
+				s.BorderWidth(style.Pad(0, 0, 1, 0)),
+				s.BorderColor(tk.BorderSecondary), s.BorderStyle(s.Solid))
 		}),
 	).Children(func() {
 		ui.Row().Style(s.Gap(spaceLG), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -740,11 +744,11 @@ func (br *pluginListBridge) consentSection(u *UI, item pluginTableItem) {
 	key := rec.PluginID + "\x00" + rec.Dir
 	ui.Column().Style(
 		s.Gap(spaceSM), s.Padding(style.Pad(spaceLG, spaceXL)),
-		s.Radius(design.RadiusCard),
 		s.Dynamic(func() s.Attr {
 			tk := br.Tk.Get()
-			return s.Of(s.Background(tk.BgContainer),
-				s.BorderWidth(style.Pad(1)), s.BorderColor(tk.Warning), s.BorderStyle(s.Solid))
+			return s.Of(
+				s.BorderWidth(style.Pad(0, 0, 0, 2)),
+				s.BorderColor(tk.Warning), s.BorderStyle(s.Solid))
 		}),
 	).Children(func() {
 		ui.Row().Style(s.Gap(spaceSM), s.Wrap(true), s.Align(s.Center)).Children(func() {

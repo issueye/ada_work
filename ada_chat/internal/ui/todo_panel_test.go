@@ -64,8 +64,8 @@ func TestTodoCardHiddenWithoutPlan(t *testing.T) {
 }
 
 // TestTodoCardShownWithPlan 守住反向:有计划时浮卡在对话区
-// 右上,进度对,步骤只一份;独立收缩为标题+计数条,展开
-// 恢复;打开抽屉步骤仍只浮卡一份不进抽屉重复。
+// 右上默认收缩条,进度对;展开步骤只一份,收缩回标题+计数
+// 条;宽窗打开抽屉步骤仍只浮卡一份不进抽屉重复。
 func TestTodoCardShownWithPlan(t *testing.T) {
 	tt := todoCardApp(t, []app.TodoStep{
 		{Content: "读代码", Status: "completed"},
@@ -74,15 +74,24 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 	settleOverlay(tt)
 	waitText(t, tt, "任务")
 	waitText(t, tt, "1/2")
-	if n := countText(tt, "读代码"); n != 1 {
-		t.Fatalf("计划步骤只应出现一份,实际 %d: %v", n, tt.Texts())
+	if n := countText(tt, "读代码"); n != 0 {
+		t.Fatalf("默认收缩时步骤应隐藏,实际 %d: %v", n, tt.Texts())
 	}
 	rect, ok := tt.Find("任务")
 	if !ok || rect.X < 600 {
 		t.Fatalf("任务浮卡应在对话区右上: rect=%+v ok=%v", rect, ok)
 	}
 	shot(t, tt, "todo-card-float.png")
-	// 收缩:只剩标题+计数条,步骤隐藏;再展开恢复。
+	// 展开:步骤只一份;收缩回标题+计数条;再展开恢复。
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	settleOverlay(tt)
+	waitText(t, tt, "读代码")
+	if n := countText(tt, "读代码"); n != 1 {
+		t.Fatalf("计划步骤只应出现一份,实际 %d: %v", n, tt.Texts())
+	}
 	if err := tt.Click("收缩任务卡"); err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +106,10 @@ func TestTodoCardShownWithPlan(t *testing.T) {
 	tt.Frame()
 	settleOverlay(tt)
 	waitText(t, tt, "读代码")
+	// 宽窗入流抽屉:浮卡仍可见(<1240 覆盖时隐藏另有守卫)。
+	tt.Resize(1440, 900)
+	tt.Frame()
+	settleOverlay(tt)
 	// 打开抽屉:步骤仍只浮卡一份,抽屉内不重复。
 	openInspectorRunTab(t, tt)
 	if n := countText(tt, "读代码"); n != 1 {

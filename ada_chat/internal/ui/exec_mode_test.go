@@ -57,9 +57,9 @@ func TestRobotExecModeUI(t *testing.T) {
 		tt.Advance(200 * time.Millisecond)
 		tt.Frame()
 		texts := strings.Join(tt.Texts(), "\n")
-		// 状态行批3收敛为后台规模一行,不再报子代理名字
+		// 执行条收敛为入口+子代理计数,不再报子代理名字
 		// (名字在检查器运行页签子代理段)。
-		for _, want := range []string{"机器人模式", "目标：修托盘退出", "交付：", "验收：", "后台运行中", "子代理 2 活跃", "需要你回答"} {
+		for _, want := range []string{"机器人模式", "目标：修托盘退出", "交付：", "验收：", "子代理 2 活跃", "需要你回答"} {
 			if !strings.Contains(texts, want) {
 				t.Fatalf("%s 应显示 %q,实际: %q", tc.name, want, texts)
 			}

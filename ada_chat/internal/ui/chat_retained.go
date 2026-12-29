@@ -427,12 +427,12 @@ func retryLabelOf(r *app.RetryState) string {
 	return label
 }
 
-// robotStatusLabel 是对话内状态行一行口径(信息架构批3
-// 收敛):活动/已用时/停止归头部下状态条,本行只报后台
-// 规模(子代理活跃/排队+任务进度)并作检查器详情入口,
-// 不与状态条重复抢位。
+// robotStatusLabel 是对话内执行条一行口径(UI v2 批2
+// 状态只报一处):活动/已用时/停止归头部下状态条主报,
+// 本行降为入口+计数——只报子代理活跃/排队计数(无子
+// 代理时只剩详情入口名),任务计数归浮卡收缩条,不再
+// 重复「后台运行中」与任务进度文案。
 func robotStatusLabel(sess *app.Session, m *app.Message) string {
-	label := "后台运行中"
 	active, queued := 0, 0
 	for _, v := range subagentViewsOfMessage(0, m, time.Now()) {
 		switch v.Status {
@@ -442,18 +442,17 @@ func robotStatusLabel(sess *app.Session, m *app.Message) string {
 			queued++
 		}
 	}
+	var parts []string
 	if active > 0 {
-		label += fmt.Sprintf(" · 子代理 %d 活跃", active)
+		parts = append(parts, fmt.Sprintf("子代理 %d 活跃", active))
 	}
 	if queued > 0 {
-		label += fmt.Sprintf(" · 排队 %d", queued)
+		parts = append(parts, fmt.Sprintf("排队 %d", queued))
 	}
-	if sess != nil && sess.Todo != nil {
-		if done, total := sess.Todo.Counts(); total > 0 {
-			label += fmt.Sprintf(" · 任务 %d/%d", done, total)
-		}
+	if len(parts) == 0 {
+		return "运行详情"
 	}
-	return label
+	return strings.Join(parts, " · ")
 }
 
 func (u *UI) robotBubbleLines(m *app.Message) []string {

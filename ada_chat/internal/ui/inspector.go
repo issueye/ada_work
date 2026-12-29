@@ -13,8 +13,9 @@ package ui
 // 插件槽。任务(todo 卡/计划)与回顾(review 卡/回顾行)
 // 不在抽屉也不在 header,改对话区浮窗可收缩卡片(见
 // status_cards.go)。承载是右侧抽屉:左缘可拖拽调宽
-// (320-720 记住),宽窗贴右入流对话列收窄重排,窄窗右
-// 侧覆盖+遮罩同样可拖。默认关;异常/活跃只亮徽标,不
+// (320-720 记住),>=1240 贴右入流对话列收窄重排,<1240
+// 右侧覆盖+遮罩同样可拖,显示宽钳制保对话列 360。默认
+// 关;异常/活跃只亮徽标,不
 // 自动弹开。状态条:执行中或最新轮异常时头部下 32px
 // 一行,空闲不占位。
 
@@ -51,12 +52,23 @@ const (
 )
 
 // inspectorDrawerWidth 是右侧抽屉默认宽(设计稿约 400);
-// 左缘拖拽调宽钳制 inspectorDrawerMin-Max 并落 Prefs 记住,
-// 窄窗覆盖时有效宽再按窗口钳制不盖满输入区。
+// 左缘拖拽调宽钳制 inspectorDrawerMin-Max 并落 Prefs 记住。
+// inspectorOverlayBreakpoint 以下抽屉改覆盖式(遮罩分层,
+// 零阴影),以上入流贴右;两种承载下显示宽都按
+// min(记住宽, 窗宽-侧栏-conversationMinWidth) 钳制,对话列
+// 保底 360——900-1240 入流曾把对话列挤到 260 甚至为零
+// (UI v2 批2 S1-1)。钳制只影响显示,不覆盖记住值,窗口
+// 变宽自动恢复记住宽。
 const inspectorDrawerWidth float32 = 400
 const (
 	inspectorDrawerMin float32 = 320
 	inspectorDrawerMax float32 = 720
+	// inspectorOverlayBreakpoint 是抽屉入流/覆盖分界(设计稿
+	// v2 三列工作台口径)。
+	inspectorOverlayBreakpoint float32 = 1240
+	// conversationMinWidth 是对话列保底宽,抽屉显示宽钳制
+	// 与覆盖留白都以它为准。
+	conversationMinWidth float32 = 360
 )
 
 // clampInspectorDrawerW 把抽屉宽钳制到 320-720;0/负数回默认。
@@ -73,17 +85,50 @@ func clampInspectorDrawerW(w float32) float32 {
 	return w
 }
 
-// inspectorDrawerEffectiveW 是当前窗口下抽屉实际宽:宽窗
-// 入流用记住的宽度对话重排;窄窗覆盖再钳到窗口宽-160,
-// 左侧留遮罩与输入区可达,不盖满。
+// inspectorOverlay 报告当前窗宽下抽屉是否覆盖式承载
+// (<1240 覆盖+遮罩,>=1240 入流贴右对话重排)。
+func inspectorOverlay(winW float32) bool {
+	return winW > 0 && winW < inspectorOverlayBreakpoint
+}
+
+// sidebarEffectiveW 是当前窗宽下侧栏实际占宽:关着 0,
+// 窄窗图标轨 56,宽窗记住宽钳制 240-360。抽屉钳制以它
+// 为准,不拿默认宽估算。
+func (u *UI) sidebarEffectiveW(winW float32) float32 {
+	if !u.sidebarOpen {
+		return 0
+	}
+	if winW > 0 && winW < sidebarRailBreakpoint {
+		return sidebarRailWidth
+	}
+	w := u.sidebarWidth
+	if w <= 0 {
+		w = sidebarDefault
+	}
+	if w < sidebarMin {
+		w = sidebarMin
+	}
+	if w > sidebarMax {
+		w = sidebarMax
+	}
+	return w
+}
+
+// inspectorDrawerEffectiveW 是当前窗口下抽屉显示宽:
+// min(记住宽, 窗宽-侧栏-360),对话列保底 360;入流与
+// 覆盖同口径(覆盖时左侧留 360 对话+遮罩可达)。只钳
+// 显示不写回记住值。窗宽未知(0)用记住宽;极窄于最小窗
+// 的测试尺寸下限 200 防抽屉塌没(真实最小窗 640 时
+// 公式给 224,保底优先于抽屉最小宽)。
 func (u *UI) inspectorDrawerEffectiveW(winW float32) float32 {
 	w := clampInspectorDrawerW(u.inspectorDrawerW)
-	if winW > 0 && winW < sidebarRailBreakpoint {
-		if cap := winW - 160; w > cap {
+	if winW > 0 {
+		if cap := winW - u.sidebarEffectiveW(winW) -
+			conversationMinWidth; w > cap {
 			w = cap
 		}
-		if w < 280 {
-			w = 280
+		if w < 200 {
+			w = 200
 		}
 	}
 	return w
@@ -407,12 +452,11 @@ func (u *UI) statusBarSnapshotOf(sess *app.Session,
 		if u.App.EffectiveExecMode(sess) != app.ExecModeRobot {
 			label = "生成中"
 		}
+		// 状态只报一处(UI v2 批2):状态条是主报,只报活动+
+		// 已用时;子代理计数归对话内执行条入口与检查器徽标,
+		// 任务计数归浮卡收缩条,不在此重复文案。
 		text := fmt.Sprintf("%s · 已用时 %s · 当前：%s",
 			label, formatElapsed(elapsed), robotCurrentStep(sess, m))
-		if active, _, _ := subagentCounts(
-			subagentViewsOf(sess, now)); active > 0 {
-			text += fmt.Sprintf(" · 子代理 %d 活跃", active)
-		}
 		return &statusBarSnap{Text: text, Tone: reportToneAmber, Running: true}
 	}
 	if tone := turnAnomalyTone(m); tone > 0 {

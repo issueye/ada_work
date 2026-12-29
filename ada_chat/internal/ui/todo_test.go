@@ -78,15 +78,27 @@ func TestTodoPanel(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 980, 760)
 	tt.Frame()
 	settleOverlay(tt)
-	for _, want := range []string{"任务", "发布", "写代码", "跑测试", "上线", "1/3"} {
+	// 默认收缩条:只见任务+计数,展开后见标题与步骤。
+	for _, want := range []string{"任务", "1/3"} {
+		waitText(t, tt, want)
+	}
+	if tt.HasText("写代码") {
+		t.Fatalf("任务卡默认应收缩: %v", tt.Texts())
+	}
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	settleOverlay(tt)
+	for _, want := range []string{"发布", "写代码", "跑测试", "上线"} {
 		waitText(t, tt, want)
 	}
 	shot(t, tt, "todo-panel.png")
 }
 
-// TestTodoPanelCollapses 守住任务卡的收缩与去重:展开时
-// 步骤只由卡呈现一份(宿主不重复);收缩后只剩标题+计数
-// 整宽条;再展开恢复。
+// TestTodoPanelCollapses 守住任务卡的收缩与去重:默认
+// 收缩条只剩标题+计数;展开时步骤只由卡呈现一份(宿主
+// 不重复);再收缩/展开恢复。
 func TestTodoPanelCollapses(t *testing.T) {
 	a := baseApp(t)
 	a.Sessions[0].Todo = &app.Todo{
@@ -103,6 +115,14 @@ func TestTodoPanelCollapses(t *testing.T) {
 	tt.Frame()
 	settleOverlay(tt)
 	waitText(t, tt, "任务")
+	if n := countText(tt, "跑测试"); n != 0 {
+		t.Fatalf("默认收缩时步骤应隐藏,实际 %d: %v", n, tt.Texts())
+	}
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	settleOverlay(tt)
 	// 去重:步骤只由任务卡呈现一份。
 	if n := countText(tt, "跑测试"); n != 1 {
 		t.Fatalf("展开时步骤应只一份,实际 %d: %v", n, tt.Texts())
