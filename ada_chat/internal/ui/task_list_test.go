@@ -178,3 +178,44 @@ func TestTaskPageUI(t *testing.T) {
 		t.Fatal("点任务行应开任务弹窗")
 	}
 }
+
+// 运行中行刷新不重建:行/节 Equal 只认身份,每秒用时变化
+// 不销毁行元素;多次 tick 后一次点击必开弹窗。回归:
+// 运行中任务要点很多次才能弹窗。
+func TestTaskRunningRowClickAfterTicks(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	u := New(taskFixtureApp(t, now))
+	// 身份等值:同 Key 内容变(用时/活动)仍复用,异 Key 不复用。
+	a := taskRow{Key: "sub:child-run", Sub: "已用时 41 秒"}
+	b := taskRow{Key: "sub:child-run", Sub: "已用时 42 秒 · 刚完成 run_shell"}
+	if !a.Equal(b) || a.Equal(taskRow{Key: "sub:other"}) {
+		t.Fatal("taskRow.Equal 应只认 Key 身份")
+	}
+	g1 := taskGroup{Title: "运行中", Rows: []taskRow{a}}
+	g2 := taskGroup{Title: "运行中", Rows: []taskRow{b}}
+	if !g1.Equal(g2) || g1.Equal(taskGroup{Title: "今天"}) {
+		t.Fatal("taskGroup.Equal 应只认标题身份")
+	}
+	tt := hostui.NewTester(u.Root(), 1280, 860)
+	tt.Frame()
+	if err := tt.Click("任务"); err != nil {
+		t.Fatalf("点侧栏任务入口: %v", err)
+	}
+	// 多个 1 秒刷新 tick 后,运行中行一次点击开弹窗。
+	for i := 0; i < 3; i++ {
+		tt.Advance(1100 * time.Millisecond)
+		tt.Frame()
+	}
+	if err := tt.Click("任务·T8 检查其余单元旧命名残留·运行中"); err != nil {
+		t.Fatalf("点运行中任务行: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if !u.taskModalUp {
+		t.Fatal("运行中行一次点击应开任务弹窗")
+	}
+	if u.taskModalCallID != "c-run" {
+		t.Fatalf("弹窗坐标应是运行中行: %q", u.taskModalCallID)
+	}
+}

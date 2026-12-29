@@ -60,11 +60,23 @@ type taskRow struct {
 	EntryID     int // 待拍板条目 id
 }
 
+// Equal 是 ui.For 的行复用判定:只认身份不认内容。运行中
+// 行的副行每秒带新用时,若按整行等值判定,For 每 tick
+// 销毁重建整行元素——按下与抬起之间元素被替换,点击丢失
+// (运行中任务要点很多次才弹窗),焦点/hover 同样被打断。
+// 内容更新走 rowView 内读快照的反应式 Text/Dynamic,不靠
+// 重建行。
+func (r taskRow) Equal(other taskRow) bool { return r.Key == other.Key }
+
 // taskGroup 是列表一节(运行中/今天/昨天/更早)。
 type taskGroup struct {
 	Title string
 	Rows  []taskRow
 }
+
+// Equal 同 taskRow:节只认标题身份,节内行变化不重建整节
+// (否则运行中节每秒整节销毁,行复用无从谈起)。
+func (g taskGroup) Equal(other taskGroup) bool { return g.Title == other.Title }
 
 // collectTaskRows 折算全部机器人任务:遍历全部会话的
 // subagent 工具卡(同一子会话跨轮/跨会话合并,最新卡
@@ -585,11 +597,17 @@ func (br *taskPageBridge) rowView(u *UI, r taskRow) {
 			s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
+				// 行复用后捕获的 r 是旧快照:色调读最新行,
+				// 状态变化(运行→完成/失败)原地更新不重建。
+				tone := r.Tone
+				if row, ok := rowOf(); ok {
+					tone = row.Tone
+				}
 				return s.Of(s.Background(t.BgContainerSecondary),
 					s.BorderWidth(style.Pad(1)),
 					s.BorderColor(t.BorderSecondary),
 					s.BorderStyle(s.Solid),
-					s.TextColor(taskToneColor(t, r.Tone)))
+					s.TextColor(taskToneColor(t, tone)))
 			})).Children(func() {
 			ui.DynamicOn(func() string {
 				if row, ok := rowOf(); ok {
