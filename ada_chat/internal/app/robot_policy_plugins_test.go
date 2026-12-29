@@ -340,12 +340,12 @@ func TestDegradationRegistryDataDriven(t *testing.T) {
 	// Caps 实际报告:声明件在场则不降级;不在场判缺失(声明
 	// 从 preset 清单合并,不靠 Caps 自报)。
 	bot := &Bot{ID: 1, Caps: &Capabilities{Plugins: []string{
-		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID, "robot-extra",
+		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID, ToolExposurePluginID, "robot-extra",
 	}}}
 	if st := a.RobotPolicyStatusFor(bot); st.Degraded() {
 		t.Fatalf("登记件全在场不应降级:%+v", st.Entries)
 	}
-	bot.Caps.Plugins = bot.Caps.Plugins[:7]
+	bot.Caps.Plugins = bot.Caps.Plugins[:8]
 	if st := a.RobotPolicyStatusFor(bot); st.StateOf("robot-extra") != RobotPolicyMissing {
 		t.Fatalf("Caps 无 robot-extra 应判缺失:%+v", st.Entries)
 	}
