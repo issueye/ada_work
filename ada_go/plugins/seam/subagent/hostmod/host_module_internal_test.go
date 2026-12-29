@@ -41,3 +41,27 @@ func TestLivePlanStepsSnapshot(t *testing.T) {
 		t.Fatalf("计划应全量替换: %+v", snap.planSteps)
 	}
 }
+
+// 对接审计批:派发对接字段(briefRefs/expectedOutput/taskId
+// 等)随进度快照与完成回送透出,不只在工具结果 details 里
+// 被首个快照冲掉。
+func TestLiveDispatchFieldsInDetails(t *testing.T) {
+	live := newSubagentLive(time.Now(), "execute", "T9 核查", "m")
+	live.briefRefs = []string{"D1", "A1"}
+	live.expectedOutput = "结论+逐项核对"
+	live.taskID = "T9"
+	live.role = "executor"
+	live.dependsOn = []string{"T8"}
+	live.joinCondition = "T8 完成"
+	m := live.dispatchFields(map[string]any{"status": "running"})
+	if refs, _ := m["briefRefs"].([]string); len(refs) != 2 || refs[0] != "D1" {
+		t.Fatalf("briefRefs 应透出: %v", m["briefRefs"])
+	}
+	if m["expectedOutput"] != "结论+逐项核对" || m["taskId"] != "T9" ||
+		m["role"] != "executor" || m["joinCondition"] != "T8 完成" {
+		t.Fatalf("派发字段应透出: %v", m)
+	}
+	if deps, _ := m["dependsOn"].([]string); len(deps) != 1 || deps[0] != "T8" {
+		t.Fatalf("dependsOn 应透出: %v", m["dependsOn"])
+	}
+}

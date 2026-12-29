@@ -69,6 +69,16 @@ type subagentSpec struct {
 	// 后台 goroutine 跑子代理,进度/完成经 tools 进度事件
 	// 回送(父轮已结束也送,details 带 async+final 标记)。
 	Async bool `json:"async,omitempty"`
+	// 派发对接字段(对接审计批):契约关联/预期产出/任务图
+	// 坐标由工具插件传入,随每次进度快照与完成回送透出到
+	// 宿主卡片——只在工具结果 details 里时,首个进度快照就
+	// 会把它们冲掉,主轮完成核对/任务图/契约关联全断。
+	BriefRefs      []string `json:"briefRefs,omitempty"`
+	ExpectedOutput string   `json:"expectedOutput,omitempty"`
+	TaskID         string   `json:"taskId,omitempty"`
+	Role           string   `json:"role,omitempty"`
+	DependsOn      []string `json:"dependsOn,omitempty"`
+	JoinCondition  string   `json:"joinCondition,omitempty"`
 }
 
 // hostSubagentRun 执行一次子代理委派,返回 subagent.Result 的 JSON。
@@ -151,6 +161,12 @@ func hostSubagentRun(ctx context.Context, specJSON string, reg *subagent.Registr
 	req.HandleID = handle
 	req.Async = spec.Async
 	live := newSubagentLive(time.Now().UTC(), spec.Agent, spec.Description, spec.Model)
+	live.briefRefs = append([]string(nil), spec.BriefRefs...)
+	live.expectedOutput = spec.ExpectedOutput
+	live.taskID = spec.TaskID
+	live.role = spec.Role
+	live.dependsOn = append([]string(nil), spec.DependsOn...)
+	live.joinCondition = spec.JoinCondition
 	live.async = spec.Async
 	live.handle = handle
 	others := 0
@@ -239,6 +255,13 @@ type subagentLive struct {
 	// 父轮结束后的进度,宿主据 handle 对账活跃注册表。
 	async  bool
 	handle string
+	// 派发对接字段随快照/终态透出,见 subagentSpec 同名字段。
+	briefRefs      []string
+	expectedOutput string
+	taskID         string
+	role           string
+	dependsOn      []string
+	joinCondition  string
 
 	steps      int
 	toolCalls  int
@@ -322,13 +345,13 @@ func (l *subagentLive) apply(ctx context.Context, call tools.CallInfo, reg *tool
 	snap := l.snapshotLocked()
 	l.mu.Unlock()
 
-	details, _ := json.Marshal(map[string]any{"subagent": map[string]any{
+	details, _ := json.Marshal(map[string]any{"subagent": l.dispatchFields(map[string]any{
 		"childSessionId": snap.childID, "agent": snap.agent, "description": snap.description,
 		"model": snap.model, "status": "running", "steps": snap.steps, "toolCalls": snap.toolCalls,
 		"startedAt": snap.started, "transcript": snap.transcript,
 		"planSteps": snap.planSteps,
 		"async":     l.async, "handle": l.handle,
-	}})
+	})})
 	reg.ReportProgress(ctx, call, fmt.Sprintf("子代理运行中 · %d 步 / %d 次工具", snap.steps, snap.toolCalls), details)
 }
 
@@ -337,7 +360,7 @@ func (l *subagentLive) apply(ctx context.Context, call tools.CallInfo, reg *tool
 // 宿主据 final 判定终态,不靠文本猜。同步路径不走这里——
 // 它的终态就是工具结果本身。
 func (l *subagentLive) final(ctx context.Context, call tools.CallInfo, reg *tools.Registry, res subagent.Result) {
-	details, _ := json.Marshal(map[string]any{"subagent": map[string]any{
+	details, _ := json.Marshal(map[string]any{"subagent": l.dispatchFields(map[string]any{
 		"childSessionId": res.ChildSessionID, "agent": l.agent, "description": l.description,
 		"model": res.Model, "status": string(res.Status), "steps": res.Steps,
 		"toolCalls": res.ToolCalls, "usage": res.Usage, "transcript": res.Transcript,
@@ -346,7 +369,7 @@ func (l *subagentLive) final(ctx context.Context, call tools.CallInfo, reg *tool
 		"summary": res.Summary, "error": res.Error, "note": res.Note,
 		"startedAt": res.Started, "endedAt": res.Ended,
 		"async": true, "final": true, "handle": l.handle,
-	}})
+	})})
 	text := "子代理已完成"
 	switch res.Status {
 	case "stopped":
@@ -357,6 +380,18 @@ func (l *subagentLive) final(ctx context.Context, call tools.CallInfo, reg *tool
 		text = "子代理失败"
 	}
 	reg.ReportProgress(ctx, call, text, details)
+}
+
+// dispatchFields 把派发对接字段并入快照/终态 details:契约
+// 关联/预期产出/任务图坐标每次透出,不被进度快照冲掉。
+func (l *subagentLive) dispatchFields(m map[string]any) map[string]any {
+	m["briefRefs"] = l.briefRefs
+	m["expectedOutput"] = l.expectedOutput
+	m["taskId"] = l.taskID
+	m["role"] = l.role
+	m["dependsOn"] = l.dependsOn
+	m["joinCondition"] = l.joinCondition
+	return m
 }
 
 type subagentSnap struct {

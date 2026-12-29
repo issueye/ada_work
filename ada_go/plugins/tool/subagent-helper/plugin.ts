@@ -364,6 +364,14 @@ export function apply(ctx: Ctx, config?: Config): void {
           toolsAllow: Array.isArray(prof.tools && prof.tools.allow) ? prof.tools!.allow : [],
           toolsDeny: Array.isArray(prof.tools && prof.tools.deny) ? prof.tools!.deny : [],
           timeoutMs: Number(prof.timeoutSeconds) > 0 ? Math.floor(Number(prof.timeoutSeconds)) * 1000 : 1800 * 1000,
+          // 派发对接字段随 spec 进宿主快照/完成回送:只写工具
+          // 结果 details 会被首个进度快照冲掉,契约关联断裂。
+          briefRefs,
+          expectedOutput,
+          taskId: String((args && args.taskId) || ""),
+          role,
+          dependsOn: Array.isArray(args && args.dependsOn) ? args.dependsOn : [],
+          joinCondition: String((args && args.joinCondition) || ""),
           // 步数上限只作防失控兜底:分析类长任务默认 120 步,档案负数不限。
           maxSteps: Number.isFinite(Number(prof.maxSteps)) && Number(prof.maxSteps) !== 0 ? Math.floor(Number(prof.maxSteps)) : 120,
         }) as SubagentResult
