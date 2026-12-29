@@ -64,7 +64,7 @@ var modalKeys = []string{
 	"component-versions", "rename", "delete-session", "bot",
 	"collab-remove", "collab-delete", "context", "bot-delete",
 	"skill-audit", "settings-leave", "logs", "approval",
-	"bg-exec", "session-outputs", "session-caps", "inbox", "task-detail", "provider-editor", "model-editor",
+	"bg-exec", "session-outputs", "session-caps", "inbox", "task-detail", "mailbox-queue", "provider-editor", "model-editor",
 	"provider-delete", "model-delete",
 }
 

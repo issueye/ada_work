@@ -47,9 +47,10 @@ func composerInput(t *testing.T, tt *hostui.Tester, label string) mygoui.Rect {
 	return area.Bounds
 }
 
-// TestComposerShowsQueue 守住输入框上方信箱队列条：摘要
-// 待消费分类计数+待发送数，点明细展开单条状态与撤回。
-func TestComposerShowsQueue(t *testing.T) {
+// TestSidebarQueueOpensModal 守住队列入口在左侧栏「任务」
+// 上方：对话区输入框上方不再放队列条，点击「队列」弹窗
+// 展示明细（状态/改道/撤回）。
+func TestSidebarQueueOpensModal(t *testing.T) {
 	a := baseApp(t)
 	a.Sessions[0].Messages = []*app.Message{{ID: 1, Role: app.RoleAssistant, Streaming: true}}
 	seedUIQueue(t, a, "下一条消息", "再下一条")
@@ -57,46 +58,39 @@ func TestComposerShowsQueue(t *testing.T) {
 	u := ui.New(a)
 	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
-	tt.Frame() // 浮层位置取卡片上一帧高度,第二帧才是稳的
-
-	if !tt.HasText("待发送 2 条") {
-		t.Fatalf("输入框上方应显示待发送数量: %v", tt.Texts())
+	tt.Frame()
+	if tt.HasText("待消费 2 条：用户 2") {
+		t.Fatalf("对话区不应再放队列条: %v", tt.Texts())
 	}
-	if !tt.HasText("待消费 2 条：用户 2") {
-		t.Fatalf("队列条应显示待消费分类计数: %v", tt.Texts())
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "队列"); !ok {
+		t.Fatalf("侧栏应有队列入口: %v", tt.AccessAll())
 	}
-	if err := tt.Click("明细"); err != nil {
-		t.Fatalf("点开队列明细失败: %v", err)
+	if err := tt.Click("队列"); err != nil {
+		t.Fatalf("点开队列弹窗失败: %v", err)
 	}
 	tt.Frame()
-	if _, ok := tt.Find("下一条消息"); !ok {
-		t.Fatalf("应显示排队消息内容")
-	}
-	if !tt.HasText("排队中 · 本轮结束后发送") {
-		t.Fatalf("队列条应明示每条状态与去向: %v", tt.Texts())
+	tt.Frame()
+	for _, want := range []string{"待消费 2 条：用户 2 · 待发送 2 条", "下一条消息",
+		"排队中 · 本轮结束后发送"} {
+		if !tt.HasText(want) {
+			t.Fatalf("队列弹窗应显示 %q: %v", want, tt.Texts())
+		}
 	}
 	if _, ok := tt.AccessByRole(mygoui.RoleButton, "改道插话"); !ok {
 		t.Fatalf("排队条目应可改道插话: %v", tt.AccessAll())
 	}
-	shot(t, tt, "composer-queue.png")
-
-	// 队列面板整块在输入框上方:它的底边不能压到输入框的上沿。
-	queue, _ := tt.Find("待消费 2 条：用户 2 · 待发送 2 条")
-	input := composerInput(t, tt, "给 机器人 发消息")
-	if queue.Y+queue.H > input.Y {
-		t.Fatalf("待发送面板应在输入框上方:面板底 %.1f,输入框顶 %.1f", queue.Y+queue.H, input.Y)
-	}
-
+	shot(t, tt, "sidebar-queue-modal.png")
 	if err := tt.Click("撤回排队消息"); err != nil {
 		t.Fatalf("撤回排队消息失败: %v", err)
 	}
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
+	tt.Frame()
 	if got := queuedUITexts(a); len(got) != 1 || got[0] != "再下一条" {
 		t.Fatalf("移除后队列应只剩一条: %+v", got)
 	}
 	if !tt.HasText("待发送 1 条") {
-		t.Fatalf("移除后数量应更新")
+		t.Fatalf("移除后弹窗数量应更新: %v", tt.Texts())
 	}
 }
 
@@ -165,8 +159,8 @@ func TestComposerSteerTypedMessageWithShortcut(t *testing.T) {
 	if a.Draft != "" {
 		t.Fatalf("入队后应清空绑定草稿: %q", a.Draft)
 	}
-	if !tt.HasText("待发送 1 条") || !tt.HasText("测试") {
-		t.Fatalf("入队后应在输入框上方显示待发送面板: %v", tt.Texts())
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "队列"); !ok {
+		t.Fatalf("入队后侧栏应有队列入口: %v", tt.AccessAll())
 	}
 	if area, ok := tt.AccessByRole(mygoui.RoleTextField, "给 小A 发消息"); !ok || area.Value != "" {
 		t.Fatalf("入队后编辑器本身也应清空: ok=%v value=%q", ok, area.Value)
@@ -220,8 +214,8 @@ func TestComposerSteerButtonWhileBusy(t *testing.T) {
 	if a.Draft != "" {
 		t.Fatalf("入队后应清空草稿: %q", a.Draft)
 	}
-	if !tt.HasText("待发送 1 条") {
-		t.Fatalf("入队后应显示待发送面板: %v", tt.Texts())
+	if _, ok := tt.AccessByRole(mygoui.RoleButton, "队列"); !ok {
+		t.Fatalf("入队后侧栏应有队列入口: %v", tt.AccessAll())
 	}
 	if _, ok := tt.AccessByRole(mygoui.RoleButton, "停止生成"); !ok {
 		t.Fatal("插话清空输入后仍应保留停止生成按钮")
@@ -232,10 +226,10 @@ func TestComposerSteerButtonWhileBusy(t *testing.T) {
 	shot(t, tt, "composer-queued.png")
 }
 
-// TestComposerQueueStripShowsSteerLog 守住队列条展示已插话条目:
+// TestQueueModalShowsSteerLog 守住队列弹窗展示已插话条目:
 // 发送后消息进队列条可见状态与去向(已注入当前轮),与排队
 // 条目同条,不挂钩发送按钮。
-func TestComposerQueueStripShowsSteerLog(t *testing.T) {
+func TestQueueModalShowsSteerLog(t *testing.T) {
 	a := busyComposerApp(t)
 	a.Sessions[0].Messages[0].Parts = []app.Part{
 		{Kind: app.PartContext, Text: "插话", Detail: "【用户插话】重点看移动端\n(用户在生成中插话)"},
@@ -245,14 +239,15 @@ func TestComposerQueueStripShowsSteerLog(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 1000, 820)
 	tt.Frame()
 	tt.Frame()
-	if err := tt.Click("明细"); err != nil {
-		t.Fatalf("点开队列明细失败: %v", err)
+	if err := tt.Click("队列"); err != nil {
+		t.Fatalf("点开队列弹窗失败: %v", err)
 	}
+	tt.Frame()
 	tt.Frame()
 	for _, want := range []string{"待发送 1 条 · 已插话 1 条", "重点看移动端",
 		"已注入当前轮 · 下一步读到", "排队的一条", "排队中 · 本轮结束后发送"} {
 		if !tt.HasText(want) {
-			t.Fatalf("队列条应显示 %q: %v", want, tt.Texts())
+			t.Fatalf("队列弹窗应显示 %q: %v", want, tt.Texts())
 		}
 	}
 }

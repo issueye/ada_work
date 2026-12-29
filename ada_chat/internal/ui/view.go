@@ -198,9 +198,10 @@ type UI struct {
 	// routeOptionsOpen 是输入区路由 chip 的改道展开行(批3,
 	// 内联展开不弹窗);草稿/会话变化时由快照口径自然收起。
 	routeOptionsOpen bool
-	// queueBarOpen 是输入框上方信箱队列条明细展开（批 2，
-	// 页内展开不弹窗）；有 dead 未送达时快照口径自动展开。
-	queueBarOpen bool
+	// queueModalUp 是信箱队列明细弹窗（入口在侧栏「任务」
+	// 上方，窄轨图标+徽标）；与任务弹窗互斥切换不叠层。
+	queueModalUp       bool
+	queueModalRetained *queueModalBridge
 	// bgSessionID/bgTurn 是轮次详情弹窗选中轮次(步进器切
 	// 历史轮次):只记来源每帧读最新快照,执行中实时刷新,
 	// 深度 ≤1。
@@ -758,6 +759,7 @@ func (u *UI) frame(c *hostui.Context) {
 	u.flushNotices(c)
 	u.inboxDialog(c)
 	u.taskModalDialog(c)
+	u.queueModalDialog(c)
 	u.turnDetailDialog(c)
 	u.outputsDialog(c)
 	u.capsDialog(c)

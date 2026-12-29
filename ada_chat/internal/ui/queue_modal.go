@@ -1,0 +1,221 @@
+package ui
+
+// 信箱队列弹窗：队列入口在左侧栏「任务」上方（窄轨图标+
+// 计数徽标），点击弹窗展示明细，对话区输入框上方不再放
+// 队列条。弹窗内可撤回未消费用户消息、dead 重试/改道、
+// 排队改道插话；计划/完成/失败条目点「查看任务」切换到
+// 任务弹窗（先关本弹窗，互斥深度≤1 不叠层）。
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/Cyenoch/mygoicons/lucide"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/app"
+	"ada_chat/internal/hostui"
+	"ada_chat/internal/theme"
+	"ada_chat/internal/ui/rkit"
+)
+
+type queueModalSnapshot struct {
+	SessionID int
+	View      app.MailboxQueueView
+}
+
+type queueModalBridge struct {
+	*rkit.Bridge[queueModalSnapshot]
+	hostCtx *hostui.Context
+}
+
+func (u *UI) queueModalBridge() *queueModalBridge {
+	if u.queueModalRetained == nil {
+		u.queueModalRetained = &queueModalBridge{
+			Bridge: rkit.NewBridge[queueModalSnapshot](),
+		}
+	}
+	return u.queueModalRetained
+}
+
+func (br *queueModalBridge) inv() {
+	if br.hostCtx != nil {
+		br.hostCtx.Invalidate()
+	}
+}
+
+// openQueueModal 打开队列明细弹窗（与任务/收件箱/会话三
+// 弹窗互斥，先关它们免得在协调器里排队不可见）。
+func (u *UI) openQueueModal() {
+	u.taskModalUp, u.inboxUp = false, false
+	u.turnDetailUp, u.outputsUp, u.capsUp = false, false, false
+	u.queueModalUp = true
+	u.userMenu = false
+}
+
+// queueModalDialog 是弹窗帧入口：快照推送+协调器单开。
+func (u *UI) queueModalDialog(c *hostui.Context) {
+	br := u.queueModalBridge()
+	br.hostCtx = c
+	title := "队列"
+	if u.queueModalUp {
+		snap := &queueModalSnapshot{}
+		if sess := u.App.Current(); sess != nil {
+			snap.SessionID = sess.ID
+			snap.View = u.App.MailboxQueueViewOf(sess.ID)
+		}
+		br.Push(snap, theme.TokensOf(c.Beta()))
+		title = queueBarTitle(snap.View)
+	}
+	u.modalPush(c, "mailbox-queue", &u.queueModalUp, modalSpec{
+		Title: title, Width: 560, Tall: true, NoFooter: true,
+	}, func() {
+		br.Builds++
+		br.view(u)
+	}, nil, func() {
+		u.queueModalUp = false
+		c.Invalidate()
+	})
+}
+
+func (br *queueModalBridge) view(u *UI) {
+	tk := br.Tk
+	ui.DynamicOn(func() string {
+		v := br.Snap.Get()
+		if v == nil {
+			return ""
+		}
+		key := strconv.Itoa(v.View.Pending) + "/" + strconv.Itoa(v.View.Dead)
+		for _, e := range v.View.Entries {
+			key += "\x00" + e.ID + "\x00" + e.State + "\x00" + e.Status + "\x00" + e.Text
+		}
+		return key
+	}, func(string) {
+		snap := br.Snap.Peek()
+		if snap == nil {
+			return
+		}
+		if len(snap.View.Entries) == 0 {
+			ui.Text("队列已清空，没有待消费条目。").Style(
+				s.FontSize(13),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+			return
+		}
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(spaceMD), s.Justify(s.Start),
+				s.Width(s.Fill)).Children(func() {
+				for _, e := range snap.View.Entries {
+					e := e
+					br.entryRow(u, snap.SessionID, e)
+				}
+			})
+		})
+	})
+}
+
+func (br *queueModalBridge) entryRow(u *UI, sessionID int, e app.MailboxQueueEntry) {
+	tk := br.Tk
+	ui.Column().Style(s.Gap(2), s.Justify(s.Start), s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Text(e.Category).Style(
+				s.FontSize(12), s.SingleLine(true), s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.PrimaryText }))
+			ui.Text(e.Text).Style(
+				s.FontSize(12), s.SingleLine(true),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+		})
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Width(s.Fill),
+			s.Wrap(true)).Children(func() {
+			status := e.Status
+			if e.DeadReason != "" && e.State == app.MailboxDead {
+				status += "（" + e.DeadReason + "）"
+			}
+			ui.Text(status).Style(
+				s.FontSize(12), s.SingleLine(true),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+			if e.TaskToolID != "" {
+				rkit.Button(tk, "查看任务", rkit.BtnOutline, func() {
+					// 切换不叠层：先关队列弹窗再开任务弹窗。
+					u.queueModalUp = false
+					u.openTaskModal(e.TaskSessionID, e.TaskTurnID, e.TaskToolID)
+					br.inv()
+				})
+			}
+			if e.CanInject {
+				rkit.Button(tk, "改道插话", rkit.BtnOutline, func() {
+					if err := u.App.InjectQueued(e.ID); err != nil {
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "改道插话失败", Description: err.Error(),
+							Type: hostui.ToastError,
+						})
+					}
+					br.inv()
+				})
+			}
+			if e.CanRetry {
+				rkit.Button(tk, "重试", rkit.BtnOutline, func() {
+					if err := u.App.MailboxRetryDead(sessionID, e.ID); err != nil {
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "重试未送达", Description: err.Error(),
+							Type: hostui.ToastError,
+						})
+					}
+					br.inv()
+				})
+				rkit.Button(tk, "改道主会话", rkit.BtnOutline, func() {
+					if err := u.App.MailboxRerouteDead(sessionID, e.ID, "main"); err != nil {
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "改道未送达", Description: err.Error(),
+							Type: hostui.ToastError,
+						})
+					}
+					br.inv()
+				})
+			}
+			if e.CanWithdraw {
+				rkit.IconButton(tk, lucide.X(), "撤回排队消息", false, func() {
+					u.App.MailboxWithdraw(sessionID, e.ID)
+					br.inv()
+				})
+			}
+		})
+	})
+}
+
+// queueBarTitle 队列摘要：待消费总数+分类计数，排队与
+// 未送达单独明示；只有本轮已送达时显示已送达数。侧栏
+// 入口徽标与队列弹窗标题共用。
+func queueBarTitle(view app.MailboxQueueView) string {
+	if view.Pending == 0 && view.Dead == 0 {
+		return "已送达 " + strconv.Itoa(len(view.Entries)) + " 条"
+	}
+	title := "待消费 " + strconv.Itoa(view.Pending) + " 条"
+	var parts []string
+	for _, part := range []struct {
+		label string
+		n     int
+	}{
+		{"用户", view.User}, {"完成", view.Done}, {"失败", view.Failed},
+		{"计划", view.Plan}, {"需拍板", view.Decision}, {"通知", view.Notice},
+	} {
+		if part.n > 0 {
+			parts = append(parts, part.label+" "+strconv.Itoa(part.n))
+		}
+	}
+	if len(parts) > 0 {
+		title += "：" + strings.Join(parts, " · ")
+	}
+	if view.Queued > 0 {
+		title += " · 待发送 " + strconv.Itoa(view.Queued) + " 条"
+	}
+	if view.Dead > 0 {
+		title += " · 未送达 " + strconv.Itoa(view.Dead) + " 条"
+	}
+	if view.Delivered > 0 {
+		title += " · 已插话 " + strconv.Itoa(view.Delivered) + " 条"
+	}
+	return title
+}

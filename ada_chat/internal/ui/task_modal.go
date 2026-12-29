@@ -62,6 +62,7 @@ func (u *UI) openTaskModal(sessionID, turnID int, callID string) {
 	// 免得任务弹窗在协调器里排队不可见(轮次详情内查看子
 	// 会话即此路)。
 	u.turnDetailUp, u.outputsUp, u.capsUp = false, false, false
+	u.queueModalUp = false
 	u.taskModalSessionID = sessionID
 	u.taskModalTurn = turnID
 	u.taskModalCallID = callID
@@ -81,6 +82,7 @@ func (u *UI) openTaskModal(sessionID, turnID int, callID string) {
 // 坐标时左栏明示无大步骤,右栏报详情与来源会话入口)。
 func (u *UI) openTaskDecision(entryID int) {
 	u.turnDetailUp, u.outputsUp, u.capsUp = false, false, false
+	u.queueModalUp = false
 	u.taskModalEntryID = entryID
 	u.taskModalSessionID, u.taskModalTurn, u.taskModalCallID = 0, 0, ""
 	u.taskModalUp = true

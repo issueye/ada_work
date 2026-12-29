@@ -63,7 +63,7 @@ func (u *UI) newSessionShortcut(c *hostui.Context) {
 // 只列会抢键盘输入的层:提示条、图片预览不在此列。
 func (u *UI) overlayOpen() bool {
 	return u.settingsPageOpen || u.providerPageOpen || u.providerDeleteUp || u.modelDeleteUp ||
-		u.renameUp || u.approvalUp || u.taskModalUp || u.inboxUp || u.collabRemoveUp ||
+		u.renameUp || u.approvalUp || u.taskModalUp || u.queueModalUp || u.inboxUp || u.collabRemoveUp ||
 		u.collabDeleteUp || u.contextUp || u.cmdPanelUp ||
 		u.logsUp || u.botUp || u.botDeleteUp || u.userMenu ||
 		u.chatMenu || u.logClearConfirm ||

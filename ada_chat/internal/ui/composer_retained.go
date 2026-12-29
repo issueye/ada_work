@@ -41,11 +41,6 @@ type composerSnapshot struct {
 	CmdPanelUp  bool
 	DraftImages []imageSnap
 	AttachErr   string
-	// Mailbox 是信箱队列条读模型（批 2）：待消费分类计数
-	// +明细（未消费可撤回、dead 可重试/改道、本轮已送达
-	// 明示），不与发送按钮挂钩。
-	Mailbox   app.MailboxQueueView
-	QueueOpen bool
 	// Route 是批3 路由 chip 快照:去向文案+理由+可改道选项。
 	RouteLabel    string
 	RouteReason   string
@@ -119,8 +114,6 @@ func (u *UI) composerSnapshotOf() *composerSnapshot {
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.SessionID = sess.ID
-		snap.Mailbox = u.App.MailboxQueueViewOf(sess.ID)
-		snap.QueueOpen = u.queueBarOpen || snap.Mailbox.Dead > 0
 		if sess.TaskID != 0 {
 			snap.TaskLocked = true
 			snap.LeaderID = u.sessionLeaderID(sess)
@@ -250,7 +243,7 @@ func (br *composerBridge) composerColumnRetained(u *UI, tk *ui.Signal[*theme.Tok
 		// 上方;底边读卡片实测高度,队列再长也不挤压输入框。
 		ui.Show(func() bool {
 			v := br.Snap.Get()
-			return v != nil && (v.Mailbox.Pending > 0 || v.Mailbox.Dead > 0 || len(v.Mailbox.Entries) > 0 || v.SlotRow != "" ||
+			return v != nil && (v.SlotRow != "" ||
 				v.SlotLeft != "" || v.SlotCenter != "" || v.SlotRight != "" ||
 				v.CmdPanelUp)
 		}, func() {
@@ -439,14 +432,6 @@ func (br *composerBridge) composerFloatRetained(u *UI,
 					})
 				})
 			})
-			// 信箱队列条紧贴输入框:待消费分类计数+明细展开。
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && (v.Mailbox.Pending > 0 || v.Mailbox.Dead > 0 ||
-					len(v.Mailbox.Entries) > 0)
-			}, func() {
-				br.messageQueueRetained(u, tk)
-			})
 			// 指令面板贴在卡片上方、与「+」同侧左对齐。
 			ui.Show(func() bool {
 				v := br.Snap.Get()
@@ -472,162 +457,6 @@ func (br *composerBridge) pluginSlotRetained(u *UI, slot string,
 			u.Plugins.DrawRetained(slot)
 		}
 	})
-}
-
-// messageQueueRetained 是输入框上方的信箱队列条（批 2）：
-// 摘要行「待消费 N 条：用户 x · 完成 y · 失败 z · 计划 p ·
-// 需拍板 d」（有排队时带「待发送 N 条」、有未送达带 dead
-// 数），点「明细」页内展开（弹窗深度 0）：每条分类+正文+
-// 状态文字，未消费用户消息可撤回、排队中可改道插话、
-// dead 可重试/改道主会话，本轮已送达/已读明示不可撤回。
-// 中性灰阶+单一靛蓝、圆角 6 零阴影、字号下限 12、按钮
-// 键盘可达带焦点环、窄窗条目纵向排布不挤叠。
-func (br *composerBridge) messageQueueRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
-	ui.DynamicOn(func() string {
-		v := br.Snap.Get()
-		if v == nil {
-			return ""
-		}
-		key := strconv.Itoa(v.Mailbox.Pending) + "/" + strconv.Itoa(v.Mailbox.Dead) +
-			"/" + strconv.Itoa(v.Mailbox.Queued)
-		if v.QueueOpen {
-			key += "/open"
-		}
-		for _, e := range v.Mailbox.Entries {
-			key += "\x00" + e.ID + "\x00" + e.State + "\x00" + e.Status + "\x00" + e.Text
-		}
-		return key
-	}, func(string) {
-		snap := br.snap()
-		view := snap.Mailbox
-		ui.Column().Style(
-			s.Gap(spaceXS), s.Padding(style.Pad(spaceLG, spaceXL)),
-			s.Radius(6), s.Justify(s.Start),
-			s.Dynamic(func() s.Attr {
-				t := tk.Get()
-				return s.Of(s.Background(t.BgElevated),
-					s.BorderWidth(style.Pad(1)), s.BorderColor(t.Border),
-					s.BorderStyle(s.Solid))
-			}),
-		).Children(func() {
-			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-				ui.Icon(lucide.ListOrdered()).Style(
-					s.Width(12), s.Height(12), s.NoShrink(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-				ui.Text(queueBarTitle(view)).Style(
-					s.FontSize(12), s.SingleLine(true),
-					s.Grow(1), s.MinWidth(0),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-				label := "明细"
-				if snap.QueueOpen {
-					label = "收起"
-				}
-				plainTextButtonRetained(tk, label, func() {
-					u.queueBarOpen = !snap.QueueOpen
-					br.inv()
-				})
-			})
-			if !snap.QueueOpen {
-				return
-			}
-			for _, e := range view.Entries {
-				e := e
-				ui.Column().Style(s.Gap(2), s.Justify(s.Start), s.Width(s.Fill)).Children(func() {
-					ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-						ui.Text(e.Category).Style(
-							s.FontSize(12), s.SingleLine(true), s.NoShrink(true),
-							rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.PrimaryText }))
-						ui.Text(e.Text).Style(
-							s.FontSize(12), s.SingleLine(true),
-							s.Grow(1), s.MinWidth(0),
-							rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-					})
-					ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Width(s.Fill),
-						s.Wrap(true)).Children(func() {
-						status := e.Status
-						if e.DeadReason != "" && e.State == app.MailboxDead {
-							status += "（" + e.DeadReason + "）"
-						}
-						ui.Text(status).Style(
-							s.FontSize(12), s.SingleLine(true),
-							s.Grow(1), s.MinWidth(0),
-							rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-						if e.CanInject {
-							rkit.Button(tk, "改道插话", rkit.BtnOutline, func() {
-								if err := u.App.InjectQueued(e.ID); err != nil {
-									hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-										Title: "改道插话失败", Description: err.Error(),
-										Type: hostui.ToastError,
-									})
-								}
-								br.inv()
-							})
-						}
-						if e.CanRetry {
-							rkit.Button(tk, "重试", rkit.BtnOutline, func() {
-								if err := u.App.MailboxRetryDead(snap.SessionID, e.ID); err != nil {
-									hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-										Title: "重试未送达", Description: err.Error(),
-										Type: hostui.ToastError,
-									})
-								}
-								br.inv()
-							})
-							rkit.Button(tk, "改道主会话", rkit.BtnOutline, func() {
-								if err := u.App.MailboxRerouteDead(snap.SessionID, e.ID, "main"); err != nil {
-									hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-										Title: "改道未送达", Description: err.Error(),
-										Type: hostui.ToastError,
-									})
-								}
-								br.inv()
-							})
-						}
-						if e.CanWithdraw {
-							rkit.IconButton(tk, lucide.X(), "撤回排队消息", false, func() {
-								u.App.MailboxWithdraw(snap.SessionID, e.ID)
-								br.inv()
-							})
-						}
-					})
-				})
-			}
-		})
-	})
-}
-
-// queueBarTitle 队列条摘要：待消费总数+分类计数，排队与
-// 未送达单独明示；只有本轮已送达时显示已送达数。
-func queueBarTitle(view app.MailboxQueueView) string {
-	if view.Pending == 0 && view.Dead == 0 {
-		return "已送达 " + strconv.Itoa(len(view.Entries)) + " 条"
-	}
-	title := "待消费 " + strconv.Itoa(view.Pending) + " 条"
-	var parts []string
-	for _, part := range []struct {
-		label string
-		n     int
-	}{
-		{"用户", view.User}, {"完成", view.Done}, {"失败", view.Failed},
-		{"计划", view.Plan}, {"需拍板", view.Decision}, {"通知", view.Notice},
-	} {
-		if part.n > 0 {
-			parts = append(parts, part.label+" "+strconv.Itoa(part.n))
-		}
-	}
-	if len(parts) > 0 {
-		title += "：" + strings.Join(parts, " · ")
-	}
-	if view.Queued > 0 {
-		title += " · 待发送 " + strconv.Itoa(view.Queued) + " 条"
-	}
-	if view.Dead > 0 {
-		title += " · 未送达 " + strconv.Itoa(view.Dead) + " 条"
-	}
-	if view.Delivered > 0 {
-		title += " · 已插话 " + strconv.Itoa(view.Delivered) + " 条"
-	}
-	return title
 }
 
 // composerCardRetained 是输入卡片:发丝边 + 主区底,圆角 6,

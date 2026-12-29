@@ -152,6 +152,8 @@ type sidebarSnapshot struct {
 	Dark         bool
 	SkinFixed    bool
 	TaskRunning  int
+	QueueCount   int // 信箱待消费+未送达（队列入口徽标）
+	QueueTitle   string
 	TaskPage     bool
 	MemoryPage   bool
 	PluginTrayUp bool
@@ -235,6 +237,11 @@ func (u *UI) sidebarSnapshotOf(c *hostui.Context, narrow bool) *sidebarSnapshot 
 	}
 	if u.Plugins != nil {
 		snap.PluginCount = len(u.Plugins.Plugins())
+	}
+	if sess := u.App.Current(); sess != nil {
+		qv := u.App.MailboxQueueViewOf(sess.ID)
+		snap.QueueCount = qv.Pending + qv.Dead
+		snap.QueueTitle = queueBarTitle(qv)
 	}
 	if narrow {
 		snap.MenuWidth = 224
@@ -1265,6 +1272,22 @@ func (br *sidebarBridge) footerView(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(s.NoShrink(true), s.Justify(s.Start)).Children(func() {
 		rkit.Divider(tk)
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.QueueCount > 0
+		}, func() {
+			br.footerRow(lucide.ListOrdered(), "队列",
+				func(v *sidebarSnapshot) bool { return false },
+				func(v *sidebarSnapshot) string {
+					if v.QueueCount > 0 {
+						return strconv.Itoa(v.QueueCount)
+					}
+					return ""
+				}, true, func() {
+					u.openQueueModal()
+					br.inv()
+				})
+		})
 		br.footerRow(lucide.ListTodo(), "任务",
 			func(v *sidebarSnapshot) bool { return v.TaskPage },
 			func(v *sidebarSnapshot) string {
@@ -1601,6 +1624,7 @@ func (br *sidebarBridge) railView(u *UI) {
 					})
 			})
 		})
+		br.railQueueButton(u)
 		br.railTaskButton(u)
 		br.railButton(lucide.Database(), "记忆",
 			br.snap() != nil && br.snap().MemoryPage, func() {
@@ -1770,6 +1794,63 @@ func (br *sidebarBridge) railBotButton(u *UI, b railBotSnap) {
 	})
 	attachContextMenu(btn, b.Menu, func(key string) {
 		u.botMenuAction(br.hostCtx, b.ID, key)
+	})
+}
+
+// railQueueButton 是窄轨队列入口（任务上方）：队列图标+
+// 待消费计数徽标，点击开队列明细弹窗；无待消费不占轨。
+func (br *sidebarBridge) railQueueButton(u *UI) {
+	tk := br.Tk
+	ui.DynamicOn(func() string {
+		v := br.Snap.Get()
+		if v == nil || v.QueueCount == 0 {
+			return ""
+		}
+		return strconv.Itoa(v.QueueCount)
+	}, func(string) {
+		v := br.snap()
+		if v == nil || v.QueueCount == 0 {
+			return
+		}
+		label := "队列"
+		if v.QueueTitle != "" {
+			label = v.QueueTitle
+		}
+		rkit.FocusRing(ui.ButtonBase()).Label("队列").Tooltip(label).
+			OnClick(func() {
+				u.openQueueModal()
+				br.inv()
+			}).Style(
+			s.Width(sidebarRailWidth), s.Height(38), s.NoShrink(true),
+			s.Direction(s.Horizontal), s.Align(s.Center),
+			s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		).Children(func() {
+			ui.Box().Style(s.Width(40), s.Height(34), s.Radius(6),
+				s.Position(s.Relative),
+				s.Dynamic(func() s.Attr {
+					return s.Hover(s.Background(design.HoverSurface(tk.Get())))
+				})).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill),
+					s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Icon(lucide.ListOrdered()).Style(s.Width(17), s.Height(17),
+						s.NoShrink(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextSecondary
+						}))
+				})
+				ui.Row().Style(s.Position(s.Absolute), s.Right(0),
+					s.Top(-4), s.MinWidth(18), s.Height(18),
+					s.PaddingX(5), s.Radius(9), s.NoShrink(true),
+					s.Align(s.Center), s.Justify(s.Center),
+					rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+						return t.Primary
+					})).Children(func() {
+					ui.Text(strconv.Itoa(v.QueueCount)).Style(
+						s.FontSize(12), s.FontWeight(s.Weight(600)),
+						s.SingleLine(true), s.TextColor(s.Hex("#FFFFFF")))
+				})
+			})
+		})
 	})
 }
 
