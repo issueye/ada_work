@@ -31,6 +31,8 @@ func pluginDisplayName(id, name string) string {
 		return "工具纪律"
 	case "turn-budget":
 		return "单轮预算"
+	case "validation-guide":
+		return "验证闭环"
 	}
 	if name != "" {
 		return name
@@ -88,6 +90,8 @@ func pluginCategoryOf(id string) pluginCategory {
 	case "tool-discipline": // 工具纪律按模式分流注入
 		return pluginCategoryDiagnostics
 	case "turn-budget": // 单轮预算分档软反馈
+		return pluginCategoryDiagnostics
+	case "validation-guide": // 验证命令发现与闭环说明注入
 		return pluginCategoryDiagnostics
 	default:
 		return pluginCategoryOther
@@ -158,6 +162,8 @@ func pluginDescription(id, detail string) string {
 		return "工具纪律按机器人/AGENT/子代理模式分流注入 system 头部,存量旧纪律段自动以现行版为准不双份"
 	case "turn-budget":
 		return "单轮 token 预算软反馈:用量达 80%/100%/200% 分档注入收敛提示,不停轮、不拒绝工具"
+	case "validation-guide":
+		return "按工作区标记文件发现验证命令,机器人主轮注入【验证闭环】说明;只发现与说明,验证判定仍在宿主"
 	}
 	return ""
 }

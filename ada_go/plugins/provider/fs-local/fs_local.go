@@ -515,6 +515,11 @@ func (f *FS) Stat(ctx context.Context, p seamfs.Path) (seamfs.FileInfo, error) {
 	if st.IsDir() {
 		return seamfs.FileInfo{Path: p, Kind: seamfs.KindDir, Size: 0, ModTime: st.ModTime()}, nil
 	}
+	if !st.Mode().IsRegular() {
+		// FIFO/设备/socket:打开会阻塞或无界,Stat 只报
+		// other 不读内容(下沉批C 安全防御等价迁移)。
+		return seamfs.FileInfo{Path: p, Kind: seamfs.KindOther, Size: st.Size(), ModTime: st.ModTime()}, nil
+	}
 	version, err := versionFor(host)
 	if err != nil {
 		return seamfs.FileInfo{}, err
@@ -547,6 +552,11 @@ func (f *FS) Read(ctx context.Context, req seamfs.ReadRequest) (seamfs.ReadResul
 	}
 	if st.IsDir() {
 		return seamfs.ReadResult{}, &seamerr.Error{Code: seamfs.CodeIsDir, Provider: ProviderName, Message: fmt.Sprintf("是目录: %s", req.Path)}
+	}
+	if !st.Mode().IsRegular() {
+		// FIFO/设备文件打开会阻塞或无界读(指向 /dev/zero
+		// 的链接同理):只读普通文件,明示拒绝不挂死。
+		return seamfs.ReadResult{}, seamfs.Invalid(fmt.Sprintf("不是普通文件: %s", req.Path))
 	}
 
 	fh, err := os.Open(host)
@@ -771,9 +781,14 @@ func (f *FS) List(ctx context.Context, req seamfs.ListRequest) ([]seamfs.DirEntr
 		}
 		vp := seamfs.Path(virtualRoot + "/" + filepath.ToSlash(mustRel(root, p)))
 		kind := seamfs.KindOther
-		if d.IsDir() {
+		switch {
+		case d.IsDir():
 			kind = seamfs.KindDir
-		} else {
+		case d.Type()&os.ModeSymlink != 0:
+			// 不跟随、不读目标:目标类型由 Stat 回答
+			// (根外链接 Stat 被授权层拒绝)。
+			kind = seamfs.KindSymlink
+		case info2.Mode().IsRegular():
 			kind = kindFor(p, prefixBytes(p))
 		}
 		out = append(out, seamfs.DirEntry{Path: vp, Name: d.Name(), Kind: kind, Size: info2.Size(), ModTime: info2.ModTime()})
@@ -920,7 +935,12 @@ func versionFor(host string) (seamfs.Version, error) {
 }
 
 // prefixBytes 读取文件前 1 MiB(有界,版本与类型探测共用)。
+// 非普通文件(FIFO/设备/目录)不打开:open FIFO 会阻塞到
+// 有写入方,类型探测不能挂死在仓库内容上。
 func prefixBytes(host string) []byte {
+	if st, err := os.Stat(host); err != nil || !st.Mode().IsRegular() {
+		return nil
+	}
 	fh, err := os.Open(host)
 	if err != nil {
 		return nil

@@ -28,7 +28,7 @@ policy/fs-sandbox ──inject "fs"──▶ Chain.Decorate(沙箱包装,priorit
 | `FS.Read` | 有界读:默认 1 MiB;`Truncated` 表示截断;二进制按 text 读 → `EBINARY` |
 | `FS.Write` | 原子写(临时文件 + rename);`IfVersion` 版本守卫;默认上限 4 MiB |
 | `FS.Edit` | 精确替换;必须带 `IfVersion`(read-before-edit);多处命中需 `All` |
-| `FS.List` | 递归受 `MaxDepth` 约束;最多返回 `Limit` 条(默认 2000),更大目录截断而不是报错 |
+| `FS.List` | 递归受 `MaxDepth` 约束;最多返回 `Limit` 条(默认 2000),更大目录截断而不是报错;条目本身是符号链接时 Kind=`symlink`(不跟随、不读目标,下沉批C),目标类型由 `Stat` 回答,根外链接 Stat 被拒绝;非普通文件(FIFO/设备)Kind=`other` 且不打开,Stat/Read 不阻塞 |
 | `FS.List` / `FS.Search` 的取消 | 同步遍历,每个条目检查 `ctx`;取消/超时在毫秒级生效,不会跑完整棵树 |
 | `Version` | 内容哈希 + mtime + size;provider 与测试共用 `VersionOf` |
 | `Chain.Decorate` | priority 高者在外层(先判);同优先级后注册者在外层 |

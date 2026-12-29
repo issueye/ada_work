@@ -1,41 +1,34 @@
 package app
 
 import (
-	"os"
-	"path/filepath"
+	"encoding/json"
 	"strings"
 	"testing"
+
+	sharedvalidation "github.com/issueye/ada_go_v2/platform/validation"
 )
 
-func TestDiscoverValidationCommands(t *testing.T) {
-	dir := t.TempDir()
-	if got := DiscoverValidationCommands(dir); len(got) != 0 {
-		t.Fatalf("空目录不应发现命令: %v", got)
-	}
-	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module x\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "package.json"),
-		[]byte(`{"scripts":{"test":"vitest","deploy":"rm -rf /","lint":"eslint ."}}`), 0o644)
-	os.WriteFile(filepath.Join(dir, "Makefile"), []byte("build:\n\techo hi\ntest:\n\tgo test ./...\n"), 0o644)
-	got := DiscoverValidationCommands(dir)
-	var cmds []string
-	for _, c := range got {
-		cmds = append(cmds, c.Command)
-		if strings.Contains(c.Command, "rm") || strings.Contains(c.Command, "deploy") {
-			t.Fatalf("仓库脚本内容不得注入命令: %v", cmds)
+// TestDiscoveryTemplatesHostClassified 止漂移(下沉批C):
+// validation-guide 发现能发出的每条模板(platform/validation
+// Templates 单一清单,根形态与 cd 子模块形态)必须被宿主
+// 判定认作验证且模块归属对得上——发现发了宿主不认的命令,
+// 模型跑了也判未验证。agent 侧严格分类另有同清单对账。
+func TestDiscoveryTemplatesHostClassified(t *testing.T) {
+	for _, tpl := range sharedvalidation.Templates {
+		for _, tc := range []struct{ cmd, module string }{
+			{tpl, "."},
+			{sharedvalidation.Command{Command: tpl, Dir: "ada_chat"}.Line(), "ada_chat"},
+		} {
+			args, _ := json.Marshal(map[string]string{"command": tc.cmd})
+			c := &ToolCall{Name: "run_shell", State: ToolDone,
+				Args: string(args), Result: "ok"}
+			if _, ok := classifyValidation(c); !ok {
+				t.Errorf("发现模板不被宿主判定认作验证: %s", tc.cmd)
+			}
+			if got := validationModule(c); got != tc.module {
+				t.Errorf("发现模板模块归属不对: %s -> %q, want %q", tc.cmd, got, tc.module)
+			}
 		}
-	}
-	joined := strings.Join(cmds, ";")
-	for _, want := range []string{"go vet ./...", "go test ./...", "npm run lint", "npm run test", "make test"} {
-		if !strings.Contains(joined, want) {
-			t.Fatalf("缺 %q: %v", want, cmds)
-		}
-	}
-	pre := validationPreamble(dir)
-	if !strings.Contains(pre, "go test ./...") || !strings.Contains(pre, "observation") {
-		t.Fatalf("preamble 应带命令与失败修复要求: %s", pre)
-	}
-	if p := validationPreamble(t.TempDir()); !strings.Contains(p, "无验证记录") {
-		t.Fatalf("无命令时应要求明示: %s", p)
 	}
 }
 
@@ -63,64 +56,6 @@ func TestReportWritesWithoutValidationRisk(t *testing.T) {
 	}
 	if len(r.Validation) == 0 || !strings.Contains(r.Validation[0], "go test") {
 		t.Fatalf("验证段应引用真实命令: %+v", r.Validation)
-	}
-}
-
-// 多模块发现(批 B):根+一层子目录,命令带工作目录;隐藏目录与
-// node_modules 不扫,二层子目录不扫;preamble 带 cd 形式。
-func TestDiscoverValidationCommandsMultiModule(t *testing.T) {
-	dir := t.TempDir()
-	mk := func(rel, name, content string) {
-		t.Helper()
-		p := filepath.Join(dir, rel)
-		if err := os.MkdirAll(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(p, name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	mk("ada_chat", "go.mod", "module chat\n")
-	mk("ada_go", "go.mod", "module go\n")
-	mk("web", "package.json", `{"scripts":{"check":"tsc","test":"vitest"}}`)
-	mk(".hidden", "go.mod", "module hidden\n")
-	mk("node_modules/pkg", "package.json", `{"scripts":{"test":"x"}}`)
-	mk("ada_chat/nested", "go.mod", "module nested\n")
-
-	got := DiscoverValidationCommands(dir)
-	var lines []string
-	byDir := map[string][]string{}
-	for _, c := range got {
-		lines = append(lines, c.Line())
-		byDir[c.Dir] = append(byDir[c.Dir], c.Command)
-		if strings.Contains(c.Line(), "hidden") || strings.Contains(c.Line(), "node_modules") ||
-			strings.Contains(c.Line(), "nested") {
-			t.Fatalf("不应扫隐藏/node_modules/二层目录: %v", lines)
-		}
-	}
-	if len(byDir["ada_chat"]) != 2 || len(byDir["ada_go"]) != 2 {
-		t.Fatalf("每 Go 模块应有 vet+test: %v", byDir)
-	}
-	// web 只认固定脚本名:test 进,check 不进发现(识别侧另认 npm run *)。
-	if len(byDir["web"]) != 1 || byDir["web"][0] != "npm run test" {
-		t.Fatalf("web 模块命令不对: %v", byDir["web"])
-	}
-	joined := strings.Join(lines, ";")
-	for _, want := range []string{`cd "ada_chat" && go test ./...`, `cd "ada_go" && go vet ./...`, `cd "web" && npm run test`} {
-		if !strings.Contains(joined, want) {
-			t.Fatalf("命令应带工作目录,缺 %q: %v", want, lines)
-		}
-	}
-	pre := validationPreamble(dir)
-	if !strings.Contains(pre, `cd "ada_chat" && go test ./...`) || !strings.Contains(pre, "各模块结局分别汇报") {
-		t.Fatalf("preamble 应带多模块命令与分模块口径: %s", pre)
-	}
-	// 根模块命令不带 cd。
-	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module root\n"), 0o644)
-	for _, c := range DiscoverValidationCommands(dir) {
-		if c.Dir == "" && strings.HasPrefix(c.Line(), "cd ") {
-			t.Fatalf("根模块不应带 cd: %q", c.Line())
-		}
 	}
 }
 

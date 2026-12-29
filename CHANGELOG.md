@@ -10,6 +10,7 @@
 ### 下沉批C：plan 尾注入与验证闭环继续下沉 agent 插件
 
 - **plan 尾注入下沉 `core/plan`（C1）**：`agent-loop.render` 不再认 plan 事件、循环去掉 `seam/plan` 依赖；当前计划改由 plan 插件经 `llm/request` waterfall（优先级登记 125）post-next 尾注入，文案/位置/user 角色与原 render 尾段逐字等价，压缩边界不吞计划、前缀字节稳定。`ada:plan.get()` 在 waterfall ctx 可用已实测（会话 ctx 经 bridge 传到 JS handler）；Source 校验不随迁——`seam/plan` 新增共享 helper（`IsEvent`/`DecodeEvent`/`Latest`），`ada:plan` 宿主实现、completion-audit、subagent-local 三处最新计划读取合一走它，伪造来源事件不进注入/核对/检查器。槽位 125 高于 memory 召回（120）：迁移前计划段在 waterfall 之前、会被召回 `lastUserText` 当 query，迁移后召回取用户原话；低于 dispatch/budget/background/bus，易变提醒段仍更贴尾。降级登记自声明+宿主种子（order 60）：plan 缺失时工具与尾注入一并失去，preamble/横幅明示、未知不断言。preset 不变（plan 已在全线）。
+- **验证闭环下沉为 `policy/validation-guide`（C2）**：原宿主 `validation_loop.go` 的验证命令发现（工作区根+一层子目录标记文件扫描）与【验证闭环】preamble 段迁新 policy 插件，带契约主轮 `llm/request` 尾注入（优先级登记 135）并上报「验证」过程行，文案逐字不变、按轮缓存一轮只扫一次；宿主 preamble 内置段 9→8。扫描经 seam/fs 虚拟路径走装饰器授权面，不碰宿主路径；模板/目录名净化/说明文案入共享分类库 `platform/validation`，发现模板与 agent 严格分类、宿主判定同源对账（两侧等价测试守漂移）。判定权不下放：verified/契约核对仍宿主严格口径，插件只发现与说明。安全防御等价迁移：固定模板白名单、危险目录名拒绝、外部符号链接不纳入并明示（seam/fs List 新增 `KindSymlink`）、FIFO/目录/超限标记明示且 fs-local 非普通文件不打开不阻塞。preset 只进 rpc 线，降级登记自声明+宿主种子（order 70），UI 名称/分类/说明/图标登记；插件计数 87→88（Go 50→51）。
 
 ### 下沉批B：单轮预算与回合记账继续下沉 agent 插件
 

@@ -1,0 +1,1 @@
+{"$schema": "https://json-schema.org/draft/2020-12/schema", "additionalProperties": false, "description": "验证闭环说明:按工作区标记文件发现验证命令,机器人主轮请求尾注入【验证闭环】要求。只发现与说明,不判 verified(判定仍在宿主)。", "properties": {"inject": {"default": true, "description": "是否注入验证闭环说明;关闭后不注入任何验证文本。", "type": "boolean"}}, "title": "validation-guide 配置", "type": "object"}

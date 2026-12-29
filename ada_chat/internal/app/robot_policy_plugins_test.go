@@ -150,6 +150,14 @@ func TestToolDisciplineMissingProjection(t *testing.T) {
 	if strings.Contains(unknown, "plan 未装载") {
 		t.Fatalf("未知不应断言 plan 降级:%s", unknown)
 	}
+	guidePre := robotPreambleFor(RobotPolicyStatus{ValidationGuide: RobotPolicyMissing, Source: "caps"})
+	if !strings.Contains(guidePre, "validation-guide 未装载/已停用") ||
+		!strings.Contains(guidePre, "没有按标记文件发现的验证命令") {
+		t.Fatalf("validation-guide 缺失投影不对:%s", guidePre)
+	}
+	if strings.Contains(unknown, "validation-guide 未装载") {
+		t.Fatalf("未知不应断言 validation-guide 降级:%s", unknown)
+	}
 	planNotice := RobotPolicyStatus{Plan: RobotPolicyMissing, Source: "caps"}.NoticeText()
 	if !strings.Contains(planNotice, "plan（会话计划）未装载/已停用，失去plan_set") {
 		t.Fatalf("plan 缺失明示不对:%s", planNotice)
@@ -174,12 +182,12 @@ func TestRobotPolicyStatusFromCaps(t *testing.T) {
 	// 旧运行时不报告登记件:全缺失,不静默当在场。
 	bot.Caps = &Capabilities{Plugins: []string{"agent-loop"}}
 	st = a.RobotPolicyStatusFor(bot)
-	if len(st.Missing()) != 6 {
+	if len(st.Missing()) != 7 {
 		t.Fatalf("Caps 无登记件应全缺失:%+v", st)
 	}
 	// 全装载。
 	bot.Caps = &Capabilities{Plugins: []string{
-		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID,
+		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID,
 	}}
 	if a.RobotPolicyStatusFor(bot).Degraded() {
 		t.Fatal("Caps 全装载不应降级")
@@ -192,7 +200,7 @@ func TestRobotPolicyStatusFromCaps(t *testing.T) {
 func TestRobotPolicyStatusFromPreset(t *testing.T) {
 	dir := t.TempDir()
 	pluginsDir := filepath.Join(dir, "plugins")
-	for _, id := range []string{RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID} {
+	for _, id := range []string{RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID} {
 		if err := os.MkdirAll(filepath.Join(pluginsDir, id), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -215,8 +223,8 @@ func TestRobotPolicyStatusFromPreset(t *testing.T) {
 	a.Prefs.AgentPreset = writePreset("old.preset.json",
 		`{"name":"old","plugins":["plugins"],"enable":["agent-loop","plan"]}`)
 	st := a.RobotPolicyStatusFor(&Bot{ID: 1})
-	if st.Source != "preset" || len(st.Missing()) != 5 {
-		t.Fatalf("旧白名单 preset 应预计全缺失:%+v", st)
+	if st.Source != "preset" || len(st.Missing()) != 6 {
+		t.Fatalf("旧白名单 preset 应预计除 plan 外全缺失:%+v", st)
 	}
 	if !strings.Contains(st.NoticeText(), "预计降级") {
 		t.Fatalf("preset 预测明示应标预计:%s", st.NoticeText())
@@ -288,7 +296,7 @@ func TestDegradationRegistryDataDriven(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, id := range []string{RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID} {
+	for _, id := range []string{RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID} {
 		writeManifest(id, `{"id":"`+id+`","kind":"go"}`)
 	}
 	writeManifest("robot-extra", `{"id":"robot-extra","kind":"go","degradation":{"group":"robot-mode","name":"额外策略","loss":"额外纪律注入","order":45}}`)
@@ -320,12 +328,12 @@ func TestDegradationRegistryDataDriven(t *testing.T) {
 	// Caps 实际报告:声明件在场则不降级;不在场判缺失(声明
 	// 从 preset 清单合并,不靠 Caps 自报)。
 	bot := &Bot{ID: 1, Caps: &Capabilities{Plugins: []string{
-		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, "robot-extra",
+		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID, ToolDisciplinePluginID, TurnBudgetPluginID, PlanPluginID, ValidationGuidePluginID, "robot-extra",
 	}}}
 	if st := a.RobotPolicyStatusFor(bot); st.Degraded() {
 		t.Fatalf("登记件全在场不应降级:%+v", st.Entries)
 	}
-	bot.Caps.Plugins = bot.Caps.Plugins[:6]
+	bot.Caps.Plugins = bot.Caps.Plugins[:7]
 	if st := a.RobotPolicyStatusFor(bot); st.StateOf("robot-extra") != RobotPolicyMissing {
 		t.Fatalf("Caps 无 robot-extra 应判缺失:%+v", st.Entries)
 	}

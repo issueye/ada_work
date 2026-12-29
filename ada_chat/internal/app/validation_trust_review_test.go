@@ -1,8 +1,6 @@
 package app
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -271,74 +269,5 @@ func TestValidationCompoundAttribution(t *testing.T) {
 	// 后台执行完成不证明通过。
 	if vc, ok := classifyValidation(shellTool("go test ./... &", ToolDone)); !ok || vc.TrustedPass {
 		t.Fatalf("后台验证不应可信通过: %+v ok=%v", vc, ok)
-	}
-}
-
-// 赵云复核残余批2-5:负号目录名生成的 cd 带 ./ 前缀,不切
-// HOME 执行;发现侧照常纳入这类模块。
-func TestValidationDashDirLine(t *testing.T) {
-	for _, dir := range []string{"-P", "-L", "-", "--help"} {
-		line := (ValidationCommand{Command: "go test ./...", Dir: dir}).Line()
-		want := `cd "./` + dir + `" && go test ./...`
-		if line != want {
-			t.Fatalf("负号目录命令应带 ./ 前缀: got %q want %q", line, want)
-		}
-	}
-	if line := (ValidationCommand{Command: "go test ./...", Dir: "ada_chat"}).Line(); line != `cd "ada_chat" && go test ./...` {
-		t.Fatalf("普通目录命令不应变化: %q", line)
-	}
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "-P"), 0o755); err != nil {
-		t.Skipf("本机不允许 -P 目录名: %v", err)
-	}
-	os.WriteFile(filepath.Join(dir, "-P", "go.mod"), []byte("module dashp\n"), 0o644)
-	pre := validationPreamble(dir)
-	if !strings.Contains(pre, `cd "./-P" && go test ./...`) {
-		t.Fatalf("preamble 应带 ./-P 命令: %s", pre)
-	}
-	if strings.Contains(pre, `cd "-P"`) {
-		t.Fatalf("preamble 不应出现切 HOME 的 cd \"-P\": %s", pre)
-	}
-}
-
-// 赵云复核残余批2-6:指向工作区外的符号链接子目录不纳入
-// 验证发现且 preamble 明示;指向工作区内的照常纳入。
-func TestDiscoverValidationExternalSymlink(t *testing.T) {
-	dir := t.TempDir()
-	outside := t.TempDir()
-	os.WriteFile(filepath.Join(outside, "package.json"),
-		[]byte(`{"scripts":{"test":"x"}}`), 0o644)
-	inside := filepath.Join(dir, "realmod")
-	os.MkdirAll(inside, 0o755)
-	os.WriteFile(filepath.Join(inside, "go.mod"), []byte("module real\n"), 0o644)
-	if err := os.Symlink(outside, filepath.Join(dir, "extmod")); err != nil {
-		t.Skipf("本机不允许符号链接: %v", err)
-	}
-	if err := os.Symlink(inside, filepath.Join(dir, "linkmod")); err != nil {
-		t.Skipf("本机不允许符号链接: %v", err)
-	}
-	var dirs []string
-	for _, c := range DiscoverValidationCommands(dir) {
-		dirs = append(dirs, c.Dir)
-		if c.Dir == "extmod" {
-			t.Fatalf("外部符号链接不应纳入发现: %v", c)
-		}
-	}
-	foundLink := false
-	for _, d := range dirs {
-		if d == "linkmod" {
-			foundLink = true
-		}
-	}
-	if !foundLink {
-		t.Fatalf("工作区内符号链接应照常纳入: %v", dirs)
-	}
-	pre := validationPreamble(dir)
-	if !strings.Contains(pre, "extmod") || !strings.Contains(pre, "工作区外") ||
-		!strings.Contains(pre, "未纳入") {
-		t.Fatalf("preamble 应明示外部链接未纳入: %s", pre)
-	}
-	if strings.Contains(pre, `cd "extmod"`) {
-		t.Fatalf("preamble 不应要求在外部链接里跑命令: %s", pre)
 	}
 }

@@ -1,13 +1,11 @@
 package app
 
 // 赵云复核残余批5 低残余收尾:对账全字段
-// 比对、A01 残处、InvalidRefs 总量上限、验证静默漏扫与标记
-// TOCTOU、plan id 重建复用、supersede 自愈、Unicode 视觉伪装
-// 目录名、plan evidence 混入验证折叠。
+// 比对、A01 残处、InvalidRefs 总量上限、plan id 重建复用、supersede 自愈、
+// plan evidence 混入验证折叠。(验证静默漏扫/视觉伪装目录名
+// 已随发现下沉 validation-guide,等价测试在插件与共享库。)
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -103,54 +101,6 @@ func TestInvalidRefsProblemTotalCap(t *testing.T) {
 	if shown != 16 || !omitted {
 		t.Fatalf("InvalidRefs 总量应封顶 16 并明示省略: shown=%d problems=%v",
 			shown, problems)
-	}
-}
-
-func TestValidationDiscoverySilentMissNotes(t *testing.T) {
-	dir := t.TempDir()
-	// 标记名是目录:明示不静默。
-	if err := os.Mkdir(filepath.Join(dir, "go.mod"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// 带标记的隐藏模块:漏发现明示。
-	hidden := filepath.Join(dir, ".hiddenmod")
-	if err := os.Mkdir(hidden, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(hidden, "go.mod"),
-		[]byte("module x\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	disc := discoverValidation(dir)
-	joined := strings.Join(disc.Notes, ";")
-	if !strings.Contains(joined, "go.mod 存在但不是可读的普通文件") {
-		t.Fatalf("非普通标记文件应明示: %v", disc.Notes)
-	}
-	if !strings.Contains(joined, "隐藏子目录带项目标记") {
-		t.Fatalf("隐藏模块漏发现应明示: %v", disc.Notes)
-	}
-	// 根不可读(不存在):明示子目录未发现。
-	disc = discoverValidation(filepath.Join(dir, "不存在"))
-	if !strings.Contains(strings.Join(disc.Notes, ";"), "根目录不可读") {
-		t.Fatalf("根不可读应明示: %v", disc.Notes)
-	}
-}
-
-func TestSafeValidationDirNameVisualSpoof(t *testing.T) {
-	for _, bad := range []string{
-		"аda_chat",       // 西里尔 а + 拉丁混排
-		"ada\u202e_chat", // bidi 覆盖
-		"ada\u200bchat",  // 零宽
-		"αlpha",          // 希腊 α + 拉丁
-	} {
-		if safeValidationDirName(bad) {
-			t.Fatalf("视觉伪装目录名应拒绝: %q", bad)
-		}
-	}
-	for _, ok := range []string{"ada_chat", "模块一", "привет", "-P", "my mod"} {
-		if !safeValidationDirName(ok) {
-			t.Fatalf("正常目录名不应误拒: %q", ok)
-		}
 	}
 }
 

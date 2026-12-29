@@ -31,7 +31,7 @@ func lifecycleApp(t *testing.T) (*App, *Session) {
 // 注册表顺序即注入顺序;新增段必须显式登记在这里,防无意增删重排
 // 让某条路径悄悄少一段 preamble。
 func TestPreambleRegistryOrder(t *testing.T) {
-	want := []string{"orch", "memory", "pending", "asyncSubagents", "continueWarning", "brief", "workbench", "validation", "taskGraph"}
+	want := []string{"orch", "memory", "pending", "asyncSubagents", "continueWarning", "brief", "workbench", "taskGraph"}
 	got := preambleSectionNames()
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("preamble 注册表顺序漂移: %v", got)
@@ -40,7 +40,7 @@ func TestPreambleRegistryOrder(t *testing.T) {
 
 // 桌面发送/重新生成/网关三条路径同题 preamble 逐字一致(续跑经
 // sendTextWith 同一入口,FromRun 标注由 run_log 测试守),段顺序
-// 为待消费批 → 契约 → 验证 → 任务图。
+// 为待消费批 → 契约 → 任务图(验证闭环已下沉 validation-guide 尾注入)。
 func TestPreambleParityAcrossSendPaths(t *testing.T) {
 	const text = "修托盘退出残留"
 
@@ -76,7 +76,7 @@ func TestPreambleParityAcrossSendPaths(t *testing.T) {
 		suffix(aDesktop, desktop) != suffix(aGateway, gateway) {
 		t.Fatalf("三条路径 preamble 应逐字一致:\n桌面:%q\n重新生成:%q\n网关:%q", desktop, regen, gateway)
 	}
-	order := []string{"方案 B", "机器人模式", "任务契约", "验证闭环", "子任务任务图"}
+	order := []string{"方案 B", "机器人模式", "任务契约", "子任务任务图"}
 	last := -1
 	for _, want := range order {
 		i := strings.Index(desktop, want)

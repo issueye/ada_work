@@ -37,6 +37,13 @@ const (
 	// 高于 robot-dispatch(130)让收敛提示更靠请求尾,低于
 	// background-helper(150)让后台完成事实仍在最末。
 	PriorityTurnBudget = 140
+	// PriorityValidationGuide:验证闭环说明 post-next 追加
+	// (下沉批C,原宿主 preamble 验证段迁 policy/
+	// validation-guide)。高于 robot-dispatch(130)让验证
+	// 口径在派发纪律之后、更贴执行步;低于 turn-budget
+	// (140)让预算收敛提示仍在更尾;高于 memory(120)免
+	// 召回 query 被验证样板污染。
+	PriorityValidationGuide = 135
 	// PriorityRobotDispatch:派发纪律 post-next 追加;必须高于
 	// memory-helper,否则召回 query 变成纪律样板文。
 	PriorityRobotDispatch = 130
@@ -78,6 +85,7 @@ var RequestPriorities = []RequestPriority{
 	{Plugin: "robot-tool-face", Priority: PriorityRobotToolFace, Role: "机器人主轮工具面收窄/展开"},
 	{Plugin: "background-helper", Priority: PriorityBackgroundHelper, Role: "后台完成结果 post-next 追加"},
 	{Plugin: "turn-budget", Priority: PriorityTurnBudget, Role: "单轮预算口径与 80/100/200% 分档收敛提示 post-next 追加"},
+	{Plugin: "validation-guide", Priority: PriorityValidationGuide, Role: "验证闭环说明(发现命令/失败修复/汇报引用)post-next 追加"},
 	{Plugin: "robot-dispatch", Priority: PriorityRobotDispatch, Role: "派发纪律与转后台软提醒 post-next 追加"},
 	{Plugin: "plan", Priority: PriorityPlan, Role: "当前计划尾注入 post-next 追加(user 角色)"},
 	{Plugin: "memory-helper", Priority: PriorityMemoryHelper, Role: "自动召回 post-next 取用户原话作 query"},

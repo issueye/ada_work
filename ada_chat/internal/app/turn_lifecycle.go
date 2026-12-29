@@ -189,18 +189,6 @@ var turnPreambleSections = []preambleSection{
 		}
 		return workbenchPreamble(dir)
 	}},
-	// 验证闭环:宿主按工作区标记发现验证命令注入,有写入必须跑、
-	// 失败修复重跑,汇报引用真实命令(见 validation_loop.go)。
-	{Name: "validation", Build: func(c *TurnContext) string {
-		if c.Brief() == nil {
-			return ""
-		}
-		ws := ""
-		if c.Bot != nil {
-			ws = c.App.EffectiveWorkspace(c.Bot)
-		}
-		return validationPreamble(ws)
-	}},
 	// 任务图:静态口径 + 本会话合并图现状与调度建议(批 E),
 	// 下一轮模型直接知道哪些已完成勿重派/失败待续/被阻塞。
 	{Name: "taskGraph", Build: func(c *TurnContext) string {
@@ -214,7 +202,7 @@ var turnPreambleSections = []preambleSection{
 // Preamble 按注册表拼本轮要进模型上下文的全部宿主说明。只进
 // 模型上下文,不写进对话记录。段 Build 的副作用(记忆暂存哈希、
 // 建工作台)按注册顺序发生,与重构前一致。插件段(批 3,见
-// plugin_contrib.go)拼在内置 9 段全部之后:顺序带只许
+// plugin_contrib.go)拼在内置 8 段全部之后:顺序带只许
 // context/tail,插不到契约/验证等判定段之前;与内置段同走
 // PendingPreamble 的注入确认/回滚,随用户消息以 user 角色进
 // 历史尾部,不进 system 头部(缓存口径见 prompt-cache.md)。

@@ -286,7 +286,10 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         # 单轮预算分档软反馈(原宿主 cost.go,下沉批B);只进 rpc 线:
         # 预算配置来自桌面机器人 Meta/env,headless 此前无此口径不扩大
         # (手动 enable + preset turnTokenBudget 配置仍可启用)。
-        "turn-budget"
+        "turn-budget",
+        # 验证闭环发现+说明(原宿主 preamble 验证段,下沉批C);只进 rpc 线:
+        # 带契约的机器人主轮才注入,headless 此前无此段不扩大。
+        "validation-guide"
         # completion-audit 已在 agentBase 全线启用,不在此重复。
     )
     $missingRPC = @($rpcAllow | Where-Object { $_ -notin $ids })

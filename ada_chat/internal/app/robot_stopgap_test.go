@@ -19,7 +19,7 @@ func TestGatewayTurnPreambleAlignedAndRollback(t *testing.T) {
 	if turn <= 0 {
 		t.Fatal("网关轮次应建好")
 	}
-	for _, want := range []string{"机器人模式", "任务契约", "验证闭环", "方案 B"} {
+	for _, want := range []string{"机器人模式", "任务契约", "方案 B"} {
 		if !strings.Contains(main.PendingPreamble, want) {
 			t.Fatalf("网关 preamble 缺 %q: %s", want, main.PendingPreamble)
 		}

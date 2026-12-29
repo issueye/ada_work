@@ -29,6 +29,7 @@ import (
 	shellredact "github.com/issueye/ada_go_v2/plugins/policy/shell-redact"
 	tooldiscipline "github.com/issueye/ada_go_v2/plugins/policy/tool-discipline"
 	turnbudget "github.com/issueye/ada_go_v2/plugins/policy/turn-budget"
+	validationguide "github.com/issueye/ada_go_v2/plugins/policy/validation-guide"
 	workspaceguard "github.com/issueye/ada_go_v2/plugins/policy/workspace-guard"
 	approvalcli "github.com/issueye/ada_go_v2/plugins/provider/approval-cli"
 	approvaldeny "github.com/issueye/ada_go_v2/plugins/provider/approval-deny"
@@ -113,6 +114,7 @@ func Plugins() map[string]func() contract.Plugin {
 		"robot-tool-face":  robottoolface.Plugin,
 		"tool-discipline":  tooldiscipline.Plugin,
 		"turn-budget":      turnbudget.Plugin,
+		"validation-guide": validationguide.Plugin,
 	}
 }
 

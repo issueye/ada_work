@@ -114,6 +114,13 @@
   `turnTokenBudget`）/env `ADA_BOT_TURN_TOKEN_BUDGET` 投影进来，宿主只留
   里程碑落盘去重（明示注入归属三态）与汇报成本聚合；插件缺失/停用进
   降级登记明示，里程碑明示未注入不假装。
+- **验证闭环下沉（下沉批C）**：原宿主 preamble 验证段（按标记文件
+  发现验证命令+【验证闭环】说明）改由 agent 层
+  `policy/validation-guide` 扫描（经 seam/fs）并在带契约主轮
+  `llm/request` 尾注入（文案逐字不变，见
+  `ada_go/docs/policy-validation-guide.md`）；宿主 preamble 内置段
+  9→8。判定权不下放：verified/契约核对仍宿主严格口径，发现模板
+  与两侧分类同源对账；插件缺失/停用进降级登记明示，判定不降级。
 - **注入标记**：记忆恢复哈希与主队列待消费批只在 preamble 被取走且发送成功收尾时 ack；发送失败放回下一轮重注入，不静默丢。
 - **契约核对**：plan 只认本轮更新过的步（步级时间戳）；plan evidence 需本轮工具记录佐证才算完成，无佐证明示未核对；验证类条目以最后一次验证结局为准，失败优先于 plan 自报。
 - **契约修订（批 G，append-only `brief_amend`）**：执行中确需调整契约时模型只能经 `brief_amend` 新增交付/验收条目、或以新条目 supersede 同段现行条目（必填 reason），不能删改已有验收——防降门槛自证。新条目 id 宿主/agent 侧按现行契约分配（模型不能自选/复用），supersede 时新条目一律降 custom 不继承旧条目核对类别（新文案自拟，继承 disclosure/conclusion/validation/change 都能借任意文案自证；降 custom 后只认关联 plan 步证据+工具记录佐证）；旧条目原文保留标 `supersededBy`，汇报核对以新条目为准并明示取代关系与原因（旧条目 `superseded` 状态不计分母/未完成、不触发一键继续），被拒修订尝试留痕进汇报风险。链路：`ada:brief.amendBrief`（独立命名空间，插件清单 host 声明 `brief` 经同意面，只声明 `session` 不静默获得契约写能力）按契约投影+本轮修订事件校验并写 `plugin:brief/amended` 会话事件→宿主复核落契约真相+run 日志 `brief/amended` 事件（崩溃对账以日志修订为准恢复投影）；模式感知投影/汇报核对/移动汇报投影三处同口径（投影带 `amendments` 留痕与条目 `supersededBy`，条目上限 16 不截最新修订）。继续未完成继承契约走深拷贝，续跑修订不串改上一轮。无契约（AGENT）修订报错不伪造；不拒绝其它工具、不停轮。

@@ -6,8 +6,6 @@ package app
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -112,44 +110,9 @@ func TestBriefAmendSupersedeDowngradesKind(t *testing.T) {
 	}
 }
 
-// 3: 子目录名注入——空格/& 名引用后是字面量,换行/展开字符名
-// 不发现命令,preamble 不被注入行。
+// 3: 子目录名注入的判定侧——发现侧净化已迁 validation-guide
+// (插件测试守),宿主只守引用 cd 前缀的模块识别对得上。
 func TestValidationDirNameInjection(t *testing.T) {
-	dir := t.TempDir()
-	mk := func(name string) {
-		t.Helper()
-		p := filepath.Join(dir, name)
-		if err := os.MkdirAll(p, 0o755); err != nil {
-			t.Skipf("本机文件系统不允许目录名 %q: %v", name, err)
-		}
-		if err := os.WriteFile(filepath.Join(p, "go.mod"), []byte("module x\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	mk("my mod & evil")
-	mk("bad\nname")
-	mk("$(evil)")
-	mk("100%PATH%")
-	got := DiscoverValidationCommands(dir)
-	for _, c := range got {
-		line := c.Line()
-		if strings.Contains(line, "\n") || strings.Contains(line, "$(evil)") ||
-			strings.Contains(line, "%PATH%") {
-			t.Fatalf("危险目录名不应进命令: %q", line)
-		}
-	}
-	joined := ""
-	for _, c := range got {
-		joined += c.Line() + ";"
-	}
-	if !strings.Contains(joined, `cd "my mod & evil" && go test ./...`) {
-		t.Fatalf("含空格/& 的目录名应双引号引用: %q", joined)
-	}
-	pre := validationPreamble(dir)
-	if strings.Contains(pre, "bad\nname") || strings.Contains(pre, "$(evil)") {
-		t.Fatalf("preamble 不应被目录名注入: %q", pre)
-	}
-	// 引用的 cd 前缀模块识别仍对得上。
 	if mod := validationModule(shellTool(`cd "my mod & evil" && go test ./...`, ToolDone)); mod != "my mod & evil" {
 		t.Fatalf("引用 cd 模块识别不对: %q", mod)
 	}

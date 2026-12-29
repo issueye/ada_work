@@ -89,6 +89,10 @@ func robotPreambleFor(st RobotPolicyStatus) string {
 		sb.WriteString("会话计划插件 plan 未装载/已停用:没有 plan_set/plan_update/plan_show/brief_amend 工具," +
 			"当前计划也不会注入请求,不要调用不存在的工具;靠正文列步骤与证据推进,契约修订无法落盘时在汇报明示;")
 	}
+	if st.ValidationGuide == RobotPolicyMissing {
+		sb.WriteString("验证闭环插件 validation-guide 未装载/已停用:本轮没有按标记文件发现的验证命令与【验证闭环】注入," +
+			"有写入时自己找项目既有验证方式跑一遍,汇报验证段引用真实命令与结果,确实没有可跑的验证明示「无验证记录」;")
+	}
 	if st.CompletionAudit == RobotPolicyMissing {
 		sb.WriteString("完成核对插件 completion-audit 未装载/已停用:收尾不会自动附加【完成核对】小结," +
 			"汇报时自己逐项核对改动/验证/未完成,不要假设系统会补;")

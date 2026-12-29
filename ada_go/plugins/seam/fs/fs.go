@@ -52,7 +52,13 @@ const (
 	KindBinary FileKind = "binary"
 	KindImage  FileKind = "image"
 	KindDir    FileKind = "dir"
-	KindOther  FileKind = "other"
+	// KindSymlink 只出现在 List 条目(下沉批C):条目本身是
+	// 符号链接,目标类型未知——Stat 跟随链接给出目标 Kind
+	// (指向根外被授权层拒绝),消费方据此区分「链接到目录」
+	// 与普通文件,不必对每个条目 Stat。Stat/Read 结果不
+	// 出现此值(恒为目标类型)。
+	KindSymlink FileKind = "symlink"
+	KindOther   FileKind = "other"
 )
 
 // Version 是内容哈希 + mtime + size 组成的版本凭证。
