@@ -114,3 +114,90 @@ func TestTimeoutKillsChildProcess(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+// hangCommand 是跨平台挂死命令(输出标记后睡 20 秒)。
+func hangCommand() seamshell.Command {
+	if runtime.GOOS == "windows" {
+		return seamshell.Command{Program: "powershell.exe", Args: []string{
+			"-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+			"Write-Output hang-marker; Start-Sleep -Seconds 20"}}
+	}
+	return seamshell.Command{Program: "sh", Args: []string{"-c", "echo hang-marker; sleep 20"}}
+}
+
+// TestCancelKillsHangingCommand 停止子代理的取消链:挂死
+// 工具运行中取消 ctx 必须立即杀进程树返回,不等工具超时;
+// 期间并发的注入类活动(会话 append/进度上报同类并发写)
+// 不得挡住取消。回归:任务弹窗点停止无效、工具跑满超时。
+func TestCancelKillsHangingCommand(t *testing.T) {
+	s := newShell(t, shelllocal.Options{})
+	cmd := hangCommand()
+	cmd.Timeout = 30 * time.Second
+	ctx, cancel := context.WithCancel(context.Background())
+	stopNoise := make(chan struct{})
+	go func() {
+		// 模拟注入/进度并发活动:持续小写,不碰工具 ctx。
+		for {
+			select {
+			case <-stopNoise:
+				return
+			default:
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	defer close(stopNoise)
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		_, err := s.Run(ctx, cmd)
+		done <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("取消挂死命令应返回错误")
+		}
+		if elapsed := time.Since(start); elapsed > 5*time.Second {
+			t.Fatalf("取消后没有立即杀进程树返回: %s", elapsed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("取消后挂死命令仍未返回,停止无效")
+	}
+}
+
+// TestTimeoutNotExtendedByConcurrentActivity 注入不影响
+// 超时计时:工具运行期间持续并发活动,超时仍按上限触发,
+// 不被刷新/挂起。回归:注入行出现在运行中工具下方时
+// 怀疑超时失效——计时独立于注入路径。
+func TestTimeoutNotExtendedByConcurrentActivity(t *testing.T) {
+	s := newShell(t, shelllocal.Options{})
+	cmd := hangCommand()
+	cmd.Timeout = 600 * time.Millisecond
+	stopNoise := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-stopNoise:
+				return
+			default:
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	defer close(stopNoise)
+	start := time.Now()
+	res, err := s.Run(context.Background(), cmd)
+	elapsed := time.Since(start)
+	if err == nil || errCode(err) != seamshell.CodeTimeout || !res.TimedOut {
+		t.Fatalf("应按上限超时: err=%v res=%+v", err, res)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("并发活动把超时拖长了: %s", elapsed)
+	}
+	if res.Duration < 500*time.Millisecond {
+		t.Fatalf("超时应跑满上限附近: %s", res.Duration)
+	}
+}
