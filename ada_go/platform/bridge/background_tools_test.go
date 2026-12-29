@@ -6,6 +6,7 @@ package bridge_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/issueye/ada_go_v2/platform/kernel/contract"
 	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
 	"path/filepath"
 	"runtime"
@@ -133,6 +134,28 @@ func TestJSBackgroundHelper(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	// 回归(批2):复刻 memory-helper 自动召回(priority=120、post-next
+	// 取 lastUserText 作 query)。background-helper(150)若在 next 前
+	// 先追加完成结果,召回 query 会变成后台结果文本而非用户原话。
+	var recallQuery string
+	app.Root().OnWaterfall(seamllm.EventRequest, func(_ context.Context, _ contract.Context, input any, next contract.Next) (any, error) {
+		out, err := next(input)
+		if err != nil {
+			return out, err
+		}
+		if r, ok := out.(*seamllm.Request); ok && r != nil {
+			for i := len(r.Messages) - 1; i >= 0; i-- {
+				if r.Messages[i].Role != seamllm.RoleUser {
+					continue
+				}
+				if txt := strings.TrimSpace(r.Messages[i].Text()); txt != "" {
+					recallQuery = txt
+					break
+				}
+			}
+		}
+		return out, nil
+	}, contract.WithPriority(120))
 	req := &seamllm.Request{
 		SessionID: sess.ID(),
 		Messages: []seamllm.Message{
@@ -155,6 +178,9 @@ func TestJSBackgroundHelper(t *testing.T) {
 	if injected.Messages[lastIdx].Role != seamllm.RoleUser ||
 		!strings.Contains(body, "【后台任务完成】") || !strings.Contains(body, nonce) {
 		t.Fatalf("完成结果应作为最后一条 user 注入(尾部 system 会被网关合并提起): %+v", injected.Messages)
+	}
+	if recallQuery != "hi" {
+		t.Fatalf("召回 query 应为用户原话,实际 %q(后台结果污染了 lastUserText)", recallQuery)
 	}
 
 	// 只投递一次:再请求一次不应重复注入。

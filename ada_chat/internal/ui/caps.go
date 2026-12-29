@@ -282,12 +282,20 @@ func (u *UI) pluginCapItems(bot *app.Bot) []capItem {
 			r.Consent == nil {
 			continue
 		}
+		// 三插件补行:确认缺失的进能力页明示降级,未知/预计在场
+		// 的不进可用能力清单与计数(插件列表页仍恒有行)。
+		if r.RobotPolicySynthetic && !r.RobotPolicyMissing {
+			continue
+		}
 		d := details[r.ID]
 		it := capItem{
 			Name: r.Name, DetailKey: "plugin:" + r.ID, PluginID: r.ID,
 			HasSwitch:      overrideApplicable(r),
 			SwitchOn:       overrideState(r.Enabled, r.Override).EffectiveEnabled,
 			ConsentPending: r.Consent != nil,
+		}
+		if r.RobotPolicyMissing {
+			it.Tags = append(it.Tags, capTag{Label: "机器人模式降级", Warn: true})
 		}
 		if r.Consent != nil {
 			it.Tags = append(it.Tags, capTag{Label: "需确认", Warn: true})
@@ -320,6 +328,9 @@ func (u *UI) pluginCapItems(bot *app.Bot) []capItem {
 		if r.Consent != nil {
 			parts = append(parts, "权限申请待确认，同意前不挂载")
 			it.Note = "开启后仍需先同意权限申请。"
+		}
+		if r.RobotPolicyMissing && r.RobotPolicyNote != "" {
+			parts = append(parts, r.RobotPolicyNote)
 		}
 		it.Desc = strings.Join(parts, " · ")
 		out = append(out, it)

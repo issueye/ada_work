@@ -174,7 +174,7 @@ var turnPreambleSections = []preambleSection{
 		if c.Brief() == nil {
 			return ""
 		}
-		return briefPreamble(c.Brief())
+		return briefPreamble(c.Brief(), c.App.RobotPolicyStatusFor(c.Bot))
 	}},
 	// 长任务文件化工作台:路径每轮注入,压缩后靠它重读四文件。
 	{Name: "workbench", Sep: "\n", Build: func(c *TurnContext) string {

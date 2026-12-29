@@ -77,6 +77,15 @@ type pluginRow struct {
 	// Consent 是当前机器人对这个插件的待同意权限申请;nil 表示
 	// 没有待处理申请。行内展示明细与同意/拒绝确认。
 	Consent *app.PluginConsentRecord
+	// RobotPolicyMissing 标机器人主轮三插件之一确认未装载/已停用
+	// (批2 降级明示):行恒补齐不消失,RobotPolicyNote 写失去什么。
+	// 未知(无法核对)时 Missing=false、Note 标未核对。
+	RobotPolicyMissing bool
+	RobotPolicyNote    string
+	// RobotPolicySynthetic 标这一行是三插件补行新建的(不在 caps/
+	// 桌面/停用/覆盖/待同意任何一侧):能力页只收其中确认缺失的
+	// (降级明示),未知/预计在场不进可用能力计数。
+	RobotPolicySynthetic bool
 }
 
 // openPluginList 打开插件列表页(整页,占主区)。
@@ -213,6 +222,30 @@ func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 			}
 			if r.Version == "" {
 				r.Version = rec.PluginVersion
+			}
+		}
+	}
+
+	// 机器人主轮三插件恒补行(批2):旧 preset/旧 plugins/只停用其一
+	// 时它们不在 caps 里,以前列表连行都没有、用户无从发现降级。
+	// 按宿主核对(app.RobotPolicyStatusFor)标缺失与失去什么;
+	// 无当前机器人时按全局意图+preset 预测。
+	if u.App != nil {
+		st := u.App.RobotPolicyStatusFor(bot)
+		for _, p := range app.RobotPolicyPlugins {
+			_, existed := byID[p.ID]
+			r := get(p.ID)
+			if !existed {
+				r.RobotPolicySynthetic = true
+			}
+			r.Source |= SourceBot
+			switch st.StateOf(p.ID) {
+			case app.RobotPolicyMissing:
+				r.RobotPolicyMissing = true
+				r.RobotPolicyNote = "未装载/已停用，机器人模式失去" + p.Loss +
+					"。请把 presets/plugins 与 ada 运行时换新到同批，或启用后重启机器人进程。"
+			case app.RobotPolicyUnknown:
+				r.RobotPolicyNote = "装载状态未核对（机器人进程未报告且 preset 不可读）；启动机器人后以实际装配为准。"
 			}
 		}
 	}

@@ -692,13 +692,14 @@ func briefAck(b *TaskBrief) string {
 }
 
 // briefPreamble 把契约拼进模型上下文：先回复/plan/子任务/汇报全按
-// 同一份契约走，条目 id 是贯通的锚。
-func briefPreamble(b *TaskBrief) string {
+// 同一份契约走，条目 id 是贯通的锚。st 是三插件装载核对结果,
+// preamble 工具面段按它投影(见 robotPreambleFor)。
+func briefPreamble(b *TaskBrief, st RobotPolicyStatus) string {
 	if b == nil {
-		return robotPreamble
+		return robotPreambleFor(st)
 	}
 	var sb strings.Builder
-	sb.WriteString(robotPreamble)
+	sb.WriteString(robotPreambleFor(st))
 	sb.WriteString("\n【任务契约】目标：" + b.Goal + "\n")
 	for _, it := range b.Deliverables {
 		sb.WriteString("- 交付 " + it.ID + "：" + it.Text + briefSupersededNote(it) + "\n")

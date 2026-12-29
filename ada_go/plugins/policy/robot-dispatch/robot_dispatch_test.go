@@ -68,7 +68,7 @@ func emitWaterfallRequest(t *testing.T, app *kernaltest.App, sessionID, turnID s
 	}
 	req := &llm.Request{
 		Model: "test-model", SessionID: sessionID, TurnID: turnID, StepID: turnID + "/step-1",
-		Messages: msgs, Tools: []llm.ToolSchema{{Name: "subagent"}, {Name: "read_file"}},
+		Messages: msgs, Tools: []llm.ToolSchema{{Name: "declare_short_task"}, {Name: "subagent"}, {Name: "read_file"}},
 	}
 	v, err := app.Root().Waterfall(context.Background(), llm.EventRequest, req)
 	if err != nil {
@@ -144,7 +144,7 @@ func TestGuidanceInjectedOnlyForRobotMainAndSide(t *testing.T) {
 			}
 		}
 		// 前缀与 system/tools 不动。
-		if req.Messages[0].Content[0].Text != "system-head" || req.Messages[1].Content[0].Text != "用户问题" || len(req.Tools) != 2 {
+		if req.Messages[0].Content[0].Text != "system-head" || req.Messages[1].Content[0].Text != "用户问题" || len(req.Tools) != 3 {
 			t.Fatalf("会话 %s 原消息前缀或 tools 被改写: %+v", sid, req.Messages)
 		}
 	}
@@ -249,21 +249,21 @@ func TestTimeGateTiersAndDisabledGates(t *testing.T) {
 	tr.onRemind = func(_, _, text string) { reported = append(reported, text) }
 
 	// 首步请求在轮次开始即刻到达，建立本轮计时起点。
-	tr.prepareRequest("s", "t1")
+	tr.prepareRequest("s", "t1", true)
 	clock = clock.Add(19 * time.Second)
-	if txt := tr.prepareRequest("s", "t1"); strings.Contains(txt, "【转后台】") {
+	if txt := tr.prepareRequest("s", "t1", true); strings.Contains(txt, "【转后台】") {
 		t.Fatalf("19 秒未达 20 秒闸: %s", txt)
 	}
 	clock = clock.Add(1 * time.Second) // 20 秒
-	if txt := tr.prepareRequest("s", "t1"); !strings.Contains(txt, "本轮已跑 0 个非子代理工具、已用时约 20 秒") {
+	if txt := tr.prepareRequest("s", "t1", true); !strings.Contains(txt, "本轮已跑 0 个非子代理工具、已用时约 20 秒") {
 		t.Fatalf("20 秒应触发第 1 档并点名时长: %s", txt)
 	}
 	clock = clock.Add(20 * time.Second) // 40 秒
-	if txt := tr.prepareRequest("s", "t1"); !strings.Contains(txt, "【转后台 · 再次提醒】") {
+	if txt := tr.prepareRequest("s", "t1", true); !strings.Contains(txt, "【转后台 · 再次提醒】") {
 		t.Fatalf("40 秒应触发第 2 档: %s", txt)
 	}
 	clock = clock.Add(120 * time.Second)
-	tr.prepareRequest("s", "t1")
+	tr.prepareRequest("s", "t1", true)
 	if len(reported) != 2 {
 		t.Fatalf("纯时长闸同样最多 2 次提醒,实际 %d", len(reported))
 	}
@@ -275,14 +275,14 @@ func TestTimeGateTiersAndDisabledGates(t *testing.T) {
 		tr2.observeTool("s", "t", string(rune('a'+i)), "run_shell")
 	}
 	clock = clock.Add(time.Minute)
-	if txt := tr2.prepareRequest("s", "t"); strings.Contains(txt, "【转后台】") || !strings.Contains(txt, "【主会话快速派发纪律】") {
+	if txt := tr2.prepareRequest("s", "t", true); strings.Contains(txt, "【转后台】") || !strings.Contains(txt, "【主会话快速派发纪律】") {
 		t.Fatalf("maxReminders<0 应只给纪律不给软提醒: %s", txt)
 	}
 	tr3 := newTracker(config{StepThreshold: -1, TimeThresholdSeconds: -1}, now)
 	for i := 0; i < 20; i++ {
 		tr3.observeTool("s", "t", string(rune('a'+i%26)), "run_shell")
 	}
-	if txt := tr3.prepareRequest("s", "t"); strings.Contains(txt, "【转后台】") {
+	if txt := tr3.prepareRequest("s", "t", true); strings.Contains(txt, "【转后台】") {
 		t.Fatalf("两闸皆负应关闭软提醒: %s", txt)
 	}
 }
@@ -325,9 +325,9 @@ func TestCrossJumpReportsLatestOnce(t *testing.T) {
 	var reported []string
 	tr.onRemind = func(_, _, text string) { reported = append(reported, text) }
 	// 首步请求建立计时起点后，一个长工具把时间一下推到 3 倍阈值:补齐第 1、2、3 档文本,但只上报最新一条。
-	tr.prepareRequest("s", "t")
+	tr.prepareRequest("s", "t", true)
 	now = now.Add(3 * time.Second)
-	txt := tr.prepareRequest("s", "t")
+	txt := tr.prepareRequest("s", "t", true)
 	if !strings.Contains(txt, "【转后台】") || !strings.Contains(txt, "【转后台 · 再次提醒】") {
 		t.Fatalf("跨档应带齐已达档位文本: %s", txt)
 	}
@@ -399,5 +399,58 @@ func TestDispatchDoesNotPolluteMemoryRecallQuery(t *testing.T) {
 		if n := len(req.Messages); n < 2 || !strings.Contains(req.Messages[n-2].Text(), "【长期记忆】") {
 			t.Fatalf("memoryFirst=%v: 召回块应排在纪律之前: %+v", memoryFirst, req.Messages)
 		}
+	}
+}
+
+// TestDispatchGuidanceFaceMissingProjection 回归(批2):只停用
+// robot-tool-face 时,派发纪律与转后台提醒不宣称不存在的收窄面、
+// 不要求调不存在的 declare_short_task,明示降级改走正文说明;
+// face 在场时文本与下沉前逐字一致。
+func TestDispatchGuidanceFaceMissingProjection(t *testing.T) {
+	conf := config{}.normalize()
+	if got := conf.guidanceText(true); !strings.Contains(got, dispatchGuidance) {
+		t.Fatalf("face 在场纪律应含原文:%s", got)
+	}
+	missing := conf.guidanceText(false)
+	for _, want := range []string{
+		"工具面未收窄", "robot-tool-face 未装载/已停用", "没有 declare_short_task",
+		"不要调用不存在的工具", "先在正文说明为什么短",
+	} {
+		if !strings.Contains(missing, want) {
+			t.Fatalf("face 缺失纪律缺 %q:%s", want, missing)
+		}
+	}
+	for _, banned := range []string{
+		"默认工具面只有派发/计划/问答汇报/只读速查",
+		"写文件/shell/tool_exec 不在默认面",
+		"先调 declare_short_task",
+	} {
+		if strings.Contains(missing, banned) {
+			t.Fatalf("face 缺失纪律不应含 %q:%s", banned, missing)
+		}
+	}
+	for tier := 1; tier <= 2; tier++ {
+		r := reminderText(tier, 3, 20, conf, false)
+		if strings.Contains(r, "先调 declare_short_task") ||
+			!strings.Contains(r, "没有 declare_short_task") ||
+			!strings.Contains(r, "正文说明") {
+			t.Fatalf("tier=%d face 缺失提醒投影不对:%s", tier, r)
+		}
+		rp := reminderText(tier, 3, 20, conf, true)
+		if !strings.Contains(rp, "declare_short_task") || strings.Contains(rp, "没有 declare_short_task") {
+			t.Fatalf("tier=%d face 在场提醒应保留 declare 台阶:%s", tier, rp)
+		}
+	}
+	// 判定只认请求工具面里的 declare_short_task。
+	if facePresentInRequest(nil) || facePresentInRequest(&llm.Request{}) {
+		t.Fatal("无工具面不应判 face 在场")
+	}
+	req := &llm.Request{Tools: []llm.ToolSchema{{Name: "read_file"}, {Name: "declare_short_task"}}}
+	if !facePresentInRequest(req) {
+		t.Fatal("工具面含 declare_short_task 应判 face 在场")
+	}
+	req.Tools = []llm.ToolSchema{{Name: "read_file"}, {Name: "write_file"}}
+	if facePresentInRequest(req) {
+		t.Fatal("完整面无 declare 不应判 face 在场")
 	}
 }

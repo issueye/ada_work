@@ -37,15 +37,18 @@ import (
 // pluginListSnapshot 是 宿主帧推给 retained 页的全部输入:页面只读它,
 // 不直接读 App/UI 字段(动作回调除外)。字段全部可 DeepEqual 比较。
 type pluginListSnapshot struct {
-	Meta         string
-	Notice       string
-	ConsentErr   string
-	SidebarOpen  bool
-	BotID        int
-	BotName      string
-	Filter       pluginLevelFilter
-	FilterCounts map[pluginLevelFilter]int
-	Rows         []pluginRow
+	Meta   string
+	Notice string
+	// RobotPolicyNotice 是机器人模式降级明示(批2):三插件缺失/
+	// 停用逐项点名失去什么,空表示全装载或未确认缺失。
+	RobotPolicyNotice string
+	ConsentErr        string
+	SidebarOpen       bool
+	BotID             int
+	BotName           string
+	Filter            pluginLevelFilter
+	FilterCounts      map[pluginLevelFilter]int
+	Rows              []pluginRow
 	// TechOpen/ConsentConfirm/SlotEnabled 是宿主侧页内状态的拷贝:
 	// 它们要跨关页保留,不能只活在 retained 信号里。
 	TechOpen       map[string]bool
@@ -119,8 +122,14 @@ func (u *UI) pluginListSnapshotOf(rows []pluginRow, bot *app.Bot) *pluginListSna
 	meta := "共 " + strconv.Itoa(len(rows)) + " 项 · 桌面侧 " + strconv.Itoa(desktopCount) +
 		" · 机器人侧 " + strconv.Itoa(botCount)
 	snap := &pluginListSnapshot{
-		Meta:           meta,
-		Notice:         u.pluginNoticeText,
+		Meta:   meta,
+		Notice: u.pluginNoticeText,
+		RobotPolicyNotice: func() string {
+			if u.App == nil {
+				return ""
+			}
+			return u.App.RobotPolicyStatusFor(bot).NoticeText()
+		}(),
 		ConsentErr:     u.pluginConsentErr,
 		SidebarOpen:    u.sidebarOpen,
 		Filter:         u.pluginLevelFilter,
@@ -221,6 +230,18 @@ func (br *pluginListBridge) view(u *UI) {
 						return "待同意记录读取失败:" + br.Snap.Get().ConsentErr
 					}).Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 						br.fg(func(tk *theme.Tokens) s.Color { return tk.Error }))
+				})
+				ui.Show(func() bool {
+					snap := br.Snap.Get()
+					return snap != nil && snap.RobotPolicyNotice != ""
+				}, func() {
+					ui.Row().Style(s.Gap(spaceSM), s.Wrap(true), s.Align(s.Center)).Children(func() {
+						ui.Icon(lucide.TriangleAlert()).Style(s.Width(14), s.Height(14),
+							br.fg(func(tk *theme.Tokens) s.Color { return tk.Warning }))
+						ui.Text(func() string { return br.Snap.Get().RobotPolicyNotice }).Style(
+							s.FontSize(fontCaption), s.LineHeight(1.5),
+							br.fg(func(tk *theme.Tokens) s.Color { return tk.TextSecondary }))
+					})
 				})
 				br.healthSection(u)
 				br.misplacedSection()
@@ -655,6 +676,14 @@ func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 			ui.Text(r.Description).Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 				br.fg(func(tk *theme.Tokens) s.Color { return tk.TextSecondary }))
 		}
+		if r.RobotPolicyNote != "" {
+			pick := func(tk *theme.Tokens) s.Color { return tk.TextTertiary }
+			if r.RobotPolicyMissing {
+				pick = func(tk *theme.Tokens) s.Color { return tk.Warning }
+			}
+			ui.Text(r.RobotPolicyNote).Style(s.FontSize(fontCaption), s.LineHeight(1.5),
+				br.fg(pick))
+		}
 		br.consentSection(u, item)
 		br.rowControls(u, item)
 		if item.Detail != "" && item.ShowDetail {
@@ -700,13 +729,21 @@ func (br *pluginListBridge) rowControls(u *UI, item pluginTableItem) {
 		}
 		ui.Text("全局默认（所有机器人）："+globalState).Style(s.FontSize(fontCaption),
 			s.SingleLine(true), br.fg(func(tk *theme.Tokens) s.Color { return tk.TextSecondary }))
-		label := "全局停用"
-		if !r.Enabled {
-			label = "全局启用"
+		if r.RobotPolicyMissing && r.Enabled {
+			// 缺失原因不在全局开关(preset/清单/装配):此时点全局停用
+			// 会把不存在的 id 写进停用集,agent 启动将报引用不存在。
+			ui.Text("全局开关不解决缺失：先换新 presets/plugins 或改 preset").Style(
+				s.FontSize(fontCaption), s.SingleLine(true),
+				br.fg(func(tk *theme.Tokens) s.Color { return tk.TextTertiary }))
+		} else {
+			label := "全局停用"
+			if !r.Enabled {
+				label = "全局启用"
+			}
+			rkit.Button(br.Tk, label, rkit.BtnOutline, func() {
+				u.togglePlugin(br.hostCtx, r)
+			})
 		}
-		rkit.Button(br.Tk, label, rkit.BtnOutline, func() {
-			u.togglePlugin(br.hostCtx, r)
-		})
 		if !item.HasBot || !overrideApplicable(r) {
 			return
 		}

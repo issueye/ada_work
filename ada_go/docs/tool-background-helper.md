@@ -43,6 +43,10 @@ job-1 completed · `python build.py` · 12s
 - 只投递到启动它的会话;不会串到同进程的其它对话。
 - 注入位置是**请求最末尾**(`ada:prompt` 的 `appendSystemSection`):后台结果是「这次才有的
   新事实」,排在稳定内容与历史对话之后,变化只废掉自身之后的一小段——前面整段仍命中前缀缓存。
+- 注入是 **post-next 追加**(priority 150 包住下游,`next` 返回后才追加,批2):
+  `memory-helper`(120)同样 post-next 取 `lastUserText` 作自动召回 query,
+  若在 `next` 前先追加完成结果,召回 query 会变成后台结果文本而非用户原话。
+  下游报错时不取任务,完成结果留待下一次请求投递,不丢。
 - 运行中的任务不自动注入(避免每轮塞进度);需要时用 `background_list` / `status`。
 - 单条与整段都有输出预算,超出截断;`maxInjectBytes` 默认 16 KiB。
 

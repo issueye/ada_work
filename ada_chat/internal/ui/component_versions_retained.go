@@ -56,7 +56,7 @@ func (u *UI) compSnapshotOf() *compSnapshot {
 		Runtime:    "ada 检测中…",
 		Warn:       warn,
 		Probing:    u.compProbing,
-		Issues:     u.connectedRuntimeIssues(),
+		Issues:     append(u.connectedRuntimeIssues(), u.robotPolicyIssues()...),
 	}
 	if rep := u.compReport; rep != nil {
 		snap.HasReport = true

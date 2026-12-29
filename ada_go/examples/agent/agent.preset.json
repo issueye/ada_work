@@ -6,6 +6,7 @@
   "enable": [
     "host-modules",
     "agent-loop",
+    "completion-audit",
     "reasoning-budget",
     "approval-gate",
     "compaction-basic",

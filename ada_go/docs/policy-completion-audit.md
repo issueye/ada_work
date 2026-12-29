@@ -130,9 +130,16 @@
 
 - 无可选配置字段（零配置启用）。依赖 `tools` 总线事件与 `session` ctx，无必需服务
   inject（不与 `tools` 生命周期绑死）。
-- 随发布 `rpc-release`（`presets.ps1` 的 `$rpcAllow`）与 `examples/rpc/rpc.preset.json`
-  默认启用——覆盖主会话、旁聊、任务会话与子代理会话的正常完成轮次，与旧内置小结
-  作用域一致（`completionGaps` 对非 robot 会话同样保留原有 plan/探索差距判定）。
-- 未启用该插件的 `agent-loop`：正常轮次 `res.Text` 只含模型输出（空正文仍带
-  `【未完成】` 兜底），不追加 `【完成核对】` 段。自定义旧 preset 若需保留小结文本，
-  需在 `enable` 加入 `completion-audit`；已安装运行包需重新打包 `ada` 二进制生效。
+- 随发布 preset 的 `$agentBase`（`presets.ps1`）全线默认启用——`agent-release`/
+  `agent-release-http`/`agent-real-release`/`workspace-release`/`rpc-release`
+  与 `examples/agent`、`examples/workspace`、`examples/rpc` 示例 preset 均含。
+  抽离前小结是 `agent-loop` 内置、所有 preset 都有；批2 按等价原则恢复全线
+  （无必需服务 inject；agent 线既有收尾的空正文 `【未完成】` 兜底仍在循环内，
+  小结只经 turn-finalize 纯追加，不冲突），覆盖主会话、旁聊、任务会话与
+  子代理会话的正常完成轮次，与旧内置小结作用域一致（非 robot 会话同样保留
+  原有 plan/探索差距判定，纯问答豁免）。
+- 未启用该插件的 `agent-loop`（自定义旧 preset）：正常轮次 `res.Text` 只含模型
+  输出（空正文仍带 `【未完成】` 兜底），不追加 `【完成核对】` 段；桌面宿主
+  会明示降级（插件列表补行/横幅/footer，preamble 注明不会自动附加小结）。
+  自定义旧 preset 若需保留小结文本，需在 `enable` 加入 `completion-audit`；
+  已安装运行包需重新打包 `ada` 二进制生效。

@@ -1,0 +1,247 @@
+package app
+
+// 批2 降级明示回归:三插件缺失/只停用 face/全装载三种状态下,
+// 宿主核对、preamble 投影与明示文案同口径——不向模型宣称不存在
+// 的收窄面与 declare_short_task,用户能逐项看到失去什么。
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func robotPolicyAllPresent() RobotPolicyStatus {
+	return RobotPolicyStatus{
+		Dispatch: RobotPolicyPresent, ToolFace: RobotPolicyPresent,
+		CompletionAudit: RobotPolicyPresent, Source: "caps",
+	}
+}
+
+// 全装载:preamble 与下沉前逐字一致,不带降级明示。
+func TestRobotPreambleAllPresentUnchanged(t *testing.T) {
+	pre := robotPreambleFor(robotPolicyAllPresent())
+	if pre != robotPreamble {
+		t.Fatalf("全装载 preamble 应与常量逐字一致:\n%s", pre)
+	}
+	if strings.Contains(pre, "降级") || strings.Contains(pre, "未装载") {
+		t.Fatalf("全装载不应带降级明示:%s", pre)
+	}
+	if robotPolicyAllPresent().Degraded() || robotPolicyAllPresent().NoticeText() != "" {
+		t.Fatal("全装载不应报降级")
+	}
+}
+
+// 只停用 face:preamble 明示未收窄/没有 declare,不宣称默认面
+// 收窄;派发与核对在场不误报。
+func TestRobotPreambleOnlyFaceMissing(t *testing.T) {
+	st := robotPolicyAllPresent()
+	st.ToolFace = RobotPolicyMissing
+	pre := robotPreambleFor(st)
+	for _, want := range []string{
+		"工具面未收窄", "robot-tool-face 未装载/已停用", "没有 declare_short_task",
+		"不要调用不存在的工具", "短任务直做前先在正文说明",
+	} {
+		if !strings.Contains(pre, want) {
+			t.Fatalf("只缺 face 的 preamble 缺 %q:%s", want, pre)
+		}
+	}
+	for _, banned := range []string{
+		"默认工具面只有派发/计划/问答汇报/只读速查",
+		"写文件/shell/tool_exec 不在默认面",
+		"短任务直做先调 declare_short_task",
+		"robot-dispatch 未装载", "completion-audit 未装载",
+	} {
+		if strings.Contains(pre, banned) {
+			t.Fatalf("只缺 face 的 preamble 不应含 %q:%s", banned, pre)
+		}
+	}
+	notice := st.NoticeText()
+	if !strings.Contains(notice, "robot-tool-face") ||
+		!strings.Contains(notice, "主轮工具面收窄与 declare_short_task 展开") ||
+		strings.Contains(notice, "robot-dispatch（") {
+		t.Fatalf("只缺 face 的明示应只点名 face 与其损失:%s", notice)
+	}
+}
+
+// 三插件整体缺失(旧 preset/旧 plugins):逐项明示失去什么,
+// preamble 三处降级都带。
+func TestRobotPreambleAllMissing(t *testing.T) {
+	st := RobotPolicyStatus{
+		Dispatch: RobotPolicyMissing, ToolFace: RobotPolicyMissing,
+		CompletionAudit: RobotPolicyMissing, Source: "caps",
+	}
+	pre := robotPreambleFor(st)
+	for _, want := range []string{
+		"工具面未收窄", "没有 declare_short_task",
+		"robot-dispatch 未装载/已停用", "没有快速派发纪律注入与转后台软提醒",
+		"completion-audit 未装载/已停用", "不会自动附加【完成核对】小结",
+	} {
+		if !strings.Contains(pre, want) {
+			t.Fatalf("全缺失 preamble 缺 %q:%s", want, pre)
+		}
+	}
+	if strings.Contains(pre, "短任务直做先调 declare_short_task") {
+		t.Fatalf("全缺失不应要求调 declare:%s", pre)
+	}
+	notice := st.NoticeText()
+	for _, want := range []string{
+		"机器人模式降级", "robot-dispatch（机器人派发）未装载/已停用，失去快速派发纪律注入与转后台软提醒",
+		"robot-tool-face（机器人工具面）未装载/已停用，失去主轮工具面收窄与 declare_short_task 展开",
+		"completion-audit（回合核对）未装载/已停用，失去回合完成核对小结【完成核对】",
+		"换新到同批",
+	} {
+		if !strings.Contains(notice, want) {
+			t.Fatalf("全缺失明示缺 %q:%s", want, notice)
+		}
+	}
+	if len(st.Missing()) != 3 {
+		t.Fatalf("全缺失应逐项三件:%+v", st.Missing())
+	}
+}
+
+// 未知(进程未报告且 preset 不可读):条件式表述,不宣称收窄、
+// 也不断言降级。
+func TestRobotPreambleUnknownConditional(t *testing.T) {
+	pre := robotPreambleFor(RobotPolicyStatus{Source: "unknown"})
+	for _, want := range []string{
+		"工具面以实际工具列表为准", "若默认工具面只有派发/计划/问答汇报/只读速查",
+		"若工具面未收窄或没有 declare_short_task,不要调用不存在的工具",
+	} {
+		if !strings.Contains(pre, want) {
+			t.Fatalf("未知投影缺条件式 %q:%s", want, pre)
+		}
+	}
+	if strings.Contains(pre, "机器人模式降级") {
+		t.Fatalf("未知不应断言降级:%s", pre)
+	}
+}
+
+// 角色纪律是静态文本:必须条件式,不无条件宣称收窄面存在。
+func TestToolDisciplineConditionalToolFace(t *testing.T) {
+	for _, want := range []string{
+		"工具面以实际工具列表为准",
+		"若默认工具面只有派发/计划/问答汇报/只读速查",
+		"若工具面未收窄或没有 declare_short_task",
+		"不要调用不存在的工具",
+	} {
+		if !strings.Contains(toolDiscipline, want) {
+			t.Fatalf("toolDiscipline 缺条件式 %q", want)
+		}
+	}
+	if strings.Contains(toolDiscipline, "主轮默认工具面只有派发") {
+		t.Fatal("toolDiscipline 不应无条件宣称收窄面")
+	}
+}
+
+// 核对来源一:Caps 实际报告为准(运行中进程装配清单)。
+func TestRobotPolicyStatusFromCaps(t *testing.T) {
+	a := &App{}
+	bot := &Bot{ID: 1, Caps: &Capabilities{Plugins: []string{
+		"agent-loop", RobotDispatchPluginID, CompletionAuditPluginID,
+	}}}
+	st := a.RobotPolicyStatusFor(bot)
+	if st.Source != "caps" || st.Dispatch != RobotPolicyPresent ||
+		st.ToolFace != RobotPolicyMissing || st.CompletionAudit != RobotPolicyPresent {
+		t.Fatalf("Caps 核对应只缺 face:%+v", st)
+	}
+	// 旧运行时不报告三插件:全缺失,不静默当在场。
+	bot.Caps = &Capabilities{Plugins: []string{"agent-loop"}}
+	st = a.RobotPolicyStatusFor(bot)
+	if len(st.Missing()) != 3 {
+		t.Fatalf("Caps 无三插件应全缺失:%+v", st)
+	}
+	// 全装载。
+	bot.Caps = &Capabilities{Plugins: []string{
+		RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID,
+	}}
+	if a.RobotPolicyStatusFor(bot).Degraded() {
+		t.Fatal("Caps 全装载不应降级")
+	}
+}
+
+// 核对来源二:进程未启动时按 preset 预测——enable 白名单式旧
+// preset(没有三者)判全缺失;新 preset + 清单齐全判在场;
+// 清单缺失(旧 plugins)判缺失;只停用 face 判只缺 face。
+func TestRobotPolicyStatusFromPreset(t *testing.T) {
+	dir := t.TempDir()
+	pluginsDir := filepath.Join(dir, "plugins")
+	for _, id := range []string{RobotDispatchPluginID, RobotToolFacePluginID, CompletionAuditPluginID} {
+		if err := os.MkdirAll(filepath.Join(pluginsDir, id), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pluginsDir, id, "plugin.json"),
+			[]byte(`{"id":"`+id+`"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePreset := func(name, body string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	// 旧 enable 白名单:三者不在名单。
+	a := &App{}
+	a.Prefs.AgentPreset = writePreset("old.preset.json",
+		`{"name":"old","plugins":["plugins"],"enable":["agent-loop","plan"]}`)
+	st := a.RobotPolicyStatusFor(&Bot{ID: 1})
+	if st.Source != "preset" || len(st.Missing()) != 3 {
+		t.Fatalf("旧白名单 preset 应预计全缺失:%+v", st)
+	}
+	if !strings.Contains(st.NoticeText(), "预计降级") {
+		t.Fatalf("preset 预测明示应标预计:%s", st.NoticeText())
+	}
+
+	// 新 preset(disable 式,三者不在 disable)+ 清单齐全:在场。
+	a.Prefs.AgentPreset = writePreset("new.preset.json",
+		`{"name":"new","plugins":["plugins"],"disable":["llm-openai"]}`)
+	st = a.RobotPolicyStatusFor(&Bot{ID: 1})
+	if st.Degraded() || st.ToolFace != RobotPolicyPresent {
+		t.Fatalf("新 preset+清单齐全应预计在场:%+v", st)
+	}
+
+	// 只停用 face(全局停用):只缺 face。
+	a.Prefs.DisabledPlugins = []string{RobotToolFacePluginID}
+	st = a.RobotPolicyStatusFor(&Bot{ID: 1})
+	if st.ToolFace != RobotPolicyMissing || st.Dispatch != RobotPolicyPresent ||
+		st.CompletionAudit != RobotPolicyPresent {
+		t.Fatalf("只停用 face 应只缺 face:%+v", st)
+	}
+	// 机器人显式开覆盖全局关:恢复在场。
+	bot := &Bot{ID: 1, PluginOverrides: map[string]bool{RobotToolFacePluginID: true}}
+	if st := a.RobotPolicyStatusFor(bot); st.ToolFace != RobotPolicyPresent {
+		t.Fatalf("显式开应覆盖全局停用:%+v", st)
+	}
+	a.Prefs.DisabledPlugins = nil
+
+	// 旧 plugins:删掉 face 清单目录,preset 再新也装不上。
+	if err := os.RemoveAll(filepath.Join(pluginsDir, RobotToolFacePluginID)); err != nil {
+		t.Fatal(err)
+	}
+	// preset 文件未变但清单变了:缓存按 preset mtime 失效,
+	// 这里改 preset 内容触发重扫(真实场景换 plugins 必伴随
+	// 换 preset 或重启桌面,进程起来后以 Caps 为准)。
+	a.Prefs.AgentPreset = writePreset("new2.preset.json",
+		`{"name":"new2","plugins":["plugins"],"disable":[]}`)
+	st = a.RobotPolicyStatusFor(&Bot{ID: 1})
+	if st.ToolFace != RobotPolicyMissing || st.Dispatch != RobotPolicyPresent {
+		t.Fatalf("清单缺失应判 face 缺失:%+v", st)
+	}
+
+	// preset 不可读且无停用意图:未知,不猜。
+	a.Prefs.AgentPreset = filepath.Join(dir, "不存在.preset.json")
+	st = a.RobotPolicyStatusFor(&Bot{ID: 1})
+	if st.Source != "unknown" || st.Degraded() || st.ToolFace != RobotPolicyUnknown {
+		t.Fatalf("preset 不可读应未知:%+v", st)
+	}
+	// preset 不可读但停用意图明确:仍判缺失。
+	a.Prefs.DisabledPlugins = []string{RobotDispatchPluginID}
+	st = a.RobotPolicyStatusFor(&Bot{ID: 1})
+	if st.Dispatch != RobotPolicyMissing {
+		t.Fatalf("停用意图明确应判缺失:%+v", st)
+	}
+}

@@ -102,3 +102,7 @@
 - 其它 preset 若启用机器人模式（宿主声明 `execMode=robot`），需同时 `enable`
   `robot-tool-face` 与 `robot-dispatch` 才具备完整的「收窄 + 纪律 + 软闸」；仅启用
   `robot-dispatch` 时只有纪律与软提醒，不裁剪 `Tools`。
+- 未装载/停用本插件不再静默降级（批2）：桌面宿主核对三插件实际装载，
+  插件列表补行+横幅、footer 警告逐项明示失去收窄与 `declare_short_task`；
+  宿主 preamble、角色纪律与 `robot-dispatch` 纪律/提醒均按实际装载投影，
+  不向模型宣称不存在的收窄面（未知时条件式表述）。

@@ -97,7 +97,9 @@ func (c config) guidanceEnabled() bool {
 
 // dispatchGuidance 快速派发纪律主体：口径与原桌面 robotDispatchDiscipline 一致，
 // 由 agent 层插件统一带给桌面/移动端网关/直连 RPC 的机器人主轮，宿主不再拼进发送文本。
-const dispatchGuidance = "【主会话快速派发纪律】机器人模式主轮只做任务管理与派发,不自己执行长任务:" +
+// 工具面尾段按 robot-tool-face 是否在场投影(批2):收窄与 declare_short_task
+// 只在该插件装载时存在,只停用 face 时纪律不宣称不存在的收窄面。
+const dispatchGuidanceHead = "【主会话快速派发纪律】机器人模式主轮只做任务管理与派发,不自己执行长任务:" +
 	"先一两句回复确认;只有简单问答、或一两步能完的短任务才在主轮直接答/做;" +
 	"长任务/多步执行一律用 subagent async=true 派发,不要在主轮长跑探索/执行占着会话。" +
 	"派发前最多 2 个只读工具摸现状,超过即派发;摸不清就把未知写进派发 prompt 让子代理摸," +
@@ -106,10 +108,19 @@ const dispatchGuidance = "【主会话快速派发纪律】机器人模式主轮
 	"(目标理解、步骤、方向与风险;多步任务先 plan_set)再执行。" +
 	"派发后不要等计划:用一两句向用户说明已派发(任务与预期产出)就结束本轮释放会话," +
 	"不编造计划;计划到达后宿主异步回送(收件箱计划更新+下一轮上下文),完成结论经收件箱/下一轮上下文回送。" +
-	"派发失败不要自己下场补位执行长任务:修正参数重试派发、换档案重派,或明示派发失败与原因后结束本轮。" +
-	"主轮默认工具面只有派发/计划/问答汇报/只读速查,写文件/shell/tool_exec 不在默认面;" +
+	"派发失败不要自己下场补位执行长任务:修正参数重试派发、换档案重派,或明示派发失败与原因后结束本轮。"
+
+const dispatchGuidanceFacePresent = "主轮默认工具面只有派发/计划/问答汇报/只读速查,写文件/shell/tool_exec 不在默认面;" +
 	"确属一两步能完的短任务要直做,先调 declare_short_task 声明展开本轮工具面(reason 写清为什么短、还剩几步)再做," +
 	"展开只限本轮、下一轮恢复默认面,界面会明示「本轮已展开直做」与理由;不要借展开在主轮长跑,发现其实是长任务就改派发。"
+
+const dispatchGuidanceFaceMissing = "主轮工具面未收窄(robot-tool-face 未装载/已停用,机器人模式降级,界面已明示):" +
+	"写文件/shell/tool_exec 都在默认面、没有 declare_short_task,不要调用不存在的工具;" +
+	"确属一两步能完的短任务要直做,先在正文说明为什么短、还剩几步再做;" +
+	"不要因为工具面未收窄就在主轮长跑,发现其实是长任务就改派发。"
+
+// dispatchGuidance 是 face 在场形态(与下沉前逐字一致)。
+const dispatchGuidance = dispatchGuidanceHead + dispatchGuidanceFacePresent
 
 func (c config) gateSummary() string {
 	var parts []string
@@ -122,8 +133,11 @@ func (c config) gateSummary() string {
 	return strings.Join(parts, "/")
 }
 
-func (c config) guidanceText() string {
+func (c config) guidanceText(facePresent bool) string {
 	base := dispatchGuidance
+	if !facePresent {
+		base = dispatchGuidanceHead + dispatchGuidanceFaceMissing
+	}
 	if c.gateSummary() == "" || c.MaxReminders <= 0 {
 		return base
 	}
@@ -137,20 +151,52 @@ func (c config) guidanceText() string {
 	return base + strings.Join(triggers, "或") + "会收到转后台软提醒(只软提醒不硬停)。"
 }
 
-func reminderText(tier, toolsRun, seconds int, conf config) string {
+func reminderText(tier, toolsRun, seconds int, conf config, facePresent bool) string {
 	gates := conf.gateSummary()
 	if tier <= 1 {
 		return fmt.Sprintf("【转后台】本轮已跑 %d 个非子代理工具、已用时约 %d 秒,仍未释放会话(%s):主轮只管任务管理与派发、不自己执行长任务,"+
 			"下一步立即把剩余工作用 subagent async=true 异步派发(已派发的不要重复派发),"+
 			"派发 prompt 须自带目标、范围、现状与验收(子代理看不到本轮未落盘上下文),并要求子代理先给出计划和方向再执行;"+
 			"派发后不要等计划,说明已派发就结束本轮释放会话,计划异步回送不编造,不要继续在主轮探索/执行。"+
-			"只有确属一两步能完的短任务才可不派发,但必须先调 declare_short_task 声明「短任务直做」展开本轮工具面并说清还剩几步,"+
-			"不得以收尾/验证为由继续在主轮跑工具。完成结论会经收件箱/下一轮上下文回送。", toolsRun, seconds, gates)
+			"%s"+
+			"不得以收尾/验证为由继续在主轮跑工具。完成结论会经收件箱/下一轮上下文回送。", toolsRun, seconds, gates, shortTaskClause(facePresent))
 	}
 	return fmt.Sprintf("【转后台 · 再次提醒】本轮已跑 %d 个非子代理工具、已用时约 %d 秒,仍未释放会话(%s):不要再调用探索/执行工具,"+
 		"立即把剩余工作 subagent async=true 异步派发(已派发勿重复)并结束本轮;"+
-		"确属短任务直做的先调 declare_short_task 声明展开并说清剩余步数;实在无法派发就在正文里明示阻塞原因后结束本轮,"+
-		"不要继续占着会话长跑。", toolsRun, seconds, gates)
+		"%s实在无法派发就在正文里明示阻塞原因后结束本轮,"+
+		"不要继续占着会话长跑。", toolsRun, seconds, gates, shortTaskClauseTier2(facePresent))
+}
+
+// shortTaskClause 是转后台提醒里短任务直做的台阶:face 在场走
+// declare_short_task 展开,缺失时明示无此工具、改走正文说明。
+func shortTaskClause(facePresent bool) string {
+	if facePresent {
+		return "只有确属一两步能完的短任务才可不派发,但必须先调 declare_short_task 声明「短任务直做」展开本轮工具面并说清还剩几步,"
+	}
+	return "只有确属一两步能完的短任务才可不派发,但工具面未收窄、没有 declare_short_task(不要调用不存在的工具),必须先在正文说明为什么短、还剩几步,"
+}
+
+func shortTaskClauseTier2(facePresent bool) string {
+	if facePresent {
+		return "确属短任务直做的先调 declare_short_task 声明展开并说清剩余步数;"
+	}
+	return "确属短任务直做的先在正文说明为什么短、还剩几步(工具面未收窄、没有 declare_short_task,不要调用不存在的工具);"
+}
+
+// facePresentInRequest 按请求工具面判定 robot-tool-face 是否在场:
+// face 以 priority=200 在本插件(130)外层组装 Tools,机器人主轮
+// 默认面/展开面恒含 declare_short_task;未装载时该工具不在注册表,
+// 请求里不会出现。只认工具名线形状,不依赖插件间服务。
+func facePresentInRequest(req *llm.Request) bool {
+	if req == nil {
+		return false
+	}
+	for _, t := range req.Tools {
+		if strings.EqualFold(t.Name, "declare_short_task") {
+			return true
+		}
+	}
+	return false
 }
 
 // modeCache 按 (sessionID, agentTurnID) 缓存本轮机器人模式判定：模式投影在
@@ -297,7 +343,7 @@ func (t *tracker) observeTool(sessionID, turnID, callID, name string) {
 
 // prepareRequest 返回本次请求尾部应追加的文本（可为空）；本次新触发档位里最新
 // 的一档提醒经 onRemind 回调上报宿主展示。
-func (t *tracker) prepareRequest(sessionID, turnID string) string {
+func (t *tracker) prepareRequest(sessionID, turnID string, facePresent bool) string {
 	now := t.now()
 	t.mu.Lock()
 	st := t.stateLocked(turnKey{sessionID, turnID}, now)
@@ -314,14 +360,14 @@ func (t *tracker) prepareRequest(sessionID, turnID string) string {
 		if !hitStep && !hitTime {
 			break
 		}
-		msg := reminderText(tier, st.tools, seconds, t.conf)
+		msg := reminderText(tier, st.tools, seconds, t.conf, facePresent)
 		st.texts = append(st.texts, msg)
 		st.reminders++
 		latest = msg
 	}
 	var parts []string
 	if t.conf.guidanceEnabled() {
-		parts = append(parts, t.conf.guidanceText())
+		parts = append(parts, t.conf.guidanceText(facePresent))
 	}
 	parts = append(parts, st.texts...)
 	t.mu.Unlock()
@@ -416,7 +462,7 @@ func Plugin() contract.Plugin {
 			if !ok || req == nil || req.SessionID == "" || !modes.robot(reqCtx, c, req.SessionID, req.TurnID) {
 				return next(input)
 			}
-			text := tr.prepareRequest(req.SessionID, req.TurnID)
+			text := tr.prepareRequest(req.SessionID, req.TurnID, facePresentInRequest(req))
 			// post-next 追加：先让下游（memory-helper 召回等）按用户原话
 			// 处理请求，返回后再把纪律挂到尾部，见 llmRequestPriority。
 			// 下游报错时请求本就失败，不再追加。

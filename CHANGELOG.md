@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 机器人主轮三插件评审修复（批2）：降级明示、完成核对全线恢复、后台注入不污染召回
+
+- **三插件缺失/停用不再静默降级**：旧 preset（enable 白名单没有三者）、旧 presets/plugins 配新二进制、只停用其一时，此前机器人模式静默失去收窄面/派发纪律/完成核对，宿主 preamble、角色模板与派发纪律仍无条件宣称收窄面与 `declare_short_task`，插件列表连行都没有。现宿主核对三插件实际装载（运行中进程以 initialize 报告的装配清单为准，未启动时按 preset 的 enable/disable/插件目录清单与停用意图预测）：插件列表恒补行并逐项点名失去什么、列表横幅与 footer 警告；preamble 工具面段按实际装载投影（未收窄明示没有 `declare_short_task`、未知条件式、全装载逐字不变），角色工具纪律改条件式，`robot-dispatch` 纪律与转后台提醒按请求工具面是否含 `declare_short_task` 投影。缺失行不给设覆盖/全局停用入口，避免把不存在的 id 写进停用集让 agent 拒启。不自动改 preset、不替用户启用、不拒绝发送。
+- **`completion-audit` 恢复全线默认启用**：抽离后只进 `rpc-release`，agent/workspace 线整体失去【完成核对】小结，与抽离前内置全 preset 等价原则不符。现进发布 preset `$agentBase`（agent/http/real/workspace/rpc 全线）与 `examples/agent`、`examples/workspace` 示例 preset；无必需服务 inject，agent 线空正文 `【未完成】` 兜底仍在循环内，小结只纯追加不冲突。
+- **`background-helper` 完成结果改 post-next 追加**：原 priority 150 在 `next` 前把后台结果追加为最后一条 user 消息，`memory-helper`（120，post-next 取 `lastUserText` 作召回 query）的召回 query 会变成后台结果文本；现与批1 `robot-dispatch` 同口径 post-next 追加，query 仍是用户原话、结果仍是最后一条消息，下游报错时不取任务不丢投递。
+
 ### 机器人主轮三插件评审止血（批1）：召回污染、收尾篡改、验证骗过
 
 - **`robot-dispatch` 不再污染记忆召回**：`llm/request` waterfall 改为优先级 `130`（高于 `memory-helper` 的 `120`）+ post-next 追加纪律。原默认优先级 `0` 在 `memory-helper` 内层先把纪律追加为最后一条 user 消息，其 post-next 自动召回取 `lastUserText` 拿到的是纪律样板文而非用户原话；现在召回 query 仍是用户原话，纪律仍是请求最后一条消息。

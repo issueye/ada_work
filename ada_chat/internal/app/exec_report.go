@@ -22,20 +22,68 @@ func robotAckFallback(s *Session, text string) string {
 // 据此回复用户;简单问答/短任务直答),最后逐项汇报。快速派发
 // 纪律与转后台软闸由 agent 层 policy/robot-dispatch 统一注入,
 // 这里只留形态。契约全文由 briefPreamble 追加。
-const robotPreamble = "【机器人模式】像同事接活一样:先用一两句话简单回复用户——按任务契约确认目标/交付物/验收" +
+//
+// 工具面段按三插件实际装载投影(robotPreambleFor,批2):收窄与
+// declare_short_task 只在 policy/robot-tool-face 装载时才存在,
+// 未装载/停用时如实明示降级、未知时条件式表述,不向模型宣称
+// 不存在的收窄面。robotPreamble 常量是全装载形态。
+const robotPreambleHead = "【机器人模式】像同事接活一样:先用一两句话简单回复用户——按任务契约确认目标/交付物/验收" +
 	"(用自己的话,不要模板承诺具体时长),这段先回复必须是任何工具调用之前的纯文本;" +
 	"主轮只做任务管理与派发,不自己执行长任务:简单问答/短任务直接答,长任务派子代理后台执行" +
 	"(要求它先给出计划和方向;派发后不要等计划,先回复已派发就结束本轮,计划异步回送),过程用户默认不看;" +
 	"派发前最多 2 个只读工具摸现状,超过即派发;摸不清就把未知写进派发 prompt 让子代理摸," +
-	"探索本身就是子代理的活,不要在主轮把现状摸透了才派发;" +
-	"主轮默认工具面只有派发/计划/问答汇报/只读速查,写文件/shell/tool_exec 不在默认面;" +
-	"短任务直做先调 declare_short_task 声明展开本轮工具面(reason 写清为什么短、还剩几步),展开只限本轮、界面明示「本轮已展开直做」;" +
-	"最后汇报:最终正文先给一句话结论(不要加「结论」标题),有待办单独一行写「待办 …」逐项列," +
+	"探索本身就是子代理的活,不要在主轮把现状摸透了才派发;"
+
+const robotPreambleTail = "最后汇报:最终正文先给一句话结论(不要加「结论」标题),有待办单独一行写「待办 …」逐项列," +
 	"其余按契约逐项核对组织:契约核对 / 改动 / 产物 / 验证 / 未完成 / 风险" +
 	"(没有内容的段直接省略,不要写「无」或「无记录」,没有改动不要编改动段;" +
 	"同一内容只写一处,不要在结论、契约核对、验证三段重复)," +
 	"结论用自己的话组织,不要贴错误码、堆栈或中止原文;不要把过程流水账写进汇报。" +
 	"子任务失败时先用已收集的内容汇报,未完成项明示,不要整轮放弃。需要用户拍板时照常 ask_user,不要自行猜测。"
+
+// robotFacePreamblePresent 是 robot-tool-face 装载时的工具面段。
+const robotFacePreamblePresent = "主轮默认工具面只有派发/计划/问答汇报/只读速查,写文件/shell/tool_exec 不在默认面;" +
+	"短任务直做先调 declare_short_task 声明展开本轮工具面(reason 写清为什么短、还剩几步),展开只限本轮、界面明示「本轮已展开直做」;"
+
+// robotPreamble 是三插件全装载形态(与下沉前逐字一致)。
+const robotPreamble = robotPreambleHead + robotFacePreamblePresent + robotPreambleTail
+
+// robotPreambleFor 按三插件实际装载投影 preamble(批2):
+//   - 工具面在场:全装载形态不变(缓存口径不漂移);
+//   - 工具面缺失/停用:明示未收窄、没有 declare_short_task,
+//     短任务直做改走正文说明,不让模型去调不存在的工具;
+//   - 工具面未知(进程未报告且 preset 不可读):条件式表述,
+//     以实际工具列表为准,不宣称收窄也不断言降级;
+//   - 派发/核对插件确认缺失时各加一句降级明示(没有转后台
+//     软提醒/不会自动附加【完成核对】),未知时不提——preamble
+//     本就不宣称这两件,无假事实要纠正。
+func robotPreambleFor(st RobotPolicyStatus) string {
+	var sb strings.Builder
+	sb.WriteString(robotPreambleHead)
+	switch st.ToolFace {
+	case RobotPolicyPresent:
+		sb.WriteString(robotFacePreamblePresent)
+	case RobotPolicyMissing:
+		sb.WriteString("主轮工具面未收窄(robot-tool-face 未装载/已停用,机器人模式降级,界面已明示):" +
+			"写文件/shell/tool_exec 都在默认面、没有 declare_short_task,不要调用不存在的工具;" +
+			"短任务直做前先在正文说明为什么短、还剩几步;不要因为工具面未收窄就在主轮长跑,长任务照常派发;")
+	default:
+		sb.WriteString("主轮工具面以实际工具列表为准:若默认工具面只有派发/计划/问答汇报/只读速查、" +
+			"写文件/shell/tool_exec 不在默认面,短任务直做先调 declare_short_task 声明展开本轮工具面" +
+			"(reason 写清为什么短、还剩几步),展开只限本轮、界面明示「本轮已展开直做」;" +
+			"若工具面未收窄或没有 declare_short_task,不要调用不存在的工具,短任务直做前在正文说明为什么短、还剩几步;")
+	}
+	if st.Dispatch == RobotPolicyMissing {
+		sb.WriteString("派发纪律插件 robot-dispatch 未装载/已停用:本轮没有快速派发纪律注入与转后台软提醒," +
+			"靠自觉遵守上面的派发纪律、不要在主轮长跑占着会话;")
+	}
+	if st.CompletionAudit == RobotPolicyMissing {
+		sb.WriteString("完成核对插件 completion-audit 未装载/已停用:收尾不会自动附加【完成核对】小结," +
+			"汇报时自己逐项核对改动/验证/未完成,不要假设系统会补;")
+	}
+	sb.WriteString(robotPreambleTail)
+	return sb.String()
+}
 
 // 工具语义 tag(批 4):与 seam/tools 的 TagWrite/TagValidation 同值,
 // 宿主不 import agent 实现,只认线形状字符串。工具注册时声明

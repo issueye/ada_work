@@ -384,6 +384,9 @@ func (s pluginOverrideState) label() string {
 // 意图压成一个「已停用」。hasBot 为假时只有全局层。
 func pluginRowBadges(r pluginRow, hasBot bool) []string {
 	var out []string
+	if r.RobotPolicyMissing {
+		out = append(out, "机器人模式降级")
+	}
 	if !r.Enabled {
 		out = append(out, "全局已停用")
 	}
@@ -406,6 +409,12 @@ func pluginRowBadges(r pluginRow, hasBot bool) []string {
 // 有 agent 后端,caps 报告过时覆盖照常适用。
 func overrideApplicable(r pluginRow) bool {
 	if r.ID == "index-panel" {
+		return false
+	}
+	// 三插件确认缺失且当前无覆盖时不给设覆盖:把不存在的 id 写进
+	// 停用集会让 agent 启动报「引用了不存在的插件」。已有覆盖
+	// (关是缺失原因)时保留入口,改回跟随/开是恢复路径。
+	if r.RobotPolicyMissing && r.Override == app.OverrideFollow {
 		return false
 	}
 	return r.Source.Has(SourceBot) || r.Level.external() || r.Override != app.OverrideFollow

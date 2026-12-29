@@ -123,7 +123,7 @@ bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace doc
 preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里的插件):
 
 - 发布 preset 都默认启用 `host-modules`(TS 插件机制依赖，提供 `host.modules` 服务；bridge 不再兜底，漏装会让 TS 插件装配失败)。
-- `agent-release`: host-modules、agent-loop、plan、session-jsonl/session-memory/session-stats、system-prompt、seam-llm + llm-replay、
+- `agent-release`: host-modules、agent-loop、completion-audit(回合完成核对小结,全线默认启用)、plan、session-jsonl/session-memory/session-stats、system-prompt、seam-llm + llm-replay、
   seam-fs + fs-local、seam-tools、compaction-basic、text/memory/task/tool/schedule-helper(TS)、
   llm-retry(可重试错误自动退避重试 2 次)、context-inject(把 AGENTS.md/README.md 注入
   system prompt,文件缺失跳过),以及 shell 栈(seam-shell + shell-local +
@@ -136,7 +136,7 @@ preset 只启用栈内插件,其余全部写入 `disable`(不在 allowlist 里�
   （`injectPrompt`，默认开启），发布 preset 默认启用只读 `explore` 档案
   (`subagent-helper` / `subagent-local` / `seam-subagent`);
 - `workspace-release`: 再增加 seam/workspace + workspace-local + workspace-guard + workspace-helper,
-  不启用 shell 栈;
+  不启用 shell 栈(completion-audit 同样默认启用,小结口径与 agent 线一致);
 - `agent-real-release`(可选): 用 `llm-openai` 替换 `llm-replay`,同样带 shell 栈。
 
 四个 preset 都写入**工具暴露策略**(打包时读单一事实源 `scripts/tool-expose.json`,

@@ -188,7 +188,7 @@ func TestTaskBriefExplicitDeliverable(t *testing.T) {
 	if ack := briefAck(b); !strings.Contains(ack, "Windows 版 exe") {
 		t.Fatalf("先回复应确认明说交付: %q", ack)
 	}
-	if pre := briefPreamble(b); !strings.Contains(pre, "交付 D3：Windows 版 exe") {
+	if pre := briefPreamble(b, RobotPolicyStatus{Dispatch: RobotPolicyPresent, ToolFace: RobotPolicyPresent, CompletionAudit: RobotPolicyPresent, Source: "caps"}); !strings.Contains(pre, "交付 D3：Windows 版 exe") {
 		t.Fatalf("preamble 应带 D3: %q", pre)
 	}
 }
@@ -198,7 +198,7 @@ func TestTaskBriefExplicitDeliverable(t *testing.T) {
 // 明示带 briefRefs 时 acceptance 可省略。
 func TestCheckBriefAcceptanceEvidenceAndDanglingRefs(t *testing.T) {
 	b := newTaskBrief("修托盘退出残留")
-	if pre := briefPreamble(b); !strings.Contains(pre, "acceptance 可省略") ||
+	if pre := briefPreamble(b, RobotPolicyStatus{Dispatch: RobotPolicyPresent, ToolFace: RobotPolicyPresent, CompletionAudit: RobotPolicyPresent, Source: "caps"}); !strings.Contains(pre, "acceptance 可省略") ||
 		!strings.Contains(pre, "bot_task_assign 也可带 briefRefs") {
 		t.Fatalf("preamble 应明示书写减负: %s", pre)
 	}

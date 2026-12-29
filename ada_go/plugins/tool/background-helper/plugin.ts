@@ -182,25 +182,32 @@ function renderCompleted(jobs: Job[], maxBytes: number): string {
 export function apply(ctx: Ctx, config?: Config): void {
   const s = normalizeConfig(config)
 
-  // 完成结果注入:排在其它请求策略之后(优先级 150),每个任务只投递一次。
+  // 完成结果注入:优先级 150 包住下游、post-next 追加,每个任务只投递一次。
+  // 必须 post-next:memory-helper(120)同样 post-next 取 lastUserText 作
+  // 自动召回 query,本插件若在 next 前先把完成结果追加为最后一条 user
+  // 消息,召回 query 就变成后台结果文本而非用户原话(与 robot-dispatch
+  // 批1 同口径)。post-next 后完成结果仍是请求最后一条消息;下游报错时
+  // 不取任务(takeCompleted 不调用),结果留待下一次请求投递,不丢。
   if (s.inject) {
     ctx.waterfall(
       "llm/request",
       (req: any, next: (v: any) => any) => {
+        const out = next(req)
         try {
-          if (req && Array.isArray(req.messages) && req.sessionId) {
+          const target = out !== null && typeof out === "object" ? out : req
+          if (target && Array.isArray(target.messages) && target.sessionId) {
             const done = takeCompleted() as Job[]
             if (Array.isArray(done) && done.length > 0) {
               const text = renderCompleted(done, s.maxInjectBytes)
               // 后台结果是「这次才有的新事实」,每轮都可能出现,所以追加到**请求最末尾**:
               // 它排在稳定内容与历史对话之后,变化只废掉自身之后的一小段。
-              appendSystemSection(req.messages, COMPLETED_MARKER, text)
+              appendSystemSection(target.messages, COMPLETED_MARKER, text)
             }
           }
         } catch (err) {
           ctx.log("后台结果注入失败: " + errText(err))
         }
-        return next(req)
+        return out
       },
       { priority: 150, mode: "best-effort" },
     )

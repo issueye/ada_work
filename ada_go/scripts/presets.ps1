@@ -45,7 +45,13 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         "agent-loop", "plan", "compaction-basic", "fs-local", "llm-replay",
         "seam-fs", "seam-llm", "seam-prompts", "seam-session", "seam-tools",
         "session-jsonl", "session-memory", "session-stats", "system-prompt",
-        "text-helper", "tool-helper", "schedule-helper", "img-helper"
+        "text-helper", "tool-helper", "schedule-helper", "img-helper",
+        # 回合完成核对小结:抽离前是 agent-loop 内置、所有 preset 都有;
+        # 放 agentBase 恢复 agent/workspace/http/real/rpc 全线等价
+        # (无必需服务 inject,agent 线收尾的空正文【未完成】兜底仍在
+        # 循环内,小结只纯追加不冲突)。robot-dispatch/robot-tool-face
+        # 依赖机器人模式投影,只进 rpcAllow,不在此列。
+        "completion-audit"
     )
     # shell 栈只在 agent preset 里打开;workspace preset 保持无命令执行。
     $shellAllow = @(
@@ -273,9 +279,8 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
         # 机器人主轮快速派发纪律与转后台软闸(agent 层统一覆盖桌面/网关轮次,依赖 session.prompt 声明的 execMode)。
         "robot-dispatch",
         # 机器人主轮默认工具面收窄与 declare_short_task 展开(从 core/agent-loop 抽离的独立策略插件)。
-        "robot-tool-face",
-        # 回合完成核对小结(从 core/agent-loop 抽离,经 agent/turn-finalize 附加严格验证/plan/契约核对小结)。
-        "completion-audit"
+        "robot-tool-face"
+        # completion-audit 已在 agentBase 全线启用,不在此重复。
     )
     $missingRPC = @($rpcAllow | Where-Object { $_ -notin $ids })
     if ($missingRPC.Count -gt 0) {

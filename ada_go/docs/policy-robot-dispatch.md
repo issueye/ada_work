@@ -63,7 +63,11 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
   `subagent async=true` 派发、派发前最多 2 个只读工具、要求子代理先给计划和方向、
   派发后说明已派发即结束本轮不等计划、派发失败不下场补位、默认工具面说明与
   `declare_short_task` 展开方式，并明示当前配置的步数/时长软闸阈值（关闭对应闸时
-  不写对应阈值）。
+  不写对应阈值）。工具面尾段按 `robot-tool-face` 是否在场投影（批2）：以请求
+  `Tools` 是否含 `declare_short_task` 判定（face 以 priority 200 在本插件外层
+  组装工具面）；只停用 face 时纪律与转后台提醒明示「工具面未收窄、没有
+  `declare_short_task`、不要调用不存在的工具」，短任务直做改走正文说明，
+  不宣称不存在的收窄面。
 - **转后台软提醒**：本轮已触发的提醒按触发顺序随尾部文本一并带上，保证后续步仍能
   读到；提醒文本点名当前已跑非子代理工具数与已用秒数，不留「剩余只是收尾/验证就
   直接收尾」台阶，要求立即派发（`subagent async=true`）或先调 `declare_short_task`
@@ -127,9 +131,16 @@ query，本插件若在它内层先追加纪律，召回 query 会变成纪律�
   `armRobotTurnBackground*`、`maybeBackgroundRobotTurn*`、`nonSubagentToolCount`、
   `robotTurnElapsed` 与 `BotTool` 内的步数软闸调用。
 - **留在宿主**：`robotPreamble` 与 `briefPreamble`（契约形态与汇报组织要求，经
-  注册式 preamble 通道在发送时拼入，桌面与网关已共用）；`TurnBrief`/`ExecReport`
+  注册式 preamble 通道在发送时拼入，桌面与网关已共用；工具面段按三插件实际
+  装载投影，见下）；`TurnBrief`/`ExecReport`
   生成与核对；run 日志与恢复；`ExpandedDirectOf` 对 `declare_short_task` 工具卡片
   的展示投影。
+- **降级明示（批2）**：宿主核对三插件（`robot-dispatch`/`robot-tool-face`/
+  `completion-audit`）实际装载——运行中进程以 initialize 报告的装配清单为准，
+  未启动时按 preset（enable 白名单/disable/插件目录清单）与停用意图预测。
+  缺失/停用时插件列表恒补行并逐项点名失去什么、列表横幅与 footer 警告、
+  preamble 按实际装载投影（未收窄明示、未知条件式），角色工具纪律为条件式
+  表述；不自动改 preset、不替用户启用、不拒绝发送。
 - **preset**：发布 `rpc-release`（`scripts/presets.ps1` 的 `$rpcAllow`）默认启用
   本插件并在 `$rpcPatch` 显式写出默认阈值——机器人模式 `execMode` 由 `ada rpc`
   控制层（`agent-control`）声明；`examples/rpc/rpc.preset.json` 同步启用。

@@ -61,7 +61,7 @@ func TestBriefAmendAppendOnly(t *testing.T) {
 		t.Fatalf("被拒修订不应改契约: %+v", b)
 	}
 	// preamble 明示被取代口径与 brief_amend 用法；ack 只认现行条目。
-	pre := briefPreamble(b)
+	pre := briefPreamble(b, RobotPolicyStatus{Dispatch: RobotPolicyPresent, ToolFace: RobotPolicyPresent, CompletionAudit: RobotPolicyPresent, Source: "caps"})
 	if !strings.Contains(pre, "已被 A5 取代") || !strings.Contains(pre, "brief_amend") ||
 		!strings.Contains(pre, "不能删改已有验收") {
 		t.Fatalf("preamble 应明示修订口径: %s", pre)

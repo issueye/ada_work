@@ -67,10 +67,33 @@ func (u *UI) connectedRuntimeIssues() []string {
 	return out
 }
 
+// robotPolicyIssues 是当前机器人三插件降级明细(批2):footer 只核
+// 二进制提交核不到 preset/plugins 过期,这里按实际装载/preset
+// 预测逐项点名失去什么,进版本弹窗明细与 footer 警告。
+func (u *UI) robotPolicyIssues() []string {
+	if u.App == nil {
+		return nil
+	}
+	var bot *app.Bot
+	if s := u.App.Current(); s != nil {
+		bot = u.botForSession(s)
+	}
+	if bot == nil {
+		return nil
+	}
+	if notice := u.App.RobotPolicyStatusFor(bot).NoticeText(); notice != "" {
+		return []string{bot.Name + "：" + notice}
+	}
+	return nil
+}
+
 // footerWarning 是 footer 右侧警告文案;空表示无警告。
 func (u *UI) footerWarning() string {
 	if issues := u.connectedRuntimeIssues(); len(issues) > 0 {
 		return "已连接运行时不一致，点击查看"
+	}
+	if issues := u.robotPolicyIssues(); len(issues) > 0 {
+		return "机器人模式降级，点击查看"
 	}
 	rep := u.compReport
 	if rep == nil {
