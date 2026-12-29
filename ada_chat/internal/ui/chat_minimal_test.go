@@ -130,6 +130,10 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	if u.bgTurn != 2 {
 		t.Fatalf("轮次选择应切到第 1 轮(msg 2),实际 bgTurn=%d", u.bgTurn)
 	}
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"先回复", "只读分析后端今年工作",
 		"任务契约", "分析后端今年工作",
@@ -192,6 +196,10 @@ func TestChatMinimalAgentNotAffected(t *testing.T) {
 	}
 	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"全量过程", "先定位会话校验"} {

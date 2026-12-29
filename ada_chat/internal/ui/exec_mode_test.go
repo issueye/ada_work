@@ -111,6 +111,13 @@ func TestRobotExecModeUI(t *testing.T) {
 	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
+	if err := tt.Click("展开改动"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"先回复", "契约核对", "1/2 已核对 · 1 项未核对",
 		"改动", "tray.go", "产物", "验证", "1 项全部通过 · go test ./...",

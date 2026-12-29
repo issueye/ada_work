@@ -91,9 +91,9 @@ export default function ReviewCard(props: any) {
     不带摘要(消息下回顾行已报,不重复),无结果时保留
     等待连接/未启用状态不藏。展开:状态说明+最近一次详情。
     收缩状态按会话记住,有新回顾不自动弹开。 */
-    <Column class="gap-0 w-[100%]">
+    <Column class="gap-0 w-[100%] items-end">
       <Show when={state.botId > 0}>
-        <Column class="w-[100%] gap-0 rounded-md overflow-clip border border-border bg-elevated">
+        <Column class={() => "gap-0 rounded-md overflow-clip border border-border bg-elevated" + (state.open ? " w-[100%]" : "")}>
           <Row role="button" focusable label={state.open ? '收缩回顾卡' : '展开回顾卡'} onClick={toggle} class="py-2.5 px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">
             <Icon name="sparkles" class="text-[14px] text-tertiary" />
             <Text class="text-[13px] font-semibold text-fg">回顾</Text>

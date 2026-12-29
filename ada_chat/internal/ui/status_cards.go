@@ -87,7 +87,7 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 	winW, _ := c.Size()
 	snap := &statusCardsSnapshot{
 		Narrow:         winW > 0 && winW < sidebarRailBreakpoint,
-		FloatW:         300,
+		FloatW:         360,
 		Hidden:         u.inspectorOpen && inspectorOverlay(winW),
 		TaskCollapsed:  taskCardCollapsed(u.App.Prefs.TaskCardCollapsed),
 		ReviewExpanded: u.App.Prefs.ReviewCardExpanded,
@@ -166,10 +166,10 @@ func (br *statusCardsBridge) floatView(u *UI) {
 	}, func() {
 		ui.Column().Label("任务回顾浮卡").Style(
 			s.Position(s.Absolute), s.ZIndex(6), s.Gap(spaceMD),
-			s.Justify(s.Start),
+			s.Justify(s.Start), s.Align(s.End),
 			s.Dynamic(func() s.Attr {
 				v := br.Snap.Get()
-				w := float32(300)
+				w := float32(360)
 				top := float32(chatHeaderHeight + 12)
 				attrs := []s.Attr{}
 				if v != nil {
@@ -177,7 +177,8 @@ func (br *statusCardsBridge) floatView(u *UI) {
 						w = v.FloatW
 					}
 					if v.Narrow {
-						attrs = append(attrs, s.Left(16))
+						attrs = append(attrs, s.Left(16),
+							s.Align(s.Start))
 					} else {
 						attrs = append(attrs, s.Right(16))
 					}
@@ -204,10 +205,16 @@ func (br *statusCardsBridge) floatView(u *UI) {
 }
 
 // floatCardShell 是宿主兜底浮卡外壳:抬升面+发丝边框,
-// 圆角 6、零阴影(设计稿 v2)。
-func floatCardShell(tk *ui.Signal[*theme.Tokens], children func()) {
+// 圆角 6、零阴影(设计稿 inspector2)。收缩条自适应宽
+// 右对齐(列 Align End),展开卡占满列宽 360。
+func floatCardShell(tk *ui.Signal[*theme.Tokens], expanded bool,
+	children func()) {
+	width := s.Attr{}
+	if expanded {
+		width = s.Width(s.Fill)
+	}
 	ui.Column().Style(
-		s.Width(s.Fill), s.Justify(s.Start), s.Radius(6),
+		width, s.Justify(s.Start), s.Radius(6),
 		s.Overflow(s.Clip),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
@@ -226,7 +233,7 @@ func (br *statusCardsBridge) floatCardHeader(u *UI,
 	tk *ui.Signal[*theme.Tokens], label, title, right string,
 	expanded bool, icon *ui.SVG, onToggle func()) {
 	rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(onToggle).Style(
-		s.Width(s.Fill), s.MinHeight(38),
+		s.MinHeight(32),
 		s.Padding(style.Pad(spaceMD, spaceXL)),
 		s.Gap(spaceMD), s.Direction(s.Horizontal),
 		s.Align(s.Center), s.Cursor(s.CursorPointer),
@@ -243,11 +250,15 @@ func (br *statusCardsBridge) floatCardHeader(u *UI,
 			s.FontWeight(s.Weight(600)), s.SingleLine(true),
 			s.NoShrink(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-		ui.Text(right).Style(s.FontSize(12), s.SingleLine(true),
-			s.Grow(1), s.MinWidth(0),
+		rightStyle := []s.Attr{s.FontSize(12), s.SingleLine(true),
+			s.MinWidth(0)}
+		if expanded {
+			rightStyle = append(rightStyle, s.Grow(1))
+		}
+		ui.Text(right).Style(append(rightStyle,
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.TextTertiary
-			}))
+			}))...)
 		chev := lucide.ChevronRight()
 		if expanded {
 			chev = lucide.ChevronDown()
@@ -290,9 +301,12 @@ func (br *statusCardsBridge) taskCardView(u *UI,
 		if expanded {
 			label = "收缩任务卡"
 		}
-		floatCardShell(tk, func() {
-			br.floatCardHeader(u, tk, label, "任务",
-				fmt.Sprintf("%d/%d", v.PlanDone, v.PlanTotal),
+		floatCardShell(tk, expanded, func() {
+			right := fmt.Sprintf("%d/%d", v.PlanDone, v.PlanTotal)
+			if expanded && v.PlanTitle != "" {
+				right = v.PlanTitle + " · " + right
+			}
+			br.floatCardHeader(u, tk, label, "任务", right,
 				expanded, lucide.ListTodo(), func() {
 					collapsed := expanded
 					u.App.Prefs.TaskCardCollapsed = &collapsed
@@ -307,13 +321,6 @@ func (br *statusCardsBridge) taskCardView(u *UI,
 				s.Justify(s.Start),
 				s.Padding(style.Pad(spaceLG, spaceXL, spaceXL, spaceXL)),
 			).Children(func() {
-				if v.PlanTitle != "" {
-					ui.Text(v.PlanTitle).Style(s.FontSize(12),
-						s.SingleLine(true),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.TextTertiary
-						}))
-				}
 				for _, step := range v.PlanSteps {
 					step := step
 					ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
@@ -375,7 +382,7 @@ func (br *statusCardsBridge) reviewCardView(u *UI,
 		if expanded {
 			label = "收缩回顾卡"
 		}
-		floatCardShell(tk, func() {
+		floatCardShell(tk, expanded, func() {
 			// 收缩条只作入口不带摘要:回顾内容展开后看,
 			// 状态不在浮卡重复报(UI v2 批2)。
 			br.floatCardHeader(u, tk, label, "回顾",

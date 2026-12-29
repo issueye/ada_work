@@ -76,7 +76,7 @@ func TestBgExecDialogUI(t *testing.T) {
 			t.Fatalf("%s 执行条应收为入口: %q", tc.name, texts)
 		}
 		want := []string{
-			"当前轮次详情", "执行中", "思考 33%",
+			"执行中", "思考 33%", "第 1 轮/共 1 轮",
 			"正在：抓取并分析 README",
 			"任务契约", "分析并生成技能", "抓取并分析 README",
 			"子任务任务图 · 1",
@@ -103,13 +103,13 @@ func TestBgExecDialogUI(t *testing.T) {
 			}
 		}
 		// 单栏上下堆叠:子任务任务图段在契约之下。
-		brief, okB := tt.AccessByRole(ui.RoleText, "任务契约")
+		brief, okB := tt.Find("展开任务契约")
 		tools, okT := tt.Find("子任务任务图 · 1")
 		if !okB || !okT {
 			t.Fatalf("%s 应能定位契约/任务图标题 okB=%v okT=%v", tc.name, okB, okT)
 		}
-		if tools.Y <= brief.Bounds.Y {
-			t.Fatalf("%s 详情应单栏堆叠: brief=%+v graph=%+v", tc.name, brief.Bounds, tools)
+		if tools.Y <= brief.Y {
+			t.Fatalf("%s 详情应单栏堆叠: brief=%+v graph=%+v", tc.name, brief, tools)
 		}
 		uiShot(t, tt, tc.name)
 		// 关闭检查器:详情随抽屉收起,无下钻层要先退。
@@ -121,7 +121,7 @@ func TestBgExecDialogUI(t *testing.T) {
 		if u.inspectorOpen {
 			t.Fatalf("%s 关闭后检查器应收起", tc.name)
 		}
-		if texts := strings.Join(tt.Texts(), "\n"); strings.Contains(texts, "当前轮次详情") {
+		if texts := strings.Join(tt.Texts(), "\n"); strings.Contains(texts, "检查器抽屉") {
 			t.Fatalf("%s 关闭后详情不应在画面: %q", tc.name, texts)
 		}
 	}
@@ -175,7 +175,7 @@ func TestBgExecDialogUI(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"当前轮次详情", "已完成", "技能已生成", "新增 mygo-tailwind 技能", "真机验", "子任务 · 1"} {
+	for _, want := range []string{"已完成", "技能已生成", "新增 mygo-tailwind 技能", "真机验", "子任务 · 1"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("完成详情应显示 %q,实际: %q", want, texts)
 		}
@@ -221,6 +221,11 @@ func TestBgExecDialogLiveRefresh(t *testing.T) {
 	if u.bgTickAt.IsZero() {
 		t.Fatal("执行中打开详情应排实时刷新定时帧")
 	}
+	// 过程默认折叠(400 宽),展开后时间线实时拾取新工具。
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	firstTick := u.bgTickAt
 	// 长工具期间新工具落账:定时帧到点拾取,不靠手动帧。
 	sess.Messages[1].Tools = append(sess.Messages[1].Tools,

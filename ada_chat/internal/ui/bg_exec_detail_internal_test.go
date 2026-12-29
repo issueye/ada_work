@@ -152,16 +152,25 @@ func TestBgExecDetailStepperAndCells(t *testing.T) {
 			snap.NextMsgID, len(snap.StripTurns))
 	}
 	for _, want := range []string{
-		"第 8 轮/共 12 轮",
-		"状态", "已完成", "用时", "2 分 41 秒", "思考 38%",
-		"工具", "失败 1", "产出", "1 个文件",
+		"第 8 轮/共 12 轮", "研究员 · 第 8 轮",
+		"已完成", "2 分 41 秒 · 思考 38% · 工具 3 · 失败 1 · 产出 1 个文件",
 		"结论", "工作会话摘要.md", "待办", "改动",
-		"+86", "−0", "新建 · 右键定位",
-		"用量", "模型", "deepseek-flash", "输入", "128.4k",
-		"输出", "3.1k", "缓存命中", "62%",
+		"核对与风险", "契约与改动", "过程",
+		"用量", "deepseek-flash", "输入 128.4k", "输出 3.1k",
+		"缓存命中 62%",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("详情应显示 %q: %v", want, tt.Texts())
+		}
+	}
+	// 改动折叠行展开见文件行增删与新建标注。
+	if err := tt.Click("展开改动"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"+86", "−0", "新建 · 右键定位"} {
+		if !tt.HasText(want) {
+			t.Fatalf("改动展开应显示 %q: %v", want, tt.Texts())
 		}
 	}
 	shotInternal(t, tt, "bg-exec-detail-wide.png")
@@ -192,7 +201,7 @@ func TestBgExecDetailStepperAndCells(t *testing.T) {
 	if u.bgTurn != 8 {
 		t.Fatalf("下拉选轮应切到 msg 8,实际 %d", u.bgTurn)
 	}
-	// 窄窗单栏:四格 2×2 仍全显,不挤叠。
+	// 窄窗单栏:状态行/用量不挤叠。
 	u.openTurnDetail(a.Sessions[0], turn8)
 	tt.Resize(700, 900)
 	tt.Frame()
@@ -336,6 +345,11 @@ func TestBgExecProcessTimeline(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 1280, 900)
 	tt.Frame()
 	dialogFrame(tt)
+	// 过程折叠行(400 宽默认收起)展开见三段+全量时间线。
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
 		"全量过程", "6 步", "全部", "注入", "正文", "思考", "工具",
@@ -394,6 +408,10 @@ func TestBgExecProcessTimeline(t *testing.T) {
 	u.openTurnDetail(a.Sessions[0], plain)
 	tt.Frame()
 	dialogFrame(tt)
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("全量过程筛选·思考"); err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -296,80 +297,31 @@ func statGridRetained(tk *ui.Signal[*theme.Tokens],
 	})
 }
 
-// turnStepperView 是轮次步进器紧凑形态:‹ 第 N 轮/共 M 轮
-// ▾ ›,与详情标题+执行中徽标同行不挤溢;迷你状态条另行
-// turnStripRow 在标题行下右对齐。只有一轮时不占步进器。
+// turnStepperView 是轮次步进器紧凑形态(设计稿 inspector2:
+// ‹ 第 N 轮/共 M 轮 ▾ ›,状态行右对齐,单轮也显示且箭头
+// 禁用置灰;中央点开单层 Popover 轮次清单跳轮)。
 func (br *bgExecBridge) turnStepperView(u *UI) {
-	tk := br.Tk
 	ui.Show(func() bool {
 		v := br.Snap.Get()
 		return v != nil && v.TurnTotal > 0
 	}, func() {
 		ui.Row().Style(
-			s.Gap(spaceLG), s.Align(s.Center), s.NoShrink(true),
+			s.Gap(spaceXS), s.Align(s.Center), s.NoShrink(true),
 			s.Justify(s.End),
 		).Children(func() {
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.TurnTotal > 1
-			}, func() {
-				ui.Row().Style(
-					s.NoShrink(true), s.Radius(6), s.Align(s.Center),
-					s.Dynamic(func() s.Attr {
-						t := tk.Get()
-						return s.Of(
-							s.BorderWidth(style.Pad(1)),
-							s.BorderColor(t.BorderSecondary),
-							s.BorderStyle(s.Solid))
-					}),
-				).Children(func() {
-					br.stepButton(u, "上一轮", "‹", func(v *bgExecSnapshot) int {
-						return v.PrevMsgID
-					})
-					br.turnPickButton(u)
-					br.stepButton(u, "下一轮", "›", func(v *bgExecSnapshot) int {
-						return v.NextMsgID
-					})
-				})
+			br.stepButton(u, "上一轮", "‹", func(v *bgExecSnapshot) int {
+				return v.PrevMsgID
+			})
+			br.turnPickButton(u)
+			br.stepButton(u, "下一轮", "›", func(v *bgExecSnapshot) int {
+				return v.NextMsgID
 			})
 		})
 	})
 }
 
-// turnStripRow 是迷你状态条行:标题行下右对齐,封顶 12
-// 刻度,超出前置「…共 M 轮」;每轮一枚状态色条,当前
-// 靛蓝、失败红、异常琥珀,可点跳轮。
-func (br *bgExecBridge) turnStripRow(u *UI) {
-	tk := br.Tk
-	ui.Show(func() bool {
-		v := br.Snap.Get()
-		return v != nil && v.TurnTotal > 1
-	}, func() {
-		ui.Row().Style(
-			s.Gap(spaceLG), s.Align(s.Center), s.NoShrink(true),
-			s.Width(s.Fill), s.Justify(s.End),
-		).Children(func() {
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.TurnTotal > bgStripCap
-			}, func() {
-				ui.Text(func() string {
-					if v := br.Snap.Get(); v != nil {
-						return fmt.Sprintf("…共 %d 轮", v.TurnTotal)
-					}
-					return ""
-				}).Style(s.FontSize(fontCaption), s.SingleLine(true),
-					s.NoShrink(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextTertiary
-					}))
-			})
-			br.turnStripView(u)
-		})
-	})
-}
-
-// bgStripCap 是迷你状态条刻度封顶(设计稿最多 12 刻度)。
+// bgStripCap 是轮次窗口封顶(快照 StripTurns 口径,步进器
+// 下拉认全量 Turns)。
 const bgStripCap = 12
 
 // activityBarView 是当前活动条(移出状态格):琥珀底、
@@ -430,7 +382,7 @@ func (br *bgExecBridge) stepButton(u *UI, label, glyph string,
 			})
 		}
 		el.Style(
-			s.Width(26), s.Height(28), s.NoShrink(true),
+			s.Width(24), s.Height(24), s.NoShrink(true),
 			s.Direction(s.Horizontal), s.Align(s.Center),
 			s.Justify(s.Center), s.Cursor(s.CursorPointer),
 			s.Dynamic(func() s.Attr {
@@ -460,9 +412,8 @@ func (br *bgExecBridge) turnPickButton(u *UI) {
 		s.Justify(s.Center), s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
-			return s.Of(
-				s.Background(design.SelectedSurface(t)),
-				s.TextColor(t.PrimaryText))
+			return s.Of(s.TextColor(t.TextSecondary),
+				s.Hover(s.Background(design.HoverSurface(t))))
 		}),
 	).Children(func() {
 		ui.Text(func() string {
@@ -511,55 +462,6 @@ func (br *bgExecBridge) turnPickButton(u *UI) {
 	}, ui.Placement{
 		Side: ui.SideBottom, Align: s.End, Offset: 4, EdgeMargin: 8,
 		SwallowOutside: true,
-	})
-}
-
-// turnStripView 是迷你状态条:当前轮附近最多 12 枚状态色条,
-// 可点跳轮;当前靛蓝加长,失败红、异常琥珀、执行中靛蓝。
-func (br *bgExecBridge) turnStripView(u *UI) {
-	tk := br.Tk
-	ui.Row().Style(
-		s.Gap(3), s.Align(s.Center), s.NoShrink(true),
-	).Children(func() {
-		ui.For(func() []bgTurnSnap {
-			if v := br.Snap.Get(); v != nil {
-				return v.StripTurns
-			}
-			return nil
-		}, func(t bgTurnSnap) int { return t.MsgID },
-			func(t bgTurnSnap) {
-				w := float32(12)
-				if t.Current {
-					w = 18
-				}
-				rkit.FocusRing(ui.ButtonBase()).Label(t.Label).OnClick(func() {
-					u.bgSelectTurn(t.MsgID)
-					br.inv()
-				}).Style(
-					s.Width(w), s.Height(14), s.NoShrink(true),
-					s.Direction(s.Horizontal), s.Align(s.Center),
-					s.Justify(s.Center), s.Cursor(s.CursorPointer),
-				).Children(func() {
-					ui.Box().Style(
-						s.Width(w), s.Height(3), s.Radius(2),
-						s.NoShrink(true),
-						s.Dynamic(func() s.Attr {
-							tk2 := tk.Get()
-							c := tk2.Border
-							switch {
-							case t.Current:
-								c = tk2.Primary
-							case t.Tone >= reportToneError:
-								c = tk2.Error
-							case t.Tone == reportToneAmber:
-								c = tk2.Warning
-							case t.Streaming:
-								c = tk2.Primary
-							}
-							return s.Background(c)
-						}))
-				})
-			})
 	})
 }
 
@@ -672,4 +574,94 @@ func (br *bgExecBridge) changesView(u *UI, v *bgExecSnapshot) {
 			}
 		})
 	}
+}
+
+// runFoldRow 是运行页折叠行(设计稿 inspector2 .row):键列
+// 64 次级字+值可换行+右 chevron,整行可点展开,展开体在
+// 行下缩进。tone>0 时值前带警告图标(琥珀/红,不藏异常)。
+// aria 由调用方给(展开X/收起X 两态名,测试按名点击)。
+func runFoldRow(tk *ui.Signal[*theme.Tokens], key, value string,
+	tone int, open bool, aria string, onToggle func(),
+	body func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label(aria).OnClick(onToggle).Style(
+			s.Width(s.Fill), s.Padding(style.Pad(spaceLG, spaceXS)),
+			s.Gap(spaceLG), s.Direction(s.Horizontal),
+			s.Align(s.Start), s.Cursor(s.CursorPointer),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				return s.Hover(s.Of(
+					s.Background(t.FillTertiary), s.Radius(6)))
+			}),
+		).Children(func() {
+			ui.Text(key).Style(s.FontSize(13), s.SingleLine(true),
+				s.NoShrink(true), s.Width(64),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+			if tone > 0 {
+				ui.Icon(lucide.TriangleAlert()).Style(
+					s.Width(14), s.Height(14), s.NoShrink(true),
+					s.Margin(style.Pad(spaceXS, 0, 0, 0)),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						if tone >= reportToneError {
+							return t.ErrorText
+						}
+						return t.WarningText
+					}))
+			}
+			ui.Text(value).Style(s.FontSize(13), s.LineHeight(1.5),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.Text
+				}))
+			chev := lucide.ChevronRight()
+			if open {
+				chev = lucide.ChevronDown()
+			}
+			ui.Icon(chev).Style(s.Width(14), s.Height(14),
+				s.NoShrink(true),
+				s.Margin(style.Pad(spaceXS, 0, 0, 0)),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextQuaternary
+				}))
+		})
+		if open && body != nil {
+			ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start),
+				s.Gap(spaceXS),
+				s.Padding(style.Pad(0, 0, spaceLG, space2XL)),
+			).Children(body)
+		}
+	})
+}
+
+// runStaticRow 是运行页静态行(风险):键列+警告图标+值,
+// 不可点(设计稿风险行无 chevron)。
+func runStaticRow(tk *ui.Signal[*theme.Tokens], key, value string,
+	tone int) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(spaceLG),
+		s.Align(s.Start),
+		s.Padding(style.Pad(spaceLG, spaceXS))).Children(func() {
+		ui.Text(key).Style(s.FontSize(13), s.SingleLine(true),
+			s.NoShrink(true), s.Width(64),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.TextSecondary
+			}))
+		if tone > 0 {
+			ui.Icon(lucide.TriangleAlert()).Style(
+				s.Width(14), s.Height(14), s.NoShrink(true),
+				s.Margin(style.Pad(spaceXS, 0, 0, 0)),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					if tone >= reportToneError {
+						return t.ErrorText
+					}
+					return t.WarningText
+				}))
+		}
+		ui.Text(value).Style(s.FontSize(13), s.LineHeight(1.5),
+			s.Grow(1), s.MinWidth(0),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+				return t.Text
+			}))
+	})
 }

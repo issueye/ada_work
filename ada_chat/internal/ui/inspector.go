@@ -213,6 +213,14 @@ type inspectorRunSnap struct {
 	// ActiveSubs 是子代理页签徽标计数(活跃子代理)。
 	SubCountLine string
 	ActiveSubs   int
+	// OutputCount/CapsCount 是产出/能力页签计数徽标(设计稿
+	// inspector2:产出 0、能力 12 恒显示,不藏零)。产出认本
+	// 会话产出清单长度;能力认该机器人技能数(能力页签首类,
+	// 扫描走缓存),无机器人 -1 不显示。CtxLine 是抽屉头
+	// 上下文(机器人名 · 第 N 轮,选中轮次口径)。
+	OutputCount int
+	CapsCount   int
+	CtxLine     string
 	// LeaderID 非零时运行页签留协作入口(名单/任务板)。
 	LeaderID    int
 	CollabTasks int
@@ -312,10 +320,31 @@ func (u *UI) prepareInspector(c *hostui.Context, tk *theme.Tokens) {
 		run := u.inspectorRunSnapshotOf(sess, time.Now())
 		run.OverlaySlot, run.HeaderSlot = snap.Run.OverlaySlot, snap.Run.HeaderSlot
 		run.StatusCards = snap.Run.StatusCards
-		snap.Run = run
-		if u.inspectorOutputOpen() {
+		run.CapsCount = -1
+		if u.inspectorOpen {
+			// 页签计数徽标恒显示(设计稿 inspector2):产出清单
+			// 全页签折算供计数,产出页签直接复用同一份。
 			snap.Outputs = u.sessionOutputsOf(sess)
+			run.OutputCount = len(snap.Outputs)
+			if bot := u.botForSession(sess); bot != nil {
+				run.CapsCount = len(u.App.SkillsForBot(bot))
+				run.CtxLine = bot.Name
+			}
+			if turns := detailTurns(sess); len(turns) > 0 {
+				idx := len(turns)
+				for i, m := range turns {
+					if m.ID == u.bgTurn {
+						idx = i + 1
+						break
+					}
+				}
+				if run.CtxLine != "" {
+					run.CtxLine += " · "
+				}
+				run.CtxLine += fmt.Sprintf("第 %d 轮", idx)
+			}
 		}
+		snap.Run = run
 	} else {
 		snap.Run.TurnLine = "还没有对话轮次"
 		snap.Run.SubCountLine = "本会话还没有子代理"

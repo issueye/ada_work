@@ -92,7 +92,7 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 	if !u.inspectorOpen || u.inspectorTab != inspectorTabRun {
 		t.Fatal("状态行点击应直达运行页签一级详情")
 	}
-	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "当前轮次详情") ||
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "选择轮次") ||
 		strings.Contains(texts, "返回运行") {
 		t.Fatalf("运行页签应一级详情无返回运行: %q", texts)
 	}
@@ -116,7 +116,7 @@ func TestSubagentPanelWideAndNarrow(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"子代理 3", "后端今年工作", "排队中", "详情 ›"} {
+	for _, want := range []string{"子代理\n3", "后端今年工作", "排队中", "详情 ›"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("窄窗抽屉应显示 %q,实际: %q", want, texts)
 		}

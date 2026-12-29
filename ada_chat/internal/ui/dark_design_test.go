@@ -92,6 +92,10 @@ func TestDarkDesignReportScene(t *testing.T) {
 	openDetailViaInspector(t, tt)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
+	if err := tt.Click("展开改动"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"契约核对", "4/5 已核对 · 1 项未核对",
 		"验证", "12 项全部通过 · go test ./... · go vet ./...",

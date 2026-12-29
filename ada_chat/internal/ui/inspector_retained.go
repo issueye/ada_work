@@ -220,14 +220,26 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
 		s.Justify(s.Start)).Children(func() {
 		ui.Row().Style(s.NoShrink(true), s.Align(s.Center),
-			s.Gap(spaceMD),
-			s.Padding(style.Pad(spaceLG, space2XL, spaceSM, space2XL)),
+			s.Gap(spaceMD), s.MinHeight(40),
+			s.Padding(style.Pad(spaceSM, spaceLG, spaceSM, space2XL)),
 			s.Width(s.Fill)).Children(func() {
-			ui.Text("检查器").Style(s.FontSize(14),
+			ui.Text("检查器").Style(s.FontSize(13),
 				s.FontWeight(s.Weight(600)), s.SingleLine(true),
-				s.Grow(1), s.MinWidth(0),
+				s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 					return t.Text
+				}))
+			// 抽屉头上下文(设计稿 inspector2:研究员 · 第 40 轮),
+			// 320 窄档单行省略不挤收起/关闭。
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.Run.CtxLine
+				}
+				return ""
+			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextQuaternary
 				}))
 			plainTextButtonRetained(tk, "» 收起", func() {
 				u.closeInspector()
@@ -238,17 +250,22 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens]) {
 				br.inv()
 			})
 		})
+		// 页签等宽分段(设计稿 inspector2):面板底容器内四枚
+		// 等宽,选中抬升面(浅色白/深色选中灰)+发丝边,计数
+		// 徽标恒显示;tab 语义/方向键批3口径不变。
 		ui.Row().Label("检查器页签").Role(ui.RoleTabList).
-			FocusGroup(ui.Horizontal).Style(s.NoShrink(true), s.Align(s.Center),
-			s.Gap(spaceSM),
-			s.Padding(style.Pad(0, space2XL, spaceSM, space2XL)),
-			s.Width(s.Fill)).Children(func() {
+			FocusGroup(ui.Horizontal).Style(s.NoShrink(true),
+			s.Align(s.Center), s.Gap(spaceXS), s.Radius(6),
+			s.Margin(style.Pad(0, spaceXL, spaceLG, spaceXL)),
+			s.Padding(style.Pad(spaceXS)),
+			s.Dynamic(func() s.Attr {
+				return s.Background(tk.Get().BgLayout)
+			})).Children(func() {
 			for tab, label := range inspectorTabLabels {
 				tab, label := tab, label
 				br.tabButton(u, tk, tab, label)
 			}
 		})
-		rkit.Divider(tk)
 		// 页签内容按快照 Tab 切换;四页签恒定存在,内容为空
 		// 时各自明示空状态,不藏页签。
 		ui.DynamicOn(func() int {
@@ -271,11 +288,12 @@ func (br *inspectorBridge) body(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	})
 }
 
-// tabButton 是一枚页签:选中灰底圆角 6;子代理页签带活跃
-// 计数(设计稿「子代理 2」)+活跃点,运行页签异常红/琥珀
-// 点不藏。语义 RoleTab+AccessSelected/Checked,计数/异常
-// 进无障碍名文字等价;左右/Home/End 移焦点并同步选中
-// (行 FocusGroup 移焦点,OnKey 先选中再放行)。
+// tabButton 是一枚等宽分段页签(设计稿 inspector2):选中
+// 抬升面(浅色白/深色选中灰)+发丝边(边宽常驻不跳版),
+// 子代理/产出/能力计数徽标恒显示(含 0,能力无机器人不
+// 显示),运行页签异常红/琥珀点不藏。语义 RoleTab+
+// AccessSelected/Checked,计数/异常进无障碍名文字等价;
+// 左右/Home/End 移焦点并同步选中(批3口径)。
 // 按钮元素只建一次:计数/选中态/异常点走绑定,不随快照
 // 变化整钮重建——重建发生在按下与抬起之间会吞点击,
 // 右侧按钮要点几次才生效即由此来。
@@ -284,6 +302,23 @@ func (br *inspectorBridge) tabButton(u *UI, tk *ui.Signal[*theme.Tokens],
 	selected := func() bool {
 		v := br.Snap.Get()
 		return v != nil && v.Tab == tab
+	}
+	count := func() (string, bool) {
+		v := br.Snap.Get()
+		if v == nil {
+			return "", false
+		}
+		switch tab {
+		case inspectorTabSub:
+			return strconv.Itoa(v.Run.ActiveSubs), true
+		case inspectorTabOutput:
+			return strconv.Itoa(v.Run.OutputCount), true
+		case inspectorTabCaps:
+			if v.Run.CapsCount >= 0 {
+				return strconv.Itoa(v.Run.CapsCount), true
+			}
+		}
+		return "", false
 	}
 	aria := func() string {
 		name := "检查器页签 " + label
@@ -316,53 +351,51 @@ func (br *inspectorBridge) tabButton(u *UI, tk *ui.Signal[*theme.Tokens],
 		return false
 	})
 	el.Style(
-		s.Grow(1), s.MinHeight(28), s.PaddingX(spaceLG),
+		s.Grow(1), s.MinWidth(0), s.Height(28), s.PaddingX(spaceSM),
 		s.Radius(6), s.Gap(spaceSM),
 		s.Direction(s.Horizontal), s.Align(s.Center),
 		s.Justify(s.Center), s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			if selected() {
+				bg := t.BgElevated
+				if t.Dark {
+					bg = design.SelectedSurface(t)
+				}
 				return s.Of(
-					s.Background(design.SelectedSurface(t)),
+					s.Background(bg),
 					s.TextColor(t.Text),
 					s.BorderWidth(style.Pad(1)),
-					s.BorderColor(t.BorderSecondary),
+					s.BorderColor(t.Border),
 					s.BorderStyle(s.Solid))
 			}
 			return s.Of(s.TextColor(t.TextSecondary),
+				s.BorderWidth(style.Pad(1)),
+				s.BorderColor(s.Transparent),
+				s.BorderStyle(s.Solid),
 				s.Hover(s.Background(design.HoverSurface(t))))
 		}),
 	).Children(func() {
-		ui.Text(func() string {
-			if tab == inspectorTabSub {
-				if v := br.Snap.Get(); v != nil &&
-					v.Run.ActiveSubs > 0 {
-					return label + " " +
-						strconv.Itoa(v.Run.ActiveSubs)
-				}
-			}
-			return label
-		}).Style(s.FontSize(13), s.SingleLine(true),
+		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true),
 			s.Dynamic(func() s.Attr {
 				if selected() {
 					return s.FontWeight(s.Weight(600))
 				}
-				return s.Attr{}
+				return s.FontWeight(s.Weight(400))
 			}))
-		if tab == inspectorTabSub {
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.Run.ActiveSubs > 0
-			}, func() {
-				ui.Box().Label("有活跃子代理").Tooltip("有活跃子代理").
-					Style(s.Width(6), s.Height(6), s.Radius(3),
-						s.NoShrink(true),
-						rkit.Bg(tk, func(t *theme.Tokens) s.Color {
-							return t.Warning
-						}))
-			})
-		}
+		ui.Show(func() bool {
+			_, ok := count()
+			return ok
+		}, func() {
+			ui.Text(func() string {
+				c, _ := count()
+				return c
+			}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+				s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextQuaternary
+				}))
+		})
 		if tab == inspectorTabRun {
 			ui.Show(func() bool {
 				v := br.Snap.Get()

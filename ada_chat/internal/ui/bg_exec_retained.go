@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -37,6 +38,14 @@ type bgFoldSnap struct {
 type bgSectionSnap struct {
 	Title string
 	Lines []string
+}
+
+// bgProcSegSnap 是过程展开三段摘要一枚(设计稿 560 宽:
+// 先回复/工具/结论,右端时刻或时长)。
+type bgProcSegSnap struct {
+	Label string
+	Text  string
+	Meta  string
 }
 
 // 子任务段直接消费统一投影 SubagentView(批2),不再另拼
@@ -60,6 +69,30 @@ type bgExecSnapshot struct {
 	IsLatest bool
 	Meta     string
 	MetaTone int // 0 灰 1 主色 2 错误
+	// 状态行(设计稿 inspector2):状态点+状态/时长·工具·产出
+	// 一行,步进器右对齐;WarnLine 是契约核对警告条(未核对/
+	// 未跑验证时才出)。DrawerW 是抽屉显示宽,决定状态行
+	// 单行/步进器下行与过程默认展开(>=560)。
+	StatusLabel string
+	StatusTone  int
+	FactsLine   string
+	WarnLine    string
+	WarnTone    int
+	DrawerW     float32
+	// FullReply 是结论下「展开完整回复」全文(与对话区同源
+	// fullReplyTextOf,长于结论才给入口),FullOpen 展开态。
+	FullReply string
+	FullOpen  bool
+	// BriefSummary/BriefOpen、ChangesSummary/ChangesOpen 是
+	// 契约与改动两枚折叠行;ProcessOpen 过程折叠(560 宽
+	// 默认展开,用户切换后认用户),ProcSegs 展开三段摘要
+	// (先回复/工具/结论)。
+	BriefSummary   string
+	BriefOpen      bool
+	ChangesSummary string
+	ChangesOpen    bool
+	ProcessOpen    bool
+	ProcSegs       []bgProcSegSnap
 	// MetaCells 元信息四格短值:状态(带点)/用时·思考占比/
 	// 工具·失败/产出文件数,横排不换行。Activity 当前活动
 	// 移出四格进活动条(执行中)。TurnIndex/TurnTotal 步进器
@@ -208,8 +241,12 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 	} else {
 		u.bgTickAt = time.Time{}
 	}
-	// 详情在检查器抽屉单栏:恒单栏折叠形态。
+	// 详情在检查器抽屉单栏:恒单栏折叠形态。抽屉显示宽
+	// 决定状态行排布与过程默认展开(320/560 两档观感)。
 	snap := u.bgExecSnapshotOf(sess, msg, false)
+	winW, _ := c.Size()
+	snap.DrawerW = u.inspectorDrawerEffectiveW(winW)
+	snap.ProcessOpen = u.bgProcessOpen(msg, snap.DrawerW)
 	snap.HasTurn = true
 	snap.IsLatest = turns[len(turns)-1].ID == msg.ID
 	br.Push(snap, tk)
@@ -283,6 +320,20 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 	}
 	parts = append(parts, fmt.Sprintf("%d 个工具", len(msg.Tools)))
 	snap.Meta = strings.Join(parts, " · ")
+	// 状态行(设计稿 inspector2):已完成 · 39 秒 · 工具 2 ·
+	// 产出 0 个文件;失败工具与思考占比不藏,拼进同一行。
+	snap.StatusLabel, snap.StatusTone = status, statusDot
+	facts := []string{}
+	if elapsed > 0 {
+		facts = append(facts, elapsedLabel)
+	}
+	toolFact := "工具 " + strconv.Itoa(len(msg.Tools))
+	if failedTools > 0 {
+		toolFact += fmt.Sprintf(" · 失败 %d", failedTools)
+	}
+	facts = append(facts, toolFact,
+		fmt.Sprintf("产出 %d 个文件", len(snap.Outputs)))
+	snap.FactsLine = strings.Join(facts, " · ")
 	snap.Ack = strings.TrimSpace(msg.Ack)
 	snap.Process = processEventsOf(msg, func(idx int) bool {
 		return u.bgOpen(msg, processThinkKey(idx))
@@ -324,6 +375,21 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 	snap.StripTurns = snap.Turns[stripStart:min(
 		stripStart+bgStripCap, len(snap.Turns))]
 	snap.Brief = briefRowSnaps(msg.Brief)
+	snap.BriefOpen = u.bgOpen(msg, "brief")
+	snap.ChangesOpen = u.bgOpen(msg, "changes")
+	if msg.Brief != nil {
+		// 契约折叠行摘要(设计稿:目标 · D1 … · A1 …)。
+		summary := strings.TrimSpace(msg.Brief.Goal)
+		for _, it := range append(
+			append([]app.BriefItem{}, msg.Brief.Deliverables...),
+			msg.Brief.Acceptance...) {
+			if summary != "" {
+				summary += " · "
+			}
+			summary += it.ID + " " + strings.TrimSpace(it.Text)
+		}
+		snap.BriefSummary = app.Clip(summary, 96)
+	}
 	if !msg.Streaming && msg.Report != nil {
 		r := msg.Report
 		snap.HasReport = true
@@ -356,6 +422,41 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 		snap.UsageLine = reportUsageLine(r)
 		snap.UsageCells = usageCellsOf(r, msg)
 		snap.UsageFee = usageFeeNote(r)
+		// 改动折叠行摘要:文件名一行/shell 写入明示/无改动。
+		snap.ChangesSummary = changeSummaryLine(r)
+		if snap.ChangesSummary == "" && snap.ShellWrites {
+			snap.ChangesSummary = "另有 shell 写入未逐文件统计"
+		}
+		if snap.ChangesSummary == "" {
+			snap.ChangesSummary = "无文件改动记录"
+		}
+		// 契约核对警告条(设计稿状态行下琥珀一行):未核对/
+		// 验证异常才出,全核对且验证通过不占行。
+		var warn []string
+		if snap.ChecksFold != nil && snap.ChecksFold.Tone > 0 {
+			warn = append(warn, "契约核对 "+snap.ChecksFold.Summary)
+			snap.WarnTone = snap.ChecksFold.Tone
+		}
+		if snap.ValidFold != nil && (snap.ValidFold.Tone > 0 ||
+			strings.Contains(snap.ValidFold.Summary, "未跑验证命令")) {
+			warn = append(warn, snap.ValidFold.Summary)
+			if snap.ValidFold.Tone > snap.WarnTone {
+				snap.WarnTone = snap.ValidFold.Tone
+			}
+			if snap.WarnTone == 0 {
+				snap.WarnTone = reportToneAmber
+			}
+		}
+		if len(warn) > 0 {
+			snap.WarnLine = strings.Join(warn, "；") + "。"
+		}
+		// 结论下展开完整回复(与对话区同源判定,短回复不留
+		// 多余入口)。
+		if full := fullReplyTextOf(msg); fullReplyNeedsExpand(
+			full, reportConclusionText(r)) {
+			snap.FullReply = full
+			snap.FullOpen = u.bgOpen(msg, "full-reply")
+		}
 	} else if text := strings.TrimSpace(msg.Text); text != "" {
 		snap.ReportText = app.Clip(text, 600)
 	}
@@ -366,6 +467,35 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 	}
 	if len(snap.UsageCells) == 0 && !msg.Streaming {
 		snap.UsageCells = usageCellsOf(msg.Report, msg)
+	}
+
+	// 过程展开三段摘要(设计稿 560 宽):先回复/工具/结论,
+	// 无先回复或无结论时该段明示状态不编造。
+	ackSeg := snap.Ack
+	if ackSeg == "" {
+		ackSeg = "无先回复记录"
+	}
+	ackMeta := ""
+	if !msg.At.IsZero() {
+		ackMeta = msg.At.Format("15:04")
+	}
+	toolSeg := fmt.Sprintf("工具 %d 个", len(msg.Tools))
+	if failedTools > 0 {
+		toolSeg += fmt.Sprintf(" · 失败 %d", failedTools)
+	}
+	toolMeta := ""
+	if elapsed > 0 {
+		toolMeta = formatElapsed(elapsed)
+	}
+	conclSeg := snap.StatusLabel
+	if snap.Conclusion != "" {
+		conclSeg = app.Clip(strings.TrimSpace(
+			reportConclusionText(msg.Report)), 72)
+	}
+	snap.ProcSegs = []bgProcSegSnap{
+		{Label: "先回复", Text: app.Clip(ackSeg, 96), Meta: ackMeta},
+		{Label: "工具", Text: toolSeg, Meta: toolMeta},
+		{Label: "结论", Text: conclSeg},
 	}
 
 	// 右栏分段:本轮成本/子任务任务图/子任务/继续。
@@ -403,6 +533,31 @@ func (u *UI) bgToggle(section string) {
 	}
 	k := fmt.Sprintf("%d:%s", u.bgTurn, section)
 	u.reportOpen[k] = !u.reportOpen[k]
+}
+
+// inspectorWideDrawer 是过程默认展开的抽屉宽档(设计稿
+// 560 宽过程展开先回复/工具/结论三段,320 只留折叠行)。
+const inspectorWideDrawer float32 = 560
+
+// bgProcessOpen 折算过程折叠态:用户切换过认用户
+// (process-open/process-closed 二选一),没切换过认宽度
+// 默认(>=560 展开)。bgToggleProcess 供折叠行回调。
+func (u *UI) bgProcessOpen(msg *app.Message, drawerW float32) bool {
+	if u.bgOpen(msg, "process-open") {
+		return true
+	}
+	if u.bgOpen(msg, "process-closed") {
+		return false
+	}
+	return drawerW >= inspectorWideDrawer
+}
+
+func (u *UI) bgToggleProcess(open bool) {
+	if u.reportOpen == nil {
+		u.reportOpen = map[string]bool{}
+	}
+	u.reportOpen[fmt.Sprintf("%d:process-open", u.bgTurn)] = !open
+	u.reportOpen[fmt.Sprintf("%d:process-closed", u.bgTurn)] = open
 }
 
 // bgCostParts 折算本轮成本段:主行输入/输出/缓存命中
@@ -602,50 +757,18 @@ func reviewLinesOf(msg *app.Message) []string {
 	return lines
 }
 
-// runDetailView 是运行页签一级轮次详情:标题(当前/历史
-// 轮次详情)+执行中徽标+轮次步进器同行,其下四格/活动条/
-// 先回复/契约/核对/验证/改动/风险/全量过程+筛选/成本/
-// 任务图/子任务/统一继续,与运行页签共用单滚动列(本件
-// 不自带滚动与页脚,旧返回运行整删)。无轮次明示空状态。
-// 标题/徽标走绑定,步进器按钮节点稳定不逐秒重建吞点击。
+// runDetailView 是运行页签一级轮次详情(设计稿 inspector2
+// 重排):状态行(状态点+已完成·时长·工具·产出+轮次步进
+// 器)+契约核对警告条+活动条(执行中)+结论脊线(展开
+// 完整回复)+核对与风险/契约与改动折叠行+用量+过程折叠
+// (560 宽默认展开三段+全量时间线)+子任务任务图/子任务/
+// 统一继续,与运行页签共用单滚动列。无轮次明示空状态。
+// 状态行文本走绑定,步进器按钮节点稳定不逐秒重建吞点击;
+// 320 窄档步进器下行不挤叠(设计稿 narrow320)。
 func (br *bgExecBridge) runDetailView(u *UI) {
 	tk := br.Tk
-	ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
+	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
 		s.Justify(s.Start)).Children(func() {
-		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
-			s.NoShrink(true), s.Width(s.Fill)).Children(func() {
-			ui.Text(func() string {
-				if v := br.Snap.Get(); v != nil && v.HasTurn &&
-					!v.IsLatest {
-					return "历史轮次详情"
-				}
-				return "当前轮次详情"
-			}).Style(s.FontSize(14),
-				s.FontWeight(s.Weight(600)), s.SingleLine(true),
-				s.NoShrink(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.Text
-				}))
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.Streaming
-			}, func() {
-				ui.Box().Style(s.Radius(6), s.NoShrink(true),
-					s.Padding(style.Pad(2, spaceLG)),
-					s.Dynamic(func() s.Attr {
-						t := tk.Get()
-						return s.Of(s.Background(t.WarningBg),
-							s.TextColor(t.WarningText))
-					})).Children(func() {
-					ui.Text("执行中").Style(s.FontSize(fontCaption),
-						s.FontWeight(s.Weight(600)),
-						s.SingleLine(true))
-				})
-			})
-			ui.Box().Style(s.Grow(1), s.MinWidth(0))
-			br.turnStepperView(u)
-		})
-		br.turnStripRow(u)
 		ui.Show(func() bool {
 			v := br.Snap.Get()
 			return v == nil || !v.HasTurn
@@ -657,20 +780,10 @@ func (br *bgExecBridge) runDetailView(u *UI) {
 			v := br.Snap.Get()
 			return v != nil && v.HasTurn
 		}, func() {
-			ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
+			ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
 				s.Justify(s.Start)).Children(func() {
-				ui.DynamicOn(func() string {
-					v := br.Snap.Get()
-					if v == nil {
-						return ""
-					}
-					return fmt.Sprintf("%+v", v.MetaCells)
-				}, func(string) {
-					v := br.snap()
-					if v != nil {
-						statGridRetained(tk, v.MetaCells, false, true)
-					}
-				})
+				br.statusRowView(u)
+				br.warnLineView()
 				br.activityBarView()
 				br.leftView(u, true)
 				br.rightView(u, true)
@@ -694,6 +807,115 @@ func (br *bgExecBridge) runDetailView(u *UI) {
 					})
 				})
 			})
+		})
+	})
+}
+
+// statusRowView 是状态行:状态点+状态粗体+事实一行
+// (时长·工具·产出),步进器右对齐;抽屉 <400 时步进器
+// 下行左对齐(320 不挤叠),跨档才重建本行。
+func (br *bgExecBridge) statusRowView(u *UI) {
+	tk := br.Tk
+	statusLine := func() {
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4),
+				s.NoShrink(true),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					tone := rowToneSuccess
+					if v := br.Snap.Get(); v != nil {
+						tone = v.StatusTone
+					}
+					return s.Background(rowToneColor(t, tone))
+				}))
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.StatusLabel
+				}
+				return ""
+			}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
+				s.SingleLine(true), s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.Text
+				}))
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.FactsLine
+				}
+				return ""
+			}).Style(s.FontSize(fontCaption), s.LineHeight(1.45),
+				s.Grow(1), s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextSecondary
+				}))
+		})
+	}
+	ui.DynamicOn(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.DrawerW > 0 && v.DrawerW < 400
+	}, func(narrow bool) {
+		if narrow {
+			ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
+				s.Justify(s.Start),
+				s.Padding(style.Pad(0, 0, spaceMD, 0)),
+			).Children(func() {
+				statusLine()
+				ui.Row().Style(s.Width(s.Fill),
+					s.Justify(s.Start)).Children(func() {
+					br.turnStepperView(u)
+				})
+			})
+			return
+		}
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Width(s.Fill),
+			s.Padding(style.Pad(0, 0, spaceMD, 0)),
+		).Children(func() {
+			statusLine()
+			br.turnStepperView(u)
+		})
+	})
+	rkit.Divider(tk)
+}
+
+// warnLineView 是契约核对警告条(设计稿状态行下琥珀一行:
+// 契约核对 1/2 已核对，1 项未核对；未跑验证命令。),全
+// 核对且验证通过不占行。
+func (br *bgExecBridge) warnLineView() {
+	tk := br.Tk
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.WarnLine != ""
+	}, func() {
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
+			s.Width(s.Fill)).Children(func() {
+			ui.Icon(lucide.TriangleAlert()).Style(
+				s.Width(14), s.Height(14), s.NoShrink(true),
+				s.Margin(style.Pad(spaceXS, 0, 0, 0)),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					if v := br.Snap.Get(); v != nil &&
+						v.WarnTone >= reportToneError {
+						return s.TextColor(t.ErrorText)
+					}
+					return s.TextColor(t.WarningText)
+				}))
+			ui.Text(func() string {
+				if v := br.Snap.Get(); v != nil {
+					return v.WarnLine
+				}
+				return ""
+			}).Style(s.FontSize(fontCaption), s.LineHeight(1.5),
+				s.Grow(1), s.MinWidth(0),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					if v := br.Snap.Get(); v != nil &&
+						v.WarnTone >= reportToneError {
+						return s.TextColor(t.ErrorText)
+					}
+					return s.TextColor(t.WarningText)
+				}))
 		})
 	})
 }
@@ -1248,57 +1470,26 @@ func processToolStateView(tk *ui.Signal[*theme.Tokens],
 	}
 }
 
-// leftView 是详情正文:先回复/契约行式或汇报体/全量过程。
-// 任务计划与回顾改对话区浮卡,不在此重复。
+// leftView 是详情正文(设计稿 inspector2):结论脊线/核对与
+// 风险/契约与改动/用量/过程。先回复进过程折叠行摘要与
+// 三段,不再单独成段;任务计划与回顾改对话区浮卡,不在此
+// 重复。执行中无汇报:契约折叠行+用量(本轮成本)+过程。
 func (br *bgExecBridge) leftView(u *UI, narrow bool) {
-	tk := br.Tk
-	ui.Show(func() bool {
-		v := br.Snap.Get()
-		return v != nil && v.Ack != ""
-	}, func() {
-		ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
-			s.Justify(s.Start)).Children(func() {
-			ui.Text("先回复").Style(s.FontSize(fontCaption),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-					return t.TextSecondary
-				}))
-			ui.Text(func() string {
-				if v := br.Snap.Get(); v != nil {
-					return v.Ack
-				}
-				return ""
-			}).Style(s.FontSize(13), s.LineHeight(1.55),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-		})
-	})
-	// 任务契约结构化行式:类别+id 列+文本+标注。
-	ui.DynamicOn(func() string {
-		v := br.Snap.Get()
-		if v == nil {
-			return ""
-		}
-		return fmt.Sprintf("%+v", v.Brief)
-	}, func(string) {
-		v := br.snap()
-		if v == nil || len(v.Brief) == 0 {
-			return
-		}
-		ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
-			s.Justify(s.Start)).Children(func() {
-			sectionHeadRow(tk, "任务契约", "", nil)
-			for _, row := range v.Brief {
-				briefRow(tk, row)
-			}
-		})
-	})
 	ui.Show(func() bool {
 		v := br.Snap.Get()
 		return v != nil && !v.Streaming
 	}, func() { br.reportView(u) })
-	br.processView(u)
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && v.Streaming && len(v.Brief) > 0
+	}, func() { br.contractSectionView(u) })
+	br.usageView(u)
+	br.processSectionView(u)
 }
 
-// reportView 是汇报体 retained 形态(与对话区汇报卡同口径)。
+// reportView 是汇报体(设计稿 inspector2):结论脊线+展开
+// 完整回复+待办,其下核对与风险、契约与改动两组折叠行。
+// 用量与过程在 leftView 后段(执行中同口径)。
 func (br *bgExecBridge) reportView(u *UI) {
 	tk := br.Tk
 	ui.DynamicOn(func() string {
@@ -1306,9 +1497,9 @@ func (br *bgExecBridge) reportView(u *UI) {
 		if v == nil {
 			return ""
 		}
-		return fmt.Sprintf("%v|%v|%s|%s|%+v|%+v|%+v|%s",
-			v.HasReport, v.TwoCol, v.Conclusion, v.ReportText,
-			v.Changes, v.ArtifactFiles, v.UsageCells, v.UsageFee)
+		return fmt.Sprintf("%v|%s|%s|%v|%v",
+			v.HasReport, v.Conclusion, v.ReportText,
+			v.FullReply != "", v.FullOpen)
 	}, func(string) {
 		v := br.snap()
 		if v == nil {
@@ -1327,48 +1518,199 @@ func (br *bgExecBridge) reportView(u *UI) {
 			}
 			return
 		}
-		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-			s.Justify(s.Start)).Children(func() {
-			if v.Conclusion != "" {
+		if v.Conclusion != "" {
+			// 结论脊线:左缘 2px 靛蓝(与对话区结论同记忆点)。
+			ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
+				s.Justify(s.Start),
+				s.Padding(style.Pad(spaceXS, 0, spaceXS, spaceXL)),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					return s.Of(
+						s.BorderWidth(style.Pad(0, 0, 0, 2)),
+						s.BorderColor(t.Primary),
+						s.BorderStyle(s.Solid))
+				})).Children(func() {
 				ui.Text("结论").Style(s.FontSize(fontCaption),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextSecondary
+						return t.TextQuaternary
 					}))
 				markdownRetained(tk, v.Conclusion,
 					u.conclusionProps(br.hostCtx, v.Outputs))
-			}
-			ui.Show(func() bool {
-				cur := br.Snap.Get()
-				return cur != nil && len(cur.Todos) > 0
-			}, func() {
-				ui.Row().Style(s.Gap(spaceLG), s.Align(s.Start),
-					s.Width(s.Fill)).Children(func() {
-					ui.Text("待办").Style(s.FontSize(13),
-						s.FontWeight(s.Weight(600)), s.NoShrink(true),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.Text
-						}))
-					ui.Text(func() string {
-						if cur := br.Snap.Get(); cur != nil {
-							return strings.Join(cur.Todos, " · ")
-						}
-						return ""
-					}).Style(s.FontSize(13), s.LineHeight(1.5),
-						s.Grow(1), s.MinWidth(0),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.Text
-						}))
-				})
+				if v.FullReply != "" {
+					label := "展开完整回复"
+					if v.FullOpen {
+						label = "收起完整回复"
+					}
+					// 无障碍名带检查器前缀,与对话区同名入口
+					// 区分(两处同挂时点击不串)。
+					rkit.FocusRing(ui.ButtonBase()).
+						Label("检查器"+label).OnClick(func() {
+						u.bgToggle("full-reply")
+						br.inv()
+					}).Style(
+						s.MinHeight(24), s.PaddingX(spaceMD),
+						s.Margin(style.Pad(0, 0, 0, -6)),
+						s.Radius(6), s.NoShrink(true),
+						s.Direction(s.Horizontal), s.Align(s.Center),
+						s.Justify(s.Start), s.Cursor(s.CursorPointer),
+						s.Dynamic(func() s.Attr {
+							t := tk.Get()
+							return s.Of(s.TextColor(t.TextSecondary),
+								s.Hover(s.Background(t.FillTertiary)))
+						}),
+					).Children(func() {
+						ui.Text(label).Style(s.FontSize(fontCaption),
+							s.SingleLine(true))
+					})
+					if v.FullOpen {
+						markdownRetained(tk, v.FullReply,
+							u.conclusionProps(br.hostCtx, v.Outputs))
+					}
+				}
 			})
+		}
+		ui.Show(func() bool {
+			cur := br.Snap.Get()
+			return cur != nil && len(cur.Todos) > 0
+		}, func() {
+			ui.Row().Style(s.Gap(spaceLG), s.Align(s.Start),
+				s.Width(s.Fill)).Children(func() {
+				ui.Text("待办").Style(s.FontSize(13),
+					s.FontWeight(s.Weight(600)), s.NoShrink(true),
+					s.Width(64),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.TextSecondary
+					}))
+				ui.Text(func() string {
+					if cur := br.Snap.Get(); cur != nil {
+						return strings.Join(cur.Todos, " · ")
+					}
+					return ""
+				}).Style(s.FontSize(13), s.LineHeight(1.5),
+					s.Grow(1), s.MinWidth(0),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+						return t.Text
+					}))
+			})
+		})
+	})
+	br.checksSectionView(u)
+	br.contractSectionView(u)
+}
+
+// checksSectionView 是核对与风险段:契约核对/验证折叠行+
+// 风险静态行(设计稿),无一有内容时整段不展示。
+func (br *bgExecBridge) checksSectionView(u *UI) {
+	tk := br.Tk
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && (v.ChecksFold != nil ||
+			v.ValidFold != nil || len(v.RiskLines) > 0)
+	}, func() {
+		ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
+			s.Justify(s.Start),
+			s.Margin(style.Pad(spaceLG, 0, 0, 0))).Children(func() {
+			inspectorSectionHead(tk, "核对与风险", "")
 			br.foldView(u, func(cur *bgExecSnapshot) *bgFoldSnap {
 				return cur.ChecksFold
 			})
 			br.foldView(u, func(cur *bgExecSnapshot) *bgFoldSnap {
 				return cur.ValidFold
 			})
-			br.changesView(u, v)
-			br.sectionView("风险", func(cur *bgExecSnapshot) []string {
-				return cur.RiskLines
+			ui.DynamicOn(func() string {
+				v := br.Snap.Get()
+				if v == nil {
+					return ""
+				}
+				return strings.Join(v.RiskLines, "\x00")
+			}, func(string) {
+				v := br.snap()
+				if v == nil {
+					return
+				}
+				for _, line := range v.RiskLines {
+					line = strings.TrimSpace(line)
+					if line == "" || line == "无" || line == "无记录" {
+						continue
+					}
+					rkit.Divider(tk)
+					runStaticRow(tk, "风险", line, reportToneAmber)
+				}
+			})
+		})
+	})
+}
+
+// contractSectionView 是契约与改动段:任务契约折叠行(展开
+// 结构化行式)+改动折叠行(展开文件行/产物/shell 明示)+
+// 插件汇报段(恒标来源)。执行中只有契约行。
+func (br *bgExecBridge) contractSectionView(u *UI) {
+	tk := br.Tk
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && (len(v.Brief) > 0 || v.HasReport)
+	}, func() {
+		ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
+			s.Justify(s.Start),
+			s.Margin(style.Pad(spaceLG, 0, 0, 0))).Children(func() {
+			inspectorSectionHead(tk, "契约与改动", "")
+			ui.DynamicOn(func() string {
+				v := br.Snap.Get()
+				if v == nil {
+					return ""
+				}
+				return fmt.Sprintf("%+v|%v|%s", v.Brief,
+					v.BriefOpen, v.BriefSummary)
+			}, func(string) {
+				v := br.snap()
+				if v == nil || len(v.Brief) == 0 {
+					return
+				}
+				rkit.Divider(tk)
+				aria := "展开任务契约"
+				if v.BriefOpen {
+					aria = "收起任务契约"
+				}
+				runFoldRow(tk, "任务契约", v.BriefSummary, 0,
+					v.BriefOpen, aria, func() {
+						u.bgToggle("brief")
+						br.inv()
+					}, func() {
+						for _, row := range v.Brief {
+							briefRow(tk, row)
+						}
+					})
+			})
+			ui.DynamicOn(func() string {
+				v := br.Snap.Get()
+				if v == nil {
+					return ""
+				}
+				return fmt.Sprintf("%v|%+v|%+v|%v|%s|%v",
+					v.HasReport, v.Changes, v.ArtifactFiles,
+					v.ShellWrites, v.ChangesSummary, v.ChangesOpen)
+			}, func(string) {
+				v := br.snap()
+				if v == nil || !v.HasReport {
+					return
+				}
+				rkit.Divider(tk)
+				aria := "展开改动"
+				if v.ChangesOpen {
+					aria = "收起改动"
+				}
+				runFoldRow(tk, "改动", v.ChangesSummary, 0,
+					v.ChangesOpen, aria, func() {
+						u.bgToggle("changes")
+						br.inv()
+					}, func() {
+						br.changesView(u, v)
+						if len(v.Changes) == 0 &&
+							len(v.ArtifactFiles) == 0 &&
+							!v.ShellWrites {
+							inspectorEmptyText(tk, "无文件改动记录。")
+						}
+					})
 			})
 			// 插件汇报段排在宿主判定段之后,恒标来源(标题已带)。
 			ui.For(func() []bgSectionSnap {
@@ -1387,28 +1729,204 @@ func (br *bgExecBridge) reportView(u *UI) {
 						return nil
 					})
 				})
-			if len(v.UsageCells) > 0 {
-				ui.Text("用量").Style(s.FontSize(fontCaption),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextSecondary
-					}))
-				statGridRetained(tk, v.UsageCells, v.TwoCol, false)
-				if v.UsageFee != "" {
-					ui.Text(v.UsageFee).Style(s.FontSize(fontCaption),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.TextTertiary
-						}))
-				}
-			} else if v.UsageLine != "" {
-				ui.Text(v.UsageLine).Style(s.FontSize(fontCaption),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextTertiary
-					}))
-			}
 		})
 	})
 }
 
+// usageView 是用量段(设计稿):模型名粗体一行,输入/输出/
+// 缓存命中一行,未配单价不估费用明示;执行中本轮成本折叠
+// 行同段(输入/输出/缓存命中+费用口径)。
+func (br *bgExecBridge) usageView(u *UI) {
+	tk := br.Tk
+	ui.Show(func() bool {
+		v := br.Snap.Get()
+		return v != nil && (len(v.UsageCells) > 0 ||
+			v.UsageLine != "" || v.CostMain != "")
+	}, func() {
+		ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
+			s.Justify(s.Start),
+			s.Margin(style.Pad(spaceLG, 0, 0, 0))).Children(func() {
+			inspectorSectionHead(tk, "用量", "")
+			ui.DynamicOn(func() string {
+				v := br.Snap.Get()
+				if v == nil {
+					return ""
+				}
+				return fmt.Sprintf("%+v|%s|%s", v.UsageCells,
+					v.UsageFee, v.UsageLine)
+			}, func(string) {
+				v := br.snap()
+				if v == nil {
+					return
+				}
+				if len(v.UsageCells) > 0 {
+					rkit.Divider(tk)
+					ui.Column().Style(s.Gap(spaceXS),
+						s.Width(s.Fill), s.Justify(s.Start),
+						s.Padding(style.Pad(spaceLG, spaceXS)),
+					).Children(func() {
+						ui.Text(v.UsageCells[0].Value).Style(
+							s.FontSize(13),
+							s.FontWeight(s.Weight(600)),
+							s.LineHeight(1.45),
+							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+								return t.Text
+							}))
+						parts := []string{}
+						for _, cell := range v.UsageCells[1:] {
+							parts = append(parts,
+								cell.Label+" "+cell.Value)
+						}
+						ui.Text(strings.Join(parts, "  ")).Style(
+							s.FontSize(fontCaption),
+							s.LineHeight(1.5),
+							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+								return t.TextSecondary
+							}))
+						if v.UsageFee != "" {
+							ui.Text(v.UsageFee).Style(
+								s.FontSize(fontCaption),
+								s.LineHeight(1.5),
+								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+									return t.TextSecondary
+								}))
+						}
+					})
+				} else if v.UsageLine != "" && v.CostMain == "" {
+					rkit.Divider(tk)
+					ui.Text(v.UsageLine).Style(
+						s.FontSize(fontCaption), s.LineHeight(1.5),
+						s.Padding(style.Pad(spaceLG, spaceXS)),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+							return t.TextSecondary
+						}))
+				}
+			})
+			// 本轮成本(执行中):折叠行,摘要缓存简写,展开
+			// 输入/输出/缓存命中+费用副行。
+			ui.DynamicOn(func() string {
+				v := br.Snap.Get()
+				if v == nil {
+					return ""
+				}
+				return fmt.Sprintf("%s|%s|%s|%v", v.CostMain,
+					v.CostNote, v.CostSummary, v.FoldCost)
+			}, func(string) {
+				v := br.snap()
+				if v == nil || v.CostMain == "" {
+					return
+				}
+				rkit.Divider(tk)
+				runFoldRow(tk, "本轮成本", v.CostSummary, 0,
+					v.FoldCost, "展开本轮成本", func() {
+						u.bgToggle("fold-cost")
+						br.inv()
+					}, func() {
+						ui.Text(v.CostMain).Style(s.FontSize(13),
+							s.LineHeight(1.5),
+							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+								return t.Text
+							}))
+						if v.CostNote != "" {
+							ui.Text(v.CostNote).Style(
+								s.FontSize(fontCaption),
+								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+									return t.TextTertiary
+								}))
+						}
+					})
+			})
+		})
+	})
+}
+
+// processSectionView 是过程段(设计稿):段头+先回复折叠行
+// (摘要=先回复),展开先回复/工具/结论三段摘要时间线+
+// 全量过程时间线(筛选 chips)。560 宽默认展开,320 只留
+// 折叠行,用户切换后认用户。
+func (br *bgExecBridge) processSectionView(u *UI) {
+	tk := br.Tk
+	ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
+		s.Justify(s.Start),
+		s.Margin(style.Pad(spaceLG, 0, 0, 0))).Children(func() {
+		inspectorSectionHead(tk, "过程", "")
+		ui.DynamicOn(func() string {
+			v := br.Snap.Get()
+			if v == nil {
+				return ""
+			}
+			return fmt.Sprintf("%v|%s|%+v", v.ProcessOpen,
+				v.Ack, v.ProcSegs)
+		}, func(string) {
+			v := br.snap()
+			if v == nil {
+				return
+			}
+			summary := v.Ack
+			if summary == "" {
+				summary = fmt.Sprintf("无先回复 · %d 步过程",
+					len(v.Process))
+			}
+			aria := "展开过程"
+			if v.ProcessOpen {
+				aria = "收起过程"
+			}
+			rkit.Divider(tk)
+			runFoldRow(tk, "先回复", summary, 0, v.ProcessOpen,
+				aria, func() {
+					u.bgToggleProcess(v.ProcessOpen)
+					br.inv()
+				}, func() {
+					// 三段摘要时间线:空心点+段名粗体+摘要+
+					// 右端时刻/时长。
+					for _, seg := range v.ProcSegs {
+						seg := seg
+						ui.Row().Style(s.Gap(spaceMD),
+							s.Align(s.Start), s.Width(s.Fill),
+							s.PaddingY(spaceXS)).Children(func() {
+							ui.Box().Style(s.Width(7), s.Height(7),
+								s.Radius(4), s.NoShrink(true),
+								s.Margin(style.Pad(spaceMD, 0, 0, 0)),
+								s.Dynamic(func() s.Attr {
+									t := tk.Get()
+									return s.Of(
+										s.BorderWidth(style.Pad(1)),
+										s.BorderColor(t.TextQuaternary),
+										s.BorderStyle(s.Solid))
+								}))
+							ui.Text(seg.Label).Style(
+								s.FontSize(13),
+								s.FontWeight(s.Weight(600)),
+								s.SingleLine(true), s.NoShrink(true),
+								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+									return t.Text
+								}))
+							ui.Text(seg.Text).Style(
+								s.FontSize(13), s.LineHeight(1.5),
+								s.Grow(1), s.MinWidth(0),
+								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+									return t.TextSecondary
+								}))
+							if seg.Meta != "" {
+								ui.Text(seg.Meta).Style(
+									s.FontSize(fontCaption),
+									s.SingleLine(true),
+									s.NoShrink(true),
+									rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+										return t.TextQuaternary
+									}))
+							}
+						})
+					}
+					rkit.Divider(tk)
+					br.processView(u)
+				})
+		})
+	})
+}
+
+// foldView 是核对/验证折叠行(设计稿 .row):键列+摘要+
+// chevron,展开逐行明细;异常 tone 值前警告图标不藏。
 func (br *bgExecBridge) foldView(u *UI, pick func(*bgExecSnapshot) *bgFoldSnap) {
 	tk := br.Tk
 	ui.DynamicOn(func() string {
@@ -1428,59 +1946,16 @@ func (br *bgExecBridge) foldView(u *UI, pick func(*bgExecSnapshot) *bgFoldSnap) 
 			return
 		}
 		f := pick(v)
-		ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
-			s.Justify(s.Start)).Children(func() {
-			rkit.Divider(tk)
-			label := "展开" + f.Title
-			act := "展开 ›"
-			if f.Open {
-				label = "收起" + f.Title
-				act = "收起 ‹"
-			}
-			rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(func() {
-				if u.reportOpen == nil {
-					u.reportOpen = map[string]bool{}
-				}
-				k := fmt.Sprintf("%d:%s", u.bgTurn, f.Section)
-				u.reportOpen[k] = !u.reportOpen[k]
+		rkit.Divider(tk)
+		label := "展开" + f.Title
+		if f.Open {
+			label = "收起" + f.Title
+		}
+		runFoldRow(tk, f.Title, f.Summary, f.Tone, f.Open,
+			label, func() {
+				u.bgToggle(f.Section)
 				br.inv()
-			}).Style(
-				s.Width(s.Fill), s.PaddingY(spaceXS), s.Gap(spaceMD),
-				s.Direction(s.Horizontal), s.Align(s.Center),
-				s.Cursor(s.CursorPointer),
-				s.Dynamic(func() s.Attr {
-					t := tk.Get()
-					return s.Hover(s.Of(
-						s.Background(t.FillTertiary), s.Radius(6)))
-				}),
-			).Children(func() {
-				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3),
-					s.NoShrink(true), s.Dynamic(func() s.Attr {
-						t := tk.Get()
-						dot := t.TextTertiary
-						switch f.Tone {
-						case reportToneAmber:
-							dot = t.Warning
-						case reportToneError:
-							dot = t.Error
-						}
-						return s.Background(dot)
-					}))
-				ui.Text(f.Title).Style(s.FontSize(13),
-					s.FontWeight(s.Weight(500)), s.NoShrink(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-				ui.Text(f.Summary).Style(s.FontSize(fontCaption),
-					s.SingleLine(true), s.Grow(1), s.MinWidth(0),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextSecondary
-					}))
-				ui.Text(act).Style(s.FontSize(fontCaption),
-					s.NoShrink(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextTertiary
-					}))
-			})
-			if f.Open {
+			}, func() {
 				for _, line := range f.Lines {
 					ui.Text("– "+line).Style(s.FontSize(13),
 						s.LineHeight(1.5),
@@ -1488,12 +1963,12 @@ func (br *bgExecBridge) foldView(u *UI, pick func(*bgExecSnapshot) *bgFoldSnap) 
 							return t.Text
 						}))
 				}
-			}
-		})
+			})
 	})
 }
 
-// rightView 是右栏分段:本轮成本/子任务任务图/子任务,
+// rightView 是运行页后段:子任务任务图/子任务/统一继续
+// (本轮成本已并入用量段 usageView),
 // 段头+发丝分隔;窄窗改单栏折叠行。最近工具/运行记录
 // 已移除。
 // 各段结构用 Show/For 认身份,易变文本(步数/工具/用时/
@@ -1513,35 +1988,6 @@ func (br *bgExecBridge) rightView(u *UI, narrow bool) {
 		}
 		return &bgExecSnapshot{}
 	}
-	// 本轮成本(执行中):输入/输出/缓存命中一行+费用副行。
-	ui.Show(func() bool { return snap().CostMain != "" }, func() {
-		sep()
-		br.sectionShellBound(u, narrow,
-			func() string { return "本轮成本" },
-			func() string { return snap().CostSummary },
-			"fold-cost", func() bool { return snap().FoldCost },
-			"", "", "", nil, nil, nil, func() {
-				ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
-					s.Justify(s.Start)).Children(func() {
-					ui.Text(func() string {
-						return snap().CostMain
-					}).Style(s.FontSize(13), s.SingleLine(true),
-						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-							return t.Text
-						}))
-					ui.Show(func() bool {
-						return snap().CostNote != ""
-					}, func() {
-						ui.Text(func() string {
-							return snap().CostNote
-						}).Style(s.FontSize(fontCaption),
-							rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-								return t.TextTertiary
-							}))
-					})
-				})
-			})
-	})
 	// 子任务任务图 · N:一行式节点,预期/依赖/契约进展开。
 	ui.Show(func() bool { return len(snap().Graph) > 0 }, func() {
 		sep()

@@ -142,7 +142,8 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 	}
 	texts = strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{
-		"运行", "子代理 3", "产出", "能力", "当前轮次详情",
+		"运行", "子代理\n3", "产出\n0", "能力\n0", "执行中",
+		"第 2 轮/共 2 轮",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("运行页签应显示 %q: %v", want, tt.Texts())
@@ -252,7 +253,7 @@ func TestInspectorHeaderAndTabs(t *testing.T) {
 		t.Fatalf("窄窗应抽屉覆盖: %+v", shell)
 	}
 	texts = strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"运行", "子代理 3", "产出", "能力",
+	for _, want := range []string{"运行", "子代理\n3", "产出\n0", "能力\n0",
 		"发消息"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("窄窗应有 %q: %v", want, tt.Texts())
@@ -342,8 +343,8 @@ func TestInspectorBadgeAnomalyAndStatusBarIdle(t *testing.T) {
 func openDetailViaInspector(t *testing.T, tt *hostui.Tester) {
 	t.Helper()
 	texts := strings.Join(tt.Texts(), "\n")
-	if strings.Contains(texts, "当前轮次详情") ||
-		strings.Contains(texts, "历史轮次详情") {
+	if strings.Contains(texts, "检查器抽屉") &&
+		strings.Contains(texts, "选择轮次") {
 		return
 	}
 	if !strings.Contains(texts, "检查器页签") {
@@ -410,18 +411,18 @@ func TestInspectorDetailAnomalyAndEsc(t *testing.T) {
 		t.Fatalf("异常行应直达异常轮详情: open=%v turn=%d",
 			u.inspectorOpen, u.bgTurn)
 	}
-	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "当前轮次详情") ||
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "研究员 · 第 2 轮") ||
 		!strings.Contains(texts, "已中断") ||
 		strings.Contains(texts, "返回运行") {
 		t.Fatalf("一级详情应显异常轮且无返回运行: %q", texts)
 	}
-	// 步进器切历史轮次:标题改历史轮次详情,切回最新恢复。
+	// 步进器切历史轮次:抽屉头上下文与步进器同步,切回恢复。
 	if err := tt.Click("上一轮"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if u.bgTurn != 2 ||
-		!strings.Contains(strings.Join(tt.Texts(), "\n"), "历史轮次详情") {
+		!strings.Contains(strings.Join(tt.Texts(), "\n"), "研究员 · 第 1 轮") {
 		t.Fatalf("步进器应切历史轮: turn=%d texts=%v", u.bgTurn, tt.Texts())
 	}
 	if err := tt.Click("下一轮"); err != nil {
@@ -725,7 +726,7 @@ func TestInspectorDrawer2Shots(t *testing.T) {
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"任务", "2/2", "回顾",
-		"当前轮次详情", "执行中",
+		"执行中", "第 2 轮/共 2 轮",
 		"任务契约", "先回复"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("宽窗设计稿应有 %q: %v", want, tt.Texts())
@@ -742,4 +743,204 @@ func TestInspectorDrawer2Shots(t *testing.T) {
 		t.Fatalf("窄窗覆盖抽屉打开时浮卡应隐藏: %v", tt.Texts())
 	}
 	shotInternal(t, tt, "inspector-drawer2-narrow.png")
+}
+
+// 检查器深化批5守卫(inspector2):页签等宽分段+计数徽标、
+// 运行页状态行/警告条/结论展开完整回复/核对与风险/契约
+// 与改动/用量/过程折叠,320 窄档步进器下行不挤叠、560
+// 宽档过程默认展开三段,浮卡收缩条右对齐自适应宽,深色
+// 四页签同口径。截图经 ADA_CHAT_SHOT_DIR 落盘。
+func TestInspector2RunPageTabsFloat(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	ws := t.TempDir()
+	a := &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "研究员", Workspace: ws, Icon: "bot"}},
+		ActiveID: 1,
+		Sessions: []*app.Session{{
+			ID: 1, BotID: 1, Title: "总结昨日", Kind: app.SessionKindMain,
+			ExecMode: app.ExecModeRobot, Updated: now,
+			Todo: &app.Todo{Title: "修复三页空页", Steps: []app.TodoStep{
+				{Content: "定位空页原因", Status: "completed"},
+				{Content: "新增内容页", Status: "completed"},
+				{Content: "重跑流水线", Status: "completed"},
+			}},
+			Messages: []*app.Message{
+				{ID: 1, Role: app.RoleUser, Text: "总结昨日", At: now},
+				{ID: 2, Role: app.RoleAssistant, At: now,
+					ExecMode: app.ExecModeRobot, Elapsed: 39 * time.Second,
+					Ack: "先确认昨日是哪天，今天是 2026-12-28，因此昨日是 2026-12-27。",
+					Text: "先确认昨日是哪天，今天是 2026-12-28，因此昨日是 2026-12-27。\n\n" +
+						"昨日没有任何可查的记录。\n\n逐项核对：工作台无文件修改，仓库无提交，任务收件箱为空。",
+					Brief: &app.TaskBrief{
+						Goal: "总结昨日",
+						Deliverables: []app.BriefItem{
+							{ID: "D1", Text: "直接答复"}},
+						Acceptance: []app.BriefItem{
+							{ID: "A1", Text: "答复覆盖问题要点"}},
+					},
+					Tools: []*app.ToolCall{
+						{ID: "t1", Name: "run_shell", State: app.ToolDone},
+						{ID: "t2", Name: "read_file", State: app.ToolDone},
+					},
+					Usage: &app.Usage{Model: "deepseek-flash-1214",
+						InputTokens: 1800000, OutputTokens: 2300,
+						CacheRead: 1188000},
+					Report: &app.ExecReport{
+						Conclusion: "昨日没有任何可查的记录。",
+						Checks: []app.BriefCheck{
+							{ID: "D1", Text: "直接答复", Done: true, State: "done"},
+							{ID: "A1", Text: "答复覆盖问题要点", State: "unverified"},
+						},
+						Changes:     []string{"summary.md"},
+						ShellWrites: true,
+						Cost:        "输入 1800000 输出 2300 缓存命中 66% · 未配模型单价",
+					}},
+			},
+		}},
+	}
+	a.Prefs.Onboarded = true
+	u := New(a)
+	u.inspectorDrawerW = 320
+	tt := hostui.NewTester(u.Root(), 1600, 900)
+	tt.Frame()
+	// 浮卡收缩条:自适应宽右对齐(不占满 360 列),任务计数
+	// +回顾入口,默认不展开步骤。
+	strip, ok := tt.Find("展开任务卡")
+	if !ok {
+		t.Fatalf("应有任务浮卡收缩条: %v", tt.Texts())
+	}
+	if strip.W > 220 {
+		t.Fatalf("收缩条应自适应宽而非满列: %+v", strip)
+	}
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "3/3") ||
+		strings.Contains(texts, "定位空页原因") {
+		t.Fatalf("浮卡默认收缩只见计数: %q", texts)
+	}
+	if err := tt.Click("展开任务卡"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	card, ok := tt.Find("收缩任务卡")
+	if !ok || card.W < 320 {
+		t.Fatalf("展开卡应占满列宽约 360: %+v ok=%v", card, ok)
+	}
+	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "定位空页原因") ||
+		!strings.Contains(texts, "修复三页空页 · 3/3") {
+		t.Fatalf("展开卡应见勾选清单与标题计数: %q", texts)
+	}
+	shotInternal(t, tt, "inspector2-float-open.png")
+	if err := tt.Click("收缩任务卡"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	openDetailViaInspector(t, tt)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	// 页签等宽+计数徽标(含 0)。
+	var tabW float32
+	for _, name := range []string{
+		"检查器页签 运行（有异常）", "检查器页签 子代理",
+		"检查器页签 产出", "检查器页签 能力",
+	} {
+		r, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("应有页签 %q: %v", name, tt.Texts())
+		}
+		if tabW == 0 {
+			tabW = r.W
+		} else if r.W < tabW-2 || r.W > tabW+2 {
+			t.Fatalf("页签应等宽: %q w=%v 首枚 w=%v", name, r.W, tabW)
+		}
+	}
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"研究员 · 第 1 轮", "子代理\n0", "产出\n1", "能力\n0",
+		"已完成", "39 秒 · 工具 2 · 产出 1 个文件",
+		"契约核对 1/2 已核对 · 1 项未核对；",
+		"结论", "昨日没有任何可查的记录。", "展开完整回复",
+		"核对与风险", "契约核对", "验证", "风险",
+		"契约与改动", "任务契约", "总结昨日 · D1 直接答复",
+		"改动", "用量", "deepseek-flash-1214",
+		"输入 1.8M", "输出 2.3k", "缓存命中 66%",
+		"未配模型单价，不估费用",
+		"过程", "先回复", "先确认昨日是哪天",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("320 运行页应显示 %q: %q", want, texts)
+		}
+	}
+	// 320 过程默认折叠:全量时间线不在,展开见三段+时间线。
+	if strings.Contains(texts, "全量过程") {
+		t.Fatalf("320 过程应默认折叠: %q", texts)
+	}
+	shotInternal(t, tt, "inspector2-run-320.png")
+	if err := tt.Click("展开过程"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"全量过程", "工具 2 个"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("过程展开应显示 %q: %q", want, texts)
+		}
+	}
+	if err := tt.Click("收起过程"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	// 结论展开完整回复(检查器入口与对话区区分)。
+	if err := tt.Click("检查器展开完整回复"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if texts = strings.Join(tt.Texts(), "\n"); !strings.Contains(
+		texts, "逐项核对：工作台无文件修改") {
+		t.Fatalf("展开完整回复应见全文: %q", texts)
+	}
+	// 560 宽档:过程默认展开三段(用户未切换的新轮次口径
+	// 由快照折算守卫),信息展开不挤叠。
+	u2 := New(a)
+	u2.inspectorDrawerW = 560
+	tt2 := hostui.NewTester(u2.Root(), 1600, 900)
+	tt2.Frame()
+	openDetailViaInspector(t, tt2)
+	tt2.Advance(300 * time.Millisecond)
+	tt2.Frame()
+	if snap := u2.bgExecRetained.snap(); snap == nil ||
+		snap.DrawerW != 560 || !snap.ProcessOpen {
+		t.Fatalf("560 过程应默认展开: %+v", snap)
+	}
+	texts = strings.Join(tt2.Texts(), "\n")
+	for _, want := range []string{"全量过程", "工具 2 个",
+		"39 秒 · 工具 2 · 产出 1 个文件"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("560 运行页应显示 %q: %q", want, texts)
+		}
+	}
+	shotInternal(t, tt2, "inspector2-run-560.png")
+	// 深色四页签同口径:逐页签打开不丢内容。
+	a.Prefs.Theme = "dark"
+	u3 := New(a)
+	u3.inspectorDrawerW = 400
+	tt3 := hostui.NewTester(u3.Root(), 1600, 900)
+	tt3.Frame()
+	openDetailViaInspector(t, tt3)
+	tt3.Advance(300 * time.Millisecond)
+	tt3.Frame()
+	shotInternal(t, tt3, "inspector2-run-dark.png")
+	for _, tab := range []string{
+		"检查器页签 子代理", "检查器页签 产出", "检查器页签 能力",
+	} {
+		if err := tt3.Click(tab); err != nil {
+			t.Fatal(err)
+		}
+		tt3.Advance(200 * time.Millisecond)
+		tt3.Frame()
+		if len(tt3.Texts()) == 0 {
+			t.Fatalf("深色页签 %q 不应空白", tab)
+		}
+		shotInternal(t, tt3, "inspector2-"+tab+".png")
+	}
 }
