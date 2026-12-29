@@ -19,7 +19,7 @@
 
 - `Status`：`ok` / `denied` / `timeout` / `error` / `stopped`（单独停止/取消，批3）；失败仍回给模型。
 - **异步派发（批3）**：`async=true` 时宿主登记活跃运行后立即返回 `status=running` + 句柄
-  （`details.subagent.async/handle`，句柄=工具调用 id），子代理后台运行、父轮可收尾释放会话；
+  （`details.subagent.async/handle`，句柄以工具调用 id 为基底唯一化——调用 id 跨步/跨轮可重复，宿主 steer/stop 认 details.handle 不认卡片 id），子代理后台运行、父轮可收尾释放会话；
   进度快照与完成回送（`final=true` 的最终 details，含结论/用量/transcript）经同一进度事件
   送达，父轮已结束也送。未显式给 `async` 时机器人模式（`ada:session.current().execMode=robot`）
   默认异步、AGENT/读不到模式保守同步；强依赖当轮结果时显式 `async=false`。异步用量不计入

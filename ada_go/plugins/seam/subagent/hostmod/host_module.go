@@ -138,28 +138,31 @@ func hostSubagentRun(ctx context.Context, specJSON string, reg *subagent.Registr
 	if spec.MaxSteps != 0 {
 		req.MaxSteps = spec.MaxSteps
 	}
-	// 句柄=外层工具调用 id(批3):同步/异步都登记活跃运行,
+	// 句柄以工具调用 id 为基底唯一化(批3):模型调用 id
+	// 跨步/跨轮可重复,直接当句柄会撞号丢登记(见
+	// Registry.UniqueHandle)。同步/异步都登记活跃运行,
 	// steer/stop 按句柄(或子会话 id)寻址。同步运行的 cancel
 	// 是本次调用的子 ctx:单独停子代理不连带停父轮,父轮取消
 	// 经 ctx 传播仍停子代理。异步运行的 ctx 脱离父轮
 	// (WithoutCancel):父轮收尾释放会话,子代理后台继续;
 	// 停止只能走 subagent.stop/删会话时宿主逐个停,超时上限
 	// 仍由后端施加,不无限跑。
-	req.HandleID = call.ID
+	handle := reg.UniqueHandle(call.ID)
+	req.HandleID = handle
 	req.Async = spec.Async
 	live := newSubagentLive(time.Now().UTC(), spec.Agent, spec.Description, spec.Model)
 	live.async = spec.Async
-	live.handle = call.ID
+	live.handle = handle
 	others := 0
 	for _, info := range reg.Active(parent.ID()) {
-		if info.HandleID != call.ID {
+		if info.HandleID != handle {
 			others++
 		}
 	}
 	if spec.Async {
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		finish := reg.Track(subagent.ActiveInfo{
-			HandleID: call.ID, ParentSessionID: parent.ID(),
+			HandleID: handle, ParentSessionID: parent.ID(),
 			ChildSessionID: req.ChildSessionID,
 			Agent:          spec.Agent, Description: spec.Description, Async: true,
 		}, cancel)
@@ -188,7 +191,7 @@ func hostSubagentRun(ctx context.Context, specJSON string, reg *subagent.Registr
 		}
 		res := subagent.Result{
 			ChildSessionID: req.ChildSessionID, Status: "running",
-			Async: true, HandleID: call.ID, Note: note,
+			Async: true, HandleID: handle, Note: note,
 			Started: live.started,
 		}
 		body, err := json.Marshal(res)
@@ -202,7 +205,7 @@ func hostSubagentRun(ctx context.Context, specJSON string, reg *subagent.Registr
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	finish := reg.Track(subagent.ActiveInfo{
-		HandleID: call.ID, ParentSessionID: parent.ID(),
+		HandleID: handle, ParentSessionID: parent.ID(),
 		ChildSessionID: req.ChildSessionID,
 		Agent:          spec.Agent, Description: spec.Description,
 	}, cancel)
@@ -211,6 +214,7 @@ func hostSubagentRun(ctx context.Context, specJSON string, reg *subagent.Registr
 		live.apply(runCtx, call, toolsReg, u)
 	}
 	res, runErr := reg.Run(runCtx, "", req)
+	res.HandleID = handle // 同步结果也带句柄,details.handle 供宿主寻址
 	live.close()
 	if runErr != nil {
 		res.Error = runErr.Error()

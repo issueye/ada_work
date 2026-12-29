@@ -506,16 +506,20 @@ func TestJSSubagentAsyncDispatch(t *testing.T) {
 	if res.Status != seamtools.StatusOK || !strings.Contains(res.Content[0].Text, "不要等待") {
 		t.Fatalf("异步应立即回 ok 句柄(details 标 running): %+v", res)
 	}
+	// 句柄以工具调用 id 为基底唯一化(调用 id 跨轮可重复,
+	// 直接当句柄撞号丢登记):details.handle 带唯一后缀,
+	// 宿主认它寻址,不认卡片 id。
 	if !strings.Contains(string(res.Details), `"async":true`) ||
-		!strings.Contains(string(res.Details), `"handle":"call-async"`) {
-		t.Fatalf("details 应标 async+handle: %s", res.Details)
+		!strings.Contains(string(res.Details), `"handle":"call-async#`) {
+		t.Fatalf("details 应标 async+唯一 handle: %s", res.Details)
 	}
 	active := subs.Active(sess.ID())
-	if len(active) != 1 || !active[0].Async || active[0].HandleID != "call-async" {
+	if len(active) != 1 || !active[0].Async || !strings.HasPrefix(active[0].HandleID, "call-async#") {
 		t.Fatalf("活跃注册表不对: %+v", active)
 	}
+	handle := active[0].HandleID
 	// 子会话未建(fake 后端不 BindChild):steer 排入不假送达。
-	delivery, err := subs.Steer("call-async", "", "补充一句")
+	delivery, err := subs.Steer(handle, "", "补充一句")
 	if err != nil || delivery != subagent.SteerQueued {
 		t.Fatalf("排队 steer = %q %v", delivery, err)
 	}
@@ -550,7 +554,7 @@ func TestJSSubagentAsyncDispatch(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, err := subs.Steer("call-async", "", "迟到"); err == nil {
+	if _, err := subs.Steer(handle, "", "迟到"); err == nil {
 		t.Fatal("完成后 steer 应明示失败")
 	}
 }
@@ -626,5 +630,44 @@ func TestJSSubagentExecuteProfile(t *testing.T) {
 	}
 	if res.Status != seamtools.StatusError || !strings.Contains(res.Content[0].Text, "只读档案") {
 		t.Fatalf("无 execute 时写任务应拒绝: %+v", res)
+	}
+}
+
+// 真机 bug 回归:同一工具调用 id 两次异步派发(模型 id 跨轮
+// 重复)必须登记两条活跃运行、句柄互不相同,先结束不注销
+// 后者——旧口径句柄=调用 id 时后者 Track 撞号被丢,steer
+// 报 EINVAL「该子代理不在运行中」而卡片仍显示运行中。
+func TestJSSubagentAsyncSameCallIDTwice(t *testing.T) {
+	release := make(chan struct{})
+	backend := &gatedAsyncBackend{release: release}
+	_, reg, sessions, subs := mountSubagentHelperWith(t, subagentConfig(), backend)
+	sess, err := sessions.Open(context.Background(), "", session.Meta{Title: "sub-async-dup"})
+	kernaltest.NoErr(t, err)
+	ctx := session.WithSession(context.Background(), sess)
+	for i := 0; i < 2; i++ {
+		res, err := reg.Invoke(ctx, seamtools.CallInfo{
+			ID: "call_synth_1", Name: "subagent", SessionID: sess.ID(), TurnID: "t1",
+			Args: json.RawMessage(`{"description":"查 a","prompt":"找 a.go","async":true}`),
+		})
+		if err != nil || res.Status != seamtools.StatusOK {
+			t.Fatalf("第 %d 次异步派发失败: %v %+v", i+1, err, res)
+		}
+	}
+	active := subs.Active(sess.ID())
+	if len(active) != 2 || active[0].HandleID == active[1].HandleID {
+		t.Fatalf("同调用 id 应登记两条且句柄不同: %+v", active)
+	}
+	for _, run := range active {
+		if d, err := subs.Steer(run.HandleID, "", "当前完成情况"); err != nil || d != subagent.SteerQueued {
+			t.Fatalf("steer %s 应排入: %q %v", run.HandleID, d, err)
+		}
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(subs.Active(sess.ID())) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("完成后应注销两条活跃注册表")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

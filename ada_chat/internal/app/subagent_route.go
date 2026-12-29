@@ -89,7 +89,7 @@ type routeSubagent struct {
 	active  bool
 }
 
-func routeSubagentsOf(s *Session) []routeSubagent {
+func (a *App) routeSubagentsOf(s *Session) []routeSubagent {
 	var out []routeSubagent
 	seen := map[string]int{}
 	for _, m := range s.Messages {
@@ -107,12 +107,19 @@ func routeSubagentsOf(s *Session) []routeSubagent {
 				TaskID      string `json:"taskId"`
 			}
 			_ = json.Unmarshal([]byte(c.Args), &args)
+			// 可达性与真实运行对齐:光卡片 running 不算——
+			// 父轮已结束又非异步/Live 的是落盘残留僵尸卡,
+			// steer 已明确未送达的也排除,路由条不把去向
+			// 定给发不通的子代理(改道新一轮/其它活跃)。
+			reachable := c.State == ToolRunning &&
+				(c.LiveSubagent || d.Subagent.Async || m.Streaming) &&
+				!a.steerUnreachable(s.ID, m.ID, c.ID)
 			r := routeSubagent{
 				turn: m.ID, toolID: c.ID, childID: subagentChildID(c),
 				taskID: firstNonEmptyStr(d.Subagent.TaskID, args.TaskID),
 				title:  subagentLabel(c),
 				agent:  firstNonEmptyStr(d.Subagent.Agent, args.Agent),
-				active: c.State == ToolRunning,
+				active: reachable,
 			}
 			key := r.childID
 			if key == "" {
@@ -157,10 +164,14 @@ func (a *App) RouteFor() (RouteDecision, bool) {
 		return RouteDecision{}, false
 	}
 	if a.routeOverride != nil && a.routeOverride.SessionID == s.ID &&
-		a.routeOverride.Draft == text {
+		a.routeOverride.Draft == text &&
+		// 改道选的 steer 目标已明确不可达时改道失效,按
+		// 真实可达性重判,不拿旧选择反复撞发送失败。
+		!(a.routeOverride.Kind == RouteSteer &&
+			a.steerUnreachable(s.ID, a.routeOverride.Turn, a.routeOverride.ToolID)) {
 		return *a.routeOverride, true
 	}
-	subs := routeSubagentsOf(s)
+	subs := a.routeSubagentsOf(s)
 	var active, done []routeSubagent
 	for _, r := range subs {
 		if r.active {
@@ -330,7 +341,7 @@ func (a *App) RouteOptions() []RouteDecision {
 		d.Reason = "改道:插话注入当前轮"
 		out = append(out, d)
 	}
-	subs := routeSubagentsOf(s)
+	subs := a.routeSubagentsOf(s)
 	for _, r := range subs {
 		if !r.active {
 			continue
@@ -379,3 +390,39 @@ func (a *App) SetRouteOverride(d RouteDecision) {
 
 // ClearRouteOverride 清除改道(发送后/切会话)。
 func (a *App) ClearRouteOverride() { a.routeOverride = nil }
+
+// fallbackRouteSend 是 steer/续聊发送失败的兜底(真机 bug:
+// 路由条定给运行中子代理却 EINVAL 不在运行中,点发送只在
+// 卡片留一行截断报错,像没反应):明确未送达时自动回退——
+// 主轮忙改排队、空闲改新一轮,消息真发出不静默吞,toast
+// 明示原因与新去向,待注入上下文让主轮知道没送达子代理、
+// 直接处理并同步该子任务状态;送达不明的失败(超时/连接)
+// 不自动重发防双份,保留草稿+通知明示可改道重发。
+func (a *App) fallbackRouteSend(s *Session, route RouteDecision, text string, err error, what string) {
+	reason := steerFailureReason(err)
+	if !steerDefinitivelyUndelivered(err) {
+		a.BotNotice(s.BotID, what+"未确认送达",
+			reason+"。草稿已保留,可点路由条改道后重发。", "warning")
+		return
+	}
+	a.markSteerUnreachable(s.ID, route.Turn, route.ToolID)
+	target := route.Title
+	if target == "" {
+		target = "子代理"
+	}
+	s.PendingContext = append(s.PendingContext,
+		"【路由回退】用户原本要把下一条发给子代理「"+target+"」,但未送达("+reason+
+			"),已自动改走主会话。请直接处理用户这条消息并同步该子任务当前状态,不要假装已送达子代理,也不要并发直写其子会话。")
+	if a.Busy() || a.sharedTaskRunningFor(s.BotID) {
+		a.Enqueue(text) // 清草稿,本轮结束后发出
+		a.BotNotice(s.BotID, what+"未送达,已改排队",
+			"「"+target+"」"+reason+"。消息已排队,本轮结束后发送。", "warning")
+	} else {
+		a.Draft = ""
+		a.sendText(s, text, nil)
+		a.BotNotice(s.BotID, what+"未送达,已改新一轮",
+			"「"+target+"」"+reason+"。消息已改走主会话新一轮发送。", "warning")
+	}
+	a.ClearRouteOverride()
+	a.persist()
+}

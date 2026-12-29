@@ -45,9 +45,11 @@ type Request struct {
 	// 结论,负数不限。只作防失控兜底,模型不能改,档案/preset 决定。
 	MaxSteps int `json:"maxSteps,omitempty"`
 	Depth    int `json:"depth,omitempty"`
-	// HandleID 是本次运行的句柄(批3):宿主以工具调用 id 充当,
-	// 运行期在 Registry 登记活跃运行,steer/stop 按它寻址;
-	// 空表示不登记(直连 API 且不需要运行中通道)。
+	// HandleID 是本次运行的句柄(批3):宿主以工具调用 id 为
+	// 基底经 Registry.UniqueHandle 唯一化(模型给的调用 id
+	// 跨步/跨轮可重复,不能直接当句柄),运行期在 Registry
+	// 登记活跃运行,steer/stop 按它寻址;空表示不登记
+	// (直连 API 且不需要运行中通道)。
 	HandleID string `json:"handleId,omitempty"`
 	// Async 表示异步派发(批3):宿主立即返回句柄、后台运行,
 	// 完成经进度事件回送;后端本身仍同步执行,异步是宿主
@@ -150,6 +152,9 @@ type Registry struct {
 	// active 是运行中子代理注册表(批3,见 running.go):
 	// handle -> 活跃运行,steer/stop/活跃清单都认它。
 	active map[string]*activeRun
+	// handleSeq 是 UniqueHandle 的序号:句柄唯一性只在本
+	// 进程注册表内成立,重启后旧句柄不冒充运行中。
+	handleSeq int
 }
 
 // NewRegistry 构造空注册表。

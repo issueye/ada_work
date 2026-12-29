@@ -99,6 +99,81 @@ func (a *App) setSteerNote(sessionID int, toolID, note string) {
 	a.subagentSteerNotes[steerNoteKey(sessionID, toolID)] = note
 }
 
+// subagentHandleOf 是卡片的 steer/stop 句柄:优先 details.handle
+// (派发时唯一化,见 Registry.UniqueHandle),旧卡片没有时回退
+// 卡片 id(旧口径句柄=工具调用 id)。拿卡片 id 代替新句柄会
+// 在注册表里找不到运行、报 EINVAL 不在运行中。
+func subagentHandleOf(card *ToolCall) string {
+	if d, ok := subagentDetailsOf(card); ok && strings.TrimSpace(d.Subagent.Handle) != "" {
+		return strings.TrimSpace(d.Subagent.Handle)
+	}
+	if card == nil {
+		return ""
+	}
+	return card.ID
+}
+
+// steerFailureReason 把 RPC 错误链(EINVAL: control-rpc: …:
+// subagent: 该子代理不在运行中…)收成一句人话:取最后一段
+// 业务文案,卡片/toast 不再截断在错误码里看不懂。
+func steerFailureReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := strings.TrimSpace(err.Error())
+	for _, mark := range []string{"subagent: ", "control: ", "control-rpc: "} {
+		if i := strings.LastIndex(msg, mark); i >= 0 {
+			msg = strings.TrimSpace(msg[i+len(mark):])
+			break
+		}
+	}
+	// 残留的错误码前缀(EINVAL: 等)一并剥掉。
+	if i := strings.Index(msg, ": "); i > 0 && i <= 16 &&
+		strings.Trim(msg[:i], "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "" {
+		msg = strings.TrimSpace(msg[i+2:])
+	}
+	if msg == "" {
+		return "发送失败"
+	}
+	return msg
+}
+
+// steerDefinitivelyUndelivered 判定失败是否明确未送达(可安全
+// 自动回退排队/新一轮,不怕重复):注册表无此运行/已结束/
+// 引擎不支持/进程未运行都是定论;超时/连接类错误送达与否
+// 不明,只保留草稿明示,不自动重发防双份。
+func steerDefinitivelyUndelivered(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	for _, mark := range []string{
+		"不在运行中", "已结束", "未登记", "找不到该子代理",
+		"不支持运行中发消息", "不支持单独停止", "机器人进程未运行",
+		"没有 subagent 服务", "不能 steer", "消息未送达",
+		"找不到该子会话", "没有子会话", "不支持子会话续聊",
+		"正在运行", "已在另一处运行",
+	} {
+		if strings.Contains(msg, mark) {
+			return true
+		}
+	}
+	return false
+}
+
+// markSteerUnreachable 记该卡片 steer 明确不可达:路由判定
+// 据此不再把去向定给它(见 subagent_route.go)。
+func (a *App) markSteerUnreachable(sessionID, turn int, toolID string) {
+	if a.subagentSteerUnreachable == nil {
+		a.subagentSteerUnreachable = map[string]bool{}
+	}
+	a.subagentSteerUnreachable[fmt.Sprintf("%d/%d/%s", sessionID, turn, toolID)] = true
+}
+
+func (a *App) steerUnreachable(sessionID, turn int, toolID string) bool {
+	return a != nil && a.subagentSteerUnreachable[fmt.Sprintf("%d/%d/%s", sessionID, turn, toolID)]
+}
+
 // SteerSubagent 给运行中/排队子代理发消息,返回送达状态
 // (delivered/queued)。已结束/找不到/引擎不支持明示报错;
 // 成功时把消息记进卡片 transcript(进度快照随后以子会话
@@ -124,9 +199,12 @@ func (a *App) SteerSubagent(sessionID, turn int, toolID, text string) (string, e
 		return "", errors.New("找不到该子代理所属机器人")
 	}
 	child := subagentChildID(card)
-	delivery, err := eng.SteerSubagent(bot, toolID, child, text)
+	delivery, err := eng.SteerSubagent(bot, subagentHandleOf(card), child, text)
 	if err != nil {
-		a.setSteerNote(sessionID, toolID, "发送失败:"+err.Error())
+		if steerDefinitivelyUndelivered(err) {
+			a.markSteerUnreachable(sessionID, turn, toolID)
+		}
+		a.setSteerNote(sessionID, toolID, "发送失败:"+steerFailureReason(err))
 		return "", err
 	}
 	note := "已送达子会话,下一步读到"
@@ -162,14 +240,15 @@ func (a *App) StopSubagent(sessionID, turn int, toolID string) (bool, error) {
 	if bot == nil {
 		return false, errors.New("找不到该子代理所属机器人")
 	}
-	stopped, err := eng.StopSubagent(bot, toolID, subagentChildID(card))
+	stopped, err := eng.StopSubagent(bot, subagentHandleOf(card), subagentChildID(card))
 	if err != nil {
-		a.setSteerNote(sessionID, toolID, "停止失败:"+err.Error())
+		a.setSteerNote(sessionID, toolID, "停止失败:"+steerFailureReason(err))
 		return false, err
 	}
 	if stopped {
 		a.setSteerNote(sessionID, toolID, "已请求停止,等待收尾")
 	} else {
+		a.markSteerUnreachable(sessionID, turn, toolID)
 		a.setSteerNote(sessionID, toolID, "未找到运行中的该子代理(可能刚结束)")
 	}
 	return stopped, nil

@@ -449,6 +449,7 @@ export function apply(ctx: Ctx, config?: Config): void {
           stageConclusion: String(res.stageConclusion || ""),
           limited: res.limited === true,
           status,
+          handle: String(res.handleId || ""),
           steps: Number(res.steps) || 0,
           toolCalls: Number(res.toolCalls) || 0,
           usage: res.usage || {},

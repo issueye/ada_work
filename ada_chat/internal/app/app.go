@@ -649,6 +649,11 @@ type App struct {
 	// 瞬时不落盘):键 会话id/卡片id,面板/抽屉据此展示
 	// 已送达/已排入/失败,不假成功。
 	subagentSteerNotes map[string]string
+	// subagentSteerUnreachable 记 steer 已明确未送达的卡片
+	// (键 会话id/轮次/卡片id,瞬时):注册表里找不到该运行
+	// (已结束/句柄撞号旧账/进程重启)时路由条不再把去向定
+	// 给它,自动改道其它活跃子代理或新一轮,不反复撞 EINVAL。
+	subagentSteerUnreachable map[string]bool
 	// subagentPlanState 是子代理计划回送状态(瞬时不落盘):
 	// 键 会话id/轮次/卡片id,值 1 已派发等计划/2 计划已回送/
 	// 3 等待上限到已明示。进程重启后旧卡不冒充运行中,计划
@@ -1119,8 +1124,9 @@ func (a *App) Send() {
 	// 批3 路由:生成中/后台子代理运行时按 chip 判定去向。
 	// 去阻塞默认 steer:插话注入当前轮/发给运行中子代理,
 	// 不确定也 steer(chip 明示可改道);只有明说等结果或
-	// 改道选排队才排队。子代理 steer/续聊失败保留草稿并
-	// 明示;插话注入失败明示通知后排队兜底,不丢消息、
+	// 改道选排队才排队。子代理 steer/续聊明确未送达时
+	// 自动回退排队/新一轮+toast 明示,不明失败保留草稿;
+	// 插话注入失败明示通知后排队兜底,不丢消息、
 	// 不冒充已送达当前轮。
 	if len(images) == 0 {
 		if route, show := a.RouteFor(); show {
@@ -1142,7 +1148,10 @@ func (a *App) Send() {
 				return
 			case RouteSteer:
 				if _, err := a.SteerSubagent(s.ID, route.Turn, route.ToolID, text); err != nil {
-					return // 草稿保留,送达状态已明示,用户可改道
+					// 明确未送达自动回退排队/新一轮+toast 明示,
+					// 不明失败保留草稿;绝不静默吞消息。
+					a.fallbackRouteSend(s, route, text, err, "子代理发送")
+					return
 				}
 				a.Draft = ""
 				a.ClearRouteOverride()
@@ -1151,7 +1160,8 @@ func (a *App) Send() {
 			case RouteContinue:
 				if !a.Busy() {
 					if err := a.ContinueSubagent(s.ID, route.Turn, route.ToolID, text); err != nil {
-						a.setSteerNote(s.ID, route.ToolID, "续聊发送失败:"+err.Error())
+						a.setSteerNote(s.ID, route.ToolID, "续聊发送失败:"+steerFailureReason(err))
+						a.fallbackRouteSend(s, route, text, err, "续聊发送")
 						return
 					}
 					a.Draft = ""

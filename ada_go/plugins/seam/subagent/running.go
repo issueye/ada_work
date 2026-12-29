@@ -12,6 +12,7 @@ package subagent
 // 未登记)返回错误,调用方明示失败,不静默丢。
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -48,6 +49,27 @@ type activeRun struct {
 	cancel  func()
 	steer   func(text string) error
 	pending []string
+}
+
+// UniqueHandle 把调用方给的基底(通常是模型工具调用 id)
+// 唯一化成运行句柄:调用 id 只在单次响应内唯一,跨步/跨轮
+// 可重复(上游空 id 时合成 id 更会每轮重演),直接当句柄会
+// 让后派发的运行 Track 撞号被静默丢弃、先结束者注销后它
+// 还在跑却 steer 不到(EINVAL 不在运行中)。序号只增不复用,
+// 句柄随 details.handle 透传给宿主寻址,宿主不许拿卡片 id
+// 代替。base 为空时用 "subagent"。
+func (r *Registry) UniqueHandle(base string) string {
+	base = strings.TrimSpace(base)
+	if base == "" {
+		base = "subagent"
+	}
+	if r == nil {
+		return base
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.handleSeq++
+	return fmt.Sprintf("%s#%d", base, r.handleSeq)
 }
 
 // Track 登记一条活跃运行并返回注销函数(运行结束时调用,
@@ -99,6 +121,13 @@ func (r *Registry) BindChild(handleID, childSessionID string, steer func(text st
 	if run == nil {
 		return nil
 	}
+	// 已绑到别的子会话的条目不许被后到者劫持(旧句柄撞号
+	// 残留):覆盖注入端点会把 steer 送进错误子会话。续派
+	// 同一子会话 child 相同,照常重绑。
+	if run.info.ChildSessionID != "" && childSessionID != "" &&
+		run.info.ChildSessionID != childSessionID {
+		return nil
+	}
 	run.info.ChildSessionID = childSessionID
 	run.info.State = "running"
 	run.steer = steer
@@ -107,17 +136,23 @@ func (r *Registry) BindChild(handleID, childSessionID string, steer func(text st
 	return pending
 }
 
-// findActive 按 handle 优先、子会话 id 兜底找活跃运行。
-// 调用方持锁。
+// findActive 找活跃运行:子会话 id 精确匹配优先(它由后端
+// 建会话时绑定,不会撞号),handle 兜底但已绑子会话与目标
+// 不一致时不认——句柄撞号/卡片 id 代替句柄时宁可明示未
+// 送达,不把消息送进别的子代理。调用方持锁。
 func (r *Registry) findActive(handleID, childSessionID string) *activeRun {
-	if h := strings.TrimSpace(handleID); h != "" {
-		if run := r.active[h]; run != nil {
-			return run
-		}
-	}
-	if c := strings.TrimSpace(childSessionID); c != "" {
+	c := strings.TrimSpace(childSessionID)
+	if c != "" {
 		for _, run := range r.active {
 			if run.info.ChildSessionID == c {
+				return run
+			}
+		}
+	}
+	if h := strings.TrimSpace(handleID); h != "" {
+		if run := r.active[h]; run != nil {
+			if c == "" || run.info.ChildSessionID == "" ||
+				run.info.ChildSessionID == c {
 				return run
 			}
 		}

@@ -86,3 +86,41 @@ func TestRunningRegistrySteerEndpointError(t *testing.T) {
 		t.Fatal("无 cancel 的运行 stop 应报 false,不假成功")
 	}
 }
+
+// 真机 bug 回归:模型工具调用 id 跨步/跨轮可重复,直接当
+// 句柄会撞号——后派发者 Track 被静默丢弃、先结束者注销后
+// 它还在跑却 steer 报 EINVAL 不在运行中。UniqueHandle 必须
+// 每次不同;旧撞号残留时子会话 id 精确匹配优先、BindChild
+// 不劫持已绑条目,消息不送进错误子代理。
+func TestRunningRegistryHandleCollision(t *testing.T) {
+	reg := subagent.NewRegistry()
+	h1, h2 := reg.UniqueHandle("call_synth_1"), reg.UniqueHandle("call_synth_1")
+	if h1 == h2 || h1 == "call_synth_1" {
+		t.Fatalf("UniqueHandle 应唯一化: %q %q", h1, h2)
+	}
+	f1 := reg.Track(subagent.ActiveInfo{HandleID: h1, ParentSessionID: "p"}, nil)
+	f2 := reg.Track(subagent.ActiveInfo{HandleID: h2, ParentSessionID: "p"}, nil)
+	var got1, got2 []string
+	reg.BindChild(h1, "child-1", func(s string) error { got1 = append(got1, s); return nil })
+	reg.BindChild(h2, "child-2", func(s string) error { got2 = append(got2, s); return nil })
+	// 先结束者注销不影响后派发者(原 bug 形态)。
+	f1()
+	if d, err := reg.Steer(h2, "child-2", "当前完成情况"); err != nil || d != subagent.SteerDelivered {
+		t.Fatalf("后派发者 steer 应送达: %q %v", d, err)
+	}
+	if len(got2) != 1 || len(got1) != 0 {
+		t.Fatalf("应只送达 child-2: got1=%v got2=%v", got1, got2)
+	}
+	// 句柄与子会话不一致时不错投:拿 h2+child-1 应明示失败。
+	if _, err := reg.Steer(h2, "child-1", "错投"); err == nil {
+		t.Fatal("handle/child 不一致不应送达")
+	}
+	// BindChild 不劫持已绑别的子会话的条目。
+	if pending := reg.BindChild(h2, "child-9", func(string) error { return nil }); pending != nil {
+		t.Fatalf("劫持绑定应拒绝: %v", pending)
+	}
+	if _, err := reg.Steer(h2, "child-2", "还在"); err != nil {
+		t.Fatalf("原绑定应保持: %v", err)
+	}
+	f2()
+}
