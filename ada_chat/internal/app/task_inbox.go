@@ -99,6 +99,10 @@ type InboxEntry struct {
 	Reported       bool      `json:"reported,omitempty"`
 	ReportedAt     time.Time `json:"reportedAt,omitempty"`
 	Read           bool      `json:"read,omitempty"`
+	// MailboxID 指回统一信箱信封（批 1）：本条目是信封的
+	// 投影视图，汇报/解决/过期/trim 同步迁移信封状态；
+	// 旧数据为空，按 dedupeKey "inbox:"+Key 定位。
+	MailboxID string `json:"mailboxId,omitempty"`
 }
 
 // InboxUnread 返回未读条目数（侧栏徽标）。已汇报不等于
@@ -177,6 +181,9 @@ func (a *App) recordInbox(e InboxEntry) bool {
 	}
 	e.Title = Clip(strings.TrimSpace(e.Title), 120)
 	e.Detail = Clip(strings.TrimSpace(e.Detail), 300)
+	// 先入统一信箱（fsync 受理）再投影条目（批 1）；信箱
+	// 未激活/写失败退化旧路径，不阻断里程碑记录。
+	e.MailboxID = a.mailboxForInboxEntry(&e)
 	entry := e
 	a.Inbox = append(a.Inbox, &entry)
 	a.trimInbox()
@@ -201,6 +208,15 @@ func (a *App) trimInbox() {
 		}
 		if idx < 0 {
 			idx = 0
+		}
+		// 信封同步收尾（批 1）：已汇报的 retire 防重放复活，
+		// 待汇报被挤掉的 dead 背压计数明示，不静默丢。
+		if dropped := a.Inbox[idx]; dropped != nil {
+			if dropped.Reported {
+				a.mailboxDropInbox(dropped, "retire", "收件箱上限 trim")
+			} else {
+				a.mailboxDropInbox(dropped, "dead", "backpressure:收件箱上限 trim")
+			}
 		}
 		a.Inbox = append(a.Inbox[:idx], a.Inbox[idx+1:]...)
 	}
@@ -248,6 +264,8 @@ func inboxPluginIDOf(e *InboxEntry) string {
 func (a *App) resolveInboxKey(key string) {
 	for i, e := range a.Inbox {
 		if e != nil && e.Key == key && !e.Reported {
+			// 已拍板解决：信封 ack+retire，重放不复活过期通知。
+			a.mailboxDropInbox(e, "ack-retire", "已拍板解决")
 			a.Inbox = append(a.Inbox[:i], a.Inbox[i+1:]...)
 			a.persist()
 			return
@@ -322,12 +340,20 @@ func (a *App) FlushInbox() int {
 		main.Preview = Clip(text, 88)
 		main.Updated = now
 		active := main.ID == a.ActiveID
+		var ackIDs []string
 		for _, e := range entries {
 			e.Reported = true
 			e.ReportedAt = now
+			if e.MailboxID != "" {
+				ackIDs = append(ackIDs, e.MailboxID)
+			} else {
+				a.mailboxAckInbox(e, "已合并汇报到主会话")
+			}
 			// 已汇报不等于已读:用户没看到时徽标保留,真看到
 			// (打开主会话/收件箱)才清,见 MarkReportedInboxRead。
 		}
+		// 合并汇报送达主会话 = 信封批量 ack（已读仍是投影态）。
+		a.mailboxTransitionMany(botID, ackIDs, "ack", "已合并汇报到主会话")
 		if !active {
 			main.Unread++
 			level := "info"
@@ -429,6 +455,7 @@ func (a *App) inboxTurnEnded(s *Session, turn int) {
 	for _, e := range a.Inbox {
 		if e != nil && !e.Reported && e.SessionID == s.ID && e.Turn == turn {
 			if e.Kind == InboxDecision {
+				a.mailboxDropInbox(e, "dead", "expired:需拍板随轮次结束过期")
 				changed = true
 				continue // 提问/审批随轮次结束过期
 			}
@@ -436,6 +463,7 @@ func (a *App) inboxTurnEnded(s *Session, turn int) {
 				// 子代理计划是异步回送:派发轮汇报时计划还没
 				// 到、没覆盖它,留待空闲合并成计划更新汇报。
 				e.Reported = true // 本轮汇报已覆盖，不重复通知
+				a.mailboxAckInbox(e, "本轮汇报已覆盖")
 				// 不标已读:用户可能没在看这个会话,徽标留到真看到。
 				changed = true
 			}
@@ -848,6 +876,7 @@ func (a *App) makePluginInboxRoom(pluginID string) error {
 			return fmt.Errorf("inbox.record: 插件 %s 在收件箱已有 %d 条，达到每插件配额 %d（待汇报/未读条目未清），本条未记录",
 				pluginID, count, PluginInboxMaxEntriesPerPlugin)
 		}
+		a.mailboxDropInbox(a.Inbox[idx], "retire", "插件配额腾位")
 		a.Inbox = append(a.Inbox[:idx], a.Inbox[idx+1:]...)
 		count--
 	}

@@ -271,6 +271,11 @@ func (a *App) reconcileState(savedNextID int, wasStreaming map[int]bool, source 
 		}
 	}
 
+	// 统一信箱对账（批 1）：claimed 回收、投影重放、run
+	// 日志子代理终态合成补发、已删会话标 dead。放在 run
+	// 对账之后（卡片/会话物化已定），workbench 重建之前。
+	a.reconcileMailbox(rep, files, savedNextID)
+
 	// workbench 重建：受对账触及的会话 + task 记忆块指针指向的会话。
 	a.reconcileWorkbenches(rep, touched)
 	// 常驻记忆块核对：只读不写，指针失效明示。
@@ -803,11 +808,13 @@ func (a *App) markInboxTurnCovered(s *Session, turn int) bool {
 	for _, e := range a.Inbox {
 		if e != nil && !e.Reported && e.SessionID == s.ID && e.Turn == turn {
 			if e.Kind == InboxDecision {
+				a.mailboxDropInbox(e, "dead", "expired:需拍板随轮次结束过期")
 				changed = true
 				continue
 			}
 			if s.TaskID == 0 {
 				e.Reported = true
+				a.mailboxAckInbox(e, "本轮汇报已覆盖（对账）")
 				// 不标已读:对账时用户还没看到,徽标保留。
 				changed = true
 			}
@@ -824,6 +831,7 @@ func (a *App) expireInboxDecisions(s *Session, turn int) bool {
 	kept := a.Inbox[:0]
 	for _, e := range a.Inbox {
 		if e != nil && !e.Reported && e.SessionID == s.ID && e.Turn == turn && e.Kind == InboxDecision {
+			a.mailboxDropInbox(e, "dead", "expired:需拍板随轮次结束过期")
 			changed = true
 			continue
 		}

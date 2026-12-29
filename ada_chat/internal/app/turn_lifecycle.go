@@ -387,6 +387,9 @@ func (a *App) TakePreamble(sessionID int) string {
 	s.PendingPreamble = ""
 	s.preambleTaken = true
 	if len(s.PendingContext) > 0 {
+		// 信封 claim（批 1）：取走不等于送达，发送成功 ack、
+		// 失败 release，崩溃未 ack 对账回收重投。
+		a.mailboxClaimPendingForTake(s, s.PendingContext)
 		s.PendingContextTaken = append(s.PendingContextTaken, s.PendingContext...)
 		s.PendingContext = nil
 	}
@@ -412,6 +415,7 @@ func (a *App) confirmInjection(s *Session) {
 	}
 	a.memInjectMu.Unlock()
 	if s.preambleTaken {
+		a.mailboxSettleTaken(s, true, "已注入本轮 preamble")
 		s.PendingContextTaken = nil
 	}
 	s.preambleTaken = false
@@ -429,6 +433,7 @@ func (a *App) rollbackInjection(s *Session) {
 	delete(a.memStaged, s.ID)
 	a.memInjectMu.Unlock()
 	if len(s.PendingContextTaken) > 0 {
+		a.mailboxSettleTaken(s, false, "发送失败放回待注入")
 		s.PendingContext = append(s.PendingContextTaken, s.PendingContext...)
 		s.PendingContextTaken = nil
 	}
@@ -602,7 +607,7 @@ func (a *App) TurnFinalizer(s *Session, m *Message, opts turnFinalizeOptions) bo
 	if opts.Outcome == TurnStopped && !compact {
 		// 队列连同「排队中」发送记录一并清:不留假气泡
 		// 冒充还会发送(见 user_sent.go clearQueuedUserSent)。
-		s.clearQueuedUserSent()
+		a.clearQueuedUserSent(s)
 	}
 
 	// 9. 落盘后发 turn-end、唤醒等待者(与 beginTurn 的

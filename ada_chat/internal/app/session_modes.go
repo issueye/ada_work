@@ -182,7 +182,9 @@ func (a *App) normalizeSessionKinds() {
 		}
 		if len(s.PendingContextTaken) > 0 {
 			// 上一进程取走了待注入上下文却没等到发送结局就退出:
-			// 放回队列下一轮重注入,不静默丢。
+			// 放回队列下一轮重注入,不静默丢;claimed 信封一并
+			// release 回 pending（批 1）。
+			a.mailboxReleaseTakenOnRestore(s)
 			s.PendingContext = append(s.PendingContextTaken, s.PendingContext...)
 			s.PendingContextTaken = nil
 		}
@@ -466,7 +468,10 @@ func (a *App) BringSideConclusionToMain(sideID int) (*Session, error) {
 		a.persist()
 		return main, nil
 	}
-	main.PendingContext = append(main.PendingContext, summary)
+	a.appendPendingContext(main, MailboxEnvelope{
+		Kind: MailboxSystemNotice,
+		From: MailboxParty{Kind: "main", BotID: side.BotID, SessionID: side.ID, Label: side.Title},
+	}, summary)
 	main.Messages = append(main.Messages, &Message{
 		ID: a.id(), Role: RoleAssistant, At: a.now(),
 		Text: "已带回旁聊「" + side.Title + "」的结论，下一轮会纳入主线上下文。",

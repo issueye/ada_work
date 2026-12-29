@@ -178,9 +178,14 @@ type RunState struct {
 	CompletedWrites []CompletedWrite
 	SubagentsDone   int
 	SubagentsFailed int
-	Decisions       []string
-	Artifacts       []string
-	Reason          string
+	// SubagentTools 是子代理终态明细（toolId -> done|failed），
+	// SubagentLabels 是其标签：信箱对账据此核对「run 日志有
+	// subagent done 而信箱无对应消息」并合成补发（批 1）。
+	SubagentTools  map[string]string
+	SubagentLabels map[string]string
+	Decisions      []string
+	Artifacts      []string
+	Reason         string
 	// Mode/Compact/Brief 来自 run/start；Report/FinalText/ReportStatus
 	// 来自 run/report 快照；Tombstoned 表示用户已删这一轮（墓碑事件），
 	// 对账不复活。旧日志缺这些字段时为零值，按旧口径退化。
@@ -426,6 +431,20 @@ func applyRunEvent(states map[int]*RunState, ev RunEvent) {
 			} else {
 				st.SubagentsDone++
 			}
+			if ev.ToolID != "" {
+				if st.SubagentTools == nil {
+					st.SubagentTools = map[string]string{}
+					st.SubagentLabels = map[string]string{}
+				}
+				status := ev.Status
+				if status == "" {
+					status = "done"
+				}
+				st.SubagentTools[ev.ToolID] = status
+				if ev.Label != "" {
+					st.SubagentLabels[ev.ToolID] = ev.Label
+				}
+			}
 		}
 		if ev.Status == "failed" {
 			st.ToolsFailed++
@@ -488,6 +507,16 @@ func (a *App) RunStateFor(sessionID, runID int) (*RunState, bool) {
 	cp.CompletedWrites = append([]CompletedWrite(nil), st.CompletedWrites...)
 	cp.Decisions = append([]string(nil), st.Decisions...)
 	cp.Artifacts = append([]string(nil), st.Artifacts...)
+	if st.SubagentTools != nil {
+		cp.SubagentTools = make(map[string]string, len(st.SubagentTools))
+		for k, v := range st.SubagentTools {
+			cp.SubagentTools[k] = v
+		}
+		cp.SubagentLabels = make(map[string]string, len(st.SubagentLabels))
+		for k, v := range st.SubagentLabels {
+			cp.SubagentLabels[k] = v
+		}
+	}
 	cp.Brief = cloneBrief(st.Brief)
 	cp.Report = cloneReport(st.Report)
 	cp.seenTools, cp.toolState, cp.toolWrite = nil, nil, nil

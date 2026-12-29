@@ -414,9 +414,11 @@ func (a *App) fallbackRouteSend(s *Session, route RouteDecision, text string, er
 	if target == "" {
 		target = "子代理"
 	}
-	s.PendingContext = append(s.PendingContext,
-		"【路由回退】用户原本要把下一条发给子代理「"+target+"」,但未送达("+reason+
-			"),已自动改走主会话。请直接处理用户这条消息并同步该子任务当前状态,不要假装已送达子代理,也不要并发直写其子会话。")
+	a.appendPendingContext(s, MailboxEnvelope{
+		Kind:   MailboxSystemNotice,
+		Coords: MailboxCoords{Turn: route.Turn, ToolID: route.ToolID, ChildSessionID: route.ChildSessionID},
+	}, "【路由回退】用户原本要把下一条发给子代理「"+target+"」,但未送达("+reason+
+		"),已自动改走主会话。请直接处理用户这条消息并同步该子任务当前状态,不要假装已送达子代理,也不要并发直写其子会话。")
 	if a.Busy() || a.sharedTaskRunningFor(s.BotID) {
 		a.Enqueue(text) // 清草稿,本轮结束后发出
 		a.BotNotice(s.BotID, what+"未送达,已改排队",

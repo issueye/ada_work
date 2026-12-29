@@ -202,15 +202,21 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 				// 完成条目去重碰撞),失败同样明示不假成功。
 				if sess != nil {
 					label := subagentLabel(card)
+					noteKind, noteText := MailboxSubagentDone,
+						"【用户续聊子代理「"+label+"」结论】\n"+Clip(reply, 2000)+
+							"\n(汇报前对照契约条目/预期产出核对,不要只报已完成。)"
 					if err != nil {
-						sess.PendingContext = append(sess.PendingContext,
-							"【用户续聊子代理「"+label+"」失败】"+Clip(err.Error(), 500)+
-								"\n(向用户明示失败与未完成项,不要报成已续聊完成。)")
-					} else {
-						sess.PendingContext = append(sess.PendingContext,
-							"【用户续聊子代理「"+label+"」结论】\n"+Clip(reply, 2000)+
-								"\n(汇报前对照契约条目/预期产出核对,不要只报已完成。)")
+						noteKind = MailboxSubagentFailed
+						noteText = "【用户续聊子代理「" + label + "」失败】" + Clip(err.Error(), 500) +
+							"\n(向用户明示失败与未完成项,不要报成已续聊完成。)"
 					}
+					a.appendPendingContext(sess, MailboxEnvelope{
+						Kind: noteKind,
+						From: MailboxParty{Kind: "subagent", BotID: sess.BotID, SessionID: sess.ID,
+							Turn: turn, ToolID: toolID, ChildSessionID: child, Label: label},
+						Coords:  MailboxCoords{Turn: turn, ToolID: toolID, ChildSessionID: child},
+						Payload: MailboxPayload{Conclusion: conclusionHead(reply, 280), ReportRef: child},
+					}, noteText)
 					kind, verb, detail := InboxDone, "续聊完成", conclusionHead(reply, 280)
 					if err != nil {
 						kind, verb, detail = InboxFailed, "续聊失败", Clip(err.Error(), 280)
@@ -273,13 +279,19 @@ func (a *App) ContinueSubagent(sessionID, turn int, toolID, text string) error {
 	// 弹窗统一在此记录。引擎同步报错回滚
 	// (上方 return)不落假成功气泡,失败保留草稿/fallback
 	// 口径不变。
-	a.recordUserSent(sess, text, turn,
-		"续聊子代理「"+subagentLabel(card)+"」·已发送")
+	a.recordUserSentKind(sess, text, turn,
+		"续聊子代理「"+subagentLabel(card)+"」·已发送",
+		MailboxContinue, MailboxQueueSubagent, true,
+		MailboxCoords{Turn: turn, ToolID: toolID, ChildSessionID: child})
 	// 主轮感知同步:用户续聊内容进待注入,与 steer 同口径,
 	// 下一轮主轮知道用户已直接纠偏/补充过该子代理。
 	if sess != nil {
-		sess.PendingContext = append(sess.PendingContext,
-			"【用户已续聊子代理「"+subagentLabel(card)+"」】"+Clip(text, 500))
+		a.appendPendingContext(sess, MailboxEnvelope{
+			Kind: MailboxContinue,
+			From: MailboxParty{Kind: "user", BotID: sess.BotID, SessionID: sess.ID,
+				Turn: turn, ToolID: toolID, ChildSessionID: child},
+			Coords: MailboxCoords{Turn: turn, ToolID: toolID, ChildSessionID: child},
+		}, "【用户已续聊子代理「"+subagentLabel(card)+"」】"+Clip(text, 500))
 	}
 	a.persist()
 	// 无回调看门狗:超时按失败收尾,卡片转 failed 可再续聊,

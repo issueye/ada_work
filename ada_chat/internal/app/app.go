@@ -795,6 +795,17 @@ type App struct {
 	runLoaded       map[int]bool
 	runStates       map[int]map[int]*RunState
 	runSeq          map[int]int64
+	// 统一持久信箱（批 1，见 mailbox.go）：mailboxLive 随
+	// restore() 激活，未恢复的 App 不写信箱；mailbox 是按
+	// 机器人懒加载的日志重放状态，mailboxMu 串行化入队/
+	// 迁移/claim；mailboxBoot 是本进程 claim 所有权标识；
+	// mailboxTaken 记每会话已随 preamble claim 的信封 id，
+	// 发送成功 ack、失败 release（见 turn_lifecycle.go）。
+	mailboxMu    sync.Mutex
+	mailboxLive  bool
+	mailboxBoot  string
+	mailbox      map[int]*mailboxBox
+	mailboxTaken map[int][]string
 }
 
 // New 建出一个工作台：偏好从本机配置文件读取，机器人/对话从上一次的状态文件恢复。
@@ -1222,8 +1233,10 @@ func (a *App) Send() {
 				if err := a.InsertContext(s.ID, steer, "插话"); err != nil {
 					a.BotNotice(s.BotID, "插话未送达当前轮",
 						"注入失败("+err.Error()+"),续聊消息已改为排队。", "warning")
-					s.PendingContext = append(s.PendingContext,
-						"【用户想续聊已结束子代理「"+route.Title+"」(子会话 "+route.ChildSessionID+"),主轮运行中已排队】下一轮请续派同一子会话处理排队消息。")
+					a.appendPendingContext(s, MailboxEnvelope{
+						Kind:   MailboxContinue,
+						Coords: MailboxCoords{Turn: route.Turn, ToolID: route.ToolID, ChildSessionID: route.ChildSessionID},
+					}, "【用户想续聊已结束子代理「"+route.Title+"」(子会话 "+route.ChildSessionID+"),主轮运行中已排队】下一轮请续派同一子会话处理排队消息。")
 					a.Enqueue(text)
 				} else {
 					a.recordUserSent(s, text, userSentAnchor(s),
@@ -1247,7 +1260,7 @@ func (a *App) Send() {
 				}
 				return
 			case RouteDirect:
-				s.PendingContext = append(s.PendingContext,
+				a.appendPendingContext(s, MailboxEnvelope{Kind: MailboxSystemNotice},
 					"【路由:简单问答】用户下一条是简单问答,直接回答,不要派子代理。")
 			}
 		}
@@ -1716,7 +1729,7 @@ func (a *App) InjectQueued(index int) error {
 	// 改道成功:气泡保留,去向从「排队中」更新为已注入
 	// 当前轮,锚点跟到当前轮;系统排队无记录空操作。
 	_, _, sentID := s.dequeueAt(index)
-	s.updateUserSentRoute(sentID, userSentAnchor(s), "已注入当前轮")
+	a.updateUserSentRouteAck(s, sentID, userSentAnchor(s), "已注入当前轮")
 	a.persist()
 	return nil
 }
@@ -1728,7 +1741,7 @@ func (a *App) DropQueued(s *Session, index int) bool {
 		return false
 	}
 	_, _, sentID := s.dequeueAt(index)
-	s.removeUserSent(sentID)
+	a.removeUserSentAs(s, sentID, "dead", "withdrawn:用户撤回排队消息")
 	a.persist()
 	return true
 }
@@ -1777,8 +1790,8 @@ func (a *App) drainQueue(s *Session, engine BotEngine) {
 		return
 	}
 	text, tag, sentID := s.dequeueAt(index)
-	// 排空变真 RoleUser 气泡:删「排队中」记录防双份。
-	s.removeUserSent(sentID)
+	// 排空变真 RoleUser 气泡:删「排队中」记录防双份,信封 ack。
+	a.removeUserSentAs(s, sentID, "ack", "已排空发送")
 	a.sendText(s, text, nil)
 	if tag != 0 {
 		// 这条排队消息属于某个「等待唤醒」:它真正开始一轮了,把等待绑定到这一轮。
@@ -2937,6 +2950,7 @@ func (a *App) DecideApproval(id string, allow bool, reason string) error {
 	if allow {
 		verdict = "审批通过"
 	}
+	a.mailboxDecisionAnswer(ap.BotID, ap.Turn, "decision:approval:"+id, verdict)
 	a.recordRunDecision(ap.BotID, ap.Turn, verdict+"："+strings.TrimSpace(ap.Op+" "+ap.Target))
 	a.apply(func() {
 		for i := range a.Approvals {

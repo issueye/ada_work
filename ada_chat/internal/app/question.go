@@ -111,6 +111,11 @@ func (a *App) AnswerQuestion(id string, answers []ItemAnswer) error {
 		return nil
 	}
 	a.resolveInboxKey("decision:ask:" + id)
+	verdict := "已回答提问"
+	if len(answers) == 0 {
+		verdict = "提问已取消"
+	}
+	a.mailboxDecisionAnswer(q.BotID, q.Turn, "decision:ask:"+id, verdict)
 	if len(answers) == 0 {
 		a.recordRunDecision(q.BotID, q.Turn, "提问已取消")
 	} else {

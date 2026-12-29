@@ -224,12 +224,18 @@ func (a *App) SteerSubagent(sessionID, turn int, toolID, text string) (string, e
 	if delivery == "queued" {
 		route = "发给子代理「" + subagentLabel(card) + "」·已排入"
 	}
-	a.recordUserSent(sess, text, turn, route)
+	a.recordUserSentKind(sess, text, turn, route,
+		MailboxSteer, MailboxQueueSubagent, true,
+		MailboxCoords{Turn: turn, ToolID: toolID, ChildSessionID: child})
 	a.appendCardTranscript(card, "user", "【补充/纠正 · "+note+"】\n"+text)
 	// 编排者下一轮也要知道用户纠偏过:进待注入上下文,
 	// 与完成结论同一通道,不另开一轮。
-	sess.PendingContext = append(sess.PendingContext,
-		"【用户已 steer 子代理「"+subagentLabel(card)+"」("+note+")】"+Clip(text, 500))
+	a.appendPendingContext(sess, MailboxEnvelope{
+		Kind: MailboxSteer,
+		From: MailboxParty{Kind: "user", BotID: sess.BotID, SessionID: sess.ID,
+			Turn: turn, ToolID: toolID, ChildSessionID: child},
+		Coords: MailboxCoords{Turn: turn, ToolID: toolID, ChildSessionID: child},
+	}, "【用户已 steer 子代理「"+subagentLabel(card)+"」("+note+")】"+Clip(text, 500))
 	a.persist()
 	return delivery, nil
 }
@@ -259,6 +265,7 @@ func (a *App) StopSubagent(sessionID, turn int, toolID string) (bool, error) {
 		return false, err
 	}
 	if stopped {
+		a.mailboxStop(sess, turn, toolID, subagentChildID(card), subagentLabel(card))
 		a.setSteerNote(sessionID, toolID, "已请求停止,等待收尾")
 	} else {
 		a.markSteerUnreachable(sessionID, turn, toolID)
@@ -396,7 +403,25 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 			note += fmt.Sprintf("\n(用量 输入 %d · 输出 %d token,归子代理不计派发轮)",
 				u.InputTokens, u.OutputTokens)
 		}
-		s.PendingContext = append(s.PendingContext, note)
+		// 完成回送先入信箱再投影待注入（批 1）：dedupe 认
+		// 会话/轮次/卡片，重复终态不重复注入；结论全文正本
+		// 在子会话卡片，信封 Conclusion 只留首句、ReportRef
+		// 指回子会话。
+		noteKind := MailboxSubagentDone
+		if card.State == ToolFailed {
+			noteKind = MailboxSubagentFailed
+		}
+		a.appendPendingContext(s, MailboxEnvelope{
+			Kind: noteKind,
+			From: MailboxParty{Kind: "subagent", BotID: s.BotID, SessionID: s.ID,
+				Turn: m.ID, ToolID: card.ID, ChildSessionID: subagentChildID(card),
+				Label: subagentLabel(card)},
+			Coords: MailboxCoords{Turn: m.ID, TaskID: s.TaskID, ToolID: card.ID,
+				ChildSessionID: subagentChildID(card), BriefRefs: d.Subagent.BriefRefs},
+			DedupeKey: fmt.Sprintf("subagent-note:%d:%d:%s", s.ID, m.ID, card.ID),
+			Payload: MailboxPayload{Conclusion: conclusionHead(summary, 280),
+				ReportRef: subagentChildID(card)},
+		}, note)
 		s.Updated = a.now()
 		if s.ID != a.ActiveID {
 			s.Unread++
@@ -933,7 +958,11 @@ func (a *App) noteSubagentDispatchFailure(s *Session, m *Message, card *ToolCall
 			return
 		}
 	}
-	s.PendingContext = append(s.PendingContext, text)
+	a.appendPendingContext(s, MailboxEnvelope{
+		Kind:      MailboxSystemNotice,
+		Coords:    MailboxCoords{Turn: m.ID, ToolID: card.ID},
+		DedupeKey: fmt.Sprintf("dispatch-fail-note:%d:%d:%s", s.ID, m.ID, card.ID),
+	}, text)
 }
 
 // subagentPlanOf 从进度 details 提取子代理首个计划信号:
@@ -1042,9 +1071,17 @@ func (a *App) maybeReturnSubagentPlan(s *Session, m *Message,
 		Title:  "子代理「" + label + "」计划/方向已回送",
 		Detail: plan,
 	})
-	s.PendingContext = append(s.PendingContext,
-		"【子代理「"+label+"」计划/方向】\n"+plan+
-			"\n(计划已异步回送并记收件箱;下一轮据此向用户同步方向,不要重复派发同一任务,也不要自己执行。)")
+	a.appendPendingContext(s, MailboxEnvelope{
+		Kind: MailboxSubagentPlan,
+		From: MailboxParty{Kind: "subagent", BotID: s.BotID, SessionID: s.ID,
+			Turn: m.ID, ToolID: card.ID, ChildSessionID: subagentChildID(card), Label: label},
+		Coords: MailboxCoords{Turn: m.ID, ToolID: card.ID,
+			ChildSessionID: subagentChildID(card), BriefRefs: d.Subagent.BriefRefs},
+		DedupeKey:   fmt.Sprintf("subagent-plan-note:%d:%d:%s", s.ID, m.ID, card.ID),
+		CoalesceKey: fmt.Sprintf("plan:%d:%s:main", s.ID, card.ID),
+		Payload:     MailboxPayload{Conclusion: Clip(plan, 280), ReportRef: subagentChildID(card)},
+	}, "【子代理「"+label+"」计划/方向】\n"+plan+
+		"\n(计划已异步回送并记收件箱;下一轮据此向用户同步方向,不要重复派发同一任务,也不要自己执行。)")
 	a.FlushInbox()
 }
 
@@ -1101,9 +1138,12 @@ func (a *App) maybeCancelTakenOverSubagents(s *Session, m *Message, call *ToolCa
 					"),可能重复工作,请在任务弹窗手动停止。", "warning")
 		case stopped:
 			a.setSteerNote(s.ID, c.ID, "主轮接管执行,已自动取消该子代理避免重复工作")
-			s.PendingContext = append(s.PendingContext,
-				"【接管清理】主轮已自己执行写工具,同轮子代理「"+label+
-					"」已自动取消,不要再等它的结论,也不要重复派发同一任务。")
+			a.appendPendingContext(s, MailboxEnvelope{
+				Kind:      MailboxStop,
+				Coords:    MailboxCoords{Turn: m.ID, ToolID: c.ID, ChildSessionID: subagentChildID(c)},
+				DedupeKey: fmt.Sprintf("takeover-stop:%d:%d:%s", s.ID, m.ID, c.ID),
+			}, "【接管清理】主轮已自己执行写工具,同轮子代理「"+label+
+				"」已自动取消,不要再等它的结论,也不要重复派发同一任务。")
 		default:
 			a.setSteerNote(s.ID, c.ID, "主轮接管;该子代理未找到运行实例(可能刚结束)")
 		}

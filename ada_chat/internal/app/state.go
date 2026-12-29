@@ -336,6 +336,10 @@ func (a *App) TakeLegacyNotice() string {
 // 之前这里静默返回空工作台:用户重新打包后如果状态文件一时不可读,界面就是空的,
 // 下一条操作还会覆盖掉旧文件。现在优先恢复备份,并把失败写进日志而不是静默。
 func (a *App) restore() {
+	// 统一信箱随 restore 激活（批 1）：本 App 从此拥有投影
+	// 与信箱的对账上下文，新写入先入信箱再投影（见
+	// mailbox.go 激活口径）。对账在 reconcileState 末尾跑。
+	a.mailboxLive = true
 	path, err := statePath()
 	if err != nil {
 		return
