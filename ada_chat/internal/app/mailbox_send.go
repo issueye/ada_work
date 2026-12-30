@@ -913,23 +913,35 @@ func mailboxPendingStatus(env MailboxEnvelope, s *Session) string {
 // （withdrawn，不复活）、气泡一并移除。已消费
 // （claimed/acked/dead）不可撤回返回 false。
 func (a *App) MailboxWithdraw(sessionID int, envID string) bool {
+	_, ok := a.MailboxWithdrawText(sessionID, envID)
+	return ok
+}
+
+// MailboxWithdrawText 同 MailboxWithdraw,并返回被撤回消息
+// 的原文(全文,非队列条截断版),供界面回填草稿,不让用户
+// 重打。原文以发送记录为准,缺失时退信封载荷。
+func (a *App) MailboxWithdrawText(sessionID int, envID string) (string, bool) {
 	s := a.SessionByID(sessionID)
 	if s == nil || envID == "" {
-		return false
+		return "", false
 	}
 	env := a.mailboxEnvelopeByID(s.BotID, envID)
 	if env == nil || env.State != MailboxPending || env.Payload.Proj != "usersent" {
-		return false
+		return "", false
 	}
+	text := env.Payload.Text
 	a.mailboxTransition(s.BotID, envID, "dead", "withdrawn:用户撤回未消费消息")
 	for _, rec := range s.UserSent {
 		if rec.MailboxID == envID {
+			if rec.Text != "" {
+				text = rec.Text
+			}
 			s.removeUserSent(rec.ID)
 			break
 		}
 	}
 	a.persist()
-	return true
+	return text, true
 }
 
 // MailboxRetryDead 重试一条 dead 用户发送：新信封（dead

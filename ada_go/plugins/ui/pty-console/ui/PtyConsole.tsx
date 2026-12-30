@@ -961,7 +961,8 @@ export default function PtyConsole(props: any) {
         </Row>
         <Row class="gap-1.5 items-center">
           <TextInput placeholder="用户名" value={state.sshUser} onChange={(v) => { state.sshUser = v }} class="grow" />
-          <TextInput password placeholder="密码（不保存）" value={state.sshPass} onChange={(v) => { state.sshPass = v }} class="grow" />
+          <Text class="text-[12px] text-tertiary">密码</Text>
+          <TextInput password label="SSH 密码（不保存）" placeholder="密码（不保存）" value={state.sshPass} onChange={(v) => { state.sshPass = v }} class="grow" />
           <PrimaryButton onClick={connectSSH}>连接 SSH</PrimaryButton>
         </Row>
       </Column>

@@ -320,10 +320,16 @@ func (br *chatShellBridge) statusBarRetained(u *UI,
 			s.Padding(style.Pad(0, space2XL)),
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
-				bg := t.WarningBg
-				if v := br.Snap.Get(); v != nil &&
-					v.StatusBar != nil && v.StatusBar.Tone >= 2 {
-					bg = t.ErrorBg
+				// 执行中中性灰底+靛蓝点;暖黄只留待核对,
+				// 红只留异常,不再整行暖黄误读为警告。
+				bg := t.BgContainerSecondary
+				if v := br.Snap.Get(); v != nil && v.StatusBar != nil {
+					switch {
+					case v.StatusBar.Tone >= 2:
+						bg = t.ErrorBg
+					case v.StatusBar.Tone == 1:
+						bg = t.WarningBg
+					}
 				}
 				return s.Of(s.Background(bg),
 					s.BorderWidth(style.Pad(0, 0, 1, 0)),
@@ -335,12 +341,15 @@ func (br *chatShellBridge) statusBarRetained(u *UI,
 				s.NoShrink(true),
 				s.Dynamic(func() s.Attr {
 					t := tk.Get()
-					if v := br.Snap.Get(); v != nil &&
-						v.StatusBar != nil &&
-						v.StatusBar.Tone >= 2 {
-						return s.Background(t.Error)
+					if v := br.Snap.Get(); v != nil && v.StatusBar != nil {
+						switch {
+						case v.StatusBar.Tone >= 2:
+							return s.Background(t.Error)
+						case v.StatusBar.Tone == 1:
+							return s.Background(t.Warning)
+						}
 					}
-					return s.Background(t.Warning)
+					return s.Background(t.Primary)
 				}))
 			ui.Text(func() string {
 				if v := br.Snap.Get(); v != nil &&

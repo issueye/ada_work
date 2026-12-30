@@ -176,8 +176,19 @@ func (br *queueModalBridge) entryRow(u *UI, sessionID int, e app.MailboxQueueEnt
 				})
 			}
 			if e.CanWithdraw {
-				rkit.IconButton(tk, lucide.X(), "撤回排队消息", false, func() {
-					u.App.MailboxWithdraw(sessionID, e.ID)
+				rkit.IconButton(tk, lucide.X(), "撤回排队消息（原文回填输入框）", false, func() {
+					if text, ok := u.App.MailboxWithdrawText(sessionID, e.ID); ok && text != "" {
+						// 原文回填主输入草稿:已有草稿时
+						// 追加不覆盖,两份都不丢。
+						if u.App.Draft == "" {
+							u.App.Draft = text
+						} else {
+							u.App.Draft += "\n" + text
+						}
+						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+							Title: "已撤回，原文已回填输入框", Type: hostui.ToastInfo,
+						})
+					}
 					br.inv()
 				})
 			}

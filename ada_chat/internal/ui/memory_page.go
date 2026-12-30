@@ -25,6 +25,9 @@ func (u *UI) openMemoryPage() { u.openMemoryPageForBot(0) }
 // openMemoryPageForBot 打开记忆页并预选某机器人的记忆块(右键
 // 「记忆块」直达);botID<=0 时按当前会话机器人/第一个默认。
 func (u *UI) openMemoryPageForBot(botID int) {
+	// 记忆页是整页路由:会话三弹窗还开着会盖在页面上,
+	// 点「记忆块 ›」看起来没反应(H1 漏关)。先关弹窗再切页。
+	u.turnDetailUp, u.outputsUp, u.capsUp = false, false, false
 	u.closeHostPages()
 	u.memoryPage = true
 	u.userMenu = false

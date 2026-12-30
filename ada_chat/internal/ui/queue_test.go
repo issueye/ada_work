@@ -80,7 +80,7 @@ func TestSidebarQueueOpensModal(t *testing.T) {
 		t.Fatalf("排队条目应可改道插话: %v", tt.AccessAll())
 	}
 	shot(t, tt, "sidebar-queue-modal.png")
-	if err := tt.Click("撤回排队消息"); err != nil {
+	if err := tt.Click("撤回排队消息（原文回填输入框）"); err != nil {
 		t.Fatalf("撤回排队消息失败: %v", err)
 	}
 	tt.Advance(100 * time.Millisecond)
@@ -91,6 +91,9 @@ func TestSidebarQueueOpensModal(t *testing.T) {
 	}
 	if !tt.HasText("待发送 1 条") {
 		t.Fatalf("移除后弹窗数量应更新: %v", tt.Texts())
+	}
+	if a.Draft != "下一条消息" {
+		t.Fatalf("撤回原文应回填草稿: %q", a.Draft)
 	}
 }
 

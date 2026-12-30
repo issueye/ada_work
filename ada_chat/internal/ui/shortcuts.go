@@ -67,5 +67,10 @@ func (u *UI) overlayOpen() bool {
 		u.collabDeleteUp || u.contextUp || u.cmdPanelUp ||
 		u.logsUp || u.botUp || u.botDeleteUp || u.userMenu ||
 		u.chatMenu || u.logClearConfirm ||
-		u.settingsLeaveConfirm || u.pluginTrayUp
+		u.settingsLeaveConfirm || u.pluginTrayUp ||
+		// 会话三弹窗(轮次详情/产出/能力)与技能自检、删对话
+		// 确认、供应商/模型编辑、版本弹窗此前漏在名单外:
+		// 弹窗开着按全局快捷键会在模态层底下改上下文。
+		u.turnDetailUp || u.outputsUp || u.capsUp || u.skillAuditUp ||
+		u.confirmDel || u.providerEditor || u.modelEditor || u.compDialogUp
 }

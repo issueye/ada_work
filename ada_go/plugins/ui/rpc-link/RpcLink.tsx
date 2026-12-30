@@ -366,7 +366,7 @@ export default function RpcLink(props: any) {
             <Column class="gap-1.5">
               <Text class="text-[13px] font-semibold text-fg">访问令牌</Text>
               <Row class="gap-2 items-center">
-                <Column class="grow basis-0 min-w-0"><TextInput password={!state.showToken} placeholder="访问令牌（手机连接时填同一个）" value={state.token} onChange={(v) => { state.token = v }} /></Column>
+                <Column class="grow basis-0 min-w-0"><TextInput password={!state.showToken} label="访问令牌（手机连接时填同一个）" placeholder="访问令牌（手机连接时填同一个）" value={state.token} onChange={(v) => { state.token = v }} /></Column>
                 <Button onClick={toggleToken}>{state.showToken ? '隐藏' : '显示'}</Button>
               </Row>
               <Text class="text-[12px] leading-[1.5] text-muted">

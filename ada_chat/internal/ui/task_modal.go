@@ -452,6 +452,10 @@ func (u *UI) locateTaskStep(g *taskSubGroup, step taskStepSnap, stepIndex int) {
 		u.taskModalEntryID = 0
 		u.taskModalProcFilter = procFilterAll
 		u.taskModalProcOpen = nil
+		// 切主体清草稿与结论展开:给 A 打了一半的话不能
+		// 串到 B 的发送坐标上(草稿串话止血)。
+		u.taskModalDraft = ""
+		u.taskModalConclusionOpen = false
 		// 目标过程现算:读目标卡片 transcript 折事件。
 		_, _, call := u.subagentCardAt(g.SessionID, g.TurnID, g.CallID)
 		var entries []subagentTranscript
@@ -1156,6 +1160,62 @@ func (br *taskModalBridge) footer(u *UI) {
 		_ = br.Snap.Get()
 		return u.taskModalDraft
 	})
+	// 发送动作按钮与 Enter 共用同一路,不各写一份。
+	sendActive := func() {
+		text := strings.TrimSpace(u.taskModalDraft)
+		if text == "" {
+			return
+		}
+		delivery, err := u.App.SteerSubagent(
+			u.taskModalSessionID, u.taskModalTurn,
+			u.taskModalCallID, text)
+		if err != nil {
+			// 批 4：指令已入信箱标 dead（气泡+队列
+			// 条可重试/改道，通知已明示），清草稿
+			// 不双份，不再叠一层 toast。
+			if errors.Is(err, app.ErrUserSendDead) {
+				u.taskModalDraft = ""
+			} else {
+				br.toastError("发送失败，未送达", err.Error())
+			}
+			br.inv()
+			return
+		}
+		u.taskModalDraft = ""
+		if br.hostCtx != nil {
+			title := "已送达子会话，下一步读到"
+			if delivery == "queued" {
+				title = "已排入信箱，串行送达子代理"
+			} else if delivery == "continued" {
+				title = "子代理已结束，已自动转续聊"
+			}
+			hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+				Title: title, Type: hostui.ToastSuccess,
+			})
+		}
+		br.inv()
+	}
+	sendContinue := func() {
+		text := strings.TrimSpace(u.taskModalDraft)
+		if text == "" {
+			return
+		}
+		if err := u.App.ContinueSubagent(
+			u.taskModalSessionID, u.taskModalTurn,
+			u.taskModalCallID, text); err != nil {
+			// dead 已入信箱明示（气泡+队列条+通知），
+			// 清草稿不双份；其它错误才 toast。
+			if errors.Is(err, app.ErrUserSendDead) {
+				u.taskModalDraft = ""
+			} else {
+				br.toastError("续聊发送失败", err.Error())
+			}
+			br.inv()
+			return
+		}
+		u.taskModalDraft = ""
+		br.inv()
+	}
 	ui.DynamicOn(func() string {
 		v := br.Snap.Get()
 		if v == nil {
@@ -1199,55 +1259,32 @@ func (br *taskModalBridge) footer(u *UI) {
 			ui.Column().Style(s.NoShrink(true), s.Width(s.Fill),
 				s.Padding(style.Pad(spaceLG, space2XL, spaceXL, space2XL)),
 				s.Gap(spaceSM), s.Justify(s.Start)).Children(func() {
-				if v := br.Snap.Peek(); v != nil && v.View.SteerNote != "" {
-					ui.Text(v.View.SteerNote).Style(
+				// SteerNote 走绑定不 Peek 冻结:送达状态
+				// 变化时提示行跟随更新,不重建底部区。
+				ui.Show(func() bool {
+					v := br.Snap.Get()
+					return v != nil && v.View.SteerNote != ""
+				}, func() {
+					ui.Text(func() string {
+						if v := br.Snap.Get(); v != nil {
+							return v.View.SteerNote
+						}
+						return ""
+					}).Style(
 						s.FontSize(fontCaption), s.SingleLine(true),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 							return t.TextSecondary
 						}))
-				}
+				})
 				ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
 					s.Width(s.Fill)).Children(func() {
 					rkit.Button(tk, "打开会话", rkit.BtnOutline, openSession)
 					ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						field.input(tk, "给运行中子代理发消息",
-							"继续发消息给这个子代理…",
-							func(v string) { u.taskModalDraft = v }, br.inv)
+						field.inputSubmit(tk, "给运行中子代理发消息",
+							"继续发消息给这个子代理…（Enter 发送）",
+							func(v string) { u.taskModalDraft = v }, br.inv, sendActive)
 					})
-					rkit.Button(tk, "发送", rkit.BtnPrimary, func() {
-						text := strings.TrimSpace(u.taskModalDraft)
-						if text == "" {
-							return
-						}
-						delivery, err := u.App.SteerSubagent(
-							u.taskModalSessionID, u.taskModalTurn,
-							u.taskModalCallID, text)
-						if err != nil {
-							// 批 4：指令已入信箱标 dead（气泡+队列
-							// 条可重试/改道，通知已明示），清草稿
-							// 不双份，不再叠一层 toast。
-							if errors.Is(err, app.ErrUserSendDead) {
-								u.taskModalDraft = ""
-							} else {
-								br.toastError("发送失败，未送达", err.Error())
-							}
-							br.inv()
-							return
-						}
-						u.taskModalDraft = ""
-						if br.hostCtx != nil {
-							title := "已送达子会话，下一步读到"
-							if delivery == "queued" {
-								title = "已排入信箱，串行送达子代理"
-							} else if delivery == "continued" {
-								title = "子代理已结束，已自动转续聊"
-							}
-							hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-								Title: title, Type: hostui.ToastSuccess,
-							})
-						}
-						br.inv()
-					})
+					rkit.Button(tk, "发送", rkit.BtnPrimary, sendActive)
 					rkit.Button(tk, "停止子代理", rkit.BtnOutline, func() {
 						if _, err := u.App.StopSubagent(
 							u.taskModalSessionID, u.taskModalTurn,
@@ -1264,31 +1301,11 @@ func (br *taskModalBridge) footer(u *UI) {
 				s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
 				rkit.Button(tk, "打开会话", rkit.BtnOutline, openSession)
 				ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-					field.input(tk, "子会话续聊",
-						"继续发消息给这个子代理…",
-						func(v string) { u.taskModalDraft = v }, br.inv)
+					field.inputSubmit(tk, "子会话续聊",
+						"继续发消息给这个子代理…（Enter 发送）",
+						func(v string) { u.taskModalDraft = v }, br.inv, sendContinue)
 				})
-				rkit.Button(tk, "发送", rkit.BtnPrimary, func() {
-					text := strings.TrimSpace(u.taskModalDraft)
-					if text == "" {
-						return
-					}
-					if err := u.App.ContinueSubagent(
-						u.taskModalSessionID, u.taskModalTurn,
-						u.taskModalCallID, text); err != nil {
-						// dead 已入信箱明示（气泡+队列条+通知），
-						// 清草稿不双份；其它错误才 toast。
-						if errors.Is(err, app.ErrUserSendDead) {
-							u.taskModalDraft = ""
-						} else {
-							br.toastError("续聊发送失败", err.Error())
-						}
-						br.inv()
-						return
-					}
-					u.taskModalDraft = ""
-					br.inv()
-				})
+				rkit.Button(tk, "发送", rkit.BtnPrimary, sendContinue)
 			})
 		}
 	})

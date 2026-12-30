@@ -351,7 +351,8 @@ export default function McpCard(props: any) {
                         {(h) => (
                           <Row class="gap-1.5 items-center">
                         <TextInput placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
-                        <TextInput placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
+                        <Text class="text-[12px] text-muted">值</Text>
+                        <TextInput label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
                         <Button onClick={() => { removeEditHeader(h.id) }}>移除</Button>
                       </Row>
                         )}
@@ -404,7 +405,8 @@ export default function McpCard(props: any) {
                   {(h) => (
                     <Row class="gap-1.5 items-center">
                   <TextInput placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
-                  <TextInput placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
+                  <Text class="text-[12px] text-muted">值</Text>
+                  <TextInput label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
                   <Button onClick={() => { removeNewHeader(h.id) }}>移除</Button>
                 </Row>
                   )}

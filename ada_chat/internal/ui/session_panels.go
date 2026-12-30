@@ -322,7 +322,8 @@ func (u *UI) taskHeaderAction(sess *app.Session,
 
 // statusBarSnap 是头部下状态条一行:执行中(活动+已用时+
 // 停止)或最新轮异常(查看异常);空闲为 nil 不占位。
-// Tone 同汇报色调:1 琥珀/2 红。
+// Tone 同汇报色调:0 中性(执行中)/1 琥珀(待核对)/2 红
+// (异常)。执行中不是警告,不走暖黄底。
 type statusBarSnap struct {
 	Text    string
 	Tone    int
@@ -360,7 +361,7 @@ func (u *UI) statusBarSnapshotOf(sess *app.Session,
 		if expanded, ok := app.ExpandedDirectLabel(m); ok {
 			text += " · " + expanded
 		}
-		return &statusBarSnap{Text: text, Tone: reportToneAmber, Running: true}
+		return &statusBarSnap{Text: text, Tone: 0, Running: true}
 	}
 	if tone := turnAnomalyTone(m); tone > 0 {
 		text := "最新轮次待核对"

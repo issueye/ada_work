@@ -641,3 +641,18 @@ func (d *draftField) input(tk *ui.Signal[*theme.Tokens], label, placeholder stri
 		invalidate()
 	})
 }
+
+// inputSubmit 同 input,Enter 触发 onSubmit(发送类单行框)。
+// 提交前先把编辑器现文本写回宿主字段,免得 Enter 抢在
+// OnChange 前读到旧草稿。
+func (d *draftField) inputSubmit(tk *ui.Signal[*theme.Tokens], label, placeholder string, set func(string), invalidate, onSubmit func()) {
+	rkit.InputSubmit(tk, d.draft, label, placeholder, func() {
+		d.written = d.draft.Peek()
+		set(d.written)
+		invalidate()
+	}, func() {
+		d.written = d.draft.Peek()
+		set(d.written)
+		onSubmit()
+	})
+}
