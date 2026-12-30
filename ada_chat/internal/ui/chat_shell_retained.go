@@ -407,7 +407,7 @@ func (br *chatShellBridge) scrollToEndRetained(u *UI, tk *ui.Signal[*theme.Token
 		v := br.Snap.Get()
 		return v != nil && v.ScrollAway
 	}, func() {
-		rkit.FocusRing(ui.ButtonBase()).Label("回到底部").OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label("回到底部").Tooltip("回到底部").OnClick(func() {
 			u.transcriptBridge().scroll.ScrollTo(0, math.MaxFloat32, ui.Smooth)
 			u.scrollAway = false
 			br.inv()

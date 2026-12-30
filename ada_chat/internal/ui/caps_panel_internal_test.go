@@ -244,7 +244,7 @@ func TestCapsPanelPage(t *testing.T) {
 	if got := pluginSwitchOverride(false, false); got != app.OverrideFollow {
 		t.Fatalf("全局关拨关应跟随全局,得 %v", got)
 	}
-	sw, ok := tt.AccessByRole(mygoui.RoleSwitch, "computer_use 只改当前机器人")
+	sw, ok := tt.AccessByRole(mygoui.RoleSwitch, "启用 computer_use（只改当前机器人）")
 	if !ok {
 		t.Fatalf("插件行应有 switch:\n%s", texts)
 	}
@@ -264,7 +264,7 @@ func TestCapsPanelPage(t *testing.T) {
 		t.Fatalf("拨开后不应再标覆盖关:\n%s", texts)
 	}
 	// 拨关写仅此机器人关。
-	sw, ok = tt.AccessByRole(mygoui.RoleSwitch, "computer_use 只改当前机器人")
+	sw, ok = tt.AccessByRole(mygoui.RoleSwitch, "启用 computer_use（只改当前机器人）")
 	if !ok {
 		t.Fatal("拨开后 switch 应还在")
 	}

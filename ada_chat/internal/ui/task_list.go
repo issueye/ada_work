@@ -4,7 +4,7 @@ package ui
 // 侧栏「任务收件箱」升级为「任务」整页——跨机器人任务
 // (子代理派发,同一子会话跨轮合并)与待拍板条目按
 // 运行中/今天/昨天/更早分组,筛选 chips 全部/运行中/
-// 已完成/失败/待拍板;侧栏徽标报运行中计数。里程碑与
+// 已完成/失败/已中断/待拍板;侧栏徽标报运行中计数。里程碑与
 // 通知控制仍在原收件箱弹窗,页头入口进入,不丢功能。
 // 点击任务行开任务弹窗(批2,openTaskRow 单一入口)。
 // 去 AI 味:中性灰阶、单一靛蓝、圆角≤6、零阴影、
@@ -35,10 +35,14 @@ const (
 	taskFilterRunning
 	taskFilterDone
 	taskFilterFailed
+	// taskFilterInterrupted 单列超时/中断:用户主动停止
+	// 或超时不是失败,旧版并入「失败」筛选与计数,与行内
+	// 「已中断/已超时」标签矛盾(UED 批5,M11)。
+	taskFilterInterrupted
 	taskFilterDecision
 )
 
-var taskFilterLabels = []string{"全部", "运行中", "已完成", "失败", "待拍板"}
+var taskFilterLabels = []string{"全部", "运行中", "已完成", "失败", "已中断", "待拍板"}
 
 // taskRow 是一条跨机器人任务的列表投影:子代理派发或
 // 待拍板条目。坐标供点击回调回查,不持指针。
@@ -132,6 +136,8 @@ func (u *UI) collectTaskRows(now time.Time) []taskRow {
 			row.Filter = taskFilterRunning
 		case SubagentDone:
 			row.Filter = taskFilterDone
+		case SubagentTimeout, SubagentStopped:
+			row.Filter = taskFilterInterrupted
 		default:
 			row.Filter = taskFilterFailed
 		}
@@ -424,14 +430,29 @@ func (br *taskPageBridge) header(u *UI) {
 }
 
 // filters 是筛选 chips:选中实心、计数恒显(含 0)。
+// 语义 radiogroup/radio+AccessSelected/Checked 绑定快照,
+// 计数进无障碍名——旧版选中只靠实心底,读屏听不出当前
+// 筛选(UED 批5,M11)。
 func (br *taskPageBridge) filters(u *UI) {
 	tk := br.Tk
-	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+	ui.Row().Label("任务筛选").Role(ui.RoleRadioGroup).
+		FocusGroup(ui.Horizontal).Style(s.Gap(spaceMD), s.Align(s.Center),
 		s.Wrap(true), s.Width(s.Fill)).Children(func() {
 		for filter, label := range taskFilterLabels {
 			filter := filter
+			selected := func() bool {
+				v := br.Snap.Get()
+				return v != nil && v.Filter == filter
+			}
 			rkit.FocusRing(ui.ButtonBase().
-				Label("任务筛选·"+label).
+				Label(func() string {
+					n := 0
+					if v := br.Snap.Get(); v != nil && filter < len(v.Counts) {
+						n = v.Counts[filter]
+					}
+					return "任务筛选·" + label + "·" + strconv.Itoa(n) + " 条"
+				}).Role(ui.RoleRadio).
+				AccessSelected(selected).Checked(selected).
 				OnClick(func() {
 					u.taskFilter = filter
 					br.inv()
@@ -631,7 +652,7 @@ func (br *taskPageBridge) rowView(u *UI, r taskRow) {
 		})
 		ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0),
 			s.Justify(s.Start)).Children(func() {
-			ui.Text(func() string {
+			titleEl := ui.Text(func() string {
 				if row, ok := rowOf(); ok {
 					return row.Title
 				}
@@ -639,6 +660,10 @@ func (br *taskPageBridge) rowView(u *UI, r taskRow) {
 			}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
 				s.SingleLine(true), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+			if r.Title != "" {
+				// 同名任务截断后靠 tooltip 区分全文。
+				titleEl.Tooltip(r.Title)
+			}
 			ui.Text(func() string {
 				if row, ok := rowOf(); ok {
 					return row.Sub

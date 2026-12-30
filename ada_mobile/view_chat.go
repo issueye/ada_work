@@ -127,7 +127,7 @@ func (a *app) chatMessageViewport(st *chatState) {
 					// 语义靠无障碍 Label「回到底部」保留，触控仍 44×44。
 					ui.Box().Style(s.Width(44), s.Height(44),
 						s.Radius(22), s.Background(s.Palette.Surface), s.BorderWidth(1),
-						s.BorderColor(s.Palette.Border), floatingCardShadow,
+						s.BorderColor(s.Palette.Border),
 						s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
 						s.Pressed(s.Background(s.Palette.SurfacePressed))).
 						Role(ui.RoleButton).Label("回到底部").
@@ -155,7 +155,7 @@ func (a *app) chatMessageViewport(st *chatState) {
 func (a *app) floatingMetaSummary(st *chatState, planItems *ui.Memo[[]*chatMessage], usage *ui.Memo[*usageView]) {
 	bar := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 11), s.Gap(7), s.Align(s.Center),
 		s.Radius(14), s.Background(s.Palette.Surface), s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border), floatingCardShadow, s.Cursor(s.CursorPointer),
+		s.BorderColor(s.Palette.Border), s.Cursor(s.CursorPointer),
 		s.Pressed(s.Background(s.Palette.SurfacePressed))).
 		Role(ui.RoleButton).Label("展开计划与用量").
 		OnClick(func() { st.metaExpanded.Set(true) })
@@ -751,7 +751,7 @@ func (a *app) reasoningBlock(m *chatMessage, b *chatBlock) {
 // 轻投影从消息流上「浮」起来；展开步骤过多时内部滚动，不盖住整屏。
 func (a *app) floatingPlanCard(m *chatMessage) {
 	ui.Column().Style(s.Width(s.Fill), s.Radius(14), s.Background(s.Palette.Surface),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border), floatingCardShadow).Children(func() {
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 		head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(0, 11), s.Gap(7), s.Align(s.Center),
 			s.Radius(14), s.Cursor(s.CursorPointer), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 			Role(ui.RoleButton).Label(func() string {
@@ -943,17 +943,15 @@ func formatToolPayload(raw string) string {
 	return buf.String()
 }
 
-var floatingCardShadow = s.Shadow(s.BoxShadow{
-	Y: 4, Blur: 16, Color: s.LightDark(s.RGBA(0, 0, 0, .10), s.RGBA(0, 0, 0, .36)),
-})
+// 浮卡零阴影(UED 批5 跟随桌面口径):分层靠发丝线边框,
+// 不再 floatingCardShadow。
 
 // floatingUsageCard 是当前会话最近一次用量（模型/token/缓存 + 上下文占比）的悬浮摘要，
 // 紧贴输入框上方，随会话最新 usage 事件实时更新，不随历史消息滚动。
 // 点标题行可收起为一行（只剩模型/token/上下文百分比），再点展开进度条。
 func (a *app) floatingUsageCard(st *chatState, usage *ui.Memo[*usageView]) {
 	ui.Column().Style(s.Width(s.Fill), s.Radius(14), s.Padding(0, 11, 8, 11), s.Gap(6),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(borderSubtleInk),
-		floatingCardShadow).Children(func() {
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(borderSubtleInk)).Children(func() {
 		head := ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Gap(8), s.Align(s.Center),
 			s.Radius(14), s.Cursor(s.CursorPointer), s.Pressed(s.Background(s.Palette.SurfacePressed))).
 			Role(ui.RoleButton).Label(func() string {

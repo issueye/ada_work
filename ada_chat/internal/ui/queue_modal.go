@@ -92,146 +92,206 @@ func (u *UI) queueModalDialog(c *hostui.Context) {
 	})
 }
 
+// queueRowItem 是队列行身份:ui.For 只认条目 id 复用行元素。
+// 旧整表 DynamicOn key 含每条状态+全文,任一条状态变化就
+// 整表重建——滚动重置、正在按的按钮被替换吞点击、焦点
+// 丢失(UED 批5,M4)。行内容走快照反应式绑定原地更新,
+// 动作区只按本行可操作标志小范围重建。
+type queueRowItem struct{ ID string }
+
+func (r queueRowItem) Equal(other queueRowItem) bool { return r.ID == other.ID }
+
 func (br *queueModalBridge) view(u *UI) {
 	tk := br.Tk
-	ui.DynamicOn(func() string {
-		v := br.Snap.Get()
-		if v == nil {
-			return ""
-		}
-		key := strconv.Itoa(v.View.Pending) + "/" + strconv.Itoa(v.View.Dead) + "/" + v.ConfirmID
+	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+		s.Grow(1), s.MinHeight(0), s.Height(s.Fill),
+		s.Justify(s.Start)).Children(func() {
+		ui.Text(queueScopeNote).Style(
+			s.FontSize(12), s.LineHeight(1.5),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v == nil || len(v.View.Entries) == 0
+		}, func() {
+			ui.Text("队列已清空，没有待消费条目。发送的消息与子代理完成通知会先进入这里。").Style(
+				s.FontSize(13), s.LineHeight(1.5),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+		})
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(spaceMD), s.Justify(s.Start),
+				s.Width(s.Fill)).Children(func() {
+				ui.For(func() []queueRowItem {
+					v := br.Snap.Get()
+					if v == nil {
+						return nil
+					}
+					rows := make([]queueRowItem, 0, len(v.View.Entries))
+					for _, e := range v.View.Entries {
+						rows = append(rows, queueRowItem{ID: e.ID})
+					}
+					return rows
+				}, func(r queueRowItem) string { return r.ID },
+					func(r queueRowItem) { br.entryRow(u, r.ID) })
+			})
+		})
+	})
+}
+
+// entryOf 按 id 回查最新条目(行复用后捕获值会过期)。
+func (br *queueModalBridge) entryOf(id string) (app.MailboxQueueEntry, int, bool) {
+	if v := br.Snap.Get(); v != nil {
 		for _, e := range v.View.Entries {
-			key += "\x00" + e.ID + "\x00" + e.State + "\x00" + e.Status + "\x00" + e.Text
-		}
-		return key
-	}, func(string) {
-		snap := br.Snap.Peek()
-		if snap == nil {
-			return
-		}
-		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-			s.Grow(1), s.MinHeight(0), s.Height(s.Fill),
-			s.Justify(s.Start)).Children(func() {
-			ui.Text(queueScopeNote).Style(
-				s.FontSize(12), s.LineHeight(1.5),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-			if len(snap.View.Entries) == 0 {
-				ui.Text("队列已清空，没有待消费条目。发送的消息与子代理完成通知会先进入这里。").Style(
-					s.FontSize(13), s.LineHeight(1.5),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-				return
+			if e.ID == id {
+				return e, v.SessionID, true
 			}
-			br.entriesScroll(u, snap)
-		})
-	})
+		}
+	}
+	return app.MailboxQueueEntry{}, 0, false
 }
 
-func (br *queueModalBridge) entriesScroll(u *UI, snap *queueModalSnapshot) {
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Column().Style(s.Gap(spaceMD), s.Justify(s.Start),
-			s.Width(s.Fill)).Children(func() {
-			for _, e := range snap.View.Entries {
-				e := e
-				br.entryRow(u, snap.SessionID, e, snap.ConfirmID == e.ID)
-			}
-		})
-	})
-}
-
-func (br *queueModalBridge) entryRow(u *UI, sessionID int, e app.MailboxQueueEntry, confirm bool) {
+func (br *queueModalBridge) entryRow(u *UI, id string) {
 	tk := br.Tk
 	ui.Column().Style(s.Gap(2), s.Justify(s.Start), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-			ui.Text(e.Category).Style(
+			ui.Text(func() string {
+				e, _, _ := br.entryOf(id)
+				return e.Category
+			}).Style(
 				s.FontSize(12), s.SingleLine(true), s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.PrimaryText }))
-			ui.Text(e.Text).Style(
+			textEl := ui.Text(func() string {
+				e, _, _ := br.entryOf(id)
+				return e.Text
+			}).Style(
 				s.FontSize(12), s.SingleLine(true),
 				s.Grow(1), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+			// 条目正文单行截断:全文进 tooltip,撤回/改道/
+			// 重试前能看全(信封正文不变,构建时取一次)。
+			if e, _, ok := br.entryOf(id); ok && e.Text != "" {
+				textEl.Tooltip(e.Text)
+			}
 		})
 		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Width(s.Fill),
 			s.Wrap(true)).Children(func() {
-			status := e.Status
-			if e.DeadReason != "" && e.State == app.MailboxDead {
-				status += "（" + e.DeadReason + "）"
-			}
-			ui.Text(status).Style(
+			statusEl := ui.Text(func() string {
+				e, _, _ := br.entryOf(id)
+				status := e.Status
+				if e.DeadReason != "" && e.State == app.MailboxDead {
+					status += "（" + e.DeadReason + "）"
+				}
+				return status
+			}).Style(
 				s.FontSize(12), s.SingleLine(true),
 				s.Grow(1), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
-			if e.TaskToolID != "" {
-				rkit.Button(tk, "查看任务", rkit.BtnOutline, func() {
-					// 切换不叠层：先关队列弹窗再开任务弹窗;
-					// 登记返回层,关任务弹窗回队列逐条看。
-					u.pushModalReturn("task-detail", "mailbox-queue", "队列",
-						func() { u.queueModalUp = true })
-					u.queueModalUp = false
-					u.openTaskModal(e.TaskSessionID, e.TaskTurnID, e.TaskToolID)
-					br.inv()
-				})
+			if e, _, ok := br.entryOf(id); ok && e.Status != "" {
+				statusEl.Tooltip(e.Status)
 			}
-			if e.CanInject {
-				rkit.Button(tk, "改道插话", rkit.BtnOutline, func() {
-					if err := u.App.InjectQueued(e.ID); err != nil {
-						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-							Title: "改道插话失败", Description: err.Error(),
-							Type: hostui.ToastError,
-						})
-					}
-					br.inv()
-				})
-			}
-			if e.CanRetry {
-				rkit.Button(tk, "重试", rkit.BtnOutline, func() {
-					if err := u.App.MailboxRetryDead(sessionID, e.ID); err != nil {
-						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-							Title: "重试未送达", Description: err.Error(),
-							Type: hostui.ToastError,
-						})
-					}
-					br.inv()
-				})
-				rkit.Button(tk, "改道主会话", rkit.BtnOutline, func() {
-					if err := u.App.MailboxRerouteDead(sessionID, e.ID, "main"); err != nil {
-						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-							Title: "改道未送达", Description: err.Error(),
-							Type: hostui.ToastError,
-						})
-					}
-					br.inv()
-				})
-			}
-			if e.CanWithdraw && confirm {
-				// 内联确认:撤回不可逆,确认后原文回填草稿。
-				rkit.Button(tk, "确认撤回", rkit.BtnDanger, func() {
-					u.clearInlineConfirm()
-					if text, ok := u.App.MailboxWithdrawText(sessionID, e.ID); ok && text != "" {
-						// 原文回填主输入草稿:已有草稿时
-						// 追加不覆盖,两份都不丢。
-						if u.App.Draft == "" {
-							u.App.Draft = text
-						} else {
-							u.App.Draft += "\n" + text
-						}
-						hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-							Title: "已撤回，原文已回填输入框", Type: hostui.ToastInfo,
-						})
-					}
-					br.inv()
-				})
-				rkit.Button(tk, "取消", rkit.BtnGhost, func() {
-					u.clearInlineConfirm()
-					br.inv()
-				})
-			} else if e.CanWithdraw {
-				rkit.IconButton(tk, lucide.X(), "撤回排队消息（需确认，原文回填输入框）", false, func() {
-					u.armInlineConfirm(withdrawConfirmKey(e.ID))
-					br.inv()
-				})
-			}
+			// 动作区只随本行标志/确认态重建,不连带整表。
+			ui.DynamicOn(func() string {
+				e, _, ok := br.entryOf(id)
+				if !ok {
+					return ""
+				}
+				confirm := false
+				if v := br.Snap.Get(); v != nil {
+					confirm = v.ConfirmID == id
+				}
+				return strconv.FormatBool(e.TaskToolID != "") +
+					strconv.FormatBool(e.CanInject) +
+					strconv.FormatBool(e.CanRetry) +
+					strconv.FormatBool(e.CanWithdraw) +
+					strconv.FormatBool(confirm)
+			}, func(string) {
+				e, sessionID, ok := br.entryOf(id)
+				if !ok {
+					return
+				}
+				confirm := false
+				if v := br.Snap.Peek(); v != nil {
+					confirm = v.ConfirmID == id
+				}
+				br.entryActions(u, sessionID, e, confirm)
+			})
 		})
 	})
+}
+
+func (br *queueModalBridge) entryActions(u *UI, sessionID int, e app.MailboxQueueEntry, confirm bool) {
+	tk := br.Tk
+	{
+		if e.TaskToolID != "" {
+			rkit.Button(tk, "查看任务", rkit.BtnOutline, func() {
+				// 切换不叠层：先关队列弹窗再开任务弹窗;
+				// 登记返回层,关任务弹窗回队列逐条看。
+				u.pushModalReturn("task-detail", "mailbox-queue", "队列",
+					func() { u.queueModalUp = true })
+				u.queueModalUp = false
+				u.openTaskModal(e.TaskSessionID, e.TaskTurnID, e.TaskToolID)
+				br.inv()
+			})
+		}
+		if e.CanInject {
+			rkit.Button(tk, "改道插话", rkit.BtnOutline, func() {
+				if err := u.App.InjectQueued(e.ID); err != nil {
+					hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+						Title: "改道插话失败", Description: err.Error(),
+						Type: hostui.ToastError,
+					})
+				}
+				br.inv()
+			})
+		}
+		if e.CanRetry {
+			rkit.Button(tk, "重试", rkit.BtnOutline, func() {
+				if err := u.App.MailboxRetryDead(sessionID, e.ID); err != nil {
+					hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+						Title: "重试未送达", Description: err.Error(),
+						Type: hostui.ToastError,
+					})
+				}
+				br.inv()
+			})
+			rkit.Button(tk, "改道主会话", rkit.BtnOutline, func() {
+				if err := u.App.MailboxRerouteDead(sessionID, e.ID, "main"); err != nil {
+					hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+						Title: "改道未送达", Description: err.Error(),
+						Type: hostui.ToastError,
+					})
+				}
+				br.inv()
+			})
+		}
+		if e.CanWithdraw && confirm {
+			// 内联确认:撤回不可逆,确认后原文回填草稿。
+			rkit.Button(tk, "确认撤回", rkit.BtnDanger, func() {
+				u.clearInlineConfirm()
+				if text, ok := u.App.MailboxWithdrawText(sessionID, e.ID); ok && text != "" {
+					// 原文回填主输入草稿:已有草稿时
+					// 追加不覆盖,两份都不丢。
+					if u.App.Draft == "" {
+						u.App.Draft = text
+					} else {
+						u.App.Draft += "\n" + text
+					}
+					hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+						Title: "已撤回，原文已回填输入框", Type: hostui.ToastInfo,
+					})
+				}
+				br.inv()
+			})
+			rkit.Button(tk, "取消", rkit.BtnGhost, func() {
+				u.clearInlineConfirm()
+				br.inv()
+			})
+		} else if e.CanWithdraw {
+			rkit.IconButton(tk, lucide.X(), "撤回排队消息（需确认，原文回填输入框）", false, func() {
+				u.armInlineConfirm(withdrawConfirmKey(e.ID))
+				br.inv()
+			})
+		}
+	}
 }
 
 // queueBarTitle 队列摘要：待消费总数+分类计数，排队与

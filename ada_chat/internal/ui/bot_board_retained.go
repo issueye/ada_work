@@ -10,6 +10,7 @@ package ui
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -312,7 +313,17 @@ func (u *UI) boardDetailOf(now time.Time, bs app.BotBoardSession) *boardDetail {
 
 func (br *boardBridge) dot(tone boardDotTone, size float32) {
 	tk := br.Tk
-	ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/2), s.NoShrink(true),
+	// 状态点带文字等价,不只靠色(UED 批5,M9)。
+	label := "状态：空闲"
+	switch tone {
+	case boardDotWarning:
+		label = "状态：需注意"
+	case boardDotPrimary:
+		label = "状态：运行中"
+	case boardDotSuccess:
+		label = "状态：已完成"
+	}
+	ui.Box().Label(label).Tooltip(label).Style(s.Width(size), s.Height(size), s.Radius(size/2), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			switch tone {
@@ -531,7 +542,8 @@ func (br *boardBridge) chips(u *UI) {
 			}
 			return nil
 		}, func(ch boardChip) string { return ch.Key }, func(ch boardChip) {
-			rkit.FocusRing(ui.ButtonBase()).Label(ch.Label).OnClick(func() {
+			rkit.FocusRing(ui.ButtonBase()).Label(ch.Label).Tooltip(ch.Label).
+				AccessSelected(ch.Selected).Checked(ch.Selected).OnClick(func() {
 				if ch.SessionID < 0 {
 					u.boardChipsExpanded = !u.boardChipsExpanded
 				} else {
@@ -585,6 +597,19 @@ type boardDetailHead struct {
 // 任务图节点/子代理/紧凑会话/展开行同列进 ui.For,键稳定
 // 未变行复用——旧整区 DynamicOn 按快照 %#v 重建,运行中
 // 逐秒变化会吞「打开/证据」点击(UI v2 批2)。
+// Equal:详情头/留言行只认身份——头行 Mode 带相对时间、
+// Meta 带 token/计数逐秒变,若按整项等值 ui.For 每 tick
+// 重建头行与留言行,留言输入框被重建丢焦点/光标、头行
+// 按钮点击被吞(UED 批5,M9)。头行内容改读快照绑定原地
+// 更新,留言行只带 SessionID。其余行整项等值,内容变才
+// 重建本行。
+func (item boardBodyItem) Equal(other boardBodyItem) bool {
+	if item.Kind == "detail-head" || item.Kind == "steer" {
+		return item.Key == other.Key && item.Kind == other.Kind
+	}
+	return reflect.DeepEqual(item, other)
+}
+
 type boardBodyItem struct {
 	Key       string
 	Kind      string
@@ -609,10 +634,9 @@ func boardBodyItems(snap *boardSnapshot) []boardBodyItem {
 	}
 	var items []boardBodyItem
 	if d := snap.Detail; d != nil {
-		head := boardDetailHead{
-			SessionID: d.SessionID, Title: d.Title, Mode: d.Mode,
-			Meta: d.Meta, Running: d.Running, SteerOpen: d.SteerOpen,
-		}
+		// 头/留言行项目只带会话坐标,内容读快照绑定
+		// (见 boardBodyItem.Equal)。
+		head := boardDetailHead{SessionID: d.SessionID}
 		items = append(items, boardBodyItem{
 			Key:  "detail:" + strconv.Itoa(d.SessionID),
 			Kind: "detail-head", Detail: head,
@@ -757,38 +781,61 @@ func (br *boardBridge) body(u *UI) {
 // 下一行 meta 合并单行省略。
 func (br *boardBridge) detailHead(u *UI, d boardDetailHead) {
 	tk := br.Tk
+	headOf := func() boardDetailHead {
+		if snap := br.Snap.Get(); snap != nil && snap.Detail != nil {
+			dd := snap.Detail
+			return boardDetailHead{
+				SessionID: dd.SessionID, Title: dd.Title, Mode: dd.Mode,
+				Meta: dd.Meta, Running: dd.Running, SteerOpen: dd.SteerOpen,
+			}
+		}
+		return d
+	}
 	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
 		s.Padding(style.Pad(0, 0, spaceMD, 0))).Children(func() {
 		ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ui.Text(d.Title).Style(s.FontSize(fontTitle), s.FontWeight(s.Weight(600)),
+			titleEl := ui.Text(func() string { return headOf().Title }).Style(s.FontSize(fontTitle), s.FontWeight(s.Weight(600)),
 				s.SingleLine(true), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-			ui.Text(d.Mode).Style(s.FontSize(fontCaption), s.SingleLine(true),
+			if t := headOf().Title; t != "" {
+				titleEl.Tooltip(t)
+			}
+			ui.Text(func() string { return headOf().Mode }).Style(s.FontSize(fontCaption), s.SingleLine(true),
 				s.NoShrink(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			ui.Spacer()
-			if d.Running {
-				label := "留言纠偏"
-				if d.SteerOpen {
-					label = "收起"
-				}
-				rkit.Button(tk, label, rkit.BtnOutline, func() {
-					if u.boardSteerSession == d.SessionID {
-						u.boardSteerSession = 0
-					} else {
-						u.boardSteerSession = d.SessionID
-						u.boardSteerText = ""
+			// 留言钮只随运行/展开态小范围重建,不随逐秒 meta。
+			ui.DynamicOn(func() string {
+				h := headOf()
+				return strconv.FormatBool(h.Running) + strconv.FormatBool(h.SteerOpen)
+			}, func(string) {
+				h := headOf()
+				if h.Running {
+					label := "留言纠偏"
+					if h.SteerOpen {
+						label = "收起"
 					}
-					br.hostCtx.Invalidate()
-				})
-			}
+					rkit.Button(tk, label, rkit.BtnOutline, func() {
+						if u.boardSteerSession == d.SessionID {
+							u.boardSteerSession = 0
+						} else {
+							u.boardSteerSession = d.SessionID
+							u.boardSteerText = ""
+						}
+						br.hostCtx.Invalidate()
+					})
+				}
+			})
 			rkit.Button(tk, "打开会话", rkit.BtnOutline, func() {
 				u.SelectConversation(d.SessionID)
 				br.hostCtx.Invalidate()
 			})
 		})
-		ui.Text(d.Meta).Style(s.FontSize(fontCaption), s.SingleLine(true),
+		metaEl := ui.Text(func() string { return headOf().Meta }).Style(s.FontSize(fontCaption), s.SingleLine(true),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+		if m := headOf().Meta; m != "" {
+			metaEl.Tooltip(m)
+		}
 	})
 }
 
@@ -805,26 +852,31 @@ func (br *boardBridge) subagentRow(u *UI, sub SubagentView) {
 func (br *boardBridge) steerRow(u *UI, d boardDetailHead) {
 	tk := br.Tk
 	draft := ui.NewSignal(u.boardSteerText)
-	ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
-		rkit.Input(tk, draft, "看板留言", "给正在跑的回合留言纠偏…", func() {
-			u.boardSteerText = draft.Peek()
-		})
-		rkit.Button(tk, "注入", rkit.BtnPrimary, func() {
-			text := strings.TrimSpace(u.boardSteerText)
-			if text == "" {
-				return
-			}
-			if err := u.App.InsertContext(d.SessionID, "【看板留言】"+text, "看板"); err != nil {
-				hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-					Title: "注入失败", Description: err.Error(), Type: hostui.ToastError})
-				return
-			}
-			u.boardSteerText = ""
-			u.boardSteerSession = 0
+	submit := func() {
+		text := strings.TrimSpace(u.boardSteerText)
+		if text == "" {
 			hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-				Title: "已注入,下一步生效", Type: hostui.ToastSuccess})
-			br.hostCtx.Invalidate()
-		})
+				Title: "留言为空，未注入", Type: hostui.ToastInfo})
+			return
+		}
+		if err := u.App.InsertContext(d.SessionID, "【看板留言】"+text, "看板"); err != nil {
+			hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+				Title: "注入失败", Description: err.Error(), Type: hostui.ToastError})
+			return
+		}
+		u.boardSteerText = ""
+		u.boardSteerSession = 0
+		hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+			Title: "已注入,下一步生效", Type: hostui.ToastSuccess})
+		br.hostCtx.Invalidate()
+	}
+	ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
+		// Enter 注入与主输入区肌肉记忆一致;行项目只带
+		// SessionID,逐秒刷新不重建本行丢焦点。
+		rkit.InputSubmit(tk, draft, "看板留言", "给正在跑的回合留言纠偏…（Enter 注入）", func() {
+			u.boardSteerText = draft.Peek()
+		}, submit)
+		rkit.Button(tk, "注入", rkit.BtnPrimary, submit)
 	})
 }
 
@@ -992,17 +1044,31 @@ func (br *boardBridge) compactRow(u *UI, row boardCompact) {
 		}),
 	).Children(func() {
 		br.dot(row.Dot, 7)
-		ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0)).Children(func() {
-			ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
-				ui.Text(row.Title).Style(s.FontSize(fontLabel),
-					s.FontWeight(s.Weight(600)), s.SingleLine(true), s.MinWidth(0),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-				ui.Text(row.Summary).Style(s.FontSize(fontCaption),
-					s.SingleLine(true), s.NoShrink(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+		// 标题/摘要/meta 整区可点打开会话,不只右侧「打开」
+		// 钮(UED 批5,M9 死区);截断文本 tooltip 看全文。
+		rkit.FocusRing(ui.ButtonBase()).
+			Label("打开会话 "+row.Title).Tooltip(row.Title).
+			OnClick(func() {
+				u.SelectConversation(row.SessionID)
+				br.hostCtx.Invalidate()
+			}).Style(
+			s.Grow(1), s.MinWidth(0), s.Radius(6),
+			s.Cursor(s.CursorPointer), s.Padding(style.Pad(spaceSM, spaceSM)),
+			s.Dynamic(func() s.Attr {
+				return s.Hover(s.Background(tk.Get().FillTertiary))
+			})).Children(func() {
+			ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill)).Children(func() {
+				ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
+					ui.Text(row.Title).Tooltip(row.Title).Style(s.FontSize(fontLabel),
+						s.FontWeight(s.Weight(600)), s.SingleLine(true), s.MinWidth(0),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
+					ui.Text(row.Summary).Tooltip(row.Summary).Style(s.FontSize(fontCaption),
+						s.SingleLine(true), s.NoShrink(true),
+						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+				})
+				ui.Text(row.Meta).Tooltip(row.Meta).Style(s.FontSize(fontCaption), s.SingleLine(true),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			})
-			ui.Text(row.Meta).Style(s.FontSize(fontCaption), s.SingleLine(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 		})
 		rkit.Button(tk, "打开", rkit.BtnOutline, func() {
 			u.SelectConversation(row.SessionID)

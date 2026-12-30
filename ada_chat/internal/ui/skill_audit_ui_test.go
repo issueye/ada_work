@@ -61,7 +61,7 @@ func TestCapsSkillShowsOriginUsageAndLock(t *testing.T) {
 		t.Fatalf("技能条目应显示来源与使用次数: %v", tt.Texts())
 	}
 	shot(t, tt, "caps-skill-meta.png")
-	if err := tt.Click("锁定后自检不会自动合并或归档"); err != nil {
+	if err := tt.Click("锁定技能 回顾生成的技能（锁定后自检不会自动合并或归档）"); err != nil {
 		t.Fatalf("点锁定失败: %v", err)
 	}
 	tt.Frame()
@@ -69,10 +69,10 @@ func TestCapsSkillShowsOriginUsageAndLock(t *testing.T) {
 	if err != nil || !found || !meta.Locked {
 		t.Fatalf("锁定后边车应为 locked: found=%v meta=%+v err=%v", found, meta, err)
 	}
-	if !tt.HasText("已锁定,点按解锁") {
+	if !tt.HasText("解锁技能 回顾生成的技能（已锁定）") {
 		t.Fatalf("锁定后应出现解锁动作: %v", tt.Texts())
 	}
-	if err := tt.Click("已锁定,点按解锁"); err != nil {
+	if err := tt.Click("解锁技能 回顾生成的技能（已锁定）"); err != nil {
 		t.Fatalf("点解锁失败: %v", err)
 	}
 	tt.Frame()

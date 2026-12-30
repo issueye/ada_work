@@ -7,25 +7,25 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 内容令牌跟随桌面灰阶(UI v2 批4):中性灰阶五档+单一靛蓝强调
-// (#5E6AD2/深色 #828FFF),hover/选中中性灰,四级文字压到 4.5:1,
-// 与桌面 design.baseTokens 同值。头部品牌色带仍取图标宣纸米白/
-// 熊猫墨色——品牌暖纸与圆角/浮卡阴影同属定性大改,待拍板后再动,
-// 本批只以令牌替换低风险对齐内容面。
+// 内容令牌与头部色带跟随桌面灰阶(UED 批5,拍板默认跟随):
+// 中性灰阶五档+单一靛蓝强调(#5E6AD2/深色 #828FFF),hover/
+// 选中中性灰,四级文字压到 4.5:1,与桌面 design.baseTokens
+// 同值。旧暖纸头部(暖砂/深墨褐+图标米白/墨色)已改中性,
+// 如需回退暖纸只还原下方 brandHeader* 六个色值即可。
 const (
-	brandIvory = "#F7F2E8" // 图标背景主色(头部色带深色前景)
-	brandInk   = "#1C1816" // 图标熊猫主墨色(头部色带浅色前景)
+	brandIvory = "#F7F2E8" // 图标背景主色(仅图标资产,头部不再取色)
+	brandInk   = "#1C1816" // 图标熊猫主墨色(仅图标资产,头部不再取色)
 )
 
-// 头部使用品牌色带：浅色为图标米白的同色系暖砂，深色为深墨褐；文字与图标
-// 均来自图标里的墨/纸两色，保证头部与系统状态栏视觉连续。
+// 头部色带:浅色侧栏灰 #F5F5F6/深色抬升面 #202226,文字与
+// 副标题走桌面文字档,hover/pressed 走中性灰阶,边框发丝线。
 var (
-	brandHeaderBg       = s.LightDark(s.Hex("#EFE4D2"), s.Hex("#2A211B"))
-	brandHeaderFg       = s.LightDark(s.Hex(brandInk), s.Hex(brandIvory))
-	brandHeaderSubtitle = s.LightDark(s.Hex("#625142"), s.Hex("#D8C9B3"))
-	brandHeaderHover    = s.LightDark(s.Hex("#E5D6BF"), s.Hex("#3A2C23"))
-	brandHeaderPressed  = s.LightDark(s.Hex("#DBC9AE"), s.Hex("#211915"))
-	brandHeaderBorder   = s.LightDark(s.Hex("#DDCFB8"), s.Hex("#3D3027"))
+	brandHeaderBg       = s.LightDark(s.Hex("#F5F5F6"), s.Hex("#202226"))
+	brandHeaderFg       = s.LightDark(s.Hex("#1B1B1E"), s.Hex("#D7D9DE"))
+	brandHeaderSubtitle = s.LightDark(s.Hex("#62626A"), s.Hex("#A7ABB3"))
+	brandHeaderHover    = s.LightDark(s.Hex("#ECECEE"), s.Hex("#22242A"))
+	brandHeaderPressed  = s.LightDark(s.Hex("#E2E2E6"), s.Hex("#26282E"))
+	brandHeaderBorder   = s.LightDark(s.Hex("#E4E4E7"), s.Hex("#28292E"))
 )
 
 // brandTokens 从 UIArc 的中性骨架派生完整 Token,色值对齐桌面
@@ -33,7 +33,7 @@ var (
 // 面板 #F0F0F2、深色 #16171A/#202226/#26282E,边框发丝线,文字
 // 四级 #64646C(浅,UED 批4 与桌面同压一档)/#9BA0A8(深)对各底面 ≥4.5:1;强调只用靛蓝
 // 小信号(开关/选中点/链接),语义色与桌面 statusSeed 同值。
-// 圆角/阴影仍 UIArc 档位(定性大改待拍板),44px 命中区不变。
+// 圆角仍 UIArc 档位(移动端触控形态,未随桌面 6 收紧),浮卡阴影已去(零阴影口径),44px 命中区不变。
 func brandTokens(dark bool) uiarc.Tokens {
 	t := uiarc.Palette(dark, uiarc.Neutral)
 	if dark {

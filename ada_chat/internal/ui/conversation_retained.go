@@ -177,7 +177,7 @@ func headerActionButtonRetained(tk *ui.Signal[*theme.Tokens],
 // 圆角 6,对话选中态灰底(本页),看板点击进看板页。
 func (br *chatHeaderBridge) headerSegmentRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
-	ui.Row().Style(
+	ui.Row().Label("对话与看板").Role(ui.RoleTabList).Style(
 		s.NoShrink(true), s.Radius(6), s.Padding(2), s.Gap(2),
 		s.Dynamic(func() s.Attr {
 			t := tk.Get()
@@ -192,12 +192,14 @@ func (br *chatHeaderBridge) headerSegmentRetained(u *UI,
 			selected bool
 		}{{"对话", true}, {"看板", false}} {
 			seg := seg
-			rkit.FocusRing(ui.ButtonBase()).Label(seg.label).OnClick(func() {
-				if !seg.selected {
-					u.chatHeaderAction("board")
-					br.inv()
-				}
-			}).Style(
+			rkit.FocusRing(ui.ButtonBase()).Label(seg.label).Tooltip(seg.label).
+				Role(ui.RoleTab).AccessSelected(seg.selected).Checked(seg.selected).
+				OnClick(func() {
+					if !seg.selected {
+						u.chatHeaderAction("board")
+						br.inv()
+					}
+				}).Style(
 				s.MinHeight(28), s.PaddingX(spaceLG), s.Radius(5),
 				s.NoShrink(true), s.Direction(s.Horizontal),
 				s.Align(s.Center), s.Justify(s.Center),

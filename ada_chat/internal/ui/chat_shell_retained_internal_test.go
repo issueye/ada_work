@@ -37,7 +37,7 @@ func TestChatShellRetainedBuildsOnce(t *testing.T) {
 		u.transcriptRetained == nil || u.composerRetained == nil {
 		t.Fatal("对话区桥未创建")
 	}
-	for _, want := range []string{"骨架", "你好", "附件"} {
+	for _, want := range []string{"骨架", "你好", "图片"} {
 		if !tt.HasText(want) {
 			t.Fatalf("骨架应显示 %q: %v", want, tt.Texts())
 		}

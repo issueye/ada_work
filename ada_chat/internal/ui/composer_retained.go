@@ -557,18 +557,19 @@ func (br *composerBridge) composerCardRetained(u *UI,
 	return card
 }
 
-// attachButtonRetained 打开图片选择器;可见文案「附件」与旁边
-// 的「+」指令钮成对,可达性标签明示实际动作「添加图片」。
+// attachButtonRetained 打开图片选择器;可见文案「图片」与
+// 无障碍名「添加图片」一致(旧「附件」只能加图片,语音
+// 控制按可见文案喊不到,UED 批5 L2)。
 func (br *composerBridge) attachButtonRetained(u *UI, tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() bool {
 		v := br.Snap.Get()
 		return v != nil && v.ImgPicking
 	}, func(picking bool) {
-		label, text := "添加图片", "附件"
+		label, text := "添加图片", "图片"
 		if picking {
 			label, text = "选择中…", "选择中…"
 		}
-		rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(func() {
+		rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(label).OnClick(func() {
 			if !u.imgPicking {
 				u.pickAndAttach()
 				br.inv()
@@ -632,7 +633,7 @@ func (br *composerBridge) submitFromDraft(u *UI) {
 
 func (br *composerBridge) sendButtonRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], empty bool, label string) {
-	el := rkit.FocusRing(ui.ButtonBase()).Label(label).Disabled(empty)
+	el := rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(label).Disabled(empty)
 	if !empty {
 		el.OnClick(func() { br.submitFromDraft(u) })
 	}
@@ -665,7 +666,7 @@ func (br *composerBridge) sendButtonRetained(u *UI,
 // 不与插话合并。
 func (br *composerBridge) stopButtonRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], quiet bool) {
-	rkit.FocusRing(ui.ButtonBase()).Label("停止生成").OnClick(func() {
+	rkit.FocusRing(ui.ButtonBase()).Label("停止生成").Tooltip("停止生成").OnClick(func() {
 		if u.App.StopTurn() {
 			hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 				Title: "已停止生成", Type: hostui.ToastInfo,

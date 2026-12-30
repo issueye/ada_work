@@ -137,7 +137,7 @@ func FieldRow(tk *ui.Signal[*theme.Tokens], label, desc string, required bool, c
 	).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(design.SpaceSM)).Children(func() {
 			ui.Row().Style(s.Gap(design.SpaceSM), s.Align(s.Center)).Children(func() {
-				ui.Text(label).Style(s.FontSize(design.FontBody),
+				ui.Text(label).Tooltip(label).Style(s.FontSize(design.FontBody),
 					s.FontWeight(s.Weight(500)), s.SingleLine(true),
 					Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 				if required {

@@ -940,9 +940,9 @@ func (br *capsBridge) itemRow(u *UI, it capItem) {
 			}
 		})
 		if it.SkillID != "" && it.HasMeta {
-			icon, label := lucide.LockOpen(), "锁定后自检不会自动合并或归档"
+			icon, label := lucide.LockOpen(), "锁定技能 "+it.Name+"（锁定后自检不会自动合并或归档）"
 			if it.Locked {
-				icon, label = lucide.Lock(), "已锁定,点按解锁"
+				icon, label = lucide.Lock(), "解锁技能 "+it.Name+"（已锁定）"
 			}
 			rkit.IconButton(tk, icon, label, false, func() {
 				bot := u.botForSession(u.App.Current())
@@ -954,7 +954,7 @@ func (br *capsBridge) itemRow(u *UI, it capItem) {
 			})
 		}
 		if it.HasSwitch {
-			rkit.Switch(tk, it.Name+" 只改当前机器人", true,
+			rkit.Switch(tk, "启用 "+it.Name+"（只改当前机器人）", true,
 				func() bool {
 					// 有效态现读快照:覆盖改完下一帧折算,开关
 					// 跟随;行重建时闭包认插件 id 不认旧拷贝。

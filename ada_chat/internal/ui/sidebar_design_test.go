@@ -143,8 +143,8 @@ func TestComposerContextDedup(t *testing.T) {
 	if ctxCount != 1 {
 		t.Fatalf("上下文只应出现一次,实际 %d: %v", ctxCount, tt.Texts())
 	}
-	if !tt.HasText("附件") {
-		t.Fatalf("附件按钮应保留: %v", tt.Texts())
+	if !tt.HasText("图片") {
+		t.Fatalf("图片按钮应保留: %v", tt.Texts())
 	}
 	if _, ok := tt.Access("指令"); !ok {
 		t.Fatal("+ 指令按钮应保留")

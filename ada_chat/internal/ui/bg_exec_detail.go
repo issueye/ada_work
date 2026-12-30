@@ -374,7 +374,7 @@ func (br *bgExecBridge) stepButton(u *UI, label, glyph string,
 		}
 		return 0
 	}, func(target int) {
-		el := rkit.FocusRing(ui.ButtonBase()).Label(label).Disabled(target == 0)
+		el := rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(label).Disabled(target == 0)
 		if target != 0 {
 			el.OnClick(func() {
 				u.bgSelectTurn(target)
@@ -382,7 +382,7 @@ func (br *bgExecBridge) stepButton(u *UI, label, glyph string,
 			})
 		}
 		el.Style(
-			s.Width(24), s.Height(24), s.NoShrink(true),
+			s.Width(28), s.Height(28), s.NoShrink(true),
 			s.Direction(s.Horizontal), s.Align(s.Center),
 			s.Justify(s.Center), s.Cursor(s.CursorPointer),
 			s.Dynamic(func() s.Attr {
@@ -404,7 +404,7 @@ func (br *bgExecBridge) stepButton(u *UI, label, glyph string,
 func (br *bgExecBridge) turnPickButton(u *UI) {
 	tk := br.Tk
 	open := ui.NewSignal(false)
-	trigger := rkit.FocusRing(ui.ButtonBase()).Label("选择轮次").OnClick(func() {
+	trigger := rkit.FocusRing(ui.ButtonBase()).Label("选择轮次").Tooltip("选择轮次").OnClick(func() {
 		open.Set(!open.Peek())
 	}).Style(
 		s.MinHeight(28), s.PaddingX(spaceLG), s.NoShrink(true),

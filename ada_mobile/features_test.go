@@ -238,7 +238,7 @@ func pixelRGB(img image.Image, x, y int) string {
 }
 
 // TestMobileBrandPaletteDrawerWidthAndSafeArea 覆盖灰阶令牌与抽屉修复：
-// 内容面跟随桌面灰阶+单一靛蓝(UI v2 批4)，头部仍品牌暖纸色带；
+// 内容面与头部跟随桌面灰阶+单一靛蓝(UED 批5 暖纸改中性)；
 // 390 DIP 屏上抽屉不超过 328 DIP，标题等内容整体避开状态栏安全区。
 func TestMobileBrandPaletteDrawerWidthAndSafeArea(t *testing.T) {
 	light := brandTheme(false)
@@ -280,8 +280,8 @@ func TestMobileBrandPaletteDrawerWidthAndSafeArea(t *testing.T) {
 		t.Fatalf("首页品牌头部应位于状态栏安全区内: %+v", headerBtn.Bounds)
 	}
 	img := tt.Image()
-	if got := pixelRGB(img, 4, int(top)+8); got != "#EFE4D2" {
-		t.Fatalf("浅色头部背景应为品牌暖砂 #EFE4D2，实际 %s", got)
+	if got := pixelRGB(img, 4, int(top)+8); got != "#F5F5F6" {
+		t.Fatalf("浅色头部背景应为中性灰 #F5F5F6，实际 %s", got)
 	}
 	if got := pixelRGB(img, 4, 4); got != "#F5F5F6" {
 		t.Fatalf("状态栏下透出的窗口底色应为桌面侧栏灰 #F5F5F6，实际 %s", got)
@@ -324,8 +324,8 @@ func TestMobileBrandPaletteDrawerWidthAndSafeArea(t *testing.T) {
 		tt.Frame()
 	}
 	img = tt.Image()
-	if got := pixelRGB(img, 4, int(top)+8); got != "#2A211B" {
-		t.Fatalf("深色头部背景应为品牌深墨褐 #2A211B，实际 %s", got)
+	if got := pixelRGB(img, 4, int(top)+8); got != "#202226" {
+		t.Fatalf("深色头部背景应为中性抬升面 #202226，实际 %s", got)
 	}
 	if got := pixelRGB(img, 30, 188); got != "#828FFF" {
 		t.Fatalf("深色主按钮应为靛蓝亮档 #828FFF，实际 %s", got)

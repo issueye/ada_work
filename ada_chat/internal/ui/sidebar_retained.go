@@ -802,9 +802,9 @@ func (br *sidebarBridge) createView(u *UI) {
 // 未选次级字、悬停提亮;焦点环走主色描边(边宽常驻 1 不跳版)。
 func (br *sidebarBridge) modeSegment(u *UI, agent bool) {
 	tk := br.Tk
-	label, icon, tip := "机器人", lucide.Bot(), "创建模式：机器人模式"
+	label, icon, tip := "机器人", lucide.Bot(), "机器人模式：先回复、后台执行、最后汇报（创建后定性固定）"
 	if agent {
-		label, icon, tip = "AGENT", lucide.Terminal(), "创建模式：AGENT 模式"
+		label, icon, tip = "AGENT", lucide.Terminal(), "AGENT 模式：在当前对话里直接执行（创建后定性固定）"
 	}
 	seg := rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(tip).Role(ui.RoleRadio)
 	ui.Effect(func() { seg.Checked(br.agentMode() == agent) })
@@ -1617,7 +1617,7 @@ func (br *sidebarBridge) railView(u *UI) {
 					br.railBotButton(u, b)
 				})
 				br.railButton(lucide.Search(), "搜索对话",
-					br.snap() != nil && br.snap().RailSearch, func() {
+					func() bool { v := br.Snap.Get(); return v != nil && v.RailSearch }, func() {
 						u.railSearch = !u.railSearch
 						if u.railSearch {
 							u.focusSearch = true
@@ -1629,12 +1629,12 @@ func (br *sidebarBridge) railView(u *UI) {
 		br.railQueueButton(u)
 		br.railTaskButton(u)
 		br.railButton(lucide.Database(), "记忆",
-			br.snap() != nil && br.snap().MemoryPage, func() {
+			func() bool { v := br.Snap.Get(); return v != nil && v.MemoryPage }, func() {
 				u.openMemoryPage()
 				br.inv()
 			})
 		br.railButton(lucide.Puzzle(), "插件",
-			br.snap() != nil && br.snap().PluginTrayUp, func() {
+			func() bool { v := br.Snap.Get(); return v != nil && v.PluginTrayUp }, func() {
 				u.pluginTrayUp = !u.pluginTrayUp
 				br.inv()
 			})
@@ -1643,8 +1643,10 @@ func (br *sidebarBridge) railView(u *UI) {
 }
 
 // railButton 是图标轨一枚图标键:40×34 命中面,选中/悬停灰底。
-// active 在构建时定,调用方以 DynamicOn/For 重建跟随状态。
-func (br *sidebarBridge) railButton(icon *ui.SVG, label string, active bool, onClick func()) {
+// active 是绑定函数,在 Dynamic 样式内读快照求值——旧版
+// 构建时捕获 bool,窄轨只在宽窄切换时重建,搜索/记忆/
+// 插件选中底过期不跟随(UED 批5,M7)。
+func (br *sidebarBridge) railButton(icon *ui.SVG, label string, active func() bool, onClick func()) {
 	tk := br.Tk
 	rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(label).OnClick(onClick).Style(
 		s.Width(sidebarRailWidth), s.Height(38), s.NoShrink(true),
@@ -1655,7 +1657,7 @@ func (br *sidebarBridge) railButton(icon *ui.SVG, label string, active bool, onC
 			s.Align(s.Center), s.Justify(s.Center),
 			s.Dynamic(func() s.Attr {
 				t := tk.Get()
-				if active {
+				if active != nil && active() {
 					return s.Of(s.Background(design.SelectedSurface(t)),
 						s.TextColor(t.Text))
 				}
@@ -1701,11 +1703,11 @@ func (br *sidebarBridge) railCreateButton(u *UI, label string) {
 // 未选次级色悬停灰底;焦点环主色描边(边宽常驻不跳版)。
 func (br *sidebarBridge) railModeButton(u *UI, agent bool) {
 	tk := br.Tk
-	label, icon := "创建模式：机器人", lucide.Bot()
+	label, icon, tip := "创建模式：机器人", lucide.Bot(), "机器人模式：先回复、后台执行、最后汇报（创建后定性固定）"
 	if agent {
-		label, icon = "创建模式：AGENT", lucide.Terminal()
+		label, icon, tip = "创建模式：AGENT", lucide.Terminal(), "AGENT 模式：在当前对话里直接执行（创建后定性固定）"
 	}
-	btn := rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(label).Role(ui.RoleRadio)
+	btn := rkit.FocusRing(ui.ButtonBase()).Label(label).Tooltip(tip).Role(ui.RoleRadio)
 	ui.Effect(func() { btn.Checked(br.agentMode() == agent) })
 	btn.OnClick(func() { br.setCreateMode(u, agent) })
 	btn.OnKey(func(ev ui.KeyEvent) bool {

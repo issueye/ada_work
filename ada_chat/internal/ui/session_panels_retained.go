@@ -299,49 +299,69 @@ func outputEmptyBlock(tk *ui.Signal[*theme.Tokens], title, body, next string) {
 	})
 }
 
+// outputRowItem 是产出行身份:ui.For 按组+路径复用行元素,
+// 仅本文件存在性/大小/修改时间或窄档变化时重建本行——
+// 旧整段 DynamicOn 任一文件变化整段重建,滚动重置、已展开
+// ··· 菜单被关、焦点丢失,且 key 不含大小/时间致说明行
+// 不更新(UED 批5,M5)。
+type outputRowItem struct {
+	Key    string
+	File   outputFileSnap
+	Narrow bool
+}
+
+func (r outputRowItem) Equal(other outputRowItem) bool {
+	return r.Key == other.Key && r.Narrow == other.Narrow &&
+		r.File.Exists == other.File.Exists &&
+		r.File.Size == other.File.Size &&
+		r.File.ModTime.Equal(other.File.ModTime) &&
+		r.File.Turn == other.File.Turn
+}
+
+func outputRowItems(prefix string, files []outputFileSnap, narrow bool) []outputRowItem {
+	rows := make([]outputRowItem, 0, len(files))
+	for _, f := range files {
+		key := prefix + f.Path
+		if f.Path == "" {
+			key = prefix + f.Raw
+		}
+		rows = append(rows, outputRowItem{Key: key, File: f, Narrow: narrow})
+	}
+	return rows
+}
+
 func (br *sessionPanelBridge) outputFilesSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
-	ui.DynamicOn(func() string {
-		v := br.snapTracked()
-		key := fmt.Sprintf("%d|%d|%s|%s|%s|%v|",
-			v.OutputTurn, len(v.TurnOutputs),
-			v.OutputEmptyBody, v.OutputEmptyNext, v.OutputBotName,
-			v.Narrow)
-		for _, f := range v.Outputs {
-			key += f.Path + "\x00" + f.Raw + "\x00" +
-				strconv.FormatBool(f.Exists) + "\x00" +
-				strconv.Itoa(f.Turn) + "\x00"
-		}
-		for _, f := range v.TurnOutputs {
-			key += "t:" + f.Path + "\x00" + f.Raw + "\x00" +
-				strconv.FormatBool(f.Exists) + "\x00"
-		}
-		return key
-	}, func(string) {
-		v := br.snap()
-		files, turnFiles := v.Outputs, v.TurnOutputs
-		narrow := v.Narrow
-		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-			s.Justify(s.Start)).Children(func() {
-			// 计数行:本轮 N 粗字+本会话
-			// N 个文件,含 0 恒显示。
-			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
-				s.Width(s.Fill)).Children(func() {
-				ui.Text(fmt.Sprintf("本轮 %d", len(turnFiles))).Style(
-					s.FontSize(13), s.FontWeight(s.Weight(600)),
-					s.SingleLine(true), s.NoShrink(true),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.Text
-					}))
-				ui.Text(fmt.Sprintf("· 本会话 %d 个文件", len(files))).Style(
-					s.FontSize(fontCaption), s.SingleLine(true),
-					s.MinWidth(0),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextTertiary
-					}))
-			})
-			if len(files) == 0 {
-				bot := v.OutputBotName
+	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+		s.Justify(s.Start)).Children(func() {
+		// 计数行:本轮 N 粗字+本会话 N 个文件,含 0 恒显示,
+		// 文本绑定原地更新不重建。
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
+			s.Width(s.Fill)).Children(func() {
+			ui.Text(func() string {
+				return fmt.Sprintf("本轮 %d", len(br.snapTracked().TurnOutputs))
+			}).Style(
+				s.FontSize(13), s.FontWeight(s.Weight(600)),
+				s.SingleLine(true), s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.Text
+				}))
+			ui.Text(func() string {
+				return fmt.Sprintf("· 本会话 %d 个文件", len(br.snapTracked().Outputs))
+			}).Style(
+				s.FontSize(fontCaption), s.SingleLine(true),
+				s.MinWidth(0),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+					return t.TextTertiary
+				}))
+		})
+		// 本会话无产出:空状态+下一步,不再画分组。
+		ui.Show(func() bool {
+			return len(br.snapTracked().Outputs) == 0
+		}, func() {
+			ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+				s.Justify(s.Start)).Children(func() {
+				bot := br.snap().OutputBotName
 				if bot == "" {
 					bot = "机器人"
 				}
@@ -364,29 +384,70 @@ func (br *sessionPanelBridge) outputFilesSection(u *UI,
 						br.inv()
 					})
 				})
-				return
-			}
-			// 本轮产出组:有文件逐行,无文件明示原因+下一步。
-			panelSectionHead(tk, "本轮产出", "")
-			if len(turnFiles) == 0 {
-				outputEmptyBlock(tk, "本轮没有产出文件",
-					v.OutputEmptyBody, v.OutputEmptyNext)
-			}
-			for _, f := range turnFiles {
-				outputFileRowRetained(u, tk, br.hostCtx, f, true, narrow)
-			}
-			// 此前轮次组:本会话产出排除本轮已列文件,不
-			// 重复两遍;说明行带轮次坐标,未记录明示不冒充。
-			// 全部文件都在本轮时整组不展示,不留空标题。
-			if prior := priorOutputFiles(files, turnFiles); len(prior) > 0 {
-				panelSectionHead(tk, "此前轮次",
-					strconv.Itoa(len(prior)))
-				for _, f := range prior {
-					outputFileRowRetained(u, tk, br.hostCtx, f, true, narrow)
-				}
-			}
-			panelEmptyText(tk,
-				"单击文件名或「打开」用系统默认应用打开；右键与 ··· 菜单同口径，键盘可达。")
+			})
+		})
+		ui.Show(func() bool {
+			return len(br.snapTracked().Outputs) > 0
+		}, func() {
+			ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+				s.Justify(s.Start)).Children(func() {
+				// 本轮产出组:有文件逐行复用,无文件明示原因+下一步。
+				panelSectionHead(tk, "本轮产出", "")
+				ui.Show(func() bool {
+					return len(br.snapTracked().TurnOutputs) == 0
+				}, func() {
+					v := br.snap()
+					outputEmptyBlock(tk, "本轮没有产出文件",
+						v.OutputEmptyBody, v.OutputEmptyNext)
+				})
+				ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+					ui.For(func() []outputRowItem {
+						v := br.snapTracked()
+						return outputRowItems("turn:", v.TurnOutputs, v.Narrow)
+					}, func(r outputRowItem) string { return r.Key },
+						func(r outputRowItem) {
+							outputFileRowRetained(u, tk, br.hostCtx, r.File, true, r.Narrow)
+						})
+				})
+				// 此前轮次组:本会话产出排除本轮已列文件,不
+				// 重复两遍;全部文件都在本轮时整组不展示。
+				ui.Show(func() bool {
+					v := br.snapTracked()
+					return len(priorOutputFiles(v.Outputs, v.TurnOutputs)) > 0
+				}, func() {
+					ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+						s.Justify(s.Start)).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+							ui.Text("此前轮次").Style(s.FontSize(fontCaption),
+								s.FontWeight(s.Weight(600)), s.SingleLine(true),
+								s.Grow(1), s.MinWidth(0),
+								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+									return t.TextSecondary
+								}))
+							ui.Text(func() string {
+								v := br.snapTracked()
+								return strconv.Itoa(len(priorOutputFiles(v.Outputs, v.TurnOutputs)))
+							}).Style(s.FontSize(fontCaption), s.SingleLine(true),
+								s.NoShrink(true),
+								rkit.Fg(tk, func(t *theme.Tokens) s.Color {
+									return t.TextTertiary
+								}))
+						})
+						ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+							ui.For(func() []outputRowItem {
+								v := br.snapTracked()
+								return outputRowItems("prior:",
+									priorOutputFiles(v.Outputs, v.TurnOutputs), v.Narrow)
+							}, func(r outputRowItem) string { return r.Key },
+								func(r outputRowItem) {
+									outputFileRowRetained(u, tk, br.hostCtx, r.File, true, r.Narrow)
+								})
+						})
+					})
+				})
+				panelEmptyText(tk,
+					"单击文件名或「打开」用系统默认应用打开；右键与 ··· 菜单同口径，键盘可达。")
+			})
 		})
 	})
 }

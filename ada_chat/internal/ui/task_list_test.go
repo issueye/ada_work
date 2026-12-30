@@ -156,7 +156,7 @@ func TestTaskPageUI(t *testing.T) {
 		}
 	}
 	uiShot(t, tt, "task-list-wide.png")
-	if err := tt.Click("任务筛选·失败"); err != nil {
+	if err := tt.Click("任务筛选·失败·1 条"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -165,7 +165,7 @@ func TestTaskPageUI(t *testing.T) {
 		strings.Contains(texts, "T7 单元/类名去旧业务命名并验证") {
 		t.Fatalf("失败筛选应只剩失败行: %q", texts)
 	}
-	if err := tt.Click("任务筛选·全部"); err != nil {
+	if err := tt.Click("任务筛选·全部·4 条"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
