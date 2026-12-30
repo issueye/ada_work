@@ -317,10 +317,10 @@ func (u *UI) botSectionRows(c *hostui.Context) []sidebarRow {
 	return rows
 }
 
-// botSessionRows 把机器人下会话按主会话/旁聊/任务/归档分组
+// botSessionRows 把机器人下会话按主会话/旁聊/归档分组
 // 折算:主会话永远露头,旁聊默认最近 3 条,其余展开行承载。
 func (u *UI) botSessionRows(c *hostui.Context, b *app.Bot, active string) []sidebarRow {
-	var main, side, task, archived []*app.Session
+	var main, side, archived []*app.Session
 	for _, sess := range u.App.Sessions {
 		if sess.BotID != b.ID {
 			continue
@@ -328,15 +328,13 @@ func (u *UI) botSessionRows(c *hostui.Context, b *app.Bot, active string) []side
 		switch {
 		case sess.Archived:
 			archived = append(archived, sess)
-		case sess.TaskID != 0:
-			task = append(task, sess)
 		case sess.IsMainSession():
 			main = append(main, sess)
 		default:
 			side = append(side, sess)
 		}
 	}
-	if len(main)+len(side)+len(task)+len(archived) == 0 {
+	if len(main)+len(side)+len(archived) == 0 {
 		return nil
 	}
 	const collapsed = 3
@@ -348,7 +346,6 @@ func (u *UI) botSessionRows(c *hostui.Context, b *app.Bot, active string) []side
 	groups := []sessionGroup{
 		{label: "主会话", items: main},
 		{label: "旁聊", items: visibleSide},
-		{label: "任务", items: task},
 		{label: "归档", items: archived},
 	}
 	rows := u.groupRows(c, groups, sessionIndent, active, true)
@@ -426,7 +423,7 @@ func (u *UI) sessionRowSnap(c *hostui.Context, sess *app.Session, indent float32
 		if text := strings.TrimSpace(sess.Preview); text != "" {
 			row.Snippet = searchSnippet(text, u.query, 8, 22)
 		}
-	} else if sess.TaskID == 0 && u.App.EffectiveExecMode(sess) == app.ExecModeAgent {
+	} else if u.App.EffectiveExecMode(sess) == app.ExecModeAgent {
 		row.AgentTag = true
 	}
 	return row
@@ -455,7 +452,7 @@ func (u *UI) botMenuItems(b *app.Bot) []menuItemSnap {
 	items := []menuItemSnap{
 		{Key: "main", Label: mainLabel, Icon: "message"},
 		{Key: "new-side", Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）", Icon: "message-plus"},
-		// 看板(头部对话|看板分段,协作在看板页签)/记忆块
+		// 看板(头部对话|看板分段)/记忆块
 		// (检查器能力页签+侧栏记忆)与头部/检查器重复,批3
 		// 右键只留机器人级动作,不再重复入口。
 		{Key: "edit", Label: "编辑信息", Icon: "pencil"},
@@ -530,20 +527,18 @@ func (u *UI) sessionMenuItems(sess *app.Session) []menuItemSnap {
 		{Key: "copy", Label: "复制会话 ID", Icon: "copy"},
 		{Key: "branch", Label: "创建分支", Icon: "branch"},
 	}
-	if sess.TaskID == 0 {
-		if sess.IsSideSession() {
-			items = append(items,
-				menuItemSnap{Key: "bring-main", Label: "结论带回主会话", Icon: "undo"},
-				menuItemSnap{Key: "promote", Label: "转正为主会话", Icon: "promote"},
-				menuItemSnap{Key: "discard-side", Label: u.discardSideLabel(sess), Icon: "trash", Danger: true},
-			)
-		} else {
-			items = append(items, menuItemSnap{
-				Key:   "new-side",
-				Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）",
-				Icon:  "message-plus",
-			})
-		}
+	if sess.IsSideSession() {
+		items = append(items,
+			menuItemSnap{Key: "bring-main", Label: "结论带回主会话", Icon: "undo"},
+			menuItemSnap{Key: "promote", Label: "转正为主会话", Icon: "promote"},
+			menuItemSnap{Key: "discard-side", Label: u.discardSideLabel(sess), Icon: "trash", Danger: true},
+		)
+	} else {
+		items = append(items, menuItemSnap{
+			Key:   "new-side",
+			Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）",
+			Icon:  "message-plus",
+		})
 	}
 	archiveLabel, archiveKey, archiveIcon := "归档", "archive", "archive"
 	if sess.Archived {

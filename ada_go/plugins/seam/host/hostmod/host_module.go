@@ -175,7 +175,7 @@ func hostRPCCaps(reg *seamhost.Registry) (string, error) {
 // hostRPCInvoke 调用宿主扩展方法。
 //
 // 工具逻辑可以完全留在 TS;这里只补「脚本够不到」的 HostInvoker 通道,
-// 并在阻塞期间用当前工具调用发进度心跳,避免 leader 的 2 分钟空闲超时。
+// 并在阻塞期间用当前工具调用发进度心跳,避免调用方 2 分钟空闲超时。
 //
 // sessionID 由调用方给出:工具调用取 CallInfo,llm/request 等没有工具调用的
 // 场景取 ctx 上的会话(agent-loop 用 session.WithSession 挂上去)。它不信任

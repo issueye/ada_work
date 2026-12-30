@@ -4,7 +4,7 @@ package ui
 // 功能由任务体系与单层弹窗承接——子代理归任务列表/任务
 // 弹窗(header「任务」入口),运行详情归轮次详情弹窗
 // (状态条/执行行/对话菜单进入,四格/契约/核对/验证/
-// 改动/风险/全量过程+协作入口+状态卡+插件动作同在),
+// 改动/风险/全量过程+状态卡+插件动作同在),
 // 产出归产出弹窗(本会话产出聚合+任务工作台,文件预览
 // 直达),能力归能力弹窗(技能/工具/该机器人插件+记忆块
 // 入口+panel.right 插件槽)。弹窗走 modal coordinator
@@ -86,15 +86,11 @@ type panelStepSnap struct {
 // chat.overlay.top_right 插件槽成员 id 串;StatusCards 表示
 // 槽内还有宠物等状态卡(状态卡段呈现,todo/review 卡在
 // 对话区浮卡不在此重复);HeaderSlot 是 chat.header_action
-// 成员 id 串(插件动作段);LeaderID 非零时留协作入口
-// (名单/任务板),CollabTasks 是协作任务计数。空串/零
-// 整段不展示。
+// 成员 id 串(插件动作段)。空串整段不展示。
 type runPanelSnap struct {
 	OverlaySlot string
 	StatusCards bool
 	HeaderSlot  string
-	LeaderID    int
-	CollabTasks int
 	ActiveSubs  int
 }
 
@@ -218,10 +214,6 @@ func (u *UI) prepareSessionPanels(c *hostui.Context, tk *theme.Tokens) {
 		snap.HasWorkbench = u.App.HasTaskWorkbench(sess.BotID, sess.ID)
 		active, _, _ := subagentCounts(subagentViewsOf(sess, time.Now()))
 		snap.Run.ActiveSubs = active
-		if leaderID := u.sessionLeaderID(sess); leaderID != 0 {
-			snap.Run.LeaderID = leaderID
-			snap.Run.CollabTasks = len(u.App.BotTaskList(leaderID, "", 0))
-		}
 		if u.outputsUp || u.turnDetailUp {
 			// 轮次详情标题上下文(机器人 · 第 N 轮)与产出
 			// 弹窗同源折算,不另算一份轮次号。
@@ -270,7 +262,7 @@ func panelGeometry(winW, winH float32) (w, h float32, narrow bool) {
 }
 
 // turnDetailDialog 是轮次详情弹窗帧入口:正文为轮次详情
-// 一级呈现+状态卡/协作/插件动作段,Esc/遮罩关闭归原生
+// 一级呈现+状态卡/插件动作段,Esc/遮罩关闭归原生
 // Dialog 与协调器单开排队。
 func (u *UI) turnDetailDialog(c *hostui.Context) {
 	br := u.sessionPanelBridge()

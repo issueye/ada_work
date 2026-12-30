@@ -24,24 +24,23 @@ func writePluginManifest(t *testing.T, root, name, body string) {
 }
 
 // TestScanPluginLevelsConflict 守住扫描冲突裁决与后端一致:项目层
-// 不能影子全局,机器人 > 编排 > 全局,项目独有插件正常标注。
+// 不能影子全局,机器人 > 全局,项目独有插件正常标注。
 func TestScanPluginLevelsConflict(t *testing.T) {
 	base := t.TempDir()
 	dirs := pluginLevelDirs{
 		Global:    filepath.Join(base, "global"),
-		Shared:    filepath.Join(base, "shared"),
 		Workspace: filepath.Join(base, "ws"),
 		Private:   filepath.Join(base, "private"),
 	}
-	// 同 id 四层都有:机器人胜。
-	for _, d := range []string{dirs.Global, dirs.Shared, dirs.Workspace, dirs.Private} {
+	// 同 id 三层都有:机器人胜。
+	for _, d := range []string{dirs.Global, dirs.Workspace, dirs.Private} {
 		writePluginManifest(t, d, "everywhere", `{"id":"everywhere"}`)
 	}
 	// 项目 + 全局:全局胜(低信任不能影子)。
 	writePluginManifest(t, dirs.Workspace, "shadow", `{"id":"shadow"}`)
 	writePluginManifest(t, dirs.Global, "shadow", `{"id":"shadow"}`)
-	// 编排 + 全局:编排胜。
-	writePluginManifest(t, dirs.Shared, "team", `{"id":"team"}`)
+	// 机器人 + 全局:机器人胜。
+	writePluginManifest(t, dirs.Private, "team", `{"id":"team"}`)
 	writePluginManifest(t, dirs.Global, "team", `{"id":"team"}`)
 	// 只有项目:项目。
 	writePluginManifest(t, dirs.Workspace, "proj", `{"id":"proj"}`)
@@ -52,7 +51,7 @@ func TestScanPluginLevelsConflict(t *testing.T) {
 	want := map[string]pluginLevel{
 		"everywhere": levelPrivate,
 		"shadow":     levelGlobal,
-		"team":       levelShared,
+		"team":       levelPrivate,
 		"proj":       levelWorkspace,
 	}
 	for id, level := range want {
@@ -206,8 +205,7 @@ func TestOverrideStateAndBadges(t *testing.T) {
 	}
 }
 
-// TestLevelDirsForBot 守住四层目录推导与 supervisor 注入同口径:
-// 编排未共享不注入编排层,成员常驻不带编排层。
+// TestLevelDirsForBot 守住三层目录推导与 supervisor 注入同口径。
 func TestLevelDirsForBot(t *testing.T) {
 	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
 	t.Cleanup(restore)
@@ -215,29 +213,16 @@ func TestLevelDirsForBot(t *testing.T) {
 	t.Cleanup(restoreCfg)
 	a := &app.App{}
 	ws := t.TempDir()
-	leader := &app.Bot{ID: 1, Workspace: ws, Orchestration: &app.Orchestration{SharePlugins: false}}
-	a.Bots = []*app.Bot{leader, {ID: 2, Workspace: ws}}
-	dirs := levelDirsForBot(a, leader)
-	if dirs.Shared != "" {
-		t.Fatalf("SharePlugins 关时不应注入编排层: %q", dirs.Shared)
-	}
+	bot := &app.Bot{ID: 1, Workspace: ws}
+	a.Bots = []*app.Bot{bot, {ID: 2, Workspace: ws}}
+	dirs := levelDirsForBot(a, bot)
 	if dirs.Workspace != filepath.Join(ws, ".ada", "plugins") {
 		t.Fatalf("项目层 = %q", dirs.Workspace)
 	}
 	if dirs.Private != a.BotPluginsDir(1) || dirs.Global != app.GlobalPluginsDir() {
 		t.Fatalf("机器人/全局层不对: %+v", dirs)
 	}
-	leader.Orchestration.SharePlugins = true
-	if dirs := levelDirsForBot(a, leader); dirs.Shared != a.OrchPluginsDir(1) {
-		t.Fatalf("共享开时编排层 = %q", dirs.Shared)
-	}
-	// 普通成员(无 LeaderID、无编排):不带编排层。
-	if dirs := levelDirsForBot(a, a.Bots[1]); dirs.Shared != "" {
-		t.Fatalf("成员常驻不应带编排层: %q", dirs.Shared)
-	}
-	// 任务克隆带 LeaderID:用 leader 的编排层。
-	clone := &app.Bot{ID: 3, LeaderID: 1, Workspace: ws}
-	if dirs := levelDirsForBot(a, clone); dirs.Shared != a.OrchPluginsDir(1) {
-		t.Fatalf("任务克隆编排层 = %q", dirs.Shared)
+	if dirs := levelDirsForBot(a, a.Bots[1]); dirs.Private != a.BotPluginsDir(2) {
+		t.Fatalf("每个机器人私有层应各自独立: %q", dirs.Private)
 	}
 }

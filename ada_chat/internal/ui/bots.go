@@ -304,8 +304,6 @@ func (u *UI) applyBotTemplate(t app.BotTemplate) {
 func (u *UI) openBotDialog() {
 	icon := botGlyphs[0].key
 	u.botEditID = 0
-	u.botCollabLeaderID = 0
-	u.botCollabPick = 0
 	u.botTemplateKey = ""
 	u.botAutoName = ""
 	u.botSoulOrig = ""
@@ -362,27 +360,6 @@ func (u *UI) openBotEdit(b *app.Bot) {
 	u.botDirErr = ""
 	u.botTab = 0
 	u.botUp = true
-}
-
-// openOrchMemberDialog 在协作页里直接新建一名成员：保存时机器人记录与
-// 成员身份一次写成（见 App.CreateOrchMember）。新成员的常驻工作区默认
-// 用编排基准，之后可单独改。
-func (u *UI) openOrchMemberDialog(c *hostui.Context, view *orchView) {
-	if view == nil {
-		return
-	}
-	if len(view.Members) >= app.MaxOrchMembers {
-		hostui.ShowToast(c, hostui.ToastProps{
-			Title:       "编排名单已满",
-			Description: "每份编排最多 " + strconv.Itoa(app.MaxOrchMembers) + " 个成员",
-			Type:        hostui.ToastWarning,
-		})
-		return
-	}
-	u.openBotDialog()
-	u.botCollabLeaderID = view.ID
-	u.botDraft.Workspace = view.Workspace
-	// 协作页保持打开、画在表单下面：取消就回到协作页，创建完也能直接看到新成员。
 }
 
 func (u *UI) botThinkingHint(d *app.Bot) string {

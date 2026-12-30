@@ -49,12 +49,8 @@ type Stats struct {
 // BotScope 返回机器人的私有作用域。
 func BotScope(botID int) Scope { return Scope(fmt.Sprintf("bot:%d", botID)) }
 
-// LeaderScope 返回 leader 编排的共享记忆作用域:名单成员可读,
-// 写入经 memory-helper 的 leader scope(见宿主 memory.write)。
-func LeaderScope(leaderID int) Scope { return Scope(fmt.Sprintf("leader:%d", leaderID)) }
-
-// ParseScope 校验并拆解作用域;kind 为 global/bot/leader/session。
-// 旧 team:<id> 不再合法:启动时由宿主清除并报条数。
+// ParseScope 校验并拆解作用域;kind 为 global/bot/session。
+// 旧 team:<id>/leader:<id> 不再合法:启动时由宿主清除并报条数。
 func ParseScope(raw string) (kind string, id int, ok bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == string(Global) {
@@ -65,7 +61,7 @@ func ParseScope(raw string) (kind string, id int, ok bool) {
 		return "", 0, false
 	}
 	kind = raw[:i]
-	if kind != "bot" && kind != "leader" && kind != "session" {
+	if kind != "bot" && kind != "session" {
 		return "", 0, false
 	}
 	if _, err := fmt.Sscanf(raw[i+1:], "%d", &id); err != nil || id <= 0 {

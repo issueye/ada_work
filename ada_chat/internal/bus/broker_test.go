@@ -93,7 +93,7 @@ func TestExpandAliases(t *testing.T) {
 
 // TestInboxTopic 守住主题生成不拼名字。
 func TestInboxTopic(t *testing.T) {
-	if InboxTopic(12) != "bot/12/inbox" || OutboxTopic(12) != "bot/12/outbox" || BotTaskTopic(3) != "sys/bot/3/task" {
+	if InboxTopic(12) != "bot/12/inbox" || OutboxTopic(12) != "bot/12/outbox" {
 		t.Fatal("主题生成不符合契约")
 	}
 }

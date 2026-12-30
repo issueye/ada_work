@@ -71,47 +71,6 @@ func TestTodoStepIDNoReuseAndSameContentReorder(t *testing.T) {
 	}
 }
 
-// 低12:BotTask briefRefs 悬空/已取代校验;幂等命中新 refs 不静默丢。
-func TestBotTaskBriefRefsDanglingSupersededIdempotent(t *testing.T) {
-	a, leader, member, _ := botTaskFixture(t)
-	a.Sessions = append(a.Sessions, &Session{ID: 900, BotID: leader.ID, Messages: []*Message{
-		{ID: 901, Role: RoleAssistant, Brief: &TaskBrief{
-			Deliverables: []BriefItem{{ID: "D1", Text: "交付"}},
-			Acceptance: []BriefItem{
-				{ID: "A1", Text: "旧验收", SupersededBy: "A2"},
-				{ID: "A2", Text: "新验收"},
-			},
-		}},
-	}})
-	if _, err := a.BotTaskAssignFull(leader.ID, member.ID, "悬空", "x", "", false, nil,
-		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"A9"}}); err == nil || !strings.Contains(err.Error(), "不存在") {
-		t.Fatalf("悬空 briefRefs 应报错: %v", err)
-	}
-	if _, err := a.BotTaskAssignFull(leader.ID, member.ID, "已取代", "x", "", false, nil,
-		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"A1"}}); err == nil || !strings.Contains(err.Error(), "已被取代") {
-		t.Fatalf("已取代 briefRefs 应报错: %v", err)
-	}
-	task, err := a.BotTaskAssignFull(leader.ID, member.ID, "正常", "x", "k-refs", false, nil,
-		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"A02"}})
-	if err != nil || len(task.BriefRefs) != 1 || task.BriefRefs[0] != "A2" {
-		t.Fatalf("A02 应归一 A2 派单: %+v %v", task, err)
-	}
-	// 同幂等键同 refs 返回原任务;不同 refs 明示拒绝不静默丢。
-	again, err := a.BotTaskAssignFull(leader.ID, member.ID, "正常", "x", "k-refs", false, nil,
-		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"A2"}})
-	if err != nil || again.ID != task.ID {
-		t.Fatalf("同键同 refs 应幂等: %+v %v", again, err)
-	}
-	if _, err := a.BotTaskAssignFull(leader.ID, member.ID, "正常", "x", "k-refs", false, nil,
-		BotTaskAssignOptions{OriginSessionID: 900, BriefRefs: []string{"D1"}}); err == nil || !strings.Contains(err.Error(), "幂等键") {
-		t.Fatalf("同键不同 refs 应明示拒绝: %v", err)
-	}
-	if _, err := a.BotTaskAssignFull(leader.ID, member.ID, "正常", "x", "k-refs", false, nil,
-		BotTaskAssignOptions{}); err == nil {
-		t.Fatal("同键去掉 refs 也应明示拒绝,不静默丢")
-	}
-}
-
 // 低12:subagent 引用已取代条目进风险(与 plan 步同口径)。
 func TestTaskGraphSupersededBriefRefRisk(t *testing.T) {
 	brief := &TaskBrief{Acceptance: []BriefItem{

@@ -417,13 +417,12 @@ func TestIndexHelperTriState(t *testing.T) {
 // TestIsConfiguredWorkspace 守住已配置工作区集合判定。
 func TestIsConfiguredWorkspace(t *testing.T) {
 	ws := t.TempDir()
-	orch := t.TempDir()
 	a := &App{Bots: []*Bot{
 		{ID: 1, Workspace: ws},
-		{ID: 2, Workspace: t.TempDir(), Orchestration: &Orchestration{Workspace: orch}},
+		{ID: 2, Workspace: t.TempDir()},
 	}}
-	if !a.IsConfiguredWorkspace(ws) || !a.IsConfiguredWorkspace(orch) {
-		t.Fatal("机器人/编排工作区应在已配置集合内")
+	if !a.IsConfiguredWorkspace(ws) {
+		t.Fatal("机器人工作区应在已配置集合内")
 	}
 	if a.IsConfiguredWorkspace(t.TempDir()) || a.IsConfiguredWorkspace("") {
 		t.Fatal("未配置目录/空串不应通过")

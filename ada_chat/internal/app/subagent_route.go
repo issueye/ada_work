@@ -171,7 +171,7 @@ func (a *App) RouteFor() (RouteDecision, bool) {
 // 同样命中）。
 func (a *App) routeForText(s *Session, draft string) (RouteDecision, bool) {
 	text := strings.TrimSpace(draft)
-	if s == nil || s.BotID == 0 || s.TaskID != 0 || text == "" {
+	if s == nil || s.BotID == 0 || text == "" {
 		return RouteDecision{}, false
 	}
 	if compactRunning(s) {

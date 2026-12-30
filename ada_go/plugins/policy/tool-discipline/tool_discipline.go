@@ -46,7 +46,7 @@ var disciplineMarkers = []string{"工具纪律(行为契约):", "工具纪律(�
 type variant int
 
 const (
-	variantAgentMain   variant = iota // AGENT 主轮/编排任务会话/未知
+	variantAgentMain   variant = iota // AGENT 主轮/未知
 	variantRobotMain                  // 机器人模式主轮
 	variantSubExecute                 // 可写执行子代理
 	variantSubReadonly                // 只读子代理（探索/审查/调查/未知档案）
@@ -180,9 +180,6 @@ func variantOf(ctx context.Context, c contract.Context, sessionID string) varian
 			}
 			return variantSubReadonly
 		}
-		if control.NormalizeKind(meta.Kind) == control.SessionKindTask {
-			return variantAgentMain
-		}
 		switch control.NormalizeExecMode(meta.ExecMode) {
 		case control.ExecModeRobot:
 			return variantRobotMain
@@ -199,8 +196,7 @@ func variantOf(ctx context.Context, c contract.Context, sessionID string) varian
 						if info.ID != sessionID {
 							continue
 						}
-						if control.NormalizeKind(info.Kind) != control.SessionKindTask &&
-							control.NormalizeExecMode(info.ExecMode) == control.ExecModeRobot {
+						if control.NormalizeExecMode(info.ExecMode) == control.ExecModeRobot {
 							return variantRobotMain
 						}
 						return variantAgentMain

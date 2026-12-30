@@ -69,7 +69,7 @@ type turnStartOptions struct {
 	// 显式传参,不再靠 App.pendingRecoverFrom 全局瞬时字段传递
 	// (全局字段在嵌套/并发发送时会串轮)。
 	RecoverFrom int
-	// SkipPreamble 为 true 时本轮不拼 preamble(摘要轮:编排/记忆/
+	// SkipPreamble 为 true 时本轮不拼 preamble(摘要轮:记忆/
 	// 待消费留给下一轮真消息)。其余路径一律拼,不得静默降级成
 	// 裸发送。
 	SkipPreamble bool
@@ -96,7 +96,7 @@ type turnStartOptions struct {
 type TurnContext struct {
 	App     *App
 	Session *Session
-	// Bot 是 botForSend 折算的发送目标(任务会话带任务工作区);
+	// Bot 是发送目标机器人;
 	// 网关路径同样走 botForSend,不再直取 BotByID 分叉。
 	Bot     *Bot
 	Message *Message
@@ -122,7 +122,7 @@ type preambleSection struct {
 	Build func(c *TurnContext) string
 }
 
-// turnPreambleSections 是 preamble 的唯一注册表:编排、记忆恢复、
+// turnPreambleSections 是 preamble 的唯一注册表:记忆恢复、
 // 待消费上下文,机器人模式再加契约/工作台/验证闭环/
 // 任务图。单轮预算口径已下沉 policy/turn-budget(下沉批B,
 // llm/request 尾注入),不在此拼。桌面/重新生成/
@@ -133,9 +133,6 @@ type preambleSection struct {
 // 工作台换一行,验证/任务图自带前导换行。模型分工提示已
 // 下沉 policy/robot-dispatch(env 输入,请求尾注入),不在此拼。
 var turnPreambleSections = []preambleSection{
-	{Name: "orch", Sep: "\n\n", Build: func(c *TurnContext) string {
-		return c.App.orchPreamble(c.Session)
-	}},
 	// 记忆块+任务状态恢复:新会话/重启后首轮、块变化后注入,未变
 	// 不重复;只暂存哈希,发送成功才落注入标记。两种模式都注入
 	// ——记忆是机器人级的,不分模式。
@@ -251,7 +248,7 @@ func preambleSectionNames() []string {
 // 调用方负责在此之前把用户消息落进会话(重新生成/摘要轮没有新
 // 用户消息);发送本身走 dispatchTurn(网关除外,见文件头)。
 func (a *App) beginTurn(s *Session, text string, opts turnStartOptions) *TurnContext {
-	bot := a.botForSend(s)
+	bot := a.BotByID(s.BotID)
 	// 在 UI 线程读取对话记录,避免 bot goroutine 与消息写入并发访问。
 	switch opts.History {
 	case historyCompute:
@@ -448,15 +445,14 @@ type turnFinalizeOptions struct {
 	// Reason 是 failed/stopped 的原因(汇报/run 日志/等待者摘要)。
 	Reason string
 	// Release 只对 stopped 有意义:用户在界面停止时,收尾后还要
-	// 换推迟的进程、派等互斥的 shared 任务;删机器人/leader 停
-	// 成员会话时不能派(机器人要没了/调用方另有释放顺序),显式
-	// 传 false。done/failed 的释放是固定口径,不走这个开关。
+	// 换推迟的进程;删机器人时不能换(机器人要没了/调用方另有
+	// 释放顺序),显式传 false。done/failed 的释放是固定口径。
 	Release bool
 }
 
 // TurnFinalizer 是收尾的单点定义:注入标记、汇报、run 日志、
 // 折叠、预览、摘要卡、审批/提问清理、落盘、turn-end、等待者、
-// 任务收尾、换进程、派 shared 任务、排队排空、收件箱——顺序与
+// 换进程、排队排空、收件箱——顺序与
 // 各结局的差异只在这里写一次。必须在 UI 线程调用(或经 a.apply);
 // 返回 false 表示这一轮已收尾过(幂等守卫,迟到回调直接返回)。
 func (a *App) TurnFinalizer(s *Session, m *Message, opts turnFinalizeOptions) bool {
@@ -610,38 +606,19 @@ func (a *App) TurnFinalizer(s *Session, m *Message, opts turnFinalizeOptions) bo
 	a.publishTurnEnd(botID, s.ID, turn, status, endText, m.Elapsed)
 	a.notifyWaiters(botID, s.ID, turn, waitText)
 
-	// 10. 任务收尾:成员轮次映射回编排任务(done/failed;停止由
-	// 取消任务/停会话的调用方处理,摘要轮不是任务轮)。
-	// 摘要轮 done 重构前也走 finishBotTask(任务会话不能压缩,实际
-	// 为空操作);保留调用不改变口径。摘要 failed/stopped 不走。
-	if opts.Outcome == TurnDone || (opts.Outcome == TurnFailed && !compact) {
-		a.finishBotTask(botID, s.ID, turn, m.Text, opts.Outcome == TurnFailed, opts.Reason)
-	}
-
-	// 11. 释放:先结束任务(停任务进程),再换推迟的进程,再派等
-	// 互斥的 shared 任务,最后排空本会话队列——排队消息才会落
-	// 在新进程里,shared 任务跑起来后 drainQueue 会把自身队列
-	// 继续留着等。done/failed 固定释放(重构前 failed 漏派
-	// shared 任务,自身会话失败后排队任务会一直等,属分叉已
-	// 统一);stopped 只在 Release 时释放(见 options 说明)。
+	// 11. 释放:换推迟的进程,再排空本会话队列——排队消息才会落
+	// 在新进程里。done/failed 固定释放;stopped 只在 Release 时
+	// 释放(见 options 说明)。
 	release := opts.Outcome != TurnStopped || opts.Release
 	doRelease := func() {
 		if !release {
 			return
 		}
 		a.applyPendingRestart(botID)
-		if s.TaskID == 0 {
-			a.dispatchNextBotTask(botID)
-		}
 	}
 	// 12. 收件箱收尾(需拍板过期/本轮里程碑已汇报/消费轮汇报)。
-	// 顺序与重构前逐结局一致,互斥判定依赖它:
-	//   - done/failed:先释放(换进程/派 shared)再排空队列——
-	//     shared 任务先跑起来,drainQueue 才会把自身队列留着等;
-	//     反过来排队消息先占住自身会话,shared 就派不出去。
-	//   - stopped:先收件箱消费轮汇报再释放——汇报轮先占住自身
-	//     会话,shared 互斥才不会被绕过(先派任务再发汇报会让
-	//     两者在同一工作区并发)。摘要停止的排空在收件箱之前。
+	// done/failed:先释放(换进程)再排空队列;stopped:先收件箱
+	// 消费轮汇报再释放。摘要停止的排空在收件箱之前。
 	if opts.Outcome == TurnStopped {
 		if compact {
 			a.drainQueue(s, a.Engine)

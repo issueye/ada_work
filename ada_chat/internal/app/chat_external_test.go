@@ -103,7 +103,7 @@ func TestReadChatPreservesMarkdownNewlines(t *testing.T) {
 }
 
 // TestReadChatAllMergesEverySession 守住宠物跨会话读取：同一机器人下不论新旧、
-// 归档还是任务会话，结果都按时间合并进来；其它机器人的会话不混入。消息带来源。
+// 归档还是旁聊，结果都按时间合并进来；其它机器人的会话不混入。消息带来源。
 func TestReadChatAllMergesEverySession(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
 	now := time.Now()
@@ -120,8 +120,8 @@ func TestReadChatAllMergesEverySession(t *testing.T) {
 			{ID: 3, BotID: 1, Title: "归档聊天", Archived: true, Updated: now.Add(-40 * time.Minute), Messages: []*Message{
 				{ID: 4, Role: RoleAssistant, Text: "归档答复", At: now.Add(-40 * time.Minute)},
 			}},
-			{ID: 4, BotID: 1, Title: "任务 · 检查", TaskID: 8, Updated: now.Add(-5 * time.Minute), Messages: []*Message{
-				{ID: 5, Role: RoleAssistant, Text: "任务答复", At: now.Add(-5 * time.Minute)},
+			{ID: 4, BotID: 1, Title: "旁聊 · 检查", Kind: SessionKindSide, Updated: now.Add(-15 * time.Minute), Messages: []*Message{
+				{ID: 5, Role: RoleAssistant, Text: "旁聊答复", At: now.Add(-15 * time.Minute)},
 			}},
 			{ID: 5, BotID: 2, Title: "别的机器人", Updated: now, Messages: []*Message{
 				{ID: 6, Role: RoleAssistant, Text: "不该混入", At: now},
@@ -138,7 +138,7 @@ func TestReadChatAllMergesEverySession(t *testing.T) {
 	if len(got.Messages) != 3 {
 		t.Fatalf("应只取最近 3 条: %+v", got.Messages)
 	}
-	wantIDs := []int{2, 3, 5}
+	wantIDs := []int{2, 5, 3}
 	for i, m := range got.Messages {
 		if m.ID != wantIDs[i] {
 			t.Fatalf("合并顺序应为按时间升序的最后 3 条 (%v): %+v", wantIDs, got.Messages)
@@ -147,11 +147,11 @@ func TestReadChatAllMergesEverySession(t *testing.T) {
 			t.Fatalf("跨会话消息应带来源会话: %+v", m)
 		}
 	}
-	if got.Messages[1].Text != "新聊天答复" || got.Messages[1].SessionTitle != "新聊天" {
-		t.Fatalf("新聊天结果/来源不符: %+v", got.Messages[1])
+	if got.Messages[2].Text != "新聊天答复" || got.Messages[2].SessionTitle != "新聊天" {
+		t.Fatalf("新聊天结果/来源不符: %+v", got.Messages[2])
 	}
-	if got.Messages[2].Text != "任务答复" || got.Messages[2].SessionTitle != "任务 · 检查" {
-		t.Fatalf("任务会话也应纳入所有会话: %+v", got.Messages[2])
+	if got.Messages[1].Text != "旁聊答复" || got.Messages[1].SessionTitle != "旁聊 · 检查" {
+		t.Fatalf("旁聊也应纳入所有会话: %+v", got.Messages[1])
 	}
 	if got.Messages[0].Role != "user" || got.Messages[0].Text != "新问题" {
 		t.Fatalf("用户消息应原样纳入: %+v", got.Messages[0])
@@ -159,7 +159,7 @@ func TestReadChatAllMergesEverySession(t *testing.T) {
 	if _, err := a.ReadChatAll(99, 3); err == nil {
 		t.Fatal("不存在的机器人应报错")
 	}
-	// 旧接口语义不变：ReadChat(…,0) 仍取最近更新的普通会话（跳过归档/任务）。
+	// 旧接口语义不变：ReadChat(…,0) 仍取最近更新的普通会话（跳过归档）。
 	old, err := a.ReadChat(1, 0, 20)
 	if err != nil || old.SessionID != 2 {
 		t.Fatalf("ReadChat(0) 兼容语义应保留: %+v err=%v", old, err)
@@ -215,7 +215,7 @@ func TestChatResultHookPushesResultsFromAllSessions(t *testing.T) {
 }
 
 // TestReadChatPicksLatestNormalSession 守住默认读取“最近更新的普通会话”：
-// 跳过归档与任务会话；指定不属于该机器人的会话要报错。
+// 跳过归档会话；指定不属于该机器人的会话要报错。
 func TestReadChatPicksLatestNormalSession(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
 	a := &App{}
@@ -224,7 +224,7 @@ func TestReadChatPicksLatestNormalSession(t *testing.T) {
 	a.Sessions = []*Session{
 		{ID: 1, BotID: 1, Updated: now.Add(-2 * time.Hour), Messages: []*Message{{ID: 1, Role: RoleUser, Text: "旧会话"}}},
 		{ID: 2, BotID: 1, Updated: now.Add(-1 * time.Hour), Archived: true, Messages: []*Message{{ID: 2, Role: RoleUser, Text: "归档"}}},
-		{ID: 3, BotID: 1, Updated: now, TaskID: 9, Messages: []*Message{{ID: 3, Role: RoleUser, Text: "任务"}}},
+		{ID: 3, BotID: 1, Updated: now, Archived: true, Messages: []*Message{{ID: 3, Role: RoleUser, Text: "归档新会话"}}},
 		{ID: 4, BotID: 1, Updated: now.Add(-time.Minute), Messages: []*Message{
 			{ID: 4, Role: RoleUser, Text: "新会话"},
 			{ID: 5, Role: RoleAssistant, Text: strings.Repeat("长", chatReadTextLimit+10)},

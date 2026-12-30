@@ -52,21 +52,16 @@ func TestModeProjectionRobotMainWithBrief(t *testing.T) {
 }
 
 // TestModeProjectionAgentSideNoBrief 守住 AGENT 旁聊投影:模式/类型
-// 如实,无契约 brief 为 nil 不伪造;任务会话 kind=task 且钉 agent。
+// 如实,无契约 brief 为 nil 不伪造。
 func TestModeProjectionAgentSideNoBrief(t *testing.T) {
 	side := &Session{ID: 6, BotID: 1, Kind: SessionKindSide, ExecMode: ExecModeAgent,
 		Messages: []*Message{{ID: 101, Role: RoleAssistant, ExecMode: ExecModeAgent}}}
-	task := &Session{ID: 7, BotID: 1, TaskID: 3}
 	a := &App{Bots: []*Bot{{ID: 1, DefaultExecMode: ExecModeRobot}},
-		Sessions: []*Session{side, task}}
+		Sessions: []*Session{side}}
 
 	p := a.SessionModeProjection(side)
 	if p.ExecMode != ExecModeAgent || p.Kind != SessionKindSide || p.Brief != nil {
 		t.Fatalf("AGENT 旁聊投影不符: %+v brief=%+v", p, p.Brief)
-	}
-	tp := a.SessionModeProjection(task)
-	if tp.Kind != SessionKindTask || tp.ExecMode != ExecModeAgent || tp.Brief != nil {
-		t.Fatalf("任务会话投影不符: %+v", tp)
 	}
 	if got := a.TurnModeProjection(404, 1); got.ExecMode != "" || got.Brief != nil {
 		t.Fatalf("不存在的会话投影应为零值: %+v", got)

@@ -28,7 +28,6 @@
 抽离前 `agent-loop` 同源，不依赖 `control` 服务），满足以下**全部**条件时收窄：
 
 - `control.NormalizeExecMode(meta.ExecMode) == control.ExecModeRobot`（`quiet` 兼容迁移）；
-- `meta.Kind != control.SessionKindTask`（编排托管任务会话是执行面，不收窄）；
 - 非子代理：`meta.Agent == ""`、`meta.Parent == ""`、`meta.Depth <= 0`；
 - `session.FromContext(ctx)` 存在（直连 `agent-loop.Run` 正常路径恒存在）。
 
@@ -43,9 +42,8 @@
 2. 声明副作用 tag（`write`、`validation`、`confirm`、`approval` 任一）→ 不进默认面
    （即便同时声明 `readOnly:true` 或派发语义 tag，矛盾声明取保守）；
 3. 内置语义名表：
-   - 派发类（`dispatch`）：`subagent`、`bot_send`、`bot_wake`、`bot_task_create`、
-     `bot_task_assign`、`bot_task_steer`、`bot_task_cancel`、`bot_task_resolve`、
-     `bot_task_stop_session`、`bus_send`、`bus_publish`；
+   - 派发类（`dispatch`）：`subagent`、`bot_send`、`bot_wake`、
+     `bus_send`、`bus_publish`；
    - 计划类（`plan`）：`plan_set`、`plan_update`、`plan_show`、`brief_amend`；
    - 问答类（`ask`）：`ask_user`、`confirm`、`notify_user`；
 4. 插件语义 tag：`dispatch`、`plan`、`ask`、`report` → 进默认面（声明担责）；

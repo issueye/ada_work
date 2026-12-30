@@ -149,10 +149,6 @@ func TestStatusPanelsCoexistWithTodo(t *testing.T) {
 		ID: 1, Name: "小A", Workspace: t.TempDir(),
 		Caps: &app.Capabilities{Plugins: []string{"retrospect"}},
 	}}
-	a.Bots[0].Orchestration = &app.Orchestration{
-		Workspace: t.TempDir(),
-		Members:   []app.OrchMember{{BotID: 1, Role: app.OrchRoleLeader}},
-	}
 	a.Sessions[0].BotID = 1
 	a.Sessions[0].Todo = &app.Todo{Title: "发布", Steps: []app.TodoStep{
 		{Content: "写代码", Status: "completed"},

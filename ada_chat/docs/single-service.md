@@ -6,8 +6,7 @@
 两者拆开是对的：统一记忆收益大、风险低，单进程是另一项工程。
 
 工具面见 [tool-memory-helper.md](../../ada_go/docs/tool-memory-helper.md)，
-编排共享记忆见 [orchestration.md](orchestration.md) §8，家目录见
-[bot-home.md](bot-home.md)。
+家目录见 [bot-home.md](bot-home.md)。
 
 ## 统一记忆（已实现）
 
@@ -21,7 +20,7 @@
   不持有存储，只做工具转发、自动召回与请求尾部注入（召回放请求末尾
   是为了前缀缓存）。
 - 界面：用户菜单「记忆」整页（搜索/作用域筛选/统计/删除单条）直接读
-  同一个 Store；选 leader 作用域可看编排共享记忆。
+  同一个 Store；按 global / 机器人作用域筛选。
 - 无宿主时（`ada agent` 直跑）没有记忆，工具明确报错——记忆是宿主能力，
   headless 不提供是已确认的取舍，不静默回落到各写各的文件。
 
@@ -31,12 +30,11 @@
 |---|---|---|
 | `global` | 所有机器人 | 宿主/用户（agent 写 global 被拒绝） |
 | `bot:<id>` | 只有这个机器人 | 该机器人的 agent（默认） |
-| `leader:<leaderId>` | 该编排名单成员 | 名单成员经 `memory_write(scope="leader")`（多名单时写 `leader:<leaderId>`） |
 | `session:<id>` | 单次会话 | 宿主（预留） |
 
 读取时宿主按当前机器人算出可见集合再检索；同作用域正文相同则合并
-（幂等），跨作用域不合并。编排共享记忆与个人记忆同在一个 Store，
-`pinned` 映射 `importance=5`，`key`/作者/task 等放 `Record.Meta`。
+（幂等），跨作用域不合并。`pinned` 映射 `importance=5`，`key`/task 等放
+`Record.Meta`。
 
 ### 迁移与不兼容
 
@@ -45,8 +43,8 @@
   服务只认自己的 `memory.json`。
 - `memory-helper.path`、`ADA_RPC_MEMORY_FILE`、每机器人记忆读写路径
   已移除，不留开关。
-- 旧项目组 `team:` 作用域与 `teams/<id>/memory.json` 不导入：启动时
-  清除 `team:` 作用域并报条数，旧家目录不删除、明示路径。
+- 旧项目组 `team:` 与旧编排共享 `leader:` 作用域不导入：首次用记忆时
+  清除并报条数，旧家目录不删除、明示路径。
 
 ## 单进程（未做，设计保留）
 

@@ -256,3 +256,40 @@ func TestRestoreMarksMissingWorkspace(t *testing.T) {
 		t.Errorf("缺失工作目录应标记为错误: state=%v err=%q", b.Bots[0].State, b.Bots[0].Err)
 	}
 }
+
+// TestRestoreDiscardsLegacyCollabData 守住协作整删的旧数据口径:state 里
+// 有旧编排/协作任务/任务会话时,启动先备份原文件(带时间戳)再明示丢弃,
+// 任务会话与指向它的收件箱条目整条丢弃,普通机器人/会话不受影响。
+func TestRestoreDiscardsLegacyCollabData(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	withStatePath(t, path)
+	raw := `{"version":1,"nextId":50,"activeId":10,` +
+		`"bots":[{"id":1,"name":"甲","workspace":"` + dir + `","orchestration":{"members":[2]}}],` +
+		`"sessions":[{"id":10,"botId":1,"title":"主会话","kind":"main"},` +
+		`{"id":11,"botId":1,"title":"旧任务会话","taskId":7}],` +
+		`"inbox":[{"key":"task:7","sessionId":11},{"key":"sub:1","sessionId":10}],` +
+		`"teams":[{"id":1}],"tasks":[{"id":7,"title":"旧协作任务"}]}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{}
+	a.restore()
+	if len(a.Bots) != 1 || len(a.Sessions) != 1 || a.Sessions[0].ID != 10 {
+		t.Fatalf("普通机器人/会话应保留、任务会话应丢弃: bots=%d sessions=%v", len(a.Bots), a.Sessions)
+	}
+	if len(a.Inbox) != 1 || a.Inbox[0].Key != "sub:1" {
+		t.Fatalf("指向任务会话的收件箱条目应丢弃: %v", a.Inbox)
+	}
+	backups, err := filepath.Glob(path + ".bak-legacy-collab-*")
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("应备份一份带时间戳的原状态文件: %v %v", backups, err)
+	}
+	if data, err := os.ReadFile(backups[0]); err != nil || string(data) != raw {
+		t.Fatalf("备份应是原文件全文: err=%v", err)
+	}
+	notice := a.TakeLegacyNotice()
+	if notice == "" || !containsAll(notice, "已丢弃", "编排 1 个", "协作任务 1 个", "任务会话 1 条", backups[0]) {
+		t.Fatalf("界面明示应含丢弃计数与备份路径: %q", notice)
+	}
+}

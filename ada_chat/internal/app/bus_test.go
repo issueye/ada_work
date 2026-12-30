@@ -220,33 +220,8 @@ func TestBusACL(t *testing.T) {
 	if _, err := a.BusSubscribe(1, 5, "sys/bot/+/turn-end", bus.ModePull, 0, nil, false); err != nil {
 		t.Fatalf("sys/bot/+/turn-end 应允许: %v", err)
 	}
-	if _, err := a.BusSubscribe(1, 5, "sys/bot/1/task", bus.ModePull, 0, nil, false); err != nil {
-		t.Fatalf("自己的任务事件应允许: %v", err)
-	}
-}
-
-// TestBusTaskEventTopic 守住任务事件走 sys/bot/<leaderId>/task:名单成员能
-// 订阅并收到,名单外机器人订阅被拒,BusList 逐 leader 列出主题。
-func TestBusTaskEventTopic(t *testing.T) {
-	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
-	leader := &Bot{ID: 1, Name: "A", State: BotRunning}
-	leader.Orchestration = &Orchestration{Workspace: t.TempDir(), Members: []OrchMember{
-		{BotID: 1, Role: OrchRoleLeader}, {BotID: 2, Role: OrchRoleMember},
-	}}
-	a := newBusApp([]*Bot{leader, {ID: 2, Name: "B", State: BotRunning}, {ID: 3, Name: "C", State: BotRunning}}, nil)
-	if _, err := a.BusSubscribe(2, 6, "sys/bot/1/task", bus.ModePull, 0, nil, false); err != nil {
-		t.Fatalf("成员订阅任务事件应允许: %v", err)
-	}
-	if _, err := a.BusSubscribe(3, 7, "sys/bot/1/task", bus.ModePull, 0, nil, false); bus.CodeOf(err) != bus.CodeDenied {
-		t.Fatalf("名单外订阅任务事件应拒绝: %v", err)
-	}
-	a.publishBotTask(1, 9, 2, BotTaskDone, "修复登录页")
-	res, err := a.BusDrain(2, 6, "", 0)
-	if err != nil || len(res.Messages) != 1 || res.Messages[0].Topic != "sys/bot/1/task" {
-		t.Fatalf("成员应收到任务事件: %+v err=%v", res, err)
-	}
-	if got := a.BusList(2, 6).Topics["tasks/1"]; got != "sys/bot/1/task" {
-		t.Fatalf("BusList 应列出任务主题: %q", got)
+	if _, err := a.BusSubscribe(1, 5, "sys/bot/1/task", bus.ModePull, 0, nil, false); bus.CodeOf(err) != bus.CodeDenied {
+		t.Fatalf("旧协作任务事件主题应拒绝: %v", err)
 	}
 }
 

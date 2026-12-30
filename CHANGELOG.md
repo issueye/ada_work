@@ -7,6 +7,12 @@
 
 ## 未发布
 
+### 机器人协作/编排整删
+
+- **协作/编排全删**：leader/成员名单、协作页与任务板编排、`bot_task_*` 指派工具与 `bot-task-helper` 插件、`bot.task.*` 反向方法、编排共享技能/插件/MCP 与 leader 记忆作用域、插件 `shared`（编排）等级（五级→四级：内置/全局/项目/机器人）、`leader-orchestration` 技能与项目经理编排职责（改走 subagent async 派发/steer/验收）、编排任务事件主题 `sys/bot/<id>/task`（订阅一律拒绝、旧持久化订阅启动丢弃）全部移除，不留别名/shim。subagent 派发、任务契约（brief/briefRefs）、任务列表/任务页/任务弹窗、主/旁聊不受影响。
+- **旧数据明示丢弃**：启动探测到 state 里旧项目组/编排/协作任务字段或旧任务会话时，先把原 `state.json` 备份为带时间戳的 `state.json.bak-legacy-collab-<时间>`，再日志与界面明示丢弃计数；旧任务会话与指向它的收件箱/信箱条目整条丢弃，旧 `teams/` 与机器人家目录 `orchestration/` 目录不删除、可手动找回或清理；旧 `team:`/`leader:` 记忆作用域首次用记忆时清除并报条数。
+
+
 ### 下沉批D：工具暴露裁剪下沉、prompts Engine 搬家
 
 - **工具暴露裁剪下沉为 `policy/tool-exposure`（D1）**：原 `agent-loop` 的 `toolsCompact`/`toolsExpose` 配置裁剪（`compactTools`）与 `tool_find`/`tool_exec` 逃生口补齐迁新 policy 插件，循环只组全量工具面。`llm/request` 优先级登记 205（高于 `robot-tool-face` 200 先裁剪再收窄/展开、低于 `tool-discipline` 210），与下沉前顺序/面内容逐字等价；逃生口不变量：名单漏写自动补、上游插件删掉也按注册表补回原位，scope 外不补。旧 preset 的 `patch.agent-loop` 两键在 preset 展开时自动迁移到 `patch.tool-exposure`（旧 release preset 不静默全暴露）；插件进 `$agentBase` 全线与示例 agent/rpc（裁剪此前全线生效）。缺失/停用=全暴露降级，降级登记自声明+宿主种子（order 80）preamble/横幅明示；显式 `toolsCompact=false` 全暴露不算降级。插件计数 88→89（Go 51→52）。

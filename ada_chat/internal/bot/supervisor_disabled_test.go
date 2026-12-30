@@ -43,17 +43,12 @@ func TestDisabledPluginsReachBotEnv(t *testing.T) {
 	}
 }
 
-// TestOrchMembersAreNotImplicitlyDisabled 守住解绑后的简化:
-// 成员的记忆/任务/定时任务都在各自家目录,不再共写同一个文件,
-// 宿主不再为团队成员追加固定停用项，只保留用户显式停用。
-func TestOrchMembersAreNotImplicitlyDisabled(t *testing.T) {
+// TestNoImplicitlyDisabledPlugins 守住:宿主不追加固定停用项，
+// 只保留用户显式停用。
+func TestNoImplicitlyDisabledPlugins(t *testing.T) {
 	sup, a := newToggleSup(t)
-	a.BotByID(1).Orchestration = &app.Orchestration{
-		Workspace: t.TempDir(),
-		Members:   []app.OrchMember{{BotID: 1, Role: app.OrchRoleLeader}},
-	}
 	if got := envValue(sup.baseEnv(a.BotByID(1)), "ADA_RPC_DISABLE_PLUGINS"); got != "" {
-		t.Fatalf("团队成员不该再被固定停用任务插件, got %q", got)
+		t.Fatalf("不该有固定停用插件, got %q", got)
 	}
 	// 用户停用的插件仍然生效。
 	if _, err := a.SetPluginEnabled("memory-helper", false); err != nil {
@@ -64,7 +59,7 @@ func TestOrchMembersAreNotImplicitlyDisabled(t *testing.T) {
 		t.Fatalf("用户停用应注入, got %q", got)
 	}
 	if got != "memory-helper" {
-		t.Fatalf("团队成员只应注入用户显式停用的插件, got %q", got)
+		t.Fatalf("只应注入用户显式停用的插件, got %q", got)
 	}
 }
 

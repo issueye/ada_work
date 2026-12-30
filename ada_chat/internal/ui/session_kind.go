@@ -11,7 +11,7 @@ import (
 // 主会话给「新建旁聊」入口,菜单项带上分段当前模式——模式
 // 创建时定性,点之前就该知道会建成哪种。侧栏右键与对话菜单共用。
 func (u *UI) sideSessionMenuItems(s *app.Session) []sideMenuItem {
-	if s == nil || s.TaskID != 0 {
+	if s == nil {
 		return nil
 	}
 	if s.IsSideSession() {
@@ -89,7 +89,7 @@ func (u *UI) handleSideSessionAction(c *hostui.Context, s *app.Session, key stri
 
 // sessionKindLabel 是标题栏/侧栏的会话类型标识。
 func sessionKindLabel(s *app.Session) string {
-	if s == nil || s.TaskID != 0 {
+	if s == nil {
 		return ""
 	}
 	if s.IsMainSession() {

@@ -7,7 +7,6 @@
     "host-modules",
     "bot-helper",
     "bus-helper",
-    "bot-task-helper",
     "agent-control",
     "agent-loop",
     "tool-exposure",

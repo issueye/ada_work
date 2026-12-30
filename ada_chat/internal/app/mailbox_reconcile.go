@@ -189,8 +189,7 @@ func (a *App) replayInboxProjection(rep *ReconcileReport, env MailboxEnvelope) b
 	}
 	entry := &InboxEntry{
 		ID: a.id(), Key: key, Kind: kind, BotID: env.BotID,
-		SessionID: env.Coords.SessionID, Turn: env.Coords.Turn,
-		TaskID: env.Coords.TaskID, ToolID: env.Coords.ToolID,
+		SessionID: env.Coords.SessionID, Turn: env.Coords.Turn, ToolID: env.Coords.ToolID,
 		ChildSessionID: env.Coords.ChildSessionID,
 		Title:          env.Payload.Title, Detail: env.Payload.Conclusion,
 		At: env.CreatedAt, MailboxID: env.ID,
@@ -477,10 +476,9 @@ func (a *App) synthesizeOneSubagentDone(rep *ReconcileReport, f runLogFile,
 	}
 	owner := f.BotID
 	sessionID := 0
-	taskID := 0
 	if s != nil {
 		owner = a.inboxOwnerBot(s)
-		sessionID, taskID = s.ID, s.TaskID
+		sessionID = s.ID
 	}
 	title := "子任务「" + label + "」" + verb + "（对账补发）"
 	if s == nil {
@@ -491,7 +489,7 @@ func (a *App) synthesizeOneSubagentDone(rep *ReconcileReport, f runLogFile,
 	}
 	a.recordInbox(InboxEntry{
 		Key: inboxKey, Kind: kind, BotID: owner,
-		SessionID: sessionID, Turn: st.RunID, TaskID: taskID,
+		SessionID: sessionID, Turn: st.RunID,
 		ToolID: toolID, ChildSessionID: child,
 		Title: title, Detail: detail,
 		// 会话在时完成 note 下方单独合成;会话已删时只留
@@ -520,7 +518,7 @@ func (a *App) synthesizeOneSubagentDone(rep *ReconcileReport, f runLogFile,
 			Kind: noteKind,
 			From: MailboxParty{Kind: "subagent", BotID: s.BotID, SessionID: s.ID,
 				Turn: st.RunID, ToolID: toolID, ChildSessionID: child, Label: label},
-			Coords: MailboxCoords{Turn: st.RunID, TaskID: s.TaskID,
+			Coords: MailboxCoords{Turn: st.RunID,
 				ToolID: toolID, ChildSessionID: child},
 			DedupeKey: fmt.Sprintf("subagent-note:%d:%d:%s", s.ID, st.RunID, toolID),
 			Payload:   MailboxPayload{Conclusion: detail, ReportRef: child},

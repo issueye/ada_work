@@ -65,7 +65,6 @@ func TestVariantByMode(t *testing.T) {
 	app := mount(t, nil, []control.SessionInfo{
 		{ID: "s-robot", ExecMode: control.ExecModeRobot},
 		{ID: "s-agent", ExecMode: control.ExecModeAgent},
-		{ID: "s-task", ExecMode: control.ExecModeRobot, Kind: control.SessionKindTask},
 	})
 	robot := allText(request(t, app, context.Background(), "s-robot", "sys"))
 	for _, want := range []string{"工具纪律(行为契约):", "机器人主轮不要 background_wait",
@@ -83,10 +82,6 @@ func TestVariantByMode(t *testing.T) {
 	if !strings.Contains(agent, "可 background_wait 等结果") ||
 		strings.Contains(agent, "机器人主轮不要 background_wait") {
 		t.Fatalf("AGENT 变体验证口径不对:\n%s", agent)
-	}
-	task := allText(request(t, app, context.Background(), "s-task", "sys"))
-	if strings.Contains(task, "机器人主轮不要 background_wait") {
-		t.Fatalf("任务会话不应拿机器人变体:\n%s", task)
 	}
 	unknown := allText(request(t, app, context.Background(), "s-none", "sys"))
 	if !strings.Contains(unknown, "工具纪律(行为契约):") {

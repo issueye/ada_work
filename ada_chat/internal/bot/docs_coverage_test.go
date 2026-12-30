@@ -34,7 +34,7 @@ func TestHelloMethodsDocumented(t *testing.T) {
 			prefixes[e.Prefix] = true
 		}
 	}
-	if len(methods) < 37 || len(prefixes) < 2 {
+	if len(methods) < 33 || len(prefixes) < 2 {
 		t.Fatalf("hello 登记抽取异常:方法 %d 个、前缀 %d 个,登记表形态可能已变", len(methods), len(prefixes))
 	}
 	for m := range methods {

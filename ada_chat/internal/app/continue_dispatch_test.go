@@ -83,7 +83,7 @@ func TestExecuteContinueVerifiesSend(t *testing.T) {
 	}
 }
 
-func TestRecoverRunSharedAndDispatchFailureKeepsCheckpoint(t *testing.T) {
+func TestRecoverRunDispatchFailureKeepsCheckpoint(t *testing.T) {
 	dir := t.TempDir()
 	withStatePath(t, filepath.Join(dir, "state.json"))
 	_, s, turn := runTestApp(t)
@@ -93,16 +93,6 @@ func TestRecoverRunSharedAndDispatchFailureKeepsCheckpoint(t *testing.T) {
 	if m2.Recovery == nil || m2.Recovery.State != "recoverable" {
 		t.Fatalf("前置应可恢复: %+v", m2.Recovery)
 	}
-	// shared 互斥：明示拒绝，入口保留，不派发。
-	a2.Engine = &captureEngine{}
-	a2.Tasks = []*BotTask{{ID: 9, BotID: 1, Status: BotTaskRunning, Isolation: IsolationShared}}
-	if err := a2.RecoverRun(s.ID, turn); err == nil || !strings.Contains(err.Error(), "shared") {
-		t.Fatalf("shared 期间恢复应明示拒绝: %v", err)
-	}
-	if m2.Recovery == nil || len(s2.Messages) != 2 {
-		t.Fatal("shared 拒绝不应清入口/追加消息")
-	}
-	a2.Tasks = nil
 	// 派发失败：checkpoint 入口保留、状态不记 recovered、可重试。
 	a2.Engine = &failSendEngine{}
 	if err := a2.RecoverRun(s.ID, turn); err == nil || !strings.Contains(err.Error(), "没有发出去") {

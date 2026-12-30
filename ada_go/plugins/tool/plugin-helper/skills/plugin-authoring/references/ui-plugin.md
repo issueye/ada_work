@@ -277,7 +277,7 @@ preamble/汇报文案嗅探(文案会变,字段是契约):
   `host.bots.list` 的 `defaultExecMode` 是机器人默认模式,空串=按会话
   类型默认(主会话 robot、旁聊 agent),不等于某条会话的实际模式——
   判断具体会话用它自己的 `execMode`。
-- `kind`:`"main"` 主会话 / `"side"` 旁聊 / `"task"` 编排托管任务会话。
+- `kind`:`"main"` 主会话 / `"side"` 旁聊。
 - `brief`:机器人模式最近一轮的任务契约只读投影,AGENT 模式与无契约时
   **缺省**(字段不存在,不是空对象,不伪造)。只认最近一轮:最近一轮
   无契约时缺省,不回扫展示更早轮次的过期契约。形状:
@@ -371,7 +371,7 @@ await host.dispatch("host.report.section", {
 
 ### 3.4 preamble 段(`host.preamble.register` / `host.preamble.set`)
 
-桌面每轮发送前拼 preamble(编排/记忆/待注入,机器人模式再加
+桌面每轮发送前拼 preamble(记忆/待注入,机器人模式再加
 契约/工作台/验证/模型分工/任务图,共 8 段)随用户消息进模型
 上下文。插件可以注册自己的段,拼在内置 8 段**全部之后**:
 

@@ -67,7 +67,7 @@ func (a *trayApp) trayPanelEntries() []trayPanelEntry {
 		}
 		// 只列用户能打开的普通对话：归档和任务会话不占托盘菜单。
 		for _, s := range a.state.Sessions {
-			if s == nil || s.Archived || s.TaskID != 0 || s.BotID == 0 {
+			if s == nil || s.Archived || s.BotID == 0 {
 				continue
 			}
 			sessions = append(sessions, s)

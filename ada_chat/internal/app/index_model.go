@@ -411,7 +411,7 @@ func (a *App) RetryIndexModelDownload() {
 }
 
 // IsConfiguredWorkspace 报告 root 是否在已配置工作区集合内:任一
-// 机器人的工作区/任务工作区,或任一编排的基准工作区。index 反向
+// 机器人的工作区。index 反向
 // handler 用它兜底校验会话解析出的 root——解析本身只认会话绑定,
 // 这里再挡一层「绑定指向已被改掉/未配置目录」的情况。
 func (a *App) IsConfiguredWorkspace(root string) bool {
@@ -423,13 +423,7 @@ func (a *App) IsConfiguredWorkspace(root string) bool {
 		if b == nil {
 			continue
 		}
-		for _, ws := range []string{b.Workspace, b.TaskWorkspace} {
-			if ws != "" && cleanAbsPath(ws) == want {
-				return true
-			}
-		}
-		if b.Orchestration != nil && b.Orchestration.Workspace != "" &&
-			cleanAbsPath(b.Orchestration.Workspace) == want {
+		if b.Workspace != "" && cleanAbsPath(b.Workspace) == want {
 			return true
 		}
 	}

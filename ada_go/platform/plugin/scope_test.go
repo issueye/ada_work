@@ -24,17 +24,16 @@ func writePlugin(t *testing.T, root, id, version string) string {
 	return root
 }
 
-// TestMergeScopedConflictMatrix 守住四层冲突矩阵与影子规则:
-// 机器人(private) > 编排(shared) > 全局(global);项目(workspace)
+// TestMergeScopedConflictMatrix 守住三层冲突矩阵与影子规则:
+// 机器人(private) > 全局(global);项目(workspace)
 // 只能新增,影子任何高信任层都被拒;内置永不被覆盖。
 func TestMergeScopedConflictMatrix(t *testing.T) {
-	scopes := []Scope{ScopeGlobal, ScopeShared, ScopeWorkspace, ScopePrivate}
+	scopes := []Scope{ScopeGlobal, ScopeWorkspace, ScopePrivate}
 	// want[现任][挑战者] = 挑战者是否胜出。
 	want := map[Scope]map[Scope]bool{
-		ScopeGlobal:    {ScopeGlobal: false, ScopeShared: true, ScopeWorkspace: false, ScopePrivate: true},
-		ScopeShared:    {ScopeGlobal: false, ScopeShared: false, ScopeWorkspace: false, ScopePrivate: true},
-		ScopeWorkspace: {ScopeGlobal: true, ScopeShared: true, ScopeWorkspace: false, ScopePrivate: true},
-		ScopePrivate:   {ScopeGlobal: false, ScopeShared: false, ScopeWorkspace: false, ScopePrivate: false},
+		ScopeGlobal:    {ScopeGlobal: false, ScopeWorkspace: false, ScopePrivate: true},
+		ScopeWorkspace: {ScopeGlobal: true, ScopeWorkspace: false, ScopePrivate: true},
+		ScopePrivate:   {ScopeGlobal: false, ScopeWorkspace: false, ScopePrivate: false},
 	}
 	for _, current := range scopes {
 		for _, challenger := range scopes {
@@ -76,7 +75,7 @@ func TestMergeScopedConflictMatrix(t *testing.T) {
 
 // TestMergeScopedBuiltinNeverShadowed:内置同 id 被任何外部层影子都被拒并报告。
 func TestMergeScopedBuiltinNeverShadowed(t *testing.T) {
-	for _, scope := range []Scope{ScopeGlobal, ScopeShared, ScopeWorkspace, ScopePrivate} {
+	for _, scope := range []Scope{ScopeGlobal, ScopeWorkspace, ScopePrivate} {
 		dir := writePlugin(t, t.TempDir(), "core-x", "9.9.9")
 		builtin := &Manifest{ID: "core-x", Version: "1.0.0"}
 		manifests := []*Manifest{builtin}

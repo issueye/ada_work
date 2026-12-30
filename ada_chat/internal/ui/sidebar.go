@@ -108,8 +108,6 @@ func (u *UI) sessionTooltip(s *app.Session, now time.Time) string {
 	}
 	if label := sessionKindLabel(s); label != "" {
 		parts = append(parts, label+" · "+execModeLabel(u.App.EffectiveExecMode(s)))
-	} else if s.TaskID != 0 {
-		parts = append(parts, "任务会话 · "+execModeLabel(u.App.EffectiveExecMode(s)))
 	}
 	if s.BranchFromSessionID > 0 {
 		parts = append(parts, "分支自会话 #"+strconv.Itoa(s.BranchFromSessionID))

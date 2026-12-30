@@ -51,7 +51,6 @@ const PluginPathPlaceholder = "${PLUGIN_PATH}"
 //
 //	${GLOBAL_PATH}     <配置目录>/.ada/skills
 //	${BOT_PATH}        <家目录>/bots/<机器人 id>/skills
-//	${LEADER_PATH}       <家目录>/bots/<leader id>/orchestration/skills
 //	${WORKSPACE_PATH}  <项目目录>/.ada/skills(跟着仓库走的项目技能)
 //
 // 展开由宿主做(只有它知道目录在哪):见 ada_go/platform/host/cli 的
@@ -60,7 +59,6 @@ const (
 	GlobalPathPlaceholder    = "${GLOBAL_PATH}"
 	WorkspacePathPlaceholder = "${WORKSPACE_PATH}"
 	BotPathPlaceholder       = "${BOT_PATH}"
-	LeaderPathPlaceholder    = "${LEADER_PATH}"
 )
 
 // SkillPathPlaceholders 是技能路径允许使用的全部占位符(含插件目录)。
@@ -70,7 +68,6 @@ func SkillPathPlaceholders() []string {
 		GlobalPathPlaceholder,
 		WorkspacePathPlaceholder,
 		BotPathPlaceholder,
-		LeaderPathPlaceholder,
 	}
 }
 
@@ -160,7 +157,7 @@ type PluginManifest struct {
 	// "*" 表示全部开放。由 ada_go 的 bridge 在装配时裁剪 __adaHost 与 ada:* 模块。
 	Host []string `json:"host,omitempty"`
 	// HostMethods 是 TS 插件经 ada:host.invoke 可调的宿主反向方法白名单:
-	// 精确方法名(bot.send)或尾部通配前缀(memory.*、bot.task.*)。
+	// 精确方法名(bot.send)或尾部通配前缀(memory.*、bot.*)。
 	// 未声明 = 零反向方法,含内置插件在内一律如此,不设兼容名单;
 	// dispatch 前按此校验,未声明的方法 EDENIED 拒绝。它与
 	// ui.capabilities 同属「宿主服务调用白名单」,不进 caps
@@ -246,7 +243,7 @@ var (
 	// hostNamespacePattern 约束 host 白名单条目:小写命名空间,或通配 "*"。
 	hostNamespacePattern = regexp.MustCompile(`^(\*|[a-z][a-z0-9-]*)$`)
 	// hostMethodPattern 约束 hostMethods 条目:点分方法名(段为字母开头、
-	// 字母数字续,如 bot.task.stopSession),通配只允许尾部 ".*";
+	// 字母数字续,如 bot.stopSession),通配只允许尾部 ".*";
 	// 裸 "*"、中段通配、空段一律非法——全开放不是一种声明。
 	eventNamePattern  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._/-]*$`)
 	hostMethodPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*(\.\*)?$`)

@@ -17,12 +17,12 @@ func baseSkillManifest(skills ...Skill) *PluginManifest {
 	}
 }
 
-// TestSkillScopePlaceholdersAccepted 守住四个作用域占位符:校验放行,
+// TestSkillScopePlaceholdersAccepted 守住三个作用域占位符:校验放行,
 // 真正展开交给宿主(它才知道目录在哪)。
 func TestSkillScopePlaceholdersAccepted(t *testing.T) {
 	for _, ph := range []string{
 		GlobalPathPlaceholder, WorkspacePathPlaceholder,
-		BotPathPlaceholder, LeaderPathPlaceholder,
+		BotPathPlaceholder,
 	} {
 		m := baseSkillManifest(Skill{Name: "技能", Path: ph + "/demo/SKILL.md"})
 		if err := m.ValidateAgent(); err != nil {

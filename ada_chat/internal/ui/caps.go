@@ -339,7 +339,7 @@ func (u *UI) pluginCapItems(bot *app.Bot) []capItem {
 }
 
 // skillItems 把技能包成条目:作用域走标签(机器人私有/
-// 项目工作区/编排共享),说明行是描述 · 来源 · 用过次数
+// 项目工作区),说明行是描述 · 来源 · 用过次数
 // (锁定再加已锁定)。技能无启用开关,不带开关。
 func skillItems(skills []app.SkillInfo) []capItem {
 	out := make([]capItem, 0, len(skills))
@@ -386,8 +386,6 @@ func skillScopeLabel(scope string) string {
 	switch scope {
 	case app.SkillScopeBot:
 		return "机器人私有"
-	case app.SkillScopeLeader:
-		return "编排共享"
 	case app.SkillScopeWorkspace:
 		return "项目工作区"
 	}

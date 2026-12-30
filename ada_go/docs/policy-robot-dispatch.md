@@ -29,11 +29,10 @@
 动态解析 `control.Invoker`）调用只读 `session.list` 获取会话的
 `execMode`/`kind`（与 `agent-control` 的 `infoLocked` 同源）：
 
-- 生效：`ExecMode` 归一为 `robot`（`control.NormalizeExecMode`）且 `Kind != task`。
+- 生效：`ExecMode` 归一为 `robot`（`control.NormalizeExecMode`）。
   覆盖机器人模式的主会话与旁聊（与 `policy/robot-tool-face` 的模式判定同口径）。
 - 不生效：
   - `AGENT` 模式（`execMode=agent` 或未声明模式）：不猜模式、不注入；
-  - 编排托管任务会话（`kind=task`）：执行面，由 leader 派单驱动；
   - 子代理会话：`Meta` 带档案名/父会话/深度>0 即否决（`SessionInfo` 没有
     子代理字段，只查 `session.list` 时被列进表且模式继承 `robot` 的子代理
     会被误判成主轮）；子会话通常也不在 `agent-control` 会话表内，双重保证；

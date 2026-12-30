@@ -179,7 +179,7 @@ type Session struct {
 	UserSent []UserSentRecord `json:"userSent,omitempty"`
 	BotID    int              `json:"botId"`
 	// Kind 是会话类型:main 主会话(每机器人一条,主线/plan/记忆)/
-	// side 旁聊(支线,不污染主上下文);空是旧数据或任务会话,
+	// side 旁聊(支线,不污染主上下文);空是旧数据,
 	// 恢复时归一(见 session_modes.go)。
 	Kind string `json:"kind,omitempty"`
 	// ExecMode 是本会话的对话模式:robot 机器人 / agent AGENT;空表示
@@ -194,8 +194,6 @@ type Session struct {
 	// preambleTaken 记本轮 preamble 是否已被发送路径取走:取走前
 	// 失败/停止不算注入,记忆哈希不落标记。瞬时状态不落盘。
 	preambleTaken bool `json:"-"`
-	// TaskID 非零时是托管任务会话（默认只读）；属于哪个 leader 查任务的 LeaderID。
-	TaskID int `json:"taskId,omitempty"`
 	// BranchFromSessionID 是分支来源会话 id；0 表示不是分支。分支复制来源消息，
 	// 是独立会话，不会修改来源。首次发送时宿主的 HistoryPrompt 会把复制来的
 	// 历史压成上下文 preamble 交给新 agent 会话。
@@ -213,7 +211,7 @@ type Session struct {
 	// PendingHistory 是本轮发送前在 UI 线程算好的历史 preamble;只在
 	// 新建 agent 会话时被 bot 取走,不随 state.json 持久化。
 	PendingHistory string `json:"-"`
-	// PendingPreamble 是编排名单/角色/工作区说明;每轮发送前计算,不落盘。
+	// PendingPreamble 是本轮 preamble(记忆/插件贡献段等);每轮发送前计算,不落盘。
 	PendingPreamble string `json:"-"`
 	// PreserveTodoOnRebuild 表示下一次 agent 会话重建是宿主主动的
 	// 上下文替换（摘要压缩/撤销压缩），不是进程丢失：ClearAgentDerived
@@ -289,7 +287,7 @@ type Prefs struct {
 	// BotRoot 是新建机器人时默认的工作区根目录:在它下面按名字新建项目目录。
 	// 留空表示回落到配置目录旁的 bots/(与 state.json 同级)。
 	BotRoot string `json:"botRoot,omitempty"`
-	// HomeRoot 是机器人/编排私有目录的根(技能、记忆、MCP、任务、定时任务)。
+	// HomeRoot 是机器人私有目录的根(技能、记忆、MCP、任务、定时任务)。
 	// 留空表示 state.json 旁边的 home/;把它指到别的盘不影响工作区。
 	HomeRoot string `json:"homeRoot,omitempty"`
 	// EnvPaths 是常用命令的绝对路径（PowerShell、Node、Python 等）。
@@ -320,10 +318,6 @@ type Prefs struct {
 	SkillAuditDryRun bool `json:"skillAuditDryRun,omitempty"`
 	// SkillAuditPolishOff 关闭合并后的模型润色(默认开启;没有可用供应商时自动跳过)。
 	SkillAuditPolishOff bool `json:"skillAuditPolishOff,omitempty"`
-	// WatchIdleMinutes 是任务会话多久没有新活动就提醒 leader;0 表示用默认 3 分钟。
-	WatchIdleMinutes int `json:"watchIdleMinutes,omitempty"`
-	// WatchCooldownMinutes 是同一任务两次提醒的最小间隔;0 表示用默认 10 分钟。
-	WatchCooldownMinutes int `json:"watchCooldownMinutes,omitempty"`
 	// ContextHintTokens 是上下文行内提示阈值(token,批 S):最近一轮
 	// 上下文占用达到它时,输入框上方行内建议新任务新开会话;0 用
 	// 默认 150000,负数关闭。只提示不阻断发送。
@@ -547,19 +541,11 @@ type Bot struct {
 	DefaultExecMode string   `json:"defaultExecMode,omitempty"`
 	Workspace       string   `json:"workspace"`
 	State           BotState `json:"-"` // 进程状态是瞬时的，重启后一律变成 BotStopped
-	// Orchestration 是这个机器人作为 leader 的编排(名单+任务基准工作区);
-	// nil 表示没有编排。成员身份不在自己身上记,查各 leader 的名单。
-	Orchestration *Orchestration `json:"orchestration,omitempty"`
 	// Template 是创建时使用的模板 key(空表示没有用模板)。它只记来源，
 	// 内置角色模板还据此在新机器人创建时安装配套技能。
 	Template string `json:"template,omitempty"`
-	// TaskID/TaskWorkspace/LeaderID 只在任务进程克隆上临时设置;不进 state.json。
-	// LeaderID 指明这份任务属于哪个 leader 的编排(技能/插件/MCP 按它取)。
-	TaskID        int    `json:"-"`
-	TaskWorkspace string `json:"-"`
-	LeaderID      int    `json:"-"`
-	PID           int    `json:"-"`
-	Err           string `json:"-"`
+	PID      int    `json:"-"`
+	Err      string `json:"-"`
 	// Caps 是 agent 进程在 RPC initialize 里报告的工具/插件清单；进程级运行时数据，
 	// 不落盘。nil 表示还没握到手（或对端不报告能力）。
 	Caps *Capabilities `json:"-"`
@@ -604,13 +590,6 @@ type BotImageEngine interface {
 	SendImages(b *Bot, turn int, text string, images []ImageAttachment, sessionID int) error
 }
 
-// BotTaskEngine 是 copy 任务级进程的可选扩展:任务 cwd 与成员常驻实例不同,
-// 必须按 task 维度单独起停进程。
-type BotTaskEngine interface {
-	StartTask(b *Bot, taskID int) error
-	StopTask(b *Bot, taskID int) error
-}
-
 // BotContextEngine 是运行中会话的上下文插入能力；RPC agent 在下一步读取。
 type BotContextEngine interface {
 	InjectContext(sessionID int, text string) error
@@ -645,8 +624,6 @@ type App struct {
 	DraftImages []ImageAttachment
 	Prefs       Prefs
 	Bots        []*Bot
-	// Tasks 是编排任务(按 LeaderID 归属);和 Bots 一样由 UI 线程独占,整体落盘。
-	Tasks []*BotTask
 	// Workspace 是最近一个机器人使用的目录，添加下一个机器人时作为默认值。
 	Workspace string
 	Engine    BotEngine
@@ -674,10 +651,6 @@ type App struct {
 	// 的旧快照不覆盖新 plan。
 	workbenchPlanGen     map[string]int64
 	workbenchPlanWritten map[string]int64
-	// restartBatch/restartBatched 把一次操作里连着登记的换进程压成每个机器人一次
-	// (见 BatchRestarts)。只在内存里。
-	restartBatch   int
-	restartBatched map[int]bool
 	// Approvals 是等待用户决定的升级审批，界面按队列显示；超时由 runtime 自己拒绝。
 	Approvals []Approval
 	// Questions 是等待用户回答的提问；一次只展示队首，回答/超时后移除。
@@ -1200,11 +1173,7 @@ func (a *App) Send() {
 	if s == nil || s.BotID == 0 {
 		return
 	}
-	if s.TaskID != 0 {
-		// 托管任务会话由宿主写入；用户输入必须先「接管」，当前版本不支持。
-		return
-	}
-	if len(images) > 0 && (a.Busy() || a.sharedTaskRunningFor(s.BotID)) {
+	if len(images) > 0 && a.Busy() {
 		return // 图片不进文本队列，保留草稿等本轮结束
 	}
 	a.submitUserSend(s, text, userSendIntent{images: images})
@@ -1243,7 +1212,7 @@ func (a *App) Enqueue(text string) bool {
 		return false
 	}
 	s := a.Current()
-	if s == nil || s.BotID == 0 || s.TaskID != 0 {
+	if s == nil || s.BotID == 0 {
 		return false
 	}
 	a.submitUserSend(s, text, userSendIntent{kind: "queue"})
@@ -1652,6 +1621,14 @@ func (a *App) BotIDsInWorkspace(b *Bot) []int {
 	return out
 }
 
+// EffectiveWorkspace 返回机器人进程实际使用的工作区。
+func (a *App) EffectiveWorkspace(b *Bot) string {
+	if b == nil {
+		return ""
+	}
+	return b.Workspace
+}
+
 // InstanceKey 是进程实例的键:规范化工作目录 + 模型 + 思考等级 + 权限档位 + 环境变量指纹。
 //
 // ada_chat 默认「一个工作目录一个进程」;但每个机器人可以带自己的环境变量
@@ -1663,23 +1640,13 @@ func InstanceKey(b *Bot) string {
 		return ""
 	}
 	base := workspaceKey(b.Workspace)
-	if b.TaskWorkspace != "" {
-		base = workspaceKey(b.TaskWorkspace)
-	}
-	taskPart := ""
-	if b.TaskID != 0 {
-		// 任务进程按 bot+task 分开:同一基准工作区上多个成员/多个 leader 的
-		// shared 任务、以及成员自己的常驻进程都不能共用一个实例,否则
-		// ADA_BOT_* 身份与权限会被另一个任务覆盖,cwd 也对不上任务属性。
-		taskPart = "|bot:" + strconv.Itoa(b.ID) + "|task:" + strconv.Itoa(b.TaskID)
-	}
 	model := strings.TrimSpace(b.Model)
 	thinking := strings.TrimSpace(b.Thinking)
 	perm := EffectivePermission(b.Permission)
 	if len(b.Env) == 0 && model == "" && thinking == "" && perm == PermissionWorkspace &&
 		strings.TrimSpace(b.PlannerModel) == "" && strings.TrimSpace(b.ExecutorModel) == "" &&
 		b.TurnTokenBudget <= 0 {
-		return base + taskPart
+		return base
 	}
 	names := make([]string, 0, len(b.Env))
 	for name := range b.Env {
@@ -1712,7 +1679,7 @@ func InstanceKey(b *Bot) string {
 		sb.WriteString("\x00")
 	}
 	sum := sha256.Sum256([]byte(sb.String()))
-	return base + taskPart + "|env:" + hex.EncodeToString(sum[:8])
+	return base + "|env:" + hex.EncodeToString(sum[:8])
 }
 
 // envNameRe 限制环境变量名:与 shell 的变量名一致。
@@ -1933,18 +1900,9 @@ func (a *App) UpdateBot(id int, patch Bot) (*Bot, error) {
 // 还有轮次在跑就等它结束(见 applyPendingRestart)。本来就没在跑的机器人不动——
 // 不替用户做「启动」的决定。
 //
-// 以前这里是直接停进程。发起变更的如果是机器人自己(例如 bot_task_create),它正停在
-// 这一轮的工具调用里,进程一停这一轮就断了,工具返回的「下一步」也送不到模型;
-// 其它成员被停掉之后则一直停在「已停止」,要等用户再点一下才起来。
+// 不直接停进程:发起变更的若是机器人自己,它正停在这一轮的工具调用里,
+// 进程一停这一轮就断了,工具返回的「下一步」也送不到模型。
 func (a *App) restartWhenIdle(botID int) {
-	if a.restartBatch > 0 {
-		// 正在攒:只记下是谁,等 BatchRestarts 收尾时一起做。
-		if a.restartBatched == nil {
-			a.restartBatched = map[int]bool{}
-		}
-		a.restartBatched[botID] = true
-		return
-	}
 	b := a.BotByID(botID)
 	if b == nil {
 		return
@@ -1960,40 +1918,10 @@ func (a *App) restartWhenIdle(botID int) {
 	a.StartBot(botID)
 }
 
-// BatchRestarts 把 fn 期间登记的换进程压到它返回之后，每个机器人只做一次。
-//
-// 协作页一次保存可能连着改编排路径、基准工作区、加人、移人，每一步都会让成员换
-// 进程。逐个触发的话，空闲的成员进程会被起了停、停了起好几轮。fn 中途出错返回也
-// 照样收尾：出错之前已经改掉的那部分仍然需要换进程。
-func (a *App) BatchRestarts(fn func()) {
-	a.restartBatch++
-	defer func() {
-		a.restartBatch--
-		if a.restartBatch > 0 {
-			return
-		}
-		deferred := a.restartBatched
-		a.restartBatched = nil
-		for _, b := range a.Bots {
-			if b != nil && deferred[b.ID] {
-				a.restartWhenIdle(b.ID)
-			}
-		}
-	}()
-	fn()
-}
-
 // botHasLiveTurn 报告机器人是否还有一轮没跑完(包括工具执行中)。
-// copy 任务跑在自己的任务进程里,不拖住常驻进程;shared 任务就在常驻进程里,要算。
 func (a *App) botHasLiveTurn(botID int) bool {
 	for _, s := range a.Sessions {
-		if s == nil || s.BotID != botID || !s.Running() {
-			continue
-		}
-		if s.TaskID == 0 {
-			return true
-		}
-		if task := a.BotTaskByID(s.TaskID); task == nil || task.CopyPath == "" {
+		if s != nil && s.BotID == botID && s.Running() {
 			return true
 		}
 	}
@@ -2006,11 +1934,8 @@ func (a *App) botRestartPending(botID int) bool {
 	return b != nil && b.restartPending
 }
 
-// applyPendingRestart 执行推迟到轮次结束的重启,然后派它名下攒下的任务。
-//
-// 它必须排在 finishBotTask 之后:任务结束会停任务实例,先把它们停干净,再按机器人
-// 停常驻实例。也必须排在 drainQueue 之前:排队的那条消息要在新进程里发出。
-// 期间接到的新任务由 startBotTask 挡着不起,换完进程在这里一起派。
+// applyPendingRestart 执行推迟到轮次结束的重启。
+// 必须排在 drainQueue 之前:排队的那条消息要在新进程里发出。
 func (a *App) applyPendingRestart(botID int) {
 	if !a.botRestartPending(botID) {
 		return
@@ -2022,13 +1947,6 @@ func (a *App) applyPendingRestart(botID int) {
 	a.BotByID(botID).restartPending = false
 	a.StopBot(botID)
 	a.StartBot(botID)
-	a.dispatchBotTasks(botID)
-}
-
-// dispatchBotTasks 派某个机器人名下排队着的任务(copy 与 shared 都按成员派:
-// shared 的同成员串行/自身会话互斥在 sharedBotTaskCanStart 里判定)。
-func (a *App) dispatchBotTasks(botID int) {
-	a.dispatchNextBotTask(botID)
 }
 
 // StartBot 启动机器人的进程实例；已经在运行时是空操作。
@@ -2323,7 +2241,7 @@ func (a *App) OpenBotChat(id int) bool {
 	}
 	a.StartBot(id)
 	a.persist()
-	// 点机器人进主会话(主线),不掉进旁聊或只读任务会话。
+	// 点机器人进主会话(主线),不掉进旁聊。
 	if s := a.MainSession(id); s != nil && !s.Archived {
 		a.ActiveID = s.ID
 		a.persist()

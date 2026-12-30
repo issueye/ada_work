@@ -264,7 +264,7 @@ func (a *App) deliverSteerSubagent(sessionID, turn int, toolID, text string) (st
 		route = "发给子代理「" + subagentLabel(card) + "」·已排入"
 	}
 	a.appendCardTranscript(card, "user", "【补充/纠正 · "+note+"】\n"+text)
-	// 编排者下一轮也要知道用户纠偏过:入队主队列 note,
+	// 主代理下一轮也要知道用户纠偏过:入队主队列 note,
 	// 与完成结论同一通道,不另开一轮。
 	a.enqueueMainNote(sess, MailboxEnvelope{
 		Kind: MailboxSteer,
@@ -519,7 +519,7 @@ func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 			From: MailboxParty{Kind: "subagent", BotID: s.BotID, SessionID: s.ID,
 				Turn: m.ID, ToolID: card.ID, ChildSessionID: subagentChildID(card),
 				Label: subagentLabel(card)},
-			Coords: MailboxCoords{Turn: m.ID, TaskID: s.TaskID, ToolID: card.ID,
+			Coords: MailboxCoords{Turn: m.ID, ToolID: card.ID,
 				ChildSessionID: subagentChildID(card), BriefRefs: d.Subagent.BriefRefs},
 			DedupeKey: fmt.Sprintf("subagent-note:%d:%d:%s", s.ID, m.ID, card.ID),
 			Payload: MailboxPayload{Conclusion: conclusionHead(summary, 280),
@@ -1002,9 +1002,9 @@ func subagentPlanKey(sessionID, turn int, toolID string) string {
 }
 
 // robotMainTurn 判定计划回送适用轮次:机器人模式主会话
-// (编排任务会话/AGENT 轮不走,主轮自己执行或由 leader 管)。
+// (AGENT 轮不走,主轮自己执行)。
 func robotMainTurn(s *Session, m *Message) bool {
-	return s != nil && m != nil && s.TaskID == 0 &&
+	return s != nil && m != nil &&
 		NormalizeExecMode(m.ExecMode) == ExecModeRobot
 }
 

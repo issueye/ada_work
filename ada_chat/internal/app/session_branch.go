@@ -100,22 +100,3 @@ func (a *App) BranchSession(sessionID int) (*Session, error) {
 	a.persist()
 	return ns, nil
 }
-
-// branchableBotTaskSession 校验 bot_task_assign 的 branchFromSessionId：来源必须是
-// 目标成员自己的、已结束生成的会话。
-func (a *App) branchableBotTaskSession(targetBotID, sessionID int) (*Session, error) {
-	s := a.SessionByID(sessionID)
-	if s == nil {
-		return nil, fmt.Errorf("分支来源会话 #%d 不存在", sessionID)
-	}
-	if s.BotID != targetBotID {
-		return nil, fmt.Errorf("分支来源会话 #%d 不属于目标成员", sessionID)
-	}
-	if s.Archived {
-		return nil, fmt.Errorf("分支来源会话 #%d 已归档，请选未归档会话", sessionID)
-	}
-	if s.Running() {
-		return nil, fmt.Errorf("分支来源会话 #%d 正在生成，等它结束或停止后再用 branchFromSessionId 分支", sessionID)
-	}
-	return s, nil
-}

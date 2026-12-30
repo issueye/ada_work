@@ -67,10 +67,9 @@ func (a *App) mailboxForInboxEntry(e *InboxEntry) string {
 	}
 	env, _ := a.mailboxEnqueueQuiet(MailboxEnvelope{
 		BotID: e.BotID, Kind: inboxMailboxKind(e.Kind), Queue: MailboxQueueUser,
-		From: from,
-		To:   MailboxParty{Kind: "user", BotID: e.BotID},
-		Coords: MailboxCoords{SessionID: e.SessionID, Turn: e.Turn,
-			TaskID: e.TaskID, ToolID: e.ToolID, ChildSessionID: e.ChildSessionID},
+		From:        from,
+		To:          MailboxParty{Kind: "user", BotID: e.BotID},
+		Coords:      MailboxCoords{SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID, ChildSessionID: e.ChildSessionID},
 		DedupeKey:   "inbox:" + e.Key,
 		CoalesceKey: coalesce,
 		Payload: MailboxPayload{
@@ -98,9 +97,8 @@ func (a *App) mailboxForInboxEntryUpdate(e *InboxEntry, hash string) string {
 		From: MailboxParty{Kind: "subagent", BotID: e.BotID,
 			SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID,
 			ChildSessionID: e.ChildSessionID},
-		To: MailboxParty{Kind: "user", BotID: e.BotID},
-		Coords: MailboxCoords{SessionID: e.SessionID, Turn: e.Turn,
-			TaskID: e.TaskID, ToolID: e.ToolID, ChildSessionID: e.ChildSessionID},
+		To:          MailboxParty{Kind: "user", BotID: e.BotID},
+		Coords:      MailboxCoords{SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID, ChildSessionID: e.ChildSessionID},
 		DedupeKey:   "inbox:" + e.Key + ":" + hash,
 		CoalesceKey: fmt.Sprintf("plan:%d:%s:user", e.SessionID, e.ToolID),
 		Payload: MailboxPayload{

@@ -177,7 +177,7 @@ export type ExecMode = "robot" | "agent"
  * 清单 hostMethods 声明与 invoke 字面量都应落在这组名字里,
  * 内置插件的 invoke 字面量由 sdkgen 门禁扫描核对。
  */
-export type HostReverseMethod = "bot.list" | "bot.send" | "bot.read" | "bot.search" | "bot.add" | "bot.templates" | "bot.update" | "bot.wake" | "bot.task.create" | "bot.task.info" | "bot.task.assign" | "bot.task.list" | "bot.task.progress" | "bot.task.steer" | "bot.task.result" | "bot.task.cancel" | "bot.task.resolve" | "bot.task.stopSession" | "ask.request" | "notify" | "a2ui.render" | "inbox.record" | "report.section" | "preamble.register" | "preamble.set" | "bus.publish" | "bus.subscribe" | "bus.unsubscribe" | "bus.list" | "bus.drain" | "memory.search" | "memory.write" | "memory.read" | "memory.update" | "memory.forget" | "memory.list" | "memory.stats" | "skill.write" | "skill.touch" | "skill.list" | "index.search" | "index.touch" | "index.status"
+export type HostReverseMethod = "bot.list" | "bot.send" | "bot.read" | "bot.search" | "bot.add" | "bot.templates" | "bot.update" | "bot.wake" | "ask.request" | "notify" | "a2ui.render" | "inbox.record" | "report.section" | "preamble.register" | "preamble.set" | "bus.publish" | "bus.subscribe" | "bus.unsubscribe" | "bus.list" | "bus.drain" | "memory.search" | "memory.write" | "memory.read" | "memory.update" | "memory.forget" | "memory.list" | "memory.stats" | "skill.write" | "skill.touch" | "skill.list" | "index.search" | "index.touch" | "index.status"
 
 /**
  * 工具语义 tag(seam/tools,批 4+下沉批B):ctx.tool 的 tags

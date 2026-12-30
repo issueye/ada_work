@@ -382,7 +382,6 @@ func (a *App) consumeGenericUserSend(sub *userSendSubmission, intent userSendInt
 		return
 	}
 	busy := s.Running()
-	shared := a.sharedTaskRunningFor(s.BotID)
 	if route, show := a.routeForText(s, text); show {
 		switch route.Kind {
 		case RouteSteerMain:
@@ -446,7 +445,7 @@ func (a *App) consumeGenericUserSend(sub *userSendSubmission, intent userSendInt
 				"【路由:简单问答】用户下一条是简单问答，直接回答，不要派子代理。")
 		}
 	}
-	if busy || shared || compactRunning(s) {
+	if busy || compactRunning(s) {
 		a.queueUserSend(sub, "", "排队中", "")
 		return
 	}
@@ -477,7 +476,7 @@ func (a *App) fallbackUndelivered(sub *userSendSubmission, route RouteDecision, 
 		Coords: MailboxCoords{Turn: route.Turn, ToolID: route.ToolID, ChildSessionID: route.ChildSessionID},
 	}, "【路由回退】用户原本要把下一条发给子代理「"+target+"」，但未送达("+reason+
 		")，已自动改走主会话。请直接处理用户这条消息并同步该子任务当前状态，不要假装已送达子代理，也不要并发直写其子会话。")
-	if s.Running() || a.sharedTaskRunningFor(s.BotID) {
+	if s.Running() {
 		a.queueUserSend(sub, "", "排队中", "已排入·改道排队（"+what+"未送达）")
 		a.BotNotice(s.BotID, what+"未送达，已改排队",
 			"「"+target+"」"+reason+"。消息已排队，本轮结束后发送。", "warning")

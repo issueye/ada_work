@@ -36,7 +36,7 @@
 - `to` 先按整数 id 解析，再按名字（忽略大小写、要求唯一）解析；重名时要求改用 id。
 - 不允许发给自己；正文上限 8000 字符；空白消息直接拒绝。
 - 目标会话默认复用最近一条未归档会话；`newSession: true` 时强制新建，适合把跨机器人
-  协作与目标机器人自己的对话分开。没有会话时自动新建。
+  与目标机器人自己的对话分开。没有会话时自动新建。
 - 消息正文带 `【来自 X】` 前缀，让目标机器人看到来源，也让界面能区分普通用户消息。
 - `bot_read` 默认读目标最近一条会话的 10 条（最多 50 条）；传入 `targetSessionId`
   可读取 `bot_send` 返回的那条会话，避免目标机器人之后又开了新会话。会话必须属于
@@ -57,7 +57,6 @@ API key，只由用户在界面里填）。宿主按下面的规则收口：
 | 名字不能与已有机器人重名（忽略大小写） | `bot_send`/`bot_read` 用名字寻址，重名会让目标不唯一 |
 | 机器人总数上限 20（只约束 agent 新建） | 防止一个循环里的 agent 无限拉起子进程 |
 | 工作目录必须是已存在的绝对路径，否则拒绝 | 相对路径会按宿主自己的 cwd 解析，与机器人工作目录无关 |
-| `orchestration: true` 时新机器人直接加进**调用方自己的编排名单**，`role` 是它在名单里的角色；调用方必须已有编排（先 `bot_task_create`），常驻工作目录默认取编排基准、可另指定 `workspace` | 名单归 leader 管，不能替别的 leader 扩编；编排口径见 `ada_chat/docs/orchestration.md` |
 
 新机器人会立刻启动：与发起方同工作目录且同模型、同思考等级、同权限、同环境时，`InstanceKey` 相同，
 宿主把新机器人加进已有进程实例；否则另起一个 `ada` 进程。权限默认工作区修改；`thinking` 为空时
@@ -82,7 +81,7 @@ API key，只由用户在界面里填）。宿主按下面的规则收口：
 
 ## 2.3 等待唤醒与主动唤醒（`bot_wake`）
 
-跨机器人协作有两种「叫醒对方」的方式，它们不是同一件事：
+跨机器人有两种「叫醒对方」的方式，它们不是同一件事：
 
 | 模式 | 发起 | 触发 | 语义 |
 |---|---|---|---|
@@ -153,7 +152,7 @@ bot.send  {to,text,newSession?,await?,note?}   → { "to": {id,name,...}, "sessi
 bot.read  {to,targetSessionId?,limit?}         → { "to": {...}, "sessionId": 9, "messages": [ {role,text,streaming} ] }
 bot.search {query,to?,targetSessionId?,role?,limit?,includeArchived?}
                                                 → { "query": "...", "total": 3, "scanned": 40, "truncated": false,
-                                                    "hits": [ {botId,botName,sessionId,sessionTitle?,messageId,role,at?,snippet,leaderId?,taskId?} ] }
+                                                    "hits": [ {botId,botName,sessionId,sessionTitle?,messageId,role,at?,snippet,} ] }
 bot.add   {name,workspace?,permission?,model?,thinking?,instruction?,description?,orchestration?,role?,template?} → { "bot": {id,name,workspace,permission,state} }
 bot.update {to,name?,description?,instruction?,workspace?,permission?,model?} → { "bot": {id,name,workspace,permission,state} }
 bot.wake  {to,text?,targetSessionId?}          → { "to": {...}, "sessionId": 9, "queued": false }

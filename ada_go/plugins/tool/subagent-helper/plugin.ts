@@ -342,7 +342,7 @@ export function apply(ctx: Ctx, config?: Config): void {
         ? "role=" + role + " 的分工模型未配置,本子任务已降级跟随档案/主模型。"
         : ""
       // 异步口径(批3):显式 async 优先;未显式时机器人模式
-      // 默认异步(编排者先回复释放会话),AGENT/读不到模式
+      // 默认异步(主代理先回复释放会话),AGENT/读不到模式
       // 保守同步——不确定时不擅自后台化。
       let asyncDispatch = args && typeof args.async === "boolean" ? args.async : undefined
       if (asyncDispatch === undefined) {

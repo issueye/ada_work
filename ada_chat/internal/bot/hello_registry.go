@@ -167,49 +167,6 @@ var helloExtensions = []helloExtension{
 		},
 	},
 	{
-		// 编排扩展:身份由会话绑定确定,leader 即调用方,模型不能伪造。
-		Names:   []string{"bot.task"},
-		Declare: sideDesktop,
-		Methods: []string{
-			control.MethodBotTaskCreate, control.MethodBotTaskInfo, control.MethodBotTaskAssign,
-			control.MethodBotTaskList, control.MethodBotTaskProgress, control.MethodBotTaskSteer,
-			control.MethodBotTaskResult, control.MethodBotTaskCancel, control.MethodBotTaskResolve,
-			control.MethodBotTaskStopSession,
-		},
-		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
-			reg.Handle(control.MethodBotTaskCreate, func(_ context.Context, params json.RawMessage) (any, error) {
-				return s.rpcBotTaskCreate(r, params)
-			})
-			reg.Handle(control.MethodBotTaskInfo, func(_ context.Context, params json.RawMessage) (any, error) {
-				return s.rpcBotTaskInfo(r, params)
-			})
-			reg.Handle(control.MethodBotTaskAssign, func(ctx context.Context, params json.RawMessage) (any, error) {
-				return s.rpcBotTaskAssign(r, ctx, params)
-			})
-			reg.Handle(control.MethodBotTaskList, func(_ context.Context, params json.RawMessage) (any, error) {
-				return s.rpcBotTaskList(r, params)
-			})
-			reg.Handle(control.MethodBotTaskProgress, func(_ context.Context, params json.RawMessage) (any, error) {
-				return s.rpcBotTaskProgress(r, params)
-			})
-			reg.Handle(control.MethodBotTaskSteer, func(_ context.Context, params json.RawMessage) (any, error) {
-				return s.rpcBotTaskSteer(r, params)
-			})
-			reg.Handle(control.MethodBotTaskResult, func(_ context.Context, params json.RawMessage) (any, error) {
-				return s.rpcBotTaskResult(r, params)
-			})
-			reg.Handle(control.MethodBotTaskCancel, func(_ context.Context, params json.RawMessage) (any, error) {
-				return s.rpcBotTaskCancel(r, params)
-			})
-			reg.Handle(control.MethodBotTaskResolve, func(_ context.Context, params json.RawMessage) (any, error) {
-				return s.rpcBotTaskResolve(r, params)
-			})
-			reg.Handle(control.MethodBotTaskStopSession, func(_ context.Context, params json.RawMessage) (any, error) {
-				return s.rpcBotTaskStopSession(r, params)
-			})
-		},
-	},
-	{
 		// 向用户提问/发通知。网关侧注册 ask.request 是把提问转发给
 		// 手机回答,不向子 agent 声明 ask 能力(既有口径:移动端会话
 		// 里提问工具的可见性不由网关声明决定),故 ForwardNote 明示。
@@ -379,7 +336,7 @@ var helloExtensions = []helloExtension{
 }
 
 // helloExtensionNames 生成某一侧的 hello 扩展声明列表(登记顺序)。
-// agent 侧据此在能力声明里体现 bot/bot.task/ask/terminal 等,工具才
+// agent 侧据此在能力声明里体现 bot/ask/terminal 等,工具才
 // 敢调用(只是声明,不是门禁,ADR 0026 §2.4)。
 func helloExtensionNames(side helloSide) []string {
 	var out []string

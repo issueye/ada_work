@@ -259,16 +259,9 @@ type UI struct {
 	taskModalPendingFrames  int
 	taskModalTickAt         time.Time
 
-	// 看板协作页签(批3 协作整页并入看板):名单/任务板在
-	// 看板页内,不是弹窗,侧栏保持可用。collabLeaderID 是
-	// 当前看的 leader(= boardBotID,没有编排时是待开启
-	// 协作的机器人),collabTab 是名单/任务板子页签。
-	collabLeaderID int
-	collabTab      int
-	// 单机器人看板页(批 M):boardTab 看板/协作两页签;
+	// 单机器人看板页(批 M)。
 	// boardSteer* 是行内留言纠偏草稿。
 	boardPage         bool
-	boardTab          int
 	boardBotID        int
 	boardSteerSession int
 	boardSteerText    string
@@ -283,36 +276,9 @@ type UI struct {
 	boardStepOpen      map[string]bool
 	// boardGraphOpen 是看板任务图预期/证据展开(设计稿段头动作)。
 	boardGraphOpen bool
-	// pendingDialog/pendingDialogAt 是「等当前弹窗退场动画播完再打开下一个」的排队动作：
-	// 同一帧里关一个、开一个会打断退场动画，新弹窗看起来像是凭空闪出来的。
-	pendingDialog   func()
-	pendingDialogAt time.Time
-	// 协作页名单表单草稿;collabDraftLeaderID 标记草稿属于哪个 leader,
-	// 换 leader 或保存后重装(见 ensureCollabDraft)。
-	collabDraftLeaderID     int
-	collabDraftWS           string
-	collabDraftMembers      map[int]bool
-	collabSharePlugins      bool
-	collabDraftIsolation    string
-	collabDraftCopyExclude  string
-	collabDraftUseGitignore bool
-	collabErr               string
-	collabDirPicking        bool
-	pickCollabDir           func() (string, error)
-	// collabRemove* 是「移出的成员手上还有在途任务」的确认框:移出会取消
-	// 对方的任务,先问一句;点「移出」后才执行排队的保存动作。
-	collabRemoveUp    bool
-	collabRemoveID    int
-	collabRemoveNames []string
-	collabRemoveApply func(*hostui.Context)
-	collabDeleteUp    bool
-	collabDeleteID    int
-	// taskResolveExpanded 记录哪些任务卡的冲突/写集外逐文件裁决区被展开；
-	// 页面内展开，不新增弹窗。键为任务 id，仅影响显示。
-	taskResolveExpanded map[int]bool
-	contextUp           bool
-	contextDraft        string
-	contextErr          string
+	contextUp      bool
+	contextDraft   string
+	contextErr     string
 	// cmdPanelUp/cmdSel/cmdFocusPending 是输入区「+」指令面板的开合、
 	// 键盘选中行与待聚焦标记(见 commands.go)。
 	cmdPanelUp       bool
@@ -354,8 +320,6 @@ type UI struct {
 	titleBarRetained *titleBarBridge
 	// capsRetained 是能力页签真保留式桥(批 E 第二轮)。
 	capsRetained *capsBridge
-	// collabRetained 是协作页真保留式桥(批 E 第二轮)。
-	collabRetained *collabBridge
 	// providerRetained/providerEditorRetained/modelEditorRetained
 	// 是供应商页与编辑弹窗字段真保留式桥(批 E 第二轮)。
 	providerRetained       *providerBridge
@@ -407,15 +371,8 @@ type UI struct {
 
 	botDraft  app.Bot
 	botEditID int
-	// botCollabLeaderID 非零表示这次创建是在给哪个 leader 建成员：保存后
-	// 自动进它的名单。
-	botCollabLeaderID int
-	// botCollabPick 是「添加机器人」表单里选中的 leader id；0 表示不加入
-	// 任何名单。它与 botCollabLeaderID 是两件事：前者由协作页入口写死
-	// （表单不可改），后者由用户在表单里选，选中后走 AddBot + AddOrchMember。
-	botCollabPick int
-	botErr        string
-	botDirErr     string
+	botErr    string
+	botDirErr string
 	// botEnvRows/botEnvErr 是「环境变量」编辑器的行与校验错误。
 	botEnvRows []botEnvRow
 	botEnvErr  string
@@ -517,7 +474,7 @@ type UI struct {
 	// pluginTechOpen 记录插件列表里哪些行明确展开了槽位/能力技术详情；
 	// 默认收起，从托盘点进的那一行仍自动展开以便对照。
 	pluginTechOpen map[string]bool
-	// pluginLevelFilter 是插件列表页的等级筛选(全部/内置/全局/编排/
+	// pluginLevelFilter 是插件列表页的等级筛选(全部/内置/全局/
 	// 项目/机器人/未知);pluginLevelCache 是四层目录扫描结果缓存,
 	// 打开列表页时失效,避免每帧读盘(见 plugin_levels.go)。
 	pluginLevelFilter pluginLevelFilter
@@ -651,7 +608,7 @@ func (u *UI) SetImagePicker(fn func() ([]string, error)) { u.pickImages = fn }
 func (u *UI) SetWindow(w *mygo.Window) { u.win = w }
 
 // closeHostPageFlags 关掉全部宿主整页标记(设置/供应商/
-// 插件列表/记忆/协作/看板):主区一次只显示一页,打开任一
+// 插件列表/记忆/看板):主区一次只显示一页,打开任一
 // 整页或切回会话前先全关,不留被盖住的旧页在返回时冒头,
 // 也不让优先级高的旧页挡住刚点的页(如插件列表挡记忆页)。
 func (u *UI) closeHostPageFlags() {
@@ -672,7 +629,7 @@ func (u *UI) closeHostPages() {
 }
 
 // SelectConversation 从托盘等窗口外的入口切换会话：先退出会盖住对话的
-// 全部整页（设置/供应商/插件列表/记忆/协作/看板/插件整页），再选中
+// 全部整页（设置/供应商/插件列表/记忆/看板/插件整页），再选中
 // 目标会话。主窗口随后由调用方显示并触发重绘；这里不抢焦点，方便
 // 无窗口测试。侧栏点会话也走这里,看板等页点会话主区不再被旧页盖。
 func (u *UI) SelectConversation(id int) {
@@ -777,15 +734,12 @@ func (u *UI) frame(c *hostui.Context) {
 	u.renameDialog(c)
 	u.deleteDialog(c)
 	u.botDialog(c)
-	u.collabRemoveDialog(c)
-	u.collabDeleteDialog(c)
 	u.contextDialog(c)
 	u.botDeleteDialog(c)
 	u.skillAuditDialog(c)
 	u.settingsLeaveDialog(c)
 	u.logsDialog(c)
 	u.approvalDialog(c)
-	u.flushDeferredDialog(c)
 	u.flushNotices(c)
 	u.inboxDialog(c)
 	u.taskModalDialog(c)

@@ -340,7 +340,7 @@ plugins/<id>/              ← agent 后端（builtins dump 或 TS 源码）
 | `ADA_CHAT_PLUGINS` | 显式覆盖（多个按系统分隔符） | 与安装根同一套策略；没有 keyring 时不要求签名 |
 | `<installRoot>`（默认 `<pkg>/../data/plugins`，可 `ADA_CHAT_INSTALL_ROOT`） | 生产安装 | 有 keyring 时 `RequirePrebuilt + RequireSignature` |
 | 用户配置目录 / cwd / exe 旁 | 本地开发 | 无 keyring 时允许源码编译；安装根同样按此策略 |
-| 等级目录用户自建三层（机器人家目录 → 编排共享 → 全局） | `plugin_scaffold` 的 `private`/`shared`/`global` 落点 | 与安装根同一套策略；项目层（`workspace`）不扫，仓库代码不自动进桌面 UI |
+| 等级目录用户自建两层（机器人家目录 → 全局） | `plugin_scaffold` 的 `private`/`global` 落点 | 与安装根同一套策略；项目层（`workspace`）不扫，仓库代码不自动进桌面 UI |
 
 - keyring：`ADA_CHAT_PLUGIN_KEYS` 指向 `{ "keyId": {"public": "<base64>"} }`；
   解析失败或为空 → fail-closed（要求签名但没有可用公钥，所有插件被拒）。

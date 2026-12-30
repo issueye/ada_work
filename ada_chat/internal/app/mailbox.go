@@ -116,7 +116,6 @@ type MailboxCoords struct {
 	SessionID      int      `json:"sessionId,omitempty"`
 	Turn           int      `json:"turn,omitempty"`
 	AnchorTurnID   int      `json:"anchorTurnId,omitempty"`
-	TaskID         int      `json:"taskId,omitempty"`
 	ToolID         string   `json:"toolId,omitempty"`
 	ChildSessionID string   `json:"childSessionId,omitempty"`
 	BriefRefs      []string `json:"briefRefs,omitempty"`

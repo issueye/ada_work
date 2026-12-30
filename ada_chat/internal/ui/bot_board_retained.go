@@ -54,10 +54,7 @@ type boardSnapshot struct {
 	BotName     string
 	Meta        string
 	SidebarOpen bool
-	// Tab 是看板页签:boardTabBoard/boardTabCollab(批3
-	// 协作并入,名单/任务板在协作页签内)。
-	Tab   int
-	Empty bool
+	Empty       bool
 	// Narrow 窄窗:步骤行隐藏契约引用,行式不挤叠。
 	Narrow  bool
 	Chips   []boardChip
@@ -133,7 +130,6 @@ func (u *UI) boardBridge() *boardBridge {
 }
 
 // botBoardPageView 画看板整页(宿主每帧调用):折算快照推桥,挂子树。
-// 协作页签时一并折算协作快照(名单/任务板)。
 func (u *UI) botBoardPageView(c *hostui.Context, tk *theme.Tokens) {
 	bot := u.App.BotByID(u.boardBotID)
 	if bot == nil {
@@ -158,9 +154,6 @@ func (u *UI) botBoardPageView(c *hostui.Context, tk *theme.Tokens) {
 		u.boardTickAt = time.Time{}
 	}
 	br.Push(snap, tk)
-	if u.boardTab == boardTabCollab {
-		u.prepareBoardCollab(c, tk)
-	}
 }
 
 func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot, narrow bool) *boardSnapshot {
@@ -181,7 +174,6 @@ func (u *UI) boardSnapshotOf(now time.Time, bot *app.Bot, narrow bool) *boardSna
 		BotName:     bot.Name,
 		Meta:        strconv.Itoa(len(board)) + " 个会话",
 		SidebarOpen: u.sidebarOpen,
-		Tab:         u.boardTab,
 		Empty:       len(board) == 0,
 		Narrow:      narrow,
 		ShowAll:     u.boardShowAll,
@@ -397,30 +389,15 @@ func (br *boardBridge) view(u *UI) {
 				}).Style(s.FontSize(fontCaption), s.SingleLine(true),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			})
-			// 协作页签动作(保存/打开 leader 会话)在页头右侧。
-			ui.Show(func() bool {
-				snap := br.Snap.Get()
-				return snap != nil && snap.Tab == boardTabCollab
-			}, func() {
-				u.collabBridge().headerActions(u)
-			})
 			rkit.BackButton(tk, "返回对话", func() {
 				u.boardPage = false
 				br.hostCtx.Invalidate()
 			})
 		})
-		br.tabRow(u)
 		rkit.Divider(tk)
-		// 协作页签:名单/任务板内嵌(批3),与看板内容互斥。
 		ui.Show(func() bool {
 			snap := br.Snap.Get()
-			return snap != nil && snap.Tab == boardTabCollab
-		}, func() {
-			u.collabMount()
-		})
-		ui.Show(func() bool {
-			snap := br.Snap.Get()
-			return snap != nil && snap.Tab == boardTabBoard && snap.Empty
+			return snap != nil && snap.Empty
 		}, func() {
 			ui.Column().Style(s.Grow(1), s.Padding(style.Pad(space2XL)),
 				s.Align(s.Center), s.Gap(spaceSM)).Children(func() {
@@ -439,7 +416,7 @@ func (br *boardBridge) view(u *UI) {
 		})
 		ui.Show(func() bool {
 			snap := br.Snap.Get()
-			return snap != nil && snap.Tab == boardTabBoard && !snap.Empty
+			return snap != nil && !snap.Empty
 		}, func() {
 			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				br.chips(u)
@@ -452,84 +429,6 @@ func (br *boardBridge) view(u *UI) {
 			})
 		})
 	})
-}
-
-// tabRow 是看板页签行:看板/协作(批3 协作并入),选中灰底
-// 圆角 6,与弹窗页签同形。语义 RoleTabList/RoleTab+
-// AccessSelected/Checked,左右/Home/End 移焦点并同步选中
-// (UI v2 批3);页签元素只建一次、选中态走快照绑定,
-// 不再 DynamicOn 整钮重建(重建吞点击且丢键盘焦点)。
-func (br *boardBridge) tabRow(u *UI) {
-	tk := br.Tk
-	tabs := []struct {
-		id    int
-		label string
-	}{{boardTabBoard, "看板"}, {boardTabCollab, "协作"}}
-	pick := func(id int) {
-		u.boardTab = id
-		if id == boardTabCollab {
-			u.collabLeaderID = u.boardBotID
-			u.collabDraftLeaderID = 0
-		}
-		br.hostCtx.Invalidate()
-	}
-	ui.Row().Label("看板页签").Role(ui.RoleTabList).
-		FocusGroup(ui.Horizontal).Style(s.NoShrink(true), s.Gap(spaceSM),
-		s.Align(s.Center),
-		s.Padding(style.Pad(spaceSM, space2XL, spaceSM, space2XL)),
-		s.Width(s.Fill)).Children(func() {
-		for i, tab := range tabs {
-			i, tab := i, tab
-			selected := func() bool {
-				snap := br.Snap.Get()
-				return snap != nil && snap.Tab == tab.id
-			}
-			el := rkit.FocusRing(ui.ButtonBase().
-				Label("看板页签 " + tab.label).Role(ui.RoleTab).
-				AccessSelected(selected).Checked(selected).
-				OnClick(func() { pick(tab.id) }))
-			el.OnKey(func(ev ui.KeyEvent) bool {
-				rkit.TabIndexPick(ev, len(tabs), i, func(to int) {
-					pick(tabs[to].id)
-				})
-				return false
-			})
-			el.Style(
-				s.MinHeight(28), s.PaddingX(space2XL), s.Radius(6),
-				s.Direction(s.Horizontal), s.Align(s.Center),
-				s.Justify(s.Center), s.Cursor(s.CursorPointer),
-				s.Dynamic(func() s.Attr {
-					t := tk.Get()
-					if selected() {
-						return s.Of(
-							s.Background(design.SelectedSurface(t)),
-							s.TextColor(t.Text),
-							s.BorderWidth(style.Pad(1)),
-							s.BorderColor(t.BorderSecondary),
-							s.BorderStyle(s.Solid))
-					}
-					return s.Of(s.TextColor(t.TextSecondary),
-						s.Hover(s.Background(design.HoverSurface(t))))
-				}),
-			).Children(func() {
-				ui.Text(tab.label).Style(s.FontSize(13),
-					s.SingleLine(true),
-					s.Dynamic(func() s.Attr {
-						if selected() {
-							return s.FontWeight(s.Weight(600))
-						}
-						return s.Attr{}
-					}))
-			})
-		}
-	})
-}
-
-func (br *boardBridge) snapTab() int {
-	if snap := br.Snap.Peek(); snap != nil {
-		return snap.Tab
-	}
-	return boardTabBoard
 }
 
 func (br *boardBridge) chips(u *UI) {

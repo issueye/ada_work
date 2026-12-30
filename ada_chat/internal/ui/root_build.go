@@ -62,7 +62,7 @@ func (u *UI) setRoute(route string) {
 // modalKeys 是全部常驻弹窗壳 key(与各 dialog 帧入口 modalPush 对应)。
 var modalKeys = []string{
 	"component-versions", "rename", "delete-session", "bot",
-	"collab-remove", "collab-delete", "context", "bot-delete",
+	"context", "bot-delete",
 	"skill-audit", "settings-leave", "logs", "approval",
 	"bg-exec", "session-outputs", "session-caps", "inbox", "task-detail", "mailbox-queue", "provider-editor", "model-editor",
 	"provider-delete", "model-delete",

@@ -12,7 +12,7 @@ import (
 //
 // 边界：
 //   - 走和输入框发送相同的路径：新建/复用机器人最近一条普通会话，忙时排队，
-//     不传图片、不切当前会话；不绕过任务会话只读约束（latestChatSession 已跳过）。
+//     不传图片、不切当前会话。
 //   - 只做转发与会话定位，模型、工具与权限仍由 agent 侧执行。
 
 // ChatMessageInfo 是一条给插件展示的对话消息只读视图。
@@ -163,7 +163,7 @@ func (a *App) SendChatMessage(botID int, text string) (ChatSendResult, error) {
 // ReadChat 读取指定机器人的最近对话消息（最多 limit 条，默认 6，上限 20）。
 //
 // sessionID > 0 时读取指定会话（必须属于该机器人）；为 0 时取该机器人
-// 最近更新的普通会话（跳过归档与任务会话）。没有会话时返回空消息列表。
+// 最近更新的普通会话（跳过归档）。没有会话时返回空消息列表。
 func (a *App) ReadChat(botID, sessionID, limit int) (ChatReadResult, error) {
 	if a == nil {
 		return ChatReadResult{}, fmt.Errorf("应用尚未初始化")
@@ -219,7 +219,7 @@ func (a *App) ReadChat(botID, sessionID, limit int) (ChatReadResult, error) {
 // 与 ReadChat(sessionID=0) 的「最近一条普通会话」不同：分页/轮询不能因为只盯
 // 当前会话而漏掉同机器人其它会话的回复。每条消息带 SessionID/SessionTitle，
 // 宠物可据此在合并列表里标明来源；SessionCount 为纳入汇总的会话数。
-// 不限定归档/任务会话——「所有会话」包括它们，调用方自行决定是否隐藏来源。
+// 不限定归档——「所有会话」包括它们，调用方自行决定是否隐藏来源。
 func (a *App) ReadChatAll(botID, limit int) (ChatReadResult, error) {
 	if a == nil {
 		return ChatReadResult{}, fmt.Errorf("应用尚未初始化")
@@ -299,14 +299,14 @@ func clipMarkdown(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// latestUpdatedChatSession 返回机器人最近更新的普通会话（未归档、非任务会话）。
+// latestUpdatedChatSession 返回机器人最近更新的普通会话（未归档）。
 //
 // latestChatSession 按切片顺序取第一条；外部入口多次新建会话或会话顺序变化时，
 // 按 Updated 取最新更贴近用户预期。
 func latestUpdatedChatSession(a *App, botID int) *Session {
 	var latest *Session
 	for _, s := range a.Sessions {
-		if s == nil || s.BotID != botID || s.Archived || s.TaskID != 0 {
+		if s == nil || s.BotID != botID || s.Archived {
 			continue
 		}
 		if latest == nil || s.Updated.After(latest.Updated) {

@@ -40,16 +40,13 @@ const DeclareToolName = "declare_short_task"
 const maxTrackedSessions = 1024
 
 // narrowedMeta 判定会话是否属于收窄对象：机器人模式的主会话与旁聊收窄；AGENT、
-// 子代理(档案名/父会话/深度>0)、编排托管任务会话(Kind=task)不收窄。模式未声明
+// 子代理(档案名/父会话/深度>0)不收窄。模式未声明
 // (直连 agent)不猜、不收窄。口径与抽离前 agent-loop 的 robotFaceFor 逐字一致。
 func narrowedMeta(meta session.Meta) bool {
 	if meta.Agent != "" || meta.Parent != "" || meta.Depth > 0 {
 		return false
 	}
 	if control.NormalizeExecMode(meta.ExecMode) != control.ExecModeRobot {
-		return false
-	}
-	if meta.Kind == control.SessionKindTask {
 		return false
 	}
 	return true
@@ -59,17 +56,11 @@ func narrowedMeta(meta session.Meta) bool {
 // 这些名字即自称该语义，与内置同口径对待。
 var (
 	robotDispatchTools = map[string]bool{
-		"subagent":              true,
-		"bot_send":              true,
-		"bot_wake":              true,
-		"bot_task_create":       true,
-		"bot_task_assign":       true,
-		"bot_task_steer":        true,
-		"bot_task_cancel":       true,
-		"bot_task_resolve":      true,
-		"bot_task_stop_session": true,
-		"bus_send":              true,
-		"bus_publish":           true,
+		"subagent":    true,
+		"bot_send":    true,
+		"bot_wake":    true,
+		"bus_send":    true,
+		"bus_publish": true,
 	}
 	robotPlanTools = map[string]bool{
 		"plan_set":    true,

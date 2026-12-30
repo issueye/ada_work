@@ -2,7 +2,7 @@ package cli
 
 // plugin_scaffold 的落点注入:把宿主给的四层插件目录交给 plugin-helper。
 //
-// 为什么需要它:等级落点(全局/编排/项目/机器人)的真实路径只有宿主
+// 为什么需要它:等级落点(全局/项目/机器人)的真实路径只有宿主
 // 知道(ADA_RPC_PLUGIN_DIRS),工具在 agent 进程里拿不到;不注入时
 // plugin_scaffold 只能猜路径或写进没人装配的目录。注入后工具按
 // level 解析落点,缺席的层明示不可用。

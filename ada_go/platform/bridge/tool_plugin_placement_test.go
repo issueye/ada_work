@@ -124,7 +124,7 @@ func TestPluginPresetPlacementGuard(t *testing.T) {
 		"action": "add",
 		"dir":    "vendor/collection/some-one",
 	})
-	if res.Status != tools.StatusOK || !strings.Contains(resultText(res), "不在五级扫描层内") {
+	if res.Status != tools.StatusOK || !strings.Contains(resultText(res), "不在四级扫描层内") {
 		t.Fatalf("集合目录 add 应放行并明示: %+v %q", res, resultText(res))
 	}
 

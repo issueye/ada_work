@@ -20,15 +20,14 @@
 数据流：用户在 `ada_chat`（桌面）或 `ada_mobile`（手机）发消息 → 自研 RPC
 （ADR 0026，手机不在局域网时经 `ada-relay` 房间配对透传）→ `ada_go` agent
 进程按 preset 装配插件（llm/tools/session/policy）→ 工具执行
-（fs/shell/子代理/编排）→ 事件流回客户端渲染思考/工具/计划/用量。
+（fs/shell/子代理）→ 事件流回客户端渲染思考/工具/计划/用量。
 `ada_jsrt` 是 TS 插件执行层，`ada_tsx` 把真 TSX 前端插件挂到 mygo 原生控件，
 `ada_plugin` 是三方共用的 UI 插件契约。
 
 完成度与已知边界以 [docs/feature-inventory.md](docs/feature-inventory.md) 为单一出处，
 变更以 [CHANGELOG.md](CHANGELOG.md) 为准；本文不复述状态。
 
-文档入口见 [docs/README.md](docs/README.md)（文档地图），机器人编排见
-[ada_chat/docs/orchestration.md](ada_chat/docs/orchestration.md)；
+文档入口见 [docs/README.md](docs/README.md)（文档地图）；
 功能全貌见 [docs/feature-inventory.md](docs/feature-inventory.md)（功能清单）。
 
 ## 验证

@@ -10,7 +10,9 @@ package app
 //   - 只改名/移动,不删:跨盘 rename 失败时退回复制 + 删除源。
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -177,3 +179,159 @@ func mergeMoveDir(src, dst string) bool {
 
 // itoa 把小整数转成字符串(家目录与成员目录名都用十进制 id)。
 func itoa(v int) string { return strconv.Itoa(v) }
+
+// samePath 比较两个路径是否指向同一位置(Windows 盘符/大小写不敏感)。
+func samePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	aa, errA := filepath.Abs(a)
+	bb, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	if filepath.Clean(aa) == filepath.Clean(bb) {
+		return true
+	}
+	if os.PathSeparator == '\\' {
+		return strings.EqualFold(filepath.Clean(aa), filepath.Clean(bb))
+	}
+	return false
+}
+
+// mergeMemoryJSON 按 records[].id/updatedAt 合并两份 memory-helper 文件。
+func mergeMemoryJSON(base, extra []byte) []byte {
+	var b, e map[string]any
+	_ = json.Unmarshal(base, &b)
+	_ = json.Unmarshal(extra, &e)
+	if e == nil {
+		return base
+	}
+	if b == nil {
+		return extra
+	}
+	records := map[string]map[string]any{}
+	order := []string{}
+	add := func(doc map[string]any) {
+		list, _ := doc["records"].([]any)
+		for _, item := range list {
+			rec, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			id, _ := rec["id"].(string)
+			if id == "" {
+				continue
+			}
+			old, exists := records[id]
+			if !exists {
+				records[id] = rec
+				order = append(order, id)
+				continue
+			}
+			if strOf(rec["updatedAt"]) > strOf(old["updatedAt"]) {
+				records[id] = rec
+			}
+		}
+	}
+	add(b)
+	add(e)
+	out := make([]any, 0, len(order))
+	for _, id := range order {
+		out = append(out, records[id])
+	}
+	result := map[string]any{"version": 1, "records": out}
+	if ts := strOf(e["updatedAt"]); ts != "" {
+		result["updatedAt"] = ts
+	} else {
+		result["updatedAt"] = strOf(b["updatedAt"])
+	}
+	body, _ := json.MarshalIndent(result, "", "  ")
+	return body
+}
+
+func strOf(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+// copyTree 复制整棵树，保留每个文件的权限位与 mtime；符号链接与
+// 非普通文件跳过，空目录保留。单文件也可以(mergeMoveDir 逐项搬)。
+func copyTree(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return copyFile(src, dst)
+	}
+	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d == nil {
+			return err
+		}
+		rel, rerr := filepath.Rel(src, path)
+		if rerr != nil || rel == "." {
+			return rerr
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		fi, ierr := d.Info()
+		if ierr != nil {
+			return ierr
+		}
+		if !fi.Mode().IsRegular() {
+			return nil
+		}
+		return copyFile(path, target)
+	})
+}
+
+// copyFile 复制文件并保留源文件的权限位与 mtime（先写临时文件再改名，
+// 写一半失败不会留下截断的目标文件）。
+func copyFile(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	tmp := dst + ".tmp"
+	_ = os.Remove(tmp)
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil || closeErr != nil {
+		_ = os.Remove(tmp)
+		if copyErr != nil {
+			return copyErr
+		}
+		return closeErr
+	}
+	if err := os.Chmod(tmp, info.Mode().Perm()); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Chtimes(tmp, info.ModTime(), info.ModTime()); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}

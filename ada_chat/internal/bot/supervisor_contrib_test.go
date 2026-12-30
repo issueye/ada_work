@@ -13,7 +13,7 @@ import (
 )
 
 func TestRPCContribReportAndPreamble(t *testing.T) {
-	a, s, r := botTaskRPCFixture(t)
+	a, s, r := rpcFixture(t)
 	r.caps = &app.Capabilities{Plugins: []string{"demo-tool"}}
 	cur := a.Current()
 	// 造一轮生成中的机器人轮次并绑定 turn。
@@ -95,7 +95,7 @@ func TestRPCContribReportAndPreamble(t *testing.T) {
 // agent 侧 pluginId 必须真实装载:无清单拒绝、清单外拒绝、
 // 已停用拒绝;进程停止回收该机器人 preamble 登记。
 func TestRPCAgentPluginLoadedCheckAndReclaim(t *testing.T) {
-	a, s, r := botTaskRPCFixture(t)
+	a, s, r := rpcFixture(t)
 	params, _ := json.Marshal(map[string]any{
 		"sessionId": "s1", "pluginId": "demo-tool", "kind": "tick", "title": "滴答",
 	})

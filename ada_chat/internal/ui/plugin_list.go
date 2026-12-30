@@ -59,7 +59,7 @@ type pluginRow struct {
 	// Description 是列表行一句说明(PluginDetails 优先,宿主登记兜底)。
 	Description string
 	Source      PluginSource
-	// Level 是等级标注(内置/全局/编排/项目/机器人/未知),判定口径
+	// Level 是等级标注(内置/全局/项目/机器人/未知),判定口径
 	// 见 plugin_levels.go。
 	Level pluginLevel
 	Slots []plugin.Contribution

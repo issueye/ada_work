@@ -14,12 +14,12 @@ package assemble
 //     agent 不能自己批准自己的新插件权限;
 //   - 事件只做通知:激活成功/待同意经请求携带的 Notify 发 bus
 //     主题供桌面重扫,门禁在 Activate 方法里,不走事件;
-//   - 持久化靠落点本身:插件目录在五级扫描层内,重启时宿主经
+//   - 持久化靠落点本身:插件目录在四级扫描层内,重启时宿主经
 //     ADA_RPC_PLUGIN_DIRS 重新发现(MergeScoped),动态≠临时。
 //     机器人 preset 是全机器人共享的发布数据(rpc-release),
 //     外部插件本就不写进 preset,这里也不写——写进去会污染所有
 //     机器人且发布包重打即丢。等级决定重启后谁能看见:private
-//     只给当前机器人,global 所有机器人,shared 编排名单,
+//     只给当前机器人,global 所有机器人,
 //     workspace 跟随仓库。
 
 import (
@@ -438,7 +438,7 @@ func (a *Activator) Activate(ctx context.Context, req ActivateRequest) (Activate
 	scope, inLayer := plugin.Placement(dir, a.dirs)
 	if !inLayer {
 		return ActivateResult{}, fmt.Errorf(
-			"插件目录 %s 不在五级扫描层内(%s),动态装配与重启都不会发现它;请把整个目录移到某一层扫描目录下(如项目层 <工作区>/.ada/plugins/<id>),或用 plugin_scaffold 按等级落点重新生成",
+			"插件目录 %s 不在四级扫描层内(%s),动态装配与重启都不会发现它;请把整个目录移到某一层扫描目录下(如项目层 <工作区>/.ada/plugins/<id>),或用 plugin_scaffold 按等级落点重新生成",
 			dir, a.layerList())
 	}
 	m, err := plugin.Load(dir)
@@ -735,7 +735,7 @@ func (a *Activator) planProblems(m *plugin.Manifest) []string {
 	return out
 }
 
-// checkConflict 按五级等级裁决同 id 不同目录的激活:
+// checkConflict 按四级等级裁决同 id 不同目录的激活:
 // 内置永不被覆盖,低信任不能覆盖高信任(与 MergeScoped 同源)。
 func (a *Activator) checkConflict(existing, m *plugin.Manifest, dir string, scope plugin.Scope) error {
 	if existing.Dir != "" {

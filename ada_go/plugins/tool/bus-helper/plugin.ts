@@ -138,7 +138,7 @@ const GUIDE = [
   "- bot/<id>/inbox:给某个机器人发消息(私有;收件机器人由宿主自动投递,你不用订阅它)",
   "- bot/@me/outbox:你自己的公告(其它机器人可用 bot/+/outbox 订阅)",
   "- topic/<任意>:自定义公共主题,如 topic/build/ready",
-  "- sys/bot/<id>/state|turn-end|schedule:宿主事件;sys/bot/<leaderId>/task 是编排任务事件,只有该 leader 与名单成员能订阅(通配形态会被拒绝),@me 可代指自己",
+  "- sys/bot/<id>/state|turn-end|schedule:宿主事件,@me 可代指自己",
   "发布主题不能带 + 或 #;订阅可以用 + (单层) 与 # (末尾多层)。",
   "",
   "【什么时候用】",
@@ -160,7 +160,7 @@ const GUIDE = [
   "  publish 到 replyTo,并带上同一个 correlationId。宿主不做自动 ack/重传。",
   "- 不要订阅别人的 inbox(会被拒绝);不要发布 sys/*(只有宿主能发)。",
   "- 订阅有数量上限(每会话 8 条,宿主合计 64 条),发布有频率上限;超出会拒绝或降级为 pull。",
-  "- 需要当前状态用 bot_list/bot_task_info/bot_read;总线不承担状态与历史回放。",
+  "- 需要当前状态用 bot_list/bot_read;总线不承担状态与历史回放。",
 ].join("\n")
 
 function renderDrain(res: DrainResult): string {

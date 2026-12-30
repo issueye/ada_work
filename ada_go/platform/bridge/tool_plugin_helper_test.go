@@ -15,13 +15,12 @@ import (
 	"github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
-// scaffoldTestDirs 是四层落点的临时目录(生产里由 host/cli 从
+// scaffoldTestDirs 是三层落点的临时目录(生产里由 host/cli 从
 // ADA_RPC_PLUGIN_DIRS 注入 config.scaffoldDirs,测试按工作区推出)。
 // private 落在 <ws>/plugins,与旧测试的目录预期一致。
 func scaffoldTestDirs(workspace string) map[string]any {
 	return map[string]any{
 		"global":    filepath.Join(workspace, "global-plugins"),
-		"shared":    filepath.Join(workspace, "shared-plugins"),
 		"workspace": filepath.Join(workspace, ".ada", "plugins"),
 		"private":   filepath.Join(workspace, "plugins"),
 	}

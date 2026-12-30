@@ -102,7 +102,6 @@ func mountActivateStack(t *testing.T, ws string, consent assemble.ConsentChecker
 	act, err := assemble.NewActivator(app, lookup, assemble.ActivatorOptions{
 		Dirs: []plugin.ScopedDir{
 			{Scope: plugin.ScopeGlobal, Dir: dirs["global"].(string)},
-			{Scope: plugin.ScopeShared, Dir: dirs["shared"].(string)},
 			{Scope: plugin.ScopeWorkspace, Dir: dirs["workspace"].(string)},
 			{Scope: plugin.ScopePrivate, Dir: dirs["private"].(string)},
 		},

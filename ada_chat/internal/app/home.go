@@ -1,11 +1,10 @@
 package app
 
-// 机器人的私有目录（「家目录」）与 leader 编排目录。
+// 机器人的私有目录（「家目录」）。
 //
 // 家目录与工作区**解绑**：技能、长期记忆、MCP、任务清单、定时任务、插件这些
 // 属于「这个机器人」的数据放在这里，按 id 定位；工作区只是 agent 读写的
 // 项目目录，换掉它不会动家目录里的任何东西，删掉它也不会让机器人失忆。
-// 编排挂在 leader 机器人身上，它的共享目录也落在 leader 家目录下。
 //
 // 布局（<家目录根> 默认是 state.json 旁边的 home/，可在设置里改）：
 //
@@ -15,10 +14,6 @@ package app
 //	<根>/bots/<id>/plugins/<插件>/
 //	<根>/bots/<id>/runs/session-<id>.jsonl  Run 事件日志（批 B，宿主写，不进 fs 白名单）
 //	<根>/bots/<id>/mailbox.jsonl           统一持久信箱日志（批 1，宿主写，不进 fs 白名单）
-//	<根>/bots/<leader id>/orchestration/skills/<技能>/SKILL.md
-//	<根>/bots/<leader id>/orchestration/{mcp.json,plugins/<插件>/}
-//	<根>/bots/<leader id>/orchestration/tasks/<任务 id>/...
-//	<根>/bots/<leader id>/orchestration/copies/task-<任务 id>/...
 //
 // 旧项目组的 <根>/teams/<id>/ 不再读写,也不删除:启动探测到旧数据时明示路径,
 // 由用户自行处置(见 state.go 的旧数据处理)。
@@ -28,7 +23,6 @@ package app
 // 白名单就只需要放行这一个子目录，不必把整个家目录（含技能、插件）都开成可写。
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -163,74 +157,16 @@ func (a *App) BotRootDir() string {
 	return filepath.Join(filepath.Dir(path), "bots")
 }
 
-// OrchHome 返回某个 leader 的编排目录(leader 家目录下的 orchestration/)。
-func (a *App) OrchHome(leaderID int) string {
-	if leaderID <= 0 {
-		return ""
-	}
-	return homePath(a.BotHome(leaderID), "orchestration")
-}
-
 // LegacyTeamsDir 返回旧项目组家目录根(<家目录根>/teams);只用于启动时明示
 // 旧数据位置,不再读写、不删除。
 func (a *App) LegacyTeamsDir() string {
 	return homePath(a.HomeRoot(), "teams")
 }
 
-// OrchSkillDir 返回编排共享技能目录(名单成员的任务进程都看得见)。
-func (a *App) OrchSkillDir(leaderID int) string {
-	return homePath(a.OrchHome(leaderID), "skills")
-}
-
-// OrchMCPFile 返回编排共享的 MCP 配置。
-func (a *App) OrchMCPFile(leaderID int) string {
-	return homePath(a.OrchHome(leaderID), "mcp.json")
-}
-
-// OrchPluginsDir 返回编排共享插件目录。
-func (a *App) OrchPluginsDir(leaderID int) string {
-	return homePath(a.OrchHome(leaderID), "plugins")
-}
-
-// BotTaskDir 返回某个任务在 leader 编排目录下的产物目录。
-func (a *App) BotTaskDir(leaderID, taskID int) string {
-	if taskID <= 0 {
-		return ""
-	}
-	return homePath(a.OrchHome(leaderID), "tasks", strconv.Itoa(taskID))
-}
-
-// BotTaskCopyDir 返回任务副本目录（从任务基准工作区复制过来的工作副本）。
-func (a *App) BotTaskCopyDir(leaderID, taskID int) string {
-	if taskID <= 0 {
-		return ""
-	}
-	return homePath(a.OrchHome(leaderID), "copies", "task-"+strconv.Itoa(taskID))
-}
-
-// ensureOrchDirs 创建编排目录;失败说明家目录不可写,编排没法正常用。
-func (a *App) ensureOrchDirs(leaderID int) error {
-	dir := a.OrchHome(leaderID)
-	if dir == "" {
-		return fmt.Errorf("编排目录不可用")
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("创建编排目录失败: %w", err)
-	}
-	return nil
-}
-
-// MCPFileFor 返回这个机器人进程实际读写的 MCP 配置:任务进程克隆用所属
-// leader 编排那份,leader 常驻进程用自己编排那份,其余用自己家目录那份。
+// MCPFileFor 返回这个机器人进程实际读写的 MCP 配置(自己家目录那份)。
 func (a *App) MCPFileFor(b *Bot) string {
 	if b == nil {
 		return ""
-	}
-	if b.LeaderID > 0 {
-		return a.OrchMCPFile(b.LeaderID)
-	}
-	if b.Orchestration != nil {
-		return a.OrchMCPFile(b.ID)
 	}
 	return a.BotMCPFile(b.ID)
 }

@@ -267,8 +267,7 @@ func (a *App) enqueueMainNoteForInbox(e *InboxEntry) {
 		From: MailboxParty{Kind: "system", BotID: e.BotID,
 			SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID,
 			ChildSessionID: e.ChildSessionID},
-		Coords: MailboxCoords{SessionID: e.SessionID, Turn: e.Turn,
-			TaskID: e.TaskID, ToolID: e.ToolID, ChildSessionID: e.ChildSessionID},
+		Coords:    MailboxCoords{SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID, ChildSessionID: e.ChildSessionID},
 		DedupeKey: "main-note:" + e.Key,
 		Payload: MailboxPayload{Title: e.Title, Conclusion: e.Detail,
 			ReportRef: e.ChildSessionID, LegacyKind: e.Kind},
@@ -451,8 +450,7 @@ func (a *App) WakeMailboxConsumers() int {
 	for _, botID := range bots {
 		main := a.MainSession(botID)
 		if main == nil || main.Archived || main.Running() ||
-			a.hasQueued(main) || compactRunning(main) ||
-			a.sharedTaskRunningFor(botID) {
+			a.hasQueued(main) || compactRunning(main) {
 			continue // 忙碌合并：攒着，空闲后消费轮或轮次边界消费
 		}
 		if window := a.Prefs.InboxMergeMinutes; window > 0 {

@@ -19,23 +19,24 @@ func (a *App) Memory() memory.Store {
 			path := filepath.Join(a.HomeRoot(), "memory.json")
 			a.memory = memory.NewLocal(path, func() []*memory.Record { return a.readLegacyMemory() })
 		}
-		// 旧 team:<id> 作用域已废弃:首次用记忆时清掉并明示条数(不兼容版)。
-		if n := purgeLegacyTeamMemory(a.memory); n > 0 {
-			a.noteLegacyTeamMemoryPurged(n)
+		// 旧 team:<id>/leader:<id> 作用域已废弃(项目组/协作移除):
+		// 首次用记忆时清掉并明示条数(不兼容版)。
+		if n := purgeLegacyScopedMemory(a.memory); n > 0 {
+			a.noteLegacyScopedMemoryPurged(n)
 		}
 	})
 	return a.memory
 }
 
-// purgeLegacyTeamMemory 删除全部 team: 前缀作用域的记录,返回条数。
-func purgeLegacyTeamMemory(store memory.Store) int {
+// purgeLegacyScopedMemory 删除全部 team:/leader: 前缀作用域的记录,返回条数。
+func purgeLegacyScopedMemory(store memory.Store) int {
 	records, _, err := store.List("", 0, 0)
 	if err != nil {
 		return 0
 	}
 	n := 0
 	for _, rec := range records {
-		if strings.HasPrefix(string(rec.Scope), "team:") {
+		if strings.HasPrefix(string(rec.Scope), "team:") || strings.HasPrefix(string(rec.Scope), "leader:") {
 			if ok, err := store.Forget(rec.ID); err == nil && ok {
 				n++
 			}
@@ -50,15 +51,11 @@ func (a *App) SetMemoryStore(store memory.Store) {
 	a.memory = store
 }
 
-// ScopesForBot 返回一个机器人可读的作用域集合:
-// global + 自己 + 它所在名单的每个 leader 作用域(含自己的编排)。
+// ScopesForBot 返回一个机器人可读的作用域集合:global + 自己。
 func (a *App) ScopesForBot(botID int) []string {
 	out := []string{string(memory.Global)}
 	if botID > 0 {
 		out = append(out, string(memory.BotScope(botID)))
-	}
-	for _, leaderID := range a.LeadersOf(botID) {
-		out = append(out, string(memory.LeaderScope(leaderID)))
 	}
 	return out
 }

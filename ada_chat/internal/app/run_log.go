@@ -19,7 +19,7 @@ package app
 // 应用重启、连接断）。重启时跨存储对账（state_reconcile.go）把它挂回
 // 原消息展示一键恢复；恢复是新开一轮带断点上下文续跑（沿用同一任务
 // 契约），已完成写入以幂等键清单明示跳过。不可恢复（工作目录没了、
-// 日志损坏缺开始事件、托管任务会话）明示原因，会话与日志都保留。
+// 日志损坏缺开始事件）明示原因，会话与日志都保留。
 // 全程不阻断任务、不停轮：日志写失败只记日志，不影响执行。
 //
 // 状态所有权定版（重构 2，详见 docs/state-ownership.md）：
@@ -853,9 +853,6 @@ func (a *App) recoveryFor(s *Session, st *RunState) *RunRecovery {
 	case st.Corrupt > 0:
 		rec.State = "unrecoverable"
 		rec.Reason = fmt.Sprintf("运行日志有 %d 行损坏，断点不可信；会话与记录保留，可手动重新发一轮。", st.Corrupt)
-	case s.TaskID != 0:
-		rec.State = "unrecoverable"
-		rec.Reason = "托管任务会话由编排调度，不能直接一键恢复；会话保留，可在协作页重新指派任务。"
 	default:
 		if bot := a.BotByID(s.BotID); bot == nil {
 			rec.State = "unrecoverable"
@@ -903,9 +900,6 @@ func (a *App) RecoverRun(sessionID, runID int) error {
 	}
 	if s.Running() {
 		return fmt.Errorf("本会话正在执行，先等它结束或停止本轮")
-	}
-	if s.TaskID == 0 && a.sharedTaskRunningFor(s.BotID) {
-		return fmt.Errorf("该机器人的 shared 任务正在执行，与自身会话互斥；等它结束后再恢复（不会排队，避免重复执行）")
 	}
 	st, ok := a.RunStateFor(sessionID, runID)
 	if !ok {

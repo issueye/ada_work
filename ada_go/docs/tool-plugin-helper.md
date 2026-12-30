@@ -32,7 +32,7 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 | 文件 | 内容 |
 |---|---|
 | `SKILL.md` | 三问定归属、四类「不是插件」的东西、该读哪一份、最小可跑(TS / UI)、接入五步、硬约束、自检清单 |
-| `references/manifest.md` | 清单字段全表（含 host/hostMethods/assets）、三种 kind、ui 段、Go 清单的生成与一致性、五级等级落点与信任 |
+| `references/manifest.md` | 清单字段全表（含 host/hostMethods/assets）、三种 kind、ui 段、Go 清单的生成与一致性、四级等级落点与信任 |
 | `references/ts-api.md` | TS 插件的 ctx 能力、可用模块(`ada:*` / `node:*`)、工具定义、事件、注入与上报 |
 | `references/ui-plugin.md` | UI 插件:槽位表、page/drawer 开合协议、`dialog.layer`、能力白名单与宿主服务表（含 host.bus.*）、主题、已知限制 |
 | `references/fullstack.md` | 全栈数据通道配方:bus 主题命名/订阅限制、四处声明、pluginId 口径、落点排查（单源，docs 只引用） |
@@ -72,7 +72,7 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 |---|---|
 | `id` | 必填,小写 kebab-case;与目录名一致 |
 | `shape` | `tool` 纯工具;`fullstack` 检查工具 + `panel.right` 面板(bus 通道预接);`ui` 纯界面卡片;`assets` 带大文件资产声明的工具 |
-| `level` | `global` 全局 / `shared` 编排共享 / `workspace` 项目 / `private` 机器人家目录(缺省) |
+| `level` | `global` 全局 / `workspace` 项目 / `private` 机器人家目录(缺省) |
 | `name` / `summary` | 展示名与一句话说明,写进清单、注释与 README |
 | `tool` | 工具名;缺省由 id 派生(fullstack 为 `<id>_check`,其余 `<id>_run`) |
 | `assetName`/`assetUrl`/`assetSha256`/`assetSize`/`assetPath` | assets 形态的资产声明;不给 url/sha256/size 则生成占位声明并明示下不了 |
@@ -80,7 +80,7 @@ API 与细则拆在 `references/` 里,模型用 `skill_show file=references/<x>.
 落点四层的真实路径由宿主注入(`ADA_RPC_PLUGIN_DIRS` →
 `platform/host/cli` 的 `applyPluginScaffoldDirs` 写进
 `config.scaffoldDirs`,并扩 fs-local 读/写白名单)。某层在本会话
-不可用(如编排未开共享)时工具明示报错并列出可选落点,不猜路径。
+不可用时工具明示报错并列出可选落点,不猜路径。
 已存在目录不覆盖(无 overwrite 参数)。生成后自动做清单体检
 (复用 `plugin_show` 的检查),编译校验给出确切命令
 `ada check "<目录>"`,并回报下一步:调 plugin_activate、面板在哪看。
@@ -94,7 +94,7 @@ fullstack 通道预接(agent 侧照 bus-helper、桌面侧照 bus-panel 核对):
 `ui.capabilities:[host.bus.subscribe, host.bus.poll]`;带 ui 段的
 TS 插件从磁盘装载是 third-party,不声明要求 verified 的 `caps:["ui"]`
 (纯 ui 形态才声明)。桌面宿主搜索根含等级目录的用户自建三层
-(机器人/编排/全局),项目层不扫——ui/fullstack 落 `workspace` 时
+(机器人/全局),项目层不扫——ui/fullstack 落 `workspace` 时
 工具明示面板不会出现。最小全栈示例在 `examples/fullstack-check`,
 与 scaffold 生成物同源(桥接测试 diff 门禁)。
 

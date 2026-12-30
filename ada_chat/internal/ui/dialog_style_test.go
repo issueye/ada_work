@@ -65,36 +65,6 @@ func TestBotDialogsShareFieldRowStyle(t *testing.T) {
 	uiShot(t, tt, "bot-edit-dialog-unified.png")
 }
 
-// TestCollabPageFieldRowStyle 守住协作页表单与机器人弹窗同一种字段行：
-// 字段说明直接可见，不再藏在标题旁的问号 tooltip 里;开启协作是页内表单,
-// 不弹建组弹窗。
-func TestCollabPageFieldRowStyle(t *testing.T) {
-	isolateStatePath(t)
-	ws := t.TempDir()
-	a := &app.App{Workspace: ws}
-	a.Prefs.Onboarded = true
-	bot := &app.Bot{ID: 41, Name: "小A", Workspace: ws, Icon: "bot", Color: "#7858f9"}
-	a.Bots = []*app.Bot{bot}
-	u := New(a)
-	u.openBoardCollab(bot.ID, collabTabRoster)
-	tt := hostui.NewTester(u.Root(), 1100, 820)
-	tt.Frame()
-	dialogFrame(tt)
-	if _, ok := tt.AccessByRole(ui.RoleDialog, ""); ok {
-		t.Fatal("开启协作不应弹建组弹窗")
-	}
-	for _, want := range []string{
-		"名单成员可被多个 leader 引用；leader 自动加入。",
-		"每个任务在项目副本里执行，结束后按基线应用回基准目录；和基准冲突的改动记为冲突，不动源文件。",
-		"任务在这里执行(copy 任务在它的副本里);成员常驻进程仍用各自的工作区。",
-	} {
-		if !tt.HasText(want) {
-			t.Fatalf("协作页缺少常驻说明 %q: %v", want, tt.Texts())
-		}
-	}
-	uiShot(t, tt, "collab-page-unified.png")
-}
-
 // TestLeftPanesUsePageBackground 守住左右布局的背景归属:
 // 常规设置独占整版,整块由 Onevra components.Settings 绘制,导航自带官方规定的
 // 3.5% 文字色叠层,宿主只负责提供统一的 Surface 底并让整页铺到窗口四边;

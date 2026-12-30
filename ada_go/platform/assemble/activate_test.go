@@ -127,7 +127,7 @@ func TestActivateMisplacedRejected(t *testing.T) {
 		"id": "stray", "version": "0.1.0", "kind": "ts", "entry": "plugin.ts",
 	})
 	_, err := act.Activate(context.Background(), assemble.ActivateRequest{Dir: outside})
-	if err == nil || !strings.Contains(err.Error(), "不在五级扫描层") {
+	if err == nil || !strings.Contains(err.Error(), "不在四级扫描层") {
 		t.Fatalf("误放目录应拒绝,实际 %v", err)
 	}
 }

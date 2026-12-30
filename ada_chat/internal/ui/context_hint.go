@@ -23,7 +23,7 @@ const contextHintDismissStep = 50000
 // contextHintDismissStep 才重新提示。
 func (u *UI) contextHintSnapOf() (label string, used int, hasBot, ok bool) {
 	s := u.App.Current()
-	if s == nil || s.TaskID != 0 || s.Running() {
+	if s == nil || s.Running() {
 		return "", 0, false, false
 	}
 	hint := u.App.ContextHintFor(s)

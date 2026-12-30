@@ -2,20 +2,20 @@ package ui
 
 // 插件等级的界面判定与筛选(等级模型见 docs/plugin-levels.md)。
 //
-// 判定方式(诚实口径,不编造):桌面侧按当前机器人上下文扫描四层外部
-// 目录(全局/编排/项目/机器人)的 plugin.json id,同 id 冲突按后端
+// 判定方式(诚实口径,不编造):桌面侧按当前机器人上下文扫描三层外部
+// 目录(全局/项目/机器人)的 plugin.json id,同 id 冲突按后端
 // 裁决规则定胜者(低信任项目层不能影子高信任层,同信任层
-// 机器人>编排>全局);扫描命中即该等级。未命中的:
+// 机器人>全局);扫描命中即该等级。未命中的:
 //   - 机器人 caps 报告了的,按内置标(agent 进程装配的外部插件必在
-//     四层目录之一,未命中只剩随程序发布的内置;经 plugin_activate
+//     三层目录之一,未命中只剩随程序发布的内置;经 plugin_activate
 //     激活后桌面重扫+重新 hello 刷新,未激活的手改要刷新/重启才一致);
 //   - 宿主登记的固定等级(registeredPluginLevels)优先于内置标注:
 //     index-panel 虽随宿主发布,归全局级;
 //   - 其余桌面内置 UI 插件(plugins.IsBuiltinUI)按内置标;
-//   - 其余(磁盘安装的桌面插件、停用未装载且不在四层目录的 id)
+//   - 其余(磁盘安装的桌面插件、停用未装载且不在三层目录的 id)
 //     标未知,不猜。
 //
-// 扫描结果按「机器人 + 四层目录」缓存,打开插件列表页时失效重扫:
+// 扫描结果按「机器人 + 三层目录」缓存,打开插件列表页时失效重扫:
 // pluginRows 每帧重建,目录扫描不能每帧读盘。
 
 import (
@@ -36,20 +36,17 @@ const (
 	levelUnknown pluginLevel = iota
 	levelBuiltin
 	levelGlobal
-	levelShared
 	levelWorkspace
 	levelPrivate
 )
 
-// Label 是等级列文案:内置/全局/编排/项目/机器人/未知。
+// Label 是等级列文案:内置/全局/项目/机器人/未知。
 func (l pluginLevel) Label() string {
 	switch l {
 	case levelBuiltin:
 		return "内置"
 	case levelGlobal:
 		return "全局"
-	case levelShared:
-		return "编排"
 	case levelWorkspace:
 		return "项目"
 	case levelPrivate:
@@ -59,17 +56,17 @@ func (l pluginLevel) Label() string {
 	}
 }
 
-// external 报告等级是否来自四层外部目录之一。
+// external 报告等级是否来自三层外部目录之一。
 func (l pluginLevel) external() bool {
 	switch l {
-	case levelGlobal, levelShared, levelWorkspace, levelPrivate:
+	case levelGlobal, levelWorkspace, levelPrivate:
 		return true
 	}
 	return false
 }
 
 // trust/priority 与后端 ada_go/platform/plugin 的裁决表一致:项目层
-// 信任最低(跟随仓库),用户自建三层同信任、同层内越具体越优先。
+// 信任最低(跟随仓库),用户自建两层同信任、同层内越具体越优先。
 func (l pluginLevel) trust() int {
 	if l == levelWorkspace {
 		return 1
@@ -83,8 +80,6 @@ func (l pluginLevel) priority() int {
 		return 4
 	case levelWorkspace:
 		return 3
-	case levelShared:
-		return 2
 	case levelGlobal:
 		return 1
 	}
@@ -107,7 +102,6 @@ const (
 	levelFilterAll pluginLevelFilter = iota
 	levelFilterBuiltin
 	levelFilterGlobal
-	levelFilterShared
 	levelFilterWorkspace
 	levelFilterPrivate
 	levelFilterUnknown
@@ -121,7 +115,6 @@ var pluginLevelFilters = []struct {
 	{levelFilterAll, "全部等级"},
 	{levelFilterBuiltin, "内置"},
 	{levelFilterGlobal, "全局"},
-	{levelFilterShared, "编排"},
 	{levelFilterWorkspace, "项目"},
 	{levelFilterPrivate, "机器人"},
 	{levelFilterUnknown, "未知"},
@@ -136,8 +129,6 @@ func (f pluginLevelFilter) matches(l pluginLevel) bool {
 		return l == levelBuiltin
 	case levelFilterGlobal:
 		return l == levelGlobal
-	case levelFilterShared:
-		return l == levelShared
 	case levelFilterWorkspace:
 		return l == levelWorkspace
 	case levelFilterPrivate:
@@ -180,36 +171,27 @@ func filterPluginRowsQuery(rows []pluginRow, f pluginLevelFilter, query string) 
 	return out
 }
 
-// pluginLevelDirs 是当前机器人上下文的四层外部插件目录;空串表示该层
-// 不注入(无机器人、无工作区、编排未共享插件等)。
+// pluginLevelDirs 是当前机器人上下文的三层外部插件目录;空串表示该层
+// 不注入(无机器人、无工作区等)。
 type pluginLevelDirs struct {
 	Global    string
-	Shared    string
 	Workspace string
 	Private   string
 }
 
-// key 是缓存键:机器人与四层目录任一变化都重扫。
+// key 是缓存键:机器人与三层目录任一变化都重扫。
 func (d pluginLevelDirs) key(botID int) string {
 	return strings.Join([]string{
-		strconv.Itoa(botID), d.Global, d.Shared, d.Workspace, d.Private,
+		strconv.Itoa(botID), d.Global, d.Workspace, d.Private,
 	}, "\x00")
 }
 
 // levelDirsForBot 按 supervisor 注入 ADA_RPC_PLUGIN_DIRS 的同一口径
-// 推导四层目录:编排上下文取 LeaderID(任务克隆)或自己的编排,
-// SharePlugins 关着就不注入编排层;普通成员常驻不带编排层。
+// 推导三层目录。
 func levelDirsForBot(a *app.App, b *app.Bot) pluginLevelDirs {
 	dirs := pluginLevelDirs{Global: app.GlobalPluginsDir()}
 	if a == nil || b == nil {
 		return dirs
-	}
-	leaderID := b.LeaderID
-	if leaderID == 0 && b.Orchestration != nil {
-		leaderID = b.ID
-	}
-	if o := a.OrchestrationOf(leaderID); o != nil && o.SharePlugins {
-		dirs.Shared = a.OrchPluginsDir(leaderID)
 	}
 	if ws := a.EffectiveWorkspace(b); ws != "" {
 		dirs.Workspace = filepath.Join(ws, ".ada", "plugins")
@@ -218,8 +200,8 @@ func levelDirsForBot(a *app.App, b *app.Bot) pluginLevelDirs {
 	return dirs
 }
 
-// scanPluginLevels 扫描四层目录,返回 id -> 胜出等级。注入顺序与
-// supervisor 一致(全局、编排、项目、机器人),冲突按裁决表定胜者。
+// scanPluginLevels 扫描三层目录,返回 id -> 胜出等级。注入顺序与
+// supervisor 一致(全局、项目、机器人),冲突按裁决表定胜者。
 func scanPluginLevels(dirs pluginLevelDirs) map[string]pluginLevel {
 	out := map[string]pluginLevel{}
 	layers := []struct {
@@ -227,7 +209,6 @@ func scanPluginLevels(dirs pluginLevelDirs) map[string]pluginLevel {
 		dir   string
 	}{
 		{levelGlobal, dirs.Global},
-		{levelShared, dirs.Shared},
 		{levelWorkspace, dirs.Workspace},
 		{levelPrivate, dirs.Private},
 	}
@@ -420,7 +401,7 @@ func pluginRowBadges(r pluginRow, hasBot bool) []string {
 }
 
 // overrideApplicable 报告这一行能不能设机器人覆盖:机器人 caps 报告
-// 过的、或在四层外部目录里扫到的(agent 侧插件)。纯桌面插件设覆盖
+// 过的、或在三层外部目录里扫到的(agent 侧插件)。纯桌面插件设覆盖
 // 没有意义,且把未装载 id 写进机器人停用集会让 agent 拒绝启动;
 // index-panel 虽标全局级仍是纯桌面面板,不能因为等级 external
 // 就给它开每机器人覆盖;混合型内置 UI(mcp-client)

@@ -37,7 +37,7 @@
 
 | 编号 | 问题 | 收尾落点 |
 |---|---|---|
-| A01–A04 | 落点五级/scaffold 参数/activate 生效/清单最小字段 | 审计时已覆盖（批 E/F/G），保持；H6 补 activate 六态操作表与首次 pending 预期（SKILL §六.4） |
+| A01–A04 | 落点四级/scaffold 参数/activate 生效/清单最小字段 | 审计时已覆盖（批 E/F/G），保持；H6 补 activate 六态操作表与首次 pending 预期（SKILL §六.4） |
 | A05 | inject 服务名全集与提供者 | 技能 manifest §3.1 服务表（20 个） |
 | A06 | host 白名单与 `net` 无模块 | manifest §3、ts-api §4 明示 |
 | A07 | hostMethods 语法 | manifest §3、fullstack §2；方法全集见 B25–B32 |
@@ -108,7 +108,7 @@
 | B55 | 自带技能声明 | manifest §7（审计时已覆盖） |
 | B56 | assets 运行时取用 | manifest §3：经 preset patch `config.assetPath` 传绝对路径，没配明说不猜 |
 | B57 | consent/activate 状态机 | plugin-authoring §5.2/§5.3 原理+SKILL §六.4 操作表 |
-| B58 | 五级等级/冲突/启停 | manifest §6（审计时已覆盖） |
+| B58 | 四级等级/冲突/启停 | manifest §6（审计时已覆盖） |
 | B59 | config schema 与 patch | preset.md §2（A36） |
 | B60 | 会话事件/replay 格式 | 内部不对外（见下） |
 

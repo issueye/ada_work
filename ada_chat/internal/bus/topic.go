@@ -143,8 +143,3 @@ func InboxTopic(botID int) string { return "bot/" + strconv.Itoa(botID) + "/inbo
 
 // OutboxTopic 返回一个机器人的公告主题。
 func OutboxTopic(botID int) string { return "bot/" + strconv.Itoa(botID) + "/outbox" }
-
-// BotTaskTopic 返回某个 leader 名下任务状态事件的宿主主题。
-func BotTaskTopic(leaderID int) string {
-	return "sys/bot/" + strconv.Itoa(leaderID) + "/task"
-}

@@ -1,7 +1,7 @@
 package ui
 
 // 首次引导页:没有机器人、也没走过引导时占住主区;分四步、可上一步/下一步;
-// 完成只落配置(不建机器人/编排),跳过后不再自动出现,设置页可以重新打开。
+// 完成只落配置(不建机器人),跳过后不再自动出现,设置页可以重新打开。
 
 import (
 	"encoding/json"
@@ -219,7 +219,7 @@ func TestOnboardingFinishSaves(t *testing.T) {
 }
 
 // TestOnboardingFinishCreatesNothing 守住初始化只落配置:完成引导之后仍是空工作台,
-// 不自动建测试机器人或编排。
+// 不自动建测试机器人。
 func TestOnboardingFinishCreatesNothing(t *testing.T) {
 	u, a, _ := onboardApp(t)
 	u.onboard.AgentPreset = writePreset(t, t.TempDir())
@@ -232,7 +232,7 @@ func TestOnboardingFinishCreatesNothing(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	if len(a.Bots) != 0 {
-		t.Fatalf("引导不该创建机器人/编排: bots=%d", len(a.Bots))
+		t.Fatalf("引导不该创建机器人: bots=%d", len(a.Bots))
 	}
 }
 
@@ -254,7 +254,7 @@ func TestOnboardingSkipMarksOnboarded(t *testing.T) {
 		t.Fatalf("跳过只该记标记,不该写配置: %+v", a.Prefs)
 	}
 	if len(a.Bots) != 0 {
-		t.Fatalf("跳过不该创建机器人/编排: bots=%d", len(a.Bots))
+		t.Fatalf("跳过不该创建机器人: bots=%d", len(a.Bots))
 	}
 }
 

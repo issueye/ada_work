@@ -220,7 +220,7 @@ func TestCompactFailureKeepsOriginal(t *testing.T) {
 	}
 }
 
-// 前置校验：不存在/太少/生成中/托管任务都报错且不留卡、不建会话。
+// 前置校验：不存在/太少/生成中都报错且不留卡、不建会话。
 func TestRunCompactCommandGuards(t *testing.T) {
 	a, s, _ := compactFixture(t)
 	if _, err := a.RunCompactCommand(999); err == nil {
@@ -238,11 +238,6 @@ func TestRunCompactCommandGuards(t *testing.T) {
 	s2.Messages = append(s2.Messages, &Message{ID: 70, Role: RoleAssistant, Streaming: true})
 	if _, err := a2.RunCompactCommand(1); err == nil {
 		t.Fatal("生成中应报错")
-	}
-	s2.Messages = s2.Messages[:8]
-	s2.TaskID = 7
-	if _, err := a2.RunCompactCommand(1); err == nil {
-		t.Fatal("托管任务会话应报错")
 	}
 }
 

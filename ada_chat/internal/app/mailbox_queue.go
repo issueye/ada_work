@@ -174,9 +174,7 @@ func (a *App) consumeSessionEnvelope(s *Session, env MailboxEnvelope, queueOnly 
 			break
 		}
 	}
-	if s.Running() || ahead ||
-		(env.Payload.LegacyKind == "context" && s.TaskID == 0 &&
-			a.sharedTaskRunningFor(s.BotID)) {
+	if s.Running() || ahead {
 		a.mailboxMarkQueued(s.BotID, env.ID, "", "排队中·本轮结束后发送")
 		a.mailboxTransition(s.BotID, env.ID, "release", "排队中·本轮结束后发送")
 		s.Updated = a.now()
@@ -212,9 +210,6 @@ func (a *App) bindWaitForEnvelope(env MailboxEnvelope, turn int) {
 func (a *App) drainQueue(s *Session, engine BotEngine) {
 	if s == nil || engine == nil || s.Running() {
 		return
-	}
-	if s.TaskID == 0 && a.sharedTaskRunningFor(s.BotID) {
-		return // shared 任务还没结束，自身会话队列继续等
 	}
 	var pick *MailboxEnvelope
 	for _, env := range a.queuedEnvelopes(s) {

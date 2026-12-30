@@ -2,7 +2,7 @@ package app
 
 // 后台任务收件箱与里程碑汇报（批 C，批 3 消费轮收口）。
 //
-// 子任务（subagent / 编排任务）完成、失败、需拍板，以及计划确认、
+// 子任务（subagent）完成、失败、需拍板，以及计划确认、
 // 关键产出、阻塞这些里程碑进入收件箱；普通工具流水不进。条目随
 // state.json 持久化，按 Key 去重——同一任务/同一里程碑只通知一次，
 // 已汇报的条目也保留去重记忆（上限内）。条目是用户队列信封的
@@ -30,8 +30,7 @@ package app
 //
 // 本轮汇报已覆盖的不重复通知：用户自己会话（主会话/旁聊）一轮结束
 // 时，该轮产生的里程碑条目标记为已汇报（汇报卡已包含，关联主
-// 队列 note 一并 ack），不再开消费轮重复汇报；任务会话的条目归
-// leader 主会话，不被任务轮次覆盖。需拍板条目在用户回答/审批后
+// 队列 note 一并 ack），不再开消费轮重复汇报。需拍板条目在用户回答/审批后
 // 即移除，关联 note 标 dead 不留过期通知。
 
 import (
@@ -85,9 +84,8 @@ func InboxKindLabel(kind string) string {
 const inboxCap = 200
 
 // InboxEntry 是一条里程碑记录。BotID 是汇报归属机器人（消费轮
-// 落它的主会话；任务会话的条目归 leader）；SessionID/Turn/ToolID/
-// ChildSessionID/TaskID 是定位信息，界面据此跳转会话、打开子会话
-// 或任务板。Reported 表示已真汇报（消费轮/轮次边界消费 ack，
+// 落它的主会话）；SessionID/Turn/ToolID/
+// ChildSessionID 是定位信息，界面据此跳转会话、打开子会话。Reported 表示已真汇报（消费轮/轮次边界消费 ack，
 // 或被本轮汇报覆盖）；ReportedAt 只记真汇报时刻（合并窗口
 // 据此算），覆盖标记不填。
 type InboxEntry struct {
@@ -97,8 +95,6 @@ type InboxEntry struct {
 	BotID          int       `json:"botId"`
 	SessionID      int       `json:"sessionId,omitempty"`
 	Turn           int       `json:"turn,omitempty"`
-	TaskID         int       `json:"taskId,omitempty"`
-	LeaderID       int       `json:"leaderId,omitempty"`
 	ToolID         string    `json:"toolId,omitempty"`
 	ChildSessionID string    `json:"childSessionId,omitempty"`
 	Title          string    `json:"title"`
@@ -298,16 +294,10 @@ func (a *App) resolveInboxKey(key string) {
 	}
 }
 
-// inboxOwnerBot 是条目的汇报归属：任务会话归 leader（汇报落 leader
-// 主会话），普通会话归会话自己的机器人。
+// inboxOwnerBot 是条目的汇报归属：会话自己的机器人。
 func (a *App) inboxOwnerBot(s *Session) int {
 	if s == nil {
 		return 0
-	}
-	if s.TaskID != 0 {
-		if task := a.BotTaskByID(s.TaskID); task != nil && task.LeaderID != 0 {
-			return task.LeaderID
-		}
 	}
 	return s.BotID
 }
@@ -344,8 +334,7 @@ func parseInboxQuiet(spec string) (int, int, bool) {
 //   - 本轮未答的需拍板条目已过期，移除不留过期通知，关联
 //     主队列 note 标 dead；
 //   - 用户自己会话本轮的里程碑已被本轮汇报覆盖，标记已汇报不
-//     重复通知，关联 note ack（任务会话不覆盖，归 leader
-//     主会话消费轮汇报）；
+//     重复通知，关联 note ack；
 //   - 随后尝试 idle 唤醒（主会话刚空闲，忙碌期间攒的唤醒类
 //     待消费在这里开消费轮真汇报）。
 func (a *App) inboxTurnEnded(s *Session, turn int) {
@@ -362,7 +351,7 @@ func (a *App) inboxTurnEnded(s *Session, turn int) {
 				changed = true
 				continue // 提问/审批随轮次结束过期
 			}
-			if s.TaskID == 0 && !strings.HasPrefix(e.Key, "subagent-plan:") {
+			if !strings.HasPrefix(e.Key, "subagent-plan:") {
 				// 子代理计划是异步回送:派发轮汇报时计划还没
 				// 到、没覆盖它,留待步边界注入/轮次边界消费。
 				e.Reported = true // 本轮汇报已覆盖，不重复通知
@@ -411,7 +400,6 @@ func (a *App) recordSubagentInbox(s *Session, m *Message, call *ToolCall) {
 		BotID:          a.inboxOwnerBot(s),
 		SessionID:      s.ID,
 		Turn:           m.ID,
-		TaskID:         s.TaskID,
 		ToolID:         call.ID,
 		ChildSessionID: subagentChildID(call),
 		Title:          "子任务「" + subagentLabel(call) + "」" + verb,
@@ -419,46 +407,6 @@ func (a *App) recordSubagentInbox(s *Session, m *Message, call *ToolCall) {
 		// 异步完成的结构化 note 由完成回送单独入队;同步
 		// 完成被本轮汇报覆盖。通用 note 不双份。
 		NoMainNote: true,
-	})
-}
-
-// recordBotTaskInbox 把编排任务终态记进收件箱（完成/失败/取消/
-// 超时），归 leader 主会话；同一任务同一终态只记一次。
-func (a *App) recordBotTaskInbox(task *BotTask) {
-	if task == nil {
-		return
-	}
-	kind := InboxDone
-	verb := "完成"
-	switch task.Status {
-	case BotTaskDone:
-	case BotTaskCanceled:
-		kind, verb = InboxFailed, "已取消"
-	case BotTaskTimeout:
-		kind, verb = InboxFailed, "超时"
-	default:
-		kind, verb = InboxFailed, "失败"
-	}
-	detail := strings.TrimSpace(task.Error)
-	if detail == "" {
-		detail = Clip(task.Result, 200)
-	}
-	if len(task.Conflicts) > 0 {
-		if detail != "" {
-			detail += "；"
-		}
-		detail += "冲突：" + strings.Join(task.Conflicts, ", ")
-	}
-	a.recordInbox(InboxEntry{
-		Key:       fmt.Sprintf("task:%d:%s", task.ID, task.Status),
-		Kind:      kind,
-		BotID:     task.LeaderID,
-		SessionID: task.SessionID,
-		Turn:      task.Turn,
-		TaskID:    task.ID,
-		LeaderID:  task.LeaderID,
-		Title:     fmt.Sprintf("任务 #%d「%s」%s", task.ID, task.Title, verb),
-		Detail:    detail,
 	})
 }
 
@@ -485,7 +433,6 @@ func (a *App) recordPlanInbox(s *Session, m *Message, old, new *Todo) {
 			BotID:     owner,
 			SessionID: s.ID,
 			Turn:      m.ID,
-			TaskID:    s.TaskID,
 			Title:     "计划确认：" + title,
 			Detail:    fmt.Sprintf("共 %d 步：%s", len(new.Steps), Clip(strings.Join(steps, "；"), 200)),
 		})
@@ -516,7 +463,6 @@ func (a *App) recordPlanInbox(s *Session, m *Message, old, new *Todo) {
 				BotID:     owner,
 				SessionID: s.ID,
 				Turn:      m.ID,
-				TaskID:    s.TaskID,
 				Title:     "阻塞：" + step.Content,
 				Detail:    step.Evidence,
 			})
@@ -528,7 +474,6 @@ func (a *App) recordPlanInbox(s *Session, m *Message, old, new *Todo) {
 				BotID:     owner,
 				SessionID: s.ID,
 				Turn:      m.ID,
-				TaskID:    s.TaskID,
 				Title:     "关键产出：" + step.Content,
 				Detail:    "契约 " + strings.Join(step.BriefRefs, ",") + "；" + step.Evidence,
 			})
@@ -541,10 +486,10 @@ func (a *App) recordPlanInbox(s *Session, m *Message, old, new *Todo) {
 func (a *App) recordDecisionInbox(botID, turn int, key, title, detail string) {
 	_, s := a.botTurn(botID, turn)
 	owner := botID
-	sessionID, taskID := 0, 0
+	sessionID := 0
 	if s != nil {
 		owner = a.inboxOwnerBot(s)
-		sessionID, taskID = s.ID, s.TaskID
+		sessionID = s.ID
 	}
 	a.recordInbox(InboxEntry{
 		Key:       key,
@@ -552,7 +497,6 @@ func (a *App) recordDecisionInbox(botID, turn int, key, title, detail string) {
 		BotID:     owner,
 		SessionID: sessionID,
 		Turn:      turn,
-		TaskID:    taskID,
 		Title:     title,
 		Detail:    detail,
 	})
@@ -655,9 +599,8 @@ func (a *App) RecordPluginInbox(in PluginInboxInput) (PluginInboxResult, error) 
 	if n := len([]rune(detail)); n > PluginInboxDetailMax {
 		return PluginInboxResult{}, fmt.Errorf("inbox.record: detail %d 字超过上限 %d", n, PluginInboxDetailMax)
 	}
-	// 归属：会话优先（任务会话归 leader），与 BotID 不一致明示拒绝。
+	// 归属：会话优先，与 BotID 不一致明示拒绝。
 	botID := in.BotID
-	taskID := 0
 	if in.SessionID != 0 {
 		s := a.SessionByID(in.SessionID)
 		if s == nil {
@@ -669,7 +612,6 @@ func (a *App) RecordPluginInbox(in PluginInboxInput) (PluginInboxResult, error) 
 				"inbox.record: 归属机器人 %d 与当前会话所属机器人 %d 不一致，插件里程碑只能归当前机器人", botID, owner)
 		}
 		botID = owner
-		taskID = s.TaskID
 	}
 	if botID == 0 || a.BotByID(botID) == nil {
 		return PluginInboxResult{}, fmt.Errorf("inbox.record: 归属机器人未知（当前没有可用会话），里程碑未记录")
@@ -697,7 +639,6 @@ func (a *App) RecordPluginInbox(in PluginInboxInput) (PluginInboxResult, error) 
 		BotID:     botID,
 		SessionID: in.SessionID,
 		Turn:      in.Turn,
-		TaskID:    taskID,
 		Title:     title,
 		Detail:    detail,
 	})

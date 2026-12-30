@@ -157,46 +157,31 @@ func envValue(env []string, key string) string {
 	return ""
 }
 
-// TestBaseEnvInjectsBotSkillScope 守住技能作用域注入:私有/组技能都在家目录,
-// 与工作区无关——同一组的两个成员家目录不同,「只给这个机器人」才表达得出来。
+// TestBaseEnvInjectsBotSkillScope 守住技能作用域注入:私有技能在家目录,
+// 与工作区无关——两个机器人家目录不同,「只给这个机器人」才表达得出来;
+// 旧编排共享技能目录不再注入。
 func TestBaseEnvInjectsBotSkillScope(t *testing.T) {
 	restore := app.SetStatePath(filepath.Join(t.TempDir(), "state.json"))
 	defer restore()
 	a := &app.App{Prefs: app.Prefs{AgentPreset: "preset.json"}}
 	a.Bots = []*app.Bot{
-		{ID: 7, Name: "独立", Workspace: t.TempDir()},
-		{ID: 8, Name: "组长", Workspace: t.TempDir()},
-		{ID: 9, Name: "成员", Workspace: t.TempDir()},
-	}
-	if _, err := a.SetOrchestration(8, app.OrchInput{Workspace: t.TempDir(), Members: []int{8, 9}}); err != nil {
-		t.Fatal(err)
+		{ID: 7, Name: "甲", Workspace: t.TempDir()},
+		{ID: 8, Name: "乙", Workspace: t.TempDir()},
 	}
 	sup, err := NewSupervisor(a)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// 独立机器人:私有技能在家目录,没有组技能目录。
 	own := a.BotByID(7)
 	if got := envValue(sup.baseEnv(own), "ADA_SKILL_BOT"); got != a.BotSkillDir(7) {
 		t.Fatalf("ADA_SKILL_BOT 应为 %q,实际 %q", a.BotSkillDir(7), got)
 	}
 	if got := envValue(sup.baseEnv(own), "ADA_SKILL_LEADER"); got != "" {
-		t.Fatalf("不在组里不该注入组技能目录, got %q", got)
+		t.Fatalf("旧编排共享技能目录不该再注入, got %q", got)
 	}
-
-	// 组成员:私有目录各自不同,组技能共享同一份。
-	leader, member := a.BotByID(8), a.BotByID(9)
-	leaderDir := envValue(sup.baseEnv(leader), "ADA_SKILL_BOT")
-	memberDir := envValue(sup.baseEnv(member), "ADA_SKILL_BOT")
-	if leaderDir != a.BotSkillDir(8) || memberDir != a.BotSkillDir(9) {
-		t.Fatalf("组员私有目录应在各自家目录, got %q / %q", leaderDir, memberDir)
-	}
-	if leaderDir == memberDir {
-		t.Fatal("组内不同机器人的私有技能目录不能相同")
-	}
-	if got := envValue(sup.baseEnv(leader), "ADA_SKILL_LEADER"); got != a.OrchSkillDir(8) {
-		t.Fatalf("组技能目录应为组家目录, got %q", got)
+	otherDir := envValue(sup.baseEnv(a.BotByID(8)), "ADA_SKILL_BOT")
+	if otherDir != a.BotSkillDir(8) || otherDir == a.BotSkillDir(7) {
+		t.Fatalf("不同机器人的私有技能目录应各自独立, got %q", otherDir)
 	}
 }
 

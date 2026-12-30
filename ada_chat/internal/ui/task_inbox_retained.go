@@ -37,13 +37,10 @@ type inboxItem struct {
 	SubLine string
 	// 定位动作的可用性与坐标(点击时按坐标回调宿主,不持条目指针)。
 	CanSub     bool
-	CanTask    bool
 	CanSession bool
 	SessionID  int
 	Turn       int
 	ToolID     string
-	TaskID     int
-	LeaderID   int
 }
 
 type inboxBridge struct {
@@ -99,7 +96,6 @@ func (u *UI) inboxSnapshotOf() *inboxSnapshot {
 			ID: e.ID, Kind: e.Kind, KindLabel: app.InboxKindLabel(e.Kind),
 			Title: e.Title, Detail: e.Detail, Meta: meta,
 			SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID,
-			TaskID: e.TaskID, LeaderID: e.LeaderID,
 		}
 		if e.ToolID != "" && e.SessionID != 0 {
 			if v, ok := u.inboxSubagentView(e); ok {
@@ -114,7 +110,6 @@ func (u *UI) inboxSnapshotOf() *inboxSnapshot {
 				item.SubLine = strings.Join(parts, " · ")
 			}
 		}
-		item.CanTask = e.TaskID != 0 && e.LeaderID != 0 && u.App.BotTaskByID(e.TaskID) != nil
 		item.CanSession = e.SessionID != 0 && u.App.SessionByID(e.SessionID) != nil
 		snap.Entries = append(snap.Entries, item)
 	}
@@ -269,7 +264,7 @@ func (br *inboxBridge) entryRow(u *UI, e inboxItem) {
 				s.SingleLine(true),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 		}
-		if e.CanSub || e.CanTask || e.CanSession {
+		if e.CanSub || e.CanSession {
 			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				if e.CanSub {
 					rkit.Button(tk, "查看子会话", rkit.BtnOutline, func() {
@@ -280,13 +275,6 @@ func (br *inboxBridge) entryRow(u *UI, e inboxItem) {
 							u.inboxUp = false
 							u.openTaskModalByView(v)
 						}
-						br.hostCtx.Invalidate()
-					})
-				}
-				if e.CanTask {
-					rkit.Button(tk, "查看任务", rkit.BtnOutline, func() {
-						u.inboxUp = false
-						u.openBoardCollab(e.LeaderID, collabTabBoard)
 						br.hostCtx.Invalidate()
 					})
 				}

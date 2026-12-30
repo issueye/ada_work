@@ -16,7 +16,7 @@ func TestBotBoardAggregates(t *testing.T) {
 				{Name: "edit_file", State: ToolFailed},
 			}},
 		}},
-		{ID: 2, BotID: 7, TaskID: 9, Updated: now},
+		{ID: 2, BotID: 7, Archived: true, Updated: now},
 		{ID: 3, BotID: 8, Updated: now},
 		{ID: 4, BotID: 7, Archived: true, Updated: now},
 		{ID: 5, BotID: 7, Updated: now.Add(-2 * time.Hour), Messages: []*Message{

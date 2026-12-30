@@ -1,6 +1,6 @@
 package cli
 
-// plugin_scaffold 落点注入:四层目录进 plugin-helper config,
+// plugin_scaffold 落点注入:三层目录进 plugin-helper config,
 // 并并入 fs-local 白名单(不覆盖技能作用域已写入的根)。
 
 import (
@@ -19,7 +19,6 @@ func TestApplyPluginScaffoldDirs(t *testing.T) {
 	}}
 	dirs := strings.Join([]string{
 		"global=/cfg/.ada/plugins",
-		"shared=/home/bots/1/orchestration/plugins",
 		"workspace=/proj/.ada/plugins",
 		"private=/home/bots/2/plugins",
 		"private=/home/bots/2/plugins-dup",
@@ -32,16 +31,16 @@ func TestApplyPluginScaffoldDirs(t *testing.T) {
 	}, nil)
 
 	scaffold, ok := helper.Config["scaffoldDirs"].(map[string]any)
-	if !ok || len(scaffold) != 4 {
-		t.Fatalf("scaffoldDirs 应有四层: %+v", helper.Config["scaffoldDirs"])
+	if !ok || len(scaffold) != 3 {
+		t.Fatalf("scaffoldDirs 应有三层: %+v", helper.Config["scaffoldDirs"])
 	}
 	if scaffold["private"] != "/home/bots/2/plugins" {
 		t.Fatalf("同等级先到者胜: %v", scaffold["private"])
 	}
 	for _, key := range []string{"readRoots", "writeRoots"} {
 		roots, ok := fsl.Config[key].([]string)
-		if !ok || len(roots) != 5 || roots[0] != "/skills" {
-			t.Fatalf("%s 应保留原有根并追加四层: %+v", key, fsl.Config[key])
+		if !ok || len(roots) != 4 || roots[0] != "/skills" {
+			t.Fatalf("%s 应保留原有根并追加三层: %+v", key, fsl.Config[key])
 		}
 	}
 }

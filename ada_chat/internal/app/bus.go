@@ -159,7 +159,7 @@ func (a *App) BusSubscribe(botID, sessionID int, topic string, mode bus.Mode, ex
 	if err := bus.ValidateFilter(filter); err != nil {
 		return BusSubscribeView{}, err
 	}
-	if err := checkSubscribeACL(filter, bot.ID, a.LeadersOf(bot.ID)); err != nil {
+	if err := checkSubscribeACL(filter, bot.ID); err != nil {
 		return BusSubscribeView{}, err
 	}
 	sub, err := b.Subscribe(bot.ID, sessionID, filter, mode, expiresIn, where, allowSelf)
@@ -318,10 +318,6 @@ func (a *App) BusList(botID, sessionID int) BusListView {
 		"inbox":  bus.InboxTopic(botID),
 		"outbox": bus.OutboxTopic(botID),
 		"events": "sys/bot/" + strconv.Itoa(botID) + "/#",
-	}
-	// 任务事件按 leader 分主题;成员在多个名单里时逐个列出,不猜一个。
-	for _, leaderID := range a.LeadersOf(botID) {
-		topics["tasks/"+strconv.Itoa(leaderID)] = bus.BotTaskTopic(leaderID)
 	}
 	return BusListView{BotID: botID, Subscriptions: b.List(botID, sessionID), Topics: topics, Limits: busLimitMap(b.Limits())}
 }
@@ -651,7 +647,7 @@ func (a *App) resolveBusSession(sub *bus.Subscription, env bus.Envelope) *Sessio
 	if bot == nil {
 		return nil
 	}
-	// 收件箱落到最近一条普通会话:任务会话是只读的托管会话,不往里投。
+	// 收件箱落到最近一条普通会话。
 	if s := a.latestChatSession(bot.ID); s != nil {
 		return s
 	}
@@ -758,57 +754,12 @@ func checkPublishACL(topic string, me int) error {
 	}
 }
 
-// checkTaskTopicACL 守住任务事件主题 sys/bot/<leaderId>/task:只有该 leader
-// 本人与其名单成员能订阅。能命中任务事件的通配形态(sys/bot/#、
-// sys/bot/+/task、别的 leader 的 sys/bot/<id>/# 等)一并拒绝,订阅方改用
-// 精确的 sys/bot/<leaderId>/task;不命中任务事件的 sys 主题不受影响。
-func checkTaskTopicACL(segs []string, me int, leaders []int) error {
-	target := []string{"sys", "bot", "", "task"}
-	leaderSeg := ""
-	for i, seg := range segs {
-		if seg == "#" {
-			if i > 3 {
-				return nil // # 在任务段之后:精确主题只有四段,命中不了
-			}
-			break
-		}
-		if i > 3 {
-			return nil // 过滤器比任务主题更深,精确匹配命中不了
-		}
-		if i == 2 {
-			leaderSeg = seg
-			continue
-		}
-		if seg != "+" && seg != target[i] {
-			return nil
-		}
-		if i == 3 {
-			break
-		}
-	}
-	// 走到这里过滤器可能命中任务主题;段数不足四段且无 # 时只命中更短的主题。
-	if len(segs) < 4 && segs[len(segs)-1] != "#" {
-		return nil
-	}
-	id, err := strconv.Atoi(leaderSeg)
-	if err != nil || id <= 0 {
-		return bus.Denied("任务事件请按 sys/bot/<leaderId>/task 明确订阅")
-	}
-	if id == me {
-		return nil
-	}
-	for _, leaderID := range leaders {
-		if leaderID == id {
-			return nil
-		}
-	}
-	return bus.Denied("只能订阅自己所在名单的任务事件")
-}
-
 // checkSubscribeACL 是 agent 订阅侧的命名空间门禁。它用结构判定，不枚举 id：
-// 主题空间里的 bot id 是无限的，只能看过滤器可能命中哪类主题。leaders 是
-// 调用方所在名单的 leader 集合（含它自己的编排），任务事件按它放行。
-func checkSubscribeACL(filter string, me int, leaders []int) error {
+// 主题空间里的 bot id 是无限的，只能看过滤器可能命中哪类主题。
+func checkSubscribeACL(filter string, me int) error {
+	if isLegacyTaskTopic(filter) {
+		return bus.Denied("协作任务事件主题已移除,不能订阅")
+	}
 	segs := strings.Split(filter, "/")
 	switch segs[0] {
 	case "sys":
@@ -818,7 +769,10 @@ func checkSubscribeACL(filter string, me int, leaders []int) error {
 		if segs[1] == "#" || segs[1] == "bus" {
 			return bus.Denied("不能订阅 sys/bus 或 sys/#")
 		}
-		return checkTaskTopicACL(segs, me, leaders)
+		if segs[1] == "bot" && len(segs) > 2 && segs[2] == "#" {
+			return bus.Denied("不能订阅 sys/bot/#")
+		}
+		return nil
 	case "bot":
 		if len(segs) < 2 {
 			return nil
@@ -842,6 +796,13 @@ func checkSubscribeACL(filter string, me int, leaders []int) error {
 	}
 }
 
+// isLegacyTaskTopic 识别旧协作任务事件主题(sys/bot/<id>/task 及其通配形态):
+// 协作功能已移除,存量订阅恢复时直接丢弃,不迁移。
+func isLegacyTaskTopic(topic string) bool {
+	segs := strings.Split(topic, "/")
+	return len(segs) >= 4 && segs[0] == "sys" && segs[1] == "bot" && segs[3] == "task"
+}
+
 // restoreBusSubs 恢复落盘的订阅；owner 已删/归档的条目直接丢弃。
 func (a *App) restoreBusSubs(states []bus.SubscriptionState) {
 	if len(states) == 0 {
@@ -851,7 +812,8 @@ func (a *App) restoreBusSubs(states []bus.SubscriptionState) {
 	valid := make([]bus.SubscriptionState, 0, len(states))
 	for _, st := range states {
 		// legacy:旧版项目组主题(team/、sys/team/)的订阅直接丢弃,不迁移。
-		if strings.HasPrefix(st.Topic, "team/") || strings.HasPrefix(st.Topic, "sys/team/") {
+		if strings.HasPrefix(st.Topic, "team/") || strings.HasPrefix(st.Topic, "sys/team/") ||
+			isLegacyTaskTopic(st.Topic) {
 			continue
 		}
 		bot := a.BotByID(st.OwnerBotID)

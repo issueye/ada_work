@@ -8,11 +8,8 @@ package app
 //
 // 注入契约(进程启动时由 supervisor 拼进 ADA_BOT_INSTRUCTION,见
 // BotInstructionWithSoul):顺序恒为 SOUL 在前、Instruction 在后。灵魂是底色,
-// 职责更具体——两者冲突时以靠后的职责为准。编排前置说明(orchPreamble)是
-// 每轮注入的用户消息前缀,排在两者之后,不受本契约影响。
-//
-// leader 与成员各自独立:任务进程克隆保留成员自己的 id,读的是成员家目录的
-// SOUL.md,不会串到 leader 的;编排共享目录里没有 SOUL.md 这一件。
+// 职责更具体——两者冲突时以靠后的职责为准。每轮 preamble 是注入的
+// 用户消息前缀,排在两者之后,不受本契约影响。
 //
 // 缺失不报错:老机器人没有这个文件时按「没有灵魂」处理,只注入 Instruction。
 // 超长截断明示:注入上限 MaxSoulRunes 字,超出部分截掉并在注入文本末尾写明,

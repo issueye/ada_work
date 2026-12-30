@@ -38,27 +38,3 @@ func TestBaseEnvWorkspaceTempRule(t *testing.T) {
 		}
 	}
 }
-
-// TestBaseEnvTaskTempDir 守住 copy 任务：临时目录跟着任务副本走，不能回写基准项目。
-func TestBaseEnvTaskTempDir(t *testing.T) {
-	a := &app.App{Prefs: app.Prefs{AgentPreset: "preset.json"}}
-	sup, err := NewSupervisor(a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws := t.TempDir()
-	taskWS := filepath.Join(ws, "copy")
-	b := &app.Bot{Name: "测试", Workspace: ws}
-	clone := *b
-	clone.TaskWorkspace = taskWS
-	env := sup.baseEnv(&clone)
-	want := filepath.Join(taskWS, ".ada_tmp")
-	for _, key := range []string{"TEMP", "TMP", "TMPDIR"} {
-		if got := envValue(env, key); got != want {
-			t.Fatalf("copy 任务 %s=%q, want %q", key, got, want)
-		}
-	}
-	if !strings.Contains(envValue(env, EnvInstruction), want) {
-		t.Fatalf("copy 任务的规则应给出副本临时目录:\n%s", envValue(env, EnvInstruction))
-	}
-}

@@ -40,8 +40,6 @@ type Bot = {
   thinking?: string
   state?: string
   self?: boolean
-  leaders?: number[]
-  hasOrchestration?: boolean
   template?: string
   waitingFor?: string[]
 }
@@ -152,7 +150,6 @@ const BOT_GUIDE = [
     "**新建的机器人权限不能高于你自己**,这是硬门禁。",
   "- workspace:进程工作目录。不填就沿用你的目录;必须是绝对路径。",
   "- model / thinking:可覆盖模型与思考等级,不填跟随全局。",
-  "- orchestration:true 时新机器人直接加进你自己的编排名单(你必须是 leader,先 bot_task_create);role 是它在名单里的角色。它的常驻工作目录默认取编排基准,可另指定 workspace。",
   "",
   "【新建流程(按顺序做)】",
   "1. 先调 bot_template_list,看有没有现成模板。",
@@ -228,7 +225,6 @@ function sendText(out: SendResult): string {
 
 function addText(bot: Bot): string {
   let desc = "已添加机器人 " + String(bot.name || "") + "(#" + String(bot.id || 0) + "):"
-  if (bot.leaders && bot.leaders.length > 0) desc += "在编排名单(leader " + bot.leaders.join("/") + "), "
   if (bot.template) desc += "模板 " + bot.template + ", "
   desc += "工作目录 " + String(bot.workspace || "")
   if (bot.permission) desc += ", 权限 " + permissionLabel(bot.permission)
@@ -458,14 +454,6 @@ export function apply(ctx: Ctx): void {
           instruction: { type: "string", description: "系统提示词(职责),描述这个机器人该怎么做事" },
           soul: { type: "string", description: "人格/语气/价值观(Markdown),写进家目录 SOUL.md,注入在职责之前;不传用模板或默认模板" },
           description: { type: "string", description: "一句话说明这个机器人擅长什么" },
-          orchestration: {
-            type: "boolean",
-            description:
-              "可选:true 时新机器人直接加进你自己的编排名单,之后可用 bot_task_assign 派任务;" +
-              "**你必须已有编排**(先 bot_task_create)。常驻工作目录默认取编排基准,可另指定 workspace。" +
-              "不传则是普通机器人。",
-          },
-          role: { type: "string", description: "orchestration=true 时它在名单里的角色(如 程序员/研究员)" },
           template: {
             type: "string",
             description:
@@ -488,8 +476,6 @@ export function apply(ctx: Ctx): void {
           instruction: str(args && args.instruction),
           soul: str(args && args.soul),
           description: str(args && args.description),
-          orchestration: args && args.orchestration === true,
-          role: str(args && args.role),
           template: str(args && args.template),
         }) as AddResult
         return ok(addText(out.bot || {}))

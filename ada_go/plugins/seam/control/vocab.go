@@ -66,19 +66,18 @@ func NormalizeExecMode(m string) string {
 	return ""
 }
 
-// 会话类型 Kind:main 主会话/side 旁聊/task 编排托管任务。模式
+// 会话类型 Kind:main 主会话/side 旁聊。模式
 // 投影的枚举全集,agent 侧校验与透出净化共用,不带任意字符串。
 const (
 	SessionKindMain = "main"
 	SessionKindSide = "side"
-	SessionKindTask = "task"
 )
 
 // NormalizeKind 净化会话类型:枚举内原样返回,未知/超长返回空
 // (调用方丢弃不透出,或对声明方明示非法)。
 func NormalizeKind(k string) string {
 	switch k {
-	case SessionKindMain, SessionKindSide, SessionKindTask:
+	case SessionKindMain, SessionKindSide:
 		return k
 	}
 	return ""
@@ -136,17 +135,6 @@ const (
 	MethodBotUpdate    = "bot.update"
 	MethodBotWake      = "bot.wake"
 
-	MethodBotTaskCreate      = "bot.task.create"
-	MethodBotTaskInfo        = "bot.task.info"
-	MethodBotTaskAssign      = "bot.task.assign"
-	MethodBotTaskList        = "bot.task.list"
-	MethodBotTaskProgress    = "bot.task.progress"
-	MethodBotTaskSteer       = "bot.task.steer"
-	MethodBotTaskResult      = "bot.task.result"
-	MethodBotTaskCancel      = "bot.task.cancel"
-	MethodBotTaskResolve     = "bot.task.resolve"
-	MethodBotTaskStopSession = "bot.task.stopSession"
-
 	MethodAsk    = "ask.request"
 	MethodNotify = "notify"
 
@@ -196,10 +184,6 @@ func ReverseMethods() []string {
 	return []string{
 		MethodBotList, MethodBotSend, MethodBotRead, MethodBotSearch,
 		MethodBotAdd, MethodBotTemplates, MethodBotUpdate, MethodBotWake,
-		MethodBotTaskCreate, MethodBotTaskInfo, MethodBotTaskAssign,
-		MethodBotTaskList, MethodBotTaskProgress, MethodBotTaskSteer,
-		MethodBotTaskResult, MethodBotTaskCancel, MethodBotTaskResolve,
-		MethodBotTaskStopSession,
 		MethodAsk, MethodNotify,
 		MethodA2UIRender,
 		MethodInboxRecord,

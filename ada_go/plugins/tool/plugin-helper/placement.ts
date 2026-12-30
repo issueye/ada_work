@@ -1,4 +1,4 @@
-// 插件落点诊断(TS 镜像):判定一个插件目录会不会被五级扫描层发现,
+// 插件落点诊断(TS 镜像):判定一个插件目录会不会被四级扫描层发现,
 // 并在已知误放位置找不在扫描层内的插件。
 //
 // 为什么镜像一份:判定规则的权威实现在 Go 侧 platform/plugin/placement.go
@@ -28,7 +28,7 @@ export type Misplaced = {
 // 误放扫描的界:与 Go 侧一致,不遍历整个工作区。
 const MAX_ENTRIES = 256
 const MAX_RESULTS = 20
-const LEVELS: ScaffoldLevel[] = ["global", "shared", "workspace", "private"]
+const LEVELS: ScaffoldLevel[] = ["global", "workspace", "private"]
 
 function listNames(dir: string): Entry[] {
   try {
@@ -129,14 +129,14 @@ function layerOfVirtual(p: string, dirs: ScaffoldDirs): ScaffoldLevel | null {
 // misplacedReason 判定虚拟路径是否落在已知误放位置,是则给原因。
 function misplacedReason(p: string): string {
   if (/^\/workspace\/plugins(\/[^/]+){0,2}$/.test(p)) {
-    return "位于工作区根 plugins/ 下,不在五级扫描层内:项目层是工作区 .ada/plugins/,桌面与机器人都不会扫描工作区根 plugins/"
+    return "位于工作区根 plugins/ 下,不在四级扫描层内:项目层是工作区 .ada/plugins/,桌面与机器人都不会扫描工作区根 plugins/"
   }
   const ada = /^\/workspace\/\.ada\/([^/]+)(\/[^/]+)?$/.exec(p)
   if (ada && ada[1] !== "plugins" && ada[1] !== "skills") {
-    return "位于工作区 .ada/" + ada[1] + "/ 下,不在五级扫描层内:.ada 下只有 plugins/ 是插件扫描层"
+    return "位于工作区 .ada/" + ada[1] + "/ 下,不在四级扫描层内:.ada 下只有 plugins/ 是插件扫描层"
   }
   if (/^\/workspace\/[^/.][^/]*$/.test(p)) {
-    return "直接位于工作区根下,不在五级扫描层内:桌面与机器人只扫描等级目录,不会扫描工作区根"
+    return "直接位于工作区根下,不在四级扫描层内:桌面与机器人只扫描等级目录,不会扫描工作区根"
   }
   return ""
 }

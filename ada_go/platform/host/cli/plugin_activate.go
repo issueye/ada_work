@@ -1,6 +1,6 @@
 package cli
 
-// 动态装配的宿主接线(批 G1+G2):把运行中装配、五级扫描层与
+// 动态装配的宿主接线(批 G1+G2):把运行中装配、四级扫描层与
 // consent 记录交给 assemble.Activator,供 plugin_activate 工具
 // 经 ada:host.invoke 的 plugin.activate 在本进程执行。
 //

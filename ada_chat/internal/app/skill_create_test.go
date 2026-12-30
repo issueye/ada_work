@@ -1,10 +1,9 @@
 package app
 
-// 创建技能的作用域解析:为指定机器人 / 指定编排 / 名单内指定成员写 SKILL.md。
+// 创建技能的作用域解析:为指定机器人 / 选中的几个机器人写 SKILL.md。
 //
 // 解绑工作区之后,技能全部落在家目录(见 skill_scope.go):机器人私有进它自己的
-// <家目录>/skills,组共享进 <组家目录>/skills——「给他建技能」与「给组建技能」
-// 仍然是两件事,但都不再跟项目目录走。
+// <家目录>/skills,不再跟项目目录走。
 
 import (
 	"os"
@@ -13,8 +12,8 @@ import (
 	"testing"
 )
 
-// skillApp 造一个「两个独立机器人 + 一份二人编排」的工作台。
-func skillApp(t *testing.T) (*App, *Orchestration) {
+// skillApp 造一个三个机器人的工作台。
+func skillApp(t *testing.T) *App {
 	t.Helper()
 	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
 	a := &App{nextID: 10, Bots: []*Bot{
@@ -22,16 +21,12 @@ func skillApp(t *testing.T) (*App, *Orchestration) {
 		{ID: 2, Name: "项目经理", Workspace: t.TempDir()},
 		{ID: 3, Name: "通用助手", Workspace: t.TempDir()},
 	}}
-	orch, err := a.SetOrchestration(2, OrchInput{Workspace: t.TempDir(), Members: []int{2, 3}})
-	if err != nil {
-		t.Fatalf("建组失败: %v", err)
-	}
-	return a, orch
+	return a
 }
 
 // TestCreateSkillForBot 守住「指定机器人」:写进它的家目录,组与项目里都没有。
 func TestCreateSkillForBot(t *testing.T) {
-	a, _ := skillApp(t)
+	a := skillApp(t)
 	res, err := a.CreateSkill(SkillCreateInput{
 		Name: "PDF 处理", ID: "pdf", Description: "拆分合并", Scope: SkillScopeBot, BotID: 1,
 	})
@@ -60,7 +55,7 @@ func TestCreateSkillForBot(t *testing.T) {
 	if !found {
 		t.Fatalf("新技能应立刻可被这个机器人扫描到: %+v", list)
 	}
-	// ……别的机器人看不到这份私有技能(leader 可以有系统装的职责技能)。
+	// ……别的机器人看不到这份私有技能。
 	for _, s := range a.SkillsForBot(a.BotByID(2)) {
 		if s.ID == "pdf" {
 			t.Fatalf("私有技能不该被别的机器人看到: %+v", s)
@@ -71,7 +66,7 @@ func TestCreateSkillForBot(t *testing.T) {
 // TestCreateSkillVersionMetadata 守住版本的落盘与校验：显式版本写进 frontmatter，
 // 空值用默认 1.0.0，含空白/换行的非法版本在写盘前拒绝。
 func TestCreateSkillVersionMetadata(t *testing.T) {
-	a, _ := skillApp(t)
+	a := skillApp(t)
 	res, err := a.CreateSkill(SkillCreateInput{
 		Name: "带版本的技能", ID: "versioned", Version: "2.1.0",
 		Scope: SkillScopeBot, BotID: 1,
@@ -90,69 +85,32 @@ func TestCreateSkillVersionMetadata(t *testing.T) {
 	}
 }
 
-// TestCreateSkillForLeaderWritesOrchHome 守住「指定编排」:写编排目录,成员都看得见。
-func TestCreateSkillForLeaderWritesOrchHome(t *testing.T) {
-	a, orch := skillApp(t)
+// TestCreateSkillForBotsWritesEachBot 守住「选中的几个机器人」:
+// 每个机器人各写自己家目录。
+func TestCreateSkillForBotsWritesEachBot(t *testing.T) {
+	a := skillApp(t)
 	res, err := a.CreateSkill(SkillCreateInput{
-		Name: "项目管理流程", ID: "pm-flow", Scope: SkillScopeLeader, LeaderID: orch.LeaderID,
-	})
-	if err != nil {
-		t.Fatalf("创建失败: %v", err)
-	}
-	want := filepath.Join(a.OrchSkillDir(orch.LeaderID), "pm-flow", "SKILL.md")
-	if len(res.Written) != 1 || res.Written[0] != want {
-		t.Fatalf("应写到组家目录 %s,实际 %v", want, res.Written)
-	}
-	if !res.Targets[0].Shared {
-		t.Fatal("编排落点应标记为共享")
-	}
-	for _, m := range orch.Members {
-		list := a.SkillsForBot(a.BotByID(m.BotID))
-		found := false
-		for _, s := range list {
-			if s.ID == "pm-flow" && s.Scope == SkillScopeLeader {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("成员 #%d 应看到组技能: %+v", m.BotID, list)
-		}
-	}
-}
-
-// TestCreateSkillForOrchMembersWritesEachBot 守住「组内指定成员」:
-// 每个成员各写自己家目录,不写组共享的那份。
-func TestCreateSkillForOrchMembersWritesEachBot(t *testing.T) {
-	a, orch := skillApp(t)
-	res, err := a.CreateSkill(SkillCreateInput{
-		Name: "共同技能", ID: "shared", Scope: SkillScopeLeaderBots,
-		LeaderID: orch.LeaderID, BotIDs: []int{2, 3},
+		Name: "共同技能", ID: "shared", Scope: SkillScopeBots,
+		BotIDs: []int{2, 3},
 	})
 	if err != nil {
 		t.Fatalf("创建失败: %v", err)
 	}
 	if len(res.Written) != 2 {
-		t.Fatalf("两个成员应各写一份,实际 %d: %v", len(res.Written), res.Written)
+		t.Fatalf("两个机器人应各写一份,实际 %d: %v", len(res.Written), res.Written)
 	}
 	for _, bid := range []int{2, 3} {
 		want := filepath.Join(a.BotSkillDir(bid), "shared", "SKILL.md")
 		if _, err := os.Stat(want); err != nil {
-			t.Fatalf("成员 #%d 的私有技能应写到 %s: %v", bid, want, err)
+			t.Fatalf("机器人 #%d 的私有技能应写到 %s: %v", bid, want, err)
 		}
-	}
-	// 组共享那份不该有它。
-	if _, err := os.Stat(filepath.Join(a.OrchSkillDir(orch.LeaderID), "shared", "SKILL.md")); err == nil {
-		t.Fatal("组内成员技能不该写进组共享的 skills/")
 	}
 	for _, tg := range res.Targets {
-		if tg.Shared {
-			t.Fatalf("私有落点不该标记共享: %+v", tg)
-		}
 		if len(tg.Bots) != 1 {
 			t.Fatalf("私有落点只对一个机器人生效,实际 %v", tg.Bots)
 		}
 	}
-	// 每个成员只看得到自己那一份(除 leader 的系统职责技能外)。
+	// 每个机器人只看得到自己那一份。
 	for _, bid := range []int{2, 3} {
 		list := a.SkillsForBot(a.BotByID(bid))
 		found := false
@@ -162,14 +120,14 @@ func TestCreateSkillForOrchMembersWritesEachBot(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Fatalf("成员 #%d 应看到自己那份私有技能: %+v", bid, list)
+			t.Fatalf("机器人 #%d 应看到自己那份私有技能: %+v", bid, list)
 		}
 	}
 }
 
 // TestCreateSkillDoesNotOverwrite 守住「不覆盖已有技能」。
 func TestCreateSkillDoesNotOverwrite(t *testing.T) {
-	a, _ := skillApp(t)
+	a := skillApp(t)
 	in := SkillCreateInput{Name: "PDF", ID: "pdf", Scope: SkillScopeBot, BotID: 1}
 	if _, err := a.CreateSkill(in); err != nil {
 		t.Fatalf("首次创建失败: %v", err)
@@ -190,7 +148,7 @@ func TestCreateSkillDoesNotOverwrite(t *testing.T) {
 
 // TestCreateSkillScopeValidation 守住各作用域的必填与合法性。
 func TestCreateSkillScopeValidation(t *testing.T) {
-	a, orch := skillApp(t)
+	a := skillApp(t)
 	cases := []struct {
 		name string
 		in   SkillCreateInput
@@ -198,9 +156,8 @@ func TestCreateSkillScopeValidation(t *testing.T) {
 		{"空名称", SkillCreateInput{Scope: SkillScopeBot, BotID: 1}},
 		{"非法目录名", SkillCreateInput{Name: "x", ID: "Bad_ID", Scope: SkillScopeBot, BotID: 1}},
 		{"机器人不存在", SkillCreateInput{Name: "x", Scope: SkillScopeBot, BotID: 99}},
-		{"编排不存在", SkillCreateInput{Name: "x", Scope: SkillScopeLeader, LeaderID: 99}},
-		{"未知成员", SkillCreateInput{Name: "x", Scope: SkillScopeLeaderBots, LeaderID: orch.LeaderID, BotIDs: []int{1}}},
-		{"没选成员", SkillCreateInput{Name: "x", Scope: SkillScopeLeaderBots, LeaderID: orch.LeaderID}},
+		{"未知机器人", SkillCreateInput{Name: "x", Scope: SkillScopeBots, BotIDs: []int{99}}},
+		{"没选机器人", SkillCreateInput{Name: "x", Scope: SkillScopeBots}},
 		{"未知作用域", SkillCreateInput{Name: "x", Scope: "nope"}},
 	}
 	for _, c := range cases {
@@ -213,7 +170,7 @@ func TestCreateSkillScopeValidation(t *testing.T) {
 // TestCreateSkillSlugFromChineseName 守住目录名生成:
 // 中文名生成不了合法 slug 时必须报错让用户填,而不是瞎编一个。
 func TestCreateSkillSlugFromChineseName(t *testing.T) {
-	a, _ := skillApp(t)
+	a := skillApp(t)
 	if _, err := a.CreateSkill(SkillCreateInput{
 		Name: "PDF 处理", Scope: SkillScopeBot, BotID: 1,
 	}); err != nil {

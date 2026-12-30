@@ -12,7 +12,7 @@ import (
 )
 
 func TestRPCInboxRecord(t *testing.T) {
-	a, s, r := botTaskRPCFixture(t)
+	a, s, r := rpcFixture(t)
 	r.caps = &app.Capabilities{Plugins: []string{"demo-tool"}}
 
 	params, _ := json.Marshal(map[string]any{

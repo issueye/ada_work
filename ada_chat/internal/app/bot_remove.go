@@ -13,18 +13,9 @@ type BotRemoval struct {
 	ActiveID int
 	// WasRunning 表示移除前进程是否在跑；撤销时按原样重新启动，而不是留下一个停着的机器人。
 	WasRunning bool
-	// Memberships 是移除前它在哪些 leader 名单里及角色;撤销时按原样放回去。
-	// 它自己的编排在 Bot.Orchestration 上,随机器人一起摘/回,不用单独记。
-	Memberships []BotMembership
 	// Inbox 是移除时摘下的收件箱条目（归属这个机器人）；撤销时放回，
 	// 否则徽标会卡在没有主会话可汇报的条目上。
 	Inbox []*InboxEntry
-}
-
-// BotMembership 是一条名单归属(leader + 角色)。
-type BotMembership struct {
-	LeaderID int
-	Role     string
 }
 
 // DeleteBot 移除机器人：先停掉它的进程，再把机器人与它名下的会话从工作台摘掉。
@@ -42,19 +33,6 @@ func (a *App) DeleteBot(id int) (BotRemoval, bool) {
 		ActiveID:   a.ActiveID,
 		WasRunning: bot.State == BotRunning || bot.State == BotStarting,
 	}
-	// 先记下名单归属，撤销时要按原角色放回去；记完之后再把它从名单里摘掉。
-	for _, leaderID := range a.LeadersOf(id) {
-		if leaderID == id {
-			continue
-		}
-		rem.Memberships = append(rem.Memberships, BotMembership{
-			LeaderID: leaderID, Role: a.OrchestrationOf(leaderID).MemberRole(id),
-		})
-	}
-	// 未结束任务一起收掉:它作为执行者的、以及它作为 leader 派出的。
-	// 机器人都要没了,任务进程不该继续跑,结果也不该再应用回基准工作区。
-	a.cancelTasksOfBot(id, "执行者已被移除")
-	a.cancelTasksOfLeader(id, "leader 已被移除")
 	// 先收尾正在生成的回合：会话马上会被摘掉，迟到的流式事件找不到落点；
 	// 不收尾的话，撤销回来的会话会一直显示「生成中」。
 	for _, s := range a.Sessions {
@@ -108,8 +86,6 @@ func (a *App) DeleteBot(id int) (BotRemoval, bool) {
 	if a.Bus != nil {
 		a.Bus.RemoveForBot(id)
 	}
-	// 名单里也不该再留着它:否则侧栏的人数和成员行对不上。
-	a.detachDeletedBotFromOrchs(id)
 	keptInbox := a.Inbox[:0]
 	for _, e := range a.Inbox {
 		if e != nil && e.BotID == id {
@@ -140,7 +116,7 @@ func (a *App) RestoreBot(rem BotRemoval) {
 	a.Bots[at] = bot
 
 	// 撤销回来的机器人是停着的：进程状态不落盘，也不该被「撤销」顺手拉起别的实例。
-	// 「等着换进程」的标记一并清掉：移除时它可能还挂着，带着的话派给它的任务会一直排队。
+	// 「等着换进程」的标记一并清掉。
 	bot.State, bot.PID, bot.Err, bot.Caps, bot.restartPending = BotStopped, 0, "", nil, false
 	a.Sessions = append(append([]*Session{}, rem.Sessions...), a.Sessions...)
 	for _, e := range rem.Inbox {
@@ -160,14 +136,6 @@ func (a *App) RestoreBot(rem BotRemoval) {
 		a.ActiveID = rem.ActiveID
 	case len(rem.Sessions) > 0:
 		a.ActiveID = rem.Sessions[0].ID
-	}
-	// 名单归属也是移除现场的一部分:按原角色放回去。
-	for _, m := range rem.Memberships {
-		if o := a.OrchestrationOf(m.LeaderID); o != nil && !o.HasMember(bot.ID) &&
-			len(o.Members) < MaxOrchMembers {
-			o.Members = append(o.Members, OrchMember{BotID: bot.ID, Role: m.Role, JoinedAt: a.now()})
-			o.UpdatedAt = a.now()
-		}
 	}
 	// 移除前在跑的，撤销后也恢复运行；启动失败会留在 BotError 里，由界面显示原因。
 	if rem.WasRunning {

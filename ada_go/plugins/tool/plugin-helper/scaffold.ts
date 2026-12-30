@@ -1,6 +1,6 @@
 // plugin_scaffold 的参数解析与文件组装:纯逻辑,不碰文件系统。
 //
-// 落点规则(批 B 插件等级):四层外部目录由宿主注入
+// 落点规则(批 B 插件等级):三层外部目录由宿主注入
 // ADA_RPC_PLUGIN_DIRS,host/cli 再把它们以 config.scaffoldDirs 交给本
 // 插件。工具上下文里没有某层路径就明示报错并列出可选落点,不猜路径——
 // 猜错等于把插件写进一个没人装配的目录,还报成功。
@@ -17,18 +17,17 @@ import {
   uiPanelTSX,
 } from "./templates.ts"
 
-export type ScaffoldLevel = "global" | "shared" | "workspace" | "private"
+export type ScaffoldLevel = "global" | "workspace" | "private"
 export type ScaffoldDirs = Partial<Record<ScaffoldLevel, string>>
 
 export const LEVEL_LABELS: Record<ScaffoldLevel, string> = {
   global: "全局(所有机器人共享)",
-  shared: "编排(名单共享)",
   workspace: "项目(跟随仓库)",
   private: "机器人(家目录,只给当前机器人)",
 }
 
 const SHAPES: ScaffoldShape[] = ["tool", "fullstack", "ui", "assets"]
-const LEVELS: ScaffoldLevel[] = ["global", "shared", "workspace", "private"]
+const LEVELS: ScaffoldLevel[] = ["global", "workspace", "private"]
 // id 口径与 ada_plugin 清单校验一致:小写字母开头、kebab-case。
 const ID_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
 const TOOL_RE = /^[a-z][a-z0-9_]*$/
@@ -89,7 +88,7 @@ export function planScaffold(args: any, dirs: ScaffoldDirs): ScaffoldPlan {
   }
   const level = (str(args?.level) || "private") as ScaffoldLevel
   if (!LEVELS.includes(level)) {
-    throw new Error("level 必须是 global/shared/workspace/private,得到 " + JSON.stringify(level))
+    throw new Error("level 必须是 global/workspace/private,得到 " + JSON.stringify(level))
   }
   const root = str(dirs[level])
   if (root === "") {
@@ -98,8 +97,7 @@ export function planScaffold(args: any, dirs: ScaffoldDirs): ScaffoldPlan {
       "落点 " + level + "(" + LEVEL_LABELS[level] + ")在本会话不可用:宿主没有注入这一层的插件目录,不猜路径。" +
         (available.length > 0
           ? "可选落点:" + available.map((l) => l + "(" + LEVEL_LABELS[l] + ")").join("、") + "。"
-          : "当前没有任何可选落点(宿主未注入 ADA_RPC_PLUGIN_DIRS)。") +
-        (level === "shared" ? "编排落点需要当前会话有编排上下文且「共享插件」开关打开。" : ""),
+          : "当前没有任何可选落点(宿主未注入 ADA_RPC_PLUGIN_DIRS)。"),
     )
   }
   const name = str(args?.name) || id

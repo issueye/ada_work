@@ -90,21 +90,21 @@ cmd/ada/     只做 os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr))
    空值跟随 preset;未知档位报错,「只读档缺沙箱插件」也报错,不静默降级。
    档位语义与边界见 [seam-sandbox.md](seam-sandbox.md) §4。
 
-10. **`ada rpc` 认桌面宿主注入的变量**（编排口径见 `ada_chat/docs/orchestration.md`）：
-    - `ADA_RPC_PLUGIN_DIRS`：外部插件目录，每项 `等级=路径`（`global`/`shared`/
+10. **`ada rpc` 认桌面宿主注入的变量**：
+    - `ADA_RPC_PLUGIN_DIRS`：外部插件目录，每项 `等级=路径`（`global`/
       `workspace`/`private`，路径分隔符分隔，最多 32 个；无等级前缀的旧格式
       直接报错）。等级决定同 id 冲突的覆盖权：内置永不被覆盖，低信任的
       `workspace` 不能影子高信任层，同信任层内更具体的来源优先
-      （`private` > `shared` > `global`）；冲突逐条写 stderr 并保留清单供
+      （`private` > `global`）；冲突逐条写 stderr 并保留清单供
       查询，每份清单登记来源等级。规则实现在 `platform/plugin`（scope.go），
       宿主侧等级模型见 `ada_chat/docs/plugin-levels.md`；单个目录清单非法
       只跳过并打日志，不拖垮整个进程；
     - `ADA_RPC_DISABLE_PLUGINS`：逗号分隔的插件 id，在 Plan 前标记 disabled；引用未知 id 直接报错；
     - `ADA_RPC_MCP_FILE`：覆盖 `mcp-client.file`，指向实际生效的 MCP 配置
-      （任务/leader 用编排 `orchestration/mcp.json`，其余用自己家目录那份）；
+      （机器人家目录那份）；
     - `ADA_RPC_SCHEDULES_FILE`：覆盖 `schedule-helper.file`，指向机器人家目录
       `data/schedules.json`；
-    - `ADA_SKILL_GLOBAL` / `ADA_SKILL_BOT` / `ADA_SKILL_LEADER`：技能作用域目录
+    - `ADA_SKILL_GLOBAL` / `ADA_SKILL_BOT`：技能作用域目录
       （见 [tool-skill-helper.md](tool-skill-helper.md)）。
     这些变量只由宿主写入，机器人自己的 Env 不能覆盖（`reservedBotEnv`）。
 

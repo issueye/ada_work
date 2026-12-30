@@ -9,13 +9,12 @@
 
 ## 目录约定
 
-五个作用域（workspace/bot/leader/global/plugin），id 一律带作用域前缀：
+四个作用域（workspace/bot/global/plugin），id 一律带作用域前缀：
 
 ```text
 <项目目录>/.ada/skills/<id>/SKILL.md            # workspace:项目自带(默认)
 <项目目录>/skills/<id>/SKILL.md                 # workspace:旧位置,继续装载
 <家目录>/bots/<机器人id>/skills/<id>/SKILL.md      # bot:只给这个机器人
-<家目录>/bots/<leader id>/orchestration/skills/<id>/SKILL.md  # leader:编排名单共享
 <配置目录>/.ada/skills/<id>/SKILL.md          # global:所有机器人共享
 <插件目录>/skills/<id>/SKILL.md               # plugin:插件自带
 <id>/references/*.md                          # 附带文件(按相对路径读取)
@@ -30,7 +29,6 @@
 | `${GLOBAL_PATH}` | `<配置目录>/.ada/skills` |
 | `${WORKSPACE_PATH}` | `<项目目录>/.ada/skills`（跟着仓库走） |
 | `${BOT_PATH}` | `<家目录>/bots/<机器人 id>/skills` |
-| `${LEADER_PATH}` | `<家目录>/bots/<leader id>/orchestration/skills` |
 
 读走 fs-local 的只读白名单(`ReadRoots`),新建技能走**可写白名单**(`WriteRoots`,
 见 [ADR 0032](adr/0032-fs-local-write-roots.md))——两张表都由宿主按自己算出来的目录注入。
@@ -41,13 +39,10 @@
 | 变量 | 作用 |
 |---|---|
 | `ADA_SKILL_GLOBAL` | 全局技能目录（绝对路径）；没有就没有全局技能 |
-| `ADA_SKILL_LEADER` | 编排共享技能目录（leader 家目录下 `orchestration/skills` 绝对路径；任务进程用所属 leader 的、leader 常驻用自己的，普通成员常驻不注入） |
 | `ADA_SKILL_BOT` | 当前机器人的私有技能目录（宿主按家目录算好直接给出，不再需要「根目录 + id」两步推导） |
 
 bot 作用域为什么按机器人 id 再分一层：多个机器人可能共用同一个工作区，一个共享目录
-表达不了「只给这个机器人」。leader 作用域只在任务进程与 leader 常驻进程里注入：
-普通成员可能在多个 leader 名单里，常驻时不替它选。CLI 下没有编排实体，
-`${LEADER_PATH}` 用到时会点名报错。
+表达不了「只给这个机器人」。
 
 `SKILL.md` 头部是简单 YAML 头（只解析 `key: value`，支持引号；不引入 YAML 库）：
 
@@ -84,7 +79,7 @@ version: 1.0.0
 |---|---|---|
 | `skill_list` | `query?` | **每次调用都重扫**各作用域目录，找 `SKILL.md`/`skill.md`，输出「名称 (id): 描述 [目录]」（global/plugin 只给 id 不给宿主路径，免得模型顺着绝对路径去 `ada:fs` 里撞沙箱）；`query` 匹配名称/描述/目录名；缺 `SKILL.md` 的目录列进「跳过」 |
 | `skill_show` | `name`, `file?` | 按 id 或名称找到技能：默认读 `SKILL.md`，输出名称、描述、版本、路径、附带文件列表与**去掉 frontmatter 的正文**；给 `file` 时只读该技能目录内的相对文件 |
-| `skill_scaffold` | `name`, `description?`, `version?`, `id?`, `scope?`（`workspace`/`bot`/`leader`） | `workspace`（默认）写 `<项目目录>/.ada/skills`；`bot` 写当前机器人家目录的 `skills/`；`leader` 写编排目录的 `skills/`（名单共享）。`version` 默认 `1.0.0`，只允许单行版本字符串；**目标都是绝对路径**；已存在则拒绝，不覆盖 |
+| `skill_scaffold` | `name`, `description?`, `version?`, `id?`, `scope?`（`workspace`/`bot`） | `workspace`（默认）写 `<项目目录>/.ada/skills`；`bot` 写当前机器人家目录的 `skills/`。`version` 默认 `1.0.0`，只允许单行版本字符串；**目标都是绝对路径**；已存在则拒绝，不覆盖 |
 
 结果边界：正文超过 24 KiB 截断并标注原长度；递归列附带文件上限 60 条；扫描技能上限 200 个。
 

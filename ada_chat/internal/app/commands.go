@@ -76,7 +76,7 @@ func compactRunning(s *Session) bool {
 // RunCompactCommand 在 sessionID 的当前会话里启动摘要压缩：
 // 追加一张「生成中」的摘要卡并把摘要请求交给该会话的机器人，
 // 返回摘要消息。原文在生成成功前不动（见 applyCompact)。
-// 会话不存在/无机器人/托管任务/正在生成/消息太少时报错，不留卡。
+// 会话不存在/无机器人/正在生成/消息太少时报错，不留卡。
 func (a *App) RunCompactCommand(sessionID int) (*Message, error) {
 	s := a.SessionByID(sessionID)
 	if s == nil {
@@ -84,9 +84,6 @@ func (a *App) RunCompactCommand(sessionID int) (*Message, error) {
 	}
 	if s.BotID == 0 || a.BotByID(s.BotID) == nil {
 		return nil, fmt.Errorf("这个会话没有绑定的机器人")
-	}
-	if s.TaskID != 0 {
-		return nil, fmt.Errorf("托管任务会话不能压缩")
 	}
 	if s.Running() {
 		return nil, fmt.Errorf("当前一轮还在生成，等它结束再压缩")
@@ -117,7 +114,7 @@ func (a *App) RunCompactCommand(sessionID int) (*Message, error) {
 	}
 	s.Messages = msgs
 	// 摘要轮走统一 Turn 生命周期,差异只剩显式参数:不带 preamble
-	// (编排/记忆/待消费留给下一轮真消息,plan/契约状态以快照文本
+	// (记忆/待消费留给下一轮真消息,plan/契约状态以快照文本
 	// 进摘要请求)、清历史、钉 AGENT(不走契约/先回复/汇报)、
 	// run/start 记指令名不抄请求全文。启动/发送/收尾与桌面发送
 	// 同一口径,不再自写一份。

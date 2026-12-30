@@ -16,7 +16,16 @@ import (
 // 每次 New 时机器人只留机器人行（会话隐藏）。全部收起按钮位于「机器人」
 // 标题右侧，它把已经展开的会话一并收回；机器人行仍在。
 func TestSidebarAllCollapsedOnOpenAndButton(t *testing.T) {
-	a, _, member, free := orchNestApp(t)
+	isolateState(t)
+	ws := t.TempDir()
+	a := &app.App{ActiveID: 1}
+	a.Prefs.Name = "老王"
+	member := &app.Bot{ID: 2, Name: "甲成员", Workspace: ws, State: app.BotStopped}
+	free := &app.Bot{ID: 3, Name: "乙散兵", Workspace: t.TempDir(), State: app.BotStopped}
+	a.Bots = []*app.Bot{
+		{ID: 1, Name: "甲", Workspace: ws, State: app.BotStopped},
+		member, free,
+	}
 	a.Sessions = []*app.Session{
 		{ID: 1, Title: "甲会话", BotID: member.ID, Updated: time.Now()},
 		{ID: 2, Title: "乙会话", BotID: free.ID, Updated: time.Now()},
@@ -30,14 +39,14 @@ func TestSidebarAllCollapsedOnOpenAndButton(t *testing.T) {
 	if got := countText(tt, "甲会话"); got >= 2 {
 		t.Fatal("默认全收起时侧栏不应显示会话行")
 	}
-	if _, ok := tt.Find("甲 leader"); !ok {
-		t.Fatal("全收起仍应显示 leader 机器人行")
+	if _, ok := tt.Find("甲"); !ok {
+		t.Fatal("全收起仍应显示机器人行")
 	}
 	if _, ok := tt.Find("甲成员"); !ok {
-		t.Fatal("全收起仍应显示成员机器人行")
+		t.Fatal("全收起仍应显示机器人行")
 	}
 	if _, ok := tt.Find("乙散兵"); !ok {
-		t.Fatal("全收起仍应显示名单外机器人行")
+		t.Fatal("全收起仍应显示机器人行")
 	}
 	if _, ok := tt.Find("展开会话"); !ok {
 		t.Fatal("机器人的会话应默认收起")

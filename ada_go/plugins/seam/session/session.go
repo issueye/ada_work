@@ -66,7 +66,7 @@ func ReservedPluginEventNamespace(id string) bool {
 // ModelVisible 判断某事件类型是否进入模型可见上下文。
 //
 // 「控制面事件」与「模型可见事件」必须分开:否则把 turn/start 拼进请求,
-// 模型会开始猜测编排细节。
+// 模型会开始猜测调度细节。
 func ModelVisible(eventType string) bool {
 	switch eventType {
 	case TypeUserMessage, TypeAssistantMessage, TypeToolResult, TypeCompactSummary:

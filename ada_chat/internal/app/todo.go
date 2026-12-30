@@ -717,7 +717,7 @@ func sanitizeInvalidRef(raw string) string {
 
 // classifyBriefRefs 把契约条目引用分成形态合法(D/A+数字,归一
 // 大写去前导零、去重,最多 8 个)与形态不对两组。形态不对的
-// 不静默丢弃:调用方(任务图校验/BotTask 派单)据此明示,让
+// 不静默丢弃:调用方(任务图校验)据此明示,让
 // 断链看得见;原文经 sanitizeInvalidRef 清洗限长且最多留
 // 8 条+省略计数,不无限进汇报。宿主投影清洗
 // (normalizeBriefRefs)才只取合法组——那条路上游 seam 已校验。

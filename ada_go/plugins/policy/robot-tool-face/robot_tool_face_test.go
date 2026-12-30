@@ -180,7 +180,6 @@ func TestAgentAndSubagentToolFaceUnchanged(t *testing.T) {
 	for _, meta := range []session.Meta{
 		{ExecMode: "agent", Kind: "main"},
 		{ExecMode: "robot", Kind: "main", Agent: "execute", Parent: "p", Depth: 1},
-		{ExecMode: "robot", Kind: "task"},
 	} {
 		h := mountFaceAgent(t, []replay.Step{finalStep("done")}, true, false)
 		sess, err := h.ag.Open(context.Background(), meta)

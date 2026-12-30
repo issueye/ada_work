@@ -217,7 +217,7 @@ func (br *onboardBridge) stepBody(u *UI) {
 			switch snap.Step {
 			case 0:
 				br.stepHeader("1. 数据与目录",
-					"机器人与编排的技能、记忆放在数据目录；新建机器人时，在机器人根目录下建项目目录。")
+					"机器人的技能、记忆放在数据目录；新建机器人时，在机器人根目录下建项目目录。")
 				rkit.FieldRow(tk, "显示名称", "显示在你发送的消息旁；可留空", false, func() {
 					br.textField("显示名称", "你的名字(可留空)",
 						func() string { return d.Name }, func(v string) { d.Name = v })

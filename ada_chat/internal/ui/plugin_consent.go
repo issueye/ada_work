@@ -170,8 +170,6 @@ func consentLevel(scope string) pluginLevel {
 	switch scope {
 	case "global":
 		return levelGlobal
-	case "shared":
-		return levelShared
 	case "workspace":
 		return levelWorkspace
 	case "private":

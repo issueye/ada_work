@@ -76,12 +76,12 @@ func (u *UI) filteredMemories() []memory.Record {
 	return out
 }
 
-// matchMemoryScope 支持「全部/global/bot/leader 前缀/精确 scope」四种筛选。
+// matchMemoryScope 支持「全部/global/bot 前缀/精确 scope」筛选。
 func matchMemoryScope(recScope, want string) bool {
 	switch want {
 	case "", "all":
 		return true
-	case "bot", "leader":
+	case "bot":
 		return strings.HasPrefix(recScope, want+":")
 	default:
 		return recScope == want

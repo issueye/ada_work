@@ -25,11 +25,6 @@ import (
 	"ada_chat/internal/ui/rkit"
 )
 
-type botOrchOption struct {
-	ID    int
-	Label string
-}
-
 type botTemplateItem struct {
 	Key, Name, Description, Icon, Color string
 	Selected                            bool
@@ -38,19 +33,17 @@ type botTemplateItem struct {
 // botDialogSnapshot 是机器人弹窗一帧要读的全部数据(纯读折算,
 // 全部可 DeepEqual;选项清单也在内,变化只重建对应选择器)。
 type botDialogSnapshot struct {
-	Tab            int
-	EditID         int
-	CollabLeaderID int
-	TemplateKey    string
-	TemplateDesc   string
-	Templates      []botTemplateItem
+	Tab          int
+	EditID       int
+	TemplateKey  string
+	TemplateDesc string
+	Templates    []botTemplateItem
 
 	Name, Description, Instruction, Soul, Workspace string
 	Icon, Color                                     string
 	Model, PlannerModel, ExecutorModel              string
 	Thinking, Permission, DefaultExecMode           string
 	Budget                                          int
-	CollabPick                                      int
 
 	Err, DirErr, EnvErr string
 	SoulTruncated       bool
@@ -61,7 +54,6 @@ type botDialogSnapshot struct {
 	EffectiveModel  string
 	ThinkingChoices []string
 	ThinkingHint    string
-	OrchOptions     []botOrchOption
 
 	// 移除确认正文(与表单共用一座桥,两处推送同一份快照不打架)。
 	DeleteName, DeleteWorkspace, DeleteDetail string
@@ -92,7 +84,7 @@ func (br *botDialogBridge) inv() {
 func (u *UI) botDialogSnapshotOf() *botDialogSnapshot {
 	d := &u.botDraft
 	snap := &botDialogSnapshot{
-		Tab: u.botTab, EditID: u.botEditID, CollabLeaderID: u.botCollabLeaderID,
+		Tab: u.botTab, EditID: u.botEditID,
 		TemplateKey: u.botTemplateKey,
 		Name:        d.Name, Description: d.Description, Instruction: d.Instruction,
 		Soul: d.Soul, Workspace: d.Workspace, Icon: d.Icon,
@@ -100,8 +92,7 @@ func (u *UI) botDialogSnapshotOf() *botDialogSnapshot {
 		Model: d.Model, PlannerModel: d.PlannerModel, ExecutorModel: d.ExecutorModel,
 		Thinking: d.Thinking, Permission: app.EffectivePermission(d.Permission),
 		DefaultExecMode: d.DefaultExecMode, Budget: d.TurnTokenBudget,
-		CollabPick: u.botCollabPick,
-		Err:        u.botErr, DirErr: u.botDirErr, EnvErr: u.botEnvErr,
+		Err: u.botErr, DirErr: u.botDirErr, EnvErr: u.botEnvErr,
 		SoulTruncated:   u.botSoulTruncated,
 		DirPicking:      u.dirPicking,
 		ModelChoices:    u.App.ModelChoices(),
@@ -122,13 +113,6 @@ func (u *UI) botDialogSnapshotOf() *botDialogSnapshot {
 			Key: t.Key, Name: t.Name, Description: t.Description,
 			Icon: t.Icon, Color: t.Color, Selected: u.botTemplateKey == t.Key,
 		})
-	}
-	for _, t := range u.orchViews() {
-		label := t.Name
-		if len(t.Members) >= app.MaxOrchMembers {
-			label += "（成员已满）"
-		}
-		snap.OrchOptions = append(snap.OrchOptions, botOrchOption{ID: t.ID, Label: label})
 	}
 	if b := u.App.BotByID(u.botDeleteID); b != nil {
 		sessions := 0
@@ -156,7 +140,7 @@ func (u *UI) pushBotDialogSnapshot(c *hostui.Context) *botDialogBridge {
 
 // botDialog 是新建/编辑机器人弹窗:壳 retained,确认走
 // submitBotDialog(校验失败不关),取消/Esc/遮罩只关壳——
-// 成员上下文由下一次 openBotDialog 统一重置,不在这里清。
+// 草稿由下一次 openBotDialog 统一重置,不在这里清。
 func (u *UI) botDialog(c *hostui.Context) {
 	u.botDraft.Color = botGlyphColor(u.botDraft.Icon)
 	title, okText := "新建机器人", "创建"
@@ -165,9 +149,6 @@ func (u *UI) botDialog(c *hostui.Context) {
 	}
 	if u.botEditID != 0 {
 		title, okText = "编辑机器人", "保存"
-	}
-	if u.botCollabLeaderID != 0 {
-		title = "新建成员"
 	}
 	br := u.pushBotDialogSnapshot(c)
 	u.modalPush(c, "bot", &u.botUp, modalSpec{
@@ -230,54 +211,14 @@ func (u *UI) submitBotDialog(c *hostui.Context) {
 		c.Invalidate()
 		return
 	}
-	leaderID := u.botCollabLeaderID
-	var bot *app.Bot
-	var err error
-	if leaderID != 0 {
-		// 成员的机器人记录、成员身份与进程一次成型。
-		bot, err = u.App.CreateOrchMember(leaderID, u.botDraft)
-	} else {
-		bot, err = u.App.AddBot(u.botDraft)
-	}
+	bot, err := u.App.AddBot(u.botDraft)
 	if err != nil {
 		u.botDirErr = err.Error()
 		u.botTab = 0
 		c.Invalidate()
 		return
 	}
-	// 表单里选了编排:机器人已建成,再补成员身份。入名单失败不必回滚
-	// 机器人——名单满这类错误只影响成员身份,机器人本身仍然可用。
-	// 失败要明说,不能让用户以为它进了名单。
-	picked := u.botCollabPick
-	if leaderID == 0 && picked != 0 {
-		if joinErr := u.App.AddOrchMember(picked, bot.ID, ""); joinErr != nil {
-			u.botUp = false
-			u.botCollabPick = 0
-			hostui.ShowToast(c, hostui.ToastProps{
-				Title:       "机器人已添加，但没能加入编排名单",
-				Description: bot.Name + "：" + joinErr.Error(),
-				Type:        hostui.ToastWarning,
-			})
-			u.App.OpenBotChat(bot.ID)
-			c.Invalidate()
-			return
-		}
-	}
 	u.botUp = false
-	u.botCollabLeaderID = 0
-	u.botCollabPick = 0
-	if leaderID != 0 {
-		if view := u.orchViewOf(leaderID); view != nil {
-			// 等成员表单退场后再回协作页（协作页本来就开着时这个调用是幂等的）。
-			u.deferAfterDialogClose(c, func() { u.openBoardCollab(view.ID, collabTabRoster) })
-			hostui.ShowToast(c, hostui.ToastProps{
-				Title: "成员已创建", Description: bot.Name + " 已加入「" + view.Name + "」的名单",
-				Type: hostui.ToastSuccess,
-			})
-			c.Invalidate()
-			return
-		}
-	}
 	u.App.OpenBotChat(bot.ID)
 	hostui.ShowToast(c, hostui.ToastProps{
 		Title: "机器人已添加", Description: bot.Name, Type: hostui.ToastSuccess,
@@ -759,35 +700,6 @@ func (br *botDialogBridge) basicPane(u *UI) {
 					return options
 				}, func(v *botDialogSnapshot) string { return v.Permission },
 					func(sv string) { u.botDraft.Permission = sv })
-			})
-		})
-		// 只有「添加」能选编排:编辑/协作页创建成员时不给选择。
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.EditID == 0 && v.CollabLeaderID == 0 && len(v.OrchOptions) > 0
-		}, func() {
-			rkit.FieldRow(tk, "编排", "加入该 leader 的名单；常驻工作区仍是上面填的目录，任务在编排基准工作区执行", false, func() {
-				br.selectField("编排", "不加入编排", func(v *botDialogSnapshot) []rkit.SelectOption {
-					options := []rkit.SelectOption{{Value: "", Label: "不加入编排"}}
-					for _, o := range v.OrchOptions {
-						options = append(options, rkit.SelectOption{
-							Value: strconv.Itoa(o.ID), Label: o.Label,
-						})
-					}
-					return options
-				}, func(v *botDialogSnapshot) string {
-					if v.CollabPick == 0 {
-						return ""
-					}
-					return strconv.Itoa(v.CollabPick)
-				}, func(sv string) {
-					id, err := strconv.Atoi(strings.TrimSpace(sv))
-					if err != nil || id <= 0 || u.App.OrchestrationOf(id) == nil {
-						u.botCollabPick = 0
-						return
-					}
-					u.botCollabPick = id
-				})
 			})
 		})
 		rkit.FieldRow(tk, "介绍", "一句话说明它擅长什么", false, func() {

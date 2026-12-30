@@ -129,7 +129,7 @@ func TestPluginScaffoldLevels(t *testing.T) {
 	ws := t.TempDir()
 	reg, _ := mountPluginHelper(t, ws)
 	for level, sub := range map[string]string{
-		"global": "global-plugins", "shared": "shared-plugins",
+		"global":    "global-plugins",
 		"workspace": filepath.Join(".ada", "plugins"), "private": "plugins",
 	} {
 		id := "level-" + level
@@ -142,17 +142,17 @@ func TestPluginScaffoldLevels(t *testing.T) {
 		}
 	}
 
-	// 缺 shared 注入时:报错点名不可用并列出可选落点,且不落任何文件。
+	// 缺 global 注入时:报错点名不可用并列出可选落点,且不落任何文件。
 	dirs := scaffoldTestDirs(ws)
-	delete(dirs, "shared")
+	delete(dirs, "global")
 	reg2 := mountPluginHelperDirs(t, ws, dirs)
-	res := pluginCall(t, reg2, "plugin_scaffold", map[string]any{"id": "level-none", "level": "shared"})
+	res := pluginCall(t, reg2, "plugin_scaffold", map[string]any{"id": "level-none", "level": "global"})
 	text := resultText(res)
 	if res.Status != tools.StatusError || !strings.Contains(text, "不可用") ||
 		!strings.Contains(text, "可选落点") || !strings.Contains(text, "private") {
 		t.Fatalf("缺层应明示报错给可选落点: %s", text)
 	}
-	if _, err := os.Stat(filepath.Join(ws, "shared-plugins", "level-none")); err == nil {
+	if _, err := os.Stat(filepath.Join(ws, "global-plugins", "level-none")); err == nil {
 		t.Fatalf("缺层不应留下文件")
 	}
 }

@@ -3,10 +3,14 @@ package ui
 // 用户头像与插件图标统一成细线图标,无色块底衬(去 AI 味)。
 
 import (
-	"github.com/egoist/mygo/ui"
 	"strings"
 
 	"github.com/Cyenoch/mygoicons/lucide"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"ada_chat/internal/theme"
+	"ada_chat/internal/ui/rkit"
 )
 
 var pluginGlyphs = map[string]*ui.SVG{
@@ -57,4 +61,29 @@ func rowPluginGlyph(r pluginRow) *ui.SVG {
 		return g
 	}
 	return sourceIcon(r.Source)
+}
+
+// tonedIconRetained/botAvatarRetained 是细线图标头像的 retained
+// 形态(无色块底衬)。
+func tonedIconRetained(tk *ui.Signal[*theme.Tokens], icon *ui.SVG, size float32) {
+	ui.Row().Style(s.Width(size), s.Height(size), s.NoShrink(true),
+		s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Icon(icon).Style(s.Width(size*0.72), s.Height(size*0.72), s.NoShrink(true),
+			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+	})
+}
+
+func botAvatarRetained(tk *ui.Signal[*theme.Tokens], icon, color string, size float32) {
+	ui.Row().Style(s.Width(size), s.Height(size), s.NoShrink(true),
+		s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Icon(botGlyphSVG(icon)).Style(
+			s.Width(size*0.72), s.Height(size*0.72), s.NoShrink(true),
+			s.Dynamic(func() s.Attr {
+				t := tk.Get()
+				if t == nil {
+					t = theme.Light()
+				}
+				return s.TextColor(botAccentColor(t, color))
+			}))
+	})
 }

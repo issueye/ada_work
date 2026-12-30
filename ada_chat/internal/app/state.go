@@ -52,7 +52,6 @@ type savedState struct {
 	Workspace string     `json:"workspace,omitempty"`
 	Bots      []*Bot     `json:"bots,omitempty"`
 	Sessions  []*Session `json:"sessions,omitempty"`
-	Tasks     []*BotTask `json:"tasks,omitempty"`
 	// Inbox 是后台任务收件箱条目（批 C）：持久化保证重启不丢结果、
 	// 去重记忆不丢；旧 state.json 没有此字段时为空。
 	Inbox []*InboxEntry `json:"inbox,omitempty"`
@@ -88,7 +87,7 @@ func (a *App) marshalState() ([]byte, error) {
 	data, err := json.Marshal(savedState{
 		Version: stateSchema, NextID: a.nextID, ActiveID: a.ActiveID,
 		Workspace: a.Workspace, Bots: a.Bots, Sessions: a.Sessions,
-		Tasks: a.Tasks, Inbox: a.Inbox, BusSubs: a.busStates(),
+		Inbox: a.Inbox, BusSubs: a.busStates(),
 	})
 	if err != nil {
 		return nil, err
@@ -237,16 +236,21 @@ func legacyStatePaths(current string) []string {
 // StateFilePath 返回状态文件的绝对位置;给启动日志与诊断用。
 func StateFilePath() (string, error) { return statePath() }
 
-// legacyTeamData 是旧项目组数据在 state.json 里的残留计数。
-// 编排替代项目组是不兼容版:旧 teams/teamItems 不迁移,启动时备份原文件、
-// 明示丢弃了什么(见 handleLegacyTeamData)。
-type legacyTeamData struct {
-	Teams     int
-	TeamItems int
-	Tasks     int // 带旧 teamId 的任务(没有 leaderId,无法归属,直接丢弃)
+// legacyCollabData 是旧项目组/协作数据在 state.json 里的残留计数。
+// 项目组与协作(编排/成员名单/bot_task 指派)均已移除且不兼容迁移:
+// 旧 teams/teamItems、bots[].orchestration、tasks 与带 taskId 的任务
+// 会话不迁移,启动时备份原文件、明示丢弃了什么(见 handleLegacyCollabData)。
+type legacyCollabData struct {
+	Teams          int
+	TeamItems      int
+	Orchestrations int
+	Tasks          int
+	TaskSessions   map[int]bool // 带 taskId 的旧任务会话 id,恢复时整条丢弃
 }
 
-func (l legacyTeamData) any() bool { return l.Teams > 0 || l.TeamItems > 0 || l.Tasks > 0 }
+func (l legacyCollabData) any() bool {
+	return l.Teams > 0 || l.TeamItems > 0 || l.Orchestrations > 0 || l.Tasks > 0 || len(l.TaskSessions) > 0
+}
 
 // readState 读取并校验一份状态文件;缺失、损坏或版本不符都返回 false。
 func readState(path string) (savedState, bool) {
@@ -254,53 +258,69 @@ func readState(path string) (savedState, bool) {
 	return st, ok
 }
 
-// readStateLegacy 同 readState,另外探测旧项目组字段的残留。
-func readStateLegacy(path string) (savedState, legacyTeamData, bool) {
+// readStateLegacy 同 readState,另外探测旧项目组/协作字段的残留。
+func readStateLegacy(path string) (savedState, legacyCollabData, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return savedState{}, legacyTeamData{}, false
+		return savedState{}, legacyCollabData{}, false
 	}
 	var st savedState
 	if err := json.Unmarshal(data, &st); err != nil || st.Version != stateSchema {
-		return savedState{}, legacyTeamData{}, false
+		return savedState{}, legacyCollabData{}, false
 	}
 	var probe struct {
 		Teams     []json.RawMessage `json:"teams"`
 		TeamItems []json.RawMessage `json:"teamItems"`
-		Tasks     []struct {
-			TeamID   int `json:"teamId"`
-			LeaderID int `json:"leaderId"`
-		} `json:"tasks"`
+		Tasks     []json.RawMessage `json:"tasks"`
+		Bots      []struct {
+			Orchestration json.RawMessage `json:"orchestration"`
+		} `json:"bots"`
+		Sessions []struct {
+			ID     int `json:"id"`
+			TaskID int `json:"taskId"`
+		} `json:"sessions"`
 	}
 	_ = json.Unmarshal(data, &probe)
-	legacy := legacyTeamData{Teams: len(probe.Teams), TeamItems: len(probe.TeamItems)}
-	for _, t := range probe.Tasks {
-		if t.TeamID != 0 && t.LeaderID == 0 {
-			legacy.Tasks++
+	legacy := legacyCollabData{
+		Teams: len(probe.Teams), TeamItems: len(probe.TeamItems),
+		Tasks: len(probe.Tasks), TaskSessions: map[int]bool{},
+	}
+	for _, b := range probe.Bots {
+		if len(b.Orchestration) > 0 && string(b.Orchestration) != "null" {
+			legacy.Orchestrations++
+		}
+	}
+	for _, sess := range probe.Sessions {
+		if sess.TaskID != 0 {
+			legacy.TaskSessions[sess.ID] = true
 		}
 	}
 	return st, legacy, true
 }
 
-// handleLegacyTeamData 处理启动时探测到的旧项目组数据:先把原 state 文件
-// 备份为 state.json.bak-legacy-team-<时间>,再明示丢弃内容与旧家目录位置。
-// 旧家目录 teams/ 不删除,由用户自行处置。
-func (a *App) handleLegacyTeamData(srcPath string, legacy legacyTeamData) {
+// handleLegacyCollabData 处理启动时探测到的旧项目组/协作数据:先把原
+// state 文件备份为 state.json.bak-legacy-collab-<时间>,再明示丢弃内容
+// 与旧家目录位置。旧家目录(teams/、bots/<id>/orchestration/)不删除,
+// 由用户自行处置;任务会话与任务收件箱条目在 restore 里一并丢弃。
+func (a *App) handleLegacyCollabData(srcPath string, legacy legacyCollabData) {
 	if !legacy.any() {
 		return
 	}
-	backup := srcPath + ".bak-legacy-team-" + a.now().Format("20060102-150405")
+	backup := srcPath + ".bak-legacy-collab-" + a.now().Format("20060102-150405")
 	if data, err := os.ReadFile(srcPath); err == nil {
 		if werr := os.WriteFile(backup, data, 0o600); werr != nil {
 			backup = "(备份失败: " + werr.Error() + ")"
 		}
 	}
-	msg := fmt.Sprintf("旧项目组数据已丢弃(编排替代项目组,不兼容迁移):项目组 %d 个、需求/问题登记 %d 条、旧任务 %d 个。原状态文件备份在 %s。",
-		legacy.Teams, legacy.TeamItems, legacy.Tasks, backup)
+	msg := fmt.Sprintf("旧项目组/协作数据已丢弃(协作功能已移除,不兼容迁移):项目组 %d 个、需求/问题登记 %d 条、编排 %d 个、协作任务 %d 个、任务会话 %d 条。原状态文件备份在 %s。",
+		legacy.Teams, legacy.TeamItems, legacy.Orchestrations, legacy.Tasks, len(legacy.TaskSessions), backup)
 	if dir := a.LegacyTeamsDir(); dir != "" {
 		if _, err := os.Stat(dir); err == nil {
 			msg += "旧项目组家目录未删除:" + dir + "(技能/记忆/副本都在里面,可自行取回或删除)。"
 		}
+	}
+	if root := a.HomeRoot(); root != "" {
+		msg += "旧编排目录未删除:" + filepath.Join(root, "bots", "<机器人 id>", "orchestration") + "(共享技能/MCP/任务副本都在里面,可自行取回或删除)。"
 	}
 	log.Print(msg)
 	a.appendLegacyNotice(msg)
@@ -314,9 +334,9 @@ func (a *App) appendLegacyNotice(msg string) {
 	a.legacyNotice += msg
 }
 
-// noteLegacyTeamMemoryPurged 记录 team: 记忆作用域的清除条数(见 Memory)。
-func (a *App) noteLegacyTeamMemoryPurged(n int) {
-	msg := fmt.Sprintf("旧团队记忆作用域 team: 已清除 %d 条(共享记忆改用 leader 作用域)。", n)
+// noteLegacyScopedMemoryPurged 记录 team:/leader: 记忆作用域的清除条数(见 Memory)。
+func (a *App) noteLegacyScopedMemoryPurged(n int) {
+	msg := fmt.Sprintf("旧共享记忆作用域 team:/leader: 已清除 %d 条(协作已移除,共享记忆只剩 global 与机器人私有)。", n)
 	log.Print(msg)
 	a.appendLegacyNotice(msg)
 }
@@ -402,13 +422,25 @@ func (a *App) restore() {
 	} else if srcPath != path {
 		srcKind = "legacy"
 	}
-	a.Bots, a.Sessions = st.Bots, st.Sessions
-	a.Tasks = st.Tasks
-	a.Inbox = st.Inbox
+	a.Bots = st.Bots
+	// 旧协作任务会话整条丢弃(备份与明示见 handleLegacyCollabData);
+	// 指向它们的收件箱条目一并丢弃,不留无落点的徽标。
+	for _, sess := range st.Sessions {
+		if sess != nil && legacy.TaskSessions[sess.ID] {
+			continue
+		}
+		a.Sessions = append(a.Sessions, sess)
+	}
+	for _, e := range st.Inbox {
+		if e != nil && (legacy.TaskSessions[e.SessionID] || strings.HasPrefix(e.Key, "task:")) {
+			continue
+		}
+		a.Inbox = append(a.Inbox, e)
+	}
 	a.ActiveID, a.Workspace = st.ActiveID, st.Workspace
-	a.handleLegacyTeamData(srcPath, legacy)
+	a.handleLegacyCollabData(srcPath, legacy)
 	a.normalizeRestored()
-	// 触发统一记忆的旧 team: 作用域清除并报条数(见 Memory)。
+	// 触发统一记忆的旧 team:/leader: 作用域清除并报条数(见 Memory)。
 	if a.HomeRoot() != "" {
 		_ = a.Memory()
 	}
@@ -423,7 +455,6 @@ func (a *App) restore() {
 	// 重建可丢弃 workbench、核对常驻记忆块指针；修复明示不静默。
 	a.reconcileState(st.NextID, wasStreaming, srcKind)
 	a.ensureTemplateSkills()
-	a.ensureLeaderRoleSkills()
 }
 
 // normalizeRestored 把落盘状态里的瞬时字段改成「重启后」的样子，并重建 id 计数。
@@ -436,7 +467,6 @@ func (a *App) normalizeRestored() {
 	}
 	a.Bots = bots
 	maxID := 0
-	a.normalizeRestoredOrchs()
 	for _, b := range a.Bots {
 		b.State, b.PID, b.Err = BotStopped, 0, ""
 		ws := a.EffectiveWorkspace(b)
@@ -452,32 +482,10 @@ func (a *App) normalizeRestored() {
 		}
 	}
 
-	tasks := make([]*BotTask, 0, len(a.Tasks))
-	for _, task := range a.Tasks {
-		if task == nil || task.ID == 0 || a.OrchestrationOf(task.LeaderID) == nil || a.BotByID(task.BotID) == nil {
-			continue
-		}
-		if task.Status == BotTaskQueued || task.Status == BotTaskRunning {
-			// 宿主重启后任务进程已经不在，不能假装它还在跑。
-			task.Status = BotTaskFailed
-			task.Error = "宿主已重启,任务中断"
-			task.EndedAt = a.now()
-		}
-		if task.ID > maxID {
-			maxID = task.ID
-		}
-		tasks = append(tasks, task)
-	}
-	a.Tasks = tasks
-
 	sessions := make([]*Session, 0, len(a.Sessions))
 	for _, s := range a.Sessions {
 		if s == nil || !a.hasBot(s.BotID) {
 			continue
-		}
-		if s.TaskID != 0 && a.BotTaskByID(s.TaskID) == nil {
-			// 任务已不存在(旧项目组任务被丢弃/编排已删):会话退回普通会话。
-			s.TaskID = 0
 		}
 		if s.ID > maxID {
 			maxID = s.ID

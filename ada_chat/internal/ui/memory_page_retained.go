@@ -225,7 +225,6 @@ func (br *memoryBridge) filterBar(u *UI) {
 				{"", "全部作用域"},
 				{string(memory.Global), "全局"},
 				{"bot", "机器人"},
-				{"leader", "编排共享"},
 			}
 			out := make([]rkit.Capsule, 0, len(opts))
 			for _, o := range opts {

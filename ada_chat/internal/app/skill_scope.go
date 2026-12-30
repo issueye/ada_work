@@ -6,7 +6,6 @@ package app
 // 「写到哪个目录」。解绑工作区之后,技能全部落在**家目录**,与项目目录无关:
 //
 //	项目技能     <项目目录>/skills/ 与 <项目目录>/.ada/skills/   ← 跟着仓库走
-//	编排技能     <家目录>/bots/<leader id>/orchestration/skills/ ← 名单成员共享
 //	机器人私有   <家目录>/bots/<机器人 id>/skills/               ← 只给它自己
 //	插件自带     各插件包里的 skills/                             ← 清单声明
 //
@@ -14,7 +13,7 @@ package app
 // 机器人自己的技能不该因为换项目就消失,所以进家目录。
 //
 // ada_go 侧按同一布局装载:宿主把三个绝对路径注入 agent 进程
-// (ADA_SKILL_GLOBAL / ADA_SKILL_LEADER / ADA_SKILL_BOT,见 platform/host/cli)。
+// (ADA_SKILL_GLOBAL / ADA_SKILL_BOT,见 platform/host/cli)。
 
 import (
 	"path/filepath"
@@ -25,8 +24,6 @@ import (
 const (
 	// SkillScopeWorkspace 表示项目目录里的共享技能(跟着仓库走)。
 	SkillScopeWorkspace = "workspace"
-	// SkillScopeLeader 表示编排共享技能(leader 编排目录)。
-	SkillScopeLeader = "leader"
 	// SkillScopeBot 表示只给一个机器人私有(机器人家目录)。
 	SkillScopeBot = "bot"
 )
@@ -34,8 +31,7 @@ const (
 // skillRoots 是项目目录下的技能根:仓库里的 skills/ 与隐藏的 .ada/skills/。
 var skillRoots = []string{"skills", filepath.Join(".ada", "skills")}
 
-// SkillDirs 是「这个机器人能看见哪些技能目录」:项目技能 + 它所在名单的
-// 每个 leader 的编排技能 + 它自己的。
+// SkillDirs 是「这个机器人能看见哪些技能目录」:项目技能 + 它自己的。
 //
 // 顺序即优先级展示顺序;同名技能在不同作用域下各算一个(scope 不同,id 带前缀)。
 // project 是项目目录(可以是空的)。
@@ -47,11 +43,6 @@ func (a *App) SkillDirs(project string, botID int) []skillDir {
 		}
 	}
 	if botID > 0 {
-		for _, leaderID := range a.LeadersOf(botID) {
-			if dir := a.OrchSkillDir(leaderID); dir != "" {
-				out = append(out, skillDir{SkillScopeLeader, dir})
-			}
-		}
 		if dir := a.BotSkillDir(botID); dir != "" {
 			out = append(out, skillDir{SkillScopeBot, dir})
 		}

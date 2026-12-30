@@ -10,7 +10,7 @@
 > （`plugins/tool/plugin-helper/skills/plugin-authoring/`，`SKILL.md` 只当入口，
 > API 与例子拆在 `references/*.md`，用 `skill_show file=` 按需读）。
 > 配方类内容只在一处写全、其余处引用:全栈数据通道的模型侧配方在技能
-> `references/fullstack.md`（本文 §4.2 只给结论与指针），五级等级落点表在
+> `references/fullstack.md`（本文 §4.2 只给结论与指针），四级等级落点表在
 > 技能 `references/manifest.md` §6（契约本体见 `ada_chat/docs/plugin-levels.md`），
 > 报错对照在技能 `references/pitfalls.md`（本文 §8 不复述）。改配方先改单源处。
 > 文件在 `plugins/<id>/README.md` 里也会留一句摘要。
@@ -228,7 +228,7 @@ plugins/<id>/
   校验：`go run ./cmd/ada verify <dir>`。发布包默认不带 `.tsx` 源码。
   ada 全部子命令与判读见 [plugin-api-reference.md](plugin-api-reference.md) §1。
 
-### 3.2 信任等级与五级落点（原理）
+### 3.2 信任等级与四级落点（原理）
 
 **信任由来源决定，不由清单自述**：清单 `trust` 写什么都不提升信任，
 `ada check` / 装配按来源重算。四级从低到高
@@ -247,21 +247,20 @@ plugins/<id>/
 `../sdk/ts/reference.generated.md`，机制见 [caps.md](caps.md)；
 作者侧合法值表在技能 `references/manifest.md` §3.2。
 
-**五级落点决定给谁用、能不能覆盖、桌面扫不扫**（操作表与选择口径单源在
+**四级落点决定给谁用、能不能覆盖、桌面扫不扫**（操作表与选择口径单源在
 技能 `references/manifest.md` §6，契约本体见 `ada_chat/docs/plugin-levels.md`）：
 
 | 级 | `level` | 目录 | 给谁用 | 桌面扫面板 | 信任序 |
 |---|---|---|---|---|---|
 | 系统内置 | （不能生成） | 随程序发布 / preset 指定 | 所有人 | 内置装载 | 最高，永不被覆盖 |
 | 全局 | `global` | `<配置目录>/.ada/plugins` | 所有机器人 | ✅ | 用户自建 |
-| 编排共享 | `shared` | leader 家目录 `orchestration/plugins` | 编排名单（共享开关开时注入） | ✅ | 用户自建 |
 | 项目 | `workspace` | `<工作区>/.ada/plugins`，跟随仓库 | 这个项目 | ❌ 不扫 | 最低：可能来自他人克隆的仓库 |
 | 机器人 | `private` | 机器人家目录 `plugins/` | 只给当前机器人（缺省） | ✅ | 用户自建 |
 
 冲突先比信任再比优先级：内置永不被覆盖；项目层只能新增、不能影子
-全局/编排/机器人/内置的同 id（克隆仓库不该能悄悄换掉用户自己的插件）；
-同信任层内机器人 > 编排 > 全局。所有冲突显式报告，不静默吞。
-四层外部目录由宿主以 `等级=路径` 注入 `ADA_RPC_PLUGIN_DIRS`
+全局/机器人/内置的同 id（克隆仓库不该能悄悄换掉用户自己的插件）；
+同信任层内机器人 > 全局。所有冲突显式报告，不静默吞。
+三层外部目录由宿主以 `等级=路径` 注入 `ADA_RPC_PLUGIN_DIRS`
 （无等级前缀的旧格式直接报错——等级决定信任，不猜）。
 启停是全局默认 + 每机器人三态覆盖（跟随/仅此开/仅此关），
 用户停用的插件 agent 不能自行重新启用。
@@ -571,13 +570,13 @@ TS 插件的每次调用（`apply`、工具、事件/后台监听、`waterfall`�
    禁止手写目录/清单新建，尤其禁止工作区根 `plugins/<id>/` 等非扫描层
    （项目级正确路径 `<工作区>/.ada/plugins/<id>` 也经 `level=workspace`
    生成）。落点 `level` 缺省 `private`
-   （机器人家目录），另有 `global`（所有机器人）/`shared`（编排名单，
-   需共享开关开）/`workspace`（跟随仓库，桌面不扫、面板不出现）；
-   五级全表与冲突/启停规则见技能 `references/manifest.md` §6 与
+   （机器人家目录），另有 `global`（所有机器人）/
+   `workspace`（跟随仓库，桌面不扫、面板不出现）；
+   四级全表与冲突/启停规则见技能 `references/manifest.md` §6 与
    `ada_chat/docs/plugin-levels.md`。已存在目录不覆盖；某层本会话
    不可用时工具明示报错并列可选落点，不猜路径。assets 形态的资产
    参数与占位声明口径见 §3 字段表与技能 `SKILL.md` §四。
-2. 落点四层由宿主注入（`ADA_RPC_PLUGIN_DIRS`），生成即可装配、
+2. 落点三层由宿主注入（`ADA_RPC_PLUGIN_DIRS`），生成即可装配、
    **不用改 preset**。只有把插件目录写进某份 preset 时才用
    `plugin_preset` / 手改 preset 的 `plugins`+`enable`/`disable`。
 3. 改完先校验（命令见下）：`ada check <目录>`，有工具的再
@@ -668,13 +667,13 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
 编辑，activate 是运行时动作），登记在 tool-expose 名单。链路：
 
 1. agent 调 `plugin_scaffold` 生成（或改完已有插件）；
-2. `plugin_activate(dir=<scaffold 返回目录>)`（或 `id=`，宿主在五级
+2. `plugin_activate(dir=<scaffold 返回目录>)`（或 `id=`，宿主在四级
    扫描层里找；多层同名报错改传 dir）；
 3. 工具经 `ada:host` invoke `plugin.activate`（plugin-helper 清单
    `host` 含 `host`、`hostMethods: ["plugin.activate"]` 方法级授权）
    到机器人进程，rpc 宿主**同进程拦截执行**（装配状态在机器人进程，
    不转发桌面）；
-4. 宿主校验：落点必须在五级扫描层内（复用 placement 判定，不在层
+4. 宿主校验：落点必须在四级扫描层内（复用 placement 判定，不在层
    内拒绝并列出层目录）、清单校验、目录名与 id 一致、caps/hostMethods
    门禁与启动装配同源（`assemble.GrantManifests`）、依赖计划
    （`assemble.Plan`）；
@@ -704,10 +703,10 @@ consent：宿主注入的 `Gate` 必须放行，未注入时一律拒绝（fail-
    [plugin-api-reference.md](plugin-api-reference.md) §3）。
 
 持久化口径（动态 ≠ 临时）：**不写 preset**。机器人 preset 是全机器人
-共享的发布数据，外部插件本来就靠 `ADA_RPC_PLUGIN_DIRS` 注入的五级
+共享的发布数据，外部插件本来就靠 `ADA_RPC_PLUGIN_DIRS` 注入的四级
 扫描层在重启时重新发现——插件目录留在层内即重启后仍在。落点等级
-决定可见范围：private 只给当前机器人，global 所有机器人，shared
-编排名单，workspace 跟随仓库。用户在桌面停用的插件 agent 不能
+决定可见范围：private 只给当前机器人，global 所有机器人，
+workspace 跟随仓库。用户在桌面停用的插件 agent 不能
 自行重新启用（`ADA_RPC_DISABLE_PLUGINS` 停用集优先）。
 
 通知（事件只通知、不做门禁，门禁在宿主服务方法里）：激活成功发

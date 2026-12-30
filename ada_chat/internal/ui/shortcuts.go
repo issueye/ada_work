@@ -72,8 +72,8 @@ func (u *UI) overlayOpen() bool {
 		return true
 	}
 	return u.settingsPageOpen || u.providerPageOpen || u.providerDeleteUp || u.modelDeleteUp ||
-		u.renameUp || u.approvalUp || u.taskModalUp || u.queueModalUp || u.inboxUp || u.collabRemoveUp ||
-		u.collabDeleteUp || u.contextUp || u.cmdPanelUp ||
+		u.renameUp || u.approvalUp || u.taskModalUp || u.queueModalUp || u.inboxUp ||
+		u.contextUp || u.cmdPanelUp ||
 		u.logsUp || u.botUp || u.botDeleteUp || u.userMenu ||
 		u.chatMenu || u.logClearConfirm ||
 		u.settingsLeaveConfirm || u.pluginTrayUp ||

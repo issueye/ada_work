@@ -7,7 +7,6 @@ package plugin
 //
 //	builtin    随程序发布/preset 指定的清单,信任最高,永不被覆盖
 //	global     用户级目录(所有实例共享),用户自建
-//	shared     一组实例共享的目录,用户自建
 //	workspace  跟随工作区/仓库的目录,可能来自他人,信任最低
 //	private    单个实例的私有目录,用户自建
 //
@@ -15,11 +14,11 @@ package plugin
 //
 //  1. builtin 永不被覆盖:任何外部同 id 都被拒(影子覆盖被拒)。
 //  2. 低信任不能覆盖高信任:workspace 只能新增,不能影子
-//     global/shared/private 的同 id;反之高信任覆盖 workspace。
-//  3. 同信任层内按优先级:private > shared > global;同等级同 id
+//     global/private 的同 id;反之高信任覆盖 workspace。
+//  3. 同信任层内按优先级:private > global;同等级同 id
 //     先到者胜(不静默换掉已装载的那份)。
 //
-// 优先级里 workspace 排在 shared/global 之前只表达「新增插件的就近
+// 优先级里 workspace 排在 global 之前只表达「新增插件的就近
 // 原则」,不构成覆盖权:覆盖权由信任决定,workspace 对高信任层没有
 // 覆盖权。这条区分是刻意的——项目目录跟着仓库走,克隆一个仓库不该
 // 能悄悄换掉用户自己装的插件。
@@ -43,7 +42,6 @@ type Scope string
 const (
 	ScopeBuiltin   Scope = "builtin"
 	ScopeGlobal    Scope = "global"
-	ScopeShared    Scope = "shared"
 	ScopeWorkspace Scope = "workspace"
 	ScopePrivate   Scope = "private"
 )
@@ -51,19 +49,19 @@ const (
 // Valid 报告等级词是否认识。
 func (s Scope) Valid() bool {
 	switch s {
-	case ScopeBuiltin, ScopeGlobal, ScopeShared, ScopeWorkspace, ScopePrivate:
+	case ScopeBuiltin, ScopeGlobal, ScopeWorkspace, ScopePrivate:
 		return true
 	}
 	return false
 }
 
-// trust 是信任序:越大越可信。用户自建的三层同级,workspace 最低,
+// trust 是信任序:越大越可信。用户自建的两层同级,workspace 最低,
 // builtin 最高且单独特判(永不被覆盖,不只是「信任更高」)。
 func (s Scope) trust() int {
 	switch s {
 	case ScopeBuiltin:
 		return 3
-	case ScopeGlobal, ScopeShared, ScopePrivate:
+	case ScopeGlobal, ScopePrivate:
 		return 2
 	case ScopeWorkspace:
 		return 1
@@ -79,8 +77,6 @@ func (s Scope) priority() int {
 		return 4
 	case ScopeWorkspace:
 		return 3
-	case ScopeShared:
-		return 2
 	case ScopeGlobal:
 		return 1
 	}
@@ -116,7 +112,7 @@ func ParseScopedDirs(raw string) ([]ScopedDir, error) {
 		}
 		scope, dir, ok := strings.Cut(part, "=")
 		if !ok || !Scope(scope).Valid() || Scope(scope) == ScopeBuiltin {
-			return nil, fmt.Errorf("插件目录 %q 缺少合法等级前缀(应为 global/shared/workspace/private=路径)", part)
+			return nil, fmt.Errorf("插件目录 %q 缺少合法等级前缀(应为 global/workspace/private=路径)", part)
 		}
 		dir = strings.TrimSpace(dir)
 		if dir == "" {

@@ -23,7 +23,7 @@ func TestRobotToolClassDefaultFace(t *testing.T) {
 		want bool
 	}{
 		{faceTool("subagent", false), true},
-		{faceTool("bot_task_assign", false), true},
+		{faceTool("bot_send", false), true},
 		{faceTool("plan_set", false), true},
 		{faceTool("plan_update", false), true},
 		{faceTool("brief_amend", false), true},
@@ -69,7 +69,6 @@ func TestNarrowedMetaModes(t *testing.T) {
 		{session.Meta{ExecMode: "robot"}, true},
 		{session.Meta{ExecMode: "agent", Kind: "main"}, false},
 		{session.Meta{ExecMode: "detail", Kind: "side"}, false},
-		{session.Meta{ExecMode: "robot", Kind: "task"}, false},
 		{session.Meta{ExecMode: "robot", Kind: "main", Agent: "execute"}, false},
 		{session.Meta{ExecMode: "robot", Kind: "main", Parent: "p"}, false},
 		{session.Meta{ExecMode: "robot", Kind: "main", Depth: 1}, false},

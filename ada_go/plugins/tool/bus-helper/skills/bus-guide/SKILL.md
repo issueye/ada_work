@@ -10,7 +10,7 @@ version: 1.0.0
 
 ## 先分清这件事
 
-- **需要当前状态**（谁在跑、任务到哪了）：用 `bot_list` / `bot_task_info` / `bot_read`。总线不存状态、不回放历史。
+- **需要当前状态**（谁在跑、任务到哪了）：用 `bot_list` / `bot_read`。总线不存状态、不回放历史。
 - **需要等某个机器人完成**：可用 `bot_send(await:true)`（会唤醒你），或订阅 `sys/bot/<id>/turn-end`（默认 pull，只在下一次模型请求时出现）。
 - **需要广播**：发布到 `bot/@me/outbox` 或 `topic/...`，订阅者用 `bot/+/outbox` / `topic/...` 收。
 
@@ -22,7 +22,6 @@ version: 1.0.0
 | `bot/@me/outbox` | 你自己的公告 |
 | `topic/<任意>` | 自定义公共主题 |
 | `sys/bot/<id>/state` 等 | 宿主事件：`state`、`retry`、`turn-start`、`turn-end`、`schedule` |
-| `sys/bot/<leaderId>/task` | 编排任务事件；只有该 leader 本人与名单成员能订阅，通配形态（`sys/bot/#`、`sys/bot/+/task`）会被拒绝 |
 
 订阅过滤器可以用 `+`（单层）与 `#`（末尾多层）；发布主题不能带通配符。
 `@me` 只指你自己；`@session` 暂未开放。

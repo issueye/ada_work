@@ -15,13 +15,13 @@ func modesApp() *App {
 				Messages: []*Message{{ID: 11, Role: RoleUser, Text: "甲"}}},
 			{ID: 20, BotID: 1, Title: "旧会话乙", Updated: now,
 				Messages: []*Message{{ID: 21, Role: RoleUser, Text: "乙"}}},
-			{ID: 30, BotID: 1, Title: "任务会话", TaskID: 99, Updated: now},
+			{ID: 30, BotID: 1, Title: "归档会话", Archived: true, Updated: now},
 		},
 		nextID: 100,
 	}
 }
 
-// 旧数据无 kind:最近更新的未归档普通会话成主会话,其余旁聊,任务不归类,不丢消息。
+// 旧数据无 kind:最近更新的未归档普通会话成主会话,其余旁聊,不丢消息。
 func TestNormalizeSessionKindsLegacy(t *testing.T) {
 	a := modesApp()
 	a.normalizeSessionKinds()
@@ -31,8 +31,8 @@ func TestNormalizeSessionKindsLegacy(t *testing.T) {
 	if !a.SessionByID(10).IsSideSession() {
 		t.Fatal("旧会话甲应归旁聊")
 	}
-	if a.SessionByID(30).Kind != "" {
-		t.Fatal("任务会话不应归类")
+	if a.SessionByID(30).Kind == SessionKindMain {
+		t.Fatal("归档会话不应成主会话")
 	}
 	if len(a.SessionByID(10).Messages) != 1 {
 		t.Fatal("归一不能丢消息")

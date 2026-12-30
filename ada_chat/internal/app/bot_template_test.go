@@ -109,26 +109,6 @@ func TestAddBotTemplateStillHonorsPermissionCeiling(t *testing.T) {
 	}
 }
 
-// TestAddBotTemplateWithOrch 守住模板与编排可以同时用。
-func TestAddBotTemplateWithOrchestration(t *testing.T) {
-	a := templateApp(t)
-	orch, err := a.SetOrchestration(1, OrchInput{Workspace: t.TempDir(), Members: []int{1}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := a.AddBotByOps(1, BotCreateInput{Name: "模板成员", Template: BotRoleTester, Orchestration: true})
-	if err != nil {
-		t.Fatalf("模板 + 编排应能一起用: %v", err)
-	}
-	bot := a.BotByID(info.ID)
-	if bot.Instruction == "" {
-		t.Fatalf("模板资料应生效: %+v", bot)
-	}
-	if !a.OrchestrationOf(orch.LeaderID).HasMember(bot.ID) {
-		t.Fatal("应同时进组")
-	}
-}
-
 // TestTemplateOnlyNeedsNoName 守住「只用模板不填名字」:名字从模板来。
 func TestTemplateOnlyNeedsNoName(t *testing.T) {
 	a := templateApp(t)

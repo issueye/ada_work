@@ -14,11 +14,10 @@ type BotBoardSession struct {
 }
 
 // BotBoard 返回某机器人全部直聊会话的看板聚合,运行中在前、其余按更新时间新→旧。
-// 编排任务会话不进单机器人看板(它们在协作任务板)。
 func (a *App) BotBoard(botID int) []BotBoardSession {
 	var out []BotBoardSession
 	for _, s := range a.Sessions {
-		if s.BotID != botID || s.TaskID != 0 || s.Archived {
+		if s.BotID != botID || s.Archived {
 			continue
 		}
 		bs := BotBoardSession{Session: s, Running: s.Running()}

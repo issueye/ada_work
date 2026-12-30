@@ -28,7 +28,7 @@ func memoryPageFixture(t *testing.T) (*UI, *app.App) {
 	if _, _, err := m.Write(memory.BotScope(1), "项目代号是凤凰", []string{"project"}, 3, "agent"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := m.Write(memory.LeaderScope(2), "组约定:先写测试", nil, 3, "host"); err != nil {
+	if _, _, err := m.Write(memory.BotScope(2), "乙的约定:先写测试", nil, 3, "host"); err != nil {
 		t.Fatal(err)
 	}
 	u := New(a)
@@ -41,7 +41,7 @@ func TestMemoryPageListsAndFilters(t *testing.T) {
 	u, _ := memoryPageFixture(t)
 	tt := hostui.NewTester(u.Root(), 980, 900)
 	tt.Frame()
-	for _, want := range []string{"记忆", "3 条", "用户偏好中文回答", "项目代号是凤凰", "组约定:先写测试"} {
+	for _, want := range []string{"记忆", "3 条", "用户偏好中文回答", "项目代号是凤凰", "乙的约定:先写测试"} {
 		if !tt.HasText(want) {
 			t.Fatalf("记忆页缺少 %q: %v", want, tt.Texts())
 		}
@@ -90,7 +90,7 @@ func TestMemoryPageDelete(t *testing.T) {
 	if _, total, err := a.Memory().List("", 0, 0); err != nil || total != 2 {
 		t.Fatalf("删除后应剩 2 条: total=%d err=%v", total, err)
 	}
-	if tt.HasText("组约定:先写测试") {
+	if tt.HasText("乙的约定:先写测试") {
 		t.Fatalf("被删记录仍在页面上: %v", tt.Texts())
 	}
 	if !tt.HasText("2 条") {

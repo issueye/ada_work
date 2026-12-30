@@ -1,7 +1,7 @@
 package app
 
 // 赵云复核残余批4:汇报与契约——shell 写入漏报/误报、交付/验收
-// 否定与引用与列表解析、plan 同内容稳定身份、BotTask briefRefs
+// 否定与引用与列表解析、plan 同内容稳定身份、briefRefs
 // 只认本会话当前契约;附待办纯段落串段与数字剥离低项。
 
 import (
@@ -225,45 +225,6 @@ func TestTodoStepIDsBatch4OptimalMatch(t *testing.T) {
 	assignTodoStepIDs(old2, next2)
 	if next2.Steps[0].ID != "s1" || next2.Steps[1].ID != "s2" {
 		t.Fatalf("全同多步应保持相对顺序: %s %s", next2.Steps[0].ID, next2.Steps[1].ID)
-	}
-}
-
-func TestBotTaskBriefRefsBatch4CurrentSessionOnly(t *testing.T) {
-	a, leader, member, _ := botTaskFixture(t)
-	brief := &TaskBrief{
-		Deliverables: []BriefItem{{ID: "D1", Text: "交付"}},
-		Acceptance:   []BriefItem{{ID: "A1", Text: "验收"}},
-	}
-	// 契约在另一会话:origin 会话无契约时不能借。
-	a.Sessions = append(a.Sessions,
-		&Session{ID: 900, BotID: leader.ID, Messages: []*Message{
-			{ID: 901, Role: RoleAssistant, Brief: brief},
-		}},
-		&Session{ID: 910, BotID: leader.ID, Messages: []*Message{
-			{ID: 911, Role: RoleAssistant, Text: "无契约轮"},
-		}},
-		// 本会话历史契约 + 更新的无契约轮:不能借历史最新。
-		&Session{ID: 920, BotID: leader.ID, Messages: []*Message{
-			{ID: 921, Role: RoleAssistant, Brief: brief},
-			{ID: 922, Role: RoleUser, Text: "新请求"},
-			{ID: 923, Role: RoleAssistant, Text: "无契约新轮"},
-		}},
-	)
-	for name, opts := range map[string]BotTaskAssignOptions{
-		"借其它会话":      {BriefRefs: []string{"A1"}, OriginSessionID: 910},
-		"借历史契约":      {BriefRefs: []string{"A1"}, OriginSessionID: 920},
-		"无 origin":   {BriefRefs: []string{"A1"}},
-		"origin 不存在": {BriefRefs: []string{"A1"}, OriginSessionID: 999},
-	} {
-		if _, err := a.BotTaskAssignFull(leader.ID, member.ID, name, "x", "", false, nil, opts); err == nil {
-			t.Fatalf("%s:briefRefs 不应通过校验", name)
-		}
-	}
-	// 本会话当前契约正常通过。
-	task, err := a.BotTaskAssignFull(leader.ID, member.ID, "正常", "x", "", false, nil,
-		BotTaskAssignOptions{BriefRefs: []string{"A1"}, OriginSessionID: 900})
-	if err != nil || len(task.BriefRefs) != 1 {
-		t.Fatalf("本会话当前契约应通过: %+v %v", task, err)
 	}
 }
 

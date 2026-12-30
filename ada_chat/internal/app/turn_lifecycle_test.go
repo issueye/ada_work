@@ -31,7 +31,7 @@ func lifecycleApp(t *testing.T) (*App, *Session) {
 // 注册表顺序即注入顺序;新增段必须显式登记在这里,防无意增删重排
 // 让某条路径悄悄少一段 preamble。
 func TestPreambleRegistryOrder(t *testing.T) {
-	want := []string{"orch", "memory", "pending", "asyncSubagents", "continueWarning", "brief", "workbench", "taskGraph"}
+	want := []string{"memory", "pending", "asyncSubagents", "continueWarning", "brief", "workbench", "taskGraph"}
 	got := preambleSectionNames()
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("preamble 注册表顺序漂移: %v", got)
@@ -187,31 +187,6 @@ func TestTurnFinalizerDoneFailedIdempotent(t *testing.T) {
 	}
 	if len(pendingMainNoteTexts(a2, s2)) != 1 {
 		t.Fatalf("failed 应 release 待消费批下一轮重注入: %v", pendingMainNoteTexts(a2, s2))
-	}
-}
-
-// 自身会话失败也要派等互斥的 shared 任务(重构前 failed 漏派,
-// 排队任务会一直等到下一次别的事件,属收尾分叉)。
-func TestTurnFailedDispatchesQueuedSharedTask(t *testing.T) {
-	a, _, _, _ := sharedTaskFixture(t)
-	own := &Session{
-		ID: 50, BotID: 2, Title: "成员主会话", Kind: SessionKindMain,
-		Messages: []*Message{
-			{ID: 51, Role: RoleUser, Text: "先忙自己的"},
-			{ID: 52, Role: RoleAssistant, Streaming: true, ExecMode: ExecModeAgent},
-		},
-	}
-	a.Sessions = append(a.Sessions, own)
-	task, err := a.BotTaskAssign(1, 2, "排队任务", "x", "", false, []string{"src/a.txt"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if task.Status != BotTaskQueued {
-		t.Fatalf("自身会话忙时 shared 任务应排队: %s", task.Status)
-	}
-	a.BotTurnFailed(2, 52, "上游超时")
-	if task.Status != BotTaskRunning {
-		t.Fatalf("自身会话失败收尾应派排队 shared 任务: %s", task.Status)
 	}
 }
 

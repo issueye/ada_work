@@ -195,7 +195,7 @@ type Update struct {
 | `ask.request` | `ask.Request` → `ask.Answer`（`seam/ask` 的通道实现） |
 | `notify` | `ask.Notification`，单向 |
 | `session.permission` | 审批请求/应答（`BindApproval`） |
-| `bot.*` / `bot.task.*` / `bus.*` | 普通扩展方法；`sessionId` 由适配器填入，调用方不能伪造归属（`bus` 见 `ada_chat/docs/message-bus.md`，编排见 `ada_chat/docs/orchestration.md`） |
+| `bot.*` / `bus.*` | 普通扩展方法；`sessionId` 由适配器填入，调用方不能伪造归属（`bus` 见 `ada_chat/docs/message-bus.md`） |
 
 - **能力在 `hello` 里声明**：宿主未声明的文件能力默认 `false`，调用返回
   `EUNIMPLEMENTED`（fail-closed），不静默回退；

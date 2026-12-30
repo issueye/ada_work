@@ -1,6 +1,6 @@
 package plugin
 
-// 插件落点诊断:一个插件目录会不会被五级扫描层发现,放错了该往哪搬。
+// 插件落点诊断:一个插件目录会不会被四级扫描层发现,放错了该往哪搬。
 //
 // 背景:机器人把插件建到工作区根 plugins/<id>(不在任何扫描层),
 // 重启桌面与机器人都看不到,且没有任何提示——生成、校验都「成功」,
@@ -120,7 +120,7 @@ func DiagnoseMisplaced(workspace string, dirs []ScopedDir) []Misplaced {
 		ws, err := filepath.Abs(workspace)
 		if err == nil {
 			addCandidate(filepath.Join(ws, "plugins"),
-				"位于工作区根 plugins/ 下,不在五级扫描层内:项目层是工作区 .ada/plugins/,桌面与机器人都不会扫描工作区根 plugins/", true)
+				"位于工作区根 plugins/ 下,不在四级扫描层内:项目层是工作区 .ada/plugins/,桌面与机器人都不会扫描工作区根 plugins/", true)
 			// .ada 下的非标准子目录逐个作候选根;.ada/plugins 是项目层
 			// 本身,.ada/skills 是技能目录,都不查。
 			if entries, err := os.ReadDir(filepath.Join(ws, ".ada")); err == nil {
@@ -129,14 +129,14 @@ func DiagnoseMisplaced(workspace string, dirs []ScopedDir) []Misplaced {
 						continue
 					}
 					addCandidate(filepath.Join(ws, ".ada", e.Name()),
-						"位于工作区 .ada/"+e.Name()+"/ 下,不在五级扫描层内:.ada 下只有 plugins/ 是插件扫描层", true)
+						"位于工作区 .ada/"+e.Name()+"/ 下,不在四级扫描层内:.ada 下只有 plugins/ 是插件扫描层", true)
 				}
 			}
 			// 工作区根直接子目录:根自身有 plugin.json 说明工作区就是
 			// 一个插件仓库,子目录不按误放论。
 			if _, err := os.Stat(filepath.Join(ws, "plugin.json")); err != nil {
 				addCandidate(ws,
-					"直接位于工作区根下,不在五级扫描层内:桌面与机器人只扫描等级目录,不会扫描工作区根", false)
+					"直接位于工作区根下,不在四级扫描层内:桌面与机器人只扫描等级目录,不会扫描工作区根", false)
 			}
 		}
 	}
@@ -144,7 +144,7 @@ func DiagnoseMisplaced(workspace string, dirs []ScopedDir) []Misplaced {
 		// <root>/.ada/plugins 的同级误放是 <root>/plugins(少写 .ada)。
 		if filepath.Base(sd.Dir) == "plugins" && filepath.Base(filepath.Dir(sd.Dir)) == ".ada" {
 			addCandidate(filepath.Join(filepath.Dir(filepath.Dir(sd.Dir)), "plugins"),
-				"位于 "+filepath.Dir(filepath.Dir(sd.Dir))+" 的 plugins/ 下,不在五级扫描层内:该层扫描目录是 .ada/plugins/,少了 .ada 一层", true)
+				"位于 "+filepath.Dir(filepath.Dir(sd.Dir))+" 的 plugins/ 下,不在四级扫描层内:该层扫描目录是 .ada/plugins/,少了 .ada 一层", true)
 		}
 	}
 
@@ -273,7 +273,7 @@ func (m Misplaced) Text() string {
 	if m.Suggest != "" {
 		text += "请把整个目录移到 " + m.Suggest + ",移动后调 plugin_activate 动态装配或重启进程生效。"
 	} else {
-		text += "请把整个目录移到五级扫描层之一(全局/编排/项目 .ada/plugins/机器人家目录),移动后调 plugin_activate 动态装配或重启进程生效。"
+		text += "请把整个目录移到四级扫描层之一(全局/项目 .ada/plugins/机器人家目录),移动后调 plugin_activate 动态装配或重启进程生效。"
 	}
 	return text
 }
@@ -285,8 +285,6 @@ func ScopeLabel(s Scope) string {
 		return "内置"
 	case ScopeGlobal:
 		return "全局"
-	case ScopeShared:
-		return "编排"
 	case ScopeWorkspace:
 		return "项目"
 	case ScopePrivate:

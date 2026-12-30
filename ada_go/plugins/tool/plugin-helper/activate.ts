@@ -135,7 +135,7 @@ export function registerActivateTool(ctx: Ctx, dirs: ScaffoldDirs): void {
             type: "string",
             description: "插件目录(plugin_scaffold 返回的落点目录,或 /workspace/.ada/plugins/<id>);与 id 二选一",
           },
-          id: { type: "string", description: "插件 id;只给 id 时宿主在五级扫描层里找,多层同名时报错请改传 dir" },
+          id: { type: "string", description: "插件 id;只给 id 时宿主在四级扫描层里找,多层同名时报错请改传 dir" },
         },
       },
     },

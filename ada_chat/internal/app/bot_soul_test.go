@@ -105,25 +105,21 @@ func TestSoulMissingAndTruncation(t *testing.T) {
 	}
 }
 
-func TestSoulLeaderMemberIndependent(t *testing.T) {
+func TestSoulPerBotIndependent(t *testing.T) {
 	a := soulApp(t)
-	leader, err := a.AddBot(Bot{Name: "队长", Workspace: t.TempDir(), Soul: "# 队长灵魂", Instruction: "派单"})
+	leader, err := a.AddBot(Bot{Name: "甲", Workspace: t.TempDir(), Soul: "# 甲的灵魂", Instruction: "派单"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, err := a.AddBot(Bot{Name: "队员", Workspace: t.TempDir(), Soul: "# 队员灵魂", Instruction: "干活"})
+	member, err := a.AddBot(Bot{Name: "乙", Workspace: t.TempDir(), Soul: "# 乙的灵魂", Instruction: "干活"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 任务进程克隆保留成员 id:读到的必须是成员自己的灵魂。
-	clone := *member
-	clone.LeaderID = leader.ID
-	clone.TaskID = 1
-	got := a.BotInstructionWithSoul(&clone)
-	if !strings.Contains(got, "队员灵魂") || strings.Contains(got, "队长灵魂") {
-		t.Fatalf("成员任务进程应注入成员灵魂:\n%s", got)
+	got := a.BotInstructionWithSoul(member)
+	if !strings.Contains(got, "乙的灵魂") || strings.Contains(got, "甲的灵魂") {
+		t.Fatalf("应注入自己的灵魂:\n%s", got)
 	}
-	if got := a.BotInstructionWithSoul(leader); !strings.Contains(got, "队长灵魂") {
-		t.Fatalf("leader 应注入自己的灵魂:\n%s", got)
+	if got := a.BotInstructionWithSoul(leader); !strings.Contains(got, "甲的灵魂") {
+		t.Fatalf("应注入自己的灵魂:\n%s", got)
 	}
 }

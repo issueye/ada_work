@@ -23,7 +23,6 @@
   extensions:[...]}`,`extensions` 含 `"bus"`/`"bot"` 等才说明宿主声明了
   该扩展(只是信息性判断,调用仍可能因权限/参数失败)。
 - `options.progress` 是阻塞等待期间给用户看的进度文案(宿主每 20s 发
-  心跳),长等待方法(bot.task.assign、ask.request)建议传。
 - **优先用现成工具面**:下表多数方法已有内置 helper 工具
   (bot_*/bus_*/memory_*/search_code 等)供模型直接用。普通插件只在
   「工具内部需要编程调用」时才直调 invoke,不要为了转发一层再包一个工具。
@@ -40,7 +39,7 @@
 | `bus.list` | `{}` | `{botId, subscriptions:[{id,topic,mode,where,queue,dropped,expiresAt}], topics, limits}` |
 | `bus.drain` | `{subscriptionId?, limit?}` | `{messages:[{id,topic,from,at,text,replyTo?,correlationId?}], dropped, more}` |
 
-## 2. bot.* / bot.task.*(机器人与编排;身份绑定,只能选目标不能冒充)
+## 2. bot.*(机器人;身份绑定,只能选目标不能冒充)
 
 | 方法 | params | 返回要点 |
 |---|---|---|
@@ -52,16 +51,6 @@
 | `bot.search` | `{query, to?, targetSessionId?, role?, limit?, includeArchived?}` | 命中消息列表 |
 | `bot.add` | `{name, template?, instruction?, permission?, model?, workspace?, ...}`(显式字段覆盖模板) | `{bot:{...}}`;重名/权限高于发起方报错 |
 | `bot.update` | `{to, ...要改的字段}` | `{bot:{...}}` |
-| `bot.task.create` | `{workspace?, isolation?, members?, createWorkspace?}` | 编排快照(BotTaskInfo) |
-| `bot.task.info` | `{}` | 编排快照 |
-| `bot.task.assign` | `{to, title, brief, wait?, timeoutSeconds?, key?, writeSet?, readOnly?, itemId?, reuseSessionId?, branchFromSessionId?}` | 任务对象;wait 时阻塞到完成,传 `options.progress` |
-| `bot.task.list` | `{status?, bot?, limit?}` | 任务列表 |
-| `bot.task.progress` | `{taskId}` | 任务进度 |
-| `bot.task.steer` | `{taskId, level?, message}` | 纠偏结果 |
-| `bot.task.result` | `{taskId, offset?, maxChars?}` | 任务结果(可分页) |
-| `bot.task.cancel` | `{taskId}` | 任务对象 |
-| `bot.task.resolve` | `{taskId, decisions:{...}}` | 裁决结果 |
-| `bot.task.stopSession` | `{botId, targetSessionId?, reason?}` | 停止结果 |
 
 ## 3. ask.request / notify(与 ada:ask 的关系)
 
@@ -118,7 +107,7 @@ params `{surfaceId,title?,components,dataModel?,timeoutMs?}`,
 - `title` 必填 ≤120 字,`detail` ≤300 字,超限明示报错不截断,
   换行剥成单行;速率配额每插件每分钟带键 ≤20、无键 ≤5,
   单插件条目 ≤40,超限明示拒绝要退避;
-- 归属当前会话绑定的机器人(任务会话归 leader),params 不能
+- 归属当前会话绑定的机器人,params 不能
   选目标机器人;本轮内报的条目会被本轮汇报覆盖标记(仍进
   收件箱未读,不再单独合并汇报);
 - 只在桌面声明(收件箱是桌面状态):headless/网关会话 invoke

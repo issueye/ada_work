@@ -304,7 +304,7 @@ func surfaceNoGrandfather(surface Surface) bool {
 //   - 内置可信件豁免口径:builtin/preset 来源(无等级来源或
 //     ScopeBuiltin)不走本 gate——它们随宿主发布、由 preset
 //     分档决定装载,同意在发布/装配选择时已完成;外部等级
-//     (private/global/shared/workspace)一律走本 gate 与动态
+//     (private/global/workspace)一律走本 gate 与动态
 //     激活 consent,新增 waterfall/emit 触发重新同意。
 //     记录无处落盘(path 为空)时同样禁用并告警,不拖垮其它
 //     插件;桌面同意后重启或 plugin_activate 续跑。

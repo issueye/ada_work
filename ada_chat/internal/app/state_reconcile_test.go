@@ -570,53 +570,6 @@ func TestCrashMatrixCompact(t *testing.T) {
 	})
 }
 
-// W10 前崩溃：编排任务投影还是 running、run 已 done，任务状态
-// 以日志为准修复；copy 副本应用不自动重做、明示人工核对。
-func TestCrashMatrixBotTaskRepair(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "state.json")
-	withStatePath(t, path)
-	ws := t.TempDir()
-	a := New()
-	a.Bots = []*Bot{
-		{ID: 1, Name: "leader", Workspace: ws, Orchestration: &Orchestration{
-			Workspace: ws, Members: []OrchMember{{BotID: 1, Role: "leader"}, {BotID: 2}},
-		}},
-		{ID: 2, Name: "成员", Workspace: ws},
-	}
-	s := &Session{ID: 10, BotID: 2, Title: "任务会话", TaskID: 20, ExecMode: ExecModeAgent,
-		Messages: []*Message{
-			{ID: 29, Role: RoleUser, Text: "做任务"},
-			{ID: 30, Role: RoleAssistant, Text: "", Streaming: true, ExecMode: ExecModeAgent},
-		}}
-	a.Sessions = []*Session{s}
-	a.Tasks = []*BotTask{{
-		ID: 20, LeaderID: 1, BotID: 2, SessionID: 10, Turn: 30,
-		Title: "任务", Status: BotTaskRunning, CopyPath: filepath.Join(dir, "copy"),
-	}}
-	a.nextID = 100
-	a.persist()
-	a.appendRunEvent(RunEvent{
-		Type: RunEventStart, SessionID: 10, BotID: 2, RunID: 30,
-		UserText: "做任务", Mode: ExecModeAgent,
-	})
-	a.appendRunEvent(RunEvent{
-		Type: RunEventReport, SessionID: 10, BotID: 2, RunID: 30,
-		Status: RunDone, FinalText: "任务结果正文",
-	})
-	a.appendRunEvent(RunEvent{
-		Type: RunEventEnd, SessionID: 10, BotID: 2, RunID: 30, Status: RunDone,
-	})
-	a2 := New()
-	task := a2.BotTaskByID(20)
-	if task == nil || task.Status != BotTaskDone || task.Result != "任务结果正文" {
-		t.Fatalf("任务状态应按 run 日志修复: %+v", task)
-	}
-	if notice := a2.TakeReconcileNotice(); !strings.Contains(notice, "copy 副本应用未确认") {
-		t.Fatalf("副本应用待核对应明示: %q", notice)
-	}
-}
-
 // 旧日志无快照/无契约字段：汇报按残存投影+日志产物重建并明示。
 func TestCrashMatrixLegacyLogNoSnapshot(t *testing.T) {
 	a, s, _ := reconcileFixture(t)

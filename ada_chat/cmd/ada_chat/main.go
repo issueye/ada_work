@@ -26,7 +26,7 @@ func main() {
 		defer closeLog()
 	}
 
-	// 编排的共享记忆/任务应用是单写者；第二个宿主会把状态写乱。
+	// 记忆/任务应用是单写者；第二个宿主会把状态写乱。
 	lock, err := app.AcquireInstanceLock()
 	if err != nil {
 		log.Fatal(err)
@@ -194,13 +194,13 @@ func setupHostLog() func() {
 // pluginRoots 返回插件搜索目录:ADA_CHAT_PLUGINS(可多个,按系统分隔符)、
 // ADA_CHAT_INSTALL_ROOT 或包内 data/plugins(生产安装根)、配置目录下的 plugins,
 // 当前目录/可执行文件旁的 plugins(本地开发),以及插件等级的四层目录中
-// 用户自建的三层(机器人家目录/编排共享/全局)。
+// 用户自建的两层(机器人家目录/全局)。
 //
 // 为什么等级目录也要扫:plugin_scaffold 生成的 fullstack/ui 插件落在
 // 这三层,agent 侧按等级装配,桌面侧不扫则面板永远不出现——生成物
 // 「可直接装配」就只剩一半。项目层(workspace)不扫:它跟随仓库,
 // 克隆一个仓库不该让其中的 UI 代码自动进桌面;顺序上等级目录排在
-// 安装根之后(先到先得,内置不被影子),三层内机器人>编排>全局,
+// 安装根之后(先到先得,内置不被影子),两层内机器人>全局,
 // 与 agent 侧同信任层优先级一致。
 func pluginRoots(state *app.App) []string {
 	var roots []string
@@ -236,11 +236,6 @@ func pluginRoots(state *app.App) []string {
 		for _, b := range state.Bots {
 			if b != nil {
 				add(state.BotPluginsDir(b.ID))
-			}
-		}
-		for _, b := range state.Bots {
-			if b != nil && b.Orchestration != nil && b.Orchestration.SharePlugins {
-				add(state.OrchPluginsDir(b.ID))
 			}
 		}
 	}

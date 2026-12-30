@@ -21,12 +21,11 @@ version: 2.0.0
 
 1. **第一步必须调 `plugin_scaffold`**：选形态 `shape=tool|fullstack|ui|assets`
    （纯工具 / 工具+右侧面板 / 纯界面卡片 / 带大文件资产）与等级落点
-   `level=global|shared|workspace|private`（缺省 `private` 机器人家目录，
+   `level=global|workspace|private`（缺省 `private` 机器人家目录，
    试作默认选它），给 `id`（小写 kebab-case）与 `summary`。然后只改生成物。
 2. **禁止手写目录、`plugin.json` 或源码新建插件**，尤其禁止建到工作区根
-   `plugins/<id>/` 等非扫描层——没人装配，重启也看不到。五级落点只有：
-   系统内置（不能生成）/ `global` 全局 / `shared` 编排共享 /
-   `workspace` 项目（正确路径 `<工作区>/.ada/plugins/<id>`，也要经
+   `plugins/<id>/` 等非扫描层——没人装配，重启也看不到。四级落点只有：
+   系统内置（不能生成）/ `global` 全局 / `workspace` 项目（正确路径 `<工作区>/.ada/plugins/<id>`，也要经
    `level=workspace` 生成；桌面不扫这一层，面板不出现）/ `private` 机器人。
    某层本会话不可用时工具会明示报错并列可选落点，照它选，不要猜路径。
 3. 生成即可装配，**不用改 preset**（`plugin_preset` 只用于把目录写进某份

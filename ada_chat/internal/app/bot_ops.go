@@ -40,10 +40,6 @@ type BotOpsInfo struct {
 	State       string   `json:"state"`
 	Self        bool     `json:"self,omitempty"`
 	WaitingFor  []string `json:"waitingFor,omitempty"`
-	// Leaders 是它所在名单的 leader botId 列表(含自己的编排);空表示不在任何名单。
-	Leaders []int `json:"leaders,omitempty"`
-	// HasOrchestration 表示它自己是 leader(有编排)。
-	HasOrchestration bool `json:"hasOrchestration,omitempty"`
 	// Template 是创建时用到的模板 key(空表示没用模板)。
 	Template string `json:"template,omitempty"`
 }
@@ -109,9 +105,9 @@ func (a *App) ResolveBot(ref string) (*Bot, error) {
 	return match, nil
 }
 
-// latestChatSession 返回机器人最近一条普通会话:未归档,而且不是任务会话。
+// latestChatSession 返回机器人最近一条普通会话:未归档。
 //
-// 任务会话是宿主托管的只读会话,用户输入对它是关着的。机器人互发、唤醒、总线投递
+// 机器人互发、唤醒、总线投递
 // 和「打开机器人的最近会话」都要跳过它,否则别的机器人的消息会排进一个用户没法
 // 接管的会话,干扰正在跑的任务。没有这样的会话时返回 nil。
 func (a *App) latestChatSession(botID int) *Session {
@@ -121,7 +117,7 @@ func (a *App) latestChatSession(botID int) *Session {
 		return main
 	}
 	for _, s := range a.Sessions {
-		if s != nil && s.BotID == botID && !s.Archived && s.TaskID == 0 {
+		if s != nil && s.BotID == botID && !s.Archived {
 			return s
 		}
 	}
@@ -129,7 +125,7 @@ func (a *App) latestChatSession(botID int) *Session {
 }
 
 // SendBotMessage 把 from 的一条消息发给 to:默认复用 to 最近一条普通会话
-// (任务会话是只读的,不会被选中),newSession 为 true 时强制新建一条;
+// newSession 为 true 时强制新建一条;
 // to 正在生成时进队列,等这一轮结束再发。
 //
 // 消息正文带「来自 X」前缀,让目标机器人看到的用户消息自带来源;否则同一个
@@ -215,12 +211,6 @@ type BotCreateInput struct {
 	// 不传时用模板带的,再没有用默认模板生成。
 	Soul        string `json:"soul,omitempty"`
 	Description string `json:"description,omitempty"`
-	// Orchestration 为 true 时把新机器人直接加进**发起方自己的编排名单**
-	// (成员身份先于进程启动写好,见 CreateOrchMember);发起方没有编排时报错,
-	// 先用 bot_task_create 建编排。
-	Orchestration bool `json:"orchestration,omitempty"`
-	// Role 是进名单时的角色(自由文本,如「前端」);仅 Orchestration 时有意义。
-	Role string `json:"role,omitempty"`
 	// Template 是机器人模板的 key:给了就用模板的资料做默认值,
 	// 本次请求里显式给的字段优先(见 applyTemplate)。
 	// 模板清单用 bot_template_list 查。
@@ -278,37 +268,6 @@ func (a *App) AddBotByOps(fromID int, in BotCreateInput) (BotOpsInfo, error) {
 	} else if !filepath.IsAbs(ws) {
 		// 相对路径会按宿主进程(cwd 与机器人不同)解析,结果不可预期,直接拒绝。
 		return BotOpsInfo{}, fmt.Errorf("workspace 必须是绝对路径: %q", ws)
-	}
-	if in.Orchestration {
-		o := a.OrchestrationOf(from.ID)
-		if o == nil {
-			return BotOpsInfo{}, fmt.Errorf("你还没有编排;先用 bot_task_create 建编排,再带 orchestration=true 建成员")
-		}
-		// 新成员的常驻工作区默认编排基准;显式给了 workspace 就用给的
-		// (常驻进程用自己的目录,任务才取基准,两者不再绑死)。
-		memberWS := ws
-		if strings.TrimSpace(in.Workspace) == "" {
-			memberWS = o.Workspace
-		}
-		bot, err := a.CreateOrchMember(from.ID, Bot{
-			Name: name, Description: draft.Description, Instruction: draft.Instruction, Soul: draft.Soul,
-			Workspace: memberWS, Permission: permission, Model: draft.Model,
-			Thinking: draft.Thinking, Icon: botIcon(draft.Icon), Color: draft.Color, Template: draft.Template,
-		})
-		if err != nil {
-			return BotOpsInfo{}, err
-		}
-		if role := cleanOrchRole(in.Role); role != "" {
-			for i := range o.Members {
-				if o.Members[i].BotID == bot.ID {
-					o.Members[i].Role = role
-				}
-			}
-			a.persist()
-		}
-		info := botOpsInfo(a, bot, false)
-		info.Template = templateKey(tpl)
-		return info, nil
 	}
 	bot, err := a.AddBot(Bot{
 		Name: name, Description: draft.Description, Instruction: draft.Instruction, Soul: draft.Soul,
@@ -449,7 +408,7 @@ func permissionRank(p string) int {
 }
 
 // BotRecentMessages 返回目标机器人指定会话的最后 limit 条消息;targetSessionID
-// 为 0 时取最近一条普通会话(任务会话只读,要点名才读)。它用于 A 查看 B 对自己消息的
+// 为 0 时取最近一条普通会话。它用于 A 查看 B 对自己消息的
 // 回复;没有会话时返回空列表而不是报错,让调用方区分「还没发过消息」与「目标不存在」。
 func (a *App) BotRecentMessages(toID, targetSessionID, limit int) (BotReadResult, error) {
 	to := a.BotByID(toID)
@@ -503,8 +462,6 @@ func botOpsInfo(a *App, b *Bot, self bool) BotOpsInfo {
 		State:    botStateName(b.State), Self: self, WaitingFor: a.WaitingNames(b.ID),
 		Template: b.Template,
 	}
-	info.Leaders = a.LeadersOf(b.ID)
-	info.HasOrchestration = b.Orchestration != nil
 	return info
 }
 

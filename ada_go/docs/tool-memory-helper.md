@@ -3,8 +3,7 @@
 > 目录：`plugins/tool/memory-helper`（TS 插件）。它**不持有存储**：记忆由桌面宿主
 > `ada_chat` 的统一记忆服务管理（`memory.Store` 接口 + 内置文件实现），插件只做
 > 工具转发、自动召回与请求尾部注入。契约见
-> [seam-host.md](seam-host.md) 与 [single-service.md](../../ada_chat/docs/single-service.md)；
-> 编排共享记忆见 [orchestration.md](../../ada_chat/docs/orchestration.md) §8。
+> [seam-host.md](seam-host.md) 与 [single-service.md](../../ada_chat/docs/single-service.md)。
 
 ## 1. 为什么会变成这样
 
@@ -22,11 +21,10 @@ agent 侧只留客户端。
 |---|---|---|
 | `global` | 所有机器人 | 宿主/用户 |
 | `bot:<id>` | 只有这个机器人 | 该机器人的 agent（默认） |
-| `leader:<leaderId>` | 名单成员读 | 宿主 / 名单成员经 `memory_write(scope="leader")` |
 | `session:<id>` | 单次会话 | 宿主（预留） |
 
 读取时宿主按「当前机器人」算出可见集合，再交给服务检索；**agent 不能自己声明 scope**，
-写 `global` 会被拒绝；`leader` 作用域只接受自己所在名单。
+写 `global` 会被拒绝；旧 `leader`/`team` 共享作用域已移除，写入明示拒绝。
 
 ## 3. 工具
 
@@ -81,7 +79,6 @@ preset 里 `autoRecall: true` 时，插件在 `llm/request` 上注册 waterfall�
 - 只支持桌面宿主；headless 无记忆（有意为之，见 ADR/设计文档）。
 - 检索是词面（ASCII 整词 + CJK 二元组 + 重要度），不含向量；换向量实现只需实现
   `memory.Store`。
-- 编排共享记忆与个人记忆同在一个 Store（`leader:<leaderId>` / `bot:<id>`）：
-  `pinned` 映射 `importance=5`，`key` / 作者 / task 等字段放在 `Record.Meta`；
-  成员用 `memory_write(scope="leader")` 写共享记忆（多个名单时写 `leader:<leaderId>`）。
-  旧 `team:` 作用域启动时清除并报条数，不迁移。
+- 记忆同在一个 Store（`global` / `bot:<id>`）：`pinned` 映射
+  `importance=5`，`key` / 作者等字段放在 `Record.Meta`。
+  旧 `team:`/`leader:` 共享作用域启动时清除并报条数，不迁移。

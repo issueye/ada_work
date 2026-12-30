@@ -211,7 +211,7 @@ go run ./cmd/ada verify <插件目录>                 # 只校验产物/摘要/
 
 发布包默认**不带** `.tsx` 源码,只带预编译产物(`ui.manifest.json` + plan/module/style/i18n)。
 
-## 6. 五级等级与落点选择
+## 6. 四级等级与落点选择
 
 插件从哪一层目录来,决定它给谁用、能不能覆盖同 id 的另一份。
 `plugin_scaffold` 的 `level` 就是选落点(缺省 `private`):
@@ -220,40 +220,38 @@ go run ./cmd/ada verify <插件目录>                 # 只校验产物/摘要/
 |---|---|---|---|---|
 | 系统内置 | (不能生成) | 随程序发布 / preset 指定 | 所有人 | 内置装载 |
 | 全局 | `global` | `<配置目录>/.ada/plugins` | 所有机器人共享 | ✅ |
-| 编排共享 | `shared` | leader 家目录 `orchestration/plugins` | 编排名单共享(需共享开关开) | ✅ |
 | 项目 | `workspace` | `<工作区>/.ada/plugins`,跟随仓库 | 这个项目 | ❌ 不扫 |
 | 机器人 | `private` | 机器人家目录 `plugins/` | 只给当前机器人 | ✅ |
 
 怎么选:试作/个人用 `private`(默认);确认通用、要所有机器人都有才升
-`global`;团队编排共用选 `shared`(本会话没有编排上下文或共享开关没开时
-scaffold 明示报错并列可选落点);要随仓库分发给项目选 `workspace`——但
+`global`;要随仓库分发给项目选 `workspace`——但
 桌面不扫项目层,`ui`/`fullstack` 落这里面板不出现,且项目层信任最低。
 
 冲突规则(显式报告,不静默吞):内置永不被覆盖;低信任不能影子高信任
-(项目层只能新增,不能覆盖全局/编排/机器人/内置的同 id);同信任层内
-机器人 > 编排 > 全局。启停是全局默认 + 每机器人三态覆盖(跟随/仅此开/
+(项目层只能新增,不能覆盖全局/机器人/内置的同 id);同信任层内
+机器人 > 全局。启停是全局默认 + 每机器人三态覆盖(跟随/仅此开/
 仅此关),调 plugin_activate 或重启进程后生效(启停覆盖本身仍是进程级输入,见 plugin-levels)。完整口径见仓库 `ada_chat/docs/plugin-levels.md`。
 
-落点四层由宿主注入(`ADA_RPC_PLUGIN_DIRS`),生成即可装配、不用改
+落点三层由宿主注入(`ADA_RPC_PLUGIN_DIRS`),生成即可装配、不用改
 preset;某层在本会话不可用时 scaffold 报错列可选落点,不猜路径。
 新建只能经 `plugin_scaffold` 落到这批目录;禁止手写到没人装配的位置
 (如工作区根 `plugins/<id>/`)再改 preset 绕。
 
 桌面(`ada_chat`)搜索根,按顺序:`ADA_CHAT_PLUGINS`(可多个,按系统分隔符)→
 `ADA_CHAT_INSTALL_ROOT` 或包内 `data/plugins` → `<用户配置目录>/ada_chat/plugins` →
-`<当前目录>/plugins` → `<exe 旁>/plugins` → 等级目录用户自建三层
-(机器人家目录 → 编排共享 → 全局)。没有 `ui` 段的目录直接跳过。
+`<当前目录>/plugins` → `<exe 旁>/plugins` → 等级目录用户自建两层
+(机器人家目录 → 全局)。没有 `ui` 段的目录直接跳过。
 **这张表是桌面宿主的搜索根,不是 agent 的落点表**:其中
 `<当前目录>/plugins` 是桌面进程启动时的工作目录(本地开发用)、
 `<exe 旁>/plugins` 是发行包目录,都不是会话工作区根——agent 把
 插件建到工作区根 `plugins/<id>/` 仍是非扫描层误放(机器人不装配、
 桌面也不按会话工作区找),禁止口径不变(见 SKILL §四)。agent 落点
-只认五级扫描层经 `plugin_scaffold` 生成;搜索根只决定桌面去哪
+只认四级扫描层经 `plugin_scaffold` 生成;搜索根只决定桌面去哪
 装载 `ui` 段,不决定 agent 侧装配。
 - 信任来源:`ada install` 写出的安装索引 `index.json`(trust / signed / digest)优先;
   没有索引时按 keyring(`ADA_CHAT_PLUGIN_KEYS`)决定是否要求预编译产物与签名。
 - 环境变量分级:作者面只有落点相关的 `ADA_RPC_PLUGIN_DIRS`(宿主注入
-  五级落点,作者不自己设)与桌面搜索根 `ADA_CHAT_PLUGINS`/
+  四级落点,作者不自己设)与桌面搜索根 `ADA_CHAT_PLUGINS`/
   `ADA_CHAT_INSTALL_ROOT`;`ADA_CHAT_PLUGIN_KEYS`、consent 文件变量等是
   运维面,插件代码不要读、不要依赖。
 - 生产策略可开 `RequirePrebuilt`(只收 `ui.manifest.json`)与 `RequireSignature`(验 `plugin.sig.json`);
@@ -286,7 +284,6 @@ preset;某层在本会话不可用时 scaffold 报错列可选落点,不猜路�
 | `${GLOBAL_PATH}` | `<配置目录>/.ada/skills` |
 | `${WORKSPACE_PATH}` | `<工作区>/.ada/skills` |
 | `${BOT_PATH}` | `<家目录>/bots/<机器人 id>/skills` |
-| `${LEADER_PATH}` | `<家目录>/bots/<leader id>/orchestration/skills` |
 
 - 裸相对路径会被拒绝:它容易让人以为是相对工作区,实际却相对插件目录;
 - 拼错的占位符(`${WORKSPACE_PATHS}`)会报「未知占位符」,不会被当成相对路径糊过去;

@@ -870,7 +870,7 @@ func LastPluginConflicts() []plugin.Conflict {
 
 // loadExtraPlugins 加载宿主注入的外部插件目录(ADA_RPC_PLUGIN_DIRS)。
 //
-// 每项是 `等级=路径`(global/shared/workspace/private),等级决定同 id
+// 每项是 `等级=路径`(global/workspace/private),等级决定同 id
 // 冲突的覆盖权,规则与裁决在 platform/plugin.MergeScoped;这里只做
 // 解析、打印与保留冲突清单。旧的无前缀纯路径格式不再接受:等级决定
 // 信任,猜默认等级等于替注入方做信任决定。
@@ -1010,31 +1010,28 @@ func envOverrides(manifests []*plugin.Manifest, getenv func(string) string) (rea
 //
 //	global    <配置目录>/.ada/skills            ← 所有机器人与项目共用
 //	bot       <家目录>/bots/<机器人 id>/skills   ← 只给这个机器人
-//	leader    <家目录>/bots/<leader id>/orchestration/skills  ← 名单成员共享
 //	workspace <项目目录>/.ada/skills             ← 项目自带的技能(跟着仓库走)
 //	plugin    各插件包里的 skills/                ← 由清单声明,见 applyPluginSkills
 //
 // 前四者都是**绝对路径**:技能这一层没有虚拟根,清单与配置里用占位符表达
-// (${GLOBAL_PATH} / ${BOT_PATH} / ${LEADER_PATH} / ${WORKSPACE_PATH}),
+// (${GLOBAL_PATH} / ${BOT_PATH} / ${WORKSPACE_PATH}),
 // 宿主在装配期展开成绝对路径。读靠 fs 的只读白名单,写靠可写白名单
 // (见 fs-local 的 readRoots / writeRoots)。
 //
-// bot/leader 目录由宿主按家目录算好后直接给出(一个进程就是其中一个机器人),
+// bot 目录由宿主按家目录算好后直接给出(一个进程就是其中一个机器人),
 // 不再需要「根目录 + id」两步推导。
 const (
 	// SkillGlobalEnv 指向全局技能目录(绝对路径)。
 	SkillGlobalEnv = "ADA_SKILL_GLOBAL"
 	// SkillBotEnv 指向当前机器人的私有技能目录(绝对路径)。
 	SkillBotEnv = "ADA_SKILL_BOT"
-	// SkillLeaderEnv 指向当前编排(leader)的共享技能目录(绝对路径)。
-	SkillLeaderEnv = "ADA_SKILL_LEADER"
 	// Home*Env 指向家目录里的清单:agent 的 cwd 是项目目录,
 	// 这些文件不在 /workspace 下,插件必须拿绝对路径。
 	HomeMCPEnv       = "ADA_RPC_MCP_FILE"
 	HomeSchedulesEnv = "ADA_RPC_SCHEDULES_FILE"
 )
 
-// skillScopes 是算出来的作用域目录(plugin 由清单逐个给,这里只给前四层)。
+// skillScopes 是算出来的作用域目录(plugin 由清单逐个给,这里只给前三层)。
 type skillScopes struct {
 	// Root 是项目目录的绝对路径。
 	Root string
@@ -1042,21 +1039,18 @@ type skillScopes struct {
 	Global string
 	// Bot 是当前机器人私有的技能目录(绝对路径,在家目录里)。
 	Bot string
-	// Leader 是当前编排的共享技能目录(绝对路径)。
-	Leader string
 	// Workspace 是项目自带技能目录(<项目目录>/.ada/skills)。
 	Workspace string
 	// WorkspaceAlt 是旧位置的共享技能目录(<项目目录>/skills),继续装载。
 	WorkspaceAlt string
 }
 
-// scopePlaceholders 把四个作用域占位符与目录配成对(目录可能为空)。
+// scopePlaceholders 把三个作用域占位符与目录配成对(目录可能为空)。
 func (sc skillScopes) scopePlaceholders() []struct{ ph, dir string } {
 	return []struct{ ph, dir string }{
 		{plugin.GlobalPathPlaceholder, sc.Global},
 		{plugin.WorkspacePathPlaceholder, sc.Workspace},
 		{plugin.BotPathPlaceholder, sc.Bot},
-		{plugin.LeaderPathPlaceholder, sc.Leader},
 	}
 }
 
@@ -1098,7 +1092,6 @@ func resolveSkillScopes(workspace string, getenv func(string) string) skillScope
 		}{
 			{SkillGlobalEnv, &sc.Global},
 			{SkillBotEnv, &sc.Bot},
-			{SkillLeaderEnv, &sc.Leader},
 		} {
 			if v := strings.TrimSpace(getenv(item.key)); v != "" {
 				if abs, err := filepath.Abs(v); err == nil {
@@ -1109,7 +1102,6 @@ func resolveSkillScopes(workspace string, getenv func(string) string) skillScope
 	}
 	// 没有桌面宿主(CLI 直接跑 agent)时不注入家目录:Bot 作用域退回到
 	// <项目目录>/.ada/bot-skills —— 单进程只有「这个 agent 自己」,一层目录就够。
-	// Leader 作用域在 CLI 下没有对应实体,保持为空(用到 ${LEADER_PATH} 的清单会点名报错)。
 	if sc.Bot == "" && sc.Root != "" {
 		sc.Bot = filepath.Join(sc.Root, ".ada", "bot-skills")
 	}
@@ -1134,12 +1126,11 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, extraRead, e
 	sources := []struct{ scope, dir string }{
 		{"global", sc.Global},
 		{"bot", sc.Bot},
-		{"leader", sc.Leader},
 		{"workspace", sc.Workspace},
 		{"workspace", sc.WorkspaceAlt},
 	}
 	roots := make([]string, 0, 5)
-	for _, d := range []string{sc.Global, sc.Bot, sc.Leader, sc.Workspace, sc.WorkspaceAlt} {
+	for _, d := range []string{sc.Global, sc.Bot, sc.Workspace, sc.WorkspaceAlt} {
 		if strings.TrimSpace(d) != "" {
 			roots = append(roots, d)
 		}
@@ -1192,9 +1183,6 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, extraRead, e
 			if sc.Bot != "" {
 				setManifestConfig(m, "scaffoldBot", filepath.ToSlash(sc.Bot))
 			}
-			if sc.Leader != "" {
-				setManifestConfig(m, "scaffoldLeader", filepath.ToSlash(sc.Leader))
-			}
 		case m.ID == "fs-local":
 			all := append(append([]string(nil), roots...), pluginRoots...)
 			all = append(all, extraRead...)
@@ -1202,7 +1190,7 @@ func applySkillScopes(manifests []*plugin.Manifest, sc skillScopes, extraRead, e
 			// 可写白名单与只读白名单对称:技能目录 + 家目录里那几个清单目录可写,
 			// 项目目录其余位置仍走 /workspace 的虚拟根与沙箱策略。
 			writable := make([]string, 0, 4)
-			for _, d := range []string{sc.Workspace, sc.Bot, sc.Leader} {
+			for _, d := range []string{sc.Workspace, sc.Bot} {
 				if d != "" {
 					writable = append(writable, d)
 				}

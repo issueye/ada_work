@@ -44,9 +44,7 @@ type BotContextHit struct {
 	Kind    string    `json:"kind,omitempty"`
 	At      time.Time `json:"at,omitempty"`
 	Snippet string    `json:"snippet"`
-	// LeaderID/TaskID 非零时说明这条消息属于某个 leader 的托管任务会话。
-	LeaderID int `json:"leaderId,omitempty"`
-	TaskID   int `json:"taskId,omitempty"`
+	TaskID  int       `json:"taskId,omitempty"`
 }
 
 // BotContextResult 是 bot/search 的结果。
@@ -143,12 +141,6 @@ func (a *App) SearchBotContext(query string, q BotContextQuery) (BotContextResul
 					BotID: bot.ID, BotName: bot.Name,
 					SessionID: s.ID, SessionTitle: s.Title,
 					MessageID: m.ID, Role: msgRole, Kind: seg.kind, At: m.At, Snippet: snippet,
-					TaskID: s.TaskID,
-				}
-				if s.TaskID != 0 {
-					if task := a.BotTaskByID(s.TaskID); task != nil {
-						hit.LeaderID = task.LeaderID
-					}
 				}
 				all = append(all, hit)
 			}

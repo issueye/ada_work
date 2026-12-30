@@ -68,9 +68,7 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 		sub = append(sub, label)
 	}
 	snap.Subtitle = strings.Join(sub, " · ")
-	if s.TaskID == 0 {
-		snap.ModeLabel = execModeLabel(u.App.EffectiveExecMode(s))
-	}
+	snap.ModeLabel = execModeLabel(u.App.EffectiveExecMode(s))
 	if s.Pinned {
 		snap.Chips = append(snap.Chips, headerChipSnap{
 			Label: "已置顶", Icon: "pin", Gold: true,
@@ -93,7 +91,7 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 		snap.MetaLine = messageCount(len(s.Messages))
 	}
 	// 头部:「对话|看板」分段切换+任务(活跃徽标)/产出/
-	// 能力直达入口+ ··· 菜单(轮次详情/协作等也在菜单)。
+	// 能力直达入口+ ··· 菜单(轮次详情等也在菜单)。
 	// 任务/回顾是对话区浮卡。
 	snap.ShowBoard = bot != nil
 	snap.Narrow = width > 0 && width < sidebarRailBreakpoint
@@ -149,18 +147,12 @@ func (u *UI) conversationMenuItems(s *app.Session) []menuItemSnap {
 		})
 	}
 	// 会话面板入口(检查器移除批):轮次详情/产出/能力单层
-	// 弹窗,协作有编排时留名单/任务板直达看板。
+	// 弹窗。
 	items = append(items,
 		menuItemSnap{Key: "turn-detail", Label: "轮次详情", Icon: "activity"},
 		menuItemSnap{Key: "outputs", Label: "产出文件", Icon: "folder"},
 		menuItemSnap{Key: "caps", Label: "能力", Icon: "puzzle"},
 	)
-	if leaderID := u.sessionLeaderID(s); leaderID != 0 {
-		items = append(items,
-			menuItemSnap{Key: "collab-roster", Label: "协作名单", Icon: "users"},
-			menuItemSnap{Key: "collab-board", Label: "协作任务板", Icon: "checks"},
-		)
-	}
 	items = append(items, menuItemSnap{Key: "div-panels", Divider: true})
 	items = append(items,
 		menuItemSnap{Key: "pin", Label: pinLabel, Icon: pinIcon},
@@ -203,14 +195,6 @@ func (u *UI) conversationMenuAction(c *hostui.Context, chosen string) {
 		u.openOutputs()
 	case "caps":
 		u.openCaps()
-	case "collab-roster":
-		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
-			u.openBoardCollab(leaderID, collabTabRoster)
-		}
-	case "collab-board":
-		if leaderID := u.sessionLeaderID(s); leaderID != 0 {
-			u.openBoardCollab(leaderID, collabTabBoard)
-		}
 	case "stop":
 		if u.App.StopTurn() {
 			hostui.ShowToast(c, hostui.ToastProps{Title: "已停止生成", Type: hostui.ToastInfo})

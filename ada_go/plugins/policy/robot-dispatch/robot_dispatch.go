@@ -1,5 +1,5 @@
 // Package robotdispatch 是机器人主轮快速派发与转后台软闸 policy 插件：
-// 按会话模式投影识别机器人模式主轮（主会话/旁聊，非编排任务会话、非子代理），
+// 按会话模式投影识别机器人模式主轮（主会话/旁聊，非子代理），
 // 向模型请求尾部注入快速派发纪律与模型分工提示（env 输入）；主轮自己跑的工具步数/时长超软阈值时，
 // 注入「转后台」软提醒并经 control/update（context/injected）上报宿主展示。
 // 轮内软注入三件（下沉批A2）同在此落地：异步派发登记释放、派发失败不下场、
@@ -410,16 +410,15 @@ func (m *modeCache) forget(sessionID string) {
 
 // lookupRobot 判定机器人主轮,返回 (是否机器人, 是否已知)。
 // 先看会话 Meta(与 robot-tool-face narrowedMeta 同口径):子代理
-// (档案名/父会话/深度>0)、编排任务会话、显式 AGENT 模式一律否决
+// (档案名/父会话/深度>0)、显式 AGENT 模式一律否决
 // ——SessionInfo 没有子代理字段,只查 session.list 时被宿主列进表
 // 且模式继承 robot 的子代理会被误判成主轮注入纪律。Meta 明确
-// robot 且非任务会话时直接已知,不必再查表;Meta 未声明(直连/
+// robot 时直接已知,不必再查表;Meta 未声明(直连/
 // 网关投影未到)才查 control session.list,查不到即未知。
 func lookupRobot(ctx context.Context, c contract.Context, sessionID string) (bool, bool) {
 	if sess, ok := session.FromContext(ctx); ok && sess != nil && sess.ID() == sessionID {
 		meta := sess.Meta()
-		if meta.Agent != "" || meta.Parent != "" || meta.Depth > 0 ||
-			control.NormalizeKind(meta.Kind) == control.SessionKindTask {
+		if meta.Agent != "" || meta.Parent != "" || meta.Depth > 0 {
 			return false, true
 		}
 		switch control.NormalizeExecMode(meta.ExecMode) {
@@ -450,8 +449,7 @@ func lookupRobot(ctx context.Context, c contract.Context, sessionID string) (boo
 			continue
 		}
 		// 子代理不在 agent-control 会话表内；AGENT/未声明模式不猜。
-		return control.NormalizeExecMode(info.ExecMode) == control.ExecModeRobot &&
-			control.NormalizeKind(info.Kind) != control.SessionKindTask, true
+		return control.NormalizeExecMode(info.ExecMode) == control.ExecModeRobot, true
 	}
 	return false, false
 }

@@ -207,23 +207,10 @@ func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
 			}
 		}
 	}
-	// shared 互斥：成员自身会话现在开不了新一轮。入口明示阻塞
-	// 而不是给按钮后静默排队（排队文本会在 shared 结束后与
-	// 用户期间的手动推进重复执行）；shared 结束后解析器自动
-	// 恢复原层。无按钮层（Blocked 明示原因）不受影响。
-	if plan.Label != "" && s != nil && s.TaskID == 0 && a != nil &&
-		a.sharedTaskRunningFor(s.BotID) {
-		reason := "该机器人的 shared 任务正在执行，与自身会话互斥；等它结束后再继续（不会排队，避免重复执行）"
-		return ContinuePlan{
-			Kind: ContinueBlocked, Reason: reason,
-			Detail:          "暂时不能继续：" + reason,
-			FailedSubagents: plan.FailedSubagents,
-		}
-	}
 	return plan
 }
 
-// continuePlanLayers 是选层本体（失效/shared 判定在 ContinuePlanFor）。
+// continuePlanLayers 是选层本体（失效判定在 ContinuePlanFor）。
 func (a *App) continuePlanLayers(s *Session, m *Message) ContinuePlan {
 	children := failedSubagentChildren(m)
 	unfinishedText := appendTaskGraphAdvice(s, m, ContinueUnfinishedText(m))
@@ -336,7 +323,7 @@ func (a *App) rollbackFailedContinueSend(s *Session, snapshot int) {
 
 // ExecuteContinue 执行统一继续选中的层：断点层走 RecoverRun，
 // 文本层把继续话术作为新一轮直发同一会话（不经输入框草稿：
-// Send 的静默失败面——无机器人/任务会话/带图排队——曾让继续
+// Send 的静默失败面——无机器人/带图排队——曾让继续
 // 报假成功、摘提示、污染草稿、误带待发图片，评审中 7）。
 // 前置条件逐项明示拒绝；直发后核对派发结果，真发出才摘降级
 // 提示并消费入口，派发失败保留提示与入口状态并返回原因。
@@ -361,9 +348,6 @@ func (a *App) ExecuteContinue(sessionID, turn int) error {
 	case ContinueUnfinished, ContinueSubagents:
 		if s.Running() {
 			return errors.New("本会话正在执行，先等它结束或停止本轮")
-		}
-		if s.TaskID != 0 {
-			return errors.New("托管任务会话不能直接继续，请在协作页重新指派任务")
 		}
 		if s.BotID == 0 || a.BotByID(s.BotID) == nil {
 			return errors.New("这个会话没有可用的机器人，无法继续；会话与记录保留")

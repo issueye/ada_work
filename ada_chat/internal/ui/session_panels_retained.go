@@ -2,7 +2,7 @@ package ui
 
 // 会话面板 retained 视图(检查器移除批):轮次详情/产出/
 // 能力三弹窗正文,复用原检查器页签段组件——轮次详情一级
-// 呈现后接状态卡/协作/插件动作段;产出文件清单+任务
+// 呈现后接状态卡/插件动作段;产出文件清单+任务
 // 工作台合并单滚动;能力技能/工具/插件+记忆块入口+
 // panel.right 插件槽。子代理列表整删,归任务列表/弹窗。
 // 中性灰阶单靛蓝,不弹窗套弹窗。
@@ -178,45 +178,10 @@ func panelStepIcon(tk *ui.Signal[*theme.Tokens], status string) {
 	}
 }
 
-// runDetailSection 是协作入口(轮次详情弹窗内)。
-// 无编排时整段不展示;点击先关弹窗再开看板协作页。
-func (br *sessionPanelBridge) runDetailSection(u *UI,
-	tk *ui.Signal[*theme.Tokens]) {
-	ui.DynamicOn(func() string {
-		run := br.snapTracked().Run
-		return fmt.Sprintf("%d|%d", run.LeaderID, run.CollabTasks)
-	}, func(string) {
-		run := br.snap().Run
-		if run.LeaderID == 0 {
-			return
-		}
-		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-			s.Justify(s.Start)).Children(func() {
-			panelSectionHead(tk, "协作",
-				fmt.Sprintf("任务 %d", run.CollabTasks))
-			ui.Row().Style(s.Gap(spaceMD), s.Justify(s.End),
-				s.Width(s.Fill)).Children(func() {
-				plainTextButtonRetained(tk, "协作名单 ›", func() {
-					u.turnDetailUp = false
-					u.clearModalReturn()
-					u.openBoardCollab(run.LeaderID, collabTabRoster)
-					br.inv()
-				})
-				plainTextButtonRetained(tk, "协作任务板 ›", func() {
-					u.turnDetailUp = false
-					u.clearModalReturn()
-					u.openBoardCollab(run.LeaderID, collabTabBoard)
-					br.inv()
-				})
-			})
-		})
-	})
-}
-
 // turnDetailView 是轮次详情弹窗正文:第一级即选中轮次
 // 详情(标题+执行中徽标+步进器/四格/先回复/契约/核对/
 // 验证/改动/风险/全量过程+筛选,见 bgExecBridge.
-// runDetailView),其后状态卡/协作/插件动作,单滚动列。
+// runDetailView),其后状态卡/插件动作,单滚动列。
 // 子代理不在此(任务列表/任务弹窗)。
 func (br *sessionPanelBridge) turnDetailView(u *UI) {
 	tk := br.Tk
@@ -243,7 +208,6 @@ func (br *sessionPanelBridge) turnDetailView(u *UI) {
 				bg.Builds++
 				bg.runDetailView(u)
 				br.runStatusCardSection(u, tk)
-				br.runDetailSection(u, tk)
 				br.runPluginSection(u, tk)
 			})
 		})

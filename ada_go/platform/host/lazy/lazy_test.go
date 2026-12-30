@@ -165,7 +165,7 @@ func TestBuiltinOnDemandSelection(t *testing.T) {
 		t.Fatalf("加载内置清单失败: %v", err)
 	}
 	want := []string{
-		"bot-helper", "bot-task-helper", "bus-helper", "command-helper",
+		"a2ui-helper", "bot-helper", "bus-helper", "command-helper",
 		"git-helper", "http-helper", "index-helper", "mcp-client",
 		"memory-helper", "plugin-helper", "schedule-helper",
 		"subagent-helper", "workspace-helper",

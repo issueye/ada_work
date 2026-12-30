@@ -200,16 +200,9 @@ func TestBotModelValidationAndRoleNormalize(t *testing.T) {
 	}
 }
 
-// 任务会话钉 AGENT:机器人默认 robot 也不带偏;switch 模式记住。
-func TestTaskSessionPinnedAgentAndCreateModeMemory(t *testing.T) {
+// switch 模式记住。
+func TestCreateModeMemory(t *testing.T) {
 	a := modesApp()
-	a.Bots[0].DefaultExecMode = ExecModeRobot
-	a.normalizeSessionKinds()
-	task := a.SessionByID(30)
-	if a.EffectiveExecMode(task) != ExecModeAgent || task.ExecMode != ExecModeAgent {
-		t.Fatalf("任务会话应钉 AGENT: effective=%s stored=%s",
-			a.EffectiveExecMode(task), task.ExecMode)
-	}
 	if err := a.SetCreateExecMode(ExecModeAgent); err != nil {
 		t.Fatal(err)
 	}

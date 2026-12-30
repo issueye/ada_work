@@ -1,7 +1,7 @@
 # preset 格式(组合数据)
 
 preset 是「装哪些插件目录、启用哪些、每个插件的参数怎么覆盖」的数据文件。
-**新建插件不用改 preset**:`plugin_scaffold` 落到五级扫描层、`plugin_activate`
+**新建插件不用改 preset**:`plugin_scaffold` 落到四级扫描层、`plugin_activate`
 动态装配即可(见 `references/manifest.md` §6)。本文件只在你要改一份已有
 preset、或排查「为什么这个插件没被装配」时读。不要为了验证自己新建一份
 preset 或回放文件——单目录 `ada check`/`--smoke` 已替代(见 SKILL §六)。

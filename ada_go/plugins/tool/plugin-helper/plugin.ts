@@ -168,7 +168,7 @@ const PLUGIN_GUIDE = [
   "## 接入并生效",
   "",
   "1. 第一步必须用 plugin_scaffold 生成骨架(shape=tool/fullstack/ui/assets,level 默认 private 机器人家目录),只改生成物,不手写新建;",
-  "2. 落点四层(global/shared/workspace/private)由宿主注入,生成即可装配,不用改 preset;",
+  "2. 落点三层(global/workspace/private)由宿主注入,生成即可装配,不用改 preset;",
   "   某层在本会话不可用时工具会明示并列出可选落点,不要猜路径手写;",
   "3. 调 plugin_activate(dir=scaffold 返回的目录)动态装配:工具下一轮对话可见(tool_find/tool_exec);权限面扩大时先等用户在桌面插件列表同意再调一次;带面板的面板在右侧信息栏,桌面收到激活通知自动重扫后出现;",
   "4. 验证:ada check <目录> 单目录自动拼最小 preset 校验;激活后下一轮用 tool_find/tool_exec 调它的工具验证。",
@@ -526,8 +526,8 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
           },
           level: {
             type: "string",
-            enum: ["global", "shared", "workspace", "private"],
-            description: "等级落点:global=全局(所有机器人);shared=编排共享;workspace=项目(跟随仓库);private=机器人家目录(缺省,只给当前机器人)",
+            enum: ["global", "workspace", "private"],
+            description: "等级落点:global=全局(所有机器人);workspace=项目(跟随仓库);private=机器人家目录(缺省,只给当前机器人)",
           },
           name: { type: "string", description: "展示名,缺省取 id" },
           summary: { type: "string", description: "一句话说明,写进清单与注释" },
@@ -633,7 +633,7 @@ export function apply(ctx: Ctx, config?: Record<string, unknown>): void {
         }
         placementNote = target.kind === "layer"
           ? "目标在" + levelLabel(target.level) + "层扫描目录内,调 plugin_activate 即可动态装配(其实无需写入 preset;重启后也会被自动发现)。"
-          : "注意:目标不在五级扫描层内,只能靠这份 preset 被启动时装配,桌面与机器人自动发现看不到它;" +
+          : "注意:目标不在四级扫描层内,只能靠这份 preset 被启动时装配,桌面与机器人自动发现看不到它;" +
             "若这份 preset 不是宿主实际启动的那份,加了也不会生效——插件应落到 /workspace/.ada/plugins/<id> 等扫描层。"
       }
       if (action === "enable") {

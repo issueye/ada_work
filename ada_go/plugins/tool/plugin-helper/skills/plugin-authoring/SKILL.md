@@ -53,13 +53,13 @@ version: 2.0.0
 **一个插件只做一件事。** 混装 seam 与 policy 直接不合格。
 上表「目录」是**内置仓布局**(`ada_go/plugins/`,多为 Go 内置插件),
 **不是 agent 新建落点**:新建 TS/UI/全栈/assets 一律经
-`plugin_scaffold` 落五级扫描层(§四)。
+`plugin_scaffold` 落四级扫描层(§四)。
 
 3. **哪一侧跑?** agent 侧(`ada_go` 装配,`kind=ts|go`)还是桌面侧(`ada_chat` 装载,`kind=ui` 或带 `ui` 段)。
    两侧都要就是全栈插件:一份清单,两段代码。
 
 用户只说「做个 X 插件」时不要先提问/先调查,按默认决策表选形态直接生成,
-交付时说明选择;只有落点等级涉及共享范围(global/shared)时才需要确认:
+交付时说明选择;只有落点等级涉及共享范围(global)时才需要确认:
 
 | 需求长相 | shape | level 缺省 | 说明 |
 |---|---|---|---|
@@ -68,7 +68,6 @@ version: 2.0.0
 | 只展示状态/做个界面卡片/弹窗/整页 | `ui` | `private` | 纯界面,无 agent 后端 |
 | 带模型/词表等大文件 | `assets` | `private` | 工具+资产声明 |
 | 要所有机器人都有 | 同上 | `global` | 确认通用后再升,试作先 private |
-| 团队编排共用 | 同上 | `shared` | 需编排上下文+共享开关 |
 | 跟随仓库分发 | 同上 | `workspace` | **桌面不扫这一层**:ui/fullstack 落这里面板不出现;纯 tool 可以 |
 
 禁止落点:工作区根 `plugins/<id>/` 与任何自选路径都不在扫描层,
@@ -136,14 +135,14 @@ export function apply(ctx, config) {
 
 新建插件**第一步必须调 `plugin_scaffold`** 生成再改生成物,没有手写退路:
 声明口径(尤其全栈的四处声明)已按真实插件核对,手抄最容易漏;更关键的是
-落点——只有五级扫描层里的目录会被装配,手写常落错层,重启也看不到。
+落点——只有四级扫描层里的目录会被装配,手写常落错层,重启也看不到。
 
 **禁止**在非扫描层建插件目录,包括工作区根 `plugins/<id>/`、`<工作区>/plugins/`
-与任何自选路径;也禁止先手写再靠改 preset 绕进装配。五级落点:系统内置
-(不能生成)/ `global` 全局 / `shared` 编排共享 / `workspace` 项目 /
+与任何自选路径;也禁止先手写再靠改 preset 绕进装配。四级落点:系统内置
+(不能生成)/ `global` 全局 / `workspace` 项目 /
 `private` 机器人家目录(缺省)。项目级正确路径是 `<工作区>/.ada/plugins/<id>`,
 但也要经 `plugin_scaffold level=workspace` 生成,不要自己建目录。
-五级全表与冲突规则见 `references/manifest.md` §6。
+四级全表与冲突规则见 `references/manifest.md` §6。
 
 四种形态 `shape`(缺省 `tool`):
 
@@ -155,7 +154,7 @@ export function apply(ctx, config) {
 | `assets` | 带大文件资产声明的工具(见 `references/manifest.md` §3) |
 
 落点 `level`(缺省 `private`):`private` 只给当前机器人(试作/个人,默认选它)、
-`global` 所有机器人共享、`shared` 编排名单共享(需编排上下文且共享开关开)、
+`global` 所有机器人共享、
 `workspace` 跟随仓库(桌面不扫这一层,`ui`/`fullstack` 落这里面板不出现)。
 
 - 参数:`id`(必填,小写 kebab-case,与目录同名)、`name`/`summary`、
@@ -269,7 +268,7 @@ go run ./cmd/ada check --preset <preset文件>                       # 整份组
    | `能力: OK` / caps 报错 | caps 与信任判定 | 删高于 third-party 的 caps(见 manifest §3.2) |
    | `编译: OK` | TS 编译与声明核对(host/hostMethods/ui.capabilities 对齐)通过 | 报错会逐项点名补法,照改 |
    | `警告: ...` | 不阻断:可选依赖未纳入、落点警告、冗余声明 | 落点警告必须处理(不在扫描层=看不到);其余评估后可接受 |
-   | `注: 落点:无法确认...` | check 环境没注入落点信息 | 确认目录在五级扫描层内(scaffold 生成的天然在) |
+   | `注: 落点:无法确认...` | check 环境没注入落点信息 | 确认目录在四级扫描层内(scaffold 生成的天然在) |
    | `注: ui 为源码形态...` | 有 .tsx 无产物,已校验 ui 段与入口 | 正常;产物校验在打包/安装时做 |
    | `注: 纯 UI 插件不参与 agent 装配` | kind=ui 只校验清单/ui 段 | 正常,不是失败 |
    | `冒烟: OK(工具 x,状态 ok,...)` + `工具结果: ...` | 真实装配并调用成功 | 核对工具结果内容是否符合预期 |
@@ -337,7 +336,7 @@ go run ./cmd/ada verify <插件目录> -keys <密钥文件> -require-signature  
 
 ## 八、完成定义(缺一不算完成)
 
-- [ ] 骨架由 `plugin_scaffold` 生成、落在五级扫描层内(不在工作区根 `plugins/` 等非扫描层);
+- [ ] 骨架由 `plugin_scaffold` 生成、落在四级扫描层内(不在工作区根 `plugins/` 等非扫描层);
 - [ ] 清单 id 与目录同名、version 是 semver、ts 有 `entry`(或 `artifact`);
 - [ ] `inject.required` 里的服务在正式 preset 里确实启用(否则插件停在 pending);`host`/`hostMethods` 与源码 import/invoke 对齐(`ada check` 会核对);
 - [ ] 失败/拒绝路径用例验过:单独 `--smoke` 给坏参数,smoke 对 error

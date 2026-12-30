@@ -503,29 +503,14 @@ func (s *Supervisor) baseEnv(b *app.Bot) []string {
 	env = setEnv(env, "ADA_RPC_SCHEDULES_FILE", s.app.BotSchedulesFile(b.ID))
 	// consent 记录显式注入:机器人进程写 pending、桌面读同一份
 	// 行内确认(批 G2/G3),不靠 schedules 同目录等推导猜位置。
-	// 任务克隆进程也用成员机器人自己的记录(同意是按机器人的)。
 	// 家目录不可用时写空值清掉父进程残留,机器人侧按未注入推导。
 	env = setEnv(env, "ADA_RPC_PLUGIN_CONSENT_FILE", s.app.BotPluginConsentFile(b.ID))
 	// 插件目录按等级注入(等级模型见 docs/plugin-levels.md):每项
-	// `等级=路径`,顺序即等级序——全局、编排共享、项目、机器人。
+	// `等级=路径`,顺序即等级序——全局、项目、机器人。
 	// 等级决定同 id 冲突的覆盖权,由 agent 侧裁决并报告冲突。
-	// 编排上下文:任务进程克隆带 LeaderID,用所属 leader 的共享技能/插件;
-	// leader 常驻进程用自己编排的;普通成员常驻进程不带任何编排共享目录
-	// (它可能在多个名单里,常驻时不替它选)。
-	leaderID := b.LeaderID
-	if leaderID == 0 && b.Orchestration != nil {
-		leaderID = b.ID
-	}
-	pluginDirs := make([]string, 0, 4)
+	pluginDirs := make([]string, 0, 3)
 	if dir := app.GlobalPluginsDir(); dir != "" {
 		pluginDirs = append(pluginDirs, "global="+dir)
-	}
-	if o := s.app.OrchestrationOf(leaderID); o != nil {
-		env = setEnv(env, "ADA_SKILL_LEADER", s.app.OrchSkillDir(leaderID))
-		// 「共享插件」开关只在这里生效:关着就不把编排插件目录交给进程。
-		if o.SharePlugins {
-			pluginDirs = append(pluginDirs, "shared="+s.app.OrchPluginsDir(leaderID))
-		}
 	}
 	if ws := s.app.EffectiveWorkspace(b); ws != "" {
 		pluginDirs = append(pluginDirs, "workspace="+filepath.Join(ws, ".ada", "plugins"))
@@ -1132,8 +1117,7 @@ func (s *Supervisor) rpcConnect(r *instance, b *app.Bot) {
 	s.mu.Unlock()
 	for _, id := range members {
 		s.app.SetBotCaps(id, appCaps)
-		// 进程 cwd 可能是团队基准工作区,但机器人自己的 Workspace 不能被覆盖:
-		// 退出编排后还要回到原目录。
+		// 机器人自己的 Workspace 不能被进程 cwd 覆盖。
 		if mb := s.app.BotByID(id); mb != nil {
 			s.app.SetBotInfo(id, mb.Workspace)
 		}
@@ -1723,7 +1707,7 @@ func (s *Supervisor) sendRPC(r *instance, b *app.Bot, turn int, text string, ima
 		original := text
 		if pre := s.app.TakePreamble(sessionID); pre != "" {
 			prompt = pre + "\n\n" + prompt
-			// 重试时也要带编排说明，否则重发的一轮会失去自己的角色。
+			// 重试时也要带 preamble，否则重发的一轮会失去上下文说明。
 			original = pre + "\n\n" + original
 		}
 		if created {
@@ -2239,47 +2223,6 @@ func (s *Supervisor) takeApproval(id string) chan bool {
 	return nil
 }
 
-// StartTask 为任务启动独立实例:cwd 是任务工作区(copy 副本或 shared 基准),InstanceKey 带 bot+task 维度。
-func (s *Supervisor) StartTask(b *app.Bot, taskID int) error {
-	if b == nil {
-		return errors.New("任务机器人不存在")
-	}
-	clone := *b
-	clone.TaskID = taskID
-	clone.LeaderID = b.LeaderID
-	clone.State = app.BotStarting
-	return s.Start(&clone)
-}
-
-// StopTask 只停任务实例，不影响成员自己的常驻进程。
-func (s *Supervisor) StopTask(b *app.Bot, taskID int) error {
-	if b == nil {
-		return nil
-	}
-	clone := *b
-	clone.TaskID = taskID
-	clone.LeaderID = b.LeaderID
-	key := app.InstanceKey(&clone)
-	s.mu.Lock()
-	r := s.instances[key]
-	if r == nil {
-		s.mu.Unlock()
-		return nil
-	}
-	delete(s.instances, key)
-	r.stopping.Store(true)
-	s.mu.Unlock()
-	s.dropTarget(key)
-	if r.rpc != nil {
-		_ = r.rpc.Close()
-	}
-	if r.cmd != nil && r.cmd.Process != nil {
-		_ = r.cmd.Process.Kill()
-	}
-	return nil
-}
-
-// Stop detaches one bot. The shared process is killed only when its last bot
 // leaves. 同时把它从保活目标里摘掉:主动停止的机器人不会被自动拉起。
 func (s *Supervisor) Stop(id int) error {
 	s.mu.Lock()

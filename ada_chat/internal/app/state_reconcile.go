@@ -25,8 +25,6 @@ package app
 //     旧日志无快照时按投影残存记录重建汇报并明示可能不完整；
 //   - 中断轮次（有 start 无 end，或投影流式而日志缺席）：补
 //     run/interrupted、挂恢复提示、补汇报；
-//   - 编排任务状态与 run 结局不一致：以 run 为准修复任务状态/结果，
-//     copy 副本应用不自动重做（副作用不明），明示人工核对；
 //   - workbench 缺失（被删/崩溃没建完）：对受影响会话与 task 记忆块
 //     指针指向的会话重建宿主段，notes/errors 空壳明示；
 //   - nextID 高水位越过全部孤儿 id，永不撞号。
@@ -342,7 +340,6 @@ func (a *App) reconcileRun(rep *ReconcileReport, f runLogFile, st *RunState, sav
 		wasStreaming[m.ID] = true // 物化消息按陈旧投影处理，日志为准
 	}
 	a.repairMessageFromRun(rep, s, m, st, wasStreaming[m.ID], touched)
-	a.repairTaskFromRun(rep, s, m, st)
 }
 
 // materializeOrphanRun 把孤儿轮次物化成会话+消息投影。会话不存在时
@@ -742,64 +739,6 @@ func isPlaceholderText(text string) bool {
 	return t == "" || t == "（回答未完成）"
 }
 
-// repairTaskFromRun 把编排任务状态与 run 结局对齐。normalizeRestored
-// 先把 running/queued 任务标成「宿主重启中断」；日志说这一轮其实
-// 已结束时以日志为准改回 done/failed 与结果。copy 副本应用是副作用，
-// 对账不自动重做，明示人工核对。
-func (a *App) repairTaskFromRun(rep *ReconcileReport, s *Session, m *Message, st *RunState) {
-	status := st.Status
-	if status == RunRunning && st.ReportStatus != "" {
-		status = st.ReportStatus
-	}
-	if status != RunDone && status != RunFailed && status != RunStopped {
-		return
-	}
-	for _, task := range a.Tasks {
-		if task == nil || task.SessionID != s.ID || task.BotID != s.BotID {
-			continue
-		}
-		if task.Turn != 0 && task.Turn != st.RunID {
-			continue
-		}
-		restartFailed := task.Status == BotTaskFailed && strings.Contains(task.Error, "宿主已重启")
-		if task.Status != BotTaskRunning && !restartFailed {
-			continue
-		}
-		task.Turn = st.RunID
-		task.Result = clipTaskResult(strings.TrimSpace(m.Text))
-		if !st.Updated.IsZero() {
-			task.EndedAt = st.Updated
-		}
-		if task.StartedAt.IsZero() {
-			task.StartedAt = st.Started
-		}
-		if !task.EndedAt.IsZero() && !task.StartedAt.IsZero() {
-			task.Elapsed = task.EndedAt.Sub(task.StartedAt)
-		}
-		switch {
-		case status == RunDone && strings.TrimSpace(task.Result) != "":
-			task.Status = BotTaskDone
-			task.Error = ""
-		case status == RunDone:
-			task.Status = BotTaskFailed
-			task.Error = "empty-result: 模型没有输出正文"
-		default:
-			task.Status = BotTaskFailed
-			task.Error = st.Reason
-			if task.Error == "" && status == RunStopped {
-				task.Error = "用户停止生成"
-			}
-		}
-		rep.repair("编排任务 %d 状态按 run 日志修复为 %s（投影原为重启中断）", task.ID, task.Status)
-		if task.CopyPath != "" && task.MergeStatus == "" && task.Status == BotTaskDone {
-			rep.unresolved("编排任务 %d 已完成但 copy 副本应用未确认（对账不自动重做副作用）：副本在 %s，请人工核对后应用或丢弃",
-				task.ID, task.CopyPath)
-		}
-		// 本轮里程碑已被汇报覆盖：收件箱条目标记已汇报/过期，不重复通知。
-		a.markInboxTurnCovered(s, st.RunID)
-	}
-}
-
 // markInboxTurnCovered 是 inboxTurnEnded 的对账版：只改条目状态，
 // 不唤醒消费轮、不落盘（对账末尾统一落盘，启动期不发消费轮汇报）。
 func (a *App) markInboxTurnCovered(s *Session, turn int) bool {
@@ -812,7 +751,7 @@ func (a *App) markInboxTurnCovered(s *Session, turn int) bool {
 				changed = true
 				continue
 			}
-			if s.TaskID == 0 {
+			{
 				e.Reported = true
 				a.mailboxAckInbox(e, "本轮汇报已覆盖（对账）")
 				// 不标已读:对账时用户还没看到,徽标保留。

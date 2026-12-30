@@ -30,8 +30,6 @@ import (
 
 type composerSnapshot struct {
 	SessionID   int
-	TaskLocked  bool
-	LeaderID    int
 	Assistant   string
 	Placeholder string
 	Draft       string
@@ -114,10 +112,6 @@ func (u *UI) composerSnapshotOf() *composerSnapshot {
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.SessionID = sess.ID
-		if sess.TaskID != 0 {
-			snap.TaskLocked = true
-			snap.LeaderID = u.sessionLeaderID(sess)
-		}
 	}
 	if route, show := u.App.RouteFor(); show {
 		snap.RouteLabel = route.Label()
@@ -161,59 +155,9 @@ func (br *composerBridge) view(u *UI) {
 	})
 	ui.Column().Style(
 		s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center),
-		s.Dynamic(func() s.Attr {
-			if v := br.Snap.Get(); v != nil && v.TaskLocked {
-				return s.Padding(style.Pad(spaceXL, space2XL, space2XL, space2XL))
-			}
-			return s.Padding(style.Pad(design.SpaceXL, design.Space2XL))
-		}),
+		s.Padding(style.Pad(design.SpaceXL, design.Space2XL)),
 	).Children(func() {
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.TaskLocked
-		}, func() {
-			br.taskLockedRetained(u)
-		}, func() {
-			br.composerColumnRetained(u, tk)
-		})
-	})
-}
-
-// taskLockedRetained 是托管任务会话的只读条:任务会话不接受
-// 直接输入,结果在任务板里看。
-func (br *composerBridge) taskLockedRetained(u *UI) {
-	tk := br.Tk
-	ui.Row().Style(
-		s.Width(conversationWidth), s.MaxWidth(s.Percent(100)),
-		s.Gap(spaceLG), s.Align(s.Center),
-		s.Padding(style.Pad(space10, spaceXL)),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			return s.Of(s.Radius(t.BorderRadius), s.Background(t.FillTertiary))
-		}),
-	).Children(func() {
-		ui.Icon(lucide.ListChecks()).Style(
-			s.Width(15), s.Height(15), s.NoShrink(true),
-			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.PrimaryText }))
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Justify(s.Start)).Children(func() {
-			ui.Text("托管任务会话").Style(s.FontSize(12),
-				s.FontWeight(s.Weight(600)),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-			ui.Text("由编排任务创建，只读；在任务板里查看结果或让 leader 处理").Style(
-				s.FontSize(fontCaption), s.SingleLine(true),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-		})
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.LeaderID != 0
-		}, func() {
-			rkit.Button(tk, "任务板", rkit.BtnOutline, func() {
-				if leaderID := br.snap().LeaderID; leaderID != 0 {
-					u.openBoardCollab(leaderID, collabTabBoard)
-					br.inv()
-				}
-			})
-		})
+		br.composerColumnRetained(u, tk)
 	})
 }
 

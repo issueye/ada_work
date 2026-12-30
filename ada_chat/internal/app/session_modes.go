@@ -83,13 +83,8 @@ func mainExecMode(b *Bot) string {
 }
 
 // EffectiveExecMode 折算会话实际对话模式：会话显式设置 > 机器人默认设置 >
-// 按会话类型默认（主会话机器人模式、旁聊 AGENT 模式）。任务会话钉
-// AGENT:它是编排派单的执行面,结果交回 leader,不走接活契约/先回复/
-// 汇报,机器人默认模式不能把它带偏。
+// 按会话类型默认（主会话机器人模式、旁聊 AGENT 模式）。
 func (a *App) EffectiveExecMode(s *Session) string {
-	if s != nil && s.TaskID != 0 {
-		return ExecModeAgent
-	}
 	if s != nil {
 		if m := NormalizeExecMode(s.ExecMode); m != "" {
 			return m
@@ -140,15 +135,15 @@ func (a *App) SetBotDefaultExecMode(botID int, mode string) error {
 // IsMainSession 报告会话是不是其机器人的主会话。
 func (s *Session) IsMainSession() bool { return s != nil && s.Kind == SessionKindMain }
 
-// IsSideSession 报告会话是不是旁聊（任务会话不算旁聊）。
+// IsSideSession 报告会话是不是旁聊。
 func (s *Session) IsSideSession() bool {
-	return s != nil && s.TaskID == 0 && s.Kind == SessionKindSide
+	return s != nil && s.Kind == SessionKindSide
 }
 
 // MainSession 返回机器人的主会话；没有返回 nil。
 func (a *App) MainSession(botID int) *Session {
 	for _, s := range a.Sessions {
-		if s != nil && s.BotID == botID && s.TaskID == 0 && s.Kind == SessionKindMain {
+		if s != nil && s.BotID == botID && s.Kind == SessionKindMain {
 			return s
 		}
 	}
@@ -156,7 +151,6 @@ func (a *App) MainSession(botID int) *Session {
 }
 
 // normalizeSessionKinds 把旧数据与异常数据归一成「每机器人恰好一条主会话」：
-//   - 任务会话不参与（Kind 清空，仍由 TaskID 标识）；
 //   - 已有主会话时保留最近更新的一条，其余降为旁聊；
 //   - 没有主会话时（旧数据全空）取最近更新的未归档普通会话为主会话，
 //     全归档时取最近更新的归档会话；其余全部旁聊。
@@ -175,11 +169,6 @@ func (a *App) normalizeSessionKinds() {
 			continue
 		}
 		s.ExecMode = NormalizeExecMode(s.ExecMode)
-		if s.TaskID != 0 {
-			// 任务会话钉 AGENT(见 EffectiveExecMode):旧数据里被
-			// 机器人默认带成 robot 的一并归一,之后固定。
-			s.ExecMode = ExecModeAgent
-		}
 		// 存量旧 pendingContext/Taken 迁入信箱主队列(批 3
 		// 整删投影字段):claimed 未 ack 信封由对账回收回
 		// pending 重投,不静默丢、不重复注入。
@@ -202,10 +191,6 @@ func (a *App) normalizeSessionKinds() {
 			if s == nil || s.BotID != b.ID {
 				continue
 			}
-			if s.TaskID != 0 {
-				s.Kind = ""
-				continue
-			}
 			chats = append(chats, s)
 		}
 		if len(chats) == 0 {
@@ -222,7 +207,7 @@ func (a *App) normalizeSessionKinds() {
 	}
 	// 旧会话按迁移后的 ExecMode 定性;无模式的按类型补定并固定。
 	for _, s := range a.Sessions {
-		if s != nil && s.TaskID == 0 && s.Kind != "" && s.ExecMode == "" {
+		if s != nil && s.Kind != "" && s.ExecMode == "" {
 			if s.Kind == SessionKindMain {
 				s.ExecMode = ExecModeRobot
 			} else {
@@ -232,7 +217,7 @@ func (a *App) normalizeSessionKinds() {
 	}
 	// 机器人已删的孤儿会话不归类，侧栏兜底展示。
 	for _, s := range a.Sessions {
-		if s != nil && s.TaskID == 0 && a.BotByID(s.BotID) == nil {
+		if s != nil && a.BotByID(s.BotID) == nil {
 			s.Kind = ""
 		}
 	}
@@ -283,10 +268,10 @@ func (a *App) NewBotSessionMode(botID int) string {
 	return ExecModeAgent
 }
 
-// assignNewSessionKind 给新建普通会话定类型：机器人还没有主会话时新会话
-// 就是主会话，否则是旁聊。任务会话由调用方在定 TaskID 后清空 Kind。
+// assignNewSessionKind 给新建会话定类型：机器人还没有主会话时新会话
+// 就是主会话，否则是旁聊。
 func (a *App) assignNewSessionKind(s *Session) {
-	if s == nil || s.TaskID != 0 {
+	if s == nil {
 		return
 	}
 	if a.MainSession(s.BotID) == nil {
@@ -359,9 +344,6 @@ func (a *App) PromoteSideSession(sessionID int) error {
 	if s == nil {
 		return fmt.Errorf("会话不存在")
 	}
-	if s.TaskID != 0 {
-		return fmt.Errorf("任务会话不能转正")
-	}
 	if s.Kind == SessionKindMain {
 		return nil
 	}
@@ -381,7 +363,7 @@ func (a *App) PromoteSideSession(sessionID int) error {
 	return nil
 }
 
-// DiscardSideSession 丢弃一条旁聊（整条删除）。主会话与任务会话拒绝，
+// DiscardSideSession 丢弃一条旁聊（整条删除）。主会话拒绝，
 // 正在生成的旁聊先停止再丢弃由调用方决定，这里直接拒绝。
 func (a *App) DiscardSideSession(sessionID int) error {
 	s := a.SessionByID(sessionID)

@@ -7,7 +7,7 @@ import (
 )
 
 // 赵云评审 10:页面状态一致——插件列表页点记忆应切到记忆
-// 页(不被优先级高的旧页挡住);看板/协作等页点会话应回
+// 页(不被优先级高的旧页挡住);看板等页点会话应回
 // 对话主区,不被旧页盖;任一整页打开时其它整页全关。
 func TestPageStateConsistency(t *testing.T) {
 	a := &app.App{
@@ -43,13 +43,6 @@ func TestPageStateConsistency(t *testing.T) {
 	if a.ActiveID != 2 {
 		t.Fatalf("应切到会话 2: %d", a.ActiveID)
 	}
-	u.openBoardCollab(1, collabTabRoster) // 协作是看板页签,同属看板整页
-	assertOnly("board")
-	if !u.boardCollabOpen() {
-		t.Fatal("打开协作应停在看板协作页签")
-	}
-	u.SelectConversation(1)
-	assertOnly("")
 	u.openMemoryPage()
 	u.openPluginList() // 记忆页开插件列表:记忆页关,不在返回时冒头
 	assertOnly("pluginList")

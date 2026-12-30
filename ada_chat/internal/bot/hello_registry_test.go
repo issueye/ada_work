@@ -17,7 +17,7 @@ import (
 // 集合、网关声明集合与单源化前的手写列表一致(网关顺序改为登记序)。
 func TestHelloExtensionNamesFromRegistry(t *testing.T) {
 	desktop := helloExtensionNames(sideDesktop)
-	wantDesktop := []string{"bot", "bot.task", "ask", "a2ui", "inbox", "report", "preamble", "bus", "memory", "skill", "terminal", "host.pty", "host.computer", "index"}
+	wantDesktop := []string{"bot", "ask", "a2ui", "inbox", "report", "preamble", "bus", "memory", "skill", "terminal", "host.pty", "host.computer", "index"}
 	if !reflect.DeepEqual(desktop, wantDesktop) {
 		t.Fatalf("桌面 hello 扩展 = %v, want %v", desktop, wantDesktop)
 	}
@@ -110,13 +110,13 @@ func TestBindRPCRegistersRegistryMethods(t *testing.T) {
 	if err := checkRegisteredMethods(sideDesktop, ext); err != nil {
 		t.Fatalf("桌面注册核对失败: %v(实际 %v)", err, ext)
 	}
-	// 静态方法抽查:bot/bot.task/bus/ask/memory/skill 都应在。
+	// 静态方法抽查:bot/bus/ask/memory/skill 都应在。
 	seen := map[string]bool{}
 	for _, m := range ext {
 		seen[m] = true
 	}
 	for _, want := range []string{
-		"bot.list", "bot.task.create", client.MethodAsk, "notify",
+		"bot.list", client.MethodAsk, "notify",
 		"bus.drain", "memory.search", "skill.write",
 	} {
 		if !seen[want] {

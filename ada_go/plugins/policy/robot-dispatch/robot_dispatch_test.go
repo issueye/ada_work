@@ -125,7 +125,6 @@ func TestGuidanceInjectedOnlyForRobotMainAndSide(t *testing.T) {
 		{ID: "s-main", ExecMode: "robot", Kind: "main"},
 		{ID: "s-side", ExecMode: "robot", Kind: "side"},
 		{ID: "s-agent", ExecMode: "agent", Kind: "main"},
-		{ID: "s-task", ExecMode: "robot", Kind: "task"},
 		{ID: "s-sub", ExecMode: "", Kind: ""},
 	}
 	app, _ := mountDispatch(t, nil, infos, true)
@@ -148,7 +147,7 @@ func TestGuidanceInjectedOnlyForRobotMainAndSide(t *testing.T) {
 			t.Fatalf("会话 %s 原消息前缀或 tools 被改写: %+v", sid, req.Messages)
 		}
 	}
-	for _, sid := range []string{"s-agent", "s-task", "s-sub"} {
+	for _, sid := range []string{"s-agent", "s-sub"} {
 		req := emitWaterfallRequest(t, app, sid, "turn-1")
 		if len(req.Messages) != 2 {
 			t.Fatalf("非机器人主轮会话 %s 不应注入纪律,消息数=%d", sid, len(req.Messages))
@@ -220,17 +219,6 @@ func TestSoftGateStepThresholdCountingAndCap(t *testing.T) {
 	emitWaterfallRequest(t, app, "s1", "turn-1")
 	if got := len(reports()); got != 2 {
 		t.Fatalf("同一轮软提醒最多 2 次上报,实际 %d", got)
-	}
-
-	// 任务会话即便工具多也不触发软闸(它的 Meta.ExecMode 被钉 agent,即便 robot 也排除)。
-	infos = append(infos, control.SessionInfo{ID: "s-task", ExecMode: "robot", Kind: "task"})
-	app2, _ := mountDispatch(t, nil, infos, true)
-	reports2 := collectReports(app2)
-	for i := 0; i < 10; i++ {
-		emitToolDone(app2, "s-task", "turn-9", string(rune('a'+i)), "run_shell")
-	}
-	if req := emitWaterfallRequest(t, app2, "s-task", "turn-9"); strings.Contains(lastMessageText(req), "转后台") || len(reports2()) != 0 {
-		t.Fatal("任务会话不应注入转后台提醒")
 	}
 
 	// turn-end 后新一轮状态重置:同会话新 turnId 不继承上轮步数与提醒。

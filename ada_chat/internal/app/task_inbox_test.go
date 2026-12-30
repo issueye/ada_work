@@ -7,23 +7,22 @@ import (
 	"time"
 )
 
-// inboxApp 造一个 leader(1)+成员(2) 夹具:leader 主会话 10 空闲,
-// 成员任务会话 30(TaskID 99)有一轮生成中(31),子任务事件从那里来。
+// inboxApp 造一个机器人(1)夹具:主会话 10 空闲,旁聊 30 有一轮
+// 生成中(31),子任务事件从那里来;机器人 2 是无关的另一个机器人。
 func inboxApp(t *testing.T) *App {
 	t.Helper()
 	now := time.Date(2026, 12, 26, 15, 0, 0, 0, time.Local)
 	a := &App{
 		Engine: &fakeSteerEngine{},
 		Bots: []*Bot{
-			{ID: 1, Name: "leader", Workspace: t.TempDir(), State: BotRunning},
-			{ID: 2, Name: "成员", Workspace: t.TempDir(), State: BotRunning},
+			{ID: 1, Name: "甲", Workspace: t.TempDir(), State: BotRunning},
+			{ID: 2, Name: "乙", Workspace: t.TempDir(), State: BotRunning},
 		},
 		Sessions: []*Session{
 			{ID: 10, BotID: 1, Title: "主会话", Kind: SessionKindMain, ExecMode: ExecModeRobot, Updated: now},
-			{ID: 30, BotID: 2, Title: "任务会话", TaskID: 99, Updated: now,
+			{ID: 30, BotID: 1, Title: "旁聊", Kind: SessionKindSide, Updated: now,
 				Messages: []*Message{{ID: 31, Role: RoleAssistant, Streaming: true, At: now}}},
 		},
-		Tasks:    []*BotTask{{ID: 99, LeaderID: 1, BotID: 2, SessionID: 30, Turn: 31, Title: "查仓库", Status: BotTaskRunning}},
 		ActiveID: 30,
 		nextID:   100,
 		nowFn:    func() time.Time { return now },
@@ -75,18 +74,18 @@ func TestInboxIdleAutoDigestDedupAndLocate(t *testing.T) {
 	main := a.MainSession(1)
 
 	// 普通工具流水不进收件箱。
-	a.BotTool(2, 31, ToolEvent{ID: "r1", Name: "read_file", Status: "ok", Text: "x"})
+	a.BotTool(1, 31, ToolEvent{ID: "r1", Name: "read_file", Status: "ok", Text: "x"})
 	if len(a.Inbox) != 0 || len(consumeMessages(main)) != 0 {
 		t.Fatalf("普通工具不应进收件箱: inbox=%v", a.Inbox)
 	}
 
-	a.BotTool(2, 31, subagentDoneEvent("t1", "child-1"))
+	a.BotTool(1, 31, subagentDoneEvent("t1", "child-1"))
 	if len(a.Inbox) != 1 {
 		t.Fatalf("子任务完成应进收件箱一条,实际 %d", len(a.Inbox))
 	}
 	e := a.Inbox[0]
 	if e.Kind != InboxDone || e.BotID != 1 || e.SessionID != 30 || e.Turn != 31 ||
-		e.ToolID != "t1" || e.ChildSessionID != "child-1" || e.TaskID != 99 {
+		e.ToolID != "t1" || e.ChildSessionID != "child-1" {
 		t.Fatalf("条目定位字段不对: %+v", e)
 	}
 	if len(consumeMessages(main)) != 1 || !strings.Contains(consumePromptText(a), "[完成]") ||
@@ -101,7 +100,7 @@ func TestInboxIdleAutoDigestDedupAndLocate(t *testing.T) {
 	}
 
 	// 同一子任务重复终态事件:去重,不重复通知。
-	a.BotTool(2, 31, subagentDoneEvent("t1", "child-1"))
+	a.BotTool(1, 31, subagentDoneEvent("t1", "child-1"))
 	if len(a.Inbox) != 1 || len(consumeMessages(main)) != 1 || len(a.Notices) != 1 {
 		t.Fatalf("重复事件应去重: inbox=%d consumes=%d notices=%d",
 			len(a.Inbox), len(consumeMessages(main)), len(a.Notices))
@@ -124,12 +123,12 @@ func TestInboxBusyMergesIntoOneDigest(t *testing.T) {
 		&Message{ID: 11, Role: RoleAssistant, Streaming: true, At: a.now()})
 	a.ActiveID = 10
 
-	a.BotTool(2, 31, subagentDoneEvent("t1", "child-1"))
-	a.BotTodo(2, 31, Todo{Title: "查仓库计划", Steps: []TodoStep{
+	a.BotTool(1, 31, subagentDoneEvent("t1", "child-1"))
+	a.BotTodo(1, 31, Todo{Title: "查仓库计划", Steps: []TodoStep{
 		{Content: "扫目录", Status: "in_progress"},
 		{Content: "写结论", Status: "pending"},
 	}})
-	a.BotQuestion(2, 31, Question{ID: "q1", Items: []QuestionItem{
+	a.BotQuestion(1, 31, Question{ID: "q1", Items: []QuestionItem{
 		{ID: "a", Question: "用哪个方案?"}}})
 
 	if a.InboxPending() != 3 {
@@ -186,7 +185,7 @@ func TestInboxDecisionResolvedNoStaleDigest(t *testing.T) {
 	main.Messages = append(main.Messages,
 		&Message{ID: 11, Role: RoleAssistant, Streaming: true, At: a.now()})
 
-	a.BotQuestion(2, 31, Question{ID: "q2", Items: []QuestionItem{
+	a.BotQuestion(1, 31, Question{ID: "q2", Items: []QuestionItem{
 		{ID: "a", Question: "选哪个?"}}})
 	if a.InboxPending() != 1 {
 		t.Fatalf("需拍板应进收件箱: %v", a.Inbox)
@@ -210,15 +209,15 @@ func TestInboxPlanMilestonesOnly(t *testing.T) {
 		{Content: "扫目录", Status: "in_progress"},
 		{Content: "写结论", Status: "pending", BriefRefs: []string{"D1"}},
 	}}
-	a.BotTodo(2, 31, plan)
-	a.BotTodo(2, 31, plan)             // 重复更新去重
+	a.BotTodo(1, 31, plan)
+	a.BotTodo(1, 31, plan)             // 重复更新去重
 	plan.Steps[0].Status = "completed" // 普通完成,无契约证据,不报
-	a.BotTodo(2, 31, plan)
+	a.BotTodo(1, 31, plan)
 	plan.Steps[1].Status = "blocked"
-	a.BotTodo(2, 31, plan)
+	a.BotTodo(1, 31, plan)
 	plan.Steps[1].Status = "completed"
 	plan.Steps[1].Evidence = "结论已落盘 result.md"
-	a.BotTodo(2, 31, plan)
+	a.BotTodo(1, 31, plan)
 
 	kinds := map[string]int{}
 	for _, e := range a.Inbox {
@@ -226,32 +225,6 @@ func TestInboxPlanMilestonesOnly(t *testing.T) {
 	}
 	if kinds[InboxPlan] != 1 || kinds[InboxBlocked] != 1 || kinds[InboxOutput] != 1 || len(a.Inbox) != 3 {
 		t.Fatalf("里程碑应为计划确认/阻塞/关键产出各一: %v", kinds)
-	}
-}
-
-// 编排任务终态进收件箱并定位任务;取消也报失败类。
-func TestInboxBotTaskTerminal(t *testing.T) {
-	a := inboxApp(t)
-	a.Tasks[0].Status = BotTaskQueued
-	if _, err := a.CancelBotTask(1, 99); err != nil {
-		t.Fatal(err)
-	}
-	if len(a.Inbox) != 1 {
-		t.Fatalf("任务取消应进收件箱: %v", a.Inbox)
-	}
-	e := a.Inbox[0]
-	if e.Kind != InboxFailed || e.TaskID != 99 || e.LeaderID != 1 ||
-		!strings.Contains(e.Title, "已取消") {
-		t.Fatalf("任务条目不对: %+v", e)
-	}
-	if len(consumeMessages(a.MainSession(1))) != 1 {
-		t.Fatal("leader 主会话空闲应开消费轮")
-	}
-	finishConsumeTurn(t, a, a.MainSession(1), "任务终态已核对")
-	// 同一终态重复记录去重。
-	a.recordBotTaskInbox(a.Tasks[0])
-	if len(a.Inbox) != 1 {
-		t.Fatal("同一任务同一终态不应重复通知")
 	}
 }
 
@@ -265,7 +238,7 @@ func TestInboxQuietOffAndMergeWindow(t *testing.T) {
 
 	// 关闭:记录但不汇报;重新打开后收敛。
 	a.Prefs.InboxNotifyOff = true
-	a.BotTool(2, 31, subagentDoneEvent("t1", "child-1"))
+	a.BotTool(1, 31, subagentDoneEvent("t1", "child-1"))
 	if len(a.Inbox) != 1 || len(consumeMessages(main)) != 0 {
 		t.Fatal("关闭通知时应只记录不汇报")
 	}
@@ -277,7 +250,7 @@ func TestInboxQuietOffAndMergeWindow(t *testing.T) {
 
 	// 合并窗口 5 分钟:窗口内新结果攒着,窗口过后合并。
 	a.Prefs.InboxMergeMinutes = 5
-	a.BotTool(2, 31, subagentDoneEvent("t2", "child-2"))
+	a.BotTool(1, 31, subagentDoneEvent("t2", "child-2"))
 	if len(consumeMessages(main)) != 1 || a.InboxPending() != 1 {
 		t.Fatal("合并窗口内应攒着不汇报")
 	}
@@ -291,8 +264,8 @@ func TestInboxQuietOffAndMergeWindow(t *testing.T) {
 	// 静默时段 22-8:23 点攒着,次日 9 点合并成一条。
 	a.Prefs.InboxQuiet = "22-8"
 	now = time.Date(2026, 12, 26, 23, 0, 0, 0, time.Local)
-	a.BotTool(2, 31, subagentDoneEvent("t3", "child-3"))
-	a.BotTool(2, 31, ToolEvent{ID: "t4", Name: "subagent", Status: "error", Text: "上游超时",
+	a.BotTool(1, 31, subagentDoneEvent("t3", "child-3"))
+	a.BotTool(1, 31, ToolEvent{ID: "t4", Name: "subagent", Status: "error", Text: "上游超时",
 		Args: `{"description":"查依赖"}`})
 	if len(consumeMessages(main)) != 2 || a.InboxPending() != 2 {
 		t.Fatalf("静默时段应攒着: consumes=%d pending=%d", len(consumeMessages(main)), a.InboxPending())
@@ -313,7 +286,7 @@ func TestInboxPersistedAcrossRestore(t *testing.T) {
 	t.Cleanup(SetStatePath(filepath.Join(t.TempDir(), "state.json")))
 	a := inboxApp(t)
 	a.Prefs.InboxNotifyOff = true // 留一条待汇报,验证重启后仍待汇报
-	a.BotTool(2, 31, subagentDoneEvent("t1", "child-1"))
+	a.BotTool(1, 31, subagentDoneEvent("t1", "child-1"))
 	if err := a.SaveState(); err != nil {
 		t.Fatal(err)
 	}
@@ -406,16 +379,16 @@ func TestRecordPluginInbox(t *testing.T) {
 		t.Fatalf("非法输入不应落条目: %d -> %d", before, len(a.Inbox))
 	}
 
-	// 任务会话归 leader(与宿主里程碑同口径)。
+	// 旁聊条目归该机器人(与宿主里程碑同口径)。
 	res, err = a.RecordPluginInbox(PluginInboxInput{
-		PluginID: "demo-tool", Kind: "step", Key: "s1", Title: "任务内里程碑", SessionID: 30, Turn: 31,
+		PluginID: "demo-tool", Kind: "step", Key: "s1", Title: "旁聊里程碑", SessionID: 30, Turn: 31,
 	})
 	if err != nil || !res.Recorded {
-		t.Fatalf("任务会话里程碑应记录: %+v err=%v", res, err)
+		t.Fatalf("旁聊里程碑应记录: %+v err=%v", res, err)
 	}
 	last := a.Inbox[len(a.Inbox)-1]
-	if last.BotID != 1 || last.TaskID != 99 {
-		t.Fatalf("任务会话条目应归 leader: %+v", last)
+	if last.BotID != 1 {
+		t.Fatalf("旁聊条目应归该机器人: %+v", last)
 	}
 }
 
@@ -544,7 +517,7 @@ func TestPluginInboxEntryQuotaAndTrimProtectsHost(t *testing.T) {
 func TestInboxReportedClearsUnreadBadge(t *testing.T) {
 	a := inboxApp(t) // ActiveID=30,不在 leader 主会话
 	main := a.MainSession(1)
-	a.BotTool(2, 31, subagentDoneEvent("t1", "child-1"))
+	a.BotTool(1, 31, subagentDoneEvent("t1", "child-1"))
 	finishConsumeTurn(t, a, main, "已核对汇报")
 	if len(a.Inbox) != 1 || !a.Inbox[0].Reported {
 		t.Fatalf("消费轮收尾后应已汇报: %+v", a.Inbox)

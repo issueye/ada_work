@@ -1,7 +1,7 @@
 package app
 
 // mode_projection.go 是模式感知只读投影（插件契合改造批 1）的宿主侧
-// 单源：execMode（robot/agent）、kind（main/side/task）、brief（任务
+// 单源：execMode（robot/agent）、kind（main/side）、brief（任务
 // 契约限长投影）透出到 UI 插件快照、message.renderer props、总线 turn
 // 事件 attrs 与 agent 侧 ada:session.current()，插件按模式分流不再
 // 解析 preamble 文案嗅探。
@@ -10,11 +10,6 @@ package app
 // 为 nil（JSON 缺省），不伪造。投影形状与限长口径与 seam/session、
 // seam/control 的 BriefInfo 一致，改一处须三处同步（文档单源：技能
 // ui-plugin.md §3.1）。
-
-// SessionKindTask 是编排托管任务会话的投影 kind：它既不是主会话也
-// 不是旁聊（Session.Kind 为空、TaskID 非零），投影时明示为 task，
-// 不冒充 main/side。
-const SessionKindTask = "task"
 
 // BriefInfo 是任务契约的只读投影：目标/分类/交付/验收/边界/需拍板，
 // 条目 id 与 plan briefRefs、汇报核对同源。限长见 BriefInfoOf。
@@ -106,14 +101,11 @@ func clipBriefStrings(list []string) []string {
 	return out
 }
 
-// SessionKindOf 折算投影 kind：任务会话为 task，其余用会话定性
+// SessionKindOf 折算投影 kind：用会话定性
 // （main/side；旧数据未归一时可能为空，原样透出不猜）。
 func SessionKindOf(s *Session) string {
 	if s == nil {
 		return ""
-	}
-	if s.TaskID != 0 {
-		return SessionKindTask
 	}
 	return s.Kind
 }

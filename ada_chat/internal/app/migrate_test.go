@@ -92,12 +92,9 @@ func TestMigrateMergesExistingMemory(t *testing.T) {
 	withStatePath(t, filepath.Join(t.TempDir(), "cfg", "state.json"))
 	ws := t.TempDir()
 	a := &App{Bots: []*Bot{
-		{ID: 1, Name: "leader", Workspace: ws},
-		{ID: 2, Name: "成员", Workspace: ws},
+		{ID: 1, Name: "甲", Workspace: ws},
+		{ID: 2, Name: "乙", Workspace: ws},
 	}}
-	if _, err := a.SetOrchestration(1, OrchInput{Workspace: ws, Members: []int{1, 2}}); err != nil {
-		t.Fatal(err)
-	}
 	writeLegacyFile(t, a.BotMemoryFile(2),
 		`{"version":1,"records":[{"id":"new","text":"新记忆","updatedAt":"2026-12-02T10:00:00Z"}]}`)
 	// 旧 .ada/team 私有记忆不再迁移(不兼容版),原文件保留不动。

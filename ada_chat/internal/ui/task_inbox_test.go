@@ -11,7 +11,7 @@ import (
 )
 
 // 任务收件箱:任务页「通知与里程碑」入口、单层弹窗列里程碑与频率/静默控制、
-// 定位到子会话/任务先关弹窗再跳转(深度 ≤1);宽窄截图。
+// 定位到子会话先关弹窗再跳转(深度 ≤1);宽窄截图。
 func TestTaskInboxUI(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
@@ -21,23 +21,21 @@ func TestTaskInboxUI(t *testing.T) {
 	a.Prefs.HomeRoot = t.TempDir()
 	a.Engine = &contextEngine{}
 	a.Bots = []*app.Bot{
-		{ID: 1, Name: "leader", Workspace: t.TempDir(), Icon: "bot", Color: "#5e6ad2", State: app.BotRunning},
-		{ID: 2, Name: "成员", Workspace: t.TempDir(), Icon: "bot", Color: "#62626a", State: app.BotRunning},
+		{ID: 1, Name: "甲", Workspace: t.TempDir(), Icon: "bot", Color: "#5e6ad2", State: app.BotRunning},
+		{ID: 2, Name: "乙", Workspace: t.TempDir(), Icon: "bot", Color: "#62626a", State: app.BotRunning},
 	}
 	a.ActiveID = 10
 	a.Sessions = []*app.Session{
 		{ID: 10, BotID: 1, Title: "主会话", Kind: app.SessionKindMain,
 			ExecMode: app.ExecModeRobot, Updated: now},
-		{ID: 30, BotID: 2, Title: "任务会话", TaskID: 99, Updated: now,
+		{ID: 30, BotID: 1, Title: "旁聊", Kind: app.SessionKindSide, Updated: now,
 			Messages: []*app.Message{{ID: 31, Role: app.RoleAssistant, At: now,
 				Tools: []*app.ToolCall{{ID: "t1", Name: "subagent", State: app.ToolDone,
 					Details: `{"subagent":{"childSessionId":"child-1","agent":"explore","description":"仓库结构","status":"ok","transcript":[{"kind":"text","text":"结构结论"}]}}`}}}}},
 	}
-	a.Tasks = []*app.BotTask{{ID: 99, LeaderID: 1, BotID: 2, SessionID: 30,
-		Title: "查仓库", Status: app.BotTaskDone}}
 	a.Inbox = []*app.InboxEntry{
 		{ID: 1, Key: "subagent:30:31:t1", Kind: app.InboxDone, BotID: 1,
-			SessionID: 30, Turn: 31, TaskID: 99, LeaderID: 1, ToolID: "t1",
+			SessionID: 30, Turn: 31, ToolID: "t1",
 			ChildSessionID: "child-1", Title: "子任务「仓库结构」完成",
 			Detail: "子会话 child-1", At: now},
 		{ID: 2, Key: "decision:ask:q1", Kind: app.InboxDecision, BotID: 1,
@@ -68,7 +66,7 @@ func TestTaskInboxUI(t *testing.T) {
 			"通知：关", "合并窗口：立即", "静默时段：关",
 			"完成", "子任务「仓库结构」完成", "待汇报",
 			"需拍板", "用哪个方案?", "已汇报",
-			"查看子会话", "查看任务", "打开会话", "关闭",
+			"查看子会话", "打开会话", "关闭",
 		} {
 			if !strings.Contains(texts, want) {
 				t.Fatalf("%s 收件箱应显示 %q,实际: %q", tc.name, want, texts)
@@ -133,27 +131,6 @@ func TestTaskInboxUI(t *testing.T) {
 	}
 	u.taskModalUp = false
 
-	// 定位任务:先关收件箱再开协作任务板。
-	tt = hostui.NewTester(u.Root(), 1280, 860)
-	tt.Frame()
-	if err := tt.Click("任务"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("通知与里程碑"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
-	if err := tt.Click("查看任务"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
-	if u.inboxUp || !u.boardCollabOpen() || u.collabLeaderID != 1 {
-		t.Fatalf("查看任务应关弹窗开任务板: inboxUp=%v collab=%v leader=%d",
-			u.inboxUp, u.boardCollabOpen(), u.collabLeaderID)
-	}
 }
 
 // 空收件箱:明示暂无新结果,不通知。

@@ -199,7 +199,7 @@ func TestTaskBriefExplicitDeliverable(t *testing.T) {
 func TestCheckBriefAcceptanceEvidenceAndDanglingRefs(t *testing.T) {
 	b := newTaskBrief("修托盘退出残留")
 	if pre := briefPreamble(b, RobotPolicyStatus{Dispatch: RobotPolicyPresent, ToolFace: RobotPolicyPresent, CompletionAudit: RobotPolicyPresent, Source: "caps"}); !strings.Contains(pre, "acceptance 可省略") ||
-		!strings.Contains(pre, "bot_task_assign 也可带 briefRefs") {
+		!strings.Contains(pre, "briefRefs") {
 		t.Fatalf("preamble 应明示书写减负: %s", pre)
 	}
 	s := &Session{Todo: &Todo{Steps: []TodoStep{
