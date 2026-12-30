@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func TestTaskModalGeometry(t *testing.T) {
 	}
 }
 
-// 任务弹窗:左栏大步骤+子代理分组、右栏结论置顶+用量
+// 任务弹窗:左栏大步骤+本任务子代理、右栏结论置顶+用量
 // 一行+全量过程筛选,左栏点选定位过程行,Esc 关闭回焦。
 func TestTaskModalUI(t *testing.T) {
 	isolateStatePath(t)
@@ -51,7 +52,7 @@ func TestTaskModalUI(t *testing.T) {
 		"已完成", "T7 单元/类名去旧业务命名并验证",
 		"程序员", "第 1 轮", "execute", "m1",
 		"大步骤 契约 2/2", "复核旧名清单", "改启动类和引用",
-		"子代理 01", "子代理 02",
+		"子代理 execute · 已完成",
 		"结论", "结论：改名完成，compile 与 test 通过。",
 		"状态", "用时", "工具", "产出", "输入", "输出", "缓存命中",
 		"全量过程", "全部", "正文", "思考", "工具", "注入",
@@ -61,6 +62,11 @@ func TestTaskModalUI(t *testing.T) {
 			t.Fatalf("任务弹窗应显示 %q,实际: %q", want, texts)
 		}
 	}
+	// 同轮另一任务(c-run)的子代理不进本任务弹窗。
+	if strings.Contains(texts, "子代理 02") ||
+		strings.Contains(texts, "【任务】T8") {
+		t.Fatalf("弹窗不应展示同轮其它任务子代理: %q", texts)
+	}
 	uiShot(t, tt, "task-modal-wide.png")
 	// 左栏点选大步骤定位右栏过程行。
 	if err := tt.Click("步骤·改启动类和引用"); err != nil {
@@ -68,7 +74,7 @@ func TestTaskModalUI(t *testing.T) {
 	}
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
-	if u.taskModalSelStep != "big:1" || u.taskModalSelProc < 0 {
+	if u.taskModalSelStep != "big:child:child-done:1" || u.taskModalSelProc < 0 {
 		t.Fatalf("点选应选中步并定位过程行: step=%s proc=%d",
 			u.taskModalSelStep, u.taskModalSelProc)
 	}
@@ -360,5 +366,134 @@ func TestTaskModalMissingCardFallback(t *testing.T) {
 	}
 	if strings.Contains(texts, "没有子会话 id") {
 		t.Fatalf("有子会话 id 时不应报没有: %q", texts)
+	}
+}
+
+// 回归:同轮创建两个任务(并行派发两个子代理)时,点哪个
+// 任务弹窗只展示哪个任务的子代理/大步骤/结论/全量过程,
+// 不能两个弹窗都列全部子代理串展示。会话 Todo 是全会话
+// 契约,无本任务计划时也只取 briefRefs 关联步,不整份摆。
+func TestTaskModalTwoTasksNoCrossTalk(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	details := func(child, desc, ref, step, marker, conclusion string) string {
+		return fmt.Sprintf(`{"subagent":{"childSessionId":%q,"agent":"execute",`+
+			`"description":%q,"status":"ok","model":"m1","briefRefs":[%q],`+
+			`"planSteps":[{"content":%q,"status":"completed"}],`+
+			`"transcript":[{"kind":"user","text":%q},`+
+			`{"kind":"assistant","text":%q}]}}`,
+			child, desc, ref, step, marker, conclusion)
+	}
+	a := &app.App{
+		Bots: []*app.Bot{{ID: 1, Name: "程序员", Workspace: t.TempDir(),
+			Icon: "bot", Color: "#5e6ad2"}},
+		ActiveID: 10,
+		Sessions: []*app.Session{{
+			ID: 10, BotID: 1, Title: "主会话", Kind: app.SessionKindMain,
+			ExecMode: app.ExecModeRobot, Updated: now,
+			Todo: &app.Todo{Title: "契约", Steps: []app.TodoStep{
+				{Content: "甲契约步", Status: "completed", BriefRefs: []string{"A1"}},
+				{Content: "乙契约步", Status: "completed", BriefRefs: []string{"B1"}},
+				{Content: "无关契约步", Status: "pending"},
+			}},
+			Messages: []*app.Message{{
+				ID: 11, Role: app.RoleAssistant, At: now.Add(-time.Hour),
+				Tools: []*app.ToolCall{
+					{ID: "c-a", Name: "subagent", State: app.ToolDone,
+						Details: details("child-a", "任务甲", "A1",
+							"甲大步", "【过程甲】", "结论甲完成。")},
+					{ID: "c-b", Name: "subagent", State: app.ToolDone,
+						Details: details("child-b", "任务乙", "B1",
+							"乙大步", "【过程乙】", "结论乙完成。")},
+				},
+			}},
+		}},
+	}
+	u := New(a)
+	cases := []struct {
+		call, child, step, marker, conclusion string
+		otherStep, otherMarker, otherConc     string
+	}{
+		{"c-a", "child-a", "甲大步", "【过程甲】", "结论甲完成。",
+			"乙大步", "【过程乙】", "结论乙完成。"},
+		{"c-b", "child-b", "乙大步", "【过程乙】", "结论乙完成。",
+			"甲大步", "【过程甲】", "结论甲完成。"},
+	}
+	for _, tc := range cases {
+		u.openTaskModal(10, 11, tc.call)
+		snap := u.taskModalSnapshotOf(now, false)
+		if len(snap.Groups) != 1 || snap.Groups[0].CallID != tc.call ||
+			!snap.Groups[0].Current {
+			t.Fatalf("%s 弹窗子代理分组应只有自己一个: %+v",
+				tc.call, snap.Groups)
+		}
+		if snap.View.ChildSessionID != tc.child {
+			t.Fatalf("%s 弹窗主体子会话不对: %s", tc.call, snap.View.ChildSessionID)
+		}
+		var left []string
+		for _, st := range snap.BigSteps {
+			left = append(left, st.Content)
+		}
+		for _, st := range snap.Groups[0].Steps {
+			left = append(left, st.Content)
+		}
+		joined := strings.Join(left, "\n")
+		if !strings.Contains(joined, tc.step) ||
+			strings.Contains(joined, tc.otherStep) {
+			t.Fatalf("%s 左栏大步骤/子代理步串话: %q", tc.call, joined)
+		}
+		if snap.Conclusion != tc.conclusion {
+			t.Fatalf("%s 结论串话: %q", tc.call, snap.Conclusion)
+		}
+		var proc []string
+		for _, ev := range snap.Process {
+			proc = append(proc, ev.Text, ev.Detail)
+		}
+		joined = strings.Join(proc, "\n")
+		if !strings.Contains(joined, tc.marker) ||
+			strings.Contains(joined, tc.otherMarker) ||
+			strings.Contains(joined, tc.otherConc) {
+			t.Fatalf("%s 全量过程串话: %q", tc.call, joined)
+		}
+	}
+	// 无本任务计划时大步骤只取 briefRefs 关联的契约步:
+	// 甲只见甲契约步,乙/无关步不进;无 briefRefs 不摆整份。
+	sess := a.Sessions[0]
+	steps, _ := taskBigSteps(
+		SubagentView{Key: "child:child-a", BriefRefs: []string{"A1"}},
+		sess, nil)
+	if len(steps) != 1 || steps[0].Content != "甲契约步" {
+		t.Fatalf("契约大步骤应只取本任务关联步: %+v", steps)
+	}
+	if steps, _ := taskBigSteps(
+		SubagentView{Key: "child:child-x"}, sess, nil); len(steps) != 0 {
+		t.Fatalf("无契约关联不应摆整份会话 Todo: %+v", steps)
+	}
+	// UI 层:任务列表逐个点开,弹窗文本同样不串。
+	u.taskModalUp = false
+	u.openTaskPage()
+	tt := hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	for _, tc := range []struct{ row, own, other string }{
+		{"任务·任务甲·已完成", "甲大步", "乙大步"},
+		{"任务·任务乙·已完成", "乙大步", "甲大步"},
+	} {
+		if err := tt.Click(tc.row); err != nil {
+			t.Fatalf("点任务行 %s: %v (%q)", tc.row, err, tt.Texts())
+		}
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		texts := strings.Join(tt.Texts(), "\n")
+		if !strings.Contains(texts, tc.own) ||
+			strings.Contains(texts, tc.other) ||
+			strings.Contains(texts, "子代理 02") {
+			t.Fatalf("点 %s 弹窗串展示: %q", tc.row, texts)
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		if u.taskModalUp {
+			t.Fatal("Esc 应关闭任务弹窗")
+		}
 	}
 }

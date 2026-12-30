@@ -3,7 +3,9 @@ package ui
 // 任务弹窗(任务三段式批2,设计稿 design-taskmodal):
 // 宽 1120×760、窄窗(≤760)全屏化,走 modal coordinator
 // 单开排队(深度 1),Esc/遮罩关闭与焦点回原处归原生
-// Dialog。左栏大步骤(契约计划)+同轮子代理分组步骤,
+// Dialog。左栏大步骤(本任务计划/契约关联步)+本任务
+// 子代理步骤(只认所点任务的父卡片,同轮其它子代理
+// 不进弹窗,免得两个任务弹窗展示同一批子代理串话),
 // 点选定位右栏过程(高亮+滚动揭示);右栏结论置顶+
 // 用量一行+全量过程筛选(复用子对话过程组件
 // processEventRowView/processFilterChipView)。入口统一:
@@ -109,9 +111,12 @@ type taskStepSnap struct {
 	ProcIdx int
 }
 
-// taskSubGroup 是左栏一个子代理分组(同轮派发序)。
+// taskSubGroup 是左栏本任务子代理分组(只含所点任务
+// 自己那一个子代理;Key 是父卡片坐标复合身份,供
+// retained For 复用判定,同 call id 的不同任务不串行)。
 type taskSubGroup struct {
-	Title     string // 子代理 01
+	Key       string
+	Title     string // 子代理
 	Meta      string // execute · 已完成
 	Steps     []taskStepSnap
 	SessionID int
@@ -260,6 +265,18 @@ func (u *UI) taskModalSnapshotOf(now time.Time, narrow bool) *taskModalSnapshot 
 	}
 	sess, msg, call := u.subagentCardAt(
 		u.taskModalSessionID, u.taskModalTurn, u.taskModalCallID)
+	if call != nil && u.taskModalChildID != "" {
+		// 坐标命中但子会话对不上(同 call id 跨轮/跨会话
+		// 撞号、信封坐标错位):这张卡不是所点任务的,
+		// 按子会话 id 回查真卡,不拿别人的过程冒充。
+		d, _ := decodeSubagentDetails(call.Details)
+		var args subagentArgs
+		_ = json.Unmarshal([]byte(call.Args), &args)
+		if firstNonEmpty(d.Subagent.ChildSessionID,
+			args.ChildSessionID) != u.taskModalChildID {
+			sess, msg, call = nil, nil, nil
+		}
+	}
 	if call == nil && u.taskModalChildID != "" {
 		// 坐标卡片找不到(信封轮次归属错位/卡片已压缩删除):
 		// 按子会话 id 回查真卡,找到即修正弹窗坐标,底部
@@ -322,7 +339,7 @@ func (u *UI) taskModalSnapshotOf(now time.Time, narrow bool) *taskModalSnapshot 
 		return u.taskModalProcOpen[idx]
 	})
 	snap.BigSteps, snap.BigDone = taskBigSteps(v, sess, snap.Process)
-	snap.Groups = u.taskSubGroups(sess, msg, v, now)
+	snap.Groups = u.taskSubGroups(sess, msg, call, now)
 	// 用量一行:状态/用时/工具/产出+输入/输出/缓存命中。
 	snap.UsageCells = append(subagentMetaCells(v, entries),
 		subagentUsageCells(v)[1:]...)
@@ -340,15 +357,31 @@ func turnOrdinal(sess *app.Session, turnID int) int {
 	return 0
 }
 
-// taskBigSteps 折算大步骤:子代理计划优先,无计划退回
-// 会话 Todo(契约);都没有返回空,左栏明示无大步骤。
+// taskBigSteps 折算大步骤:只认本任务自己的——子代理
+// 计划优先;无计划时只取会话 Todo(契约)里与本任务
+// briefRefs 有交集的步。整份会话 Todo 是全会话契约,
+// 每个任务弹窗都摆一遍会让两个任务看起来是同一个
+// (且 Todo 已推进到后续任务时更串),无关联不冒充;
+// 都没有返回空,左栏明示无大步骤。
 func taskBigSteps(v SubagentView, sess *app.Session,
 	process []bgProcessEvent) ([]taskStepSnap, int) {
 	plan := v.PlanSteps
-	if len(plan) == 0 && sess != nil && sess.Todo != nil {
+	if len(plan) == 0 && sess != nil && sess.Todo != nil &&
+		len(v.BriefRefs) > 0 {
+		refs := map[string]bool{}
+		for _, r := range v.BriefRefs {
+			if r = strings.TrimSpace(r); r != "" {
+				refs[r] = true
+			}
+		}
 		for _, st := range sess.Todo.Steps {
-			plan = append(plan, SubagentPlanStep{
-				Content: st.Content, Status: st.Status})
+			for _, r := range st.BriefRefs {
+				if refs[strings.TrimSpace(r)] {
+					plan = append(plan, SubagentPlanStep{
+						Content: st.Content, Status: st.Status})
+					break
+				}
+			}
 		}
 	}
 	var steps []taskStepSnap
@@ -358,7 +391,9 @@ func taskBigSteps(v SubagentView, sess *app.Session,
 			done++
 		}
 		steps = append(steps, taskStepSnap{
-			Key:     fmt.Sprintf("big:%d", i),
+			// 键带任务身份:切到另一任务时 retained 不
+			// 复用上一任务的步行元素串内容。
+			Key:     fmt.Sprintf("big:%s:%d", v.Key, i),
 			Content: st.Content, Status: st.Status,
 			ProcIdx: taskStepProcIdx(process, i, len(plan)),
 		})
@@ -406,20 +441,31 @@ func taskStepProcIdx(process []bgProcessEvent, i, total int) int {
 	return process[pos].Idx
 }
 
-// taskSubGroups 折算同轮子代理分组:派发序编号,每组
-// 步骤=其计划,无计划以活动/结论首句/状态一行兜底。
+// taskSubGroups 折算本任务子代理分组:只含所点任务
+// 父卡片自己那一个子代理——同轮并行派发的其它子代理
+// 是别的任务,全摆进每个任务弹窗会串展示(两个任务
+// 弹窗都列全部子代理)。认卡片指针本身,不认 call id
+// 字符串(同轮/跨轮同 call id 撞号时字符串会误认
+// 邻居,句柄验身份的既有修复同理不回退)。步骤=其
+// 计划,无计划以活动/结论首句/状态一行兜底。
 func (u *UI) taskSubGroups(sess *app.Session, msg *app.Message,
-	current SubagentView, now time.Time) []taskSubGroup {
-	if sess == nil || msg == nil {
+	currentCall *app.ToolCall, now time.Time) []taskSubGroup {
+	if sess == nil || msg == nil || currentCall == nil {
 		return nil
 	}
 	var groups []taskSubGroup
-	for i, v := range subagentViewsOfMessage(sess.ID, msg, now) {
+	for _, call := range msg.Tools {
+		if call != currentCall {
+			continue
+		}
+		v := subagentViewOf(sess.ID, msg, call, now)
 		g := taskSubGroup{
-			Title:     fmt.Sprintf("子代理 %02d", i+1),
+			Key: fmt.Sprintf("sub:%d/%d/%s/%s",
+				v.SessionID, v.TurnID, v.CallID, v.ChildSessionID),
+			Title:     "子代理",
 			SessionID: v.SessionID, TurnID: v.TurnID,
 			CallID:  v.CallID,
-			Current: v.CallID == current.CallID,
+			Current: true,
 		}
 		var meta []string
 		if v.Agent != "" {
@@ -430,7 +476,7 @@ func (u *UI) taskSubGroups(sess *app.Session, msg *app.Message,
 		if len(v.PlanSteps) > 0 {
 			for j, st := range v.PlanSteps {
 				g.Steps = append(g.Steps, taskStepSnap{
-					Key:     fmt.Sprintf("sub:%s:%d", v.CallID, j),
+					Key:     fmt.Sprintf("%s:%d", g.Key, j),
 					Content: st.Content, Status: st.Status,
 					ProcIdx: -1, // 点选时按目标过程现算
 				})
@@ -450,7 +496,7 @@ func (u *UI) taskSubGroups(sess *app.Session, msg *app.Message,
 				status = "blocked"
 			}
 			g.Steps = append(g.Steps, taskStepSnap{
-				Key: "sub:" + v.CallID + ":0", Content: line,
+				Key: g.Key + ":0", Content: line,
 				Status: status, ProcIdx: -1,
 			})
 		}
@@ -604,7 +650,7 @@ func (br *taskModalBridge) header(u *UI) {
 	})
 }
 
-// leftColumn 是大步骤+子代理分组步骤(独立滚动)。
+// leftColumn 是大步骤+本任务子代理步骤(独立滚动)。
 func (br *taskModalBridge) leftColumn(u *UI) {
 	tk := br.Tk
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill),
@@ -664,7 +710,7 @@ func (br *taskModalBridge) leftColumn(u *UI) {
 						return v.Groups
 					}
 					return nil
-				}, func(g taskSubGroup) string { return g.CallID },
+				}, func(g taskSubGroup) string { return g.Key },
 					func(g taskSubGroup) { br.groupSection(u, g) })
 			})
 		})
@@ -673,11 +719,11 @@ func (br *taskModalBridge) leftColumn(u *UI) {
 
 func (br *taskModalBridge) groupSection(u *UI, g taskSubGroup) {
 	tk := br.Tk
-	callID := g.CallID
+	groupKey := g.Key
 	groupOf := func() (taskSubGroup, bool) {
 		if v := br.Snap.Get(); v != nil {
 			for _, gg := range v.Groups {
-				if gg.CallID == callID {
+				if gg.Key == groupKey {
 					return gg, true
 				}
 			}

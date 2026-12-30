@@ -652,8 +652,10 @@ func (u *UI) openTaskModalFromTool(msgID int, toolID string) {
 	for _, call := range m.Tools {
 		if call.ID == toolID {
 			// 排队中 details 还没回来也开弹窗:头部状态/身份
-			// 读投影(参数认人),过程区明示等待启动。
-			u.openTaskModal(u.App.ActiveID, m.ID, call.ID)
+			// 读投影(参数认人),过程区明示等待启动。坐标认
+			// 消息所属会话,不认当前活跃会话(同 call id
+			// 跨会话撞号时活跃会话坐标会串到别人的卡)。
+			u.openTaskModal(sess.ID, m.ID, call.ID)
 			return
 		}
 	}
