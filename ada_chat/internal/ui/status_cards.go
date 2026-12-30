@@ -55,6 +55,12 @@ type statusCardsSnapshot struct {
 	ReviewLines    []string
 	ReviewCard     bool
 	ReviewExpanded bool
+	// OverlayExtra/OverlayIDs 是任务/回顾/宠物之外的 overlay
+	// 占用者(第三方 ambient 卡):按作者契约进对话区浮列,
+	// 无内容时整卡不渲染由插件自己负责;IDs 供 DynamicOn
+	// 感知成员增删重建。
+	OverlayExtra bool
+	OverlayIDs   string
 }
 
 type statusCardsBridge struct {
@@ -141,15 +147,23 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 				snap.ReviewSummary = snap.ReviewLines[0]
 			}
 		}
-		if u.Plugins != nil {
-			for _, id := range u.Plugins.SlotPluginIDs(
-				chatplugins.SlotChatOverlayTopRight) {
-				switch id {
-				case todoPanelPluginID:
-					snap.TodoCard = true
-				case reviewPanelPluginID:
-					snap.ReviewCard = true
+	}
+	if u.Plugins != nil {
+		for _, id := range u.Plugins.SlotPluginIDs(
+			chatplugins.SlotChatOverlayTopRight) {
+			switch id {
+			case todoPanelPluginID:
+				snap.TodoCard = true
+			case reviewPanelPluginID:
+				snap.ReviewCard = true
+			case petBuddyPluginID:
+				// 宠物主窗卡随轮次详情,不进浮列。
+			default:
+				snap.OverlayExtra = true
+				if snap.OverlayIDs != "" {
+					snap.OverlayIDs += "\x00"
 				}
+				snap.OverlayIDs += id
 			}
 		}
 	}
@@ -170,7 +184,7 @@ func (br *statusCardsBridge) floatView(u *UI) {
 	tk := br.Tk
 	ui.Show(func() bool {
 		v := br.Snap.Get()
-		return v != nil && (v.ShowTask || v.ShowReview)
+		return v != nil && (v.ShowTask || v.ShowReview || v.OverlayExtra)
 	}, func() {
 		ui.Column().Label("任务回顾浮卡").Style(
 			s.Position(s.Absolute), s.ZIndex(6), s.Gap(spaceMD),
@@ -208,6 +222,25 @@ func (br *statusCardsBridge) floatView(u *UI) {
 				v := br.Snap.Get()
 				return v != nil && v.ShowReview
 			}, func() { br.reviewCardView(u, tk) })
+			// 第三方 ambient 卡与任务/回顾同列(按槽位 order
+			// 绘制,宠物主窗卡除外):声明 overlay 即在对话区
+			// 出现,不再被塞进轮次详情弹窗。
+			ui.DynamicOn(func() string {
+				v := br.Snap.Get()
+				if v == nil {
+					return ""
+				}
+				return v.OverlayIDs
+			}, func(string) {
+				v := br.snap()
+				if !v.OverlayExtra || u.Plugins == nil {
+					return
+				}
+				u.Plugins.DrawRetainedExcept(
+					chatplugins.SlotChatOverlayTopRight,
+					todoPanelPluginID, reviewPanelPluginID,
+					petBuddyPluginID)
+			})
 		})
 	})
 }

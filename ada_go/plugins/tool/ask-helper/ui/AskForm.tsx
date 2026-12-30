@@ -21,6 +21,7 @@ export default function AskForm(props: any) {
     free: false,
     multi: false,
     last: true,
+    busy: false,
   })
 
   // sync 把当前题的展示字段摊平到 state,模板只读这些字段。
@@ -53,6 +54,8 @@ export default function AskForm(props: any) {
     state.picks = []
     state.drafts = []
     state.open = true
+    state.busy = false
+    state.error = ''
     state.hint =
       p.timeoutMs > 0
         ? '超时未回答会按取消处理(' + Math.round(p.timeoutMs / 1000) + ' 秒)。'
@@ -142,7 +145,11 @@ export default function AskForm(props: any) {
     submit()
   }
 
+  // 提交/取消都等 dispatch 成功才关弹窗:失败保留弹窗与已填答案,
+  // 就地报错可重试,不能先关再发把回答丢掉(宿主只在队首变化时
+  // 推新提问,关掉后表单不会自己回来)。
   async function submit() {
+    if (state.busy || state.id === '') return
     const answers = []
     for (let i = 0; i < state.items.length; i++) {
       const picks = state.picks[i] || []
@@ -156,23 +163,35 @@ export default function AskForm(props: any) {
       })
     }
     const id = state.id
-    state.id = ''
-    state.open = false
+    state.busy = true
+    state.error = ''
     try {
       await host.dispatch("host.ask.answer", id, answers)
+      state.id = ''
+      state.open = false
     } catch (e) {
-      toast('回答没有送达:' + e)
+      state.error = '回答没有送达:' + e + '。答案还保留着,请重试提交。'
+    } finally {
+      state.busy = false
     }
   }
 
   async function cancel() {
+    if (state.busy || state.id === '') return
     const id = state.id
-    state.id = ''
-    state.open = false
+    state.busy = true
+    state.error = ''
     try {
       await host.dispatch("host.ask.cancel", id)
+      state.id = ''
+      state.open = false
     } catch (e) {
-      toast('取消失败:' + e)
+      // Esc/遮罩已把 open 写回 false 时重新打开,让用户能重试取消
+      // 或改答;id 与答案都还在。
+      state.open = true
+      state.error = '取消没有送达:' + e + '。请重试取消,或继续回答。'
+    } finally {
+      state.busy = false
     }
   }
 
@@ -189,6 +208,19 @@ export default function AskForm(props: any) {
     onEvent("plugin.ask-helper.ask.clear", () => {
       state.open = false
       state.id = ''
+      state.busy = false
+    })
+    // 托盘点 dialog-only 插件由宿主发 open:有待答提问就打开表单,
+    // 没有就明示,不让点击石沉大海。
+    onEvent("plugin.ask-helper.open", async () => {
+      if (state.id !== '') { state.open = true; return }
+      try {
+        const p = await host.dispatch("host.ask.pending")
+        if (p && p.id) load(p)
+        else toast('当前没有待回答的提问;机器人提问时会自动弹出')
+      } catch (e) {
+        toast('提问通道未就绪:' + e)
+      }
     })
     // 插件比提问晚装载时,补一次队首提问。
     try {
@@ -247,7 +279,7 @@ export default function AskForm(props: any) {
           <Show when={state.step > 0}>
             <Button onClick={prev}>上一题</Button>
           </Show>
-          <PrimaryButton onClick={next}>{state.last ? '提交回答' : '下一题'}</PrimaryButton>
+          <PrimaryButton onClick={next}>{state.busy ? '提交中…' : (state.last ? '提交回答' : '下一题')}</PrimaryButton>
         </Row>
       </Column>
     </Modal>

@@ -12,8 +12,9 @@ import (
 )
 
 // TestPluginTrayOpensBusPanel 守住「面板有入口、点得开、订阅生效」。
-// 这条用例是之前缺口的回归:bus-panel 只画在 dialog.layer 上,不在 openByEvent
-// 里时点图标只会落到插件详情页,用户永远打不开面板。
+// 这条用例是之前缺口的回归:bus-panel 只画在 dialog.layer 上,托盘
+// 不给 dialog-only 插件发 open 事件时点图标只会落到插件详情页,
+// 用户永远打不开面板。现口径:dialog-only 统一发 open。
 //
 // 不建机器人:机器人行 tooltip 每帧读 broker 计数,而测试里的 dispatch 是
 // 同 goroutine 直调,订阅写入与逐帧绘制会落在两个 goroutine 上;没有机器人行

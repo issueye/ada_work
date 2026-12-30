@@ -1,0 +1,38 @@
+{
+  "id": "hello",
+  "name": "示例插件",
+  "version": "0.1.0",
+  "description": "最小 UI 示例：侧栏入口显示会话计数，输入框按钮往当前会话追加一条消息",
+  "kind": "ui",
+  "caps": [
+    "ui"
+  ],
+  "ui": {
+    "apiVersion": 2,
+    "dir": ".",
+    "entry": "HelloSide",
+    "components": [
+      "HelloSide",
+      "HelloComposer"
+    ],
+    "slots": [
+      {
+        "slot": "sidebar.item",
+        "component": "HelloSide",
+        "order": 10,
+        "title": "示例插件"
+      },
+      {
+        "slot": "composer.action",
+        "component": "HelloComposer",
+        "order": 10,
+        "title": "示例插件"
+      }
+    ],
+    "capabilities": [
+      "host.sessions.list",
+      "host.sessions.current",
+      "host.chat.append"
+    ]
+  }
+}

@@ -82,6 +82,8 @@ const SlotWindowMain = "window.main"
 
 // SlotChatOverlayTopRight 是对话消息区右上角的浮动插槽：插件卡不占布局、
 // 不挤动消息与输入框，适合任务进度这类需要一直看见但不该混进能力栏的小卡。
+// 宿主浮列宽 360(窄窗收窄),任务/回顾/第三方 ambient 卡同列按 order
+// 绘制;唯一例外是宠物主窗卡随轮次详情状态卡段展示。
 const SlotChatOverlayTopRight = "chat.overlay.top_right"
 
 // 插件请求宿主切页/开抽屉的事件名。插件用 ctx.emitHost(name) 发出,
@@ -867,22 +869,6 @@ const EventWindowClose = "window.close"
 // 需要按尺寸布局的组件（如 PTY 控制台按等宽字宽估算列行并调 pty.resize）
 // 靠它跟随窗口；只在尺寸真正变化时发，不逐帧广播。
 const EventWindowResize = "window.resize"
-
-// busPanelID 是消息总线诊断面板的插件 id。它只画在 dialog.layer 上，
-// 没有 page/drawer 槽位，入口只能靠 open 事件（见 openByEvent）。
-const busPanelID = "bus-panel"
-
-// openByEvent 是仍然「靠 open 事件打开」的插件:面板画在 dialog.layer 上。
-// MCP 客户端与定时任务已经改成 page.main 整页,点插件图标由槽位直接打开,
-// 不再在这张表里;消息总线仍是自绘弹窗。
-var openByEvent = map[string]bool{
-	busPanelID: true, // 消息总线诊断
-}
-
-// OpenableByEvent 报告这个插件是不是「靠 open 事件打开」的那一类。
-func (h *Host) OpenableByEvent(id string) bool {
-	return openByEvent[strings.TrimSpace(id)]
-}
 
 // Open 给插件发一次 open 事件,让它打开自己的面板。
 func (h *Host) Open(id string) error {

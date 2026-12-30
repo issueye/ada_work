@@ -28,6 +28,24 @@ export default function ComputerUse(props: any) {
     if (e && typeof e === 'object' && typeof e.message === 'string') return e.message
     return String(e)
   }
+  // 预览档位与菜单文案同口径:清晰 5fps·2560 PNG / 均衡 2fps·1600 PNG /
+  // 流畅 1fps·1024 JPEG;interval 是两次抓取开始时间的节拍(ms)。
+  const TIERS = {
+    '清晰': { fps: '5fps', maxEdge: 2560, format: 'png', interval: 200 },
+    '均衡': { fps: '2fps', maxEdge: 1600, format: 'png', interval: 500 },
+    '流畅': { fps: '1fps', maxEdge: 1024, format: 'jpeg', interval: 1000 },
+  }
+  // 脚本可用端点与后端 Methods() 同口径(去掉 computer. 前缀);
+  // script.run 不能递归、takeover.set/clipboard.set 只供操作界面,
+  // 后端 scriptRun 亦拒绝这三者,本地校验先拦下给可操作错误。
+  const SCRIPT_METHODS = [
+    'displays', 'screenshot', 'preview',
+    'mouse.move', 'mouse.click', 'mouse.scroll', 'mouse.down', 'mouse.up',
+    'keyboard.type', 'keyboard.key', 'uia.list',
+    'window.list', 'window.click', 'window.type', 'window.focus', 'window.close',
+    'script.list', 'history.list', 'history.clear',
+    'desktop.status', 'desktop.reset', 'app.launch', 'app.stop',
+  ]
   function tier() { return TIERS[state.previewTier] || TIERS['清晰'] }
 
   async function reloadLists() {
@@ -533,7 +551,7 @@ export default function ComputerUse(props: any) {
         <Row class={() => "w-[7px] h-[7px] rounded" + ((state.statusError !== '') ? " bg-error" : " bg-success")} />
         <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{headerStatus()}</Text>
         <Button onClick={toggleAuto}>{state.autoRefresh ? '暂停预览' : '继续预览'}</Button>
-        <Button onClick={reload}>刷新</Button>
+        <Button onClick={manualRefresh}>刷新</Button>
         <Popover open={state.menuOpen} placement="bottom" onChange={onMenuChange}>
           <Button>…</Button>
           <Column class="w-[240px] gap-2 p-2.5">

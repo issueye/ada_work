@@ -170,3 +170,15 @@ func TestPopoverKeepsNativeOnly(t *testing.T) {
 		t.Fatal("Agent 已并入常规设置，不应再出现在用户菜单")
 	}
 }
+
+// TestPluginTrayDialogOnlyAskOpensByEvent 守住 dialog-only 统一入口:
+// ask-helper 不是硬编码名单成员,托盘点它也发 open 事件;无待答
+// 提问时明示 toast,而不是落到插件详情页或无反应。
+func TestPluginTrayDialogOnlyAskOpensByEvent(t *testing.T) {
+	_, tt := trayApp(t)
+	openPluginFromTray(t, tt, "提问与通知")
+	waitText(t, tt, "当前没有待回答的提问;机器人提问时会自动弹出")
+	if _, ok := tt.Find("从插件面板进入"); ok {
+		t.Fatalf("dialog-only 插件不应落到插件详情页: %v", tt.Texts())
+	}
+}

@@ -105,3 +105,33 @@ func TestSchedulePanelCloseAfterMenuOpen(t *testing.T) {
 	waitNoText(t, tt, "新建任务")
 	waitText(t, tt, "发送")
 }
+
+// TestScheduleDeleteNeedsInlineConfirm 守住删除内联确认:点「删除」
+// 只武装不落盘,点「确认删除」才真删;取消则保留任务。
+func TestScheduleDeleteNeedsInlineConfirm(t *testing.T) {
+	a, _, tt, _ := scheduleApp(t)
+	if _, err := a.AddSchedule(1, "晨间简报", "0 9 * * *", "总结新闻"); err != nil {
+		t.Fatalf("预置定时任务: %v", err)
+	}
+	openScheduleDialog(t, tt)
+	waitText(t, tt, "晨间简报")
+
+	clickRoleButton(t, tt, "删除 晨间简报")
+	waitText(t, tt, "确认删除")
+	if list := a.Schedules(1); len(list) != 1 {
+		t.Fatalf("点删除只应武装确认,不应落盘删除: %+v", list)
+	}
+	clickRoleButton(t, tt, "取消删除")
+	waitNoText(t, tt, "确认删除")
+	if list := a.Schedules(1); len(list) != 1 {
+		t.Fatalf("取消后任务应保留: %+v", list)
+	}
+
+	clickRoleButton(t, tt, "删除 晨间简报")
+	waitText(t, tt, "确认删除")
+	clickRoleButton(t, tt, "确认删除 晨间简报")
+	waitText(t, tt, "定时任务已删除")
+	if list := a.Schedules(1); len(list) != 0 {
+		t.Fatalf("确认删除后任务应落盘删除: %+v", list)
+	}
+}

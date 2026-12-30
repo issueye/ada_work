@@ -24,9 +24,15 @@ export default function McpCard(props: any) {
     editHeaders: [],
     editHeaderError: '',
     headerSeq: 1,
+    savedSnapshot: '[]',
+    confirmKind: '', // '' | 'refresh' | 'save-delete' | 'delete:<name>'
+    showHeaderValues: false,
+    staleSession: false,
   })
 
   function apply(info) {
+    state.confirmKind = ''
+    state.staleSession = false
     state.editHeader = ''
     state.editHeaders = []
     state.editHeaderError = ''
@@ -42,6 +48,29 @@ export default function McpCard(props: any) {
     state.pathText = state.available ? state.path : '先选择一个会话'
     state.error = info.error || ''
     state.servers = info.servers || []
+    state.savedSnapshot = JSON.stringify(state.servers)
+  }
+
+  // dirty:服务器列表与上次读盘/保存的快照不一致,或请求头编辑区/
+  // 新增表单里有未落盘内容。刷新/重进/切会话前据此拦截,不静默丢弃。
+  function dirty() {
+    if (JSON.stringify(state.servers) !== state.savedSnapshot) return true
+    if (state.editHeader !== '') return true
+    if (state.newName.trim() !== '' || state.newCommand.trim() !== '' ||
+      state.newArgs.trim() !== '' || state.newURL.trim() !== '') return true
+    for (const h of state.newHeaders) {
+      if (String(h.key || '').trim() !== '' || String(h.value || '').trim() !== '') return true
+    }
+    return false
+  }
+
+  // pendingDeletions:快照里有、当前列表没有的服务器名;保存会把
+  // 删除落盘覆盖 .ada/mcp.json,保存前须内联确认。
+  function pendingDeletions() {
+    let saved = []
+    try { saved = JSON.parse(state.savedSnapshot || '[]') } catch (e) { saved = [] }
+    const names = state.servers.map((x) => x.name)
+    return saved.filter((x) => names.indexOf(x.name) < 0).map((x) => x.name)
   }
 
   async function reload() {
@@ -49,9 +78,20 @@ export default function McpCard(props: any) {
   }
 
   function refresh() {
+    if (dirty() && state.confirmKind !== 'refresh') {
+      state.confirmKind = 'refresh'
+      state.status = '有未保存修改,刷新会丢弃它们'
+      return
+    }
+    state.confirmKind = ''
     state.status = ''
     state.testName = ''
     reload()
+  }
+
+  function cancelConfirm() {
+    state.confirmKind = ''
+    state.status = dirty() ? '未保存' : ''
   }
 
   function enabled(s) {
@@ -218,7 +258,14 @@ export default function McpCard(props: any) {
     state.status = '未保存'
   }
 
+  // 删除先内联武装确认;删掉后仍只是未保存状态,真正落盘在保存时
+  // 还会就「保存将删除 X」再确认一次。
   function remove(name) {
+    if (state.confirmKind !== 'delete:' + name) {
+      state.confirmKind = 'delete:' + name
+      return
+    }
+    state.confirmKind = ''
     state.servers = state.servers.filter((s) => s.name !== name)
     if (state.testName === name) state.testName = ''
     if (state.editHeader === name) {
@@ -230,6 +277,17 @@ export default function McpCard(props: any) {
   }
 
   async function save() {
+    if (state.staleSession) {
+      state.status = '会话已切换,当前列表是上一个机器人的未保存编辑;请先刷新丢弃,再编辑当前机器人'
+      return
+    }
+    const deletions = pendingDeletions()
+    if (deletions.length > 0 && state.confirmKind !== 'save-delete') {
+      state.confirmKind = 'save-delete'
+      state.status = '保存将删除服务器:' + deletions.join('、')
+      return
+    }
+    state.confirmKind = ''
     if (state.editHeader !== '') {
       const editing = state.servers.find((s) => s.name === state.editHeader)
       if (editing) {
@@ -262,9 +320,24 @@ export default function McpCard(props: any) {
   }
 
   reload()
-  onEvent("plugin.mcp-client.session", reload)
+  onEvent("plugin.mcp-client.session", function () {
+    if (dirty()) {
+      // 切会话不静默丢弃编辑,但旧列表绝不能保存进新机器人:
+      // 标记过期并拦保存,用户确认刷新后才读新会话配置。
+      state.staleSession = true
+      state.confirmKind = 'refresh'
+      state.status = '会话已切换,有未保存修改;刷新将丢弃它们并读取当前机器人配置'
+      return
+    }
+    reload()
+  })
   // 整页(page.main)由宿主统一开关与返回;保存后留在本页继续编辑。
+  // 重进页面时有未保存修改则保留编辑不重读,避免静默丢弃。
   onEvent("plugin.mcp-client.open", function () {
+    if (dirty()) {
+      state.status = '有未保存修改,已保留;点保存落盘,或刷新丢弃'
+      return
+    }
     state.status = ''
     state.testName = ''
     reload()
@@ -286,6 +359,20 @@ export default function McpCard(props: any) {
           </Show>
           <Show when={state.status !== ''}>
             <Text class="text-[13px] text-muted">{state.status}</Text>
+          </Show>
+          <Show when={state.confirmKind === 'refresh'}>
+            <Row class="gap-2 items-center">
+              <Text class="text-[13px] text-error-text">未保存修改将被丢弃,确认刷新?</Text>
+              <Button onClick={refresh}>确认刷新</Button>
+              <Button onClick={cancelConfirm}>取消</Button>
+            </Row>
+          </Show>
+          <Show when={state.confirmKind === 'save-delete'}>
+            <Row class="gap-2 items-center">
+              <Text class="text-[13px] text-error-text">保存后删除将落盘且无法撤销,确认保存?</Text>
+              <Button onClick={save}>确认保存</Button>
+              <Button onClick={cancelConfirm}>取消</Button>
+            </Row>
           </Show>
           <Show when={state.available}>
             <Column class="gap-4">
@@ -339,11 +426,20 @@ export default function McpCard(props: any) {
                     <Show when={!enabled(s)}>
                       <Row role="button" focusable label={'启用 ' + s.name} onClick={() => { toggle(s) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">启用</Text></Row>
                     </Show>
-                    <Row role="button" focusable label={'删除 ' + s.name} onClick={() => { remove(s.name) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">删除</Text></Row>
+                    <Show when={state.confirmKind !== 'delete:' + s.name}>
+                      <Row role="button" focusable label={'删除 ' + s.name} onClick={() => { remove(s.name) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-error-text">删除</Text></Row>
+                    </Show>
+                    <Show when={state.confirmKind === 'delete:' + s.name}>
+                      <Row role="button" focusable label={'确认删除 ' + s.name} onClick={() => { remove(s.name) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] font-semibold text-error-text">确认删除</Text></Row>
+                      <Row role="button" focusable label="取消删除" onClick={cancelConfirm} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">取消</Text></Row>
+                    </Show>
                   </Row>
                   <Show when={state.editHeader === s.name}>
                     <Column class="gap-2 pt-2.5 pr-2 pb-3 pl-7">
-                    <Text class="text-[13px] font-semibold text-fg">HTTP 请求头</Text>
+                    <Row class="gap-2 items-center">
+                      <Text class="text-[13px] font-semibold text-fg">HTTP 请求头</Text>
+                      <Row role="button" focusable label={state.showHeaderValues ? '隐藏请求头值' : '显示请求头值'} onClick={() => { state.showHeaderValues = !state.showHeaderValues }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[12px] text-accent-ink">{state.showHeaderValues ? '隐藏值' : '显示值'}</Text></Row>
+                    </Row>
                     <Text class="text-[12px] text-muted">值可写 $&#123;MCP_TOKEN&#125; 引用环境变量；保存后需重启机器人进程。</Text>
                     <Show when={state.editHeaders.length > 0}>
                       <Column class="gap-1.5">
@@ -351,10 +447,9 @@ export default function McpCard(props: any) {
                         {(h) => (
                           <Row class="gap-1.5 items-center">
                         <Text class="text-[12px] text-muted">名称</Text>
-                        <Text class="text-[12px] text-muted">名称</Text>
                   <TextInput label="请求头名称" placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
                         <Text class="text-[12px] text-muted">值</Text>
-                        <TextInput label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
+                        <TextInput password={!state.showHeaderValues} label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
                         <Button onClick={() => { removeEditHeader(h.id) }}>移除</Button>
                       </Row>
                         )}
@@ -410,6 +505,7 @@ export default function McpCard(props: any) {
               </Row>
               <Row class="gap-1.5 items-center">
                 <Text class="text-[13px] text-muted">HTTP 请求头（可选）</Text>
+                <Row role="button" focusable label={state.showHeaderValues ? '隐藏请求头值' : '显示请求头值'} onClick={() => { state.showHeaderValues = !state.showHeaderValues }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[12px] text-accent-ink">{state.showHeaderValues ? '隐藏值' : '显示值'}</Text></Row>
                 <Spacer />
                 <Button onClick={addNewHeader}>添加请求头</Button>
               </Row>
@@ -418,9 +514,10 @@ export default function McpCard(props: any) {
                 <For each={state.newHeaders} key={(h) => h.id}>
                   {(h) => (
                     <Row class="gap-1.5 items-center">
+                  <Text class="text-[12px] text-muted">名称</Text>
                   <TextInput label="请求头名称" placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
                   <Text class="text-[12px] text-muted">值</Text>
-                  <TextInput label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
+                  <TextInput password={!state.showHeaderValues} label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
                   <Button onClick={() => { removeNewHeader(h.id) }}>移除</Button>
                 </Row>
                   )}

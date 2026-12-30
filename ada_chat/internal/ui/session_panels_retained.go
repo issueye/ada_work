@@ -90,9 +90,10 @@ func panelEmptyText(tk *ui.Signal[*theme.Tokens], text string) {
 		}))
 }
 
-// runStatusCardSection 是 overlay 槽状态卡段:宠物等卡在
-// 轮次详情弹窗内;任务卡/回顾卡在对话区浮卡,不在此重复。
-// 弹窗关时卡不出现(桌面宠物独立窗口不受影响)。
+// runStatusCardSection 是 overlay 槽状态卡段:只有宠物主窗卡
+// 在轮次详情弹窗内;任务卡/回顾卡/第三方 ambient 卡在对话区
+// 浮列,不在此重复。弹窗关时宠物卡不出现(桌面宠物独立窗口
+// 不受影响)。
 func (br *sessionPanelBridge) runStatusCardSection(u *UI,
 	tk *ui.Signal[*theme.Tokens]) {
 	ui.DynamicOn(func() string {
@@ -108,12 +109,12 @@ func (br *sessionPanelBridge) runStatusCardSection(u *UI,
 			s.Justify(s.Start)).Children(func() {
 			panelSectionHead(tk, "状态卡", "")
 			panelEmptyText(tk,
-				"宠物等插件卡随轮次详情展示；桌面宠物不受影响。")
+				"宠物主窗卡随轮次详情展示；桌面宠物不受影响。")
 			ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill),
 				s.Justify(s.Start)).Children(func() {
-				u.Plugins.DrawRetainedExcept(
+				u.Plugins.DrawOwnedRetained(
 					chatplugins.SlotChatOverlayTopRight,
-					todoPanelPluginID, reviewPanelPluginID)
+					petBuddyPluginID)
 			})
 		})
 	})

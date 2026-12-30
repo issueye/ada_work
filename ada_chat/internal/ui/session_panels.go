@@ -32,6 +32,10 @@ import (
 const (
 	todoPanelPluginID   = "todo-panel"
 	reviewPanelPluginID = "review-panel"
+	// petBuddyPluginID 的主窗卡是唯一例外:它随轮次详情状态卡段
+	// 展示(桌面宠物独立窗常驻),不进对话区浮列;其余 overlay
+	// 占用者(含第三方 ambient 卡)一律进对话区右上浮列。
+	petBuddyPluginID = "pet-buddy"
 )
 
 // statusBarHeight 是状态条高(执行中/异常时头部下 32px)。
@@ -202,8 +206,9 @@ func (u *UI) prepareSessionPanels(c *hostui.Context, tk *theme.Tokens) {
 			chatplugins.SlotChatOverlayTopRight)
 		for _, id := range u.Plugins.SlotPluginIDs(
 			chatplugins.SlotChatOverlayTopRight) {
-			// 任务/回顾卡在对话区浮卡,不进状态卡段。
-			if id != todoPanelPluginID && id != reviewPanelPluginID {
+			// 只有宠物主窗卡进状态卡段;任务/回顾/第三方
+			// ambient 卡都在对话区浮列,不在此重复。
+			if id == petBuddyPluginID {
 				snap.Run.StatusCards = true
 			}
 		}

@@ -16,6 +16,7 @@ export default function ScheduleCard(props: any) {
     newCron: '',
     newPrompt: '',
     formError: '',
+    confirmDeleteId: '',
   })
 
   function apply(info) {
@@ -83,7 +84,21 @@ export default function ScheduleCard(props: any) {
     }
   }
 
+  // 删除内联确认(与宿主批2口径一致):先武装「确认删除/取消」,
+  // 15 秒过期自动收起,不叠弹窗、一击不落盘。
+  let confirmTimer = null
+  function armDelete(t) {
+    state.confirmDeleteId = t.id
+    if (confirmTimer !== null) clearTimeout(confirmTimer)
+    confirmTimer = setTimeout(function () { state.confirmDeleteId = '' }, 15000)
+  }
+  function disarmDelete() {
+    state.confirmDeleteId = ''
+    if (confirmTimer !== null) { clearTimeout(confirmTimer); confirmTimer = null }
+  }
+
   async function remove(t) {
+    disarmDelete()
     try {
       apply(await host.dispatch("host.schedule.delete", t.id))
       toast('定时任务已删除')
@@ -120,6 +135,7 @@ export default function ScheduleCard(props: any) {
   onEvent("plugin.schedule-helper.open", function () {
     state.status = ''
     state.formError = ''
+    disarmDelete()
     reload()
   })
   return (
@@ -186,7 +202,13 @@ export default function ScheduleCard(props: any) {
                     <Show when={!t.enabled}>
                       <Row role="button" focusable label={'启用 ' + t.title} onClick={() => { toggle(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">启用</Text></Row>
                     </Show>
-                    <Row role="button" focusable label={'删除 ' + t.title} onClick={() => { remove(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">删除</Text></Row>
+                    <Show when={state.confirmDeleteId !== t.id}>
+                      <Row role="button" focusable label={'删除 ' + t.title} onClick={() => { armDelete(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-error-text">删除</Text></Row>
+                    </Show>
+                    <Show when={state.confirmDeleteId === t.id}>
+                      <Row role="button" focusable label={'确认删除 ' + t.title} onClick={() => { remove(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] font-semibold text-error-text">确认删除</Text></Row>
+                      <Row role="button" focusable label="取消删除" onClick={disarmDelete} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">取消</Text></Row>
+                    </Show>
                   </Row>
                   <Divider class="text-divider" />
                 </Column>

@@ -23,14 +23,14 @@ UI 插件把 `.tsx` 组件（ada_tsx 真 TSX，`ui.apiVersion: 2`）放进桌面
 
 一句话:**限额 + 能力白名单 + 命名空间,不等于运行时权限隔离**。插件与宿主同进程。
 
-## 1. 槽位全集(19 个)
+## 1. 槽位全集(18 个)
 
 `ada_chat` 已注册的槽位(声明未注册的槽位会让装载失败):
 
 | 槽位 | 位置 | 形态 / 打开方式 |
 |---|---|---|
 | `panel.right` | 右侧信息栏 | 卡片堆叠(按 `order`);根节点填满宿主列宽,**不要写死宽度**(列宽随窗口形态变);一插件一卡;空状态分工见 §2.3 |
-| `chat.overlay.top_right` | 对话消息区右上角 | 浮动卡(不进布局,宽约 288);无内容整卡不渲染(ambient 卡,见 §2.3) |
+| `chat.overlay.top_right` | 对话消息区右上角 | 浮动卡(不进布局,宿主浮列宽 360、窄窗收窄);无内容整卡不渲染(ambient 卡,见 §2.3) |
 | `dialog.layer` | 窗口 overlay 层 | 自绘模态常驻槽位,每帧都画;`onEvent('plugin.<id>.open')` 打开自己(§2.1) |
 | `page.main` | 主区整页 | 接管对话区;`hostEvents.emit('page.open'/'page.close')`,单占用(§2.2) |
 | `drawer.right` | 右侧抽屉 | 滑出;`hostEvents.emit('drawer.open'/'drawer.close')`,单占用(§2.2) |
@@ -60,7 +60,7 @@ UI 插件把 `.tsx` 组件（ada_tsx 真 TSX，`ui.apiVersion: 2`）放进桌面
 
 ```tsx
 <Modal open={state.open} onChange={(open) => { state.open = open }}
-  style={{ width: 560, padding: 0, borderRadius: 12, background: theme().elevated }}>
+  style={{ width: 560, padding: 0, borderRadius: 6, background: theme().elevated }}>
   <Column style={{ gap: 0 }}>
     <Row style={{ height: 48, padding: "0,16" }}>
       <Text style={{ fontSize: 14, fontWeight: 600 }}>我的面板</Text>
@@ -94,7 +94,9 @@ UI 插件把 `.tsx` 组件（ada_tsx 真 TSX，`ui.apiVersion: 2`）放进桌面
 5. 与 `dialog.layer` 的分工:模态是「盖住一切、必须先处理」,整页/抽屉是「换一块区域、随时可返回」。
 
 宿主从「插件」面板里点图标进入插件时也是这套协议:`page.main` → open page,
-`drawer.right` → open drawer,**弹窗类插件**(只声明 `dialog.layer`)由宿主发 `open` 事件。
+`drawer.right` → open drawer,**弹窗类插件**(只声明 `dialog.layer`、无
+page/window/drawer)由宿主统一发 `plugin.<id>.open` 事件,组件收到后打开
+自己的 `<Modal>`(无内容可开时应 toast 明示,不要让点击无反应)。
 
 ### 2.3 右侧信息栏(`panel.right`)与消息区浮动卡(`chat.overlay.top_right`)
 
@@ -113,8 +115,10 @@ UI 插件把 `.tsx` 组件（ada_tsx 真 TSX，`ui.apiVersion: 2`）放进桌面
   按上表选,不是槽位一刀切。
 
 `chat.overlay.top_right` 的卡浮在消息区右上角,不占布局、不挤动消息与输入框,
-也不在右侧能力栏里(能力栏默认收起时它仍显示)。任务面板 `todo-panel` 使用这个槽位,
-宿主给的浮列宽 288；它是 ambient 卡,没有计划时整卡不渲染。
+也不在右侧能力栏里(能力栏默认收起时它仍显示)。任务面板 `todo-panel`、回顾
+`review-panel` 与第三方 ambient 卡同列按 `order` 绘制,宿主浮列宽 360(窄窗
+收窄);ambient 卡没有内容时整卡不渲染。唯一例外是内置宠物 `pet-buddy` 的
+主窗卡随轮次详情状态卡段展示(桌面宠物独立窗常驻),第三方不要照它预期落点。
 
 ### 2.4 输入区指令(`command`)
 

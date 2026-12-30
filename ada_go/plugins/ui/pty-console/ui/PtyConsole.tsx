@@ -63,6 +63,7 @@ export default function PtyConsole(props: any) {
   let pendingTransfer = null // {kind: 'download'|'upload', ...}
   let pendingPasteText = ''
   let lastAppliedCols = 0
+  let ensuring = false // ensureStarted 并发去重:挂载与 open 事件各调一次
   let lastAppliedRows = 0
 
   function errorText(e) {
@@ -223,16 +224,23 @@ export default function PtyConsole(props: any) {
     applySize(false)
   }
 
-  function ensureStarted() {
+  // ensureStarted 等会话列表真正回来再决定建不建:宿主保留的
+  // 会话还在时重开窗口不能凭空多建空会话;列表读取失败也不建
+  // (宁可明示错误,不拿空会话掩盖)。挂载与 open 事件并发调用
+  // 只跑一轮。
+  async function ensureStarted() {
+    if (ensuring) return
+    ensuring = true
     state.error = ''
     try {
-      listSessions()
-      // 首次打开时按当前工作区建一个会话；只有列表真正为空才建。
-      if (state.sessions.length === 0) newSession('')
+      await listSessions()
+      if (state.sessions.length === 0) await newSession('')
       applySize(true)
     } catch (e) {
       state.error = errorText(e)
       state.loaded = true
+    } finally {
+      ensuring = false
     }
   }
 
@@ -771,7 +779,7 @@ export default function PtyConsole(props: any) {
     histIdx = -1
   }
 
-  function sendText(line) {
+  async function sendText(line) {
     const term = terms[state.current]
     let payload = line
     if (line.includes('\n')) {
@@ -782,13 +790,17 @@ export default function PtyConsole(props: any) {
     } else {
       payload = line + '\r'
     }
-    if (writeRaw(payload)) {
+    // writeRaw 是 async:必须 await 判成败,Promise 恒真会把失败
+    // 也当成功进历史、清草稿。
+    if (await writeRaw(payload)) {
       pushHistory(line.split('\n')[0])
       partialLine = false
+      return true
     }
+    return false
   }
 
-  function send() {
+  async function send() {
     if (state.current === 0) return
     const line = state.draft
     if (line.includes('\n')) {
@@ -797,16 +809,17 @@ export default function PtyConsole(props: any) {
       state.confirmPaste = true
       return
     }
-    state.draft = ''
-    sendText(line)
+    // 发送成功才清草稿:失败时命令还留在输入框可改可重试;
+    // 等待期间用户已改草稿则不覆盖新内容。
+    if (await sendText(line) && state.draft === line) state.draft = ''
   }
 
-  function pasteConfirmed(e) {
+  async function pasteConfirmed(e) {
     state.confirmPaste = false
     if (!e || e.index !== 1) return
-    state.draft = ''
-    sendText(pendingPasteText)
+    const text = pendingPasteText
     pendingPasteText = ''
+    if (await sendText(text) && state.draft === text) state.draft = ''
   }
 
   function pasteLineCount() {
@@ -815,10 +828,10 @@ export default function PtyConsole(props: any) {
 
   // Tab 芯片：把当前草稿 + Tab 发给 shell 做补全，shell 里留半行；
   // 之后在输入框续写并发送，只补后半段 + 回车。
-  function chipTab() {
+  async function chipTab() {
     const line = state.draft
-    if (writeRaw(line + '\t')) {
-      state.draft = ''
+    if (await writeRaw(line + '\t')) {
+      if (state.draft === line) state.draft = ''
       partialLine = true
     }
   }
@@ -858,8 +871,8 @@ export default function PtyConsole(props: any) {
     L: '\x0c', D: '\x04', W: '\x17', R: '\x12', Z: '\x1a',
   }
 
-  function chipCtrl(letter) {
-    if (writeRaw(CTRL[letter] || '')) {
+  async function chipCtrl(letter) {
+    if (await writeRaw(CTRL[letter] || '')) {
       if (letter === 'C' || letter === 'U') {
         partialLine = false
         if (letter === 'C') state.draft = ''

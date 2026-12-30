@@ -9,8 +9,8 @@ package ui
 //   - 图标栅格比列表更省纵向空间,一屏能放下十几个插件。
 //
 // 进入规则见 enterPlugin:有 page.main 的开整页,有 drawer.right 的开右侧抽屉,
-// 两者都没有的插件是「在对话里按需出现」的(待办 / 用量 / 回顾…),
-// 点它打开插件列表并高亮那一行——槽位、能力与启停开关都在那里。
+// 只声明 dialog.layer 的发 open 事件让它自绘弹窗;其余是「在对话里
+// 按需出现」的(待办 / 用量 / 回顾…),点它打开插件列表并高亮那一行。
 
 import (
 	"sort"
@@ -92,9 +92,10 @@ func (u *UI) hasContribution(p plugins.PluginInfo, slot string) bool {
 // enterPlugin 从抽屉进入一个插件。
 //
 // 四种形态各有落点:整页(page.main,如 MCP 客户端、定时任务)→ 接管主区;
-// 抽屉 → 右侧滑出;面板自绘在 dialog.layer 上的(消息总线)→ 发 open
-// 事件让它自己弹;其余是「随对话出现」的(待办、用量、任务卡片…),没有可打开的
-// 一页,于是进插件列表并高亮那一行——那里的槽位与能力说明了它到底在哪儿出现。
+// 抽屉 → 右侧滑出;只声明 dialog.layer 的弹窗类插件(消息总线、
+// 提问、第三方自绘模态)→ 统一发 open 事件让它自己弹,与作者文档
+// 契约一致,不再只认硬编码名单;其余是「随对话出现」的(待办、
+// 用量、任务卡片…),没有可打开的一页,于是进插件列表并高亮那一行。
 func (u *UI) enterPlugin(c *hostui.Context, p plugins.PluginInfo) {
 	if u.Plugins == nil {
 		return
@@ -129,7 +130,7 @@ func (u *UI) enterPlugin(c *hostui.Context, p plugins.PluginInfo) {
 			})
 			return
 		}
-	case u.Plugins.OpenableByEvent(p.ID):
+	case u.hasContribution(p, plugins.SlotDialogLayer):
 		u.pluginTrayUp = false
 		if err := u.Plugins.Open(p.ID); err != nil {
 			hostui.ShowToast(c, hostui.ToastProps{
