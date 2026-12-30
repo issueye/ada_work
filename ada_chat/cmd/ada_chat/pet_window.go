@@ -151,6 +151,9 @@ func (a *trayApp) hideDesktopPet() {
 	}
 	a.pluginWinMu.Lock()
 	w := a.petWin
+	// 隐藏即重置展开态:组件侧 onHide 同步收起,再启用时窗口
+	// 按收起尺寸显示,不出现 660×480 透明窗装一枚药丸。
+	a.petExpanded = false
 	a.pluginWinMu.Unlock()
 	if w == nil || w.IsDestroyed() {
 		return

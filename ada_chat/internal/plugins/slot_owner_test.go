@@ -22,6 +22,14 @@ func ownerHost(t *testing.T) *Host {
 		t.Fatalf("创建宿主: %v", err)
 	}
 	t.Cleanup(h.Stop)
+	// owner 校验只认真声明槽位的已装载插件:登记 alpha/beta
+	// 的 page+drawer 视图(不跑组件,只占槽位表)。
+	for _, id := range []string{"alpha", "beta"} {
+		h.tsxPlugins[id] = &tsxPlugin{id: id, slots: []tsxSlot{
+			{view: SlotView{ID: "slot:page.main:" + id + ":0", Slot: SlotPageMain, Plugin: id, Component: "Page"}},
+			{view: SlotView{ID: "slot:drawer.right:" + id + ":1", Slot: SlotDrawerRight, Plugin: id, Component: "Drawer"}},
+		}}
+	}
 	return h
 }
 
@@ -146,4 +154,53 @@ func TestOwnerNoRace(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// 未声明槽位/未装载者发 page.open 不得成为 owner(空白页/占用残留)。
+func TestOwnerRejectsUndeclared(t *testing.T) {
+	h := ownerHost(t)
+	h.onPluginEvent("ghost", EventPageOpen, nil)
+	if got := h.PageOwner(); got != "" {
+		t.Fatalf("未装载者不应占用整页,得到 %q", got)
+	}
+	h.onPluginEvent("ghost", EventDrawerOpen, nil)
+	if got := h.DrawerOwner(); got != "" {
+		t.Fatalf("未装载者不应打开抽屉,得到 %q", got)
+	}
+}
+
+// drawer 绘制只认 drawerOwner:page 被 A 占、drawer 被 B 占时
+// 抽屉只画 B;无人占抽屉时不画任何 drawer 视图(不堆叠)。
+func TestDrawerDrawViewsFilterByDrawerOwner(t *testing.T) {
+	h := ownerHost(t)
+	if views := h.slotDrawViews(SlotDrawerRight); len(views) != 0 {
+		t.Fatalf("无人占抽屉时不应画视图,得到 %d", len(views))
+	}
+	h.onPluginEvent("alpha", EventPageOpen, nil)
+	h.onPluginEvent("beta", EventDrawerOpen, nil)
+	views := h.slotDrawViews(SlotDrawerRight)
+	if len(views) != 1 || views[0].Plugin != "beta" {
+		t.Fatalf("抽屉应只画 beta,得到 %+v", views)
+	}
+	page := h.slotDrawViews(SlotPageMain)
+	if len(page) != 1 || page[0].Plugin != "alpha" {
+		t.Fatalf("整页应只画 alpha,得到 %+v", page)
+	}
+}
+
+// owner 视图消失(单槽位停用/卸载竞态)时 Reconcile 收回残留,
+// 别的插件随后能进入。
+func TestReconcileSlotOwnersHealsStale(t *testing.T) {
+	h := ownerHost(t)
+	h.onPluginEvent("alpha", EventPageOpen, nil)
+	h.onPluginEvent("alpha", EventDrawerOpen, nil)
+	delete(h.tsxPlugins, "alpha")
+	h.ReconcileSlotOwners()
+	if h.PageOwner() != "" || h.DrawerOwner() != "" {
+		t.Fatalf("残留 owner 应被收回,page=%q drawer=%q", h.PageOwner(), h.DrawerOwner())
+	}
+	h.onPluginEvent("beta", EventPageOpen, nil)
+	if got := h.PageOwner(); got != "beta" {
+		t.Fatalf("收回后 beta 应能占用,得到 %q", got)
+	}
 }

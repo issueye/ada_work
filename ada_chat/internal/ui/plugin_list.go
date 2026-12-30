@@ -112,7 +112,12 @@ func (u *UI) openPluginList() {
 // 插件走这里。它没有可打开的一页,详情就是「它在哪出现、有哪些能力、能不能停」。
 func (u *UI) openPluginDetail(id string) {
 	u.openPluginList()
+	// 跳详情重置等级筛选与搜索:目标行不被筛选排除看不见;
+	// 滚动揭示由列表桥按 TrayFocus 待定位一帧后 Reveal。
+	u.pluginLevelFilter = levelFilterAll
+	u.pluginListQuery = ""
 	u.pluginTrayFocus = id
+	u.pluginListReveal = id
 }
 
 // closePluginList 返回对话。
@@ -148,6 +153,9 @@ func (u *UI) pluginRows() (rows []pluginRow, bot *app.Bot, botKnown bool) {
 			r.Source |= SourceDesktop
 			if r.Name == "" {
 				r.Name = p.Name
+			}
+			if r.Description == "" {
+				r.Description = p.Description
 			}
 			if r.Version == "" {
 				r.Version = p.Version
@@ -397,6 +405,18 @@ func (u *UI) togglePluginSlot(c *hostui.Context, r pluginRow, slot string) {
 	}
 	if changed {
 		if u.Plugins != nil {
+			// 停用去向:正占整页/抽屉的槽位停用时同步收回
+			// owner(发 close),不留空白页/空抽屉挡别人;
+			// 独立窗口槽位停用时关窗,不留空窗。
+			if enabled && slot == plugins.SlotPageMain && u.Plugins.PageOwner() == r.ID {
+				u.Plugins.ClosePage()
+			}
+			if enabled && slot == plugins.SlotDrawerRight && u.Plugins.DrawerOwner() == r.ID {
+				u.Plugins.CloseDrawer()
+			}
+			if enabled && slot == plugins.SlotWindowMain && u.closePluginWindow != nil {
+				u.closePluginWindow(r.ID)
+			}
 			u.Plugins.SyncPetWindow()
 		}
 		c.Invalidate()
@@ -452,6 +472,11 @@ func (u *UI) togglePlugin(c *hostui.Context, r pluginRow) {
 	}
 	if u.Plugins != nil {
 		u.Plugins.SyncPetWindow()
+	}
+	if !enable && u.closePluginWindow != nil {
+		// 整体停用:独立窗口一并关掉(整页/抽屉 owner 由
+		// Unload 收回),不留空窗。
+		u.closePluginWindow(r.ID)
 	}
 	c.Invalidate()
 }

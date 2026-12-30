@@ -348,7 +348,7 @@ export default function RpcLink(props: any) {
               <Text class="text-[13px] font-semibold text-fg pt-0 px-0 pb-2">连接方式</Text>
               <Divider class="text-divider" />
             </Column>
-            <Segmented disabled={!state.loaded || state.busy} options="局域网直连,中继连接" value={state.tab} onChange={(v) => { state.tab = v }} />
+            <Segmented label="连接方式" tooltip="连接方式：局域网直连或中继连接" disabled={!state.loaded || state.busy} options="局域网直连,中继连接" value={state.tab} onChange={(v) => { state.tab = v }} />
             <Show when={state.tab === '局域网直连'}>
               <Column class="gap-1.5">
               <Text class="text-[13px] font-semibold text-fg">监听地址</Text>

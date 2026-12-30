@@ -29,8 +29,11 @@ func openPluginTray(t *testing.T, tt *hostui.Tester) {
 func openPluginFromTray(t *testing.T, tt *hostui.Tester, name string) {
 	t.Helper()
 	openPluginTray(t, tt)
+	// 可直达念「打开插件 X」,随对话类念「查看插件 X 详情」。
 	if err := tt.Click("打开插件 " + name); err != nil {
-		t.Fatalf("点插件图标 %q 失败: %v", name, err)
+		if err := tt.Click("查看插件 " + name + " 详情"); err != nil {
+			t.Fatalf("点插件图标 %q 失败: %v", name, err)
+		}
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
@@ -57,8 +60,8 @@ func TestPluginTrayShowsPluginsAsIcons(t *testing.T) {
 	openPluginTray(t, tt)
 	// 内置插件按名字出现在栅格里(名字来自 plugin.json 的 name)。
 	// 内置技术 slug 在界面显示为可读的中文用途名，原始 ID 保留在列表次行。
-	for _, name := range []string{"MCP 服务", "定时任务", "任务面板", "消息总线"} {
-		if _, ok := tt.Find("打开插件 " + name); !ok {
+	for _, name := range []string{"打开插件 MCP 服务器", "打开插件 定时任务", "查看插件 任务面板 详情", "打开插件 消息总线"} {
+		if _, ok := tt.Find(name); !ok {
 			t.Fatalf("插件面板里缺少 %q 的图标\n文本: %v", name, tt.Texts())
 		}
 	}
@@ -71,7 +74,7 @@ func TestPluginTrayShowsPluginsAsIcons(t *testing.T) {
 	tt.Key(0, mygoui.KeyEscape)
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("打开插件 MCP 服务"); ok {
+	if _, ok := tt.Find("打开插件 MCP 服务器"); ok {
 		t.Fatalf("按 Esc 后插件面板应关闭\n文本: %v", tt.Texts())
 	}
 }
@@ -81,7 +84,7 @@ func TestPluginTrayShowsPluginsAsIcons(t *testing.T) {
 func TestPluginTrayOpensPagePlugin(t *testing.T) {
 	_, tt := trayApp(t)
 
-	openPluginFromTray(t, tt, "MCP 服务")
+	openPluginFromTray(t, tt, "MCP 服务器")
 	waitText(t, tt, "新增服务器")
 	if !tt.HasText("返回对话") || hasSendButton(tt) {
 		t.Fatalf("mcp-client 应打开为主区整页: %v", tt.Texts())
@@ -114,8 +117,8 @@ func TestPluginTrayGroupsByCategory(t *testing.T) {
 	assist, _ := tt.Find("对话与任务")
 	automation, _ := tt.Find("集成与自动化")
 	diagnostics, _ := tt.Find("运行与诊断")
-	todo, okTodo := tt.Find("打开插件 任务面板")
-	mcp, okMCP := tt.Find("打开插件 MCP 服务")
+	todo, okTodo := tt.Find("查看插件 任务面板 详情")
+	mcp, okMCP := tt.Find("打开插件 MCP 服务器")
 	bus, okBus := tt.Find("打开插件 消息总线")
 	if !okTodo || !okMCP || !okBus {
 		t.Fatalf("分类里的插件入口缺失: todo=%v mcp=%v bus=%v", okTodo, okMCP, okBus)

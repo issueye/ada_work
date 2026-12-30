@@ -7,6 +7,8 @@ package plugins
 
 import (
 	"os"
+
+	"github.com/issueye/ada_plugin"
 	"strings"
 	"testing"
 )
@@ -46,6 +48,19 @@ func TestContribHostServicesDocumented(t *testing.T) {
 	for _, svc := range contribHostServices {
 		if !strings.Contains(doc, "`"+svc+"`") {
 			t.Errorf("贡献服务 %q 未出现在技能 ui-plugin.md,请补服务表与 §3.3/§3.4", svc)
+		}
+	}
+}
+
+// check 槽位门禁全集(ada_plugin.KnownSlots)与宿主注册表同源:
+// 两边任一增删槽位而另一边没跟,此测试先红。
+func TestKnownSlotsMatchRegistered(t *testing.T) {
+	if len(ada_plugin.KnownSlots) != len(registeredSlots) {
+		t.Fatalf("KnownSlots %d 个 vs registeredSlots %d 个", len(ada_plugin.KnownSlots), len(registeredSlots))
+	}
+	for _, slot := range registeredSlots {
+		if !ada_plugin.IsKnownSlot(slot) {
+			t.Errorf("宿主槽位 %q 不在 ada_plugin.KnownSlots(check 会误拦)", slot)
 		}
 	}
 }

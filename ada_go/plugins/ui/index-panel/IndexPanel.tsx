@@ -560,7 +560,7 @@ export default function IndexPanel(props: any) {
 
                 </Text>
               </Column>
-              <Switch disabled={!state.loaded || state.modelBusy} checked={state.modelEnabled} onChange={(v) => { state.modelEnabled = v }} />
+              <Switch label="语义索引模型" tooltip="语义索引模型开关" disabled={!state.loaded || state.modelBusy} checked={state.modelEnabled} onChange={(v) => { state.modelEnabled = v }} />
             </Row>
             <Show when={state.model.label}>
               <Text class="text-[12px] text-tertiary">
@@ -738,7 +738,7 @@ export default function IndexPanel(props: any) {
               )}
             </For>
             <Text class="text-[13px] font-semibold text-fg">模式</Text>
-            <Segmented disabled={!state.loaded || state.searching} options="hybrid,bm25,vector" value={state.mode} onChange={(v) => { state.mode = v }} />
+            <Segmented label="试搜模式" tooltip="试搜模式：hybrid 混合 / bm25 关键词 / vector 语义" disabled={!state.loaded || state.searching} options="hybrid,bm25,vector" value={state.mode} onChange={(v) => { state.mode = v }} />
             <Row class="gap-2 items-center flex-wrap">
               <TextInput label="搜索关键词或符号" placeholder="输入关键词或符号,如 search_code" disabled={!state.loaded || state.searching} value={state.query} onChange={(v) => { state.query = v }} onSubmit={search} class="grow basis-[200px] min-w-0" />
               <PrimaryButton disabled={!state.loaded || state.searching} onClick={search}>{state.searching ? '搜索中…' : '试搜'}</PrimaryButton>

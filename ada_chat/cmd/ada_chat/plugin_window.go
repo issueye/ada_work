@@ -8,6 +8,20 @@ import (
 	"ada_chat/internal/ui"
 )
 
+// closePluginWindow 关闭某插件的独立窗口(停用插件/槽位时):
+// 不留空态文案的空窗;OnClosed 回调负责登记清理与通知插件。
+func (a *trayApp) closePluginWindow(owner string) {
+	if a == nil || owner == "" {
+		return
+	}
+	a.pluginWinMu.Lock()
+	w := a.pluginWins[owner]
+	a.pluginWinMu.Unlock()
+	if w != nil && !w.IsDestroyed() {
+		w.Close()
+	}
+}
+
 // invalidatePluginWindows 在插件树/状态更新后请求所有仍存活的独立插件窗口
 // 重绘一帧。它只做线程安全的 Invalidate，不把主窗口的 Update 闭包搬到这里
 // （Update 闭包属于主视图状态，不能执行多次）。

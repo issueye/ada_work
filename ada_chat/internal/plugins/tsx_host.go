@@ -434,7 +434,7 @@ func (tp *tsxPlugin) info() PluginInfo {
 		comps = append(comps, m.UI.Components...)
 	}
 	return PluginInfo{
-		ID: m.ID, Name: m.Name, Version: m.Version, Entry: m.UIEntry(),
+		ID: m.ID, Name: m.Name, Description: m.Description, Version: m.Version, Entry: m.UIEntry(),
 		Components: comps, Capabilities: m.UICapabilities(), Slots: slots,
 		Trust: tp.trust, Signed: tp.signed,
 	}
@@ -452,7 +452,7 @@ func (h *Host) emitTo(id, event string, payload any) error {
 	h.tsxMu.Lock()
 	tp := h.tsxPlugins[id]
 	h.tsxMu.Unlock()
-	if tp == nil {
+	if tp == nil || tp.app == nil {
 		return fmt.Errorf("插件 %s 未装载", id)
 	}
 	tp.app.Emit("plugin."+id+"."+event, payload)
@@ -470,7 +470,9 @@ func (h *Host) unloadTSX(id string) bool {
 	if !ok {
 		return false
 	}
-	tp.app.Close()
+	if tp.app != nil {
+		tp.app.Close()
+	}
 	return true
 }
 
@@ -481,7 +483,9 @@ func (h *Host) stopTSX() {
 	h.tsxPlugins = map[string]*tsxPlugin{}
 	h.tsxMu.Unlock()
 	for _, tp := range plugins {
-		tp.app.Close()
+		if tp.app != nil {
+			tp.app.Close()
+		}
 	}
 }
 

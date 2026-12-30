@@ -32,7 +32,9 @@ func (u *UI) pluginPageOwner() string {
 		return ""
 	}
 	owner := u.Plugins.PageOwner()
-	if owner == "" || !u.hasPluginSlot(plugins.SlotPageMain) {
+	// 查 owner 本人视图:owner 槽位被停用而别的插件还有 page.main
+	// 时不能路由进空白整页(ReconcileSlotOwners 会清残留)。
+	if owner == "" || !u.Plugins.SlotOwnerPresent(plugins.SlotPageMain, owner) {
 		return ""
 	}
 	return owner
@@ -71,9 +73,7 @@ func (u *UI) pluginPageIdentity(owner string) (string, *ui.SVG) {
 			if p.ID != owner {
 				continue
 			}
-			if p.Name != "" {
-				name = p.Name
-			}
+			name = pluginDisplayName(p.ID, p.Name)
 			title = name
 			for _, s := range p.Slots {
 				if s.Slot == plugins.SlotPageMain && s.Title != "" {

@@ -50,6 +50,9 @@ export default function PetDesktop(props: any) {
     try {
       await host.dispatch("host.window.setPetPanel", { open: open })
     } catch (e) {
+      // 尺寸切换失败回滚展开态:面板与窗口尺寸不脱节
+      // (展开失败不被小窗裁、收起失败不留大透明窗)。
+      state.open = !open
       state.error = core.errorText(e)
     }
   }
@@ -89,6 +92,9 @@ export default function PetDesktop(props: any) {
   // 宠物窗口隐藏（如 window.pet 槽位停用）时宿主发 window.close：停表，避免后台空转。
   function onHide() {
     core.stopPolling()
+    // 停用/隐藏后展开态归零:宿主同步把窗口尺寸重置为收起,
+    // 再启用时药丸与窗口一致,不出现大透明窗装小药丸。
+    state.open = false
   }
 
   onEvent("plugin.pet-buddy.open", onShow)

@@ -163,7 +163,14 @@ func (u *UI) pluginModalGate(priority int, grant func()) (cancel, release func()
 	u.pluginModalSeq++
 	id := "plugin-modal-" + strconv.Itoa(u.pluginModalSeq)
 	coord := u.modalCoord()
-	coord.Request(id, hostui.ModalPriority(priority), grant)
+	if !coord.Request(id, hostui.ModalPriority(priority), grant) && u.hostCtx != nil {
+		// 排队中的插件弹窗给明示,不让用户以为点了没反应;
+		// 当前弹窗关闭后自动打开。
+		hostui.ShowToast(u.hostCtx, hostui.ToastProps{
+			Title: "插件弹窗排队中", Description: "当前弹窗关闭后自动打开。",
+			Type: hostui.ToastInfo,
+		})
+	}
 	return func() { coord.Cancel(id) },
 		func() { coord.Release(id) }
 }

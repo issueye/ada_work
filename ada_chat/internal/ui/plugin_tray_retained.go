@@ -24,6 +24,9 @@ import (
 
 type trayTileSnap struct {
 	ID, Name, Tooltip string
+	// Action 是无障碍名动词:可直达「打开插件 X」,随对话类
+	// 实际落点是列表详情,念「查看插件 X 详情」名实一致。
+	Action string
 }
 
 type trayGroupSnap struct {
@@ -87,9 +90,13 @@ func (u *UI) pluginTraySnapshotOf(winW float32) *pluginTraySnapshot {
 	for _, group := range groupTrayPlugins(list) {
 		g := trayGroupSnap{Label: group.Category.Label}
 		for _, p := range group.Plugins {
+			action := "打开插件 "
+			if !u.pluginEnterable(p) {
+				action = "查看插件 "
+			}
 			g.Tiles = append(g.Tiles, trayTileSnap{
 				ID: p.ID, Name: pluginDisplayName(p.ID, p.Name),
-				Tooltip: u.trayTooltip(p),
+				Tooltip: u.trayTooltip(p), Action: action,
 			})
 		}
 		snap.Groups = append(snap.Groups, g)
@@ -98,7 +105,7 @@ func (u *UI) pluginTraySnapshotOf(winW float32) *pluginTraySnapshot {
 	if u.Plugins != nil {
 		snap.CustomIDs = u.Plugins.SlotViewIDs(plugin.SlotSidebarItem)
 		snap.DrawerOwner = u.Plugins.DrawerOwner()
-		if snap.DrawerOwner != "" && u.hasPluginSlot(plugins.SlotDrawerRight) {
+		if snap.DrawerOwner != "" && u.Plugins.SlotOwnerPresent(plugins.SlotDrawerRight, snap.DrawerOwner) {
 			title, _ := u.pluginPageIdentity(snap.DrawerOwner)
 			snap.DrawerTitle = title
 			snap.DrawerIDs = u.Plugins.SlotViewIDs(plugins.SlotDrawerRight)
@@ -114,9 +121,23 @@ func (u *UI) pluginTraySnapshotOf(winW float32) *pluginTraySnapshot {
 func (u *UI) pluginTray(c *hostui.Context, tk *theme.Tokens) {
 	br := u.pluginTrayBridge()
 	br.hostCtx = c
-	if u.pluginTrayUp && c.Shortcut(0, ui.KeyEscape) {
+	// Esc 优先级:启动器抽屉 > 右侧插件抽屉 > 插件整页/插件
+	// 列表返回对话;任一弹窗已放行时 Esc 归弹窗,不在此消费。
+	modalGranted := u.modalCoordinator != nil && u.modalCoordinator.Active() != ""
+	switch {
+	case u.pluginTrayUp && c.Shortcut(0, ui.KeyEscape):
 		u.pluginTrayUp = false
 		c.Invalidate()
+	case !modalGranted && u.Plugins != nil && u.Plugins.DrawerOwner() != "" && c.Shortcut(0, ui.KeyEscape):
+		u.Plugins.CloseDrawer()
+		c.Invalidate()
+	case !u.overlayOpen() && c.Shortcut(0, ui.KeyEscape):
+		if u.pluginListPage {
+			u.closePluginList(c)
+		} else if u.Plugins != nil && u.pluginPageOwner() != "" {
+			u.Plugins.ClosePage()
+			c.Invalidate()
+		}
 	}
 	winW, _ := c.Size()
 	br.Push(u.pluginTraySnapshotOf(winW), tk)
@@ -250,7 +271,12 @@ func (br *pluginTrayBridge) trayGrid(u *UI) {
 					ui.For(func() []trayTileSnap { return g.Tiles },
 						func(tile trayTileSnap) string { return tile.ID },
 						func(tile trayTileSnap) {
-							rkit.FocusRing(ui.ButtonBase()).Label("打开插件 "+tile.Name).
+							rkit.FocusRing(ui.ButtonBase()).Label(tile.Action+tile.Name+func() string {
+								if tile.Action == "查看插件 " {
+									return " 详情"
+								}
+								return ""
+							}()).
 								Tooltip(tile.Tooltip).
 								OnClick(func() {
 									for _, p := range u.trayPlugins() {

@@ -47,6 +47,9 @@ type UI struct {
 	// openPluginWindow 由桌面宿主注入：主窗口点 window.main 插件时创建/聚焦
 	// 它的独立原生窗口。nil 时（测试/嵌入）明确提示窗口不可用。
 	openPluginWindow func(pluginID string) bool
+	// closePluginWindow 由桌面宿主注入:停用 window.main 插件/槽位
+	// 时关闭其独立窗口,不留空态文案的空窗。
+	closePluginWindow func(pluginID string)
 	// settingsWindowHooks 由桌面宿主注入：保存成功时刷新主窗口提示/重绘。
 	// 为 nil 时沿用旧的内嵌整页行为（测试与无独立窗口环境）。
 	openSettingsWindow func()
@@ -517,7 +520,11 @@ type UI struct {
 	// pluginLevelFilter 是插件列表页的等级筛选(全部/内置/全局/编排/
 	// 项目/机器人/未知);pluginLevelCache 是四层目录扫描结果缓存,
 	// 打开列表页时失效,避免每帧读盘(见 plugin_levels.go)。
-	pluginLevelFilter   pluginLevelFilter
+	pluginLevelFilter pluginLevelFilter
+	// pluginListQuery 是插件列表名称/id/说明搜索词;
+	// pluginListReveal 是跳详情待滚动揭示的行 id(揭示后清)。
+	pluginListQuery     string
+	pluginListReveal    string
 	pluginLevelCache    map[string]pluginLevel
 	pluginLevelCacheKey string
 	// pluginMisplacedCache 是误放落点诊断缓存(见 plugin_misplaced.go),
@@ -749,6 +756,11 @@ func (u *UI) frame(c *hostui.Context) {
 		u.Plugins.SyncAsk()
 	}
 	u.titleBar(c)
+	if u.Plugins != nil {
+		// owner 自愈:单槽位停用/卸载竞态留下的 page/drawer
+		// owner 残留在此收回,不进空白页、不挡别人进入。
+		u.Plugins.ReconcileSlotOwners()
+	}
 	route := u.mainRoutePush(c, tk)
 	u.setRoute(route)
 	if u.capsUp && u.capsAvailable() {

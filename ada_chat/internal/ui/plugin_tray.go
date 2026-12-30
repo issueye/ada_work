@@ -16,8 +16,9 @@ import (
 	"sort"
 	"strings"
 
-	"ada_chat/internal/hostui"
+	"github.com/issueye/ada_t/plugin"
 
+	"ada_chat/internal/hostui"
 	"ada_chat/internal/plugins"
 )
 
@@ -48,8 +49,8 @@ func (u *UI) trayTooltip(p plugins.PluginInfo) string {
 		parts = append(parts, "v"+p.Version)
 	}
 	parts = append(parts, u.pluginForm(p))
-	if slots := slotText(p.Slots); slots != "" {
-		parts = append(parts, "槽位 "+slots)
+	if slots := slotHumanText(p.Slots); slots != "" {
+		parts = append(parts, slots)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -65,6 +66,8 @@ func (u *UI) pluginForm(p plugins.PluginInfo) string {
 		return "抽屉"
 	case u.hasContribution(p, plugins.SlotDialogLayer):
 		return "弹窗"
+	case u.hasContribution(p, plugins.SlotWindowPet):
+		return "桌面宠物"
 	default:
 		return "随对话"
 	}
@@ -89,6 +92,31 @@ func (u *UI) hasContribution(p plugins.PluginInfo, slot string) bool {
 	return u.App == nil || u.App.PluginSlotEnabled(p.ID, slot)
 }
 
+// pluginEnterable 报告插件是否有可直达的落点(整页/独立窗口/
+// 抽屉/弹窗);随对话类只有列表详情。抽屉磁贴无障碍名、列表
+// 「打开」按钮与指令面板入口共用这一判定,文案与落点一致。
+func (u *UI) pluginEnterable(p plugins.PluginInfo) bool {
+	return u.hasContribution(p, plugins.SlotPageMain) ||
+		u.hasContribution(p, plugins.SlotWindowMain) ||
+		u.hasContribution(p, plugins.SlotDrawerRight) ||
+		u.hasContribution(p, plugins.SlotDialogLayer)
+}
+
+// slotHumanText 把槽位贡献压成人话落点一行(去重),供 tooltip。
+func slotHumanText(slots []plugin.Contribution) string {
+	seen := map[string]bool{}
+	var parts []string
+	for _, s := range slots {
+		name := slotHumanName(s.Slot)
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		parts = append(parts, name)
+	}
+	return strings.Join(parts, " · ")
+}
+
 // enterPlugin 从抽屉进入一个插件。
 //
 // 四种形态各有落点:整页(page.main,如 MCP 客户端、定时任务)→ 接管主区;
@@ -105,7 +133,7 @@ func (u *UI) enterPlugin(c *hostui.Context, p plugins.PluginInfo) {
 		u.pluginTrayUp = false
 		if !u.Plugins.OpenPage(p.ID) {
 			hostui.ShowToast(c, hostui.ToastProps{
-				Title: "整页已被占用", Description: "先返回到对话,再打开「" + p.Name + "」。",
+				Title: "整页已被占用", Description: "先返回到对话,再打开「" + pluginDisplayName(p.ID, p.Name) + "」。",
 				Type: hostui.ToastWarning,
 			})
 			return
@@ -116,7 +144,7 @@ func (u *UI) enterPlugin(c *hostui.Context, p plugins.PluginInfo) {
 		u.pluginTrayUp = false
 		if u.openPluginWindow == nil || !u.openPluginWindow(p.ID) {
 			hostui.ShowToast(c, hostui.ToastProps{
-				Title: "独立窗口不可用", Description: "当前环境无法打开「" + p.Name + "」的独立窗口。",
+				Title: "独立窗口不可用", Description: "当前环境无法打开「" + pluginDisplayName(p.ID, p.Name) + "」的独立窗口。",
 				Type: hostui.ToastWarning,
 			})
 			return
@@ -125,7 +153,7 @@ func (u *UI) enterPlugin(c *hostui.Context, p plugins.PluginInfo) {
 		u.pluginTrayUp = false
 		if !u.Plugins.OpenDrawer(p.ID) {
 			hostui.ShowToast(c, hostui.ToastProps{
-				Title: "抽屉已被占用", Description: "先关掉当前的抽屉,再打开「" + p.Name + "」。",
+				Title: "抽屉已被占用", Description: "先关掉当前的抽屉,再打开「" + pluginDisplayName(p.ID, p.Name) + "」。",
 				Type: hostui.ToastWarning,
 			})
 			return
@@ -134,7 +162,7 @@ func (u *UI) enterPlugin(c *hostui.Context, p plugins.PluginInfo) {
 		u.pluginTrayUp = false
 		if err := u.Plugins.Open(p.ID); err != nil {
 			hostui.ShowToast(c, hostui.ToastProps{
-				Title: "打开「" + p.Name + "」失败", Description: err.Error(), Type: hostui.ToastError,
+				Title: "打开「" + pluginDisplayName(p.ID, p.Name) + "」失败", Description: err.Error(), Type: hostui.ToastError,
 			})
 			return
 		}

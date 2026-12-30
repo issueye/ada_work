@@ -162,6 +162,24 @@ func filterPluginRows(rows []pluginRow, f pluginLevelFilter) []pluginRow {
 	return out
 }
 
+// filterPluginRowsQuery 在等级筛选之上按名称/id/说明搜索
+// (大小写不敏感,不改输入)。
+func filterPluginRowsQuery(rows []pluginRow, f pluginLevelFilter, query string) []pluginRow {
+	shown := filterPluginRows(rows, f)
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return shown
+	}
+	out := make([]pluginRow, 0, len(shown))
+	for _, r := range shown {
+		hay := strings.ToLower(r.ID + " " + r.Name + " " + pluginDisplayName(r.ID, r.Name) + " " + r.Description)
+		if strings.Contains(hay, q) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // pluginLevelDirs 是当前机器人上下文的四层外部插件目录;空串表示该层
 // 不注入(无机器人、无工作区、编排未共享插件等)。
 type pluginLevelDirs struct {

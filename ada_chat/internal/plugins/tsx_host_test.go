@@ -91,7 +91,7 @@ func writeTSXPlugin(t *testing.T, capabilities []string) string {
 		"id": "tsx-demo", "name": "TSX demo", "version": "0.1.0", "kind": "ui",
 		"caps": ["ui"],
 		"ui": {"apiVersion": 2, "dir": "ui", "entry": "Card", "components": ["Card"],
-			"slots": [{"slot": "sidebar.item", "component": "Card", "title": "TSX"}],
+			"slots": [{"slot": "sidebar.item", "component": "Card", "title": "TSX"}, {"slot": "page.main", "component": "Card", "title": "TSX 整页"}],
 			"capabilities": ` + string(capsJSON) + `, "digest": "` + digest + `"}
 	}`
 	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {

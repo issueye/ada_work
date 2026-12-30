@@ -97,6 +97,22 @@ UI 插件把 `.tsx` 组件（ada_tsx 真 TSX，`ui.apiVersion: 2`）放进桌面
 `drawer.right` → open drawer,**弹窗类插件**(只声明 `dialog.layer`、无
 page/window/drawer)由宿主统一发 `plugin.<id>.open` 事件,组件收到后打开
 自己的 `<Modal>`(无内容可开时应 toast 明示,不要让点击无反应)。
+入口不止抽屉一条:插件列表行内「打开」与输入区指令面板「打开<插件名>」
+走同一进入协议;随对话类(overlay/renderer 等无直达落点)磁贴念
+「查看详情」进列表行。命名三处统一:清单 `name`、槽位 `title` 与
+抽屉/列表展示名应是同一个用户能认的名字,`description` 写一句用途。
+
+**Esc 与停用去向**:Esc 优先级为启动器抽屉 > 右侧插件抽屉 >
+插件整页/插件列表返回对话,弹窗开着时 Esc 归弹窗。停用单个槽位或
+整体停用时,正占整页/抽屉的宿主同步收回 owner 并发 close 事件,
+`window.main` 独立窗口一并关掉,`window.pet` 隐藏且展开态归零;
+未声明/已停用槽位的插件发 `page.open`/`drawer.open` 会被宿主拒绝,
+不造空白页。`message.renderer` 多插件按 `order`+插件 id 稳定排序,
+单插件高度预算 160px,超高宿主裁剪。`ada check` 查槽位名(不在
+18 槽全集内拦截)、`window.pet` 第三方声明(专用槽,拦截)、
+page/window/drawer/command/bot.menu/settings.tab 缺 `title`(警告)、
+清单 width/height 超槽位预算(overlay 360/drawer 600/renderer 高
+160/dialog 宽 760,警告)。
 
 ### 2.3 右侧信息栏(`panel.right`)与消息区浮动卡(`chat.overlay.top_right`)
 

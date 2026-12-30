@@ -624,10 +624,10 @@ export default function ComputerUse(props: any) {
           <Button label="更多设置" tooltip="布局、预览档位与桌面操作">…</Button>
           <Column class="w-[240px] gap-2 p-2.5">
             <Text class="text-[12px] font-semibold text-fg">布局</Text>
-            <Segmented options="自动,右栏,底部页签" value={state.layout} onChange={(v) => { state.layout = v }} />
+            <Segmented label="布局" tooltip="布局：自动、右栏或底部页签" options="自动,右栏,底部页签" value={state.layout} onChange={(v) => { state.layout = v }} />
             <Text class="text-[12px] text-tertiary">自动：窗口窄于 900 时切底部页签、预览占满宽度；也可手动固定右栏或底部页签</Text>
             <Text class="text-[12px] font-semibold text-fg">预览档位</Text>
-            <Segmented options="清晰,均衡,流畅" value={state.previewTier} onChange={(v) => { state.previewTier = v }} />
+            <Segmented label="预览档位" tooltip="预览档位：清晰、均衡或流畅" options="清晰,均衡,流畅" value={state.previewTier} onChange={(v) => { state.previewTier = v }} />
             <Text class="text-[12px] text-tertiary">清晰 5fps·2560 PNG / 均衡 2fps·1600 PNG / 流畅 1fps·1024 JPEG</Text>
             <Divider class="text-divider" />
             <Button disabled={!state.statusLoaded || state.busyAction !== ''} onClick={askReset}>重置私有桌面</Button>
@@ -694,7 +694,7 @@ export default function ComputerUse(props: any) {
                 )
               </Text>
               <Text class="text-[12px] text-tertiary">步长</Text>
-              <Segmented options="1,10,50,200" value={state.padStep} onChange={(v) => { state.padStep = v }} />
+              <Segmented label="指针步长" tooltip="指针移动步长（像素）" options="1,10,50,200" value={state.padStep} onChange={(v) => { state.padStep = v }} />
               <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(-1, 0) }}>左</Button>
               <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(1, 0) }}>右</Button>
               <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(0, -1) }}>上</Button>

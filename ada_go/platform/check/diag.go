@@ -152,6 +152,14 @@ func Diagnose(m *plugin.Manifest) (problems, warnings []string) {
 		}
 	}
 
+	// ui 槽位门禁:槽位名/title/尺寸/window.pet 在 check 期判,
+	// 不等装载期整包失败或声明了永不显示。
+	if m.UI != nil {
+		slotProblems, slotWarnings := diagnoseSlots(m)
+		problems = append(problems, slotProblems...)
+		warnings = append(warnings, slotWarnings...)
+	}
+
 	// ui 作者面:旧语法/裸 import/组件缺失在 check 期就报错,
 	// 不等打包或装载。问题统一以 "UI " 开头(ada pack 按此过滤)。
 	problems = append(problems, ui.problems...)
@@ -560,4 +568,61 @@ func sortedKeys(set map[string]bool) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// diagnoseSlots 查 ui.slots 的落点契约(批4 入口语义):
+//   - 槽位名不在宿主全集(ada_plugin.KnownSlots)是问题:装载期
+//     会整包失败,check 先点名并给出全集;
+//   - window.pet 是宠物专用槽:宿主只画 pet-buddy 的组件,第三方
+//     声明永不显示还可能顶出空宠物窗,直接拦截;
+//   - page.main/window.main/drawer.right/command/bot.menu/
+//     settings.tab 缺 title 给警告:页头/窗标题/菜单行只能回落
+//     插件名或 id,用户分不清落点;
+//   - 清单 width/height 超槽位预算给警告:overlay 浮列宽 360、
+//     drawer 抽屉宽上限 600、message.renderer 单插件高预算
+//     160(宿主裁剪)、dialog 宽建议 ≤760 且须自带 max-w 约束。
+func diagnoseSlots(m *plugin.Manifest) (problems, warnings []string) {
+	for i, slot := range m.UI.Slots {
+		if !ada_plugin.IsKnownSlot(slot.Slot) {
+			problems = append(problems, fmt.Sprintf(
+				"UI slots[%d] 槽位名 %q 不在宿主注册全集内,装载期会整包失败:改用合法槽位(%s)",
+				i, slot.Slot, strings.Join(ada_plugin.KnownSlots, "/")))
+			continue
+		}
+		if slot.Slot == "window.pet" && m.ID != "pet-buddy" {
+			problems = append(problems, fmt.Sprintf(
+				"UI slots[%d] 声明 window.pet:这是桌面宠物专用槽,宿主只画内置 pet-buddy 的组件,第三方声明永不显示;常驻小卡用 chat.overlay.top_right,独立工具窗用 window.main", i))
+		}
+		switch slot.Slot {
+		case "page.main", "window.main", "drawer.right", "command", "bot.menu", "settings.tab":
+			if strings.TrimSpace(slot.Title) == "" {
+				warnings = append(warnings, fmt.Sprintf(
+					"UI slots[%d] 槽位 %s 未声明 title:宿主页头/窗标题/菜单行只能回落插件名或 id,请补一句用户能认的标题(如 \"title\": \"定时任务\")",
+					i, slot.Slot))
+			}
+		}
+		switch slot.Slot {
+		case "chat.overlay.top_right":
+			if slot.Width > 360 {
+				warnings = append(warnings, fmt.Sprintf(
+					"UI slots[%d] chat.overlay.top_right width %d 超浮列宽 360:窄窗会被裁,改 width≤360 或 w-full 自适应", i, slot.Width))
+			}
+		case "drawer.right":
+			if slot.Width > 600 {
+				warnings = append(warnings, fmt.Sprintf(
+					"UI slots[%d] drawer.right width %d 超抽屉宽上限 600:宿主抽屉壳 min 440/max 600,超出部分被裁", i, slot.Width))
+			}
+		case "message.renderer":
+			if slot.Height > 160 {
+				warnings = append(warnings, fmt.Sprintf(
+					"UI slots[%d] message.renderer height %d 超单插件高预算 160:宿主按 160 裁剪,每条消息下方只放一行级批注,大内容走 dialog.layer/page.main", i, slot.Height))
+			}
+		case "dialog.layer":
+			if slot.Width > 760 {
+				warnings = append(warnings, fmt.Sprintf(
+					"UI slots[%d] dialog.layer width %d 偏大:窄窗须自带 max-w-[94%%] 约束,否则弹窗溢出窗口", i, slot.Width))
+			}
+		}
+	}
+	return problems, warnings
 }

@@ -280,3 +280,42 @@ func TestDiagnoseClassLiterals(t *testing.T) {
 		t.Fatalf("合法语义类误报:\n%s", joined)
 	}
 }
+
+// 槽位门禁:未知槽位/window.pet 第三方拦截,缺 title/超尺寸警告。
+func TestDiagnoseSlotGate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "ui"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ui", "Card.tsx"),
+		[]byte("import { Column } from \"mygo/ui\"\nexport default function Card() { return <Column /> }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := plugin.Parse([]byte(`{
+		"id":"demo","version":"0.1.0","kind":"ui","inject":{"required":[]},
+		"ui":{"apiVersion":2,"dir":"ui","entry":"Card","components":["Card"],
+		"slots":[
+			{"slot":"page.mian","component":"Card"},
+			{"slot":"window.pet","component":"Card"},
+			{"slot":"page.main","component":"Card"},
+			{"slot":"chat.overlay.top_right","component":"Card","width":520},
+			{"slot":"message.renderer","component":"Card","height":400}
+		],"capabilities":[]}
+	}`), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems, warnings := check.Diagnose(m)
+	joinedP := strings.Join(problems, "\n")
+	for _, want := range []string{"page.mian", "不在宿主注册全集", "window.pet", "专用槽"} {
+		if !strings.Contains(joinedP, want) {
+			t.Fatalf("问题应含 %q:\n%s", want, joinedP)
+		}
+	}
+	joinedW := strings.Join(warnings, "\n")
+	for _, want := range []string{"未声明 title", "超浮列宽 360", "高预算 160"} {
+		if !strings.Contains(joinedW, want) {
+			t.Fatalf("警告应含 %q:\n%s", want, joinedW)
+		}
+	}
+}

@@ -16,7 +16,7 @@ import (
 func pluginDisplayName(id, name string) string {
 	switch id {
 	case "mcp-client":
-		return "MCP 服务"
+		return "MCP 服务器"
 	case "session-stats":
 		return "会话统计"
 	case "reasoning-budget":
@@ -40,6 +40,46 @@ func pluginDisplayName(id, name string) string {
 		return name
 	}
 	return id
+}
+
+// slotHumanName 把槽位名翻成用户能认的落点(列表槽位开关/
+// 托盘 tooltip 用);原始槽位名仍留在技术详情里供排查。
+func slotHumanName(slot string) string {
+	switch slot {
+	case "page.main":
+		return "整页"
+	case "drawer.right":
+		return "右侧抽屉"
+	case "window.main":
+		return "独立窗口"
+	case "window.pet":
+		return "桌面宠物窗"
+	case "dialog.layer":
+		return "弹窗"
+	case "chat.overlay.top_right":
+		return "对话区浮卡"
+	case "message.renderer":
+		return "消息下方批注"
+	case "sidebar.item":
+		return "侧栏入口"
+	case "composer.action":
+		return "输入框旁动作"
+	case "chat.header_action":
+		return "会话头部动作"
+	case "settings.tab":
+		return "设置页签"
+	case "command":
+		return "输入区指令"
+	case "bot.menu":
+		return "机器人菜单项"
+	case "panel.right":
+		return "右侧信息栏"
+	default:
+		if len(slot) > 15 && slot[:15] == "composer.above." {
+			return "输入框上方浮动区"
+		}
+		return slot
+	}
 }
 
 // pluginCategory 是一个展示分组。
@@ -154,6 +194,10 @@ func pluginDescription(id, detail string) string {
 		return detail
 	}
 	switch id {
+	case "mcp-client":
+		return "管理 MCP 服务器配置（命令/URL、请求头、启停与连通测试），保存后重启机器人进程生效"
+	case "schedule-helper":
+		return "按 cron 定时在本机触发机器人任务（关窗后不再触发），可立即运行、启停与删除"
 	case "reasoning-budget":
 		return "思考软预算:本轮思考超预算后后续步逐级降档并明示,不停轮、不拒绝工具"
 	case "robot-dispatch":

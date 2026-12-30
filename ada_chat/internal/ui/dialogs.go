@@ -435,7 +435,17 @@ func approvalRemaining(ap app.Approval, now time.Time) int {
 // 有几条、剩余多少秒、关闭当前弹窗后处理。无排队审批
 // (无审批或审批弹窗本身已打开)返回空。
 func (u *UI) approvalQueueBanner() string {
+	// 插件弹窗排队同样挂横幅(与审批同档提示),不静默等待。
+	pluginQueued := 0
+	for _, id := range u.modalCoord().Queued() {
+		if len(id) > 13 && id[:13] == "plugin-modal-" {
+			pluginQueued++
+		}
+	}
 	if u.App == nil || len(u.App.Approvals) == 0 {
+		if pluginQueued > 0 {
+			return fmt.Sprintf("有 %d 个插件弹窗排队中，关闭当前弹窗后打开。", pluginQueued)
+		}
 		return ""
 	}
 	if u.modalCoord().Active() == "approval" {
@@ -444,6 +454,9 @@ func (u *UI) approvalQueueBanner() string {
 	text := fmt.Sprintf("有 %d 条审批待处理，关闭当前弹窗后处理。", len(u.App.Approvals))
 	if left := approvalRemaining(u.App.Approvals[0], time.Now()); left >= 0 {
 		text += fmt.Sprintf("剩余 %d 秒，超时按拒绝处理。", left)
+	}
+	if pluginQueued > 0 {
+		text += fmt.Sprintf("另有 %d 个插件弹窗排队中。", pluginQueued)
 	}
 	return text
 }

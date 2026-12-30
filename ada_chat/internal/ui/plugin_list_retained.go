@@ -22,6 +22,7 @@ package ui
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Cyenoch/mygoicons/lucide"
 	"github.com/egoist/mygo/style"
@@ -30,6 +31,7 @@ import (
 
 	"ada_chat/internal/app"
 	"ada_chat/internal/hostui"
+	"ada_chat/internal/plugins"
 	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
@@ -47,6 +49,7 @@ type pluginListSnapshot struct {
 	BotID             int
 	BotName           string
 	Filter            pluginLevelFilter
+	Query             string
 	FilterCounts      map[pluginLevelFilter]int
 	Rows              []pluginRow
 	// TechOpen/ConsentConfirm/SlotEnabled 是宿主侧页内状态的拷贝:
@@ -73,13 +76,18 @@ type pluginListBridge struct {
 	// (toast/invalidate/机器人 id),每帧刷新,不进快照比较。
 	hostCtx *hostui.Context
 	bot     *app.Bot
+	// query 是搜索框草稿信号(与宿主 pluginListQuery 同步);
+	// rowEls 记行元素供跳详情滚动揭示。
+	query  *ui.Signal[string]
+	rowEls map[string]ui.Element
 	// rowBuilds 是 For 行函数运行次数(批 D 量化)。
 	rowBuilds int
 }
 
 func (u *UI) pluginListBridge() *pluginListBridge {
 	if u.pluginListRetained == nil {
-		u.pluginListRetained = &pluginListBridge{Bridge: rkit.NewBridge[pluginListSnapshot]()}
+		u.pluginListRetained = &pluginListBridge{Bridge: rkit.NewBridge[pluginListSnapshot](),
+			query: ui.NewSignal(""), rowEls: map[string]ui.Element{}}
 	}
 	return u.pluginListRetained
 }
@@ -94,6 +102,19 @@ func (u *UI) pluginListPageView(c *hostui.Context) {
 	br.hostCtx = c
 	br.bot = bot
 	br.Push(u.pluginListSnapshotOf(rows, bot), tk)
+	if br.query.Peek() != u.pluginListQuery {
+		br.query.Set(u.pluginListQuery)
+	}
+	// 跳详情滚动揭示:行元素已构建时 Reveal 到可视区(等一帧
+	// 布局;元素未就绪时保留待揭示,下一帧再试)。
+	if u.pluginListReveal != "" {
+		if el, ok := br.rowEls[u.pluginListReveal]; ok {
+			el.Reveal(ui.Rect{X: 0, Y: 0, W: 1, H: 1})
+			u.pluginListReveal = ""
+		} else {
+			c.After(16 * time.Millisecond)
+		}
+	}
 }
 
 // pluginListSnapshotOf 把宿主当前状态折算成快照(纯读,不改状态)。
@@ -133,6 +154,7 @@ func (u *UI) pluginListSnapshotOf(rows []pluginRow, bot *app.Bot) *pluginListSna
 		ConsentErr:     u.pluginConsentErr,
 		SidebarOpen:    u.sidebarOpen,
 		Filter:         u.pluginLevelFilter,
+		Query:          u.pluginListQuery,
 		FilterCounts:   counts,
 		Rows:           rows,
 		TechOpen:       copyBoolMap(u.pluginTechOpen),
@@ -261,9 +283,9 @@ func (br *pluginListBridge) view(u *UI) {
 				br.filterBar(u)
 				ui.Show(func() bool {
 					snap := br.Snap.Get()
-					return snap != nil && len(filterPluginRows(snap.Rows, snap.Filter)) == 0
+					return snap != nil && len(filterPluginRowsQuery(snap.Rows, snap.Filter, snap.Query)) == 0
 				}, func() {
-					ui.Text("没有符合当前等级筛选的插件。").Style(
+					ui.Text("没有符合当前筛选/搜索的插件。").Style(
 						s.FontSize(12), br.fg(func(tk *theme.Tokens) s.Color { return tk.TextTertiary }))
 				})
 				br.table(u)
@@ -499,6 +521,10 @@ func (br *pluginListBridge) filterBar(u *UI) {
 		Selected bool
 	}
 	ui.Row().Style(s.Gap(spaceSM), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		rkit.SearchInput(br.Tk, br.query, "搜索插件", "搜索名称、id 或说明…", func() {
+			u.pluginListQuery = br.query.Peek()
+			br.hostCtx.Invalidate()
+		})
 		ui.Text("等级").Style(s.FontSize(fontCaption), s.SingleLine(true),
 			br.fg(func(tk *theme.Tokens) s.Color { return tk.TextTertiary }))
 		ui.For(func() []capsule {
@@ -555,7 +581,7 @@ func (br *pluginListBridge) table(u *UI) {
 			if snap == nil {
 				return nil
 			}
-			shown := filterPluginRows(snap.Rows, snap.Filter)
+			shown := filterPluginRowsQuery(snap.Rows, snap.Filter, snap.Query)
 			var items []pluginTableItem
 			for _, group := range groupPluginRows(shown) {
 				items = append(items, pluginTableItem{
@@ -574,13 +600,20 @@ func (br *pluginListBridge) table(u *UI) {
 						detail += hd
 					}
 					item := pluginTableItem{
-						Key:        "row:" + r.ID,
-						Row:        &r,
-						Focused:    focused,
-						ShowDetail: focused || snap.TechOpen[r.ID],
-						Detail:     detail,
-						BotName:    snap.BotName,
-						HasBot:     snap.BotID != 0,
+						Key:     "row:" + r.ID,
+						Row:     &r,
+						Focused: focused,
+						// 详情展开:明确点过(TechOpen 有键)以它为准,
+						// 聚焦行可真正收起;没点过时聚焦行首展。
+						ShowDetail: func() bool {
+							if open, ok := snap.TechOpen[r.ID]; ok {
+								return open
+							}
+							return focused
+						}(),
+						Detail:  detail,
+						BotName: snap.BotName,
+						HasBot:  snap.BotID != 0,
 					}
 					if r.Consent != nil {
 						item.Confirm = snap.ConsentConfirm[r.Consent.PluginID+"\x00"+r.Consent.Dir]
@@ -625,7 +658,7 @@ func (br *pluginListBridge) table(u *UI) {
 func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 	br.rowBuilds++
 	r := *item.Row
-	ui.Column().Style(
+	br.rowEls[r.ID] = ui.Column().Style(
 		s.Gap(spaceMD), s.Padding(style.Pad(spaceLG, spaceXS, spaceXL, spaceXS)),
 		s.Dynamic(func() s.Attr {
 			tk := br.Tk.Get()
@@ -667,6 +700,17 @@ func (br *pluginListBridge) row(u *UI, item pluginTableItem) {
 				rkit.Tag(br.Tk, "从插件面板进入", rkit.TagAccent)
 			}
 			ui.Spacer()
+			if r.Enabled && r.Source.Has(SourceDesktop) {
+				info := plugins.PluginInfo{ID: r.ID, Name: r.Name, Slots: r.Slots}
+				if u.pluginEnterable(info) {
+					// 列表直达:不止抽屉一条入口,行内直接打开
+					// 整页/窗口/抽屉/弹窗(落点与抽屉共用)。
+					rkit.ButtonEx(br.Tk, "打开", "打开插件 "+pluginDisplayName(r.ID, r.Name), rkit.BtnOutline, false, func() {
+						u.enterPlugin(br.hostCtx, info)
+						br.hostCtx.Invalidate()
+					})
+				}
+			}
 			if item.Detail != "" {
 				label := "技术详情"
 				if item.ShowDetail {

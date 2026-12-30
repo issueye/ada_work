@@ -338,6 +338,7 @@ type Snapshot struct {
 type PluginInfo struct {
 	ID           string
 	Name         string
+	Description  string
 	Version      string
 	Entry        string
 	Components   []string
@@ -768,11 +769,13 @@ func (h *Host) checkCapabilities(m *plugin.Manifest) error {
 // 它正占着整页/抽屉时一并收回占用:停用/卸载动态移除,不留
 // 一个指向已卸载插件的空白页。
 func (h *Host) Unload(id string) error {
+	// 停用/卸载去向:正占整页/抽屉时先发 close 让插件收尾
+	// (停轮询/清状态),再清 owner,不留空白页也不挡别人进入。
 	if ownerOf(&h.pageOwner) == id {
-		h.pageOwner.Store(nil)
+		h.ClosePage()
 	}
 	if ownerOf(&h.drawerOwner) == id {
-		h.drawerOwner.Store(nil)
+		h.CloseDrawer()
 	}
 	if h.app != nil {
 		h.app.BusRemovePlugin(id)
@@ -982,9 +985,15 @@ func (h *Host) slotDrawViews(slot string) []SlotView {
 	if slot != SlotPageMain && slot != SlotDrawerRight {
 		return views
 	}
+	// page/drawer 各认自己的 owner:此前共用 pageOwner,page
+	// 没人占时全部 drawer 插件堆进一个抽屉,page 被 A 占时
+	// B 的抽屉正文又被抽空。无人占用时不画任何视图。
 	owner := ownerOf(&h.pageOwner)
+	if slot == SlotDrawerRight {
+		owner = ownerOf(&h.drawerOwner)
+	}
 	if owner == "" {
-		return views
+		return nil
 	}
 	out := make([]SlotView, 0, len(views))
 	for _, v := range views {
@@ -1719,6 +1728,18 @@ func (h *Host) onUIWithin(fn func(), timeout time.Duration) bool {
 func (h *Host) onPluginEvent(pluginID, event string, payload any) {
 	switch event {
 	case EventPageOpen, EventPageClose, EventDrawerOpen, EventDrawerClose:
+		// 插件自发 open 只认真声明了该槽位且当前可绘制者:
+		// 未声明/已停用槽位/未装载者不得成为 owner 造空白页
+		// 或占用残留。宿主入口 OpenPage/OpenDrawer 由宿主
+		// enterPlugin 先核对贡献,不走此门。
+		if event == EventPageOpen && !h.SlotOwnerPresent(SlotPageMain, pluginID) {
+			log.Printf("[plugin:%s] 请求打开整页被拒:未声明或已停用该槽位", pluginID)
+			return
+		}
+		if event == EventDrawerOpen && !h.SlotOwnerPresent(SlotDrawerRight, pluginID) {
+			log.Printf("[plugin:%s] 请求打开抽屉被拒:未声明或已停用该槽位", pluginID)
+			return
+		}
 		// 只认发件人自己的槽位:A 插件不能替 B 插件开抽屉。
 		// 同一个插件重复 open 是幂等的(插件常常在挂载时就请求一次)。
 		h.setSlotOwner(event, pluginID)
@@ -1842,6 +1863,36 @@ func (h *Host) DrawerOwner() string {
 		return ""
 	}
 	return ownerOf(&h.drawerOwner)
+}
+
+// SlotOwnerPresent 报告某插件当前在槽位里是否有可绘制视图
+// (已装载、声明了该槽位、且单槽位未被用户停用)。
+func (h *Host) SlotOwnerPresent(slot, pluginID string) bool {
+	if h == nil || pluginID == "" {
+		return false
+	}
+	for _, v := range h.slotViews(slot) {
+		if v.Plugin == pluginID {
+			return true
+		}
+	}
+	return false
+}
+
+// ReconcileSlotOwners 自愈 owner 残留:owner 的视图已消失
+// (单槽位停用/卸载竞态)时收回占用并发 close,避免空白整页/
+// 空抽屉与「已被占用却看不到占用者」。UI 每帧路由前调用,
+// 无残留时只是两次视图查询。
+func (h *Host) ReconcileSlotOwners() {
+	if h == nil {
+		return
+	}
+	if owner := h.PageOwner(); owner != "" && !h.SlotOwnerPresent(SlotPageMain, owner) {
+		h.ClosePage()
+	}
+	if owner := h.DrawerOwner(); owner != "" && !h.SlotOwnerPresent(SlotDrawerRight, owner) {
+		h.CloseDrawer()
+	}
 }
 
 // ClosePage 让宿主主动收回整页(用户点返回栏时调用),不等插件自己 close。

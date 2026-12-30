@@ -88,5 +88,22 @@ func (u *UI) composerCommands() []composerCommand {
 			})
 		}
 	}
+	// 插件直达入口(批4):有整页/窗口/抽屉/弹窗落点的插件在
+	// 指令面板也能打开,不止插件抽屉一条路;落点与抽屉磁贴
+	// 共用 enterPlugin,占用/不可用时 toast 明示。
+	for _, p := range u.trayPlugins() {
+		if !u.pluginEnterable(p) {
+			continue
+		}
+		p := p
+		name := pluginDisplayName(p.ID, p.Name)
+		cmds = append(cmds, composerCommand{
+			ID:    "plugin-open:" + p.ID,
+			Label: "打开" + name,
+			Desc:  u.pluginForm(p) + " · 插件 " + p.ID,
+			Icon:  lucide.Puzzle(),
+			Run:   func(c *hostui.Context) { u.enterPlugin(c, p) },
+		})
+	}
 	return cmds
 }

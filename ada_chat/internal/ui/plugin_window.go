@@ -47,6 +47,13 @@ func (u *UI) SetOpenPluginWindow(fn func(pluginID string) bool) {
 	}
 }
 
+// SetClosePluginWindow 由桌面宿主注入停用时关独立窗口的回调。
+func (u *UI) SetClosePluginWindow(fn func(pluginID string)) {
+	if u != nil {
+		u.closePluginWindow = fn
+	}
+}
+
 // pluginWindowFrame 是独立插件窗口帧:发布快照、下发主题、
 // 尺寸变化通知插件(PTY 控制台据此估算列行);不吞主窗口快捷键。
 func (u *UI) pluginWindowFrame(c *hostui.Context, tk *theme.Tokens) {
@@ -75,6 +82,14 @@ func (u *UI) pluginWindowMount() {
 				msg := "此插件没有可用的独立窗口组件"
 				if u.Plugins == nil {
 					msg = "插件宿主未就绪"
+				} else if u.App != nil && !u.App.PluginSlotEnabled(u.standalonePlugin, plugins.SlotWindowMain) {
+					msg = "此插件的独立窗口槽位已停用，可在插件列表重新启用"
+				} else if u.App != nil {
+					for _, id := range u.App.DisabledPluginIDs() {
+						if id == u.standalonePlugin {
+							msg = "此插件已停用，可在插件列表重新启用"
+						}
+					}
 				}
 				ui.Text(msg).Style(s.FontSize(13), s.Padding(16),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))

@@ -62,6 +62,15 @@ func (u *UI) newSessionShortcut(c *hostui.Context) {
 // overlayOpen 报告当前是否有弹窗/菜单/抽屉占着界面。
 // 只列会抢键盘输入的层:提示条、图片预览不在此列。
 func (u *UI) overlayOpen() bool {
+	// 插件抽屉与插件 Modal(已放行/排队)同属抢键盘的层:
+	// 此前不在名单,插件弹窗开着按 Ctrl/⌘+N/K/, 会在模态层
+	// 底下新建会话/开设置。
+	if u.Plugins != nil && u.Plugins.DrawerOwner() != "" {
+		return true
+	}
+	if u.pluginModalActive() {
+		return true
+	}
 	return u.settingsPageOpen || u.providerPageOpen || u.providerDeleteUp || u.modelDeleteUp ||
 		u.renameUp || u.approvalUp || u.taskModalUp || u.queueModalUp || u.inboxUp || u.collabRemoveUp ||
 		u.collabDeleteUp || u.contextUp || u.cmdPanelUp ||
@@ -73,4 +82,21 @@ func (u *UI) overlayOpen() bool {
 		// 弹窗开着按全局快捷键会在模态层底下改上下文。
 		u.turnDetailUp || u.outputsUp || u.capsUp || u.skillAuditUp ||
 		u.confirmDel || u.providerEditor || u.modelEditor || u.compDialogUp
+}
+
+// pluginModalActive 报告插件 Modal 是否已放行或排队中。
+func (u *UI) pluginModalActive() bool {
+	coord := u.modalCoordinator
+	if coord == nil {
+		return false
+	}
+	if len(coord.Active()) > 13 && coord.Active()[:13] == "plugin-modal-" {
+		return true
+	}
+	for _, id := range coord.Queued() {
+		if len(id) > 13 && id[:13] == "plugin-modal-" {
+			return true
+		}
+	}
+	return false
 }

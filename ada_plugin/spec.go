@@ -44,6 +44,41 @@ type Slot struct {
 	Description string `json:"description,omitempty"`
 }
 
+// KnownSlots 是桌面宿主注册的全部 UI 槽位名(18 个),check 槽位
+// 门禁与宿主 registeredSlots 同源于此:拼错槽位名在 check 期就
+// 报错,不等装载期整包失败、用户侧只看到插件消失。新增槽位先
+// 加这里,再同步宿主注册与作者文档槽位表(宿主有同源测试守)。
+var KnownSlots = []string{
+	"sidebar.item",
+	"composer.action",
+	"chat.header_action",
+	"chat.overlay.top_right",
+	"settings.tab",
+	"command",
+	"composer.above.left",
+	"composer.above.center",
+	"composer.above.right",
+	"composer.above.row",
+	"dialog.layer",
+	"bot.menu",
+	"page.main",
+	"drawer.right",
+	"panel.right",
+	"window.main",
+	"window.pet",
+	"message.renderer",
+}
+
+// IsKnownSlot 报告槽位名是否在宿主注册全集内。
+func IsKnownSlot(slot string) bool {
+	for _, known := range KnownSlots {
+		if known == slot {
+			return true
+		}
+	}
+	return false
+}
+
 // SlotTitleMax/SlotDescriptionMax 是槽位文案限长(rune):菜单行与
 // 指令面板是单行展示,超限在校验期报错,不靠宿主截断静默吞字。
 const (

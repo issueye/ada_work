@@ -1,6 +1,7 @@
 {
   "id": "schedule-helper",
   "name": "定时任务",
+  "description": "按 cron 定时在本机触发机器人任务（关窗后不再触发），可立即运行、启停与删除",
   "version": "0.1.0",
   "kind": "ts",
   "activation": "on-demand",

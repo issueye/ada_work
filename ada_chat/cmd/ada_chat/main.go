@@ -97,6 +97,7 @@ func main() {
 		// 也要能被动态发现(批 G3)。
 		host.SetRootsProvider(func() []string { return pluginRoots(state) })
 		view.SetOpenPluginWindow(desk.openPluginWindow)
+		view.SetClosePluginWindow(desk.closePluginWindow)
 		host.SetMainWindowHooks(
 			func() { desk.showMainWindow() },
 			func(open bool) bool { return desk.setPetPanelOpen(open) },
