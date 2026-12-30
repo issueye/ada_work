@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/issueye/ada_go_v2/platform/kernel/contract"
@@ -221,16 +220,15 @@ func TestGuideUnsafeDirNameAndMarkerDefenses(t *testing.T) {
 		t.Fatalf("坏标记应明示: %s", text)
 	}
 
-	if runtime.GOOS != "windows" {
-		dir3 := t.TempDir()
-		if err := syscall.Mkfifo(filepath.Join(dir3, "go.mod"), 0o644); err != nil {
-			t.Skipf("Mkfifo 不可用: %v", err)
-		}
-		// FIFO 标记:发现不能阻塞在 open 上,明示不是普通文件。
-		text = lastText(mountGuide(t, dir3)(briefMeta(), "turn-1"))
-		if !strings.Contains(text, "go.mod 存在但不是可读的普通文件") {
-			t.Fatalf("FIFO 标记应明示: %s", text)
-		}
+	dir3 := t.TempDir()
+	if err := makeSpecialMarker(filepath.Join(dir3, "go.mod")); err != nil {
+		t.Skipf("特殊文件标记不可用: %v", err)
+	}
+	// 特殊文件标记(unix FIFO/Windows 目录):发现不能阻塞
+	// 在 open 上,明示不是普通文件。
+	text = lastText(mountGuide(t, dir3)(briefMeta(), "turn-1"))
+	if !strings.Contains(text, "go.mod 存在但不是可读的普通文件") {
+		t.Fatalf("特殊文件标记应明示: %s", text)
 	}
 }
 
