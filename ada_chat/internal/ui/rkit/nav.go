@@ -148,7 +148,7 @@ func TabKeyPick(ev ui.KeyEvent, items func() []TabItem,
 	return true
 }
 
-// TabIndexPick 是定序页签(检查器/看板/工作台自绘页签行)
+// TabIndexPick 是定序页签(工作台等自绘页签行)
 // 的方向键自动激活:按下标循环/Home/End 选中目标下标,
 // 焦点移动归所在行 FocusGroup。返回是否选中了目标。
 func TabIndexPick(ev ui.KeyEvent, count, current int,

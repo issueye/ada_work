@@ -1,9 +1,9 @@
 package ui
 
-// 详情/看板设计稿(行式密度):契约/任务图/子代理等结构化
+// 详情设计稿(行式密度):契约/任务图/子代理等结构化
 // 数据不再拼纯文本行原样展示,统一折成行快照结构化渲染——
 // 状态点+id+名称省略+右 meta 一行,预期/依赖/证据进展开。
-// 详情弹窗与看板共用本文件行组件,口径只此一份。
+// 详情弹窗与任务弹窗共用本文件行组件,口径只此一份。
 
 import (
 	"fmt"
@@ -65,7 +65,7 @@ func rowDot(tk *ui.Signal[*theme.Tokens], tone int) {
 }
 
 // taskNodeSnap 是任务图节点一行:点+id+名称,右 meta 状态·
-// 第 N 轮;Refs 契约引用(看板拼进 meta,详情进展开明细);
+// 第 N 轮;Refs 契约引用(详情进展开明细);
 // Detail 是展开明细(依赖/契约/预期/汇合/未声明)。
 type taskNodeSnap struct {
 	ID     string
@@ -96,7 +96,7 @@ func taskNodeTone(state string) int {
 	return rowToneGray
 }
 
-// taskNodeSnaps 把会话合并任务图折成行快照(详情/看板同源,
+// taskNodeSnaps 把会话合并任务图折成行快照(详情/任务弹窗同源,
 // 文案口径同 app.TaskGraphLines,不另立一套)。
 func taskNodeSnaps(nodes []app.TaskNode) []taskNodeSnap {
 	var out []taskNodeSnap
@@ -170,7 +170,7 @@ func taskGraphSummary(nodes []taskNodeSnap) string {
 }
 
 // taskNodeRow 画任务图一行:状态点+id+名称省略+右 meta。
-// meta 由调用方拼(详情状态·轮次;看板再带契约引用)。
+// meta 由调用方拼(详情状态·轮次)。
 func taskNodeRow(tk *ui.Signal[*theme.Tokens], n taskNodeSnap, meta string) {
 	ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
 		s.Width(s.Fill), s.PaddingY(spaceXS)).Children(func() {
@@ -275,7 +275,7 @@ func foldRow(tk *ui.Signal[*theme.Tokens], title, summary string,
 	})
 }
 
-// subagentCompactRow 是子代理紧凑行(看板/详情子任务段同口径):
+// subagentCompactRow 是子代理紧凑行(详情子任务段口径):
 // 点+名称加粗+步数/工具/用时同行灰字,结论首句第二行截断,
 // 右侧「子会话 ›」。非完成状态词拼进指标行明示,不只靠点色。
 func subagentCompactRow(tk *ui.Signal[*theme.Tokens], sub SubagentView,

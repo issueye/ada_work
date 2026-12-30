@@ -7,8 +7,8 @@ import (
 )
 
 // 赵云评审 10:页面状态一致——插件列表页点记忆应切到记忆
-// 页(不被优先级高的旧页挡住);看板等页点会话应回
-// 对话主区,不被旧页盖;任一整页打开时其它整页全关。
+// 页(不被优先级高的旧页挡住);整页点会话应回对话主区,
+// 不被旧页盖;任一整页打开时其它整页全关。
 func TestPageStateConsistency(t *testing.T) {
 	a := &app.App{
 		Bots:     []*app.Bot{{ID: 1, Name: "b"}},
@@ -21,7 +21,7 @@ func TestPageStateConsistency(t *testing.T) {
 		pages := map[string]bool{
 			"settings": u.settingsPageOpen, "provider": u.providerPageOpen,
 			"pluginList": u.pluginListPage, "memory": u.memoryPage,
-			"board": u.boardPage,
+			"tasks": u.taskPage,
 		}
 		for name, open := range pages {
 			if open && name != want {
@@ -36,9 +36,9 @@ func TestPageStateConsistency(t *testing.T) {
 	assertOnly("pluginList")
 	u.openMemoryPage() // 插件列表页点记忆:切过去,不停原地
 	assertOnly("memory")
-	u.openBotBoard(1)
-	assertOnly("board")
-	u.SelectConversation(2) // 看板页点会话:回对话
+	u.openTaskPage()
+	assertOnly("tasks")
+	u.SelectConversation(2) // 任务页点会话:回对话
 	assertOnly("")
 	if a.ActiveID != 2 {
 		t.Fatalf("应切到会话 2: %d", a.ActiveID)

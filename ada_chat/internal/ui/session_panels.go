@@ -76,7 +76,7 @@ func priorOutputFiles(all, turn []outputFileSnap) []outputFileSnap {
 	return out
 }
 
-// panelStepSnap 是计划步骤一行投影(任务浮卡/看板共用)。
+// panelStepSnap 是计划步骤一行投影(任务浮卡用)。
 type panelStepSnap struct {
 	Content string
 	Status  string

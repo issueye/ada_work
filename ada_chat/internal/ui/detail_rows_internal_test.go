@@ -1,11 +1,10 @@
 package ui
 
-// 详情/看板设计稿行式守卫:结构化行折算(任务图/契约/成本
+// 详情设计稿行式守卫:结构化行折算(任务图/契约/成本
 // 拆分/折叠摘要)+详情弹窗渲染(四格短值/活动条/状态条封顶
 // 12/工具展开全部/任务图预期展开/窄窗折叠行)。
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -256,100 +255,4 @@ func TestBgExecDetailDesignRows(t *testing.T) {
 		t.Fatalf("窄窗详情不应再有计划段: %v", tt.Texts())
 	}
 	shotInternal(t, tt, "bg-exec-design-narrow.png")
-}
-
-// TestBotBoardDesignRows 按设计稿看板数据构造:完成单行行式
-// 带契约引用(窄窗隐藏)、任务图一行式 meta 带契约、预期展开、
-// 子代理紧凑行指标同行+结论首句。
-func TestBotBoardDesignRows(t *testing.T) {
-	isolateStatePath(t)
-	now := time.Now()
-	sub := func(id, taskID, desc string, steps, tools int) *app.ToolCall {
-		return &app.ToolCall{
-			ID: id, Name: "subagent", State: app.ToolDone,
-			Args: `{"description":"` + desc + `","taskId":"` + taskID +
-				`","briefRefs":["D1","A1","A2"],"expectedOutput":"` + desc + `清单"}`,
-			Details: `{"subagent":{"childSessionId":"c-` + taskID +
-				`","description":"` + desc + `","status":"done","steps":` +
-				strconv.Itoa(steps) + `,"toolCalls":` + strconv.Itoa(tools) +
-				`,"stageConclusion":"` + desc + `已盘点完毕。细节见记录。"}}`,
-		}
-	}
-	a := &app.App{
-		Bots: []*app.Bot{{ID: 1, Name: "研究员", Workspace: t.TempDir(), Icon: "bot"}},
-		Sessions: []*app.Session{{
-			ID: 1, BotID: 1, Title: "你好", Kind: app.SessionKindMain,
-			ExecMode: app.ExecModeRobot, Updated: now,
-			Todo: &app.Todo{Steps: []app.TodoStep{
-				{ID: "y1", Content: "读取 2025 年终总结 docx 模板，提取章节结构、标题/正文样式与字体",
-					Status: "completed", BriefRefs: []string{"D1", "A1"},
-					Evidence: "模板段落已导出"},
-				{ID: "y2", Content: "基于已完成的 2026 各项目分析，按模板版式撰写并生成 docx",
-					Status: "completed", BriefRefs: []string{"D1", "A1"}},
-				{ID: "y3", Content: "回读生成的 docx 校验章节与格式，报告字数",
-					Status: "completed", BriefRefs: []string{"D2", "A2", "A3"}},
-			}},
-			Messages: []*app.Message{
-				{ID: 2, Role: app.RoleUser, Text: "做总结", At: now},
-				{ID: 3, Role: app.RoleAssistant, At: now,
-					ExecMode: app.ExecModeRobot,
-					Report:   &app.ExecReport{Conclusion: "完成。"}},
-				{ID: 4, Role: app.RoleAssistant, At: now,
-					ExecMode: app.ExecModeRobot,
-					Tools: []*app.ToolCall{
-						sub("a1", "T1", "后端今年工作分析", 47, 100),
-						sub("a2", "T2", "前端今年工作分析", 31, 57),
-						sub("a3", "T3", "配套平台与项目文档盘点", 43, 130),
-					}},
-			},
-			Usage: &app.Usage{InputTokens: 2021000, OutputTokens: 5700,
-				ContextUsed: 44000, ContextWindow: 200000},
-		}},
-	}
-	a.Prefs.Onboarded = true
-	u := New(a)
-	u.openBotBoard(1)
-	tt := hostui.NewTester(u.Root(), 1280, 900)
-	tt.Frame()
-	tt.Advance(200 * time.Millisecond)
-	tt.Frame()
-	for _, want := range []string{
-		"看板 · 研究员", "你好", "完成 3",
-		"y1", "契约 D1·A1", "契约 D2·A2·A3", "证据 ›",
-		"子任务任务图 · 3", "预期/证据展开 ›",
-		"T1", "后端今年工作分析", "已完成 · 第2轮 · D1,A1,A2",
-		"子代理 · 3", "43 步 · 130 工具",
-		"配套平台与项目文档盘点已盘点完毕。", "子会话 ›",
-	} {
-		if !tt.HasText(want) {
-			t.Fatalf("看板应显示 %q: %v", want, tt.Texts())
-		}
-	}
-	// 任务图预期默认折叠,段头展开后可见。
-	if tt.HasText("预期：后端今年工作分析清单") {
-		t.Fatal("任务图预期应默认折叠")
-	}
-	if err := tt.Click("子任务任务图 · 3预期/证据展开 ›"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("预期：后端今年工作分析清单") {
-		t.Fatalf("展开后应显预期: %v", tt.Texts())
-	}
-	shotInternal(t, tt, "bot-board-design-wide.png")
-	// 窄窗:契约引用隐藏,行式不挤叠,任务图 meta 仍带契约。
-	tt.Resize(760, 900)
-	tt.Frame()
-	if tt.HasText("契约 D1·A1") {
-		t.Fatal("窄窗应隐藏步骤契约引用")
-	}
-	for _, want := range []string{
-		"完成 3", "证据 ›", "子任务任务图 · 3",
-		"已完成 · 第2轮 · D1,A1,A2", "子代理 · 3", "子会话 ›",
-	} {
-		if !tt.HasText(want) {
-			t.Fatalf("窄窗看板应显示 %q: %v", want, tt.Texts())
-		}
-	}
-	shotInternal(t, tt, "bot-board-design-narrow.png")
 }

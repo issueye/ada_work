@@ -159,12 +159,6 @@ func (u *UI) routeMount(c *hostui.Context, route string) {
 				br.Builds++
 				br.view(u)
 			})
-		case route == "board":
-			growMount(func() {
-				br := u.boardBridge()
-				br.Builds++
-				br.view(u)
-			})
 		case len(route) > 11 && route[:11] == "pluginpage:":
 			owner := route[11:]
 			growMount(func() { u.pluginPageMount(owner) })

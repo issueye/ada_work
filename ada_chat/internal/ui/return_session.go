@@ -7,7 +7,7 @@ package ui
 // 已接入:任务页、记忆页、插件列表页、队列弹窗。
 // 未接入(结构不合,另批):供应商/插件整页走 pageHeader
 // 右侧 Actions、设置页在标题栏且带保存/放弃/独立窗三态,
-// 它们仍是旧「返回对话」形态;看板页随后整删,不接入。
+// 它们仍是旧「返回对话」形态。
 
 import (
 	"github.com/egoist/mygo/ui"
@@ -26,8 +26,7 @@ func returnSessionButton(tk *ui.Signal[*theme.Tokens], onClick func()) {
 	rkit.BackButtonEx(tk, "返回会话", returnSessionLabel, onClick)
 }
 
-// hostPageOpen 报告当前是否已在某个宿主整页上(不含看板:
-// 看板随后整删,其进出不参与来源口径)。整页之间互跳时
+// hostPageOpen 报告当前是否已在某个宿主整页上。整页之间互跳时
 // 来源仍是最初进入整页前的会话,不被中途页覆盖。
 func (u *UI) hostPageOpen() bool {
 	return u.settingsPageOpen || u.providerPageOpen ||

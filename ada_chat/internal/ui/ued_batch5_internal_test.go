@@ -1,6 +1,6 @@
 package ui
 
-// UED 批5 重建/语义守卫:队列/产出行级复用等值、看板
+// UED 批5 重建/语义守卫:队列/产出行级复用等值、
 // 留言行不随逐秒 meta 重建、任务筛选已中断单列。
 
 import (
@@ -33,41 +33,6 @@ func TestUEDQueueAndOutputRowReuseIdentity(t *testing.T) {
 	gone.File.Exists = false
 	if base.Equal(gone) {
 		t.Fatal("文件消失应只重建本行刷新禁用态")
-	}
-}
-
-func TestUEDBoardSteerRowSurvivesMetaTick(t *testing.T) {
-	steer := boardBodyItem{Key: "steer:1", Kind: "steer",
-		Detail: boardDetailHead{SessionID: 1}}
-	next := steer
-	next.Detail.Meta = "token 999 · 刚刚"
-	next.Detail.Mode = "机器人 · 1 分钟前"
-	if !steer.Equal(next) {
-		t.Fatal("留言行不应随 meta/相对时间逐秒重建丢焦点")
-	}
-	head := boardBodyItem{Key: "detail:1", Kind: "detail-head",
-		Detail: boardDetailHead{SessionID: 1}}
-	headNext := head
-	headNext.Detail.Meta = "变化"
-	if !head.Equal(headNext) {
-		t.Fatal("详情头不应随 meta 逐秒重建吞点击")
-	}
-	step := boardBodyItem{Key: "step:1", Kind: "step",
-		Step: boardStep{Key: "1", Status: "pending"}}
-	stepNext := step
-	stepNext.Step.Status = "completed"
-	if step.Equal(stepNext) {
-		t.Fatal("步骤行内容变化应重建本行")
-	}
-	// boardBodyItems 产出的留言行只带坐标,不带逐秒字段。
-	snap := &boardSnapshot{Detail: &boardDetail{
-		SessionID: 7, Title: "主线", Mode: "机器人 · 刚刚",
-		Meta: "token 1", Running: true, SteerOpen: true,
-	}}
-	for _, item := range boardBodyItems(snap) {
-		if item.Kind == "steer" && (item.Detail.Meta != "" || item.Detail.Mode != "") {
-			t.Fatalf("留言行项目不应带逐秒字段: %+v", item.Detail)
-		}
 	}
 }
 

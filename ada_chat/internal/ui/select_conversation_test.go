@@ -43,13 +43,13 @@ func TestPluginPageOpenClosesHostPages(t *testing.T) {
 	u.SetPlugins(h)
 	u.memoryPage = true
 	u.pluginListPage = true
-	u.boardPage = true
+	u.taskPage = true
 	if !h.OpenPage("page-demo") {
 		t.Fatal("插件开整页应成功")
 	}
-	if u.memoryPage || u.pluginListPage || u.boardPage {
-		t.Fatalf("插件开整页应关宿主页: memory=%v pluginList=%v board=%v",
-			u.memoryPage, u.pluginListPage, u.boardPage)
+	if u.memoryPage || u.pluginListPage || u.taskPage {
+		t.Fatalf("插件开整页应关宿主页: memory=%v pluginList=%v tasks=%v",
+			u.memoryPage, u.pluginListPage, u.taskPage)
 	}
 	if h.PageOwner() != "page-demo" {
 		t.Fatal("插件页本身不应被关")

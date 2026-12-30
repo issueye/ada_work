@@ -83,7 +83,7 @@ func TestChatMinimalRobotDialogueAndDetail(t *testing.T) {
 	for _, want := range []string{"先分析后端", "后端今年以接口收敛为主",
 		"待办", "等前端汇总后合稿", "已分发子代理并行分析前端",
 		"子代理 2 活跃", "1/2", "查看轮次详情 ›",
-		"对话", "看板", "任务"} {
+		"任务"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("极简对话应显示 %q,实际: %q", want, texts)
 		}

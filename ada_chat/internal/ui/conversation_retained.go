@@ -1,13 +1,13 @@
 package ui
 
 // 对话标题栏真保留式:标题+模式标识+置顶标签+灰字副
-// 标题+元信息一行+对话|看板分段+任务入口(活跃徽标)+
-// 对话菜单(轮次详情/产出/能力入口在此),任务/回顾
-// 是对话区浮卡(见 status_cards.go;header_action 插件槽
-// 在轮次详情弹窗)。宿主帧只折算快照推送;动作回调宿主
-// 原有方法,菜单单层 Popover(深度 1),不弹窗套弹窗。
-// 窄窗 header 单行:标题+任务+溢出菜单(看板与对话操作
-// 收进 ···),元信息与副标题窄窗隐藏不挤标题。
+// 标题+元信息一行+任务入口(活跃徽标)+对话菜单(轮次
+// 详情/产出/能力入口在此),任务/回顾是对话区浮卡(见
+// status_cards.go;header_action 插件槽在轮次详情弹窗)。
+// 宿主帧只折算快照推送;动作回调宿主原有方法,菜单单层
+// Popover(深度 1),不弹窗套弹窗。
+// 窄窗 header 单行:标题+任务+溢出菜单,元信息与副标题
+// 窄窗隐藏不挤标题。
 
 import (
 	"strconv"
@@ -52,12 +52,9 @@ type chatHeaderSnapshot struct {
 	Subtitle     string
 	ShowSubtitle bool
 	ModeLabel    string
-	// ShowBoard:「对话|看板」分段切换(无机器人会话不展示);
-	// Tasks 是任务入口(活跃子代理徽标)。Narrow 时 header
-	// 单行,分段收进溢出菜单只留任务+···。
-	ShowBoard bool
-	Narrow    bool
-	Tasks     headerActionSnap
+	// Tasks 是任务入口(活跃子代理徽标)。Narrow 时 header 单行。
+	Narrow bool
+	Tasks  headerActionSnap
 	// Outputs/Caps 是 header 直达入口(UED 批3):产出/能力
 	// 不只藏在 ··· 菜单里,宽窄窗都可见。
 	Outputs  headerActionSnap
@@ -168,63 +165,6 @@ func headerActionButtonRetained(tk *ui.Signal[*theme.Tokens],
 				})).Children(func() {
 				ui.Text(a.Badge).Style(s.FontSize(12),
 					s.FontWeight(s.Weight(600)), s.SingleLine(true))
-			})
-		}
-	})
-}
-
-// headerSegmentRetained 是「对话|看板」分段切换:外框发丝线
-// 圆角 6,对话选中态灰底(本页),看板点击进看板页。
-func (br *chatHeaderBridge) headerSegmentRetained(u *UI,
-	tk *ui.Signal[*theme.Tokens]) {
-	ui.Row().Label("对话与看板").Role(ui.RoleTabList).Style(
-		s.NoShrink(true), s.Radius(6), s.Padding(2), s.Gap(2),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			return s.Of(
-				s.BorderWidth(style.Pad(1)),
-				s.BorderColor(t.BorderSecondary),
-				s.BorderStyle(s.Solid))
-		}),
-	).Children(func() {
-		for _, seg := range []struct {
-			label    string
-			selected bool
-		}{{"对话", true}, {"看板", false}} {
-			seg := seg
-			rkit.FocusRing(ui.ButtonBase()).Label(seg.label).Tooltip(seg.label).
-				Role(ui.RoleTab).AccessSelected(seg.selected).Checked(seg.selected).
-				OnClick(func() {
-					if !seg.selected {
-						u.chatHeaderAction("board")
-						br.inv()
-					}
-				}).Style(
-				s.MinHeight(28), s.PaddingX(spaceLG), s.Radius(5),
-				s.NoShrink(true), s.Direction(s.Horizontal),
-				s.Align(s.Center), s.Justify(s.Center),
-				s.Cursor(s.CursorPointer),
-				s.Dynamic(func() s.Attr {
-					t := tk.Get()
-					if seg.selected {
-						return s.Of(
-							s.Background(design.SelectedSurface(t)),
-							s.TextColor(t.Text),
-							s.BorderWidth(style.Pad(1)),
-							s.BorderColor(t.BorderSecondary),
-							s.BorderStyle(s.Solid))
-					}
-					return s.Of(s.TextColor(t.TextSecondary),
-						s.Hover(s.Background(design.HoverSurface(t))))
-				}),
-			).Children(func() {
-				ui.Text(seg.label).Style(s.FontSize(13),
-					s.SingleLine(true), s.Dynamic(func() s.Attr {
-						if seg.selected {
-							return s.FontWeight(s.Weight(600))
-						}
-						return s.Attr{}
-					}))
 			})
 		}
 	})
@@ -468,20 +408,13 @@ func (br *chatHeaderBridge) headerActionSlot(u *UI,
 	})
 }
 
-// headerActionsRetained 是 header 动作行:宽窗对话|看板
-// 分段+任务(徽标)/产出/能力直达+··· 菜单;窄窗分段不
-// 占行,「看板」并入 ··· 溢出菜单首项,任务/产出/能力
-// 仍可见不藏菜单。菜单仍单层自绘 Popover。
+// headerActionsRetained 是 header 动作行:任务(徽标)/
+// 产出/能力直达+··· 菜单,宽窄窗都可见不藏菜单。
+// 菜单仍单层自绘 Popover。
 func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], narrow bool) {
 	ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center),
 		s.NoShrink(true)).Children(func() {
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return !narrow && v != nil && v.ShowBoard
-		}, func() {
-			br.headerSegmentRetained(u, tk)
-		})
 		br.headerActionSlot(u, tk, "tasks",
 			func(v *chatHeaderSnapshot) headerActionSnap { return v.Tasks })
 		br.headerActionSlot(u, tk, "outputs",
@@ -494,21 +427,9 @@ func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 				if v == nil {
 					return nil
 				}
-				if !narrow || !v.ShowBoard {
-					return v.Menu
-				}
-				// 窄窗溢出菜单:看板入口首项+分隔线+对话操作。
-				items := []menuItemSnap{
-					{Key: "board", Label: "看板", Icon: "board"},
-					{Key: "board-divider", Divider: true},
-				}
-				return append(items, v.Menu...)
+				return v.Menu
 			}, func(key string) {
-				if key == "board" {
-					u.chatHeaderAction("board")
-				} else {
-					u.conversationMenuAction(br.hostCtx, key)
-				}
+				u.conversationMenuAction(br.hostCtx, key)
 				br.inv()
 			})
 	})

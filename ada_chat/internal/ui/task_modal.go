@@ -10,7 +10,7 @@ package ui
 // 用量一行+全量过程筛选(复用子对话过程组件
 // processEventRowView/processFilterChipView)。入口统一:
 // 任务列表行、对话区任务浮卡、工具卡、
-// 看板、收件箱全部 openTaskModal 同一弹窗。底部保留
+// 收件箱等入口全部 openTaskModal 同一弹窗。底部保留
 // steer/续聊/停止(原子对话抽屉功能不丢,批3 抽屉整删)。
 // 去 AI 味:中性灰阶、单一靛蓝、圆角≤6、零阴影、
 // 字号≥12、tabular 数字、状态带文字、键盘可达。

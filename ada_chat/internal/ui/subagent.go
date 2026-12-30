@@ -76,7 +76,7 @@ func parseSubagentDetails(raw string) (subagentDetails, bool) {
 	return d, d.Subagent.ChildSessionID != "" || len(d.Subagent.Transcript) > 0
 }
 
-// openTaskModalByView 按投影坐标打开任务弹窗(看板/面板/
+// openTaskModalByView 按投影坐标打开任务弹窗(面板/
 // 收件箱共用,任务三段式入口统一)。
 func (u *UI) openTaskModalByView(v SubagentView) {
 	u.openTaskModal(v.SessionID, v.TurnID, v.CallID)

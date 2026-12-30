@@ -259,26 +259,9 @@ type UI struct {
 	taskModalPendingFrames  int
 	taskModalTickAt         time.Time
 
-	// 单机器人看板页(批 M)。
-	// boardSteer* 是行内留言纠偏草稿。
-	boardPage         bool
-	boardBotID        int
-	boardSteerSession int
-	boardSteerText    string
-	// boardSelSession 是看板 chips 选中会话:-1 默认第一个,0 全部。
-	// boardShowAll 展开紧凑行折叠;boardStepOpen 记步骤证据展开(键 会话/步)。
-	boardSelSession int
-	boardShowAll    bool
-	// boardChipsExpanded 是会话 chips 超 4 时「更多」展开态;
-	// boardTickAt 是看板运行中 1 秒定时帧防重复链截止。
-	boardChipsExpanded bool
-	boardTickAt        time.Time
-	boardStepOpen      map[string]bool
-	// boardGraphOpen 是看板任务图预期/证据展开(设计稿段头动作)。
-	boardGraphOpen bool
-	contextUp      bool
-	contextDraft   string
-	contextErr     string
+	contextUp    bool
+	contextDraft string
+	contextErr   string
 	// cmdPanelUp/cmdSel/cmdFocusPending 是输入区「+」指令面板的开合、
 	// 键盘选中行与待聚焦标记(见 commands.go)。
 	cmdPanelUp       bool
@@ -308,8 +291,6 @@ type UI struct {
 	inboxRetained *inboxBridge
 	// taskPageRetained 是任务整页真保留式桥(任务三段式)。
 	taskPageRetained *taskPageBridge
-	// boardRetained 是单机器人看板真保留式桥(批 E)。
-	boardRetained *boardBridge
 	// compRetained 是 footer/版本检测真保留式桥(批 E)。
 	compRetained *compBridge
 	// skillAuditRetained 是技能自检真保留式桥(批 E)。
@@ -608,7 +589,7 @@ func (u *UI) SetImagePicker(fn func() ([]string, error)) { u.pickImages = fn }
 func (u *UI) SetWindow(w *mygo.Window) { u.win = w }
 
 // closeHostPageFlags 关掉全部宿主整页标记(设置/供应商/
-// 插件列表/记忆/看板):主区一次只显示一页,打开任一
+// 插件列表/记忆/任务):主区一次只显示一页,打开任一
 // 整页或切回会话前先全关,不留被盖住的旧页在返回时冒头,
 // 也不让优先级高的旧页挡住刚点的页(如插件列表挡记忆页)。
 func (u *UI) closeHostPageFlags() {
@@ -616,7 +597,6 @@ func (u *UI) closeHostPageFlags() {
 	u.providerPageOpen = false
 	u.pluginListPage = false
 	u.memoryPage = false
-	u.boardPage = false
 	u.taskPage = false
 }
 
@@ -629,9 +609,9 @@ func (u *UI) closeHostPages() {
 }
 
 // SelectConversation 从托盘等窗口外的入口切换会话：先退出会盖住对话的
-// 全部整页（设置/供应商/插件列表/记忆/看板/插件整页），再选中
+// 全部整页（设置/供应商/插件列表/记忆/任务/插件整页），再选中
 // 目标会话。主窗口随后由调用方显示并触发重绘；这里不抢焦点，方便
-// 无窗口测试。侧栏点会话也走这里,看板等页点会话主区不再被旧页盖。
+// 无窗口测试。侧栏点会话也走这里,整页点会话主区不再被旧页盖。
 func (u *UI) SelectConversation(id int) {
 	if u == nil || u.App.SessionByID(id) == nil {
 		return
@@ -790,14 +770,6 @@ func (u *UI) mainRoutePush(c *hostui.Context, tk *theme.Tokens) string {
 	if u.taskPage {
 		u.taskPageView(c, tk)
 		return "tasks"
-	}
-	if u.boardPage {
-		if u.App.BotByID(u.boardBotID) == nil {
-			u.boardPage = false
-		} else {
-			u.botBoardPageView(c, tk)
-			return "board"
-		}
 	}
 	// 整页槽位:有插件占着 page.main 时主区换它的页;侧栏保留。
 	if owner := u.pluginPageOwner(); owner != "" {

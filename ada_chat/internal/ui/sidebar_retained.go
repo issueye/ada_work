@@ -45,7 +45,7 @@ type menuItemSnap struct {
 
 var menuIconsByName = map[string]func() *ui.SVG{
 	"message": lucide.MessageSquare, "message-plus": lucide.MessageSquarePlus,
-	"board": lucide.ListTodo, "database": lucide.Database, "users": lucide.Users,
+	"database": lucide.Database, "users": lucide.Users,
 	"pencil": lucide.Pencil, "chev-down": lucide.ChevronDown,
 	"chev-right": lucide.ChevronRight, "power": lucide.Power,
 	"refresh": lucide.RefreshCw, "checks": lucide.ListChecks,
@@ -452,9 +452,8 @@ func (u *UI) botMenuItems(b *app.Bot) []menuItemSnap {
 	items := []menuItemSnap{
 		{Key: "main", Label: mainLabel, Icon: "message"},
 		{Key: "new-side", Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）", Icon: "message-plus"},
-		// 看板(头部对话|看板分段)/记忆块
-		// (检查器能力页签+侧栏记忆)与头部/检查器重复,批3
-		// 右键只留机器人级动作,不再重复入口。
+		// 记忆块与侧栏记忆入口重复,右键只留机器人级动作,
+		// 不再重复入口。
 		{Key: "edit", Label: "编辑信息", Icon: "pencil"},
 		{Key: "collapse", Label: collapseLabel, Icon: collapseIcon,
 			Disabled: u.botSessionCount(b.ID) == 0},

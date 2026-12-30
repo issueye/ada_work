@@ -33,7 +33,7 @@ type inboxItem struct {
 	Detail    string
 	Meta      string
 	// SubLine 是子代理投影一行(状态/指标/用量/结论首句),
-	// 条目定位到子任务卡时才有;与面板/看板同口径。
+	// 条目定位到子任务卡时才有;与面板同口径。
 	SubLine string
 	// 定位动作的可用性与坐标(点击时按坐标回调宿主,不持条目指针)。
 	CanSub     bool

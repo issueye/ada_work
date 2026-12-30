@@ -37,7 +37,7 @@ func TestChatHeaderRetainedBuildsOnce(t *testing.T) {
 		t.Fatal("标题栏桥未创建")
 	}
 	for _, want := range []string{"修好登录", "机器人模式", "已置顶",
-		"程序员 · 主会话", "2 条消息", "看板", "对话操作"} {
+		"程序员 · 主会话", "2 条消息", "任务", "对话操作"} {
 		if !tt.HasText(want) {
 			t.Fatalf("标题栏应显示 %q: %v", want, tt.Texts())
 		}

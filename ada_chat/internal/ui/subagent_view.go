@@ -1,7 +1,7 @@
 package ui
 
 // SubagentView 是子代理的统一展示投影(批2):状态行/工具卡/
-// 详情弹窗子任务段/看板/收件箱/子代理面板/抽屉共用同一结构
+// 详情弹窗子任务段/收件箱/子代理面板/抽屉共用同一结构
 // 与构造器,不再各拼一套、各自丢字段。数据来源只有父消息的
 // subagent 工具卡:参数(派发身份,排队中也有)、details
 // (运行期快照与最终结果,见 subagent-helper/hostmod 口径)、
@@ -237,7 +237,7 @@ func (v SubagentView) MetricsShort() string {
 	return strings.Join(parts, " · ")
 }
 
-// StatusLine 是状态+指标一行(面板/看板/弹窗行第二行口径)。
+// StatusLine 是状态+指标一行(面板/弹窗行第二行口径)。
 func (v SubagentView) StatusLine() string {
 	if m := v.MetricsLine(); m != "" {
 		return v.StatusLabel() + " · " + m
@@ -254,7 +254,7 @@ func (v SubagentView) DetailLine() string {
 	return v.ConclusionFirst
 }
 
-// Coarse 返回去掉秒级用时的副本:看板等整页快照用,避免
+// Coarse 返回去掉秒级用时的副本:整页快照用,避免
 // 运行中每帧因用时变化整页重建;已结束用时是定值保留。
 func (v SubagentView) Coarse() SubagentView {
 	if v.Active() {

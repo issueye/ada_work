@@ -1,6 +1,6 @@
 package ui
 
-// 批 A 快赢 UI:顶栏「看板」直达、侧栏「记忆」行、右键「记忆块」
+// 批 A 快赢 UI:侧栏「记忆」行、右键「记忆块」
 // 预选(经 openMemoryPageForBot);批1 后 Ack/过程只在详情弹窗。
 
 import (
@@ -43,8 +43,8 @@ func TestRobotQuickWinEntries(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 1280, 860)
 	tt.Frame()
 	texts := strings.Join(tt.Texts(), "\n")
-	// 顶栏看板 + 侧栏记忆行都在。
-	for _, want := range []string{"看板", "记忆", "任务"} {
+	// 侧栏记忆行 + 任务入口都在;看板已整删。
+	for _, want := range []string{"记忆", "任务"} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("应显示入口 %q,实际: %q", want, texts)
 		}
@@ -77,13 +77,8 @@ func TestRobotQuickWinEntries(t *testing.T) {
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	// 顶栏看板直达当前机器人看板页。
-	if err := tt.Click("看板"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "看板 · 甲") {
-		t.Fatalf("顶栏看板应直达甲的看板: %q", texts)
+	if texts := strings.Join(tt.Texts(), "\n"); strings.Contains(texts, "看板") {
+		t.Fatalf("看板已整删,顶栏不应再有入口: %q", texts)
 	}
 	// 右键「记忆块」直达预选:预选乙,块内容是乙的。
 	u.openMemoryPageForBot(2)

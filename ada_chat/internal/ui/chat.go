@@ -87,13 +87,11 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 	meta = append(meta, messageCount(len(s.Messages)))
 	snap.MetaLine = strings.Join(meta, " · ")
 	if width < 900 {
-		// 窄窗元信息只留条数,不把分段/任务入口挤出画面。
+		// 窄窗元信息只留条数,不把任务入口挤出画面。
 		snap.MetaLine = messageCount(len(s.Messages))
 	}
-	// 头部:「对话|看板」分段切换+任务(活跃徽标)/产出/
-	// 能力直达入口+ ··· 菜单(轮次详情等也在菜单)。
-	// 任务/回顾是对话区浮卡。
-	snap.ShowBoard = bot != nil
+	// 头部:任务(活跃徽标)/产出/能力直达入口+ ··· 菜单
+	// (轮次详情等也在菜单)。任务/回顾是对话区浮卡。
 	snap.Narrow = width > 0 && width < sidebarRailBreakpoint
 	snap.Tasks = u.taskHeaderAction(s, time.Now())
 	snap.Outputs = headerActionSnap{Key: "outputs", Label: "产出",
@@ -107,17 +105,13 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 }
 
 // chatHeaderAction 执行头部动作(点击时按当前会话回查,
-// 不拿快照里的旧 id 冒充现状):看板分段与任务入口。
+// 不拿快照里的旧 id 冒充现状):任务/产出/能力入口。
 func (u *UI) chatHeaderAction(key string) {
 	s := u.App.Current()
 	if s == nil {
 		return
 	}
 	switch key {
-	case "board":
-		if bot := u.botForSession(s); bot != nil {
-			u.openBotBoard(bot.ID)
-		}
 	case "tasks":
 		u.openTaskPage()
 	case "outputs":

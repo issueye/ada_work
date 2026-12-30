@@ -30,7 +30,7 @@ const (
 	StatusPending    Status = "pending"
 	StatusInProgress Status = "in_progress"
 	StatusCompleted  Status = "completed"
-	// StatusBlocked 是等外部条件/用户裁决;看板单列,完成判定按未完成计。
+	// StatusBlocked 是等外部条件/用户裁决;完成判定按未完成计。
 	StatusBlocked Status = "blocked"
 )
 

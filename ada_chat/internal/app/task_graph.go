@@ -283,7 +283,7 @@ func sessionGraphMessages(s *Session) []*Message {
 }
 
 // SessionTaskGraph 把整个会话各轮的子任务按 taskId 合并成一张
-// 会话级任务图(合并口径见 TaskNode 注释)。看板与下一轮
+// 会话级任务图(合并口径见 TaskNode 注释)。任务页与下一轮
 // preamble 的调度建议认它;无子任务返回 nil。
 func SessionTaskGraph(s *Session) []TaskNode {
 	return SessionTaskGraphThrough(s, nil)
@@ -447,7 +447,7 @@ func TaskGraphProblems(nodes []TaskNode, brief *TaskBrief) []string {
 // 按合并图判定(跨轮引用上轮 taskId 不再报未声明),但只报与
 // focus 这一轮有关的问题——本轮声明/更新的节点、或被本轮失败
 // 依赖新阻塞的节点。旧轮次已报过的问题不每轮重复刷风险,
-// 现状由 preamble 调度建议与看板持续可见。focus 为 nil 时全报。
+// 现状由 preamble 调度建议与任务页持续可见。focus 为 nil 时全报。
 func SessionTaskGraphProblems(s *Session, focus *Message) []string {
 	nodes := SessionTaskGraphThrough(s, focus)
 	if focus == nil {
@@ -664,7 +664,7 @@ func blockedByFocusTurn(nodes []TaskNode, n TaskNode, turnOf map[string]int, foc
 	return false
 }
 
-// TaskGraphLines 把任务图拼成人话行(弹窗/看板/汇报共用):状态、
+// TaskGraphLines 把任务图拼成人话行(弹窗/汇报共用):状态、
 // 依赖、契约条目、预期产出、汇合条件都呈现,不只剩 id+标题。
 // 会话合并图另带最近声明轮次与未声明标记,合并来源可见。
 func TaskGraphLines(nodes []TaskNode) []string {
@@ -791,7 +791,7 @@ func TaskGraphAdvice(nodes []TaskNode) string {
 		parts = append(parts, "运行中勿重复派："+joinCap(items, len(items)))
 	}
 	if omitted := len(failed) + len(failedUndeclared) + len(blocked) + len(ready) + len(waiting) + len(running) + len(interrupted) + len(interruptedUndeclared) - (taskGraphAdviceCap - budget); omitted > 0 {
-		parts = append(parts, "另有 "+itoa(omitted)+" 个未完成节点省略点名，看板任务图可见全量")
+		parts = append(parts, "另有 "+itoa(omitted)+" 个未完成节点省略点名，任务页可见全量")
 	}
 	return "调度建议：" + strings.Join(parts, "。") + "。"
 }
@@ -829,7 +829,7 @@ func taskGraphPreambleFor(s *Session) string {
 	lines := TaskGraphLines(open)
 	if len(lines) > taskGraphAdviceCap {
 		lines = append(lines[:taskGraphAdviceCap],
-			"…另有 "+itoa(len(open)-taskGraphAdviceCap)+" 个未完成节点省略，看板可见全量")
+			"…另有 "+itoa(len(open)-taskGraphAdviceCap)+" 个未完成节点省略，任务页可见全量")
 	}
 	for _, line := range lines {
 		b.WriteString("\n- " + line)
