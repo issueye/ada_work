@@ -1625,7 +1625,13 @@ func (s *session) applyCommonProps(el ui.Element, props *engine.Object, propsVal
 	if v, ok := s.getStaticBool(props, s.keys.focusable); ok && v {
 		el.Focusable()
 	}
-	if v, ok := s.getStaticBool(props, s.keys.autoFocus); ok && v {
+	// autoFocus 支持动态布尔(提问表单首选项 autoFocus={i===0} 这类
+	// 按数据决定的落焦);挂载时为真才请求焦点,之后变真不抢焦点。
+	if fn, ok := s.getDynamicBool(props, propsVal, s.keys.autoFocus); ok {
+		if fn() {
+			el.AutoFocus()
+		}
+	} else if v, ok := s.getStaticBool(props, s.keys.autoFocus); ok && v {
 		el.AutoFocus()
 	}
 	if v, ok := s.getStaticBool(props, s.keys.selectable); ok && v {

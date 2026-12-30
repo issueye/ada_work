@@ -1,4 +1,4 @@
-import { Button, Column, Divider, For, Modal, Row, ScrollView, Show, Split, Text, TextInput, reactive, toast } from "mygo/ui"
+import { Button, Column, Divider, For, Modal, PrimaryButton, Row, ScrollView, Show, Split, Text, TextInput, reactive, toast } from "mygo/ui"
 import { host, onEvent, useSignal } from "mygo/go"
 
 export default function BusPanel(props: any) {
@@ -7,6 +7,19 @@ export default function BusPanel(props: any) {
   const state = reactive({
     open: false,
     available: false,
+    // 批2 三态分明:phase=loading(首帧/打开读取中,控件不可点)/
+    // error(读取失败,明示原因可刷新重试)/unavailable(宿主未建总线)/
+    // ready。busy 防重复;发布/取消订阅先内联武装确认;校验与动作
+    // 错误贴触发行,成功统一 toast;刷新等结果回来才报成功。
+    phase: 'loading',
+    loadError: '',
+    busy: '',
+    pubError: '',
+    subError: '',
+    liveError: '',
+    confirmPublish: false,
+    confirmUnsubId: '',
+    confirmClear: false,
     subs: [],
     msgs: [],
     live: [],
@@ -26,7 +39,17 @@ export default function BusPanel(props: any) {
   }
 
   async function reload() {
-    apply(await host.dispatch("host.bus.list"))
+    try {
+      const info = await host.dispatch("host.bus.list")
+      apply(info)
+      state.phase = state.available ? 'ready' : 'unavailable'
+      state.loadError = ''
+      return true
+    } catch (e) {
+      state.phase = 'error'
+      state.loadError = '读取总线状态失败: ' + String(e)
+      return false
+    }
   }
 
   function appendLive(msgs) {
@@ -48,64 +71,119 @@ export default function BusPanel(props: any) {
     try {
       const d = await host.dispatch("host.bus.poll", { pluginId: 'bus-panel', limit: 20 })
       if (d && d.messages) appendLive(d.messages)
+      state.liveError = ''
     } catch (e) {
-      console.log('读取总线队列失败: ' + String(e))
+      state.liveError = '读取总线队列失败: ' + String(e)
     }
   }
 
-  function refresh() {
-    reload()
-    poll()
-    toast('总线状态已刷新')
+  async function refresh() {
+    if (state.busy !== '') return
+    state.busy = 'refresh'
+    const ok = await reload()
+    await poll()
+    state.busy = ''
+    // 真刷新:等读取结果回来才报成功,失败明示不假报。
+    if (ok && state.liveError === '') toast('总线状态已刷新')
+    else if (!ok) toast(state.loadError)
+  }
+
+  let confirmTimer = null
+  function armConfirm() {
+    if (confirmTimer !== null) clearTimeout(confirmTimer)
+    confirmTimer = setTimeout(disarmConfirm, 15000)
+  }
+  function disarmConfirm() {
+    state.confirmPublish = false
+    state.confirmUnsubId = ''
+    state.confirmClear = false
+    if (confirmTimer !== null) { clearTimeout(confirmTimer); confirmTimer = null }
+  }
+  // 发布会真实触发订阅者:先武装,确认行写明 topic 再发;改主题/正文即解除武装。
+  function askPublish() {
+    if (state.busy !== '' || state.phase === 'loading') return
+    if (state.pubTopic.trim() === '' || state.pubText.trim() === '') {
+      state.pubError = '先填主题与正文'
+      return
+    }
+    state.pubError = ''
+    state.confirmPublish = true
+    state.confirmUnsubId = ''
+    armConfirm()
   }
 
   async function publish() {
+    if (state.busy !== '') return
     const topic = state.pubTopic.trim()
     const text = state.pubText.trim()
-    if (topic === '' || text === '') {
-      toast('先填主题与正文')
-      return
-    }
+    disarmConfirm()
+    state.busy = 'publish'
+    state.pubError = ''
     try {
       const r = await host.dispatch("host.bus.publish", {
         pluginId: 'bus-panel', topic: topic, text: text,
       })
       state.pubText = ''
-      reload()
+      await reload()
       toast('已发布到 ' + topic + '（匹配 ' + String((r && r.matched) || 0) + ' 个订阅）')
     } catch (e) {
-      toast('发布失败: ' + String(e))
+      state.pubError = '发布失败: ' + String(e)
+    } finally {
+      state.busy = ''
     }
   }
 
   async function subscribe() {
+    if (state.busy !== '' || state.phase === 'loading') return
     const topic = state.subTopic.trim()
     if (topic === '') {
-      toast('先填要订阅的主题，例如 topic/#')
+      state.subError = '先填要订阅的主题，例如 topic/#'
       return
     }
+    state.busy = 'subscribe'
+    state.subError = ''
     try {
       await host.dispatch("host.bus.subscribe", { pluginId: 'bus-panel', topic: topic })
-      reload()
-      poll()
-      toast('已订阅 ' + topic)
+      await reload()
+      await poll()
+      toast('已订阅 ' + topic + '（关面板后订阅仍保留）')
     } catch (e) {
-      toast('订阅失败: ' + String(e))
+      state.subError = '订阅失败: ' + String(e)
+    } finally {
+      state.busy = ''
     }
   }
 
+  function askUnsubscribe(id) {
+    state.confirmUnsubId = id
+    state.confirmPublish = false
+    armConfirm()
+  }
   async function unsubscribe(id) {
+    if (state.busy !== '') return
+    disarmConfirm()
+    state.busy = 'unsub:' + id
+    state.subError = ''
     try {
       await host.dispatch("host.bus.unsubscribe", { pluginId: 'bus-panel', subscriptionId: id })
-      reload()
+      await reload()
       toast('已取消订阅')
     } catch (e) {
-      toast('取消失败: ' + String(e))
+      state.subError = '取消订阅失败: ' + String(e)
+    } finally {
+      state.busy = ''
     }
   }
 
   function clearLive() {
+    if (!state.confirmClear) {
+      state.confirmClear = true
+      armConfirm()
+      return
+    }
+    disarmConfirm()
     state.live = []
+    toast('实时消息已清空')
   }
 
   function summaryText() {
@@ -139,6 +217,8 @@ export default function BusPanel(props: any) {
 
   function open() {
     state.open = true
+    state.phase = 'loading'
+    disarmConfirm()
     reload()
     poll()
   }
@@ -161,20 +241,43 @@ export default function BusPanel(props: any) {
           <Row role="button" focusable label="关闭消息总线" onClick={close} class="w-[32px] h-[32px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[18px] text-tertiary">×</Text></Row>
         </Row>
         <Column class="py-0 px-4 gap-2">
-          <Text class="text-[12px] text-tertiary">{summaryText()}</Text>
-          <Text class="text-[12px] text-tertiary">{limitsText()}</Text>
-          <Show when={!state.available}>
-            <Text class="text-[12px] text-tertiary">宿主还没有创建总线实例；机器人第一次发布/订阅后这里会显示状态。</Text>
+          <Show when={state.phase === 'loading'}>
+            <Text class="text-[12px] text-tertiary">正在读取总线状态…</Text>
+          </Show>
+          <Show when={state.phase === 'error'}>
+            <Text class="text-[12px] text-error-text">{state.loadError}。点下方「刷新」重试。</Text>
+          </Show>
+          <Show when={state.phase === 'unavailable'}>
+            <Text class="text-[12px] text-tertiary">宿主还没有创建总线实例；机器人或本面板第一次发布/订阅后这里会显示状态。</Text>
+          </Show>
+          <Show when={state.phase === 'ready'}>
+            <Column class="gap-2">
+              <Text class="text-[12px] text-tertiary">{summaryText()}</Text>
+              <Text class="text-[12px] text-tertiary">{limitsText()}</Text>
+            </Column>
           </Show>
           <Row class="gap-1.5 items-center">
-            <TextInput label="发布主题" placeholder="topic/ui" value={state.pubTopic} onChange={(v) => { state.pubTopic = v }} class="w-[220px]" />
-            <TextInput label="测试消息内容" placeholder="发一条测试消息到 topic/*" value={state.pubText} onChange={(v) => { state.pubText = v }} class="grow" />
-            <Button onClick={publish}>发布</Button>
+            <TextInput disabled={state.phase === 'loading' || state.busy !== ''} label="发布主题" placeholder="topic/ui" value={state.pubTopic} onChange={(v) => { state.pubTopic = v; state.confirmPublish = false }} onSubmit={askPublish} class="w-[220px]" />
+            <TextInput disabled={state.phase === 'loading' || state.busy !== ''} label="测试消息内容" placeholder="发一条测试消息到 topic/*" value={state.pubText} onChange={(v) => { state.pubText = v; state.confirmPublish = false }} onSubmit={askPublish} class="grow" />
+            <PrimaryButton disabled={state.phase === 'loading' || state.busy !== ''} onClick={askPublish}>{state.busy === 'publish' ? '发布中…' : '发布'}</PrimaryButton>
           </Row>
+          <Show when={state.confirmPublish}>
+            <Row class="gap-2 items-center">
+              <Text class="text-[12px] grow basis-0 min-w-0 text-error-text">{'将真实发布到 ' + state.pubTopic.trim() + ' 并触发订阅者，确认发布？'}</Text>
+              <Button disabled={state.busy !== ''} onClick={publish}>确认发布</Button>
+              <Button disabled={state.busy !== ''} onClick={disarmConfirm}>取消</Button>
+            </Row>
+          </Show>
+          <Show when={state.pubError !== ''}>
+            <Text class="text-[12px] text-error-text">{state.pubError}</Text>
+          </Show>
           <Row class="gap-1.5 items-center">
-            <TextInput label="订阅主题" placeholder="topic/#" value={state.subTopic} onChange={(v) => { state.subTopic = v }} class="w-[220px]" />
-            <Button onClick={subscribe}>订阅（本面板）</Button>
+            <TextInput disabled={state.phase === 'loading' || state.busy !== ''} label="订阅主题" placeholder="topic/#" value={state.subTopic} onChange={(v) => { state.subTopic = v }} onSubmit={subscribe} class="w-[220px]" />
+            <Button disabled={state.phase === 'loading' || state.busy !== ''} onClick={subscribe}>{state.busy === 'subscribe' ? '订阅中…' : '订阅（本面板）'}</Button>
           </Row>
+          <Show when={state.subError !== ''}>
+            <Text class="text-[12px] text-error-text">{state.subError}</Text>
+          </Show>
           <Text class="text-[12px] text-tertiary">订阅 sys/bus/# 可看每 20 秒聚合的丢弃诊断事件。</Text>
         </Column>
         <Split size="340" class="h-full grow">
@@ -188,7 +291,10 @@ export default function BusPanel(props: any) {
             </Row>
             <ScrollView class="h-full grow">
               <Column class="gap-1.5">
-                <Show when={state.subs.length === 0}>
+                <Show when={state.phase === 'loading'}>
+                  <Text class="text-[12px] text-tertiary">正在读取订阅…</Text>
+                </Show>
+                <Show when={state.phase !== 'loading' && state.subs.length === 0}>
                   <Text class="text-[12px] text-tertiary">还没有订阅。</Text>
                 </Show>
                 <Show when={state.subs.length > 0}>
@@ -209,8 +315,12 @@ export default function BusPanel(props: any) {
                       <Show when={s.allowSelf}>
                         <Text class="text-[12px] text-warning-text">allowSelf</Text>
                       </Show>
-                      <Show when={s.pluginId === 'bus-panel'}>
-                        <Button onClick={() => { unsubscribe(s.id) }}>取消订阅</Button>
+                      <Show when={s.pluginId === 'bus-panel' && state.confirmUnsubId !== s.id}>
+                        <Button disabled={state.busy !== ''} onClick={() => { askUnsubscribe(s.id) }}>{state.busy === 'unsub:' + s.id ? '取消中…' : '取消订阅'}</Button>
+                      </Show>
+                      <Show when={s.pluginId === 'bus-panel' && state.confirmUnsubId === s.id}>
+                        <Button disabled={state.busy !== ''} onClick={() => { unsubscribe(s.id) }}>确认取消（丢队列）</Button>
+                        <Button disabled={state.busy !== ''} onClick={disarmConfirm}>保留</Button>
                       </Show>
                     </Row>
                     <Row class="gap-2 items-center">
@@ -259,14 +369,13 @@ export default function BusPanel(props: any) {
                 <Row class="justify-between items-center">
                   <Text class="text-[13px] font-semibold text-fg">实时消息（本面板订阅）</Text>
                   <Show when={state.live.length > 0}>
-                    <Button onClick={clearLive}>
-                    清空（
-                    {state.live.length}
-                    ）
-                  </Button>
+                    <Button disabled={state.busy !== ''} onClick={clearLive}>{state.confirmClear ? '确认清空' : '清空（' + state.live.length + '）'}</Button>
                   </Show>
                 </Row>
-                <Show when={state.live.length === 0}>
+                <Show when={state.liveError !== ''}>
+                  <Text class="text-[12px] text-error-text">{state.liveError}</Text>
+                </Show>
+                <Show when={state.phase !== 'loading' && state.live.length === 0}>
                   <Text class="text-[12px] text-tertiary">先在上面订阅一个主题；收到消息时这里会实时出现。</Text>
                 </Show>
                 <Show when={state.live.length > 0}>
@@ -293,7 +402,7 @@ export default function BusPanel(props: any) {
                 </Show>
                 <Divider class="text-divider" />
                 <Text class="text-[13px] font-semibold text-fg">最近消息（全总线）</Text>
-                <Show when={state.msgs.length === 0}>
+                <Show when={state.phase !== 'loading' && state.msgs.length === 0}>
                   <Text class="text-[12px] text-tertiary">还没有发布过消息。</Text>
                 </Show>
                 <Show when={state.msgs.length > 0}>
@@ -320,7 +429,7 @@ export default function BusPanel(props: any) {
           </Column>
         </Split>
         <Row class="py-3 px-4 justify-end gap-2 items-center">
-          <Button onClick={refresh}>刷新</Button>
+          <Button disabled={state.busy !== ''} onClick={refresh}>{state.busy === 'refresh' ? '刷新中…' : '刷新'}</Button>
           <Button onClick={close}>关闭</Button>
         </Row>
       </Column>

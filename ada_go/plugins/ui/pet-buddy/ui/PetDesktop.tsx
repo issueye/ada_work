@@ -135,7 +135,7 @@ export default function PetDesktop(props: any) {
             <Column class="w-[152px] gap-0.5 p-1.5">
               <For each={pets} key={(p) => p.id}>
                 {(p) => (
-                  <Row role="button" focusable label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-1.5 items-center py-1 px-1.5 rounded-md border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
+                  <Row role="button" focusable disabled={state.choosingPet} label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-1.5 items-center py-1 px-1.5 rounded-md border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
                 <Image src={p.art} fit="contain" class="w-[22px] h-[22px]" />
                 <Text class="text-[12px]" style={{ color: petCardText(p.id) }}>{p.name}</Text>
               </Row>
@@ -162,6 +162,9 @@ export default function PetDesktop(props: any) {
                 </Row>
                   )}
                 </For>
+                <Show when={!state.loaded}>
+                  <Text class="text-[12px] text-tertiary p-1">正在读取机器人…</Text>
+                </Show>
                 <Show when={state.loaded && state.bots.length === 0}>
                   <Text class="text-[12px] text-tertiary p-1">还没有机器人，先回到主窗添加。</Text>
                 </Show>
@@ -214,8 +217,8 @@ export default function PetDesktop(props: any) {
             <Divider class="text-divider" />
             <Column class="gap-[5px] py-2.5 px-3">
               <Row class="gap-1.5 items-center">
-                <TextInput label="对小宠说点什么" placeholder="对小宠说点什么…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
-                <PrimaryButton onClick={send}>发送</PrimaryButton>
+                <TextInput label="对小宠说点什么" placeholder="对小宠说点什么…" disabled={state.sending || !state.loaded} value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
+                <PrimaryButton disabled={state.sending || !state.loaded || state.selectedId === 0} onClick={send}>{state.sending ? '发送中…' : '发送'}</PrimaryButton>
               </Row>
               <Show when={state.error !== ''}>
                 <Text class="text-[12px] text-error-text">{state.error}</Text>

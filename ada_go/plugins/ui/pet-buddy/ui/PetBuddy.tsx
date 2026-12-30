@@ -64,7 +64,7 @@ export default function PetBuddy(props: any) {
         <Row class="gap-[3px] items-center">
           <For each={pets} key={(p) => p.id}>
             {(p) => (
-              <Column role="button" focusable label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-0.5 items-center p-1 rounded-md border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
+              <Column role="button" focusable disabled={state.choosingPet} label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-0.5 items-center p-1 rounded-md border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
             <Image src={p.art} fit="contain" class="w-[24px] h-[24px]" />
             <Text class="text-[12px]" style={{ color: petCardText(p.id) }}>{p.name}</Text>
           </Column>
@@ -72,6 +72,9 @@ export default function PetBuddy(props: any) {
           </For>
         </Row>
         <Text class="text-[12px] text-tertiary">选一个机器人</Text>
+        <Show when={!state.loaded}>
+          <Text class="text-[12px] text-tertiary">正在读取机器人…</Text>
+        </Show>
         <Show when={state.loaded && state.bots.length === 0}>
           <Text class="text-[12px] text-tertiary">还没有机器人，先在侧栏添加一个吧。</Text>
         </Show>
@@ -121,8 +124,8 @@ export default function PetBuddy(props: any) {
         </Text>
         </Show>
         <Row class="gap-1.5 items-center">
-          <TextInput label="对小宠说点什么" placeholder="对小宠说点什么…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
-          <PrimaryButton onClick={send}>发送</PrimaryButton>
+          <TextInput label="对小宠说点什么" placeholder="对小宠说点什么…" disabled={state.sending || !state.loaded} value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
+          <PrimaryButton disabled={state.sending || !state.loaded || state.selectedId === 0} onClick={send}>{state.sending ? '发送中…' : '发送'}</PrimaryButton>
         </Row>
         <Show when={state.error !== ''}>
           <Text class="text-[12px] text-error-text">{state.error}</Text>

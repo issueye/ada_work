@@ -13,6 +13,9 @@ export default function TodoCard(props: any) {
     progress: '',
     open: false,
     openBySession: {},
+    // 批2:读取失败显错误条可重试,不留空白/旧数据静默;重试 busy 防重复。
+    loadError: '',
+    retrying: false,
   })
 
   function apply(todo) {
@@ -35,7 +38,19 @@ export default function TodoCard(props: any) {
     state.open = typeof saved === 'boolean' ? saved : false
   }
 
-  host.dispatch("host.todo.get").then(apply)
+  async function load() {
+    if (state.retrying) return
+    state.retrying = true
+    try {
+      apply(await host.dispatch("host.todo.get"))
+      state.loadError = ''
+    } catch (e) {
+      state.loadError = '任务加载失败: ' + String(e && e.message ? e.message : e)
+    } finally {
+      state.retrying = false
+    }
+  }
+  load()
   onEvent("plugin.todo-panel.todo", apply)
 
   function toggle() {
@@ -78,6 +93,12 @@ export default function TodoCard(props: any) {
     展开:标题+done/total+步骤清单。收缩状态按会话记住,
     有新步骤只更新计数不自动弹开。 */
     <Column class="gap-0 w-[100%] items-end">
+      <Show when={state.loadError !== ''}>
+        <Row class="gap-2 items-center py-2 px-3 rounded-md border border-border bg-elevated">
+          <Text class="text-[12px] text-error-text">{state.loadError}</Text>
+          <Row role="button" focusable disabled={state.retrying} label="重试加载任务" onClick={load} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[12px] text-accent-ink">{state.retrying ? '重试中…' : '重试'}</Text></Row>
+        </Row>
+      </Show>
       <Show when={state.total > 0}>
         <Column class={() => "gap-0 rounded-md overflow-clip border border-border bg-elevated" + (state.open ? " w-[100%]" : "")}>
           <Row role="button" focusable label={state.open ? '收缩任务卡' : '展开任务卡'} onClick={toggle} class="py-2.5 px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">

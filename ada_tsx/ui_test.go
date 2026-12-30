@@ -64,6 +64,38 @@ export default function Counter() {
 	}
 }
 
+// TestUIDynamicAutoFocus 覆盖插件页批2:ask 首选项用动态布尔
+// autoFocus={opt.id===首项} 落焦,静态 autoFocus 表达不了按数据选首项。
+func TestUIDynamicAutoFocus(t *testing.T) {
+	src := `
+import { Column, Row, Text, For, reactive } from "mygo/ui"
+export default function App() {
+  const state = reactive({ opts: [{ id: 'a', label: '选项甲' }, { id: 'b', label: '选项乙' }] })
+  return (
+    <Column class="w-full h-full gap-2 p-4">
+      <For each={state.opts} key={(o) => o.id}>
+        {(o) => (
+          <Row role="radio" focusable label={o.label} autoFocus={o.id === state.opts[0].id} onClick={() => {}} class="py-2 px-2 rounded-md cursor-pointer">
+            <Text class="text-[13px]">{o.label}</Text>
+          </Row>
+        )}
+      </For>
+    </Column>
+  )
+}
+`
+	app := New(Options{Source: src})
+	defer app.Close()
+	tt := ui.NewTester(app.ViewFunc(), 360, 260)
+	defer tt.Close()
+	if !tt.Focused("选项甲") {
+		t.Fatalf("动态 autoFocus 应落焦首选项,实际焦点不在选项甲(texts %q)", tt.Texts())
+	}
+	if tt.Focused("选项乙") {
+		t.Fatal("动态 autoFocus 不应落焦第二项")
+	}
+}
+
 func TestUICustomComponentsReactivePropsAndChildren(t *testing.T) {
 	src := `
 import { Column, Row, Text, Button, createSignal } from "mygo/ui"

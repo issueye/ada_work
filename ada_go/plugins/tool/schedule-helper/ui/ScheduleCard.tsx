@@ -11,12 +11,20 @@ export default function ScheduleCard(props: any) {
     pathText: '',
     error: '',
     tasks: [],
-    status: '',
     newTitle: '',
     newCron: '',
     newPrompt: '',
     formError: '',
     confirmDeleteId: '',
+    confirmRunId: '',
+    // 批2 状态口径:loaded 前不显假空态、控件不可点;busy 是动作键
+    // (refresh/add/run:<id>/toggle:<id>/delete:<id>),防重复触发;
+    // 行内动作错误贴该行(rowError),表单错误贴表单(formError),
+    // 成功统一 toast,页顶只留读取失败。
+    loaded: false,
+    busy: '',
+    rowErrorId: '',
+    rowError: '',
   })
 
   function apply(info) {
@@ -35,12 +43,24 @@ export default function ScheduleCard(props: any) {
   }
 
   async function reload() {
-    apply(await host.dispatch("host.schedule.get"))
+    try {
+      apply(await host.dispatch("host.schedule.get"))
+      return true
+    } catch (e) {
+      state.error = '读取定时任务失败: ' + String(e)
+      return false
+    } finally {
+      state.loaded = true
+    }
   }
 
-  function refresh() {
-    state.status = ''
-    reload()
+  async function refresh() {
+    if (state.busy !== '') return
+    state.busy = 'refresh'
+    state.rowError = ''
+    const ok = await reload()
+    state.busy = ''
+    if (ok) toast('定时任务已刷新')
   }
 
   // meta 只做拼接:cron 合法性、下次触发与上次运行都由宿主算好,
@@ -62,11 +82,13 @@ export default function ScheduleCard(props: any) {
   }
 
   async function add() {
+    if (state.busy !== '' || !state.loaded) return
     state.formError = ''
     if (state.newPrompt.trim() === '') {
       state.formError = '内容不能为空'
       return
     }
+    state.busy = 'add'
     try {
       apply(await host.dispatch("host.schedule.add", {
         title: state.newTitle.trim(),
@@ -76,56 +98,88 @@ export default function ScheduleCard(props: any) {
       state.newTitle = ''
       state.newCron = ''
       state.newPrompt = ''
-      state.status = ''
       toast('已添加定时任务')
     } catch (e) {
       // 校验失败(cron 非法、超过上限)由 App 给出原因,直接显示在表单里。
       state.formError = String(e)
+    } finally {
+      state.busy = ''
     }
   }
 
   // 删除内联确认(与宿主批2口径一致):先武装「确认删除/取消」,
   // 15 秒过期自动收起,不叠弹窗、一击不落盘。
   let confirmTimer = null
+  function armConfirm() {
+    if (confirmTimer !== null) clearTimeout(confirmTimer)
+    confirmTimer = setTimeout(disarmConfirm, 15000)
+  }
   function armDelete(t) {
     state.confirmDeleteId = t.id
-    if (confirmTimer !== null) clearTimeout(confirmTimer)
-    confirmTimer = setTimeout(function () { state.confirmDeleteId = '' }, 15000)
+    state.confirmRunId = ''
+    armConfirm()
   }
-  function disarmDelete() {
+  // 立即运行会真实触发一轮机器人任务,同样先内联武装确认。
+  function armRun(t) {
+    state.confirmRunId = t.id
     state.confirmDeleteId = ''
+    armConfirm()
+  }
+  function disarmConfirm() {
+    state.confirmDeleteId = ''
+    state.confirmRunId = ''
     if (confirmTimer !== null) { clearTimeout(confirmTimer); confirmTimer = null }
   }
 
   async function remove(t) {
-    disarmDelete()
+    if (state.busy !== '') return
+    disarmConfirm()
+    state.busy = 'delete:' + t.id
+    state.rowError = ''
     try {
       apply(await host.dispatch("host.schedule.delete", t.id))
       toast('定时任务已删除')
     } catch (e) {
-      state.status = '删除失败: ' + String(e)
+      state.rowErrorId = t.id
+      state.rowError = '删除失败: ' + String(e)
+    } finally {
+      state.busy = ''
     }
   }
 
   async function toggle(t) {
+    if (state.busy !== '') return
+    state.busy = 'toggle:' + t.id
+    state.rowError = ''
     try {
       const r = await host.dispatch("host.schedule.toggle", t.id)
       // 只改这一行:整表重读会把用户正在填的新建表单状态冲掉。
       for (const x of state.tasks) {
         if (x.id === r.id) x.enabled = !!r.enabled
       }
-      reload()
+      toast(r.enabled ? '定时任务已启用' : '定时任务已停用')
+      await reload()
     } catch (e) {
-      state.status = '启停失败: ' + String(e)
+      state.rowErrorId = t.id
+      state.rowError = '启停失败: ' + String(e)
+    } finally {
+      state.busy = ''
     }
   }
 
   async function run(t) {
+    if (state.busy !== '') return
+    disarmConfirm()
+    state.busy = 'run:' + t.id
+    state.rowError = ''
     try {
       apply(await host.dispatch("host.schedule.run", t.id))
       toast('已触发一轮')
     } catch (e) {
-      state.status = '没有跑起来: ' + String(e)
+      state.rowErrorId = t.id
+      state.rowError = '没有跑起来: ' + String(e)
+    } finally {
+      state.busy = ''
     }
   }
 
@@ -133,9 +187,9 @@ export default function ScheduleCard(props: any) {
   onEvent("plugin.schedule-helper.session", reload)
   // 整页(page.main)由宿主统一开关与返回;每次进入或会话切换都重新读取清单。
   onEvent("plugin.schedule-helper.open", function () {
-    state.status = ''
     state.formError = ''
-    disarmDelete()
+    state.rowError = ''
+    disarmConfirm()
     reload()
   })
   return (
@@ -146,16 +200,16 @@ export default function ScheduleCard(props: any) {
       <ScrollView class="h-full grow min-h-0">
         <Column class="py-4 px-4 gap-4">
           <Row class="justify-between items-center gap-2">
-            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{state.pathText}</Text>
-            <Button onClick={refresh}>刷新</Button>
+            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{state.loaded ? state.pathText : '正在读取定时任务…'}</Text>
+            <Button disabled={!state.loaded || state.busy !== ''} onClick={refresh}>{state.busy === 'refresh' ? '刷新中…' : '刷新'}</Button>
           </Row>
           <Show when={state.error !== ''}>
             <Text class="text-[13px] text-error-text">{state.error}</Text>
           </Show>
-          <Show when={state.status !== ''}>
-            <Text class="text-[13px] text-muted">{state.status}</Text>
+          <Show when={state.loaded && !state.hasBot && state.error === ''}>
+            <Text class="text-[13px] text-muted">先在主界面选择一个会话，再回来管理它的定时任务。</Text>
           </Show>
-          <Show when={state.hasBot}>
+          <Show when={state.loaded && state.hasBot}>
             <Column class="gap-4">
             <Column class="gap-0">
               <Row class="gap-2 items-center pt-0 px-0 pb-2">
@@ -195,21 +249,30 @@ export default function ScheduleCard(props: any) {
                       </Row>
                       <Text class="text-[12px] truncate text-muted">{meta(t)}</Text>
                     </Column>
-                    <Row role="button" focusable label={'立即运行 ' + t.title} onClick={() => { run(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">立即运行</Text></Row>
+                    <Show when={state.confirmRunId !== t.id}>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'立即运行 ' + t.title} onClick={() => { armRun(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">{state.busy === 'run:' + t.id ? '触发中…' : '立即运行'}</Text></Row>
+                    </Show>
+                    <Show when={state.confirmRunId === t.id}>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'确认立即运行 ' + t.title} onClick={() => { run(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] font-semibold text-accent-ink">确认运行</Text></Row>
+                      <Row role="button" focusable label="取消立即运行" onClick={disarmConfirm} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">取消</Text></Row>
+                    </Show>
                     <Show when={t.enabled}>
-                      <Row role="button" focusable label={'停用 ' + t.title} onClick={() => { toggle(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">停用</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'停用 ' + t.title} onClick={() => { toggle(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">{state.busy === 'toggle:' + t.id ? '处理中…' : '停用'}</Text></Row>
                     </Show>
                     <Show when={!t.enabled}>
-                      <Row role="button" focusable label={'启用 ' + t.title} onClick={() => { toggle(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">启用</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'启用 ' + t.title} onClick={() => { toggle(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">{state.busy === 'toggle:' + t.id ? '处理中…' : '启用'}</Text></Row>
                     </Show>
                     <Show when={state.confirmDeleteId !== t.id}>
-                      <Row role="button" focusable label={'删除 ' + t.title} onClick={() => { armDelete(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-error-text">删除</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'删除 ' + t.title} onClick={() => { armDelete(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-error-text">{state.busy === 'delete:' + t.id ? '删除中…' : '删除'}</Text></Row>
                     </Show>
                     <Show when={state.confirmDeleteId === t.id}>
-                      <Row role="button" focusable label={'确认删除 ' + t.title} onClick={() => { remove(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] font-semibold text-error-text">确认删除</Text></Row>
-                      <Row role="button" focusable label="取消删除" onClick={disarmDelete} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">取消</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'确认删除 ' + t.title} onClick={() => { remove(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] font-semibold text-error-text">确认删除</Text></Row>
+                      <Row role="button" focusable label="取消删除" onClick={disarmConfirm} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">取消</Text></Row>
                     </Show>
                   </Row>
+                  <Show when={state.rowErrorId === t.id && state.rowError !== ''}>
+                    <Text class="text-[12px] text-error-text py-1 px-2">{state.rowError}</Text>
+                  </Show>
                   <Divider class="text-divider" />
                 </Column>
                   )}
@@ -223,15 +286,15 @@ export default function ScheduleCard(props: any) {
                 <Divider class="text-divider" />
               </Column>
               <Text class="text-[13px] font-semibold text-fg">任务名（可空）</Text>
-              <TextInput label="任务名（可空）" placeholder="任务名(可空，默认取内容前 40 字)" value={state.newTitle} onChange={(v) => { state.newTitle = v }} />
+              <TextInput label="任务名（可空）" placeholder="任务名(可空，默认取内容前 40 字)" disabled={state.busy === 'add'} value={state.newTitle} onChange={(v) => { state.newTitle = v }} />
               <Text class="text-[13px] font-semibold text-fg">定时规则（分 时 日 月 周）</Text>
-              <TextInput label="定时规则（分 时 日 月 周）" placeholder="0 9 * * *   (分 时 日 月 周；每天 9:00)" value={state.newCron} onChange={(v) => { state.newCron = v }} />
+              <TextInput label="定时规则（分 时 日 月 周）" placeholder="0 9 * * *   (分 时 日 月 周；每天 9:00)" disabled={state.busy === 'add'} value={state.newCron} onChange={(v) => { state.newCron = v }} />
               <Text class="text-[13px] font-semibold text-fg">到点要做什么</Text>
-              <TextInput label="到点要做什么" placeholder="到点要做什么，例如「总结今天的 GitHub 趋势」" value={state.newPrompt} onChange={(v) => { state.newPrompt = v }} />
+              <TextInput label="到点要做什么" placeholder="到点要做什么，例如「总结今天的 GitHub 趋势」" disabled={state.busy === 'add'} value={state.newPrompt} onChange={(v) => { state.newPrompt = v }} />
               <Show when={state.formError !== ''}>
                 <Text class="text-[13px] text-error-text">{state.formError}</Text>
               </Show>
-              <Row class="justify-end items-center"><PrimaryButton onClick={add}>添加</PrimaryButton></Row>
+              <Row class="justify-end items-center"><PrimaryButton disabled={state.busy !== ''} onClick={add}>{state.busy === 'add' ? '添加中…' : '添加'}</PrimaryButton></Row>
             </Column>
           </Column>
           </Show>

@@ -34,6 +34,9 @@ export function createPetCore(theme, opts) {
     draft: '',
     speech: opts.speech,
     error: '',
+    // 批2:发送/换形象 busy 防重复(连点/连按 Enter 不重发),错误贴输入区。
+    sending: false,
+    choosingPet: false,
   }
   if (opts.extraState) {
     for (const k in opts.extraState) initial[k] = opts.extraState[k]
@@ -79,12 +82,16 @@ export function createPetCore(theme, opts) {
   }
 
   async function choosePet(p) {
-    if (!p) return
+    if (!p || state.choosingPet) return
+    state.choosingPet = true
     if (opts.onChoosePet) opts.onChoosePet()
     try {
       applyStyle(await host.dispatch("host.pet.set", { style: p.id }))
+      state.error = ''
     } catch (e) {
-      state.error = errorText(e)
+      state.error = '切换形象失败: ' + errorText(e)
+    } finally {
+      state.choosingPet = false
     }
   }
 
@@ -292,6 +299,7 @@ export function createPetCore(theme, opts) {
   }
 
   async function send() {
+    if (state.sending) return
     const text = String(state.draft || '').trim()
     if (text === '') {
       state.error = '先输入想说的话'
@@ -301,6 +309,7 @@ export function createPetCore(theme, opts) {
       state.error = '先在面板里选择一个机器人'
       return
     }
+    state.sending = true
     try {
       const r = await host.dispatch("host.chat.send", {
         botId: state.selectedId,
@@ -314,7 +323,9 @@ export function createPetCore(theme, opts) {
       refreshChat()
       if (opts.pollAfterSendAlways || state.open) startPolling()
     } catch (e) {
-      state.error = errorText(e)
+      state.error = '发送失败: ' + errorText(e) + '（草稿已保留）'
+    } finally {
+      state.sending = false
     }
   }
 

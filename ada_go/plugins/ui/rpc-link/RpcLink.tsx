@@ -8,7 +8,11 @@ export default function RpcLink(props: any) {
     loaded: false,
     available: false,
     busy: false,
+    refreshing: false,
+    // 批2:error 只留读取失败(页顶);开启/停止的校验与失败贴按钮行
+    // (actionError);成功统一 toast;loaded 前不显假空态、控件不可点。
     error: '',
+    actionError: '',
     stateName: 'stopped',
     running: false,
     tab: '局域网直连',
@@ -133,11 +137,18 @@ export default function RpcLink(props: any) {
     state.loaded = true
   }
 
-  async function refreshStatus() {
+  async function refreshStatus(manual) {
+    if (state.refreshing) return
+    state.refreshing = true
     try {
       applyInfo(await host.dispatch("host.rpclink.get"), false)
+      state.error = ''
+      if (manual) toast('RPC 状态已刷新')
     } catch (e) {
-      state.error = errorText(e)
+      state.error = '读取 RPC 状态失败: ' + errorText(e)
+    } finally {
+      state.refreshing = false
+      state.loaded = true
     }
   }
 
@@ -154,20 +165,20 @@ export default function RpcLink(props: any) {
   async function start() {
     if (state.busy) return
     if (state.running) {
-      state.error = 'RPC 连接已在运行，请先停止当前连接'
+      state.actionError = 'RPC 连接已在运行，请先停止当前连接'
       return
     }
     if (!state.available) {
-      state.error = 'RPC 连接后端未就绪'
+      state.actionError = 'RPC 连接后端未就绪'
       return
     }
     const ids = selectedIDs()
     if (ids.length === 0) {
-      state.error = '至少勾选一个已有的机器人'
+      state.actionError = '' // 已勾选提示就在按钮旁,不重复报错
       return
     }
     state.busy = true
-    state.error = ''
+    state.actionError = ''
     try {
       const info = await host.dispatch("host.rpclink.start", {
         botIds: ids,
@@ -176,7 +187,7 @@ export default function RpcLink(props: any) {
       applyInfo(info, true)
       toast('已发起 RPC 连接（' + ids.length + ' 个机器人）')
     } catch (e) {
-      state.error = errorText(e)
+      state.actionError = '开启失败: ' + errorText(e)
     } finally {
       state.busy = false
     }
@@ -185,13 +196,13 @@ export default function RpcLink(props: any) {
   async function stop() {
     if (state.busy) return
     state.busy = true
-    state.error = ''
+    state.actionError = ''
     try {
       const info = await host.dispatch("host.rpclink.stop")
       applyInfo(info, false)
       toast('RPC 连接已停止')
     } catch (e) {
-      state.error = errorText(e)
+      state.actionError = '停止失败: ' + errorText(e)
     } finally {
       state.busy = false
     }
@@ -234,14 +245,16 @@ export default function RpcLink(props: any) {
   }
 
   function canStop() {
-    return state.running && !state.busy
+    return state.loaded && state.running && !state.busy
   }
 
   function canStart() {
-    return !state.running && !state.busy
+    return state.loaded && state.available && !state.running && !state.busy &&
+      state.choices.length > 0 && selectedCount() > 0
   }
 
   function stateLabel() {
+    if (!state.loaded) return '正在读取…'
     if (state.stateName === 'running') return '运行中'
     if (state.stateName === 'starting') return '启动中…'
     if (state.stateName === 'error') return '启动失败'
@@ -254,7 +267,7 @@ export default function RpcLink(props: any) {
     return theme().tertiary
   }
 
-  onEvent("plugin.rpc-link.session", refreshStatus)
+  onEvent("plugin.rpc-link.session", function () { refreshStatus(false) })
   onEvent("plugin.rpc-link.open", function () {
     refreshAll()
     startPolling()
@@ -298,7 +311,10 @@ export default function RpcLink(props: any) {
               </Text>
             </Row>
             <Divider class="text-divider" />
-            <Show when={state.choices.length === 0}>
+            <Show when={!state.loaded}>
+              <Text class="text-[13px] text-muted py-2.5 px-0">正在读取机器人与连接状态…</Text>
+            </Show>
+            <Show when={state.loaded && state.choices.length === 0}>
               <Text class="text-[13px] text-muted py-2.5 px-0">
 
             桌面还没有已存在的机器人，请先在主界面添加机器人。
@@ -311,7 +327,7 @@ export default function RpcLink(props: any) {
                 {(bot) => (
                   <Column class="gap-0">
                 <Row class="gap-2.5 items-center py-[9px] px-2 rounded-md hover:bg-fill-hover">
-                  <Checkbox checked={bot.selected} onChange={(v) => { bot.selected = v }}>{bot.name}</Checkbox>
+                  <Checkbox disabled={!state.loaded || state.busy} checked={bot.selected} onChange={(v) => { bot.selected = v }}>{bot.name}</Checkbox>
                   <Show when={bot.current}>
                     <Text class="text-[12px] text-tertiary">当前会话</Text>
                   </Show>
@@ -332,11 +348,11 @@ export default function RpcLink(props: any) {
               <Text class="text-[13px] font-semibold text-fg pt-0 px-0 pb-2">连接方式</Text>
               <Divider class="text-divider" />
             </Column>
-            <Segmented options="局域网直连,中继连接" value={state.tab} onChange={(v) => { state.tab = v }} />
+            <Segmented disabled={!state.loaded || state.busy} options="局域网直连,中继连接" value={state.tab} onChange={(v) => { state.tab = v }} />
             <Show when={state.tab === '局域网直连'}>
               <Column class="gap-1.5">
               <Text class="text-[13px] font-semibold text-fg">监听地址</Text>
-              <TextInput label="监听地址" placeholder="监听地址，如 0.0.0.0:17890" value={state.listen} onChange={(v) => { state.listen = v }} />
+              <TextInput label="监听地址" placeholder="监听地址，如 0.0.0.0:17890" disabled={!state.loaded || state.busy} value={state.listen} onChange={(v) => { state.listen = v }} />
               <Text class="text-[12px] leading-[1.5] text-muted">
 
               0.0.0.0:17890 可供同一 Wi-Fi 里的手机访问；只填 127.0.0.1 则限本机。无论选几个机器人都只监听这一个地址；端口填 0 由系统分配。监听非回环地址时必须填写访问令牌。
@@ -349,11 +365,11 @@ export default function RpcLink(props: any) {
               <Row class="gap-3 items-start">
                 <Column class="gap-1.5 grow basis-0 min-w-0">
                   <Text class="text-[13px] font-semibold text-fg">中继地址</Text>
-                  <TextInput label="中继地址" placeholder="中继地址，如 relay.example.com:17900" value={state.relay} onChange={(v) => { state.relay = v }} />
+                  <TextInput label="中继地址" placeholder="中继地址，如 relay.example.com:17900" disabled={!state.loaded || state.busy} value={state.relay} onChange={(v) => { state.relay = v }} />
                 </Column>
                 <Column class="gap-1.5 grow basis-0 min-w-0">
                   <Text class="text-[13px] font-semibold text-fg">房间号</Text>
-                  <TextInput label="房间号" placeholder="房间号，如 office-desktop" value={state.room} onChange={(v) => { state.room = v }} />
+                  <TextInput label="房间号" placeholder="房间号，如 office-desktop" disabled={!state.loaded || state.busy} value={state.room} onChange={(v) => { state.room = v }} />
                 </Column>
               </Row>
               <Text class="text-[12px] leading-[1.5] text-muted">
@@ -366,8 +382,8 @@ export default function RpcLink(props: any) {
             <Column class="gap-1.5">
               <Text class="text-[13px] font-semibold text-fg">访问令牌</Text>
               <Row class="gap-2 items-center">
-                <Column class="grow basis-0 min-w-0"><TextInput password={!state.showToken} label="访问令牌（手机连接时填同一个）" placeholder="访问令牌（手机连接时填同一个）" value={state.token} onChange={(v) => { state.token = v }} /></Column>
-                <Button onClick={toggleToken}>{state.showToken ? '隐藏' : '显示'}</Button>
+                <Column class="grow basis-0 min-w-0"><TextInput password={!state.showToken} label="访问令牌（手机连接时填同一个）" placeholder="访问令牌（手机连接时填同一个）" disabled={!state.loaded || state.busy} value={state.token} onChange={(v) => { state.token = v }} /></Column>
+                <Button disabled={!state.loaded || state.busy} onClick={toggleToken}>{state.showToken ? '隐藏' : '显示'}</Button>
               </Row>
               <Text class="text-[12px] leading-[1.5] text-muted">
 
@@ -376,11 +392,9 @@ export default function RpcLink(props: any) {
               </Text>
             </Column>
             <Row class="gap-2.5 items-center">
-              <Show when={canStart()}>
-                <PrimaryButton onClick={start}>开启 RPC 连接</PrimaryButton>
-              </Show>
-              <Show when={state.busy}>
-                <Text class="text-[13px] text-muted">正在处理…</Text>
+              <PrimaryButton disabled={!canStart()} onClick={start}>{state.busy ? '开启中…' : '开启 RPC 连接'}</PrimaryButton>
+              <Show when={state.actionError !== ''}>
+                <Text class="text-[13px] text-error-text">{state.actionError}</Text>
               </Show>
               <Show when={state.choices.length > 0 && selectedCount() === 0}>
                 <Text class="text-[13px] text-error-text">
@@ -484,11 +498,9 @@ export default function RpcLink(props: any) {
               ）。
             </Text>
             <Row class="gap-2.5 items-center">
-              <Show when={canStop()}>
-                <Button onClick={stop}>停止客户端连接</Button>
-              </Show>
-              <Show when={state.busy}>
-                <Text class="text-[13px] text-muted">正在处理…</Text>
+              <Button disabled={!canStop()} onClick={stop}>{state.busy ? '停止中…' : '停止客户端连接'}</Button>
+              <Show when={state.actionError !== ''}>
+                <Text class="text-[13px] text-error-text">{state.actionError}</Text>
               </Show>
               <Text class="text-[12px] text-tertiary">停止后可重新选择机器人并修改参数。</Text>
             </Row>
@@ -503,7 +515,7 @@ export default function RpcLink(props: any) {
               </Text>
               <Text class="text-[12px] text-tertiary">{state.running ? '关闭或退出桌面后连接结束。' : '配置已保存到本机配置目录。'}</Text>
               <Spacer />
-              <Row role="button" focusable label="刷新状态" onClick={refreshStatus} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-accent-ink">刷新状态</Text></Row>
+              <Row role="button" focusable disabled={!state.loaded || state.refreshing} label="刷新状态" onClick={() => { refreshStatus(true) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-accent-ink">{state.refreshing ? '刷新中…' : '刷新状态'}</Text></Row>
             </Row>
           </Column>
         </Column>

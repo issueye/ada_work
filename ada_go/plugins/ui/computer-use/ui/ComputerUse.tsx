@@ -13,7 +13,13 @@ export default function ComputerUse(props: any) {
     historyQuery: '', onlyFailed: false, expandedKey: '',
     takeover: false, menuOpen: false, layout: '右栏', bottomTab: '操作记录', previewTier: '清晰',
     launchOpen: false, launchPath: '', launchBusy: false,
-    confirmOpen: false, confirmKind: '', confirmTitle: '', confirmMessage: '', confirmPid: 0, confirmHwnd: 0,
+    confirmOpen: false, confirmKind: '', confirmTitle: '', confirmMessage: '', confirmPid: 0, confirmHwnd: 0, confirmVerb: '确定',
+    // 批2:statusLoaded 前不显假空态、主控件不可点;busyAction 防重复
+    // (接管/控制垫/窗口与应用动作);错误贴触发区(launch/pad/list/script),
+    // 成功统一 toast;关窗与跑脚本先内联武装确认。
+    statusLoaded: false, refreshing: false, busyAction: '',
+    launchError: '', padError: '', listError: '',
+    confirmCloseHwnd: 0, confirmScript: false, scriptSummary: '',
     padStep: '50', padX: 0, padY: 0, padText: '', dragging: false,
   })
 
@@ -108,14 +114,17 @@ export default function ComputerUse(props: any) {
       if (my !== session || !alive) return
       clearDesktopState()
       state.statusError = errorText(e)
+      state.statusLoaded = true
       return
     }
     if (my !== session || !alive) return
     if (!st || typeof st !== 'object') {
       clearDesktopState()
       state.statusError = '后端没有返回桌面状态'
+      state.statusLoaded = true
       return
     }
+    state.statusLoaded = true
     state.statusError = ''
     state.mode = String(st.mode || '')
     state.backend = String(st.backend || '')
@@ -200,10 +209,15 @@ export default function ComputerUse(props: any) {
     if (alive && !busy) refreshCycle(session)
   }
 
-  function manualRefresh() {
+  async function manualRefresh() {
+    if (state.refreshing) return
+    state.refreshing = true
     state.message = ''
     if (timer !== null) { clearTimeout(timer); timer = null }
-    kickRefresh()
+    reloadLists()
+    if (alive && !busy) await refreshCycle(session)
+    state.refreshing = false
+    if (state.statusError === '' && state.listsError === '') toast('computer_use 状态已刷新')
   }
 
   function toggleAuto() {
@@ -222,17 +236,25 @@ export default function ComputerUse(props: any) {
     return host.dispatch('host.computer.' + method, p)
   }
 
-  async function manualAction(method, params, okText) {
-    state.message = ''
+  // guardKey 非空时同类动作在途禁用重入(接管连点进-出竞态、控制垫
+  // 连点重复点击/按键都靠它);errorField 决定错误贴哪个触发区。
+  async function manualAction(method, params, okText, guardKey, errorField) {
+    if (guardKey && state.busyAction !== '') return null
+    if (guardKey) state.busyAction = guardKey
+    if (errorField) state[errorField] = ''
+    else state.message = ''
     try {
       const out = await callManual(method, params)
       if (okText) toast(okText)
       kickRefresh()
       return out
     } catch (e) {
-      state.message = errorText(e)
+      if (errorField) state[errorField] = errorText(e)
+      else state.message = errorText(e)
       kickRefresh()
       return null
+    } finally {
+      if (guardKey && state.busyAction === guardKey) state.busyAction = ''
     }
   }
 
@@ -246,16 +268,30 @@ export default function ComputerUse(props: any) {
   function appName(a) { return a.title || baseName(a.path) || ('PID ' + String(a.pid || 0)) }
   function isActiveWindow(w) { return w.hwnd === state.activeHwnd }
 
-  function focusWindow(w) { manualAction('window.focus', { hwnd: w.hwnd }) }
-  function closeWindow(w) { manualAction('window.close', { hwnd: w.hwnd }, '已发送关闭') }
+  function focusWindow(w) { manualAction('window.focus', { hwnd: w.hwnd }, '', 'window', 'listError') }
+  // 关闭窗口与停止应用后果相近:先内联武装,确认行就在该窗口行下。
+  let closeTimer = null
+  function askCloseWindow(w) {
+    state.confirmCloseHwnd = w.hwnd
+    if (closeTimer !== null) clearTimeout(closeTimer)
+    closeTimer = setTimeout(function () { state.confirmCloseHwnd = 0 }, 15000)
+  }
+  function disarmCloseWindow() {
+    state.confirmCloseHwnd = 0
+    if (closeTimer !== null) { clearTimeout(closeTimer); closeTimer = null }
+  }
+  function closeWindow(w) {
+    disarmCloseWindow()
+    manualAction('window.close', { hwnd: w.hwnd }, '已发送关闭', 'window', 'listError')
+  }
   function toggleLaunch() { state.launchOpen = !state.launchOpen }
 
   async function launchApp() {
     const path = String(state.launchPath || '').trim()
-    if (path === '') { state.message = '请输入应用名或路径，如 notepad.exe'; return }
-    if (state.launchBusy) return
+    if (path === '') { state.launchError = '请输入应用名或路径，如 notepad.exe'; return }
+    if (state.launchBusy || !state.statusLoaded) return
     state.launchBusy = true
-    state.message = ''
+    state.launchError = ''
     try {
       const out = await host.dispatch("host.computer.app.launch",
         { path: path, args: [], waitMs: 4000, maximize: false, manual: true })
@@ -264,7 +300,7 @@ export default function ComputerUse(props: any) {
       state.launchPath = ''
       state.launchOpen = false
     } catch (e) {
-      state.message = errorText(e)
+      state.launchError = errorText(e)
     } finally {
       state.launchBusy = false
       kickRefresh()
@@ -274,6 +310,7 @@ export default function ComputerUse(props: any) {
   // ---- 确认弹窗（清空/重置/停止共用一个，深度恒为 1）----
   function askConfirm(kind, title, message, pid) {
     state.menuOpen = false
+    state.confirmVerb = kind === 'clear' ? '清空记录' : kind === 'reset' ? '重置桌面' : '停止应用'
     state.confirmKind = kind
     state.confirmTitle = title
     state.confirmMessage = message
@@ -288,9 +325,9 @@ export default function ComputerUse(props: any) {
   function confirmAction(e) {
     if (!e || e.index !== 1) return
     state.confirmOpen = false
-    if (state.confirmKind === 'clear') manualAction('history.clear', {}, '已清空记录')
-    else if (state.confirmKind === 'reset') manualAction('desktop.reset', {}, '私有桌面已重置')
-    else if (state.confirmKind === 'stop') manualAction('app.stop', { pid: state.confirmPid }, '已停止应用')
+    if (state.confirmKind === 'clear') manualAction('history.clear', {}, '已清空记录', 'confirm', 'listError')
+    else if (state.confirmKind === 'reset') manualAction('desktop.reset', {}, '私有桌面已重置', 'confirm', 'listError')
+    else if (state.confirmKind === 'stop') manualAction('app.stop', { pid: state.confirmPid }, '已停止应用', 'confirm', 'listError')
   }
 
   // ---- 手动接管与指针控制垫 ----
@@ -300,7 +337,7 @@ export default function ComputerUse(props: any) {
   // 常用键用按钮；组合键虚拟后端本身也不支持，均在界面明示。
   async function toggleTakeover() {
     const next = !state.takeover
-    const out = await manualAction('takeover.set', { on: next }, next ? '已手动接管，机器人写操作将被拒绝' : '已退出接管')
+    const out = await manualAction('takeover.set', { on: next }, next ? '已手动接管，机器人写操作将被拒绝' : '已退出接管', 'takeover', 'padError')
     if (out) {
       state.takeover = next
       state.dragging = false
@@ -321,7 +358,7 @@ export default function ComputerUse(props: any) {
   }
   function padMoveTo(x, y) {
     state.padX = Math.round(x); state.padY = Math.round(y)
-    manualAction('mouse.move', { x: state.padX, y: state.padY })
+    manualAction('mouse.move', { x: state.padX, y: state.padY }, '', 'pad', 'padError')
   }
   function padNudge(dx, dy) {
     const step = Number(state.padStep) || 50
@@ -329,27 +366,27 @@ export default function ComputerUse(props: any) {
   }
   function padGo() { padMoveTo(Number(state.padX) || 0, Number(state.padY) || 0) }
   function padClick(button, count) {
-    manualAction('mouse.click', { x: state.padX, y: state.padY, button: button, count: count })
+    manualAction('mouse.click', { x: state.padX, y: state.padY, button: button, count: count }, '', 'pad', 'padError')
   }
   async function padDown() {
-    if (await manualAction('mouse.down', { x: state.padX, y: state.padY, button: 'left' })) state.dragging = true
+    if (await manualAction('mouse.down', { x: state.padX, y: state.padY, button: 'left' }, '', 'pad', 'padError')) state.dragging = true
   }
   function padUp() {
-    manualAction('mouse.up', { x: state.padX, y: state.padY, button: 'left' })
+    manualAction('mouse.up', { x: state.padX, y: state.padY, button: 'left' }, '', 'pad', 'padError')
     state.dragging = false
   }
   async function padScroll(delta) {
     // 滚轮作用于虚拟指针处，先把指针移到控制垫坐标再滚动。
-    if (await manualAction('mouse.move', { x: state.padX, y: state.padY })) {
-      manualAction('mouse.scroll', { delta: delta })
+    if (await manualAction('mouse.move', { x: state.padX, y: state.padY }, '', 'pad', 'padError')) {
+      manualAction('mouse.scroll', { delta: delta }, '', 'pad', 'padError')
     }
   }
   async function padSendText() {
     const text = String(state.padText || '')
     if (text === '') return
-    if (await manualAction('keyboard.type', { text: text })) state.padText = ''
+    if (await manualAction('keyboard.type', { text: text }, '', 'pad', 'padError')) state.padText = ''
   }
-  function pressKey(key) { manualAction('keyboard.key', { key: key }) }
+  function pressKey(key) { manualAction('keyboard.key', { key: key }, '', 'pad', 'padError') }
 
   // ---- 操作记录人话化 ----
   function parseInput(h) {
@@ -412,7 +449,7 @@ export default function ComputerUse(props: any) {
     const text = historyTitle(h) + '\n' + historyMeta(h) +
       (h.input ? '\n' + h.method + ' ' + h.input : '\n' + h.method) +
       (h.error ? '\n错误：' + h.error : '')
-    manualAction('clipboard.set', { text: text }, '已复制到剪贴板')
+    manualAction('clipboard.set', { text: text }, '已复制到剪贴板', 'copy', 'listError')
   }
   function historyMatches(h) {
     if (state.onlyFailed && h.ok) return false
@@ -433,6 +470,7 @@ export default function ComputerUse(props: any) {
   }
   function fillScriptExample(kind) {
     state.scriptError = ''
+    state.confirmScript = false
     state.scriptInput = kind === 'launch'
       ? '[{"method":"app.launch","params":{"path":"notepad.exe"}}]'
       : '[{"method":"desktop.status"},{"method":"screenshot","params":{"maxEdge":1200}}]'
@@ -467,11 +505,29 @@ export default function ComputerUse(props: any) {
     if (state.takeover) return { error: '手动接管中：脚本里的写操作会被拒绝，请先退出接管再运行脚本' }
     return { steps: steps.map(function (s) { return { method: s.method, params: s.params || {} } }) }
   }
+  const SCRIPT_WRITE_METHODS = ['mouse.move', 'mouse.click', 'mouse.scroll', 'mouse.down', 'mouse.up',
+    'keyboard.type', 'keyboard.key', 'window.click', 'window.type', 'window.focus', 'window.close',
+    'history.clear', 'desktop.reset', 'app.launch', 'app.stop']
+  // 脚本可含写操作:先校验并内联确认(步数+写操作清单),改输入即解除武装。
+  function askRunScript() {
+    if (state.scriptBusy || !state.statusLoaded) return
+    const v = validateScript()
+    if (v.error) { state.scriptError = v.error; state.confirmScript = false; return }
+    const writes = []
+    for (const step of v.steps) {
+      if (SCRIPT_WRITE_METHODS.indexOf(step.method) >= 0 && writes.indexOf(step.method) < 0) writes.push(step.method)
+    }
+    state.scriptError = ''
+    state.scriptSummary = '将执行 ' + v.steps.length + ' 步' +
+      (writes.length > 0 ? '，含写操作: ' + writes.join('、') : '，无写操作') + '，确认运行？'
+    state.confirmScript = true
+  }
   async function runScript() {
     if (state.scriptBusy) return
     const v = validateScript()
-    if (v.error) { state.scriptError = v.error; return }
+    if (v.error) { state.scriptError = v.error; state.confirmScript = false; return }
     state.scriptError = ''
+    state.confirmScript = false
     state.scriptBusy = true
     try {
       const out = await host.dispatch("host.computer.script.run", { name: 'window-script', steps: v.steps })
@@ -551,7 +607,7 @@ export default function ComputerUse(props: any) {
         <Row class={() => "w-[7px] h-[7px] rounded" + ((state.statusError !== '') ? " bg-error" : " bg-success")} />
         <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{headerStatus()}</Text>
         <Button onClick={toggleAuto}>{state.autoRefresh ? '暂停预览' : '继续预览'}</Button>
-        <Button onClick={manualRefresh}>刷新</Button>
+        <Button disabled={state.refreshing} onClick={manualRefresh}>{state.refreshing ? '刷新中…' : '刷新'}</Button>
         <Popover open={state.menuOpen} placement="bottom" onChange={onMenuChange}>
           <Button>…</Button>
           <Column class="w-[240px] gap-2 p-2.5">
@@ -562,8 +618,8 @@ export default function ComputerUse(props: any) {
             <Segmented options="清晰,均衡,流畅" value={state.previewTier} onChange={(v) => { state.previewTier = v }} />
             <Text class="text-[12px] text-tertiary">清晰 5fps·2560 PNG / 均衡 2fps·1600 PNG / 流畅 1fps·1024 JPEG</Text>
             <Divider class="text-divider" />
-            <Button onClick={askReset}>重置私有桌面</Button>
-            <Button onClick={askClear}>清空操作记录</Button>
+            <Button disabled={!state.statusLoaded || state.busyAction !== ''} onClick={askReset}>重置私有桌面</Button>
+            <Button disabled={!state.loaded || state.busyAction !== ''} onClick={askClear}>清空操作记录</Button>
           </Column>
         </Popover>
       </Row>
@@ -585,9 +641,12 @@ export default function ComputerUse(props: any) {
           </Row>
           <Show when={state.launchOpen}>
             <Row class="gap-1.5 items-center">
-            <TextInput label="应用名或路径" placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow" />
-            <PrimaryButton onClick={launchApp}>{state.launchBusy ? '启动中…' : '启动'}</PrimaryButton>
+            <TextInput disabled={state.launchBusy} label="应用名或路径" placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow" />
+            <PrimaryButton disabled={!state.statusLoaded || state.launchBusy} onClick={launchApp}>{state.launchBusy ? '启动中…' : '启动'}</PrimaryButton>
           </Row>
+          </Show>
+          <Show when={state.launchError !== ''}>
+            <Text class="text-[12px] text-error-text">{state.launchError}</Text>
           </Show>
           <Column class="grow basis-0 min-h-0 rounded-md border overflow-clip p-0 border-border bg-bg">
             <Show when={state.preview !== ''}>
@@ -605,9 +664,12 @@ export default function ComputerUse(props: any) {
             <Row class={() => "w-[7px] h-[7px] rounded" + ((state.takeover) ? " bg-success" : " bg-warning")} />
             <Text class="text-[12px] truncate grow basis-0 min-w-0 text-solid-text">{takeoverBarText()}</Text>
             <Show when={state.mode === 'virtual'}>
-              <Button onClick={toggleTakeover}>{state.takeover ? '退出接管' : '手动接管'}</Button>
+              <Button disabled={!state.statusLoaded || state.busyAction !== ''} onClick={toggleTakeover}>{state.busyAction === 'takeover' ? '切换中…' : (state.takeover ? '退出接管' : '手动接管')}</Button>
             </Show>
           </Row>
+          <Show when={state.padError !== ''}>
+            <Text class="text-[12px] text-error-text">{state.padError}</Text>
+          </Show>
           <Show when={state.takeover}>
             <Column class="gap-1.5 py-2 px-2.5 rounded-md border border-border bg-panel">
             <Row class="gap-1.5 items-center">
@@ -620,49 +682,49 @@ export default function ComputerUse(props: any) {
               </Text>
               <Text class="text-[12px] text-tertiary">步长</Text>
               <Segmented options="1,10,50,200" value={state.padStep} onChange={(v) => { state.padStep = v }} />
-              <Button onClick={() => { padNudge(-1, 0) }}>左</Button>
-              <Button onClick={() => { padNudge(1, 0) }}>右</Button>
-              <Button onClick={() => { padNudge(0, -1) }}>上</Button>
-              <Button onClick={() => { padNudge(0, 1) }}>下</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(-1, 0) }}>左</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(1, 0) }}>右</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(0, -1) }}>上</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(0, 1) }}>下</Button>
               <Spacer />
               <NumberInput value={state.padX} onChange={(v) => { state.padX = v }} class="w-[76px]" />
               <NumberInput value={state.padY} onChange={(v) => { state.padY = v }} class="w-[76px]" />
-              <Button onClick={padGo}>移动到</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={padGo}>移动到</Button>
             </Row>
             <Row class="gap-1.5 items-center">
-              <PrimaryButton onClick={() => { padClick('left', 1) }}>点击</PrimaryButton>
-              <Button onClick={() => { padClick('left', 2) }}>双击</Button>
-              <Button onClick={() => { padClick('right', 1) }}>右键</Button>
+              <PrimaryButton disabled={state.busyAction === 'pad'} onClick={() => { padClick('left', 1) }}>点击</PrimaryButton>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { padClick('left', 2) }}>双击</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { padClick('right', 1) }}>右键</Button>
               <Show when={!state.dragging}>
-                <Button onClick={padDown}>按下（拖拽）</Button>
+                <Button disabled={state.busyAction === 'pad'} onClick={padDown}>按下（拖拽）</Button>
               </Show>
               <Show when={state.dragging}>
-                <Button onClick={padUp}>释放</Button>
+                <Button disabled={state.busyAction === 'pad'} onClick={padUp}>释放</Button>
               </Show>
-              <Button onClick={() => { padScroll(120) }}>滚轮上</Button>
-              <Button onClick={() => { padScroll(-120) }}>滚轮下</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { padScroll(120) }}>滚轮上</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { padScroll(-120) }}>滚轮下</Button>
               <Show when={state.dragging}>
                 <Text class="text-[12px] text-warning-text">已按下，移动指针后点「释放」</Text>
               </Show>
             </Row>
             <Row class="gap-1.5 items-center">
-              <TextInput label="发送到活动窗口的文本" placeholder="输入文本，发送到活动窗口" value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow" />
-              <Button onClick={padSendText}>发送文本</Button>
-              <Button onClick={() => { pressKey('enter') }}>Enter</Button>
-              <Button onClick={() => { pressKey('tab') }}>Tab</Button>
-              <Button onClick={() => { pressKey('backspace') }}>退格</Button>
-              <Button onClick={() => { pressKey('delete') }}>Delete</Button>
-              <Button onClick={() => { pressKey('esc') }}>Esc</Button>
+              <TextInput label="发送到活动窗口的文本" placeholder="输入文本，发送到活动窗口" disabled={state.busyAction === 'pad'} value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow" />
+              <Button disabled={state.busyAction === 'pad'} onClick={padSendText}>发送文本</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('enter') }}>Enter</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('tab') }}>Tab</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('backspace') }}>退格</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('delete') }}>Delete</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('esc') }}>Esc</Button>
             </Row>
             <Row class="gap-1.5 items-center">
-              <Button onClick={() => { pressKey('left') }}>方向左</Button>
-              <Button onClick={() => { pressKey('right') }}>方向右</Button>
-              <Button onClick={() => { pressKey('up') }}>方向上</Button>
-              <Button onClick={() => { pressKey('down') }}>方向下</Button>
-              <Button onClick={() => { pressKey('home') }}>Home</Button>
-              <Button onClick={() => { pressKey('end') }}>End</Button>
-              <Button onClick={() => { pressKey('pageup') }}>PageUp</Button>
-              <Button onClick={() => { pressKey('pagedown') }}>PageDown</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('left') }}>方向左</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('right') }}>方向右</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('up') }}>方向上</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('down') }}>方向下</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('home') }}>Home</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('end') }}>End</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('pageup') }}>PageUp</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('pagedown') }}>PageDown</Button>
             </Row>
             <Text class="text-[12px] text-tertiary">插件界面没有指针坐标与逐键键盘事件，预览画面不能直接点按；坐标为私有桌面物理像素。Ctrl+C 等组合键虚拟后端不支持。</Text>
           </Column>
@@ -673,7 +735,13 @@ export default function ComputerUse(props: any) {
             <Column class="gap-2.5 py-2.5 pr-3.5 pl-0.5">
               <Column class="gap-0.5">
                 <Text class="text-[13px] font-semibold text-fg">应用与窗口</Text>
-                <Show when={state.windows.length === 0 && state.apps.length === 0}>
+                <Show when={state.listError !== ''}>
+                  <Text class="text-[12px] text-error-text">{state.listError}</Text>
+                </Show>
+                <Show when={!state.statusLoaded}>
+                  <Text class="text-[12px] text-tertiary py-1 px-0">正在读取应用与窗口…</Text>
+                </Show>
+                <Show when={state.statusLoaded && state.windows.length === 0 && state.apps.length === 0}>
                   <Text class="text-[12px] text-tertiary py-1 px-0">还没有应用。点「+ 启动应用」或让机器人启动。</Text>
                 </Show>
                 <For each={state.windows} key={(w) => w.hwnd}>
@@ -686,9 +754,15 @@ export default function ComputerUse(props: any) {
                       <Text class="text-[12px] text-accent-ink">活动窗口</Text>
                     </Show>
                     <Show when={!isActiveWindow(w)}>
-                      <Button onClick={() => { focusWindow(w) }}>切换</Button>
+                      <Button disabled={state.busyAction !== ''} onClick={() => { focusWindow(w) }}>切换</Button>
                     </Show>
-                    <Button onClick={() => { closeWindow(w) }}>关闭</Button>
+                    <Show when={state.confirmCloseHwnd !== w.hwnd}>
+                      <Button disabled={state.busyAction !== ''} onClick={() => { askCloseWindow(w) }}>关闭</Button>
+                    </Show>
+                    <Show when={state.confirmCloseHwnd === w.hwnd}>
+                      <Button disabled={state.busyAction !== ''} onClick={() => { closeWindow(w) }}>确认关闭</Button>
+                      <Button disabled={state.busyAction !== ''} onClick={disarmCloseWindow}>取消</Button>
+                    </Show>
                   </Row>
                   <Text class="text-[12px] text-tertiary py-0 pr-0 pl-[13px]">
                     {w.class}
@@ -708,7 +782,7 @@ export default function ComputerUse(props: any) {
                     <Row class={() => "w-[7px] h-[7px] rounded" + ((a.running) ? " bg-success" : " bg-tertiary")} />
                     <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{appName(a)}</Text>
                     <Show when={a.running}>
-                      <Button onClick={() => { askStopApp(a) }}>停止</Button>
+                      <Button disabled={state.busyAction !== ''} onClick={() => { askStopApp(a) }}>停止</Button>
                     </Show>
                   </Row>
                   <Text class="text-[12px] text-tertiary py-0 pr-0 pl-[13px]">
@@ -722,7 +796,7 @@ export default function ComputerUse(props: any) {
                 </For>
                 <Row class="gap-1.5 items-center pt-1.5 px-0 pb-0">
                   <Button onClick={toggleLaunch}>启动应用</Button>
-                  <Button onClick={askReset}>重置桌面</Button>
+                  <Button disabled={!state.statusLoaded || state.busyAction !== ''} onClick={askReset}>重置桌面</Button>
                 </Row>
               </Column>
               <Column class="gap-1">
@@ -770,7 +844,7 @@ export default function ComputerUse(props: any) {
                         {h.input ? ' ' + h.input : ''}
                       </Text>
                       <Row class="gap-1.5">
-                        <Button onClick={() => { copyHistory(h) }}>复制这条记录</Button>
+                        <Button disabled={state.busyAction !== ''} onClick={() => { copyHistory(h) }}>复制这条记录</Button>
                       </Row>
                     </Column>
                     </Show>
@@ -792,12 +866,19 @@ export default function ComputerUse(props: any) {
                 </Show>
                 <Show when={state.scriptOpen}>
                   <Column class="gap-1.5">
-                  <TextInput label="操作脚本 JSON" placeholder={'[{"method":"app.launch","params":{"path":"notepad.exe"}}]'} value={state.scriptInput} onChange={(v) => { state.scriptInput = v }} />
+                  <TextInput disabled={state.scriptBusy} label="操作脚本 JSON" placeholder={'[{"method":"app.launch","params":{"path":"notepad.exe"}}]'} value={state.scriptInput} onChange={(v) => { state.scriptInput = v; state.confirmScript = false }} />
                   <Row class="gap-1.5 items-center">
-                    <PrimaryButton onClick={runScript}>{state.scriptBusy ? '运行中…' : '运行脚本'}</PrimaryButton>
-                    <Button onClick={() => { fillScriptExample('launch') }}>示例：启动记事本</Button>
-                    <Button onClick={() => { fillScriptExample('shot') }}>示例：状态+截图</Button>
+                    <PrimaryButton disabled={!state.statusLoaded || state.scriptBusy} onClick={askRunScript}>{state.scriptBusy ? '运行中…' : '运行脚本'}</PrimaryButton>
+                    <Button disabled={state.scriptBusy} onClick={() => { fillScriptExample('launch') }}>示例：启动记事本</Button>
+                    <Button disabled={state.scriptBusy} onClick={() => { fillScriptExample('shot') }}>示例：状态+截图</Button>
                   </Row>
+                  <Show when={state.confirmScript}>
+                    <Row class="gap-2 items-center">
+                      <Text class="text-[12px] grow basis-0 min-w-0 text-error-text">{state.scriptSummary}</Text>
+                      <Button disabled={state.scriptBusy} onClick={runScript}>确认运行</Button>
+                      <Button disabled={state.scriptBusy} onClick={() => { state.confirmScript = false }}>取消</Button>
+                    </Row>
+                  </Show>
                   <Show when={state.scriptError !== ''}>
                     <Text class="text-[12px] text-error-text">{state.scriptError}</Text>
                   </Show>
@@ -841,9 +922,12 @@ export default function ComputerUse(props: any) {
         </Row>
         <Show when={state.launchOpen}>
           <Row class="gap-1.5 items-center">
-          <TextInput label="应用名或路径" placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow" />
-          <PrimaryButton onClick={launchApp}>{state.launchBusy ? '启动中…' : '启动'}</PrimaryButton>
+          <TextInput disabled={state.launchBusy} label="应用名或路径" placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow" />
+          <PrimaryButton disabled={!state.statusLoaded || state.launchBusy} onClick={launchApp}>{state.launchBusy ? '启动中…' : '启动'}</PrimaryButton>
         </Row>
+        </Show>
+        <Show when={state.launchError !== ''}>
+          <Text class="text-[12px] text-error-text">{state.launchError}</Text>
         </Show>
         <Column class="grow basis-0 min-h-0 rounded-md border overflow-clip p-0 border-border bg-bg">
           <Show when={state.preview !== ''}>
@@ -861,9 +945,12 @@ export default function ComputerUse(props: any) {
           <Row class={() => "w-[7px] h-[7px] rounded" + ((state.takeover) ? " bg-success" : " bg-warning")} />
           <Text class="text-[12px] truncate grow basis-0 min-w-0 text-solid-text">{takeoverBarText()}</Text>
           <Show when={state.mode === 'virtual'}>
-            <Button onClick={toggleTakeover}>{state.takeover ? '退出接管' : '手动接管'}</Button>
+            <Button disabled={!state.statusLoaded || state.busyAction !== ''} onClick={toggleTakeover}>{state.busyAction === 'takeover' ? '切换中…' : (state.takeover ? '退出接管' : '手动接管')}</Button>
           </Show>
         </Row>
+        <Show when={state.padError !== ''}>
+          <Text class="text-[12px] text-error-text">{state.padError}</Text>
+        </Show>
         <Show when={state.takeover}>
           <Column class="gap-1.5 py-2 px-2.5 rounded-md border border-border bg-panel">
           <Row class="gap-1.5 items-center">
@@ -876,49 +963,49 @@ export default function ComputerUse(props: any) {
             </Text>
             <Text class="text-[12px] text-tertiary">步长</Text>
             <Segmented options="1,10,50,200" value={state.padStep} onChange={(v) => { state.padStep = v }} />
-            <Button onClick={() => { padNudge(-1, 0) }}>左</Button>
-            <Button onClick={() => { padNudge(1, 0) }}>右</Button>
-            <Button onClick={() => { padNudge(0, -1) }}>上</Button>
-            <Button onClick={() => { padNudge(0, 1) }}>下</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(-1, 0) }}>左</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(1, 0) }}>右</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(0, -1) }}>上</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(0, 1) }}>下</Button>
             <Spacer />
             <NumberInput value={state.padX} onChange={(v) => { state.padX = v }} class="w-[76px]" />
             <NumberInput value={state.padY} onChange={(v) => { state.padY = v }} class="w-[76px]" />
-            <Button onClick={padGo}>移动到</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={padGo}>移动到</Button>
           </Row>
           <Row class="gap-1.5 items-center">
-            <PrimaryButton onClick={() => { padClick('left', 1) }}>点击</PrimaryButton>
-            <Button onClick={() => { padClick('left', 2) }}>双击</Button>
-            <Button onClick={() => { padClick('right', 1) }}>右键</Button>
+            <PrimaryButton disabled={state.busyAction === 'pad'} onClick={() => { padClick('left', 1) }}>点击</PrimaryButton>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { padClick('left', 2) }}>双击</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { padClick('right', 1) }}>右键</Button>
             <Show when={!state.dragging}>
-              <Button onClick={padDown}>按下（拖拽）</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={padDown}>按下（拖拽）</Button>
             </Show>
             <Show when={state.dragging}>
-              <Button onClick={padUp}>释放</Button>
+              <Button disabled={state.busyAction === 'pad'} onClick={padUp}>释放</Button>
             </Show>
-            <Button onClick={() => { padScroll(120) }}>滚轮上</Button>
-            <Button onClick={() => { padScroll(-120) }}>滚轮下</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { padScroll(120) }}>滚轮上</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { padScroll(-120) }}>滚轮下</Button>
             <Show when={state.dragging}>
               <Text class="text-[12px] text-warning-text">已按下，移动指针后点「释放」</Text>
             </Show>
           </Row>
           <Row class="gap-1.5 items-center">
-            <TextInput label="发送到活动窗口的文本" placeholder="输入文本，发送到活动窗口" value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow" />
-            <Button onClick={padSendText}>发送文本</Button>
-            <Button onClick={() => { pressKey('enter') }}>Enter</Button>
-            <Button onClick={() => { pressKey('tab') }}>Tab</Button>
-            <Button onClick={() => { pressKey('backspace') }}>退格</Button>
-            <Button onClick={() => { pressKey('delete') }}>Delete</Button>
-            <Button onClick={() => { pressKey('esc') }}>Esc</Button>
+            <TextInput label="发送到活动窗口的文本" placeholder="输入文本，发送到活动窗口" disabled={state.busyAction === 'pad'} value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow" />
+            <Button disabled={state.busyAction === 'pad'} onClick={padSendText}>发送文本</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('enter') }}>Enter</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('tab') }}>Tab</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('backspace') }}>退格</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('delete') }}>Delete</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('esc') }}>Esc</Button>
           </Row>
           <Row class="gap-1.5 items-center">
-            <Button onClick={() => { pressKey('left') }}>方向左</Button>
-            <Button onClick={() => { pressKey('right') }}>方向右</Button>
-            <Button onClick={() => { pressKey('up') }}>方向上</Button>
-            <Button onClick={() => { pressKey('down') }}>方向下</Button>
-            <Button onClick={() => { pressKey('home') }}>Home</Button>
-            <Button onClick={() => { pressKey('end') }}>End</Button>
-            <Button onClick={() => { pressKey('pageup') }}>PageUp</Button>
-            <Button onClick={() => { pressKey('pagedown') }}>PageDown</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('left') }}>方向左</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('right') }}>方向右</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('up') }}>方向上</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('down') }}>方向下</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('home') }}>Home</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('end') }}>End</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('pageup') }}>PageUp</Button>
+            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('pagedown') }}>PageDown</Button>
           </Row>
           <Text class="text-[12px] text-tertiary">插件界面没有指针坐标与逐键键盘事件，预览画面不能直接点按；坐标为私有桌面物理像素。Ctrl+C 等组合键虚拟后端不支持。</Text>
         </Column>
@@ -964,7 +1051,7 @@ export default function ComputerUse(props: any) {
                     {h.input ? ' ' + h.input : ''}
                   </Text>
                   <Row class="gap-1.5">
-                    <Button onClick={() => { copyHistory(h) }}>复制这条记录</Button>
+                    <Button disabled={state.busyAction !== ''} onClick={() => { copyHistory(h) }}>复制这条记录</Button>
                   </Row>
                 </Column>
                 </Show>
@@ -980,7 +1067,13 @@ export default function ComputerUse(props: any) {
         <Show when={state.bottomTab === '应用与窗口'}>
           <ScrollView scrollKey="computer-use-apps-narrow" class="h-[190px] min-h-0">
           <Column class="gap-0.5 py-0.5 px-0">
-            <Show when={state.windows.length === 0 && state.apps.length === 0}>
+            <Show when={state.listError !== ''}>
+              <Text class="text-[12px] text-error-text">{state.listError}</Text>
+            </Show>
+            <Show when={!state.statusLoaded}>
+                  <Text class="text-[12px] text-tertiary py-1 px-0">正在读取应用与窗口…</Text>
+                </Show>
+                <Show when={state.statusLoaded && state.windows.length === 0 && state.apps.length === 0}>
               <Text class="text-[12px] text-tertiary py-1 px-0">还没有应用。点「+ 启动应用」或让机器人启动。</Text>
             </Show>
             <For each={state.windows} key={(w) => w.hwnd}>
@@ -993,9 +1086,15 @@ export default function ComputerUse(props: any) {
                   <Text class="text-[12px] text-accent-ink">活动窗口</Text>
                 </Show>
                 <Show when={!isActiveWindow(w)}>
-                  <Button onClick={() => { focusWindow(w) }}>切换</Button>
+                  <Button disabled={state.busyAction !== ''} onClick={() => { focusWindow(w) }}>切换</Button>
                 </Show>
-                <Button onClick={() => { closeWindow(w) }}>关闭</Button>
+                <Show when={state.confirmCloseHwnd !== w.hwnd}>
+                      <Button disabled={state.busyAction !== ''} onClick={() => { askCloseWindow(w) }}>关闭</Button>
+                    </Show>
+                    <Show when={state.confirmCloseHwnd === w.hwnd}>
+                      <Button disabled={state.busyAction !== ''} onClick={() => { closeWindow(w) }}>确认关闭</Button>
+                      <Button disabled={state.busyAction !== ''} onClick={disarmCloseWindow}>取消</Button>
+                    </Show>
               </Row>
               <Text class="text-[12px] text-tertiary py-0 pr-0 pl-[13px]">
                 {w.class}
@@ -1015,7 +1114,7 @@ export default function ComputerUse(props: any) {
                 <Row class={() => "w-[7px] h-[7px] rounded" + ((a.running) ? " bg-success" : " bg-tertiary")} />
                 <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{appName(a)}</Text>
                 <Show when={a.running}>
-                  <Button onClick={() => { askStopApp(a) }}>停止</Button>
+                  <Button disabled={state.busyAction !== ''} onClick={() => { askStopApp(a) }}>停止</Button>
                 </Show>
               </Row>
               <Text class="text-[12px] text-tertiary py-0 pr-0 pl-[13px]">
@@ -1029,7 +1128,7 @@ export default function ComputerUse(props: any) {
             </For>
             <Row class="gap-1.5 items-center pt-1.5 px-0 pb-0">
               <Button onClick={toggleLaunch}>启动应用</Button>
-              <Button onClick={askReset}>重置桌面</Button>
+              <Button disabled={!state.statusLoaded || state.busyAction !== ''} onClick={askReset}>重置桌面</Button>
             </Row>
           </Column>
         </ScrollView>
@@ -1037,13 +1136,20 @@ export default function ComputerUse(props: any) {
         <Show when={state.bottomTab === '脚本'}>
           <ScrollView scrollKey="computer-use-script-narrow" class="h-[190px] min-h-0">
           <Column class="gap-1.5 py-0.5 px-0">
-            <TextInput label="操作脚本 JSON" placeholder={'[{"method":"app.launch","params":{"path":"notepad.exe"}}]'} value={state.scriptInput} onChange={(v) => { state.scriptInput = v }} />
+            <TextInput disabled={state.scriptBusy} label="操作脚本 JSON" placeholder={'[{"method":"app.launch","params":{"path":"notepad.exe"}}]'} value={state.scriptInput} onChange={(v) => { state.scriptInput = v; state.confirmScript = false }} />
             <Row class="gap-1.5 items-center">
-              <PrimaryButton onClick={runScript}>{state.scriptBusy ? '运行中…' : '运行脚本'}</PrimaryButton>
-              <Button onClick={() => { fillScriptExample('launch') }}>示例：启动记事本</Button>
-              <Button onClick={() => { fillScriptExample('shot') }}>示例：状态+截图</Button>
+              <PrimaryButton disabled={!state.statusLoaded || state.scriptBusy} onClick={askRunScript}>{state.scriptBusy ? '运行中…' : '运行脚本'}</PrimaryButton>
+              <Button disabled={state.scriptBusy} onClick={() => { fillScriptExample('launch') }}>示例：启动记事本</Button>
+              <Button disabled={state.scriptBusy} onClick={() => { fillScriptExample('shot') }}>示例：状态+截图</Button>
             </Row>
-            <Show when={state.scriptError !== ''}>
+            <Show when={state.confirmScript}>
+                    <Row class="gap-2 items-center">
+                      <Text class="text-[12px] grow basis-0 min-w-0 text-error-text">{state.scriptSummary}</Text>
+                      <Button disabled={state.scriptBusy} onClick={runScript}>确认运行</Button>
+                      <Button disabled={state.scriptBusy} onClick={() => { state.confirmScript = false }}>取消</Button>
+                    </Row>
+                  </Show>
+                  <Show when={state.scriptError !== ''}>
               <Text class="text-[12px] text-error-text">{state.scriptError}</Text>
             </Show>
             <Text class="text-[12px] text-tertiary">method 写端点名（mouse.click），不要写 computer_ 工具名；运行前会校验 JSON 与方法名。</Text>
@@ -1073,7 +1179,7 @@ export default function ComputerUse(props: any) {
           <Text class="text-[12px] truncate max-w-[420px] text-error-text">{noticeText()}</Text>
         </Show>
       </Row>
-      <AlertDialog title={state.confirmTitle} message={state.confirmMessage} buttons="取消,确定" open={state.confirmOpen} onChange={(v) => { state.confirmOpen = v }} onAction={confirmAction} />
+      <AlertDialog title={state.confirmTitle} message={state.confirmMessage} buttons={'取消,' + state.confirmVerb} open={state.confirmOpen} onChange={(v) => { state.confirmOpen = v }} onAction={confirmAction} />
     </Column>
   )
 }

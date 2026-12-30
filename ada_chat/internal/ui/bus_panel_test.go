@@ -36,7 +36,7 @@ func TestPluginTrayOpensBusPanel(t *testing.T) {
 	if err := tt.Click("订阅（本面板）"); err != nil {
 		t.Fatalf("点订阅失败: %v", err)
 	}
-	waitText(t, tt, "插件 bus-panel · topic/#")
+	waitText(t, tt, "插件 bus-panel·topic/#")
 
 	// 发一条总线消息（走宿主服务，模拟另一个参与者）：最近消息区出现正文，
 	// 订阅了 topic/# 的面板实时消息区经 bus.event + bus.poll 收到同一条。
@@ -46,8 +46,13 @@ func TestPluginTrayOpensBusPanel(t *testing.T) {
 	}
 	waitText(t, tt, "来自面板的实时消息")
 
+	// 批2:取消订阅先内联武装确认(丢队列),确认后才真取消。
 	if err := tt.Click("取消订阅"); err != nil {
 		t.Fatalf("点取消订阅失败: %v", err)
 	}
-	waitNoText(t, tt, "插件 bus-panel · topic/#")
+	waitText(t, tt, "确认取消（丢队列）")
+	if err := tt.Click("确认取消（丢队列）"); err != nil {
+		t.Fatalf("确认取消订阅失败: %v", err)
+	}
+	waitNoText(t, tt, "插件 bus-panel·topic/#")
 }

@@ -1,4 +1,4 @@
-import { Button, Column, Divider, For, Icon, PrimaryButton, ProgressBar, Row, ScrollView, Segmented, Show, Spacer, Switch, Text, TextInput, onUnmount, reactive, watch } from "mygo/ui"
+import { Button, Column, Divider, For, Icon, PrimaryButton, ProgressBar, Row, ScrollView, Segmented, Show, Spacer, Switch, Text, TextInput, onUnmount, reactive, toast, watch } from "mygo/ui"
 import { host, onEvent, useSignal } from "mygo/go"
 
 export default function IndexPanel(props: any) {
@@ -6,8 +6,16 @@ export default function IndexPanel(props: any) {
   const theme = () => JSON.parse(themeRaw() || "{}")
   const state = reactive({
     loaded: false,
+    // 批2:error 只留读取失败(页顶);模型/root/试搜错误贴各自触发区;
+    // 成功统一 toast,不再页顶绿字 notice;busy 期间控件 disabled。
     error: '',
-    notice: '',
+    modelActionError: '',
+    rootErrorRoot: '',
+    rootError: '',
+    searchError: '',
+    refreshing: false,
+    copyBusy: '',
+    confirmCloseRoot: '',
     process: {},
     model: {},
     roots: [],
@@ -107,9 +115,12 @@ export default function IndexPanel(props: any) {
     }
   }
 
-  function refreshNow() {
-    state.notice = ''
-    refresh(false)
+  async function refreshNow() {
+    if (state.refreshing) return
+    state.refreshing = true
+    await refresh(false)
+    state.refreshing = false
+    if (state.error === '') toast('索引状态已刷新')
   }
 
   // applyActionResult 动作接口可能回新快照、也可能只回确认;有快照就
@@ -126,16 +137,15 @@ export default function IndexPanel(props: any) {
     if (state.modelBusy) return
     lastHostModelEnabled = enabled
     state.modelBusy = true
-    state.error = ''
-    state.notice = ''
+    state.modelActionError = ''
     try {
       const result = await host.dispatch("host.indexPanel.setModel", { enabled: enabled })
       state.modelBusy = false
       applyActionResult(result)
-      state.notice = enabled ? '语义索引模型已开启' : '语义索引模型已关闭,索引回落到纯 BM25'
+      toast(enabled ? '语义索引模型已开启' : '语义索引模型已关闭,索引回落到纯 BM25')
     } catch (err) {
       state.modelBusy = false
-      state.error = '切换语义索引模型失败:' + errorText(err)
+      state.modelActionError = '切换语义索引模型失败:' + errorText(err)
       refresh(true)
     }
   }
@@ -143,16 +153,15 @@ export default function IndexPanel(props: any) {
   async function retryModel() {
     if (state.modelBusy) return
     state.modelBusy = true
-    state.error = ''
-    state.notice = ''
+    state.modelActionError = ''
     try {
       const result = await host.dispatch("host.indexPanel.retryModel", {})
       state.modelBusy = false
       applyActionResult(result)
-      state.notice = '已重新开始下载语义索引模型'
+      toast('已重新开始下载语义索引模型')
     } catch (err) {
       state.modelBusy = false
-      state.error = '重试下载失败:' + errorText(err)
+      state.modelActionError = '重试下载失败:' + errorText(err)
       refresh(true)
     }
   }
@@ -169,6 +178,18 @@ export default function IndexPanel(props: any) {
   function toggleMore(r) {
     state.expandedRoot = state.expandedRoot === r.root ? '' : r.root
     state.confirmRoot = ''
+    state.confirmCloseRoot = ''
+  }
+  // 关闭索引虽可逆,但会让该工作区检索暂时不可用:内联武装确认。
+  let closeTimer = null
+  function askCloseRoot(r) {
+    state.confirmCloseRoot = r.root
+    if (closeTimer !== null) clearTimeout(closeTimer)
+    closeTimer = setTimeout(function () { state.confirmCloseRoot = '' }, 15000)
+  }
+  function disarmCloseRoot() {
+    state.confirmCloseRoot = ''
+    if (closeTimer !== null) { clearTimeout(closeTimer); closeTimer = null }
   }
 
   // rootAction 是每行动作的共用壳:忙碌标记、错误明示、成功后刷新。
@@ -176,8 +197,8 @@ export default function IndexPanel(props: any) {
     if (state.busyRoot !== '') return
     state.busyRoot = r.root
     state.busyAction = action
-    state.error = ''
-    state.notice = ''
+    state.rootError = ''
+    disarmCloseRoot()
     try {
       const result = await host.dispatch('host.' + method, { root: r.root })
       state.busyRoot = ''
@@ -185,11 +206,12 @@ export default function IndexPanel(props: any) {
       state.confirmRoot = ''
       state.expandedRoot = ''
       applyActionResult(result)
-      state.notice = doneText
+      toast(doneText)
     } catch (err) {
       state.busyRoot = ''
       state.busyAction = ''
-      state.error = failText + ':' + errorText(err)
+      state.rootErrorRoot = r.root
+      state.rootError = failText + ':' + errorText(err)
       refresh(true)
     }
   }
@@ -213,17 +235,17 @@ export default function IndexPanel(props: any) {
   async function search() {
     if (state.searching) return
     const query = String(state.query || '').trim()
+    if (!state.loaded) return
     if (!state.selectedRoot) {
-      state.error = '没有可试搜的工作区:先在机器人会话里用一次 search_code 打开索引'
+      state.searchError = '没有可试搜的工作区:先在机器人会话里用一次 search_code 打开索引'
       return
     }
     if (query === '') {
-      state.error = '先输入要试搜的关键词或符号'
+      state.searchError = '先输入要试搜的关键词或符号'
       return
     }
     state.searching = true
-    state.error = ''
-    state.notice = ''
+    state.searchError = ''
     try {
       const result = await host.dispatch("host.indexPanel.search", {
         root: state.selectedRoot,
@@ -236,34 +258,38 @@ export default function IndexPanel(props: any) {
       state.hitsRoot = state.selectedRoot
       state.searchMeta = searchMetaText(result)
       state.searched = true
-      state.notice = hits.length > 0 ? '找到 ' + hits.length + ' 条结果,点一条复制路径' : ''
+      if (hits.length > 0) toast('找到 ' + hits.length + ' 条结果,点一条复制路径')
     } catch (err) {
       state.hits = []
       state.searchMeta = ''
       state.searched = true
-      state.error = '试搜失败:' + errorText(err)
+      state.searchError = '试搜失败:' + errorText(err)
     } finally {
       state.searching = false
     }
   }
 
   async function copyHit(h) {
-    state.error = ''
+    if (state.copyBusy !== '') return
+    state.copyBusy = hitLoc(h)
+    state.searchError = ''
     try {
       await host.dispatch("host.indexPanel.copyPath", {
         root: state.hitsRoot || state.selectedRoot,
         path: h.path,
       })
-      state.notice = '已复制路径:' + h.path
+      toast('已复制路径:' + h.path)
     } catch (err) {
-      state.notice = ''
-      state.error = '复制路径失败:' + errorText(err)
+      state.searchError = '复制路径失败:' + errorText(err)
+    } finally {
+      state.copyBusy = ''
     }
   }
 
   // ---- 展示派生 ----
 
   function processLabel() {
+    if (!state.loaded) return '正在读取…'
     const p = state.process || {}
     if (p.label) return String(p.label)
     if (p.inBackoff) return '退避中'
@@ -469,13 +495,10 @@ export default function IndexPanel(props: any) {
             ada_index 进程、语义模型与各工作区索引状态 · 增量更新，不全量重建
 
             </Text>
-            <Button onClick={refreshNow}>刷新</Button>
+            <Button disabled={!state.loaded || state.refreshing} onClick={refreshNow}>{state.refreshing ? '刷新中…' : '刷新'}</Button>
           </Row>
           <Show when={state.error !== ''}>
             <Text class="text-[13px] text-error-text">{state.error}</Text>
-          </Show>
-          <Show when={state.notice !== ''}>
-            <Text class="text-[13px] text-success-text">{state.notice}</Text>
           </Show>
           <Column class="gap-2.5">
             <Row class="gap-2 items-center">
@@ -536,7 +559,7 @@ export default function IndexPanel(props: any) {
 
                 </Text>
               </Column>
-              <Switch checked={state.modelEnabled} onChange={(v) => { state.modelEnabled = v }} />
+              <Switch disabled={!state.loaded || state.modelBusy} checked={state.modelEnabled} onChange={(v) => { state.modelEnabled = v }} />
             </Row>
             <Show when={state.model.label}>
               <Text class="text-[12px] text-tertiary">
@@ -546,6 +569,9 @@ export default function IndexPanel(props: any) {
             </Show>
             <Show when={state.modelBusy}>
               <Text class="text-[12px] text-tertiary">正在应用模型开关…</Text>
+            </Show>
+            <Show when={state.modelActionError !== ''}>
+              <Text class="text-[13px] text-error-text">{state.modelActionError}</Text>
             </Show>
             <Show when={modelDownloading()}>
               <Column class="gap-1">
@@ -571,10 +597,7 @@ export default function IndexPanel(props: any) {
             </Show>
             <Show when={modelFailed() && state.modelEnabled}>
               <Row class="gap-2 items-center">
-              <Button onClick={retryModel}>重试下载</Button>
-              <Show when={state.modelBusy}>
-                <Text class="text-[12px] text-tertiary">处理中…</Text>
-              </Show>
+              <Button disabled={!state.loaded || state.modelBusy} onClick={retryModel}>{state.modelBusy ? '处理中…' : '重试下载'}</Button>
             </Row>
             </Show>
             <Show when={state.model.dir}>
@@ -629,12 +652,15 @@ export default function IndexPanel(props: any) {
               </Column>
               </Show>
               <Row class="gap-2 items-center">
-                <Button onClick={() => { askRebuild(r) }}>重建索引</Button>
-                <Button onClick={() => { toggleMore(r) }}>更多操作</Button>
+                <Button disabled={!state.loaded || state.busyRoot !== ''} onClick={() => { askRebuild(r) }}>重建索引</Button>
+                <Button disabled={!state.loaded || state.busyRoot !== ''} onClick={() => { toggleMore(r) }}>更多操作</Button>
                 <Show when={busyText(r) !== ''}>
                   <Text class="text-[12px] text-tertiary">{busyText(r)}</Text>
                 </Show>
               </Row>
+              <Show when={state.rootErrorRoot === r.root && state.rootError !== ''}>
+                <Text class="text-[12px] text-error-text">{state.rootError}</Text>
+              </Show>
               <Show when={state.confirmRoot === r.root}>
                 <Column class="gap-2 pt-1.5 px-0 pb-1">
                 <Text class="text-[13px] text-fg">
@@ -643,16 +669,22 @@ export default function IndexPanel(props: any) {
 
                 </Text>
                 <Row class="gap-2 items-center">
-                  <PrimaryButton onClick={() => { rebuildRoot(r) }}>确认重建</PrimaryButton>
-                  <Button onClick={cancelRebuild}>取消</Button>
+                  <PrimaryButton disabled={state.busyRoot !== ''} onClick={() => { rebuildRoot(r) }}>{state.busyRoot === r.root ? '处理中…' : '确认重建'}</PrimaryButton>
+                  <Button disabled={state.busyRoot !== ''} onClick={cancelRebuild}>取消</Button>
                 </Row>
               </Column>
               </Show>
               <Show when={state.expandedRoot === r.root}>
                 <Column class="gap-2 pt-1.5 px-0 pb-1">
                 <Row class="gap-2 items-center">
-                  <Button onClick={() => { closeRoot(r) }}>关闭索引</Button>
-                  <Button onClick={() => { openCacheDir(r) }}>打开缓存目录</Button>
+                  <Show when={state.confirmCloseRoot !== r.root}>
+                    <Button disabled={state.busyRoot !== ''} onClick={() => { askCloseRoot(r) }}>关闭索引</Button>
+                  </Show>
+                  <Show when={state.confirmCloseRoot === r.root}>
+                    <Button disabled={state.busyRoot !== ''} onClick={() => { closeRoot(r) }}>确认关闭</Button>
+                    <Button disabled={state.busyRoot !== ''} onClick={disarmCloseRoot}>取消</Button>
+                  </Show>
+                  <Button disabled={state.busyRoot !== ''} onClick={() => { openCacheDir(r) }}>打开缓存目录</Button>
                 </Row>
                 <Text class="text-[12px] text-tertiary">
 
@@ -678,7 +710,10 @@ export default function IndexPanel(props: any) {
             </Row>
             <Divider class="text-divider" />
             <Text class="text-[13px] font-semibold text-fg">工作区</Text>
-            <Show when={state.rootChoices.length === 0}>
+            <Show when={!state.loaded}>
+              <Text class="text-[12px] text-tertiary">正在读取工作区索引…</Text>
+            </Show>
+            <Show when={state.loaded && state.rootChoices.length === 0}>
               <Text class="text-[12px] text-tertiary">
 
             没有可试搜的工作区:先在机器人会话里用一次 search_code 打开索引。
@@ -687,7 +722,7 @@ export default function IndexPanel(props: any) {
             </Show>
             <For each={state.rootChoices} key={(c) => c.root}>
               {(c) => (
-                <Column role="button" focusable label={c.root} selected={state.selectedRoot === c.root} onClick={() => { chooseRoot(c) }} class={() => "gap-0.5 p-2 rounded-md cursor-pointer" + ((state.selectedRoot === c.root) ? " bg-fill-selected" : " bg-panel") + " hover:bg-fill-hover"}>
+                <Column role="button" focusable disabled={!state.loaded || state.searching} label={c.root} selected={state.selectedRoot === c.root} onClick={() => { chooseRoot(c) }} class={() => "gap-0.5 p-2 rounded-md cursor-pointer" + ((state.selectedRoot === c.root) ? " bg-fill-selected" : " bg-panel") + " hover:bg-fill-hover"}>
               <Row class="gap-1.5 items-center">
                 <Show when={state.selectedRoot === c.root}>
                   <Icon name="check" class="text-[13px] text-success-text" />
@@ -702,13 +737,13 @@ export default function IndexPanel(props: any) {
               )}
             </For>
             <Text class="text-[13px] font-semibold text-fg">模式</Text>
-            <Segmented options="hybrid,bm25,vector" value={state.mode} onChange={(v) => { state.mode = v }} />
+            <Segmented disabled={!state.loaded || state.searching} options="hybrid,bm25,vector" value={state.mode} onChange={(v) => { state.mode = v }} />
             <Row class="gap-2 items-center">
-              <TextInput label="搜索关键词或符号" placeholder="输入关键词或符号,如 search_code" value={state.query} onChange={(v) => { state.query = v }} onSubmit={search} class="grow" />
-              <PrimaryButton onClick={search}>试搜</PrimaryButton>
+              <TextInput label="搜索关键词或符号" placeholder="输入关键词或符号,如 search_code" disabled={!state.loaded || state.searching} value={state.query} onChange={(v) => { state.query = v }} onSubmit={search} class="grow" />
+              <PrimaryButton disabled={!state.loaded || state.searching} onClick={search}>{state.searching ? '搜索中…' : '试搜'}</PrimaryButton>
             </Row>
-            <Show when={state.searching}>
-              <Text class="text-[12px] text-tertiary">正在搜索…</Text>
+            <Show when={state.searchError !== ''}>
+              <Text class="text-[13px] text-error-text">{state.searchError}</Text>
             </Show>
             <Show when={state.searchMeta !== ''}>
               <Text class="text-[12px] text-tertiary">{state.searchMeta}</Text>
@@ -722,7 +757,7 @@ export default function IndexPanel(props: any) {
             </Show>
             <For each={state.hits} key={(h) => hitLoc(h)}>
               {(h) => (
-                <Column role="button" focusable label={hitLoc(h)} onClick={() => { copyHit(h) }} class="gap-[3px] p-2 rounded-md cursor-pointer hover:bg-fill-hover">
+                <Column role="button" focusable disabled={state.copyBusy !== ''} label={hitLoc(h)} onClick={() => { copyHit(h) }} class="gap-[3px] p-2 rounded-md cursor-pointer hover:bg-fill-hover">
               <Row class="gap-2 items-center">
                 <Text class="text-[13px] font-semibold truncate grow basis-0 min-w-0 text-fg">{hitLoc(h)}</Text>
                 <Text class="text-[12px] text-tertiary">{hitMeta(h)}</Text>

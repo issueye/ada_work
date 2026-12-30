@@ -1,7 +1,7 @@
 package ui_test
 
 // 进程管理是内置 page.main 插件：只展示 ada_chat 进程钩子给它的受管进程，
-// 不扫系统进程表；结束操作走 host.processes.stop，并由宿主确认框二次确认。
+// 不扫系统进程表；结束操作走 host.processes.stop，并由行内武装确认二次确认(批2)。
 
 import (
 	"testing"

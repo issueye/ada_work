@@ -22,7 +22,39 @@ export default function AskForm(props: any) {
     multi: false,
     last: true,
     busy: false,
+    // 批2:超时倒数(remainSec 每 250ms 刷新,到 0 明示已超时);
+    // 已答时 Esc/遮罩/取消先内联确认放弃,不一击取消整单。
+    remainSec: -1,
+    confirmAbandon: false,
   })
+  let deadlineAt = 0
+  let tickTimer = null
+  function stopCountdown() {
+    if (tickTimer !== null) { clearTimeout(tickTimer); tickTimer = null }
+    deadlineAt = 0
+    state.remainSec = -1
+  }
+  function tickCountdown() {
+    if (deadlineAt === 0) return
+    const left = Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000))
+    state.remainSec = left
+    state.hint = left > 0
+      ? '还剩 ' + left + ' 秒，超时未回答会按取消处理。'
+      : '已超时，宿主可能已按取消处理；提交失败时答案仍保留可重试。'
+    if (left > 0) tickTimer = setTimeout(tickCountdown, 250)
+  }
+  function startCountdown(timeoutMs) {
+    stopCountdown()
+    if (!(timeoutMs > 0)) { state.hint = ''; return }
+    // timeoutMs 是宿主下发时的剩余量;弹窗排队期间倒数照走,与宿主超时同口径。
+    deadlineAt = Date.now() + timeoutMs
+    tickCountdown()
+  }
+  function hasAnswers() {
+    for (const picks of state.picks) if (picks && picks.length > 0) return true
+    for (const d of state.drafts) if (String(d || '').trim() !== '') return true
+    return String(state.draft || '').trim() !== ''
+  }
 
   // sync 把当前题的展示字段摊平到 state,模板只读这些字段。
   function sync() {
@@ -56,11 +88,9 @@ export default function AskForm(props: any) {
     state.open = true
     state.busy = false
     state.error = ''
-    state.hint =
-      p.timeoutMs > 0
-        ? '超时未回答会按取消处理(' + Math.round(p.timeoutMs / 1000) + ' 秒)。'
-        : ''
+    state.confirmAbandon = false
     sync()
+    startCountdown(p.timeoutMs)
   }
 
   function picked(id) {
@@ -168,8 +198,11 @@ export default function AskForm(props: any) {
     try {
       await host.dispatch("host.ask.answer", id, answers)
       state.id = ''
+      stopCountdown()
       state.open = false
+      toast('回答已提交')
     } catch (e) {
+      state.open = true
       state.error = '回答没有送达:' + e + '。答案还保留着,请重试提交。'
     } finally {
       state.busy = false
@@ -184,7 +217,10 @@ export default function AskForm(props: any) {
     try {
       await host.dispatch("host.ask.cancel", id)
       state.id = ''
+      state.confirmAbandon = false
+      stopCountdown()
       state.open = false
+      toast('已取消提问')
     } catch (e) {
       // Esc/遮罩已把 open 写回 false 时重新打开,让用户能重试取消
       // 或改答;id 与答案都还在。
@@ -195,11 +231,21 @@ export default function AskForm(props: any) {
     }
   }
 
-  // 关闭按钮 / Esc / 点遮罩:弹窗把 open 写回 false,按取消处理。
+  // 关闭语义统一:未答时 Esc/遮罩/×/取消直接取消;已答时先内联
+  // 确认放弃(重开弹窗保留答案),确认后才真取消,不一击丢整单。
+  function requestClose() {
+    if (state.busy || state.id === '') return
+    if (hasAnswers() && !state.confirmAbandon) {
+      state.confirmAbandon = true
+      state.open = true
+      return
+    }
+    cancel()
+  }
   watch(
     () => state.open,
     (open) => {
-      if (!open && state.id !== '') cancel()
+      if (!open && state.id !== '' && !state.busy) requestClose()
     },
   )
 
@@ -209,6 +255,8 @@ export default function AskForm(props: any) {
       state.open = false
       state.id = ''
       state.busy = false
+      state.confirmAbandon = false
+      stopCountdown()
     })
     // 托盘点 dialog-only 插件由宿主发 open:有待答提问就打开表单,
     // 没有就明示,不让点击石沉大海。
@@ -240,7 +288,7 @@ export default function AskForm(props: any) {
               <Text class="text-[12px] truncate text-tertiary">{state.progress}</Text>
             </Show>
           </Row>
-          <Row role="button" focusable label="取消提问" onClick={cancel} class="w-[32px] h-[32px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[18px] text-tertiary">×</Text></Row>
+          <Row role="button" focusable disabled={state.busy} label="取消提问" onClick={requestClose} class="w-[32px] h-[32px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[18px] text-tertiary">×</Text></Row>
         </Row>
         <Column class="pt-0 px-4 pb-4 gap-3">
           <Text class="text-[13px] leading-[1.5] text-fg">{state.question}</Text>
@@ -251,7 +299,7 @@ export default function AskForm(props: any) {
             <Column role={state.multi ? 'listbox' : 'radiogroup'} focusGroup="vertical" label="选项" class="gap-1.5">
             <For each={state.opts} key={(opt) => opt.id}>
               {(opt) => (
-                <Row role={state.multi ? 'checkbox' : 'radio'} focusable label={optLabel(opt)} selected={picked(opt.id)} onClick={() => { pick(opt.id) }} onKey={(ev) => optKey(opt, ev)} class={() => "gap-2.5 items-center py-2 px-2.5 rounded-md border cursor-pointer" + ((picked(opt.id)) ? " border-accent" : " border-border") + ((picked(opt.id)) ? " bg-fill-selected" : " bg-elevated") + ((picked(opt.id)) ? " hover:bg-fill-selected" : " hover:bg-fill-hover")}>
+                <Row role={state.multi ? 'checkbox' : 'radio'} focusable disabled={state.busy} autoFocus={state.opts.length > 0 && opt.id === state.opts[0].id} label={optLabel(opt)} selected={picked(opt.id)} onClick={() => { pick(opt.id) }} onKey={(ev) => optKey(opt, ev)} class={() => "gap-2.5 items-center py-2 px-2.5 rounded-md border cursor-pointer" + ((picked(opt.id)) ? " border-accent" : " border-border") + ((picked(opt.id)) ? " bg-fill-selected" : " bg-elevated") + ((picked(opt.id)) ? " hover:bg-fill-selected" : " hover:bg-fill-hover")}>
               <Icon name={iconFor(opt.id)} class={() => "text-[14px]" + ((picked(opt.id)) ? " text-accent" : " text-tertiary")} />
               <Column class="gap-0.5 grow min-w-0">
                 <Text class="text-[13px] text-fg">{opt.label}</Text>
@@ -265,21 +313,28 @@ export default function AskForm(props: any) {
           </Column>
           </Show>
           <Show when={state.free}>
-            <TextInput label="回答" placeholder="输入回答…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={next} />
+            <TextInput disabled={state.busy} autoFocus={state.opts.length === 0} label="回答" placeholder="输入回答…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={next} />
           </Show>
           <Show when={state.hint !== ''}>
-            <Text class="text-[12px] text-tertiary">{state.hint}</Text>
+            <Text class={() => "text-[12px]" + ((state.remainSec >= 0 && state.remainSec <= 10) ? " text-error-text" : " text-tertiary")}>{state.hint}</Text>
+          </Show>
+          <Show when={state.confirmAbandon}>
+            <Row class="gap-2 items-center">
+              <Text class="text-[12px] grow basis-0 min-w-0 text-error-text">已填写回答，放弃后将按取消处理，确认放弃？</Text>
+              <Button disabled={state.busy} onClick={cancel}>确认放弃</Button>
+              <Button disabled={state.busy} onClick={() => { state.confirmAbandon = false }}>继续回答</Button>
+            </Row>
           </Show>
           <Show when={state.error !== ''}>
             <Text class="text-[12px] text-error-text">{state.error}</Text>
           </Show>
         </Column>
         <Row class="py-3 px-4 justify-end gap-2 items-center">
-          <Button onClick={cancel}>取消</Button>
+          <Button disabled={state.busy} onClick={requestClose}>取消</Button>
           <Show when={state.step > 0}>
-            <Button onClick={prev}>上一题</Button>
+            <Button disabled={state.busy} onClick={prev}>上一题</Button>
           </Show>
-          <PrimaryButton onClick={next}>{state.busy ? '提交中…' : (state.last ? '提交回答' : '下一题')}</PrimaryButton>
+          <PrimaryButton disabled={state.busy} onClick={next}>{state.busy ? '提交中…' : (state.last ? '提交回答' : '下一题')}</PrimaryButton>
         </Row>
       </Column>
     </Modal>

@@ -50,6 +50,14 @@ export default function PtyConsole(props: any) {
     confirmDiscard: false,
     confirmTransfer: false,
     confirmPaste: false,
+    // 批2:busy 动作键防重复(new/ssh/close/restart/clear/copy/send/
+    // sftp-*);SSH 错误贴 SSH 表单(sshError),SFTP 反馈贴抽屉且只报
+    // 一份(不再 sftpMsg+toast 双份);清空显示/Ctrl+D 先内联武装确认;
+    // loaded 前新建/SSH/发送不可点。
+    busy: '',
+    sshError: '',
+    confirmClear: false,
+    confirmEof: false,
   })
   // 每个会话一块 VT 屏幕；输出事件按 id 路由喂给对应解析器，
   // 切标签不重放 transcript（除首次打开/快照恢复）。
@@ -186,6 +194,8 @@ export default function PtyConsole(props: any) {
   }
 
   async function newSession(cwd) {
+    if (state.busy !== '') return
+    state.busy = 'new'
     state.error = ''
     const target = String(cwd || '').trim()
     try {
@@ -200,8 +210,11 @@ export default function PtyConsole(props: any) {
         loadSnapshot(hit.id)
         applySize(true)
       }
+      toast('已新建终端会话')
     } catch (e) {
       state.error = errorText(e)
+    } finally {
+      state.busy = ''
     }
   }
 
@@ -398,10 +411,13 @@ export default function PtyConsole(props: any) {
   }
 
   async function copyOutput() {
+    if (state.busy !== '') return
+    state.busy = 'copy'
     const term = terms[state.current]
     const text = term ? term.plainText() : ''
     if (text === '') {
       state.error = '当前终端没有可复制的输出。'
+      state.busy = ''
       return
     }
     try {
@@ -409,6 +425,8 @@ export default function PtyConsole(props: any) {
       toast('已复制全部输出（' + text.length + ' 字符）')
     } catch (e) {
       state.error = errorText(e)
+    } finally {
+      state.busy = ''
     }
   }
 
@@ -418,6 +436,12 @@ export default function PtyConsole(props: any) {
   }
 
   function menuClear() {
+    // 清空连宿主 transcript 一并清、不可恢复:菜单内先武装再确认。
+    if (!state.confirmClear) {
+      state.confirmClear = true
+      return
+    }
+    state.confirmClear = false
     closeMenu()
     clearOutput()
   }
@@ -435,11 +459,13 @@ export default function PtyConsole(props: any) {
   // —— SSH / SFTP ——
 
   async function connectSSH() {
-    state.error = ''
+    if (state.busy !== '') return
+    state.sshError = ''
     if (!state.sshHost.trim() || !state.sshUser.trim()) {
-      state.error = 'SSH 连接需要填写主机与用户名。'
+      state.sshError = 'SSH 连接需要填写主机与用户名。'
       return
     }
+    state.busy = 'ssh'
     try {
       const port = Number(state.sshPort) || 22
       const s = await host.dispatch("host.pty.ssh.open", {
@@ -454,9 +480,12 @@ export default function PtyConsole(props: any) {
         state.sshPass = ''
         loadSnapshot(hit.id)
         applySize(true)
+        toast('SSH 已连接')
       }
     } catch (e) {
-      state.error = errorText(e)
+      state.sshError = 'SSH 连接失败: ' + errorText(e)
+    } finally {
+      state.busy = ''
     }
   }
 
@@ -477,8 +506,10 @@ export default function PtyConsole(props: any) {
   }
 
   async function sftpReload() {
+    if (state.busy === 'sftp-list') return
+    state.busy = 'sftp-list'
     state.sftpLoaded = true
-    if (state.current === 0) return
+    if (state.current === 0) { state.busy = ''; return }
     try {
       const out = await host.dispatch("host.pty.sftp.list", { id: state.current, path: state.sftpPath || '.' })
       state.sftpPath = out.path || state.sftpPath
@@ -486,6 +517,8 @@ export default function PtyConsole(props: any) {
       if (state.sftpMsgKind === 'error') sftpSay('info', '')
     } catch (e) {
       sftpSay('error', errorText(e))
+    } finally {
+      if (state.busy === 'sftp-list') state.busy = ''
     }
   }
 
@@ -513,6 +546,8 @@ export default function PtyConsole(props: any) {
   }
 
   async function sftpOpenFile(entry) {
+    if (state.busy !== '') return
+    state.busy = 'sftp-open'
     try {
       const path = joinSftpPath(entry.name)
       const text = await host.dispatch("host.pty.sftp.read", { id: state.current, path: path })
@@ -529,6 +564,8 @@ export default function PtyConsole(props: any) {
       if (!state.sftpLocalPath) state.sftpLocalPath = entry.name
     } catch (err) {
       sftpSay('error', errorText(err))
+    } finally {
+      state.busy = ''
     }
   }
 
@@ -577,7 +614,8 @@ export default function PtyConsole(props: any) {
 
   async function saveConfirmed(e) {
     state.confirmSave = false
-    if (!e || e.index !== 1) return
+    if (!e || e.index !== 1 || state.busy !== '') return
+    state.busy = 'sftp-save'
     try {
       const text = state.sftpLines.map(function (l) { return l.text }).join('\n')
       await host.dispatch("host.pty.sftp.write", {
@@ -585,9 +623,10 @@ export default function PtyConsole(props: any) {
       })
       state.sftpOriginal = text
       sftpSay('ok', '已保存 ' + state.sftpFile)
-      toast('SFTP 文件已保存')
     } catch (err) {
       sftpSay('error', errorText(err))
+    } finally {
+      state.busy = ''
     }
   }
 
@@ -605,11 +644,12 @@ export default function PtyConsole(props: any) {
     })
     const verb = t.kind === 'download' ? '已下载到 ' : '已上传到 '
     sftpSay('ok', verb + (out.path || t.path) + '（' + formatBytes(out.bytes) + '）')
-    toast(t.kind === 'download' ? '下载完成' : '上传完成')
     if (t.kind === 'upload') sftpReload()
   }
 
   async function startTransfer(t) {
+    if (state.busy !== '') return
+    state.busy = 'sftp-transfer'
     try {
       await runTransfer(t, false)
     } catch (err) {
@@ -620,18 +660,23 @@ export default function PtyConsole(props: any) {
       } else {
         sftpSay('error', msg)
       }
+    } finally {
+      state.busy = ''
     }
   }
 
   async function transferConfirmed(e) {
     state.confirmTransfer = false
-    if (!e || e.index !== 1 || !pendingTransfer) return
+    if (!e || e.index !== 1 || !pendingTransfer || state.busy !== '') return
     const t = pendingTransfer
     pendingTransfer = null
+    state.busy = 'sftp-transfer'
     try {
       await runTransfer(t, true)
     } catch (err) {
       sftpSay('error', errorText(err))
+    } finally {
+      state.busy = ''
     }
   }
 
@@ -682,22 +727,27 @@ export default function PtyConsole(props: any) {
   }
 
   async function closeSession(id) {
-    if (!id) return
+    if (!id || state.busy !== '') return
+    state.busy = 'close'
     try {
       await host.dispatch("host.pty.close", { id: id })
       afterClosed(id)
+      toast('终端会话已关闭')
     } catch (e) {
       state.error = errorText(e)
+    } finally {
+      state.busy = ''
     }
   }
 
-  function restart() {
+  async function restart() {
     const cur = currentInfo()
-    if (cur.id === 0) return
+    if (cur.id === 0 || state.busy !== '') return
     const cwd = cur.cwd
     const kind = cur.kind
     state.error = ''
-    closeSession(cur.id)
+    // busy 守卫下必须等关闭完成再新建,否则新建被防重复挡掉。
+    await closeSession(cur.id)
     if (kind === 'ssh') {
       state.error = 'SSH 会话已关闭，请用「SSH 连接」重新连接（密码不保存）。'
       state.sshOpen = true
@@ -744,13 +794,17 @@ export default function PtyConsole(props: any) {
 
   async function clearOutput() {
     const id = state.current
-    if (id === 0) return
+    if (id === 0 || state.busy !== '') return
+    state.busy = 'clear'
     try {
       await host.dispatch("host.pty.clear", { id: id })
       if (terms[id]) terms[id].clearAll()
       refreshLines()
+      toast('终端显示已清空')
     } catch (e) {
       state.error = errorText(e)
+    } finally {
+      state.busy = ''
     }
   }
 
@@ -801,7 +855,7 @@ export default function PtyConsole(props: any) {
   }
 
   async function send() {
-    if (state.current === 0) return
+    if (state.current === 0 || state.busy !== '') return
     const line = state.draft
     if (line.includes('\n')) {
       // 多行粘贴先确认：整段发进 shell 可能逐行执行，不能静默发送。
@@ -809,17 +863,27 @@ export default function PtyConsole(props: any) {
       state.confirmPaste = true
       return
     }
-    // 发送成功才清草稿:失败时命令还留在输入框可改可重试;
-    // 等待期间用户已改草稿则不覆盖新内容。
-    if (await sendText(line) && state.draft === line) state.draft = ''
+    state.busy = 'send'
+    try {
+      // 发送成功才清草稿:失败时命令还留在输入框可改可重试;
+      // 等待期间用户已改草稿则不覆盖新内容。
+      if (await sendText(line) && state.draft === line) state.draft = ''
+    } finally {
+      state.busy = ''
+    }
   }
 
   async function pasteConfirmed(e) {
     state.confirmPaste = false
-    if (!e || e.index !== 1) return
+    if (!e || e.index !== 1 || state.busy !== '') return
     const text = pendingPasteText
     pendingPasteText = ''
-    if (await sendText(text) && state.draft === text) state.draft = ''
+    state.busy = 'send'
+    try {
+      if (await sendText(text) && state.draft === text) state.draft = ''
+    } finally {
+      state.busy = ''
+    }
   }
 
   function pasteLineCount() {
@@ -829,10 +893,16 @@ export default function PtyConsole(props: any) {
   // Tab 芯片：把当前草稿 + Tab 发给 shell 做补全，shell 里留半行；
   // 之后在输入框续写并发送，只补后半段 + 回车。
   async function chipTab() {
+    if (state.busy !== '') return
+    state.busy = 'send'
     const line = state.draft
+    try {
     if (await writeRaw(line + '\t')) {
       if (state.draft === line) state.draft = ''
       partialLine = true
+    }
+    } finally {
+      state.busy = ''
     }
   }
 
@@ -872,11 +942,17 @@ export default function PtyConsole(props: any) {
   }
 
   async function chipCtrl(letter) {
+    if (state.busy !== '') return
+    state.busy = 'send'
+    try {
     if (await writeRaw(CTRL[letter] || '')) {
       if (letter === 'C' || letter === 'U') {
         partialLine = false
         if (letter === 'C') state.draft = ''
       }
+    }
+    } finally {
+      state.busy = ''
     }
   }
 
@@ -886,7 +962,12 @@ export default function PtyConsole(props: any) {
   function ctrlU() { chipCtrl('U') }
   function ctrlK() { chipCtrl('K') }
   function ctrlL() { chipCtrl('L') }
-  function ctrlD() { chipCtrl('D') }
+  function ctrlD() {
+    // Ctrl+D 是 EOF,可能直接结束 shell:芯片先武装「确认 EOF」。
+    if (!state.confirmEof) { state.confirmEof = true; return }
+    state.confirmEof = false
+    chipCtrl('D')
+  }
 
   function statusBarLeft() {
     const s = currentInfo()
@@ -947,8 +1028,8 @@ export default function PtyConsole(props: any) {
         <Text class="text-[15px] font-semibold text-fg">PTY 控制台</Text>
         <Row class="w-[8px] h-[8px] rounded" style={{ background: statusDot(currentInfo()) }} />
         <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{headerStatus()}</Text>
-        <PrimaryButton onClick={() => { newSession('') }}>+ 新建会话</PrimaryButton>
-        <Button onClick={toggleSSH}>{state.sshOpen ? '取消 SSH' : 'SSH 连接'}</Button>
+        <PrimaryButton disabled={!state.loaded || state.busy !== ''} onClick={() => { newSession('') }}>{state.busy === 'new' ? '新建中…' : '+ 新建会话'}</PrimaryButton>
+        <Button disabled={!state.loaded || state.busy !== ''} onClick={toggleSSH}>{state.sshOpen ? '取消 SSH' : 'SSH 连接'}</Button>
         <Popover open={state.menuOpen} placement="bottom" onChange={onMenuChange}>
           <Button label="更多操作" tooltip="更多操作">…</Button>
           <Column role="menu" focusGroup="vertical" label="终端菜单" class="w-[210px] p-1.5 gap-0.5 rounded-md border border-border bg-elevated">
@@ -960,7 +1041,7 @@ export default function PtyConsole(props: any) {
               <Row role="menuitem" focusable label="SFTP 文件" onClick={menuFiles} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">SFTP 文件</Text></Row>
             </Show>
             <Divider />
-            <Row role="menuitem" focusable label="清空显示" onClick={menuClear} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">清空显示</Text></Row>
+            <Row role="menuitem" focusable disabled={state.busy !== ''} label="清空显示" onClick={menuClear} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-error-text">{state.confirmClear ? '确认清空显示（不可恢复）' : '清空显示'}</Text></Row>
             <Row role="menuitem" focusable label="重启终端" onClick={menuRestart} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-fg">重启终端</Text></Row>
             <Row role="menuitem" focusable label="关闭终端" onClick={menuClose} class="py-1.5 px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-error-text">关闭终端</Text></Row>
           </Column>
@@ -979,7 +1060,10 @@ export default function PtyConsole(props: any) {
           <TextInput label="SSH 用户名" placeholder="用户名" value={state.sshUser} onChange={(v) => { state.sshUser = v }} class="grow" />
           <Text class="text-[12px] text-tertiary">密码</Text>
           <TextInput password label="SSH 密码（不保存）" placeholder="密码（不保存）" value={state.sshPass} onChange={(v) => { state.sshPass = v }} class="grow" />
-          <PrimaryButton onClick={connectSSH}>连接 SSH</PrimaryButton>
+          <PrimaryButton disabled={state.busy !== ''} onClick={connectSSH}>{state.busy === 'ssh' ? '连接中…' : '连接 SSH'}</PrimaryButton>
+          <Show when={state.sshError !== ''}>
+            <Text class="text-[12px] text-error-text">{state.sshError}</Text>
+          </Show>
         </Row>
       </Column>
       </Show>
@@ -987,7 +1071,7 @@ export default function PtyConsole(props: any) {
         <Row class="gap-1.5 items-center">
         <Text class="text-[12px] text-tertiary">本地目录</Text>
         <TextInput label="本地目录绝对路径" placeholder="绝对路径，如 D:\work\ada_work" value={state.newCwd} onChange={(v) => { state.newCwd = v }} onSubmit={openNewCwd} class="grow" />
-        <PrimaryButton onClick={openNewCwd}>新建会话</PrimaryButton>
+        <PrimaryButton disabled={state.busy !== ''} onClick={openNewCwd}>新建会话</PrimaryButton>
         <Button onClick={cancelNewCwd}>取消</Button>
       </Row>
       </Show>
@@ -1012,7 +1096,7 @@ export default function PtyConsole(props: any) {
         </Row>
           )}
         </For>
-        <Row role="button" focusable label="新建会话" onClick={() => { newSession('') }} class="py-[5px] px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Icon name="plus" class="text-[14px] text-tertiary" /></Row>
+        <Row role="button" focusable disabled={!state.loaded || state.busy !== ''} label="新建会话" onClick={() => { newSession('') }} class="py-[5px] px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Icon name="plus" class="text-[14px] text-tertiary" /></Row>
         <Spacer />
         <Show when={state.winW >= 900}>
           <Text class="text-[12px] text-tertiary">未读输出以圆点提示 · 重命名在 ··· 菜单</Text>
@@ -1063,7 +1147,7 @@ export default function PtyConsole(props: any) {
           <Row class="gap-1.5 items-center">
             <Button onClick={sftpParent}>上级</Button>
             <TextInput label="SFTP 远程目录路径" placeholder="远程目录路径" value={state.sftpPath} onChange={(v) => { state.sftpPath = v }} onSubmit={sftpReload} class="grow" />
-            <Button onClick={sftpReload}>加载</Button>
+            <Button disabled={state.busy !== ''} onClick={sftpReload}>{state.busy === 'sftp-list' ? '加载中…' : '加载'}</Button>
           </Row>
           <Show when={state.sftpMsg !== ''}>
             <Text class="text-[12px]" style={{ color: sftpMsgColor() }}>{state.sftpMsg}</Text>
@@ -1116,7 +1200,7 @@ export default function PtyConsole(props: any) {
             </Show>
             <Spacer />
             <Show when={state.sftpFile !== ''}>
-              <PrimaryButton onClick={askSave}>保存</PrimaryButton>
+              <PrimaryButton disabled={state.busy !== ''} onClick={askSave}>{state.busy === 'sftp-save' ? '保存中…' : '保存'}</PrimaryButton>
             </Show>
           </Row>
           <Divider />
@@ -1124,8 +1208,8 @@ export default function PtyConsole(props: any) {
           <TextInput label="本机文件路径" placeholder="本机路径，如 D:\downloads\file.txt" value={state.sftpLocalPath} onChange={(v) => { state.sftpLocalPath = v }} />
           <TextInput label="上传后的远程文件名" placeholder="上传后的远程文件名（留空用本机文件名）" value={state.sftpUploadName} onChange={(v) => { state.sftpUploadName = v }} />
           <Row class="gap-1.5 items-center">
-            <Button onClick={sftpDownload}>下载选中文件</Button>
-            <Button onClick={sftpUpload}>上传到当前目录</Button>
+            <Button disabled={state.busy !== ''} onClick={sftpDownload}>{state.busy === 'sftp-transfer' ? '传输中…' : '下载选中文件'}</Button>
+            <Button disabled={state.busy !== ''} onClick={sftpUpload}>{state.busy === 'sftp-transfer' ? '传输中…' : '上传到当前目录'}</Button>
           </Row>
         </Column>
         </Show>
@@ -1133,20 +1217,20 @@ export default function PtyConsole(props: any) {
       <Row class="gap-2 items-center">
         <Text class="text-[14px] font-semibold text-accent-ink">›</Text>
         <TextInput label="终端命令" placeholder="输入命令，Tab 补全 · ↑↓ 历史 · 粘贴多行先确认" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
-        <PrimaryButton onClick={send}>发送</PrimaryButton>
+        <PrimaryButton disabled={!state.loaded || state.current === 0 || state.busy !== ''} onClick={send}>{state.busy === 'send' ? '发送中…' : '发送'}</PrimaryButton>
       </Row>
       <Row class="gap-1 items-center">
-        <Row role="button" focusable label="Tab 补全" onClick={chipTab} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Tab 补全</Text></Row>
-        <Row role="button" focusable label="↑ 历史" onClick={chipUp} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">↑ 历史</Text></Row>
-        <Row role="button" focusable label="↓" onClick={chipDown} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">↓</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Tab 补全" onClick={chipTab} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Tab 补全</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="↑ 历史" onClick={chipUp} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">↑ 历史</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="↓" onClick={chipDown} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">↓</Text></Row>
         <Text class="text-[12px] text-tertiary">|</Text>
-        <Row role="button" focusable label="Ctrl+C" onClick={ctrlC} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+C</Text></Row>
-        <Row role="button" focusable label="Ctrl+A" onClick={ctrlA} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+A</Text></Row>
-        <Row role="button" focusable label="Ctrl+E" onClick={ctrlE} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+E</Text></Row>
-        <Row role="button" focusable label="Ctrl+U" onClick={ctrlU} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+U</Text></Row>
-        <Row role="button" focusable label="Ctrl+K" onClick={ctrlK} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+K</Text></Row>
-        <Row role="button" focusable label="Ctrl+L" onClick={ctrlL} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+L</Text></Row>
-        <Row role="button" focusable label="Ctrl+D" onClick={ctrlD} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+D</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+C" onClick={ctrlC} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+C</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+A" onClick={ctrlA} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+A</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+E" onClick={ctrlE} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+E</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+U" onClick={ctrlU} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+U</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+K" onClick={ctrlK} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+K</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+L" onClick={ctrlL} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+L</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+D" onClick={ctrlD} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-error-text">{state.confirmEof ? '确认 EOF' : 'Ctrl+D'}</Text></Row>
       </Row>
       <Row class="gap-2 items-center">
         <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{statusBarLeft()}</Text>
