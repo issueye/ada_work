@@ -552,6 +552,7 @@ type Meta struct {
     Workspace string
     Model     string
     Parent    string // fork 来源或子代理的父会话 id
+    RootSessionID string // 子代理的根会话 id(宿主绑定身份);父会话为空
     Agent     string // 子代理档案;父会话为空
     Depth     int    // 子代理层级:父 0,子 父 Depth+1
 }

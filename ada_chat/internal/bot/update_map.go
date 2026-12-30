@@ -40,7 +40,9 @@ func (s *Supervisor) rpcUpdate(r *instance, u control.Update) {
 	s.mu.Lock()
 	bind, ok := r.rpcBindings[u.SessionID]
 	s.mu.Unlock()
-	if !ok {
+	if !ok || bind.Child {
+		// 子代理身份绑定只供反向方法认机器人;其流式更新走父轮
+		// 进度卡片/续聊回调,不在此落界面防重复。
 		return
 	}
 	// 回合结束后继续接受「回顾结果」:它在回合收尾之后才回来。

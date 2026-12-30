@@ -71,7 +71,7 @@ func TestLocalCreatesChildSession(t *testing.T) {
 	if err != nil || res.Status != tools.StatusOK || res.ChildSessionID == "" {
 		t.Fatalf("Run = %+v %v", res, err)
 	}
-	if runner.seen.Parent != "parent-1" || runner.seen.Agent != "explore" || runner.seen.Depth != 1 || runner.seen.Workspace != "ws" {
+	if runner.seen.Parent != "parent-1" || runner.seen.RootSessionID != "parent-1" || runner.seen.Agent != "explore" || runner.seen.Depth != 1 || runner.seen.Workspace != "ws" {
 		t.Fatalf("子会话 Meta 不对: %+v", runner.seen)
 	}
 	if res.Summary != "child done" {

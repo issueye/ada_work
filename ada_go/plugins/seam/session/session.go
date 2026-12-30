@@ -114,6 +114,11 @@ type Meta struct {
 	Workspace string `json:"workspace,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Parent    string `json:"parent,omitempty"`
+	// RootSessionID 是子代理的根会话 id:宿主只按根会话登记机器人
+	// 绑定,子会话经 ada:host.invoke 调反向方法(search_code 等)
+	// 时以根会话作身份继承父机器人绑定。父会话为空;旧子会话
+	// 无此字段时身份回退 Parent(见 HostIdentityID)。
+	RootSessionID string `json:"rootSessionId,omitempty"`
 	// Agent 是子代理档案名;父会话为空。
 	Agent string `json:"agent,omitempty"`
 	// Depth 是子代理层级:父会话 0,子代理父 Depth+1。
@@ -132,6 +137,20 @@ type Meta struct {
 	// 0=不限或未声明(插件再看 env/preset 配置默认)。真相在
 	// 宿主配置,这里只承载投影,不进 kernel contract v1。
 	TurnTokenBudget int `json:"turnTokenBudget,omitempty"`
+}
+
+// HostIdentityID 返回宿主反向调用应使用的身份会话 id:子代理
+// 会话继承根会话的机器人绑定(RootSessionID 优先,旧子会话回退
+// Parent),其余会话用自身 id。fork 会话 Depth/Agent 与父相同
+// (主会话 fork 为 0/空),不冒充父会话身份——它有自己的绑定。
+func (m Meta) HostIdentityID(self string) string {
+	if root := strings.TrimSpace(m.RootSessionID); root != "" {
+		return root
+	}
+	if parent := strings.TrimSpace(m.Parent); parent != "" && (m.Depth > 0 || m.Agent != "") {
+		return parent
+	}
+	return self
 }
 
 // BriefInfo 是任务契约的只读投影(批 1):目标/分类/交付/验收/边界/

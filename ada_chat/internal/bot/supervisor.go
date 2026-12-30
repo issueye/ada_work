@@ -234,6 +234,11 @@ type rpcBinding struct {
 	// 删掉会让 host.memory.write 认不出调用方。但结束之后只接受回顾结果,
 	// 其它晚到的更新会改写已经收尾的消息,仍然丢弃。
 	Ended bool
+	// Child 表示子代理会话的身份绑定:继承父机器人供反向方法
+	// (search_code/memory 等)认机器人,但子会话自身的流式更新
+	// 不经它落界面——进度走父轮卡片、续聊走完成回调,双路落
+	// 会重复显示。
+	Child bool
 }
 
 // BotForAgentSession 返回某个 agent 会话所属的机器人。宿主扩展(统一记忆)用它
@@ -243,13 +248,20 @@ func (s *Supervisor) BotForAgentSession(id string) (int, bool) {
 		return 0, false
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, r := range s.instances {
 		if r == nil {
 			continue
 		}
 		if b, ok := r.rpcBindings[id]; ok {
+			s.mu.Unlock()
 			return b.BotID, true
+		}
+	}
+	s.mu.Unlock()
+	// 子代理会话继承父机器人(与 binding 同口径)。
+	if s.app != nil {
+		if botID, _, _, _, found := s.app.SubagentParentOf(id); found {
+			return botID, true
 		}
 	}
 	return 0, false
@@ -1006,14 +1018,33 @@ type BotSendResultView struct {
 }
 
 // binding 从 RPC sessionId 找到发起这一轮的绑定;没有绑定就拒绝。
+// 子代理会话不在 rpcBindings 里(宿主只登记主会话):按父卡片
+// 归属反查并登记身份绑定继承父机器人,与审批冒泡同一口径——
+// 否则子代理里 search_code/memory 等反向方法一律认不出机器人。
 func (s *Supervisor) binding(r *instance, sessionID string) (rpcBinding, error) {
 	s.mu.Lock()
 	bind, ok := r.rpcBindings[sessionID]
 	s.mu.Unlock()
-	if !ok {
-		return rpcBinding{}, errors.New("会话没有绑定机器人")
+	if ok {
+		return bind, nil
 	}
-	return bind, nil
+	if s.app != nil {
+		if botID, turn, hostSessionID, _, found := s.app.SubagentParentOf(sessionID); found {
+			bind = rpcBinding{BotID: botID, Turn: turn, SessionID: hostSessionID, Child: true}
+			s.mu.Lock()
+			if r.rpcBindings == nil {
+				r.rpcBindings = map[string]rpcBinding{}
+			}
+			if existing, ok := r.rpcBindings[sessionID]; ok {
+				bind = existing
+			} else {
+				r.rpcBindings[sessionID] = bind
+			}
+			s.mu.Unlock()
+			return bind, nil
+		}
+	}
+	return rpcBinding{}, errors.New("会话没有绑定机器人:该会话不是桌面启动的机器人会话(或其子代理),请在桌面选一个机器人启动后再用;代码检索可先回退 search_files")
 }
 
 // bindingBot 是 binding 的只取机器人版本。
@@ -1499,6 +1530,16 @@ func (s *Supervisor) ContinueSubagent(b *app.Bot, childSessionID, text string, d
 	if r == nil {
 		return errors.New("这个工作区的机器人进程还没有运行")
 	}
+	// 续聊前登记子会话身份绑定:续聊轮里 search_code/memory 等
+	// 反向方法按此认机器人,不靠父卡片反查的时机。
+	s.mu.Lock()
+	if r.rpcBindings == nil {
+		r.rpcBindings = map[string]rpcBinding{}
+	}
+	if _, ok := r.rpcBindings[childSessionID]; !ok {
+		r.rpcBindings[childSessionID] = rpcBinding{BotID: b.ID, Child: true}
+	}
+	s.mu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 31*time.Minute)
 		defer cancel()

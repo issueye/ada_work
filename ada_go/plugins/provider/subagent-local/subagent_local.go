@@ -315,13 +315,36 @@ func (b *backend) openChild(ctx context.Context, req subagent.Request) (session.
 		title += " · " + d
 	}
 	return b.sessions.Open(ctx, "", session.Meta{
-		Title:     title,
-		Parent:    req.ParentSessionID,
-		Workspace: req.Workspace,
-		Model:     req.Model,
-		Agent:     req.Agent,
-		Depth:     req.Depth,
+		Title:         title,
+		Parent:        req.ParentSessionID,
+		RootSessionID: b.rootSessionID(ctx, req.ParentSessionID),
+		Workspace:     req.Workspace,
+		Model:         req.Model,
+		Agent:         req.Agent,
+		Depth:         req.Depth,
 	})
+}
+
+// rootSessionID 解析子会话的根会话:父会话自身是子代理时取它的
+// 根,否则父会话即根。查不到父 meta 不阻断派发——退回父 id,
+// 宿主侧还有卡片归属兜底。
+func (b *backend) rootSessionID(ctx context.Context, parentID string) string {
+	prov, err := b.sessions.Provider("")
+	if err != nil {
+		return parentID
+	}
+	resumer, ok := prov.(session.Resumer)
+	if !ok {
+		return parentID
+	}
+	parent, err := resumer.OpenID(ctx, parentID, session.Meta{})
+	if err != nil || parent == nil {
+		return parentID
+	}
+	if root := strings.TrimSpace(parent.Meta().RootSessionID); root != "" {
+		return root
+	}
+	return parentID
 }
 
 func recordScope(child session.Session, req subagent.Request) {

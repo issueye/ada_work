@@ -13,6 +13,7 @@ import (
 	"time"
 
 	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	tools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	"github.com/issueye/ada_jsrt/pluginhost"
 )
@@ -154,5 +155,55 @@ func TestInvokeRequiresHostMethodsDeclaration(t *testing.T) {
 			!strings.Contains(err.Error(), "hostMethods") {
 			t.Fatalf("未声明方法 %q(声明 %v)应 EDENIED 拒绝,实际: %v", tc.method, tc.declared, err)
 		}
+	}
+}
+
+// fakeSession 是 identitySessionID 测试用的最小会话。
+type fakeSession struct {
+	id   string
+	meta session.Meta
+}
+
+func (f *fakeSession) ID() string         { return f.id }
+func (f *fakeSession) Meta() session.Meta { return f.meta }
+func (f *fakeSession) Append(...session.Event) ([]uint64, error) {
+	return nil, nil
+}
+func (f *fakeSession) Events(uint64, int) ([]session.Event, error) { return nil, nil }
+func (f *fakeSession) Subscribe(uint64) (<-chan session.Event, contract.Dispose) {
+	return nil, func(context.Context) error { return nil }
+}
+func (f *fakeSession) Turn() session.TurnInfo { return session.TurnInfo{} }
+func (f *fakeSession) Fork(uint64) (session.Session, contract.Dispose, error) {
+	return f, func(context.Context) error { return nil }, nil
+}
+func (f *fakeSession) Compact(context.Context, uint64, session.Event) error { return nil }
+func (f *fakeSession) Project(string) (any, error)                          { return nil, nil }
+
+// TestInvokeChildSessionInheritsRootIdentity 守住子代理会话调
+// 反向方法(search_code 的 index.search)时以根会话作身份继承
+// 父机器人绑定;旧子会话无 RootSessionID 回退父会话。
+func TestInvokeChildSessionInheritsRootIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		meta session.Meta
+		want string
+	}{
+		{"根会话坐标", session.Meta{Parent: "parent-1", RootSessionID: "root-1", Agent: "execute", Depth: 1}, "root-1"},
+		{"旧子会话回退父", session.Meta{Parent: "parent-1", Agent: "execute", Depth: 1}, "parent-1"},
+		{"主会话用自身", session.Meta{}, "child-1"},
+		{"fork 不冒充父", session.Meta{Parent: "parent-1"}, "child-1"},
+	} {
+		ctx := session.WithSession(context.Background(), &fakeSession{id: "child-1", meta: tc.meta})
+		if got := identitySessionID(ctx, "child-1"); got != tc.want {
+			t.Fatalf("%s: identity=%q want %q", tc.name, got, tc.want)
+		}
+	}
+	// ctx 会话与调用会话不一致时不借身份。
+	ctx := session.WithSession(context.Background(), &fakeSession{
+		id: "other", meta: session.Meta{RootSessionID: "root-1", Depth: 1},
+	})
+	if got := identitySessionID(ctx, "child-1"); got != "child-1" {
+		t.Fatalf("不一致会话不应借身份: %q", got)
 	}
 }

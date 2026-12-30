@@ -17,6 +17,7 @@ import (
 
 	"github.com/issueye/ada_go_v2/platform/hostmod"
 	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
+	"github.com/issueye/ada_go_v2/plugins/seam/session"
 	tools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 	"github.com/issueye/ada_jsrt/pluginhost"
 	"github.com/issueye/ada_plugin"
@@ -37,9 +38,21 @@ export function invoke(method, params, options) { return JSON.parse(host.dispatc
 		hostmod.RequireService[*seamhost.Registry](seamhost.ServiceName))
 }
 
+// identitySessionID 解析宿主反向调用的身份会话:子代理会话继承
+// 根会话的机器人绑定(search_code/memory 等按根会话认机器人),
+// 否则宿主只登记了主会话绑定,子会话一律「没有绑定机器人」。
+// 只认 ctx 里与调用会话一致的当前会话 meta,脚本改不了归属。
+func identitySessionID(ctx context.Context, sessionID string) string {
+	if sess, ok := session.FromContext(ctx); ok && sess != nil && sess.ID() == sessionID {
+		return sess.Meta().HostIdentityID(sessionID)
+	}
+	return sessionID
+}
+
 func call(ctx context.Context, info pluginhost.CallInfo, method string, payload []byte) ([]byte, error) {
 	reg, _ := hostmod.Service[*seamhost.Registry](info, seamhost.ServiceName)
 	toolsReg, _ := hostmod.Service[*tools.Registry](info, "tools")
+	identity := identitySessionID(ctx, info.SessionID)
 	switch method {
 	case "read":
 		var req struct {
@@ -50,7 +63,7 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, fmt.Errorf("host.read 的参数不是合法 JSON: %w", err)
 		}
-		out, err := hostRPCRead(ctx, reg, info.SessionID, req.Path, req.Line, req.Limit)
+		out, err := hostRPCRead(ctx, reg, identity, req.Path, req.Line, req.Limit)
 		if err != nil {
 			return nil, err
 		}
@@ -65,7 +78,7 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 		if err := json.Unmarshal(payload, &req); err != nil {
 			return nil, fmt.Errorf("host.write 的参数不是合法 JSON: %w", err)
 		}
-		out, err := hostRPCWrite(ctx, reg, info.SessionID, req.Path, req.Content)
+		out, err := hostRPCWrite(ctx, reg, identity, req.Path, req.Content)
 		if err != nil {
 			return nil, err
 		}
@@ -98,7 +111,7 @@ func call(ctx context.Context, info pluginhost.CallInfo, method string, payload 
 			ID: info.CallID, SessionID: info.SessionID,
 			TurnID: info.CallAttrs["turnId"], StepID: info.CallAttrs["stepId"],
 		}
-		out, err := hostRPCInvoke(ctx, reg, toolsReg, cur, hasCall, info.SessionID, req.Method, string(req.Params), req.Progress)
+		out, err := hostRPCInvoke(ctx, reg, toolsReg, cur, hasCall, identity, req.Method, string(req.Params), req.Progress)
 		return []byte(out), err
 	default:
 		return nil, fmt.Errorf("ada:host 没有方法 %q", method)

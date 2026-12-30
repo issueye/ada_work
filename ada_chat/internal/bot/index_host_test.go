@@ -146,3 +146,41 @@ func TestIndexTouchPaths(t *testing.T) {
 		t.Fatal("空 paths 应报错")
 	}
 }
+
+// TestIndexHandlerChildSessionInheritsBot 守住子代理会话的
+// search_code 继承父机器人绑定:子会话不在 rpcBindings 里,
+// 按父卡片归属反查后应走到工作区/进程校验,而不是
+// 「会话没有绑定机器人」。
+func TestIndexHandlerChildSessionInheritsBot(t *testing.T) {
+	ws := t.TempDir()
+	s, r := indexTestSupervisor(t, &app.Bot{ID: 1, Workspace: ws})
+	s.app.Sessions = []*app.Session{{
+		ID: 7, BotID: 1,
+		Messages: []*app.Message{{
+			ID: 3,
+			Tools: []*app.ToolCall{{
+				Name:    "subagent",
+				Details: `{"subagent":{"childSessionId":"sess-child"}}`,
+			}},
+		}},
+	}}
+	handlers := indexHandlers(t, s, r)
+	_, err := handlers["index.search"](context.Background(),
+		json.RawMessage(`{"sessionId":"sess-child","query":"foo"}`))
+	if err == nil || strings.Contains(err.Error(), "没有绑定机器人") {
+		t.Fatalf("子会话应继承父绑定走到进程校验,实际 err=%v", err)
+	}
+	if !strings.Contains(err.Error(), "search_files") {
+		t.Fatalf("进程未就绪应提示回退 search_files,实际 err=%v", err)
+	}
+	if bind, ok := r.rpcBindings["sess-child"]; !ok || bind.BotID != 1 || !bind.Child {
+		t.Fatalf("子会话身份绑定未登记: %+v ok=%v", bind, ok)
+	}
+	// 真无绑定:错误可操作明示,不只报一句没有绑定。
+	_, err = handlers["index.search"](context.Background(),
+		json.RawMessage(`{"sessionId":"sess-unknown","query":"foo"}`))
+	if err == nil || !strings.Contains(err.Error(), "没有绑定机器人") ||
+		!strings.Contains(err.Error(), "search_files") {
+		t.Fatalf("无绑定错误应可操作明示,实际 err=%v", err)
+	}
+}
