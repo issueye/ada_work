@@ -234,16 +234,16 @@ func TestTaskPageReturnSession(t *testing.T) {
 	a.ActiveID = 11
 	u := New(a)
 	u.openTaskPage()
-	if !u.taskPage || u.taskReturnSessionID != 11 {
-		t.Fatalf("进入任务页应记来源会话 11: taskPage=%v return=%d", u.taskPage, u.taskReturnSessionID)
+	if !u.taskPage || u.pageReturnSessionID != 11 {
+		t.Fatalf("进入任务页应记来源会话 11: taskPage=%v return=%d", u.taskPage, u.pageReturnSessionID)
 	}
 	// 已在任务页再点侧栏入口:来源不被当前 ActiveID 覆盖。
 	a.ActiveID = 20
 	u.openTaskPage()
-	if u.taskReturnSessionID != 11 {
-		t.Fatalf("重复打开任务页不应覆盖来源: %d", u.taskReturnSessionID)
+	if u.pageReturnSessionID != 11 {
+		t.Fatalf("重复打开任务页不应覆盖来源: %d", u.pageReturnSessionID)
 	}
-	u.backFromTaskPage()
+	u.backToReturnSession()
 	if u.taskPage || a.ActiveID != 11 {
 		t.Fatalf("返回应回来源会话 11: taskPage=%v active=%d", u.taskPage, a.ActiveID)
 	}
@@ -251,8 +251,8 @@ func TestTaskPageReturnSession(t *testing.T) {
 	// 无来源(直接置任务页):回当前机器人主会话。
 	a.ActiveID = 11
 	u.taskPage = true
-	u.taskReturnSessionID = 0
-	u.backFromTaskPage()
+	u.pageReturnSessionID = 0
+	u.backToReturnSession()
 	if u.taskPage || a.ActiveID != 10 {
 		t.Fatalf("无来源应回主会话 10: taskPage=%v active=%d", u.taskPage, a.ActiveID)
 	}
@@ -267,7 +267,7 @@ func TestTaskPageReturnSession(t *testing.T) {
 		}
 	}
 	a.Sessions = kept
-	u.backFromTaskPage()
+	u.backToReturnSession()
 	if u.taskPage || a.ActiveID != 10 {
 		t.Fatalf("来源已删应回主会话 10: taskPage=%v active=%d", u.taskPage, a.ActiveID)
 	}

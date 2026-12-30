@@ -91,6 +91,7 @@ type pluginRow struct {
 
 // openPluginList 打开插件列表页(整页,占主区)。
 func (u *UI) openPluginList() {
+	u.noteReturnSessionSource()
 	u.closeHostPages()
 	u.userMenu = false
 	u.pluginTrayUp = false
@@ -120,9 +121,9 @@ func (u *UI) openPluginDetail(id string) {
 	u.pluginListReveal = id
 }
 
-// closePluginList 返回对话。
+// closePluginList 返回来源会话(与其它整页同一口径)。
 func (u *UI) closePluginList(c *hostui.Context) {
-	u.pluginListPage = false
+	u.backToReturnSession()
 	if c != nil {
 		c.Invalidate()
 	}

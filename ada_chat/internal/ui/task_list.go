@@ -297,49 +297,11 @@ func (u *UI) taskRunningCount(now time.Time) int {
 // 打开即标记收件箱已读(原收件箱入口口径)。进入前记下
 // 当前会话作返回目标;已在任务页时重复点入口不覆盖来源。
 func (u *UI) openTaskPage() {
-	if !u.taskPage && u.App.SessionByID(u.App.ActiveID) != nil {
-		u.taskReturnSessionID = u.App.ActiveID
-	}
+	u.noteReturnSessionSource()
 	u.closeHostPages()
 	u.taskPage = true
 	u.userMenu = false
 	u.App.MarkInboxRead()
-}
-
-// taskReturnTarget 折算「返回会话」的目标:来源会话还在就回它;
-// 来源已删/从未记录时回当前机器人的主会话,再没有回第一条会话。
-func (u *UI) taskReturnTarget() int {
-	if u.App.SessionByID(u.taskReturnSessionID) != nil {
-		return u.taskReturnSessionID
-	}
-	botID := 0
-	if cur := u.App.Current(); cur != nil {
-		botID = cur.BotID
-	}
-	if main := u.App.MainSession(botID); main != nil && !main.Archived {
-		return main.ID
-	}
-	for _, b := range u.App.Bots {
-		if main := u.App.MainSession(b.ID); main != nil && !main.Archived {
-			return main.ID
-		}
-	}
-	if len(u.App.Sessions) > 0 {
-		return u.App.Sessions[0].ID
-	}
-	return 0
-}
-
-// backFromTaskPage 离开任务页回会话:header「返回会话」按钮与
-// Esc 共用这一条路,目标口径见 taskReturnTarget。
-func (u *UI) backFromTaskPage() {
-	target := u.taskReturnTarget()
-	u.taskReturnSessionID = 0
-	if target != 0 {
-		u.SelectConversation(target)
-		return
-	}
-	u.closeHostPages()
 }
 
 // openTaskRow 是任务行点击的单一入口(批2 起开任务
@@ -438,8 +400,8 @@ func (br *taskPageBridge) header(u *UI) {
 		s.Width(s.Fill)).Children(func() {
 		// 返回会话:回进入任务页前的会话(Esc 同路);窄窗
 		// header 换行时按钮仍在首行左侧可达,不被标题挤掉。
-		rkit.Button(tk, "← 返回会话", rkit.BtnOutline, func() {
-			u.backFromTaskPage()
+		returnSessionButton(tk, func() {
+			u.backToReturnSession()
 			br.inv()
 		})
 		ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0),

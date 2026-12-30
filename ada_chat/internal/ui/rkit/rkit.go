@@ -210,7 +210,13 @@ func ButtonEx(tk *ui.Signal[*theme.Tokens], label, aria string, variant BtnVaria
 // BackButton 是整页页头的「返回对话」键(中性描边键,设计稿 v2:
 // hover/按下走中性灰,不再主色淡底)。
 func BackButton(tk *ui.Signal[*theme.Tokens], label string, onClick func()) {
-	FocusRing(ui.ButtonBase().Label(label).OnClick(onClick)).Style(
+	BackButtonEx(tk, label, label, onClick)
+}
+
+// BackButtonEx 同 BackButton,但可见文案与无障碍名可分开
+// (返回会话键可见箭头图标+「返回会话」,无障碍名带箭头)。
+func BackButtonEx(tk *ui.Signal[*theme.Tokens], label, aria string, onClick func()) {
+	FocusRing(ui.ButtonBase().Label(aria).OnClick(onClick)).Style(
 		s.Height(28), s.PaddingX(design.Space10), s.Gap(design.SpaceMD), s.NoShrink(true),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
 		s.Cursor(s.CursorPointer),

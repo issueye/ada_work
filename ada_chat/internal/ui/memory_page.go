@@ -29,6 +29,7 @@ func (u *UI) openMemoryPageForBot(botID int) {
 	// 点「记忆块 ›」看起来没反应(H1 漏关)。先关弹窗再切页。
 	u.turnDetailUp, u.outputsUp, u.capsUp = false, false, false
 	u.clearModalReturn()
+	u.noteReturnSessionSource()
 	u.closeHostPages()
 	u.memoryPage = true
 	u.userMenu = false

@@ -55,6 +55,7 @@ func (br *queueModalBridge) inv() {
 // openQueueModal 打开队列明细弹窗（与任务/收件箱/会话三
 // 弹窗互斥，先关它们免得在协调器里排队不可见）。
 func (u *UI) openQueueModal() {
+	u.noteReturnSessionSource()
 	u.noteModalOpened("mailbox-queue")
 	u.taskModalUp, u.inboxUp = false, false
 	u.turnDetailUp, u.outputsUp, u.capsUp = false, false, false
@@ -106,6 +107,15 @@ func (br *queueModalBridge) view(u *UI) {
 	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
 		s.Grow(1), s.MinHeight(0), s.Height(s.Fill),
 		s.Justify(s.Start)).Children(func() {
+		// 返回会话:关弹窗回进入前的会话(与整页同一
+		// 组件/目标口径);Esc 只关弹窗,留在当前页。
+		ui.Row().Style(s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			returnSessionButton(tk, func() {
+				u.queueModalUp = false
+				u.backToReturnSession()
+				br.inv()
+			})
+		})
 		ui.Text(queueScopeNote).Style(
 			s.FontSize(12), s.LineHeight(1.5),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))

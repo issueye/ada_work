@@ -144,7 +144,7 @@ func TestPluginTrayAmbientGoesToDetail(t *testing.T) {
 	if _, ok := tt.Find("从插件面板进入"); !ok {
 		t.Fatalf("进插件列表后应高亮被点的那一行\n文本: %v", tt.Texts())
 	}
-	if _, ok := tt.Find("返回对话"); !ok {
+	if _, ok := tt.Find("返回会话"); !ok {
 		t.Fatal("应该落到插件列表整页")
 	}
 }

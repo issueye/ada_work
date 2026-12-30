@@ -300,6 +300,7 @@ func (br *pluginListBridge) header(u *UI) {
 		s.Height(chatHeaderHeight), s.NoShrink(true),
 		s.Padding(style.Pad(spaceLG, space2XL)), s.Gap(spaceLG), s.Align(s.Center),
 	).Children(func() {
+		returnSessionButton(br.Tk, func() { u.closePluginList(br.hostCtx) })
 		ui.Icon(lucide.Puzzle()).Style(s.Width(16), s.Height(16),
 			br.fg(func(tk *theme.Tokens) s.Color { return tk.TextSecondary }))
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
@@ -321,7 +322,6 @@ func (br *pluginListBridge) header(u *UI) {
 				u.refreshPlugins(br.bot)
 				br.hostCtx.Invalidate()
 			})
-			rkit.BackButton(br.Tk, "返回对话", func() { u.closePluginList(br.hostCtx) })
 		})
 	})
 }

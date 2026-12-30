@@ -572,9 +572,10 @@ type UI struct {
 	taskPage   bool
 	taskFilter int
 	taskTickAt time.Time
-	// taskReturnSessionID 是进入任务页前的会话 id:header
-	// 「返回会话」与 Esc 回到它;来源已删/无来源时回主会话。
-	taskReturnSessionID int
+	// pageReturnSessionID 是进入整页前的会话 id:各页
+	// 「← 返回会话」与 Esc 回到它;来源已删/无来源时回
+	// 主会话(见 return_session.go)。
+	pageReturnSessionID int
 	// memoryPage 是宿主「记忆」整页(查看/搜索/删除统一记忆)。
 	memoryPage  bool
 	memQuery    string

@@ -176,6 +176,10 @@ func (br *memoryBridge) header(u *UI) {
 		s.Height(chatHeaderHeight), s.NoShrink(true),
 		s.Padding(style.Pad(spaceLG, space2XL)), s.Gap(spaceLG), s.Align(s.Center),
 	).Children(func() {
+		returnSessionButton(tk, func() {
+			u.backToReturnSession()
+			br.hostCtx.Invalidate()
+		})
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
 			ui.Text("记忆").Style(s.FontSize(16), s.FontWeight(s.Weight(600)),
 				s.SingleLine(true), rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
@@ -191,10 +195,6 @@ func (br *memoryBridge) header(u *UI) {
 			rkit.Button(tk, "刷新", rkit.BtnOutline, func() {
 				u.loadMemories()
 				u.loadMemoryBlocks()
-				br.hostCtx.Invalidate()
-			})
-			rkit.BackButton(tk, "返回对话", func() {
-				u.memoryPage = false
 				br.hostCtx.Invalidate()
 			})
 		})
