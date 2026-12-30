@@ -15,16 +15,31 @@ func (u *UI) sideSessionMenuItems(s *app.Session) []sideMenuItem {
 		return nil
 	}
 	if s.IsSideSession() {
+		// 丢弃是不可逆动作:武装后菜单项变「确认丢弃」,
+		// 再点一次才执行(内联确认,不叠弹窗)。
+		discardLabel := "丢弃旁聊"
+		if u.confirmArmed(discardSideConfirmKey(s.ID)) {
+			discardLabel = "确认丢弃旁聊（整段删除，无法恢复）"
+		}
 		return []sideMenuItem{
 			{Key: "bring-main", Label: "结论带回主会话", Icon: lucide.Undo2()},
 			{Key: "promote", Label: "转正为主会话", Icon: lucide.ArrowUpCircle()},
-			{Key: "discard-side", Label: "丢弃旁聊", Icon: lucide.Trash2(), Danger: true},
+			{Key: "discard-side", Label: discardLabel, Icon: lucide.Trash2(), Danger: true},
 		}
 	}
 	// 旁聊不分类型:模式跟随侧栏新建分段的当前状态。
 	return []sideMenuItem{
 		{Key: "new-side", Label: "新建旁聊（" + execModeLabel(u.createExecMode()) + "）", Icon: lucide.MessageSquarePlus()},
 	}
+}
+
+// discardSideLabel 是丢弃旁聊菜单文案:武装确认态时
+// 明示确认语义(侧栏菜单与对话菜单共用)。
+func (u *UI) discardSideLabel(s *app.Session) string {
+	if s != nil && u.confirmArmed(discardSideConfirmKey(s.ID)) {
+		return "确认丢弃旁聊（整段删除，无法恢复）"
+	}
+	return "丢弃旁聊"
 }
 
 // handleSideSessionAction 执行旁聊菜单动作,返回是否已处理。
@@ -47,6 +62,16 @@ func (u *UI) handleSideSessionAction(c *hostui.Context, s *app.Session, key stri
 		u.SelectConversation(s.ID)
 		hostui.ShowToast(c, hostui.ToastProps{Title: "已转正为主会话", Description: s.Title, Type: hostui.ToastSuccess})
 	case "discard-side":
+		if !u.confirmArmed(discardSideConfirmKey(s.ID)) {
+			u.armInlineConfirm(discardSideConfirmKey(s.ID))
+			hostui.ShowToast(c, hostui.ToastProps{
+				Title:       "再点一次「确认丢弃旁聊」执行",
+				Description: "旁聊整段将被删除，无法恢复；15 秒内有效。",
+				Type:        hostui.ToastInfo,
+			})
+			return true
+		}
+		u.clearInlineConfirm()
 		if err := u.App.DiscardSideSession(s.ID); err != nil {
 			hostui.ShowToast(c, hostui.ToastProps{Title: "丢弃失败", Description: err.Error(), Type: hostui.ToastError})
 			return true

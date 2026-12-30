@@ -171,6 +171,12 @@ type UI struct {
 	// deleteID 是「移除」要删的对话;0 表示用当前对话(旧入口的默认)。
 	deleteID   int
 	approvalUp bool
+	// inlineConfirmKey/At 是不可逆动作内联确认的武装态
+	// (confirm_inline.go):单槽+15 秒过期。
+	inlineConfirmKey string
+	inlineConfirmAt  time.Time
+	// approvalTickAt 是审批倒计时 1 秒定时帧截止(防重复链)。
+	approvalTickAt time.Time
 	// contextHintDismissed 记录上下文行内提示被忽略时的占用量(批 S,
 	// 按会话);上下文再涨 5 万 token 才重新提示。不落盘:重启后
 	// 重新提示一次是可接受的提醒,不是骚扰。

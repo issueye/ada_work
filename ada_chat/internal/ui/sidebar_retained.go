@@ -535,7 +535,7 @@ func (u *UI) sessionMenuItems(sess *app.Session) []menuItemSnap {
 			items = append(items,
 				menuItemSnap{Key: "bring-main", Label: "结论带回主会话", Icon: "undo"},
 				menuItemSnap{Key: "promote", Label: "转正为主会话", Icon: "promote"},
-				menuItemSnap{Key: "discard-side", Label: "丢弃旁聊", Icon: "trash", Danger: true},
+				menuItemSnap{Key: "discard-side", Label: u.discardSideLabel(sess), Icon: "trash", Danger: true},
 			)
 		} else {
 			items = append(items, menuItemSnap{

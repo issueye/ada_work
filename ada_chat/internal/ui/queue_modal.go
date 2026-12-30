@@ -23,6 +23,8 @@ import (
 type queueModalSnapshot struct {
 	SessionID int
 	View      app.MailboxQueueView
+	// ConfirmID 是撤回内联确认武装的条目 id(空=未武装)。
+	ConfirmID string
 }
 
 type queueModalBridge struct {
@@ -64,6 +66,11 @@ func (u *UI) queueModalDialog(c *hostui.Context) {
 		if sess := u.App.Current(); sess != nil {
 			snap.SessionID = sess.ID
 			snap.View = u.App.MailboxQueueViewOf(sess.ID)
+			for _, e := range snap.View.Entries {
+				if u.confirmArmed(withdrawConfirmKey(e.ID)) {
+					snap.ConfirmID = e.ID
+				}
+			}
 		}
 		br.Push(snap, theme.TokensOf(c.Beta()))
 		title = queueBarTitle(snap.View)
@@ -86,7 +93,7 @@ func (br *queueModalBridge) view(u *UI) {
 		if v == nil {
 			return ""
 		}
-		key := strconv.Itoa(v.View.Pending) + "/" + strconv.Itoa(v.View.Dead)
+		key := strconv.Itoa(v.View.Pending) + "/" + strconv.Itoa(v.View.Dead) + "/" + v.ConfirmID
 		for _, e := range v.View.Entries {
 			key += "\x00" + e.ID + "\x00" + e.State + "\x00" + e.Status + "\x00" + e.Text
 		}
@@ -107,14 +114,14 @@ func (br *queueModalBridge) view(u *UI) {
 				s.Width(s.Fill)).Children(func() {
 				for _, e := range snap.View.Entries {
 					e := e
-					br.entryRow(u, snap.SessionID, e)
+					br.entryRow(u, snap.SessionID, e, snap.ConfirmID == e.ID)
 				}
 			})
 		})
 	})
 }
 
-func (br *queueModalBridge) entryRow(u *UI, sessionID int, e app.MailboxQueueEntry) {
+func (br *queueModalBridge) entryRow(u *UI, sessionID int, e app.MailboxQueueEntry, confirm bool) {
 	tk := br.Tk
 	ui.Column().Style(s.Gap(2), s.Justify(s.Start), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -175,8 +182,10 @@ func (br *queueModalBridge) entryRow(u *UI, sessionID int, e app.MailboxQueueEnt
 					br.inv()
 				})
 			}
-			if e.CanWithdraw {
-				rkit.IconButton(tk, lucide.X(), "撤回排队消息（原文回填输入框）", false, func() {
+			if e.CanWithdraw && confirm {
+				// 内联确认:撤回不可逆,确认后原文回填草稿。
+				rkit.Button(tk, "确认撤回", rkit.BtnDanger, func() {
+					u.clearInlineConfirm()
 					if text, ok := u.App.MailboxWithdrawText(sessionID, e.ID); ok && text != "" {
 						// 原文回填主输入草稿:已有草稿时
 						// 追加不覆盖,两份都不丢。
@@ -189,6 +198,15 @@ func (br *queueModalBridge) entryRow(u *UI, sessionID int, e app.MailboxQueueEnt
 							Title: "已撤回，原文已回填输入框", Type: hostui.ToastInfo,
 						})
 					}
+					br.inv()
+				})
+				rkit.Button(tk, "取消", rkit.BtnGhost, func() {
+					u.clearInlineConfirm()
+					br.inv()
+				})
+			} else if e.CanWithdraw {
+				rkit.IconButton(tk, lucide.X(), "撤回排队消息（需确认，原文回填输入框）", false, func() {
+					u.armInlineConfirm(withdrawConfirmKey(e.ID))
 					br.inv()
 				})
 			}

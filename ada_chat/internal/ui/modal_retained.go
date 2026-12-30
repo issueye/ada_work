@@ -40,6 +40,8 @@ type modalSpec struct {
 	CancelText string
 	// Body/Detail/Hint/Err 是小确认弹窗正文槽位。
 	Body, Detail, Hint, Err string
+	// CloseLabel 覆盖标题行关闭键名(审批:拒绝并关闭)。
+	CloseLabel string
 }
 
 type modalBridge struct {
@@ -110,6 +112,13 @@ func (u *UI) modalPush(c *hostui.Context, key string, open *bool,
 		OkText: spec.OkText, CancelText: spec.CancelText,
 		Danger: rkit.DestructiveLabel(spec.OkText),
 		Body:   spec.Body, Detail: spec.Detail, Hint: spec.Hint, Err: spec.Err,
+		CloseLabel: spec.CloseLabel,
+	}
+	// 审批排队提示:审批在协调器里排队(当前弹窗占着)时,
+	// 在当前弹窗顶部明示有审批待处理+剩余倒计时,不让用户
+	// 没看见就被超时拒绝。审批弹窗自己不挂横幅。
+	if key != "approval" {
+		snap.Banner = u.approvalQueueBanner()
 	}
 	if spec.Tall {
 		snap.Height = winH * 0.8

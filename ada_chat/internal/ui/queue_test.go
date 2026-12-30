@@ -80,8 +80,17 @@ func TestSidebarQueueOpensModal(t *testing.T) {
 		t.Fatalf("排队条目应可改道插话: %v", tt.AccessAll())
 	}
 	shot(t, tt, "sidebar-queue-modal.png")
-	if err := tt.Click("撤回排队消息（原文回填输入框）"); err != nil {
-		t.Fatalf("撤回排队消息失败: %v", err)
+	// 撤回是不可逆动作:先武装内联确认,点「确认撤回」才执行。
+	if err := tt.Click("撤回排队消息（需确认，原文回填输入框）"); err != nil {
+		t.Fatalf("武装撤回确认失败: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if got := queuedUITexts(a); len(got) != 2 {
+		t.Fatalf("武装确认不应撤回: %+v", got)
+	}
+	if err := tt.Click("确认撤回"); err != nil {
+		t.Fatalf("确认撤回失败: %v", err)
 	}
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()

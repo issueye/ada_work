@@ -2566,6 +2566,9 @@ func hasToolPart(parts []Part, id string) bool {
 // BotApproval 收到一次审批请求；同一 id 只入队一次。
 func (a *App) BotApproval(botID, turn int, ap Approval) {
 	ap.BotID, ap.Turn = botID, turn
+	if ap.ArrivedAt.IsZero() {
+		ap.ArrivedAt = time.Now()
+	}
 	a.approvalMu.Lock()
 	if a.approvalOwner == nil {
 		a.approvalOwner = map[string]Approval{}

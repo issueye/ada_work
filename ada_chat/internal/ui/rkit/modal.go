@@ -39,6 +39,12 @@ type ModalSnapshot struct {
 	Detail     string
 	Hint       string
 	Err        string
+	// CloseLabel 是标题行关闭键的无障碍名/tooltip(空=
+	// 「关闭」;审批弹窗用「拒绝并关闭」明示 Esc 语义)。
+	CloseLabel string
+	// Banner 是面板顶部提示条(审批排队时在当前弹窗内
+	// 明示,不让排队审批完全不可见)。
+	Banner string
 }
 
 // DestructiveLabel 识别确认按钮文案是否属于不可逆/放弃性动作
@@ -117,7 +123,47 @@ func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
 				}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
 					s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 					Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
-				IconButton(tk, lucide.X(), "关闭", false, func() { open.Set(false) })
+				ui.DynamicOn(func() string {
+					if v := snap(); v != nil {
+						return v.CloseLabel
+					}
+					return ""
+				}, func(label string) {
+					if label == "" {
+						label = "关闭"
+					}
+					IconButton(tk, lucide.X(), label, false, func() { open.Set(false) })
+				})
+			})
+		})
+		// 顶部提示条(审批排队):暖黄底+文字,不靠颜色单独
+		// 传达;Bare 弹窗自带头也照常显示在正文上方。
+		ui.Show(func() bool {
+			v := snap()
+			return v != nil && v.Banner != ""
+		}, func() {
+			ui.Row().Style(s.Width(s.Fill), s.NoShrink(true),
+				s.Padding(style.Pad(8, 10)), s.Radius(6),
+				s.Dynamic(func() s.Attr {
+					t := tk.Get()
+					attrs := []s.Attr{s.Background(t.WarningBg),
+						s.BorderWidth(style.Pad(1)),
+						s.BorderColor(t.WarningBorder),
+						s.BorderStyle(s.Solid)}
+					if v := snap(); v != nil && v.Bare {
+						// Bare 壳无内边距,横幅自带边距不贴边。
+						attrs = append(attrs, s.Margin(style.Pad(10, 12, 0, 12)))
+					}
+					return s.Of(attrs...)
+				})).Children(func() {
+				ui.Text(func() string {
+					if v := snap(); v != nil {
+						return v.Banner
+					}
+					return ""
+				}).Style(s.FontSize(12), s.LineHeight(1.5),
+					s.Grow(1), s.MinWidth(0),
+					Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 			})
 		})
 		// 正文:Tall 占满剩余高度(内部滚动归调用方),普通弹窗

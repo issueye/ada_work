@@ -111,6 +111,8 @@ type messageSnap struct {
 	FooterSlot  string
 	ShowActions bool
 	CopyText    string
+	// Confirm 是动作行内联确认态:"regen"/"delete"/""。
+	Confirm string
 }
 
 type transcriptSnapshot struct {
@@ -459,6 +461,12 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 	}
 	row.ShowActions = !m.Streaming && m.Compact == nil
 	row.CopyText = m.Text
+	switch {
+	case u.confirmArmed(regenConfirmKey(sess.ID, m.ID)):
+		row.Confirm = "regen"
+	case u.confirmArmed(deleteMsgConfirmKey(sess.ID, m.ID)):
+		row.Confirm = "delete"
+	}
 	return row, streamText, m.Streaming
 }
 
@@ -1333,8 +1341,42 @@ func (br *transcriptBridge) continueBannerRetained(u *UI, row messageSnap) {
 }
 
 // messageActionsRetained 是助手消息动作行:复制/重新生成/更多。
+// 重新生成与删除消息是不可逆动作:第一次点击只武装内联
+// 确认(原地变确认行),点「确认…」才执行,不叠弹窗。
 func (br *transcriptBridge) messageActionsRetained(u *UI, row messageSnap) {
 	tk := br.Tk
+	if row.Confirm != "" {
+		text, confirmLabel := "重新生成会丢弃当前回答及后续全部轮次，无法恢复。", "确认重新生成"
+		if row.Confirm == "delete" {
+			text, confirmLabel = "删除这条消息？无法恢复。", "确认删除消息"
+		}
+		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Text(text).Style(s.FontSize(fontCaption),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Error }))
+			rkit.Button(tk, confirmLabel, rkit.BtnDanger, func() {
+				sess, _ := u.messageByID(row.ID)
+				u.clearInlineConfirm()
+				if sess != nil {
+					if row.Confirm == "delete" {
+						u.App.DeleteMessage(sess, row.ID)
+						if br.hostCtx != nil {
+							hostui.ShowToast(br.hostCtx, hostui.ToastProps{
+								Title: "消息已删除", Type: hostui.ToastInfo,
+							})
+						}
+					} else {
+						u.App.Regenerate(sess)
+					}
+				}
+				br.inv()
+			})
+			rkit.Button(tk, "取消", rkit.BtnGhost, func() {
+				u.clearInlineConfirm()
+				br.inv()
+			})
+		})
+		return
+	}
 	ui.Row().Style(s.Gap(design.SpaceXS), s.Align(s.Center)).Children(func() {
 		rkit.IconButton(tk, lucide.Copy(), "复制回复", false, func() {
 			if br.hostCtx != nil {
@@ -1345,28 +1387,22 @@ func (br *transcriptBridge) messageActionsRetained(u *UI, row messageSnap) {
 			}
 			br.inv()
 		})
-		rkit.IconButton(tk, lucide.RefreshCw(), "重新生成", false, func() {
-			sess, _ := u.messageByID(row.ID)
-			if sess != nil {
-				u.App.Regenerate(sess)
+		rkit.IconButton(tk, lucide.RefreshCw(), "重新生成（丢弃当前回答，需确认）", false, func() {
+			if sess, _ := u.messageByID(row.ID); sess != nil {
+				u.armInlineConfirm(regenConfirmKey(sess.ID, row.ID))
 			}
 			br.inv()
 		})
 		menuButtonRetained(u, tk, "更多操作", lucide.Ellipsis(),
 			func() []menuItemSnap {
-				return []menuItemSnap{{Key: "delete", Label: "删除消息"}}
+				return []menuItemSnap{{Key: "delete", Label: "删除消息", Danger: true}}
 			}, func(key string) {
 				if key != "delete" {
 					return
 				}
-				sess, _ := u.messageByID(row.ID)
-				if sess == nil || br.hostCtx == nil {
-					return
+				if sess, _ := u.messageByID(row.ID); sess != nil {
+					u.armInlineConfirm(deleteMsgConfirmKey(sess.ID, row.ID))
 				}
-				u.App.DeleteMessage(sess, row.ID)
-				hostui.ShowToast(br.hostCtx, hostui.ToastProps{
-					Title: "消息已删除", Type: hostui.ToastInfo,
-				})
 				br.inv()
 			})
 	})

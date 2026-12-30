@@ -75,6 +75,9 @@ type Approval struct {
 	Target  string
 	Reason  string
 	Timeout time.Duration
+	// ArrivedAt 是宿主收到审批的时刻,界面据此折算剩余
+	// 倒计时(排队期间也流逝,不是弹窗打开才开始)。
+	ArrivedAt time.Time
 }
 
 // Usage 是最近一轮的模型用量快照,输入框下方用它显示缓存命中率与上下文占比。

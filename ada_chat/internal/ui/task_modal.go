@@ -138,6 +138,8 @@ type taskModalSnapshot struct {
 	SelProc        int
 	View           SubagentView
 	SessionID      int // 来源会话(打开会话入口)
+	// StopConfirm 是停止子代理内联确认武装态。
+	StopConfirm bool
 }
 
 type taskModalBridge struct {
@@ -221,6 +223,8 @@ func (u *UI) taskModalSnapshotOf(now time.Time, narrow bool) *taskModalSnapshot 
 		Narrow: narrow, ProcessFilter: u.taskModalProcFilter,
 		SelStep: u.taskModalSelStep, SelProc: u.taskModalSelProc,
 		ConclusionOpen: u.taskModalConclusionOpen,
+		StopConfirm: u.confirmArmed(stopSubConfirmKey(
+			u.taskModalSessionID, u.taskModalTurn, u.taskModalCallID)),
 	}
 	if u.taskModalEntryID != 0 {
 		snap.Decision = true
@@ -456,6 +460,7 @@ func (u *UI) locateTaskStep(g *taskSubGroup, step taskStepSnap, stepIndex int) {
 		// 串到 B 的发送坐标上(草稿串话止血)。
 		u.taskModalDraft = ""
 		u.taskModalConclusionOpen = false
+		u.clearInlineConfirm()
 		// 目标过程现算:读目标卡片 transcript 折事件。
 		_, _, call := u.subagentCardAt(g.SessionID, g.TurnID, g.CallID)
 		var entries []subagentTranscript
@@ -1225,6 +1230,9 @@ func (br *taskModalBridge) footer(u *UI) {
 			return "decision"
 		}
 		if v.View.Active() {
+			if v.StopConfirm {
+				return "active-stop-confirm"
+			}
 			return "active"
 		}
 		if !v.View.CanSend {
@@ -1255,7 +1263,7 @@ func (br *taskModalBridge) footer(u *UI) {
 					}))
 				rkit.Button(tk, "打开会话", rkit.BtnOutline, openSession)
 			})
-		case "active":
+		case "active", "active-stop-confirm":
 			ui.Column().Style(s.NoShrink(true), s.Width(s.Fill),
 				s.Padding(style.Pad(spaceLG, space2XL, spaceXL, space2XL)),
 				s.Gap(spaceSM), s.Justify(s.Start)).Children(func() {
@@ -1285,14 +1293,30 @@ func (br *taskModalBridge) footer(u *UI) {
 							func(v string) { u.taskModalDraft = v }, br.inv, sendActive)
 					})
 					rkit.Button(tk, "发送", rkit.BtnPrimary, sendActive)
-					rkit.Button(tk, "停止子代理", rkit.BtnOutline, func() {
-						if _, err := u.App.StopSubagent(
-							u.taskModalSessionID, u.taskModalTurn,
-							u.taskModalCallID); err != nil {
-							br.toastError("停止子代理失败", err.Error())
-						}
-						br.inv()
-					})
+					// 停止是不可逆动作:先武装内联确认,
+					// 原地变「确认停止/取消」,不叠弹窗。
+					if key == "active-stop-confirm" {
+						rkit.Button(tk, "确认停止", rkit.BtnDanger, func() {
+							u.clearInlineConfirm()
+							if _, err := u.App.StopSubagent(
+								u.taskModalSessionID, u.taskModalTurn,
+								u.taskModalCallID); err != nil {
+								br.toastError("停止子代理失败", err.Error())
+							}
+							br.inv()
+						})
+						rkit.Button(tk, "取消", rkit.BtnGhost, func() {
+							u.clearInlineConfirm()
+							br.inv()
+						})
+					} else {
+						rkit.Button(tk, "停止子代理", rkit.BtnOutline, func() {
+							u.armInlineConfirm(stopSubConfirmKey(
+								u.taskModalSessionID, u.taskModalTurn,
+								u.taskModalCallID))
+							br.inv()
+						})
+					}
 				})
 			})
 		default:

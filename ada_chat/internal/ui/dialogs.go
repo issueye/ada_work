@@ -413,15 +413,58 @@ func (u *UI) deleteDialog(c *hostui.Context) {
 	})
 }
 
+// approvalRemaining 折算审批剩余秒数(向上取整,下限 0):
+// 从收到时刻起算,排队期间同样流逝。无超时/无到达时刻
+// 时返回 -1(不显示倒计时)。
+func approvalRemaining(ap app.Approval, now time.Time) int {
+	if ap.Timeout <= 0 {
+		return -1
+	}
+	if ap.ArrivedAt.IsZero() {
+		return int(ap.Timeout.Round(time.Second) / time.Second)
+	}
+	left := ap.Timeout - now.Sub(ap.ArrivedAt)
+	if left <= 0 {
+		return 0
+	}
+	return int((left + time.Second - 1) / time.Second)
+}
+
+// approvalQueueBanner 是审批排队时挂在当前弹窗顶部的提示:
+// 有几条、剩余多少秒、关闭当前弹窗后处理。无排队审批
+// (无审批或审批弹窗本身已打开)返回空。
+func (u *UI) approvalQueueBanner() string {
+	if u.App == nil || len(u.App.Approvals) == 0 {
+		return ""
+	}
+	if u.modalCoord().Active() == "approval" {
+		return ""
+	}
+	text := fmt.Sprintf("有 %d 条审批待处理，关闭当前弹窗后处理。", len(u.App.Approvals))
+	if left := approvalRemaining(u.App.Approvals[0], time.Now()); left >= 0 {
+		text += fmt.Sprintf("剩余 %d 秒，超时按拒绝处理。", left)
+	}
+	return text
+}
+
 // approvalDialog 显示 runtime 发来的升级审批请求：允许/拒绝都会把结果回给 runtime，
 // 超时未答复时 runtime 自己按拒绝处理（fail-closed）。队列还有
 // 下一条时确认/拒绝后下一帧自动再打开,正文经快照更新。
+// Esc/遮罩/关闭键都等于拒绝,界面明示不藏;剩余倒计时
+// 每秒刷新(排队期间经当前弹窗横幅同样可见)。
 func (u *UI) approvalDialog(c *hostui.Context) {
 	if len(u.App.Approvals) == 0 {
 		u.approvalUp = false
+		u.approvalTickAt = time.Time{}
 		u.modalPush(c, "approval", &u.approvalUp,
 			modalSpec{Title: "需要审批", Width: 480}, nil, nil, nil)
 		return
+	}
+	// 倒计时 1 秒定时帧(防重复链):排队/打开都刷新。
+	now := c.Now()
+	if u.approvalTickAt.IsZero() || !now.Before(u.approvalTickAt) {
+		u.approvalTickAt = now.Add(time.Second)
+		c.After(time.Second)
 	}
 	ap := u.App.Approvals[0]
 	u.approvalUp = true
@@ -433,9 +476,12 @@ func (u *UI) approvalDialog(c *hostui.Context) {
 	if ap.Target != "" {
 		detail += " · " + ap.Target
 	}
-	hint := ""
-	if ap.Timeout > 0 {
-		hint = fmt.Sprintf("超时未答复会按拒绝处理（%s）。", ap.Timeout.Round(time.Second))
+	if n := len(u.App.Approvals); n > 1 {
+		detail += fmt.Sprintf(" · 队列共 %d 条", n)
+	}
+	hint := "Esc、点遮罩或关闭都等于拒绝。"
+	if left := approvalRemaining(ap, time.Now()); left >= 0 {
+		hint += fmt.Sprintf("剩余 %d 秒，超时未答复按拒绝处理。", left)
 	}
 	decide := func(allow bool) {
 		reason := "用户允许"
@@ -453,6 +499,7 @@ func (u *UI) approvalDialog(c *hostui.Context) {
 	u.modalPush(c, "approval", &u.approvalUp, modalSpec{
 		Title: "需要审批", Width: 480, OkText: "允许一次", CancelText: "拒绝",
 		Body: ap.Reason, Detail: detail, Hint: hint,
+		CloseLabel: "拒绝并关闭（Esc 同样拒绝）",
 	}, func() {
 		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill)).Children(func() {
 			u.modalSnapText("approval", func(v *rkit.ModalSnapshot) string { return v.Body },
