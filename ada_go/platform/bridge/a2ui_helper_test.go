@@ -1,0 +1,205 @@
+package bridge_test
+
+// a2ui-helper 是 TS 插件:a2ui_render 工具校验 surface 后经
+// ada:host.invoke 走 a2ui.render 反向方法,等桌面回送 action。
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/issueye/ada_go_v2/platform/host/builtins"
+	"github.com/issueye/ada_go_v2/platform/kernel/kernaltest"
+	"github.com/issueye/ada_go_v2/platform/loader"
+	"github.com/issueye/ada_go_v2/platform/plugin"
+	rpc "github.com/issueye/ada_go_v2/plugins/seam/host"
+	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
+)
+
+type fakeA2UIHost struct {
+	caps    rpc.Capabilities
+	outcome string
+	method  string
+	params  map[string]any
+	calls   int
+}
+
+func (f *fakeA2UIHost) Capabilities() rpc.Capabilities { return f.caps }
+func (f *fakeA2UIHost) ReadTextFile(context.Context, string, string, int, int) (string, error) {
+	return "", nil
+}
+func (f *fakeA2UIHost) WriteTextFile(context.Context, string, string, string) error { return nil }
+
+func (f *fakeA2UIHost) Invoke(_ context.Context, _ string, method string, params map[string]any, out any) error {
+	f.calls++
+	f.method, f.params = method, params
+	payload := map[string]any{"outcome": f.outcome}
+	if f.outcome == "action" {
+		payload["action"] = map[string]any{
+			"name": "submit", "sourceComponentId": "ok",
+			"context": map[string]any{"from": "form"},
+		}
+		payload["dataModel"] = map[string]any{"form": map[string]any{"name": "小明"}}
+	}
+	raw, _ := json.Marshal(payload)
+	return json.Unmarshal(raw, out)
+}
+
+func mountA2UIHelper(t *testing.T, fake *fakeA2UIHost) *seamtools.Registry {
+	t.Helper()
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountReadyOK(t, app, seamtools.Plugin(), nil)
+	mountReadyOK(t, app, rpc.Plugin(), nil)
+	reg := kernaltest.Service[*rpc.Registry](t, app, rpc.ServiceName)
+	if _, err := reg.Set(fake); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := plugin.Load("../../plugins/tool/a2ui-helper")
+	if err != nil {
+		t.Fatalf("读取 a2ui-helper 清单失败: %v", err)
+	}
+	lookup := loader.Lookup(loader.Options{Go: builtins.Plugins()})
+	p, err := lookup(manifest)
+	if err != nil {
+		t.Fatalf("构造 a2ui-helper 失败: %v", err)
+	}
+	mountReadyOK(t, app, p, nil)
+	return kernaltest.Service[*seamtools.Registry](t, app, "tools")
+}
+
+func callA2UI(t *testing.T, reg *seamtools.Registry, args map[string]any) seamtools.Result {
+	t.Helper()
+	raw, err := json.Marshal(args)
+	kernaltest.NoErr(t, err)
+	res, err := reg.Invoke(context.Background(), seamtools.CallInfo{Name: "a2ui_render", SessionID: "s1", Args: raw})
+	if err != nil {
+		t.Fatalf("a2ui_render 调用失败: %v", err)
+	}
+	return res
+}
+
+func a2uiText(res seamtools.Result) string {
+	if len(res.Content) == 0 {
+		return ""
+	}
+	return res.Content[0].Text
+}
+
+func validSurface() map[string]any {
+	return map[string]any{
+		"surfaceId": "signup", "title": "报名",
+		"components": []any{
+			map[string]any{"id": "root", "component": "Column", "children": []any{"name", "ok"}},
+			map[string]any{"id": "name", "component": "TextField", "label": "姓名",
+				"value":   map[string]any{"@path": "/form/name"},
+				"@checks": []any{map[string]any{
+					"condition": map[string]any{"@call": "required", "args": map[string]any{"value": map[string]any{"@path": "/form/name"}}},
+					"message":   "姓名必填",
+				}}},
+			map[string]any{"id": "ok", "component": "Button", "text": "提交", "primary": true,
+				"action": map[string]any{"name": "submit"}},
+		},
+		"dataModel": map[string]any{"form": map[string]any{"name": ""}},
+	}
+}
+
+// TestTSA2UIHelperAction 守住正常路径:校验通过下发 a2ui.render,
+// action 与 dataModel 快照回工具结果。
+func TestTSA2UIHelperAction(t *testing.T) {
+	fake := &fakeA2UIHost{caps: rpc.Capabilities{Extensions: []string{"a2ui"}}, outcome: "action"}
+	reg := mountA2UIHelper(t, fake)
+	res := callA2UI(t, reg, validSurface())
+	if res.Status != seamtools.StatusOK || !strings.Contains(a2uiText(res), "用户动作: submit") ||
+		!strings.Contains(a2uiText(res), "小明") {
+		t.Fatalf("a2ui_render 结果不符: %+v %s", res, a2uiText(res))
+	}
+	if fake.method != "a2ui.render" || fake.params["surfaceId"] != "signup" {
+		t.Fatalf("下发方法/参数不符: %s %+v", fake.method, fake.params)
+	}
+}
+
+// TestTSA2UIHelperOutcomes 守住取消/超时明示,不伪造动作。
+func TestTSA2UIHelperOutcomes(t *testing.T) {
+	for outcome, want := range map[string]seamtools.Status{
+		"cancelled": seamtools.StatusDenied,
+		"timeout":   seamtools.StatusTimeout,
+	} {
+		fake := &fakeA2UIHost{caps: rpc.Capabilities{Extensions: []string{"a2ui"}}, outcome: outcome}
+		reg := mountA2UIHelper(t, fake)
+		res := callA2UI(t, reg, validSurface())
+		if res.Status != want {
+			t.Fatalf("outcome %s 应回 %s,实际 %+v %s", outcome, want, res, a2uiText(res))
+		}
+	}
+	// 无 a2ui 扩展(无桌面宿主)明示拒绝,不下发。
+	fake := &fakeA2UIHost{caps: rpc.Capabilities{}, outcome: "action"}
+	reg := mountA2UIHelper(t, fake)
+	res := callA2UI(t, reg, validSurface())
+	if res.Status != seamtools.StatusDenied || fake.calls != 0 {
+		t.Fatalf("无扩展应拒绝且不下发: %+v calls=%d", res, fake.calls)
+	}
+}
+
+// TestTSA2UIHelperValidation 守住下发前校验:白名单/id/引用/函数/
+// regex 安全子集任一不过都 fail 且不下发。
+func TestTSA2UIHelperValidation(t *testing.T) {
+	cases := map[string]func(map[string]any){
+		"未支持组件": func(a map[string]any) {
+			a["components"] = []any{
+				map[string]any{"id": "root", "component": "Video", "url": "x"},
+			}
+		},
+		"未知组件": func(a map[string]any) {
+			a["components"] = []any{map[string]any{"id": "root", "component": "FancyChart"}}
+		},
+		"id重复": func(a map[string]any) {
+			a["components"] = []any{
+				map[string]any{"id": "root", "component": "Column"},
+				map[string]any{"id": "root", "component": "Text", "text": "x"},
+			}
+		},
+		"引用不存在": func(a map[string]any) {
+			a["components"] = []any{
+				map[string]any{"id": "root", "component": "Column", "children": []any{"ghost"}},
+			}
+		},
+		"缺root": func(a map[string]any) {
+			a["components"] = []any{map[string]any{"id": "only", "component": "Text", "text": "x"}}
+		},
+		"函数不在白名单": func(a map[string]any) {
+			a["components"] = []any{
+				map[string]any{"id": "root", "component": "Text",
+					"text": map[string]any{"@call": "openUrl", "args": map[string]any{"url": "https://example.com"}}},
+			}
+		},
+		"regex嵌套量词": func(a map[string]any) {
+			a["components"] = []any{
+				map[string]any{"id": "root", "component": "TextField",
+					"@checks": []any{map[string]any{
+						"condition": map[string]any{"@call": "regex", "args": map[string]any{"pattern": "(a+)+$", "value": "x"}},
+						"message":   "格式不对",
+					}}},
+			}
+		},
+		"path穿越": func(a map[string]any) {
+			a["components"] = []any{
+				map[string]any{"id": "root", "component": "Text",
+					"text": map[string]any{"@path": "/../secret"}},
+			}
+		},
+	}
+	for name, mutate := range cases {
+		fake := &fakeA2UIHost{caps: rpc.Capabilities{Extensions: []string{"a2ui"}}, outcome: "action"}
+		reg := mountA2UIHelper(t, fake)
+		args := validSurface()
+		mutate(args)
+		res := callA2UI(t, reg, args)
+		if res.Status == seamtools.StatusOK || fake.calls != 0 {
+			t.Fatalf("%s 应校验拒绝且不下发: %+v %s calls=%d", name, res, a2uiText(res), fake.calls)
+		}
+		if a2uiText(res) == "" {
+			t.Fatalf("%s 拒绝应带可操作原因", name)
+		}
+	}
+}

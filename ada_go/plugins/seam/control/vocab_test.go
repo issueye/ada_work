@@ -66,3 +66,11 @@ func TestCoerceUpdateDropsForgedSource(t *testing.T) {
 		t.Fatalf("Go Update 的 Source 应保留: %+v ok=%v", u, ok)
 	}
 }
+
+// TestA2UIRenderInVocab 守住 a2ui.render 在反向方法词表内
+// (a2ui-helper 的 invoke 字面量与桌面 hello 登记共用这一份)。
+func TestA2UIRenderInVocab(t *testing.T) {
+	if MethodA2UIRender != "a2ui.render" || !IsReverseMethod(MethodA2UIRender) {
+		t.Fatalf("a2ui.render 应在反向方法词表内: %q", MethodA2UIRender)
+	}
+}

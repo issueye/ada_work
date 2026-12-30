@@ -244,6 +244,9 @@ export default function ExportCmd() {
 | `host.ask.pending` | — | 队首提问表单 `{id,botId,items,timeoutMs}`(无则空) |
 | `host.ask.answer` | `id, [{id,optionId?,optionIds?,text?}]` | bool |
 | `host.ask.cancel` | `id: string` | bool |
+| `host.a2ui.pending` | — | 队首 A2UI 界面 `{id,botId,surfaceId,title,components,dataModel,timeoutMs}`(无则空) |
+| `host.a2ui.action` | `id, {name,sourceComponentId?,context?}, dataModel` | bool |
+| `host.a2ui.cancel` | `id: string` | bool |
 | `host.mcp.get` | — | `{workspace,path,servers,error?,available}` |
 | `host.mcp.save` | `servers: [{name,command,args,env,url,headers,timeoutMs,enabled}]` | MCPInfo |
 | `host.mcp.test` | 单个 server 对象 | 连通性探测结果 |
