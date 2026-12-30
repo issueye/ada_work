@@ -536,9 +536,9 @@ func mixAlpha(dark bool, light float32) float32 {
 // AccentSurface 是头像/图标底板用的主色淡底:与机器人头像的 14% 同色底同一手法。
 func AccentSurface(tk *lobetheme.Tokens) style.Color { return tk.Primary.Alpha(0.14) }
 
-// 去 AI 味消息面:用户气泡一档浅灰(无描边),汇报与状态行不再有色块底
-// (发丝线+纯文本段 / 状态点+灰字,见 exec_mode.go)。函数保留给皮肤包
-// 口径:皮肤下气泡仍由皮肤令牌派生,结构去卡片化、颜色跟随皮肤。
+// 去 AI 味消息面:用户与机器人回复都是无描边灰底气泡,靠左右
+// 位置与一档灰阶深浅区分。函数保留给皮肤包口径:皮肤下气泡仍
+// 由皮肤令牌派生,颜色跟随皮肤。
 
 // UserBubbleSurface 是用户气泡底:浅色 #F0F0F2 一档,深色抬升一档;
 // 第二个返回值保留兼容旧调用,恒为透明(无描边)。
@@ -547,6 +547,16 @@ func UserBubbleSurface(tk *lobetheme.Tokens) (bg, border style.Color) {
 		return tk.BgElevated, style.Transparent
 	}
 	return tk.BgContainerSecondary, style.Transparent
+}
+
+// BotBubbleSurface 是机器人回复气泡底:灰底无边框,比用户气泡
+// 浅一档(浅色 #F7F7F8 对 #F0F0F2、深色 #22242A 对 #26282E),
+// 左右位置之外再靠灰阶深浅区分发言者。
+func BotBubbleSurface(tk *lobetheme.Tokens) style.Color {
+	if tk.Dark {
+		return tk.FillTertiary
+	}
+	return tk.FillQuaternary
 }
 
 // CodeChipSurface 是行内代码 chip 的底与字色。底走中性抬升面

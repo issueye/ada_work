@@ -754,7 +754,7 @@ func (br *transcriptBridge) userMessageRetained(u *UI, row messageSnap) {
 			u.userImagesRetained(tk, row.Images)
 			if strings.TrimSpace(row.Text) != "" {
 				ui.Box().Style(
-					s.Padding(style.Pad(space10, 14)), s.Radius(6),
+					s.Padding(style.Pad(space10, 14)), s.Radius(12, 12, 4, 12),
 					s.Dynamic(func() s.Attr {
 						bg, _ := design.UserBubbleSurface(tk.Get())
 						return s.Background(bg)
@@ -798,6 +798,28 @@ func (br *transcriptBridge) userMessageRetained(u *UI, row messageSnap) {
 	})
 }
 
+// botBubbleRetained 是机器人回复气泡:左侧灰底无边框(比用户
+// 气泡浅一档),圆角与用户气泡同体系、靠外侧一角收小;宽度
+// 内容自适应,上限宽窗 78%/窄窗(≤760)94%,随窗口宽度信号
+// 动态切换不重建行。
+func (br *transcriptBridge) botBubbleRetained(u *UI, content func()) {
+	tk := br.Tk
+	ui.Box().Style(
+		s.AlignSelf(s.Start),
+		s.Padding(style.Pad(space10, 14)), s.Radius(4, 12, 12, 12),
+		s.Dynamic(func() s.Attr {
+			maxPct := float32(78)
+			if w := u.winWidthSig().Get(); w > 0 && w <= 760 {
+				maxPct = 94
+			}
+			return s.Of(s.MaxWidth(s.Percent(maxPct)),
+				s.Background(design.BotBubbleSurface(tk.Get())))
+		})).Children(func() {
+		ui.Column().Style(s.Gap(spaceMD), s.Justify(s.Start),
+			s.MinWidth(0)).Children(content)
+	})
+}
+
 func (br *transcriptBridge) assistantMessageRetained(u *UI, row messageSnap) {
 	tk := br.Tk
 	ui.Row().Label(row.Label).Style(s.Gap(spaceXL), s.Align(s.Start),
@@ -827,19 +849,26 @@ func (br *transcriptBridge) assistantMessageRetained(u *UI, row messageSnap) {
 						}))
 				}
 			})
-			switch row.Mode {
-			case "compact":
+			if row.Mode == "compact" {
 				br.compactCardRetained(u, row)
-			case "robot":
-				br.robotAssistantRetained(u, row)
-			case "collapsed":
-				br.processSummaryRetained(u, row)
-				if row.ProcessOpen {
-					br.processBodyRetained(u, row)
-				}
-				br.finalTextRetained(row)
-			default:
-				br.messageBodyRetained(u, row)
+			} else {
+				// 机器人/AGENT 回复与用户消息同为气泡:左侧灰底
+				// 无边框,名字时间在气泡上方,结论/展开/待办在
+				// 气泡内,操作行在气泡下方。
+				br.botBubbleRetained(u, func() {
+					switch row.Mode {
+					case "robot":
+						br.robotAssistantRetained(u, row)
+					case "collapsed":
+						br.processSummaryRetained(u, row)
+						if row.ProcessOpen {
+							br.processBodyRetained(u, row)
+						}
+						br.finalTextRetained(row)
+					default:
+						br.messageBodyRetained(u, row)
+					}
+				})
 			}
 			if row.AgentCheck != nil {
 				br.reportFoldRetained(u, row.ID, row.AgentCheck)

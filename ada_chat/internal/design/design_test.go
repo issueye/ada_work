@@ -272,6 +272,13 @@ func TestSurfaceLayerContrast(t *testing.T) {
 			if got := contrast(tk.Text, bubble); got < 4.5 {
 				t.Errorf("%s dark=%v 正文/用户气泡 %.3f:1 < 4.5", accent.Key, dark, got)
 			}
+			botBubble := BotBubbleSurface(tk)
+			if botBubble == bubble {
+				t.Errorf("%s dark=%v 机器人气泡应与用户气泡灰阶可分", accent.Key, dark)
+			}
+			if got := contrast(tk.Text, botBubble); got < 4.5 {
+				t.Errorf("%s dark=%v 正文/机器人气泡 %.3f:1 < 4.5", accent.Key, dark, got)
+			}
 			sel, hov := SelectedSurface(tk), HoverSurface(tk)
 			if sel == hov || sel == tk.BgLayout {
 				t.Errorf("%s dark=%v 选中/悬停/侧栏应三档可分", accent.Key, dark)

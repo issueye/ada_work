@@ -466,24 +466,16 @@ func (br *transcriptBridge) robotAssistantRetained(u *UI, row messageSnap) {
 // (产出文件名内联链接,单击打开/右键文件菜单)+完整回复
 // 展开入口(长于结论/含清单时,页内展开完整 Markdown,可
 // 收起,不弹窗)+产出文件清单+待办一行、风险逐行(用户要
-// 行动的留在对话),其余进详情。左缘 2px 靛蓝脊线是设计稿
-// v2 的唯一记忆点:靛蓝只出现在模式/未读/运行点/结论脊线。
+// 行动的留在对话),其余进详情。整段在机器人灰底气泡内,
+// 待办以分隔线与结论分层,不再另加脊线/色块。
 func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 	tk := br.Tk
 	snap := row.Report
 	if snap == nil {
 		return
 	}
-	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
-		s.Justify(s.Start),
-		s.Padding(style.Pad(0, 0, 0, space10)),
-		s.Dynamic(func() s.Attr {
-			t := tk.Get()
-			return s.Of(
-				s.BorderWidth(style.Pad(0, 0, 0, 2)),
-				s.BorderColor(t.Primary),
-				s.BorderStyle(s.Solid))
-		})).Children(func() {
+	ui.Column().Style(s.Gap(spaceMD),
+		s.Justify(s.Start), s.MinWidth(0)).Children(func() {
 		if snap.Conclusion != "" {
 			markdownRetained(tk, snap.Conclusion,
 				u.conclusionProps(br.hostCtx, snap.Outputs))
@@ -513,6 +505,7 @@ func (br *transcriptBridge) robotConclusionRetained(u *UI, row messageSnap) {
 		}
 		br.outputListRetained(u, row.ID, snap.Outputs)
 		if len(snap.Todos) > 0 {
+			rkit.Divider(tk)
 			ui.Row().Style(s.Gap(spaceLG), s.Align(s.Start),
 				s.Width(s.Fill)).Children(func() {
 				ui.Text("待办").Style(s.FontSize(13),
