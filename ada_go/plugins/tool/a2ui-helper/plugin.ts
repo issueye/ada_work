@@ -25,6 +25,8 @@ const MAX_REGEX_LEN = 200
 const SUPPORTED = new Set([
   "Text", "Image", "Icon", "Row", "Column", "List", "Card", "Tabs",
   "Divider", "Button", "CheckBox", "TextField", "ChoicePicker", "Slider",
+  // Chart 是宿主扩展组件(A2UI Basic catalog 无图表):bar/line/pie/donut。
+  "Chart",
 ])
 const UNSUPPORTED = new Set(["Video", "AudioPlayer", "Modal", "DateTimeInput"])
 // @call 白名单纯函数;规范其余函数(length/numeric/formatNumber/
@@ -91,6 +93,14 @@ const COMPONENT_ALIASES: Record<string, string> = {
   TextInput: "TextField", Input: "TextField", Textarea: "TextField",
   Select: "ChoicePicker", Dropdown: "ChoicePicker", RadioGroup: "ChoicePicker",
   Radio: "ChoicePicker", MultiSelect: "ChoicePicker",
+  BarChart: "Chart", ColumnChart: "Chart", LineChart: "Chart",
+  AreaChart: "Chart", PieChart: "Chart", DonutChart: "Chart",
+  DoughnutChart: "Chart", RingChart: "Chart",
+}
+const CHART_ALIAS_VARIANT: Record<string, string> = {
+  BarChart: "bar", ColumnChart: "bar", LineChart: "line",
+  AreaChart: "line", PieChart: "pie", DonutChart: "donut",
+  DoughnutChart: "donut", RingChart: "donut",
 }
 function isDynamic(v: any): boolean { return isObj(v) && ("@path" in v || "@call" in v) }
 // scalarText 把标量/包装对象({label|text|name|title|value: 标量})解成
@@ -126,9 +136,150 @@ function normalizeOption(o: any, where: string): any {
   if (typeof desc === "string" && desc !== "") out.description = desc
   return out
 }
+
+// Chart 数据归一:模型常见形态五花八门(数字数组/{label,value} 数组/
+// {labels,datasets}/对象映射/series),下发前统一成规范形态
+// {labels: string[], series: [{name, values: number[]}]};data 是
+// @path/@call 动态绑定时原样保留,渲染期按同一口径归一。
+const MAX_CHART_POINTS = 60
+const MAX_CHART_SERIES = 6
+function chartNumber(v: any, where: string): number {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v
+  if (typeof n !== "number" || !Number.isFinite(n)) {
+    throw new Error(where + " 必须是有限数字,实际: " + clip(JSON.stringify(v), 60))
+  }
+  return n
+}
+function chartLabel(v: any, fallback: string): string {
+  const got = scalarText(v)
+  return typeof got === "string" && got !== "" ? got : fallback
+}
+// normalizeChartData 把字面量数据归一;空数据返回空规范形态(渲染期
+// 明示空态),形态无法识别/超限/饼图负数抛可操作错误。
+function normalizeChartData(raw: any, variant: string, where: string): any {
+  const empty = { labels: [], series: [] }
+  if (raw === undefined || raw === null) return empty
+  let labels: string[] = []
+  let series: any[] = []
+  const fromPoints = (points: any[], name: string): any => {
+    const vals: number[] = []
+    points.forEach((pt, i) => {
+      if (typeof pt === "number" || typeof pt === "string") {
+        vals.push(chartNumber(pt, where + "[" + i + "]"))
+        if (labels.length <= i) labels.push(String(i + 1))
+      } else if (isObj(pt)) {
+        const v = pt.value !== undefined ? pt.value : (pt.y !== undefined ? pt.y :
+          (pt.amount !== undefined ? pt.amount : pt.count))
+        vals.push(chartNumber(v, where + "[" + i + "].value"))
+        const lab = chartLabel(pt.label !== undefined ? pt.label :
+          (pt.name !== undefined ? pt.name : (pt.x !== undefined ? pt.x : pt.category)), String(i + 1))
+        if (labels.length <= i) labels.push(lab)
+      } else {
+        throw new Error(where + "[" + i + "] 形态无法识别,请用数字或 {\"label\":\"甲\",\"value\":10}")
+      }
+    })
+    return { name, values: vals }
+  }
+  if (Array.isArray(raw)) {
+    if (raw.length === 0) return empty
+    // [{name, data:[...]}] 多系列形态与 [{label,value}] 点形态靠
+    // 首项有没有 data/values 数组区分。
+    const first = raw[0]
+    if (isObj(first) && (Array.isArray(first.data) || Array.isArray(first.values))) {
+      series = raw.map((sr, i) => {
+        if (!isObj(sr)) throw new Error(where + " 的 series[" + i + "] 必须是对象")
+        return fromPoints(sr.data !== undefined ? sr.data : sr.values,
+          chartLabel(sr.name !== undefined ? sr.name : sr.label, "系列 " + (i + 1)))
+      })
+    } else {
+      series = [fromPoints(raw, "数值")]
+    }
+  } else if (isObj(raw)) {
+    const rawLabels = raw.labels !== undefined ? raw.labels : raw.categories
+    if (Array.isArray(rawLabels)) labels = rawLabels.map((x, i) => chartLabel(x, String(i + 1)))
+    const rawSeries = raw.series !== undefined ? raw.series : raw.datasets
+    if (Array.isArray(rawSeries)) {
+      series = rawSeries.map((sr, i) => {
+        if (!isObj(sr)) throw new Error(where + " 的 series[" + i + "] 必须是对象")
+        const pts = sr.data !== undefined ? sr.data : sr.values
+        if (!Array.isArray(pts)) throw new Error(where + " 的 series[" + i + "] 缺少 data/values 数组")
+        return fromPoints(pts, chartLabel(sr.name !== undefined ? sr.name : sr.label, "系列 " + (i + 1)))
+      })
+    } else if (Array.isArray(raw.values) || Array.isArray(raw.data)) {
+      series = [fromPoints(raw.values !== undefined ? raw.values : raw.data, "数值")]
+    } else {
+      // 对象映射 {甲: 10, 乙: 20}。
+      const keys = Object.keys(raw)
+      if (keys.length === 0) return empty
+      labels = keys
+      series = [{ name: "数值", values: keys.map((k) => chartNumber(raw[k], where + "." + k)) }]
+    }
+  } else {
+    throw new Error(where + " 形态无法识别,请用 [{label,value}]、{labels,series:[{name,data}]} 或 {\"@path\":\"/stats\"}")
+  }
+  if (series.length > MAX_CHART_SERIES) {
+    throw new Error(where + " 系列数超限: " + series.length + " > " + MAX_CHART_SERIES)
+  }
+  const points = Math.max(labels.length, ...series.map((sr) => sr.values.length), 0)
+  if (points > MAX_CHART_POINTS) {
+    throw new Error(where + " 数据点超限: " + points + " > " + MAX_CHART_POINTS + ",请先聚合")
+  }
+  while (labels.length < points) labels.push(String(labels.length + 1))
+  labels = labels.slice(0, points)
+  for (const sr of series) {
+    while (sr.values.length < points) sr.values.push(0)
+    sr.values = sr.values.slice(0, points)
+  }
+  if ((variant === "pie" || variant === "donut")) {
+    // 饼/环只取第一系列;负数与全零无法成图,明示拒绝让模型修正。
+    series = series.slice(0, 1)
+    if (series.length > 0 && series[0].values.some((v: number) => v < 0)) {
+      throw new Error(where + " 饼/环图数值不能为负,请改用 bar 或修正数据")
+    }
+    if (series.length > 0 && series[0].values.every((v: number) => v === 0)) {
+      throw new Error(where + " 饼/环图数值全为 0 无法成图,请给真实数据或改用 bar")
+    }
+  }
+  return { labels, series }
+}
+function normalizeChart(c: any): void {
+  const rawVariant = String(c.variant !== undefined ? c.variant :
+    (c.chartType !== undefined ? c.chartType : (c.type !== undefined ? c.type : "bar"))).toLowerCase()
+  const variantMap: Record<string, string> = {
+    bar: "bar", column: "bar", line: "line", area: "line",
+    pie: "pie", donut: "donut", doughnut: "donut", ring: "donut",
+  }
+  const variant = variantMap[rawVariant]
+  if (!variant) {
+    throw new Error("Chart " + c.id + " 的 variant 不支持: " + clip(rawVariant, 40) +
+      ",请用 bar/line/pie/donut")
+  }
+  c.variant = variant
+  const raw = c.data !== undefined ? c.data :
+    (c.series !== undefined ? c.series :
+      (c.items !== undefined ? c.items :
+        (c.values !== undefined ? c.values : c.points)))
+  if (raw === undefined) {
+    throw new Error("Chart " + c.id + " 缺少 data,请给 [{label,value}]、{labels,series} 或 {\"@path\":\"/stats\"}")
+  }
+  if (!isDynamic(raw)) c.data = normalizeChartData(raw, variant, "Chart " + c.id + " 的 data")
+  else c.data = raw
+  delete c.series; delete c.items; delete c.values; delete c.points
+  delete c.chartType; delete c.type
+  const h = Number(c.height)
+  c.height = Number.isFinite(h) && h > 0 ? Math.max(140, Math.min(360, Math.round(h))) : 220
+  c.showLegend = c.showLegend !== false && c.legend !== false
+  c.showValues = c.showValues !== undefined ? !!c.showValues : variant !== "line"
+  delete c.legend
+}
+
 function normalizeComponent(c: any): void {
   if (!isObj(c)) return
-  if (typeof c.component === "string" && COMPONENT_ALIASES[c.component]) c.component = COMPONENT_ALIASES[c.component]
+  if (typeof c.component === "string" && COMPONENT_ALIASES[c.component]) {
+    if (CHART_ALIAS_VARIANT[c.component] && c.variant === undefined) c.variant = CHART_ALIAS_VARIANT[c.component]
+    c.component = COMPONENT_ALIASES[c.component]
+  }
+  if (c.component === "Chart") normalizeChart(c)
   // label 别名与包装对象统一:label 缺失时认 text/title/name(CheckBox/
   // TextField/ChoicePicker/Slider 常见),label 是对象时解包。
   if (c.component !== "Text" && c.component !== "Button") {
@@ -309,7 +460,7 @@ function ensureExtension(): string | null {
 export function apply(ctx: Ctx): void {
   ctx.tool({
     name: TOOL,
-    summary: "渲染一个 A2UI v1.0 声明式界面(表单/卡片/列表)给用户并等待其动作:扁平 id 组件 + dataModel 两向绑定,用户点 Button 后回送 action 与 dataModel 快照。简单提问优先 ask_user",
+    summary: "渲染一个 A2UI v1.0 声明式界面(表单/卡片/列表/图表)给用户并等待其动作:扁平 id 组件 + dataModel 两向绑定,用户点 Button 后回送 action 与 dataModel 快照。简单提问优先 ask_user",
     timeoutMs: MAX_TIMEOUT_MS + 30_000,
     input: {
       type: "object", required: ["surfaceId", "components"],
@@ -318,7 +469,7 @@ export function apply(ctx: Ctx): void {
         title: { type: "string", description: "弹窗标题" },
         components: {
           type: "array", minItems: 1, maxItems: MAX_COMPONENTS,
-          description: "扁平组件列表,每项 {id, component, ...props},必须含 id=root;component 限 Text/Image/Icon/Row/Column/List/Card/Tabs/Divider/Button/CheckBox/TextField/ChoicePicker/Slider;children 为 id 数组或模板 {path, componentId};动态值 {\"@path\":\"/form/name\"} 或 {\"@call\":\"required\",\"args\":{...}};ChoicePicker options 用 [{label,value}] 或字符串数组;校验 @checks:[{condition,message}]",
+          description: "扁平组件列表,每项 {id, component, ...props},必须含 id=root;component 限 Text/Image/Icon/Row/Column/List/Card/Tabs/Divider/Button/CheckBox/TextField/ChoicePicker/Slider/Chart(宿主扩展:variant bar/line/pie/donut,data 为 [{label,value}]、{labels,series:[{name,data}]} 或 {\"@path\":\"/stats\"});children 为 id 数组或模板 {path, componentId};动态值 {\"@path\":\"/form/name\"} 或 {\"@call\":\"required\",\"args\":{...}};ChoicePicker options 用 [{label,value}] 或字符串数组;校验 @checks:[{condition,message}]",
           items: { type: "object", required: ["id", "component"] },
         },
         dataModel: { type: "object", description: "初始数据模型;输入组件 value 用 @path 两向绑定到这里" },

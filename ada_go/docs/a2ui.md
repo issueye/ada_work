@@ -75,6 +75,7 @@ ask 是固定题型(单选/多选/自由文本),A2UI 是自由布局的表单/�
 | DateTimeInput | ❌ | 未覆盖:桌面无日期时间控件,校验期拒绝(可用 TextField+regex check 替代) |
 | ChoicePicker | ✅ | 单选 radio 行/多选 checkbox 行,两向绑定;dropdown 变体按 radio 行渲染并明示 |
 | Slider | ✅ | 宿主无原生 Slider:步进按钮 + NumberInput + 进度条组合,两向绑定,明示非拖拽 |
+| Chart(宿主扩展) | ✅ | Basic catalog 无图表,宿主扩展组件:bar/line/pie/donut,Canvas 自绘,主题令牌色,图例带数值/占比;data 归一见 tool 文档 |
 
 函数(规范 15 个含 `@index`):MVP 白名单 7 个——`required`、`email`、
 `regex`(安全子集,见 §5)、`formatString`、`and`、`or`、`not`;
@@ -107,7 +108,7 @@ ask 是固定题型(单选/多选/自由文本),A2UI 是自由布局的表单/�
 模型产出按不可信输入处理,校验在 TS 工具侧(下发前)与桌面侧(入队前)
 各做一层,任一层拒绝都明示原因:
 
-- 组件白名单(MVP 14 个)与函数白名单(7 个 + `@index`);未知组件/
+- 组件白名单(MVP 14 个 + Chart 扩展)与函数白名单(7 个 + `@index`);未知组件/
   函数拒绝,不渲染不执行。
 - id 唯一、引用存在(children/child/tabs/模板 componentId)、无环;
   组件数 ≤ 200、树深 ≤ 12、载荷 JSON ≤ 256 KiB、dataModel 深度 ≤ 8。

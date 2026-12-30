@@ -1,4 +1,4 @@
-import { Button, Checkbox, Column, Divider, For, Icon, Image, Modal, NumberInput, PrimaryButton, ProgressBar, Row, ScrollView, Show, Tabs, Text, TextInput, onMount, reactive, toast, watch } from "mygo/ui"
+import { Button, Canvas, Checkbox, Column, Divider, For, Icon, Image, Modal, NumberInput, PrimaryButton, ProgressBar, Row, ScrollView, Show, Tabs, Text, TextInput, createPath, onMount, reactive, toast, watch } from "mygo/ui"
 import { host, onEvent } from "mygo/go"
 
 // A2uiSurface 是 A2UI v1.0 Basic catalog 子集的桌面渲染器:把 agent
@@ -289,6 +289,231 @@ export default function A2uiSurface(props: any) {
     return v && typeof v === 'object' && '@path' in v ? String(v['@path']) : ''
   }
 
+  // —— Chart(宿主扩展组件):Canvas 自绘 bar/line/pie/donut ——
+  // 颜色只用主题令牌名(accent 中性灰阶+语义色),深色/皮肤自动跟随;
+  // 多系列靠令牌序区分,图例带数值,不依赖 hover tooltip。
+  const CHART_COLORS = ['accent', 'muted', 'success', 'warning', 'error', 'borderStrong']
+  function fmtNum(v: number): string {
+    if (!Number.isFinite(v)) return '0'
+    const abs = Math.abs(v)
+    if (abs >= 10000) return (Math.round(v / 100) / 10) + '万'
+    return String(Math.round(v * 100) / 100)
+  }
+  // normChartData 与校验层同一口径归一(@path 运行时数据形态防御):
+  // 归一不了返回 null 由空/错态明示,不渲染 NaN 图形。
+  function normChartData(raw: any): any {
+    if (!raw || typeof raw !== 'object') return null
+    let labels: string[] = []
+    let series: any[] = []
+    const num = (v: any) => {
+      const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v
+      return typeof n === 'number' && Number.isFinite(n) ? n : null
+    }
+    const fromPoints = (points: any[], name: string): any => {
+      const vals: number[] = []
+      for (let i = 0; i < points.length; i++) {
+        const pt = points[i]
+        if (typeof pt === 'number' || typeof pt === 'string') {
+          const n = num(pt); if (n === null) return null
+          vals.push(n)
+          if (labels.length <= i) labels.push(String(i + 1))
+        } else if (pt && typeof pt === 'object') {
+          const n = num(pt.value !== undefined ? pt.value : (pt.y !== undefined ? pt.y : pt.amount))
+          if (n === null) return null
+          vals.push(n)
+          if (labels.length <= i) labels.push(textOf(pt.label !== undefined ? pt.label : (pt.name !== undefined ? pt.name : pt.x), null) || String(i + 1))
+        } else return null
+      }
+      return { name, values: vals }
+    }
+    if (Array.isArray(raw)) {
+      if (raw.length === 0) return { labels: [], series: [] }
+      const first = raw[0]
+      if (first && typeof first === 'object' && (Array.isArray(first.data) || Array.isArray(first.values))) {
+        for (let i = 0; i < raw.length; i++) {
+          const sr = fromPoints(raw[i].data !== undefined ? raw[i].data : raw[i].values,
+            textOf(raw[i].name !== undefined ? raw[i].name : raw[i].label, null) || '系列 ' + (i + 1))
+          if (!sr) return null
+          series.push(sr)
+        }
+      } else {
+        const sr = fromPoints(raw, '数值')
+        if (!sr) return null
+        series = [sr]
+      }
+    } else {
+      const rawLabels = raw.labels !== undefined ? raw.labels : raw.categories
+      if (Array.isArray(rawLabels)) labels = rawLabels.map((x, i) => textOf(x, null) || String(i + 1))
+      const rawSeries = raw.series !== undefined ? raw.series : raw.datasets
+      if (Array.isArray(rawSeries)) {
+        for (let i = 0; i < rawSeries.length; i++) {
+          const pts = rawSeries[i] && (rawSeries[i].data !== undefined ? rawSeries[i].data : rawSeries[i].values)
+          if (!Array.isArray(pts)) return null
+          const sr = fromPoints(pts, textOf(rawSeries[i].name !== undefined ? rawSeries[i].name : rawSeries[i].label, null) || '系列 ' + (i + 1))
+          if (!sr) return null
+          series.push(sr)
+        }
+      } else if (Array.isArray(raw.values) || Array.isArray(raw.data)) {
+        const sr = fromPoints(raw.values !== undefined ? raw.values : raw.data, '数值')
+        if (!sr) return null
+        series = [sr]
+      } else {
+        const keys = Object.keys(raw)
+        if (keys.length === 0) return { labels: [], series: [] }
+        labels = keys
+        const vals: number[] = []
+        for (const k of keys) { const n = num(raw[k]); if (n === null) return null; vals.push(n) }
+        series = [{ name: '数值', values: vals }]
+      }
+    }
+    series = series.slice(0, 6)
+    const points = Math.min(60, Math.max(labels.length, ...series.map((sr) => sr.values.length), 0))
+    while (labels.length < points) labels.push(String(labels.length + 1))
+    labels = labels.slice(0, points)
+    for (const sr of series) {
+      while (sr.values.length < points) sr.values.push(0)
+      sr.values = sr.values.slice(0, points)
+    }
+    return { labels, series }
+  }
+  function drawChart(c: any, data: any, p: any, r: any) {
+    const variant = c.variant || 'bar'
+    const labels = data.labels
+    const series = data.series
+    const x0 = r.x, y0 = r.y, w = r.width, h = r.height
+    if (variant === 'pie' || variant === 'donut') {
+      const vals = series.length > 0 ? series[0].values.map((v: number) => Math.max(0, v)) : []
+      const total = vals.reduce((a: number, b: number) => a + b, 0)
+      if (total <= 0) return
+      const cx = x0 + w / 2, cy = y0 + h / 2
+      const rad = Math.max(30, Math.min(w, h) / 2 - 14)
+      let angle = -Math.PI / 2
+      vals.forEach((v: number, i: number) => {
+        if (v <= 0) return
+        const sweep = v / total * Math.PI * 2
+        const path = createPath().moveTo(cx, cy)
+        const steps = Math.max(2, Math.ceil(sweep / 0.15))
+        for (let k = 0; k <= steps; k++) {
+          const a = angle + sweep * k / steps
+          path.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad)
+        }
+        path.close()
+        p.fillPath(path, CHART_COLORS[i % CHART_COLORS.length])
+        angle += sweep
+      })
+      if (variant === 'donut') {
+        p.fillCircle(cx, cy, rad * 0.58, 'surface')
+        p.text(fmtNum(total), cx - 18, cy - 8, { color: 'text', fontSize: 15, fontWeight: 600 })
+        p.text('总计', cx - 12, cy + 10, { color: 'muted', fontSize: 11 })
+      }
+      return
+    }
+    // bar/line:左轴刻度 + 网格 + 类目标签(过密抽稀)。
+    const padL = 44, padR = 10, padT = 18, padB = 26
+    const plotW = Math.max(40, w - padL - padR)
+    const plotH = Math.max(40, h - padT - padB)
+    let min = 0, max = 0
+    for (const sr of series) for (const v of sr.values) { min = Math.min(min, v); max = Math.max(max, v) }
+    if (max === min) max = min + 1
+    const yOf = (v: number) => y0 + padT + (max - v) / (max - min) * plotH
+    for (let g = 0; g <= 4; g++) {
+      const v = min + (max - min) * g / 4
+      const y = yOf(v)
+      p.line(x0 + padL, y, x0 + padL + plotW, y, 1, 'border')
+      p.text(fmtNum(v), x0 + 2, y - 6, { color: 'muted', fontSize: 11 })
+    }
+    const n = Math.max(1, labels.length)
+    const slot = plotW / n
+    const labelEvery = Math.max(1, Math.ceil(n / Math.max(4, Math.floor(plotW / 56))))
+    labels.forEach((lab: string, i: number) => {
+      if (i % labelEvery !== 0) return
+      const cx = x0 + padL + slot * (i + 0.5)
+      p.text(lab.length > 8 ? lab.slice(0, 8) + '…' : lab, cx - 20, y0 + padT + plotH + 6,
+        { color: 'muted', fontSize: 11, maxWidth: 52 })
+    })
+    if (variant === 'line') {
+      series.forEach((sr: any, si: number) => {
+        const color = CHART_COLORS[si % CHART_COLORS.length]
+        const pts = sr.values.map((v: number, i: number) => [x0 + padL + slot * (i + 0.5), yOf(v)])
+        if (pts.length > 1) p.polyline(pts, 2, color)
+        pts.forEach((pt: any, i: number) => {
+          p.fillCircle(pt[0], pt[1], 3, color)
+          if (c.showValues) p.text(fmtNum(sr.values[i]), pt[0] - 12, pt[1] - 18, { color: 'muted', fontSize: 11 })
+        })
+      })
+      return
+    }
+    const groupW = Math.min(slot * 0.72, 56)
+    const barW = Math.max(3, groupW / Math.max(1, series.length) - 2)
+    const zeroY = yOf(0)
+    series.forEach((sr: any, si: number) => {
+      const color = CHART_COLORS[si % CHART_COLORS.length]
+      sr.values.forEach((v: number, i: number) => {
+        const gx = x0 + padL + slot * (i + 0.5) - groupW / 2 + si * (barW + 2)
+        const y = yOf(v)
+        const top = Math.min(y, zeroY)
+        const bh = Math.max(1, Math.abs(zeroY - y))
+        p.fill(gx, top, barW, bh, color, 3)
+        if (c.showValues && barW >= 14) {
+          p.text(fmtNum(v), gx - 4, (v >= 0 ? top - 16 : top + bh + 3), { color: 'muted', fontSize: 11 })
+        }
+      })
+    })
+  }
+  function renderChart(c: any, scope: any, key: string): any {
+    const data = normChartData(evalValue(c.data, scope))
+    const title = textOf(c.title !== undefined ? c.title : c.label, scope)
+    const variant = c.variant || 'bar'
+    const isPie = variant === 'pie' || variant === 'donut'
+    const empty = !data || data.series.length === 0 || data.labels.length === 0 ||
+      (isPie && data.series[0].values.every((v: number) => v <= 0))
+    const legendItems: any[] = []
+    if (!empty && c.showLegend !== false) {
+      if (isPie) {
+        const vals = data.series[0].values
+        const total = vals.reduce((a: number, b: number) => a + Math.max(0, b), 0)
+        vals.forEach((v: number, i: number) => {
+          legendItems.push({ name: data.labels[i], color: CHART_COLORS[i % CHART_COLORS.length],
+            value: fmtNum(v) + (total > 0 ? ' · ' + Math.round(Math.max(0, v) / total * 100) + '%' : '') })
+        })
+      } else if (data.series.length > 1 || data.series[0].name !== '数值') {
+        data.series.forEach((sr: any, i: number) => {
+          legendItems.push({ name: sr.name, color: CHART_COLORS[i % CHART_COLORS.length], value: '' })
+        })
+      }
+    }
+    return (
+      <Column key={key} class="gap-2 p-3 rounded-md border border-border bg-panel">
+        <Show when={title !== ''}>
+          <Text class="text-[13px] font-semibold leading-[1.45] text-fg">{title}</Text>
+        </Show>
+        {empty
+          ? <Column class="gap-1 py-6 items-center">
+              <Icon name="circle" class="text-[16px] text-tertiary" />
+              <Text class="text-[12px] text-tertiary">{data ? '暂无数据' : '图表数据形态无法识别'}</Text>
+            </Column>
+          : <Canvas label={title || '图表'} style={{ width: 'fill', height: Number(c.height) || 220 }}
+              onDraw={(p, r) => { drawChart(c, data, p, r) }} />}
+        <Show when={legendItems.length > 0}>
+          <Row class="gap-3 flex-wrap">
+            <For each={legendItems} key={(it, i) => i + ':' + it.name}>
+              {(it) => (
+                <Row class="gap-1.5 items-center">
+                  <Canvas style={{ width: 10, height: 10 }} onDraw={(p, r) => { p.fill(r.x, r.y, 10, 10, it.color, 3) }} />
+                  <Text class="text-[12px] text-fg">{it.name}</Text>
+                  <Show when={it.value !== ''}>
+                    <Text class="text-[12px] text-tertiary">{it.value}</Text>
+                  </Show>
+                </Row>
+              )}
+            </For>
+          </Row>
+        </Show>
+        {errorsRow(c, scope)}
+      </Column>
+    )
+  }
+
   function renderComp(id: string, scope: any): any {
     const c = byId(id)
     if (!c) return <Text class="text-[12px] text-error-text">{'组件不存在: ' + id}</Text>
@@ -435,6 +660,8 @@ export default function A2uiSurface(props: any) {
           </Column>
         )
       }
+      case 'Chart':
+        return renderChart(c, scope, key)
       default:
         return <Text key={key} class="text-[12px] text-tertiary">{'[不支持的组件: ' + String(c.component) + ']'}</Text>
     }

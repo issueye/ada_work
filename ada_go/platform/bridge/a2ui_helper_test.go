@@ -277,3 +277,90 @@ func TestTSA2UIHelperBadOptions(t *testing.T) {
 		}
 	}
 }
+
+// TestTSA2UIHelperChart 守住 Chart 扩展组件:别名组件名、模型常见
+// 数据形态归一成 {labels,series},@path 绑定原样下发。
+func TestTSA2UIHelperChart(t *testing.T) {
+	fake := &fakeA2UIHost{caps: rpc.Capabilities{Extensions: []string{"a2ui"}}, outcome: "action"}
+	reg := mountA2UIHelper(t, fake)
+	args := map[string]any{
+		"surfaceId": "stats", "title": "统计",
+		"components": []any{
+			map[string]any{"id": "root", "component": "Column", "children": []any{"bar", "pie", "bound", "ok"}},
+			map[string]any{"id": "bar", "component": "BarChart", "title": "月度报名",
+				"data": []any{
+					map[string]any{"label": "一月", "value": 12},
+					map[string]any{"name": "二月", "value": "18"},
+				}},
+			map[string]any{"id": "pie", "component": "Chart", "variant": "doughnut",
+				"data": map[string]any{"门诊": 30, "住院": 20}},
+			map[string]any{"id": "bound", "component": "Chart", "chartType": "line",
+				"data": map[string]any{"@path": "/stats/trend"}},
+			map[string]any{"id": "ok", "component": "Button", "text": "知道了",
+				"action": map[string]any{"name": "ack"}},
+		},
+		"dataModel": map[string]any{"stats": map[string]any{"trend": []any{1, 3, 2}}},
+	}
+	res := callA2UI(t, reg, args)
+	if res.Status != seamtools.StatusOK {
+		t.Fatalf("Chart 应归一通过: %+v %s", res, a2uiText(res))
+	}
+	raw, _ := json.Marshal(fake.params["components"])
+	got := string(raw)
+	for _, want := range []string{
+		`"component":"Chart"`, `"variant":"bar"`, `"variant":"donut"`, `"variant":"line"`,
+		`"labels":["一月","二月"]`, `"values":[12,18]`,
+		`"@path":"/stats/trend"`, `"showLegend":true`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("Chart 归一结果缺 %s: %s", want, got)
+		}
+	}
+	// 多系列 {labels,datasets} 形态。
+	fake2 := &fakeA2UIHost{caps: rpc.Capabilities{Extensions: []string{"a2ui"}}, outcome: "action"}
+	reg2 := mountA2UIHelper(t, fake2)
+	args["components"] = []any{
+		map[string]any{"id": "root", "component": "Chart", "variant": "bar",
+			"data": map[string]any{
+				"labels": []any{"Q1", "Q2"},
+				"datasets": []any{
+					map[string]any{"label": "线上", "data": []any{5, 7}},
+					map[string]any{"label": "线下", "data": []any{3}},
+				},
+			}},
+	}
+	if res := callA2UI(t, reg2, args); res.Status != seamtools.StatusOK {
+		t.Fatalf("多系列 Chart 应通过: %+v %s", res, a2uiText(res))
+	}
+	raw, _ = json.Marshal(fake2.params["components"])
+	if !strings.Contains(string(raw), `"name":"线上","values":[5,7]`) ||
+		!strings.Contains(string(raw), `"name":"线下","values":[3,0]`) {
+		t.Fatalf("多系列归一/补零不符: %s", raw)
+	}
+}
+
+// TestTSA2UIHelperBadChart 守住坏图表拒绝:未知 variant、饼图负数/
+// 全零、非数字、缺 data 都 fail 带可操作原因且不下发。
+func TestTSA2UIHelperBadChart(t *testing.T) {
+	cases := map[string]map[string]any{
+		"未知variant": {"id": "root", "component": "Chart", "variant": "radar",
+			"data": []any{1, 2}},
+		"饼图负数": {"id": "root", "component": "PieChart",
+			"data": []any{map[string]any{"label": "甲", "value": -1}}},
+		"饼图全零": {"id": "root", "component": "Chart", "variant": "pie",
+			"data": []any{0, 0}},
+		"非数字": {"id": "root", "component": "Chart",
+			"data": []any{map[string]any{"label": "甲", "value": "很多"}}},
+		"缺data": {"id": "root", "component": "Chart", "variant": "bar"},
+	}
+	for name, comp := range cases {
+		fake := &fakeA2UIHost{caps: rpc.Capabilities{Extensions: []string{"a2ui"}}, outcome: "action"}
+		reg := mountA2UIHelper(t, fake)
+		args := validSurface()
+		args["components"] = []any{comp}
+		res := callA2UI(t, reg, args)
+		if res.Status == seamtools.StatusOK || fake.calls != 0 || a2uiText(res) == "" {
+			t.Fatalf("%s 应拒绝带原因且不下发: %+v %s calls=%d", name, res, a2uiText(res), fake.calls)
+		}
+	}
+}

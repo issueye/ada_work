@@ -15,8 +15,21 @@
 - 简单提问（单选/多选/自由文本）优先 `ask_user`；A2UI 用于自由布局的
   表单、卡片、列表、页签。
 - 组件限 Basic catalog 子集 14 个：Text/Image/Icon/Row/Column/List/
-  Card/Tabs/Divider/Button/CheckBox/TextField/ChoicePicker/Slider。
-  Video/AudioPlayer/Modal/DateTimeInput 未支持，校验期明示拒绝。
+  Card/Tabs/Divider/Button/CheckBox/TextField/ChoicePicker/Slider，
+  外加宿主扩展 Chart（见下）。Video/AudioPlayer/Modal/DateTimeInput
+  未支持，校验期明示拒绝。
+- Chart（宿主扩展，Basic catalog 无图表）：`variant` 限
+  bar/line/pie/donut（别名组件 BarChart/LineChart/PieChart/
+  DonutChart 等认）；`data` 可为 `[{label,value}]`、数字数组、
+  `{labels, series:[{name, data}]}`（`datasets` 别名认）、
+  `{甲: 10, 乙: 20}` 对象映射，或 `{"@path": "/stats"}` 绑定
+  dataModel（运行时同口径归一）。下发前归一成
+  `{labels, series:[{name, values}]}`；数据点 ≤60、系列 ≤6；
+  饼/环负数或全零拒绝并明示。`title`、`height`（140–360，默认
+  220）、`showLegend`（默认开，图例带数值/占比）、`showValues`
+  （默认柱/饼开、折线关）可选。空数据渲染「暂无数据」空态，
+  不画 NaN 图形；颜色只用宿主主题令牌（靛蓝+中性灰阶+语义色），
+  深色自动跟随。
 - 动态值：字面量、`{"@path": "/form/name"}`、
   `{"@call": "required", "args": {"value": {"@path": "/form/name"}}}`。
   `@call` 白名单：required/email/regex（安全子集）/formatString
@@ -84,6 +97,15 @@ pending 真源在 `ada_chat` 的 `app.A2UISurfaces`（参照提问队列），
 
 用户点「提交报名」后工具结果含 `用户动作: submit`、context 与填好的
 dataModel 快照；校验未过时动作不发出、错误贴在对应字段下方。
+
+图表示例（柱状 + 环图，数据可改绑 `@path`）：
+
+```json
+{"id": "chart", "component": "Chart", "variant": "bar", "title": "月度报名",
+ "data": [{"label": "一月", "value": 12}, {"label": "二月", "value": 18}]}
+{"id": "share", "component": "Chart", "variant": "donut", "title": "来源占比",
+ "data": {"@path": "/stats/sources"}}
+```
 
 ## 4. 配置与 preset
 
