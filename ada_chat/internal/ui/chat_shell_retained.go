@@ -272,7 +272,6 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 		).Children(func() {
 			u.chatHeaderBridge().view(u)
 			rkit.Divider(tk)
-			br.statusBarRetained(u, tk)
 			ui.Column().Style(
 				s.Grow(1), s.MinHeight(0), s.MinWidth(0),
 				s.Position(s.Relative), s.Justify(s.Start),
@@ -292,6 +291,10 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 				})
 				u.composerBridge().view(u)
 			})
+			// 状态条悬浮在正文顶部(UED 批4):显隐不再进
+			// 布局挤压正文、阅读位置不跳;浮卡偏移仍按
+			// StatusBarOn 下移一档避让(见 status_cards.go)。
+			br.statusBarRetained(u, tk)
 			// 任务/回顾浮卡:对话区右上(窄窗左上)默认收缩
 			// 条,不占 header(见 status_cards.go)。
 			u.statusCardsBridge().floatView(u)
@@ -299,9 +302,10 @@ func (br *chatShellBridge) chatColumnRetained(u *UI, tk *ui.Signal[*theme.Tokens
 	})
 }
 
-// statusBarRetained 是头部下状态条(信息架构批1):执行中
-// 或最新轮异常时 32px 一行(状态点+活动/异常+停止本轮或
-// 查看异常),空闲不占位。活动/已用时/停止只在此承载;
+// statusBarRetained 是头部下状态条(信息架构批1,UED 批4
+// 改悬浮):执行中或最新轮异常时在正文顶部悬浮 32px 一行
+// (状态点+活动/异常+停止本轮或查看异常),显隐不挤压正文、
+// 不顶动阅读位置;空闲不出现。活动/已用时/停止只在此承载;
 // 对话内状态行批3 收为一行详情入口,不重复抢位。查看
 // 异常直达轮次详情弹窗异常轮。
 func (br *chatShellBridge) statusBarRetained(u *UI,
@@ -314,8 +318,10 @@ func (br *chatShellBridge) statusBarRetained(u *UI,
 		return v != nil && v.StatusBar != nil
 	}, func() {
 		ui.Row().Style(
+			s.Position(s.Absolute), s.Top(chatHeaderHeight+1),
+			s.Left(0), s.Right(0), s.ZIndex(5),
 			s.Height(statusBarHeight), s.NoShrink(true),
-			s.Width(s.Fill), s.Align(s.Center),
+			s.Align(s.Center),
 			s.Gap(spaceMD),
 			s.Padding(style.Pad(0, space2XL)),
 			s.Dynamic(func() s.Attr {

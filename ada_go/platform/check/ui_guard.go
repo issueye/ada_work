@@ -98,6 +98,17 @@ func guardUISource(rel, src string) (problems, warnings []string) {
 	}
 
 	for _, tag := range uiJSXTags(masked) {
+		// 输入框必须带 label(UED 批4):placeholder 填入后
+		// 消失、读屏无名;运行时以 placeholder 兜底无障碍
+		// 名,但作者仍应写显式 label+可见小标签。只提示。
+		if (tag.name == "TextInput" || tag.name == "SearchField") &&
+			!strings.Contains(tag.attrs, "{...") &&
+			!uiLabelAttrPat.MatchString(tag.attrs) {
+			warnings = append(warnings, fmt.Sprintf(
+				"UI 源码 %s:%d <%s> 缺 label:补 label=\"字段名\"(无障碍名)+可见小标签,不要只靠 placeholder(提示,不拦截)",
+				rel, tag.line, tag.name))
+			continue
+		}
 		if !uiNonInteractive[tag.name] || !uiOnClickPat.MatchString(tag.attrs) {
 			continue
 		}

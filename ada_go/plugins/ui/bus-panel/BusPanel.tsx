@@ -167,12 +167,12 @@ export default function BusPanel(props: any) {
             <Text class="text-[12px] text-tertiary">宿主还没有创建总线实例；机器人第一次发布/订阅后这里会显示状态。</Text>
           </Show>
           <Row class="gap-1.5 items-center">
-            <TextInput placeholder="topic/ui" value={state.pubTopic} onChange={(v) => { state.pubTopic = v }} class="w-[220px]" />
-            <TextInput placeholder="发一条测试消息到 topic/*" value={state.pubText} onChange={(v) => { state.pubText = v }} class="grow" />
+            <TextInput label="发布主题" placeholder="topic/ui" value={state.pubTopic} onChange={(v) => { state.pubTopic = v }} class="w-[220px]" />
+            <TextInput label="测试消息内容" placeholder="发一条测试消息到 topic/*" value={state.pubText} onChange={(v) => { state.pubText = v }} class="grow" />
             <Button onClick={publish}>发布</Button>
           </Row>
           <Row class="gap-1.5 items-center">
-            <TextInput placeholder="topic/#" value={state.subTopic} onChange={(v) => { state.subTopic = v }} class="w-[220px]" />
+            <TextInput label="订阅主题" placeholder="topic/#" value={state.subTopic} onChange={(v) => { state.subTopic = v }} class="w-[220px]" />
             <Button onClick={subscribe}>订阅（本面板）</Button>
           </Row>
           <Text class="text-[12px] text-tertiary">订阅 sys/bus/# 可看每 20 秒聚合的丢弃诊断事件。</Text>

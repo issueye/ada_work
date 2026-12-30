@@ -115,7 +115,10 @@ const theme = () => JSON.parse(themeRaw() || "{}")
   `Meter` `Canvas`（`onDraw`）。
 - 按钮：`Button` `PrimaryButton`（子文本或 `label`，`onClick`）。
 - 输入（`value` + `onChange` 两向写回）：`TextInput`/`SearchField`
-  （`placeholder`/`password`/`multiline`，`onSubmit` 回车）、
+  （`placeholder`/`password`/`multiline`，`onSubmit` 回车；**必须带
+  `label="字段名"`** 无障碍名，多字段表单再给可见小标签，不要只靠
+  placeholder——填入后消失、读屏无名，`ada check` 会提示；焦点环
+  宿主统一 2px 内嵌，不用自绘）、
   `NumberInput`/`Slider`/`StepSlider`/`Stepper`/`Rating`
   （`min`/`max`/`step`）、`Switch`/`Checkbox`/`Toggle`（`checked`）、
   `Radio`/`RadioGroup`、`Segmented`/`Tabs`/`Select`
@@ -159,6 +162,10 @@ const theme = () => JSON.parse(themeRaw() || "{}")
 </Column>
 ```
 
+- 整页（`page.main`）几何与宿主对齐：根容器 `py-4 px-4`（横向
+  内边距 16，与宿主页头左缘齐平，不要 px-6）；字阶与宿主同档——
+  分区标题 `text-[13px] font-semibold text-fg`、正文 `text-[13px]`、
+  说明 `text-[12px] text-muted`，正文不要落在 12px 元信息档。
 - 间距 1 = 4px（`p-3`=12、`px-2.5`=10、`gap-2`=8）；非整档用任意值
   `p-[10px]`、`w-[260px]`、`text-[13px]`（字号用任意值精确，字号
   不要小于 12）。圆角宿主上限 6：`rounded-md`=6，更大命名档位自动钳

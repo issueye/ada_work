@@ -233,7 +233,7 @@ export default function AskForm(props: any) {
           </Column>
           </Show>
           <Show when={state.free}>
-            <TextInput placeholder="输入回答…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={next} />
+            <TextInput label="回答" placeholder="输入回答…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={next} />
           </Show>
           <Show when={state.hint !== ''}>
             <Text class="text-[12px] text-tertiary">{state.hint}</Text>

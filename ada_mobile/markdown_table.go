@@ -54,7 +54,7 @@ func markdownOptions() kit.MarkdownOptions {
 	th := kit.MarkdownTheme()
 	ink := s.LightDark(s.Hex("#1B1B1E"), s.Hex("#D7D9DE"))
 	secondary := s.LightDark(s.Hex("#62626A"), s.Hex("#A7ABB3"))
-	muted := s.LightDark(s.Hex("#6E6E76"), s.Hex("#9BA0A8"))
+	muted := s.LightDark(s.Hex("#64646C"), s.Hex("#9BA0A8"))
 	th.FontSize = 14.5
 	th.LineHeight = 1.6
 	th.Text = ink

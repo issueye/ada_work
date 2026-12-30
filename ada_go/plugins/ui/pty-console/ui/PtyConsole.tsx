@@ -956,11 +956,14 @@ export default function PtyConsole(props: any) {
       <Show when={state.sshOpen}>
         <Column class="gap-1.5 py-2.5 px-3 rounded-md border border-border bg-panel">
         <Row class="gap-1.5 items-center">
-          <TextInput placeholder="SSH 主机，如 192.168.1.10" value={state.sshHost} onChange={(v) => { state.sshHost = v }} class="grow" />
-          <TextInput placeholder="端口 22" value={state.sshPort} onChange={(v) => { state.sshPort = v }} class="w-[84px]" />
+          <Text class="text-[12px] text-tertiary">主机</Text>
+          <TextInput label="SSH 主机" placeholder="SSH 主机，如 192.168.1.10" value={state.sshHost} onChange={(v) => { state.sshHost = v }} class="grow" />
+          <Text class="text-[12px] text-tertiary">端口</Text>
+          <TextInput label="SSH 端口" placeholder="端口 22" value={state.sshPort} onChange={(v) => { state.sshPort = v }} class="w-[84px]" />
         </Row>
         <Row class="gap-1.5 items-center">
-          <TextInput placeholder="用户名" value={state.sshUser} onChange={(v) => { state.sshUser = v }} class="grow" />
+          <Text class="text-[12px] text-tertiary">用户</Text>
+          <TextInput label="SSH 用户名" placeholder="用户名" value={state.sshUser} onChange={(v) => { state.sshUser = v }} class="grow" />
           <Text class="text-[12px] text-tertiary">密码</Text>
           <TextInput password label="SSH 密码（不保存）" placeholder="密码（不保存）" value={state.sshPass} onChange={(v) => { state.sshPass = v }} class="grow" />
           <PrimaryButton onClick={connectSSH}>连接 SSH</PrimaryButton>
@@ -970,7 +973,7 @@ export default function PtyConsole(props: any) {
       <Show when={state.newCwdOpen}>
         <Row class="gap-1.5 items-center">
         <Text class="text-[12px] text-tertiary">本地目录</Text>
-        <TextInput placeholder="绝对路径，如 D:\work\ada_work" value={state.newCwd} onChange={(v) => { state.newCwd = v }} onSubmit={openNewCwd} class="grow" />
+        <TextInput label="本地目录绝对路径" placeholder="绝对路径，如 D:\work\ada_work" value={state.newCwd} onChange={(v) => { state.newCwd = v }} onSubmit={openNewCwd} class="grow" />
         <PrimaryButton onClick={openNewCwd}>新建会话</PrimaryButton>
         <Button onClick={cancelNewCwd}>取消</Button>
       </Row>
@@ -978,7 +981,7 @@ export default function PtyConsole(props: any) {
       <Show when={state.renameOpen}>
         <Row class="gap-1.5 items-center">
         <Text class="text-[12px] text-tertiary">会话名</Text>
-        <TextInput placeholder="留空恢复目录名" value={state.renameDraft} onChange={(v) => { state.renameDraft = v }} onSubmit={saveRename} class="grow" />
+        <TextInput label="会话新名称（留空恢复目录名）" placeholder="留空恢复目录名" value={state.renameDraft} onChange={(v) => { state.renameDraft = v }} onSubmit={saveRename} class="grow" />
         <PrimaryButton onClick={saveRename}>保存名称</PrimaryButton>
         <Button onClick={cancelRename}>取消</Button>
       </Row>
@@ -1005,7 +1008,7 @@ export default function PtyConsole(props: any) {
       <Show when={state.searchOpen}>
         <Row class="gap-1.5 items-center">
         <Icon name="search" class="text-[14px] text-tertiary" />
-        <TextInput placeholder="搜索输出（只显示命中行并高亮）" value={state.searchQuery} onChange={(v) => { state.searchQuery = v }} class="grow" />
+        <TextInput label="搜索终端输出" placeholder="搜索输出（只显示命中行并高亮）" value={state.searchQuery} onChange={(v) => { state.searchQuery = v }} class="grow" />
         <Text class="text-[12px] text-tertiary">
           {searchCount()}
            行命中
@@ -1046,7 +1049,7 @@ export default function PtyConsole(props: any) {
           </Row>
           <Row class="gap-1.5 items-center">
             <Button onClick={sftpParent}>上级</Button>
-            <TextInput placeholder="远程目录路径" value={state.sftpPath} onChange={(v) => { state.sftpPath = v }} onSubmit={sftpReload} class="grow" />
+            <TextInput label="SFTP 远程目录路径" placeholder="远程目录路径" value={state.sftpPath} onChange={(v) => { state.sftpPath = v }} onSubmit={sftpReload} class="grow" />
             <Button onClick={sftpReload}>加载</Button>
           </Row>
           <Show when={state.sftpMsg !== ''}>
@@ -1086,7 +1089,7 @@ export default function PtyConsole(props: any) {
                 {(line) => (
                   <Row class="gap-1.5 items-center">
                 <Text class="text-[12px] w-[28px] text-tertiary">{line.n}</Text>
-                <TextInput placeholder=" " value={line.text} onChange={(v) => { line.text = v }} class="grow" />
+                <TextInput label="粘贴内容行" placeholder=" " value={line.text} onChange={(v) => { line.text = v }} class="grow" />
                 <Row role="button" focusable label={'删除第 ' + line.n + ' 行'} onClick={() => { sftpRemoveLine(line) }} class="py-0.5 px-1 rounded cursor-pointer hover:bg-fill-hover"><Icon name="x" class="text-[12px] text-tertiary" /></Row>
               </Row>
                 )}
@@ -1105,8 +1108,8 @@ export default function PtyConsole(props: any) {
           </Row>
           <Divider />
           <Text class="text-[12px] font-semibold text-fg">上传 / 下载</Text>
-          <TextInput placeholder="本机路径，如 D:\downloads\file.txt" value={state.sftpLocalPath} onChange={(v) => { state.sftpLocalPath = v }} />
-          <TextInput placeholder="上传后的远程文件名（留空用本机文件名）" value={state.sftpUploadName} onChange={(v) => { state.sftpUploadName = v }} />
+          <TextInput label="本机文件路径" placeholder="本机路径，如 D:\downloads\file.txt" value={state.sftpLocalPath} onChange={(v) => { state.sftpLocalPath = v }} />
+          <TextInput label="上传后的远程文件名" placeholder="上传后的远程文件名（留空用本机文件名）" value={state.sftpUploadName} onChange={(v) => { state.sftpUploadName = v }} />
           <Row class="gap-1.5 items-center">
             <Button onClick={sftpDownload}>下载选中文件</Button>
             <Button onClick={sftpUpload}>上传到当前目录</Button>
@@ -1116,7 +1119,7 @@ export default function PtyConsole(props: any) {
       </Row>
       <Row class="gap-2 items-center">
         <Text class="text-[14px] font-semibold text-accent-ink">›</Text>
-        <TextInput placeholder="输入命令，Tab 补全 · ↑↓ 历史 · 粘贴多行先确认" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
+        <TextInput label="终端命令" placeholder="输入命令，Tab 补全 · ↑↓ 历史 · 粘贴多行先确认" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
         <PrimaryButton onClick={send}>发送</PrimaryButton>
       </Row>
       <Row class="gap-1 items-center">

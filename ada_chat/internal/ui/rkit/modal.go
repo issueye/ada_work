@@ -4,8 +4,10 @@ package rkit
 // 壳走原生 ui.Dialog(open 信号驱动,Esc/遮罩关闭、焦点陷阱、
 // 关闭后焦点回原处都归 mygo),面板几何/色口径与 onevra Dialog
 // + kit.Modal 一致(宽由调用方、圆角 12、内边距 20、标题行 +
-// 关闭键、正文滚动、底部取消/确认)。Tall 口径高度固定窗体
-// 80%,正文区占满剩余高度不套外层滚动,内部滚动归调用方。
+// 关闭键、正文滚动、底部取消/确认)。Height 是高度上限
+// (UED 批4 自适应):内容少时面板按内容收缩,不再下半 45%
+// 空白;内容多时顶到上限、内部滚动归调用方。窄窗全屏
+// (Fullscreen)仍定高贴边。
 //
 // 开合真相仍在宿主 *bool:宿主帧把开合同步进 open 信号,用户
 // Esc/遮罩/取消/关闭键把信号置 false,宿主经 Watch 收 onClose
@@ -28,7 +30,7 @@ import (
 type ModalSnapshot struct {
 	Title      string
 	Width      float32
-	Height     float32 // Tall 时为窗体高 80%;0 表示按内容高
+	Height     float32 // 高度上限(Tall 时为窗体高 80%);0 表示按内容高
 	NoFooter   bool
 	Bare       bool // 无壳标题行/内边距,正文自带头(任务弹窗)
 	Fullscreen bool // 窄窗全屏化:圆角 0
@@ -112,7 +114,11 @@ func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
 				s.BorderStyle(s.Solid),
 			}
 			if v != nil && v.Height > 0 {
-				attrs = append(attrs, s.Height(v.Height))
+				if v.Fullscreen {
+					attrs = append(attrs, s.Height(v.Height))
+				} else {
+					attrs = append(attrs, s.MaxHeight(v.Height))
+				}
 			}
 			return s.Of(attrs...)
 		}))
@@ -201,14 +207,16 @@ func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
 					Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 			})
 		})
-		// 正文:Tall 占满剩余高度(内部滚动归调用方),普通弹窗
-		// 较长内容在面板内滚动,标题与底部操作始终可见。
+		// 正文:有高度上限时正文列可收缩(内容少面板随之
+		// 收缩、内容多顶到上限内部滚动归调用方);无上限的
+		// 普通弹窗较长内容在面板内滚动,标题与底部操作
+		// 始终可见。
 		ui.DynamicOn(func() bool {
 			v := snap()
 			return v != nil && v.Height > 0
 		}, func(tall bool) {
 			if tall {
-				ui.Column().Style(s.Grow(1), s.MinHeight(0),
+				ui.Column().Style(s.Shrink(1), s.MinHeight(0),
 					s.Width(s.Fill)).Children(content)
 			} else {
 				ui.ScrollView().Style(s.Shrink(1), s.MinHeight(0),

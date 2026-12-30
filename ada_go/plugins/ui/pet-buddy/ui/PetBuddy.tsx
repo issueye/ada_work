@@ -121,7 +121,7 @@ export default function PetBuddy(props: any) {
         </Text>
         </Show>
         <Row class="gap-1.5 items-center">
-          <TextInput placeholder="对小宠说点什么…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
+          <TextInput label="对小宠说点什么" placeholder="对小宠说点什么…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
           <PrimaryButton onClick={send}>发送</PrimaryButton>
         </Row>
         <Show when={state.error !== ''}>

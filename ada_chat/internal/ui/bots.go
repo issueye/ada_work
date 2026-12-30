@@ -26,32 +26,53 @@ type botGlyph struct {
 	svg               func() *ui.SVG
 }
 
+// 身份色口径(UED 批4 拍板):中性灰+靛蓝,不再五色相绕单一
+// 强调;机器人靠图标字形区分,颜色只分靛蓝/中性两档。存量
+// 饱和色在 botAccentThemes 渲染时迁移到这两档,存档不改写,
+// 回退本批即恢复旧色(可回退)。
 var botGlyphs = []botGlyph{
 	{"bot", "机器人", "#5e6ad2", lucide.Bot}, // 默认身份色=靛蓝(设计稿 v2)
-	{"sparkles", "灵感", "#eb2f96", lucide.Sparkles},
-	{"brain", "思考", "#1677ff", lucide.Brain},
-	{"code", "代码", "#13c2c2", lucide.Code},
-	{"palette", "设计", "#faad14", lucide.Palette},
-	{"book", "知识", "#52c41a", lucide.BookOpen},
-	{"rocket", "上手", "#f88c13", lucide.Rocket},
-	{"wrench", "工具", "#383838", lucide.Wrench},
+	{"sparkles", "灵感", "#62626a", lucide.Sparkles},
+	{"brain", "思考", "#5e6ad2", lucide.Brain},
+	{"code", "代码", "#62626a", lucide.Code},
+	{"palette", "设计", "#5e6ad2", lucide.Palette},
+	{"book", "知识", "#62626a", lucide.BookOpen},
+	{"rocket", "上手", "#62626a", lucide.Rocket},
+	{"wrench", "工具", "#62626a", lucide.Wrench},
 }
 
-// botAccentThemes 给机器人身份色一套明/暗变体。
-//
-// 同一个饱和色不能同时服务两种背景:亮青/亮黄/亮绿在浅色下只有 1.7–2.0:1,
-// 近黑灰在暗色下只有 1.7:1。旧值作为持久化数据继续保留,渲染时按当前主题取变体。
+// botAccentThemes 给机器人身份色一套明/暗变体,并承接存量
+// 饱和色的迁移(UED 批4):旧粉/蓝/青/黄/绿/橙/紫在渲染时
+// 统一落到中性灰或靛蓝档,浅色对比 ≥4:1、深色 ≥5:1(旧亮青
+// 对白底仅 2.21:1)。存档里的原色值不改写——回退本批即恢复
+// 旧呈现;未登记的自定义色仍原样使用(用户自选身份色保留)。
 var botAccentThemes = func() map[string][2]string {
-	pairs := []struct{ base, light, dark string }{
-		{"#5e6ad2", "#4653B8", "#9AA5FF"}, // 靛蓝(默认机器人)
-		{"#7858f9", "#6941C6", "#A48AFB"}, // 紫(存量机器人自定义色,不迁移)
-		{"#eb2f96", "#C11574", "#F670C7"}, // 粉
-		{"#1677ff", "#175CD3", "#53B1FD"}, // 蓝
-		{"#13c2c2", "#0E7090", "#67E3F9"}, // 青
-		{"#faad14", "#B54708", "#FEC84B"}, // 黄
-		{"#52c41a", "#067647", "#85E89D"}, // 绿
-		{"#f88c13", "#B93815", "#FDB022"}, // 橙
-		{"#383838", "#475467", "#98A2B3"}, // 灰
+	indigo := [2]string{"#4653B8", "#9AA5FF"}  // 靛蓝档
+	neutral := [2]string{"#4A4A52", "#A7ABB3"} // 中性灰档
+	pairs := []struct {
+		base  string
+		light string
+		dark  string
+	}{
+		{"#5e6ad2", indigo[0], indigo[1]},   // 靛蓝(默认机器人)
+		{"#62626a", neutral[0], neutral[1]}, // 中性灰(新身份色)
+		{"#7858f9", indigo[0], indigo[1]},   // 紫(存量)→靛蓝
+		{"#eb2f96", neutral[0], neutral[1]}, // 粉(存量)→中性
+		{"#1677ff", indigo[0], indigo[1]},   // 蓝(存量)→靛蓝
+		{"#13c2c2", neutral[0], neutral[1]}, // 青(存量)→中性
+		{"#faad14", neutral[0], neutral[1]}, // 黄(存量)→中性
+		{"#52c41a", neutral[0], neutral[1]}, // 绿(存量)→中性
+		{"#f88c13", neutral[0], neutral[1]}, // 橙(存量)→中性
+		{"#383838", neutral[0], neutral[1]}, // 灰(存量)→中性
+		// 旧明/暗变体若被存回存档,同样迁移,不漏档。
+		{"#6941c6", indigo[0], indigo[1]},
+		{"#c11574", neutral[0], neutral[1]},
+		{"#175cd3", indigo[0], indigo[1]},
+		{"#0e7090", neutral[0], neutral[1]},
+		{"#b54708", neutral[0], neutral[1]},
+		{"#067647", neutral[0], neutral[1]},
+		{"#b93815", neutral[0], neutral[1]},
+		{"#475467", neutral[0], neutral[1]},
 	}
 	m := make(map[string][2]string, len(pairs)*3)
 	for _, p := range pairs {

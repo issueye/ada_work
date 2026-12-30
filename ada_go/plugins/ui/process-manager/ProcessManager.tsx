@@ -81,7 +81,7 @@ export default function ProcessManager(props: any) {
     统一骨架——行式列表 + 发丝线,去外框卡与行卡。 */
     <Column class="w-full h-full gap-0">
       <ScrollView class="h-full grow min-h-0">
-        <Column class="py-4 px-6 gap-4">
+        <Column class="py-4 px-4 gap-4">
           <Row class="gap-2 items-center">
             <Text class="text-[13px] grow basis-0 min-w-0 text-muted">
 
@@ -131,7 +131,7 @@ export default function ProcessManager(props: any) {
                       <Text class="text-[12px] truncate text-tertiary">{p.workspace}</Text>
                     </Show>
                   </Column>
-                  <Text class="text-[12px] font-semibold" style={{ color: stateColor(p.state) }}>{p.state}</Text>
+                  <Text class="text-[13px] font-semibold" style={{ color: stateColor(p.state) }}>{p.state}</Text>
                   <Text class="text-[12px] text-tertiary">{kindLabel(p.kind)}</Text>
                   <Text class="text-[12px] text-tertiary">
                     PID 

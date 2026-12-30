@@ -275,7 +275,7 @@ export default function McpCard(props: any) {
     统一骨架:行式列表 + 发丝线,不套卡片。 */
     <Column class="w-full h-full gap-0">
       <ScrollView class="h-full grow min-h-0">
-        <Column class="py-4 px-6 gap-4">
+        <Column class="py-4 px-4 gap-4">
           <Row class="gap-2 items-center">
             <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{state.pathText}</Text>
             <Button onClick={refresh}>刷新</Button>
@@ -313,7 +313,7 @@ export default function McpCard(props: any) {
                       <Row class="gap-1.5 items-center">
                         <Text class="text-[13px] font-semibold text-fg">{s.name}</Text>
                         <Show when={!enabled(s)}>
-                          <Text class="text-[12px] text-error-text">已停用</Text>
+                          <Text class="text-[13px] text-error-text">已停用</Text>
                         </Show>
                       </Row>
                       <Text class="text-[12px] truncate text-muted">{transport(s)}</Text>
@@ -350,7 +350,9 @@ export default function McpCard(props: any) {
                       <For each={state.editHeaders} key={(h) => h.id}>
                         {(h) => (
                           <Row class="gap-1.5 items-center">
-                        <TextInput placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
+                        <Text class="text-[12px] text-muted">名称</Text>
+                        <Text class="text-[12px] text-muted">名称</Text>
+                  <TextInput label="请求头名称" placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
                         <Text class="text-[12px] text-muted">值</Text>
                         <TextInput label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
                         <Button onClick={() => { removeEditHeader(h.id) }}>移除</Button>
@@ -385,13 +387,25 @@ export default function McpCard(props: any) {
                 <Text class="text-[13px] font-semibold text-fg pt-0 px-0 pb-2">新增服务器</Text>
                 <Divider class="text-divider" />
               </Column>
-              <Row class="gap-2 items-center">
-                <TextInput placeholder="名称,如 filesystem" value={state.newName} onChange={(v) => { state.newName = v }} class="grow" />
-                <TextInput placeholder="stdio 命令,如 npx" value={state.newCommand} onChange={(v) => { state.newCommand = v }} class="grow" />
+              <Row class="gap-2 items-start">
+                <Column class="gap-1.5 grow basis-0 min-w-0">
+                  <Text class="text-[13px] font-semibold text-fg">名称</Text>
+                  <TextInput label="服务器名称" placeholder="名称,如 filesystem" value={state.newName} onChange={(v) => { state.newName = v }} />
+                </Column>
+                <Column class="gap-1.5 grow basis-0 min-w-0">
+                  <Text class="text-[13px] font-semibold text-fg">命令</Text>
+                  <TextInput label="stdio 命令" placeholder="stdio 命令,如 npx" value={state.newCommand} onChange={(v) => { state.newCommand = v }} />
+                </Column>
               </Row>
-              <Row class="gap-2 items-center">
-                <TextInput placeholder="stdio 参数,空格分隔" value={state.newArgs} onChange={(v) => { state.newArgs = v }} class="grow" />
-                <TextInput placeholder="HTTP URL" value={state.newURL} onChange={(v) => { state.newURL = v }} class="grow" />
+              <Row class="gap-2 items-end">
+                <Column class="gap-1.5 grow basis-0 min-w-0">
+                  <Text class="text-[13px] font-semibold text-fg">stdio 参数</Text>
+                  <TextInput label="stdio 参数（空格分隔）" placeholder="stdio 参数,空格分隔" value={state.newArgs} onChange={(v) => { state.newArgs = v }} />
+                </Column>
+                <Column class="gap-1.5 grow basis-0 min-w-0">
+                  <Text class="text-[13px] font-semibold text-fg">URL</Text>
+                  <TextInput label="HTTP URL" placeholder="HTTP URL" value={state.newURL} onChange={(v) => { state.newURL = v }} />
+                </Column>
                 <Button onClick={add}>添加</Button>
               </Row>
               <Row class="gap-1.5 items-center">
@@ -404,7 +418,7 @@ export default function McpCard(props: any) {
                 <For each={state.newHeaders} key={(h) => h.id}>
                   {(h) => (
                     <Row class="gap-1.5 items-center">
-                  <TextInput placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
+                  <TextInput label="请求头名称" placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
                   <Text class="text-[12px] text-muted">值</Text>
                   <TextInput label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
                   <Button onClick={() => { removeNewHeader(h.id) }}>移除</Button>

@@ -1044,6 +1044,16 @@ func (s *session) mountTextInput(search bool, props *engine.Object, propsVal eng
 		}
 	}
 	s.applyCommonProps(ti.Element, props, propsVal)
+	// UED 批4:插件输入框与宿主同口径——2px 内嵌焦点环
+	// (focus-visible 才显示);没写 label 时以 placeholder
+	// 兜底无障碍名,不让读屏念到无名输入框。显式 label
+	// 仍是作者纪律(ada check 提示),兜底不替代可见标签。
+	ti.Element.FocusRingOffset(-2)
+	if s.getStaticString(props, s.keys.label) == "" {
+		if ph := s.getStaticString(props, s.keys.placeholder); ph != "" {
+			ti.Element.Label(ph)
+		}
+	}
 	return s.wrapElement(ti.Element), nil
 }
 
@@ -1059,6 +1069,7 @@ func (s *session) mountNumberInput(props *engine.Object, propsVal engine.Value) 
 	}
 	sig := s.bindFloatSignalProp(props, propsVal, s.keys.value, lo)
 	el := ui.NumberInput(sig, lo, hi, step)
+	el.Element.FocusRingOffset(-2) // 与 TextInput 同焦点环口径
 	s.wireFloatOnChange(el.Element, props, sig)
 	s.applyCommonProps(el.Element, props, propsVal)
 	return s.wrapElement(el.Element), nil
@@ -1067,6 +1078,7 @@ func (s *session) mountNumberInput(props *engine.Object, propsVal engine.Value) 
 func (s *session) mountEditableText(props *engine.Object, propsVal engine.Value) (engine.Value, error) {
 	sig := s.bindStringSignalProp(props, propsVal, s.keys.value, "")
 	el := ui.EditableText(sig)
+	el.FocusRingOffset(-2) // 与 TextInput 同焦点环口径
 	if props != nil {
 		if fn := s.getCallbackProp(props, s.keys.onChange); fn != nil {
 			el.OnChange(func() {

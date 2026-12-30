@@ -18,6 +18,8 @@ export default function Card() {
       <Row role="button" onClick={() => {}} class="py-1 px-2"><Text class="text-[13px]">缺 focusable/label</Text></Row>
       <Row role="button" focusable label="合规行" onClick={() => {}} class="py-1 px-2 rounded-md"><Text class="text-[12px]">合规</Text></Row>
       <Button onClick={() => {}}>真按钮无 role 不报</Button>
+      <TextInput placeholder="只有占位" value={x} onChange={(v) => {}} />
+      <TextInput label="名称" placeholder="名称" value={x} onChange={(v) => {}} />
       <Column style={{ shadow: { y: 2, blur: 8 }, borderRadius: 10 }} />
       <Column class="rounded-full shadow-none text-[12px]" />
     </Column>
@@ -35,10 +37,13 @@ export default function Card() {
 		t.Errorf("注释里的 rounded-[12px] 不应误报,实际 %d 处:\n%s", n, joined)
 	}
 	wjoined := strings.Join(warnings, "\n")
-	for _, want := range []string{"text-[11px]", "缺 focusable 或 label"} {
+	for _, want := range []string{"text-[11px]", "缺 focusable 或 label", "<TextInput> 缺 label"} {
 		if !strings.Contains(wjoined, want) {
 			t.Errorf("守卫应提示 %q:\n%s", want, wjoined)
 		}
+	}
+	if n := strings.Count(wjoined, "缺 label"); n != 1 {
+		t.Errorf("带 label 的输入框不应提示,实际 %d 处:\n%s", n, wjoined)
 	}
 	if strings.Contains(joined, "text-[11px]") {
 		t.Errorf("字号下限只提示不拦截:\n%s", joined)

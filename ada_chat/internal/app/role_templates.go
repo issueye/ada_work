@@ -63,7 +63,7 @@ var builtinBotTemplates = []BotTemplate{{
 	Description: "拆目标、派任务、盯进度、验收交付。",
 	Permission:  PermissionWorkspace,
 	Icon:        "rocket",
-	Color:       "#f88c13",
+	Color:       "#62626a",
 	Builtin:     true,
 	Skills: []string{
 		SkillLeaderOrchestration, SkillProjectPlanning, SkillRiskAndChange, SkillStakeholderUpdate,
@@ -98,7 +98,7 @@ var builtinBotTemplates = []BotTemplate{{
 	Description: "查资料、找证据、给出来源可核查的结论。",
 	Permission:  PermissionWorkspace,
 	Icon:        "book",
-	Color:       "#52c41a",
+	Color:       "#62626a",
 	Builtin:     true,
 	Skills: []string{
 		SkillResearchPlaybook, SkillSourceVerification, SkillComparisonBenchmark, SkillTechnicalSpike,
@@ -132,7 +132,7 @@ var builtinBotTemplates = []BotTemplate{{
 	Description: "读代码、做最小改动、跑验证并报告结果。",
 	Permission:  PermissionWorkspace,
 	Icon:        "code",
-	Color:       "#13c2c2",
+	Color:       "#62626a",
 	Builtin:     true,
 	Skills: []string{
 		SkillSoftwareImplementation, SkillCodebaseNavigation, SkillDebuggingRootCause, SkillCodeReview, SkillMygoDesktopPitfalls,
@@ -167,7 +167,7 @@ var builtinBotTemplates = []BotTemplate{{
 	Description: "从需求与风险出发设计测试并独立验收。",
 	Permission:  PermissionWorkspace,
 	Icon:        "wrench",
-	Color:       "#383838",
+	Color:       "#62626a",
 	Builtin:     true,
 	Skills: []string{
 		SkillQualityAssurance, SkillTestDesign, SkillBugReporting, SkillAutomationTesting,
@@ -200,7 +200,7 @@ var builtinBotTemplates = []BotTemplate{{
 	Description: "澄清用户问题，产出可执行的需求与验收标准。",
 	Permission:  PermissionWorkspace,
 	Icon:        "sparkles",
-	Color:       "#eb2f96",
+	Color:       "#62626a",
 	Builtin:     true,
 	Skills: []string{
 		SkillProductRequirements, SkillUserResearchSynthesis, SkillPrioritizationRoadmap, SkillAcceptanceCriteria,

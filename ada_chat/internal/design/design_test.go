@@ -36,10 +36,14 @@ func TestAccessibleTokenContrast(t *testing.T) {
 		want float64
 	}{
 		{"light tertiary/page", light, light.TextTertiary, light.BgLayout, 4.5},
-		// 四级文字(设计稿 v2 #6E6E76/#9BA0A8)落在真实小字上,
-		// 对主区与侧栏底都必须 ≥4.5:1(旧 #9B9BA2 只有 2.76:1)。
+		// 四级文字(UED 批4 #64646C/#9BA0A8)落在真实小字上,
+		// 对主区/侧栏/面板/hover/选中(含用户气泡)全部灰阶底
+		// 都必须 ≥4.5:1(旧 #6E6E76 对选中底只有 3.91:1)。
 		{"light quaternary/panel", light, light.TextQuaternary, light.BgContainer, 4.5},
 		{"light quaternary/page", light, light.TextQuaternary, light.BgLayout, 4.5},
+		{"light quaternary/secondary", light, light.TextQuaternary, light.BgContainerSecondary, 4.5},
+		{"light quaternary/hover", light, light.TextQuaternary, light.FillTertiary, 4.5},
+		{"light quaternary/selected", light, light.TextQuaternary, light.FillSecondary, 4.5},
 		{"dark quaternary/panel", dark, dark.TextQuaternary, dark.BgContainer, 4.5},
 		{"dark quaternary/page", dark, dark.TextQuaternary, dark.BgLayout, 4.5},
 		{"dark quaternary/secondary", dark, dark.TextQuaternary, dark.BgContainerSecondary, 4.5},
@@ -191,7 +195,7 @@ func TestPlainGrayIsTheDefaultAppearance(t *testing.T) {
 	want := map[bool]map[string]string{
 		false: {"side": "#f5f5f6", "main": "#ffffff", "border": "#e4e4e7",
 			"hover": "#ececee", "selected": "#e2e2e6",
-			"text": "#1b1b1e", "sec": "#62626a", "ter": "#6e6e76", "accent": "#5e6ad2"},
+			"text": "#1b1b1e", "sec": "#62626a", "ter": "#64646c", "accent": "#5e6ad2"},
 		true: {"side": "#16171a", "main": "#111214", "border": "#28292e",
 			"hover": "#22242a", "selected": "#2a2c33",
 			"text": "#d7d9de", "sec": "#a7abb3", "ter": "#9ba0a8", "accent": "#828fff"},
@@ -275,6 +279,27 @@ func TestSurfaceLayerContrast(t *testing.T) {
 			botBubble := BotBubbleSurface(tk)
 			if botBubble == bubble {
 				t.Errorf("%s dark=%v 机器人气泡应与用户气泡灰阶可分", accent.Key, dark)
+			}
+			// UED 批4 气泡定档:两档之间与各自对主区的表面
+			// 对比都要可辨(旧机器人气泡对白底仅 1.07:1)。
+			if got := contrast(botBubble, bubble); got < 1.10 {
+				t.Errorf("%s dark=%v 机器人/用户气泡表面对比 %.3f:1 < 1.10", accent.Key, dark, got)
+			}
+			if got := contrast(botBubble, tk.BgContainer); got < 1.10 {
+				t.Errorf("%s dark=%v 机器人气泡/主区表面对比 %.3f:1 < 1.10", accent.Key, dark, got)
+			}
+			if got := contrast(bubble, tk.BgContainer); got < 1.20 {
+				t.Errorf("%s dark=%v 用户气泡/主区表面对比 %.3f:1 < 1.20", accent.Key, dark, got)
+			}
+			if accent.Key == DefaultAccent {
+				wantBot, wantUser := "#eeeef0", "#e2e2e6"
+				if dark {
+					wantBot, wantUser = "#202226", "#2a2c33"
+				}
+				if hexOf(botBubble) != wantBot || hexOf(bubble) != wantUser {
+					t.Errorf("dark=%v 气泡定档 = %s/%s, want %s/%s",
+						dark, hexOf(botBubble), hexOf(bubble), wantBot, wantUser)
+				}
 			}
 			if got := contrast(tk.Text, botBubble); got < 4.5 {
 				t.Errorf("%s dark=%v 正文/机器人气泡 %.3f:1 < 4.5", accent.Key, dark, got)

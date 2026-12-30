@@ -31,8 +31,8 @@ import (
 type modalSpec struct {
 	Title      string
 	Width      float32
-	Tall       bool    // 高度固定窗体 80%(原 ModalTall 口径)
-	Height     float32 // 显式高度(任务弹窗 760/窄窗全屏);Tall 时忽略
+	Tall       bool    // 高度上限窗体 80%(UED 批4 自适应,内容少收缩)
+	Height     float32 // 高度上限(任务弹窗 760;窄窗全屏定高);Tall 时忽略
 	Bare       bool    // 无壳标题行/内边距,正文自带头(任务弹窗)
 	Fullscreen bool    // 窄窗全屏化:圆角 0 贴边(任务弹窗)
 	NoFooter   bool

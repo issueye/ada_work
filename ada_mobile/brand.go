@@ -31,7 +31,7 @@ var (
 // brandTokens 从 UIArc 的中性骨架派生完整 Token,色值对齐桌面
 // 灰阶令牌(ada_chat/internal/design):浅色侧栏灰 #F5F5F6/主区白/
 // 面板 #F0F0F2、深色 #16171A/#202226/#26282E,边框发丝线,文字
-// 四级 #6E6E76(浅)/#9BA0A8(深)对各底面 ≥4.5:1;强调只用靛蓝
+// 四级 #64646C(浅,UED 批4 与桌面同压一档)/#9BA0A8(深)对各底面 ≥4.5:1;强调只用靛蓝
 // 小信号(开关/选中点/链接),语义色与桌面 statusSeed 同值。
 // 圆角/阴影仍 UIArc 档位(定性大改待拍板),44px 命中区不变。
 func brandTokens(dark bool) uiarc.Tokens {
@@ -75,7 +75,7 @@ func brandTokens(dark bool) uiarc.Tokens {
 	t.BorderStrong = s.Hex("#8A8A92")
 	t.Foreground = s.Hex("#1B1B1E")
 	t.TextSecondary = s.Hex("#62626A")
-	t.TextMuted = s.Hex("#6E6E76")
+	t.TextMuted = s.Hex("#64646C")
 	t.Accent = s.Hex("#5E6AD2")
 	t.AccentStrong = s.Hex("#4F5AC0")
 	t.AccentSubtle = s.Hex("#5E6AD2").Alpha(.10)

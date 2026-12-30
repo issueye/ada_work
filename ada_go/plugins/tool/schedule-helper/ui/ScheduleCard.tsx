@@ -128,7 +128,7 @@ export default function ScheduleCard(props: any) {
     统一骨架:行式列表 + 发丝线,不套卡片。 */
     <Column class="w-full h-full gap-0">
       <ScrollView class="h-full grow min-h-0">
-        <Column class="py-4 px-6 gap-4">
+        <Column class="py-4 px-4 gap-4">
           <Row class="justify-between items-center gap-2">
             <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{state.pathText}</Text>
             <Button onClick={refresh}>刷新</Button>
@@ -171,10 +171,10 @@ export default function ScheduleCard(props: any) {
                           <Text class="text-[12px] text-tertiary">停用</Text>
                         </Show>
                         <Show when={t.cronBad}>
-                          <Text class="text-[12px] text-error-text">cron 非法</Text>
+                          <Text class="text-[13px] text-error-text">cron 非法</Text>
                         </Show>
                         <Show when={t.lastStatus === 'error'}>
-                          <Text class="text-[12px] text-error-text">上次失败</Text>
+                          <Text class="text-[13px] text-error-text">上次失败</Text>
                         </Show>
                       </Row>
                       <Text class="text-[12px] truncate text-muted">{meta(t)}</Text>
@@ -200,9 +200,12 @@ export default function ScheduleCard(props: any) {
                 <Text class="text-[13px] font-semibold text-fg pt-0 px-0 pb-2">新建任务</Text>
                 <Divider class="text-divider" />
               </Column>
-              <TextInput placeholder="任务名(可空，默认取内容前 40 字)" value={state.newTitle} onChange={(v) => { state.newTitle = v }} />
-              <TextInput placeholder="0 9 * * *   (分 时 日 月 周；每天 9:00)" value={state.newCron} onChange={(v) => { state.newCron = v }} />
-              <TextInput placeholder="到点要做什么，例如「总结今天的 GitHub 趋势」" value={state.newPrompt} onChange={(v) => { state.newPrompt = v }} />
+              <Text class="text-[13px] font-semibold text-fg">任务名（可空）</Text>
+              <TextInput label="任务名（可空）" placeholder="任务名(可空，默认取内容前 40 字)" value={state.newTitle} onChange={(v) => { state.newTitle = v }} />
+              <Text class="text-[13px] font-semibold text-fg">定时规则（分 时 日 月 周）</Text>
+              <TextInput label="定时规则（分 时 日 月 周）" placeholder="0 9 * * *   (分 时 日 月 周；每天 9:00)" value={state.newCron} onChange={(v) => { state.newCron = v }} />
+              <Text class="text-[13px] font-semibold text-fg">到点要做什么</Text>
+              <TextInput label="到点要做什么" placeholder="到点要做什么，例如「总结今天的 GitHub 趋势」" value={state.newPrompt} onChange={(v) => { state.newPrompt = v }} />
               <Show when={state.formError !== ''}>
                 <Text class="text-[13px] text-error-text">{state.formError}</Text>
               </Show>

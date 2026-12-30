@@ -462,7 +462,7 @@ export default function IndexPanel(props: any) {
   return (
     <Column class="w-full h-full gap-0">
       <ScrollView class="h-full grow min-h-0">
-        <Column class="py-4 px-6 gap-4">
+        <Column class="py-4 px-4 gap-4">
           <Row class="gap-2 items-center">
             <Text class="text-[13px] truncate grow basis-0 min-w-0 text-muted">
 
@@ -481,7 +481,7 @@ export default function IndexPanel(props: any) {
             <Row class="gap-2 items-center">
               <Icon name="search" class="text-[14px] text-tertiary" />
               <Text class="text-[13px] font-semibold truncate text-fg">索引进程</Text>
-              <Text class="text-[12px] font-semibold" style={{ color: processColor() }}>{processLabel()}</Text>
+              <Text class="text-[13px] font-semibold" style={{ color: processColor() }}>{processLabel()}</Text>
               <Spacer />
               <Show when={state.currentBotName !== ''}>
                 <Text class="text-[12px] truncate text-tertiary">
@@ -506,7 +506,7 @@ export default function IndexPanel(props: any) {
             </Text>
             </Show>
             <Show when={state.process.lastExitError}>
-              <Text class="text-[12px] text-error-text">
+              <Text class="text-[13px] text-error-text">
 
             最近退出错误:
               {state.process.lastExitError}
@@ -556,14 +556,14 @@ export default function IndexPanel(props: any) {
             </Column>
             </Show>
             <Show when={state.model.error}>
-              <Text class="text-[12px] text-error-text">
+              <Text class="text-[13px] text-error-text">
 
             模型下载失败:
               {state.model.error}
             </Text>
             </Show>
             <Show when={state.modelError !== '' && state.modelError !== state.model.error}>
-              <Text class="text-[12px] text-error-text">
+              <Text class="text-[13px] text-error-text">
 
             索引模型错误:
               {state.modelError}
@@ -637,7 +637,7 @@ export default function IndexPanel(props: any) {
               </Row>
               <Show when={state.confirmRoot === r.root}>
                 <Column class="gap-2 pt-1.5 px-0 pb-1">
-                <Text class="text-[12px] text-fg">
+                <Text class="text-[13px] text-fg">
 
                 确定重建这个工作区的索引吗?重建期间检索结果可能不完整,缓存会重新生成。
 
@@ -677,7 +677,7 @@ export default function IndexPanel(props: any) {
               </Text>
             </Row>
             <Divider class="text-divider" />
-            <Text class="text-[12px] font-semibold text-fg">工作区</Text>
+            <Text class="text-[13px] font-semibold text-fg">工作区</Text>
             <Show when={state.rootChoices.length === 0}>
               <Text class="text-[12px] text-tertiary">
 
@@ -690,21 +690,21 @@ export default function IndexPanel(props: any) {
                 <Column role="button" focusable label={c.root} selected={state.selectedRoot === c.root} onClick={() => { chooseRoot(c) }} class={() => "gap-0.5 p-2 rounded-md cursor-pointer" + ((state.selectedRoot === c.root) ? " bg-fill-selected" : " bg-panel") + " hover:bg-fill-hover"}>
               <Row class="gap-1.5 items-center">
                 <Show when={state.selectedRoot === c.root}>
-                  <Icon name="check" class="text-[12px] text-success-text" />
+                  <Icon name="check" class="text-[13px] text-success-text" />
                 </Show>
                 <Show when={state.selectedRoot !== c.root}>
                   <Icon name="circle" class="text-[12px] text-tertiary" />
                 </Show>
-                <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{c.root}</Text>
+                <Text class="text-[13px] truncate grow basis-0 min-w-0 text-fg">{c.root}</Text>
                 <Text class="text-[12px] text-tertiary">{c.tag}</Text>
               </Row>
             </Column>
               )}
             </For>
-            <Text class="text-[12px] font-semibold text-fg">模式</Text>
+            <Text class="text-[13px] font-semibold text-fg">模式</Text>
             <Segmented options="hybrid,bm25,vector" value={state.mode} onChange={(v) => { state.mode = v }} />
             <Row class="gap-2 items-center">
-              <TextInput placeholder="输入关键词或符号,如 search_code" value={state.query} onChange={(v) => { state.query = v }} onSubmit={search} class="grow" />
+              <TextInput label="搜索关键词或符号" placeholder="输入关键词或符号,如 search_code" value={state.query} onChange={(v) => { state.query = v }} onSubmit={search} class="grow" />
               <PrimaryButton onClick={search}>试搜</PrimaryButton>
             </Row>
             <Show when={state.searching}>
@@ -724,7 +724,7 @@ export default function IndexPanel(props: any) {
               {(h) => (
                 <Column role="button" focusable label={hitLoc(h)} onClick={() => { copyHit(h) }} class="gap-[3px] p-2 rounded-md cursor-pointer hover:bg-fill-hover">
               <Row class="gap-2 items-center">
-                <Text class="text-[12px] font-semibold truncate grow basis-0 min-w-0 text-fg">{hitLoc(h)}</Text>
+                <Text class="text-[13px] font-semibold truncate grow basis-0 min-w-0 text-fg">{hitLoc(h)}</Text>
                 <Text class="text-[12px] text-tertiary">{hitMeta(h)}</Text>
               </Row>
               <Show when={h.snippet}>

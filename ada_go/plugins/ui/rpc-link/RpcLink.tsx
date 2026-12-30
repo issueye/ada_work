@@ -270,7 +270,7 @@ export default function RpcLink(props: any) {
     统一骨架——分区标题 13/600 + 发丝线、行式列表、去三层卡。 */
     <Column class="w-full h-full gap-0">
       <ScrollView class="h-full grow min-h-0">
-        <Column class="py-4 px-6 gap-4">
+        <Column class="py-4 px-4 gap-4">
           <Column class="gap-1">
             <Text class="text-[15px] font-semibold text-fg">供移动端连接桌面客户端</Text>
             <Text class="text-[13px] leading-[1.5] text-muted">
@@ -336,7 +336,7 @@ export default function RpcLink(props: any) {
             <Show when={state.tab === '局域网直连'}>
               <Column class="gap-1.5">
               <Text class="text-[13px] font-semibold text-fg">监听地址</Text>
-              <TextInput placeholder="监听地址，如 0.0.0.0:17890" value={state.listen} onChange={(v) => { state.listen = v }} />
+              <TextInput label="监听地址" placeholder="监听地址，如 0.0.0.0:17890" value={state.listen} onChange={(v) => { state.listen = v }} />
               <Text class="text-[12px] leading-[1.5] text-muted">
 
               0.0.0.0:17890 可供同一 Wi-Fi 里的手机访问；只填 127.0.0.1 则限本机。无论选几个机器人都只监听这一个地址；端口填 0 由系统分配。监听非回环地址时必须填写访问令牌。
@@ -349,11 +349,11 @@ export default function RpcLink(props: any) {
               <Row class="gap-3 items-start">
                 <Column class="gap-1.5 grow basis-0 min-w-0">
                   <Text class="text-[13px] font-semibold text-fg">中继地址</Text>
-                  <TextInput placeholder="中继地址，如 relay.example.com:17900" value={state.relay} onChange={(v) => { state.relay = v }} />
+                  <TextInput label="中继地址" placeholder="中继地址，如 relay.example.com:17900" value={state.relay} onChange={(v) => { state.relay = v }} />
                 </Column>
                 <Column class="gap-1.5 grow basis-0 min-w-0">
                   <Text class="text-[13px] font-semibold text-fg">房间号</Text>
-                  <TextInput placeholder="房间号，如 office-desktop" value={state.room} onChange={(v) => { state.room = v }} />
+                  <TextInput label="房间号" placeholder="房间号，如 office-desktop" value={state.room} onChange={(v) => { state.room = v }} />
                 </Column>
               </Row>
               <Text class="text-[12px] leading-[1.5] text-muted">

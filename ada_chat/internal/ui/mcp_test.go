@@ -130,31 +130,18 @@ func TestMCPManagerAddAndSave(t *testing.T) {
 	openMCPDialog(t, tt)
 	waitText(t, tt, "filesystem")
 
-	// 位置从控件自身算出来,不写死整窗坐标:弹窗垂直居中,写死会随内容高度漂。
-	section, ok := tt.Find("新增服务器")
-	if !ok {
-		t.Fatal("找不到「新增服务器」")
+	// 按字段无障碍名聚焦填写(UED 批4 输入框补 label 后,
+	// 不再靠坐标猜输入框位置,标签增高也不漂)。
+	for _, field := range []struct{ label, value string }{
+		{"服务器名称", "web"},
+		{"stdio 命令", "npx"},
+		{"stdio 参数（空格分隔）", "-y server-web"},
+	} {
+		if err := tt.Focus(field.label); err != nil {
+			t.Fatalf("聚焦字段 %q: %v", field.label, err)
+		}
+		tt.Type(field.value)
 	}
-	add, ok := tt.Find("添加")
-	if !ok {
-		t.Fatal("找不到「添加」")
-	}
-	left := section.X
-	right := add.X + add.W
-	width := right - left
-	nameY := section.Y + section.H + 20
-	// 第一行:名称 / 命令 两个等宽输入框。
-	half := (width - 6) / 2
-	tt.ClickAt(left+half/2, nameY)
-	tt.Type("web")
-	tt.ClickAt(left+half+6+half/2, nameY)
-	tt.Type("npx")
-	// 第二行:参数 / HTTP URL 两个等宽输入框 + 添加按钮。
-	buttonW := add.W
-	inputW := (width - 12 - buttonW) / 2
-	rowY := add.Y + add.H/2
-	tt.ClickAt(left+inputW/2, rowY)
-	tt.Type("-y server-web")
 	tt.Frame()
 	if err := tt.Click("添加"); err != nil {
 		t.Fatal(err)

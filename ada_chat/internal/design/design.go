@@ -240,8 +240,9 @@ func baseTokens() (light, dark lobetheme.Tokens) {
 }
 
 // applyLightStructure 设置浅色灰阶:侧栏 #F5F5F6、主区纯白、边框 #E4E4E7、
-// 正文 #1B1B1E、次级 #62626A、四级 #6E6E76(设计稿 v2;旧 #9B9BA2
-// 在真实小字上只有 2.76:1,压深后对主区/侧栏 ≥4.5:1)。
+// 正文 #1B1B1E、次级 #62626A、四级 #64646C(UED 批4 再压一档:
+// 旧 #6E6E76 落在面板/hover/选中底只有 4.44/4.28/3.91:1,
+// 压深后对全部灰阶底面(含选中/用户气泡 #E2E2E6)≥4.5:1)。
 func applyLightStructure(tk *lobetheme.Tokens) {
 	side, main := style.Hex("#F5F5F6"), style.Hex("#FFFFFF")
 	tk.BgLayout = side
@@ -281,7 +282,7 @@ func applyLightStructure(tk *lobetheme.Tokens) {
 	tk.TextDescription = style.Hex("#5C5C64")
 	tk.TextTertiary = style.Hex("#5C5C64")
 	tk.TextPlaceholder = style.Hex("#62626A")
-	tk.TextQuaternary = style.Hex("#6E6E76")
+	tk.TextQuaternary = style.Hex("#64646C")
 	tk.TextDisabled = style.Hex("#B8B8BE")
 	tk.TextLightSolid = uiRGB(255, 255, 255)
 	tk.Icon = style.Hex("#62626A")
@@ -540,23 +541,26 @@ func AccentSurface(tk *lobetheme.Tokens) style.Color { return tk.Primary.Alpha(0
 // 位置与一档灰阶深浅区分。函数保留给皮肤包口径:皮肤下气泡仍
 // 由皮肤令牌派生,颜色跟随皮肤。
 
-// UserBubbleSurface 是用户气泡底:浅色 #F0F0F2 一档,深色抬升一档;
-// 第二个返回值保留兼容旧调用,恒为透明(无描边)。
+// UserBubbleSurface 是用户气泡底(UED 批4 设计稿定档):浅色
+// #E2E2E6(选中档)、深色 #2A2C33(选中档),对主区表面对比
+// 1.29/1.35:1,轮廓可辨;第二个返回值保留兼容旧调用,恒为
+// 透明(无描边)。皮肤下 FillSecondary 由皮肤派生,自动跟随。
 func UserBubbleSurface(tk *lobetheme.Tokens) (bg, border style.Color) {
-	if tk.Dark {
-		return tk.BgElevated, style.Transparent
-	}
-	return tk.BgContainerSecondary, style.Transparent
+	return tk.FillSecondary, style.Transparent
 }
 
 // BotBubbleSurface 是机器人回复气泡底:灰底无边框,比用户气泡
-// 浅一档(浅色 #F7F7F8 对 #F0F0F2、深色 #22242A 对 #26282E),
-// 左右位置之外再靠灰阶深浅区分发言者。
+// 浅一档(UED 批4:浅色 #EEEEF0 对 #E2E2E6、深色 #202226 对
+// #2A2C33,两档表面对比 ≥1.11:1;旧浅色 #F7F7F8 对白底仅
+// 1.07:1 几乎看不见)。皮肤下按主区→选中档混色派生同等步进。
 func BotBubbleSurface(tk *lobetheme.Tokens) style.Color {
-	if tk.Dark {
-		return tk.FillTertiary
+	if _, ok := skinInfoForTokens(tk); ok {
+		return lobetheme.Mix(tk.BgContainer, tk.FillSecondary, 0.6)
 	}
-	return tk.FillQuaternary
+	if tk.Dark {
+		return tk.BgContainerSecondary
+	}
+	return style.Hex("#EEEEF0")
 }
 
 // CodeChipSurface 是行内代码 chip 的底与字色。底走中性抬升面

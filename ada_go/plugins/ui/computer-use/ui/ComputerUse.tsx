@@ -567,7 +567,7 @@ export default function ComputerUse(props: any) {
           </Row>
           <Show when={state.launchOpen}>
             <Row class="gap-1.5 items-center">
-            <TextInput placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow" />
+            <TextInput label="应用名或路径" placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow" />
             <PrimaryButton onClick={launchApp}>{state.launchBusy ? '启动中…' : '启动'}</PrimaryButton>
           </Row>
           </Show>
@@ -628,7 +628,7 @@ export default function ComputerUse(props: any) {
               </Show>
             </Row>
             <Row class="gap-1.5 items-center">
-              <TextInput placeholder="输入文本，发送到活动窗口" value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow" />
+              <TextInput label="发送到活动窗口的文本" placeholder="输入文本，发送到活动窗口" value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow" />
               <Button onClick={padSendText}>发送文本</Button>
               <Button onClick={() => { pressKey('enter') }}>Enter</Button>
               <Button onClick={() => { pressKey('tab') }}>Tab</Button>
@@ -719,7 +719,7 @@ export default function ComputerUse(props: any) {
                   </Text>
                 </Row>
                 <Row class="gap-1.5 items-center">
-                  <TextInput placeholder="搜索操作…" value={state.historyQuery} onChange={(v) => { state.historyQuery = v }} class="grow" />
+                  <TextInput label="搜索操作" placeholder="搜索操作…" value={state.historyQuery} onChange={(v) => { state.historyQuery = v }} class="grow" />
                   <Checkbox checked={state.onlyFailed} onChange={(v) => { state.onlyFailed = v }}>仅失败</Checkbox>
                 </Row>
                 <Show when={state.loaded && state.history.length === 0}>
@@ -774,7 +774,7 @@ export default function ComputerUse(props: any) {
                 </Show>
                 <Show when={state.scriptOpen}>
                   <Column class="gap-1.5">
-                  <TextInput placeholder={'[{"method":"app.launch","params":{"path":"notepad.exe"}}]'} value={state.scriptInput} onChange={(v) => { state.scriptInput = v }} />
+                  <TextInput label="操作脚本 JSON" placeholder={'[{"method":"app.launch","params":{"path":"notepad.exe"}}]'} value={state.scriptInput} onChange={(v) => { state.scriptInput = v }} />
                   <Row class="gap-1.5 items-center">
                     <PrimaryButton onClick={runScript}>{state.scriptBusy ? '运行中…' : '运行脚本'}</PrimaryButton>
                     <Button onClick={() => { fillScriptExample('launch') }}>示例：启动记事本</Button>
@@ -823,7 +823,7 @@ export default function ComputerUse(props: any) {
         </Row>
         <Show when={state.launchOpen}>
           <Row class="gap-1.5 items-center">
-          <TextInput placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow" />
+          <TextInput label="应用名或路径" placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow" />
           <PrimaryButton onClick={launchApp}>{state.launchBusy ? '启动中…' : '启动'}</PrimaryButton>
         </Row>
         </Show>
@@ -884,7 +884,7 @@ export default function ComputerUse(props: any) {
             </Show>
           </Row>
           <Row class="gap-1.5 items-center">
-            <TextInput placeholder="输入文本，发送到活动窗口" value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow" />
+            <TextInput label="发送到活动窗口的文本" placeholder="输入文本，发送到活动窗口" value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow" />
             <Button onClick={padSendText}>发送文本</Button>
             <Button onClick={() => { pressKey('enter') }}>Enter</Button>
             <Button onClick={() => { pressKey('tab') }}>Tab</Button>
@@ -910,7 +910,7 @@ export default function ComputerUse(props: any) {
           <ScrollView scrollKey="computer-use-history-narrow" class="h-[190px] min-h-0">
           <Column class="gap-1 py-0.5 px-0">
             <Row class="gap-1.5 items-center">
-              <TextInput placeholder="搜索操作…" value={state.historyQuery} onChange={(v) => { state.historyQuery = v }} class="grow" />
+              <TextInput label="搜索操作" placeholder="搜索操作…" value={state.historyQuery} onChange={(v) => { state.historyQuery = v }} class="grow" />
               <Checkbox checked={state.onlyFailed} onChange={(v) => { state.onlyFailed = v }}>仅失败</Checkbox>
               <Text class="text-[12px] text-tertiary">
                 {historyShownCount()}
@@ -1019,7 +1019,7 @@ export default function ComputerUse(props: any) {
         <Show when={state.bottomTab === '脚本'}>
           <ScrollView scrollKey="computer-use-script-narrow" class="h-[190px] min-h-0">
           <Column class="gap-1.5 py-0.5 px-0">
-            <TextInput placeholder={'[{"method":"app.launch","params":{"path":"notepad.exe"}}]'} value={state.scriptInput} onChange={(v) => { state.scriptInput = v }} />
+            <TextInput label="操作脚本 JSON" placeholder={'[{"method":"app.launch","params":{"path":"notepad.exe"}}]'} value={state.scriptInput} onChange={(v) => { state.scriptInput = v }} />
             <Row class="gap-1.5 items-center">
               <PrimaryButton onClick={runScript}>{state.scriptBusy ? '运行中…' : '运行脚本'}</PrimaryButton>
               <Button onClick={() => { fillScriptExample('launch') }}>示例：启动记事本</Button>
