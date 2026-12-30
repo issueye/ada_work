@@ -518,3 +518,52 @@ func graphSkeleton(msgs []*Message) []*Message {
 	walk(msgs)
 	return out
 }
+
+// CompactedAssistantTurns 是已被摘要压缩折叠的助手轮次数
+// (原文快照/任务图骨架递归展开、按 id 去重,摘要卡本身
+// 不计轮)。界面轮次编号以它为基数偏移:压缩后保留轮的
+// 「第 N 轮」与压缩前一致,不因消息被摘要替换而重排为
+// 第 1 轮起,与任务图 TurnSeq 同口径。
+func CompactedAssistantTurns(s *Session) int {
+	if s == nil {
+		return 0
+	}
+	seen := map[int]bool{}
+	count := 0
+	var walkFolded func(msgs []*Message)
+	walkFolded = func(msgs []*Message) {
+		for _, m := range msgs {
+			if m == nil {
+				continue
+			}
+			if m.Compact != nil && m.Compact.State == CompactDone {
+				if len(m.Compact.Original) > 0 {
+					walkFolded(m.Compact.Original)
+				} else {
+					walkFolded(m.Compact.GraphSkeleton)
+				}
+				continue
+			}
+			if m.Role != RoleAssistant || m.Compact != nil {
+				continue
+			}
+			if m.ID != 0 {
+				if seen[m.ID] {
+					continue
+				}
+				seen[m.ID] = true
+			}
+			count++
+		}
+	}
+	for _, m := range s.Messages {
+		if m != nil && m.Compact != nil && m.Compact.State == CompactDone {
+			if len(m.Compact.Original) > 0 {
+				walkFolded(m.Compact.Original)
+			} else {
+				walkFolded(m.Compact.GraphSkeleton)
+			}
+		}
+	}
+	return count
+}

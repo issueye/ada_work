@@ -312,6 +312,9 @@ func TestCompactFoldsConsumedUserSent(t *testing.T) {
 	if byText["保留段插话"].Folded || byText["无锚点新消息"].Folded {
 		t.Fatalf("保留段/新消息气泡不应折叠: %+v", s.UserSent)
 	}
+	if got := CompactedAssistantTurns(s); got != 2 {
+		t.Fatalf("压缩折叠轮数应为 2(轮次编号基数): %d", got)
+	}
 	if err := a.UndoCompact(1, card.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -319,6 +322,9 @@ func TestCompactFoldsConsumedUserSent(t *testing.T) {
 		if rec.Folded {
 			t.Fatalf("撤销压缩应恢复折叠气泡: %+v", rec)
 		}
+	}
+	if got := CompactedAssistantTurns(s); got != 0 {
+		t.Fatalf("撤销后折叠轮数应归零: %d", got)
 	}
 }
 

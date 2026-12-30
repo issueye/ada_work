@@ -142,6 +142,7 @@ func (u *UI) selectedTurnOf(sess *app.Session) (*app.Message, int) {
 		return nil, 0
 	}
 	latest := turns[len(turns)-1]
+	turnBase := app.CompactedAssistantTurns(sess)
 	if u.bgSessionID == sess.ID {
 		for i, m := range turns {
 			if m.ID != u.bgTurn {
@@ -149,13 +150,13 @@ func (u *UI) selectedTurnOf(sess *app.Session) (*app.Message, int) {
 			}
 			if u.bgFollow && latest.ID != m.ID {
 				u.bgTurn = latest.ID
-				return latest, len(turns)
+				return latest, turnBase + len(turns)
 			}
-			return m, i + 1
+			return m, turnBase + i + 1
 		}
 	}
 	u.bgSessionID, u.bgTurn, u.bgFollow = sess.ID, latest.ID, true
-	return latest, len(turns)
+	return latest, turnBase + len(turns)
 }
 
 // prepareSessionPanels 折算三弹窗快照推送:轮次详情开着时

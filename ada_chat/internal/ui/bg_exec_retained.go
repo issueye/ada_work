@@ -344,10 +344,12 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 	})
 	snap.ProcessFilter = u.bgProcessFilter(msg)
 	// 步进器:全轮次清单进下拉,状态条只画当前附近 24 轮。
+	// 轮次号以压缩折叠轮数为基数偏移,压缩后不重排。
 	turns := detailTurns(sess)
-	snap.TurnTotal = len(turns)
+	turnBase := app.CompactedAssistantTurns(sess)
+	snap.TurnTotal = turnBase + len(turns)
 	for i, m := range turns {
-		label := fmt.Sprintf("第 %d 轮", i+1)
+		label := fmt.Sprintf("第 %d 轮", turnBase+i+1)
 		switch {
 		case m.Streaming:
 			label += " · 执行中"
@@ -359,7 +361,7 @@ func (u *UI) bgExecSnapshotOf(sess *app.Session, msg *app.Message, twoCol bool) 
 			Streaming: m.Streaming, Tone: turnAnomalyTone(m),
 		})
 		if m.ID == msg.ID {
-			snap.TurnIndex = i + 1
+			snap.TurnIndex = turnBase + i + 1
 			if i > 0 {
 				snap.PrevMsgID = turns[i-1].ID
 			}

@@ -296,8 +296,9 @@ func (u *UI) sessionOutputsOf(sess *app.Session) sessionOutputs {
 	workbench = u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
 	turnOf := map[int]int{}
 	turns := detailTurns(sess)
+	turnBase := app.CompactedAssistantTurns(sess)
 	for i, m := range turns {
-		turnOf[m.ID] = i + 1
+		turnOf[m.ID] = turnBase + i + 1
 	}
 	if msg, idx := u.selectedTurnOf(sess); msg != nil {
 		res.Turn, res.TurnMsg = idx, msg
