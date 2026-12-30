@@ -297,6 +297,15 @@ func (a *App) applyCompact(s *Session, m *Message) bool {
 	m.Compact.KeptCount = len(kept)
 	m.Compact.Error = ""
 	m.Compact.At = a.now()
+	// 锚在被压缩段的已消费发送气泡随原文折叠进摘要：不
+	// 折叠的话锚点成孤儿，投影会把旧气泡附到尾部重现。
+	// 待投递/未送达不折叠，仍附尾部可见可操作。
+	for i := range s.UserSent {
+		if olderSet[s.UserSent[i].AnchorTurnID] &&
+			a.UserSentConsumed(s, s.UserSent[i]) {
+			s.UserSent[i].Folded = true
+		}
+	}
 	s.Messages = append([]*Message{m}, kept...)
 	s.Messages = append(s.Messages, extra...)
 	// 早期记忆块随较早消息一起被折叠：清注入哈希，下一轮整块重注入。
@@ -369,6 +378,19 @@ func (a *App) UndoCompact(sessionID, messageID int) error {
 	msgs = append(msgs, kept...)
 	msgs = append(msgs, extra...)
 	s.Messages = msgs
+	// 原文恢复，压缩时折叠的发送气泡按锚点一并恢复投影；
+	// 更早一次压缩折叠的锚点不在本卡原文里，保持折叠。
+	originalSet := map[int]bool{}
+	for _, x := range card.Compact.Original {
+		if x != nil {
+			originalSet[x.ID] = true
+		}
+	}
+	for i := range s.UserSent {
+		if originalSet[s.UserSent[i].AnchorTurnID] {
+			s.UserSent[i].Folded = false
+		}
+	}
 	// 撤销后 agent 会话重建、上下文经 HistoryPrompt 续接，早期记忆
 	// 块不在其中：同样清哈希，下一轮整块重注入。
 	a.clearMemoryInjection(s.ID)

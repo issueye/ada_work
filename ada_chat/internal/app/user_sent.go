@@ -23,7 +23,10 @@ package app
 // 退化投影+直投,气泡与去向行为不变。旧 recordUserSent
 // 发送后落记录路径已整删（无调用）。
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // UserSentRecord 是用户一条已受理发送的展示记录。Route 是
 // 去向标记文案(已插话当前轮/发给子代理「x」·已送达/
@@ -41,6 +44,43 @@ type UserSentRecord struct {
 	// 仍能定位信箱），旧数据为 0 时用会话 BotID。
 	MailboxID string `json:"mailboxId,omitempty"`
 	BotID     int    `json:"botId,omitempty"`
+	// Folded 表示锚点消息已被摘要压缩折叠、且本条已消费：
+	// 气泡随原文一起收进摘要，UI 不再投影（否则锚点成孤儿
+	// 后被附到尾部，旧气泡在最新汇报下方重现）。撤销压缩
+	// 时按锚点恢复。待投递/未送达记录不折叠，仍附尾部
+	// 可见可操作。
+	Folded bool `json:"folded,omitempty"`
+}
+
+// UserSentConsumed 报告一条发送记录是否已被消费（送达/
+// 已读），供压缩折叠与孤儿锚点投影判定：信封 acked 为
+// 准；无信封（旧数据）或信封查不到时按去向文案判，
+// 只认明确的已送达标记，未送达/未确认/排队一律未消费，
+// 判不准时宁可保留气泡不丢。
+func (a *App) UserSentConsumed(s *Session, rec UserSentRecord) bool {
+	if rec.MailboxID != "" && a != nil {
+		botID := rec.BotID
+		if botID == 0 && s != nil {
+			botID = s.BotID
+		}
+		if env := a.mailboxEnvelopeByID(botID, rec.MailboxID); env != nil {
+			return env.State == MailboxAcked
+		}
+	}
+	route := rec.Route
+	for _, pending := range []string{"排队", "已排入", "未送达",
+		"未确认", "待送达", "等待"} {
+		if strings.Contains(route, pending) {
+			return false
+		}
+	}
+	for _, done := range []string{"已插话", "已注入", "已送达",
+		"已读", "已发送"} {
+		if strings.Contains(route, done) {
+			return true
+		}
+	}
+	return false
 }
 
 // removeUserSent 删除一条发送记录(排空变真气泡/撤回/停止

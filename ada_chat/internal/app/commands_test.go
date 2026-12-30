@@ -286,3 +286,47 @@ func TestCompactClearsMemoryInjection(t *testing.T) {
 		t.Fatal("无效上报不应误清注入哈希")
 	}
 }
+
+// 压缩后旧对话重现回归:锚在被压缩段的已消费发送气泡随
+// 原文折叠(Folded),不因锚点成孤儿在尾部重现;待投递
+// 不折叠仍可见;保留段/新消息气泡不受影响;撤销恢复。
+func TestCompactFoldsConsumedUserSent(t *testing.T) {
+	a, s, _ := compactFixture(t)
+	now := time.Now()
+	s.UserSent = appUserSentForCompact(now)
+	card, err := a.RunCompactCommand(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.BotTurnDone(1, card.ID, "摘要正文")
+	byText := map[string]UserSentRecord{}
+	for _, rec := range s.UserSent {
+		byText[rec.Text] = rec
+	}
+	if !byText["旧插话"].Folded {
+		t.Fatalf("被压缩段已消费气泡应折叠: %+v", byText["旧插话"])
+	}
+	if byText["旧排队"].Folded {
+		t.Fatalf("被压缩段待投递气泡不应折叠: %+v", byText["旧排队"])
+	}
+	if byText["保留段插话"].Folded || byText["无锚点新消息"].Folded {
+		t.Fatalf("保留段/新消息气泡不应折叠: %+v", s.UserSent)
+	}
+	if err := a.UndoCompact(1, card.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, rec := range s.UserSent {
+		if rec.Folded {
+			t.Fatalf("撤销压缩应恢复折叠气泡: %+v", rec)
+		}
+	}
+}
+
+func appUserSentForCompact(now time.Time) []UserSentRecord {
+	return []UserSentRecord{
+		{ID: 90, Text: "旧插话", At: now, AnchorTurnID: 3, Route: "已插话当前轮"},
+		{ID: 91, Text: "旧排队", At: now, AnchorTurnID: 5, Route: "排队中"},
+		{ID: 92, Text: "保留段插话", At: now, AnchorTurnID: 7, Route: "已插话当前轮"},
+		{ID: 93, Text: "无锚点新消息", At: now, AnchorTurnID: 0, Route: "排队中"},
+	}
+}

@@ -84,9 +84,10 @@ func TestUserSentProjectionOrderAndRouteNote(t *testing.T) {
 	}
 }
 
-// 分页窗口外锚点不投影不串位;锚点 0/孤儿(锚点消息已
-// 删)附尾部且与锚最新记录按原序合并;展开窗口后旧锚
-// 点记录出现。
+// 分页窗口外锚点不投影不串位;锚点 0/未消费孤儿附尾部
+// 且与锚最新记录按原序合并;已消费孤儿(锚点被压缩/
+// 删除)与 Folded 记录不投影,不在尾部重现;展开窗口后
+// 窗口外锚点记录出现。
 func TestUserSentProjectionWindowAndTail(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
@@ -108,8 +109,12 @@ func TestUserSentProjectionWindowAndTail(t *testing.T) {
 				Route: "排队中"},
 			{ID: 1003, Text: "锚最新一句", At: now, AnchorTurnID: lastID,
 				Route: "已插话当前轮"},
-			{ID: 1004, Text: "孤儿锚点一句", At: now, AnchorTurnID: 99999,
+			{ID: 1004, Text: "已消费孤儿一句", At: now, AnchorTurnID: 99999,
 				Route: "续聊子代理「后端分析」·已发送"},
+			{ID: 1005, Text: "待投递孤儿一句", At: now, AnchorTurnID: 99998,
+				Route: "排队中"},
+			{ID: 1006, Text: "已折叠一句", At: now, AnchorTurnID: lastID,
+				Route: "已插话当前轮", Folded: true},
 		},
 	}
 	u := userSentTestUI(sess)
@@ -123,7 +128,7 @@ func TestUserSentProjectionWindowAndTail(t *testing.T) {
 			sentTexts = append(sentTexts, row.Text)
 		}
 	}
-	want := []string{"无锚点排队", "锚最新一句", "孤儿锚点一句"}
+	want := []string{"无锚点排队", "锚最新一句", "待投递孤儿一句"}
 	if fmt.Sprint(sentTexts) != fmt.Sprint(want) {
 		t.Fatalf("窗口外不投影、尾部按原序: got %v want %v", sentTexts, want)
 	}
@@ -166,5 +171,79 @@ func TestUserSentProjectionEmptySession(t *testing.T) {
 		snap.Rows[0].ID != -10 || snap.Rows[0].Text != "只有排队一句" ||
 		snap.Rows[0].RouteNote != "排队中" {
 		t.Fatalf("空会话发送记录应投影气泡: %+v", snap)
+	}
+}
+
+// 摘要压缩后旧对话重现回归:压缩前锚在较早轮次的已消费
+// 气泡在原位;压缩后较早消息被摘要替换,旧气泡不得附到
+// 最新汇报下方重现,待投递仍附尾部,新消息正常投影。
+func TestUserSentProjectionAfterCompact(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	sent := []app.UserSentRecord{
+		{ID: 10, Text: "当前工作区有几个项目", At: now, AnchorTurnID: 2,
+			Route: "已插话当前轮"},
+		{ID: 11, Text: "发给子代理的一句", At: now, AnchorTurnID: 4,
+			Route: "发给子代理「T10」·已送达"},
+		{ID: 12, Text: "还没投递的一句", At: now, AnchorTurnID: 4,
+			Route: "排队中"},
+	}
+	before := &app.Session{
+		ID: 1, BotID: 1, Title: "压缩前", Kind: app.SessionKindMain,
+		ExecMode: app.ExecModeRobot, Updated: now,
+		Messages: []*app.Message{
+			{ID: 1, Role: app.RoleUser, Text: "第一问", At: now},
+			{ID: 2, Role: app.RoleAssistant, Text: "汇报一", At: now},
+			{ID: 3, Role: app.RoleUser, Text: "第二问", At: now},
+			{ID: 4, Role: app.RoleAssistant, Text: "汇报二", At: now},
+			{ID: 5, Role: app.RoleUser, Text: "最近问", At: now},
+			{ID: 6, Role: app.RoleAssistant, Text: "最近汇报", At: now},
+		},
+		UserSent: sent,
+	}
+	u := userSentTestUI(before)
+	snap, _, _ := u.transcriptSnapshotOf(&hostui.Context{}, before)
+	var beforeTexts []string
+	for _, row := range snap.Rows {
+		if row.RouteNote != "" {
+			beforeTexts = append(beforeTexts, row.Text)
+		}
+	}
+	wantBefore := []string{"当前工作区有几个项目", "发给子代理的一句", "还没投递的一句"}
+	if fmt.Sprint(beforeTexts) != fmt.Sprint(wantBefore) {
+		t.Fatalf("压缩前气泡应在原位: got %v want %v", beforeTexts, wantBefore)
+	}
+
+	// 压缩后:较早 4 条被摘要卡(新 id 7)替换,保留最近 2 条;
+	// 已消费记录带 Folded(新压缩)与不带(存量已压缩会话)
+	// 两种形态都不重现。
+	afterSent := append([]app.UserSentRecord{}, sent...)
+	afterSent[0].Folded = true
+	afterSent = append(afterSent, app.UserSentRecord{
+		ID: 13, Text: "压缩后新消息", At: now, AnchorTurnID: 6,
+		Route: "排队中"})
+	after := &app.Session{
+		ID: 1, BotID: 1, Title: "压缩后", Kind: app.SessionKindMain,
+		ExecMode: app.ExecModeRobot, Updated: now,
+		Messages: []*app.Message{
+			{ID: 7, Role: app.RoleAssistant, Text: "摘要", At: now,
+				Compact: &app.CompactInfo{State: app.CompactDone}},
+			{ID: 5, Role: app.RoleUser, Text: "最近问", At: now},
+			{ID: 6, Role: app.RoleAssistant, Text: "最近汇报", At: now},
+		},
+		UserSent: afterSent,
+	}
+	u2 := userSentTestUI(after)
+	snap, _, _ = u2.transcriptSnapshotOf(&hostui.Context{}, after)
+	var afterTexts []string
+	for _, row := range snap.Rows {
+		if row.RouteNote != "" {
+			afterTexts = append(afterTexts, row.Text)
+		}
+	}
+	wantAfter := []string{"还没投递的一句", "压缩后新消息"}
+	if fmt.Sprint(afterTexts) != fmt.Sprint(wantAfter) {
+		t.Fatalf("压缩后已消费旧气泡不得重现、待投递与新消息保留: got %v want %v rows=%+v",
+			afterTexts, wantAfter, snap.Rows)
 	}
 }

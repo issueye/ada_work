@@ -211,23 +211,27 @@ func (u *UI) prepareTranscript(c *hostui.Context, tk *theme.Tokens) {
 // RoleUser 消息的去向)按 AnchorTurnID 投影成带去向标记
 // 的用户行,排在锚点消息行之后、记录原序;行 ID 用负数
 // (-记录 id)与真消息避碰撞。分页窗口外锚点不投影(展开
-// 更早才出现,不串位到窗口首行);锚点为 0 或锚点消息已
-// 不在会话里(压缩/重新生成/删消息)附尾部,气泡不丢。
+// 更早才出现,不串位到窗口首行);锚点为 0 附尾部。锚点
+// 消息已不在会话里(压缩/重新生成/删消息)时:已消费的
+// 旧气泡随锚点段一起消失,不附尾部重现(压缩折叠标记
+// Folded 同口径);待投递/未送达仍附尾部,气泡不丢、
+// 可操作。存量已压缩会话靠已消费判定自愈,不等再压缩。
 func (u *UI) transcriptSnapshotOf(c *hostui.Context, sess *app.Session) (
 	*transcriptSnapshot, string, bool) {
 	msgs := sess.Messages
 	snap := &transcriptSnapshot{SessionID: sess.ID}
 	view := messageView{UserName: u.App.UserName(), AssistantName: u.assistantName()}
 	if len(msgs) == 0 {
-		if len(sess.UserSent) == 0 {
-			snap.Empty = true
-			snap.EmptyTitle, snap.EmptyDesc = u.emptyChatText(sess)
-			return snap, "", false
-		}
 		for _, rec := range sess.UserSent {
-			if rec.ID > 0 {
+			if rec.ID > 0 && !rec.Folded &&
+				(rec.AnchorTurnID == 0 ||
+					!u.App.UserSentConsumed(sess, rec)) {
 				snap.Rows = append(snap.Rows, u.userSentRowOf(c, view, rec))
 			}
+		}
+		if len(snap.Rows) == 0 {
+			snap.Empty = true
+			snap.EmptyTitle, snap.EmptyDesc = u.emptyChatText(sess)
 		}
 		return snap, "", false
 	}
@@ -246,11 +250,19 @@ func (u *UI) transcriptSnapshotOf(c *hostui.Context, sess *app.Session) (
 			allIDs[m.ID] = true
 		}
 	}
-	// tail 记录(锚点 0/孤儿)与锚最新消息的记录同在尾部,
-	// 按记录原序合并,不按分组乱序。
+	// tail 记录(锚点 0/未消费孤儿)与锚最新消息的记录同在
+	// 尾部,按记录原序合并,不按分组乱序。已消费孤儿(锚点
+	// 被压缩/删除)与 Folded 记录不投影,不在尾部重现。
 	lastID := msgs[len(msgs)-1].ID
 	isTail := func(rec app.UserSentRecord) bool {
-		return rec.AnchorTurnID == 0 || !allIDs[rec.AnchorTurnID]
+		if rec.Folded {
+			return false
+		}
+		if rec.AnchorTurnID == 0 {
+			return true
+		}
+		return !allIDs[rec.AnchorTurnID] &&
+			!u.App.UserSentConsumed(sess, rec)
 	}
 	streamText := ""
 	streaming := false
@@ -262,7 +274,7 @@ func (u *UI) transcriptSnapshotOf(c *hostui.Context, sess *app.Session) (
 		}
 		snap.Rows = append(snap.Rows, row)
 		for _, rec := range sess.UserSent {
-			if rec.ID > 0 && (rec.AnchorTurnID == m.ID ||
+			if rec.ID > 0 && !rec.Folded && (rec.AnchorTurnID == m.ID ||
 				(m.ID == lastID && isTail(rec))) {
 				snap.Rows = append(snap.Rows, u.userSentRowOf(c, view, rec))
 			}
