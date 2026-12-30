@@ -1,4 +1,4 @@
-import { Button, Checkbox, Column, Divider, For, Icon, Image, Modal, NumberInput, PrimaryButton, Row, ScrollView, Show, Tabs, Text, TextInput, onMount, reactive, toast, watch } from "mygo/ui"
+import { Button, Checkbox, Column, Divider, For, Icon, Image, Modal, NumberInput, PrimaryButton, ProgressBar, Row, ScrollView, Show, Tabs, Text, TextInput, onMount, reactive, toast, watch } from "mygo/ui"
 import { host, onEvent } from "mygo/go"
 
 // A2uiSurface 是 A2UI v1.0 Basic catalog 子集的桌面渲染器:把 agent
@@ -243,30 +243,60 @@ export default function A2uiSurface(props: any) {
     if (typeof c.child === 'string') return [renderComp(c.child, scope)]
     return []
   }
+  // isRequired 从 @checks 里认 required 条件,标签后标必填星号,
+  // 不让用户提交时才发现必填。
+  function isRequired(c: any): boolean {
+    for (const chk of c['@checks'] || []) {
+      const cond = chk && chk.condition
+      if (cond && cond['@call'] === 'required') return true
+    }
+    return !!(c.required)
+  }
   function labelRow(c: any, scope: any) {
     const label = textOf(c.label !== undefined ? c.label : (c.text !== undefined ? c.text : (c.title !== undefined ? c.title : c.name)), scope)
-    if (label === '') return null
-    return <Text class="text-[12px] font-medium text-fg">{label}</Text>
+    const desc = textOf(c.description !== undefined ? c.description : c.helperText, scope)
+    if (label === '' && desc === '') return null
+    return (
+      <Column class="gap-0.5">
+        <Show when={label !== ''}>
+          <Row class="gap-1 items-center">
+            <Text class="text-[12px] font-medium text-fg">{label}</Text>
+            <Show when={isRequired(c)}>
+              <Text class="text-[12px] text-error-text">*</Text>
+            </Show>
+          </Row>
+        </Show>
+        <Show when={desc !== ''}>
+          <Text class="text-[12px] leading-[1.45] text-tertiary">{desc}</Text>
+        </Show>
+      </Column>
+    )
   }
   function errorsRow(c: any, scope: any) {
     if (!state.showErrors) return null
     const errs = checkErrors(c, scope)
     if (errs.length === 0) return null
-    return <Text class="text-[12px] text-error-text">{errs.join('；')}</Text>
+    return (
+      <Row class="gap-1.5 items-center">
+        <Icon name="circle" class="text-[12px] shrink-0 text-error-text" />
+        <Text class="text-[12px] leading-[1.45] text-error-text">{errs.join('；')}</Text>
+      </Row>
+    )
   }
   // boundPath 取两向绑定路径:value 是 @path 时返回路径,否则空串(只读展示)。
   function boundPath(c: any): string {
     const v = c.value !== undefined ? c.value : (c.checked !== undefined ? c.checked : (c.selected !== undefined ? c.selected : c.model))
     return v && typeof v === 'object' && '@path' in v ? String(v['@path']) : ''
   }
+
   function renderComp(id: string, scope: any): any {
     const c = byId(id)
     if (!c) return <Text class="text-[12px] text-error-text">{'组件不存在: ' + id}</Text>
     const key = id + ':' + (scope ? scope.index : '')
     switch (c.component) {
       case 'Text': {
-        const sizes = { h1: 'text-[20px] font-semibold', h2: 'text-[17px] font-semibold', h3: 'text-[15px] font-semibold', h4: 'text-[14px] font-semibold', h5: 'text-[13px] font-semibold', caption: 'text-[12px] text-tertiary' }
-        const cls = (sizes[c.variant] || 'text-[13px]') + ' leading-[1.5] text-fg'
+        const sizes = { h1: 'text-[20px] font-semibold leading-[1.3]', h2: 'text-[17px] font-semibold leading-[1.35]', h3: 'text-[15px] font-semibold leading-[1.4]', h4: 'text-[14px] font-semibold leading-[1.45]', h5: 'text-[13px] font-semibold leading-[1.5]', caption: 'text-[12px] leading-[1.5] text-tertiary' }
+        const cls = (sizes[c.variant] || 'text-[13px] leading-[1.6]') + (c.variant === 'caption' ? '' : ' text-fg')
         return <Text key={key} class={cls}>{textOf(c.text, scope)}</Text>
       }
       case 'Image':
@@ -277,15 +307,15 @@ export default function A2uiSurface(props: any) {
           : <Text key={key} class="text-[12px] text-tertiary">[图标缺名]</Text>
       case 'Divider': return <Divider key={key} class="text-divider" />
       case 'Row':
-        return <Row key={key} class="gap-2 items-center flex-wrap">{renderChildren(c, scope)}</Row>
+        return <Row key={key} class="gap-2.5 items-center flex-wrap">{renderChildren(c, scope)}</Row>
       case 'Column':
-        return <Column key={key} class="gap-2">{renderChildren(c, scope)}</Column>
+        return <Column key={key} class="gap-3">{renderChildren(c, scope)}</Column>
       case 'List':
         return c.direction === 'horizontal'
           ? <Row key={key} class="gap-2 flex-wrap">{renderChildren(c, scope)}</Row>
-          : <Column key={key} class="gap-1.5">{renderChildren(c, scope)}</Column>
+          : <Column key={key} class="gap-2">{renderChildren(c, scope)}</Column>
       case 'Card':
-        return <Column key={key} class="gap-2 p-3 rounded-md border border-border bg-elevated">{renderChildren(c, scope)}</Column>
+        return <Column key={key} class="gap-3 p-4 rounded-md border border-border bg-panel">{renderChildren(c, scope)}</Column>
       case 'Tabs': {
         const tabs = Array.isArray(c.tabs) ? c.tabs : []
         const titles = tabs.map((t) => String(t.title || ''))
@@ -313,7 +343,7 @@ export default function A2uiSurface(props: any) {
         const disabled = state.busy || truthy(evalValue(c.disabled, scope))
         const onClick = () => { sendAction(c, scope) }
         return (
-          <Column key={key} class="gap-1">
+          <Column key={key} class="gap-1 grow min-w-[120px]">
             {primary
               ? <PrimaryButton disabled={disabled} onClick={onClick}>{state.busy ? '提交中…' : label}</PrimaryButton>
               : <Button disabled={disabled} onClick={onClick}>{label}</Button>}
@@ -326,7 +356,7 @@ export default function A2uiSurface(props: any) {
         const checked = truthy(evalValue(c.value !== undefined ? c.value : c.checked, scope))
         const cbLabel = textOf(c.label !== undefined ? c.label : (c.text !== undefined ? c.text : c.title), scope) || '选项'
         return (
-          <Column key={key} class="gap-1 py-0.5">
+          <Column key={key} class="gap-1 py-1 px-2.5 rounded-md border border-border bg-elevated">
             <Checkbox checked={checked} onChange={(v) => { if (path) setPath(path, !!v) }}>{cbLabel}</Checkbox>
             {errorsRow(c, scope)}
           </Column>
@@ -335,7 +365,7 @@ export default function A2uiSurface(props: any) {
       case 'TextField': {
         const path = boundPath(c)
         return (
-          <Column key={key} class="gap-1">
+          <Column key={key} class="gap-1.5">
             {labelRow(c, scope)}
             <TextInput disabled={state.busy} label={textOf(c.label, scope)} placeholder={textOf(c.placeholder, scope)}
               value={textOf(c.value, scope)} onChange={(v) => { if (path) setPath(path, c.variant === 'number' ? Number(v) : v) }} />
@@ -359,7 +389,7 @@ export default function A2uiSurface(props: any) {
           } else setPath(path, v)
         }
         return (
-          <Column key={key} class="gap-1.5">
+          <Column key={key} role={multiple ? 'listbox' : 'radiogroup'} focusGroup="vertical" label={textOf(c.label, scope)} class="gap-1.5">
             {labelRow(c, scope)}
             <Show when={multiple}>
               <Text class="text-[12px] text-tertiary">可多选</Text>
@@ -368,10 +398,10 @@ export default function A2uiSurface(props: any) {
               {(o) => (
                 <Row role={multiple ? 'checkbox' : 'radio'} focusable disabled={state.busy} label={o.label} selected={picked(o.value)}
                   onClick={() => { toggle(o.value) }}
-                  class={() => 'gap-2.5 items-center py-2 px-2.5 rounded-md border cursor-pointer' + (picked(o.value) ? ' border-accent bg-fill-selected' : ' border-border bg-elevated hover:bg-fill-hover')}>
+                  class={() => 'gap-2.5 items-center min-h-[40px] py-2 px-3 rounded-md border cursor-pointer' + (picked(o.value) ? ' border-accent bg-fill-selected' : ' border-border bg-elevated hover:bg-fill-hover')}>
                   <Icon name={picked(o.value) ? 'check-circle-2' : 'circle'} class={() => 'text-[14px] shrink-0' + (picked(o.value) ? ' text-accent' : ' text-tertiary')} />
                   <Column class="gap-0.5 grow min-w-0">
-                    <Text class="text-[13px] text-fg">{o.label}</Text>
+                    <Text class={() => 'text-[13px] leading-[1.45] text-fg' + (picked(o.value) ? ' font-medium' : '')}>{o.label}</Text>
                     <Show when={o.description !== ''}>
                       <Text class="text-[12px] leading-[1.4] text-tertiary">{o.description}</Text>
                     </Show>
@@ -392,8 +422,9 @@ export default function A2uiSurface(props: any) {
         const value = Number(evalValue(c.value, scope) || min)
         const clamp = (v: number) => Math.max(min, Math.min(max, v))
         return (
-          <Column key={key} class="gap-1">
+          <Column key={key} class="gap-1.5">
             {labelRow(c, scope)}
+            <ProgressBar value={max > min ? (clamp(value) - min) / (max - min) : 0} class="w-[100%]" />
             <Row class="gap-2 items-center flex-wrap">
               <Button disabled={state.busy} onClick={() => { if (path) setPath(path, clamp(value - step)) }}>−</Button>
               <NumberInput label={textOf(c.label, scope)} value={value} onChange={(v) => { if (path) setPath(path, clamp(Number(v))) }} class="w-[90px]" />
@@ -411,26 +442,27 @@ export default function A2uiSurface(props: any) {
 
   void state.tick
   return (
-    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[560px] max-w-[94%] max-h-[88%] p-0 rounded-md bg-elevated">
+    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[600px] max-w-[94%] max-h-[88%] p-0 rounded-md bg-elevated">
       <Column class="gap-0">
-        <Row class="h-[48px] py-0 px-4 justify-between items-center">
-          <Text class="text-[15px] font-semibold text-fg">{state.title}</Text>
+        <Row class="min-h-[52px] py-2 px-5 justify-between items-center gap-3">
+          <Text class="text-[15px] font-semibold leading-[1.4] text-fg grow min-w-0">{state.title}</Text>
           <Row role="button" focusable disabled={state.busy} label="取消界面" onClick={cancel} class="w-[32px] h-[32px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[18px] text-tertiary">×</Text></Row>
         </Row>
         <Divider class="text-divider" />
         <ScrollView class="max-h-[520px] min-h-0">
-          <Column class="pt-4 px-4 pb-4 gap-4">
+          <Column class="pt-5 px-5 pb-5 gap-4">
             {state.id !== '' ? renderComp('root', null) : null}
-            <Show when={state.hint !== ''}>
-              <Text class="text-[12px] text-tertiary">{state.hint}</Text>
-            </Show>
             <Show when={state.error !== ''}>
-              <Text class="text-[12px] text-error-text">{state.error}</Text>
+              <Row class="gap-2 items-center py-2 px-3 rounded-md border border-border bg-panel">
+                <Icon name="circle" class="text-[12px] shrink-0 text-error-text" />
+                <Text class="text-[12px] leading-[1.5] text-error-text grow min-w-0">{state.error}</Text>
+              </Row>
             </Show>
           </Column>
         </ScrollView>
         <Divider class="text-divider" />
-        <Row class="py-3 px-4 justify-end gap-2 items-center flex-wrap">
+        <Row class="py-3 px-5 justify-between gap-3 items-center flex-wrap">
+          <Text class="text-[12px] leading-[1.45] text-tertiary grow min-w-[160px]">{state.hint}</Text>
           <Button disabled={state.busy} onClick={cancel}>取消</Button>
         </Row>
       </Column>
