@@ -91,7 +91,7 @@ func TestFooterShowsVersionsAndWarning(t *testing.T) {
 		shotInternal(t, tt, "footer-"+size.name+".png")
 
 		// 点 footer 开详情弹窗:五件明细 + plugins + 换新指引。
-		if err := tt.Click("版本检测详情"); err != nil {
+		if err := tt.Click("版本检测详情：ada 运行时与桌面不一致，点击查看"); err != nil {
 			t.Fatalf("%s 点 footer 失败: %v", size.name, err)
 		}
 		tt.Advance(200 * time.Millisecond)

@@ -357,6 +357,9 @@ type UI struct {
 	// modalCoordinator 是弹窗全局互斥协调器(UI v2 批3):
 	// 宿主弹窗与插件 Modal 同一队列单开排队。
 	modalCoordinator *hostui.ModalCoordinator
+	// modalReturnStack 是弹窗互切返回栈(UED 批3,见
+	// modal_return.go):关目标层重开源弹窗,深度仍 ≤1。
+	modalReturnStack []modalReturnEntry
 	// pluginModalSeq 给插件弹窗申请编号(协调器 id 唯一)。
 	pluginModalSeq int
 	// settingsRetained 是常规设置页真保留式桥(批 E 第三轮)。

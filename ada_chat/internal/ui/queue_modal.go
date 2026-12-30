@@ -20,6 +20,11 @@ import (
 	"ada_chat/internal/ui/rkit"
 )
 
+// queueScopeNote 是队列口径说明:只认当前会话,与跨机器人
+// 的任务列表不同——入口 tooltip 与弹窗顶部同文案明示,
+// 切走会话后条目不是没了,是要回原会话看。
+const queueScopeNote = "只显示当前会话的队列；其他会话的待消费条目切到对应会话查看（任务列表跨机器人）。"
+
 type queueModalSnapshot struct {
 	SessionID int
 	View      app.MailboxQueueView
@@ -50,6 +55,7 @@ func (br *queueModalBridge) inv() {
 // openQueueModal 打开队列明细弹窗（与任务/收件箱/会话三
 // 弹窗互斥，先关它们免得在协调器里排队不可见）。
 func (u *UI) openQueueModal() {
+	u.noteModalOpened("mailbox-queue")
 	u.taskModalUp, u.inboxUp = false, false
 	u.turnDetailUp, u.outputsUp, u.capsUp = false, false, false
 	u.queueModalUp = true
@@ -103,20 +109,31 @@ func (br *queueModalBridge) view(u *UI) {
 		if snap == nil {
 			return
 		}
-		if len(snap.View.Entries) == 0 {
-			ui.Text("队列已清空，没有待消费条目。").Style(
-				s.FontSize(13),
-				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
-			return
-		}
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Gap(spaceMD), s.Justify(s.Start),
-				s.Width(s.Fill)).Children(func() {
-				for _, e := range snap.View.Entries {
-					e := e
-					br.entryRow(u, snap.SessionID, e, snap.ConfirmID == e.ID)
-				}
-			})
+		ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill),
+			s.Grow(1), s.MinHeight(0), s.Height(s.Fill),
+			s.Justify(s.Start)).Children(func() {
+			ui.Text(queueScopeNote).Style(
+				s.FontSize(12), s.LineHeight(1.5),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
+			if len(snap.View.Entries) == 0 {
+				ui.Text("队列已清空，没有待消费条目。发送的消息与子代理完成通知会先进入这里。").Style(
+					s.FontSize(13), s.LineHeight(1.5),
+					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+				return
+			}
+			br.entriesScroll(u, snap)
+		})
+	})
+}
+
+func (br *queueModalBridge) entriesScroll(u *UI, snap *queueModalSnapshot) {
+	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Gap(spaceMD), s.Justify(s.Start),
+			s.Width(s.Fill)).Children(func() {
+			for _, e := range snap.View.Entries {
+				e := e
+				br.entryRow(u, snap.SessionID, e, snap.ConfirmID == e.ID)
+			}
 		})
 	})
 }
@@ -145,7 +162,10 @@ func (br *queueModalBridge) entryRow(u *UI, sessionID int, e app.MailboxQueueEnt
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 			if e.TaskToolID != "" {
 				rkit.Button(tk, "查看任务", rkit.BtnOutline, func() {
-					// 切换不叠层：先关队列弹窗再开任务弹窗。
+					// 切换不叠层：先关队列弹窗再开任务弹窗;
+					// 登记返回层,关任务弹窗回队列逐条看。
+					u.pushModalReturn("task-detail", "mailbox-queue", "队列",
+						func() { u.queueModalUp = true })
 					u.queueModalUp = false
 					u.openTaskModal(e.TaskSessionID, e.TaskTurnID, e.TaskToolID)
 					br.inv()
@@ -218,6 +238,9 @@ func (br *queueModalBridge) entryRow(u *UI, sessionID int, e app.MailboxQueueEnt
 // 未送达单独明示；只有本轮已送达时显示已送达数。侧栏
 // 入口徽标与队列弹窗标题共用。
 func queueBarTitle(view app.MailboxQueueView) string {
+	if len(view.Entries) == 0 {
+		return "队列"
+	}
 	if view.Pending == 0 && view.Dead == 0 {
 		return "已送达 " + strconv.Itoa(len(view.Entries)) + " 条"
 	}

@@ -40,14 +40,36 @@ const statusBarHeight float32 = 32
 // openOutputs 打开产出弹窗(对话菜单/文件预览共用)。与
 // 任务弹窗互斥(深度 ≤1,协调器单开不排队不可见)。
 func (u *UI) openOutputs() {
+	u.noteModalOpened("session-outputs")
 	u.taskModalUp = false
 	u.outputsUp = true
 }
 
-// openCaps 打开能力弹窗(对话菜单进入),与任务弹窗互斥。
+// openCaps 打开能力弹窗(header/对话菜单进入),与任务弹窗互斥。
 func (u *UI) openCaps() {
+	u.noteModalOpened("session-caps")
 	u.taskModalUp = false
 	u.capsUp = true
+}
+
+// priorOutputFiles 折算「此前轮次」组:本会话全部产出
+// 排除本轮已列文件(按路径),本轮文件不再同屏出现两遍。
+// 计数行仍报本轮 N · 本会话 M(全部),两组不重叠相加=M。
+func priorOutputFiles(all, turn []outputFileSnap) []outputFileSnap {
+	if len(turn) == 0 {
+		return all
+	}
+	inTurn := make(map[string]bool, len(turn))
+	for _, f := range turn {
+		inTurn[f.Path] = true
+	}
+	var out []outputFileSnap
+	for _, f := range all {
+		if !inTurn[f.Path] {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // panelStepSnap 是计划步骤一行投影(任务浮卡/看板共用)。

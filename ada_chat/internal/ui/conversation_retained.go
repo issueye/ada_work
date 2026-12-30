@@ -58,9 +58,13 @@ type chatHeaderSnapshot struct {
 	ShowBoard bool
 	Narrow    bool
 	Tasks     headerActionSnap
-	Chips     []headerChipSnap
-	MetaLine  string
-	Menu      []menuItemSnap
+	// Outputs/Caps 是 header 直达入口(UED 批3):产出/能力
+	// 不只藏在 ··· 菜单里,宽窄窗都可见。
+	Outputs  headerActionSnap
+	Caps     headerActionSnap
+	Chips    []headerChipSnap
+	MetaLine string
+	Menu     []menuItemSnap
 }
 
 type chatHeaderBridge struct {
@@ -439,10 +443,33 @@ func (br *chatHeaderBridge) headerTitleRetained(tk *ui.Signal[*theme.Tokens], na
 	})
 }
 
+// headerActionSlot 是一枚 header 文字动作的绑定槽:快照
+// 变化只重建这一枚,不逐帧重建整行。
+func (br *chatHeaderBridge) headerActionSlot(u *UI,
+	tk *ui.Signal[*theme.Tokens], key string,
+	pick func(*chatHeaderSnapshot) headerActionSnap) {
+	ui.DynamicOn(func() string {
+		if v := br.Snap.Get(); v != nil {
+			a := pick(v)
+			return a.Label + "|" + a.Badge + "|" +
+				strconv.Itoa(a.BadgeTone) + "|" + a.Tip +
+				"|" + strconv.FormatBool(a.Selected)
+		}
+		return ""
+	}, func(string) {
+		if v := br.snap(); v != nil {
+			headerActionButtonRetained(tk, pick(v), func() {
+				u.chatHeaderAction(key)
+				br.inv()
+			})
+		}
+	})
+}
+
 // headerActionsRetained 是 header 动作行:宽窗对话|看板
-// 分段+任务入口(徽标)+··· 菜单;窄窗次要入口收拢——
-// 分段不占行,「看板」并入 ··· 溢出菜单首项,只留任务
-// 入口+···。菜单仍单层自绘 Popover,右键自绘口径不变。
+// 分段+任务(徽标)/产出/能力直达+··· 菜单;窄窗分段不
+// 占行,「看板」并入 ··· 溢出菜单首项,任务/产出/能力
+// 仍可见不藏菜单。菜单仍单层自绘 Popover。
 func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 	tk *ui.Signal[*theme.Tokens], narrow bool) {
 	ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center),
@@ -453,22 +480,12 @@ func (br *chatHeaderBridge) headerActionsRetained(u *UI,
 		}, func() {
 			br.headerSegmentRetained(u, tk)
 		})
-		ui.DynamicOn(func() string {
-			if v := br.Snap.Get(); v != nil {
-				a := v.Tasks
-				return a.Label + "|" + a.Badge + "|" +
-					strconv.Itoa(a.BadgeTone) + "|" + a.Tip +
-					"|" + strconv.FormatBool(a.Selected)
-			}
-			return ""
-		}, func(string) {
-			if v := br.snap(); v != nil {
-				headerActionButtonRetained(tk, v.Tasks, func() {
-					u.chatHeaderAction("tasks")
-					br.inv()
-				})
-			}
-		})
+		br.headerActionSlot(u, tk, "tasks",
+			func(v *chatHeaderSnapshot) headerActionSnap { return v.Tasks })
+		br.headerActionSlot(u, tk, "outputs",
+			func(v *chatHeaderSnapshot) headerActionSnap { return v.Outputs })
+		br.headerActionSlot(u, tk, "caps",
+			func(v *chatHeaderSnapshot) headerActionSnap { return v.Caps })
 		menuButtonRetained(u, tk, "对话操作", lucide.Ellipsis(),
 			func() []menuItemSnap {
 				v := br.Snap.Get()

@@ -26,14 +26,14 @@ import (
 // panelHead 是弹窗标题行:标题+上下文+关闭(弹窗壳 Bare,
 // 标题在此自绘;Esc/遮罩关闭归原生 Dialog)。
 func (br *sessionPanelBridge) panelHead(u *UI,
-	tk *ui.Signal[*theme.Tokens], title string, closeFn func()) {
-	br.panelHeadCtx(u, tk, title, nil, closeFn)
+	tk *ui.Signal[*theme.Tokens], key, title string, closeFn func()) {
+	br.panelHeadCtx(u, tk, key, title, nil, closeFn)
 }
 
 // panelHeadCtx 同 panelHead,标题后带灰字上下文(机器人 ·
 // 第 N 轮),ctx 为 nil 时不展示。
 func (br *sessionPanelBridge) panelHeadCtx(u *UI,
-	tk *ui.Signal[*theme.Tokens], title string,
+	tk *ui.Signal[*theme.Tokens], key, title string,
 	ctx func() string, closeFn func()) {
 	ui.Row().Style(s.NoShrink(true), s.Align(s.Center),
 		s.Gap(spaceMD), s.MinHeight(44),
@@ -55,7 +55,8 @@ func (br *sessionPanelBridge) panelHeadCtx(u *UI,
 			ui.Box().Style(s.Grow(1))
 		}
 		rkit.IconButton(tk, lucide.X(), "关闭"+title, false, func() {
-			closeFn()
+			// 关闭本层:有返回层时重开源弹窗(同 Esc 口径)。
+			u.closeModalOrReturn(key, closeFn)
 			br.inv()
 		})
 	})
@@ -196,11 +197,13 @@ func (br *sessionPanelBridge) runDetailSection(u *UI,
 				s.Width(s.Fill)).Children(func() {
 				plainTextButtonRetained(tk, "协作名单 ›", func() {
 					u.turnDetailUp = false
+					u.clearModalReturn()
 					u.openBoardCollab(run.LeaderID, collabTabRoster)
 					br.inv()
 				})
 				plainTextButtonRetained(tk, "协作任务板 ›", func() {
 					u.turnDetailUp = false
+					u.clearModalReturn()
 					u.openBoardCollab(run.LeaderID, collabTabBoard)
 					br.inv()
 				})
@@ -218,7 +221,7 @@ func (br *sessionPanelBridge) turnDetailView(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
 		s.Justify(s.Start)).Children(func() {
-		br.panelHeadCtx(u, tk, "轮次详情", func() string {
+		br.panelHeadCtx(u, tk, "bg-exec", "轮次详情", func() string {
 			v := br.snapTracked()
 			ctx := v.OutputBotName
 			if v.OutputTurn > 0 {
@@ -255,7 +258,7 @@ func (br *sessionPanelBridge) outputsView(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
 		s.Justify(s.Start)).Children(func() {
-		br.panelHeadCtx(u, tk, "产出", func() string {
+		br.panelHeadCtx(u, tk, "session-outputs", "产出", func() string {
 			v := br.snapTracked()
 			ctx := v.OutputBotName
 			if v.OutputTurn > 0 {
@@ -348,9 +351,12 @@ func (br *sessionPanelBridge) outputFilesSection(u *UI,
 				ui.Row().Style(s.Gap(spaceMD)).Children(func() {
 					rkit.Button(tk, "去对话派发", rkit.BtnOutline, func() {
 						u.outputsUp = false
+						u.clearModalReturn()
 						br.inv()
 					})
 					plainTextButtonRetained(tk, "查看轮次详情 ›", func() {
+						u.pushModalReturn("bg-exec", "session-outputs", "产出",
+							func() { u.outputsUp = true })
 						u.outputsUp = false
 						if sess := u.App.Current(); sess != nil {
 							u.openLatestTurnDetail(sess)
@@ -369,12 +375,15 @@ func (br *sessionPanelBridge) outputFilesSection(u *UI,
 			for _, f := range turnFiles {
 				outputFileRowRetained(u, tk, br.hostCtx, f, true, narrow)
 			}
-			// 本会话产出组:全部轮次聚合,说明行带轮次坐标,
-			// 轮次未记录明示不冒充。
-			panelSectionHead(tk, "本会话产出",
-				strconv.Itoa(len(files)))
-			for _, f := range files {
-				outputFileRowRetained(u, tk, br.hostCtx, f, true, narrow)
+			// 此前轮次组:本会话产出排除本轮已列文件,不
+			// 重复两遍;说明行带轮次坐标,未记录明示不冒充。
+			// 全部文件都在本轮时整组不展示,不留空标题。
+			if prior := priorOutputFiles(files, turnFiles); len(prior) > 0 {
+				panelSectionHead(tk, "此前轮次",
+					strconv.Itoa(len(prior)))
+				for _, f := range prior {
+					outputFileRowRetained(u, tk, br.hostCtx, f, true, narrow)
+				}
 			}
 			panelEmptyText(tk,
 				"单击文件名或「打开」用系统默认应用打开；右键与 ··· 菜单同口径，键盘可达。")
@@ -402,6 +411,7 @@ func (br *sessionPanelBridge) outputWorkbenchSection(u *UI,
 			ui.Row().Style(s.Gap(spaceMD)).Children(func() {
 				rkit.Button(tk, "去对话派发", rkit.BtnOutline, func() {
 					u.outputsUp = false
+					u.clearModalReturn()
 					br.inv()
 				})
 			})
@@ -416,7 +426,7 @@ func (br *sessionPanelBridge) capsView(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
 		s.Justify(s.Start)).Children(func() {
-		br.panelHead(u, tk, "能力", func() { u.capsUp = false })
+		br.panelHead(u, tk, "session-caps", "能力", func() { u.capsUp = false })
 		ui.DynamicOn(func() string {
 			return strconv.FormatBool(br.snapTracked().CapsAvailable)
 		}, func(string) {

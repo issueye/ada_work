@@ -238,7 +238,10 @@ func (br *skillAuditBridge) view(u *UI) {
 			ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
 				ui.Spacer()
 				rkit.Button(tk, "关闭", rkit.BtnOutline, func() {
-					u.skillAuditUp = false
+					// 关自检回能力弹窗(有返回层时),同 Esc。
+					u.closeModalOrReturn("skill-audit", func() {
+						u.skillAuditUp = false
+					})
 					br.hostCtx.Invalidate()
 				})
 			})

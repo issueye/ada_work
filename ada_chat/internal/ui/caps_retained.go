@@ -859,16 +859,17 @@ func (br *capsBridge) list(u *UI) {
 	})
 }
 
-// itemRow 画一条能力(批8):名字+标签行、说明行、插件
-// consent 提示行;右侧技能锁定钮/插件开关+明细箭头。
-// 技能/工具无开关,不假造。320 窄档名字单行省略、标签
-// 不挤开关与箭头(标签行可换行)。
+// itemRow 画一条能力(批8+UED 批3):名字+标签行、说明行、
+// 插件 consent 提示行;有明细时名字/说明整区可点进明细
+// (不再只有右侧 32px chevron,chevron 降为视觉提示不占
+// Tab 位),锁定钮/开关/「去确认」是独立控件不嵌套进整行
+// 按钮。320 窄档名字单行省略、标签不挤开关与箭头。
 func (br *capsBridge) itemRow(u *UI, it capItem) {
 	br.rowBuilds++
 	tk := br.Tk
-	ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center), s.Width(s.Fill),
-		s.Padding(style.Pad(spaceLG, 0))).Children(func() {
-		ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0)).Children(func() {
+	nameDesc := func() {
+		ui.Column().Style(s.Gap(spaceXS), s.Width(s.Fill),
+			s.Justify(s.Start)).Children(func() {
 			ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
 				s.Wrap(true), s.Width(s.Fill)).Children(func() {
 				ui.Text(it.Name).Style(s.FontSize(fontLabel),
@@ -888,9 +889,34 @@ func (br *capsBridge) itemRow(u *UI, it capItem) {
 					s.LineHeight(1.45), s.MaxLines(2),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 			}
+		})
+	}
+	ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center), s.Width(s.Fill),
+		s.Padding(style.Pad(spaceLG, 0))).Children(func() {
+		ui.Column().Style(s.Gap(spaceXS), s.Grow(1), s.MinWidth(0),
+			s.Justify(s.Start)).Children(func() {
+			if it.DetailKey != "" {
+				rkit.FocusRing(ui.ButtonBase()).
+					Label("查看 "+it.Name+" 明细").
+					Tooltip("查看 "+it.Name+" 明细").
+					OnClick(func() {
+						u.capsDetail = it.DetailKey
+						br.hostCtx.Invalidate()
+					}).Style(
+					s.Width(s.Fill), s.Radius(6), s.Cursor(s.CursorPointer),
+					s.Padding(style.Pad(spaceSM, spaceSM)),
+					s.Direction(s.Horizontal), s.Align(s.Center),
+					s.Dynamic(func() s.Attr {
+						return s.Hover(s.Background(tk.Get().FillTertiary))
+					}),
+				).Children(nameDesc)
+			} else {
+				ui.Box().Style(s.Padding(style.Pad(spaceSM, spaceSM)),
+					s.Width(s.Fill)).Children(nameDesc)
+			}
 			if it.Note != "" {
 				ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
-					s.Wrap(true)).Children(func() {
+					s.Wrap(true), s.Padding(style.Pad(0, spaceSM))).Children(func() {
 					ui.Text(it.Note).Style(s.FontSize(fontCaption),
 						s.LineHeight(1.45),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.WarningText }))
@@ -945,10 +971,9 @@ func (br *capsBridge) itemRow(u *UI, it capItem) {
 				})
 		}
 		if it.DetailKey != "" {
-			rkit.IconButton(tk, lucide.ChevronRight(), "查看 "+it.Name+" 明细", false, func() {
-				u.capsDetail = it.DetailKey
-				br.hostCtx.Invalidate()
-			})
+			ui.Icon(lucide.ChevronRight()).Style(s.Width(16), s.Height(16),
+				s.NoShrink(true),
+				rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 		}
 	})
 }

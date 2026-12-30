@@ -136,7 +136,7 @@ func (br *inboxBridge) view(u *UI) {
 		br.entries(u)
 		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 			rkit.Button(tk, "关闭", rkit.BtnOutline, func() {
-				u.inboxUp = false
+				u.closeModalOrReturn("inbox", func() { u.inboxUp = false })
 				br.hostCtx.Invalidate()
 			})
 		})
@@ -275,6 +275,8 @@ func (br *inboxBridge) entryRow(u *UI, e inboxItem) {
 					rkit.Button(tk, "查看子会话", rkit.BtnOutline, func() {
 						entry := &app.InboxEntry{SessionID: e.SessionID, Turn: e.Turn, ToolID: e.ToolID}
 						if v, ok := u.inboxSubagentView(entry); ok {
+							u.pushModalReturn("task-detail", "inbox", "收件箱",
+								func() { u.inboxUp = true })
 							u.inboxUp = false
 							u.openTaskModalByView(v)
 						}

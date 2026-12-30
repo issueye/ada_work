@@ -187,7 +187,7 @@ func TestWorkbenchInOutputsPanel(t *testing.T) {
 		t.Fatalf("产出清单应聚合去重为 2 个: %+v", outs)
 	}
 	for _, want := range []string{
-		"本轮 1", "本会话 2 个文件", "本轮产出", "本会话产出",
+		"本轮 1", "本会话 2 个文件", "本轮产出", "此前轮次",
 		"交付报告.md", "数据表.csv",
 		"第 2 轮产出", "第 1 轮产出",
 		"打开", "定位", "数据表.csv 更多操作",

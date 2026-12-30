@@ -2098,7 +2098,10 @@ func (br *bgExecBridge) rightView(u *UI, narrow bool) {
 									for _, call := range msg.Tools {
 										if call != nil &&
 											call.ID == callID {
-											// 任务弹窗经协调器单开排队,深度 ≤1。
+											// 任务弹窗经协调器单开,深度 ≤1;
+											// 登记返回层,关任务回轮次详情。
+											u.pushModalReturn("task-detail", "bg-exec", "轮次详情",
+												func() { u.turnDetailUp = true })
 											u.openTaskModal(sess.ID, msg.ID, call.ID)
 											break
 										}

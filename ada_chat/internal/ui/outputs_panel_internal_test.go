@@ -105,7 +105,7 @@ func TestOutputsPanelPage(t *testing.T) {
 		"本轮产出", "本轮没有产出文件",
 		"第 2 轮是直接答复，未写入文件。机器人交付文件后会出现在这里，可打开或定位。",
 		"下一步：让机器人把结论落盘成文件。",
-		"本会话产出", "MD", "PPTX", "LOG",
+		"此前轮次", "MD", "PPTX", "LOG",
 		"luobo-ppt/SKILL.md", "deck_美化版.pptx", "qa-error.log",
 		"第 1 轮产出", "16 小时前",
 		"已不存在", "文件已被移动或删除 · 仅保留记录",

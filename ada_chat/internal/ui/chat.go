@@ -92,13 +92,16 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 		// 窄窗元信息只留条数,不把分段/任务入口挤出画面。
 		snap.MetaLine = messageCount(len(s.Messages))
 	}
-	// 头部(检查器移除批):「对话|看板」分段切换+「任务」
-	// 入口(活跃子代理徽标)+ ··· 菜单。子代理归任务列表/
-	// 弹窗;轮次详情/产出/能力/协作入口在 ··· 菜单;任务/
-	// 回顾是对话区浮卡。
+	// 头部:「对话|看板」分段切换+任务(活跃徽标)/产出/
+	// 能力直达入口+ ··· 菜单(轮次详情/协作等也在菜单)。
+	// 任务/回顾是对话区浮卡。
 	snap.ShowBoard = bot != nil
 	snap.Narrow = width > 0 && width < sidebarRailBreakpoint
 	snap.Tasks = u.taskHeaderAction(s, time.Now())
+	snap.Outputs = headerActionSnap{Key: "outputs", Label: "产出",
+		Tip: "产出：本会话产出文件与任务工作台"}
+	snap.Caps = headerActionSnap{Key: "caps", Label: "能力",
+		Tip: "能力：当前机器人可用的技能、工具与插件"}
 	// chat.header_action 插件槽在轮次详情弹窗插件动作段,
 	// 头部不摆放插件动作(槽常量/兼容不动)。
 	snap.Menu = u.conversationMenuItems(s)
@@ -119,6 +122,10 @@ func (u *UI) chatHeaderAction(key string) {
 		}
 	case "tasks":
 		u.openTaskPage()
+	case "outputs":
+		u.openOutputs()
+	case "caps":
+		u.openCaps()
 	}
 }
 

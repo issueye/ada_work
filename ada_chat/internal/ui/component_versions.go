@@ -88,31 +88,41 @@ func (u *UI) robotPolicyIssues() []string {
 }
 
 // footerWarning 是 footer 右侧警告文案;空表示无警告。
+// 多类问题同时发生时合并计数逐项点名(UED 批3):旧
+// preset+旧运行时同批过期时,降级不再被运行时不一致
+// 单槽遮蔽到点开弹窗才看得见。
 func (u *UI) footerWarning() string {
+	var parts []string
 	if issues := u.connectedRuntimeIssues(); len(issues) > 0 {
-		return "已连接运行时不一致，点击查看"
+		parts = append(parts, "已连接运行时不一致")
 	}
 	if issues := u.robotPolicyIssues(); len(issues) > 0 {
-		return "机器人模式降级，点击查看"
+		parts = append(parts, "机器人模式降级")
 	}
-	rep := u.compReport
-	if rep == nil {
-		return ""
-	}
-	if rt := rep.Runtime(); rt != nil && rt.Status.Bad() {
-		switch rt.Status {
-		case app.ComponentMissing:
-			return "ada 运行时缺失，点击查看"
-		case app.ComponentUnknown:
-			return "ada 运行时未报告提交，点击查看"
-		default:
-			return "ada 运行时与桌面不一致，点击查看"
+	if rep := u.compReport; rep != nil {
+		if rt := rep.Runtime(); rt != nil && rt.Status.Bad() {
+			switch rt.Status {
+			case app.ComponentMissing:
+				parts = append(parts, "ada 运行时缺失")
+			case app.ComponentUnknown:
+				parts = append(parts, "ada 运行时未报告提交")
+			default:
+				parts = append(parts, "ada 运行时与桌面不一致")
+			}
+		} else if bad := rep.BadComponents(); len(bad) > 0 {
+			parts = append(parts,
+				"配套件不一致 "+strconv.Itoa(len(bad))+" 件")
 		}
 	}
-	if bad := rep.BadComponents(); len(bad) > 0 {
-		return "配套件不一致 " + strconv.Itoa(len(bad)) + " 件，点击查看"
+	switch len(parts) {
+	case 0:
+		return ""
+	case 1:
+		return parts[0] + "，点击查看"
+	default:
+		return strconv.Itoa(len(parts)) + " 项需处理：" +
+			strings.Join(parts, " · ") + "，点击查看"
 	}
-	return ""
 }
 
 // footerVersionText 拼一件组件的 footer 短文案:名称 版本 · 提交。

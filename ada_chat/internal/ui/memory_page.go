@@ -28,6 +28,7 @@ func (u *UI) openMemoryPageForBot(botID int) {
 	// 记忆页是整页路由:会话三弹窗还开着会盖在页面上,
 	// 点「记忆块 ›」看起来没反应(H1 漏关)。先关弹窗再切页。
 	u.turnDetailUp, u.outputsUp, u.capsUp = false, false, false
+	u.clearModalReturn()
 	u.closeHostPages()
 	u.memoryPage = true
 	u.userMenu = false

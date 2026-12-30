@@ -19,8 +19,8 @@ import (
 // Input 是单行输入框。label 是无障碍名(空则用 placeholder)。
 // onChange 在每次编辑后调用,宿主把 draft.Peek() 写回字段并
 // Invalidate;不要在回调里改 draft 本身。
-func Input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, onChange func()) {
-	input(tk, draft, label, placeholder, false, onChange, nil)
+func Input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, onChange func()) ui.Element {
+	return input(tk, draft, label, placeholder, false, onChange, nil)
 }
 
 // InputSubmit 同 Input,Enter 触发 onSubmit(单行发送框:
@@ -34,7 +34,7 @@ func PasswordInput(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label
 	input(tk, draft, label, placeholder, true, onChange, nil)
 }
 
-func input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, password bool, onChange, onSubmit func()) {
+func input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeholder string, password bool, onChange, onSubmit func()) ui.Element {
 	if label == "" {
 		label = placeholder
 	}
@@ -43,7 +43,7 @@ func input(tk *ui.Signal[*theme.Tokens], draft *ui.Signal[string], label, placeh
 		ti.OnSubmit(onSubmit)
 	}
 	el := ti.Placeholder(placeholder).Password(password).OnChange(onChange).Label(label)
-	FocusRing(el).Style(
+	return FocusRing(el).Style(
 		s.Height(32), s.PaddingX(10), s.Radius(6),
 		s.Grow(1), s.MinWidth(0), s.FontSize(13),
 		s.Dynamic(func() s.Attr {

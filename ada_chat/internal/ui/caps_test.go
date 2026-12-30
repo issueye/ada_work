@@ -138,9 +138,13 @@ func clickCapsTab(t *testing.T, tt *hostui.Tester, label string) {
 func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	_, tt := capsApp(t)
 
-	// 默认关闭：不占对话宽度、不显示明细,header 有任务入口。
-	if _, ok := tt.Find("能力"); ok {
-		t.Fatal("能力栏默认应处于收起状态")
+	// 默认关闭：能力弹窗不打开、不显示明细;header 任务/
+	// 产出/能力直达入口常驻(UED 批3,不只藏 ··· 菜单)。
+	if _, ok := tt.Find("能力"); !ok {
+		t.Fatal("header 应有能力直达入口")
+	}
+	if tt.HasText("记忆块 ›") {
+		t.Fatal("能力弹窗默认应处于关闭状态")
 	}
 	if _, ok := tt.Find("任务"); !ok {
 		t.Fatalf("头部应有任务入口\n文本: %v", tt.Texts())
@@ -202,8 +206,12 @@ func TestCapsSidebarListsAndCollapses(t *testing.T) {
 	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.Find("能力"); ok {
-		t.Fatal("关闭后不该再显示「能力」标题")
+	// header 能力直达入口常驻;弹窗标题/关闭键应消失。
+	if _, ok := tt.Find("关闭能力"); ok {
+		t.Fatal("关闭后不该再显示能力弹窗")
+	}
+	if tt.HasText("记忆块 ›") {
+		t.Fatal("关闭后不该再有能力弹窗内容")
 	}
 	if tt.HasText("read_file") || tt.HasText("GitHub Trending") {
 		t.Fatal("收起后不该再有明细")

@@ -336,9 +336,10 @@ func (u *UI) renameDialog(c *hostui.Context) {
 		ui.Column().Style(s.Gap(spaceLG), s.Width(s.Fill)).Children(func() {
 			ui.Text("取一个在列表里好认的名字。").Style(s.FontSize(13),
 				rkit.Fg(br.Tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
+			// 初始焦点进首字段,不落关闭键(UED 批3)。
 			rkit.Input(br.Tk, draft, "对话名称", "对话名称", func() {
 				u.renameDraft = draft.Peek()
-			})
+			}).AutoFocus()
 		})
 	}, func() {
 		title := strings.TrimSpace(u.renameDraft)

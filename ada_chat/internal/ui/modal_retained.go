@@ -113,6 +113,7 @@ func (u *UI) modalPush(c *hostui.Context, key string, open *bool,
 		Danger: rkit.DestructiveLabel(spec.OkText),
 		Body:   spec.Body, Detail: spec.Detail, Hint: spec.Hint, Err: spec.Err,
 		CloseLabel: spec.CloseLabel,
+		BackLabel:  u.modalReturnLabelFor(key),
 	}
 	// 审批排队提示:审批在协调器里排队(当前弹窗占着)时,
 	// 在当前弹窗顶部明示有审批待处理+剩余倒计时,不让用户
@@ -177,6 +178,12 @@ func (u *UI) modalMount(key string) {
 			if br.onClose != nil {
 				br.onClose()
 			}
+			// 互切返回:用户关掉目标层(Esc/遮罩/关闭/返回
+			// 键同一路)后重开源弹窗;无返回层普通关闭。
+			// 程序化关闭走 syncing 不进这里,不误返回。
+			if u.popModalReturn(key) {
+				u.invalidateHost()
+			}
 			// 用户关闭立即释放协调器槽位,队首弹窗随即打开
 			// (不等下一帧 modalPush;宿主 *bool 已由 onClose
 			// 写回 false,下一帧推送不会重复释放)。
@@ -196,6 +203,10 @@ func (u *UI) modalMount(key string) {
 		if br.onConfirm != nil {
 			br.onConfirm()
 		}
+	}, func() {
+		// 返回键与 Esc/关闭同路:关本层,Watch 按返回栈
+		// 重开源弹窗,不另写一套关闭逻辑。
+		br.open.Set(false)
 	})
 }
 

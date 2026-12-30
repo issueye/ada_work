@@ -45,6 +45,9 @@ type ModalSnapshot struct {
 	// Banner 是面板顶部提示条(审批排队时在当前弹窗内
 	// 明示,不让排队审批完全不可见)。
 	Banner string
+	// BackLabel 是互切来源名(非空时顶部出「‹ 返回<来源>」,
+	// 点按/Esc/关闭都回来源弹窗,见宿主 modal_return.go)。
+	BackLabel string
 }
 
 // DestructiveLabel 识别确认按钮文案是否属于不可逆/放弃性动作
@@ -59,9 +62,10 @@ func DestructiveLabel(label string) bool {
 
 // Modal 画保留式弹窗壳。snap 读快照信号(绑定内求值);content
 // 在每次打开时构建一次;onConfirm 为确认键回调(可为 nil,
-// NoFooter 时不用)。
+// NoFooter 时不用);onBack 为返回键回调(可为 nil,BackLabel
+// 非空时才出返回键)。
 func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
-	snap func() *ModalSnapshot, content func(), onConfirm func()) {
+	snap func() *ModalSnapshot, content func(), onConfirm, onBack func()) {
 	// DialogBase 自绘 backdrop:口径同原生 Dialog(居中+
 	// 24 边距+0.4 遮罩),Fullscreen 时边距 0 全屏贴边;
 	// 面板零阴影(去 AI 味),不吃原生 dialogStyle 阴影。
@@ -81,6 +85,11 @@ func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
 			}
 			return "对话框"
 		})
+		// 初始焦点落面板本身(tabindex=-1,不进 Tab 序):
+		// 不落标题行关闭键(键盘用户一开弹窗按 Enter/Space
+		// 就关掉),Tab 再进正文首个控件;正文自带 AutoFocus
+		// 的字段构建在后,焦点以它为准。
+		panel.TabStop(false).AutoFocus(ui.FocusOptions{PreventScroll: true})
 		panel.Style(s.Dynamic(func() s.Attr {
 			t := tk.Get()
 			v := snap()
@@ -133,6 +142,32 @@ func Modal(tk *ui.Signal[*theme.Tokens], open *ui.Signal[bool],
 						label = "关闭"
 					}
 					IconButton(tk, lucide.X(), label, false, func() { open.Set(false) })
+				})
+			})
+		})
+		// 返回行(互切来源):Bare 弹窗自带标题行也照常出在
+		// 正文上方,来源名随快照变只重建这一行。
+		ui.DynamicOn(func() string {
+			if v := snap(); v != nil {
+				return v.BackLabel
+			}
+			return ""
+		}, func(label string) {
+			if label == "" {
+				return
+			}
+			ui.Row().Style(s.Width(s.Fill), s.NoShrink(true),
+				s.Align(s.Center),
+				s.Dynamic(func() s.Attr {
+					if v := snap(); v != nil && v.Bare {
+						return s.Margin(style.Pad(8, 12, 0, 12))
+					}
+					return s.Attr{}
+				})).Children(func() {
+				Button(tk, "‹ 返回"+label, BtnGhost, func() {
+					if onBack != nil {
+						onBack()
+					}
 				})
 			})
 		})

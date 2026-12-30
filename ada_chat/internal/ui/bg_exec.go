@@ -18,6 +18,7 @@ func (u *UI) openTurnDetail(s *app.Session, m *app.Message) {
 	if s == nil || m == nil {
 		return
 	}
+	u.noteModalOpened("bg-exec")
 	u.taskModalUp = false
 	u.turnDetailUp = true
 	u.bgSessionID, u.bgTurn = s.ID, m.ID
@@ -132,6 +133,7 @@ func (u *UI) openLatestTurnDetail(s *app.Session) {
 	if len(turns) == 0 {
 		// 无轮次也打开弹窗明示空状态(状态卡/插件动作段
 		// 同在),不静默无反应。
+		u.noteModalOpened("bg-exec")
 		u.taskModalUp = false
 		u.turnDetailUp = true
 		return

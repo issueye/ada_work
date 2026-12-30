@@ -214,6 +214,31 @@ func (br *pluginListBridge) view(u *UI) {
 			ui.Column().Style(
 				s.Padding(style.Pad(space2XL)), s.Gap(spaceLG), s.Width(s.Fill),
 			).Children(func() {
+				// 降级横幅升档(UED 批3):能力实际缺失比落点
+				// 诊断更影响使用,同 consent 横幅档(WarningBg
+				// +描边+13px),排在普通 Notice 之前不被埋。
+				ui.Show(func() bool {
+					snap := br.Snap.Get()
+					return snap != nil && snap.RobotPolicyNotice != ""
+				}, func() {
+					ui.Row().Style(s.Gap(spaceMD), s.Align(s.Start),
+						s.Width(s.Fill), s.Radius(6),
+						s.Padding(style.Pad(spaceXL, space2XL)),
+						s.Dynamic(func() s.Attr {
+							tk := br.Tk.Get()
+							return s.Of(s.Background(tk.WarningBg),
+								s.BorderWidth(style.Pad(1)),
+								s.BorderColor(tk.WarningBorder),
+								s.BorderStyle(s.Solid))
+						})).Children(func() {
+						ui.Icon(lucide.TriangleAlert()).Style(s.Width(16), s.Height(16),
+							s.NoShrink(true),
+							br.fg(func(tk *theme.Tokens) s.Color { return tk.WarningText }))
+						ui.Text(func() string { return br.Snap.Get().RobotPolicyNotice }).Style(
+							s.FontSize(13), s.LineHeight(1.5), s.Grow(1), s.MinWidth(0),
+							br.fg(func(tk *theme.Tokens) s.Color { return tk.Text }))
+					})
+				})
 				ui.Show(func() bool {
 					snap := br.Snap.Get()
 					return snap != nil && snap.Notice != ""
@@ -230,18 +255,6 @@ func (br *pluginListBridge) view(u *UI) {
 						return "待同意记录读取失败:" + br.Snap.Get().ConsentErr
 					}).Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 						br.fg(func(tk *theme.Tokens) s.Color { return tk.Error }))
-				})
-				ui.Show(func() bool {
-					snap := br.Snap.Get()
-					return snap != nil && snap.RobotPolicyNotice != ""
-				}, func() {
-					ui.Row().Style(s.Gap(spaceSM), s.Wrap(true), s.Align(s.Center)).Children(func() {
-						ui.Icon(lucide.TriangleAlert()).Style(s.Width(14), s.Height(14),
-							br.fg(func(tk *theme.Tokens) s.Color { return tk.Warning }))
-						ui.Text(func() string { return br.Snap.Get().RobotPolicyNotice }).Style(
-							s.FontSize(fontCaption), s.LineHeight(1.5),
-							br.fg(func(tk *theme.Tokens) s.Color { return tk.TextSecondary }))
-					})
 				})
 				br.healthSection(u)
 				br.misplacedSection()

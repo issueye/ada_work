@@ -1272,23 +1272,21 @@ func (br *sidebarBridge) footerView(u *UI) {
 	tk := br.Tk
 	ui.Column().Style(s.NoShrink(true), s.Justify(s.Start)).Children(func() {
 		rkit.Divider(tk)
-		ui.Show(func() bool {
-			v := br.Snap.Get()
-			return v != nil && v.QueueCount > 0
-		}, func() {
-			br.footerRow(lucide.ListOrdered(), "队列",
-				func(v *sidebarSnapshot) bool { return false },
-				func(v *sidebarSnapshot) string {
-					if v.QueueCount > 0 {
-						return strconv.Itoa(v.QueueCount)
-					}
-					return ""
-				}, true, func() {
-					u.openQueueModal()
-					br.inv()
-				})
-		})
-		br.footerRow(lucide.ListTodo(), "任务",
+		// 队列入口常驻占位(UED 批3):计数归零也不消失,
+		// 下方任务/记忆/插件不随条目到达整体位移跳动;
+		// 无待消费时无徽标,点开可确认已送达/已清空。
+		br.footerRow(lucide.ListOrdered(), "队列", queueScopeNote,
+			func(v *sidebarSnapshot) bool { return false },
+			func(v *sidebarSnapshot) string {
+				if v.QueueCount > 0 {
+					return strconv.Itoa(v.QueueCount)
+				}
+				return ""
+			}, true, func() {
+				u.openQueueModal()
+				br.inv()
+			})
+		br.footerRow(lucide.ListTodo(), "任务", "",
 			func(v *sidebarSnapshot) bool { return v.TaskPage },
 			func(v *sidebarSnapshot) string {
 				if v.TaskRunning > 0 {
@@ -1299,13 +1297,13 @@ func (br *sidebarBridge) footerView(u *UI) {
 				u.openTaskPage()
 				br.inv()
 			})
-		br.footerRow(lucide.Database(), "记忆",
+		br.footerRow(lucide.Database(), "记忆", "",
 			func(v *sidebarSnapshot) bool { return v.MemoryPage },
 			nil, false, func() {
 				u.openMemoryPage()
 				br.inv()
 			})
-		br.footerRow(lucide.Puzzle(), "插件",
+		br.footerRow(lucide.Puzzle(), "插件", "",
 			func(v *sidebarSnapshot) bool { return v.PluginTrayUp },
 			func(v *sidebarSnapshot) string { return strconv.Itoa(v.PluginCount) },
 			false, func() {
@@ -1320,14 +1318,18 @@ func (br *sidebarBridge) footerView(u *UI) {
 }
 
 // footerRow 是底部入口行:图标+文字+尾随计数/徽标。
-func (br *sidebarBridge) footerRow(icon *ui.SVG, label string,
+func (br *sidebarBridge) footerRow(icon *ui.SVG, label, tip string,
 	active func(*sidebarSnapshot) bool,
 	trailing func(*sidebarSnapshot) string, badge bool, onClick func()) {
 	tk := br.Tk
 	ui.Row().Style(s.NoShrink(true),
 		s.Padding(style.Pad(spaceMD, spaceLG, 0, spaceLG)),
 		s.Gap(spaceSM), s.Align(s.Center)).Children(func() {
-		rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(onClick).Style(
+		btn := rkit.FocusRing(ui.ButtonBase()).Label(label).OnClick(onClick)
+		if tip != "" {
+			btn.Tooltip(tip)
+		}
+		btn.Style(
 			s.Grow(1), s.MinWidth(0), s.MinHeight(28),
 			s.Padding(style.Pad(spaceSM, spaceSM, spaceSM, spaceMD)),
 			s.Radius(6), s.Gap(spaceLG), s.Direction(s.Horizontal),
@@ -1798,24 +1800,26 @@ func (br *sidebarBridge) railBotButton(u *UI, b railBotSnap) {
 }
 
 // railQueueButton 是窄轨队列入口（任务上方）：队列图标+
-// 待消费计数徽标，点击开队列明细弹窗；无待消费不占轨。
+// 待消费计数徽标，点击开队列明细弹窗；常驻占轨不跳动,
+// 无待消费时只无徽标。
 func (br *sidebarBridge) railQueueButton(u *UI) {
 	tk := br.Tk
 	ui.DynamicOn(func() string {
 		v := br.Snap.Get()
-		if v == nil || v.QueueCount == 0 {
+		if v == nil {
 			return ""
 		}
-		return strconv.Itoa(v.QueueCount)
+		return strconv.Itoa(v.QueueCount) + "|" + v.QueueTitle
 	}, func(string) {
 		v := br.snap()
-		if v == nil || v.QueueCount == 0 {
+		if v == nil {
 			return
 		}
 		label := "队列"
-		if v.QueueTitle != "" {
-			label = v.QueueTitle
+		if v.QueueTitle != "" && v.QueueTitle != "队列" {
+			label = "队列：" + v.QueueTitle
 		}
+		label += "。" + queueScopeNote
 		rkit.FocusRing(ui.ButtonBase()).Label("队列").Tooltip(label).
 			OnClick(func() {
 				u.openQueueModal()
@@ -1838,17 +1842,19 @@ func (br *sidebarBridge) railQueueButton(u *UI) {
 							return t.TextSecondary
 						}))
 				})
-				ui.Row().Style(s.Position(s.Absolute), s.Right(0),
-					s.Top(-4), s.MinWidth(18), s.Height(18),
-					s.PaddingX(5), s.Radius(9), s.NoShrink(true),
-					s.Align(s.Center), s.Justify(s.Center),
-					rkit.Bg(tk, func(t *theme.Tokens) s.Color {
-						return t.Primary
-					})).Children(func() {
-					ui.Text(strconv.Itoa(v.QueueCount)).Style(
-						s.FontSize(12), s.FontWeight(s.Weight(600)),
-						s.SingleLine(true), s.TextColor(s.Hex("#FFFFFF")))
-				})
+				if v.QueueCount > 0 {
+					ui.Row().Style(s.Position(s.Absolute), s.Right(0),
+						s.Top(-4), s.MinWidth(18), s.Height(18),
+						s.PaddingX(5), s.Radius(9), s.NoShrink(true),
+						s.Align(s.Center), s.Justify(s.Center),
+						rkit.Bg(tk, func(t *theme.Tokens) s.Color {
+							return t.Primary
+						})).Children(func() {
+						ui.Text(strconv.Itoa(v.QueueCount)).Style(
+							s.FontSize(12), s.FontWeight(s.Weight(600)),
+							s.SingleLine(true), s.TextColor(s.Hex("#FFFFFF")))
+					})
+				}
 			})
 		})
 	})
