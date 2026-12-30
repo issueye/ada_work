@@ -69,6 +69,12 @@
 不要直调这两个反向方法——`ada:ask` 就是它们的作者面包装
 (ask.request 是桌面提问通道,notify 是通知通道)。
 
+`a2ui.render` 同理不要直调:它是 `a2ui-helper` 的 `a2ui_render`
+工具下层(A2UI v1.0 声明式界面,桌面弹窗渲染并等待用户动作;
+params `{surfaceId,title?,components,dataModel?,timeoutMs?}`,
+返回 `{outcome: action|cancelled|timeout, action?, dataModel?}`;
+组件/函数白名单与限额见 `ada_go/docs/a2ui.md`)。
+
 ## 4. memory.* / skill.* / index.*(已有工具面,直调需自担形状)
 
 | 方法 | params | 说明 |

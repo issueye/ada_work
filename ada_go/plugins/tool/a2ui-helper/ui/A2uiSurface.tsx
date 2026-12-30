@@ -1,0 +1,390 @@
+import { Button, Checkbox, Column, Divider, For, Icon, Image, Modal, NumberInput, PrimaryButton, Row, ScrollView, Show, Tabs, Text, TextInput, onMount, reactive, toast, watch } from "mygo/ui"
+import { host, onEvent } from "mygo/go"
+
+// A2uiSurface 是 A2UI v1.0 Basic catalog 子集的桌面渲染器:把 agent
+// 下发的扁平 id 组件 + dataModel 渲染成弹窗表单,用户动作经
+// host.a2ui.action 回送。只执行白名单纯函数(@call),不跑模型代码;
+// 未知组件明示占位不崩。协议口径见 docs/a2ui.md。
+
+export default function A2uiSurface(props: any) {
+  const state = reactive({
+    open: false, id: '', title: '', components: [] as any[],
+    model: {} as any, tick: 0, busy: false, error: '', hint: '',
+    showErrors: false, tabSel: {} as any,
+  })
+  let deadlineAt = 0
+  let tickTimer = null
+  function stopCountdown() {
+    if (tickTimer !== null) { clearTimeout(tickTimer); tickTimer = null }
+    deadlineAt = 0
+  }
+  function tickCountdown() {
+    if (deadlineAt === 0) return
+    const left = Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000))
+    state.hint = left > 0 ? '还剩 ' + left + ' 秒，超时未操作会按取消处理。'
+      : '已超时，宿主可能已按取消处理；提交失败时填写内容仍保留可重试。'
+    if (left > 0) tickTimer = setTimeout(tickCountdown, 1000)
+  }
+  function byId(id: string) {
+    for (const c of state.components) if (c.id === id) return c
+    return null
+  }
+  // getPath 解析 @path:绝对 /a/b/0 从 dataModel 根走;相对 a/b 在
+  // 模板作用域内指当前项字段,无作用域时指 dataModel 顶层。
+  function getPath(path: string, scope: any) {
+    let cur = path.charAt(0) === '/' ? state.model : (scope && scope.item !== undefined ? scope.item : state.model)
+    const parts = path.split('/').filter((s) => s !== '')
+    for (const p of parts) {
+      if (cur === null || cur === undefined) return undefined
+      cur = cur[p]
+    }
+    return cur
+  }
+  function setPath(path: string, value: any) {
+    // 两向绑定只写绝对路径;相对路径(模板项)写回数组项需定位下标,
+    // MVP 明示不支持:模板内输入请绑绝对路径。
+    if (path.charAt(0) !== '/') { toast('模板内相对路径不支持两向绑定，请绑绝对路径'); return }
+    const parts = path.split('/').filter((s) => s !== '')
+    const next = JSON.parse(JSON.stringify(state.model || {}))
+    let cur = next
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (cur[parts[i]] === null || typeof cur[parts[i]] !== 'object') cur[parts[i]] = {}
+      cur = cur[parts[i]]
+    }
+    if (parts.length > 0) cur[parts[parts.length - 1]] = value
+    state.model = next
+    state.tick++
+  }
+  function truthy(v: any) {
+    if (v === null || v === undefined || v === false || v === '') return false
+    if (Array.isArray(v)) return v.length > 0
+    return true
+  }
+  // evalCall 只认白名单纯函数;未知函数返回 undefined 并由校验期拦截,
+  // 渲染期兜底不执行。
+  function evalCall(v: any, scope: any): any {
+    const fn = v['@call']
+    const args = v.args || {}
+    const val = () => evalValue(args.value, scope)
+    switch (fn) {
+      case '@index': return scope ? scope.index : undefined
+      case 'required': return truthy(val())
+      case 'email': return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(val() || ''))
+      case 'regex': {
+        try { return new RegExp(String(args.pattern || '')).test(String(val() || '').slice(0, 4000)) }
+        catch (e) { return false }
+      }
+      case 'formatString':
+        return String(args.template || '').replace(/\$\{([^}]+)\}/g, (_m, p) => {
+          const got = getPath(String(p).trim(), scope)
+          return got === undefined || got === null ? '' : String(got)
+        })
+      case 'and': return (args.values || []).every((x) => truthy(evalValue(x, scope)))
+      case 'or': return (args.values || []).some((x) => truthy(evalValue(x, scope)))
+      case 'not': return !truthy(val())
+      default: return undefined
+    }
+  }
+  function evalValue(v: any, scope: any): any {
+    if (Array.isArray(v)) return v.map((x) => evalValue(x, scope))
+    if (v !== null && typeof v === 'object') {
+      if ('@path' in v) return getPath(String(v['@path']), scope)
+      if ('@call' in v) return evalCall(v, scope)
+      const out = {}
+      for (const k of Object.keys(v)) out[k] = evalValue(v[k], scope)
+      return out
+    }
+    return v
+  }
+  function textOf(v: any, scope: any): string {
+    const got = evalValue(v, scope)
+    return got === undefined || got === null ? '' : String(got)
+  }
+  // checkErrors 求值一个组件的 @checks,返回未过项的 message 列表。
+  function checkErrors(c: any, scope: any): string[] {
+    const out: string[] = []
+    for (const chk of c['@checks'] || []) {
+      if (!truthy(evalValue(chk.condition, scope))) out.push(String(chk.message || '校验未通过'))
+    }
+    return out
+  }
+  function allCheckErrors(): string[] {
+    const out: string[] = []
+    for (const c of state.components) out.push.apply(out, checkErrors(c, null))
+    return out
+  }
+  function load(p: any) {
+    if (!p || !p.id || !p.components) return
+    state.id = p.id
+    state.title = p.title || '界面'
+    state.components = p.components
+    state.model = p.dataModel || {}
+    state.tabSel = {}
+    state.busy = false
+    state.error = ''
+    state.showErrors = false
+    state.open = true
+    state.tick++
+    stopCountdown()
+    if (p.timeoutMs > 0) { deadlineAt = Date.now() + p.timeoutMs; tickCountdown() }
+    else state.hint = ''
+  }
+  async function sendAction(c: any, scope: any) {
+    if (state.busy || state.id === '') return
+    const errs = allCheckErrors()
+    if (errs.length > 0) {
+      state.showErrors = true
+      state.error = '有 ' + errs.length + ' 项校验未通过，请修正标红处后再提交'
+      state.tick++
+      return
+    }
+    const action = c.action || {}
+    const payload = {
+      name: String(action.name || c.id),
+      sourceComponentId: c.id,
+      context: evalValue(action.context || {}, scope),
+    }
+    const id = state.id
+    state.busy = true
+    state.error = ''
+    try {
+      await host.dispatch('host.a2ui.action', id, payload, state.model)
+      state.id = ''
+      stopCountdown()
+      state.open = false
+      toast('已提交')
+    } catch (e) {
+      state.open = true
+      state.error = '动作没有送达:' + e + '。填写内容还保留着,请重试。'
+    } finally { state.busy = false }
+  }
+  async function cancel() {
+    if (state.busy || state.id === '') return
+    const id = state.id
+    state.busy = true
+    try {
+      await host.dispatch('host.a2ui.cancel', id)
+      state.id = ''
+      stopCountdown()
+      state.open = false
+      toast('已取消')
+    } catch (e) {
+      state.open = true
+      state.error = '取消没有送达:' + e + '。请重试取消,或继续填写。'
+    } finally { state.busy = false }
+  }
+  watch(() => state.open, (open) => {
+    if (!open && state.id !== '' && !state.busy) cancel()
+  })
+  onMount(async () => {
+    onEvent('plugin.a2ui-helper.a2ui', load)
+    onEvent('plugin.a2ui-helper.a2ui.clear', () => {
+      state.open = false; state.id = ''; state.busy = false; stopCountdown()
+    })
+    onEvent('plugin.a2ui-helper.open', async () => {
+      if (state.id !== '') { state.open = true; return }
+      try {
+        const p = await host.dispatch('host.a2ui.pending')
+        if (p && p.id) load(p)
+        else toast('当前没有待操作的界面;机器人渲染界面时会自动弹出')
+      } catch (e) { toast('A2UI 通道未就绪:' + e) }
+    })
+    try {
+      const p = await host.dispatch('host.a2ui.pending')
+      if (p && p.id) load(p)
+    } catch (e) { console.log('A2UI 通道未就绪:' + e) }
+  })
+
+  // renderChildren 展开 ChildList:静态 id 数组,或模板 {path,componentId}
+  // 对数组逐项实例化(项作用域带 item/index)。
+  function renderChildren(c: any, scope: any): any[] {
+    const list = c.children
+    if (Array.isArray(list)) return list.map((id) => renderComp(String(id), scope))
+    if (list && typeof list === 'object' && list.componentId) {
+      const items = getPath(String(list.path || ''), scope)
+      if (!Array.isArray(items)) return [<Text class="text-[12px] text-tertiary">{'模板路径无数据: ' + String(list.path || '')}</Text>]
+      return items.map((item, index) => renderComp(String(list.componentId), { item, index }))
+    }
+    if (typeof c.child === 'string') return [renderComp(c.child, scope)]
+    return []
+  }
+  function labelRow(c: any, scope: any) {
+    const label = textOf(c.label, scope)
+    if (label === '') return null
+    return <Text class="text-[12px] font-medium text-fg">{label}</Text>
+  }
+  function errorsRow(c: any, scope: any) {
+    if (!state.showErrors) return null
+    const errs = checkErrors(c, scope)
+    if (errs.length === 0) return null
+    return <Text class="text-[12px] text-error-text">{errs.join('；')}</Text>
+  }
+  // boundPath 取两向绑定路径:value 是 @path 时返回路径,否则空串(只读展示)。
+  function boundPath(c: any): string {
+    return c.value && typeof c.value === 'object' && '@path' in c.value ? String(c.value['@path']) : ''
+  }
+  function renderComp(id: string, scope: any): any {
+    const c = byId(id)
+    if (!c) return <Text class="text-[12px] text-error-text">{'组件不存在: ' + id}</Text>
+    const key = id + ':' + (scope ? scope.index : '')
+    switch (c.component) {
+      case 'Text': {
+        const sizes = { h1: 'text-[20px] font-semibold', h2: 'text-[17px] font-semibold', h3: 'text-[15px] font-semibold', h4: 'text-[14px] font-semibold', h5: 'text-[13px] font-semibold', caption: 'text-[12px] text-tertiary' }
+        const cls = (sizes[c.variant] || 'text-[13px]') + ' leading-[1.5] text-fg'
+        return <Text key={key} class={cls}>{textOf(c.text, scope)}</Text>
+      }
+      case 'Image':
+        return <Image key={key} src={textOf(c.url, scope)} fit={c.fit === 'cover' ? 'cover' : 'contain'} label={textOf(c.alt || c.description, scope)} class="max-w-[100%] h-[180px] rounded-md" />
+      case 'Icon':
+        return c.name
+          ? <Icon key={key} name={String(c.name)} class="text-[16px] text-fg" />
+          : <Text key={key} class="text-[12px] text-tertiary">[图标缺名]</Text>
+      case 'Divider': return <Divider key={key} class="text-divider" />
+      case 'Row':
+        return <Row key={key} class="gap-2 items-center flex-wrap">{renderChildren(c, scope)}</Row>
+      case 'Column':
+        return <Column key={key} class="gap-2">{renderChildren(c, scope)}</Column>
+      case 'List':
+        return c.direction === 'horizontal'
+          ? <Row key={key} class="gap-2 flex-wrap">{renderChildren(c, scope)}</Row>
+          : <Column key={key} class="gap-1.5">{renderChildren(c, scope)}</Column>
+      case 'Card':
+        return <Column key={key} class="gap-2 p-3 rounded-md border border-border bg-elevated">{renderChildren(c, scope)}</Column>
+      case 'Tabs': {
+        const tabs = Array.isArray(c.tabs) ? c.tabs : []
+        const titles = tabs.map((t) => String(t.title || ''))
+        let sel = state.tabSel[c.id] || 0
+        if (sel >= tabs.length) sel = 0
+        return (
+          <Column key={key} class="gap-2">
+            <Tabs options={titles.join(',')} value={titles[sel] || ''} onChange={(v) => {
+              const at = titles.indexOf(v)
+              const next = Object.assign({}, state.tabSel)
+              next[c.id] = at < 0 ? 0 : at
+              state.tabSel = next
+              state.tick++
+            }} />
+            {tabs[sel] ? renderComp(String(tabs[sel].child), scope) : null}
+          </Column>
+        )
+      }
+      case 'Button': {
+        const label = textOf(c.text || c.label, scope) || '确定'
+        const disabled = state.busy || truthy(evalValue(c.disabled, scope))
+        const onClick = () => { sendAction(c, scope) }
+        return (
+          <Column key={key} class="gap-1">
+            {c.primary
+              ? <PrimaryButton disabled={disabled} onClick={onClick}>{label}</PrimaryButton>
+              : <Button disabled={disabled} onClick={onClick}>{label}</Button>}
+            {errorsRow(c, scope)}
+          </Column>
+        )
+      }
+      case 'CheckBox': {
+        const path = boundPath(c)
+        const checked = truthy(evalValue(c.value, scope))
+        return (
+          <Column key={key} class="gap-1">
+            <Checkbox checked={checked} onChange={(v) => { if (path) setPath(path, !!v) }}>{textOf(c.label, scope)}</Checkbox>
+            {errorsRow(c, scope)}
+          </Column>
+        )
+      }
+      case 'TextField': {
+        const path = boundPath(c)
+        return (
+          <Column key={key} class="gap-1">
+            {labelRow(c, scope)}
+            <TextInput disabled={state.busy} label={textOf(c.label, scope)} placeholder={textOf(c.placeholder, scope)}
+              value={textOf(c.value, scope)} onChange={(v) => { if (path) setPath(path, c.variant === 'number' ? Number(v) : v) }} />
+            {errorsRow(c, scope)}
+          </Column>
+        )
+      }
+      case 'ChoicePicker': {
+        const path = boundPath(c)
+        const options = Array.isArray(c.options) ? c.options : []
+        const cur = evalValue(c.value, scope)
+        const picked = (v: any) => c.multiple ? (Array.isArray(cur) && cur.indexOf(v) >= 0) : cur === v
+        const toggle = (v: any) => {
+          if (!path) return
+          if (c.multiple) {
+            const arr = Array.isArray(cur) ? cur.slice() : []
+            const at = arr.indexOf(v)
+            if (at >= 0) arr.splice(at, 1); else arr.push(v)
+            setPath(path, arr)
+          } else setPath(path, v)
+        }
+        return (
+          <Column key={key} class="gap-1.5">
+            {labelRow(c, scope)}
+            <Show when={c.variant === 'dropdown'}>
+              <Text class="text-[12px] text-tertiary">下拉变体按单选行渲染</Text>
+            </Show>
+            <For each={options} key={(o) => String(o.value)}>
+              {(o) => (
+                <Row role={c.multiple ? 'checkbox' : 'radio'} focusable label={String(o.label || o.value)} selected={picked(o.value)}
+                  onClick={() => { toggle(o.value) }}
+                  class={() => 'gap-2.5 items-center py-2 px-2.5 rounded-md border cursor-pointer' + (picked(o.value) ? ' border-accent bg-fill-selected' : ' border-border bg-elevated hover:bg-fill-hover')}>
+                  <Icon name={picked(o.value) ? 'check-circle-2' : (c.multiple ? 'circle' : 'circle-dot')} class={() => 'text-[14px]' + (picked(o.value) ? ' text-accent' : ' text-tertiary')} />
+                  <Text class="text-[13px] text-fg">{String(o.label || o.value)}</Text>
+                </Row>
+              )}
+            </For>
+            {errorsRow(c, scope)}
+          </Column>
+        )
+      }
+      case 'Slider': {
+        // 宿主无原生 Slider:步进按钮 + 数字输入组合,明示非拖拽。
+        const path = boundPath(c)
+        const min = Number(c.min !== undefined ? c.min : 0)
+        const max = Number(c.max !== undefined ? c.max : 100)
+        const step = Number(c.step !== undefined ? c.step : 1) || 1
+        const value = Number(evalValue(c.value, scope) || min)
+        const clamp = (v: number) => Math.max(min, Math.min(max, v))
+        return (
+          <Column key={key} class="gap-1">
+            {labelRow(c, scope)}
+            <Row class="gap-2 items-center flex-wrap">
+              <Button disabled={state.busy} onClick={() => { if (path) setPath(path, clamp(value - step)) }}>−</Button>
+              <NumberInput label={textOf(c.label, scope)} value={value} onChange={(v) => { if (path) setPath(path, clamp(Number(v))) }} class="w-[90px]" />
+              <Button disabled={state.busy} onClick={() => { if (path) setPath(path, clamp(value + step)) }}>+</Button>
+              <Text class="text-[12px] text-tertiary">{min + ' – ' + max}</Text>
+            </Row>
+            {errorsRow(c, scope)}
+          </Column>
+        )
+      }
+      default:
+        return <Text key={key} class="text-[12px] text-tertiary">{'[不支持的组件: ' + String(c.component) + ']'}</Text>
+    }
+  }
+
+  void state.tick
+  return (
+    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[560px] max-w-[94%] max-h-[88%] p-0 rounded-md bg-elevated">
+      <Column class="gap-0">
+        <Row class="h-[48px] py-0 px-4 justify-between items-center">
+          <Text class="text-[15px] font-semibold text-fg">{state.title}</Text>
+          <Row role="button" focusable disabled={state.busy} label="取消界面" onClick={cancel} class="w-[32px] h-[32px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[18px] text-tertiary">×</Text></Row>
+        </Row>
+        <ScrollView class="max-h-[520px] min-h-0">
+          <Column class="pt-0 px-4 pb-4 gap-3">
+            {state.id !== '' ? renderComp('root', null) : null}
+            <Show when={state.hint !== ''}>
+              <Text class="text-[12px] text-tertiary">{state.hint}</Text>
+            </Show>
+            <Show when={state.error !== ''}>
+              <Text class="text-[12px] text-error-text">{state.error}</Text>
+            </Show>
+          </Column>
+        </ScrollView>
+        <Row class="py-3 px-4 justify-end gap-2 items-center flex-wrap">
+          <Button disabled={state.busy} onClick={cancel}>取消</Button>
+        </Row>
+      </Column>
+    </Modal>
+  )
+}

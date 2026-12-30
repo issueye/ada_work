@@ -150,6 +150,11 @@ const (
 	MethodAsk    = "ask.request"
 	MethodNotify = "notify"
 
+	// MethodA2UIRender 是 A2UI v1.0 声明式界面渲染(a2ui-helper 的
+	// a2ui_render 工具下层):桌面弹窗呈现 surface 并等待用户动作,
+	// 口径见 ada_go/docs/a2ui.md。只在桌面声明,网关不转发。
+	MethodA2UIRender = "a2ui.render"
+
 	MethodInboxRecord = "inbox.record"
 
 	MethodReportSection    = "report.section"
@@ -196,6 +201,7 @@ func ReverseMethods() []string {
 		MethodBotTaskResult, MethodBotTaskCancel, MethodBotTaskResolve,
 		MethodBotTaskStopSession,
 		MethodAsk, MethodNotify,
+		MethodA2UIRender,
 		MethodInboxRecord,
 		MethodReportSection, MethodPreambleRegister, MethodPreambleSet,
 		MethodBusPublish, MethodBusSubscribe, MethodBusUnsubscribe,
