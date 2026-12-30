@@ -40,6 +40,7 @@ var builtinIDs = []string{
 	"bus-panel",
 	"mcp-client",
 	"ask-helper",
+	"a2ui-helper",
 	"schedule-helper",
 	"pty-console",
 	"computer-use",

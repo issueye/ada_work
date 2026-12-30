@@ -267,11 +267,11 @@ func TestOptionalUIInBuiltinRootRuntimeToggle(t *testing.T) {
 	}
 }
 
-// 装载健康明示:期望按 builtinIDs(13),根为空时全部缺失且逐 id
+// 装载健康明示:期望按 builtinIDs(14),根为空时全部缺失且逐 id
 // 有失败原因;pickBuiltinRoot 不误认同名空目录。
 func TestBuiltinHealthMissingAndPickRoot(t *testing.T) {
-	if ExpectedBuiltinCount() != 13 || len(builtinIDs) != 13 {
-		t.Fatalf("builtinIDs 口径应为 13,实际 %d", len(builtinIDs))
+	if ExpectedBuiltinCount() != 14 || len(builtinIDs) != 14 {
+		t.Fatalf("builtinIDs 口径应为 14,实际 %d", len(builtinIDs))
 	}
 	empty := t.TempDir()
 	if got := pickBuiltinRoot(empty); got != "" {
@@ -290,14 +290,14 @@ func TestBuiltinHealthMissingAndPickRoot(t *testing.T) {
 	}
 	defer h.Stop()
 	health := h.BuiltinHealth()
-	if health.Expected != 13 || len(health.Loaded) != 0 || len(health.Missing) != 13 {
+	if health.Expected != 14 || len(health.Loaded) != 0 || len(health.Missing) != 14 {
 		t.Fatalf("空根应全部缺失: %+v", health)
 	}
 	if health.Root != empty || health.Errors["todo-panel"] == "" {
 		t.Fatalf("健康应带根与逐 id 原因: %+v", health)
 	}
 	var nilHost *Host
-	if got := nilHost.BuiltinHealth(); got.Expected != 13 || len(got.Missing) != 13 {
+	if got := nilHost.BuiltinHealth(); got.Expected != 14 || len(got.Missing) != 14 {
 		t.Fatalf("宿主未启动也应明示全缺失: %+v", got)
 	}
 }

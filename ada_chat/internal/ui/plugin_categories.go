@@ -106,6 +106,7 @@ func pluginCategoryOf(id string) pluginCategory {
 	switch id {
 	case "todo-panel", // 任务面板(对话内浮窗)
 		"ask-helper",   // 提问与通知
+		"a2ui-helper",  // A2UI 界面
 		"review-panel", // 回顾浮窗
 		"review-row",   // 回顾行
 		"pet-buddy":    // 宠物伙伴(对话入口)

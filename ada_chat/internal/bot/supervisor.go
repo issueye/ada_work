@@ -84,6 +84,7 @@ type instance struct {
 	rpcTurns     map[int]string
 	rpcApprovals map[string]chan bool
 	rpcQuestions map[string]chan []app.ItemAnswer
+	rpcA2UI      map[string]chan a2uiResult
 	// caps 是 agent 在 initialize 里报告的能力清单;进程级,同工作区的机器人共享。
 	// nil 表示对端没报告(非 ada 的 RPC agent),界面显示「未知」而不是 0。
 	caps *app.Capabilities
@@ -424,6 +425,7 @@ func (s *Supervisor) start(b *app.Bot, manual bool) error {
 		rpcTurns:     map[int]string{},
 		rpcApprovals: map[string]chan bool{},
 		rpcQuestions: map[string]chan []app.ItemAnswer{},
+		rpcA2UI:      map[string]chan a2uiResult{},
 	}
 	s.instances[key] = r
 	s.mu.Unlock()
@@ -2031,6 +2033,126 @@ func (s *Supervisor) rpcAsk(r *instance, ctx context.Context, params json.RawMes
 	case <-ctx.Done():
 		return client.AskCancelled(), nil
 	}
+}
+
+// a2uiResult 是一次界面等待的结果:action 非 nil 为用户动作,
+// nil 为取消;dataModel 是回送时的模型快照。
+type a2uiResult struct {
+	action    *app.A2UIAction
+	dataModel json.RawMessage
+}
+
+// rpcA2UIRender 把 agent 的 A2UI surface 转成界面弹窗,并等待用户
+// 动作/取消/超时。参照 rpcAsk:身份由会话绑定决定,模型不能伪造
+// 归属;组件语义校验在 agent 侧 a2ui-helper,桌面只复核限额
+// (组件数/载荷),超限明示 cancelled 不入队。
+func (s *Supervisor) rpcA2UIRender(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
+	var p struct {
+		SessionID  string          `json:"sessionId"`
+		SurfaceID  string          `json:"surfaceId"`
+		Title      string          `json:"title"`
+		Components json.RawMessage `json:"components"`
+		DataModel  json.RawMessage `json:"dataModel"`
+		TimeoutMs  int             `json:"timeoutMs"`
+	}
+	cancelled := map[string]any{"outcome": "cancelled"}
+	if err := json.Unmarshal(params, &p); err != nil || p.SessionID == "" || p.SurfaceID == "" {
+		return cancelled, nil
+	}
+	var comps []json.RawMessage
+	if err := json.Unmarshal(p.Components, &comps); err != nil || len(comps) == 0 || len(comps) > 200 {
+		return cancelled, nil
+	}
+	if len(p.Components)+len(p.DataModel) > 256*1024 {
+		return cancelled, nil
+	}
+	s.mu.Lock()
+	bind, ok := r.rpcBindings[p.SessionID]
+	s.mu.Unlock()
+	if !ok {
+		return cancelled, nil
+	}
+	r.touchTurn(bind.Turn)
+	timeout := time.Duration(p.TimeoutMs) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 300 * time.Second
+	}
+	if timeout > 900*time.Second {
+		timeout = 900 * time.Second
+	}
+	seq := s.nextRequestSeq()
+	id := fmt.Sprintf("a2ui:%d:%d", bind.BotID, seq)
+	ch := make(chan a2uiResult, 1)
+	s.mu.Lock()
+	if r.rpcA2UI == nil {
+		r.rpcA2UI = map[string]chan a2uiResult{}
+	}
+	r.rpcA2UI[id] = ch
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(r.rpcA2UI, id)
+		s.mu.Unlock()
+	}()
+
+	s.app.BotA2UI(bind.BotID, bind.Turn, app.A2UISurface{
+		ID: id, SurfaceID: p.SurfaceID, Title: p.Title,
+		Components: p.Components, DataModel: p.DataModel,
+		Timeout: timeout, At: time.Now(),
+	})
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case res := <-ch:
+		if res.action == nil {
+			return cancelled, nil
+		}
+		out := map[string]any{
+			"outcome": "action",
+			"action": map[string]any{
+				"name":              res.action.Name,
+				"sourceComponentId": res.action.SourceComponentID,
+			},
+		}
+		if len(res.action.Context) > 0 {
+			out["action"].(map[string]any)["context"] = res.action.Context
+		}
+		if len(res.dataModel) > 0 {
+			out["dataModel"] = res.dataModel
+		}
+		return out, nil
+	case <-timer.C:
+		return map[string]any{"outcome": "timeout"}, nil
+	case <-ctx.Done():
+		return cancelled, nil
+	}
+}
+
+// A2UIAction 把用户动作路由回等待中的界面请求;找不到时宽容处理
+// (同 Answer:按请求 id 找通道,不先按机器人挑实例)。
+func (s *Supervisor) A2UIAction(botID int, id string, action *app.A2UIAction, dataModel json.RawMessage) error {
+	_ = botID
+	if ch := s.takeA2UI(id); ch != nil {
+		select {
+		case ch <- a2uiResult{action: action, dataModel: dataModel}:
+		default:
+		}
+	}
+	return nil
+}
+
+// takeA2UI 取走一条等待动作的界面通道;没有时返回 nil。
+func (s *Supervisor) takeA2UI(id string) chan a2uiResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.instances {
+		if ch := r.rpcA2UI[id]; ch != nil {
+			delete(r.rpcA2UI, id)
+			return ch
+		}
+	}
+	return nil
 }
 
 // rpcNotify 处理单向通知:立刻返回,不等用户。

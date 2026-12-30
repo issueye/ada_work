@@ -16,6 +16,7 @@ var pluginGlyphs = map[string]*ui.SVG{
 	"review-row":       lucide.Sparkles(),
 	"schedule-helper":  lucide.CalendarClock(),
 	"ask-helper":       lucide.MessageCircleQuestion(),
+	"a2ui-helper":      lucide.LayoutDashboard(),
 	"mcp-client":       lucide.Plug(),
 	"session-stats":    lucide.ChartColumn(),
 	"pty-console":      lucide.Terminal(),

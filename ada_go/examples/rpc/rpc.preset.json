@@ -29,7 +29,8 @@
     "seam-tools",
     "session-memory",
     "tool-helper",
-    "ask-helper"
+    "ask-helper",
+    "a2ui-helper"
   ],
   "patch": {
     "agent-loop": {
@@ -39,13 +40,14 @@
       "toolsCompact": true,
       "toolsExpose": [
         "read_file", "write_file", "edit_file", "list_dir", "search_files", "search_code",
-        "run_shell", "ask_user", "confirm", "notify_user", "tool_find", "tool_exec", "plan_set",
-        "plan_update", "plan_show", "brief_amend", "skill_list", "skill_show", "image_info",
-        "image_read", "image_edit", "pty_open", "pty_list", "pty_write", "pty_read", "pty_resize",
-        "pty_close", "computer_displays", "computer_screenshot", "computer_mouse_click",
-        "computer_mouse_move", "computer_keyboard_type", "computer_keyboard_key",
-        "computer_uia_list", "computer_window_list", "computer_window_click", "computer_script_run",
-        "plugin_scaffold", "plugin_activate", "subagent"
+        "run_shell", "ask_user", "confirm", "notify_user", "a2ui_render", "tool_find", "tool_exec",
+        "plan_set", "plan_update", "plan_show", "brief_amend", "skill_list", "skill_show",
+        "image_info", "image_read", "image_edit", "pty_open", "pty_list", "pty_write", "pty_read",
+        "pty_resize", "pty_close", "computer_displays", "computer_screenshot",
+        "computer_mouse_click", "computer_mouse_move", "computer_keyboard_type",
+        "computer_keyboard_key", "computer_uia_list", "computer_window_list",
+        "computer_window_click", "computer_script_run", "plugin_scaffold", "plugin_activate",
+        "subagent"
       ]
     },
     "tool-helper": {

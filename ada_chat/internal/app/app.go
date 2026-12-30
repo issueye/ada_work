@@ -685,6 +685,11 @@ type App struct {
 	questionMu    sync.Mutex
 	questionOwner map[string]Question
 	questionSeq   int
+	// A2UISurfaces 是等待用户操作的 A2UI 界面;一次只展示队首。
+	A2UISurfaces []A2UISurface
+	a2uiMu       sync.Mutex
+	a2uiOwner    map[string]A2UISurface
+	a2uiSeq      int
 	// Notices 是待展示的单向通知（toast）；展示后由界面丢弃。
 	Notices []Notice
 	// Inbox 是后台任务收件箱（批 C，见 task_inbox.go）：里程碑条目

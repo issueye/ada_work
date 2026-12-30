@@ -321,6 +321,8 @@ type Snapshot struct {
 	Review ReviewStatusInfo
 	// Ask 是队首待答提问;nil 表示没有待答提问。
 	Ask *AskForm
+	// A2UI 是队首待操作界面;nil 表示没有待操作界面。
+	A2UI *A2UIPending
 	// TodoKey 只用于宿主自己的变化检测,不暴露给插件。
 	TodoKey string
 	// UsageKey 同上:插件只读 Usage,键留在宿主。
@@ -404,6 +406,7 @@ type Host struct {
 	mu      sync.Mutex
 	themeID string
 	askID   string
+	a2uiID  string
 	stopped bool
 
 	// pageOwner/drawerOwner 是当前占用 page.main / drawer.right 的插件 id。
@@ -1176,6 +1179,9 @@ func (h *Host) Publish(a *app.App) {
 	if len(a.Questions) > 0 {
 		s.Ask = askFormOf(a.Questions[0])
 	}
+	if len(a.A2UISurfaces) > 0 {
+		s.A2UI = a2uiPendingOf(a.A2UISurfaces[0])
+	}
 	old := h.snap.Swap(s)
 	if old == nil {
 		// 首帧也要发一次 session:依赖当前会话的插件(如 MCP 管理)
@@ -1433,6 +1439,7 @@ func (h *Host) exposeServices() {
 		return h.testMCP(s)
 	})
 	h.exposeAsk()
+	h.exposeA2UI()
 	h.exposeSchedule()
 	// 类似 MCP tools/list：接口不是写死在 ada_chat。engine 的 hello.methods
 	// 给出接口清单，这里逐条映射成 host.<方法名>（如 host.pty.open）。

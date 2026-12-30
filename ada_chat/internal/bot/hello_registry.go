@@ -233,6 +233,20 @@ var helloExtensions = []helloExtension{
 		},
 	},
 	{
+		// A2UI v1.0 声明式界面:a2ui-helper 的 a2ui_render 工具经
+		// a2ui.render 下发 surface,桌面弹窗渲染并等用户动作。
+		// 只在桌面声明——移动端无渲染器,网关不转发,工具在无扩展
+		// 时明示拒绝不假装渲染。口径见 ada_go/docs/a2ui.md。
+		Names:   []string{"a2ui"},
+		Declare: sideDesktop,
+		Methods: []string{control.MethodA2UIRender},
+		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
+			reg.Handle(control.MethodA2UIRender, func(ctx context.Context, params json.RawMessage) (any, error) {
+				return s.rpcA2UIRender(r, ctx, params)
+			})
+		},
+	},
+	{
 		// 里程碑进收件箱(批 2):agent 侧插件把自己的里程碑报进
 		// 后台任务收件箱,去重/合并/静默/上限留宿主;kind 命名
 		// 空间化 plugin:<id>/<kind>,归属会话绑定的机器人。只在
