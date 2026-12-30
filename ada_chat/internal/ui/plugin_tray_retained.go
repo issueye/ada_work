@@ -132,7 +132,11 @@ func (u *UI) pluginTray(c *hostui.Context, tk *theme.Tokens) {
 		u.Plugins.CloseDrawer()
 		c.Invalidate()
 	case !u.overlayOpen() && c.Shortcut(0, ui.KeyEscape):
-		if u.pluginListPage {
+		if u.taskPage {
+			// 任务页 Esc 与 header「返回会话」同路:回来源会话。
+			u.backFromTaskPage()
+			c.Invalidate()
+		} else if u.pluginListPage {
 			u.closePluginList(c)
 		} else if u.Plugins != nil && u.pluginPageOwner() != "" {
 			u.Plugins.ClosePage()

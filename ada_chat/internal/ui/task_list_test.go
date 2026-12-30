@@ -219,3 +219,56 @@ func TestTaskRunningRowClickAfterTicks(t *testing.T) {
 		t.Fatalf("弹窗坐标应是运行中行: %q", u.taskModalCallID)
 	}
 }
+
+// 任务页返回会话:回进入前的会话;已在任务页重复打开不覆盖
+// 来源;无来源/来源已删时回主会话。
+func TestTaskPageReturnSession(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Date(2026, 12, 30, 22, 0, 0, 0, time.Local)
+	a := taskFixtureApp(t, now)
+	// 机器人 1 的旁聊会话 11,进入任务页前停在它上面。
+	a.Sessions = append(a.Sessions, &app.Session{
+		ID: 11, BotID: 1, Title: "旁聊", Kind: app.SessionKindSide,
+		ExecMode: app.ExecModeRobot, Updated: now,
+	})
+	a.ActiveID = 11
+	u := New(a)
+	u.openTaskPage()
+	if !u.taskPage || u.taskReturnSessionID != 11 {
+		t.Fatalf("进入任务页应记来源会话 11: taskPage=%v return=%d", u.taskPage, u.taskReturnSessionID)
+	}
+	// 已在任务页再点侧栏入口:来源不被当前 ActiveID 覆盖。
+	a.ActiveID = 20
+	u.openTaskPage()
+	if u.taskReturnSessionID != 11 {
+		t.Fatalf("重复打开任务页不应覆盖来源: %d", u.taskReturnSessionID)
+	}
+	u.backFromTaskPage()
+	if u.taskPage || a.ActiveID != 11 {
+		t.Fatalf("返回应回来源会话 11: taskPage=%v active=%d", u.taskPage, a.ActiveID)
+	}
+
+	// 无来源(直接置任务页):回当前机器人主会话。
+	a.ActiveID = 11
+	u.taskPage = true
+	u.taskReturnSessionID = 0
+	u.backFromTaskPage()
+	if u.taskPage || a.ActiveID != 10 {
+		t.Fatalf("无来源应回主会话 10: taskPage=%v active=%d", u.taskPage, a.ActiveID)
+	}
+
+	// 来源已删:同样回主会话,不停在已删会话。
+	a.ActiveID = 11
+	u.openTaskPage()
+	kept := a.Sessions[:0]
+	for _, s := range a.Sessions {
+		if s.ID != 11 {
+			kept = append(kept, s)
+		}
+	}
+	a.Sessions = kept
+	u.backFromTaskPage()
+	if u.taskPage || a.ActiveID != 10 {
+		t.Fatalf("来源已删应回主会话 10: taskPage=%v active=%d", u.taskPage, a.ActiveID)
+	}
+}
