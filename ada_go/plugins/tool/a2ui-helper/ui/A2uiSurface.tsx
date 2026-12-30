@@ -96,9 +96,44 @@ export default function A2uiSurface(props: any) {
     }
     return v
   }
+  // textOf 防御模型形态:label/text 写成 {text}/{name} 包装对象时解包,
+  // 永不渲染 undefined/[object Object](校验层已归一,这里是第二道)。
   function textOf(v: any, scope: any): string {
     const got = evalValue(v, scope)
-    return got === undefined || got === null ? '' : String(got)
+    if (got === undefined || got === null) return ''
+    if (typeof got === 'object') {
+      if (Array.isArray(got)) return got.map((x) => textOf(x, scope)).filter((x) => x !== '').join('、')
+      for (const k of ['label', 'text', 'name', 'title', 'value']) {
+        if (k in got) { const inner = textOf(got[k], scope); if (inner !== '') return inner }
+      }
+      return ''
+    }
+    return String(got)
+  }
+  // normOptions 把选项归一成 {label,value,description}:字符串项、
+  // {text}/{name} 别名、只有 value 等形态都认,兜底「选项 N」。
+  function normOptions(c: any, scope: any): any[] {
+    let raw = c.options !== undefined ? c.options : (c.choices !== undefined ? c.choices : c.items)
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      raw = Object.keys(raw).map((k) => ({ label: raw[k], value: k }))
+    }
+    if (!Array.isArray(raw)) return []
+    return raw.map((o, i) => {
+      if (o === null || o === undefined || typeof o !== 'object') {
+        const text = o === null || o === undefined ? '' : String(o)
+        return { label: text === '' ? '选项 ' + (i + 1) : text, value: text === '' ? i : o, description: '' }
+      }
+      let value = o.value !== undefined ? o.value : (o.id !== undefined ? o.id : o.key)
+      let label = textOf(o.label !== undefined ? o.label : (o.text !== undefined ? o.text : (o.name !== undefined ? o.name : o.title)), scope)
+      if (label === '' && value !== undefined && typeof value !== 'object') label = String(value)
+      if (value === undefined) value = label
+      if (label === '') label = '选项 ' + (i + 1)
+      if (value === undefined || value === '') value = label
+      return { label, value, description: textOf(o.description, scope) }
+    })
+  }
+  function isMultiple(c: any): boolean {
+    return !!(c.multiple || c.multiSelect || c.multi || c.selectionMode === 'multiple' || c.variant === 'checkbox' || c.variant === 'multi')
   }
   // checkErrors 求值一个组件的 @checks,返回未过项的 message 列表。
   function checkErrors(c: any, scope: any): string[] {
@@ -209,7 +244,7 @@ export default function A2uiSurface(props: any) {
     return []
   }
   function labelRow(c: any, scope: any) {
-    const label = textOf(c.label, scope)
+    const label = textOf(c.label !== undefined ? c.label : (c.text !== undefined ? c.text : (c.title !== undefined ? c.title : c.name)), scope)
     if (label === '') return null
     return <Text class="text-[12px] font-medium text-fg">{label}</Text>
   }
@@ -221,7 +256,8 @@ export default function A2uiSurface(props: any) {
   }
   // boundPath 取两向绑定路径:value 是 @path 时返回路径,否则空串(只读展示)。
   function boundPath(c: any): string {
-    return c.value && typeof c.value === 'object' && '@path' in c.value ? String(c.value['@path']) : ''
+    const v = c.value !== undefined ? c.value : (c.checked !== undefined ? c.checked : (c.selected !== undefined ? c.selected : c.model))
+    return v && typeof v === 'object' && '@path' in v ? String(v['@path']) : ''
   }
   function renderComp(id: string, scope: any): any {
     const c = byId(id)
@@ -269,13 +305,17 @@ export default function A2uiSurface(props: any) {
         )
       }
       case 'Button': {
-        const label = textOf(c.text || c.label, scope) || '确定'
+        const label = textOf(c.text !== undefined ? c.text : c.label, scope) || '确定'
+        const actName = c.action && typeof c.action.name === 'string' ? c.action.name : ''
+        const primary = !!(c.primary || c.variant === 'primary' || c.variant === 'contained' ||
+          /^(submit|confirm|ok|save|apply)$/i.test(actName) ||
+          (/提交|确定|保存|完成|报名|确认/.test(label) && !/取消|稍后/.test(label)))
         const disabled = state.busy || truthy(evalValue(c.disabled, scope))
         const onClick = () => { sendAction(c, scope) }
         return (
           <Column key={key} class="gap-1">
-            {c.primary
-              ? <PrimaryButton disabled={disabled} onClick={onClick}>{label}</PrimaryButton>
+            {primary
+              ? <PrimaryButton disabled={disabled} onClick={onClick}>{state.busy ? '提交中…' : label}</PrimaryButton>
               : <Button disabled={disabled} onClick={onClick}>{label}</Button>}
             {errorsRow(c, scope)}
           </Column>
@@ -283,10 +323,11 @@ export default function A2uiSurface(props: any) {
       }
       case 'CheckBox': {
         const path = boundPath(c)
-        const checked = truthy(evalValue(c.value, scope))
+        const checked = truthy(evalValue(c.value !== undefined ? c.value : c.checked, scope))
+        const cbLabel = textOf(c.label !== undefined ? c.label : (c.text !== undefined ? c.text : c.title), scope) || '选项'
         return (
-          <Column key={key} class="gap-1">
-            <Checkbox checked={checked} onChange={(v) => { if (path) setPath(path, !!v) }}>{textOf(c.label, scope)}</Checkbox>
+          <Column key={key} class="gap-1 py-0.5">
+            <Checkbox checked={checked} onChange={(v) => { if (path) setPath(path, !!v) }}>{cbLabel}</Checkbox>
             {errorsRow(c, scope)}
           </Column>
         )
@@ -304,12 +345,13 @@ export default function A2uiSurface(props: any) {
       }
       case 'ChoicePicker': {
         const path = boundPath(c)
-        const options = Array.isArray(c.options) ? c.options : []
-        const cur = evalValue(c.value, scope)
-        const picked = (v: any) => c.multiple ? (Array.isArray(cur) && cur.indexOf(v) >= 0) : cur === v
+        const options = normOptions(c, scope)
+        const multiple = isMultiple(c)
+        const cur = evalValue(c.value !== undefined ? c.value : c.selected, scope)
+        const picked = (v: any) => multiple ? (Array.isArray(cur) && cur.indexOf(v) >= 0) : cur === v
         const toggle = (v: any) => {
           if (!path) return
-          if (c.multiple) {
+          if (multiple) {
             const arr = Array.isArray(cur) ? cur.slice() : []
             const at = arr.indexOf(v)
             if (at >= 0) arr.splice(at, 1); else arr.push(v)
@@ -319,16 +361,21 @@ export default function A2uiSurface(props: any) {
         return (
           <Column key={key} class="gap-1.5">
             {labelRow(c, scope)}
-            <Show when={c.variant === 'dropdown'}>
-              <Text class="text-[12px] text-tertiary">下拉变体按单选行渲染</Text>
+            <Show when={multiple}>
+              <Text class="text-[12px] text-tertiary">可多选</Text>
             </Show>
-            <For each={options} key={(o) => String(o.value)}>
+            <For each={options} key={(o, i) => i + ':' + String(o.value)}>
               {(o) => (
-                <Row role={c.multiple ? 'checkbox' : 'radio'} focusable label={String(o.label || o.value)} selected={picked(o.value)}
+                <Row role={multiple ? 'checkbox' : 'radio'} focusable disabled={state.busy} label={o.label} selected={picked(o.value)}
                   onClick={() => { toggle(o.value) }}
                   class={() => 'gap-2.5 items-center py-2 px-2.5 rounded-md border cursor-pointer' + (picked(o.value) ? ' border-accent bg-fill-selected' : ' border-border bg-elevated hover:bg-fill-hover')}>
-                  <Icon name={picked(o.value) ? 'check-circle-2' : (c.multiple ? 'circle' : 'circle-dot')} class={() => 'text-[14px]' + (picked(o.value) ? ' text-accent' : ' text-tertiary')} />
-                  <Text class="text-[13px] text-fg">{String(o.label || o.value)}</Text>
+                  <Icon name={picked(o.value) ? 'check-circle-2' : 'circle'} class={() => 'text-[14px] shrink-0' + (picked(o.value) ? ' text-accent' : ' text-tertiary')} />
+                  <Column class="gap-0.5 grow min-w-0">
+                    <Text class="text-[13px] text-fg">{o.label}</Text>
+                    <Show when={o.description !== ''}>
+                      <Text class="text-[12px] leading-[1.4] text-tertiary">{o.description}</Text>
+                    </Show>
+                  </Column>
                 </Row>
               )}
             </For>
@@ -370,8 +417,9 @@ export default function A2uiSurface(props: any) {
           <Text class="text-[15px] font-semibold text-fg">{state.title}</Text>
           <Row role="button" focusable disabled={state.busy} label="取消界面" onClick={cancel} class="w-[32px] h-[32px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[18px] text-tertiary">×</Text></Row>
         </Row>
+        <Divider class="text-divider" />
         <ScrollView class="max-h-[520px] min-h-0">
-          <Column class="pt-0 px-4 pb-4 gap-3">
+          <Column class="pt-4 px-4 pb-4 gap-4">
             {state.id !== '' ? renderComp('root', null) : null}
             <Show when={state.hint !== ''}>
               <Text class="text-[12px] text-tertiary">{state.hint}</Text>
@@ -381,6 +429,7 @@ export default function A2uiSurface(props: any) {
             </Show>
           </Column>
         </ScrollView>
+        <Divider class="text-divider" />
         <Row class="py-3 px-4 justify-end gap-2 items-center flex-wrap">
           <Button disabled={state.busy} onClick={cancel}>取消</Button>
         </Row>

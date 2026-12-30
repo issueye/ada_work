@@ -29,6 +29,14 @@
   错误贴组件下方；任一不过 Button action 不发出。
 - 输入组件 `value` 用 `@path` 两向绑定 dataModel；Button
   `action: {name, context?}`，context 动态值点击时求值。
+- 模型形态归一：下发前把常见写法归一成规范形态——ChoicePicker
+  `options` 可为字符串数组、`[{text|name|label, value?}]`、`choices`/
+  `items` 别名或 `{value: label}` 对象，`multiSelect` 等同 `multiple`；
+  CheckBox `label` 可为 `{text}` 包装、`checked` 等同 `value` 绑定；
+  组件名别名 Checkbox/TextInput/Select 等认。归一不了（空选项、
+  value 重复、无 label）以 fail 明示修正口径，不渲染
+  undefined/[object Object]。弹窗标题与正文同文案标题 Text 只留一份；
+  title 缺失时首个标题 Text 提升为弹窗标题。
 - 限额：组件 ≤200、树深 ≤12、载荷 ≤256 KiB；id 唯一、引用存在、无环。
   任一校验不过以 fail 明示原因且不下发，模型可修正后重试。
 - 超时默认 300 秒、上限 900 秒，回 `timeout` 状态；用户取消回

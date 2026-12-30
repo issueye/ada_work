@@ -203,3 +203,77 @@ func TestTSA2UIHelperValidation(t *testing.T) {
 		}
 	}
 }
+
+// TestTSA2UIHelperModelForms 守住模型常见产出形态归一(真机截图):
+// options 字符串数组/{text} 别名、CheckBox label 包装对象+checked
+// 别名、标题与正文标题重复——下发前归一,不渲染 undefined/
+// [object Object],标题只留弹窗那份。
+func TestTSA2UIHelperModelForms(t *testing.T) {
+	fake := &fakeA2UIHost{caps: rpc.Capabilities{Extensions: []string{"a2ui"}}, outcome: "action"}
+	reg := mountA2UIHelper(t, fake)
+	args := map[string]any{
+		"surfaceId": "his-signup", "title": "HIS 需求/技术报名表单",
+		"components": []any{
+			map[string]any{"id": "root", "component": "Column", "children": []any{"head", "role", "dirs", "agree", "ok"}},
+			map[string]any{"id": "head", "component": "Text", "variant": "h3", "text": "HIS 需求/技术报名表单"},
+			map[string]any{"id": "role", "component": "ChoicePicker", "label": "您的身份角色",
+				"options": []any{"医生", "护士", map[string]any{"text": "信息科", "value": "it"}},
+				"value":   map[string]any{"@path": "/form/role"}},
+			map[string]any{"id": "dirs", "component": "ChoicePicker", "label": map[string]any{"text": "关注的 HIS 方向（可多选）"},
+				"choices": []any{map[string]any{"name": "电子病历"}, map[string]any{"label": "医保结算"}},
+				"multiSelect": true,
+				"value":       map[string]any{"@path": "/form/dirs"}},
+			map[string]any{"id": "agree", "component": "Checkbox", "label": map[string]any{"text": "同意接收通知"},
+				"checked": map[string]any{"@path": "/form/agree"}},
+			map[string]any{"id": "ok", "component": "Button", "text": "提交报名",
+				"action": map[string]any{"name": "submit"}},
+		},
+		"dataModel": map[string]any{"form": map[string]any{"role": "医生", "dirs": []any{}, "agree": true}},
+	}
+	res := callA2UI(t, reg, args)
+	if res.Status != seamtools.StatusOK {
+		t.Fatalf("模型形态应归一通过: %+v %s", res, a2uiText(res))
+	}
+	raw, _ := json.Marshal(fake.params["components"])
+	got := string(raw)
+	for _, want := range []string{
+		`"label":"医生","value":"医生"`, `"label":"信息科","value":"it"`,
+		`"label":"电子病历","value":"电子病历"`, `"multiple":true`,
+		`"component":"CheckBox"`, `"label":"同意接收通知"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("归一结果缺 %s: %s", want, got)
+		}
+	}
+	if strings.Contains(got, `"id":"head"`) {
+		t.Fatalf("与弹窗标题重复的正文标题应去掉: %s", got)
+	}
+	if fake.params["title"] != "HIS 需求/技术报名表单" {
+		t.Fatalf("弹窗标题应保留: %+v", fake.params["title"])
+	}
+}
+
+// TestTSA2UIHelperBadOptions 守住归一不了的选项给可操作错误且不下发。
+func TestTSA2UIHelperBadOptions(t *testing.T) {
+	for name, options := range map[string]any{
+		"空对象选项": []any{map[string]any{}},
+		"重复value": []any{
+			map[string]any{"label": "甲", "value": "x"},
+			map[string]any{"label": "乙", "value": "x"},
+		},
+		"空选项": []any{},
+	} {
+		fake := &fakeA2UIHost{caps: rpc.Capabilities{Extensions: []string{"a2ui"}}, outcome: "action"}
+		reg := mountA2UIHelper(t, fake)
+		args := validSurface()
+		args["components"] = []any{
+			map[string]any{"id": "root", "component": "Column", "children": []any{"pick"}},
+			map[string]any{"id": "pick", "component": "ChoicePicker", "label": "选", "options": options,
+				"value": map[string]any{"@path": "/form/pick"}},
+		}
+		res := callA2UI(t, reg, args)
+		if res.Status == seamtools.StatusOK || fake.calls != 0 || !strings.Contains(a2uiText(res), "options") {
+			t.Fatalf("%s 应拒绝带 options 原因且不下发: %+v %s calls=%d", name, res, a2uiText(res), fake.calls)
+		}
+	}
+}

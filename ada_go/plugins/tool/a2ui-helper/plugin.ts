@@ -81,6 +81,134 @@ function checkDynamic(v: any, where: string, depth: number): void {
   for (const k of Object.keys(v)) checkDynamic(v[k], where, depth + 1)
 }
 
+
+// 模型产出形态归一:真机实测模型常把 options 写成字符串数组、label
+// 写成 {text}/{name} 对象、CheckBox 用 text/checked 别名,渲染器按
+// 规范 {label,value} 取值就会显示 undefined/[object Object]。下发前
+// 在此归一成规范形态;归一不了的给可操作错误让模型修正,不下发坏界面。
+const COMPONENT_ALIASES: Record<string, string> = {
+  Checkbox: "CheckBox", checkbox: "CheckBox",
+  TextInput: "TextField", Input: "TextField", Textarea: "TextField",
+  Select: "ChoicePicker", Dropdown: "ChoicePicker", RadioGroup: "ChoicePicker",
+  Radio: "ChoicePicker", MultiSelect: "ChoicePicker",
+}
+function isDynamic(v: any): boolean { return isObj(v) && ("@path" in v || "@call" in v) }
+// scalarText 把标量/包装对象({label|text|name|title|value: 标量})解成
+// 字符串;动态绑定原样返回;解不出返回 undefined。
+function scalarText(v: any): any {
+  if (typeof v === "string") return v
+  if (typeof v === "number" || typeof v === "boolean") return String(v)
+  if (isDynamic(v)) return v
+  if (isObj(v)) {
+    for (const k of ["label", "text", "name", "title", "value"]) {
+      if (k in v) { const got = scalarText(v[k]); if (got !== undefined && got !== "") return got }
+    }
+  }
+  return undefined
+}
+function normalizeOption(o: any, where: string): any {
+  if (typeof o === "string" || typeof o === "number" || typeof o === "boolean") {
+    return { label: String(o), value: o }
+  }
+  if (!isObj(o) || isDynamic(o)) {
+    throw new Error(where + " 形态无法识别,请用字符串或 {\"label\":\"显示名\",\"value\":\"值\"}")
+  }
+  let value = o.value !== undefined ? o.value : (o.id !== undefined ? o.id : o.key)
+  let label = scalarText(o.label !== undefined ? o.label : (o.text !== undefined ? o.text : (o.name !== undefined ? o.name : o.title)))
+  if (label === undefined && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) label = String(value)
+  if (value === undefined && typeof label === "string") value = label
+  if (label === undefined || label === "" || value === undefined ||
+      !(typeof value === "string" || typeof value === "number" || typeof value === "boolean")) {
+    throw new Error(where + " 缺少可显示的 label 或标量 value,请用 {\"label\":\"显示名\",\"value\":\"值\"} 或字符串")
+  }
+  const out: any = { label, value }
+  const desc = scalarText(o.description)
+  if (typeof desc === "string" && desc !== "") out.description = desc
+  return out
+}
+function normalizeComponent(c: any): void {
+  if (!isObj(c)) return
+  if (typeof c.component === "string" && COMPONENT_ALIASES[c.component]) c.component = COMPONENT_ALIASES[c.component]
+  // label 别名与包装对象统一:label 缺失时认 text/title/name(CheckBox/
+  // TextField/ChoicePicker/Slider 常见),label 是对象时解包。
+  if (c.component !== "Text" && c.component !== "Button") {
+    if (c.label === undefined) c.label = c.text !== undefined ? c.text : (c.title !== undefined ? c.title : c.name)
+    if (c.label !== undefined) {
+      const got = scalarText(c.label)
+      if (got === undefined) throw new Error("组件 " + c.id + " 的 label 形态无法识别,请用字符串")
+      c.label = got
+    }
+  }
+  if (c.component === "Text" && c.text !== undefined) {
+    const got = scalarText(c.text)
+    if (got === undefined) throw new Error("组件 " + c.id + " 的 text 形态无法识别,请用字符串")
+    c.text = got
+  }
+  if (c.component === "Button") {
+    const raw = c.text !== undefined ? c.text : (c.label !== undefined ? c.label : c.title)
+    if (raw !== undefined) {
+      const got = scalarText(raw)
+      if (got === undefined) throw new Error("Button " + c.id + " 的 text 形态无法识别,请用字符串")
+      c.text = got
+    }
+    if (c.variant === "primary" || c.variant === "contained") c.primary = true
+  }
+  if (c.component === "TextField" && c.placeholder !== undefined) {
+    const got = scalarText(c.placeholder)
+    if (got !== undefined) c.placeholder = got
+  }
+  // value 别名:CheckBox 的 checked、通用 selected/model/bind。
+  if (c.value === undefined) {
+    for (const k of ["checked", "selected", "model", "bind", "modelValue"]) {
+      if (c[k] !== undefined) { c.value = c[k]; break }
+    }
+  }
+  if (c.component === "ChoicePicker") {
+    let options = c.options !== undefined ? c.options : (c.choices !== undefined ? c.choices : c.items)
+    if (typeof options === "string") options = options.split(/[,，\n]/).map((x: string) => x.trim()).filter((x: string) => x !== "")
+    if (isObj(options)) options = Object.keys(options).map((k) => ({ label: options[k], value: k }))
+    if (!Array.isArray(options) || options.length === 0) {
+      throw new Error("ChoicePicker " + c.id + " 缺少 options,请给非空数组,如 [\"上午\",\"下午\"] 或 [{\"label\":\"上午\",\"value\":\"am\"}]")
+    }
+    c.options = options.map((o: any, i: number) => normalizeOption(o, "ChoicePicker " + c.id + " 的 options[" + i + "]"))
+    const seen = new Set<string>()
+    for (const o of c.options) {
+      const k = typeof o.value + ":" + String(o.value)
+      if (seen.has(k)) throw new Error("ChoicePicker " + c.id + " 的 options value 重复: " + String(o.value) + ",请给每个选项唯一 value")
+      seen.add(k)
+    }
+    if (c.multiple === undefined) {
+      c.multiple = c.multiSelect === true || c.multi === true ||
+        c.selectionMode === "multiple" || c.variant === "checkbox" || c.variant === "multi"
+    }
+  }
+  if (c.component === "Tabs" && Array.isArray(c.tabs)) {
+    for (const t of c.tabs) {
+      if (isObj(t)) { const got = scalarText(t.title !== undefined ? t.title : t.label); if (got !== undefined) t.title = got }
+    }
+  }
+}
+// dedupeTitle 处理标题重复:弹窗标题已展示时,正文里同文案的标题
+// Text 不再渲染(真机截图标题出现两遍);title 缺失时把首个标题 Text
+// 提升为弹窗标题并同样去掉正文那份。只动第一个命中的标题组件。
+function dedupeTitle(title: string, components: any[]): string {
+  for (const c of components) {
+    if (!isObj(c) || c.component !== "Text" || c.id === "root") continue
+    const text = typeof c.text === "string" ? c.text.trim() : ""
+    if (text === "") continue
+    const heading = typeof c.variant === "string" && /^h[1-4]$/.test(c.variant)
+    if (title !== "" && text !== title) continue
+    if (title === "" && !heading) continue
+    if (title === "") title = text
+    for (const p of components) {
+      if (isObj(p) && Array.isArray(p.children)) p.children = p.children.filter((id: any) => id !== c.id)
+    }
+    components.splice(components.indexOf(c), 1)
+    break
+  }
+  return title
+}
+
 // childRefs 收集一个组件引用的子组件 id(children 静态列表/模板、
 // child、Tabs 的 tabs[].child),供引用存在与深度/环校验。
 function childRefs(c: any): string[] {
@@ -104,13 +232,17 @@ function validateSurface(args: any): any {
   const components = args && args.components
   if (!Array.isArray(components) || components.length === 0) throw new Error("components 必须是非空数组(扁平 id 组件列表)")
   if (components.length > MAX_COMPONENTS) throw new Error("组件数超限: " + components.length + " > " + MAX_COMPONENTS)
+  // 深拷贝后归一,不改模型原始入参对象。
+  const normalized = JSON.parse(JSON.stringify(components))
+  for (const c of normalized) normalizeComponent(c)
+  const finalTitle = dedupeTitle(title, normalized)
   const dataModel = isObj(args && args.dataModel) ? args.dataModel : {}
-  const payload = JSON.stringify({ components, dataModel })
+  const payload = JSON.stringify({ components: normalized, dataModel })
   if (payload.length > MAX_PAYLOAD_BYTES) throw new Error("载荷超限: " + payload.length + " > " + MAX_PAYLOAD_BYTES + " 字节")
   checkDynamic(dataModel, "dataModel", 0)
 
   const byId = new Map<string, any>()
-  for (const c of components) {
+  for (const c of normalized) {
     if (!isObj(c) || typeof c.id !== "string" || c.id === "") throw new Error("每个组件必须有非空字符串 id")
     if (byId.has(c.id)) throw new Error("组件 id 重复: " + c.id)
     if (typeof c.component !== "string" || c.component === "") throw new Error("组件 " + c.id + " 缺少 component 类型")
@@ -121,7 +253,7 @@ function validateSurface(args: any): any {
     byId.set(c.id, c)
   }
   if (!byId.has("root")) throw new Error("缺少根组件: 必须有一个 id 为 root 的组件")
-  for (const c of components) {
+  for (const c of normalized) {
     for (const ref of childRefs(c)) {
       if (!byId.has(ref)) throw new Error("组件 " + c.id + " 引用的子组件不存在: " + ref)
     }
@@ -152,7 +284,7 @@ function validateSurface(args: any): any {
     visiting.delete(id)
   }
   walk("root", 1)
-  return { surfaceId, title, components, dataModel }
+  return { surfaceId, title: finalTitle, components: normalized, dataModel }
 }
 
 function timeoutOf(sec: any): number {
@@ -186,7 +318,7 @@ export function apply(ctx: Ctx): void {
         title: { type: "string", description: "弹窗标题" },
         components: {
           type: "array", minItems: 1, maxItems: MAX_COMPONENTS,
-          description: "扁平组件列表,每项 {id, component, ...props},必须含 id=root;component 限 Text/Image/Icon/Row/Column/List/Card/Tabs/Divider/Button/CheckBox/TextField/ChoicePicker/Slider;children 为 id 数组或模板 {path, componentId};动态值 {\"@path\":\"/form/name\"} 或 {\"@call\":\"required\",\"args\":{...}};校验 @checks:[{condition,message}]",
+          description: "扁平组件列表,每项 {id, component, ...props},必须含 id=root;component 限 Text/Image/Icon/Row/Column/List/Card/Tabs/Divider/Button/CheckBox/TextField/ChoicePicker/Slider;children 为 id 数组或模板 {path, componentId};动态值 {\"@path\":\"/form/name\"} 或 {\"@call\":\"required\",\"args\":{...}};ChoicePicker options 用 [{label,value}] 或字符串数组;校验 @checks:[{condition,message}]",
           items: { type: "object", required: ["id", "component"] },
         },
         dataModel: { type: "object", description: "初始数据模型;输入组件 value 用 @path 两向绑定到这里" },
