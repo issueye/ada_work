@@ -55,7 +55,7 @@ func TestTaskModalUI(t *testing.T) {
 		"结论", "结论：改名完成，compile 与 test 通过。",
 		"状态", "用时", "工具", "产出", "输入", "输出", "缓存命中",
 		"全量过程", "全部", "正文", "思考", "工具", "注入",
-		"打开会话",
+		"打开来源会话",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Fatalf("任务弹窗应显示 %q,实际: %q", want, texts)
@@ -265,5 +265,100 @@ func TestTaskModalProcessFilter(t *testing.T) {
 	tt.Frame()
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "plan_set") {
 		t.Fatalf("切回全部应恢复: %v", tt.Texts())
+	}
+}
+
+// 回归:依次点不同任务行,弹窗标题/过程应随所点任务切换,
+// 不串话到先打开的那个(真机:点每个任务都同一子代理)。
+func TestTaskModalSwitchesBetweenTasks(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	u := New(taskFixtureApp(t, now))
+	u.openTaskPage()
+	tt := hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	cases := []struct{ row, call, title string }{
+		{"任务·T7 单元/类名去旧业务命名并验证·已完成", "c-done", "T7 单元/类名去旧业务命名并验证"},
+		{"任务·T8 检查其余单元旧命名残留·运行中", "c-run", "T8 检查其余单元旧命名残留"},
+		{"任务·T3 汇总分析并落盘交付物·失败", "c-fail", "T3 汇总分析并落盘交付物"},
+		{"任务·T7 单元/类名去旧业务命名并验证·已完成", "c-done", "T7 单元/类名去旧业务命名并验证"},
+	}
+	for _, tc := range cases {
+		if err := tt.Click(tc.row); err != nil {
+			t.Fatalf("点任务行 %s: %v (%q)", tc.row, err, tt.Texts())
+		}
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		if !u.taskModalUp || u.taskModalCallID != tc.call {
+			t.Fatalf("点 %s 应开 %s: up=%v call=%s", tc.row, tc.call, u.taskModalUp, u.taskModalCallID)
+		}
+		texts := strings.Join(tt.Texts(), "\n")
+		if !strings.Contains(texts, "【任务】"+tc.title) {
+			t.Fatalf("弹窗过程应是 %s 的,实际: %q", tc.title, texts)
+		}
+		for _, other := range cases {
+			if other.title != tc.title && strings.Contains(texts, "【任务】"+other.title) {
+				t.Fatalf("弹窗串话:点 %s 却显示 %s 过程: %q", tc.title, other.title, texts)
+			}
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		if u.taskModalUp {
+			t.Fatal("Esc 应关闭任务弹窗")
+		}
+	}
+}
+
+// 回归:队列信封坐标卡片找不到时按子会话 id 回查真卡
+// (标题/过程真实、坐标修正);真卡也不在记录时用队列
+// 留存文本明示,不出「子任务」空壳,底部文案与按钮一致。
+func TestTaskModalMissingCardFallback(t *testing.T) {
+	isolateStatePath(t)
+	now := time.Now()
+	u := New(taskFixtureApp(t, now))
+	// 坐标轮次错位(信封归属新轮),子会话 id 指回真卡。
+	u.openTaskModal(10, 999, "c-done")
+	u.taskModalChildID = "child-done"
+	u.taskModalFallbackTitle = "队列留存标题"
+	u.taskModalFallbackText = "队列留存文本"
+	tt := hostui.NewTester(u.Root(), 1440, 900)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(texts, "T7 单元/类名去旧业务命名并验证") ||
+		!strings.Contains(texts, "【任务】T7") {
+		t.Fatalf("应按子会话回查真卡显示真实标题与过程: %q", texts)
+	}
+	if u.taskModalTurn != 11 || u.taskModalCallID != "c-done" {
+		t.Fatalf("回查后坐标应修正: turn=%d call=%s", u.taskModalTurn, u.taskModalCallID)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+
+	// 真卡不在记录且来源会话已删:留存文本+明示+无按钮。
+	u.openTaskModal(999, 999, "gone")
+	u.taskModalChildID = "child-gone"
+	u.taskModalFallbackTitle = "被中断的调研任务"
+	u.taskModalFallbackText = "后台子代理失败留存结论"
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	texts = strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{
+		"被中断的调研任务", "原任务卡片已不在会话记录里",
+		"不能续聊；可在主对话里重新派发",
+	} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("缺失卡弹窗应显示 %q,实际: %q", want, texts)
+		}
+	}
+	if strings.Contains(texts, "打开来源会话") {
+		t.Fatalf("来源会话已删不应给打开按钮: %q", texts)
+	}
+	if strings.Contains(texts, "没有子会话 id") {
+		t.Fatalf("有子会话 id 时不应报没有: %q", texts)
 	}
 }

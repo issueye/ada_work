@@ -1,4 +1,4 @@
-import { Button, Column, For, Icon, Modal, PrimaryButton, Row, Show, Text, TextInput, onMount, reactive, toast, watch } from "mygo/ui"
+import { Button, Column, For, Icon, Modal, PrimaryButton, Row, ScrollView, Show, Text, TextInput, onMount, reactive, toast, watch } from "mygo/ui"
 import { host, onEvent, useSignal } from "mygo/go"
 
 export default function AskForm(props: any) {
@@ -279,13 +279,13 @@ export default function AskForm(props: any) {
     }
   })
   return (
-    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[520px] p-0 rounded-md bg-elevated">
+    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[520px] max-w-[94%] max-h-[88%] p-0 rounded-md bg-elevated">
       <Column class="gap-0">
         <Row class="h-[48px] py-0 px-4 justify-between items-center">
           <Row class="gap-2 items-center min-w-0">
             <Text class="text-[15px] font-semibold text-fg">提问</Text>
             <Show when={state.progress !== ''}>
-              <Text class="text-[12px] truncate text-tertiary">{state.progress}</Text>
+              <Text tooltip={state.progress} class="text-[12px] truncate text-tertiary">{state.progress}</Text>
             </Show>
           </Row>
           <Row role="button" focusable disabled={state.busy} label="取消提问" onClick={requestClose} class="w-[32px] h-[32px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[18px] text-tertiary">×</Text></Row>
@@ -296,6 +296,7 @@ export default function AskForm(props: any) {
             <Text class="text-[12px] text-tertiary">可多选:勾选多项后提交</Text>
           </Show>
           <Show when={state.opts.length > 0}>
+            <ScrollView class="max-h-[320px] min-h-0">
             <Column role={state.multi ? 'listbox' : 'radiogroup'} focusGroup="vertical" label="选项" class="gap-1.5">
             <For each={state.opts} key={(opt) => opt.id}>
               {(opt) => (
@@ -310,7 +311,8 @@ export default function AskForm(props: any) {
             </Row>
               )}
             </For>
-          </Column>
+            </Column>
+            </ScrollView>
           </Show>
           <Show when={state.free}>
             <TextInput disabled={state.busy} autoFocus={state.opts.length === 0} label="回答" placeholder="输入回答…" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={next} />
@@ -319,8 +321,8 @@ export default function AskForm(props: any) {
             <Text class={() => "text-[12px]" + ((state.remainSec >= 0 && state.remainSec <= 10) ? " text-error-text" : " text-tertiary")}>{state.hint}</Text>
           </Show>
           <Show when={state.confirmAbandon}>
-            <Row class="gap-2 items-center">
-              <Text class="text-[12px] grow basis-0 min-w-0 text-error-text">已填写回答，放弃后将按取消处理，确认放弃？</Text>
+            <Row class="gap-2 items-center flex-wrap">
+              <Text class="text-[12px] grow basis-[200px] min-w-0 text-error-text">已填写回答，放弃后将按取消处理，确认放弃？</Text>
               <Button disabled={state.busy} onClick={cancel}>确认放弃</Button>
               <Button disabled={state.busy} onClick={() => { state.confirmAbandon = false }}>继续回答</Button>
             </Row>
@@ -329,7 +331,7 @@ export default function AskForm(props: any) {
             <Text class="text-[12px] text-error-text">{state.error}</Text>
           </Show>
         </Column>
-        <Row class="py-3 px-4 justify-end gap-2 items-center">
+        <Row class="py-3 px-4 justify-end gap-2 items-center flex-wrap">
           <Button disabled={state.busy} onClick={requestClose}>取消</Button>
           <Show when={state.step > 0}>
             <Button disabled={state.busy} onClick={prev}>上一题</Button>

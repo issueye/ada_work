@@ -695,3 +695,44 @@ func TestAppendCardTranscriptKeepsPlanSteps(t *testing.T) {
 		}
 	}
 }
+
+// 回归:主会话开新轮后控制层绑定轮被覆盖,旧轮子代理进度
+// 按新轮归属进来;模型工具调用 id 跨轮重复时,只认 turn+id
+// 会把旧子代理过程/句柄写进新轮同 id 卡(点每个任务都同一
+// 子代理、steer 报不在运行中)。进度须按句柄身份落真卡。
+func TestAsyncProgressLandsByHandleNotBindingTurn(t *testing.T) {
+	eng := &fakeSteerEngine{}
+	a := activateMailbox(t, &App{Engine: eng, Bots: []*Bot{{ID: 1, Name: "研究员", State: BotRunning}}, ActiveID: 7, nextID: 100})
+	mk := func(desc, child, handle string) *ToolCall {
+		return &ToolCall{ID: "call-1", Name: "subagent", State: ToolRunning, LiveSubagent: true,
+			Args:    `{"description":"` + desc + `"}`,
+			Details: `{"subagent":{"childSessionId":"` + child + `","agent":"execute","description":"` + desc + `","status":"running","async":true,"handle":"` + handle + `"}}`}
+	}
+	cardA := mk("甲任务", "child-a", "call-1#1")
+	cardB := mk("乙任务", "child-b", "call-1#2")
+	sess := &Session{ID: 7, BotID: 1, Kind: SessionKindMain,
+		Messages: []*Message{
+			{ID: 2, Role: RoleAssistant, Text: "已分发甲", Tools: []*ToolCall{cardA}},
+			{ID: 4, Role: RoleAssistant, Text: "已分发乙", Tools: []*ToolCall{cardB}},
+		}}
+	a.Sessions = []*Session{sess}
+
+	// 甲的进度按新轮(4)归属进来:应落甲卡,乙卡不动。
+	a.NoteAsyncSubagentProgress(1, 4, ToolEvent{ID: "call-1", Status: "running",
+		Details: `{"subagent":{"childSessionId":"child-a","agent":"execute","description":"甲任务","status":"running","async":true,"handle":"call-1#1","steps":3,"transcript":[{"kind":"assistant","text":"甲的进展"}]}}`})
+	if !strings.Contains(cardA.Details, "甲的进展") {
+		t.Fatalf("甲进度应落甲卡: %s", cardA.Details)
+	}
+	if strings.Contains(cardB.Details, "甲") || !strings.Contains(cardB.Details, "乙任务") {
+		t.Fatalf("乙卡不应被甲进度覆盖: %s", cardB.Details)
+	}
+	// 甲的完成同样按新轮进来:甲收尾,乙仍运行。
+	a.NoteAsyncSubagentProgress(1, 4, ToolEvent{ID: "call-1", Status: "running",
+		Details: `{"subagent":{"childSessionId":"child-a","agent":"execute","description":"甲任务","status":"ok","async":true,"final":true,"handle":"call-1#1","summary":"甲结论","transcript":[{"kind":"assistant","text":"甲结论"}]}}`})
+	if cardA.State != ToolDone || cardA.LiveSubagent {
+		t.Fatalf("甲完成应收尾甲卡: state=%v live=%v", cardA.State, cardA.LiveSubagent)
+	}
+	if cardB.State != ToolRunning || !cardB.LiveSubagent {
+		t.Fatalf("乙卡应仍运行: state=%v live=%v", cardB.State, cardB.LiveSubagent)
+	}
+}

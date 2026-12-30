@@ -96,7 +96,7 @@ export default function TodoCard(props: any) {
       <Show when={state.loadError !== ''}>
         <Row class="gap-2 items-center py-2 px-3 rounded-md border border-border bg-elevated">
           <Text class="text-[12px] text-error-text">{state.loadError}</Text>
-          <Row role="button" focusable disabled={state.retrying} label="重试加载任务" onClick={load} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[12px] text-accent-ink">{state.retrying ? '重试中…' : '重试'}</Text></Row>
+          <Row role="button" focusable disabled={state.retrying} label="重试加载任务" onClick={load} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[12px] text-muted">{state.retrying ? '重试中…' : '重试'}</Text></Row>
         </Row>
       </Show>
       <Show when={state.total > 0}>
@@ -104,7 +104,7 @@ export default function TodoCard(props: any) {
           <Row role="button" focusable label={state.open ? '收缩任务卡' : '展开任务卡'} onClick={toggle} class="py-2.5 px-3 gap-1.5 items-center cursor-pointer bg-elevated hover:bg-fill-hover">
             <Icon name="list-todo" class="text-[14px] text-muted" />
             <Text class="text-[13px] font-semibold text-fg">任务</Text>
-            <Text class="text-[12px] grow truncate min-w-0 text-tertiary">{state.open ? state.title : ''}</Text>
+            <Text tooltip={state.title} class="text-[12px] grow truncate basis-0 min-w-0 text-tertiary">{state.open ? state.title : ''}</Text>
             <Text class="text-[12px]" style={{ color: progressColor() }}>{state.progress}</Text>
             <Icon name={state.open ? 'chevron-down' : 'chevron-right'} class="text-[14px] text-tertiary" />
           </Row>

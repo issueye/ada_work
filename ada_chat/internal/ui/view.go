@@ -233,11 +233,18 @@ type UI struct {
 	// taskModal* 是任务弹窗(任务三段式批2):坐标/待拍板
 	// 条目/过程筛选展开/左栏选中步与定位行/续聊草稿;
 	// pending 是点选步骤后待揭示的过程行(等一帧布局)。
-	taskModalUp             bool
-	taskModalRetained       *taskModalBridge
-	taskModalSessionID      int
-	taskModalTurn           int
-	taskModalCallID         string
+	taskModalUp        bool
+	taskModalRetained  *taskModalBridge
+	taskModalSessionID int
+	taskModalTurn      int
+	taskModalCallID    string
+	// taskModalChildID/Fallback 是队列入口带来的兜底身份与
+	// 留存文本:信封坐标的卡片已不在会话记录(压缩/删除/
+	// 旧版归属错位)时按子会话 id 回查真卡,仍找不到则用
+	// 队列条目文本明示,不出「子任务」空壳。
+	taskModalChildID        string
+	taskModalFallbackTitle  string
+	taskModalFallbackText   string
 	taskModalEntryID        int
 	taskModalDraft          string
 	taskModalProcFilter     int

@@ -283,7 +283,7 @@ export default function RpcLink(props: any) {
     统一骨架——分区标题 13/600 + 发丝线、行式列表、去三层卡。 */
     <Column class="w-full h-full gap-0">
       <ScrollView class="h-full grow min-h-0">
-        <Column class="py-4 px-4 gap-4">
+        <Column class="py-4 px-4 gap-4 w-full max-w-[860px]">
           <Column class="gap-1">
             <Text class="text-[15px] font-semibold text-fg">供移动端连接桌面客户端</Text>
             <Text class="text-[13px] leading-[1.5] text-muted">
@@ -326,13 +326,13 @@ export default function RpcLink(props: any) {
               <For each={state.choices} key={(bot) => bot.id}>
                 {(bot) => (
                   <Column class="gap-0">
-                <Row class="gap-2.5 items-center py-[9px] px-2 rounded-md hover:bg-fill-hover">
-                  <Checkbox disabled={!state.loaded || state.busy} checked={bot.selected} onChange={(v) => { bot.selected = v }}>{bot.name}</Checkbox>
+                <Row class="gap-2.5 items-center flex-wrap py-[9px] px-2 rounded-md hover:bg-fill-hover">
+                  <Checkbox disabled={!state.loaded || state.busy} checked={bot.selected} label={bot.name} onChange={(v) => { bot.selected = v }} />
                   <Show when={bot.current}>
                     <Text class="text-[12px] text-tertiary">当前会话</Text>
                   </Show>
                   <Spacer />
-                  <Text class="text-[12px] truncate text-tertiary">{bot.workspace || '未设置工作区'}</Text>
+                  <Text tooltip={bot.workspace || '未设置工作区'} class="text-[12px] truncate grow basis-[180px] min-w-0 text-right text-tertiary">{bot.workspace || '未设置工作区'}</Text>
                 </Row>
                 <Divider class="text-divider" />
               </Column>
@@ -362,12 +362,12 @@ export default function RpcLink(props: any) {
             </Show>
             <Show when={state.tab === '中继连接'}>
               <Column class="gap-3">
-              <Row class="gap-3 items-start">
-                <Column class="gap-1.5 grow basis-0 min-w-0">
+              <Row class="gap-3 items-start flex-wrap">
+                <Column class="gap-1.5 grow basis-[240px] min-w-0">
                   <Text class="text-[13px] font-semibold text-fg">中继地址</Text>
                   <TextInput label="中继地址" placeholder="中继地址，如 relay.example.com:17900" disabled={!state.loaded || state.busy} value={state.relay} onChange={(v) => { state.relay = v }} />
                 </Column>
-                <Column class="gap-1.5 grow basis-0 min-w-0">
+                <Column class="gap-1.5 grow basis-[240px] min-w-0">
                   <Text class="text-[13px] font-semibold text-fg">房间号</Text>
                   <TextInput label="房间号" placeholder="房间号，如 office-desktop" disabled={!state.loaded || state.busy} value={state.room} onChange={(v) => { state.room = v }} />
                 </Column>
@@ -391,7 +391,7 @@ export default function RpcLink(props: any) {
 
               </Text>
             </Column>
-            <Row class="gap-2.5 items-center">
+            <Row class="gap-2.5 items-center flex-wrap">
               <PrimaryButton disabled={!canStart()} onClick={start}>{state.busy ? '开启中…' : '开启 RPC 连接'}</PrimaryButton>
               <Show when={state.actionError !== ''}>
                 <Text class="text-[13px] text-error-text">{state.actionError}</Text>
@@ -497,7 +497,7 @@ export default function RpcLink(props: any) {
               {tokenState()}
               ）。
             </Text>
-            <Row class="gap-2.5 items-center">
+            <Row class="gap-2.5 items-center flex-wrap">
               <Button disabled={!canStop()} onClick={stop}>{state.busy ? '停止中…' : '停止客户端连接'}</Button>
               <Show when={state.actionError !== ''}>
                 <Text class="text-[13px] text-error-text">{state.actionError}</Text>
@@ -508,14 +508,14 @@ export default function RpcLink(props: any) {
           </Show>
           <Column class="gap-0">
             <Divider class="text-divider" />
-            <Row class="gap-2 items-center pt-2.5 px-0 pb-0">
+            <Row class="gap-2 items-center flex-wrap pt-2.5 px-0 pb-0">
               <Text class="text-[13px] font-semibold" style={{ color: stateColor() }}>
                 ● 
                 {stateLabel()}
               </Text>
               <Text class="text-[12px] text-tertiary">{state.running ? '关闭或退出桌面后连接结束。' : '配置已保存到本机配置目录。'}</Text>
               <Spacer />
-              <Row role="button" focusable disabled={!state.loaded || state.refreshing} label="刷新状态" onClick={() => { refreshStatus(true) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-accent-ink">{state.refreshing ? '刷新中…' : '刷新状态'}</Text></Row>
+              <Row role="button" focusable disabled={!state.loaded || state.refreshing} label="刷新状态" onClick={() => { refreshStatus(true) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">{state.refreshing ? '刷新中…' : '刷新状态'}</Text></Row>
             </Row>
           </Column>
         </Column>

@@ -229,6 +229,12 @@ func (br *queueModalBridge) entryActions(u *UI, sessionID int, e app.MailboxQueu
 					func() { u.queueModalUp = true })
 				u.queueModalUp = false
 				u.openTaskModal(e.TaskSessionID, e.TaskTurnID, e.TaskToolID)
+				// 带子会话 id 与条目留存文本:坐标卡片已不在
+				// 记录时按子会话回查真卡,仍找不到明示留存
+				// 内容,不出「子任务」空壳弹窗。
+				u.taskModalChildID = e.ChildSessionID
+				u.taskModalFallbackTitle = e.Text
+				u.taskModalFallbackText = e.Text
 				br.inv()
 			})
 		}

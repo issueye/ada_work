@@ -198,9 +198,9 @@ export default function ScheduleCard(props: any) {
     统一骨架:行式列表 + 发丝线,不套卡片。 */
     <Column class="w-full h-full gap-0">
       <ScrollView class="h-full grow min-h-0">
-        <Column class="py-4 px-4 gap-4">
+        <Column class="py-4 px-4 gap-4 w-full max-w-[860px]">
           <Row class="justify-between items-center gap-2">
-            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{state.loaded ? state.pathText : '正在读取定时任务…'}</Text>
+            <Text tooltip={state.pathText} class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{state.loaded ? state.pathText : '正在读取定时任务…'}</Text>
             <Button disabled={!state.loaded || state.busy !== ''} onClick={refresh}>{state.busy === 'refresh' ? '刷新中…' : '刷新'}</Button>
           </Row>
           <Show when={state.error !== ''}>
@@ -229,11 +229,11 @@ export default function ScheduleCard(props: any) {
                 <For each={state.tasks} key={(t) => t.id}>
                   {(t) => (
                     <Column class="gap-0">
-                  <Row class="gap-2.5 items-center py-[9px] px-2 rounded-md hover:bg-fill-hover">
+                  <Row class="gap-2.5 items-center flex-wrap py-[9px] px-2 rounded-md hover:bg-fill-hover">
                     <Text class={() => "text-[13px]" + ((t.enabled) ? " text-accent-ink" : " text-tertiary")}>●</Text>
-                    <Column class="gap-0.5 grow basis-0 min-w-0">
-                      <Row class="gap-1.5 items-center">
-                        <Text class="text-[13px] font-semibold text-fg">{t.title}</Text>
+                    <Column class="gap-0.5 grow basis-[220px] min-w-0">
+                      <Row class="gap-1.5 items-center flex-wrap">
+                        <Text tooltip={t.title} class="text-[13px] font-semibold truncate text-fg">{t.title}</Text>
                         <Show when={t.enabled}>
                           <Text class="text-[12px] text-muted">启用</Text>
                         </Show>
@@ -247,27 +247,27 @@ export default function ScheduleCard(props: any) {
                           <Text class="text-[13px] text-error-text">上次失败</Text>
                         </Show>
                       </Row>
-                      <Text class="text-[12px] truncate text-muted">{meta(t)}</Text>
+                      <Text tooltip={meta(t)} class="text-[12px] truncate text-muted">{meta(t)}</Text>
                     </Column>
                     <Show when={state.confirmRunId !== t.id}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'立即运行 ' + t.title} onClick={() => { armRun(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">{state.busy === 'run:' + t.id ? '触发中…' : '立即运行'}</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'立即运行 ' + t.title} onClick={() => { armRun(t) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">{state.busy === 'run:' + t.id ? '触发中…' : '立即运行'}</Text></Row>
                     </Show>
                     <Show when={state.confirmRunId === t.id}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'确认立即运行 ' + t.title} onClick={() => { run(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] font-semibold text-accent-ink">确认运行</Text></Row>
-                      <Row role="button" focusable label="取消立即运行" onClick={disarmConfirm} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">取消</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'确认立即运行 ' + t.title} onClick={() => { run(t) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] font-semibold text-fg">确认运行</Text></Row>
+                      <Row role="button" focusable label="取消立即运行" onClick={disarmConfirm} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">取消</Text></Row>
                     </Show>
                     <Show when={t.enabled}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'停用 ' + t.title} onClick={() => { toggle(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">{state.busy === 'toggle:' + t.id ? '处理中…' : '停用'}</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'停用 ' + t.title} onClick={() => { toggle(t) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">{state.busy === 'toggle:' + t.id ? '处理中…' : '停用'}</Text></Row>
                     </Show>
                     <Show when={!t.enabled}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'启用 ' + t.title} onClick={() => { toggle(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">{state.busy === 'toggle:' + t.id ? '处理中…' : '启用'}</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'启用 ' + t.title} onClick={() => { toggle(t) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">{state.busy === 'toggle:' + t.id ? '处理中…' : '启用'}</Text></Row>
                     </Show>
                     <Show when={state.confirmDeleteId !== t.id}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'删除 ' + t.title} onClick={() => { armDelete(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-error-text">{state.busy === 'delete:' + t.id ? '删除中…' : '删除'}</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'删除 ' + t.title} onClick={() => { armDelete(t) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-error-text">{state.busy === 'delete:' + t.id ? '删除中…' : '删除'}</Text></Row>
                     </Show>
                     <Show when={state.confirmDeleteId === t.id}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'确认删除 ' + t.title} onClick={() => { remove(t) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] font-semibold text-error-text">确认删除</Text></Row>
-                      <Row role="button" focusable label="取消删除" onClick={disarmConfirm} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">取消</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'确认删除 ' + t.title} onClick={() => { remove(t) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] font-semibold text-error-text">确认删除</Text></Row>
+                      <Row role="button" focusable label="取消删除" onClick={disarmConfirm} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">取消</Text></Row>
                     </Show>
                   </Row>
                   <Show when={state.rowErrorId === t.id && state.rowError !== ''}>

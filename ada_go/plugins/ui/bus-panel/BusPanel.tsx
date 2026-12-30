@@ -234,7 +234,7 @@ export default function BusPanel(props: any) {
   reload()
   poll()
   return (
-    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[70%] h-[70%] gap-0 p-0 rounded-md bg-elevated">
+    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[760px] max-w-[94%] h-[640px] max-h-[88%] gap-0 p-0 rounded-md bg-elevated">
       <Column class="w-full h-full gap-0">
         <Row class="h-[48px] py-0 px-4 justify-between items-center">
           <Text class="text-[15px] font-semibold text-fg">消息总线</Text>
@@ -256,14 +256,14 @@ export default function BusPanel(props: any) {
               <Text class="text-[12px] text-tertiary">{limitsText()}</Text>
             </Column>
           </Show>
-          <Row class="gap-1.5 items-center">
-            <TextInput disabled={state.phase === 'loading' || state.busy !== ''} label="发布主题" placeholder="topic/ui" value={state.pubTopic} onChange={(v) => { state.pubTopic = v; state.confirmPublish = false }} onSubmit={askPublish} class="w-[220px]" />
-            <TextInput disabled={state.phase === 'loading' || state.busy !== ''} label="测试消息内容" placeholder="发一条测试消息到 topic/*" value={state.pubText} onChange={(v) => { state.pubText = v; state.confirmPublish = false }} onSubmit={askPublish} class="grow" />
+          <Row class="gap-1.5 items-center flex-wrap">
+            <TextInput disabled={state.phase === 'loading' || state.busy !== ''} label="发布主题" placeholder="topic/ui" value={state.pubTopic} onChange={(v) => { state.pubTopic = v; state.confirmPublish = false }} onSubmit={askPublish} class="w-[220px] max-w-full shrink min-w-0" />
+            <TextInput disabled={state.phase === 'loading' || state.busy !== ''} label="测试消息内容" placeholder="发一条测试消息到 topic/*" value={state.pubText} onChange={(v) => { state.pubText = v; state.confirmPublish = false }} onSubmit={askPublish} class="grow basis-[180px] min-w-0" />
             <PrimaryButton disabled={state.phase === 'loading' || state.busy !== ''} onClick={askPublish}>{state.busy === 'publish' ? '发布中…' : '发布'}</PrimaryButton>
           </Row>
           <Show when={state.confirmPublish}>
-            <Row class="gap-2 items-center">
-              <Text class="text-[12px] grow basis-0 min-w-0 text-error-text">{'将真实发布到 ' + state.pubTopic.trim() + ' 并触发订阅者，确认发布？'}</Text>
+            <Row class="gap-2 items-center flex-wrap">
+              <Text class="text-[12px] grow basis-[200px] min-w-0 text-error-text">{'将真实发布到 ' + state.pubTopic.trim() + ' 并触发订阅者，确认发布？'}</Text>
               <Button disabled={state.busy !== ''} onClick={publish}>确认发布</Button>
               <Button disabled={state.busy !== ''} onClick={disarmConfirm}>取消</Button>
             </Row>
@@ -271,8 +271,8 @@ export default function BusPanel(props: any) {
           <Show when={state.pubError !== ''}>
             <Text class="text-[12px] text-error-text">{state.pubError}</Text>
           </Show>
-          <Row class="gap-1.5 items-center">
-            <TextInput disabled={state.phase === 'loading' || state.busy !== ''} label="订阅主题" placeholder="topic/#" value={state.subTopic} onChange={(v) => { state.subTopic = v }} onSubmit={subscribe} class="w-[220px]" />
+          <Row class="gap-1.5 items-center flex-wrap">
+            <TextInput disabled={state.phase === 'loading' || state.busy !== ''} label="订阅主题" placeholder="topic/#" value={state.subTopic} onChange={(v) => { state.subTopic = v }} onSubmit={subscribe} class="w-[220px] max-w-full shrink min-w-0" />
             <Button disabled={state.phase === 'loading' || state.busy !== ''} onClick={subscribe}>{state.busy === 'subscribe' ? '订阅中…' : '订阅（本面板）'}</Button>
           </Row>
           <Show when={state.subError !== ''}>
@@ -302,8 +302,8 @@ export default function BusPanel(props: any) {
                   <For each={state.subs} key={(s) => s.id}>
                     {(s) => (
                       <Column class="gap-0.5 p-2 rounded-md hover:bg-fill-hover">
-                    <Row class="gap-2 items-center">
-                      <Text class="text-[12px] font-semibold truncate text-fg">
+                    <Row class="gap-2 items-center flex-wrap">
+                      <Text tooltip={s.ownerName + ' · ' + s.topic} class="text-[12px] font-semibold truncate grow basis-[140px] min-w-0 text-fg">
                         {s.ownerName}
                          · 
                         {s.topic}
@@ -383,8 +383,8 @@ export default function BusPanel(props: any) {
                   <For each={state.live} key={(m) => m.id}>
                     {(m) => (
                       <Column class="gap-0.5 p-2 rounded-md hover:bg-fill-hover">
-                    <Row class="gap-2 items-center">
-                      <Text class="text-[12px] font-semibold truncate text-fg">{m.topic}</Text>
+                    <Row class="gap-2 items-center flex-wrap">
+                      <Text tooltip={m.topic} class="text-[12px] font-semibold truncate grow basis-0 min-w-0 text-fg">{m.topic}</Text>
                       <Text class="text-[12px] text-tertiary">
                         {m.from}
                          · 
@@ -410,8 +410,8 @@ export default function BusPanel(props: any) {
                   <For each={state.msgs} key={(m) => m.id}>
                     {(m) => (
                       <Column class="gap-0.5 p-2 rounded-md hover:bg-fill-hover">
-                    <Row class="gap-2 items-center">
-                      <Text class="text-[12px] font-semibold truncate text-fg">{m.topic}</Text>
+                    <Row class="gap-2 items-center flex-wrap">
+                      <Text tooltip={m.topic} class="text-[12px] font-semibold truncate grow basis-0 min-w-0 text-fg">{m.topic}</Text>
                       <Text class="text-[12px] text-tertiary">
                         {m.from}
                          · 

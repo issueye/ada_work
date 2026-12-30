@@ -1023,11 +1023,11 @@ export default function PtyConsole(props: any) {
   ensureStarted()
   return (
     <Column class="w-full h-full gap-2 py-3 px-4">
-      <Row class="gap-2.5 items-center">
+      <Row class="gap-2.5 items-center flex-wrap">
         <Row class="w-[28px] h-[28px] rounded-md items-center justify-center bg-fill-selected"><Icon name="terminal" class="text-[15px] text-accent-ink" /></Row>
         <Text class="text-[15px] font-semibold text-fg">PTY 控制台</Text>
         <Row class="w-[8px] h-[8px] rounded" style={{ background: statusDot(currentInfo()) }} />
-        <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{headerStatus()}</Text>
+        <Text tooltip={headerStatus()} class="text-[12px] truncate grow basis-[160px] min-w-0 text-tertiary">{headerStatus()}</Text>
         <PrimaryButton disabled={!state.loaded || state.busy !== ''} onClick={() => { newSession('') }}>{state.busy === 'new' ? '新建中…' : '+ 新建会话'}</PrimaryButton>
         <Button disabled={!state.loaded || state.busy !== ''} onClick={toggleSSH}>{state.sshOpen ? '取消 SSH' : 'SSH 连接'}</Button>
         <Popover open={state.menuOpen} placement="bottom" onChange={onMenuChange}>
@@ -1049,17 +1049,17 @@ export default function PtyConsole(props: any) {
       </Row>
       <Show when={state.sshOpen}>
         <Column class="gap-1.5 py-2.5 px-3 rounded-md border border-border bg-panel">
-        <Row class="gap-1.5 items-center">
+        <Row class="gap-1.5 items-center flex-wrap">
           <Text class="text-[12px] text-tertiary">主机</Text>
-          <TextInput label="SSH 主机" placeholder="SSH 主机，如 192.168.1.10" value={state.sshHost} onChange={(v) => { state.sshHost = v }} class="grow" />
+          <TextInput label="SSH 主机" placeholder="SSH 主机，如 192.168.1.10" value={state.sshHost} onChange={(v) => { state.sshHost = v }} class="grow basis-[180px] min-w-0" />
           <Text class="text-[12px] text-tertiary">端口</Text>
           <TextInput label="SSH 端口" placeholder="端口 22" value={state.sshPort} onChange={(v) => { state.sshPort = v }} class="w-[84px]" />
         </Row>
-        <Row class="gap-1.5 items-center">
+        <Row class="gap-1.5 items-center flex-wrap">
           <Text class="text-[12px] text-tertiary">用户</Text>
-          <TextInput label="SSH 用户名" placeholder="用户名" value={state.sshUser} onChange={(v) => { state.sshUser = v }} class="grow" />
+          <TextInput label="SSH 用户名" placeholder="用户名" value={state.sshUser} onChange={(v) => { state.sshUser = v }} class="grow basis-[140px] min-w-0" />
           <Text class="text-[12px] text-tertiary">密码</Text>
-          <TextInput password label="SSH 密码（不保存）" placeholder="密码（不保存）" value={state.sshPass} onChange={(v) => { state.sshPass = v }} class="grow" />
+          <TextInput password label="SSH 密码（不保存）" placeholder="密码（不保存）" value={state.sshPass} onChange={(v) => { state.sshPass = v }} class="grow basis-[140px] min-w-0" />
           <PrimaryButton disabled={state.busy !== ''} onClick={connectSSH}>{state.busy === 'ssh' ? '连接中…' : '连接 SSH'}</PrimaryButton>
           <Show when={state.sshError !== ''}>
             <Text class="text-[12px] text-error-text">{state.sshError}</Text>
@@ -1083,20 +1083,20 @@ export default function PtyConsole(props: any) {
         <Button onClick={cancelRename}>取消</Button>
       </Row>
       </Show>
-      <Row role="tablist" focusGroup="horizontal" label="终端会话" class="gap-1 items-center">
+      <Row role="tablist" focusGroup="horizontal" label="终端会话" class="gap-1 items-center flex-wrap">
         <For each={state.sessions} key={(s) => s.id}>
           {(s) => (
             <Row role="tab" focusable label={sessionLabel(s)} selected={s.id === state.current} onClick={() => { select(s.id) }} class={() => "gap-1.5 items-center py-[5px] px-2 rounded-md cursor-pointer" + ((s.id === state.current) ? " bg-fill-selected" : " bg-panel") + ((s.id === state.current) ? " hover:bg-fill-selected" : " hover:bg-fill-hover")}>
           <Row class="w-[7px] h-[7px] rounded" style={{ background: statusDot(s) }} />
-          <Text class={() => "text-[13px] truncate max-w-[170px]" + ((s.id === state.current) ? " font-semibold" : " font-normal") + ((s.running) ? " text-fg" : " text-tertiary")}>{tabTitle(s)}</Text>
+          <Text tooltip={tabTitle(s)} class={() => "text-[13px] truncate max-w-[170px]" + ((s.id === state.current) ? " font-semibold" : " font-normal") + ((s.running) ? " text-fg" : " text-tertiary")}>{tabTitle(s)}</Text>
           <Show when={state.unread[s.id] && s.id !== state.current}>
             <Row class="w-[7px] h-[7px] rounded bg-accent-ink" />
           </Show>
-          <Row role="button" focusable label={'关闭会话 ' + tabTitle(s)} onClick={() => { closeTab(s) }} class="py-0 px-0.5 rounded cursor-pointer hover:bg-fill-hover"><Icon name="x" class="text-[12px] text-tertiary" /></Row>
+          <Row role="button" focusable label={'关闭会话 ' + tabTitle(s)} tooltip="关闭会话" onClick={() => { closeTab(s) }} class="w-[24px] h-[24px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Icon name="x" class="text-[12px] text-tertiary" /></Row>
         </Row>
           )}
         </For>
-        <Row role="button" focusable disabled={!state.loaded || state.busy !== ''} label="新建会话" onClick={() => { newSession('') }} class="py-[5px] px-2 rounded-md cursor-pointer hover:bg-fill-hover"><Icon name="plus" class="text-[14px] text-tertiary" /></Row>
+        <Row role="button" focusable disabled={!state.loaded || state.busy !== ''} label="新建会话" tooltip="新建会话" onClick={() => { newSession('') }} class="py-[5px] px-2 min-h-[28px] items-center rounded-md cursor-pointer hover:bg-fill-hover"><Icon name="plus" class="text-[14px] text-tertiary" /></Row>
         <Spacer />
         <Show when={state.winW >= 900}>
           <Text class="text-[12px] text-tertiary">未读输出以圆点提示 · 重命名在 ··· 菜单</Text>
@@ -1138,7 +1138,7 @@ export default function PtyConsole(props: any) {
           </ScrollView>
         </Column>
         <Show when={currentKind() === 'ssh' && state.sftpOpen}>
-          <Column class="w-[300px] min-h-0 gap-1.5 py-2.5 px-3 rounded-md border border-border bg-panel">
+          <Column class="w-[300px] max-w-[46%] shrink min-w-[230px] min-h-0 gap-1.5 py-2.5 px-3 rounded-md border border-border bg-panel">
           <Row class="gap-1.5 items-center">
             <Text class="text-[13px] font-semibold text-fg">SFTP 文件</Text>
             <Spacer />
@@ -1159,9 +1159,9 @@ export default function PtyConsole(props: any) {
               </Show>
               <For each={state.sftpEntries} key={(e) => e.name}>
                 {(e) => (
-                  <Row role="button" focusable label={sftpEntryLabel(e)} onClick={() => { sftpClick(e) }} class="gap-1.5 items-center py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-hover">
+                  <Row role="button" focusable label={sftpEntryLabel(e)} onClick={() => { sftpClick(e) }} class="gap-1.5 items-center py-1.5 px-1.5 min-h-[28px] rounded-md cursor-pointer hover:bg-fill-hover">
                 <Icon name={e.isDir ? 'folder' : 'file'} class={() => "text-[13px]" + ((e.isDir) ? " text-accent-ink" : " text-tertiary")} />
-                <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{e.name}</Text>
+                <Text tooltip={e.name} class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{e.name}</Text>
                 <Show when={!e.isDir}>
                   <Text class="text-[12px] text-tertiary">{formatBytes(e.size)}</Text>
                 </Show>
@@ -1172,7 +1172,7 @@ export default function PtyConsole(props: any) {
           </ScrollView>
           <Divider />
           <Row class="gap-1.5 items-center">
-            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{state.sftpFile === '' ? '点选文件后在此编辑' : state.sftpFile}</Text>
+            <Text tooltip={state.sftpFile} class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{state.sftpFile === '' ? '点选文件后在此编辑' : state.sftpFile}</Text>
             <Show when={sftpDirty()}>
               <Row class="w-[7px] h-[7px] rounded bg-accent-ink" />
             </Show>
@@ -1187,7 +1187,7 @@ export default function PtyConsole(props: any) {
                   <Row class="gap-1.5 items-center">
                 <Text class="text-[12px] w-[28px] text-tertiary">{line.n}</Text>
                 <TextInput label="粘贴内容行" placeholder=" " value={line.text} onChange={(v) => { line.text = v }} class="grow" />
-                <Row role="button" focusable label={'删除第 ' + line.n + ' 行'} onClick={() => { sftpRemoveLine(line) }} class="py-0.5 px-1 rounded cursor-pointer hover:bg-fill-hover"><Icon name="x" class="text-[12px] text-tertiary" /></Row>
+                <Row role="button" focusable label={'删除第 ' + line.n + ' 行'} tooltip="删除此行" onClick={() => { sftpRemoveLine(line) }} class="w-[24px] h-[24px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Icon name="x" class="text-[12px] text-tertiary" /></Row>
               </Row>
                 )}
               </For>
@@ -1219,21 +1219,21 @@ export default function PtyConsole(props: any) {
         <TextInput label="终端命令" placeholder="输入命令，Tab 补全 · ↑↓ 历史 · 粘贴多行先确认" value={state.draft} onChange={(v) => { state.draft = v }} onSubmit={send} class="grow" />
         <PrimaryButton disabled={!state.loaded || state.current === 0 || state.busy !== ''} onClick={send}>{state.busy === 'send' ? '发送中…' : '发送'}</PrimaryButton>
       </Row>
-      <Row class="gap-1 items-center">
-        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Tab 补全" onClick={chipTab} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Tab 补全</Text></Row>
-        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="↑ 历史" onClick={chipUp} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">↑ 历史</Text></Row>
-        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="↓" onClick={chipDown} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">↓</Text></Row>
+      <Row class="gap-1 items-center flex-wrap">
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Tab 补全" onClick={chipTab} class="py-1.5 px-2.5 min-h-[28px] items-center rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Tab 补全</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="↑ 历史" onClick={chipUp} class="py-1.5 px-2.5 min-h-[28px] items-center rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">↑ 历史</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="↓" onClick={chipDown} class="py-1.5 px-2.5 min-h-[28px] items-center rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">↓</Text></Row>
         <Text class="text-[12px] text-tertiary">|</Text>
-        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+C" onClick={ctrlC} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+C</Text></Row>
-        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+A" onClick={ctrlA} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+A</Text></Row>
-        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+E" onClick={ctrlE} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+E</Text></Row>
-        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+U" onClick={ctrlU} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+U</Text></Row>
-        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+K" onClick={ctrlK} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+K</Text></Row>
-        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+L" onClick={ctrlL} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+L</Text></Row>
-        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+D" onClick={ctrlD} class="py-1 px-2 rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-error-text">{state.confirmEof ? '确认 EOF' : 'Ctrl+D'}</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+C" onClick={ctrlC} class="py-1.5 px-2.5 min-h-[28px] items-center rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+C</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+A" onClick={ctrlA} class="py-1.5 px-2.5 min-h-[28px] items-center rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+A</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+E" onClick={ctrlE} class="py-1.5 px-2.5 min-h-[28px] items-center rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+E</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+U" onClick={ctrlU} class="py-1.5 px-2.5 min-h-[28px] items-center rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+U</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+K" onClick={ctrlK} class="py-1.5 px-2.5 min-h-[28px] items-center rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+K</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+L" onClick={ctrlL} class="py-1.5 px-2.5 min-h-[28px] items-center rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-fg">Ctrl+L</Text></Row>
+        <Row role="button" focusable disabled={state.busy !== '' || !state.loaded || state.current === 0} label="Ctrl+D" onClick={ctrlD} class="py-1.5 px-2.5 min-h-[28px] items-center rounded-md border cursor-pointer border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-error-text">{state.confirmEof ? '确认 EOF' : 'Ctrl+D'}</Text></Row>
       </Row>
       <Row class="gap-2 items-center">
-        <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{statusBarLeft()}</Text>
+        <Text tooltip={statusBarLeft()} class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{statusBarLeft()}</Text>
         <Show when={state.winW >= 900}>
           <Text class="text-[12px] text-tertiary">搜索/复制/清空/重启/关闭收进 ··· 菜单</Text>
         </Show>

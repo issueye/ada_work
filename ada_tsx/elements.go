@@ -1243,15 +1243,61 @@ func (s *session) mountChoice(tabs bool, props *engine.Object, propsVal engine.V
 	if props != nil && !props.HasOwnProperty(s.keys.selected) && props.HasOwnProperty(s.keys.value) {
 		key = s.keys.value
 	}
-	sig := s.bindIntSignalProp(props, propsVal, key, 0)
 	var labels []string
 	if props != nil {
 		for _, lk := range []engine.PropertyKey{s.keys.labels, s.keys.options} {
-			if v, ok := s.readPropUntracked(props, lk); ok && engine.IsArray(v) {
+			v, ok := s.readPropUntracked(props, lk)
+			if !ok {
+				continue
+			}
+			if engine.IsArray(v) {
 				labels = jsArrayToStrings(s.r, v.AsObject())
 				break
 			}
+			// 内置插件的现行写法 options="右栏,底部页签":逗号串
+			// 与 labels 数组等价(UED 批3;此前只认数组,分段控件
+			// 塌成一条空线且点选回传整数打坏字符串状态)。
+			if v.IsString() {
+				for _, part := range strings.Split(valueToString(s.r, v), ",") {
+					if part = strings.TrimSpace(part); part != "" {
+						labels = append(labels, part)
+					}
+				}
+				break
+			}
 		}
+	}
+	// value/selected 为字符串时走字符串模式:选中项按标签匹配,
+	// onChange 回传标签字符串;数字模式口径不变。
+	stringMode := false
+	if props != nil {
+		if v, ok := s.readPropUntracked(props, key); ok && v.IsString() {
+			stringMode = true
+		}
+	}
+	var sig *ui.Signal[int]
+	if stringMode {
+		sig = bindSignalProp(s, props, propsVal, key, 0,
+			func(v engine.Value) (int, bool) {
+				if v.IsString() {
+					want := valueToString(s.r, v)
+					for i, label := range labels {
+						if label == want {
+							return i, true
+						}
+					}
+					return 0, true
+				}
+				return valueToInt(v)
+			},
+			func(n int) engine.Value {
+				if n >= 0 && n < len(labels) {
+					return jsString(labels[n])
+				}
+				return engine.Int64Value(int64(n))
+			})
+	} else {
+		sig = s.bindIntSignalProp(props, propsVal, key, 0)
 	}
 	var ch *ui.ChoiceElement
 	if tabs {
@@ -1265,7 +1311,12 @@ func (s *session) mountChoice(tabs bool, props *engine.Object, propsVal engine.V
 		}
 		if fn := s.getCallbackProp(props, s.keys.onChange); fn != nil {
 			ch.OnChange(func() {
-				if _, err := s.callFn(fn, engine.Undefined(), []engine.Value{engine.Int64Value(int64(ui.Untrack(sig.Get)))}); err != nil {
+				n := ui.Untrack(sig.Get)
+				arg := engine.Int64Value(int64(n))
+				if stringMode && n >= 0 && n < len(labels) {
+					arg = jsString(labels[n])
+				}
+				if _, err := s.callFn(fn, engine.Undefined(), []engine.Value{arg}); err != nil {
 					s.app.reportError(formatRuntimeError(s.r, err))
 				}
 			})

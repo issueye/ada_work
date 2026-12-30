@@ -322,26 +322,100 @@ func (a *App) appendCardTranscript(card *ToolCall, kind, body string) {
 	}
 }
 
+// subagentIdentityMismatch 判定进度 details 与卡片已有身份
+// 是否冲突:句柄/子会话 id 两边都有且不同即不是同一条运行。
+// 句柄派发时唯一化,同子会话续派句柄也不同,认句柄最准。
+func subagentIdentityMismatch(card *ToolCall, d subagentCardDetails) bool {
+	old, ok := subagentDetailsOf(card)
+	if !ok {
+		return false
+	}
+	if h := strings.TrimSpace(d.Subagent.Handle); h != "" &&
+		strings.TrimSpace(old.Subagent.Handle) != "" &&
+		strings.TrimSpace(old.Subagent.Handle) != h {
+		return true
+	}
+	if c := strings.TrimSpace(d.Subagent.ChildSessionID); c != "" &&
+		strings.TrimSpace(old.Subagent.ChildSessionID) != "" &&
+		strings.TrimSpace(old.Subagent.ChildSessionID) != c {
+		return true
+	}
+	return false
+}
+
+// locateAsyncSubagentCard 按身份定位异步进度该落的卡片。
+// turn 是控制层当前绑定轮:主会话开新轮后绑定被新轮覆盖,
+// 旧轮子代理的进度仍按新轮归属进来,模型工具调用 id 跨轮
+// 又可重复——只认 turn+卡片 id 会把旧子代理的过程/句柄写
+// 进新轮同 id 卡片(点每个任务都同一子代理、steer 寻址到
+// 已结束句柄报不在运行中),或新轮无同 id 卡时整条进度被
+// 当孤儿丢弃(卡片停在运行残留/中断空壳)。故先验身份:
+// turn+id 卡身份冲突或不存在时,按句柄(其次子会话 id)在
+// 本机器人全部会话里找真卡;找不到返回 nil 走孤儿口径,
+// 绝不覆盖身份冲突的卡。
+func (a *App) locateAsyncSubagentCard(botID, turn int, ev ToolEvent,
+	d subagentCardDetails) (*Session, *Message, *ToolCall) {
+	m, s := a.botTurn(botID, turn)
+	if m != nil {
+		for _, c := range m.Tools {
+			if c != nil && c.ID == ev.ID &&
+				!subagentIdentityMismatch(c, d) {
+				return s, m, c
+			}
+		}
+	}
+	handle := strings.TrimSpace(d.Subagent.Handle)
+	child := strings.TrimSpace(d.Subagent.ChildSessionID)
+	if handle == "" && child == "" {
+		return nil, nil, nil
+	}
+	var byChildS *Session
+	var byChildM *Message
+	var byChildC *ToolCall
+	for _, sess := range a.Sessions {
+		if sess == nil || sess.BotID != botID {
+			continue
+		}
+		for _, msg := range sess.Messages {
+			if msg == nil {
+				continue
+			}
+			for _, c := range msg.Tools {
+				if c == nil || !strings.EqualFold(c.Name, "subagent") {
+					continue
+				}
+				old, ok := subagentDetailsOf(c)
+				if !ok || !old.Subagent.Async {
+					continue
+				}
+				if handle != "" &&
+					strings.TrimSpace(old.Subagent.Handle) == handle {
+					return sess, msg, c
+				}
+				// 子会话兜底取最新一张(同子会话续派多卡时
+				// 进度归最近派发);句柄已对不上时不认。
+				if child != "" &&
+					strings.TrimSpace(old.Subagent.ChildSessionID) == child &&
+					!subagentIdentityMismatch(c, d) {
+					byChildS, byChildM, byChildC = sess, msg, c
+				}
+			}
+		}
+	}
+	return byChildS, byChildM, byChildC
+}
+
 // NoteAsyncSubagentProgress 落一条异步子代理进度/完成回送。
 // 只认已有 async 卡片:父会话已删/卡片不存在时完成仍记收件箱
 // (孤儿不静默丢),不复活会话。final 时收尾卡片、记收件箱、
 // 结论入队父会话主队列 note、触发绑定排队消息/idle 消费轮。
 func (a *App) NoteAsyncSubagentProgress(botID, turn int, ev ToolEvent) {
 	a.apply(func() {
-		m, s := a.botTurn(botID, turn)
-		var card *ToolCall
-		if m != nil {
-			for _, c := range m.Tools {
-				if c != nil && c.ID == ev.ID {
-					card = c
-					break
-				}
-			}
-		}
 		var d subagentCardDetails
 		if json.Unmarshal([]byte(ev.Details), &d) != nil || !d.Subagent.Async {
 			return
 		}
+		s, m, card := a.locateAsyncSubagentCard(botID, turn, ev, d)
 		if card == nil {
 			// 孤儿完成:父会话/卡片已删,只记收件箱明示,
 			// 不重建会话、不假装已汇报到原会话。

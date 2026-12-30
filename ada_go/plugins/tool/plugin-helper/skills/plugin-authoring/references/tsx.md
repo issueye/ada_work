@@ -122,7 +122,9 @@ const theme = () => JSON.parse(themeRaw() || "{}")
   `NumberInput`/`Slider`/`StepSlider`/`Stepper`/`Rating`
   （`min`/`max`/`step`）、`Switch`/`Checkbox`/`Toggle`（`checked`）、
   `Radio`/`RadioGroup`、`Segmented`/`Tabs`/`Select`
-  （`options` 字符串数组，`labels` 可选展示文案）。
+  （`Segmented`/`Tabs` 两口径：`labels={["甲","乙"]}` + `selected`
+  数字下标；或 `options="甲,乙"` 逗号串 + `value` 标签字符串，
+  `onChange` 回传同型值）。
 - 浮层：`AlertDialog`（`open` 两向、`title`/`message`、`buttons`
   逗号串或数组、`onAction({index, label})`，Esc 关闭报 `index: -1`）、
   `Modal`/`Dialog`（`open` 两向）、`Popover`（两子节点：锚点 + 面板，

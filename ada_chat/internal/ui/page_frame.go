@@ -55,10 +55,10 @@ func (u *UI) pageHeaderMount(tk *ui.Signal[*theme.Tokens], h pageHeaderSpec) {
 		}
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(spaceLG), s.Align(s.Center)).
 			Children(func() {
-				ui.Text(h.Title).Style(s.FontSize(16), s.FontWeight(600), s.SingleLine(true),
+				ui.Text(h.Title).Style(s.FontSize(16), s.FontWeight(600), s.SingleLine(true), s.MinWidth(0),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.Text }))
 				if h.Meta != "" {
-					ui.Text(h.Meta).Style(s.FontSize(fontCaption), s.SingleLine(true),
+					ui.Text(h.Meta).Style(s.FontSize(fontCaption), s.SingleLine(true), s.MinWidth(0),
 						rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 				}
 				if h.Hint != "" {
@@ -66,7 +66,7 @@ func (u *UI) pageHeaderMount(tk *ui.Signal[*theme.Tokens], h pageHeaderSpec) {
 				}
 			})
 		if h.Actions != nil {
-			ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center)).Children(h.Actions)
+			ui.Row().Style(s.Gap(spaceSM), s.Align(s.Center), s.NoShrink(true)).Children(h.Actions)
 		}
 	})
 }

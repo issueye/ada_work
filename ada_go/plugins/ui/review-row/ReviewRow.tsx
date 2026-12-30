@@ -35,7 +35,7 @@ export default function ReviewRow(props: any) {
           <Icon name="sparkles" class="text-[12px] text-tertiary" />
           <Text class="text-[12px] font-medium" style={{ color: labelColor() }}>{label()}</Text>
           <Show when={props.review.reason !== ''}>
-            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">
+            <Text tooltip={props.review.reason} class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">
             · 
             {props.review.reason}
           </Text>

@@ -375,9 +375,9 @@ export default function McpCard(props: any) {
     统一骨架:行式列表 + 发丝线,不套卡片。 */
     <Column class="w-full h-full gap-0">
       <ScrollView class="h-full grow min-h-0">
-        <Column class="py-4 px-4 gap-4">
+        <Column class="py-4 px-4 gap-4 w-full max-w-[860px]">
           <Row class="gap-2 items-center">
-            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{state.loaded ? state.pathText : '正在读取 MCP 配置…'}</Text>
+            <Text tooltip={state.pathText} class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{state.loaded ? state.pathText : '正在读取 MCP 配置…'}</Text>
             <Button disabled={!state.loaded || state.busy !== ''} onClick={refresh}>{state.busy === 'refresh' ? '刷新中…' : '刷新'}</Button>
             <PrimaryButton disabled={!state.loaded || state.busy !== ''} onClick={save}>{state.busy === 'save' ? '保存中…' : '保存'}</PrimaryButton>
           </Row>
@@ -388,14 +388,14 @@ export default function McpCard(props: any) {
             <Text class="text-[13px] text-muted">{state.status}</Text>
           </Show>
           <Show when={state.confirmKind === 'refresh'}>
-            <Row class="gap-2 items-center">
+            <Row class="gap-2 items-center flex-wrap">
               <Text class="text-[13px] text-error-text">未保存修改将被丢弃,确认刷新?</Text>
               <Button disabled={state.busy !== ''} onClick={refresh}>确认刷新</Button>
               <Button disabled={state.busy !== ''} onClick={cancelConfirm}>取消</Button>
             </Row>
           </Show>
           <Show when={state.confirmKind === 'save-delete'}>
-            <Row class="gap-2 items-center">
+            <Row class="gap-2 items-center flex-wrap">
               <Text class="text-[13px] text-error-text">保存后删除将落盘且无法撤销,确认保存?</Text>
               <Button disabled={state.busy !== ''} onClick={save}>确认保存</Button>
               <Button disabled={state.busy !== ''} onClick={cancelConfirm}>取消</Button>
@@ -424,18 +424,18 @@ export default function McpCard(props: any) {
                 <For each={state.servers} key={(s) => s.name}>
                   {(s) => (
                     <Column class="gap-0">
-                  <Row class="gap-2.5 items-center py-[9px] px-2 rounded-md hover:bg-fill-hover">
+                  <Row class="gap-2.5 items-center flex-wrap py-[9px] px-2 rounded-md hover:bg-fill-hover">
                     <Text class={() => "text-[13px]" + ((enabled(s)) ? " text-success-text" : " text-tertiary")}>●</Text>
-                    <Column class="gap-0.5 grow basis-0 min-w-0">
+                    <Column class="gap-0.5 grow basis-[220px] min-w-0">
                       <Row class="gap-1.5 items-center">
                         <Text class="text-[13px] font-semibold text-fg">{s.name}</Text>
                         <Show when={!enabled(s)}>
                           <Text class="text-[13px] text-error-text">已停用</Text>
                         </Show>
                       </Row>
-                      <Text class="text-[12px] truncate text-muted">{transport(s)}</Text>
+                      <Text tooltip={transport(s)} class="text-[12px] truncate text-muted">{transport(s)}</Text>
                       <Show when={headerCount(s) > 0}>
-                        <Text class="text-[12px] truncate text-tertiary">
+                        <Text tooltip={'请求头 ' + headerCount(s) + ' 项：' + headerNames(s)} class="text-[12px] truncate text-tertiary">
                         请求头 
                         {headerCount(s)}
                          项：
@@ -446,40 +446,40 @@ export default function McpCard(props: any) {
                         <Text class="text-[12px]" style={{ color: testColor() }}>{state.testText}</Text>
                       </Show>
                     </Column>
-                    <Row role="button" focusable disabled={state.busy !== ''} label={'测试 ' + s.name} onClick={() => { probe(s) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">{state.busy === 'test:' + s.name ? '测试中…' : '测试'}</Text></Row>
+                    <Row role="button" focusable disabled={state.busy !== ''} label={'测试 ' + s.name} onClick={() => { probe(s) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">{state.busy === 'test:' + s.name ? '测试中…' : '测试'}</Text></Row>
                     <Show when={!!s.url}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'编辑请求头 ' + s.name} onClick={() => { toggleHeaders(s) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">编辑请求头</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'编辑请求头 ' + s.name} onClick={() => { toggleHeaders(s) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">编辑请求头</Text></Row>
                     </Show>
                     <Show when={enabled(s)}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'停用 ' + s.name} onClick={() => { toggle(s) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">停用</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'停用 ' + s.name} onClick={() => { toggle(s) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">停用</Text></Row>
                     </Show>
                     <Show when={!enabled(s)}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'启用 ' + s.name} onClick={() => { toggle(s) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-accent-ink">启用</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'启用 ' + s.name} onClick={() => { toggle(s) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">启用</Text></Row>
                     </Show>
                     <Show when={state.confirmKind !== 'delete:' + s.name}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'删除 ' + s.name} onClick={() => { remove(s.name) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-error-text">删除</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'删除 ' + s.name} onClick={() => { remove(s.name) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-error-text">删除</Text></Row>
                     </Show>
                     <Show when={state.confirmKind === 'delete:' + s.name}>
-                      <Row role="button" focusable disabled={state.busy !== ''} label={'确认删除 ' + s.name} onClick={() => { remove(s.name) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] font-semibold text-error-text">确认删除</Text></Row>
-                      <Row role="button" focusable disabled={state.busy !== ''} label="取消删除" onClick={cancelConfirm} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">取消</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label={'确认删除 ' + s.name} onClick={() => { remove(s.name) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] font-semibold text-error-text">确认删除</Text></Row>
+                      <Row role="button" focusable disabled={state.busy !== ''} label="取消删除" onClick={cancelConfirm} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">取消</Text></Row>
                     </Show>
                   </Row>
                   <Show when={state.editHeader === s.name}>
                     <Column class="gap-2 pt-2.5 pr-2 pb-3 pl-7">
                     <Row class="gap-2 items-center">
                       <Text class="text-[13px] font-semibold text-fg">HTTP 请求头</Text>
-                      <Row role="button" focusable label={state.showHeaderValues ? '隐藏请求头值' : '显示请求头值'} onClick={() => { state.showHeaderValues = !state.showHeaderValues }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[12px] text-accent-ink">{state.showHeaderValues ? '隐藏值' : '显示值'}</Text></Row>
+                      <Row role="button" focusable label={state.showHeaderValues ? '隐藏请求头值' : '显示请求头值'} onClick={() => { state.showHeaderValues = !state.showHeaderValues }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[12px] text-muted">{state.showHeaderValues ? '隐藏值' : '显示值'}</Text></Row>
                     </Row>
                     <Text class="text-[12px] text-muted">值可写 $&#123;MCP_TOKEN&#125; 引用环境变量；保存后需重启机器人进程。</Text>
                     <Show when={state.editHeaders.length > 0}>
                       <Column class="gap-1.5">
                       <For each={state.editHeaders} key={(h) => h.id}>
                         {(h) => (
-                          <Row class="gap-1.5 items-center">
+                          <Row class="gap-1.5 items-center flex-wrap">
                         <Text class="text-[12px] text-muted">名称</Text>
-                  <TextInput label="请求头名称" placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
+                  <TextInput label="请求头名称" placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow basis-[150px] min-w-0" />
                         <Text class="text-[12px] text-muted">值</Text>
-                        <TextInput password={!state.showHeaderValues} label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
+                        <TextInput password={!state.showHeaderValues} label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow basis-[150px] min-w-0" />
                         <Button onClick={() => { removeEditHeader(h.id) }}>移除</Button>
                       </Row>
                         )}
@@ -512,22 +512,22 @@ export default function McpCard(props: any) {
                 <Text class="text-[13px] font-semibold text-fg pt-0 px-0 pb-2">新增服务器</Text>
                 <Divider class="text-divider" />
               </Column>
-              <Row class="gap-2 items-start">
-                <Column class="gap-1.5 grow basis-0 min-w-0">
+              <Row class="gap-2 items-start flex-wrap">
+                <Column class="gap-1.5 grow basis-[240px] min-w-0">
                   <Text class="text-[13px] font-semibold text-fg">名称</Text>
                   <TextInput label="服务器名称" placeholder="名称,如 filesystem" value={state.newName} onChange={(v) => { state.newName = v }} />
                 </Column>
-                <Column class="gap-1.5 grow basis-0 min-w-0">
+                <Column class="gap-1.5 grow basis-[240px] min-w-0">
                   <Text class="text-[13px] font-semibold text-fg">命令</Text>
                   <TextInput label="stdio 命令" placeholder="stdio 命令,如 npx" value={state.newCommand} onChange={(v) => { state.newCommand = v }} />
                 </Column>
               </Row>
-              <Row class="gap-2 items-end">
-                <Column class="gap-1.5 grow basis-0 min-w-0">
+              <Row class="gap-2 items-end flex-wrap">
+                <Column class="gap-1.5 grow basis-[240px] min-w-0">
                   <Text class="text-[13px] font-semibold text-fg">stdio 参数</Text>
                   <TextInput label="stdio 参数（空格分隔）" placeholder="stdio 参数,空格分隔" value={state.newArgs} onChange={(v) => { state.newArgs = v }} />
                 </Column>
-                <Column class="gap-1.5 grow basis-0 min-w-0">
+                <Column class="gap-1.5 grow basis-[240px] min-w-0">
                   <Text class="text-[13px] font-semibold text-fg">URL</Text>
                   <TextInput label="HTTP URL" placeholder="HTTP URL" value={state.newURL} onChange={(v) => { state.newURL = v }} />
                 </Column>
@@ -538,7 +538,7 @@ export default function McpCard(props: any) {
               </Show>
               <Row class="gap-1.5 items-center">
                 <Text class="text-[13px] text-muted">HTTP 请求头（可选）</Text>
-                <Row role="button" focusable label={state.showHeaderValues ? '隐藏请求头值' : '显示请求头值'} onClick={() => { state.showHeaderValues = !state.showHeaderValues }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[12px] text-accent-ink">{state.showHeaderValues ? '隐藏值' : '显示值'}</Text></Row>
+                <Row role="button" focusable label={state.showHeaderValues ? '隐藏请求头值' : '显示请求头值'} onClick={() => { state.showHeaderValues = !state.showHeaderValues }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[12px] text-muted">{state.showHeaderValues ? '隐藏值' : '显示值'}</Text></Row>
                 <Spacer />
                 <Button onClick={addNewHeader}>添加请求头</Button>
               </Row>
@@ -546,11 +546,11 @@ export default function McpCard(props: any) {
                 <Column class="gap-1.5">
                 <For each={state.newHeaders} key={(h) => h.id}>
                   {(h) => (
-                    <Row class="gap-1.5 items-center">
+                    <Row class="gap-1.5 items-center flex-wrap">
                   <Text class="text-[12px] text-muted">名称</Text>
-                  <TextInput label="请求头名称" placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow" />
+                  <TextInput label="请求头名称" placeholder="请求头名称，如 X-API-Key" value={h.key} onChange={(v) => { h.key = v }} class="grow basis-[150px] min-w-0" />
                   <Text class="text-[12px] text-muted">值</Text>
-                  <TextInput password={!state.showHeaderValues} label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow" />
+                  <TextInput password={!state.showHeaderValues} label="请求头值（可含令牌，可用 ${VAR}）" placeholder="请求头值，可用 ${VAR}" value={h.value} onChange={(v) => { h.value = v }} class="grow basis-[150px] min-w-0" />
                   <Button onClick={() => { removeNewHeader(h.id) }}>移除</Button>
                 </Row>
                   )}

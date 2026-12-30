@@ -108,7 +108,7 @@ export default function ProcessManager(props: any) {
     统一骨架——行式列表 + 发丝线,去外框卡与行卡。 */
     <Column class="w-full h-full gap-0">
       <ScrollView class="h-full grow min-h-0">
-        <Column class="py-4 px-4 gap-4">
+        <Column class="py-4 px-4 gap-4 w-full max-w-[860px]">
           <Row class="gap-2 items-center">
             <Text class="text-[13px] grow basis-0 min-w-0 text-muted">
 
@@ -146,15 +146,15 @@ export default function ProcessManager(props: any) {
               <For each={state.processes} key={(p) => p.id}>
                 {(p) => (
                   <Column class="gap-0">
-                <Row class="gap-2.5 items-center py-[9px] px-2 rounded-md hover:bg-fill-hover">
+                <Row class="gap-2.5 items-center flex-wrap py-[9px] px-2 rounded-md hover:bg-fill-hover">
                   <Text class="text-[13px]" style={{ color: stateColor(p.state) }}>●</Text>
-                  <Column class="gap-0.5 grow basis-0 min-w-0">
-                    <Text class="text-[13px] font-semibold truncate text-fg">{p.name}</Text>
+                  <Column class="gap-0.5 grow basis-[220px] min-w-0">
+                    <Text tooltip={p.name} class="text-[13px] font-semibold truncate text-fg">{p.name}</Text>
                     <Show when={p.detail}>
-                      <Text class="text-[12px] truncate text-muted">{p.detail}</Text>
+                      <Text tooltip={p.detail} class="text-[12px] truncate text-muted">{p.detail}</Text>
                     </Show>
                     <Show when={p.workspace}>
-                      <Text class="text-[12px] truncate text-tertiary">{p.workspace}</Text>
+                      <Text tooltip={p.workspace} class="text-[12px] truncate text-tertiary">{p.workspace}</Text>
                     </Show>
                   </Column>
                   <Text class="text-[13px] font-semibold" style={{ color: stateColor(p.state) }}>{p.state}</Text>
@@ -164,14 +164,14 @@ export default function ProcessManager(props: any) {
                     {p.pid}
                   </Text>
                   <Show when={p.stoppable && state.confirmId !== p.id}>
-                    <Row role="button" focusable disabled={state.busy !== ''} label={'结束此进程 ' + p.name} onClick={() => { askStop(p) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-error-text">{state.busy === 'stop:' + p.id ? '结束中…' : '结束此进程'}</Text></Row>
+                    <Row role="button" focusable disabled={state.busy !== ''} label={'结束此进程 ' + p.name} onClick={() => { askStop(p) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-error-text">{state.busy === 'stop:' + p.id ? '结束中…' : '结束此进程'}</Text></Row>
                   </Show>
                 </Row>
                 <Show when={state.confirmId === p.id}>
-                  <Row class="gap-2 items-center py-1.5 px-2">
+                  <Row class="gap-2 items-center flex-wrap py-1.5 px-2">
                     <Text class="text-[12px] grow basis-0 min-w-0 text-error-text">{'确定结束「' + p.name + '」(状态: ' + p.state + ')？' + stopConsequence(p)}</Text>
-                    <Row role="button" focusable disabled={state.busy !== ''} label={'确认结束 ' + p.name} onClick={() => { stopConfirmed(p) }} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] font-semibold text-error-text">确认结束</Text></Row>
-                    <Row role="button" focusable label="取消结束进程" onClick={disarmStop} class="py-1 px-1.5 rounded-md cursor-pointer hover:bg-fill-selected"><Text class="text-[13px] text-muted">取消</Text></Row>
+                    <Row role="button" focusable disabled={state.busy !== ''} label={'确认结束 ' + p.name} onClick={() => { stopConfirmed(p) }} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] font-semibold text-error-text">确认结束</Text></Row>
+                    <Row role="button" focusable label="取消结束进程" onClick={disarmStop} class="py-1.5 px-2.5 min-h-[28px] items-center shrink-0 rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[13px] text-muted">取消</Text></Row>
                   </Row>
                 </Show>
                 <Show when={state.rowErrorId === p.id && state.rowError !== ''}>

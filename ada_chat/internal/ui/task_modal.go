@@ -67,6 +67,8 @@ func (u *UI) openTaskModal(sessionID, turnID int, callID string) {
 	u.taskModalSessionID = sessionID
 	u.taskModalTurn = turnID
 	u.taskModalCallID = callID
+	u.taskModalChildID = ""
+	u.taskModalFallbackTitle, u.taskModalFallbackText = "", ""
 	u.taskModalEntryID = 0
 	u.taskModalUp = true
 	u.userMenu = false
@@ -139,7 +141,10 @@ type taskModalSnapshot struct {
 	SelStep        string
 	SelProc        int
 	View           SubagentView
-	SessionID      int // 来源会话(打开会话入口)
+	SessionID      int // 来源会话(打开来源会话入口)
+	// Missing 是坐标卡片已不在会话记录:标题/结论用队列
+	// 条目留存文本,空态明示原因,不出空壳假装有过程。
+	Missing bool
 	// StopConfirm 是停止子代理内联确认武装态。
 	StopConfirm bool
 }
@@ -255,6 +260,16 @@ func (u *UI) taskModalSnapshotOf(now time.Time, narrow bool) *taskModalSnapshot 
 	}
 	sess, msg, call := u.subagentCardAt(
 		u.taskModalSessionID, u.taskModalTurn, u.taskModalCallID)
+	if call == nil && u.taskModalChildID != "" {
+		// 坐标卡片找不到(信封轮次归属错位/卡片已压缩删除):
+		// 按子会话 id 回查真卡,找到即修正弹窗坐标,底部
+		// 发送/停止寻址随之正确,不停在空壳上。
+		if s2, m2, c2 := u.subagentCardByChild(u.taskModalChildID); c2 != nil {
+			sess, msg, call = s2, m2, c2
+			u.taskModalSessionID, u.taskModalTurn, u.taskModalCallID =
+				s2.ID, m2.ID, c2.ID
+		}
+	}
 	var v SubagentView
 	var entries []subagentTranscript
 	if call != nil {
@@ -265,10 +280,17 @@ func (u *UI) taskModalSnapshotOf(now time.Time, narrow bool) *taskModalSnapshot 
 		entries = d.Subagent.Transcript
 		snap.SessionID = sess.ID
 	} else {
+		snap.Missing = true
 		v = SubagentView{Status: SubagentStopped,
 			SessionID: u.taskModalSessionID, TurnID: u.taskModalTurn,
-			CallID: u.taskModalCallID}
+			CallID: u.taskModalCallID, ChildSessionID: u.taskModalChildID,
+			Description: strings.TrimSpace(u.taskModalFallbackTitle),
+			Conclusion:  strings.TrimSpace(u.taskModalFallbackText)}
+		v.ConclusionFirst = firstSentence(v.Conclusion)
 		snap.SessionID = u.taskModalSessionID
+		if u.App.SessionByID(snap.SessionID) == nil {
+			snap.SessionID = 0
+		}
 	}
 	snap.View = v
 	snap.Title = v.Title()
@@ -614,6 +636,9 @@ func (br *taskModalBridge) leftColumn(u *UI) {
 					if v := br.Snap.Get(); v != nil && v.Decision {
 						return "待拍板事项没有大步骤，在来源会话里处理。"
 					}
+					if v := br.Snap.Get(); v != nil && v.Missing {
+						return "原任务卡片已不在会话记录里（可能已被压缩或删除），大步骤无从回放。"
+					}
 					return "这个任务没有计划步骤，过程在右侧全量呈现。"
 				}).Style(s.FontSize(fontCaption), s.LineHeight(1.5),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
@@ -913,6 +938,9 @@ func (br *taskModalBridge) conclusionSection(u *UI) {
 					if v.Decision {
 						return "没有详情，在来源会话里查看并拍板。"
 					}
+					if v.Missing {
+						return "原任务卡片已不在会话记录里，以下是队列条目留存内容。"
+					}
 					return "暂无结论记录。"
 				}).Style(s.FontSize(13), s.LineHeight(1.55),
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
@@ -1044,6 +1072,9 @@ func (br *taskModalBridge) processSection(u *UI) {
 				if v.Decision {
 					return "待拍板事项没有执行过程。"
 				}
+				if v.Missing {
+					return "原任务卡片已不在会话记录里，过程无从回放；可在主对话里重新派发。"
+				}
 				switch v.View.Status {
 				case SubagentQueued:
 					return "子任务已派发，排队等待执行，启动后这里实时显示过程。"
@@ -1161,7 +1192,7 @@ func (br *taskModalBridge) processSection(u *UI) {
 
 // footer 按状态分流(原子对话抽屉口径):运行中 steer+
 // 停止,已结束续聊,不可续聊明示;左侧打开来源会话,待
-// 拍板只给打开会话。批 4 弹窗互斥整删:主轮运行中也可
+// 拍板只给打开来源会话。批 4 弹窗互斥整删:主轮运行中也可
 // 续聊/steer,指令入信箱 per-child 串行消费,不再挡发送。
 func (br *taskModalBridge) footer(u *UI) {
 	tk := br.Tk
@@ -1230,8 +1261,14 @@ func (br *taskModalBridge) footer(u *UI) {
 		if v == nil {
 			return "idle"
 		}
+		// 来源会话有无/卡片缺失进键:底部文案与「打开来源
+		// 会话」按钮随之重建,不留点不动的按钮与矛盾文案。
+		src := ":src"
+		if v.SessionID == 0 {
+			src = ":nosrc"
+		}
 		if v.Decision {
-			return "decision"
+			return "decision" + src
 		}
 		if v.View.Active() {
 			if v.StopConfirm {
@@ -1240,7 +1277,10 @@ func (br *taskModalBridge) footer(u *UI) {
 			return "active"
 		}
 		if !v.View.CanSend {
-			return "no-send"
+			if v.Missing {
+				return "no-send-missing" + src
+			}
+			return "no-send" + src
 		}
 		return "idle"
 	}, func(key string) {
@@ -1252,10 +1292,13 @@ func (br *taskModalBridge) footer(u *UI) {
 			}
 			br.inv()
 		}
-		switch key {
-		case "decision", "no-send":
+		switch {
+		case strings.HasPrefix(key, "decision"),
+			strings.HasPrefix(key, "no-send"):
 			note := "在来源会话里查看并拍板。"
-			if key == "no-send" {
+			if strings.HasPrefix(key, "no-send-missing") {
+				note = "原任务卡片已不在会话记录里，不能续聊；可在主对话里重新派发。"
+			} else if strings.HasPrefix(key, "no-send") {
 				note = "这个子任务没有子会话 id，不能续聊；可在主对话里重新派发。"
 			}
 			ui.Row().Style(s.NoShrink(true), s.Width(s.Fill),
@@ -1266,9 +1309,13 @@ func (br *taskModalBridge) footer(u *UI) {
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 						return t.TextTertiary
 					}))
-				rkit.Button(tk, "打开会话", rkit.BtnOutline, openSession)
+				// 来源会话已删时不给点不动的按钮:文案与
+				// 按钮一致(真机:不能续聊与打开会话并存)。
+				if strings.HasSuffix(key, ":src") {
+					rkit.Button(tk, "打开来源会话", rkit.BtnOutline, openSession)
+				}
 			})
-		case "active", "active-stop-confirm":
+		case key == "active", key == "active-stop-confirm":
 			ui.Column().Style(s.NoShrink(true), s.Width(s.Fill),
 				s.Padding(style.Pad(spaceLG, space2XL, spaceXL, space2XL)),
 				s.Gap(spaceSM), s.Justify(s.Start)).Children(func() {
@@ -1291,7 +1338,7 @@ func (br *taskModalBridge) footer(u *UI) {
 				})
 				ui.Row().Style(s.Gap(spaceLG), s.Align(s.Center),
 					s.Width(s.Fill)).Children(func() {
-					rkit.Button(tk, "打开会话", rkit.BtnOutline, openSession)
+					rkit.Button(tk, "打开来源会话", rkit.BtnOutline, openSession)
 					ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 						field.inputSubmit(tk, "给运行中子代理发消息",
 							"继续发消息给这个子代理…（Enter 发送）",
@@ -1328,7 +1375,7 @@ func (br *taskModalBridge) footer(u *UI) {
 			ui.Row().Style(s.NoShrink(true), s.Width(s.Fill),
 				s.Padding(style.Pad(spaceLG, space2XL, spaceXL, space2XL)),
 				s.Gap(spaceLG), s.Align(s.Center)).Children(func() {
-				rkit.Button(tk, "打开会话", rkit.BtnOutline, openSession)
+				rkit.Button(tk, "打开来源会话", rkit.BtnOutline, openSession)
 				ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 					field.inputSubmit(tk, "子会话续聊",
 						"继续发消息给这个子代理…（Enter 发送）",

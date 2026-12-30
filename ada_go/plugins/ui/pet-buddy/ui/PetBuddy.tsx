@@ -42,7 +42,7 @@ export default function PetBuddy(props: any) {
         <Row role="button" focusable label={collapsedLabel()} onClick={toggle} class="items-center gap-1.5 py-1 pr-2.5 pl-2 rounded-[14px] border border-border bg-elevated cursor-pointer hover:bg-fill-hover" style={{ shadow: { y: 1, blur: 2, color: "rgba(0,0,0,0.18)" } }}>
           <Image src={state.petArt} fit="contain" class="w-[20px] h-[20px]" />
           <Text class="text-[12px] font-semibold text-fg">小宠</Text>
-          <Text class="text-[12px] truncate max-w-[200px] text-tertiary">{state.speech}</Text>
+          <Text tooltip={state.speech} class="text-[12px] truncate max-w-[200px] text-tertiary">{state.speech}</Text>
         </Row>
       </Column>
       </Show>
@@ -55,7 +55,7 @@ export default function PetBuddy(props: any) {
               <Text class="text-[13px] font-semibold text-fg">小宠</Text>
               <Text class="text-[12px] text-tertiary">{state.petName}</Text>
             </Row>
-            <Text class="text-[12px] truncate text-tertiary">{state.speech}</Text>
+            <Text tooltip={state.speech} class="text-[12px] truncate text-tertiary">{state.speech}</Text>
           </Column>
           <Button onClick={toggle}>收起</Button>
         </Row>
@@ -84,7 +84,7 @@ export default function PetBuddy(props: any) {
             <For each={state.bots} key={(b) => b.id}>
               {(b) => (
                 <Row role="button" focusable label={botRowLabel(b)} selected={isPicked(b.id)} onClick={() => { chooseBot(b) }} class="gap-1.5 items-center py-[7px] px-2 rounded-md border cursor-pointer" style={{ background: botRowBg(b.id), borderColor: botRowBorder(b.id) }}>
-              <Text class="text-[12px] font-semibold truncate grow basis-0 min-w-0" style={{ color: botRowColor(b.id) }}>{botLabel(b)}</Text>
+              <Text tooltip={botLabel(b)} class="text-[12px] font-semibold truncate grow basis-0 min-w-0" style={{ color: botRowColor(b.id) }}>{botLabel(b)}</Text>
               <Text class="text-[12px] text-tertiary">{stateLabel(b.state)}</Text>
             </Row>
               )}
@@ -104,7 +104,7 @@ export default function PetBuddy(props: any) {
                   <Text class="text-[12px] text-tertiary">{roleLabel(m)}</Text>
                   <Spacer />
                   <Show when={messageOrigin(m) !== ''}>
-                    <Text class="text-[12px] truncate max-w-[120px] text-tertiary">{messageOrigin(m)}</Text>
+                    <Text tooltip={messageOrigin(m)} class="text-[12px] truncate max-w-[120px] text-tertiary">{messageOrigin(m)}</Text>
                   </Show>
                 </Row>
                 {/* Markdown 主题字号由宿主读 style.fontSize,类名通道未接此处,保留对象式 */}

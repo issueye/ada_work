@@ -41,6 +41,9 @@ type pluginTraySnapshot struct {
 	DrawerOwner string
 	DrawerTitle string
 	DrawerIDs   string
+	// DrawerW 是抽屉壳宽:半窗宽钳在 440–600,窄窗再钳到
+	// 窗宽-16 不越左缘(UED 批3;此前 MinWidth 440 硬顶)。
+	DrawerW float32
 }
 
 type pluginTrayBridge struct {
@@ -65,8 +68,20 @@ func (br *pluginTrayBridge) inv() {
 	}
 }
 
-func (u *UI) pluginTraySnapshotOf() *pluginTraySnapshot {
-	snap := &pluginTraySnapshot{Open: u.pluginTrayUp}
+func (u *UI) pluginTraySnapshotOf(winW float32) *pluginTraySnapshot {
+	snap := &pluginTraySnapshot{Open: u.pluginTrayUp, DrawerW: 520}
+	if winW > 0 {
+		snap.DrawerW = winW / 2
+		if snap.DrawerW < 440 {
+			snap.DrawerW = 440
+		}
+		if snap.DrawerW > 600 {
+			snap.DrawerW = 600
+		}
+		if snap.DrawerW > winW-16 {
+			snap.DrawerW = winW - 16
+		}
+	}
 	list := u.trayPlugins()
 	snap.Count = len(list)
 	for _, group := range groupTrayPlugins(list) {
@@ -103,7 +118,8 @@ func (u *UI) pluginTray(c *hostui.Context, tk *theme.Tokens) {
 		u.pluginTrayUp = false
 		c.Invalidate()
 	}
-	br.Push(u.pluginTraySnapshotOf(), tk)
+	winW, _ := c.Size()
+	br.Push(u.pluginTraySnapshotOf(winW), tk)
 }
 
 func (br *pluginTrayBridge) trayView(u *UI) {
@@ -348,7 +364,8 @@ func (br *pluginTrayBridge) trayFooter(u *UI) {
 func (u *UI) pluginDrawer(c *hostui.Context) {
 	br := u.pluginTrayBridge()
 	br.hostCtx = c
-	br.Push(u.pluginTraySnapshotOf(), theme.TokensOf(c.Beta()))
+	winW, _ := c.Size()
+	br.Push(u.pluginTraySnapshotOf(winW), theme.TokensOf(c.Beta()))
 }
 
 func (br *pluginTrayBridge) drawerView(u *UI) {
@@ -369,10 +386,13 @@ func (br *pluginTrayBridge) drawerView(u *UI) {
 			s.Position(s.Relative)).Children(func() {
 			ui.Box().Style(s.Position(s.Absolute),
 				s.Top(TitleBarHeight), s.Right(0), s.Bottom(0),
-				s.Width(s.Percent(50)), s.MinWidth(440), s.MaxWidth(600),
 				s.Dynamic(func() s.Attr {
 					t := tk.Get()
-					return s.Of(s.Background(t.BgElevated),
+					w := float32(520)
+					if snap := br.Snap.Get(); snap != nil && snap.DrawerW > 0 {
+						w = snap.DrawerW
+					}
+					return s.Of(s.Width(w), s.Background(t.BgElevated),
 						s.TextColor(t.Text),
 						s.BorderWidth(style.Pad(1)),
 						s.BorderColor(t.BorderSecondary),

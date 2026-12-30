@@ -310,6 +310,7 @@ export default function IndexPanel(props: any) {
     return theme().tertiary
   }
 
+  function num(v) { const n = Number(v); return isFinite(n) ? n : 0 }
   function processMeta() {
     const p = state.process || {}
     const parts = []
@@ -488,9 +489,9 @@ export default function IndexPanel(props: any) {
   return (
     <Column class="w-full h-full gap-0">
       <ScrollView class="h-full grow min-h-0">
-        <Column class="py-4 px-4 gap-4">
+        <Column class="py-4 px-4 gap-4 w-full max-w-[860px]">
           <Row class="gap-2 items-center">
-            <Text class="text-[13px] truncate grow basis-0 min-w-0 text-muted">
+            <Text tooltip="ada_index 进程、语义模型与各工作区索引状态 · 增量更新，不全量重建" class="text-[13px] truncate grow basis-0 min-w-0 text-muted">
 
             ada_index 进程、语义模型与各工作区索引状态 · 增量更新，不全量重建
 
@@ -507,7 +508,7 @@ export default function IndexPanel(props: any) {
               <Text class="text-[13px] font-semibold" style={{ color: processColor() }}>{processLabel()}</Text>
               <Spacer />
               <Show when={state.currentBotName !== ''}>
-                <Text class="text-[12px] truncate text-tertiary">
+                <Text tooltip={'当前机器人:' + state.currentBotName} class="text-[12px] truncate text-tertiary">
 
               当前机器人:
                 {state.currentBotName}
@@ -601,13 +602,13 @@ export default function IndexPanel(props: any) {
             </Row>
             </Show>
             <Show when={state.model.dir}>
-              <Text class="text-[12px] truncate text-tertiary">
+              <Text tooltip={'模型目录:' + state.model.dir} class="text-[12px] truncate text-tertiary">
               模型目录:
               {state.model.dir}
             </Text>
             </Show>
             <Show when={state.dataDir !== ''}>
-              <Text class="text-[12px] truncate text-tertiary">
+              <Text tooltip={'索引数据目录:' + state.dataDir} class="text-[12px] truncate text-tertiary">
               索引数据目录:
               {state.dataDir}
             </Text>
@@ -634,11 +635,11 @@ export default function IndexPanel(props: any) {
             <For each={state.roots} key={(r) => r.root}>
               {(r) => (
                 <Column class="gap-1.5 py-[9px] px-2 rounded-md hover:bg-fill-hover">
-              <Text class="text-[13px] font-semibold truncate text-fg">{r.root}</Text>
+              <Text tooltip={r.root} class="text-[13px] font-semibold truncate text-fg">{r.root}</Text>
               <Text class="text-[12px] text-tertiary">{rootStats(r)}</Text>
               <Text class="text-[12px] text-tertiary">{rootCacheLine(r)}</Text>
               <Show when={r.cacheDir}>
-                <Text class="text-[12px] truncate text-tertiary">
+                <Text tooltip={'缓存目录:' + r.cacheDir} class="text-[12px] truncate text-tertiary">
                 缓存目录:
                 {r.cacheDir}
               </Text>
@@ -651,7 +652,7 @@ export default function IndexPanel(props: any) {
                 </Row>
               </Column>
               </Show>
-              <Row class="gap-2 items-center">
+              <Row class="gap-2 items-center flex-wrap">
                 <Button disabled={!state.loaded || state.busyRoot !== ''} onClick={() => { askRebuild(r) }}>重建索引</Button>
                 <Button disabled={!state.loaded || state.busyRoot !== ''} onClick={() => { toggleMore(r) }}>更多操作</Button>
                 <Show when={busyText(r) !== ''}>
@@ -676,7 +677,7 @@ export default function IndexPanel(props: any) {
               </Show>
               <Show when={state.expandedRoot === r.root}>
                 <Column class="gap-2 pt-1.5 px-0 pb-1">
-                <Row class="gap-2 items-center">
+                <Row class="gap-2 items-center flex-wrap">
                   <Show when={state.confirmCloseRoot !== r.root}>
                     <Button disabled={state.busyRoot !== ''} onClick={() => { askCloseRoot(r) }}>关闭索引</Button>
                   </Show>
@@ -702,7 +703,7 @@ export default function IndexPanel(props: any) {
             <Row class="gap-2 items-center">
               <Icon name="search" class="text-[14px] text-tertiary" />
               <Text class="text-[13px] font-semibold truncate text-fg">试搜</Text>
-              <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">
+              <Text tooltip="hybrid 混合 · bm25 关键词 · vector 语义" class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">
 
               hybrid 混合 · bm25 关键词 · vector 语义
 
@@ -730,7 +731,7 @@ export default function IndexPanel(props: any) {
                 <Show when={state.selectedRoot !== c.root}>
                   <Icon name="circle" class="text-[12px] text-tertiary" />
                 </Show>
-                <Text class="text-[13px] truncate grow basis-0 min-w-0 text-fg">{c.root}</Text>
+                <Text tooltip={c.root} class="text-[13px] truncate grow basis-0 min-w-0 text-fg">{c.root}</Text>
                 <Text class="text-[12px] text-tertiary">{c.tag}</Text>
               </Row>
             </Column>
@@ -738,8 +739,8 @@ export default function IndexPanel(props: any) {
             </For>
             <Text class="text-[13px] font-semibold text-fg">模式</Text>
             <Segmented disabled={!state.loaded || state.searching} options="hybrid,bm25,vector" value={state.mode} onChange={(v) => { state.mode = v }} />
-            <Row class="gap-2 items-center">
-              <TextInput label="搜索关键词或符号" placeholder="输入关键词或符号,如 search_code" disabled={!state.loaded || state.searching} value={state.query} onChange={(v) => { state.query = v }} onSubmit={search} class="grow" />
+            <Row class="gap-2 items-center flex-wrap">
+              <TextInput label="搜索关键词或符号" placeholder="输入关键词或符号,如 search_code" disabled={!state.loaded || state.searching} value={state.query} onChange={(v) => { state.query = v }} onSubmit={search} class="grow basis-[200px] min-w-0" />
               <PrimaryButton disabled={!state.loaded || state.searching} onClick={search}>{state.searching ? '搜索中…' : '试搜'}</PrimaryButton>
             </Row>
             <Show when={state.searchError !== ''}>
@@ -758,8 +759,8 @@ export default function IndexPanel(props: any) {
             <For each={state.hits} key={(h) => hitLoc(h)}>
               {(h) => (
                 <Column role="button" focusable disabled={state.copyBusy !== ''} label={hitLoc(h)} onClick={() => { copyHit(h) }} class="gap-[3px] p-2 rounded-md cursor-pointer hover:bg-fill-hover">
-              <Row class="gap-2 items-center">
-                <Text class="text-[13px] font-semibold truncate grow basis-0 min-w-0 text-fg">{hitLoc(h)}</Text>
+              <Row class="gap-2 items-center flex-wrap">
+                <Text tooltip={hitLoc(h)} class="text-[13px] font-semibold truncate grow basis-0 min-w-0 text-fg">{hitLoc(h)}</Text>
                 <Text class="text-[12px] text-tertiary">{hitMeta(h)}</Text>
               </Row>
               <Show when={h.snippet}>

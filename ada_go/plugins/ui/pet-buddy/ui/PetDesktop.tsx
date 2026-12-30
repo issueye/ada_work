@@ -123,7 +123,7 @@ export default function PetDesktop(props: any) {
               <Text class="text-[13px] font-semibold text-fg">小宠</Text>
               <Text class="text-[12px] text-tertiary">{state.petName}</Text>
             </Row>
-            <Text class="text-[12px] truncate text-tertiary">{state.speech}</Text>
+            <Text tooltip={state.speech} class="text-[12px] truncate text-tertiary">{state.speech}</Text>
           </Column>
           <Popover open={state.petMenuOpen} placement="bottom" onChange={onPetMenu}>
             <Row role="button" focusable label={petMenuLabel()} expanded={state.petMenuOpen} class="gap-1 items-center py-1 px-2 rounded-md border cursor-pointer border-border bg-bg hover:bg-elevated">
@@ -135,7 +135,7 @@ export default function PetDesktop(props: any) {
             <Column class="w-[152px] gap-0.5 p-1.5">
               <For each={pets} key={(p) => p.id}>
                 {(p) => (
-                  <Row role="button" focusable disabled={state.choosingPet} label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-1.5 items-center py-1 px-1.5 rounded-md border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
+                  <Row role="button" focusable disabled={state.choosingPet} label={petCardLabel(p)} selected={state.petStyle === p.id} onClick={() => { choosePet(p) }} class="gap-1.5 items-center py-1.5 px-2 min-h-[28px] rounded-md border cursor-pointer" style={{ borderColor: petCardBorder(p.id), background: petCardBg(p.id) }}>
                 <Image src={p.art} fit="contain" class="w-[22px] h-[22px]" />
                 <Text class="text-[12px]" style={{ color: petCardText(p.id) }}>{p.name}</Text>
               </Row>
@@ -156,7 +156,7 @@ export default function PetDesktop(props: any) {
                   {(b) => (
                     <Row role="button" focusable label={botRowLabel(b)} selected={isPicked(b.id)} onClick={() => { chooseBot(b) }} class={() => "gap-1.5 items-center py-1.5 px-2 rounded-md cursor-pointer border" + ((isPicked(b.id)) ? " border-accent" : " border-border")} style={{ background: botRowBg(b.id) }}>
                   <Column class="gap-0.5 grow basis-0 min-w-0">
-                    <Text class="text-[12px] font-semibold truncate" style={{ color: botRowColor(b.id) }}>{botLabel(b)}</Text>
+                    <Text tooltip={botLabel(b)} class="text-[12px] font-semibold truncate" style={{ color: botRowColor(b.id) }}>{botLabel(b)}</Text>
                     <Text class="text-[12px] text-tertiary">{stateLabel(b.state)}</Text>
                   </Column>
                 </Row>
@@ -174,8 +174,8 @@ export default function PetDesktop(props: any) {
           <Column class="grow basis-0 min-w-0 min-h-0 gap-0">
             <Row class="gap-2 items-center pt-[9px] px-3 pb-2">
               <Column class="gap-px grow basis-0 min-w-0">
-                <Text class="text-[14px] font-semibold truncate text-fg">{state.selectedName || '未选择机器人'}</Text>
-                <Text class="text-[12px] truncate text-tertiary">{selectedHint()}</Text>
+                <Text tooltip={state.selectedName || '未选择机器人'} class="text-[14px] font-semibold truncate text-fg">{state.selectedName || '未选择机器人'}</Text>
+                <Text tooltip={selectedHint()} class="text-[12px] truncate text-tertiary">{selectedHint()}</Text>
               </Column>
               <Show when={state.selectedId > 0}>
                 <Text class="text-[12px] text-accent-ink">{selectedStateLabel()}</Text>
@@ -191,7 +191,7 @@ export default function PetDesktop(props: any) {
                     <Text class="text-[12px] text-tertiary">{roleLabel(m)}</Text>
                     <Spacer />
                     <Show when={messageOrigin(m) !== ''}>
-                      <Text class="text-[12px] truncate max-w-[240px] text-tertiary">{messageOrigin(m)}</Text>
+                      <Text tooltip={messageOrigin(m)} class="text-[12px] truncate max-w-[240px] text-tertiary">{messageOrigin(m)}</Text>
                     </Show>
                   </Row>
                   {/* Markdown 主题字号由宿主读 style.fontSize,类名通道未接此处,保留对象式 */}

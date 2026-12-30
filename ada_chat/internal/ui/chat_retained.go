@@ -668,13 +668,16 @@ func (br *transcriptBridge) view(u *UI) {
 		s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
 	).Children(func() {
 		ui.Column().Style(
-			s.Padding(style.Pad(space2XL, space3XL, spaceLG, space3XL)),
 			s.Gap(spaceSM), s.Width(s.Fill), s.MinHeight(s.Fill),
 			s.Dynamic(func() s.Attr {
+				// 顶部内边距含浮卡避让(UED 批3):首屏正文不被
+				// 任务/回顾收缩条盖住;无浮卡时与原口径一致。
+				top := float32(space2XL) + floatTopInset(u.statusCardsBridge().Snap.Get())
+				justify := s.Justify(s.End)
 				if v := br.Snap.Get(); v != nil && v.Empty {
-					return s.Justify(s.Center)
+					justify = s.Justify(s.Center)
 				}
-				return s.Justify(s.End)
+				return s.Of(s.Padding(style.Pad(top, space3XL, spaceLG, space3XL)), justify)
 			}),
 		).Children(func() {
 			ui.Show(func() bool {

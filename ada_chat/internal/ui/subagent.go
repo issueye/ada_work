@@ -82,6 +82,42 @@ func (u *UI) openTaskModalByView(v SubagentView) {
 	u.openTaskModal(v.SessionID, v.TurnID, v.CallID)
 }
 
+// subagentCardByChild 按子会话 id 回查最新一张子代理卡
+// (details 或派发参数带 childSessionId):队列信封坐标的
+// 卡片找不到时兜底,同子会话续派多卡取最近派发。
+func (u *UI) subagentCardByChild(childID string) (*app.Session, *app.Message, *app.ToolCall) {
+	childID = strings.TrimSpace(childID)
+	if childID == "" {
+		return nil, nil, nil
+	}
+	var fs *app.Session
+	var fm *app.Message
+	var fc *app.ToolCall
+	for _, s := range u.App.Sessions {
+		if s == nil {
+			continue
+		}
+		for _, m := range s.Messages {
+			if m == nil {
+				continue
+			}
+			for _, c := range m.Tools {
+				if c == nil || !strings.EqualFold(c.Name, "subagent") {
+					continue
+				}
+				d, _ := decodeSubagentDetails(c.Details)
+				var args subagentArgs
+				_ = json.Unmarshal([]byte(c.Args), &args)
+				if d.Subagent.ChildSessionID == childID ||
+					args.ChildSessionID == childID {
+					fs, fm, fc = s, m, c
+				}
+			}
+		}
+	}
+	return fs, fm, fc
+}
+
 // subagentCardAt 按坐标回查子代理工具卡;找不到返回 nil。
 func (u *UI) subagentCardAt(sessionID, turn int, toolID string) (*app.Session, *app.Message, *app.ToolCall) {
 	for _, s := range u.App.Sessions {

@@ -101,10 +101,14 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 		TaskCollapsed:  taskCardCollapsed(u.App.Prefs.TaskCardCollapsed),
 		ReviewExpanded: u.App.Prefs.ReviewCardExpanded,
 	}
-	if snap.Narrow && winW-32 < snap.FloatW {
-		snap.FloatW = winW - 32
-		if snap.FloatW < 240 {
-			snap.FloatW = 240
+	if snap.Narrow {
+		// 浮列定位在对话列内(56px 图标轨右侧)左 16:列宽必须按
+		// 对话列算,按整窗算展开卡右缘恒溢出约 40px(UED 批3)。
+		if avail := winW - sidebarRailWidth - 32; avail < snap.FloatW {
+			snap.FloatW = avail
+		}
+		if snap.FloatW < 200 {
+			snap.FloatW = 200
 		}
 	}
 	sess := u.App.Current()
@@ -174,6 +178,32 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 // 收缩为一条,显式值按用户记住的选择。
 func taskCardCollapsed(pref *bool) bool {
 	return pref == nil || *pref
+}
+
+// floatTopInset 是正文滚动区为浮卡列预留的顶部避让:收缩条
+// 每条约 38 高+列间距 8。状态条高恒定预留:浮列在状态条
+// 出现时下移一档,但正文避让不随状态条显隐变化,免得
+// 状态条一出正文被顶下(批4 overlay 不挤正文口径)。展开是
+// 用户主动动作、正文可滚动让开,不按展开高预留(插件卡展开
+// 态宿主也无从得知);无浮卡时 0,不改变原有版式。
+func floatTopInset(v *statusCardsSnapshot) float32 {
+	if v == nil {
+		return 0
+	}
+	n := 0
+	if v.ShowTask {
+		n++
+	}
+	if v.ShowReview {
+		n++
+	}
+	if v.OverlayExtra {
+		n++
+	}
+	if n == 0 {
+		return 0
+	}
+	return float32(n*38+(n-1)*8+12) + statusBarHeight
 }
 
 // floatView 是浮卡列:绝对定位对话区右上(窄窗左上),两卡

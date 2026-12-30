@@ -444,3 +444,31 @@ export default function App() {
 		t.Errorf("static effects: %v", se)
 	}
 }
+
+// TestUISegmentedStringOptions 守住内置插件现行写法:
+// options 逗号串 + value 标签字符串 + onChange 回传标签
+// (UED 批3;此前只认 labels 数组+数字下标,分段控件塌成空线)。
+func TestUISegmentedStringOptions(t *testing.T) {
+	src := `
+import { Column, Text, Segmented, reactive } from "mygo/ui"
+export default function App() {
+  const state = reactive({ tab: '中继连接' })
+  return (
+    <Column>
+      <Segmented options="局域网直连,中继连接" value={state.tab} onChange={(v) => { state.tab = v }} />
+      <Text>当前:{state.tab}</Text>
+    </Column>
+  )
+}
+`
+	tt := ui.NewTester(ViewFuncSource(src), 440, 360)
+	if !tt.HasText("局域网直连") || !tt.HasText("当前:中继连接") {
+		t.Fatalf("string segmented should render labels; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("局域网直连"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("当前:局域网直连") {
+		t.Fatalf("string segmented onChange should pass label; texts=%q", tt.Texts())
+	}
+}

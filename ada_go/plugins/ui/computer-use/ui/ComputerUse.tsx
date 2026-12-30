@@ -11,7 +11,7 @@ export default function ComputerUse(props: any) {
     activeHwnd: 0, pointer: null, apps: [], windows: [], statusError: '',
     preview: '', previewError: '', previewSize: '', autoRefresh: true, polling: false,
     historyQuery: '', onlyFailed: false, expandedKey: '',
-    takeover: false, menuOpen: false, layout: '右栏', bottomTab: '操作记录', previewTier: '清晰',
+    takeover: false, menuOpen: false, layout: '自动', winW: 1060, bottomTab: '操作记录', previewTier: '清晰',
     launchOpen: false, launchPath: '', launchBusy: false,
     confirmOpen: false, confirmKind: '', confirmTitle: '', confirmMessage: '', confirmPid: 0, confirmHwnd: 0, confirmVerb: '确定',
     // 批2:statusLoaded 前不显假空态、主控件不可点;busyAction 防重复
@@ -595,25 +595,37 @@ export default function ComputerUse(props: any) {
     state.previewError = ''
   }
 
+  // 布局自动切换(UED 批3):宿主下发 window.resize,自动档
+  // <900 用底部页签、否则右栏;手动档覆盖自动。宽窄共用一棵
+  // 树(预览/应用/记录/脚本各一份),不再整段复制漂移。
+  function narrow() {
+    if (state.layout === '底部页签') return true
+    if (state.layout === '右栏') return false
+    return state.winW > 0 && state.winW < 900
+  }
+  onEvent("plugin.computer-use.window.resize", function (ev) {
+    const w = Number(ev && ev.width) || 0
+    if (w > 0) state.winW = w
+  })
   onEvent("plugin.computer-use.open", startPolling)
   onEvent("plugin.computer-use.window.close", onWindowClose)
   onUnmount(function () { releaseTakeover(); stopPolling() })
   reloadLists()
   return (
     <Column class="w-full h-full gap-0">
-      <Row class="gap-2 items-center pt-2.5 px-3.5 pb-2">
+      <Row class="gap-2 items-center flex-wrap pt-2.5 px-3.5 pb-2">
         <Icon name="monitor" class="text-[16px] text-accent-ink" />
         <Text class="text-[15px] font-semibold text-fg">computer_use</Text>
         <Row class={() => "w-[7px] h-[7px] rounded" + ((state.statusError !== '') ? " bg-error" : " bg-success")} />
-        <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{headerStatus()}</Text>
+        <Text tooltip={headerStatus()} class="text-[12px] truncate grow basis-[160px] min-w-0 text-tertiary">{headerStatus()}</Text>
         <Button onClick={toggleAuto}>{state.autoRefresh ? '暂停预览' : '继续预览'}</Button>
         <Button disabled={state.refreshing} onClick={manualRefresh}>{state.refreshing ? '刷新中…' : '刷新'}</Button>
         <Popover open={state.menuOpen} placement="bottom" onChange={onMenuChange}>
-          <Button>…</Button>
+          <Button label="更多设置" tooltip="布局、预览档位与桌面操作">…</Button>
           <Column class="w-[240px] gap-2 p-2.5">
             <Text class="text-[12px] font-semibold text-fg">布局</Text>
-            <Segmented options="右栏,底部页签" value={state.layout} onChange={(v) => { state.layout = v }} />
-            <Text class="text-[12px] text-tertiary">窄窗选「底部页签」，预览占满宽度（框架不提供窗口宽度，无法自动切换）</Text>
+            <Segmented options="自动,右栏,底部页签" value={state.layout} onChange={(v) => { state.layout = v }} />
+            <Text class="text-[12px] text-tertiary">自动：窗口窄于 900 时切底部页签、预览占满宽度；也可手动固定右栏或底部页签</Text>
             <Text class="text-[12px] font-semibold text-fg">预览档位</Text>
             <Segmented options="清晰,均衡,流畅" value={state.previewTier} onChange={(v) => { state.previewTier = v }} />
             <Text class="text-[12px] text-tertiary">清晰 5fps·2560 PNG / 均衡 2fps·1600 PNG / 流畅 1fps·1024 JPEG</Text>
@@ -624,24 +636,25 @@ export default function ComputerUse(props: any) {
         </Popover>
       </Row>
       <Divider class="text-divider" />
-      <Show when={state.layout === '右栏'}>
-        <Row class="grow basis-0 min-h-0 gap-0 items-stretch">
-        <Column class="grow basis-0 min-w-0 min-h-0 gap-2 pt-2.5 pr-3 pb-2 pl-3.5">
-          <Row class="gap-1.5 items-center">
+            {/* 单树布局:宽=预览+右栏,窄=预览+底部页签;四段内容各一份 */}
+      <Row class={() => "grow basis-0 min-h-0 gap-0 " + (narrow() ? "flex-col" : "flex-row items-stretch")}>
+        <Column class={() => "grow basis-0 min-w-0 min-h-0 gap-2 pt-2.5 pb-2 pl-3.5 " + (narrow() ? "pr-3.5" : "pr-3")}>
+
+          <Row class="gap-1.5 items-center flex-wrap">
             <For each={state.windows} key={(w) => w.hwnd}>
               {(w) => (
-                <Row role="button" focusable label={windowTitle(w)} selected={isActiveWindow(w)} onClick={() => { focusWindow(w) }} class={() => "cursor-pointer py-[3px] px-[9px] rounded-md border" + ((isActiveWindow(w)) ? " border-accent" : " border-border") + ((isActiveWindow(w)) ? " bg-fill-selected" : " bg-panel") + " hover:bg-fill-hover"}><Text class={() => "text-[12px] truncate max-w-[150px]" + ((isActiveWindow(w)) ? " text-accent-ink" : " text-fg")}>{windowTitle(w)}</Text></Row>
+                <Row role="button" focusable label={windowTitle(w)} tooltip={windowTitle(w)} selected={isActiveWindow(w)} onClick={() => { focusWindow(w) }} class={() => "cursor-pointer py-1.5 px-[9px] min-h-[28px] items-center rounded-md border" + ((isActiveWindow(w)) ? " border-accent" : " border-border") + ((isActiveWindow(w)) ? " bg-fill-selected" : " bg-panel") + " hover:bg-fill-hover"}><Text class={() => "text-[12px] truncate max-w-[150px]" + ((isActiveWindow(w)) ? " text-accent-ink" : " text-fg")}>{windowTitle(w)}</Text></Row>
               )}
             </For>
-            <Row role="button" focusable label="启动应用" onClick={toggleLaunch} class="cursor-pointer py-[3px] px-[9px] rounded-md border border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-tertiary">+ 启动应用</Text></Row>
+            <Row role="button" focusable label="启动应用" onClick={toggleLaunch} class="cursor-pointer py-1.5 px-[9px] min-h-[28px] items-center rounded-md border border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-tertiary">+ 启动应用</Text></Row>
             <Spacer />
             <Show when={state.takeover}>
               <Text class="text-[12px] font-semibold text-warning-text">接管中</Text>
             </Show>
           </Row>
           <Show when={state.launchOpen}>
-            <Row class="gap-1.5 items-center">
-            <TextInput disabled={state.launchBusy} label="应用名或路径" placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow" />
+            <Row class="gap-1.5 items-center flex-wrap">
+            <TextInput disabled={state.launchBusy} label="应用名或路径" placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow basis-[200px] min-w-0" />
             <PrimaryButton disabled={!state.statusLoaded || state.launchBusy} onClick={launchApp}>{state.launchBusy ? '启动中…' : '启动'}</PrimaryButton>
           </Row>
           </Show>
@@ -660,9 +673,9 @@ export default function ComputerUse(props: any) {
             </Column>
             </Show>
           </Column>
-          <Row class="gap-2 items-center py-1.5 px-2.5 rounded-md bg-solid">
+          <Row class="gap-2 items-center flex-wrap py-1.5 px-2.5 rounded-md bg-solid">
             <Row class={() => "w-[7px] h-[7px] rounded" + ((state.takeover) ? " bg-success" : " bg-warning")} />
-            <Text class="text-[12px] truncate grow basis-0 min-w-0 text-solid-text">{takeoverBarText()}</Text>
+            <Text tooltip={takeoverBarText()} class="text-[12px] truncate grow basis-[200px] min-w-0 text-solid-text">{takeoverBarText()}</Text>
             <Show when={state.mode === 'virtual'}>
               <Button disabled={!state.statusLoaded || state.busyAction !== ''} onClick={toggleTakeover}>{state.busyAction === 'takeover' ? '切换中…' : (state.takeover ? '退出接管' : '手动接管')}</Button>
             </Show>
@@ -672,7 +685,7 @@ export default function ComputerUse(props: any) {
           </Show>
           <Show when={state.takeover}>
             <Column class="gap-1.5 py-2 px-2.5 rounded-md border border-border bg-panel">
-            <Row class="gap-1.5 items-center">
+            <Row class="gap-1.5 items-center flex-wrap">
               <Text class="text-[12px] font-semibold text-fg">
                 指针 (
                 {state.padX}
@@ -687,11 +700,11 @@ export default function ComputerUse(props: any) {
               <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(0, -1) }}>上</Button>
               <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(0, 1) }}>下</Button>
               <Spacer />
-              <NumberInput value={state.padX} onChange={(v) => { state.padX = v }} class="w-[76px]" />
-              <NumberInput value={state.padY} onChange={(v) => { state.padY = v }} class="w-[76px]" />
+              <NumberInput label="指针 X 坐标" tooltip="指针 X 坐标" value={state.padX} onChange={(v) => { state.padX = v }} class="w-[76px]" />
+              <NumberInput label="指针 Y 坐标" tooltip="指针 Y 坐标" value={state.padY} onChange={(v) => { state.padY = v }} class="w-[76px]" />
               <Button disabled={state.busyAction === 'pad'} onClick={padGo}>移动到</Button>
             </Row>
-            <Row class="gap-1.5 items-center">
+            <Row class="gap-1.5 items-center flex-wrap">
               <PrimaryButton disabled={state.busyAction === 'pad'} onClick={() => { padClick('left', 1) }}>点击</PrimaryButton>
               <Button disabled={state.busyAction === 'pad'} onClick={() => { padClick('left', 2) }}>双击</Button>
               <Button disabled={state.busyAction === 'pad'} onClick={() => { padClick('right', 1) }}>右键</Button>
@@ -707,8 +720,8 @@ export default function ComputerUse(props: any) {
                 <Text class="text-[12px] text-warning-text">已按下，移动指针后点「释放」</Text>
               </Show>
             </Row>
-            <Row class="gap-1.5 items-center">
-              <TextInput label="发送到活动窗口的文本" placeholder="输入文本，发送到活动窗口" disabled={state.busyAction === 'pad'} value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow" />
+            <Row class="gap-1.5 items-center flex-wrap">
+              <TextInput label="发送到活动窗口的文本" placeholder="输入文本，发送到活动窗口" disabled={state.busyAction === 'pad'} value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow basis-[180px] min-w-0" />
               <Button disabled={state.busyAction === 'pad'} onClick={padSendText}>发送文本</Button>
               <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('enter') }}>Enter</Button>
               <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('tab') }}>Tab</Button>
@@ -716,7 +729,7 @@ export default function ComputerUse(props: any) {
               <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('delete') }}>Delete</Button>
               <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('esc') }}>Esc</Button>
             </Row>
-            <Row class="gap-1.5 items-center">
+            <Row class="gap-1.5 items-center flex-wrap">
               <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('left') }}>方向左</Button>
               <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('right') }}>方向右</Button>
               <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('up') }}>方向上</Button>
@@ -730,11 +743,15 @@ export default function ComputerUse(props: any) {
           </Column>
           </Show>
         </Column>
-        <Column class="w-[320px] min-h-0 gap-0">
-          <ScrollView scrollKey="computer-use-rail" class="grow min-h-0">
-            <Column class="gap-2.5 py-2.5 pr-3.5 pl-0.5">
-              <Column class="gap-0.5">
-                <Text class="text-[13px] font-semibold text-fg">应用与窗口</Text>
+        <Column class={() => narrow() ? "gap-2 px-3.5 pb-2" : "w-[320px] min-h-0 gap-0"}>
+          <Show when={narrow()}>
+            <Tabs options="操作记录,应用与窗口,脚本" value={state.bottomTab} onChange={(v) => { state.bottomTab = v }} />
+          </Show>
+          <ScrollView scrollKey="computer-use-rail" class={() => narrow() ? "h-[190px] min-h-0" : "grow min-h-0"}>
+            <Column class={() => narrow() ? "gap-2.5 py-0.5 px-0" : "gap-2.5 py-2.5 pr-3.5 pl-0.5"}>
+              <Show when={!narrow() || state.bottomTab === '应用与窗口'}>
+<Column class="gap-0.5">
+                <Show when={!narrow()}><Text class="text-[13px] font-semibold text-fg">应用与窗口</Text></Show>
                 <Show when={state.listError !== ''}>
                   <Text class="text-[12px] text-error-text">{state.listError}</Text>
                 </Show>
@@ -747,9 +764,9 @@ export default function ComputerUse(props: any) {
                 <For each={state.windows} key={(w) => w.hwnd}>
                   {(w) => (
                     <Column class="gap-0 py-[5px] px-0">
-                  <Row class="gap-1.5 items-center">
+                  <Row class="gap-1.5 items-center flex-wrap">
                     <Row class="w-[7px] h-[7px] rounded bg-success" />
-                    <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{windowTitle(w)}</Text>
+                    <Text tooltip={windowTitle(w)} class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{windowTitle(w)}</Text>
                     <Show when={isActiveWindow(w)}>
                       <Text class="text-[12px] text-accent-ink">活动窗口</Text>
                     </Show>
@@ -780,7 +797,7 @@ export default function ComputerUse(props: any) {
                     <Column class="gap-0 py-[5px] px-0">
                   <Row class="gap-1.5 items-center">
                     <Row class={() => "w-[7px] h-[7px] rounded" + ((a.running) ? " bg-success" : " bg-tertiary")} />
-                    <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{appName(a)}</Text>
+                    <Text tooltip={appName(a)} class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{appName(a)}</Text>
                     <Show when={a.running}>
                       <Button disabled={state.busyAction !== ''} onClick={() => { askStopApp(a) }}>停止</Button>
                     </Show>
@@ -794,12 +811,15 @@ export default function ComputerUse(props: any) {
                 </Column>
                   )}
                 </For>
-                <Row class="gap-1.5 items-center pt-1.5 px-0 pb-0">
+                <Row class="gap-1.5 items-center flex-wrap pt-1.5 px-0 pb-0">
                   <Button onClick={toggleLaunch}>启动应用</Button>
                   <Button disabled={!state.statusLoaded || state.busyAction !== ''} onClick={askReset}>重置桌面</Button>
                 </Row>
               </Column>
-              <Column class="gap-1">
+              </Show>
+              <Show when={!narrow() || state.bottomTab === '操作记录'}>
+<Column class="gap-1">
+                <Show when={!narrow()}>
                 <Row class="gap-1.5 items-center">
                   <Text class="text-[13px] font-semibold text-fg">操作记录</Text>
                   <Spacer />
@@ -810,9 +830,13 @@ export default function ComputerUse(props: any) {
                      条
                   </Text>
                 </Row>
+                </Show>
                 <Row class="gap-1.5 items-center">
                   <TextInput label="搜索操作" placeholder="搜索操作…" value={state.historyQuery} onChange={(v) => { state.historyQuery = v }} class="grow" />
                   <Checkbox checked={state.onlyFailed} onChange={(v) => { state.onlyFailed = v }}>仅失败</Checkbox>
+                  <Show when={narrow()}>
+                    <Text class="text-[12px] text-tertiary">{historyShownCount()} / {state.history.length} 条</Text>
+                  </Show>
                 </Row>
                 <Show when={state.loaded && state.history.length === 0}>
                   <Text class="text-[12px] text-tertiary py-1.5 px-0">还没有操作记录。可以让机器人调用 computer_* 工具，或手动接管操作。</Text>
@@ -827,7 +851,7 @@ export default function ComputerUse(props: any) {
                     <Column class="gap-px py-[5px] px-0">
                     <Row class="gap-1.5 items-center">
                       <Row class={() => "w-[7px] h-[7px] rounded" + ((h.ok) ? " bg-success" : " bg-error")} />
-                      <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{historyTitle(h)}</Text>
+                      <Text tooltip={historyTitle(h)} class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{historyTitle(h)}</Text>
                       <Show when={h.source === 'manual'}>
                         <Text class="text-[12px] text-accent-ink">手动</Text>
                       </Show>
@@ -855,26 +879,30 @@ export default function ComputerUse(props: any) {
                   )}
                 </For>
               </Column>
-              <Column class="gap-1">
+              </Show>
+              <Show when={!narrow() || state.bottomTab === '脚本'}>
+<Column class="gap-1">
+                <Show when={!narrow()}>
                 <Row role="button" focusable label="脚本（高级）" expanded={state.scriptOpen} onClick={toggleScript} class="gap-1.5 items-center cursor-pointer py-0.5 px-0">
                   <Text class="text-[13px] font-semibold text-fg">脚本（高级）</Text>
                   <Spacer />
                   <Text class="text-[12px] text-accent-ink">{state.scriptOpen ? '收起' : '展开'}</Text>
                 </Row>
-                <Show when={!state.scriptOpen}>
+                </Show>
+                <Show when={!narrow() && !state.scriptOpen}>
                   <Text class="text-[12px] text-tertiary">JSON 脚本与示例收进折叠区，不占主界面</Text>
                 </Show>
-                <Show when={state.scriptOpen}>
+                <Show when={narrow() || state.scriptOpen}>
                   <Column class="gap-1.5">
                   <TextInput disabled={state.scriptBusy} label="操作脚本 JSON" placeholder={'[{"method":"app.launch","params":{"path":"notepad.exe"}}]'} value={state.scriptInput} onChange={(v) => { state.scriptInput = v; state.confirmScript = false }} />
-                  <Row class="gap-1.5 items-center">
+                  <Row class="gap-1.5 items-center flex-wrap">
                     <PrimaryButton disabled={!state.statusLoaded || state.scriptBusy} onClick={askRunScript}>{state.scriptBusy ? '运行中…' : '运行脚本'}</PrimaryButton>
                     <Button disabled={state.scriptBusy} onClick={() => { fillScriptExample('launch') }}>示例：启动记事本</Button>
                     <Button disabled={state.scriptBusy} onClick={() => { fillScriptExample('shot') }}>示例：状态+截图</Button>
                   </Row>
                   <Show when={state.confirmScript}>
-                    <Row class="gap-2 items-center">
-                      <Text class="text-[12px] grow basis-0 min-w-0 text-error-text">{state.scriptSummary}</Text>
+                    <Row class="gap-2 items-center flex-wrap">
+                      <Text class="text-[12px] grow basis-[160px] min-w-0 text-error-text">{state.scriptSummary}</Text>
                       <Button disabled={state.scriptBusy} onClick={runScript}>确认运行</Button>
                       <Button disabled={state.scriptBusy} onClick={() => { state.confirmScript = false }}>取消</Button>
                     </Row>
@@ -891,7 +919,7 @@ export default function ComputerUse(props: any) {
                       <Text class="text-[12px] text-fg">{s.name || '未命名脚本'}</Text>
                       <Text class="text-[12px] text-tertiary">{s.at}</Text>
                     </Row>
-                    <Text class="text-[12px] truncate text-tertiary py-0 pr-0 pl-[13px]">{scriptText(s)}</Text>
+                    <Text tooltip={scriptText(s)} class="text-[12px] truncate text-tertiary py-0 pr-0 pl-[13px]">{scriptText(s)}</Text>
                     <Show when={!!s.error}>
                       <Text class="text-[12px] text-error-text py-0 pr-0 pl-[13px]">{s.error}</Text>
                     </Show>
@@ -901,282 +929,15 @@ export default function ComputerUse(props: any) {
                 </Column>
                 </Show>
               </Column>
+              </Show>
             </Column>
           </ScrollView>
         </Column>
       </Row>
-      </Show>
-      <Show when={state.layout !== '右栏'}>
-        <Column class="grow basis-0 min-h-0 gap-2 pt-2.5 px-3.5 pb-2">
-        <Row class="gap-1.5 items-center">
-          <For each={state.windows} key={(w) => w.hwnd}>
-            {(w) => (
-              <Row role="button" focusable label={windowTitle(w)} selected={isActiveWindow(w)} onClick={() => { focusWindow(w) }} class={() => "cursor-pointer py-[3px] px-[9px] rounded-md border" + ((isActiveWindow(w)) ? " border-accent" : " border-border") + ((isActiveWindow(w)) ? " bg-fill-selected" : " bg-panel") + " hover:bg-fill-hover"}><Text class={() => "text-[12px] truncate max-w-[150px]" + ((isActiveWindow(w)) ? " text-accent-ink" : " text-fg")}>{windowTitle(w)}</Text></Row>
-            )}
-          </For>
-          <Row role="button" focusable label="启动应用" onClick={toggleLaunch} class="cursor-pointer py-[3px] px-[9px] rounded-md border border-border bg-panel hover:bg-fill-hover"><Text class="text-[12px] text-tertiary">+ 启动应用</Text></Row>
-          <Spacer />
-          <Show when={state.takeover}>
-            <Text class="text-[12px] font-semibold text-warning-text">接管中</Text>
-          </Show>
-        </Row>
-        <Show when={state.launchOpen}>
-          <Row class="gap-1.5 items-center">
-          <TextInput disabled={state.launchBusy} label="应用名或路径" placeholder="应用名或路径，如 notepad.exe" value={state.launchPath} onChange={(v) => { state.launchPath = v }} onSubmit={launchApp} class="grow" />
-          <PrimaryButton disabled={!state.statusLoaded || state.launchBusy} onClick={launchApp}>{state.launchBusy ? '启动中…' : '启动'}</PrimaryButton>
-        </Row>
-        </Show>
-        <Show when={state.launchError !== ''}>
-          <Text class="text-[12px] text-error-text">{state.launchError}</Text>
-        </Show>
-        <Column class="grow basis-0 min-h-0 rounded-md border overflow-clip p-0 border-border bg-bg">
-          <Show when={state.preview !== ''}>
-            <Image src={state.preview} fit="contain" label="私有虚拟桌面实时预览" class="w-[100%] h-[100%]" />
-          </Show>
-          <Show when={state.preview === ''}>
-            <Column class="w-full h-full grow items-center justify-center gap-2 p-7">
-            <Icon name="eye" class="text-[24px] text-tertiary" />
-            <Text class="text-[13px] text-center leading-[1.5] text-muted">{previewPlaceholder()}</Text>
-            <Text class="text-[12px] text-center text-tertiary">画面来自私有桌面内应用窗口的合成，不会切走或截取你的真实屏幕。</Text>
-          </Column>
-          </Show>
-        </Column>
-        <Row class="gap-2 items-center py-1.5 px-2.5 rounded-md bg-solid">
-          <Row class={() => "w-[7px] h-[7px] rounded" + ((state.takeover) ? " bg-success" : " bg-warning")} />
-          <Text class="text-[12px] truncate grow basis-0 min-w-0 text-solid-text">{takeoverBarText()}</Text>
-          <Show when={state.mode === 'virtual'}>
-            <Button disabled={!state.statusLoaded || state.busyAction !== ''} onClick={toggleTakeover}>{state.busyAction === 'takeover' ? '切换中…' : (state.takeover ? '退出接管' : '手动接管')}</Button>
-          </Show>
-        </Row>
-        <Show when={state.padError !== ''}>
-          <Text class="text-[12px] text-error-text">{state.padError}</Text>
-        </Show>
-        <Show when={state.takeover}>
-          <Column class="gap-1.5 py-2 px-2.5 rounded-md border border-border bg-panel">
-          <Row class="gap-1.5 items-center">
-            <Text class="text-[12px] font-semibold text-fg">
-              指针 (
-              {state.padX}
-              , 
-              {state.padY}
-              )
-            </Text>
-            <Text class="text-[12px] text-tertiary">步长</Text>
-            <Segmented options="1,10,50,200" value={state.padStep} onChange={(v) => { state.padStep = v }} />
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(-1, 0) }}>左</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(1, 0) }}>右</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(0, -1) }}>上</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { padNudge(0, 1) }}>下</Button>
-            <Spacer />
-            <NumberInput value={state.padX} onChange={(v) => { state.padX = v }} class="w-[76px]" />
-            <NumberInput value={state.padY} onChange={(v) => { state.padY = v }} class="w-[76px]" />
-            <Button disabled={state.busyAction === 'pad'} onClick={padGo}>移动到</Button>
-          </Row>
-          <Row class="gap-1.5 items-center">
-            <PrimaryButton disabled={state.busyAction === 'pad'} onClick={() => { padClick('left', 1) }}>点击</PrimaryButton>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { padClick('left', 2) }}>双击</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { padClick('right', 1) }}>右键</Button>
-            <Show when={!state.dragging}>
-              <Button disabled={state.busyAction === 'pad'} onClick={padDown}>按下（拖拽）</Button>
-            </Show>
-            <Show when={state.dragging}>
-              <Button disabled={state.busyAction === 'pad'} onClick={padUp}>释放</Button>
-            </Show>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { padScroll(120) }}>滚轮上</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { padScroll(-120) }}>滚轮下</Button>
-            <Show when={state.dragging}>
-              <Text class="text-[12px] text-warning-text">已按下，移动指针后点「释放」</Text>
-            </Show>
-          </Row>
-          <Row class="gap-1.5 items-center">
-            <TextInput label="发送到活动窗口的文本" placeholder="输入文本，发送到活动窗口" disabled={state.busyAction === 'pad'} value={state.padText} onChange={(v) => { state.padText = v }} onSubmit={padSendText} class="grow" />
-            <Button disabled={state.busyAction === 'pad'} onClick={padSendText}>发送文本</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('enter') }}>Enter</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('tab') }}>Tab</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('backspace') }}>退格</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('delete') }}>Delete</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('esc') }}>Esc</Button>
-          </Row>
-          <Row class="gap-1.5 items-center">
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('left') }}>方向左</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('right') }}>方向右</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('up') }}>方向上</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('down') }}>方向下</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('home') }}>Home</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('end') }}>End</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('pageup') }}>PageUp</Button>
-            <Button disabled={state.busyAction === 'pad'} onClick={() => { pressKey('pagedown') }}>PageDown</Button>
-          </Row>
-          <Text class="text-[12px] text-tertiary">插件界面没有指针坐标与逐键键盘事件，预览画面不能直接点按；坐标为私有桌面物理像素。Ctrl+C 等组合键虚拟后端不支持。</Text>
-        </Column>
-        </Show>
-        <Tabs options="操作记录,应用与窗口,脚本" value={state.bottomTab} onChange={(v) => { state.bottomTab = v }} />
-        <Show when={state.bottomTab === '操作记录'}>
-          <ScrollView scrollKey="computer-use-history-narrow" class="h-[190px] min-h-0">
-          <Column class="gap-1 py-0.5 px-0">
-            <Row class="gap-1.5 items-center">
-              <TextInput label="搜索操作" placeholder="搜索操作…" value={state.historyQuery} onChange={(v) => { state.historyQuery = v }} class="grow" />
-              <Checkbox checked={state.onlyFailed} onChange={(v) => { state.onlyFailed = v }}>仅失败</Checkbox>
-              <Text class="text-[12px] text-tertiary">
-                {historyShownCount()}
-                 / 
-                {state.history.length}
-                 条
-              </Text>
-            </Row>
-            <Show when={state.loaded && state.history.length === 0}>
-              <Text class="text-[12px] text-tertiary py-1.5 px-0">还没有操作记录。可以让机器人调用 computer_* 工具，或手动接管操作。</Text>
-            </Show>
-            <For each={state.history} key={(h) => historyKey(h)}>
-              {(h) => (
-                <Column>
-              <Show when={historyMatches(h)}>
-                <Column class="gap-px py-[5px] px-0">
-                <Row class="gap-1.5 items-center">
-                  <Row class={() => "w-[7px] h-[7px] rounded" + ((h.ok) ? " bg-success" : " bg-error")} />
-                  <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{historyTitle(h)}</Text>
-                  <Show when={h.source === 'manual'}>
-                    <Text class="text-[12px] text-accent-ink">手动</Text>
-                  </Show>
-                  <Button onClick={() => { toggleExpand(h) }}>{isExpanded(h) ? '收起' : '展开'}</Button>
-                </Row>
-                <Text class={() => "text-[12px]" + ((h.ok) ? " text-tertiary" : " text-error-text") + " py-0 pr-0 pl-[13px]"}>
-                  {historyMeta(h)}
-                  {h.error ? ' · ' + h.error : ''}
-                </Text>
-                <Show when={isExpanded(h)}>
-                  <Column class="gap-[3px] pt-1 pr-0 pb-0.5 pl-[13px]">
-                  <Text class="text-[12px] text-muted">
-                    {h.method}
-                    {h.input ? ' ' + h.input : ''}
-                  </Text>
-                  <Row class="gap-1.5">
-                    <Button disabled={state.busyAction !== ''} onClick={() => { copyHistory(h) }}>复制这条记录</Button>
-                  </Row>
-                </Column>
-                </Show>
-                <Divider class="text-divider" />
-              </Column>
-              </Show>
-            </Column>
-              )}
-            </For>
-          </Column>
-        </ScrollView>
-        </Show>
-        <Show when={state.bottomTab === '应用与窗口'}>
-          <ScrollView scrollKey="computer-use-apps-narrow" class="h-[190px] min-h-0">
-          <Column class="gap-0.5 py-0.5 px-0">
-            <Show when={state.listError !== ''}>
-              <Text class="text-[12px] text-error-text">{state.listError}</Text>
-            </Show>
-            <Show when={!state.statusLoaded}>
-                  <Text class="text-[12px] text-tertiary py-1 px-0">正在读取应用与窗口…</Text>
-                </Show>
-                <Show when={state.statusLoaded && state.windows.length === 0 && state.apps.length === 0}>
-              <Text class="text-[12px] text-tertiary py-1 px-0">还没有应用。点「+ 启动应用」或让机器人启动。</Text>
-            </Show>
-            <For each={state.windows} key={(w) => w.hwnd}>
-              {(w) => (
-                <Column class="gap-0 py-[5px] px-0">
-              <Row class="gap-1.5 items-center">
-                <Row class="w-[7px] h-[7px] rounded bg-success" />
-                <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{windowTitle(w)}</Text>
-                <Show when={isActiveWindow(w)}>
-                  <Text class="text-[12px] text-accent-ink">活动窗口</Text>
-                </Show>
-                <Show when={!isActiveWindow(w)}>
-                  <Button disabled={state.busyAction !== ''} onClick={() => { focusWindow(w) }}>切换</Button>
-                </Show>
-                <Show when={state.confirmCloseHwnd !== w.hwnd}>
-                      <Button disabled={state.busyAction !== ''} onClick={() => { askCloseWindow(w) }}>关闭</Button>
-                    </Show>
-                    <Show when={state.confirmCloseHwnd === w.hwnd}>
-                      <Button disabled={state.busyAction !== ''} onClick={() => { closeWindow(w) }}>确认关闭</Button>
-                      <Button disabled={state.busyAction !== ''} onClick={disarmCloseWindow}>取消</Button>
-                    </Show>
-              </Row>
-              <Text class="text-[12px] text-tertiary py-0 pr-0 pl-[13px]">
-                {w.class}
-                 · 
-                {w.width}
-                ×
-                {w.height}
-              </Text>
-              <Divider class="text-divider" />
-            </Column>
-              )}
-            </For>
-            <For each={state.apps} key={(a) => a.pid}>
-              {(a) => (
-                <Column class="gap-0 py-[5px] px-0">
-              <Row class="gap-1.5 items-center">
-                <Row class={() => "w-[7px] h-[7px] rounded" + ((a.running) ? " bg-success" : " bg-tertiary")} />
-                <Text class="text-[12px] truncate grow basis-0 min-w-0 text-fg">{appName(a)}</Text>
-                <Show when={a.running}>
-                  <Button disabled={state.busyAction !== ''} onClick={() => { askStopApp(a) }}>停止</Button>
-                </Show>
-              </Row>
-              <Text class="text-[12px] text-tertiary py-0 pr-0 pl-[13px]">
-                {a.running ? '运行中' : '已退出'}
-                 · PID 
-                {a.pid}
-              </Text>
-              <Divider class="text-divider" />
-            </Column>
-              )}
-            </For>
-            <Row class="gap-1.5 items-center pt-1.5 px-0 pb-0">
-              <Button onClick={toggleLaunch}>启动应用</Button>
-              <Button disabled={!state.statusLoaded || state.busyAction !== ''} onClick={askReset}>重置桌面</Button>
-            </Row>
-          </Column>
-        </ScrollView>
-        </Show>
-        <Show when={state.bottomTab === '脚本'}>
-          <ScrollView scrollKey="computer-use-script-narrow" class="h-[190px] min-h-0">
-          <Column class="gap-1.5 py-0.5 px-0">
-            <TextInput disabled={state.scriptBusy} label="操作脚本 JSON" placeholder={'[{"method":"app.launch","params":{"path":"notepad.exe"}}]'} value={state.scriptInput} onChange={(v) => { state.scriptInput = v; state.confirmScript = false }} />
-            <Row class="gap-1.5 items-center">
-              <PrimaryButton disabled={!state.statusLoaded || state.scriptBusy} onClick={askRunScript}>{state.scriptBusy ? '运行中…' : '运行脚本'}</PrimaryButton>
-              <Button disabled={state.scriptBusy} onClick={() => { fillScriptExample('launch') }}>示例：启动记事本</Button>
-              <Button disabled={state.scriptBusy} onClick={() => { fillScriptExample('shot') }}>示例：状态+截图</Button>
-            </Row>
-            <Show when={state.confirmScript}>
-                    <Row class="gap-2 items-center">
-                      <Text class="text-[12px] grow basis-0 min-w-0 text-error-text">{state.scriptSummary}</Text>
-                      <Button disabled={state.scriptBusy} onClick={runScript}>确认运行</Button>
-                      <Button disabled={state.scriptBusy} onClick={() => { state.confirmScript = false }}>取消</Button>
-                    </Row>
-                  </Show>
-                  <Show when={state.scriptError !== ''}>
-              <Text class="text-[12px] text-error-text">{state.scriptError}</Text>
-            </Show>
-            <Text class="text-[12px] text-tertiary">method 写端点名（mouse.click），不要写 computer_ 工具名；运行前会校验 JSON 与方法名。</Text>
-            <For each={state.scripts} key={(s) => s.at + s.name}>
-              {(s) => (
-                <Column class="gap-px py-1 px-0">
-              <Row class="gap-1.5 items-center">
-                <Row class={() => "w-[7px] h-[7px] rounded" + ((s.ok) ? " bg-success" : " bg-error")} />
-                <Text class="text-[12px] text-fg">{s.name || '未命名脚本'}</Text>
-                <Text class="text-[12px] text-tertiary">{s.at}</Text>
-              </Row>
-              <Text class="text-[12px] truncate text-tertiary py-0 pr-0 pl-[13px]">{scriptText(s)}</Text>
-              <Show when={!!s.error}>
-                <Text class="text-[12px] text-error-text py-0 pr-0 pl-[13px]">{s.error}</Text>
-              </Show>
-            </Column>
-              )}
-            </For>
-          </Column>
-        </ScrollView>
-        </Show>
-      </Column>
-      </Show>
-      <Row class="gap-2 items-center pt-1.5 px-3.5 pb-2.5">
-        <Text class="text-[12px] truncate grow basis-0 min-w-0 text-tertiary">{footerText()}</Text>
+<Row class="gap-2 items-center flex-wrap pt-1.5 px-3.5 pb-2.5">
+        <Text tooltip={footerText()} class="text-[12px] truncate grow basis-[200px] min-w-0 text-tertiary">{footerText()}</Text>
         <Show when={noticeText() !== ''}>
-          <Text class="text-[12px] truncate max-w-[420px] text-error-text">{noticeText()}</Text>
+          <Text tooltip={noticeText()} class="text-[12px] truncate max-w-[420px] text-error-text">{noticeText()}</Text>
         </Show>
       </Row>
       <AlertDialog title={state.confirmTitle} message={state.confirmMessage} buttons={'取消,' + state.confirmVerb} open={state.confirmOpen} onChange={(v) => { state.confirmOpen = v }} onAction={confirmAction} />
