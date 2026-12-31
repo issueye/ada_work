@@ -119,6 +119,7 @@ func (u *UI) openPluginDetail(id string) {
 	u.pluginListQuery = ""
 	u.pluginTrayFocus = id
 	u.pluginListReveal = id
+	u.pluginListRevealFrames = 0
 }
 
 // closePluginList 返回来源会话(与其它整页同一口径)。

@@ -5,10 +5,12 @@ package ui
 // 指令钮/发送提示/发送·停止·排队三态)与托管任务只读条。
 //
 // 草稿真相仍在宿主 App.Draft:retained 草稿信号只承接编辑器,
-// 打字经 OnChange 写回宿主并失效下一帧快照;外部改草稿(发送
-// 清空、切会话装载)经 Watch 同步进信号,自己写回的值不回灌,
-// 免得光标与撤销历史被自己打断。IME 组合期 mygo 不把键交给
-// OnTextKey,Enter 发送判定与旧 旧版逐字一致。
+// 打字经 OnChange 写回宿主并只推 composer 桥快照(批1:
+// 路由 chip/发送键/提示都在本桥内,不触发全窗帧折算);
+// 外部改草稿(发送清空、切会话装载)经 Watch 同步进信号,
+// 自己写回的值不回灌,免得光标与撤销历史被自己打断。
+// IME 组合期 mygo 不把键交给 OnTextKey,Enter 发送判定与
+// 旧 旧版逐字一致。
 
 import (
 	"strconv"
@@ -431,7 +433,10 @@ func (br *composerBridge) composerCardRetained(u *UI,
 					if v != br.written {
 						br.written = v
 						u.App.Draft = v
-						br.inv()
+						// 只更新 composer 桥(批1):草稿影响的
+						// 路由 chip/提示/发送键都在本桥快照与
+						// 草稿信号内,打字不失效全窗帧。
+						br.Push(u.composerSnapshotOf(), br.Tk.Peek())
 					}
 				}).
 				OnPaste(func(text string) bool {

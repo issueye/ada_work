@@ -74,6 +74,16 @@ type UI struct {
 	sidebarOpenSignal *ui.Signal[bool]
 	// hostCtx 是最近一帧的宿主上下文(retained 动作回调请求帧)。
 	hostCtx *hostui.Context
+	// frameFoldActive/frameViews* 是帧内折算去重(批1):
+	// frame() 期间当前会话子代理投影只折算一次,头部徽标/
+	// 浮卡/会话面板共用;帧结束即失效,不跨帧拿旧投影。
+	frameFoldActive bool
+	frameViewsSet   bool
+	frameViewsSess  *app.Session
+	frameViews      []SubagentView
+	// taskCountScratch 是侧栏任务徽标计数的复用合并表
+	// (批1:只数不建行,表跨帧复用免每帧分配)。
+	taskCountScratch map[string]bool
 	// routeSignal/slotIDsSignal/winWidthSignal
 	// 是帧同步信号,retained 布局绑定(见 root_build.go)。
 	routeSignal    *ui.Signal[string]
@@ -461,10 +471,13 @@ type UI struct {
 	pluginLevelFilter pluginLevelFilter
 	// pluginListQuery 是插件列表名称/id/说明搜索词;
 	// pluginListReveal 是跳详情待滚动揭示的行 id(揭示后清)。
-	pluginListQuery     string
-	pluginListReveal    string
-	pluginLevelCache    map[string]pluginLevel
-	pluginLevelCacheKey string
+	pluginListQuery  string
+	pluginListReveal string
+	// pluginListRevealFrames 是揭示重试计数(批1 上限
+	// revealRetryLimit,目标行不存在时放弃不无限排帧)。
+	pluginListRevealFrames int
+	pluginLevelCache       map[string]pluginLevel
+	pluginLevelCacheKey    string
 	// pluginMisplacedCache 是误放落点诊断缓存(见 plugin_misplaced.go),
 	// 与等级扫描同口径失效,避免每帧读盘。
 	pluginMisplacedCache    []adaplugin.Misplaced
@@ -653,6 +666,12 @@ func (u *UI) SetPlugins(h *plugins.Host) {
 // 槽位/抽屉信号;retained 布局见 root_build.go 的 build。
 func (u *UI) frame(c *hostui.Context) {
 	u.hostCtx = c
+	// 帧内折算去重窗口(批1):本帧当前会话投影只算一次。
+	u.frameFoldActive = true
+	u.frameViewsSet = false
+	u.frameViewsSess = nil
+	u.frameViews = nil
+	defer func() { u.frameFoldActive = false }()
 	u.applyTheme(c)
 	tk := theme.TokensOf(c.Beta())
 	u.syncFrameSignals(tk)

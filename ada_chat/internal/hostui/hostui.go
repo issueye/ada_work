@@ -6,6 +6,7 @@
 package hostui
 
 import (
+	"sync/atomic"
 	"time"
 
 	// mygo 的 DecodeBitmap 只认 PNG/JPEG/GIF;导入 x/image 解码器
@@ -37,9 +38,13 @@ type Context struct {
 	// spinnerActive:本帧有 Spinner(FramePending 持续请求帧)。
 	spinnerActive bool
 	frameCount    int
-	rootEl        ui.Element
-	rootBg        *ui.Signal[s.Color]
-	hasRootBg     bool
+	// framePending 标记已有一帧请求在途(批1 合并):同帧
+	// 多次 Invalidate 只排一帧,帧真正跑之前先清标记,
+	// 帧内再请求照常排下一帧,不丢失效。
+	framePending atomic.Bool
+	rootEl       ui.Element
+	rootBg       *ui.Signal[s.Color]
+	hasRootBg    bool
 
 	themeDark bool
 	themeSet  bool
@@ -124,15 +129,31 @@ func (c *Context) runFrame() {
 }
 
 // Invalidate 请求下一帧(任意 goroutine 可调:经 beta Post 回主线程)。
+// 同帧多次调用合并为一帧(批1:208 处调用点一帧内连发不再
+// 逐个跑全帧折算)。
 func (c *Context) Invalidate() {
 	if c == nil {
 		return
 	}
-	if c.beta != nil {
-		c.beta.Post(func() { c.bump() })
+	c.requestFrame()
+}
+
+// requestFrame 排一帧:已有帧在途直接返回(合并);无窗口
+// (beta 未挂载)时同步 bump 同旧口径。
+func (c *Context) requestFrame() {
+	if !c.framePending.CompareAndSwap(false, true) {
 		return
 	}
-	c.bump()
+	if c.beta == nil {
+		c.framePending.Store(false)
+		c.bump()
+		return
+	}
+	c.beta.Post(func() {
+		// 先清标记再跑帧:帧内 Invalidate 能排下一帧。
+		c.framePending.Store(false)
+		c.bump()
+	})
 }
 
 func (c *Context) bump() {
@@ -140,13 +161,10 @@ func (c *Context) bump() {
 }
 
 // bumpPosted 把重跑帧推迟到当前事件分发结束:按键处理中途同步
-// 改信号会打断 beta 的文本编辑/焦点。
+// 改信号会打断 beta 的文本编辑/焦点。requestFrame 本就经
+// Post 排帧,同口径且带合并。
 func (c *Context) bumpPosted() {
-	if c.beta != nil {
-		c.beta.Post(func() { c.bump() })
-		return
-	}
-	c.bump()
+	c.requestFrame()
 }
 
 // Beta 返回底层 beta Context(主题令牌 TokensOf 等需要)。
@@ -261,10 +279,11 @@ func (c *Context) OnShortcut(mods ui.Modifiers, key ui.Key, fn func()) {
 	}
 }
 
-// After 安排 d 后的一帧(动画/延迟关闭用)。
+// After 安排 d 后的一帧(动画/延迟关闭用)。到期时经
+// requestFrame 合并:与已在途帧同批只跑一帧。
 func (c *Context) After(d time.Duration) {
 	if c.beta != nil {
-		c.beta.After(d, func() { c.bump() })
+		c.beta.After(d, func() { c.requestFrame() })
 		return
 	}
 	time.AfterFunc(d, func() { c.Invalidate() })

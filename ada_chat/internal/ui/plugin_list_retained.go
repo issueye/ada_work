@@ -106,12 +106,18 @@ func (u *UI) pluginListPageView(c *hostui.Context) {
 		br.query.Set(u.pluginListQuery)
 	}
 	// 跳详情滚动揭示:行元素已构建时 Reveal 到可视区(等一帧
-	// 布局;元素未就绪时保留待揭示,下一帧再试)。
+	// 布局;元素未就绪时保留待揭示,下一帧再试)。目标行
+	// 始终不存在时重试有上限(批1),超限放弃不无限排帧。
 	if u.pluginListReveal != "" {
 		if el, ok := br.rowEls[u.pluginListReveal]; ok {
 			el.Reveal(ui.Rect{X: 0, Y: 0, W: 1, H: 1})
 			u.pluginListReveal = ""
+			u.pluginListRevealFrames = 0
+		} else if u.pluginListRevealFrames >= revealRetryLimit {
+			u.pluginListReveal = ""
+			u.pluginListRevealFrames = 0
 		} else {
+			u.pluginListRevealFrames++
 			c.After(16 * time.Millisecond)
 		}
 	}

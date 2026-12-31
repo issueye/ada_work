@@ -113,7 +113,7 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 	}
 	sess := u.App.Current()
 	if sess != nil {
-		if views := subagentViewsOf(sess, c.Now()); len(views) > 0 {
+		if views := u.currentSubagentViews(sess, c.Now()); len(views) > 0 {
 			v := views[0]
 			snap.TaskSessionID, snap.TaskTurnID, snap.TaskCallID =
 				v.SessionID, v.TurnID, v.CallID

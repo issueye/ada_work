@@ -75,3 +75,31 @@ func TestHostToastQueue(t *testing.T) {
 		t.Fatalf("过期后 toast %d 条, want 0", got)
 	}
 }
+
+// Invalidate 合并(批1):同批连发只排一帧,不逐个跑全帧;
+// 合并后再次 Invalidate 仍能排帧,不丢失效。
+func TestInvalidateCoalesces(t *testing.T) {
+	frames := 0
+	tt := NewTester(Root{
+		Frame: func(c *Context) { frames++ },
+		Build: func(c *Context) { ui.Text("x") },
+	}, 400, 300)
+	tt.Frame()
+	base := frames
+	for range 10 {
+		tt.Context().Invalidate()
+	}
+	tt.Frame()
+	tt.Frame()
+	// tt.Frame 自带 bump 两帧 + 合并后的一帧,至多 3;
+	// 未合并时 10 次 Invalidate 会逐个跑帧。
+	if delta := frames - base; delta > 3 {
+		t.Fatalf("10 次 Invalidate 应合并,实际跑了 %d 帧", delta)
+	}
+	base = frames
+	tt.Context().Invalidate()
+	tt.Frame()
+	if frames <= base {
+		t.Fatal("合并后再次 Invalidate 应仍能排帧")
+	}
+}

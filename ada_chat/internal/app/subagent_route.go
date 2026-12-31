@@ -89,6 +89,34 @@ type routeSubagent struct {
 	active  bool
 }
 
+// hasReachableSubagent 廉价预检会话里有没有可达(活跃)
+// 子代理:与 routeSubagentsOf 的 reachable 同口径,但只
+// 对 running 卡解码 details 判 async,其余卡零解码。
+func (a *App) hasReachableSubagent(s *Session) bool {
+	for _, m := range s.Messages {
+		if m == nil {
+			continue
+		}
+		for _, c := range m.Tools {
+			if c == nil || c.State != ToolRunning ||
+				!strings.EqualFold(c.Name, "subagent") {
+				continue
+			}
+			if !c.LiveSubagent && !m.Streaming {
+				d, ok := subagentDetailsOf(c)
+				if !ok || !d.Subagent.Async {
+					continue
+				}
+			}
+			if a.steerUnreachable(s.ID, m.ID, c.ID) {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) routeSubagentsOf(s *Session) []routeSubagent {
 	var out []routeSubagent
 	seen := map[string]int{}
@@ -114,12 +142,22 @@ func (a *App) routeSubagentsOf(s *Session) []routeSubagent {
 			reachable := c.State == ToolRunning &&
 				(c.LiveSubagent || d.Subagent.Async || m.Streaming) &&
 				!a.steerUnreachable(s.ID, m.ID, c.ID)
+			// childID/title 与 subagentChildID/subagentLabel
+			// 同口径,但复用上面已解码的 d/args,不再对同一
+			// 张卡重复 Unmarshal(批1)。
+			title := "子任务"
+			if desc := strings.TrimSpace(args.Description); desc != "" {
+				title = Clip(desc, 80)
+			} else if ag := strings.TrimSpace(args.Agent); ag != "" {
+				title = ag + " 子任务"
+			}
 			r := routeSubagent{
-				turn: m.ID, toolID: c.ID, childID: subagentChildID(c),
-				taskID: firstNonEmptyStr(d.Subagent.TaskID, args.TaskID),
-				title:  subagentLabel(c),
-				agent:  firstNonEmptyStr(d.Subagent.Agent, args.Agent),
-				active: reachable,
+				turn: m.ID, toolID: c.ID,
+				childID: strings.TrimSpace(d.Subagent.ChildSessionID),
+				taskID:  firstNonEmptyStr(d.Subagent.TaskID, args.TaskID),
+				title:   title,
+				agent:   firstNonEmptyStr(d.Subagent.Agent, args.Agent),
+				active:  reachable,
 			}
 			key := r.childID
 			if key == "" {
@@ -186,6 +224,14 @@ func (a *App) routeForText(s *Session, draft string) (RouteDecision, bool) {
 			a.steerUnreachable(s.ID, a.routeOverride.Turn, a.routeOverride.ToolID)) {
 		return *a.routeOverride, true
 	}
+	busy := s.Running()
+	if !busy && !a.hasReachableSubagent(s) {
+		// 空闲且无可达子代理:不介入。先廉价预检再决定
+		// 是否全量折算子代理摘要(批1:草稿非空时每帧/
+		// 每键都走这里,长历史下全量解码 details 是卡顿源;
+		// 预检只对 running 卡解码判 async)。
+		return RouteDecision{}, false
+	}
 	subs := a.routeSubagentsOf(s)
 	var active, done []routeSubagent
 	for _, r := range subs {
@@ -195,7 +241,6 @@ func (a *App) routeForText(s *Session, draft string) (RouteDecision, bool) {
 			done = append(done, r)
 		}
 	}
-	busy := s.Running()
 	if !busy && len(active) == 0 {
 		return RouteDecision{}, false
 	}

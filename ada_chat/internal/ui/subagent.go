@@ -105,11 +105,9 @@ func (u *UI) subagentCardByChild(childID string) (*app.Session, *app.Message, *a
 				if c == nil || !strings.EqualFold(c.Name, "subagent") {
 					continue
 				}
-				d, _ := decodeSubagentDetails(c.Details)
-				var args subagentArgs
-				_ = json.Unmarshal([]byte(c.Args), &args)
-				if d.Subagent.ChildSessionID == childID ||
-					args.ChildSessionID == childID {
+				dec := decodeSubagentCard(c)
+				if dec.details.Subagent.ChildSessionID == childID ||
+					dec.args.ChildSessionID == childID {
 					fs, fm, fc = s, m, c
 				}
 			}

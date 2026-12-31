@@ -227,7 +227,7 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 		// 主轮已完成但异步子代理还在跑:子任务段步数/工具/
 		// 用时同样要实时拾取,不能只认主轮 Streaming。
 		if active, _, _ := subagentCounts(
-			subagentViewsOf(sess, time.Now())); active > 0 {
+			u.currentSubagentViews(sess, time.Now())); active > 0 {
 			live = true
 		}
 	}

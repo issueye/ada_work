@@ -282,11 +282,41 @@ func groupTaskRows(rows []taskRow, filter int, now time.Time) []taskGroup {
 }
 
 // taskRunningCount 是侧栏「任务」徽标口径:排队+运行中
-// 的子代理任务数(跨机器人)。
+// 的子代理任务数(跨机器人)。与 collectTaskRows 同合并
+// 口径(跨会话按 Key 合并、最新卡定状态),但只数不建行:
+// 不拼行文案、不排序、不查机器人名;卡解码走按卡缓存
+// (批1),每帧只剩指针遍历与状态判定。
 func (u *UI) taskRunningCount(now time.Time) int {
+	if u.taskCountScratch == nil {
+		u.taskCountScratch = map[string]bool{}
+	}
+	latest := u.taskCountScratch
+	clear(latest)
+	for _, sess := range u.App.Sessions {
+		if sess == nil {
+			continue
+		}
+		for _, msg := range sess.Messages {
+			if msg == nil {
+				continue
+			}
+			for _, call := range msg.Tools {
+				if call == nil ||
+					!strings.EqualFold(call.Name, "subagent") {
+					continue
+				}
+				dec := decodeSubagentCard(call)
+				status := subagentStatusOf(msg, call,
+					dec.details, dec.hasDetails)
+				latest[subagentKeyOf(dec, msg.ID, call.ID)] =
+					status == SubagentQueued ||
+						status == SubagentRunning
+			}
+		}
+	}
 	n := 0
-	for _, row := range u.collectTaskRows(now) {
-		if row.Active {
+	for _, active := range latest {
+		if active {
 			n++
 		}
 	}

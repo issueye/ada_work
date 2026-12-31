@@ -212,7 +212,7 @@ func (u *UI) prepareSessionPanels(c *hostui.Context, tk *theme.Tokens) {
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasWorkbench = u.App.HasTaskWorkbench(sess.BotID, sess.ID)
-		active, _, _ := subagentCounts(subagentViewsOf(sess, time.Now()))
+		active, _, _ := subagentCounts(u.currentSubagentViews(sess, time.Now()))
 		snap.Run.ActiveSubs = active
 		if u.outputsUp || u.turnDetailUp {
 			// 轮次详情标题上下文(机器人 · 第 N 轮)与产出
@@ -326,7 +326,7 @@ func (u *UI) capsDialog(c *hostui.Context) {
 func (u *UI) taskHeaderAction(sess *app.Session,
 	now time.Time) headerActionSnap {
 	act := headerActionSnap{Key: "tasks", Label: "任务"}
-	active, _, _ := subagentCounts(subagentViewsOf(sess, now))
+	active, _, _ := subagentCounts(u.currentSubagentViews(sess, now))
 	if active > 0 {
 		act.Badge = strconv.Itoa(active)
 		act.BadgeTone = 0

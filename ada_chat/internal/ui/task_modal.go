@@ -35,6 +35,12 @@ import (
 	"ada_chat/internal/ui/rkit"
 )
 
+// revealRetryLimit 是滚动揭示待定位行的重试上限(批1):
+// 16ms 一帧重试约半秒,目标行仍不存在就放弃——行被筛选
+// 排除/数据已变时无限排帧等于 62.5 全帧/秒假死。任务
+// 弹窗与插件列表共用。
+const revealRetryLimit = 30
+
 // taskModalGeometry 折算弹窗几何:宽窗 1120×760(窗内
 // 留 28 边距),窄窗 ≤760 全屏化。
 func taskModalGeometry(winW, winH float32) (w, h float32, narrow bool) {
@@ -196,14 +202,20 @@ func (u *UI) taskModalDialog(c *hostui.Context) {
 			u.taskModalTickAt = time.Time{}
 		}
 		// 待定位过程行:筛选/切换子代理后行重建,等一帧
-		// 布局后再揭示,不在未布局元素上 Reveal。
+		// 布局后再揭示,不在未布局元素上 Reveal。目标行
+		// 始终不存在(筛选/数据变化)时重试有上限(批1):
+		// 超限放弃,不再以 16ms 节拍无限排全帧假死。
 		if u.taskModalPendingProc >= 0 {
-			if el, ok := br.rowEls[u.taskModalPendingProc]; ok &&
-				u.taskModalPendingFrames > 0 {
+			el, ok := br.rowEls[u.taskModalPendingProc]
+			switch {
+			case ok && u.taskModalPendingFrames > 0:
 				el.Reveal(ui.Rect{X: 0, Y: 0, W: 1, H: 1})
 				u.taskModalPendingProc = -1
 				u.taskModalPendingFrames = 0
-			} else {
+			case u.taskModalPendingFrames >= revealRetryLimit:
+				u.taskModalPendingProc = -1
+				u.taskModalPendingFrames = 0
+			default:
 				u.taskModalPendingFrames++
 				c.After(16 * time.Millisecond)
 			}
@@ -211,6 +223,7 @@ func (u *UI) taskModalDialog(c *hostui.Context) {
 	} else {
 		u.taskModalTickAt = time.Time{}
 		u.taskModalPendingProc = -1
+		u.taskModalPendingFrames = 0
 	}
 	title := "任务详情"
 	if snap := br.Snap.Peek(); snap != nil && snap.Title != "" {
@@ -269,11 +282,9 @@ func (u *UI) taskModalSnapshotOf(now time.Time, narrow bool) *taskModalSnapshot 
 		// 坐标命中但子会话对不上(同 call id 跨轮/跨会话
 		// 撞号、信封坐标错位):这张卡不是所点任务的,
 		// 按子会话 id 回查真卡,不拿别人的过程冒充。
-		d, _ := decodeSubagentDetails(call.Details)
-		var args subagentArgs
-		_ = json.Unmarshal([]byte(call.Args), &args)
-		if firstNonEmpty(d.Subagent.ChildSessionID,
-			args.ChildSessionID) != u.taskModalChildID {
+		dec := decodeSubagentCard(call)
+		if firstNonEmpty(dec.details.Subagent.ChildSessionID,
+			dec.args.ChildSessionID) != u.taskModalChildID {
 			sess, msg, call = nil, nil, nil
 		}
 	}
@@ -293,8 +304,7 @@ func (u *UI) taskModalSnapshotOf(now time.Time, narrow bool) *taskModalSnapshot 
 		v = subagentViewOf(sess.ID, msg, call, now)
 		v.ParentRunning = sess.Running()
 		v.SteerNote = u.App.SubagentSteerNote(sess.ID, v.CallID)
-		d, _ := decodeSubagentDetails(call.Details)
-		entries = d.Subagent.Transcript
+		entries = decodeSubagentCard(call).details.Subagent.Transcript
 		snap.SessionID = sess.ID
 	} else {
 		snap.Missing = true
@@ -535,8 +545,7 @@ func (u *UI) locateTaskStep(g *taskSubGroup, step taskStepSnap, stepIndex int) {
 		_, _, call := u.subagentCardAt(g.SessionID, g.TurnID, g.CallID)
 		var entries []subagentTranscript
 		if call != nil {
-			d, _ := decodeSubagentDetails(call.Details)
-			entries = d.Subagent.Transcript
+			entries = decodeSubagentCard(call).details.Subagent.Transcript
 		}
 		process := subagentProcessEvents(entries, nil)
 		u.taskModalSelProc = taskStepProcIdx(process, stepIndex, len(g.Steps))

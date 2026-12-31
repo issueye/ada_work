@@ -273,8 +273,27 @@ type subagentArgs struct {
 	BriefRefs      []string `json:"briefRefs"`
 }
 
+// decodeSubagentArgs 解析派发参数身份字段;失败返回零值。
+func decodeSubagentArgs(raw string) subagentArgs {
+	var args subagentArgs
+	_ = json.Unmarshal([]byte(raw), &args)
+	return args
+}
+
+// subagentKeyOf 折算合并身份:有子会话 id 用它(续派同一
+// 子会话跨轮合并),否则用轮次/卡片坐标。投影与徽标计数
+// 共用,不各写一份漂移。
+func subagentKeyOf(dec *subagentCardDecode, turnID int, callID string) string {
+	if child := firstNonEmpty(dec.details.Subagent.ChildSessionID,
+		dec.args.ChildSessionID); child != "" {
+		return "child:" + child
+	}
+	return fmt.Sprintf("call:%d/%s", turnID, callID)
+}
+
 // subagentViewOf 从一张 subagent 工具卡折算投影。msg 是父
-// 轮次(判中断残留与父轮运行),now 折算运行中用时。
+// 轮次(判中断残留与父轮运行),now 折算运行中用时。解码
+// 走按卡缓存(批1),本函数只做字段拼装与时变折算。
 func subagentViewOf(sessionID int, msg *app.Message, call *app.ToolCall, now time.Time) SubagentView {
 	v := SubagentView{SessionID: sessionID}
 	if msg != nil {
@@ -286,18 +305,20 @@ func subagentViewOf(sessionID int, msg *app.Message, call *app.ToolCall, now tim
 		return v
 	}
 	v.CallID = call.ID
-	var args subagentArgs
-	_ = json.Unmarshal([]byte(call.Args), &args)
-	d, hasDetails := decodeSubagentDetails(call.Details)
+	dec := decodeSubagentCard(call)
+	args, d, hasDetails := dec.args, dec.details, dec.hasDetails
 	sub := d.Subagent
 	v.Agent = firstNonEmpty(sub.Agent, args.Agent)
 	v.Description = firstNonEmpty(sub.Description, args.Description)
 	v.ChildSessionID = firstNonEmpty(sub.ChildSessionID, args.ChildSessionID)
 	v.TaskID = firstNonEmpty(sub.TaskID, args.TaskID)
-	v.BriefRefs = sub.BriefRefs
-	if len(v.BriefRefs) == 0 {
-		v.BriefRefs = args.BriefRefs
+	// 小切片拷贝:缓存条目只读,投影消费方 append 不得
+	// 写进缓存底层数组。
+	refs := sub.BriefRefs
+	if len(refs) == 0 {
+		refs = args.BriefRefs
 	}
+	v.BriefRefs = append([]string(nil), refs...)
 	v.Model = sub.Model
 	v.Steps = sub.Steps
 	v.ToolCalls = sub.ToolCalls
@@ -309,24 +330,25 @@ func subagentViewOf(sessionID int, msg *app.Message, call *app.ToolCall, now tim
 	v.StartedAt = sub.StartedAt
 	v.EndedAt = sub.EndedAt
 	v.Error = strings.TrimSpace(sub.Error)
-	v.PlanSteps = sub.PlanSteps
-	if len(v.PlanSteps) == 0 {
-		v.PlanSteps = planStepsFromTranscript(sub.Transcript)
+	plan := sub.PlanSteps
+	if len(plan) == 0 {
+		plan = dec.planFallback
 	}
+	v.PlanSteps = append([]SubagentPlanStep(nil), plan...)
 	v.CanView = hasDetails && (sub.ChildSessionID != "" || len(sub.Transcript) > 0)
-	if v.ChildSessionID != "" {
-		v.Key = "child:" + v.ChildSessionID
-	} else {
-		v.Key = fmt.Sprintf("call:%d/%s", v.TurnID, v.CallID)
-	}
+	v.Key = subagentKeyOf(dec, v.TurnID, v.CallID)
 	v.Status = subagentStatusOf(msg, call, d, hasDetails)
 	v.Async = d.Subagent.Async
 	v.CanSteer = v.Active()
 	if v.Active() {
-		v.Activity = subagentActivity(v.Status, sub.Transcript)
+		if v.Status == SubagentQueued {
+			v.Activity = "排队等待执行"
+		} else {
+			v.Activity = dec.activity
+		}
 	} else {
-		v.Conclusion = subagentConclusion(call, d)
-		v.ConclusionFirst = firstSentence(v.Conclusion)
+		v.Conclusion = dec.conclusion
+		v.ConclusionFirst = dec.conclusionFirst
 		v.CanSend = v.ChildSessionID != ""
 	}
 	if !v.StartedAt.IsZero() {
@@ -611,6 +633,21 @@ func subagentViewsOf(sess *app.Session, now time.Time) []SubagentView {
 		done[i], done[j] = done[j], done[i]
 	}
 	return append(active, done...)
+}
+
+// currentSubagentViews 是当前会话投影的帧内去重入口
+// (批1):头部徽标/浮卡/会话面板/轮次详情同一帧各算一份
+// 全会话投影,帧内只折算一次共用;帧外(测试直调)不缓存,
+// 每次现算不拿旧投影冒充现状。
+func (u *UI) currentSubagentViews(sess *app.Session, now time.Time) []SubagentView {
+	if u.frameFoldActive && u.frameViewsSet && u.frameViewsSess == sess {
+		return u.frameViews
+	}
+	views := subagentViewsOf(sess, now)
+	if u.frameFoldActive {
+		u.frameViewsSess, u.frameViews, u.frameViewsSet = sess, views, true
+	}
+	return views
 }
 
 // subagentCounts 是头部/面板计数口径:active=排队+运行,
