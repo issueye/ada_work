@@ -306,7 +306,7 @@ func (br *skillAuditBridge) report(u *UI) {
 		return snap != nil && len(snap.Findings) > 0
 	}, func() { br.sectionHead("发现") })
 	ui.Column().Style(s.Gap(spaceMD), s.Width(s.Fill)).Children(func() {
-		ui.For(func() []skillFindingItem {
+		pagedFor(tk, 100, func() []skillFindingItem {
 			if snap := br.Snap.Get(); snap != nil {
 				return snap.Findings
 			}

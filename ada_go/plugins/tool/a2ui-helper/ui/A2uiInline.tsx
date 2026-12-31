@@ -1,10 +1,12 @@
-import { Button, Canvas, Checkbox, Column, Divider, For, Icon, Image, NumberInput, PrimaryButton, ProgressBar, Row, ScrollView, Show, Tabs, Text, TextInput, createPath, onMount, reactive, toast } from "mygo/ui"
+import { Button, Canvas, Checkbox, Column, Divider, Dynamic, For, Icon, Image, NumberInput, PrimaryButton, ProgressBar, Row, ScrollView, Show, Tabs, Text, TextInput, createPath, onMount, reactive, toast } from "mygo/ui"
 import { host } from "mygo/go"
 
 // A2uiInline 是 A2UI v1.0 的主对话内联渲染器:直接嵌在该轮助手消息的对话流里,
 // 不用 Modal 弹窗、不订阅全局弹窗事件。宿主按 surface.id 挂载本组件并传入
 // props.surface(A2UIPending 形状),用户动作经 host.a2ui.action 回送给
 // 正在阻塞的 a2ui_render 工具调用,结果仍走原工具结果回模型。
+// 细粒度绑定(批5):reactive per-key 信号+每组件 Dynamic 段+
+// setPath 原地写,倒计时/每键输入只重建相关段,图表不被牵连。
 export default function A2uiInline(props: any) {
   const initial = (props && props.surface) || {}
   const initialComps = typeof initial.components === 'string'
@@ -17,7 +19,7 @@ export default function A2uiInline(props: any) {
     id: initial.id || '', title: initial.title || initial.surfaceId || '界面',
     components: Array.isArray(initialComps) ? initialComps : [] as any[],
     model: initialModel && typeof initialModel === 'object' ? initialModel : {} as any,
-    tick: 0, busy: false, error: '', hint: '', done: '', doneLabel: '',
+    busy: false, error: '', hint: '', done: '', doneLabel: '',
     showErrors: false, tabSel: {} as any,
   })
   let deadlineAt = 0
@@ -48,20 +50,41 @@ export default function A2uiInline(props: any) {
     }
     return cur
   }
+  // setPath 两向绑定写回(批5 细粒度):原地写 reactive 代理,
+  // 只 bump 叶子键信号——每键输入只重建读该路径的组件段,
+  // 不再整模深拷贝+整树重建。中间层缺失时建对象(写中间键
+  // 通知读中间层的段);穿过数组时复制数组整体回写父键
+  // (数组不进 reactive 代理,父键 bump 通知模板段)。
   function setPath(path: string, value: any) {
     // 两向绑定只写绝对路径;相对路径(模板项)写回数组项需定位下标,
     // MVP 明示不支持:模板内输入请绑绝对路径。
     if (path.charAt(0) !== '/') { toast('模板内相对路径不支持两向绑定，请绑绝对路径'); return }
     const parts = path.split('/').filter((s) => s !== '')
-    const next = JSON.parse(JSON.stringify(state.model || {}))
-    let cur = next
-    for (let i = 0; i < parts.length - 1; i++) {
-      if (cur[parts[i]] === null || typeof cur[parts[i]] !== 'object') cur[parts[i]] = {}
-      cur = cur[parts[i]]
+    if (parts.length === 0) return
+    const write = (cur: any, i: number): any => {
+      const key = parts[i]
+      const last = i === parts.length - 1
+      if (Array.isArray(cur)) {
+        const next = cur.slice()
+        next[key] = last ? value : write(cur[key], i + 1)
+        return next
+      }
+      const base = cur !== null && typeof cur === 'object' ? cur : {}
+      if (last) {
+        base[key] = value
+      } else {
+        const child = base[key]
+        const nextChild = write(child, i + 1)
+        if (nextChild !== child) base[key] = nextChild
+      }
+      return base
     }
-    if (parts.length > 0) cur[parts[parts.length - 1]] = value
-    state.model = next
-    state.tick++
+    const nextModel = write(state.model, 0)
+    if (nextModel !== state.model) state.model = nextModel
+  }
+  // modelSnapshot 给回送用:reactive 代理转纯数据快照。
+  function modelSnapshot(): any {
+    return JSON.parse(JSON.stringify(state.model || {}))
   }
   function truthy(v: any) {
     if (v === null || v === undefined || v === false || v === '') return false
@@ -162,8 +185,7 @@ export default function A2uiInline(props: any) {
     if (errs.length > 0) {
       state.showErrors = true
       state.error = '有 ' + errs.length + ' 项校验未通过，请修正标红处后再提交'
-      state.tick++
-      return
+        return
     }
     const action = c.action || {}
     const payload = {
@@ -175,13 +197,12 @@ export default function A2uiInline(props: any) {
     state.busy = true
     state.error = ''
     try {
-      await host.dispatch('host.a2ui.action', id, payload, state.model)
+      await host.dispatch('host.a2ui.action', id, payload, modelSnapshot())
       finish('已提交：' + payload.name, false)
       toast('已提交')
     } catch (e) {
       state.error = '动作没有送达：' + String(e) + '。填写内容还保留着，请重试。'
-      state.tick++
-    } finally { state.busy = false }
+      } finally { state.busy = false }
   }
   async function cancel() {
     if (state.busy || state.id === '' || state.done !== '') return
@@ -192,8 +213,7 @@ export default function A2uiInline(props: any) {
       finish('已取消', false)
     } catch (e) {
       state.error = '取消没有送达：' + String(e) + '。请重试，或直接继续填写提交。'
-      state.tick++
-    } finally { state.busy = false }
+      } finally { state.busy = false }
   }
   // renderChildren 展开 ChildList:静态 id 数组,或模板 {path,componentId}
   // 对数组逐项实例化(项作用域带 item/index)。
@@ -479,7 +499,14 @@ export default function A2uiInline(props: any) {
     )
   }
 
+  // renderComp 每组件一段 Dynamic(批5 细粒度绑定):段内读到
+  // 的 reactive 键变化才重建该段——倒计时 hint、单字段输入、
+  // tab 切换互不牵连,图表段不被无关按键反复重建。容器段只
+  // 读子 id 列表/模板数组键,不读叶子值。
   function renderComp(id: string, scope: any): any {
+    return <Dynamic>{() => renderCompInner(id, scope)}</Dynamic>
+  }
+  function renderCompInner(id: string, scope: any): any {
     const c = byId(id)
     if (!c) return <Text class="text-[12px] text-error-text">{'组件不存在: ' + id}</Text>
     const key = id + ':' + (scope ? scope.index : '')
@@ -518,8 +545,7 @@ export default function A2uiInline(props: any) {
               const next = Object.assign({}, state.tabSel)
               next[c.id] = at < 0 ? 0 : at
               state.tabSel = next
-              state.tick++
-            }} />
+                      }} />
             {tabs[sel] ? renderComp(String(tabs[sel].child), scope) : null}
           </Column>
         )
@@ -645,10 +671,8 @@ export default function A2uiInline(props: any) {
     state.doneLabel = label
     state.hint = ''
     stopCountdown()
-    state.tick++
   }
 
-  void state.tick
   return (
     <Column class="w-full gap-0 rounded-lg border border-border bg-panel overflow-hidden" style={{ maxWidth: 680 }}>
       <Row class="min-h-[42px] py-2.5 px-4 justify-between items-center gap-3 bg-elevated">

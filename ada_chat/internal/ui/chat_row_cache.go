@@ -52,6 +52,9 @@ type rowFoldCtx struct {
 	// 插件消息渲染槽位签名(整帧同值)。
 	hasSlot bool
 	slotIDs string
+	// slotOnlyReview 是槽位只有 review-row(批5 空 review
+	// 不挂载判定,整帧同值)。
+	slotOnlyReview bool
 	// a2uiSigs 是 turn -> pending A2UI 签名(整表一趟扫)。
 	a2uiSigs map[int]string
 	// bubbleLines 是 turn -> 冒泡待处理行(提问/审批整表一趟)。
@@ -88,6 +91,7 @@ func (u *UI) newRowFoldCtx(c *hostui.Context, sess *app.Session) *rowFoldCtx {
 		if u.hasPluginSlot(plugin.SlotMessageRenderer) {
 			ctx.hasSlot = true
 			ctx.slotIDs = u.Plugins.SlotViewIDs(plugin.SlotMessageRenderer)
+			ctx.slotOnlyReview = u.Plugins.MessageRendererOnlyReviewRow()
 		}
 	}
 	if len(u.App.Questions) > 0 || len(u.App.Approvals) > 0 {

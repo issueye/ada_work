@@ -19,7 +19,6 @@ func (s *transcriptSnapshot) Equal(other *transcriptSnapshot) bool {
 	}
 	return s.SessionID == other.SessionID && s.Empty == other.Empty &&
 		s.EmptyTitle == other.EmptyTitle && s.EmptyDesc == other.EmptyDesc &&
-		s.HiddenEarlier == other.HiddenEarlier &&
 		slices.Equal(s.Rows, other.Rows)
 }
 

@@ -394,8 +394,12 @@ type UI struct {
 	chatShellRetained *chatShellBridge
 	// previewRetained 是图片预览层真保留式桥(批 E 第五轮)。
 	previewRetained *previewBridge
-	// chatShown 是长会话分页窗口当前展开行数(0=默认尾部 300)。
-	chatShown int
+	// chatScrollEndPending 是切换会话后待执行的滚到底部
+	// (批5 虚拟化 List:新会话从末尾开始)。
+	chatScrollEndPending bool
+	// slowToastAt/slowToastCount 是慢插件 toast 节流(批5)。
+	slowToastAt    map[string]time.Time
+	slowToastCount map[string]int
 
 	dirPicking bool
 	pickDir    func() (string, error)
@@ -403,14 +407,12 @@ type UI struct {
 	// 位图,避免每帧重新读盘解码;attachErr 显示添加失败的最近原因。
 	imgPicking bool
 	pickImages func() ([]string, error)
-	imageCache map[string]*ui.Bitmap
+	// imageCache 是位图 LRU+负缓存+异步解码(批5,见
+	// image_cache.go);预览大图同缓存按边长分 key。
+	imageCache *imageCache
 	attachErr  string
-	// previewImg 是正在看的大图(Path 为空表示没打开);previewBmp/previewFor/
-	// previewSide 缓存它按窗口尺寸解出来的位图,关闭时一起放掉。
-	previewImg  app.ImageAttachment
-	previewBmp  *ui.Bitmap
-	previewFor  string
-	previewSide int
+	// previewImg 是正在看的大图(Path 为空表示没打开)。
+	previewImg app.ImageAttachment
 
 	pathPicking string
 	pickFile    func(kind string) (string, error)
@@ -562,7 +564,6 @@ func New(a *app.App) *UI {
 		settings:     newPrefsForm(a.Prefs),
 		botDraft:     app.Bot{Workspace: a.Workspace},
 		activeID:     a.ActiveID,
-		imageCache:   map[string]*ui.Bitmap{},
 		// 分段记住上次待创建模式,重启恢复,不每次回落机器人。
 		createMode:   app.NormalizeExecMode(a.Prefs.CreateExecMode),
 		botExpanded:  map[int]bool{},
@@ -574,6 +575,14 @@ func New(a *app.App) *UI {
 	// 不把上次运行中展开的会话带回来（这些状态本来就只在本次运行里）。
 	// 语义索引模型下载进度在后台变化:通知时重绘本窗口,设置页状态行
 	// 才看得到进度/失败/就绪(回调已在 App 侧节流)。
+	u.imageCache = newImageCache(func() {
+		// 异步解码完成:回 UI 线程失效重绘,占位换真图。
+		if u.dispatch != nil {
+			u.dispatch(func() { u.chatInv() })
+		} else {
+			u.chatInv()
+		}
+	})
 	a.AddIndexModelListener(func() { u.invalidateOwnWindow() })
 	u.collapseAllSidebar()
 	// 第一次启动且还没有机器人:先看引导页。已有机器人的老用户不打扰。
@@ -797,10 +806,7 @@ func (u *UI) resetListIfSwitched() {
 	}
 	u.activeID = u.App.ActiveID
 	u.capsDetail = ""
-	u.chatShown = 0
-	if u.transcriptRetained != nil {
-		u.transcriptRetained.scroll = ui.NewScrollState()
-	}
+	u.chatScrollEndPending = true
 	u.scrollAway = false
 }
 

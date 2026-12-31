@@ -130,7 +130,7 @@ func (br *queueModalBridge) view(u *UI) {
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Gap(spaceMD), s.Justify(s.Start),
 				s.Width(s.Fill)).Children(func() {
-				ui.For(func() []queueRowItem {
+				pagedFor(tk, 100, func() []queueRowItem {
 					v := br.Snap.Get()
 					if v == nil {
 						return nil

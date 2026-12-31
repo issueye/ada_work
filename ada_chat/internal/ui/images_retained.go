@@ -26,6 +26,8 @@ type imageSnap struct {
 	Bytes     int
 	W, H      float32
 	Available bool
+	// Pending 是大图异步解码中(批5):画加载中占位而非不可用。
+	Pending bool
 }
 
 func (u *UI) imageSnapsOf(images []app.ImageAttachment, maxW, maxH float32) []imageSnap {
@@ -35,9 +37,14 @@ func (u *UI) imageSnapsOf(images []app.ImageAttachment, maxW, maxH float32) []im
 	out := make([]imageSnap, 0, len(images))
 	for _, img := range images {
 		snap := imageSnap{Path: img.Path, Name: img.Name, Bytes: img.Bytes}
-		if bmp := u.bitmapFor(img.Path); bmp != nil {
+		bmp, state := u.bitmapStateOf(img.Path, imagePreviewSide)
+		switch state {
+		case bitmapReady:
 			snap.Available = true
 			snap.W, snap.H = fitImage(bmp, maxW, maxH)
+		case bitmapPending:
+			snap.Pending = true
+			snap.W, snap.H = maxW, maxH*0.62
 		}
 		out = append(out, snap)
 	}
@@ -54,6 +61,10 @@ func (u *UI) userImagesRetained(tk *ui.Signal[*theme.Tokens], images []imageSnap
 		s.Width(s.Fill)).Children(func() {
 		for _, img := range images {
 			img := img
+			if img.Pending {
+				rkit.Tag(tk, "图片加载中: "+img.Name, rkit.TagNeutral)
+				continue
+			}
 			if !img.Available {
 				rkit.Tag(tk, "图片不可用: "+img.Name, rkit.TagNeutral)
 				continue
@@ -95,6 +106,10 @@ func (u *UI) toolImageStripRetained(tk *ui.Signal[*theme.Tokens], images []image
 		ui.Row().Style(s.Gap(spaceMD), s.Wrap(true)).Children(func() {
 			for _, img := range images {
 				img := img
+				if img.Pending {
+					rkit.Tag(tk, "图片加载中: "+img.Name, rkit.TagNeutral)
+					continue
+				}
 				if !img.Available {
 					rkit.Tag(tk, "图片不可用: "+img.Name, rkit.TagNeutral)
 					continue
@@ -143,7 +158,7 @@ func (u *UI) composerImagesRetained(tk *ui.Signal[*theme.Tokens], br *composerBr
 		var b strings.Builder
 		b.WriteString(v.AttachErr)
 		for _, img := range v.DraftImages {
-			b.WriteString("\x00" + img.Path + "\x00" + strconv.FormatBool(img.Available))
+			b.WriteString("\x00" + img.Path + "\x00" + strconv.FormatBool(img.Available) + strconv.FormatBool(img.Pending))
 		}
 		return b.String()
 	}, func(string) {
@@ -235,6 +250,9 @@ type previewSnapshot struct {
 	Name  string
 	Bytes int
 	W, H  float32
+	// State 是位图态(批5):pending→ready 变化进快照,
+	// DynamicOn 才重建预览段换真图。
+	State bitmapState
 }
 
 type previewBridge struct {
@@ -268,10 +286,14 @@ func (u *UI) imagePreview(c *hostui.Context, tk *theme.Tokens) {
 	br := u.previewBridge()
 	br.hostCtx = c
 	w, h := c.Size()
-	br.Push(&previewSnapshot{
+	snap := &previewSnapshot{
 		Path: u.previewImg.Path, Name: u.previewImg.Name,
 		Bytes: u.previewImg.Bytes, W: w, H: h,
-	}, tk)
+	}
+	if snap.Path != "" {
+		_, snap.State = u.previewBitmap(u.previewImg, w, h)
+	}
+	br.Push(snap, tk)
 }
 
 // view 是全窗口图片预览:深色遮罩 + 居中大图。点任意位置或
@@ -312,7 +334,13 @@ func (br *previewBridge) view(u *UI) {
 					img := app.ImageAttachment{
 						Path: snap.Path, Name: snap.Name, Bytes: snap.Bytes,
 					}
-					bmp := u.previewBitmap(img, snap.W, snap.H)
+					bmp, state := u.previewBitmap(img, snap.W, snap.H)
+					if state == bitmapPending {
+						ui.Text("图片加载中: "+snap.Name).Style(
+							s.FontSize(13),
+							s.TextColor(s.RGBA(255, 255, 255, 0.75)))
+						return
+					}
 					if bmp == nil {
 						ui.Text("图片不可用: "+snap.Name).Style(
 							s.FontSize(13),

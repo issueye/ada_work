@@ -84,21 +84,21 @@ func TestUserSentProjectionOrderAndRouteNote(t *testing.T) {
 	}
 }
 
-// 分页窗口外锚点不投影不串位;锚点 0/未消费孤儿附尾部
-// 且与锚最新记录按原序合并;已消费孤儿(锚点被压缩/
-// 删除)与 Folded 记录不投影,不在尾部重现;展开窗口后
-// 窗口外锚点记录出现。
+// 批5 虚拟化后无分页窗口:旧锚点记录直接排在锚点行后;
+// 锚点 0/未消费孤儿附尾部且与锚最新记录按原序合并;
+// 已消费孤儿(锚点被压缩/删除)与 Folded 记录不投影,
+// 不在尾部重现。
 func TestUserSentProjectionWindowAndTail(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
-	msgs := make([]*app.Message, 0, chatWindowPage+5)
-	for i := 0; i < chatWindowPage+5; i++ {
+	msgs := make([]*app.Message, 0, 305)
+	for i := 0; i < 305; i++ {
 		msgs = append(msgs, &app.Message{
 			ID: i + 1, Role: app.RoleUser, At: now,
 			Text: fmt.Sprintf("消息 %d", i+1),
 		})
 	}
-	lastID := chatWindowPage + 5
+	lastID := 305
 	sess := &app.Session{
 		ID: 1, BotID: 1, Title: "长会话", Kind: app.SessionKindMain,
 		ExecMode: app.ExecModeAgent, Updated: now, Messages: msgs,
@@ -119,29 +119,24 @@ func TestUserSentProjectionWindowAndTail(t *testing.T) {
 	}
 	u := userSentTestUI(sess)
 	snap, _, _ := u.transcriptSnapshotOf(&hostui.Context{}, sess)
-	if snap.HiddenEarlier != 5 {
-		t.Fatalf("隐藏计数应只认消息行: %d", snap.HiddenEarlier)
-	}
 	var sentTexts []string
 	for _, row := range snap.Rows {
 		if row.RouteNote != "" {
 			sentTexts = append(sentTexts, row.Text)
 		}
 	}
-	want := []string{"无锚点排队", "锚最新一句", "待投递孤儿一句"}
+	want := []string{"窗口外旧插话", "无锚点排队", "锚最新一句", "待投递孤儿一句"}
 	if fmt.Sprint(sentTexts) != fmt.Sprint(want) {
-		t.Fatalf("窗口外不投影、尾部按原序: got %v want %v", sentTexts, want)
+		t.Fatalf("旧锚点就地投影、尾部按原序: got %v want %v", sentTexts, want)
 	}
 	// 尾部三行就是最后三行(附在最新消息之后)。
 	tail := snap.Rows[len(snap.Rows)-3:]
-	for i, w := range want {
+	for i, w := range want[1:] {
 		if tail[i].Text != w || tail[i].Mode != "user" {
 			t.Fatalf("尾行 %d 不符: %+v", i, tail[i])
 		}
 	}
-	// 展开全部窗口后窗口外锚点记录出现且排在锚点行后。
-	u.chatShown = chatWindowPage + 10
-	snap, _, _ = u.transcriptSnapshotOf(&hostui.Context{}, sess)
+	// 旧锚点记录排在锚点行后,不串位到尾部。
 	for i, row := range snap.Rows {
 		if row.Text == "窗口外旧插话" {
 			if i == 0 || snap.Rows[i-1].ID != 2 {
@@ -151,7 +146,7 @@ func TestUserSentProjectionWindowAndTail(t *testing.T) {
 			return
 		}
 	}
-	t.Fatal("展开窗口后旧锚点记录应出现")
+	t.Fatal("旧锚点记录应出现")
 }
 
 // 空会话只有发送记录时不显示空状态,气泡附尾部可见。

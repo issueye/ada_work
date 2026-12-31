@@ -351,11 +351,32 @@ type taskPageSnapshot struct {
 	Counts  []int // 各筛选计数(下标同 taskFilterLabels)
 	Unread  int
 	Running int
+	// Flat 是节头+任务行扁平表(批5 ui.List 虚拟化):只挂载
+	// 视口行,旧口径全量任务行进 For 建节点无上限。
+	Flat []taskFlatItem
+	// RowsByKey 供行绑定 O(1) 回查最新行(旧口径每绑定扫全表)。
+	RowsByKey map[string]taskRow
 }
+
+// taskFlatItem 是扁平表一项:节头或任务行。
+type taskFlatItem struct {
+	Key    string
+	Header bool
+	Title  string // 节头标题
+	Count  int    // 节头行数
+	Row    taskRow
+}
+
+// Equal 只认身份:内容更新走行绑定读快照,不重建行(同 taskRow)。
+func (it taskFlatItem) Equal(other taskFlatItem) bool { return it.Key == other.Key }
 
 type taskPageBridge struct {
 	*rkit.Bridge[taskPageSnapshot]
 	hostCtx *hostui.Context
+	list    *ui.ListElement[taskFlatItem, string]
+	// rowBuilds 统计行元素构建次数(虚拟化守卫:长列表首帧
+	// 只应建视口行)。
+	rowBuilds int
 }
 
 func (u *UI) taskPageBridge() *taskPageBridge {
@@ -390,6 +411,19 @@ func (u *UI) taskPageView(c *hostui.Context, tk *theme.Tokens) {
 			snap.Running++
 		}
 	}
+	for _, g := range snap.Groups {
+		snap.Flat = append(snap.Flat, taskFlatItem{
+			Key: "header:" + g.Title, Header: true,
+			Title: g.Title, Count: len(g.Rows),
+		})
+		for _, row := range g.Rows {
+			snap.Flat = append(snap.Flat, taskFlatItem{Key: row.Key, Row: row})
+			if snap.RowsByKey == nil {
+				snap.RowsByKey = map[string]taskRow{}
+			}
+			snap.RowsByKey[row.Key] = row
+		}
+	}
 	if snap.Running > 0 {
 		c.MarkSpinnerActive()
 		u.wantLiveTick(c)
@@ -404,17 +438,17 @@ func (br *taskPageBridge) view(u *UI) {
 		s.Dynamic(func() s.Attr {
 			return s.Background(tk.Get().BgContainer)
 		})).Children(func() {
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0),
-			s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(
-				s.Padding(style.Pad(space2XL, space3XL, space3XL, space3XL)),
-				s.Gap(spaceLG), s.Width(s.Fill), s.Justify(s.Start),
-			).Children(func() {
-				br.header(u)
-				br.filters(u)
-				br.groups(u)
-			})
+		// 页头+筛选固定在列表上方(批5):旧口径整页一滚,
+		// 长任务列表滚下去筛选够不着;现只列表区滚动。
+		ui.Column().Style(
+			s.Padding(style.Pad(space2XL, space3XL, spaceLG, space3XL)),
+			s.Gap(spaceLG), s.Width(s.Fill), s.Justify(s.Start),
+			s.NoShrink(true),
+		).Children(func() {
+			br.header(u)
+			br.filters(u)
 		})
+		br.groups(u)
 	})
 }
 
@@ -535,26 +569,42 @@ func (br *taskPageBridge) groups(u *UI) {
 			}
 			return "暂无任务。在对话里派发子代理后，执行记录会出现在这里。"
 		}).Style(s.FontSize(13), s.LineHeight(1.5),
+			s.Padding(style.Pad(0, space3XL, space3XL, space3XL)),
 			rkit.Fg(tk, func(t *theme.Tokens) s.Color {
 				return t.TextSecondary
 			}))
 	})
-	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-		ui.For(func() []taskGroup {
-			if v := br.Snap.Get(); v != nil {
-				return v.Groups
+	// ui.List 虚拟化(批5):节头粘性置顶(Header),任务行只
+	// 挂载视口±overscan;行高估算 52 与行 MinHeight 一致。
+	list := ui.List(func() []taskFlatItem {
+		if v := br.Snap.Get(); v != nil {
+			return v.Flat
+		}
+		return nil
+	}, func(it taskFlatItem) string { return it.Key },
+		func(it taskFlatItem, _ ui.ListRow) {
+			if it.Header {
+				br.groupHeader(u, it)
+				return
 			}
-			return nil
-		}, func(g taskGroup) string { return g.Title },
-			func(g taskGroup) {
-				br.groupSection(u, g)
-			})
-	})
+			br.rowBuilds++
+			br.rowView(u, it.Row)
+		})
+	list.Header(func(it taskFlatItem) bool { return it.Header })
+	list.EstimatedRowHeight(52).Overscan(4)
+	// 不设 RowLabel:任务行内已带无障碍标签,重复设会双份读出。
+	list.RowStyle(s.Padding(style.Pad(0, space3XL, 0, space3XL)))
+	list.Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+	br.list = list
 }
 
-func (br *taskPageBridge) groupSection(u *UI, g taskGroup) {
+// groupHeader 是粘性节头:标题+行数,底色不透明防行透出。
+func (br *taskPageBridge) groupHeader(u *UI, it taskFlatItem) {
 	tk := br.Tk
-	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start),
+		s.Dynamic(func() s.Attr {
+			return s.Background(tk.Get().BgContainer)
+		})).Children(func() {
 		ui.Row().Style(s.Gap(spaceMD), s.Align(s.Center),
 			s.Width(s.Fill),
 			s.Padding(style.Pad(spaceXL, spaceSM, spaceMD, spaceSM)),
@@ -562,12 +612,12 @@ func (br *taskPageBridge) groupSection(u *UI, g taskGroup) {
 			ui.Text(func() string {
 				if v := br.Snap.Get(); v != nil {
 					for _, gg := range v.Groups {
-						if gg.Title == g.Title {
+						if gg.Title == it.Title {
 							return gg.Title
 						}
 					}
 				}
-				return g.Title
+				return it.Title
 			}).Style(s.FontSize(13), s.FontWeight(s.Weight(600)),
 				s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 				rkit.Fg(tk, func(t *theme.Tokens) s.Color {
@@ -576,7 +626,7 @@ func (br *taskPageBridge) groupSection(u *UI, g taskGroup) {
 			ui.Text(func() string {
 				if v := br.Snap.Get(); v != nil {
 					for _, gg := range v.Groups {
-						if gg.Title == g.Title {
+						if gg.Title == it.Title {
 							return strconv.Itoa(len(gg.Rows))
 						}
 					}
@@ -588,19 +638,6 @@ func (br *taskPageBridge) groupSection(u *UI, g taskGroup) {
 				}))
 		})
 		rkit.Divider(tk)
-		ui.Column().Style(s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
-			ui.For(func() []taskRow {
-				if v := br.Snap.Get(); v != nil {
-					for _, gg := range v.Groups {
-						if gg.Title == g.Title {
-							return gg.Rows
-						}
-					}
-				}
-				return nil
-			}, func(r taskRow) string { return r.Key },
-				func(r taskRow) { br.rowView(u, r) })
-		})
 	})
 }
 
@@ -611,13 +648,8 @@ func (br *taskPageBridge) rowView(u *UI, r taskRow) {
 	key := r.Key
 	rowOf := func() (taskRow, bool) {
 		if v := br.Snap.Get(); v != nil {
-			for _, g := range v.Groups {
-				for _, row := range g.Rows {
-					if row.Key == key {
-						return row, true
-					}
-				}
-			}
+			row, ok := v.RowsByKey[key]
+			return row, ok
 		}
 		return taskRow{}, false
 	}

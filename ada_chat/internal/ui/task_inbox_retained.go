@@ -206,7 +206,7 @@ func (br *inboxBridge) entries(u *UI) {
 		})
 		ui.Column().Style(s.Gap(spaceMD),
 			s.Padding(style.Pad(0, spaceMD, 0, 0)), s.Width(s.Fill)).Children(func() {
-			ui.For(func() []inboxItem {
+			pagedFor(tk, 100, func() []inboxItem {
 				if snap := br.Snap.Get(); snap != nil {
 					return snap.Entries
 				}

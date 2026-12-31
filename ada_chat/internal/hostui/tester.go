@@ -217,6 +217,10 @@ func (t *Tester) AccessByRole(r ui.AccessRole, name string) (ui.AccessInfo, bool
 // AccessAll 返回全部无障碍节点。
 func (t *Tester) AccessAll() []ui.AccessInfo { return t.t.AccessAll() }
 
+// Remakes 返回自挂载以来元素重建记录(细粒度守卫:每键
+// 输入不应整树重建)。
+func (t *Tester) Remakes() []ui.Remake { return t.t.Remakes() }
+
 // Focused 报告某名节点是否聚焦。
 func (t *Tester) Focused(s string) bool { return t.t.Focused(s) }
 

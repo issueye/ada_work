@@ -582,7 +582,7 @@ type pluginSlotItem struct {
 func (br *pluginListBridge) table(u *UI) {
 	// 行表发丝线分隔,行间不留卡片间距。
 	ui.Column().Children(func() {
-		ui.For(func() []pluginTableItem {
+		pagedFor(br.Tk, 100, func() []pluginTableItem {
 			snap := br.Snap.Get()
 			if snap == nil {
 				return nil

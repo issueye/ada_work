@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -16,22 +15,21 @@ import (
 // 原图仍按原字节发送。640 足够 2x 屏上的缩略图,内存也可控。
 const imagePreviewSide = 640
 
-// bitmapFor 按路径缓存解码后的位图;读不到或格式不支持时返回 nil,
-// 界面画「图片不可用」占位而不是让整帧失败。
+// bitmapFor 按路径取缩略位图(LRU+负缓存+异步解码,批5):
+// ready 才返回位图;pending/missing 返回 nil,调用方按
+// bitmapStateOf 画加载中/不可用占位,不每帧重读盘。
 func (u *UI) bitmapFor(path string) *ui.Bitmap {
-	if b, ok := u.imageCache[path]; ok {
-		return b
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	bmp, err := ui.DecodeBitmapScaled(data, imagePreviewSide)
-	if err != nil {
-		return nil
-	}
-	u.imageCache[path] = bmp
+	bmp, _ := u.bitmapStateOf(path, imagePreviewSide)
 	return bmp
+}
+
+// bitmapStateOf 查询位图与状态(缩略 side=imagePreviewSide,
+// 预览 side 按窗口)。
+func (u *UI) bitmapStateOf(path string, side int) (*ui.Bitmap, bitmapState) {
+	if u.imageCache == nil {
+		u.imageCache = newImageCache(nil)
+	}
+	return u.imageCache.get(path, side)
 }
 
 // fitImage 把图片按比例缩到 maxW×maxH 以内,不放大。
@@ -166,13 +164,14 @@ func (u *UI) openPreview(img app.ImageAttachment) { u.previewImg = img }
 // PreviewPath 是正在预览的图片路径,空表示预览层没打开。
 func (u *UI) PreviewPath() string { return u.previewImg.Path }
 
-// closePreview 关掉预览,并把预览专用的位图放掉。
+// closePreview 关掉预览(位图留在 LRU 里,重开同图免重解)。
 func (u *UI) closePreview() {
-	u.previewImg, u.previewBmp, u.previewFor = app.ImageAttachment{}, nil, ""
+	u.previewImg = app.ImageAttachment{}
 }
 
-// previewBitmap 按窗口尺寸解一份预览用的位图;同一张图在窗口变大时重解。
-func (u *UI) previewBitmap(img app.ImageAttachment, w, h float32) *ui.Bitmap {
+// previewBitmap 按窗口尺寸取预览位图:同 LRU 缓存按边长分
+// key,大图异步解码先返回 pending 占位,坏图负缓存不每帧重试。
+func (u *UI) previewBitmap(img app.ImageAttachment, w, h float32) (*ui.Bitmap, bitmapState) {
 	side := int(w)
 	if int(h) > side {
 		side = int(h)
@@ -183,17 +182,5 @@ func (u *UI) previewBitmap(img app.ImageAttachment, w, h float32) *ui.Bitmap {
 	if side > previewDecodeSide {
 		side = previewDecodeSide
 	}
-	if u.previewBmp != nil && u.previewFor == img.Path && u.previewSide >= side {
-		return u.previewBmp
-	}
-	data, err := os.ReadFile(img.Path)
-	if err != nil {
-		return nil
-	}
-	bmp, err := ui.DecodeBitmapScaled(data, side)
-	if err != nil {
-		return nil
-	}
-	u.previewBmp, u.previewFor, u.previewSide = bmp, img.Path, side
-	return bmp
+	return u.bitmapStateOf(img.Path, side)
 }

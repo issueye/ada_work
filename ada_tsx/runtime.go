@@ -119,8 +119,15 @@ type App struct {
 	goMod      *bytecode.Function
 	goModDirty bool
 
-	sessions  map[*session]struct{}
-	primary   *session // the session Call, CallAsync and Eval reach (see ensureSession)
+	sessions map[*session]struct{}
+	primary  *session // the session Call, CallAsync and Eval reach (see ensureSession)
+
+	// shared 是 ViewFuncProps 多实例共享 session 表(卡顿修复
+	// 批5):同一 entry 的全部实例共用一个 realm,引用计数归零
+	// 才关。旧口径每实例一个 session+realm(message.renderer
+	// 每条助手行一个,300 行约 150 个 realm,挂载 19ms/8.8MB)。
+	sharedMu  sync.Mutex
+	shared    map[string]*sharedEntry
 	startMu   sync.Mutex
 	nextSeq   uint64
 	closed    chan struct{}
@@ -226,9 +233,11 @@ func (a *App) viewFunc(inWindow bool, entry ...string) func() {
 // default export is called with props (converted like a dispatch
 // result). Plugin hosts mount per-instance views this way
 // (message.renderer: one instance per message, props are that
-// message's data). Each call of the returned func mounts a fresh
-// session; the caller keys it (retained identity) so a props change
-// remounts instead of mutating a live instance.
+// message's data). 卡顿修复批5:同一 entry 的全部实例共享一个
+// session/realm(模块只装载一次,组件函数逐实例调用),引用计数
+// 归零才关 session;实例卸载时取消它创建的 timer/RAF。注意
+// 模块级状态在实例间共享——实例私有状态放组件函数内。caller
+// 仍按 retained identity key 它,props 变化重挂而非改活实例。
 func (a *App) ViewFuncProps(entry string, props any) func() {
 	return a.viewFuncProps(false, props, entry)
 }
@@ -515,6 +524,10 @@ func (a *App) mountOnce(entryPath string, inWindow bool) {
 }
 
 func (a *App) mountOnceProps(entryPath string, inWindow bool, props any) {
+	if props != nil && !inWindow {
+		a.mountSharedProps(entryPath, props)
+		return
+	}
 	s, err := a.newSession(ui.Current(), false, inWindow)
 	if err != nil {
 		a.reportError(err)
@@ -571,6 +584,205 @@ func (a *App) mountOnceProps(entryPath string, inWindow bool, props any) {
 		a.reportError(err)
 		renderErrorView(err)
 	}
+}
+
+// sharedEntry 是一份共享 session:同 entry 多实例共用。
+type sharedEntry struct {
+	sess   *session
+	rootFn engine.Value
+	refs   int
+}
+
+// instanceScope 记录一个共享实例创建的 timer/RAF,卸载时取消。
+type instanceScope struct {
+	timers map[int]bool
+	rafs   map[int]bool
+}
+
+func (s *session) currentScope() *instanceScope {
+	s.scopeMu.Lock()
+	defer s.scopeMu.Unlock()
+	return s.curScope
+}
+
+// withScope 在 scope 归属下跑 fn:其间创建的 timer/RAF 记到
+// 该实例名下。scope 为 nil 时直跑(非共享挂载)。
+func (s *session) withScope(scope *instanceScope, fn func()) {
+	if scope == nil {
+		fn()
+		return
+	}
+	s.scopeMu.Lock()
+	prev := s.curScope
+	s.curScope = scope
+	s.scopeMu.Unlock()
+	defer func() {
+		s.scopeMu.Lock()
+		s.curScope = prev
+		s.scopeMu.Unlock()
+	}()
+	fn()
+}
+
+func (s *session) recordTimer(id int) {
+	sc := s.currentScope()
+	if sc == nil {
+		return
+	}
+	s.scopeMu.Lock()
+	if sc.timers == nil {
+		sc.timers = map[int]bool{}
+	}
+	sc.timers[id] = true
+	s.scopeMu.Unlock()
+}
+
+func (s *session) recordRAF(id int) {
+	sc := s.currentScope()
+	if sc == nil {
+		return
+	}
+	s.scopeMu.Lock()
+	if sc.rafs == nil {
+		sc.rafs = map[int]bool{}
+	}
+	sc.rafs[id] = true
+	s.scopeMu.Unlock()
+}
+
+// cancelScope 取消实例名下全部 timer/RAF(实例卸载)。
+func (s *session) cancelScope(sc *instanceScope) {
+	if sc == nil {
+		return
+	}
+	s.scopeMu.Lock()
+	timers := sc.timers
+	rafs := sc.rafs
+	sc.timers, sc.rafs = nil, nil
+	s.scopeMu.Unlock()
+	s.timerMu.Lock()
+	var cancels []func()
+	var loops []*ui.FrameLoop
+	for id := range timers {
+		if c, ok := s.timers[id]; ok {
+			cancels = append(cancels, c)
+			delete(s.timers, id)
+		}
+	}
+	for id := range rafs {
+		if l, ok := s.rafs[id]; ok {
+			loops = append(loops, l)
+			delete(s.rafs, id)
+		}
+	}
+	s.timerMu.Unlock()
+	for _, c := range cancels {
+		if c != nil {
+			c()
+		}
+	}
+	for _, l := range loops {
+		if l != nil {
+			l.Stop()
+		}
+	}
+}
+
+// mountSharedProps 在共享 session 里挂一个 props 实例。
+func (a *App) mountSharedProps(entryPath string, props any) {
+	a.sharedMu.Lock()
+	if a.shared == nil {
+		a.shared = map[string]*sharedEntry{}
+	}
+	ent := a.shared[entryPath]
+	if ent == nil || ent.sess.isClosed() {
+		s, err := a.newSession(ui.Current(), false, false)
+		if err != nil {
+			a.sharedMu.Unlock()
+			a.reportError(err)
+			renderErrorView(err)
+			return
+		}
+		if err := s.loadEntry(entryPath); err != nil {
+			err = formatRuntimeError(s.r, err)
+			s.close()
+			a.sharedMu.Unlock()
+			a.reportError(err)
+			renderErrorView(err)
+			return
+		}
+		rootFn, ok := s.export("default")
+		if !ok || rootFn.IsUndefined() {
+			rootFn, ok = s.export("App")
+		}
+		if !ok || rootFn.IsUndefined() {
+			rootFn, ok = s.export("View")
+		}
+		if !ok || rootFn.IsUndefined() {
+			s.close()
+			a.sharedMu.Unlock()
+			return
+		}
+		ent = &sharedEntry{sess: s, rootFn: rootFn}
+		a.shared[entryPath] = ent
+	}
+	ent.refs++
+	s := ent.sess
+	rootFn := ent.rootFn
+	a.sharedMu.Unlock()
+
+	scope := &instanceScope{}
+	ui.OnCleanup(func() {
+		s.cancelScope(scope)
+		a.sharedMu.Lock()
+		ent.refs--
+		last := ent.refs <= 0
+		if last && a.shared[entryPath] == ent {
+			delete(a.shared, entryPath)
+		}
+		a.sharedMu.Unlock()
+		if last {
+			s.close()
+		}
+	})
+
+	if !engine.IsCallable(rootFn) {
+		s.withScope(scope, func() {
+			if err := s.mountValue(rootFn); err != nil {
+				err = formatRuntimeError(s.r, err)
+				a.reportError(err)
+				renderErrorView(err)
+			}
+		})
+		return
+	}
+	pv, err := goToJS(s.r, props)
+	if err != nil {
+		a.reportError(err)
+		renderErrorView(err)
+		return
+	}
+	s.withScope(scope, func() {
+		res, err := s.callFn(rootFn.AsObject(), engine.Undefined(), []engine.Value{pv})
+		if err != nil {
+			err = formatRuntimeError(s.r, err)
+			a.reportError(err)
+			renderErrorView(err)
+			return
+		}
+		if err := s.mountValue(res); err != nil {
+			err = formatRuntimeError(s.r, err)
+			a.reportError(err)
+			renderErrorView(err)
+		}
+	})
+}
+
+// sessionCountForTest 返回当前存活 session 数(基准/守卫用)。
+func (a *App) sessionCountForTest() int {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return len(a.sessions)
 }
 
 func (a *App) reportError(err error) {
@@ -1181,6 +1393,16 @@ type session struct {
 	execDepth int
 	execGen   uint64
 	execTimer *time.Timer
+	softTimer *time.Timer
+	execStart time.Time
+
+	// curScope 是当前正在挂载/回调的共享实例作用域(批5):
+	// 其间创建的 timer/RAF 归该实例,实例卸载时一并取消,
+	// 不随共享 session 活到引用归零。只在 UI 线程读写
+	// (timer 回调经 uiCtx.Post 回 UI 线程),scopeMu 只护
+	// 记录表本身。
+	scopeMu  sync.Mutex
+	curScope *instanceScope
 
 	// Headless mode: headlessMu serializes everything that touches the realm
 	// (calls from Go and the loop); the loop runs what post queues.
@@ -1309,7 +1531,7 @@ func (s *session) loadEntry(entryPath string) error {
 	if err != nil {
 		return err
 	}
-	exitExec := s.enterExec()
+	exitExec := s.enterExecLoad()
 	menv, prom, err := s.r.EvaluateGraph(g)
 	if err == nil && prom != nil {
 		err = s.r.ModuleEvaluationError(prom, nil)

@@ -46,6 +46,21 @@ const DefaultMemoryLimit int64 = 64 << 20
 // turn when it runs.
 const DefaultExecTimeout = 5 * time.Second
 
+// DefaultSoftBudget 是流畅预算(卡顿修复批5):一轮同步 JS 超过
+// 它即经 Security.OnSlow 明示「慢插件」,但不打断——打断只在
+// ExecTimeout 硬上限发生,降级为该组件错误占位,宿主与工具
+// 不受影响(不停轮口径)。50ms 约 3 帧:正常渲染/回调远低于
+// 它,超了就是用户能感知的掉帧。
+const DefaultSoftBudget = 50 * time.Millisecond
+
+// SlowTurn 是一轮超流畅预算的报告:Budget 为预算,Elapsed 为
+// 报告时刻已跑时长(至少 Budget)。OnSlow 在定时器 goroutine
+// 调用,宿主须自行投递回 UI 线程再碰界面。
+type SlowTurn struct {
+	Budget  time.Duration
+	Elapsed time.Duration
+}
+
 var (
 	// ErrExecTimeout is delivered (via moejs *engine.InterruptedError,
 	// which unwraps to it) when a turn exceeds Security.ExecTimeout.
@@ -90,6 +105,12 @@ type Security struct {
 	// ExecTimeout bounds one synchronous turn of plugin JS; 0 means
 	// DefaultExecTimeout, negative means unbounded.
 	ExecTimeout time.Duration
+	// SoftBudget 是流畅预算:一轮同步 JS 超过它经 OnSlow 明示
+	// 但不打断;0 means DefaultSoftBudget, negative 关闭明示。
+	SoftBudget time.Duration
+	// OnSlow 收到超流畅预算的轮次报告(每轮至多一次,定时器
+	// goroutine 调用)。nil 时不报告。
+	OnSlow func(SlowTurn)
 	// AllowDynamicCode permits eval and the Function / GeneratorFunction /
 	// AsyncFunction constructors inside plugin code. Off by default:
 	// plugin code is compiled ahead of time, so runtime code generation
@@ -201,6 +222,13 @@ func (s Security) execTimeout() time.Duration {
 	return s.ExecTimeout
 }
 
+func (s Security) softBudget() time.Duration {
+	if s.SoftBudget == 0 {
+		return DefaultSoftBudget
+	}
+	return s.SoftBudget
+}
+
 func (o Options) effectiveMemoryLimit() int64 {
 	if o.MemoryLimit == 0 {
 		return DefaultMemoryLimit
@@ -214,15 +242,33 @@ func (o Options) effectiveMemoryLimit() int64 {
 // --- Execution guard: per-turn timeout via realm Interrupt ---
 
 // enterExec marks entry into plugin JS execution and returns the exit
-// func. Only the outermost entry arms the timeout timer; nested entries
+// func. Only the outermost entry arms the timers; nested entries
 // (a component mounting inside a handler, an effect inside a call) share
-// the turn's budget. On outermost exit the timer is disarmed and any
-// interrupt it delivered is cleared so the next turn starts clean —
-// unless the session closed meanwhile, in which case the interrupt stays
-// and the realm remains stopped.
+// the turn's budget. 两档(批5):流畅预算 SoftBudget 到期只经
+// OnSlow 明示不打断;硬上限 ExecTimeout 到期 Interrupt 降级
+// 该轮(组件错误占位),宿主不停轮。On outermost exit the timers
+// are disarmed and any interrupt delivered is cleared so the next
+// turn starts clean — unless the session closed meanwhile, in
+// which case the interrupt stays and the realm remains stopped.
 func (s *session) enterExec() func() {
-	timeout := s.app.opts.Security.execTimeout()
-	if timeout < 0 {
+	sec := s.app.opts.Security
+	return s.enterExecBudget(sec.execTimeout(), sec.softBudget(), sec.OnSlow)
+}
+
+// enterExecLoad 是模块装载专用预算:大包解析/求值不按交互轮次
+// 硬上限打断(慢机器上 1s 不够装载),硬上限取 max(ExecTimeout,
+// 5s),且不报流畅预算——装载慢只在装载期一次性,明示走装载
+// 错误/日志,不冒充运行期慢插件。
+func (s *session) enterExecLoad() func() {
+	hard := s.app.opts.Security.execTimeout()
+	if hard >= 0 && hard < 5*time.Second {
+		hard = 5 * time.Second
+	}
+	return s.enterExecBudget(hard, -1, nil)
+}
+
+func (s *session) enterExecBudget(timeout, soft time.Duration, onSlow func(SlowTurn)) func() {
+	if timeout < 0 && (soft < 0 || onSlow == nil) {
 		return func() {}
 	}
 	s.execMu.Lock()
@@ -230,17 +276,31 @@ func (s *session) enterExec() func() {
 	if s.execDepth == 1 {
 		s.execGen++
 		gen := s.execGen
-		s.execTimer = time.AfterFunc(timeout, func() {
-			s.execMu.Lock()
-			defer s.execMu.Unlock()
-			// Fire only if this turn is still the armed one: exit
-			// invalidates the generation under the same lock, so a
-			// timer racing the end of a turn cannot interrupt the
-			// next one.
-			if s.execGen == gen && s.execDepth > 0 && !s.isClosed() {
-				s.r.Interrupt(fmt.Errorf("%w after %s", ErrExecTimeout, timeout))
-			}
-		})
+		s.execStart = time.Now()
+		start := s.execStart
+		if soft >= 0 && onSlow != nil && (timeout < 0 || soft < timeout) {
+			s.softTimer = time.AfterFunc(soft, func() {
+				s.execMu.Lock()
+				live := s.execGen == gen && s.execDepth > 0 && !s.isClosed()
+				s.execMu.Unlock()
+				if live {
+					onSlow(SlowTurn{Budget: soft, Elapsed: time.Since(start)})
+				}
+			})
+		}
+		if timeout >= 0 {
+			s.execTimer = time.AfterFunc(timeout, func() {
+				s.execMu.Lock()
+				defer s.execMu.Unlock()
+				// Fire only if this turn is still the armed one: exit
+				// invalidates the generation under the same lock, so a
+				// timer racing the end of a turn cannot interrupt the
+				// next one.
+				if s.execGen == gen && s.execDepth > 0 && !s.isClosed() {
+					s.r.Interrupt(fmt.Errorf("%w after %s", ErrExecTimeout, timeout))
+				}
+			})
+		}
 	}
 	s.execMu.Unlock()
 	return func() {
@@ -251,6 +311,10 @@ func (s *session) enterExec() func() {
 			if s.execTimer != nil {
 				s.execTimer.Stop()
 				s.execTimer = nil
+			}
+			if s.softTimer != nil {
+				s.softTimer.Stop()
+				s.softTimer = nil
 			}
 			if !s.isClosed() {
 				s.r.ClearInterrupt()

@@ -325,7 +325,7 @@ func (br *logsBridge) bodyPane(u *UI) {
 								Style(s.FontSize(fontLabel),
 									rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextTertiary }))
 						})
-						ui.For(func() []logLineItem {
+						pagedFor(tk, 200, func() []logLineItem {
 							if snap := br.Snap.Get(); snap != nil {
 								return snap.Lines
 							}

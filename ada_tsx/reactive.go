@@ -144,10 +144,13 @@ func (s *session) jsCreateEffect(_ *engine.Realm, _ engine.Value, args []engine.
 		return engine.Undefined(), errors.New("tsx: createEffect requires a function")
 	}
 	fnObj := fnVal.AsObject()
+	scope := s.currentScope()
 	ui.Effect(func() {
-		if _, err := s.callFn(fnObj, engine.Undefined(), nil); err != nil {
-			s.app.reportError(formatRuntimeError(s.r, err))
-		}
+		s.withScope(scope, func() {
+			if _, err := s.callFn(fnObj, engine.Undefined(), nil); err != nil {
+				s.app.reportError(formatRuntimeError(s.r, err))
+			}
+		})
 	})
 	return engine.Undefined(), nil
 }
@@ -211,53 +214,183 @@ func (s *session) jsOnCleanup(_ *engine.Realm, _ engine.Value, args []engine.Val
 // --- Plugin author primitives (batch 3): reactive / watch / onMount ---
 //
 // reactive(init) is a store in the ada:surface shape migrated plugins
-// were written against: plain property reads/writes on a proxy, backed
-// by one version signal. Reads inside a tracked scope (dynamic prop
-// getter, Show/For condition, memo, effect) subscribe to the version;
-// any write bumps it. Nested plain objects are wrapped lazily with a
-// stable identity cache; arrays are NOT wrapped (a Proxy fails the
-// runtime's IsArray checks in For/options) — reassign arrays instead
-// of mutating them in place (state.items = [...state.items, x]).
-// computed is createMemo, onUnmount is onCleanup (aliases registered
-// in installUIModule).
+// were written against: plain property reads/writes on a proxy.
+// 卡顿修复批5:细粒度 per-key 信号——每个(目标对象,键)一份版本
+// 信号,另加每对象一份迭代信号(ownKeys/Object.keys 订阅它,新增/
+// 删除键才 bump)。读在追踪作用域(动态 prop getter、Show/For 条件、
+// memo、effect、Dynamic)里只订阅读到的键;写只 bump 该键,同值写
+// 不 bump。旧口径全树共用一个版本信号:倒计时每秒写 hint、表单
+// 每键 setPath 都唤醒整棵树重建。嵌套普通对象懒包装、身份稳定;
+// 数组不包装(Proxy 过不了 runtime 的 IsArray 检查,For/options
+// 靠它)——改数组请整体重赋值(state.items = [...state.items, x]),
+// 重赋值 bump 父键。computed 是 createMemo,onUnmount 是
+// onCleanup(installUIModule 注册别名)。
+
+type reactiveStore struct {
+	keys  map[*engine.Object]map[string]*ui.Signal[int]
+	iter  map[*engine.Object]*ui.Signal[int]
+	cache map[*engine.Object]engine.Value
+}
+
+func (st *reactiveStore) keySig(obj *engine.Object, key string) *ui.Signal[int] {
+	m := st.keys[obj]
+	if m == nil {
+		m = map[string]*ui.Signal[int]{}
+		st.keys[obj] = m
+	}
+	sig := m[key]
+	if sig == nil {
+		sig = ui.NewSignal(0)
+		m[key] = sig
+	}
+	return sig
+}
+
+func (st *reactiveStore) iterSig(obj *engine.Object) *ui.Signal[int] {
+	sig := st.iter[obj]
+	if sig == nil {
+		sig = ui.NewSignal(0)
+		st.iter[obj] = sig
+	}
+	return sig
+}
+
+func bumpSig(sig *ui.Signal[int]) { sig.Set(ui.Untrack(sig.Get) + 1) }
+
+// propKeyName 取代理陷阱的键名:只认字符串键(Symbol 键不进
+// 反应图,读它不订阅、写它不通知——与 Vue 口径一致)。
+func propKeyName(v engine.Value) (string, bool) {
+	if !v.IsString() {
+		return "", false
+	}
+	return v.String(), true
+}
 
 func (s *session) jsReactive(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
 	init := engine.Arg(args, 0)
 	if !init.IsObject() || engine.IsArray(init) || engine.IsCallable(init) {
 		return init, nil
 	}
-	ver := ui.NewSignal(0)
-	cache := map[*engine.Object]engine.Value{}
+	st := &reactiveStore{
+		keys:  map[*engine.Object]map[string]*ui.Signal[int]{},
+		iter:  map[*engine.Object]*ui.Signal[int]{},
+		cache: map[*engine.Object]engine.Value{},
+	}
 	var wrap func(v engine.Value) engine.Value
 	wrap = func(v engine.Value) engine.Value {
 		if !v.IsObject() || engine.IsArray(v) || engine.IsCallable(v) {
 			return v
 		}
 		obj := v.AsObject()
-		if existing, ok := cache[obj]; ok {
+		if existing, ok := st.cache[obj]; ok {
 			return existing
 		}
-		handler := r.NewObjectCap(2)
-		getFn := r.NewNativeFunction(r.InternGoString("get"), 3,
-			func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-				_ = ver.Get()
-				out, err := s.reflectCall("get", args)
-				if err != nil {
-					return engine.Undefined(), err
+		target := obj
+		handler := r.NewObjectCap(6)
+		defTrap := func(name string, arity int, fn engine.NativeFunc) {
+			f := r.NewNativeFunction(r.InternGoString(name), arity, fn)
+			handler.DefineOwnDataFast(r, r.KeyFromGoString(name), engine.ObjectValue(f), attrDefault)
+		}
+		defTrap("get", 3, func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			if key, ok := propKeyName(engine.Arg(args, 1)); ok {
+				_ = st.keySig(target, key).Get()
+			}
+			out, err := s.reflectCall("get", args)
+			if err != nil {
+				return engine.Undefined(), err
+			}
+			return wrap(out), nil
+		})
+		defTrap("set", 4, func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			key, isStr := propKeyName(engine.Arg(args, 1))
+			var old engine.Value
+			existed := false
+			if isStr {
+				if cur, err := target.GetProp(r, r.KeyFromGoString(key)); err == nil {
+					old = cur
 				}
-				return wrap(out), nil
-			})
-		setFn := r.NewNativeFunction(r.InternGoString("set"), 4,
-			func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
-				out, err := s.reflectCall("set", args)
-				if err != nil {
-					return engine.Undefined(), err
+				_, existed = target.GetOwnProperty(r.KeyFromGoString(key))
+			}
+			out, err := s.reflectCall("set", args)
+			if err != nil {
+				return engine.Undefined(), err
+			}
+			if isStr && out.IsBool() && out.AsBool() {
+				// 同值写不通知:倒计时同秒重写、输入框回写同值
+				// 不再整树/整段重建。
+				if !existed || !jsValueEqual(old, engine.Arg(args, 2)) {
+					bumpSig(st.keySig(target, key))
 				}
-				ver.Set(ui.Untrack(ver.Get) + 1)
-				return out, nil
-			})
-		handler.DefineOwnDataFast(r, r.KeyFromGoString("get"), engine.ObjectValue(getFn), attrDefault)
-		handler.DefineOwnDataFast(r, r.KeyFromGoString("set"), engine.ObjectValue(setFn), attrDefault)
+				if !existed {
+					bumpSig(st.iterSig(target))
+				}
+			}
+			return out, nil
+		})
+		defTrap("deleteProperty", 2, func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			key, isStr := propKeyName(engine.Arg(args, 1))
+			existed := false
+			if isStr {
+				_, existed = target.GetOwnProperty(r.KeyFromGoString(key))
+			}
+			out, err := s.reflectCall("deleteProperty", args)
+			if err != nil {
+				return engine.Undefined(), err
+			}
+			if isStr && existed && out.IsBool() && out.AsBool() {
+				bumpSig(st.keySig(target, key))
+				bumpSig(st.iterSig(target))
+			}
+			return out, nil
+		})
+		defTrap("has", 2, func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			if key, ok := propKeyName(engine.Arg(args, 1)); ok {
+				_ = st.keySig(target, key).Get()
+			}
+			return s.reflectCall("has", args)
+		})
+		defTrap("ownKeys", 1, func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			_ = st.iterSig(target).Get()
+			return s.reflectCall("ownKeys", args)
+		})
+		defTrap("getOwnPropertyDescriptor", 2, func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			// 描述符只随增删键变化:订阅迭代信号,不订阅键值
+			// (Object.keys 逐键查描述符,订键值会退化成全树)。
+			_ = st.iterSig(target).Get()
+			return s.reflectCall("getOwnPropertyDescriptor", args)
+		})
+		defTrap("defineProperty", 3, func(r *engine.Realm, _ engine.Value, args []engine.Value) (engine.Value, error) {
+			key, isStr := propKeyName(engine.Arg(args, 1))
+			// Reflect.set 带 receiver=proxy 时会经此陷阱落值:
+			// 与 set 陷阱同口径,同值不通知、存量键不 bump 迭代。
+			var old engine.Value
+			existed := false
+			if isStr {
+				if cur, err := target.GetProp(r, r.KeyFromGoString(key)); err == nil {
+					old = cur
+				}
+				_, existed = target.GetOwnProperty(r.KeyFromGoString(key))
+			}
+			out, err := s.reflectCall("defineProperty", args)
+			if err != nil {
+				return engine.Undefined(), err
+			}
+			if isStr && out.IsBool() && out.AsBool() {
+				same := false
+				if desc := engine.Arg(args, 2); desc.IsObject() {
+					if v, err := desc.AsObject().GetProp(r, r.KeyFromGoString("value")); err == nil {
+						same = existed && jsValueEqual(old, v)
+					}
+				}
+				if !same {
+					bumpSig(st.keySig(target, key))
+				}
+				if !existed {
+					bumpSig(st.iterSig(target))
+				}
+			}
+			return out, nil
+		})
 		proxyCtor, err := r.Global.GetProp(r, r.KeyFromGoString("Proxy"))
 		if err != nil || !proxyCtor.IsObject() {
 			return v
@@ -266,10 +399,10 @@ func (s *session) jsReactive(r *engine.Realm, _ engine.Value, args []engine.Valu
 		if err != nil {
 			return v
 		}
-		cache[obj] = proxy
+		st.cache[obj] = proxy
 		// A proxy of an already-wrapped object resolves to itself.
 		if proxy.IsObject() {
-			cache[proxy.AsObject()] = proxy
+			st.cache[proxy.AsObject()] = proxy
 		}
 		return proxy
 	}
@@ -298,10 +431,13 @@ func (s *session) jsWatch(_ *engine.Realm, _ engine.Value, args []engine.Value) 
 		return engine.Undefined(), errors.New("tsx: watch(getter, callback) requires two functions")
 	}
 	getObj, cbObj := getVal.AsObject(), cbVal.AsObject()
+	scope := s.currentScope()
 	first := true
 	var prev engine.Value
 	ui.Effect(func() {
-		v, err := s.callFn(getObj, engine.Undefined(), nil)
+		var v engine.Value
+		var err error
+		s.withScope(scope, func() { v, err = s.callFn(getObj, engine.Undefined(), nil) })
 		if err != nil {
 			s.app.reportError(formatRuntimeError(s.r, err))
 			return
@@ -336,6 +472,7 @@ func (s *session) jsOnMount(_ *engine.Realm, _ engine.Value, args []engine.Value
 		return engine.Undefined(), errors.New("tsx: onMount requires a function")
 	}
 	fnObj := fnVal.AsObject()
+	scope := s.currentScope()
 	done := false
 	ui.Effect(func() {
 		if done {
@@ -343,9 +480,11 @@ func (s *session) jsOnMount(_ *engine.Realm, _ engine.Value, args []engine.Value
 		}
 		done = true
 		ui.Untrack(func() struct{} {
-			if _, err := s.callFn(fnObj, engine.Undefined(), nil); err != nil {
-				s.app.reportError(formatRuntimeError(s.r, err))
-			}
+			s.withScope(scope, func() {
+				if _, err := s.callFn(fnObj, engine.Undefined(), nil); err != nil {
+					s.app.reportError(formatRuntimeError(s.r, err))
+				}
+			})
 			return struct{}{}
 		})
 	})
@@ -525,6 +664,8 @@ func (s *session) jsSetTimeout(_ *engine.Realm, _ engine.Value, args []engine.Va
 	s.nextTmrID++
 	id := s.nextTmrID
 	s.timerMu.Unlock()
+	scope := s.currentScope()
+	s.recordTimer(id)
 
 	fire := func() {
 		s.timerMu.Lock()
@@ -534,9 +675,13 @@ func (s *session) jsSetTimeout(_ *engine.Realm, _ engine.Value, args []engine.Va
 		if !active || s.isClosed() {
 			return
 		}
-		if _, err := s.callFn(fnObj, engine.Undefined(), callArgs); err != nil {
-			s.app.reportError(formatRuntimeError(s.r, err))
-		}
+		// 回调在创建者实例作用域下跑:链式 setTimeout(倒计时)
+		// 新建的 timer 仍归该实例,卸载一并取消(批5)。
+		s.withScope(scope, func() {
+			if _, err := s.callFn(fnObj, engine.Undefined(), callArgs); err != nil {
+				s.app.reportError(formatRuntimeError(s.r, err))
+			}
+		})
 	}
 
 	var cancelFn func()
@@ -574,6 +719,7 @@ func (s *session) jsSetInterval(_ *engine.Realm, _ engine.Value, args []engine.V
 	s.timerMu.Lock()
 	s.nextTmrID++
 	id := s.nextTmrID
+	scope := s.currentScope()
 	stopped := false
 	var cancelCur func()
 	var schedule func()
@@ -585,9 +731,11 @@ func (s *session) jsSetInterval(_ *engine.Realm, _ engine.Value, args []engine.V
 				return
 			}
 			s.timerMu.Unlock()
-			if _, err := s.callFn(fnObj, engine.Undefined(), callArgs); err != nil {
-				s.app.reportError(formatRuntimeError(s.r, err))
-			}
+			s.withScope(scope, func() {
+				if _, err := s.callFn(fnObj, engine.Undefined(), callArgs); err != nil {
+					s.app.reportError(formatRuntimeError(s.r, err))
+				}
+			})
 			s.timerMu.Lock()
 			if !stopped && !s.isClosed() {
 				schedule()
@@ -602,6 +750,7 @@ func (s *session) jsSetInterval(_ *engine.Realm, _ engine.Value, args []engine.V
 		}
 	}
 	schedule()
+	s.recordTimer(id)
 	s.timers[id] = func() {
 		stopped = true
 		if cancelCur != nil {
@@ -636,10 +785,12 @@ func (s *session) jsRequestAnimationFrame(_ *engine.Realm, _ engine.Value, args 
 		return s.jsSetTimeout(s.r, engine.Undefined(), []engine.Value{fnVal, engine.Int64Value(16)})
 	}
 	fnObj := fnVal.AsObject()
+	scope := s.currentScope()
 	s.timerMu.Lock()
 	s.nextRafID++
 	id := s.nextRafID
 	s.timerMu.Unlock()
+	s.recordRAF(id)
 
 	var loop *ui.FrameLoop
 	loop = ui.OnFrame(func(f ui.Frame) bool {
@@ -651,9 +802,11 @@ func (s *session) jsRequestAnimationFrame(_ *engine.Realm, _ engine.Value, args 
 			return false
 		}
 		ts := float64(f.Now.UnixNano()) / 1e6
-		if _, err := s.callFn(fnObj, engine.Undefined(), []engine.Value{engine.NumberValue(ts)}); err != nil {
-			s.app.reportError(formatRuntimeError(s.r, err))
-		}
+		s.withScope(scope, func() {
+			if _, err := s.callFn(fnObj, engine.Undefined(), []engine.Value{engine.NumberValue(ts)}); err != nil {
+				s.app.reportError(formatRuntimeError(s.r, err))
+			}
+		})
 		return false // single frame, like browser requestAnimationFrame
 	})
 	s.timerMu.Lock()

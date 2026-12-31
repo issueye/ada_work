@@ -157,7 +157,7 @@ func (br *memoryBridge) view(u *UI) {
 					snap := br.Snap.Get()
 					return snap != nil && len(snap.Records) == 0
 				}, func() { br.empty() })
-				ui.For(func() []memRecordItem {
+				pagedFor(tk, 100, func() []memRecordItem {
 					if snap := br.Snap.Get(); snap != nil {
 						return snap.Records
 					}

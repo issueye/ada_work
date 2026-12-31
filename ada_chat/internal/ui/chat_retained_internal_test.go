@@ -114,11 +114,15 @@ func TestTranscriptRetainedBuildsOnceAndStreamTail(t *testing.T) {
 	shotInternal(t, tt, "transcript-retained-dark.png")
 }
 
-func TestTranscriptRetainedPaginationWindow(t *testing.T) {
+// 批5 虚拟化:305 行全量进快照、无「显示更早」分页入口,
+// List 只挂载视口行(rowBuilds 远小于行数),滚到顶部能看到
+// 最早消息(定位不回归)。
+func TestTranscriptRetainedVirtualizedWindow(t *testing.T) {
 	isolateStatePath(t)
 	now := time.Now()
-	msgs := make([]*app.Message, 0, chatWindowPage+5)
-	for i := 0; i < chatWindowPage+5; i++ {
+	const total = 305
+	msgs := make([]*app.Message, 0, total)
+	for i := 0; i < total; i++ {
 		msgs = append(msgs, &app.Message{
 			ID: i + 1, Role: app.RoleUser, At: now,
 			Text: fmt.Sprintf("消息 %d", i+1),
@@ -141,22 +145,21 @@ func TestTranscriptRetainedPaginationWindow(t *testing.T) {
 		t.Fatal("消息流桥未创建")
 	}
 	snap := br.Snap.Peek()
-	if snap.HiddenEarlier != 5 || len(snap.Rows) != chatWindowPage {
-		t.Fatalf("默认窗口应尾部 %d 行/隐藏 5: hidden=%d rows=%d",
-			chatWindowPage, snap.HiddenEarlier, len(snap.Rows))
+	if len(snap.Rows) != total {
+		t.Fatalf("虚拟化应全量行进快照: rows=%d want %d", len(snap.Rows), total)
 	}
-	if !tt.HasText("显示更早的消息（还有 5 条）") {
-		t.Fatalf("应显示分页入口: %v", tt.Texts())
+	if tt.HasText("显示更早的消息") {
+		t.Fatalf("虚拟化后不应有分页入口: %v", tt.Texts())
+	}
+	if br.rowBuilds >= total/2 {
+		t.Fatalf("List 应只挂载视口行: rowBuilds=%d total=%d", br.rowBuilds, total)
+	}
+	if !tt.HasText("消息 305") {
+		t.Fatalf("首帧应停在末尾: %v", tt.Texts())
 	}
 	tt.Scroll(500, 300, 0, -100000)
 	tt.Frame()
-	if err := tt.Click("显示更早的消息"); err != nil {
-		t.Fatalf("点击显示更早失败: %v", err)
-	}
-	tt.Frame()
-	snap = br.Snap.Peek()
-	if snap.HiddenEarlier != 0 || len(snap.Rows) != chatWindowPage+5 {
-		t.Fatalf("展开后应显示全部: hidden=%d rows=%d",
-			snap.HiddenEarlier, len(snap.Rows))
+	if !tt.HasText("消息 1") {
+		t.Fatalf("滚到顶部应看到最早消息: %v", tt.Texts())
 	}
 }

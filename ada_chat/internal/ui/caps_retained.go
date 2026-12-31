@@ -812,7 +812,7 @@ func (br *capsBridge) list(u *UI) {
 						})
 					})
 					ui.Column().Style(s.Width(s.Fill)).Children(func() {
-						ui.For(func() []capItem {
+						pagedFor(tk, 100, func() []capItem {
 							if snap := br.Snap.Get(); snap != nil {
 								return snap.Items
 							}

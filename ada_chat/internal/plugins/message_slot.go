@@ -83,3 +83,28 @@ func (h *Host) DrawMessageRetained(slot, key string, props map[string]any) {
 		})
 	}
 }
+
+// MessageRendererOnlyReviewRow 报告 message.renderer 槽位是否
+// 只有内置 review-row(批5 空 review 不挂载):review-row 在
+// 无回顾结果或机器人轮次整块不渲染,宿主可跳过逐行挂载;
+// 有第三方 renderer 时恒挂载(其渲染条件宿主不知道)。
+func (h *Host) MessageRendererOnlyReviewRow() bool {
+	if h == nil {
+		return false
+	}
+	h.tsxMu.Lock()
+	defer h.tsxMu.Unlock()
+	found := false
+	for _, tp := range h.tsxPlugins {
+		for _, s := range tp.slots {
+			if s.view.Slot != "message.renderer" {
+				continue
+			}
+			if tp.id != "review-row" {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}

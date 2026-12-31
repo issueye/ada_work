@@ -4,6 +4,9 @@ package ui
 // 提问弹窗已交给 ada_tsx 插件(ask-helper),这里只留单向通知。
 
 import (
+	"strconv"
+	"time"
+
 	"ada_chat/internal/hostui"
 
 	"ada_chat/internal/app"
@@ -17,6 +20,7 @@ func (u *UI) flushNotices(c *hostui.Context) {
 	// 窗口/超频率上限只攒不弹。卡顿修复批 3：帧 wake
 	// 走脏计数零扫描版，事件入口仍走 WakeMailboxConsumers。
 	u.App.WakeMailboxConsumersFrame()
+	u.flushSlowPluginNotices(c)
 	if msg := u.App.TakeHomeNotice(); msg != "" {
 		hostui.ShowToast(c, hostui.ToastProps{Title: "数据已搬进家目录", Description: msg, Type: hostui.ToastInfo})
 	}
@@ -48,5 +52,37 @@ func (u *UI) flushNotices(c *hostui.Context) {
 		}
 		hostui.ShowToast(c, hostui.ToastProps{Title: title, Description: n.Text, Type: typ})
 		u.App.DropNotice(n.ID)
+	}
+}
+
+// flushSlowPluginNotices 明示慢插件(批5 流畅预算):界面一轮
+// 同步 JS 超 50ms 软预算即记录,toast 每插件至多每分钟一条、
+// 只报新增计数;不打断插件、不停轮,硬上限到期才降级该组件。
+func (u *UI) flushSlowPluginNotices(c *hostui.Context) {
+	if u.Plugins == nil {
+		return
+	}
+	now := c.Now()
+	for _, sp := range u.Plugins.SlowPlugins() {
+		if u.slowToastAt == nil {
+			u.slowToastAt = map[string]time.Time{}
+			u.slowToastCount = map[string]int{}
+		}
+		if sp.Count <= u.slowToastCount[sp.ID] {
+			continue
+		}
+		if last, ok := u.slowToastAt[sp.ID]; ok && now.Sub(last) < time.Minute {
+			continue
+		}
+		u.slowToastAt[sp.ID] = now
+		u.slowToastCount[sp.ID] = sp.Count
+		hostui.ShowToast(c, hostui.ToastProps{
+			Title: "插件界面较慢:" + sp.ID,
+			Description: "一轮同步执行已超 50ms 流畅预算(最近约 " +
+				strconv.FormatInt(sp.Elapsed.Milliseconds(), 10) +
+				"ms,累计 " + strconv.Itoa(sp.Count) +
+				" 次)。已明示不打断;持续卡顿可在插件列表停用它。",
+			Type: hostui.ToastWarning,
+		})
 	}
 }

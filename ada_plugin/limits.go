@@ -25,8 +25,13 @@ type UILimits struct {
 	HostCallsPerSecond float64
 	HostCallBurst      int
 	// JS 堆与单轮执行(ada_tsx Options/Security 执行):
-	MemoryBytes   int64 // 0 = ada_tsx 默认 64MiB;-1 = 不限
-	ExecTimeoutMs int   // 0 = ada_tsx 默认 5s;-1 = 不限
+	MemoryBytes int64 // 0 = ada_tsx 默认 64MiB;-1 = 不限
+	// ExecTimeoutMs 是单轮同步 JS 硬上限(批5 流畅预算分工:
+	// 50ms 软预算只明示慢插件不打断,硬上限到期 Interrupt
+	// 降级该组件,不停轮)。旧值 builtin 10s/其余 5s 在 UI
+	// 作用域等于冻结窗口,收紧为 2s/1s;模块装载另有
+	// max(硬上限,5s) 装载预算,不误杀大包解析。
+	ExecTimeoutMs int // 0 = ada_tsx 默认 5s;-1 = 不限
 }
 
 // LimitsForTrust 按信任等级返回限额档。trust 词表与 ada_go caps
@@ -39,21 +44,21 @@ func LimitsForTrust(trust string) UILimits {
 			MaxArtifactBytes: 32 << 20, MaxFiles: 256, MaxComponents: 128,
 			MaxNodes: 50000, MaxHandlers: 10000, MaxSubscriptions: 1024, MaxTimers: 1024,
 			HostCallsPerSecond: 200, HostCallBurst: 400,
-			MemoryBytes: 256 << 20, ExecTimeoutMs: 10000,
+			MemoryBytes: 256 << 20, ExecTimeoutMs: 2000,
 		}
 	case "verified":
 		return UILimits{
 			MaxArtifactBytes: 8 << 20, MaxFiles: 128, MaxComponents: 64,
 			MaxNodes: 20000, MaxHandlers: 4000, MaxSubscriptions: 512, MaxTimers: 512,
 			HostCallsPerSecond: 60, HostCallBurst: 120,
-			MemoryBytes: 128 << 20, ExecTimeoutMs: 5000,
+			MemoryBytes: 128 << 20, ExecTimeoutMs: 1000,
 		}
 	default: // third-party 与未知
 		return UILimits{
 			MaxArtifactBytes: 2 << 20, MaxFiles: 64, MaxComponents: 32,
 			MaxNodes: 5000, MaxHandlers: 1000, MaxSubscriptions: 128, MaxTimers: 128,
 			HostCallsPerSecond: 20, HostCallBurst: 40,
-			MemoryBytes: 64 << 20, ExecTimeoutMs: 5000,
+			MemoryBytes: 64 << 20, ExecTimeoutMs: 1000,
 		}
 	}
 }

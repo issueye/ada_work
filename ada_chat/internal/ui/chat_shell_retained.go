@@ -9,7 +9,6 @@ package ui
 // 左上)浮卡默认收缩条。
 
 import (
-	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -401,7 +400,9 @@ func (br *chatShellBridge) scrollToEndRetained(u *UI, tk *ui.Signal[*theme.Token
 		return v != nil && v.ScrollAway
 	}, func() {
 		rkit.FocusRing(ui.ButtonBase()).Label("回到底部").Tooltip("回到底部").OnClick(func() {
-			u.transcriptBridge().scroll.ScrollTo(0, math.MaxFloat32, ui.Smooth)
+			if list := u.transcriptBridge().list; list != nil {
+				list.ScrollToEnd()
+			}
 			u.scrollAway = false
 			br.inv()
 		}).Style(

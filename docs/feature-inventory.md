@@ -23,7 +23,7 @@
 | 供应商切换 | ada_go | 部分 | `ada_go/platform/host/cli/cli.go` | 仅 openai/replay 两档，靠宿主 env 注入 |
 | 桌面流式对话渲染 | ada_chat | 可用 | `ada_chat/internal/ui/chat.go` | Markdown/思考/工具按序渲染，过程自动折叠 |
 | Mermaid 图表 | ada_chat | 可用 | `ada_chat/internal/ui/mermaid.go` | 原生绘制，失败回退代码块 |
-| 图片输入与工具图片 | ada_chat | 可用 | `ada_chat/internal/ui/composer.go`、`images.go` | 粘贴/选图，工具图进对应卡片可预览 |
+| 图片输入与工具图片 | ada_chat | 可用 | `ada_chat/internal/ui/composer.go`、`images.go` | 粘贴/选图，工具图进对应卡片可预览；位图 LRU(128条/64MB)+负缓存30s+大图异步解码占位(批5) |
 | 统一信箱 | ada_chat | 可用 | `ada_chat/internal/app/mailbox.go`、`mailbox_send.go`、`mailbox_consume.go`、`mailbox_child.go`、`mailbox_queue.go` | 五批落地：信封+日志+投影、用户发送入队先行、子代理事件+idle 消费轮、steer/continue/stop per-child 串行消费时寻址、收尾整删旧队列/BotWait 内存登记/bus inbox 直投；崩溃对账 claimed 回收不丢不重报；卡顿修复批 3 pending 索引/增量计数帧零扫描、日志压实（7 天墓碑+.bak）与内存淘汰 |
 | 输入队列/插入/停止 | ada_chat | 可用 | `ada_chat/internal/ui/composer.go`、`ada_chat/internal/app/mailbox_queue.go` | 统一信箱 Queued 信封排队（旧 Session.Queue 平行数组批 5 整删）、改道插话 claim 注入、撤回 dead、停止清队列 dead；队列条分类计数/明细 |
 | 请求失败自动重试 | ada_chat | 可用 | `ada_chat/docs/auto-retry.md` | 同会话最多 3 次 |
@@ -43,7 +43,7 @@
 | 图片工具 | ada_go | 可用 | `ada_go/plugins/tool/img-helper/` | 读图送模型、裁剪旋转缩放；仅 PNG/JPEG/GIF |
 | MCP 客户端 | ada_go | 部分 | `ada_go/plugins/tool/mcp-client/` | stdio+Streamable HTTP；resources/prompts 未做 |
 | 提问/确认/通知工具 | ada_go | 可用 | `ada_go/plugins/tool/ask-helper/` | 多题表单；无通道明确拒绝 |
-| A2UI 声明式界面 | ada_go+ada_chat | 部分 | `ada_go/plugins/tool/a2ui-helper/`、`ada_go/docs/a2ui.md` | A2UI v1.0 MVP：Basic catalog 14/18 组件+Chart 扩展(bar/line/pie/donut)、函数白名单 7+@index、主对话内联渲染等 action 回送；增量 patch/函数互调/Video 等 4 组件未覆盖，无桌面宿主明确拒绝，真机未验 |
+| A2UI 声明式界面 | ada_go+ada_chat | 部分 | `ada_go/plugins/tool/a2ui-helper/`、`ada_go/docs/a2ui.md` | A2UI v1.0 MVP：Basic catalog 14/18 组件+Chart 扩展(bar/line/pie/donut)、函数白名单 7+@index、主对话内联渲染等 action 回送；增量 patch/函数互调/Video 等 4 组件未覆盖，无桌面宿主明确拒绝，真机未验；批5细粒度绑定(reactive per-key信号+每组件Dynamic段，倒计时/每键只重建相关段，图表不反复重建) |
 | 技能列举/脚手架 | ada_go | 可用 | `ada_go/plugins/tool/skill-helper/` | 只读 SKILL.md，不执行技能脚本 |
 | 模型自助生成 TS 插件 | ada_go | 部分 | `ada_go/plugins/tool/plugin-helper/`、`ada_go/examples/fullstack-check/`、`ada_go/platform/check/` | plugin_scaffold 四形态(tool/fullstack/ui/assets)+等级落点、ada check 单目录最小 preset+冒烟、全栈示例与技能配方；批 F 强制先 scaffold（删手写退路、规范 v2 标识）、误放目录落点诊断（plugin_list/桌面列表/check 警告）、preset 拒绝误放引用；批 G1 plugin_activate 动态装配（机器人进程内 adopt/热重载回滚、下一轮可见、bus 激活通知、目录在扫描层即重启持久化不写 preset）；批 G2 consent 记录（pending 落盘机器人 data 目录、同意后再次激活续跑、拒绝持久化、启动 gate 防重启绕过）；批 G3 桌面动态发现（宿主识别激活/待同意通知重扫挂载面板+重新 hello 刷新明细、consent 行内确认读文件展示、pending/rejected 面板挡板、目录删除动态移除、手动刷新、supervisor 显式注入 consent 文件）；批 G4 技能/docs/工具文案/系统提示旧口径清理（删「重启生效」必需步、面板改激活通知自动重扫、Reloader 标记改已生产接线未冻结）+全链集成复跑；批 H 创作文档审计收尾（A40/B60 缺口补全：技能操作手册+host-methods/preset 参考、docs 新建 plugin-api-reference、触发描述与系统提示可发现性、对外 API 文档覆盖率门禁、纸面演练残留修复、审计附录 ada_go/docs/plugin-docs-audit.md；host.* 与事件名无登记表未纳入门禁）；Go 插件需重编译；真实 Windows 窗口面板动态出现/窄窗/弱模型新会话复测未验 |
 | 定时任务工具 | ada_go | 部分 | `ada_go/plugins/tool/schedule-helper/` | 只维护清单，执行靠桌面宿主轮询 |
@@ -95,9 +95,9 @@
 | TS 插件执行 | ada_jsrt | 可用 | `ada_jsrt/jsrt/runtime.go` | esbuild 降级+moejs 进程内运行，无 Node/CGO；单次调用 CPU 忙碌预算默认 30s（等待不计，超限中断并自动重载） |
 | Node 兼容子集 | ada_jsrt | 部分 | `ada_jsrt/docs/node-runtime-compat.md` | fs/net/http 等 C1~C2-；worker/inspector 明确不提供 |
 | mmnode 独立 TS 程序 | ada_jsrt | 部分 | `ada_jsrt/cmd/mmnode/` | run/check/build/serve/watch；第三方依赖构建期打包（声明门控+digest 锁定，`.node` 拒绝）；CPU 忙碌预算默认 30s（`--cpu-budget`，超限退出码 125/serve `-32005`）；流式 IPC（`stream/1` 增量块+信用背压、`binary/1` 原始字节分帧，能力协商兼容旧对端，`Worker.CallStream`/`ctx.emit`）；JS 信号监听不提供 |
-| 前端插件真 TSX 运行时 | ada_tsx | 可用 | `ada_tsx/`、`ada_tsx/docs/` | fork mygo-tsx 独立模块+插件安全面（能力裁剪/限额/caller 绑定），真 TSX 组件挂 mygo 原生控件 |
+| 前端插件真 TSX 运行时 | ada_tsx | 可用 | `ada_tsx/`、`ada_tsx/docs/` | fork mygo-tsx 独立模块+插件安全面（能力裁剪/限额/caller 绑定），真 TSX 组件挂 mygo 原生控件；批5:ViewFuncProps多实例共享session(模块级状态共享、timer/effect按实例回收)、reactive per-key细粒度信号、流畅软预算50ms慢轮次明示不打断+硬上限builtin2s/第三方1s(装载5s保底) |
 | format 3 产物与 ada pack | ada_plugin+ada_go | 可用 | `ada_plugin/artifact.go`、`ada_go/platform/uipack/` | ui.apiVersion 2、单 bundle 产物+摘要绑定签名、consent 纳入 uiRuntime 扩维；format 2/旧签名明示失效 |
-| 桌面插件单路宿主 | ada_chat | 部分 | `ada_chat/internal/plugins/tsx_host.go`、`tsx_source.go` | format 3 产物与真 TSX 源码唯一装载路径，13 内置+hello 全迁；旧标记源码/旧清单明示拒绝需重写重签；真实窗口全量实测待验 |
+| 桌面插件单路宿主 | ada_chat | 部分 | `ada_chat/internal/plugins/tsx_host.go`、`tsx_source.go` | format 3 产物与真 TSX 源码唯一装载路径，13 内置+hello 全迁；旧标记源码/旧清单明示拒绝需重写重签；真实窗口全量实测待验；批5:message.renderer共享session+空review不挂载、慢插件toast明示(每插件每分钟至多一条)、对话/任务ui.List虚拟化、嵌页长列表分页上限1000明示 |
 | ada_t 包层与主题令牌 | ada_t | 可用 | `ada_t/plugin/`、`ada_t/lobe/` | 清单读取/槽位常量/安装索引/信封验签+Lobe 令牌；旧 RenderPlan/surface.js/mygoui 对账渲染层批4 整删不留 shim |
 | UI 插件契约与签名信封 | ada_plugin | 可用 | `ada_plugin/spec.go`、`envelope.go` | 三方共用同一定义，ed25519 信封 |
 | 桌面 UI 插件宿主 | ada_chat | 部分 | `ada_chat/internal/plugins/host.go` | 13 内置+磁盘插件（ada_tsx 单路）；command/bot.menu 占位组件借 dialog.layer 挂载注册回调 |

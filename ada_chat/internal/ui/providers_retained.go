@@ -519,7 +519,7 @@ func (br *providerBridge) modelsPane(u *UI) {
 					rkit.Fg(tk, func(t *theme.Tokens) s.Color { return t.TextSecondary }))
 			})
 		})
-		ui.For(func() []providerModelItem {
+		pagedFor(tk, 100, func() []providerModelItem {
 			if snap := br.Snap.Get(); snap != nil && snap.Detail != nil {
 				return snap.Detail.Models
 			}

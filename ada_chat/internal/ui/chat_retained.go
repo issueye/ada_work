@@ -1,10 +1,12 @@
 package ui
 
-// 对话消息流真保留式(批 E 第五轮):消息行进 For(键=消息
-// id),未变行复用;流式尾段正文走信号(markdown Stream
-// 增量揭示),增量只更新信号不重跑行;长会话保留批 C 上限
-// 分页语义(默认尾部 300 行,顶部「显示更早的消息」逐页
-// 展开,尾行恒在场,FollowEnd 不受影响)。宿主帧只折算
+// 对话消息流真保留式(批 E 第五轮):消息行进 ui.List 虚拟化
+// (卡顿修复批5,键=消息 id),只挂载视口±overscan 行——旧口径
+// 尾部 300 行窗口+「显示更早」逐页展开无上限不回缩,300 行
+// 全量建节点。现全量行进快照(行缓存指针命中,折算廉价),
+// List 只建可见行;带待操作 A2UI/流式行经 Keep 常驻挂载,
+// 滚出视口不丢表单状态。流式尾段正文走信号(markdown
+// Stream 增量揭示),增量只更新信号不重跑行。宿主帧只折算
 // 快照推送,动作回调宿主原有方法写回宿主状态。
 
 import (
@@ -25,9 +27,6 @@ import (
 	"ada_chat/internal/theme"
 	"ada_chat/internal/ui/rkit"
 )
-
-// chatWindowPage 是长会话上限分页的窗口/页大小(行,批 C)。
-const chatWindowPage = 300
 
 // partSnap 是一轮回答里一个内容块的快照。
 type partSnap struct {
@@ -126,14 +125,15 @@ type transcriptSnapshot struct {
 	EmptyDesc  string
 	// Rows 是行指针:未变行跨帧同一指针(行缓存),桥等值与
 	// ui.For 复用都走指针比较。
-	Rows          []*messageSnap
-	HiddenEarlier int
+	Rows []*messageSnap
 }
 
 type transcriptBridge struct {
 	*rkit.Bridge[transcriptSnapshot]
-	hostCtx     *hostui.Context
-	scroll      *ui.ScrollState
+	hostCtx *hostui.Context
+	// list 是虚拟化消息列表元素(批5):回到底部/摘要定位/
+	// scrollAway 判定走它,不再有 ScrollState。
+	list        *ui.ListElement[*messageSnap, int]
 	streamSrc   *ui.Signal[string]
 	streamDone  *ui.Signal[bool]
 	rowBuilds   int
@@ -147,7 +147,6 @@ func (u *UI) transcriptBridge() *transcriptBridge {
 	if u.transcriptRetained == nil {
 		u.transcriptRetained = &transcriptBridge{
 			Bridge:      rkit.NewBridge[transcriptSnapshot](),
-			scroll:      ui.NewScrollState(),
 			streamSrc:   ui.NewSignal(""),
 			streamDone:  ui.NewSignal(false),
 			changeCache: map[string]toolChangeCacheEntry{},
@@ -195,7 +194,9 @@ func (u *UI) prepareTranscript(c *hostui.Context, tk *theme.Tokens) {
 	if u.compactWatchID != 0 && len(msgs) > 0 && msgs[0].ID == u.compactWatchID &&
 		msgs[0].Compact != nil && msgs[0].Compact.State == app.CompactDone {
 		u.compactWatchID = 0
-		br.scroll.ScrollTo(0, 0)
+		if br.list != nil {
+			br.list.ScrollTo(0, s.Start)
+		}
 	}
 	snap, streamText, streaming := u.transcriptSnapshotOf(c, sess)
 	if br.streamSrc.Peek() != streamText {
@@ -208,11 +209,14 @@ func (u *UI) prepareTranscript(c *hostui.Context, tk *theme.Tokens) {
 		c.MarkSpinnerActive()
 	}
 	br.Push(snap, tk)
-	// 「回到底部」只在列表被滚离末尾时出现;滚动状态读上一帧布局。
-	// 平滑回到底部途中目标已在末尾,不让按钮闪回。
-	_, targetY, targetOn := br.scroll.Target()
-	u.scrollAway = len(msgs) > 0 && br.scroll.Y() < br.scroll.MaxY()-4 &&
-		!(targetOn && targetY >= br.scroll.MaxY()-4)
+	if u.chatScrollEndPending && br.list != nil {
+		// 切换会话:新列表从末尾开始,不带上一条的滚动位置。
+		u.chatScrollEndPending = false
+		br.list.ScrollToEnd()
+	}
+	// 「回到底部」只在列表被滚离末尾时出现(批5:List AtEnd
+	// 读上一帧布局;FollowEnd 跟随中恒在末尾)。
+	u.scrollAway = len(msgs) > 0 && br.list != nil && !br.list.AtEnd()
 }
 
 // transcriptSnapshotOf 折算消息流快照:只折分页窗口内的行,
@@ -247,15 +251,9 @@ func (u *UI) transcriptSnapshotOf(c *hostui.Context, sess *app.Session) (
 		}
 		return snap, "", false
 	}
-	window := chatWindowPage
-	if u.chatShown > window {
-		window = u.chatShown
-	}
+	// 批5 虚拟化:全量行进快照,List 只挂载可见行,不再有
+	// 300 行窗口/显示更早分页。
 	start := 0
-	if len(msgs) > window {
-		start = len(msgs) - window
-	}
-	snap.HiddenEarlier = start
 	// UserSent 一趟分组(批2:旧口径每行扫全部记录 O(行×记录),
 	// 且每帧按全部消息建 allIDs 表)。锚窗口内消息的记录进
 	// 对应组;tail 记录(锚点 0/未消费孤儿)并入最新消息组——
@@ -477,7 +475,13 @@ func (u *UI) foldMessageRow(ctx *rowFoldCtx, index int,
 		row.RetryLabel = retryLabelOf(m.Retry)
 	}
 	row.A2UISig = ctx.a2uiSigs[m.ID]
-	if ctx.hasSlot && !m.Streaming {
+	// 空 review 不挂载(批5):槽位只有 review-row 时,无回顾
+	// 结果/机器人轮次整块不渲染,不逐行建实例(共享 session
+	// 后仍省组件挂载与节点)。有第三方 renderer 恒挂载。
+	reviewHidden := ctx.slotOnlyReview &&
+		(m.Review == nil || app.NormalizeExecMode(m.ExecMode) == app.ExecModeRobot ||
+			(app.NormalizeExecMode(m.ExecMode) == "" && ctx.effMode == app.ExecModeRobot))
+	if ctx.hasSlot && !m.Streaming && !reviewHidden {
 		row.FooterSlot = ctx.slotIDs +
 			"\x00" + strconv.Itoa(m.ID) + "\x00" +
 			fmt.Sprintf("%v|%s|%s", m.Review, m.ExecMode, sess.Kind)
@@ -610,7 +614,17 @@ func (u *UI) messageByID(id int) (*app.Session, *app.Message) {
 	return sess, nil
 }
 
+// holdChatPlace 展开/收起行内折叠时让对话 List 停在原地
+// (批5 虚拟化):FollowEnd 否则把末尾行长高当新内容跟到底,
+// 被点的展开/收起按钮滚出视口。滚回末尾后自动恢复跟随。
+func (u *UI) holdChatPlace() {
+	if u.transcriptRetained != nil && u.transcriptRetained.list != nil {
+		u.transcriptRetained.list.HoldPlace()
+	}
+}
+
 func (u *UI) toggleToolOpen(msgID int, toolID, toolName string) {
+	u.holdChatPlace()
 	_, m := u.messageByID(msgID)
 	if m == nil {
 		return
@@ -624,6 +638,7 @@ func (u *UI) toggleToolOpen(msgID int, toolID, toolName string) {
 }
 
 func (u *UI) togglePartOpen(msgID, index int) {
+	u.holdChatPlace()
 	_, m := u.messageByID(msgID)
 	if m == nil || index < 0 || index >= len(m.Parts) {
 		return
@@ -632,6 +647,7 @@ func (u *UI) togglePartOpen(msgID, index int) {
 }
 
 func (u *UI) toggleProcessOpen(msgID int) {
+	u.holdChatPlace()
 	if u.processOpen == nil {
 		u.processOpen = map[int]bool{}
 	}
@@ -639,6 +655,7 @@ func (u *UI) toggleProcessOpen(msgID int) {
 }
 
 func (u *UI) toggleReportOpen(msgID int, section string) {
+	u.holdChatPlace()
 	if u.reportOpen == nil {
 		u.reportOpen = map[string]bool{}
 	}
@@ -668,26 +685,25 @@ func (u *UI) openTaskModalFromTool(msgID int, toolID string) {
 func (br *transcriptBridge) view(u *UI) {
 	br.Builds++
 	tk := br.Tk
-	ui.ScrollView().FollowEnd().TrackScroll(br.scroll).Style(
+	ui.Column().Style(
 		s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
 	).Children(func() {
-		ui.Column().Style(
-			s.Gap(spaceSM), s.Width(s.Fill), s.MinHeight(s.Fill),
+		// 顶部浮卡避让(批5):固定 spacer 占位,List 视口在其
+		// 下——旧口径内边距在滚动内容里,内容会滚到浮卡下;
+		// 现内容不进浮卡区,FollowEnd 不受影响。
+		ui.Box().Style(s.Width(s.Fill), s.NoShrink(true),
 			s.Dynamic(func() s.Attr {
-				// 顶部内边距含浮卡避让(UED 批3):首屏正文不被
-				// 任务/回顾收缩条盖住;无浮卡时与原口径一致。
 				top := float32(space2XL) + floatTopInset(u.statusCardsBridge().Snap.Get())
-				justify := s.Justify(s.End)
-				if v := br.Snap.Get(); v != nil && v.Empty {
-					justify = s.Justify(s.Center)
-				}
-				return s.Of(s.Padding(style.Pad(top, space3XL, spaceLG, space3XL)), justify)
-			}),
-		).Children(func() {
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.Empty
-			}, func() {
+				return s.Height(top)
+			}))
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v != nil && v.Empty
+		}, func() {
+			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
+				s.Justify(s.Center),
+				s.Padding(style.Pad(0, space3XL, spaceLG, space3XL)),
+			).Children(func() {
 				ui.DynamicOn(func() string {
 					v := br.Snap.Get()
 					if v == nil {
@@ -699,41 +715,45 @@ func (br *transcriptBridge) view(u *UI) {
 						br.snapTitle(), br.snapDesc(), nil)
 				})
 			})
-			ui.Show(func() bool {
-				v := br.Snap.Get()
-				return v != nil && v.HiddenEarlier > 0
-			}, func() {
-				rkit.FocusRing(ui.ButtonBase()).Label("显示更早的消息").OnClick(func() {
-					if u.chatShown < chatWindowPage {
-						u.chatShown = chatWindowPage
-					}
-					u.chatShown += chatWindowPage
-					br.inv()
-				}).Style(s.Height(36), s.Width(s.Fill),
-					s.Direction(s.Horizontal), s.Align(s.Center),
-					s.Justify(s.Center), s.Cursor(s.CursorPointer),
-					rkit.Fg(tk, func(t *theme.Tokens) s.Color {
-						return t.TextSecondary
-					})).Children(func() {
-					ui.Text(func() string {
-						n := 0
-						if v := br.Snap.Get(); v != nil {
-							n = v.HiddenEarlier
-						}
-						return "显示更早的消息（还有 " + strconv.Itoa(n) + " 条）"
-					}).Style(s.FontSize(13))
-				})
-			})
-			ui.For(func() []*messageSnap {
+		})
+		ui.Show(func() bool {
+			v := br.Snap.Get()
+			return v == nil || !v.Empty
+		}, func() {
+			list := ui.List(func() []*messageSnap {
 				if v := br.Snap.Get(); v != nil {
 					return v.Rows
 				}
 				return nil
 			}, func(row *messageSnap) int { return row.ID },
-				func(row *messageSnap) {
+				func(row *messageSnap, _ ui.ListRow) {
 					br.rowBuilds++
 					br.messageRowRetained(u, *row)
 				})
+			list.FollowEnd().EstimatedRowHeight(120).Overscan(4)
+			// Keep:待操作 A2UI 表单与流式行滚出视口也常驻
+			// 挂载,表单填写/流式揭示状态不丢;其余行回收。
+			list.Keep(func() []int {
+				v := br.Snap.Peek()
+				if v == nil {
+					return nil
+				}
+				var keep []int
+				for i, row := range v.Rows {
+					if row.A2UISig != "" || row.Streaming {
+						keep = append(keep, i)
+					}
+				}
+				return keep
+			})
+			// 不设 RowLabel:行内 Row 已带无障碍标签,重复设会双份读出。
+			// 行内边距:横向与旧版一致,纵向 spaceSM 充当行间隙
+			// (旧 Column Gap),底部 spaceLG 收尾在每行下内边距
+			// 之外由末行自然带出。
+			list.RowStyle(s.Padding(style.Pad(0, space3XL, spaceSM, space3XL)))
+			list.Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
+				s.Justify(s.End))
+			br.list = list
 		})
 	})
 }
@@ -1241,7 +1261,9 @@ func (br *transcriptBridge) compactCardRetained(u *UI, row messageSnap) {
 					// 摘要卡在列表顶部:展开原文会把卡头顶出视口
 					// (FollowEnd 锚着末尾),滚回顶部让卡头与
 					// 「撤销压缩」留在眼前。
-					br.scroll.ScrollTo(0, 0)
+					if br.list != nil {
+						br.list.ScrollTo(0, s.Start)
+					}
 					br.inv()
 				})
 				plainTextButtonRetained(tk, "撤销压缩", func() {

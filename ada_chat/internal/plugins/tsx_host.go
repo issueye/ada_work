@@ -53,6 +53,47 @@ type tsxPlugin struct {
 	limiter    *callLimiter
 	slots      []tsxSlot
 	components map[string]string // 组件名 → 入口模块路径(按名内联挂载用)
+
+	// 慢轮次记录(批5 流畅预算):超 50ms 软预算的同步 JS
+	// 轮次计数与最近一次,供 UI toast 明示与插件列表核对。
+	// OnSlow 在定时器 goroutine 写,slowMu 护。
+	slowMu      sync.Mutex
+	slowCount   int
+	slowLastAt  time.Time
+	slowElapsed time.Duration
+}
+
+// SlowPlugin 是一条慢插件明示记录。
+type SlowPlugin struct {
+	ID      string
+	Count   int
+	Elapsed time.Duration
+	LastAt  time.Time
+}
+
+// SlowPlugins 返回有慢轮次记录的插件(批5):UI 帧节流 toast
+// 明示,不打断插件、不停轮。
+func (h *Host) SlowPlugins() []SlowPlugin {
+	if h == nil {
+		return nil
+	}
+	h.tsxMu.Lock()
+	plugins := make([]*tsxPlugin, 0, len(h.tsxPlugins))
+	for _, tp := range h.tsxPlugins {
+		plugins = append(plugins, tp)
+	}
+	h.tsxMu.Unlock()
+	var out []SlowPlugin
+	for _, tp := range plugins {
+		tp.slowMu.Lock()
+		if tp.slowCount > 0 {
+			out = append(out, SlowPlugin{ID: tp.id, Count: tp.slowCount,
+				Elapsed: tp.slowElapsed, LastAt: tp.slowLastAt})
+		}
+		tp.slowMu.Unlock()
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 type tsxSlot struct {
@@ -219,10 +260,27 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 	h.tsxMu.Lock()
 	modalGate := h.modalGate
 	h.tsxMu.Unlock()
+	sec := tsxSecurityFor(trust, lim)
+	sec.OnSlow = func(slow tsx.SlowTurn) {
+		tp.slowMu.Lock()
+		tp.slowCount++
+		tp.slowLastAt = time.Now()
+		tp.slowElapsed = slow.Elapsed
+		n := tp.slowCount
+		tp.slowMu.Unlock()
+		// 日志节流:首报与每 20 次报一行,toast 由 UI 帧节流。
+		if n == 1 || n%20 == 0 {
+			log.Printf("[plugin] %s 界面一轮同步执行超流畅预算 %s(已跑 %s,累计 %d 次);不打断,硬上限到期才降级该组件",
+				m.ID, slow.Budget, slow.Elapsed.Round(time.Millisecond), n)
+		}
+		if h.dispatch != nil {
+			h.dispatch(func() {})
+		}
+	}
 	app := tsx.New(tsx.Options{
 		Bytecode:      bundle,
 		MemoryLimit:   lim.MemoryBytes,
-		Security:      tsxSecurityFor(trust, lim),
+		Security:      sec,
 		IconResolver:  resolvePluginIcon,
 		ModalGate:     modalGate,
 		ModalPriority: modalPriorityOf(m.ID),
