@@ -114,15 +114,43 @@ func (a *App) childLock(key string) *sync.Mutex {
 }
 
 // pendingChildCommands 返回某机器人待消费子会话指令
-// （pending，日志序即 seq 序）。
+// （pending，日志序即 seq 序）。批 3 只扫 pending 索引。
 func (a *App) pendingChildCommands(botID int) []MailboxEnvelope {
-	var out []MailboxEnvelope
-	for _, env := range a.mailboxEnvelopes(botID) {
-		if isChildCommandEnv(env) && env.State == MailboxPending {
-			out = append(out, env)
-		}
+	return a.mailboxPendingScan(botID, func(env *MailboxEnvelope) bool {
+		return isChildCommandEnv(*env)
+	})
+}
+
+// mailboxChildDeferBackoff 是延后指令的帧 wake 重试退避
+// （批 3）：目标运行中延后的指令不再每帧 claim/release
+// 各 fsync 一次重试；事件 wake（目标终态/续聊回复/用户
+// 再发）走 force 立即重试，退避只挡帧上盲重试。变量供
+// 测试缩短。
+var mailboxChildDeferBackoff = 2 * time.Second
+
+// childDeferredUntil 读延后退避截止（内存态）。
+func (a *App) childDeferredUntil(botID int, id string) time.Time {
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	if box := a.ensureMailboxLoadedLocked(botID); box != nil {
+		return box.deferredUntil[id]
 	}
-	return out
+	return time.Time{}
+}
+
+// setChildDeferred 记/清延后退避（until 零值清除）。
+func (a *App) setChildDeferred(botID int, id string, until time.Time) {
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(botID)
+	if box == nil {
+		return
+	}
+	if until.IsZero() {
+		delete(box.deferredUntil, id)
+	} else {
+		box.deferredUntil[id] = until
+	}
 }
 
 // kickChildConsumer 是发送点受理后的消费者 kick：阻塞等
@@ -168,10 +196,10 @@ func (a *App) kickChildConsumer(sub *userSendSubmission, intent userSendIntent) 
 				}
 			}
 		} else {
-			a.pumpChildCommands(sub.botID(), key, true)
+			a.pumpChildCommands(sub.botID(), key, true, true)
 		}
 	} else {
-		a.pumpChildCommands(sub.botID(), key, true)
+		a.pumpChildCommands(sub.botID(), key, true, true)
 	}
 	// 结局以信封状态为准写回受理方（送达态/排队/dead）。
 	env := a.mailboxEnvelopeByID(sub.botID(), sub.envID)
@@ -207,11 +235,18 @@ func (a *App) kickChildConsumer(sub *userSendSubmission, intent userSendIntent) 
 // 后 pump，不因引擎未就绪误 dead）。非阻塞试锁：同
 // child 已有消费者在跑时它会排空队列，不重复 claim。
 func (a *App) wakeSubagentMailbox() {
+	a.wakeSubagentMailboxForce(true)
+}
+
+// wakeSubagentMailboxForce 同 wakeSubagentMailbox；
+// force=false 是帧 wake（批 3）：无待消费指令计数为零
+// 的机器人零扫描，延后退避内的指令不盲重试。
+func (a *App) wakeSubagentMailboxForce(force bool) {
 	if a == nil || a.Engine == nil {
 		return
 	}
 	for _, b := range a.Bots {
-		if b == nil {
+		if b == nil || a.mailboxWakeCounts(b.ID).child == 0 {
 			continue
 		}
 		keys := map[string]bool{}
@@ -224,7 +259,7 @@ func (a *App) wakeSubagentMailbox() {
 		}
 		sort.Strings(sorted)
 		for _, k := range sorted {
-			a.pumpChildCommands(b.ID, k, false)
+			a.pumpChildCommands(b.ID, k, false, force)
 		}
 	}
 }
@@ -233,8 +268,9 @@ func (a *App) wakeSubagentMailbox() {
 // 逐条 claim 消费（stop 优先跳队，见文件头顺序语义），
 // 队首延后（等本轮结束）时停泵等下次 wake，stop 仍可
 // 跳过延后队首先消费。blocking=false 时试锁失败直接返
-// 回（已有消费者在排空）。
-func (a *App) pumpChildCommands(botID int, key string, blocking bool) {
+// 回（已有消费者在排空）。force=false（帧 wake）时延后
+// 退避内的指令跳过不重试（stop 不受退避挡，见下）。
+func (a *App) pumpChildCommands(botID int, key string, blocking, force bool) {
 	if a.Engine == nil {
 		return // 引擎未接上：pending 留待 SetEngine 后投递
 	}
@@ -254,6 +290,22 @@ func (a *App) pumpChildCommands(botID int, key string, blocking bool) {
 		}
 		if len(queue) == 0 {
 			return
+		}
+		// 帧 wake 退避（批 3）：延后指令退避内跳过，stop
+		// 是中断不挡——stop 仍可跳过延后队首先消费。
+		if !force {
+			now := a.now()
+			ready := queue[:0]
+			for _, env := range queue {
+				if env.Kind == MailboxStop ||
+					!now.Before(a.childDeferredUntil(botID, env.ID)) {
+					ready = append(ready, env)
+				}
+			}
+			queue = ready
+			if len(queue) == 0 {
+				return
+			}
 		}
 		// stop 优先：跳过 pending steer/continue 先消费。
 		pick := queue[0]
@@ -281,9 +333,12 @@ func (a *App) pumpChildCommands(botID int, key string, blocking bool) {
 		}
 		if outcome == childCmdDeferred {
 			// 队首延后等目标本轮结束：停泵（stop 已在上方
-			// 优先消费，不会被延后队首挡住）。
+			// 优先消费，不会被延后队首挡住）；记帧 wake
+			// 退避，事件 wake 仍立即重试（批 3）。
+			a.setChildDeferred(botID, pick.ID, a.now().Add(mailboxChildDeferBackoff))
 			return
 		}
+		a.setChildDeferred(botID, pick.ID, time.Time{})
 	}
 }
 

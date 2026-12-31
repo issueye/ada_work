@@ -24,7 +24,7 @@
 | 桌面流式对话渲染 | ada_chat | 可用 | `ada_chat/internal/ui/chat.go` | Markdown/思考/工具按序渲染，过程自动折叠 |
 | Mermaid 图表 | ada_chat | 可用 | `ada_chat/internal/ui/mermaid.go` | 原生绘制，失败回退代码块 |
 | 图片输入与工具图片 | ada_chat | 可用 | `ada_chat/internal/ui/composer.go`、`images.go` | 粘贴/选图，工具图进对应卡片可预览 |
-| 统一信箱 | ada_chat | 可用 | `ada_chat/internal/app/mailbox.go`、`mailbox_send.go`、`mailbox_consume.go`、`mailbox_child.go`、`mailbox_queue.go` | 五批落地：信封+日志+投影、用户发送入队先行、子代理事件+idle 消费轮、steer/continue/stop per-child 串行消费时寻址、收尾整删旧队列/BotWait 内存登记/bus inbox 直投；崩溃对账 claimed 回收不丢不重报 |
+| 统一信箱 | ada_chat | 可用 | `ada_chat/internal/app/mailbox.go`、`mailbox_send.go`、`mailbox_consume.go`、`mailbox_child.go`、`mailbox_queue.go` | 五批落地：信封+日志+投影、用户发送入队先行、子代理事件+idle 消费轮、steer/continue/stop per-child 串行消费时寻址、收尾整删旧队列/BotWait 内存登记/bus inbox 直投；崩溃对账 claimed 回收不丢不重报；卡顿修复批 3 pending 索引/增量计数帧零扫描、日志压实（7 天墓碑+.bak）与内存淘汰 |
 | 输入队列/插入/停止 | ada_chat | 可用 | `ada_chat/internal/ui/composer.go`、`ada_chat/internal/app/mailbox_queue.go` | 统一信箱 Queued 信封排队（旧 Session.Queue 平行数组批 5 整删）、改道插话 claim 注入、撤回 dead、停止清队列 dead；队列条分类计数/明细 |
 | 请求失败自动重试 | ada_chat | 可用 | `ada_chat/docs/auto-retry.md` | 同会话最多 3 次 |
 | 移动富消息渲染 | ada_mobile | 可用 | `ada_mobile/chat.go`、`view_chat.go` | 思考/工具/图片/计划/用量分块，过程折叠 |

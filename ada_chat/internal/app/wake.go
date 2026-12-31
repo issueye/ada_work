@@ -65,17 +65,18 @@ func botWaitOf(env MailboxEnvelope) BotWait {
 }
 
 // allWaits 返回全部 pending bot.wait 信封投影(扫各机器
-// 人信箱;等待信封落在发起方信箱)。
+// 人信箱 pending 索引;等待信封落在发起方信箱)。批 3:
+// 无等待计数为零的机器人零扫描。
 func (a *App) allWaits() []BotWait {
 	var out []BotWait
 	for _, b := range a.Bots {
-		if b == nil {
+		if b == nil || a.mailboxWakeCounts(b.ID).wait == 0 {
 			continue
 		}
-		for _, env := range a.mailboxEnvelopes(b.ID) {
-			if env.Kind == MailboxBotWait && env.State == MailboxPending {
-				out = append(out, botWaitOf(env))
-			}
+		for _, env := range a.mailboxPendingScan(b.ID, func(env *MailboxEnvelope) bool {
+			return env.Kind == MailboxBotWait
+		}) {
+			out = append(out, botWaitOf(env))
 		}
 	}
 	return out
@@ -153,12 +154,20 @@ func (a *App) AddWaiter(fromBotID, fromSessionID, toBotID, toSessionID, toTurn i
 	return botWaitOf(*env), nil
 }
 
-// WaitersFor 返回某个机器人作为发起方的等待;界面据此显示「等待唤醒」。
+// WaitersFor 返回某个机器人作为发起方的等待;界面据此显
+// 示「等待唤醒」。批 3:只扫本机器人 pending 索引(侧栏
+// 每机器人行调用,不再 O(机器人×全部信封)),无等待计数
+// 为零直接返回。
 func (a *App) WaitersFor(botID int) []BotWait {
+	if a.mailboxWakeCounts(botID).wait == 0 {
+		return nil
+	}
 	var out []BotWait
 	now := a.now()
-	for _, w := range a.allWaits() {
-		if w.FromBotID == botID && !now.After(w.ExpiresAt) {
+	for _, env := range a.mailboxPendingScan(botID, func(env *MailboxEnvelope) bool {
+		return env.Kind == MailboxBotWait
+	}) {
+		if w := botWaitOf(env); w.FromBotID == botID && !now.After(w.ExpiresAt) {
 			out = append(out, w)
 		}
 	}

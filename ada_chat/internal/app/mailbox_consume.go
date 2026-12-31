@@ -282,13 +282,9 @@ func (a *App) dropMainNoteForInbox(e *InboxEntry, typ, note string) {
 	if e == nil || !a.mailboxLive {
 		return
 	}
-	for _, env := range a.mailboxEnvelopes(e.BotID) {
-		if !isMainNoteEnv(env) {
-			continue
-		}
-		if inboxKeyForMainNoteDedupe(env.DedupeKey) != e.Key {
-			continue
-		}
+	for _, env := range a.mailboxScanCopies(e.BotID, func(env *MailboxEnvelope) bool {
+		return isMainNoteEnv(*env) && inboxKeyForMainNoteDedupe(env.DedupeKey) == e.Key
+	}) {
 		if typ == "retire" || env.State == MailboxPending || env.State == MailboxClaimed {
 			a.mailboxTransition(e.BotID, env.ID, typ, note)
 		}
@@ -393,18 +389,30 @@ func (a *App) consumeAttemptAllowed(botID int, now time.Time) bool {
 }
 
 // WakeMailboxConsumers 是③idle 唤醒入口（原 FlushInbox
-// 调用点全切这里，界面每帧与事件入口都调）：主会话空闲、
-// 不在静默时段、通知未关闭、合并窗口已过且未超频率上限
-// 时，每个有完成/需拍板类待消费的机器人开一轮消费轮。
-// 忙碌/静默/关闭/窗口内/超限只攒不弹；无新结果不唤醒。
-// 返回本次开出的消费轮数。引擎未接上时不唤醒（条目与
-// note 留待轮次边界消费，不拼假汇报）。
+// 调用点全切这里，事件入口调）：主会话空闲、不在静默时
+// 段、通知未关闭、合并窗口已过且未超频率上限时，每个有
+// 完成/需拍板类待消费的机器人开一轮消费轮。忙碌/静默/
+// 关闭/窗口内/超限只攒不弹；无新结果不唤醒。返回本次开
+// 出的消费轮数。引擎未接上时不唤醒（条目与 note 留待轮
+// 次边界消费，不拼假汇报）。
 func (a *App) WakeMailboxConsumers() int {
+	return a.wakeMailboxConsumers(true)
+}
+
+// WakeMailboxConsumersFrame 是帧上 wake（批 3 事件驱动/
+// 脏标记）：语义同 WakeMailboxConsumers，但无待消费时
+// 只看增量计数零扫描返回，延后子会话指令退避内不盲重
+// 试（事件 wake 立即重试）。界面每帧只调这个。
+func (a *App) WakeMailboxConsumersFrame() int {
+	return a.wakeMailboxConsumers(false)
+}
+
+func (a *App) wakeMailboxConsumers(force bool) int {
 	// 子会话指令消费者先行（批 4）：pending steer/continue/
 	// stop 是用户显式指令，不受收件箱通知关闭/静默/合并窗
 	// 口影响，帧上与事件 wake 都 pump 自动投递（重启恢复
 	// 与延后指令靠这里接管，不靠手动重试）。
-	a.wakeSubagentMailbox()
+	a.wakeSubagentMailboxForce(force)
 	a.wakeSessionMailbox(false)
 	// 信箱未激活(restore 前)不开消费轮:claim/ack 无从
 	// 落定,开了只会每帧重复开轮且条目永不标记已汇报。
@@ -424,7 +432,9 @@ func (a *App) WakeMailboxConsumers() int {
 		}
 	}
 	for _, b := range a.Bots {
-		if b == nil || botSet[b.ID] {
+		// 批 3 脏标记：无唤醒类 pending note 的机器人零
+		// 扫描（原每帧 pendingMainNotes 全量复制排序）。
+		if b == nil || botSet[b.ID] || a.mailboxWakeCounts(b.ID).wakeNote == 0 {
 			continue
 		}
 		main := a.MainSession(b.ID)
@@ -590,11 +600,10 @@ func (a *App) migrateLegacyPendingContext(s *Session) {
 		return
 	}
 	existing := map[string]int{}
-	for _, env := range a.mailboxEnvelopes(s.BotID) {
-		if isMainNoteEnv(env) && env.To.SessionID == s.ID &&
-			(env.State == MailboxPending || env.State == MailboxClaimed) {
-			existing[env.Payload.Text]++
-		}
+	for _, env := range a.mailboxActiveScan(s.BotID, func(env *MailboxEnvelope) bool {
+		return isMainNoteEnv(*env) && env.To.SessionID == s.ID
+	}) {
+		existing[env.Payload.Text]++
 	}
 	for i, text := range texts {
 		if strings.TrimSpace(text) == "" {

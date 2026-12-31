@@ -14,8 +14,9 @@ import (
 func (u *UI) flushNotices(c *hostui.Context) {
 	// 后台任务收件箱（批 3）：每帧尝试 idle 唤醒消费轮。
 	// 无唤醒类待消费时直接返回不通知；忙碌/静默/合并
-	// 窗口/超频率上限只攒不弹。
-	u.App.WakeMailboxConsumers()
+	// 窗口/超频率上限只攒不弹。卡顿修复批 3：帧 wake
+	// 走脏计数零扫描版，事件入口仍走 WakeMailboxConsumers。
+	u.App.WakeMailboxConsumersFrame()
 	if msg := u.App.TakeHomeNotice(); msg != "" {
 		hostui.ShowToast(c, hostui.ToastProps{Title: "数据已搬进家目录", Description: msg, Type: hostui.ToastInfo})
 	}

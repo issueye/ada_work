@@ -42,6 +42,7 @@ package app
 
 import (
 	"bufio"
+	"container/list"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -213,6 +214,14 @@ type mailboxEvent struct {
 }
 
 // mailboxBox 是单机器人信箱的内存重放状态。
+//
+// 卡顿修复批 3：pending/claimed 增量索引 + 分类计数随
+// applyMailboxEvent 单点维护（全部状态迁移都经它折进），
+// 帧路径（Wake/侧栏/队列视图判定/HasQueued/Stats）只认
+// 计数与 pending 索引，无 pending 零成本，不再每帧复制
+// 全部信封（含 acked/dead 历史）到新切片。acked/dead
+// 历史由压实/内存淘汰按保留窗裁剪（mailbox_compact.go），
+// 不再永久驻留。
 type mailboxBox struct {
 	loaded   bool
 	seq      int64
@@ -220,6 +229,215 @@ type mailboxBox struct {
 	byID     map[string]*MailboxEnvelope
 	byDedupe map[string]string
 	corrupt  int
+
+	// pending/claimed 索引：seq 序链表 + id→节点，增删
+	// O(1)（release 回 pending 按 seq 插入，pending 量级
+	// 小）。帧路径只扫 pending，不扫历史。
+	pending   *list.List // 元素为信封 id（string）
+	pendingEl map[string]*list.Element
+	claimed   *list.List
+	claimedEl map[string]*list.Element
+
+	// 增量计数（与 classifyMailboxEnv 口径一致，单点维护）。
+	nPending, nClaimed, nAcked, nDead, nDropped int
+	nProgressPending                            int // 背压判定
+	nChildPending                               int // 子会话指令待消费（wake 脏标记）
+	nSessionSysPending                          int // 系统信封待消费（wake 脏标记）
+	nWakeNotePending                            int // 唤醒类主队列 note（idle 候选）
+	nWaitPending                                int // bot.wait 待订阅（侧栏等待名）
+	queuedBySession                             map[int]int
+	coalescePending                             map[string]map[string]struct{}
+
+	// deferredUntil 是子会话指令延后重试的帧 wake 退避
+	// （只在内存）：延后指令不再每帧 claim/release 各
+	// fsync 一次重试，事件 wake（目标终态等）仍立即重试。
+	deferredUntil map[string]time.Time
+
+	// 压实/淘汰记账：日志行数/字节（阈值判定）、自上次
+	// 压实以来追加事件数、自上次内存淘汰以来终态数。
+	logLines           int64
+	logBytes           int64
+	eventsSinceCompact int64
+	terminalSincePrune int
+
+	// 追加文件句柄缓存（路径变化自动重开，压实前关闭）：
+	// 入队不再每事件 open/close；fsync 语义不变（受理
+	// 前落盘，批量化属批 4）。
+	file     *os.File
+	filePath string
+}
+
+// newMailboxBox 建空信箱状态（索引/计数一并初始化）。
+func newMailboxBox() *mailboxBox {
+	return &mailboxBox{
+		byID:            map[string]*MailboxEnvelope{},
+		byDedupe:        map[string]string{},
+		pending:         list.New(),
+		pendingEl:       map[string]*list.Element{},
+		claimed:         list.New(),
+		claimedEl:       map[string]*list.Element{},
+		queuedBySession: map[int]int{},
+		coalescePending: map[string]map[string]struct{}{},
+		deferredUntil:   map[string]time.Time{},
+	}
+}
+
+// mailboxEnvClass 是信封的索引分类快照：状态迁移前后各
+// 折算一次，差分更新计数/索引，单点维护不漏改。
+type mailboxEnvClass struct {
+	state      string
+	progress   bool
+	child      bool
+	sessionSys bool
+	wakeNote   bool
+	wait       bool
+	dropped    bool
+	queuedSess int    // pending/claimed Queued 的去向会话（0=不计）
+	coalesce   string // pending coalesce 索引键（空=不计）
+}
+
+// classifyMailboxEnv 折算信封当前分类。sessionSys 口径与
+// wakeSessionMailbox 消费判定一致；wakeNote 与 idle 唤醒
+// 候选判定一致；改判定先改这里，计数与消费不漂移。
+func classifyMailboxEnv(env *MailboxEnvelope) mailboxEnvClass {
+	c := mailboxEnvClass{state: env.State}
+	if env.State == MailboxDead &&
+		(strings.HasPrefix(env.DeadReason, "backpressure") ||
+			strings.HasPrefix(env.DeadReason, "coalesced")) {
+		c.dropped = true
+	}
+	if (env.State == MailboxPending || env.State == MailboxClaimed) &&
+		env.Payload.Queued && env.To.SessionID != 0 {
+		c.queuedSess = env.To.SessionID
+	}
+	if env.State != MailboxPending {
+		return c
+	}
+	c.progress = mailboxIsProgress(env)
+	c.child = isChildCommandEnv(*env)
+	c.sessionSys = !env.Payload.Queued && env.To.SessionID != 0 &&
+		env.Queue == MailboxQueueMain &&
+		(env.Kind == MailboxBusInbox ||
+			(env.Kind == MailboxSystemNotice && env.Payload.LegacyKind != "" &&
+				env.Payload.Proj == ""))
+	c.wakeNote = isMainNoteEnv(*env) && wakeWorthyMainNoteKind(env.Kind)
+	c.wait = env.Kind == MailboxBotWait
+	if env.CoalesceKey != "" {
+		c.coalesce = env.Queue + "\x00" + env.CoalesceKey
+	}
+	return c
+}
+
+// boxIndexAdd 把新信封（enqueue/压实重放）计入索引。
+func (box *mailboxBox) boxIndexAdd(env *MailboxEnvelope) {
+	box.boxReclassify(env, mailboxEnvClass{}, classifyMailboxEnv(env))
+}
+
+// boxReclassify 按分类差分更新计数与 pending/claimed
+// 索引。before 为零值表示新信封入索引。
+func (box *mailboxBox) boxReclassify(env *MailboxEnvelope, before, after mailboxEnvClass) {
+	adj := func(dst *int, b, a bool) {
+		if a && !b {
+			*dst++
+		} else if b && !a {
+			*dst--
+		}
+	}
+	adj(&box.nPending, before.state == MailboxPending, after.state == MailboxPending)
+	adj(&box.nClaimed, before.state == MailboxClaimed, after.state == MailboxClaimed)
+	adj(&box.nAcked, before.state == MailboxAcked, after.state == MailboxAcked)
+	adj(&box.nDead, before.state == MailboxDead, after.state == MailboxDead)
+	adj(&box.nDropped, before.dropped, after.dropped)
+	adj(&box.nProgressPending, before.progress, after.progress)
+	adj(&box.nChildPending, before.child, after.child)
+	adj(&box.nSessionSysPending, before.sessionSys, after.sessionSys)
+	adj(&box.nWakeNotePending, before.wakeNote, after.wakeNote)
+	adj(&box.nWaitPending, before.wait, after.wait)
+	if before.queuedSess != after.queuedSess {
+		if before.queuedSess != 0 {
+			if box.queuedBySession[before.queuedSess]--; box.queuedBySession[before.queuedSess] <= 0 {
+				delete(box.queuedBySession, before.queuedSess)
+			}
+		}
+		if after.queuedSess != 0 {
+			box.queuedBySession[after.queuedSess]++
+		}
+	}
+	if before.coalesce != after.coalesce {
+		if before.coalesce != "" {
+			if set := box.coalescePending[before.coalesce]; set != nil {
+				delete(set, env.ID)
+				if len(set) == 0 {
+					delete(box.coalescePending, before.coalesce)
+				}
+			}
+		}
+		if after.coalesce != "" {
+			set := box.coalescePending[after.coalesce]
+			if set == nil {
+				set = map[string]struct{}{}
+				box.coalescePending[after.coalesce] = set
+			}
+			set[env.ID] = struct{}{}
+		}
+	}
+	if before.state == after.state {
+		return
+	}
+	if before.state == MailboxPending {
+		if el := box.pendingEl[env.ID]; el != nil {
+			box.pending.Remove(el)
+			delete(box.pendingEl, env.ID)
+		}
+	}
+	if before.state == MailboxClaimed {
+		if el := box.claimedEl[env.ID]; el != nil {
+			box.claimed.Remove(el)
+			delete(box.claimedEl, env.ID)
+		}
+	}
+	switch after.state {
+	case MailboxPending:
+		box.pendingEl[env.ID] = box.insertPendingLocked(env)
+	case MailboxClaimed:
+		box.claimedEl[env.ID] = box.claimed.PushBack(env.ID)
+	}
+}
+
+// insertPendingLocked 按 seq 序插入 pending 链表：新入队
+// seq 单调走尾插 O(1)，release 回 pending 的旧信封从尾
+// 向前找位置（pending 量级小）。
+func (box *mailboxBox) insertPendingLocked(env *MailboxEnvelope) *list.Element {
+	for el := box.pending.Back(); el != nil; el = el.Prev() {
+		if other := box.byID[el.Value.(string)]; other != nil && other.Seq < env.Seq {
+			return box.pending.InsertAfter(env.ID, el)
+		}
+	}
+	return box.pending.PushFront(env.ID)
+}
+
+// boxRebuildIndex 按 order/byID 全量重建索引与计数（压
+// 实/内存淘汰裁剪后调用；日常迁移走增量差分）。
+func (box *mailboxBox) boxRebuildIndex() {
+	box.pending = list.New()
+	box.pendingEl = map[string]*list.Element{}
+	box.claimed = list.New()
+	box.claimedEl = map[string]*list.Element{}
+	box.nPending, box.nClaimed, box.nAcked, box.nDead, box.nDropped = 0, 0, 0, 0, 0
+	box.nProgressPending, box.nChildPending = 0, 0
+	box.nSessionSysPending, box.nWakeNotePending, box.nWaitPending = 0, 0, 0
+	box.queuedBySession = map[int]int{}
+	box.coalescePending = map[string]map[string]struct{}{}
+	for _, id := range box.order {
+		if env := box.byID[id]; env != nil {
+			box.boxIndexAdd(env)
+		}
+	}
+	for id := range box.deferredUntil {
+		if box.byID[id] == nil {
+			delete(box.deferredUntil, id)
+		}
+	}
 }
 
 // MailboxStats 是单机器人信箱计数（背压丢弃明示、诊断用）。
@@ -287,7 +505,7 @@ func (a *App) ensureMailboxLoadedLocked(botID int) *mailboxBox {
 	}
 	box := a.mailbox[botID]
 	if box == nil {
-		box = &mailboxBox{byID: map[string]*MailboxEnvelope{}, byDedupe: map[string]string{}}
+		box = newMailboxBox()
 		a.mailbox[botID] = box
 	}
 	if box.loaded {
@@ -301,32 +519,73 @@ func (a *App) ensureMailboxLoadedLocked(botID int) *mailboxBox {
 	if path == "" {
 		return box
 	}
-	f, err := os.Open(path)
+	// 压实崩溃窗口恢复（批 3）：主日志缺失而 .bak/.tmp 在
+	// 时以它们为重放源并强制重写主日志——压实 rename 序
+	// 为 tmp 写满 fsync → 主日志改名 .bak → tmp 改名主
+	// 日志，任一点被杀 pending 不丢、dead 不复活（见
+	// mailbox_compact.go）。主日志在时 .tmp 是未完成压实
+	// 的残留，清掉不读。
+	src, forceCompact := path, false
+	if _, err := os.Stat(path); err != nil {
+		switch {
+		case fileExists(path + ".bak"):
+			src, forceCompact = path+".bak", true
+		case fileExists(path + ".tmp"):
+			src, forceCompact = path+".tmp", true
+		default:
+			return box
+		}
+	} else {
+		_ = os.Remove(path + ".tmp")
+	}
+	f, err := os.Open(src)
 	if err != nil {
 		return box
 	}
-	defer f.Close()
-	var lines []string
+	if st, err := f.Stat(); err == nil {
+		box.logBytes = st.Size()
+	}
+	// 流式重放（批 3）：一行延迟判定半行尾巴，不再把整
+	// 份日志读进 lines 切片；压实后日志只剩保留窗量级，
+	// 启动重放成本随之下降。
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for sc.Scan() {
-		if line := strings.TrimSpace(sc.Text()); line != "" {
-			lines = append(lines, line)
+	var held []byte
+	flush := func(line []byte, last bool) {
+		if len(line) == 0 {
+			return
 		}
-	}
-	for i, line := range lines {
+		box.logLines++
 		var ev mailboxEvent
-		if err := json.Unmarshal([]byte(line), &ev); err != nil || ev.Type == "" {
-			if i == len(lines)-1 {
-				continue // 半行尾巴：写入中被杀，忽略
+		if err := json.Unmarshal(line, &ev); err != nil || ev.Type == "" {
+			if last {
+				return // 半行尾巴：写入中被杀，忽略
 			}
 			box.corrupt++
-			continue
+			return
 		}
 		if ev.Seq > box.seq {
 			box.seq = ev.Seq
 		}
 		applyMailboxEvent(box, ev)
+	}
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		flush(held, false)
+		held = append(held[:0], line...)
+	}
+	flush(held, true)
+	_ = f.Close()
+	// 启动阈值压实（批 3，提案口径）：超阈值或崩溃恢复
+	// 强制重写；失败只记日志退化为不压实，不阻断启动。
+	if forceCompact || box.logBytes > mailboxCompactBytes ||
+		box.logLines > mailboxCompactLines {
+		if _, err := a.compactMailboxLocked(botID, box, forceCompact); err != nil {
+			log.Printf("信箱压实失败，退化为不压实（不影响启动）: %v", err)
+		}
 	}
 	return box
 }
@@ -350,11 +609,15 @@ func applyMailboxEvent(box *mailboxBox, ev mailboxEvent) {
 				box.byDedupe[env.DedupeKey] = env.ID
 			}
 		}
+		// 压实重写的 enqueue 带终态/claimed 原样入索引，
+		// 与普通 pending 入队同一口径（批 3）。
+		box.boxIndexAdd(&env)
 	case "claim", "ack", "release", "dead", "route", "retire", "queue", "bind":
 		env := box.byID[ev.ID]
 		if env == nil {
 			return
 		}
+		before := classifyMailboxEnv(env)
 		env.UpdatedAt = ev.TS
 		switch ev.Type {
 		case "claim":
@@ -405,6 +668,48 @@ func applyMailboxEvent(box *mailboxBox, ev mailboxEvent) {
 				env.To.Turn = ev.Turn
 			}
 		}
+		box.boxReclassify(env, before, classifyMailboxEnv(env))
+		if (env.State == MailboxAcked || env.State == MailboxDead) &&
+			before.state != env.State {
+			box.terminalSincePrune++
+		}
+	}
+}
+
+// mailboxFileLocked 返回信箱日志追加句柄（批 3 句柄缓
+// 存：入队不再每事件 open/close，fsync 语义不变）。家目
+// 录路径变化（迁移/改设置）时关旧句柄重开，不写错文件。
+// 调用方持 mailboxMu。
+func (a *App) mailboxFileLocked(botID int, box *mailboxBox) (*os.File, error) {
+	path := a.MailboxPath(botID)
+	if path == "" {
+		return nil, fmt.Errorf("信箱家目录不可用")
+	}
+	if box.file != nil && box.filePath == path {
+		return box.file, nil
+	}
+	box.closeFileLocked()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	_, statErr := os.Stat(path)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if os.IsNotExist(statErr) {
+		syncDirBestEffort(filepath.Dir(path))
+	}
+	box.file, box.filePath = f, path
+	return f, nil
+}
+
+// closeFileLocked 关闭追加句柄（压实 rename 前/路径变化/
+// 写失败后调用，下次追加自动重开）。
+func (box *mailboxBox) closeFileLocked() {
+	if box.file != nil {
+		_ = box.file.Close()
+		box.file, box.filePath = nil, ""
 	}
 }
 
@@ -412,50 +717,40 @@ func applyMailboxEvent(box *mailboxBox, ev mailboxEvent) {
 // 折进内存状态。入队 fsync 才算受理：写失败返回错误，内存
 // 不留假受理。调用方持 mailboxMu。
 func (a *App) appendMailboxEventLocked(botID int, box *mailboxBox, ev mailboxEvent) error {
-	if !a.mailboxLive {
-		// 内存信箱（未 restore）：只折内存状态不落盘。
-		if ev.TS.IsZero() {
-			ev.TS = a.now()
-		}
-		ev.Seq = box.seq + 1
-		box.seq = ev.Seq
-		applyMailboxEvent(box, ev)
-		return nil
-	}
-	path := a.MailboxPath(botID)
-	if path == "" {
-		return fmt.Errorf("信箱家目录不可用")
-	}
 	if ev.TS.IsZero() {
 		ev.TS = a.now()
 	}
 	ev.Seq = box.seq + 1
+	if !a.mailboxLive {
+		// 内存信箱（未 restore）：只折内存状态不落盘。
+		box.seq = ev.Seq
+		applyMailboxEvent(box, ev)
+		a.maybePruneMailboxLocked(botID, box)
+		return nil
+	}
 	data, err := json.Marshal(ev)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	_, statErr := os.Stat(path)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := a.mailboxFileLocked(botID, box)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(append(data, '\n')); err != nil {
-		_ = f.Close()
+	data = append(data, '\n')
+	if _, err := f.Write(data); err != nil {
+		box.closeFileLocked()
 		return err
 	}
 	if err := f.Sync(); err != nil {
-		_ = f.Close()
+		box.closeFileLocked()
 		return err
 	}
-	_ = f.Close()
-	if os.IsNotExist(statErr) {
-		syncDirBestEffort(filepath.Dir(path))
-	}
 	box.seq = ev.Seq
+	box.logLines++
+	box.logBytes += int64(len(data))
+	box.eventsSinceCompact++
 	applyMailboxEvent(box, ev)
+	a.maybePruneMailboxLocked(botID, box)
 	return nil
 }
 
@@ -493,15 +788,19 @@ func (a *App) MailboxEnqueue(env MailboxEnvelope) (*MailboxEnvelope, bool, error
 		mailboxEvent{Type: "enqueue", ID: env.ID, Env: &stored, TS: now}); err != nil {
 		return nil, false, err
 	}
-	// coalesce：同队列同 coalesceKey 的旧 pending 进度只留最新。
+	// coalesce：同队列同 coalesceKey 的旧 pending 进度只
+	// 留最新（批 3 走 coalescePending 索引，不再全扫历史）。
 	if env.CoalesceKey != "" {
-		for _, id := range box.order {
-			old := box.byID[id]
-			if old != nil && old.ID != env.ID && old.State == MailboxPending &&
-				old.Queue == env.Queue && old.CoalesceKey == env.CoalesceKey {
-				_ = a.appendMailboxEventLocked(env.BotID, box, mailboxEvent{
-					Type: "dead", ID: old.ID, Note: "coalesced:进度只留最新"})
+		var olds []string
+		for id := range box.coalescePending[env.Queue+"\x00"+env.CoalesceKey] {
+			if id != env.ID {
+				olds = append(olds, id)
 			}
+		}
+		sort.Strings(olds)
+		for _, id := range olds {
+			_ = a.appendMailboxEventLocked(env.BotID, box, mailboxEvent{
+				Type: "dead", ID: id, Note: "coalesced:进度只留最新"})
 		}
 	}
 	a.mailboxBackpressureLocked(env.BotID, box)
@@ -513,19 +812,17 @@ func (a *App) MailboxEnqueue(env MailboxEnvelope) (*MailboxEnvelope, bool, error
 // 进度（dead/backpressure）计数明示。用户/完成/失败/需拍
 // 板不在进度集，永不丢。调用方持 mailboxMu。
 func (a *App) mailboxBackpressureLocked(botID int, box *mailboxBox) {
-	for {
-		pending := 0
+	// 批 3：pending 进度数走增量计数，未超限零扫描；
+	// 超限才在 pending 索引里找最旧进度（seq 序首个）。
+	for box.nProgressPending > mailboxProgressCap {
 		var oldest *MailboxEnvelope
-		for _, id := range box.order {
-			env := box.byID[id]
-			if env != nil && env.State == MailboxPending && mailboxIsProgress(env) {
-				pending++
-				if oldest == nil {
-					oldest = env
-				}
+		for el := box.pending.Front(); el != nil; el = el.Next() {
+			if env := box.byID[el.Value.(string)]; env != nil && mailboxIsProgress(env) {
+				oldest = env
+				break
 			}
 		}
-		if pending <= mailboxProgressCap || oldest == nil {
+		if oldest == nil {
 			return
 		}
 		if err := a.appendMailboxEventLocked(botID, box, mailboxEvent{
@@ -627,11 +924,11 @@ func (a *App) MailboxPending(botID int, queue string) []MailboxEnvelope {
 	if box == nil {
 		return nil
 	}
+	// 批 3：只扫 pending 索引，不扫 acked/dead 历史。
 	var out []MailboxEnvelope
-	for _, id := range box.order {
-		env := box.byID[id]
-		if env != nil && env.State == MailboxPending &&
-			(queue == "" || env.Queue == queue) {
+	for el := box.pending.Front(); el != nil; el = el.Next() {
+		env := box.byID[el.Value.(string)]
+		if env != nil && (queue == "" || env.Queue == queue) {
 			out = append(out, *env)
 		}
 	}
@@ -688,6 +985,8 @@ func (a *App) MailboxClaimNext(botID int, queue string) (*MailboxEnvelope, bool)
 }
 
 // MailboxStats 返回单机器人信箱计数（背压丢弃明示）。
+// 批 3 走增量计数 O(1)；acked/dead 为保留窗内计数，
+// 压实/淘汰裁掉的过期终态不再计（与日志一致）。
 func (a *App) MailboxStats(botID int) MailboxStats {
 	a.mailboxMu.Lock()
 	defer a.mailboxMu.Unlock()
@@ -695,28 +994,99 @@ func (a *App) MailboxStats(botID int) MailboxStats {
 	if box == nil {
 		return MailboxStats{}
 	}
-	st := MailboxStats{Corrupt: box.corrupt}
-	for _, id := range box.order {
-		env := box.byID[id]
-		if env == nil {
-			continue
+	return MailboxStats{
+		Pending: box.nPending, Claimed: box.nClaimed,
+		Acked: box.nAcked, Dead: box.nDead,
+		DroppedProgress: box.nDropped, Corrupt: box.corrupt,
+	}
+}
+
+// mailboxWakeCounts 是单机器人 wake 脏标记计数快照
+// （批 3）：帧 wake 先看计数，无待消费零扫描直接返回。
+type mailboxWakeCounts struct {
+	child      int
+	sessionSys int
+	wakeNote   int
+	wait       int
+	queued     int // 全部会话 pending/claimed Queued 总数
+}
+
+func (a *App) mailboxWakeCounts(botID int) mailboxWakeCounts {
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(botID)
+	if box == nil {
+		return mailboxWakeCounts{}
+	}
+	c := mailboxWakeCounts{
+		child: box.nChildPending, sessionSys: box.nSessionSysPending,
+		wakeNote: box.nWakeNotePending, wait: box.nWaitPending,
+	}
+	for _, n := range box.queuedBySession {
+		c.queued += n
+	}
+	return c
+}
+
+// mailboxPendingScan 只扫 pending 索引，返回命中信封副本
+// （seq 序）。帧路径/消费者找 pending 一律走这里，不复制
+// 历史。pred 为 nil 返回全部 pending。
+func (a *App) mailboxPendingScan(botID int, pred func(*MailboxEnvelope) bool) []MailboxEnvelope {
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(botID)
+	if box == nil || box.nPending == 0 {
+		return nil
+	}
+	var out []MailboxEnvelope
+	for el := box.pending.Front(); el != nil; el = el.Next() {
+		if env := box.byID[el.Value.(string)]; env != nil &&
+			(pred == nil || pred(env)) {
+			out = append(out, *env)
 		}
-		switch env.State {
-		case MailboxPending:
-			st.Pending++
-		case MailboxClaimed:
-			st.Claimed++
-		case MailboxAcked:
-			st.Acked++
-		case MailboxDead:
-			st.Dead++
-			if strings.HasPrefix(env.DeadReason, "backpressure") ||
-				strings.HasPrefix(env.DeadReason, "coalesced") {
-				st.DroppedProgress++
+	}
+	return out
+}
+
+// mailboxActiveScan 扫 pending+claimed 索引，返回命中信封
+// 副本（seq 序合并）。待发送队列读模型走这里。
+func (a *App) mailboxActiveScan(botID int, pred func(*MailboxEnvelope) bool) []MailboxEnvelope {
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(botID)
+	if box == nil || box.nPending+box.nClaimed == 0 {
+		return nil
+	}
+	var out []MailboxEnvelope
+	for _, lst := range []*list.List{box.pending, box.claimed} {
+		for el := lst.Front(); el != nil; el = el.Next() {
+			if env := box.byID[el.Value.(string)]; env != nil &&
+				(pred == nil || pred(env)) {
+				out = append(out, *env)
 			}
 		}
 	}
-	return st
+	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
+	return out
+}
+
+// mailboxScanCopies 指针扫全部信封、只复制命中者（启动
+// 对账/迁移/条目收尾等非帧路径用；帧路径走 pending 索引
+// 与计数，不走这里）。
+func (a *App) mailboxScanCopies(botID int, pred func(*MailboxEnvelope) bool) []MailboxEnvelope {
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(botID)
+	if box == nil {
+		return nil
+	}
+	var out []MailboxEnvelope
+	for _, id := range box.order {
+		if env := box.byID[id]; env != nil && (pred == nil || pred(env)) {
+			out = append(out, *env)
+		}
+	}
+	return out
 }
 
 // mailboxEnqueueQuiet 入队尽力而为版：信箱未激活/写失败只
@@ -778,11 +1148,8 @@ func (a *App) mailboxTransitionMany(botID int, ids []string, typ, note string) i
 			box.seq = ev.Seq
 			applyMailboxEvent(box, ev)
 		}
+		a.maybePruneMailboxLocked(botID, box)
 		return len(evs)
-	}
-	path := a.MailboxPath(botID)
-	if path == "" {
-		return 0
 	}
 	var buf []byte
 	for _, ev := range evs {
@@ -793,30 +1160,29 @@ func (a *App) mailboxTransitionMany(botID int, ids []string, typ, note string) i
 		buf = append(buf, data...)
 		buf = append(buf, '\n')
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		log.Printf("信箱批量迁移建目录失败（不影响执行）: %v", err)
-		return 0
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := a.mailboxFileLocked(botID, box)
 	if err != nil {
 		log.Printf("信箱批量迁移打开失败（不影响执行）: %v", err)
 		return 0
 	}
 	if _, err := f.Write(buf); err != nil {
-		_ = f.Close()
+		box.closeFileLocked()
 		log.Printf("信箱批量迁移写入失败（不影响执行）: %v", err)
 		return 0
 	}
 	if err := f.Sync(); err != nil {
-		_ = f.Close()
+		box.closeFileLocked()
 		log.Printf("信箱批量迁移 fsync 失败（不影响执行）: %v", err)
 		return 0
 	}
-	_ = f.Close()
+	box.logLines += int64(len(evs))
+	box.logBytes += int64(len(buf))
+	box.eventsSinceCompact += int64(len(evs))
 	for _, ev := range evs {
 		box.seq = ev.Seq
 		applyMailboxEvent(box, ev)
 	}
+	a.maybePruneMailboxLocked(botID, box)
 	return len(evs)
 }
 
@@ -887,20 +1253,9 @@ func (a *App) mailboxEnvelopeByID(botID int, id string) *MailboxEnvelope {
 	return nil
 }
 
-// mailboxEnvelopes 返回某机器人全部信封副本（日志序，队列
-// 条分类计数/明细用；只读快照不改状态）。
+// mailboxEnvelopes 返回某机器人全部信封副本（日志序；只
+// 读快照不改状态）。批 3 后只供启动对账/测试用，帧路径
+// 一律走 pending 索引与增量计数，不复制历史。
 func (a *App) mailboxEnvelopes(botID int) []MailboxEnvelope {
-	a.mailboxMu.Lock()
-	defer a.mailboxMu.Unlock()
-	box := a.ensureMailboxLoadedLocked(botID)
-	if box == nil {
-		return nil
-	}
-	out := make([]MailboxEnvelope, 0, len(box.order))
-	for _, id := range box.order {
-		if env := box.byID[id]; env != nil {
-			out = append(out, *env)
-		}
-	}
-	return out
+	return a.mailboxScanCopies(botID, nil)
 }

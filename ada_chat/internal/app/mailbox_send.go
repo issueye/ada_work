@@ -589,10 +589,10 @@ func mailboxCategory(kind string) string {
 }
 
 type mailboxViewCacheEntry struct {
-	seq   int64
-	queue string
-	turn  int
-	view  MailboxQueueView
+	seq     int64
+	turn    int
+	running bool
+	view    MailboxQueueView
 }
 
 // mailboxSeq 返回某机器人信箱当前日志序号（缓存失效键）。
@@ -615,11 +615,16 @@ func (a *App) MailboxQueueViewOf(sessionID int) MailboxQueueView {
 	if s == nil {
 		return MailboxQueueView{}
 	}
+	// 卡顿修复批 3：缓存判定只看信箱 seq+轮次+运行态
+	// O(1)（原判定先 queuedEnvelopes 复制全部信封，缓存
+	// 命中也付全量复制）。队列变化必 append 事件 bump
+	// seq；running 影响已送达展示与 CanInject，一并入键
+	// （原键缺 running，轮次结束同 turn 会命中陈旧视图）。
 	seq := a.mailboxSeq(s.BotID)
-	queueKey := fmt.Sprintf("%d", len(a.queuedEnvelopes(s)))
 	turn := currentTurnID(s)
+	running := s.Running()
 	if cached, ok := a.mailboxViewCache[sessionID]; ok &&
-		cached.seq == seq && cached.queue == queueKey && cached.turn == turn {
+		cached.seq == seq && cached.turn == turn && cached.running == running {
 		return cached.view
 	}
 	view := a.mailboxQueueViewUncached(s)
@@ -627,7 +632,7 @@ func (a *App) MailboxQueueViewOf(sessionID int) MailboxQueueView {
 		a.mailboxViewCache = map[int]mailboxViewCacheEntry{}
 	}
 	a.mailboxViewCache[sessionID] = mailboxViewCacheEntry{
-		seq: seq, queue: queueKey, turn: turn, view: view}
+		seq: seq, turn: turn, running: running, view: view}
 	return view
 }
 
@@ -724,14 +729,43 @@ func mailboxPlanQueueTitle(env MailboxEnvelope, text string) string {
 
 func (a *App) mailboxQueueViewUncached(s *Session) MailboxQueueView {
 	sessionID := s.ID
-	view := MailboxQueueView{Queued: len(a.queuedEnvelopes(s))}
+	view := MailboxQueueView{Queued: a.queuedCount(s)}
 	recByEnv := map[string]UserSentRecord{}
 	for _, rec := range s.UserSent {
 		if rec.MailboxID != "" {
 			recByEnv[rec.MailboxID] = rec
 		}
 	}
-	envs := a.mailboxEnvelopes(s.BotID)
+	// 批 3：指针扫历史只复制队列条可能展示的信封（原全
+	// 量复制后再过滤、为最终丢弃的历史逐封建条目 Clip）。
+	// 谓词与下方 switch 展示口径一致：pending/claimed 全
+	// 部、dead 可重试用户发送、当前轮已送达用户发送；
+	// 其余历史只付字段比较，压实后扫描量级有界。
+	running, turn := s.Running(), currentTurnID(s)
+	envs := a.mailboxScanCopies(s.BotID, func(env *MailboxEnvelope) bool {
+		if env.Kind == MailboxBotWait {
+			return false
+		}
+		if env.Coords.SessionID != sessionID &&
+			env.To.SessionID != sessionID && env.From.SessionID != sessionID {
+			return false
+		}
+		switch env.State {
+		case MailboxPending, MailboxClaimed:
+			return true
+		case MailboxDead:
+			return env.Payload.Proj == "usersent" && !env.Retired &&
+				!strings.HasPrefix(env.DeadReason, "withdrawn") &&
+				!strings.HasPrefix(env.DeadReason, "stopped") &&
+				!strings.HasPrefix(env.DeadReason, "session-deleted") &&
+				!strings.HasPrefix(env.DeadReason, "bot-deleted")
+		case MailboxAcked:
+			return env.Payload.Proj == "usersent" &&
+				env.Kind != MailboxUserMessage && running &&
+				env.Coords.AnchorTurnID == turn
+		}
+		return false
+	})
 	// 同一子代理事件双写去重：计划/完成/失败同时有收件箱
 	// 用户队列信封（Proj=inbox，待汇报）与主队列 note
 	// （Proj=main，待消费），是同一事实的两个消费者投影，

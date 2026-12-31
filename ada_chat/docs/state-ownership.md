@@ -111,6 +111,18 @@
   插件沿用收件箱既有配额。信箱是唯一队列：未恢复的 App
   用内存信箱（同一信封/claim/ack 语义，不落盘不读盘），
   restore 后激活落盘+对账；写失败不阻断（不硬闸不停轮）。
+- **信箱压实与索引**（卡顿修复批 3，`mailbox_compact.go`）：
+  pending/claimed 增量索引+分类计数随事件单点维护，帧
+  wake/侧栏/队列视图判定只认计数与 pending 索引，无
+  pending 零成本；延后子会话指令帧 wake 退避、事件 wake
+  立即重试。日志启动超阈值（8MB/2 万行）压实：pending/
+  claimed 全留、acked/dead 留近 7 天墓碑保 dedupe（窗外
+  同键重投按新受理）、dead 可重试用户发送不论年龄留；
+  tmp 写满 fsync→旧日志改名 `mailbox.jsonl.bak`（留一
+  份）→tmp 改名主日志，崩溃任一点 pending 不丢、dead
+  不复活，主日志缺失认 `.bak`/`.tmp` 恢复并重写；新日
+  志首行 compact meta 保 seq 高水位 id 不复用。运行期
+  内存同谓词淘汰过期终态，压实/淘汰失败只记日志退化。
 - **id 高水位**：越过全部日志 id（孤儿/已删都算），id 永不
   复用、不与旧轮次撞号。
 

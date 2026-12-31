@@ -376,10 +376,9 @@ func (a *App) userSendDeliveredMarker(s *Session, env MailboxEnvelope) bool {
 	}
 	// 主轮感知 note 在主队列信封里(批 3 无 PendingContext
 	// 投影):steer/续聊 note 含原文即已投递标记。
-	for _, note := range a.mailboxEnvelopes(env.BotID) {
-		if !isMainNoteEnv(note) || note.To.SessionID != s.ID {
-			continue
-		}
+	for _, note := range a.mailboxScanCopies(env.BotID, func(note *MailboxEnvelope) bool {
+		return isMainNoteEnv(*note) && note.To.SessionID == s.ID
+	}) {
 		if (strings.Contains(note.Payload.Text, "已 steer 子代理") ||
 			strings.Contains(note.Payload.Text, "已续聊子代理")) &&
 			strings.Contains(note.Payload.Text, Clip(text, 500)) {

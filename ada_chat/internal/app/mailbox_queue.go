@@ -39,18 +39,30 @@ func isQueuedEnv(env MailboxEnvelope) bool {
 }
 
 // queuedEnvelopes 返回某会话待发送队列信封（日志序即
-// FIFO 序；claimed 是消费者正在投递的一条，仍算队列内）。
+// FIFO 序；claimed 是消费者正在投递的一条，仍算队列
+// 内）。批 3 只扫 pending+claimed 索引，不复制历史。
 func (a *App) queuedEnvelopes(s *Session) []MailboxEnvelope {
 	if a == nil || s == nil {
 		return nil
 	}
-	var out []MailboxEnvelope
-	for _, env := range a.mailboxEnvelopes(s.BotID) {
-		if isQueuedEnv(env) && env.To.SessionID == s.ID {
-			out = append(out, env)
-		}
+	return a.mailboxActiveScan(s.BotID, func(env *MailboxEnvelope) bool {
+		return isQueuedEnv(*env) && env.To.SessionID == s.ID
+	})
+}
+
+// queuedCount 返回某会话待发送队列条数（批 3 增量计数
+// O(1)，队列视图缓存判定/侧栏计数不再先复制信封）。
+func (a *App) queuedCount(s *Session) int {
+	if a == nil || s == nil {
+		return 0
 	}
-	return out
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(s.BotID)
+	if box == nil {
+		return 0
+	}
+	return box.queuedBySession[s.ID]
 }
 
 // queuedTexts 是待发送队列文本投影（界面/测试读模型）。
@@ -63,9 +75,10 @@ func (a *App) queuedTexts(s *Session) []string {
 	return out
 }
 
-// hasQueued 报告会话有没有待发送排队消息。
+// hasQueued 报告会话有没有待发送排队消息（批 3 计数
+// O(1)，每帧调用不复制信封）。
 func (a *App) hasQueued(s *Session) bool {
-	return len(a.queuedEnvelopes(s)) > 0
+	return a.queuedCount(s) > 0
 }
 
 // HasQueued 是 hasQueued 的界面版（输入框浮层留位判定）。
@@ -317,31 +330,36 @@ func (a *App) wakeSessionMailbox(drainQueued bool) {
 	if a == nil || a.Engine == nil {
 		return
 	}
-	// 按机器人扫一次信封（帧上调用，避免会话数×信封数）。
-	byBot := map[int][]MailboxEnvelope{}
+	// 批 3 脏标记：无待消费系统信封（且不需排空队列）的
+	// 机器人零扫描；有则只扫 pending 索引（帧上调用，
+	// 避免会话数×信封历史）。
 	for _, b := range a.Bots {
-		if b != nil {
-			byBot[b.ID] = a.mailboxEnvelopes(b.ID)
-		}
-	}
-	for _, s := range a.Sessions {
-		if s == nil || s.Archived {
+		if b == nil {
 			continue
 		}
-		for _, env := range byBot[s.BotID] {
-			if env.State != MailboxPending || env.Payload.Queued ||
-				env.To.SessionID != s.ID || env.Queue != MailboxQueueMain {
-				continue
-			}
-			if env.Kind == MailboxBusInbox ||
-				(env.Kind == MailboxSystemNotice && env.Payload.LegacyKind != "" &&
-					env.Payload.Proj == "") {
+		counts := a.mailboxWakeCounts(b.ID)
+		if counts.sessionSys == 0 && !(drainQueued && counts.queued > 0) {
+			continue
+		}
+		if counts.sessionSys > 0 {
+			for _, env := range a.mailboxPendingScan(b.ID, func(env *MailboxEnvelope) bool {
+				return classifyMailboxEnv(env).sessionSys
+			}) {
+				s := a.SessionByID(env.To.SessionID)
+				if s == nil || s.Archived {
+					continue
+				}
 				_, _ = a.consumeSessionEnvelope(s, env, env.Payload.LegacyKind == "schedule" ||
 					env.Payload.LegacyKind == "external")
 			}
 		}
-		if drainQueued && !s.Running() {
-			a.drainQueue(s, a.Engine)
+		if drainQueued {
+			for _, s := range a.Sessions {
+				if s != nil && !s.Archived && s.BotID == b.ID &&
+					!s.Running() && a.hasQueued(s) {
+					a.drainQueue(s, a.Engine)
+				}
+			}
 		}
 	}
 }
