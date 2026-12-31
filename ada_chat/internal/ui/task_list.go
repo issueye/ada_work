@@ -392,12 +392,7 @@ func (u *UI) taskPageView(c *hostui.Context, tk *theme.Tokens) {
 	}
 	if snap.Running > 0 {
 		c.MarkSpinnerActive()
-		if u.taskTickAt.IsZero() || !now.Before(u.taskTickAt) {
-			u.taskTickAt = now.Add(bgLiveInterval)
-			c.After(bgLiveInterval)
-		}
-	} else {
-		u.taskTickAt = time.Time{}
+		u.wantLiveTick(c)
 	}
 	br.Push(snap, tk)
 }

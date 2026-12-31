@@ -469,17 +469,12 @@ func (u *UI) approvalQueueBanner() string {
 func (u *UI) approvalDialog(c *hostui.Context) {
 	if len(u.App.Approvals) == 0 {
 		u.approvalUp = false
-		u.approvalTickAt = time.Time{}
 		u.modalPush(c, "approval", &u.approvalUp,
 			modalSpec{Title: "需要审批", Width: 480}, nil, nil, nil)
 		return
 	}
-	// 倒计时 1 秒定时帧(防重复链):排队/打开都刷新。
-	now := c.Now()
-	if u.approvalTickAt.IsZero() || !now.Before(u.approvalTickAt) {
-		u.approvalTickAt = now.Add(time.Second)
-		c.After(time.Second)
-	}
+	// 倒计时走全局 tick(批4):排队/打开都逐秒刷新。
+	u.wantLiveTick(c)
 	ap := u.App.Approvals[0]
 	u.approvalUp = true
 	botName := "机器人"

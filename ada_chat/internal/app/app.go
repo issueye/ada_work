@@ -632,7 +632,9 @@ type App struct {
 
 	// dispatch 把改状态并重绘的闭包送到 UI 线程；为空时在当前帧同步执行，测试因此是确定的。
 	dispatch func(func())
-	nextID   int
+	// streamBatch 是流式 delta 攒批缓冲(批4,见 stream_batch.go)。
+	streamBatch streamBatch
+	nextID      int
 	// stateHealthy 表示当前 state.json 可解析;只有健康时才把旧文件写进 .bak,
 	// 避免「主文件损坏 → 下次保存把损坏内容覆盖到唯一备份」。
 	stateHealthy bool
@@ -646,6 +648,8 @@ type App struct {
 	persistTimer   *time.Timer
 	persistGen     int64
 	persistWritten int64
+	// persistBakAt 是上次 .bak 备份时刻(批4 节流)。
+	persistBakAt   time.Time
 	persistWriteMu sync.Mutex
 	workbenchMu    sync.Mutex
 	// workbenchPlanGen/Written 是 plan.md 快照代际(键
@@ -2281,71 +2285,89 @@ func collapseTools(m *Message) {
 	}
 }
 
-// BotDelta 追加机器人流式回答的一段文本。
+// BotDelta 追加机器人流式回答的一段文本。真窗口时进
+// 攒批缓冲 75ms 合并落账(批4,见 stream_batch.go);
+// 无 dispatch(测试/无头)逐 chunk 同步。
 func (a *App) BotDelta(botID, turn int, chunk string) {
-	a.apply(func() {
-		for _, s := range a.Sessions {
-			if s.BotID != botID {
-				continue
-			}
-			for _, m := range s.Messages {
-				if m.ID == turn && m.Streaming {
-					// 有增量就说明重发的这一轮跑起来了,重试状态到此为止。
-					m.clearRetry()
-					a.confirmPendingContinue(turn)
-					m.Text += chunk
-					captureRobotAck(m)
-					// 工具调用会把一段文本截断：后续增量要开一个新的文本块，
-					// 这样界面按真实顺序显示“文字 → 工具 → 文字”。
-					if n := len(m.Parts); n == 0 || m.Parts[n-1].Kind != PartText {
-						collapseReasoning(m)
-						m.Parts = append(m.Parts, Part{Kind: PartText, Text: chunk})
-					} else {
-						m.Parts[n-1].Text += chunk
-					}
-					s.Preview = Clip(m.Text, 88)
-					s.Updated = a.now()
-					return
-				}
-			}
-		}
-	})
+	if a.dispatch == nil {
+		a.botDeltaNow(botID, turn, chunk)
+		return
+	}
+	a.enqueueStreamChunk(botID, turn, false, chunk)
 }
 
-// BotReasoning 追加模型的一段思考内容；它和正文分开保存，界面显示成可折叠的“思考过程”。
-func (a *App) BotReasoning(botID, turn int, chunk string) {
-	a.apply(func() {
-		for _, s := range a.Sessions {
-			if s.BotID != botID {
-				continue
-			}
-			for _, m := range s.Messages {
-				if m.ID != turn || !m.Streaming {
-					continue
-				}
+// botDeltaNow 把一段(合并后)正文落到消息:UI 线程调用。
+func (a *App) botDeltaNow(botID, turn int, chunk string) {
+	for _, s := range a.Sessions {
+		if s.BotID != botID {
+			continue
+		}
+		for _, m := range s.Messages {
+			if m.ID == turn && m.Streaming {
+				// 有增量就说明重发的这一轮跑起来了,重试状态到此为止。
 				m.clearRetry()
 				a.confirmPendingContinue(turn)
-				// 思考耗时按相邻 chunk 间隔累加(批 S):新思考段的
-				// 首个 chunk 只打点不累加,免得把工具执行时间算进
-				// 思考;间隔异常大(>2 分钟,多半是断流/等待)不计。
-				now := a.now()
-				if n := len(m.Parts); n == 0 || m.Parts[n-1].Kind != PartReasoning {
+				m.Text += chunk
+				captureRobotAck(m)
+				// 工具调用会把一段文本截断：后续增量要开一个新的文本块，
+				// 这样界面按真实顺序显示“文字 → 工具 → 文字”。
+				if n := len(m.Parts); n == 0 || m.Parts[n-1].Kind != PartText {
 					collapseReasoning(m)
-					m.Parts = append(m.Parts, Part{Kind: PartReasoning, Text: chunk, Open: true})
+					m.Parts = append(m.Parts, Part{Kind: PartText, Text: chunk})
 				} else {
 					m.Parts[n-1].Text += chunk
-					if !m.lastReasoningAt.IsZero() {
-						if d := now.Sub(m.lastReasoningAt); d > 0 && d <= 2*time.Minute {
-							m.ReasoningElapsed += d
-						}
-					}
 				}
-				m.lastReasoningAt = now
-				s.Updated = now
+				s.Preview = Clip(m.Text, 88)
+				s.Updated = a.now()
 				return
 			}
 		}
-	})
+	}
+}
+
+// BotReasoning 追加模型的一段思考内容；它和正文分开保存，界面显示成可折叠的“思考过程”。
+// 攒批口径同 BotDelta(批4)。
+func (a *App) BotReasoning(botID, turn int, chunk string) {
+	if a.dispatch == nil {
+		a.botReasoningNow(botID, turn, chunk)
+		return
+	}
+	a.enqueueStreamChunk(botID, turn, true, chunk)
+}
+
+// botReasoningNow 把一段(合并后)思考落到消息:UI 线程调用。
+func (a *App) botReasoningNow(botID, turn int, chunk string) {
+	for _, s := range a.Sessions {
+		if s.BotID != botID {
+			continue
+		}
+		for _, m := range s.Messages {
+			if m.ID != turn || !m.Streaming {
+				continue
+			}
+			m.clearRetry()
+			a.confirmPendingContinue(turn)
+			// 思考耗时按相邻落账间隔累加(批 S,批4 攒批后
+			// 为 flush 间隔,总量近似):新思考段的首段只打点
+			// 不累加,免得把工具执行时间算进思考;间隔异常
+			// 大(>2 分钟,多半是断流/等待)不计。
+			now := a.now()
+			if n := len(m.Parts); n == 0 || m.Parts[n-1].Kind != PartReasoning {
+				collapseReasoning(m)
+				m.Parts = append(m.Parts, Part{Kind: PartReasoning, Text: chunk, Open: true})
+			} else {
+				m.Parts[n-1].Text += chunk
+				if !m.lastReasoningAt.IsZero() {
+					if d := now.Sub(m.lastReasoningAt); d > 0 && d <= 2*time.Minute {
+						m.ReasoningElapsed += d
+					}
+				}
+			}
+			m.lastReasoningAt = now
+			s.Updated = now
+			return
+		}
+	}
 }
 
 // BotTool 更新一轮回答里某次工具调用的状态；running 先建卡片，结果到达后再补内容。
@@ -2353,6 +2375,9 @@ func (a *App) BotTool(botID, turn int, ev ToolEvent) {
 	// 图片在进 UI 线程前落盘:同一张图按内容哈希去重,重复事件/回放不会多占空间。
 	images := a.storeToolImages(ev.Images)
 	a.apply(func() {
+		// 攒批文本先落账(批4):文字→工具顺序与 ack 捕获
+		// 不被 75ms 窗口打乱。
+		a.flushStreamTurnUI(botID, turn)
 		m, s := a.botTurn(botID, turn)
 		if m == nil || ev.ID == "" {
 			return
@@ -2591,6 +2616,9 @@ func (a *App) BotTurnDone(botID, turn int, final string) {
 // 也不唤醒等这一轮结果的其它机器人;界面据此显示「正在重试」。
 func (a *App) BotTurnRetrying(botID, turn, attempt, max int, reason string) {
 	a.apply(func() {
+		// 先落攒批文本再标重试(批4):迟到 flush 的
+		// clearRetry 不得把刚标的重试状态清掉。
+		a.flushStreamTurnUI(botID, turn)
 		m, _ := a.botTurn(botID, turn)
 		if m == nil || !m.Streaming {
 			return

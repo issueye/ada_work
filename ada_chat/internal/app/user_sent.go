@@ -147,8 +147,11 @@ func (a *App) updateUserSentRouteAck(s *Session, id, anchorTurnID int, route str
 			if botID == 0 {
 				botID = s.BotID
 			}
-			a.mailboxSetRoute(botID, rec.MailboxID, "已送达·"+route, route)
-			a.mailboxTransition(botID, rec.MailboxID, "ack", "已送达·"+route)
+			// route+ack 同批一次 fsync(批4)。
+			a.mailboxTransitionBatch(botID, []mailboxEvent{
+				{Type: "route", ID: rec.MailboxID, Note: "已送达·" + route, Route: route},
+				{Type: "ack", ID: rec.MailboxID, Note: "已送达·" + route},
+			})
 			break
 		}
 	}

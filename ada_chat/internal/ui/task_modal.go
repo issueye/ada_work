@@ -193,13 +193,7 @@ func (u *UI) taskModalDialog(c *hostui.Context) {
 		br.Push(snap, theme.TokensOf(c.Beta()))
 		if snap.View.Active() {
 			c.MarkSpinnerActive()
-			now := c.Now()
-			if u.taskModalTickAt.IsZero() || !now.Before(u.taskModalTickAt) {
-				u.taskModalTickAt = now.Add(bgLiveInterval)
-				c.After(bgLiveInterval)
-			}
-		} else {
-			u.taskModalTickAt = time.Time{}
+			u.wantLiveTick(c)
 		}
 		// 待定位过程行:筛选/切换子代理后行重建,等一帧
 		// 布局后再揭示,不在未布局元素上 Reveal。目标行
@@ -221,7 +215,6 @@ func (u *UI) taskModalDialog(c *hostui.Context) {
 			}
 		}
 	} else {
-		u.taskModalTickAt = time.Time{}
 		u.taskModalPendingProc = -1
 		u.taskModalPendingFrames = 0
 	}

@@ -141,8 +141,7 @@ func (a *App) mailboxDropInbox(e *InboxEntry, typ, note string) {
 		return
 	}
 	if typ == "ack-retire" {
-		a.mailboxTransition(e.BotID, id, "ack", note)
-		a.mailboxTransition(e.BotID, id, "retire", note)
+		a.mailboxAckRetire(e.BotID, id, note, note)
 		return
 	}
 	a.mailboxTransition(e.BotID, id, typ, note)

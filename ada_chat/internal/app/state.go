@@ -63,6 +63,8 @@ type savedState struct {
 // 并写盘(与异步写者互斥,代际保证旧快照不覆盖新快照)。
 // 关闭窗口/显式保存走它;日常 persist() 走合并异步写。
 func (a *App) SaveState() error {
+	// 攒批流式文本先落账(批4),同步快照不缺尾巴。
+	a.flushAllStreamUI()
 	a.persistMu.Lock()
 	if a.persistTimer != nil {
 		a.persistTimer.Stop()
@@ -76,19 +78,26 @@ func (a *App) SaveState() error {
 	if err != nil {
 		return err
 	}
-	return a.writeStateBytes(gen, data)
+	return a.writeStateBytes(gen, data, true)
 }
 
-// marshalState 在调用方线程(UI 线程)把投影 marshal 成
-// 字节快照:指针图只在 UI 线程读,写盘 goroutine 只碰字节。
+// marshalState 在调用方线程把投影 marshal 成字节快照
+// (SaveState 同步刷盘用:调用线程即 UI 线程,指针图
+// 直接读)。日常异步落盘走深拷贝快照+后台 marshal
+// (批4,见 state_snapshot.go),UI 线程不再付编码成本。
 // 紧凑 marshal:state.json 是机器投影不是人读文档,缩进
 // 版实测 10MB 状态 marshal 39ms、紧凑 8ms,文件也更小。
 func (a *App) marshalState() ([]byte, error) {
-	data, err := json.Marshal(savedState{
+	return marshalSavedState(savedState{
 		Version: stateSchema, NextID: a.nextID, ActiveID: a.ActiveID,
 		Workspace: a.Workspace, Bots: a.Bots, Sessions: a.Sessions,
 		Inbox: a.Inbox, BusSubs: a.busStates(),
 	})
+}
+
+// marshalSavedState 编码一份投影(活图或深拷贝快照)。
+func marshalSavedState(st savedState) ([]byte, error) {
+	data, err := json.Marshal(st)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +110,14 @@ func (a *App) marshalState() ([]byte, error) {
 //
 // 只有主文件当前是健康的,才在覆盖前留一份上一版 .bak;主文件损坏时恢复流程
 // 会用 .bak 兜底,若这里再无条件拷贝会把唯一备份覆盖成坏文件。
-func (a *App) writeStateBytes(gen int64, data []byte) error {
+// stateBakInterval 是 .bak 备份节流窗口(批4):主文件
+// 原子写本身不产生半截文件,.bak 只兜主文件损坏;每
+// 次落盘都整份复制旧文件写 .bak(双倍写+fsync)不值。
+// 异步落盘至多每分钟备份一次,SaveState 同步刷盘强制
+// 备份;.bak 至多滞后一个窗口,取舍明示。
+var stateBakInterval = time.Minute
+
+func (a *App) writeStateBytes(gen int64, data []byte, forceBak bool) error {
 	path, err := statePath()
 	if err != nil {
 		return err
@@ -114,6 +130,8 @@ func (a *App) writeStateBytes(gen int64, data []byte) error {
 		return nil
 	}
 	healthy := a.stateHealthy
+	doBak := forceBak || a.persistBakAt.IsZero() ||
+		time.Since(a.persistBakAt) >= stateBakInterval
 	a.persistMu.Unlock()
 	// .bak 与主文件都走原子写+fsync（writeFileAtomic）:崩溃在备份或
 	// 主写任一写入点,留下的都是完整旧版或完整新版,没有半截文件。
@@ -122,12 +140,21 @@ func (a *App) writeStateBytes(gen int64, data []byte) error {
 			_ = writeFileAtomic(path+".bak", old)
 		}
 	}
-	if healthy {
+	if doBak && healthy {
 		backup()
-	} else if _, ok := readState(path); ok {
-		// 还没有经过 restore(例如测试或首次运行状态健康)时,主文件能解析才备份;
-		// 损坏的主文件不能覆盖唯一的 .bak。
-		backup()
+	} else if doBak {
+		if _, ok := readState(path); ok {
+			// 还没有经过 restore(例如测试或首次运行状态健康)时,主文件能解析才备份;
+			// 损坏的主文件不能覆盖唯一的 .bak。
+			backup()
+		}
+	}
+	if doBak {
+		// 无旧文件/主文件损坏未备份也起节流计时:否则
+		// 下一次写紧接着备份,节流形同虚设。
+		a.persistMu.Lock()
+		a.persistBakAt = time.Now()
+		a.persistMu.Unlock()
 	}
 	if err := writeFileAtomic(path, data); err != nil {
 		return err
@@ -140,8 +167,13 @@ func (a *App) writeStateBytes(gen int64, data []byte) error {
 }
 
 // persistDebounce 是合并落盘窗口:窗口内的多次 persist
-// 只 marshal+写盘一次。变量供测试缩短。
-var persistDebounce = 200 * time.Millisecond
+// 只快照+写盘一次。批4 由 200ms 放宽到 1s:持续活动
+// 时全量快照/marshal/写盘从约 5 次/秒降到 1 次/秒。
+// 取舍:投影落盘滞后至多 1s——控制面真相在 run 日志/
+// 信箱(各自 fsync),崩溃后对账按日志修复投影;纯投影
+// 字段(标题等)强杀窗口内可能回退到 1s 前。关闭窗口
+// SaveState 同步刷盘不受影响。变量供测试缩短。
+var persistDebounce = time.Second
 
 // persist 是保存的尽力而为版本：保存失败不该打断聊天。
 //
@@ -150,8 +182,9 @@ var persistDebounce = 200 * time.Millisecond
 // 10MB 状态实测约 57ms,且一轮内被调用多次(beginTurn/
 // 工具事件/收尾/收件箱),直接卡 UI 帧与新消息响应。
 // 新口径:真实窗口(dispatch 已设)时只标脏并合并——
-// 窗口到期在 UI 线程 marshal 一次快照,写盘丢 goroutine;
-// 无 dispatch(测试/无头)保持同步,行为确定。
+// 窗口到期 UI 线程深拷贝快照(批4),marshal+写盘全丢
+// 后台 goroutine;无 dispatch(测试/无头)保持同步,
+// 行为确定。
 // 崩溃语义:投影晚落盘的窗口内崩溃,run 日志仍是控制面
 // 真相,启动对账按日志修复投影(孤儿物化/汇报恢复),
 // 与既有「日志在而投影旧」对账路径同口径;关闭窗口走
@@ -171,10 +204,10 @@ func (a *App) persist() {
 	a.persistMu.Unlock()
 }
 
-// flushPersistAsync 在 UI 线程 marshal 脏快照并丢给写盘
-// goroutine;无脏直接返回。marshal 本身仍在 UI 线程
-// (指针图只许 UI 线程读),但合并后一轮至多几次、且
-// 紧凑 marshal 量级远小于旧全量同步写。
+// flushPersistAsync 在 UI 线程深拷贝脏快照,marshal+
+// 写盘丢后台 goroutine(批4);无脏直接返回。UI 线程
+// 只付骨架拷贝(字符串共享),10MB 投影的编码成本
+// 不再打在帧上。代际保证后台旧快照不覆盖新刷盘。
 func (a *App) flushPersistAsync() {
 	a.persistMu.Lock()
 	a.persistTimer = nil
@@ -186,11 +219,14 @@ func (a *App) flushPersistAsync() {
 	a.persistGen++
 	gen := a.persistGen
 	a.persistMu.Unlock()
-	data, err := a.marshalState()
-	if err != nil {
-		return
-	}
-	go func() { _ = a.writeStateBytes(gen, data) }()
+	snap := a.snapshotState()
+	go func() {
+		data, err := marshalSavedState(snap)
+		if err != nil {
+			return
+		}
+		_ = a.writeStateBytes(gen, data, false)
+	}()
 }
 
 // SetStatePath 覆盖状态文件位置,返回恢复函数。只给宿主集成测试/工具用;生产代码不要调用。

@@ -171,11 +171,6 @@ func (br *bgExecBridge) inv() {
 	}
 }
 
-// bgLiveInterval 是详情实时刷新间隔:长工具运行期间没有
-// 流式事件触发帧,用时/活动/工具状态靠定时帧拾取,不冻在
-// 打开那一刻。流式事件本身仍即时触发帧,定时只兜底。
-const bgLiveInterval = time.Second
-
 // prepareTurnDetail 是轮次详情宿主帧(prepareSessionPanels
 // 调用):弹窗开着时折算快照推送;选中轮次缺失/会话切换
 // 时自动定位当前会话最新一轮,无轮次推空快照明示。弹窗
@@ -184,18 +179,15 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 	br := u.bgExecBridge()
 	br.hostCtx = c
 	if !u.turnDetailUp {
-		u.bgTickAt = time.Time{}
 		return
 	}
 	sess := u.App.Current()
 	if sess == nil {
-		u.bgTickAt = time.Time{}
 		br.Push(&bgExecSnapshot{}, tk)
 		return
 	}
 	turns := detailTurns(sess)
 	if len(turns) == 0 {
-		u.bgTickAt = time.Time{}
 		br.Push(&bgExecSnapshot{}, tk)
 		return
 	}
@@ -212,10 +204,8 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 		msg = turns[len(turns)-1]
 		u.bgTurn = msg.ID
 	}
-	// 实时刷新:详情开着且本会话有执行中轮次时排定时帧
-	// (新轮次开始自有发送帧拾取跟随,不空转);关停清零
-	// 停链。bgTickAt 防重复链:其它帧先到不重排,定时帧
-	// 到点才续下一拍。
+	// 实时刷新:详情开着且本会话有执行中轮次时声明全局
+	// tick(批4;新轮次开始自有发送帧拾取跟随,不空转)。
 	live := false
 	for _, m := range sess.Messages {
 		if m != nil && m.Streaming {
@@ -231,13 +221,7 @@ func (u *UI) prepareTurnDetail(c *hostui.Context, tk *theme.Tokens) {
 		}
 	}
 	if live {
-		now := c.Now()
-		if u.bgTickAt.IsZero() || !now.Before(u.bgTickAt) {
-			u.bgTickAt = now.Add(bgLiveInterval)
-			c.After(bgLiveInterval)
-		}
-	} else {
-		u.bgTickAt = time.Time{}
+		u.wantLiveTick(c)
 	}
 	// 详情在弹窗单栏:恒单栏折叠形态。弹窗宽决定状态行
 	// 排布与过程默认展开(窄窗全屏/宽窗 880 两档观感)。

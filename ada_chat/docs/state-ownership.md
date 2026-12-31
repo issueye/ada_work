@@ -14,7 +14,7 @@
 | 状态 | 位置 | 所有权 | 崩溃后 |
 |---|---|---|---|
 | **统一信箱** | 家目录 `bots/<id>/mailbox.jsonl` | **传输真相**：一条消息（用户发送/排队/子代理计划·完成·失败/steer/续聊/停止/需拍板与答复/bus inbox/机器人等待/系统通知）受理了没有、送达了没有，以信箱为准；逻辑按去向分主会话/子会话/用户三队列，物理一条 append-only 日志。结论全文不进信封（只留首句+`reportRef` 指回子会话卡片） | 入队 fsync 才受理、状态迁移 append 事件不改写旧行、半行容忍；`InboxEntry`/`UserSent` 是信封投影，主队列信封本身是待消费批（`PendingContext` 投影批 3 整删），崩溃后按信箱重放/回收（见下） |
-| **run 日志** | 家目录 `bots/<id>/runs/session-<会话 id>.jsonl` | **控制面真相**：一轮的开始/模式/契约、契约修订（`brief/amended`，批 G）、checkpoint、工具副作用完成（幂等键）、审批/提问决定、产物、汇报快照、结局 | append-only、每条 fsync、半行容忍；对账以它为准修复投影 |
+| **run 日志** | 家目录 `bots/<id>/runs/session-<会话 id>.jsonl` | **控制面真相**：一轮的开始/模式/契约、契约修订（`brief/amended`，批 G）、checkpoint、工具副作用完成（幂等键）、审批/提问决定、产物、汇报快照、结局 | append-only、每组事件一次 fsync（批4 批量化，返回前整组落盘）、半行容忍；对账以它为准修复投影 |
 | **state.json** | 配置目录 `ada_chat/state.json`（+`.bak`） | **投影**：机器人/会话/消息/汇报/任务/收件箱的展示快照，整份原子写（tmp+fsync+rename+目录 fsync） | 可按 run 日志修复；主文件损坏回退 `.bak` 再对账补齐备份之后轮次；`nextId` 是 id 高水位永不回退 |
 | **workbench** | 家目录 `data/tasks/session-<id>/{plan,notes,errors,deliverable}.md` | **可丢弃重建**的工作记忆：plan 快照与 deliverable 宿主核对段可按契约+plan+汇报重建；notes/errors 是模型过程笔记，真相只在文件本身 | 整目录被删可重建宿主段；notes/errors 只能重建空壳并明示笔记已丢；已有模型内容永不覆盖 |
 | **记忆块** | `SOUL.md`（persona）+ `data/memory/{user,project-<哈希>,task}.md` | **常驻真相**：文件本身为准，有界整块注入 | 对账只读核对、永不拿投影覆盖；只修 task 块 `current-task` 指针（指向已删会话时清指针条目并明示，其它条目原样） |
@@ -123,6 +123,18 @@
   不复活，主日志缺失认 `.bak`/`.tmp` 恢复并重写；新日
   志首行 compact meta 保 seq 高水位 id 不复用。运行期
   内存同谓词淘汰过期终态，压实/淘汰失败只记日志退化。
+- **帧节奏与批量落盘**（卡顿修复批 4）：六条 1 秒 tick
+  链（状态条/任务页/任务弹窗/轮次详情/会话弹窗/审批）
+  合并为一条全局 tick，只推变化桥；流式 delta 75ms
+  攒批合并落账（工具/收尾/停止前先 flush，顺序与正文
+  完整不变）；state 投影 UI 线程只深拷贝快照、marshal+
+  写盘后台化，合并窗口 200ms→1s、`.bak` 备份节流至多
+  每分钟一次（SaveState 强制）；run 日志工具 event+
+  checkpoint、收尾 report+artifact+end 同批一次 fsync，
+  信箱入队+coalesce/背压/ack+retire/queue+release/
+  清队列同批一次 fsync——受理/claim/ack 返回前 fsync
+  语义不降级；仅 route 去向文案延后 500ms 合并 fsync
+  （进程强杀不丢，断电窗口内至多回退上一去向）。
 - **id 高水位**：越过全部日志 id（孤儿/已删都算），id 永不
   复用、不与旧轮次撞号。
 

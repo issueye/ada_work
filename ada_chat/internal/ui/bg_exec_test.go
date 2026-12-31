@@ -208,8 +208,8 @@ func TestBgExecDialogLiveRefresh(t *testing.T) {
 	if !u.turnDetailUp || !u.bgFollow {
 		t.Fatalf("打开最新轮应跟随 detail=%v follow=%v", u.turnDetailUp, u.bgFollow)
 	}
-	if u.bgTickAt.IsZero() {
-		t.Fatal("执行中打开详情应排实时刷新定时帧")
+	if u.liveTickAt.IsZero() {
+		t.Fatal("执行中打开详情应排全局 tick")
 	}
 	// 过程默认折叠(400 宽),展开后时间线实时拾取新工具。
 	// 轮次详情弹窗宽档过程默认展开;窄档才有「展开过程」。
@@ -219,14 +219,14 @@ func TestBgExecDialogLiveRefresh(t *testing.T) {
 		}
 	}
 	tt.Frame()
-	firstTick := u.bgTickAt
+	firstTick := u.liveTickAt
 	// 长工具期间新工具落账:定时帧到点拾取,不靠手动帧。
 	sess.Messages[1].Tools = append(sess.Messages[1].Tools,
 		&app.ToolCall{ID: "t2", Name: "read_file", State: app.ToolDone})
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if !u.bgTickAt.After(firstTick) {
-		t.Fatalf("定时帧应续链 tick %v -> %v", firstTick, u.bgTickAt)
+	if !u.liveTickAt.After(firstTick) {
+		t.Fatalf("全局 tick 应续链 tick %v -> %v", firstTick, u.liveTickAt)
 	}
 	if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "read_file") {
 		t.Fatalf("详情应实时显示新工具: %q", texts)
@@ -256,13 +256,14 @@ func TestBgExecDialogLiveRefresh(t *testing.T) {
 	if u.bgTurn != 3 {
 		t.Fatalf("停跟随后不应被新轮抢走,实际 %d", u.bgTurn)
 	}
-	// 关弹窗停链。
+	// 关弹窗:详情不再声明 tick(主轮仍执行中,状态条
+	// 继续声明全局 tick 属预期,不在此断言停链)。
 	if err := tt.Click("关闭轮次详情"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if u.turnDetailUp || !u.bgTickAt.IsZero() {
-		t.Fatalf("关闭应停实时链 detail=%v tick=%v", u.turnDetailUp, u.bgTickAt)
+	if u.turnDetailUp {
+		t.Fatalf("关闭后详情应关 detail=%v", u.turnDetailUp)
 	}
 }

@@ -184,8 +184,8 @@ func (u *UI) selectedTurnOf(sess *app.Session) (*app.Message, int) {
 // prepareSessionPanels 折算三弹窗快照推送:轮次详情开着时
 // 折算轮次详情快照,产出开着时折算产出清单(关着不折算
 // 不读盘)。任一弹窗开着且有活跃子代理或主轮执行中时排
-// 1 秒定时帧拾取步数/工具/用时/活动——进度事件不保证
-// 逐秒到达;panelTickAt 防重复链,全关/无活跃清零停链。
+// 全局 tick(批4)拾取步数/工具/用时/活动——进度事件
+// 不保证逐秒到达;全关/无活跃不声明,链自然停。
 func (u *UI) prepareSessionPanels(c *hostui.Context, tk *theme.Tokens) {
 	br := u.sessionPanelBridge()
 	br.hostCtx = c
@@ -239,13 +239,7 @@ func (u *UI) prepareSessionPanels(c *hostui.Context, tk *theme.Tokens) {
 		}
 	}
 	if live {
-		now := c.Now()
-		if u.panelTickAt.IsZero() || !now.Before(u.panelTickAt) {
-			u.panelTickAt = now.Add(bgLiveInterval)
-			c.After(bgLiveInterval)
-		}
-	} else {
-		u.panelTickAt = time.Time{}
+		u.wantLiveTick(c)
 	}
 	br.Push(snap, tk)
 }

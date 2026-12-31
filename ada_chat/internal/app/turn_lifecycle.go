@@ -459,6 +459,9 @@ func (a *App) TurnFinalizer(s *Session, m *Message, opts turnFinalizeOptions) bo
 	if s == nil || m == nil || !m.Streaming {
 		return false
 	}
+	// 攒批流式文本先落账(批4):done/failed/用户停止
+	// 收尾都认完整正文,不丢 75ms 窗口内的尾巴。
+	a.flushStreamTurnUI(s.BotID, m.ID)
 	compact := m.Compact != nil && m.Compact.State == CompactRunning
 	botID, turn := s.BotID, m.ID
 

@@ -136,7 +136,7 @@ func (a *App) compactMailboxLocked(botID int, box *mailboxBox, force bool) (bool
 		_ = os.Remove(tmp)
 		return false, err
 	}
-	if err := f.Sync(); err != nil {
+	if err := syncFile(f); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
 		return false, err

@@ -190,8 +190,6 @@ type UI struct {
 	// (confirm_inline.go):单槽+15 秒过期。
 	inlineConfirmKey string
 	inlineConfirmAt  time.Time
-	// approvalTickAt 是审批倒计时 1 秒定时帧截止(防重复链)。
-	approvalTickAt time.Time
 	// contextHintDismissed 记录上下文行内提示被忽略时的占用量(批 S,
 	// 按会话);上下文再涨 5 万 token 才重新提示。不落盘:重启后
 	// 重新提示一次是可接受的提醒,不是骚扰。
@@ -229,19 +227,14 @@ type UI struct {
 	bgSessionID int
 	bgTurn      int
 	// bgFollow:详情停在最新一轮时跟随新轮次;手动切到旧轮
-	// 即停跟随,不打断查看。bgTickAt 是详情实时刷新下一次
-	// 定时帧的截止时刻(防重复链,关闭清零)。
+	// 即停跟随,不打断查看。实时刷新走全局 tick(批4,
+	// 见 live_tick.go):状态条/任务页/任务弹窗/轮次详情/
+	// 会话弹窗/审批倒计时共一条 1 秒链,不再各排各的。
 	bgFollow bool
-	bgTickAt time.Time
-	// statusTickAt 是头部状态条实时刷新下一次定时帧截止
-	// (防重复链,非执行中清零):完成事件不保证有宿主帧,
-	// 无兜底状态条会冻在「执行中」残留。
-	statusTickAt time.Time
-	// panelTickAt 是会话弹窗实时刷新下一次定时帧截止(防
-	// 重复链,弹窗全关/无活跃清零):弹窗内步数/工具/用时
-	// 靠它拾取——MarkSpinnerActive 只对无头 Tester 有效,
-	// 真机不排帧,异步子代理在主轮结束后会冻住。
-	panelTickAt time.Time
+	// liveTickAt 是全局 tick 下一拍截止;liveTickSchedules
+	// 是累计排拍数(测试断言合并口径:多面声明只排一拍)。
+	liveTickAt        time.Time
+	liveTickSchedules int
 	// inboxUp 是后台任务收件箱弹窗（批 C）：任务页「通知与
 	// 里程碑」入口打开，条目定位先关它再开任务弹窗，深度 ≤1。
 	inboxUp bool
@@ -269,7 +262,6 @@ type UI struct {
 	taskModalSelProc        int
 	taskModalPendingProc    int
 	taskModalPendingFrames  int
-	taskModalTickAt         time.Time
 
 	contextUp    bool
 	contextDraft string
@@ -521,10 +513,9 @@ type UI struct {
 
 	// taskPage 是宿主「任务」整页(任务三段式:跨机器人
 	// 任务列表,原任务收件箱入口升级);taskFilter 是筛选
-	// chips 选中项,taskTickAt 是运行中 1 秒定时帧截止。
+	// chips 选中项。运行中实时刷新走全局 tick(批4)。
 	taskPage   bool
 	taskFilter int
-	taskTickAt time.Time
 	// pageReturnSessionID 是进入整页前的会话 id:各页
 	// 「← 返回会话」与 Esc 回到它;来源已删/无来源时回
 	// 主会话(见 return_session.go)。

@@ -241,23 +241,47 @@ func (a *App) RunLogPath(sessionID int) string {
 // appendRunEvent 追加一条事件并 fsync，再更新内存重放状态。
 // 写失败只记日志不返回错误：日志是恢复辅助，不能反过来阻断任务。
 func (a *App) appendRunEvent(ev RunEvent) {
-	if ev.SessionID <= 0 || ev.RunID <= 0 || ev.Type == "" {
+	a.appendRunEvents([]RunEvent{ev})
+}
+
+// appendRunEvents 追加一组同会话事件:一次 write + 一次
+// fsync 后再更新内存重放状态(批4 批量化)。checkpoint
+// 的意义就是进程被杀后还在——fsync 时机不延后(返回前
+// 整组已落盘),只是同批事件共用一次 fsync:工具完成
+// event+checkpoint、收尾 report+artifact+end 不再逐条
+// fsync 卡 UI 线程。崩溃在 write 中途至多半行尾巴,
+// 重放半行容忍口径不变;整组要么全在要么尾巴被忽略,
+// 对账按已落盘的最靠后事实修复(同旧逐条口径)。
+func (a *App) appendRunEvents(evs []RunEvent) {
+	// 过滤无效事件;整组须同会话(同文件),调用方保证。
+	valid := evs[:0]
+	for _, ev := range evs {
+		if ev.SessionID > 0 && ev.RunID > 0 && ev.Type != "" {
+			valid = append(valid, ev)
+		}
+	}
+	if len(valid) == 0 {
 		return
 	}
-	path := a.runLogPath(ev.BotID, ev.SessionID)
+	path := a.runLogPath(valid[0].BotID, valid[0].SessionID)
 	if path == "" {
 		return
 	}
 	a.runMu.Lock()
 	defer a.runMu.Unlock()
-	a.ensureRunLoadedLocked(ev.BotID, ev.SessionID)
-	if ev.TS.IsZero() {
-		ev.TS = a.now()
-	}
-	ev.Seq = a.runSeq[ev.SessionID] + 1
-	data, err := json.Marshal(ev)
-	if err != nil {
-		return
+	a.ensureRunLoadedLocked(valid[0].BotID, valid[0].SessionID)
+	var buf []byte
+	for i := range valid {
+		if valid[i].TS.IsZero() {
+			valid[i].TS = a.now()
+		}
+		valid[i].Seq = a.runSeq[valid[i].SessionID] + 1 + int64(i)
+		data, err := json.Marshal(valid[i])
+		if err != nil {
+			return
+		}
+		buf = append(buf, data...)
+		buf = append(buf, '\n')
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		log.Printf("运行日志建目录失败（不影响执行）: %v", err)
@@ -269,13 +293,12 @@ func (a *App) appendRunEvent(ev RunEvent) {
 		log.Printf("运行日志打开失败（不影响执行）: %v", err)
 		return
 	}
-	if _, err := f.Write(append(data, '\n')); err != nil {
+	if _, err := f.Write(buf); err != nil {
 		_ = f.Close()
 		log.Printf("运行日志写入失败（不影响执行）: %v", err)
 		return
 	}
-	// checkpoint 的意义就是进程被杀后还在：每条都 fsync，不攒批。
-	if err := f.Sync(); err != nil {
+	if err := syncFile(f); err != nil {
 		log.Printf("运行日志 fsync 失败（不影响执行）: %v", err)
 	}
 	_ = f.Close()
@@ -284,8 +307,10 @@ func (a *App) appendRunEvent(ev RunEvent) {
 		// fsync 文件内容救不回一个不存在的目录项。尽力而为。
 		syncDirBestEffort(filepath.Dir(path))
 	}
-	a.runSeq[ev.SessionID] = ev.Seq
-	a.applyRunEventLocked(ev)
+	for _, ev := range valid {
+		a.runSeq[ev.SessionID] = ev.Seq
+		a.applyRunEventLocked(ev)
+	}
 }
 
 // ensureRunLoadedLocked 首次触及某会话日志时从盘重放（seq 与状态），
@@ -690,11 +715,16 @@ func (a *App) recordRunReport(s *Session, m *Message, status, reason string) {
 	if s == nil || m == nil {
 		return
 	}
-	a.appendRunEvent(RunEvent{
+	a.appendRunEvent(runReportEvent(s, m, status, reason))
+}
+
+// runReportEvent 组汇报快照事件(recordRunEnd 批量落盘用)。
+func runReportEvent(s *Session, m *Message, status, reason string) RunEvent {
+	return RunEvent{
 		Type: RunEventReport, SessionID: s.ID, BotID: s.BotID, RunID: m.ID,
 		Status: status, Reason: Clip(reason, 300),
 		Report: cloneReport(m.Report), FinalText: clipRunFinalText(m.Text),
-	})
+	}
 }
 
 // recordRunEnd 落汇报快照、产物事件与 run/end。status: done|failed|stopped。
@@ -704,19 +734,21 @@ func (a *App) recordRunEnd(s *Session, m *Message, status, reason string) {
 	if s == nil || m == nil {
 		return
 	}
-	a.recordRunReport(s, m, status, reason)
+	// 整组一次 write+fsync(批4):顺序不变(快照→产物→end)。
+	evs := []RunEvent{runReportEvent(s, m, status, reason)}
 	if m.Report != nil {
 		for _, art := range m.Report.Artifacts {
-			a.appendRunEvent(RunEvent{
+			evs = append(evs, RunEvent{
 				Type: RunEventArtifact, SessionID: s.ID, BotID: s.BotID, RunID: m.ID,
 				Label: Clip(art, 240),
 			})
 		}
 	}
-	a.appendRunEvent(RunEvent{
+	evs = append(evs, RunEvent{
 		Type: RunEventEnd, SessionID: s.ID, BotID: s.BotID, RunID: m.ID,
 		Status: status, Reason: Clip(reason, 300),
 	})
+	a.appendRunEvents(evs)
 }
 
 // recordRunCheckpoint 落一步 checkpoint：plan 更新与每个工具完成都
@@ -725,6 +757,11 @@ func (a *App) recordRunCheckpoint(s *Session, m *Message, label string) {
 	if s == nil || m == nil {
 		return
 	}
+	a.appendRunEvent(runCheckpointEvent(s, m, label))
+}
+
+// runCheckpointEvent 组 checkpoint 事件(工具完成批量落盘用)。
+func runCheckpointEvent(s *Session, m *Message, label string) RunEvent {
 	ev := RunEvent{
 		Type: RunEventCheckpoint, SessionID: s.ID, BotID: s.BotID, RunID: m.ID,
 		Label: Clip(label, 160),
@@ -732,7 +769,7 @@ func (a *App) recordRunCheckpoint(s *Session, m *Message, label string) {
 	if s.Todo != nil {
 		ev.PlanDone, ev.PlanTotal = s.Todo.Counts()
 	}
-	a.appendRunEvent(ev)
+	return ev
 }
 
 // runToolPhase 返回某工具在日志重放中的阶段（"" 未见过）。
@@ -780,8 +817,8 @@ func (a *App) recordRunTool(s *Session, m *Message, call *ToolCall) {
 			base.Status = "failed"
 		}
 		base.Label = subagentLabel(call)
-		a.appendRunEvent(base)
-		a.recordRunCheckpoint(s, m, "子任务"+map[string]string{"done": "完成", "failed": "失败"}[base.Status]+"："+base.Label)
+		a.appendRunEvents([]RunEvent{base,
+			runCheckpointEvent(s, m, "子任务"+map[string]string{"done": "完成", "failed": "失败"}[base.Status]+"："+base.Label)})
 		return
 	}
 	switch call.State {
@@ -798,8 +835,8 @@ func (a *App) recordRunTool(s *Session, m *Message, call *ToolCall) {
 			base.Key = toolIdempotencyKey(call)
 			base.Files = toolChangedFiles(call)
 		}
-		a.appendRunEvent(base)
-		a.recordRunCheckpoint(s, m, "工具 "+call.Name+" "+base.Status)
+		a.appendRunEvents([]RunEvent{base,
+			runCheckpointEvent(s, m, "工具 "+call.Name+" "+base.Status)})
 	}
 }
 

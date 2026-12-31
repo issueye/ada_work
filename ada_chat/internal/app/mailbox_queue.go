@@ -105,6 +105,15 @@ func (a *App) mailboxMarkQueued(botID int, id, taskKey, note string) bool {
 	return true
 }
 
+// mailboxQueueRelease 标排队子态并 release 回 pending:
+// 同批一次 fsync(批4,原 queue+release 两次)。
+func (a *App) mailboxQueueRelease(botID int, id, taskKey, note string) {
+	a.mailboxTransitionBatch(botID, []mailboxEvent{
+		{Type: "queue", ID: id, TaskKey: taskKey, Note: note},
+		{Type: "release", ID: id, Note: note},
+	})
+}
+
 // sessionMessage 是系统/机器人间消息入信箱的组封参数。
 type sessionMessage struct {
 	kind      string // 信封种类（bus.inbox/system.notice/user.message）
@@ -195,8 +204,7 @@ func (a *App) consumeSessionEnvelope(s *Session, env MailboxEnvelope, queueOnly 
 		}
 	}
 	if s.Running() || ahead {
-		a.mailboxMarkQueued(s.BotID, env.ID, "", "排队中·本轮结束后发送")
-		a.mailboxTransition(s.BotID, env.ID, "release", "排队中·本轮结束后发送")
+		a.mailboxQueueRelease(s.BotID, env.ID, "", "排队中·本轮结束后发送")
 		s.Updated = a.now()
 		a.persist()
 		return true, nil
@@ -210,8 +218,7 @@ func (a *App) consumeSessionEnvelope(s *Session, env MailboxEnvelope, queueOnly 
 		a.bindWaitForEnvelope(env, lastTurnID(s))
 		return false, err
 	}
-	a.mailboxTransition(s.BotID, env.ID, "ack", "已送达·已开新一轮")
-	a.mailboxTransition(s.BotID, env.ID, "retire", "已开新一轮变真气泡")
+	a.mailboxAckRetire(s.BotID, env.ID, "已送达·已开新一轮", "已开新一轮变真气泡")
 	a.bindWaitForEnvelope(env, lastTurnID(s))
 	return false, nil
 }
@@ -264,8 +271,7 @@ func (a *App) drainQueue(s *Session, engine BotEngine) {
 			break
 		}
 	}
-	a.mailboxTransition(s.BotID, pick.ID, "ack", "已送达·已排空发送")
-	a.mailboxTransition(s.BotID, pick.ID, "retire", "已排空变真气泡")
+	a.mailboxAckRetire(s.BotID, pick.ID, "已送达·已排空发送", "已排空变真气泡")
 	a.bindWaitForEnvelope(*pick, lastTurnID(s))
 }
 
@@ -309,8 +315,14 @@ func (a *App) clearQueued(s *Session) {
 	if s == nil {
 		return
 	}
-	for _, env := range a.queuedEnvelopes(s) {
-		a.mailboxTransition(s.BotID, env.ID, "dead", "stopped:停止生成清队列")
+	// 整批 dead 一次 fsync(批4:停止清队列不再逐条)。
+	queued := a.queuedEnvelopes(s)
+	ids := make([]string, 0, len(queued))
+	for _, env := range queued {
+		ids = append(ids, env.ID)
+	}
+	a.mailboxTransitionMany(s.BotID, ids, "dead", "stopped:停止生成清队列")
+	for _, env := range queued {
 		for _, rec := range s.UserSent {
 			if rec.MailboxID == env.ID {
 				s.removeUserSent(rec.ID)

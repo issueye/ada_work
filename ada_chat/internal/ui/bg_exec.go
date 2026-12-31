@@ -6,11 +6,7 @@ package ui
 // 执行中实时刷新;步进器切换历史轮次。子代理归任务弹窗,
 // 不弹窗套弹窗,深度 ≤1。
 
-import (
-	"time"
-
-	"ada_chat/internal/app"
-)
+import "ada_chat/internal/app"
 
 // openTurnDetail 打开轮次详情弹窗并定位到指定轮次
 // (状态行/异常行/对话菜单共用)。
@@ -22,7 +18,6 @@ func (u *UI) openTurnDetail(s *app.Session, m *app.Message) {
 	u.taskModalUp = false
 	u.turnDetailUp = true
 	u.bgSessionID, u.bgTurn = s.ID, m.ID
-	u.bgTickAt = time.Time{}
 	// 打开时停在最新一轮才跟随新轮次;从状态行点开旧轮
 	// 不跟随,免得查看被新轮次抢走。
 	turns := detailTurns(s)

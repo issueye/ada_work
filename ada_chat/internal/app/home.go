@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // HomeDirName 是家目录根在数据目录（state.json 所在目录）下的名字。
@@ -189,7 +190,7 @@ func writeFileAtomic(path string, data []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := f.Sync(); err != nil {
+	if err := syncFile(f); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
 		return err
@@ -214,7 +215,18 @@ func syncDirBestEffort(dir string) {
 		return
 	}
 	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
+		_ = syncFile(d)
 		_ = d.Close()
 	}
+}
+
+// fsyncCount 累计本进程 fsync 次数(批4 基准/守卫测试
+// 断言批量化口径:一组事件只 fsync 一次)。生产只读
+// 计数,不影响行为。
+var fsyncCount atomic.Int64
+
+// syncFile 是 fsync 唯一入口(计数后真 Sync)。
+func syncFile(f *os.File) error {
+	fsyncCount.Add(1)
+	return f.Sync()
 }

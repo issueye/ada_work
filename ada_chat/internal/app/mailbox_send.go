@@ -277,8 +277,7 @@ func (a *App) queueUserSend(sub *userSendSubmission, taskKey, recRoute, routeNot
 	// pending 等 drainQueue）。
 	if env := a.mailboxEnvelopeByID(sub.botID(), sub.envID); env != nil &&
 		isChildCommandKind(env.Kind) {
-		a.mailboxTransition(sub.botID(), sub.envID, "ack", routeNote)
-		a.mailboxTransition(sub.botID(), sub.envID, "retire", routeNote)
+		a.mailboxAckRetire(sub.botID(), sub.envID, routeNote, routeNote)
 		next := a.submitUserSend(sub.s, sub.text, userSendIntent{
 			kind: "queue", queueRoute: recRoute, taskKey: taskKey,
 			reuseRecID: sub.recID,
@@ -289,8 +288,7 @@ func (a *App) queueUserSend(sub *userSendSubmission, taskKey, recRoute, routeNot
 		return
 	}
 	if sub.envID != "" {
-		a.mailboxMarkQueued(sub.botID(), sub.envID, taskKey, routeNote)
-		a.mailboxTransition(sub.botID(), sub.envID, "release", routeNote)
+		a.mailboxQueueRelease(sub.botID(), sub.envID, taskKey, routeNote)
 	}
 	a.setUserSendRoute(sub, routeNote, recRoute, 0)
 	sub.queued = true
@@ -314,8 +312,7 @@ func (a *App) directUserSend(sub *userSendSubmission, images []ImageAttachment) 
 	sub.routeNote = note
 	if sub.envID != "" {
 		a.mailboxSetRoute(sub.botID(), sub.envID, note, note)
-		a.mailboxTransition(sub.botID(), sub.envID, "ack", note)
-		a.mailboxTransition(sub.botID(), sub.envID, "retire", note)
+		a.mailboxAckRetire(sub.botID(), sub.envID, note, note)
 		// 直发轮收尾标已读（内存映射，崩溃只丢已读标记）。
 		if turn := lastTurnID(s); turn != 0 {
 			if a.mailboxDirectRead == nil {
@@ -358,8 +355,7 @@ func (a *App) consumeUserSend(sub *userSendSubmission, intent userSendIntent) {
 // 口径保留），送达不明标 dead 可重试/改道。
 func (a *App) forwardToChildQueue(sub *userSendSubmission, kind string, route RouteDecision) {
 	if sub.envID != "" {
-		a.mailboxTransition(sub.botID(), sub.envID, "ack", "已转子会话队列")
-		a.mailboxTransition(sub.botID(), sub.envID, "retire", "已转子会话队列")
+		a.mailboxAckRetire(sub.botID(), sub.envID, "已转子会话队列", "已转子会话队列")
 	}
 	next := a.submitUserSend(sub.s, sub.text, userSendIntent{
 		kind: kind, origin: "route", title: route.Title,
@@ -501,9 +497,16 @@ func (a *App) markUserSentReadForTurn(s *Session, turn int) {
 		return
 	}
 	changed := false
+	// route 更新按机器人攒批一次 write+延后 fsync(批4:
+	// 收尾标已读不再逐条写盘)。
+	routes := map[int][]mailboxEvent{}
+	addRoute := func(botID int, id, note, route string) {
+		routes[botID] = append(routes[botID], mailboxEvent{
+			ID: id, Note: note, Route: route})
+	}
 	if envID := a.mailboxDirectRead[turn]; envID != "" {
 		delete(a.mailboxDirectRead, turn)
-		a.mailboxSetRoute(s.BotID, envID, "已读·已开新一轮", "已读·已开新一轮")
+		addRoute(s.BotID, envID, "已读·已开新一轮", "已读·已开新一轮")
 		changed = true
 	}
 	for i := range s.UserSent {
@@ -519,9 +522,12 @@ func (a *App) markUserSentReadForTurn(s *Session, turn int) {
 			if botID == 0 {
 				botID = s.BotID
 			}
-			a.mailboxSetRoute(botID, rec.MailboxID, "已读·"+rec.Route, rec.Route)
+			addRoute(botID, rec.MailboxID, "已读·"+rec.Route, rec.Route)
 		}
 		changed = true
+	}
+	for botID, specs := range routes {
+		a.mailboxRouteBatch(botID, specs)
 	}
 	if changed {
 		a.persist()

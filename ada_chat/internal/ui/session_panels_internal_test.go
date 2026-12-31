@@ -67,7 +67,6 @@ func panelFixture(t *testing.T) (*app.App, time.Time) {
 	return a, now
 }
 
-
 // openTurnDetailPanel 经对话菜单打开轮次详情弹窗(相关
 // 用例共用)。已开着直接返回。
 func openTurnDetailPanel(t *testing.T, tt *hostui.Tester) {
@@ -290,8 +289,8 @@ func TestStatusBarClearsOnCompletion(t *testing.T) {
 	if bar := u.chatShellRetained.snap().StatusBar; bar == nil || !bar.Running {
 		t.Fatalf("执行中应有状态条: %+v", bar)
 	}
-	if u.statusTickAt.IsZero() {
-		t.Fatal("执行中应排状态条定时兜底链")
+	if u.liveTickAt.IsZero() {
+		t.Fatal("执行中应排全局 tick 兜底")
 	}
 	// 完成落账但不手动帧:定时帧到点应撤条并停链。
 	sess.Messages[1].Streaming = false
@@ -300,14 +299,18 @@ func TestStatusBarClearsOnCompletion(t *testing.T) {
 	if bar := u.chatShellRetained.snap().StatusBar; bar != nil && bar.Running {
 		t.Fatalf("完成后状态条不应残留执行中: %+v", bar)
 	}
-	if !u.statusTickAt.IsZero() {
-		t.Fatalf("完成后应停定时链 tick=%v", u.statusTickAt)
+	// 完成后无实时面声明:再推进两拍排拍数不增(全局
+	// tick 自然停,已排的一拍最多多跑一帧)。
+	schedules := u.liveTickSchedules
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	if u.liveTickSchedules != schedules {
+		t.Fatalf("完成后不应再排 tick %d -> %d", schedules, u.liveTickSchedules)
 	}
 	if tt.HasText("停止本轮") {
 		t.Fatalf("完成后不应有停止本轮: %v", tt.Texts())
 	}
 }
-
 
 // 弹窗实时刷新:主轮已完成、异步子代理还在跑时轮次详情
 // 弹窗排定时链拾取指标变化(不靠手动帧);任务浮卡计数随
@@ -327,8 +330,8 @@ func TestPanelLiveSubagentRefresh(t *testing.T) {
 	tt := hostui.NewTester(u.Root(), 1440, 900)
 	tt.Frame()
 	openTurnDetailPanel(t, tt)
-	if u.panelTickAt.IsZero() {
-		t.Fatal("有活跃子代理时弹窗应排实时刷新定时链")
+	if u.liveTickAt.IsZero() {
+		t.Fatal("有活跃子代理时弹窗应排全局 tick")
 	}
 	// 进度落账但不手动帧:定时帧到点拾取,浮卡计数更新。
 	sess.Todo.Steps[0].Status = "completed"
@@ -346,8 +349,11 @@ func TestPanelLiveSubagentRefresh(t *testing.T) {
 	}
 	tt.Advance(2 * time.Second)
 	tt.Frame()
-	if !u.panelTickAt.IsZero() {
-		t.Fatalf("无活跃子代理应停定时链 tick=%v", u.panelTickAt)
+	schedules := u.liveTickSchedules
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	if u.liveTickSchedules != schedules {
+		t.Fatalf("无活跃子代理不应再排 tick %d -> %d", schedules, u.liveTickSchedules)
 	}
 }
 

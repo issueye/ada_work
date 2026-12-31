@@ -261,10 +261,19 @@ type mailboxBox struct {
 	terminalSincePrune int
 
 	// 追加文件句柄缓存（路径变化自动重开，压实前关闭）：
-	// 入队不再每事件 open/close；fsync 语义不变（受理
-	// 前落盘，批量化属批 4）。
+	// 入队不再每事件 open/close。
 	file     *os.File
 	filePath string
+
+	// syncDirty/syncTimer 是 route 类展示事件的延后 fsync
+	// (批4):route 只改去向文案,不是受理/claim/ack 真相;
+	// write 后进程强杀不丢(OS 页缓存),仅断电窗口内可能
+	// 回退到上一去向,对账/气泡投影可修复。500ms 内合并
+	// 一次 fsync,或被下一次同步事件(ack 等)的 fsync 顺带
+	// 覆盖。受理(enqueue)/claim/ack/dead/release 仍同步
+	// fsync 后才返回,语义不降级。
+	syncDirty bool
+	syncTimer *time.Timer
 }
 
 // newMailboxBox 建空信箱状态（索引/计数一并初始化）。
@@ -708,48 +717,115 @@ func (a *App) mailboxFileLocked(botID int, box *mailboxBox) (*os.File, error) {
 // 写失败后调用，下次追加自动重开）。
 func (box *mailboxBox) closeFileLocked() {
 	if box.file != nil {
+		if box.syncDirty {
+			// 关句柄前把延后 fsync 补上,不让 route 事件
+			// 悬在已关闭的文件上。
+			_ = syncFile(box.file)
+			box.syncDirty = false
+		}
 		_ = box.file.Close()
 		box.file, box.filePath = nil, ""
 	}
+	if box.syncTimer != nil {
+		box.syncTimer.Stop()
+		box.syncTimer = nil
+	}
+}
+
+// mailboxRouteSyncDelay 是 route 展示事件延后 fsync 窗口。
+var mailboxRouteSyncDelay = 500 * time.Millisecond
+
+// scheduleMailboxSyncLocked 安排延后 fsync(调用方持
+// mailboxMu;已有定时器不重排,窗口内多次 route 合并)。
+func (a *App) scheduleMailboxSyncLocked(botID int, box *mailboxBox) {
+	box.syncDirty = true
+	if box.syncTimer != nil {
+		return
+	}
+	box.syncTimer = time.AfterFunc(mailboxRouteSyncDelay, func() {
+		a.mailboxMu.Lock()
+		defer a.mailboxMu.Unlock()
+		box.syncTimer = nil
+		if box.syncDirty && box.file != nil {
+			if err := syncFile(box.file); err != nil {
+				log.Printf("信箱延后 fsync 失败（不影响执行）: %v", err)
+			}
+			box.syncDirty = false
+		}
+	})
 }
 
 // appendMailboxEventLocked 追加一条事件并 fsync，成功后才
 // 折进内存状态。入队 fsync 才算受理：写失败返回错误，内存
 // 不留假受理。调用方持 mailboxMu。
 func (a *App) appendMailboxEventLocked(botID int, box *mailboxBox, ev mailboxEvent) error {
-	if ev.TS.IsZero() {
-		ev.TS = a.now()
+	return a.appendMailboxEventsLocked(botID, box, []mailboxEvent{ev}, true)
+}
+
+// appendMailboxEventsLocked 追加一组事件:一次 write +
+// 至多一次 fsync,成功后才逐条折进内存状态(批4 批量
+// 化)。sync=true 时返回前整组已 fsync(受理/claim/ack
+// 语义不变,只是同批共用一次);sync=false 只用于 route
+// 展示事件,write 后安排延后 fsync 合并(见 syncDirty
+// 口径)。事件序/seq 与逐条追加完全一致。调用方持
+// mailboxMu。
+func (a *App) appendMailboxEventsLocked(botID int, box *mailboxBox, evs []mailboxEvent, sync bool) error {
+	if len(evs) == 0 {
+		return nil
 	}
-	ev.Seq = box.seq + 1
+	now := a.now()
+	for i := range evs {
+		if evs[i].TS.IsZero() {
+			evs[i].TS = now
+		}
+		evs[i].Seq = box.seq + 1 + int64(i)
+	}
 	if !a.mailboxLive {
 		// 内存信箱（未 restore）：只折内存状态不落盘。
-		box.seq = ev.Seq
-		applyMailboxEvent(box, ev)
+		for _, ev := range evs {
+			box.seq = ev.Seq
+			applyMailboxEvent(box, ev)
+		}
 		a.maybePruneMailboxLocked(botID, box)
 		return nil
 	}
-	data, err := json.Marshal(ev)
-	if err != nil {
-		return err
+	var buf []byte
+	for _, ev := range evs {
+		data, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		buf = append(buf, data...)
+		buf = append(buf, '\n')
 	}
 	f, err := a.mailboxFileLocked(botID, box)
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
-	if _, err := f.Write(data); err != nil {
+	if _, err := f.Write(buf); err != nil {
 		box.closeFileLocked()
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		box.closeFileLocked()
-		return err
+	if sync {
+		if err := syncFile(f); err != nil {
+			box.closeFileLocked()
+			return err
+		}
+		box.syncDirty = false
+		if box.syncTimer != nil {
+			box.syncTimer.Stop()
+			box.syncTimer = nil
+		}
+	} else {
+		a.scheduleMailboxSyncLocked(botID, box)
 	}
-	box.seq = ev.Seq
-	box.logLines++
-	box.logBytes += int64(len(data))
-	box.eventsSinceCompact++
-	applyMailboxEvent(box, ev)
+	box.logLines += int64(len(evs))
+	box.logBytes += int64(len(buf))
+	box.eventsSinceCompact += int64(len(evs))
+	for _, ev := range evs {
+		box.seq = ev.Seq
+		applyMailboxEvent(box, ev)
+	}
 	a.maybePruneMailboxLocked(botID, box)
 	return nil
 }
@@ -784,12 +860,10 @@ func (a *App) MailboxEnqueue(env MailboxEnvelope) (*MailboxEnvelope, bool, error
 	env.State = MailboxPending
 	env.CreatedAt, env.UpdatedAt = now, now
 	stored := env
-	if err := a.appendMailboxEventLocked(env.BotID, box,
-		mailboxEvent{Type: "enqueue", ID: env.ID, Env: &stored, TS: now}); err != nil {
-		return nil, false, err
-	}
+	evs := []mailboxEvent{{Type: "enqueue", ID: env.ID, Env: &stored, TS: now}}
 	// coalesce：同队列同 coalesceKey 的旧 pending 进度只
-	// 留最新（批 3 走 coalescePending 索引，不再全扫历史）。
+	// 留最新（批 3 走 coalescePending 索引，不再全扫历史；
+	// 批 4 与入队同批一次 fsync,受理语义不变）。
 	if env.CoalesceKey != "" {
 		var olds []string
 		for id := range box.coalescePending[env.Queue+"\x00"+env.CoalesceKey] {
@@ -799,9 +873,12 @@ func (a *App) MailboxEnqueue(env MailboxEnvelope) (*MailboxEnvelope, bool, error
 		}
 		sort.Strings(olds)
 		for _, id := range olds {
-			_ = a.appendMailboxEventLocked(env.BotID, box, mailboxEvent{
+			evs = append(evs, mailboxEvent{
 				Type: "dead", ID: id, Note: "coalesced:进度只留最新"})
 		}
+	}
+	if err := a.appendMailboxEventsLocked(env.BotID, box, evs, true); err != nil {
+		return nil, false, err
 	}
 	a.mailboxBackpressureLocked(env.BotID, box)
 	cp := *box.byID[env.ID]
@@ -813,22 +890,21 @@ func (a *App) MailboxEnqueue(env MailboxEnvelope) (*MailboxEnvelope, bool, error
 // 板不在进度集，永不丢。调用方持 mailboxMu。
 func (a *App) mailboxBackpressureLocked(botID int, box *mailboxBox) {
 	// 批 3：pending 进度数走增量计数，未超限零扫描；
-	// 超限才在 pending 索引里找最旧进度（seq 序首个）。
-	for box.nProgressPending > mailboxProgressCap {
-		var oldest *MailboxEnvelope
-		for el := box.pending.Front(); el != nil; el = el.Next() {
-			if env := box.byID[el.Value.(string)]; env != nil && mailboxIsProgress(env) {
-				oldest = env
-				break
-			}
+	// 超限才在 pending 索引里找最旧进度（seq 序）。
+	// 批 4：要丢的整批一次 write+fsync,不逐条 fsync。
+	excess := box.nProgressPending - mailboxProgressCap
+	if excess <= 0 {
+		return
+	}
+	var evs []mailboxEvent
+	for el := box.pending.Front(); el != nil && len(evs) < excess; el = el.Next() {
+		if env := box.byID[el.Value.(string)]; env != nil && mailboxIsProgress(env) {
+			evs = append(evs, mailboxEvent{
+				Type: "dead", ID: env.ID, Note: "backpressure:进度超限丢最旧"})
 		}
-		if oldest == nil {
-			return
-		}
-		if err := a.appendMailboxEventLocked(botID, box, mailboxEvent{
-			Type: "dead", ID: oldest.ID, Note: "backpressure:进度超限丢最旧"}); err != nil {
-			return
-		}
+	}
+	if len(evs) > 0 {
+		_ = a.appendMailboxEventsLocked(botID, box, evs, true)
 	}
 }
 
@@ -836,39 +912,86 @@ func (a *App) mailboxBackpressureLocked(botID int, box *mailboxBox) {
 // retire/release）。信封不存在/已 dead/已 acked（route/retire
 // 除外）时空操作返回 false——迁移幂等，迟到回调不复活。
 func (a *App) mailboxTransition(botID int, id, typ, note string) bool {
-	if botID <= 0 || id == "" {
-		return false
+	return a.mailboxTransitionBatch(botID, []mailboxEvent{
+		{Type: typ, ID: id, Note: note}}) == 1
+}
+
+// mailboxAckRetire ack+retire 同批一次 fsync(批4:送达
+// 变真气泡/汇报收尾等成对迁移不再两次 fsync)。
+func (a *App) mailboxAckRetire(botID int, id, ackNote, retireNote string) {
+	a.mailboxTransitionBatch(botID, []mailboxEvent{
+		{Type: "ack", ID: id, Note: ackNote},
+		{Type: "retire", ID: id, Note: retireNote},
+	})
+}
+
+// mailboxTransitionBatch 批量状态迁移:守卫按事件序模拟
+// 折算(同信封 ack 后 retire 等成对迁移口径与逐条一致),
+// 通过的事件一次 write+fsync 落盘(批4)。返回实际迁移
+// 条数。route 事件在此走同步 fsync(与 ack 同批时由同批
+// fsync 覆盖);纯 route 更新走 mailboxSetRoute 延后口径。
+func (a *App) mailboxTransitionBatch(botID int, specs []mailboxEvent) int {
+	if botID <= 0 || len(specs) == 0 {
+		return 0
 	}
 	a.mailboxMu.Lock()
 	defer a.mailboxMu.Unlock()
 	box := a.ensureMailboxLoadedLocked(botID)
 	if box == nil {
-		return false
+		return 0
 	}
-	env := box.byID[id]
-	if env == nil {
-		return false
+	type sim struct {
+		state   string
+		retired bool
 	}
-	switch typ {
-	case "ack", "dead":
-		if env.State == MailboxAcked || env.State == MailboxDead {
-			return false
+	sims := map[string]*sim{}
+	var evs []mailboxEvent
+	for _, spec := range specs {
+		env := box.byID[spec.ID]
+		if env == nil {
+			continue
 		}
-	case "release":
-		if env.State != MailboxClaimed {
-			return false
+		st := sims[spec.ID]
+		if st == nil {
+			st = &sim{state: env.State, retired: env.Retired}
+			sims[spec.ID] = st
 		}
-	case "retire":
-		if env.Retired {
-			return false
+		switch spec.Type {
+		case "ack", "dead":
+			if st.state == MailboxAcked || st.state == MailboxDead {
+				continue
+			}
+		case "release":
+			if st.state != MailboxClaimed {
+				continue
+			}
+		case "retire":
+			if st.retired {
+				continue
+			}
+		}
+		evs = append(evs, spec)
+		switch spec.Type {
+		case "ack":
+			st.state = MailboxAcked
+		case "dead":
+			st.state = MailboxDead
+		case "release":
+			st.state = MailboxPending
+		case "retire":
+			st.retired = true
+		case "claim":
+			st.state = MailboxClaimed
 		}
 	}
-	if err := a.appendMailboxEventLocked(botID, box,
-		mailboxEvent{Type: typ, ID: id, Note: note}); err != nil {
+	if len(evs) == 0 {
+		return 0
+	}
+	if err := a.appendMailboxEventsLocked(botID, box, evs, true); err != nil {
 		log.Printf("信箱状态迁移写入失败（不影响执行）: %v", err)
-		return false
+		return 0
 	}
-	return true
+	return len(evs)
 }
 
 // MailboxAck 确认一条信封已送达/已消费（批 2 消费者接口）。
@@ -1107,83 +1230,11 @@ func (a *App) mailboxEnqueueQuiet(env MailboxEnvelope) (*MailboxEnvelope, bool) 
 // fsync（消费轮 ack 一批条目时不逐条 fsync 卡 UI 线程）。
 // 幂等口径同 mailboxTransition，返回实际迁移条数。
 func (a *App) mailboxTransitionMany(botID int, ids []string, typ, note string) int {
-	if botID <= 0 || len(ids) == 0 {
-		return 0
-	}
-	a.mailboxMu.Lock()
-	defer a.mailboxMu.Unlock()
-	box := a.ensureMailboxLoadedLocked(botID)
-	if box == nil {
-		return 0
-	}
-	var evs []mailboxEvent
-	now := a.now()
+	specs := make([]mailboxEvent, 0, len(ids))
 	for _, id := range ids {
-		env := box.byID[id]
-		if env == nil {
-			continue
-		}
-		switch typ {
-		case "ack", "dead":
-			if env.State == MailboxAcked || env.State == MailboxDead {
-				continue
-			}
-		case "release":
-			if env.State != MailboxClaimed {
-				continue
-			}
-		case "retire":
-			if env.Retired {
-				continue
-			}
-		}
-		evs = append(evs, mailboxEvent{
-			Seq: box.seq + int64(len(evs)) + 1, TS: now, Type: typ, ID: id, Note: note})
+		specs = append(specs, mailboxEvent{Type: typ, ID: id, Note: note})
 	}
-	if len(evs) == 0 {
-		return 0
-	}
-	if !a.mailboxLive {
-		for _, ev := range evs {
-			box.seq = ev.Seq
-			applyMailboxEvent(box, ev)
-		}
-		a.maybePruneMailboxLocked(botID, box)
-		return len(evs)
-	}
-	var buf []byte
-	for _, ev := range evs {
-		data, err := json.Marshal(ev)
-		if err != nil {
-			return 0
-		}
-		buf = append(buf, data...)
-		buf = append(buf, '\n')
-	}
-	f, err := a.mailboxFileLocked(botID, box)
-	if err != nil {
-		log.Printf("信箱批量迁移打开失败（不影响执行）: %v", err)
-		return 0
-	}
-	if _, err := f.Write(buf); err != nil {
-		box.closeFileLocked()
-		log.Printf("信箱批量迁移写入失败（不影响执行）: %v", err)
-		return 0
-	}
-	if err := f.Sync(); err != nil {
-		box.closeFileLocked()
-		log.Printf("信箱批量迁移 fsync 失败（不影响执行）: %v", err)
-		return 0
-	}
-	box.logLines += int64(len(evs))
-	box.logBytes += int64(len(buf))
-	box.eventsSinceCompact += int64(len(evs))
-	for _, ev := range evs {
-		box.seq = ev.Seq
-		applyMailboxEvent(box, ev)
-	}
-	a.maybePruneMailboxLocked(botID, box)
-	return len(evs)
+	return a.mailboxTransitionBatch(botID, specs)
 }
 
 // mailboxClaimByID claim 指定信封（批 2 发送消费者：信封
@@ -1227,12 +1278,45 @@ func (a *App) mailboxSetRoute(botID int, id, routeNote, recRoute string) bool {
 	if box == nil || box.byID[id] == nil {
 		return false
 	}
-	if err := a.appendMailboxEventLocked(botID, box, mailboxEvent{
-		Type: "route", ID: id, Note: routeNote, Route: recRoute}); err != nil {
+	// route 是展示去向,延后 fsync 合并(批4,见 syncDirty
+	// 口径);紧随其后的 ack/dead 同步 fsync 会顺带覆盖。
+	if err := a.appendMailboxEventsLocked(botID, box, []mailboxEvent{
+		{Type: "route", ID: id, Note: routeNote, Route: recRoute}}, false); err != nil {
 		log.Printf("信箱去向更新写入失败（不影响执行）: %v", err)
 		return false
 	}
 	return true
+}
+
+// mailboxRouteBatch 批量 route 更新:一次 write + 延后
+// fsync(批4;轮次收尾多条气泡标已读不再逐条写盘)。
+// specs 只取 ID/Note/Route。返回实际写入条数。
+func (a *App) mailboxRouteBatch(botID int, specs []mailboxEvent) int {
+	if botID <= 0 || len(specs) == 0 {
+		return 0
+	}
+	a.mailboxMu.Lock()
+	defer a.mailboxMu.Unlock()
+	box := a.ensureMailboxLoadedLocked(botID)
+	if box == nil {
+		return 0
+	}
+	var evs []mailboxEvent
+	for _, spec := range specs {
+		if box.byID[spec.ID] == nil {
+			continue
+		}
+		spec.Type = "route"
+		evs = append(evs, spec)
+	}
+	if len(evs) == 0 {
+		return 0
+	}
+	if err := a.appendMailboxEventsLocked(botID, box, evs, false); err != nil {
+		log.Printf("信箱去向批量更新失败（不影响执行）: %v", err)
+		return 0
+	}
+	return len(evs)
 }
 
 // mailboxEnvelopeByID 按 id 查信封副本（队列条重试/撤回定位）。
