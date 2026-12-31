@@ -1,8 +1,9 @@
 # tool-a2ui-helper — A2UI 声明式界面
 
 > 插件 id `a2ui-helper`（TS），`inject: tools + host`，
-> `hostMethods: ["a2ui.render"]`，带 `ui/` 段（`A2uiSurface.tsx`
-> 挂 `dialog.layer`，`ui.capabilities: host.a2ui.pending/action/cancel`）。
+> `hostMethods: ["a2ui.render"]`，带 `ui/` 段（`A2uiInline.tsx`
+> 由宿主直接内联挂载在发起该轮对话的消息流里，不占 `dialog.layer` 弹窗槽位，
+> `ui.capabilities: host.a2ui.pending/action/cancel`）。
 > 协议映射、覆盖面与安全口径见 [a2ui.md](a2ui.md)（A2UI v1.0，
 > Apache-2.0，只读规范自研）。
 
@@ -10,7 +11,7 @@
 
 | 工具 | 参数 | 行为 |
 |---|---|---|
-| `a2ui_render` | `surfaceId`、`title?`、`components[]`（扁平 id 组件，含 `id=root`）、`dataModel?`、`timeoutSeconds?` | 桌面弹窗渲染界面并等待用户动作；回送 action 名/来源组件/context 与 dataModel 全量快照 |
+| `a2ui_render` | `surfaceId`、`title?`、`components[]`（扁平 id 组件，含 `id=root`）、`dataModel?`、`timeoutSeconds?` | 在主对话该轮助手消息下方内联渲染界面（不弹窗）并等待用户动作；回送 action 名/来源组件/context 与 dataModel 全量快照 |
 
 - 简单提问（单选/多选/自由文本）优先 `ask_user`；A2UI 用于自由布局的
   表单、卡片、列表、页签。
@@ -59,10 +60,12 @@
 
 `ada rpc`（桌面）专用：工具经 `ada:host.invoke("a2ui.render")` 走反向
 方法，桌面 hello 扩展名 `a2ui`（仅桌面声明，网关不转发）。桌面侧
-pending 真源在 `ada_chat` 的 `app.A2UISurfaces`（参照提问队列），
-`plugins/a2ui.go` 暴露 `host.a2ui.pending/action/cancel` 并推送事件给
-`A2uiSurface.tsx`；轮次结束 pending 自动清理。身份由会话绑定决定，
-模型不能伪造归属机器人/轮次。
+pending 真源在 `ada_chat` 的 `app.A2UISurfaces`（参照提问队列）；
+`ui/chat_retained.go` 在对应轮次（`BotID` + 助手消息 ID）的气泡下方调用
+`plugins.DrawA2UIInlineRetained` 挂载独立的 `A2uiInline` 组件实例（props 传入
+该条 surface），机器人模式与 AGENT 模式都会直接显示。动作经 `host.a2ui.action/cancel`
+回送后 surface 出队、内联卡自动移除；工具超时/取消时 supervisor 调 `app.ExpireA2UI`
+同步清理，轮次结束也会清本轮剩余 pending。身份由会话绑定决定，模型不能伪造归属。
 
 ## 3. 示例 surface（报名表单）
 

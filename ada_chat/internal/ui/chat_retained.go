@@ -109,6 +109,9 @@ type messageSnap struct {
 	RetryLabel string
 
 	FooterSlot  string
+	// A2UISig 是本轮待内联渲染 A2UI 界面的 id 签名,随快照下发
+	// 让 DynamicOn 感知 pending 出现/消失(直接读 App 不会被 br.Snap 通知)。
+	A2UISig     string
 	ShowActions bool
 	CopyText    string
 	// Confirm 是动作行内联确认态:"regen"/"delete"/""。
@@ -452,6 +455,9 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 	}
 	if m.Retry != nil {
 		row.RetryLabel = retryLabelOf(m.Retry)
+	}
+	if u.Plugins != nil {
+		row.A2UISig = u.Plugins.A2UITurnSignature(sess.BotID, m.ID)
 	}
 	if u.Plugins != nil && !m.Streaming &&
 		u.hasPluginSlot(plugin.SlotMessageRenderer) {
@@ -881,6 +887,32 @@ func (br *transcriptBridge) assistantMessageRetained(u *UI, row messageSnap) {
 					default:
 						br.messageBodyRetained(u, row)
 					}
+				})
+			}
+			// A2UI 直接在主对话该轮气泡下方内联渲染(不弹窗):
+			// DynamicOn 订阅 br.Snap 并按本轮最新 A2UISig 重建,入队/提交/取消/超时自动增删;
+			// 每个 surface 独立 ViewFuncProps 实例,机器人模式/AGENT 模式均可见。
+			if u.Plugins != nil {
+				ui.DynamicOn(func() string {
+					v := br.Snap.Get()
+					if v == nil {
+						return ""
+					}
+					for _, r := range v.Rows {
+						if r.ID == row.ID {
+							return r.A2UISig
+						}
+					}
+					return ""
+				}, func(string) {
+					if u.Plugins == nil {
+						return
+					}
+					sess, _ := u.messageByID(row.ID)
+					if sess == nil {
+						return
+					}
+					u.Plugins.DrawA2UIInlineRetained(sess.BotID, row.ID)
 				})
 			}
 			if row.AgentCheck != nil {

@@ -2026,8 +2026,8 @@ type a2uiResult struct {
 	dataModel json.RawMessage
 }
 
-// rpcA2UIRender 把 agent 的 A2UI surface 转成界面弹窗,并等待用户
-// 动作/取消/超时。参照 rpcAsk:身份由会话绑定决定,模型不能伪造
+// rpcA2UIRender 把 agent 的 A2UI surface 放到主对话该轮消息流内联渲染,并等待
+// 用户动作/取消/超时。参照 rpcAsk:身份由会话绑定决定,模型不能伪造
 // 归属;组件语义校验在 agent 侧 a2ui-helper,桌面只复核限额
 // (组件数/载荷),超限明示 cancelled 不入队。
 func (s *Supervisor) rpcA2UIRender(r *instance, ctx context.Context, params json.RawMessage) (any, error) {
@@ -2107,8 +2107,11 @@ func (s *Supervisor) rpcA2UIRender(r *instance, ctx context.Context, params json
 		}
 		return out, nil
 	case <-timer.C:
+		// 超时后清掉待操作界面:否则内联卡留在对话里,用户再点提交会静默无效。
+		s.app.ExpireA2UI(id)
 		return map[string]any{"outcome": "timeout"}, nil
 	case <-ctx.Done():
+		s.app.ExpireA2UI(id)
 		return cancelled, nil
 	}
 }

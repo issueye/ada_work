@@ -1,15 +1,23 @@
-import { Button, Canvas, Checkbox, Column, Divider, For, Icon, Image, Modal, NumberInput, PrimaryButton, ProgressBar, Row, ScrollView, Show, Tabs, Text, TextInput, createPath, onMount, reactive, toast, watch } from "mygo/ui"
-import { host, onEvent } from "mygo/go"
+import { Button, Canvas, Checkbox, Column, Divider, For, Icon, Image, NumberInput, PrimaryButton, ProgressBar, Row, ScrollView, Show, Tabs, Text, TextInput, createPath, onMount, reactive, toast } from "mygo/ui"
+import { host } from "mygo/go"
 
-// A2uiSurface 是 A2UI v1.0 Basic catalog 子集的桌面渲染器:把 agent
-// 下发的扁平 id 组件 + dataModel 渲染成弹窗表单,用户动作经
-// host.a2ui.action 回送。只执行白名单纯函数(@call),不跑模型代码;
-// 未知组件明示占位不崩。协议口径见 docs/a2ui.md。
-
-export default function A2uiSurface(props: any) {
+// A2uiInline 是 A2UI v1.0 的主对话内联渲染器:直接嵌在该轮助手消息的对话流里,
+// 不用 Modal 弹窗、不订阅全局弹窗事件。宿主按 surface.id 挂载本组件并传入
+// props.surface(A2UIPending 形状),用户动作经 host.a2ui.action 回送给
+// 正在阻塞的 a2ui_render 工具调用,结果仍走原工具结果回模型。
+export default function A2uiInline(props: any) {
+  const initial = (props && props.surface) || {}
+  const initialComps = typeof initial.components === 'string'
+    ? (() => { try { return JSON.parse(initial.components) } catch (e) { return [] } })()
+    : (initial.components || [])
+  const initialModel = typeof initial.dataModel === 'string'
+    ? (() => { try { return JSON.parse(initial.dataModel) } catch (e) { return {} } })()
+    : (initial.dataModel || {})
   const state = reactive({
-    open: false, id: '', title: '', components: [] as any[],
-    model: {} as any, tick: 0, busy: false, error: '', hint: '',
+    id: initial.id || '', title: initial.title || initial.surfaceId || '界面',
+    components: Array.isArray(initialComps) ? initialComps : [] as any[],
+    model: initialModel && typeof initialModel === 'object' ? initialModel : {} as any,
+    tick: 0, busy: false, error: '', hint: '', done: '', doneLabel: '',
     showErrors: false, tabSel: {} as any,
   })
   let deadlineAt = 0
@@ -19,18 +27,18 @@ export default function A2uiSurface(props: any) {
     deadlineAt = 0
   }
   function tickCountdown() {
-    if (deadlineAt === 0) return
+    if (deadlineAt === 0 || state.done !== '') return
     const left = Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000))
     state.hint = left > 0 ? '还剩 ' + left + ' 秒，超时未操作会按取消处理。'
-      : '已超时，宿主可能已按取消处理；提交失败时填写内容仍保留可重试。'
+      : '等待超时，已按取消处理。'
     if (left > 0) tickTimer = setTimeout(tickCountdown, 1000)
   }
+  // getPath 解析 @path:绝对 /a/b/0 从 dataModel 根走;相对 a/b 在
+  // 模板作用域内指当前项字段,无作用域时指 dataModel 顶层。
   function byId(id: string) {
     for (const c of state.components) if (c.id === id) return c
     return null
   }
-  // getPath 解析 @path:绝对 /a/b/0 从 dataModel 根走;相对 a/b 在
-  // 模板作用域内指当前项字段,无作用域时指 dataModel 顶层。
   function getPath(path: string, scope: any) {
     let cur = path.charAt(0) === '/' ? state.model : (scope && scope.item !== undefined ? scope.item : state.model)
     const parts = path.split('/').filter((s) => s !== '')
@@ -148,24 +156,8 @@ export default function A2uiSurface(props: any) {
     for (const c of state.components) out.push.apply(out, checkErrors(c, null))
     return out
   }
-  function load(p: any) {
-    if (!p || !p.id || !p.components) return
-    state.id = p.id
-    state.title = p.title || '界面'
-    state.components = p.components
-    state.model = p.dataModel || {}
-    state.tabSel = {}
-    state.busy = false
-    state.error = ''
-    state.showErrors = false
-    state.open = true
-    state.tick++
-    stopCountdown()
-    if (p.timeoutMs > 0) { deadlineAt = Date.now() + p.timeoutMs; tickCountdown() }
-    else state.hint = ''
-  }
   async function sendAction(c: any, scope: any) {
-    if (state.busy || state.id === '') return
+    if (state.busy || state.id === '' || state.done !== '') return
     const errs = allCheckErrors()
     if (errs.length > 0) {
       state.showErrors = true
@@ -184,52 +176,25 @@ export default function A2uiSurface(props: any) {
     state.error = ''
     try {
       await host.dispatch('host.a2ui.action', id, payload, state.model)
-      state.id = ''
-      stopCountdown()
-      state.open = false
+      finish('已提交：' + payload.name, false)
       toast('已提交')
     } catch (e) {
-      state.open = true
-      state.error = '动作没有送达:' + e + '。填写内容还保留着,请重试。'
+      state.error = '动作没有送达：' + String(e) + '。填写内容还保留着，请重试。'
+      state.tick++
     } finally { state.busy = false }
   }
   async function cancel() {
-    if (state.busy || state.id === '') return
+    if (state.busy || state.id === '' || state.done !== '') return
     const id = state.id
     state.busy = true
     try {
       await host.dispatch('host.a2ui.cancel', id)
-      state.id = ''
-      stopCountdown()
-      state.open = false
-      toast('已取消')
+      finish('已取消', false)
     } catch (e) {
-      state.open = true
-      state.error = '取消没有送达:' + e + '。请重试取消,或继续填写。'
+      state.error = '取消没有送达：' + String(e) + '。请重试，或直接继续填写提交。'
+      state.tick++
     } finally { state.busy = false }
   }
-  watch(() => state.open, (open) => {
-    if (!open && state.id !== '' && !state.busy) cancel()
-  })
-  onMount(async () => {
-    onEvent('plugin.a2ui-helper.a2ui', load)
-    onEvent('plugin.a2ui-helper.a2ui.clear', () => {
-      state.open = false; state.id = ''; state.busy = false; stopCountdown()
-    })
-    onEvent('plugin.a2ui-helper.open', async () => {
-      if (state.id !== '') { state.open = true; return }
-      try {
-        const p = await host.dispatch('host.a2ui.pending')
-        if (p && p.id) load(p)
-        else toast('当前没有待操作的界面;机器人渲染界面时会自动弹出')
-      } catch (e) { toast('A2UI 通道未就绪:' + e) }
-    })
-    try {
-      const p = await host.dispatch('host.a2ui.pending')
-      if (p && p.id) load(p)
-    } catch (e) { console.log('A2UI 通道未就绪:' + e) }
-  })
-
   // renderChildren 展开 ChildList:静态 id 数组,或模板 {path,componentId}
   // 对数组逐项实例化(项作用域带 item/index)。
   function renderChildren(c: any, scope: any): any[] {
@@ -565,7 +530,7 @@ export default function A2uiSurface(props: any) {
         const primary = !!(c.primary || c.variant === 'primary' || c.variant === 'contained' ||
           /^(submit|confirm|ok|save|apply)$/i.test(actName) ||
           (/提交|确定|保存|完成|报名|确认/.test(label) && !/取消|稍后/.test(label)))
-        const disabled = state.busy || truthy(evalValue(c.disabled, scope))
+        const disabled = state.busy || state.done !== '' || truthy(evalValue(c.disabled, scope))
         const onClick = () => { sendAction(c, scope) }
         return (
           <Column key={key} class="gap-1 grow min-w-[120px]">
@@ -666,33 +631,56 @@ export default function A2uiSurface(props: any) {
         return <Text key={key} class="text-[12px] text-tertiary">{'[不支持的组件: ' + String(c.component) + ']'}</Text>
     }
   }
+  onMount(() => {
+    if (initial.timeoutMs > 0) {
+      deadlineAt = Date.now() + initial.timeoutMs
+      tickCountdown()
+    } else {
+      state.hint = '直接在下方填写并提交，机器人会接着处理。'
+    }
+  })
+
+  function finish(label: string, isTimeout: boolean) {
+    state.done = isTimeout ? 'timeout' : 'done'
+    state.doneLabel = label
+    state.hint = ''
+    stopCountdown()
+    state.tick++
+  }
 
   void state.tick
   return (
-    <Modal open={state.open} onChange={(v) => { state.open = v }} class="w-[600px] max-w-[94%] max-h-[88%] p-0 rounded-md bg-elevated">
-      <Column class="gap-0">
-        <Row class="min-h-[52px] py-2 px-5 justify-between items-center gap-3">
-          <Text class="text-[15px] font-semibold leading-[1.4] text-fg grow min-w-0">{state.title}</Text>
-          <Row role="button" focusable disabled={state.busy} label="取消界面" onClick={cancel} class="w-[32px] h-[32px] items-center justify-center rounded-md cursor-pointer hover:bg-fill-hover"><Text class="text-[18px] text-tertiary">×</Text></Row>
+    <Column class="w-full gap-0 rounded-lg border border-border bg-panel overflow-hidden" style={{ maxWidth: 680 }}>
+      <Row class="min-h-[42px] py-2.5 px-4 justify-between items-center gap-3 bg-elevated">
+        <Row class="gap-2 items-center min-w-0">
+          <Text class="text-[13px] font-semibold leading-[1.4] text-fg">{state.title}</Text>
         </Row>
-        <Divider class="text-divider" />
-        <ScrollView class="max-h-[520px] min-h-0">
-          <Column class="pt-5 px-5 pb-5 gap-4">
-            {state.id !== '' ? renderComp('root', null) : null}
-            <Show when={state.error !== ''}>
-              <Row class="gap-2 items-center py-2 px-3 rounded-md border border-border bg-panel">
-                <Icon name="circle" class="text-[12px] shrink-0 text-error-text" />
-                <Text class="text-[12px] leading-[1.5] text-error-text grow min-w-0">{state.error}</Text>
-              </Row>
-            </Show>
-          </Column>
-        </ScrollView>
-        <Divider class="text-divider" />
-        <Row class="py-3 px-5 justify-between gap-3 items-center flex-wrap">
-          <Text class="text-[12px] leading-[1.45] text-tertiary grow min-w-[160px]">{state.hint}</Text>
-          <Button disabled={state.busy} onClick={cancel}>取消</Button>
-        </Row>
-      </Column>
-    </Modal>
+        <Show when={state.done !== ''}>
+          <Text class="text-[12px] text-tertiary shrink-0">{state.doneLabel}</Text>
+        </Show>
+      </Row>
+      <Divider class="text-divider" />
+      <ScrollView class="max-h-[420px] min-h-0">
+        <Column class="p-4 gap-4">
+          {state.components.length > 0 ? renderComp('root', null) : <Text class="text-[12px] text-tertiary">界面没有可显示的组件</Text>}
+          <Show when={state.error !== ''}>
+            <Row class="gap-2 items-center py-2 px-3 rounded-md border border-border bg-elevated">
+              <Icon name="circle" class="text-[12px] shrink-0 text-error-text" />
+              <Text class="text-[12px] leading-[1.5] text-error-text grow min-w-0">{state.error}</Text>
+            </Row>
+          </Show>
+          <Show when={state.done !== ''}>
+            <Row class="gap-2 items-center py-1.5 px-3 rounded-md bg-elevated">
+              <Text class="text-[12px] leading-[1.5] text-tertiary">{'界面已结束（' + state.doneLabel + '），结果已送回机器人。'}</Text>
+            </Row>
+          </Show>
+        </Column>
+      </ScrollView>
+      <Divider class="text-divider" />
+      <Row class="py-2.5 px-4 justify-between gap-3 items-center flex-wrap">
+        <Text class="text-[12px] leading-[1.45] text-tertiary grow min-w-[160px]">{state.hint}</Text>
+        <Button disabled={state.busy || state.done !== ''} onClick={cancel}>{state.busy ? '处理中…' : '取消'}</Button>
+      </Row>
+    </Column>
   )
 }

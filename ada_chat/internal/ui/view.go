@@ -695,7 +695,6 @@ func (u *UI) frame(c *hostui.Context) {
 		u.Plugins.Publish(u.App)
 		u.Plugins.SyncTheme(tk)
 		u.Plugins.SyncAsk()
-		u.Plugins.SyncA2UI()
 	}
 	u.titleBar(c)
 	if u.Plugins != nil {

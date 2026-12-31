@@ -114,6 +114,41 @@ func (a *App) AnswerA2UI(id string, action *A2UIAction, dataModel json.RawMessag
 	return aa.A2UIAction(s.BotID, id, action, dataModel)
 }
 
+// ExpireA2UI 按宿主侧清理一张待操作界面(工具超时或 RPC ctx 取消时调用)。
+// 不回调引擎(工具调用方自己已按超时/取消返回);只摘除队列与收件箱条目。
+func (a *App) ExpireA2UI(id string) {
+	a.a2uiMu.Lock()
+	_, ok := a.a2uiOwner[id]
+	delete(a.a2uiOwner, id)
+	a.a2uiMu.Unlock()
+	if !ok {
+		return
+	}
+	a.resolveInboxKey("decision:a2ui:" + id)
+	a.apply(func() {
+		for i := range a.A2UISurfaces {
+			if a.A2UISurfaces[i].ID == id {
+				a.A2UISurfaces = append(a.A2UISurfaces[:i], a.A2UISurfaces[i+1:]...)
+				return
+			}
+		}
+	})
+}
+
+// A2UISurfacesForTurn 返回某机器人某一轮的待操作界面列表(主对话内联渲染用)。
+func (a *App) A2UISurfacesForTurn(botID, turn int) []A2UISurface {
+	if a == nil || botID <= 0 || turn <= 0 {
+		return nil
+	}
+	out := make([]A2UISurface, 0, 2)
+	for _, s := range a.A2UISurfaces {
+		if s.BotID == botID && s.Turn == turn {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // removeA2UISurfaces 丢掉属于某一轮的界面;回合结束/失败/停止后
 // 用户不必再操作(等待中的工具调用由 ctx 取消/超时收尾)。
 func (a *App) removeA2UISurfaces(botID, turn int) {

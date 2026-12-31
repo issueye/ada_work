@@ -175,11 +175,17 @@ func TestPluginListShowsFriendlyNamesAndCollapsesTechDetails(t *testing.T) {
 	if strings.Contains(joined, "槽位 ") || strings.Contains(joined, "能力 host.") {
 		t.Fatalf("技术详情默认应收起，不占满常驻卡片: %v", tt.Texts())
 	}
-	if err := tt.Click("技术详情"); err != nil {
-		t.Fatalf("应有可展开技术详情的入口: %v", err)
+	// A2UI 界面改为对话内联渲染后无槽位行,逐个展开「技术详情」直到看到槽位明细。
+	for i := 0; i < 4; i++ {
+		if err := tt.Click("技术详情"); err != nil {
+			t.Fatalf("应有可展开技术详情的入口: %v", err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if strings.Contains(strings.Join(tt.Texts(), "\n"), "槽位 ") {
+			break
+		}
 	}
-	tt.Frame()
-	tt.Frame()
 	joined = strings.Join(tt.Texts(), "\n")
 	if !strings.Contains(joined, "槽位 ") {
 		t.Fatalf("展开后应显示槽位等技术详情: %v", tt.Texts())

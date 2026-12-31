@@ -84,6 +84,9 @@ func TestRPCA2UIRenderTimeoutAndCancel(t *testing.T) {
 	if out.(map[string]any)["outcome"] != "timeout" {
 		t.Fatalf("应回 timeout: %+v", out)
 	}
+	if len(s.app.A2UISurfaces) != 0 {
+		t.Fatalf("超时后内联 pending 界面必须清理,不能留在对话里等不到回应: %+v", s.app.A2UISurfaces)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	out, err = s.rpcA2UIRender(r, ctx, a2uiParams(5000))

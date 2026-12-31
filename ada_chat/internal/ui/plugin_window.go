@@ -64,7 +64,6 @@ func (u *UI) pluginWindowFrame(c *hostui.Context, tk *theme.Tokens) {
 		u.Plugins.Publish(u.App)
 		u.Plugins.SyncTheme(tk)
 		u.Plugins.SyncAsk()
-		u.Plugins.SyncA2UI()
 		if w, h := c.Size(); w != u.pluginWinW || h != u.pluginWinH {
 			u.pluginWinW, u.pluginWinH = w, h
 			u.Plugins.NotifyWindowSize(u.standalonePlugin, w, h)

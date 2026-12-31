@@ -191,7 +191,7 @@ var helloExtensions = []helloExtension{
 	},
 	{
 		// A2UI v1.0 声明式界面:a2ui-helper 的 a2ui_render 工具经
-		// a2ui.render 下发 surface,桌面弹窗渲染并等用户动作。
+		// a2ui.render 下发 surface,桌面在主对话该轮消息流内联渲染并等用户动作。
 		// 只在桌面声明——移动端无渲染器,网关不转发,工具在无扩展
 		// 时明示拒绝不假装渲染。口径见 ada_go/docs/a2ui.md。
 		Names:   []string{"a2ui"},

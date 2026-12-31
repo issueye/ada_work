@@ -44,14 +44,15 @@ import (
 
 // tsxPlugin 是一个经 ada_tsx 装载的插件。
 type tsxPlugin struct {
-	id       string
-	manifest *plugin.Manifest
-	trust    string
-	signed   bool
-	app      *tsx.App
-	theme    *ui.Signal[string] // JSON 令牌表(JS 侧 JSON.parse(theme()))
-	limiter  *callLimiter
-	slots    []tsxSlot
+	id         string
+	manifest   *plugin.Manifest
+	trust      string
+	signed     bool
+	app        *tsx.App
+	theme      *ui.Signal[string] // JSON 令牌表(JS 侧 JSON.parse(theme()))
+	limiter    *callLimiter
+	slots      []tsxSlot
+	components map[string]string // 组件名 → 入口模块路径(按名内联挂载用)
 }
 
 type tsxSlot struct {
@@ -212,8 +213,8 @@ func (h *Host) loadTSXPlugin(dir string, m *plugin.Manifest) (string, error) {
 
 	tp := &tsxPlugin{
 		id: m.ID, manifest: m, trust: trust, signed: signed,
-		theme:   ui.NewSignal(tokensJSON(h.currentTokens())),
-		limiter: newCallLimiter(lim.HostCallsPerSecond, lim.HostCallBurst),
+		theme: ui.NewSignal(tokensJSON(h.currentTokens())), limiter: newCallLimiter(lim.HostCallsPerSecond, lim.HostCallBurst),
+		components: components,
 	}
 	h.tsxMu.Lock()
 	modalGate := h.modalGate

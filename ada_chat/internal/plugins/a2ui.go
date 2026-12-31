@@ -1,39 +1,42 @@
 package plugins
 
-// A2UI 界面插件通道:把反向方法 a2ui.render 的 surface 交给
-// ada_tsx 组件(A2uiSurface.tsx)渲染。参照 ask.go:待操作真源在
-// app.A2UISurfaces,插件只是通道,重载或晚装载时用
-// host.a2ui.pending 补画;动作经 host.a2ui.action 回到
-// app.AnswerA2UI,再路由到等待中的工具调用。超时由 agent 侧决定。
+// A2UI 界面插件通道:把反向方法 a2ui.render 的 surface 直接内联画在
+// 主对话对应轮次的消息流里(组件 ui/A2uiInline.tsx),不再弹窗。
+//
+// 数据真源在 app.A2UISurfaces:每条 surface 记录所属 BotID/Turn(即助手消息
+// ID),UI 在画那条助手消息时按 BotID+Turn 取出所有待操作界面并挂载独立的
+// A2uiInline 实例(props.surface);用户动作经 host.a2ui.action/cancel 回到
+// app.AnswerA2UI,再路由到等待中的工具调用。超时由 agent/supervisor 决定
+// 并调 app.ExpireA2UI 清理。
 
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"strings"
 	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"ada_chat/internal/app"
 )
 
 const (
-	a2uiPluginID = "a2ui-helper"
-	// a2uiEvent 是宿主 → 插件的「有新界面」事件,payload 为 A2UIPending。
-	a2uiEvent = "a2ui"
-	// a2uiClear 表示队首界面已结束(动作/取消/回合结束)。
-	a2uiClear = "a2ui.clear"
+	a2uiPluginID  = "a2ui-helper"
+	a2uiComponent = "A2uiInline"
 )
 
-// A2UIPending 是下发给渲染组件的队首界面;字段名与
-// A2uiSurface.tsx 读取的 JSON 一致。Components/DataModel 原样透传。
+// A2UIPending 是下发给内联渲染组件的一条界面数据;字段名与
+// A2uiInline.tsx 读取的 JSON 一致。Components/DataModel 以数组/对象
+// 传给 props(goToJS 直接把 json.RawMessage 当 []byte,必须先解开)。
 type A2UIPending struct {
-	ID         string          `json:"id"`
-	BotID      int             `json:"botId,omitempty"`
-	SurfaceID  string          `json:"surfaceId"`
-	Title      string          `json:"title,omitempty"`
-	Components json.RawMessage `json:"components"`
-	DataModel  json.RawMessage `json:"dataModel,omitempty"`
-	TimeoutMs  int             `json:"timeoutMs,omitempty"`
+	ID         string `json:"id"`
+	BotID      int    `json:"botId,omitempty"`
+	SurfaceID  string `json:"surfaceId"`
+	Title      string `json:"title,omitempty"`
+	Components any    `json:"components"`
+	DataModel  any    `json:"dataModel,omitempty"`
+	TimeoutMs  int    `json:"timeoutMs,omitempty"`
 }
 
 // A2UIActionIn 是组件回传的用户动作。
@@ -46,11 +49,11 @@ type A2UIActionIn struct {
 // exposeA2UI 暴露界面渲染用到的宿主服务(默认拒绝,需在清单
 // capabilities 声明 host.a2ui.*)。
 func (h *Host) exposeA2UI() {
-	_ = h.exposeHost("host", "a2ui.pending", func() A2UIPending {
+	_ = h.exposeHost("host", "a2ui.pending", func() *A2UIPending {
 		if p := h.snapshot().A2UI; p != nil {
-			return *p
+			return p
 		}
-		return A2UIPending{}
+		return nil
 	})
 	_ = h.exposeHost("host", "a2ui.action", func(id string, action A2UIActionIn, dataModel json.RawMessage) (bool, error) {
 		return h.answerA2UI(id, &action, dataModel)
@@ -88,41 +91,79 @@ func (h *Host) answerA2UI(id string, action *A2UIActionIn, dataModel json.RawMes
 	return true, nil
 }
 
-// SyncA2UI 把队首界面的变化推给渲染插件;每帧调用,只在 id 变化时
-// 发事件(同 SyncAsk)。
-func (h *Host) SyncA2UI() {
+// A2UIForTurn 返回某机器人某一轮(turn = 助手消息 ID)待内联渲染的界面列表。
+// 供 retained 行计算 DynamicOn 重建键:pending 增删时该行内联卡随之刷新。
+func (h *Host) A2UIForTurn(botID, turn int) []app.A2UISurface {
+	if h == nil || h.app == nil {
+		return nil
+	}
+	return h.app.A2UISurfacesForTurn(botID, turn)
+}
+
+// A2UITurnSignature 生成某轮 pending A2UI 的稳定签名(按 id 与剩余超时段),
+// 供宿主行键感知界面出现/消失。
+func (h *Host) A2UITurnSignature(botID, turn int) string {
+	list := h.A2UIForTurn(botID, turn)
+	if len(list) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(list))
+	for _, s := range list {
+		parts = append(parts, s.ID)
+	}
+	return strings.Join(parts, ",")
+}
+
+// DrawA2UIInlineRetained 在主对话消息流中内联挂载一轮的所有待操作 A2UI 界面。
+// 只在 retained 行构建期调用;每个 surface 用 props.surface 挂一个全新实例,
+// 不监听全局广播事件,因此同轮多张界面、不同机器人并行界面互不串扰。
+func (h *Host) DrawA2UIInlineRetained(botID, turn int) {
 	if h == nil {
 		return
 	}
-	s := h.snapshot()
-	id := ""
-	if s.A2UI != nil {
-		id = s.A2UI.ID
-	}
-	h.mu.Lock()
-	if id == h.a2uiID {
-		h.mu.Unlock()
+	list := h.A2UIForTurn(botID, turn)
+	if len(list) == 0 || !h.app.PluginEnabled(a2uiPluginID) {
 		return
 	}
-	h.a2uiID = id
-	h.mu.Unlock()
+	h.tsxMu.Lock()
+	tp, ok := h.tsxPlugins[a2uiPluginID]
+	var mod string
+	var viewFn func(string, any) func()
+	if ok {
+		mod = tp.components[a2uiComponent]
+		viewFn = tp.app.ViewFuncProps
+	}
+	h.tsxMu.Unlock()
+	if !ok || mod == "" || viewFn == nil {
+		return
+	}
+	for _, surf := range list {
+		p := a2uiPendingOf(surf)
+		props := map[string]any{"surface": p}
+		draw := viewFn(mod, props)
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(680), s.PaddingY(4)).Children(func() {
+			draw()
+		})
+	}
+}
 
-	if id == "" {
-		if err := h.emitTo(a2uiPluginID, a2uiClear, nil); err != nil {
-			log.Printf("[plugin] A2UI 界面未接收 a2ui.clear: %v", err)
-		}
-		return
+func rawToAny(raw json.RawMessage, fallback any) any {
+	if len(raw) == 0 {
+		return fallback
 	}
-	if err := h.emitTo(a2uiPluginID, a2uiEvent, s.A2UI); err != nil {
-		log.Printf("[plugin] A2UI 界面未接收 a2ui: %v", err)
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return fallback
 	}
+	return v
 }
 
 // a2uiPendingOf 把 app 的一条界面转成下发形状;超时按剩余时间折算。
 func a2uiPendingOf(s app.A2UISurface) *A2UIPending {
 	p := &A2UIPending{
 		ID: s.ID, BotID: s.BotID, SurfaceID: s.SurfaceID, Title: s.Title,
-		Components: s.Components, DataModel: s.DataModel,
+		Components: rawToAny(s.Components, []any{}),
+		DataModel:  rawToAny(s.DataModel, map[string]any{}),
 	}
 	if s.Timeout > 0 {
 		left := s.Timeout - time.Since(s.At)

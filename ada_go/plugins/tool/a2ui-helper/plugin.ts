@@ -1,5 +1,5 @@
 // a2ui-helper:A2UI v1.0 声明式界面工具(TS 后端,渲染由同插件
-// ui/A2uiSurface.tsx 在桌面 dialog.layer 承担)。
+// ui/A2uiInline.tsx 在主对话消息流内联承担,不再弹窗)。
 //
 // 模型产出按不可信输入处理:下发前在本文件做 catalog/函数白名单、
 // id 唯一与引用存在、限额、@path/@call 形态校验,任一不过明示拒绝
@@ -466,7 +466,7 @@ export function apply(ctx: Ctx): void {
       type: "object", required: ["surfaceId", "components"],
       properties: {
         surfaceId: { type: "string", minLength: 1, description: "界面 id(本次调用内唯一即可)" },
-        title: { type: "string", description: "弹窗标题" },
+        title: { type: "string", description: "界面卡片标题" },
         components: {
           type: "array", minItems: 1, maxItems: MAX_COMPONENTS,
           description: "扁平组件列表,每项 {id, component, ...props},必须含 id=root;component 限 Text/Image/Icon/Row/Column/List/Card/Tabs/Divider/Button/CheckBox/TextField/ChoicePicker/Slider/Chart(宿主扩展:variant bar/line/pie/donut,data 为 [{label,value}]、{labels,series:[{name,data}]} 或 {\"@path\":\"/stats\"});children 为 id 数组或模板 {path, componentId};动态值 {\"@path\":\"/form/name\"} 或 {\"@call\":\"required\",\"args\":{...}};ChoicePicker options 用 [{label,value}] 或字符串数组;校验 @checks:[{condition,message}]",

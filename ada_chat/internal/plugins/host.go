@@ -406,7 +406,6 @@ type Host struct {
 	mu      sync.Mutex
 	themeID string
 	askID   string
-	a2uiID  string
 	stopped bool
 
 	// pageOwner/drawerOwner 是当前占用 page.main / drawer.right 的插件 id。

@@ -13,11 +13,12 @@ A2UI 是「agent 生成声明式 UI、渲染器呈现、用户动作回送 agent
 「固定表单」换成「声明式组件树 + 数据模型」,不需要内核新契约:
 
 - agent 侧:`ada_go/plugins/tool/a2ui-helper`(TS 工具 `a2ui_render` + 校验 +
-  `ui/A2uiSurface.tsx` 渲染器,同一插件双面,与 ask-helper 同构);
+  `ui/A2uiInline.tsx` 内联渲染器,同一插件双面);
 - 通道:反向方法 `a2ui.render`(seam/control 词表 `MethodA2UIRender`,
   hello 登记表扩展名 `a2ui`,仅桌面声明);
-- 桌面:`app` 层 A2UI pending 队列(参照 `question.go`),`plugins/a2ui.go`
-  暴露 `host.a2ui.pending/action/cancel` 并推送事件;
+- 桌面:`app` 层 A2UI pending 队列(记录 `BotID`/`Turn`),主对话在对应轮次
+  消息流内联挂载 `A2uiInline` 组件(`plugins/a2ui.go` 暴露
+  `host.a2ui.pending/action/cancel`),动作回送工具结果。
 - 内核 contract v1、插件等级、consent 面均不变:新权限面只有清单声明的
   `hostMethods: ["a2ui.render"]` 与 `ui.capabilities: host.a2ui.*`,
   走既有 consent/热重载扩大判定。
@@ -34,10 +35,10 @@ ask 是固定题型(单选/多选/自由文本),A2UI 是自由布局的表单/�
 
 | 规范消息 | 方向 | MVP 落点 |
 |---|---|---|
-| `createSurface` | agent→renderer | `a2ui_render` 入参 `surfaceId/title` + 桌面 pending 入队;弹窗打开即建面 |
+| `createSurface` | agent→renderer | `a2ui_render` 入参 `surfaceId/title` + 桌面 pending 入队;内联卡挂载即建面 |
 | `updateComponents` | agent→renderer | 入参 `components`(扁平 id 列表)一次下发;MVP 不做增量更新,改面=再调一次工具 |
 | `updateDataModel` | agent→renderer | 入参 `dataModel` 一次下发;用户输入两向绑定写回本地模型,action 时整表快照回送 |
-| `deleteSurface` | agent→renderer | action/取消/超时/轮次结束即删面(队列出队 + `a2ui.clear` 事件关弹窗) |
+| `deleteSurface` | agent→renderer | action/取消/超时/轮次结束即删面(pending 队列出队,内联实例随消息快照更新移除) |
 | `callRendererFunction` | agent→renderer | **未覆盖**:MVP 无 agent 主动调渲染器函数的通道 |
 | `agentFunctionResponse` | agent→renderer | **未覆盖**:随上一条,无对应请求故无响应 |
 | `action` | renderer→agent | Button 点击:`host.a2ui.action` → 反向方法返回 `{outcome:"action", action:{name,sourceComponentId,context}, dataModel}` 作工具结果 |
@@ -68,7 +69,7 @@ ask 是固定题型(单选/多选/自由文本),A2UI 是自由布局的表单/�
 | Card | ✅ | 边框+`bg-elevated` 容器,单 child 或 children |
 | Tabs | ✅ | `Tabs` 页签条 + 当前页 child |
 | Divider | ✅ | `Divider` |
-| Modal | ❌ | 未覆盖:surface 本身已是弹窗,不再嵌弹窗(弹窗深度 ≤1 口径) |
+| Modal | ❌ | 未覆盖:A2UI 界面直接内联在主对话中渲染,不再叠弹窗 |
 | Button | ✅ | `Button/PrimaryButton`,点击发 action;`@checks` 不过时贴点报错不发 |
 | CheckBox | ✅ | `Checkbox`,两向绑定 `@path` |
 | TextField | ✅ | `TextInput`,variant shortText/longText/number/obscured,两向绑定 |
