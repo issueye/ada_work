@@ -85,6 +85,20 @@ func TestPlanDesktopWindows(t *testing.T) {
 	}
 }
 
+func TestPlanRuntimeExcludesDemo(t *testing.T) {
+	cfg := Config{Root: "/repo", Targets: []string{"runtime"}, GOOS: "windows", GOARCH: "amd64", OutDir: "/out"}
+	steps := cfg.plan("0.4.0", "abc1234", "2026-12-26T00:00:00Z")
+	if len(steps) != 2 {
+		t.Fatalf("steps=%d want 2 (ada, ada-relay)", len(steps))
+	}
+	for _, s := range steps {
+		args := strings.Join(s.args, " ")
+		if strings.Contains(args, "demo") {
+			t.Errorf("runtime 目标不应编译 demo 程序: %s", args)
+		}
+	}
+}
+
 func TestInspectArtifact(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x.exe")
 	if err := os.WriteFile(p, []byte("bin 0.4.0 abc1234 end"), 0o644); err != nil {

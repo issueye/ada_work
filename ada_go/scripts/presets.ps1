@@ -268,7 +268,7 @@ if ($ids.Count -eq 0) { throw "没有发现任何插件目录: $plugins" }
     # rpc-release:在 agent-release 基础上额外启用 agent-control / seam-host / seam-approval,
     # 让 `ada rpc` 的控制层(control 服务 / 编辑器能力 / 审批路由)可用;否则报"没有 control 服务"。
     $rpcAllow = $agentAllow + @(
-        "agent-control", "seam-host", "seam-approval", "bot-helper", "bus-helper", "bot-task-helper",
+        "agent-control", "seam-host", "seam-approval", "bot-helper", "bus-helper",
         # A2UI 声明式界面走桌面 a2ui 扩展渲染,无桌面宿主时工具明示拒绝,只进 rpc 线。
         "a2ui-helper",
         # PTY 控制台工具走桌面 terminal 扩展，与右侧可见控制台共用会话。

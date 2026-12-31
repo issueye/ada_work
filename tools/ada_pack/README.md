@@ -39,7 +39,7 @@ CLI 逐段打印、manifest.json 的 `stages`/`git` 字段留档;
 | 目标 | 产物 |
 |---|---|
 | desktop | ada_chat + ada_pty + computer_use + ada_index(同目录配套)+ `plugins/` 桌面插件同步拷贝 + `presets/` 发布 preset |
-| runtime | ada + ada-relay + ada-demo + ada-ts-demo |
+| runtime | ada + ada-relay |
 | relay | ada-relay(单独部署) |
 | server | ada |
 | mobile | ada_mobile Android APK/AAB(走 `go tool mygo build`,需 Android SDK/NDK/JDK,产物在 ada_mobile/dist/android/) |

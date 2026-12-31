@@ -110,7 +110,7 @@ bin/ada.exe agent --preset presets/agent-release.preset.json -message "读取 a.
 bin/ada.exe agent --preset presets/workspace-release.preset.json --workspace docs -message "查询工作区并读取 a.txt"
 ```
 
-`rpc-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-host` / `seam-approval` / `bot-helper` / `bot-task-helper` / computer 系列 /
+`rpc-release` 在 `agent-release` 基础上额外启用 `agent-control` / `seam-host` / `seam-approval` / `bot-helper` / computer 系列 /
 `robot-dispatch` / `robot-tool-face` / `tool-discipline` / `turn-budget` / `validation-guide`(机器人主轮派发纪律、工具面收窄、工具纪律分流、单轮预算分档软反馈与验证闭环发现说明,只进 rpc 线;
 `completion-audit` 与 `tool-exposure`(工具暴露裁剪,下沉批 D)经 `$agentBase` 全线默认启用),
 用于 `ada rpc --preset presets/rpc-release.preset.json`（桌面模式；`ada rpc` 需要 `agent-control` 提供 control 服务，

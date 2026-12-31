@@ -260,7 +260,7 @@ func (c *Config) plan(ver, commit, buildTime string) []step {
 		case "desktop":
 			desktop()
 		case "runtime":
-			for _, n := range []string{"ada", "ada-relay", "ada-demo", "ada-ts-demo"} {
+			for _, n := range []string{"ada", "ada-relay"} {
 				runtimeCmd(n)
 			}
 		case "relay":
