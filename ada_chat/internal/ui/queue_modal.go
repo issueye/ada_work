@@ -63,6 +63,14 @@ func (u *UI) openQueueModal() {
 	u.userMenu = false
 }
 
+// OpenQueueModal 是托盘等宿主入口的导出包装:打开队列弹窗。
+func (u *UI) OpenQueueModal() {
+	if u == nil || u.App == nil {
+		return
+	}
+	u.openQueueModal()
+}
+
 // queueModalDialog 是弹窗帧入口：快照推送+协调器单开。
 func (u *UI) queueModalDialog(c *hostui.Context) {
 	br := u.queueModalBridge()

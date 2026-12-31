@@ -62,6 +62,11 @@ type trayApp struct {
 	panelSel     int
 	panelBridge  *trayPanelBridge
 	panelEntries []trayPanelEntry
+	// panelCounts 是状态摘要计数快照(打开取一次、1 秒刷新,
+	// 禁止每帧全量收集);panelTickStop 关面板时停刷新链。
+	panelCounts   trayCounts
+	panelCountsAt time.Time
+	panelTickStop chan struct{}
 	// trayQuit 在测试里替换 mygo.App.Quit，避免真的结束测试进程。
 	trayQuit func()
 }
@@ -150,13 +155,17 @@ func (a *trayApp) buildTrayMenu() *mygo.Menu {
 	entries := a.trayPanelEntries()
 	items := make([]*mygo.MenuItem, 0, len(entries)+2)
 	for _, e := range entries {
+		label := e.Label
+		if e.NativeLabel != "" {
+			label = e.NativeLabel
+		}
 		switch {
 		case e.Sep:
 			items = append(items, mygo.Separator())
-		case e.Section:
-			items = append(items, &mygo.MenuItem{Label: e.Label, Disabled: true})
+		case e.Section && e.Act == nil:
+			items = append(items, &mygo.MenuItem{Label: label, Disabled: true})
 		default:
-			item := &mygo.MenuItem{ID: e.ID, Label: e.Label, Disabled: e.Disabled}
+			item := &mygo.MenuItem{ID: e.ID, Label: label, Disabled: e.Disabled}
 			if e.ID == "quit" {
 				item.Role = mygo.RoleQuit
 			} else if e.Act != nil {
@@ -203,6 +212,7 @@ func (a *trayApp) toggleTrayPanel() {
 		return
 	}
 	a.panelSel = 0
+	a.panelCountsAt = time.Time{} // 打开即取计数快照
 	panel := mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray:      a.tray,
 		Placement: mygo.PlacementBottom,
@@ -218,8 +228,41 @@ func (a *trayApp) toggleTrayPanel() {
 	panel.OnClosed(func() {
 		if a.panel == panel {
 			a.panel = nil
+			a.stopTrayPanelTick()
 		}
 	})
+	a.startTrayPanelTick(panel)
+}
+
+// startTrayPanelTick 打开期间每秒刷新计数快照(审批倒计时/
+// 运行计数跟上);关面板即停,不常驻烧帧。
+func (a *trayApp) startTrayPanelTick(panel *mygo.Window) {
+	a.stopTrayPanelTick()
+	stop := make(chan struct{})
+	a.panelTickStop = stop
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				mygo.RunOnMain(func() {
+					if a.panel == panel {
+						panel.Invalidate()
+					}
+				})
+			}
+		}
+	}()
+}
+
+func (a *trayApp) stopTrayPanelTick() {
+	if a.panelTickStop != nil {
+		close(a.panelTickStop)
+		a.panelTickStop = nil
+	}
 }
 
 func (a *trayApp) dismissTrayPanel() {
@@ -228,6 +271,7 @@ func (a *trayApp) dismissTrayPanel() {
 	}
 	panel := a.panel
 	a.panel = nil
+	a.stopTrayPanelTick()
 	if !panel.IsDestroyed() {
 		panel.Close()
 	}
@@ -273,15 +317,17 @@ func (a *trayApp) trayTargetBotID() int {
 	return botID
 }
 
-// newConversation 给当前对话的机器人开一条新会话。没有当前机器人时取
-// 工作台里的第一个机器人；没有机器人就把窗口带到引导页。
-func (a *trayApp) newConversation() {
+// newConversationMode 按托盘双模式按钮的定性给目标机器人开
+// 新会话:机器人无主会话时 NewSideSessionMode 先建主会话再
+// 开旁聊(与宿主口径一致,定性在点之前已明示)。没有机器人
+// 就把窗口带到引导页。
+func (a *trayApp) newConversationMode(mode string) {
 	if a == nil || a.state == nil {
 		return
 	}
 	botID := a.trayTargetBotID()
 	if botID != 0 {
-		if s, err := a.state.NewBotSession(botID); err == nil {
+		if s, err := a.state.NewSideSessionMode(botID, mode); err == nil {
 			if a.view != nil {
 				a.view.SelectConversation(s.ID)
 			}
@@ -289,6 +335,21 @@ func (a *trayApp) newConversation() {
 		} else {
 			log.Printf("托盘新建对话失败: %v", err)
 		}
+	}
+	a.showMainWindow()
+}
+
+// openTrayTasks/openTrayQueue 打开主窗口并定位任务页/队列弹窗。
+func (a *trayApp) openTrayTasks() {
+	if a.view != nil {
+		a.view.OpenTaskPage()
+	}
+	a.showMainWindow()
+}
+
+func (a *trayApp) openTrayQueue() {
+	if a.view != nil {
+		a.view.OpenQueueModal()
 	}
 	a.showMainWindow()
 }

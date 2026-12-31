@@ -333,6 +333,30 @@ func (u *UI) openTaskPage() {
 	u.App.MarkInboxRead()
 }
 
+// OpenTaskPage 是托盘等宿主入口的导出包装:打开任务整页。
+func (u *UI) OpenTaskPage() {
+	if u == nil || u.App == nil {
+		return
+	}
+	u.openTaskPage()
+}
+
+// TrayTaskCounts 是托盘状态摘要的轻量计数:运行中子代理
+// (与侧栏徽标同口径,只数不建行)+收件箱待拍板条数。
+// 调用方负责节流(打开快照+1 秒刷新),禁止每帧调用。
+func (u *UI) TrayTaskCounts(now time.Time) (running, decision int) {
+	if u == nil || u.App == nil {
+		return 0, 0
+	}
+	running = u.taskRunningCount(now)
+	for _, e := range u.App.Inbox {
+		if e != nil && e.Kind == app.InboxDecision {
+			decision++
+		}
+	}
+	return running, decision
+}
+
 // openTaskRow 是任务行点击的单一入口(批2 起开任务
 // 弹窗;待拍板无子代理坐标时开同一弹窗的待拍板形态)。
 func (u *UI) openTaskRow(row taskRow) {

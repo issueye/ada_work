@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,19 +66,29 @@ func TestTrayPanelEntries(t *testing.T) {
 			order = append(order, e.ID)
 		}
 	}
-	for _, id := range []string{"show", "hide", "new-chat", "quit"} {
+	for _, id := range []string{"show", "tasks", "queue", "new-robot", "new-agent", "all-chats", "settings", "hide", "quit"} {
 		if _, ok := byID[id]; !ok {
 			t.Fatalf("托盘菜单缺少 %q，现有 %v", id, order)
 		}
 	}
 	if !byID["hide"].Disabled {
-		t.Fatal("无窗口时「隐藏到托盘」应禁用")
+		t.Fatal("无窗口时「隐藏」应禁用")
 	}
-	if byID["show"].Label != "显示主窗口" || byID["new-chat"].Label != "新建对话（AGENT 模式）" || byID["quit"].Label != "退出" {
+	if byID["show"].Label != "显示主窗口" || byID["show"].Hint != "Enter" ||
+		byID["new-robot"].Label != "机器人" || !byID["new-robot"].Primary ||
+		byID["new-agent"].Label != "AGENT" || byID["quit"].Label != "退出" {
 		t.Fatalf("菜单文案不符合预期: %+v", byID)
 	}
-	if byID["show"].Icon == nil || byID["quit"].Icon == nil || byID["new-chat"].Icon == nil {
+	if byID["new-robot"].NativeLabel != "新建机器人对话" || byID["hide"].NativeLabel != "隐藏到托盘" {
+		t.Fatalf("Linux 降级文案不符合预期: %+v", byID)
+	}
+	if byID["show"].Icon == nil || byID["quit"].Icon == nil || byID["tasks"].Icon == nil {
 		t.Fatal("可执行行应有图标")
+	}
+	// 最近对话两行式:元信息区分机器人/模式/主旁聊,原生文案带后缀。
+	if firstRow := byID["session:"+itoa(first.ID)]; firstRow.Sub == "" ||
+		!strings.Contains(firstRow.NativeLabel, "小张") || !strings.Contains(firstRow.NativeLabel, "✓") {
+		t.Fatalf("当前对话元信息/原生文案不符合预期: %+v", firstRow)
 	}
 	firstRow, ok := byID["session:"+itoa(first.ID)]
 	if !ok || !firstRow.Checked || !firstRow.Radio {
@@ -91,9 +102,15 @@ func TestTrayPanelEntries(t *testing.T) {
 	if st.ActiveID != second.ID {
 		t.Fatalf("点对话行应切到第二条对话，ActiveID=%d", st.ActiveID)
 	}
-	byID["new-chat"].Act()
-	if n := len(st.Sessions); n != 3 || st.Current() == nil || st.Current().Title != "旁聊" {
-		t.Fatalf("新建对话应生成并切到新会话: sessions=%d current=%+v", n, st.Current())
+	byID["new-agent"].Act()
+	if n := len(st.Sessions); n != 3 || st.Current() == nil || st.Current().Title != "旁聊" ||
+		st.EffectiveExecMode(st.Current()) != app.ExecModeAgent {
+		t.Fatalf("新建 AGENT 应生成 AGENT 旁聊: sessions=%d current=%+v", n, st.Current())
+	}
+	byID["new-robot"].Act()
+	if n := len(st.Sessions); n != 4 || st.Current() == nil ||
+		st.EffectiveExecMode(st.Current()) != app.ExecModeRobot {
+		t.Fatalf("新建机器人应生成机器人模式会话: sessions=%d current=%+v", n, st.Current())
 	}
 	byID["quit"].Act()
 	if quit != 1 {
@@ -105,21 +122,16 @@ func TestTrayPanelEntries(t *testing.T) {
 func TestTrayPanelHeight(t *testing.T) {
 	st, _, _ := trayTestState(t)
 	a := &trayApp{state: st}
-	rows, seps, sections := 0, 0, 0
+	want := int(panelPad*2 + panelHeaderH + panelHintH)
+	groupSeen := map[string]bool{}
 	for _, e := range a.trayPanelEntries() {
-		switch {
-		case e.Sep:
-			seps++
-		case e.Section:
-			sections++
-		default:
-			rows++
-		}
+		want += int(trayEntryHeight(e, groupSeen))
 	}
-	want := int(panelPad*2 + panelHeaderH + float32(rows)*panelRowHeight +
-		float32(seps)*panelRuleH + float32(sections)*panelSectionH)
 	if got := a.trayPanelHeight(); got != want {
-		t.Fatalf("面板高度=%d，期望 %d（%d 行/%d 分隔/%d 标题）", got, want, rows, seps, sections)
+		t.Fatalf("面板高度=%d，期望 %d", got, want)
+	}
+	if trayPanelWidth != 320 {
+		t.Fatalf("面板宽=%v，期望 320", trayPanelWidth)
 	}
 	if a.trayPanelHeight() < 200 {
 		t.Fatalf("面板只有 %d DIP 高，放不下菜单", a.trayPanelHeight())
@@ -165,12 +177,12 @@ func TestTrayPanelClick(t *testing.T) {
 			_ = f.Close()
 		}
 	}
-	for _, label := range []string{"显示主窗口", "隐藏到托盘", "新建对话（AGENT 模式）", "最近对话", "项目规划", "登录修复", "退出"} {
+	for _, label := range []string{"显示主窗口", "任务", "队列", "机器人", "AGENT", "最近对话", "项目规划", "登录修复", "设置", "隐藏", "退出", "空闲"} {
 		if !tt.HasText(label) {
 			t.Fatalf("面板未显示 %q: %v", label, tt.Texts())
 		}
 	}
-	for _, name := range []string{"显示主窗口", "新建对话（AGENT 模式）", "退出"} {
+	for _, name := range []string{"显示主窗口", "AGENT", "退出"} {
 		if _, ok := tt.AccessByRole(ui.RoleMenuItem, name); !ok {
 			t.Fatalf("%q 不是可访问的菜单项", name)
 		}
@@ -181,7 +193,7 @@ func TestTrayPanelClick(t *testing.T) {
 	if v, ok := tt.AccessByRole(ui.RoleMenuItemRadio, "登录修复"); !ok || v.Checked {
 		t.Fatalf("非当前对话应是未勾选的 radio: %+v %v", v, ok)
 	}
-	if v, ok := tt.Access("隐藏到托盘"); !ok || !v.Disabled {
+	if v, ok := tt.Access("隐藏"); !ok || !v.Disabled {
 		t.Fatalf("无窗口时隐藏行应禁用: %+v %v", v, ok)
 	}
 	if err := tt.Click("登录修复"); err != nil {
@@ -194,7 +206,7 @@ func TestTrayPanelClick(t *testing.T) {
 	if v, ok := tt.AccessByRole(ui.RoleMenuItemRadio, "登录修复"); !ok || !v.Checked {
 		t.Fatalf("勾选应移到登录修复: %+v %v", v, ok)
 	}
-	if err := tt.Click("新建对话（AGENT 模式）"); err != nil {
+	if err := tt.Click("AGENT"); err != nil {
 		t.Fatalf("点击新建对话失败: %v", err)
 	}
 	if n := len(st.Sessions); n != 3 || st.Current() == nil || st.Current().Title != "旁聊" {
@@ -223,12 +235,29 @@ func TestTrayPanelKeyboard(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyDown)
 	if a.panelSel != 1 {
-		t.Fatalf("Down 应到第 2 个可用项（新建对话），实际 %d", a.panelSel)
+		t.Fatalf("Down 应到第 2 个可用项（任务），实际 %d", a.panelSel)
 	}
+	// 并排组左右切换:到 AGENT(4)后右键不跨组,左键回机器人(3)。
+	for i := 0; i < 3; i++ {
+		tt.Key(0, ui.KeyDown)
+	}
+	if a.panelSel != 4 {
+		t.Fatalf("Down×4 应到 AGENT，实际 %d", a.panelSel)
+	}
+	tt.Key(0, ui.KeyRight)
+	if a.panelSel != 4 {
+		t.Fatalf("组内最右右键不应跨组，实际 %d", a.panelSel)
+	}
+	tt.Key(0, ui.KeyLeft)
+	if a.panelSel != 3 {
+		t.Fatalf("左键应回机器人，实际 %d", a.panelSel)
+	}
+	tt.Key(0, ui.KeyRight)
 	tt.Key(0, ui.KeyEnter)
-	if n := len(st.Sessions); n != 3 {
-		t.Fatalf("Enter 应执行新建对话，sesions=%d", n)
+	if n := len(st.Sessions); n != 3 || st.EffectiveExecMode(st.Current()) != app.ExecModeAgent {
+		t.Fatalf("Enter 应执行新建 AGENT，sessions=%d", n)
 	}
+	tt.Key(0, ui.KeyEscape) // 无面板时 Esc 不 panic
 	// 回绕：从最后一个可用项向下回到第一项，再向上回到最后。
 	entries := a.trayPanelEntries()
 	n := trayPanelRowCount(entries)
@@ -272,8 +301,15 @@ func TestNativeTrayMenuMirrorsEntries(t *testing.T) {
 	if show := menu.ItemByID("show"); show == nil || show.Label != "显示主窗口" {
 		t.Fatalf("原生菜单显示主窗口=%+v", show)
 	}
-	if hide := menu.ItemByID("hide"); hide == nil || !hide.Disabled {
+	if hide := menu.ItemByID("hide"); hide == nil || !hide.Disabled || hide.Label != "隐藏到托盘" {
 		t.Fatalf("原生菜单隐藏到托盘应禁用: %+v", hide)
+	}
+	if nr := menu.ItemByID("new-robot"); nr == nil || nr.Label != "新建机器人对话" {
+		t.Fatalf("原生菜单新建机器人降级文案=%+v", nr)
+	}
+	if fm := menu.ItemByID("session:" + itoa(first.ID)); fm == nil ||
+		!strings.Contains(fm.Label, "小张") || !strings.Contains(fm.Label, "✓") {
+		t.Fatalf("原生菜单最近对话应带区分后缀: %+v", fm)
 	}
 	quit := menu.ItemByID("quit")
 	if quit == nil || quit.Label != "退出" || quit.Role != mygo.RoleQuit {
@@ -297,6 +333,43 @@ func TestNativeTrayMenuMirrorsEntries(t *testing.T) {
 	a.refreshTrayMenu()
 	a.dismissTrayPanel()
 	a.stopTray()
+}
+
+// TestTrayCountsSnapshot 守住状态摘要:待拍板/审批计数与
+// 剩余秒、1 秒快照缓存不随帧重算、审批行只在有审批时出。
+func TestTrayCountsSnapshot(t *testing.T) {
+	st, _, _ := trayTestState(t)
+	a := &trayApp{state: st}
+	if got := trayStatusLine(a.trayCountsNow()); got != "空闲" {
+		t.Fatalf("无状态时页头=%q，期望空闲", got)
+	}
+	st.Inbox = append(st.Inbox, &app.InboxEntry{ID: 1, Kind: app.InboxDecision, Title: "选方案"})
+	st.Approvals = append(st.Approvals, app.Approval{
+		ID: "ap1", Timeout: 90 * time.Second, ArrivedAt: time.Now().Add(-30 * time.Second)})
+	// 快照未过期:不重算(禁止每帧全量收集)。
+	if c := a.trayCountsNow(); c.Decision != 0 || c.Approvals != 0 {
+		t.Fatalf("1 秒内应走快照，实际 %+v", c)
+	}
+	a.panelCountsAt = time.Time{}
+	c := a.trayCountsNow()
+	if c.Decision != 1 || c.Approvals != 1 || c.ApprovalLeft < 55 || c.ApprovalLeft > 60 {
+		t.Fatalf("计数/剩余秒不符合预期: %+v", c)
+	}
+	if got := trayStatusLine(c); !strings.Contains(got, "待拍板 1") || !strings.Contains(got, "审批 1") {
+		t.Fatalf("页头状态=%q", got)
+	}
+	foundApproval, foundWarn := false, false
+	for _, e := range a.trayPanelEntries() {
+		if e.ID == "approval" && strings.Contains(e.Label, "剩余") {
+			foundApproval = true
+		}
+		if e.ID == "tasks" && e.Warn && strings.Contains(e.Hint, "待拍板 1") {
+			foundWarn = true
+		}
+	}
+	if !foundApproval || !foundWarn {
+		t.Fatalf("审批行/任务琥珀明示缺失 approval=%v warn=%v", foundApproval, foundWarn)
+	}
 }
 
 // itoa 是测试里避免一层 strconv 噪声的小助手。
