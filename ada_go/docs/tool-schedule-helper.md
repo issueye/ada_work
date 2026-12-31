@@ -10,11 +10,16 @@
 
 不做：到点执行。agent 进程不自己跑定时回合；
 
-- 清单落在**机器人家目录**的 `data/schedules.json`（宿主用 `ADA_RPC_SCHEDULES_FILE` 给出绝对路径），桌面宿主 `ada_chat` 每 20 秒检查一次，
-  到点后把任务的 `prompt` 作为用户消息发进该工作区的会话，跑完整 agent 回合；
+- 清单落在**机器人家目录**的 `data/schedules.json`（每个机器人一份），桌面宿主 `ada_chat` 每 20 秒逐个机器人检查一次，
+  到点后把任务的 `prompt` 作为用户消息发进该机器人的「定时·标题」会话，跑完整 agent 回合；
 - 没有桌面宿主在运行时任务**不会触发**（工具返回值里如实说明这一点）；
-- 清单是**两边共享**的：agent 用 fs seam 读写，桌面端用本地文件读写；两边都是整文件
-  原子写，同时修改时以后写者为准（不做跨进程锁，见 §5）。
+- **双通道读写**：
+  - 桌面宿主声明 `schedule` 扩展时，工具经 `host.invoke` 调 `schedule.list/create/delete/toggle` 反向方法，
+    由桌面按会话绑定解析当前机器人并读写它自己的清单（避免同工作区多机器人共享进程时
+    共用首个机器人的 `ADA_RPC_SCHEDULES_FILE` 导致串号）；
+  - 纯 CLI 等没有 `schedule` 扩展的环境回退用 fs seam 直接读写 `ADA_RPC_SCHEDULES_FILE`
+    （未注入时默认 `/workspace/.ada/schedules.json`）；
+- 清单文件是原子整文件写，不做跨进程锁（见 §5）。
 
 ## 2. 工具
 
@@ -68,8 +73,9 @@
 { "enable": ["schedule-helper", "seam-fs", "fs-local", ...] }
 ```
 
-`inject.required` 是 `tools` 与 `fs`：清单读写走 fs seam，工作区根由调用 ctx 的
-workspace 绑定解析（桌面宿主是 `session.create` 的 cwd）。
+`inject.required` 是 `tools` 与 `fs`（不强制要求 `seam-host`，保证纯 CLI preset 也能装配）；
+`host` 声明了 `["fs", "sched", "host"]`，`hostMethods` 声明 `schedule.list/create/delete/toggle`
+四个反向方法（仅桌面 hello 声明 `schedule` 扩展；纯 CLI 下文件回退）。
 
 发布 preset（`scripts/package.ps1` 的 `$agentBase`）与 `examples/agent/agent.preset.json`
 已启用它；`rpc-release` 同样包含（桌面端 `ada_chat` 用的就是这份）。
@@ -87,7 +93,10 @@ workspace 绑定解析（桌面宿主是 `session.create` 的 cwd）。
 ## 6. 测试
 
 实现是 TS：[plugin.ts](../plugins/tool/schedule-helper/plugin.ts)；回归用例在
-`platform/bridge/schedule_tools_test.go`（`TestJSScheduleHelper`）：
+`platform/bridge/schedule_tools_test.go`（`TestJSScheduleHelper`、
+`TestJSScheduleHelperViaDesktopHost`），桌面侧测试在
+`ada_chat/internal/app/schedules_test.go`（含同工作区多机器人隔离与失败状态记录）与
+`ada_chat/internal/bot/schedule_host_test.go`（含共享进程会话绑定隔离）。
 
 | 用例 | 覆盖 |
 |---|---|

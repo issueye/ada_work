@@ -35,5 +35,11 @@
       "host.schedule.run"
     ]
   },
-  "host": ["fs", "sched"]
+  "host": ["fs", "sched", "host"],
+  "hostMethods": [
+    "schedule.list",
+    "schedule.create",
+    "schedule.delete",
+    "schedule.toggle"
+  ]
 }

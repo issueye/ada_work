@@ -64,7 +64,7 @@ params `{surfaceId,title?,components,dataModel?,timeoutMs?}`,
 返回 `{outcome: action|cancelled|timeout, action?, dataModel?}`;
 组件/函数白名单与限额见 `ada_go/docs/a2ui.md`)。
 
-## 4. memory.* / skill.* / index.*(已有工具面,直调需自担形状)
+## 4. memory.* / skill.* / index.* / schedule.*(已有工具面,直调需自担形状)
 
 | 方法 | params | 说明 |
 |---|---|---|
@@ -78,6 +78,10 @@ params `{surfaceId,title?,components,dataModel?,timeoutMs?}`,
 | `skill.write` | `{name, id?, description?, body}` | 写技能 |
 | `skill.touch` | `{id}` | 标记技能已用 |
 | `skill.list` | `{}` → `{skills:[{id,name,description,scope}],total}` | 列当前机器人可见技能(只读,回顾判定前注入已有清单防同主题重复生成;无正文/路径) |
+| `schedule.list` | `{limit?}` → `{count,tasks:[...]}` | 列当前机器人定时任务(优先用 schedule_list 工具;仅桌面声明 schedule 扩展) |
+| `schedule.create` | `{cron, prompt, title?, enabled?}` → `{id,title,cron,enabled,next,count,rev}` | 建一条到当前机器人清单(优先用 schedule_create) |
+| `schedule.delete` | `{id}` → `{deleted,count}` | 删当前机器人的一条任务(优先用 schedule_delete) |
+| `schedule.toggle` | `{id, enabled?}` → `{id,enabled,next?}` | 启停当前机器人的任务(优先用 schedule_toggle) |
 | `index.search` | `{root, query, limit?, mode?, paths?}` | 代码索引检索(search_code 的下层) |
 | `index.touch` | `{root, paths}` | 写后通知索引增量更新 |
 | `index.status` | `{root}` | 索引状态 |

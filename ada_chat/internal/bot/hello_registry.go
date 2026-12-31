@@ -295,6 +295,21 @@ var helloExtensions = []helloExtension{
 		},
 	},
 	{
+		// 定时任务:清单在机器人家目录,但同工作区多机器人共享进程时
+		// 进程环境变量只有首个机器人的 ADA_RPC_SCHEDULES_FILE,故经
+		// RPC 反向方法由宿主按会话绑定解析机器人读写自己的清单。
+		// 只在桌面声明(桌面持有清单与调度循环);纯 CLI 工具回退读文件。
+		Names:   []string{"schedule"},
+		Declare: sideDesktop,
+		Methods: []string{
+			control.MethodScheduleList, control.MethodScheduleCreate,
+			control.MethodScheduleDelete, control.MethodScheduleToggle,
+		},
+		registerDesktop: func(s *Supervisor, r *instance, reg helloRegistrar) {
+			s.handleSchedule(r, reg)
+		},
+	},
+	{
 		// PTY 终端:terminal 与 host.pty 是同一套 handler 的两个声明
 		// 名(前者是能力名,后者是方法命名空间),方法表来自 ada_kako
 		// 进程 hello.methods,宿主未就绪时一个都不注册(既有口径)。

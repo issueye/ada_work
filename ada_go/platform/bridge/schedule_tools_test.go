@@ -16,6 +16,7 @@ import (
 	"github.com/issueye/ada_go_v2/platform/host/builtins"
 	"github.com/issueye/ada_go_v2/platform/loader"
 	"github.com/issueye/ada_go_v2/platform/plugin"
+	seamhost "github.com/issueye/ada_go_v2/plugins/seam/host"
 	seamtools "github.com/issueye/ada_go_v2/plugins/seam/tools"
 )
 
@@ -150,5 +151,80 @@ func TestJSScheduleHelper(t *testing.T) {
 	}
 	if err := json.Unmarshal(body, &doc); err != nil || len(doc.Tasks) != 0 {
 		t.Fatalf("删除后清单应无任务: %v %+v", err, doc)
+	}
+}
+
+// fakeScheduleHost 模拟声明 schedule 扩展的桌面宿主:记录方法调用,不落本地文件。
+type fakeScheduleHost struct {
+	calls []string
+}
+
+func (f *fakeScheduleHost) Capabilities() seamhost.Capabilities {
+	return seamhost.Capabilities{Extensions: []string{"schedule"}}
+}
+func (f *fakeScheduleHost) ReadTextFile(context.Context, string, string, int, int) (string, error) {
+	return "", nil
+}
+func (f *fakeScheduleHost) WriteTextFile(context.Context, string, string, string) error { return nil }
+func (f *fakeScheduleHost) Invoke(_ context.Context, sessionID, method string, params map[string]any, out any) error {
+	if sessionID == "" {
+		return os.ErrInvalid
+	}
+	f.calls = append(f.calls, method)
+	body, _ := json.Marshal(map[string]any{"ok": true, "count": float64(len(f.calls)), "echo": params["title"]})
+	return json.Unmarshal(body, out)
+}
+
+// TestJSScheduleHelperViaDesktopHost 守住双通道:宿主声明 schedule 扩展时走
+// schedule.* 反向方法(由桌面按会话绑定找机器人清单),不往进程级共享文件里写。
+func TestJSScheduleHelperViaDesktopHost(t *testing.T) {
+	dir := t.TempDir()
+	app := kernaltest.NewApp(t, kernaltest.Options{})
+	mountBuiltinOK(t, app, "seam-fs", nil)
+	mountBuiltinOK(t, app, "fs-local", map[string]any{"workspace": dir})
+	mountBuiltinOK(t, app, "seam-tools", nil)
+	mountBuiltinReadyOK(t, app, "seam-host", nil)
+
+	host := &fakeScheduleHost{}
+	hreg := kernaltest.Service[*seamhost.Registry](t, app, seamhost.ServiceName)
+	if _, err := hreg.Set(host); err != nil {
+		t.Fatalf("设置宿主失败: %v", err)
+	}
+
+	mountInto(t, app, "../../plugins/tool/schedule-helper", map[string]any{
+		"file": filepath.Join(dir, "bot-specific-schedules.json"),
+	})
+	reg := kernaltest.Service[*seamtools.Registry](t, app, "tools")
+	call := func(name, args string) seamtools.Result {
+		t.Helper()
+		res, err := reg.Invoke(context.Background(), seamtools.CallInfo{
+			Name: name, Args: json.RawMessage(args), SessionID: "sess-1",
+		})
+		if err != nil {
+			t.Fatalf("调用 %s 失败: %v", name, err)
+		}
+		return res
+	}
+
+	created := call("schedule_create", `{"cron":"0 9 * * *","prompt":"跑一下","title":"T"}`)
+	if created.Status != seamtools.StatusOK {
+		t.Fatalf("schedule_create 失败: %+v", created)
+	}
+	for _, spec := range [][2]string{
+		{"schedule_list", `{}`},
+		{"schedule_toggle", `{"id":"sch-x","enabled":true}`},
+		{"schedule_delete", `{"id":"sch-x"}`},
+	} {
+		if r := call(spec[0], spec[1]); r.Status != seamtools.StatusOK {
+			t.Fatalf("%s 失败: %+v", spec[0], r)
+		}
+	}
+	wantMethods := []string{"schedule.create", "schedule.list", "schedule.toggle", "schedule.delete"}
+	if strings.Join(host.calls, ",") != strings.Join(wantMethods, ",") {
+		t.Fatalf("应全部走宿主 schedule.* 反向方法,实际 %v", host.calls)
+	}
+	// 不能往本地共享文件里写。
+	if _, err := os.Stat(filepath.Join(dir, "bot-specific-schedules.json")); !os.IsNotExist(err) {
+		t.Fatalf("桌面宿主通道不应落本地清单文件: %v", err)
 	}
 }

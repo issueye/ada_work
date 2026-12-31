@@ -17,7 +17,7 @@ import (
 // 集合、网关声明集合与单源化前的手写列表一致(网关顺序改为登记序)。
 func TestHelloExtensionNamesFromRegistry(t *testing.T) {
 	desktop := helloExtensionNames(sideDesktop)
-	wantDesktop := []string{"bot", "ask", "a2ui", "inbox", "report", "preamble", "bus", "memory", "skill", "terminal", "host.pty", "host.computer", "index"}
+	wantDesktop := []string{"bot", "ask", "a2ui", "inbox", "report", "preamble", "bus", "memory", "skill", "schedule", "terminal", "host.pty", "host.computer", "index"}
 	if !reflect.DeepEqual(desktop, wantDesktop) {
 		t.Fatalf("桌面 hello 扩展 = %v, want %v", desktop, wantDesktop)
 	}

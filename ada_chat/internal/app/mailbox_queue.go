@@ -112,8 +112,15 @@ type sessionMessage struct {
 // 信封 id。旧 deliverContext/deliverToBotSession 直投与
 // s.enqueue 系统排队整删，全走这里。
 func (a *App) deliverSessionMessage(s *Session, msg sessionMessage) (bool, string) {
+	queued, id, _ := a.deliverSessionMessageResult(s, msg)
+	return queued, id
+}
+
+// deliverSessionMessageResult 同 deliverSessionMessage,额外返回开新一轮时的
+// 发送错误(排队中的消息尚未发送,sendErr 为 nil);供定时任务如实记 lastStatus。
+func (a *App) deliverSessionMessageResult(s *Session, msg sessionMessage) (bool, string, error) {
 	if s == nil || strings.TrimSpace(msg.text) == "" {
-		return false, ""
+		return false, "", fmt.Errorf("会话或消息内容为空")
 	}
 	kind := msg.kind
 	if kind == "" {
@@ -136,10 +143,10 @@ func (a *App) deliverSessionMessage(s *Session, msg sessionMessage) (bool, strin
 		RouteNote: "已排入·待送达",
 	})
 	if env == nil {
-		return false, ""
+		return false, "", fmt.Errorf("消息入信箱失败")
 	}
-	queued := a.consumeSessionEnvelope(s, *env, msg.queueOnly)
-	return queued, env.ID
+	queued, sendErr := a.consumeSessionEnvelope(s, *env, msg.queueOnly)
+	return queued, env.ID, sendErr
 }
 
 // consumeSessionEnvelope 是系统信封消费者：claim 后按消
@@ -148,22 +155,22 @@ func (a *App) deliverSessionMessage(s *Session, msg sessionMessage) (bool, strin
 // shared 互斥（context 类）则标 Queued release 回
 // pending 等 drainQueue；闲则开新一轮。送达 ack，排队
 // 返回 true。queueOnly 不注入（新一轮输入语义）。
-func (a *App) consumeSessionEnvelope(s *Session, env MailboxEnvelope, queueOnly bool) bool {
+func (a *App) consumeSessionEnvelope(s *Session, env MailboxEnvelope, queueOnly bool) (bool, error) {
 	if s == nil {
-		return false
+		return false, fmt.Errorf("会话不存在")
 	}
 	if !a.mailboxClaimByID(s.BotID, env.ID) {
 		// 已被 claim/ack/dead：不重复投递，状态以信封为准。
 		if cur := a.mailboxEnvelopeByID(s.BotID, env.ID); cur != nil {
-			return isQueuedEnv(*cur)
+			return isQueuedEnv(*cur), nil
 		}
-		return false
+		return false, nil
 	}
 	if !queueOnly {
 		if err := a.InsertContext(s.ID, env.Payload.Text, env.Payload.Source); err == nil {
 			a.mailboxTransition(s.BotID, env.ID, "ack", "已送达·已注入当前轮")
 			a.bindWaitForEnvelope(env, lastTurnID(s))
-			return false
+			return false, nil
 		}
 	}
 	// 已有排队在前（不含自己）时不插队开新一轮，FIFO。
@@ -179,13 +186,21 @@ func (a *App) consumeSessionEnvelope(s *Session, env MailboxEnvelope, queueOnly 
 		a.mailboxTransition(s.BotID, env.ID, "release", "排队中·本轮结束后发送")
 		s.Updated = a.now()
 		a.persist()
-		return true
+		return true, nil
 	}
-	a.sendText(s, env.Payload.Text, nil)
+	err := a.sendText(s, env.Payload.Text, nil)
+	if err != nil {
+		// 开新一轮发送失败:不 release 回 pending(否则下次 drain 会把同一条
+		// 失败消息反复重投),标 dead 结束本次投递,lastStatus 已由调用方记 error;
+		// 同时照旧 bindWait 让 await 等待方立即收到失败唤醒而不是等 TTL。
+		a.mailboxTransition(s.BotID, env.ID, "dead", "发送失败: "+err.Error())
+		a.bindWaitForEnvelope(env, lastTurnID(s))
+		return false, err
+	}
 	a.mailboxTransition(s.BotID, env.ID, "ack", "已送达·已开新一轮")
 	a.mailboxTransition(s.BotID, env.ID, "retire", "已开新一轮变真气泡")
 	a.bindWaitForEnvelope(env, lastTurnID(s))
-	return false
+	return false, nil
 }
 
 // bindWaitForEnvelope 把 bot_send await 等待信封绑定到目
@@ -321,7 +336,7 @@ func (a *App) wakeSessionMailbox(drainQueued bool) {
 			if env.Kind == MailboxBusInbox ||
 				(env.Kind == MailboxSystemNotice && env.Payload.LegacyKind != "" &&
 					env.Payload.Proj == "") {
-				a.consumeSessionEnvelope(s, env, env.Payload.LegacyKind == "schedule" ||
+				_, _ = a.consumeSessionEnvelope(s, env, env.Payload.LegacyKind == "schedule" ||
 					env.Payload.LegacyKind == "external")
 			}
 		}

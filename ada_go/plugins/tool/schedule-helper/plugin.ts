@@ -1,11 +1,16 @@
 // schedule-helper:把定时任务(创建/查看/删除/启停)暴露成模型工具。
 //
-// 边界(与 Go 版一致):
-//   - 只管理任务清单,不负责到点执行:清单在**机器人家目录**的 schedules.json,
-//     桌面宿主(ada_chat)的调度循环到点后把 prompt 发回工作区会话跑一轮;
-//   - 清单跨宿主共享,两边都整文件原子写,同时修改以后写者为准;
-//   - cron 是 5 段表达式,校验与下次触发由 `ada:sched`(宿主 platform/sched)计算,
-//     不在脚本里重写 cron 语义,避免与桌面宿主漂移。
+// 双通道(与共享进程模型对齐):
+//   - 桌面宿主声明 schedule 扩展时,经 __adaHost.dispatch("host", "invoke", ...)
+//     走 schedule.* 反向方法,由桌面按会话绑定解析机器人读写它家目录的 schedules.json。
+//     这样同工作区多个机器人共享一个 agent 进程时,后启动机器人的任务不会
+//     写进首个机器人环境变量 ADA_RPC_SCHEDULES_FILE 指向的文件里。
+//     (与 skill-helper 一样不静态 import "ada:host":纯 CLI preset 没有 seam-host
+//     服务时该模块不注册,静态导入会让插件装配失败。)
+//   - 无桌面扩展(纯 CLI / 其它 RPC 客户端)时回退读写 storePath(环境变量注入
+//     或默认 /workspace/.ada/schedules.json)。
+//   - cron 校验与下次触发共用 ada:sched(宿主 platform/sched);到点执行在桌面宿主,
+//     本插件只维护清单,没有宿主进程时任务不会触发。
 
 import { read, write } from "ada:fs"
 import { next as nextCron } from "ada:sched"
@@ -74,6 +79,59 @@ function rfc3339Local(d: Date): string {
 function isNotFound(err: any): boolean {
   const msg = errText(err)
   return /ENOENT|not found|不存在/i.test(msg)
+}
+
+// hasHostSchedule 判断当前 RPC 宿主是否声明了桌面定时任务反向扩展。
+// host 服务缺席(纯 CLI 无 seam-host)时 dispatch 报错,按文件模式回退。
+function hasHostSchedule(): boolean {
+  try {
+    const host = (globalThis as any).__adaHost
+    if (!host || typeof host.dispatch !== "function") return false
+    const c = JSON.parse(host.dispatch("host", "caps", "{}"))
+    return !!c && Array.isArray(c.extensions) && c.extensions.indexOf("schedule") >= 0
+  } catch (_err) {
+    return false
+  }
+}
+
+function hostResult(raw: any): any {
+  const parsed = typeof raw === "string" ? JSON.parse(raw) : raw
+  if (parsed && typeof parsed === "object" && "value" in parsed) return parsed.value
+  return parsed
+}
+
+// 以下四个封装把 method 字面量直接写进 host.dispatch 调用,让静态权限门禁
+// (catalog/check 的 dispatchMethodPattern)直接扫到,与清单 hostMethods 一一对应。
+function hostListSchedules(params: any): any {
+  const host = (globalThis as any).__adaHost
+  if (!host || typeof host.dispatch !== "function") throw new Error("宿主反向通道不可用")
+  return hostResult(host.dispatch("host", "invoke", JSON.stringify({
+    method: "schedule.list", params: params || {}, progress: "查询定时任务…",
+  })))
+}
+
+function hostCreateSchedule(params: any): any {
+  const host = (globalThis as any).__adaHost
+  if (!host || typeof host.dispatch !== "function") throw new Error("宿主反向通道不可用")
+  return hostResult(host.dispatch("host", "invoke", JSON.stringify({
+    method: "schedule.create", params: params || {}, progress: "创建定时任务…",
+  })))
+}
+
+function hostDeleteSchedule(params: any): any {
+  const host = (globalThis as any).__adaHost
+  if (!host || typeof host.dispatch !== "function") throw new Error("宿主反向通道不可用")
+  return hostResult(host.dispatch("host", "invoke", JSON.stringify({
+    method: "schedule.delete", params: params || {}, progress: "删除定时任务…",
+  })))
+}
+
+function hostToggleSchedule(params: any): any {
+  const host = (globalThis as any).__adaHost
+  if (!host || typeof host.dispatch !== "function") throw new Error("宿主反向通道不可用")
+  return hostResult(host.dispatch("host", "invoke", JSON.stringify({
+    method: "schedule.toggle", params: params || {}, progress: "切换定时任务…",
+  })))
 }
 
 // nextText 计算下一次触发;cron 非法或 5 年无解时返回空串。
@@ -184,6 +242,15 @@ export function apply(ctx: Ctx, config?: Config): void {
       if (title === "") title = clipRunes(prompt, 40)
       const enabled = args && typeof args.enabled === "boolean" ? args.enabled : true
 
+      if (hasHostSchedule()) {
+        try {
+          const r = hostCreateSchedule({ cron, prompt, title, enabled })
+          return ok(JSON.stringify(r))
+        } catch (err) {
+          return fail("创建定时任务失败: " + errText(err))
+        }
+      }
+
       let st: Store
       try {
         st = loadStore(storePath)
@@ -240,6 +307,14 @@ export function apply(ctx: Ctx, config?: Config): void {
       let limit = Number(args && args.limit)
       if (!Number.isFinite(limit) || limit <= 0) limit = DEFAULT_LIST_SIZE
       limit = Math.min(Math.floor(limit), MAX_TASKS)
+      if (hasHostSchedule()) {
+        try {
+          const r = hostListSchedules({ limit })
+          return ok(JSON.stringify(r))
+        } catch (err) {
+          return fail("查询定时任务失败: " + errText(err))
+        }
+      }
       let st: Store
       try {
         st = loadStore(storePath)
@@ -281,6 +356,14 @@ export function apply(ctx: Ctx, config?: Config): void {
     (args: any) => {
       const id = String((args && args.id) || "").trim()
       if (id === "") return fail("id 不能为空")
+      if (hasHostSchedule()) {
+        try {
+          const r = hostDeleteSchedule({ id })
+          return ok(JSON.stringify(r))
+        } catch (err) {
+          return fail("删除定时任务失败: " + errText(err))
+        }
+      }
       let st: Store
       try {
         st = loadStore(storePath)
@@ -324,6 +407,16 @@ export function apply(ctx: Ctx, config?: Config): void {
     (args: any) => {
       const id = String((args && args.id) || "").trim()
       if (id === "") return fail("id 不能为空")
+      if (hasHostSchedule()) {
+        try {
+          const params: any = { id }
+          if (args && typeof args.enabled === "boolean") params.enabled = args.enabled
+          const r = hostToggleSchedule(params)
+          return ok(JSON.stringify(r))
+        } catch (err) {
+          return fail("切换定时任务失败: " + errText(err))
+        }
+      }
       let st: Store
       try {
         st = loadStore(storePath)

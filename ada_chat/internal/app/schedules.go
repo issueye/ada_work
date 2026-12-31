@@ -153,6 +153,11 @@ func (a *App) invalidateSchedules(botID int) {
 
 // AddSchedule 校验并追加一条定时任务;title 为空时从 prompt 截取。
 func (a *App) AddSchedule(botID int, title, cronExpr, prompt string) (*ScheduleTask, error) {
+	return a.AddScheduleEnabled(botID, title, cronExpr, prompt, nil)
+}
+
+// AddScheduleEnabled 同 AddSchedule,enabled 非空时按指定值启用(默认 true)。
+func (a *App) AddScheduleEnabled(botID int, title, cronExpr, prompt string, enabled *bool) (*ScheduleTask, error) {
 	bot := a.BotByID(botID)
 	if bot == nil {
 		return nil, fmt.Errorf("机器人不存在")
@@ -183,12 +188,16 @@ func (a *App) AddSchedule(botID int, title, cronExpr, prompt string) (*ScheduleT
 	if len(doc.Tasks) >= 200 {
 		return nil, fmt.Errorf("任务数已达上限 200")
 	}
+	isEnabled := true
+	if enabled != nil {
+		isEnabled = *enabled
+	}
 	t := &ScheduleTask{
 		ID:        a.newScheduleID(doc),
 		Title:     title,
 		Cron:      cronExpr,
 		Prompt:    prompt,
-		Enabled:   true,
+		Enabled:   isEnabled,
 		BotID:     bot.ID,
 		CreatedAt: a.now(),
 	}
@@ -250,6 +259,11 @@ func (a *App) DeleteSchedule(botID int, id string) error {
 
 // ToggleSchedule 切换启用状态并返回新状态。
 func (a *App) ToggleSchedule(botID int, id string) (bool, error) {
+	return a.SetScheduleEnabled(botID, id, nil)
+}
+
+// SetScheduleEnabled 设置启用状态:enabled 为 nil 时取反(与旧 Toggle 一致)。
+func (a *App) SetScheduleEnabled(botID int, id string, enabled *bool) (bool, error) {
 	bot := a.BotByID(botID)
 	if bot == nil {
 		return false, fmt.Errorf("机器人不存在")
@@ -268,7 +282,11 @@ func (a *App) ToggleSchedule(botID int, id string) (bool, error) {
 	if found == nil {
 		return false, fmt.Errorf("没有这条任务: %s", id)
 	}
-	found.Enabled = !found.Enabled
+	if enabled != nil {
+		found.Enabled = *enabled
+	} else {
+		found.Enabled = !found.Enabled
+	}
 	if err := saveSchedules(a.SchedulePath(bot.ID), doc); err != nil {
 		return false, err
 	}
@@ -342,22 +360,19 @@ func (a *App) StartScheduleLoop(every time.Duration) func() {
 	}
 }
 
-// runDueSchedules 在所有机器人工作区里找「已到点」的任务并触发。
+// runDueSchedules 逐个机器人检查它家目录里的定时任务清单。
+//
+// 清单是机器人家目录里的私有文件(home/bots/<id>/data/schedules.json),
+// 不是工作区共享文件:同工作区多个机器人各自有清单,绝不能按工作区去重,
+// 否则排在后面的机器人清单根本不会被读到。
 //
 // 补跑策略:只补一次。停机/关窗口期间错过的触发点,在下次检查时补跑最近的一轮,
 // 然后把 lastRunAt 推到 now,不会把错过的每一轮都补出来。
 func (a *App) runDueSchedules(now time.Time) {
-	seen := map[string]bool{}
 	for _, bot := range a.Bots {
-		if bot == nil || strings.TrimSpace(bot.Workspace) == "" {
+		if bot == nil {
 			continue
 		}
-		key := filepath.Clean(bot.Workspace)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-
 		doc, err := loadSchedules(a.SchedulePath(bot.ID))
 		if err != nil {
 			continue
@@ -366,6 +381,12 @@ func (a *App) runDueSchedules(now time.Time) {
 		for _, t := range doc.Tasks {
 			if t == nil || !t.Enabled {
 				continue
+			}
+			// 清单属于哪个机器人,任务就由哪个机器人跑;旧文件里残留的
+			// 其它 botId 不跨机器人改派(已删机器人也不会静默顶包给同目录别人)。
+			if t.BotID != bot.ID {
+				t.BotID = bot.ID
+				dirty = true
 			}
 			parsed, perr := cron.Parse(t.Cron)
 			if perr != nil {
@@ -394,14 +415,7 @@ func (a *App) runDueSchedules(now time.Time) {
 			if next.After(now) {
 				continue
 			}
-			// 任务可能绑定了同一工作区里的另一个机器人;它还在就用它。
-			target := bot
-			if t.BotID != 0 {
-				if b := a.BotByID(t.BotID); b != nil && filepath.Clean(b.Workspace) == key {
-					target = b
-				}
-			}
-			err := a.fireSchedule(target, t, now)
+			err := a.fireSchedule(bot, t, now)
 			t.LastRunAt = now
 			if err != nil {
 				t.LastStatus, t.LastError = "error", err.Error()
@@ -423,6 +437,9 @@ func (a *App) runDueSchedules(now time.Time) {
 // 它只在 UI 线程执行(调度循环已经经 apply 回到 UI 线程);触发的回合与手动发送
 // 完全同一条路径,所以结果会正常出现在聊天里。
 func (a *App) fireSchedule(bot *Bot, task *ScheduleTask, now time.Time) error {
+	if bot == nil {
+		return fmt.Errorf("机器人不存在")
+	}
 	if a.Engine == nil {
 		return fmt.Errorf("机器人进程还没有接上")
 	}
@@ -437,18 +454,19 @@ func (a *App) fireSchedule(bot *Bot, task *ScheduleTask, now time.Time) error {
 			Preview: "定时任务 " + task.Cron,
 		}
 		a.assignNewSessionKind(s)
-		a.assignNewSessionKind(s)
 		a.Sessions = append([]*Session{s}, a.Sessions...)
 		task.SessionID = s.ID
 	}
-	a.StartBot(bot.ID)
 	// 入信箱（批 5）：忙/已有排队在前 Queued 信封等
 	// drain，闲消费者 claim 开新一轮 ack；定时是新一轮
-	// 输入不注入当前轮。
-	a.deliverSessionMessage(s, sessionMessage{
+	// 输入不注入当前轮。启动/发送失败由 sendText 一路返回,如实记 lastStatus。
+	_, _, sendErr := a.deliverSessionMessageResult(s, sessionMessage{
 		kind: MailboxSystemNotice, legacy: "schedule",
 		text: task.Prompt, source: "定时任务", queueOnly: true,
 	})
+	if sendErr != nil {
+		return sendErr
+	}
 	// sendText 在空会话里会用 prompt 当标题;定时会话统一用「定时·标题」。
 	s.Title = "定时·" + title
 	if a.ActiveID != s.ID {

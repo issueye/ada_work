@@ -231,3 +231,69 @@ func TestRunScheduleNow(t *testing.T) {
 		t.Fatalf("应回写运行状态: %+v", list[0])
 	}
 }
+
+// TestRunDueSchedulesSameWorkspaceMultipleBots 守住「同工作区多机器人各有独立清单」:
+// 清单按 botID 分文件,调度循环绝不能按 Workspace 去重漏掉后一个机器人,
+// 触发目标也必须是清单所属机器人自己。
+func TestRunDueSchedulesSameWorkspaceMultipleBots(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
+	ws := t.TempDir()
+	eng := &schedEngine{}
+	a := &App{
+		Bots: []*Bot{
+			{ID: 1, Name: "甲", Workspace: ws},
+			{ID: 2, Name: "乙", Workspace: ws},
+		},
+		Engine: eng,
+	}
+	if _, err := a.AddSchedule(1, "甲早报", "* * * * *", "甲的任务"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.AddSchedule(2, "乙早报", "* * * * *", "乙的任务"); err != nil {
+		t.Fatal(err)
+	}
+
+	a.runDueSchedules(time.Now().Add(90 * time.Second))
+	if len(eng.sent) != 2 {
+		t.Fatalf("同工作区两个机器人的任务都应触发,实际发出 %d 次: %+v", len(eng.sent), eng.sent)
+	}
+	botOfSession := map[int]int{}
+	for _, s := range a.Sessions {
+		botOfSession[s.ID] = s.BotID
+	}
+	seenBot := map[int]bool{}
+	for _, sent := range eng.sent {
+		seenBot[sent.botID] = true
+		if botOfSession[sent.sessionID] != sent.botID {
+			t.Fatalf("任务发到了别的机器人的会话: %+v bot=%d", sent, botOfSession[sent.sessionID])
+		}
+	}
+	if !seenBot[1] || !seenBot[2] {
+		t.Fatalf("两个机器人各跑各的任务,实际 botID=%v", seenBot)
+	}
+	for _, id := range []int{1, 2} {
+		list := a.Schedules(id)
+		if len(list) != 1 || list[0].LastStatus != "ok" {
+			t.Fatalf("机器人 %d 的任务状态应 ok: %+v", id, list)
+		}
+	}
+}
+
+// errEngine 模拟 Engine.Send 失败,验证定时任务如实写 lastStatus=error 且信封不反复重投。
+type errEngine struct{ schedEngine }
+
+func (e *errEngine) Send(*Bot, int, string, int) error { return os.ErrProcessDone }
+
+func TestRunDueSchedulesRecordsSendFailure(t *testing.T) {
+	withStatePath(t, filepath.Join(t.TempDir(), "state.json"))
+	eng := &errEngine{}
+	a := &App{Bots: []*Bot{{ID: 1, Name: "甲", Workspace: t.TempDir()}}, Engine: eng}
+	if _, err := a.AddSchedule(1, "失败任务", "* * * * *", "会失败的提示"); err != nil {
+		t.Fatal(err)
+	}
+	a.runDueSchedules(time.Now().Add(90 * time.Second))
+	list := a.Schedules(1)
+	if len(list) != 1 || list[0].LastStatus != "error" || list[0].LastError == "" {
+		t.Fatalf("发送失败应记 lastStatus=error: %+v", list)
+	}
+}

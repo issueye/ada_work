@@ -169,6 +169,11 @@ const (
 	// 回顾判定前注入已有清单,同主题不再换 id 生成第二个(批 C)。
 	MethodSkillList = "skill.list"
 
+	MethodScheduleList   = "schedule.list"
+	MethodScheduleCreate = "schedule.create"
+	MethodScheduleDelete = "schedule.delete"
+	MethodScheduleToggle = "schedule.toggle"
+
 	MethodIndexSearch = "index.search"
 	MethodIndexTouch  = "index.touch"
 	MethodIndexStatus = "index.status"
@@ -194,6 +199,7 @@ func ReverseMethods() []string {
 		MethodMemoryUpdate, MethodMemoryForget, MethodMemoryList,
 		MethodMemoryStats,
 		MethodSkillWrite, MethodSkillTouch, MethodSkillList,
+		MethodScheduleList, MethodScheduleCreate, MethodScheduleDelete, MethodScheduleToggle,
 		MethodIndexSearch, MethodIndexTouch, MethodIndexStatus,
 	}
 }

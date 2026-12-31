@@ -42,7 +42,7 @@ agent 侧在装配期展开并把目录加进 fs 只读/可写白名单：
 | `ADA_SKILL_GLOBAL` | `<配置目录>/.ada/skills`（全局技能） |
 | `ADA_SKILL_BOT` | 当前机器人私有技能目录 |
 | `ADA_RPC_MCP_FILE` | 实际生效的 MCP 配置（自己家目录那份） |
-| `ADA_RPC_SCHEDULES_FILE` | 自己的定时任务清单 |
+| `ADA_RPC_SCHEDULES_FILE` | 自己的定时任务清单（环境变量在共享进程里取首个机器人的值；桌面会话的 `schedule_*` 工具优先走 `schedule.*` RPC 反向方法按会话绑定读写各自清单，纯 CLI 回退此文件） |
 | `ADA_RPC_PLUGIN_DIRS` | 三级插件目录带等级前缀按等级序：全局 `<配置目录>/.ada/plugins`、项目 `.ada/plugins`、机器人自带（见 [plugin-levels.md](plugin-levels.md)） |
 
 ## 灵魂 SOUL.md
