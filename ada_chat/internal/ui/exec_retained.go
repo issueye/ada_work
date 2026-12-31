@@ -10,7 +10,6 @@ package ui
 // AGENT 轮次不走这里,过程折叠/核对行保持原样不被误伤。
 
 import (
-	"fmt"
 	"strings"
 	"unicode"
 
@@ -54,28 +53,12 @@ type reportSnap struct {
 	RiskLines  []string
 }
 
-func (u *UI) foldSnapOf(m *app.Message, section, title, summary string,
-	tone int, lines []string) *foldSnap {
-	return &foldSnap{
-		Section: section, Title: title, Summary: summary, Tone: tone,
-		Open:  u.reportOpen[fmt.Sprintf("%d:%s", m.ID, section)],
-		Lines: lines,
-	}
-}
-
-func (u *UI) reportSnapOf(sess *app.Session, m *app.Message) *reportSnap {
+func (u *UI) reportSnapOf(ctx *rowFoldCtx, m *app.Message) *reportSnap {
 	r := m.Report
 	if r == nil {
 		return nil
 	}
-	workspace, workbench := "", ""
-	if bot := u.botForSession(sess); bot != nil {
-		workspace = u.App.EffectiveWorkspace(bot)
-	}
-	if sess != nil {
-		workbench = u.App.TaskWorkbenchDir(sess.BotID, sess.ID)
-	}
-	outputs := outputFilesOf(r, workspace, workbench)
+	outputs := outputFilesOf(r, ctx.workspace, ctx.workbench)
 	conclusion := reportConclusionText(r)
 	full := fullReplyTextOf(m)
 	display := displayConclusionText(full, conclusion)
@@ -90,7 +73,7 @@ func (u *UI) reportSnapOf(sess *app.Session, m *app.Message) *reportSnap {
 	}
 	if fullReplyNeedsExpand(full, display) {
 		snap.FullText = linkifyConclusion(full, outputs)
-		snap.FullOpen = u.reportOpen[fmt.Sprintf("%d:full-reply", m.ID)]
+		snap.FullOpen = ctx.fullOpen[m.ID]
 	}
 	return snap
 }

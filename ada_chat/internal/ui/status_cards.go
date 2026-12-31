@@ -113,10 +113,9 @@ func (u *UI) prepareStatusCards(c *hostui.Context, tk *theme.Tokens) {
 	}
 	sess := u.App.Current()
 	if sess != nil {
-		if views := u.currentSubagentViews(sess, c.Now()); len(views) > 0 {
-			v := views[0]
+		if light := u.sessionSubagentLight(sess); light.HasFirst {
 			snap.TaskSessionID, snap.TaskTurnID, snap.TaskCallID =
-				v.SessionID, v.TurnID, v.CallID
+				light.SessionID, light.TurnID, light.CallID
 		}
 		snap.StatusBarOn = u.statusBarSnapshotOf(sess, c.Now()) != nil
 		bot := u.botForSession(sess)

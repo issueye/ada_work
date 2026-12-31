@@ -74,13 +74,15 @@ type UI struct {
 	sidebarOpenSignal *ui.Signal[bool]
 	// hostCtx 是最近一帧的宿主上下文(retained 动作回调请求帧)。
 	hostCtx *hostui.Context
-	// frameFoldActive/frameViews* 是帧内折算去重(批1):
-	// frame() 期间当前会话子代理投影只折算一次,头部徽标/
-	// 浮卡/会话面板共用;帧结束即失效,不跨帧拿旧投影。
+	// frameFoldActive/frameLight* 是帧内折算去重(批1 窗口,
+	// 批2 改轻量汇总):frame() 期间当前会话子代理活跃计数
+	// 只扫一次,头部徽标/浮卡/会话面板共用;帧结束即失效,
+	// 不跨帧拿旧值。subLightScratch 是轻量扫描复用合并表。
 	frameFoldActive bool
-	frameViewsSet   bool
-	frameViewsSess  *app.Session
-	frameViews      []SubagentView
+	frameLightSet   bool
+	frameLightSess  *app.Session
+	frameLight      subagentLight
+	subLightScratch map[string]subLightEntry
 	// taskCountScratch 是侧栏任务徽标计数的复用合并表
 	// (批1:只数不建行,表跨帧复用免每帧分配)。
 	taskCountScratch map[string]bool
@@ -666,11 +668,11 @@ func (u *UI) SetPlugins(h *plugins.Host) {
 // 槽位/抽屉信号;retained 布局见 root_build.go 的 build。
 func (u *UI) frame(c *hostui.Context) {
 	u.hostCtx = c
-	// 帧内折算去重窗口(批1):本帧当前会话投影只算一次。
+	// 帧内折算去重窗口(批1):本帧子代理轻量汇总只扫一次。
 	u.frameFoldActive = true
-	u.frameViewsSet = false
-	u.frameViewsSess = nil
-	u.frameViews = nil
+	u.frameLightSet = false
+	u.frameLightSess = nil
+	u.frameLight = subagentLight{}
 	defer func() { u.frameFoldActive = false }()
 	u.applyTheme(c)
 	tk := theme.TokensOf(c.Beta())

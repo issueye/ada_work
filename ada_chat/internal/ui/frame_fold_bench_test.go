@@ -107,6 +107,89 @@ func BenchmarkFrameFoldHeavyHistory(b *testing.B) {
 	}
 }
 
+// reportHistoryApp 是批2 汇报行场景:150 个已完成机器人轮次
+// (300 条消息),每轮汇报结论+长完整回复(含清单/关键段),
+// 行折算要对全文做多趟归一化扫描。
+func reportHistoryApp(b *testing.B) *app.App {
+	b.Helper()
+	b.Cleanup(app.SetStatePath(filepath.Join(b.TempDir(), "state.json")))
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.Local)
+	para := "已核对相关模块的调用链与状态投影,结论与预期一致;" +
+		"帧内折算只应处理变化行,历史轮次结论永不变,不应每帧重算全文归一化。"
+	full := "结论:本轮已完成修复并通过验证,细节如下。\n\n" +
+		strings.Repeat(para+"\n\n", 12) +
+		"下一步建议:\n\n- 先在真机复测窗口表现\n- 再核对窄窗布局\n- 最后确认推送范围\n\n" +
+		strings.Repeat(para+"\n\n", 12)
+	sess := &app.Session{
+		ID: 1, BotID: 1, Title: "主会话", Kind: app.SessionKindMain,
+		ExecMode: app.ExecModeRobot, Updated: now,
+	}
+	for i := 0; i < 150; i++ {
+		sess.Messages = append(sess.Messages,
+			&app.Message{
+				ID: 2*i + 1, Role: app.RoleUser, At: now.Add(-time.Hour),
+				Text: "请继续推进这一项,完成后汇报结论与验证结果。",
+			},
+			&app.Message{
+				ID: 2*i + 2, Role: app.RoleAssistant, At: now.Add(-time.Hour),
+				ExecMode: app.ExecModeRobot, Text: full,
+				Report: &app.ExecReport{
+					Conclusion: "本轮已完成修复并通过验证,细节如下。",
+					Todos:      []string{"真机复测窗口表现", "确认推送范围"},
+					Risks:      []string{"窄窗布局未在真机核对"},
+					Unfinished: []string{"真机复测窗口表现"},
+				},
+			})
+	}
+	return &app.App{
+		Bots:     []*app.Bot{{ID: 1, Name: "程序员", Workspace: b.TempDir(), Icon: "bot", Color: "#5e6ad2"}},
+		ActiveID: 1, Sessions: []*app.Session{sess},
+	}
+}
+
+// BenchmarkFrameFoldReportHistory 量汇报长文历史一帧成本。
+func BenchmarkFrameFoldReportHistory(b *testing.B) {
+	u := New(reportHistoryApp(b))
+	tt := hostui.NewTester(u.Root(), 1280, 900)
+	defer tt.Close()
+	tt.Frame()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		tt.Frame()
+	}
+}
+
+// userSentHistoryApp 是批2 发送记录场景:300 条消息 +
+// 300 条 UserSent 记录锚在各消息后(每行扫全部记录是二次项)。
+func userSentHistoryApp(b *testing.B) *app.App {
+	b.Helper()
+	a := heavyHistoryApp(b)
+	sess := a.Sessions[0]
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.Local)
+	for i := 0; i < 300; i++ {
+		sess.UserSent = append(sess.UserSent, app.UserSentRecord{
+			ID: i + 1, Text: "补充一条说明,按这个口径继续。",
+			At: now.Add(-time.Hour), AnchorTurnID: i + 1,
+			Route: "已插话当前轮",
+		})
+	}
+	return a
+}
+
+// BenchmarkFrameFoldUserSentHistory 量发送记录密集历史一帧成本。
+func BenchmarkFrameFoldUserSentHistory(b *testing.B) {
+	u := New(userSentHistoryApp(b))
+	tt := hostui.NewTester(u.Root(), 1280, 900)
+	defer tt.Close()
+	tt.Frame()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		tt.Frame()
+	}
+}
+
 // BenchmarkComposerSnapshotHeavyHistory 量 composer 桥快照
 // 折算一份的成本(打字路径)。
 func BenchmarkComposerSnapshotHeavyHistory(b *testing.B) {

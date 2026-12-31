@@ -212,8 +212,7 @@ func (u *UI) prepareSessionPanels(c *hostui.Context, tk *theme.Tokens) {
 	}
 	if sess := u.App.Current(); sess != nil {
 		snap.HasWorkbench = u.App.HasTaskWorkbench(sess.BotID, sess.ID)
-		active, _, _ := subagentCounts(u.currentSubagentViews(sess, time.Now()))
-		snap.Run.ActiveSubs = active
+		snap.Run.ActiveSubs = u.sessionSubagentLight(sess).Active
 		if u.outputsUp || u.turnDetailUp {
 			// 轮次详情标题上下文(机器人 · 第 N 轮)与产出
 			// 弹窗同源折算,不另算一份轮次号。
@@ -323,10 +322,9 @@ func (u *UI) capsDialog(c *hostui.Context) {
 // 点击打开任务整页(子代理/待拍板跨机器人列表,行点击开
 // 任务弹窗);活跃子代理计数占徽标,异常归状态条主报不
 // 在此重复。
-func (u *UI) taskHeaderAction(sess *app.Session,
-	now time.Time) headerActionSnap {
+func (u *UI) taskHeaderAction(sess *app.Session) headerActionSnap {
 	act := headerActionSnap{Key: "tasks", Label: "任务"}
-	active, _, _ := subagentCounts(u.currentSubagentViews(sess, now))
+	active := u.sessionSubagentLight(sess).Active
 	if active > 0 {
 		act.Badge = strconv.Itoa(active)
 		act.BadgeTone = 0

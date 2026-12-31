@@ -163,7 +163,7 @@ func TestTaskHeaderBadgeAndStatusBarIdle(t *testing.T) {
 	if bar := u.statusBarSnapshotOf(sess, now); bar != nil {
 		t.Fatalf("空闲状态条应为 nil: %+v", bar)
 	}
-	if act := u.taskHeaderAction(sess, now); act.Badge != "" {
+	if act := u.taskHeaderAction(sess); act.Badge != "" {
 		t.Fatalf("无活跃无异常徽标应空: %+v", act)
 	}
 	// 最新轮失败:异常归状态条主报(任务徽标只报活跃),
@@ -172,7 +172,7 @@ func TestTaskHeaderBadgeAndStatusBarIdle(t *testing.T) {
 		ID: 2, Role: app.RoleAssistant, Text: "失败", At: now,
 		ExecMode: app.ExecModeRobot, Failed: true,
 	})
-	act := u.taskHeaderAction(sess, now)
+	act := u.taskHeaderAction(sess)
 	if act.Label != "任务" || act.Badge != "" {
 		t.Fatalf("任务入口徽标只报活跃子代理: %+v", act)
 	}

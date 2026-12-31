@@ -93,7 +93,7 @@ func (u *UI) chatHeaderSnapshotOf(c *hostui.Context, s *app.Session) *chatHeader
 	// 头部:任务(活跃徽标)/产出/能力直达入口+ ··· 菜单
 	// (轮次详情等也在菜单)。任务/回顾是对话区浮卡。
 	snap.Narrow = width > 0 && width < sidebarRailBreakpoint
-	snap.Tasks = u.taskHeaderAction(s, time.Now())
+	snap.Tasks = u.taskHeaderAction(s)
 	snap.Outputs = headerActionSnap{Key: "outputs", Label: "产出",
 		Tip: "产出：本会话产出文件与任务工作台"}
 	snap.Caps = headerActionSnap{Key: "caps", Label: "能力",

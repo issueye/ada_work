@@ -26,7 +26,9 @@ import (
 
 // Bridge 是 宿主帧与 retained 子树之间的桥:快照信号 + 令牌信号 +
 // 计数器。宿主数据不是信号源,宿主每帧把页面要读的全部数据折算成
-// 不可变快照 Push 过来;与上一份 DeepEqual 时不下发,子树零重跑。
+// 不可变快照 Push 过来;与上一份等值时不下发,子树零重跑。等值
+// 判定:快照类型自带 Equal(*S) bool 时走它(卡顿修复批2,行快照
+// 廉价等值免 reflect.DeepEqual 深扫长文),否则 DeepEqual。
 // 动作回调宿主原有方法,写完靠 Invalidate 触发下一帧快照推送——
 // 单向数据流,不双写(配方见 docs/mygo-retained-rewrite-recipe.md)。
 type Bridge[S any] struct {
@@ -39,12 +41,24 @@ type Bridge[S any] struct {
 	Skips  int
 }
 
+// snapEqual 是快照等值判定:自带 Equal 走廉价等值,否则 DeepEqual。
+func snapEqual[S any](a, b *S) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if eq, ok := any(a).(interface{ Equal(*S) bool }); ok {
+		return eq.Equal(b)
+	}
+	return reflect.DeepEqual(a, b)
+}
+
 // NewBridge 建一座桥(挂宿主 UI 字段,跨开合保留信号)。
 func NewBridge[S any]() *Bridge[S] {
 	return &Bridge[S]{
-		Snap: ui.NewSignalFunc[*S](nil, func(a, b *S) bool {
-			return reflect.DeepEqual(a, b)
-		}),
+		Snap: ui.NewSignalFunc[*S](nil, snapEqual[S]),
 		Tk: ui.NewSignalFunc[*theme.Tokens](theme.Light(), func(a, b *theme.Tokens) bool {
 			return reflect.DeepEqual(a, b)
 		}),
@@ -53,10 +67,10 @@ func NewBridge[S any]() *Bridge[S] {
 
 // Push 下发一帧快照与令牌;等值跳过。返回是否下发了新快照。
 func (b *Bridge[S]) Push(snap *S, tk *theme.Tokens) bool {
-	if !reflect.DeepEqual(b.Tk.Peek(), tk) {
+	if prev := b.Tk.Peek(); prev != tk && !reflect.DeepEqual(prev, tk) {
 		b.Tk.Set(tk)
 	}
-	if reflect.DeepEqual(b.Snap.Peek(), snap) {
+	if snapEqual(b.Snap.Peek(), snap) {
 		b.Skips++
 		return false
 	}

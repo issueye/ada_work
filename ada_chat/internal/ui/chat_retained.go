@@ -108,22 +108,25 @@ type messageSnap struct {
 	Continue   *continueSnap
 	RetryLabel string
 
-	FooterSlot  string
+	FooterSlot string
 	// A2UISig 是本轮待内联渲染 A2UI 界面的 id 签名,随快照下发
 	// 让 DynamicOn 感知 pending 出现/消失(直接读 App 不会被 br.Snap 通知)。
 	A2UISig     string
 	ShowActions bool
-	CopyText    string
+	// 复制正文不进快照(批2:长文进快照让等值判定每帧深扫),
+	// 复制动作按行 ID 回查消息原文。
 	// Confirm 是动作行内联确认态:"regen"/"delete"/""。
 	Confirm string
 }
 
 type transcriptSnapshot struct {
-	SessionID     int
-	Empty         bool
-	EmptyTitle    string
-	EmptyDesc     string
-	Rows          []messageSnap
+	SessionID  int
+	Empty      bool
+	EmptyTitle string
+	EmptyDesc  string
+	// Rows 是行指针:未变行跨帧同一指针(行缓存),桥等值与
+	// ui.For 复用都走指针比较。
+	Rows          []*messageSnap
 	HiddenEarlier int
 }
 
@@ -135,6 +138,9 @@ type transcriptBridge struct {
 	streamDone  *ui.Signal[bool]
 	rowBuilds   int
 	changeCache map[string]toolChangeCacheEntry
+	// rowCache/sentCache 是消息行/UserSent 投影行缓存(批2)。
+	rowCache  map[*app.Message]*rowCacheEntry
+	sentCache map[sentKey]*sentCacheEntry
 }
 
 func (u *UI) transcriptBridge() *transcriptBridge {
@@ -225,13 +231,14 @@ func (u *UI) transcriptSnapshotOf(c *hostui.Context, sess *app.Session) (
 	*transcriptSnapshot, string, bool) {
 	msgs := sess.Messages
 	snap := &transcriptSnapshot{SessionID: sess.ID}
-	view := messageView{UserName: u.App.UserName(), AssistantName: u.assistantName()}
+	ctx := u.newRowFoldCtx(c, sess)
 	if len(msgs) == 0 {
 		for _, rec := range sess.UserSent {
 			if rec.ID > 0 && !rec.Folded &&
 				(rec.AnchorTurnID == 0 ||
 					!u.App.UserSentConsumed(sess, rec)) {
-				snap.Rows = append(snap.Rows, u.userSentRowOf(c, view, rec))
+				snap.Rows = append(snap.Rows,
+					u.userSentRowCached(ctx, rec))
 			}
 		}
 		if len(snap.Rows) == 0 {
@@ -249,60 +256,68 @@ func (u *UI) transcriptSnapshotOf(c *hostui.Context, sess *app.Session) (
 		start = len(msgs) - window
 	}
 	snap.HiddenEarlier = start
-	allIDs := make(map[int]bool, len(msgs))
-	for _, m := range msgs {
-		if m != nil {
-			allIDs[m.ID] = true
+	// UserSent 一趟分组(批2:旧口径每行扫全部记录 O(行×记录),
+	// 且每帧按全部消息建 allIDs 表)。锚窗口内消息的记录进
+	// 对应组;tail 记录(锚点 0/未消费孤儿)并入最新消息组——
+	// 同一趟按记录原序追加,尾部与锚最新消息的记录原序合并
+	// 不乱序。已消费孤儿(锚点被压缩/删除)与 Folded 记录不
+	// 投影,不在尾部重现。allIDs 只在确有窗口外锚点时才建。
+	var sentByAnchor map[int][]app.UserSentRecord
+	if len(sess.UserSent) > 0 {
+		windowIDs := make(map[int]bool, len(msgs)-start)
+		for _, m := range msgs[start:] {
+			if m != nil {
+				windowIDs[m.ID] = true
+			}
 		}
-	}
-	// tail 记录(锚点 0/未消费孤儿)与锚最新消息的记录同在
-	// 尾部,按记录原序合并,不按分组乱序。已消费孤儿(锚点
-	// 被压缩/删除)与 Folded 记录不投影,不在尾部重现。
-	lastID := msgs[len(msgs)-1].ID
-	isTail := func(rec app.UserSentRecord) bool {
-		if rec.Folded {
-			return false
+		lastID := msgs[len(msgs)-1].ID
+		var allIDs map[int]bool
+		sentByAnchor = map[int][]app.UserSentRecord{}
+		for _, rec := range sess.UserSent {
+			if rec.ID <= 0 || rec.Folded {
+				continue
+			}
+			switch {
+			case windowIDs[rec.AnchorTurnID]:
+				sentByAnchor[rec.AnchorTurnID] = append(
+					sentByAnchor[rec.AnchorTurnID], rec)
+			case rec.AnchorTurnID == 0:
+				sentByAnchor[lastID] = append(sentByAnchor[lastID], rec)
+			default:
+				// 窗口外锚点:锚点还在会话里(更早分页)不投影;
+				// 锚点已不在且未消费才附尾部。
+				if allIDs == nil {
+					allIDs = make(map[int]bool, len(msgs))
+					for _, m := range msgs {
+						if m != nil {
+							allIDs[m.ID] = true
+						}
+					}
+				}
+				if !allIDs[rec.AnchorTurnID] &&
+					!u.App.UserSentConsumed(sess, rec) {
+					sentByAnchor[lastID] = append(
+						sentByAnchor[lastID], rec)
+				}
+			}
 		}
-		if rec.AnchorTurnID == 0 {
-			return true
-		}
-		return !allIDs[rec.AnchorTurnID] &&
-			!u.App.UserSentConsumed(sess, rec)
 	}
 	streamText := ""
 	streaming := false
-	for _, m := range msgs[start:] {
-		row, tail, isStreaming := u.messageSnapOf(c, sess, m, view)
+	snap.Rows = make([]*messageSnap, 0, len(msgs)-start)
+	for i := start; i < len(msgs); i++ {
+		m := msgs[i]
+		row, tail, isStreaming := u.messageRowOf(ctx, i, m)
 		if isStreaming {
 			streaming = true
 			streamText = tail
 		}
 		snap.Rows = append(snap.Rows, row)
-		for _, rec := range sess.UserSent {
-			if rec.ID > 0 && !rec.Folded && (rec.AnchorTurnID == m.ID ||
-				(m.ID == lastID && isTail(rec))) {
-				snap.Rows = append(snap.Rows, u.userSentRowOf(c, view, rec))
-			}
+		for _, rec := range sentByAnchor[m.ID] {
+			snap.Rows = append(snap.Rows, u.userSentRowCached(ctx, rec))
 		}
 	}
 	return snap, streamText, streaming
-}
-
-// userSentRowOf 把一条发送记录折成用户气泡行:正文原样、
-// 去向标记进 RouteNote,复制按钮认 Text(同真用户行)。
-func (u *UI) userSentRowOf(c *hostui.Context, view messageView,
-	rec app.UserSentRecord) messageSnap {
-	row := messageSnap{
-		ID: -rec.ID, Mode: "user", Text: rec.Text,
-		RouteNote: rec.Route,
-		UserName:  view.userName(u), AssistantName: view.assistantName(u),
-		TimeLabel: app.RelativeTime(c.Now(), rec.At),
-	}
-	row.Label = row.UserName + ": " + app.Clip(rec.Text, 80)
-	if rec.Route != "" {
-		row.Label += "（" + rec.Route + "）"
-	}
-	return row
 }
 
 func (u *UI) emptyChatText(sess *app.Session) (string, string) {
@@ -318,13 +333,16 @@ func (u *UI) emptyChatText(sess *app.Session) (string, string) {
 	return title, desc
 }
 
-// messageSnapOf 折算一条消息行。返回流式尾段正文与是否流式。
-func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
-	m *app.Message, view messageView) (messageSnap, string, bool) {
-	row := messageSnap{
+// foldMessageRow 折算一条消息行(缓存未命中/不可缓存时)。
+// 返回流式尾段正文与是否流式。整帧同值量读 ctx 预计算,
+// 易变量口径同 overlayRow。
+func (u *UI) foldMessageRow(ctx *rowFoldCtx, index int,
+	m *app.Message) (*messageSnap, string, bool) {
+	sess := ctx.sess
+	row := &messageSnap{
 		ID: m.ID, Streaming: m.Streaming,
-		UserName: view.userName(u), AssistantName: view.assistantName(u),
-		TimeLabel: app.RelativeTime(c.Now(), m.At),
+		UserName: ctx.userName, AssistantName: ctx.assistantName,
+		TimeLabel: app.RelativeTime(ctx.now, m.At),
 	}
 	name := row.AssistantName
 	if m.Role == app.RoleUser {
@@ -341,13 +359,11 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 		row.Images = u.imageSnapsOf(m.Images, 300, 240)
 		return row, "", false
 	}
-	if bot := u.botForSession(sess); bot != nil {
-		row.HasBot = true
-		row.BotIcon = bot.Icon
-		row.BotColor = bot.Color
-	}
+	row.HasBot = ctx.hasBot
+	row.BotIcon = ctx.botIcon
+	row.BotColor = ctx.botColor
 	if m.Streaming {
-		row.StreamingLabel = view.streamingLabel()
+		row.StreamingLabel = ctx.view.streamingLabel()
 		if m.Retry != nil {
 			row.StreamingLabel = "正在重试"
 		}
@@ -365,11 +381,11 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 		// 全量在轮次详情弹窗按轮次查看。
 		row.Mode = "robot"
 		row.Ack = strings.TrimSpace(m.Ack)
-		row.BubbleLines = u.robotBubbleLines(m)
+		row.BubbleLines = ctx.bubbleLines[m.ID]
 		if m.Streaming {
 			row.StatusLabel = robotStatusLabel(sess, m)
 		} else if m.Report != nil {
-			row.Report = u.reportSnapOf(sess, m)
+			row.Report = u.reportSnapOf(ctx, m)
 		} else {
 			row.FinalText, row.HasFinal = finalTextOf(m)
 		}
@@ -443,36 +459,31 @@ func (u *UI) messageSnapOf(c *hostui.Context, sess *app.Session,
 		if check.Failed {
 			tone = reportToneError
 		}
-		row.AgentCheck = u.foldSnapOf(m, "agent-check", "核对",
-			check.Summary, tone, check.Lines)
+		row.AgentCheck = &foldSnap{
+			Section: "agent-check", Title: "核对",
+			Summary: check.Summary, Tone: tone,
+			Open: ctx.checkOpen[m.ID], Lines: check.Lines,
+		}
 	}
-	if plan := u.App.ContinuePlanFor(sess, m); plan.Kind != app.ContinueNone {
+	if plan := u.App.ContinuePlanForSuperseded(sess, m,
+		ctx.superseded[index]); plan.Kind != app.ContinueNone {
 		row.Continue = &continueSnap{
 			Kind: string(plan.Kind), Detail: plan.Detail, Label: plan.Label,
 			DismissLabel: plan.DismissLabel, Degraded: plan.Degraded,
-			Busy: u.App.Busy(),
+			Busy: ctx.busy,
 		}
 	}
 	if m.Retry != nil {
 		row.RetryLabel = retryLabelOf(m.Retry)
 	}
-	if u.Plugins != nil {
-		row.A2UISig = u.Plugins.A2UITurnSignature(sess.BotID, m.ID)
-	}
-	if u.Plugins != nil && !m.Streaming &&
-		u.hasPluginSlot(plugin.SlotMessageRenderer) {
-		row.FooterSlot = u.Plugins.SlotViewIDs(plugin.SlotMessageRenderer) +
+	row.A2UISig = ctx.a2uiSigs[m.ID]
+	if ctx.hasSlot && !m.Streaming {
+		row.FooterSlot = ctx.slotIDs +
 			"\x00" + strconv.Itoa(m.ID) + "\x00" +
 			fmt.Sprintf("%v|%s|%s", m.Review, m.ExecMode, sess.Kind)
 	}
 	row.ShowActions = !m.Streaming && m.Compact == nil
-	row.CopyText = m.Text
-	switch {
-	case u.confirmArmed(regenConfirmKey(sess.ID, m.ID)):
-		row.Confirm = "regen"
-	case u.confirmArmed(deleteMsgConfirmKey(sess.ID, m.ID)):
-		row.Confirm = "delete"
-	}
+	row.Confirm = u.rowConfirm(sess.ID, m.ID)
 	return row, streamText, m.Streaming
 }
 
@@ -533,21 +544,6 @@ func robotStatusLabel(sess *app.Session, m *app.Message) string {
 		return "运行详情"
 	}
 	return strings.Join(parts, " · ")
-}
-
-func (u *UI) robotBubbleLines(m *app.Message) []string {
-	var lines []string
-	for _, q := range u.App.Questions {
-		if q.Turn == m.ID && len(q.Items) > 0 {
-			lines = append(lines, "需要你回答："+app.Clip(q.Items[0].Question, 80))
-		}
-	}
-	for _, ap := range u.App.Approvals {
-		if ap.Turn == m.ID {
-			lines = append(lines, "等待审批："+app.Clip(ap.Op+" "+ap.Target, 80))
-		}
-	}
-	return lines
 }
 
 func (u *UI) compactSnapOf(m *app.Message) *compactSnap {
@@ -728,15 +724,15 @@ func (br *transcriptBridge) view(u *UI) {
 					}).Style(s.FontSize(13))
 				})
 			})
-			ui.For(func() []messageSnap {
+			ui.For(func() []*messageSnap {
 				if v := br.Snap.Get(); v != nil {
 					return v.Rows
 				}
 				return nil
-			}, func(row messageSnap) int { return row.ID },
-				func(row messageSnap) {
+			}, func(row *messageSnap) int { return row.ID },
+				func(row *messageSnap) {
 					br.rowBuilds++
-					br.messageRowRetained(u, row)
+					br.messageRowRetained(u, *row)
 				})
 		})
 	})
@@ -893,27 +889,20 @@ func (br *transcriptBridge) assistantMessageRetained(u *UI, row messageSnap) {
 			// DynamicOn 订阅 br.Snap 并按本轮最新 A2UISig 重建,入队/提交/取消/超时自动增删;
 			// 每个 surface 独立 ViewFuncProps 实例,机器人模式/AGENT 模式均可见。
 			if u.Plugins != nil {
-				ui.DynamicOn(func() string {
-					v := br.Snap.Get()
-					if v == nil {
-						return ""
-					}
-					for _, r := range v.Rows {
-						if r.ID == row.ID {
-							return r.A2UISig
+				// key 用本行签名(批2:旧口径每行扫全表找自己
+				// O(n²));签名变化经行缓存覆写换指针触发本行
+				// 重建,新签名随行进来。
+				ui.DynamicOn(func() string { return row.A2UISig },
+					func(string) {
+						if u.Plugins == nil {
+							return
 						}
-					}
-					return ""
-				}, func(string) {
-					if u.Plugins == nil {
-						return
-					}
-					sess, _ := u.messageByID(row.ID)
-					if sess == nil {
-						return
-					}
-					u.Plugins.DrawA2UIInlineRetained(sess.BotID, row.ID)
-				})
+						sess, _ := u.messageByID(row.ID)
+						if sess == nil {
+							return
+						}
+						u.Plugins.DrawA2UIInlineRetained(sess.BotID, row.ID)
+					})
 			}
 			if row.AgentCheck != nil {
 				br.reportFoldRetained(u, row.ID, row.AgentCheck)
@@ -1417,7 +1406,12 @@ func (br *transcriptBridge) messageActionsRetained(u *UI, row messageSnap) {
 	ui.Row().Style(s.Gap(design.SpaceXS), s.Align(s.Center)).Children(func() {
 		rkit.IconButton(tk, lucide.Copy(), "复制回复", false, func() {
 			if br.hostCtx != nil {
-				br.hostCtx.WriteClipboard(row.CopyText)
+				// 复制正文不进快照(批2),按行 ID 回查原文。
+				text := ""
+				if _, m := u.messageByID(row.ID); m != nil {
+					text = m.Text
+				}
+				br.hostCtx.WriteClipboard(text)
 				hostui.ShowToast(br.hostCtx, hostui.ToastProps{
 					Title: "已复制到剪贴板", Type: hostui.ToastSuccess,
 				})

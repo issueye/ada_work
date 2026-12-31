@@ -16,6 +16,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -161,6 +162,77 @@ type sidebarSnapshot struct {
 	SidebarOpen  bool
 	Narrow       bool
 	Width        float32
+}
+
+// Equal 是侧栏行廉价等值(批2:ui.For 行复用与桥等值判定
+// 不走 reflect.DeepEqual)。新增行字段必须同步进 Equal。
+func (r sidebarRow) Equal(o sidebarRow) bool {
+	return r.Key == o.Key && r.Kind == o.Kind && r.Label == o.Label &&
+		r.Count == o.Count && r.Indent == o.Indent && r.Guide == o.Guide &&
+		r.BotID == o.BotID && r.Icon == o.Icon && r.Color == o.Color &&
+		r.State == o.State && r.Active == o.Active &&
+		r.Collapsed == o.Collapsed && r.HasSessions == o.HasSessions &&
+		r.Tooltip == o.Tooltip && r.SessionID == o.SessionID &&
+		r.Title == o.Title && r.Snippet == o.Snippet &&
+		r.SearchMode == o.SearchMode && r.Main == o.Main &&
+		r.Running == o.Running && r.Unread == o.Unread &&
+		r.TimeLabel == o.TimeLabel && r.AgentTag == o.AgentTag &&
+		r.Collapsible == o.Collapsible && r.ArchiveOpen == o.ArchiveOpen &&
+		slices.Equal(r.Menu, o.Menu)
+}
+
+// Equal 是图标轨机器人行廉价等值。
+func (r railBotSnap) Equal(o railBotSnap) bool {
+	return r.ID == o.ID && r.Name == o.Name && r.Icon == o.Icon &&
+		r.Color == o.Color && r.State == o.State && r.Active == o.Active &&
+		slices.Equal(r.Menu, o.Menu)
+}
+
+// Equal 是 sidebarSnapshot 的桥等值判定。
+func (s *sidebarSnapshot) Equal(o *sidebarSnapshot) bool {
+	if s == o {
+		return true
+	}
+	if s == nil || o == nil {
+		return false
+	}
+	return s.CreateLabel == o.CreateLabel && s.AgentMode == o.AgentMode &&
+		s.Query == o.Query && s.FocusSearch == o.FocusSearch &&
+		s.RailSearch == o.RailSearch && s.UserName == o.UserName &&
+		s.UserMenu == o.UserMenu && s.MenuWidth == o.MenuWidth &&
+		s.Dark == o.Dark && s.SkinFixed == o.SkinFixed &&
+		s.TaskRunning == o.TaskRunning && s.QueueCount == o.QueueCount &&
+		s.QueueTitle == o.QueueTitle && s.TaskPage == o.TaskPage &&
+		s.MemoryPage == o.MemoryPage && s.PluginTrayUp == o.PluginTrayUp &&
+		s.PluginCount == o.PluginCount && s.SidebarOpen == o.SidebarOpen &&
+		s.Narrow == o.Narrow && s.Width == o.Width &&
+		sidebarRowsEqual(s.Rows, o.Rows) &&
+		sidebarRowsEqual(s.RailRows, o.RailRows) &&
+		railBotsEqual(s.RailBots, o.RailBots)
+}
+
+func sidebarRowsEqual(a, b []sidebarRow) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !a[i].Equal(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func railBotsEqual(a, b []railBotSnap) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !a[i].Equal(b[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 type sidebarBridge struct {

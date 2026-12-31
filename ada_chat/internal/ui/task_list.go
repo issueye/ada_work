@@ -306,8 +306,7 @@ func (u *UI) taskRunningCount(now time.Time) int {
 					continue
 				}
 				dec := decodeSubagentCard(call)
-				status := subagentStatusOf(msg, call,
-					dec.details, dec.hasDetails)
+				status := subagentStatusOfDec(msg, call, dec)
 				latest[subagentKeyOf(dec, msg.ID, call.ID)] =
 					status == SubagentQueued ||
 						status == SubagentRunning

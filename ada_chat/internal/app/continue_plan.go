@@ -147,17 +147,7 @@ func continueSuperseded(s *Session, m *Message) bool {
 	for i, msg := range s.Messages {
 		if msg == m || (msg != nil && msg.ID == m.ID && msg.Role == m.Role) {
 			for _, later := range s.Messages[i+1:] {
-				if later == nil {
-					continue
-				}
-				// 只认真推进：用户新消息或带模式快照的助手轮次
-				// （含摘要轮）。存量收件箱无模式汇报与信箱消费轮
-				// 不是用户推进，不取代继续入口（失败续派保留）。
-				if later.ConsumeTurn {
-					continue
-				}
-				if later.Role == RoleUser || later.ExecMode != "" ||
-					later.Streaming || later.Compact != nil {
+				if continueAdvance(later) {
 					return true
 				}
 			}
@@ -177,14 +167,59 @@ func degradedContinueText(text, reason string) string {
 		"动手前先核对现状（文件/记录是否已落盘），现状已符合就跳过，避免重复写入。"
 }
 
+// continueAdvance 报告一条消息是否算「真推进」（取代更早
+// 轮次的继续入口）：用户新消息或带模式快照的助手轮次
+// （含摘要轮）。存量收件箱无模式汇报与信箱消费轮不是用户
+// 推进，不取代继续入口（失败续派保留）。
+func continueAdvance(m *Message) bool {
+	if m == nil || m.ConsumeTurn {
+		return false
+	}
+	return m.Role == RoleUser || m.ExecMode != "" ||
+		m.Streaming || m.Compact != nil
+}
+
+// ContinueSupersededFlags 一趟后缀扫给出会话每条消息的
+// superseded 判定（与逐条 continueSuperseded 对会话内消息
+// 同口径），供消息流整帧折算预计算（卡顿修复批2：每行向后
+// 扫是 O(n²)）。s 为 nil 返回 nil。
+func ContinueSupersededFlags(s *Session) []bool {
+	if s == nil {
+		return nil
+	}
+	flags := make([]bool, len(s.Messages))
+	advance := false
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		flags[i] = advance
+		if continueAdvance(s.Messages[i]) {
+			advance = true
+		}
+	}
+	return flags
+}
+
 // ContinuePlanFor 按优先级为一轮选继续层。纯判定不改状态；
 // 生成中/摘要轮/已消费/已被后续轮次取代的没有继续入口。
 // s 可为 nil（只认消息快照与消费标记，不判 superseded/shared）。
 func (a *App) ContinuePlanFor(s *Session, m *Message) ContinuePlan {
+	return a.continuePlanFor(s, m, continueSuperseded(s, m))
+}
+
+// ContinuePlanForSuperseded 同 ContinuePlanFor，但 superseded
+// 判定由调用方预计算传入（ContinueSupersededFlags 整帧一趟），
+// 消息流折算不再每行向后扫。m 须是 s.Messages 内的消息，
+// superseded 须是它在会话中的判定值。
+func (a *App) ContinuePlanForSuperseded(s *Session, m *Message,
+	superseded bool) ContinuePlan {
+	return a.continuePlanFor(s, m, superseded)
+}
+
+func (a *App) continuePlanFor(s *Session, m *Message,
+	superseded bool) ContinuePlan {
 	if m == nil || m.Streaming || m.Compact != nil || m.ContinueConsumed {
 		return ContinuePlan{}
 	}
-	if continueSuperseded(s, m) {
+	if superseded {
 		return ContinuePlan{}
 	}
 	plan := a.continuePlanLayers(s, m)

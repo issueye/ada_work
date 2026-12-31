@@ -52,6 +52,18 @@ type ModalSnapshot struct {
 	BackLabel string
 }
 
+// Equal 是弹窗壳快照廉价等值(批2:全标量字段,桥等值判定
+// 不走 reflect.DeepEqual)。
+func (s *ModalSnapshot) Equal(other *ModalSnapshot) bool {
+	if s == other {
+		return true
+	}
+	if s == nil || other == nil {
+		return false
+	}
+	return *s == *other
+}
+
 // DestructiveLabel 识别确认按钮文案是否属于不可逆/放弃性动作
 // (口径同 kit.destructiveConfirmLabel,名单显式,不误染「拒绝」)。
 func DestructiveLabel(label string) bool {

@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"ada_chat/internal/bus"
 	"ada_chat/internal/memory"
@@ -2675,13 +2677,123 @@ func (a *App) SummaryThresholdFor(model string) int {
 }
 
 // Clip 把文字裁到控件合适的长度：单行，末尾省略号。
+// 语义同 strings.Join(strings.Fields(s), " ") 后按 rune 截 n，
+// 但只扫前缀（卡顿修复批2）：归一化产出超过 n 个 rune 即停，
+// 不对全文 Fields+Join+转 []rune；已是单行归一形态的短串
+// 原样返回零分配。
 func Clip(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	r := []rune(s)
-	if len(r) <= n {
-		return s
+	if n < 0 {
+		n = 0
 	}
-	return string(r[:n]) + "…"
+	if normalized, count, cut := clipScan(s, n); normalized {
+		if count <= n {
+			return s
+		}
+		return s[:cut] + "…"
+	}
+	var b strings.Builder
+	b.Grow(min(len(s), 4*(n+1)) + len("…"))
+	count := 0 // 已产出的归一化 rune 数
+	pendingSpace := false
+	// 非法 UTF-8 字节:未截断时旧口径原样保留(Fields 子串),
+	// 截断时经 []rune 转替换符;两路都保真,见 clip_test。
+	sawInvalid := false
+	truncate := func() string {
+		prefix := b.String()
+		if sawInvalid {
+			prefix = string([]rune(prefix))
+		}
+		return prefix + "…"
+	}
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsSpace(r) {
+			if count > 0 {
+				pendingSpace = true
+			}
+			i += size
+			continue
+		}
+		if pendingSpace {
+			if count == n {
+				return truncate()
+			}
+			b.WriteByte(' ')
+			count++
+			pendingSpace = false
+		}
+		if count == n {
+			return truncate()
+		}
+		if r == utf8.RuneError && size == 1 {
+			sawInvalid = true
+		}
+		b.WriteString(s[i : i+size])
+		count++
+		i += size
+	}
+	return b.String()
+}
+
+// clipScan 扫 s 前缀判定是否已是 Fields+Join 的归一形态
+// （无首尾空白、无连续空白、空白只有单个空格、UTF-8 合法），
+// 并数 rune（数到 n+1 即停）与第 n 个 rune 后的字节偏移 cut。
+// 归一形态下 Clip 可直接切原串，不必重建。
+func clipScan(s string, n int) (normalized bool, count, cut int) {
+	prevSpace := true // 首字符是空白即未归一
+	for i := 0; i < len(s); {
+		c := s[i]
+		size := 1
+		isSpace := false
+		if c < 0x80 {
+			if c == ' ' {
+				isSpace = true
+			} else if unicode.IsSpace(rune(c)) {
+				return false, 0, 0
+			}
+		} else {
+			r, sz := utf8.DecodeRuneInString(s[i:])
+			size = sz
+			if r == utf8.RuneError && size == 1 {
+				return false, 0, 0 // 非法 UTF-8 截断时转替换符
+			}
+			if unicode.IsSpace(r) {
+				return false, 0, 0 // 非空格空白会被折成单个空格
+			}
+		}
+		if isSpace {
+			if prevSpace {
+				return false, 0, 0 // 首/连续空白
+			}
+			prevSpace = true
+			i++
+			continue
+		}
+		// 分隔空格等下一个非空白确认才计数:尾随空格不进
+		// 归一串,恰好 n 字+尾空格不截断(见 clip_test)。
+		if prevSpace && count > 0 {
+			count++
+			if count == n {
+				cut = i // 归一串第 n 字是该空格
+			}
+			if count > n {
+				return true, count, cut
+			}
+		}
+		prevSpace = false
+		count++
+		i += size
+		if count == n {
+			cut = i
+		}
+		if count > n {
+			return true, count, cut
+		}
+	}
+	if prevSpace && s != "" {
+		return false, 0, 0 // 尾空白
+	}
+	return true, count, cut
 }
 
 // RelativeTime 是列表行和消息旁显示的短时间。

@@ -9,6 +9,7 @@ package ui
 // 缓存。缓存条目只读:消费方不得改写其中的切片。
 
 import (
+	"strings"
 	"sync"
 
 	"ada_chat/internal/app"
@@ -28,6 +29,11 @@ type subagentCardDecode struct {
 	activity        string
 	conclusion      string
 	conclusionFirst string
+	// childKey/statusRaw 是合并身份与归一化状态原文(批2:
+	// 徽标/头部轻量计数每帧对全部历史卡拼 key 串与
+	// ToLower 是纯浪费,随解码缓存一次算好)。
+	childKey  string
+	statusRaw string
 }
 
 // subagentDecodeCacheCap 是缓存条目上限:超限整表清空
@@ -64,6 +70,11 @@ func decodeSubagentCard(call *app.ToolCall) *subagentCardDecode {
 	if len(sub.PlanSteps) == 0 {
 		dec.planFallback = planStepsFromTranscript(sub.Transcript)
 	}
+	if child := firstNonEmpty(sub.ChildSessionID,
+		dec.args.ChildSessionID); child != "" {
+		dec.childKey = "child:" + child
+	}
+	dec.statusRaw = strings.ToLower(strings.TrimSpace(sub.Status))
 	dec.activity = subagentActivity(SubagentRunning, sub.Transcript)
 	dec.conclusion = subagentConclusion(call, dec.details)
 	dec.conclusionFirst = firstSentence(dec.conclusion)

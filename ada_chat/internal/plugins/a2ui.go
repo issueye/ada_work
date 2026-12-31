@@ -114,6 +114,31 @@ func (h *Host) A2UITurnSignature(botID, turn int) string {
 	return strings.Join(parts, ",")
 }
 
+// A2UITurnSignatures 一趟扫全表给出某机器人各轮的签名
+// (turn -> A2UITurnSignature 同口径),供消息流整帧折算
+// 预计算(卡顿修复批2:每行扫全表是 O(n²))。无 pending
+// 返回 nil。
+func (h *Host) A2UITurnSignatures(botID int) map[int]string {
+	if h == nil || h.app == nil || botID <= 0 {
+		return nil
+	}
+	var out map[int]string
+	for _, s := range h.app.A2UISurfaces {
+		if s.BotID != botID {
+			continue
+		}
+		if out == nil {
+			out = map[int]string{}
+		}
+		if prev := out[s.Turn]; prev != "" {
+			out[s.Turn] = prev + "," + s.ID
+		} else {
+			out[s.Turn] = s.ID
+		}
+	}
+	return out
+}
+
 // DrawA2UIInlineRetained 在主对话消息流中内联挂载一轮的所有待操作 A2UI 界面。
 // 只在 retained 行构建期调用;每个 surface 用 props.surface 挂一个全新实例,
 // 不监听全局广播事件,因此同轮多张界面、不同机器人并行界面互不串扰。

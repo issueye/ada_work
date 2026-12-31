@@ -284,9 +284,8 @@ func decodeSubagentArgs(raw string) subagentArgs {
 // 子会话跨轮合并),否则用轮次/卡片坐标。投影与徽标计数
 // 共用,不各写一份漂移。
 func subagentKeyOf(dec *subagentCardDecode, turnID int, callID string) string {
-	if child := firstNonEmpty(dec.details.Subagent.ChildSessionID,
-		dec.args.ChildSessionID); child != "" {
-		return "child:" + child
+	if dec.childKey != "" {
+		return dec.childKey
 	}
 	return fmt.Sprintf("call:%d/%s", turnID, callID)
 }
@@ -337,7 +336,7 @@ func subagentViewOf(sessionID int, msg *app.Message, call *app.ToolCall, now tim
 	v.PlanSteps = append([]SubagentPlanStep(nil), plan...)
 	v.CanView = hasDetails && (sub.ChildSessionID != "" || len(sub.Transcript) > 0)
 	v.Key = subagentKeyOf(dec, v.TurnID, v.CallID)
-	v.Status = subagentStatusOf(msg, call, d, hasDetails)
+	v.Status = subagentStatusOfDec(msg, call, dec)
 	v.Async = d.Subagent.Async
 	v.CanSteer = v.Active()
 	if v.Active() {
@@ -475,8 +474,10 @@ func planStepsFromTranscript(transcript []subagentTranscript) []SubagentPlanStep
 // 优先;卡片状态兜底。运行卡但 details 还没有任何子会话/
 // 记录=排队中(已派发未启动);父轮已结束而卡片仍 running
 // 且非弹窗续聊真运行=中断残留,不冒充运行中。
-func subagentStatusOf(msg *app.Message, call *app.ToolCall, d subagentDetails, hasDetails bool) SubagentStatus {
-	raw := strings.ToLower(strings.TrimSpace(d.Subagent.Status))
+func subagentStatusOfDec(msg *app.Message, call *app.ToolCall,
+	dec *subagentCardDecode) SubagentStatus {
+	d, hasDetails := dec.details, dec.hasDetails
+	raw := dec.statusRaw
 	switch raw {
 	case "queued", "pending":
 		return SubagentQueued
@@ -635,19 +636,90 @@ func subagentViewsOf(sess *app.Session, now time.Time) []SubagentView {
 	return append(active, done...)
 }
 
-// currentSubagentViews 是当前会话投影的帧内去重入口
-// (批1):头部徽标/浮卡/会话面板/轮次详情同一帧各算一份
-// 全会话投影,帧内只折算一次共用;帧外(测试直调)不缓存,
-// 每次现算不拿旧投影冒充现状。
-func (u *UI) currentSubagentViews(sess *app.Session, now time.Time) []SubagentView {
-	if u.frameFoldActive && u.frameViewsSet && u.frameViewsSess == sess {
-		return u.frameViews
+// subagentLight 是当前会话子代理的轻量汇总(批2):头部/
+// 浮卡/会话面板每帧只要活跃计数与首项身份,旧口径为此
+// 全量投影全部历史卡(字段拼装+切片拷贝)是帧成本大头。
+// 合并口径与 subagentViewsOf 一致(同 Key 最新卡定状态、
+// 坐标随最新;首项=活跃中派发序最先,无活跃取已结束中
+// 派发序最后,即旧 views[0])。守卫测试与全量投影对拍。
+type subagentLight struct {
+	Active    int
+	HasFirst  bool
+	SessionID int
+	TurnID    int
+	CallID    string
+}
+
+type subLightEntry struct {
+	active bool
+	turnID int
+	callID string
+	first  int
+}
+
+// sessionSubagentLight 轻量扫当前会话子代理卡:只读解码
+// 缓存的状态与身份,不拼投影。帧内去重(批1 窗口):同一帧
+// 头部/浮卡/面板共用一份;帧外现算不拿旧值冒充。
+func (u *UI) sessionSubagentLight(sess *app.Session) subagentLight {
+	if sess == nil {
+		return subagentLight{}
 	}
-	views := subagentViewsOf(sess, now)
+	if u.frameFoldActive && u.frameLightSet && u.frameLightSess == sess {
+		return u.frameLight
+	}
+	if u.subLightScratch == nil {
+		u.subLightScratch = map[string]subLightEntry{}
+	}
+	latest := u.subLightScratch
+	clear(latest)
+	order := 0
+	for _, msg := range sess.Messages {
+		if msg == nil {
+			continue
+		}
+		for _, call := range msg.Tools {
+			if call == nil || !strings.EqualFold(call.Name, "subagent") {
+				continue
+			}
+			dec := decodeSubagentCard(call)
+			key := subagentKeyOf(dec, msg.ID, call.ID)
+			status := subagentStatusOfDec(msg, call, dec)
+			entry, seen := latest[key]
+			if !seen {
+				entry.first = order
+				order++
+			}
+			entry.active = status == SubagentQueued ||
+				status == SubagentRunning
+			entry.turnID, entry.callID = msg.ID, call.ID
+			latest[key] = entry
+		}
+	}
+	light := subagentLight{SessionID: sess.ID}
+	var firstActive, lastDone *subLightEntry
+	for _, entry := range latest {
+		e := entry
+		if e.active {
+			light.Active++
+			if firstActive == nil || e.first < firstActive.first {
+				firstActive = &e
+			}
+		} else if lastDone == nil || e.first > lastDone.first {
+			lastDone = &e
+		}
+	}
+	first := firstActive
+	if first == nil {
+		first = lastDone
+	}
+	if first != nil {
+		light.HasFirst = true
+		light.TurnID, light.CallID = first.turnID, first.callID
+	}
 	if u.frameFoldActive {
-		u.frameViewsSess, u.frameViews, u.frameViewsSet = sess, views, true
+		u.frameLightSess, u.frameLight, u.frameLightSet = sess, light, true
 	}
-	return views
+	return light
 }
 
 // subagentCounts 是头部/面板计数口径:active=排队+运行,

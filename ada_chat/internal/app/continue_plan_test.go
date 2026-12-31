@@ -235,3 +235,40 @@ func TestContinuePlanSuperseded(t *testing.T) {
 		t.Fatalf("consumed 入口 nil 会话也不应复活: %+v", plan)
 	}
 }
+
+// 卡顿修复批2 守卫:整帧预计算 superseded 标记与逐条
+// ContinuePlanFor 同口径(含消费轮/无模式汇报不取代)。
+func TestContinueSupersededFlagsMatchesPerMessage(t *testing.T) {
+	unfinished := func(id int) *Message {
+		return &Message{
+			ID: id, Role: RoleAssistant, ExecMode: ExecModeRobot,
+			Report: &ExecReport{Unfinished: []string{"未完成项"}},
+		}
+	}
+	sess := &Session{ID: 1, Messages: []*Message{
+		unfinished(1),
+		{ID: 2, Role: RoleAssistant},                    // 无模式汇报不取代
+		{ID: 3, Role: RoleAssistant, ConsumeTurn: true}, // 消费轮不取代
+		unfinished(4),
+		{ID: 5, Role: RoleUser, Text: "新一轮"}, // 真推进
+		unfinished(6),
+	}}
+	a := &App{}
+	flags := ContinueSupersededFlags(sess)
+	if len(flags) != len(sess.Messages) {
+		t.Fatalf("标记数不符: %d", len(flags))
+	}
+	for i, m := range sess.Messages {
+		want := a.ContinuePlanFor(sess, m)
+		got := a.ContinuePlanForSuperseded(sess, m, flags[i])
+		if got.Kind != want.Kind || got.Label != want.Label {
+			t.Fatalf("消息 %d 继续层不符: got=%+v want=%+v", m.ID, got, want)
+		}
+	}
+	if flags[0] != true || flags[3] != true || flags[5] != false {
+		t.Fatalf("superseded 标记不符: %v", flags)
+	}
+	if ContinueSupersededFlags(nil) != nil {
+		t.Fatal("nil 会话应返回 nil")
+	}
+}
